@@ -79,6 +79,8 @@
   ],
   "invalid": [
     "",
+    "system:federation",
+    "system:federation@other.test",
     "usr_1",
     "user:",
     "user",

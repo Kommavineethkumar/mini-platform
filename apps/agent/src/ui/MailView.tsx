@@ -111,7 +111,14 @@ export function MailView({ c, s }: { c: Controller; s: UiState }) {
               {!b.address && b.reason ? <div class="hint" role="status">{MAIL_OFF_TEXT[b.reason]}</div>
                 : b.records.length ? (
                   <ul class="ag-mail-list">
-                    {b.records.map((r) => (
+                    {b.records.map((r) => r.notice ? (
+                      // The portal's own line about the bot's mail: never shown as something anyone wrote.
+                      <li key={r.id} class="ag-mail-notice" role="note">
+                        <span class="ag-mail-from"><Icon name="warn" size={12} /> Portal</span>
+                        <span class="ag-mail-subject">{mailRecordLine(r)}</span>
+                        <span class="muted">{ago(r.at)}</span>
+                      </li>
+                    ) : (
                       <li key={r.id}>
                         <span class="ag-mail-from">{r.from}</span>
                         <span class="ag-mail-subject">{r.subject || "(no subject)"}</span>

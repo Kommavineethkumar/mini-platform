@@ -53,6 +53,8 @@ pub enum Audience {
     /// Whoever can read the conversation at delivery time: membership and scope are read again for every reader, so the
     /// event never carries a member list that could go stale.
     Conversation(String),
+    /// One message of a conversation: its members who joined before it (`seq`).
+    Message(String, i64),
 }
 
 /// One real-time event.
@@ -115,6 +117,8 @@ pub struct MessageDraft {
     pub org_id: String,
     pub actor_id: String,
     pub conversation_id: String,
+    /// The message's `seq`: a member added after it does not get it, live or replayed.
+    pub seq: i64,
     pub workspace_id: Option<String>,
     pub project_id: Option<String>,
     pub data: Value,
@@ -282,7 +286,7 @@ impl EventHub {
         self.publish(Draft {
             org_id: d.org_id,
             kind: "message.created",
-            audience: Audience::Conversation(d.conversation_id.clone()),
+            audience: Audience::Message(d.conversation_id.clone(), d.seq),
             at: now_ms(),
             actor_id: Some(d.actor_id),
             target_kind: "conversation".into(),
@@ -623,6 +627,7 @@ pub fn visible_to(tx: &mut dyn Tx, user: &User, ev: &Event) -> bool {
             }
         }
         Audience::Conversation(id) => service::messages::can_read(tx, user, id),
+        Audience::Message(id, seq) => service::messages::can_read_seq(tx, user, id, Some(*seq)),
     };
     r.unwrap_or(false)
 }

@@ -524,6 +524,7 @@ fn the_migration_pins_existing_boards_and_adds_task_fields() {
              ALTER TABLE tasks DROP COLUMN work_error; ALTER TABLE tasks DROP COLUMN assigned_by; ALTER TABLE tasks DROP COLUMN parent_task_id; ALTER TABLE task_comments DROP COLUMN from_address; \
              ALTER TABLE tasks DROP COLUMN content_by_json; ALTER TABLE tasks DROP COLUMN held_run; ALTER TABLE tasks DROP COLUMN held_hash; ALTER TABLE tasks DROP COLUMN deferred_until; \
              ALTER TABLE tasks DROP COLUMN assigned_via; \
+             ALTER TABLE conversation_members DROP COLUMN from_seq; DROP INDEX fed_outbox_org; DROP INDEX fed_outbox_sender; ALTER TABLE fed_outbox DROP COLUMN sender_id; \
              UPDATE task_boards SET columns_json = '[{\"id\":\"todo\",\"name\":\"Queue\"},{\"id\":\"doing\",\"name\":\"Active\"}]'; \
              DROP TABLE schema_migrations; PRAGMA user_version = 3;",
         )

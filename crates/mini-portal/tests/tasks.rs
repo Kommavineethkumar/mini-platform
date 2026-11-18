@@ -26,6 +26,8 @@ fn start_closed(path: &std::path::Path, seed_demo: bool, seed_packages: Vec<Vec<
             seed_demo,
             closed,
             seed_packages,
+            federation: None,
+            federation_insecure_local: None,
         }))
         .expect("portal starts");
     let base = portal.api_url();

@@ -41,17 +41,77 @@ export interface Conversation {
   names?: Partial<Record<Address, string>>;
 }
 
-export interface Message {
+interface StoredMessage {
   id: string; conversation: string;
   /** 1, 2, 3, … within the conversation. */
   seq: number;
-  from: Address;
   /** The bot (for a `bot:` sender) or agent that wrote it for the person. */
   via?: string;
   body: string; subject?: string; mentions: Address[]; replyTo?: string; hops: number; at: number;
   /** The sender's retry key: a queued message keeps it, so the confirmed one can replace it. */
   clientId?: string;
+  /**
+   * Where a message from outside the org came from: another portal's host, or `local` for another org on this portal
+   * (docs/design/company-and-federation.md § 3). Absent for the org's own messages.
+   */
+  origin?: string;
   pending?: false;
+}
+
+/** A message a person or bot wrote. */
+export interface PersonMessage extends StoredMessage {
+  from: Address;
+  notice?: undefined;
+}
+
+/**
+ * A notice the portal wrote into the sender's conversation ("not delivered"): `from` is the portal itself. Show it as a
+ * line from the portal ({@link noticeText}), never as a message from anyone, and never answer it.
+ */
+export interface NoticeMessage extends StoredMessage {
+  from: SystemAddress;
+  notice: MessageNotice;
+}
+
+/** A stored message; `notice` tells a portal notice from what someone wrote. */
+export type Message = PersonMessage | NoticeMessage;
+
+/**
+ * The portal itself as the author of a notice (`system:federation`). It is not an {@link Address}: nobody answers for
+ * it, and it can be neither written to nor named as a member.
+ */
+export type SystemAddress = `system:${string}`;
+
+export const isSystemAddress = (x: unknown): x is SystemAddress => typeof x === "string" && /^system:[A-Za-z0-9_.-]{1,128}$/.test(x);
+
+export interface MessageNotice {
+  code: "not_delivered";
+  /** The message it is about. */
+  message: string;
+  /** Who it did not reach. */
+  to: Address[];
+  /** Why, per address, as an error code (`unknown_recipient`, `federation_denied`, `gave_up`, …). */
+  reasons: { to: Address; code: string }[];
+}
+
+/** What a notice's codes mean, in the words the portal uses for them. */
+const NOT_DELIVERED: Record<string, string> = {
+  not_here: "that address is not on the portal it names",
+  unknown_recipient: "nobody there receives mail at that address",
+  federation_denied: "their organization does not accept mail from yours",
+  hop_limit: "bots there stop answering each other until a person writes",
+  not_a_member: "they are not in this conversation there",
+  not_origin: "their side does not know this conversation",
+  too_large: "the conversation is full there",
+  bad_delivery: "their portal could not take this message",
+  gave_up: "gave up after 5 days of trying to reach their portal",
+};
+
+/** A notice as one line from the portal, built from its codes alone (never from the message body or a receiver's words). */
+export function noticeText(n: MessageNotice): string {
+  const why = (to: Address) => NOT_DELIVERED[n.reasons.find((r) => r.to === to)?.code ?? ""] ?? "their portal refused it";
+  if (!n.to.length) return "Not delivered.";
+  return `Not delivered to ${n.to.map((a) => `${a} (${why(a)})`).join(", ")}.`;
 }
 
 /** A message still waiting in this app's offline queue. It has no id or `seq` until the portal takes it. */
@@ -60,6 +120,7 @@ export interface PendingMessage {
   /** Empty for mail whose conversation is created when the queue flushes. */
   conversation: string;
   from?: Address; body: string; subject?: string; replyTo?: string; at: number;
+  notice?: undefined;
 }
 
 export type ChatMessage = Message | PendingMessage;
@@ -78,17 +139,37 @@ const optStr = (x: unknown) => x === undefined || x === null || str(x);
 
 export const utf8Bytes = (s: string): number => new TextEncoder().encode(s).length;
 
-/** A message from the wire, or `null` when it is not one. */
+/**
+ * A message from the wire, or `null` when it is not one. A notice is always the portal's (`from` a {@link SystemAddress}),
+ * whatever `from` it came with; anything else must be from a person or bot.
+ */
 export function parseMessage(x: unknown): Message | null {
   if (!isObj(x) || !str(x.id) || !str(x.conversation) || !num(x.seq) || !str(x.body) || !num(x.hops) || !num(x.at)) return null;
-  const from = parseAddress(x.from);
-  if (!from || !optStr(x.via) || !optStr(x.subject) || !optStr(x.replyTo) || !optStr(x.clientId)) return null;
+  if (!optStr(x.via) || !optStr(x.subject) || !optStr(x.replyTo) || !optStr(x.clientId) || !optStr(x.origin)) return null;
   const mentions = Array.isArray(x.mentions) ? x.mentions.map(parseAddress).filter((a): a is Address => a !== null) : [];
-  return {
-    id: x.id, conversation: x.conversation, seq: x.seq, from, body: x.body, mentions, hops: x.hops, at: x.at,
+  const base: StoredMessage = {
+    id: x.id, conversation: x.conversation, seq: x.seq, body: x.body, mentions, hops: x.hops, at: x.at,
     ...(str(x.via) ? { via: x.via } : {}), ...(str(x.subject) ? { subject: x.subject } : {}),
     ...(str(x.replyTo) ? { replyTo: x.replyTo } : {}), ...(str(x.clientId) ? { clientId: x.clientId } : {}),
+    ...(str(x.origin) ? { origin: x.origin } : {}),
   };
+  const notice = parseNotice(x.notice);
+  if (notice) return { ...base, from: isSystemAddress(x.from) ? x.from : "system:federation", notice };
+  const from = parseAddress(x.from);
+  return from ? { ...base, from } : null;
+}
+
+/** A portal notice. Any `notice` object marks the message as one, so a reader never takes it for something `from` said. */
+function parseNotice(x: unknown): MessageNotice | undefined {
+  if (!isObj(x)) return undefined;
+  const to = Array.isArray(x.to) ? x.to.map(parseAddress).filter((a): a is Address => a !== null) : [];
+  const reasons = Array.isArray(x.reasons)
+    ? x.reasons.flatMap((r) => {
+      const a = isObj(r) ? parseAddress(r.to) : null;
+      return a && isObj(r) && str(r.code) ? [{ to: a, code: r.code }] : [];
+    })
+    : [];
+  return { code: "not_delivered", message: str(x.message) ? x.message : "", to, reasons };
 }
 
 function parseScope(x: unknown): ConversationScope | null {

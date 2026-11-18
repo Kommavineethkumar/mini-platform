@@ -667,6 +667,10 @@ pub enum Address {
     User { id: String, host: Option<Host> },
     /// `bot:<ownerUserId>/<botId>`, or `bot:<ownerUserId>/<botId>@<host>` on another portal.
     Bot { owner: String, bot: String, host: Option<Host> },
+    /// `system:<name>`: this portal itself, as the author of a notice it writes into a conversation ("not delivered").
+    /// Nobody answers for it and nobody can name it: [`Address::parse`] (every request, delivery and member list) refuses
+    /// it, and only rows this portal stored are read back with it ([`Address::parse_stored`]).
+    System(String),
 }
 
 /// A user or bot id in an address: 1 to 128 of `A-Z a-z 0-9 _ . -`, so `@` only ever starts the host.
@@ -685,7 +689,20 @@ impl Address {
         (is_address_id(owner) && is_address_id(bot)).then(|| Address::Bot { owner: owner.to_string(), bot: bot.to_string(), host: None })
     }
 
-    /// The one parser of the wire form.
+    /// The author of the notices federation writes.
+    pub fn federation() -> Address {
+        Address::System("federation".into())
+    }
+
+    /// An address as this portal stored it: [`Address::parse`], or a `system:` author.
+    pub fn parse_stored(s: &str) -> Option<Address> {
+        match s.strip_prefix("system:") {
+            Some(name) => is_address_id(name).then(|| Address::System(name.to_string())),
+            None => Address::parse(s),
+        }
+    }
+
+    /// The one parser of the wire form. A `system:` address is never accepted here.
     pub fn parse(s: &str) -> Option<Address> {
         let id = is_address_id;
         let (local, host) = match s.split_once('@') {
@@ -704,6 +721,8 @@ impl Address {
     pub fn owner(&self) -> Cow<'_, str> {
         let (id, host) = match self {
             Address::User { id, host } | Address::Bot { owner: id, host, .. } => (id, host),
+            // never a user id, which has no `:`
+            Address::System(name) => return Cow::Owned(format!("system:{name}")),
         };
         match host {
             None => Cow::Borrowed(id),
@@ -715,6 +734,7 @@ impl Address {
     pub fn host(&self) -> Option<&Host> {
         match self {
             Address::User { host, .. } | Address::Bot { host, .. } => host.as_ref(),
+            Address::System(_) => None,
         }
     }
 
@@ -724,6 +744,10 @@ impl Address {
 
     pub fn is_bot(&self) -> bool {
         matches!(self, Address::Bot { .. })
+    }
+
+    pub fn is_system(&self) -> bool {
+        matches!(self, Address::System(_))
     }
 
     /// Refuses an address on another portal: nothing reaches other portals until federation is turned on
@@ -748,6 +772,7 @@ impl std::fmt::Display for Address {
                 write!(f, "bot:{owner}/{bot}")?;
                 host
             }
+            Address::System(name) => return write!(f, "system:{name}"),
         };
         match host {
             Some(h) => write!(f, "@{h}"),
@@ -804,6 +829,8 @@ pub struct ConversationMember {
     pub address: Address,
     /// How far this address has read.
     pub read_seq: i64,
+    /// It reads the messages after this one: the head when it was added to mail, else 0.
+    pub from_seq: i64,
 }
 
 #[derive(Debug, Clone)]
@@ -1017,6 +1044,20 @@ mod address_tests {
             assert_eq!(Address::parse(s), None, "{s:?} should not parse");
             assert!(serde_json::from_value::<Address>(json!(s)).is_err());
         }
+    }
+
+    /// The portal's own author of notices is read back from stored rows only: no request, delivery or member list can
+    /// name it, and it answers for no user.
+    #[test]
+    fn a_system_address_is_only_read_back_from_storage() {
+        let a = Address::parse_stored("system:federation").unwrap();
+        assert_eq!((a.clone(), a.to_string()), (Address::federation(), "system:federation".to_string()));
+        assert!(a.is_system() && !a.is_bot() && a.owner().contains(':'));
+        assert_eq!(Address::parse("system:federation"), None);
+        assert!(serde_json::from_value::<Address>(json!("system:federation")).is_err());
+        assert_eq!(serde_json::to_value(&a).unwrap(), json!("system:federation"));
+        assert_eq!(Address::parse_stored("system:"), None);
+        assert_eq!(Address::parse_stored("user:u1"), Address::user("u1"));
     }
 
     /// A small deterministic generator, so the properties below cover many shapes without a dependency.

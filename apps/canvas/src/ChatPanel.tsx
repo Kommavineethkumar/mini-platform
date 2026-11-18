@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ConversationHandle, MiniMessages } from "@mini/sdk";
 import { Button, ErrorNote, Icon, IconButton, Spinner } from "@mini/kit";
-import { addressParts, userAddress, type Address, type ChatMessage, type CollabScope, type Conversation } from "@mini/types";
+import { addressParts, noticeText, userAddress, type Address, type ChatMessage, type CollabScope, type Conversation } from "@mini/types";
 
 /** Someone on the canvas now (a room peer). */
 type Peer = { id: string; name: string };
@@ -81,7 +81,7 @@ export function useCanvasChat(api: MiniMessages | undefined, scope: CollabScope 
   // Someone wrote who joined after the channel was read: ask the portal what to call them, once.
   useEffect(() => {
     if (!api || !conversation) return;
-    const unknown = items.find((m) => m.from && !names[m.from] && !asked.current.has(m.from));
+    const unknown = items.find((m) => m.from && !m.notice && !names[m.from] && !asked.current.has(m.from));
     if (!unknown?.from) return;
     asked.current.add(unknown.from);
     api.get(conversation.id).then((c) => setConversation(c), () => {});
@@ -193,6 +193,8 @@ export function ChatPanel({ chat, peers, onClose }: { chat: CanvasChat; peers: r
           {!chat.items.length && <p class="chat-note">No messages yet. Say something to the people on this canvas.</p>}
           <ol ref={list}>
             {chat.items.map((m) => {
+              // The portal's own line ("not delivered"): not something anyone here wrote.
+              if (m.notice) return <li key={rowKey(m)} class="chat-note" role="note"><Icon name="warn" size={12} /> {noticeText(m.notice)}</li>;
               const mine = m.from === chat.me, failed = m.pending ? chat.failed[m.clientId] : undefined;
               return (
                 <li key={rowKey(m)} class="chat-msg" data-pending={m.pending ? "" : undefined} data-mine={mine ? "" : undefined}>

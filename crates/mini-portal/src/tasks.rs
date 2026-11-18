@@ -1904,7 +1904,7 @@ fn assignee_label(tx: &mut dyn Tx, names: &mut Names, t: &TaskRow) -> MiniResult
     Ok(match &t.assignee {
         Some(Address::User { id, .. }) => names.user(tx, id)?["name"].as_str().map(String::from),
         Some(Address::Bot { bot, .. }) => Some(t.assignee_label.clone().unwrap_or_else(|| bot.clone())),
-        None => t.assignee_label.clone(),
+        Some(Address::System(_)) | None => t.assignee_label.clone(),
     })
 }
 

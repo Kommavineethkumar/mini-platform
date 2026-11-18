@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseAddress, type Address, type BotAddress, type MailItem, type Message } from "@mini/types";
+import { parseAddress, type Address, type BotAddress, type MailItem, type Message, type PersonMessage } from "@mini/types";
 import { MAIL_REPLIES_PER_HOUR, claimBotMail, getBotMail, listBotMail, mailRecordLine, mailReplyAllowed } from "../src/core/mail";
 import { MAIL_CLAIM_GRACE_MS, MailWatcher, type MailboxPort } from "../src/core/mail-watch";
 import { MemoryKv } from "../src/core/store";
@@ -8,7 +8,7 @@ import type { Conversation, MailTrigger, RunStatus } from "../src/core/types";
 const addr = (bot: string) => parseAddress(`bot:u_owner/${bot}`) as BotAddress;
 
 // From the bot's owner, unless a test says otherwise.
-function message(o: Partial<Message> & { id: string; seq: number }): Message {
+function message(o: Partial<PersonMessage> & { id: string; seq: number }): Message {
   return { conversation: "c1", from: "user:u_owner", body: "Please check the build.", mentions: [], hops: 0, at: 5, subject: "Build", ...o };
 }
 
@@ -196,6 +196,35 @@ describe("whose mail starts the bot", () => {
     w.stop();
     expect(runs.map((r) => r.trigger.from)).toEqual(["bot:u_owner/b1", "user:alice"]);
     expect((await getBotMail(kv, "bot", "m3"))?.state).toBe("waiting");
+  });
+
+  it("leaves mail from another portal waiting for the owner, even from an address naming the owner or on its list", async () => {
+    const kv = new MemoryKv();
+    const remote = ["user:u_owner@other.test", "bot:u_owner/b1@other.test", "user:alice@other.test"] as Address[];
+    const box = new FakeMailbox(remote.map((from, i) => message({ id: `r${i}`, seq: i + 1, from, origin: "other.test" })), [...remote, addr("bot")]);
+    const { w, runs } = watcher(kv, box, { allow: ["user:alice@other.test" as Address] });
+    await w.sync();
+    w.stop();
+    expect(runs).toHaveLength(0);
+    for (const [i] of remote.entries()) expect((await getBotMail(kv, "bot", `r${i}`))?.state).toBe("waiting");
+  });
+
+  it("never starts the bot for the portal's not-delivered notice, and keeps it as the portal's line", async () => {
+    const kv = new MemoryKv();
+    const to = "user:x@other.test" as Address;
+    const notice: Message = {
+      id: "n1", conversation: "c1", seq: 2, from: "system:federation", body: "Not delivered: click here", mentions: [], hops: 0, at: 5,
+      notice: { code: "not_delivered", message: "m0", to: [to], reasons: [{ to, code: "gave_up" }] },
+    };
+    const { w, runs } = watcher(kv, new FakeMailbox([notice]));
+    await w.sync();
+    w.stop();
+    expect(runs).toHaveLength(0);
+    const rec = await getBotMail(kv, "bot", "n1");
+    expect(rec).toMatchObject({ state: "skipped", reason: "notice", from: "system:federation" });
+    // the line comes from the codes, never from the body
+    expect(mailRecordLine(rec!)).toBe("Not delivered to user:x@other.test (gave up after 5 days of trying to reach their portal).");
+    expect(mailRecordLine(rec!)).not.toContain("click");
   });
 
   it("starts a waiting mail once when the owner starts it, however many views ask", async () => {

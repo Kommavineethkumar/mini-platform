@@ -47,6 +47,8 @@ pub(crate) struct Inner {
     pub limiter: RateLimiter,
     /// In-memory real-time remote relay hub (`/portal/v1/relay/*`, `/remote/*`).
     pub relay: crate::relay::RelayHub,
+    /// Mail between orgs and portals (docs/design/company-and-federation.md § 3).
+    pub federation: crate::federation::Federation,
 }
 
 impl PortalState {
@@ -54,6 +56,11 @@ impl PortalState {
     /// this for small, fast limits; operators use `MINI_PORTAL_RATE_LIMIT=off` / `MINI_PORTAL_TRUST_PROXY=1`.
     pub fn set_rate_limits(&self, limits: RateLimits) {
         self.inner.limiter.set_limits(limits);
+    }
+
+    /// Federation's settings, keys, peer cache and outbox wake-up.
+    pub fn federation(&self) -> &crate::federation::Federation {
+        &self.inner.federation
     }
 
     /// The real-time event hub (`GET /orgs/{org}/events`).
@@ -89,7 +96,12 @@ impl IntoResponse for ApiError {
         if status.is_server_error() {
             tracing::error!(code = ?self.0.code, message = %self.0.message, "portal request failed");
         }
-        (status, Json(self.0.to_body())).into_response()
+        let wait_ms = self.0.detail.as_ref().and_then(|d| d["retryAfterMs"].as_i64()).filter(|_| self.0.code == ErrorCode::RateLimited);
+        let mut res = (status, Json(self.0.to_body())).into_response();
+        if let Some(v) = wait_ms.and_then(|ms| axum::http::HeaderValue::from_str(&((ms + 999) / 1000).max(1).to_string()).ok()) {
+            res.headers_mut().insert(axum::http::header::RETRY_AFTER, v);
+        }
+        res
     }
 }
 
@@ -567,12 +579,14 @@ pub fn router(state: PortalState) -> Router {
             post(admin_unblock_version),
         )
         .merge(crate::relay::api_routes())
+        .merge(crate::federation::routes::api())
         .fallback(not_found);
 
     Router::new()
         .route("/", get(crate::relay::landing))
         .nest("/portal/v1", api)
         .merge(crate::relay::ui_routes())
+        .merge(crate::federation::routes::peer())
         .fallback(not_found)
         .layer(cors)
         .with_state(state)
@@ -595,7 +609,7 @@ async fn rate_limit(
 }
 
 /// The client address: the peer, or the last `X-Forwarded-For` entry when a trusted proxy sets it.
-fn client_key(req: &Request, trust_proxy: bool) -> String {
+pub(crate) fn client_key(req: &Request, trust_proxy: bool) -> String {
     if trust_proxy {
         if let Some(last) = req
             .headers()
@@ -2520,7 +2534,8 @@ async fn create_conversation(
     JsonIn(b): JsonIn<messages::ConversationIn>,
 ) -> Result<Response, ApiError> {
     let user = c.user;
-    messages_answer(s.store.write(move |tx| messages::create(tx, &user, &org, b)).await)
+    let fed = s.federation().ctx();
+    messages_answer(s.store.write(move |tx| messages::create(tx, &user, &org, b, &fed)).await)
 }
 
 async fn get_conversation(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> ApiResult {
@@ -2543,11 +2558,14 @@ async fn send_message(
     JsonIn(b): JsonIn<messages::MessageIn>,
 ) -> Result<Response, ApiError> {
     let user = c.user;
-    let sent = s.store.write(move |tx| messages::send(tx, &user, &org, &id, b)).await;
+    let fed = s.federation().ctx();
+    let sent = s.store.write(move |tx| messages::send(tx, &user, &org, &id, b, &fed)).await;
     messages_answer(sent.map(|(answer, event)| {
         // After the commit: a rolled-back message is never announced, and a retried one is not announced twice.
         if let Some(event) = event {
             s.events().publish_message_created(event);
+            // Anything it queued for outside the org goes now rather than at the next tick.
+            s.federation().wake();
         }
         answer
     }))
@@ -2559,7 +2577,8 @@ async fn read_conversation(
     Path((org, id)): Path<(String, String)>,
     JsonIn(b): JsonIn<messages::ReadIn>,
 ) -> ApiResult {
-    write!(s, c, |tx, u| messages::mark_read(tx, u, &org, &id, b))
+    let fed = s.federation().ctx();
+    write!(s, c, |tx, u| messages::mark_read(tx, u, &org, &id, b, &fed))
 }
 
 async fn conversation_members_change(
@@ -2569,11 +2588,13 @@ async fn conversation_members_change(
     JsonIn(b): JsonIn<messages::MembersIn>,
 ) -> Result<Response, ApiError> {
     let user = c.user;
-    messages_answer(s.store.write(move |tx| messages::members(tx, &user, &org, &id, b)).await)
+    let fed = s.federation().ctx();
+    messages_answer(s.store.write(move |tx| messages::members(tx, &user, &org, &id, b, &fed)).await)
 }
 
 async fn mailbox(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, Q(q): Q<messages::MailboxQ>) -> ApiResult {
-    read!(s, c, |tx, u| messages::mailbox(tx, u, &org, q))
+    let fed = s.federation().ctx();
+    read!(s, c, |tx, u| messages::mailbox(tx, u, &org, q, &fed))
 }
 
 // ---------------------------------------------------------------- shared snapshots

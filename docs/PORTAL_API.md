@@ -207,7 +207,7 @@ Endpoints (base `/portal/v1`, `Authorization: Bearer`):
 * `GET /tasks/{id}/comments` → `{comments}`; `POST /tasks/{id}/comments` `{body, via?, from?}` (1–4000 characters) → `{comment}`. `from` writes it as one of the caller's own bots (`bot:<caller>/<botId>`; anyone else's, or a remote address, is refused); a comment then carries `from` and `fromName` (the bot's registered name, else its id), and its `author` stays the owner, who answers for it.
 * `GET /orgs/{o}/tasks?assignee=&column=&label=&q=&milestone=` → `{tasks}`: tasks across every board in the org that the caller can read (the "My tasks" view); each task also has `scope:{workspace:{id,name}, project:{id,name}|null}`, `columnName` and `done` (it sits in its board's last column). Use `milestone=none` for tasks without a milestone.
 
-A task is `{id, boardId, orgId, workspaceId, projectId, title (1–200), notes (≤ 10 000), column, order, assignee, assigneeLabel, due, milestoneId, labels, fields, risk, approvalStatus, approvedBy, approvedAt, blockedBy:[{id,title,done}], blocked, createdBy:{id,name}, via, createdAt, updatedAt, commentCount, work, assignedBy, parentId}`; `work` is a bot task's work or `null`, `assignedBy` who gave it its assignee, `parentId` the task a lead bot split it from (§ Bots that take work). Risk is `low|medium|high`; high-risk tasks start pending. Title, notes or risk edits clear an existing approval. `POST /tasks/{id}/request-approval {note?}` sets `pending`; `POST /tasks/{id}/approve {decision?, note?}` defaults to approved and also accepts `decision:"approve"`; `POST /tasks/{id}/reject {note?}` sets rejected. Decisions are limited to org owner/admin/approver, workspace admin or project manager; guests and regular members/developers are denied. `blocked` is true when a dependency is not in its board's last column; `blockedBy` lists blockers visible to the caller. `assignee` is an address on this portal (`user:<id>` or `bot:<ownerId>/<botId>`, docs/design/company-and-federation.md § Foundation) or `null`; `assigneeLabel` is what to call the assignee (a person's name, a bot's name or else its id, or a free-text agent's name when `assignee` is `null`). In requests `assignee` is an address or `null`; `assigneeLabel` is ignored (a bot goes by its registered name). An unregistered bot is `400` with `detail.code: "bot_not_registered"`. For one more release the objects from before addresses are read too: `{kind:"user", id}` as `user:<id>`, and `{kind:"agent", name}` as a free-text agent (no address, the name as its label). An address on another portal is `400` with `detail.code: "federation_disabled"`. `due` is a real calendar date `YYYY-MM-DD`; `labels` are up to 8 distinct (case-insensitive) strings of 1–24 characters. `via` is the name of an agent that acted for the person (an agent that creates a task or comment through the person's connection says so); it is shown on the task and recorded in the audit detail, and the actor stays the person.
+A task is `{id, boardId, orgId, workspaceId, projectId, title (1–200), notes (≤ 10 000), column, order, assignee, assigneeLabel, due, milestoneId, labels, fields, risk, approvalStatus, approvedBy, approvedAt, blockedBy:[{id,title,done}], blocked, createdBy:{id,name}, via, createdAt, updatedAt, commentCount, work, assignedBy, parentId}`; `work` is a bot task's work or `null`, `assignedBy` who gave it its assignee, `parentId` the task a lead bot split it from (§ Bots that take work). Risk is `low|medium|high`; high-risk tasks start pending. Title, notes or risk edits clear an existing approval. `POST /tasks/{id}/request-approval {note?}` sets `pending`; `POST /tasks/{id}/approve {decision?, note?}` defaults to approved and also accepts `decision:"approve"`; `POST /tasks/{id}/reject {note?}` sets rejected. Decisions are limited to org owner/admin/approver, workspace admin or project manager; guests and regular members/developers are denied. `blocked` is true when a dependency is not in its board's last column; `blockedBy` lists blockers visible to the caller. `assignee` is an address on this portal (`user:<id>` or `bot:<ownerId>/<botId>`, docs/design/company-and-federation.md § Foundation) or `null`; `assigneeLabel` is what to call the assignee (a person's name, a bot's name or else its id, or a free-text agent's name when `assignee` is `null`). In requests `assignee` is an address or `null`; `assigneeLabel` is ignored (a bot goes by its registered name). An unregistered bot is `400` with `detail.code: "bot_not_registered"`. For one more release the objects from before addresses are read too: `{kind:"user", id}` as `user:<id>`, and `{kind:"agent", name}` as a free-text agent (no address, the name as its label). An address on another portal is `400` with `detail.code: "federation_disabled"` (tasks do not federate; § Federation covers mail and direct messages). `due` is a real calendar date `YYYY-MM-DD`; `labels` are up to 8 distinct (case-insensitive) strings of 1–24 characters. `via` is the name of an agent that acted for the person (an agent that creates a task or comment through the person's connection says so); it is shown on the task and recorded in the audit detail, and the actor stays the person.
 
 Assignment: creating a task with an `assignee`, or changing it to another address, writes a `task.assign` audit row (`detail: {title, assignee, assigneeLabel, owner, workspaceId, projectId}`, where `owner` is the user who answers for the address) that the org feed announces as `task.assigned` to whoever can see the task's scope (the assignee always can: they, or the bot's owner, can write on the board, or at least read it when a manager assigned a report). It also leaves a `task_assigned` notification for `owner`, unless `owner` assigned it. Unassigning, a new `assigneeLabel` for the same bot, and a free-text agent announce nothing.
 
@@ -433,6 +433,86 @@ Content-Type: application/json
 * Nothing was done: the request had no effect, so retrying it after the wait is safe. A `429` is **not** an outage: the account stays `online`.
 * The host keeps the wait as `detail.retryAfterMs` on the `MiniError` it returns to its caller (bounded to 1 s – 15 min, 30 s when the header is missing), and asks nothing of that org's feed until it has passed. An app that calls the portal through `portal.api` gets `{status: 429, body}`; the header is not forwarded, so it should wait at least 30 s before it tries again.
 * Clients should add jitter and must not retry in a tight loop.
+
+## Federation (mail and direct messages between orgs and portals)
+
+People and bots in different orgs, on this portal or another one, exchange mail and direct messages (docs/design/company-and-federation.md § 3). Every message for someone outside the conversation's org goes through an outbox and the receiving side's inbox; another org on the same portal is the loopback transport, so it takes the same path in process. Each org keeps its own copy of a cross-org conversation: no org's rows, `message.created` events or notifications reach another org.
+
+**Off by default.** The operator turns it on with `mini portal --federation` (`MINI_PORTAL_FEDERATION=1`); without it nothing crosses an org, not even between two orgs of this portal, and a remote address is `400 federation_disabled` as before. Other portals are reached only with an HTTPS `--public-url` without a path (its host is this portal's name, for example `mini.acme.com`); without one, only this portal's own orgs exchange mail. `--federation-insecure-local` (`MINI_PORTAL_FEDERATION_INSECURE_LOCAL=1`) also allows plain HTTP and loopback or private peers, and takes the host from the listen address when there is no public URL: tests on one machine only. With it the portal refuses to start unless it listens on a loopback address, and prints a warning at start.
+
+**Addresses.** A person or bot of this portal is `user:<id>` / `bot:<owner>/<bot>` whatever org they are in; on another portal it carries that portal's host, `user:<id>@<host>`. An address with this portal's own host is the local address. Other portals see this portal's people with `@<this host>` added; the inbox removes it again.
+
+### Settings
+
+| Route | Who | |
+| --- | --- | --- |
+| `GET /orgs/{org}/federation` | members | `{portal: {enabled, host}, org, policy: {enabled, allow, deny, updatedAt?, updatedBy?}, canEdit}` |
+| `PUT /orgs/{org}/federation {enabled, allow, deny}` | owner, admin | Replaces the policy (audited as `federation.policy`). A bad entry is `400` with `detail.code: "bad_entry"`; at most 200 entries per list. |
+| `GET /me/federation` | anyone signed in | `{portal, receiveOrg: {id, slug, name} \| null, chosen, address}`: the org the caller's outside mail arrives in, and their address as other portals write it. |
+| `PUT /me/federation {receiveOrg}` | anyone signed in | An org id or slug the caller is active in, or `null` for the default (the oldest org they are active in). |
+
+Policy entries: `*` (anyone), `portal.example.com` (every org there), `portal.example.com/<org-slug>`, `local` (every other org here) or `local/<org-slug>`. They are lowercased and deduplicated. `local/<org-slug>` must name an org of this portal (else `bad_entry`): it is stored by that org's id and shown by the slug it has now, so it keeps naming the same org if its slug changes, and an org that later takes the slug is not that entry's. A deny entry wins. An org that is not enabled, or whose allow list is empty, exchanges nothing; both sides have to allow each other. Mail leaving for another portal is checked against its host only (that portal decides which of its orgs receives); mail arriving is checked against `<origin>/<org-slug>`.
+
+### Messaging with people outside the org
+
+`POST /orgs/{org}/conversations` and `POST …/{id}/members` take members outside the org: someone of another org here (`user:<id>`), or someone on another portal (`user:<id>@<host>`). Only mail and direct messages, org-wide:
+
+| `detail.code` | Status | When |
+| --- | --- | --- |
+| `federation_disabled` | 400 | The operator has not turned federation on and the address is on another portal. |
+| `federation_denied` | 403 | This org's policy does not allow the address's portal (or, here, its org). |
+| `federation_kind` | 400 | A channel: channels are for the org's own members. |
+| `federation_scope` | 400 | Mail in a workspace or project. |
+| `federation_unavailable` | 400 | An address on another portal, and this portal has no HTTPS public URL. |
+| `unknown_member` | 400 | As before: nobody on this portal answers for the address (or they have no active org to receive in). |
+
+Sending (`POST …/{id}/messages`) stores the message and, in the same transaction, one outbox row per destination; the answer does not wait for delivery. An org has at most 10,000 rows waiting to be delivered and a person 1,000: past that, a message for anyone outside the org is `429` with `detail.code: "outbox_full"` and `Retry-After` (mail inside the org is not affected). A message from outside carries `origin` (the portal's host, or `local` for another org here). A person who leaves the org stays in the member list of its old conversations, as before, and gets nothing through the loopback.
+
+Where a recipient's copy lives: the org that already holds the conversation with them as a member (so an answer joins the conversation it answers), else their receiving org. Its members are the recipients there and the remote senders; someone copied on another portal sees only what reaches them (like replying to one person, not to all).
+
+**Who is in it** is decided where the conversation started. `POST …/{id}/members {add}` on a copy of a conversation that started in another org or on another portal is `403 not_origin` (removing, and leaving, work as before). Whoever is added to mail later, by its starter or an admin here or by the side it started on, reads the messages from the one they were added with on: history (`since` included), the mailbox preview, `unread`, `replyTo` and replayed events leave out what came before. A channel shows its history to whoever joins, as before; a direct message keeps its two members.
+
+**Delivery.** At least once, stored once. A failed attempt is retried after 1 minute, doubling up to 1 hour (a receiver's `Retry-After` is a floor, counted up to an hour); 5 days after the message was written, or when the receiver refuses for good (policy, unknown recipient, hop cap), the sender's conversation gets a notice. This portal's other orgs are delivered to in a pass of their own; other portals at once, two messages to each at a time and eight per pass (the next pass follows at once while they all get through), and once one for a portal does not get through, its others wait for that one's next try. A notice is a message from the portal itself, `from: "system:federation"` (an address nobody can write to or add), with the failed message's hop count, `replyTo` that message, a body that says what each error code means (never the receiver's own words), and `notice: {code: "not_delivered", message, to: [addresses], reasons: [{to, code}]}`; it names only addresses the message was sent to. Show it as a line from the portal (the SDK's `noticeText`), not as something anyone said. A notice is never sent on, and the Agent never answers one.
+
+**Bots.** Mail from another portal never starts a bot on its own: the Agent holds it for the owner ("Waiting for you"), whatever the bot's "Also accept mail from" says. Hops count across portals: the receiver takes the higher of its own count and the sender's `hops`, and refuses past 8 (`hop_limit`).
+
+### Between portals
+
+`GET /.well-known/mini-portal` (no auth; `404` while federation is off):
+
+```json
+{"host": "mini.acme.com", "inbox": "https://mini.acme.com/fed/v1/inbox",
+ "keys": [{"id": "k1763460000ab12", "alg": "ed25519", "pub": "<base64 of 32 bytes>"},
+          {"id": "k1760000000cd34", "alg": "ed25519", "pub": "…", "notAfter": 1763460000000}]}
+```
+
+The key is made on first start in the data folder (`federation-keys.json`, mode 0600). `mini portal federation-key --rotate` starts signing with a new one and keeps the old one listed with `notAfter` (ms), so a signature it made before then still verifies; `--revoke <id>` stops listing a key at all (one that may have leaked; revoking the signing key starts a new one). Restart the portal afterwards. Receivers fetch a peer's keys again after an hour, so a revoked key is refused within the hour (until a fetch succeeds they use the last keys, for at most a day), and at most once a minute for a key id they do not know.
+
+Fetching a peer's document and delivering to its inbox are HTTPS only, follow no redirects, use no proxy, read at most 64 KB and time out (5 s for the document, 10 s for a delivery), and refuse a host that resolves to any loopback, private, link-local (cloud metadata), shared, multicast or reserved address (the check runs on the addresses the connection then uses).
+
+`POST /fed/v1/inbox` (at most 256 KB), signed with a minimal RFC 9421 profile:
+
+```
+Content-Digest: sha-256=:<base64 of SHA-256 of the body>:
+Signature-Input: fed=("@method" "@target-uri" "content-digest");created=<unix seconds>;nonce="<8–128 of A-Z a-z 0-9 _ - .>";keyid="<host>#<key id>";alg="ed25519"
+Signature: fed=:<base64 of the Ed25519 signature>:
+```
+
+The signature base is RFC 9421 § 2.5's, with `@target-uri` the inbox URL from the receiver's own well-known document. The receiver refuses (`401`, `detail.code`): other components or parameters (`signature_malformed`), a digest that is not the body's (`digest_mismatch`), `created` more than 5 minutes away, whatever its value (`signature_expired`), a nonce it saw in the last 10 minutes (`signature_replayed`), a key the signing host does not publish or published only until before `created` (`unknown_key`), a bad signature (`bad_signature`). Then alignment (`403 alignment`): `origin` and the host of every sender address and message id must be the signing host, so a portal speaks only for its own people and bots, and never for the receiver's.
+
+```json
+{"v": 1, "origin": "mini.acme.com", "org": "acme",
+ "to": ["user:usr_2@mini.beta.org"],
+ "conversation": {"id": "mini.acme.com/cnv_1", "kind": "mail", "title": "Launch"},
+ "message": {"id": "mini.acme.com/msg_1", "from": "user:usr_1@mini.acme.com", "via": "…", "subject": "Launch", "body": "…",
+             "replyTo": "mini.beta.org/msg_7", "hops": 0, "at": 1763460000000}}
+```
+
+`conversation.id` is where the conversation started; each copy is found again by it (a direct message also by its two members). Only that conversation's own portal (the host in its id) opens a copy of it or adds people to one, and never to a direct message: another portal naming a conversation the receiving org has no copy of is refused (`not_origin`), and any sender that is not where the conversation started must already be a member and reaches only members (anyone else `not_a_member`). Into a conversation that started on the receiver, no delivery adds anyone. Unknown fields are refused. The answer is `200 {accepted: [addresses], refused: [{to, code, message}]}` with `code` one of `not_here`, `unknown_recipient`, `federation_denied`, `hop_limit`, `not_a_member`, `not_origin`, `too_large`; a recipient it already has the message for counts as accepted. A sender's notice uses only the code.
+
+**Key lookups.** A request whose portal's keys are cached needs none. Otherwise, before the signature can be checked, the receiver fetches them only for a portal some enabled org there could admit (else `401 unknown_key` at once), at most 10 and then one every 6 seconds per registrable domain (`mini.acme.com` and `x.acme.com` share `acme.com`; an IPv4 address is its own; the port does not count) and as many per caller address, and at most 8 at once (5 s each); past either, `429`. The hourly refresh of a peer's keys has 2 slots of its own and none of these limits, and is due again a minute after it starts, so no other traffic can hold it off.
+
+**Rate limits** (`429` with `Retry-After`): per client address before the signature is checked (600, then 10 a second). Once it checked out and is aligned, and before anything is stored (the nonce included, so a limited delivery's retry is not a replay): per remote portal's registrable domain (300, then 5 a second; `local/<org id>` for the loopback), per remote sender (30, then one every 2 seconds), then all portals together (2,000, then 100 a second), so a portal over its own limits spends nothing of the shared one. As it is stored: per receiving org (600, then 10 a second), per recipient (60, then one a second) and per conversation a portal opens in an org (30, then one every 20 seconds); over one of these the whole delivery is refused for now. `MINI_PORTAL_RATE_LIMIT=off` turns them off with the others.
 
 ## Extensions implemented beyond v1 spec
 
