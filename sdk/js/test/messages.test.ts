@@ -68,7 +68,7 @@ function setup(opts: { kv?: ReturnType<typeof fakeKv>; portal?: ReturnType<typeo
   const listeners = new Map<string, Set<(e: MiniEvent) => void>>();
   let n = 0;
   const messages = makeMessages({
-    kv, request: portal.request,
+    kv, request: (method, path, body) => portal.request(method, path, body),
     target: () => ({ account: "acc_1", org: "org_1", self: ME }),
     hostEvent: (type, cb) => { const s = listeners.get(type) ?? new Set(); s.add(cb); listeners.set(type, s); return () => { s.delete(cb); }; },
     newId: () => `c_${++n}`,
@@ -164,6 +164,24 @@ describe("mini.messages offline queue", () => {
     expect(t.queued()).toEqual([]);
   });
 
+  it("tries again on its own, backing off, when no event says the portal is back", async () => {
+    vi.useFakeTimers();
+    try {
+      const t = setup();
+      t.portal.add("cnv_1");
+      t.portal.up = false;
+      await t.messages.open("cnv_1").send({ body: "later" });
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(t.portal.attempts).toBe(2);
+      t.portal.up = true;
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(t.portal.sent()).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(t.portal.sent()).toEqual(["later"]);
+      expect(t.queued()).toEqual([]);
+    } finally { vi.useRealTimers(); }
+  });
+
   it("does not knock on every send while it knows the portal is unreachable", async () => {
     const t = setup();
     t.portal.add("cnv_1");
@@ -209,6 +227,31 @@ describe("mini.messages delivery", () => {
     expect(lateSeen).toEqual([]);
   });
 
+  it("fetches again when a message arrives while a fetch is under way", async () => {
+    const t = setup();
+    t.portal.add("cnv_1");
+    const chat = t.messages.open("cnv_1");
+    const seen: ChatMessage[] = [];
+    chat.subscribe("message", (m) => seen.push(m));
+    t.portal.store("cnv_1", { body: "one" });
+    await chat.history();
+    // Hold the first fetch until a later message has been stored and announced inline.
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    const request = t.portal.request;
+    let gets = 0;
+    t.portal.request = async (method: string, path: string, body?: any) => {
+      if (method === "GET" && gets++ === 0) { const answer = await request(method, path, body); await held; return answer as any; }
+      return request(method, path, body);
+    };
+    const big = t.portal.store("cnv_1", { body: "y".repeat(9000) });
+    t.hostEmit("portal.message.created", { data: { conversation: "cnv_1", seq: big.seq, kind: "channel" } });
+    const next = t.portal.store("cnv_1", { body: "three" });
+    t.hostEmit("portal.message.created", { data: { conversation: "cnv_1", seq: next.seq, kind: "channel", message: next } });
+    release();
+    await vi.waitFor(() => expect(seen.map((m) => (m.pending ? -1 : m.seq))).toEqual([2, 3]));
+  });
+
   it("mail creates its conversation and sends, both on retry keys, also from the queue", async () => {
     const t = setup();
     t.portal.up = false;
@@ -227,13 +270,13 @@ describe("mini.messages delivery", () => {
   it("refuses what the portal would refuse before it is queued", async () => {
     const t = setup();
     const chat = t.messages.open("cnv_1");
-    expect(() => chat.send({ body: "x".repeat(16 * 1024 + 1) })).toThrow(/at most 16 KB/);
-    expect(() => chat.send({ body: "é".repeat(8 * 1024 + 1) })).toThrow(/at most 16 KB/);
-    expect(() => chat.send({ body: "  " })).toThrow(/Write a message/);
-    expect(() => chat.send({ body: "x", subject: "s".repeat(257) })).toThrow(/subject/);
-    expect(() => chat.send({ body: "x", from: "u1" as any })).toThrow(/from must be/);
-    expect(() => t.messages.mail.send({ to: ["bot:u2"] as any, subject: "s", body: "x" })).toThrow(/to\[0\]/);
-    expect(() => t.messages.mail.send({ to: [], subject: "s", body: "x" })).toThrow(/at least one/);
+    await expect(chat.send({ body: "x".repeat(16 * 1024 + 1) })).rejects.toThrow(/at most 16 KB/);
+    await expect(chat.send({ body: "é".repeat(8 * 1024 + 1) })).rejects.toThrow(/at most 16 KB/);
+    await expect(chat.send({ body: "  " })).rejects.toThrow(/Write a message/);
+    await expect(chat.send({ body: "x", subject: "s".repeat(257) })).rejects.toThrow(/subject/);
+    await expect(chat.send({ body: "x", from: "u1" as any })).rejects.toThrow(/from must be/);
+    await expect(t.messages.mail.send({ to: ["bot:u2"] as any, subject: "s", body: "x" })).rejects.toThrow(/to\[0\]/);
+    await expect(t.messages.mail.send({ to: [], subject: "s", body: "x" })).rejects.toThrow(/at least one/);
     expect(t.queued()).toEqual([]);
   });
 

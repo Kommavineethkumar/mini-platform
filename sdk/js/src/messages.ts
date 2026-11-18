@@ -24,7 +24,7 @@ export interface MessagesHost {
   kv: Kv;
   request<R = unknown>(method: string, path: string, body?: unknown): Promise<R>;
   target(): MessagesTarget;
-  /** Host events (`portal.message.created`, `portal.resync`, `portal.status`). May throw while the socket is not ready. */
+  /** Host events (`portal.message.created`, `portal.resync`). May throw while the socket is not ready. */
   hostEvent?(type: string, cb: (e: MiniEvent) => void): () => void;
   newId?(): string;
   now?(): number;
@@ -120,6 +120,8 @@ interface Handle {
   messages: Set<(m: ChatMessage) => void>;
   errors: Set<(e: MessageSendFailure) => void>;
   catching: Promise<void> | null;
+  /** Another catch-up was asked for while one ran: its answer may predate the message that asked. */
+  again: boolean;
 }
 
 export function makeMessages(host: MessagesHost): MiniMessages {
@@ -266,13 +268,19 @@ export function makeMessages(host: MessagesHost): MiniMessages {
     return answer;
   }
 
-  async function catchUp(h: Handle, since: number) {
-    if (h.catching) return h.catching;
+  /** Fetches what the handle misses after `since`. One fetch at a time, and one more when asked meanwhile. */
+  function catchUp(h: Handle, since: number): Promise<void> {
+    if (h.catching) { h.again = true; return h.catching; }
     h.catching = (async () => {
+      let from = since;
       try {
-        const r = await host.request<Record<string, unknown>>("GET", `${base}/conversations/${enc(h.id)}/messages${qs(h.target, { since, limit: MESSAGE_LIMITS.page })}`);
-        const list = Array.isArray(r?.messages) ? r.messages : [];
-        for (const x of list) { const m = parseMessage(x); if (m) emit(h, m); }
+        do {
+          h.again = false;
+          const r = await host.request<Record<string, unknown>>("GET", `${base}/conversations/${enc(h.id)}/messages${qs(h.target, { since: from, limit: MESSAGE_LIMITS.page })}`);
+          const list = Array.isArray(r?.messages) ? r.messages : [];
+          for (const x of list) { const m = parseMessage(x); if (m) emit(h, m); }
+          from = h.last;
+        } while (h.again && handles.has(h));
       } catch (e) { if (!isRetryable(e)) console.error("[mini] could not fetch new messages", e); }
       finally { h.catching = null; }
     })();
@@ -303,7 +311,6 @@ export function makeMessages(host: MessagesHost): MiniMessages {
       offs = [
         host.hostEvent("portal.message.created", onCreated),
         host.hostEvent("portal.resync", () => { void reconnect(); handles.forEach((h) => { if (h.last) void catchUp(h, h.last); }); }),
-        host.hostEvent("portal.status", (e) => { if (e.status === "online") void reconnect(); }),
       ];
     } catch { offs = null; /* the event socket is not open yet: the next call tries again */ }
   }
@@ -318,7 +325,7 @@ export function makeMessages(host: MessagesHost): MiniMessages {
   function open(id: string): ConversationHandle {
     if (typeof id !== "string" || !id) throw invalid("Open a conversation by its id.");
     listen();
-    const h: Handle = { id, target: target(), seen: new Set(), last: 0, messages: new Set(), errors: new Set(), catching: null };
+    const h: Handle = { id, target: target(), seen: new Set(), last: 0, messages: new Set(), errors: new Set(), catching: null, again: false };
     handles.add(h);
     return {
       id,
@@ -329,7 +336,7 @@ export function makeMessages(host: MessagesHost): MiniMessages {
         const queued = (await load()).filter((i) => i.k === "message" && i.conversation === id).map(pendingOf);
         return [...got, ...queued];
       },
-      send(m) {
+      async send(m) {
         checkText(m?.body, m?.subject);
         const from = m.from === undefined ? undefined : checkAddress(m.from, "from");
         if (m.replyTo !== undefined && (typeof m.replyTo !== "string" || !m.replyTo)) throw invalid("replyTo is a message id.");
@@ -374,7 +381,7 @@ export function makeMessages(host: MessagesHost): MiniMessages {
         const r = await host.request<Record<string, unknown>>("GET", `${base}/mailbox${qs(target(), { as })}`);
         return (Array.isArray(r?.mail) ? r.mail : []).map(parseConversation).filter((c): c is MailItem => c !== null);
       },
-      send(m) {
+      async send(m) {
         checkText(m?.body, m?.subject);
         if (typeof m.subject !== "string" || !m.subject.trim()) throw invalid("Mail needs a subject.");
         if (!Array.isArray(m.to) || !m.to.length) throw invalid("Mail needs at least one address in to.");

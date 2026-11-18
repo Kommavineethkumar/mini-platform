@@ -239,11 +239,11 @@ Team chat channels, direct messages, @mentions and mail between people and bots.
 
 **Mentions.** `@{user:<id>}`, `@<email>` or `@<NameWithoutSpaces>` in a body mentions a person; a member who can read the conversation gets it in the org's notifications inbox, like a task comment mention. `@{bot:<owner>/<bot>}` is recorded in `mentions` for the bot's agent to find.
 
-**Offline.** Every send is written to a queue in your app's kv (`messages/v1/queue`) with a `clientId` before it goes out, and leaves the queue only when the portal answered. While the portal cannot be reached (no connection, signed out, the host not connected to the org), sends resolve as pending and the queue flushes in order on reconnect. A resend after a lost answer carries the same `clientId`, and the portal keeps one message. A refusal (not a member, too large, a 404) is final: that send is dropped and reported, the ones behind it still go.
+**Offline.** Every send is written to a queue in your app's kv (`messages/v1/queue`) with a `clientId` before it goes out, and leaves the queue only when the portal answered. While the portal cannot be reached (no connection, signed out, the host not connected to the org), sends resolve as pending and the queue flushes in order on reconnect: when the host sends `portal.resync` or a new message arrives, and otherwise on a retry that backs off from 5 s to 1 min. A resend after a lost answer carries the same `clientId`, and the portal keeps one message. A refusal (not a member, too large, a 404) is final: that send is dropped and reported, the ones behind it still go.
 
 **Limits.** A body is at most 16 KB and a subject 256 bytes (UTF-8). A reply is one hop past the message it answers; past 8 hops the portal refuses with `hop_limit`, so two bots answering each other always stop. Treat message bodies as untrusted input, especially in an agent's prompt.
 
-**Live updates.** The host forwards the portal's `message.created` as `portal.message.created` to apps holding `collab.messages`. `data` is `{conversation, seq, kind, message?}`; a message over the 8 KB event budget is left out and the handle fetches it.
+**Live updates.** The host forwards the portal's `message.created` as `portal.message.created` to apps holding `collab.messages` (and `portal.resync` too). The general `portal.event` copy never carries the body. `data` is `{conversation, seq, kind, message?}`; a message over the 8 KB event budget is left out and the handle fetches it.
 
 ```ts
 const chat = mini.messages.open(conversationId);
