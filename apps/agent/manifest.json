@@ -2810,6 +2810,10 @@
     {
       "id": "activity.read",
       "reason": "Show what a run did and touched."
+    },
+    {
+      "id": "collab.messages",
+      "reason": "Give each bot a mail address in a team workspace, so people and other bots can mail it and it can answer them as you."
     }
   ],
   "settings": [

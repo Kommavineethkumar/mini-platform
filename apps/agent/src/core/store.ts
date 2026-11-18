@@ -262,6 +262,10 @@ export const K = {
   botIdem: (convId: string) => `bot-idem:${convId}`,
   /** When a bot's recent runs started, for its runs-per-hour limit. */
   botRate: (convId: string) => `bot-rate:${convId}`,
+  /** The mail a bot was given and what came of it (`BotMailRecord[]`, core/mail.ts). */
+  botMail: (convId: string) => `bot-mail:${convId}`,
+  /** When a bot answered each sender by mail on its own, for its answers-per-hour limit. */
+  botMailRate: (convId: string) => `bot-mail-rate:${convId}`,
   /**
    * Bot runs that failed for good, for every bot of the workspace: `DeadLetterEntry[]`, newest first, then their fences and
    * prune count (see `bot-engine.ts`). A key of its own, never written by an older version: an older writer rebuilds its
@@ -409,6 +413,7 @@ export const unsupportedAtomic = (e: unknown) => {
 /** Keys of one chat's stored data, for deleting it (DC3). */
 export const convKeys = (convId: string) => [
   K.conv(convId), K.draft(convId), K.failedSend(convId), K.outbox(convId), K.botState(convId), K.botMem(convId), K.botRuns(convId), MEM_CHAT_KEY(convId), K.botIdem(convId), K.botRate(convId), K.botReconcile(convId),
+  K.botMail(convId), K.botMailRate(convId),
 ];
 
 /** Out-of-band keys a run's steps hold (`out:<runId>:<stepId>` spilled outputs). */

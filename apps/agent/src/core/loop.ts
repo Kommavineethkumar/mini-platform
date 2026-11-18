@@ -7,6 +7,7 @@ import { ChildControl } from "./child-control";
 import { ChildJobs, type ChildLifetime } from "./child-jobs";
 import { loadHooks, loadHooksForRun } from "./hook-config";
 import { loadFileAgents, fileAgentsBlock } from "./file-agents";
+import { MAIL_REPLIES_PER_HOUR, MAIL_REPLY_MAX_HOPS, getBotMail, isHopLimit, mailReplyAllowed, mailSendPolicy, noteMailReply, parseMailSend } from "./mail";
 import { prepareToolCall, virtualActionId } from "./gate";
 import { boundedHook, StopHookRetries } from "./hooks";
 import { AUTO_SHRINK_AT, compactConversation, compactable, contextUse, contextUsed, cutIndex, estimateTokens, shouldCompact, shrinkToolResults, type BreakdownParts } from "./compact";
@@ -46,6 +47,8 @@ import {
   GOAL_UPDATE,
   GOAL_COMPLETE,
   HANDOFF_TOOL,
+  MAIL_RUN_FREE_TOOLS,
+  MAIL_SEND_TOOL,
   MAX_HANDOFF_DEPTH,
   READ_ONLY_VIRTUAL,
   READ_OUTPUT_TOOL,
@@ -194,7 +197,7 @@ const MAX_CLAIM_REQUESTS = 50;
 /** The loop's own tools that change state or wait for the person: never part of a parallel wave. */
 const SEQUENTIAL_TOOLS = new Set([
   ...BG_NAMES,
-  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, ASK_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, HANDOFF_TOOL, DELEGATE_PARALLEL_TOOL,
+  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, ASK_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, HANDOFF_TOOL, DELEGATE_PARALLEL_TOOL, MAIL_SEND_TOOL,
   ...[...BOT_MEMORY_TOOLS].filter((name) => !READ_ONLY_VIRTUAL.has(name)),
 ]);
 /** Checkpoints kept per chat, files per checkpoint, and characters of inline file previews over all of a chat's checkpoints. */
@@ -304,6 +307,10 @@ export function virtualApprovalPrompt(name: string, input: unknown): string {
   if (name === "handoff_to_bot") return `Hand this task to a bot${str(i.task) ? `: ${clip(str(i.task))}` : ""}?`;
   if (name === "agent_cancel") return `Cancel sub-agent ${str(i.id)}?`;
   if (name === "agent_send") return `Send a message to sub-agent ${str(i.id)}?`;
+  if (name === "mail_send") {
+    const to = Array.isArray(i.to) ? i.to.map(String).join(", ") : str(i.to);
+    return i.replyTo ? `Let this bot answer mail ${clip(str(i.replyTo))} in its thread?` : `Let this bot mail ${clip(to || "someone")}${str(i.subject) ? `: “${clip(str(i.subject))}”` : ""}?`;
+  }
   return `Allow the agent to use ${name.replace(/_/g, " ")}?`;
 }
 
@@ -721,6 +728,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   const newId = (x: string) => (p.newId ? p.newId(x) : defaultId(x));
   const store = new AgentStore(p.store);
   const opts = { ...input.options };
+  // Mail is someone else's words: whatever the bot's mode, every action of a run it started asks the owner first.
+  if (opts.mail) opts.mode = stricterMode(opts.mode, "ask");
   validateCostOptions(opts);
   const maxSteps = effectiveMaxSteps(opts);
   const signal = input.signal;
@@ -795,6 +804,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     ...(opts.handoffDepth ? { handoffDepth: opts.handoffDepth } : {}),
     ...(opts.handoffChain?.length ? { handoffChain: [...opts.handoffChain] } : {}),
     ...(ephemeral ? { ephemeral: true } : {}),
+    ...(opts.mail && !isSub ? { mail: { messageId: opts.mail.messageId, conversation: opts.mail.conversation, from: opts.mail.from, hops: opts.mail.hops } } : {}),
   };
   if (input.resume?.resume) {
     run.tokens = { ...input.resume.resume.tokens };
@@ -1084,7 +1094,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     && (!!conv.bot || (await store.listConversations().then((list) => list.some((c) => c.bot && c.id !== conv!.id), () => false)));
   // Parallel sub-agents pay off when there is more than one source to read.
   const fanout = !isSub && offered.filter((a) => a.sideEffect === "none" && a.appId !== AGENT_APP_ID).length >= 2;
-  const virtualBase = { ask: !!p.ask, delegate: (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, review: interaction === "review" && !isSub, handoff: handoffAllowed, fanout };
+  // A bot's own mail, where this platform reaches the portal and the bot has an address there.
+  const mailFrom = conv.bot && !isSub && p.mail ? p.mail.address(conv.id) : undefined;
+  const virtualBase = { ask: !!p.ask, delegate: (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, review: interaction === "review" && !isSub, handoff: handoffAllowed, fanout, ...(mailFrom ? { mail: mailFrom } : {}) };
   const permissionRules = opts.permissionRules ?? conv.permissionRules;
   let escalationAvailable = canEscalate;
   // Spilled outputs the model may read back: this run's, and the ones earlier turns of the chat showed it.
@@ -1345,6 +1357,63 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     return botMemSandboxed && !overlay ? { ...r, content: `${r.content} (Dry run: nothing was saved.)` } : r;
   };
 
+  /** Calls of the loop's own tools the person approved already (a rule, a hook or a mail run asked first). */
+  const approvedVirtual = new Set<string>();
+  /** The portal refused an answer at the hop cap: nothing more is mailed from this run. */
+  let mailBlocked = false;
+  /** `mail_send`: as the bot, from its own address, under `mailSendPolicy` (core/mail.ts). */
+  const execMail = async (tu: ToolUse): Promise<ContentBlock> => {
+    const from = mailFrom!;
+    const step: Step = { id: newId("step"), kind: "tool", action: virtualActionId(MAIL_SEND_TOOL), toolUseId: tu.id, title: "Mail", input: storable(tu.input, 4000), status: "running", startedAt: now() };
+    run.steps.push(step);
+    run.segments.push({ type: "step", stepId: step.id });
+    textSeg = undefined;
+    thinkSeg = undefined;
+    const finish = async (content: string, isError = false, summary?: string): Promise<ContentBlock> => {
+      step.status = isError ? "error" : "ok";
+      if (isError) step.error = content;
+      else if (summary) step.summary = summary;
+      step.endedAt = now();
+      await saveRun();
+      return { type: "tool_result", toolUseId: tu.id, content, ...(isError ? { isError } : {}) };
+    };
+    const parsed = parseMailSend(tu.input);
+    if ("error" in parsed) return finish(parsed.error, true);
+    if (mailBlocked) return finish("Not sent: the portal already refused an answer in this run because the thread reached its hop limit. Do not send it another way; tell your owner.", true);
+    const trigger = opts.mail;
+    const known = parsed.replyTo && parsed.replyTo !== trigger?.messageId ? await getBotMail(p.store, conv!.id, parsed.replyTo) : undefined;
+    const policy = mailSendPolicy({ mode: guard.mode, trigger, input: parsed, ...(known ? { known } : {}) });
+    if (policy.kind === "refuse") return finish(`Not sent: ${policy.reason}`, true);
+    const thread = policy.kind === "reply" ? { conversation: policy.conversation, replyTo: policy.replyTo, hops: trigger!.hops, to: trigger!.from } : known ? { conversation: known.conversation, replyTo: known.id, hops: known.hops, to: known.from } : undefined;
+    step.title = thread ? `Mail reply to ${thread.to}` : `Mail to ${parsed.to.join(", ")}`.slice(0, 120);
+    if (thread && thread.hops >= MAIL_REPLY_MAX_HOPS) return finish(`Not sent: this thread reached its hop limit (${thread.hops} hops), so no bot answers it any more. Stop answering it and tell your owner.`, true);
+    if (policy.kind === "ask" && !approvedVirtual.has(tu.id)) {
+      if (!p.ask) return finish("Not sent: this mail needs your owner's approval, and Mini cannot ask them here.", true);
+      const question = virtualApprovalPrompt(MAIL_SEND_TOOL, parsed);
+      const approval = await askPerson({ prompt: question, choices: [{ id: "allow", label: "Send" }, { id: "deny", label: "Don't send" }], allowText: false }, question);
+      if (approval.res?.status !== "answered" || approval.res.choiceId !== "allow") return finish("Not sent: your owner did not approve this mail. Do not send it another way.", true);
+    }
+    if (dryRun || ephemeral) return finish(`Dry run: nothing was sent. It would have gone ${thread ? `to the thread of ${thread.replyTo}` : `to ${parsed.to.join(", ")}`}.`, false, "Dry run: not sent");
+    if (policy.kind === "reply") {
+      const rate = await mailReplyAllowed(p.store, conv!.id, trigger!.from, now(), { consume: true });
+      if (!rate.allowed) return finish(`Not sent: this bot already answered ${trigger!.from} ${MAIL_REPLIES_PER_HOUR} times in the last hour. Stop answering and tell your owner.`, true);
+    }
+    try {
+      const sent = thread
+        ? await p.mail!.reply({ from, conversation: thread.conversation, replyTo: thread.replyTo, body: parsed.body, ...(parsed.subject ? { subject: parsed.subject } : {}) })
+        : await p.mail!.send({ from, to: parsed.to, subject: parsed.subject, body: parsed.body });
+      if (thread) await noteMailReply(p.store, conv!.id, thread.replyTo, sent.queued ? `queued:${tu.id}` : sent.id).catch(() => undefined);
+      step.output = storable(sent);
+      return finish(sent.queued ? "Queued: the portal cannot be reached now. It goes out once, when it can." : `Sent from ${from} (message ${sent.id}, hop ${sent.hops}).`, false, sent.queued ? "Queued" : thread ? "Replied" : "Sent");
+    } catch (e) {
+      if (isHopLimit(e)) {
+        mailBlocked = true;
+        return finish("Not sent: the portal refused it because the thread reached its hop limit. Do not retry it or send it another way. Stop, and tell your owner in your answer.", true);
+      }
+      return finish(`Not sent: ${errMessage(e)}`, true);
+    }
+  };
+
   /** The loop's own tools. Returns undefined for a name that is not one of them. */
   const execVirtual = async (tu: ToolUse): Promise<ContentBlock | undefined> => {
     const res = (content: string, isError = false): ContentBlock => ({ type: "tool_result", toolUseId: tu.id, content, ...(isError ? { isError } : {}) });
@@ -1495,6 +1564,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     }
     const childTool = await childJobs.execute(tu);
     if (childTool) return childTool;
+    if (tu.name === MAIL_SEND_TOOL && mailFrom) return execMail(tu);
     if (tu.name === DELEGATE_TOOL) return execDelegate(tu);
     if (tu.name === DELEGATE_PARALLEL_TOOL && !isSub && virtualBase.fanout) return execDelegateParallel(tu);
     if (tu.name === HANDOFF_TOOL && virtualBase.handoff) return execHandoff(tu);
@@ -2001,11 +2071,13 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
         run.steps.push(step); run.segments.push({ type: "step", stepId: step.id }); await saveRun();
         return { type: "tool_result", toolUseId: tu.id, content: `Denied (policy): ${denial}`, isError: true };
       }
+      if (opts.mail && !MAIL_RUN_FREE_TOOLS.has(tu.name)) gated.call.requiresApproval = true;
       if (gated.call.requiresApproval) {
         if (!p.ask) return { type: "tool_result", toolUseId: tu.id, content: "This virtual action requires approval and was not run.", isError: true };
         const question = virtualApprovalPrompt(tu.name, input);
         const approval = await askPerson({ prompt: question, choices: [{ id: "allow", label: "Allow" }, { id: "deny", label: "Deny" }], allowText: false }, question);
         if (approval.res?.status !== "answered" || approval.res.choiceId !== "allow") return { type: "tool_result", toolUseId: tu.id, content: "Virtual action was not approved.", isError: true };
+        approvedVirtual.add(tu.id);
       }
       await execution?.dispatched(tu.id);
       const v = await execVirtual({ ...tu, input });

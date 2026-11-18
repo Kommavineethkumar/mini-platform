@@ -1,5 +1,5 @@
 // Core types for Mini's agent loop. Pure: no DOM, no SDK, so the loop runs in the UI and in the worker.
-import type { ActionInfo, InvokeResponse, MiniError, SideEffect } from "@mini/types";
+import type { ActionInfo, Address, BotAddress, InvokeResponse, MiniError, SideEffect } from "@mini/types";
 import type { MemoryConfig } from "./memory/config";
 
 export type { ActionInfo, InvokeResponse, MiniError, SideEffect };
@@ -1491,3 +1491,33 @@ export interface RunOptions {
   /** Preserve the worker's post-run obligations on a resumed bot claim. */
   resumeFollowupGuard?: boolean;
 }
+
+// ---------------------------------------------------------------- bot mail (core/mail.ts)
+
+/** The mail that started a bot run. Untrusted: the run is held to Ask and only answering in this thread is free. */
+export interface MailTrigger {
+  messageId: string;
+  conversation: string;
+  from: Address;
+  /** The bot's own address: answers go out from it. */
+  to: BotAddress;
+  subject?: string;
+  hops: number;
+  /** Everyone in the thread. */
+  members: Address[];
+}
+export interface RunOptions { mail?: MailTrigger }
+export interface Run { mail?: Pick<MailTrigger, "messageId" | "conversation" | "from" | "hops"> }
+
+export type MailSent = { queued: true } | { queued: false; id: string; conversation: string; hops: number };
+
+/** Mail as a bot (`mini.messages`), where this platform reaches the portal. Absent in the worker, which has no host HTTP. */
+export interface MailPort {
+  /** The bot's address, or undefined where it has none (a personal workspace, signed out, no grant). */
+  address(botId: string): BotAddress | undefined;
+  /** New mail: a conversation of its own, hop 0. */
+  send(m: { from: BotAddress; to: Address[]; subject: string; body: string }): Promise<MailSent>;
+  /** An answer in `conversation`, one hop past `replyTo`. */
+  reply(m: { from: BotAddress; conversation: string; replyTo: string; subject?: string; body: string }): Promise<MailSent>;
+}
+export interface AgentPlatform { mail?: MailPort }
