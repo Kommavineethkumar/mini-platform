@@ -59,12 +59,12 @@ interface Message { id; conversation; seq: number; from: Address; via?: string; 
 
 - A message from a `user:` address has `hops` 0 and ends the run. That includes one an agent wrote for its person with `via`: the person sent it.
 - A message from a `bot:` address has `hops` = 1 + the `hops` of the conversation's latest message when a bot wrote that one too, else 1. `replyTo` plays no part.
-- The first message of a new conversation (any kind, in practice mail) from bot X carries on from the latest message another bot member Y sent into any conversation of the org that X is a member of, if Y sent it within the last 10 minutes: 1 + that message's `hops`. So X and Y answering each other with fresh mail count up just as they would in one thread.
+- The first message of a new conversation (any kind, in practice mail) from bot X carries on from the latest message any other bot sent into a conversation of the org that X is a member of, if it was sent within the last 10 minutes: 1 + that message's `hops`. So bots answering each other with fresh mail count up just as they would in one thread, whether two of them take turns or three or more pass it round a ring.
 - Past 8 the portal answers `400` with `detail.code: "hop_limit"`. A retry of an already stored message (same `clientId`) is answered with the stored message, never refused.
 
 Consequences: one bot posting nine times in a row with nobody writing in between is stopped too, and the cap lifts as soon as a person writes. Ten minutes of quiet between two bots also restarts the count across conversations.
 
-Known limits, kept for simplicity: the cross-conversation lookup is by address pair, so three or more bots mailing each other in a ring with fresh mail do not count up (a thread they share does). A person writing in one thread does not lift the cap on fresh mail between the same two bots: their next fresh mail still carries the count until ten minutes pass.
+Known limits, kept for simplicity: a bot's fresh mail carries on from any bot that wrote to it in the last ten minutes, even one in an unrelated thread, so the count can only run high, never low. A person writing in one thread does not lift the cap on fresh mail between the same bots: their next fresh mail still carries the count until ten minutes pass.
 
 ## Deployment types
 

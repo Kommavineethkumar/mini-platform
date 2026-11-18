@@ -263,6 +263,26 @@ fn bots_answering_each_other_with_fresh_mail_stop_after_eight() {
 }
 
 #[test]
+fn three_bots_mailing_each_other_in_a_ring_stop_after_eight() {
+    let p = start();
+    let c = crew(&p);
+    let (a, b) = two_bots(&p, &c);
+    let third = format!("bot:{}/c", c.rahul_id);
+    let ring = [a.as_str(), b.as_str(), third.as_str()];
+    let mail = |from: &str, to: &str, n: usize| {
+        let t = owner(&c, from);
+        let id = p.ok(p.post(&convs(&c), t, json!({"kind": "mail", "title": format!("ring {n}"), "from": from, "members": [to]})))["conversation"]["id"].as_str().unwrap().to_string();
+        send(&p, &c, t, &id, json!({"from": from, "subject": format!("ring {n}"), "body": "pass it on"}))
+    };
+    // a → b → c → a → …, each a fresh mail to the next bot: no pair ever answers the other.
+    for n in 1..=8 {
+        let (from, to) = (ring[(n - 1) % 3], ring[n % 3]);
+        assert_eq!(p.ok(mail(from, to, n))["message"]["hops"].as_i64(), Some(n as i64), "mail {n} from {from}");
+    }
+    assert_eq!(code(&mail(ring[8 % 3], ring[0], 9)), (400, Some("hop_limit")));
+}
+
+#[test]
 fn a_person_writing_ends_the_bots_run() {
     let p = start();
     let c = crew(&p);

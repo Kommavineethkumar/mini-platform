@@ -316,22 +316,16 @@ const fn is_bot(a: &Address) -> bool {
 
 /// How many bot messages in a row this one would be (docs/design/collaboration-framework.md § Hop cap). A person's
 /// message is 0 and ends the run. A bot's is one more than the conversation's latest message when a bot wrote that too,
-/// else 1. A conversation's first message carries on from the latest message another bot member sent this bot within
-/// [`CHAIN_WINDOW_MS`], so two bots that answer each other with fresh mail stop as well.
-fn hops_for(tx: &mut dyn Tx, conv: &ConversationRow, members: &[ConversationMember], from: &Address, now: i64) -> MiniResult<i64> {
+/// else 1. A conversation's first message carries on from the latest message any other bot sent this bot within
+/// [`CHAIN_WINDOW_MS`], so bots that answer each other with fresh mail stop as well, in pairs or in a ring.
+fn hops_for(tx: &mut dyn Tx, conv: &ConversationRow, from: &Address, now: i64) -> MiniResult<i64> {
     if !is_bot(from) {
         return Ok(0);
     }
     let before = if conv.head > 0 {
         tx.messages_tail(&conv.id, 1)?.pop().filter(|m| is_bot(&m.from)).map(|m| m.hops)
     } else {
-        let mut latest = None;
-        for m in members.iter().filter(|m| is_bot(&m.address) && m.address != *from) {
-            if let Some(x) = tx.message_latest_to(&conv.org_id, &m.address, from, now - CHAIN_WINDOW_MS)? {
-                latest = latest.max(Some(x.hops));
-            }
-        }
-        latest
+        tx.message_latest_bot_to(&conv.org_id, from, now - CHAIN_WINDOW_MS)?.map(|m| m.hops)
     };
     Ok(before.map_or(1, |h| h + 1))
 }
@@ -632,7 +626,7 @@ pub fn send(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: Messag
             .ok_or_else(|| MiniError::not_found("The message you reply to is not in this conversation."))?;
     }
     let now = now_ms();
-    let hops = hops_for(tx, &conv, &members, &from, now)?;
+    let hops = hops_for(tx, &conv, &from, now)?;
     if hops > MAX_HOPS {
         return Err(coded(
             MiniError::invalid(format!("This would be bot message {hops} in a row; bots stop after {MAX_HOPS} until a person writes.")),

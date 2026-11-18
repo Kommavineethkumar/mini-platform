@@ -2799,16 +2799,16 @@ impl Tx for SqliteTx<'_> {
             message_row,
         )
     }
-    fn message_latest_to(&mut self, org: &str, from: &Address, to: &Address, since: i64) -> MiniResult<Option<MessageRow>> {
+    fn message_latest_bot_to(&mut self, org: &str, to: &Address, since: i64) -> MiniResult<Option<MessageRow>> {
         let cols = MESSAGE_COLS.split(", ").map(|c| format!("m.{c}")).collect::<Vec<_>>().join(", ");
         self.one(
             &format!(
                 "SELECT {cols} FROM messages m JOIN conversations c ON c.id = m.conversation_id \
-                 WHERE c.org_id = ?1 AND m.from_address = ?2 AND m.at >= ?4 \
-                 AND EXISTS (SELECT 1 FROM conversation_members cm WHERE cm.conversation_id = m.conversation_id AND cm.address = ?3) \
+                 WHERE c.org_id = ?1 AND m.from_address LIKE 'bot:%' AND m.from_address <> ?2 AND m.at >= ?3 \
+                 AND EXISTS (SELECT 1 FROM conversation_members cm WHERE cm.conversation_id = m.conversation_id AND cm.address = ?2) \
                  ORDER BY m.at DESC, m.rowid DESC LIMIT 1"
             ),
-            params![org, from.to_string(), to.to_string(), since],
+            params![org, to.to_string(), since],
             message_row,
         )
     }
