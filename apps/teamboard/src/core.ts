@@ -97,6 +97,13 @@ export const workTone = (w: TaskWork): "ok" | "warn" | "danger" | "agent" | "neu
 export function memberLabel(m: BotMember): string {
   return `Bot: ${m.name}${m.mine ? " (yours)" : m.owner?.name ? ` · ${m.owner.name}'s` : ""}`;
 }
+/**
+ * How the portal shows another person's bot while the organisation does not share bots: no name, no owner
+ * (crates/mini-portal/src/service/bots.rs `HIDDEN_BOT`).
+ */
+export const HIDDEN_BOT = "A bot";
+/** A bot the assignee list does not offer (someone else's, or one no longer registered), as the task names it. */
+export const unofferedBotLabel = (t: Assigned): string => (t.assigneeLabel === HIDDEN_BOT ? HIDDEN_BOT : `Bot: ${assigneeName(t)}`);
 export type Risk = "low" | "medium" | "high";
 export type ApprovalStatus = "none" | "pending" | "approved" | "rejected";
 export type Approver = { id: string; name?: string } | string | null;

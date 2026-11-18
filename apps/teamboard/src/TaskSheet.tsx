@@ -8,7 +8,7 @@ import type { BotInfo } from "./bots";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabAvatarStack, CollabFieldLock, useCollabRoom, Avatar, Button, Dialog, ErrorNote, Icon, Pill, Sheet, Skeleton, ago } from "@mini/kit";
 import { userAddress } from "@mini/types";
-import { assignedUserId, assigneeFromValue, assigneeInValue, assigneeKind, assigneeName, assigneeValue, explain, fieldsPatch, labelKind, memberLabel, parseLabels, visibleFields, workLabel, workTone } from "./core";
+import { assignedUserId, assigneeFromValue, assigneeInValue, assigneeKind, assigneeName, assigneeValue, explain, fieldsPatch, labelKind, memberLabel, parseLabels, unofferedBotLabel, visibleFields, workLabel, workTone } from "./core";
 import type { AssigneeIn, BlockedBy, BoardData, BotMember, Comment, FieldValues, Milestone, Risk, Task } from "./core";
 import type { BoardApi, TaskPatch } from "./portal";
 import { AssigneeMark, BlockedPill, RiskPills, focusOnMount } from "./parts";
@@ -176,7 +176,7 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
     ...bots.flatMap((b) => { const v = myBotAddress(meId, b); return v ? [{ value: v, label: botLabel(b, bots) }] : []; }),
     ...members.map((m) => ({ value: m.address as string, label: memberLabel(m) })),
     // a bot that is not offered (another person's, or one no longer registered) keeps its name so saving does not drop it
-    ...(kind === "bot" && !bots.some((b) => myBotAddress(meId, b) === current) && !members.some((m) => m.address === current) ? [{ value: current, label: `Bot: ${assigneeName(task)}` }] : []),
+    ...(kind === "bot" && !bots.some((b) => myBotAddress(meId, b) === current) && !members.some((m) => m.address === current) ? [{ value: current, label: unofferedBotLabel(task) }] : []),
     ...agents.filter((a) => !bots.some((b) => b.title === a)).map((a) => ({ value: `agent:${a}`, label: `Agent: ${a}` })),
     ...(kind === "agent" && (bots.some((b) => b.title === task.assigneeLabel) || !agents.includes(task.assigneeLabel!)) ? [{ value: current, label: `Agent: ${task.assigneeLabel}` }] : []),
     ...(canEdit ? [{ value: NEW_AGENT, label: "Another agent…" }] : []),

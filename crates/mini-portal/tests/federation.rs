@@ -1101,6 +1101,7 @@ fn insecure_local_federation_listens_on_loopback_only() {
         seed_packages: vec![],
         federation: Some(true),
         federation_insecure_local: Some(insecure),
+        shared_bots: None,
     };
     let dir = tempfile::tempdir().unwrap();
     let e = rt.block_on(mini_portal::serve(cfg("0.0.0.0:0", true, dir.path()))).err().expect("refused");

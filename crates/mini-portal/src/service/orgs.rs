@@ -40,6 +40,7 @@ pub fn create_org(
         color: None,
         created_at: now,
         created_by: user.id.clone(),
+        shared_bots: None,
     };
     tx.insert_org(&org)?;
     tx.upsert_org_member(&OrgMember {
@@ -109,7 +110,11 @@ pub fn get_org(tx: &mut dyn Tx, user: &User, key: &str) -> MiniResult<Value> {
         .org_member(&org.id, &user.id)?
         .filter(|m| m.status == MemberStatus::Active)
         .map(|m| m.role);
-    Ok(json!({"org": org_json(&org, role)}))
+    let mut v = org_json(&org, role);
+    // whether colleagues see and assign each other's bots, and whether the org chose that or follows the portal's default
+    v["sharedBots"] = json!(super::bots::shared(tx, &org)?);
+    v["sharedBotsChoice"] = json!(org.shared_bots);
+    Ok(json!({"org": v}))
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -119,6 +124,10 @@ pub struct OrgPatch {
     pub slug: Option<String>,
     pub logo_svg: Option<Option<String>>,
     pub color: Option<Option<String>>,
+    /// Colleagues see and assign each other's bots (`true`), or each person's bots are theirs alone (`false`); `null` follows
+    /// the portal's default (`MINI_PORTAL_SHARED_BOTS`).
+    #[serde(default, deserialize_with = "double_option")]
+    pub shared_bots: Option<Option<bool>>,
 }
 
 pub fn patch_org(tx: &mut dyn Tx, user: &User, key: &str, p: OrgPatch) -> MiniResult<Value> {
@@ -159,16 +168,16 @@ pub fn patch_org(tx: &mut dyn Tx, user: &User, key: &str, p: OrgPatch) -> MiniRe
         }
         org.color = color;
     }
+    let sharing = p.shared_bots.filter(|s| *s != org.shared_bots);
+    if let Some(s) = sharing {
+        org.shared_bots = s;
+    }
     tx.update_org(&org)?;
-    audit(
-        tx,
-        Some(&org.id),
-        Some(user),
-        "org.update",
-        "org",
-        &org.id,
-        json!({"name": org.name, "slug": org.slug}),
-    )?;
+    let mut detail = json!({"name": org.name, "slug": org.slug});
+    if sharing.is_some() {
+        detail["sharedBots"] = json!(org.shared_bots);
+    }
+    audit(tx, Some(&org.id), Some(user), "org.update", "org", &org.id, detail)?;
     get_org(tx, user, &org.id)
 }
 

@@ -58,6 +58,12 @@ impl PortalState {
         self.inner.limiter.set_limits(limits);
     }
 
+    /// The portal's default for whether colleagues see and assign each other's bots (`service::bots::shared`), for every org
+    /// that has not chosen. Set at start from `PortalConfig::shared_bots` or `MINI_PORTAL_SHARED_BOTS`; tests flip it here.
+    pub async fn set_shared_bots_default(&self, on: bool) -> mini_contract::MiniResult<()> {
+        self.store.write(move |tx| tx.put_portal_setting(crate::service::bots::SHARED_BOTS_DEFAULT, if on { "1" } else { "0" })).await
+    }
+
     /// Federation's settings, keys, peer cache and outbox wake-up.
     pub fn federation(&self) -> &crate::federation::Federation {
         &self.inner.federation

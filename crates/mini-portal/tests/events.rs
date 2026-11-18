@@ -219,7 +219,8 @@ fn assigning_a_task_announces_it_and_notifies_the_assignee() {
         p.ok(p.get(&format!("{}?since=0", events_path(org)), t))["events"].as_array().unwrap().iter().filter(|e| e["type"] == "task.assigned").cloned().collect()
     };
 
-    // only registered bots take work, under their registered name
+    // only registered bots take work, under their registered name; rahul gives bob's bot work, so the org shares bots
+    p.ok(p.patch(&format!("/orgs/{org}"), &c.w.op, json!({"sharedBots": true})));
     p.ok(p.put(&format!("/orgs/{org}/bots/members"), &bob, json!({"address": format!("bot:{bob_id}/helper"), "name": "Helper"})));
     p.ok(p.put(&format!("/orgs/{org}/bots/members"), &c.rahul, json!({"address": format!("bot:{rahul}/triage"), "name": "Triage"})));
     let to_bob = p.ok(p.post(&tasks, &c.rahul, json!({"title": "Bob's", "assignee": format!("user:{bob_id}")})))["task"]["id"].as_str().unwrap().to_string();

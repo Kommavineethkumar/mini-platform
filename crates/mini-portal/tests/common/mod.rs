@@ -31,6 +31,7 @@ pub fn start_closed(path: &std::path::Path, seed_demo: bool, seed_packages: Vec<
             seed_packages,
             federation: None,
             federation_insecure_local: None,
+            shared_bots: None,
         }))
         .expect("portal starts");
     let base = portal.api_url();
@@ -55,6 +56,7 @@ pub fn start_federated(insecure: bool, public_url: Option<String>) -> TestPortal
             seed_packages: vec![],
             federation: Some(true),
             federation_insecure_local: Some(insecure),
+            shared_bots: None,
         }))
         .expect("portal starts");
     // Where it listens, whatever public URL it was given.

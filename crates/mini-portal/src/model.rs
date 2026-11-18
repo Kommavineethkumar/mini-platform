@@ -133,6 +133,8 @@ pub struct Org {
     pub color: Option<String>,
     pub created_at: i64,
     pub created_by: String,
+    /// Whether colleagues see and assign each other's bots: `None` follows the portal's default (`service::bots::shared`).
+    pub shared_bots: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

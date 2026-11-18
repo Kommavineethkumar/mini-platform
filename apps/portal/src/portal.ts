@@ -53,7 +53,7 @@ export async function orMissing<T>(p: Promise<T>): Promise<T | null> {
 
 export const me = () => req<Me>("GET", "/me");
 export const org = async (o: string) => { const r: any = await req("GET", `/orgs/${enc(o)}`); return (r?.org ?? r) as Org; };
-export const patchOrg = (o: string, body: { name?: string; color?: string | null; logoSvg?: string | null }) => req("PATCH", `/orgs/${enc(o)}`, body);
+export const patchOrg = (o: string, body: { name?: string; color?: string | null; logoSvg?: string | null; sharedBots?: boolean | null }) => req("PATCH", `/orgs/${enc(o)}`, body);
 
 // ---------------------------------------------------------------- members and invites
 

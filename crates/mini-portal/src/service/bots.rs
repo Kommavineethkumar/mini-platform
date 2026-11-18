@@ -213,6 +213,36 @@ pub fn delete(tx: &mut dyn Tx, user: &User, org_key: &str, bot_id: &str) -> Mini
 /// Bots one person may register in one org.
 pub const MAX_MEMBERS_PER_OWNER: usize = 50;
 
+/// The portal's own default for [`shared`], kept in `portal_settings` (set from `MINI_PORTAL_SHARED_BOTS` at start).
+pub const SHARED_BOTS_DEFAULT: &str = "shared_bots_default";
+
+/// Whether colleagues in `org` see and assign each other's bots (docs/design/company-and-federation.md § 2, Decisions): the
+/// org's own choice, else the portal's default, else off. Off, a person's registered bots are theirs alone: nobody else is
+/// offered them, nobody else may give them work, and a task one of them has shows "A bot" to everyone but its owner.
+pub fn shared(tx: &mut dyn Tx, org: &Org) -> MiniResult<bool> {
+    match org.shared_bots {
+        Some(s) => Ok(s),
+        None => Ok(tx.portal_setting(SHARED_BOTS_DEFAULT)?.as_deref() == Some("1")),
+    }
+}
+
+/// [`shared`] for an org known by id (a missing org shares nothing).
+pub fn shared_in(tx: &mut dyn Tx, org_id: &str) -> MiniResult<bool> {
+    match tx.org_by_id(org_id)? {
+        Some(o) => shared(tx, &o),
+        None => Ok(false),
+    }
+}
+
+/// What `reader` is shown for one of `owner`'s bots in `org_id`: `name` to its owner, or to anyone while bots are shared;
+/// otherwise [`HIDDEN_BOT`], with no owner or name.
+pub fn shown_name(tx: &mut dyn Tx, reader: &str, org_id: &str, bot: &Address, name: String) -> MiniResult<String> {
+    Ok(if bot.owner() == reader || shared_in(tx, org_id)? { name } else { HIDDEN_BOT.to_string() })
+}
+
+/// How someone else's bot is shown while bots are not shared.
+pub const HIDDEN_BOT: &str = "A bot";
+
 fn member_view(tx: &mut dyn Tx, m: &BotMember, user: &User) -> MiniResult<Value> {
     Ok(json!({
         "address": m.address, "name": m.name, "role": m.role, "acceptsFrom": m.accepts_from, "workspaceId": m.workspace_id,
@@ -250,18 +280,23 @@ fn accepts_user(tx: &mut dyn Tx, m: &BotMember, user: &User) -> MiniResult<bool>
     })
 }
 
-/// `GET /orgs/{org}/bots/members`: the caller's own registered bots, and others' whose work starts on at once for the caller.
+/// `GET /orgs/{org}/bots/members`: the caller's own registered bots, and, while the org shares bots ([`shared`]), others'
+/// whose `accepts_from` covers the caller. `shared` says which it is.
 pub fn members(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
+    let sharing = shared(tx, &org)?;
     let mut out = Vec::new();
     for m in tx.bot_members(&org.id)? {
+        if m.owner_user_id != user.id && !sharing {
+            continue;
+        }
         let owner_active = tx.org_member(&org.id, &m.owner_user_id)?.is_some_and(|x| x.status == MemberStatus::Active);
         if owner_active && accepts_user(tx, &m, user)? {
             out.push(member_view(tx, &m, user)?);
         }
     }
-    Ok(json!({"bots": out}))
+    Ok(json!({"bots": out, "shared": sharing}))
 }
 
 /// `PUT /orgs/{org}/bots/members {address, name, role?, acceptsFrom?, workspaceId?}`: the owner registers one of their bots,

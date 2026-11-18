@@ -438,6 +438,9 @@ UPDATE fed_org_policy SET
 "# },
     // Who wrote each outbox row's message, so an org and a sender each have a cap on rows waiting (`fed_outbox_sender`).
     Migration { name: "fed_outbox_sender", hooks: &[fed_outbox_sender], sql: "SELECT 1;" },
+    // Whether colleagues see and assign each other's bots (`orgs.shared_bots`, null: the portal's default), and the portal's
+    // own settings, such as that default (`portal_settings`; docs/design/company-and-federation.md § 2, Decisions).
+    Migration { name: "bot_sharing", hooks: &[bot_sharing], sql: "CREATE TABLE IF NOT EXISTS portal_settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);" },
 ];
 
 /// One step of the schema, known by a name that never changes. A database records the names it applied
@@ -555,6 +558,10 @@ fn fed_outbox_sender(c: &Connection) -> MiniResult<()> {
          CREATE INDEX IF NOT EXISTS fed_outbox_sender ON fed_outbox(sender_id, state);",
     )
     .map_err(db_err)
+}
+
+fn bot_sharing(c: &Connection) -> MiniResult<()> {
+    ensure_columns(c, &[("orgs", "shared_bots", "ALTER TABLE orgs ADD COLUMN shared_bots INTEGER NULL")])
 }
 
 fn task_assigned_via(c: &Connection) -> MiniResult<()> {
@@ -931,7 +938,7 @@ fn device_row(r: &Row) -> rusqlite::Result<Device> {
         last_seen_at: r.get(7)?,
     })
 }
-const ORG_COLS: &str = "o.id, o.slug, o.name, o.logo_svg, o.color, o.created_at, o.created_by";
+const ORG_COLS: &str = "o.id, o.slug, o.name, o.logo_svg, o.color, o.created_at, o.created_by, o.shared_bots";
 fn org_row(r: &Row) -> rusqlite::Result<Org> {
     Ok(Org {
         id: r.get(0)?,
@@ -941,6 +948,7 @@ fn org_row(r: &Row) -> rusqlite::Result<Org> {
         color: r.get(4)?,
         created_at: r.get(5)?,
         created_by: r.get(6)?,
+        shared_bots: r.get(7)?,
     })
 }
 const MEMBER_COLS: &str =
@@ -1664,8 +1672,8 @@ impl Tx for SqliteTx<'_> {
 
     fn insert_org(&mut self, o: &Org) -> MiniResult<()> {
         self.exec(
-            "INSERT INTO orgs(id, slug, name, logo_svg, color, created_at, created_by) VALUES (?1,?2,?3,?4,?5,?6,?7)",
-            params![o.id, o.slug, o.name, o.logo_svg, o.color, o.created_at, o.created_by],
+            "INSERT INTO orgs(id, slug, name, logo_svg, color, created_at, created_by, shared_bots) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+            params![o.id, o.slug, o.name, o.logo_svg, o.color, o.created_at, o.created_by, o.shared_bots],
         )?;
         Ok(())
     }
@@ -1685,9 +1693,16 @@ impl Tx for SqliteTx<'_> {
     }
     fn update_org(&mut self, o: &Org) -> MiniResult<()> {
         self.exec(
-            "UPDATE orgs SET slug = ?2, name = ?3, logo_svg = ?4, color = ?5 WHERE id = ?1",
-            params![o.id, o.slug, o.name, o.logo_svg, o.color],
+            "UPDATE orgs SET slug = ?2, name = ?3, logo_svg = ?4, color = ?5, shared_bots = ?6 WHERE id = ?1",
+            params![o.id, o.slug, o.name, o.logo_svg, o.color, o.shared_bots],
         )?;
+        Ok(())
+    }
+    fn portal_setting(&mut self, key: &str) -> MiniResult<Option<String>> {
+        self.one("SELECT value FROM portal_settings WHERE key = ?1", [key], |r| r.get(0))
+    }
+    fn put_portal_setting(&mut self, key: &str, value: &str) -> MiniResult<()> {
+        self.exec("INSERT INTO portal_settings(key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value", params![key, value])?;
         Ok(())
     }
     fn all_orgs(&mut self) -> MiniResult<Vec<Org>> {
@@ -1704,7 +1719,7 @@ impl Tx for SqliteTx<'_> {
                  WHERE m.user_id = ?1 AND m.status <> 'removed' ORDER BY o.name"
             ),
             [user_id],
-            |r| Ok((org_row(r)?, member_row_at(r, 7)?)),
+            |r| Ok((org_row(r)?, member_row_at(r, 8)?)),
         )
     }
     fn upsert_org_member(&mut self, m: &OrgMember) -> MiniResult<()> {

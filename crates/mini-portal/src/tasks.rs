@@ -983,7 +983,7 @@ pub fn create_task(
         None => None,
     };
     let parent_id = parent.as_ref().map(|p| p.id.clone());
-    let (assignee, assignee_label) = validate_assignee(tx, &sc, user, acting_as.as_ref(), input.assignee)?;
+    let (assignee, assignee_label) = validate_assignee(tx, &sc, user, acting_as.as_ref(), input.assignee, None)?;
     let due = input.due.as_deref().map(clean_due).transpose()?.flatten();
     let labels = clean_labels(input.labels.unwrap_or_default())?;
     let risk = input.risk.as_deref().map(Risk::parse).transpose()?.unwrap_or(Risk::Low);
@@ -1072,7 +1072,7 @@ pub fn get_task(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
     require(tx, user, Perm::ReadTasks, &sc)?;
     let cfg =
         boardcfg::load_board_config(tx, &sc.org_id, &sc.workspace_id, sc.project_id.as_deref())?;
-    let comments = comments_json(tx, &t.id)?;
+    let comments = comments_json(tx, user, &t.id)?;
     let mut names = Names::default();
     let count = comments.len() as i64;
     Ok(
@@ -1133,7 +1133,8 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, mut p: TaskPatch) -> 
     let before = t.assignee.clone();
     let mut reassigned = false;
     if let Some(a) = p.assignee {
-        let (assignee, label) = validate_assignee(tx, &sc, user, None, a)?;
+        // the assignee it has already is not given again: editing a task never needs the right to give its bot work
+        let (assignee, label) = validate_assignee(tx, &sc, user, None, a, t.assignee.as_ref())?;
         if assignee != t.assignee || label != t.assignee_label {
             reassigned = assignee != t.assignee;
             t.assignee = assignee;
@@ -1465,7 +1466,7 @@ pub fn delete_task(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> 
 pub fn list_comments(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
     let t = find_task(tx, id)?;
     require(tx, user, Perm::ReadTasks, &Scope::of_task(&t))?;
-    Ok(json!({"comments": comments_json(tx, &t.id)?}))
+    Ok(json!({"comments": comments_json(tx, user, &t.id)?}))
 }
 
 pub fn add_comment(tx: &mut dyn Tx, user: &User, id: &str, input: CommentIn) -> MiniResult<Value> {
@@ -1512,7 +1513,7 @@ pub fn add_comment(tx: &mut dyn Tx, user: &User, id: &str, input: CommentIn) -> 
         json!({"title": t.title, "commentId": c.id, "workspaceId": t.workspace_id, "projectId": t.project_id, "from": c.from}),
     )?;
     let mut names = Names::default();
-    Ok(json!({"comment": comment_json(tx, &mut names, &c)?}))
+    Ok(json!({"comment": comment_json(tx, user, &mut names, &c)?}))
 }
 
 /// Tasks across every board in an org that the caller can read (the "My tasks" view).
@@ -1824,10 +1825,19 @@ fn assigned(tx: &mut dyn Tx, user: &User, via: Option<&str>, t: &TaskRow, a: &Ad
         tx.notification_put(&t.org_id, NotificationAbout::TaskAssigned { task: &t.id, assignee: a }, &owner, &user.id, &t.title)?;
     }
     let detail = json!({
-        "title": t.title, "assignee": a, "assigneeLabel": t.assignee_label, "owner": owner,
+        "title": t.title, "assignee": a, "assigneeLabel": event_label(tx, t)?, "owner": owner,
         "workspaceId": t.workspace_id, "projectId": t.project_id,
     });
     audit(tx, &t.org_id, user, via, "task.assign", "task", &t.id, detail)
+}
+
+/// The assignee's label in an event or audit row, which every reader of the board (and the org's admins) sees: a bot's name
+/// only while the org shares bots.
+pub(crate) fn event_label(tx: &mut dyn Tx, t: &TaskRow) -> MiniResult<Option<String>> {
+    Ok(match &t.assignee {
+        Some(a) if a.is_bot() && !crate::service::bots::shared_in(tx, &t.org_id)? => Some(crate::service::bots::HIDDEN_BOT.to_string()),
+        _ => t.assignee_label.clone(),
+    })
 }
 
 /// The stored `(assignee, assignee_label)` for what the request asked. A person must be an active member who can work on the
@@ -1841,6 +1851,7 @@ fn validate_assignee(
     user: &User,
     acting_as: Option<&Address>,
     a: Option<AssigneeIn>,
+    current: Option<&Address>,
 ) -> MiniResult<(Option<Address>, Option<String>)> {
     let lead_only = || MiniError::invalid("A lead bot assigns work only to its owner's other registered bots.");
     let a = match a {
@@ -1874,6 +1885,11 @@ fn validate_assignee(
     if !a.is_bot() {
         return Ok((Some(a), None));
     }
+    // Someone else's bot is theirs alone unless the org shares bots (docs/design/company-and-federation.md § 2, Decisions).
+    // Said the same whether it is registered or not, so the refusal tells nothing about another person's bots.
+    if a.owner() != user.id && current != Some(&a) && !crate::service::bots::shared_in(tx, &sc.org_id)? {
+        return Err(MiniError::invalid("Bots are not shared in this organization: only their owner gives them work.").with_detail(json!({"code": "bot_not_shared"})));
+    }
     let member = tx.bot_member(&sc.org_id, &a)?.ok_or_else(|| {
         MiniError::invalid(format!("That bot of {} is not registered to take work: its owner turns on \"Can take work\" in Bot Studio.", u.name))
             .with_detail(json!({"code": "bot_not_registered"}))
@@ -1886,9 +1902,26 @@ fn validate_assignee(
 #[derive(Default)]
 struct Names {
     users: HashMap<String, Value>,
+    shared: HashMap<String, bool>,
 }
 
 impl Names {
+    /// What `reader` is shown for a bot in `org`: its name, or "A bot" when it is someone else's and bots are not shared.
+    fn bot(&mut self, tx: &mut dyn Tx, reader: &str, org: &str, bot: &Address, name: String) -> MiniResult<String> {
+        if bot.owner() == reader {
+            return Ok(name);
+        }
+        let shared = match self.shared.get(org) {
+            Some(s) => *s,
+            None => {
+                let s = crate::service::bots::shared_in(tx, org)?;
+                self.shared.insert(org.to_string(), s);
+                s
+            }
+        };
+        Ok(if shared { name } else { crate::service::bots::HIDDEN_BOT.to_string() })
+    }
+
     fn user(&mut self, tx: &mut dyn Tx, id: &str) -> MiniResult<Value> {
         if let Some(v) = self.users.get(id) {
             return Ok(v.clone());
@@ -1899,11 +1932,12 @@ impl Names {
     }
 }
 
-/// What to call the assignee: a person's name, a bot's label (else its id), or a free-text agent's name.
-fn assignee_label(tx: &mut dyn Tx, names: &mut Names, t: &TaskRow) -> MiniResult<Option<String>> {
+/// What to call the assignee: a person's name, a bot's label (else its id; "A bot" to anyone but its owner while bots are not
+/// shared), or a free-text agent's name.
+fn assignee_label(tx: &mut dyn Tx, reader: &User, names: &mut Names, t: &TaskRow) -> MiniResult<Option<String>> {
     Ok(match &t.assignee {
         Some(Address::User { id, .. }) => names.user(tx, id)?["name"].as_str().map(String::from),
-        Some(Address::Bot { bot, .. }) => Some(t.assignee_label.clone().unwrap_or_else(|| bot.clone())),
+        Some(a @ Address::Bot { bot, .. }) => Some(names.bot(tx, &reader.id, &t.org_id, a, t.assignee_label.clone().unwrap_or_else(|| bot.clone()))?),
         Some(Address::System(_)) | None => t.assignee_label.clone(),
     })
 }
@@ -1959,7 +1993,7 @@ fn task_json(
     defs: &[FieldDef],
 ) -> MiniResult<Value> {
     let created_by = names.user(tx, &t.created_by)?;
-    let assignee_label = assignee_label(tx, names, t)?;
+    let assignee_label = assignee_label(tx, user, names, t)?;
     let (blocked_by, blocked, _) = dependency_details(tx, user, t)?;
     Ok(json!({
         "id": t.id,
@@ -1994,13 +2028,15 @@ fn task_json(
     }))
 }
 
-fn comment_json(tx: &mut dyn Tx, names: &mut Names, c: &TaskComment) -> MiniResult<Value> {
+fn comment_json(tx: &mut dyn Tx, reader: &User, names: &mut Names, c: &TaskComment) -> MiniResult<Value> {
     let a = names.user(tx, &c.author_id)?;
-    // A bot's comment says which bot: its registered name, else its id (the author is still its owner, who answers for it).
+    // A bot's comment says which bot: its registered name, else its id (the author is still its owner, who answers for it);
+    // "A bot" to anyone but its owner while bots are not shared.
     let from_name = match &c.from {
         Some(addr @ Address::Bot { bot, .. }) => {
             let org = tx.task_by_id(&c.task_id)?.map(|t| t.org_id).unwrap_or_default();
-            Some(tx.bot_member(&org, addr)?.map(|m| m.name).unwrap_or_else(|| bot.clone()))
+            let name = tx.bot_member(&org, addr)?.map(|m| m.name).unwrap_or_else(|| bot.clone());
+            Some(names.bot(tx, &reader.id, &org, addr, name)?)
         }
         _ => None,
     };
@@ -2009,11 +2045,11 @@ fn comment_json(tx: &mut dyn Tx, names: &mut Names, c: &TaskComment) -> MiniResu
     )
 }
 
-fn comments_json(tx: &mut dyn Tx, task_id: &str) -> MiniResult<Vec<Value>> {
+fn comments_json(tx: &mut dyn Tx, reader: &User, task_id: &str) -> MiniResult<Vec<Value>> {
     let mut names = Names::default();
     let mut out = Vec::new();
     for c in tx.task_comments(task_id)? {
-        out.push(comment_json(tx, &mut names, &c)?);
+        out.push(comment_json(tx, reader, &mut names, &c)?);
     }
     Ok(out)
 }

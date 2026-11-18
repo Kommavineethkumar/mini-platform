@@ -12,6 +12,7 @@
 //!     seed_packages: vec![],
 //!     federation: None,
 //!     federation_insecure_local: None,
+//!     shared_bots: None,
 //! }).await?;
 //! println!("portal on {}", portal.url());
 //! portal.wait().await;
@@ -73,6 +74,9 @@ pub struct PortalConfig {
     /// Plain HTTP and local addresses for peers (`--federation-insecure-local`), for tests on one machine; `None` follows
     /// `MINI_PORTAL_FEDERATION_INSECURE_LOCAL`.
     pub federation_insecure_local: Option<bool>,
+    /// The portal's default for whether colleagues see and assign each other's bots, for every org that has not chosen
+    /// (`service::bots::shared`); `None` follows `MINI_PORTAL_SHARED_BOTS` (`1` or `true`: shared). Off by default.
+    pub shared_bots: Option<bool>,
 }
 
 /// A running portal. Dropping it stops the server; prefer [`RunningPortal::shutdown`] for a graceful stop.
@@ -157,6 +161,8 @@ pub async fn serve(cfg: PortalConfig) -> anyhow::Result<RunningPortal> {
         start_federation(&state, &cfg.data_dir, &fed, &url, state.public_url.is_some())?;
     }
     state.federation().set_config(fed);
+    let shared_bots = cfg.shared_bots.unwrap_or_else(|| matches!(std::env::var("MINI_PORTAL_SHARED_BOTS").as_deref(), Ok("1") | Ok("true")));
+    state.set_shared_bots_default(shared_bots).await.map_err(|e| anyhow::anyhow!("bot sharing: {}", e.message))?;
     // No operator yet: the first account needs a one-time code, shown here and nowhere else.
     if let Some(code) = setup_code::issue_if_needed(&state.store).await.map_err(|e| anyhow::anyhow!("setup code: {}", e.message))? {
         println!("{}", setup_code::banner(&code, Some(&url)));

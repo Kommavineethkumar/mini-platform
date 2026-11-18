@@ -118,6 +118,10 @@ pub fn trust(tx: &mut dyn Tx, t: &TaskRow, member: Option<&BotMember>) -> MiniRe
         return Ok(Trust::Other);
     }
     let mut worst = party(tx, t, bot, member, by)?;
+    // a colleague's assignment starts nothing on its own while the org does not share bots (one made before it stopped)
+    if by.owner() != bot.owner() && !crate::service::bots::shared_in(tx, &t.org_id)? {
+        worst = Trust::Other;
+    }
     for w in &t.content_by {
         worst = worst.and(match w {
             Writer::By(a) => party(tx, t, bot, member, a)?,
@@ -175,6 +179,7 @@ fn work_view(tx: &mut dyn Tx, user: &User, t: &TaskRow, names: &mut Names) -> Mi
     };
     let mut v = task_json(tx, user, names, t, count, &cfg.fields)?;
     v["trust"] = json!(trust);
+    v["sharedBots"] = json!(crate::service::bots::shared_in(tx, &t.org_id)?);
     // which report waits, for the owner's devices only (the board sees that one waits, not which)
     if let Some(h) = t.work.as_ref().and_then(|w| w.held.as_ref()) {
         v["work"]["held"] = json!({"run": h.run, "hash": h.hash});
@@ -421,6 +426,7 @@ pub fn transition(tx: &mut dyn Tx, user: &User, id: &str, input: WorkIn) -> Mini
         }
     }
     let owner = bot.owner().into_owned();
+    let label = super::event_label(tx, &t)?;
     audit(
         tx,
         &t.org_id,
@@ -430,7 +436,7 @@ pub fn transition(tx: &mut dyn Tx, user: &User, id: &str, input: WorkIn) -> Mini
         "task",
         &t.id,
         json!({
-            "title": t.title, "assignee": bot, "assigneeLabel": t.assignee_label, "owner": owner,
+            "title": t.title, "assignee": bot, "assigneeLabel": label, "owner": owner,
             "from": input.from, "to": input.to, "wait": next.wait, "host": next.host, "error": next.error,
             // the host that made the move, so a host's router can tell its own give-backs from work queued for it
             "byHost": host, "deferredUntil": next.deferred_until,

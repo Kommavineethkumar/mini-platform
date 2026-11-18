@@ -53,6 +53,9 @@ pub trait Tx {
     fn org_by_id(&mut self, id: &str) -> MiniResult<Option<Org>>;
     fn org_by_slug(&mut self, slug: &str) -> MiniResult<Option<Org>>;
     fn update_org(&mut self, o: &Org) -> MiniResult<()>;
+    /// A setting of the portal itself (`portal_settings`), such as the operator's default for bot sharing.
+    fn portal_setting(&mut self, key: &str) -> MiniResult<Option<String>>;
+    fn put_portal_setting(&mut self, key: &str, value: &str) -> MiniResult<()>;
     fn all_orgs(&mut self) -> MiniResult<Vec<Org>>;
     fn orgs_for_user(&mut self, user_id: &str) -> MiniResult<Vec<(Org, OrgMember)>>;
     fn upsert_org_member(&mut self, m: &OrgMember) -> MiniResult<()>;

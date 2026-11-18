@@ -72,6 +72,20 @@ describe("an organisation board's bot task", () => {
     expect(btn("Dispatch to Bot")).toBeUndefined();
   });
 
+  it("shows another person's bot as \"a bot\" while bots are not shared, and offers only mine", async () => {
+    // the portal names it "A bot" to everyone but its owner, and lists only my own bots
+    const t = task({ assignee: "bot:bob/helper", assigneeLabel: "A bot", assignedBy: "user:bob" });
+    const api = { botMembers: vi.fn(async () => [members[0]!]), comments: vi.fn(async () => []), updateTask: vi.fn() };
+    await act(async () => {
+      render(h(TaskSheet, { task: t, data: data(t), meId: "alice", api: api as never, today: "2026-11-18", agents: [], onClose: () => {}, onSaved: () => {}, onCommented: () => {}, onDeleted: () => {} }), host);
+    });
+    await flush();
+    const labels = [...(document.querySelector("#ts-who") as HTMLSelectElement).options].map((o) => [o.value, o.textContent]);
+    expect(labels).toContainEqual(["bot:bob/helper", "A bot"]);
+    expect(labels.filter(([v]) => v?.startsWith("bot:"))).toEqual([["bot:alice/triage", "Bot: Triage (yours)"], ["bot:bob/helper", "A bot"]]);
+    expect(document.body.textContent).not.toContain("Bob's");
+  });
+
   it("labels the work and the bots for people", () => {
     expect(memberLabel(members[1]!)).toBe("Bot: Helper · Bob's");
     expect([workLabel({ state: "queued" }), workLabel({ state: "running" }), workLabel({ state: "waiting_owner", wait: "result" }), workLabel({ state: "done" })]).toEqual(["Queued", "Working", "Report waits for its owner", "Bot done"]);
