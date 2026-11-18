@@ -1,0 +1,70 @@
+# Collaboration framework (design)
+
+Date: 2026-11-18. Status: in progress on branch `collab-framework`.
+
+## Goal
+
+One small collaboration layer that any Mini app can use: presence, live shared state (a canvas, a board, a doc), chat, @mentions, and mail between people and bots. It always goes through the Portal. It works in every deployment type, including a standalone install that registers with a portal and creates its own org instead of joining one. A Figma-like canvas app (`apps/canvas`) proves it.
+
+## What already exists (do not rebuild)
+
+- `mini.collab` rooms (`sdk/js/src/collab.ts`, `sdk/types/collab.ts`). A keyed map of entries plus an arrangement map. Server-numbered last-writer-wins per key, `base` for a 3-way per-field merge, optimistic pending ops, an offline queue in kv that replaces same-key writes and flushes in order, 30-day tombstones, presence with cursors and selection.
+- Host proxy `/api/v1/collab/{kind}/{scope}/{room}[/ops|presence]` (`crates/mini-host/src/api.rs`). App id comes from the app token, so rooms are per app.
+- Portal rooms (`crates/mini-portal/src/service/collab.rs`) and the per-org event hub (`crates/mini-portal/src/events.rs`, 1024 replay events, presence unnumbered).
+- Host SSE subscriber with poll fallback (`crates/mini-host/src/portal.rs`), re-emitted on `/api/v1/events`.
+- Task comments with mentions and `org_notifications` (`crates/mini-portal/src/task_discussion.rs`).
+
+This matches Figma's published model closely: a server-authoritative per-property LWW map, optimistic local apply, reconnect by refetch plus replaying the local queue, and a separate store for comments and other non-document data. See `figma-notes` below.
+
+## What is missing, and the decision for each
+
+| Gap | Decision | Why |
+| --- | --- | --- |
+| Live drags flood the numbered feed | In-flight drags travel on presence as `live` (ephemeral, unnumbered, never stored). Durable ops are written on commit (pointer up) and at most every 250 ms during a long drag. | Three people dragging at 20 Hz is 60 numbered events/s, which overflows the 1024-event replay buffer in about 17 s. A polling host (15 to 30 s) would then miss events and refetch the whole room each time. Presence is already the ephemeral channel. |
+| Chat, @mentions outside tasks | A new append-only primitive, `conversations` and `messages`, in new portal tables with numbered `message.*` feed events using the existing `Audience`. Mentions reuse one parser and `org_notifications`. | A room is the wrong shape for a log: 2000 entries, 4 MB, LWW, tombstones. |
+| Bot mail | Mail is a conversation of kind `mail` addressed to people or bots. A bot address is `bot:<ownerUserId>/<botId>` and the bot acts as its owner with `via`. Each message carries `hops`; the portal rejects past 8. | Agents are deliberately not portal principals (`docs/AGENTS.md`). The hop cap mirrors the Agent's `handoffDepth` limit and stops two bots looping. Mail bodies are untrusted input to any agent that reads them. |
+| Cross-app access | Messaging is not per app. It gets a real capability, `collab.messages`, in `CAPABILITIES`, checked on the host route. | Unlike rooms, channels cross apps, so the grant matters. |
+| Standalone install | No new principal. The install registers an account and creates its own org (`POST /orgs`, self-serve on an open portal). | The code path already exists and is covered by the harness. |
+| Transport speed | Keep HTTP POST plus SSE. A WebSocket is added only if the two-host harness measures commit-to-peer latency over 250 ms p95 on localhost. | The realtime design doc puts WebSocket out of v1. Measure first. |
+
+## Data shapes
+
+```ts
+// Presence, extended (sdk/types/collab.ts). Bounded by the portal's 4 KB presence limit.
+interface WirePresence { session; id; name; role; selection?; cursor?; editing?; live?: Record<string, unknown>; at }
+
+// Canvas document (apps/canvas). One room entry per shape.
+type ShapeId = `${ClientId}:${number}`;            // client id plus counter, created offline-safe
+interface Shape { kind: "rect" | "ellipse" | "text" | "frame"; parent: { id: ShapeId | "root"; pos: string }; // parent and fractional index move together
+  x; y; w; h; rot; fill; stroke; text? }
+
+// Messaging (sdk/types/messages.ts)
+type Address = `user:${string}` | `bot:${string}/${string}`;
+type ConversationKind = "channel" | "dm" | "mail";
+interface Conversation { id; org; kind: ConversationKind; title?; scope: { kind: "org" | "workspace" | "project"; id }; members: Address[]; createdBy; createdAt }
+interface Message { id; conversation; seq: number; from: Address; via?: string; body: string; subject?: string; mentions: Address[]; replyTo?: string; hops: number; at: number }
+```
+
+## Deployment types
+
+| Deployment | Path | Offline behaviour |
+| --- | --- | --- |
+| Desktop host joined to an org | app → host proxy → portal; events portal SSE → host → `/api/v1/events` | Rooms read from the kv cache and queue writes. Messages queue in kv and send on reconnect. |
+| Headless `mini serve` | same | same |
+| Standalone install | registers on a portal and creates its own org, then same path | same |
+| Phone through Mini Relay | the phone talks to its host; the host owns the portal leg | The host leg is unchanged. The relay leg uses relay RPC over WebSocket, which works through quick tunnels (SSE does not). |
+| Portal restart | event `epoch` changes, every host resyncs (full room refetch) | Durable state is in portal SQLite; only the replay buffer is lost. |
+
+Out of scope: federation between two portals, end-to-end encryption on the wire, and multi-instance portals (the event hub is in memory).
+
+## Canvas rendering
+
+Canvas 2D, not WebGL. A uniform-grid spatial index over shape bounds drives viewport culling and hit-testing. Redraw at most once per animation frame, and only when the document, the viewport, or a peer's presence changed. Text is drawn per frame from cached layouts. This stays at 60 fps for a few thousand shapes, which is within the room's 2000-entry cap. A larger document would shard into one room per page.
+
+## Verification
+
+`tools/e2e/collab.e2e.mjs` runs a real `mini portal` and two `mini serve` hosts as two users. It checks: convergence of concurrent edits to different properties of one shape; echo suppression of pending keys; a delete racing a late offline write; kill and restart of the portal mid-edit, then convergence after the epoch resync; offline edits and reconnect; chat with a mention creating a notification; bot-to-bot mail stopping at the hop cap; and a standalone install creating its own org. It reports commit-to-peer latency.
+
+## figma-notes
+
+Primary sources: figma.com/blog/how-figmas-multiplayer-technology-works, /making-multiplayer-more-reliable, /livegraph-real-time-data-fetching-at-figma, /realtime-editing-of-ordered-sequences, /figma-rendering-powered-by-webgpu, /speeding-up-file-load-times-one-page-at-a-time. Figma has not published how it throttles cursors or how it culls, so the choices above are ours.

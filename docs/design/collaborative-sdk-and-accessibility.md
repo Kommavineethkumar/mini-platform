@@ -1,6 +1,6 @@
 # Collaborative SDK and platform accessibility (design)
 
-Date: 2026-11-14. Status: **proposal, implementation-ready**. Nothing here is built. Companion to `portal-collaboration-and-pm.md` (roles, scope tree) and `portal-realtime-and-gateway.md` (org event feed, snapshots).
+Date: 2026-11-14. Status: **built** (SDK, host proxy, portal rooms; see `collaboration-framework.md` for what came next). Companion to `portal-collaboration-and-pm.md` (roles, scope tree) and `portal-realtime-and-gateway.md` (org event feed, snapshots).
 
 ## 0. Summary
 
