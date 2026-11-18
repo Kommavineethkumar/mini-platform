@@ -443,3 +443,37 @@ describe("messages from outside the org", () => {
     expect(parseMessage({ ...base, origin: 7 })).toBeNull();
   });
 });
+
+describe("mini.messages.at", () => {
+  it("aims calls at another account and org, and shares the queue with the context's client", async () => {
+    const t = setup();
+    t.portal.add("cnv_1");
+    const paths: string[] = [];
+    const request = t.portal.request.bind(t.portal);
+    t.portal.request = async <R,>(method: string, path: string, body?: any): Promise<R> => {
+      paths.push(`${method} ${path}`);
+      // the lists are not in the fake portal: an empty one says where the call went
+      if (method === "GET" && /\/(conversations|mailbox)\?/.test(path)) return { conversations: [], mail: [] } as R;
+      return request<R>(method, path, body);
+    };
+    const other = t.messages.at({ account: "acc_2", org: "org_2" });
+    await other.conversations({ kind: "mail" });
+    await other.mail.inbox();
+    const chat = other.open("cnv_1");
+    await chat.history();
+    t.portal.up = false;
+    await chat.send({ body: "to org 2" });
+    expect(paths.slice(0, 3)).toEqual([
+      "GET /api/v1/messages/conversations?account=acc_2&org=org_2&kind=mail",
+      "GET /api/v1/messages/mailbox?account=acc_2&org=org_2",
+      "GET /api/v1/messages/conversations/cnv_1/messages?account=acc_2&org=org_2",
+    ]);
+    // one queue: the context's client sees the send waiting, aimed where it was sent
+    expect((await t.messages.pending()).map((p) => p.body)).toEqual(["to org 2"]);
+    expect(t.queued()[0]?.target).toEqual({ account: "acc_2", org: "org_2" });
+    // the context's own client still goes to the context
+    t.portal.up = true;
+    await t.messages.conversations();
+    expect(paths.at(-1)).toBe("GET /api/v1/messages/conversations?account=acc_1&org=org_1");
+  });
+});
