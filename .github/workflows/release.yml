@@ -275,10 +275,6 @@ jobs:
       - name: Prepare Azure Artifact Signing
         if: ${{ vars.AZ_SIGN_ENDPOINT != '' }}
         shell: pwsh
-        env:
-          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
         run: |
           $dir = Join-Path $env:RUNNER_TEMP 'azsign'
           New-Item -ItemType Directory -Force -Path $dir | Out-Null
@@ -292,6 +288,9 @@ jobs:
       - name: Package
         shell: pwsh
         env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
           MINI_WIN_PFX_BASE64: ${{ secrets.WINDOWS_PFX_BASE64 }}
           MINI_WIN_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
           MINI_STORE_IDENTITY: ${{ vars.MINI_STORE_IDENTITY }}
@@ -477,7 +476,7 @@ jobs:
           MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
         run: |
           set -euo pipefail
-          if [[ $CROSS_REPO == false && -z $MINISIGN_SECRET_KEY ]]; then
+          if [[ $CROSS_REPO == false && -z $MINISIGN_SECRET_KEY && -z $MINISIGN_PUBKEY ]]; then
             echo "::notice::SHA256SUMS is unsigned"
             exit 0
           fi
