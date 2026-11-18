@@ -827,6 +827,74 @@ fn emit_collab(state: &S, event: &OrgEvent, account: &str, org: &str, me: Option
     }
 }
 
+/// The capability behind `/api/v1/messages/…` and `portal.message.created` (docs/design/collaboration-framework.md).
+pub const MESSAGES_CAPABILITY: &str = "collab.messages";
+
+/// The payload of `portal.message.created`: the feed event as the portal sent it, plus the account. `data` is
+/// `{conversation, seq, kind, message?}`; without `message` the reader fetches `?since=`.
+fn message_payload(event: &OrgEvent, account: &str, org: &str, me: Option<&str>) -> Value {
+    let scope = match (&event.project_id, &event.workspace_id) {
+        (Some(p), w) => json!({ "kind": "project", "projectId": p, "workspaceId": w }),
+        (None, Some(w)) => json!({ "kind": "workspace", "workspaceId": w }),
+        (None, None) => json!({ "kind": "org" }),
+    };
+    json!({
+        "account": account, "orgId": org, "seq": event.seq, "ts": event.ts, "actorId": event.actor_id,
+        "scope": scope, "target": { "kind": "conversation", "id": event.target_id }, "data": event.detail,
+        "mine": me.is_some_and(|u| !u.is_empty() && u == event.actor_id),
+    })
+}
+
+/// Installed apps that declare and hold `collab.messages`.
+fn message_apps(state: &S) -> Vec<String> {
+    let mut ids: Vec<String> = state
+        .store
+        .app_list()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|a| a.manifest.declares(MESSAGES_CAPABILITY).is_some() && crate::dispatch::grant_constraints(state, a, MESSAGES_CAPABILITY).is_ok())
+        .map(|a| a.id)
+        .collect();
+    ids.sort();
+    ids.dedup();
+    ids
+}
+
+/// Forwards `message.created` to the shell (untagged) and to every app that holds `collab.messages`: messages cross apps, and
+/// an app token only receives events tagged with its own id (ws.rs `visible`). Anything else is left alone.
+fn emit_message(state: &S, event: &OrgEvent, account: &str, org: &str, me: Option<&str>) {
+    if event.action != "message.created" {
+        return;
+    }
+    let payload = message_payload(event, account, org, me);
+    state.emit(Event::new("portal.message.created", payload.clone()));
+    for app in message_apps(state) {
+        state.emit(Event::new("portal.message.created", payload.clone()).for_app(&app));
+    }
+}
+
+/// Where a messages call goes: the connected account and org named by `account`/`org`, or the only one there is. Not being
+/// connected is reported like an unreachable portal (`upstream_error`), so a client keeps its queue instead of dropping it.
+pub fn messages_target(state: &S, account: Option<&str>, org: Option<&str>) -> MiniResult<(AccountRow, String)> {
+    let mut hits = Vec::new();
+    for a in state.store.account_list()? {
+        if account.is_some_and(|x| x != a.id) {
+            continue;
+        }
+        let orgs: Vec<String> = a.me["orgs"].as_array().into_iter().flatten().filter_map(|o| o["id"].as_str().map(String::from)).collect();
+        for id in orgs {
+            if org.is_none_or(|x| x == id) {
+                hits.push((a.clone(), id));
+            }
+        }
+    }
+    match hits.len() {
+        0 => Err(MiniError::new(ErrorCode::UpstreamError, "Not connected to the portal of this organization.")),
+        1 => Ok(hits.remove(0)),
+        _ => Err(MiniError::invalid("Several organizations are connected: name one with org (and account).")),
+    }
+}
+
 /// Where a collab room lives: the connected account whose cached tree has this workspace or project, its org, and the portal's own
 /// id of the scope. `scope_id` may carry the account prefix of a context workspace (`<account>/<workspace>`).
 pub fn collab_target(state: &S, account: Option<&str>, org: Option<&str>, scope_kind: &str, scope_id: &str) -> MiniResult<(AccountRow, String, String)> {
@@ -1121,6 +1189,7 @@ async fn handle_sse_frame(state: &S, acct: &AccountRow, org: &str, frame: SseFra
             }
             if event.seq <= cursor { return Ok(()); }
             emit_collab(state, &event, &acct.id, org, me_id);
+            emit_message(state, &event, &acct.id, org, me_id);
             emit_live(state, &live, "portal.event", event.host_payload(&acct.id, org, me_id));
             let fx = effects_of(std::slice::from_ref(&event));
             if !fx.none() {
@@ -1338,6 +1407,7 @@ pub async fn poll_org_events(state: &S, acct: &AccountRow, org_id: &str) -> Mini
         if !baseline {
             for e in &fresh {
                 emit_collab(state, e, &acct.id, org_id, me_id.as_deref());
+                emit_message(state, e, &acct.id, org_id, me_id.as_deref());
                 emit_live(state, &live, "portal.event", e.host_payload(&acct.id, org_id, me_id.as_deref()));
             }
             out.delivered += fresh.len();
@@ -1652,6 +1722,66 @@ mod tests {
         // anything else is not a collab event
         emit_collab(s, &ev("task.move", Some("ws_1"), None), "acc_1", "org_1", None);
         assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn message_events_go_to_the_shell_and_to_apps_holding_collab_messages_only() {
+        use mini_contract::{Grant, InstalledApp, RuleDecision};
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        let s = &host.state;
+        let app = |id: &str, caps: Value| InstalledApp {
+            id: id.into(), version: "1.0.0".into(),
+            manifest: serde_json::from_value(json!({"schema": "mini.app/v1", "id": id, "name": id, "version": "1.0.0", "publisher": {"id": "acme", "name": "Acme"}, "capabilities": caps})).unwrap(),
+            scope: Scope { kind: ScopeKind::User, id: None }, enabled: true, required: false, source: "local".into(), sha256: "x".into(), installed_at: 0,
+            dir: std::env::temp_dir().join("mini-portal-message-test-not-used"),
+        };
+        let declares = json!([{"id": "collab.messages", "reason": "chat"}]);
+        s.store.app_upsert(&app("dev.acme.chat", declares.clone())).unwrap();
+        s.store.app_upsert(&app("dev.acme.asked", declares)).unwrap(); // declared, never allowed
+        s.store.app_upsert(&app("dev.acme.board", json!([]))).unwrap();
+        let grant = |app: &str, decision| Grant {
+            id: format!("g_{app}"), app_id: app.into(), capability: "collab.messages".into(), constraints: json!({}),
+            scope: Scope { kind: ScopeKind::User, id: None }, decision, granted_by: "user".into(), created_at: 0, expires_at: None,
+        };
+        s.store.grant_insert(&grant("dev.acme.chat", RuleDecision::Allow)).unwrap();
+        s.store.grant_insert(&grant("dev.acme.asked", RuleDecision::Deny)).unwrap();
+        assert_eq!(message_apps(s), vec!["dev.acme.chat".to_string()]);
+
+        let created = OrgEvent::parse(&json!({"seq": 9, "type": "message.created", "at": 5, "actorId": "u2", "orgId": "org_1",
+            "scope": {"kind": "org"}, "target": {"kind": "conversation", "id": "cnv_1"},
+            "data": {"conversation": "cnv_1", "seq": 3, "kind": "channel", "message": {"id": "msg_1", "body": "hi"}}})).unwrap();
+        let mut rx = s.events.subscribe();
+        emit_message(s, &created, "acc_1", "org_1", Some("u1"));
+        let (a, b) = (rx.try_recv().unwrap(), rx.try_recv().unwrap());
+        assert!(rx.try_recv().is_err(), "nobody else gets a copy");
+        assert_eq!((a.kind.as_str(), a.app_id.as_deref()), ("portal.message.created", None));
+        assert_eq!((b.kind.as_str(), b.app_id.as_deref()), ("portal.message.created", Some("dev.acme.chat")));
+        let p = Value::Object(a.payload);
+        assert_eq!((p["scope"].clone(), p["target"].clone()), (json!({"kind": "org"}), json!({"kind": "conversation", "id": "cnv_1"})));
+        assert_eq!((p["seq"].as_u64(), p["data"]["seq"].as_u64(), p["data"]["message"]["id"].as_str(), p["mine"].as_bool()), (Some(9), Some(3), Some("msg_1"), Some(false)));
+        // a collab event is not a message
+        emit_message(s, &ev("task.move", Some("ws_1"), None), "acc_1", "org_1", None);
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_messages_call_goes_to_the_one_connected_org_or_the_one_named() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        let s = &host.state;
+        assert_eq!(messages_target(s, None, None).unwrap_err().code, ErrorCode::UpstreamError, "not connected reads as offline");
+        let account = |id: &str, orgs: Value| AccountRow {
+            id: id.into(), portal_url: "http://127.0.0.1:1".into(), user: json!({"id": "u1"}), me: json!({"orgs": orgs}),
+            status: "online".into(), token_item: None, created_at: 0, updated_at: 0,
+        };
+        s.store.account_upsert(&account("acc_1", json!([{"id": "org_1"}]))).unwrap();
+        let find = |a: Option<&str>, o: Option<&str>| messages_target(s, a, o).map(|(acct, org)| (acct.id, org)).map_err(|e| e.code);
+        assert_eq!(find(None, None), Ok(("acc_1".into(), "org_1".into())));
+        s.store.account_upsert(&account("acc_2", json!([{"id": "org_2"}, {"id": "org_3"}]))).unwrap();
+        assert_eq!(find(None, None), Err(ErrorCode::InvalidInput));
+        assert_eq!(find(None, Some("org_3")), Ok(("acc_2".into(), "org_3".into())));
+        assert_eq!(find(Some("acc_1"), Some("org_3")), Err(ErrorCode::UpstreamError));
     }
 
     #[test]
