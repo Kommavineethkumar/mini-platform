@@ -77,6 +77,7 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
       {!capabilities.cloudflaredAvailable && <ErrorNote error={capabilities.reason || "cloudflared is not available. Install Cloudflare Tunnel on this computer, then refresh."} />}
       {status.url && status.state === "running" ? <>
         <div class="lbl">Public URL</div><Code>{status.url}</Code>
+        <div class="hint">This is the current tunnel address. For a new browser, use Pair another device. For a bookmark that follows this computer, use Persistent link.</div>
         <div><Button icon="copy" disabled={blocked} onClick={() => void copy(status.url!, "Public URL copied")}>Copy public URL</Button></div>
       </> : <div class="muted">{status.state === "starting" ? "Waiting for Cloudflare to connect and report the public URL…" : "Start a tunnel to make Mini available remotely."}</div>}
       {(() => {
@@ -134,7 +135,7 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
     <Section title="Tunnel" sub="Quick tunnels use a temporary address. Named tunnels use your Cloudflare hostname.">
       <Select label="Tunnel mode" value={config.mode} disabled={blocked} options={[{ value: "quick", label: "Quick tunnel" }, { value: "named", label: "Named tunnel" }]}
         onChange={(mode) => { change({ mode }); setToken(""); }} />
-      {config.mode === "quick" ? <div class="hint">Quick tunnels do not support Server-Sent Events (SSE), so live streaming features may not work. Use a named tunnel for ongoing access.</div> : <>
+      {config.mode === "quick" ? <div class="hint">Quick tunnels do not support Server-Sent Events (SSE), so live streaming features may not work. A named tunnel provides a fixed hostname and supports SSE.</div> : <>
         <Field label="Public hostname" value={config.publicHostname} disabled={blocked} onInput={(publicHostname) => change({ publicHostname })} placeholder="mini.example.com" hint="Configure this hostname in your Cloudflare tunnel." />
         <Field label="Tunnel token" type="password" value={token} disabled={blocked} onInput={setToken} placeholder={status.tokenConfigured ? "Token set — leave blank to keep it" : "Paste your Cloudflare tunnel token"}
           hint="Stored securely on this computer for future starts. Mini never returns the saved token; leave this field blank to keep it. This field clears after saving." />

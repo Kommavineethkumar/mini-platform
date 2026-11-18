@@ -1,7 +1,7 @@
 // Mini Relay launcher. A persistent link (#/k/<secret>) names one computer; this page finds where it is right now and hands you
 // to it. The registry only holds ciphertext: the link's secret (never sent anywhere) derives both the record id and the key. It never auto-redirects, never proxies, and never sees a pairing code: the code travels in the URL fragment of the
 // navigation to your computer. All registry data is untrusted, so it is only ever written with textContent.
-import { ago, connectUrl, isStale, lookup, parseDeviceParam, parseTarget } from "./model.js";
+import { ago, connectUrl, isStale, lookup, parseDeviceParam, parseTarget, QUICK_SUFFIX } from "./model.js";
 
 const CFG = window.MINI_RELAY_CONFIG || {};
 const DEV = ["localhost", "127.0.0.1"].includes(location.hostname);
@@ -47,7 +47,7 @@ const asTarget = (it) => (it.kind === "k" ? { kind: "k", secret: it.secret } : {
 
 // ---- routing ------------------------------------------------------------------------------------------------------------
 const app = document.getElementById("app"), side = document.getElementById("side"), pane = document.getElementById("pane");
-let route = { view: "home" }, token = 0, pendingPair = "", live = new Map(); // live: key -> last registry result this visit
+let route = { view: "home" }, token = 0, pendingPair = null, live = new Map(); // live: key -> last registry result this visit
 
 function parseRoute() {
   const hash = location.hash || "#/";
@@ -98,11 +98,11 @@ function viewNotFound() {
 function welcome(compact) {
   return h("section", { class: "intro" },
     !compact && h("h1", { class: "h-big" }, "Reach your Mini from anywhere."),
-    h("p", { class: "lead" }, compact ? "A persistent link always points at the same computer, even when Relay restarts on a new address." : "One link per computer. It keeps working when Relay restarts on a new address; you only need a fresh pairing code."),
+    h("p", { class: "lead" }, "Have a pairing link? Open it directly on this device to connect now. To find your computer again after its tunnel address changes, set up a bookmark."),
     h("ol", { class: "steps" },
-      h("li", {}, h("div", {}, h("b", {}, "Copy the link"), h("span", {}, "In Mini on your computer: Relay → Persistent link → Copy."))),
-      h("li", {}, h("div", {}, h("b", {}, "Open it here"), h("span", {}, "Bookmark it or add it to your home screen. It never changes. Treat it like a password: it is the key to where your computer is."))),
-      h("li", {}, h("div", {}, h("b", {}, "Pair"), h("span", {}, "Create a pairing code in Mini → Relay and paste it. Codes last 5 minutes; sessions last up to 12 hours.")))));
+      h("li", {}, h("div", {}, h("b", {}, "On your computer"), h("span", {}, "In Mini → Relay, select Start tunnel and wait for Running. Enable Persistent link and choose Copy persistent link."))),
+      h("li", {}, h("div", {}, h("b", {}, "On this device"), h("span", {}, "Open the full persistent link and bookmark it. From this page, you can also paste it under Add a computer and select Add."))),
+      h("li", {}, h("div", {}, h("b", {}, "Pair this browser"), h("span", {}, "On your computer, select Create pairing link, then Copy pairing link. Send it to this device. Within five minutes, paste the whole link into Pairing code on the bookmarked page and select Connect (or Reconnect on a remembered browser).")))));
 }
 
 function addCard(focus) {
@@ -111,14 +111,18 @@ function addCard(focus) {
   const form = h("form", { class: "card", onsubmit: (e) => {
     e.preventDefault();
     const t = parseTarget(input.value);
-    if (!t) { err.textContent = "That doesn’t look like a Mini Relay link, or a hostname such as mini.example.com."; err.hidden = false; return; }
-    if (t.pair) pendingPair = t.pair;
+    if (!t || t.host === location.hostname) {
+      err.textContent = "Paste the full link from Copy persistent link in Mini, including #/k/…, or the hostname of your tunnel.";
+      err.hidden = false;
+      return;
+    }
+    pendingPair = t.pair ? t : null;
     remember(t, { name: t.name, host: t.host });
     go(hashOf(t));
   } },
     h("h2", {}, "Add a computer"),
     h("div", { class: "field" }, input, btn("Add", { kind: "primary", type: "submit", icon: "plus" })),
-    h("p", { class: "hint", id: "add-hint" }, "A persistent link from Mini → Relay, a named-tunnel hostname, or a pairing link."),
+    h("p", { class: "hint", id: "add-hint" }, "Paste your full persistent link, including #/k/…, to save this computer. A named hostname or a pairing link for the current tunnel also works."),
     err);
   return form;
 }
@@ -128,13 +132,15 @@ async function viewDetail(t, mine) {
   let rec = null, status = "checking", reason = "";
   const paint = () => {
     if (mine !== token) return;
-    live.set(k, status === "ok" ? (rec.online && !isStale(rec) ? "online" : "offline") : status === "error" ? "error" : "");
+    let availability = status === "error" ? "error" : "";
+    if (status === "ok" && rec.online !== null) availability = rec.online && !isStale(rec) ? "online" : "offline";
+    live.set(k, availability);
     renderSide();
     pane.replaceChildren(...detailNodes(t, rec, status, reason, local, retry));
   };
   const retry = async () => {
     status = "checking"; paint();
-    if (t.kind === "h") { rec = { name: t.name || local.name || t.host, mode: "named", host: t.host, online: null, updatedAt: null }; status = "ok"; }
+    if (t.kind === "h") { rec = { name: t.name || local.name || t.host, mode: t.host.endsWith(QUICK_SUFFIX) ? "quick" : "named", host: t.host, online: null, updatedAt: null }; status = "ok"; }
     else {
       const r = await lookup(REGISTRY, t.secret);
       status = r.status; reason = r.reason || ""; rec = r.record || null;
@@ -149,7 +155,8 @@ async function viewDetail(t, mine) {
 
 function detailNodes(t, rec, status, reason, local, retry) {
   const title = (rec && rec.name) || local.name || (t.kind === "h" ? t.host : status === "missing" ? "Unknown computer" : "Your computer");
-  const nodes = [head(title, "Persistent link", ib("copy", "Copy persistent link", copyLink(t)), ib("trash", "Forget this computer", () => { forget(t); live.delete(keyOf(t)); go("#/"); }, "danger"))];
+  const linkLabel = t.kind === "k" ? "Persistent link" : "Tunnel address";
+  const nodes = [head(title, linkLabel, ib("copy", t.kind === "k" ? "Copy persistent link" : "Copy link to this tunnel", copyLink(t)), ib("trash", "Forget this computer", () => { forget(t); live.delete(keyOf(t)); go("#/"); }, "danger"))];
   const body = h("div", { class: "stack" });
   nodes.push(h("div", { class: "pbody" }, body));
 
@@ -158,7 +165,7 @@ function detailNodes(t, rec, status, reason, local, retry) {
     : status === "error" && !rec ? ["Can’t reach registry", "warn"]
     : rec && rec.stale ? ["Last known address", "warn"]
     : isStale(rec) ? ["Not responding", "warn"]
-    : rec && rec.online === true ? ["Online", "ok"] : rec && rec.online === false ? ["Offline", ""] : ["Named link", ""];
+    : rec && rec.online === true ? ["Online", "ok"] : rec && rec.online === false ? ["Offline", ""] : ["Status unknown", ""];
   body.append(h("div", { class: "hero" }, h("span", { class: "glyph" }, ICON("laptop", 24)),
     h("div", { class: "grow" }, h("h1", {}, title), h("div", { class: "meta" },
       h("span", { class: "pill", "data-k": pill[1] }, h("i"), pill[0]),
@@ -191,25 +198,31 @@ function detailNodes(t, rec, status, reason, local, retry) {
 
 function connectCard(rec, t, retry) {
   const device = (readBook().items[keyOf(t)] || {}).device || "";
-  const input = h("input", { class: "inp", id: "code", type: "text", autocomplete: "one-time-code", autocapitalize: "off", spellcheck: "false", placeholder: device ? "Optional: this device is remembered" : "Paste pairing code", "aria-describedby": "code-hint", value: pendingPair || null });
+  const input = h("input", { class: "inp", id: "code", type: "text", autocomplete: "one-time-code", autocapitalize: "off", spellcheck: "false", placeholder: device ? "Optional: this device is remembered" : "Paste pairing link or code", "aria-describedby": "code-hint", value: pendingPair?.host === rec.host ? pendingPair.pair : null });
   const err = h("p", { class: "err", role: "alert", hidden: true });
   const fail = (m) => { err.textContent = m; err.hidden = false; };
   const go_ = (code, { open } = {}) => {
     let c = code.trim();
-    if (c.includes("#pair=") || c.startsWith("http")) { const p = parseTarget(c); if (p && p.host && p.host !== rec.host) return fail(`That pairing link is for ${p.host}, not this computer.`); c = (p && p.pair) || c; }
+    if (c.includes("#pair=") || c.startsWith("http")) {
+      const p = parseTarget(c);
+      if (p?.kind === "k") return fail("Open the persistent link as a bookmark. Paste a fresh link from Create pairing link here.");
+      if (!p?.pair) return fail("Copy the whole pairing link from Mini, including #pair= and the code.");
+      if (p.host !== rec.host) return fail(`That pairing link is for ${p.host}, not this computer.`);
+      c = p.pair;
+    }
     if (!c && !open && !device) return fail("Enter a pairing code from Mini → Relay → Pair another device.");
     // The persistent link rides along only for a code: it lets the pair page offer to remember this device. It goes to
     // your own computer's address, in the fragment, never to a server.
     const ret = c && t.kind === "k" ? `${location.origin}/${hashOf(t)}` : "";
     const dest = open ? connectUrl(rec.host, "") : connectUrl(rec.host, c, { device, ret });
     if (!dest) return;
-    pendingPair = ""; remember(t, { lastUsedAt: Date.now(), seenBefore: true, host: rec.host, name: rec.name });
+    pendingPair = null; remember(t, { lastUsedAt: Date.now(), seenBefore: true, host: rec.host, name: rec.name });
     location.assign(dest);
   };
   return h("form", { class: "card", onsubmit: (e) => { e.preventDefault(); go_(input.value); } },
     h("h2", {}, "Connect"),
     h("div", {}, h("label", { class: "lbl", for: "code" }, "Pairing code"), input,
-      h("p", { class: "hint", id: "code-hint" }, device ? "This device is remembered, so you can connect without a code. Paste a new one to pair again." : "In Mini: Relay → Pair another device. Or paste the whole pairing link.")),
+      h("p", { class: "hint", id: "code-hint" }, device ? "This device is remembered, so you can connect without a code. Paste a new one to pair again." : "In Mini → Relay, choose Create pairing link. Paste the whole tunnel link here, including #pair= and the code.")),
     err,
     h("div", { class: "actions" },
       btn(device ? "Reconnect" : "Connect", { kind: "primary lg", type: "submit", icon: "link" }),

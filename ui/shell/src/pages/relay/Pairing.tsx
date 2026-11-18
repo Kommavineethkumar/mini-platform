@@ -40,13 +40,13 @@ export function RelayPairing({ enabled, toast }: { enabled: boolean; toast: (mes
       <Toggle label="Remember this device" on={remember} disabled={!enabled || action.busy} onChange={(on) => { request.current++; setPair(undefined); setRemember(on); }} />Let this device reconnect without a new code
     </label>
     <div class="hint">{remember ? "After Relay restarts, the device can sign itself back in for 30 days since it was last used, with the same access. It appears under Remembered devices, where you can forget it. Off by default." : "Each device needs a fresh pairing code after Relay restarts."}</div>
-    <div class="hint">The link contains a one-time code that expires after five minutes. The public URL alone does not sign a device in.</div>
+    <div class="hint">Open the pairing link on the other device to sign in once. It expires in five minutes.</div>
     <div><Button disabled={!enabled || action.busy} onClick={() => void create()}>Create pairing link</Button></div>
     <ErrorNote error={action.error} />
     {visible && <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       <div role="status">Pairing link expires in {Math.ceil((pair.expiresAt - Math.max(now, Date.now())) / 1000)} seconds. Access: {pair.scope === "full" ? "Full" : "Read-only"}.</div>
       <PairQr value={pair.url} />
-      <div class="hint">Scan with the other device's camera to pair in its browser. The QR code is generated locally.</div>
+      <div class="hint">Scan with the other device to pair now. If you opened your Mini Relay bookmark there, choose Copy pairing link here and paste it into Pairing code on that device.</div>
       <Code>{pair.url}</Code>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <Button icon="copy" disabled={action.busy} onClick={() => void copy("browser")}>Copy pairing link</Button>

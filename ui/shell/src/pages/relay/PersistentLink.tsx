@@ -36,7 +36,7 @@ export function RelayPersistentLink({ relayRunning, disabled, toast }: { relayRu
         <Button icon="refresh" disabled={disabled || act.busy} onClick={() => { if (confirm("Replace the link? Bookmarks to the old one will stop working.")) void set({ enabled: true, rotate: true }); }}>Replace link</Button>
       </div>
     </>}
-    <div class="hint">Open the link on any device, then enter a pairing code from Pair another device. It does not sign anyone in.</div>
+    <div class="hint">Open and bookmark the full persistent link on your other device. Here, select Create pairing link, then Copy pairing link. Send that link to the other device and paste it into Pairing code on the bookmarked page.</div>
     <div class="hint">Your address is encrypted on this computer before it leaves it, with a key that exists only in this link and in this computer's secure credential store. The registry (Firebase) stores unreadable data, so neither it nor anyone browsing its database can see your address or name. Treat the link like a password: anyone who has it can see where this computer is.</div>
     <div class="hint">Turning it off or replacing it deletes the stored record.</div>
   </Section>;

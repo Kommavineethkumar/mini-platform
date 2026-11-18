@@ -15,13 +15,12 @@ the standalone page does not remove the service or its Settings controls.
    the use toggle is off; it does not activate the tunnel.
 3. Start the tunnel. A URL alone does not indicate connectivity: Running means
    cloudflared has registered an edge connection.
-4. Choose **Full access** or **Read-only**, then create a pairing link and scan
-   the inline SVG QR code or copy the browser URL. QR encoding happens locally;
-   no external QR service receives the invitation. Native-link and JSON bundle
-   helpers support future mobile clients; this change does not register an OS
-   handler for `mini://`. The random one-use code expires after five minutes;
-   issuing a new code invalidates the previous one. It lives in the URL fragment
-   and is removed before exchanging it, so it is not sent in HTTP request URLs.
+4. Under **Pair another device**, choose the access level and select **Create
+   pairing link**. On the other device, scan the QR code or open the full link
+   from **Copy pairing link**. With a Quick tunnel it looks like
+   `https://<tunnel>.trycloudflare.com/#pair=<code>`. A named tunnel uses your
+   configured hostname. Either link signs in one browser and expires after five
+   minutes. Creating a new link invalidates the previous code.
 5. A paired browser loads the full Mini shell and assets from the public origin.
    Its session expires after twelve hours. Stop revokes paired credentials and
    kills/reaps the owned connector. Each paired device has its own **Revoke**
@@ -30,6 +29,36 @@ the standalone page does not remove the service or its Settings controls.
    disturbing other devices.
    Changing connection settings while active restarts the connector and revokes
    sessions; auto-start and keep-awake preference changes preserve them.
+
+### Connect through mini-relay.web.app
+
+1. On the host computer, open **Settings → Mini Relay**, select **Start
+   tunnel**, and wait for **Running**. Enable **Persistent link** and select
+   **Copy persistent link**.
+2. On the other device, open and bookmark that entire link, including
+   `/#/k/<key>`. It finds this computer even when a Quick tunnel changes
+   address. If you already opened the [Mini Relay homepage](https://mini-relay.web.app/),
+   paste the persistent link under **Add a computer** and select **Add**.
+3. On the host, select **Create pairing link**, then **Copy pairing link**.
+   Send it to the other device. On that device’s bookmarked page, paste the
+   whole tunnel link into **Pairing code** and select **Connect** (or
+   **Reconnect** in a remembered browser). After pairing, select **Open Full Mini** or **Open
+   Remote Control**. Treat both links as private.
+
+For code-free return visits on a trusted browser, enable **Let this device
+reconnect without a new code** before creating the pairing link. Pair through
+the bookmark, then select **Remember this device on Mini Relay** on the
+connected screen. Next time, open the bookmark and select **Reconnect**.
+
+The **Public URL** shown on the host is the current tunnel address. It opens
+Mini for an active session or shows a pairing prompt to a new browser.
+
+Mini generates the QR code locally. The pairing code travels in the URL
+fragment, which the browser removes before exchanging it. **Copy mini:// link**
+and **Copy JSON bundle** are for compatible native clients. For a browser,
+choose **Copy pairing link**.
+
+### Named tunnels
 
 For a **named tunnel**, enter the public hostname (without a scheme/path) and its
 Cloudflare token. In the Cloudflare dashboard, point that hostname's service to
@@ -48,7 +77,7 @@ ingress overrides therefore cannot expose the main Mini port. Named mode fails
 closed on other platforms until an equivalent sandbox is implemented.
 
 Quick tunnels support HTTP and WebSockets but Cloudflare does **not** support
-SSE on them. Use named tunnels for SSE and persistent access. Mini's gateway
+SSE on them. Use a named tunnel for SSE or a fixed public hostname. Mini's gateway
 serves the same Axum router as the local host, without buffering or rewriting
 API bodies or WebSocket frames. Cloudflare limits and account policies still
 apply. See [Quick Tunnel limitations](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/#limitations).
@@ -78,8 +107,8 @@ Non-macOS builds reject this option.
 Cloudflared reconnects preserve valid paired sessions while its tunnel remains
 alive. A named connector restarted at the same configured origin can preserve
 sessions too. An explicit Stop, connection configuration/token change, or new
-Quick Tunnel hostname requires pairing again. Sessions are deliberately not
-restored across a complete Mini host restart.
+Quick Tunnel hostname ends the session. A complete Mini host restart also ends
+the session. Reconnect with a remembered device or create a fresh pairing link.
 
 ## DNS and traffic scope
 
