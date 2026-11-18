@@ -1,6 +1,6 @@
 # Collaboration framework (design)
 
-Date: 2026-11-18. Status: in progress on branch `collab-framework`.
+Date: 2026-11-18. Status: built on branch `collab-framework` (rooms fixes, canvas, messaging, bot mail, harness).
 
 ## Goal
 
@@ -25,7 +25,7 @@ This matches Figma's published model closely: a server-authoritative per-propert
 | Bot mail | Mail is a conversation of kind `mail` addressed to people or bots. A bot address is `bot:<ownerUserId>/<botId>` and the bot acts as its owner with `via`. Each message carries `hops`, the bot messages in a row it ends (§ Hop cap); the portal rejects past 8. | Agents are deliberately not portal principals (`docs/AGENTS.md`). The hop cap mirrors the Agent's `handoffDepth` limit and stops two bots looping. Mail bodies are untrusted input to any agent that reads them. |
 | Cross-app access | Messaging is not per app. It gets a real capability, `collab.messages`, in `CAPABILITIES`, checked on the host route. | Unlike rooms, channels cross apps, so the grant matters. |
 | Standalone install | No new principal. The install registers an account and creates its own org (`POST /orgs`, self-serve on an open portal). | The code path already exists and is covered by the harness. |
-| Transport speed | Keep HTTP POST plus SSE. A WebSocket is added only if the two-host harness measures commit-to-peer latency over 250 ms p95 on localhost. | The realtime design doc puts WebSocket out of v1. Measure first. |
+| Transport speed | Keep HTTP POST plus SSE. Measured on localhost (debug build): write to peer's host event stream p50 1 ms, p95 1.5 ms; peer's open room shows it in about 7 ms; a canvas drag reaches the peer on presence in 85 ms and the first numbered op at 285 ms. No WebSocket. | Far under the 250 ms threshold. Real networks add their RTT on both legs. |
 
 ## Data shapes
 
@@ -76,11 +76,29 @@ Known limits, kept for simplicity: the cross-conversation lookup is by address p
 | Phone through Mini Relay | the phone talks to its host; the host owns the portal leg | The host leg is unchanged. The relay leg uses relay RPC over WebSocket, which works through quick tunnels (SSE does not). |
 | Portal restart | event `epoch` changes, every host resyncs (full room refetch) | Durable state is in portal SQLite; only the replay buffer is lost. |
 
-Out of scope: federation between two portals, end-to-end encryption on the wire, and multi-instance portals (the event hub is in memory).
+Out of scope: mail or chat between two orgs (two standalone installs that each created an org cannot reach each other's bots), federation between two portals, end-to-end encryption on the wire, and multi-instance portals (the event hub is in memory).
 
 ## Canvas rendering
 
-Canvas 2D, not WebGL. A uniform-grid spatial index over shape bounds drives viewport culling and hit-testing. Redraw at most once per animation frame, and only when the document, the viewport, or a peer's presence changed. Text is drawn per frame from cached layouts. This stays at 60 fps for a few thousand shapes, which is within the room's 2000-entry cap. A larger document would shard into one room per page.
+Canvas 2D, not WebGL. A uniform-grid spatial index over shape bounds drives viewport culling and hit-testing. Redraw at most once per animation frame, and only when the document, the viewport, or a peer's presence changed. Text is drawn per frame from cached layouts (0 `measureText` per paint).
+
+Shapes use absolute coordinates, so moving a frame writes one op per child. A commit is `ceil(n / 50)` requests and usually over the 8 KB inline limit, so peers refetch with `?since=`. Past about 200 children a long drag would hit the 20 requests/s session limit at the 250 ms commit rate. Parent-relative coordinates would make a frame move one write; that is the next change if frames grow large.
+
+Measured with `tools/e2e/canvas-perf.mjs` (M5 Pro, DPR 2, Chrome 157; median of 5 runs; paint is the app's own paint callback):
+
+| Shapes, display | Pan paint p50/p99 | Fit-all paint p50/p99 | Fit-all frame p95/p99 |
+| --- | --- | --- | --- |
+| 500, 60 Hz | 0.7 / 1.0 ms | 1.8 / 2.4 ms | 16.8 / 16.8 ms |
+| 2000, 60 Hz | 0.7 / 1.0 ms | 3.0 / 3.6 ms | 16.7 / 16.8 ms |
+| 5000, 60 Hz | 0.8 / 1.2 ms | 6.2 / 7.0 ms | 16.8 / 16.8 ms |
+| 2000, 120 Hz | 0.5 / 0.9 ms | 2.5 / 3.0 ms | 9.9 / 10.3 ms |
+| 5000, 120 Hz | 0.4 / 0.9 ms | 7.4 / 11.5 ms | 16.9 / 18.0 ms, 10–17% dropped |
+
+Culling keeps panning at about 100 drawn shapes whatever the size. Zoomed to fit, paint grows about 1.2 µs per shape; `fillText`, per-shape save/clip and the text cache key dominate. The room cap is 2000 entries, so 5000 only happens in a personal workspace. Next fix if needed: draw text as a placeholder bar below a legible zoom.
+
+## Agent bot mail
+
+The Agent app (`apps/agent/src/core/mail*.ts`) gives each bot in a team workspace the address `bot:<ownerUserId>/<botId>`, a `mail_send` tool, and a Mail page. Mail to a bot starts a run with the mail quoted as untrusted data. That run is held to Ask mode, so every side effect goes through the owner's existing approval. A bot may answer in the thread unprompted, never at hop 8 or deeper, and at most 10 times an hour per sender. Known limits: mail starts a bot only while an Agent view is open (the worker has no messages op yet); approval stops side effects, not disclosure in a reply; handling is at most once.
 
 ## Verification
 
