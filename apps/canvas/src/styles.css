@@ -28,3 +28,30 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .layers button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 
 .canvas-app .toast-wrap { position: absolute; left: 50%; bottom: calc(16px + var(--bottom-inset, 0px)); transform: translateX(-50%); max-width: calc(100% - 24px); z-index: 10; }
+
+.canvas-app .chat { flex: none; display: flex; flex-direction: column; width: 300px; max-width: 50%; min-height: 0; border-left: 1px solid var(--hair); background: var(--side); }
+.canvas-app .chat-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 6px 4px 12px; border-bottom: 1px solid var(--hair); }
+.canvas-app .chat-title { font-size: var(--fs-title); font-weight: 600; }
+.canvas-app .chat-note { margin: 0; padding: 10px 12px; color: var(--muted); font-size: var(--fs-sm); display: flex; align-items: center; gap: 8px; }
+.canvas-app .chat-log { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.canvas-app .chat-log ol { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 6px 0; list-style: none; }
+.canvas-app .chat-msg { padding: 6px 12px; }
+.canvas-app .chat-msg[data-pending] .chat-body { color: var(--muted); }
+.canvas-app .chat-meta { display: flex; align-items: baseline; gap: 8px; font-size: var(--fs-meta); color: var(--muted); }
+.canvas-app .chat-who { color: var(--ink); font-weight: 600; font-size: var(--fs-sm); }
+.canvas-app .chat-state { display: inline-flex; align-items: center; gap: 4px; }
+.canvas-app .chat-body { margin: 2px 0 0; font-size: var(--fs-body); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.canvas-app .mention { color: var(--progress-ink); background: var(--progress-wash); border-radius: var(--r-xs); padding: 0 2px; font-weight: 500; }
+.canvas-app .mention[data-me] { outline: 1px solid var(--progress); }
+.canvas-app .chat-compose { flex: none; display: flex; align-items: flex-end; gap: 6px; padding: 8px; padding-bottom: calc(8px + var(--safe-bottom, 0px)); border-top: 1px solid var(--hair); }
+.canvas-app .chat-input { position: relative; flex: 1; min-width: 0; }
+.canvas-app .chat-input textarea { display: block; width: 100%; height: auto; padding: 6px 10px; box-sizing: border-box; resize: none; min-height: calc(2 * var(--row)); font: inherit; font-size: var(--field-fs); }
+.canvas-app .chat-input textarea:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.canvas-app .chat-people { position: absolute; left: 0; right: 0; bottom: calc(100% + 4px); z-index: 5; margin: 0; padding: 4px; list-style: none; background: var(--mat-thin, var(--pop)); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--pop-shadow); border-radius: var(--r-md); }
+.canvas-app .chat-people li { min-height: max(26px, var(--menu-row)); display: flex; align-items: center; padding: 0 8px; border-radius: var(--r-sm); font-size: var(--fs-body); cursor: default; }
+.canvas-app .chat-people li[aria-selected="true"] { background: var(--sel); }
+/* A narrow pane has no room beside the board: the chat covers it. */
+@media (max-width: 560px) {
+  .canvas-app .main { position: relative; }
+  .canvas-app .chat { position: absolute; inset: 0; width: auto; max-width: none; z-index: 6; border-left: 0; }
+}

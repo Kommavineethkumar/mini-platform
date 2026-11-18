@@ -8,18 +8,20 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { capabilitiesFor, collabScopeKey, personalCollabScope, type CollabDocEntry, type CollabRole, type CollabScope, type WireOp, type WirePresence } from "@mini/types";
 
-const mocks = vi.hoisted(() => ({ collab: undefined as unknown }));
+const mocks = vi.hoisted(() => ({ collab: undefined as unknown, messages: undefined as unknown }));
 vi.mock("@mini/sdk", async (actual) => ({
   ...(await actual<typeof import("@mini/sdk")>()),
-  mini: { get collab() { return mocks.collab; }, context: { workspace: "ws_1" }, ui: { setTitle: vi.fn(), toast: vi.fn() } },
+  mini: { get collab() { return mocks.collab; }, get messages() { return mocks.messages; }, context: { workspace: "ws_1" }, ui: { setTitle: vi.fn(), toast: vi.fn() } },
 }));
 // A small cap, read by the app from COLLAB_LIMITS, so the warning shows without writing 1800 shapes.
 vi.mock("@mini/types", async (actual) => {
   const real = await actual<typeof import("@mini/types")>();
   return { ...real, COLLAB_LIMITS: { ...real.COLLAB_LIMITS, roomEntries: 10 } };
 });
-import { createCollabRoom, type CollabDriver, type CollabDriverContext, type CollabDriverEvent, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
+import { MiniApiError, createCollabRoom, makeMessages, type CollabDriver, type CollabDriverContext, type CollabDriverEvent, type CollabHost, type CollabRoomOptions, type MiniCollab, type MiniMessages } from "@mini/sdk";
+import type { Message, MiniEvent } from "@mini/types";
 import { App } from "../src/App";
+import { openCanvasChannel } from "../src/chat";
 import type { CanvasRoom } from "../src/collab";
 import type { Shape } from "../src/model";
 
@@ -135,7 +137,7 @@ document.body.append(host);
 const opened: { close(): void }[] = [];
 let net: ReturnType<typeof relay>;
 beforeEach(() => { net = relay(); drawn.length = 0; });
-afterEach(() => { render(null, host); opened.splice(0).forEach((r) => r.close()); mocks.collab = undefined; vi.restoreAllMocks(); });
+afterEach(() => { render(null, host); opened.splice(0).forEach((r) => r.close()); mocks.collab = undefined; mocks.messages = undefined; vi.restoreAllMocks(); });
 
 const tick = async (ms = 20) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
 const mount = async (scope: CollabScope) => {
@@ -145,8 +147,8 @@ const mount = async (scope: CollabScope) => {
   await tick(40);
   return c;
 };
-const teammate = async (name = "Asha", role: CollabRole = "member") => {
-  const c = fakeCollab(teamScope(role, { id: `usr_${name.toLowerCase()}`, name }), net);
+const teammate = async (name = "Asha", role: CollabRole = "member", id = `usr_${name.toLowerCase()}`) => {
+  const c = fakeCollab(teamScope(role, { id, name }), net);
   const room = (await c.collab.room<Shape, never>("canvas")) as CanvasRoom;
   opened.push(room);
   return room;
@@ -373,5 +375,176 @@ describe("Canvas in a personal workspace", () => {
     await act(async () => { c.setScope(teamScope("member")); });
     await tick(40);
     expect(canvas().getAttribute("aria-label")).toBe("Canvas with 1 shape");
+  });
+});
+
+// ---- chat: the real mini.messages (makeMessages) over a fake of the portal's conversation routes
+const PEOPLE: Record<string, string> = { usr_me: "Me", usr_asha: "Asha Rao", usr_ben: "Ben" };
+
+/** The portal's conversations behind the host, in memory: open channels joined by title, writers only, one feed. */
+function chatNet() {
+  type Conv = { id: string; title: string; scope: { kind: string; id: string }; open: boolean; members: Set<string>; read: Map<string, number>; head: number };
+  const convs = new Map<string, Conv>();
+  const messages: Message[] = [];
+  const creates: any[] = [], reads: { user: string; seq: number }[] = [];
+  const feeds = new Set<(e: MiniEvent) => void>(), resyncs = new Set<(e: MiniEvent) => void>();
+  const view = (c: Conv, user: string) => ({
+    id: c.id, org: "org_1", kind: "channel", title: c.title, scope: c.scope, open: c.open || undefined, members: [...c.members], createdBy: "x", createdAt: 1, head: c.head, lastAt: 1,
+    mine: [{ address: `user:${user}`, readSeq: c.read.get(user) ?? 0, unread: c.head - (c.read.get(user) ?? 0) }], unread: 0,
+    names: Object.fromEntries([...c.members].map((a) => [a, PEOPLE[a.slice(5)] ?? a])),
+  });
+  const net = {
+    up: true, convs, messages, creates, reads,
+    store(conversation: string, user: string, body: string, clientId?: string): Message {
+      const c = convs.get(conversation)!;
+      const m: Message = { id: `msg_${messages.length + 1}`, conversation, seq: ++c.head, from: `user:${user}`, body, mentions: [], hops: 0, at: Date.UTC(2026, 10, 18, 9, messages.length), ...(clientId ? { clientId } : {}) };
+      messages.push(m);
+      for (const cb of feeds) cb({ type: "portal.message.created", at: 1, data: { conversation, seq: m.seq, kind: "channel", message: m } } as unknown as MiniEvent);
+      return m;
+    },
+    channel(title = "canvas:canvas", members: string[] = []) {
+      const c: Conv = { id: `cnv_${convs.size + 1}`, title, scope: { kind: "workspace", id: "ws_1" }, open: true, members: new Set(members.map((u) => `user:${u}`)), read: new Map(), head: 0 };
+      convs.set(c.id, c);
+      return c;
+    },
+    resync() { for (const cb of resyncs) cb({ type: "portal.resync", at: 1, orgId: "org_1" } as unknown as MiniEvent); },
+    /** `mini.messages` as `user` sees it, with `role` in the workspace. */
+    api(user: string, role: CollabRole = "member"): MiniMessages {
+      const request = async (method: string, path: string, body?: any): Promise<any> => {
+        if (!net.up) throw new MiniApiError("network_error", "The portal cannot be reached.");
+        const p = path.split("?")[0]!;
+        const one = /^\/api\/v1\/messages\/conversations\/([^/]+)(\/messages|\/read)?$/.exec(p);
+        if (p === "/api/v1/messages/conversations" && method === "POST") {
+          creates.push({ user, ...body });
+          if (role === "viewer" || role === "guest") throw new MiniApiError("forbidden", "You can read conversations here but not start or write in them.", 403, { code: "read_only" });
+          let c = [...convs.values()].find((x) => x.open && body.open && x.title === body.title && x.scope.kind === body.scope.kind && x.scope.id === body.scope.id);
+          if (!c) { c = net.channel(body.title); c.scope = body.scope; c.open = !!body.open; }
+          c.members.add(`user:${user}`);
+          return { conversation: view(c, user) };
+        }
+        if (p === "/api/v1/messages/conversations" && method === "GET") return { conversations: [...convs.values()].filter((c) => c.members.has(`user:${user}`)).map((c) => view(c, user)) };
+        const c = one ? convs.get(decodeURIComponent(one[1]!)) : undefined;
+        if (!c || !c.members.has(`user:${user}`)) throw new MiniApiError("forbidden", "You are not in this conversation.", 403, { code: "not_a_member" });
+        if (!one![2] && method === "GET") return { conversation: view(c, user) };
+        if (one![2] === "/read") { reads.push({ user, seq: body.seq }); c.read.set(user, body.seq); return { conversation: c.id, readSeq: body.seq }; }
+        if (method === "GET") return { messages: messages.filter((m) => m.conversation === c.id), more: false };
+        if (role === "viewer") throw new MiniApiError("forbidden", "Read only.", 403, { code: "read_only" });
+        const again = messages.find((m) => m.conversation === c.id && m.clientId === body.clientId);
+        return { message: again ?? net.store(c.id, user, body.body, body.clientId) };
+      };
+      return makeMessages({
+        kv: fakeKv() as unknown as Parameters<typeof makeMessages>[0]["kv"], request, target: () => ({ account: "acc_1", org: "org_1", self: user }),
+        hostEvent: (type, cb) => { const set = type === "portal.resync" ? resyncs : feeds; set.add(cb); return () => { set.delete(cb); }; },
+      });
+    },
+  };
+  return net;
+}
+
+const chatButton = () => [...host.querySelectorAll<HTMLButtonElement>(".bar button")].find((b) => b.textContent?.startsWith("Chat")) ?? null;
+const rows = () => [...host.querySelectorAll(".chat-msg")].map((li) => `${li.querySelector(".chat-who")?.textContent}: ${li.querySelector(".chat-body")?.textContent}${li.querySelector(".chat-state") ? ` (${li.querySelector(".chat-state")!.textContent!.trim()})` : ""}`);
+const composer = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]');
+const typeIn = async (text: string) => {
+  const el = composer()!;
+  await act(async () => { el.value = text; el.setSelectionRange(text.length, text.length); el.dispatchEvent(new Event("input", { bubbles: true })); });
+};
+const press = async (k: string) => { await act(async () => { composer()!.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); await tick(); };
+
+describe("Canvas chat", () => {
+  it("joins the canvas's channel, shows what is unread, and mentions someone picked from the people here", async () => {
+    const chat = chatNet();
+    const ashaChat = chat.api("usr_asha");
+    const asha = await teammate("Asha Rao", "member", "usr_asha");
+    asha.setPresence({ cursor: { x: 1, y: 1 } });
+    // Asha opened the canvas first and wrote; the app reaches her channel through its qualified workspace id.
+    const ch = await openCanvasChannel(ashaChat, { kind: "workspace", workspaceId: "acc_1/ws_1" }, "canvas");
+    chat.store(ch!.conversation!.id, "usr_asha", "Hi from Asha");
+    mocks.messages = chat.api("usr_me");
+    await mount({ ...teamScope("member"), workspaceId: "acc_1/ws_1" });
+    await tick(60);
+    expect(chat.creates.map((c) => [c.user, c.kind, c.title, c.scope, c.open])).toEqual([
+      ["usr_asha", "channel", "canvas:canvas", { kind: "workspace", id: "ws_1" }, true],
+      ["usr_me", "channel", "canvas:canvas", { kind: "workspace", id: "ws_1" }, true],
+    ]);
+    expect(chat.convs.size).toBe(1);
+    expect(chatButton()?.getAttribute("aria-label")).toBe("Chat, 1 unread");
+    expect(chat.reads).toEqual([]);
+
+    await click(chatButton());
+    expect(host.querySelector('aside[aria-label="Chat"]')).toBeTruthy();
+    expect(rows()).toEqual(["Asha Rao: Hi from Asha"]);
+    expect(chat.reads).toEqual([{ user: "usr_me", seq: 1 }]);
+    expect(chatButton()?.getAttribute("aria-label")).toBe("Chat");
+
+    // "@as" offers Asha (on the canvas and in the chat); Enter picks her, and she is sent as an address.
+    await typeIn("Look @as");
+    expect([...host.querySelectorAll('[role="option"]')].map((o) => o.textContent)).toEqual(["Asha Rao"]);
+    await press("Enter");
+    expect(composer()!.value).toBe("Look @Asha Rao ");
+    await typeIn("Look @Asha Rao here");
+    await press("Enter");
+    await tick(40);
+    expect(chat.messages.at(-1)?.body).toBe("Look @{user:usr_asha} here");
+    expect(rows().at(-1)).toBe("You: Look @Asha Rao here");
+    expect(host.querySelector(".chat-msg:last-child .mention")?.textContent).toBe("@Asha Rao");
+    expect(composer()!.value).toBe("");
+
+    // Her answer shows up live and, with the panel open, is read; a mention of me stands out.
+    chat.store(ch!.conversation!.id, "usr_asha", "@{user:usr_me} on it");
+    await tick(40);
+    expect(rows().at(-1)).toBe("Asha Rao: @Me on it");
+    expect(host.querySelector(".chat-msg:last-child .mention")?.hasAttribute("data-me")).toBe(true);
+    expect(chat.reads.at(-1)).toEqual({ user: "usr_me", seq: 3 });
+  });
+
+  it("shows a message sent offline as waiting, and stores it once when the portal is back", async () => {
+    const chat = chatNet();
+    mocks.messages = chat.api("usr_me");
+    await mount(teamScope("member"));
+    await tick(40);
+    await click(chatButton());
+    expect(host.querySelector(".chat-note")?.textContent).toContain("No messages yet");
+    chat.up = false;
+    await typeIn("written on a train");
+    await press("Enter");
+    await tick(40);
+    expect(rows()).toEqual(["You: written on a train (Waiting to send)"]);
+    chat.up = true;
+    await act(async () => { chat.resync(); });
+    await tick(60);
+    expect(rows()).toEqual(["You: written on a train"]);
+    expect(host.querySelector(".chat-msg time")).toBeTruthy();
+    expect(chat.messages.map((m) => m.body)).toEqual(["written on a train"]);
+  });
+
+  it("a viewer reads the chat without a composer, and someone not in it is told how to get in", async () => {
+    const chat = chatNet();
+    const c = chat.channel("canvas:canvas", ["usr_asha", "usr_me"]);
+    chat.store(c.id, "usr_asha", "Welcome");
+    mocks.messages = chat.api("usr_me", "viewer");
+    await mount(teamScope("viewer"));
+    await tick(40);
+    await click(chatButton());
+    expect(rows()).toEqual(["Asha Rao: Welcome"]);
+    expect(composer()).toBeNull();
+    expect(host.querySelector(".chat")?.textContent).toContain("You can read this chat but not write in it.");
+    await act(async () => { render(null, host); });
+
+    c.members.delete("user:usr_me");
+    mocks.messages = chat.api("usr_me", "viewer");
+    await mount(teamScope("viewer"));
+    await tick(40);
+    await click(chatButton());
+    expect(host.querySelector(".chat")?.textContent).toContain("You can read this chat once someone who edits the canvas adds you or mentions you.");
+    expect(composer()).toBeNull();
+  });
+
+  it("has no chat on a personal canvas", async () => {
+    const chat = chatNet();
+    mocks.messages = chat.api("usr_me");
+    await mount(personalCollabScope("local:ws_1", { workspace: "My space" }));
+    await tick(40);
+    expect(chatButton()).toBeNull();
+    expect(chat.creates).toEqual([]);
   });
 });
