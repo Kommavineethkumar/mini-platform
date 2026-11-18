@@ -501,3 +501,16 @@ fn accepting_an_invite_while_leaving_keeps_title_and_manager() {
     assert_eq!((ana["offboardAt"].clone(), ana["transferTo"].clone()), (Value::Null, Value::Null));
     assert_eq!(sweep(&p, soon + 1), 0, "the offboarding is off");
 }
+
+/// An org access review removes someone the way offboarding does: their sessions end with the membership.
+#[test]
+fn an_access_review_removal_signs_the_person_out() {
+    let p = start();
+    let c = company(&p);
+    p.ok(p.get("/me", &c.ben.0));
+    let id = p.ok(p.post(&format!("/orgs/{}/access-reviews", c.w.org), &c.w.op, json!({"scopeKind": "org"})))["review"]["id"].as_str().unwrap().to_string();
+    p.ok(p.post(&format!("/access-reviews/{id}/items/{}/decide", c.ben.1), &c.w.op, json!({"decision": "remove", "note": "Moved on", "applyImmediately": true})));
+    assert_eq!(p.get("/me", &c.ben.0).0, 401, "session token revoked");
+    let removed = p.ok(p.get(&format!("/orgs/{}/members?status=removed", c.w.org), &c.w.op));
+    assert_eq!(removed["members"][0]["userId"], c.ben.1.as_str());
+}
