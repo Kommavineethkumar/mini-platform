@@ -15,7 +15,7 @@
 #   --skip-ui         the UI is already built (pnpm build)
 #   --skip-build      use target/<triple>/release/mini.exe as it is
 #   --no-installer    only the portable zip
-#   --no-webview2     do not bundle Microsoft's WebView2 bootstrapper (the installer then downloads it with curl.exe)
+#   --no-webview2     accepted for compatibility; cross-built installers fetch and verify WebView2 on Windows
 #   --out DIR         output folder, default dist/
 #
 # Environment
@@ -26,7 +26,7 @@ set -euo pipefail
 # shellcheck source=package-common.sh
 . "$(dirname "$0")/package-common.sh"
 
-triple=x86_64-pc-windows-gnu exe='' skip_ui='' skip_build='' no_installer='' no_wv2=''
+triple=x86_64-pc-windows-gnu exe='' skip_ui='' skip_build='' no_installer=''
 while [ $# -gt 0 ]; do
   case "$1" in
     --target) triple=${2:?--target needs a value}; shift 2 ;;
@@ -34,7 +34,7 @@ while [ $# -gt 0 ]; do
     --skip-ui) skip_ui=1; shift ;;
     --skip-build) skip_build=1; shift ;;
     --no-installer) no_installer=1; shift ;;
-    --no-webview2) no_wv2=1; shift ;;
+    --no-webview2) shift ;;
     --out) mkdir -p "${2:?--out needs a folder}"; OUT=$(cd "$2" && pwd); shift 2 ;;
     -h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown option $1 (try --help)" ;;
@@ -101,20 +101,7 @@ if [ -z "$no_installer" ]; then
   if ! command -v makensis >/dev/null 2>&1; then
     warn "makensis not found (apt install nsis / brew install makensis): skipping the installer"
   else
-    wv2_define=()
-    if [ -z "$no_wv2" ]; then
-      cache=$(target_dir)/package-cache; mkdir -p "$cache"
-      wv2=$cache/MicrosoftEdgeWebview2Setup.exe
-      if [ ! -s "$wv2" ]; then
-        log "downloading Microsoft's WebView2 Evergreen bootstrapper"
-        if command -v curl >/dev/null 2>&1 && curl -fsSL "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -o "$wv2.part"; then
-          mv "$wv2.part" "$wv2"
-        else
-          rm -f "$wv2.part"; warn "could not download the bootstrapper; the installer will download it when it runs"
-        fi
-      fi
-      [ ! -s "$wv2" ] || wv2_define=(-DWEBVIEW2="$wv2")
-    fi
+    # Windows checks Authenticode before launch. Native package-windows.ps1 can also verify and embed the bootstrapper.
     # NSIS wants digits only: 0.2.0-rc.1 -> 0.2.0.0
     numeric=$(printf '%s' "$version" | sed -E 's/^([0-9]+)\.([0-9]+)\.([0-9]+).*/\1.\2.\3.0/')
     setup=$OUT/$base-setup.exe
@@ -123,7 +110,6 @@ if [ -z "$no_installer" ]; then
                -DICON="$ROOT/assets/brand/mini.ico" -DWELCOME_BMP="$pkgdir/welcome.bmp" -DHEADER_BMP="$pkgdir/header.bmp")
     [ -z "$loader" ] || nsis_args+=(-DLOADER_DLL="$loader")
     nsis_args+=(-DNOTICES="$stage/$name/THIRD_PARTY_NOTICES.md" -DLICENSE_TXT="$stage/$name/LICENSE.txt" -DNOTICE_TXT="$stage/$name/NOTICE.txt")
-    [ ${#wv2_define[@]} -eq 0 ] || nsis_args+=("${wv2_define[@]}")
     log "makensis"
     makensis "${nsis_args[@]}" "$pkgdir/mini.nsi"
     sign_file "$setup"

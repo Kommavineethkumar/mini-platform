@@ -198,14 +198,29 @@ Function EnsureWebView2
   ; Not bundled in this build: Windows 10 and later ship curl.exe.
   nsExec::ExecToLog '"$SYSDIR\curl.exe" -L --fail --silent -o "$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe" "${WV2_URL}"'
   Pop $2
+  StrCmp $2 "0" 0 webview2_manual
 !endif
-  ${If} ${FileExists} "$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe"
-    ExecWait '"$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe" /silent /install' $2
-  ${EndIf}
+  ; Pass the path as data: a user's temp directory can contain spaces or quotes.
+  System::Call 'kernel32::SetEnvironmentVariable(t "MINI_WEBVIEW2_BOOTSTRAPPER", t "$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe") i.r2'
+  StrCmp $2 "0" webview2_manual
+  ; FILE_SHARE_READ keeps the verified bytes in place through process creation.
+  System::Call 'kernel32::CreateFile(t "$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe", i 0x80000000, i 1, p 0, i 3, i 0, p 0) p.r3'
+  IntCmp $3 -1 webview2_manual
+  nsExec::ExecToLog `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "\
+    $$s = Get-AuthenticodeSignature -LiteralPath $$env:MINI_WEBVIEW2_BOOTSTRAPPER -ErrorAction Stop; \
+    if ($$s.Status -eq 'Valid' -and $$s.SignatureType -eq 'Authenticode' -and \
+        $$s.SignerCertificate.Subject -ceq 'CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US') { exit 0 }; exit 1"`
+  Pop $2
+  StrCmp $2 "0" 0 webview2_close
+  ExecWait '"$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe" /silent /install' $2
+webview2_close:
+  System::Call 'kernel32::CloseHandle(p r3)'
   Call HasWebView2
-  ${If} $0 != 1
-    MessageBox MB_OK|MB_ICONEXCLAMATION "Mini needs the Microsoft Edge WebView2 Runtime to show its window, and it could not be installed automatically.$\r$\n$\r$\nGet it from https://developer.microsoft.com/microsoft-edge/webview2/ and then start Mini." /SD IDOK
-  ${EndIf}
+  StrCmp $0 "1" webview2_done
+webview2_manual:
+  DetailPrint "Get the WebView2 Runtime from https://developer.microsoft.com/microsoft-edge/webview2/"
+  MessageBox MB_OK|MB_ICONEXCLAMATION "Mini needs the Microsoft Edge WebView2 Runtime to show its window, and it could not be installed automatically.$\r$\n$\r$\nGet it from https://developer.microsoft.com/microsoft-edge/webview2/ and then start Mini." /SD IDOK
+webview2_done:
 FunctionEnd
 
 ; ---------------------------------------------------------------- uninstall
