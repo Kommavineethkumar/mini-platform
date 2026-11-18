@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.7.0",
-    "sha256": "a10d1ed20cf9bf3f76d535f6ebf95eea157687ffeb5708ab1fcc4b77ac81b624",
-    "size": 715127,
+    "sha256": "58f1d4c0f64ceeb41f2377fefa1f9a58fa04c247893b8daa44f5813c949636aa",
+    "size": 718124,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -944,7 +944,7 @@
         {
           "id": "agent.bot.work.v1",
           "title": "Run a bot's work",
-          "description": "Runs work given to one of your bots, headless: a team task this device claimed (run), what waits for you (start, post, decline), the bots' unread mail (mail), or a personal board's task (personal). Mini's host starts it when work reaches a bot with no window open. Who assigned the task and whether the bot may start on it are read from the portal; the work text is untrusted data, and the run is held to Ask.",
+          "description": "Runs work given to one of your bots, headless: a team task this device claimed (run), what waits for you (start, post, decline), the bots' unread mail (mail), or a personal board's task (personal). Mini's host starts it when work reaches a bot with no window open. Who assigned the task and whether the bot may start on it are read from the portal; the work text is untrusted data, and the run is held to Ask. A report held for you is read with held and posted with post, which posts exactly the text you pass.",
           "input": {
             "type": "object",
             "properties": {
@@ -953,6 +953,7 @@
                 "enum": [
                   "run",
                   "start",
+                  "held",
                   "post",
                   "decline",
                   "mail",
@@ -963,6 +964,12 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000,
+                "description": "post: the report as you read it (and perhaps edited it), posted exactly."
               },
               "host": {
                 "type": "string",
@@ -986,8 +993,21 @@
                   },
                   "notes": {
                     "type": "string"
+                  },
+                  "writers": {
+                    "type": "array",
+                    "maxItems": 50,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "description": "personal: who wrote the title and notes, me for the owner on the board; anyone else's task waits for started."
                   }
                 }
+              },
+              "started": {
+                "type": "boolean",
+                "description": "personal: the owner pressed Start on a task someone else wrote."
               }
             }
           },
@@ -10498,8 +10518,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.1.0",
-    "sha256": "7333b7fb04451535912dc2f82cbcb3ef1c86a2cbf0a37f2bfdf9d73a2e77ac91",
-    "size": 212797,
+    "sha256": "82d672d480f92aa12342e43ddacd6f019a0b11dd816877df6286d2c477b4c622",
+    "size": 213509,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
