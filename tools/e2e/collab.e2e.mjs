@@ -612,6 +612,19 @@ async function canvasUiLive() {
     await a.page.screenshot({ path: join(out, "canvas-ui-live-A.png") });
     await b.page.screenshot({ path: join(out, "canvas-ui-live-B.png") });
     m.screenshots = ["canvas-ui-live-B-mid-drag.png", "canvas-ui-live-A.png", "canvas-ui-live-B.png"];
+    // The chat panel of the real bundle: B writes in the canvas's channel, and A's open panel shows it without a reload.
+    const mb = await sdkMessages(B);
+    try {
+      const ch = await canvasChannel(mb, B);
+      await a.f.getByRole("button", { name: /^Chat/ }).click({ timeout: 10000 });
+      await a.f.getByRole("log", { name: "Messages" }).waitFor({ timeout: 15000 });
+      const text = `Chat from Bob ${run}`, t1 = now();
+      await mb.api.open(ch.id).send({ body: text });
+      m.chatShownOnAMs = await a.f.waitForSelector(`.chat-msg:has-text("${text}")`, { timeout: 10000 }).then(() => r1(now() - t1)).catch(() => null);
+      await a.page.screenshot({ path: join(out, "canvas-ui-live-A-chat.png") });
+      m.screenshots.push("canvas-ui-live-A-chat.png");
+      must(m.chatShownOnAMs != null, "A's open chat panel did not show B's message within 10 s", m);
+    } finally { mb.close(); }
     return m;
   } catch (e) {
     for (const [i, p] of browser.contexts().flatMap((c) => c.pages()).entries()) await p.screenshot({ path: join(out, `canvas-ui-live-fail-${i}.png`) }).catch(() => {});
