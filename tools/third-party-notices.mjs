@@ -97,30 +97,32 @@ const NATIVE = [
     body: "Redistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions are\nmet:\n\n   * Redistributions of source code must retain the above copyright\nnotice, this list of conditions and the following disclaimer.\n   * Redistributions in binary form must reproduce the above\ncopyright notice, this list of conditions and the following disclaimer\nin the documentation and/or other materials provided with the\ndistribution.\n   * The name of Microsoft Corporation, or the names of its contributors\nmay not be used to endorse or promote products derived from this\nsoftware without specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS\n\"AS IS\" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT\nLIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR\nA PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT\nOWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,\nSPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT\nLIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,\nDATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY\nTHEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT\n(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE\nOF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.",
     note: "Text reproduced from the standard form; confirm against the SDK's LICENSE.txt (see docs/LICENSING.md, checklist).",
   },
-  // Fonts. The files are in the repository (ui/kit/src/fonts) and ui/kit/src/tokens.css loads them, so they ship in the
-  // interface and in every mini app built on the kit. Each entry is audited: the licence must be one POLICY.fonts accepts,
-  // `licenceFile` must be that licence's text (it is reproduced in the notices with its copyright line), and every file in
+  // Fonts. The UI kit and relay web client each ship a copy of the same Latin variable fonts.
+  // Each entry is audited: the licence must be one POLICY.fonts accepts,
+  // Every licence copy must match the wording reproduced in the notices with its copyright line, and every file in
   // `assets` must still have the audited SHA-256, so swapping a font file fails the check until this entry is reviewed.
   // `version` is the font's own name table (name ID 5). Neither licence file declares a Reserved Font Name, so a subset
   // may keep the upstream name (OFL-1.1 condition 3).
   {
     name: "Google Sans", ecosystem: "native", source: "font", license: "OFL-1.1",
-    via: "ui/kit/src/fonts/GoogleSans-Variable-Latin.woff2 (variable font, Latin subset), loaded by ui/kit/src/tokens.css as the interface's text font",
-    platforms: ["linux", "macos", "windows"], usedBy: ["ui/kit"],
+    via: "Variable Latin text font in ui/kit/src/fonts/GoogleSans-Variable-Latin.woff2 and tools/relay-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2",
+    platforms: ["linux", "macos", "windows"], usedBy: ["ui/kit", "tools/relay-web"],
     version: () => "14.000",
     repository: "https://github.com/googlefonts/googlesans",
-    licenceFile: "ui/kit/src/fonts/OFL-GoogleSans.txt",
-    assets: [{ file: "ui/kit/src/fonts/GoogleSans-Variable-Latin.woff2", sha256: "215cc18cf3c463e59219e851b705583d77198ab8c5fb79bd8fd2cdd579ad6bd8" }],
+    licenceFiles: ["ui/kit/src/fonts/OFL-GoogleSans.txt", "tools/relay-web/public/vendor/fonts/OFL-GoogleSans.txt"],
+    assets: ["ui/kit/src/fonts/GoogleSans-Variable-Latin.woff2", "tools/relay-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2"],
+    sha256: "215cc18cf3c463e59219e851b705583d77198ab8c5fb79bd8fd2cdd579ad6bd8",
     note: "SIL Open Font License 1.1: the font may be bundled and redistributed with software, may not be sold by itself, and a modified version must stay under the same licence.",
   },
   {
     name: "Google Sans Code", ecosystem: "native", source: "font", license: "OFL-1.1",
-    via: "ui/kit/src/fonts/GoogleSansCode-Variable-Latin.woff2 (variable font, Latin subset), loaded by ui/kit/src/tokens.css as the interface's monospace font",
-    platforms: ["linux", "macos", "windows"], usedBy: ["ui/kit"],
+    via: "Variable Latin monospace font in ui/kit/src/fonts/GoogleSansCode-Variable-Latin.woff2 and tools/relay-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2",
+    platforms: ["linux", "macos", "windows"], usedBy: ["ui/kit", "tools/relay-web"],
     version: () => "7.001",
     repository: "https://github.com/googlefonts/googlesans-code",
-    licenceFile: "ui/kit/src/fonts/OFL-GoogleSansCode.txt",
-    assets: [{ file: "ui/kit/src/fonts/GoogleSansCode-Variable-Latin.woff2", sha256: "98eee6fe6dc8f6341f80caf9c7e72a5241dd78188d403a12bc6aeb23a3e8c1a3" }],
+    licenceFiles: ["ui/kit/src/fonts/OFL-GoogleSansCode.txt", "tools/relay-web/public/vendor/fonts/OFL-GoogleSansCode.txt"],
+    assets: ["ui/kit/src/fonts/GoogleSansCode-Variable-Latin.woff2", "tools/relay-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2"],
+    sha256: "98eee6fe6dc8f6341f80caf9c7e72a5241dd78188d403a12bc6aeb23a3e8c1a3",
     note: "SIL Open Font License 1.1: the font may be bundled and redistributed with software, may not be sold by itself, and a modified version must stay under the same licence.",
   },
 ];
@@ -459,7 +461,9 @@ function collectVendoredJs(problems) {
 // Files that carry someone else's licence header. Anything listed in VENDORED_ACK is known and described; a new hit fails the check.
 const VENDORED_ACK = {
   "ui/kit/src/fonts/GoogleSans-Variable-Latin.woff2": "Google Sans, variable Latin subset, OFL-1.1 (NATIVE: Google Sans)",
+  "tools/relay-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2": "Google Sans, variable Latin subset, OFL-1.1 (NATIVE: Google Sans)",
   "ui/kit/src/fonts/GoogleSansCode-Variable-Latin.woff2": "Google Sans Code, variable Latin subset, OFL-1.1 (NATIVE: Google Sans Code)",
+  "tools/relay-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2": "Google Sans Code, variable Latin subset, OFL-1.1 (NATIVE: Google Sans Code)",
   "ui/kit/src/fonts/OFL-GoogleSans.txt": "the licence text of Google Sans (reproduced in the notices)",
   "ui/kit/src/fonts/OFL-GoogleSansCode.txt": "the licence text of Google Sans Code (reproduced in the notices)",
 };
@@ -556,22 +560,23 @@ export function build() {
       c.files.push({ rel: "(public-domain dedication in sqlite3.c)", id: null, text: n.text, nested: false, dedicated: n.license });
     } else if (n.body) {
       c.files.push({ rel: "(licence of the vendored SDK)", id: "BSD-3-Clause", text: [...n.copyright, "", n.body].join("\n"), nested: false });
-    } else if (n.licenceFile) {
+    } else if (n.licenceFiles) {
       // A font: an accepted font licence, its text beside the font, and the font files that were audited.
       if (!POLICY.fonts.includes(n.license)) problems.push(`font ${n.name}: licence "${n.license}" is not accepted for fonts (POLICY.fonts)`);
-      let text = null;
-      try { text = normText(readFileSync(join(ROOT, n.licenceFile), "utf8")); } catch { problems.push(`font ${n.name}: its licence file ${n.licenceFile} is missing`); }
-      if (text !== null) {
+      for (const file of n.licenceFiles) {
+        let text;
+        try { text = normText(readFileSync(join(ROOT, file), "utf8")); } catch { problems.push(`font ${n.name}: its licence file ${file} is missing`); continue; }
         const id = detect(text);
-        if (id !== n.license) problems.push(`font ${n.name}: ${n.licenceFile} reads as ${id ?? "an unknown licence"}, not ${n.license}`);
-        c.files.push({ rel: n.licenceFile, id: n.license, text, nested: false });
+        if (id !== n.license) problems.push(`font ${n.name}: ${file} reads as ${id ?? "an unknown licence"}, not ${n.license}`);
+        if (c.files.length && text !== c.files[0].text) problems.push(`font ${n.name}: ${file} differs from ${c.files[0].rel}`);
+        c.files.push({ rel: file, id: n.license, text, nested: false });
       }
       c.assets = [];
-      for (const a of n.assets) {
+      for (const file of n.assets) {
         let got;
-        try { got = sha(readFileSync(join(ROOT, a.file))); } catch { problems.push(`font ${n.name}: ${a.file} is missing`); continue; }
-        if (got !== a.sha256) problems.push(`font ${n.name}: ${a.file} is not the audited file (sha256 ${got}); check its licence and version, then update NATIVE`);
-        c.assets.push(a.file);
+        try { got = sha(readFileSync(join(ROOT, file))); } catch { problems.push(`font ${n.name}: ${file} is missing`); continue; }
+        if (got !== n.sha256) problems.push(`font ${n.name}: ${file} is not the audited file (sha256 ${got}); check its licence and version, then update NATIVE`);
+        c.assets.push(file);
       }
     }
     comps.push(c);
