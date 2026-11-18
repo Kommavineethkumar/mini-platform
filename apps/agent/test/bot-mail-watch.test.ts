@@ -79,14 +79,14 @@ describe("mail to a bot starts it", () => {
     expect(box.read).toEqual([{ conversation: "c1", seq: 1, as: addr("bot") }]);
   });
 
-  it("starts no run for a message at hop 7, and records why", async () => {
+  it("starts no run for a message at hop 8, and records why", async () => {
     const kv = new MemoryKv();
-    const box = new FakeMailbox([message({ id: "m7", seq: 1, hops: 7, from: "bot:u_other/b2" })]);
+    const box = new FakeMailbox([message({ id: "m8", seq: 1, hops: 8, from: "bot:u_other/b2" })]);
     const { w, runs } = watcher(kv, box);
     await w.sync();
     w.stop();
     expect(runs).toHaveLength(0);
-    expect(await listBotMail(kv, "bot")).toMatchObject([{ id: "m7", state: "skipped", reason: "hop_limit" }]);
+    expect(await listBotMail(kv, "bot")).toMatchObject([{ id: "m8", state: "skipped", reason: "hop_limit" }]);
     expect(box.read).toEqual([{ conversation: "c1", seq: 1, as: addr("bot") }]);
   });
 

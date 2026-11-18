@@ -8,8 +8,8 @@ import { K, updateKvAtomic } from "./store";
 import type { KvStore, MailTrigger, Mode } from "./types";
 import { MAIL_SEND_TOOL } from "./virtual";
 
-/** A reply is one hop past its parent and the portal refuses past `MESSAGE_LIMITS.hops`: no bot answers a message this deep. */
-export const MAIL_REPLY_MAX_HOPS = MESSAGE_LIMITS.hops - 1;
+/** A bot's message is one hop past the bot message it follows, and the portal refuses past `MESSAGE_LIMITS.hops`: no bot answers a message this deep. */
+export const MAIL_REPLY_MAX_HOPS = MESSAGE_LIMITS.hops;
 /** Answers one bot may send one sender on its own, per rolling hour. */
 export const MAIL_REPLIES_PER_HOUR = 10;
 /** Mail records kept per bot; the oldest settled ones go first. */

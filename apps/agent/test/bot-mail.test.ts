@@ -145,13 +145,13 @@ describe("incoming mail is untrusted", () => {
 });
 
 describe("loop safety", () => {
-  it("does not answer a mail at hop 7 or deeper", async () => {
+  it("does not answer a mail at hop 8 or deeper", async () => {
     const { p, mail } = await botPlatform([
       [tool("t1", "mail_send", { replyTo: "m1", body: "again" }), done("tool_use")],
       [text("stopped"), done()],
     ]);
-    await claimBotMail(p.store, "bot", { id: "m1", conversation: "c1", seq: 1, from: "user:alice", hops: 7, at: 1 }, 1);
-    await runTurn(p, { conversationId: "bot", text: "mail", options: { ...opts(), mail: trigger({ hops: 7 }) } });
+    await claimBotMail(p.store, "bot", { id: "m1", conversation: "c1", seq: 1, from: "user:alice", hops: 8, at: 1 }, 1);
+    await runTurn(p, { conversationId: "bot", text: "mail", options: { ...opts(), mail: trigger({ hops: 8 }) } });
     expect(mail.replies).toEqual([]);
     expect(toolResults(p, 1)).toContain("hop limit");
     expect(mailRecordLine((await getBotMail(p.store, "bot", "m1"))!)).toBe("Not answered: this thread reached its hop limit.");
