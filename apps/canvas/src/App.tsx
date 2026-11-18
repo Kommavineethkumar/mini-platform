@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { CollabConflictError, mini, type MiniCollab, type MiniMessages } from "@mini/sdk";
 import { Badge, Button, CollabStatusPill, ErrorNote, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Spinner, Toast, useCollabRoom } from "@mini/kit";
 import { ChatPanel, useCanvasChat } from "./ChatPanel";
-import { CANVAS_ROOM, capacity, liveDrag, roomOps, type CanvasRoom } from "./collab";
+import { CANVAS_ROOM, capacity, conversion, liveDrag, readRoom, roomOps, type CanvasRoom, type Coords } from "./collab";
 import {
   DEFAULT_FILL, center, edgePos, emptyHistory, frameAt, moveOps, newClientId, record, removeOps, reorder, stepHistory, toLocal,
   topLevel, transact, validShape, type DocOp, type Rect, type Shape, type ShapeId, type ShapeKind, type Tree,
@@ -33,15 +33,10 @@ const ZOOM_MIN = 0.1, ZOOM_MAX = 8, HOME: Viewport = { x: -40, y: -40, zoom: 1 }
 const round = (r: Rect): Rect => ({ x: Math.round(r.x), y: Math.round(r.y), w: Math.max(1, Math.round(r.w)), h: Math.max(1, Math.round(r.h)) });
 const layerName = (s: Shape) => (s.kind === "text" && s.text?.trim() ? `Text: ${s.text.trim().split("\n")[0]!.slice(0, 40)}` : KIND_NAME[s.kind]);
 
-/** The shapes and where they are on the canvas. Outside Preact state: pointer moves read it at 60 fps. */
-function layoutOf(room: CanvasRoom | null): Layout {
-  return new Layout(new Map((room?.entries() ?? []).map((e) => [e.id as ShapeId, e.value])));
-}
-
 export function App() {
   const [room, setRoom] = useState<CanvasRoom | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const rs = useCollabRoom<Shape, never, CanvasRoom>(room);
+  const rs = useCollabRoom<Shape, Coords, CanvasRoom>(room);
   const [tool, setToolState] = useState<Tool>("select");
   const [selection, setSelectionState] = useState<ShapeId[]>([]);
   const [editing, setEditing] = useState<ShapeId | null>(null);
@@ -54,7 +49,12 @@ export function App() {
   const [historyLen, setHistoryLen] = useState({ undo: 0, redo: 0 });
 
   const roomRef = useRef<CanvasRoom | null>(null);
-  const store = useRef<Layout>(layoutOf(null));
+  /** The shapes and where they are on the canvas. Outside Preact state: pointer moves read it at 60 fps. */
+  const store = useRef<Layout>(new Layout());
+  /** Some entries are still in the first Canvas's canvas coordinates: each change reads the room again (collab.ts). */
+  const legacy = useRef(false);
+  /** Conversion writes in flight: a teammate converting at the same time is expected, not a conflict to report. */
+  const converting = useRef(new Set<string>());
   const mode = useRef<Mode>({ kind: "idle" });
   const vpRef = useRef<Viewport>(HOME);
   const toolRef = useRef<Tool>("select");
@@ -161,6 +161,20 @@ export function App() {
   const write = (before: ReadonlyMap<ShapeId, Shape>, after: ReadonlyMap<ShapeId, Shape>, ops: DocOp[]) => {
     const r = roomRef.current;
     if (r && ops.length) r.batch(roomOps(before, after, ops.map((o) => o.id))).catch(failed);
+  };
+  /** The room's entries, every x, y in its parent frame's space whatever coordinates it was written in. */
+  const reread = (r: CanvasRoom) => {
+    const v = readRoom(r);
+    legacy.current = !v.coords || v.stale.size > 0;
+    return v.doc;
+  };
+  /** A writer brings a room the first Canvas wrote onto frame-relative coordinates, once (collab.ts `conversion`). */
+  const convert = (r: CanvasRoom) => {
+    if (r.readOnly) return;
+    const ops = conversion(r), ids = ops.flatMap((o) => (o.op === "set" ? [o.id] : []));
+    if (!ops.length) return;
+    for (const id of ids) converting.current.add(id);
+    r.batch(ops).catch(() => { /* kept stale: the next writer to open converts it */ }).finally(() => { for (const id of ids) converting.current.delete(id); });
   };
   const syncHistory = () => setHistoryLen({ undo: history.current.undo.length, redo: history.current.redo.length });
   const commit = (ops: DocOp[], extend = false): boolean => {
@@ -317,10 +331,12 @@ export function App() {
       if (!c) { setError("This version of Mini cannot open a shared canvas. Update Mini and try again."); return; }
       roomRef.current?.close();
       try {
-        const r = await c.room<Shape, never>(CANVAS_ROOM, { validate: validShape });
+        const r = await c.room<Shape, Coords>(CANVAS_ROOM, { validate: validShape });
         if (gen !== openGen.current) { r.close(); return; }
         roomRef.current = r;
-        store.current = layoutOf(r);
+        // Before reading: the conversion shows at once, and nothing listens yet to hear it.
+        convert(r);
+        store.current = new Layout(reread(r));
         history.current = emptyHistory(); syncHistory();
         mode.current = { kind: "idle" }; gesture.current = false;
         selRef.current = []; setSelectionState([]); setEditing(null);
@@ -340,21 +356,31 @@ export function App() {
     let wasOffline = room.status === "offline";
     const offs = [
       room.subscribe("change", (e) => {
-        const doc = new Map(store.current.doc);
-        for (const x of e.entries) doc.set(x.id as ShapeId, x.value);
-        for (const id of e.removed) doc.delete(id as ShapeId);
+        let doc: Map<ShapeId, Shape>;
+        if (legacy.current) doc = reread(room);
+        else {
+          doc = new Map(store.current.doc);
+          for (const x of e.entries) doc.set(x.id as ShapeId, x.value);
+          for (const id of e.removed) doc.delete(id as ShapeId);
+        }
         store.current.update(doc);
         if (e.removed.length && selRef.current.some((id) => !doc.has(id))) setSelection(selRef.current.filter((id) => doc.has(id)));
         const m = mode.current;
         if (m.kind === "editingText" && !doc.has(m.id)) dispatch({ type: "cancel" });
         invalidate();
       }),
+      // The marker says which entries hold canvas coordinates: a new one changes how every entry reads.
+      room.subscribe("arrange", () => { store.current.update(reread(room)); invalidate(); }),
       room.subscribe("presence", () => invalidate()),
       room.subscribe("conflict", (e) => {
+        if (converting.current.has(e.id)) return;
         const who = room.presence().find((p) => p.id === e.theirs.by)?.name;
         setToast(`${who ?? "Someone"} changed this shape at the same time. Their change was kept.`);
       }),
-      room.subscribe("access", (e) => { if (e.readOnly) { setTool("select"); say("Your access changed to view only."); } else say(`Your access changed. You can edit as ${e.role}.`); }),
+      room.subscribe("access", (e) => {
+        if (e.readOnly) { setTool("select"); say("Your access changed to view only."); }
+        else { convert(room); say(`Your access changed. You can edit as ${e.role}.`); }
+      }),
       room.subscribe("status", (e) => {
         if (e.status === "offline") { wasOffline = true; say("Offline. Your changes are kept here and sent when you reconnect."); }
         else if (e.status === "live" && wasOffline) { wasOffline = false; say("Back online."); }

@@ -223,6 +223,12 @@ export const frameMatrix = (w: World, parent: ParentId): Mat => (parent === "roo
 /** A canvas point in the space of `parent`'s children. */
 export const toLocal = (w: World, parent: ParentId, p: Pt): Pt => apply(invert(frameMatrix(w, parent)), p);
 
+/** The x, y (rounded, like every write) and rotation that put a shape at `world` inside `space`. */
+export function placeIn(space: Mat, world: Mat, s: Shape): Pick<Shape, "x" | "y"> & Partial<Pick<Shape, "rot">> {
+  const at = placementOf(multiply(invert(space), world), s.w, s.h);
+  return { x: Math.round(at.x), y: Math.round(at.y), ...(Math.abs(at.rot - s.rot) > 1e-9 ? { rot: at.rot } : {}) };
+}
+
 /** The topmost frame under a canvas point, leaving out `skip` (what is being moved). */
 export function frameAt(w: World, p: Pt, skip: ReadonlySet<ShapeId> = new Set()): ParentId {
   const { doc, tree } = w;
@@ -256,11 +262,10 @@ export function moveOps(w: World, ids: ShapeId[], dx: number, dy: number, drop: 
       const world = multiply(space, localMatrix(moved));
       const target = frameAt(w, apply(world, { x: s.w / 2, y: s.h / 2 }), moving);
       if (target !== parent) {
-        const at = placementOf(multiply(invert(frameMatrix(w, target)), world), s.w, s.h);
         const last = front.get(target);
         const pos = last ? between(last, null) : edgePos(doc, tree, target, "front");
         front.set(target, pos);
-        patch = { parent: { id: target, pos }, x: Math.round(at.x), y: Math.round(at.y), ...(Math.abs(at.rot - s.rot) > 1e-9 ? { rot: at.rot } : {}) };
+        patch = { parent: { id: target, pos }, ...placeIn(frameMatrix(w, target), world, s) };
       }
     }
     if (patch.parent || patch.x !== s.x || patch.y !== s.y) ops.push({ op: "update", id, patch });

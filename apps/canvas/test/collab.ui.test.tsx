@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { capabilitiesFor, collabScopeKey, personalCollabScope, type CollabDocEntry, type CollabRole, type CollabScope, type WireOp, type WirePresence } from "@mini/types";
+import { capabilitiesFor, collabScopeKey, personalCollabScope, type CollabDocArrangement, type CollabDocEntry, type CollabRole, type CollabScope, type WireOp, type WirePresence } from "@mini/types";
 
 const mocks = vi.hoisted(() => ({ collab: undefined as unknown, messages: undefined as unknown }));
 vi.mock("@mini/sdk", async (actual) => ({
@@ -58,16 +58,23 @@ function merge(base: any, mine: any, theirs: any): unknown | null {
 
 /** One portal for every team room: numbers ops with its ifSeq and merge rules, and passes ops and presence on. */
 function relay() {
-  let head = 0;
+  let head = 0, paused = false;
   const entries = new Map<string, { value?: unknown; seq: number; by: string; tomb?: true }>();
+  const arrangement = new Map<string, { value?: unknown; seq: number; by: string; tomb?: true }>();
   const members = new Set<{ user: string; deliver: (m: CollabDriverEvent) => void; held: CollabDriverEvent[] | null }>();
   const log: WireOp[] = [];
+  const waiting: (() => void)[] = [];
   const net = {
-    log, entries,
+    log, entries, arrangement,
     /** Hold back what reaches `user` (a slow connection) until `release`. */
     hold(user: string) { for (const m of members) if (m.user === user) m.held = []; },
     release(user: string) { for (const m of members) if (m.user === user && m.held) { const q = m.held; m.held = null; q.forEach(m.deliver); } },
     status(status: "live" | "offline") { for (const m of members) m.deliver({ k: "status", status }); },
+    /** Requests wait at the portal's door: `step` lets the oldest one in, `resume` all of them. */
+    pause() { paused = true; },
+    step() { waiting.shift()?.(); },
+    resume() { paused = false; waiting.splice(0).forEach((go) => go()); },
+    get waiting() { return waiting.length; },
     driver: (ctx: CollabDriverContext): CollabDriver => {
       const listeners = new Set<(m: CollabDriverEvent) => void>();
       const me = { user: ctx.scope.self?.id ?? "", deliver: (m: CollabDriverEvent) => [...listeners].forEach((cb) => cb(copy(m))), held: null as CollabDriverEvent[] | null };
@@ -76,12 +83,20 @@ function relay() {
       return {
         async load() {
           const doc = Object.fromEntries([...entries].map(([id, e]): [string, CollabDocEntry<unknown>] => [id, e.tomb ? { tomb: true, seq: e.seq, by: e.by, at: 1 } : { value: copy(e.value), seq: e.seq, by: e.by, at: 1 }]));
-          return { doc: { v: 1, room: ctx.room, head, entries: doc, arrangement: {} }, head };
+          const arr = Object.fromEntries([...arrangement].map(([k, a]): [string, CollabDocArrangement<unknown>] => [k, a.tomb ? { tomb: true, seq: a.seq, by: a.by } : { value: copy(a.value), seq: a.seq, by: a.by }]));
+          return { doc: { v: 1, room: ctx.room, head, entries: doc, arrangement: arr }, head };
         },
         async send(ops) {
+          if (paused) await new Promise<void>((go) => waiting.push(go));
           const applied: { i: number; seq: number; value?: unknown }[] = [], rejected: { i: number; code: string; current?: unknown }[] = [], numbered: WireOp[] = [];
           ops.forEach((op, i) => {
-            if (op.op === "arr") return;
+            if (op.op === "arr") {
+              const seq = ++head, by = me.user;
+              arrangement.set(op.key, op.value === null ? { tomb: true, seq, by } : { value: copy(op.value), seq, by });
+              applied.push({ i, seq });
+              numbered.push({ op: "arr", key: op.key, value: copy(op.value), seq, by });
+              return;
+            }
             const cur = entries.get(op.id), live = cur && !cur.tomb ? cur.seq : 0;
             let value = op.op === "set" ? op.value : undefined;
             if (op.ifSeq !== undefined && op.ifSeq !== live) {
@@ -271,8 +286,9 @@ describe("Canvas in a team workspace", () => {
     expect(rectsDrawn()).not.toContainEqual([30, 5, 100, 100]);
   });
 
-  /** Asha's frame at (100, 100) holding two shapes, placed relative to its corner. */
+  /** Asha's frame at (100, 100) holding two shapes, placed relative to its corner (the room says so). */
   const frameWithTwo = (asha: CanvasRoom) => asha.batch([
+    { op: "arr", key: "coords", value: { relativeAfter: 0 } },
     { op: "set", id: "asha1:1", value: rect({ kind: "frame", x: 100, y: 100, w: 300, h: 200 }), ifSeq: 0 },
     { op: "set", id: "asha1:2", value: rect({ x: 20, y: 20, w: 50, h: 50, parent: { id: "asha1:1", pos: "V" } }), ifSeq: 0 },
     { op: "set", id: "asha1:3", value: rect({ x: 100, y: 50, w: 40, h: 40, parent: { id: "asha1:1", pos: "W" } }), ifSeq: 0 },
@@ -427,6 +443,105 @@ describe("Canvas in a team workspace", () => {
     // selecting still works, and teammates see it
     await tick(150);
     expect(peerOf(asha, "usr_me")?.selection).toEqual(["asha1:1"]);
+  });
+});
+
+describe("A canvas the first Canvas wrote, in canvas coordinates", () => {
+  /** What the first Canvas stored: a frame at (100, 100) and `n` shapes inside it at canvas positions, no marker. */
+  const absolute = (asha: CanvasRoom, n = 2) => asha.batch([
+    { op: "set", id: "asha1:1", value: rect({ kind: "frame", x: 100, y: 100, w: 300, h: 200 }), ifSeq: 0 },
+    ...Array.from({ length: n }, (_, i) => ({ op: "set" as const, id: `asha1:${i + 2}`, value: rect({ x: 120 + (i % 10) * 25, y: 120 + Math.floor(i / 10) * 25, w: 20, h: 20, parent: { id: "asha1:1", pos: "V" } }), ifSeq: 0 })),
+    { op: "set", id: "asha1:99", value: rect({ x: 600, y: 0, w: 20, h: 20 }), ifSeq: 0 },
+  ]);
+  /** Where shape `i` of `absolute` was drawn, and so must stay: relative to the frame's corner. */
+  const local = (i: number) => ({ x: 20 + (i % 10) * 25, y: 20 + Math.floor(i / 10) * 25 });
+  const second = document.createElement("div");
+  document.body.append(second);
+  afterEach(() => { render(null, second); });
+  /** A second person's Canvas, open next to mine. */
+  const mountSecond = async (scope: CollabScope) => {
+    mocks.collab = fakeCollab(scope, net).collab;
+    await act(async () => { render(<App />, second); });
+    await tick(40);
+  };
+  const ben = teamScope("member", { id: "usr_ben", name: "Ben" });
+
+  it("a viewer sees it where it was drawn, and sends nothing", async () => {
+    const asha = await teammate();
+    await absolute(asha);
+    const sent = net.log.length;
+    await mount(teamScope("viewer"));
+    await tick(60);
+    expect(rectsDrawn()).toEqual(expect.arrayContaining([[100, 100, 300, 200], [120, 120, 20, 20], [145, 120, 20, 20], [600, 0, 20, 20]]));
+    expect(net.log.length).toBe(sent);
+  });
+
+  it("the first writer to open it converts it once: the marker first, then each shape inside a frame", async () => {
+    const asha = await teammate();
+    await absolute(asha);
+    const sent = net.log.length;
+    await mount(teamScope("member"));
+    await tick(60);
+    expect(net.log.slice(sent).map((o) => (o.op === "arr" ? `arr ${o.key}` : o.id))).toEqual(["arr coords", "asha1:2", "asha1:3"]);
+    expect(asha.arrangement()).toEqual({ coords: { relativeAfter: sent } });
+    expect([asha.get("asha1:2")?.value, asha.get("asha1:3")?.value]).toMatchObject([local(0), local(1)]);
+    expect(asha.get("asha1:99")?.value).toMatchObject({ x: 600, y: 0 }); // on the root: the same either way
+    drawn.length = 0;
+    asha.setPresence({ cursor: { x: 1, y: 1 } });
+    await tick(150);
+    expect(rectsDrawn()).toEqual(expect.arrayContaining([[120, 120, 20, 20], [145, 120, 20, 20]]));
+    // Opened again, there is nothing left to convert; and the frame now moves as one write.
+    render(null, host);
+    await mount(teamScope("member"));
+    const after = net.log.length;
+    expect(after).toBe(sent + 3);
+    await drag([300, 250], [350, 250]);
+    await tick(150);
+    expect(net.log.slice(after).map((o) => o.op === "set" && o.id)).toEqual(["asha1:1"]);
+    expect(asha.get("asha1:2")?.value).toMatchObject(local(0));
+    expect(host.querySelector(".toast-wrap")).toBeNull();
+  });
+
+  it("two writers opening it at once both convert, and nothing moves twice", async () => {
+    const asha = await teammate();
+    await absolute(asha);
+    const sent = net.log.length;
+    net.pause();
+    await mount(teamScope("member"));
+    await mountSecond(ben); // loads before my conversion reaches the portal
+    expect(net.waiting).toBe(2);
+    net.resume();
+    await tick(150);
+    const converted = net.log.slice(sent).filter((o) => o.op === "set").map((o) => [o.by, o.id]);
+    expect(converted).toEqual([["usr_me", "asha1:2"], ["usr_me", "asha1:3"], ["usr_ben", "asha1:2"], ["usr_ben", "asha1:3"]]);
+    expect([asha.get("asha1:2")?.value, asha.get("asha1:3")?.value]).toMatchObject([local(0), local(1)]);
+    expect(asha.arrangement().coords).toEqual({ relativeAfter: sent });
+    drawn.length = 0;
+    asha.setPresence({ cursor: { x: 2, y: 1 } });
+    await tick(150);
+    // Both canvases draw every shape where it was, none moved twice.
+    const kids = rectsDrawn().filter((r) => r[2] === 20 && r[0] !== 600);
+    expect(kids.length).toBeGreaterThanOrEqual(4);
+    expect(new Set(kids.map(String))).toEqual(new Set(["120,120,20,20", "145,120,20,20"]));
+    expect(document.querySelector(".toast-wrap")).toBeNull();
+  });
+
+  it("a writer opening it half-way through someone's conversion converts only what is left", async () => {
+    const asha = await teammate();
+    await absolute(asha, 60); // the marker and 60 shapes: two requests of at most 50 ops
+    const sent = net.log.length;
+    net.pause();
+    await mount(teamScope("member"));
+    net.step(); // my first request lands: the marker and 49 shapes
+    await tick();
+    expect(net.log.length - sent).toBe(50);
+    await mountSecond(ben);
+    net.resume();
+    await tick(150);
+    const bens = net.log.slice(sent).filter((o) => o.by === "usr_ben");
+    expect(bens.map((o) => o.op)).toEqual(Array(11).fill("set"));
+    for (let i = 0; i < 60; i++) expect(asha.get(`asha1:${i + 2}`)?.value).toMatchObject(local(i));
+    expect(document.querySelector(".toast-wrap")).toBeNull();
   });
 });
 
