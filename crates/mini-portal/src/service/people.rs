@@ -159,6 +159,74 @@ pub fn patch_member(tx: &mut dyn Tx, user: &User, key: &str, member_id: &str, p:
     Ok(json!({"member": member_json(&m, &u, true)}))
 }
 
+pub const PEOPLE_PAGE_DEFAULT: usize = 200;
+pub const PEOPLE_PAGE_MAX: usize = 500;
+
+/// `GET /orgs/{o}/people`: the active members, ordered by user id and paged by the last id seen, with what an org chart
+/// needs. Teams are the workspaces the caller can see. Guests get names only.
+pub fn list_people(
+    tx: &mut dyn Tx,
+    user: &User,
+    key: &str,
+    q: Option<&str>,
+    cursor: Option<&str>,
+    limit: Option<usize>,
+) -> MiniResult<Value> {
+    let org = find_org(tx, key)?;
+    perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
+    let full = user.is_operator || tx.org_member(&org.id, &user.id)?.is_some_and(|m| m.role != OrgRole::Guest);
+    let limit = limit.unwrap_or(PEOPLE_PAGE_DEFAULT).clamp(1, PEOPLE_PAGE_MAX);
+    let q = q.map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty());
+    let mut active: Vec<(OrgMember, User)> =
+        tx.org_members(&org.id)?.into_iter().filter(|(m, _)| m.status == MemberStatus::Active).collect();
+    active.sort_by(|a, b| a.1.id.cmp(&b.1.id));
+    let mut reports: HashMap<String, usize> = HashMap::new();
+    for (m, _) in &active {
+        if let Some(mgr) = &m.manager_user_id {
+            *reports.entry(mgr.clone()).or_default() += 1;
+        }
+    }
+    let mut teams: HashMap<String, Vec<Value>> = HashMap::new();
+    if full {
+        for w in tx.workspaces_for_org(&org.id)? {
+            if !perm::can(tx, user, Perm::ViewWorkspace, &Target::Workspace(w.id.clone()))? {
+                continue;
+            }
+            for sm in tx.scope_members(MemberScope::Workspace, &w.id)? {
+                let lead = w.lead_user_id.as_deref() == Some(sm.user_id.as_str());
+                teams.entry(sm.user_id).or_default().push(json!({"workspaceId": w.id, "name": w.name, "role": sm.role, "lead": lead}));
+            }
+        }
+    }
+    let matches = |m: &OrgMember, u: &User| match &q {
+        None => true,
+        Some(q) if !full => u.name.to_lowercase().contains(q.as_str()),
+        Some(q) => [Some(&u.name), Some(&u.email), m.title.as_ref()].into_iter().flatten().any(|s| s.to_lowercase().contains(q.as_str())),
+    };
+    let mut page: Vec<&(OrgMember, User)> = active
+        .iter()
+        .filter(|(_, u)| cursor.is_none_or(|c| u.id.as_str() > c))
+        .filter(|(m, u)| matches(m, u))
+        .take(limit + 1)
+        .collect();
+    let next = (page.len() > limit).then(|| page[limit - 1].1.id.clone());
+    page.truncate(limit);
+    let people: Vec<Value> = page
+        .into_iter()
+        .map(|(m, u)| {
+            if !full {
+                return json!({"userId": u.id, "name": u.name});
+            }
+            json!({
+                "userId": u.id, "name": u.name, "email": u.email, "role": m.role, "title": m.title,
+                "managerUserId": m.manager_user_id, "reports": reports.get(&u.id).copied().unwrap_or(0),
+                "teams": teams.remove(&u.id).unwrap_or_default(),
+            })
+        })
+        .collect();
+    Ok(json!({"people": people, "nextCursor": next}))
+}
+
 /// The person `m` leaves the org: whoever reported to them now reports to their manager (or to nobody), and their own
 /// line is dropped. Derived from the rows as they are, so it is safe to run again.
 pub fn leave_reporting_line(tx: &mut dyn Tx, actor: Option<&User>, m: &mut OrgMember) -> MiniResult<()> {

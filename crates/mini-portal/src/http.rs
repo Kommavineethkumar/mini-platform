@@ -318,6 +318,7 @@ pub fn router(state: PortalState) -> Router {
         .route("/orgs", get(list_orgs).post(create_org))
         .route("/orgs/{org}", get(get_org).patch(patch_org))
         .route("/orgs/{org}/members", get(list_members))
+        .route("/orgs/{org}/people", get(list_people))
         .route(
             "/orgs/{org}/members/{user}",
             axum::routing::patch(patch_member).delete(delete_member),
@@ -844,6 +845,22 @@ async fn list_members(
         q.role.as_deref(),
         q.status.as_deref()
     ))
+}
+
+#[derive(Deserialize, Default)]
+struct PeopleQ {
+    q: Option<String>,
+    cursor: Option<String>,
+    limit: Option<usize>,
+}
+
+async fn list_people(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(org): Path<String>,
+    Q(q): Q<PeopleQ>,
+) -> ApiResult {
+    read!(s, c, |tx, u| people::list_people(tx, u, &org, q.q.as_deref(), q.cursor.as_deref().filter(|c| !c.is_empty()), q.limit))
 }
 
 async fn patch_member(

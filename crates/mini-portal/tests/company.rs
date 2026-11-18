@@ -313,3 +313,62 @@ fn a_manager_who_can_see_the_board_may_hand_a_task_to_a_report() {
     p.ok(member(&p, &c, &olga, json!({"managerUserId": pia_id})));
     assert_eq!(patch(&pia, to(&olga)).0, 404);
 }
+
+fn people_page(p: &TestPortal, c: &Company, token: &str, query: &str) -> Value {
+    p.ok(p.get(&format!("/orgs/{}/people{query}", c.w.org), token))
+}
+
+fn person<'a>(v: &'a Value, user: &str) -> &'a Value {
+    v["people"].as_array().unwrap().iter().find(|x| x["userId"] == user).unwrap_or_else(|| panic!("{user} not in {v}"))
+}
+
+#[test]
+fn the_people_directory_has_what_an_org_chart_needs() {
+    let p = start();
+    let c = company(&p);
+    p.ok(p.patch(&format!("/workspaces/{}", c.w.eng), &c.w.op, json!({"leadUserId": c.ana.1})));
+    p.ok(p.post(&format!("/workspaces/{}/members", c.w.support), &c.w.op, json!({"userId": c.ben.1, "role": "admin"})));
+    p.ok(member(&p, &c, &c.ana.1, json!({"title": "Head of engineering", "managerUserId": c.op_id})));
+    for who in [&c.ben.1, &c.cai.1] {
+        p.ok(member(&p, &c, who, json!({"managerUserId": c.ana.1})));
+    }
+    p.ok(p.delete(&format!("/orgs/{}/members/{}", c.w.org, c.dee.1), &c.w.op));
+
+    let all = people_page(&p, &c, &c.w.op, "");
+    assert_eq!(all["people"].as_array().unwrap().len(), 5, "the active members, not Dee: {all}");
+    assert_eq!(all["nextCursor"], Value::Null);
+    let ana = person(&all, &c.ana.1);
+    assert_eq!((ana["title"].as_str(), ana["managerUserId"].as_str(), ana["reports"].as_u64()), (Some("Head of engineering"), Some(c.op_id.as_str()), Some(2)));
+    assert_eq!(ana["teams"], json!([{"workspaceId": c.w.eng, "name": "Engineering", "role": "member", "lead": true}]));
+    assert_eq!(person(&all, &c.ben.1)["teams"].as_array().unwrap().len(), 2, "the operator sees both of Ben's teams");
+    // a colleague sees only the teams they can see
+    let cai_view = people_page(&p, &c, &c.cai.0, "");
+    let ben_teams: Vec<&str> = person(&cai_view, &c.ben.1)["teams"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+    assert_eq!(ben_teams, vec!["Engineering"]);
+    // a guest sees names and nothing else
+    let guest = people_page(&p, &c, &c.gus.0, "");
+    for x in guest["people"].as_array().unwrap() {
+        let keys: Vec<&str> = x.as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(keys, vec!["name", "userId"], "{x}");
+    }
+    assert_eq!(people_page(&p, &c, &c.gus.0, "?q=engineering")["people"].as_array().unwrap().len(), 0, "a guest cannot search titles");
+    assert_eq!(people_page(&p, &c, &c.cai.0, "?q=engineering")["people"].as_array().unwrap().len(), 1);
+    // pages follow the cursor to the end, each person once
+    let mut seen = Vec::new();
+    let mut query = "?limit=2".to_string();
+    loop {
+        let page = people_page(&p, &c, &c.w.op, &query);
+        assert!(page["people"].as_array().unwrap().len() <= 2);
+        seen.extend(page["people"].as_array().unwrap().iter().map(|x| x["userId"].as_str().unwrap().to_string()));
+        match page["nextCursor"].as_str() {
+            Some(next) => query = format!("?limit=2&cursor={next}"),
+            None => break,
+        }
+    }
+    let mut want: Vec<String> = all["people"].as_array().unwrap().iter().map(|x| x["userId"].as_str().unwrap().to_string()).collect();
+    want.sort();
+    assert_eq!(seen, want);
+    // not for people outside the org
+    let (stranger, _) = p.register("zed@else.test", "Zed", None);
+    assert_eq!(p.get(&format!("/orgs/{}/people", c.w.org), &stranger).0, 404);
+}
