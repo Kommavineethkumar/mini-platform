@@ -1,6 +1,7 @@
 // A uniform grid over shape bounds: which shapes the viewport can see, and which ones lie under the pointer, without
 // looking at every shape. Bounds are world coordinates.
 import type { Doc, Rect, Shape, ShapeId } from "./model";
+import type { Handle } from "./tools";
 
 export const CELL = 256;
 /** A shape this many cells big lives in one list checked on every query instead of in thousands of cells. */
@@ -96,6 +97,17 @@ export function hitTest(doc: Doc, index: GridIndex, rank: ReadonlyMap<ShapeId, n
     if (s && r > top && contains(s, px, py, slop)) { best = id; top = r; }
   }
   return best;
+}
+
+/** The eight resize handles of a box: corners and edge midpoints. */
+export function handlePoints(r: Rect): [Handle, number, number][] {
+  const mx = r.x + r.w / 2, my = r.y + r.h / 2, x1 = r.x + r.w, y1 = r.y + r.h;
+  return [["nw", r.x, r.y], ["n", mx, r.y], ["ne", x1, r.y], ["e", x1, my], ["se", x1, y1], ["s", mx, y1], ["sw", r.x, y1], ["w", r.x, my]];
+}
+
+export function handleAt(r: Rect, px: number, py: number, slop: number): Handle | null {
+  for (const [h, x, y] of handlePoints(r)) if (Math.abs(px - x) <= slop && Math.abs(py - y) <= slop) return h;
+  return null;
 }
 
 /** Shapes wholly inside a marquee. */

@@ -1,0 +1,30 @@
+html, body, #app { height: 100%; }
+body { margin: 0; overflow: hidden; background: var(--ground); }
+.boot-error { margin: 24px; color: var(--muted); max-width: 420px; }
+
+.canvas-app { position: relative; display: flex; flex-direction: column; height: 100%; min-width: 0; background: var(--ground); color: var(--ink); }
+.canvas-app .bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 10px; border-bottom: 1px solid var(--hair); background: var(--side); }
+.canvas-app .bar .group { display: inline-flex; align-items: center; gap: 2px; }
+.canvas-app .bar .grow { flex: 1; }
+.canvas-app .cap-note { flex: none; margin: 0; padding: 6px 12px; border-bottom: 1px solid var(--hair); background: var(--warn-wash); color: var(--ink2); font-size: var(--fs-sm); }
+
+.canvas-app .main { flex: 1; display: flex; min-height: 0; }
+.canvas-app .stage { position: relative; flex: 1; min-width: 0; overflow: hidden; touch-action: none; }
+.canvas-app canvas { display: block; width: 100%; height: 100%; cursor: default; }
+.canvas-app canvas:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.canvas-app:not([data-readonly])[data-tool="rect"] canvas,
+.canvas-app:not([data-readonly])[data-tool="ellipse"] canvas,
+.canvas-app:not([data-readonly])[data-tool="frame"] canvas { cursor: crosshair; }
+.canvas-app:not([data-readonly])[data-tool="text"] canvas { cursor: text; }
+
+.canvas-app .hint { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: var(--fs-body); pointer-events: none; text-align: center; }
+
+.canvas-app .text-edit { position: absolute; box-sizing: border-box; margin: 0; padding: 0; border: 0; resize: none; overflow: hidden; background: transparent; color: var(--ink); font-family: var(--font); line-height: 1.3; outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+.canvas-app .layers { flex: none; width: 220px; max-width: 45%; margin: 0; padding: 6px 0; overflow: auto; list-style: none; border-left: 1px solid var(--hair); background: var(--side); }
+.canvas-app .layers button { display: block; width: calc(100% - 8px); min-height: max(28px, var(--row)); padding: 4px 8px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.canvas-app .layers button:hover { background: var(--hover); }
+.canvas-app .layers button[aria-pressed="true"] { background: var(--sel); }
+.canvas-app .layers button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+
+.canvas-app .toast-wrap { position: absolute; left: 50%; bottom: calc(16px + var(--bottom-inset, 0px)); transform: translateX(-50%); max-width: calc(100% - 24px); z-index: 10; }
