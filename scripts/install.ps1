@@ -3,35 +3,29 @@
   Install Mini on Windows 10 or 11 for the current user. No administrator rights, no installer program.
 
 .DESCRIPTION
-  One line, in a normal (not elevated) PowerShell window:
-
-    irm https://github.com/OWNER/REPO/releases/latest/download/install.ps1 | iex
-
-  With options (a piped script cannot take parameters, so build a script block from it):
-
-    & ([scriptblock]::Create((irm https://github.com/OWNER/REPO/releases/latest/download/install.ps1))) -Version 0.2.0
+  In your browser, open https://mini-platform-downloads.web.app/, download Mini-<version>-windows-x64-setup.exe,
+  and open it from Downloads. Follow the Windows security prompts and your organization's policy.
+  To use this script where policy permits, save and inspect it first, then run .\install.ps1.
 
   What it does
     1. finds the release (the latest, or -Version X), downloads SHA256SUMS and the portable zip,
-       and checks the SHA-256 before it unpacks anything
+       verifies SHA256SUMS with Minisign when a release key is configured, and checks the zip hash before extraction
     2. installs to %LOCALAPPDATA%\Programs\Mini (replacing an older copy of itself in one step)
     3. adds a Start menu shortcut, puts the folder on YOUR PATH (not the machine's), and registers an uninstall entry
        under HKCU so Settings > Apps > Mini works
-    4. makes sure the Microsoft Edge WebView2 Runtime (the window's engine) exists; if it is missing it runs
-       Microsoft's own installer after checking that it is signed by Microsoft
+    4. checks for the WebView2 Runtime and, when missing, verifies Microsoft's signed Evergreen bootstrapper
+       before running it. If automatic installation fails, the script prints Microsoft's download page.
   Running it again updates in place. It changes nothing system-wide and turns no Windows protection off.
   Mini's data is never removed.
 
-  Why this avoids "Windows protected your PC": that warning is SmartScreen reacting to the Mark of the Web, a flag that
-  browsers put on downloads. PowerShell's Invoke-WebRequest does not set it, so what this script installs is not
-  flagged. (Smart App Control, a separate Windows 11 feature that some PCs have turned on, can still block an unsigned
-  program; this script does not touch it. See docs/DISTRIBUTION.md.)
+  The script preserves the Windows download mark (Mark of the Web) on installed release files.
+  SmartScreen, Smart App Control, or an organization policy may warn or block installation or launch.
 
 .PARAMETER Version
   Install this version (0.2.0 or v0.2.0) instead of the latest release. Also read from $env:MINI_VERSION.
 
 .PARAMETER Uninstall
-  Remove Mini (also: set $env:MINI_UNINSTALL = '1' before piping into iex).
+  Remove the copy of Mini installed by this script.
 
 .PARAMETER Repo
   GitHub owner/name that publishes the releases. Filled in when the release is made; $env:MINI_REPO overrides it.
@@ -53,7 +47,7 @@
   Do not add Mini to Settings > Apps (the HKCU uninstall entry). uninstall.ps1 is still written next to mini.exe.
 
 .PARAMETER SkipWebView2
-  Do not check for (or install) the WebView2 Runtime.
+  Skip WebView2 Runtime detection and installation.
 #>
 param(
     [string]$Version = $env:MINI_VERSION,
@@ -78,6 +72,7 @@ if (-not $TestAnyOs -and $env:OS -ne 'Windows_NT') { throw 'install.ps1 is for W
 
 # release.yml replaces the word between the at-signs with the repository that publishes this file.
 $DefaultRepo = '@MINI_REPO@'
+$releaseKey = '@MINI_MINISIGN_PUBKEY@'
 
 $UninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Mini'
 $WebView2Client = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
@@ -225,19 +220,86 @@ if (-not $base) {
 }
 $base = $base.TrimEnd('/', '\')
 
+$onWindows = [Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT
+$streamEncoding = if ($PSVersionTable.PSVersion.Major -ge 6) { @{ AsByteStream = $true } } else { @{ Encoding = 'Byte' } }
+$manualInstall = 'For manual installation, open https://mini-platform-downloads.web.app/ in your browser and download Mini-<version>-windows-x64-setup.exe.'
+
+function Get-ZoneMark([string]$Path) {
+    if ($onWindows -and (Get-Item -LiteralPath $Path -Stream '*' | Where-Object Stream -eq 'Zone.Identifier')) {
+        return ,([byte[]](Get-Content -LiteralPath $Path -Stream Zone.Identifier -Raw @streamEncoding))
+    }
+}
+
+function Set-ZoneMark([string]$Path, [byte[]]$Mark) {
+    try {
+        Set-Content -LiteralPath $Path -Stream Zone.Identifier -Value $Mark @streamEncoding
+        $actual = Get-ZoneMark $Path
+        if ($null -eq $actual -or [Convert]::ToBase64String($actual) -cne [Convert]::ToBase64String($Mark)) {
+            throw 'The destination did not retain the Zone.Identifier stream.'
+        }
+    } catch {
+        throw "Could not preserve the Windows download mark on $Path ($($_.Exception.Message)). $manualInstall"
+    }
+}
+
+function Get-Download([string]$Uri, [string]$Dest) {
+    Invoke-WebRequest -UseBasicParsing -Uri $Uri -OutFile $Dest
+    if ($onWindows) {
+        # Some PowerShell versions already mark downloads. Keep their provenance and any restricted zone.
+        $mark = Get-ZoneMark $Dest
+        if (-not $mark.Length) {
+            Set-ZoneMark $Dest ([Text.Encoding]::ASCII.GetBytes("[ZoneTransfer]`r`nZoneId=3`r`n"))
+        }
+    }
+}
+
+function Assert-WebView2Publisher($Signature) {
+    $leaf = $Signature.SignerCertificate
+    $publisher = 'Microsoft Corporation'
+    if ($Signature.Status -ne 'Valid' -or $Signature.SignatureType -ne 'Authenticode' -or -not $leaf) {
+        throw 'The bootstrapper requires a valid embedded Authenticode signature.'
+    }
+    if (-not [string]::Equals($leaf.GetNameInfo('SimpleName', $false), $publisher, [StringComparison]::Ordinal)) {
+        throw 'The bootstrapper signer name does not match Microsoft Corporation.'
+    }
+    # Ask Windows for the subject attributes by OID. Other RDN values may contain quoted commas or "O=".
+    if (-not ('MiniInstall.CertificateName' -as [type])) {
+        Add-Type -Namespace MiniInstall -Name CertificateName -MemberDefinition @'
+[DllImport("crypt32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+private static extern int CertGetNameStringW(IntPtr certificate, int type, int flags,
+    [MarshalAs(UnmanagedType.LPStr)] string oid, System.Text.StringBuilder value, int size);
+
+public static bool SubjectEquals(IntPtr certificate, string oid, string expected) {
+    int size = CertGetNameStringW(certificate, 3, 0, oid, null, 0); // CERT_NAME_ATTR_TYPE
+    if (size != expected.Length + 1) return false;
+    var value = new System.Text.StringBuilder(size);
+    return CertGetNameStringW(certificate, 3, 0, oid, value, size) == size &&
+        String.Equals(value.ToString(), expected, StringComparison.Ordinal);
+}
+'@
+    }
+    if (-not [MiniInstall.CertificateName]::SubjectEquals($leaf.Handle, '2.5.4.10', $publisher) -or
+        -not [MiniInstall.CertificateName]::SubjectEquals($leaf.Handle, '2.5.4.3', $publisher)) {
+        throw 'The bootstrapper signer requires the Microsoft Corporation organization and common name.'
+    }
+}
+
 # Get-ReleaseFile NAME DEST: copy (local folder) or download (URL) $base/NAME to DEST.
 function Get-ReleaseFile([string]$Name, [string]$Dest) {
     if ($base -match '^https?://') {
-        Invoke-WebRequest -UseBasicParsing -Uri "$base/$Name" -OutFile $Dest
+        Get-Download "$base/$Name" $Dest
     } else {
         $folder = if ($base -match '^file:') { ([Uri]$base).LocalPath } else { $base }
         $src = Join-Path $folder $Name
         if (-not (Test-Path -LiteralPath $src)) { throw "not found: $src" }
+        $mark = Get-ZoneMark $src
         Copy-Item -LiteralPath $src -Destination $Dest
+        if ($null -ne $mark) { Set-ZoneMark $Dest $mark }
     }
 }
 
-$work = Join-Path ([IO.Path]::GetTempPath()) ('mini-install-' + [guid]::NewGuid().ToString('N'))
+# Stage on the installation volume so the final rename retains alternate data streams.
+$work = Join-Path (Split-Path -Parent $InstallDir) ('mini-install-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force -Path $work | Out-Null
 $oldDir = $null
 try {
@@ -246,11 +308,24 @@ try {
     $sums = Join-Path $work 'SHA256SUMS'
     try { Get-ReleaseFile 'SHA256SUMS' $sums } catch { throw "Could not get SHA256SUMS from $base ($($_.Exception.Message))." }
 
+    if ($releaseKey -and $releaseKey -cne ('@' + 'MINI_MINISIGN_PUBKEY' + '@')) {
+        $signature = Join-Path $work 'SHA256SUMS.minisig'
+        try { Get-ReleaseFile 'SHA256SUMS.minisig' $signature }
+        catch { throw "Could not get the required SHA256SUMS.minisig ($($_.Exception.Message))." }
+        $minisign = Get-Command minisign -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (-not $minisign) { throw "Verifying this release requires minisign on PATH. $manualInstall" }
+        & $minisign.Source -V -q -P $releaseKey -m $sums -x $signature
+        if ($LASTEXITCODE -ne 0) { throw 'Minisign verification of SHA256SUMS failed. Nothing was installed.' }
+        Say 'Minisign verified SHA256SUMS with the release key.'
+    } else {
+        Write-Warning 'No release key configured. The SHA-256 check cannot authenticate the manifest.'
+    }
+
     # The checksum file lists every file in the release: the name, and with it the version, is read from there.
     $entries = @(Get-Content -LiteralPath $sums | ForEach-Object {
         if ($_ -match '^([0-9a-fA-F]{64})\s+\*?(.+?)\s*$') { [pscustomobject]@{ Hash = $Matches[1].ToLowerInvariant(); Name = $Matches[2] } }
     })
-    $asset = @($entries | Where-Object { $_.Name -match '^Mini-.+-windows-x64-portable\.zip$' } | Sort-Object Name | Select-Object -Last 1)
+    $asset = @($entries | Where-Object { $_.Name -match '^Mini-[a-zA-Z0-9.+_-]+-windows-x64-portable\.zip$' } | Sort-Object Name | Select-Object -Last 1)
     if ($asset.Count -eq 0) {
         throw "This release has no Windows x64 build. SHA256SUMS lists: $(($entries | ForEach-Object { $_.Name }) -join ', ')"
     }
@@ -290,11 +365,12 @@ try {
         if ($running.Count -gt 0) { throw 'Mini is running. Close it (also from the tray) and run this again. Nothing was changed.' }
     }
 
-    # These files came from the release we just verified; clear any download flag on them (only on Mini's own files).
-    try { Get-ChildItem -LiteralPath $src -Recurse -File | Unblock-File -ErrorAction SilentlyContinue } catch { }
+    $mark = Get-ZoneMark $zip
+    if ($null -ne $mark) {
+        Get-ChildItem -LiteralPath $src -Recurse -File -Force | ForEach-Object { Set-ZoneMark $_.FullName $mark }
+    }
 
     # Swap in two renames, so a failure never leaves half an install behind.
-    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $InstallDir) | Out-Null
     if (Test-Path -LiteralPath $InstallDir) {
         $oldDir = "$InstallDir.old-" + [guid]::NewGuid().ToString('N').Substring(0, 8)
         Move-Item -LiteralPath $InstallDir -Destination $oldDir
@@ -348,8 +424,8 @@ try {
             Publisher            = 'Mini'
             InstallLocation      = $InstallDir
             DisplayIcon          = "$exe,0"
-            UninstallString      = "`"$psExe`" -NoProfile -ExecutionPolicy Bypass -File `"$unPath`""
-            QuietUninstallString = "`"$psExe`" -NoProfile -ExecutionPolicy Bypass -File `"$unPath`" -Quiet"
+            UninstallString      = "`"$psExe`" -NoProfile -File `"$unPath`""
+            QuietUninstallString = "`"$psExe`" -NoProfile -File `"$unPath`" -Quiet"
             InstalledBy          = 'install.ps1'
         }
         foreach ($k in $props.Keys) { New-ItemProperty -Path $UninstallKey -Name $k -Value $props[$k] -PropertyType String -Force | Out-Null }
@@ -372,18 +448,18 @@ try {
             if ($pv -and $pv -ne '0.0.0.0') { $have = $true; break }
         }
         if (-not $have) {
-            Say 'Installing the Microsoft Edge WebView2 Runtime (Mini draws its window with it) ...'
             $boot = Join-Path $work 'MicrosoftEdgeWebview2Setup.exe'
             try {
-                Invoke-WebRequest -UseBasicParsing -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $boot
-                $sig = Get-AuthenticodeSignature -LiteralPath $boot
-                if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
-                    throw "the downloaded WebView2 installer is not signed by Microsoft (status $($sig.Status)); not running it"
-                }
-                $p = Start-Process -FilePath $boot -ArgumentList '/silent', '/install' -Wait -PassThru
-                if ($p.ExitCode -ne 0) { throw "its exit code was $($p.ExitCode)" }
+                Get-Download 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' $boot
+                # Keep the verified file read-only through process creation.
+                $guard = [IO.File]::Open($boot, 'Open', 'Read', 'Read')
+                try {
+                    Assert-WebView2Publisher (Get-AuthenticodeSignature -LiteralPath $boot)
+                    $process = Start-Process -FilePath $boot -ArgumentList '/silent', '/install' -PassThru -Wait
+                    if ($process.ExitCode -ne 0) { throw "The bootstrapper exited with code $($process.ExitCode)." }
+                } finally { $guard.Dispose() }
             } catch {
-                $webNote = "Mini needs the Microsoft Edge WebView2 Runtime and it could not be installed automatically ($($_.Exception.Message)). Get the Evergreen installer from https://developer.microsoft.com/microsoft-edge/webview2/ and start Mini again."
+                $webNote = "WebView2 installation failed ($($_.Exception.Message)). Get the Evergreen Runtime from https://developer.microsoft.com/microsoft-edge/webview2/ before starting Mini."
             }
         }
     }
@@ -395,9 +471,8 @@ try {
     if (-not $NoShortcut) { Say '  - Open Mini from the Start menu (type "Mini").' } else { Say "  - Start it with: $exe" }
     if ($pathNote) { Say "  - $pathNote" }
     if ($webNote) { Write-Warning $webNote }
-    Say '  - The files were fetched by this script, so Windows does not show the "Windows protected your PC" (SmartScreen) page.'
-    Say '    This build is not signed with a Windows code-signing certificate. If Smart App Control (Windows 11) blocks mini.exe,'
-    Say '    that is a separate feature this script does not touch; docs/DISTRIBUTION.md explains your options.'
+    Say '  - Windows SmartScreen, Smart App Control, or organization policy may warn or block launch.'
+    Say "  - $manualInstall"
     Say '  - Update: run the same command again. Remove: Settings > Apps > Mini, or run this script with -Uninstall.'
 }
 finally {

@@ -1,14 +1,14 @@
 #!/bin/sh
 # Install Mini on macOS or Linux from a GitHub release, without an installer package and without admin rights.
 #
-#   curl -fsSL https://github.com/OWNER/REPO/releases/latest/download/install.sh | sh
-#   curl -fsSL https://github.com/OWNER/REPO/releases/latest/download/install.sh | sh -s -- --version 0.2.0
+#   Download install.sh from the release page, then run sh install.sh or sh install.sh --version 0.2.0.
 #
 # What it does
 #   1. finds the release (the latest one, or --version X) and downloads SHA256SUMS and the file for this computer
-#   2. checks the SHA-256 (and, if the release has SHA256SUMS.minisig and `minisign` is installed, the signature)
-#   3. macOS: puts Mini.app in /Applications when you can write there, otherwise in ~/Applications; clears the
-#      quarantine flag on Mini's own bundle only, and ad hoc signs it if it carries no signature at all
+#   2. checks the SHA-256 and requires a valid minisign signature on SHA256SUMS when a release key is configured
+#   3. macOS: verifies the app's existing code signature and bundle identifier, then installs Mini Platform.app
+#      (or updates a legacy Mini.app in place). For a Finder install, download the release DMG in a browser,
+#      open it and drag Mini Platform.app to Applications. macOS may block this beta at first launch.
 #      Linux: installs ~/.local/bin/mini, a launcher entry (.desktop) and the icons
 #   Running it again updates in place. Nothing outside Mini's own files is touched, and nothing system-wide is
 #   switched off. Mini's data (macOS: ~/Library/Application Support/Mini, Linux: ~/.local/share/mini) is never removed.
@@ -16,7 +16,7 @@
 # Options
 #   --version X     install Mini X (for example 0.2.0 or v0.2.0-rc.1) instead of the latest release
 #   --uninstall     remove what this script installed
-#   --dir DIR       macOS: the folder that holds Mini.app (default /Applications if writable, else ~/Applications)
+#   --dir DIR       macOS: the folder that holds the app (default /Applications if writable, else ~/Applications)
 #   --prefix DIR    Linux: install under DIR (default ~/.local)
 #   -h, --help      this text
 #
@@ -70,30 +70,43 @@ case "$(uname -m)" in
   *) die "unsupported CPU $(uname -m)" ;;
 esac
 
-# ------------------------------------------------------------------ uninstall
-# remove_mini_app DIR: delete DIR/Mini.app if it is Mini. Returns 0 when something was removed.
-remove_mini_app() {
-  app=$1/Mini.app
-  [ -d "$app" ] || return 1
-  # Only remove something that is Mini: the bundle id is in Info.plist.
-  if ! grep -q 'dev.mini.Mini' "$app/Contents/Info.plist" 2>/dev/null; then
-    warn "$app does not look like Mini, leaving it alone"
-    return 1
+canonical_name='Mini Platform.app'
+legacy_name=Mini.app
+while [ "${app_dir%/}" != "$app_dir" ] && [ "$app_dir" != / ]; do app_dir=${app_dir%/}; done
+
+owned_mini_app() {
+  plist=$1/Contents/Info.plist
+  [ ! -L "$1" ] && [ ! -L "$1/Contents" ] && [ ! -L "$plist" ] && [ -f "$plist" ] || return 1
+  if [ -x /usr/bin/plutil ]; then
+    # Compare the complete string, including plutil's terminating newline.
+    /usr/bin/plutil -extract CFBundleIdentifier raw -expect string -- "$plist" 2>/dev/null |
+      cmp -s - /dev/fd/3 3<<'BUNDLE_ID'
+dev.mini.Mini
+BUNDLE_ID
+  else
+    # The Linux installer tests simulate Darwin with a real plist fixture.
+    python3 -c 'import plistlib, sys
+with open(sys.argv[1], "rb") as f:
+    sys.exit(plistlib.load(f).get("CFBundleIdentifier") != "dev.mini.Mini")' "$plist" 2>/dev/null
   fi
-  rm -rf "$app" || die "could not remove $app (try again with sudo, or drag it to the Bin)"
-  say "Removed $app"
-  return 0
 }
 
+# ------------------------------------------------------------------ uninstall
 uninstall_macos() {
   removed=
-  if [ -n "$app_dir" ]; then
-    if remove_mini_app "$app_dir"; then removed=1; fi
-  else
-    if remove_mini_app /Applications; then removed=1; fi
-    if remove_mini_app "$HOME/Applications"; then removed=1; fi
-  fi
-  [ -n "$removed" ] || say "Mini.app was not found in ${app_dir:-/Applications or ~/Applications} - nothing to remove."
+  if [ -n "$app_dir" ]; then set -- "$app_dir"; else set -- /Applications "$HOME/Applications"; fi
+  for dir do
+    if [ -L "$dir" ]; then warn "$dir is a symlink, leaving it alone"; continue; fi
+    for name in "$canonical_name" "$legacy_name"; do
+      app=$dir/$name
+      [ -e "$app" ] || [ -L "$app" ] || continue
+      if ! owned_mini_app "$app"; then warn "$app does not look like Mini, leaving it alone"; continue; fi
+      rm -rf "$app" || die "could not remove $app (try again with sudo, or drag it to the Bin)"
+      say "Removed $app"
+      removed=1
+    done
+  done
+  [ -n "$removed" ] || say "Mini was not found in ${app_dir:-/Applications or ~/Applications} - nothing to remove."
   say "Your data in ~/Library/Application Support/Mini was not touched."
 }
 
@@ -148,9 +161,9 @@ cleanup() { rm -rf "$tmp"; }
 trap cleanup EXIT
 trap 'exit 130' INT TERM HUP
 
-# fetch NAME DEST [optional]: copy or download $base/NAME to DEST. With "optional", a missing file is not an error.
+# fetch NAME DEST: copy or download $base/NAME to DEST.
 fetch() {
-  _name=$1 _dest=$2 _opt=${3:-}
+  _name=$1 _dest=$2
   case $base in
     http://*|https://*)
       if command -v curl >/dev/null 2>&1; then
@@ -160,13 +173,14 @@ fetch() {
       else
         die "neither curl nor wget is installed"
       fi ;;
-    file://*)
-      [ -f "${base#file://}/$_name" ] && cp "${base#file://}/$_name" "$_dest" && return 0 ;;
     *)
-      [ -f "$base/$_name" ] && cp "$base/$_name" "$_dest" && return 0 ;;
+      _src=${base#file://}/$_name
+      if [ -f "$_src" ]; then
+        if [ "$os" = macos ]; then ditto --extattr --qtn "$_src" "$_dest" && return 0
+        else cp "$_src" "$_dest" && return 0; fi
+      fi ;;
   esac
   rm -f "$_dest"
-  [ "$_opt" = optional ] && return 1
   die "could not get $base/$_name"
 }
 
@@ -182,24 +196,20 @@ say "Looking for Mini ${version:-(latest release)} for $os-$cpu ..."
 fetch SHA256SUMS "$tmp/SHA256SUMS"
 tr -d '\r' < "$tmp/SHA256SUMS" > "$tmp/SHA256SUMS.lf"
 
-pubkey=${MINI_MINISIGN_PUBKEY:-}
-if [ -z "$pubkey" ]; then
-  case $default_pubkey in @*) ;; *) pubkey=$default_pubkey ;; esac
-fi
-sig_state=none
-if fetch SHA256SUMS.minisig "$tmp/SHA256SUMS.minisig" optional; then
-  if [ -z "$pubkey" ]; then
-    sig_state="the release has a signature but this script has no public key to check it with"
-  elif ! command -v minisign >/dev/null 2>&1; then
-    sig_state="the release is signed; install minisign (brew install minisign, apt install minisign) to check it"
-  elif minisign -V -q -m "$tmp/SHA256SUMS" -x "$tmp/SHA256SUMS.minisig" -P "$pubkey" >/dev/null 2>&1; then
-    sig_state=ok
-  else
+case $default_pubkey in
+  ''|@*) pubkey=${MINI_MINISIGN_PUBKEY:-} ;;
+  *) pubkey=$default_pubkey ;;
+esac
+if [ -n "$pubkey" ]; then
+  command -v minisign >/dev/null 2>&1 || die "install minisign to verify the signed release manifest"
+  fetch SHA256SUMS.minisig "$tmp/SHA256SUMS.minisig"
+  minisign -V -q -m "$tmp/SHA256SUMS" -x "$tmp/SHA256SUMS.minisig" -P "$pubkey" ||
     die "the signature of SHA256SUMS does not match the release key. Nothing was installed."
-  fi
-fi
-if [ "${MINI_REQUIRE_SIGNATURE:-}" = 1 ] && [ "$sig_state" != ok ]; then
-  die "MINI_REQUIRE_SIGNATURE=1 but the signature could not be checked (${sig_state})"
+  say "Signature of SHA256SUMS ok (minisign)."
+elif [ "${MINI_REQUIRE_SIGNATURE:-}" = 1 ]; then
+  die "MINI_REQUIRE_SIGNATURE=1 requires a minisign public key"
+else
+  warn "no release key configured; the checksum manifest is unauthenticated"
 fi
 
 # Which file is ours? The checksum file lists every file in the release, so the name (and with it the version)
@@ -207,9 +217,9 @@ fi
 if [ "$os" = macos ]; then
   # macOS builds are universal; an arm64-only or x64-only one would be named after its CPU.
   if [ "$cpu" = arm64 ]; then mac_cpu=arm64; else mac_cpu=x86_64; fi
-  pattern="^Mini-.*-macos-(universal|$mac_cpu)\\.zip\$"
+  pattern="^Mini-[0-9A-Za-z.+_-]+-macos-(universal|$mac_cpu)\\.zip\$"
 else
-  pattern="^Mini-.*-linux-$cpu\\.tar\\.gz\$"
+  pattern="^Mini-[0-9A-Za-z.+_-]+-linux-$cpu\\.tar\\.gz\$"
 fi
 sums=$tmp/SHA256SUMS.lf
 asset=$(awk '{ n=$2; sub(/^\*/, "", n); print n }' "$sums" | grep -E "$pattern" | sort | tail -n 1 || true)
@@ -225,87 +235,89 @@ if [ "$got" != "$want" ]; then
   die "SHA-256 of $asset does not match SHA256SUMS (expected $want, got $got). Nothing was installed."
 fi
 say "SHA-256 ok."
-case $sig_state in
-  ok) say "Signature of SHA256SUMS ok (minisign)." ;;
-  none) ;;
-  *) warn "signature not checked: $sig_state" ;;
-esac
 
 # ------------------------------------------------------------------ macOS
 install_macos() {
-  need_cmd=unzip
-  command -v ditto >/dev/null 2>&1 && need_cmd=ditto
-  command -v "$need_cmd" >/dev/null 2>&1 || die "neither ditto nor unzip is available to unpack $asset"
-
   dest_dir=$app_dir
   if [ -z "$dest_dir" ]; then
-    if [ -d /Applications/Mini.app ] && [ -w /Applications ]; then dest_dir=/Applications
-    elif [ -d "$HOME/Applications/Mini.app" ]; then dest_dir=$HOME/Applications
-    elif [ -d /Applications ] && [ -w /Applications ]; then dest_dir=/Applications
-    else dest_dir=$HOME/Applications; fi
+    dest_dir=$HOME/Applications
+    [ ! -w /Applications ] || dest_dir=/Applications
+    for name in "$canonical_name" "$legacy_name"; do
+      for dir in /Applications "$HOME/Applications"; do
+        if [ ! -L "$dir" ] && [ -w "$dir" ] && owned_mini_app "$dir/$name"; then dest_dir=$dir; break 2; fi
+      done
+    done
   fi
-  mkdir -p "$dest_dir" || die "could not create $dest_dir"
-  [ -w "$dest_dir" ] || die "$dest_dir is not writable. Use --dir ~/Applications, or run with sudo."
+  [ ! -L "$dest_dir" ] || die "$dest_dir is a symlink"
 
   stage=$tmp/unpack
   mkdir -p "$stage"
-  if [ "$need_cmd" = ditto ]; then ditto -x -k "$tmp/$asset" "$stage" || die "could not unpack $asset"
-  else unzip -q "$tmp/$asset" -d "$stage" || die "could not unpack $asset"; fi
-  [ -d "$stage/Mini.app/Contents/MacOS" ] || die "$asset does not contain Mini.app"
+  case $base in
+    http://*|https://*)
+      if ! xattr -p com.apple.quarantine "$tmp/$asset" >/dev/null 2>&1; then
+        xattr -w com.apple.quarantine "$(printf '0083;%x;MiniInstaller;' "$(date +%s)")" "$tmp/$asset" ||
+          die "could not mark the download for macOS assessment"
+      fi ;;
+  esac
+  ditto --extattr --qtn -x -k "$tmp/$asset" "$stage" || die "could not unpack $asset"
+  incoming=
+  for name in "$canonical_name" "$legacy_name"; do
+    [ -e "$stage/$name" ] || [ -L "$stage/$name" ] || continue
+    [ -z "$incoming" ] || die "$asset contains both bundle names"
+    incoming=$stage/$name
+  done
+  [ -n "$incoming" ] && owned_mini_app "$incoming" && [ -d "$incoming/Contents/MacOS" ] ||
+    die "$asset does not contain the expected Mini bundle"
+  links=$(find "$incoming" -type l -print -quit) || die "could not inspect $incoming"
+  [ -z "$links" ] || die "$asset contains a symlink in the app bundle"
 
   if pgrep -x mini >/dev/null 2>&1; then
-    warn "Mini is running. The new version is installed now; quit Mini and open it again to use it."
+    warn "Mini is running. After installation, quit Mini and open it again to use the update."
   fi
 
-  # Never replace another product that happens to be called Mini.app.
-  if [ -e "$dest_dir/Mini.app" ] && ! grep -q 'dev.mini.Mini' "$dest_dir/Mini.app/Contents/Info.plist" 2>/dev/null; then
-    die "$dest_dir/Mini.app is a different app. Move it away or use --dir to install elsewhere. Nothing was changed."
+  mkdir -p "$dest_dir" || die "could not create $dest_dir"
+  [ -w "$dest_dir" ] || die "$dest_dir is not writable. Use --dir ~/Applications, or run with sudo."
+  # Only one installer may select and swap a bundle in this folder at a time.
+  swap=$dest_dir/.mini-platform-install
+  mkdir -m 700 "$swap" || die "could not reserve $swap for this installation"
+  trap 'cleanup; if [ ! -e "$swap/old" ]; then rm -rf "$swap"; fi' EXIT
+
+  canonical=$dest_dir/$canonical_name
+  legacy=$dest_dir/$legacy_name
+  app=$canonical
+  if ! owned_mini_app "$canonical"; then
+    if owned_mini_app "$legacy"; then
+      app=$legacy
+    elif [ -e "$canonical" ] || [ -L "$canonical" ]; then
+      die "$canonical belongs to another installation. Use --dir to install elsewhere."
+    elif [ ! -e "$legacy" ] && [ ! -L "$legacy" ] && [ "${incoming##*/}" = "$legacy_name" ]; then
+      app=$legacy
+    fi
   fi
 
   # Swap in two renames next to the target so that a failure never leaves half an app behind.
-  new=$dest_dir/.Mini.app.new.$$
-  old=$dest_dir/.Mini.app.old.$$
-  rm -rf "$new" "$old"
-  mv "$stage/Mini.app" "$new" || die "could not move Mini.app into $dest_dir"
-  if [ -e "$dest_dir/Mini.app" ]; then mv "$dest_dir/Mini.app" "$old" || { rm -rf "$new"; die "could not replace $dest_dir/Mini.app"; }; fi
-  if ! mv "$new" "$dest_dir/Mini.app"; then
-    [ ! -e "$old" ] || mv "$old" "$dest_dir/Mini.app"
-    die "could not install Mini.app into $dest_dir"
+  staged_app=$swap/new.app
+  ditto --extattr --qtn "$incoming" "$staged_app" || die "could not stage the app in $dest_dir"
+  if xattr -p com.apple.quarantine "$tmp/$asset" >/dev/null 2>&1; then
+    xattr -p com.apple.quarantine "$staged_app" >/dev/null 2>&1 || die "the destination did not preserve download quarantine"
   fi
-  rm -rf "$old"
-  app=$dest_dir/Mini.app
-
-  # Mini's own bundle only: files fetched with curl normally carry no quarantine flag, but a copy that came through
-  # a browser or AirDrop does, and we have just checked this one against the release checksum.
-  if command -v xattr >/dev/null 2>&1 && xattr -p com.apple.quarantine "$app" >/dev/null 2>&1; then
-    xattr -dr com.apple.quarantine "$app" 2>/dev/null || warn "could not clear the quarantine flag on $app"
-    say "Cleared the download-quarantine flag on $app (only on Mini's own bundle)."
+  codesign --verify --deep --strict --all-architectures -R='identifier "dev.mini.Mini"' "$staged_app" ||
+    die "Mini's existing code signature or signed identifier failed verification. Nothing was replaced."
+  if [ -e "$app" ]; then mv "$app" "$swap/old" || die "could not replace $app"; fi
+  if ! mv "$staged_app" "$app"; then
+    [ ! -e "$swap/old" ] || mv "$swap/old" "$app" || die "could not restore $app; previous bundle is at $swap/old"
+    die "could not install $app"
   fi
-
-  # Apple silicon refuses code with no signature at all. Release builds are signed (ad hoc or with a stable
-  # self-signed identity); sign ad hoc only if somebody handed us an unsigned bundle.
-  if command -v codesign >/dev/null 2>&1; then
-    if codesign --verify "$app" >/dev/null 2>&1; then
-      :
-    elif codesign -dv "$app" 2>&1 | grep -q 'not signed at all'; then
-      say "Mini.app carries no signature; signing it ad hoc (required on Apple silicon) ..."
-      codesign --force --sign - "$app" >/dev/null 2>&1 || warn "ad hoc signing failed"
-    else
-      warn "codesign does not accept the signature on $app; Mini may not start. Download the release again."
-    fi
-  fi
+  rm -rf "$swap/old"
 
   say ""
   say "Mini $rel_version is installed: $app"
   say ""
   say "Next:"
   say "  open \"$app\""
-  say "  - Mini was fetched by this script, so macOS does not show the 'unidentified developer' dialog."
-  say "    If it does appear anyway: System Settings > Privacy & Security > scroll down > Open Anyway."
-  say "  - macOS asks for the microphone the first time you use Voice. Allow it once."
+  say "  - macOS may block this beta. If it does, stop and check the release page for a notarized build."
   say "  - The command line is $app/Contents/MacOS/mini (for example: mini mcp)."
   say "  - Update: run this script again. Remove: re-run it with --uninstall."
-  say "  - This build is not notarized by Apple (see docs/DISTRIBUTION.md for what that means)."
 }
 
 # ------------------------------------------------------------------ Linux
@@ -363,7 +375,6 @@ install_linux() {
     say "    Without them 'mini serve' still works and prints an address to open in a browser."
   fi
   say "  - Update: run this script again. Remove: re-run it with --uninstall."
-  say "  - Linux does not block unsigned programs; the SHA-256 check above is what protects this download."
 }
 
 if [ "$os" = macos ]; then install_macos; else install_linux; fi

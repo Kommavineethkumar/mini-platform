@@ -8,8 +8,8 @@
 # Covered: Linux install, install again (idempotent), upgrade, checksum mismatch is refused and leaves the old
 # install alone, missing build, uninstall (data stays), http download from a local server, the GitHub URLs the
 # script builds (with a stand-in curl), the unreplaced-placeholder error, the signature check (with a stand-in
-# minisign), and the macOS path with stand-ins for uname/ditto/xattr/codesign (a simulation: it checks the script's
-# logic, not Apple's tools). Then packaging/render.sh (the Homebrew, Scoop and winget templates are syntax-checked),
+# minisign), and macOS signature rejection and upgrades (native tools on Darwin, stand-ins elsewhere).
+# Then packaging/render.sh (the Homebrew, Scoop and winget templates are syntax-checked),
 # and, if PowerShell 7 is installed (or MINI_PWSH points at it), tools/test-install.ps1 for install.ps1.
 # shellcheck disable=SC2015 # `cond && ok || bad`: ok and bad never fail, so this is an if/else
 # shellcheck disable=SC2086 # $extra_env is a list of NAME=value words on purpose
@@ -54,8 +54,22 @@ make_release() {
     cp "$root/assets/brand/linux/hicolor/$s/apps/mini.png" "$t/$top/share/icons/hicolor/$s/apps/mini.png"
   done
   tar -czf "$dir/Mini-$v-linux-$cpu.tar.gz" -C "$t" "$top"
-  printf '#!/bin/sh\necho "mini %s"\n' "$v" > "$t/Mini.app/Contents/MacOS/mini"; chmod 755 "$t/Mini.app/Contents/MacOS/mini"
-  printf '<plist><dict><key>CFBundleIdentifier</key><string>dev.mini.Mini</string></dict></plist>\n' > "$t/Mini.app/Contents/Info.plist"
+  local contents=$t/Mini.app/Contents
+  mkdir -p "$contents/Resources"
+  echo "$v" > "$contents/Resources/version"
+  cat > "$contents/Info.plist" <<'PLIST'
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>dev.mini.Mini</string>
+  <key>CFBundleExecutable</key><string>mini</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+</dict></plist>
+PLIST
+  if [ "$(uname -s)" = Darwin ]; then
+    printf 'int main(void) { return 0; }\n' | cc -x c - -o "$contents/MacOS/mini" || exit 1
+    codesign --sign - --force "$t/Mini.app" || exit 1
+  else
+    cp "$t/$top/bin/mini" "$contents/MacOS/mini"
+  fi
   (cd "$t" && zip -qry "$dir/Mini-$v-macos-universal.zip" Mini.app)
   # a file for another platform, to prove the script picks its own
   printf 'x' > "$dir/Mini-$v-windows-x64-portable.zip"
@@ -73,7 +87,7 @@ run_install() {
 }
 mkdir -p "$work/tmp"
 
-run_suite() {
+linux_suite() {
   shell=$1
   echo "== install.sh under $shell =="
   home=$work/home-$shell; rm -rf "$home"; mkdir -p "$home"
@@ -200,8 +214,10 @@ STUB
   echo BROKEN > "$sigrel/SHA256SUMS.minisig"
   rm -rf "$home"; mkdir -p "$home"; run_install
   [ $rc -ne 0 ] && [ ! -e "$home/.local/bin/mini" ] && ok "bad signature is refused before anything is installed" || bad "bad signature is refused before anything is installed" "$out"
-  stubs=''; extra_env='MINI_MINISIGN_PUBKEY=TESTKEY MINI_REQUIRE_SIGNATURE=1'
-  minimal_path=$work/stubs-nominisign; mkdir -p "$minimal_path"
+  rm "$sigrel/SHA256SUMS.minisig"
+  run_install
+  [ $rc -ne 0 ] && ok "configured key requires the signature file" || bad "configured key requires the signature file" "$out"
+  stubs=''; extra_env='MINI_REQUIRE_SIGNATURE=1'
   run_install
   [ $rc -ne 0 ] && ok "MINI_REQUIRE_SIGNATURE=1 refuses when the signature cannot be checked" || bad "MINI_REQUIRE_SIGNATURE=1 refuses when the signature cannot be checked" "$out"
   extra_env=''; home=$h
@@ -223,86 +239,91 @@ STUB
   check "space in the path is quoted in the desktop entry" grep -q "^Exec=\"$work/pfx with space/bin/mini\"\$" "$work/pfx with space/share/applications/mini.desktop"
   run_install --prefix "$work/pfx with space" --uninstall
   check "--prefix uninstall" test ! -e "$work/pfx with space/bin/mini"
-
-  macos_suite "$shell"
 }
 
-# ------------------------------------------------------------------ macOS, simulated
+# ------------------------------------------------------------------ macOS
 macos_suite() {
   shell=$1
-  echo "-- macOS path under $shell (stand-ins for uname, ditto, xattr, codesign, pgrep) --"
-  stubs=$work/stubs-mac-$shell; rm -rf "$stubs"; mkdir -p "$stubs"
-  cat > "$stubs/uname" <<'STUB'
+  home=$work/home-mac-$shell
+  local apps="$home/Apps Folder" marker="0083;65aa1234;Fixture;" archive=Mini-1.2.4-macos-universal.zip
+  local app="$apps/Mini.app" broken="$work/broken-$shell"
+  stubs=''; extra_env=''; base=$rel1
+  if [ "$(uname -s)" = Darwin ]; then
+    echo "-- native macOS installer under $shell --"
+    xattr -w com.apple.quarantine "$marker" "$rel2/$archive" || exit 1
+  else
+    echo "-- simulated macOS installer under $shell --"
+    stubs=$work/stubs-mac-$shell; mkdir -p "$stubs"
+    cat > "$stubs/uname" <<'STUB'
 #!/bin/sh
-case "$1" in -s) echo Darwin ;; -m) echo arm64 ;; *) exec /usr/bin/uname "$@" ;; esac
+case "$1" in -s) echo Darwin ;; *) exec /usr/bin/uname "$@" ;; esac
 STUB
-  # ditto -x -k ZIP DEST
-  cat > "$stubs/ditto" <<'STUB'
+    cat > "$stubs/ditto" <<'STUB'
 #!/bin/sh
-[ "$1" = -x ] && exec unzip -q "$3" -d "$4"
-exit 1
+[ "$1" = --extattr ] && [ "$2" = --qtn ] || exit 1
+shift 2
+if [ "$1" = -x ]; then exec unzip -q "$3" -d "$4"; fi
+exec cp -Rp "$1" "$2"
 STUB
-  # The fake bundle is "quarantined" when it has a file named .quarantined and "unsigned" when it has _unsigned.
-  cat > "$stubs/xattr" <<'STUB'
+    cat > "$stubs/codesign" <<'STUB'
 #!/bin/sh
-case "$1" in
-  -p) [ -f "$3/.quarantined" ] ;;
-  -dr) rm -f "$3/.quarantined"; echo "xattr $*" >> "$MAC_LOG" ;;
-esac
+[ "$1" = --verify ] && [ "$2" = --deep ] && [ "$3" = --strict ] && [ "$4" = --all-architectures ] &&
+  [ "$5" = '-R=identifier "dev.mini.Mini"' ] && ! grep -q damaged "$6/Contents/Resources/version"
 STUB
-  cat > "$stubs/codesign" <<'STUB'
-#!/bin/sh
-for last; do :; done
-case "$1" in
-  --verify) [ ! -f "$last/_unsigned" ] ;;
-  -dv) [ -f "$last/_unsigned" ] && echo "$last: code object is not signed at all" >&2; exit 1 ;;
-  --force) rm -f "$last/_unsigned"; echo "codesign $*" >> "$MAC_LOG" ;;
-esac
-STUB
-  printf '#!/bin/sh\nexit 1\n' > "$stubs/pgrep"
-  chmod +x "$stubs"/*
-  export MAC_LOG=$work/mac.log
-  extra_env="MAC_LOG=$MAC_LOG"
+    chmod +x "$stubs"/*
+  fi
+  run_install --dir "$apps"
+  [ $rc -eq 0 ] && ok "macOS fresh install" || bad "macOS fresh install" "$out"
 
-  # a release whose app is quarantined and unsigned
-  macrel=$work/rel-mac-$shell; rm -rf "$macrel"; mkdir -p "$macrel"
-  mt=$work/mac-build-$shell; rm -rf "$mt"; mkdir -p "$mt/Mini.app/Contents/MacOS"
-  cp "$work/build-1.2.4/Mini.app/Contents/Info.plist" "$mt/Mini.app/Contents/"
-  cp "$work/build-1.2.4/Mini.app/Contents/MacOS/mini" "$mt/Mini.app/Contents/MacOS/"
-  : > "$mt/Mini.app/.quarantined"; : > "$mt/Mini.app/_unsigned"
-  (cd "$mt" && zip -qry "$macrel/Mini-1.2.4-macos-universal.zip" Mini.app)
-  (cd "$macrel" && sha256sum Mini-1.2.4-macos-universal.zip > SHA256SUMS)
+  mkdir -p "$broken/input"
+  cp -R "$work/build-1.2.4/Mini.app" "$broken/input/"
+  local invalid=("damaged resource") reason
+  if [ "$(uname -s)" = Darwin ]; then invalid+=("wrong signed identifier" "unsigned app"); fi
+  for reason in "${invalid[@]}"; do
+    case "$reason" in
+      "damaged resource") echo damaged > "$broken/input/Mini.app/Contents/Resources/version" ;;
+      "wrong signed identifier") codesign --force --sign - --identifier dev.mini.Other "$broken/input/Mini.app" || exit 1 ;;
+      "unsigned app") codesign --remove-signature "$broken/input/Mini.app" || exit 1 ;;
+    esac
+    rm -f "$broken/$archive"
+    (cd "$broken/input" && zip -qry "$broken/$archive" Mini.app) || exit 1
+    (cd "$broken" && sha256sum "$archive" > SHA256SUMS) || exit 1
+    base=$broken; run_install --dir "$apps"
+    [ $rc -ne 0 ] && grep -q 'failed verification' <<<"$out" && ok "$reason refused" || bad "$reason refused" "$out"
+    check "$reason leaves the existing app intact" grep -Fx 1.2.3 "$app/Contents/Resources/version"
+    check "$reason releases install lock" test ! -e "$apps/.mini-platform-install"
+  done
 
-  mhome=$work/home-mac-$shell; rm -rf "$mhome"; mkdir -p "$mhome"; h=$home; home=$mhome; base=$macrel
-  : > "$MAC_LOG"
-  run_install
-  [ $rc -eq 0 ] && ok "macOS install exits 0" || bad "macOS install exits 0" "$out"
-  check "Mini.app is in ~/Applications when /Applications is not writable" test -x "$home/Applications/Mini.app/Contents/MacOS/mini"
-  check "quarantine flag was cleared on Mini's bundle" grep -q 'xattr -dr com.apple.quarantine' "$MAC_LOG"
-  check "an unsigned bundle was ad hoc signed" grep -q 'codesign --force --sign -' "$MAC_LOG"
-  check "output explains Open Anyway" grep -q 'Open Anyway' <<<"$out"
-  check "no hidden swap folders left" test -z "$(find "$home/Applications" -maxdepth 1 -name '.Mini.app.*')"
-  # a signed, unquarantined bundle is left alone
-  rm -rf "$home/Applications"; base=$rel2; : > "$MAC_LOG"
-  run_install
-  [ $rc -eq 0 ] && ok "macOS install of a signed app exits 0" || bad "macOS install of a signed app exits 0" "$out"
-  check "signed app: nothing was cleared or re-signed" test ! -s "$MAC_LOG"
-  # update in place
-  run_install
-  [ $rc -eq 0 ] && ok "macOS reinstall exits 0" || bad "macOS reinstall exits 0" "$out"
-  check "still exactly one Mini.app" test "$(find "$home/Applications" -maxdepth 1 -name '*.app' | wc -l)" -eq 1
-  # --dir
-  run_install --dir "$work/Apps Folder"
-  check "--dir installs into that folder" test -x "$work/Apps Folder/Mini.app/Contents/MacOS/mini"
-  # uninstall: removes Mini, refuses to touch something that is not Mini
-  mkdir -p "$work/other/Mini.app/Contents"; echo '<plist/>' > "$work/other/Mini.app/Contents/Info.plist"
-  run_install --uninstall --dir "$work/other"
-  check "uninstall leaves a Mini.app that is not Mini" test -d "$work/other/Mini.app"
-  run_install --uninstall
-  check "uninstall removes ~/Applications/Mini.app" test ! -e "$home/Applications/Mini.app"
-  run_install --uninstall --dir "$work/Apps Folder"
-  check "uninstall --dir" test ! -e "$work/Apps Folder/Mini.app"
-  home=$h; stubs=''; extra_env=''
+  base=$rel2; run_install --dir "$apps"
+  [ $rc -eq 0 ] && ok "macOS upgrade" || bad "macOS upgrade" "$out"
+  check "upgraded resource" grep -Fx 1.2.4 "$app/Contents/Resources/version"
+  if [ "$(uname -s)" = Darwin ]; then
+    check "archive quarantine retained on the installed bundle" test "$(xattr -p com.apple.quarantine "$app")" = "$marker"
+    check "installed signature verifies" codesign --verify --deep --strict "$app"
+  fi
+  run_install --dir "$apps"
+  [ $rc -eq 0 ] && ok "macOS reinstall" || bad "macOS reinstall" "$out"
+  mkdir -p "$apps/Mini Platform.app/Contents"
+  echo '<plist/>' > "$apps/Mini Platform.app/Contents/Info.plist"
+  run_install --uninstall --dir "$apps"
+  check "uninstall removes the owned app" test ! -e "$app"
+  check "uninstall preserves an unrelated app" test -d "$apps/Mini Platform.app"
+}
+
+run_suite() {
+  if [ "$(uname -s)" = Darwin ]; then
+    local linux=$work/stubs-linux
+    mkdir -p "$linux"
+    cat > "$linux/uname" <<'STUB'
+#!/bin/sh
+if [ "$1" = -s ]; then echo Linux; else exec /usr/bin/uname "$@"; fi
+STUB
+    chmod +x "$linux/uname"
+    PATH="$linux:$PATH" linux_suite "$1"
+  else
+    linux_suite "$1"
+  fi
+  macos_suite "$1"
 }
 
 # ------------------------------------------------------------------ the package-manager templates
