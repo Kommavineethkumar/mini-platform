@@ -3,7 +3,7 @@
 // `portal.api` capability. Both reach the same portal as the signed-in person.
 import { bare, scopeBase } from "./core";
 import type { SnapshotRequest } from "./snapshot";
-import type { AssigneeIn, BoardData, Comment, Ctx, Milestone, MyTask, Risk, SettingsLevel, Task, Template } from "./core";
+import type { AssigneeIn, BoardData, BotMember, Comment, Ctx, Milestone, MyTask, Risk, SettingsLevel, Task, Template } from "./core";
 
 export interface PortalClient {
   request<T = any>(method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T>;
@@ -114,6 +114,8 @@ export function boardApi(c: PortalClient, ctx: Ctx) {
     applyTemplate: (id: string, o: ApplyOptions) => c.request<ApplyResult>("POST", `/orgs/${enc(orgOf(ctx))}/board-templates/${enc(id)}/apply`, o),
     /** Shares a read-only picture of the board as filtered (docs/PORTAL_API.md § Shared snapshots). A secret in it is refused with `400 secret_detected`. */
     createSnapshot: (s: SnapshotRequest) => c.request<{ snapshot: { id: string; title: string } }>("POST", `/orgs/${enc(orgOf(ctx))}/snapshots`, s).then((r) => r.snapshot),
+    /** Registered bots the caller may assign: their own, and others' whose work starts on its own for the caller. */
+    botMembers: () => c.request<{ bots: BotMember[] }>("GET", `/orgs/${enc(orgOf(ctx))}/bots/members`).then((r) => r.bots ?? []),
     /** Tasks across the org's boards that the caller can read (the My tasks panel). */
     orgTasks: (f: ListFilter = {}) => {
       const org = bare(ctx.org);

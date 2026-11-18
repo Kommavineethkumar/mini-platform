@@ -1,8 +1,8 @@
 import { Avatar, Icon, Pill } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useState } from "preact/hooks";
-import { assigneeKind, assigneeName } from "./core";
-import type { Task } from "./core";
+import { assigneeKind, assigneeName, workLabel, workTone } from "./core";
+import type { Task, TaskWork } from "./core";
 import { blockedByServer, openBlockers } from "./triage";
 
 export function AssigneeMark({ task, size = 20 }: { task: Pick<Task, "assignee" | "assigneeLabel">; size?: number }) {
@@ -34,6 +34,12 @@ export function RiskPills({ task, personal = false }: { task: Pick<Task, "risk" 
       {!personal && a === "rejected" && <Pill kind="danger" icon="x">Approval rejected</Pill>}
     </>
   );
+}
+
+/** Where a bot's work on the task is (queued, working, waiting for its owner, done, failed). */
+export function WorkPill({ work }: { work: TaskWork }) {
+  const label = workLabel(work);
+  return label ? <Pill kind={workTone(work)} icon="agent">{label}</Pill> : null;
 }
 
 /** The milestone a task belongs to, small and quiet. */

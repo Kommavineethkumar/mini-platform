@@ -29,6 +29,8 @@ export type OrgNotification = OrgNotificationBase & (
   | { kind: "message"; conversationId: string; messageId: string }
   /** A task was assigned to the reader, or to one of the reader's bots (`assignee`). */
   | { kind: "task_assigned"; taskId: string; assignee: Address }
+  /** The bot the reader gave a task to finished it, failed, or waits for its owner (`state`). */
+  | { kind: "task_work"; taskId: string; assignee: Address; state: WorkState }
 );
 
 export interface OrgNotificationBase {
@@ -57,3 +59,23 @@ export function parseTaskAssigned(x: unknown): TaskAssignedData | null {
     projectId: typeof d.projectId === "string" ? d.projectId : null,
   };
 }
+
+// ---------------------------------------------------------------- bot work (docs/design/company-and-federation.md § 2)
+
+/** Where a bot's task is in its work: `queued → claimed → running → waiting_owner → done | failed`. */
+export type WorkState = "queued" | "claimed" | "running" | "waiting_owner" | "done" | "failed";
+export const WORK_STATES: readonly WorkState[] = ["queued", "claimed", "running", "waiting_owner", "done", "failed"];
+
+/**
+ * Every move work may make (the portal's `tasks::work::TRANSITIONS`; a personal board's local queue keeps the same). Leaving
+ * `claimed` or `running` is the claiming host's alone; a stale claim may also be taken back (`→ claimed`).
+ */
+export const WORK_TRANSITIONS: readonly (readonly [WorkState, WorkState])[] = [
+  ["queued", "claimed"],
+  ["claimed", "running"], ["claimed", "waiting_owner"], ["claimed", "queued"], ["claimed", "failed"],
+  ["running", "done"], ["running", "failed"], ["running", "waiting_owner"],
+  ["waiting_owner", "claimed"], ["waiting_owner", "done"], ["waiting_owner", "failed"],
+  ["failed", "queued"], ["done", "queued"],
+];
+
+export const workMoveAllowed = (from: WorkState, to: WorkState): boolean => WORK_TRANSITIONS.some(([a, b]) => a === from && b === to);

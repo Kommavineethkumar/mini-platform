@@ -2,9 +2,9 @@
 // One `storage.kv` key per local workspace holds its columns' tasks and comments. It speaks the same `BoardApi` as the
 // portal client, so the board view, the task sheet and the worker's actions work on it unchanged.
 // No DOM and no host calls here: the view and the worker each pass their own `KvStore`.
-import { addressParts, parseAddress, userAddress, type TaskAssignee } from "@mini/types";
+import { addressParts, parseAddress, userAddress, workMoveAllowed, type BotAddress, type TaskAssignee } from "@mini/types";
 import { assigneeKind, bare, isAssignedTo, isBotTask, moveLocal } from "./core";
-import type { AssigneeIn, BlockedBy, Board, BoardData, Column, Comment, Ctx, FieldDef, FieldValues, Milestone, MyTask, Person, Risk, Task } from "./core";
+import type { AssigneeIn, BlockedBy, Board, BoardData, Column, Comment, Ctx, FieldDef, FieldValues, Milestone, MyTask, Person, Risk, Task, TaskWork, WorkState } from "./core";
 import type { BoardApi, ListFilter, MilestoneIn, MilestonePatch, MoveArgs, NewTask, TaskPatch } from "./portal";
 import { MAX_DEPENDENCIES } from "./plan";
 
@@ -240,11 +240,27 @@ const titleOk = (t: unknown): string => {
   return t.trim().slice(0, 200);
 };
 
+/** The work a new assignee starts on a personal board: one of my bots' tasks is queued, anything else has none. */
+const workFor = (t: Pick<Task, "assignee">): TaskWork | null => (t.assignee && addressParts(t.assignee)?.kind === "bot" ? { state: "queued" } : null);
+
+/** A personal board's bot work, moved like the portal's: compare-and-set along the same transitions, in the board's queue. */
+export interface PersonalWork {
+  /** Moves the task's work from `from` to `to`; false when it was no longer `from` (or the move is not allowed). */
+  move(id: string, from: WorkState, to: WorkState, extra?: { wait?: TaskWork["wait"]; error?: string }): Promise<boolean>;
+  /** The bot's report, as a comment from its address. */
+  report(id: string, body: string, from: BotAddress, via: string): Promise<void>;
+}
+
 /**
  * A `BoardApi` over `storage.kv`. Writes are serialized through one queue per api, so quick changes in a row never
  * overwrite each other; each one reads the latest board, changes it and saves it.
  */
 export function personalApi(store: KvStore, ctx: Pick<Ctx, "workspace">, clock: () => number = Date.now): BoardApi {
+  return personalBoard(store, ctx, clock).api;
+}
+
+/** The personal board's api and its work queue, sharing one write queue. */
+export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock: () => number = Date.now): { api: BoardApi; work: PersonalWork } {
   const ws = ctx.workspace;
   const key = personalKey(ws);
   let queue: Promise<unknown> = Promise.resolve();
@@ -267,7 +283,7 @@ export function personalApi(store: KvStore, ctx: Pick<Ctx, "workspace">, clock: 
   const nextId = (s: PersonalState, now: number) => { s.seq += 1; return taskId(now, s.seq); };
   const place = (s: PersonalState, id: string, column: string, index?: number) => { s.tasks = moveLocal(s.tasks, id, column, index); };
 
-  return {
+  const api: BoardApi = {
     board: async (f: ListFilter = {}) => data(await queue.then(read), f),
     createTask: (t: NewTask) => change((s, now) => {
       const column = columnOf(t.column) ?? PERSONAL_COLUMNS[0]!.id;
@@ -279,6 +295,8 @@ export function personalApi(store: KvStore, ctx: Pick<Ctx, "workspace">, clock: 
         ...(milestoneRef(s, t.milestoneId) ? { milestoneId: milestoneRef(s, t.milestoneId) } : {}),
         ...(riskOk(t.risk) ? { risk: riskOk(t.risk) } : {}),
       });
+      const work = workFor(task);
+      if (work) task.work = work;
       s.tasks.push(task);
       return task;
     }),
@@ -300,6 +318,8 @@ export function personalApi(store: KvStore, ctx: Pick<Ctx, "workspace">, clock: 
       };
       if (milestoneId !== undefined) { if (milestoneId) next.milestoneId = milestoneId; else delete next.milestoneId; }
       if (risk !== undefined) { if (risk) next.risk = risk; else delete next.risk; }
+      // a new assignee starts over: one of my bots' tasks is queued again, anything earlier is dropped
+      if (next.assignee !== cur.assignee) { const w = workFor(next); if (w) next.work = w; else delete next.work; }
       s.tasks = s.tasks.map((x) => (x.id === id ? next : x));
       if ((column && column !== cur.column) || p.index !== undefined) place(s, id, column ?? cur.column, p.index);
       return out(s, id);
@@ -391,6 +411,8 @@ export function personalApi(store: KvStore, ctx: Pick<Ctx, "workspace">, clock: 
     deleteTemplate: async () => { throw fixedSetup(); },
     applyTemplate: async () => { throw fixedSetup(); },
     createSnapshot: async () => { throw fixedSetup(); },
+    // the bots on this device are the only ones a personal board knows (no portal register)
+    botMembers: async () => [],
     orgTasks: async (f: ListFilter = {}) => {
       const s = await queue.then(read);
       const last = PERSONAL_COLUMNS[PERSONAL_COLUMNS.length - 1]!.id;
@@ -400,4 +422,53 @@ export function personalApi(store: KvStore, ctx: Pick<Ctx, "workspace">, clock: 
       }));
     },
   };
+  const work: PersonalWork = {
+    move: (id, from, to, extra = {}) => change((s, now) => {
+      const t = s.tasks.find((x) => x.id === id);
+      if (!t?.work || t.work.state !== from || !workMoveAllowed(from, to)) return false;
+      t.work = { state: to, ...(to === "waiting_owner" ? { wait: extra.wait ?? "start" } : {}), ...(extra.error && (to === "failed" || to === "waiting_owner") ? { error: extra.error.slice(0, 500) } : {}) };
+      t.updatedAt = now;
+      return true;
+    }),
+    report: (id, body, from, via) => change((s, now) => {
+      const t = find(s, id);
+      s.seq += 1;
+      s.comments.push({ id: `cmt_${now.toString(36)}${s.seq.toString(36)}`, taskId: id, author: me, via: via.slice(0, 60), from, fromName: via.slice(0, 60), body: body.trim().slice(0, 4000) || "Done.", createdAt: now });
+      t.commentCount += 1;
+    }),
+  };
+  return { api, work };
+}
+
+/** What the Agent answered for one personal task (`agent.bot.work.v1 {op: "personal"}`). */
+export interface PersonalRun { state: "done" | "failed" | "waiting_owner"; text?: string; error?: string; botTitle?: string }
+
+/**
+ * The personal board's queue, driven on this device: each queued task of one of my bots is claimed, run by the Agent (whose
+ * work gate starts a personal board's task at once, held to Ask, stopping at the first approval), and reported back on the
+ * task as the bot. Returns how many ran. A task another driver took meanwhile is left to it.
+ */
+export async function drivePersonalWork(board: { api: BoardApi; work: PersonalWork }, run: (botId: string, t: Task) => Promise<PersonalRun>): Promise<number> {
+  const { tasks } = await board.api.board();
+  let ran = 0;
+  for (const t of tasks) {
+    const p = t.assignee ? addressParts(t.assignee) : null;
+    if (t.work?.state !== "queued" || p?.kind !== "bot" || p.host !== null) continue;
+    if (!(await board.work.move(t.id, "queued", "claimed")) || !(await board.work.move(t.id, "claimed", "running"))) continue;
+    ran++;
+    let r: PersonalRun;
+    try {
+      r = await run(p.bot, t);
+    } catch (e) {
+      await board.work.move(t.id, "running", "failed", { error: e instanceof Error ? e.message : String(e) });
+      continue;
+    }
+    if (r.state === "waiting_owner") await board.work.move(t.id, "running", "waiting_owner", { wait: "approval", error: "It stopped for an approval: run it with Agent to answer it." });
+    else if (r.state === "failed") await board.work.move(t.id, "running", "failed", { error: r.error ?? "The run failed." });
+    else {
+      await board.work.report(t.id, r.text ?? "Done.", t.assignee as BotAddress, r.botTitle ?? t.assigneeLabel ?? p.bot);
+      await board.work.move(t.id, "running", "done");
+    }
+  }
+  return ran;
 }

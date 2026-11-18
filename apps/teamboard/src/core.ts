@@ -58,6 +58,36 @@ export interface Task extends TaskAssignee {
   risk?: Risk | null;
   approvalStatus?: ApprovalStatus;
   approvedBy?: Approver;
+  /** A bot assignee's work (docs/design/company-and-federation.md § 2); absent from older portals and for anyone else. */
+  work?: TaskWork | null;
+  /** Who gave the task its assignee: a person, or a lead bot. */
+  assignedBy?: Address | null;
+  /** The task a lead bot split this one from. */
+  parentId?: string | null;
+}
+export type WorkState = "queued" | "claimed" | "running" | "waiting_owner" | "done" | "failed";
+export interface TaskWork { state: WorkState; wait?: "start" | "approval" | "result" | null; host?: string | null; claimedAt?: number | null; error?: string | null }
+/** A bot its owner registered to take work (`GET /orgs/{org}/bots/members`). */
+export interface BotMember { address: Address; name: string; role?: string; acceptsFrom: "owner" | "team" | "org"; mine: boolean; owner?: { id: string; name: string } }
+
+/** Where a bot's work is, in a few words, for a card and the task sheet. */
+export function workLabel(w: TaskWork | null | undefined): string | null {
+  if (!w) return null;
+  switch (w.state) {
+    case "queued": return "Queued";
+    case "claimed": return "Picked up";
+    case "running": return "Working";
+    case "done": return "Bot done";
+    case "failed": return "Bot failed";
+    case "waiting_owner": return w.wait === "result" ? "Report waits for its owner" : w.wait === "approval" ? "Needs its owner's approval" : "Waits for its owner";
+  }
+}
+export const workTone = (w: TaskWork): "ok" | "warn" | "danger" | "agent" | "neutral" =>
+  w.state === "done" ? "ok" : w.state === "failed" ? "danger" : w.state === "waiting_owner" ? "warn" : w.state === "queued" ? "neutral" : "agent";
+
+/** A registered bot in the assignee list: its name, whose it is, and "(yours)" for the person's own. */
+export function memberLabel(m: BotMember): string {
+  return `Bot: ${m.name}${m.mine ? " (yours)" : m.owner?.name ? ` · ${m.owner.name}'s` : ""}`;
 }
 export type Risk = "low" | "medium" | "high";
 export type ApprovalStatus = "none" | "pending" | "approved" | "rejected";
@@ -108,7 +138,7 @@ export interface Board {
 }
 export interface BoardCan { write: boolean; delete: boolean; columns: boolean; levels?: Record<SettingsLevel, boolean> }
 export interface BoardData { board: Board; tasks: Task[]; people: Person[]; can: BoardCan }
-export interface Comment { id: string; taskId: string; author: { id: string; name: string }; via: string | null; body: string; createdAt: number; thread?: {parentId: string | null; reactions: {emoji:string;userId:string}[]} }
+export interface Comment { id: string; taskId: string; author: { id: string; name: string }; via: string | null; body: string; createdAt: number; /** Written as one of the author's bots, and what it is called. */ from?: Address | null; fromName?: string | null; thread?: {parentId: string | null; reactions: {emoji:string;userId:string}[]} }
 export type Filter = "everyone" | "me" | "agents";
 
 export interface Ctx { account?: string; org?: string; workspace: string; project?: string }
