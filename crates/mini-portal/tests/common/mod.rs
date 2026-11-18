@@ -40,6 +40,33 @@ pub fn start_closed(path: &std::path::Path, seed_demo: bool, seed_packages: Vec<
     TestPortal { rt, portal: Some(portal), base, agent, _dir: None, setup_code }
 }
 
+/// A fresh portal with federation on (`--federation`, and `--federation-insecure-local` when `insecure`), optionally
+/// with a public URL.
+pub fn start_federated(insecure: bool, public_url: Option<String>) -> TestPortal {
+    let dir = tempfile::tempdir().unwrap();
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+    let portal = rt
+        .block_on(serve(PortalConfig {
+            data_dir: dir.path().to_path_buf(),
+            listen: "127.0.0.1:0".parse().unwrap(),
+            public_url,
+            seed_demo: false,
+            closed: Some(false),
+            seed_packages: vec![],
+            federation: Some(true),
+            federation_insecure_local: Some(insecure),
+        }))
+        .expect("portal starts");
+    // Where it listens, whatever public URL it was given.
+    let base = format!("http://{}/portal/v1", portal.addr());
+    let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).proxy(None).build().into();
+    let setup_code = rt.block_on(portal.state().store.write(|tx| mini_portal::setup_code::issue(tx))).ok();
+    let p = TestPortal { rt, portal: Some(portal), base, agent, _dir: Some(dir), setup_code };
+    // The operator acts as an owner of every org; the people a test makes after this see only their own.
+    p.register("operator@portal.test", "Operator", None);
+    p
+}
+
 pub fn start() -> TestPortal {
     let dir = tempfile::tempdir().unwrap();
     let mut p = start_at(dir.path(), false, vec![]);
