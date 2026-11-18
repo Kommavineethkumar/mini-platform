@@ -218,7 +218,7 @@ export function TopBand() {
     <header ref={headerRef} class="topband" onMouseDown={windowDrag} aria-label="Window" aria-hidden={covered ? "true" : undefined} {...({ inert: covered } as object)}>
       <IconButton icon="sidebar" label={sidebarMode.value === "full" ? "Hide sidebar" : "Show sidebar"} onClick={toggleSidebar} />
       {bv ? (
-        <BandLeft view={bv} fit={bandFit} hidden={voiceUp} />
+        <BandLeft key={bv.itemId} view={bv} fit={bandFit} hidden={voiceUp} />
       ) : solo ? (
         <div class="tb-title solo" aria-live="off"><PaneHeader item={solo} band onPointerDown={(e) => startSoloMove(e, solo)} /></div>
       ) : title ? (
@@ -230,7 +230,7 @@ export function TopBand() {
       <div class={`tb-center nodrag${islandIdle ? " idle" : ""}`} aria-hidden={voiceUp ? "true" : undefined} {...({ inert: voiceUp } as object)}><IslandView /></div>
       <span class="window-drag-space" style={{ flex: 1 }} />
       <div ref={rightRef} class="tb-right" aria-hidden={voiceUp ? "true" : undefined} {...({ inert: voiceUp } as object)}>
-      {bv && <BandRight view={bv} fit={bandFit} hidden={voiceUp} pane={solo && solo.id === bv.itemId ? solo : null} />}
+      {bv && <BandRight key={bv.itemId} view={bv} fit={bandFit} hidden={voiceUp} pane={solo && solo.id === bv.itemId ? solo : null} />}
       {solo && !bv && <PaneBandActions item={solo} />}
       {connection.value === "reconnecting" && <span class="conn" role="status">Reconnecting…</span>}
       {!(bv && stripApp === bv.appId) && <TopbarActions />}

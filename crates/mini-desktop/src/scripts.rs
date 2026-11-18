@@ -289,10 +289,14 @@ pub fn shell_command_script(name: &str) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.command && window.__MINI_SHELL__.command({})", js_string(name))
 }
 
-/// The person pressed the mouse in a native page (no DOM event reaches the shell): `window.__MINI_SHELL__.nativeClick()`
-/// closes the shell's open pop-up menus. A no-op when none is open (and in a shell that has no such hook).
-pub fn native_click_script() -> String {
-    hook_script("nativeClick")
+/// Update the shell's selected view on every press. Only menu dismissal is debounced.
+pub fn native_page_press_script(instance: &str, dismiss: bool) -> String {
+    let mut script = format!("window.__MINI_SHELL__?.nativePageFocus?.({})", js_string(instance));
+    if dismiss {
+        script.push_str("; ");
+        script.push_str(&hook_script("nativeClick"));
+    }
+    script
 }
 
 /// The window lost the keyboard: `window.__MINI_SHELL__.windowBlur()` closes the shell's open pop-up menus.
@@ -359,11 +363,19 @@ mod tests {
 
     #[test]
     fn menu_hooks_are_guarded_calls_of_the_shells_hooks() {
-        for (script, name) in [(native_click_script(), "nativeClick"), (window_blur_script(), "windowBlur")] {
+        for (script, name) in [(hook_script("nativeClick"), "nativeClick"), (window_blur_script(), "windowBlur")] {
             assert!(script.starts_with(&format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.{name} && (")), "{script}");
             assert!(script.ends_with(&format!("window.__MINI_SHELL__.{name}())")), "{script}");
             assert_eq!(script.matches(&format!("{name}(")).count(), 1, "one call: {script}");
         }
+    }
+
+    #[test]
+    fn each_press_selects_its_owner_even_when_menu_dismissal_is_debounced() {
+        let owner = "pop_win_2.view_b";
+        let focus = format!("window.__MINI_SHELL__?.nativePageFocus?.({})", js_string(owner));
+        assert_eq!(native_page_press_script(owner, false), focus);
+        assert_eq!(native_page_press_script(owner, true), format!("{focus}; {}", hook_script("nativeClick")));
     }
 
     #[test]

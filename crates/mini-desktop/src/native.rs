@@ -58,8 +58,8 @@ pub enum NativeNote {
     Shot { win: String, gen: u64, id: String, png: Result<String, String> },
     /// The shell page of window `win` started loading (a reload): whatever it held is gone.
     ShellLoading { win: String },
-    /// The person pressed the mouse in page `page` (a native view: the shell gets no event for it).
-    PagePress { page: String },
+    /// The person pressed a pointer in a native page. Its owning shell receives no DOM event.
+    PagePress { page: String, owner_gen: u64 },
     /// Pop-out `win`'s shell answered warm handoff `seq` (`__MINI_SHELL__.popParams` returned `accepted`). `answer_opener`:
     /// the `opener` window's `window.open` request `nonce` still waits for this answer; false for a *late* answer (the opener
     /// was already told `unconfirmed`), which still counts for what the window holds (`Pop::params`).
@@ -1621,13 +1621,11 @@ impl Native {
                     self.answer_handoff(&held.opener, &win, &nonce, Err("That window is still loading. Try again in a moment."));
                 }
             }
-            NativeNote::PagePress { page } => {
-                // A press in a native page closes the shell's pop-up menus of that window (no event reaches the shell).
-                // It only evaluates a hook: nothing here moves keyboard focus, so it cannot start a focus change of its own.
-                let Some(win) = self.children.get(&page).map(|c| c.window.clone()) else { return };
-                if self.edge.allow(&win, Edge::PagePress, Instant::now()) {
-                    self.run_in_shell_of(&win, &crate::scripts::native_click_script());
-                }
+            NativeNote::PagePress { page, owner_gen } => {
+                let Some(owner) = self.registry.get(&page) else { return };
+                if !owner.visible || owner.owner_gen != owner_gen { return; }
+                let dismiss = self.edge.allow(&owner.window, Edge::PagePress, Instant::now());
+                self.run_in_shell_of(&owner.window, &crate::scripts::native_page_press_script(&owner.view_instance, dismiss));
             }
             NativeNote::ShellLoading { win } => {
                 // A reloaded shell holds nothing: never leave pages hidden behind it.
@@ -2637,16 +2635,23 @@ impl Native {
         // Console (and, where the engine has no network feed of its own, network) hooks, at document start in
         // every frame; they report through wry's IPC with a nonce only they know.
         let nonce = crate::ipc::new_nonce();
-        let builder = builder
-            .with_initialization_script_for_main_only(automation::hooks_script(&nonce, !cfg!(windows), !crate::autostate::NETWORK_COMPLETE), false)
-            .with_ipc_handler({
-                let (shared, page, notify) = (shared.clone(), id.to_string(), self.notify.clone());
-                move |req: wry::http::Request<String>| {
-                    if shared.hook(&page, req.body(), &nonce) {
-                        notify(NativeNote::PagePress { page: page.clone() });
+        let hooks = automation::hooks_script(&nonce, !cfg!(windows), !crate::autostate::NETWORK_COMPLETE);
+        let on_hook = {
+            let (page, notify, registry) = (id.to_string(), self.notify.clone(), reg.clone());
+            let shared = shared.clone();
+            move |body: &str| {
+                if shared.hook(&page, body, &nonce) {
+                    if let Some(owner) = registry.get(&page).filter(|e| e.visible) {
+                        notify(NativeNote::PagePress { page: page.clone(), owner_gen: owner.owner_gen });
                     }
                 }
-            });
+            }
+        };
+        #[cfg(windows)]
+        let frame_hook = Rc::new(on_hook.clone());
+        let builder = builder
+            .with_initialization_script_for_main_only(hooks, false)
+            .with_ipc_handler(move |req| on_hook(req.body()));
 
         #[cfg(any(target_os = "macos", windows))]
         let view = builder.build_as_child(&*window);
@@ -2655,6 +2660,10 @@ impl Native {
         #[cfg(target_os = "linux")]
         let _ = &window;
         let view = view.map_err(|e| MiniError::internal(format!("Could not open the page: {e}")))?;
+        #[cfg(windows)]
+        if let Err(error) = observe_frame_messages(&view, frame_hook) {
+            tracing::warn!(%error, "Could not observe presses in embedded frames");
+        }
         #[cfg(target_os = "macos")]
         if app_id == "dev.mini.browser" {
             crate::macos::configure_browser_page(&view.webview(), SAFARI_USER_AGENT);
@@ -2684,6 +2693,44 @@ impl Native {
         self.place(id, bounds)?;
         Ok(())
     }
+}
+
+/// WebView2 delivers iframe IPC to the individual frame, separately from wry's main-frame handler.
+#[cfg(windows)]
+fn observe_frame_messages(view: &WebView, on_message: Rc<dyn Fn(&str)>) -> windows::core::Result<()> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2Frame2, ICoreWebView2Frame7, ICoreWebView2FrameCreatedEventArgs, ICoreWebView2_4};
+    use webview2_com::{FrameChildFrameCreatedEventHandler, FrameCreatedEventHandler, FrameWebMessageReceivedEventHandler};
+    use windows::core::Interface;
+
+    fn attach(args: Option<ICoreWebView2FrameCreatedEventArgs>, on_message: Rc<dyn Fn(&str)>) -> windows::core::Result<()> {
+        let Some(args) = args else { return Ok(()) };
+        // SAFETY: these COM callbacks run on the WebView UI thread. Each frame owns its subscriptions.
+        unsafe {
+            let frame = args.Frame()?;
+            let receive = on_message.clone();
+            let messages = FrameWebMessageReceivedEventHandler::create(Box::new(move |_, args| {
+                if let Some(args) = args {
+                    let mut value = windows::core::PWSTR::null();
+                    if args.TryGetWebMessageAsString(&mut value).is_ok() {
+                        receive(&webview2_com::take_pwstr(value));
+                    }
+                }
+                Ok(())
+            }));
+            let mut token = 0;
+            frame.cast::<ICoreWebView2Frame2>()?.add_WebMessageReceived(&messages, &mut token)?;
+            if let Ok(parent) = frame.cast::<ICoreWebView2Frame7>() {
+                let children = FrameChildFrameCreatedEventHandler::create(Box::new(move |_, args| attach(args, on_message.clone())));
+                parent.add_FrameCreated(&children, &mut token)?;
+            }
+        }
+        Ok(())
+    }
+
+    let frames = FrameCreatedEventHandler::create(Box::new(move |_, args| attach(args, on_message.clone())));
+    let mut token = 0;
+    // SAFETY: the WebView retains the callback for its lifetime on the UI thread.
+    unsafe { view.webview().cast::<ICoreWebView2_4>()?.add_FrameCreated(&frames, &mut token) }
 }
 
 /// The shell webview of a window (the main one, or a pop-out's): token injection, the IPC nonce, navigation
