@@ -1168,7 +1168,7 @@ export function handleEvent(ev: MiniEvent) {
     }
     case "app.settings": hooks.pushSettings(s(ev.appId), ev.settings); break;
     case "settings.changed": later("settings", syncCoreSettings); break;
-    case "models.changed": modelsTick.value++; break;
+    case "models.changed": case "models.usage": modelsTick.value++; break;
     case "rules.changed": rulesTick.value++; break;
     case "mcp.changed": mcpTick.value++; break;
     case "vault.status": if (typeof ev.locked === "boolean") vaultLocked.value = ev.locked; vaultTick.value++; break;

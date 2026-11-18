@@ -462,17 +462,31 @@ export function App() {
   // ---- boot
   useEffect(() => {
     let dead = false, ready = false, initialized = false, initializing = false;
+    const sessionParam = (params: unknown) =>
+      params && typeof params === "object" && "sessionId" in params && typeof params.sessionId === "string"
+        ? params.sessionId : undefined;
+    let requestedSession = sessionParam(mini.view.params);
     const update = async () => {
       if (!ready || dead) return;
-      if (initialized) { await refresh(); return; }
+      if (initialized) {
+        const list = await refresh();
+        if (!dead && requestedSession && list?.some((session) => session.id === requestedSession)) {
+          select(requestedSession);
+          requestedSession = undefined;
+        }
+        return;
+      }
       if (initializing) return;
       initializing = true;
       try {
         const list = await refresh();
         if (dead || !list) return;
         initialized = true;
-        const want = (mini.view.params as { sessionId?: string } | undefined)?.sessionId;
-        if (want && list.some((s) => s.id === want)) { select(want); return; }
+        if (requestedSession && list.some((session) => session.id === requestedSession)) {
+          select(requestedSession);
+          requestedSession = undefined;
+          return;
+        }
         if (!list.length) await newSession();
       } finally { initializing = false; }
     };
@@ -509,6 +523,10 @@ export function App() {
       if (prev.persistHistory && !next.persistHistory) void kvDelete(HISTORY_KEY);
       if (!prev.persistHistory && next.persistHistory) void kvSet(HISTORY_KEY, history.toJSON());
     });
+    const offParams = mini.on("params", (params) => {
+      requestedSession = sessionParam(params);
+      if (requestedSession) void update();
+    });
     const offDpr = watchDpr(window, () => live.current.forEach((s) => s.dprChanged()));
     // A view that is not on screen stops painting (and gives its GL context back); output keeps being parsed.
     const offVis = mini.on("visibility", (v) => { lookingRef.current = !!v; if (v) { void update(); arrange(); } else live.current.forEach((s) => s.hide()); });
@@ -543,7 +561,7 @@ export function App() {
     };
     window.addEventListener("keydown", key);
     return () => {
-      dead = true; offTheme(); offSettings(); offDpr(); saveFont.flush(); saveLayout.flush(); saveHistory.flush(); offVis(); offStart(); offClear(); offOut();
+      dead = true; offTheme(); offSettings(); offParams(); offDpr(); saveFont.flush(); saveLayout.flush(); saveHistory.flush(); offVis(); offStart(); offClear(); offOut();
       clearInterval(poll); ro.disconnect(); window.removeEventListener("keydown", key); live.current.forEach((s) => s.dispose()); live.current.clear();
     };
   }, []);

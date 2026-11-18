@@ -1,24 +1,31 @@
 // Models (V2): providers (keys go to the host's vault), routing per task type.
 import { useState } from "preact/hooks";
 import { Button, Dialog, Empty, ErrorNote, Field, Icon, Locked, Pill, Select, Table } from "@mini/kit";
-import { api, type ModelProvider } from "../../api/client";
+import { api, type AcpRegistration, type ModelProvider, type ProviderQuotaWindow } from "../../api/client";
 import { modelsTick } from "../../state";
 import { useAction, useLoad, useWatch } from "../common/hooks";
 import { ErrorState, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { PROVIDER_KINDS, ROUTING_TASKS, kindLabel, modelOptions, providerBody, validateProvider, type ProviderForm, type ProviderKind } from "./modelsLogic";
+import { AcpRegistry } from "./AcpRegistry";
 import { Choice, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 
 export function Models(props: PageProps) {
   const providers = useLoad(() => api.providers(), []);
+  const registrations = useLoad(api.acpRegistrations, []);
   const routing = useLoad(() => api.routing(), []);
   // The host says providers or routing changed (another window, the Agent, the CLI): read them again.
-  useWatch(() => modelsTick.value, () => { void providers.reload(); void routing.reload(); });
+  useWatch(() => modelsTick.value, () => { void providers.reload(); void routing.reload(); void registrations.reload(); });
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<ModelProvider | undefined>();
   const rm = useAction();
   const route = useAction();
-  const opts = modelOptions(providers.data ?? []);
+  const opts = [
+    ...modelOptions(providers.data ?? []),
+    ...(registrations.data ?? []).flatMap((row) => row.allowTurns ? (row.status?.models ?? []).map((model) => ({
+      value: `${row.id}/${model}`, label: `${model} · ${row.name}`,
+    })) : []),
+  ];
 
   const setRoute = async (key: string, model: string) => {
     const next = { ...(routing.data ?? {}) };
@@ -53,6 +60,8 @@ export function Models(props: PageProps) {
         </div>
       </SettingGroup>
 
+      <AcpRegistrations registrations={registrations} openApp={props.openApp} toast={props.toast} />
+
       <SettingGroup id="routing" title="Routing" sub="Which model handles what. A chat can override it.">
         {routing.loading && !routing.data ? <Loading rows={3} /> : ROUTING_TASKS.map((t) => (
           <Setting id={`routing-${t.key}`} title={t.title} sub={t.sub}
@@ -81,6 +90,12 @@ export function ProviderDialog({ onClose, onSaved, initialKind = "anthropic" }: 
   const [f, setF] = useState<ProviderForm>(init(initialKind));
   const [errs, setErrs] = useState<ReturnType<typeof validateProvider>>({});
   const act = useAction();
+  const catalog = useAction();
+  const fetchModels = async () => {
+    const { kind, baseUrl, apiKey } = providerBody(f);
+    const models = await catalog.run(() => api.fetchProviderCatalog({ kind, baseUrl, apiKey }));
+    if (models) setF((current) => current === f ? { ...current, models: models.join(", ") } : current);
+  };
   const m = meta(f.kind);
   const save = async () => {
     const e = validateProvider(f);
@@ -100,7 +115,149 @@ export function ProviderDialog({ onClose, onSaved, initialKind = "anthropic" }: 
       {m.keyed && <Field label={f.kind === "openai_compatible" ? "API key (if the server needs one)" : "API key"} type="password" value={f.apiKey} onInput={(v) => setF({ ...f, apiKey: v })} mono placeholder="Paste your key" error={errs.apiKey}
         hint={<span style={{ display: "inline-flex", gap: 5, alignItems: "center" }}><Icon name="lock" size={12} />Stored in the vault. The agent never sees it.</span>} />}
       <Field label="Models" value={f.models} onInput={(v) => setF({ ...f, models: v })} mono placeholder={m.sample} error={errs.models} hint="Model names, separated by commas. The first is the default." />
-      <ErrorNote error={act.error} />
+      <Button size="sm" disabled={catalog.busy || act.busy} onClick={fetchModels}>{catalog.busy ? "Fetching models…" : "Fetch models"}</Button>
+      <ErrorNote error={act.error ?? catalog.error} />
     </Dialog>
   );
+}
+
+const runtimePresets = [
+  { label: "Claude", command: "claude", args: [], profile: "CLAUDE_CONFIG_DIR" },
+  { label: "ChatGPT (Codex)", command: "codex", args: ["app-server"], profile: "CODEX_HOME" },
+  { label: "Pi", command: "pi", args: ["--mode", "rpc", "--no-session", "--no-extensions"], profile: "PI_CODING_AGENT_DIR" },
+  { label: "Antigravity", command: "agy", args: ["acp"], profile: "GEMINI_HOME" },
+  { label: "OpenCode", command: "opencode", args: ["acp"], profile: "OPENCODE_XDG" },
+  { label: "Hermes", command: "hermes", args: ["acp"], profile: "HERMES_HOME" },
+];
+
+function quotaWindow(window: ProviderQuotaWindow, now = Date.now()) {
+  const left = 100 - window.usedPercent;
+  const remainingMinutes = window.resetsAt === null ? null : (window.resetsAt * 1000 - now) / 60000;
+  const reset = window.resetsAt === null ? "" : remainingMinutes !== null && remainingMinutes <= 0
+    ? " · reset passed, refresh quota" : ` · resets ${new Date(window.resetsAt * 1000).toLocaleString()}`;
+  const pace = remainingMinutes !== null && remainingMinutes > 0 && window.durationMinutes
+    ? ` · ${window.usedPercent > 100 * (1 - Math.min(1, remainingMinutes / window.durationMinutes)) ? "Ahead of" : "Within"} even pace`
+    : "";
+  return `${window.label ?? (window.durationMinutes ? `${window.durationMinutes} min window` : "Quota window")} · ${left.toFixed(1)}% left${reset}${pace}`;
+}
+
+function AcpRegistrations({ registrations, openApp, toast }: Pick<PageProps, "openApp" | "toast"> & {
+  registrations: ReturnType<typeof useLoad<AcpRegistration[]>>;
+}) {
+  const action = useAction();
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState("");
+  const [command, setCommand] = useState("");
+  const [args, setArgs] = useState<string[]>([]);
+  const [profileKey, setProfileKey] = useState<string>();
+  const [profilePath, setProfilePath] = useState("");
+  const [checking, setChecking] = useState<string>();
+  const [enabling, setEnabling] = useState<AcpRegistration>();
+  const [showRegistry, setShowRegistry] = useState(false);
+  const setTurns = async (row: AcpRegistration, allow: boolean) => {
+    if (await action.run(() => api.setAcpTurns(row.id, allow))) {
+      setEnabling(undefined);
+      await registrations.reload();
+    }
+  };
+  const add = async () => {
+    const row = await action.run(() => api.registerAcp({ name: name.trim(), command: command.trim(), args, profile: profileKey && profilePath.trim() ? [profileKey, profilePath.trim()] : undefined }));
+    if (!row) return;
+    setAdding(false);
+    setName("");
+    setCommand("");
+    setArgs([]);
+    setProfileKey(undefined);
+    setProfilePath("");
+    await registrations.reload();
+  };
+
+  return <SettingGroup id="acp" title="Agent providers" sub="Register an installed runtime and refresh its account catalog.">
+    <Setting id="add-acp" title="Local runtime" control={<>
+      <Button size="sm" disabled={action.busy} onClick={() => {
+        action.setError(undefined);
+        setAdding(true);
+      }}>Register agent</Button>
+      <Button size="sm" onClick={() => setShowRegistry((visible) => !visible)}>{showRegistry ? "Hide registry" : "Browse ACP Registry"}</Button>
+    </>} />
+    {showRegistry && <AcpRegistry list={api.acpRegistry} register={async (id) => {
+      const result = await api.registerAcpRegistry(id);
+      await registrations.reload();
+      return result;
+    }} />}
+    {registrations.loading && !registrations.data && <Loading rows={1} />}
+    {registrations.data?.map((row) => <div key={row.id}>
+      <Setting id={row.id} title={row.name}
+        sub={checking === row.id ? "Refreshing…" : row.status
+          ? `${row.status.models.length} models · refreshed ${new Date(row.status.checkedAt).toLocaleString()}`
+          : "Fetch the account’s model catalog to get started."}
+        control={<>
+          <Button size="sm" disabled={action.busy} onClick={async () => {
+            setChecking(row.id);
+            if (await action.run(() => api.checkAcp(row.id))) await registrations.reload();
+            setChecking(undefined);
+          }}>Refresh</Button>
+          {row.canSignIn && <Button size="sm" disabled={action.busy} onClick={async () => {
+            const result = await action.run(() => api.signInAcp(row.id));
+            if (!result) return;
+            openApp("dev.mini.terminal", undefined, { sessionId: result.sessionId });
+            toast(result.instruction ?? "After signing in, refresh the provider in Settings.");
+          }}>Sign in</Button>}
+          <Button size="sm" disabled={action.busy || (!row.allowTurns && !row.status?.models.length)} onClick={() => {
+            if (row.allowTurns) void setTurns(row, false);
+            else { action.setError(undefined); setEnabling(row); }
+          }}>{row.allowTurns ? "Disable in Agent" : "Enable in Agent"}</Button>
+          <Button size="sm" kind="ghost" disabled={action.busy} onClick={async () => {
+            if (await action.run(() => api.removeAcp(row.id)) !== undefined) await registrations.reload();
+          }}>Remove</Button>
+        </>} />
+      {row.status && <details style={{ margin: "0 0 12px 16px" }}>
+        <summary>Models and usage</summary>
+        {row.status.authMethodsOffered && !row.canSignIn && <p>Use the agent’s own sign-in flow on the runtime host.</p>}
+        {!!row.status.models.length && <p>{row.status.models.join(", ")}</p>}
+        {row.status.usage?.length
+          ? <ul>{row.status.usage.map((window, index) => <li key={index}>{quotaWindow(window)}</li>)}</ul>
+          : <p>Account quota unavailable.</p>}
+        {!!row.history.length && <>
+          <strong>Recent usage</strong>
+          <ul>{row.history.slice().reverse().map((sample, index) => <li key={index}>
+            {new Date(sample.at).toLocaleString()} · {sample.kind === "turn"
+              ? `${sample.model} · ${sample.tokens.inputTokens.toLocaleString()} input / ${sample.tokens.outputTokens.toLocaleString()} output tokens${sample.tokens.cachedInputTokens === undefined ? "" : ` · ${sample.tokens.cachedInputTokens.toLocaleString()} cached input`}`
+              : sample.windows.map((window) => quotaWindow(window, sample.at)).join(" · ")}
+          </li>)}</ul>
+        </>}
+      </details>}
+    </div>)}
+    <ErrorNote error={registrations.error ?? (!adding && !enabling ? action.error : undefined)} />
+    {enabling && <Dialog title={`Enable ${enabling.name} in Agent?`} width={500}
+      onClose={() => { if (!action.busy) setEnabling(undefined); }}
+      footer={<><Button disabled={action.busy} onClick={() => setEnabling(undefined)}>Cancel</Button>
+        <Button kind="primary" disabled={action.busy} onClick={() => void setTurns(enabling, true)}>Enable</Button></>}>
+      <p>Mini will send the conversation to this runtime. Enable commands you trust. The runtime can have its own tools, permissions, and billing.</p>
+      <ErrorNote error={action.error} />
+    </Dialog>}
+    {adding && <Dialog title="Register agent provider" width={520} onClose={() => setAdding(false)} footer={<>
+      <Button onClick={() => setAdding(false)} disabled={action.busy}>Cancel</Button>
+      <Button kind="primary" onClick={add} disabled={action.busy || !name.trim() || !command.trim()}>Register</Button>
+    </>}>
+      <Select label="Provider preset" value={runtimePresets.find((preset) => preset.command === command)?.label ?? ""} options={[{ value: "", label: "Choose a preset or enter a command" },
+        ...runtimePresets.map((preset) => ({ value: preset.label, label: preset.label }))]} onChange={(value) => {
+        const preset = runtimePresets.find((item) => item.label === value);
+        if (!preset) return;
+        setCommand(preset.command);
+        setArgs(preset.args);
+        setProfileKey(preset.profile);
+        setProfilePath("");
+      }} />
+      {profileKey && <Field label="Account profile directory" value={profilePath} onInput={setProfilePath} mono
+        hint="Optional absolute path. Use a different profile directory for each account." />}
+      <Field label="Account name" value={name} onInput={setName} placeholder="Hermes personal" />
+      <Field label="Executable" value={command} onInput={setCommand} placeholder="hermes" mono />
+      {args.map((arg, i) => <Field key={i} label={`Argument ${i + 1}`} value={arg} mono
+        onInput={(value) => setArgs((current) => current.map((item, index) => index === i ? value : item))} />)}
+      <Button size="sm" disabled={args.length >= 32} onClick={() => setArgs((current) => [...current, ""])}>Add argument</Button>
+      {args.length > 0 && <Button size="sm" kind="ghost" onClick={() => setArgs((current) => current.slice(0, -1))}>Remove last argument</Button>}
+      <ErrorNote error={action.error} />
+    </Dialog>}
+  </SettingGroup>;
 }

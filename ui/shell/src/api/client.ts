@@ -153,6 +153,24 @@ export interface UpdatesPayload { updates: UpdateOfferWire[]; probation?: { appI
 export interface VaultItemMeta { id: string; kind: "login" | "api_key" | "note" | "portal_token"; title: string; site?: string; username?: string; provider?: string; createdAt: number; updatedAt: number }
 export interface SessionInfo { appId: string; id: string; title: string; status: "running"; startedAt: number; kind?: string; cwd?: string }
 export interface ExternalAgent { id: string; name: string; kind: string; status: string; createdAt: number; lastSeenAt?: number }
+export interface ProviderQuotaWindow { label?: string | null; usedPercent: number; durationMinutes: number | null; resetsAt: number | null }
+export interface AcpStatus {
+  authMethodsOffered: boolean;
+  models: string[];
+  usage: ProviderQuotaWindow[] | null;
+  checkedAt: number;
+}
+export type AcpUsageSample =
+  | { at: number; kind: "quota"; windows: ProviderQuotaWindow[] }
+  | { at: number; kind: "turn"; model: string; tokens: { inputTokens: number; outputTokens: number; cachedInputTokens?: number } };
+export interface AcpRegistration {
+  id: string;
+  name: string;
+  allowTurns: boolean;
+  canSignIn: boolean;
+  status: AcpStatus | null;
+  history: AcpUsageSample[];
+}
 export interface ModelProvider { id: string; kind: "anthropic" | "openai" | "ollama" | "openai_compatible"; baseUrl?: string; apiKeyItem?: string; models: string[]; default?: string }
 
 
@@ -423,7 +441,16 @@ export const api = {
   backgroundResume: () => req("POST", "/api/v1/background/resume"),
   notifications: () => req<unknown>("GET", "/api/v1/notifications"),
   notificationsTest: () => req("POST", "/api/v1/notifications/test"),
+  acpRegistrations: () => req<AcpRegistration[]>("GET", "/api/v1/models/acp"),
+  registerAcp: (body: { name: string; command: string; args: string[]; profile?: [string, string] }) => req<AcpRegistration>("POST", "/api/v1/models/acp", body),
+  checkAcp: (id: string) => req<AcpStatus>("POST", `/api/v1/models/acp/${encodeURIComponent(id)}/check`),
+  setAcpTurns: (id: string, allowTurns: boolean) => req<AcpRegistration>("PATCH", `/api/v1/models/acp/${encodeURIComponent(id)}`, { allowTurns }),
+  signInAcp: (id: string) => req<{ sessionId: string; instruction: string | null }>("POST", `/api/v1/models/acp/${encodeURIComponent(id)}/login`),
+  acpRegistry: () => req<import("../pages/settings/AcpRegistry").AcpRegistryRow[]>("GET", "/api/v1/models/acp/registry"),
+  registerAcpRegistry: (id: string) => req<AcpRegistration>("POST", `/api/v1/models/acp/registry/${encodeURIComponent(id)}`),
+  removeAcp: (id: string) => req("DELETE", `/api/v1/models/acp/${encodeURIComponent(id)}`),
   providers: () => req<ModelProvider[]>("GET", "/api/v1/models/providers"),
+  fetchProviderCatalog: (p: Pick<ModelProvider, "kind" | "baseUrl"> & { apiKey?: string }) => req<string[]>("POST", "/api/v1/models/providers/catalog", p),
   addProvider: (p: Omit<ModelProvider, "id" | "apiKeyItem"> & { apiKey?: string }) => req<ModelProvider>("POST", "/api/v1/models/providers", p),
   deleteProvider: (id: string) => req("DELETE", `/api/v1/models/providers/${id}`),
   /** Local runtimes (Ollama, LM Studio) and model keys in the host's environment. An older host (404) or no host: nothing found. */

@@ -1192,3 +1192,64 @@ async fn one_row_per_app_with_every_install_scope() {
     assert!(t._dir.path().join("profile/packages/dev.test.dup/0.1.0").exists());
     t.host.stop().await.unwrap();
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn registered_runtime_routes_to_the_selected_account_and_records_usage() {
+    use mini_host::caps_crate::model::ModelCap;
+    let t = start(false).await;
+    let script = r#"
+while IFS= read -r frame; do
+  case "$frame" in
+    *'"method":"initialize"'*) printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}' ;;
+    *'"method":"session/new"'*) printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s","models":{"currentModelId":"shared","availableModels":[{"modelId":"shared"}]}}}' ;;
+    *'"method":"session/prompt"'*) printf '%s\n' '{"jsonrpc":"2.0","id":88,"method":"session/request_permission","params":{"sessionId":"s"}}' ;;
+    *'"outcome":"cancelled"'*)
+      printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"%s"}}}}\n' "$1"
+      printf '%s\n' '{"jsonrpc":"2.0","id":4,"result":{"stopReason":"end_turn","usage":{"inputTokens":4,"outputTokens":2}}}' ;;
+  esac
+done
+"#;
+    let mut ids = Vec::new();
+    for name in ["Personal", "Work"] {
+        let (status, row) = t.post("/api/v1/models/acp", &t.shell, json!({
+            "name":name,"command":"/bin/sh","args":["-c",script,"test",name],"allowTurns":true,
+        })).await;
+        assert_eq!(status, 200, "{row}");
+        assert_eq!(row["allowTurns"], false);
+        assert!(row.get("command").is_none());
+        let id = row["id"].as_str().unwrap().to_owned();
+        let (status, catalog) = t.post(&format!("/api/v1/models/acp/{id}/check"), &t.shell, json!({})).await;
+        assert_eq!(status, 200, "{catalog}");
+        assert_eq!(catalog["models"], json!(["shared"]));
+        let (status, row) = call("PATCH", t.url(&format!("/api/v1/models/acp/{id}")), Some(t.shell.clone()), Some(json!({"allowTurns":true}))).await;
+        assert_eq!(status, 200, "{row}");
+        ids.push(id);
+    }
+    let (status, row) = t.put("/api/v1/models/routing", &t.shell, json!({"chat":format!("{}/shared",ids[1])})).await;
+    assert_eq!(status, 200, "{row}");
+
+    let cap = ModelCap::default();
+    let call = |op: &str, args: Value| CapCall {
+        actor: Actor::User,
+        app_id: None,
+        context: Context { workspace:"local:test".into(), account: None, org: None, project: None },
+        op:op.into(), args, constraints: Value::Null, env: t.host.env(),
+    };
+    let CapOutput::Json(catalog) = cap.call(call("models", json!({}))).await.unwrap() else { panic!("expected catalog") };
+    assert_eq!(catalog["models"].as_array().unwrap().len(), 2);
+    for (args, expected) in [(json!({"provider":ids[0],"model":"shared"}), "Personal"), (json!({"task":"chat"}), "Work")] {
+        let mut args = args;
+        args["messages"] = json!([{"role":"user","content":"Which account?"}]);
+        args["stream"] = json!(false);
+        let CapOutput::Json(reply) = cap.call(call("complete", args)).await.unwrap() else { panic!("expected completed reply") };
+        assert_eq!(reply["text"], expected);
+        assert_eq!(reply["usage"]["outputTokens"], 2);
+    }
+    let (_, rows) = t.get("/api/v1/models/acp", &t.shell).await;
+    for row in rows.as_array().unwrap() {
+        assert_eq!(row["history"][0]["tokens"]["inputTokens"], 4);
+        assert!(row["status"]["checkedAt"].is_number());
+    }
+    t.host.stop().await.unwrap();
+}

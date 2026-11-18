@@ -27,6 +27,7 @@ pub fn visible(caller: &Caller, ev: &Event) -> bool {
             }
             match ev.kind.as_str() {
                 "context.changed" | "engine.changed" | "engine.progress" => true,
+                "models.changed" => app_id == "dev.mini.agent",
                 "request.created" | "request.decided" => request_actor
                     .and_then(|a| serde_json::from_value::<Actor>(a.clone()).ok())
                     .map(|a| match a {

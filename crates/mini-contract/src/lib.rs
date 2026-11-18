@@ -1182,6 +1182,15 @@ pub trait HostEnv: Send + Sync {
     fn kv_delete(&self, namespace: &str, key: &str) -> MiniResult<()>;
     fn kv_list(&self, namespace: &str, prefix: &str) -> MiniResult<Vec<String>>;
 
+    /// Catalogs for locally registered agent runtimes that the person enabled for model calls.
+    fn local_model_providers(&self) -> MiniResult<Vec<Value>> {
+        Ok(Vec::new())
+    }
+
+    fn local_model_complete(&self, _id: String, _model: String, _prompt: String) -> BoxFuture<'static, MiniResult<CapOutput>> {
+        Box::pin(async { Err(MiniError::not_found("Local model runtimes are unavailable.")) })
+    }
+
     /// Read a secret field from the vault for host-side use only (model keys, fills). Never return it to apps.
     fn vault_secret(&self, item_id: &str, field: &str) -> MiniResult<String>;
 

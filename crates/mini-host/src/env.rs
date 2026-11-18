@@ -64,6 +64,67 @@ impl HostEnv for HostEnvImpl {
         self.state.store.kv_list(namespace, prefix)
     }
 
+    fn local_model_providers(&self) -> MiniResult<Vec<Value>> {
+        let mut providers = Vec::new();
+        for id in self.state.store.kv_list(crate::api::ACP_NS, "acp_")? {
+            let row = match self.state.store.kv_get(crate::api::ACP_NS, &id) {
+                Ok(Some(row)) => row,
+                Ok(None) => continue,
+                Err(error) if error.detail.as_ref().is_some_and(|detail| detail["reason"] == "sealed_locked") => return Ok(Vec::new()),
+                Err(error) => return Err(error),
+            };
+            if row["allowTurns"] == true && row["status"]["models"].as_array().is_some_and(|m| !m.is_empty()) {
+                providers.push(serde_json::json!({
+                    "id":id,"name":row["name"],"kind":"local_agent","models":row["status"]["models"]
+                }));
+            }
+        }
+        Ok(providers)
+    }
+
+    fn local_model_complete(&self, id: String, model: String, prompt: String) -> BoxFuture<'static, MiniResult<CapOutput>> {
+        let state = self.state.clone();
+        Box::pin(async move {
+            let row = state.store.kv_get(crate::api::ACP_NS, &id)?
+                .ok_or_else(|| MiniError::not_found("The local model account was removed."))?;
+            let registration: crate::acp_registration::Registration = serde_json::from_value(row)
+                .map_err(|_| MiniError::internal("Invalid local model registration."))?;
+            if !registration.allow_turns {
+                return Err(MiniError::invalid("Enable this runtime for model use in Settings → Models."));
+            }
+            let (tx, rx) = tokio::sync::mpsc::channel(64);
+            tokio::spawn(async move {
+                let work = async {
+                    let workdir = tempfile::Builder::new().prefix("mini-model-").tempdir()
+                        .map_err(|_| "Could not create the runtime working directory.")?;
+                    tokio::select! {
+                        result = crate::acp_turn::run(registration, workdir.path(), &model, &prompt, &tx) => result,
+                        _ = tx.closed() => Err("The turn was cancelled."),
+                    }
+                };
+                let result = match work.await {
+                    Ok(done) => {
+                        if done["usage"].is_object() {
+                            let sample = serde_json::json!({
+                                "at": mini_contract::now_ms(), "kind":"turn", "model":model, "tokens":done["usage"]
+                            });
+                            if let Err(error) = crate::api::update_acp(&state, &id, |row| crate::api::append_acp_usage(row, sample.clone())) {
+                                tracing::debug!(?id, code = ?error.code, "Could not retain model usage");
+                            } else {
+                                state.emit(Event::new("models.usage", serde_json::json!({"provider":id})));
+                            }
+                        }
+                        done
+                    },
+                    Err(message) => serde_json::json!({"type":"error","message":message}),
+                };
+                let _ = tx.send(result).await;
+            });
+            let stream = futures_util::stream::unfold(rx, |mut rx| async { Some((rx.recv().await?, rx)) });
+            Ok(CapOutput::Stream(Box::pin(stream)))
+        })
+    }
+
     fn vault_secret(&self, item_id: &str, field: &str) -> MiniResult<String> {
         self.state.vault()?.secret(item_id, field)
     }

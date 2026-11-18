@@ -1,0 +1,496 @@
+//! Local provider registrations and on-demand model and quota discovery.
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{process::Stdio, time::Duration};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::process::Command;
+
+#[derive(Deserialize, Serialize)]
+pub struct Registration {
+    pub name: String,
+    pub command: String,
+    pub args: Vec<String>,
+    pub profile: Option<(String, String)>,
+    #[serde(default, rename = "allowTurns")]
+    pub allow_turns: bool,
+}
+
+impl Registration {
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.name.trim().is_empty() || self.name.len() > 100 {
+            return Err("Enter an account name of up to 100 bytes.");
+        }
+        if self.command.trim().is_empty()
+            || self.command.len() > 4096
+            || self.command.contains('\0')
+        {
+            return Err("Enter an executable name or absolute path.");
+        }
+        if self.args.len() > 32
+            || self
+                .args
+                .iter()
+                .any(|arg| arg.len() > 4096 || arg.contains('\0'))
+        {
+            return Err("Enter up to 32 valid command arguments.");
+        }
+        if let Some((key, path)) = &self.profile {
+            if !matches!(
+                key.as_str(),
+                "CODEX_HOME"
+                    | "CLAUDE_CONFIG_DIR"
+                    | "PI_CODING_AGENT_DIR"
+                    | "HERMES_HOME"
+                    | "GEMINI_HOME"
+                    | "OPENCODE_XDG"
+            ) || !std::path::Path::new(path).is_absolute()
+                || path.contains('\0')
+            {
+                return Err("Enter an absolute profile directory for this runtime.");
+            }
+        }
+        Ok(())
+    }
+
+    pub async fn check(&self) -> Result<Status, &'static str> {
+        self.validate()?;
+        let mut status = tokio::time::timeout(Duration::from_secs(8), self.inspect())
+            .await
+            .map_err(|_| "The runtime did not finish the refresh within eight seconds.")??;
+        if status.usage.is_none() {
+            status.usage = crate::provider_quota::read(self).await;
+        }
+        Ok(status)
+    }
+
+    pub(crate) fn profile_environment(&self) -> Vec<(String, String)> {
+        let Some((key, path)) = &self.profile else {
+            return Vec::new();
+        };
+        match key.as_str() {
+            "OPENCODE_XDG" => ["CONFIG", "DATA", "CACHE", "STATE"]
+                .into_iter()
+                .map(|area| {
+                    (
+                        format!("XDG_{area}_HOME"),
+                        std::path::Path::new(path)
+                            .join(area.to_ascii_lowercase())
+                            .to_string_lossy()
+                            .into_owned(),
+                    )
+                })
+                .collect(),
+            "GEMINI_HOME" => vec![
+                (key.clone(), path.clone()),
+                ("AGY_ACP_FORCE_FILE_STORAGE".into(), "1".into()),
+            ],
+            _ => vec![(key.clone(), path.clone())],
+        }
+    }
+
+    pub(crate) fn executable_name(&self) -> Option<&str> {
+        let name = std::path::Path::new(&self.command).file_name()?.to_str()?;
+        Some(name.strip_suffix(".exe").unwrap_or(name))
+    }
+
+    pub(crate) fn is_claude(&self) -> bool {
+        self.executable_name() == Some("claude") && self.args.is_empty()
+    }
+
+    pub(crate) fn configured_command(&self) -> Command {
+        let mut command = Command::new(resolve_executable(&self.command));
+        if self.profile.is_some() {
+            // Preserve process plumbing without inheriting another account's API keys or runtime overrides.
+            command.env_clear();
+            for key in [
+                "PATH",
+                "HOME",
+                "USERPROFILE",
+                "USER",
+                "LOGNAME",
+                "SHELL",
+                "LANG",
+                "LC_ALL",
+                "TERM",
+                "TMPDIR",
+                "TMP",
+                "TEMP",
+                "SystemRoot",
+                "APPDATA",
+                "LOCALAPPDATA",
+                "SSL_CERT_FILE",
+                "SSL_CERT_DIR",
+                "HTTPS_PROXY",
+                "HTTP_PROXY",
+                "NO_PROXY",
+            ] {
+                if let Some(value) = std::env::var_os(key) {
+                    command.env(key, value);
+                }
+            }
+            command.envs(self.profile_environment());
+        }
+        command
+    }
+
+    pub(crate) fn command(&self) -> Command {
+        let mut command = self.configured_command();
+        command
+            .args(&self.args)
+            .args(self.profile_args())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true);
+        command
+    }
+
+    pub(crate) fn profile_args(&self) -> Vec<String> {
+        if let Some((key, dir)) = &self.profile {
+            if key == "GEMINI_HOME" && matches!(self.executable_name(), Some("agy" | "antigravity"))
+            {
+                return vec![
+                    "--app-data-dir".into(),
+                    dir.clone(),
+                    "--gemini-dir".into(),
+                    std::path::Path::new(dir)
+                        .join(".gemini")
+                        .to_string_lossy()
+                        .into_owned(),
+                ];
+            }
+        }
+        Vec::new()
+    }
+
+    pub(crate) fn is_pi(&self) -> bool {
+        self.args.windows(2).any(|args| args == ["--mode", "rpc"])
+    }
+
+    pub(crate) fn is_codex(&self) -> bool {
+        self.args.first().is_some_and(|arg| arg == "app-server")
+    }
+
+    async fn inspect(&self) -> Result<Status, &'static str> {
+        let mut command = self.command();
+        command.current_dir(std::env::temp_dir());
+        if self.is_claude() {
+            crate::claude_runtime::configure(&mut command);
+        }
+        let mut child = command.spawn().map_err(|_| {
+            "Could not start the ACP executable. Check that it is installed and on the host's PATH."
+        })?;
+        let mut input = child.stdin.take().ok_or("Could not open ACP input.")?;
+        let stdout = child.stdout.take().ok_or("Could not open ACP output.")?;
+        let mut output = BufReader::new(stdout).take(4 * 1024 * 1024);
+        if self.is_claude() {
+            return crate::claude_runtime::inspect(&mut input, &mut output).await;
+        }
+        if self.is_pi() {
+            input
+                .write_all(b"{\"id\":1,\"type\":\"get_available_models\"}\n")
+                .await
+                .map_err(|_| "Pi stopped accepting input.")?;
+            loop {
+                let mut line = String::new();
+                if output
+                    .read_line(&mut line)
+                    .await
+                    .map_err(|_| "Could not read Pi output.")?
+                    == 0
+                {
+                    return Err("Pi closed without a model catalog.");
+                }
+                let message: Value =
+                    serde_json::from_str(&line).map_err(|_| "Pi sent invalid JSON.")?;
+                if message["type"] != "response" || message["command"] != "get_available_models" {
+                    continue;
+                }
+                if message["success"] != true {
+                    return Err("Pi could not load models for this account.");
+                }
+                let inventory = message["data"]["models"]
+                    .as_array()
+                    .ok_or("Pi returned an invalid catalog.")?;
+                let models = inventory
+                    .iter()
+                    .filter_map(|model| {
+                        Some(format!(
+                            "{}/{}",
+                            model["provider"].as_str()?,
+                            model["id"].as_str()?
+                        ))
+                    })
+                    .collect();
+                return Ok(Status {
+                    auth_methods_offered: false,
+                    models,
+                    usage: None,
+                });
+            }
+        }
+        let cwd = std::env::temp_dir();
+        if self.is_codex() {
+            rpc(
+                &mut input,
+                &mut output,
+                1,
+                "initialize",
+                json!({
+                    "clientInfo": {"name":"mini","version":env!("CARGO_PKG_VERSION")}
+                }),
+            )
+            .await?;
+            input
+                .write_all(b"{\"method\":\"initialized\"}\n")
+                .await
+                .map_err(|_| "The runtime stopped accepting input.")?;
+            let mut models = Vec::new();
+            let mut cursor = Value::Null;
+            loop {
+                let page = rpc(
+                    &mut input,
+                    &mut output,
+                    2,
+                    "model/list",
+                    json!({"cursor":cursor}),
+                )
+                .await?;
+                append_models(&mut models, &page["data"], "id");
+                cursor = page["nextCursor"].clone();
+                if cursor.is_null() {
+                    break;
+                }
+            }
+            let limits = tokio::time::timeout(
+                Duration::from_secs(3),
+                rpc(
+                    &mut input,
+                    &mut output,
+                    3,
+                    "account/rateLimits/read",
+                    Value::Null,
+                ),
+            )
+            .await
+            .ok()
+            .and_then(Result::ok);
+            let usage = limits.map(|limits| {
+                let snapshot = limits["rateLimitsByLimitId"]["codex"]
+                    .as_object()
+                    .or_else(|| limits["rateLimits"].as_object());
+                ["primary", "secondary"]
+                    .into_iter()
+                    .filter_map(|key| {
+                        let window = snapshot?.get(key)?;
+                        Some(Window {
+                            label: None,
+                            used_percent: window["usedPercent"].as_f64()?.clamp(0., 100.),
+                            duration_minutes: window["windowDurationMins"].as_u64(),
+                            resets_at: window["resetsAt"].as_u64(),
+                        })
+                    })
+                    .collect()
+            });
+            return Ok(Status {
+                auth_methods_offered: false,
+                models,
+                usage,
+            });
+        }
+
+        let initialized = rpc(
+            &mut input,
+            &mut output,
+            1,
+            "initialize",
+            json!({
+                "protocolVersion": 1, "clientCapabilities": {}
+            }),
+        )
+        .await?;
+        if initialized["protocolVersion"] != 1 {
+            return Err("The ACP agent did not negotiate protocol version 1.");
+        }
+        let auth_methods_offered = initialized["authMethods"]
+            .as_array()
+            .is_some_and(|methods| !methods.is_empty());
+        let session = rpc(
+            &mut input,
+            &mut output,
+            2,
+            "session/new",
+            json!({
+                "cwd": cwd, "mcpServers": []
+            }),
+        )
+        .await?;
+        let mut models = Vec::new();
+        append_models(
+            &mut models,
+            &session["models"]["availableModels"],
+            "modelId",
+        );
+        if let Some(options) = session["configOptions"].as_array() {
+            for option in options
+                .iter()
+                .filter(|option| option["category"] == "model")
+            {
+                append_models(&mut models, &option["options"], "value");
+                if let Some(groups) = option["options"].as_array() {
+                    for group in groups {
+                        append_models(&mut models, &group["options"], "value");
+                    }
+                }
+            }
+        }
+        models.sort_unstable();
+        models.dedup();
+        if models.is_empty() && session["sessionId"].is_string() {
+            models.push("default".into());
+        }
+        Ok(Status {
+            auth_methods_offered,
+            models,
+            usage: None,
+        })
+    }
+}
+
+fn append_models(models: &mut Vec<String>, values: &Value, key: &str) {
+    if let Some(values) = values.as_array() {
+        models.extend(
+            values
+                .iter()
+                .filter_map(|value| value[key].as_str())
+                .map(str::to_owned),
+        );
+    }
+}
+
+pub(crate) async fn rpc(
+    input: &mut tokio::process::ChildStdin,
+    output: &mut (impl AsyncBufRead + Unpin),
+    id: u64,
+    method: &str,
+    params: Value,
+) -> Result<Value, &'static str> {
+    let request = json!({"jsonrpc":"2.0","id":id,"method":method,"params":params});
+    input
+        .write_all(format!("{request}\n").as_bytes())
+        .await
+        .map_err(|_| "The runtime stopped accepting input.")?;
+    loop {
+        let mut line = String::new();
+        if output
+            .read_line(&mut line)
+            .await
+            .map_err(|_| "Could not read runtime output.")?
+            == 0
+        {
+            return Err("The runtime closed without a response.");
+        }
+        let message: Value =
+            serde_json::from_str(&line).map_err(|_| "The runtime sent invalid JSON.")?;
+        if message["id"] != id || message.get("method").is_some() {
+            continue;
+        }
+        if message["error"]["code"] == -32000 && method == "session/new" {
+            return Err("The agent could not open a session. Check its sign-in and configuration.");
+        }
+        return message.get("result").cloned().ok_or(
+            "The runtime rejected the request. Check its setup and protocol compatibility.",
+        );
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Status {
+    pub(crate) auth_methods_offered: bool,
+    pub(crate) models: Vec<String>,
+    pub(crate) usage: Option<Vec<Window>>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Window {
+    pub(crate) label: Option<String>,
+    pub(crate) used_percent: f64,
+    pub(crate) duration_minutes: Option<u64>,
+    pub(crate) resets_at: Option<u64>,
+}
+
+pub(crate) fn resolve_executable(command: &str) -> std::path::PathBuf {
+    use std::path::{Path, PathBuf};
+    let path = Path::new(command);
+    if path.components().count() != 1 {
+        return path.to_owned();
+    }
+    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|path| std::env::split_paths(&path).collect())
+        .unwrap_or_default();
+    if let Some(home) = std::env::home_dir() {
+        dirs.extend([
+            home.join(".local/bin"),
+            home.join(".opencode/bin"),
+            home.join(".cargo/bin"),
+        ]);
+    }
+    #[cfg(unix)]
+    dirs.extend([
+        PathBuf::from("/opt/homebrew/bin"),
+        PathBuf::from("/usr/local/bin"),
+    ]);
+    dirs.into_iter()
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join(command))
+        .find(|path| path.is_file())
+        .unwrap_or_else(|| path.to_owned())
+}
+
+pub(crate) fn parse_timestamp(raw: &Value) -> Option<u64> {
+    raw.as_u64().or_else(|| {
+        let time = time::OffsetDateTime::parse(
+            raw.as_str()?,
+            &time::format_description::well_known::Rfc3339,
+        )
+        .ok()?;
+        time.unix_timestamp().try_into().ok()
+    })
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn negotiates_acp_and_reports_offered_authentication() {
+        let registration = Registration {
+            name: "Example account".into(),
+            profile: None,
+            allow_turns: false,
+            command: "/bin/sh".into(),
+            args: vec!["-c".into(), r#"IFS= read -r request
+case "$request" in
+  *'"method":"initialize"'*) printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"authMethods":[{"id":"setup","name":"Setup"}]}}' ;;
+esac
+IFS= read -r request
+printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"test","models":{"availableModels":[{"modelId":"test-model"}]}}}' "#.into()],
+        };
+        let status = registration.check().await.unwrap();
+        assert!(status.auth_methods_offered);
+        assert_eq!(status.models, ["test-model"]);
+
+        let missing = Registration {
+            command: "/nonexistent/mini-acp-test".into(),
+            ..registration
+        };
+        assert!(missing
+            .check()
+            .await
+            .err()
+            .unwrap()
+            .contains("Could not start"));
+    }
+}

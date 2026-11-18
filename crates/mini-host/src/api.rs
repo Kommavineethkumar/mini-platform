@@ -122,12 +122,19 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/settings", get(get_core_settings).put(put_core_settings))
         .route("/settings/core", get(get_core_settings).put(put_core_settings))
         .route("/models/providers/discover", get(discover_providers))
+        .route("/models/providers/catalog", post(fetch_provider_catalog))
         .route("/models/providers/auto-connect", post(auto_connect_provider))
         .route("/portal/local", get(local_portal_status))
         .route("/portal/local/start", post(local_portal_start))
         .route("/portal/local/stop", post(local_portal_stop))
         .route("/models/providers", get(list_providers).post(upsert_provider))
         .route("/models/providers/{id}", get(get_provider).delete(delete_provider))
+        .route("/models/acp", get(list_acp_registrations).post(register_acp))
+        .route("/models/acp/{id}", delete(remove_acp_registration).patch(set_acp_turns))
+        .route("/models/acp/{id}/check", post(check_acp_registration))
+        .route("/models/acp/{id}/login", post(login_acp_registration))
+        .route("/models/acp/registry", get(list_acp_registry))
+        .route("/models/acp/registry/{id}", post(register_acp_from_registry))
         .route("/models/routing", get(get_routing).put(put_routing))
         .route("/vault/status", get(vault_status))
         .route("/vault/unlock", post(vault_unlock))
@@ -1704,6 +1711,16 @@ async fn discover_providers(State(s): State<S>, c: Caller) -> ApiResult<Json<Val
     ok(json!({ "runtimes": runtimes, "envKeys": crate::model_discovery::env_hints() }))
 }
 
+async fn fetch_provider_catalog(State(_): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let models = tokio::task::spawn_blocking(move || {
+        let kind = b["kind"].as_str().unwrap_or_default();
+        crate::model_discovery::fetch_models(kind, b["baseUrl"].as_str(), b["apiKey"].as_str())
+    }).await.map_err(|_| err(ErrorCode::Internal, "Model discovery failed."))?
+      .map_err(|message| err(ErrorCode::InvalidInput, message))?;
+    ok(json!(models))
+}
+
 async fn auto_connect_provider(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     let entry = if let Some(env_var) = b["envVar"].as_str() {
@@ -1816,6 +1833,147 @@ async fn delete_provider(State(s): State<S>, c: Caller, Path(id): Path<String>) 
     s.store.kv_set(MODEL_NS, "providers", &Value::Array(list))?;
     s.emit(Event::new("models.changed", json!({ "provider": id, "deleted": true })));
     ok(json!({}))
+}
+
+pub(crate) const ACP_NS: &str = "core:acp";
+
+fn acp_public(id: &str, row: &Value) -> Value {
+    let can_sign_in = serde_json::from_value::<crate::acp_registration::Registration>(row.clone())
+        .is_ok_and(|registration| acp_login(&registration).is_some());
+    json!({
+        "id": id, "name": row["name"], "allowTurns": row["allowTurns"] == true, "canSignIn": can_sign_in,
+        "status": row["status"], "history": row.get("history").cloned().unwrap_or_else(|| json!([])),
+    })
+}
+
+pub(crate) fn update_acp(
+    s: &S, id: &str, mut update: impl FnMut(&mut Value),
+) -> mini_contract::MiniResult<Value> {
+    for _ in 0..8 {
+        let current = s.store.kv_get(ACP_NS, id)?.ok_or_else(|| mini_contract::MiniError::not_found("No such agent registration."))?;
+        let mut next = current.clone();
+        update(&mut next);
+        if s.store.kv_compare_exchange(ACP_NS, id, Some(&current), Some(&next))? {
+            return Ok(next);
+        }
+    }
+    Err(mini_contract::MiniError::new(ErrorCode::Conflict, "This account changed during the operation. Try again."))
+}
+
+pub(crate) fn append_acp_usage(row: &mut Value, sample: Value) {
+    let mut history = row["history"].as_array().cloned().unwrap_or_default();
+    history.push(sample);
+    if history.len() > 30 {
+        history.drain(..history.len() - 30);
+    }
+    row["history"] = json!(history);
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AcpTurnPreference { allow_turns: bool }
+
+async fn set_acp_turns(
+    State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(preference): JsonBody<AcpTurnPreference>,
+) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let row = update_acp(&s, &id, |row| row["allowTurns"] = json!(preference.allow_turns))?;
+    s.emit(Event::new("models.changed", json!({"provider":id})));
+    ok(acp_public(&id, &row))
+}
+
+async fn list_acp_registrations(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let mut rows = Vec::new();
+    for id in s.store.kv_list(ACP_NS, "acp_")? {
+        if let Some(row) = s.store.kv_get(ACP_NS, &id)? {
+            rows.push(acp_public(&id, &row));
+        }
+    }
+    ok(json!(rows))
+}
+
+async fn register_acp(
+    State(s): State<S>, c: Caller, JsonBody(registration): JsonBody<crate::acp_registration::Registration>,
+) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    save_acp_registration(&s, registration)
+}
+
+async fn list_acp_registry(c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(crate::acp_registry::list().await?)
+}
+
+async fn register_acp_from_registry(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    save_acp_registration(&s, crate::acp_registry::resolve(&id).await?)
+}
+
+fn save_acp_registration(s: &S, registration: crate::acp_registration::Registration) -> ApiResult<Json<Value>> {
+    registration.validate().map_err(|message| err(ErrorCode::InvalidInput, message))?;
+    let id = new_id("acp");
+    let mut row = to_value(&registration);
+    row["allowTurns"] = json!(false);
+    s.store.kv_set(ACP_NS, &id, &row)?;
+    ok(acp_public(&id, &row))
+}
+
+async fn remove_acp_registration(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    if !s.store.kv_delete(ACP_NS, &id)? {
+        return Err(err(ErrorCode::NotFound, "No such ACP registration."));
+    }
+    s.emit(Event::new("models.changed", json!({ "provider": id, "deleted": true })));
+    ok(json!({}))
+}
+
+fn acp_login(registration: &crate::acp_registration::Registration) -> Option<crate::provider_login::LoginDescriptor<'_>> {
+    let profile = registration.profile.as_ref().map(|(key, value)| (key.as_str(), value.as_str()));
+    crate::provider_login::for_registration(&registration.command, &registration.args, profile)
+}
+
+async fn login_acp_registration(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    const TERMINAL: &str = "dev.mini.terminal";
+    if s.pty.is_none() || !s.caps.contains_key("host.pty") || apps::find_app(&s, TERMINAL)?.is_none() {
+        return Err(err(ErrorCode::UnsupportedRole, "Sign-in requires Mini Terminal on the runtime host."));
+    }
+    let row = s.store.kv_get(ACP_NS, &id)?.ok_or_else(|| err(ErrorCode::NotFound, "No such agent registration."))?;
+    let registration: crate::acp_registration::Registration = serde_json::from_value(row)
+        .map_err(|_| err(ErrorCode::Internal, "Invalid stored agent registration."))?;
+    registration.validate().map_err(|message| err(ErrorCode::InvalidInput, message))?;
+    let login = acp_login(&registration)
+        .ok_or_else(|| err(ErrorCode::InvalidInput, "This registration uses a custom command. Sign in with its runtime on the host."))?;
+    let opts = mini_caps::pty::SpawnOptions {
+        cwd: std::env::temp_dir(),
+        shell: Some(crate::acp_registration::resolve_executable(login.command).to_string_lossy().into_owned()),
+        args: Some(login.args.iter().map(|arg| (*arg).to_owned()).chain(registration.profile_args()).collect()),
+        cols: 100, rows: 30,
+        env: registration.profile_environment(),
+        owner: Some(TERMINAL.into()),
+    };
+    let session = mini_caps::pty::PtyManager::global().spawn(opts, env::host_env(&s))?;
+    ok(json!({"sessionId":session["id"],"instruction":login.instruction}))
+}
+
+async fn check_acp_registration(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let row = s.store.kv_get(ACP_NS, &id)?.ok_or_else(|| err(ErrorCode::NotFound, "No such ACP registration."))?;
+    let registration: crate::acp_registration::Registration = serde_json::from_value(row)
+        .map_err(|_| err(ErrorCode::Internal, "Invalid stored ACP registration."))?;
+    let status = registration.check().await.map_err(|message| err(ErrorCode::InvalidInput, message))?;
+    let mut status = to_value(&status);
+    let at = mini_contract::now_ms();
+    status["checkedAt"] = json!(at);
+    update_acp(&s, &id, |row| {
+        row["status"] = status.clone();
+        if status["usage"].as_array().is_some_and(|windows| !windows.is_empty()) {
+            append_acp_usage(row, json!({"at":at,"kind":"quota","windows":status["usage"]}));
+        }
+    })?;
+    s.emit(Event::new("models.changed", json!({"provider":id})));
+    ok(status)
 }
 
 async fn get_routing(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {

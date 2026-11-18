@@ -37,7 +37,7 @@ pub fn check_provider(policy: &Value, kind: &str, has_key: bool) -> MiniResult<(
 /// [`check_provider`] for a configured provider. A **gateway** provider is the organization's own: it is not "your own API key",
 /// so `models.allowOwnKeys: false` lets it through (and still refuses a personal key). The provider-kind list applies to both.
 pub fn check_provider_for(policy: &Value, p: &Provider) -> MiniResult<()> {
-    check_provider(policy, p.kind.as_str(), p.api_key_item.is_some() && !p.gateway)
+    check_provider(policy, p.kind.as_str(), (p.api_key_item.is_some() || p.kind == super::Kind::LocalAgent) && !p.gateway)
 }
 
 /// May `model` be used through `p`? [`check_provider_for`], plus the models the org's gateway offers (`gatewayAllowedModels`,

@@ -66,6 +66,7 @@ pub enum Kind {
     OpenAi,
     Ollama,
     OpenAiCompatible,
+    LocalAgent,
 }
 
 impl Kind {
@@ -75,6 +76,7 @@ impl Kind {
             "openai" => Kind::OpenAi,
             "ollama" => Kind::Ollama,
             "openai_compatible" => Kind::OpenAiCompatible,
+            "local_agent" => Kind::LocalAgent,
             _ => return None,
         })
     }
@@ -84,6 +86,7 @@ impl Kind {
             Kind::OpenAi => "openai",
             Kind::Ollama => "ollama",
             Kind::OpenAiCompatible => "openai_compatible",
+            Kind::LocalAgent => "local_agent",
         }
     }
 }
@@ -91,6 +94,7 @@ impl Kind {
 #[derive(Debug, Clone)]
 pub struct Provider {
     pub id: String,
+    pub name: Option<String>,
     pub kind: Kind,
     pub base_url: Option<String>,
     pub api_key_item: Option<String>,
@@ -132,6 +136,7 @@ pub fn parse_providers(v: Option<Value>) -> MiniResult<Vec<Provider>> {
         })?;
         out.push(Provider {
             id,
+            name: p["name"].as_str().map(str::to_owned),
             kind,
             base_url: p["baseUrl"]
                 .as_str()
@@ -184,6 +189,7 @@ fn route_of(v: &Value) -> Option<(Option<String>, Option<String>)> {
 /// on, the gateway providers the host lists in the org policy (`gatewayProviders`, each marked `gateway: true`).
 pub fn active_providers(own: Option<Value>, org: &Value) -> MiniResult<Vec<Provider>> {
     let mut list = parse_providers(own)?;
+    list.retain(|p| p.kind != Kind::LocalAgent);
     // The person's own rows can never pose as an org gateway provider (no gateway flag, key-field override or extra headers).
     for p in &mut list {
         p.gateway = false;
@@ -192,6 +198,7 @@ pub fn active_providers(own: Option<Value>, org: &Value) -> MiniResult<Vec<Provi
     }
     if let Some(g) = org["gatewayProviders"].as_array().filter(|g| !g.is_empty()) {
         let mut gw = parse_providers(Some(Value::Array(g.clone())))?;
+        gw.retain(|p| p.kind != Kind::LocalAgent);
         gw.iter_mut().for_each(|p| p.gateway = true);
         list.retain(|p| !gw.iter().any(|g| g.id == p.id));
         list.extend(gw);
@@ -298,6 +305,7 @@ fn plan_for(p: &Provider, model: &str, req: &Request, env: &dyn HostEnv) -> Mini
     let mut push = |k: &str, v: String| headers.push((k.to_string(), v));
     let mut fallbacks: Vec<Value> = Vec::new();
     let (url, body) = match p.kind {
+        Kind::LocalAgent => return Err(MiniError::internal("Local agents do not support HTTP completion.")),
         Kind::Anthropic => {
             // A portal gateway takes the account token as a bearer credential; Anthropic itself takes `x-api-key`.
             if p.gateway {
@@ -432,6 +440,7 @@ fn stream_body(resp: &mut ureq::http::Response<ureq::Body>, kind: Kind, tx: &mps
         Kind::Anthropic => P::A(Default::default(), Default::default()),
         Kind::OpenAi | Kind::OpenAiCompatible => P::O(Default::default(), Default::default()),
         Kind::Ollama => P::L(Default::default(), Default::default()),
+        Kind::LocalAgent => return StreamEnd::Done,
     };
     let mut emitted = false;
     // Returns None to go on, Some(end) to stop.
@@ -658,6 +667,23 @@ pub fn collect(chunks: Vec<Value>) -> MiniResult<Value> {
     Ok(out)
 }
 
+fn local_agent_prompt(request: &Request) -> MiniResult<String> {
+    let mut messages = Vec::new();
+    if let Some(system) = &request.system {
+        messages.push(json!({"role": "system", "content": system}));
+    }
+    for message in &request.messages {
+        for block in &message.blocks {
+            match block {
+                Block::Text(text) => messages.push(json!({"role":message.role,"content":text})),
+                Block::Thinking { .. } | Block::RedactedThinking { .. } => {}
+                _ => return Err(MiniError::invalid("Local agent models require a text-only conversation.")),
+            }
+        }
+    }
+    Ok(format!("Respond to the final message in this conversation. Return the answer as text.\n{}", json!(messages)))
+}
+
 impl Capability for ModelCap {
     fn id(&self) -> &'static str {
         "model"
@@ -679,7 +705,10 @@ impl Capability for ModelCap {
         Box::pin(async move {
             // The organization's policy (and, in an org with a portal gateway, its gateway providers) applies to every op.
             let org = call.env.org_policy(&call.context);
-            let providers = active_providers(call.env.kv_get(KV_NS, "providers")?, &org)?;
+            let mut providers = active_providers(call.env.kv_get(KV_NS, "providers")?, &org)?;
+            if call.context.is_local() && call.op != "transcribe" {
+                providers.extend(parse_providers(Some(json!(call.env.local_model_providers()?)))?);
+            }
             let routing = call.env.kv_get(KV_NS, "routing")?;
             match call.op.as_str() {
                 "models" => {
@@ -697,6 +726,11 @@ impl Capability for ModelCap {
                                     "default": default.as_ref().map(|(dp, dm)| dp == &p.id && dm == m).unwrap_or(false),
                                     "contextWindow": p.window_of(m),
                                 });
+                                if let Some(name) = &p.name {
+                                    if p.kind == Kind::LocalAgent {
+                                        row["name"] = json!(format!("{m} · {name}"));
+                                    }
+                                }
                                 if p.gateway {
                                     row["gateway"] = json!(true); // the organization's gateway, not a key of the person's
                                 }
@@ -724,12 +758,24 @@ impl Capability for ModelCap {
                         }
                         _ => None,
                     };
+                    let streaming = call.args.get("stream").and_then(Value::as_bool).unwrap_or(true);
+                    if provider.kind == Kind::LocalAgent {
+                        if policy::run_limit(&org) > 0 {
+                            return Err(MiniError::new(ErrorCode::DeniedByRule, "This runtime cannot enforce the configured token limit."));
+                        }
+                        if !provider.models.contains(&model) {
+                            return Err(MiniError::invalid("Refresh this account's catalog and select one of its models."));
+                        }
+                        let prompt = local_agent_prompt(&req)?;
+                        let result = call.env.local_model_complete(provider.id.clone(), model, prompt).await?;
+                        if streaming {
+                            return Ok(result);
+                        }
+                        use futures_util::StreamExt;
+                        let CapOutput::Stream(stream) = result else { return Ok(result) };
+                        return json(collect(stream.collect().await)?);
+                    }
                     let plan = plan_for(provider, &model, &req, call.env.as_ref())?;
-                    let streaming = call
-                        .args
-                        .get("stream")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(true);
 
                     let (tx, rx) = mpsc::channel::<Value>(64);
                     let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();

@@ -344,6 +344,7 @@ export class Controller {
       this.set({ slots: { limit: this.slots.limit, running: this.slots.running, queued: this.slots.queued } });
       void this.publishQueued();
     });
+    mini.on("models.changed", () => { void this.loadModels(); });
     mini.on("settings", (v) => {
       // A higher limit starts runs that were waiting; a new default mode only applies to the next chat.
       this.slots.pump();
