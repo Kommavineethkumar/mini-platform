@@ -8,13 +8,18 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { InstalledApp, WidgetInfo, WidgetState } from "@mini/types";
 import { api, bootstrap } from "../../api/client";
-import { apps, boot } from "../../state/store";
+import { apps, boot, eventTaps, winW } from "../../state/store";
 import { orgAudience, presenting, widgetsWhenLocked } from "../../state/audience";
 import { protection } from "../../state/lock";
-import { topbarWidgets, widgetStates, sidebarWidgets, wireWidgets } from "../../state/widgets";
+import { topbarWidgets, widgetStates, sidebarWidgets, UNOBSERVED_WIDGETS_MAX, wireWidgets } from "../../state/widgets";
 import { instanceKey } from "../../state/widgetsModel";
 import { TopbarWidgets } from "../../frame/TopbarWidgets";
+import { TopBand } from "../../frame/TopBand";
+import { takeover } from "../../frame/voice/hostState";
+import { attachStage, enterSkin, enterStrip } from "../../state/stageMode";
 import { WidgetsPage } from "../widgets";
+
+vi.mock("../../frame/voice/IslandHost", () => ({ IslandHost: () => null }));
 
 const chart = { kind: "chart", title: "System use", subtitle: "Mini: 12% CPU · 640 MB memory", series: [{ name: "CPU", points: [[1, 2], [2, 3]] }], glance: { text: "CPU 12%", icon: "cpu" } };
 const def = (id: string, title: string, o: Record<string, unknown> = {}) => ({ id, title, action: `${id}.read`, sizes: ["m"], defaultSize: "m", refreshSec: 30, ...o });
@@ -62,7 +67,7 @@ const st = (o: Partial<WidgetState> = {}): WidgetState => ({ key: "k", appId: SY
 const mountBar = async (list = [{ id: "t1", app: SYS.id, widget: "summary" }], state: WidgetState = st()) => {
   topbarWidgets.value = list;
   widgetStates.value = { [instanceKey(SYS.id, "summary")]: state };
-  await act(async () => { render(h(TopbarWidgets, {}), root); });
+  await act(async () => { render(h(TopbarWidgets, { visible: true }), root); });
   await settle();
 };
 const chips = () => Array.from(root.querySelectorAll<HTMLButtonElement>("button[data-tbwg]"));
@@ -133,7 +138,7 @@ describe("the top bar widget chips", () => {
       [instanceKey(SYS.id, "summary")]: st(),
       [instanceKey(NOTES.id, "recent")]: st({ appId: NOTES.id, widget: "recent", data: { kind: "list", title: "Recent notes", items: [{ title: "Secret plan" }], glance: { text: "3 notes" } } as never }),
     };
-    await act(async () => { render(h(TopbarWidgets, {}), root); });
+    await act(async () => { render(h(TopbarWidgets, { visible: true }), root); });
     await settle();
     expect(chips().map((c) => c.tabIndex)).toEqual([0, -1]);
     expect(root.textContent).not.toContain("Secret plan");
@@ -157,6 +162,79 @@ describe("the top bar widget chips", () => {
 });
 
 describe("wiring", () => {
+  it("bounds retained states and host interest through repeated mount, input change and remove cycles", async () => {
+    const interest = new Map<string, unknown[]>();
+    vi.mocked(api.widgetWatch).mockImplementation(async (holder, list) => {
+      if (list.length) interest.set(holder, list); else interest.delete(holder);
+      return { watching: list.length };
+    });
+    vi.mocked(api.widgetRead).mockImplementation(async (app, widget, input) => st({ key: instanceKey(app, widget, input) }));
+    for (let cycle = 0; cycle < 70; cycle++) {
+      topbarWidgets.value = [{ id: "cycle", app: SYS.id, widget: "summary", input: { cycle, variant: 0 } }];
+      await act(async () => { render(h(TopbarWidgets, { visible: true }), root); });
+      await act(async () => { topbarWidgets.value = [{ id: "cycle", app: SYS.id, widget: "summary", input: { cycle, variant: 1 } }]; });
+      expect(interest.size).toBe(1);
+      expect(interest.get("topbar")).toEqual([{ app: SYS.id, widget: "summary", input: { cycle, variant: 1 } }]);
+      await act(async () => { topbarWidgets.value = []; });
+      await act(async () => { render(null, root); });
+      expect(interest.size).toBe(0);
+      expect(Object.keys(widgetStates.value).length).toBeLessThanOrEqual(UNOBSERVED_WIDGETS_MAX);
+    }
+    expect(Object.keys(widgetStates.value)).toHaveLength(UNOBSERVED_WIDGETS_MAX);
+    expect(api.widgetRead).toHaveBeenCalledTimes(140);
+    vi.mocked(api.widgetRead).mockClear();
+    for (const tap of eventTaps) tap({ type: "widget.changed", at: 1, appId: SYS.id, widget: "summary", key: "old" });
+    for (const tap of eventTaps) tap({ type: "apps.changed", at: 1 });
+    await settle();
+    expect(api.widgetRead).not.toHaveBeenCalled();
+    expect(interest.size).toBe(0);
+  });
+
+  it.each(["hidden window", "locked", "launcher strip", "view skin", "sidebar skin", "voice takeover"])(
+    "releases interest and makes no widget reads while %s, then reads once on return", async (reason) => {
+      vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+      vi.spyOn(api, "relay").mockImplementation(() => new Promise(() => {}));
+      vi.mocked(api.widgetRead).mockResolvedValue(st());
+      winW.value = 1400; takeover.value = "rest"; attachStage();
+      topbarWidgets.value = [{ id: "t1", app: SYS.id, widget: "summary" }];
+      const inactive = async (on: boolean) => {
+        await act(async () => {
+          if (reason === "hidden window") {
+            vi.spyOn(document, "visibilityState", "get").mockReturnValue(on ? "hidden" : "visible");
+            document.dispatchEvent(new Event("visibilitychange"));
+          } else if (reason === "locked") protection.value = on ? { state: "locked" } as never : null;
+          else if (reason === "voice takeover") takeover.value = on ? "bar" : "rest";
+          else if (!on) attachStage();
+          else if (reason === "launcher strip") enterStrip();
+          else enterSkin(reason === "view skin" ? { kind: "view", id: "test" } : { kind: "sidebar" });
+        });
+        await settle();
+      };
+      try {
+        await inactive(true);
+        await act(async () => { render(h(TopBand, {}), root); });
+        await settle();
+        expect(api.widgetRead).not.toHaveBeenCalled();
+        expect(api.widgetWatch).not.toHaveBeenCalledWith("topbar", expect.arrayContaining([expect.anything()]));
+        for (let cycle = 0; cycle < 3; cycle++) {
+          await inactive(false);
+          expect(api.widgetRead).toHaveBeenCalledTimes(cycle + 1);
+          expect(chips()).toHaveLength(1);
+          await inactive(true);
+          expect(chips()).toHaveLength(0);
+          expect(api.widgetWatch).toHaveBeenLastCalledWith("topbar", []);
+          for (const tap of eventTaps) tap({ type: "widget.changed", at: 1, appId: SYS.id, widget: "summary", key: "k" });
+          for (const tap of eventTaps) tap({ type: "apps.changed", at: 1 });
+          await settle();
+          expect(api.widgetRead).toHaveBeenCalledTimes(cycle + 1);
+        }
+      } finally {
+        act(() => { render(null, root); });
+        takeover.value = "rest"; attachStage();
+      }
+    },
+  );
+
   it("reads the widget lists from the settings once, not in a loop, when both lists are empty", async () => {
     let n = 0; // a loop would never end: after 40 reads the settings fail, which ends it, and the count says so
     const settings = vi.spyOn(api, "coreSettings").mockImplementation((async () => { if (++n > 40) throw new Error("stop"); return {}; }) as never);

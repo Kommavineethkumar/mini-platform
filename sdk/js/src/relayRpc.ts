@@ -53,7 +53,10 @@ export class RelayRpc {
     try {
       // Serialize the body as fetch does, including toJSON's root key and omitted undefined fields.
       const json = body === undefined ? undefined : JSON.stringify(body);
-      if (body === undefined || json !== undefined) wire = JSON.stringify({ id, method, path, ...(json === undefined ? {} : { body: JSON.parse(json) }), ...(this.instance ? { instance: this.instance } : {}) });
+      if (body === undefined || json !== undefined) {
+        const envelope = JSON.stringify({ id, method, path, ...(this.instance ? { instance: this.instance } : {}) });
+        wire = json === undefined ? envelope : `${envelope.slice(0, -1)},"body":${json}}`;
+      }
     } catch { return http(); }
     if (wire === undefined || new TextEncoder().encode(wire).byteLength > state.maxBody) return http();
     // A user-supplied toJSON can abort, renew a token, or make another request.

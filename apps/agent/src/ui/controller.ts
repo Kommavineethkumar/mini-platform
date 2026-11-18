@@ -796,18 +796,22 @@ export class Controller {
     this.botEdits.delete(id);
     // Made elsewhere since the list was read (a bot from Portal, Recipes or another app's `agent.bot.create.v1`).
     if (!this.state.convs.some((c) => c.id === id)) await this.refreshList();
-    const runIds = conv.items.filter((i) => i.kind === "run").map((i) => (i as { runId: string }).runId);
-    const runs = { ...this.state.runs };
-    const live = this.state.sessions[id]?.runId;
-    await Promise.all(runIds.map(async (r) => {
-      if (live === r && runs[r]) return; // the running run streams in through events
-      const run = await this.store.getRun(r);
-      if (run) {
-        for (const task of run.bgTasks ?? []) if (task.state === "running") await refreshBg(this.platform, task).catch(() => undefined);
-        if (run.bgTasks?.length) await this.store.saveRun(run);
-        runs[r] = run;
-      }
-    }));
+    const runIds = conv.items.filter((i) => i.kind === "run").map((i) => i.runId);
+    // Compare identities at publication so events during any awaited read win over storage.
+    const before = this.state.runs;
+    const loaded: Record<string, Run> = {};
+    for (let i = 0; i < runIds.length; i += 8) {
+      if (seq !== this.navSeq) return false;
+      await Promise.all(runIds.slice(i, i + 8).map(async (r) => {
+        if (this.state.sessions[id]?.runId === r && this.state.runs[r]) return;
+        const run = await this.store.getRun(r);
+        if (run) {
+          for (const task of run.bgTasks ?? []) if (task.state === "running") await refreshBg(this.platform, task).catch(() => undefined);
+          if (run.bgTasks?.length) await this.store.saveRun(run);
+          loaded[r] = run;
+        }
+      }));
+    }
     const gen = this.failedSendGen;
     const outbox = await this.platform.store.get<Queued[]>(K.outbox(id));
     if (Array.isArray(outbox) && outbox.some((q) => q?.transfer)) void this.settleTransfers(id);
@@ -815,6 +819,16 @@ export class Controller {
     // Its unsent chips kept from before a reload (or a view that closed) come back with it.
     await this.adoptChatUnsent(id);
     if (seq !== this.navSeq) return false;
+    const activeChats = new Set(Object.entries(this.state.sessions).filter(([, session]) => session.running).map(([chat]) => chat));
+    const runs: Record<string, Run> = {};
+    for (const [runId, run] of Object.entries(this.state.runs)) {
+      if (run.conversationId === id || run.rootConversationId === id || activeChats.has(run.conversationId) ||
+          (run.rootConversationId && activeChats.has(run.rootConversationId)) || run.status === "running" ||
+          run.status === "waiting" || runId === this.state.playgroundRunId || run !== before[runId]) runs[runId] = run;
+    }
+    for (const [runId, run] of Object.entries(loaded)) {
+      if (this.state.runs[runId] === before[runId] && !(this.state.sessions[id]?.runId === runId && this.state.runs[runId])) runs[runId] = run;
+    }
     const sameBot = this.state.conv?.id === id;
     // Reopened while on screen: an unsent message shown for it after this read began is newer than this read.
     const fresh = !sameBot || gen === this.failedSendGen;

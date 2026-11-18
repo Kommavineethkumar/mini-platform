@@ -420,6 +420,7 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
   let poll: ReturnType<typeof setTimeout> | undefined;
   let backoff = minBackoff;
   let stopped = false;
+  const visible = () => env.document?.visibilityState !== "hidden";
 
   const authed = async (method: string, path: string, body?: unknown): Promise<unknown> => {
     if (!saved) throw new HttpError(401, "This phone is not paired yet.", "unauthorized");
@@ -470,11 +471,18 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
   }
 
   function pollState() {
-    if (stopped || !saved || !listener || poll !== undefined) return;
+    if (stopped || !saved || !listener || !visible() || poll !== undefined) return;
+    // EventSource hides keepalive comments, so reconcile even a quiet open stream.
     poll = setTimeout(() => {
       poll = undefined;
       void resync().then((ok) => { if (ok) pollState(); });
-    }, 3000 + Math.random() * 1000);
+    }, es?.readyState === 1 ? 30_000 : 3000 + Math.random() * 1000);
+  }
+
+  function restartPoll() {
+    if (poll !== undefined) clearTimeout(poll);
+    poll = undefined;
+    pollState();
   }
 
   async function resync(): Promise<boolean> {
@@ -487,38 +495,45 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
       publish(isObj(s) && isObj(s.snapshot) ? s.snapshot : s);
       return true;
     } catch (e) {
+      if (stopped || !saved || saved !== client) return false;
       if (e instanceof HttpError && (e.status === 401 || e.status === 403 || e.status === 404 || e.status === 410)) { unpaired(e.message); return false; }
-      listener?.state("reconnecting", errMessage(e));
+      if (version === dataVersion) {
+        if (es) streamError(es);
+        listener?.state("reconnecting", errMessage(e));
+      }
       return true;
     }
   }
 
   function connect() {
     closeStream();
-    if (stopped || !saved || !listener) return;
+    if (stopped || !saved || !listener || !visible()) return;
     const ES = env.EventSource;
-    pollState(); // Also detects a quiet or stalled SSE connection.
+    pollState();
     if (!ES) { void resync(); return; }
     const url = `${base}/events?token=${encodeURIComponent(saved.clientToken)}`;
     const src = new ES(url);
     es = src;
-    src.onopen = () => { if (es !== src) return; backoff = minBackoff; void resync(); };
+    src.onopen = () => { if (es !== src) return; backoff = minBackoff; restartPoll(); void resync(); };
     src.addEventListener("snapshot", (e) => { if (es === src) onData(e.data); });
     src.addEventListener("command", e=>{if(es!==src)return;try{const value:unknown=JSON.parse(e.data);if(isObj(value)&&typeof value.lifecycle==="string")listener?.command?.(value.lifecycle);}catch{/* Ignore malformed events. */}});
     src.addEventListener("revoked", () => { if (es === src) unpaired("This phone was disconnected from Mini."); });
     src.onmessage = (e) => { if (es === src) onData(e.data); };
-    src.onerror = () => {
-      if (es !== src) return;
-      src.close();
-      es = null;
-      listener?.state("reconnecting");
-      const wait = backoff * (0.8 + Math.random() * 0.4);
-      backoff = Math.min(maxBackoff, backoff * 2);
-      retry = setTimeout(() => {
-        retry = undefined;
-        void resync().then((ok) => { if (ok) connect(); });
-      }, wait);
-    };
+    src.onerror = () => streamError(src);
+  }
+
+  function streamError(src: EventSourceLike) {
+    if (es !== src) return;
+    src.close();
+    es = null;
+    restartPoll();
+    listener?.state("reconnecting");
+    const wait = backoff * (0.8 + Math.random() * 0.4);
+    backoff = Math.min(maxBackoff, backoff * 2);
+    retry = setTimeout(() => {
+      retry = undefined;
+      void resync().then((ok) => { if (ok) connect(); });
+    }, wait);
   }
 
   async function begin() {
@@ -530,7 +545,19 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
       return;
     }
     if (!saved) { l.state("unpaired"); return; }
+    if (!visible()) return;
     if (await resync()) connect();
+  }
+
+  function onVisibilityChange() {
+    if (!visible()) {
+      dataVersion++;
+      closeStream();
+    } else if (saved && listener && !stopped) {
+      listener.state("reconnecting");
+      void resync();
+      connect();
+    }
   }
 
   async function exchange(code: string) {
@@ -560,8 +587,9 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
       listener = l;
       stopped = false;
       l.state("connecting");
+      env.document?.addEventListener("visibilitychange", onVisibilityChange);
       void begin();
-      return () => { stopped = true; listener = null; closeStream(); };
+      return () => { stopped = true; dataVersion++; listener = null; env.document?.removeEventListener("visibilitychange", onVisibilityChange); closeStream(); };
     },
     async refresh() { if (saved) await resync(); },
     async pair(code) {

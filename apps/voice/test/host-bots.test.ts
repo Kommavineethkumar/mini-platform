@@ -25,3 +25,14 @@ it("discovers only active bot conversations", async () => {
   expect(await host.platform.bots!()).toEqual([{ id: "active", title: "Scout" }]);
   expect(invoke).toHaveBeenCalledWith("agent.conversations.list.v1", { limit: 100 });
 });
+
+it("does not ask a missing Agent for bots (the host would answer 404)", async () => {
+  const invoke = vi.fn();
+  const list = vi.fn().mockResolvedValue([{ id: "voice.speak.v1" }]);
+  const host = createHost({ invoke, actions: { list } } as unknown as Mini, () => DEFAULTS);
+  await expect(host.platform.bots!()).rejects.toThrow("not installed");
+  expect(invoke).not.toHaveBeenCalled();
+  list.mockResolvedValue([{ id: "agent.ask.v1" }]); // installed later: the next look finds it
+  invoke.mockResolvedValue({ status: "ok", output: { conversations: [{ id: "a", title: "Scout", bot: true }] } });
+  expect(await host.platform.bots!()).toEqual([{ id: "a", title: "Scout" }]);
+});

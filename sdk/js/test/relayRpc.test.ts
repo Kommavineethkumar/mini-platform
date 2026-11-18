@@ -210,7 +210,10 @@ describe("RelayRpc dispatch", () => {
 
   it("preserves JSON serialization semantics", async () => {
     const { send, socket } = await ready();
+    const parse = vi.spyOn(JSON, "parse");
     const p = send("POST", { absent: undefined, toJSON(key: string) { return { key, value: 1 }; } });
+    expect(parse).not.toHaveBeenCalled();
+    parse.mockRestore();
     expect(socket.frame().body).toEqual({ key: "", value: 1 });
     socket.reply(0, 204, null); expect(await (await p).text()).toBe("");
   });

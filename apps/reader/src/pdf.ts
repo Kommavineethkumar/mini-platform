@@ -1,13 +1,14 @@
-// The pdf.js seam. Everything that touches the vendored build goes through here, so the rest of the app (and its tests)
-// deal in small typed shapes, and a pdf.js upgrade changes one file.
+// The pdf.js seam. Everything that touches the vendored build goes through here (and its lazy half, `pdf-engine.ts`), so the
+// rest of the app (and its tests) deal in small typed shapes, and a pdf.js upgrade changes these two files.
 //
 // Sandbox note: an app frame is an opaque-origin document (CSP `sandbox`), so `new Worker("<package url>")` is refused as
 // cross-origin, and (found by tools/e2e/reader.e2e.mjs) a *module* worker from a `blob:null/...` URL fails to load too, while
 // pdf.js, handed a `workerPort`, never falls back and would hang on "Opening...". So the worker bundle is turned into a classic
 // script (`workerScript`) and started from a `blob:` URL (the CSP allows `blob:`). If the worker cannot start, the very same
 // script runs on the main thread (pdf.js's "fake worker"), slower on huge files but the PDF still opens.
-import * as pdfjsModule from "../vendor/pdfjs/pdf.min.mjs";
-import workerSource from "../vendor/pdfjs/pdf.worker.min.mjs?raw";
+//
+// Load note: the vendored build is ~1.6 MB, so it is imported lazily (`pdf-engine.ts`, one `import()` below) on the first
+// `startPdf()`/`openPdf()` and never at startup. Only types and small helpers are in the startup bundle.
 import { MIB, type RangeSource } from "./ranged";
 
 export interface PdfViewport { width: number; height: number; scale: number }
@@ -46,13 +47,13 @@ export interface PdfJs {
   version: string;
 }
 
-const pdfjs = pdfjsModule as unknown as PdfJs;
-export const pdfjsVersion = pdfjs.version;
-export const TextLayer = pdfjs.TextLayer;
+let engine: Promise<typeof import("./pdf-engine")> | null = null;
+/** The pdf.js engine (`pdf-engine.ts`: `pdfjs`, `TextLayer`, `SourceTransport`, `pdfjsVersion`), fetched once. A failed fetch is not remembered, so the next open retries. */
+export const loadPdfEngine = () => (engine ??= import("./pdf-engine").catch((e) => { engine = null; throw e; }));
 
 /** The bundled worker (an ES module) as a classic script: no `export`, strict, in a function scope, and it publishes
  *  `globalThis.pdfjsWorker` so the same text works as a Worker and, on the main thread, as pdf.js's fake worker. */
-export function workerScript(source: string = workerSource): string {
+export function workerScript(source: string): string {
   const m = /export\s*\{\s*([\w$]+)\s+as\s+WorkerMessageHandler\s*\}\s*;?\s*$/.exec(source);
   if (!m) throw new Error("The bundled pdf.js worker no longer ends with `export { x as WorkerMessageHandler }`; update workerScript().");
   return `(function(){"use strict";${source.slice(0, m.index)}\n;globalThis.pdfjsWorker={WorkerMessageHandler:${m[1]}};})();\n`;
@@ -64,34 +65,36 @@ let portFailed: Promise<never> | null = null;
 let mainThread = false;
 let started: Promise<void> | null = null;
 
-const scriptUrl = () => (url ??= URL.createObjectURL(new Blob([workerScript()], { type: "text/javascript" })));
+const scriptUrl = (workerSource: string) => (url ??= URL.createObjectURL(new Blob([workerScript(workerSource)], { type: "text/javascript" })));
 
 /** Run the worker script in this page: pdf.js then finds `globalThis.pdfjsWorker` and parses on the main thread. */
-function runOnMainThread(): Promise<void> {
+async function runOnMainThread(): Promise<void> {
+  const { pdfjs, workerSource } = await loadPdfEngine();
   mainThread = true;
   pdfjs.GlobalWorkerOptions.workerPort = null;
   port?.terminate(); port = null; portFailed = null;
   return new Promise<void>((resolve, reject) => {
     const el = document.createElement("script");
-    el.src = scriptUrl();
+    el.src = scriptUrl(workerSource);
     el.onload = () => resolve();
     el.onerror = () => reject(new Error("The PDF engine could not start in this window."));
     document.head.append(el);
   });
 }
 
-/** Start the parser once. Safe to call repeatedly. */
+/** Start the parser once (this is what fetches pdf.js). Safe to call repeatedly; a start that failed is retried by the next call. */
 export function startPdf(): Promise<void> {
   started ??= (async () => {
+    const { pdfjs, workerSource } = await loadPdfEngine();
     try {
-      const w = new Worker(scriptUrl());
+      const w = new Worker(scriptUrl(workerSource));
       port = w;
       // A worker that fails to load reports `error`; pdf.js with a `workerPort` would wait for ever, so openPdf races this.
       portFailed = new Promise<never>((_, reject) => w.addEventListener("error", () => reject(new WorkerFailed()), { once: true }));
       portFailed.catch(() => {}); // observed here; openPdf awaits it too
       pdfjs.GlobalWorkerOptions.workerPort = w;
     } catch { await runOnMainThread(); }
-  })();
+  })().catch((e) => { started = null; throw e; });
   return started;
 }
 
@@ -104,16 +107,6 @@ export class PdfPasswordError extends Error { constructor(readonly retry: boolea
 /** Whether the parser runs in a worker (`worker`) or had to fall back to this thread (`main`). For diagnostics and tests. */
 export const engineMode = (): "worker" | "main" => (mainThread ? "main" : "worker");
 
-/** A range transport answering pdf.js's byte-range requests from a `RangeSource` (chunked `host.fs` reads). */
-export class SourceTransport extends (pdfjs.PDFDataRangeTransport as RangeTransportCtor) {
-  constructor(private readonly source: RangeSource, private readonly fail: (e: unknown) => void) { super(source.length, source.initial.slice(), false, null); }
-  override requestDataRange(begin: number, end: number) {
-    // `.slice()`: a structured clone of a view would copy its whole 2 MiB buffer, not just the requested bytes.
-    this.source.read(begin, end).then((chunk) => this.onDataRange(begin, chunk.slice()), (e) => this.fail(e));
-  }
-  override abort() {}
-}
-
 /** pdf.js asks for ranges in chunks of this size; each is served from a 2 MiB `host.fs` slice, so most requests are cache hits. */
 const RANGE_CHUNK = 1 * MIB;
 
@@ -124,6 +117,7 @@ const RANGE_CHUNK = 1 * MIB;
  */
 export async function openPdf(input: Uint8Array | RangeSource, password?: string, onReadError?: (e: unknown) => void): Promise<PdfDocument> {
   await startPdf();
+  const { pdfjs, SourceTransport } = await loadPdfEngine();
   const attempt = async (): Promise<PdfDocument> => {
     let failRead: (e: unknown) => void = () => {};
     const readFailed = new Promise<never>((_, reject) => { failRead = reject; });

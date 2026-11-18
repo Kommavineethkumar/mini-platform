@@ -36,6 +36,8 @@ export function VisualStudio({
   const [pan, setPan] = useState(false);
   const drag = useRef<string | null>(null);
   const viewport = useRef<HTMLDivElement>(null);
+  const panCleanup = useRef<() => void>(() => {});
+  useEffect(() => () => panCleanup.current(), []);
   useEffect(() => {
     void store.projects().then(setProjects);
   }, [draft.projectId, draft.name]);
@@ -300,6 +302,7 @@ export function VisualStudio({
             ref={viewport}
             onPointerDown={(e) => {
               if (!pan || !viewport.current) return;
+              panCleanup.current();
               const el = viewport.current;
               const x = e.clientX,
                 y = e.clientY,
@@ -311,11 +314,16 @@ export function VisualStudio({
                 el.scrollTop = top - (event.clientY - y);
               };
               el.addEventListener("pointermove", move);
-              el.addEventListener(
-                "pointerup",
-                () => el.removeEventListener("pointermove", move),
-                { once: true },
-              );
+              const finish = () => {
+                el.removeEventListener("pointermove", move);
+                el.removeEventListener("pointerup", finish);
+                el.removeEventListener("pointercancel", finish);
+                el.removeEventListener("lostpointercapture", finish);
+              };
+              panCleanup.current = finish;
+              el.addEventListener("pointerup", finish);
+              el.addEventListener("pointercancel", finish);
+              el.addEventListener("lostpointercapture", finish);
             }}
             onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => {

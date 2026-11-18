@@ -128,6 +128,9 @@ struct Tab {
     title_job: Option<(tokio::task::AbortHandle, Instant)>,
     /// A frame held back during a capture that must go to the app, waiting for room in the ack window.
     deferred: Option<Value>,
+    /// The newest frame sent to the app in this stream generation, as sent: an event socket that lost it to lag is sent
+    /// it again ([`Chromium::latest_frames`]). One per page, gone with the page or its stream.
+    sent: Option<Arc<crate::state::Frame>>,
     /// The page's resting PNG was sent and nothing has changed since (no frame, no load): it is at rest, and stays so.
     rested: bool,
     cursor: String,
@@ -238,6 +241,7 @@ impl Tab {
         self.shot = None;
         self.frame_size = None;
         self.deferred = None;
+        self.sent = None;
         self.rested = false;
     }
 
@@ -342,6 +346,13 @@ impl Chromium {
         if let Some(s) = self.state.get().and_then(|w| w.upgrade()) {
             s.emit(ev);
         }
+    }
+
+    /// Send a `webview.frame` of `t`, kept as its newest. Called under the page table's lock, as every frame is sent (see
+    /// [`Chromium::latest_frames`]).
+    fn send_frame(&self, t: &mut Tab, frame: Value) {
+        let ev = Event::new(crate::state::FRAME_EVENT, frame).for_app(&t.app_id);
+        t.sent = self.state.get().and_then(|w| w.upgrade()).and_then(|s| s.send_frame(&ev));
     }
 
     fn page_event(&self, app: &str, id: &str, kind: &str, fields: Value) {
@@ -998,6 +1009,7 @@ impl Chromium {
                 frame_size: None,
                 title_job: None,
                 deferred: None,
+                sent: None,
                 rested: false,
                 cursor: String::new(),
                 muted: false,
@@ -1424,7 +1436,7 @@ impl Chromium {
             Drop,
             /// Held back for the resting capture in flight.
             Held,
-            Send { seq: u64, generation: u64, ack_now: bool, app: String, scale: f64 },
+            Send { seq: u64, generation: u64, ack_now: bool, scale: f64 },
         }
         let fate = {
             let mut tabs = self.tabs.lock().unwrap();
@@ -1457,7 +1469,7 @@ impl Chromium {
                 if !ack_now {
                     t.held_ack.push(frame_sid.clone());
                 }
-                Fate::Send { seq: t.seq, generation: t.generation, ack_now, app: t.app_id.clone(), scale: t.scale }
+                Fate::Send { seq: t.seq, generation: t.generation, ack_now, scale: t.scale }
             }
         };
         let ack_now = match &fate {
@@ -1469,26 +1481,21 @@ impl Chromium {
                 b.cdp.post("Page.screencastFrameAck", json!({ "sessionId": frame_sid }), session);
             }
         }
-        let Fate::Send { seq, generation, app, scale, .. } = fate else { return };
+        let Fate::Send { seq, generation, scale, .. } = fate else { return };
         let m = &p["metadata"];
         // `width`/`height` are the picture's own pixels and `scale` is pixels per CSS pixel, as the picture really is: a
         // Retina Mac's browser can hand over a picture twice the size the emulated scale asked for (and Linux's, the
         // same size), and the Browser sizes its canvas and maps the pointer from these numbers.
         let (width, height, scale) = frame_geometry(p["data"].as_str().unwrap_or(""), m["deviceWidth"].as_f64(), m["deviceHeight"].as_f64(), scale);
-        let tabs = self.tabs.lock().unwrap();
-        if !tabs.get(id).is_some_and(|t| t.visible && t.generation == generation && t.seq == seq) {
-            return;
-        }
-        self.emit(
-            Event::new(
-                "webview.frame",
-                json!({
-                    "id": id, "seq": seq, "generation": generation, "mime": "image/jpeg", "data": p["data"],
-                    "width": width, "height": height, "scale": scale,
-                    "offsetTop": m["offsetTop"], "pageScale": m["pageScaleFactor"],
-                }),
-            )
-            .for_app(&app),
+        let mut tabs = self.tabs.lock().unwrap();
+        let Some(t) = tabs.get_mut(id).filter(|t| t.visible && t.generation == generation && t.seq == seq) else { return };
+        self.send_frame(
+            t,
+            json!({
+                "id": id, "seq": seq, "generation": generation, "mime": "image/jpeg", "data": p["data"],
+                "width": width, "height": height, "scale": scale,
+                "offsetTop": m["offsetTop"], "pageScale": m["pageScaleFactor"],
+            }),
         );
         drop(tabs);
         self.resting_frame(id);

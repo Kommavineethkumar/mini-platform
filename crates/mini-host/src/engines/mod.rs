@@ -504,6 +504,7 @@ impl Engines {
     pub fn bind(&self, state: &S) {
         let _ = self.state.set(Arc::downgrade(state));
         self.chromium.bind(state);
+        let _ = state.frame_source.set(Arc::downgrade(&self.chromium));
     }
 
     fn state(&self) -> MiniResult<S> {

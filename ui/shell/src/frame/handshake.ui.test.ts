@@ -21,6 +21,7 @@ type Mods = {
   bridge: typeof import("./bridge");
   PopWindow: typeof import("./PopWindow")["PopWindow"];
   FrameLayer: typeof import("./layer/FrameLayer")["FrameLayer"];
+  AppFrame: typeof import("./AppFrame")["AppFrame"];
 };
 let m: Mods;
 
@@ -39,6 +40,7 @@ beforeAll(async () => {
   m = {
     store, api: client.api, bridge: await import("./bridge"),
     PopWindow: (await import("./PopWindow")).PopWindow, FrameLayer: (await import("./layer/FrameLayer")).FrameLayer,
+    AppFrame: (await import("./AppFrame")).AppFrame,
   };
 });
 
@@ -64,6 +66,108 @@ const mount = (vnode: import("preact").VNode<any>) => { root = document.createEl
 const spyOn = (win: Window) => (win as unknown as { posted: Record<string, unknown>[] }).posted;
 const hello = (win: Window, id?: string, doc?: string) => window.dispatchEvent(new MessageEvent("message", { data: { mini: 1, type: "hello", ...(id ? { id } : {}), ...(doc ? { doc } : {}) }, source: win as unknown as MessageEventSource, origin: "null" }));
 const settle = async () => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+
+describe("delayed frame work", () => {
+  const item = { id: "v_delayed", appId: APP.id, viewId: "main", slot: "pane" } satisfies import("../state/layout").ViewItem;
+  const frame = (hidden = false, app = APP) => h(m.AppFrame, { item, app, hidden, layered: true });
+  afterEach(() => { vi.useRealTimers(); vi.mocked(m.api.appToken).mockResolvedValue({ token: "app-token", expiresAt: Date.now() + 86_400_000 } as never); });
+
+  for (const waitFor of ["token", "settings"] as const) {
+    it(`uses current visibility when ${waitFor} delays hello across a hide`, async () => {
+      let resume!: () => void;
+      if (waitFor === "token") vi.mocked(m.api.appToken).mockImplementationOnce(() => new Promise((resolve) => { resume = () => resolve({ token: "delayed", expiresAt: Date.now() + 86_400_000 } as never); }));
+      else vi.mocked(m.api.settings).mockImplementationOnce(() => new Promise((resolve) => { resume = () => resolve({} as never); }));
+      const el = mount(frame());
+      const win = el.querySelector("iframe")!.contentWindow!;
+      hello(win, "delayed", "doc1");
+      act(() => render(frame(true), el));
+      resume();
+      await settle();
+      const posted = spyOn(win);
+      expect(posted.filter((p) => p.type === "init")).toHaveLength(1);
+      expect(posted.filter((p) => p.type === "visibility")).toEqual([{ mini: 1, type: "visibility", visible: false }]);
+      expect(posted.filter((p) => p.type === "lifecycle")).toEqual([{ mini: 1, type: "lifecycle", state: "hidden" }]);
+      posted.length = 0;
+      act(() => render(frame(), el));
+      expect(posted.filter((p) => p.type === "lifecycle")).toEqual([{ mini: 1, type: "lifecycle", state: "active" }]);
+    });
+  }
+
+  it("answers only the newest document while ordinary frame hellos await settings", async () => {
+    let resume!: () => void;
+    vi.mocked(m.api.settings).mockImplementationOnce(() => new Promise((resolve) => { resume = () => resolve({} as never); }));
+    const el = mount(frame());
+    const win = el.querySelector("iframe")!.contentWindow!;
+    hello(win, "old", "doc1"); hello(win, "new", "doc2");
+    resume();
+    await settle();
+    expect(spyOn(win).filter((p) => p.type === "init").map((p) => p.re)).toEqual(["new"]);
+    expect(spyOn(win).filter((p) => p.type === "lifecycle")).toHaveLength(1);
+  });
+
+  it("does not post or mark a disposed frame ready after its token resolves", async () => {
+    let resume!: () => void;
+    vi.mocked(m.api.appToken).mockImplementationOnce(() => new Promise((resolve) => { resume = () => resolve({ token: "late" } as never); }));
+    const el = mount(frame());
+    const win = el.querySelector("iframe")!.contentWindow!;
+    const ctx = m.bridge.frameById(item.id)!;
+    hello(win, "disposed", "doc1");
+    act(() => render(null, el));
+    resume();
+    await settle();
+    expect(spyOn(win)).toHaveLength(0);
+    expect(ctx.ready).toBe(false);
+    expect(m.bridge.frameById(item.id)).toBeUndefined();
+  });
+
+  it("ignores a disposed token rejection after a replacement frame is mounted", async () => {
+    let rejectToken!: (error: Error) => void;
+    vi.mocked(m.api.appToken).mockImplementationOnce(() => new Promise((_, reject) => { rejectToken = reject; }));
+    const el = mount(frame());
+    hello(el.querySelector("iframe")!.contentWindow!, "old", "doc1");
+    act(() => render(frame(false, { ...APP, version: "2.0.0" }), el));
+    rejectToken(new Error("departed document"));
+    await settle();
+    expect(el.querySelector('[role="alert"]')).toBeNull();
+    expect(m.bridge.frameById(item.id)!.ready).toBe(false);
+  });
+
+  it("avoids scheduling the load fallback for a ready document", async () => {
+    const el = mount(frame());
+    await act(async () => { await Promise.resolve(); });
+    const iframe = el.querySelector("iframe")!;
+    const schedule = vi.spyOn(globalThis, "setTimeout");
+    try {
+      act(() => { iframe.dispatchEvent(new Event("load")); });
+      expect(schedule.mock.calls.filter(([, delay]) => delay === 1500)).toHaveLength(1);
+      hello(iframe.contentWindow!, "ready", "doc1");
+      await settle();
+      expect(m.bridge.frameById(item.id)!.ready).toBe(true);
+      schedule.mockClear();
+      act(() => { iframe.dispatchEvent(new Event("load")); });
+      expect(schedule.mock.calls.filter(([, delay]) => delay === 1500)).toHaveLength(0);
+    } finally { schedule.mockRestore(); }
+  });
+
+  it("owns one load fallback timer and cancels it on replacement and unmount", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const el = mount(frame());
+    await act(async () => { await Promise.resolve(); });
+    const timers = vi.getTimerCount();
+    const iframe = el.querySelector("iframe")!;
+    act(() => { iframe.dispatchEvent(new Event("load")); iframe.dispatchEvent(new Event("load")); });
+    expect(vi.getTimerCount()).toBe(timers + 1);
+    act(() => render(frame(false, { ...APP, version: "2.0.0" }), el));
+    await act(async () => { await Promise.resolve(); });
+    act(() => { vi.advanceTimersByTime(1500); });
+    expect(el.querySelector(".fl-boot")).not.toBeNull();
+    const replacement = el.querySelector("iframe")!;
+    act(() => { replacement.dispatchEvent(new Event("load")); });
+    const beforeUnmount = vi.getTimerCount();
+    act(() => render(null, el));
+    expect(vi.getTimerCount()).toBe(beforeUnmount - 2); // load fallback and token renewal
+  });
+});
 
 describe("a pop-out window's app frame", () => {
   it("is registered with the bridge in the same task that created its iframe", () => {

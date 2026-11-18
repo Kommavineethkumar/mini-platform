@@ -45,6 +45,18 @@ describe("Files view", () => {
     expect(apiMocks.read).toHaveBeenCalledWith("README.md");
     expect(host.textContent).toContain("Welcome");
   });
+  it("keeps the latest preview when an earlier read finishes late", async () => {
+    let finish!: (value: Awaited<ReturnType<typeof apiMocks.read>>) => void;
+    apiMocks.read.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    await mount();
+    const row = host.querySelector<HTMLButtonElement>(".file-row");
+    expect(row).not.toBeNull();
+    await act(async () => { row?.click(); });
+    expect(host.textContent).toContain("Welcome");
+    await act(async () => { finish({ preview: { kind: "markdown", content: "Outdated preview", outline: [], size: 16 } }); });
+    expect(host.textContent).toContain("Welcome");
+    expect(host.textContent).not.toContain("Outdated preview");
+  });
   it("renders line numbers for code and a collapsible JSON tree", async () => {
     apiMocks.read.mockResolvedValueOnce({ preview: { kind: "code", content: "first\nsecond", size: 12 } } as any);
     await mount();

@@ -60,6 +60,7 @@ export function App() {
   const [deadline, setDeadline] = useState<number>();
   const invalidate = useRef<() => void>(() => {});
   const alive = useRef(true);
+  const shown = useRef(true);
   const generation = useRef(0);
   async function loadDigest() {
     const version = generation.current;
@@ -122,7 +123,7 @@ export function App() {
   }
   useEffect(() => {
     alive.current = true;
-    let running = false, pending = false, visible = true;
+    let running = false, pending = false;
     const request = () => {
       pending = true;
       if (running) return;
@@ -141,7 +142,7 @@ export function App() {
     });
     const offHello = mini.on("hello", request);
     const offLag = mini.on("events.lagged", request);
-    const offVis = mini.on("visibility", (v: boolean) => { visible = v; if (v) request(); });
+    const offVis = mini.on("visibility", (v: boolean) => { shown.current = v; if (v) request(); });
     const offContext = mini.on("context", () => {
       if (workspace.current !== mini.context?.workspace) {
         workspace.current = mini.context?.workspace; generation.current++;
@@ -150,7 +151,7 @@ export function App() {
     });
     const onVisibility = () => { if (!document.hidden) request(); };
     document.addEventListener("visibilitychange", onVisibility);
-    const fallback = setInterval(() => { if (visible && !document.hidden) request(); }, 60_000);
+    const fallback = setInterval(() => { if (shown.current && !document.hidden) request(); }, 60_000);
     let midnight: ReturnType<typeof setTimeout>;
     const armMidnight = () => {
       const next = new Date(); next.setHours(24, 0, 0, 0);
@@ -161,7 +162,7 @@ export function App() {
   }, []);
   useEffect(() => {
     if (state?.status !== "active" || deadline === undefined) return;
-    const tick = setInterval(() => setNow(Date.now()), 1000);
+    const tick = setInterval(() => { if (shown.current && !document.hidden) setNow(Date.now()); }, 1000);
     const settlement = setTimeout(() => { setNow(Date.now()); invalidate.current(); }, Math.max(0, deadline - Date.now()));
     return () => { clearInterval(tick); clearTimeout(settlement); };
   }, [state?.status, deadline]);

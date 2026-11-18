@@ -12,7 +12,8 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import type { ViewItem } from "../../state/layout";
 import { discarding, markShown, mountedFrames, startFrameLifecycle, visibleFrames } from "../../state/frames";
 import { occluded } from "../../state/occlusion";
-import { appById, dragging, isRuntimeWindow, layout, maxPanes, popFrameHandoff, sidebarMode, sidebarSheet, sidebarWidth, soloPane, winW } from "../../state/store";
+import { registerStageFocus } from "../../state/stageMode";
+import { appById, dragging, focused, isRuntimeWindow, layout, maxPanes, popFrameHandoff, sidebarMode, sidebarSheet, sidebarWidth, soloPane, winW } from "../../state/store";
 import { AppFrame } from "../AppFrame";
 import { fallbackSize, frameRadius, hasArea, hostTransform, overlaps, placeIn, sameGeom, zFor, type Lift, type Stack } from "./geometry";
 import { notifyPlaced } from "./placed";
@@ -117,8 +118,10 @@ function startLayer(layerEl: HTMLDivElement): () => void {
   let raf = 0;
   let followUntil = 0;
   let synced = false;
+  let disposed = false;
 
   const sync = () => {
+    if (disposed) return;
     synced = false;
     const m = mountedFrames.peek();
     for (const id of m.keys()) {
@@ -142,6 +145,7 @@ function startLayer(layerEl: HTMLDivElement): () => void {
   };
 
   const place = () => {
+    if (disposed) return;
     raf = 0;
     const layer = layerEl.getBoundingClientRect();
     const drag = dragging.peek();
@@ -206,11 +210,12 @@ function startLayer(layerEl: HTMLDivElement): () => void {
 
   placeNow = () => { if (raf) cancelAnimationFrame(raf); place(); };
   requestPlace = (followMs = 0) => {
+    if (disposed) return;
     if (followMs) followUntil = Math.max(followUntil, performance.now() + followMs);
     if (!raf) raf = requestAnimationFrame(place);
   };
 
-  observer = new ResizeObserver(() => requestPlace(0));
+  observer = new ResizeObserver(() => { if (!disposed) requestPlace(0); });
   observer.observe(layerEl);
   for (const list of slots.values()) for (const el of list) observer.observe(el);
 
@@ -233,8 +238,21 @@ function startLayer(layerEl: HTMLDivElement): () => void {
   for (const ev of ["transitionrun", "transitionend", "animationstart", "animationend"]) document.addEventListener(ev, movesSlots, true);
   document.addEventListener("fullscreenchange", onResize);
   sync();
+  const stopFocus = registerStageFocus(() => {
+    if (document.visibilityState !== "visible" || !document.hasFocus()) return;
+    sync();
+    syncFrameLayerNow();
+    const id = focused.peek()?.id;
+    const frame = id ? hosts.get(id)?.div.querySelector("iframe") : null;
+    // Focus the embedding element while the shell still owns activation, before the app handles visibility.
+    // Native browser pages keep their own keyboard owner; parked or covered frames must never take it.
+    if (frame && !frame.hasAttribute("data-native") && !frame.closest("[inert]") && frame.checkVisibility({ visibilityProperty: true })) frame.focus({ preventScroll: true });
+  });
 
   return () => {
+    if (disposed) return;
+    disposed = true;
+    stopFocus();
     stops.forEach((s) => s());
     observer?.disconnect(); observer = null;
     cancelAnimationFrame(raf);

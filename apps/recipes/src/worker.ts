@@ -75,9 +75,10 @@ const kv = {
 async function allRecipes(ctx: WorkerCtx): Promise<Recipe[]> {
   const hidden = (await kv.get<string[]>(ctx, KEY.hidden)) ?? [];
   const stored: Recipe[] = [];
-  for (const k of await kv.keys(ctx, KEY.recipe)) {
-    const r = await kv.get<Recipe>(ctx, k);
-    if (r) stored.push(r);
+  const keys = await kv.keys(ctx, KEY.recipe);
+  for (let i = 0; i < keys.length; i += 8) {
+    const batch = await Promise.all(keys.slice(i, i + 8).map((key) => kv.get<Recipe>(ctx, key)));
+    for (const recipe of batch) if (recipe) stored.push(recipe);
   }
   const byId = new Map(stored.map((r) => [r.id, r]));
   const out: Recipe[] = BUILTIN.filter((b) => !hidden.includes(b.id)).map((b) => ({ ...b, ...(byId.get(b.id) ?? {}), builtin: true }));
@@ -87,9 +88,13 @@ async function allRecipes(ctx: WorkerCtx): Promise<Recipe[]> {
 
 async function listRoutines(ctx: WorkerCtx): Promise<(Routine & { history: RunRecord[] })[]> {
   const routines: (Routine & { history: RunRecord[] })[] = [];
-  for (const k of await kv.keys(ctx, KEY.routine)) {
-    const r = await kv.get<Routine>(ctx, k);
-    if (r) routines.push({ ...r, history: ((await kv.get<RunRecord[]>(ctx, KEY.history + r.id)) ?? []).slice(0, 10) });
+  const keys = await kv.keys(ctx, KEY.routine);
+  for (let i = 0; i < keys.length; i += 8) {
+    const batch = await Promise.all(keys.slice(i, i + 8).map(async (k) => {
+      const r = await kv.get<Routine>(ctx, k);
+      return r ? { ...r, history: ((await kv.get<RunRecord[]>(ctx, KEY.history + r.id)) ?? []).slice(0, 10) } : null;
+    }));
+    for (const routine of batch) if (routine) routines.push(routine);
   }
   routines.sort((a, b) => a.createdAt - b.createdAt);
   return routines;

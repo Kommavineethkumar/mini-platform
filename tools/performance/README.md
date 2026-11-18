@@ -1,0 +1,64 @@
+# Runtime performance verification
+
+These scripts use the real Rust host, packaged apps and built shell in disposable
+profiles. They require macOS or Linux, `ps`, and an existing Chromium executable.
+They do not download an engine. The same executable runs both the shell browser
+and Mini's Chromium engine through the development override.
+
+Build the apps and shell, pack a separate catalogue, and build the release host
+with that exact catalogue embedded. See `docs/PERFORMANCE-2026-11-17.md`. Set:
+
+```sh
+export CHROME=/absolute/path/to/chrome-headless-shell
+export PACKAGES=/absolute/path/to/matching/catalogue
+export MINI_E2E_BINARY="$PWD/target/release/mini"
+export MINI_KEYSTORE=keyfile
+```
+
+Run the frame probes separately to avoid competing for CPU and memory:
+
+```sh
+OUT=/tmp/browser-protocol.json pnpm --filter @mini/sdk exec node ../../tools/performance/browser-frame-protocol.mjs
+OUT=/tmp/browser-ui.json pnpm --filter @mini/sdk exec node ../../tools/performance/browser-frame-ui.mjs
+```
+
+The protocol probe uses two app-view tokens and real event sockets. The UI probe
+opens two actual Browser views through the shell. Both stream local animated
+pages, stop a viewer, overflow the frame ring, resume it, and require replay and
+viewer acknowledgements to restore streaming without disturbing the other
+viewer. The UI probe stalls a real TCP reader through an IPv6 localhost proxy.
+It requires IPv6 loopback and an unused matching port on `::1`.
+
+JSON results default to the system temporary directory; `OUT` selects another
+file. The UI probe also writes a screenshot there (`SHOT` and `ERROR_SHOT`
+override its success/error screenshot paths). Failed assertions or setup errors
+produce a nonzero exit. Expected browser console diagnostics remain in the
+JSON; uncaught page errors fail the UI check.
+
+Run the sustained process-tree workload:
+
+```sh
+ROUNDS=14 DWELL_MS=3000 SETTLE_MS=30000 OUT=/tmp/tree-memory.json \
+  pnpm --filter @mini/sdk exec node ../../tools/performance/tree-memory.mjs
+```
+
+It installs the catalogue, warms eight views, then switches among Sysmon,
+Dashboard, Teamboard, Browser, Agent, Notes, Terminal and Editor. Actions must
+succeed. The Browser runs a local animated page that polls every second. Terminal
+commands must produce standalone echo results. All eight documents, the Terminal
+session and the live Browser tab must survive. Each round records host, engine,
+PTY/other host-child and shell-browser RSS, plus the shell page's JavaScript heap.
+
+The scripts record binary, catalogue and shell-entry hashes. `MINI_DEV_UI` can
+select another built shell; otherwise they use `ui/shell/dist`.
+
+RSS fields named `MB` are calculated as KiB/1024 (MiB). Summing process RSS can
+count shared pages more than once, and macOS compression can lower resident
+values without freeing logical allocations. The reported slope guard is a
+workload budget, not proof that all memory leaks are absent. Inspect every round,
+the heap, preservation checks and errors before interpreting a pass.
+
+Frame timings include instrumentation and HTTP acknowledgements. They do not
+measure native desktop input-to-paint latency or compositor presentation. A
+single workload cannot establish a whole-app speedup; compare repeated,
+interleaved baseline and candidate runs before making that claim.

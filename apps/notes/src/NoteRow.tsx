@@ -1,0 +1,44 @@
+import { Component } from "preact";
+import { Icon, PeerSelection, ago, type CollabPeerLike } from "@mini/kit";
+import { previewOf, words, type NoteView } from "./core";
+
+/** `text` with the words of `query` marked. */
+function Highlight({ text, query }: { text: string; query: string }) {
+  const ws = words(query);
+  if (!ws.length) return <>{text}</>;
+  const re = new RegExp(`(${ws.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "gi");
+  return <>{text.split(re).map((p, i) => (i % 2 ? <mark>{p}</mark> : p))}</>;
+}
+
+type NoteRowProps = {
+  note: NoteView & { snippet?: string };
+  query: string;
+  selected: boolean;
+  inTrash: boolean;
+  peer: CollabPeerLike | undefined;
+  /** Stable for the life of the list, or every row re-renders with it. */
+  onPick: (note: NoteView, inTrash: boolean) => void;
+};
+
+/** One entry of the notes list. It re-renders only when one of its props changes, so typing in the open note does not re-preview every row. */
+export class NoteRow extends Component<NoteRowProps> {
+  /** Every prop must be compared here: a prop left out would leave its row stale. */
+  shouldComponentUpdate(next: NoteRowProps) {
+    const p = this.props;
+    return next.note !== p.note || next.query !== p.query || next.selected !== p.selected || next.inTrash !== p.inTrash || next.peer !== p.peer || next.onPick !== p.onPick;
+  }
+  render({ note: n, query, selected, inTrash, peer, onPick }: NoteRowProps) {
+    const marked = inTrash ? "" : query;
+    const item = (
+      <button type="button" class="item" aria-current={selected} onClick={() => onPick(n, inTrash)}>
+        <div class="top">
+          <span class="title"><Highlight text={n.title} query={marked} /></span>
+          {n.pinned && <span class="pin" aria-label="Pinned"><Icon name="pin" size={11} /></span>}
+          <span class="when">{inTrash ? `deleted ${ago(n.trashedAt ?? n.updatedAt)}` : ago(n.updatedAt)}</span>
+        </div>
+        <div class="sub"><Highlight text={n.snippet || previewOf(n.text) || "No additional text"} query={marked} /></div>
+      </button>
+    );
+    return peer ? <PeerSelection peer={peer} editing={peer.editing === n.id} block>{item}</PeerSelection> : item;
+  }
+}

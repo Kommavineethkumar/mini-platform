@@ -13,7 +13,9 @@ import { createCoalescer, scopesOf, type HostPortalEvent } from "./live";
  * can change the count (catalog, members, the org tree), every 60 s while visible (agent requests are not in the feed),
  * and on focus. While hidden it keeps no timer.
  */
-export function IslandView({ ctx }: { ctx: Context }) {
+export function IslandView() {
+  const [ctx, setCtx] = useState<Context>(mini.context);
+  useEffect(() => mini.on("context", (c) => setCtx(c)), []);
   const [text, setText] = useState("Portal");
   const [n, setN] = useState(0);
   useEffect(() => {

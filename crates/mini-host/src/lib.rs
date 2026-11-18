@@ -229,6 +229,9 @@ impl HostBuilder {
         }
         store.tokens_delete_expired().map_err(|e| anyhow::anyhow!(e.message))?;
         let (events, _) = broadcast::channel(1024);
+        // Each page has at most `FRAME_WINDOW` frames unacknowledged, so a few pages' worth is plenty; a small ring also
+        // bounds the pictures a slow socket keeps alive.
+        let (frames, _) = broadcast::channel(32);
         let (decided, _) = broadcast::channel(256);
         let mut caps: HashMap<String, Arc<dyn Capability>> = HashMap::new();
         for c in self.capabilities.drain(..) {
@@ -282,6 +285,8 @@ impl HostBuilder {
             role: self.role.clone(),
             started: Instant::now(),
             events,
+            frames,
+            frame_source: Default::default(),
             decided,
             caps,
             worker: self.worker.take(),

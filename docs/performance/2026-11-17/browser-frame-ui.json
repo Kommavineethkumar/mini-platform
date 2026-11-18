@@ -1,0 +1,304 @@
+{
+  "checks": [
+    {
+      "ok": true,
+      "what": "two Browser views (iframes) are open, one tab each",
+      "detail": {
+        "iframes": [
+          "v_mwl0se2j1s8w",
+          "v_mwl0si1z2yft"
+        ],
+        "splitOpenMs": 172
+      }
+    },
+    {
+      "ok": true,
+      "what": "each view acks frames of its own page only",
+      "detail": {
+        "pages": [
+          "cr_wv_01a1eabf3572775f8885dd252e383905",
+          "cr_wv_01a1eabf39b974c2a1cf76faeb8cd20d"
+        ],
+        "acks": [
+          2,
+          1
+        ]
+      }
+    },
+    {
+      "ok": true,
+      "what": "both Browser views draw live frames (>25 fps) at once",
+      "detail": [
+        [
+          60,
+          59.9
+        ],
+        [
+          60,
+          59.9
+        ]
+      ]
+    },
+    {
+      "ok": true,
+      "what": "views receive the other view's frames but ack only their own",
+      "detail": [
+        [
+          483,
+          483,
+          483
+        ],
+        [
+          483,
+          483,
+          483
+        ]
+      ]
+    },
+    {
+      "ok": true,
+      "what": "every ack was accepted (200)",
+      "detail": [
+        [
+          200
+        ],
+        [
+          200
+        ]
+      ]
+    },
+    {
+      "ok": true,
+      "what": "page B went static; page A (other view) keeps animating",
+      "detail": {
+        "pageA": "cr_wv_01a1eabf3572775f8885dd252e383905",
+        "pageB": "cr_wv_01a1eabf39b974c2a1cf76faeb8cd20d",
+        "instA": "v_mwl0se2j1s8w",
+        "instB": "v_mwl0si1z2yft"
+      }
+    },
+    {
+      "ok": true,
+      "what": "while view B's socket is stalled its page emits only a window's worth of frames (seen on view A) and then goes quiet",
+      "detail": {
+        "bFramesSeenByA": 4
+      }
+    },
+    {
+      "ok": true,
+      "what": "view A keeps drawing smoothly through view B's stall",
+      "detail": {
+        "fps": 56.3,
+        "p95GapMs": 18,
+        "maxGapMs": 18.8
+      }
+    },
+    {
+      "ok": true,
+      "what": "view B has seen no lag marker yet (its socket is blocked, not drained)",
+      "detail": 0
+    },
+    {
+      "ok": true,
+      "what": "view B's Browser received events.lagged after its socket drained",
+      "detail": 1
+    },
+    {
+      "ok": true,
+      "what": "first frame of page B after the lag marker is the host's newest frame of it (same seq + generation)",
+      "detail": {
+        "replay": [
+          724,
+          7
+        ],
+        "host": [
+          724,
+          7
+        ]
+      }
+    },
+    {
+      "ok": true,
+      "what": "view B acks the replayed frame (accepted) and page B resumes",
+      "detail": {
+        "firstAckSeq": 724,
+        "resumeToNewFrameMs": 20.5
+      }
+    },
+    {
+      "ok": true,
+      "what": "page B draws at a normal rate again",
+      "detail": 58.5
+    },
+    {
+      "ok": true,
+      "what": "view A never lagged and was never given a replay (the other viewer's recovery did not touch it)",
+      "detail": 0
+    },
+    {
+      "ok": true,
+      "what": "from the split on each view acked exactly one page (its own), through the stall and the replay",
+      "detail": [
+        [
+          "cr_wv_01a1eabf3572775f8885dd252e383905"
+        ],
+        [
+          "cr_wv_01a1eabf39b974c2a1cf76faeb8cd20d"
+        ]
+      ]
+    },
+    {
+      "ok": true,
+      "what": "no uncaught page errors",
+      "detail": []
+    }
+  ],
+  "phases": {
+    "steady": {
+      "windowS": 8.048,
+      "views": [
+        {
+          "instance": "v_mwl0se2j1s8w",
+          "ownPage": "cr_wv_01a1eabf3572775f8885dd252e383905",
+          "ownFramesRecv": 483,
+          "ownFps": 60,
+          "otherViewsFramesRecv": 483,
+          "drawsPerSec": 59.9,
+          "acks": 483,
+          "frameGapMs": {
+            "n": 482,
+            "p50": 16.6,
+            "p95": 17.2,
+            "max": 18.2
+          },
+          "recvToAckStartMs": {
+            "n": 483,
+            "p50": 0.8,
+            "p95": 0.9,
+            "max": 3.3
+          },
+          "ackHttpMs": {
+            "n": 483,
+            "p50": 1.2,
+            "p95": 1.5,
+            "max": 3.3
+          },
+          "ackStatuses": [
+            200
+          ],
+          "avgFrameKB": 12.5
+        },
+        {
+          "instance": "v_mwl0si1z2yft",
+          "ownPage": "cr_wv_01a1eabf39b974c2a1cf76faeb8cd20d",
+          "ownFramesRecv": 483,
+          "ownFps": 60,
+          "otherViewsFramesRecv": 483,
+          "drawsPerSec": 59.9,
+          "acks": 483,
+          "frameGapMs": {
+            "n": 482,
+            "p50": 16.7,
+            "p95": 17.2,
+            "max": 18.2
+          },
+          "recvToAckStartMs": {
+            "n": 483,
+            "p50": 0.7,
+            "p95": 0.8,
+            "max": 2.2
+          },
+          "ackHttpMs": {
+            "n": 483,
+            "p50": 1,
+            "p95": 1.2,
+            "max": 3.5
+          },
+          "ackStatuses": [
+            200
+          ],
+          "avgFrameKB": 12.2
+        }
+      ],
+      "host": {
+        "before": {
+          "hostRssMB": 32,
+          "hostCpuS": 0.67,
+          "engineRssMB": 630,
+          "engineCpuS": 3.9000000000000004,
+          "engineProcs": 7
+        },
+        "after": {
+          "hostRssMB": 32,
+          "hostCpuS": 1.37,
+          "engineRssMB": 550,
+          "engineCpuS": 10.02,
+          "engineProcs": 6
+        },
+        "hostCpuPct": 8.7,
+        "engineCpuPct": 76
+      }
+    },
+    "lag": {
+      "stallMs": 8127,
+      "laggedEvents": 1,
+      "lagToFirstB_ms": 0.5,
+      "hostNewestBeforeResume": [
+        724,
+        7
+      ],
+      "replayedFirst": [
+        724,
+        7
+      ],
+      "resumeToFirstNewFrameMs": 20.5,
+      "resumeToFirstDrawMs": 12.7,
+      "bDrawFpsLast2s": 58.5,
+      "aLagMarkers": 0,
+      "ackStatuses": [
+        200
+      ],
+      "afterResume": {
+        "lagMarkerOffsetsMs": [
+          11
+        ],
+        "frameGapsOver50ms": [],
+        "framesPerPageFirst400ms": {
+          "A": 87,
+          "B": 24
+        }
+      },
+      "laggedMarkersOnB": [
+        "{\"type\":\"events.lagged\",\"at\":1794939785935,\"missed\":399}"
+      ]
+    }
+  },
+  "timeline": [],
+  "build": {
+    "binarySha256": "44e847bf5bfe628586936da302d30d41f9c9925f0e3f28a0f8f9b4b3a6739d91",
+    "catalogSha256": "0999a695eb0187dbcc3e82cdc74ab579ab1ee17d37cb89f0c7bda6553d8883a2",
+    "shellIndexSha256": "6a87bab25e44c27a0fb2f1008cae0e089680ef3018da3bd9d3f34b3952c5b412"
+  },
+  "splitOpenMs": 172,
+  "finalHost": {
+    "hostRssMB": 33,
+    "hostCpuS": 2.32,
+    "engineRssMB": 563,
+    "engineCpuS": 19.680000000000003,
+    "engineProcs": 6
+  },
+  "pageErrors": [],
+  "consoleDiagnostics": [
+    "error: Permissions policy violation: focus-without-user-activation is not allowed in this document.",
+    "error: Permissions policy violation: focus-without-user-activation is not allowed in this document.",
+    "error: Permissions policy violation: focus-without-user-activation is not allowed in this document.",
+    "error: Permissions policy violation: focus-without-user-activation is not allowed in this document.",
+    "error: Failed to load resource: the server responded with a status of 400 (Bad Request)",
+    "error: Permissions policy violation: focus-without-user-activation is not allowed in this document.",
+    "error: Permissions policy violation: focus-without-user-activation is not allowed in this document.",
+    "error: Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "error: Permissions policy violation: focus-without-user-activation is not allowed in this document.",
+    "error: Permissions policy violation: focus-without-user-activation is not allowed in this document."
+  ],
+  "hostStderr": ""
+}

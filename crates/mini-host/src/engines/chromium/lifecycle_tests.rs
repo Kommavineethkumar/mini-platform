@@ -1245,9 +1245,10 @@ async fn resting_page(f: &Fixture, last: &str) -> String {
     id
 }
 
-fn frames_emitted(events: &mut tokio::sync::broadcast::Receiver<Event>) -> Vec<Value> {
+/// The frames sent to apps, as the event socket sends them.
+fn frames_emitted(frames: &mut tokio::sync::broadcast::Receiver<Arc<crate::state::Frame>>) -> Vec<Value> {
     let mut out=Vec::new();
-    while let Ok(ev)=events.try_recv() { if ev.kind=="webview.frame" { out.push(Value::Object(ev.payload)); } }
+    while let Ok(frame)=frames.try_recv() { out.push(serde_json::from_str(frame.text.as_str()).unwrap()); }
     out
 }
 
@@ -1274,7 +1275,7 @@ async fn a_frame_trailing_a_resting_capture_by_any_time_is_not_a_change_of_the_p
     // when the machine is slow: they must not overdraw the PNG and start the next capture (a PNG/JPEG alternation forever),
     // however often the capture is repeated and whichever of them comes first.
     let f=Fixture::new().await;
-    let mut events=f.host.state.events.subscribe();
+    let mut events=f.host.state.frames.subscribe();
     let id=resting_page(&f,"page").await;
     let seq=f.cr.tab_of(&id,"app").unwrap().seq;
     for _ in 0..3 {
@@ -1300,7 +1301,7 @@ async fn a_change_during_a_capture_is_delivered_and_so_is_the_return_to_the_old_
     // X -> Y while the capture is open, then Y -> X later: neither is Chrome's echo, though X was seen during the capture and
     // X is what the app had before. Nothing about earlier pictures may hide a change of the page.
     let f=Fixture::new().await;
-    let mut events=f.host.state.events.subscribe();
+    let mut events=f.host.state.frames.subscribe();
     let id=resting_page(&f,"X").await;
     let seq=f.cr.tab_of(&id,"app").unwrap().seq;
     let generation=open_window(&f,&id);
@@ -1333,7 +1334,7 @@ async fn a_change_during_a_capture_is_delivered_and_so_is_the_return_to_the_old_
 #[tokio::test]
 async fn a_change_that_comes_back_within_the_capture_window_needs_no_frame() {
     let f=Fixture::new().await;
-    let mut events=f.host.state.events.subscribe();
+    let mut events=f.host.state.frames.subscribe();
     let id=resting_page(&f,"X").await;
     let generation=open_window(&f,&id);
     frame(&f,"Y",(400,300));
@@ -1346,7 +1347,7 @@ async fn a_change_that_comes_back_within_the_capture_window_needs_no_frame() {
 #[tokio::test]
 async fn a_frame_of_another_size_during_a_resting_capture_is_no_part_of_the_page() {
     let f=Fixture::new().await;
-    let mut events=f.host.state.events.subscribe();
+    let mut events=f.host.state.frames.subscribe();
     let id=resting_page(&f,"page").await;
     let generation=open_window(&f,&id);
     // The transient frame of the capture, at the size Chrome gave the page for it: dropped, not even held.
@@ -1370,7 +1371,7 @@ async fn the_size_of_a_transient_is_judged_against_the_pages_own_frames() {
     // Whatever size the page's own frames say they are (the browser's idea of it need not be the emulated one), they are the
     // page's, and only a frame of another size is Chrome's: a page at rest is never frozen by a size mismatch.
     let f=Fixture::new().await;
-    let mut events=f.host.state.events.subscribe();
+    let mut events=f.host.state.frames.subscribe();
     let id=resting_page(&f,"page").await;
     f.cr.update(&id,|t| t.frame_size=Some((410.0,310.0)));
     frame(&f,"page, changed",(410,310));
@@ -1418,4 +1419,165 @@ async fn title_checks_are_one_task_per_page_that_a_shorter_request_does_not_repl
     let handle=f.cr.tab_of(&id,"app").unwrap().title_job.unwrap().0;
     f.cr.tabs.lock().unwrap().remove(&id);
     tokio::time::timeout(Duration::from_secs(2),async { while !handle.is_finished() { tokio::time::sleep(Duration::from_millis(20)).await; } }).await.expect("the task ends with the page");
+}
+
+/// A `Page.screencastFrame` of `session`, at the 400x300 the test pages stream at.
+fn frame_of(f: &Fixture, session: &str, data: &str) {
+    let mut ev=screencast_frame_event(data,(400,300));
+    ev.session_id=Some(session.into());
+    f.cr.on_event("test-engine",Store::Personal,ev);
+}
+
+type EventSocket=tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+/// An event socket of `token` (past its hello), served by the host's own handler, and the task serving it.
+async fn event_socket(state: &crate::state::S, token: &str) -> (EventSocket, tokio::task::JoinHandle<()>) {
+    let listener=tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr=listener.local_addr().unwrap();
+    let router=axum::Router::new().route("/events",axum::routing::get(crate::ws::events)).with_state(state.clone());
+    let server=tokio::spawn(async move { axum::serve(listener,router).await.unwrap() });
+    let (mut ws,_)=tokio_tungstenite::connect_async(format!("ws://{addr}/events?token={token}")).await.unwrap();
+    assert!(ws.next().await.unwrap().unwrap().to_text().unwrap().contains("\"hello\""));
+    (ws,server)
+}
+
+/// Two of the app's pages, each in its own view and each with its ack window full (frame 1 acked to Chrome, frame 2 held
+/// back until the app acks): `(page, session, generation)`.
+async fn two_stalled_views(f: &Fixture) -> [(String, &'static str, u64); 2] {
+    let one=resting_page(f,"page").await;
+    let two=resting_page(f,"page").await;
+    let pages=[(one,"session","view-1"),(two,"session-2","view-2")];
+    for (id,session,view) in &pages {
+        f.cr.update(id,|t| { t.session=(*session).into(); t.view_instance=(*view).into(); t.adopted=true; });
+    }
+    let mut out=Vec::new();
+    for (id,session,view) in pages {
+        frame_of(f,session,&format!("{view} A"));
+        frame_of(f,session,&format!("{view} B"));
+        no_capture_follows(f,&id);
+        let t=f.cr.tab_of(&id,"app").unwrap();
+        assert_eq!((t.seq,t.acked,t.held_ack.len()),(2,0,1),"the window is full and Chrome is held back");
+        out.push((id,session,t.generation));
+    }
+    out.try_into().unwrap()
+}
+
+fn chrome_acks(f: &Fixture) -> usize {
+    f.commands.lock().unwrap().iter().filter(|c| c["method"]=="Page.screencastFrameAck").count()
+}
+
+fn captures(f: &Fixture) -> usize {
+    f.commands.lock().unwrap().iter().filter(|c| c["method"]=="Page.captureScreenshot").count()
+}
+
+/// Flood the frame ring (32) for `app` with no yield in between, so a socket that has not read yet lags.
+fn flood(state: &crate::state::S, app: &str) {
+    for n in 0..32 {
+        state.emit(Event::new("webview.frame",json!({"id":"flood","seq":n,"generation":1,"mime":"image/jpeg","data":"x"})).for_app(app));
+    }
+}
+
+#[tokio::test]
+async fn a_slow_agent_socket_neither_acks_nor_captures_for_the_apps_real_viewers() {
+    // The app's views draw and ack their pages' frames; an agent run of the same app (its own event socket) is slow and
+    // falls behind the frame ring. Its lag is no ack of anyone's: the views' windows stay as they are, no capture is
+    // forced, and only a view's own ack releases its page.
+    let f=Fixture::new().await;
+    let state=f.host.state.clone();
+    let token=state.mint_token(mini_store::TokenKind::AgentRun,Some("app"),None,json!({"runId":"run-1"}),None).unwrap().0;
+    let (mut agent,server)=event_socket(&state,&token).await;
+    // Nothing from here on yields until the flood, so the agent's socket reads none of it until the ring has moved on.
+    let [(one,_,gen_one),(two,..)]=two_stalled_views(&f).await;
+
+    flood(&state,"app");
+    let lagged=tokio::time::timeout(Duration::from_secs(5),agent.next()).await.expect("the agent's socket lags").unwrap().unwrap();
+    assert!(lagged.to_text().unwrap().contains("\"events.lagged\""),"{lagged:?}");
+    // Whatever the lagging socket does next has had its chance to reach the engine (and a resting capture its 220 ms).
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    for id in [&one,&two] {
+        let t=f.cr.tab_of(id,"app").unwrap();
+        assert_eq!((t.acked,t.held_ack.len()),(0,1),"no view's frames are acked for it");
+        assert!(t.resting.is_none(),"no resting capture is forced on a view");
+    }
+    let acks=chrome_acks(&f);
+    assert_eq!((acks,captures(&f)),(2,0),"Chrome is told nothing on the views' behalf: only each page's first frame, which had room, is acked");
+
+    // The first view draws its newest frame: its page alone is released.
+    f.cr.frame_ack(&one,"app",2,Some(gen_one)).unwrap();
+    tokio::time::timeout(Duration::from_secs(5),async { while chrome_acks(&f)<acks+1 { tokio::time::sleep(Duration::from_millis(10)).await; } })
+        .await.expect("the view's ack releases its page");
+    assert_eq!(f.cr.tab_of(&two,"app").unwrap().held_ack.len(),1,"the other view has not acked yet");
+    server.abort();
+}
+
+/// The next text message on `ws`, if one comes within `wait`.
+async fn next_text(ws: &mut EventSocket, wait: Duration) -> Option<String> {
+    tokio::time::timeout(wait,ws.next()).await.ok().flatten().map(|m| m.unwrap().to_text().unwrap().to_owned())
+}
+
+#[tokio::test]
+async fn a_viewer_that_lost_its_pages_windows_to_lag_is_sent_their_newest_frames_again_and_its_acks_release_them() {
+    // The viewer's socket falls more than the frame ring (32) behind: the two frames that filled each page's ack window are
+    // gone, Chrome is held back and no resting frame is due, so without help the pages would wait forever. The socket is
+    // sent the newest frame of each of the app's pages again (no other app's, nothing older after it), and the viewer's
+    // own acks of them release the pages.
+    let f=Fixture::new().await;
+    let state=f.host.state.clone();
+    let foreign=resting_page(&f,"page").await;
+    f.cr.update(&foreign,|t| { t.session="foreign".into(); t.app_id="other".into(); });
+    let token=state.mint_token(mini_store::TokenKind::App,Some("app"),None,json!({}),None).unwrap().0;
+    let (mut viewer,server)=event_socket(&state,&token).await;
+    // Nothing from here on yields until the flood, so the viewer's socket reads none of it until the ring has moved on.
+    let pages=two_stalled_views(&f).await;
+    frame_of(&f,"foreign","other A");
+    frame_of(&f,"foreign","other B");
+    no_capture_follows(&f,&foreign);
+    flood(&state,"app");
+
+    let lagged=next_text(&mut viewer,Duration::from_secs(5)).await.expect("the socket reports the lag");
+    assert!(lagged.contains("\"events.lagged\"") && lagged.contains("\"missed\":6"),"{lagged}");
+    let mut again=Vec::new();
+    for _ in 0..2 {
+        let frame: Value=serde_json::from_str(&next_text(&mut viewer,Duration::from_secs(5)).await.expect("a page's newest frame")).unwrap();
+        again.push((frame["id"].as_str().unwrap().to_owned(),frame["seq"].as_u64().unwrap(),frame["generation"].as_u64().unwrap(),frame["data"].as_str().unwrap().to_owned()));
+    }
+    again.sort();
+    let mut want: Vec<_>=pages.iter().zip(["view-1 B","view-2 B"]).map(|((id,_,generation),data)| (id.clone(),2,*generation,data.to_owned())).collect();
+    want.sort();
+    assert_eq!(again,want,"each of the app's pages: its newest frame, in its current stream");
+    assert_eq!(next_text(&mut viewer,Duration::from_millis(200)).await,None,"nothing older follows: not the flood, not the other app's");
+    assert_eq!(chrome_acks(&f),3,"nothing is acked for the viewer: only each page's first frame, which had room");
+
+    // The viewer draws them and acks, as for any frame.
+    for (id,seq,generation,_) in &again {
+        f.cr.frame_ack(id,"app",*seq,Some(*generation)).unwrap();
+    }
+    tokio::time::timeout(Duration::from_secs(5),async { while chrome_acks(&f)<5 { tokio::time::sleep(Duration::from_millis(10)).await; } })
+        .await.expect("Chrome is released for both of the app's stalled pages");
+    for (id,_,generation) in &pages {
+        let t=f.cr.tab_of(id,"app").unwrap();
+        assert_eq!((t.acked,t.held_ack.len(),t.generation),(2,0,*generation),"acked up to the newest frame, in the same stream");
+    }
+    let x=f.cr.tab_of(&foreign,"other").unwrap();
+    assert_eq!((x.acked,x.held_ack.len()),(0,1),"another app's page is not the lagging socket's");
+    server.abort();
+}
+
+#[tokio::test]
+async fn a_pages_newest_frame_is_kept_only_for_its_current_stream_and_while_it_is_open() {
+    let f=Fixture::new().await;
+    let mut rx=f.host.state.frames.subscribe();
+    let id=resting_page(&f,"page").await;
+    frame(&f,"A",(400,300));
+    no_capture_follows(&f,&id);
+    let latest=|rx: &mut tokio::sync::broadcast::Receiver<Arc<crate::state::Frame>>| f.cr.latest_frames("app",rx).len();
+    assert_eq!((latest(&mut rx),f.cr.latest_frames("other",&mut rx).len()),(1,0),"kept for its own app");
+    assert!(rx.try_recv().is_err(),"the receiver is moved past every frame sent so far");
+    f.cr.update(&id,|t| t.new_stream());
+    assert_eq!(latest(&mut rx),0,"a new stream keeps nothing of the old one's");
+    frame(&f,"B",(400,300));
+    no_capture_follows(&f,&id);
+    assert_eq!(latest(&mut rx),1);
+    f.cr.tabs.lock().unwrap().remove(&id);
+    assert_eq!(latest(&mut rx),0,"gone with the page");
 }

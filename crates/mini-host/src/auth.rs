@@ -197,17 +197,46 @@ pub(crate) fn read_only_route_allowed(method: &axum::http::Method, path: &str) -
     )
 }
 
+/// [`live_token`] for a long-lived socket, which re-checks on every frame. A live answer is reused until it could have
+/// changed: a token deletion (the store's revision), a relay session epoch change or the chain's earliest expiry.
+pub(crate) struct LiveCheck<'a> {
+    state: &'a S,
+    hash: &'a str,
+    /// `(token revision, relay epoch, effective expiry)` when the token was last found live.
+    live: Option<(u64, u64, Option<i64>)>,
+}
+
+impl<'a> LiveCheck<'a> {
+    pub(crate) fn new(state: &'a S, hash: &'a str) -> Self {
+        Self { state, hash, live: None }
+    }
+
+    pub(crate) fn is_live(&mut self) -> bool {
+        // Read the stamp before the lookup: a deletion racing the lookup moves the revision past what is cached.
+        let stamp = (self.state.store.token_revision(), self.state.relay.session_epoch());
+        if let Some((revision, epoch, expires_at)) = self.live {
+            if (revision, epoch) == stamp && expires_at.is_none_or(|e| mini_contract::now_ms() < e) {
+                return true;
+            }
+        }
+        self.live = live_token(self.state, self.hash).ok().map(|row| (stamp.0, stamp.1, row.expires_at));
+        self.live.is_some()
+    }
+}
+
 /// Subscribe before checking validity so revocation cannot fall between check and subscription.
-/// The timer remains a fallback for expiry and credential deletions outside session management.
+/// The timer re-reads the database, a fallback for credential changes the store's revision cannot see.
 pub(crate) async fn wait_until_invalid(state: &S, hash: &str) {
     let mut events = state.events.subscribe();
     let mut expiry = tokio::time::interval(std::time::Duration::from_secs(1));
+    let mut check = LiveCheck::new(state, hash);
     loop {
-        if live_token(state, hash).is_err() {
+        if !check.is_live() {
             return;
         }
         tokio::select! {
-            _ = expiry.tick() => {},
+            // Look in the database whatever the cache says.
+            _ = expiry.tick() => check.live = None,
             _ = events.recv() => {},
         }
     }
@@ -328,5 +357,90 @@ mod tests {
     fn decode() {
         assert_eq!(super::percent_decode("ab%5Fc"), "ab_c");
         assert_eq!(super::percent_decode("abc%"), "abc%");
+    }
+}
+
+#[cfg(test)]
+mod live_check_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn host() -> (tempfile::TempDir, S) {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::HostBuilder::new(dir.path()).memory_keystore().build().unwrap().state;
+        (dir, state)
+    }
+
+    fn mint(state: &S, kind: TokenKind, meta: serde_json::Value, ttl: Option<i64>) -> String {
+        hash_token(&state.mint_token(kind, Some("dev.test"), None, meta, ttl).unwrap().0)
+    }
+
+    #[tokio::test]
+    async fn a_cached_check_still_ends_on_revocation_ancestors_bulk_deletes_epoch_and_expiry() {
+        let (_dir, state) = host();
+        let parent = mint(&state, TokenKind::Shell, json!({}), None);
+        let child = mint(&state, TokenKind::App, json!({ "parentToken": parent }), None);
+        let mut check = LiveCheck::new(&state, &child);
+        assert!(check.is_live() && check.is_live());
+        state.store.token_delete(&parent).unwrap();
+        assert!(!check.is_live(), "revoking an ancestor ends the derived credential on the next frame");
+
+        let app = mint(&state, TokenKind::App, json!({}), None);
+        let mut check = LiveCheck::new(&state, &app);
+        assert!(check.is_live());
+        state.store.tokens_delete_for_app("dev.test").unwrap();
+        assert!(!check.is_live(), "bulk deletion");
+
+        let remote = mint(&state, TokenKind::Shell, json!({ "relay": true, "relayEpoch": state.relay.session_epoch() }), None);
+        let mut check = LiveCheck::new(&state, &remote);
+        assert!(check.is_live());
+        state.relay.stop(&state).await;
+        assert!(!check.is_live(), "stopping the relay moves the session epoch");
+
+        let short = mint(&state, TokenKind::Shell, json!({}), Some(40));
+        let mut check = LiveCheck::new(&state, &short);
+        assert!(check.is_live());
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        assert!(!check.is_live(), "expiry needs no deletion or event");
+    }
+
+    #[tokio::test]
+    async fn the_cache_skips_the_database_and_the_timer_still_catches_deletions_it_cannot_see() {
+        let (dir, state) = host();
+        let hash = mint(&state, TokenKind::Shell, json!({}), None);
+        let mut check = LiveCheck::new(&state, &hash);
+        assert!(check.is_live());
+        // A second connection deletes behind the host's back, so the host's revision cannot move.
+        assert!(mini_store::Store::open(&dir.path().join("mini.db")).unwrap().token_delete(&hash).unwrap());
+        assert!(check.is_live(), "a cached answer does not query the database");
+        check.live = None;
+        assert!(!check.is_live());
+        tokio::time::timeout(std::time::Duration::from_secs(3), wait_until_invalid(&state, &hash))
+            .await
+            .expect("the timer re-reads the database");
+    }
+
+    /// `cargo test -p mini-host --lib live_check_tests::cost -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn cost() {
+        let (_dir, state) = host();
+        let mut hash = mint(&state, TokenKind::Shell, json!({}), None);
+        for _ in 0..2 {
+            hash = mint(&state, TokenKind::App, json!({ "parentToken": hash }), None);
+        }
+        let n = 20_000;
+        let started = std::time::Instant::now();
+        for _ in 0..n {
+            assert!(live_token(&state, &hash).is_ok());
+        }
+        let uncached = started.elapsed();
+        let mut check = LiveCheck::new(&state, &hash);
+        let started = std::time::Instant::now();
+        for _ in 0..n {
+            assert!(check.is_live());
+        }
+        let cached = started.elapsed();
+        println!("per frame, 3-token chain: live_token {:?}, LiveCheck {:?}", uncached / n, cached / n);
     }
 }

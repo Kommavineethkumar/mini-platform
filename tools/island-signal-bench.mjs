@@ -1,11 +1,16 @@
 // Measures the Voice -> shell -> Island level-signal channel on the real shell (docs/INTEGRATION.md, "Level signal").
 //
 //   node tools/island-signal-bench.mjs [path/to/mini]      (default target/debug/mini)
-//   env: CHROME=/usr/bin/google-chrome  UI=ui/shell/dist  SECONDS=8  OUT=/tmp/island-signal-bench.json  FRAMES=60
+//   env: CHROME=/usr/bin/google-chrome  UI=ui/shell/dist  SECONDS=8  OUT=/tmp/island-signal-bench.json  FRAMES=60  PACKAGES=packages  MIC=device|synthetic
 //
-// Installs Voice and Island from packages/*.minipkg (needs `node tools/pack-apps.mjs` first), serves the shell from UI
+// Installs Voice and Island from PACKAGES/*.minipkg (needs `node tools/pack-apps.mjs` first), serves the shell from UI
 // (MINI_DEV_UI) so a binary built before the latest shell still runs the latest shell, and drives headless Chrome with a fake
-// microphone. Two runs, each counted in the Island frame (what the person's eyes get) and in the Voice frame (the source):
+// microphone. The shell mounts the Island and Voice session frames only for first-party apps, and the host counts a package as
+// first party only when it is byte-identical to one in the catalogue embedded in the binary (MINI_LOCAL_PACKAGES at build time):
+// so PACKAGES must be that catalogue, and the bench says so when it is not. MIC=device (the default; Chrome's fake microphone) or
+// MIC=synthetic: headless Chrome on macOS never answers `getUserMedia` for the fake microphone (and a request left pending poisons
+// WebAudio for the page), so the shell page gets a WebAudio tone at `getUserMedia` instead, and nothing after the capture changes.
+// Two runs, each counted in the Island frame (what the person's eyes get) and in the Voice frame (the source):
 //   mic       the real path: the shell records the fake microphone, `mic.level` at the rate Voice asks for (levelHz 60), Voice publishes
 //             each value, the broker merges to one message per animation frame, the Island receives `link.data`.
 //   synthetic Voice publishes as fast as setInterval(4 ms) allows (about 200 a second): shows that the relay is bounded by the display,
@@ -25,6 +30,8 @@ const BIN = resolve(process.argv[2] ?? join(root, "target/debug/mini"));
 const CHROME = process.env.CHROME ?? "/usr/bin/google-chrome";
 const UI = resolve(process.env.UI ?? join(root, "ui/shell/dist"));
 const SECONDS = Number(process.env.SECONDS ?? "8");
+const PACKAGES = resolve(process.env.PACKAGES ?? join(root, "packages"));
+const MIC = process.env.MIC ?? "device";
 const OUT = process.env.OUT ?? "/tmp/island-signal-bench.json";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const freePort = () => new Promise((ok) => { const s = createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => ok(p)); }); });
@@ -49,13 +56,15 @@ try {
     return { status: r.status, body: text ? JSON.parse(text) : null };
   };
   for (const id of ["dev.mini.island", "dev.mini.voice"]) {
-    let r = await api("POST", "/api/v1/apps/install", { source: { kind: "file", path: join(root, "packages", `${id}.minipkg`) }, scope: { kind: "user" } });
+    let r = await api("POST", "/api/v1/apps/install", { source: { kind: "file", path: join(PACKAGES, `${id}.minipkg`) }, scope: { kind: "user" } });
     if (r.body?.status === "review") {
       const rev = r.body.review;
       const caps = (rev.capabilities ?? rev.requested ?? []).map((c) => c.id ?? c.capability).filter(Boolean);
       r = await api("POST", "/api/v1/apps/install/confirm", { reviewId: rev.id ?? rev.reviewId, grants: caps });
     }
     check(r.body?.status === "installed", `install ${id}`, r.body);
+    const got = await api("GET", `/api/v1/apps/${id}`);
+    check(got.body?.firstParty === true, `${id} is first party (PACKAGES is byte-identical to the binary's bundled catalogue)`, { firstParty: got.body?.firstParty, source: got.body?.source });
   }
 
   browser = await chromium.launch({
@@ -64,6 +73,14 @@ try {
   });
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, permissions: ["microphone"], reducedMotion: process.env.REDUCED ? "reduce" : "no-preference" });
   const page = await ctx.newPage();
+  if (MIC === "synthetic") await page.addInitScript(() => {
+    if (window !== window.top || !navigator.mediaDevices) return;
+    navigator.mediaDevices.getUserMedia = async () => {
+      const a = new AudioContext(), o = a.createOscillator(), g = a.createGain(), d = a.createMediaStreamDestination();
+      o.frequency.value = 220; g.gain.value = 0.5; o.connect(g).connect(d); o.start();
+      return d.stream;
+    };
+  });
   const errors = [];
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
   page.on("pageerror", (e) => errors.push("pageerror: " + e.message));
@@ -155,6 +172,7 @@ try {
         window.addEventListener("message", (e) => {
           const d = e.data;
           if (d?.mini === 1 && d.type === "mic.level" && typeof d.value === "number") window.parent.postMessage({ mini: 1, type: "link.publish", link: "voice.session", kind: "signal", data: [d.value] }, "*");
+          if (d?.mini === 1 && d.type === "mic.started") window.__micStarted = true;
           if (d?.mini === 1 && d.type === "mic.error") window.__micError = d.name + ": " + d.message;
         });
         window.parent.postMessage({ mini: 1, type: "mic.start", id: "bench", maxMs: 120000, levelHz: 60 }, "*");
@@ -166,8 +184,10 @@ try {
   result.islandModes = await island.evaluate(() => window.__modes ?? []);
   console.log("island.mode messages:", JSON.stringify(result.islandModes), process.env.REDUCED ? "(reduced motion)" : "");
   const micError = await voice.evaluate(() => window.__micError ?? null);
+  result.mic = MIC;
   if (micError) console.log("mic error:", micError);
-  check(mic.v.t.length > 10 && mic.i.t.length > 10, "mic path: the Island received a steady signal", { received: mic.i.t.length, source: mic.v.t.length, micError });
+  const micStarted = await voice.evaluate(() => window.__micStarted ?? false);
+  check(mic.v.t.length > 10 && mic.i.t.length > 10, "mic path: the Island received a steady signal", { received: mic.i.t.length, source: mic.v.t.length, micStarted, micError, hint: micStarted || micError ? undefined : "mic.pending but never mic.started: the browser's getUserMedia did not answer; try MIC=synthetic" });
   result.sourceHz = mic.v.t.length ? stats(mic.v.t).hz : 0;
 
   // 2. a source faster than the display: Voice publishes about 250 a second.

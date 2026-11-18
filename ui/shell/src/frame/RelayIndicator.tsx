@@ -1,10 +1,9 @@
 import { Icon } from "@mini/kit";
 import { lockedNow } from "../state/audience";
 import { navigate } from "../state/store";
-import { useRelayStatus } from "../pages/relay/useRelayStatus";
+import type { useRelayStatus } from "../pages/relay/useRelayStatus";
 
-export function RelayIndicator() {
-  const load = useRelayStatus(lockedNow.value);
+export function RelayIndicator({ load }: { load: ReturnType<typeof useRelayStatus> }) {
   const status = load.data?.status;
   if (lockedNow.value || load.unavailable || load.error || !status || status.state === "stopped") return null;
   const state = { starting: "Starting…", running: "Running", error: "Error" }[status.state];

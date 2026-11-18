@@ -34,6 +34,7 @@ export function App() {
   useEffect(() => {
     alive.current = true;
     let timer: ReturnType<typeof setInterval> | undefined;
+    let visible = !document.hidden;
     const off: (() => void)[] = [];
     void mini.ready().then(() => {
       if (!alive.current) return;
@@ -44,8 +45,11 @@ export function App() {
         const phase = ev.phase;
         setEngine((e) => e ? { ...e, download: { phase, received: typeof ev.received === "number" ? ev.received : 0, total: typeof ev.total === "number" ? ev.total : 0, error: typeof ev.error === "string" ? ev.error : undefined } } : e);
         if (["ready", "error", "cancelled"].includes(phase)) void refresh();
-      }), mini.on("engine.changed", () => { void refresh(); }));
-      void refresh(); timer = setInterval(() => { void refresh(); }, 2000);
+      }), mini.on("engine.changed", () => { void refresh(); }), mini.on("visibility", (value) => {
+        visible = value;
+        if (visible && !document.hidden) void refresh();
+      }));
+      void refresh(); timer = setInterval(() => { if (visible && !document.hidden) void refresh(); }, 2000);
     }, (e) => { if (alive.current) setError(String(e?.message ?? e)); });
     return () => { alive.current = false; revision.current++; clearInterval(timer); off.forEach((f) => f()); };
   }, []);

@@ -184,6 +184,7 @@ try {
   startPhase("idle-initial");
   await check(`idle ${idleMs}ms keeps the events socket connected`, async () => {
     const before = meter.openSockets("A", "/api/v1/events").length; await sleep(idleMs); await meter.flush();
+    must(browser.isConnected() && !A.page.isClosed(), "browser closed during the idle measurement");
     must(meter.openSockets("A", "/api/v1/events").length === before && before > 0, "events socket dropped while idle");
   });
 
@@ -220,7 +221,10 @@ try {
   await meter.flush();
 
   startPhase("idle-with-apps");
-  await check(`idle ${idleMs}ms with Browser, Focus and Notes views open`, async () => { await sleep(idleMs); await meter.flush(); });
+  await check(`idle ${idleMs}ms with Browser, Focus and Notes views open`, async () => {
+    await sleep(idleMs); await meter.flush();
+    must(browser.isConnected() && !A.page.isClosed(), "browser closed during the idle measurement");
+  });
 
   startPhase("reconnect");
   await check("disconnect then reconnect: sockets drop, reopen with hello, API works", async () => {

@@ -74,6 +74,21 @@ it("counts down locally and settles at the deadline without per-second host call
   expect(host.textContent).toContain("Block complete");
 });
 
+it("skips hidden countdown redraws while still settling the deadline", async () => {
+  vi.useFakeTimers(); vi.setSystemTime(new Date("2026-01-01T12:00:00Z"));
+  mocks.status = { status: "active", remainingSeconds: 10, progress: 0, todayCount: 0, session: { title: "Test", status: "active", durationMin: 1 } };
+  await mount();
+  const initial = statusCalls();
+  await emit("visibility", false);
+  await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+  expect(host.querySelector(".time")?.textContent).toBe("0:10");
+  expect(statusCalls()).toBe(initial);
+  mocks.status = { status: "idle", remainingSeconds: 0, progress: 1, todayCount: 1, session: { title: "Test", status: "completed" } };
+  await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+  expect(statusCalls()).toBe(initial + 1);
+  expect(host.textContent).toContain("Block complete");
+});
+
 it("reconciles remote session changes, later digests and reconnect gaps", async () => {
   await mount();
   const initial = statusCalls();

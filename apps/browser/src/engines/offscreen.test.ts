@@ -1,7 +1,15 @@
 // Frames in, acknowledgements out, input back: the off-screen adapter against fakes.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { signal } from "@preact/signals";
 
 const handlers = new Map<string, (e: any) => void>();
+const pages = signal({ tab1: { adapter: "offscreen", wvId: "wv1" } });
+const tabs = signal({ tabs: [{ id: "tab1", title: "Tab" }] });
+vi.mock("../pages", () => ({ pages }));
+vi.mock("../state", () => ({ tabs }));
+vi.mock("../ui/common", () => ({ titleOf: (tab: { title: string }) => tab.title }));
 vi.mock("../mini", () => ({ mini: { app: { id: "dev.mini.browser" }, on: (ev: string, fn: (e: any) => void) => { handlers.set(ev, fn); return () => handlers.delete(ev); } } }));
 vi.mock("../clipboard", () => ({ copyText: vi.fn(async () => true) }));
 vi.mock("../webview", () => ({ wv: { edit: vi.fn(async () => ({ text: "Selected text" })), frameAck: vi.fn(async () => ({})), input: vi.fn(async () => ({})) } }));
@@ -65,7 +73,7 @@ describe("frame pump", () => {
 });
 
 describe("surfaces", () => {
-  const ack = vi.fn(async () => ({}));
+  const ack = vi.fn(async (_id: string, _seq: number, _generation?: number) => ({}));
   const input = vi.fn(async () => ({}));
   const decode = vi.fn(async () => ({ close: vi.fn() }));
   beforeEach(() => { ack.mockClear(); input.mockClear(); decode.mockClear(); O.closeSurface("wv1"); });
@@ -107,6 +115,69 @@ describe("surfaces", () => {
     O.attachCanvas("wv1", c.el);
     await tick();
     expect(c.drawn).toHaveLength(1);
+  });
+
+  it("acknowledges hidden frames without decoding and paints only the newest on return", async () => {
+    const s = O.openSurface("wv1", "tab1", { ack, input, decode });
+    for (let seq = 1; seq <= 5; seq++) {
+      O.onFrame(frame(seq, { generation: 7, cursor: "hand" }));
+      await tick();
+    }
+    expect(decode).toHaveBeenCalledTimes(0);
+    expect(ack.mock.calls.map(([, seq, generation]) => [seq, generation])).toEqual([[1, 7], [2, 7], [3, 7], [4, 7], [5, 7]]);
+    expect(s.latest?.seq).toBe(5);
+    expect(s.viewport).toEqual({ width: 800, height: 500 });
+    const c = fakeCanvas();
+    O.attachCanvas("wv1", c.el);
+    await tick();
+    expect(decode).toHaveBeenCalledTimes(1);
+    expect(decode).toHaveBeenCalledWith(expect.objectContaining({ seq: 5 }));
+    expect(c.drawn).toHaveLength(1);
+    expect(c.el.style.cursor).toBe("pointer");
+  });
+
+  it("releases the canvas backing store and an in-flight bitmap when hidden", async () => {
+    let finish!: (image: { close: () => void }) => void;
+    const close = vi.fn();
+    const s = O.openSurface("wv1", "tab1", { ack, input, decode: () => new Promise((resolve) => { finish = resolve; }) });
+    const c = fakeCanvas();
+    O.attachCanvas("wv1", c.el);
+    c.el.width = 1600; c.el.height = 1000;
+    O.onFrame(frame(1, { generation: 9 }));
+    O.attachCanvas("wv1", null);
+    expect([c.el.width, c.el.height]).toEqual([0, 0]);
+    finish({ close });
+    await tick();
+    expect(close).toHaveBeenCalledOnce();
+    expect(c.drawn).toHaveLength(0);
+    expect(ack).toHaveBeenCalledWith("wv1", 1, 9);
+    O.closeSurface("wv1");
+    expect(s.latest).toBeNull();
+  });
+
+  it("attaches only the visible tab and restores it after switching back", async () => {
+    const { OffscreenPages } = await import("../ui/Offscreen");
+    const s = O.openSurface("wv1", "tab1", { ack, input, decode });
+    const root = document.createElement("div");
+    document.body.append(root);
+    try {
+      await act(async () => render(h(OffscreenPages, { shownId: "tab1" }), root));
+      const canvas = root.querySelector("canvas")!;
+      expect(s.canvas).toBe(canvas);
+      canvas.width = 1600; canvas.height = 1000;
+      await act(async () => render(h(OffscreenPages, { shownId: null }), root));
+      expect(s.canvas).toBeNull();
+      expect([canvas.width, canvas.height]).toEqual([0, 0]);
+      O.onFrame(frame(1)); await tick();
+      expect(decode).not.toHaveBeenCalled();
+      await act(async () => render(h(OffscreenPages, { shownId: "tab1" }), root));
+      await tick();
+      expect(s.canvas).toBe(canvas);
+      expect(decode).toHaveBeenCalledTimes(1);
+      expect([canvas.width, canvas.height]).toEqual([1600, 1000]);
+    } finally {
+      render(null, root); root.remove(); O.closeSurface("wv1");
+    }
   });
 
   it("takes the cursor hint from the host, only a real CSS cursor", () => {
@@ -298,6 +369,7 @@ describe("native Chromium input regressions", () => {
     let finish!: (image: any) => void;
     const ack = vi.fn(), close = vi.fn();
     O.openSurface("detached", "a", { ack, input: () => {}, decode: () => new Promise((r) => { finish = r; }) });
+    O.attachCanvas("detached", fakeCanvas().el);
     O.onFrame(frame(1, { id: "detached" })); O.closeSurface("detached");
     finish({ close }); await tick();
     expect(ack).not.toHaveBeenCalled(); expect(close).toHaveBeenCalled();

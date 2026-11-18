@@ -7,6 +7,7 @@
 import { computed, effect, signal, untracked } from "@preact/signals";
 import type { MiniEvent, WidgetState } from "@mini/types";
 import { api, explain, HostError } from "../api/client";
+import { sameContext } from "./contextSwitch";
 import { activeWorkspaceId, apps, appById, boot, contexts, eventTaps, openView, readSetting, toast } from "./store";
 import {
   addSidebarWidget, addTopbarWidget, instanceKey, moveSidebarWidget, parseSidebarWidgets, parseTopbarWidgets, removeSidebarWidget, serializeSidebarWidgets,
@@ -26,47 +27,93 @@ export const widgetNow = signal(Date.now());
 export const sidebarFull = computed(() => sidebarWidgets.value.length >= SIDEBAR_WIDGETS_MAX);
 export const topbarFull = computed(() => topbarWidgets.value.length >= TOPBAR_WIDGETS_MAX);
 
-const setState = (k: string, s: WidgetState) => { widgetStates.value = { ...widgetStates.value, [k]: s }; };
+type WidgetRef = { app: string; widget: string; input?: Record<string, unknown> };
+/** Recently hidden instances can paint immediately on return, without retaining every old input variant. */
+export const UNOBSERVED_WIDGETS_MAX = 32;
+const holders = new Map<string, WidgetRef[]>();
+const requests = new Map<string, symbol>();
+let contextVersion = 0;
+const watchedWidgets = () => new Map([...holders.values()].flat().map((w) => [keyOf(w), w]));
+
+function pruneStates(): void {
+  const protectedKeys = new Set([...watchedWidgets().keys(), ...requests.keys()]);
+  const entries = Object.entries(widgetStates.peek());
+  let unobserved = 0;
+  const keep = entries.reverse().filter(([k]) => protectedKeys.has(k) || ++unobserved <= UNOBSERVED_WIDGETS_MAX);
+  if (keep.length !== entries.length) widgetStates.value = Object.fromEntries(keep.reverse());
+}
+
+const setState = (k: string, s: WidgetState) => {
+  const next = { ...widgetStates.peek() };
+  delete next[k]; // insertion order is the last successful update, used by pruning
+  widgetStates.value = { ...next, [k]: s };
+};
 const keyOf = (w: { app: string; widget: string; input?: unknown }) => instanceKey(w.app, w.widget, w.input);
 
 // ---------------------------------------------------------------- reading
 
 /** Read one instance (the host answers from its cache unless `force`) and keep the answer. Never throws: a failed read becomes an `error` state. */
-export async function readWidget(w: { app: string; widget: string; input?: Record<string, unknown> }, force = false): Promise<WidgetState | null> {
+export async function readWidget(w: WidgetRef, force = false): Promise<WidgetState | null> {
   const k = keyOf(w);
+  const request = Symbol();
+  requests.set(k, request);
   try {
     const s = await api.widgetRead(w.app, w.widget, w.input, force);
+    if (requests.get(k) !== request) return null;
     setState(k, s);
     return s;
   } catch (e) {
+    if (requests.get(k) !== request) return null;
     if (e instanceof HostError && e.status === 404) { // the app or the widget went away: show the "off" state
       const s = { key: k, appId: w.app, widget: w.widget, status: "off", data: null, updatedAt: null, refreshSec: 0, effectiveRefreshSec: 0, throttled: false, visible: false, reason: "no_widget" } as WidgetState;
       setState(k, s);
       return s;
     }
-    const prev = widgetStates.value[k];
+    const prev = widgetStates.peek()[k];
     setState(k, { ...(prev ?? { key: k, appId: w.app, widget: w.widget, data: null, updatedAt: null, refreshSec: 0, effectiveRefreshSec: 0, throttled: false, visible: false }), status: "error", error: explain(e) } as WidgetState);
     return null;
+  } finally {
+    if (requests.get(k) === request) requests.delete(k);
+    pruneStates();
   }
 }
 
 /** The Resume button of a paused widget. */
-export async function resumeWidget(w: { app: string; widget: string; input?: Record<string, unknown> }): Promise<void> {
-  try { setState(keyOf(w), await api.widgetResume(w.app, w.widget, w.input)); }
-  catch (e) { toast(explain(e), { icon: "warn" }); }
+export async function resumeWidget(w: WidgetRef): Promise<void> {
+  const k = keyOf(w);
+  const request = Symbol();
+  requests.set(k, request);
+  try {
+    const s = await api.widgetResume(w.app, w.widget, w.input);
+    if (requests.get(k) === request) setState(k, s);
+  } catch (e) {
+    if (requests.get(k) === request) toast(explain(e), { icon: "warn" });
+  } finally {
+    if (requests.get(k) === request) requests.delete(k);
+    pruneStates();
+  }
 }
 
 /**
  * Say which widgets are on screen. Holder names are the caller's own: `""` clears the list (the host stops refreshing what nobody
  * watches). The first read of each is immediate, then the host pushes `widget.changed`.
  */
-export async function watchWidgets(holder: string, list: { app: string; widget: string; input?: Record<string, unknown> }[]): Promise<void> {
+export async function watchWidgets(holder: string, list: WidgetRef[]): Promise<void> {
+  if (list.length) holders.set(holder, list);
+  else holders.delete(holder);
+  const version = contextVersion;
+  pruneStates();
   try {
     await api.widgetWatch(holder, list);
+    if (holders.get(holder) !== list || version !== contextVersion) return;
     await Promise.all(list.map((w) => readWidget(w)));
   } catch (e) { console.warn("[mini] could not watch widgets", e); }
 }
-export const unwatchWidgets = (holder: string) => api.widgetWatch(holder, []).catch(() => { /* host gone or restarting */ });
+export const unwatchWidgets = (holder: string) => {
+  holders.delete(holder);
+  pruneStates();
+  return api.widgetWatch(holder, []).catch(() => { /* host gone or restarting */ });
+};
 
 // ---------------------------------------------------------------- the sidebar list
 
@@ -201,24 +248,31 @@ let wired = false;
 export function wireWidgets(): void {
   if (wired) return;
   wired = true;
+  let previousContext = contexts.peek()?.active;
+  effect(() => {
+    const context = contexts.value?.active;
+    if (context === previousContext || sameContext(context, previousContext)) return;
+    previousContext = context;
+    untracked(() => {
+      ++contextVersion;
+      requests.clear();
+      widgetStates.value = {};
+      for (const w of watchedWidgets().values()) void readWidget(w);
+    });
+  });
   eventTaps.add((ev: MiniEvent) => {
     if (ev.type === "widget.changed") {
       const app = typeof ev.appId === "string" ? ev.appId : "";
       const widget = typeof ev.widget === "string" ? ev.widget : "";
       const key = typeof ev.key === "string" ? ev.key : "";
-      for (const [k, s] of Object.entries(widgetStates.value)) {
-        if (s.key === key || (s.appId === app && s.widget === widget)) {
-          const [a, w, ...rest] = k.split("/");
-          let input: Record<string, unknown> | undefined;
-          try { input = rest.length ? (JSON.parse(rest.join("/")) as Record<string, unknown>) : undefined; } catch { input = undefined; }
-          if (a && w) void readWidget({ app: a, widget: w, input: input && Object.keys(input).length ? input : undefined });
-        }
+      for (const [k, w] of watchedWidgets()) {
+        if (widgetStates.peek()[k]?.key === key || (w.app === app && w.widget === widget)) void readWidget(w);
       }
     } else if (ev.type === "settings.changed") {
       const keys = Array.isArray(ev.keys) ? (ev.keys as unknown[]) : [];
       if (!keys.length || keys.includes(SIDEBAR_WIDGETS_KEY) || keys.includes(TOPBAR_WIDGETS_KEY)) void loadSidebarWidgets();
     } else if (ev.type === "apps.changed") {
-      for (const w of [...sidebarWidgets.value, ...topbarWidgets.value]) void readWidget(w);
+      for (const w of watchedWidgets().values()) void readWidget(w);
     }
   });
   effect(() => {

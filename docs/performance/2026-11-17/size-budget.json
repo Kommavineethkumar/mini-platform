@@ -1,0 +1,180 @@
+{
+  "budgetBytes": 26214400,
+  "binary": {
+    "path": "target/release/mini",
+    "present": true,
+    "bytes": 19324864,
+    "budget": 26214400,
+    "headroom": 6889536,
+    "percent": 73.718505859375,
+    "status": "ok"
+  },
+  "packages": {
+    "dir": "/tmp/mini-performance-packages",
+    "present": true,
+    "files": [
+      {
+        "name": "dev.mini.agent.minipkg",
+        "bytes": 677644,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.browser.minipkg",
+        "bytes": 252282,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.builder.minipkg",
+        "bytes": 215884,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.capital.minipkg",
+        "bytes": 139826,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.checkin.minipkg",
+        "bytes": 142787,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.dashboard.minipkg",
+        "bytes": 198599,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.editor.minipkg",
+        "bytes": 408315,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.engine.chromium.minipkg",
+        "bytes": 136629,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.files.minipkg",
+        "bytes": 150868,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.focus.minipkg",
+        "bytes": 140921,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.island.minipkg",
+        "bytes": 149640,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.notes.minipkg",
+        "bytes": 190023,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.portal.minipkg",
+        "bytes": 260187,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.reader.minipkg",
+        "bytes": 675550,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.recipes.minipkg",
+        "bytes": 180873,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.remote.minipkg",
+        "bytes": 172084,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.sysmon.minipkg",
+        "bytes": 187736,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.teamboard.minipkg",
+        "bytes": 205290,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.terminal.minipkg",
+        "bytes": 318505,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.vault.minipkg",
+        "bytes": 140171,
+        "limit": 2097152,
+        "status": "ok"
+      },
+      {
+        "name": "dev.mini.voice.minipkg",
+        "bytes": 158486,
+        "limit": 2097152,
+        "status": "ok"
+      }
+    ],
+    "total": 5102300,
+    "totalLimit": 8388608,
+    "totalStatus": "ok"
+  },
+  "embedded": {
+    "found": 21,
+    "bytes": 5102300,
+    "names": [
+      "dev.mini.agent.minipkg",
+      "dev.mini.browser.minipkg",
+      "dev.mini.builder.minipkg",
+      "dev.mini.capital.minipkg",
+      "dev.mini.checkin.minipkg",
+      "dev.mini.dashboard.minipkg",
+      "dev.mini.editor.minipkg",
+      "dev.mini.engine.chromium.minipkg",
+      "dev.mini.files.minipkg",
+      "dev.mini.focus.minipkg",
+      "dev.mini.island.minipkg",
+      "dev.mini.notes.minipkg",
+      "dev.mini.portal.minipkg",
+      "dev.mini.reader.minipkg",
+      "dev.mini.recipes.minipkg",
+      "dev.mini.remote.minipkg",
+      "dev.mini.sysmon.minipkg",
+      "dev.mini.teamboard.minipkg",
+      "dev.mini.terminal.minipkg",
+      "dev.mini.vault.minipkg",
+      "dev.mini.voice.minipkg"
+    ],
+    "percentOfBinary": 26.40277313206447
+  },
+  "sections": null,
+  "symbols": null,
+  "warnings": [],
+  "failures": [],
+  "ok": true
+}

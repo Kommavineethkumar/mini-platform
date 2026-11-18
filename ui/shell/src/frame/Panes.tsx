@@ -6,7 +6,7 @@
 // with catch/release hysteresis (Alt bypasses), a dragged pane can be inserted between columns, swapped, docked or
 // torn off into its own window, and every one of those has a keyboard/menu path through `state/arrange.ts`.
 import { signal } from "@preact/signals";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Button, Icon, MenuItem, Popover, formatShortcut, textPx } from "@mini/kit";
 import { api } from "../api/client";
 import { announce } from "../state/announce";
@@ -334,6 +334,7 @@ function frameCoalescer(apply: (ev: PointerEvent) => void) {
       if (frame === -1) frame = id; // a synchronous frame (tests) already ran
     },
     flush() { if (frame > 0) cancelAnimationFrame(frame); run(); },
+    cancel() { if (frame > 0) cancelAnimationFrame(frame); frame = 0; latest = null; },
   };
 }
 
@@ -354,6 +355,11 @@ export function Panes() {
   const l = layout.value;
   const allCols = columns(l);
   const lm = layoutMode.value;
+  const resize = useRef<{ grip: HTMLElement; cancel: () => void } | null>(null);
+  useLayoutEffect(() => {
+    if (resize.current && !resize.current.grip.isConnected) resize.current.cancel();
+  });
+  useLayoutEffect(() => () => resize.current?.cancel(), []);
   // Escape leaves a focused mode, unless something else owns the key (a dialog, a menu, a field, a drag).
   useEffect(() => {
     if (lm === "shell") return;
@@ -414,9 +420,34 @@ export function Panes() {
     };
   };
 
+  const trackResize = (e: PointerEvent, grip: HTMLElement, frames: ReturnType<typeof frameCoalescer>, snap: ReturnType<typeof snapper>) => {
+    let ended = false;
+    const finish = (commit: boolean) => {
+      if (ended) return;
+      ended = true;
+      resize.current = null;
+      grip.removeEventListener("pointermove", move);
+      grip.removeEventListener("pointerup", up);
+      grip.removeEventListener("pointercancel", cancel);
+      grip.removeEventListener("lostpointercapture", cancel);
+      if (commit) frames.flush(); else frames.cancel();
+      grip.classList.remove("on"); resizing.value = false; snap.end();
+      try { grip.releasePointerCapture(e.pointerId); } catch { /* already released */ }
+    };
+    const move = (ev: PointerEvent) => { if (ev.pointerId === e.pointerId) frames.push(ev); };
+    const up = (ev: PointerEvent) => { if (ev.pointerId === e.pointerId) finish(true); };
+    const cancel = (ev?: PointerEvent) => { if (!ev || ev.pointerId === e.pointerId) finish(false); };
+    resize.current = { grip, cancel };
+    grip.addEventListener("pointermove", move);
+    grip.addEventListener("pointerup", up);
+    grip.addEventListener("pointercancel", cancel);
+    grip.addEventListener("lostpointercapture", cancel);
+  };
+
   // ---- column grip
   const startColResize = (e: PointerEvent, i: number) => {
     e.preventDefault();
+    resize.current?.cancel();
     const grip = e.currentTarget as HTMLElement;
     const widths = measureCols();
     const sx = e.clientX;
@@ -444,18 +475,13 @@ export function Panes() {
       apply(resizePair(widths, i, pos - base));
       layOutNow(host, n);
     });
-    const move = (ev: PointerEvent) => frames.push(ev);
-    const up = () => {
-      frames.flush();
-      grip.removeEventListener("pointermove", move); grip.removeEventListener("pointerup", up); grip.removeEventListener("pointercancel", up);
-      grip.classList.remove("on"); resizing.value = false; snap.end();
-    };
-    grip.addEventListener("pointermove", move); grip.addEventListener("pointerup", up); grip.addEventListener("pointercancel", up);
+    trackResize(e, grip, frames, snap);
   };
 
   // ---- dock grip
   const startDockResize = (e: PointerEvent) => {
     e.preventDefault();
+    resize.current?.cancel();
     const grip = e.currentTarget as HTMLElement;
     const host = grip.parentElement!;
     const total = host.getBoundingClientRect().height || areaHeight();
@@ -475,9 +501,7 @@ export function Panes() {
       setLayout(setDockHeight(layout.value, clampDock(pos, total)));
       layOutNow(host, n);
     });
-    const move = (ev: PointerEvent) => frames.push(ev);
-    const up = () => { frames.flush(); grip.removeEventListener("pointermove", move); grip.removeEventListener("pointerup", up); grip.removeEventListener("pointercancel", up); grip.classList.remove("on"); resizing.value = false; snap.end(); };
-    grip.addEventListener("pointermove", move); grip.addEventListener("pointerup", up); grip.addEventListener("pointercancel", up);
+    trackResize(e, grip, frames, snap);
   };
 
   // ---- grips from the keyboard: Arrow 24 px, Shift+Arrow next snap, Home/End, Enter lists the snaps, Escape restores

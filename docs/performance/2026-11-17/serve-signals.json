@@ -1,0 +1,67 @@
+{
+  "baselineSigterm": {
+    "signal": "SIGTERM",
+    "hostPid": 55536,
+    "enginePids": [
+      55537,
+      55538,
+      55539,
+      55540,
+      55541,
+      55543
+    ],
+    "hostExitCode": null,
+    "hostSignal": "SIGTERM",
+    "engineChildrenGone": false,
+    "survivingPids": [
+      55537,
+      55538,
+      55539,
+      55540,
+      55541,
+      55543
+    ],
+    "runtimeFileRemoved": false,
+    "passed": false,
+    "error": "host must exit successfully through graceful shutdown\n\nnull !== 0\n",
+    "cleanupVerified": true
+  },
+  "fixedSigterm": {
+    "signal": "SIGTERM",
+    "hostPid": 61875,
+    "enginePids": [
+      61876,
+      61877,
+      61878,
+      61879,
+      61880,
+      61882
+    ],
+    "hostExitCode": 0,
+    "hostSignal": null,
+    "engineChildrenGone": true,
+    "survivingPids": [],
+    "runtimeFileRemoved": true,
+    "passed": true,
+    "cleanupVerified": true
+  },
+  "fixedSigint": {
+    "signal": "SIGINT",
+    "hostPid": 61968,
+    "enginePids": [
+      62021,
+      62022,
+      62023,
+      62024,
+      62025,
+      62027
+    ],
+    "hostExitCode": 0,
+    "hostSignal": null,
+    "engineChildrenGone": true,
+    "survivingPids": [],
+    "runtimeFileRemoved": true,
+    "passed": true,
+    "cleanupVerified": true
+  }
+}

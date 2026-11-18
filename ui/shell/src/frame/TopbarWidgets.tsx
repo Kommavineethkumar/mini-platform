@@ -15,11 +15,11 @@ import "./topbarActions.css";
 
 const HOLDER = "topbar";
 
-export function TopbarWidgets() {
+export function TopbarWidgets({ visible }: { visible: boolean }) {
   useEffect(() => { wireWidgets(); }, []);
   const list = topbarWidgets.value;
   const locked = lockedNow.value;
-  const sig = locked ? "" : list.map((w) => instanceKey(w.app, w.widget, w.input)).join("|");
+  const sig = locked || !visible ? "" : list.map((w) => instanceKey(w.app, w.widget, w.input)).join("|");
   // Tell the host which widgets are on screen: nothing refreshes for a hidden or locked top bar.
   useEffect(() => {
     if (!sig) { void unwatchWidgets(HOLDER); return; }
@@ -29,7 +29,7 @@ export function TopbarWidgets() {
   const [cur, setCur] = useState(0);
   const [menu, setMenu] = useState<{ x: number; y: number; w: SidebarWidget; title: string } | null>(null);
   const bar = useRef<HTMLDivElement>(null);
-  if (locked || !list.length) return null;
+  if (locked || !visible || !list.length) return null;
 
   const chips = list.flatMap((w) => {
     const app = appById.value.get(w.app);

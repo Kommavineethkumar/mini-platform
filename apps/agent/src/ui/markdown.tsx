@@ -3,6 +3,7 @@
 // Builds vnodes directly (never innerHTML), so model output cannot inject markup.
 import { Icon, IconSwapButton } from "@mini/kit";
 import type { ComponentChildren, JSX } from "preact";
+import { memo } from "preact/compat";
 import { copyText } from "./copy";
 
 const SAFE_URL = /^(https?:|mailto:)/i;
@@ -249,7 +250,7 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
   return blocks;
 }
 
-export function Markdown({ text, caret }: { text: string; caret?: boolean }) {
+export const Markdown = memo(function Markdown({ text, caret }: { text: string; caret?: boolean }) {
   const blocks = blocksOf(text.replace(/\r\n/g, "\n").split("\n"));
   if (caret) {
     const caretEl = <span class="caret" aria-hidden="true" />;
@@ -257,4 +258,4 @@ export function Markdown({ text, caret }: { text: string; caret?: boolean }) {
     else blocks.push(<span key="c" class="caret-wrap">{caretEl}</span>);
   }
   return <div class="md">{blocks}</div>;
-}
+});

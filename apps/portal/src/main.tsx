@@ -1,20 +1,24 @@
 import { render } from "preact";
 import "@mini/kit";
-import "./portal.css";
-import "./stage.css";
 import { boot } from "./host";
-import { App } from "./app";
 import { Empty } from "@mini/kit";
 
 const root = document.getElementById("app")!;
 root.style.height = "100%";
 document.documentElement.style.height = "100%";
 
+// Each view is its own chunk, fetched once the shell says which view this is: the topbar island never loads the sections.
 async function start() {
   try {
     const init = await boot();
+    if (init.view.id === "island") {
+      const { IslandView } = await import("./Island");
+      render(<IslandView />, root);
+      return;
+    }
     const params = (init.view.params ?? {}) as { section?: string };
-    render(<App viewId={init.view.id} initialSection={params.section} />, root);
+    const { App } = await import("./app");
+    render(<App initialSection={params.section} />, root);
   } catch (e) {
     render(<div style={{ height: "100%", display: "grid", placeItems: "center" }}><Empty icon="warn" title="Portal could not start" sub={(e as Error).message} /></div>, root);
   }

@@ -54,6 +54,9 @@ export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
       return Array.isArray(runs) ? runs : [];
     },
     async bots() {
+      // No Agent installed: the host would answer 404 (and the browser logs it), so ask the action list instead of the Agent.
+      if (agent !== true) await refreshAgent();
+      if (agent === false) throw new Error("The Agent app is not installed.");
       const response = await mini.invoke("agent.conversations.list.v1", { limit: 100 });
       if (response.status !== "ok") throw new Error("The Agent bot list is unavailable.");
       const result = response.output as { conversations?: (BotTarget & { bot?: boolean; archived?: boolean })[] };

@@ -3,14 +3,16 @@
 use crate::auth::Caller;
 use crate::backends::PtyInput;
 use crate::error::{err, ApiResult};
-use crate::state::S;
+use crate::state::{Frame, S};
 use crate::{apps, dispatch};
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, State};
 use axum::response::Response;
 use mini_contract::{Actor, ErrorCode, Event};
 use mini_store::TokenKind;
+use std::sync::Arc;
 use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::broadcast::Receiver;
 
 /// Which events a caller may see.
 pub fn visible(caller: &Caller, ev: &Event) -> bool {
@@ -58,13 +60,46 @@ async fn events_loop(s: S, caller: Caller, mut socket: WebSocket) {
         _ = crate::auth::wait_until_invalid(&s, &caller.token_hash) => {},
         _ = async {
             let mut rx = s.events.subscribe();
+            // Frames go only to their owning app's tokens: the shell and external agents never subscribe.
+            let frame_app = match &caller.actor { Actor::App { app_id } | Actor::Agent { app_id, .. } => Some(app_id.as_str()), _ => None };
+            let mut frames = frame_app.map(|_| s.frames.subscribe());
+            let mut live = crate::auth::LiveCheck::new(&s, &caller.token_hash);
             let hello = Event::new("hello", serde_json::json!({ "actor": caller.actor }));
             if socket.send(Message::Text(serde_json::to_string(&hello).unwrap_or_default().into())).await.is_err() {
                 return;
             }
-            loop {
-                if crate::auth::live_token(&s, &caller.token_hash).is_err() { break; }
+            'events: loop {
+                if !live.is_live() { break; }
                 tokio::select! {
+                    frame = next_frame(&mut frames) => match frame {
+                        Ok(frame) => {
+                            if frame_app != Some(frame.app_id.as_str()) {
+                                continue;
+                            }
+                            // A token revoked or expired while this socket waited gets no picture.
+                            if !live.is_live() || socket.send(Message::Text(frame.text.clone())).await.is_err() {
+                                break;
+                            }
+                        }
+                        Err(RecvError::Lagged(n)) => {
+                            if !live.is_live() {
+                                break;
+                            }
+                            let lag = Event::new("events.lagged", serde_json::json!({ "missed": n }));
+                            if socket.send(Message::Text(serde_json::to_string(&lag).unwrap_or_default().into())).await.is_err() {
+                                break;
+                            }
+                            // A frame missed may be a page's newest, which a viewer must draw and ack for the page to go on: the
+                            // newest of each of the app's pages goes again in their place. Nothing is acked for the app.
+                            let (Some(app), Some(rx)) = (frame_app, frames.as_mut()) else { continue };
+                            for frame in s.frames_after_lag(app, rx) {
+                                if socket.send(Message::Text(frame.text.clone())).await.is_err() {
+                                    break 'events;
+                                }
+                            }
+                        }
+                        Err(RecvError::Closed) => break,
+                    },
                     ev = rx.recv() => match ev {
                         Ok(ev) => {
                             if !visible(&caller, &ev) {
@@ -99,6 +134,14 @@ async fn events_loop(s: S, caller: Caller, mut socket: WebSocket) {
         } => {},
     }
     let _ = tokio::time::timeout(std::time::Duration::from_secs(1), socket.send(Message::Close(None))).await;
+}
+
+/// The next frame for a socket that takes frames; never, for one that does not.
+async fn next_frame(rx: &mut Option<Receiver<Arc<Frame>>>) -> Result<Arc<Frame>, RecvError> {
+    match rx {
+        Some(rx) => rx.recv().await,
+        None => std::future::pending().await,
+    }
 }
 
 /// A text frame a PTY client sent: control (JSON with a `type`) or, for anything else, typed text.
@@ -179,8 +222,9 @@ pub async fn pty(State(s): State<S>, caller: Caller, Path(id): Path<String>, ws:
                     let _ = socket.send(Message::Close(None)).await;
                     return;
                 }
+                let mut live = crate::auth::LiveCheck::new(&s, &caller.token_hash);
                 loop {
-                    if crate::auth::live_token(&s, &caller.token_hash).is_err() { break; }
+                    if !live.is_live() { break; }
                     tokio::select! {
                         out = output.recv() => match out {
                             // An empty message is the end-of-stream marker the session sends once the shell has exited and its output is flushed.
@@ -257,5 +301,116 @@ mod pty_tests {
         let e: serde_json::Value = serde_json::from_str(&pty_exit_frame(None)).unwrap();
         assert_eq!(e["type"], "exit");
         assert!(e.get("code").is_none());
+    }
+}
+
+#[cfg(test)]
+mod frame_tests {
+    use super::*;
+    use futures_util::StreamExt;
+    use std::time::Duration;
+    use tokio_tungstenite::tungstenite::Message as Wire;
+
+    type Socket = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+    async fn open(addr: std::net::SocketAddr, token: &str) -> Socket {
+        let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/api/v1/events?token={token}")).await.unwrap();
+        let hello = ws.next().await.unwrap().unwrap();
+        assert!(hello.to_text().unwrap().contains("\"hello\""));
+        ws
+    }
+
+    /// What reaches the socket within `wait`, as text, up to its close (`true` when it closed).
+    async fn drain(ws: &mut Socket, wait: Duration) -> (Vec<String>, bool) {
+        let mut got = Vec::new();
+        let closed = tokio::time::timeout(wait, async {
+            while let Some(Ok(m)) = ws.next().await {
+                match m {
+                    Wire::Text(t) => got.push(t.to_string()),
+                    Wire::Close(_) => return true,
+                    _ => {}
+                }
+            }
+            true
+        })
+        .await
+        .unwrap_or(false);
+        (got, closed)
+    }
+
+    fn frame(seq: u64, data: &str) -> Event {
+        Event::new(crate::state::FRAME_EVENT, serde_json::json!({"id": "wv_1", "seq": seq, "mime": "image/jpeg", "data": data})).for_app("browser")
+    }
+
+    fn frames_in(texts: &[String]) -> usize {
+        texts.iter().filter(|t| t.contains("\"webview.frame\"")).count()
+    }
+
+    #[tokio::test]
+    async fn frames_reach_only_the_owning_app_and_never_a_revoked_or_expired_token() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap().serve().await.unwrap();
+        let s = host.state.clone();
+        let mint = |app: &str, ttl: Option<i64>| s.mint_token(TokenKind::App, Some(app), None, serde_json::json!({}), ttl).unwrap().0;
+        let (browser, other, expiring, revoked) = (mint("browser", None), mint("other", None), mint("browser", Some(2_000)), mint("browser", None));
+        let minted = tokio::time::Instant::now();
+        let mut global = s.events.subscribe();
+        let mut owner = open(host.addr, &browser).await;
+        let mut other_ws = open(host.addr, &other).await;
+        let mut shell_ws = open(host.addr, &host.shell_token).await;
+        let mut expiring_ws = open(host.addr, &expiring).await;
+        let mut revoked_ws = open(host.addr, &revoked).await;
+
+        let picture = "x".repeat(96 * 1024);
+        let sent = frame(1, &picture);
+        let wire = serde_json::to_string(&sent).unwrap();
+        // Less this test's own subscriber; each socket has two (its loop and its revocation watch), the host's tasks the rest.
+        let (bus_subscribers, frame_subscribers) = (s.events.receiver_count() - 1, s.frames.receiver_count());
+        s.emit(sent);
+        for ws in [&mut owner, &mut expiring_ws, &mut revoked_ws] {
+            let (got, _) = drain(ws, Duration::from_millis(300)).await;
+            assert_eq!(got, vec![wire.clone()], "each of the owner's live tokens gets the event as before, byte for byte");
+        }
+        for ws in [&mut other_ws, &mut shell_ws] {
+            assert_eq!(frames_in(&drain(ws, Duration::from_millis(150)).await.0), 0, "only the owning app sees frames");
+        }
+        while let Ok(ev) = global.try_recv() {
+            assert_ne!(ev.kind, crate::state::FRAME_EVENT, "frames stay off the global bus");
+        }
+        // Before, each subscriber of the global bus deep-copied the picture and the shell was sent it too.
+        println!(
+            "one {}-byte frame: was {bus_subscribers} deep copies on the global bus, 4 serialisations and sends (3 owner + shell); now 1 serialisation, {frame_subscribers} Arc clones (app sockets), 3 owner sends",
+            wire.len()
+        );
+
+        // Revocation: the socket closes without the picture, whichever of its checks sees it first.
+        s.store.token_delete(&crate::state::hash_token(&revoked)).unwrap();
+        s.emit(frame(2, "after-revoke"));
+        let (got, closed) = drain(&mut revoked_ws, Duration::from_millis(1500)).await;
+        assert!(closed && frames_in(&got) == 0, "revoked: {got:?}");
+        let (got, closed) = drain(&mut expiring_ws, Duration::from_millis(200)).await;
+        assert!(!closed && frames_in(&got) == 1, "the app's other tokens are untouched: {got:?}");
+
+        // Expiry: past its end the token gets no more pictures.
+        tokio::time::sleep_until(minted + Duration::from_millis(2_100)).await;
+        s.emit(frame(3, "after-expiry"));
+        let (got, closed) = drain(&mut expiring_ws, Duration::from_millis(1500)).await;
+        assert!(closed && frames_in(&got) == 0, "expired: {got:?}");
+
+        // The live owner keeps getting frames.
+        assert_eq!(frames_in(&drain(&mut owner, Duration::from_millis(300)).await.0), 2);
+        host.stop().await.unwrap();
+    }
+
+    #[test]
+    fn nobody_listening_costs_no_serialisation() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::HostBuilder::new(dir.path()).memory_keystore().build().unwrap().state;
+        let mut global = state.events.subscribe();
+        state.emit(frame(1, "unseen"));
+        assert!(global.try_recv().is_err(), "not on the global bus");
+        let mut frames = state.frames.subscribe();
+        state.emit(frame(2, "seen"));
+        assert!(frames.try_recv().unwrap().text.as_str().contains("\"seen\""));
     }
 }

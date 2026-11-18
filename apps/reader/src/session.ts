@@ -34,6 +34,9 @@ export interface DocState {
   generation: number;
 }
 
+/** Most progress updates the view gets while one book is read (a notification re-renders the whole view, page list included). */
+const PROGRESS_STEPS = 50;
+
 const EMPTY: DocState = { status: "idle", path: "", name: "", title: "", author: "", pages: 0, page: 1, model: null, preview: null, transfer: "whole", extracted: 0, textless: false, outline: [], error: "", passwordRetry: false, generation: 0 };
 
 export class ReaderSession {
@@ -118,9 +121,17 @@ export class ReaderSession {
   /** Text, outline and structure: built in the background so the first page is on screen at once. */
   private async extract(doc: PdfDocument, generation: number, startPage: number) {
     const stale = () => this.state.generation !== generation;
+    // Tell the view about the first page, every `step` pages after it and the last one; the final `set` below always carries the exact count.
+    const step = Math.max(1, Math.ceil(doc.numPages / PROGRESS_STEPS));
+    let shown = 0;
+    const onProgress = (done: number, total: number) => {
+      if (stale() || (done !== 1 && done !== total && done - shown < step)) return;
+      shown = done;
+      this.set({ extracted: done });
+    };
     try {
       this.pdfOutline = await loadOutline(doc);
-      const model = await extractModel(doc, { isCancelled: stale, startPage, onPreview: (preview) => { if (!stale()) this.set({ preview }); }, onProgress: (done) => { if (!stale()) this.set({ extracted: done }); } });
+      const model = await extractModel(doc, { isCancelled: stale, startPage, onPreview: (preview) => { if (!stale()) this.set({ preview }); }, onProgress });
       if (stale() || !model) return;
       const textless = model.textLength < 20;
       // Metadata gave no usable title (it is still the file name): use the first heading.

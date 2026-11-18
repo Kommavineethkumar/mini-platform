@@ -11,18 +11,21 @@
 // time-to-switch. `--ui DIR` serves another shell build (MINI_DEV_UI) so two builds can be compared;
 // `--measure-only` prints the numbers without failing.
 import { spawn } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
+import { treeRss } from "./frames-rss.mjs";
+import { correlateFocusPolicy, instrumentFocusForTest, parseFocusDiagnostic } from "./focus-policy.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const argv = process.argv.slice(2);
 const opt = (name, d) => { const i = argv.indexOf(name); return i >= 0 ? argv.splice(i, 2)[1] : d; };
 const flag = (name) => { const i = argv.indexOf(name); if (i >= 0) argv.splice(i, 1); return i >= 0; };
 const UI = opt("--ui", "");
+const PACKAGES = opt("--packages-dir", "");
 const ROUNDS = Number(opt("--rounds", "4"));
 const MEASURE_ONLY = flag("--measure-only");
 const BIN = resolve(argv[0] ?? join(root, "target/debug/mini"));
@@ -35,33 +38,6 @@ let failures = 0;
 const check = (cond, what, detail) => { console.log(`${cond ? "ok  " : "FAIL"}  ${what}`); if (!cond) { failures++; if (detail !== undefined) console.log("      " + JSON.stringify(detail).slice(0, 800)); } };
 const median = (xs) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : NaN; };
 
-/** Sum of VmRSS (kB) of the Chrome processes under `pid` (browser, GPU, utility and renderer processes). */
-function treeRss(pid) {
-  const kids = new Map();
-  for (const d of readdirSync("/proc")) {
-    if (!/^\d+$/.test(d)) continue;
-    try {
-      const stat = readFileSync(`/proc/${d}/stat`, "utf8");
-      const ppid = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
-      if (!kids.has(ppid)) kids.set(ppid, []);
-      kids.get(ppid).push(Number(d));
-    } catch { /* gone */ }
-  }
-  let total = 0, renderers = 0, rendererKb = 0;
-  const walk = (p) => {
-    try {
-      const st = readFileSync(`/proc/${p}/status`, "utf8");
-      const kb = Number(st.match(/VmRSS:\s+(\d+)/)?.[1] ?? 0);
-      const cmd = readFileSync(`/proc/${p}/cmdline`, "utf8");
-      if (/chrom/i.test(cmd)) total += kb;
-      if (cmd.includes("--type=renderer")) { renderers++; rendererKb += kb; }
-    } catch { /* gone */ }
-    for (const k of kids.get(p) ?? []) walk(k);
-  };
-  walk(pid);
-  return { totalMB: Math.round(total / 1024), rendererMB: Math.round(rendererKb / 1024), renderers };
-}
-
 const tmp = mkdtempSync(join(tmpdir(), "mini-frames-"));
 const env = { ...process.env, MINI_HOME: join(tmp, "home"), RUST_LOG: "warn", MINI_KEYSTORE: "keyfile", ...(UI ? { MINI_DEV_UI: resolve(UI) } : {}) };
 const hport = await freePort();
@@ -71,7 +47,8 @@ const host = spawn(BIN, ["serve", "--port", String(hport), "--profile", join(tmp
 const APPS = [
   ["Notes", "dev.mini.notes"], ["Terminal", "dev.mini.terminal"], ["Editor", "dev.mini.editor"], ["Browser", "dev.mini.browser"], ["Agent", "dev.mini.agent"],
 ];
-const result = { ui: UI || "embedded", rounds: ROUNDS };
+const result = { ui: UI || "embedded", packages: PACKAGES ? resolve(PACKAGES) : "local catalog", rounds: ROUNDS };
+result.timingNote = "Native focus and trusted shell click instrumentation affects timings; these are instrumented measurements.";
 let browser;
 try {
   for (let i = 0; i < 150; i++) { try { await fetch(H + "/api/v1/status"); break; } catch { await sleep(100); } }
@@ -82,7 +59,8 @@ try {
     return { status: r.status, body: text ? JSON.parse(text) : null };
   };
   for (const [, id] of APPS) {
-    let r = await api("POST", "/api/v1/apps/install", { source: { kind: "catalog", from: "local", packageId: id }, scope: { kind: "user" } });
+    const source = PACKAGES ? { kind: "file", path: resolve(PACKAGES, `${id}.minipkg`) } : { kind: "catalog", from: "local", packageId: id };
+    let r = await api("POST", "/api/v1/apps/install", { source, scope: { kind: "user" } });
     if (r.body?.status === "review") {
       const rev = r.body.review;
       const caps = (rev.capabilities ?? rev.requested ?? []).map((c) => c.id ?? c.capability).filter(Boolean);
@@ -94,9 +72,26 @@ try {
 
   browser = await chromium.launch({ executablePath: CHROME, args: ["--no-sandbox"] });
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  const cdp = await page.context().newCDPSession(page);
+  const contexts = new Map();
+  cdp.on("Runtime.executionContextCreated", ({ context }) => contexts.set(context.id, context));
+  cdp.on("Runtime.executionContextDestroyed", ({ executionContextId }) => contexts.delete(executionContextId));
+  cdp.on("Runtime.executionContextsCleared", () => contexts.clear());
+  const policyEntries = [], focusTraces = [], shellClicks = [], policyConsole = [];
+  cdp.on("Log.entryAdded", ({ entry }) => { if (/permissions policy|focus-without/i.test(entry.text)) policyEntries.push(entry); });
+  await cdp.send("Runtime.enable");
+  await cdp.send("Log.enable");
+  await page.addInitScript(instrumentFocusForTest);
   const errors = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  page.on("pageerror", (e) => errors.push("pageerror: " + e.message));
+  page.on("console", (m) => {
+    const record = { text: m.text(), type: m.type(), location: m.location(), at: Date.now() };
+    const parsed = parseFocusDiagnostic(record.text);
+    if (parsed?.kind === "FOCUS_TRACE") focusTraces.push(parsed.value);
+    if (parsed?.kind === "SHELL_CLICK") shellClicks.push(parsed.value);
+    if (/permissions policy|focus-without/i.test(record.text)) policyConsole.push(record);
+    if (m.type() === "error") errors.push(record);
+  });
+  page.on("pageerror", (e) => errors.push({ text: "pageerror: " + e.message }));
   const failed = [];
   page.on("response", (r) => { if (r.status() >= 400) failed.push(`${r.status()} ${r.request().method()} ${r.url().replace(H, "")}`); });
 
@@ -138,10 +133,16 @@ try {
   }
   const clickApp = async (name) => { await page.click(`button.app-btn[aria-label="${name}"]`); };
   const focusShell = async () => { await page.mouse.click(720, 20); };
-  const shortcut = async (k) => { await focusShell(); await page.keyboard.press(`Control+${k}`); await sleep(250); };
+  const shortcut = async (k) => {
+    await focusShell();
+    await page.keyboard.press(`${process.platform === "darwin" ? "Meta" : "Control"}+${k}`);
+    await sleep(250);
+    check(await page.locator(".panes").getAttribute("data-cols") === k, `set ${k} pane column(s)`);
+  };
   const paneMenu = async (appName, item) => {
     const head = page.locator(".phead", { has: page.locator(".app", { hasText: new RegExp(`^${appName}$`) }) });
-    const btn = head.locator('button[aria-label="View options"]').first();
+    let btn = head.locator('button[aria-label="View options"]').first();
+    if (!(await btn.count())) btn = page.getByRole("group", { name: `${appName} view` }).locator('button[aria-label="View options"]').first();
     if (!(await btn.count())) return false;
     await btn.click();
     const mi = page.getByRole("menuitem", { name: item });
@@ -153,9 +154,38 @@ try {
   const toggleSidebar = async () => { await page.evaluate(() => window.__MINI_SHELL__.command("toggleSidebar")); await sleep(450); };
 
   // ---- warm-up: every app loads once
-  for (const [name, id] of APPS) { const t0 = performance.now(); await clickApp(name); await waitShown(id, t0); }
+  result.coldDocumentMs = {};
+  for (const [name, id] of APPS) {
+    const t0 = performance.now(); await clickApp(name);
+    const elapsed = await waitShown(id, t0);
+    result.coldDocumentMs[id] = elapsed;
+    check(Number.isFinite(elapsed), `warm up ${name}`);
+  }
   await sleep(800);
   const memWarm = treeRss(process.pid);
+  console.log("Chrome RSS after warmup:", JSON.stringify(memWarm));
+  result.memoryByRound = [{ round: 0, ...memWarm }];
+  const gripBox = await page.locator(".sb-grip").boundingBox();
+  if (gripBox) {
+    await page.evaluate(() => {
+      const probe = window.__dragProbe = { intervals: [], longMs: 0, last: performance.now(), raf: 0 };
+      const tick = (now) => { probe.intervals.push(now - probe.last); probe.last = now; probe.raf = requestAnimationFrame(tick); };
+      probe.raf = requestAnimationFrame(tick);
+      probe.observer = new PerformanceObserver((entries) => { for (const entry of entries.getEntries()) probe.longMs += entry.duration; });
+      probe.observer.observe({ type: "longtask" });
+    });
+    const x = gripBox.x + gripBox.width / 2, y = gripBox.y + gripBox.height / 2;
+    await page.mouse.move(x, y); await page.mouse.down();
+    await page.mouse.move(x + 60, y, { steps: 120 });
+    await page.mouse.move(x, y, { steps: 120 }); await page.mouse.up();
+    result.sidebarDrag = await page.evaluate(() => {
+      const probe = window.__dragProbe;
+      cancelAnimationFrame(probe.raf); probe.observer.disconnect(); delete window.__dragProbe;
+      const sorted = probe.intervals.sort((a, b) => a - b);
+      return { frames: sorted.length, p95FrameMs: sorted[Math.floor(sorted.length * .95)] ?? null, maxFrameMs: sorted.at(-1) ?? null, longTaskMs: probe.longMs, resizingAfterRelease: document.querySelector(".shell")?.classList.contains("sb-live") };
+    });
+    check(result.sidebarDrag.frames > 0 && !result.sidebarDrag.resizingAfterRelease, "sidebar drag paints frames and releases resizing state", result.sidebarDrag);
+  } else check(false, "sidebar grip available for drag measurement");
 
   // Terminal: leave a mark in the scrollback, and a marker in its JS realm (gone if the document is replaced).
   await clickApp("Terminal");
@@ -167,14 +197,15 @@ try {
   const MARK = `frames-mark-${Date.now().toString(36)}`;
   await page.keyboard.type(`echo ${MARK}\n`);
   await sleep(700);
-  const typed = await term.locator(".pane-term:not(.hidden) .xterm-rows").first().innerText().catch(() => "");
-  check(typed.includes(MARK), "typed a mark into the Terminal", typed.slice(-200));
+  const initialOutput = await api("POST", "/api/v1/actions/invoke", { action: "terminal.output.v1", input: { lines: 200 } });
+  const typed = String(initialOutput.body?.output?.text ?? "");
+  check(typed.includes(MARK), "typed a mark into the Terminal", initialOutput.body);
   await term.evaluate(() => { window.__framesRealm = 42; });
 
   // ---- the switching phase: nothing may navigate from here on
   counting = true;
   const switchTimes = [];
-  const timeSwitch = async (name, id) => { const t0 = performance.now(); await clickApp(name); const ms = await waitShown(id, t0); if (Number.isFinite(ms)) switchTimes.push(ms); };
+  const timeSwitch = async (name, id) => { const t0 = performance.now(); await clickApp(name); const ms = await waitShown(id, t0); if (Number.isFinite(ms)) switchTimes.push(ms); else check(false, `show ${name} after switching`); };
   for (let r = 0; r < ROUNDS; r++) {
     for (const [name, id] of APPS) await timeSwitch(name, id);
     for (const [name, id] of [...APPS].reverse()) await timeSwitch(name, id);
@@ -188,21 +219,22 @@ try {
     await shortcut("1");
     // dock the Terminal and bring it back
     await timeSwitch("Terminal", "dev.mini.terminal");
-    await paneMenu("Terminal", "Dock at the bottom");
+    check(await paneMenu("Terminal", "Dock at the bottom"), "dock Terminal at the bottom");
     await timeSwitch("Notes", "dev.mini.notes");
-    await paneMenu("Terminal", "Move to a pane");
+    check(await paneMenu("Terminal", "Move to a pane"), "move Terminal back to a pane");
     // Notes in the sidebar panel, through every sidebar mode
     await timeSwitch("Notes", "dev.mini.notes");
-    await paneMenu("Notes", "Show in sidebar panel");
+    check(await paneMenu("Notes", "Show in sidebar panel"), "move Notes to the sidebar panel");
     await toggleSidebar(); await toggleSidebar();
     await page.setViewportSize({ width: 1000, height: 800 }); await sleep(400); // rail
     await page.setViewportSize({ width: 760, height: 800 }); await sleep(400);  // hidden
     await page.setViewportSize({ width: 1440, height: 900 }); await sleep(500);
     await shortcut("2"); // a free column, so moving Notes back does not swap another view into the sidebar
-    await paneMenu("Notes", "Move to a pane");
+    check(await paneMenu("Notes", "Move to a pane"), "move Notes back to a pane");
     await shortcut("1");
     await timeSwitch("Editor", "dev.mini.editor");
     await timeSwitch("Agent", "dev.mini.agent");
+    result.memoryByRound.push({ round: r + 1, ...treeRss(process.pid) });
     if (process.env.FC_DEBUG) {
       const o = await api("POST", "/api/v1/actions/invoke", { action: "terminal.output.v1", input: { lines: 50 } });
       console.log(`      round ${r}: terminal ${o.body?.output?.sessionId} ${JSON.stringify(String(o.body?.output?.text ?? "").slice(-120))}`, JSON.stringify((await api("GET", "/api/v1/sessions")).body).slice(0, 300));
@@ -234,6 +266,37 @@ try {
   check(text.includes(MARK), "the Terminal kept its scrollback", out.body);
   result.terminalKept = realm === 42 && text.includes(MARK);
 
+  // CDP reads must not activate the sandboxed child, as Playwright frame.evaluate would.
+  const { frameTree } = await cdp.send("Page.getFrameTree");
+  const walk = (tree) => [tree.frame, ...(tree.childFrames ?? []).flatMap(walk)];
+  const terminalId = walk(frameTree).find((f) => f.url.includes("/apps/dev.mini.terminal/"))?.id;
+  const contextId = [...contexts.values()].find((c) => c.auxData?.isDefault && c.auxData?.frameId === terminalId)?.id;
+  if (!contextId) throw Error("Terminal execution context missing");
+  const inspectTerminal = async () => (await cdp.send("Runtime.evaluate", { contextId, userGesture: false, returnByValue: true,
+    expression: "({active:navigator.userActivation.isActive,focused:document.hasFocus(),textarea:document.activeElement?.classList.contains('xterm-helper-textarea'),find:document.activeElement?.classList.contains('findq')})" })).result.value;
+  const waitTerminalFocus = async (field) => {
+    for (let i = 0; i < 200; i++) { if ((await inspectTerminal())[field]) return true; await sleep(10); }
+    return false;
+  };
+  await clickApp("Notes"); await sleep(6500);
+  const expired = await inspectTerminal();
+  check(!expired.active && !expired.focused, "Terminal activation expired outside its frame", expired);
+  await clickApp("Terminal");
+  await waitTerminalFocus("textarea");
+  const restored = await inspectTerminal();
+  check(restored.focused && restored.textarea, "Terminal sidebar click restores input without a second iframe click", restored);
+  await page.keyboard.press(`${process.platform === "darwin" ? "Meta" : "Control+Shift"}+f`);
+  await term.getByRole("textbox", { name: "Find in terminal output" }).waitFor({ timeout: 2000 });
+  check(await waitTerminalFocus("find"), "keyboard shortcut opens and focuses Terminal Find");
+  await page.keyboard.press("Escape");
+  await term.getByRole("textbox", { name: "Find in terminal output" }).waitFor({ state: "hidden", timeout: 2000 });
+  check(await waitTerminalFocus("textarea"), "Escape from keyboard Find restores Terminal input");
+  const focusMark = `focus-regression-${Date.now().toString(36)}`;
+  await page.keyboard.type(`echo ${focusMark}\n`); await sleep(500);
+  const focusOutput = await api("POST", "/api/v1/actions/invoke", { action: "terminal.output.v1", input: { lines: 200 } });
+  check(String(focusOutput.body?.output?.text ?? "").split(/\r?\n/).some((line) => line.trim() === focusMark), "keyboard input after sidebar selection reaches the Terminal PTY");
+  result.focusRegression = { expired, restored };
+
   // ---- keep-alive limit: with core.frames.keepAlive = 1 only one hidden frame stays; a discarded view reloads on return
   const cur = (await api("GET", "/api/v1/settings")).body ?? {};
   const put = await api("PUT", "/api/v1/settings", { ...cur, frames: { ...(cur.frames ?? {}), keepAlive: 1 } });
@@ -260,8 +323,16 @@ try {
 
   // The Editor asks for a folder it has no `host.fs` grant for on a fresh profile (403): the app's business, not the frames'.
   const only403Fs = failed.filter((f) => f.startsWith("403 ")).every((f) => f.includes("/api/v1/cap/host.fs/"));
-  const real = errors.filter((e) => !/favicon|ERR_CONNECTION_REFUSED|net::ERR_/.test(e) && !(only403Fs && /status of 403/.test(e)));
-  check(real.length === 0, "no console errors", { errors: [...new Set(real)].slice(0, 5), failed: [...new Set(failed)].slice(0, 8) });
+  const policy = correlateFocusPolicy(policyEntries, focusTraces, shellClicks, policyConsole);
+  result.focusPolicy = { ...policy, entries: policyEntries, traces: focusTraces, clicks: shellClicks, console: policyConsole };
+  check(policy.ok, "every focus policy warning has one-to-one native Terminal evidence (zero warnings also passes)",
+    { classified: policy.diagnostics.length, unclassified: policy.unclassified, unmatchedConsole: policy.unmatchedConsole });
+  const exemptConsole = new Set(policy.diagnostics.map((d) => d.consoleEntry));
+  const real = errors.filter((e) => !exemptConsole.has(e) &&
+    (/permissions policy|focus-without/i.test(e.text) ||
+      (!/favicon|ERR_CONNECTION_REFUSED|net::ERR_/.test(e.text) && !(only403Fs && /status of 403/.test(e.text)))));
+  check(real.length === 0, "no unexpected console errors (raw focus policy diagnostics retained)",
+    { errors: [...new Set(real.map((e) => e.text))].slice(0, 5), failed: [...new Set(failed)].slice(0, 8) });
 
   console.log(JSON.stringify(result, null, 2));
   writeFileSync(OUT, JSON.stringify(result, null, 2));

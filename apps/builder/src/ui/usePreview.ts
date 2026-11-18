@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { buildPreviewDoc } from "../core/preview";
 import type { Draft } from "../core/types";
 
@@ -18,10 +18,10 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
   const isReady = useRef(false);
   const seq = useRef(0);
 
-  // What the preview depends on. Typing in the editor changes it often, so the document is rebuilt after a pause.
-  const key = useMemo(() => JSON.stringify([draft.id, draft.version, draft.surfaces, draft.capabilities, draft.files, theme, endpointUp, nonce]), [draft, theme, endpointUp, nonce]);
   const [doc, setDoc] = useState(() => buildPreviewDoc(draft, { theme, endpointUp }));
   const first = useRef(true);
+  // What the preview depends on, compared by identity: every edit swaps in a new `files`, `surfaces` or `capabilities`, so a keystroke never
+  // serialises the sources. Typing changes it often, so the document is rebuilt after a pause.
   useEffect(() => {
     if (first.current) { first.current = false; return; }
     const t = setTimeout(() => {
@@ -29,7 +29,7 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
       setDoc(buildPreviewDoc(draft, { theme, endpointUp }));
     }, 260);
     return () => clearTimeout(t);
-  }, [key]);
+  }, [draft.id, draft.version, draft.surfaces, draft.capabilities, draft.files, theme, endpointUp, nonce]);
 
   useEffect(() => {
     const onMsg = (e: MessageEvent) => {

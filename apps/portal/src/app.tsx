@@ -1,37 +1,19 @@
+import type { ComponentType } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { Button, Empty, Icon, MenuItem, Popover, SubNav, Tile } from "@mini/kit";
 import type { Context } from "@mini/sdk";
+import "./portal.css";
+import "./stage.css";
 import { mini } from "./host";
 import { ConfirmHost, ErrorState, LoadingRows, ToastHost, useWidth } from "./kitx";
 import { SessionProvider, useBoot, type Nav, type Session } from "./session";
 import { ROLE_LABEL, canOpenSection, isSectionId, sectionsFor, type SectionId } from "./perms";
 import { bare, isLocalContext } from "./util";
-import { Home } from "./sections/Home";
-import { Projects } from "./sections/Projects";
-import { Shared } from "./sections/Shared";
-import { People } from "./sections/People";
-import { Workspaces } from "./sections/Workspaces";
-import { MyRequests } from "./sections/MyRequests";
-import { Overview } from "./sections/Overview";
-import { Members } from "./sections/Members";
-import { Offboarding } from "./sections/Offboarding";
-import { Groups } from "./sections/Groups";
-import { Policies } from "./sections/Policies";
-import { AppSettings } from "./sections/AppSettings";
-import { Catalog } from "./sections/Catalog";
-import { Approvals } from "./sections/Approvals";
-import { Devices } from "./sections/Devices";
-import { Audit } from "./sections/Audit";
-import { Organisation } from "./sections/Organisation";
-import { Gateway } from "./sections/Gateway";
-import { TeamBots } from "./sections/TeamBots";
-import { Server } from "./sections/Server";
-import { IslandView } from "./Island";
 
-export function App({ viewId, initialSection }: { viewId: string; initialSection?: string }) {
+/** The `main` view. The topbar island is its own entry (`Island.tsx`), loaded by `main.tsx` instead of this module. */
+export function App({ initialSection }: { initialSection?: string }) {
   const [ctx, setCtx] = useState<Context>(mini.context);
   useEffect(() => mini.on("context", (c) => setCtx(c)), []);
-  if (viewId === "island") return <IslandView ctx={ctx} />;
   return (
     <>
       {isLocalContext(ctx) || !ctx.account ? <NoOrganisation /> : <Connected key={ctx.account} account={ctx.account} orgHint={ctx.org} workspaceHint={ctx.workspace} initialSection={initialSection} />}
@@ -75,6 +57,8 @@ function NoOrganisation() {
 function Connected({ account, orgHint, workspaceHint, initialSection }: { account: string; orgHint?: string; workspaceHint?: string; initialSection?: string }) {
   const first: Nav = { section: isSectionId(initialSection) ? initialSection : "home", params: workspaceHint ? { workspace: bare(workspaceHint) } : {} };
   const { boot, reload } = useBoot(account, orgHint, first, () => {});
+  // Fetch the first section's code while `me` loads, when everyone may open it (a gated one waits for the role).
+  useEffect(() => { if (canOpenSection(first.section, "member")) void loadSection(first.section); }, []);
 
   // `portal.open.v1` and openView params steer the nav.
   const [pending, setPending] = useState<string | null>(null);
@@ -96,7 +80,7 @@ function Connected({ account, orgHint, workspaceHint, initialSection }: { accoun
   return <SessionProvider key={boot.session.org.id} session={boot.session}><Shell session={boot.session} pendingSection={pending} clearPending={() => setPending(null)} /></SessionProvider>;
 }
 
-function Shell({ session: s, pendingSection, clearPending }: { session: Session; pendingSection: string | null; clearPending: () => void }) {
+export function Shell({ session: s, pendingSection, clearPending }: { session: Session; pendingSection: string | null; clearPending: () => void }) {
   const allowed = useMemo(() => sectionsFor(s.role, s.isOperator), [s.role, s.isOperator]);
   useEffect(() => { if (pendingSection && isSectionId(pendingSection) && canOpenSection(pendingSection, s.role, s.isOperator)) s.go(pendingSection); if (pendingSection) clearPending(); }, [pendingSection]);
 
@@ -149,7 +133,7 @@ function Shell({ session: s, pendingSection, clearPending }: { session: Session;
           footer={<div class="muted" style={{ padding: "8px 14px 4px", fontSize: 11.5, display: "flex", alignItems: "center", gap: 6 }}><Icon name="server" size={12} /><span class="ell" style={{ flex: 1, minWidth: 0 }}>{s.portalHost || "Portal"}</span>{s.liveOn && <span title="Changes from your team appear as they happen" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><span key={s.liveAt} class="portal-live-dot" aria-hidden="true" style={{ width: 6, height: 6, borderRadius: 3, background: "var(--ok)" }} />Live</span>}</div>} />
       )}
       <main style={{ flex: 1, minWidth: 0, minHeight: 0, position: "relative", overflow: "auto", containerType: "inline-size" }} aria-label={def?.label}>
-        <SectionView id={section} />
+        <SectionView key={section} id={section} />
       </main>
     </div>
   );
@@ -158,30 +142,69 @@ function Shell({ session: s, pendingSection, clearPending }: { session: Session;
 const NARROW_PX = 640;
 const SR_ONLY = { position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" } as const;
 
-function SectionView({ id }: { id: SectionId }) {
-  switch (id) {
-    case "home": return <Home />;
-    case "projects": return <Projects />;
-    case "shared": return <Shared />;
-    case "people": return <People />;
-    case "workspaces": return <Workspaces manage={false} />;
-    case "teambots": return <TeamBots />;
-    case "requests": return <MyRequests />;
-    case "overview": return <Overview />;
-    case "members": return <Members />;
-    case "offboarding": return <Offboarding />;
-    case "groups": return <Groups />;
-    case "adminws": return <Workspaces manage />;
-    case "policies": return <Policies />;
-    case "appsettings": return <AppSettings />;
-    case "gateway": return <Gateway />;
-    case "catalog": return <Catalog />;
-    case "approvals": return <Approvals />;
-    case "devices": return <Devices />;
-    case "audit": return <Audit />;
-    case "organisation": return <Organisation />;
-    case "server": return <Server />;
+// ---------------------------------------------------------------- sections load on demand
+
+/** One loader per section, so each one is its own chunk and nothing but the open section is fetched. The `Record` keeps it exhaustive. */
+const SECTION_VIEWS: Record<SectionId, () => Promise<ComponentType>> = {
+  home: () => import("./sections/Home").then((m) => m.Home),
+  projects: () => import("./sections/Projects").then((m) => m.Projects),
+  shared: () => import("./sections/Shared").then((m) => m.Shared),
+  people: () => import("./sections/People").then((m) => m.People),
+  workspaces: () => import("./sections/Workspaces").then((m) => () => <m.Workspaces manage={false} />),
+  teambots: () => import("./sections/TeamBots").then((m) => m.TeamBots),
+  requests: () => import("./sections/MyRequests").then((m) => m.MyRequests),
+  overview: () => import("./sections/Overview").then((m) => m.Overview),
+  members: () => import("./sections/Members").then((m) => m.Members),
+  offboarding: () => import("./sections/Offboarding").then((m) => m.Offboarding),
+  groups: () => import("./sections/Groups").then((m) => m.Groups),
+  adminws: () => import("./sections/Workspaces").then((m) => () => <m.Workspaces manage />),
+  policies: () => import("./sections/Policies").then((m) => m.Policies),
+  appsettings: () => import("./sections/AppSettings").then((m) => m.AppSettings),
+  gateway: () => import("./sections/Gateway").then((m) => m.Gateway),
+  catalog: () => import("./sections/Catalog").then((m) => m.Catalog),
+  approvals: () => import("./sections/Approvals").then((m) => m.Approvals),
+  devices: () => import("./sections/Devices").then((m) => m.Devices),
+  audit: () => import("./sections/Audit").then((m) => m.Audit),
+  organisation: () => import("./sections/Organisation").then((m) => m.Organisation),
+  server: () => import("./sections/Server").then((m) => m.Server),
+};
+
+interface SectionLoad { promise: Promise<ComponentType>; view?: ComponentType }
+const sectionLoads = new Map<SectionId, SectionLoad>();
+
+/** Fetch a section once. A failed fetch is forgotten, so the next call (retry, or opening it again) tries the network again. */
+function loadSection(id: SectionId): SectionLoad {
+  let load = sectionLoads.get(id);
+  if (!load) {
+    const made: SectionLoad = { promise: SECTION_VIEWS[id]().then((view) => (made.view = view)) };
+    made.promise.catch(() => { if (sectionLoads.get(id) === made) sectionLoads.delete(id); });
+    sectionLoads.set(id, (load = made));
   }
+  return load;
+}
+
+type SectionState = { state: "loading" } | { state: "error" } | { state: "ready"; View: ComponentType };
+
+/**
+ * Mount with `key={id}`: a new section starts from its own load state. It sits inside the SessionProvider, so a section
+ * reads the session as before. One already fetched renders on the first pass, with no skeleton flash.
+ */
+function SectionView({ id }: { id: SectionId }) {
+  const [attempt, setAttempt] = useState(0);
+  const cached = sectionLoads.get(id)?.view;
+  const [section, setSection] = useState<SectionState>(cached ? { state: "ready", View: cached } : { state: "loading" });
+  useEffect(() => {
+    let live = true;
+    loadSection(id).promise.then((View) => { if (live) setSection({ state: "ready", View }); }, () => { if (live) setSection({ state: "error" }); });
+    return () => { live = false; };
+  }, [id, attempt]);
+  const retry = () => { setSection({ state: "loading" }); setAttempt((n) => n + 1); };
+  if (section.state === "ready") return <section.View />;
+  return (
+    <div style={{ padding: 26 }}>
+      {section.state === "loading" ? <LoadingRows rows={5} /> : <ErrorState error="This section could not be loaded. Check your connection and try again." onRetry={retry} />}
+    </div>
+  );
 }
 
 export function OrgMark({ s, size = 34 }: { s: Session; size?: number }) {

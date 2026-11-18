@@ -7,12 +7,12 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import "../../frame/AppFrame";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import type { CatalogEntry, InstalledApp, WidgetInfo, WidgetState } from "@mini/types";
-import { api, bootstrap } from "../../api/client";
-import { apps, layout } from "../../state/store";
+import type { CatalogEntry, Context, InstalledApp, WidgetInfo, WidgetState } from "@mini/types";
+import { api, bootstrap, HostError } from "../../api/client";
+import { apps, contexts, eventTaps, layout } from "../../state/store";
 import { orgAudience, presenting, widgetsWhenLocked } from "../../state/audience";
 import { protection } from "../../state/lock";
-import { sidebarWidgets, widgetNow, widgetStates } from "../../state/widgets";
+import { readWidget, resumeWidget, sidebarWidgets, UNOBSERVED_WIDGETS_MAX, unwatchWidgets, watchWidgets, widgetNow, widgetStates, wireWidgets } from "../../state/widgets";
 import { instanceKey } from "../../state/widgetsModel";
 import { SidebarWidgets } from "../../frame/sidebar/Widgets";
 import { WidgetsPage } from "../widgets";
@@ -69,6 +69,116 @@ const settle = async () => { for (let i = 0; i < 4; i++) await act(async () => {
 const props = () => ({ params: {}, navigate: vi.fn(), openApp: vi.fn(), toast: vi.fn() }) as never;
 const card = (key: string) => root.querySelector<HTMLElement>(`[data-widget="${key}"]`)!;
 const button = (el: Element, label: string) => Array.from(el.querySelectorAll("button")).find((b) => b.textContent?.trim() === label) as HTMLButtonElement | undefined;
+
+describe("widget resource retention", () => {
+  const ref = (n: number) => ({ app: NOTES.id, widget: "recent", input: { n } });
+  const state = (n: number, value = `${n}`): WidgetState => ({ key: instanceKey(NOTES.id, "recent", { n }), appId: NOTES.id, widget: "recent", status: "ok", data: { kind: "metric", value }, updatedAt: 1, refreshSec: 30, effectiveRefreshSec: 30, throttled: false, visible: true });
+  beforeEach(() => {
+    vi.spyOn(api, "widgetWatch").mockResolvedValue({ watching: 1 });
+    read.mockImplementation(async (_app, _widget, input) => state(input.n));
+    wireWidgets();
+  });
+  afterEach(async () => { await unwatchWidgets("resource-a"); await unwatchWidgets("resource-b"); });
+
+  it("retains every active consumer above the cache limit and refreshes a shared instance only once per event", async () => {
+    const refs = Array.from({ length: 40 }, (_, n) => ref(n));
+    await watchWidgets("resource-a", refs);
+    expect(Object.keys(widgetStates.value)).toHaveLength(40);
+    await watchWidgets("resource-b", [ref(0)]);
+    read.mockClear();
+    for (const tap of eventTaps) tap({ type: "widget.changed", at: 1, appId: NOTES.id, widget: "recent", key: "changed" });
+    await settle();
+    expect(read).toHaveBeenCalledTimes(40);
+    await unwatchWidgets("resource-a");
+    for (let n = 40; n < 100; n++) await readWidget(ref(n));
+    expect(widgetStates.value[instanceKey(NOTES.id, "recent", { n: 0 })]).toEqual(state(0));
+    expect(Object.keys(widgetStates.value)).toHaveLength(UNOBSERVED_WIDGETS_MAX + 1);
+    read.mockClear();
+    for (const tap of eventTaps) tap({ type: "widget.changed", at: 1, appId: NOTES.id, widget: "recent", key: "changed" });
+    await settle();
+    expect(read).toHaveBeenCalledExactlyOnceWith(NOTES.id, "recent", { n: 0 }, false);
+  });
+
+  it("keeps an in-flight instance through eviction pressure and prunes after it settles", async () => {
+    await readWidget(ref(0));
+    let finish!: (s: WidgetState) => void;
+    read.mockImplementationOnce(() => new Promise<WidgetState>((resolve) => { finish = resolve; }));
+    const pending = readWidget(ref(0), true);
+    for (let n = 1; n < 70; n++) await readWidget(ref(n));
+    expect(widgetStates.value[instanceKey(NOTES.id, "recent", { n: 0 })]).toEqual(state(0));
+    expect(Object.keys(widgetStates.value)).toHaveLength(UNOBSERVED_WIDGETS_MAX + 1);
+    finish(state(0, "new"));
+    await pending;
+    expect(widgetStates.value[instanceKey(NOTES.id, "recent", { n: 0 })]).toEqual(state(0, "new"));
+    expect(Object.keys(widgetStates.value)).toHaveLength(UNOBSERVED_WIDGETS_MAX);
+  });
+
+  it.each(["success", "failure", "404", "resume"])("ignores a late %s after a newer request", async (outcome) => {
+    let finish!: (s: WidgetState) => void;
+    let fail!: (e: Error) => void;
+    const deferred = () => new Promise<WidgetState>((resolve, reject) => { finish = resolve; fail = reject; });
+    if (outcome === "resume") vi.spyOn(api, "widgetResume").mockImplementationOnce(deferred);
+    else read.mockImplementationOnce(deferred);
+    const pending = outcome === "resume" ? resumeWidget(ref(0)) : readWidget(ref(0));
+    await readWidget(ref(0), true);
+    if (outcome === "failure") fail(new Error("stale"));
+    else if (outcome === "404") fail(new HostError(404, { code: "not_found", message: "old widget" }));
+    else finish(state(0, "stale"));
+    await pending;
+    expect(widgetStates.value[instanceKey(NOTES.id, "recent", { n: 0 })]).toEqual(state(0));
+  });
+
+  it("does not start a read when an old watch completes after removal or replacement", async () => {
+    let finish!: (s: { watching: number }) => void;
+    vi.mocked(api.widgetWatch).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const pending = watchWidgets("resource-a", [ref(0)]);
+    await unwatchWidgets("resource-a");
+    await watchWidgets("resource-a", [ref(1)]);
+    finish({ watching: 1 });
+    await pending;
+    expect(read).toHaveBeenCalledExactlyOnceWith(NOTES.id, "recent", { n: 1 }, false);
+  });
+
+  it("keeps cached data and makes no request for equivalent context updates", async () => {
+    const before = contexts.peek();
+    contexts.value = { local: [], accounts: [], active: { workspace: "w", account: "a", org: "o" } };
+    try {
+      await watchWidgets("resource-a", [ref(0)]);
+      const cached = widgetStates.peek();
+      read.mockClear();
+      contexts.value = { local: [], accounts: [], active: { org: "o", account: "a", workspace: "w", project: "" } };
+      await settle();
+      expect(widgetStates.value).toBe(cached);
+      expect(read).not.toHaveBeenCalled();
+    } finally {
+      await unwatchWidgets("resource-a");
+      contexts.value = before;
+    }
+  });
+
+  it.each(["workspace", "account", "org", "project"] as const)("clears old %s data and rejects late reads across context switches", async (field) => {
+    const before = contexts.peek();
+    const active: Context = { account: "a", org: "o", workspace: "w", project: "p" };
+    contexts.value = { local: [], accounts: [], active };
+    try {
+      await readWidget(ref(1));
+      await watchWidgets("resource-a", [ref(0)]);
+      let finish!: (s: WidgetState) => void;
+      read.mockImplementationOnce(() => new Promise<WidgetState>((resolve) => { finish = resolve; }));
+      const pending = readWidget(ref(0));
+      read.mockImplementation(async (_app, _widget, input) => state(input.n, "new context"));
+      contexts.value = { local: [], accounts: [], active: { ...active, [field]: "other" } };
+      expect(Object.keys(widgetStates.value)).toHaveLength(0);
+      await settle();
+      finish(state(0, "old context"));
+      await pending;
+      expect(Object.values(widgetStates.value)).toEqual([state(0, "new context")]);
+    } finally {
+      await unwatchWidgets("resource-a");
+      contexts.value = before;
+    }
+  });
+});
 
 describe("the Widget Gallery", () => {
   it("lists the widgets of three installed apps and one that is not installed, with previews, and runs no action to do it", async () => {

@@ -2046,3 +2046,50 @@ describe("sends are reserved in storage before they go out, and kept unsent mess
     b.dispose();
   });
 });
+
+describe("opening run history", () => {
+  it("bounds concurrent reads, drops old chats, and keeps updates made while loading", async () => {
+    const { c, data, done } = await make();
+    await c.send("seed");
+    await c.session.idle();
+    const conv = c.state.conv!;
+    const seed = Object.values(c.state.runs)[0];
+    const ids = Array.from({ length: 24 }, (_, i) => `history-${i}`);
+    data.set(`conv:${conv.id}`, { ...conv, items: ids.map((runId) => ({ kind: "run", id: runId, runId })) });
+    for (const id of ids) data.set(`run:${id}`, { ...seed, id });
+    const old = { ...seed, id: "old", conversationId: "old-chat" };
+    const active = { ...seed, id: "active", conversationId: "active-chat", status: "running" as const };
+    const cached = { ...seed, id: ids[0] };
+    const removed = { ...seed, id: ids[1] };
+    c.set({ runs: { old, active, [cached.id]: cached, [removed.id]: removed } });
+    const getRun = c.store.getRun.bind(c.store);
+    let inFlight = 0, peak = 0, calls = 0;
+    let entered!: () => void, release!: () => void;
+    const started = new Promise<void>((resolve) => { entered = resolve; });
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    c.store.getRun = async (id) => {
+      calls++; inFlight++; peak = Math.max(peak, inFlight); entered();
+      await gate;
+      try { return await getRun(id); } finally { inFlight--; }
+    };
+    const opening = c.open(conv.id);
+    await started;
+    // Let all reads that can start reach the gate.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const changed = { ...active, title: "streamed update" };
+    const updatedHistory = { ...cached, title: "newer than storage" };
+    const next = { ...c.state.runs, active: changed, [cached.id]: updatedHistory };
+    delete next[removed.id];
+    c.set({ runs: next });
+    release();
+    expect(await opening).toBe(true);
+    expect(calls).toBe(24);
+    expect(peak).toBeLessThanOrEqual(8);
+    expect(Object.keys(c.state.runs)).toHaveLength(24);
+    expect(c.state.runs.old).toBeUndefined();
+    expect(c.state.runs.active).toEqual(changed);
+    expect(c.state.runs[cached.id]).toEqual(updatedHistory);
+    expect(c.state.runs[removed.id]).toBeUndefined();
+    await done();
+  });
+});

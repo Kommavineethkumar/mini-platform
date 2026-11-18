@@ -16,18 +16,37 @@ const assert = require('node:assert/strict');
     page.on('pageerror', e => errors.push(e.stack));
     await page.addInitScript(() => {
       window.sent = [];
-      window.WebSocket = class { constructor() { this.readyState = 1; setTimeout(() => this.onopen?.(), 0); } send(data) { if (typeof data !== 'string') window.sent.push(new TextDecoder().decode(data)); } close() {} };
+      window.socketsClosed = 0;
+      const setIntervalOriginal = window.setInterval;
+      window.setInterval = (fn, ms, ...args) => { if (ms === 8000) window.pollSessions = () => fn(...args); return setIntervalOriginal(fn, ms, ...args); };
+      window.WebSocket = class { constructor() { this.readyState = 1; setTimeout(() => this.onopen?.(), 0); } send(data) { if (typeof data !== 'string') window.sent.push(new TextDecoder().decode(data)); } close() { window.socketsClosed++; } };
     });
     await page.route('**/sdk/js/src/index.ts', r => r.fulfill({ contentType: 'text/javascript', body: `
       const handlers = {}, sidebarHandlers = {};
-      window.mock = { sessions: [{id:'one',cwd:'/tmp/one',shell:'/bin/zsh',status:'running'}, {id:'two',cwd:'/tmp/two',shell:'/bin/bash',status:'running'}], handlers, sidebarHandlers, failKill:false };
+      window.mock = { sessions: [{id:'one',cwd:'/tmp/one',shell:'/bin/zsh',status:'running'}, {id:'two',cwd:'/tmp/two',shell:'/bin/bash',status:'running'}], handlers, sidebarHandlers, failKill:false, listCalls:0 };
       export const mini = { theme:'light', settings:{renderer:'dom'}, view:{slot:'pane'}, ready:async()=>{}, on:(name,fn)=>(handlers[name]=fn,()=>{}), handle:()=>()=>{}, updateSettings:async()=>{}, wsUrl:()=> 'ws://mock',
-        pty:{list:async()=>[...window.mock.sessions], kill:async(id)=>{if(window.mock.failKill)throw Error('kill failed'); window.mock.sessions=window.mock.sessions.filter(s=>s.id!==id);}, spawn:async()=>{throw Error('unexpected spawn')}},
+        pty:{list:async()=>{window.mock.listCalls++; return [...window.mock.sessions];}, kill:async(id)=>{if(window.mock.failKill)throw Error('kill failed'); window.mock.sessions=window.mock.sessions.filter(s=>s.id!==id);}, spawn:async()=>{throw Error('unexpected spawn')}},
         sidebar:{set:async()=>{},on:(name,fn)=>(sidebarHandlers[name]=fn,()=>{})}, actions:{list:async()=>[]}, activities:{trigger:async()=>{}}, intents:{send:async()=>({ok:true})}, ui:{setTitle(){},toast(){}} };
     ` }));
     await page.goto(`${process.env.TEST_BASE_URL}/`);
     await page.locator('.pane-term:not(.hidden)').waitFor();
     await page.waitForTimeout(300);
+    assert.equal(await page.evaluate(() => window.mock.listCalls), 1, 'opening an existing session lists once');
+    const counts = await page.evaluate(() => {
+      window.pollSessions();
+      const visible = window.mock.listCalls;
+      const closed = window.socketsClosed;
+      window.mock.handlers.visibility(false);
+      window.pollSessions(); window.pollSessions(); window.pollSessions();
+      return { visible, hidden: window.mock.listCalls, closed, closedAfter: window.socketsClosed };
+    });
+    console.log('Terminal list calls after opening, visible tick, three hidden ticks:', 1, counts.visible, counts.hidden);
+    assert.equal(counts.visible, 2, 'visible polling still refreshes sessions');
+    assert.equal(counts.hidden, counts.visible, 'hidden polling skips session lists');
+    assert.equal(counts.closedAfter, counts.closed, 'hiding preserves the PTY connection');
+    await page.evaluate(() => window.mock.handlers.visibility(true));
+    await page.waitForFunction(() => window.mock.listCalls === 3);
+    await page.locator('.pane-term:not(.hidden)').waitFor();
     await page.locator('.pane-term:not(.hidden)').click();
     await page.keyboard.type('echo saved');
     await page.keyboard.press('Enter');

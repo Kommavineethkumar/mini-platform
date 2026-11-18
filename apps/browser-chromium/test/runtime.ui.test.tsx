@@ -4,7 +4,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { mini } from "@mini/sdk";
 import { App } from "../src/Runtime";
-const events = vi.hoisted(() => new Map<string, (e: Record<string, unknown>) => void>());
+const events = vi.hoisted(() => new Map<string, (e: Record<string, unknown> | boolean) => void>());
 const off = vi.hoisted(() => vi.fn());
 vi.mock("@mini/sdk", () => ({ mini: {
   app: { id: "dev.mini.engine.chromium" }, ready: vi.fn(async () => ({})),
@@ -25,6 +25,21 @@ beforeEach(async () => {
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); });
 const mount = async () => { await act(async () => render(<App />, root)); await tick(); };
+it("skips periodic engine requests while hidden and refreshes on return", async () => {
+  vi.useFakeTimers();
+  try {
+    await act(async () => render(<App />, root));
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    const initial = vi.mocked(mini.hostFetch).mock.calls.length;
+    await act(async () => { events.get("visibility")!(false); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+    expect(mini.hostFetch).toHaveBeenCalledTimes(initial);
+    await act(async () => { events.get("visibility")!(true); });
+    expect(mini.hostFetch).toHaveBeenCalledTimes(initial + 1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(mini.hostFetch).toHaveBeenCalledTimes(initial + 2);
+  } finally { act(() => render(null, root)); vi.useRealTimers(); }
+});
 it("downloads through the broker and allows cancellation before the download request settles", async () => {
   let finish!: (v: { ok: boolean }) => void;
   vi.mocked(mini.ui.engineAction).mockImplementation(async (req) => req.action === "download" ? new Promise((resolve) => { finish = resolve; }) : { ok: true });
@@ -45,7 +60,7 @@ it("subscribes to progress, shows phases and percentage, and updates the title",
   expect(root.textContent).toContain("Warming");
   expect(mini.ui.setTitle).toHaveBeenLastCalledWith("Chromium", expect.stringContaining("Warming"));
   act(() => render(null, root));
-  expect(off.mock.calls.map(([name]) => name)).toEqual(["engine.progress", "engine.changed"]);
+  expect(off.mock.calls.map(([name]) => name)).toEqual(["engine.progress", "engine.changed", "visibility"]);
 });
 it("shows startup failures, repairs, and delegates Built-in selection to shell confirmation", async () => {
   engine = { ...engine, downloaded: true, startError: { message: "Runtime failed to start" } };

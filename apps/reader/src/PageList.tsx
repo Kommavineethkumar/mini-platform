@@ -2,7 +2,7 @@
 // away (a 300-page book must not keep 300 canvases). The canvas is left untouched by CSS in Light mode; Dark, Sepia and HDR
 // are CSS filters on the already drawn canvas (no re-render), exactly the trick of the original viewer.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { TextLayer, type PdfDocument, type PdfRenderTask } from "./pdf";
+import { loadPdfEngine, type PdfDocument, type PdfRenderTask } from "./pdf";
 
 interface Size { w: number; h: number }
 
@@ -36,6 +36,8 @@ function PageSlot({ doc, n, scale, size, near, onSize }: { doc: PdfDocument; n: 
         if (cancelled) return;
         setDrawn(true);
         text.replaceChildren();
+        const { TextLayer } = await loadPdfEngine(); // already loaded: a page exists only once the engine opened its document
+        if (cancelled) return;
         const tl = new TextLayer({ textContentSource: page.streamTextContent(), container: text, viewport });
         layer = tl;
         await tl.render();

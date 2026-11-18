@@ -1,0 +1,112 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { h, options, render } from "preact";
+import { act } from "preact/test-utils";
+import { apps, focusedId, layout } from "../../state/store";
+import { attachStage, enterStrip, openOnStage } from "../../state/stageMode";
+import { visibleFrames } from "../../state/frames";
+import type { ViewItem } from "../../state/layout";
+import { FrameLayer, FrameSlot } from "./FrameLayer";
+
+vi.mock("../AppFrame", () => ({ AppFrame: ({ item }: { item: { id: string } }) => h("iframe", { "data-item": item.id }) }));
+
+let root: HTMLDivElement;
+let activated = true;
+let shown = true;
+const item = { id: "terminal", appId: "dev.test.app", viewId: "main", slot: "pane" } satisfies ViewItem;
+const box = new DOMRect(0, 0, 800, 600);
+const frame = () => root.querySelector<HTMLIFrameElement>("iframe")!;
+const open = () => openOnStage(() => { focusedId.value = item.id; });
+
+beforeEach(() => {
+  activated = true; shown = true;
+  vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+  vi.stubGlobal("navigator", { userActivation: { get isActive() { return activated; } } });
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) { return this.classList.contains("fl-slot") && !shown ? new DOMRect() : box; });
+  vi.spyOn(HTMLElement.prototype, "checkVisibility").mockImplementation(function (this: HTMLElement) { return !this.closest("[data-hidden], .fl-covered"); });
+  apps.value = [{
+    id: item.appId, version: "1.0.0", scope: { kind: "user" }, enabled: true, required: false,
+    source: "test", sha256: "", installedAt: 0, dir: "",
+    manifest: { schema: "mini.app/v1", id: item.appId, name: "Test", version: "1.0.0", publisher: { id: "test", name: "Test" }, entry: { ui: "index.html" }, views: [{ id: "main", title: "Test", slots: ["pane"] }], actions: [], capabilities: [] },
+  }];
+  layout.value = { mode: 1, items: [item] };
+  focusedId.value = null;
+  root = document.createElement("div"); document.body.appendChild(root);
+  act(() => render(h("div", {}, h(FrameSlot, { item }), h(FrameLayer, {})), root));
+});
+
+afterEach(() => {
+  act(() => render(null, root)); root.remove();
+  attachStage(); apps.value = []; layout.value = { mode: 1, items: [] }; focusedId.value = null;
+  vi.restoreAllMocks(); vi.unstubAllGlobals();
+});
+
+it("places and focuses the selected embedding element synchronously during navigation", () => {
+  const focus = vi.spyOn(frame(), "focus");
+  open();
+  expect(visibleFrames.peek().has(item.id)).toBe(true);
+  expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+});
+
+it("creates a newly opened frame before routing focus", () => {
+  const next = { ...item, id: "new-terminal" };
+  const focus = vi.spyOn(HTMLIFrameElement.prototype, "focus");
+  openOnStage(() => {
+    layout.value = { mode: 1, items: [next] }; focusedId.value = next.id;
+    render(h("div", {}, h(FrameSlot, { item: next }), h(FrameLayer, {})), root);
+  });
+  const opened = root.querySelector<HTMLIFrameElement>('iframe[data-item="new-terminal"]');
+  expect(opened).not.toBeNull();
+  expect(focus.mock.contexts).toContain(opened);
+});
+
+it("focuses after attaching the stage from the launcher strip", () => {
+  act(() => enterStrip());
+  const focus = vi.spyOn(frame(), "focus");
+  open();
+  expect(focus).toHaveBeenCalledOnce();
+});
+
+it("keeps native page keyboard ownership", () => {
+  frame().setAttribute("data-native", "1");
+  const focus = vi.spyOn(frame(), "focus");
+  open();
+  expect(focus).not.toHaveBeenCalled();
+});
+
+it("leaves a hidden or covered frame unfocused", () => {
+  const focus = vi.spyOn(frame(), "focus");
+  shown = false; open();
+  expect(focus).not.toHaveBeenCalled();
+  shown = true;
+  vi.mocked(HTMLElement.prototype.checkVisibility).mockReturnValue(false);
+  open();
+  expect(focus).not.toHaveBeenCalled();
+});
+
+it("does not steal focus without activation or from a background window", () => {
+  const focus = vi.spyOn(frame(), "focus");
+  activated = false; open();
+  expect(focus).not.toHaveBeenCalled();
+  activated = true;
+  vi.mocked(document.hasFocus).mockReturnValue(false); open();
+  expect(focus).not.toHaveBeenCalled();
+  vi.mocked(document.hasFocus).mockReturnValue(true);
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden"); open();
+  expect(focus).not.toHaveBeenCalled();
+});
+
+it("unregisters focus routing when the layer unmounts", () => {
+  const focus = vi.spyOn(frame(), "focus");
+  act(() => render(null, root));
+  open();
+  expect(focus).not.toHaveBeenCalled();
+});
+
+it("restores the render scheduler when navigation throws", () => {
+  const previous = options.debounceRendering;
+  expect(() => openOnStage(() => { throw new Error("navigation failed"); })).toThrow("navigation failed");
+  expect(options.debounceRendering).toBe(previous);
+});

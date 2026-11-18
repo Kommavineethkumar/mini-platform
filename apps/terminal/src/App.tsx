@@ -512,7 +512,7 @@ export function App() {
     const offDpr = watchDpr(window, () => live.current.forEach((s) => s.dprChanged()));
     // A view that is not on screen stops painting (and gives its GL context back); output keeps being parsed.
     const offVis = mini.on("visibility", (v) => { lookingRef.current = !!v; if (v) { void update(); arrange(); } else live.current.forEach((s) => s.hide()); });
-    const poll = setInterval(() => { void update(); }, 8000);
+    const poll = setInterval(() => { if (lookingRef.current) void update(); }, 8000);
     const ro = new ResizeObserver((entries) => {
       for (const e of entries) if (e.target === rootRef.current) setWidth(e.contentRect.width);
       live.current.forEach((s) => { if (s.shown) s.scheduleFit(); });

@@ -43,6 +43,75 @@ const sizes = () => columns(layout.value).map((c) => c.size);
 const two = (): ShellLayout => ({ mode: 2, items: [item("a"), item("b")] });
 
 describe("dragging a grip", () => {
+  describe.each([".grip.v", ".grip.h"])("%s lifecycle", (selector) => {
+    it("keeps a replacement drag alive when the previous pointer loses capture late", () => {
+      show({ ...two(), items: [...two().items, item("d", "dock", 200)] });
+      const g = grip(selector);
+      const release = vi.fn();
+      g.setPointerCapture = vi.fn();
+      g.releasePointerCapture = release;
+      const dispatch = (type: string, pointerId: number) => act(() => {
+        g.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId, clientX: 600, clientY: 600 }));
+      });
+      dispatch("pointerdown", 1);
+      dispatch("pointerdown", 2);
+      expect(release).toHaveBeenCalledExactlyOnceWith(1);
+      const activeLayout = layout.value;
+      dispatch("pointermove", 1);
+      expect(layout.value).toBe(activeLayout);
+      dispatch("lostpointercapture", 1);
+      dispatch("pointercancel", 1);
+      dispatch("pointerup", 1);
+      expect(resizing.value).toBe(true);
+      expect(release).toHaveBeenCalledTimes(1);
+      dispatch("pointerup", 2);
+      dispatch("lostpointercapture", 2);
+      expect(resizing.value).toBe(false);
+      expect(release.mock.calls).toEqual([[1], [2]]);
+      expect(root.querySelector(".snap-ticks")).toBeNull();
+    });
+
+    it.each(["lostpointercapture", "pointercancel", "unmount", "remove grip"])("cancels queued moves on %s and cleans up once", (end) => {
+      const frames: FrameRequestCallback[] = [];
+      vi.mocked(window.requestAnimationFrame).mockImplementation((f) => { frames.push(f); return frames.length; });
+      const cancelFrame = vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+      show({ ...two(), items: [...two().items, item("d", "dock", 200)] });
+      const g = grip(selector);
+      const release = vi.fn();
+      g.setPointerCapture = vi.fn();
+      g.releasePointerCapture = release;
+      const dispatch = (type: string, delta = 0) => act(() => { g.dispatchEvent(new PointerEvent(type, {
+        bubbles: true, pointerId: 1, clientX: 600 + delta, clientY: 600 - delta, altKey: true,
+      })); });
+      dispatch("pointerdown");
+      dispatch("pointermove", 50);
+      expect(resizing.value).toBe(true);
+      expect(frames).toHaveLength(1);
+      if (end === "unmount") act(() => render(null, root));
+      else if (end === "remove grip") act(() => { layout.value = selector === ".grip.v"
+        ? { ...layout.value, mode: 1 }
+        : { ...layout.value, items: two().items }; });
+      else dispatch(end);
+      const endedLayout = layout.value;
+      expect(resizing.value).toBe(false);
+      expect(g.classList.contains("on")).toBe(false);
+      expect(g.dataset.snapped).toBeUndefined();
+      expect(root.querySelector(".snap-ticks")).toBeNull();
+      expect(cancelFrame).toHaveBeenCalledWith(1);
+      expect(release).toHaveBeenCalledExactlyOnceWith(1);
+      // A stale frame or event must not write geometry after cleanup.
+      act(() => frames[0]!(16));
+      dispatch("pointermove", 100);
+      dispatch("pointerup");
+      dispatch("lostpointercapture");
+      expect(layout.value).toBe(endedLayout);
+      expect(release).toHaveBeenCalledTimes(1);
+      expect(frames).toHaveLength(1);
+      if (end === "unmount") show(two());
+      expect(root.querySelector(".snap-ticks")).toBeNull();
+    });
+  });
+
   it("shows the detent ticks while dragging and removes them after", () => {
     show(two());
     expect(root.querySelector(".snap-ticks")).toBeNull();

@@ -1,0 +1,186 @@
+{
+  "scope": "Visible focused native WKWebView at1770x1091 and2x scale; scratch injection; synthetic component events; no hardware input or compositor presentation measurement",
+  "permissions": {
+    "CGPreflightPostEventAccess": false,
+    "CGPreflightScreenCaptureAccess": false
+  },
+  "binarySha256": "27c25b61048de862ea91a1b76a9f3a98b80a5a410f4ac2515817e4343f6ee91a",
+  "rows": [
+    {
+      "kind": "boot",
+      "data": {
+        "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)"
+      },
+      "visibility": "visible",
+      "dpr": 2
+    },
+    {
+      "kind": "focus-request",
+      "data": {
+        "ipc": true
+      },
+      "visibility": "visible",
+      "dpr": 2
+    },
+    {
+      "kind": "native-dom",
+      "visibility": "visible",
+      "focused": true,
+      "width": 1770,
+      "height": 1091,
+      "text": "Skip to content\nnative perf\nSearch, open or ask\n\u2318K\nAll apps\nSessions\n1\nzsh \u00b7 workspace\nY\nYou\nTerminal\n/\nzsh \u00b7 workspace\nMini",
+      "buttons": 25,
+      "grips": 1
+    },
+    {
+      "kind": "native-dom",
+      "visibility": "visible",
+      "focused": true,
+      "width": 1770,
+      "height": 1091,
+      "text": "Skip to content\nnative perf\nSearch, open or ask\n\u2318K\nAll apps\nSessions\n1\nzsh \u00b7 workspace\nY\nYou\nTerminal\n/\nzsh \u00b7 workspace\nMini",
+      "buttons": 25,
+      "grips": 1
+    },
+    {
+      "kind": "synthetic-drag",
+      "visibility": "visible",
+      "frames": 119,
+      "p95": 19,
+      "max": 26,
+      "duration": 1998,
+      "resize": false
+    },
+    {
+      "kind": "native-dom",
+      "visibility": "visible",
+      "focused": true,
+      "width": 1770,
+      "height": 1091,
+      "text": "Skip to content\nnative perf\nSearch, open or ask\n\u2318K\nAll apps\nSessions\n1\nzsh \u00b7 workspace\nY\nYou\nTerminal\n/\nzsh \u00b7 workspace\nMini",
+      "buttons": 25,
+      "grips": 1
+    },
+    {
+      "kind": "native-controls-two-raf",
+      "ms": 23,
+      "visibility": "visible",
+      "expanded": "true",
+      "synthetic": true
+    },
+    {
+      "kind": "native-controls-two-raf",
+      "ms": 27,
+      "visibility": "visible",
+      "expanded": "false",
+      "synthetic": true
+    },
+    {
+      "kind": "native-controls-two-raf",
+      "ms": 27,
+      "visibility": "visible",
+      "expanded": "true",
+      "synthetic": true
+    },
+    {
+      "kind": "native-controls-two-raf",
+      "ms": 31,
+      "visibility": "visible",
+      "expanded": "false",
+      "synthetic": true
+    },
+    {
+      "kind": "native-controls-two-raf",
+      "ms": 29,
+      "visibility": "visible",
+      "expanded": "true",
+      "synthetic": true
+    },
+    {
+      "kind": "native-dom",
+      "visibility": "visible",
+      "focused": true,
+      "width": 1770,
+      "height": 1091,
+      "text": "Skip to content\nnative perf\nSearch, open or ask\n\u2318K\nAll apps\nSessions\n1\nzsh \u00b7 workspace\nY\nYou\nTerminal\n/\nzsh \u00b7 workspace\nMini\nPresentingHide private details while you share your screen\nDo Not Disturb\u2026Hold back alerts from apps\nWindows and runtimes",
+      "buttons": 28,
+      "grips": 1
+    },
+    {
+      "kind": "native-terminal-visible-frame",
+      "ms": 8,
+      "existing": true,
+      "visible": true,
+      "synthetic": true,
+      "visibility": "visible"
+    },
+    {
+      "kind": "native-terminal-visible-frame",
+      "ms": 9,
+      "existing": true,
+      "visible": true,
+      "synthetic": true,
+      "visibility": "visible"
+    },
+    {
+      "kind": "native-terminal-visible-frame",
+      "ms": 8,
+      "existing": true,
+      "visible": true,
+      "synthetic": true,
+      "visibility": "visible"
+    },
+    {
+      "kind": "native-terminal-visible-frame",
+      "ms": 6,
+      "existing": true,
+      "visible": true,
+      "synthetic": true,
+      "visibility": "visible"
+    },
+    {
+      "kind": "dom",
+      "visibility": "visible",
+      "title": "Settings \u00b7 native perf \u00b7 Mini",
+      "ready": "complete",
+      "rootChildren": 1,
+      "shell": "shell  desktop traffic host-stage solo-pane",
+      "buttons": [
+        "Workspace: native perf. Switch workspace",
+        "Sidebar menu: layout",
+        "Search, open or ask (\u2318K)",
+        "Terminal",
+        "All apps",
+        "zsh \u00b7 workspace, /tmp/mini-native-retry/workspace",
+        "Close zsh \u00b7 workspace",
+        "Agent",
+        "Library",
+        "Settings",
+        "Account and organisation: Personal",
+        "Hide sidebar",
+        "Mini is idle. Open activity",
+        "Pop out",
+        "View options",
+        "1 pane",
+        "2 panes",
+        "3 panes",
+        "Arrange and saved layouts",
+        "Controls",
+        "Open agent panel",
+        "About Layout mode",
+        "About Keep Mini running in the background",
+        "Keep Mini running in the background",
+        "About Start Mini at login",
+        "Start Mini at login"
+      ]
+    },
+    {
+      "kind": "native-terminal-visible-frame",
+      "ms": 6,
+      "existing": true,
+      "visible": true,
+      "synthetic": true,
+      "visibility": "visible"
+    }
+  ]
+}

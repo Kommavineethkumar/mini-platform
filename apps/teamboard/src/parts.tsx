@@ -65,13 +65,21 @@ export function notifyBotRun(taskId: string): void {
   botRunListeners.get(taskId)?.forEach((fn) => fn());
 }
 
+const RUN_POLL_MS = 10_000;
+const isActiveRun = (status: string): boolean => status === "running" || status === "waiting";
+
 export function BotRun({ taskId }: { taskId: string }) {
   const [run, setRun] = useState<RunSnap | null>(null);
   useEffect(() => {
     let live = true;
     let timer = 0;
+    let active = false; // the last status we saw is still moving, so a poll is owed
+    let miniShown = true; // the shell reports changes; the document covers a pane that starts hidden
+    const isShown = () => miniShown && document.visibilityState === "visible";
+    let shown = isShown();
     const load = async (force = false) => {
       window.clearTimeout(timer);
+      active = false;
       try {
         const saved = await mini.kv.get(`bot-run:${taskId}`) as { runId?: string } | null;
         if (!saved?.runId) { if (live) setRun(null); return; }
@@ -79,10 +87,21 @@ export function BotRun({ taskId }: { taskId: string }) {
         const next = runs.find((r) => r.id === saved.runId) ?? { id: saved.runId, status: "unknown" };
         if (!live) return;
         setRun(next);
-        if (next.status === "running" || next.status === "waiting") timer = window.setTimeout(() => void load(true), 10_000);
+        active = isActiveRun(next.status);
+        // a hidden view does not poll: it refreshes once when it is shown again
+        if (active && shown) { window.clearTimeout(timer); timer = window.setTimeout(() => void load(), RUN_POLL_MS); }
       } catch { /* Agent may be unavailable. */ }
     };
+    const syncShown = () => {
+      const now = isShown();
+      if (now === shown) return;
+      shown = now;
+      if (!now) window.clearTimeout(timer);
+      else if (active) void load(); // not forced: badges resuming together share one run-list request
+    };
     const wake = () => void load(true);
+    const offVisibility = mini.on("visibility", (visible) => { miniShown = !!visible; syncShown(); });
+    document.addEventListener("visibilitychange", syncShown);
     let set = botRunListeners.get(taskId);
     if (!set) { set = new Set(); botRunListeners.set(taskId, set); }
     set.add(wake);
@@ -90,6 +109,8 @@ export function BotRun({ taskId }: { taskId: string }) {
     return () => {
       live = false;
       window.clearTimeout(timer);
+      offVisibility();
+      document.removeEventListener("visibilitychange", syncShown);
       set?.delete(wake);
       if (set && !set.size) botRunListeners.delete(taskId);
     };

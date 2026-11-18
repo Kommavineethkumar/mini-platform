@@ -1,0 +1,745 @@
+{
+  "build": {
+    "binarySha256": "44e847bf5bfe628586936da302d30d41f9c9925f0e3f28a0f8f9b4b3a6739d91",
+    "catalogSha256": "0999a695eb0187dbcc3e82cdc74ab579ab1ee17d37cb89f0c7bda6553d8883a2",
+    "shellIndexSha256": "6a87bab25e44c27a0fb2f1008cae0e089680ef3018da3bd9d3f34b3952c5b412"
+  },
+  "scope": "Real Rust host (--dev, fresh profile) + built shell in headless Chrome; 21 packages installed; 14 sustained rounds after a warm-up, each visiting 8 views via POST /api/v1/views/open with app actions and 3000 ms dwell; Browser on the Chromium engine pack showing a local live page (127.0.0.1, animated + 1 s polling), not an internet page; RSS from ps (shared pages double-counted).",
+  "binary": "/Users/vineeth-14679/Documents/Vinny/projects/mini-platform/target/release/mini",
+  "chrome": "/tmp/mini-performance-browsers/chromium_headless_shell-1254/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+  "packages": "/tmp/mini-performance-packages",
+  "rounds": 14,
+  "dwellMs": 3000,
+  "settleMs": 30000,
+  "liveUrl": "http://127.0.0.1:58286/",
+  "platform": "darwin",
+  "hostIdle": {
+    "hostMB": 17.3,
+    "engineMB": 0,
+    "engineProcs": 0,
+    "engineRoots": [],
+    "ptyMB": 0,
+    "ptyProcs": 0,
+    "ptyComms": {},
+    "shellBrowserMB": 0,
+    "shellBrowserProcs": 0,
+    "harnessNodeMB": 153.9,
+    "totalMB": 17.3
+  },
+  "installed": 21,
+  "engineSwitch": {
+    "switch": {
+      "cookies": {
+        "moved": 0,
+        "skipped": 0
+      },
+      "from": "system",
+      "notMoved": [
+        "localStorage",
+        "indexedDB",
+        "serviceWorkers",
+        "cache"
+      ],
+      "to": "dev.mini.engine.chromium",
+      "warnings": []
+    },
+    "current": "dev.mini.engine.chromium"
+  },
+  "afterInstall": {
+    "hostMB": 28.8,
+    "engineMB": 336.1,
+    "engineProcs": 6,
+    "engineRoots": [
+      76418
+    ],
+    "ptyMB": 0,
+    "ptyProcs": 0,
+    "ptyComms": {},
+    "shellBrowserMB": 0,
+    "shellBrowserProcs": 0,
+    "harnessNodeMB": 165.1,
+    "totalMB": 364.9
+  },
+  "liveOpen": {
+    "opened": true,
+    "tabId": "t_mwl10o7w7deqo",
+    "tries": 1
+  },
+  "coldShowMs": {
+    "dev.mini.sysmon": 98,
+    "dev.mini.dashboard": 25,
+    "dev.mini.teamboard": 83,
+    "dev.mini.browser": 116,
+    "dev.mini.agent": 115,
+    "dev.mini.notes": 81,
+    "dev.mini.terminal": 84,
+    "dev.mini.editor": 66
+  },
+  "memoryByRound": [
+    {
+      "round": 0,
+      "phase": "warmup",
+      "hostMB": 57.4,
+      "engineMB": 408.3,
+      "engineProcs": 5,
+      "engineRoots": [
+        76418
+      ],
+      "ptyMB": 5.5,
+      "ptyProcs": 1,
+      "ptyComms": {
+        "zsh": 1
+      },
+      "shellBrowserMB": 584.2,
+      "shellBrowserProcs": 4,
+      "harnessNodeMB": 150.2,
+      "totalMB": 1055.4,
+      "shellMainHeapMB": 22,
+      "liveTicks": 20
+    },
+    {
+      "round": 1,
+      "phase": "sustained",
+      "hostMB": 56.2,
+      "engineMB": 410.7,
+      "engineProcs": 5,
+      "engineRoots": [
+        76418
+      ],
+      "ptyMB": 5.5,
+      "ptyProcs": 1,
+      "ptyComms": {
+        "zsh": 1
+      },
+      "shellBrowserMB": 603.1,
+      "shellBrowserProcs": 4,
+      "harnessNodeMB": 147.8,
+      "totalMB": 1075.5,
+      "shellMainHeapMB": 24,
+      "liveTicks": 46
+    },
+    {
+      "round": 2,
+      "phase": "sustained",
+      "hostMB": 44.3,
+      "engineMB": 378.4,
+      "engineProcs": 5,
+      "engineRoots": [
+        76418
+      ],
+      "ptyMB": 3.9,
+      "ptyProcs": 1,
+      "ptyComms": {
+        "zsh": 1
+      },
+      "shellBrowserMB": 535.1,
+      "shellBrowserProcs": 4,
+      "harnessNodeMB": 95.2,
+      "totalMB": 961.7,
+      "shellMainHeapMB": 25,
+      "liveTicks": 72
+    },
+    {
+      "round": 3,
+      "phase": "sustained",
+      "hostMB": 45.3,
+      "engineMB": 379.6,
+      "engineProcs": 5,
+      "engineRoots": [
+        76418
+      ],
+      "ptyMB": 3.9,
+      "ptyProcs": 1,
+      "ptyComms": {
+        "zsh": 1
+      },
+      "shellBrowserMB": 547.8,
+      "shellBrowserProcs": 4,
+      "harnessNodeMB": 98.8,
+      "totalMB": 976.6,
+      "shellMainHeapMB": 25,
+      "liveTicks": 97
+    },
+    {
+      "round": 4,
+      "phase": "sustained",
+      "hostMB": 45.3,
+      "engineMB": 381.3,
+      "engineProcs": 5,
+      "engineRoots": [
+        76418
+      ],
+      "ptyMB": 3.9,
+      "ptyProcs": 1,
+      "ptyComms": {
+        "zsh": 1
+      },
+      "shellBrowserMB": 541.9,
+      "shellBrowserProcs": 4,
+      "harnessNodeMB": 97.4,
+      "totalMB": 972.4,
+      "shellMainHeapMB": 26,
+      "liveTicks": 123
+    },
+    {
+      "round": 5,
+      "phase": "sustained",
+      "hostMB": 45.7,
+      "engineMB": 382.4,
+      "engineProcs": 5,
+      "engineRoots": [
+        76418
+      ],
+      "ptyMB": 3.9,
+      "ptyProcs": 1,
+      "ptyComms": {
+        "zsh": 1
+      },
+      "shellBrowserMB": 546.9,
+      "shellBrowserProcs": 4,
+      "harnessNodeMB": 99.1,
+      "totalMB": 978.9,
+      "shellMainHeapMB": 26,
+      "liveTicks": 148
+    },
+    {
+      "round": 6,
+      "phase": "sustained",
+      "hostMB": 45.6,
+      "engineMB": 381.6,
+      "engineProcs": 5,
+      "engineRoots": [
+        76418
+      ],
+      "ptyMB": 3.9,
+      "ptyProcs": 1,
+      "ptyComms": {
+        "zsh": 1
+      },
+      "shellBrowserMB": 548.5,
+      "shellBrowserProcs": 4,
+      "harnessNodeMB": 98.4,
+      "totalMB": 979.6,
+      "shellMainHeapMB": 26,
+      "liveTicks": 174
+    },
+    {
+      "round": 7,
+      "phase": "sustained",
+      "hostMB": 45.7,
+      "engineMB": 381.7,
+      "engineProcs": 5,
+      "engineRoots": [
+        76418
+      ],
+      "ptyMB": 3.9,
+      "ptyProcs": 1,
+      "ptyComms": {
+        "zsh": 1
+      },
+      "shellBrowserMB": 560.8,
+      "shellBrowserProcs": 4,
+      "harnessNodeMB": 98.6,
+      "totalMB": 992.1,
+      "shellMainHeapMB": 26,
+      "liveTicks": 199
+    },
+    {
+      "round": 8,
+      "phase": "sustained",
+      "hostMB": 44.2,
+      "engineMB": 359.2,
+      "engineProcs": 5,
+      "engineRoots": [
+        76418
+      ],
+      "ptyMB": 3.8,
+      "ptyProcs": 1,
+      "ptyComms": {
+        "zsh": 1
+      },
+      "shellBrowserMB": 532.4,
+      "shellBrowserProcs": 4,
+      "harnessNodeMB": 87,
+      "totalMB": 939.6,
+      "shellMainHeapMB": 25,
+      "liveTicks": 225
+    },
+    {
+      "round": 9,
+      "phase": "sustained",
+      "hostMB": 44.8,
+      "engineMB": 359.6,
+      "engineProcs": 5,
+      "engineRoots": [
+        76418
+      ],
+      "ptyMB": 3.8,
+      "ptyProcs": 1,
+      "ptyComms": {
+        "zsh": 1
+      },
+      "shellBrowserMB": 551.1,
+      "shellBrowserProcs": 4,
+      "harnessNodeMB": 87.6,
+      "totalMB": 959.3,
+      "shellMainHeapMB": 27,
+      "liveTicks": 251
+    },
+    {
+      "round": 10,
+      "phase": "sustained",
+      "hostMB": 44.9,
+      "engineMB": 360,
+      "engineProcs": 5,
+      "engineRoots": [
+        76418
+      ],
+      "ptyMB": 3.8,
+      "ptyProcs": 1,
+      "ptyComms": {
+        "zsh": 1
+      },
+      "shellBrowserMB": 541.1,
+      "shellBrowserProcs": 4,
+      "harnessNodeMB": 88,
+      "totalMB": 949.8,
+      "shellMainHeapMB": 26,
+      "liveTicks": 276
+    },
+    {
+      "round": 11,
+      "phase": "sustained",
+      "hostMB": 45.2,
+      "engineMB": 363.3,
+      "engineProcs": 5,
+      "engineRoots": [
+        76418
+      ],
+      "ptyMB": 3.8,
+      "ptyProcs": 1,
+      "ptyComms": {
+        "zsh": 1
+      },
+      "shellBrowserMB": 543.3,
+      "shellBrowserProcs": 4,
+      "harnessNodeMB": 88.2,
+      "totalMB": 955.6,
+      "shellMainHeapMB": 26,
+      "liveTicks": 302
+    },
+    {
+      "round": 12,
+      "phase": "sustained",
+      "hostMB": 41.5,
+      "engineMB": 358.2,
+      "engineProcs": 5,
+      "engineRoots": [
+        76418
+      ],
+      "ptyMB": 3,
+      "ptyProcs": 1,
+      "ptyComms": {
+        "zsh": 1
+      },
+      "shellBrowserMB": 502.1,
+      "shellBrowserProcs": 4,
+      "harnessNodeMB": 85.3,
+      "totalMB": 904.8,
+      "shellMainHeapMB": 26,
+      "liveTicks": 328
+    },
+    {
+      "round": 13,
+      "phase": "sustained",
+      "hostMB": 43.2,
+      "engineMB": 360.2,
+      "engineProcs": 5,
+      "engineRoots": [
+        76418
+      ],
+      "ptyMB": 3.7,
+      "ptyProcs": 1,
+      "ptyComms": {
+        "zsh": 1
+      },
+      "shellBrowserMB": 526.1,
+      "shellBrowserProcs": 4,
+      "harnessNodeMB": 86.7,
+      "totalMB": 933.2,
+      "shellMainHeapMB": 27,
+      "liveTicks": 353
+    },
+    {
+      "round": 14,
+      "phase": "sustained",
+      "hostMB": 44,
+      "engineMB": 360.3,
+      "engineProcs": 5,
+      "engineRoots": [
+        76418
+      ],
+      "ptyMB": 3.7,
+      "ptyProcs": 1,
+      "ptyComms": {
+        "zsh": 1
+      },
+      "shellBrowserMB": 532,
+      "shellBrowserProcs": 4,
+      "harnessNodeMB": 87.1,
+      "totalMB": 940,
+      "shellMainHeapMB": 26,
+      "liveTicks": 379
+    }
+  ],
+  "enginePagesAtWarmup": null,
+  "roundChecks": [
+    {
+      "round": 1,
+      "liveTabs": [
+        "t_mwl10o7w7deqo"
+      ],
+      "terminalMark": true,
+      "terminalSession": true,
+      "liveTicksThisRound": 26
+    },
+    {
+      "round": 2,
+      "liveTabs": [
+        "t_mwl10o7w7deqo"
+      ],
+      "terminalMark": true,
+      "terminalSession": true,
+      "liveTicksThisRound": 26
+    },
+    {
+      "round": 3,
+      "liveTabs": [
+        "t_mwl10o7w7deqo"
+      ],
+      "terminalMark": true,
+      "terminalSession": true,
+      "liveTicksThisRound": 25
+    },
+    {
+      "round": 4,
+      "liveTabs": [
+        "t_mwl10o7w7deqo"
+      ],
+      "terminalMark": true,
+      "terminalSession": true,
+      "liveTicksThisRound": 26
+    },
+    {
+      "round": 5,
+      "liveTabs": [
+        "t_mwl10o7w7deqo"
+      ],
+      "terminalMark": true,
+      "terminalSession": true,
+      "liveTicksThisRound": 25
+    },
+    {
+      "round": 6,
+      "liveTabs": [
+        "t_mwl10o7w7deqo"
+      ],
+      "terminalMark": true,
+      "terminalSession": true,
+      "liveTicksThisRound": 26
+    },
+    {
+      "round": 7,
+      "liveTabs": [
+        "t_mwl10o7w7deqo"
+      ],
+      "terminalMark": true,
+      "terminalSession": true,
+      "liveTicksThisRound": 25
+    },
+    {
+      "round": 8,
+      "liveTabs": [
+        "t_mwl10o7w7deqo"
+      ],
+      "terminalMark": true,
+      "terminalSession": true,
+      "liveTicksThisRound": 26
+    },
+    {
+      "round": 9,
+      "liveTabs": [
+        "t_mwl10o7w7deqo"
+      ],
+      "terminalMark": true,
+      "terminalSession": true,
+      "liveTicksThisRound": 26
+    },
+    {
+      "round": 10,
+      "liveTabs": [
+        "t_mwl10o7w7deqo"
+      ],
+      "terminalMark": true,
+      "terminalSession": true,
+      "liveTicksThisRound": 25
+    },
+    {
+      "round": 11,
+      "liveTabs": [
+        "t_mwl10o7w7deqo"
+      ],
+      "terminalMark": true,
+      "terminalSession": true,
+      "liveTicksThisRound": 26
+    },
+    {
+      "round": 12,
+      "liveTabs": [
+        "t_mwl10o7w7deqo"
+      ],
+      "terminalMark": true,
+      "terminalSession": true,
+      "liveTicksThisRound": 26
+    },
+    {
+      "round": 13,
+      "liveTabs": [
+        "t_mwl10o7w7deqo"
+      ],
+      "terminalMark": true,
+      "terminalSession": true,
+      "liveTicksThisRound": 25
+    },
+    {
+      "round": 14,
+      "liveTabs": [
+        "t_mwl10o7w7deqo"
+      ],
+      "terminalMark": true,
+      "terminalSession": true,
+      "liveTicksThisRound": 26
+    }
+  ],
+  "showMs": {
+    "n": 112,
+    "median": 19,
+    "p90": 62,
+    "max": 71
+  },
+  "settled": {
+    "hostMB": 44,
+    "engineMB": 360.9,
+    "engineProcs": 5,
+    "engineRoots": [
+      76418
+    ],
+    "ptyMB": 3.7,
+    "ptyProcs": 1,
+    "ptyComms": {
+      "zsh": 1
+    },
+    "shellBrowserMB": 520.9,
+    "shellBrowserProcs": 4,
+    "harnessNodeMB": 87.2,
+    "totalMB": 929.5,
+    "shellMainHeapMB": 27,
+    "liveTicks": 409
+  },
+  "realmAlive": {
+    "dev.mini.sysmon": true,
+    "dev.mini.dashboard": true,
+    "dev.mini.teamboard": true,
+    "dev.mini.browser": true,
+    "dev.mini.agent": true,
+    "dev.mini.notes": true,
+    "dev.mini.terminal": true,
+    "dev.mini.editor": true
+  },
+  "frameNavigationsDuringRounds": {},
+  "pageErrors": [],
+  "trend": {
+    "hostMB": {
+      "warmup": 57.4,
+      "first": 56.2,
+      "last": 44,
+      "min": 41.5,
+      "max": 56.2,
+      "settled": 44,
+      "slopePerRound": -0.47,
+      "secondHalfSlopePerRound": -0.26,
+      "firstToLast": -12.2
+    },
+    "engineMB": {
+      "warmup": 408.3,
+      "first": 410.7,
+      "last": 360.3,
+      "min": 358.2,
+      "max": 410.7,
+      "settled": 360.9,
+      "slopePerRound": -3.02,
+      "secondHalfSlopePerRound": 0.1,
+      "firstToLast": -50.4
+    },
+    "ptyMB": {
+      "warmup": 5.5,
+      "first": 5.5,
+      "last": 3.7,
+      "min": 3,
+      "max": 5.5,
+      "settled": 3.7,
+      "slopePerRound": -0.08,
+      "secondHalfSlopePerRound": -0.05,
+      "firstToLast": -1.8
+    },
+    "shellBrowserMB": {
+      "warmup": 584.2,
+      "first": 603.1,
+      "last": 532,
+      "min": 502.1,
+      "max": 603.1,
+      "settled": 520.9,
+      "slopePerRound": -3.24,
+      "secondHalfSlopePerRound": -3.22,
+      "firstToLast": -71.1
+    },
+    "totalMB": {
+      "warmup": 1055.4,
+      "first": 1075.5,
+      "last": 940,
+      "min": 904.8,
+      "max": 1075.5,
+      "settled": 929.5,
+      "slopePerRound": -6.81,
+      "secondHalfSlopePerRound": -3.43,
+      "firstToLast": -135.5
+    },
+    "shellMainHeapMB": {
+      "warmup": 22,
+      "first": 24,
+      "last": 26,
+      "min": 24,
+      "max": 27,
+      "settled": 27,
+      "slopePerRound": 0.13,
+      "secondHalfSlopePerRound": 0.11,
+      "firstToLast": 2
+    }
+  },
+  "bounded": {
+    "rule": "secondHalfSlope(totalMB) < 1% of last totalMB per round AND secondHalfSlope(hostMB) < 1 MB/round",
+    "total": true,
+    "host": true
+  },
+  "checks": [
+    {
+      "ok": true,
+      "what": "Browser engine is the Chromium pack"
+    },
+    {
+      "ok": true,
+      "what": "warm up dev.mini.sysmon"
+    },
+    {
+      "ok": true,
+      "what": "warm up dev.mini.dashboard"
+    },
+    {
+      "ok": true,
+      "what": "warm up dev.mini.teamboard"
+    },
+    {
+      "ok": true,
+      "what": "warm up dev.mini.browser"
+    },
+    {
+      "ok": true,
+      "what": "warm up dev.mini.agent"
+    },
+    {
+      "ok": true,
+      "what": "warm up dev.mini.notes"
+    },
+    {
+      "ok": true,
+      "what": "warm up dev.mini.terminal"
+    },
+    {
+      "ok": true,
+      "what": "warm up dev.mini.editor"
+    },
+    {
+      "ok": true,
+      "what": "the live page is a Browser tab"
+    },
+    {
+      "ok": true,
+      "what": "a running Terminal session after warm-up"
+    },
+    {
+      "ok": true,
+      "what": "the live page polls its server from the engine"
+    },
+    {
+      "ok": true,
+      "what": "the warm-up Terminal session (same id, same shell pid) ran through every round"
+    },
+    {
+      "ok": true,
+      "what": "every round's Terminal command produced its mark"
+    },
+    {
+      "ok": true,
+      "what": "the same live Browser tab stayed open through every round"
+    },
+    {
+      "ok": true,
+      "what": "the live page kept polling from the engine every round"
+    },
+    {
+      "ok": true,
+      "what": "one engine browser process throughout (no relaunch)"
+    },
+    {
+      "ok": true,
+      "what": "dev.mini.sysmon kept its document through every round"
+    },
+    {
+      "ok": true,
+      "what": "dev.mini.dashboard kept its document through every round"
+    },
+    {
+      "ok": true,
+      "what": "dev.mini.teamboard kept its document through every round"
+    },
+    {
+      "ok": true,
+      "what": "dev.mini.browser kept its document through every round"
+    },
+    {
+      "ok": true,
+      "what": "dev.mini.agent kept its document through every round"
+    },
+    {
+      "ok": true,
+      "what": "dev.mini.notes kept its document through every round"
+    },
+    {
+      "ok": true,
+      "what": "dev.mini.terminal kept its document through every round"
+    },
+    {
+      "ok": true,
+      "what": "dev.mini.editor kept its document through every round"
+    },
+    {
+      "ok": true,
+      "what": "no shell page errors"
+    },
+    {
+      "ok": true,
+      "what": "retained memory growth is bounded over the second half"
+    }
+  ],
+  "failures": 0
+}

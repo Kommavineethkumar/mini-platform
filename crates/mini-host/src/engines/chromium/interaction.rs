@@ -92,15 +92,25 @@ impl Chromium {
             };
             t.seq += 1;
             t.rested = true;
-            me.emit(
-                Event::new(
-                    "webview.frame",
-                    json!({"id":id,"generation":generation,"seq":t.seq,"mime":"image/png","data":data,"width":width,"height":height,"scale":scale}),
-                )
-                .for_app(&t.app_id),
-            );
+            let frame = json!({"id":id,"generation":generation,"seq":t.seq,"mime":"image/png","data":data,"width":width,"height":height,"scale":scale});
+            me.send_frame(t, frame);
         });
         t.resting = Some(job.abort_handle());
+    }
+
+    /// An event socket of `app` lost frames to lag (it fell behind the host's frame ring, ws.rs). A page whose ack window
+    /// the lost frames filled waits for its viewer to ack them, which it never will: Chrome is held back and no resting
+    /// frame is due. So the socket is sent the newest frame of each of the app's pages again, in its current stream, and
+    /// the viewer acks it as any other. Nothing is acked or captured for the app here: the socket that lagged may be no
+    /// viewer at all (an agent run), and the app's other sockets may have drawn every frame.
+    ///
+    /// `rx` is moved past every frame sent so far, in the same critical section as the newest are taken (every frame is
+    /// sent under the page table's lock, [`Chromium::send_frame`]): each later frame reaches the socket through `rx`, and
+    /// nothing older than these comes after them.
+    pub(crate) fn latest_frames(&self, app: &str, rx: &mut tokio::sync::broadcast::Receiver<Arc<crate::state::Frame>>) -> Vec<Arc<crate::state::Frame>> {
+        let tabs = self.tabs.lock().unwrap();
+        *rx = rx.resubscribe();
+        tabs.values().filter(|t| t.app_id == app).filter_map(|t| t.sent.clone()).collect()
     }
 
     /// Open the capture window (see [`Shot`]) for a resting capture of stream `generation`; `false` when the stream is

@@ -2,6 +2,8 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
+import { effect } from "@preact/signals";
+import { Grip } from "./sidebar/Grip";
 import { Frame } from "./Frame";
 import { toggleSidebar } from "./TopBand";
 import { sidebarCollapsed, sidebarHidden, sidebarHoverReveal, sidebarResizing, sidebarSheet, sidebarWidth, winW } from "../state/store";
@@ -16,8 +18,67 @@ beforeEach(() => {
   winW.value = 1400; sidebarCollapsed.value = false; sidebarHidden.value = false; sidebarHoverReveal.value = true; sidebarSheet.value = false; sidebarWidth.value = 252;
   root = document.createElement("div"); document.body.appendChild(root); act(() => render(h(Frame, {}), root));
 });
-afterEach(() => { act(() => render(null, root)); root.remove(); sidebarHidden.value = false; sidebarHoverReveal.value = true; sidebarSheet.value = false; layoutMode.value = "shell"; vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => { act(() => render(null, root)); root.remove(); sidebarHidden.value = false; sidebarHoverReveal.value = true; sidebarSheet.value = false; layoutMode.value = "shell"; vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 function pointer(target: Element, type: string, x: number) { target.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: x, pointerId: 1 })); }
+
+it("coalesces 121 pointer moves into one width update per frame and persists the release coordinate once", () => {
+  const grip = root.querySelector(".sb-grip")!;
+  const widths: number[] = [];
+  const stop = effect(() => { widths.push(sidebarWidth.value); });
+  const writes = vi.spyOn(localStorage, "setItem");
+  try {
+    widths.length = 0;
+    act(() => {
+      pointer(grip, "pointerdown", 252);
+      for (let i = 0; i < 120; i++) pointer(grip, "pointermove", 260 + i % 28);
+      pointer(grip, "pointermove", 287);
+    });
+    expect(widths).toEqual([]);
+    act(() => { vi.advanceTimersToNextFrame(); });
+    expect(widths).toEqual([287]);
+    act(() => { pointer(grip, "pointermove", 150); pointer(grip, "pointermove", 249); });
+    expect(widths).toEqual([287]);
+    act(() => { vi.advanceTimersToNextFrame(); });
+    expect(widths).toEqual([287, 252]);
+    expect(grip.getAttribute("data-detent")).toBe("default");
+    expect(grip.hasAttribute("data-release")).toBe(false);
+    expect(writes.mock.calls.filter(([key]) => key === "mini.sidebarWidth")).toHaveLength(0);
+    act(() => { pointer(grip, "pointermove", 280); pointer(grip, "pointerup", 230); });
+    expect(widths).toEqual([287, 252, 230]);
+    expect(sidebarWidth.value).toBe(230);
+    expect(writes.mock.calls.filter(([key]) => key === "mini.sidebarWidth")).toEqual([["mini.sidebarWidth", "230"]]);
+    act(() => { vi.advanceTimersToNextFrame(); });
+    expect(widths).toEqual([287, 252, 230]);
+  } finally { stop(); }
+});
+
+for (const end of ["pointercancel", "lostpointercapture", "unmount", "registered cancel"] as const) {
+  it(`discards a queued grip preview on ${end} without committing`, () => {
+    const pending = new Map<number, FrameRequestCallback>();
+    let seq = 0;
+    vi.stubGlobal("requestAnimationFrame", vi.fn((callback: FrameRequestCallback) => { pending.set(++seq, callback); return seq; }));
+    vi.stubGlobal("cancelAnimationFrame", vi.fn((id: number) => { pending.delete(id); }));
+    let cancel: (() => void) | undefined;
+    const onPreview = vi.fn(), onCancel = vi.fn(), onCommit = vi.fn();
+    act(() => render(h(Grip, { width: 252, onStart: vi.fn(), onPreview, onCancel, onCommit, onSet: vi.fn(), onReset: vi.fn(), onCollapse: vi.fn(), registerCancel: (fn) => { cancel = fn; } }), root));
+    const grip = root.querySelector(".sb-grip")!;
+    act(() => { pointer(grip, "pointerdown", 252); pointer(grip, "pointermove", 280); });
+    expect(onPreview).not.toHaveBeenCalled();
+    expect(pending.size).toBe(1);
+    act(() => {
+      if (end === "unmount") render(null, root);
+      else if (end === "registered cancel") cancel!();
+      else pointer(grip, end, 280);
+    });
+    expect(pending.size).toBe(0);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(onCommit).not.toHaveBeenCalled();
+    act(() => { pointer(grip, "pointermove", 300); pointer(grip, "pointerup", 300); });
+    expect(onPreview).not.toHaveBeenCalled();
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(cancel).toBeUndefined();
+  });
+}
 it("snaps only after dragging past the threshold, preserves width, and reuses hover occlusion", () => {
   const grip = root.querySelector(".sb-grip")!;
   act(() => { pointer(grip, "pointerdown", 252); pointer(grip, "pointermove", 220); pointer(grip, "pointerup", 220); });
@@ -38,8 +99,9 @@ it("snaps only after dragging past the threshold, preserves width, and reuses ho
 });
 it("cancels a drag and disables hover without disabling the toggle", () => {
   const grip = root.querySelector(".sb-grip")!;
-  const writes = vi.spyOn(Storage.prototype, "setItem");
+  const writes = vi.spyOn(localStorage, "setItem");
   act(() => { pointer(grip, "pointerdown", 252); pointer(grip, "pointermove", 100); });
+  act(() => { vi.advanceTimersToNextFrame(); });
   expect(sidebarWidth.value).toBe(200);
   act(() => pointer(grip, "pointercancel", 100));
   expect(writes.mock.calls.filter(([key]) => key === "mini.sidebarWidth")).toHaveLength(0);
@@ -78,6 +140,7 @@ for (const width of [1000, 799]) {
   it(`cancels an active drag when the grip disappears at ${width}px`, () => {
     const grip = root.querySelector(".sb-grip")!;
     act(() => { pointer(grip, "pointerdown", 252); pointer(grip, "pointermove", 300); });
+    act(() => { vi.advanceTimersToNextFrame(); });
     expect(sidebarWidth.value).toBe(300); expect(sidebarResizing.value).toBe(true);
     act(() => { winW.value = width; });
     expect(root.querySelector(".sb-grip")).toBeNull();

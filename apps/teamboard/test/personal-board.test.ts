@@ -55,7 +55,7 @@ const sdk = vi.hoisted(() => {
       },
       ui: { openView: vi.fn(), toast: vi.fn(), setTitle: vi.fn() },
       call: vi.fn(async (_action: string, _args?: unknown): Promise<unknown> => ({})),
-      on: () => () => {},
+      on: vi.fn((_type: string, _cb: (value: boolean) => void) => () => {}),
       sidebar: { on: () => () => {}, set: vi.fn(async () => {}) },
       portal: { request: vi.fn(async () => { throw new Error("the portal must not be called on a personal board"); }) },
     },
@@ -376,6 +376,93 @@ describe("Board view in a local workspace", () => {
     render(null, badges);
     badges.remove();
   });
+});
+
+it("shares the run-list request when running badges poll together", async () => {
+  const { BotRun, notifyBotRun } = await import("../src/parts");
+  notifyBotRun("reset-poll");
+  sdk.kv.set("bot-run:poll-a", { runId: "run_a" });
+  sdk.kv.set("bot-run:poll-b", { runId: "run_b" });
+  sdk.mini.call.mockImplementation(async () => ({ runs: [{ id: "run_a", status: "running" }, { id: "run_b", status: "waiting" }] }));
+  sdk.mini.call.mockClear();
+  const badges = document.createElement("div");
+  vi.useFakeTimers();
+  try {
+    await act(async () => { render(h("div", null, h(BotRun, { taskId: "poll-a" }), h(BotRun, { taskId: "poll-b" })), badges); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(sdk.mini.call).toHaveBeenCalledTimes(1);
+    sdk.mini.call.mockClear();
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(sdk.mini.call).toHaveBeenCalledTimes(1);
+    expect(badges.querySelectorAll(".bot-run")).toHaveLength(2);
+  } finally {
+    act(() => render(null, badges));
+    vi.useRealTimers();
+    sdk.kv.clear();
+    vi.clearAllMocks();
+  }
+});
+
+it("does not poll the run list while the view is hidden, and refreshes once when it is shown", async () => {
+  const { BotRun, notifyBotRun } = await import("../src/parts");
+  notifyBotRun("reset-poll");
+  sdk.kv.set("bot-run:hide-a", { runId: "run_a" });
+  sdk.kv.set("bot-run:hide-b", { runId: "run_b" });
+  let runs = [{ id: "run_a", status: "running" }, { id: "run_b", status: "waiting" }];
+  sdk.mini.call.mockImplementation(async () => ({ runs }));
+  sdk.mini.call.mockClear();
+  const shell = new Set<(visible: boolean) => void>();
+  sdk.mini.on.mockImplementation((type, cb) => { if (type === "visibility") shell.add(cb); return () => { shell.delete(cb); }; });
+  const setDocument = (state: "visible" | "hidden") => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+    document.dispatchEvent(new Event("visibilitychange"));
+  };
+  const badges = document.createElement("div");
+  const labels = () => [...badges.querySelectorAll(".bot-run")].map((b) => b.textContent);
+  vi.useFakeTimers();
+  try {
+    await act(async () => { render(h("div", null, h(BotRun, { taskId: "hide-a" }), h(BotRun, { taskId: "hide-b" })), badges); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(sdk.mini.call).toHaveBeenCalledTimes(1);
+    expect(shell.size).toBe(2);
+
+    // the shell hides the view: no request at all, however long it stays hidden
+    sdk.mini.call.mockClear();
+    await act(async () => { shell.forEach((cb) => cb(false)); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(sdk.mini.call).not.toHaveBeenCalled();
+
+    // shown again: one shared request, and the badges are fresh
+    runs = [{ id: "run_a", status: "done" }, { id: "run_b", status: "waiting" }];
+    await act(async () => { shell.forEach((cb) => cb(true)); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(sdk.mini.call).toHaveBeenCalledTimes(1);
+    expect(labels()).toEqual(["Bot · Done · View Bot Run", "Bot · Needs approval · View Bot Run"]);
+
+    // polling resumes for the run that is still moving, and only that one
+    sdk.mini.call.mockClear();
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(sdk.mini.call).toHaveBeenCalledTimes(1);
+
+    // a hidden document stops it the same way, and a bot event still refreshes immediately
+    sdk.mini.call.mockClear();
+    await act(async () => { setDocument("hidden"); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(sdk.mini.call).not.toHaveBeenCalled();
+    runs = [{ id: "run_a", status: "done" }, { id: "run_b", status: "done" }];
+    await act(async () => { notifyBotRun("hide-b"); await vi.advanceTimersByTimeAsync(0); });
+    expect(sdk.mini.call).toHaveBeenCalledTimes(1);
+    expect(labels()).toEqual(["Bot · Done · View Bot Run", "Bot · Done · View Bot Run"]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(sdk.mini.call).toHaveBeenCalledTimes(1);
+  } finally {
+    act(() => render(null, badges));
+    Reflect.deleteProperty(document, "visibilityState");
+    sdk.mini.on.mockImplementation(() => () => {});
+    vi.useRealTimers();
+    sdk.kv.clear();
+    vi.clearAllMocks();
+  }
 });
 
 it("labels Bot run states and includes a card identifier in handoffs", async () => {

@@ -1,0 +1,569 @@
+{
+  "checks": [
+    {
+      "ok": true,
+      "what": "two pages on the Chromium engine",
+      "detail": {
+        "A": "cr_wv_01a1eac3c15d7689bc25399503307e9a",
+        "B": "cr_wv_01a1eac3c1a671988ddf97675d872d1f"
+      }
+    },
+    {
+      "ok": true,
+      "what": "both views stream concurrently at >10 fps",
+      "detail": {
+        "A": 60.1,
+        "B": 60.1
+      }
+    },
+    {
+      "ok": true,
+      "what": "each view's socket also receives the other view's frames (app-wide broadcast)",
+      "detail": {
+        "AframesOnV2": 481,
+        "BframesOnV1": 480
+      }
+    },
+    {
+      "ok": true,
+      "what": "page A stalls at the window while its viewer withholds acks; v2 (which receives A's frames) never acks for it, the host does not either",
+      "detail": {
+        "seqAtHold": 579,
+        "seqAfter": 579,
+        "framesOnV2DuringStall": 0
+      }
+    },
+    {
+      "ok": true,
+      "what": "page B keeps streaming at full rate during A's stall",
+      "detail": {
+        "Bframes": 150,
+        "over": "2.8s"
+      }
+    },
+    {
+      "ok": true,
+      "what": "ack of a stale generation is ignored (page stays stalled)",
+      "detail": {
+        "status": 200,
+        "gen": 1
+      }
+    },
+    {
+      "ok": true,
+      "what": "another app's token cannot ack this page",
+      "detail": {
+        "status": 403
+      }
+    },
+    {
+      "ok": true,
+      "what": "ack for a seq the host never sent is ignored",
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "ok": true,
+      "what": "owner's acks resume page A",
+      "detail": {
+        "recoveryMs": 19
+      }
+    },
+    {
+      "ok": true,
+      "what": "navigate A to the animated page while v1's socket is stalled",
+      "detail": 200
+    },
+    {
+      "ok": true,
+      "what": "while v1 is stalled A emits a window's worth (<= 4) of frames on v2 and then none: nobody acks for it",
+      "detail": {
+        "framesOfA_onV2": [
+          [
+            584,
+            1,
+            "image/jpeg"
+          ],
+          [
+            585,
+            1,
+            "image/jpeg"
+          ],
+          [
+            586,
+            1,
+            "image/jpeg"
+          ],
+          [
+            587,
+            1,
+            "image/jpeg"
+          ]
+        ]
+      }
+    },
+    {
+      "ok": true,
+      "what": "page B (v2) streams on through v1's stall",
+      "detail": {
+        "Bframes": 421,
+        "secs": 8.5,
+        "p95IntervalMs": 18.11,
+        "maxIntervalMs": 18.9
+      }
+    },
+    {
+      "ok": true,
+      "what": "v1's socket got events.lagged on resume",
+      "detail": {
+        "missed": 113,
+        "afterMs": 1
+      }
+    },
+    {
+      "ok": true,
+      "what": "after the lag marker the socket is sent A's newest frame again (same seq + generation as the host's last)",
+      "detail": {
+        "replay": {
+          "t": 25136.961166,
+          "seq": 587,
+          "gen": 1,
+          "mime": "image/jpeg"
+        },
+        "hostLast": [
+          587,
+          1
+        ]
+      }
+    },
+    {
+      "ok": true,
+      "what": "viewer acks the replay and page A resumes with new frames",
+      "detail": {
+        "resumeToNewFrameMs": 6
+      }
+    },
+    {
+      "ok": true,
+      "what": "B unaffected by v1's recovery (v1 acks nothing for B)",
+      "detail": {
+        "frames": 120,
+        "maxIntervalMs": 19.2
+      }
+    },
+    {
+      "ok": true,
+      "what": "A back at a normal frame rate after recovery",
+      "detail": {
+        "fps": 60.5
+      }
+    },
+    {
+      "ok": true,
+      "what": "v2 (never slowed) received no lag marker and no replay",
+      "detail": 0
+    }
+  ],
+  "phases": {
+    "steady": {
+      "windowMs": 8004,
+      "viewA": {
+        "fps": 60.1,
+        "interval": {
+          "n": 480,
+          "p50": 16.64,
+          "p95": 16.99,
+          "max": 17.62
+        },
+        "avgKB": 11.7,
+        "seqRange": [
+          95,
+          575
+        ]
+      },
+      "viewB": {
+        "fps": 60.1,
+        "interval": {
+          "n": 480,
+          "p50": 16.65,
+          "p95": 17.06,
+          "max": 18.43
+        },
+        "avgKB": 11.8
+      },
+      "crossDelivery": {
+        "AframesOnV2": 481,
+        "BframesOnV1": 480
+      },
+      "ackHttpMs_v1": {
+        "n": 575,
+        "p50": 0.82,
+        "p95": 1.02,
+        "max": 2.05
+      },
+      "ackHttpMs_v2": {
+        "n": 571,
+        "p50": 0.64,
+        "p95": 0.81,
+        "max": 2.53
+      },
+      "ackToNextFrameMs_v1": {
+        "n": 574,
+        "p50": 15.84,
+        "p95": 16.24,
+        "max": 17.89
+      },
+      "ackToNextFrameMs_v2": {
+        "n": 571,
+        "p50": 16,
+        "p95": 16.46,
+        "max": 17.86
+      },
+      "hostRssMB": {
+        "before": 26,
+        "after": 27
+      }
+    },
+    "stallAndResumeMs": 19,
+    "lag": {
+      "missedFrames": 113,
+      "resumeToLaggedMs": 1,
+      "pausedMs": 8511,
+      "resumeToNewFrameMs": 6
+    }
+  },
+  "timeline": [
+    [
+      764,
+      15,
+      12,
+      ""
+    ],
+    [
+      1265,
+      30,
+      30,
+      ""
+    ],
+    [
+      1766,
+      30,
+      30,
+      ""
+    ],
+    [
+      2266,
+      31,
+      30,
+      ""
+    ],
+    [
+      2766,
+      30,
+      30,
+      ""
+    ],
+    [
+      3266,
+      30,
+      30,
+      ""
+    ],
+    [
+      3766,
+      30,
+      30,
+      ""
+    ],
+    [
+      4266,
+      30,
+      30,
+      ""
+    ],
+    [
+      4766,
+      30,
+      30,
+      ""
+    ],
+    [
+      5266,
+      30,
+      30,
+      ""
+    ],
+    [
+      5766,
+      30,
+      30,
+      ""
+    ],
+    [
+      6266,
+      30,
+      30,
+      ""
+    ],
+    [
+      6766,
+      30,
+      30,
+      ""
+    ],
+    [
+      7266,
+      30,
+      30,
+      ""
+    ],
+    [
+      7766,
+      30,
+      30,
+      ""
+    ],
+    [
+      8266,
+      30,
+      30,
+      ""
+    ],
+    [
+      8766,
+      30,
+      30,
+      ""
+    ],
+    [
+      9266,
+      30,
+      30,
+      ""
+    ],
+    [
+      9766,
+      30,
+      30,
+      ""
+    ],
+    [
+      10266,
+      23,
+      30,
+      ""
+    ],
+    [
+      10767,
+      0,
+      30,
+      ""
+    ],
+    [
+      11268,
+      0,
+      31,
+      ""
+    ],
+    [
+      11769,
+      0,
+      30,
+      ""
+    ],
+    [
+      12269,
+      0,
+      30,
+      ""
+    ],
+    [
+      12769,
+      0,
+      30,
+      ""
+    ],
+    [
+      13269,
+      0,
+      30,
+      ""
+    ],
+    [
+      13769,
+      0,
+      30,
+      ""
+    ],
+    [
+      14269,
+      1,
+      30,
+      ""
+    ],
+    [
+      14769,
+      2,
+      30,
+      ""
+    ],
+    [
+      15269,
+      1,
+      30,
+      ""
+    ],
+    [
+      15769,
+      0,
+      30,
+      ""
+    ],
+    [
+      16269,
+      0,
+      29,
+      ""
+    ],
+    [
+      16769,
+      0,
+      31,
+      "paused"
+    ],
+    [
+      17269,
+      0,
+      30,
+      "paused"
+    ],
+    [
+      17769,
+      0,
+      30,
+      "paused"
+    ],
+    [
+      18269,
+      0,
+      30,
+      "paused"
+    ],
+    [
+      18769,
+      0,
+      30,
+      "paused"
+    ],
+    [
+      19269,
+      0,
+      30,
+      "paused"
+    ],
+    [
+      19769,
+      0,
+      30,
+      "paused"
+    ],
+    [
+      20269,
+      0,
+      30,
+      "paused"
+    ],
+    [
+      20769,
+      0,
+      30,
+      "paused"
+    ],
+    [
+      21269,
+      0,
+      30,
+      "paused"
+    ],
+    [
+      21769,
+      0,
+      30,
+      "paused"
+    ],
+    [
+      22269,
+      0,
+      30,
+      "paused"
+    ],
+    [
+      22769,
+      0,
+      30,
+      "paused"
+    ],
+    [
+      23270,
+      0,
+      30,
+      "paused"
+    ],
+    [
+      23770,
+      0,
+      30,
+      "paused"
+    ],
+    [
+      24270,
+      0,
+      30,
+      "paused"
+    ],
+    [
+      24771,
+      0,
+      30,
+      "paused"
+    ],
+    [
+      25272,
+      10,
+      30,
+      ""
+    ],
+    [
+      25773,
+      31,
+      30,
+      ""
+    ],
+    [
+      26274,
+      29,
+      30,
+      ""
+    ],
+    [
+      26774,
+      31,
+      30,
+      ""
+    ]
+  ],
+  "build": {
+    "binarySha256": "44e847bf5bfe628586936da302d30d41f9c9925f0e3f28a0f8f9b4b3a6739d91",
+    "catalogSha256": "0999a695eb0187dbcc3e82cdc74ab579ab1ee17d37cb89f0c7bda6553d8883a2",
+    "shellIndexSha256": "6a87bab25e44c27a0fb2f1008cae0e089680ef3018da3bd9d3f34b3952c5b412"
+  },
+  "hostRssMBIdle": 25,
+  "coldCreateToFirstFrameMs": {
+    "A": 260,
+    "B": 307,
+    "note": "includes the cold Chromium engine start for A"
+  },
+  "hostRssMBEnd": 28,
+  "stderr": ""
+}

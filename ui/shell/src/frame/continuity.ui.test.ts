@@ -143,3 +143,58 @@ describe("data-focus-col on the shell", () => {
     expect(shell().hasAttribute("data-skin")).toBe(false);
   });
 });
+
+describe("frame layer disposal", () => {
+  it("ignores queued host sync and placement after unmount, including after a remount", async () => {
+    const { FrameLayer } = await vi.importActual<typeof import("./layer/FrameLayer")>("./layer/FrameLayer");
+    const microtasks: VoidFunction[] = [];
+    const frames: FrameRequestCallback[] = [];
+    const resizeCallbacks: VoidFunction[] = [];
+    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+    vi.stubGlobal("queueMicrotask", (f: VoidFunction) => microtasks.push(f));
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: VoidFunction) { resizeCallbacks.push(callback); }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    });
+    const schedule = vi.spyOn(window, "requestAnimationFrame").mockImplementation((f) => { frames.push(f); return frames.length; });
+    const cancel = vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+    try {
+      layout.value = { mode: 1, items: [{ id: "lifecycle", appId: "missing", viewId: "main", slot: "pane" }] };
+      act(() => render(h(FrameLayer, {}), root));
+      const oldLayer = root.querySelector<HTMLElement>(".frame-layer")!;
+      expect(oldLayer.querySelectorAll(".fl-host")).toHaveLength(1);
+      const oldMicrotasks = microtasks.splice(0);
+      const oldFrames = frames.splice(0);
+      expect(oldMicrotasks.length).toBeGreaterThan(0);
+      expect(oldFrames.length).toBeGreaterThan(0);
+      act(() => render(null, root));
+      expect(cancel).toHaveBeenCalled();
+      expect(oldLayer.children).toHaveLength(0);
+      act(() => render(h(FrameLayer, {}), root));
+      const newLayer = root.querySelector<HTMLElement>(".frame-layer")!;
+      const measure = vi.spyOn(oldLayer, "getBoundingClientRect");
+      schedule.mockClear();
+      act(() => { oldMicrotasks.forEach((f) => f()); oldFrames.forEach((f) => f(16)); });
+      expect(oldLayer.children).toHaveLength(0);
+      expect(measure).not.toHaveBeenCalled();
+      expect(schedule).not.toHaveBeenCalled();
+      expect(newLayer.querySelectorAll(".fl-host")).toHaveLength(1);
+      act(() => microtasks.splice(0).forEach((f) => f()));
+      expect(newLayer.querySelectorAll(".fl-host")).toHaveLength(1);
+      // Leave the new layer idle before delivering the old observer's already queued notification.
+      vi.spyOn(performance, "now").mockReturnValue(performance.now() + 1000);
+      act(() => frames.splice(0).forEach((f) => f(16)));
+      schedule.mockClear();
+      act(() => resizeCallbacks[0]!());
+      expect(schedule).not.toHaveBeenCalled();
+    } finally {
+      act(() => render(null, root)); root.remove();
+      layout.value = { mode: 1, items: [] };
+      vi.restoreAllMocks(); vi.unstubAllGlobals();
+    }
+  });
+});

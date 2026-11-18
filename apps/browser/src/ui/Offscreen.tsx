@@ -1,5 +1,5 @@
 // Pages of off-screen engines (Chromium pack): a canvas the host's frames are painted on, plus a hidden textarea that takes the
-// keyboard, IME and paste. One per tab, kept mounted so switching tabs shows the last frame at once.
+// keyboard, IME and paste. One per tab; the latest frame is restored when switching back.
 import { useEffect, useRef } from "preact/hooks";
 import { attachCanvas, bindInput, focusSurface, surfaceOf } from "../engines/offscreen";
 import { toPage } from "../engines/input";
@@ -24,9 +24,9 @@ function OffscreenPage({ wvId, tabId, label, shown, interactive, onContextMenu }
   useEffect(() => {
     const s = surfaceOf(wvId);
     if (!s || !canvas.current || !ta.current) return;
-    attachCanvas(wvId, canvas.current);
+    if (shown) attachCanvas(wvId, canvas.current);
     const b = bindInput(s, canvas.current, ta.current, interactive && shown);
-    return () => { b.unbind(); attachCanvas(wvId, null); };
+    return () => { b.unbind(); if (shown) attachCanvas(wvId, null); };
   }, [wvId, interactive, shown]);
   useEffect(() => { if (shown && interactive) focusSurface(wvId); }, [wvId, shown, interactive]);
   const contextSequence = useRef(0);

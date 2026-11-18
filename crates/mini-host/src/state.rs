@@ -37,6 +37,17 @@ pub struct PendingReview {
     pub update: Option<crate::updates::UpdateInfo>,
 }
 
+pub(crate) const FRAME_EVENT: &str = "webview.frame";
+
+/// A `webview.frame`, serialised once for the owning app's event sockets (ws.rs). Frames are large (a whole picture) and
+/// come many times a second, so they skip the global bus, whose every subscriber (host tasks, the shell, each socket's
+/// revocation watch) would deep-copy each picture only to drop it. Only the owning app's tokens ever see a frame.
+pub struct Frame {
+    pub app_id: String,
+    /// The event as the socket sends it.
+    pub text: axum::extract::ws::Utf8Bytes,
+}
+
 pub struct HostState {
     pub store: Arc<Store>,
     /// Keyring, lock state and the migration of sealed data (protect.rs).
@@ -50,6 +61,10 @@ pub struct HostState {
     pub role: String,
     pub started: Instant,
     pub events: broadcast::Sender<Event>,
+    /// `webview.frame` events, which [`HostState::emit`] keeps off `events` (see [`Frame`]).
+    pub frames: broadcast::Sender<Arc<Frame>>,
+    /// The engine whose pages send `frames`, asked for their newest when a socket lost some ([`HostState::frames_after_lag`]).
+    pub frame_source: std::sync::OnceLock<std::sync::Weak<crate::engines::chromium::Chromium>>,
     /// Ids of requests that changed status (decided or expired).
     pub decided: broadcast::Sender<String>,
     pub caps: HashMap<String, Arc<dyn Capability>>,
@@ -109,7 +124,29 @@ impl HostState {
     }
 
     pub fn emit(&self, event: Event) {
+        if event.kind == FRAME_EVENT {
+            self.send_frame(&event);
+            return;
+        }
         let _ = self.events.send(event);
+    }
+
+    /// Send a `webview.frame` to its app's event sockets: the frame as sent, `None` when it went nowhere.
+    pub(crate) fn send_frame(&self, event: &Event) -> Option<Arc<Frame>> {
+        // Nobody is listening: not even the serialisation is needed. A frame without an owner has no app to go to.
+        if self.frames.receiver_count() == 0 {
+            return None;
+        }
+        let (Some(app_id), Ok(text)) = (event.app_id.clone(), serde_json::to_string(event)) else { return None };
+        let frame = Arc::new(Frame { app_id, text: text.into() });
+        self.frames.send(frame.clone()).ok().map(|_| frame)
+    }
+
+    /// An event socket of `app_id` fell behind `frames` (`rx`) and lost some. Returns the newest frame of each of the app's
+    /// pages, to send in their place, with `rx` moved past every frame sent before them (see
+    /// [`Chromium::latest_frames`](crate::engines::chromium::Chromium::latest_frames)). With no engine, nothing.
+    pub fn frames_after_lag(&self, app_id: &str, rx: &mut broadcast::Receiver<Arc<Frame>>) -> Vec<Arc<Frame>> {
+        self.frame_source.get().and_then(std::sync::Weak::upgrade).map(|source| source.latest_frames(app_id, rx)).unwrap_or_default()
     }
 
     /// Mint a token, store only its hash.

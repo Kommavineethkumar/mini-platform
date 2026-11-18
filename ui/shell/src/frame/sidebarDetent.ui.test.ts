@@ -25,6 +25,7 @@ it("pulls a drag into a detent, marks it, and keeps sb-live on the shell only du
   act(() => { sidebarWidth.value = 280; });
   expect(shell.classList.contains("sb-live")).toBe(false);
   act(() => { pointer(grip(), "pointerdown", 280); pointer(grip(), "pointermove", 249); });
+  act(() => { vi.advanceTimersToNextFrame(); });
   expect(sidebarWidth.value).toBe(252); expect(sidebarResizing.value).toBe(true);
   expect(shell.classList.contains("sb-live")).toBe(true);
   expect(grip().getAttribute("data-detent")).toBe("default"); expect(grip().hasAttribute("data-active")).toBe(true);
@@ -41,8 +42,10 @@ it("pulls a drag into a detent, marks it, and keeps sb-live on the shell only du
 
 it("leaves a width outside every detent free and shows the release-to-hide state", () => {
   act(() => { pointer(grip(), "pointerdown", 252); pointer(grip(), "pointermove", 232); });
+  act(() => { vi.advanceTimersToNextFrame(); });
   expect(sidebarWidth.value).toBe(232); expect(grip().hasAttribute("data-detent")).toBe(false);
   act(() => pointer(grip(), "pointermove", 150));
+  act(() => { vi.advanceTimersToNextFrame(); });
   expect(sidebarWidth.value).toBe(200); expect(grip().getAttribute("data-release")).toBe("hide");
   expect(grip().getAttribute("aria-valuetext")).toBe("Release to hide the sidebar");
   act(() => pointer(grip(), "pointercancel", 150));

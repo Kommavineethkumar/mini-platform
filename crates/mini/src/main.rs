@@ -194,6 +194,12 @@ fn serve(mut p: lexopt::Parser) -> Result<()> {
     init_logging(mini_host::logfile::Kind::Mini);
     let profile = profile.unwrap_or_else(mini_host::default_profile_dir);
     runtime()?.block_on(async move {
+        // Register before starting the host so signals received during startup stay pending until shutdown.
+        #[cfg(unix)]
+        let (mut interrupt, mut terminate) = {
+            use tokio::signal::unix::{signal, SignalKind};
+            (signal(SignalKind::interrupt()).context("listen for SIGINT")?, signal(SignalKind::terminate()).context("listen for SIGTERM")?)
+        };
         let worker: Arc<dyn mini_contract::WorkerExecutor> = Arc::new(mini_runtime::QuickJsExecutor::default());
         let host = host_builder(&profile, worker).port(port).dev(dev).role("server").build()?;
         let running = host.serve().await?;
@@ -203,6 +209,12 @@ fn serve(mut p: lexopt::Parser) -> Result<()> {
         }
         let stop = running.shutdown.clone();
         tokio::spawn(async move {
+            #[cfg(unix)]
+            tokio::select! {
+                _ = interrupt.recv() => {},
+                _ = terminate.recv() => {},
+            }
+            #[cfg(not(unix))]
             let _ = tokio::signal::ctrl_c().await;
             tracing::info!("shutting down");
             stop.shutdown();

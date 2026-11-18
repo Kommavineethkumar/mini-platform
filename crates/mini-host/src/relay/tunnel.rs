@@ -69,6 +69,13 @@ pub enum TunnelPhase {
     Failed,
 }
 
+impl TunnelPhase {
+    /// The connector is up or coming up (not stopped or failed).
+    pub fn is_up(self) -> bool {
+        matches!(self, TunnelPhase::Starting | TunnelPhase::Running | TunnelPhase::Reconnecting)
+    }
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TunnelSnapshot {
@@ -243,19 +250,30 @@ impl TunnelManager {
     }
 
     pub fn snapshot(&self) -> TunnelSnapshot {
-        // Observe exit here as well: a dead process must never report Running.
+        let state = self.observed();
+        let mut view = state.view.clone();
+        view.logs = state.logs.iter().cloned().collect();
+        view
+    }
+
+    /// Phase and public address without copying the log tail, for the relay's 250 ms timer and route checks.
+    pub fn status(&self) -> (TunnelPhase, Option<String>) {
+        let state = self.observed();
+        (state.view.phase, state.view.public_url.clone())
+    }
+
+    fn observed(&self) -> std::sync::MutexGuard<'_, State> {
+        // Observe exit on every read: a dead process must never report Running.
         let mut child = self.child.lock().unwrap();
         let mut state = self.state.lock().unwrap();
-        if !matches!(state.view.phase, TunnelPhase::Stopped | TunnelPhase::Failed) {
+        if state.view.phase.is_up() {
             if let Ok(Some(status)) = child.try_wait() {
                 state.view.phase = TunnelPhase::Reconnecting;
                 state.view.pid = None;
                 state.view.error = Some(format!("cloudflared exited ({status}); reconnecting"));
             }
         }
-        let mut view = state.view.clone();
-        view.logs = state.logs.iter().cloned().collect();
-        view
+        state
     }
 
     pub async fn stop(&mut self) -> Result<()> {

@@ -2101,20 +2101,21 @@ export class AgentStore {
     const inTitle = (s: ConversationSummary, w: string) => (s.title ?? "").toLowerCase().includes(w);
     const titled = list.filter((s) => words.every((w) => inTitle(s, w)));
     const hits: ConversationSearchHit[] = [];
-    for (const s of titled.slice(0, limit)) {
-      const c = await this.getConversation(s.id);
-      hits.push(searchHit(s, c ? conversationTexts(c) : [], []));
-    }
     const titledIds = new Set(titled.map((s) => s.id));
-    for (const s of list) {
-      if (hits.length >= limit) break;
-      if (titledIds.has(s.id)) continue;
-      const missing = words.filter((w) => !inTitle(s, w));
-      const c = await this.getConversation(s.id);
-      if (!c) continue;
-      const texts = conversationTexts(c);
-      const body = texts.join("\n").toLowerCase();
-      if (missing.every((w) => body.includes(w))) hits.push(searchHit(s, texts, missing));
+    const candidates = [...titled, ...list.filter((s) => !titledIds.has(s.id))];
+    for (let offset = 0; offset < candidates.length && hits.length < limit;) {
+      // Bound relay round trips without reading more candidates than could still fit in the result.
+      const batch = candidates.slice(offset, offset + Math.min(8, limit - hits.length));
+      const conversations = await Promise.all(batch.map((s) => this.getConversation(s.id)));
+      for (const [i, s] of batch.entries()) {
+        const c = conversations[i];
+        const missing = words.filter((w) => !inTitle(s, w));
+        if (!c && missing.length) continue;
+        const texts = c ? conversationTexts(c) : [];
+        const body = missing.length ? texts.join("\n").toLowerCase() : "";
+        if (missing.every((w) => body.includes(w))) hits.push(searchHit(s, texts, missing));
+      }
+      offset += batch.length;
     }
     return hits;
   }

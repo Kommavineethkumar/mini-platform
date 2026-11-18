@@ -19,6 +19,7 @@ use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 fn db_err(e: rusqlite::Error) -> MiniError {
@@ -268,6 +269,8 @@ pub struct Store {
     conn: Mutex<Connection>,
     path: Option<PathBuf>,
     protection: Protection,
+    /// Bumped after every token deletion; see [`Store::token_revision`].
+    token_revision: AtomicU64,
 }
 
 impl Store {
@@ -281,7 +284,7 @@ impl Store {
         conn.pragma_update(None, "synchronous", "NORMAL").map_err(db_err)?;
         conn.pragma_update(None, "foreign_keys", "ON").map_err(db_err)?;
         conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(db_err)?;
-        let store = Store { conn: Mutex::new(conn), path: Some(path.to_path_buf()), protection: Protection::off() };
+        let store = Store { conn: Mutex::new(conn), path: Some(path.to_path_buf()), protection: Protection::off(), token_revision: AtomicU64::new(0) };
         store.migrate()?;
         Ok(store)
     }
@@ -301,7 +304,7 @@ impl Store {
 
     pub fn open_in_memory() -> MiniResult<Store> {
         let conn = Connection::open_in_memory().map_err(db_err)?;
-        let store = Store { conn: Mutex::new(conn), path: None, protection: Protection::off() };
+        let store = Store { conn: Mutex::new(conn), path: None, protection: Protection::off(), token_revision: AtomicU64::new(0) };
         store.migrate()?;
         Ok(store)
     }
@@ -1356,32 +1359,40 @@ impl Store {
         Ok(Some(TokenRow { hash, kind, app_id, agent_id, meta: from_json(&meta)?, created_at, expires_at }))
     }
 
+    /// Changes after every token deletion. Rows are never updated in place, so a token found live stays live until this
+    /// moves or its expiry passes: socket loops cache their check on it instead of querying per frame.
+    pub fn token_revision(&self) -> u64 {
+        self.token_revision.load(Ordering::SeqCst)
+    }
+
+    /// Every token deletion goes through here, so [`Store::token_revision`] cannot miss one. It moves only after the
+    /// DELETE: a reader that sees the old revision either looked before the deletion or will look again.
+    fn tokens_delete(&self, sql: &str, value: impl rusqlite::ToSql) -> MiniResult<usize> {
+        let n = self.conn().execute(sql, [value]).map_err(db_err)?;
+        if n > 0 {
+            self.token_revision.fetch_add(1, Ordering::SeqCst);
+        }
+        Ok(n)
+    }
+
     pub fn token_delete(&self, hash: &str) -> MiniResult<bool> {
-        let n = self.conn().execute("DELETE FROM tokens WHERE hash = ?1", [hash]).map_err(db_err)?;
-        Ok(n > 0)
+        Ok(self.tokens_delete("DELETE FROM tokens WHERE hash = ?1", hash)? > 0)
     }
 
     pub fn tokens_delete_kind(&self, kind: TokenKind) -> MiniResult<usize> {
-        let n = self.conn().execute("DELETE FROM tokens WHERE kind = ?1", [kind.as_str()]).map_err(db_err)?;
-        Ok(n)
+        self.tokens_delete("DELETE FROM tokens WHERE kind = ?1", kind.as_str())
     }
 
     pub fn tokens_delete_for_agent(&self, agent_id: &str) -> MiniResult<usize> {
-        let n = self.conn().execute("DELETE FROM tokens WHERE agent_id = ?1", [agent_id]).map_err(db_err)?;
-        Ok(n)
+        self.tokens_delete("DELETE FROM tokens WHERE agent_id = ?1", agent_id)
     }
 
     pub fn tokens_delete_for_app(&self, app_id: &str) -> MiniResult<usize> {
-        let n = self.conn().execute("DELETE FROM tokens WHERE app_id = ?1", [app_id]).map_err(db_err)?;
-        Ok(n)
+        self.tokens_delete("DELETE FROM tokens WHERE app_id = ?1", app_id)
     }
 
     pub fn tokens_delete_expired(&self) -> MiniResult<usize> {
-        let n = self
-            .conn()
-            .execute("DELETE FROM tokens WHERE expires_at IS NOT NULL AND expires_at <= ?1", [now_ms()])
-            .map_err(db_err)?;
-        Ok(n)
+        self.tokens_delete("DELETE FROM tokens WHERE expires_at IS NOT NULL AND expires_at <= ?1", now_ms())
     }
 
     // ------------------------------------------------------------ external agents

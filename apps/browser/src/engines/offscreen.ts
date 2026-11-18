@@ -23,9 +23,8 @@ export interface PumpOps<D> {
 }
 
 /**
- * Decodes and draws one frame at a time and acknowledges it after it is on the canvas, so the host never has more than one
- * frame in flight that the app has not shown. While one is decoding only the newest later frame is kept; a frame that is
- * replaced is acknowledged at once (nothing is left waiting for it). A frame that cannot be decoded is acknowledged too.
+ * Processes one frame at a time and acknowledges it after drawing or skipping it. While one is decoding only the newest
+ * later frame is kept; a replaced frame is acknowledged at once. A frame that cannot be decoded is acknowledged too.
  */
 export class FramePump<D = ImageBitmap> {
   private busy = false;
@@ -84,7 +83,7 @@ export interface Surface {
   frames: number;
   /** The newest frame, kept to paint when a canvas is attached later. */
   latest: FrameEvent | null;
-  pump: FramePump<ImageBitmap | HTMLImageElement>;
+  pump: FramePump<ImageBitmap | HTMLImageElement | null>;
   decode(f: FrameEvent): Promise<ImageBitmap | HTMLImageElement>;
   queue: InputQueue;
   listeners: Set<() => void>;
@@ -109,14 +108,14 @@ export async function decodeFrame(f: FrameEvent): Promise<ImageBitmap> {
 }
 
 export function openSurface(wvId: string, tabId: string, deps: SurfaceDeps = { ack: (id, seq, generation) => wv.frameAck(id, seq, generation), input: (id, ev) => wv.input(id, ev) }): Surface {
-  surfaces.get(wvId)?.queue.clear();
+  closeSurface(wvId);
   const s: Surface = {
     wvId, tabId, canvas: null, viewport: { width: 0, height: 0 }, scale: 1, cursor: "default", frames: 0, latest: null, listeners: new Set(),
     queue: new InputQueue((events) => Promise.resolve(deps.input(wvId, events)) as Promise<unknown>),
     decode: deps.decode ?? decodeFrame,
-    pump: new FramePump<any>({
-      decode: deps.decode ?? decodeFrame,
-      draw: (img, f) => { if (surfaces.get(wvId) === s) paint(s, img, f); else img.close?.(); },
+    pump: new FramePump<ImageBitmap | HTMLImageElement | null>({
+      decode: (f) => s.canvas ? s.decode(f) : Promise.resolve(null),
+      draw: (img, f) => { if (surfaces.get(wvId) === s) paint(s, img, f); else if (img) (img as ImageBitmap).close?.(); },
       ack: (seq, generation) => { if (surfaces.get(wvId) === s) return deps.ack(wvId, seq, generation); },
     }),
   };
@@ -128,18 +127,19 @@ export function closeSurface(wvId: string) {
   const s = surfaces.get(wvId);
   if (!s) return;
   s.queue.clear();
-  s.canvas = null;
+  attachCanvas(wvId, null);
+  s.latest = null;
   surfaces.delete(wvId);
 }
 
-function paint(s: Surface, img: ImageBitmap | HTMLImageElement, f: FrameEvent) {
+function paint(s: Surface, img: ImageBitmap | HTMLImageElement | null, f: FrameEvent) {
   s.frames++;
   s.scale = f.scale > 0 ? f.scale : 1;
   s.viewport = { width: f.width / s.scale, height: f.height / s.scale };
   if (f.cursor) s.cursor = cursorName(f.cursor);
   const c = s.canvas;
   try {
-    if (c) {
+    if (c && img) {
       // The backing store is in device pixels, the CSS size follows the box, so a 2x display stays sharp.
       if (c.width !== f.width || c.height !== f.height) { c.width = f.width; c.height = f.height; }
       c.style.width = `${s.viewport.width}px`;
@@ -147,7 +147,7 @@ function paint(s: Surface, img: ImageBitmap | HTMLImageElement, f: FrameEvent) {
       c.style.cursor = s.cursor;
       c.getContext("2d")?.drawImage(img as CanvasImageSource, 0, 0);
     }
-  } finally { (img as ImageBitmap).close?.(); }
+  } finally { (img as ImageBitmap | null)?.close?.(); }
   s.listeners.forEach((l) => l());
 }
 
@@ -164,6 +164,7 @@ export function onFrame(f: FrameEvent, _deps?: Pick<SurfaceDeps, "ack">): boolea
 export function attachCanvas(wvId: string, canvas: HTMLCanvasElement | null) {
   const s = surfaces.get(wvId);
   if (!s) return;
+  if (s.canvas && s.canvas !== canvas) { s.canvas.width = 0; s.canvas.height = 0; }
   s.canvas = canvas;
   // A canvas mounted after the frame arrived (switching back to the tab): paint what the host sent last.
   if (canvas && s.latest) {

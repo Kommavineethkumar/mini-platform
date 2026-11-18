@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini, type MiniCollab } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
-import { Badge, CollabStatusPill, PeerSelection, PresenceStack, Segmented, useCollabRoom, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, IconSwapButton, RewindScrubber, Skeleton, Spinner, Kbd, ago, inShell } from "@mini/kit";
+import { Badge, CollabStatusPill, PresenceStack, Segmented, useCollabRoom, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, IconSwapButton, RewindScrubber, Skeleton, Spinner, Kbd, ago, inShell } from "@mini/kit";
 import { api, explain } from "./api";
 import { COPY_ROOM, NOTES_ROOM, NOTE_ENTRY_BYTES, arrangeNotes, askWhom, deniedSentence, modeSentence, roomStore, scopeName, validNote, type NotesArrangement, type NotesRoom, type NotesStore } from "./collab";
-import { CURRENT_REVISION, Note, NoteView, RevisionView, SearchHit, backlinksFor, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, previewOf, revisionTimeline, sortNotes, tagCounts, titleOf, toggleTaskLine, words } from "./core";
+import { CURRENT_REVISION, Note, NoteView, RevisionView, SearchHit, backlinksFor, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, revisionTimeline, sortNotes, tagCounts, titleOf, toggleTaskLine } from "./core";
 import { Markdown } from "./markdown";
+import { NoteRow } from "./NoteRow";
 
 /** `trash` is a note in Trash, shown read-only until it is restored. */
 type Sel = { kind: "none" } | { kind: "new" } | { kind: "note"; id: string } | { kind: "trash"; id: string };
@@ -44,13 +45,6 @@ function legacyCopy(ta: HTMLTextAreaElement | null): Promise<void> {
   return document.execCommand("copy") ? Promise.resolve() : Promise.reject(new Error("copy blocked"));
 }
 
-function Highlight({ text, query }: { text: string; query: string }) {
-  const ws = words(query);
-  if (!ws.length) return <>{text}</>;
-  const re = new RegExp(`(${ws.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "gi");
-  return <>{text.split(re).map((p, i) => (i % 2 ? <mark>{p}</mark> : p))}</>;
-}
-
 export function App() {
   const [notes, setNotes] = useState<NoteView[] | null>(null);
   const [ctx, setCtx] = useState(mini.context);
@@ -58,7 +52,8 @@ export function App() {
   const [sel, setSel] = useState<Sel>({ kind: "none" });
   const [draft, setDraft] = useState("");
   const [query, setQuery] = useState("");
-  const [hits, setHits] = useState<SearchHit[] | null>(null);
+  /** The answer to a search, with the exact query it answers: it is shown only while the box still holds that query. */
+  const [hits, setHits] = useState<{ query: string; list: SearchHit[] } | null>(null);
   const [save, setSave] = useState<SaveState>("idle");
   const [saveErr, setSaveErr] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -89,6 +84,9 @@ export function App() {
   const navigation = useRef(0);
   const listVersion = useRef(0);
   const listRequest = useRef(0);
+  const trashRequest = useRef(0);
+  /** A return to the app (focus, visibility) is already reading the list; its twin signal joins it instead of reading again. */
+  const returning = useRef<symbol | null>(null);
   const deletingRef = useRef<{ id: string; ws: string | undefined } | null>(null);
   const draftRef = useRef(draft); draftRef.current = draft;
   /** The note the "Undo" in the last delete toast brings back. */
@@ -153,14 +151,23 @@ export function App() {
   /** What is in Trash. Quiet in the background (the count is a nicety); `loud` when the person opened Trash and is waiting. */
   const loadTrash = useCallback(async (loud = false) => {
     if (roomRef.current || connecting.current || typeof api.trash !== "function") return;
+    const request = ++trashRequest.current;
     const ws = workspace.current;
     try {
       const list = await api.trash();
-      if (ws !== workspace.current || ws !== mini.context?.workspace || roomRef.current) return;
+      if (request !== trashRequest.current || ws !== workspace.current || ws !== mini.context?.workspace || roomRef.current) return;
       if (!Array.isArray(list)) throw new Error("Trash could not be read.");
       setTrash(list);
-    } catch (e) { if (ws === workspace.current && ws === mini.context?.workspace) { if (loud) setError(explain(e)); setTrash((c) => c ?? (loud ? [] : c)); } }
+    } catch (e) { if (request === trashRequest.current && ws === workspace.current && ws === mini.context?.workspace) { if (loud) setError(explain(e)); setTrash((c) => c ?? (loud ? [] : c)); } }
   }, []);
+
+  /** The app is back in front: read the list and Trash, once however many signals announce it. A later return reads again (nothing is cached). */
+  const refreshOnReturn = useCallback(() => {
+    if (returning.current) return;
+    const request = Symbol();
+    returning.current = request;
+    void Promise.allSettled([load(), loadTrash()]).then(() => { if (returning.current === request) returning.current = null; });
+  }, [load, loadTrash]);
 
   /** Open the room for the current scope (or go back to the worker actions), then list. */
   const connect = useCallback(async () => {
@@ -246,10 +253,12 @@ export function App() {
       setNotes(null); setError(null); setTrash(null); setViewScope("notes"); setTag(null); setConfirmPurge(null); setCreateLink(null); lastTrashed.current = null;
       selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); setQuery(""); setHits(null); setConfirmDelete(false); void load(); void loadTrash();
     });
-    const offVis = mini.on("visibility", (v) => { if (v) { void load(); void loadTrash(); } else void flush(); });
-    const onFocus = () => { void load(); void loadTrash(); };
+    const offVis = mini.on("visibility", (v) => { if (v) refreshOnReturn(); else { returning.current = null; void flush(); } });
+    const onFocus = refreshOnReturn;
+    const onBlur = () => { returning.current = null; };
     const onHide = () => { void flush(); };
     window.addEventListener("focus", onFocus); window.addEventListener("pagehide", onHide);
+    window.addEventListener("blur", onBlur);
     const offSet = mini.on("settings", () => setNotes((c) => (c ? order(c) : c)));
     // A later hand-off (a Dashboard widget, the sidebar) to the open view: `command view.params {noteId}`.
     // The "Undo" on the toast shown after a delete comes back the same way, as `command toast.action`.
@@ -267,7 +276,7 @@ export function App() {
     }) ?? (() => {});
     const ro = new ResizeObserver(([e]) => setWidth(e!.contentRect.width));
     if (rootRef.current) ro.observe(rootRef.current);
-    return () => { offCtx(); offVis(); offSet(); offParams(); offSbOpen(); offSbAct(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("pagehide", onHide); };
+    return () => { offCtx(); offVis(); offSet(); offParams(); offSbOpen(); offSbAct(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("pagehide", onHide); window.removeEventListener("blur", onBlur); };
   }, []);
 
   /** View params (CONTRACT § 5): `{ noteId }` opens a note, `{ tag }` filters by a #tag, `{ query }` searches, `{ trash: true }` opens Trash, `{ mode }` picks Write / Split / Preview. */
@@ -288,10 +297,15 @@ export function App() {
   // ---- search (through notes.search.v1)
   useEffect(() => {
     if (!query.trim()) { setHits(null); return; }
-    setHits(null);
+    // This query's own earlier answer stays up while a save re-runs it; any other query's answer goes.
+    setHits((cur) => (cur?.query === query ? cur : null));
     let live = true;
-    setHits(null);
-    const t = setTimeout(() => { store.current.search(query).then((h) => live && setHits(h)).catch((e) => { if (live) { setHits([]); setError(explain(e)); } }); }, 160);
+    const from = store.current, ws = workspace.current;
+    const stillHere = () => live && from === store.current && ws === workspace.current && ws === mini.context?.workspace;
+    const t = setTimeout(() => {
+      from.search(query).then((list) => { if (stillHere()) setHits({ query, list }); })
+        .catch((e) => { if (stillHere()) { setHits({ query, list: [] }); setError(explain(e)); } });
+    }, 160);
     return () => { live = false; clearTimeout(t); };
   }, [query, notes]);
 
@@ -348,7 +362,7 @@ export function App() {
   const back = async () => { const ws = workspace.current; const nav = ++navigation.current; if (!await flush() || nav !== navigation.current || ws !== workspace.current || ws !== mini.context?.workspace) return false; setSel({ kind: "none" }); selRef.current = { kind: "none" }; return true; };
 
   // Top-bar actions (AK17): "New note" and "Search" in the strip run these through the UI-handled actions below.
-  const acts = useRef({ startNew, back, focusSearch, openTrash: async () => {}, undoDelete: async () => {} });
+  const acts = useRef({ startNew, back, focusSearch, select, openTrashed: async (_n: NoteView) => {}, openTrash: async () => {}, undoDelete: async () => {} });
   useEffect(() => {
     const offNew = mini.handle("notes.new.v1", async () => ({ started: await acts.current.startNew() }));
     const offFind = mini.handle("notes.search.open.v1", async () => {
@@ -461,7 +475,9 @@ export function App() {
       }
     }
   };
-  acts.current = { startNew, back, focusSearch, openTrash, undoDelete };
+  acts.current = { startNew, back, focusSearch, select, openTrashed, openTrash, undoDelete };
+  /** The rows' one click handler: stable, so memoised rows are not re-rendered by it, and always the latest `select` / `openTrashed`. */
+  const pickRow = useCallback((n: NoteView, trash: boolean) => void (trash ? acts.current.openTrashed(n) : acts.current.select(n)), []);
 
   // ---- preview: ticking a box rewrites exactly that line and saves; [[links]] open (or offer to create) a note
   const toggleTask = (line: number, checked: boolean) => {
@@ -686,7 +702,7 @@ export function App() {
     return tag && !all.some((t) => t.tag === tag) ? [{ tag, count: 0 }, ...all] : all;
   }, [notes, tag]);
   const shown: (NoteView & { snippet?: string })[] | null = useMemo(() => {
-    const base: (NoteView & { snippet?: string })[] | null = inTrash ? trash : query.trim() ? hits : notes;
+    const base: (NoteView & { snippet?: string })[] | null = inTrash ? trash : query.trim() ? (hits?.query === query ? hits.list : null) : notes;
     return base && tag && !inTrash ? base.filter((n) => hasTag(n, tag)) : base;
   }, [inTrash, trash, query, hits, notes, tag]);
   const sections = useMemo(() => {
@@ -784,20 +800,9 @@ export function App() {
               sections.map((s) => (
                 <div key={s.label || "all"}>
                   {s.label && <div class="sec">{s.label}</div>}
-                  {s.items.map((n) => {
-                    const peer = !inTrash ? peerOn(n.id) : undefined;
-                    const item = (
-                      <button key={n.id} type="button" class="item" aria-current={(sel.kind === "note" || sel.kind === "trash") && sel.id === n.id} onClick={() => (inTrash ? openTrashed(n) : select(n))}>
-                        <div class="top">
-                          <span class="title"><Highlight text={n.title} query={inTrash ? "" : query} /></span>
-                          {n.pinned && <span class="pin" aria-label="Pinned"><Icon name="pin" size={11} /></span>}
-                          <span class="when">{inTrash ? `deleted ${ago(n.trashedAt ?? n.updatedAt)}` : ago(n.updatedAt)}</span>
-                        </div>
-                        <div class="sub"><Highlight text={("snippet" in n && n.snippet ? n.snippet : previewOf(n.text)) || "No additional text"} query={inTrash ? "" : query} /></div>
-                      </button>
-                    );
-                    return peer ? <PeerSelection key={n.id} peer={peer} editing={peer.editing === n.id} block>{item}</PeerSelection> : item;
-                  })}
+                  {s.items.map((n) => (
+                    <NoteRow key={n.id} note={n} query={query} selected={(sel.kind === "note" || sel.kind === "trash") && sel.id === n.id} inTrash={inTrash} peer={!inTrash ? peerOn(n.id) : undefined} onPick={pickRow} />
+                  ))}
                 </div>
               ))
             )}

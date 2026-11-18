@@ -11,6 +11,7 @@ import { DiffView } from "./DiffView";
 import { DraftSaver, DraftStore, browserStorage, shouldRestore } from "./drafts";
 import { explain, fsx, indexFiles, isNoWorkspace, walkFiles } from "./files";
 import { FindInFiles } from "./FindInFiles";
+import { Flights } from "./flights";
 import { loadLang } from "./lang";
 import { isMarkdownPath, renderMarkdown } from "./markdown";
 import { LANG_LABEL, Lang, MAX_OPEN_BYTES, WORKSPACE, basename, dirname, extname, fileUrlPath, join, langOf, looksBinary, relCandidates, relPath, toHostPath } from "./paths";
@@ -76,6 +77,7 @@ export function App() {
 
   const store = useMemo(() => new DraftStore(browserStorage()), []);
   const saver = useMemo(() => new DraftSaver(store), [store]);
+  const flights = useMemo(() => new Flights(), []);
 
   const patchTab = useCallback((path: string, patch: Partial<Tab>) => setTabs((ts) => ts.map((t) => (t.path === path ? { ...t, ...patch } : t))), []);
   const stateOf = (path: string): EditorState | undefined => (activeRef.current === path && view.current ? view.current.state : states.current.get(path));
@@ -164,27 +166,32 @@ export function App() {
   };
 
   // ------------------------------------------------------------------ tree
-  const loadDir = useCallback(async (rel: string) => {
+  /** One listing per folder at a time, so a slow one can never land after a newer one. `fresh`: the folder just changed, so a listing already running is not enough. */
+  const loadDir = useCallback((rel: string, fresh = false): Promise<void> => {
     const seq = contextSeq.current;
-    setDirs((d) => ({ ...d, [rel]: { ...d[rel], loading: true } }));
-    try {
-      const entries = await fsx.list(rel);
-      if (seq !== contextSeq.current) return;
-      setDirs((d) => ({ ...d, [rel]: { entries } }));
-      if (rel === "") { setNoWorkspace(false); setFatal(null); }
-    } catch (e) {
-      if (seq !== contextSeq.current) return;
-      if (rel === "") { if (isNoWorkspace(e)) setNoWorkspace(true); else setFatal(explain(e)); }
-      setDirs((d) => ({ ...d, [rel]: { error: explain(e) } }));
-    }
-  }, []);
+    return flights.run(`dir:${rel}`, async () => {
+      setDirs((d) => ({ ...d, [rel]: { ...d[rel], loading: true } }));
+      try {
+        const entries = await fsx.list(rel);
+        if (seq !== contextSeq.current) return;
+        setDirs((d) => ({ ...d, [rel]: { entries } }));
+        if (rel === "") { setNoWorkspace(false); setFatal(null); }
+      } catch (e) {
+        if (seq !== contextSeq.current) return;
+        if (rel === "") { if (isNoWorkspace(e)) setNoWorkspace(true); else setFatal(explain(e)); }
+        setDirs((d) => ({ ...d, [rel]: { error: explain(e) } }));
+      }
+    }, { fresh, stale: () => seq !== contextSeq.current });
+  }, [flights]);
 
   const toggle = useCallback((path: string) => {
     setExpanded((s) => { const n = new Set(s); n.has(path) ? n.delete(path) : n.add(path); return n; });
     setDirs((d) => { if (!d[path]?.entries) void loadDir(path); return d; });
   }, [loadDir]);
 
-  const refreshTree = useCallback(() => { void loadDir(""); expandedRef.current.forEach((p) => void loadDir(p)); indexed.current = false; walked.current = null; }, [loadDir]);
+  /** List the folder and every expanded one again. `fresh`: a change just happened here, so a listing already running is not enough. */
+  const reloadTree = useCallback((fresh: boolean) => { void loadDir("", fresh); expandedRef.current.forEach((p) => void loadDir(p, fresh)); indexed.current = false; walked.current = null; }, [loadDir]);
+  const refreshTree = useCallback(() => reloadTree(true), [reloadTree]);
   const expandedRef = useRef(expanded); expandedRef.current = expanded;
 
   // ------------------------------------------------------------------ files
@@ -278,13 +285,17 @@ export function App() {
 
   const closeTab = (path: string) => { if (saves.current.size > 0) return; const t = tabsRef.current.find((x) => x.path === path); if (t?.dirty) setConfirmClose(path); else doClose(path); };
 
-  /** Replace the buffer with the file on disk (also how a restored draft is discarded). */
-  const reload = useCallback(async (path: string) => {
+  /** Whether the buffer of `path` differs from what was last saved or loaded, as of this instant (the tab's flag can lag a keystroke behind). */
+  const isEdited = (path: string): boolean => { const st = stateOf(path), base = saved.current.get(path); return !!st && !!base && !st.doc.eq(base); };
+
+  /** Replace the buffer with the file on disk (also how a restored draft is discarded). `unlessEdited`: an automatic reload gives way to a keystroke that landed while the file was being read. */
+  const reload = useCallback(async (path: string, unlessEdited = false) => {
     const seq = contextSeq.current;
     try {
       const [text, st] = await Promise.all([fsx.read(path), fsx.stat(path)]);
       if (seq !== contextSeq.current) return;
       const cur = states.current.get(path); if (!cur) return;
+      if (unlessEdited && isEdited(path)) { patchTab(path, { external: true, mtime: st.mtime }); return; }
       const isActive = activeRef.current === path && view.current;
       const base = isActive ? view.current!.state : cur;
       const tr = base.update({ changes: { from: 0, to: base.doc.length, insert: text }, annotations: Transaction.addToHistory.of(false) });
@@ -296,19 +307,22 @@ export function App() {
     } catch (e) { if (seq === contextSeq.current) setError(explain(e)); }
   }, [patchTab, saver]);
 
-  /** Pick up edits made outside the editor (agent, terminal): reload clean tabs, flag dirty ones. */
-  const checkExternal = useCallback(async () => {
+  /** Pick up edits made outside the editor (agent, terminal): reload clean tabs, flag dirty ones. Asking while a pass is running shares it: one return to the app can raise several events. */
+  const checkExternal = useCallback((): Promise<void> => {
     const seq = contextSeq.current;
-    for (const t of tabsRef.current) {
-      if (t.kind !== "text" || t.draft) continue;
-      try {
-        const st = await fsx.stat(t.path);
-        if (seq !== contextSeq.current) return;
-        if (st.mtime === t.mtime) continue;
-        if (t.dirty) patchTab(t.path, { external: true, mtime: st.mtime }); else await reload(t.path);
-      } catch { /* deleted or unreadable: leave the tab as is */ }
-    }
-  }, [patchTab, reload]);
+    return flights.run("external", async () => {
+      for (const t of tabsRef.current) {
+        if (t.kind !== "text" || t.draft) continue;
+        try {
+          const st = await fsx.stat(t.path);
+          if (seq !== contextSeq.current) return;
+          const now = tabsRef.current.find((x) => x.path === t.path); // as it is after the wait: saved, edited or closed meanwhile
+          if (!now || st.mtime === now.mtime) continue;
+          if (now.dirty || isEdited(now.path)) patchTab(now.path, { external: true, mtime: st.mtime }); else await reload(now.path, true);
+        } catch { /* deleted or unreadable: leave the tab as is */ }
+      }
+    });
+  }, [flights, patchTab, reload]);
 
   const openQuick = useCallback(async () => {
     setFind(null); setQuick(true);
@@ -449,8 +463,10 @@ export function App() {
     const launch = mini.view.params;
     if ((launch as { draft?: unknown } | null | undefined)?.draft) { act.current.openParams(launch); void loadDir(""); }
     else void loadDir("").then(() => act.current.openParams(launch));
-    const offVis = mini.on("visibility", (v) => { if (v) { void checkExternal(); refreshTree(); } else saver.flush(); });
-    const onFocus = () => { void checkExternal(); };
+    // Nothing is looked at while hidden; showing the app again catches up on everything missed.
+    let hidden = false;
+    const offVis = mini.on("visibility", (v) => { hidden = !v; if (v) { void checkExternal(); reloadTree(false); } else saver.flush(); });
+    const onFocus = () => { if (!hidden) void checkExternal(); };
     const onHide = () => saver.flush();
     window.addEventListener("focus", onFocus);
     window.addEventListener("pagehide", onHide);
@@ -460,6 +476,7 @@ export function App() {
       wsRef.current = ctx?.workspace ?? mini.context.workspace;
       askSeq.current++;
       tabsRef.current.forEach((t) => { states.current.delete(t.path); }); saved.current.clear(); setTabs([]); tabsRef.current = []; activeRef.current = null; setActive(null); setSel(null);
+      flights.clear(); // work of the workspace being left must not be shared with the new one
       setDirs({}); setExpanded(new Set()); indexed.current = false; walked.current = null; lastQuery.current = "";
       setFind(null); setQuick(false); setAskMenu(null); setAnswer(null); setCheckpoint(null); setMode("edit");
       void loadDir("");

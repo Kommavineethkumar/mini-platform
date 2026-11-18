@@ -3,6 +3,7 @@
 // path goes through so that opening anything from the strip attaches the stage. It reads the store; the store does not
 // read it (the frame takes `stagedSidebarMode` instead of the store's `sidebarMode`).
 import { batch, computed, effect, signal } from "@preact/signals";
+import { options } from "preact";
 import { api } from "../api/client";
 import { columns, findItem } from "./layout";
 import { layoutMode } from "./layoutModeModel";
@@ -71,9 +72,26 @@ export function attachStage(): void {
 
 /** Run `open` and make sure the stage is showing. Used by every sidebar and launcher open path. */
 export function openOnStage(open: () => void): void {
-  if (shellStageMode.peek() !== "launcher-strip") { open(); return; }
-  batch(() => { open(); skinTarget.value = null; request("full-shell"); });
-  requestHostStage("full");
+  // Flush this navigation before focusing its frame. Importing compat's flushSync installs global React semantics.
+  const previous = options.debounceRendering;
+  let flush: (() => void) | undefined;
+  options.debounceRendering = (render) => { flush = render; };
+  try {
+    if (shellStageMode.peek() !== "launcher-strip") open();
+    else {
+      batch(() => { open(); skinTarget.value = null; request("full-shell"); });
+      requestHostStage("full");
+    }
+    flush?.();
+  } finally { options.debounceRendering = previous; }
+  if (typeof navigator !== "undefined" && navigator.userActivation?.isActive) focusStage();
+}
+
+let focusStage = () => {};
+/** The mounted frame layer owns DOM placement and focus after explicit navigation. */
+export function registerStageFocus(focus: () => void): () => void {
+  focusStage = focus;
+  return () => { if (focusStage === focus) focusStage = () => {}; };
 }
 
 let returnTo: ShellStageMode = "full-shell";

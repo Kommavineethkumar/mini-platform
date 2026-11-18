@@ -51,6 +51,8 @@ pub struct Relay {
     awake_error: Mutex<Option<String>>,
     session_epoch: AtomicU64,
     registry: Arc<registry::Registry>,
+    /// The relay mode read when the tunnel was last online: the offline record reuses it, so the idle tick reads no config.
+    registry_mode: Mutex<String>,
     /// Tests only: pretend a tunnel is running at this origin so the real gateway guard can be driven over HTTP.
     #[cfg(test)]
     url_override: Mutex<Option<String>>,
@@ -77,6 +79,7 @@ impl Relay {
             sessions: Default::default(),
             cancel: tokio::sync::watch::channel(()).0,
             registry: Arc::new(registry::Registry::new(credentials.clone(), store)),
+            registry_mode: Mutex::new("quick".into()),
             credentials,
             awake: Default::default(),
             awake_error: Default::default(),
@@ -135,10 +138,8 @@ impl Relay {
             return Some(url);
         }
         self.runtime.lock().unwrap().as_ref().and_then(|r| {
-            let s = r.tunnel.snapshot();
-            (!matches!(s.phase, TunnelPhase::Failed | TunnelPhase::Stopped))
-                .then_some(s.public_url)
-                .flatten()
+            let (phase, url) = r.tunnel.status();
+            phase.is_up().then_some(url).flatten()
         })
     }
 
@@ -192,12 +193,7 @@ impl Relay {
         state: &S,
         mut cancelled: tokio::sync::watch::Receiver<()>,
     ) -> anyhow::Result<()> {
-        if self.runtime.lock().unwrap().as_ref().is_some_and(|r| {
-            matches!(
-                r.tunnel.snapshot().phase,
-                TunnelPhase::Starting | TunnelPhase::Running | TunnelPhase::Reconnecting
-            )
-        }) {
+        if self.runtime.lock().unwrap().as_ref().is_some_and(|r| r.tunnel.status().0.is_up()) {
             return Ok(());
         }
         // A named connector can restart at the same public origin without replacing devices.
@@ -349,24 +345,24 @@ impl Relay {
         if !self.registry.enabled() {
             return;
         }
-        let snapshot = self.runtime.lock().unwrap().as_ref().map(|r| r.tunnel.snapshot());
+        let status = self.runtime.lock().unwrap().as_ref().map(|r| r.tunnel.status());
         let settling = self.starting.load(Ordering::Relaxed)
-            || snapshot.as_ref().is_some_and(|s| matches!(s.phase, TunnelPhase::Starting | TunnelPhase::Reconnecting));
-        let online = snapshot.and_then(|s| (s.phase == TunnelPhase::Running).then_some(s.public_url).flatten());
-        let mode = self.config(state).map(|c| c.mode).unwrap_or_else(|_| "quick".into());
+            || status.as_ref().is_some_and(|(phase, _)| matches!(phase, TunnelPhase::Starting | TunnelPhase::Reconnecting));
+        let online = status.and_then(|(phase, url)| (phase == TunnelPhase::Running).then_some(url).flatten());
+        // The config is a database read: only an online tunnel's record needs the current mode. Settling publishes
+        // nothing, and an offline record (relay off, the common idle tick) says how the computer was last reachable.
+        let mut mode = self.registry_mode.lock().unwrap();
+        if online.is_some() {
+            *mode = self.config(state).map(|c| c.mode).unwrap_or_else(|_| "quick".into());
+        }
         self.registry.sync(state.store.clone(), online, settling, &mode);
     }
 
     fn sync_awake(&self, state: &S) {
         let runtime = self.runtime.lock().unwrap();
-        let active = self.starting.load(Ordering::Relaxed)
-            || runtime.as_ref().is_some_and(|r| {
-                matches!(
-                    r.tunnel.snapshot().phase,
-                    TunnelPhase::Starting | TunnelPhase::Running | TunnelPhase::Reconnecting
-                )
-            });
-        let enabled = self.config(state).is_ok_and(|c| c.prevent_sleep) && active;
+        let active = self.starting.load(Ordering::Relaxed) || runtime.as_ref().is_some_and(|r| r.tunnel.status().0.is_up());
+        // The config is a database read: only an active relay, never the idle 250 ms tick, needs it.
+        let enabled = active && self.config(state).is_ok_and(|c| c.prevent_sleep);
         let mut awake = self.awake.lock().unwrap();
         if !enabled {
             awake.take();
@@ -490,12 +486,7 @@ async fn update(
         .connection_changed(&config)
         || token.is_some();
     let restart = changed
-        && s.relay.runtime.lock().unwrap().as_ref().is_some_and(|r| {
-            matches!(
-                r.tunnel.snapshot().phase,
-                TunnelPhase::Running | TunnelPhase::Starting | TunnelPhase::Reconnecting
-            )
-        });
+        && s.relay.runtime.lock().unwrap().as_ref().is_some_and(|r| r.tunnel.status().0.is_up());
     if let Some(t) = token {
         let credentials = s.relay.credentials.clone();
         let store = s.store.clone();
@@ -649,3 +640,30 @@ mod live_tests;
 mod session_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod timer_tests {
+    use super::*;
+
+    #[test]
+    fn the_idle_status_tick_holds_nothing_and_skips_the_config_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::HostBuilder::new(dir.path()).memory_keystore().build().unwrap().state;
+        state.store.setting_set("relay.config", &json!({ "preventSleep": true })).unwrap();
+        let n = 2_000;
+        let started = std::time::Instant::now();
+        for _ in 0..n {
+            assert!(state.relay.config(&state).unwrap().prevent_sleep);
+        }
+        let config_read = started.elapsed();
+        let started = std::time::Instant::now();
+        for _ in 0..n {
+            state.relay.sync_awake(&state);
+            state.relay.sync_registry(&state);
+        }
+        let tick = started.elapsed();
+        assert!(state.relay.awake.lock().unwrap().is_none() && state.relay.awake_error.lock().unwrap().is_none());
+        println!("idle relay tick {:?} (the config read it used to make costs {:?})", tick / n, config_read / n);
+        // Generous: the old tick did at least one config read, the idle one does none.
+        assert!(tick < config_read, "idle tick {tick:?} vs {n} config reads {config_read:?}");
+    }
+}

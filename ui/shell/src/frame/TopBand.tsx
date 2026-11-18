@@ -150,14 +150,6 @@ function TopbarControls({ focusMode, others, relayIdle }: { focusMode: boolean; 
   );
 }
 
-/** The band's Relay chip: only while it has something to say (an error, or a paired session). Idle, it moves into Controls. */
-function useRelayIdle(): boolean {
-  const load = useRelayStatus(lockedNow.value);
-  const status = load.data?.status;
-  if (lockedNow.value || load.unavailable || load.error || !status || status.state === "stopped") return false;
-  return status.state === "running" && !(status.sessions && status.sessions > 0);
-}
-
 export function toggleSidebar() {
   if (sidebarHidden.value) { sidebarHidden.value = false; sidebarSheet.value = sidebarMode.value === "hidden"; }
   else if (sidebarMode.value === "full") sidebarCollapsed.value = true;
@@ -190,7 +182,17 @@ export function TopBand() {
   const focusMode = lm !== "shell";
   // Nothing for the island to say: it steps back until hovered or focused (styles.css `.tb-center.idle`).
   const islandIdle = !covered && !voiceUp && !islandOpen.value && !micActive.value && !hasActivities.value && islandEntries.value.every((e) => e.kind === "rest");
-  const relayIdle = useRelayIdle();
+  const [windowVisible, setWindowVisible] = useState(() => document.visibilityState === "visible");
+  useEffect(() => {
+    const visibility = () => setWindowVisible(document.visibilityState === "visible");
+    document.addEventListener("visibilitychange", visibility);
+    visibility();
+    return () => document.removeEventListener("visibilitychange", visibility);
+  }, []);
+  const relay = useRelayStatus(lockedNow.value || !windowVisible || covered || voiceUp);
+  // Idle Relay moves into Controls; the chip and menu share the band's single status request.
+  const relayIdle = !lockedNow.value && !relay.unavailable && !relay.error
+    && relay.data?.status.state === "running" && !(relay.data.status.sessions && relay.data.status.sessions > 0);
   const rightRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLElement>(null);
   // The Browser's bar in the band (state/toolbar.ts): navigation and the domain pill take the title's place, page items join the right group.
@@ -237,8 +239,8 @@ export function TopBand() {
           <Icon name={modeInfo(lm).icon} size={13} /><span>{modeInfo(lm).label} mode</span><span class="sep" aria-hidden="true" />Show workspace
         </button>
       )}
-      {!focusMode && <TopbarWidgets />}
-      {!relayIdle && <RelayIndicator />}
+      {!focusMode && <TopbarWidgets visible={windowVisible && !covered && !voiceUp} />}
+      {!relayIdle && <RelayIndicator load={relay} />}
       {collab && (
         <span class="tb-collab nodrag">
           <CollabStatusPill scope={collab.scope} peers={collab.report.peers} status={collab.report.status} compact={winW.value < 1100} personalCopy={collab.personalCopy}

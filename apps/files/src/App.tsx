@@ -90,6 +90,7 @@ export function App() {
   const filterRef = useRef<HTMLInputElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const checkpointAction = useRef<() => Promise<void>>(async () => {});
+  const previewRequest = useRef(0);
   const narrow = width < 620 || mini.view.slot === "sidebar-panel";
 
   const loadFolder = useCallback(async (folder: string): Promise<FileEntry[]> => {
@@ -99,9 +100,13 @@ export function App() {
     finally { setBusy(false); }
   }, []);
   const openFile = useCallback(async (file: string) => {
-    setSelection(file); setShowPreview(true); setEdit(false); setError(""); setRecent((paths) => [file, ...paths.filter((p) => p !== file)].slice(0, 50));
-    try { const value = await api.read(file); setPreview(value.preview); setDraft(value.preview.content ?? ""); }
-    catch (e) { setPreview(null); setError(explain(e)); }
+    const request = ++previewRequest.current;
+    setSelection(file); setPreview(null); setShowPreview(true); setEdit(false); setError(""); setRecent((paths) => [file, ...paths.filter((p) => p !== file)].slice(0, 50));
+    try {
+      const value = await api.read(file);
+      if (request !== previewRequest.current) return;
+      setPreview(value.preview); setDraft(value.preview.content ?? "");
+    } catch (e) { if (request === previewRequest.current) { setPreview(null); setError(explain(e)); } }
   }, []);
   const loadCheckpointList = useCallback(async (filePath?: string) => {
     try { const result = await api.checkpoints(filePath); setCheckpointRows(result.checkpoints); setDiffText(""); setInspectId(CURRENT_ID); }
@@ -156,7 +161,7 @@ export function App() {
   }, [entries, filter, recent, results]);
   const selectEntry = (entry: FileEntry | { path: string; kind: string; size: number; snippet?: string }) => {
     if ((entry as FileEntry).blocked) { setError((entry as FileEntry).blockReason ?? "This credential path is blocked."); return; }
-    if (entry.kind === "dir") { setQuery(""); setResults(null); setFilter("all"); void loadFolder(entry.path); setSelection(null); setPreview(null); return; }
+    if (entry.kind === "dir") { previewRequest.current++; setQuery(""); setResults(null); setFilter("all"); void loadFolder(entry.path); setSelection(null); setPreview(null); return; }
     void openFile(entry.path);
   };
   const goBack = () => { const next = parent(path); setQuery(""); setResults(null); void loadFolder(next); };

@@ -98,18 +98,26 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface, ha
   // A passive effect runs after the next paint (or a timer), and by then a small app has loaded and said `hello` to
   // a shell that was not listening yet; in a new native window the paint can be late by a long way (CONTRACT § 5).
   useLayoutEffect(() => {
-    const win = ref.current?.contentWindow;
+    const iframe = ref.current;
+    const win = iframe?.contentWindow;
     if (!win || !view || !src) return;
     setPhase("loading");
     setLoaded(false);
     let rectOn = false;
     let raf = 0;
+    let gone = false;
+    let loadTimer: ReturnType<typeof setTimeout> | undefined;
+    const onLoad = () => {
+      clearTimeout(loadTimer);
+      if (reg.ctx.ready) return;
+      loadTimer = setTimeout(() => setLoaded(true), 1500);
+    };
+    iframe.addEventListener("load", onLoad);
     const tokenR = api.appToken(app.id, { id: view.id, instance: item.id, surface });
     const tokenP = tokenR.then((r) => r.token);
-    tokenP.catch((e) => { setErr(explain(e)); setPhase("error"); });
+    tokenP.catch((e) => { if (!gone) { setErr(explain(e)); setPhase("error"); } });
     // Tokens last 24 h: push a fresh one before the app's expires (`token` message, CONTRACT § 5).
     let renewTimer: ReturnType<typeof setTimeout> | undefined;
-    let gone = false;
     const scheduleRenew = (expiresAt?: number) => {
       renewTimer = setTimeout(async () => {
         try {
@@ -168,12 +176,12 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface, ha
           const repeat = msg.doc !== undefined && handoffDoc?.doc === msg.doc;
           if (!repeat) handoffDoc = { doc: msg.doc };
           const thisDoc = handoffDoc!;
-          // Until this document has its init, a handoff must wait for it (the old document's `ready` no longer holds).
-          if (live.current.handoff && !repeat) reg.ctx.ready = false;
+          // Until this document has its init, the old document's `ready` no longer holds.
+          if (!repeat) reg.ctx.ready = false;
           try {
             const [token, settings] = await Promise.all([tokenP, thisDoc.settings ??= readSettings(a.id).catch(() => ({}))]);
+            if (gone || thisDoc !== handoffDoc) break;
             const ho = live.current.handoff;
-            if (ho && thisDoc !== handoffDoc) break; // a newer document said hello meanwhile: this init would be stale
             // `handoff: 1` with a `doc` token: the SDK completes handoffs explicitly and tells its repeats apart.
             const start = ho ? (thisDoc.start ??= ho.begin(msg.handoff === 1 && msg.doc !== undefined)) : { params: live.current.item.params };
             const collab = resolveCollabScope(a.id);
@@ -186,17 +194,22 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface, ha
             markReady(reg.ctx);
             ho?.ready(reg.ctx);
             setPhase("ready");
+            clearTimeout(loadTimer);
             reportStarted(a.id, true, undefined, a.version); // AK6: a new version on probation is kept once it says hello
             console.debug(`[mini] frame ready ${it.id} (${a.id})`);
             // A new document always hears where it stands, whatever the last one was told.
-            post(reg.ctx, { type: "visibility", visible: (visSent.current = !hid && document.visibilityState === "visible") });
-            post(reg.ctx, { type: "lifecycle", state: lifecycleOf(hid) });
+            const hiddenNow = live.current.hidden;
+            post(reg.ctx, { type: "visibility", visible: (visSent.current = !hiddenNow && document.visibilityState === "visible") });
+            post(reg.ctx, { type: "lifecycle", state: lifecycleOf(hiddenNow) });
             // A frame that loads after the setting or the layout changed still starts from the right values.
             post(reg.ctx, { type: "motion", motion: getMotion() });
             post(reg.ctx, { type: "sidebar", visible: sidebarShown.value });
             post(reg.ctx, { type: "audience", audience: audienceContext.value });
             if (a.id === DASHBOARD_APP) postToDashboard();
-          } catch (e) { setErr(explain(e)); setPhase("error"); reportStarted(a.id, false, explain(e)); }
+          } catch (e) {
+            if (gone || thisDoc !== handoffDoc) break;
+            setErr(explain(e)); setPhase("error"); reportStarted(a.id, false, explain(e));
+          }
           break;
         }
         case "setTitle":
@@ -334,6 +347,7 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface, ha
     const stop = layered ? () => {} : effect(() => { layout.value; sidebarWidth.value; sidebarMode.value; sidebarSheet.value; dragging.value; follow(); });
     return () => {
       gone = true; clearTimeout(renewTimer);
+      clearTimeout(loadTimer); iframe.removeEventListener("load", onLoad);
       if (tabDrag.value?.sourceInstance === item.id) setTabDrag(null);
       micBridge.release(micFrameOf(reg.ctx), "drop"); // the frame is gone: nobody to give audio to
       if (appHold) { appHold(); appHold = null; }
@@ -362,7 +376,6 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface, ha
         data-native={app.manifest.capabilities?.some((c) => c.id === "host.webview") ? "1" : undefined}
         title={`${app.manifest.name}${view.title && view.title !== app.manifest.name ? ` · ${view.title}` : ""}`}
         sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" allow="clipboard-read; clipboard-write; microphone" referrerpolicy="no-referrer"
-        onLoad={() => { setTimeout(() => setLoaded(true), 1500); }}
       />
       {phase === "loading" && !hidden && (layered
         ? !loaded && <BootNote app={app} />

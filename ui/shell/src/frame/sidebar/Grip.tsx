@@ -62,9 +62,10 @@ export function Grip({ width, onStart, onPreview, onCommit, onCancel, onSet, onR
     setActive(true);
     live(el, true);
     let candidate = w0;
+    let raf = 0;
     let held: Detent["id"] | null = null;
-    const move = (ev: PointerEvent) => {
-      candidate = w0 + ev.clientX - sx;
+    const preview = () => {
+      raf = 0;
       const hide = releaseAction(candidate) === "hide";
       const s = snapWidth(candidate);
       const id = hide ? null : s.detent?.id ?? null;
@@ -77,21 +78,31 @@ export function Grip({ width, onStart, onPreview, onCommit, onCancel, onSet, onR
       setWillHide(hide);
       onPreview(s.width, id, hide);
     };
+    const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== e.pointerId) return;
+      candidate = w0 + ev.clientX - sx;
+      if (!raf) raf = requestAnimationFrame(preview);
+    };
     const cleanup = () => {
+      cancelAnimationFrame(raf); raf = 0;
       cancelRef.current = undefined; registerCancel(undefined);
       el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", up); el.removeEventListener("pointercancel", cancel); el.removeEventListener("lostpointercapture", cancel);
+      try { el.releasePointerCapture(e.pointerId); } catch { /* capture may already be lost */ }
       live(el, false);
       setActive(false); setWillHide(false);
     };
     const up = (ev: PointerEvent) => {
-      move(ev);
+      if (ev.pointerId !== e.pointerId) return;
+      candidate = w0 + ev.clientX - sx;
+      cancelAnimationFrame(raf);
+      preview();
       cleanup();
       const action = releaseAction(candidate);
       hold(action === "keep" ? held : null, true);
       onCommit(action);
       if (action === "hide") announce("Sidebar hidden.");
     };
-    const cancel = () => { cleanup(); hold(null, false); onCancel(); };
+    const cancel = (ev?: PointerEvent) => { if (ev && ev.pointerId !== e.pointerId) return; cleanup(); hold(null, false); onCancel(); };
     cancelRef.current = cancel;
     registerCancel(cancel);
     el.addEventListener("pointermove", move); el.addEventListener("pointerup", up); el.addEventListener("pointercancel", cancel); el.addEventListener("lostpointercapture", cancel);
