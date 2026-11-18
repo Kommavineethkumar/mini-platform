@@ -6,7 +6,7 @@ import type { CapDraft } from "./types";
 export const CAPABILITY_IDS = [
   "storage.kv", "storage.person", "host.fs", "host.git", "host.pty", "host.process", "net.fetch", "host.webview", "vault", "model",
   "actions.invoke", "notify", "portal.api", "shell.views", "activity.read", "browser.data", "schedule", "device.microphone",
-  "shell.sidebar", "host.service", "host.metrics", "system.read",
+  "shell.sidebar", "host.service", "host.metrics", "system.read", "collab.messages",
 ] as const;
 
 /** Granted without a review prompt (crates/mini-contract AUTO_GRANTED). */
@@ -55,6 +55,7 @@ export function review(c: Pick<CapDraft, "id" | "hosts" | "roots" | "mode">): Re
     case "activity.read": return { id, title: "Activity log", sentence: "Read the activity log", sensitive: true };
     case "host.metrics": return { id, title: "Mini's own resource use", sentence: "See how much memory, processor and disk space Mini itself uses (never your other programs)", sensitive: false };
     case "system.read": return { id, title: "This computer's resource use", sentence: "Read numbers about this computer", sensitive: false };
+    case "collab.messages": return { id, title: "Team messages", sentence: "Read and send your team chats, mentions and mail as you", sensitive: true };
     case "browser.data": return { id, title: "Browser data", sentence: "Read and change browser history, bookmarks and downloads", sensitive: true };
     default: return { id, title: id, sentence: "Use a Mini capability", sensitive: false };
   }
@@ -136,6 +137,7 @@ const USES: Record<string, RegExp> = {
   "host.service": /["']host\.service["']/,
   "host.metrics": /["']host\.metrics["']/,
   "system.read": /["']system\.read["']/,
+  "collab.messages": /["']collab\.messages["']|\bmini\.messages\b/,
 };
 
 /** The capabilities the code reaches for (a plain reading of `ctx.cap("…")`, `mini.cap("…")` and the `mini.*` helpers). */
