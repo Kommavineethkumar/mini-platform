@@ -29,7 +29,8 @@ const containsRun = (run: string[], words: string[]) => {
   return false;
 };
 
-export interface Spoken { text: string; at: number }
+/** What Mini said, and when. `fromApp`: words another app had it say (`voice.speak.v1`, a presenter's `say`), not its own reply. */
+export interface Spoken { text: string; at: number; fromApp?: true }
 /** What Mini said this long ago still counts as an echo (ms). */
 export const ECHO_WINDOW_MS = 15_000;
 

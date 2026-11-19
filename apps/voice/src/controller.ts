@@ -360,7 +360,9 @@ export class VoiceController {
     const text = cleanTranscript(raw);
     if (!text || isNonSpeech(text)) return this.fail(NO_SPEECH);
     // Mini's own voice, heard back through the speakers, is not a request (it would become a loop of Mini talking to itself).
-    if (this.p.settings().noiseGate && echoesSpoken(text, this.spoken, this.p.now())) { this.dispatch({ type: "ready" }); this.level = 0; return; }
+    // Words another app had it say are never the person's, whatever the noise gate: what Voice sends is the owner speaking.
+    const now = this.p.now();
+    if ((this.p.settings().noiseGate && echoesSpoken(text, this.spoken, now)) || echoesSpoken(text, this.spoken.filter((e) => e.fromApp), now)) { this.dispatch({ type: "ready" }); this.level = 0; return; }
     this.dispatch({ type: "heard", text });
     this.narrate(text);
     if (this.p.ask && this.p.bots && this.p.getRun && this.p.target) return this.deliverAnswer(text, mine);
@@ -495,10 +497,11 @@ export class VoiceController {
     if (st === "listening" || st === "thinking" || this.starting) return { spoken: false, reason: "busy" };
     if (!toSpeakable(text)) return { spoken: false, reason: "empty" };
     if (!this.open) this.dispatch({ type: "open", source: "action" });
-    return this.reply(text, kind);
+    return this.reply(text, kind, true);
   }
 
-  private reply(text: string, kind: "confirm" | "reply"): { spoken: boolean; reason?: string } {
+  /** `fromApp`: another app's words (`say`), never taken for the person's when they are heard back. */
+  private reply(text: string, kind: "confirm" | "reply", fromApp = false): { spoken: boolean; reason?: string } {
     this.touch();
     const settings = this.p.settings();
     const tts = this.p.tts;
@@ -510,7 +513,7 @@ export class VoiceController {
       return { spoken: false, reason: !tts ? "unsupported" : !settings.speakReplies ? "replies_off" : "empty" };
     }
     this.speaking = true;
-    this.rememberSpoken(say);
+    this.rememberSpoken(say, fromApp);
     this.notifyListeners();
     tts.speak(say, { voice: settings.voice, rate: settings.rate, lang: settings.language || undefined }, () => {
       if (token !== this.speakToken || this.disposed) return;
@@ -522,9 +525,9 @@ export class VoiceController {
     return { spoken: true };
   }
 
-  private rememberSpoken(text: string) {
+  private rememberSpoken(text: string, fromApp = false) {
     const now = this.p.now();
-    this.spoken = [...this.spoken.filter((e) => now - e.at < 60_000), { text, at: now }].slice(-6);
+    this.spoken = [...this.spoken.filter((e) => now - e.at < 60_000), { text, at: now, ...(fromApp ? { fromApp: true as const } : {}) }].slice(-6);
   }
 
   /** One short line while the agent works ("On it."), if the person wants it and Mini can speak. Cut short by the reply. */
