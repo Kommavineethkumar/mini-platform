@@ -131,6 +131,8 @@ fn two_orgs_on_one_portal_mail_each_other_and_keep_their_own_copies() {
     let got = history(&p, &b, &copy);
     assert_eq!(got.len(), 1);
     assert_eq!((got[0]["from"].as_str(), got[0]["body"].as_str(), got[0]["origin"].as_str()), (Some(alice.as_str()), Some("Hi Bob"), Some("local")));
+    // each member's origin, so a bot in the thread can tell the org's people from another org's on this portal
+    assert_eq!(box_b[0]["origins"], json!({ alice.clone(): "local", bob.clone(): "org" }), "{}", box_b[0]);
 
     // Bob's answer joins Alice's conversation; it does not open a second one.
     send(&p, &b, &copy, json!({"body": "Hi Alice", "replyTo": got[0]["id"]}));

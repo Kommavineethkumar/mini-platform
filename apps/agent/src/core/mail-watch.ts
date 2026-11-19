@@ -147,6 +147,7 @@ export class MailWatcher {
     if (this.h.deferMs && now - m.at < this.h.deferMs) return "wait";
     const subject = m.subject ?? item.title;
     const members = item.members as Address[];
+    const origins = item.origins;
     const base = { id: m.id, conversation: item.id, seq: m.seq, from: m.from, hops: m.hops, at: m.at, ...(subject ? { subject } : {}) };
     // No answer could go out (the cap), or none may (this sender had its answers for the hour): no run is started for it.
     const skip = m.hops >= MAIL_REPLY_MAX_HOPS ? "hop_limit" as const : !(await mailReplyAllowed(kv, bot.id, m.from, now)).allowed ? "rate_limited" as const : undefined;
@@ -164,7 +165,7 @@ export class MailWatcher {
       return "done";
     }
     if (!startsNow(gate)) {
-      await claimBotMail(kv, bot.id, { ...base, members }, now, { hold: true });
+      await claimBotMail(kv, bot.id, { ...base, members, ...(origins ? { origins } : {}) }, now, { hold: true });
       this.h.changed?.();
       return "done";
     }
@@ -175,7 +176,7 @@ export class MailWatcher {
       await releaseBotMail(kv, bot.id, m.id);
       return "wait";
     }
-    if (await this.start(bot, address, m, { conversation: item.id, members, ...(subject ? { subject } : {}) })) return "done";
+    if (await this.start(bot, address, m, { conversation: item.id, members, ...(origins ? { origins } : {}), ...(subject ? { subject } : {}) })) return "done";
     await releaseBotMail(kv, bot.id, m.id);
     this.h.changed?.();
     return "wait";
@@ -200,7 +201,7 @@ export class MailWatcher {
     if (!(await takeWaitingMail(kv, bot.id, messageId, now))) return "gone";
     const again = async () => { await backToWaiting(kv, bot.id, messageId, members); this.h.changed?.(); return "busy" as const; };
     if (!(await checkBotRateLimit(kv, bot, now, { consume: true })).allowed) return again();
-    return (await this.start(bot, address, m, { conversation: rec.conversation, members, ...(rec.subject ? { subject: rec.subject } : {}) })) ? "ran" : again();
+    return (await this.start(bot, address, m, { conversation: rec.conversation, members, ...(rec.origins ? { origins: rec.origins } : {}), ...(rec.subject ? { subject: rec.subject } : {}) })) ? "ran" : again();
   }
 
   /** The owner ignores a mail that waits for them: it never starts the bot. */
@@ -211,10 +212,10 @@ export class MailWatcher {
   }
 
   /** Run the bot on one claimed mail: false when the run never started (the caller gives the claim back), else true. */
-  private async start(bot: Conversation, address: BotAddress, m: PersonMessage, thread: { conversation: string; members: Address[]; subject?: string }): Promise<boolean> {
+  private async start(bot: Conversation, address: BotAddress, m: PersonMessage, thread: { conversation: string; members: Address[]; origins?: Partial<Record<Address, string>>; subject?: string }): Promise<boolean> {
     const { kv } = this.h;
     this.h.changed?.();
-    const results = threadResults(m, thread.members, address, bot.botMailAllow, resolveRules(bot));
+    const results = threadResults(m, thread.members, address, bot.botMailAllow, resolveRules(bot), thread.origins);
     const trigger: MailTrigger = { messageId: m.id, conversation: thread.conversation, from: m.from, to: address, hops: m.hops, members: thread.members, results, ...(thread.subject ? { subject: thread.subject } : {}) };
     let runId: string | undefined;
     try {

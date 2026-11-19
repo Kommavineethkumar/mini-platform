@@ -210,6 +210,8 @@ export interface BotMailRecord {
   notice?: MessageNotice;
   /** Everyone in the thread, kept while the mail waits: the run the owner starts later answers to them. */
   members?: Address[];
+  /** Where the portal said each member is (`org`, `local`, a host), kept with them for the results rule of that run. */
+  origins?: Partial<Record<Address, string>>;
   /** The owner started it from the Mail page. */
   approvedAt?: number;
   runId?: string;

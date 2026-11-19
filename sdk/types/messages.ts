@@ -39,6 +39,11 @@ export interface Conversation {
   open?: boolean;
   /** What to call each member (a person's name, a bot's id). Only on one conversation (`get`, `create`, `members`). */
   names?: Partial<Record<Address, string>>;
+  /**
+   * Where each member is, as the portal knows it: `org` (the conversation's org), `local` (another org on the portal) or the
+   * other portal's host. A member it does not name is from outside, to anyone deciding by it.
+   */
+  origins?: Partial<Record<Address, string>>;
 }
 
 interface StoredMessage {
@@ -198,6 +203,11 @@ export function parseConversation(x: unknown): MailItem | null {
     const names: Partial<Record<Address, string>> = {};
     for (const [k, v] of Object.entries(x.names)) { const a = parseAddress(k); if (a && str(v)) names[a] = v; }
     out.names = names;
+  }
+  if (isObj(x.origins)) {
+    const origins: Partial<Record<Address, string>> = {};
+    for (const [k, v] of Object.entries(x.origins)) { const a = parseAddress(k); if (a && str(v) && v) origins[a] = v.slice(0, 255); }
+    out.origins = origins;
   }
   const last = isObj(x.last) ? x.last : null;
   const lastFrom = last ? parseAddress(last.from) : null;

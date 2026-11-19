@@ -341,10 +341,13 @@ export const mailGate = (m: { from: Address | SystemAddress; notice?: unknown; o
 /**
  * Whether what the bot answers in a mail's thread may go out on its own: the rules' results for its sender and for everyone
  * else in the thread (the bot itself aside), the least trusting deciding. The owner's mail in a thread with a colleague asks.
+ * Each other member is classified by where the portal says it is (`origins`: `org`, `local` for another org on the portal, or a
+ * host): one it does not name, or with no `origins` at all (an older portal), is from outside.
  */
-export function threadResults(m: { from: Address | SystemAddress; notice?: unknown; origin?: unknown; via?: unknown }, members: readonly Address[], bot: BotAddress, allow?: readonly Address[], rules?: ResolvedRules): WorkDecision["results"] {
+export function threadResults(m: { from: Address | SystemAddress; notice?: unknown; origin?: unknown; via?: unknown }, members: readonly Address[], bot: BotAddress, allow?: readonly Address[], rules?: ResolvedRules, origins?: Partial<Record<Address, string>>): WorkDecision["results"] {
   const others = members.filter((a) => a !== bot && a !== m.from);
-  const all = [mailGate(m, bot, allow, rules), ...others.map((from) => mailGate({ from }, bot, allow, rules))];
+  const where = (a: Address) => origins?.[a];
+  const all = [mailGate(m, bot, allow, rules), ...others.map((from) => mailGate(where(from) === "org" ? { from } : { from, origin: where(from) || "unknown" }, bot, allow, rules))];
   return all.every((d) => d.results === "free") ? "free" : "ask";
 }
 

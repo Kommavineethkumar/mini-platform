@@ -222,8 +222,21 @@ describe("mail results under the rules", () => {
     const me = a(`user:${ME}`), colleague = a("user:usr_c"), remote = a("user:alice@other.test");
     expect(threadResults({ from: me }, [me, BOT], BOT, undefined, rules())).toBe("free");
     expect(threadResults({ from: me }, [me, colleague, BOT], BOT, undefined, rules())).toBe("ask");
-    expect(threadResults({ from: me }, [me, colleague, BOT], BOT, undefined, rules({ org_mail: { start: "ask", results: "post" } }))).toBe("free");
-    expect(threadResults({ from: me }, [me, colleague, remote, BOT], BOT, undefined, rules({ org_mail: { start: "ask", results: "post" } }))).toBe("ask");
+    const post = rules({ org_mail: { start: "ask", results: "post" } });
+    expect(threadResults({ from: me }, [me, colleague, BOT], BOT, undefined, post, { [colleague]: "org" })).toBe("free");
+    expect(threadResults({ from: me }, [me, colleague, remote, BOT], BOT, undefined, post, { [colleague]: "org", [remote]: "other.test" })).toBe("ask");
+  });
+
+  it("classifies the thread's members by where the portal says they are: another org here, or no word, is outside", () => {
+    const me = a(`user:${ME}`), neighbour = a("user:usr_n");
+    const post = rules({ org_mail: { start: "ask", results: "post" } });
+    // a person of another org on this portal has a local-looking address: the portal's `local` says so
+    expect(threadResults({ from: me }, [me, neighbour, BOT], BOT, undefined, post, { [neighbour]: "local" })).toBe("ask");
+    // an older portal says nothing, or nothing of this member: outside
+    expect(threadResults({ from: me }, [me, neighbour, BOT], BOT, undefined, post)).toBe("ask");
+    expect(threadResults({ from: me }, [me, neighbour, BOT], BOT, undefined, post, {})).toBe("ask");
+    // letting other orgs' answers go is the federated row's say
+    expect(threadResults({ from: me }, [me, neighbour, BOT], BOT, undefined, rules({ org_mail: { start: "ask", results: "post" }, federated: { start: "ask", results: "post" } }), { [neighbour]: "local" })).toBe("free");
   });
 
   it("lets the answer in the thread go on its own only where the rules let results go", () => {
