@@ -1551,6 +1551,26 @@ function parseScheduleHint(hint: string): ScheduleSpec | { everyMs: number; alig
 }
 
 /**
+ * A schedule hint as Mini's host scheduler takes it (the `schedule` capability's `set`): `every` minutes for a plain interval,
+ * else a cron-lite expression of the same minutes, hours, days and months {@link previewScheduleRuns} reads, so the host fires
+ * at the times Bot Studio shows. Undefined for a hint it cannot read, or an interval the host does not take (1 minute to 7 days).
+ */
+export function hostScheduleOf(scheduleHint?: string): { every: number } | { cron: string } | undefined {
+  if (typeof scheduleHint !== "string" || !scheduleHint.trim()) return undefined;
+  const spec = parseScheduleHint(scheduleHint);
+  if (!spec) return undefined;
+  if ("everyMs" in spec) {
+    const minutes = spec.everyMs / 60_000;
+    return Number.isInteger(minutes) && minutes >= 1 && minutes <= 7 * 24 * 60 ? { every: minutes } : undefined;
+  }
+  const list = (xs: Iterable<number> | null | undefined, all: number) => {
+    const v = xs ? [...new Set(xs)].sort((a, b) => a - b) : [];
+    return !xs || v.length === 0 || v.length >= all ? "*" : v.join(",");
+  };
+  return { cron: [list(spec.minutes, 60), list(spec.hours, 24), list(spec.doms, 31), list(spec.months, 12), list(spec.dows, 7)].join(" ") };
+}
+
+/**
  * The next `count` times a schedule hint would fire after `now`, as epoch ms. Understands `every N minutes/hours`,
  * `hourly`, `daily at HH:MM`, `every weekday at 8am`, `every Friday afternoon`, `weekends at 10:00`, and 5-field cron
  * (`M H DOM MON DOW`). Wall-clock times are read in `timeZone` (an IANA name; absent or unknown: the runtime's own zone).

@@ -28,7 +28,7 @@ export const scenarios: Scenario[] = [
     const p = new FakePlatform({ script: [async () => { entered.resolve(); await release.promise; return [text("Scheduled check done"), done()]; }, [text("Next check"), done()]] });
     let schedules: ChatSchedule[] = [{ id: "schedule", chatId: "eval", bot: false, enabled: true, expression: "every 1m", prompt: "Check release", nextRunAt: Date.now() - 86400000 }];
     const running: Promise<unknown>[] = [];
-    const runner = new Scheduler({ list: async () => schedules, save: async s => { schedules = [s]; }, busy: () => false, recipesAvailable: async () => false,
+    const runner = new Scheduler({ list: async () => schedules, save: async s => { schedules = [s]; }, busy: () => false,
       run: async () => { const promise = e.run(p); running.push(promise); await promise; }, error: error => { throw error; } });
     try {
       runner.start(); await vi.advanceTimersByTimeAsync(1); await entered.promise;

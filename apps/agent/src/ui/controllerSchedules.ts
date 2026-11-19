@@ -6,9 +6,6 @@ import { createGoal } from "../core/goal";
 import { runTurn, errMessage } from "../core/loop";
 import { stricterMode } from "../core/launch";
 import { parseModelKey } from "../platform/common";
-import { resolveRules, workGate } from "../core/work";
-import { queueScheduledRun } from "../core/schedule-queue";
-import type { BotAddress } from "@mini/types";
 import { scheduleArgsFromHint } from "./bot";
 import type { AgentPlatform, RunOptions } from "../core/types";
 import type { AgentStore } from "../core/store";
@@ -26,12 +23,30 @@ interface ScheduleHost {
   refreshSchedules(): Promise<void>;
   reload(id: string): Promise<unknown>;
 }
+/**
+ * Register every bot's schedules with Mini's host scheduler (the worker's `agent.bot.work.v1 {op: "schedules"}`), with this
+ * device's offset from UTC: the host fires them from then on, window or not. Safe to repeat; an old host or a refused grant
+ * only says so.
+ */
+export async function registerBotSchedules(mini: Pick<Mini, "invoke">): Promise<{ ok: boolean; schedules: { id: string; input?: { conversationId?: string; triggerId?: string }; nextAt?: number | null; queued?: number[] }[]; error?: string }> {
+  try {
+    const r = await mini.invoke("agent.bot.work.v1", { op: "schedules", tzOffsetMinutes: -new Date().getTimezoneOffset() });
+    if (r.status !== "ok") return { ok: false, schedules: [], error: r.status === "denied" ? r.error.message : "Registering the bots' schedules waits for your OK in Requests." };
+    const out = (r as { output?: { schedules?: unknown } }).output;
+    return { ok: true, schedules: Array.isArray(out?.schedules) ? (out.schedules as never[]) : [] };
+  } catch (e) {
+    return { ok: false, schedules: [], error: errMessage(e) };
+  }
+}
+
 export async function startControllerScheduler(h: ScheduleHost): Promise<Scheduler | undefined> {
-  // Import legacy stored bot triggers once, preserving a single overdue fire on restart.
+  // Show legacy stored bot triggers as rows (they fire on the host now, registered just below).
   const known = new Set((await h.store.listSchedules()).map(s => s.id));
+  let scheduled = false;
   for (const summary of h.state.convs.filter(c => c.bot)) {
     const chat = await h.store.getConversation(summary.id);
     for (const trigger of chat?.botTriggers ?? []) {
+      scheduled ||= trigger.kind === "schedule";
       if (trigger.kind !== "schedule" || known.has(trigger.id)) continue;
       try {
         const args = scheduleArgsFromHint(trigger.scheduleHint ?? trigger.label);
@@ -42,29 +57,21 @@ export async function startControllerScheduler(h: ScheduleHost): Promise<Schedul
     }
   }
   if (h.disposed) return;
+  // a bot made or changed while no view was open, or before its schedules were the host's: registered now
+  if (scheduled) {
+    const registered = await registerBotSchedules(h.mini);
+    if (!registered.ok && registered.error) h.note(`Bot schedules: ${registered.error}`);
+    if (h.disposed) return;
+  }
   const scheduler = new Scheduler({
     list: () => h.store.listSchedules(),
     save: async (schedule, expected) => { const saved = await h.store.saveSchedule(schedule, expected); await h.refreshSchedules(); return saved; },
     busy: async id => !!h.state.sessions[id]?.running || ["running", "waiting"].includes((await h.store.getConversation(id))?.lastStatus ?? ""),
-    recipesAvailable: async () => {
-      try { return (await h.mini.invoke("recipes.routine.list.v1", {})).status === "ok"; } catch { return false; }
-    },
     run: async schedule => {
       const chat = await h.store.getConversation(schedule.chatId);
       if (!chat) { await h.store.deleteSchedule(schedule.id); return; }
-      // a bot's schedule follows its owner's rule for schedules and triggers: one that asks first waits on this device for the
-      // owner's Start (the Work page), once per trigger and due time; one the rules never take does not run
-      const start = chat.bot ? workGate({ kind: "trigger" }, `bot:me/${chat.id}` as BotAddress, resolveRules(chat)).start : "now";
-      if (start === "owner") {
-        const label = chat.botTriggers?.find((t) => t.id === schedule.id)?.label ?? schedule.expression;
-        await queueScheduledRun(h.store.kv, { botId: chat.id, triggerId: schedule.id, label, scheduledAt: schedule.nextRunAt });
-        h.note(`${chat.title}'s schedule waits for your Start on the Work page.`);
-        return;
-      }
-      if (start === "never") {
-        h.note(`${chat.title}'s work rules never start it on a schedule: it did not run.`);
-        return;
-      }
+      // a bot's schedule is the host's (it goes through the bot's work gate in the worker), never fired from a view
+      if (chat.bot) return;
       let text = schedule.prompt;
       const files = await loadFileCommands(h.platform, { mode: h.state.mode, task: "Scheduled commands", rules: chat.permissionRules, scope: { ...h.runOptions(chat.id).context, project: chat.projectId ?? h.mini.context?.project } });
       const expanded = expandSlashTemplate(text, files.commands);

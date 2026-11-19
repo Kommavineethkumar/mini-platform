@@ -757,8 +757,13 @@ export interface BotTrigger {
   filter?: Record<string, string>;
   /** When the bot should stop firing on this trigger, in words. */
   stopCondition?: string;
-  /** A firing missed while Mini was off: drop it, or run once on start. */
-  missedPolicy?: "skip" | "run_once";
+  /**
+   * Firings missed while Mini was closed or background work was paused: drop them (`skip`), run the newest once (`once`, the
+   * default; `run_once` is its older name), or run each of them, the newest `missedCap` (`each`). Mini's host applies it.
+   */
+  missedPolicy?: "skip" | "once" | "each" | "run_once";
+  /** `each`: the most missed firings made up (1 to 100, default 10). */
+  missedCap?: number;
   /** A firing over the bot's run limit: hold it, or drop it. */
   limitPolicy?: "wait" | "skip";
   prompt?: string;
@@ -1170,6 +1175,9 @@ export interface BotTriggerOutput {
   text?: string;
   /** The dead-letter entry recorded when the run failed. */
   deadLetterId?: string;
+  /** It waits for the owner's Start on this device (the Work page): the waiting run's id. */
+  queued?: boolean;
+  queuedId?: string;
 }
 
 /** `agent.bot.deadletter.v1`: list, retry or discard failed bot runs. */

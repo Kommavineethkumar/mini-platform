@@ -553,7 +553,7 @@ function TriggersCard({ c, conv, onChanged }: { c: Controller; conv: Conversatio
   const [filter, setFilter] = useState("");
   const [prompt, setPrompt] = useState("");
   const [stop, setStop] = useState("");
-  const [missed, setMissed] = useState<"skip" | "run_once">("skip");
+  const [missed, setMissed] = useState<"skip" | "run_once" | "each">("run_once");
   const [limit, setLimit] = useState<"wait" | "skip">("wait");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -597,7 +597,7 @@ function TriggersCard({ c, conv, onChanged }: { c: Controller; conv: Conversatio
               t.eventTopic ? `topic ${t.eventTopic}` : "", t.scheduleHint ?? "", t.timeZone ?? "",
               t.filter ? `when ${Object.entries(t.filter).map(([k, v]) => `${k}=${v}`).join(", ")}` : "",
               t.stopCondition ? `stops when: ${t.stopCondition}` : "",
-              `missed: ${t.missedPolicy === "run_once" ? "run once" : "skip"}`, `over limit: ${t.limitPolicy === "skip" ? "skip" : "wait"}`,
+              `missed: ${t.missedPolicy === "skip" ? "skip" : t.missedPolicy === "each" ? `run each (up to ${t.missedCap ?? 10})` : "run once"}`, `over limit: ${t.limitPolicy === "skip" ? "skip" : "wait"}`,
               t.fireCount ? `fired ${t.fireCount}×` : "",
             ].filter(Boolean).join(" · ")}</span>
           </span>
@@ -615,7 +615,7 @@ function TriggersCard({ c, conv, onChanged }: { c: Controller; conv: Conversatio
           <div><label class="lbl">Label<input class="inp" aria-label="Trigger label" value={label} maxLength={BOT_LIMITS.triggerLabel} placeholder={`${TRIGGER_KIND[kind]} trigger`} onInput={(e) => setLabel(e.currentTarget.value)} /></label></div>
           {usesTopic && <div><label class="lbl">Event topic<input class="inp" aria-label="Event topic" value={topic} maxLength={BOT_LIMITS.eventTopic} placeholder={kind === "webhook" ? "deploy.finished (optional)" : "teamboard.card.created"} onInput={(e) => setTopic(e.currentTarget.value)} /></label></div>}
           {usesTopic && <div><label class="lbl">Payload filter<input class="inp" aria-label="Payload filter" value={filter} placeholder="status=failed, branch=main" onInput={(e) => setFilter(e.currentTarget.value)} /></label></div>}
-          <Select label="If a firing was missed" value={missed} options={[{ value: "skip", label: "Skip it" }, { value: "run_once", label: "Run once on start" }]} onChange={setMissed} />
+          <Select label="If a firing was missed" value={missed} options={[{ value: "skip", label: "Skip it" }, { value: "run_once", label: "Run the newest once" }, { value: "each", label: "Run each (up to 10)" }]} onChange={setMissed} />
           <Select label="If over the run limit" value={limit} options={[{ value: "wait", label: "Wait for a slot" }, { value: "skip", label: "Skip it" }]} onChange={setLimit} />
         </div>
         <input class="inp" aria-label="Trigger prompt" value={prompt} maxLength={2000} placeholder="What to tell the bot when it fires (optional)" onInput={(e) => setPrompt(e.currentTarget.value)} />

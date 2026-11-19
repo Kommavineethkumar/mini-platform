@@ -66,12 +66,15 @@ export interface SchedulerHost {
   list(): Promise<ChatSchedule[]>;
   save(schedule: ChatSchedule, expectedNextRunAt?: number): Promise<void | boolean>;
   busy(chatId: string): boolean | Promise<boolean>;
-  recipesAvailable(): Promise<boolean>;
   run(schedule: ChatSchedule): Promise<void>;
   error(error: unknown): void;
 }
 
-/** Persist the next fire before starting work, so restart catches up once. */
+/**
+ * A chat's `/schedule`s while the Agent view is open. Persist the next fire before starting work, so restart catches up once.
+ * A bot's schedules are not fired here: they are Mini's host schedules (core/bot-schedules.ts), which fire with no window open,
+ * catch up after a restart and wait out a pause; the rows here only show them.
+ */
 export class Scheduler {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private stopped = true;
@@ -88,11 +91,10 @@ export class Scheduler {
     try {
       const schedules = await this.host.list();
       const now = Date.now();
-      const recipes = schedules.some(s => s.bot && s.enabled) ? await this.host.recipesAvailable() : false;
       for (const s of schedules) {
-        if (!s.enabled) continue;
+        if (!s.enabled || s.bot) continue;
         if (s.nextRunAt <= now) {
-          const status = s.bot && recipes ? "deferred" : this.active.has(s.chatId) || await this.host.busy(s.chatId) ? "skipped" : "started";
+          const status = this.active.has(s.chatId) || await this.host.busy(s.chatId) ? "skipped" : "started";
           const next = { ...s, nextRunAt: nextRun(s.expression, now, s.timeZone), lastRunAt: now, lastStatus: status } satisfies ChatSchedule;
           if (await this.host.save(next, s.nextRunAt) === false) { delay = Math.min(delay, 60000); continue; }
           if (status === "started" && !this.stopped) {

@@ -140,7 +140,8 @@ export function parseBotTriggers(v: unknown, newId: (prefix: string) => string):
     if (raw.enabled !== undefined && typeof raw.enabled !== "boolean") return { ok: false, error: `${at}.enabled must be true or false` };
     if (raw.timeZone !== undefined && raw.timeZone !== null && raw.timeZone !== "" && !isValidTimeZone(raw.timeZone)) return { ok: false, error: `${at}.timeZone must be an IANA time zone name such as America/New_York` };
     const timeZone = raw.kind === "schedule" && isValidTimeZone(raw.timeZone) ? raw.timeZone.trim() : undefined;
-    if (raw.missedPolicy !== undefined && raw.missedPolicy !== "skip" && raw.missedPolicy !== "run_once") return { ok: false, error: `${at}.missedPolicy must be skip or run_once` };
+    if (raw.missedPolicy !== undefined && !["skip", "once", "each", "run_once"].includes(raw.missedPolicy as string)) return { ok: false, error: `${at}.missedPolicy must be skip, once or each` };
+    if (raw.missedCap !== undefined && (typeof raw.missedCap !== "number" || !Number.isInteger(raw.missedCap) || raw.missedCap < 1 || raw.missedCap > 100)) return { ok: false, error: `${at}.missedCap must be a whole number from 1 to 100` };
     if (raw.limitPolicy !== undefined && raw.limitPolicy !== "wait" && raw.limitPolicy !== "skip") return { ok: false, error: `${at}.limitPolicy must be wait or skip` };
     let filter: Record<string, string> | undefined;
     if (raw.filter !== undefined) {
@@ -169,6 +170,7 @@ export function parseBotTriggers(v: unknown, newId: (prefix: string) => string):
       ...(filter ? { filter } : {}),
       ...(stopCondition ? { stopCondition } : {}),
       ...(raw.missedPolicy ? { missedPolicy: raw.missedPolicy as BotTrigger["missedPolicy"] } : {}),
+      ...(raw.missedPolicy === "each" && typeof raw.missedCap === "number" ? { missedCap: raw.missedCap } : {}),
       ...(raw.limitPolicy ? { limitPolicy: raw.limitPolicy as BotTrigger["limitPolicy"] } : {}),
       ...(prompt ? { prompt } : {}),
     });

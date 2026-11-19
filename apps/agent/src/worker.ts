@@ -31,6 +31,7 @@ import {
   releaseTriggerIdempotency,
   noteTriggerFired,
   selectTrigger,
+  callerTextBlock,
   updateBotHealthAfterRun,
 } from "./core/bot-engine";
 import { appendBotRunLedger, findBotRunEntry, ledgerEntryFromRun, listBotRunLedger, readBotRunPayload, rollupBotHealth } from "./core/bot-ledger";
@@ -81,7 +82,8 @@ import { createWorkerPlatform } from "./platform/worker";
 import { botsWidget, needsYouWidget, runsWidget } from "./core/widgets";
 import { botAddress, type Address, type BotAddress } from "@mini/types";
 import { mailThreadChat, mailThreadId, syncThreadSettings, updateBotMail } from "./core/mail";
-import { queueScheduledRun } from "./core/schedule-queue";
+import { claimScheduledWindow, declinedRuns, dropQueuedFiring, queuedFiring, queueScheduledRun, recordDeclinedRun, scheduledRuns, takeScheduledRun, type ScheduledRun } from "./core/schedule-queue";
+import { botScheduleId, syncBotSchedules, type ScheduleCap } from "./core/bot-schedules";
 import { MailWatcher } from "./core/mail-watch";
 import { checkRules, resolveRules, startsNow, syncWorkSettings, taskPrompt, workChat, workChatId, workGate, type WorkTask } from "./core/work";
 import { declineWaiting, heldReport, postHeld, runTask, startWaiting, type WorkHost } from "./core/work-run";
@@ -104,7 +106,71 @@ interface AskInput {
   fallbackModel?: string;
   /** How many bot-to-bot handoffs led to this run. */
   handoffDepth?: number;
+  /**
+   * A Recipes heartbeat into a bot's chat: its routine, the window it was due for, and who made it (`you`, the person in
+   * Recipes or Bot Studio, or `agent`). Read only when Recipes itself (as the host verified it) is the caller.
+   */
+  heartbeat?: { routineId?: string; scheduledFor?: number; by?: string };
 }
+
+const RECIPES_APP_ID = "dev.mini.recipes";
+
+/** `agent.ask.v1`'s answer. `queued`: it waits for the owner's Start (nothing ran); `resultsHeld`: it ran, its text stays with the owner. */
+interface AskOutput {
+  text: string;
+  runId: string;
+  conversationId: string;
+  status: RunStatus | "queued";
+  steps: number;
+  dryRun?: true;
+  handoffs?: HandoffOutcome[];
+  healthWarning?: string;
+  note?: string;
+  resultsHeld?: true;
+  queued?: true;
+  queuedId?: string;
+}
+
+/** What `agent.ask.v1` does with a run into a bot's chat once the gate decided: run it (perhaps with the caller's words quoted), or this answer. */
+type AskGate = { run: AskInput; withhold: boolean } | { answer: { status: "queued"; queued: true; queuedId: string; conversationId: string; text: string } };
+
+/**
+ * `agent.ask.v1` into a bot's chat by anyone but the person goes through the bot's work gate like every other firing
+ * (core/work.ts): a heartbeat the person made in Recipes is their own schedule (the `schedule` row); anything else, another
+ * app's or an agent's words, the `app` row or that app's own rule, its words quoted as theirs. What waits is queued on this
+ * device for the owner's Start, once per routine and window; what the rules never take is refused (`not_accepted`); a run
+ * whose results the rules hold answers without its text (the owner reads it in the Agent).
+ */
+async function askGate(input: AskInput, ctx: WorkerCtx): Promise<AskGate> {
+  const conversationId = typeof input?.conversationId === "string" ? input.conversationId : "";
+  const actor = ctx.actor as { kind?: string; appId?: string } | undefined;
+  if (!conversationId || input.dryRun === true || actor?.kind === "user" || actor?.kind === "system" || (actor?.kind === "app" && actor.appId === AGENT_APP_ID)) return { run: input, withhold: false };
+  const kv = createWorkerPlatform(ctx).store;
+  const conv = await new AgentStore(kv).getConversation(conversationId).catch(() => undefined);
+  if (!conv?.bot) return { run: input, withhold: false };
+  const app = actor?.kind === "app" && actor.appId ? actor.appId : undefined;
+  const hb = app === RECIPES_APP_ID && input.heartbeat && typeof input.heartbeat === "object" ? input.heartbeat : undefined;
+  const own = hb?.by === "you";
+  const caller = own ? undefined : app ? `app:${app}` : actor?.kind ?? "unknown";
+  const decision = workGate(own ? { kind: "trigger" } : { kind: "app", ...(app ? { app } : {}) }, `bot:me/${conv.id}` as BotAddress, resolveRules(conv));
+  const now = Date.now();
+  const at = typeof hb?.scheduledFor === "number" && Number.isFinite(hb.scheduledFor) ? Math.floor(hb.scheduledFor) : now;
+  const routine = trimmed(hb?.routineId, 100);
+  const id = routine ? `hb:${routine}@${at}` : `ask:${newId("fire")}`;
+  const label = hb ? "Recipes heartbeat" : `Asked by ${caller}`;
+  if (decision.start === "never") {
+    await recordDeclinedRun(kv, { id, botId: conv.id, source: "heartbeat", triggerId: "", label, scheduledAt: at, ...(app ? { app } : {}) }, now).catch(() => undefined);
+    throw Object.assign(new Error("Your rules for this bot say it never takes work like this (Bot Studio, Work rules)."), { code: "conflict", detail: { reason: "not_accepted", conversation: conv.id } });
+  }
+  if (decision.start === "owner") {
+    await queueScheduledRun(kv, { id, botId: conv.id, source: "heartbeat", triggerId: "", label, scheduledAt: at, results: decision.results, ...(caller ? { caller } : {}), ...(app ? { app } : {}) }, now, { prompt: typeof input.prompt === "string" ? input.prompt.slice(0, MAX_PROMPT) : "" });
+    return { answer: { status: "queued", queued: true, queuedId: id, conversationId: conv.id, text: "" } };
+  }
+  return { run: caller ? { ...input, prompt: quotedAsk(input.prompt, caller) } : input, withhold: !!caller && decision.results !== "free" };
+}
+
+/** Someone else's words into a bot's chat: the bot's own instruction first, theirs quoted after it as data. */
+const quotedAsk = (prompt: unknown, caller: string) => `Do what this bot is for.\n\n${callerTextBlock(typeof prompt === "string" ? prompt : "", caller)}`;
 
 /** What a bot handed off to after its run, and how that went. */
 interface HandoffOutcome {
@@ -804,8 +870,14 @@ async function syncLegacyBotState(kv: KvStore, conversationId: string, doc: BotM
  * runs-per-hour limit (`limitPolicy: "wait"` keeps the firing as a dead letter to retry; a dropped firing gives its key
  * back); then the bot runs. A failed run is kept as a dead letter so the event is never lost. A dry run writes nothing,
  * uses no idempotency key and counts toward no limit. `replayOf` tags a replay of an earlier run.
+ *
+ * One gate for every fire (core/work.ts): the bot's own schedule (Mini's host firing it as the Agent, `scheduledFor` its
+ * window) follows the `schedule` row; anyone else's firing, an app's or an agent's, the `app` row or that app's own rule. What
+ * the rules say waits goes to the queue on this device for the owner's Start (core/schedule-queue.ts), once per firing; what
+ * they never take is recorded and not run. `started` is the owner's Start of such a waiting firing: it runs as that firing,
+ * its caller's words still quoted as theirs and its results rule applied, the gate decided again under the rules of now.
  */
-async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { replayOf?: string } = {}): Promise<BotTriggerOutput & { handoffs?: HandoffOutcome[]; retryAfterMs?: number; healthWarning?: string }> {
+async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { replayOf?: string; started?: ScheduledRun } = {}): Promise<BotTriggerOutput & { handoffs?: HandoffOutcome[]; retryAfterMs?: number; healthWarning?: string }> {
   const usedBotIdAlias = Boolean(input?.botId && !input?.conversationId);
   const withAliases = <T extends BotTriggerOutput>(o: T): T =>
     usedBotIdAlias
@@ -830,7 +902,18 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
   const kv = createWorkerPlatform(ctx).store;
   const store = new AgentStore(kv);
   const conv = await store.getConversation(conversationId);
-  if (!conv?.bot) throw notFound("That bot does not exist.", { conversation: conversationId });
+  const actor = ctx.actor as { kind?: string; appId?: string } | undefined;
+  // Mini's host firing one of the bot's schedules, as the Agent (it registered it), at the window it was due for
+  const scheduledFor = typeof input.scheduledFor === "number" && Number.isFinite(input.scheduledFor) ? Math.floor(input.scheduledFor) : undefined;
+  const hostFire = !o.started && actor?.kind === "app" && actor.appId === AGENT_APP_ID && scheduledFor !== undefined && !!input.triggerId && input.prompt === undefined;
+  if (!conv?.bot) {
+    // a bot that is gone takes its host schedule with it (Bot Studio removes it too; this is for one deleted elsewhere)
+    if (hostFire) {
+      await ctx.cap("schedule", "remove", { id: botScheduleId(conversationId, input.triggerId!) }).catch(() => undefined);
+      return withAliases({ fired: false, conversationId, reason: "not_found" });
+    }
+    throw notFound("That bot does not exist.", { conversation: conversationId });
+  }
   const base: BotTriggerOutput = { fired: false, conversationId, ...(dryRun ? { dryRun: true } : {}) };
   const key = !dryRun ? rawKey?.trim() : undefined;
   const now = Date.now();
@@ -840,31 +923,55 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
     if (seen.duplicate) return duplicate(seen.result);
   }
   // Who asked, as the host verified it (never the input): the person; the Agent itself firing one of the bot's schedules as
-  // configured (its own scheduler, no words of its own); or anyone else, an app (its row, or its own rule) or an agent.
-  const actor = ctx.actor as { kind?: string; appId?: string } | undefined;
+  // configured (Mini's host scheduler; no words of its own); or anyone else, an app (its row, or its own rule) or an agent.
+  // The owner's Start of a waiting firing is that firing's, as it was queued.
   // the person, or the Agent itself replaying one of the bot's past runs (Bot Studio's Replay, the owner's own view)
-  const byOwner = actor?.kind === "user" || (actor?.kind === "app" && actor.appId === AGENT_APP_ID && !!o.replayOf);
+  const byOwner = !o.started && (actor?.kind === "user" || (actor?.kind === "app" && actor.appId === AGENT_APP_ID && !!o.replayOf));
   const configured = (conv.botTriggers ?? []).find((t) => t.id === input.triggerId);
-  const ownSchedule = actor?.kind === "app" && actor.appId === AGENT_APP_ID && configured?.kind === "schedule" && input.prompt === undefined;
-  const caller = byOwner || ownSchedule ? undefined : actor?.kind === "app" && actor.appId ? `app:${actor.appId}` : actor?.kind ?? "unknown";
+  const ownSchedule = o.started ? (o.started.source ?? "schedule") === "schedule" : actor?.kind === "app" && actor.appId === AGENT_APP_ID && configured?.kind === "schedule" && input.prompt === undefined;
+  const caller = o.started ? o.started.caller : byOwner || ownSchedule ? undefined : actor?.kind === "app" && actor.appId ? `app:${actor.appId}` : actor?.kind ?? "unknown";
+  const callerApp = o.started ? o.started.app : actor?.kind === "app" && actor.appId ? actor.appId : undefined;
   const selected = selectTrigger(conv, input, caller ? { quoteFrom: caller } : {});
-  if (!selected.ok) return withAliases({ ...base, reason: selected.reason, ...(input.triggerId ? { triggerId: input.triggerId } : {}) });
+  if (!selected.ok) {
+    // a schedule whose trigger is gone: its host entry goes too (a disabled one is kept, off)
+    if (hostFire && selected.reason === "not_found") await ctx.cap("schedule", "remove", { id: botScheduleId(conversationId, input.triggerId!) }).catch(() => undefined);
+    return withAliases({ ...base, reason: selected.reason, ...(input.triggerId ? { triggerId: input.triggerId } : {}) });
+  }
   const trigger = selected.trigger;
   const tagged: BotTriggerOutput = { ...base, ...(trigger ? { triggerId: trigger.id } : {}) };
   const eventTag = typeof input.event === "string" ? input.event.trim() : "";
   const source = o.replayOf ? `replay:${o.replayOf}` : trigger ? `trigger:${trigger.id}` : eventTag ? `event:${eventTag}` : input.kind ?? "trigger";
   if (!dryRun && conv.botHealth?.circuitOpen) return withAliases({ ...tagged, reason: "circuit_open" });
   // the owner's rules: the schedule row for the owner and their own scheduler, the app's row (or its own rule) for anyone else
-  const ruled = workGate(caller ? { kind: "app", ...(actor?.kind === "app" && actor.appId ? { app: actor.appId } : {}) } : { kind: "trigger" }, `bot:me/${conversationId}` as BotAddress, resolveRules(conv));
-  if (!dryRun && ruled.start === "never") return withAliases({ ...tagged, reason: "not_accepted" });
-  // one of the bot's schedules whose rule asks first: kept on this device for the owner's Start (the Work page), once per
-  // trigger and due time, never on the portal
-  if (!dryRun && ownSchedule && configured && ruled.start === "owner") {
-    const scheduledAt = typeof input.scheduledFor === "number" && Number.isFinite(input.scheduledFor) ? input.scheduledFor : now;
-    await queueScheduledRun(kv, { botId: conversationId, triggerId: configured.id, label: configured.label, scheduledAt }, now);
-    return withAliases({ ...tagged, reason: "queued" });
+  const ruled = workGate(caller ? { kind: "app", ...(callerApp && caller.startsWith("app:") ? { app: callerApp } : {}) } : { kind: "trigger" }, `bot:me/${conversationId}` as BotAddress, resolveRules(conv));
+  const label = trigger?.label ?? (eventTag || (caller ? `Fired by ${caller}` : "Trigger"));
+  if (!dryRun && ruled.start === "never") {
+    // recorded, never run: the Work page says it did not run and why (a schedule's once per window)
+    if (!o.started) {
+      const at = scheduledFor ?? now;
+      const id = ownSchedule && trigger ? `${trigger.id}@${at}` : `app:${key ?? newId("fire")}`;
+      await recordDeclinedRun(kv, { id, botId: conversationId, source: ownSchedule ? "schedule" : "app", triggerId: trigger?.id ?? "", label, scheduledAt: at, ...(callerApp && caller?.startsWith("app:") ? { app: callerApp } : {}) }, now).catch(() => undefined);
+    }
+    return withAliases({ ...tagged, reason: "not_accepted" });
   }
-  if (!dryRun && !startsNow(ruled, byOwner)) return withAliases({ ...tagged, reason: "waits_for_owner" });
+  // what the rules say waits for the owner: kept on this device for their Start (the Work page), once per firing (a
+  // schedule's trigger and due time, an app's idempotency key), never on the portal
+  if (!dryRun && !o.started && !byOwner && ruled.start === "owner") {
+    if (ownSchedule && configured) {
+      const scheduledAt = scheduledFor ?? now;
+      await queueScheduledRun(kv, { botId: conversationId, source: "schedule", triggerId: configured.id, label: configured.label, scheduledAt, results: ruled.results }, now);
+      return withAliases({ ...tagged, reason: "queued", queued: true, queuedId: `${configured.id}@${Math.floor(scheduledAt)}` });
+    }
+    const id = `app:${key ?? newId("fire")}`;
+    await queueScheduledRun(kv, { id, botId: conversationId, source: "app", triggerId: trigger?.id ?? "", label, scheduledAt: now, results: ruled.results, ...(caller ? { caller } : {}), ...(callerApp && caller?.startsWith("app:") ? { app: callerApp } : {}) }, now, {
+      ...(trigger ? { triggerId: trigger.id } : {}), ...(eventTag ? { event: eventTag } : {}), ...(input.kind ? { kind: input.kind } : {}),
+      ...(input.payload !== undefined ? { payload: input.payload } : {}), ...(input.prompt !== undefined ? { prompt: input.prompt } : {}),
+    });
+    return withAliases({ ...tagged, reason: "waits_for_owner", queued: true, queuedId: id });
+  }
+  if (!dryRun && !startsNow(ruled, byOwner || !!o.started)) return withAliases({ ...tagged, reason: "waits_for_owner" });
+  // the host delivers a window again when it stopped before writing down that it ran: it runs once
+  if (!dryRun && hostFire && trigger && !(await claimScheduledWindow(kv, conversationId, trigger.id, scheduledFor!))) return duplicate();
   // what the run answers goes back to the caller only where the rules let results go: else the owner reads it in the Agent
   const withhold = !!caller && ruled.results !== "free";
   // This firing's id: it names the firing on the trigger's count, on its idempotency key and on the run's claim.
@@ -1059,9 +1166,93 @@ interface BotWorkInput {
   /** `rules`: the bot's new work rules (core/work.ts `WorkRules`), and `confirm` for a rule that lets remote mail run unattended. */
   rules?: unknown;
   confirm?: boolean;
+  /** `queue_start`, `queue_dismiss`: the waiting run (`queued` lists them). */
+  id?: string;
+  /** `schedules`: the device's offset from UTC (minutes east), kept for registering schedules with no window open. */
+  tzOffsetMinutes?: number;
+  /** `personal`, `personal_stop`: the claim (Team board's driver) a personal board's run belongs to. */
+  driver?: string;
 }
 
-const WORK_OPS = ["run", "start", "held", "post", "decline", "mail", "personal", "rules"] as const;
+const WORK_OPS = ["run", "start", "held", "post", "decline", "mail", "personal", "rules", "schedules", "queued", "queue_start", "queue_dismiss", "personal_stop"] as const;
+/** The device's offset from UTC as a view last said it (a worker's clock may be UTC). */
+const DEVICE_TZ_KEY = "device-tz";
+
+/** The bots on this device, read in full. */
+async function allBots(store: AgentStore): Promise<Conversation[]> {
+  const list = (await store.listConversations()).filter((s) => s.bot);
+  return (await Promise.all(list.map((s) => store.getConversation(s.id).catch(() => undefined)))).filter((c): c is Conversation => !!c?.bot);
+}
+
+/**
+ * Register every bot's schedule triggers with Mini's host scheduler (core/bot-schedules.ts): what is new or changed is set, what
+ * no bot asks for any more removed, the rest left alone. Safe to call any number of times.
+ */
+async function syncSchedules(ctx: WorkerCtx, store: AgentStore, tzOffsetMinutes?: number): Promise<Record<string, unknown>> {
+  const kv = store.kv;
+  if (typeof tzOffsetMinutes === "number" && Number.isInteger(tzOffsetMinutes) && Math.abs(tzOffsetMinutes) <= 840) await kv.set(DEVICE_TZ_KEY, tzOffsetMinutes);
+  const stored = await kv.get<number>(DEVICE_TZ_KEY);
+  const offset = typeof stored === "number" ? stored : -new Date().getTimezoneOffset();
+  const cap: ScheduleCap = (op, args) => ctx.cap("schedule", op, args);
+  const r = await syncBotSchedules(cap, await allBots(store), offset);
+  return { schedules: r.entries, set: r.set.length, removed: r.removed.length, kept: r.kept };
+}
+
+/** The same after a bot's triggers changed in the worker: a host without the scheduler (or a refused grant) only says so. */
+async function syncSchedulesAfter(ctx: WorkerCtx, store: AgentStore): Promise<void> {
+  await syncSchedules(ctx, store).catch((e) => ctx.log("bot schedules not registered with the host", errMessage(e)));
+}
+
+/**
+ * The owner's Start of a run that waited for them (core/schedule-queue.ts): taken off the list once, run through the gate again
+ * as that firing (a schedule's trigger, an app's firing with its words quoted, a heartbeat), its results rule applied. One the
+ * rules now never take does not run; one that could not start waits again.
+ */
+async function startQueued(ctx: WorkerCtx, store: AgentStore, botId: string, id: string): Promise<Record<string, unknown>> {
+  const kv = store.kv;
+  const taken = await takeScheduledRun(kv, botId, id);
+  if (!taken) return { started: false, reason: "gone", id };
+  const firing = await queuedFiring(kv, botId, id);
+  const again = () => queueScheduledRun(kv, { ...taken }, taken.queuedAt, firing).catch(() => undefined);
+  try {
+    if (taken.source === "heartbeat") {
+      const bot = await store.getConversation(botId);
+      if (!bot?.bot) return { started: false, reason: "not_found", id };
+      const d = workGate(taken.caller ? { kind: "app", ...(taken.app ? { app: taken.app } : {}) } : { kind: "trigger" }, `bot:me/${botId}` as BotAddress, resolveRules(bot));
+      if (!startsNow(d, true)) return { started: false, reason: "not_accepted", id };
+      const prompt = firing?.prompt ?? "";
+      const { turn } = await executeAsk(ctx, { prompt: taken.caller ? quotedAsk(prompt, taken.caller) : prompt, conversationId: botId, mustExist: true, triggerSource: `queued:${id}`.slice(0, 200) });
+      const withhold = !!taken.caller && d.results !== "free";
+      return { started: true, id, runId: turn.run.id, status: turn.run.status, ...(withhold ? { resultsHeld: true } : { text: turn.text }) };
+    }
+    const input: BotTriggerInput = { conversationId: botId, ...(taken.triggerId ? { triggerId: taken.triggerId } : {}), ...(firing ?? {}) } as BotTriggerInput;
+    const out = await fireBotTrigger(input, ctx, { started: taken });
+    // over its runs per hour, its circuit open: it waits again, for a later Start
+    if (!out.fired && (out.reason === "rate_limited" || out.reason === "circuit_open")) {
+      await again();
+      return { started: false, id, reason: out.reason };
+    }
+    return { started: out.fired, id, ...out };
+  } catch (e) {
+    await again();
+    throw e;
+  } finally {
+    if (!(await scheduledRuns(kv, botId).catch(() => [])).some((x) => x.id === id)) await dropQueuedFiring(kv, botId, id);
+  }
+}
+
+/** What waits for the owner's Start on this device, and what the rules declined lately, for every bot. */
+async function listQueued(store: AgentStore): Promise<Record<string, unknown>> {
+  const bots = await allBots(store);
+  const runs = (await Promise.all(bots.map((b) => scheduledRuns(store.kv, b.id)))).flat().sort((a, b) => a.scheduledAt - b.scheduledAt);
+  const declined = (await Promise.all(bots.map((b) => declinedRuns(store.kv, b.id)))).flat().sort((a, b) => a.at - b.at);
+  return { runs, declined };
+}
+
+/** The stop a personal board's driver sends its run when another driver took the task (Team board's claim was lost). */
+const personalStopKey = (botId: string, taskId: string, driver: string) => `personal-stop:${botId}:${taskId}:${driver}`.slice(0, 400);
+/** How often a personal board's run looks for its driver's stop. */
+const PERSONAL_STOP_POLL_MS = 1_000;
 /** The callers bot work answers: the person, the host, the Agent itself (its view, and the host's router acting as it). */
 const workCaller = (ctx: WorkerCtx, also: readonly string[] = []) => {
   const a = ctx.actor;
@@ -1141,11 +1332,33 @@ async function botWork(input: BotWorkInput, ctx: WorkerCtx): Promise<Record<stri
   if (!WORK_OPS.includes(op)) throw invalid(`op must be ${WORK_OPS.join(", ")}`);
   // A model's run never reaches this (it would start a bot on words it was handed), nor does another app, except Team board
   // for its own personal board's tasks.
-  if (!workCaller(ctx, op === "personal" ? ["dev.mini.teamboard"] : [])) throw Object.assign(new Error("Only the Agent and Mini start a bot's work."), { code: "forbidden" });
+  if (!workCaller(ctx, op === "personal" || op === "personal_stop" ? ["dev.mini.teamboard"] : [])) throw Object.assign(new Error("Only the Agent and Mini start a bot's work."), { code: "forbidden" });
   const platform = createWorkerPlatform(ctx);
   const store = new AgentStore(platform.store);
   if (op === "personal") return personalWork(input, ctx, store);
+  if (op === "personal_stop") {
+    const botId = trimmed(input?.botId, 200);
+    const taskId = trimmed(input?.taskId, 200);
+    const driver = trimmed(input?.driver, 64);
+    if (!botId || !taskId || !driver) throw invalid("botId, taskId and driver are required");
+    await platform.store.set(personalStopKey(botId, taskId, driver), { at: Date.now() });
+    return { stopped: true, botId, taskId };
+  }
   if (op === "rules") return setWorkRules(input, ctx, store);
+  if (op === "schedules") return syncSchedules(ctx, store, input?.tzOffsetMinutes);
+  if (op === "queued") return listQueued(store);
+  if (op === "queue_start" || op === "queue_dismiss") {
+    const id = trimmed(input?.id, 300);
+    if (!id) throw invalid("id is required (queued lists the runs that wait)");
+    // the waiting run's bot: named, or found by its id
+    let botId = trimmed(input?.botId, 200);
+    if (!botId) botId = ((await listQueued(store)).runs as ScheduledRun[]).find((r) => r.id === id)?.botId;
+    if (!botId) return { started: false, dismissed: false, reason: "gone", id };
+    if (op === "queue_start") return startQueued(ctx, store, botId, id);
+    const taken = await takeScheduledRun(platform.store, botId, id);
+    if (taken) await dropQueuedFiring(platform.store, botId, id);
+    return { dismissed: !!taken, id };
+  }
   const org = ctx.context?.org;
   if (!org) throw invalid("A bot's team work runs in a team workspace.");
   const call = workerPortal(ctx);
@@ -1272,12 +1485,32 @@ async function personalWork(input: BotWorkInput, ctx: WorkerCtx, store: AgentSto
   const timeUp = new AbortController();
   let outOfTime = false;
   const timer = budget !== undefined ? setTimeout(() => { outOfTime = true; timeUp.abort(); }, budget) : undefined;
+  // the driver's stop: another driver took the task over (Team board lost its claim), so this run ends at once, not at its time
+  const driver = trimmed(input?.driver, 64);
+  const stopKey = driver ? personalStopKey(botId, id, driver) : undefined;
+  let lost = false;
+  let watching = !!stopKey;
+  let watch: ReturnType<typeof setTimeout> | undefined;
+  const kv = store.kv;
+  if (stopKey) {
+    await kv.delete?.(stopKey)?.catch(() => undefined);
+    const look = async () => {
+      if (!watching) return;
+      if (await kv.get(stopKey).catch(() => undefined)) { lost = true; timeUp.abort(); return; }
+      if (watching) watch = setTimeout(() => void look(), PERSONAL_STOP_POLL_MS);
+    };
+    watch = setTimeout(() => void look(), PERSONAL_STOP_POLL_MS);
+  }
   let r: Awaited<ReturnType<typeof headlessBotRun>>;
   try {
     r = await headlessBotRun(ctx, bot, chat, taskPrompt(task, address, { personal: { ownerWrote } }), { triggerSource: `task:${id}` }, {}, timeUp.signal);
   } finally {
+    watching = false;
     if (timer !== undefined) clearTimeout(timer);
+    if (watch !== undefined) clearTimeout(watch);
+    if (stopKey && lost) await kv.delete?.(stopKey)?.catch(() => undefined);
   }
+  if (lost) return { taskId: id, state: "failed", lost: true, text: "", runId: r.runId, error: "Another device took this task over, so this run was stopped.", botTitle: bot.title, results: gate.results };
   if (outOfTime) return { taskId: id, state: "failed", text: r.text, runId: r.runId, error: "The run took longer than its time and was stopped.", botTitle: bot.title, results: gate.results };
   const state = r.needsOwner ? "waiting_owner" : r.status === "done" ? "done" : "failed";
   // `results: ask`: the report goes to whoever wrote the task (an app reads the board): Team board holds it for the owner's yes
@@ -1385,6 +1618,8 @@ export default {
         ctx.log("bot saved; its list entry is pending", id, errMessage(e));
       },
     }).saveConversation(conversation);
+    // a bot made with schedules: they are host schedules from now on (they fire with no window open)
+    if (conversation.botTriggers?.some((t) => t.kind === "schedule")) await syncSchedulesAfter(ctx, new AgentStore(platform.store));
     return { conversationId: conversation.id, title, bot: true, conversation: { id: conversation.id, title, bot: true }, ...(indexPending ? { indexPending: true } : {}) };
   },
 
@@ -1823,6 +2058,8 @@ export default {
         await syncLegacyBotState(kv, botId, next);
       }, true).then(() => seeded.push(botId), () => undefined);
     }
+    // the imported bots' schedules are host schedules from now on (they fire with no window open)
+    if (result.conversations.some((c) => c.botTriggers?.some((t) => t.kind === "schedule"))) await syncSchedulesAfter(ctx, store);
     return { ok: true, dryRun: false, plan: result.plan, warnings: result.warnings, starterStateKeys, imported: result.conversations.length, seeded };
   },
 
@@ -1842,18 +2079,21 @@ export default {
     return { conversationId: r.conversation.id, title: r.conversation.title, forkOf: r.forkOf, items: r.conversation.items.length };
   },
 
-  async "agent.ask.v1"(input: AskInput, ctx: WorkerCtx) {
-    const { turn: r, timedOut, handoffs, healthWarning } = await executeAsk(ctx, input);
+  async "agent.ask.v1"(input: AskInput, ctx: WorkerCtx): Promise<AskOutput> {
+    const gate = await askGate(input, ctx);
+    // waits for the owner's Start: nothing ran (no run id), and it is on the Work page
+    if ("answer" in gate) return { ...gate.answer, runId: "", steps: 0 };
+    const { turn: r, timedOut, handoffs, healthWarning } = await executeAsk(ctx, gate.run);
     if (r.run.status === "error") {
       throw Object.assign(new Error(r.run.error ?? "The agent run failed."), { code: "upstream_error", detail: { runId: r.run.id } });
     }
     return {
-      text: r.text,
+      ...(gate.withhold ? { text: "", resultsHeld: true as const } : { text: r.text }),
       runId: r.run.id,
       conversationId: r.conversation.id,
       status: r.run.status,
       steps: r.run.steps.filter((x) => x.kind === "tool").length,
-      ...(input.dryRun === true ? { dryRun: true } : {}),
+      ...(input.dryRun === true ? { dryRun: true as const } : {}),
       ...(handoffs.length ? { handoffs } : {}),
       ...(healthWarning ? { healthWarning } : {}),
       ...(timedOut ? { note: "The run was paused longer than a headless run can wait, so it was stopped." } : {}),

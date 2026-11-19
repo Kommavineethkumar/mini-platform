@@ -211,8 +211,9 @@ function TaskActions({ c, t, held }: { c: Controller; t: WorkTask; held?: string
 
 /** The Work page: each bot's tasks, oldest first, and what waits for me. */
 /**
- * Scheduled runs that wait for the owner's Start (a bot whose rules ask before a schedule runs), kept on this device: Start runs
- * the schedule's prompt now, Dismiss drops it. Shown in any workspace, team or personal.
+ * Runs that wait for the owner's Start, kept on this device: a bot's schedule whose rules ask first (Mini's host fired it, window
+ * or not), or a trigger an app or an agent fired that the rules say waits. Start runs it now through the bot's gate as that
+ * firing (its results rule applies); Dismiss drops it. Shown in any workspace, team or personal.
  */
 export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) {
   const [runs, setRuns] = useState<ScheduledRun[]>([]);
@@ -232,6 +233,7 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) 
           <li key={`${r.botId}:${r.id}`}>
             <span class="ag-mail-from">{c.state.convs.find((x) => x.id === r.botId)?.title ?? "A bot"}</span>
             <span class="ag-mail-subject">{r.label}</span>
+            {r.source === "app" || r.source === "heartbeat" ? <span class="muted">{r.app ? `from ${r.app}` : "from an agent"}{r.results === "ask" ? " · its answer stays with you" : ""}</span> : null}
             <span class="muted">due {ago(r.scheduledAt)}</span>
             <Button size="sm" kind="primary" disabled={busy === r.id} onClick={() => void act(r, true)}>Start</Button>
             <Button size="sm" kind="ghost" disabled={busy === r.id} onClick={() => void act(r, false)}>Dismiss</Button>

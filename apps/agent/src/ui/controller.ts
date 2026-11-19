@@ -1,6 +1,6 @@
 import { Scheduler, nextRun, parseScheduleCommand } from "../core/scheduler";
-import { startControllerScheduler } from "./controllerSchedules";
-import { queueScheduledRun, scheduledRuns, takeScheduledRun, type ScheduledRun } from "../core/schedule-queue";
+import { registerBotSchedules, startControllerScheduler } from "./controllerSchedules";
+import { scheduledRuns, type ScheduledRun } from "../core/schedule-queue";
 import { expandSlashTemplate } from "../core/skills";
 import { loadFileCommands } from "../core/file-commands";
 import { netSnapshotDiffs } from "../core/snapshots";
@@ -2603,7 +2603,12 @@ export class Controller {
       await this.store.deleteSchedule(id);
       if (schedule.bot) await this.store.modifyConversation(schedule.chatId, chat => { chat.botTriggers = chat.botTriggers?.filter(t => t.id !== id); });
     }
-    else await this.store.saveSchedule({ ...schedule, enabled, nextRunAt: enabled ? nextRun(schedule.expression, Date.now(), schedule.timeZone) : schedule.nextRunAt });
+    else {
+      await this.store.saveSchedule({ ...schedule, enabled, nextRunAt: enabled ? nextRun(schedule.expression, Date.now(), schedule.timeZone) : schedule.nextRunAt });
+      // a bot's schedule is its trigger: Pause and Resume switch the trigger, which the host follows
+      if (schedule.bot) await this.store.modifyConversation(schedule.chatId, chat => { chat.botTriggers = chat.botTriggers?.map(t => (t.id === id ? { ...t, enabled } : t)); });
+    }
+    if (schedule.bot) await registerBotSchedules(this.mini);
     await this.refreshSchedules();
     await this.scheduler?.tick();
     this.announce();
@@ -2754,32 +2759,24 @@ export class Controller {
   }
 
   /**
-   * The owner starts a scheduled run that waited for them: the schedule's prompt runs now, as their own. False when it no longer
-   * waits (another view took it) or the schedule is gone.
+   * The owner starts a run that waited for them (a schedule, an app's firing, a heartbeat): the worker takes it off the list once
+   * and runs it through the bot's work gate again as that firing, its results rule applied (`agent.bot.work.v1 {op:
+   * "queue_start"}`). False when it no longer waits (another view took it), the bot or trigger is gone, or the rules now never
+   * take it; one that could not start (over its runs per hour) waits again.
    */
   async startScheduledRun(botId: string, id: string): Promise<boolean> {
-    const r = await takeScheduledRun(this.store.kv, botId, id);
-    if (!r) return false;
-    const chat = await this.store.getConversation(botId);
-    const trigger = chat?.botTriggers?.find((t) => t.id === r.triggerId);
-    if (!chat?.bot || !trigger) return false;
-    const stored = (await this.store.listSchedules()).find((x) => x.id === r.triggerId);
-    const options: RunOptions = this.runOptions(botId);
-    options.cause = { kind: "schedule", ref: r.triggerId, text: stored?.expression ?? trigger.scheduleHint ?? trigger.label };
-    try {
-      await runTurn(this.platform, { text: stored?.prompt ?? trigger.prompt ?? "Do your scheduled check-in.", conversationId: botId, mustExist: true, options });
-    } catch (e) {
-      // it did not run: it waits again (the same trigger and time, so never twice)
-      await queueScheduledRun(this.store.kv, { botId, triggerId: r.triggerId, label: r.label, scheduledAt: r.scheduledAt }).catch(() => undefined);
-      throw e;
-    }
+    const r = await this.mini.invoke("agent.bot.work.v1", { op: "queue_start", botId, id });
+    if (r.status !== "ok") throw new Error(r.status === "denied" ? r.error.message : "Starting it waits for your OK in Requests.");
+    const out = (r as { output?: { started?: boolean; reason?: string } }).output;
+    if (!out?.started && out?.reason === "rate_limited") this.note("The bot is over its runs per hour: it waits for a later Start.");
     if (this.state.conv?.id === botId) await this.open(botId);
-    return true;
+    return !!out?.started;
   }
 
-  /** The owner drops a scheduled run that waited for them: it never runs. */
+  /** The owner drops a run that waited for them: it never runs. */
   async dismissScheduledRun(botId: string, id: string): Promise<boolean> {
-    return !!(await takeScheduledRun(this.store.kv, botId, id));
+    const r = await this.mini.invoke("agent.bot.work.v1", { op: "queue_dismiss", botId, id });
+    return r.status === "ok" && !!(r as { output?: { dismissed?: boolean } }).output?.dismissed;
   }
 
   /** "May assign work": a lead bot, which may split a task it is given among its owner's other bots that take work. */

@@ -32,7 +32,7 @@ describe("schedule runner", () => {
     let schedules: ChatSchedule[] = [{ id: "s", chatId: "c", bot: false, enabled: true, expression: "every 1m", prompt: "hello", nextRunAt: Date.now() - 86400000 }];
     let release: (() => void) | undefined;
     const run = vi.fn(() => new Promise<void>(resolve => { release = resolve; }));
-    const runner = new Scheduler({ list: async () => schedules, save: async s => { schedules = [s]; }, busy: () => false, recipesAvailable: async () => false, run, error: e => { throw e; } });
+    const runner = new Scheduler({ list: async () => schedules, save: async s => { schedules = [s]; }, busy: () => false, run, error: e => { throw e; } });
     runner.start(); await vi.advanceTimersByTimeAsync(1);
     expect(run).toHaveBeenCalledTimes(1);
     expect(schedules[0].nextRunAt).toBe(local(2026, 11, 17, 0, 1));
@@ -43,15 +43,16 @@ describe("schedule runner", () => {
     runner.stop(); release?.(); await vi.advanceTimersByTimeAsync(120000);
     expect(run).toHaveBeenCalledTimes(2);
   });
-  it("defers bots to Recipes and still fires ordinary chats", async () => {
+  it("never fires a bot's schedule from the view (the host owns it) and still fires ordinary chats", async () => {
     vi.useFakeTimers(); vi.setSystemTime(local(2026, 11, 17));
     const base = { enabled: true, expression: "every 1m", prompt: "hello", nextRunAt: Date.now() };
     let schedules: ChatSchedule[] = [{ ...base, id: "bot", chatId: "b", bot: true }, { ...base, id: "chat", chatId: "c", bot: false }];
     const run = vi.fn(async (_schedule: ChatSchedule) => undefined);
-    const runner = new Scheduler({ list: async () => schedules, save: async s => { schedules = schedules.map(p => p.id === s.id ? s : p); }, busy: () => false, recipesAvailable: async () => true, run, error: e => { throw e; } });
-    runner.start(); await vi.advanceTimersByTimeAsync(1); runner.stop();
-    expect(run).toHaveBeenCalledTimes(1); expect(run.mock.calls[0][0]).toMatchObject({ id: "chat" });
-    expect(schedules[0].lastStatus).toBe("deferred");
+    const runner = new Scheduler({ list: async () => schedules, save: async s => { schedules = schedules.map(p => p.id === s.id ? s : p); }, busy: () => false, run, error: e => { throw e; } });
+    runner.start(); await vi.advanceTimersByTimeAsync(120_000); runner.stop();
+    expect(run.mock.calls.map(([s]) => s.id)).toEqual(["chat", "chat", "chat"]);
+    expect(schedules[0]).toMatchObject({ id: "bot", nextRunAt: base.nextRunAt });
+    expect(schedules[0].lastStatus).toBeUndefined();
   });
 });
 

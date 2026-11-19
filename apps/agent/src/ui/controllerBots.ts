@@ -15,6 +15,8 @@ import { type AgentStore, K, convSummary, titleFrom } from "../core/store";
 import type { BotHandoffRule, BotTrigger, Conversation, DeadLetterEntry, KvStore, Recipe, Run, RunOptions } from "../core/types";
 import { DEFAULT_CHECKIN_PROMPT, LOCK_QUIET_MS, MAX_SHOWN_RECONCILE, botExtras, lockAt, routinesFor, scheduleSuggestion, scheduleArgsFromHint, type BotConfig, type BotExtrasInput, type BotStatus } from "./bot";
 import { toast } from "./common";
+import { registerBotSchedules } from "./controllerSchedules";
+import { zoneOffsetMinutes as zoneOffset } from "../core/bot-schedules";
 import type { RoutinesState, SavedRecipe, UiState } from "./uiState";
 
 /** The person's words a release may need (see `AgentStore.recoverBotLock`). */
@@ -50,17 +52,7 @@ export interface BotHost {
 }
 
 /** Minutes a time zone is ahead of UTC right now. The device's own offset when the zone cannot be read. */
-function zoneOffsetMinutes(timeZone: string, at = Date.now()): number {
-  try {
-    const parts = new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" }).formatToParts(at);
-    const n = (t: string) => Number(parts.find((x) => x.type === t)?.value);
-    const local = Date.UTC(n("year"), n("month") - 1, n("day"), n("hour"), n("minute"), n("second"));
-    const off = Math.round((local - Math.floor(at / 1000) * 1000) / 60000);
-    return Number.isFinite(off) ? off : -new Date(at).getTimezoneOffset();
-  } catch {
-    return -new Date(at).getTimezoneOffset();
-  }
-}
+const zoneOffsetMinutes = (timeZone: string, at = Date.now()): number => zoneOffset(timeZone, at);
 
 export class BotActions {
   private lockRecheck: ReturnType<typeof setTimeout> | undefined;
@@ -137,6 +129,9 @@ export class BotActions {
       const expression = scheduleExpression(args);
       await this.h.store.saveSchedule({ ...previous, id: trigger.id, chatId: convId, bot: true, expression, prompt: trigger.prompt ?? DEFAULT_CHECKIN_PROMPT, enabled: trigger.enabled, timeZone: trigger.timeZone, nextRunAt: previous?.nextRunAt ?? nextRun(expression, Date.now(), trigger.timeZone) });
     }
+    // the host fires them from now on, with no window open (the rows above only show them)
+    const registered = await registerBotSchedules(this.h.mini);
+    if (!registered.ok && registered.error && triggers.some(t => t.kind === "schedule")) this.h.set({ error: `The schedule is saved but Mini's host did not take it: ${registered.error}` });
     await this.h.schedulesChanged?.();
     this.h.announce();
   }
@@ -372,7 +367,7 @@ export class BotActions {
         const expression = scheduleExpression(args);
         await h.store.saveSchedule({ id: trigger.id, chatId: convId, bot: true, expression, prompt: text, enabled: true, timeZone: tz, nextRunAt: nextRun(expression, Date.now(), tz) });
         await h.schedulesChanged?.();
-        notice = `Schedule on: ${when}. Runs while Agent is open.`;
+        notice = `Schedule on: ${when}. Mini runs it on time, with or without this window, and catches up once on a run it missed.`;
       } catch (e) {
         error = errMessage(e);
       }

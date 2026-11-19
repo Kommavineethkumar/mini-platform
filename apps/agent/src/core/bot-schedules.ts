@@ -1,0 +1,164 @@
+// A bot's schedules are host schedules the Agent owns (docs/design/company-and-federation.md § 2, "Schedules on the person's
+// host"). Mini's host keeps them (the `schedule` capability, its own store), fires `agent.bot.trigger.v1` at each due window as
+// the Agent with no window open, writes each window down before it runs, makes up what was missed while Mini was closed or
+// background work was paused as the trigger's policy says, and survives restarts. The Agent only says which there are:
+// `syncBotSchedules` reconciles every bot's schedule triggers with the host's entries, and is safe to run any number of times
+// (an unchanged entry is not written, one whose bot or trigger is gone is removed). Nothing of it reaches the portal.
+import { hostScheduleOf } from "./bot-engine";
+import type { BotTrigger, Conversation } from "./types";
+
+export const TRIGGER_ACTION = "agent.bot.trigger.v1";
+/** Every host entry of a bot schedule has an id with this prefix (the Agent's other schedules, if any, are left alone). */
+export const BOT_SCHEDULE_PREFIX = "bt.";
+export const DEFAULT_MISSED_CAP = 10;
+
+/** FNV-1a over UTF-16 units with a seed: stable across runtimes, no crypto needed. */
+function fnv(s: string, seed: number): string {
+  let h = seed >>> 0;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, "0");
+}
+
+/**
+ * The host entry's id for one bot's trigger: the same for the same (bot, trigger) on every device and run, short enough for the
+ * host (64 characters), and different for two bots that use the same trigger id (a pack's `daily-scan`).
+ */
+export const botScheduleId = (botId: string, triggerId: string): string => {
+  const k = `${botId}\n${triggerId}`;
+  return `${BOT_SCHEDULE_PREFIX}${fnv(k, 0x811c9dc5)}${fnv(k, 0x2166136a)}`;
+};
+
+/** Minutes a time zone is ahead of UTC at `at`. `fallback` when the zone cannot be read. */
+export function zoneOffsetMinutes(timeZone: string, at = Date.now(), fallback = -new Date(at).getTimezoneOffset()): number {
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" }).formatToParts(at);
+    const n = (t: string) => Number(parts.find((x) => x.type === t)?.value);
+    const local = Date.UTC(n("year"), n("month") - 1, n("day"), n("hour"), n("minute"), n("second"));
+    const off = Math.round((local - Math.floor(at / 1000) * 1000) / 60000);
+    return Number.isFinite(off) ? off : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+/** What the host does with firings missed while Mini was closed or background work was paused (default: the newest, once). */
+export function missedOf(t: Pick<BotTrigger, "missedPolicy" | "missedCap">): { missed: "skip" | "once" | "each"; missedCap?: number } {
+  switch (t.missedPolicy) {
+    case "skip":
+      return { missed: "skip" };
+    case "each":
+      return { missed: "each", missedCap: Math.max(1, Math.min(100, Math.floor(t.missedCap ?? DEFAULT_MISSED_CAP))) };
+    default:
+      return { missed: "once" };
+  }
+}
+
+/** One host entry as the Agent wants it (the `schedule` capability's `set` arguments). */
+export interface HostScheduleArgs {
+  id: string;
+  action: typeof TRIGGER_ACTION;
+  input: { conversationId: string; triggerId: string };
+  label: string;
+  enabled: boolean;
+  tzOffsetMinutes: number;
+  missed: "skip" | "once" | "each";
+  missedCap?: number;
+  every?: number;
+  cron?: string;
+}
+
+/**
+ * The host entries every bot's schedule triggers ask for. A trigger whose words are not a schedule the host can keep is left
+ * out (Bot Studio shows it has no next run). Times are read in the trigger's zone, else the device's offset.
+ */
+export function desiredSchedules(bots: readonly Conversation[], deviceOffset: number, now = Date.now()): HostScheduleArgs[] {
+  const out: HostScheduleArgs[] = [];
+  for (const bot of bots) {
+    if (!bot.bot) continue;
+    for (const t of bot.botTriggers ?? []) {
+      if (t.kind !== "schedule") continue;
+      const when = hostScheduleOf(t.scheduleHint ?? t.label);
+      if (!when) continue;
+      out.push({
+        id: botScheduleId(bot.id, t.id),
+        action: TRIGGER_ACTION,
+        input: { conversationId: bot.id, triggerId: t.id },
+        label: `${bot.title} · ${t.label}`.slice(0, 120),
+        enabled: t.enabled && !bot.archived,
+        tzOffsetMinutes: Math.max(-840, Math.min(840, t.timeZone ? zoneOffsetMinutes(t.timeZone, now, deviceOffset) : deviceOffset)),
+        ...missedOf(t),
+        ...when,
+      });
+    }
+  }
+  return out;
+}
+
+/** A host entry as `schedule/list` gives it (the parts compared here). */
+export interface HostEntry {
+  id: string;
+  action?: string;
+  input?: { conversationId?: string; triggerId?: string };
+  label?: string;
+  enabled?: boolean;
+  tzOffsetMinutes?: number;
+  missed?: string;
+  missedCap?: number;
+  spec?: { kind?: string; minutes?: number; expr?: string };
+  nextAt?: number | null;
+  queued?: number[];
+  lastAt?: number | null;
+  lastStatus?: string | null;
+}
+
+const normalCron = (expr: string) => expr.trim().split(/\s+/).join(" ");
+
+/** Whether the host's entry already says what `want` says (so nothing is written). */
+export function sameSchedule(have: HostEntry, want: HostScheduleArgs): boolean {
+  const spec = want.every !== undefined ? have.spec?.kind === "every" && have.spec.minutes === want.every : have.spec?.kind === "cron" && normalCron(have.spec.expr ?? "") === normalCron(want.cron ?? "");
+  return spec
+    && have.action === want.action
+    && have.input?.conversationId === want.input.conversationId
+    && have.input?.triggerId === want.input.triggerId
+    && (have.label ?? "") === want.label
+    && !!have.enabled === want.enabled
+    && (have.tzOffsetMinutes ?? 0) === want.tzOffsetMinutes
+    && have.missed === want.missed
+    && (want.missed !== "each" || have.missedCap === want.missedCap);
+}
+
+export type ScheduleCap = (op: "list" | "set" | "remove", args: Record<string, unknown>) => Promise<unknown>;
+
+export interface SyncResult { set: string[]; removed: string[]; kept: number; entries: HostEntry[] }
+
+/**
+ * Make the host's bot schedules match the bots' triggers: set what is new or changed, remove what no bot asks for any more,
+ * leave the rest untouched (the host keeps an unchanged entry's next run and what it has queued either way). Idempotent: a
+ * second run with nothing changed writes nothing.
+ */
+export async function syncBotSchedules(cap: ScheduleCap, bots: readonly Conversation[], deviceOffset: number, now = Date.now()): Promise<SyncResult> {
+  const listed = (await cap("list", {})) as { schedules?: HostEntry[] } | undefined;
+  const have = new Map((listed?.schedules ?? []).filter((e) => typeof e?.id === "string" && e.id.startsWith(BOT_SCHEDULE_PREFIX)).map((e) => [e.id, e]));
+  const want = desiredSchedules(bots, deviceOffset, now);
+  const out: SyncResult = { set: [], removed: [], kept: 0, entries: [] };
+  for (const w of want) {
+    const cur = have.get(w.id);
+    have.delete(w.id);
+    if (cur && sameSchedule(cur, w)) {
+      out.kept++;
+      out.entries.push(cur);
+      continue;
+    }
+    const r = (await cap("set", { ...w })) as { schedule?: HostEntry } | undefined;
+    out.set.push(w.id);
+    if (r?.schedule) out.entries.push(r.schedule);
+  }
+  for (const id of have.keys()) {
+    await cap("remove", { id });
+    out.removed.push(id);
+  }
+  return out;
+}
