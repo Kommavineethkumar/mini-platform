@@ -838,17 +838,26 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
     const seen = await checkTriggerIdempotency(kv, conversationId, key, now);
     if (seen.duplicate) return duplicate(seen.result);
   }
-  const selected = selectTrigger(conv, input);
+  // Who asked, as the host verified it (never the input): the person; the Agent itself firing one of the bot's schedules as
+  // configured (its own scheduler, no words of its own); or anyone else, an app (its row, or its own rule) or an agent.
+  const actor = ctx.actor as { kind?: string; appId?: string } | undefined;
+  const byOwner = actor?.kind === "user";
+  const configured = (conv.botTriggers ?? []).find((t) => t.id === input.triggerId);
+  const ownSchedule = actor?.kind === "app" && actor.appId === AGENT_APP_ID && configured?.kind === "schedule" && input.prompt === undefined;
+  const caller = byOwner || ownSchedule ? undefined : actor?.kind === "app" && actor.appId ? `app:${actor.appId}` : actor?.kind ?? "unknown";
+  const selected = selectTrigger(conv, input, caller ? { quoteFrom: caller } : {});
   if (!selected.ok) return withAliases({ ...base, reason: selected.reason, ...(input.triggerId ? { triggerId: input.triggerId } : {}) });
   const trigger = selected.trigger;
   const tagged: BotTriggerOutput = { ...base, ...(trigger ? { triggerId: trigger.id } : {}) };
   const eventTag = typeof input.event === "string" ? input.event.trim() : "";
   const source = o.replayOf ? `replay:${o.replayOf}` : trigger ? `trigger:${trigger.id}` : eventTag ? `event:${eventTag}` : input.kind ?? "trigger";
   if (!dryRun && conv.botHealth?.circuitOpen) return withAliases({ ...tagged, reason: "circuit_open" });
-  // the owner's rule for schedules and triggers: never fired, or fired only when they fire it themselves
-  const ruled = workGate({ kind: "trigger" }, `bot:me/${conversationId}` as BotAddress, resolveRules(conv));
+  // the owner's rules: the schedule row for the owner and their own scheduler, the app's row (or its own rule) for anyone else
+  const ruled = workGate(caller ? { kind: "app", ...(actor?.kind === "app" && actor.appId ? { app: actor.appId } : {}) } : { kind: "trigger" }, `bot:me/${conversationId}` as BotAddress, resolveRules(conv));
   if (!dryRun && ruled.start === "never") return withAliases({ ...tagged, reason: "not_accepted" });
-  if (!dryRun && !startsNow(ruled, ctx.actor?.kind === "user")) return withAliases({ ...tagged, reason: "waits_for_owner" });
+  if (!dryRun && !startsNow(ruled, byOwner)) return withAliases({ ...tagged, reason: "waits_for_owner" });
+  // what the run answers goes back to the caller only where the rules let results go: else the owner reads it in the Agent
+  const withhold = !!caller && ruled.results !== "free";
   // This firing's id: it names the firing on the trigger's count, on its idempotency key and on the run's claim.
   const fireId = newId("fire");
   // The key is claimed before a run-limit token is spent: a duplicate never uses up the bot's runs per hour. The claim
@@ -965,12 +974,14 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
         error: error.slice(0, 2000), errorClass: errorClassOf(failure, run), failedAt: Date.now(), attempts: 1, ...(run ? { lastRunId: run.id } : {}),
       };
     }
-    const text = outcome?.turn.text;
+    // held results: the caller learns the run happened, not what it said (the owner reads it in the Agent)
+    const text = withhold ? undefined : outcome?.turn.text;
     const out = withAliases({
       ...tagged,
       fired: !!run,
       ...(run ? { runId: run.id, status: run.status } : {}),
       ...(text ? { text } : {}),
+      ...(withhold && run ? { resultsHeld: true } : {}),
       ...(failure || status === "error" ? { reason: "error" } : {}),
       ...(dead ? { deadLetterId: dead.id } : {}),
       ...(outcome?.handoffs.length ? { handoffs: outcome.handoffs } : {}),
@@ -995,7 +1006,8 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
   try {
     await executeAsk(
       ctx,
-      { prompt: selected.renderedPrompt, conversationId, mustExist: true, triggerSource: source, ...(dryRun ? { dryRun: true } : {}) },
+      // someone else's work runs held to Ask, whatever the bot's mode
+      { prompt: selected.renderedPrompt, conversationId, mustExist: true, triggerSource: source, ...(caller ? { mode: "ask" } : {}), ...(dryRun ? { dryRun: true } : {}) },
       {
         ...(payload.value ? { payload: payload.value } : {}),
         ...((trigger?.kind ?? input.kind) === "schedule" ? { cause: { kind: "schedule" as const, ref: trigger?.id, text: trigger?.label } } : {}),

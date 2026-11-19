@@ -1152,6 +1152,8 @@ export interface BotTriggerInput {
 }
 export interface BotTriggerOutput {
   fired: boolean;
+  /** The run's answer is not returned: the bot's rules hold results of this caller's work for its owner (who reads it in the Agent). */
+  resultsHeld?: boolean;
   triggered?: boolean;
   /** Why it did not fire: `duplicate`, `disabled`, `filtered`, `circuit_open`, `rate_limited`, `not_found`, `idempotency_full` (too many keyed firings held within the last 24 hours; try again later), `admission_revoked` (its key was recovered before the run started; nothing ran). */
   reason?: string;

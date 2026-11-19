@@ -168,8 +168,13 @@ export type WorkSource =
    * bots, so no colleague's work starts on its own.
    */
   | { kind: "task"; assignedBy: Address | SystemAddress | null; trust?: TaskTrust; parties?: unknown; sharedBots?: boolean }
-  /** A trigger fired on the owner's device (a schedule, an app's event, a webhook the owner set up). */
+  /** A schedule the Agent's own scheduler fired on the owner's device, as the owner configured it. */
   | { kind: "trigger" }
+  /**
+   * Work an app (or an agent) asked for: a trigger it fired, with words of its own perhaps. `app`: its id as the host verified
+   * it (`ctx.actor`), for the owner's per-app rule; none for an agent, whose name is its own say.
+   */
+  | { kind: "app"; app?: string }
   /**
    * A task on the owner's personal board, which only the owner's device holds: who wrote its title and notes (`me`, else
    * `app:<id>`, `agent` or `external:<name>` from Team board's actions) and who gave it to the bot. `ownerWrote` stands in for
@@ -231,6 +236,10 @@ export function partiesOf(source: WorkSource, bot: BotAddress): Party[] {
   switch (source.kind) {
     case "trigger":
       return [{ kind: "schedule" }];
+    case "app": {
+      const app = appIdOf(source.app);
+      return [app ? { kind: "app", app } : { kind: "app" }];
+    }
     case "personal":
       if (source.writers === undefined && source.ownerWrote !== undefined) return [{ kind: source.ownerWrote ? "own" : "unknown" }];
       return source.writers?.length ? [...source.writers, source.assignedVia].map(personalParty) : [{ kind: "unknown" }];
