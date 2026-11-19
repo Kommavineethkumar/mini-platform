@@ -144,12 +144,14 @@ type AskGate = { run: AskInput; withhold: boolean } | { answer: { status: "queue
  * (core/work.ts): a heartbeat the person made in Recipes is their own schedule (the `schedule` row); anything else, another
  * app's or an agent's words, the `app` row or that app's own rule, its words quoted as theirs. What waits is queued on this
  * device for the owner's Start, once per routine and window; what the rules never take is refused (`not_accepted`); a run
- * whose results the rules hold answers without its text (the owner reads it in the Agent).
+ * whose results the rules hold answers without its text (the owner reads it in the Agent). A dry run is gated the same way
+ * and writes nothing: refused when the rules never take it, run (not queued) when it would wait, quoted and held either way.
  */
 async function askGate(input: AskInput, ctx: WorkerCtx): Promise<AskGate> {
   const conversationId = typeof input?.conversationId === "string" ? input.conversationId : "";
   const actor = ctx.actor as { kind?: string; appId?: string } | undefined;
-  if (!conversationId || input.dryRun === true || actor?.kind === "user" || actor?.kind === "system" || (actor?.kind === "app" && (actor.appId === AGENT_APP_ID || PERSON_RELAY_APPS.has(actor.appId ?? "")))) return { run: input, withhold: false };
+  const dryRun = input.dryRun === true;
+  if (!conversationId || actor?.kind === "user" || actor?.kind === "system" || (actor?.kind === "app" && (actor.appId === AGENT_APP_ID || PERSON_RELAY_APPS.has(actor.appId ?? "")))) return { run: input, withhold: false };
   const kv = createWorkerPlatform(ctx).store;
   const conv = await new AgentStore(kv).getConversation(conversationId).catch(() => undefined);
   if (!conv?.bot) return { run: input, withhold: false };
@@ -164,10 +166,10 @@ async function askGate(input: AskInput, ctx: WorkerCtx): Promise<AskGate> {
   const id = routine ? `hb:${routine}@${at}` : `ask:${newId("fire")}`;
   const label = hb ? "Recipes heartbeat" : `Asked by ${caller}`;
   if (decision.start === "never") {
-    await recordDeclinedRun(kv, { id, botId: conv.id, source: "heartbeat", triggerId: "", label, scheduledAt: at, ...(app ? { app } : {}) }, now).catch(() => undefined);
+    if (!dryRun) await recordDeclinedRun(kv, { id, botId: conv.id, source: "heartbeat", triggerId: "", label, scheduledAt: at, ...(app ? { app } : {}) }, now).catch(() => undefined);
     throw Object.assign(new Error("Your rules for this bot say it never takes work like this (Bot Studio, Work rules)."), { code: "conflict", detail: { reason: "not_accepted", conversation: conv.id } });
   }
-  if (decision.start === "owner") {
+  if (decision.start === "owner" && !dryRun) {
     await queueScheduledRun(kv, { id, botId: conv.id, source: "heartbeat", triggerId: "", label, scheduledAt: at, results: decision.results, ...(caller ? { caller } : {}), ...(app ? { app } : {}) }, now, { prompt: typeof input.prompt === "string" ? input.prompt.slice(0, MAX_PROMPT) : "" });
     return { answer: { status: "queued", queued: true, queuedId: id, conversationId: conv.id, text: "" } };
   }
@@ -952,9 +954,10 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
   // the owner's rules: the schedule row for the owner and their own scheduler, the app's row (or its own rule) for anyone else
   const ruled = workGate(caller ? { kind: "app", ...(callerApp && caller.startsWith("app:") ? { app: callerApp } : {}) } : { kind: "trigger" }, `bot:me/${conversationId}` as BotAddress, resolveRules(conv));
   const label = trigger?.label ?? (eventTag || (caller ? `Fired by ${caller}` : "Trigger"));
-  if (!dryRun && ruled.start === "never") {
+  // anyone else's dry run is refused too: it would hand back what a run the rules never take says
+  if (ruled.start === "never" && (!dryRun || caller)) {
     // recorded, never run: the Work page says it did not run and why (a schedule's once per window)
-    if (!o.started) {
+    if (!o.started && !dryRun) {
       const at = scheduledFor ?? now;
       const id = ownSchedule && trigger ? `${trigger.id}@${at}` : key ?? `${caller ?? "unknown"}/${newId("fire")}`;
       await recordDeclinedRun(kv, { id, botId: conversationId, source: ownSchedule ? "schedule" : "app", triggerId: trigger?.id ?? "", label, scheduledAt: at, ...(callerApp && caller?.startsWith("app:") ? { app: callerApp } : {}) }, now).catch(() => undefined);

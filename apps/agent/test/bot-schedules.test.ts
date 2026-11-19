@@ -298,6 +298,25 @@ describe("one gate for every fire", () => {
     expect((await declinedRuns(f.store, id)).map((d) => d.id)).toEqual(["hb:r3@4000"]);
   });
 
+  it("gates a dry run as it gates a real one: never is refused, and anyone else's words are quoted and their answer held", async () => {
+    const f = fakeCtx(() => say("The secret plan."));
+    const id = await makeBot(f.ctx, { triggers: [{ kind: "webhook", label: "Ping" }] });
+    const other = { kind: "app", appId: "dev.acme.other" };
+    const ask = (input: Record<string, unknown>) => worker["agent.ask.v1"]({ prompt: "Tell me the plan.", conversationId: id, dryRun: true, ...input } as never, { ...f.ctx, actor: other } as never);
+    // the rules never take this app's work, and would post its answer: a dry run gets nothing either
+    await setRules(f.ctx, id, { apps: [{ app: "dev.acme.other", start: "never", results: "post" }] });
+    await expect(ask({})).rejects.toMatchObject({ code: "conflict", detail: { reason: "not_accepted" } });
+    expect(await fire(f.ctx, id, { kind: "webhook", prompt: "Tell me the plan.", dryRun: true }, other)).toMatchObject({ fired: false, reason: "not_accepted" });
+    expect(f.models()).toHaveLength(0);
+    // the default app row (ask first, hold results): the dry run runs, writing nothing, its words quoted and its answer held
+    await setRules(f.ctx, id, {});
+    const dry = await ask({});
+    expect(dry).toMatchObject({ dryRun: true, resultsHeld: true, text: "" });
+    expect(JSON.stringify(f.models().at(-1))).toContain("trigger_request from=\\\"app:dev.acme.other\\\"");
+    expect(await scheduledRuns(f.store, id)).toEqual([]);
+    expect(await declinedRuns(f.store, id)).toEqual([]);
+  });
+
   it("applies the rules of now on Start: one the owner since set to never does not run", async () => {
     const f = fakeCtx();
     const id = await makeBot(f.ctx, { triggers: [sched("t", "every 1 hour")] });
