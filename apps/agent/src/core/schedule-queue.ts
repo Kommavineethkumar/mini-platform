@@ -33,6 +33,8 @@ export interface ScheduledRun {
   caller?: string;
   /** The results rule when it was queued (`ask`: what it sends back to anyone but the owner waits for their yes). */
   results?: "free" | "ask";
+  /** A heartbeat's routine (Recipes), whose window it is. */
+  routine?: string;
 }
 
 /** What an app's or a heartbeat's firing asked, kept beside the list (one key each) so the list stays small. */
@@ -165,9 +167,13 @@ export async function claimWindowMark(kv: KvStore, markKey: string, at: number, 
   return claimed;
 }
 
-/** The mark of the schedule a waiting run's window belongs to (a bot's own schedule's), if it has one. */
-export function windowMarkOf(r: Pick<ScheduledRun, "botId" | "source" | "triggerId">): string | undefined {
-  return sourceOf(r) === "schedule" && r.triggerId ? scheduleMarkKey(r.botId, r.triggerId) : undefined;
+/** The last window of a Recipes heartbeat into a bot that this device started or queued (kept apart from trigger ids). */
+export const heartbeatMarkKey = (botId: string, routine: string) => `bot-hb-mark:${botId}:${routine}`.slice(0, 400);
+
+/** The mark of the schedule a waiting run's window belongs to (a bot's own schedule's, a heartbeat's routine), if it has one. */
+export function windowMarkOf(r: Pick<ScheduledRun, "botId" | "source" | "triggerId" | "routine">): string | undefined {
+  if (sourceOf(r) === "schedule" && r.triggerId) return scheduleMarkKey(r.botId, r.triggerId);
+  return sourceOf(r) === "heartbeat" && r.routine ? heartbeatMarkKey(r.botId, r.routine) : undefined;
 }
 
 /**

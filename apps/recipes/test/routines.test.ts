@@ -231,6 +231,21 @@ describe("heartbeat runs", () => {
     expect(c.caps.find((x) => x.capability === "schedule" && x.op === "set")!.args).toMatchObject({ catchUp: true, missed: "once" });
   });
 
+  it("sends the window the host fired it for, and records a window the Agent says already ran as skipped", async () => {
+    let answer: unknown = { text: "ok", status: "done" };
+    const { ctx, routine, invoked } = await hb(() => answer);
+    // the host's durable schedule names the window; it is what the Agent keys the run on, not the slot Recipes would work out
+    const at = 1_790_000_000_000;
+    await worker["recipes.routine.fire.v1"]({ routineId: routine.id, scheduledFor: at } as never, ctx);
+    expect(invoked.at(-1)!.input.heartbeat).toEqual({ routineId: routine.id, scheduledFor: at, by: "you" });
+    answer = { text: "", status: "duplicate", duplicate: true };
+    const again = await worker["recipes.routine.fire.v1"]({ routineId: routine.id, scheduledFor: at } as never, ctx);
+    expect(again).toMatchObject({ status: "skipped", summary: expect.stringContaining("already ran") });
+    // another app cannot name a window
+    await worker["recipes.routine.fire.v1"]({ routineId: routine.id, scheduledFor: at } as never, { ...ctx, actor: { kind: "app", appId: "dev.acme.other" } } as never);
+    expect(invoked.at(-1)!.input.heartbeat.scheduledFor).not.toBe(at);
+  });
+
   it("a run that stopped early is partial", async () => {
     const { ctx, routine } = await hb(() => ({ text: "Got partway.", status: "stopped" }));
     expect((await worker["recipes.routine.fire.v1"]({ routineId: routine.id }, ctx)).status).toBe("partial");

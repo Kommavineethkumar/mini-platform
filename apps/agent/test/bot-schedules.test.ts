@@ -340,6 +340,25 @@ describe("one gate for every fire", () => {
     }
   });
 
+  it("runs each window of a Recipes heartbeat once, however often it is delivered, waiting or not", async () => {
+    const f = fakeCtx(() => say("Beat."));
+    const id = await makeBot(f.ctx);
+    const beat = (routineId: string, at: number, by = "you") => worker["agent.ask.v1"]({ prompt: "Check in.", conversationId: id, mustExist: true, heartbeat: { routineId, scheduledFor: at, by } } as never, { ...f.ctx, actor: RECIPES } as never) as Promise<any>;
+    const [w1, w2] = [hoursAgo(2), hoursAgo(1)];
+    // the person's heartbeat runs now: its window delivered again (Mini stopped before Recipes wrote down that it ran) does not
+    expect(await beat("r1", w1)).toMatchObject({ text: "Beat." });
+    expect(await beat("r1", w1)).toMatchObject({ duplicate: true, text: "" });
+    expect(await beat("r1", w2)).toMatchObject({ text: "Beat." });
+    expect(f.models()).toHaveLength(2);
+    // an agent's heartbeat waits: delivered again it is the one item, and nothing once the owner started it
+    const queued = await beat("r2", w1, "agent");
+    expect(await beat("r2", w1, "agent")).toMatchObject({ status: "queued", queuedId: queued.queuedId });
+    expect(await work(f.ctx, { op: "queue_start", id: queued.queuedId })).toMatchObject({ started: true });
+    expect(await beat("r2", w1, "agent")).toMatchObject({ duplicate: true });
+    expect(await scheduledRuns(f.store, id)).toEqual([]);
+    expect(f.models()).toHaveLength(3);
+  });
+
   it("applies the rules of now on Start: one the owner since set to never does not run", async () => {
     const f = fakeCtx();
     const id = await makeBot(f.ctx, { triggers: [sched("t", "every 1 hour")] });

@@ -174,8 +174,10 @@ async function fireHeartbeat(ctx: WorkerCtx, routine: Routine, id: string, start
   const done = (status: RunRecord["status"], summary: string, extra: Partial<RunRecord> = {}): RunRecord => ({ ...base, durationMs: Date.now() - started, status, summary, ...extra });
   try {
     const heartbeat = { routineId: id, ...(slot !== undefined ? { scheduledFor: slot } : {}), by: routine.createdBy === "agent" ? "agent" : "you" };
-    const r = (await ctx.invoke("agent.ask.v1", { prompt: hb.prompt, conversationId: hb.conversationId, mustExist: true, mode: routine.mode ?? "ask", heartbeat })) as unknown as { text?: string; status?: string; resultsHeld?: boolean };
+    const r = (await ctx.invoke("agent.ask.v1", { prompt: hb.prompt, conversationId: hb.conversationId, mustExist: true, mode: routine.mode ?? "ask", heartbeat })) as unknown as { text?: string; status?: string; resultsHeld?: boolean; duplicate?: boolean };
     if (r?.status === "queued") return { rec: done("skipped", "It waits for your Start in Agent's Work page (the bot's rules ask first).") };
+    // the host delivered this window again (Mini stopped before it wrote down that it ran): the bot ran it, or it waits, once
+    if (r?.duplicate || r?.status === "duplicate") return { rec: done("skipped", "This window already ran, so it did not run again.") };
     const text = (r?.text ?? "").slice(0, 20_000);
     if (r?.resultsHeld) return { rec: done("ok", "Ran. The bot's rules keep its answer for you in Agent.") };
     const line = text.replace(/\s+/g, " ").trim().slice(0, 160);
@@ -347,8 +349,11 @@ async function routineBot(ctx: WorkerCtx, routine: Routine, rec: RunRecord, mode
   return { ...rec, steps, status: rec.status === "ok" ? "partial" : rec.status, summary: `${rec.summary}; ${why}` };
 }
 
-/** Fire a routine: run it, keep the record, tell the person. A scheduled run that failed throws after that, so the host counts it. */
-async function fireRoutine(ctx: WorkerCtx, id: string, manualAsked: boolean, eventContext?: string, deferredRetry = false): Promise<RunRecord> {
+/**
+ * Fire a routine: run it, keep the record, tell the person. A scheduled run that failed throws after that, so the host counts it.
+ * `window`: the window the host's durable schedule fired it for (`input.scheduledFor`), the firing's slot.
+ */
+async function fireRoutine(ctx: WorkerCtx, id: string, manualAsked: boolean, eventContext?: string, deferredRetry = false, window?: number): Promise<RunRecord> {
   const routine = await kv.get<Routine>(ctx, KEY.routine + id);
   const skip = (summary: string): RunRecord => ({ id: newId("run"), recipeId: routine?.recipeId ?? "", routineId: id, at: Date.now(), durationMs: 0, via: "schedule", status: "skipped", summary, steps: [] });
   if (!routine) {
@@ -378,7 +383,7 @@ async function fireRoutine(ctx: WorkerCtx, id: string, manualAsked: boolean, eve
       slot = pending.slot;
     } else {
       if (pending) await clearDeferral(ctx, id); // the next regular slot is here: it replaces the deferral
-      slot = slotFor(routine, started);
+      slot = window ?? slotFor(routine, started);
     }
     if (routine.respectFocus) {
       const focus = await focusState(ctx, started);
@@ -493,6 +498,9 @@ async function reconciledRoutines(ctx: WorkerCtx): Promise<(Routine & { history:
   }
   return out;
 }
+
+/** This app's id: the host's scheduler and Recipes' own view call its actions as it. */
+const RECIPES_ID = "dev.mini.recipes";
 
 const createdBy = (ctx: WorkerCtx): "you" | "agent" => (ctx.actor.kind === "agent" || ctx.actor.kind === "external" ? "agent" : "you");
 
@@ -727,7 +735,10 @@ export default defineWorker<RecipesActions>({
   },
 
   async "recipes.routine.fire.v1"(input, ctx) {
-    return fireRoutine(ctx, String(input?.routineId ?? ""), input?.manual === true, undefined, input?.deferred === true);
+    // the window comes only from the host's schedule (it fires as Recipes): a firing delivered again is the same one
+    const host = ctx.actor.kind === "app" && ctx.actor.appId === RECIPES_ID;
+    const window = host && typeof input?.scheduledFor === "number" && Number.isFinite(input.scheduledFor) ? Math.floor(input.scheduledFor) : undefined;
+    return fireRoutine(ctx, String(input?.routineId ?? ""), input?.manual === true, undefined, input?.deferred === true, window);
   },
 
   async "recipes.routines.list.v1"(_input, ctx) {

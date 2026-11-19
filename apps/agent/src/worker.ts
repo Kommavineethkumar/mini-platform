@@ -82,7 +82,7 @@ import { createWorkerPlatform } from "./platform/worker";
 import { botsWidget, needsYouWidget, runsWidget } from "./core/widgets";
 import { botAddress, type Address, type BotAddress } from "@mini/types";
 import { mailThreadChat, mailThreadId, syncThreadSettings, updateBotMail } from "./core/mail";
-import { claimScheduledWindow, declinedRuns, dropQueuedFiring, markWindowDone, queuedFiring, queueScheduledRun, recordDeclinedRun, scheduledRuns, takeScheduledRun, type ScheduledRun } from "./core/schedule-queue";
+import { claimScheduledWindow, claimWindowMark, declinedRuns, dropQueuedFiring, heartbeatMarkKey, markWindowDone, queuedFiring, queueScheduledRun, recordDeclinedRun, scheduledRuns, takeScheduledRun, type ScheduledRun } from "./core/schedule-queue";
 import { botScheduleId, syncBotSchedules, type ScheduleCap } from "./core/bot-schedules";
 import { MailWatcher } from "./core/mail-watch";
 import { checkRules, resolveRules, startsNow, syncWorkSettings, taskPrompt, workChat, workChatId, workGate, type WorkTask } from "./core/work";
@@ -125,7 +125,7 @@ interface AskOutput {
   text: string;
   runId: string;
   conversationId: string;
-  status: RunStatus | "queued";
+  status: RunStatus | "queued" | "duplicate";
   steps: number;
   dryRun?: true;
   handoffs?: HandoffOutcome[];
@@ -134,10 +134,14 @@ interface AskOutput {
   resultsHeld?: true;
   queued?: true;
   queuedId?: string;
+  /** This heartbeat's window was started (or queued) already: nothing ran. */
+  duplicate?: true;
 }
 
 /** What `agent.ask.v1` does with a run into a bot's chat once the gate decided: run it (perhaps with the caller's words quoted), or this answer. */
-type AskGate = { run: AskInput; withhold: boolean } | { answer: { status: "queued"; queued: true; queuedId: string; conversationId: string; text: string } };
+type AskGate =
+  | { run: AskInput; withhold: boolean }
+  | { answer: { status: "queued"; queued: true; queuedId: string; conversationId: string; text: string } | { status: "duplicate"; duplicate: true; conversationId: string; text: string } };
 
 /**
  * `agent.ask.v1` into a bot's chat by anyone but the person goes through the bot's work gate like every other firing
@@ -165,6 +169,10 @@ async function askGate(input: AskInput, ctx: WorkerCtx): Promise<AskGate> {
   const routine = trimmed(hb?.routineId, 100);
   const id = routine ? `hb:${routine}@${at}` : `ask:${newId("fire")}`;
   const label = hb ? "Recipes heartbeat" : `Asked by ${caller}`;
+  // A heartbeat's window (the host's, through Recipes) is claimed before it runs or waits, as a bot's own schedule's is: the
+  // host delivering it again (it stopped before Recipes wrote down that it ran) runs nothing, and a waiting one stays one item.
+  const mark = routine && typeof hb?.scheduledFor === "number" && Number.isFinite(hb.scheduledFor) && !dryRun ? heartbeatMarkKey(conv.id, routine) : undefined;
+  const repeat = { answer: { status: "duplicate" as const, duplicate: true as const, conversationId: conv.id, text: "" } };
   if (decision.start === "never") {
     if (!dryRun) await recordDeclinedRun(kv, { id, botId: conv.id, source: "heartbeat", triggerId: "", label, scheduledAt: at, ...(app ? { app } : {}) }, now).catch(() => undefined);
     throw Object.assign(new Error("Your rules for this bot say it never takes work like this (Bot Studio, Work rules)."), { code: "conflict", detail: { reason: "not_accepted", conversation: conv.id } });
@@ -172,9 +180,14 @@ async function askGate(input: AskInput, ctx: WorkerCtx): Promise<AskGate> {
   if (decision.start === "owner" && !dryRun) {
     // the mode it asked for goes with it: the owner's Start runs it no looser than that
     const mode = MODES.includes(input.mode as Mode) ? (input.mode as Mode) : undefined;
-    await queueScheduledRun(kv, { id, botId: conv.id, source: "heartbeat", triggerId: "", label, scheduledAt: at, results: decision.results, ...(caller ? { caller } : {}), ...(app ? { app } : {}) }, now, { prompt: typeof input.prompt === "string" ? input.prompt.slice(0, MAX_PROMPT) : "", ...(mode ? { mode } : {}) });
+    if (mark && !(await claimWindowMark(kv, mark, at))) {
+      if (!(await scheduledRuns(kv, conv.id)).some((x) => x.id === id)) return repeat;
+    } else {
+      await queueScheduledRun(kv, { id, botId: conv.id, source: "heartbeat", triggerId: "", label, scheduledAt: at, results: decision.results, ...(caller ? { caller } : {}), ...(app ? { app } : {}), ...(routine ? { routine } : {}) }, now, { prompt: typeof input.prompt === "string" ? input.prompt.slice(0, MAX_PROMPT) : "", ...(mode ? { mode } : {}) });
+    }
     return { answer: { status: "queued", queued: true, queuedId: id, conversationId: conv.id, text: "" } };
   }
+  if (mark && !(await claimWindowMark(kv, mark, at))) return repeat;
   // anyone else's work runs held to Ask whatever the bot's mode, or stricter when it asked for less
   return { run: caller ? { ...input, prompt: quotedAsk(input.prompt, caller), mode: stricterMode("ask", input.mode) } : input, withhold: !!caller && decision.results !== "free" };
 }
