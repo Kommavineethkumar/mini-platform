@@ -117,18 +117,29 @@ async function startHost(label) {
   const dir = join(tmpRoot, `host-${label}`), profile = join(dir, "profile");
   mkdirSync(profile, { recursive: true });
   const port = await freePort();
-  const p = spawnMini(`host-${label}`, ["serve", "--dev", "--port", String(port), "--profile", profile], dir);
+  const args = ["serve", "--dev", "--port", String(port), "--profile", profile];
+  const p = spawnMini(`host-${label}`, args, dir);
   await until(`mini serve ${label} to start`, () => { if (p.proc.exitCode !== null) throw new Error(`mini serve ${label} exited early:\n${redact(p.log).slice(-1500)}`); return /Mini host running/.test(p.log); }, 30000);
   const url = `http://127.0.0.1:${port}`;
   const shell = secret((await (await fetch(`${url}/api/v1/dev/shell-token`)).json()).token);
-  const h = { label, url, p, shell, appToken: null, acct: null, org: null, ws: null, wsId: null, rec: null };
-  h.call = async (method, path, body, { token = shell, allow = [] } = {}) => {
+  const h = { label, url, p, shell, appToken: null, acct: null, org: null, ws: null, wsId: null, rec: null, args, dir };
+  h.call = async (method, path, body, { token = h.shell, allow = [] } = {}) => {
     const r = await fetch(url + path, { method, headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
     const text = await r.text(); let json; try { json = JSON.parse(text); } catch { json = text; }
     if (!r.ok && !allow.includes(r.status) && !allow.includes("*")) { const e = new Error(`${label} ${method} ${path.split("?")[0]}: ${r.status} ${redact(text).slice(0, 300)}`); e.status = r.status; throw e; }
     return { status: r.status, json };
   };
   h.app = (method, path, body, o = {}) => h.call(method, path, body, { ...o, token: h.appToken });
+  return h;
+}
+
+/** Stop a host and start it again on the same profile and port (its data opens again): a quit, or a crash with `signal`. */
+async function restartHost(h, signal = "SIGTERM") {
+  await stop(h.p, signal);
+  const p = spawnMini(`host-${h.label}`, h.args, h.dir);
+  await until(`mini serve ${h.label} to start again`, () => { if (p.proc.exitCode !== null) throw new Error(`mini serve ${h.label} exited early:\n${redact(p.log).slice(-1500)}`); return /Mini host running/.test(p.log); }, 30000);
+  h.p = p;
+  h.shell = secret((await (await fetch(`${h.url}/api/v1/dev/shell-token`)).json()).token);
   return h;
 }
 
@@ -1616,6 +1627,82 @@ async function botPersonalHeadless() {
   }
 }
 
+/**
+ * A bot's schedule is a host schedule (apps/agent/src/core/bot-schedules.ts), so it is durable: the host of this person (no
+ * portal at all) is stopped across the schedule's due time and started again. The schedule's rule asks first, so after the
+ * restart exactly one run waits for the owner's Start on this device; a second restart still leaves one; Start runs it once.
+ * No Agent window is ever open.
+ */
+async function botScheduleCatchup() {
+  const pkg = resolve(root, "packages", `${AGENT}.minipkg`);
+  if (!existsSync(pkg)) throw new Inconclusive(`packages/${AGENT}.minipkg is missing: pack the Agent (node tools/pack-apps.mjs --apps agent)`);
+  const m = (metrics.scenarios["bot-schedule-catchup"] = {});
+  const S = await startHost("S");
+  const model = await startWorkModel();
+  try {
+    const { json: inst } = await S.call("POST", "/api/v1/apps/install", { source: { kind: "file", path: pkg } });
+    if (inst.status === "review") await S.call("POST", "/api/v1/apps/install/confirm", { reviewId: inst.review.id, grants: inst.review.capabilities.filter((c) => !c.autoGranted).map((c) => c.id) });
+    m.grants = inst.review?.capabilities?.map((c) => c.id).filter((c) => c === "schedule") ?? [];
+    must(m.grants.includes("schedule"), "the Agent did not ask for the schedule capability", inst.review?.capabilities);
+    await S.call("POST", "/api/v1/models/providers", { id: "mockwork", kind: "openai_compatible", baseUrl: `http://127.0.0.1:${model.port}/v1`, models: ["mock-work-1"], default: true });
+    const invoke = async (action, input) => {
+      const { json } = await S.call("POST", "/api/v1/actions/invoke", { action, input, waitMs: 60000 }, { allow: ["*"] });
+      must(json.status === "ok", `${action} ${input.op ?? ""}: ${JSON.stringify(json).slice(0, 300)}`, m);
+      return json.output;
+    };
+    // a daily schedule at a minute far enough ahead to stop the host first, read in UTC
+    let due = Math.ceil((Date.now() + 25_000) / 60_000) * 60_000;
+    const at = new Date(due);
+    const prompt = `Scheduled catch-up ${run}.`;
+    const made = await invoke("agent.bot.create.v1", { title: "Catcher", role: "Checks in on time", mode: "ask", triggers: [{ id: "catchup", kind: "schedule", label: "Catch-up check", scheduleHint: `${at.getUTCMinutes()} ${at.getUTCHours()} * * *`, missedPolicy: "once", prompt }] });
+    const bot = made.conversationId;
+    // the schedule row asks first: a window waits for the owner's Start
+    await invoke("agent.bot.work.v1", { op: "rules", botId: bot, rules: { rows: { schedule: { start: "ask", results: "post" } } } });
+    const reg = await invoke("agent.bot.work.v1", { op: "schedules", tzOffsetMinutes: 0 });
+    const entry = (reg.schedules ?? []).find((e) => e.input?.conversationId === bot);
+    must(entry && entry.missed === "once" && entry.nextAt === due, "the bot's schedule is not a host schedule due at its time", { reg, due });
+    m.registered = { id: entry.id, spec: entry.spec, nextAt: entry.nextAt };
+    const queued = async () => ((await invoke("agent.bot.work.v1", { op: "queued" })).runs ?? []).filter((r) => r.botId === bot);
+    const ran = () => model.calls.filter((c) => c.user.includes(prompt)).length;
+    // the host stops before the window and starts again after it
+    await stop(S.p);
+    const downAt = Date.now();
+    m.stoppedBeforeDueMs = due - downAt;
+    must(m.stoppedBeforeDueMs > 0, "the host stopped only after the window", m);
+    while (Date.now() < due + 3_000) await sleep(250);
+    await restartHost(S);
+    m.downMs = Date.now() - downAt;
+    const t0 = now();
+    const first = await until("the missed window to wait for the owner's Start", async () => { const q = await queued(); return q.length ? q : null; }, 30000, 250);
+    m.queuedAfterRestartMs = r1(now() - t0);
+    m.queued = first.map((r) => ({ id: r.id, source: r.source, scheduledAt: r.scheduledAt }));
+    must(first.length === 1 && first[0].id === `catchup@${due}` && first[0].scheduledAt === due, "not exactly one waiting run for the missed window", m);
+    must(ran() === 0, "the schedule ran without the owner's Start", m);
+    // a second restart (a crash this time): still one, and nothing ran
+    await restartHost(S, "SIGKILL");
+    await sleep(4_000);
+    const again = await queued();
+    m.afterSecondRestart = again.length;
+    must(again.length === 1 && ran() === 0, `after a second restart: ${again.length} waiting, ${ran()} runs`, m);
+    const host = (await invoke("agent.bot.work.v1", { op: "schedules" })).schedules.find((e) => e.id === entry.id);
+    must(host && !(host.queued?.length) && host.nextAt === due + 86_400_000, "the host's entry did not move on to tomorrow with nothing left queued", host);
+    // the owner's Start runs it once
+    const started = await invoke("agent.bot.work.v1", { op: "queue_start", botId: bot, id: first[0].id });
+    m.started = { started: started.started, status: started.status };
+    must(started.started === true && ran() === 1, `Start did not run it once: ${JSON.stringify(started).slice(0, 300)}`, m);
+    const twice = await invoke("agent.bot.work.v1", { op: "queue_start", botId: bot, id: first[0].id });
+    must(twice.started === false && ran() === 1 && (await queued()).length === 0, "a second Start ran it again", twice);
+    // nothing of it is on a portal: this host never had an account
+    const { json: ctx } = await S.call("GET", "/api/v1/contexts");
+    m.accounts = (ctx.accounts ?? []).length;
+    must(m.accounts === 0, "the host has a portal account", ctx.accounts);
+    return m;
+  } finally {
+    await model.close();
+    await stop(S.p);
+  }
+}
+
 // ================================================================== federation (docs/design/company-and-federation.md § 3)
 // Self-contained: these checks run portals of their own (own data dirs, ports and flags), so the shared portal, its org and
 // its hosts are untouched. They drive the portals' HTTP API directly, except fed-bot-remote, which needs the real Agent.
@@ -2118,6 +2205,7 @@ const SCENARIOS = [
   { name: "bot-private-default", run: botPrivateDefault },
   { name: "bot-settings-app-start", run: botSettingsAppStart },
   { name: "bot-personal-headless", run: botPersonalHeadless },
+  { name: "bot-schedule-catchup", run: botScheduleCatchup },
   // ---- federation: portals of their own (docs/design/company-and-federation.md § 3). fed-bot-remote needs Chrome and the Agent.
   { name: "fed-loopback", run: fedLoopback },
   { name: "fed-two-portals", run: fedTwoPortals },
@@ -2247,6 +2335,8 @@ const FW = metrics.scenarios["fed-no-widen"], FK = metrics.scenarios["fed-lockou
 if (FW?.answer) lines.push(`fed-no-widen: ${JSON.stringify(FW.answer)}; Carol reads ${FW.carolReads}; a DM's third ${FW.dmRefused}`);
 if (FK?.cachedPeerMs != null) lines.push(`fed-lockout: cached peer answered in ${FK.cachedPeerMs} ms while 8 tarpit lookups were held (${FK.held} connections; they ended ${FK.tarpit?.join(",")} after ${FK.tarpitMs} ms)`);
 if (FB?.stages) lines.push(`fed-bot-remote: ${Object.entries(FB.stages).map(([k, v]) => `${k} ${typeof v === "object" ? JSON.stringify(v) : v}`).join("; ")}`);
+const BSC = metrics.scenarios["bot-schedule-catchup"];
+if (BSC?.queued) lines.push(`bot-schedule-catchup: host down ${BSC.downMs} ms across the window (stopped ${BSC.stoppedBeforeDueMs} ms before it); waiting after the restart ${BSC.queuedAfterRestartMs} ms (${BSC.queued.length} run), after a second restart ${BSC.afterSecondRestart}; Start ${BSC.started?.status}`);
 const CE = metrics.scenarios["company-end-to-end"];
 if (CE?.stages) lines.push(`company-end-to-end: ${Object.entries(CE.stages).map(([k, v]) => `${k} ${typeof v === "object" ? JSON.stringify(v) : v}`).join("; ")}`);
 const PM = metrics.scenarios["portal-messages-ui"];
