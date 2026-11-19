@@ -860,8 +860,16 @@ export default defineWorker<RecipesActions>({
     return { routine: next };
   },
 
+  /**
+   * Switch a paused routine back on. The person may resume any (Mini, the Recipes view, Bot Studio); an app or an agent only
+   * one it made itself: a routine the person paused stays paused until the person says otherwise.
+   */
   async "recipes.routine.resume.v1"(input, ctx) {
     const r = await findRoutine(ctx, input?.id);
+    const by = callerOf(ctx);
+    if (by !== "you" && r.createdBy !== by) {
+      throw Object.assign(new Error("Only the person can resume this routine (Recipes, or Bot Studio in Agent)."), { code: "forbidden", detail: { routine: r.id } });
+    }
     const next: Routine = { ...r, enabled: true, updatedAt: Date.now() };
     delete next.pausedReason;
     await saveRoutine(ctx, next);

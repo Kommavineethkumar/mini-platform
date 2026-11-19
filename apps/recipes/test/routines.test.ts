@@ -301,6 +301,28 @@ describe("heartbeat runs", () => {
     expect(invoked.at(-1)!.input.heartbeat).toMatchObject({ routineId: routine.id, scheduledFor: expect.any(Number), by: "you" });
   });
 
+  it("lets only the person resume a routine, and an app or an agent only one it made itself", async () => {
+    const answer = () => ({ text: "ok", status: "done" });
+    const mine = await hb(answer);
+    const other = { kind: "app", appId: "dev.acme.other" } as any;
+    const as = (actor: any) => ({ ...mine.ctx, actor });
+    await worker["recipes.routine.pause.v1"]({ id: mine.routine.id }, mine.ctx);
+    // the person's routine: another app, or an agent, may not switch it back on
+    await expect(worker["recipes.routine.resume.v1"]({ id: mine.routine.id }, as(other))).rejects.toMatchObject({ code: "forbidden" });
+    await expect(worker["recipes.routine.resume.v1"]({ id: mine.routine.id }, as(AGENT))).rejects.toMatchObject({ code: "forbidden" });
+    expect((await worker["recipes.routine.list.v1"]({} as never, mine.ctx)).routines[0]!.enabled).toBe(false);
+    // the person may: Mini, Recipes' own view, Bot Studio
+    for (const actor of [{ kind: "user" }, { kind: "app", appId: "dev.mini.recipes" }, { kind: "app", appId: "dev.mini.agent" }]) {
+      await worker["recipes.routine.pause.v1"]({ id: mine.routine.id }, mine.ctx);
+      expect((await worker["recipes.routine.resume.v1"]({ id: mine.routine.id }, as(actor))).routine.enabled).toBe(true);
+    }
+    // a routine an app made: that app may resume it, no other app may
+    const { routine } = await worker["recipes.routine.create.v1"]({ conversationId: "conv_1", prompt: "p", every: 15 }, as(other));
+    await worker["recipes.routine.pause.v1"]({ id: routine.id }, as(other));
+    await expect(worker["recipes.routine.resume.v1"]({ id: routine.id }, as({ kind: "app", appId: "dev.acme.third" }))).rejects.toMatchObject({ code: "forbidden" });
+    expect((await worker["recipes.routine.resume.v1"]({ id: routine.id }, as(other))).routine.enabled).toBe(true);
+  });
+
   it("a run that stopped early is partial", async () => {
     const { ctx, routine } = await hb(() => ({ text: "Got partway.", status: "stopped" }));
     expect((await worker["recipes.routine.fire.v1"]({ routineId: routine.id }, ctx)).status).toBe("partial");
