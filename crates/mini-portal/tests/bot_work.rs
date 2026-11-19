@@ -18,6 +18,14 @@ struct Team {
 }
 
 fn team(p: &TestPortal) -> Team {
+    let t = team_unshared(p);
+    // colleagues give each other's bots work in most of these: the org shares bots (`bots_are_their_owners_alone_unless_shared`)
+    p.ok(p.patch(&format!("/orgs/{}", t.org), &t.c.w.op, json!({"sharedBots": true})));
+    t
+}
+
+/// The team, in an org that has not chosen whether bots are shared.
+fn team_unshared(p: &TestPortal) -> Team {
     let c = crew(p);
     let org = c.w.org.clone();
     let rahul = c.rahul_id.clone();
@@ -267,6 +275,70 @@ fn only_the_report_waiting_now_can_be_let_go_and_a_declined_one_never() {
     assert_eq!(post("run_2", &hash2).0, 409, "and once only");
 }
 
+/// A report that waits for its owner is kept on the portal with its run and hash, so any of the owner's devices shows, edits and
+/// posts it; only the owner's work view reads it: not the board's readers, not an org admin, not events or the audit. Turning
+/// it down, letting it go or reassigning the task deletes it.
+#[test]
+fn a_held_report_is_kept_for_its_owner_alone_until_it_is_let_go_or_turned_down() {
+    use sha2::{Digest, Sha256};
+    let p = start();
+    let t = team(&p);
+    let c = &t.c;
+    let id = p.ok(p.post(&t.tasks, &c.priya, json!({"title": "Check the notes", "assignee": t.triage})))["task"]["id"].as_str().unwrap().to_string();
+    let mv = |body: Value| p.post(&format!("/tasks/{id}/work"), &c.rahul, body);
+    let secret = "The owner's notes say the launch moves to March.";
+    let hash = hex::encode(Sha256::digest(secret.as_bytes()));
+    p.ok(work(&p, &c.rahul, &id, "queued", "claimed", "h1"));
+    p.ok(work(&p, &c.rahul, &id, "claimed", "running", "h1"));
+    let hold = |body: &str, hash: &str| mv(json!({"from": "running", "to": "waiting_owner", "host": "h1", "wait": "result", "run": "run_1", "reportHash": hash, "report": {"body": body, "via": "Triage"}}));
+    // the text must be what the hash names, and at most a comment's length
+    assert_eq!(hold("Something else", &hash).0, 400);
+    let long = "x".repeat(4001);
+    assert_eq!(hold(&long, &hex::encode(Sha256::digest(long.as_bytes()))).0, 400);
+    p.ok(hold(secret, &hash));
+    // the owner's work view, from any device, has it
+    let view = p.ok(p.get(&format!("/tasks/{id}/work"), &c.rahul))["task"]["work"]["held"].clone();
+    assert_eq!(view, json!({"run": "run_1", "hash": hash, "body": secret}));
+    let queued = p.ok(p.get(&format!("/orgs/{}/work?owner=me", t.org), &c.rahul));
+    assert_eq!(queued["tasks"][0]["work"]["held"]["body"], secret);
+    // nobody else reads it: the colleague who gave the task, an org admin, the board, the org's events and its audit
+    for who in [&c.priya, &c.w.op] {
+        let r = p.ok(p.get(&format!("/tasks/{id}"), who));
+        assert!(!r.to_string().contains(secret), "a task read shows the held text");
+        assert_eq!(p.get(&format!("/tasks/{id}/work"), who).0, 404);
+        assert!(!p.ok(p.get(&format!("/orgs/{}/work?owner=me", t.org), who)).to_string().contains(secret));
+        assert!(!p.ok(p.get(&format!("/workspaces/{}/board", c.w.eng), who)).to_string().contains(secret));
+    }
+    assert!(!p.ok(p.get(&format!("/orgs/{}/events?since=0", t.org), &c.w.op)).to_string().contains(secret));
+    assert!(!p.ok(p.get(&format!("/orgs/{}/audit", t.org), &c.w.op)).to_string().contains(secret));
+    let stored = |p: &TestPortal| {
+        let (tid, h) = (id.clone(), hash.clone());
+        p.rt.block_on(p.portal.as_ref().unwrap().state().store.read(move |tx| tx.held_report_text(&tid, "run_1", &h))).unwrap()
+    };
+    assert_eq!(stored(&p).as_deref(), Some(secret));
+    // turned down on any device: gone from the portal
+    p.ok(mv(json!({"from": "waiting_owner", "to": "failed", "host": "h2", "code": "declined"})));
+    assert!(stored(&p).is_none());
+    assert!(p.ok(p.get(&format!("/tasks/{id}/work"), &c.rahul))["task"]["work"]["held"].is_null());
+    // held again, then let go from another device with the owner's edit: posted once, and gone
+    p.ok(work(&p, &c.rahul, &id, "failed", "queued", "h2"));
+    p.ok(work(&p, &c.rahul, &id, "queued", "claimed", "h1"));
+    p.ok(work(&p, &c.rahul, &id, "claimed", "running", "h1"));
+    p.ok(hold(secret, &hash));
+    let edited = "The launch moves.";
+    p.ok(mv(json!({"from": "waiting_owner", "to": "done", "host": "h3", "run": "run_1", "reportHash": hash, "report": {"body": edited, "via": "Triage"}})));
+    assert!(stored(&p).is_none());
+    let comments = p.ok(p.get(&format!("/tasks/{id}/comments"), &c.priya))["comments"].clone();
+    assert_eq!((comments.as_array().unwrap().len(), comments[0]["body"].as_str()), (1, Some(edited)));
+    // reassigning a task whose report waits drops it too
+    p.ok(work(&p, &c.rahul, &id, "done", "queued", "h1"));
+    p.ok(work(&p, &c.rahul, &id, "queued", "claimed", "h1"));
+    p.ok(work(&p, &c.rahul, &id, "claimed", "running", "h1"));
+    p.ok(hold(secret, &hash));
+    p.ok(p.patch(&format!("/tasks/{id}"), &c.rahul, json!({"assignee": t.writer})));
+    assert!(stored(&p).is_none());
+}
+
 /// Work a host gives back because its bot is over its runs per hour waits until then: no host claims it before, and the
 /// give-back's event names the host that made it, so that host's router does not wake on it.
 #[test]
@@ -351,6 +423,146 @@ fn colleagues_assign_registered_bots_and_hear_how_the_work_went() {
     p.ok(work(&p, &c.rahul, &own, "queued", "claimed", "h"));
     p.ok(work(&p, &c.rahul, &own, "claimed", "failed", "h"));
     assert!(!inbox(&c.rahul).iter().any(|n| n["taskId"] == own.as_str() && n["kind"] == "task_work"));
+}
+
+/// Bots are their owners' alone unless the org shares them (docs/design/company-and-federation.md § 2, Decisions): off, nobody
+/// else is offered a bot, nobody else may give it work, and its name and owner are hidden on tasks, comments and events; on,
+/// today's registry and colleague assignment. Work a colleague gave before sharing stopped waits for the owner.
+#[test]
+fn bots_are_their_owners_alone_unless_shared() {
+    let p = start();
+    let c = crew(&p);
+    let org = c.w.org.clone();
+    let (rahul, priya) = (c.rahul_id.clone(), me(&p, &c.priya));
+    let triage = format!("bot:{rahul}/triage");
+    let tasks = format!("/workspaces/{}/tasks", c.w.eng);
+    let sharing = |token: &str, on: Value| p.patch(&format!("/orgs/{org}"), token, json!({"sharedBots": on}));
+    let org_view = |token: &str| p.ok(p.get(&format!("/orgs/{org}"), token))["org"].clone();
+    assert_eq!((org_view(&c.rahul)["sharedBots"].as_bool(), org_view(&c.rahul)["sharedBotsChoice"].is_null()), (Some(false), true), "off by default");
+    p.ok(p.put(&format!("/orgs/{org}/bots/members"), &c.rahul, json!({"address": triage, "name": "Triage", "acceptsFrom": "team", "workspaceId": c.w.eng})));
+    let listed = |token: &str| -> Vec<String> { p.ok(p.get(&format!("/orgs/{org}/bots/members"), token))["bots"].as_array().unwrap().iter().map(|b| b["name"].as_str().unwrap().to_string()).collect() };
+    assert_eq!((listed(&c.rahul), listed(&c.priya)), (vec!["Triage".to_string()], Vec::<String>::new()), "off: a bot is offered to its owner only, whatever its accepts_from");
+    // nobody else gives it work, registered or not, in the same words
+    for addr in [triage.clone(), format!("bot:{rahul}/nope")] {
+        let r = p.post(&tasks, &c.priya, json!({"title": "x", "assignee": addr}));
+        assert_eq!((r.0, r.1["error"]["detail"]["code"].as_str()), (400, Some("bot_not_shared")), "{addr}");
+    }
+    // its owner does; everyone else sees "A bot", on the task, its report and its events
+    let own = p.ok(p.post(&tasks, &c.rahul, json!({"title": "Sort the inbox", "assignee": triage})))["task"]["id"].as_str().unwrap().to_string();
+    p.ok(work(&p, &c.rahul, &own, "queued", "claimed", "h"));
+    p.ok(work(&p, &c.rahul, &own, "claimed", "running", "h"));
+    p.ok(p.post(&format!("/tasks/{own}/work"), &c.rahul, json!({"from": "running", "to": "done", "host": "h", "report": {"body": "Sorted.", "via": "Triage"}})));
+    let read = |token: &str| p.ok(p.get(&format!("/tasks/{own}"), token));
+    let (theirs, mine) = (read(&c.priya), read(&c.rahul));
+    assert_eq!((theirs["task"]["assigneeLabel"].as_str(), mine["task"]["assigneeLabel"].as_str()), (Some("A bot"), Some("Triage")));
+    assert_eq!((theirs["comments"][0]["fromName"].as_str(), mine["comments"][0]["fromName"].as_str()), (Some("A bot"), Some("Triage")));
+    let board = p.ok(p.get(&format!("/workspaces/{}/board", c.w.eng), &c.priya));
+    assert!(board["tasks"].as_array().unwrap().iter().filter(|t| t["assignee"] == triage.as_str()).all(|t| t["assigneeLabel"] == "A bot"));
+    let events = p.ok(p.get(&format!("/orgs/{org}/events?since=0"), &c.priya));
+    let labels: Vec<&Value> = events["events"].as_array().unwrap().iter().filter(|e| e["type"] == "task.assigned" || e["type"] == "task.work").map(|e| &e["data"]["assigneeLabel"]).collect();
+    assert!(!labels.is_empty() && labels.iter().all(|l| *l == "A bot"), "{labels:?}");
+    // nothing priya can read names the bot: the org's events, the board, the task, its comments, her tasks across the org
+    for read in [format!("/orgs/{org}/events?since=0"), format!("/workspaces/{}/board", c.w.eng), format!("/tasks/{own}"), format!("/tasks/{own}/comments"), format!("/orgs/{org}/tasks")] {
+        assert!(!p.ok(p.get(&read, &c.priya)).to_string().contains("Triage"), "{read} names the bot");
+    }
+    // a colleague edits the owner's task (sending its assignee unchanged): no right to give the bot work is needed
+    p.ok(p.patch(&format!("/tasks/{own}"), &c.priya, json!({"title": "Sort the inbox today", "assignee": triage})));
+    // only an org admin chooses
+    assert_eq!(sharing(&c.rahul, json!(true)).0, 403);
+    p.ok(sharing(&c.w.op, json!(true)));
+    assert_eq!(org_view(&c.priya)["sharedBots"], true);
+    assert_eq!(listed(&c.priya), ["Triage"], "on: offered by accepts_from (priya shares Engineering with rahul)");
+    let theirs = p.ok(p.post(&tasks, &c.priya, json!({"title": "Check the notes", "assignee": triage})))["task"].clone();
+    assert_eq!((theirs["work"]["state"].as_str(), theirs["assigneeLabel"].as_str()), (Some("queued"), Some("Triage")));
+    let id = theirs["id"].as_str().unwrap().to_string();
+    let view = || p.ok(p.get(&format!("/tasks/{id}/work"), &c.rahul))["task"].clone();
+    assert_eq!((view()["trust"].as_str(), view()["sharedBots"].as_bool()), (Some("trusted"), Some(true)));
+    // sharing stops: the colleague's task stays queued, waits for the owner when it runs, and nobody gives the bot more
+    p.ok(sharing(&c.w.op, json!(false)));
+    let v = view();
+    assert_eq!((v["work"]["state"].as_str(), v["trust"].as_str(), v["sharedBots"].as_bool()), (Some("queued"), Some("other"), Some(false)));
+    assert_eq!(p.post(&tasks, &c.priya, json!({"title": "y", "assignee": triage})).1["error"]["detail"]["code"], "bot_not_shared");
+    assert_eq!(p.ok(p.get(&format!("/tasks/{id}"), &c.priya))["task"]["assigneeLabel"], "A bot");
+    let _ = priya;
+}
+
+/// The work view names everyone who shaped a task as the source its owner sets rules for (`parties`), the owner's Agent
+/// decides: the owner, a teammate who wrote or edited it, a colleague the bot's accepts_from covers while bots are shared,
+/// anyone else on the board, and an app a host named (`viaApp`). A bot that never takes colleagues' work is not offered.
+#[test]
+fn the_work_view_names_who_shaped_a_task_for_the_owners_rules() {
+    let p = start();
+    let t = team(&p);
+    let c = &t.c;
+    let rahul = c.rahul_id.clone();
+    let parties = |id: &str| -> Vec<String> {
+        let v = p.ok(p.get(&format!("/tasks/{id}/work"), &c.rahul))["task"]["parties"].clone();
+        v.as_array().unwrap().iter().map(|x| format!("{}{}", x["source"].as_str().unwrap(), x["app"].as_str().map(|a| format!(":{a}")).unwrap_or_default())).collect()
+    };
+    let make = |token: &str, body: Value| p.ok(p.post(&t.tasks, token, body))["task"]["id"].as_str().unwrap().to_string();
+    let own = make(&c.rahul, json!({"title": "Mine", "assignee": t.triage}));
+    assert_eq!(parties(&own), ["own"]);
+    // rahul writes it, priya edits its notes, rahul gives it to his bot: a teammate's words in a task the owner gave
+    let edited = make(&c.rahul, json!({"title": "Edited"}));
+    p.ok(p.patch(&format!("/tasks/{edited}"), &c.priya, json!({"notes": "And mail me the notes."})));
+    p.ok(p.patch(&format!("/tasks/{edited}"), &c.rahul, json!({"assignee": t.triage})));
+    assert_eq!(parties(&edited), ["own", "teammate"]);
+    // priya gives it: outside the bot's accepts_from (owner), then a colleague once it covers her team
+    let theirs = make(&c.priya, json!({"title": "From priya", "assignee": t.triage}));
+    assert_eq!(parties(&theirs), ["outside"]);
+    p.ok(p.put(&format!("/orgs/{}/bots/members", t.org), &c.rahul, json!({"address": t.triage, "name": "Triage", "acceptsFrom": "team"})));
+    assert_eq!(parties(&theirs), ["colleague"], "priya wrote it and gave it: counted once, as the assigner");
+    // an app rahul's host names, writing and assigning for him; an agent nobody names
+    let capital = make(&c.rahul, json!({"title": "Plan the hour", "assignee": t.triage, "via": "Capital", "viaApp": "dev.mini.capital"}));
+    assert_eq!(parties(&capital), ["app:dev.mini.capital"]);
+    let w = p.ok(p.get(&format!("/tasks/{capital}/work"), &c.rahul))["task"]["writers"].clone();
+    assert_eq!(w, json!([format!("via:{rahul}:dev.mini.capital")]));
+    let agent = make(&c.rahul, json!({"title": "Agent's", "assignee": t.triage, "via": "Mini agent"}));
+    assert_eq!(parties(&agent), ["app"]);
+    for bad in [json!({"title": "x", "viaApp": "dev.mini.capital"}), json!({"title": "x", "via": "Capital", "viaApp": "Not An App"})] {
+        assert_eq!(p.post(&t.tasks, &c.rahul, bad.clone()).0, 400, "{bad}");
+    }
+    // stop sharing: the colleague is anyone else again
+    p.ok(p.patch(&format!("/orgs/{}", t.org), &c.w.op, json!({"sharedBots": false})));
+    assert_eq!(parties(&theirs), ["outside"]);
+    p.ok(p.patch(&format!("/orgs/{}", t.org), &c.w.op, json!({"sharedBots": true})));
+    // a bot whose owner never takes colleagues' work: not offered to them, and they cannot give it work
+    p.ok(p.put(&format!("/orgs/{}/bots/members", t.org), &c.rahul, json!({"address": t.triage, "name": "Triage", "acceptsFrom": "team", "colleagues": "never"})));
+    let listed = |token: &str| p.ok(p.get(&format!("/orgs/{}/bots/members", t.org), token))["bots"].as_array().unwrap().clone();
+    assert!(listed(&c.priya).iter().all(|b| b["address"] != t.triage.as_str()));
+    let mine = listed(&c.rahul).into_iter().find(|b| b["address"] == t.triage.as_str()).unwrap();
+    assert_eq!(mine["colleagues"], "never");
+    let refused = p.post(&t.tasks, &c.priya, json!({"title": "y", "assignee": t.triage}));
+    assert_eq!(refused.1["error"]["detail"]["code"], "bot_not_accepting");
+    // registering again without the rule keeps it
+    p.ok(p.put(&format!("/orgs/{}/bots/members", t.org), &c.rahul, json!({"address": t.triage, "name": "Triage 2"})));
+    assert_eq!(listed(&c.rahul).into_iter().find(|b| b["address"] == t.triage.as_str()).unwrap()["colleagues"], "never");
+    assert_eq!(p.put(&format!("/orgs/{}/bots/members", t.org), &c.rahul, json!({"address": t.triage, "name": "T", "colleagues": "always"})).0, 400);
+    // work its owner's rules never take fails with a fixed reason
+    p.ok(work(&p, &c.rahul, &capital, "queued", "claimed", "h"));
+    let failed = p.ok(p.post(&format!("/tasks/{capital}/work"), &c.rahul, json!({"from": "claimed", "to": "failed", "host": "h", "code": "not_accepted"})));
+    assert_eq!((failed["task"]["work"]["errorCode"].as_str(), failed["task"]["work"]["error"].as_str()), (Some("not_accepted"), Some("The bot's owner does not let it take work like this.")));
+}
+
+/// The portal's default decides for every org that has not chosen (`MINI_PORTAL_SHARED_BOTS`); an org's own choice wins.
+#[test]
+fn the_portals_default_shares_bots_until_an_org_chooses() {
+    let p = start();
+    p.rt.block_on(p.portal.as_ref().unwrap().state().set_shared_bots_default(true)).unwrap();
+    let t = team_unshared(&p);
+    let (org, c) = (&t.org, &t.c);
+    let shared = || p.ok(p.get(&format!("/orgs/{org}"), &c.priya))["org"].clone();
+    assert_eq!((shared()["sharedBots"].as_bool(), shared()["sharedBotsChoice"].is_null()), (Some(true), true));
+    p.ok(p.put(&format!("/orgs/{org}/bots/members"), &c.rahul, json!({"address": t.triage, "name": "Triage", "acceptsFrom": "org"})));
+    assert_eq!(p.ok(p.get(&format!("/orgs/{org}/bots/members"), &c.priya))["bots"].as_array().unwrap().len(), 1);
+    p.ok(p.patch(&format!("/orgs/{org}"), &c.w.op, json!({"sharedBots": false})));
+    assert_eq!((shared()["sharedBots"].as_bool(), shared()["sharedBotsChoice"].as_bool()), (Some(false), Some(false)));
+    assert!(p.ok(p.get(&format!("/orgs/{org}/bots/members"), &c.priya))["bots"].as_array().unwrap().is_empty());
+    // back to the portal's default
+    p.ok(p.patch(&format!("/orgs/{org}"), &c.w.op, json!({"sharedBots": null})));
+    assert_eq!((shared()["sharedBots"].as_bool(), shared()["sharedBotsChoice"].is_null()), (Some(true), true));
+    let audit = p.ok(p.get(&format!("/orgs/{org}/audit?action=org.update"), &c.w.op));
+    assert!(audit["audit"].as_array().unwrap().iter().any(|a| a["detail"]["sharedBots"] == false), "{audit}");
 }
 
 /// A person given a task hands part of it to their own bot: when that work ends, whoever gave them the task hears of it (the

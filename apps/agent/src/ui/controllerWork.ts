@@ -6,7 +6,7 @@ import { botAddress, type BotAddress } from "@mini/types";
 import { runTurn } from "../core/loop";
 import type { AgentStore } from "../core/store";
 import type { AgentPlatform, BotMemberInfo, Conversation, RunOptions } from "../core/types";
-import { syncWorkSettings, workChat, workChatId, type AcceptsFrom, type WorkTask } from "../core/work";
+import { resolveRules, syncWorkSettings, workChat, workChatId, type AcceptsFrom, type WorkTask } from "../core/work";
 import { declineWaiting, detailKey, heldReport, postHeld, startWaiting, type WorkDetail, type WorkHost, type WorkOutcome } from "../core/work-run";
 import { assignPort, membersOf, registerBot, unregisterBot, workPortal, type PortalCall } from "../platform/work";
 import type { UiState, WorkViewState } from "./uiState";
@@ -168,7 +168,8 @@ export class ControllerWork {
     if (!sc) throw new Error("Bots take team work only in a team workspace.");
     const address = botAddress(sc.owner, bot.id) as BotAddress | null;
     if (!address) throw new Error("This bot has no address here.");
-    if (on) await registerBot(this.call(sc), sc.org, { address, name: bot.title.slice(0, 80), ...(bot.botRole ? { role: bot.botRole.slice(0, 120) } : {}), acceptsFrom, ...(sc.workspace ? { workspaceId: sc.workspace } : {}) });
+    // the colleagues row of its rules goes with it: the portal offers it to nobody else, and refuses their work, on `never`
+    if (on) await registerBot(this.call(sc), sc.org, { address, name: bot.title.slice(0, 80), ...(bot.botRole ? { role: bot.botRole.slice(0, 120) } : {}), acceptsFrom, colleagues: resolveRules(bot).rows.colleague.start, ...(sc.workspace ? { workspaceId: sc.workspace } : {}) });
     else await unregisterBot(this.call(sc), sc.org, address);
   }
 }

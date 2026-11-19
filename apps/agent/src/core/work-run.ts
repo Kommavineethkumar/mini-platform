@@ -6,18 +6,21 @@
 // device holds the claim; then the task moves to review if its board has a review column. While a run goes on (waiting on
 // approvals too) this device renews its claim, and a run whose claim another device took back is stopped. The same steps run
 // headless in the worker (the host router) and in the Agent view (the owner's Start).
-import type { BotAddress } from "@mini/types";
+import { addressParts, type BotAddress } from "@mini/types";
 import type { Conversation, KvStore, RunStatus, WorkTrigger } from "./types";
 import { checkBotRateLimit } from "./bot-engine";
 import { sha256Hex } from "./store";
 import { TASK_ASSIGN_TOOL } from "./virtual";
-import { ownBotId, reportBody, startsNow, taskGate, taskPrompt, type WorkError, type WorkState, type WorkTask, type WorkWait } from "./work";
+import { ownBotId, reportBody, resolveRules, startsNow, taskGate, taskPrompt, type WorkError, type WorkState, type WorkTask, type WorkWait } from "./work";
 
 /** The portal, as the bot's owner: only their own bots' tasks. */
 export interface WorkPortal {
   task(id: string): Promise<WorkTask>;
   queue(): Promise<WorkTask[]>;
-  /** One compare-and-set; `report` (with `to: "done"`) is posted on the task as the bot in the same step, or not at all. */
+  /**
+   * One compare-and-set; `report` with `to: "done"` is posted on the task as the bot in the same step, or not at all; with
+   * `to: "waiting_owner", wait: "result"` it is the report that waits, kept on the portal for the owner's devices alone.
+   */
   move(id: string, m: { from: WorkState; to: WorkState; host: string; wait?: WorkWait; code?: WorkError; report?: { body: string; via: string }; run?: string; reportHash?: string; deferUntil?: number }): Promise<WorkTask>;
   /** This host's claim goes on (`conflict` once another host holds it). */
   renew(id: string, host: string): Promise<void>;
@@ -64,18 +67,26 @@ export type WorkOutcome =
   | { outcome: "skipped"; reason: string };
 
 /**
- * A report held for the owner's yes, on the device that ran it. The portal knows it by `runId` and `hash` (of `text`): only
- * the report waiting there now can be posted, and one turned down on any device never is.
+ * A report held for the owner's yes. The portal keeps it, for the owner's devices alone, by `runId` and `hash` (of `text`):
+ * any of them shows, edits and posts it, only the report waiting there now can be posted, and one turned down on any device
+ * never is. The device that ran it keeps a copy too (`work-held:<task>`), for a portal that does not keep the text.
  */
 export interface HeldReport { taskId: string; botId: string; runId: string; text: string; hash: string; at: number }
 export const heldKey = (taskId: string) => `work-held:${taskId}`;
 export const reportHash = (text: string) => sha256Hex(text);
 
-/** This device's held report for `t`, when it is the one waiting at the portal; a copy that is not (declined, replaced) is dropped. */
-export async function heldReport(kv: KvStore, t: Pick<WorkTask, "id" | "work">): Promise<HeldReport | undefined> {
+/**
+ * The report waiting for the owner on `t`: the portal's copy when it sends it (and its hash holds), else this device's when it
+ * is the one waiting; a device copy that is not (declined, replaced) is dropped.
+ */
+export async function heldReport(kv: KvStore, t: Pick<WorkTask, "id" | "work" | "assignee">): Promise<HeldReport | undefined> {
+  const waiting = t.work?.state === "waiting_owner" && t.work.wait === "result" ? t.work.held : undefined;
+  const p = t.assignee ? addressParts(t.assignee) : null;
+  if (waiting && typeof waiting.body === "string" && reportHash(waiting.body) === waiting.hash && p?.kind === "bot") {
+    return { taskId: t.id, botId: p.bot, runId: waiting.run, text: waiting.body, hash: waiting.hash, at: 0 };
+  }
   const held = await kv.get<HeldReport>(heldKey(t.id)).catch(() => undefined);
   if (!held) return undefined;
-  const waiting = t.work?.state === "waiting_owner" && t.work.wait === "result" ? t.work.held : undefined;
   if (waiting && held.runId === waiting.run && held.hash === waiting.hash && typeof held.text === "string" && reportHash(held.text) === held.hash) return held;
   // the portal says it waits for another run's report, or for none: this copy can never be posted
   if (t.work && !(t.work.state === "waiting_owner" && t.work.wait === "result" && !t.work.held)) await kv.delete?.(heldKey(t.id));
@@ -129,6 +140,7 @@ function keepClaim(h: WorkHost, taskId: string, host: string, ac: AbortControlle
 }
 
 const LOST = "Another device took the task back while it ran: nothing of this run was posted.";
+const NOT_ACCEPTED = "Your rules for this bot say it never takes work like this (Bot Studio, Work rules).";
 
 /**
  * Run a task this device claimed (`claimed` with `host`). `started`: the owner pressed Start, so work someone else gave the
@@ -150,7 +162,10 @@ export async function runTask(h: WorkHost, taskId: string, host: string, o: { st
   const bot = botId ? await h.bot(botId) : undefined;
   if (!bot?.bot || !botId) return fail("bot_missing", "That bot is not on the device that took the task.", (to, x) => move(to, x).catch(() => undefined));
   const address = (t.bot?.address ?? t.assignee) as BotAddress;
-  if (!startsNow(taskGate(t, address), o.started)) {
+  // the owner's rules for this bot decide, for everyone who shaped the task; work it never takes is not run, even on Start
+  const rules = resolveRules(bot);
+  if (taskGate(t, address, rules).start === "never") return fail("not_accepted", NOT_ACCEPTED, (to, x) => move(to, x));
+  if (!startsNow(taskGate(t, address, rules), o.started)) {
     await move("waiting_owner", { wait: "start" });
     return { outcome: "waiting", wait: "start" };
   }
@@ -173,7 +188,8 @@ export async function runTask(h: WorkHost, taskId: string, host: string, o: { st
     throw e;
   }
   const running = (to: WorkState, extra: { wait?: WorkWait; code?: WorkError } = {}) => h.portal.move(taskId, { from: "running", to, host, ...extra }).catch((e) => { if (!moved(e)) throw e; });
-  const gate = taskGate(now, address);
+  const gate = taskGate(now, address, rules);
+  if (gate.start === "never") return fail("not_accepted", NOT_ACCEPTED, running);
   if (!startsNow(gate, o.started)) {
     await running("waiting_owner", { wait: "start" });
     return { outcome: "waiting", wait: "start" };
@@ -204,7 +220,8 @@ export async function runTask(h: WorkHost, taskId: string, host: string, o: { st
     const hash = reportHash(text);
     await h.kv.set(heldKey(taskId), { taskId, botId, runId: r.runId, text, hash, at: at() } satisfies HeldReport);
     try {
-      await h.portal.move(taskId, { from: "running", to: "waiting_owner", host, wait: "result", run: r.runId, reportHash: hash });
+      // the portal keeps it for the owner's devices alone, so any of them can show, edit and post it
+      await h.portal.move(taskId, { from: "running", to: "waiting_owner", host, wait: "result", run: r.runId, reportHash: hash, report: { body: text, via: bot.title.slice(0, 60) } });
     } catch (e) {
       await h.kv.delete?.(heldKey(taskId));
       if (moved(e)) return { outcome: "skipped", reason: LOST };
@@ -251,7 +268,7 @@ export async function postHeld(h: WorkHost, taskId: string, host: string, text: 
     return { outcome: "skipped", reason: "No report waits for you on this task." };
   }
   const held = await heldReport(h.kv, t);
-  if (!held) return { outcome: "skipped", reason: "The report waiting is on the device that ran the task." };
+  if (!held) return { outcome: "skipped", reason: "The report waiting is on the device that ran the task (this portal does not keep it)." };
   const bot = await h.bot(held.botId);
   // One step, for this run's report only: posted once, and done only if it is posted (a report that fails to post still waits).
   try {

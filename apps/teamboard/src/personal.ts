@@ -12,7 +12,25 @@ import { MAX_DEPENDENCIES } from "./plan";
 export interface KvStore {
   get<T = unknown>(key: string): Promise<T | null | undefined>;
   set(key: string, value: unknown): Promise<void>;
+  delete?(key: string): Promise<void>;
+  /**
+   * Replace `key`'s value only while it is still `expected` (`undefined`: absent), atomically across the view and the worker
+   * (`storage.kv` `compareExchange`): no write of one ever erases the other's.
+   */
+  compareExchange?(key: string, expected: unknown, replacement: unknown): Promise<boolean>;
 }
+
+/**
+ * A host (or a runtime) without `storage.kv`'s `compareExchange`: the op is unknown there, or there is no capability call at
+ * all. Only then does the board write one value at a time; any other error of a swap is a real one.
+ */
+export const noSwap = (e: unknown): boolean =>
+  e instanceof TypeError || /compareExchange|no (such )?op(eration)?|unknown op|not supported|unsupported/i.test(e instanceof Error ? e.message : String(e));
+
+/** A claim (or a run) on a personal board that has not moved or renewed for this long may be taken by another driver. */
+export const PERSONAL_RECLAIM_MS = 15 * 60_000;
+/** How often a driver renews its claim while its run goes on: well inside {@link PERSONAL_RECLAIM_MS}. */
+export const PERSONAL_RENEW_MS = 60_000;
 
 export const PERSONAL_PREFIX = "personal:board:";
 /** Scoped by the local workspace id, so each local workspace keeps its own board. */
@@ -86,7 +104,12 @@ export async function loadPersonal(store: KvStore, workspace: string, now = Date
   const got = await store.get<PersonalState>(key);
   if (validState(got)) return { ...got, tasks: got.tasks.map(upgradeAssignee) };
   const seeded = seedState(workspace, now);
-  await store.set(key, seeded);
+  const swapped = store.compareExchange ? await store.compareExchange(key, got ?? undefined, seeded).catch((e) => { if ((e as { code?: unknown })?.code === "unsupported") return null; throw e; }) : null;
+  if (swapped === null) await store.set(key, seeded);
+  else if (!swapped) {
+    const again = await store.get<PersonalState>(key);
+    if (validState(again)) return { ...again, tasks: again.tasks.map(upgradeAssignee) };
+  }
   return seeded;
 }
 
@@ -258,11 +281,31 @@ const workFor = (t: Pick<Task, "assignee">): TaskWork | null => (t.assignee && a
 
 /** A personal board's bot work, moved like the portal's: compare-and-set along the same transitions, in the board's queue. */
 export interface PersonalWork {
-  /** Moves the task's work from `from` to `to`; false when it was no longer `from` (or the move is not allowed). */
-  move(id: string, from: WorkState, to: WorkState, extra?: { wait?: TaskWork["wait"]; error?: string }): Promise<boolean>;
+  /**
+   * Moves the task's work from `from` to `to`; false when it was no longer `from` (or the move is not allowed). With `host`, a
+   * claim names that driver from `claimed` on, and leaving `claimed` or `running` is that driver's alone.
+   */
+  move(id: string, from: WorkState, to: WorkState, extra?: { wait?: TaskWork["wait"]; error?: string; host?: string }): Promise<boolean>;
+  /** `host`'s claim goes on (its run is going); false once another driver holds the task, which stops the run. */
+  renew(id: string, host: string): Promise<boolean>;
+  /** A claim no driver renewed for {@link PERSONAL_RECLAIM_MS} (its device slept or quit): `host` takes it. */
+  reclaim(id: string, host: string): Promise<boolean>;
   /** The bot's report, as a comment from its address. */
   report(id: string, body: string, from: BotAddress, via: string): Promise<void>;
+  /**
+   * The report waiting for the owner's yes, kept apart from the board (`personal:held:<workspace>:<task>`), so no app reading
+   * the board's tasks sees it before the owner lets it go; it survives a restart.
+   */
+  held(id: string): Promise<PersonalHeld | undefined>;
+  hold(id: string, h: PersonalHeld): Promise<void>;
+  dropHeld(id: string): Promise<void>;
 }
+
+/** A personal task's report that waits for its owner: what the bot wrote, and as whom it goes on the task. */
+export interface PersonalHeld { text: string; botTitle: string; at: number }
+/** The longest report (a comment's length). */
+export const MAX_PERSONAL_REPORT = 4000;
+export const personalHeldKey = (workspace: string, id: string): string => `personal:held:${bare(workspace) || "default"}:${id}`;
 
 /**
  * A `BoardApi` over `storage.kv`. Writes are serialized through one queue per api, so quick changes in a row never
@@ -278,13 +321,34 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
   const ws = ctx.workspace;
   const key = personalKey(ws);
   let queue: Promise<unknown> = Promise.resolve();
+  // a host (or a test's store) without the atomic swap: one write at a time from here, as before
+  let atomic = !!store.compareExchange;
+  const swap = async (expected: unknown, next: unknown): Promise<boolean> => {
+    try {
+      return await store.compareExchange!(key, expected, next);
+    } catch (e) {
+      if ((e as { code?: unknown })?.code !== "unsupported") throw e;
+      atomic = false;
+      await store.set(key, next);
+      return true;
+    }
+  };
   const read = () => loadPersonal(store, ws, clock());
+  // One change at a time here; and against the other side (the view, the worker the host wakes), compare-and-set on the board's
+  // one key, read again on a conflict. A change that changes nothing writes nothing, so the host is not woken for it.
   const change = <T>(fn: (s: PersonalState, now: number) => T): Promise<T> => {
     const run = queue.then(async () => {
-      const s = JSON.parse(JSON.stringify(await read())) as PersonalState; // the worker's runtime has no structuredClone
-      const out = fn(s, clock());
-      await store.set(key, s);
-      return out;
+      for (let attempt = 0; ; attempt++) {
+        const raw = await store.get<PersonalState>(key);
+        const before = validState(raw) ? JSON.stringify({ ...raw, tasks: raw.tasks.map(upgradeAssignee) }) : JSON.stringify(seedState(ws, clock()));
+        const s = JSON.parse(before) as PersonalState; // the worker's runtime has no structuredClone
+        const out = fn(s, clock());
+        const after = JSON.stringify(s);
+        if (after === before && validState(raw)) return out;
+        if (!atomic) { await store.set(key, s); return out; }
+        if (await swap(raw ?? undefined, JSON.parse(after))) return out;
+        if (attempt >= 30) throw Object.assign(new Error("The board kept changing while this was saved: try again."), { code: "conflict" });
+      }
     });
     queue = run.catch(() => {});
     return run;
@@ -446,7 +510,22 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
     move: (id, from, to, extra = {}) => change((s, now) => {
       const t = s.tasks.find((x) => x.id === id);
       if (!t?.work || t.work.state !== from || !workMoveAllowed(from, to)) return false;
-      t.work = { state: to, ...(to === "waiting_owner" ? { wait: extra.wait ?? "start" } : {}), ...(extra.error && (to === "failed" || to === "waiting_owner") ? { error: extra.error.slice(0, 500) } : {}) };
+      if (extra.host && (from === "claimed" || from === "running") && t.work.host && t.work.host !== extra.host) return false;
+      const claim = (to === "claimed" || to === "running") && extra.host ? { host: extra.host, claimedAt: now } : {};
+      t.work = { state: to, ...claim, ...(to === "waiting_owner" ? { wait: extra.wait ?? "start" } : {}), ...(extra.error && (to === "failed" || to === "waiting_owner") ? { error: extra.error.slice(0, 500) } : {}) };
+      t.updatedAt = now;
+      return true;
+    }),
+    renew: (id, host) => change((s, now) => {
+      const t = s.tasks.find((x) => x.id === id);
+      if (!t?.work || !(t.work.state === "claimed" || t.work.state === "running") || t.work.host !== host) return false;
+      t.work = { ...t.work, claimedAt: now };
+      return true;
+    }),
+    reclaim: (id, host) => change((s, now) => {
+      const t = s.tasks.find((x) => x.id === id);
+      if (!t?.work || !(t.work.state === "claimed" || t.work.state === "running") || (t.work.claimedAt ?? 0) > now - PERSONAL_RECLAIM_MS) return false;
+      t.work = { state: "claimed", host, claimedAt: now };
       t.updatedAt = now;
       return true;
     }),
@@ -456,33 +535,108 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
       s.comments.push({ id: `cmt_${now.toString(36)}${s.seq.toString(36)}`, taskId: id, author: me, via: via.slice(0, 60), from, fromName: via.slice(0, 60), body: body.trim().slice(0, 4000) || "Done.", createdAt: now });
       t.commentCount += 1;
     }),
+    held: async (id) => {
+      const h = (await store.get<PersonalHeld>(personalHeldKey(ws, id))) ?? undefined;
+      return h && typeof h.text === "string" ? h : undefined;
+    },
+    hold: (id, h) => store.set(personalHeldKey(ws, id), { text: h.text.slice(0, MAX_PERSONAL_REPORT), botTitle: h.botTitle.slice(0, 60), at: h.at }),
+    // a store with no delete keeps an empty value: it is no report
+    dropHeld: (id) => (store.delete ? store.delete(personalHeldKey(ws, id)) : store.set(personalHeldKey(ws, id), null)),
   };
   return { api, work };
 }
 
-/** What the Agent answered for one personal task (`agent.bot.work.v1 {op: "personal"}`). */
-export interface PersonalRun { state: "done" | "failed" | "waiting_owner"; text?: string; error?: string; botTitle?: string }
+/**
+ * What the Agent answered for one personal task (`agent.bot.work.v1 {op: "personal"}`). `results: ask`: the bot's rules hold
+ * its report for the owner's yes (whoever wrote the task, an app, reads the board).
+ */
+export interface PersonalRun { state: "done" | "failed" | "waiting_owner"; text?: string; error?: string; botTitle?: string; results?: "free" | "ask" }
 
 /** One personal task's run: `started` when its owner pressed Start on a task someone else wrote. */
 export type RunPersonal = (botId: string, t: Task, o?: { started?: boolean }) => Promise<PersonalRun>;
 
 const WAITS_FOR_START = "An app or an agent wrote it or gave it to the bot, not you: start it yourself when you have read it.";
+const NOT_ACCEPTED = "Your rules for this bot say it never takes work like this (Agent, Bot Studio, Work rules).";
+/** Why the Agent would not run it (`detail.reason`): `waits_for_owner`, `not_accepted`. */
+const refusal = (e: unknown): string | undefined => ((e as { detail?: { reason?: unknown } })?.detail?.reason as string | undefined) ?? undefined;
 
-/** Runs a task claimed and running here, and reports back on it as the bot. */
-async function runClaimed(board: { work: PersonalWork }, t: Task, bot: string, run: RunPersonal, started: boolean): Promise<void> {
+/** Who drives a personal board's queue, and how often it renews its claim (tests make it quick). */
+export interface DriveOptions { host?: string; renewEveryMs?: number; now?: () => number }
+const newDriver = () => `drv_${Math.random().toString(36).slice(2, 12)}`;
+
+/**
+ * Renews `host`'s claim on `id` while a run goes on (a timeout chain: the worker's runtime has only setTimeout). The first
+ * renewal that finds another driver holding the task marks the run lost: nothing of it is posted.
+ */
+function keepClaim(board: { work: PersonalWork }, id: string, host: string, every: number): { stop(): void; readonly lost: boolean } {
+  let lost = false;
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const beat = async () => {
+    if (stopped) return;
+    if (!(await board.work.renew(id, host).catch(() => true))) { lost = true; return; }
+    if (!stopped) timer = setTimeout(() => void beat(), every);
+  };
+  timer = setTimeout(() => void beat(), every);
+  return { stop: () => { stopped = true; if (timer !== undefined) clearTimeout(timer); }, get lost() { return lost; } };
+}
+
+/**
+ * Runs a task claimed and running here (as `host`), and reports back on it as the bot. Whether it runs is the Agent's gate,
+ * under the bot's rules (Team board cannot know them): one that waits for its owner goes to `waiting_owner`, one the rules never
+ * take fails. While it runs, the claim is renewed; a run whose claim another driver took is not reported.
+ */
+async function runClaimed(board: { api: BoardApi; work: PersonalWork }, t0: Task, bot: string, run: RunPersonal, started: boolean, host: string, renewEveryMs = PERSONAL_RENEW_MS): Promise<void> {
+  // the task as it is now: an edit since it was listed counts
+  const t = (await board.api.task(t0.id).catch(() => ({ task: t0 }))).task;
+  const mv = (to: WorkState, extra: { wait?: TaskWork["wait"]; error?: string } = {}) => board.work.move(t.id, "running", to, { ...extra, host });
+  const claim = keepClaim(board, t.id, host, renewEveryMs);
   let r: PersonalRun;
   try {
     r = started ? await run(bot, t, { started }) : await run(bot, t);
   } catch (e) {
-    await board.work.move(t.id, "running", "failed", { error: e instanceof Error ? e.message : String(e) });
+    claim.stop();
+    if (claim.lost) return;
+    const why = refusal(e);
+    if (why === "waits_for_owner" && !started) await mv("waiting_owner", { wait: "start", error: WAITS_FOR_START });
+    else await mv("failed", { error: why === "not_accepted" ? NOT_ACCEPTED : e instanceof Error ? e.message : String(e) });
     return;
   }
-  if (r.state === "waiting_owner") await board.work.move(t.id, "running", "waiting_owner", { wait: "approval", error: "It stopped for an approval: run it with Agent to answer it." });
-  else if (r.state === "failed") await board.work.move(t.id, "running", "failed", { error: r.error ?? "The run failed." });
-  else {
+  claim.stop();
+  if (claim.lost) return;
+  if (r.state === "waiting_owner") await mv("waiting_owner", { wait: "approval", error: "It stopped for an approval: run it with Agent to answer it." });
+  else if (r.state === "failed") await mv("failed", { error: r.error ?? "The run failed." });
+  else if (r.results === "ask") {
+    // whoever wrote it (an app reads the board) sees the report only once the owner lets it go
+    await board.work.hold(t.id, { text: (r.text ?? "").trim() || "Done.", botTitle: r.botTitle ?? t.assigneeLabel ?? bot, at: Date.now() });
+    if (!(await mv("waiting_owner", { wait: "result", error: "Its report waits for you: read it, then post it or turn it down." }))) await board.work.dropHeld(t.id);
+  } else if (await mv("done")) {
+    // done only while this driver held it: the report follows the move, once
     await board.work.report(t.id, r.text ?? "Done.", t.assignee as BotAddress, r.botTitle ?? t.assigneeLabel ?? bot);
-    await board.work.move(t.id, "running", "done");
   }
+}
+
+/**
+ * The owner lets a personal task's held report go: `text`, what they read (and perhaps edited), is posted as the bot and the
+ * work is done. False when no report waits there.
+ */
+export async function postPersonalHeld(board: { api: BoardApi; work: PersonalWork }, id: string, text: string): Promise<boolean> {
+  const body = text.trim();
+  if (!body || body.length > MAX_PERSONAL_REPORT) throw Object.assign(new Error(`A report is 1–${MAX_PERSONAL_REPORT} characters.`), { code: "invalid_input" });
+  const { task: t } = await board.api.task(id);
+  const held = await board.work.held(id);
+  if (!held || t.work?.state !== "waiting_owner" || t.work.wait !== "result" || !myBot(t)) return false;
+  if (!(await board.work.move(id, "waiting_owner", "done"))) return false;
+  await board.work.report(id, body, t.assignee as BotAddress, held.botTitle);
+  await board.work.dropHeld(id);
+  return true;
+}
+
+/** The owner turns a personal task's work down: it fails, and a held report is dropped. */
+export async function declinePersonalWork(board: { work: PersonalWork }, id: string): Promise<boolean> {
+  const ok = await board.work.move(id, "waiting_owner", "failed", { error: "You turned it down." });
+  if (ok) await board.work.dropHeld(id);
+  return ok;
 }
 
 const myBot = (t: Task): string | null => {
@@ -491,25 +645,28 @@ const myBot = (t: Task): string | null => {
 };
 
 /**
- * The personal board's queue, driven on this device: each queued task of one of my bots is claimed, run by the Agent (held to
- * Ask, stopping at the first approval), and reported back on the task as the bot. A task an app or an agent wrote (through
- * Team board's actions) is not its owner's words: it waits for them to start it (`startPersonalWork`). Returns how many ran.
+ * The personal board's queue, driven on this device: each queued task of one of my bots is claimed, handed to the Agent (whose
+ * gate, under the bot's rules, runs it held to Ask, stopping at the first approval, or says it waits for its owner or is never
+ * taken), and reported back on the task as the bot. A task an app or an agent wrote (through Team board's actions) waits for
+ * its owner to start it (`startPersonalWork`) unless the bot's rules let that app start it. Returns how many were handed over.
  * A task another driver took meanwhile is left to it.
  */
-export async function drivePersonalWork(board: { api: BoardApi; work: PersonalWork }, run: RunPersonal): Promise<number> {
+export async function drivePersonalWork(board: { api: BoardApi; work: PersonalWork }, run: RunPersonal, o: DriveOptions = {}): Promise<number> {
+  const host = o.host ?? newDriver();
+  const now = o.now ?? Date.now;
   const { tasks } = await board.api.board();
   let ran = 0;
   for (const t of tasks) {
     const bot = myBot(t);
-    if (t.work?.state !== "queued" || !bot) continue;
-    if (!(await board.work.move(t.id, "queued", "claimed"))) continue;
-    if (!ownersOwn(t)) {
-      await board.work.move(t.id, "claimed", "waiting_owner", { wait: "start", error: WAITS_FOR_START });
-      continue;
-    }
-    if (!(await board.work.move(t.id, "claimed", "running"))) continue;
+    if (!bot || !t.work) continue;
+    // queued work, and a claim nobody renewed for a while (the device that took it slept or quit)
+    const stale = (t.work.state === "claimed" || t.work.state === "running") && (t.work.claimedAt ?? 0) <= now() - PERSONAL_RECLAIM_MS;
+    if (t.work.state === "queued") { if (!(await board.work.move(t.id, "queued", "claimed", { host }))) continue; }
+    else if (stale) { if (!(await board.work.reclaim(t.id, host))) continue; }
+    else continue;
+    if (!(await board.work.move(t.id, "claimed", "running", { host }))) continue;
     ran++;
-    await runClaimed(board, t, bot, run, false);
+    await runClaimed(board, t, bot, run, false, host, o.renewEveryMs);
   }
   return ran;
 }
@@ -519,7 +676,8 @@ export async function startPersonalWork(board: { api: BoardApi; work: PersonalWo
   const { task: t } = await board.api.task(id);
   const bot = myBot(t);
   if (!bot || t.work?.state !== "waiting_owner" || t.work.wait !== "start") return false;
-  if (!(await board.work.move(id, "waiting_owner", "claimed")) || !(await board.work.move(id, "claimed", "running"))) return false;
-  await runClaimed(board, t, bot, run, true);
+  const host = newDriver();
+  if (!(await board.work.move(id, "waiting_owner", "claimed", { host })) || !(await board.work.move(id, "claimed", "running", { host }))) return false;
+  await runClaimed(board, t, bot, run, true, host);
   return true;
 }

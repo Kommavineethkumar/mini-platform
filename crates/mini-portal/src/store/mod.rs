@@ -53,6 +53,9 @@ pub trait Tx {
     fn org_by_id(&mut self, id: &str) -> MiniResult<Option<Org>>;
     fn org_by_slug(&mut self, slug: &str) -> MiniResult<Option<Org>>;
     fn update_org(&mut self, o: &Org) -> MiniResult<()>;
+    /// A setting of the portal itself (`portal_settings`), such as the operator's default for bot sharing.
+    fn portal_setting(&mut self, key: &str) -> MiniResult<Option<String>>;
+    fn put_portal_setting(&mut self, key: &str, value: &str) -> MiniResult<()>;
     fn all_orgs(&mut self) -> MiniResult<Vec<Org>>;
     fn orgs_for_user(&mut self, user_id: &str) -> MiniResult<Vec<(Org, OrgMember)>>;
     fn upsert_org_member(&mut self, m: &OrgMember) -> MiniResult<()>;
@@ -203,9 +206,14 @@ pub trait Tx {
     /// Every field but the work ones: those move only through [`Tx::set_task_assignment`] and [`Tx::task_work_swap`].
     fn update_task(&mut self, t: &TaskRow) -> MiniResult<()>;
     /// A new assignee: who assigned it and the work it starts (or none), replacing any claim.
-    fn set_task_assignment(&mut self, id: &str, assigned_by: Option<&Address>, assigned_via: bool, work: Option<&TaskWork>) -> MiniResult<()>;
+    fn set_task_assignment(&mut self, id: &str, assigned_by: Option<&Address>, assigned_via: bool, assigned_app: Option<&str>, work: Option<&TaskWork>) -> MiniResult<()>;
     /// Compare-and-set of a task's work: only while it is `from` and `fence` holds. False when it no longer was.
     fn task_work_swap(&mut self, id: &str, from: WorkState, fence: WorkFence<'_>, next: &TaskWork, at: i64) -> MiniResult<bool>;
+    /// The text of the report waiting on `task_id`, when it is the one `run` and `hash` name (`task_held_reports`). Read only for
+    /// the bot's owner (`tasks::work`): never part of a task, its events or its audit.
+    fn held_report_text(&mut self, task_id: &str, run: &str, hash: &str) -> MiniResult<Option<String>>;
+    fn put_held_report(&mut self, task_id: &str, run: &str, hash: &str, body: &str, at: i64) -> MiniResult<()>;
+    fn delete_held_report(&mut self, task_id: &str) -> MiniResult<()>;
     /// A claim's sign of life: `claimed_at = at` while `host` holds the work (`claimed` or `running`). Not a move: nothing
     /// else changes, not even `updated_at`. False when `host` no longer holds it.
     fn task_work_renew(&mut self, id: &str, host: &str, at: i64) -> MiniResult<bool>;

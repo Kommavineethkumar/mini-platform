@@ -349,6 +349,7 @@ fn portal(mut p: lexopt::Parser) -> Result<()> {
             seed_packages,
             federation,
             federation_insecure_local,
+            shared_bots: None,
         })
         .await?;
         println!("Mini portal running at {}  (data {})", running.url(), data.display());

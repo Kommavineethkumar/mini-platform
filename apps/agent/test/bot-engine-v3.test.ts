@@ -402,6 +402,16 @@ describe("agent.bot.trigger.v1 ledger, idempotency order, runs and replay", () =
     expect((kv.get("bot-idem:bot") as { key: string }[]).map((e) => e.key)).toEqual(["k1"]);
   });
 
+  it("follows the owner's rule for schedules and triggers: never fires for nobody, ask fires only for the person", async () => {
+    const { ctx, kv } = fakeCtx(() => say("ok"));
+    const fire = (actor: unknown) => worker["agent.bot.trigger.v1"]({ conversationId: "bot", triggerId: "t_pr", payload: { action: "opened" } }, { ...ctx, actor } as never);
+    kv.set("conv:bot", botConv("bot", { botTriggers: triggers, botWorkRules: { rows: { schedule: { start: "never", results: "post" } } } }));
+    for (const actor of [{ kind: "user" }, { kind: "app", appId: "dev.mini.recipes" }]) expect(await fire(actor)).toMatchObject({ fired: false, reason: "not_accepted" });
+    kv.set("conv:bot", botConv("bot", { botTriggers: triggers, botWorkRules: { rows: { schedule: { start: "ask", results: "post" } } } }));
+    expect(await fire({ kind: "app", appId: "dev.mini.recipes" })).toMatchObject({ fired: false, reason: "waits_for_owner" });
+    expect(await fire({ kind: "user" })).toMatchObject({ fired: true });
+  });
+
   it("records runs in the ledger with health telemetry, lists them, and replays one exactly", async () => {
     const { ctx, kv, models } = fakeCtx((args) => say(`Reviewed ${JSON.stringify(args.messages).includes('\\"n\\": 7') ? "PR 7" : "?"}.`));
     kv.set("conv:bot", botConv("bot", { botTriggers: [...triggers, { id: "daily", kind: "schedule", label: "Daily", enabled: true, scheduleHint: "daily at 08:00", timeZone: "UTC" }] }));

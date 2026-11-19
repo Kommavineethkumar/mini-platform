@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { addToMyAgent, agentBotInput, agentChatView, blankBot, botInput, conversationIdOf, filterBots, formFromBot, openInAgent, validateBot } from "./bots";
+import { addToMyAgent, agentBotInput, agentChatView, blankBot, botInput, conversationIdOf, filterBots, formFromBot, openInAgent, sharingChoiceText, sharingOf, validateBot } from "./bots";
 import { normBot } from "./portal";
 import type { TeamBot } from "./types";
 
@@ -8,6 +8,18 @@ const bot: TeamBot = {
   defaultMode: "read", recommendedModel: "claude-sonnet-5-5", scheduleHint: "Every weekday at 9:00", allowedActions: ["notes.*", "teamboard.*"],
   createdBy: "u", createdAt: 1, updatedAt: 1,
 };
+
+describe("bot sharing", () => {
+  const org = { id: "o", slug: "o", name: "O" };
+  it("reads the org's choice, or the portal's default, and is absent on an older portal", () => {
+    expect(sharingOf({ ...org })).toBeUndefined();
+    expect(sharingOf(undefined)).toBeUndefined();
+    expect(sharingOf({ ...org, sharedBots: false, sharedBotsChoice: null })).toEqual({ on: false, choice: null });
+    expect(sharingOf({ ...org, sharedBots: true, sharedBotsChoice: true })).toEqual({ on: true, choice: true });
+    expect(sharingChoiceText({ on: false, choice: null })).toBe("Each person's own (the portal's default)");
+    expect(sharingChoiceText({ on: true, choice: true })).toBe("Shared with colleagues");
+  });
+});
 
 describe("agent hand-off", () => {
   it("maps a blueprint onto agent.bot.create.v1", () => {

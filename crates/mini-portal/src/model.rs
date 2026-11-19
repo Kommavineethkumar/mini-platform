@@ -133,6 +133,8 @@ pub struct Org {
     pub color: Option<String>,
     pub created_at: i64,
     pub created_by: String,
+    /// Whether colleagues see and assign each other's bots: `None` follows the portal's default (`service::bots::shared`).
+    pub shared_bots: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -884,7 +886,17 @@ pub struct BotMember {
     pub workspace_id: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
+    /// Whether work colleagues give it starts, waits for the owner, or is not taken at all: the owner's rule for colleagues,
+    /// mirrored from the bot's rules on their device. The portal acts on `never` only (nobody else is offered the bot or may
+    /// give it work); the owner's Agent decides the rest.
+    pub colleagues: StartRule,
 }
+
+str_enum!(
+    /// What a bot does with work from one source (docs/design/company-and-federation.md § 2): starts at once, waits for its
+    /// owner's Start, or never takes it.
+    StartRule { Start => "start", Ask => "ask", Never => "never" }
+);
 
 str_enum!(
     /// Where a bot's task is in its work: `queued → claimed → running → waiting_owner → done | failed` (`tasks::TRANSITIONS`).
@@ -903,15 +915,21 @@ str_enum!(
 pub enum Writer {
     /// A person writing themselves, or one of their bots acting for them (`as`).
     By(Address),
-    /// An agent or an app writing for a person (`via`): not that person's own words.
-    Via(String),
+    /// An agent or an app writing for a person (`via`): not that person's own words. The app's id when the person's host
+    /// named the app that wrote it (`viaApp`, [`app_id`]); `None` for an agent, or any app nobody vouched for.
+    Via(String, Option<String>),
 }
 
 impl Writer {
     pub fn parse(s: &str) -> Option<Self> {
         match s.strip_prefix("via:") {
-            Some(user) if !user.is_empty() => Some(Writer::Via(user.to_string())),
-            Some(_) => None,
+            Some(rest) => {
+                let (user, app) = match rest.split_once(':') {
+                    Some((u, a)) => (u, app_id(a)),
+                    None => (rest, None),
+                };
+                (!user.is_empty()).then(|| Writer::Via(user.to_string(), app))
+            }
             None => Address::parse(s).map(Writer::By),
         }
     }
@@ -921,8 +939,39 @@ impl std::fmt::Display for Writer {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Writer::By(a) => write!(f, "{a}"),
-            Writer::Via(user) => write!(f, "via:{user}"),
+            Writer::Via(user, None) => write!(f, "via:{user}"),
+            Writer::Via(user, Some(app)) => write!(f, "via:{user}:{app}"),
         }
+    }
+}
+
+/// An app's id (`dev.mini.capital`): lowercase dotted words, at most 100 characters; anything else is no app id.
+pub fn app_id(s: &str) -> Option<String> {
+    let s = s.trim();
+    let word = |w: &str| !w.is_empty() && w.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') && !w.starts_with('-');
+    (s.len() <= 100 && s.split('.').count() >= 2 && s.split('.').all(word)).then(|| s.to_string())
+}
+
+str_enum!(
+    /// Who shaped a bot's task, as one of the work sources its owner sets rules for (docs/design/company-and-federation.md
+    /// § 2, "One trust policy"): `own` (the owner or the owner's bots), `teammate` (a person who wrote or edited a task the
+    /// owner gave the bot), `colleague` (a person who gave it the task, while the org shares bots and the bot's
+    /// `accepts_from` covers them), `app` (an agent or an app writing or assigning for someone), `federated` (anyone on
+    /// another portal), `outside` (a person neither covers: their work always waits for the owner), `unknown`.
+    PartySource { Own => "own", Teammate => "teammate", Colleague => "colleague", App => "app", Federated => "federated", Outside => "outside", Unknown => "unknown" }
+);
+
+impl PartialOrd for PartySource {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+/// In the order of [`PartySource::ALL`], so a task's parties list the same way every time.
+impl Ord for PartySource {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        let at = |s: &PartySource| PartySource::ALL.iter().position(|x| x == s);
+        at(self).cmp(&at(other))
     }
 }
 
@@ -949,7 +998,7 @@ str_enum!(
     /// detail (an exception, a model's error) stays on the owner's device.
     WorkError {
         BotMissing => "bot_missing", CircuitOpen => "circuit_open", NotStarted => "not_started", RunFailed => "run_failed",
-        RunStopped => "run_stopped", Declined => "declined", HostGaveUp => "host_gave_up"
+        RunStopped => "run_stopped", Declined => "declined", HostGaveUp => "host_gave_up", NotAccepted => "not_accepted"
     }
 );
 
@@ -963,6 +1012,7 @@ impl WorkError {
             WorkError::RunStopped => "The run stopped early.",
             WorkError::Declined => "Its owner turned it down.",
             WorkError::HostGaveUp => "The device that took it could not finish it.",
+            WorkError::NotAccepted => "The bot's owner does not let it take work like this.",
         }
     }
 }

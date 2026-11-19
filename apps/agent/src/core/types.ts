@@ -1512,6 +1512,8 @@ export interface MailTrigger {
   hops: number;
   /** Everyone in the thread. */
   members: Address[];
+  /** The gate's word on what the bot sends back (core/work.ts): `free` lets its answer in the thread go without the owner. */
+  results?: "free" | "ask";
 }
 export interface RunOptions { mail?: MailTrigger }
 export interface Run { mail?: Pick<MailTrigger, "messageId" | "conversation" | "from" | "hops"> }
@@ -1551,8 +1553,14 @@ export interface Run { work?: { taskId: string } }
 export interface Conversation {
   /** "Can take work": registered at the portal, so the owner's and teammates' tasks can be assigned to it. */
   botTakesWork?: boolean;
-  /** Whose work starts at once without the owner: `owner` (default), `team` or `org`. */
+  /** Who sees it and may give it work while the org shares bots: `owner` (default), `team` or `org`. */
   botAcceptsFrom?: import("./work").AcceptsFrom;
+  /**
+   * The owner's rules for its work, one row per source (core/work.ts `WorkRules`, `resolveRules`): which start on their own,
+   * wait for the owner's Start, or are never taken, and whose results wait for the owner. Set only by the person
+   * (`checkRules`), never by an import, a template or a run.
+   */
+  botWorkRules?: import("./work").WorkRules;
   /** "May assign work": a lead bot, offered `task_assign` on the tasks it is given. */
   botMayAssign?: boolean;
   /** A task's chat of bot `workOf` (core/work.ts `workChat`): runs as that bot, with none of its owner's chat. */
@@ -1560,7 +1568,7 @@ export interface Conversation {
 }
 
 /** A registered bot, as `GET /orgs/{org}/bots/members` lists it. */
-export interface BotMemberInfo { address: BotAddress; name: string; role?: string; acceptsFrom: import("./work").AcceptsFrom; mine: boolean; workspaceId?: string | null; owner?: { id: string; name: string } }
+export interface BotMemberInfo { address: BotAddress; name: string; role?: string; acceptsFrom: import("./work").AcceptsFrom; colleagues?: import("./work").StartRule; mine: boolean; workspaceId?: string | null; owner?: { id: string; name: string } }
 
 /** What `task_assign` needs, where this platform reaches the portal. */
 export interface WorkAssignPort {

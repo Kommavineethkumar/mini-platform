@@ -109,6 +109,8 @@ pub struct TaskRow {
     pub assigned_by: Option<Address>,
     /// The assignment was made by an agent or an app writing for `assigned_by` (`via`): not that person's own choice.
     pub assigned_via: bool,
+    /// The app that made it, when the person's host named it (`viaApp`).
+    pub assigned_app: Option<String>,
     /// The task a lead bot split this one from.
     pub parent_id: Option<String>,
     /// Everyone whose words are in the title and notes: each person, bot or agent that wrote them, kept when anything else
@@ -186,6 +188,10 @@ pub struct TaskIn {
     /// Name of the agent acting for the caller (shown on the task and in the audit).
     #[serde(default)]
     pub via: Option<String>,
+    /// With `via`: the id of the app writing, as the caller's host knows it (`dev.mini.capital`), so a bot's owner can let
+    /// that app's work start on its own. Never an agent's own name for itself.
+    #[serde(default)]
+    pub via_app: Option<String>,
     /// Custom field values keyed by field id or name.
     #[serde(default)]
     pub fields: Option<Map<String, Value>>,
@@ -235,15 +241,28 @@ pub struct TaskPatch {
     /// Name of the agent or app writing for the caller: the title and notes it writes are not the caller's own words.
     #[serde(default)]
     pub via: Option<String>,
+    /// With `via`: the app's id, as on create.
+    #[serde(default)]
+    pub via_app: Option<String>,
 }
 
-/// Who a request's title and notes are from: the bot the caller acts as, an agent writing for them, or the caller.
-fn writer(user: &User, acting_as: Option<&Address>, via: Option<&str>) -> Writer {
+/// Who a request's title and notes are from: the bot the caller acts as, an agent or app writing for them (with the app's id
+/// when their host named it), or the caller.
+fn writer(user: &User, acting_as: Option<&Address>, via: Option<&str>, via_app: Option<&str>) -> Writer {
     match (acting_as, via) {
         (Some(bot), _) => Writer::By(bot.clone()),
-        (None, Some(_)) => Writer::Via(user.id.clone()),
+        (None, Some(_)) => Writer::Via(user.id.clone(), via_app.map(String::from)),
         // an id that is no address cannot be anyone's own words
-        (None, None) => Address::user(&user.id).map(Writer::By).unwrap_or_else(|| Writer::Via(user.id.clone())),
+        (None, None) => Address::user(&user.id).map(Writer::By).unwrap_or_else(|| Writer::Via(user.id.clone(), None)),
+    }
+}
+
+/// `viaApp` of a request: an app id, and only with `via` (an app is always also named for the people who read the task).
+fn clean_via_app(via: Option<&str>, app: Option<&str>) -> MiniResult<Option<String>> {
+    match app.map(str::trim).filter(|a| !a.is_empty()) {
+        None => Ok(None),
+        Some(_) if via.is_none() => Err(MiniError::invalid("viaApp goes with via: name the app for the people who read the task.")),
+        Some(a) => app_id(a).map(Some).ok_or_else(|| MiniError::invalid("viaApp is an app's id, such as dev.mini.capital.")),
     }
 }
 
@@ -252,7 +271,7 @@ impl TaskPatch {
     fn only_reassigns_to(&self) -> Option<&str> {
         // Every field is named, so one added later does not ride along with a manager's reassignment unnoticed.
         // `via` only says an agent or app made the change for the caller; the assignment is still the manager's.
-        let TaskPatch { base: _, title, notes, column, index, assignee, assignee_label: _, due, milestone_id, labels, fields, force, risk, via: _ } = self;
+        let TaskPatch { base: _, title, notes, column, index, assignee, assignee_label: _, due, milestone_id, labels, fields, force, risk, via: _, via_app: _ } = self;
         let untouched = title.is_none()
             && notes.is_none()
             && column.is_none()
@@ -983,11 +1002,12 @@ pub fn create_task(
         None => None,
     };
     let parent_id = parent.as_ref().map(|p| p.id.clone());
-    let (assignee, assignee_label) = validate_assignee(tx, &sc, user, acting_as.as_ref(), input.assignee)?;
+    let (assignee, assignee_label) = validate_assignee(tx, &sc, user, acting_as.as_ref(), input.assignee, None)?;
     let due = input.due.as_deref().map(clean_due).transpose()?.flatten();
     let labels = clean_labels(input.labels.unwrap_or_default())?;
     let risk = input.risk.as_deref().map(Risk::parse).transpose()?.unwrap_or(Risk::Low);
     let via = clean_via(input.via.as_deref())?;
+    let via_app = clean_via_app(via.as_deref(), input.via_app.as_deref())?;
     let (fields, _) = apply_fields(
         tx,
         &sc,
@@ -1009,8 +1029,9 @@ pub fn create_task(
         .max()
         .unwrap_or(0);
     let now = now_ms();
-    let mut content_by = BTreeSet::from([writer(user, acting_as.as_ref(), via.as_deref())]);
+    let mut content_by = BTreeSet::from([writer(user, acting_as.as_ref(), via.as_deref(), via_app.as_deref())]);
     let assigned_via = assignee.is_some() && acting_as.is_none() && via.is_some();
+    let assigned_app = via_app.clone().filter(|_| assigned_via);
     content_by.extend(parent.iter().flat_map(work::inherited));
     let t = TaskRow {
         id: new_id("tsk"),
@@ -1038,15 +1059,17 @@ pub fn create_task(
         work: work::starts(assignee.as_ref()),
         assigned_by: assignee.as_ref().and(acting_as.clone().or_else(|| Address::user(&user.id))),
         assigned_via,
+        assigned_app,
         content_by,
         assignee,
         assignee_label,
         parent_id,
     };
     tx.insert_task(&t)?;
+    let label = event_label(tx, &t)?;
     let detail = json!({
         "title": t.title, "column": column_name(&board, &t.column_id), "workspaceId": t.workspace_id, "projectId": t.project_id,
-        "assignee": t.assignee, "assigneeLabel": t.assignee_label, "parentId": t.parent_id,
+        "assignee": t.assignee, "assigneeLabel": label, "parentId": t.parent_id,
         "fields": boardcfg::values_out(&cfg.fields, &t.fields),
     });
     audit(
@@ -1072,7 +1095,7 @@ pub fn get_task(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
     require(tx, user, Perm::ReadTasks, &sc)?;
     let cfg =
         boardcfg::load_board_config(tx, &sc.org_id, &sc.workspace_id, sc.project_id.as_deref())?;
-    let comments = comments_json(tx, &t.id)?;
+    let comments = comments_json(tx, user, &t.id)?;
     let mut names = Names::default();
     let count = comments.len() as i64;
     Ok(
@@ -1098,6 +1121,7 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, mut p: TaskPatch) -> 
     }
     discussion::merge_patch(&t,&mut p)?;
     let via = clean_via(p.via.as_deref())?;
+    let via_app = clean_via_app(via.as_deref(), p.via_app.as_deref())?;
     let (board, cfg) = board_with_config(tx, &sc)?;
     let from_column = t.column_id.clone();
     let mut fields: Vec<String> = Vec::new();
@@ -1120,7 +1144,7 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, mut p: TaskPatch) -> 
         }
     }
     if fields.iter().any(|f| f == "title" || f == "notes") {
-        t.content_by.insert(writer(user, None, via.as_deref()));
+        t.content_by.insert(writer(user, None, via.as_deref(), via_app.as_deref()));
     }
     if let Some(risk) = &p.risk {
         let risk = Risk::parse(risk)?;
@@ -1133,7 +1157,8 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, mut p: TaskPatch) -> 
     let before = t.assignee.clone();
     let mut reassigned = false;
     if let Some(a) = p.assignee {
-        let (assignee, label) = validate_assignee(tx, &sc, user, None, a)?;
+        // the assignee it has already is not given again: editing a task never needs the right to give its bot work
+        let (assignee, label) = validate_assignee(tx, &sc, user, None, a, t.assignee.as_ref())?;
         if assignee != t.assignee || label != t.assignee_label {
             reassigned = assignee != t.assignee;
             t.assignee = assignee;
@@ -1219,8 +1244,9 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, mut p: TaskPatch) -> 
         // A new assignee starts over: a bot's work is queued again for its owner's host, anything earlier is dropped.
         t.assigned_by = t.assignee.as_ref().and(Address::user(&user.id));
         t.assigned_via = t.assigned_by.is_some() && via.is_some();
+        t.assigned_app = via_app.clone().filter(|_| t.assigned_via);
         t.work = work::starts(t.assignee.as_ref());
-        tx.set_task_assignment(&t.id, t.assigned_by.as_ref(), t.assigned_via, t.work.as_ref())?;
+        tx.set_task_assignment(&t.id, t.assigned_by.as_ref(), t.assigned_via, t.assigned_app.as_deref(), t.work.as_ref())?;
     }
     if moved {
         reposition(tx, &board, &t.id, &target_column, p.index)?;
@@ -1465,7 +1491,7 @@ pub fn delete_task(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> 
 pub fn list_comments(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
     let t = find_task(tx, id)?;
     require(tx, user, Perm::ReadTasks, &Scope::of_task(&t))?;
-    Ok(json!({"comments": comments_json(tx, &t.id)?}))
+    Ok(json!({"comments": comments_json(tx, user, &t.id)?}))
 }
 
 pub fn add_comment(tx: &mut dyn Tx, user: &User, id: &str, input: CommentIn) -> MiniResult<Value> {
@@ -1501,18 +1527,23 @@ pub fn add_comment(tx: &mut dyn Tx, user: &User, id: &str, input: CommentIn) -> 
     };
     tx.insert_task_comment(&c)?;
     discussion::mentions(tx, user, &t, &c)?;
+    // a bot's comment is `via` its name: in the event every board reader hears, only while the org shares bots
+    let via = match &c.from {
+        Some(a) if a.is_bot() && !crate::service::bots::shared_in(tx, &t.org_id)? => Some(crate::service::bots::HIDDEN_BOT.to_string()),
+        _ => c.via.clone(),
+    };
     audit(
         tx,
         &t.org_id,
         user,
-        c.via.as_deref(),
+        via.as_deref(),
         "task.comment",
         "task",
         &t.id,
         json!({"title": t.title, "commentId": c.id, "workspaceId": t.workspace_id, "projectId": t.project_id, "from": c.from}),
     )?;
     let mut names = Names::default();
-    Ok(json!({"comment": comment_json(tx, &mut names, &c)?}))
+    Ok(json!({"comment": comment_json(tx, user, &mut names, &c)?}))
 }
 
 /// Tasks across every board in an org that the caller can read (the "My tasks" view).
@@ -1824,10 +1855,19 @@ fn assigned(tx: &mut dyn Tx, user: &User, via: Option<&str>, t: &TaskRow, a: &Ad
         tx.notification_put(&t.org_id, NotificationAbout::TaskAssigned { task: &t.id, assignee: a }, &owner, &user.id, &t.title)?;
     }
     let detail = json!({
-        "title": t.title, "assignee": a, "assigneeLabel": t.assignee_label, "owner": owner,
+        "title": t.title, "assignee": a, "assigneeLabel": event_label(tx, t)?, "owner": owner,
         "workspaceId": t.workspace_id, "projectId": t.project_id,
     });
     audit(tx, &t.org_id, user, via, "task.assign", "task", &t.id, detail)
+}
+
+/// The assignee's label in an event or audit row, which every reader of the board (and the org's admins) sees: a bot's name
+/// only while the org shares bots.
+pub(crate) fn event_label(tx: &mut dyn Tx, t: &TaskRow) -> MiniResult<Option<String>> {
+    Ok(match &t.assignee {
+        Some(a) if a.is_bot() && !crate::service::bots::shared_in(tx, &t.org_id)? => Some(crate::service::bots::HIDDEN_BOT.to_string()),
+        _ => t.assignee_label.clone(),
+    })
 }
 
 /// The stored `(assignee, assignee_label)` for what the request asked. A person must be an active member who can work on the
@@ -1841,6 +1881,7 @@ fn validate_assignee(
     user: &User,
     acting_as: Option<&Address>,
     a: Option<AssigneeIn>,
+    current: Option<&Address>,
 ) -> MiniResult<(Option<Address>, Option<String>)> {
     let lead_only = || MiniError::invalid("A lead bot assigns work only to its owner's other registered bots.");
     let a = match a {
@@ -1874,10 +1915,19 @@ fn validate_assignee(
     if !a.is_bot() {
         return Ok((Some(a), None));
     }
+    // Someone else's bot is theirs alone unless the org shares bots (docs/design/company-and-federation.md § 2, Decisions).
+    // Said the same whether it is registered or not, so the refusal tells nothing about another person's bots.
+    if a.owner() != user.id && current != Some(&a) && !crate::service::bots::shared_in(tx, &sc.org_id)? {
+        return Err(MiniError::invalid("Bots are not shared in this organization: only their owner gives them work.").with_detail(json!({"code": "bot_not_shared"})));
+    }
     let member = tx.bot_member(&sc.org_id, &a)?.ok_or_else(|| {
         MiniError::invalid(format!("That bot of {} is not registered to take work: its owner turns on \"Can take work\" in Bot Studio.", u.name))
             .with_detail(json!({"code": "bot_not_registered"}))
     })?;
+    // its owner's rule says it never takes work from colleagues
+    if a.owner() != user.id && current != Some(&a) && member.colleagues == StartRule::Never {
+        return Err(MiniError::invalid(format!("{}'s bot {} does not take work from colleagues.", u.name, member.name)).with_detail(json!({"code": "bot_not_accepting"})));
+    }
     Ok((Some(a), Some(member.name)))
 }
 
@@ -1886,9 +1936,26 @@ fn validate_assignee(
 #[derive(Default)]
 struct Names {
     users: HashMap<String, Value>,
+    shared: HashMap<String, bool>,
 }
 
 impl Names {
+    /// What `reader` is shown for a bot in `org`: its name, or "A bot" when it is someone else's and bots are not shared.
+    fn bot(&mut self, tx: &mut dyn Tx, reader: &str, org: &str, bot: &Address, name: String) -> MiniResult<String> {
+        if bot.owner() == reader {
+            return Ok(name);
+        }
+        let shared = match self.shared.get(org) {
+            Some(s) => *s,
+            None => {
+                let s = crate::service::bots::shared_in(tx, org)?;
+                self.shared.insert(org.to_string(), s);
+                s
+            }
+        };
+        Ok(if shared { name } else { crate::service::bots::HIDDEN_BOT.to_string() })
+    }
+
     fn user(&mut self, tx: &mut dyn Tx, id: &str) -> MiniResult<Value> {
         if let Some(v) = self.users.get(id) {
             return Ok(v.clone());
@@ -1899,11 +1966,12 @@ impl Names {
     }
 }
 
-/// What to call the assignee: a person's name, a bot's label (else its id), or a free-text agent's name.
-fn assignee_label(tx: &mut dyn Tx, names: &mut Names, t: &TaskRow) -> MiniResult<Option<String>> {
+/// What to call the assignee: a person's name, a bot's label (else its id; "A bot" to anyone but its owner while bots are not
+/// shared), or a free-text agent's name.
+fn assignee_label(tx: &mut dyn Tx, reader: &User, names: &mut Names, t: &TaskRow) -> MiniResult<Option<String>> {
     Ok(match &t.assignee {
         Some(Address::User { id, .. }) => names.user(tx, id)?["name"].as_str().map(String::from),
-        Some(Address::Bot { bot, .. }) => Some(t.assignee_label.clone().unwrap_or_else(|| bot.clone())),
+        Some(a @ Address::Bot { bot, .. }) => Some(names.bot(tx, &reader.id, &t.org_id, a, t.assignee_label.clone().unwrap_or_else(|| bot.clone()))?),
         Some(Address::System(_)) | None => t.assignee_label.clone(),
     })
 }
@@ -1959,7 +2027,7 @@ fn task_json(
     defs: &[FieldDef],
 ) -> MiniResult<Value> {
     let created_by = names.user(tx, &t.created_by)?;
-    let assignee_label = assignee_label(tx, names, t)?;
+    let assignee_label = assignee_label(tx, user, names, t)?;
     let (blocked_by, blocked, _) = dependency_details(tx, user, t)?;
     Ok(json!({
         "id": t.id,
@@ -1994,26 +2062,31 @@ fn task_json(
     }))
 }
 
-fn comment_json(tx: &mut dyn Tx, names: &mut Names, c: &TaskComment) -> MiniResult<Value> {
+fn comment_json(tx: &mut dyn Tx, reader: &User, names: &mut Names, c: &TaskComment) -> MiniResult<Value> {
     let a = names.user(tx, &c.author_id)?;
-    // A bot's comment says which bot: its registered name, else its id (the author is still its owner, who answers for it).
-    let from_name = match &c.from {
+    // A bot's comment says which bot: its registered name, else its id (the author is still its owner, who answers for it);
+    // "A bot" to anyone but its owner while bots are not shared.
+    let (from_name, via) = match &c.from {
         Some(addr @ Address::Bot { bot, .. }) => {
             let org = tx.task_by_id(&c.task_id)?.map(|t| t.org_id).unwrap_or_default();
-            Some(tx.bot_member(&org, addr)?.map(|m| m.name).unwrap_or_else(|| bot.clone()))
+            let name = tx.bot_member(&org, addr)?.map(|m| m.name).unwrap_or_else(|| bot.clone());
+            let shown = names.bot(tx, &reader.id, &org, addr, name)?;
+            // its `via` is the bot's name as well
+            let via = if shown == crate::service::bots::HIDDEN_BOT { Some(shown.clone()) } else { c.via.clone() };
+            (Some(shown), via)
         }
-        _ => None,
+        _ => (None, c.via.clone()),
     };
     Ok(
-        json!({"id": c.id, "taskId": c.task_id, "author": {"id": a["id"], "name": a["name"]}, "via": c.via, "from": c.from, "fromName": from_name, "body": c.body, "createdAt": c.created_at, "thread":tx.discussion_meta(&c.id)?}),
+        json!({"id": c.id, "taskId": c.task_id, "author": {"id": a["id"], "name": a["name"]}, "via": via, "from": c.from, "fromName": from_name, "body": c.body, "createdAt": c.created_at, "thread":tx.discussion_meta(&c.id)?}),
     )
 }
 
-fn comments_json(tx: &mut dyn Tx, task_id: &str) -> MiniResult<Vec<Value>> {
+fn comments_json(tx: &mut dyn Tx, reader: &User, task_id: &str) -> MiniResult<Vec<Value>> {
     let mut names = Names::default();
     let mut out = Vec::new();
     for c in tx.task_comments(task_id)? {
-        out.push(comment_json(tx, &mut names, &c)?);
+        out.push(comment_json(tx, reader, &mut names, &c)?);
     }
     Ok(out)
 }
@@ -2142,7 +2215,7 @@ mod tests {
             notes: String::new(), column_id: "todo".into(), position: 0, assignee, assignee_label: label.map(String::from), due: None,
             milestone_id: None, labels: vec![], created_by: "me".into(), via: None, created_at: 0, updated_at: 0, updated_by: "me".into(),
             fields: Map::new(), risk: Risk::Low, approval_status: "none".into(), approved_by: None, approved_at: None,
-            work: None, assigned_by: None, assigned_via: false, parent_id: None, content_by: Default::default(),
+            work: None, assigned_by: None, assigned_via: false, assigned_app: None, parent_id: None, content_by: Default::default(),
         };
         let mine = row(Some(Address::user("me").unwrap()), None);
         let my_bot = row(Some(Address::bot("me", "triage").unwrap()), Some("Triage"));

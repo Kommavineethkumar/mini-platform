@@ -2054,7 +2054,7 @@ export class AgentStore {
   }
 
   /** Keep a chat's list fields (pin, archive, name, project, seen) in step with its stored object. */
-  async updateConversation(id: string, patch: Partial<Pick<Conversation, "pinned" | "archived" | "title" | "titleSet" | "project" | "projectId" | "projectWorkspace" | "memoryOff" | "seenAt" | "worktree" | "botRole" | "botInstructions" | "botMode" | "botModel" | "botTriageModel" | "botScheduleHint" | "botAllowedActions" | "botMailAllow" | "botTakesWork" | "botAcceptsFrom" | "botMayAssign" | "quietChecks" | V2BotField>>): Promise<Conversation | undefined> {
+  async updateConversation(id: string, patch: Partial<Pick<Conversation, "pinned" | "archived" | "title" | "titleSet" | "project" | "projectId" | "projectWorkspace" | "memoryOff" | "seenAt" | "worktree" | "botRole" | "botInstructions" | "botMode" | "botModel" | "botTriageModel" | "botScheduleHint" | "botAllowedActions" | "botMailAllow" | "botTakesWork" | "botAcceptsFrom" | "botWorkRules" | "botMayAssign" | "quietChecks" | V2BotField>>): Promise<Conversation | undefined> {
     return this.serial(K.conv(id), () => this.casConversation(id, (c) => {
       const next: Conversation = { ...c, ...patch };
       if (patch.pinned === false) delete next.pinned;
@@ -2072,6 +2072,7 @@ export class AgentStore {
       if ("botScheduleHint" in patch && !patch.botScheduleHint) delete next.botScheduleHint;
       if ("botAllowedActions" in patch && !patch.botAllowedActions?.length) delete next.botAllowedActions;
       if ("botMailAllow" in patch && !patch.botMailAllow?.length) delete next.botMailAllow;
+      if ("botWorkRules" in patch && !patch.botWorkRules) delete next.botWorkRules;
       // `0` is a real value for the numeric limits (no limit); only an explicit `undefined` clears a v2 field.
       for (const k of V2_BOT_FIELDS) if (k in patch && patch[k] === undefined) delete next[k];
       return next;

@@ -79,12 +79,12 @@ import { asModels, parseModelKey, windowFor } from "./platform/common";
 import { isolatedChildPlatform } from "./core/child-worktree";
 import { createWorkerPlatform } from "./platform/worker";
 import { botsWidget, needsYouWidget, runsWidget } from "./core/widgets";
-import type { Address, BotAddress } from "@mini/types";
+import { botAddress, type Address, type BotAddress } from "@mini/types";
 import { mailThreadChat, mailThreadId, syncThreadSettings, updateBotMail } from "./core/mail";
 import { MailWatcher } from "./core/mail-watch";
-import { personalOwnerWrote, startsNow, syncWorkSettings, taskPrompt, workChat, workChatId, workGate, type WorkTask } from "./core/work";
+import { checkRules, resolveRules, startsNow, syncWorkSettings, taskPrompt, workChat, workChatId, workGate, type WorkTask } from "./core/work";
 import { declineWaiting, heldReport, postHeld, runTask, startWaiting, type WorkHost } from "./core/work-run";
-import { assignPort, portalMail, workerPortal, workPortal, type PortalCall } from "./platform/work";
+import { assignPort, portalMail, registerBot, workerPortal, workPortal, type PortalCall } from "./platform/work";
 
 interface AskInput {
   prompt: string;
@@ -845,6 +845,10 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
   const eventTag = typeof input.event === "string" ? input.event.trim() : "";
   const source = o.replayOf ? `replay:${o.replayOf}` : trigger ? `trigger:${trigger.id}` : eventTag ? `event:${eventTag}` : input.kind ?? "trigger";
   if (!dryRun && conv.botHealth?.circuitOpen) return withAliases({ ...tagged, reason: "circuit_open" });
+  // the owner's rule for schedules and triggers: never fired, or fired only when they fire it themselves
+  const ruled = workGate({ kind: "trigger" }, `bot:me/${conversationId}` as BotAddress, resolveRules(conv));
+  if (!dryRun && ruled.start === "never") return withAliases({ ...tagged, reason: "not_accepted" });
+  if (!dryRun && !startsNow(ruled, ctx.actor?.kind === "user")) return withAliases({ ...tagged, reason: "waits_for_owner" });
   // This firing's id: it names the firing on the trigger's count, on its idempotency key and on the run's claim.
   const fireId = newId("fire");
   // The key is claimed before a run-limit token is spent: a duplicate never uses up the bot's runs per hour. The claim
@@ -1029,9 +1033,12 @@ interface BotWorkInput {
   task?: { id?: string; title?: string; notes?: string; writers?: unknown[]; assignedVia?: unknown };
   /** `personal`: the owner pressed Start on a task someone else wrote. */
   started?: boolean;
+  /** `rules`: the bot's new work rules (core/work.ts `WorkRules`), and `confirm` for a rule that lets remote mail run unattended. */
+  rules?: unknown;
+  confirm?: boolean;
 }
 
-const WORK_OPS = ["run", "start", "held", "post", "decline", "mail", "personal"] as const;
+const WORK_OPS = ["run", "start", "held", "post", "decline", "mail", "personal", "rules"] as const;
 /** The callers bot work answers: the person, the host, the Agent itself (its view, and the host's router acting as it). */
 const workCaller = (ctx: WorkerCtx, also: readonly string[] = []) => {
   const a = ctx.actor;
@@ -1115,6 +1122,7 @@ async function botWork(input: BotWorkInput, ctx: WorkerCtx): Promise<Record<stri
   const platform = createWorkerPlatform(ctx);
   const store = new AgentStore(platform.store);
   if (op === "personal") return personalWork(input, ctx, store);
+  if (op === "rules") return setWorkRules(input, ctx, store);
   const org = ctx.context?.org;
   if (!org) throw invalid("A bot's team work runs in a team workspace.");
   const call = workerPortal(ctx);
@@ -1181,6 +1189,35 @@ async function headlessMail(ctx: WorkerCtx, store: AgentStore, call: PortalCall,
   return { runs, waiting: owed.length };
 }
 
+/**
+ * The person sets a bot's work rules (Bot Studio does the same in the view): only the person, never an app, an agent or a
+ * run. Checked as Bot Studio checks them (`checkRules`, `confirm_required` without `confirm`); in a team workspace the
+ * colleagues row goes to the bot's registration, where the portal acts on `never`.
+ */
+async function setWorkRules(input: BotWorkInput, ctx: WorkerCtx, store: AgentStore): Promise<Record<string, unknown>> {
+  if (ctx.actor?.kind !== "user") throw Object.assign(new Error("Only the bot's owner sets its work rules."), { code: "forbidden" });
+  const botId = trimmed(input?.botId, 200);
+  if (!botId) throw invalid("botId is required");
+  const bot = await store.getConversation(botId);
+  if (!bot?.bot) throw notFound("That bot is not on this device.", { conversation: botId });
+  const checked = checkRules(input?.rules, resolveRules(bot), { confirm: input?.confirm === true });
+  if (!checked.ok) throw Object.assign(new Error(checked.error), { code: checked.code, ...(checked.risk ? { detail: { reason: checked.code, risk: checked.risk } } : {}) });
+  await store.updateConversation(botId, { botWorkRules: checked.rules });
+  const org = ctx.context?.org;
+  let mirrored = false;
+  if (org && bot.botTakesWork) {
+    const call = workerPortal(ctx);
+    const me = (await call("GET", "me").catch(() => undefined))?.user?.id;
+    const address = typeof me === "string" ? botAddress(me, botId) : null;
+    const ws = ctx.context?.workspace?.split("/").pop();
+    if (address) {
+      await registerBot(call, org, { address, name: bot.title.slice(0, 80), ...(bot.botRole ? { role: bot.botRole.slice(0, 120) } : {}), acceptsFrom: bot.botAcceptsFrom ?? "owner", colleagues: resolveRules({ ...bot, botWorkRules: checked.rules }).rows.colleague.start, ...(ws ? { workspaceId: ws } : {}) });
+      mirrored = true;
+    }
+  }
+  return { botId, rules: resolveRules({ ...bot, botWorkRules: checked.rules }), mirrored };
+}
+
 /** A personal board's task (Team board's local driver): the same gate (the owner's own board starts at once), no portal. */
 async function personalWork(input: BotWorkInput, ctx: WorkerCtx, store: AgentStore): Promise<Record<string, unknown>> {
   if (ctx.context?.org) throw invalid("A personal board's task runs only in a personal workspace.");
@@ -1192,16 +1229,22 @@ async function personalWork(input: BotWorkInput, ctx: WorkerCtx, store: AgentSto
   const bot = await store.getConversation(botId);
   if (!bot?.bot) throw notFound("That bot is not on this device.", { conversation: botId });
   const address = `bot:me/${botId}` as BotAddress;
-  // an app or an agent may have written it (Team board's actions): then only the owner's Start runs it
-  const ownerWrote = personalOwnerWrote(Array.isArray(t?.writers) ? t.writers : undefined, t?.assignedVia);
-  if (!startsNow(workGate({ kind: "personal", ownerWrote }, address), input?.started === true)) {
+  // who wrote and assigned it (an app or an agent through Team board's actions, or the owner), under the bot's rules: work it
+  // never takes is refused, even on Start; work that waits runs only on the owner's Start
+  const gate = workGate({ kind: "personal", writers: Array.isArray(t?.writers) ? t.writers : [], assignedVia: t?.assignedVia }, address, resolveRules(bot));
+  const ownerWrote = gate.from === "owner";
+  if (gate.start === "never") {
+    throw Object.assign(new Error("Your rules for this bot say it never takes work like this (Bot Studio, Work rules)."), { code: "conflict", detail: { reason: "not_accepted" } });
+  }
+  if (!startsNow(gate, input?.started === true)) {
     throw Object.assign(new Error("Someone other than you wrote or assigned this task (an app or an agent): it waits for you to start it."), { code: "conflict", detail: { reason: "waits_for_owner" } });
   }
   const task: WorkTask = { id, title, notes: typeof t?.notes === "string" ? t.notes.slice(0, 10_000) : "", assignee: address, assignedBy: null, workspaceId: "", projectId: null, column: "", depth: 0, work: null, bot: null };
   const chat = await ensureWorkChat(store, bot, id);
   const r = await headlessBotRun(ctx, bot, chat, taskPrompt(task, address, { personal: { ownerWrote } }), { triggerSource: `task:${id}` });
   const state = r.needsOwner ? "waiting_owner" : r.status === "done" ? "done" : "failed";
-  return { taskId: id, state, ...(state === "waiting_owner" ? { wait: "approval" } : {}), text: r.text, runId: r.runId, ...(r.error ? { error: r.error } : {}), botTitle: bot.title };
+  // `results: ask`: the report goes to whoever wrote the task (an app reads the board): Team board holds it for the owner's yes
+  return { taskId: id, state, ...(state === "waiting_owner" ? { wait: "approval" } : {}), text: r.text, runId: r.runId, ...(r.error ? { error: r.error } : {}), botTitle: bot.title, results: gate.results };
 }
 
 export default {

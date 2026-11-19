@@ -8,7 +8,7 @@ import type { BotInfo } from "./bots";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabAvatarStack, CollabFieldLock, useCollabRoom, Avatar, Button, Dialog, ErrorNote, Icon, Pill, Sheet, Skeleton, ago } from "@mini/kit";
 import { userAddress } from "@mini/types";
-import { assignedUserId, assigneeFromValue, assigneeInValue, assigneeKind, assigneeName, assigneeValue, explain, fieldsPatch, labelKind, memberLabel, parseLabels, visibleFields, workLabel, workTone } from "./core";
+import { assignedUserId, assigneeFromValue, assigneeInValue, assigneeKind, assigneeName, assigneeValue, explain, fieldsPatch, labelKind, memberLabel, parseLabels, unofferedBotLabel, visibleFields, workLabel, workTone } from "./core";
 import type { AssigneeIn, BlockedBy, BoardData, BotMember, Comment, FieldValues, Milestone, Risk, Task } from "./core";
 import type { BoardApi, TaskPatch } from "./portal";
 import { AssigneeMark, BlockedPill, RiskPills, focusOnMount } from "./parts";
@@ -19,7 +19,7 @@ import { RISKS, agentGate, approvalError, approverName, blockedGate, milestoneOp
 
 const NEW_AGENT = "agent:+new";
 
-export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork }: {
+export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork }: {
   presenceRoom?: CollabRoom<unknown, unknown> | null;
   task: Task; data: BoardData; meId: string; api: BoardApi; today: string; agents: string[];
   /** The board's milestones, for the picker. */
@@ -31,6 +31,10 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
   onRunWithAgent?: (t: Task) => void;
   /** A personal board: start a bot's task that waits for its owner (an app or an agent wrote it). */
   onStartWork?: (t: Task) => void;
+  /** A personal board's report waiting for the owner's yes: read, posted as shown (perhaps edited), or turned down. */
+  heldReport?: (t: Task) => Promise<string | undefined>;
+  onPostReport?: (t: Task, text: string) => void;
+  onDeclineWork?: (t: Task) => void;
   /** A task was given to a bot: on a personal board, this device's queue runs it. */
   onBotAssigned?: (t: Task) => void;
 }) {
@@ -47,6 +51,14 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
   const [assignee, setAssignee] = useState(assigneeValue(task));
   const [bots, setBots] = useState<BotInfo[]>([]);
   const [members, setMembers] = useState<BotMember[]>([]);
+  // a personal board's report that waits for my yes, as it will be posted (I may edit it)
+  const [heldText, setHeldText] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    setHeldText(undefined);
+    if (heldReport && task.work?.state === "waiting_owner" && task.work.wait === "result") void heldReport(task).then((h) => { if (live) setHeldText(h); }).catch(() => {});
+    return () => { live = false; };
+  }, [task.id, task.work?.state, task.work?.wait]);
   const [agentName, setAgentName] = useState("");
   const [due, setDue] = useState(task.due ?? "");
   const [labels, setLabels] = useState(task.labels.join(", "));
@@ -176,7 +188,7 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
     ...bots.flatMap((b) => { const v = myBotAddress(meId, b); return v ? [{ value: v, label: botLabel(b, bots) }] : []; }),
     ...members.map((m) => ({ value: m.address as string, label: memberLabel(m) })),
     // a bot that is not offered (another person's, or one no longer registered) keeps its name so saving does not drop it
-    ...(kind === "bot" && !bots.some((b) => myBotAddress(meId, b) === current) && !members.some((m) => m.address === current) ? [{ value: current, label: `Bot: ${assigneeName(task)}` }] : []),
+    ...(kind === "bot" && !bots.some((b) => myBotAddress(meId, b) === current) && !members.some((m) => m.address === current) ? [{ value: current, label: unofferedBotLabel(task) }] : []),
     ...agents.filter((a) => !bots.some((b) => b.title === a)).map((a) => ({ value: `agent:${a}`, label: `Agent: ${a}` })),
     ...(kind === "agent" && (bots.some((b) => b.title === task.assigneeLabel) || !agents.includes(task.assigneeLabel!)) ? [{ value: current, label: `Agent: ${task.assigneeLabel}` }] : []),
     ...(canEdit ? [{ value: NEW_AGENT, label: "Another agent…" }] : []),
@@ -259,7 +271,18 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
                 <span class="k">Bot work</span>
                 <span class="v" role="status"><Pill kind={workTone(task.work)} icon="agent">{workLabel(task.work)}</Pill>{task.work.error ? <span class="muted"> {task.work.error}</span> : null}
                   {onStartWork && task.work.state === "waiting_owner" && task.work.wait === "start" ? <> <Button size="sm" kind="primary" onClick={() => onStartWork(task)} title="Read the task first: the bot runs on it as it is">Start</Button></> : null}
+                  {onDeclineWork && task.work.state === "waiting_owner" ? <> <Button size="sm" onClick={() => onDeclineWork(task)}>Turn down</Button></> : null}
                 </span>
+                {heldText !== undefined && task.work.state === "waiting_owner" && task.work.wait === "result" && (
+                  <>
+                    <label class="k" for="ts-held">Report</label>
+                    <div class="stack">
+                      <textarea id="ts-held" class="inp" rows={5} maxLength={4000} value={heldText} onInput={(e) => setHeldText((e.target as HTMLTextAreaElement).value)} aria-describedby="ts-held-hint" />
+                      <span id="ts-held-hint" class="muted">As it will be posted on the task as the bot; you can edit it.</span>
+                      {onPostReport && <Button size="sm" kind="primary" disabled={!heldText.trim()} onClick={() => onPostReport(task, heldText)}>Post report</Button>}
+                    </div>
+                  </>
+                )}
               </>
             )}
             <label for="ts-due">Due</label>

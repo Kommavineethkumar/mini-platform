@@ -28,7 +28,7 @@ import { createUiPlatform } from "../platform/ui";
 import { createMailPort, type BotMailPort } from "../platform/mail";
 import { ControllerMail } from "./controllerMail";
 import { ControllerWork } from "./controllerWork";
-import type { AcceptsFrom } from "../core/work";
+import { checkRules, resolveRules, rulesKeptAcrossAudience, type AcceptsFrom, type WorkRules } from "../core/work";
 import type { EffortLevel } from "@mini/kit";
 import { EFFORT_KEY, effortFor, isEffort, thinkingFor } from "./effort";
 import { BotActions, type RecoverBotOptions } from "./controllerBots";
@@ -82,7 +82,7 @@ const INTERRUPTED_DELETE = "Deleting this chat did not finish. Delete it again t
 const ADMITTED_SEND = "A run had already started on this message, so it may have been sent and its actions may have run. Check the chat and what the bot changed, then say whether it was sent before restoring it.";
 
 /** The settings a bot run never changes (it holds the bot's claim): saved from this view, they win over a run's older copy. */
-const BOT_SETTINGS = ["botRole", "botInstructions", "botMode", "botModel", "botTriageModel", "botScheduleHint", "botAllowedActions", "botMailAllow", "botPersona", "botFallbackModel", "botThinking", "botMaxSteps", "botTokenBudget", "botMaxRunsPerHour", "botCircuitThreshold", "botSkills", "botTriggers", "botHandoffs"] as const;
+const BOT_SETTINGS = ["botRole", "botInstructions", "botMode", "botModel", "botTriageModel", "botScheduleHint", "botAllowedActions", "botMailAllow", "botWorkRules", "botPersona", "botFallbackModel", "botThinking", "botMaxSteps", "botTokenBudget", "botMaxRunsPerHour", "botCircuitThreshold", "botSkills", "botTriggers", "botHandoffs"] as const;
 /** The person's own prompt templates (this app's storage for the person). */
 const TEMPLATES_KEY = "ui:promptTemplates";
 const MAX_TEMPLATES = 50;
@@ -2720,8 +2720,27 @@ export class Controller {
   async setBotTakesWork(botId: string, on: boolean, acceptsFrom: AcceptsFrom) {
     const bot = await this.store.getConversation(botId);
     if (!bot?.bot) throw new Error("That bot no longer exists.");
-    await this.workCtl().setTakesWork(bot, on, acceptsFrom);
-    return this.patchConv(botId, { botTakesWork: on, botAcceptsFrom: acceptsFrom });
+    // Who sees it is not what starts it: a bot from before rules keeps the rules its old accepts_from gave it, saved now, so
+    // choosing another audience never changes which work starts on its own (the registry gets the same colleagues row).
+    const botWorkRules = rulesKeptAcrossAudience(bot);
+    await this.workCtl().setTakesWork({ ...bot, botWorkRules }, on, acceptsFrom);
+    return this.patchConv(botId, { botTakesWork: on, botAcceptsFrom: acceptsFrom, botWorkRules });
+  }
+
+  /**
+   * Bot Studio's work rules: which sources start the bot on their own, wait for the owner or are never taken, and whose results
+   * wait. Checked (`checkRules`): a rule that lets mail from other orgs or portals run with its answers going out needs
+   * `confirm` (`confirm_required` otherwise, with the rows at risk). The colleagues row is mirrored to the bot's registration,
+   * where the portal acts on `never`.
+   */
+  async setBotWorkRules(botId: string, next: WorkRules, o: { confirm?: boolean } = {}) {
+    const bot = await this.store.getConversation(botId);
+    if (!bot?.bot) throw new Error("That bot no longer exists.");
+    const checked = checkRules(next, resolveRules(bot), o);
+    if (!checked.ok) throw Object.assign(new Error(checked.error), { code: checked.code, ...(checked.risk ? { detail: { risk: checked.risk } } : {}) });
+    const saved = await this.patchConv(botId, { botWorkRules: checked.rules });
+    if (bot.botTakesWork && this.workCtl().scope()) await this.workCtl().setTakesWork({ ...bot, botWorkRules: checked.rules }, true, bot.botAcceptsFrom ?? "owner");
+    return saved;
   }
 
   /** "May assign work": a lead bot, which may split a task it is given among its owner's other bots that take work. */

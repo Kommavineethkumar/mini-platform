@@ -10,6 +10,7 @@ use crate::store::Tx;
 use mini_contract::{now_ms, ErrorCode, MiniError, MiniResult};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 
 /// A claim (or a run) that has not moved or renewed for this long is taken to be dead: another of the owner's hosts may claim it
 /// again. The claiming host renews it while its run goes on, waiting on approvals too (`renew`).
@@ -19,6 +20,8 @@ pub const MAX_SUBTASK_DEPTH: usize = 3;
 const MAX_HOST: usize = 64;
 /// The longest a host may defer queued work (its bot's runs per hour free up within the hour).
 pub const MAX_DEFER_MS: i64 = 60 * 60_000;
+/// The longest report that waits for its owner (a comment's length, which it becomes).
+pub const MAX_HELD_REPORT: usize = 4000;
 
 use WorkState::*;
 
@@ -102,7 +105,7 @@ pub fn subtask_parent(tx: &mut dyn Tx, user: &User, org_id: &str, id: &str, lead
 /// subtask too, since its words come from the parent's. So a subtask of someone else's task is theirs as well, at every level,
 /// and stays so when the parent is deleted (copied, not looked up).
 pub fn inherited(parent: &TaskRow) -> impl Iterator<Item = Writer> + '_ {
-    let assigner = parent.assigned_by.iter().map(|a| if parent.assigned_via { Writer::Via(a.owner().into_owned()) } else { Writer::By(a.clone()) });
+    let assigner = parent.assigned_by.iter().map(|a| if parent.assigned_via { Writer::Via(a.owner().into_owned(), parent.assigned_app.clone()) } else { Writer::By(a.clone()) });
     parent.content_by.iter().cloned().chain(assigner)
 }
 
@@ -118,10 +121,14 @@ pub fn trust(tx: &mut dyn Tx, t: &TaskRow, member: Option<&BotMember>) -> MiniRe
         return Ok(Trust::Other);
     }
     let mut worst = party(tx, t, bot, member, by)?;
+    // a colleague's assignment starts nothing on its own while the org does not share bots (one made before it stopped)
+    if by.owner() != bot.owner() && !crate::service::bots::shared_in(tx, &t.org_id)? {
+        worst = Trust::Other;
+    }
     for w in &t.content_by {
         worst = worst.and(match w {
             Writer::By(a) => party(tx, t, bot, member, a)?,
-            Writer::Via(_) => Trust::Other,
+            Writer::Via(..) => Trust::Other,
         });
     }
     Ok(worst)
@@ -149,6 +156,76 @@ fn party(tx: &mut dyn Tx, t: &TaskRow, bot: &Address, member: Option<&BotMember>
     Ok(if covered { Trust::Trusted } else { Trust::Other })
 }
 
+/// One of the people (or agents, or apps) who shaped a bot's task, as the work source its owner's rules name
+/// ([`PartySource`]), with the app's id for an app its owner's host named.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
+pub struct Party {
+    pub source: PartySource,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
+}
+
+impl Party {
+    fn of(source: PartySource) -> Party {
+        Party { source, app: None }
+    }
+}
+
+/// Everyone who shaped a bot's task, as its owner's Agent applies the bot's rules to them (docs/design/company-and-federation.md
+/// § 2, "One trust policy"; the decision is the Agent's, `workGate` in apps/agent/src/core/work.ts). The portal says who each
+/// is, which only it knows: whether a person is the owner, a colleague the bot's `accepts_from` covers while the org shares
+/// bots, or anyone else on the board; and which app wrote for someone. The assigner, then every writer of the title and notes
+/// (a subtask's include its parent's, [`inherited`]); a writer who is the assigner counts once, as the assigner.
+pub fn parties(tx: &mut dyn Tx, t: &TaskRow, member: Option<&BotMember>) -> MiniResult<Vec<Party>> {
+    let Some(bot) = t.assignee.as_ref().filter(|a| a.is_bot() && a.is_local()) else { return Ok(vec![Party::of(PartySource::Unknown)]) };
+    let Some(by) = &t.assigned_by else { return Ok(vec![Party::of(PartySource::Unknown)]) };
+    let sharing = crate::service::bots::shared_in(tx, &t.org_id)?;
+    let active = |tx: &mut dyn Tx, id: &str| -> MiniResult<bool> { Ok(tx.org_member(&t.org_id, id)?.is_some_and(|m| m.status == MemberStatus::Active && m.role != OrgRole::Guest)) };
+    let mut out = BTreeSet::new();
+    let owner = bot.owner().into_owned();
+    // the assigner: the owner, a colleague (only while bots are shared, and only one the bot's accepts_from covers), anyone else
+    let assigner = if !by.is_local() {
+        Party::of(PartySource::Federated)
+    } else if by.owner() == owner {
+        Party::of(PartySource::Own)
+    } else if sharing && member.is_some() && party(tx, t, bot, member, by)? == Trust::Trusted {
+        Party::of(PartySource::Colleague)
+    } else {
+        Party::of(PartySource::Outside)
+    };
+    // an assignment an agent or app made is that app's (and, when it made it for someone else, theirs too)
+    if t.assigned_via {
+        out.insert(Party { source: PartySource::App, app: t.assigned_app.clone() });
+        if assigner.source != PartySource::Own {
+            out.insert(assigner);
+        }
+    } else {
+        out.insert(assigner);
+    }
+    if t.content_by.is_empty() {
+        out.insert(Party::of(PartySource::Unknown));
+    }
+    let assigner_id = by.owner().into_owned();
+    for w in &t.content_by {
+        let who = match w {
+            Writer::By(a) if !a.is_local() => {
+                out.insert(Party::of(PartySource::Federated));
+                continue;
+            }
+            Writer::By(a) => a.owner().into_owned(),
+            Writer::Via(user, app) => {
+                out.insert(Party { source: PartySource::App, app: app.clone() });
+                user.clone()
+            }
+        };
+        if who == owner || (who == assigner_id && by.is_local()) {
+            continue;
+        }
+        out.insert(Party::of(if !who.is_empty() && active(tx, &who)? { PartySource::Teammate } else { PartySource::Outside }));
+    }
+    Ok(out.into_iter().collect())
+}
+
 /// The caller's own bot task, or `not_found` (the work of someone else's bot is not theirs to see or move).
 fn own_bot_task(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<TaskRow> {
     let t = find_task(tx, id)?;
@@ -173,11 +250,17 @@ fn work_view(tx: &mut dyn Tx, user: &User, t: &TaskRow, names: &mut Names) -> Mi
         Some(a) => names.user(tx, &a.owner())?["name"].clone(),
         None => Value::Null,
     };
+    let parties = parties(tx, t, member.as_ref())?;
     let mut v = task_json(tx, user, names, t, count, &cfg.fields)?;
     v["trust"] = json!(trust);
-    // which report waits, for the owner's devices only (the board sees that one waits, not which)
+    v["parties"] = json!(parties);
+    v["sharedBots"] = json!(crate::service::bots::shared_in(tx, &t.org_id)?);
+    // which report waits, and its text, for the owner's devices only (the board sees that one waits, not which or what)
     if let Some(h) = t.work.as_ref().and_then(|w| w.held.as_ref()) {
         v["work"]["held"] = json!({"run": h.run, "hash": h.hash});
+        if let Some(body) = tx.held_report_text(&t.id, &h.run, &h.hash)? {
+            v["work"]["held"]["body"] = json!(body);
+        }
     }
     v["writers"] = json!(t.content_by.iter().map(ToString::to_string).collect::<Vec<_>>());
     v["assignedByName"] = assigner;
@@ -238,7 +321,8 @@ pub struct WorkIn {
     #[serde(default, rename = "error")]
     pub _error: Option<serde::de::IgnoredAny>,
     /// For `done`: the bot's report, posted on the task as the bot in the same step, so it lands only if the move does (the
-    /// claim, or the held report, is this one).
+    /// claim, or the held report, is this one). For `waiting_owner` with `wait: result`: the report that waits, kept for the
+    /// owner's devices only (its hash must be `reportHash`), so any of them shows, edits and posts it.
     #[serde(default)]
     pub report: Option<ReportIn>,
     /// The run whose report waits (`→ waiting_owner` with `wait: result`), or is let go (`waiting_owner → done`).
@@ -336,8 +420,9 @@ fn conflict(t: &TaskRow, why: &str) -> MiniError {
 pub fn transition(tx: &mut dyn Tx, user: &User, id: &str, input: WorkIn) -> MiniResult<Value> {
     let t = own_bot_task(tx, user, id)?;
     let host = valid_host(&input.host)?;
-    if input.report.is_some() && input.to != Done {
-        return Err(MiniError::invalid("A report goes with the move to done."));
+    let holds = input.to == WaitingOwner && input.wait == Some(WorkWait::Result);
+    if input.report.is_some() && input.to != Done && !holds {
+        return Err(MiniError::invalid("A report goes with the move to done, or waits with the move to waiting_owner (wait: result)."));
     }
     let now = now_ms();
     let deferred_until = match input.defer_until {
@@ -363,6 +448,20 @@ pub fn transition(tx: &mut dyn Tx, user: &User, id: &str, input: WorkIn) -> Mini
     }
     let held = match wait {
         Some(WorkWait::Result) => Some(named.clone().ok_or_else(|| MiniError::invalid("A report that waits names its run and reportHash."))?),
+        _ => None,
+    };
+    // the text of a report that waits is checked against the hash it waits under, and is at most a comment's length
+    let held_text = match (&held, input.report.as_ref().filter(|_| holds)) {
+        (Some(h), Some(r)) => {
+            let body = r.body.trim();
+            if body.is_empty() || body.chars().count() > MAX_HELD_REPORT {
+                return Err(MiniError::invalid(format!("A report is 1–{MAX_HELD_REPORT} characters.")));
+            }
+            if hex::encode(<sha2::Sha256 as sha2::Digest>::digest(r.body.as_bytes())) != h.hash {
+                return Err(MiniError::invalid("reportHash is not the hash of the report that waits."));
+            }
+            Some(r.body.clone())
+        }
         _ => None,
     };
     let fence = if reclaim {
@@ -406,8 +505,14 @@ pub fn transition(tx: &mut dyn Tx, user: &User, id: &str, input: WorkIn) -> Mini
         return Err(conflict(&fresh, why));
     }
     let bot = t.assignee.clone().expect("own_bot_task checked the assignee");
+    // the text of the report waiting now, or none: one let go, turned down or replaced is gone from the portal
+    match (&next.held, held_text) {
+        (Some(h), Some(body)) => tx.put_held_report(&t.id, &h.run, &h.hash, &body, now)?,
+        (Some(_), None) => tx.delete_held_report(&t.id)?,
+        (None, _) => tx.delete_held_report(&t.id)?,
+    }
     // in the same transaction: a report that cannot be posted undoes the move
-    if let Some(r) = input.report {
+    if let Some(r) = input.report.filter(|_| input.to == Done) {
         add_comment(tx, user, &t.id, CommentIn { body: r.body, via: r.via, from: Some(bot.clone()) })?;
     }
     if matches!(input.to, Done | Failed | WaitingOwner) {
@@ -421,6 +526,7 @@ pub fn transition(tx: &mut dyn Tx, user: &User, id: &str, input: WorkIn) -> Mini
         }
     }
     let owner = bot.owner().into_owned();
+    let label = super::event_label(tx, &t)?;
     audit(
         tx,
         &t.org_id,
@@ -430,7 +536,7 @@ pub fn transition(tx: &mut dyn Tx, user: &User, id: &str, input: WorkIn) -> Mini
         "task",
         &t.id,
         json!({
-            "title": t.title, "assignee": bot, "assigneeLabel": t.assignee_label, "owner": owner,
+            "title": t.title, "assignee": bot, "assigneeLabel": label, "owner": owner,
             "from": input.from, "to": input.to, "wait": next.wait, "host": next.host, "error": next.error,
             // the host that made the move, so a host's router can tell its own give-backs from work queued for it
             "byHost": host, "deferredUntil": next.deferred_until,

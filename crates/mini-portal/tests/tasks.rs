@@ -28,6 +28,7 @@ fn start_closed(path: &std::path::Path, seed_demo: bool, seed_packages: Vec<Vec<
             seed_packages,
             federation: None,
             federation_insecure_local: None,
+            shared_bots: None,
         }))
         .expect("portal starts");
     let base = portal.api_url();
@@ -441,6 +442,8 @@ fn assignees_are_addresses_of_people_and_bots() {
     let unregistered = p.post(&format!("{ws}/tasks"), &c.rahul, json!({"title": "x", "assignee": format!("bot:{rahul}/triage")}));
     assert_eq!((unregistered.0, unregistered.1["error"]["detail"]["code"].as_str()), (400, Some("bot_not_registered")));
     let org_id = &c.w.org;
+    // rahul gives priya's bot work below: the org shares bots
+    p.ok(p.patch(&format!("/orgs/{org_id}"), &c.w.op, json!({"sharedBots": true})));
     p.ok(p.put(&format!("/orgs/{org_id}/bots/members"), &c.rahul, json!({"address": format!("bot:{rahul}/triage"), "name": "Triage bot"})));
     p.ok(p.put(&format!("/orgs/{org_id}/bots/members"), &c.priya, json!({"address": format!("bot:{priya}/scout"), "name": "Scout"})));
     let triage = new("Triage", json!({"assignee": format!("bot:{rahul}/triage"), "assigneeLabel": "Something else"}));

@@ -9,8 +9,8 @@ import { NoBoardError, boardApi } from "./portal";
 import { dueSoonWidget, myOpenWidget, notInOrganisation } from "./widgets";
 import type { TaskWidget } from "./widgets";
 import type { BoardApi, PortalClient } from "./portal";
-import { PERSONAL_ME, personalApi } from "./personal";
-import type { KvStore } from "./personal";
+import { PERSONAL_ME, drivePersonalWork, noSwap, personalApi, personalBoard, personalKey } from "./personal";
+import type { KvStore, PersonalRun, RunPersonal } from "./personal";
 
 export type Actions = {
   "teamboard.tasks.list.v1": {
@@ -31,6 +31,7 @@ export type Actions = {
   };
   "teamboard.task.comment.v1": { input: { id: string; body: string }; output: { comment: Comment } };
   "teamboard.task.delete.v1": { input: { id: string }; output: { deleted: boolean } };
+  "teamboard.personal.work.v1": { input: Record<string, never>; output: { ran: number; open: number } };
   "teamboard.widget.due.v1": { input: { days?: number; limit?: number } | undefined; output: TaskWidget };
   "teamboard.widget.mine.v1": { input: { limit?: number } | undefined; output: TaskWidget };
 };
@@ -97,6 +98,14 @@ export function viaOf(actor: Actor): string | undefined {
   return undefined;
 }
 
+/**
+ * The app writing, by the id this host knows it by (`actor.kind === "app"`), so a bot's owner can let that app's tasks start on
+ * their own (the portal's `viaApp`). Never for an agent or an external agent: their names are their own say.
+ */
+export function viaAppOf(actor: Actor): string | undefined {
+  return actor.kind === "app" && /^[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/.test(actor.appId ?? "") && (actor.appId ?? "").length <= 100 ? actor.appId : undefined;
+}
+
 /** Who writes through an action, on a personal board: its owner (`me`) when they invoke it themselves, else the app or agent. */
 export function writerOf(actor: Actor): string {
   if (actor.kind === "user" || actor.kind === "system") return "me";
@@ -107,11 +116,31 @@ export function writerOf(actor: Actor): string {
 
 /** `storage.kv` as the personal board's store. */
 export function workerStore(ctx: Pick<WorkerCtx, "cap">): KvStore {
+  const wrap = (v: unknown) => (v === undefined || v === null ? { present: false } : { present: true, value: v });
   return {
     get: async (key) => (await ctx.cap<{ value?: any }>("storage.kv", "get", { key }))?.value ?? null,
     set: async (key, value) => { await ctx.cap("storage.kv", "set", { key, value }); },
+    delete: async (key) => { await ctx.cap("storage.kv", "delete", { key }); },
+    // an older host without the swap: `unsupported`, and the board writes one value at a time as before; any other error is real
+    compareExchange: async (key, expected, replacement) => {
+      let r: { swapped?: unknown } | undefined;
+      try { r = await ctx.cap<{ swapped?: unknown }>("storage.kv", "compareExchange", { key, expected: wrap(expected), replacement: wrap(replacement) }); }
+      catch (e) { throw noSwap(e) ? Object.assign(new Error("This host cannot swap storage atomically."), { code: "unsupported", cause: e }) : e; }
+      if (typeof r?.swapped !== "boolean") throw Object.assign(new Error("This host cannot swap storage atomically."), { code: "unsupported" });
+      return r.swapped;
+    },
   };
 }
+
+/**
+ * A personal board's task, run by the Agent on this device (`agent.bot.work.v1 {op: "personal"}`) from the worker, headless,
+ * as Team board: never "started" (only the owner's Start in the sheet says that), so the Agent's gate decides alone.
+ */
+export const workerRun = (ctx: Pick<WorkerCtx, "invoke">): RunPersonal => async (botId, t) => {
+  const r = await ctx.invoke<PersonalRun & { runId?: string }>("agent.bot.work.v1", { op: "personal", botId, task: { id: t.id, title: t.title, notes: t.notes, writers: t.writtenBy ?? [], ...(t.assignedVia ? { assignedVia: t.assignedVia } : {}) } });
+  if (!r || !["done", "failed", "waiting_owner"].includes(r.state)) throw new Error("The Agent did not say how the task went.");
+  return r;
+};
 
 /** Outside an organisation (a local workspace) there is no portal: the board is the personal one on this device. */
 export const isPersonal = (ctx: Pick<WorkerCtx, "context">): boolean => !inOrganisation(ctx.context as Ctx);
@@ -217,6 +246,7 @@ export default defineWorker<Actions>({
       labels: labelsOf(input.labels),
       fields,
       via: viaOf(ctx.actor),
+      ...(viaAppOf(ctx.actor) ? { viaApp: viaAppOf(ctx.actor) } : {}),
     });
     ctx.log("created task", task.id);
     if (ctx.actor.kind === "user" && isBotTask(task)) {
@@ -247,7 +277,8 @@ export default defineWorker<Actions>({
     };
     if (Object.values(patch).every((v) => v === undefined)) throw new Error("Nothing to change: pass title, notes, column, assignee, due, labels or fields.");
     const via = viaOf(ctx.actor);
-    const task = await api.updateTask(id, { ...patch, ...(via ? { via } : {}) });
+    const viaApp = viaAppOf(ctx.actor);
+    const task = await api.updateTask(id, { ...patch, ...(via ? { via } : {}), ...(via && viaApp ? { viaApp } : {}) });
     ctx.log("updated task", id);
     if (ctx.actor.kind === "user" && isBotAssignee(patch.assignee) && isBotTask(task)) {
       void Promise.resolve().then(() => ctx.invoke("recipes.trigger.event.v1", {
@@ -265,6 +296,24 @@ export default defineWorker<Actions>({
     const comment = await api.addComment(id, body, viaOf(ctx.actor));
     ctx.log("commented on task", id);
     return { comment };
+  },
+
+  /**
+   * The personal board's queue, driven headless (docs/design/company-and-federation.md § 2, "Running with the window closed"):
+   * the host wakes it when the board changes, when it starts and every few minutes, with no window open. Claims are
+   * compare-and-set in this app's storage, renewed while a run goes on, taken back once stale; the view drives the same way.
+   */
+  async "teamboard.personal.work.v1"(_input, ctx) {
+    if (!isPersonal(ctx)) return { ran: 0, open: 0 };
+    const store = workerStore(ctx);
+    // a workspace whose board was never opened has no work (and is not given a board by looking)
+    if (!(await store.get(personalKey(ctx.context.workspace)))) return { ran: 0, open: 0 };
+    const board = personalBoard(store, ctx.context as Ctx);
+    const ran = await drivePersonalWork(board, workerRun(ctx), { host: `tbw_${(ctx.context.workspace ?? "").replace(/[^\w]/g, "").slice(-12)}_${Date.now().toString(36)}` });
+    if (ran) ctx.log("ran personal board bot work", ran);
+    // bot work still under way or queued here (another driver's claim, one deferred): the host looks again on its sweep
+    const open = (await board.api.board()).tasks.filter((t) => t.work && ["queued", "claimed", "running"].includes(t.work.state)).length;
+    return { ran, open };
   },
 
   async "teamboard.task.delete.v1"(input, ctx) {

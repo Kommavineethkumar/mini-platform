@@ -1,6 +1,19 @@
-// Team bots: validation and the hand-off to the member's own agent. Pure (unit-tested).
-import type { BotInput, BotMode, TeamBot } from "./types";
+// Team bots: validation and the hand-off to the member's own agent, and whether colleagues share their bots. Pure (unit-tested).
+import type { BotInput, BotMode, Org, TeamBot } from "./types";
 import { parseList } from "./gateway";
+
+/**
+ * Whether colleagues see and give work to each other's bots, as `GET /orgs/{o}` says (`sharedBots`, and `sharedBotsChoice`:
+ * the org's own choice, `null` when it follows the portal's default). `undefined` from a portal from before bot sharing.
+ */
+export interface BotSharingState { on: boolean; choice: boolean | null }
+export function sharingOf(org: Org | undefined): BotSharingState | undefined {
+  if (!org || typeof org.sharedBots !== "boolean") return undefined;
+  const choice = typeof org.sharedBotsChoice === "boolean" ? org.sharedBotsChoice : null;
+  return { on: org.sharedBots, choice };
+}
+export const sharingChoiceText = (s: BotSharingState): string =>
+  `${s.on ? "Shared with colleagues" : "Each person's own"}${s.choice === null ? " (the portal's default)" : ""}`;
 
 export const MODES: { value: BotMode; label: string; sub: string }[] = [
   { value: "read", label: "Read only", sub: "Looks and reports; never changes anything." },

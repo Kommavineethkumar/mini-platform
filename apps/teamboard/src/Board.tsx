@@ -12,7 +12,7 @@ import { CardField, FieldControl } from "./fields";
 import { BoardSettings } from "./BoardSettings";
 import { ChooseTemplateCard } from "./Templates";
 import { onSidebarActivate, syncSidebar } from "./sidebar";
-import { PERSONAL_ME, drivePersonalWork, personalBoard, startPersonalWork } from "./personal";
+import { PERSONAL_ME, declinePersonalWork, drivePersonalWork, noSwap, personalBoard, postPersonalHeld, startPersonalWork } from "./personal";
 import { runPersonalTask } from "./bots";
 import type { KvStore } from "./personal";
 import { agentHandoff, runBlockedReason } from "./handoff";
@@ -39,7 +39,18 @@ const VIEW_TITLES: Record<ViewMode, string> = { board: "Board", table: "Table", 
 
 /** The view's `storage.kv`, guarded by the workspace the board was opened in: a write never lands in another one. */
 export function viewStore(workspace: string): KvStore {
-  return { get: (key) => mini.kv.get(key, workspace) as Promise<any>, set: (key, value) => mini.kv.set(key, value, workspace) };
+  const wrap = (v: unknown) => (v === undefined || v === null ? { present: false } : { present: true, value: v });
+  return {
+    get: (key) => mini.kv.get(key, workspace) as Promise<any>, set: (key, value) => mini.kv.set(key, value, workspace), delete: (key) => mini.kv.delete(key, workspace),
+    // the board is one value the worker (woken by the host with no window open) writes too: every change swaps it atomically
+    compareExchange: async (key, expected, replacement) => {
+      let r: { swapped?: unknown } | undefined;
+      try { r = await mini.cap<{ swapped?: unknown }>("storage.kv", "compareExchange", { key, expected: wrap(expected), replacement: wrap(replacement), expectedWorkspace: workspace }); }
+      catch (e) { throw noSwap(e) ? Object.assign(new Error("This host cannot swap storage atomically."), { code: "unsupported", cause: e }) : e; }
+      if (typeof r?.swapped !== "boolean") throw Object.assign(new Error("This host cannot swap storage atomically."), { code: "unsupported" });
+      return r.swapped;
+    },
+  };
 }
 
 /**
@@ -130,6 +141,19 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const startWork = useCallback(async (t: Task) => {
     if (!local) return;
     try { await startPersonalWork(local, t.id, runPersonalTask); }
+    catch (e) { setError(explain(e)); }
+    finally { await load(true); }
+  }, [local, load]);
+  // a report held for my yes: posted as I read it, or the work turned down
+  const postReport = useCallback(async (t: Task, text: string) => {
+    if (!local) return;
+    try { if (!(await postPersonalHeld(local, t.id, text))) mini.ui.toast("No report waits on this task any more."); }
+    catch (e) { setError(explain(e)); }
+    finally { await load(true); }
+  }, [local, load]);
+  const declineWork = useCallback(async (t: Task) => {
+    if (!local) return;
+    try { await declinePersonalWork(local, t.id); }
     catch (e) { setError(explain(e)); }
     finally { await load(true); }
   }, [local, load]);
@@ -549,7 +573,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
       {data && open && (
         <TaskSheet presenceRoom={presenceRoom} key={open.id} task={open} data={data} meId={meId} api={api} today={today} agents={agentNames(tasks, defs)} milestones={milestones} canApprove={canApprove}
-          onClose={() => setOpenId(null)} onSaved={afterSave} onRunWithAgent={onRun} onBotAssigned={() => void drive()} {...(local ? { onStartWork: (t: Task) => void startWork(t) } : {})} onCommented={(id) => setData((d) => (d ? { ...d, tasks: d.tasks.map((x) => (x.id === id ? { ...x, commentCount: x.commentCount + 1 } : x)) } : d))}
+          onClose={() => setOpenId(null)} onSaved={afterSave} onRunWithAgent={onRun} onBotAssigned={() => void drive()} {...(local ? { onStartWork: (t: Task) => void startWork(t), heldReport: async (t: Task) => (await local.work.held(t.id))?.text, onPostReport: (t: Task, text: string) => void postReport(t, text), onDeclineWork: (t: Task) => void declineWork(t) } : {})} onCommented={(id) => setData((d) => (d ? { ...d, tasks: d.tasks.map((x) => (x.id === id ? { ...x, commentCount: x.commentCount + 1 } : x)) } : d))}
           onDeleted={(id) => { setOpenId(null); setData((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== id) } : d)); mini.ui.toast("Task deleted"); void sync(true); }} />
       )}
       {data && settingsOpen && <BoardSettings api={api} data={data} today={today} onClose={() => setSettingsOpen(false)} onSaved={() => void load()} />}
