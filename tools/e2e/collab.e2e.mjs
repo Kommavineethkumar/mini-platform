@@ -970,7 +970,16 @@ async function portalMessagesUi() {
     else { await page.getByRole("button", { name: /All apps/ }).first().click(); await page.getByRole("dialog").getByRole("button", { name: "Portal", exact: true }).first().click({ timeout: 15000 }); }
     const frame = () => page.frames().filter((x) => x !== page.mainFrame() && !x.isDetached() && x.url().includes(`/apps/${PORTAL}/`)).at(-1);
     const f = await until("the Portal frame", frame, 30000, 100);
-    await f.getByText("Messages", { exact: true }).first().click({ timeout: 30000 });
+    // A press made while the new pane is still settling can land outside the frame (seen: no pointerdown reached Portal), so
+    // the click counts once the section nav says Messages is open; the retries are kept in the metrics.
+    const nav = f.getByRole("button", { name: "Messages", exact: true }).first();
+    m.navClicks = 0;
+    while ((await nav.getAttribute("aria-current", { timeout: 30000 })) !== "page") {
+      must(m.navClicks < 5, "Portal's Messages section did not open after 5 clicks on its nav", m);
+      if (m.navClicks++) await sleep(300 * m.navClicks);
+      await nav.click({ timeout: 30000 });
+      await sleep(200);
+    }
     const row = f.getByRole("button", { name: new RegExp(`^Channel: ${title}`) });
     await row.click({ timeout: 20000 });
     const log = f.getByRole("log", { name: `Messages in ${title}` });
