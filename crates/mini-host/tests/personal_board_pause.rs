@@ -156,10 +156,19 @@ async fn pause_background_work_holds_the_personal_board_driver_until_the_pause_e
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(drives(&log, &ws), 3, "{:?}", log.lock().unwrap());
 
+    // a pause set again, longer, while work is held: nothing at the first end, the held board at the new one
+    host.background().pause_ms(1000).await;
+    write(5).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    host.background().pause_ms(2500).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(drives(&log, &ws), 3, "the driver ran at the end of a pause that was set again: {:?}", log.lock().unwrap());
+    until_drives(&log, &ws, 4, "the end of the longer pause to wake the driver").await;
+
     // the board said it has nothing open, so later sweeps leave it alone until it changes again
     host.sweep_personal_boards();
     tokio::time::sleep(Duration::from_millis(500)).await;
-    assert_eq!(drives(&log, &ws), 3, "a board with nothing open was swept again: {:?}", log.lock().unwrap());
+    assert_eq!(drives(&log, &ws), 4, "a board with nothing open was swept again: {:?}", log.lock().unwrap());
     let _ = host.stop().await;
 }
 

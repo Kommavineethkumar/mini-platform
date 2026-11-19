@@ -100,15 +100,18 @@ fn held() -> &'static Mutex<(HashSet<Key>, Option<i64>)> {
 /// pause's end for one that runs out.
 fn hold(state: &S, key: Key) {
     let Some(until) = state.background.paused_until() else { return };
-    let arm = {
+    held().lock().unwrap().0.insert(key);
+    arm(state, until);
+}
+
+/// A timer at the pause's end `until`, unless one already waits for it.
+fn arm(state: &S, until: i64) {
+    {
         let mut h = held().lock().unwrap();
-        h.0.insert(key);
-        let arm = h.1 != Some(until);
+        if h.1 == Some(until) {
+            return;
+        }
         h.1 = Some(until);
-        arm
-    };
-    if !arm {
-        return;
     }
     let weak = std::sync::Arc::downgrade(state);
     tokio::spawn(async move {
@@ -122,16 +125,20 @@ fn hold(state: &S, key: Key) {
             }
             mine
         };
-        // a longer pause set meanwhile has a timer of its own; Resume may have woken everything already
+        // a pause set again meanwhile has a timer of its own; Resume may have woken everything already
         if mine {
             on_resumed(&state);
         }
     });
 }
 
-/// The pause ended (Resume, or its time ran out): everything passed over is woken once. Still paused: nothing (a new pause).
+/// The pause ended (Resume, or its time ran out): everything passed over is woken once. Still paused (the pause was set again,
+/// longer): what is held waits for the new end, with a timer for it.
 pub fn on_resumed(state: &S) {
-    if crate::background::paused(state) {
+    if let Some(until) = state.background.paused_until() {
+        if !held().lock().unwrap().0.is_empty() {
+            arm(state, until);
+        }
         return;
     }
     let keys: Vec<Key> = std::mem::take(&mut held().lock().unwrap().0).into_iter().collect();
