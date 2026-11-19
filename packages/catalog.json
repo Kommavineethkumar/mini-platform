@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.8.0",
-    "sha256": "d11c2f3413d51a97f3eb073d1f12911c4adbefa8facdffd9959120515147fdc4",
-    "size": 734661,
+    "sha256": "f19c8cd5cbc2000efe54bb731ad66c6dc6e47827dc2708b08af3fe5ddc04b044",
+    "size": 735155,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
