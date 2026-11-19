@@ -148,12 +148,14 @@ export interface SyncResult { set: string[]; removed: string[]; kept: number; en
 /**
  * Make the host's bot schedules match the bots' triggers: set what is new or changed, remove what no bot asks for any more,
  * leave the rest untouched (the host keeps an unchanged entry's next run and what it has queued either way). Idempotent: a
- * second run with nothing changed writes nothing.
+ * second run with nothing changed writes nothing. The host's entries are listed before the bots are read (`bots` may be a
+ * function, called after the list): an entry another reconcile set for a bot made meanwhile is not in the list, so it is
+ * never taken for one no bot asks for.
  */
-export async function syncBotSchedules(cap: ScheduleCap, bots: readonly Conversation[], deviceOffset: number, now = Date.now()): Promise<SyncResult> {
+export async function syncBotSchedules(cap: ScheduleCap, bots: readonly Conversation[] | (() => Promise<readonly Conversation[]>), deviceOffset: number, now = Date.now()): Promise<SyncResult> {
   const listed = (await cap("list", {})) as { schedules?: HostEntry[] } | undefined;
   const have = new Map((listed?.schedules ?? []).filter((e) => typeof e?.id === "string" && e.id.startsWith(BOT_SCHEDULE_PREFIX)).map((e) => [e.id, e]));
-  const want = desiredSchedules(bots, deviceOffset, now);
+  const want = desiredSchedules(typeof bots === "function" ? await bots() : bots, deviceOffset, now);
   const out: SyncResult = { set: [], removed: [], kept: 0, entries: [], failed: [] };
   const fail = (id: string, e: unknown) => out.failed.push({ id, error: (e instanceof Error ? e.message : String(e)).slice(0, 300) });
   // what no bot asks for goes first, so it makes room (the host keeps at most 50 per app and workspace)

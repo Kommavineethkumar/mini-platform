@@ -1261,7 +1261,8 @@ async function syncSchedules(ctx: WorkerCtx, store: AgentStore, tzOffsetMinutes?
   const stored = await kv.get<number>(DEVICE_TZ_KEY);
   const offset = typeof stored === "number" ? stored : -new Date().getTimezoneOffset();
   const cap: ScheduleCap = (op, args) => ctx.cap("schedule", op, args);
-  const r = await syncBotSchedules(cap, await allBots(store), offset);
+  // the bots are read after the host's entries are listed (see syncBotSchedules)
+  const r = await syncBotSchedules(cap, () => allBots(store), offset);
   return { schedules: r.entries, set: r.set.length, removed: r.removed.length, kept: r.kept, ...(r.failed.length ? { failed: r.failed } : {}) };
 }
 

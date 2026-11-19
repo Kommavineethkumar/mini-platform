@@ -116,6 +116,25 @@ describe("bot schedules are host schedules the Agent registers", () => {
     expect([...f.host.keys()]).toEqual([botScheduleId(id, "t-daily")]);
   });
 
+  it("leaves alone the entry of a bot made while it reconciles (it lists the host's entries before it reads the bots)", async () => {
+    const f = fakeCtx();
+    const mine = await makeBot(f.ctx, { triggers: [sched("t", "every 2 hours")] });
+    // another bot is being made: its own reconcile sets its entry while this one reads the bots, before it is saved here
+    const late = { id: botScheduleId("bot_late", "t"), action: "agent.bot.trigger.v1", input: { conversationId: "bot_late", triggerId: "t" }, spec: { kind: "every", minutes: 60 }, missed: "once" };
+    const cap = f.ctx.cap;
+    let injected = false;
+    f.ctx.cap = async (c: string, op: string, args: any = {}) => {
+      if (c === "storage.kv" && op === "get" && args.key === `conv:${mine}` && !injected) { injected = true; f.host.set(late.id, late as never); }
+      return cap(c, op, args);
+    };
+    await work(f.ctx, { op: "schedules" });
+    expect(injected).toBe(true);
+    expect(f.host.has(late.id)).toBe(true);
+    // a later reconcile, with the bot still not here, removes it as no bot's
+    await work(f.ctx, { op: "schedules" });
+    expect(f.host.has(late.id)).toBe(false);
+  });
+
   it("keeps an unchanged entry, and sets a changed one again", () => {
     const bot = { id: "b", title: "B", bot: true, createdAt: 1, updatedAt: 1, items: [], history: [], botTriggers: [sched("t", "every 90 minutes") as never] } as Conversation;
     const [want] = desiredSchedules([bot], 0);
