@@ -10,7 +10,7 @@ use crate::apps;
 use crate::backends::portal_token_item;
 use crate::state::{random_token, S};
 use mini_contract::{
-    new_id, now_ms, CapCall, CapOutput, Context, ErrorCode, Event, MiniError, MiniResult, Scope, ScopeKind,
+    new_id, now_ms, Actor, CapCall, CapOutput, Context, ErrorCode, Event, MiniError, MiniResult, Scope, ScopeKind,
 };
 use mini_store::AccountRow;
 use serde_json::{json, Value};
@@ -448,6 +448,79 @@ pub async fn proxy(state: &S, account_id: &str, method: &str, path: &str, query:
     call(state, &acct, method, &full, body).await
 }
 
+// ---------------------------------------------------------------- who writes (`via`, `viaApp`)
+
+/// The host's word on who wrote a task or a message that reaches the portal through an app: the portal's `via` (shown as
+/// "by ...", and what makes a bot treat the words as someone else's) and `viaApp` (the app's id, for its owner's per-app rule).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stamp {
+    pub via: String,
+    pub via_app: Option<String>,
+}
+
+/// Who writes through `caller_app`'s portal access for `actor`, from what the host verified (the token), never from the request.
+/// `None`: the request's own `via` stands. That is the person (the shell, the CLI), or a first-party app writing for the person or
+/// on its own; first-party code names any app or agent it writes for from the verified actor itself, and the host checks that too.
+/// Anything else is stamped: a third-party app is always the writer (whatever it says, for whoever it acts), an agent run is
+/// "Mini agent", an external agent its name, and an app another app's worker writes for is that app.
+pub fn writer_stamp(state: &S, actor: &Actor, caller_app: Option<&str>) -> Option<Stamp> {
+    let app = |id: &str| Stamp { via: id.chars().take(60).collect(), via_app: Some(id.to_string()) };
+    let first = caller_app.is_some_and(|id| apps::find_app(state, id).ok().flatten().is_some_and(|a| apps::is_first_party(&a)));
+    match (caller_app, actor) {
+        (None, Actor::User | Actor::System) => None,
+        // no app named: only an agent or external agent with a token of its own (no app's say to trust)
+        (None, Actor::Agent { .. }) => Some(Stamp { via: "Mini agent".into(), via_app: None }),
+        (None, Actor::External { name, .. }) => Some(Stamp { via: fit_via(name, "An agent"), via_app: None }),
+        (None, Actor::App { app_id }) => Some(app(app_id)),
+        (Some(id), _) if !first => Some(app(id)),
+        (Some(_), Actor::User | Actor::System) => None,
+        (Some(id), Actor::App { app_id }) if app_id == id => None,
+        (Some(_), Actor::App { app_id }) => Some(app(app_id)),
+        (Some(_), Actor::Agent { .. }) => Some(Stamp { via: "Mini agent".into(), via_app: None }),
+        (Some(_), Actor::External { name, .. }) => Some(Stamp { via: fit_via(name, "An agent"), via_app: None }),
+    }
+}
+
+/// At most 60 characters with no control characters (the portal's limit for `via`), or `empty` when nothing is left.
+fn fit_via(s: &str, empty: &str) -> String {
+    let t: String = s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>().trim().chars().take(60).collect();
+    let t = t.trim().to_string();
+    if t.is_empty() { empty.to_string() } else { t }
+}
+
+/// What kind of portal write a request is, when it carries a writer: a task (new, changed, commented on) or a message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Written {
+    Task,
+    Message,
+}
+
+/// The writes whose body names its writer, by method and path segments (`portal/v1/` already off, no query).
+pub fn written(method: &str, path: &str) -> Option<Written> {
+    let segs: Vec<&str> = path.split('?').next().unwrap_or_default().split('/').filter(|s| !s.is_empty() && *s != ".").collect();
+    match (method.to_ascii_uppercase().as_str(), segs.as_slice()) {
+        ("POST", ["workspaces", _, "tasks"]) | ("POST", ["projects", _, "tasks"]) | ("PATCH", ["tasks", _]) | ("POST", ["tasks", _, "comments"]) => Some(Written::Task),
+        ("POST", ["orgs", _, "conversations", _, "messages"]) => Some(Written::Message),
+        _ => None,
+    }
+}
+
+/// Put the host's word in a write's JSON body, replacing whatever the request said: `via` always, `viaApp` on tasks only (a
+/// message has no `viaApp`). A body that is not a JSON object is refused rather than sent without it.
+pub fn stamp_body(body: &mut Value, kind: Written, stamp: &Stamp) -> MiniResult<()> {
+    let Some(o) = body.as_object_mut() else { return Err(MiniError::invalid("A write to the portal through an app sends a JSON object.")) };
+    o.insert("via".into(), json!(stamp.via));
+    match (kind, &stamp.via_app) {
+        (Written::Task, Some(a)) => {
+            o.insert("viaApp".into(), json!(a));
+        }
+        _ => {
+            o.remove("viaApp");
+        }
+    }
+    Ok(())
+}
+
 /// `portal.api/request {account?, method?, path, query?, body?}` → `{status, body}`.
 pub async fn cap_request(state: &S, call: CapCall) -> MiniResult<CapOutput> {
     if call.op != "request" {
@@ -460,8 +533,11 @@ pub async fn cap_request(state: &S, call: CapCall) -> MiniResult<CapOutput> {
         .or(call.context.account.clone())
         .or_else(|| state.store.account_list().ok().and_then(|l| l.first().map(|x| x.id.clone())))
         .ok_or_else(|| MiniError::invalid("No portal account is connected."))?;
-    let method = a["method"].as_str().unwrap_or("GET");
-    let path = a["path"].as_str().ok_or_else(|| MiniError::invalid("path is required"))?;
+    let method = a["method"].as_str().unwrap_or("GET").to_ascii_uppercase();
+    let method = method.as_str();
+    // the path as sent is the path judged below: empty and `.` segments go
+    let path: String = a["path"].as_str().ok_or_else(|| MiniError::invalid("path is required"))?.split('/').filter(|s| !s.is_empty() && *s != ".").collect::<Vec<_>>().join("/");
+    let path = path.as_str();
     let query = match &a["query"] {
         Value::Object(m) => Some(
             m.iter()
@@ -472,7 +548,12 @@ pub async fn cap_request(state: &S, call: CapCall) -> MiniResult<CapOutput> {
         Value::String(s) => Some(s.clone()),
         _ => None,
     };
-    let body = if a["body"].is_null() { None } else { json_body(&a["body"]) };
+    let mut body = a["body"].clone();
+    // a task or message written through an app names its writer by the host's word, never the app's
+    if let (Some(kind), Some(stamp)) = (written(method, path), writer_stamp(state, &call.actor, call.app_id.as_deref())) {
+        stamp_body(&mut body, kind, &stamp)?;
+    }
+    let body = if body.is_null() { None } else { json_body(&body) };
     let r = proxy(state, &account_id, method, path, query.as_deref(), body).await?;
     let body = if r.content_type.contains("json") { r.json() } else { Value::String(String::from_utf8_lossy(&r.body).into_owned()) };
     Ok(CapOutput::Json(json!({ "status": r.status, "body": body })))

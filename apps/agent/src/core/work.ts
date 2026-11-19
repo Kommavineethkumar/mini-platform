@@ -257,13 +257,13 @@ function mailParties(s: Extract<WorkSource, { kind: "mail" }>, bot: BotAddress):
   const from = parseAddress(s.from);
   if (!from) return [{ kind: "unknown" }];
   const outside = !isLocalAddress(from) || (typeof s.origin === "string" && s.origin !== "");
-  if (!outside && isOwnAddress(from, bot)) return [{ kind: "own" }];
+  // a person's mail an agent or app wrote for them is that agent's words too (a bot's `via` is only its own name): the owner's
+  // own address included, so an app sending as the owner does not start the bot as the owner would
+  const wroteFor: Party[] = typeof s.via === "string" && s.via && from.startsWith("user:") ? [{ kind: "app" }] : [];
+  if (!outside && isOwnAddress(from, bot)) return [{ kind: "own" }, ...wroteFor];
   // an address the owner allowed is one of this portal's (a remote one never is, whatever a stored list says)
   const allowed = isLocalAddress(from) && (s.allow ?? []).includes(from);
-  const out: Party[] = [{ kind: outside ? "federated" : "org_mail", ...(allowed ? { allowed } : {}) }];
-  // a person's mail an agent or app wrote for them is that agent's words too (a bot's `via` is only its own name)
-  if (typeof s.via === "string" && s.via && from.startsWith("user:")) out.push({ kind: "app" });
-  return out;
+  return [{ kind: outside ? "federated" : "org_mail", ...(allowed ? { allowed } : {}) }, ...wroteFor];
 }
 
 /** What the portal may name a party: a row, or `unknown`. */

@@ -547,6 +547,15 @@ async fn messages_forward(s: &S, c: &Caller, method: Method, id: Option<&str>, t
             .map_err(|_| err(ErrorCode::InvalidInput, "Request body too large."))?;
         (!b.is_empty()).then(|| (b.to_vec(), "application/json".to_string()))
     };
+    // A message an app or an agent run sends names its writer by the host's word (the token), never the request's `via`.
+    let body = match (portal::written(method.as_str(), &path), portal::writer_stamp(s, &c.actor, c.app_id.as_deref())) {
+        (Some(kind), Some(stamp)) => {
+            let mut v: Value = body.as_ref().and_then(|(b, _)| serde_json::from_slice(b).ok()).unwrap_or(Value::Null);
+            portal::stamp_body(&mut v, kind, &stamp)?;
+            Some((serde_json::to_vec(&v).unwrap_or_default(), "application/json".to_string()))
+        }
+        _ => body,
+    };
     let r = portal::call(s, &acct, method.as_str(), &path, body).await?;
     Ok(passthrough(r))
 }

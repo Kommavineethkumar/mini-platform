@@ -122,9 +122,13 @@ async fn messages_need_the_collab_messages_grant_and_reach_the_portal_as_the_per
     let (st, v) = call("GET", u("/messages/conversations?kind=mail&evil=1"), chat, None).await;
     assert_eq!(st, 200, "{v}");
     assert_eq!((v["method"].as_str(), v["path"].as_str(), v["auth"].as_str()), (Some("GET"), Some("/portal/v1/orgs/org_1/conversations?kind=mail"), Some("Bearer ptok")));
-    let send = json!({"body": "hello", "clientId": "c_1", "from": "bot:u1/triage"});
+    // An app's message names the app as its writer by the host's word: a `via` it makes up (or none) is replaced.
+    let send = json!({"body": "hello", "clientId": "c_1", "from": "bot:u1/triage", "via": "Ada herself", "viaApp": "dev.mini.capital"});
     let (st, v) = call("POST", u("/messages/conversations/cnv_1/messages?org=org_1"), chat, Some(send.clone())).await;
-    assert_eq!((st, v["path"].as_str(), v["body"].clone()), (200, Some("/portal/v1/orgs/org_1/conversations/cnv_1/messages"), send));
+    assert_eq!((st, v["path"].as_str()), (200, Some("/portal/v1/orgs/org_1/conversations/cnv_1/messages")), "{v}");
+    assert_eq!(v["body"], json!({"body": "hello", "clientId": "c_1", "from": "bot:u1/triage", "via": "dev.acme.chat"}), "{v}");
+    let (_, v) = call("POST", u("/messages/conversations/cnv_1/messages?org=org_1"), chat, Some(json!({"body": "no via"}))).await;
+    assert_eq!(v["body"]["via"], "dev.acme.chat", "{v}");
     let (_, v) = call("GET", u("/messages/conversations/cnv_1/messages?since=4&limit=2&org=org_1"), chat, None).await;
     assert_eq!(v["path"], "/portal/v1/orgs/org_1/conversations/cnv_1/messages?since=4&limit=2");
     // Only an id the portal could have made goes on, so it is always one path segment of the conversation.
@@ -147,8 +151,11 @@ async fn messages_need_the_collab_messages_grant_and_reach_the_portal_as_the_per
     let (st, _) = call("GET", u("/messages/conversations?org=org_9"), chat, None).await;
     assert_eq!(st, 502);
 
-    // The shell needs no grant.
+    // The shell needs no grant, and the person's own message goes as they wrote it.
     let (st, v) = call("GET", u("/messages/conversations/cnv_1"), &sh, None).await;
     assert_eq!((st, v["path"].as_str()), (200, Some("/portal/v1/orgs/org_1/conversations/cnv_1")));
+    let mine = json!({"body": "from me", "clientId": "c_2"});
+    let (st, v) = call("POST", u("/messages/conversations/cnv_1/messages?org=org_1"), &sh, Some(mine.clone())).await;
+    assert_eq!((st, v["body"].clone()), (200, mine));
     host.shutdown.shutdown();
 }

@@ -91,6 +91,10 @@ describe("each row decides for its own senders", () => {
     // mail a person's agent wrote for them
     expect(mailGate({ from: a("user:usr_c"), via: "Mini agent" }, BOT, undefined, rules({ org_mail: START }))).toMatchObject(WAIT_ASK);
     expect(mailGate({ from: a("user:usr_c"), via: "Mini agent" }, BOT, undefined, rules({ org_mail: START, app: START }))).toMatchObject(NOW_FREE);
+    // the owner's own address with an app or agent writing for them is not the owner's own work
+    expect(mailGate({ from: a(`user:${ME}`) }, BOT, undefined, rules())).toMatchObject({ ...NOW_FREE, from: "owner" });
+    expect(mailGate({ from: a(`user:${ME}`), via: "dev.acme.tasker" }, BOT, undefined, rules())).toMatchObject(WAIT_ASK);
+    expect(mailGate({ from: a(`user:${ME}`), via: "Mini agent" }, BOT, undefined, rules({ app: START }))).toMatchObject({ ...NOW_FREE, from: "trusted" });
   });
 
   it("org_mail and federated: mail from people in the org, and from other orgs and portals", () => {
