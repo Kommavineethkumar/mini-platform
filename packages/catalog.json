@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.7.0",
-    "sha256": "3fcba3a92a3f82a063175375d827c39aaf013c3f57524a7c5e3eda927b378ecf",
-    "size": 725894,
+    "sha256": "e1a7dc11a7694a039ea2d3f2cc732b73ade12a2e51e1c862f53c8c97c941a97b",
+    "size": 726088,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -10523,8 +10523,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.1.0",
-    "sha256": "b516f007568ae63f45d177d9ebc116eaaa8d73a8605cd93d70321766f8d4e1bc",
-    "size": 218581,
+    "sha256": "924adde830d40f7b32036ec82c6f4fff44d3c3f13d10b51a275d05764b238ed7",
+    "size": 218803,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
