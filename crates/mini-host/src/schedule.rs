@@ -19,6 +19,18 @@
 //! otherwise the stale run is skipped (and logged) and the entry moves on to its next future time. Never a burst of the runs
 //! that were missed.
 //!
+//! Durable schedules (`missed` set on `set`; the Agent's bot schedules use them): every window that comes due is first written
+//! to the entry's `queued` list, in the same atomic write that moves `nextAt` on, and only then run; it leaves the list once its
+//! run has returned. A window is never lost to a crash, a restart or a pause, and never run twice by the host for one due time:
+//! the action gets `input.scheduledFor` (the window, unix ms), so a run the host had to start again after a crash is the same
+//! firing to the app (the Agent keys its idempotency and its "waits for your Start" queue on it). Windows that passed while
+//! Mini was closed, the Mac slept, or **background work was paused** are *missed*, and the entry's policy decides what is kept
+//! of them: `skip` (none), `once` (the newest, the default) or `each` (the newest `missedCap`, default 10), each no older than
+//! the 18-hour bound above. While the pause lasts nothing runs: what is kept waits in `queued` and runs, in order, once it ends
+//! (Resume, or its time running out). Runs of one entry never overlap: a window that comes while one runs waits behind it,
+//! and the list never holds more than the policy keeps (one for `skip` and `once`, `missedCap` for `each`) besides the run going
+//! on. Setting an entry again with the same times keeps its `nextAt` and what it has queued, so an app may re-register freely.
+//!
 //! Times: `daily` and `cron` are evaluated in local time given as `tzOffsetMinutes` (minutes east of
 //! UTC, e.g. 330 for India); the UI sends its current offset on every `set`. Daylight-saving changes
 //! move a run by an hour until the app sets the schedule again.
@@ -54,6 +66,9 @@ const MISSED_AFTER_MS: i64 = 2 * MINUTE;
 pub const MAX_CATCH_UP_AGE_MS: i64 = 18 * 60 * 60 * 1000;
 /// Most consecutive failures `pauseAfterFailures` may ask for.
 const MAX_PAUSE_AFTER: u64 = 100;
+/// `missed: each` keeps this many missed windows unless `missedCap` says otherwise, and never more than the most.
+pub const DEFAULT_MISSED_CAP: u32 = 10;
+const MAX_MISSED_CAP: u64 = 100;
 
 // ---------------------------------------------------------------- model
 
@@ -109,6 +124,39 @@ pub struct Entry {
     /// Why the host switched the entry off (absent when it is on, or when the app turned it off).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paused_reason: Option<String>,
+    /// A durable entry's policy for missed windows (none: the legacy `catchUp` rule, nothing queued).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missed: Option<Missed>,
+    /// How many missed windows `missed: each` keeps (default [`DEFAULT_MISSED_CAP`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missed_cap: Option<u32>,
+    /// A durable entry's windows that came due and have not finished running (unix ms, oldest first; the first is the one
+    /// running, if one is).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub queued: Vec<i64>,
+}
+
+/// What a durable schedule keeps of the windows it missed (Mini closed, the Mac asleep, background work paused).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Missed {
+    /// None of them: the entry moves on to its next time.
+    Skip,
+    /// The newest, once.
+    Once,
+    /// Each, the newest `missedCap` of them.
+    Each,
+}
+
+impl Missed {
+    fn parse(v: &str) -> Option<Missed> {
+        match v {
+            "skip" => Some(Missed::Skip),
+            "once" | "run_once" => Some(Missed::Once),
+            "each" => Some(Missed::Each),
+            _ => None,
+        }
+    }
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -116,6 +164,22 @@ fn is_zero(n: &u32) -> bool {
 }
 
 impl Entry {
+    /// The most windows a durable entry keeps waiting (besides the one running): missed ones by its policy, and one that came
+    /// on time while another ran.
+    fn queue_bound(&self) -> usize {
+        match self.missed {
+            Some(Missed::Each) => self.missed_cap.unwrap_or(DEFAULT_MISSED_CAP).max(1) as usize,
+            _ => 1,
+        }
+    }
+    /// How many of the windows missed in one look a durable entry keeps.
+    fn missed_keep(&self) -> usize {
+        match self.missed {
+            Some(Missed::Skip) | None => 0,
+            Some(Missed::Once) => 1,
+            Some(Missed::Each) => self.queue_bound(),
+        }
+    }
     /// Does a missed window run once on wake? An explicit `catchUp` wins; otherwise daily, weekday and cron entries and intervals of an
     /// hour or more do, and shorter intervals do not (they are back on schedule within minutes anyway).
     pub fn effective_catch_up(&self) -> bool {
@@ -134,6 +198,25 @@ impl Entry {
         v["workspace"] = Value::String(self.context.workspace.clone());
         v
     }
+}
+
+/// The same entry as far as the app and its runs can tell (what `set` decides; not its run history).
+fn same_entry(a: &Entry, b: &Entry) -> bool {
+    a.context == b.context
+        && a.label == b.label
+        && a.spec == b.spec
+        && a.tz_offset_minutes == b.tz_offset_minutes
+        && a.catch_up == b.catch_up
+        && a.action == b.action
+        && a.input == b.input
+        && a.enabled == b.enabled
+        && a.next_at == b.next_at
+        && a.pause_after_failures == b.pause_after_failures
+        && a.consecutive_failures == b.consecutive_failures
+        && a.paused_reason == b.paused_reason
+        && a.missed == b.missed
+        && a.missed_cap == b.missed_cap
+        && a.queued == b.queued
 }
 
 fn entry_key(app: &str, workspace: &str, id: &str) -> String {
@@ -430,29 +513,34 @@ fn all_keys(state: &HostState, prefix: &str) -> MiniResult<Vec<String>> {
     state.store.kv_list(NAMESPACE, prefix)
 }
 
-/// Recompute the earliest due time over every entry (the idle tick reads only this).
+/// Recompute the earliest due time over every entry, and whether any durable entry has windows waiting to run (the idle tick
+/// reads only this).
 fn reindex(state: &HostState) -> MiniResult<Option<i64>> {
     let mut min: Option<i64> = None;
+    let mut queued = false;
     for k in all_keys(state, "e")? {
         if let Some(e) = load(state, &k)? {
             if e.enabled {
                 if let Some(n) = e.next_at {
                     min = Some(min.map_or(n, |m| m.min(n)));
                 }
+                queued |= !e.queued.is_empty();
             }
         }
     }
-    match min {
-        Some(at) => state.store.kv_set(NAMESPACE, NEXT_KEY, &json!({ "at": at }))?,
-        None => {
+    match (min, queued) {
+        (None, false) => {
             state.store.kv_delete(NAMESPACE, NEXT_KEY)?;
         }
+        _ => state.store.kv_set(NAMESPACE, NEXT_KEY, &json!({ "at": min, "queued": queued }))?,
     }
     Ok(min)
 }
 
-fn next_due(state: &HostState) -> MiniResult<Option<i64>> {
-    Ok(state.store.kv_get(NAMESPACE, NEXT_KEY)?.and_then(|v| v["at"].as_i64()))
+/// The earliest due time, and whether windows wait to run.
+fn next_due(state: &HostState) -> MiniResult<(Option<i64>, bool)> {
+    let v = state.store.kv_get(NAMESPACE, NEXT_KEY)?;
+    Ok((v.as_ref().and_then(|v| v["at"].as_i64()), v.as_ref().is_some_and(|v| v["queued"] == true)))
 }
 
 /// How many routines are switched on (the icon menu of background Mini shows only this count).
@@ -574,14 +662,33 @@ fn handle_inner(state: &HostState, me: Option<&S>, actor: &Actor, app_id: &str, 
                     _ => return Err(MiniError::invalid(format!("pauseAfterFailures is a number from 1 to {MAX_PAUSE_AFTER} (0 turns it off)"))),
                 },
             };
+            // `missed` (skip, once, each) makes the entry durable; absent keeps what it had, null makes it a plain one again.
+            let missed = match args.get("missed") {
+                None => existing.as_ref().and_then(|x| x.missed),
+                Some(Value::Null) => None,
+                Some(v) => Some(v.as_str().and_then(Missed::parse).ok_or_else(|| MiniError::invalid("missed is skip, once or each"))?),
+            };
+            let missed_cap = match args.get("missedCap") {
+                None => existing.as_ref().and_then(|x| x.missed_cap),
+                Some(Value::Null) => None,
+                Some(v) => Some(v.as_u64().filter(|n| (1..=MAX_MISSED_CAP).contains(n)).ok_or_else(|| MiniError::invalid(format!("missedCap is a number from 1 to {MAX_MISSED_CAP}")))? as u32),
+            };
             if existing.is_none() && all_keys(state, &scope_prefix(app_id, &ctx.workspace))?.len() >= MAX_PER_APP {
                 return Err(MiniError::invalid(format!("An app can keep at most {MAX_PER_APP} schedules per workspace.")));
             }
             let now = now_ms();
-            let next_at = if enabled { next_after(&spec, tz, now) } else { None };
+            // The same times as before: the entry keeps its next run (and a durable one what it has queued), so setting it again
+            // never pushes a run out or drops one. A plain entry whose time already passed starts afresh, as it always has.
+            let same_times = existing.as_ref().filter(|x| x.enabled && enabled && x.spec == spec && x.tz_offset_minutes == tz);
+            let kept_next = same_times.and_then(|x| x.next_at).filter(|n| *n > now || missed.is_some());
+            let next_at = if enabled { kept_next.or_else(|| next_after(&spec, tz, now)) } else { None };
             if enabled && next_at.is_none() {
                 return Err(MiniError::invalid("That schedule never runs."));
             }
+            let queued = match (existing.as_ref(), missed.is_some() && enabled) {
+                (Some(x), true) => x.queued.clone(),
+                _ => Vec::new(),
+            };
             let e = Entry {
                 id: id.into(),
                 app_id: app_id.into(),
@@ -605,7 +712,15 @@ fn handle_inner(state: &HostState, me: Option<&S>, actor: &Actor, app_id: &str, 
                 pause_after_failures,
                 consecutive_failures: 0,
                 paused_reason: None,
+                missed,
+                missed_cap,
+                queued,
             };
+            // A durable entry set again unchanged: nothing is written, so an app that registers its schedules again and again
+            // leaves no trail.
+            if e.missed.is_some() && existing.as_ref().is_some_and(|x| same_entry(x, &e)) {
+                return Ok((json!({ "schedule": existing.map(|x| x.view()).unwrap_or(Value::Null), "unchanged": true }), None));
+            }
             save(state, &e)?;
             reindex(state)?;
             state.log(
@@ -714,12 +829,24 @@ impl Scheduler {
             // instead of waiting for the next minute boundary. `reindex` keeps each entry's stored `nextAt`, so they are still seen.
             tokio::task::yield_now().await;
             me.tick(now_ms());
+            let mut events = me.state.events.subscribe();
             loop {
                 let now = now_ms();
-                // Wake just after the next minute boundary (never more than once a minute).
+                // Wake just after the next minute boundary (never more than once a minute), or when a pause ends (Resume): what
+                // durable schedules kept for it runs then, not at the next minute.
                 let wait = MINUTE - now.rem_euclid(MINUTE) + 200;
                 tokio::select! {
                     _ = tokio::time::sleep(Duration::from_millis(wait as u64)) => {}
+                    ev = events.recv() => {
+                        match ev {
+                            Ok(ev) if pause_changed(&ev) && !crate::background::paused(&me.state) => {
+                                me.tick(now_ms());
+                            }
+                            Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                            _ => {}
+                        }
+                        continue;
+                    }
                     _ = stop.changed() => break,
                 }
                 if *stop.borrow() {
@@ -742,16 +869,24 @@ impl Scheduler {
     }
 
     fn tick_inner(&self, now: i64) -> MiniResult<Vec<tokio::task::JoinHandle<()>>> {
+        // "Pause background work" (background.rs): due routines skip this turn and move on; they do not pile up for later. A
+        // durable entry keeps what its policy keeps of them, to run when the pause ends.
+        let paused = crate::background::paused(&self.state);
         // Idle path: one kv read.
         match next_due(&self.state)? {
-            Some(at) if at <= now + 1_000 => {}
+            (Some(at), _) if at <= now + 1_000 => {}
+            (_, true) if !paused => {}
             _ => return Ok(Vec::new()),
         }
         let mut handles = Vec::new();
-        // "Pause background work" (background.rs): due routines skip this turn and move on; they do not pile up for later.
-        let paused = crate::background::paused(&self.state);
         for k in all_keys(&self.state, "e")? {
             let Some(mut e) = load(&self.state, &k)? else { continue };
+            if e.missed.is_some() {
+                if let Some(h) = self.tick_durable(&k, now, paused)? {
+                    handles.push(h);
+                }
+                continue;
+            }
             let Some(due) = e.next_at.filter(|n| e.enabled && *n <= now + 1_000) else { continue };
             // A window that passed while Mini was closed or the Mac slept: run it once if the entry catches up and it is not
             // stale; otherwise skip it. Either way the entry moves strictly past `now`, so it can never fire twice for it.
@@ -783,6 +918,151 @@ impl Scheduler {
         reindex(&self.state)?;
         Ok(handles)
     }
+
+    /// A durable entry's turn: what came due is written to its `queued` list in the same atomic write that moves `nextAt` on,
+    /// kept as its policy says when it was missed (or comes while background work is paused); then, unless paused, what waits
+    /// is run, one window at a time.
+    fn tick_durable(&self, key: &str, now: i64, paused: bool) -> MiniResult<Option<JoinHandle<()>>> {
+        let Some(e) = load(&self.state, key)? else { return Ok(None) };
+        if !e.enabled {
+            return Ok(None);
+        }
+        if e.next_at.is_some_and(|n| n <= now + 1_000) {
+            let running = self.running.lock().unwrap().contains(key);
+            let mut news = Recorded::default();
+            update(&self.state, key, |cur| news = record_due(cur, now, paused, running))?;
+            let ctx = &e.context;
+            let actor = Actor::App { app_id: e.app_id.clone() };
+            if news.dropped > 0 || news.stale {
+                let why = if news.stale { "missed runs older than 18 hours are not made up" } else { match e.missed {
+                    Some(Missed::Skip) => "this schedule skips missed runs",
+                    Some(Missed::Once) => "this schedule makes up a missed run once",
+                    _ => "this schedule makes up at most its cap of missed runs",
+                } };
+                self.state.log(&actor, Some(&e.app_id), "schedule.missed", Some(&e.action), format!("Skipped {} missed run{} of {}: {why}", news.dropped.max(1), if news.dropped > 1 { "s" } else { "" }, title_of(&e)), "ok", json!({ "schedule": e.id, "skipped": news.dropped, "stale": news.stale, "reason": why }), None, Some(ctx));
+            }
+            if paused && news.held > 0 {
+                self.state.log(&actor, Some(&e.app_id), "schedule.held", Some(&e.action), format!("Kept a run of {} for when background work resumes", title_of(&e)), "ok", json!({ "schedule": e.id, "held": news.held }), None, Some(ctx));
+            }
+        }
+        if paused {
+            return Ok(None);
+        }
+        let waits = load(&self.state, key)?.is_some_and(|x| x.enabled && !x.queued.is_empty());
+        Ok(if waits { self.drain(key.to_string()) } else { None })
+    }
+
+    /// Run a durable entry's queued windows in order, each once, until none waits, background work is paused or the app is off.
+    /// A window leaves the list only once its run has returned: a crash or a quit in between runs it again on the next start,
+    /// with the same `scheduledFor`.
+    fn drain(&self, key: String) -> Option<JoinHandle<()>> {
+        if !self.running.lock().unwrap().insert(key.clone()) {
+            return None;
+        }
+        let state = self.state.clone();
+        let busy = Busy(self.running.clone(), key.clone());
+        Some(tokio::spawn(async move {
+            let _busy = busy;
+            loop {
+                if crate::background::paused(&state) {
+                    break;
+                }
+                let Ok(Some(e)) = load(&state, &key) else { break };
+                let Some(&due) = e.queued.first() else { break };
+                // Off, or its app turned off: what waits is kept for when it is on again (an app that is gone is dropped by `fire`).
+                if !e.enabled || app_off(&state, &e) {
+                    break;
+                }
+                let mut run = e.clone();
+                if let Value::Object(m) = &mut run.input {
+                    m.insert("scheduledFor".into(), json!(due));
+                }
+                fire(&state, run, due, false).await;
+                if update(&state, &key, |cur| cur.queued.retain(|x| *x != due)).is_err() {
+                    break;
+                }
+            }
+            let _ = reindex(&state);
+        }))
+    }
+}
+
+/// What one look at a durable entry recorded.
+#[derive(Default)]
+struct Recorded {
+    /// Missed windows not kept (the policy, or a full list).
+    dropped: usize,
+    /// Some window was older than the 18-hour bound.
+    stale: bool,
+    /// Windows kept while background work is paused.
+    held: usize,
+}
+
+/// Move a durable entry past `now`, adding what came due to its `queued` list: on-time windows, and what its policy keeps of
+/// the missed ones (late by more than [`MISSED_AFTER_MS`], or due while paused), none older than [`MAX_CATCH_UP_AGE_MS`]. The
+/// list keeps at most [`Entry::queue_bound`] windows waiting, the newest, besides the one `running`. Safe to repeat: a window
+/// already listed is listed once.
+fn record_due(e: &mut Entry, now: i64, paused: bool, running: bool) -> Recorded {
+    let mut out = Recorded::default();
+    let Some(first) = e.next_at.filter(|n| e.enabled && *n <= now + 1_000) else { return out };
+    let oldest = now - MAX_CATCH_UP_AGE_MS;
+    // windows older than the bound are not looked at one by one (a minute schedule closed for a month is 43 200 of them)
+    let mut w = if first < oldest {
+        out.stale = true;
+        next_after(&e.spec, e.tz_offset_minutes, oldest - 1)
+    } else {
+        Some(first)
+    };
+    let keep = e.missed_keep();
+    let mut missed: std::collections::VecDeque<i64> = std::collections::VecDeque::new();
+    let mut fresh: Vec<i64> = Vec::new();
+    let mut looked = 0;
+    while let Some(x) = w.filter(|x| *x <= now + 1_000) {
+        looked += 1;
+        if looked > 5_000 {
+            break;
+        }
+        if paused || now - x > MISSED_AFTER_MS {
+            missed.push_back(x);
+            if missed.len() > keep {
+                missed.pop_front();
+                out.dropped += 1;
+            }
+        } else {
+            fresh.push(x);
+        }
+        w = next_after(&e.spec, e.tz_offset_minutes, x);
+    }
+    if paused {
+        out.held = missed.len();
+    }
+    // the window after the last one looked at keeps an interval's phase; past the look limit, the first one after now
+    e.next_at = w.filter(|x| *x > now + 1_000).or_else(|| next_after(&e.spec, e.tz_offset_minutes, (now + 1_000).max(first)));
+    let mut queued: Vec<i64> = e.queued.iter().copied().chain(missed).chain(fresh).collect();
+    queued.sort_unstable();
+    queued.dedup();
+    // the run going on is never dropped; of the rest, the newest are kept
+    let protected = usize::from(running && !queued.is_empty());
+    let over = queued.len().saturating_sub(protected + e.queue_bound());
+    if over > 0 {
+        queued.drain(protected..protected + over);
+        out.dropped += over;
+    }
+    e.queued = queued;
+    out
+}
+
+/// The entry's app is installed where it was set but turned off: its queued windows wait.
+fn app_off(state: &S, e: &Entry) -> bool {
+    match dispatch::known_context(state, &e.context) {
+        Ok(Some(ctx)) => matches!(apps::visible_app(state, &ctx, &e.app_id), Ok(Some(app)) if !app.enabled),
+        _ => false,
+    }
+}
+
+/// A host event saying "Pause background work" changed (a pause that ends by Resume, or a new one).
+fn pause_changed(e: &Event) -> bool {
+    e.kind == "settings.changed" && e.payload["keys"].as_array().is_some_and(|k| k.iter().any(|k| k == "background.pausedUntil"))
 }
 
 /// Marks an entry as running until dropped, so a failed or cancelled run never leaves it stuck.
@@ -868,6 +1148,7 @@ async fn fire(state: &S, e: Entry, due: i64, manual: bool) {
                 let why = format!("Paused after {n} failed run{} in a row{}", if n == 1 { "" } else { "s" }, error.as_deref().map(|m| format!(": {m}")).unwrap_or_default());
                 cur.enabled = false;
                 cur.next_at = None;
+                cur.queued.clear();
                 cur.paused_reason = Some(why.clone());
                 paused = Some((why, n));
             }
@@ -901,6 +1182,7 @@ mod tests {
             id: "x".into(), app_id: "a".into(), context: Context::default(), label: None, spec, tz_offset_minutes: 0, catch_up, action: "a.b.v1".into(),
             input: json!({}), enabled: true, created_at: 0, updated_at: 0, next_at: None, last_at: None, last_status: None, last_error: None,
             last_invocation: None, runs: 0, pause_after_failures: None, consecutive_failures: 0, paused_reason: None,
+            missed: None, missed_cap: None, queued: Vec::new(),
         };
         let daily = Spec::Daily { at: "08:30".into(), days: vec![1, 2, 3, 4, 5] };
         let cron = Spec::Cron { expr: "*/5 * * * *".into() };
@@ -910,6 +1192,54 @@ mod tests {
         assert!(!entry(Spec::Every { minutes: 59 }, None).effective_catch_up(), "shorter intervals do not");
         assert!(entry(Spec::Every { minutes: 5 }, Some(true)).effective_catch_up());
         assert!(!entry(daily, Some(false)).effective_catch_up());
+    }
+
+    fn durable(missed: Missed, cap: Option<u32>, next_at: i64) -> Entry {
+        Entry {
+            id: "x".into(), app_id: "a".into(), context: Context::default(), label: None, spec: Spec::Every { minutes: 60 }, tz_offset_minutes: 0, catch_up: None,
+            action: "a.b.v1".into(), input: json!({}), enabled: true, created_at: 0, updated_at: 0, next_at: Some(next_at), last_at: None, last_status: None,
+            last_error: None, last_invocation: None, runs: 0, pause_after_failures: None, consecutive_failures: 0, paused_reason: None,
+            missed: Some(missed), missed_cap: cap, queued: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_durable_entry_keeps_what_its_policy_says_of_missed_windows() {
+        const H: i64 = 60 * MINUTE;
+        // three hourly windows passed while Mini was closed (MON, +1 h, +2 h); it opens at +2 h 30
+        let now = MON + 2 * H + 30 * MINUTE;
+        for (policy, cap, want) in [(Missed::Skip, None, vec![]), (Missed::Once, None, vec![MON + 2 * H]), (Missed::Each, Some(2), vec![MON + H, MON + 2 * H]), (Missed::Each, None, vec![MON, MON + H, MON + 2 * H])] {
+            let mut e = durable(policy, cap, MON);
+            let r = record_due(&mut e, now, false, false);
+            assert_eq!(e.queued, want, "{policy:?} {cap:?}");
+            assert_eq!(r.dropped, 3 - want.len());
+            assert_eq!(e.next_at, Some(MON + 3 * H), "moved past now");
+            // a second look in the same minute records nothing more
+            let again = record_due(&mut e, now + 1_000, false, false);
+            assert_eq!((e.queued.clone(), again.dropped), (want, 0));
+        }
+    }
+
+    #[test]
+    fn a_window_due_on_time_is_queued_and_one_while_paused_is_held_by_the_policy() {
+        let mut e = durable(Missed::Once, None, MON);
+        record_due(&mut e, MON + 500, false, false);
+        assert_eq!(e.queued, vec![MON], "on time");
+        // paused through the next two windows: one is kept (the newest) besides the run going on
+        record_due(&mut e, MON + 60 * MINUTE + 500, true, true);
+        let r = record_due(&mut e, MON + 120 * MINUTE + 500, true, true);
+        assert_eq!(e.queued, vec![MON, MON + 120 * MINUTE]);
+        assert_eq!((r.held, r.dropped), (1, 1));
+        // skip keeps nothing missed or paused, and only one on-time window behind a run
+        let mut s = durable(Missed::Skip, None, MON);
+        record_due(&mut s, MON + 500, true, false);
+        assert!(s.queued.is_empty());
+        // a window older than 18 hours is never made up
+        let mut old = durable(Missed::Each, Some(50), MON);
+        let r = record_due(&mut old, MON + 40 * 60 * MINUTE, false, false);
+        assert!(r.stale);
+        assert!(old.queued.iter().all(|w| *w >= MON + 22 * 60 * MINUTE), "{:?}", old.queued);
+        assert_eq!(old.queued.len(), 18);
     }
 
     #[test]
