@@ -584,7 +584,7 @@ describe("agent.bot.work.v1", () => {
       { address: "bot:usr_other/helper", name: "Helper", acceptsFrom: "org", mine: false },
     ];
     expect(await worker["agent.bot.work.v1"]({ op: "run", taskId: "t1", host: "h1" }, ctx as never)).toMatchObject({ outcome: "done" });
-    expect(p.created).toEqual([{ path: "workspaces/ws1/tasks", title: "1", notes: "Do this part.", assignee: `bot:${ME}/writer`, parentId: "t1", as: `bot:${ME}/${id}`, via: "Triage" }]);
+    expect(p.created).toEqual([{ path: "workspaces/ws1/tasks", title: "1", notes: "Do this part.", assignee: `bot:${ME}/writer`, parentId: "t1", as: `bot:${ME}/${id}` }]);
     const offered = calls.find((c) => c.cap === "model" && c.op === "complete")!.args.tools.map((t: any) => t.name);
     expect(offered).toContain("task_assign");
     // at the last level there is nothing to split into

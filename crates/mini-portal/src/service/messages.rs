@@ -253,6 +253,15 @@ fn check_member(tx: &mut dyn Tx, org_id: &str, scope: &ConversationScope, a: &Ad
     }
 }
 
+/// Someone else's bot while the org does not share bots is theirs alone: nobody else writes to it or adds it to a conversation
+/// (the same refusal a task gets, `bot_not_shared`).
+fn check_bot_shared(tx: &mut dyn Tx, user: &User, org_id: &str, a: &Address) -> MiniResult<()> {
+    if crate::service::bots::hidden_from(tx, &user.id, org_id, a)? {
+        return Err(MiniError::invalid("Bots are not shared in this organization: only their owner writes to them.").with_detail(json!({"code": "bot_not_shared"})));
+    }
+    Ok(())
+}
+
 /// The members outside the org, by where they are reached: another org of this portal (`local`) or another portal. Each
 /// needs federation on, a conversation that can have them (mail or a direct message, org-wide) and the org's policy to
 /// allow their portal (or, here, their org). A local address outside the org counts only when `local` holds it (a person
@@ -619,6 +628,7 @@ pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: ConversationIn
     let outside: BTreeSet<Address> = outside.into_values().flatten().collect();
     for a in members.iter().filter(|a| !outside.contains(*a)) {
         check_member(tx, &org.id, &scope, a)?;
+        check_bot_shared(tx, user, &org.id, a)?;
     }
     if let Some(key) = &dm_key {
         if let Some(c) = tx.conversation_by_dm_key(&org.id, key)? {
@@ -717,6 +727,7 @@ pub fn members(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: Mem
     let outside: BTreeSet<Address> = outside.into_values().flatten().collect();
     for a in add.iter().filter(|a| !outside.contains(*a)) {
         check_member(tx, &org.id, &conv.scope, a)?;
+        check_bot_shared(tx, user, &org.id, a)?;
     }
     let now = now_ms();
     // Mail is read from the moment one is added; a channel shows its history.

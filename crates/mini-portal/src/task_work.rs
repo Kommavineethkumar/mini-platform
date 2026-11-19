@@ -41,6 +41,11 @@ pub fn expire_held_reports(tx: &mut dyn Tx, now: i64) -> MiniResult<usize> {
             let next = TaskWork { state: Failed, wait: None, held: None, error: Some(WorkError::ReportExpired), deferred_until: None, ..w };
             if tx.task_work_swap(&t.id, WaitingOwner, WorkFence::Held(&held), &next, now)? {
                 let owner = t.assignee.as_ref().map(|a| a.owner().into_owned());
+                let mut detail = json!({
+                    "title": t.title, "assignee": t.assignee, "owner": owner, "from": WaitingOwner, "to": Failed, "error": WorkError::ReportExpired,
+                    "workspaceId": t.workspace_id, "projectId": t.project_id,
+                });
+                super::mark_hidden_bot(tx, &t.org_id, &mut detail)?;
                 tx.insert_audit(&AuditRow {
                     id: mini_contract::new_id("aud"),
                     org_id: Some(t.org_id.clone()),
@@ -49,10 +54,7 @@ pub fn expire_held_reports(tx: &mut dyn Tx, now: i64) -> MiniResult<usize> {
                     action: "task.work".into(),
                     target_kind: "task".into(),
                     target_id: t.id.clone(),
-                    detail: json!({
-                        "title": t.title, "assignee": t.assignee, "owner": owner, "from": WaitingOwner, "to": Failed, "error": WorkError::ReportExpired,
-                        "workspaceId": t.workspace_id, "projectId": t.project_id,
-                    }),
+                    detail,
                     at: now,
                 })?;
             }

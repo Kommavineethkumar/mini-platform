@@ -227,6 +227,8 @@ fn only_the_owner_sends_as_a_bot_and_mail_lists_unread_first() {
 
 /// rahul's bot `a` and priya's bot `b`.
 fn two_bots(p: &TestPortal, c: &Crew) -> (String, String) {
+    // two people's bots write to each other only in an org that shares bots (each is its owner's alone otherwise)
+    p.ok(p.patch(&format!("/orgs/{}", c.w.org), &c.w.op, json!({"sharedBots": true})));
     (format!("bot:{}/a", c.rahul_id), format!("bot:{}/b", me(p, &c.priya)))
 }
 

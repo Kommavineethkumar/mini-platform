@@ -1577,6 +1577,7 @@ export interface WorkAssignPort {
   /** The registered bots the owner sees in this org (theirs have `mine`). */
   members(): Promise<BotMemberInfo[]>;
   /** A subtask of `parentId` on the parent's board, assigned to `to`, created as the lead bot `as`. */
-  subtask(t: { parentId: string; workspaceId: string; projectId: string | null; to: BotAddress; as: BotAddress; via: string; title: string; notes: string }): Promise<{ id: string; title: string }>;
+  /** A lead bot's subtask, written as the bot (`as`): no `via` with its name, which every board reader would see. */
+  subtask(t: { parentId: string; workspaceId: string; projectId: string | null; to: BotAddress; as: BotAddress; title: string; notes: string }): Promise<{ id: string; title: string }>;
 }
 export interface AgentPlatform { work?: WorkAssignPort }

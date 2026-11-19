@@ -1494,7 +1494,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     step.title = `Subtask for ${target.name}`.slice(0, 120);
     if (dryRun || ephemeral) return finish(`Dry run: nothing was assigned. ${target.name} would have got “${title}”.`, false, "Dry run: not assigned");
     try {
-      const made = await p.work!.subtask({ parentId: work.taskId, workspaceId: work.workspaceId, projectId: work.projectId, to: target.address, as: work.bot, via: work.botName.slice(0, 60), title, notes });
+      // written as the lead bot (`as`); its name stays out of `via`, which every reader of the board sees
+      const made = await p.work!.subtask({ parentId: work.taskId, workspaceId: work.workspaceId, projectId: work.projectId, to: target.address, as: work.bot, title, notes });
       step.output = storable(made);
       return finish(`Assigned to ${target.name} as subtask ${made.id}. It reports back on that task.`, false, `Assigned to ${target.name}`);
     } catch (e) {

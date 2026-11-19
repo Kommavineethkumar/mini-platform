@@ -54,7 +54,7 @@ export function assignPort(call: PortalCall, org: string): WorkAssignPort {
     members: async () => membersOf(await call("GET", `orgs/${enc(org)}/bots/members`)),
     subtask: async (t) => {
       const board = t.projectId ? `projects/${enc(t.projectId)}` : `workspaces/${enc(t.workspaceId)}`;
-      const r = await call("POST", `${board}/tasks`, { title: t.title, notes: t.notes, assignee: t.to, parentId: t.parentId, as: t.as, via: t.via });
+      const r = await call("POST", `${board}/tasks`, { title: t.title, notes: t.notes, assignee: t.to, parentId: t.parentId, as: t.as });
       const made = isObj(r) && isObj(r.task) ? r.task : {};
       return { id: String(made.id ?? ""), title: String(made.title ?? t.title) };
     },

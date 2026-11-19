@@ -1156,7 +1156,13 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, mut p: TaskPatch) -> 
     }
     let before = t.assignee.clone();
     let mut reassigned = false;
-    if let Some(a) = p.assignee {
+    if let Some(mut a) = p.assignee {
+        // the handle someone else's bot was shown as is that bot, unchanged
+        if let (Some(AssigneeIn::Address(sent)), Some(cur)) = (&a, t.assignee.as_ref()) {
+            if cur.is_bot() && sent.to_string() == crate::service::bots::hidden_handle(&t.org_id, cur) {
+                a = Some(AssigneeIn::Address(cur.clone()));
+            }
+        }
         // the assignee it has already is not given again: editing a task never needs the right to give its bot work
         let (assignee, label) = validate_assignee(tx, &sc, user, None, a, t.assignee.as_ref())?;
         if assignee != t.assignee || label != t.assignee_label {
@@ -1956,6 +1962,16 @@ impl Names {
         Ok(if shared { name } else { crate::service::bots::HIDDEN_BOT.to_string() })
     }
 
+    /// Does `org` hide its people's bots from each other (bots not shared)?
+    fn hides(&mut self, tx: &mut dyn Tx, org: &str) -> MiniResult<bool> {
+        if let Some(s) = self.shared.get(org) {
+            return Ok(!*s);
+        }
+        let s = crate::service::bots::shared_in(tx, org)?;
+        self.shared.insert(org.to_string(), s);
+        Ok(!s)
+    }
+
     fn user(&mut self, tx: &mut dyn Tx, id: &str) -> MiniResult<Value> {
         if let Some(v) = self.users.get(id) {
             return Ok(v.clone());
@@ -2039,7 +2055,7 @@ fn task_json(
         "notes": t.notes,
         "column": t.column_id,
         "order": t.position,
-        "assignee": t.assignee,
+        "assignee": shown_address(tx, names, user, &t.org_id, t.assignee.as_ref())?,
         "assigneeLabel": assignee_label,
         "due": t.due,
         "milestoneId": t.milestone_id,
@@ -2057,9 +2073,17 @@ fn task_json(
         "approvedBy": t.approved_by,
         "approvedAt": t.approved_at,
         "work": t.work.as_ref().map(work::json),
-        "assignedBy": t.assigned_by,
+        "assignedBy": shown_address(tx, names, user, &t.org_id, t.assigned_by.as_ref())?,
         "parentId": t.parent_id,
     }))
+}
+
+/// An address as `reader` is shown it: someone else's bot is a handle while the org does not share bots.
+fn shown_address(tx: &mut dyn Tx, names: &mut Names, reader: &User, org: &str, a: Option<&Address>) -> MiniResult<Value> {
+    Ok(match a {
+        Some(b) if b.is_bot() && b.owner() != reader.id && names.hides(tx, org)? => json!(crate::service::bots::hidden_handle(org, b)),
+        other => json!(other),
+    })
 }
 
 fn comment_json(tx: &mut dyn Tx, reader: &User, names: &mut Names, c: &TaskComment) -> MiniResult<Value> {
@@ -2077,8 +2101,21 @@ fn comment_json(tx: &mut dyn Tx, reader: &User, names: &mut Names, c: &TaskComme
         }
         _ => (None, c.via.clone()),
     };
+    // someone else's bot while bots are not shared: a handle for it, and its owner (who answers for its words) unnamed
+    let org = match &c.from {
+        Some(a) if a.is_bot() && a.owner() != reader.id => tx.task_by_id(&c.task_id)?.map(|t| t.org_id),
+        _ => None,
+    };
+    let hidden = match (&org, &c.from) {
+        (Some(org), Some(a)) => crate::service::bots::hidden_from(tx, &reader.id, org, a)?,
+        _ => false,
+    };
+    let (author, from) = match (hidden, &org, &c.from) {
+        (true, Some(org), Some(a)) => (json!({"id": null, "name": crate::service::bots::HIDDEN_BOT}), json!(crate::service::bots::hidden_handle(org, a))),
+        _ => (json!({"id": a["id"], "name": a["name"]}), json!(c.from)),
+    };
     Ok(
-        json!({"id": c.id, "taskId": c.task_id, "author": {"id": a["id"], "name": a["name"]}, "via": via, "from": c.from, "fromName": from_name, "body": c.body, "createdAt": c.created_at, "thread":tx.discussion_meta(&c.id)?}),
+        json!({"id": c.id, "taskId": c.task_id, "author": author, "via": via, "from": from, "fromName": from_name, "body": c.body, "createdAt": c.created_at, "thread":tx.discussion_meta(&c.id)?}),
     )
 }
 
@@ -2089,6 +2126,20 @@ fn comments_json(tx: &mut dyn Tx, reader: &User, task_id: &str) -> MiniResult<Ve
         out.push(comment_json(tx, reader, &mut names, &c)?);
     }
     Ok(out)
+}
+
+/// A task row's detail about a bot (`assignee`, or a comment's `from`) while the org does not share bots: `botHidden` and the
+/// bot's `owner`, so the event hub gives the owner the event in full and every other board reader one with the bot hidden
+/// (`events::hide_bot`).
+pub(crate) fn mark_hidden_bot(tx: &mut dyn Tx, org_id: &str, detail: &mut Value) -> MiniResult<()> {
+    let bot = ["assignee", "from"].iter().find_map(|k| detail.get(*k).cloned().and_then(|v| serde_json::from_value::<Address>(v).ok()).filter(Address::is_bot));
+    if let (Some(bot), Some(o)) = (bot, detail.as_object_mut()) {
+        if !crate::service::bots::shared_in(tx, org_id)? {
+            o.insert("botHidden".into(), json!(true));
+            o.insert("owner".into(), json!(bot.owner()));
+        }
+    }
+    Ok(())
 }
 
 /// One audit row per change. `via` (an agent acting for the person) goes into the detail; the actor
@@ -2107,6 +2158,7 @@ fn audit(
     if let (Some(v), Some(o)) = (via, detail.as_object_mut()) {
         o.insert("via".into(), json!(v));
     }
+    mark_hidden_bot(tx, org_id, &mut detail)?;
     tx.insert_audit(&AuditRow {
         id: new_id("aud"),
         org_id: Some(org_id.into()),

@@ -471,6 +471,29 @@ fn bots_are_their_owners_alone_unless_shared() {
     // nor does the audit log an admin reads: the bot's registration is "A bot" there too
     let audit = p.ok(p.get(&format!("/orgs/{org}/audit"), &c.w.op));
     assert!(!audit.to_string().contains("Triage"), "the audit names the bot: {audit}");
+    // nor the bot's address, whose owner and id it carries: the task, board, comments, events and her tasks show a handle, and
+    // no event about the bot names the person who answers for it; its owner still reads it all
+    let reads = [format!("/orgs/{org}/events?since=0"), format!("/workspaces/{}/board", c.w.eng), format!("/tasks/{own}"), format!("/tasks/{own}/comments"), format!("/orgs/{org}/tasks")];
+    for read in &reads {
+        let seen = p.ok(p.get(read, &c.priya)).to_string();
+        assert!(!seen.contains(&triage), "{read} gives priya the bot's address: {seen}");
+    }
+    let handle = read(&c.priya)["task"]["assignee"].as_str().unwrap().to_string();
+    assert!(handle.starts_with("bot:hidden/"), "{handle}");
+    assert_eq!(read(&c.priya)["comments"][0]["author"]["id"], Value::Null, "the owner answering for the bot's report is not named");
+    let priya_events = p.ok(p.get(&format!("/orgs/{org}/events?since=0"), &c.priya));
+    for e in priya_events["events"].as_array().unwrap().iter().filter(|e| ["task.assigned", "task.work", "task.commented"].contains(&e["type"].as_str().unwrap_or_default())) {
+        assert!(e["actorId"].as_str() != Some(rahul.as_str()) || e["type"] == "task.assigned", "an event about the bot names its owner: {e}");
+        assert!(e["data"]["owner"].is_null() && e["data"]["byHost"].is_null(), "{e}");
+    }
+    let rahul_events = p.ok(p.get(&format!("/orgs/{org}/events?since=0"), &c.rahul)).to_string();
+    assert!(rahul_events.contains(&triage) && read(&c.rahul).to_string().contains(&triage), "the owner reads the bot's address");
+    // nor may she write to it
+    let mail = p.post(&format!("/orgs/{org}/conversations"), &c.priya, json!({"kind": "mail", "title": "Hi", "members": [triage]}));
+    assert_eq!((mail.0, mail.1["error"]["detail"]["code"].as_str()), (400, Some("bot_not_shared")), "{}", mail.1);
+    // a colleague edits the owner's task, sending back the assignee she was shown: unchanged, no right to give the bot work needed
+    p.ok(p.patch(&format!("/tasks/{own}"), &c.priya, json!({"title": "Sort the inbox", "assignee": handle})));
+    assert_eq!(read(&c.rahul)["task"]["assignee"], triage.as_str());
     // a colleague edits the owner's task (sending its assignee unchanged): no right to give the bot work is needed
     p.ok(p.patch(&format!("/tasks/{own}"), &c.priya, json!({"title": "Sort the inbox today", "assignee": triage})));
     // only an org admin chooses

@@ -238,6 +238,19 @@ pub fn shared_in(tx: &mut dyn Tx, org_id: &str) -> MiniResult<bool> {
 /// `tasks::event_label`), with no owner or name.
 pub const HIDDEN_BOT: &str = "A bot";
 
+/// Someone else's bot as an address while bots are not shared: `bot:hidden/<h>`, the same for the same bot in the same org (so
+/// a board can tell two bots apart and send a task's assignee back unchanged), naming neither its owner nor its id.
+pub fn hidden_handle(org_id: &str, bot: &Address) -> String {
+    use sha2::Digest;
+    let h = hex::encode(sha2::Sha256::digest(format!("{org_id}\u{1f}{bot}").as_bytes()));
+    format!("bot:hidden/{}", &h[..16])
+}
+
+/// Is `bot` someone else's than `reader`'s, in an org that does not share bots?
+pub fn hidden_from(tx: &mut dyn Tx, reader: &str, org_id: &str, bot: &Address) -> MiniResult<bool> {
+    Ok(bot.is_bot() && bot.owner() != reader && !shared_in(tx, org_id)?)
+}
+
 fn member_view(tx: &mut dyn Tx, m: &BotMember, user: &User) -> MiniResult<Value> {
     let mut v = json!({
         "address": m.address, "name": m.name, "role": m.role, "acceptsFrom": m.accepts_from, "workspaceId": m.workspace_id,

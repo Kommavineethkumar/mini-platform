@@ -55,6 +55,10 @@ pub enum Audience {
     Conversation(String),
     /// One message of a conversation: its members who joined before it (`seq`).
     Message(String, i64),
+    /// `scope`'s readers, but only the one who owns the bot the event is about (its full event, while bots are not shared).
+    Owner { scope: Box<Audience>, owner: String },
+    /// `scope`'s readers but that bot's owner (the event with the bot as "A bot", while bots are not shared).
+    NotOwner { scope: Box<Audience>, owner: String },
 }
 
 /// One real-time event.
@@ -157,6 +161,7 @@ impl Event {
 }
 
 /// An event before it has a sequence number.
+#[derive(Clone)]
 struct Draft {
     org_id: String,
     kind: &'static str,
@@ -596,7 +601,43 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         }
         _ => return Vec::new(),
     };
-    vec![draft]
+    hide_bot(draft)
+}
+
+/// A task event about someone else's bot while the org does not share bots (`botHidden` in the audit row): its owner gets it in
+/// full; every other reader of the board gets it with the bot as an opaque handle, no owner, host or acting person.
+fn hide_bot(draft: Draft) -> Vec<Draft> {
+    let hidden = draft.data.get("botHidden").and_then(Value::as_bool) == Some(true);
+    let owner = draft.data.get("owner").and_then(Value::as_str).map(String::from);
+    let (true, Some(owner)) = (hidden, owner) else { return vec![draft] };
+    let mut full = draft.clone();
+    if let Some(o) = full.data.as_object_mut() {
+        o.remove("botHidden");
+    }
+    let mut public = draft;
+    if let Some(o) = public.data.as_object_mut() {
+        for k in ["botHidden", "owner", "byHost", "host"] {
+            o.remove(k);
+        }
+        for k in ["assignee", "from"] {
+            if let Some(a) = o.get(k).cloned().and_then(|v| serde_json::from_value::<Address>(v).ok()).filter(|a| a.is_bot() && a.owner() == owner) {
+                o.insert(k.into(), json!(crate::service::bots::hidden_handle(&public.org_id, &a)));
+            }
+        }
+        if o.contains_key("assigneeLabel") {
+            o.insert("assigneeLabel".into(), json!(crate::service::bots::HIDDEN_BOT));
+        }
+        if o.contains_key("via") {
+            o.insert("via".into(), json!(crate::service::bots::HIDDEN_BOT));
+        }
+    }
+    // the person who answers for the bot is not named to the others: its moves and comments are theirs
+    if public.actor_id.as_deref() == Some(owner.as_str()) {
+        public.actor_id = None;
+    }
+    full.audience = Audience::Owner { scope: Box::new(full.audience.clone()), owner: owner.clone() };
+    public.audience = Audience::NotOwner { scope: Box::new(public.audience.clone()), owner };
+    vec![full, public]
 }
 
 // ---------------------------------------------------------------- visibility
@@ -628,8 +669,17 @@ pub fn visible_to(tx: &mut dyn Tx, user: &User, ev: &Event) -> bool {
         }
         Audience::Conversation(id) => service::messages::can_read(tx, user, id),
         Audience::Message(id, seq) => service::messages::can_read_seq(tx, user, id, Some(*seq)),
+        Audience::Owner { scope, owner } => Ok(user.id == *owner && visible_in(tx, user, ev, scope)),
+        Audience::NotOwner { scope, owner } => Ok(user.id != *owner && visible_in(tx, user, ev, scope)),
     };
     r.unwrap_or(false)
+}
+
+/// [`visible_to`] for the event as if its audience were `scope`.
+fn visible_in(tx: &mut dyn Tx, user: &User, ev: &Event, scope: &Audience) -> bool {
+    let mut inner = ev.clone();
+    inner.audience = scope.clone();
+    visible_to(tx, user, &inner)
 }
 
 /// Keeps the events `user` may see.
