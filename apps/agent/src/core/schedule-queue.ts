@@ -12,7 +12,10 @@ import type { KvStore } from "./types";
 export type QueuedSource = "schedule" | "app" | "heartbeat";
 
 export interface ScheduledRun {
-  /** `<triggerId>@<scheduledAt>` for a schedule; `app:<key>` for an app's firing; `hb:<routine>@<scheduledAt>` for a heartbeat. */
+  /**
+   * `<triggerId>@<scheduledAt>` for a schedule; `<caller>/<key>` for an app's or an agent's firing (`app:dev.mini.capital/k1`,
+   * its idempotency key or a fire id); `hb:<routine>@<scheduledAt>` for a heartbeat.
+   */
   id: string;
   botId: string;
   /** Absent on runs queued before app firings were (a schedule). */
@@ -66,12 +69,15 @@ function bounded(list: ScheduledRun[]): ScheduledRun[] {
 
 /**
  * Keep one firing for its owner's Start. False when it was kept already (the same id). A schedule's id is its trigger and due
- * time; give `id` for any other. `firing` (an app's or a heartbeat's) is written first, under the run's id, so a write that
- * stops between the two leaves at most a body nobody lists (written the same again by a repeat).
+ * time; give `id` for any other (an app's names its caller, so two callers never share one). Nothing is written for an id
+ * already listed. `firing` (an app's or a heartbeat's) is written first, under the run's id and only where none is (the first
+ * firing's words stay, a repeat's never replace them), so a write that stops between the two leaves at most a body nobody
+ * lists, which the next firing of that id is listed with.
  */
 export async function queueScheduledRun(kv: KvStore, r: Omit<ScheduledRun, "id" | "queuedAt"> & { id?: string }, now = Date.now(), firing?: QueuedFiring): Promise<boolean> {
   const id = (r.id ?? scheduledRunId(r.triggerId, r.scheduledAt)).slice(0, 300);
-  if (firing) await kv.set(queuedFiringKey(r.botId, id), firing);
+  if ((await scheduledRuns(kv, r.botId)).some((x) => x.id === id)) return false;
+  if (firing) await updateKvAtomic<QueuedFiring>(kv, queuedFiringKey(r.botId, id), (cur) => (cur && typeof cur === "object" ? undefined : firing));
   let added = false;
   await updateKvAtomic<unknown[]>(kv, scheduleQueueKey(r.botId), (cur) => {
     const list = listOf(cur);

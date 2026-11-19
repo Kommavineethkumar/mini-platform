@@ -920,13 +920,8 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
     throw notFound("That bot does not exist.", { conversation: conversationId });
   }
   const base: BotTriggerOutput = { fired: false, conversationId, ...(dryRun ? { dryRun: true } : {}) };
-  const key = !dryRun ? rawKey?.trim() : undefined;
   const now = Date.now();
   const duplicate = (first?: BotTriggerOutput): BotTriggerOutput => withAliases({ ...base, ...first, fired: false, reason: "duplicate", duplicate: true, conversationId });
-  if (key) {
-    const seen = await checkTriggerIdempotency(kv, conversationId, key, now);
-    if (seen.duplicate) return duplicate(seen.result);
-  }
   // Who asked, as the host verified it (never the input): the person; the Agent itself firing one of the bot's schedules as
   // configured (Mini's host scheduler; no words of its own); or anyone else, an app (its row, or its own rule) or an agent.
   // The owner's Start of a waiting firing is that firing's, as it was queued.
@@ -936,6 +931,13 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
   const ownSchedule = o.started ? (o.started.source ?? "schedule") === "schedule" : actor?.kind === "app" && actor.appId === AGENT_APP_ID && configured?.kind === "schedule" && input.prompt === undefined;
   const caller = o.started ? o.started.caller : byOwner || ownSchedule ? undefined : actor?.kind === "app" && actor.appId ? `app:${actor.appId}` : actor?.kind ?? "unknown";
   const callerApp = o.started ? o.started.app : actor?.kind === "app" && actor.appId ? actor.appId : undefined;
+  // A caller's idempotency key is its own (`<caller>/<key>`): another app that happens to use the same key neither has its
+  // event taken for a repeat nor gets the first one's answer.
+  const key = !dryRun && rawKey?.trim() ? (caller ? `${caller}/${rawKey.trim()}` : rawKey.trim()) : undefined;
+  if (key) {
+    const seen = await checkTriggerIdempotency(kv, conversationId, key, now);
+    if (seen.duplicate) return duplicate(seen.result);
+  }
   const selected = selectTrigger(conv, input, caller ? { quoteFrom: caller } : {});
   if (!selected.ok) {
     // a schedule whose trigger is gone: its host entry goes too (a disabled one is kept, off)
@@ -954,7 +956,7 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
     // recorded, never run: the Work page says it did not run and why (a schedule's once per window)
     if (!o.started) {
       const at = scheduledFor ?? now;
-      const id = ownSchedule && trigger ? `${trigger.id}@${at}` : `app:${key ?? newId("fire")}`;
+      const id = ownSchedule && trigger ? `${trigger.id}@${at}` : key ?? `${caller ?? "unknown"}/${newId("fire")}`;
       await recordDeclinedRun(kv, { id, botId: conversationId, source: ownSchedule ? "schedule" : "app", triggerId: trigger?.id ?? "", label, scheduledAt: at, ...(callerApp && caller?.startsWith("app:") ? { app: callerApp } : {}) }, now).catch(() => undefined);
     }
     return withAliases({ ...tagged, reason: "not_accepted" });
@@ -967,12 +969,31 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
       await queueScheduledRun(kv, { botId: conversationId, source: "schedule", triggerId: configured.id, label: configured.label, scheduledAt, results: ruled.results }, now);
       return withAliases({ ...tagged, reason: "queued", queued: true, queuedId: `${configured.id}@${Math.floor(scheduledAt)}` });
     }
-    const id = `app:${key ?? newId("fire")}`;
-    await queueScheduledRun(kv, { id, botId: conversationId, source: "app", triggerId: trigger?.id ?? "", label, scheduledAt: now, results: ruled.results, ...(caller ? { caller } : {}), ...(callerApp && caller?.startsWith("app:") ? { app: callerApp } : {}) }, now, {
+    // its id names its caller (`<caller>/<key or fire id>`), so no other caller's firing is ever taken for it
+    const id = key ?? `${caller ?? "unknown"}/${newId("fire")}`;
+    const queuedOut = withAliases({ ...tagged, reason: "waits_for_owner", queued: true, queuedId: id });
+    const keep = () => queueScheduledRun(kv, { id, botId: conversationId, source: "app", triggerId: trigger?.id ?? "", label, scheduledAt: now, results: ruled.results, ...(caller ? { caller } : {}), ...(callerApp && caller?.startsWith("app:") ? { app: callerApp } : {}) }, now, {
       ...(trigger ? { triggerId: trigger.id } : {}), ...(eventTag ? { event: eventTag } : {}), ...(input.kind ? { kind: input.kind } : {}),
       ...(input.payload !== undefined ? { payload: input.payload } : {}), ...(input.prompt !== undefined ? { prompt: input.prompt } : {}),
     });
-    return withAliases({ ...tagged, reason: "waits_for_owner", queued: true, queuedId: id });
+    if (!key) {
+      await keep();
+      return queuedOut;
+    }
+    // The key is claimed as any firing's is, and settled at once with this answer (nothing runs here): a repeat of it, also
+    // after the owner's Start or Dismiss, is this firing's duplicate, and no pending key is left behind.
+    const fireId = newId("fire");
+    const claim = await claimTriggerIdempotency(kv, conversationId, key, now, { fireId, source, ...(trigger ? { triggerId: trigger.id } : {}) });
+    if (claim.full) return withAliases({ ...tagged, reason: "idempotency_full" });
+    if (!claim.claimed) return duplicate(claim.result);
+    try {
+      await keep();
+    } catch (e) {
+      await releaseTriggerIdempotency(kv, conversationId, key, now, fireId).catch(() => undefined);
+      throw e;
+    }
+    await recordTriggerIdempotency(kv, conversationId, key, Date.now(), queuedOut, { firstAt: now, fireId });
+    return queuedOut;
   }
   if (!dryRun && !startsNow(ruled, byOwner || !!o.started)) return withAliases({ ...tagged, reason: "waits_for_owner" });
   // the host delivers a window again when it stopped before writing down that it ran: it runs once
@@ -1791,7 +1812,8 @@ export default {
       const conversationId = trimmed(input.conversationId, 200);
       if (!conversationId) throw invalid(`conversationId is required for ${op}`);
       if (op === "keys") return { entries: [], keys: (await listPendingTriggerIdempotency(kv, conversationId, Date.now())).map(({ result: _r, settledAt: _s, ...k }) => k) };
-      const key = trimmed(input.key, MAX_IDEMPOTENCY_KEY);
+      // a caller's key is kept as `<caller>/<key>` (fireBotTrigger)
+      const key = trimmed(input.key, MAX_IDEMPOTENCY_KEY + 120);
       if (!key) throw invalid("key is required for recover_key");
       if (input.keyDecision !== undefined && input.keyDecision !== "ran" && input.keyDecision !== "rerun") throw invalid("keyDecision must be ran or rerun");
       const r = await recoverTriggerIdempotency(kv, conversationId, key, Date.now(), input.keyDecision ? { decision: input.keyDecision } : {});
