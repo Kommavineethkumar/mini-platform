@@ -10,7 +10,8 @@ const tree: MeWorkspace[] = [
 ];
 let n = 0;
 const task = (o: Partial<OrgTask>): OrgTask => ({ id: `t${++n}`, title: `Task ${n}`, workspaceId: "ws_eng", projectId: "p_14", done: false, assignee: null, due: null, ...o });
-const me = { kind: "user" as const, id: ME, name: "Me" };
+const me = "user:u_me" as const;
+const assignee = (a: OrgTask["assignee"], assigneeLabel: string | null = null) => ({ assignee: a, assigneeLabel });
 
 describe("dates", () => {
   it("isoDay is the local calendar date and addDays crosses months", () => {
@@ -30,9 +31,10 @@ describe("dates", () => {
 
 describe("rollupProjects", () => {
   const tasks = [
-    task({ done: true }), task({ done: true }), task({ assignee: me, due: "2026-11-01" }), // overdue and mine
-    task({ assignee: me, due: "2026-11-13" }), // due soon
-    task({ assignee: { kind: "agent", name: "release-bot" } }),
+    task({ done: true }), task({ done: true }), task({ ...assignee(me, "Me"), due: "2026-11-01" }), // overdue and mine
+    task({ ...assignee(me, "Me"), due: "2026-11-13" }), // due soon
+    task(assignee(null, "release-bot")),
+    task(assignee("bot:u_me/scout", "Scout")),
     task({ blockedBy: ["t1"] }),
     task({ projectId: null }), // Engineering's own board
     task({ workspaceId: "ws_sup", projectId: "p_desk", done: true }),
@@ -43,8 +45,8 @@ describe("rollupProjects", () => {
 
   it("counts every task once, in one pass", () => {
     const r = by("p_14");
-    expect([r.total, r.done, r.open, r.overdue, r.dueSoon, r.mine, r.mineOpen, r.agents, r.unassigned, r.blocked]).toEqual([6, 2, 4, 1, 1, 2, 2, 1, 1, 1]);
-    expect(r.pct).toBe(33);
+    expect([r.total, r.done, r.open, r.overdue, r.dueSoon, r.mine, r.mineOpen, r.agents, r.unassigned, r.blocked]).toEqual([7, 2, 5, 1, 1, 2, 2, 2, 1, 1]);
+    expect(r.pct).toBe(29);
     expect(r.nextDue).toBe("2026-11-01");
     expect(totals(rows).open + totals(rows).done).toBe(tasks.length);
   });
@@ -110,7 +112,7 @@ describe("filter and sort", () => {
 describe("myWork and tasksOf", () => {
   const tasks = [
     task({ assignee: me, due: "2026-11-20" }), task({ assignee: me, due: "2026-11-02" }), task({ assignee: me, updatedAt: 5 }), task({ assignee: me, updatedAt: 9 }),
-    task({ assignee: me, done: true }), task({ assignee: { kind: "user", id: "u_other" } }), task({ assignee: { kind: "user", id: "acct/u_me" }, due: "2026-11-12", projectId: null }),
+    task({ assignee: me, done: true }), task({ assignee: "user:u_other" }), task({ assignee: "bot:u_me/scout" }), task({ assignee: "user:u_me@other.test" }), task({ assignee: me, due: "2026-11-12", projectId: null }),
   ];
   it("counts open work and lists the soonest due first, undated by most recent change", () => {
     const w = myWork(tasks, ME, TODAY);
@@ -119,7 +121,7 @@ describe("myWork and tasksOf", () => {
   });
   it("tasksOf splits project boards from the workspace board", () => {
     expect(tasksOf({ projectId: null, workspaceId: "ws_eng" }, tasks).length).toBe(1);
-    expect(tasksOf({ projectId: "p_14", workspaceId: "ws_eng" }, tasks).length).toBe(6);
+    expect(tasksOf({ projectId: "p_14", workspaceId: "ws_eng" }, tasks).length).toBe(8);
   });
 });
 

@@ -1,0 +1,164 @@
+// @vitest-environment happy-dom
+// The org chart, the person sheet and staffing as a person meets them: nested lists of buttons that fold, a search that
+// keeps each match under its managers, the portal's refusal of a reporting loop shown in its own words, and one request
+// per person added, re-roled or removed.
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Session } from "./session";
+import type { Person } from "./types";
+
+const calls = vi.hoisted(() => ({ patch: [] as unknown[], fail: null as null | Error, staffing: [] as unknown[], oldPortal: false }));
+vi.mock("./portal", async (orig) => ({
+  ...(await orig<typeof import("./portal")>()),
+  patchMember: async (_o: string, user: string, body: unknown) => {
+    calls.patch.push({ user, body });
+    if (calls.fail) throw calls.fail;
+    return { userId: user };
+  },
+  scopeMembers: async () => [{ userId: "bea", name: "Bea", email: "bea@acme.test", role: "admin" }, { userId: "cal", name: "Cal", email: "cal@acme.test", role: "member" }],
+  addScopeMember: async (...a: unknown[]) => { calls.staffing.push(["add", ...a]); return calls.oldPortal ? null : []; },
+  removeScopeMember: async (...a: unknown[]) => { calls.staffing.push(["remove", ...a]); return calls.oldPortal ? null : []; },
+  putScopeMembers: async (...a: unknown[]) => { calls.staffing.push(["put", ...a]); return {}; },
+}));
+
+const people: Person[] = [
+  { userId: "amy", name: "Amy", title: "CEO", managerUserId: null, teams: [] },
+  { userId: "bea", name: "Bea", title: "Head of design", managerUserId: "amy", teams: [{ workspaceId: "ws1", name: "Design", role: "admin", lead: true }] },
+  { userId: "cal", name: "Cal", title: "Designer", managerUserId: "bea", teams: [{ workspaceId: "ws1", name: "Design", role: "member", lead: false }] },
+  { userId: "dee", name: "Dee", title: null, managerUserId: null, teams: [] },
+];
+
+const root = document.createElement("div");
+beforeEach(() => { document.body.append(root); calls.patch.length = 0; calls.fail = null; calls.staffing.length = 0; calls.oldPortal = false; });
+afterEach(() => { act(() => render(null, root)); root.remove(); });
+
+const texts = (sel: string) => [...root.querySelectorAll(sel)].map((e) => e.textContent?.trim() ?? "");
+const button = (name: RegExp) => [...root.querySelectorAll("button")].find((b) => name.test(b.getAttribute("aria-label") ?? b.textContent ?? "")) as HTMLButtonElement;
+
+describe("org chart", () => {
+  const mount = async (q = "", onOpen = vi.fn()) => {
+    const { OrgChart } = await import("./sections/OrgChart");
+    const { buildChart } = await import("./orgchart");
+    act(() => render(h(OrgChart, { roots: buildChart(people), q, meId: "dee", onOpen }), root));
+    return onOpen;
+  };
+
+  it("nests reports under their manager and folds a branch", async () => {
+    const onOpen = await mount();
+    const chart = root.querySelector('ul[aria-label="Org chart"]')!;
+    expect([...chart.children].map((li) => li.querySelector(".portal-rowbtn span span")?.textContent)).toEqual(["Amy", "Dee (you)"]);
+    expect(chart.querySelector("ul ul")?.textContent).toContain("Cal");
+    expect(texts(".portal-rowbtn")).toContainEqual(expect.stringContaining("Leads Design"));
+    const fold = button(/^Hide the 2 people under Amy/);
+    expect(fold.getAttribute("aria-expanded")).toBe("true");
+    act(() => fold.click());
+    expect(root.textContent).not.toContain("Bea");
+    expect(button(/^Show the 2 people under Amy/).getAttribute("aria-expanded")).toBe("false");
+    act(() => button(/Dee/).click());
+    expect(onOpen).toHaveBeenCalledWith(people[3]);
+  });
+
+  it("a search shows the matches under their managers, or says nobody matches", async () => {
+    await mount("designer");
+    expect(texts(".portal-rowbtn span span.ell:first-child")).toEqual(["Amy", "Bea", "Cal"]);
+    act(() => render(null, root));
+    await mount("zebra");
+    expect(root.textContent).toContain("Nobody matches");
+  });
+});
+
+describe("person sheet", () => {
+  const session = (me: string, role: string) => ({
+    account: "acct", role, isAdmin: role === "admin" || role === "owner", org: { id: "acct/org1", name: "Acme", role, workspaces: [] },
+    me: { user: { id: me, name: me, email: `${me}@acme.test` }, orgs: [] }, people: [], nav: { section: "people", params: {} },
+  }) as unknown as Session;
+  const mount = async (s: Session, person: Person, onSaved = vi.fn(async () => {})) => {
+    const { SessionProvider } = await import("./session");
+    const { PersonSheet } = await import("./sections/PersonSheet");
+    act(() => render(h(SessionProvider, { session: s }, h(PersonSheet, { person, people, onOpen: vi.fn(), onClose: vi.fn(), onSaved })), root));
+    return onSaved;
+  };
+  const select = (label: string) => [...root.querySelectorAll("label")].find((l) => l.textContent === label)!.nextElementSibling!.querySelector("select") as HTMLSelectElement;
+  const input = (label: string) => root.querySelector(`#${[...root.querySelectorAll("label")].find((l) => l.textContent === label)!.getAttribute("for")}`) as HTMLInputElement;
+
+  it("lets an admin pick a manager from everyone not below the person, and shows a loop the portal refuses", async () => {
+    await mount(session("dee", "admin"), people[0]!);
+    expect(root.textContent).toContain("Reports toNobody");
+    expect([...select("Manager").options].map((o) => o.value)).toEqual(["", "dee"]);
+    const { PortalError } = await import("./host");
+    calls.fail = new PortalError("invalid_input", "Bea reports to Amy, so Amy cannot report to Bea.", 400, { code: "manager_cycle" });
+    act(() => { const s = select("Manager"); s.innerHTML += '<option value="bea">Bea</option>'; s.value = "bea"; s.dispatchEvent(new Event("change", { bubbles: true })); });
+    await act(async () => { button(/^Save Amy/).click(); });
+    expect(calls.patch).toEqual([{ user: "amy", body: { managerUserId: "bea" } }]);
+    expect(root.querySelector('[role="alert"]')?.textContent).toBe("Bea reports to Amy, so Amy cannot report to Bea.");
+  });
+
+  it("lets a person set their own title but not their manager", async () => {
+    const onSaved = await mount(session("cal", "member"), people[2]!);
+    expect(root.textContent).toContain("Reports toBea › Amy");
+    expect([...root.querySelectorAll("label")].some((l) => l.textContent === "Manager")).toBe(false);
+    act(() => { const i = input("Title"); i.value = "Senior designer"; i.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { button(/^Save your details/).click(); });
+    expect(calls.patch).toEqual([{ user: "cal", body: { title: "Senior designer" } }]);
+    expect(onSaved).toHaveBeenCalled();
+  });
+
+  it("is read-only for someone else", async () => {
+    await mount(session("dee", "member"), people[1]!);
+    expect(root.querySelector("input")).toBeNull();
+    expect(button(/^Save/)).toBeUndefined();
+    expect(root.textContent).toContain("Lead");
+  });
+});
+
+describe("staffing", () => {
+  const session = {
+    account: "acct", role: "admin", isAdmin: true, org: { id: "acct/org1", name: "Acme", role: "admin", workspaces: [] },
+    me: { user: { id: "amy", name: "Amy", email: "amy@acme.test" }, orgs: [] }, nav: { section: "adminws", params: {} },
+    people: [
+      { userId: "amy", name: "Amy", email: "amy@acme.test", role: "owner", status: "active" },
+      { userId: "bea", name: "Bea", email: "bea@acme.test", role: "member", status: "active" },
+      { userId: "cal", name: "Cal", email: "cal@acme.test", role: "member", status: "active" },
+      { userId: "dee", name: "Dee", email: "dee@acme.test", role: "member", status: "active", title: "Analyst" },
+    ],
+  } as unknown as Session;
+  const mount = async () => {
+    const { SessionProvider } = await import("./session");
+    const { ConfirmHost } = await import("./kitx");
+    const { MembershipEditor } = await import("./sections/Memberships");
+    act(() => render(h(SessionProvider, { session }, h("div", null, h(MembershipEditor, { kind: "project", id: "prj1", editable: true, leadUserId: "cal" }), h(ConfirmHost, null))), root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Cal"));
+  };
+  const choose = (sel: HTMLSelectElement, value: string) => act(() => { sel.value = value; sel.dispatchEvent(new Event("change", { bubbles: true })); });
+  const confirm = async () => {
+    await vi.waitFor(() => expect([...document.querySelectorAll("button")].some((b) => b.textContent === "Remove")).toBe(true));
+    await act(async () => { ([...document.querySelectorAll("button")].find((b) => b.textContent === "Remove") as HTMLButtonElement).click(); });
+  };
+
+  it("changes one role, removes one person after asking, and adds one person, each as its own request", async () => {
+    await mount();
+    expect(root.textContent).toContain("Lead");
+    choose(root.querySelector(`select[aria-label="Bea's role"]`) as HTMLSelectElement, "viewer");
+    await vi.waitFor(() => expect(calls.staffing).toEqual([["add", "project", "prj1", "bea", "viewer"]]));
+    await vi.waitFor(() => expect(button(/^Remove Cal/).disabled).toBe(false));
+    act(() => button(/^Remove Cal/).click());
+    await vi.waitFor(() => expect(document.body.textContent).toContain("They stop being its lead."));
+    await confirm();
+    await vi.waitFor(() => expect(calls.staffing.at(-1)).toEqual(["remove", "project", "prj1", "cal"]));
+    const add = [...root.querySelectorAll("select")].find((s) => [...s.options].some((o) => o.textContent === "Dee, Analyst"))!;
+    expect([...add.options].map((o) => o.value)).toEqual(["", "amy", "dee"]);
+    await vi.waitFor(() => expect(button(/^Remove Bea/).disabled).toBe(false));
+    choose(add, "dee");
+    await act(async () => { ([...root.querySelectorAll("button")].find((b) => b.textContent === "Add") as HTMLButtonElement).click(); });
+    await vi.waitFor(() => expect(calls.staffing.at(-1)).toEqual(["add", "project", "prj1", "dee", "member"]));
+    expect(calls.staffing.some((c) => (c as unknown[])[0] === "put")).toBe(false);
+  });
+
+  it("falls back to replacing the list on a portal without the one-person routes", async () => {
+    calls.oldPortal = true;
+    await mount();
+    choose(root.querySelector(`select[aria-label="Cal's role"]`) as HTMLSelectElement, "manager");
+    await vi.waitFor(() => expect(calls.staffing.at(-1)).toEqual(["put", "project", "prj1", [{ userId: "bea", role: "admin" }, { userId: "cal", role: "manager" }]]));
+  });
+});

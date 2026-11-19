@@ -1,0 +1,110 @@
+import { useEffect, useMemo, useState } from "preact/hooks";
+import { Button, KV, Pill, Section, Select, TextArea, Toggle } from "@mini/kit";
+import * as api from "../portal";
+import { Async, Note, run, useBusy, useResource } from "../kitx";
+import { useSession } from "../session";
+import { bare, fmtTime } from "../util";
+import { draftFromPolicy, policyBody, policyDirty, policySummary, validatePolicy, type MyFederation, type OrgFederation, type PolicyDraft } from "../federation";
+
+const ENTRY_HINT = "One per line: portal.example.com (every org there), portal.example.com/org-slug (one org), local/org-slug (an org on this portal), local (all of them) or * (anyone).";
+
+/**
+ * Which portals and orgs this org exchanges mail and direct messages with (docs/design/company-and-federation.md § 3).
+ * Everyone reads it; owners and admins edit. Nothing shows on a portal that has no federation routes.
+ */
+export function FederationSettings() {
+  const s = useSession();
+  const org = bare(s.org.id);
+  const res = useResource(() => api.orgFederation(org), [org]);
+  return (
+    <Async res={res} rows={2}>
+      {(v) => (v === null ? null : !v.portal.enabled ? <Off /> : v.canEdit
+        ? <PolicyForm key={`${v.policy.updatedAt ?? 0}`} v={v} onSaved={(next) => res.set(next)} />
+        : <ReadOnly v={v} />)}
+    </Async>
+  );
+}
+
+function Off() {
+  return (
+    <Section title="Mail outside the organisation">
+      <Note>This portal does not exchange mail with other organisations. Its operator turns that on with <code>--federation</code> (see Distribution in the docs).</Note>
+    </Section>
+  );
+}
+
+const Problem = ({ text }: { text?: string }) => (text ? <span role="alert" style={{ color: "var(--danger-ink)" }}>{text}</span> : undefined);
+
+function PolicyForm({ v, onSaved }: { v: OrgFederation; onSaved: (v: OrgFederation) => void }) {
+  const s = useSession();
+  const org = bare(s.org.id);
+  const [d, setD] = useState<PolicyDraft>(() => draftFromPolicy(v.policy));
+  const [busy, wrap] = useBusy();
+  useEffect(() => setD(draftFromPolicy(v.policy)), [v.policy]);
+  const errors = useMemo(() => validatePolicy(d), [d]);
+  const dirty = policyDirty(d, v.policy);
+  const set = <K extends keyof PolicyDraft>(k: K, x: PolicyDraft[K]) => setD((y) => ({ ...y, [k]: x }));
+  const save = () => {
+    if (errors.allow || errors.deny) return;
+    return wrap(async () => {
+      let next: OrgFederation | undefined;
+      await run({ done: "Federation settings saved" }, async () => (next = await api.putOrgFederation(org, policyBody(d))));
+      if (next) onSaved(next);
+    });
+  };
+  return (
+    <Section title="Mail outside the organisation" sub={v.portal.host ? `this portal is ${v.portal.host}` : "only this portal's own organisations"}
+      right={<Button kind="primary" disabled={busy || !dirty || !!errors.allow || !!errors.deny} onClick={save}>Save federation settings</Button>}>
+      <Toggle label="Exchange mail and direct messages with the portals and organisations below" on={d.enabled} onChange={(x) => set("enabled", x)} />
+      <div style={{ maxWidth: 560, display: "flex", flexDirection: "column", gap: 12 }}>
+        <div>
+          <TextArea label="Allow" rows={3} mono value={d.allow} onInput={(x) => set("allow", x)} placeholder={"partner.example.com\nlocal/research"} />
+          <div class="hint">{errors.allow ? <Problem text={errors.allow} /> : ENTRY_HINT}</div>
+        </div>
+        <div>
+          <TextArea label="Deny (wins over allow)" rows={2} mono value={d.deny} onInput={(x) => set("deny", x)} placeholder="partner.example.com/sales" />
+          {errors.deny && <div class="hint"><Problem text={errors.deny} /></div>}
+        </div>
+        <Note icon="info">Both sides have to allow each other. Mail from another portal never starts a bot on its own: it waits for the bot's owner. Channels stay inside the organisation.</Note>
+      </div>
+      {v.policy.updatedAt ? <div class="muted" style={{ fontSize: 12 }}>Last changed {fmtTime(v.policy.updatedAt)}.</div> : null}
+    </Section>
+  );
+}
+
+function ReadOnly({ v }: { v: OrgFederation }) {
+  return (
+    <Section title="Mail outside the organisation" right={<Pill>{v.policy.enabled && v.policy.allow.length ? "On" : "Off"}</Pill>}>
+      <div class="muted" style={{ fontSize: 12.5 }}>{policySummary(v.portal, v.policy)}</div>
+      <Note icon="lock">Only owners and admins can change whom the organisation exchanges mail with.</Note>
+    </Section>
+  );
+}
+
+/** Where the signed-in person's mail from outside their organisations arrives, and their address for other portals. */
+export function OutsideMail() {
+  const s = useSession();
+  const res = useResource(() => api.myFederation(), [s.me.orgs.length]);
+  return <Async res={res} rows={1}>{(v) => (v && v.portal.enabled ? <OutsideMailForm v={v} onSaved={(n) => res.set(n)} /> : null)}</Async>;
+}
+
+function OutsideMailForm({ v, onSaved }: { v: MyFederation; onSaved: (v: MyFederation) => void }) {
+  const s = useSession();
+  const [busy, wrap] = useBusy();
+  const options = [{ value: "", label: `Default (${v.chosen ? "the oldest" : v.receiveOrg?.name ?? "none"})` }, ...s.me.orgs.map((o) => ({ value: bare(o.id), label: o.name }))];
+  const pick = (value: string) => wrap(async () => {
+    let next: MyFederation | undefined;
+    await run({ done: "Saved where outside mail arrives" }, async () => (next = await api.putMyFederation(value || null)));
+    if (next) onSaved(next);
+  });
+  return (
+    <Section title="Mail from outside your organisations" sub={v.receiveOrg ? `arrives in ${v.receiveOrg.name}` : undefined}>
+      <KV keyWidth={130} rows={[["Your address", <code key="a">{v.address}</code>]]} />
+      {s.me.orgs.length > 1 && (
+        <div style={{ maxWidth: 320 }}>
+          <Select label="Arrives in" value={v.chosen ? bare(v.chosen) : ""} options={options} onChange={(x: string) => { if (!busy) void pick(x); }} />
+        </div>
+      )}
+    </Section>
+  );
+}

@@ -1,0 +1,144 @@
+# Collaboration framework (design)
+
+Date: 2026-11-18. Status: built on branch `collab-framework` (rooms fixes, canvas, messaging, bot mail, harness).
+
+## Goal
+
+One small collaboration layer that any Mini app can use: presence, live shared state (a canvas, a board, a doc), chat, @mentions, and mail between people and bots. It always goes through the Portal. It works in every deployment type, including a standalone install that registers with a portal and creates its own org instead of joining one. A Figma-like canvas app (`apps/canvas`) proves it.
+
+## What already exists (do not rebuild)
+
+- `mini.collab` rooms (`sdk/js/src/collab.ts`, `sdk/types/collab.ts`). A keyed map of entries plus an arrangement map. Server-numbered last-writer-wins per key, `base` for a 3-way per-field merge, optimistic pending ops, an offline queue in kv that replaces same-key writes and flushes in order, 30-day tombstones, presence with cursors and selection.
+- Host proxy `/api/v1/collab/{kind}/{scope}/{room}[/ops|presence]` (`crates/mini-host/src/api.rs`). App id comes from the app token, so rooms are per app.
+- Portal rooms (`crates/mini-portal/src/service/collab.rs`) and the per-org event hub (`crates/mini-portal/src/events.rs`, 1024 replay events, presence unnumbered).
+- Host SSE subscriber with poll fallback (`crates/mini-host/src/portal.rs`), re-emitted on `/api/v1/events`.
+- Task comments with mentions and `org_notifications` (`crates/mini-portal/src/task_discussion.rs`).
+
+This matches Figma's published model closely: a server-authoritative per-property LWW map, optimistic local apply, reconnect by refetch plus replaying the local queue, and a separate store for comments and other non-document data. See `figma-notes` below.
+
+## What is missing, and the decision for each
+
+| Gap | Decision | Why |
+| --- | --- | --- |
+| Live drags flood the numbered feed | In-flight drags travel on presence as `live` (ephemeral, unnumbered, never stored). Durable ops are written on commit (pointer up) and at most every 250 ms during a long drag. | Three people dragging at 20 Hz is 60 numbered events/s, which overflows the 1024-event replay buffer in about 17 s. A polling host (15 to 30 s) would then miss events and refetch the whole room each time. Presence is already the ephemeral channel. |
+| Chat, @mentions outside tasks | A new append-only primitive, `conversations` and `messages`, in new portal tables with numbered `message.*` feed events using the existing `Audience`. Mentions reuse one parser and `org_notifications`. | A room is the wrong shape for a log: 2000 entries, 4 MB, LWW, tombstones. |
+| Bot mail | Mail is a conversation of kind `mail` addressed to people or bots. A bot address is `bot:<ownerUserId>/<botId>` and the bot acts as its owner with `via`. Each message carries `hops`, the bot messages in a row it ends (§ Hop cap); the portal rejects past 8. | Agents are deliberately not portal principals (`docs/AGENTS.md`). The hop cap mirrors the Agent's `handoffDepth` limit and stops two bots looping. Mail bodies are untrusted input to any agent that reads them. |
+| Cross-app access | Messaging is not per app. It gets a real capability, `collab.messages`, in `CAPABILITIES`, checked on the host route. | Unlike rooms, channels cross apps, so the grant matters. |
+| Standalone install | No new principal. The install registers an account and creates its own org (`POST /orgs`, self-serve on an open portal). | The code path already exists and is covered by the harness. |
+| Transport speed | Keep HTTP POST plus SSE. Measured on localhost (debug build): write to peer's host event stream p50 1 ms, p95 1.5 ms; peer's open room shows it in about 7 ms; a canvas drag reaches the peer on presence in 85 ms and the first numbered op at 285 ms. No WebSocket. | Far under the 250 ms threshold. Real networks add their RTT on both legs. |
+
+## Data shapes
+
+```ts
+// Presence, extended (sdk/types/collab.ts). Bounded by the portal's 4 KB presence limit.
+interface WirePresence { session; id; name; role; selection?; cursor?; editing?; live?: Record<string, unknown>; at }
+
+// Canvas document (apps/canvas). One room entry per shape.
+type ShapeId = `${ClientId}:${number}`;            // client id plus counter, created offline-safe
+interface Shape { kind: "rect" | "ellipse" | "text" | "frame"; parent: { id: ShapeId | "root"; pos: string }; // parent and fractional index move together
+  x; y;                                            // top-left, relative to the parent frame's origin (the canvas origin at the root)
+  w; h; rot; fill; stroke; text? }                 // rot turns the shape about its centre
+// Arrangement key "coords": { relativeAfter: seq }. Entries last written at or before that seq still hold the first
+// Canvas's canvas coordinates; no marker means every entry does (§ Canvas rendering).
+
+// Messaging (sdk/types/messages.ts)
+type Address = `user:${string}` | `bot:${string}/${string}`;
+type ConversationKind = "channel" | "dm" | "mail";
+interface Conversation { id; org; kind: ConversationKind; title?; scope: { kind: "org" | "workspace" | "project"; id }; members: Address[]; createdBy; createdAt;
+  open?: true;                       // a channel joined by asking for its title in its scope again
+  names?: Record<Address, string> }  // on one conversation (get, create, members): what to call each member
+interface Message { id; conversation; seq: number; from: Address; via?: string; body: string; subject?: string; mentions: Address[]; replyTo?: string; hops: number; at: number }
+```
+
+## Membership
+
+- A member reads a conversation while they can still see its scope. Guests, and viewers of a workspace or project, read the conversations they are in but cannot start one or send, as with rooms and tasks.
+- `POST /orgs/{org}/conversations/{id}/members {add?, remove?}`: the creator (while they may still write in the scope) or an org admin adds and removes; a member takes their own addresses out (after that they are an outsider: `403 not_a_member`). Repeating an add, or removing someone already gone, changes nothing. A DM keeps its two members. Joining an open channel and the joins a mention makes stop at the 256-member cap too.
+- An **open** channel (`open: true` at creation) is the one shared channel of something, such as a canvas: asking for an open channel whose title is taken in that scope answers with it and adds the caller's own address (only someone who may write in the scope). An ordinary channel is never found or joined by its title, so a private channel stays private whatever it is called. Canvas uses `canvas:<room>`. A mention in an open channel brings the mentioned person in when they can see its scope (a guest or viewer to read only), so they get the notification and can read what they were mentioned in.
+
+## Hop cap
+
+`hops` counts how many bot messages in a row a message ends, so a loop between bots stops whatever shape it takes.
+
+- A message from a `user:` address has `hops` 0 and ends the run. That includes one an agent wrote for its person with `via`: the person sent it.
+- A message from a `bot:` address has `hops` = 1 + the `hops` of the conversation's latest message when a bot wrote that one too, else 1. `replyTo` plays no part.
+- The first message of a new conversation (any kind, in practice mail) from bot X carries on from the latest message any other bot sent into a conversation of the org that X is a member of, if it was sent within the last 10 minutes: 1 + that message's `hops`. So bots answering each other with fresh mail count up just as they would in one thread, whether two of them take turns or three or more pass it round a ring.
+- Past 8 the portal answers `400` with `detail.code: "hop_limit"`. A retry of an already stored message (same `clientId`) is answered with the stored message, never refused.
+
+Consequences: one bot posting nine times in a row with nobody writing in between is stopped too, and the cap lifts as soon as a person writes. Ten minutes of quiet between two bots also restarts the count across conversations.
+
+Known limits, kept for simplicity: a bot's fresh mail carries on from any bot that wrote to it in the last ten minutes, even one in an unrelated thread, so the count can only run high, never low. A person writing in one thread does not lift the cap on fresh mail between the same bots: their next fresh mail still carries the count until ten minutes pass.
+
+## Deployment types
+
+| Deployment | Path | Offline behaviour |
+| --- | --- | --- |
+| Desktop host joined to an org | app → host proxy → portal; events portal SSE → host → `/api/v1/events` | Rooms read from the kv cache and queue writes. Messages queue in kv and send on reconnect. |
+| Headless `mini serve` | same | same |
+| Standalone install | registers on a portal and creates its own org, then same path | same |
+| Phone through Mini Relay | the phone talks to its host; the host owns the portal leg | The host leg is unchanged. The relay leg uses relay RPC over WebSocket, which works through quick tunnels (SSE does not). |
+| Portal restart | event `epoch` changes, every host resyncs (full room refetch) | Durable state is in portal SQLite; only the replay buffer is lost. |
+
+Out of scope: mail or chat between two orgs (two standalone installs that each created an org cannot reach each other's bots), federation between two portals, end-to-end encryption on the wire, and multi-instance portals (the event hub is in memory).
+
+## Canvas rendering
+
+Canvas 2D, not WebGL. A uniform-grid spatial index over shapes' world bounds drives viewport culling and hit-testing. Redraw at most once per animation frame, and only when the document, the viewport, or a peer's presence changed. Text is drawn per frame from cached layouts (0 `measureText` per paint).
+
+A shape's `x, y` are relative to its parent frame's origin. Its world transform is the product of the 2D affine transforms up its parent chain (`transform.ts`), so rotation composes even though frames are not rotated today. `Layout` (`spatial.ts`) is the one place that derives world geometry. It holds every shape's world transform and world bounds for one doc version, and the grid over those bounds. On each change it compares the new doc with the one it holds and re-places a shape only when its own geometry changed or its parent as drawn did (a frame deleted under it, a kind change, a loop). It descends into what a shape holds only when that shape's transform really moved. Hit tests, the marquee, resize handles, zoom to fit and the text field all read world geometry from it. An unturned shape is drawn straight at its world position; a turned one through its transform.
+
+So moving a frame of any size is one write. A move writes each selected top-level shape once, because a selected frame carries what it holds. A drop into or out of a frame writes `parent` (with a fresh `pos`) and `x, y` in the new parent's space in one entry, so the shape stays where it was dropped, and undo puts all three back together. A live drag carries only top-level ids (`{drag: {ids, dx, dy}}`), and peers draw a dragged frame's contents through its transform. Resizing a frame from its top or left edge moves its origin, so what it holds moves with that edge, like Figma's default left and top constraints (the first Canvas left the contents in place).
+
+Measured with `canvas-big-move` (localhost, debug build, 13 commits over 3 s, each commit not awaited). Dragging a frame that holds 300 shapes cost A 13 requests (4.3/s, 13 ops). B got all 13 commits inline in its event and refetched 0 times, no entry of the 300 shapes was rewritten, and B's open room showed every final position 61 ms after pointer up. Dragging 300 separately selected shapes on the root still costs what every move did before. Each commit is `ceil(300 / 50)` = 6 requests and over the 8 KB inline limit, so A sent 78 requests (25.9/s, 3900 ops), B refetched 78 times with `?since=`, and B converged 112 ms after pointer up. No request was answered 429 or 5xx, and no op was refused or conflicted. The portal has no per-session rate limit on room ops, so the 20 requests/s limit an earlier design assumed is not there. If a 429 or a 5xx ever comes (from the portal or a proxy in front of it), the SDK keeps the ops queued and sends them again after the `Retry-After` the answer gave (the host passes it on), else after 0.5 s doubling up to 60 s. It drops ops only on a refusal of the ops themselves (400, 403, 409, 413, 422).
+
+**Canvases the first Canvas wrote.** They hold canvas coordinates and no marker. The app reads each entry by the `coords` rule (`collab.ts` `readRoom`), so a viewer, who cannot convert anything, still sees an old canvas where it was drawn. A writer that opens a room without the marker converts it in one batch, which the SDK sends 50 ops a request:
+
+1. The marker `{relativeAfter: H}`, where `H` is the highest seq it holds.
+2. Each stale entry inside a frame, rewritten in its frame's space from the value it read (`base`). Entries on the root read the same either way and are not written.
+
+The marker goes first, not last. A batch is several requests in a row and `arr` has no `ifSeq`, so with the marker last, a writer opening in between would read a half-converted room as all absolute and offset the converted half twice. With the marker first, a writer opening half-way converts only the entries still at or before `H`. The UI test holds a 60-shape conversion after its first request; the second writer wrote exactly the 11 entries left. Two writers opening at once both write the marker with the same `H` and the same values. The second set merges as unchanged, nothing moves twice, and the app does not toast these expected conflicts. A rejected write would end the same way, since it keeps the identical value already there. These races are tested in `apps/canvas/test/collab.ui.test.tsx` against a relay with the portal's `ifSeq` and merge rules; no harness check converts an old room through the real portal.
+
+Known limits:
+
+- A client of the first version writes canvas coordinates whenever it writes, so anything it writes after the marker reads as relative and lands offset. Retire it before this version opens shared canvases. That includes a write it queued offline and sends later.
+- If the portal refuses part of a conversion, the shapes it refused stay in canvas coordinates. They stay put when their frame moves, on every screen, until the next writer to open the canvas converts them.
+- `room.fork()` renumbers entries but copies the marker, so a fork of a room still being converted would misread it. Canvas does not fork.
+
+Measured with `tools/e2e/canvas-perf.mjs` (M5 Pro, DPR 2, Chrome 157; median of 5 runs; paint is the app's own paint callback):
+
+| Shapes, display | Pan paint p50/p99 | Fit-all paint p50/p99 | Fit-all frame p95/p99 |
+| --- | --- | --- | --- |
+| 500, 60 Hz | 0.7 / 1.0 ms | 1.8 / 2.4 ms | 16.8 / 16.8 ms |
+| 2000, 60 Hz | 0.7 / 1.0 ms | 3.0 / 3.6 ms | 16.7 / 16.8 ms |
+| 5000, 60 Hz | 0.8 / 1.2 ms | 6.2 / 7.0 ms | 16.8 / 16.8 ms |
+| 2000, 120 Hz | 0.5 / 0.9 ms | 2.5 / 3.0 ms | 9.9 / 10.3 ms |
+| 5000, 120 Hz | 0.4 / 0.9 ms | 7.4 / 11.5 ms | 16.9 / 18.0 ms, 10–17% dropped |
+
+Culling keeps panning at about 100 drawn shapes whatever the size. Zoomed to fit, paint grows about 1.2 µs per shape; `fillText`, per-shape save/clip and the text cache key dominate. The room cap is 2000 entries, so 5000 only happens in a personal workspace. Next fix if needed: draw text as a placeholder bar below a legible zoom.
+
+Parent-relative coordinates, measured before and after at 2000 shapes on the same machine and debug build. Both runs used headless Chrome for Testing 157 at 60 Hz and DPR 2; each figure is the median of 5 runs, and drag moves 50 selected shapes:
+
+| 2000 shapes | Pan paint p50/p99 | Fit-all paint p50/p99 | Drag paint p50/p99 | Frame p95/p99, every scenario |
+| --- | --- | --- | --- | --- |
+| Before (absolute) | 0.6 / 1.1 ms | 3.1 / 3.6 ms | 0.3 / 0.7 ms | 16.7–16.8 / 16.8 ms, 0% dropped |
+| After (relative) | 0.8 / 1.2 ms | 2.9 / 3.4 ms | 0.3 / 0.7 ms | 16.7 / 16.8 ms, 0% dropped |
+
+The differences are run-to-run noise. An earlier run of the relative build gave pan 0.6 / 1.2 ms and fit-all 3.3 / 3.7 ms. Frames are unchanged. The seed has no frames, so these runs measure root shapes read through `Layout`, not nested ones.
+
+## Agent bot mail
+
+The Agent app (`apps/agent/src/core/mail*.ts`) gives each bot in a team workspace the address `bot:<ownerUserId>/<botId>`, a `mail_send` tool, and a Mail page.
+
+- **Who starts a bot.** Mail from the owner (`user:<owner>`) or one of the owner's own bots (`bot:<owner>/*`) starts a run at once. So does mail from an address on the bot's "Also accept mail from" list (Bot Studio, empty by default). Anyone else's mail is listed on the Mail page as "Waiting for you" and starts only when the owner presses Start; Ignore drops it. The rule rests on the portal: only user X may send as `bot:X/…` (`own_address`).
+- **What the run sees.** Each mail thread runs in a chat of its own (`mailThreadChat`), with the bot's settings copied over before each run, so it never sees the owner's chat with the bot, the bot's memory or the owner's recalled memory. The mail is quoted as untrusted data with every `<` and `>` encoded after NFKC folding, so no spelling of `</mail>` closes the quote.
+- **What it may do.** The run is held to Ask mode, so every side effect goes through the owner's approval. An answer in a thread whose members are all the owner's own addresses goes out unprompted. An answer to a thread with anyone else in it is shown to the owner and sent only once they allow it. A bot never answers at hop 8 or deeper, and answers each sender at most 10 times an hour. The count is per person who answers for the sender, so made-up `bot:<them>/xN` addresses share it.
+
+Known limits: mail starts a bot only while an Agent view is open (the worker has no messages op yet); handling is at most once; deleting a bot does not delete its mail-thread chats.
+
+## Verification
+
+`tools/e2e/collab.e2e.mjs` runs a real `mini portal` and two `mini serve` hosts as two users. It checks: convergence of concurrent edits to different properties of one shape; echo suppression of pending keys; a delete racing a late offline write; kill and restart of the portal mid-edit, then convergence after the epoch resync; offline edits and reconnect; and a standalone install creating its own org. It reports commit-to-peer latency. With `--app dev.mini.canvas` the `messages-*` checks run the real SDK messages client on both hosts in the canvas's own channel: a mention reaching the other host's app socket and notifications (`messages-mention`); a message queued with the portal down, delivered by two app instances and a resend of its `clientId`, stored and shown once (`messages-offline-once`); two people's bots alternating fresh mail, the 9th refused with `hop_limit` and a person's message restarting the count (`messages-bot-loop`); a third org member in the same workspace who is not in a conversation getting nothing on her host or from the API (`messages-nonmember`); and `403` for an app that never asked for `collab.messages` and for one whose grant was declined (`messages-grant`). `messages-own-bots` is the own-installation case end to end: a person alone on the open portal makes their own org, joins one host and installs the Agent with `collab.messages`. One of their two bots mails the other through the SDK. The real Agent view (Chrome) claims it and runs the second bot on a scripted OpenAI-compatible model, which answers in the thread once. The answer reaches the first bot, which also runs. `canvas-big-move` drags a frame holding 300 shapes, and for comparison 300 separately selected shapes, with the app's own move code (§ Canvas rendering).
+
+## figma-notes
+
+Primary sources: figma.com/blog/how-figmas-multiplayer-technology-works, /making-multiplayer-more-reliable, /livegraph-real-time-data-fetching-at-figma, /realtime-editing-of-ordered-sequences, /figma-rendering-powered-by-webgpu, /speeding-up-file-load-times-one-page-at-a-time. Figma has not published how it throttles cursors or how it culls, so the choices above are ours.

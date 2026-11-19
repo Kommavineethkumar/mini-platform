@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.teamboard",
   "name": "Team board",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -43,7 +43,7 @@
         "properties": {
           "assignee": {
             "type": "string",
-            "description": "\"me\", \"unassigned\", \"agents\" (any agent), a person's name or email, or \"agent:<name>\""
+            "description": "\"me\", \"unassigned\", \"bots\" (any bot or agent), \"mybots\", a person's name or email, an address (user:<id> or bot:<ownerId>/<botId>), or \"agent:<name>\""
           },
           "column": {
             "type": "string",
@@ -153,7 +153,7 @@
           },
           "assignee": {
             "type": "string",
-            "description": "\"me\", a person's name or email, or \"agent:<name>\""
+            "description": "\"me\", a person's name or email, an address (user:<id> or bot:<ownerId>/<botId>), or \"agent:<name>\""
           },
           "due": {
             "type": "string",
@@ -214,7 +214,7 @@
               "string",
               "null"
             ],
-            "description": "\"me\", a person's name or email, \"agent:<name>\", or null to unassign"
+            "description": "\"me\", a person's name or email, an address (user:<id> or bot:<ownerId>/<botId>), \"agent:<name>\", or null to unassign"
           },
           "due": {
             "type": [

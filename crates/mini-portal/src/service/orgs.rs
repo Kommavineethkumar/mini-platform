@@ -50,6 +50,8 @@ pub fn create_org(
         joined_at: now,
         offboard_at: None,
         transfer_to: None,
+        title: None,
+        manager_user_id: None,
     })?;
     audit(
         tx,
@@ -172,12 +174,7 @@ pub fn patch_org(tx: &mut dyn Tx, user: &User, key: &str, p: OrgPatch) -> MiniRe
 
 // ---------------------------------------------------------------- members
 
-fn member_json(m: &OrgMember, u: &User) -> Value {
-    json!({
-        "userId": u.id, "email": u.email, "name": u.name, "role": m.role, "status": m.status,
-        "joinedAt": m.joined_at, "offboardAt": m.offboard_at, "transferTo": m.transfer_to,
-    })
-}
+use super::people::member_json;
 
 pub fn list_members(
     tx: &mut dyn Tx,
@@ -198,6 +195,8 @@ pub fn list_members(
         .map(MemberStatus::parse)
         .transpose()?;
     let q = q.map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty());
+    // A guest sees who is here, not how the company is organised (titles and reporting lines).
+    let full = user.is_operator || tx.org_member(&org.id, &user.id)?.is_some_and(|m| m.role != OrgRole::Guest);
     let members: Vec<Value> = tx
         .org_members(&org.id)?
         .into_iter()
@@ -211,7 +210,7 @@ pub fn list_members(
                 .map(|q| u.name.to_lowercase().contains(q) || u.email.contains(q.as_str()))
                 .unwrap_or(true)
         })
-        .map(|(m, u)| member_json(&m, &u))
+        .map(|(m, u)| member_json(&m, &u, full))
         .collect();
     Ok(json!({"members": members}))
 }
@@ -296,8 +295,14 @@ pub fn set_member_role(
         member_id,
         json!({"from": old, "to": role}),
     )?;
+    // A role can be what let them see a project they lead (an admin sees every one).
+    if role != old {
+        for w in tx.workspaces_for_org(&org.id)? {
+            super::people::drop_stale_leads(tx, Some(user), &w.id, None)?;
+        }
+    }
     let u = find_user(tx, member_id)?;
-    Ok(json!({"member": member_json(&m, &u)}))
+    Ok(json!({"member": member_json(&m, &u, true)}))
 }
 
 /// Starts offboarding. With `at` in the past (or absent) the member is removed at once.
@@ -351,7 +356,7 @@ pub fn offboard(
         m = finalize_removal(tx, Some(user), m)?;
     }
     let u = find_user(tx, member_id)?;
-    Ok(json!({"member": member_json(&m, &u)}))
+    Ok(json!({"member": member_json(&m, &u, true)}))
 }
 
 pub fn remove_member(
@@ -369,7 +374,7 @@ pub fn remove_member(
     guard_owner_removal(tx, user, &org.id, &m, "remove")?;
     let m = finalize_removal(tx, Some(user), m)?;
     let u = find_user(tx, member_id)?;
-    Ok(json!({"member": member_json(&m, &u)}))
+    Ok(json!({"member": member_json(&m, &u, true)}))
 }
 
 /// Final step of offboarding: memberships dropped, work transferred, tokens and devices revoked.
@@ -412,9 +417,13 @@ pub fn finalize_removal(
             devices += 1;
         }
     }
+    super::people::leave_reporting_line(tx, actor, &mut m)?;
     m.status = MemberStatus::Removed;
     m.offboard_at = Some(m.offboard_at.unwrap_or(now).min(now));
     tx.upsert_org_member(&m)?;
+    for w in tx.workspaces_for_org(&m.org_id)? {
+        super::people::drop_stale_leads(tx, actor, &w.id, None)?;
+    }
     audit(
         tx,
         Some(&m.org_id),
@@ -427,12 +436,16 @@ pub fn finalize_removal(
     Ok(m)
 }
 
-/// Completes offboardings whose time has come. Run periodically by the server.
+/// Completes offboardings whose time has come. Run periodically by the server. Each row is read again before it is
+/// finalized: finalizing one person moves their reports (who may be due in the same sweep) to a new manager.
 pub fn process_due_offboarding(tx: &mut dyn Tx, now: i64) -> MiniResult<usize> {
-    let due = tx.offboarding_due(now)?;
-    let n = due.len();
-    for m in due {
+    let mut n = 0;
+    for due in tx.offboarding_due(now)? {
+        let Some(m) = tx.org_member(&due.org_id, &due.user_id)?.filter(|m| m.status == MemberStatus::Offboarding) else {
+            continue;
+        };
         finalize_removal(tx, None, m)?;
+        n += 1;
     }
     tx.delete_expired_tokens(now)?;
     Ok(n)
@@ -448,6 +461,9 @@ pub struct InviteIn {
     pub role: String,
     #[serde(default)]
     pub workspace_ids: Vec<String>,
+    /// Projects to join as `member`: each in one of `workspace_ids`, or one the inviter can see.
+    #[serde(default)]
+    pub project_ids: Vec<String>,
     #[serde(default)]
     pub message: Option<String>,
     #[serde(default)]
@@ -459,7 +475,7 @@ fn default_member() -> String {
 
 fn invite_json(tx: &mut dyn Tx, i: &Invite) -> MiniResult<Value> {
     Ok(json!({
-        "id": i.id, "orgId": i.org_id, "email": i.email, "role": i.role, "workspaceIds": i.workspace_ids,
+        "id": i.id, "orgId": i.org_id, "email": i.email, "role": i.role, "workspaceIds": i.workspace_ids, "projectIds": i.project_ids,
         "message": i.message, "createdBy": user_brief(tx, &i.created_by)?, "createdAt": i.created_at,
         "expiresAt": i.expires_at, "acceptedAt": i.accepted_at, "acceptedBy": i.accepted_by,
         "revokedAt": i.revoked_at, "status": i.state(now_ms()),
@@ -501,6 +517,18 @@ pub fn create_invite(
             ws_ids.push(ws.id);
         }
     }
+    let mut project_ids = Vec::new();
+    for id in input.project_ids {
+        let p = tx.project_by_id(&id)?.filter(|p| p.org_id == org.id);
+        let ok = match &p {
+            Some(p) => ws_ids.contains(&p.workspace_id) || perm::can(tx, user, Perm::ViewProject, &Target::Project(p.id.clone()))?,
+            None => false,
+        };
+        let p = p.filter(|_| ok).ok_or_else(|| MiniError::invalid(format!("Project {id} is not in this organization.")))?;
+        if !project_ids.contains(&p.id) {
+            project_ids.push(p.id);
+        }
+    }
     let message = input
         .message
         .map(|m| m.trim().chars().take(2000).collect::<String>())
@@ -517,6 +545,7 @@ pub fn create_invite(
         email,
         role,
         workspace_ids: ws_ids,
+        project_ids,
         message,
         created_by: user.id.clone(),
         created_at: now,
@@ -533,7 +562,7 @@ pub fn create_invite(
         "invite.create",
         "invite",
         &inv.id,
-        json!({"email": inv.email, "role": role}),
+        json!({"email": inv.email, "role": role, "workspaceIds": inv.workspace_ids, "projectIds": inv.project_ids}),
     )?;
     let url = public_url.map(|u| format!("{}/invite/{raw}", u.trim_end_matches('/')));
     Ok(json!({"invite": invite_json(tx, &inv)?, "token": raw, "url": url}))
@@ -590,10 +619,16 @@ pub fn preview_invite(tx: &mut dyn Tx, token: &str) -> MiniResult<Value> {
             workspaces.push(json!({"id": ws.id, "name": ws.name}));
         }
     }
+    let mut projects = Vec::new();
+    for p in &inv.project_ids {
+        if let Some(p) = tx.project_by_id(p)? {
+            projects.push(json!({"id": p.id, "name": p.name, "workspaceId": p.workspace_id}));
+        }
+    }
     Ok(json!({
         "org": {"id": org.id, "name": org.name, "slug": org.slug, "logoSvg": org.logo_svg, "color": org.color},
         "inviter": inviter.map(|u| json!({"name": u.name, "email": u.email})),
-        "email": inv.email, "role": inv.role, "message": inv.message, "workspaces": workspaces,
+        "email": inv.email, "role": inv.role, "message": inv.message, "workspaces": workspaces, "projects": projects,
         "expiresAt": inv.expires_at, "status": inv.state(now_ms()),
     }))
 }
@@ -616,8 +651,18 @@ pub fn accept_invite(tx: &mut dyn Tx, user: &User, token: &str) -> MiniResult<Va
     let org = tx
         .org_by_id(&inv.org_id)?
         .ok_or_else(|| MiniError::not_found("Organization not found."))?;
+    let mut came_back = false;
     let member = match tx.org_member(&org.id, &user.id)? {
         Some(m) if m.status == MemberStatus::Active => m,
+        // Coming back before a scheduled offboarding is final calls it off; their row (role, title, manager) stays.
+        Some(mut m) if m.status == MemberStatus::Offboarding => {
+            m.status = MemberStatus::Active;
+            m.offboard_at = None;
+            m.transfer_to = None;
+            tx.upsert_org_member(&m)?;
+            came_back = true;
+            m
+        }
         _ => {
             let m = OrgMember {
                 org_id: org.id.clone(),
@@ -627,6 +672,8 @@ pub fn accept_invite(tx: &mut dyn Tx, user: &User, token: &str) -> MiniResult<Va
                 joined_at: now,
                 offboard_at: None,
                 transfer_to: None,
+                title: None,
+                manager_user_id: None,
             };
             tx.upsert_org_member(&m)?;
             m
@@ -650,6 +697,22 @@ pub fn accept_invite(tx: &mut dyn Tx, user: &User, token: &str) -> MiniResult<Va
         }
         workspaces.push(json!({"id": ws.id, "name": ws.name}));
     }
+    let mut projects = Vec::new();
+    for p in &inv.project_ids {
+        let Some(p) = tx.project_by_id(p)?.filter(|p| p.org_id == org.id) else {
+            continue;
+        };
+        if tx.scope_member_role(MemberScope::Project, &p.id, &user.id)?.is_none() {
+            tx.set_scope_member(MemberScope::Project, &p.id, &user.id, ProjectRole::Member.as_str())?;
+        }
+        projects.push(json!({"id": p.id, "name": p.name, "workspaceId": p.workspace_id}));
+    }
+    // Leads were kept while the offboarding was pending; now that they have permissions again, ask once more.
+    if came_back {
+        for w in tx.workspaces_for_org(&org.id)? {
+            super::people::drop_stale_leads(tx, Some(user), &w.id, None)?;
+        }
+    }
     inv.accepted_at = Some(now);
     inv.accepted_by = Some(user.id.clone());
     tx.update_invite(&inv)?;
@@ -668,6 +731,7 @@ pub fn accept_invite(tx: &mut dyn Tx, user: &User, token: &str) -> MiniResult<Va
         "org": org_json(&org, Some(member.role)),
         "membership": {"role": member.role, "status": member.status, "joinedAt": member.joined_at},
         "workspaces": workspaces,
+        "projects": projects,
         "installs": installs["items"].clone(),
     }))
 }
@@ -675,8 +739,8 @@ pub fn accept_invite(tx: &mut dyn Tx, user: &User, token: &str) -> MiniResult<Va
 // ---------------------------------------------------------------- workspaces
 
 fn ws_json(w: &Workspace, role: Option<String>) -> Value {
-    json!({"id": w.id, "orgId": w.org_id, "slug": w.slug, "name": w.name, "createdAt": w.created_at,
-           "createdBy": w.created_by, "role": role})
+    json!({"id": w.id, "orgId": w.org_id, "slug": w.slug, "name": w.name, "description": w.description,
+           "leadUserId": w.lead_user_id, "createdAt": w.created_at, "createdBy": w.created_by, "role": role})
 }
 
 pub fn find_ws(tx: &mut dyn Tx, id: &str) -> MiniResult<Workspace> {
@@ -739,6 +803,8 @@ pub fn create_workspace(
         org_id: org.id.clone(),
         slug,
         name,
+        description: String::new(),
+        lead_user_id: None,
         created_at: now_ms(),
         created_by: user.id.clone(),
     };
@@ -777,10 +843,16 @@ pub fn get_workspace(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value
 }
 
 #[derive(Debug, Deserialize, Default)]
-pub struct NamePatch {
+#[serde(rename_all = "camelCase")]
+pub struct WorkspacePatch {
     pub name: Option<String>,
     pub slug: Option<String>,
+    pub description: Option<String>,
+    #[serde(default, deserialize_with = "double_option")]
+    pub lead_user_id: Option<Option<String>>,
 }
+
+pub const WS_DESCRIPTION_MAX: usize = 2000;
 
 pub use super::projects::{
     create_project, create_project_with_metadata, delete_project, get_project, list_projects,
@@ -788,7 +860,7 @@ pub use super::projects::{
 };
 use super::projects::list_projects_inner;
 
-pub fn patch_workspace(tx: &mut dyn Tx, user: &User, id: &str, p: NamePatch) -> MiniResult<Value> {
+pub fn patch_workspace(tx: &mut dyn Tx, user: &User, id: &str, p: WorkspacePatch) -> MiniResult<Value> {
     let mut w = find_ws(tx, id)?;
     perm::require(
         tx,
@@ -812,6 +884,25 @@ pub fn patch_workspace(tx: &mut dyn Tx, user: &User, id: &str, p: NamePatch) -> 
         }
         w.slug = s;
     }
+    if let Some(d) = p.description {
+        let d = d.trim();
+        if d.chars().count() > WS_DESCRIPTION_MAX || d.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\t')) {
+            return Err(MiniError::invalid(format!(
+                "A description is at most {WS_DESCRIPTION_MAX} characters."
+            )));
+        }
+        w.description = d.to_string();
+    }
+    if let Some(lead) = p.lead_user_id {
+        let lead = lead.filter(|l| !l.trim().is_empty());
+        if let Some(l) = &lead {
+            let active = tx.org_member(&w.org_id, l)?.is_some_and(|m| m.status == MemberStatus::Active);
+            if !active || tx.scope_member_role(MemberScope::Workspace, &w.id, l)?.is_none() {
+                return Err(MiniError::invalid("The lead must be a member of this workspace."));
+            }
+        }
+        w.lead_user_id = lead;
+    }
     tx.update_workspace(&w)?;
     audit(
         tx,
@@ -820,7 +911,7 @@ pub fn patch_workspace(tx: &mut dyn Tx, user: &User, id: &str, p: NamePatch) -> 
         "workspace.update",
         "workspace",
         &w.id,
-        json!({"name": w.name}),
+        json!({"name": w.name, "workspaceId": w.id, "leadUserId": w.lead_user_id}),
     )?;
     get_workspace(tx, user, &w.id)
 }
@@ -853,9 +944,11 @@ pub fn delete_workspace(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Va
     for p in tx.projects_for_workspace(&w.id)? {
         tx.delete_app_config_scope("project", &p.id)?;
         tx.collab_delete_scope("project", &p.id)?;
+        tx.conversations_delete_scope(&ConversationScope::Project { workspace: w.id.clone(), project: p.id.clone() })?;
     }
     tx.delete_app_config_scope("workspace", &w.id)?;
     tx.collab_delete_scope("workspace", &w.id)?;
+    tx.conversations_delete_scope(&ConversationScope::Workspace(w.id.clone()))?;
     tx.delete_workspace(&w.id)?;
     audit(
         tx,
@@ -899,6 +992,66 @@ pub fn scope_members(
     Ok(json!({"members": tx.scope_members(scope, id)?}))
 }
 
+/// A workspace or project whose members are being changed, after checking the caller may change them.
+struct Staffing {
+    scope: MemberScope,
+    id: String,
+    org_id: String,
+    workspace_id: String,
+}
+
+impl Staffing {
+    fn open(tx: &mut dyn Tx, user: &User, scope: MemberScope, id: &str) -> MiniResult<Self> {
+        let (org_id, workspace_id, target, manage) = match scope {
+            MemberScope::Workspace => {
+                let w = find_ws(tx, id)?;
+                (w.org_id, w.id.clone(), Target::Workspace(w.id), Perm::ManageWorkspace)
+            }
+            MemberScope::Project => {
+                let p = find_project(tx, id)?;
+                (p.org_id, p.workspace_id, Target::Project(p.id), Perm::ManageProject)
+            }
+        };
+        perm::require(tx, user, manage, &target)?;
+        Ok(Self { scope, id: id.to_string(), org_id, workspace_id })
+    }
+
+    fn check(&self, tx: &mut dyn Tx, m: &MemberIn) -> MiniResult<()> {
+        match self.scope {
+            MemberScope::Workspace => WsRole::parse(&m.role).map(|_| ())?,
+            MemberScope::Project => ProjectRole::parse(&m.role).map(|_| ())?,
+        }
+        let active = tx
+            .org_member(&self.org_id, &m.user_id)?
+            .is_some_and(|om| om.status == MemberStatus::Active);
+        if !active {
+            return Err(MiniError::invalid(format!(
+                "{} is not an active member of the organization.",
+                m.user_id
+            )));
+        }
+        Ok(())
+    }
+
+    fn audit(&self, tx: &mut dyn Tx, user: &User, detail: Value) -> MiniResult<()> {
+        let kind = match self.scope {
+            MemberScope::Workspace => "workspace",
+            MemberScope::Project => "project",
+        };
+        audit(tx, Some(&self.org_id), Some(user), &format!("{kind}.members"), kind, &self.id, detail)
+    }
+
+    /// Clears the leads that the people who `left` no longer qualify for, and answers with the member list.
+    fn done(&self, tx: &mut dyn Tx, user: &User, left: &[String]) -> MiniResult<Value> {
+        if !left.is_empty() {
+            let project = (self.scope == MemberScope::Project).then_some((self.id.as_str(), left));
+            super::people::drop_stale_leads(tx, Some(user), &self.workspace_id, project)?;
+        }
+        Ok(json!({"members": tx.scope_members(self.scope, &self.id)?}))
+    }
+}
+
+/// `PUT …/members`: replaces the whole list.
 pub fn put_scope_members(
     tx: &mut dyn Tx,
     user: &User,
@@ -906,62 +1059,62 @@ pub fn put_scope_members(
     id: &str,
     input: MembersIn,
 ) -> MiniResult<Value> {
-    let (org_id, target) = match scope {
-        MemberScope::Workspace => {
-            let w = find_ws(tx, id)?;
-            (w.org_id, Target::Workspace(w.id))
-        }
-        MemberScope::Project => {
-            let p = find_project(tx, id)?;
-            (p.org_id, Target::Project(p.id))
-        }
-    };
-    let manage = if scope == MemberScope::Workspace {
-        Perm::ManageWorkspace
-    } else {
-        Perm::ManageProject
-    };
-    perm::require(tx, user, manage, &target)?;
+    let s = Staffing::open(tx, user, scope, id)?;
     let mut seen = std::collections::HashSet::new();
     for m in &input.members {
-        match scope {
-            MemberScope::Workspace => WsRole::parse(&m.role).map(|_| ())?,
-            MemberScope::Project => ProjectRole::parse(&m.role).map(|_| ())?,
-        }
+        s.check(tx, m)?;
         if !seen.insert(m.user_id.clone()) {
             return Err(MiniError::invalid(format!(
                 "{} is listed twice.",
                 m.user_id
             )));
         }
-        let active = tx
-            .org_member(&org_id, &m.user_id)?
-            .map(|om| om.status == MemberStatus::Active)
-            .unwrap_or(false);
-        if !active {
-            return Err(MiniError::invalid(format!(
-                "{} is not an active member of the organization.",
-                m.user_id
-            )));
-        }
     }
+    let left: Vec<String> = tx
+        .scope_members(scope, id)?
+        .into_iter()
+        .map(|m| m.user_id)
+        .filter(|u| !seen.contains(u))
+        .collect();
     tx.clear_scope_members(scope, id)?;
     for m in &input.members {
         tx.set_scope_member(scope, id, &m.user_id, &m.role)?;
     }
-    let kind = if scope == MemberScope::Workspace {
-        "workspace"
-    } else {
-        "project"
+    s.audit(tx, user, json!({"count": input.members.len()}))?;
+    s.done(tx, user, &left)
+}
+
+/// `POST …/members {userId, role}`: adds one person, or changes their role. Asking for what is already there changes nothing.
+pub fn add_scope_member(
+    tx: &mut dyn Tx,
+    user: &User,
+    scope: MemberScope,
+    id: &str,
+    input: MemberIn,
+) -> MiniResult<Value> {
+    let s = Staffing::open(tx, user, scope, id)?;
+    s.check(tx, &input)?;
+    let current = tx.scope_member_role(scope, id, &input.user_id)?;
+    if current.as_deref() != Some(input.role.as_str()) {
+        tx.set_scope_member(scope, id, &input.user_id, &input.role)?;
+        s.audit(tx, user, json!({"userId": input.user_id, "role": input.role, "from": current}))?;
+    }
+    s.done(tx, user, &[])
+}
+
+/// `DELETE …/members/{user}`: removes one person. Removing someone who is not there changes nothing.
+pub fn remove_scope_member(
+    tx: &mut dyn Tx,
+    user: &User,
+    scope: MemberScope,
+    id: &str,
+    member_id: &str,
+) -> MiniResult<Value> {
+    let s = Staffing::open(tx, user, scope, id)?;
+    let Some(current) = tx.scope_member_role(scope, id, member_id)? else {
+        return s.done(tx, user, &[]);
     };
-    audit(
-        tx,
-        Some(&org_id),
-        Some(user),
-        &format!("{kind}.members"),
-        kind,
-        id,
-        json!({"count": input.members.len()}),
-    )?;
-    Ok(json!({"members": tx.scope_members(scope, id)?}))
+    tx.remove_scope_member(scope, id, member_id)?;
+    s.audit(tx, user, json!({"userId": member_id, "role": null, "from": current}))?;
+    s.done(tx, user, &[member_id.to_string()])
 }

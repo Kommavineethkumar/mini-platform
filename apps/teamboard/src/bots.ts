@@ -1,10 +1,13 @@
-// Bots the board can hand a task to, chosen by id (names may repeat). Reads agent.bots.list.v1, falling back to
-// agent.conversations.list.v1 for older agent workers.
+// Bots on this device: the signed-in person's own, which a personal board offers (names may repeat, ids do not), and the run
+// of a personal board's task. An organisation board offers the bots registered at the portal instead (`BoardApi.botMembers`),
+// and assigning one there only queues its work. Reads agent.bots.list.v1, falling back to agent.conversations.list.v1.
 import { mini } from "@mini/sdk";
+import { addressParts, botAddress, type BotAddress } from "@mini/types";
+import type { Task } from "./core";
+import { notifyBotRun } from "./parts";
+import type { PersonalRun } from "./personal";
 
 export interface BotInfo { id: string; title: string; role: string; mode: string; enabled: boolean; paused: boolean; circuitState: string }
-
-export const BOT_PREFIX = "bot:";
 
 export function botsFromConversations(list: unknown): BotInfo[] {
   if (!Array.isArray(list)) return [];
@@ -39,41 +42,28 @@ export function botLabel(b: BotInfo, all: BotInfo[]): string {
   return `Bot: ${b.title}${dup ? ` · ${b.role ? `${b.role} · ` : ""}${b.id.slice(0, 6)}` : ""}${why ? ` (${why})` : ""}`;
 }
 
-/** The bot a task points at, by stored id only. A legacy name alone never selects a bot. */
-export function resolveBot(bots: BotInfo[], _name: string | undefined, storedId?: string | null): BotInfo | null {
-  return storedId ? bots.find((b) => b.id === storedId) ?? null : null;
+/** The address a bot of mine is assigned by; `null` for an id that cannot be one. */
+export const myBotAddress = (meId: string, b: BotInfo): BotAddress | null => botAddress(meId, b.id);
+
+/**
+ * The bot on this device a task is assigned to: only by address, and only one of mine. A name alone never selects a bot,
+ * and `bot:<me>/x@other` (another portal) is not mine.
+ */
+export function resolveBot(bots: BotInfo[], task: Pick<Task, "assignee">, meId: string): BotInfo | null {
+  const p = task.assignee ? addressParts(task.assignee) : null;
+  if (p?.kind !== "bot" || p.host !== null || !meId || p.owner !== meId) return null;
+  return bots.find((b) => b.id === p.bot) ?? null;
 }
 
-export const TASK_ASSIGNED_EVENT = "teamboard.task.assigned";
-export interface TriggerResult {
-  triggered?: boolean;
-  fired?: boolean;
-  deduplicated?: boolean;
-  duplicate?: boolean;
-  runId?: string;
-  skippedReason?: string;
-  reason?: string;
+/**
+ * A personal board's task, run by the Agent on this device (`agent.bot.work.v1 {op: "personal"}`): the Agent's work gate
+ * starts the owner's own board's task at once, held to Ask, in a chat of its own, and stops at the first approval it needs.
+ * An organisation board's tasks are never run from here: assigning one queues it for the bot owner's devices.
+ */
+export async function runPersonalTask(botId: string, task: Pick<Task, "id" | "title" | "notes" | "writtenBy" | "assignedVia">, o: { started?: boolean } = {}): Promise<PersonalRun> {
+  // who wrote it and who assigned it go with it: the Agent starts on its own only on a task its owner alone wrote and gave it
+  const r = (await mini.call("agent.bot.work.v1", { op: "personal", botId, task: { id: task.id, title: task.title, notes: task.notes, writers: task.writtenBy ?? [], ...(task.assignedVia ? { assignedVia: task.assignedVia } : {}) }, ...(o.started ? { started: true } : {}) })) as PersonalRun & { runId?: string } | undefined;
+  if (!r || !["done", "failed", "waiting_owner"].includes(r.state)) throw new Error("The Agent did not say how the task went.");
+  if (r.runId) { await mini.kv.set(`bot-run:${task.id}`, { runId: r.runId, conversationId: botId }).catch(() => {}); notifyBotRun(task.id); }
+  return r;
 }
-export type Handoff =
-  | { kind: "handed-off"; runId?: string; message: string }
-  | { kind: "deduplicated"; message: string }
-  | { kind: "skipped"; message: string; reason?: string }
-  | { kind: "unavailable"; message: string };
-
-/** Hand a task to a bot by id. One call, never retried; a skip is reported as it is. */
-export async function triggerBot(bot: BotInfo | null, task: { id: string; title: string; notes: string; column: string }): Promise<Handoff> {
-  if (!bot) return { kind: "unavailable", message: "Pick the Bot from the Assignee list before handing this task off." };
-  const why = botUnavailable(bot);
-  if (why) return { kind: "unavailable", message: `${bot.title} is ${why}. The task was not handed off.` };
-  const r = (await mini.call("agent.bot.trigger.v1", {
-    botId: bot.id, event: TASK_ASSIGNED_EVENT,
-    payload: { taskId: task.id, title: task.title, notes: task.notes, column: task.column },
-    dedupeKey: `task:${task.id}:${bot.id}`,
-  })) as TriggerResult | undefined;
-  if (r?.deduplicated || r?.duplicate) return { kind: "deduplicated", message: `Already handed off to ${bot.title}.` };
-  if (r?.triggered || r?.fired) return { kind: "handed-off", runId: r.runId, message: `Handed off to ${bot.title}.` };
-  const reason = r?.skippedReason ?? r?.reason;
-  return { kind: "skipped", reason, message: `${bot.title} skipped this task${reason ? `: ${reason}` : "."}` };
-}
-
-export const botKey = (taskId: string) => `bot-assign:${taskId}`;

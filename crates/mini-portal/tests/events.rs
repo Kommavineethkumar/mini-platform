@@ -202,6 +202,64 @@ fn access_removed_mid_stream_stops_delivery_immediately() {
     assert_eq!(types(&got), ["skill.published"], "no task event after the removal: {got:?}");
 }
 
+/// Assigning a task announces `task.assigned` to the task's scope, which always holds the assignee, and leaves a
+/// `task_assigned` notification for whoever answers for the address, unless they assigned it themselves.
+#[test]
+fn assigning_a_task_announces_it_and_notifies_the_assignee() {
+    let p = start();
+    let c = crew(&p);
+    let org = &c.w.org;
+    // bob is only in the Mini 1.4 project; olga (outsider) only in Support
+    let (bob, bob_id) = p.join(&c.w.op, org, "bob@acme.test", "member", &[]);
+    p.ok(p.put(&format!("/projects/{}/members", c.w.project), &c.w.op, json!({"members": [{"userId": bob_id, "role": "member"}]})));
+    let rahul = c.rahul_id.clone();
+    let tasks = format!("/projects/{}/tasks", c.w.project);
+    let notes = |t: &str| p.ok(p.get(&format!("/orgs/{org}/notifications"), t))["notifications"].as_array().unwrap().clone();
+    let assigned = |t: &str| -> Vec<Value> {
+        p.ok(p.get(&format!("{}?since=0", events_path(org)), t))["events"].as_array().unwrap().iter().filter(|e| e["type"] == "task.assigned").cloned().collect()
+    };
+
+    // only registered bots take work, under their registered name
+    p.ok(p.put(&format!("/orgs/{org}/bots/members"), &bob, json!({"address": format!("bot:{bob_id}/helper"), "name": "Helper"})));
+    p.ok(p.put(&format!("/orgs/{org}/bots/members"), &c.rahul, json!({"address": format!("bot:{rahul}/triage"), "name": "Triage"})));
+    let to_bob = p.ok(p.post(&tasks, &c.rahul, json!({"title": "Bob's", "assignee": format!("user:{bob_id}")})))["task"]["id"].as_str().unwrap().to_string();
+    let to_bots = p.ok(p.post(&tasks, &c.rahul, json!({"title": "Bob's bot"})))["task"]["id"].as_str().unwrap().to_string();
+    p.ok(p.patch(&format!("/tasks/{to_bots}"), &c.rahul, json!({"assignee": format!("bot:{bob_id}/helper")})));
+    // the same address again (another name asked for, which the registry overrides) is not a new assignment
+    p.ok(p.patch(&format!("/tasks/{to_bots}"), &c.rahul, json!({"assignee": format!("bot:{bob_id}/helper"), "assigneeLabel": "Helper 2"})));
+    // assigning yourself or your own bot announces it (a bot's host picks work up from the event) but notifies nobody
+    p.ok(p.post(&tasks, &c.rahul, json!({"title": "Mine", "assignee": format!("user:{rahul}")})));
+    p.ok(p.post(&tasks, &c.rahul, json!({"title": "My bot's", "assignee": format!("bot:{rahul}/triage")})));
+    // no address, no announcement: unassigning, or a free-text agent
+    p.ok(p.patch(&format!("/tasks/{to_bob}"), &c.rahul, json!({"assignee": null})));
+    p.ok(p.post(&tasks, &c.rahul, json!({"title": "Agent's", "assignee": {"kind": "agent", "name": "Release agent"}})));
+
+    let got = notes(&bob);
+    assert_eq!(got.len(), 2, "{got:?}");
+    let by_task = |id: &str| got.iter().find(|n| n["taskId"] == id).unwrap().clone();
+    let n = by_task(&to_bob);
+    assert_eq!((n["kind"].as_str(), n["assignee"].as_str()), (Some("task_assigned"), Some(format!("user:{bob_id}").as_str())));
+    assert_eq!((n["title"].as_str(), n["sender"].as_str(), n["projectId"].as_str()), (Some("Bob's"), Some("rahul"), Some(c.w.project.as_str())));
+    assert!(n["readAt"].is_null() && n.get("commentId").is_none());
+    assert_eq!(by_task(&to_bots)["assignee"], format!("bot:{bob_id}/helper"), "a bot's assignment goes to its owner");
+    assert!(notes(&c.rahul).is_empty(), "nobody is told about their own assignment");
+
+    let events = assigned(&bob);
+    let who: Vec<&str> = events.iter().map(|e| e["data"]["assignee"].as_str().unwrap()).collect();
+    let (bob_user, bob_bot, me, my_bot) = (format!("user:{bob_id}"), format!("bot:{bob_id}/helper"), format!("user:{rahul}"), format!("bot:{rahul}/triage"));
+    assert_eq!(who, [bob_user.as_str(), bob_bot.as_str(), me.as_str(), my_bot.as_str()]);
+    let e = &events[1];
+    assert_eq!((e["data"]["owner"].as_str(), e["data"]["assigneeLabel"].as_str()), (Some(bob_id.as_str()), Some("Helper")));
+    assert_eq!((e["target"]["id"].as_str(), e["scope"]["kind"].as_str(), e["actorId"].as_str()), (Some(to_bots.as_str()), Some("project"), Some(rahul.as_str())));
+    assert_eq!(assigned(&c.rahul).len(), 4, "the project's people see it like any task change");
+    assert!(assigned(&c.outsider).is_empty(), "nobody outside the project");
+
+    // the notification is read like a mention
+    let id = by_task(&to_bob)["id"].as_str().unwrap().to_string();
+    p.ok(p.post(&format!("/orgs/{org}/notifications/{id}/read"), &bob, json!({})));
+    assert!(notes(&bob).iter().find(|n| n["id"] == id.as_str()).unwrap()["readAt"].is_number());
+}
+
 #[test]
 fn admin_only_and_routed_events_reach_only_the_people_who_may_see_them() {
     let p = start();

@@ -40,23 +40,11 @@ pub(super) fn mentions(
     task: &TaskRow,
     comment: &TaskComment,
 ) -> MiniResult<()> {
-    for (member, person) in tx.org_members(&task.org_id)? {
-        if member.status != MemberStatus::Active || person.id == user.id {
-            continue;
-        }
-        let explicit = format!("@{{{}}}", person.id);
-        let email = format!("@{}", person.email);
-        let named = format!("@{}", person.name.replace(' ', ""));
-        let mentioned = comment.body.contains(&explicit)
-            || comment.body.split_whitespace().any(|word| {
-                word.trim_end_matches([',', '.', '!', ':', ';']) == email
-                    || word.trim_end_matches([',', '.', '!', ':', ';']) == named
-            });
-        if mentioned && require(tx, &person, Perm::ReadTasks, &Scope::of_task(task)).is_ok() {
+    for person in crate::mentions::mentioned_members(tx, &task.org_id, &comment.body, &user.id)? {
+        if require(tx, &person, Perm::ReadTasks, &Scope::of_task(task)).is_ok() {
             tx.notification_put(
                 &task.org_id,
-                &task.id,
-                &comment.id,
+                NotificationAbout::TaskComment { task: &task.id, comment: &comment.id },
                 &person.id,
                 &user.id,
                 &comment.body,
@@ -91,19 +79,22 @@ pub fn react(
         task,
         json!({"workspaceId":t.workspace_id,"projectId":t.project_id,"commentId":comment}),
     )?;
-    Ok(tx.discussion_meta(comment)?)
+    tx.discussion_meta(comment)
 }
 pub fn inbox(tx: &mut dyn Tx, user: &User, org: &str) -> MiniResult<Value> {
     let org = crate::service::find_org(tx, org)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let mut visible = Vec::new();
     for item in tx.notifications(&org.id, &user.id)? {
-        if let Some(task) = item["taskId"].as_str() {
-            if let Ok(t) = find_task(tx, task) {
-                if require(tx, user, Perm::ReadTasks, &Scope::of_task(&t)).is_ok() {
-                    visible.push(item);
-                }
-            }
+        let readable = if let Some(task) = item["taskId"].as_str() {
+            find_task(tx, task).is_ok_and(|t| require(tx, user, Perm::ReadTasks, &Scope::of_task(&t)).is_ok())
+        } else if let Some(conversation) = item["conversationId"].as_str() {
+            crate::service::messages::can_read(tx, user, conversation)?
+        } else {
+            false
+        };
+        if readable {
+            visible.push(item);
         }
     }
     Ok(json!({"notifications":visible}))
@@ -119,7 +110,7 @@ pub(super) fn merge_patch(task: &TaskRow, patch: &mut TaskPatch) -> MiniResult<(
     let Some(base) = patch.base.as_ref() else {
         return Ok(());
     };
-    let current = json!({"title":task.title,"notes":task.notes,"column":task.column_id,"due":task.due,"milestoneId":task.milestone_id,"labels":task.labels,"risk":task.risk,"fields":task.fields,"assignee":match task.assignee_kind.as_deref(){Some("user")=>json!({"kind":"user","id":task.assignee_id}),Some("agent")=>json!({"kind":"agent","name":task.assignee_id}),_=>Value::Null}});
+    let current = json!({"title":task.title,"notes":task.notes,"column":task.column_id,"due":task.due,"milestoneId":task.milestone_id,"labels":task.labels,"risk":task.risk,"fields":task.fields,"assignee":task.assignee,"assigneeLabel":task.assignee_label});
     let conflict = |field: &str| {
         MiniError::new(
             ErrorCode::Conflict,
@@ -146,11 +137,15 @@ pub(super) fn merge_patch(task: &TaskRow, patch: &mut TaskPatch) -> MiniResult<(
             .ok_or_else(|| conflict("fields"))?;
         }
     }
-    let assignee = patch.assignee.as_ref().map(|a| match a {
-        Some(AssigneeIn::User { id }) => json!({"kind":"user","id":id}),
-        Some(AssigneeIn::Agent { name }) => json!({"kind":"agent","name":name}),
-        None => Value::Null,
-    });
+    if let Some(wanted) = &patch.assignee {
+        let now = match &task.assignee {
+            Some(a) => Some(AssigneeIn::Address(a.clone())),
+            None => task.assignee_label.clone().map(AssigneeIn::Legacy),
+        };
+        if base_assignee(base) != now && wanted.as_ref() != now.as_ref() {
+            return Err(conflict("assignee"));
+        }
+    }
     let candidates = [
         ("title", patch.title.as_ref().map(|v| json!(v))),
         ("column", patch.column.as_ref().map(|v| json!(v))),
@@ -158,22 +153,22 @@ pub(super) fn merge_patch(task: &TaskRow, patch: &mut TaskPatch) -> MiniResult<(
         ("milestoneId", patch.milestone_id.as_ref().map(|v| json!(v))),
         ("labels", patch.labels.as_ref().map(|v| json!(v))),
         ("risk", patch.risk.as_ref().map(|v| json!(v))),
-        ("assignee", assignee),
     ];
     for (key, wanted) in candidates {
         if let Some(wanted) = wanted {
-            let mut previous = base[key].clone();
-            if key == "assignee" {
-                if let Some(obj) = previous.as_object_mut() {
-                    if obj["kind"] == "user" {
-                        obj.remove("name");
-                    }
-                }
-            }
-            if previous != current[key] && wanted != current[key] {
+            if base[key] != current[key] && wanted != current[key] {
                 return Err(conflict(key));
             }
         }
     }
     Ok(())
+}
+
+/// Who the task was assigned to as the client last saw it: the `assignee` address (or, with none, the `assigneeLabel` of a
+/// free-text agent), or the `{kind, id|name}` object older clients still hold.
+fn base_assignee(base: &Value) -> Option<AssigneeIn> {
+    match &base["assignee"] {
+        Value::Null => base["assigneeLabel"].as_str().map(|l| AssigneeIn::Legacy(l.to_string())),
+        other => serde_json::from_value(other.clone()).ok(),
+    }
 }

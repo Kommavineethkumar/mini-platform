@@ -1,0 +1,174 @@
+// The Agent view's bot work: the Work page (each bot's queue from the portal, with Start, Post and Turn down for what waits
+// for the owner) and Bot Studio's "Can take work" (registering a bot at the portal). The host runs work headless; what the
+// owner starts here runs in this view, where Mini can ask them about each action, through the same steps (core/work-run.ts).
+import type { Mini } from "@mini/sdk";
+import { botAddress, type BotAddress } from "@mini/types";
+import { runTurn } from "../core/loop";
+import type { AgentStore } from "../core/store";
+import type { AgentPlatform, BotMemberInfo, Conversation, RunOptions } from "../core/types";
+import { syncWorkSettings, workChat, workChatId, type AcceptsFrom, type WorkTask } from "../core/work";
+import { declineWaiting, detailKey, heldReport, postHeld, startWaiting, type WorkDetail, type WorkHost, type WorkOutcome } from "../core/work-run";
+import { assignPort, membersOf, registerBot, unregisterBot, workPortal, type PortalCall } from "../platform/work";
+import type { UiState, WorkViewState } from "./uiState";
+
+export interface WorkUiHost {
+  readonly state: UiState;
+  readonly disposed: boolean;
+  mini: Mini;
+  store: AgentStore;
+  platform: AgentPlatform;
+  runOptions(id: string): RunOptions;
+  set(patch: Partial<UiState>): void;
+  reload(id: string): Promise<unknown>;
+  announce(): void;
+}
+
+interface TeamScope { account: string; org: string; owner: string; workspace: string }
+
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const newHostId = () => `vw_${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+
+export class ControllerWork {
+  private loading: Promise<void> | undefined;
+  private offs: (() => void)[] = [];
+
+  constructor(private readonly h: WorkUiHost) {}
+
+  /** The team scope this view is in, or `undefined` in a personal workspace or signed out. */
+  scope(): TeamScope | undefined {
+    try {
+      const s = (this.h.mini as Partial<Mini>).collab?.scope() as { kind?: string; account?: string; orgId?: string; workspaceId?: string; self?: { id?: string } } | undefined;
+      if (!s || s.kind === "personal" || !s.account || !s.orgId || !s.self?.id) return undefined;
+      return { account: s.account, org: s.orgId, owner: s.self.id, workspace: (s.workspaceId ?? "").split("/").pop() ?? "" };
+    } catch {
+      return undefined;
+    }
+  }
+
+  private call(sc: TeamScope): PortalCall {
+    return (method, path, body) => this.h.mini.portal.request(sc.account, method, path, body);
+  }
+
+  /** This view's name on a claim it takes (the owner pressed Start here). */
+  private async hostId(): Promise<string> {
+    const kv = this.h.platform.store;
+    const id = await kv.get<string>("work:host");
+    if (typeof id === "string" && id) return id;
+    const made = newHostId();
+    await kv.set("work:host", made);
+    return made;
+  }
+
+  private workHost(sc: TeamScope): WorkHost {
+    const { h } = this;
+    const call = this.call(sc);
+    const platform: AgentPlatform = { ...h.platform, work: assignPort(call, sc.org) };
+    return {
+      portal: workPortal(call, sc.org),
+      kv: h.platform.store,
+      owner: sc.owner,
+      bot: (id) => h.store.getConversation(id).catch(() => undefined),
+      run: async (bot, prompt, trigger, signal) => {
+        const id = workChatId(bot.id, trigger.taskId);
+        if (await h.store.getConversation(id).catch(() => undefined)) await h.store.withBotLock(id, () => h.store.modifyConversation(id, (c) => syncWorkSettings(bot, c)), true);
+        else await h.store.saveConversation(workChat(bot, trigger.taskId, Date.now()));
+        // Nothing of the owner's open chat (pins, plan, worktree) or memory goes with it; the rules are the work chat's copy.
+        const { pinnedContext: _pins, activePlan: _plan, worktree: _tree, permissionRules: _rules, ...base } = h.runOptions(bot.id);
+        const options: RunOptions = { ...base, interactionMode: "act", memory: false, rememberTasks: false, triggerSource: `task:${trigger.taskId}`, work: trigger, ...(trigger.depth ? { handoffDepth: trigger.depth } : {}) };
+        // stopped when another device took the task back (the run renews its claim while it waits on the owner's answers)
+        const r = await runTurn(platform, { text: prompt, conversationId: id, mustExist: true, options, signal });
+        if (h.state.conv?.id === id && !h.disposed) await h.reload(id).catch(() => undefined);
+        h.announce();
+        return { runId: r.run.id, status: r.run.status, text: r.text, ...(r.run.error ? { error: r.run.error } : {}) };
+      },
+    };
+  }
+
+  start() {
+    const on = (type: string) => {
+      try { this.offs.push(this.h.mini.on(type, (() => { if (this.h.state.work) void this.load(); }) as never)); } catch { /* outside Mini */ }
+    };
+    on("portal.invalidate");
+    on("portal.resync");
+  }
+
+  stop() {
+    for (const off of this.offs.splice(0)) { try { off(); } catch { /* gone */ } }
+  }
+
+  /** The Work page: the owner's bots' queue, by bot. One load at a time. */
+  load(): Promise<void> {
+    if (this.loading) return this.loading;
+    this.loading = this.loadOnce().finally(() => { this.loading = undefined; });
+    return this.loading;
+  }
+
+  private async loadOnce() {
+    const { h } = this;
+    const sc = this.scope();
+    const bots = h.state.convs.filter((c) => c.bot);
+    if (!sc) {
+      h.set({ work: { loading: false, team: false, bots: bots.map((b) => ({ id: b.id, title: b.title, tasks: [] })) } });
+      return;
+    }
+    h.set({ work: { ...(h.state.work ?? { bots: [] }), loading: true, team: true } as WorkViewState });
+    try {
+      const [queue, members] = await Promise.all([workPortal(this.call(sc), sc.org).queue(), this.members(sc).catch(() => [] as BotMemberInfo[])]);
+      const held: Record<string, string> = {};
+      const details: Record<string, string> = {};
+      for (const t of queue) {
+        // a copy of a report another device turned down, or another run replaced, is dropped here
+        const report = await heldReport(h.platform.store, t);
+        if (report) held[t.id] = report.text;
+        if (t.work?.state === "failed") {
+          const d = await h.platform.store.get<WorkDetail>(detailKey(t.id)).catch(() => undefined);
+          if (d && typeof d.detail === "string" && d.code === t.work.errorCode) details[t.id] = d.detail;
+        }
+      }
+      const rows = bots.map((b) => {
+        const address = botAddress(sc.owner, b.id);
+        const tasks = queue.filter((t) => t.assignee === address);
+        const member = members.find((m) => m.address === address);
+        return { id: b.id, title: b.title, ...(address ? { address } : {}), registered: !!member, ...(member ? { acceptsFrom: member.acceptsFrom } : {}), tasks, held: Object.fromEntries(tasks.filter((t) => held[t.id] !== undefined).map((t) => [t.id, held[t.id]!])), details: Object.fromEntries(tasks.filter((t) => details[t.id]).map((t) => [t.id, details[t.id]!])) };
+      });
+      if (!h.disposed) h.set({ work: { loading: false, team: true, bots: rows } });
+    } catch (e) {
+      if (!h.disposed) h.set({ work: { loading: false, team: true, bots: h.state.work?.bots ?? [], error: errText(e) } });
+    }
+  }
+
+  private members(sc: TeamScope): Promise<BotMemberInfo[]> {
+    return this.call(sc)("GET", `orgs/${encodeURIComponent(sc.org)}/bots/members`).then(membersOf);
+  }
+
+  /** Start, post or turn down one task that waits for the owner, then show the queue again. `text`: the report to post, as shown. */
+  async act(op: "start" | "post" | "decline" | "retry", task: Pick<WorkTask, "id">, text?: string): Promise<WorkOutcome | { outcome: "retried" }> {
+    const sc = this.scope();
+    if (!sc) throw new Error("Bot work needs a team workspace.");
+    const host = await this.hostId();
+    const wh = this.workHost(sc);
+    try {
+      if (op === "retry") {
+        await wh.portal.move(task.id, { from: "failed", to: "queued", host });
+        return { outcome: "retried" };
+      }
+      if (op === "post" && typeof text !== "string") throw new Error("Post the report as it is shown.");
+      return op === "start" ? await startWaiting(wh, task.id, host) : op === "post" ? await postHeld(wh, task.id, host, text!) : await declineWaiting(wh, task.id, host);
+    } finally {
+      void this.load();
+    }
+  }
+
+  /**
+   * Bot Studio's "Can take work": register the bot (its name, role, whose work it starts on, the workspace that holds it), or
+   * take it off the register. Saved on the bot as well, so the toggle shows what was asked for.
+   */
+  async setTakesWork(bot: Conversation, on: boolean, acceptsFrom: AcceptsFrom): Promise<void> {
+    const sc = this.scope();
+    if (!sc) throw new Error("Bots take team work only in a team workspace.");
+    const address = botAddress(sc.owner, bot.id) as BotAddress | null;
+    if (!address) throw new Error("This bot has no address here.");
+    if (on) await registerBot(this.call(sc), sc.org, { address, name: bot.title.slice(0, 80), ...(bot.botRole ? { role: bot.botRole.slice(0, 120) } : {}), acceptsFrom, ...(sc.workspace ? { workspaceId: sc.workspace } : {}) });
+    else await unregisterBot(this.call(sc), sc.org, address);
+  }
+}

@@ -5,6 +5,7 @@ import { Note, Page, run, useBusy, PageHead } from "../kitx";
 import { can } from "../perms";
 import { useSession } from "../session";
 import { AccessSettings } from "./AccessSettings";
+import { FederationSettings } from "./FederationSettings";
 import { bare, fmtDate, logoProblem } from "../util";
 import { SsoSection, WebhooksSection } from "./Governance";
 
@@ -57,6 +58,7 @@ export function Organisation() {
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 26, maxWidth: 760, borderTop: "1px solid var(--hair)", paddingTop: 20 }}>
         <AccessSettings />
+        <FederationSettings />
         <SsoSection editable={editable} />
         <WebhooksSection editable={editable} />
       </div>

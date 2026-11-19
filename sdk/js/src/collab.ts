@@ -16,6 +16,7 @@ import type {
 import { COLLAB_LIMITS, COLLAB_ROLES, COLLAB_ROOM_NAME, capabilitiesFor, collabScopeKey, narrowCapabilities, parseCollabScope, personalCollabScope } from "@mini/types";
 import { makeKv, type CapCaller, type Kv } from "./caps";
 import { CollabClosedError, CollabConflictError, CollabError, CollabPermissionError, MiniApiError } from "./errors";
+import { isRetryable } from "./messages";
 import { isRecord, type Envelope, type InitInfo } from "./protocol";
 
 // ------------------------------------------------------------------ public types
@@ -97,7 +98,8 @@ export interface CollabRoom<T, A> {
   adopt(entries: { id: string; value: T }[]): Promise<void>;
 
   presence(): CollabPeer[];
-  setPresence(p: { selection?: string[]; cursor?: CollabCursor | null; editing?: string | null }): void;
+  /** `live` is ephemeral (an in-flight drag): it rides the heartbeat, is never stored, and `null` clears it. */
+  setPresence(p: { selection?: string[]; cursor?: CollabCursor | null; editing?: string | null; live?: Record<string, unknown> | null }): void;
 
   subscribe<K extends keyof CollabEvents<T, A>>(type: K, cb: (e: CollabEvents<T, A>[K]) => void): () => void;
   close(): void;
@@ -329,7 +331,18 @@ export function personalDriver(host: RelayHost, ctx: CollabDriverContext): Colla
 const OFFLINE_STATUS = new Set([404, 502, 503, 504]);
 /** The portal cannot be reached, or its collab routes are not there yet: work from the cache and queue. */
 const isOffline = (e: unknown): boolean => !(e instanceof MiniApiError) || e.code === "network_error" || e.code === "timeout" || e.code === "not_ready" || OFFLINE_STATUS.has(e.status);
-const bareId = (x: unknown): string => { const s = String(x ?? ""); return s.slice(s.lastIndexOf(":") + 1); };
+/**
+ * Asked after `isOffline`: the portal cannot take the ops now (signed out, a timeout, its rate limit, a server error), so
+ * they wait and go again. Only a refusal of the ops themselves (400, 403, 409, 413, 422, ...) drops them.
+ */
+const isTransient = (e: unknown): boolean => isRetryable(e) || (e instanceof MiniApiError && e.status >= 500);
+/** How long to wait before sending again after a transient refusal: what the answer asked for, else 0.5 s doubling, at most 60 s. */
+const retryDelayMs = (e: unknown, attempt: number): number => {
+  const asked = e instanceof MiniApiError ? e.retryAfterMs : undefined;
+  return Math.min(60_000, Math.max(250, asked ?? 500 * 2 ** attempt));
+};
+// Team workspace ids arrive both bare and qualified (`<account>/<ws>` from the host, `<org>:<ws>` elsewhere).
+const bareId = (x: unknown): string => { const s = String(x ?? ""); return s.slice(Math.max(s.lastIndexOf(":"), s.lastIndexOf("/")) + 1); };
 const sameId = (a: unknown, b: unknown): boolean => a !== undefined && b !== undefined && (a === b || bareId(a) === bareId(b));
 const opKey = (op: WireOp): string => (op.op === "arr" ? `a:${op.key}` : `e:${op.id}`);
 
@@ -373,7 +386,9 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
     if (isRecord(meta) && num(meta.head)) cacheHead = meta.head;
     return (queue ??= Array.isArray(q) ? q.filter(validOp) : []);
   };
-  const saveQueue = () => { void host.kv.set(`${prefix}/q`, queue ?? [], ctx.workspace).catch(() => {}); };
+  // Chained so saves land in call order; each writes the queue as it stands when it runs.
+  let saving: Promise<unknown> = Promise.resolve();
+  const saveQueue = () => { saving = saving.then(() => host.kv.set(`${prefix}/q`, [...(queue ?? [])], ctx.workspace)).catch(() => {}); };
   /** Best-effort cache write of numbered ops. */
   const cache = (ops: WireOp[]) => {
     const scratch = emptyDoc(room);
@@ -394,22 +409,21 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
     if (timer || closed || !visible || online) return;
     timer = setTimeout(() => { timer = null; void sync(); }, Math.min(60_000, 5_000 * 2 ** retries++));
   };
-  const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+  /** Set while the queue waits out a transient refusal (`isTransient`); nothing is sent before it fires. */
+  let flushTimer: ReturnType<typeof setTimeout> | null = null;
+  let refusals = 0;
+  const flushLater = (e: unknown) => {
+    if (flushTimer || closed) return;
+    flushTimer = setTimeout(() => { flushTimer = null; void sync(); }, retryDelayMs(e, refusals++));
+  };
 
   async function post(ops: WireOp[]): Promise<CollabSendResult> {
     const body = { session, ops: ops.map((o) => (o.op === "arr" ? { op: o.op, key: o.key, value: o.value } : o.op === "set" ? { op: o.op, id: o.id, value: o.value, ...("base" in o ? { base: o.base } : {}), ...(o.ifSeq !== undefined ? { ifSeq: o.ifSeq } : {}) } : { op: o.op, id: o.id, ...(o.ifSeq !== undefined ? { ifSeq: o.ifSeq } : {}) })) };
-    for (let n = 0; ; n++) {
-      try {
-        const r = await request<Record<string, unknown>>("POST", `${base}/ops${qs()}`, body);
-        const applied = (Array.isArray(r?.applied) ? r.applied : []).filter((a): a is { i: number; seq: number; value?: unknown } => isRecord(a) && num(a.i) && num(a.seq));
-        const rejected = (Array.isArray(r?.rejected) ? r.rejected : []).filter((a): a is { i: number; code: string; current?: unknown } => isRecord(a) && num(a.i)).map((a) => ({ ...a, code: String(a.code ?? "invalid") }));
-        return { head: num(r?.head) ? r.head : head, applied, rejected };
-      } catch (e) {
-        // 429: the portal's rate limit. Back off and try again a few times.
-        if (e instanceof MiniApiError && e.status === 429 && n < 3) { await sleep(250 * 2 ** n); continue; }
-        throw e;
-      }
-    }
+    const r = await request<Record<string, unknown>>("POST", `${base}/ops${qs()}`, body);
+    refusals = 0;
+    const applied = (Array.isArray(r?.applied) ? r.applied : []).filter((a): a is { i: number; seq: number; value?: unknown } => isRecord(a) && num(a.i) && num(a.seq));
+    const rejected = (Array.isArray(r?.rejected) ? r.rejected : []).filter((a): a is { i: number; code: string; current?: unknown } => isRecord(a) && num(a.i)).map((a) => ({ ...a, code: String(a.code ?? "invalid") }));
+    return { head: num(r?.head) ? r.head : head, applied, rejected };
   }
   /** After the portal numbered our ops: cache them and echo to this app's other windows ahead of the feed. */
   function accepted(ops: WireOp[], r: CollabSendResult) {
@@ -423,6 +437,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
 
   /** Flush the queue in order, then, when we were offline, check the portal answers and ask the room to reload. */
   function sync(): Promise<void> {
+    if (flushTimer) return Promise.resolve();
     return (syncing ??= (async () => {
       try {
         const q = await prepare();
@@ -431,6 +446,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
           let res: CollabSendResult;
           try { res = await post(part); } catch (e) {
             if (isOffline(e)) throw e;
+            if (isTransient(e)) { flushLater(e); return; }
             // The portal refused the whole request (403, 413, …): these ops will never go through.
             const code = e instanceof MiniApiError && e.status === 403 ? "forbidden" : e instanceof MiniApiError && e.status === 413 ? "too_large" : "invalid";
             res = { head, applied: [], rejected: part.map((_, i) => ({ i, code })) };
@@ -472,6 +488,9 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
     if (name !== room) return null;
     const app = slash > 0 ? target.slice(0, slash) : typeof e.appId === "string" ? e.appId : "";
     if (app && ctx.appId && app !== ctx.appId) return null;
+    // Workspace ids are compared bare (the host sends them so), so two accounts' workspaces of one name only differ here.
+    const account = typeof e.account === "string" ? e.account : typeof d.account === "string" ? d.account : undefined;
+    if (account !== undefined && scope.account && account !== scope.account) return null;
     const key = e.scopeKey ?? d.scopeKey;
     if (key !== undefined) return key === scope.key ? d : null;
     const s = isRecord(e.scope) ? e.scope : null;
@@ -547,9 +566,13 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       const q = await prepare();
       if (online && !q.length) {
         try { const r = await post(ops); accepted(ops, r); return r; }
-        catch (e) { if (!isOffline(e)) throw e; goOffline(); }
+        catch (e) {
+          if (isOffline(e)) goOffline();
+          else if (isTransient(e)) flushLater(e);
+          else throw e;
+        }
       }
-      // Offline (or a flush is under way): keep order. A later write to the same key replaces the earlier queued one.
+      // Offline, refused for now, or a flush under way: keep order. A later write to the same key replaces the earlier queued one.
       for (const op of ops) {
         const k = opKey(op);
         const at = q.findIndex((o) => opKey(o) === k);
@@ -565,7 +588,11 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       if (online) void request("POST", `${base}/presence${qs()}`, p).catch(() => {});
     },
     listen(cb) { listeners.add(cb); return () => { listeners.delete(cb); }; },
-    reconnect() { if (timer) { clearTimeout(timer); timer = null; } return closed ? Promise.resolve() : sync(); },
+    reconnect() {
+      if (timer) { clearTimeout(timer); timer = null; }
+      if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
+      return closed ? Promise.resolve() : sync();
+    },
     setVisible(v) {
       visible = v;
       if (!v && timer) { clearTimeout(timer); timer = null; }
@@ -576,6 +603,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       host.post?.("collab.local", { room, scopeKey: scope.key, payload: { k: "bye", session } satisfies WireLocal });
       closed = true;
       if (timer) { clearTimeout(timer); timer = null; }
+      if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
       offs.forEach((o) => o());
       listeners.clear();
     },
@@ -643,6 +671,11 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
   let closed = false;
   /** Optimistic local writes not yet numbered, by key ("e:<id>" / "a:<key>"). Shown over `doc` until settled. */
   const pending = new Map<string, WireOp>();
+  /** Batched sets the portal is to merge against `base`, with the `acks` count when each was prepared. */
+  const merging = new WeakMap<WireOp, number>();
+  /** Per entry key, my last write the portal applied, as I sent it (not as merged), numbered by `acks`. */
+  const acked = new Map<string, { value: unknown; n: number }>();
+  let acks = 0;
   const overlayE = new Map<string, T>(), overlayA = new Map<string, A>();
   const overlayPrefix = `collab/v1/o/${scope.key}/${name}`;
   const subs = new Map<string, Set<(e: any) => void>>();
@@ -720,7 +753,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
   const peers = new Map<string, CollabPeer>();
   const seenAt = new Map<string, number>();
   const peerTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  let mine: { selection?: string[]; cursor?: CollabCursor; editing?: string } = {};
+  let mine: { selection?: string[]; cursor?: CollabCursor; editing?: string; live?: Record<string, unknown> } = {};
   let visible = true;
   let beat: ReturnType<typeof setInterval> | null = null;
   let presenceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -729,7 +762,15 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
   const sendPresence = () => {
     if (!canBeat()) return;
     lastPresence = Date.now();
-    driver.presence!({ session, id: scope.self!.id, name: scope.self!.name, role: scope.role, ...mine, at: Date.now() });
+    let beat: WirePresence = { session, id: scope.self!.id, name: scope.self!.name, role: scope.role, ...mine, at: Date.now() };
+    // The portal refuses an oversized heartbeat whole, which would hide the cursor too: shed `live`, then the selection's tail.
+    const over = () => byteLength(JSON.stringify(beat)) > COLLAB_LIMITS.presenceBytes;
+    if (beat.live && over()) {
+      const { live: _dropped, ...rest } = beat;
+      beat = rest;
+    }
+    while (beat.selection?.length && over()) beat = { ...beat, selection: beat.selection.slice(0, beat.selection.length >> 1) };
+    driver.presence!(beat);
   };
   const startBeat = () => { if (!canBeat() || beat) return; sendPresence(); beat = setInterval(sendPresence, presenceMs); };
   const stopBeat = () => {
@@ -745,7 +786,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
   function peerSeen(p: WirePresence) {
     if (presenceMs <= 0 || p.session === session) return;
     const isNew = !peers.has(p.session);
-    const peer: CollabPeer = { id: p.id, name: p.name, role: p.role, session: p.session, hue: hueOf(p.id), at: num(p.at) ? p.at : Date.now(), ...(Array.isArray(p.selection) ? { selection: p.selection.map(String) } : {}), ...(isRecord(p.cursor) ? { cursor: p.cursor } : {}), ...(typeof p.editing === "string" ? { editing: p.editing } : {}) };
+    const peer: CollabPeer = { id: p.id, name: p.name, role: p.role, session: p.session, hue: hueOf(p.id), at: num(p.at) ? p.at : Date.now(), ...(Array.isArray(p.selection) ? { selection: p.selection.map(String) } : {}), ...(isRecord(p.cursor) ? { cursor: p.cursor } : {}), ...(typeof p.editing === "string" ? { editing: p.editing } : {}), ...(isRecord(p.live) ? { live: p.live } : {}) };
     peers.set(p.session, peer);
     seenAt.set(p.session, Date.now());
     armPeer(p.session);
@@ -842,9 +883,14 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
       if (seq !== undefined) {
         op.seq = seq;
         const accepted = res.applied.find(a => a.i === i);
+        if (op.op === "set") acked.set(k, { value: op.value, n: ++acks });
         if (op.op === "set" && accepted?.value !== undefined) op.value = accepted.value;
+        // A later edit of this key made while this one was in flight waits in the queue on this one's base: move it on.
+        const next = pending.get(k);
+        if (next && next !== op) rebase(next);
         const won = applyOp(doc, op, me);
-        if (isMine) { pending.delete(k); if (!won) stale.push(k); } // someone's later write already landed: show theirs
+        // Show theirs when someone's later write already landed, and the portal's merge when it merged ours.
+        if (isMine) { pending.delete(k); if (!won || accepted?.value !== undefined) stale.push(k); }
         return;
       }
       const r = rejected.get(i);
@@ -874,6 +920,17 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
     return e;
   }
 
+  /**
+   * Just before a merging set goes out: an earlier write of the same key that the portal applied after this one was
+   * prepared is now part of what the portal holds, and this one was built on it, so it is the base.
+   */
+  function rebase(op: WireOp) {
+    const since = merging.get(op);
+    if (op.op !== "set" || since === undefined) return;
+    const last = acked.get(opKey(op));
+    if (last && last.n > since) op.base = last.value;
+  }
+
   /** Show the ops at once, then send them in order behind any earlier write. */
   function commit(wire: WireOp[]): Promise<(CollabError | null)[]> {
     const now = Date.now();
@@ -886,6 +943,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
         let res: CollabSendResult;
         try {
           if (closed) throw new CollabClosedError(`The room "${name}" was closed before this change was sent.`);
+          for (const op of part) rebase(op);
           res = await driver.send(part);
         } catch (e) {
           // Nothing was stored: take the optimistic values back so the view shows what is really there.
@@ -935,13 +993,23 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
         return { op: "arr", key: op.key, value: JSON.parse(json) };
       }
       if (op.ifSeq !== undefined && !num(op.ifSeq)) throw new CollabError("collab_invalid", "ifSeq must be a number.");
+      if (op.op === "set" && op.base !== undefined && op.ifSeq === undefined) {
+        // The portal merges against `base` only on an ifSeq mismatch. While an earlier edit of this key is unacknowledged,
+        // the caller's base already holds it: start from that edit's base, which `rebase` moves on if the edit lands
+        // first (an offline queue may instead replace it, and then it never lands).
+        const prior = pending.get(`e:${op.id}`);
+        const chained = prior?.op === "set" && prior.base !== undefined ? prior : undefined;
+        const set: WireOp = { op: "set", id: op.id, value: checkValue(op.id, op.value), base: chained ? chained.base : checkValue(op.id, op.base), ifSeq: chained?.ifSeq ?? liveSeq(doc.entries[op.id]) };
+        merging.set(set, acks);
+        return set;
+      }
       if (op.op === "set") return { op: "set", id: op.id, value: checkValue(op.id, op.value), ...(op.base !== undefined ? {base:checkValue(op.id,op.base)} : {}), ...(op.ifSeq !== undefined ? { ifSeq: op.ifSeq } : {}) };
       if (op.op !== "del" || !validId(op.id)) throw new CollabError("collab_invalid", 'Each op is {op: "set" | "del" | "arr", …} with a string id or key.');
       return { op: "del", id: op.id, ...(op.ifSeq !== undefined ? { ifSeq: op.ifSeq } : {}) };
     });
-    // Compare-and-set against what we know: a stale `ifSeq` never leaves this device.
+    // Compare-and-set against what we know: a stale `ifSeq` never leaves this device, unless the portal is to merge it.
     for (const op of wire) {
-      if (op.op === "arr" || op.ifSeq === undefined || op.ifSeq === liveSeq(doc.entries[op.id])) continue;
+      if (op.op === "arr" || op.ifSeq === undefined || merging.has(op) || op.ifSeq === liveSeq(doc.entries[op.id])) continue;
       const theirs = theirsOf(op.id);
       emit("conflict", { id: op.id, mine: (op.op === "set" ? op.value : undefined) as T, theirs });
       throw new CollabConflictError(theirs);
@@ -1094,6 +1162,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
       if (p.selection !== undefined) next.selection = p.selection.map(String);
       if (p.cursor === null) delete next.cursor; else if (p.cursor !== undefined) next.cursor = p.cursor;
       if (p.editing === null) delete next.editing; else if (p.editing !== undefined) next.editing = p.editing;
+      if (p.live === null) delete next.live; else if (isRecord(p.live)) next.live = clone(p.live);
       mine = next;
       if (!canBeat()) return;
       // At most 10 a second: cursors move far faster than anyone needs to see.

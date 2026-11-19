@@ -3,7 +3,7 @@
 // signed-in person, so the portal's permissions apply: guests can read but not change, and so on.
 import { defineWorker } from "@mini/sdk/worker";
 import type { Actor, WorkerCtx } from "@mini/sdk/worker";
-import { findField, inOrganisation, matchesFieldFilter, resolveAssignee, resolveColumn, serverAssignee, slimTask, visibleFields } from "./core";
+import { assignedTo, assigneeUserId, findField, inOrganisation, isBotAssignee, isBotTask, matchesFieldFilter, resolveAssignee, resolveColumn, serverAssignee, slimTask, visibleFields } from "./core";
 import type { Comment, Ctx, FieldDef, Person, SlimTask, Task } from "./core";
 import { NoBoardError, boardApi } from "./portal";
 import { dueSoonWidget, myOpenWidget, notInOrganisation } from "./widgets";
@@ -60,9 +60,9 @@ export function fieldsInput(defs: FieldDef[], input: unknown, people: Person[], 
     if (!def) throw new Error(`This board has no field "${key}". Fields: ${visibleFields(defs).map((d) => d.name).join(", ") || "none (an admin can add some in the board settings)"}.`);
     let v = raw;
     if (def.type === "person" && typeof raw === "string" && raw.trim()) {
-      const who = resolveAssignee(raw, people, meId);
-      if (!who || who.kind !== "user") throw new Error(`${def.name} needs a person on this board, not "${raw}".`);
-      v = who.id;
+      const id = assigneeUserId(resolveAssignee(raw, people, meId));
+      if (!id) throw new Error(`${def.name} needs a person on this board, not "${raw}".`);
+      v = id;
     } else if (def.type === "agent" && typeof raw === "string") {
       v = raw.trim().replace(/^agent:/i, "").trim() || null;
     }
@@ -84,11 +84,25 @@ export function capClient(ctx: Pick<WorkerCtx, "cap" | "context">): PortalClient
   };
 }
 
-/** Which agent is acting, for the "by <agent>" note on tasks and comments. People get no note. */
+/**
+ * Which agent or app is acting, for the "by <agent>" note on tasks and comments. People get no note. A title or notes written
+ * with a note are not the person's own words: a bot of theirs given that task waits for them to start it.
+ */
 export function viaOf(actor: Actor): string | undefined {
-  if (actor.kind === "external") return actor.name || actor.agentId;
+  // the portal takes at most 60 characters, without control characters
+  const fit = (s: string) => [...s.replace(/\p{Cc}/gu, " ").trim()].slice(0, 60).join("").trim() || "An agent";
+  if (actor.kind === "external") return fit(actor.name || actor.agentId || "");
   if (actor.kind === "agent") return "Mini agent";
+  if (actor.kind === "app") return fit(actor.appId || "An app");
   return undefined;
+}
+
+/** Who writes through an action, on a personal board: its owner (`me`) when they invoke it themselves, else the app or agent. */
+export function writerOf(actor: Actor): string {
+  if (actor.kind === "user" || actor.kind === "system") return "me";
+  if (actor.kind === "app") return `app:${actor.appId || "unknown"}`;
+  if (actor.kind === "external") return `external:${(actor.name || actor.agentId || "unknown").slice(0, 80)}`;
+  return "agent";
 }
 
 /** `storage.kv` as the personal board's store. */
@@ -102,7 +116,7 @@ export function workerStore(ctx: Pick<WorkerCtx, "cap">): KvStore {
 /** Outside an organisation (a local workspace) there is no portal: the board is the personal one on this device. */
 export const isPersonal = (ctx: Pick<WorkerCtx, "context">): boolean => !inOrganisation(ctx.context as Ctx);
 
-const need = (ctx: WorkerCtx): BoardApi => (isPersonal(ctx) ? personalApi(workerStore(ctx), ctx.context as Ctx) : boardApi(capClient(ctx), ctx.context as Ctx));
+const need = (ctx: WorkerCtx): BoardApi => (isPersonal(ctx) ? personalApi(workerStore(ctx), ctx.context as Ctx, Date.now, writerOf(ctx.actor)) : boardApi(capClient(ctx), ctx.context as Ctx));
 
 /** The caller's own portal user id, fetched only when the assignee says "me". */
 async function meFor(ctx: WorkerCtx, assignee: unknown): Promise<string> {
@@ -166,7 +180,7 @@ export default defineWorker<Actions>({
     if (raw && direct === undefined) {
       // a person's name or email: find who that is on this board, then ask the portal for their tasks
       const who = resolveAssignee(raw, data.people, "");
-      if (who?.kind === "user") data = await api.board({ ...filter, assignee: `user:${who.id}` });
+      if (typeof who === "string" && assigneeUserId(who)) data = await api.board({ ...filter, assignee: who });
     }
     const col = resolveColumn(data.board.columns, input?.column);
     const limit = Math.max(1, Math.min(Number(input?.limit) || 200, 500));
@@ -205,10 +219,10 @@ export default defineWorker<Actions>({
       via: viaOf(ctx.actor),
     });
     ctx.log("created task", task.id);
-    if (ctx.actor.kind === "user" && task.assignee?.kind === "agent") {
+    if (ctx.actor.kind === "user" && isBotTask(task)) {
       void Promise.resolve().then(() => ctx.invoke("recipes.trigger.event.v1", {
         event: "teamboard.task.assigned",
-        payload: { taskId: task.id, title: task.title, assignee: `agent:${task.assignee!.name}` },
+        payload: { taskId: task.id, title: task.title, assignee: assignedTo(task) },
       })).catch(() => {});
     }
     const after = data ?? (await api.board());
@@ -232,12 +246,13 @@ export default defineWorker<Actions>({
       fields,
     };
     if (Object.values(patch).every((v) => v === undefined)) throw new Error("Nothing to change: pass title, notes, column, assignee, due, labels or fields.");
-    const task = await api.updateTask(id, patch);
+    const via = viaOf(ctx.actor);
+    const task = await api.updateTask(id, { ...patch, ...(via ? { via } : {}) });
     ctx.log("updated task", id);
-    if (ctx.actor.kind === "user" && patch.assignee?.kind === "agent" && task.assignee?.kind === "agent") {
+    if (ctx.actor.kind === "user" && isBotAssignee(patch.assignee) && isBotTask(task)) {
       void Promise.resolve().then(() => ctx.invoke("recipes.trigger.event.v1", {
         event: "teamboard.task.assigned",
-        payload: { taskId: task.id, title: task.title, assignee: `agent:${task.assignee!.name}` },
+        payload: { taskId: task.id, title: task.title, assignee: assignedTo(task) },
       })).catch(() => {});
     }
     return { task: slimTask(task, data.board.columns, 600, data.board.fields ?? [], data.people) };

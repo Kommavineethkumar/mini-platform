@@ -1,0 +1,130 @@
+{
+  "//": "Address wire forms (docs/design/company-and-federation.md § Foundation). Read by crates/mini-portal/src/model.rs and sdk/js/test/address.test.ts so the two parsers cannot drift.",
+  "valid": [
+    {
+      "address": "user:usr_1",
+      "kind": "user",
+      "owner": "usr_1",
+      "host": null
+    },
+    {
+      "address": "user:A-b_c.9",
+      "kind": "user",
+      "owner": "A-b_c.9",
+      "host": null
+    },
+    {
+      "address": "user:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "kind": "user",
+      "owner": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "host": null
+    },
+    {
+      "address": "bot:usr_1/triage",
+      "kind": "bot",
+      "owner": "usr_1",
+      "bot": "triage",
+      "host": null
+    },
+    {
+      "address": "bot:usr_3/b.2",
+      "kind": "bot",
+      "owner": "usr_3",
+      "bot": "b.2",
+      "host": null
+    },
+    {
+      "address": "user:usr_1@portal.acme.test",
+      "kind": "user",
+      "owner": "usr_1@portal.acme.test",
+      "host": "portal.acme.test"
+    },
+    {
+      "address": "bot:usr_1/triage@mini.example.com:8443",
+      "kind": "bot",
+      "owner": "usr_1@mini.example.com:8443",
+      "bot": "triage",
+      "host": "mini.example.com:8443"
+    },
+    {
+      "address": "user:u@localhost",
+      "kind": "user",
+      "owner": "u@localhost",
+      "host": "localhost"
+    },
+    {
+      "address": "user:u@127.0.0.1:9000",
+      "kind": "user",
+      "owner": "u@127.0.0.1:9000",
+      "host": "127.0.0.1:9000"
+    },
+    {
+      "address": "user:u@a-b.c-d.e:65535",
+      "kind": "user",
+      "owner": "u@a-b.c-d.e:65535",
+      "host": "a-b.c-d.e:65535"
+    },
+    {
+      "address": "user:u@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.test",
+      "kind": "user",
+      "owner": "u@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.test",
+      "host": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.test"
+    },
+    {
+      "address": "user:u@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "kind": "user",
+      "owner": "u@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "host": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  ],
+  "invalid": [
+    "",
+    "system:federation",
+    "system:federation@other.test",
+    "usr_1",
+    "user:",
+    "user",
+    "bot:",
+    "bot:usr_1",
+    "bot:/b",
+    "bot:usr_1/",
+    "bot:a/b/c",
+    "user:a/b",
+    "user:a b",
+    "user:a\n",
+    " user:a",
+    "USER:a",
+    "Bot:a/b",
+    "team:x",
+    "agent:Release bot",
+    "user:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "bot:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/b",
+    "bot:a/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "user:a@",
+    "user:@host",
+    "user:a@b@c",
+    "user:a@Example.com",
+    "user:a@HOST",
+    "user:a@host.",
+    "user:a@.host",
+    "user:a@ho..st",
+    "user:a@-host",
+    "user:a@host-",
+    "user:a@ho_st",
+    "user:a@ho st",
+    "user:a@host:",
+    "user:a@:80",
+    "user:a@host:0",
+    "user:a@host:080",
+    "user:a@host:65536",
+    "user:a@host:99999999999",
+    "user:a@host:8a",
+    "user:a@host:80:80",
+    "user:a@[::1]",
+    "user:a@host/x",
+    "bot:a@h/b",
+    "bot:a/b@",
+    "user:a@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.test",
+    "user:a@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  ]
+}

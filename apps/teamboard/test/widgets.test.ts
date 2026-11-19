@@ -9,7 +9,7 @@ import { ME, PRIYA, columns, fakePortal } from "./fake-portal";
 
 const NOW = Date.UTC(2026, 10, 7, 12); // 2026-11-07
 const task = (id: string, column: string, due: string | null, who = ME, order = 0): Task => ({
-  id, boardId: "brd_x", workspaceId: "ws_1", projectId: "prj_1", title: `Task ${id}`, notes: "", column, order, assignee: { kind: "user", id: who.id, name: who.name },
+  id, boardId: "brd_x", workspaceId: "ws_1", projectId: "prj_1", title: `Task ${id}`, notes: "", column, order, assignee: `user:${who.id}`, assigneeLabel: who.name,
   due, labels: [], fields: {}, createdBy: { id: ME.id, name: ME.name }, via: null, createdAt: 1, updatedAt: 1, commentCount: 0,
 });
 const board = (tasks: Task[]): BoardData => ({

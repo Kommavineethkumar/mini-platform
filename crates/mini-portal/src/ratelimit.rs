@@ -1,5 +1,9 @@
 //! Token-bucket rate limiting for the unauthenticated endpoints (S6d): `/auth/login`, `/auth/register`
-//! and `/invites/{token}/preview`, plus a per-account failure budget for logins.
+//! and `/invites/{token}/preview`, plus a per-account failure budget for logins. The federation inbox is limited per
+//! client address before a request's signature is checked (and its key fetches per registrable domain); once the
+//! signature checked out, all portals together, per remote portal's registrable domain and per remote sender (a portal's
+//! other orgs, through the loopback, count as `local/<org id>`); and as it is stored, per receiving org, per recipient
+//! and per new conversation an org gets from one portal.
 //!
 //! A bucket holds up to `burst` tokens and gets one back every `refill_every`. A request takes one; with
 //! none left it is refused with `429 rate_limited`, a `Retry-After` header (whole seconds, at least 1) and
@@ -34,6 +38,22 @@ pub enum Class {
     Login,
     Register,
     InvitePreview,
+    /// `POST /fed/v1/inbox`, per client address, before the signature is checked.
+    FedInbox,
+    /// Deliveries from one portal (`local/<org>` for an org of this one), after the signature checked out.
+    FedPortal,
+    /// Deliveries from one remote sender address.
+    FedSender,
+    /// Key fetches for unverified inbox requests, per registrable domain of the portal they name.
+    FedFetch,
+    /// Every verified delivery from another portal, together.
+    FedGlobal,
+    /// Deliveries into one org.
+    FedOrg,
+    /// Deliveries to one person or bot here.
+    FedRecipient,
+    /// Conversations one portal (or org here) opens in one org.
+    FedNewConversation,
 }
 
 impl Class {
@@ -42,6 +62,14 @@ impl Class {
             Class::Login => "login",
             Class::Register => "register",
             Class::InvitePreview => "invite-preview",
+            Class::FedInbox => "fed-inbox",
+            Class::FedPortal => "fed-portal",
+            Class::FedSender => "fed-sender",
+            Class::FedFetch => "fed-fetch",
+            Class::FedGlobal => "fed-global",
+            Class::FedOrg => "fed-org",
+            Class::FedRecipient => "fed-recipient",
+            Class::FedNewConversation => "fed-new-conversation",
         }
     }
 }
@@ -55,6 +83,14 @@ pub struct RateLimits {
     pub invite_preview: Bucket,
     /// Failed logins per account (email), whatever the address: credential stuffing from many addresses.
     pub login_failures: Bucket,
+    pub fed_inbox: Bucket,
+    pub fed_portal: Bucket,
+    pub fed_sender: Bucket,
+    pub fed_fetch: Bucket,
+    pub fed_global: Bucket,
+    pub fed_org: Bucket,
+    pub fed_recipient: Bucket,
+    pub fed_new_conversation: Bucket,
     /// Trust the last `X-Forwarded-For` entry as the client address (only behind your own reverse proxy).
     pub trust_proxy: bool,
 }
@@ -67,6 +103,14 @@ impl Default for RateLimits {
             register: Bucket::new(20, Duration::from_secs(3)),
             invite_preview: Bucket::new(30, Duration::from_secs(2)),
             login_failures: Bucket::new(8, Duration::from_secs(60)),
+            fed_inbox: Bucket::new(600, Duration::from_millis(100)),
+            fed_portal: Bucket::new(300, Duration::from_millis(200)),
+            fed_sender: Bucket::new(30, Duration::from_secs(2)),
+            fed_fetch: Bucket::new(10, Duration::from_secs(6)),
+            fed_global: Bucket::new(2000, Duration::from_millis(10)),
+            fed_org: Bucket::new(600, Duration::from_millis(100)),
+            fed_recipient: Bucket::new(60, Duration::from_secs(1)),
+            fed_new_conversation: Bucket::new(30, Duration::from_secs(20)),
             trust_proxy: false,
         }
     }
@@ -92,6 +136,14 @@ impl RateLimits {
             Class::Login => self.login,
             Class::Register => self.register,
             Class::InvitePreview => self.invite_preview,
+            Class::FedInbox => self.fed_inbox,
+            Class::FedPortal => self.fed_portal,
+            Class::FedSender => self.fed_sender,
+            Class::FedFetch => self.fed_fetch,
+            Class::FedGlobal => self.fed_global,
+            Class::FedOrg => self.fed_org,
+            Class::FedRecipient => self.fed_recipient,
+            Class::FedNewConversation => self.fed_new_conversation,
         }
     }
 }
@@ -120,12 +172,17 @@ impl IntoResponse for Limited {
 struct State {
     tokens: f64,
     at: Instant,
+    /// When it is full again, so carries no information and can go.
+    full_at: Instant,
 }
 
 struct Inner {
     limits: RateLimits,
     buckets: HashMap<String, State>,
     sweep_at: Instant,
+    /// The soonest the map is swept again for room when it is full.
+    room_at: Instant,
+    max_keys: usize,
 }
 
 pub struct RateLimiter {
@@ -133,7 +190,8 @@ pub struct RateLimiter {
 }
 
 const SWEEP_EVERY: Duration = Duration::from_secs(60);
-const IDLE_FORGET: Duration = Duration::from_secs(3600);
+/// A full map is swept for room at most this often; meanwhile new clients share their class's overflow bucket.
+const ROOM_EVERY: Duration = Duration::from_secs(1);
 const MAX_KEYS: usize = 50_000;
 
 impl Default for RateLimiter {
@@ -144,7 +202,12 @@ impl Default for RateLimiter {
 
 impl RateLimiter {
     pub fn new(limits: RateLimits) -> Self {
-        Self { inner: Mutex::new(Inner { limits, buckets: HashMap::new(), sweep_at: Instant::now() + SWEEP_EVERY }) }
+        Self::with_max_keys(limits, MAX_KEYS)
+    }
+
+    fn with_max_keys(limits: RateLimits, max_keys: usize) -> Self {
+        let now = Instant::now();
+        Self { inner: Mutex::new(Inner { limits, buckets: HashMap::new(), sweep_at: now + SWEEP_EVERY, room_at: now, max_keys }) }
     }
 
     pub fn limits(&self) -> RateLimits {
@@ -169,7 +232,7 @@ impl RateLimiter {
             return Ok(());
         }
         let b = g.limits.bucket(class);
-        take(&mut g, format!("{}|{client}", class.name()), b, true)
+        take(&mut g, class.name(), client, b, true)
     }
 
     /// Is the account still allowed another login attempt? Does not use up a token.
@@ -179,7 +242,7 @@ impl RateLimiter {
             return Ok(());
         }
         let b = g.limits.login_failures;
-        take(&mut g, format!("login-failure|{account}"), b, false)
+        take(&mut g, "login-failure", account, b, false)
     }
 
     /// A login for `account` failed.
@@ -187,7 +250,7 @@ impl RateLimiter {
         let mut g = self.lock();
         if g.limits.enabled {
             let b = g.limits.login_failures;
-            let _ = take(&mut g, format!("login-failure|{account}"), b, true);
+            let _ = take(&mut g, "login-failure", account, b, true);
         }
     }
 
@@ -197,23 +260,35 @@ impl RateLimiter {
     }
 }
 
-/// Refills the bucket and (when `consume`) takes a token.
-fn take(g: &mut Inner, key: String, b: Bucket, consume: bool) -> Result<(), Limited> {
+/// Refills the bucket of `(class, client)` and (when `consume`) takes a token. The map stays within `max_keys` clients
+/// (and one overflow bucket per class) whatever clients are named, and is swept at most once a minute, or once a second
+/// while it is full, so no request pays for a scan of it.
+fn take(g: &mut Inner, class: &str, client: &str, b: Bucket, consume: bool) -> Result<(), Limited> {
     let now = Instant::now();
-    if now >= g.sweep_at || g.buckets.len() > MAX_KEYS {
-        // A bucket idle for an hour is full again and carries no information.
-        g.buckets.retain(|_, s| now.duration_since(s.at) < IDLE_FORGET);
+    if now >= g.sweep_at {
+        g.buckets.retain(|_, s| s.full_at > now);
         g.sweep_at = now + SWEEP_EVERY;
+    }
+    let mut key = format!("{class}|{client}");
+    if g.buckets.len() >= g.max_keys && !g.buckets.contains_key(&key) {
+        if now >= g.room_at {
+            g.buckets.retain(|_, s| s.full_at > now);
+            g.room_at = now + ROOM_EVERY;
+        }
+        if g.buckets.len() >= g.max_keys {
+            key = format!("{class}|*");
+        }
     }
     let burst = b.burst.max(1) as f64;
     let refill = b.refill_every.as_secs_f64().max(0.001);
-    let st = g.buckets.entry(key).or_insert(State { tokens: burst, at: now });
+    let st = g.buckets.entry(key).or_insert(State { tokens: burst, at: now, full_at: now });
     st.tokens = (st.tokens + now.duration_since(st.at).as_secs_f64() / refill).min(burst);
     st.at = now;
     if st.tokens >= 1.0 {
         if consume {
             st.tokens -= 1.0;
         }
+        st.full_at = now + Duration::from_secs_f64((burst - st.tokens) * refill);
         Ok(())
     } else {
         let wait = ((1.0 - st.tokens) * refill).ceil().max(1.0) as u64;
@@ -256,6 +331,26 @@ mod tests {
         assert!(rl.login_allowed("b@x.test").is_ok());
         rl.login_succeeded("a@x.test");
         assert!(rl.login_allowed("a@x.test").is_ok());
+    }
+
+    /// Review finding 5: clients a caller names at will (remote senders, claimed portals) cannot grow the map without
+    /// bound, nor make every request scan it; once it is full, new clients share an overflow bucket.
+    #[test]
+    fn the_map_stays_bounded_whatever_clients_are_named() {
+        let rl = RateLimiter::with_max_keys(RateLimits { fed_sender: Bucket::new(2, Duration::from_secs(3600)), ..RateLimits::default() }, 100);
+        for i in 0..10_000 {
+            let _ = rl.check(Class::FedSender, &format!("user:u{i}@evil.test"));
+        }
+        assert!(rl.lock().buckets.len() <= 101, "{}", rl.lock().buckets.len());
+        // the overflow bucket limits what does not fit
+        assert!(rl.check(Class::FedSender, "user:new@evil.test").is_err());
+        // a client already tracked keeps its own bucket
+        let rl = RateLimiter::with_max_keys(RateLimits { login: Bucket::new(1, Duration::from_secs(3600)), ..RateLimits::default() }, 2);
+        assert!(rl.check(Class::Login, "a").is_ok());
+        assert!(rl.check(Class::Login, "b").is_ok());
+        assert!(rl.check(Class::Login, "c").is_ok(), "the overflow bucket's first token");
+        assert!(rl.check(Class::Login, "d").is_err());
+        assert!(rl.check(Class::Login, "a").is_err(), "its own bucket, spent");
     }
 
     #[test]

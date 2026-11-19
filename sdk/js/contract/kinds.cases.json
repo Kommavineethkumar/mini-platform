@@ -5,6 +5,7 @@
     {"name": "apps/browser-chromium", "file": "apps/browser-chromium/manifest.json", "kind": "pack"},
     {"name": "apps/browser", "file": "apps/browser/manifest.json", "kind": "app"},
     {"name": "apps/builder", "file": "apps/builder/manifest.json", "kind": "app"},
+    {"name": "apps/canvas", "file": "apps/canvas/manifest.json", "kind": "app"},
     {"name": "apps/capital", "file": "apps/capital/manifest.json", "kind": "app"},
     {"name": "apps/checkin", "file": "apps/checkin/manifest.json", "kind": "app"},
     {"name": "apps/dashboard", "file": "apps/dashboard/manifest.json", "kind": "app"},

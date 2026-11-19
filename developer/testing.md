@@ -159,6 +159,18 @@ Check, in this order:
 
 `mini call` talks to whichever host the profile's `runtime.json` names, so use `--profile` consistently. For debugging a call that behaves unexpectedly, read the app's **Activity**: every call, allow, deny and request is there with its result.
 
+### Collab harness
+
+For team rooms (`mini.collab`), `tools/e2e/collab.e2e.mjs` runs a real portal and two real hosts as two people in one org and checks that they converge: concurrent field edits, a delete racing a late write, a portal crash and restart, offline writes and reconnect, a self-registered org, and commit-to-peer latency.
+
+```sh
+pnpm install && pnpm build && cargo build -p mini
+node tools/e2e/collab.e2e.mjs --out /tmp/mini-collab-e2e/run1          # all checks
+node tools/e2e/collab.e2e.mjs --only converge-props --app dev.mini.teamboard  # another app's rooms (needs packages/<id>.minipkg)
+```
+
+Read `summary.txt` in `--out`; `metrics.json` has every number. See `tools/README.md` for the flags.
+
 ## Build-time checks you get for free
 
 `vite build` with the `defineMiniApp` preset fails when the manifest is invalid, when an action routed to a worker has no matching function in `worker.js`, and when `worker.js` contains an `import` (workers run in an isolated runtime; bundle your code into one file). `node tools/pack-apps.mjs` then validates the package (manifest, files named by `entry` and `icon`, no symlinks, under 50 MB) and produces the same bytes every time.

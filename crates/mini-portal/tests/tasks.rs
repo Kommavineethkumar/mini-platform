@@ -26,6 +26,8 @@ fn start_closed(path: &std::path::Path, seed_demo: bool, seed_packages: Vec<Vec<
             seed_demo,
             closed,
             seed_packages,
+            federation: None,
+            federation_insecure_local: None,
         }))
         .expect("portal starts");
     let base = portal.api_url();
@@ -198,10 +200,12 @@ fn empty_board_has_default_columns_and_tasks_flow_through_columns() {
     let b = p.ok(p.post(&format!("{ws}/tasks"), &c.rahul, json!({"title": "Second", "assignee": {"kind": "user", "id": c.rahul_id}})));
     let b_id = b["task"]["id"].as_str().unwrap().to_string();
     assert_eq!(b["task"]["order"], 1);
-    assert_eq!(b["task"]["assignee"]["name"], "rahul");
+    assert_eq!(b["task"]["assignee"], format!("user:{}", c.rahul_id), "the old object is read as an address");
+    assert_eq!(b["task"]["assigneeLabel"], "rahul");
     let d = p.ok(p.post(&format!("{ws}/tasks"), &c.rahul, json!({"title": "Third", "column": "doing", "assignee": {"kind": "agent", "name": "Release agent"}, "via": "Release agent"})));
     let d_id = d["task"]["id"].as_str().unwrap().to_string();
-    assert_eq!(d["task"]["assignee"], json!({"kind": "agent", "name": "Release agent"}));
+    assert!(d["task"]["assignee"].is_null(), "a free-text agent has no address");
+    assert_eq!(d["task"]["assigneeLabel"], "Release agent");
     assert_eq!(d["task"]["via"], "Release agent");
 
     // move to another column at an index; the column it left is compacted
@@ -416,6 +420,86 @@ fn every_change_writes_an_audit_row() {
     assert_eq!(before, after);
 }
 
+/// Assignees are addresses: people and bots (whose owner must be able to work on the board), filtered by `me`, `mybots`,
+/// `bots`, `unassigned` or an address. The objects that came before addresses are still read.
+#[test]
+fn assignees_are_addresses_of_people_and_bots() {
+    let p = start();
+    let c = crew(&p);
+    let ws = format!("/workspaces/{}", c.w.eng);
+    let me = |t: &str| p.ok(p.get("/me", t))["user"]["id"].as_str().unwrap().to_string();
+    let (priya, lena, olga) = (me(&c.priya), me(&c.lena), me(&c.outsider));
+    let rahul = c.rahul_id.clone();
+    let new = |title: &str, extra: Value| {
+        let mut body = json!({"title": title});
+        body.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        p.ok(p.post(&format!("{ws}/tasks"), &c.rahul, body))["task"].clone()
+    };
+    let to_priya = new("Priya's", json!({"assignee": format!("user:{priya}"), "assigneeLabel": "ignored for people"}));
+    assert_eq!((to_priya["assignee"].as_str(), to_priya["assigneeLabel"].as_str()), (Some(format!("user:{priya}").as_str()), Some("priya")));
+    // a bot takes work once its owner registered it, and is called by its registered name whatever the request says
+    let unregistered = p.post(&format!("{ws}/tasks"), &c.rahul, json!({"title": "x", "assignee": format!("bot:{rahul}/triage")}));
+    assert_eq!((unregistered.0, unregistered.1["error"]["detail"]["code"].as_str()), (400, Some("bot_not_registered")));
+    let org_id = &c.w.org;
+    p.ok(p.put(&format!("/orgs/{org_id}/bots/members"), &c.rahul, json!({"address": format!("bot:{rahul}/triage"), "name": "Triage bot"})));
+    p.ok(p.put(&format!("/orgs/{org_id}/bots/members"), &c.priya, json!({"address": format!("bot:{priya}/scout"), "name": "Scout"})));
+    let triage = new("Triage", json!({"assignee": format!("bot:{rahul}/triage"), "assigneeLabel": "Something else"}));
+    assert_eq!((triage["assignee"].as_str(), triage["assigneeLabel"].as_str()), (Some(format!("bot:{rahul}/triage").as_str()), Some("Triage bot")));
+    assert_eq!(triage["work"]["state"], "queued", "a bot's task is queued work");
+    let scout = new("Scout", json!({"assignee": format!("bot:{priya}/scout")}));
+    assert_eq!(scout["assigneeLabel"], "Scout");
+    new("Legacy", json!({"assignee": {"kind": "agent", "name": "Release agent"}}));
+    let nobody = new("Nobody", json!({}));
+
+    // refused: owners who cannot work on the board, other portals, and anything that is not an address
+    let refused = |assignee: Value| p.post(&format!("{ws}/tasks"), &c.rahul, json!({"title": "x", "assignee": assignee}));
+    for who in [format!("bot:{lena}/b"), format!("bot:{olga}/b"), "bot:usr_nobody/b".into(), format!("user:{olga}")] {
+        assert_eq!(refused(json!(who)).0, 400, "{who}");
+    }
+    for remote in [format!("user:{priya}@other.test"), format!("bot:{rahul}/triage@other.test:8443")] {
+        let r = refused(json!(remote));
+        assert_eq!((r.0, r.1["error"]["detail"]["code"].as_str()), (400, Some("federation_disabled")), "{remote}");
+    }
+    for bad in [json!("rahul"), json!("user:"), json!(format!("bot:{rahul}")), json!("user:a@Other.test"), json!({"kind": "team", "id": "x"}), json!(3)] {
+        assert_eq!(refused(bad.clone()).0, 400, "{bad}");
+    }
+
+    // filters, on a board and across the org
+    let board = |q: &str, t: &str| {
+        let mut v = ids(&p.ok(p.get(&format!("{ws}/board?assignee={}", q.replace('/', "%2F").replace(' ', "%20")), t)), "tasks");
+        v.sort();
+        v
+    };
+    assert_eq!(board("me", &c.priya), ["Priya's"]);
+    assert_eq!(board("mybots", &c.rahul), ["Triage"]);
+    assert_eq!(board("mybots", &c.priya), ["Scout"]);
+    assert_eq!(board("bots", &c.rahul), ["Legacy", "Scout", "Triage"], "bots include the free-text agents");
+    assert_eq!(board("agents", &c.rahul), ["Legacy", "Scout", "Triage"], "the old word, for one release");
+    assert_eq!(board("agent:Release agent", &c.rahul), ["Legacy"]);
+    assert_eq!(board("unassigned", &c.rahul), ["Nobody"]);
+    assert_eq!(board(&format!("bot:{priya}/scout"), &c.lena), ["Scout"]);
+    assert_eq!(board(&format!("user:{priya}"), &c.rahul), ["Priya's"]);
+    let org = |q: &str, t: &str| ids(&p.ok(p.get(&format!("/orgs/{}/tasks?assignee={}", c.w.org, q.replace('/', "%2F").replace(' ', "%20")), t)), "tasks");
+    assert_eq!(org("mybots", &c.priya), ["Scout"]);
+    assert_eq!(org(&format!("bot:{rahul}/triage"), &c.priya), ["Triage"]);
+    assert_eq!(org("me", &c.priya), ["Priya's"]);
+    assert_eq!(p.get(&format!("{ws}/board?assignee=bot:x"), &c.rahul).0, 400);
+
+    // PATCH takes both shapes; the bot's name goes with its address
+    let id = nobody["id"].as_str().unwrap();
+    let t = p.ok(p.patch(&format!("/tasks/{id}"), &c.rahul, json!({"assignee": {"kind": "user", "id": priya}})))["task"].clone();
+    assert_eq!(t["assignee"], format!("user:{priya}"));
+    let t = p.ok(p.patch(&format!("/tasks/{id}"), &c.rahul, json!({"assignee": format!("bot:{rahul}/triage")})))["task"].clone();
+    assert_eq!((t["assignee"].as_str(), t["assigneeLabel"].as_str()), (Some(format!("bot:{rahul}/triage").as_str()), Some("Triage bot")));
+    // a client that saw an older assignee, in either shape, cannot overwrite a teammate's change by accident
+    let stale = p.patch(&format!("/tasks/{id}"), &c.priya, json!({"assignee": null, "base": {"assignee": {"kind": "user", "id": priya, "name": "priya"}}}));
+    assert_eq!((stale.0, stale.1["error"]["detail"]["field"].as_str()), (409, Some("assignee")));
+    let stale = p.patch(&format!("/tasks/{id}"), &c.priya, json!({"assignee": null, "base": {"assignee": null, "assigneeLabel": null}}));
+    assert_eq!(stale.0, 409);
+    let current = p.patch(&format!("/tasks/{id}"), &c.priya, json!({"assignee": null, "base": {"assignee": format!("bot:{rahul}/triage"), "assigneeLabel": "Triage bot"}}));
+    assert!(p.ok(current)["task"]["assignee"].is_null());
+}
+
 #[test]
 fn my_tasks_across_boards_only_shows_what_the_caller_can_read() {
     let p = start();
@@ -477,8 +561,8 @@ fn demo_seed_creates_realistic_tasks_once() {
     for col in ["todo", "doing", "review", "done"] {
         assert!(!column_titles(&board, col).is_empty(), "{col} is empty");
     }
-    assert!(board["tasks"].as_array().unwrap().iter().any(|t| t["assignee"]["kind"] == "agent"));
-    assert!(board["tasks"].as_array().unwrap().iter().any(|t| t["assignee"]["kind"] == "user"));
+    assert!(board["tasks"].as_array().unwrap().iter().any(|t| t["assignee"].is_null() && t["assigneeLabel"].is_string()));
+    assert!(board["tasks"].as_array().unwrap().iter().any(|t| t["assignee"].as_str().is_some_and(|a| a.starts_with("user:"))));
     assert!(board["tasks"].as_array().unwrap().iter().any(|t| t["commentCount"].as_i64().unwrap() > 0));
     // vinny has tasks of his own; Lena (guest in Support only) cannot see the Engineering board
     let mine = p.ok(p.get(&format!("/orgs/{}/tasks?assignee=me", creds.org_id), &vinny));

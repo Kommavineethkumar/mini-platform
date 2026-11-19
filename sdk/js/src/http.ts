@@ -90,13 +90,25 @@ export async function readJson(r: Response): Promise<unknown> {
   const text = await r.text();
   let data: unknown = null;
   if (text) { try { data = JSON.parse(text); } catch { data = text; } }
-  if (!r.ok) throw errorFrom(r.status, r.statusText, data);
+  if (!r.ok) throw errorFrom(r.status, r.statusText, data, r.headers?.get?.("retry-after"));
   return data;
 }
 
-export function errorFrom(status: number, statusText: string, data: unknown): MiniApiError {
+/** `Retry-After` as milliseconds: whole or decimal seconds, or an HTTP date. */
+export function parseRetryAfter(v: string | null | undefined, now = Date.now()): number | undefined {
+  const s = (v ?? "").trim();
+  if (!s) return undefined;
+  if (/^\d+(\.\d+)?$/.test(s)) return Math.round(Number(s) * 1000);
+  const at = Date.parse(s);
+  return Number.isFinite(at) ? Math.max(0, at - now) : undefined;
+}
+
+export function errorFrom(status: number, statusText: string, data: unknown, retryAfter?: string | null): MiniApiError {
   const err = isRecord(data) && isRecord(data.error) ? (data.error as unknown as MiniError) : null;
-  if (err && typeof err.code === "string") return new MiniApiError(err.code, String(err.message ?? err.code), status, err.detail);
+  const d = isRecord(err?.detail) ? (err!.detail as Record<string, unknown>) : {};
+  const fin = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x) && x >= 0;
+  const wait = parseRetryAfter(retryAfter) ?? (fin(d.retryAfterMs) ? d.retryAfterMs : fin(d.retryAfterSec) ? d.retryAfterSec * 1000 : undefined);
+  if (err && typeof err.code === "string") return new MiniApiError(err.code, String(err.message ?? err.code), status, err.detail, wait);
   const code = status === 401 ? "unauthenticated" : status === 403 ? "forbidden" : status === 404 ? "not_found" : status === 400 ? "invalid_input" : "internal";
-  return new MiniApiError(code, typeof data === "string" && data ? data : statusText || `HTTP ${status}`, status);
+  return new MiniApiError(code, typeof data === "string" && data ? data : statusText || `HTTP ${status}`, status, undefined, wait);
 }

@@ -81,6 +81,18 @@ Environment variables:
 
 Build and pack first: the dev host serves `packages/`.
 
+## Collab harness
+
+```sh
+pnpm install && pnpm build && cargo build -p mini      # shell dist, packages/*.minipkg, target/debug/mini
+node tools/e2e/collab.e2e.mjs --out /tmp/mini-collab-e2e/run1
+node tools/e2e/collab.e2e.mjs --only latency,converge-props --app dev.mini.canvas   # once packages/dev.mini.canvas.minipkg exists
+```
+
+Proves how team rooms (`mini.collab`) sync between two real hosts (docs/design/collaboration-framework.md § Verification). It starts one `mini portal` on a disposable data dir, registers the operator with the printed setup code, creates an org and workspace, and joins two `mini serve --dev` hosts as two invited members (`POST /api/v1/accounts` with the invite). Each host installs the app and mints its app token (`POST /api/v1/apps/{id}/token`), then the checks drive rooms through `/api/v1/collab/...` and watch `/api/v1/events` with that token. The offline queue lives in the SDK's team driver, so the offline scenarios run the real SDK room (`sdk/js/src/collab.ts`, bundled with esbuild) in Node against the hosts; `notes-ui-live` opens the real shell with Notes in Chrome. A third host registers on the open portal with no invite and creates its own org (`standalone-org`). Portal-killing checks use SIGKILL and restart on the same data dir and port.
+
+Flags: `--binary PATH` (default `target/debug/mini`, built if missing), `--out DIR`, `--only a,b`, `--app ID` and `--room PREFIX` (swap in another app), `--latency-writes N` (200), `--converge-ms N` (90000). `CHROME=` for `notes-ui-live`. Writes `metrics.json`, `checks.json`, `summary.txt` and scrubbed logs to `--out`; credentials are never printed or written (the last check greps `--out` for every one). Exit 0 all ok, 1 a check failed, 2 only inconclusive. `messages-*` checks go in the `SCENARIOS` table (marked extension point) once the messaging routes exist.
+
 ## Tests
 
 `pnpm --filter @mini/sdk test` includes the tooling tests (`sdk/js/test/tools.test.ts`): deterministic packing (also across time zones), catalog rebuild, validation errors, and the scaffold.

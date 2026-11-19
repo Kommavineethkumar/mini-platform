@@ -10,8 +10,9 @@
 //! mini app schema [--out FILE|-]
 //! mini app pack <built-folder> [--out FILE]
 //! mini --licenses
-//! mini portal [--data DIR] [--listen ADDR] [--public-url URL] [--seed-demo] [--closed]
+//! mini portal [--data DIR] [--listen ADDR] [--public-url URL] [--seed-demo] [--closed] [--federation] [--federation-insecure-local]
 //! mini portal setup-code --rotate [--data DIR]
+//! mini portal federation-key --rotate | --revoke ID [--data DIR]
 //! mini mcp [--name NAME] [--profile DIR]
 //! mini logs [--tail N] [--path] [--portal]
 //! mini --version
@@ -60,7 +61,16 @@ const USAGE: &str = "Usage:
                                                      self-service sign-up off (invite only); it wins over MINI_PORTAL_CLOSED.
                                                      A new portal prints a one-time setup code at start; the first
                                                      account (the operator) must enter it.
+                                                     --federation lets orgs mail other orgs, here and on other portals
+                                                     (MINI_PORTAL_FEDERATION=1); other portals need an https --public-url.
+                                                     --federation-insecure-local also allows plain HTTP and local peers
+                                                     (tests on one machine only).
   mini portal setup-code --rotate [--data DIR]       print a fresh setup code (run on the server; only while there is no operator)
+  mini portal federation-key --rotate [--data DIR]   start signing with a new federation key (the old one stays published);
+                                                     restart the portal afterwards
+  mini portal federation-key --revoke ID [--data DIR]
+                                                     stop publishing key ID (one that may have leaked; a new key signs if
+                                                     it was the signing key); restart the portal; peers drop it within an hour
   mini mcp [--name NAME]                             MCP over stdio for an external agent
   mini logs [--tail N] [--portal] | --path           print the last N lines (default 200, secrets removed) of Mini's log,
                                                      or the log folder. Logs: docs/dev/LOGS.md
@@ -256,11 +266,19 @@ fn portal(mut p: lexopt::Parser) -> Result<()> {
     let mut seed_demo = false;
     let mut closed: Option<bool> = None;
     let mut setup_code = false;
+    let mut fed_key = false;
     let mut rotate = false;
+    let mut revoke: Option<String> = None;
+    let mut federation: Option<bool> = None;
+    let mut federation_insecure_local: Option<bool> = None;
     while let Some(arg) = p.next()? {
         match arg {
-            Value(v) if v == "setup-code" && !setup_code => setup_code = true,
-            Long("rotate") if setup_code => rotate = true,
+            Value(v) if v == "setup-code" && !setup_code && !fed_key => setup_code = true,
+            Value(v) if v == "federation-key" && !setup_code && !fed_key => fed_key = true,
+            Long("rotate") if setup_code || fed_key => rotate = true,
+            Long("revoke") if fed_key => revoke = Some(p.value()?.string()?),
+            Long("federation") => federation = Some(true),
+            Long("federation-insecure-local") => federation_insecure_local = Some(true),
             Long("closed") => {
                 closed = Some(match p.optional_value() {
                     None => true,
@@ -287,6 +305,21 @@ fn portal(mut p: lexopt::Parser) -> Result<()> {
     }
     init_logging(mini_host::logfile::Kind::Portal);
     let data = data.unwrap_or_else(|| mini_host::default_profile_dir().join("portal"));
+    if fed_key {
+        if let Some(id) = revoke {
+            match mini_portal::revoke_federation_key(&data, &id)? {
+                Some(new) => println!("Key {id} revoked; the portal signs with the new key {new}. Restart the portal; peers stop accepting {id} within an hour."),
+                None => println!("Key {id} revoked. Restart the portal; peers stop accepting it within an hour."),
+            }
+            return Ok(());
+        }
+        if !rotate {
+            bail!("run `mini portal federation-key --rotate` to start signing with a new key, or `--revoke <id>` to stop publishing one");
+        }
+        let id = mini_portal::rotate_federation_key(&data)?;
+        println!("New federation key {id} in {}. Restart the portal to sign with it; the old key stays published.", data.display());
+        return Ok(());
+    }
     if setup_code {
         if !rotate {
             bail!("the setup code is stored hashed and cannot be shown again; run `mini portal setup-code --rotate` to make a new one");
@@ -314,6 +347,8 @@ fn portal(mut p: lexopt::Parser) -> Result<()> {
             seed_demo,
             closed,
             seed_packages,
+            federation,
+            federation_insecure_local,
         })
         .await?;
         println!("Mini portal running at {}  (data {})", running.url(), data.display());

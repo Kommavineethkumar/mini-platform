@@ -1,4 +1,5 @@
 // Shapes returned by the portal API (docs/PORTAL_API.md). Field names are camelCase as on the wire.
+import type { TaskAssignee } from "@mini/types";
 import type { OrgRole } from "./perms";
 
 export interface User { id: string; email: string; name: string; isOperator?: boolean }
@@ -10,11 +11,17 @@ export interface Me { user: User; orgs: MeOrg[] }
 export interface Org { id: string; slug: string; name: string; logoSvg?: string | null; color?: string | null; createdAt?: number; createdBy?: string; role?: string; [k: string]: unknown }
 
 export type MemberStatus = "active" | "offboarding" | "removed";
-export interface Member { userId: string; email: string; name: string; role: OrgRole | string; status: MemberStatus | string; joinedAt?: number; offboardAt?: number; transferTo?: string }
+/** `title` and `managerUserId` come from portals with company structure, and never to guests. */
+export interface Member { userId: string; email: string; name: string; role: OrgRole | string; status: MemberStatus | string; joinedAt?: number; offboardAt?: number; transferTo?: string; title?: string | null; managerUserId?: string | null }
+
+/** A team (workspace) a person is in, as the people directory reports it. */
+export interface PersonTeam { workspaceId: string; name: string; role: string; lead: boolean }
+/** `GET /orgs/{o}/people`: an active member with what the org chart needs. A guest gets `userId` and `name` only. */
+export interface Person { userId: string; name: string; email?: string; role?: string; title?: string | null; managerUserId?: string | null; reports?: number; teams?: PersonTeam[] }
 
 export interface Invite { id: string; email: string; role: string; workspaceIds: string[]; message?: string; createdAt?: number; expiresAt?: number; acceptedAt?: number | null; revokedAt?: number | null; state?: string }
 
-export interface Workspace { id: string; orgId?: string; slug: string; name: string; createdAt?: number; role?: string }
+export interface Workspace { id: string; orgId?: string; slug: string; name: string; createdAt?: number; role?: string; description?: string; leadUserId?: string | null }
 /** `description`, `status`, `health`, `targetDate` and `lead` are optional: newer portals may send them, older ones do not. */
 export interface Project {
   id: string; workspaceId?: string; slug: string; name: string; createdAt?: number; role?: string;
@@ -109,12 +116,14 @@ export interface BoardTemplate {
 
 // ---------------------------------------------------------------- collaboration (docs/PORTAL_API.md "Team board", "Shared snapshots", "Team skills")
 
-export type TaskAssignee = { kind: "user"; id: string; name?: string; email?: string } | { kind: "agent"; name: string } | null;
-/** A task from `GET /orgs/{o}/tasks`: a board task plus where it lives and whether it is done. */
-export interface OrgTask {
+/**
+ * A task from `GET /orgs/{o}/tasks`: a board task plus where it lives and whether it is done. `assignee` is a person or a
+ * bot (an address); with none, `assigneeLabel` is a free-text agent from before addresses.
+ */
+export interface OrgTask extends Partial<TaskAssignee> {
   id: string; boardId?: string; orgId?: string; workspaceId: string; projectId: string | null;
   title: string; column?: string; columnName?: string; done?: boolean;
-  assignee?: TaskAssignee; due?: string | null; labels?: string[];
+  due?: string | null; labels?: string[];
   createdBy?: Brief | null; createdAt?: number; updatedAt?: number; commentCount?: number;
   scope?: { workspace: { id: string; name: string }; project: { id: string; name: string } | null };
   blockedBy?: string[];

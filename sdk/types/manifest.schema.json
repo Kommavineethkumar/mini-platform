@@ -223,7 +223,8 @@
               "shell.sidebar",
               "host.service",
               "host.metrics",
-              "system.read"
+              "system.read",
+              "collab.messages"
             ]
           },
           "reason": {

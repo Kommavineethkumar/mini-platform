@@ -1,12 +1,27 @@
 // The Agent view's state, as the controller keeps it and the views read it: chats, runs, sessions, the Tasks view, the
 // memory sheet, the open bot's responsibilities. Types and pure helpers only (the controller re-exports them).
 import type { FollowUp, Queued, SessionState } from "../core/loop";
+import type { BotMailRecord, MailOffReason } from "../core/mail";
+import type { AcceptsFrom, WorkTask } from "../core/work";
 import type { MemoryContext, MemoryItem } from "../core/memory";
 import type { ActionInfo, BudgetQuestion, ContextAttachment, ContextBreakdown, Conversation, ConversationSummary, DeadLetterEntry, InteractionMode, Mode, ModelInfo, PromptTemplate, QueuedMessage, Run, RunSummary, SkillInfo, Thinking } from "../core/types";
 import type { EffortLevel } from "@mini/kit";
 import type { BotRoutine, BotStatus } from "./bot";
 
 export type { FollowUp, Queued, SessionState };
+
+/** One bot in the Mail view. `records` newest first; `unread` is what the portal still holds for it. */
+export interface MailBotView { id: string; title: string; address?: string; reason?: MailOffReason; records: BotMailRecord[]; unread: number }
+export interface MailViewState { loading: boolean; bots: MailBotView[] }
+
+/** One bot on the Work page: its queue on the team's boards. `held`: tasks whose report waits on this device. */
+/**
+ * `held`: the report waiting for the owner's yes, by task id, as it would be posted, when it is on this device. `details`: what
+ * went wrong with a failed task in detail, by task id, when it ran on this device (the portal keeps a code).
+ */
+export interface WorkBotView { id: string; title: string; address?: string; registered?: boolean; acceptsFrom?: AcceptsFrom; tasks: WorkTask[]; held?: Record<string, string>; details?: Record<string, string> }
+/** The Work page, once opened. `team`: in a team workspace (a personal one has no portal queue). */
+export interface WorkViewState { loading: boolean; team?: boolean; bots: WorkBotView[]; error?: string }
 
 export interface AttachSource {
   kind: ContextAttachment["kind"];
@@ -268,6 +283,10 @@ export interface UiState {
   templates: PromptTemplate[];
   /** Failed bot runs kept for a retry, as last loaded (one bot's, or all). */
   deadLetters: DeadLetterEntry[];
+  /** The Mail view, once opened: each bot's address (or why it has none) and the mail it was given. */
+  mail?: MailViewState;
+  /** The Work page, once opened: each bot's tasks and where their work is. */
+  work?: WorkViewState;
   /**
    * Dead letters an older version kept and not yet imported, over the whole workspace (every bot), counted on their own:
    * `deadLetters` is capped and may be one bot's, so it cannot say whether there is anything to import.

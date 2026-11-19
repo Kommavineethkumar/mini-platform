@@ -1,14 +1,15 @@
 import { Avatar, Icon, Pill } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useState } from "preact/hooks";
-import type { Task } from "./core";
+import { assigneeKind, assigneeName, workLabel, workTone } from "./core";
+import type { Task, TaskWork } from "./core";
 import { blockedByServer, openBlockers } from "./triage";
 
-export function AssigneeMark({ task, size = 20 }: { task: Pick<Task, "assignee">; size?: number }) {
-  const a = task.assignee;
-  if (!a) return <span class="no-assignee" style={{ width: size, height: size }} title="Unassigned" aria-label="Unassigned" />;
-  if (a.kind === "agent") return <span class="agent-av" style={{ width: size, height: size }} title={`Agent: ${a.name}`} aria-hidden="true"><Icon name="agent" size={Math.round(size * 0.6)} /></span>;
-  return <Avatar name={a.name} size={size} />;
+export function AssigneeMark({ task, size = 20 }: { task: Pick<Task, "assignee" | "assigneeLabel">; size?: number }) {
+  const kind = assigneeKind(task);
+  if (!kind) return <span class="no-assignee" style={{ width: size, height: size }} title="Unassigned" aria-label="Unassigned" />;
+  if (kind !== "user") return <span class="agent-av" style={{ width: size, height: size }} title={`${kind === "bot" ? "Bot" : "Agent"}: ${assigneeName(task)}`} aria-hidden="true"><Icon name="agent" size={Math.round(size * 0.6)} /></span>;
+  return <Avatar name={assigneeName(task)} size={size} />;
 }
 
 /** Ref callback that focuses an element when it appears. (The `autofocus` attribute is blocked inside the app's sandboxed frame.) */
@@ -33,6 +34,12 @@ export function RiskPills({ task, personal = false }: { task: Pick<Task, "risk" 
       {!personal && a === "rejected" && <Pill kind="danger" icon="x">Approval rejected</Pill>}
     </>
   );
+}
+
+/** Where a bot's work on the task is (queued, working, waiting for its owner, done, failed). */
+export function WorkPill({ work }: { work: TaskWork }) {
+  const label = workLabel(work);
+  return label ? <Pill kind={workTone(work)} icon="agent">{label}</Pill> : null;
 }
 
 /** The milestone a task belongs to, small and quiet. */

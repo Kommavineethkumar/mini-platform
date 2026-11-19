@@ -164,7 +164,7 @@ describe("personal board CRUD and moves persist in storage.kv", () => {
 
   it("filters by words, label and assignee like the portal does", async () => {
     const api = personalApi(memStore(), { workspace: "local:ws_1" });
-    await api.createTask({ title: "Ship the release", labels: ["Release"], assignee: { kind: "user", id: "me" } });
+    await api.createTask({ title: "Ship the release", labels: ["Release"], assignee: "user:me" });
     await api.createTask({ title: "Triage bugs", assignee: { kind: "agent", name: "Triage bot" } });
     expect((await api.board({ q: "ship release" })).tasks.map((t) => t.title)).toEqual(["Ship the release"]);
     expect((await api.board({ label: "release" })).tasks.map((t) => t.title)).toEqual(["Ship the release"]);
@@ -178,7 +178,8 @@ describe("personal board CRUD and moves persist in storage.kv", () => {
     const api = personalApi(store, { workspace: "local:ws_1" });
     await expect(api.createTask({ title: "x", column: "backlog" })).rejects.toThrow(/no column "backlog".*To Do, Doing, Done/);
     await expect(api.createTask({ title: "x", fields: { Priority: "Sky high" } })).rejects.toThrow(/Low, Medium, High, Urgent/);
-    await expect(api.createTask({ title: "x", assignee: { kind: "user", id: "usr_9" } })).rejects.toThrow(/you or to an agent/);
+    await expect(api.createTask({ title: "x", assignee: "user:usr_9" })).rejects.toThrow(/you, one of your bots or an agent/);
+    await expect(api.createTask({ title: "x", assignee: "bot:me/b@other.test" })).rejects.toThrow(/you, one of your bots or an agent/);
     await expect(api.putConfig({ level: "org" }, {})).rejects.toThrow(/To Do, Doing, Done/);
     await Promise.all(["one", "two", "three", "four"].map((title) => api.createTask({ title })));
     expect((await api.board()).tasks.map((t) => t.title)).toEqual(expect.arrayContaining(["one", "two", "three", "four"]));
@@ -468,6 +469,6 @@ it("does not poll the run list while the view is hidden, and refreshes once when
 it("labels Bot run states and includes a card identifier in handoffs", async () => {
   const { botRunLabel } = await import("../src/parts");
   expect(["running", "waiting", "done"].map(botRunLabel)).toEqual(["Working", "Needs approval", "Done"]);
-  expect(buildTaskPrompt(sample({ assignee: { kind: "agent", name: "Scout" } }))).toContain("Assignee: agent:Scout");
+  expect(buildTaskPrompt(sample({ assignee: null, assigneeLabel: "Scout" }))).toContain("Assignee: agent:Scout");
   expect(buildTaskPrompt(sample())).toContain("Card ID: tsk_rs001");
 });

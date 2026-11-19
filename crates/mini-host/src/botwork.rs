@@ -1,0 +1,361 @@
+//! The bot work router (docs/design/company-and-federation.md § 2, "Running with the window closed"). A bot's task is portal
+//! state; this host follows the org feed with no window open, and when work reaches a bot its user owns (a task assigned to it,
+//! work queued again, mail) it pulls the owner's queue, claims what its own Agent can run by compare-and-set, and starts the
+//! Agent's worker on it headless (`agent.bot.work.v1`), the way schedules start Recipes' heartbeats. What the work may do, and
+//! whether it waits for its owner, is the Agent's work gate; the router only decides which device takes it.
+//!
+//! Without the Agent (not installed here, off, too old, or without `portal.api`), nothing is claimed: the work stays queued
+//! for a device that can run it. A claim whose run never started is given back, and this host leaves that task alone for a
+//! while that grows with each give-back ([`give_back_backoff_ms`]); another device may take it meanwhile. Work deferred at the
+//! portal (its bot is over its runs per hour) is left until its time. Either way the router wakes itself when that time comes,
+//! and it never wakes on its own give-backs, so nothing loops.
+
+use crate::portal::{self, enc, OrgEvent};
+use crate::state::S;
+use crate::{apps, dispatch};
+use mini_contract::{new_id, now_ms, Actor, Context, InvokeRequest, InvokeResponse, MiniResult};
+use mini_store::AccountRow;
+use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
+use std::sync::{Mutex, OnceLock};
+
+pub const AGENT_APP: &str = "dev.mini.agent";
+/// The Agent worker action that runs one piece of a bot's work: `{op: "run", taskId, host}` or `{op: "mail"}`.
+pub const WORK_ACTION: &str = "agent.bot.work.v1";
+const BOTS_ACTION: &str = "agent.bots.list.v1";
+/// A claim (or a run) that has not moved for this long may be taken back (the portal's `RECLAIM_AFTER_MS`).
+const RECLAIM_AFTER_MS: i64 = 15 * 60_000;
+const NS: &str = "core:botwork";
+/// The first wait after this host gave a task back, doubled with each give-back in a row, up to the last.
+const GIVE_BACK_FIRST_MS: i64 = 60_000;
+const GIVE_BACK_MAX_MS: i64 = 60 * 60_000;
+
+/// How long this host leaves a task alone after giving it back `n` times in a row (n ≥ 1).
+pub fn give_back_backoff_ms(n: u32) -> i64 {
+    GIVE_BACK_FIRST_MS.saturating_mul(1i64 << n.saturating_sub(1).min(20)).min(GIVE_BACK_MAX_MS)
+}
+
+/// Tasks this host gave back, by `(account, task)`: how many times in a row, and until when it leaves them alone.
+fn backoffs() -> &'static Mutex<HashMap<(String, String), (u32, i64)>> {
+    static B: OnceLock<Mutex<HashMap<(String, String), (u32, i64)>>> = OnceLock::new();
+    B.get_or_init(Default::default)
+}
+
+/// The next time the router wakes itself for `(account, org)`, when one is set.
+fn timers() -> &'static Mutex<HashMap<(String, String), i64>> {
+    static T: OnceLock<Mutex<HashMap<(String, String), i64>>> = OnceLock::new();
+    T.get_or_init(Default::default)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Kind {
+    Tasks,
+    Mail,
+}
+
+#[derive(Default)]
+struct Flight {
+    running: bool,
+    again: bool,
+}
+
+type Key = (String, String, Kind);
+
+fn flights() -> &'static Mutex<HashMap<Key, Flight>> {
+    static F: OnceLock<Mutex<HashMap<Key, Flight>>> = OnceLock::new();
+    F.get_or_init(Default::default)
+}
+
+/// This host's name on a claim: made once and kept, so a restart still recognises its own claims.
+pub fn host_id(state: &S) -> String {
+    if let Ok(Some(v)) = state.store.kv_get(NS, "host") {
+        if let Some(id) = v.as_str() {
+            return id.to_string();
+        }
+    }
+    let id = new_id("hst");
+    let _ = state.store.kv_set(NS, "host", &json!(id));
+    id
+}
+
+/// `bot:<me>/<botId>` on this portal: the bot id, else `None` (anyone else's, a person, a remote address naming me).
+fn my_bot(assignee: &Value, me: &str) -> Option<String> {
+    let rest = assignee.as_str()?.strip_prefix("bot:")?;
+    let (owner, bot) = rest.split_once('/')?;
+    (owner == me && !me.is_empty() && !bot.is_empty() && !bot.contains(['@', '/'])).then(|| bot.to_string())
+}
+
+/// What one fresh feed event means for the router: work for one of my bots, or mail that may be. Work this host itself gave
+/// back (`claimed → queued`, `byHost` this host) is not news to it: waking on it would claim the task again at once.
+fn wants(e: &OrgEvent, me: &str, host: &str) -> Option<Kind> {
+    let mine = || e.detail["owner"].as_str() == Some(me) && my_bot(&e.detail["assignee"], me).is_some();
+    let own_give_back = || e.detail["from"].as_str() == Some("claimed") && e.detail["byHost"].as_str() == Some(host);
+    match e.action.as_str() {
+        "task.assigned" if mine() => Some(Kind::Tasks),
+        "task.work" if mine() && e.detail["to"].as_str() == Some("queued") && !own_give_back() => Some(Kind::Tasks),
+        "message.created" if e.detail["kind"].as_str() == Some("mail") => Some(Kind::Mail),
+        _ => None,
+    }
+}
+
+/// Fresh events of `(account, org)`, as the feed follower delivers them.
+pub fn on_events(state: &S, acct: &AccountRow, org: &str, events: &[OrgEvent]) {
+    let me = acct.user["id"].as_str().unwrap_or_default();
+    let host = host_id(state);
+    let kinds: HashSet<Kind> = events.iter().filter_map(|e| wants(e, me, &host)).collect();
+    for k in kinds {
+        wake(state, &acct.id, org, k);
+    }
+}
+
+/// The host started following an org, or the feed lost events: the queue and the mailbox are read again.
+pub fn on_resync(state: &S, account: &str, org: &str) {
+    wake(state, account, org, Kind::Tasks);
+    wake(state, account, org, Kind::Mail);
+}
+
+/// One pull at a time per org and kind; a wake while one runs makes it run once more.
+fn wake(state: &S, account: &str, org: &str, kind: Kind) {
+    let key: Key = (account.to_string(), org.to_string(), kind);
+    {
+        let mut f = flights().lock().unwrap();
+        let flight = f.entry(key.clone()).or_default();
+        if flight.running {
+            flight.again = true;
+            return;
+        }
+        flight.running = true;
+    }
+    let weak = std::sync::Arc::downgrade(state);
+    tokio::spawn(async move {
+        loop {
+            let Some(state) = weak.upgrade() else { break };
+            let result = match state.store.account_get(&key.0) {
+                Ok(Some(acct)) => match kind {
+                    Kind::Tasks => pull_tasks(&state, &acct, &key.1).await,
+                    Kind::Mail => pull_mail(&state, &acct, &key.1).await,
+                },
+                _ => Ok(()),
+            };
+            if let Err(e) = result {
+                tracing::info!(account = %key.0, org = %key.1, kind = ?kind, error = %e.message, "bot work not routed");
+            }
+            drop(state);
+            let mut f = flights().lock().unwrap();
+            let flight = f.entry(key.clone()).or_default();
+            if !std::mem::take(&mut flight.again) {
+                flight.running = false;
+                break;
+            }
+        }
+    });
+}
+
+/// Wake the router for `(account, org)` at `at` (unix ms), unless it already wakes by then.
+fn wake_at(state: &S, account: &str, org: &str, at: i64) {
+    let key = (account.to_string(), org.to_string());
+    {
+        let mut t = timers().lock().unwrap();
+        if t.get(&key).is_some_and(|&next| next <= at && next > now_ms()) {
+            return;
+        }
+        t.insert(key.clone(), at);
+    }
+    let weak = std::sync::Arc::downgrade(state);
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis((at - now_ms()).max(0) as u64 + 50)).await;
+        {
+            let mut t = timers().lock().unwrap();
+            if t.get(&key) == Some(&at) {
+                t.remove(&key);
+            }
+        }
+        if let Some(state) = weak.upgrade() {
+            wake(&state, &key.0, &key.1, Kind::Tasks);
+        }
+    });
+}
+
+/// The Agent where `ctx` is, when it can take work: enabled, new enough to have the work action, and allowed `cap`.
+fn agent_here(state: &S, ctx: &Context, cap: &str) -> bool {
+    let Ok(Some(app)) = apps::visible_app(state, ctx, AGENT_APP) else { return false };
+    app.enabled && app.manifest.action(WORK_ACTION).is_some() && dispatch::grant_constraints(state, &app, cap).is_ok()
+}
+
+async fn agent_call(state: &S, ctx: &Context, action: &str, input: Value) -> MiniResult<InvokeResponse> {
+    let req = InvokeRequest { action: action.into(), input, context: Some(ctx.clone()), task: None, wait_ms: 0 };
+    dispatch::invoke(state, Actor::App { app_id: AGENT_APP.into() }, req).await
+}
+
+/// The bots the Agent holds in that workspace on this device; `None` when it cannot take work there.
+async fn bots_here(state: &S, ctx: &Context) -> Option<HashSet<String>> {
+    if !agent_here(state, ctx, "portal.api") {
+        return None;
+    }
+    match agent_call(state, ctx, BOTS_ACTION, json!({ "limit": 100 })).await {
+        Ok(InvokeResponse::Ok { output, .. }) => Some(output["bots"].as_array().into_iter().flatten().filter_map(|b| b["id"].as_str().map(String::from)).collect()),
+        _ => None,
+    }
+}
+
+fn team_context(state: &S, acct: &AccountRow, org: &str, workspace: &str) -> Option<Context> {
+    let ctx = Context { account: Some(acct.id.clone()), org: Some(org.into()), workspace: format!("{}/{workspace}", acct.id), project: None };
+    dispatch::known_context(state, &ctx).ok().flatten()
+}
+
+/// One move of the work. A failure goes as a code (`code`): the portal shows every board reader a fixed message for it, so
+/// what went wrong in detail stays in this host's log.
+async fn move_work(state: &S, acct: &AccountRow, task: &str, from: &str, to: &str, host: &str, code: Option<&str>) -> MiniResult<bool> {
+    let mut body = json!({ "from": from, "to": to, "host": host });
+    if let Some(c) = code {
+        body["code"] = json!(c);
+    }
+    let r = portal::call(state, acct, "POST", &format!("tasks/{}/work", enc(task)), Some((serde_json::to_vec(&body).unwrap_or_default(), "application/json".into()))).await?;
+    Ok(r.ok())
+}
+
+/// Read the owner's queue and claim, one by one, the work this device's Agent can run: queued work, and stale claims.
+async fn pull_tasks(state: &S, acct: &AccountRow, org: &str) -> MiniResult<()> {
+    let me = acct.user["id"].as_str().unwrap_or_default().to_string();
+    let queue = portal::call(state, acct, "GET", &format!("orgs/{}/work?owner=me", enc(org)), None).await?.into_result()?;
+    let host = host_id(state);
+    let now = now_ms();
+    let tasks: Vec<&Value> = queue["tasks"].as_array().into_iter().flatten().collect();
+    // give-backs of tasks no longer in the queue are forgotten
+    let listed: HashSet<&str> = tasks.iter().filter_map(|t| t["id"].as_str()).collect();
+    backoffs().lock().unwrap().retain(|(a, task), _| a != &acct.id || listed.contains(task.as_str()));
+    let mut next_look: Option<i64> = None;
+    let mut later = |at: i64| next_look = Some(next_look.map_or(at, |n: i64| n.min(at)));
+    let mut here: HashMap<String, Option<HashSet<String>>> = HashMap::new();
+    for t in tasks {
+        let (Some(id), Some(bot)) = (t["id"].as_str(), my_bot(&t["assignee"], &me)) else { continue };
+        let work = &t["work"];
+        let from = match work["state"].as_str() {
+            Some("queued") => "queued",
+            Some(s @ ("claimed" | "running")) if work["claimedAt"].as_i64().is_some_and(|at| at < now - RECLAIM_AFTER_MS) => s,
+            _ => continue,
+        };
+        // deferred at the portal (its bot is over its runs per hour), or given back by this host lately: not yet
+        if let Some(until) = work["deferredUntil"].as_i64().filter(|&u| from == "queued" && u > now) {
+            later(until);
+            continue;
+        }
+        if let Some(&(_, until)) = backoffs().lock().unwrap().get(&(acct.id.clone(), id.to_string())).filter(|(_, u)| *u > now) {
+            later(until);
+            continue;
+        }
+        let Some(ws) = t["bot"]["workspaceId"].as_str() else { continue };
+        let Some(ctx) = team_context(state, acct, org, ws) else { continue };
+        if !here.contains_key(ws) {
+            let bots = bots_here(state, &ctx).await;
+            here.insert(ws.to_string(), bots);
+        }
+        if !here[ws].as_ref().is_some_and(|b| b.contains(&bot)) {
+            continue;
+        }
+        // Another of the owner's devices may claim it first: then this one leaves it.
+        if !move_work(state, acct, id, from, "claimed", &host, None).await? {
+            continue;
+        }
+        tracing::info!(task = id, bot = %bot, "claimed bot work");
+        let (state, acct, id, host, org) = (state.clone(), acct.clone(), id.to_string(), host.clone(), org.to_string());
+        tokio::spawn(async move { run(&state, &acct, &org, &ctx, &id, &host).await });
+    }
+    if let Some(at) = next_look {
+        wake_at(state, &acct.id, org, at);
+    }
+    Ok(())
+}
+
+/// Start the Agent's worker on one claimed task. It moves the work itself (running, then done, failed or waiting for its owner);
+/// a run that never started gives the claim back, and this host leaves the task alone for a while that grows each time; one that
+/// broke off is marked failed.
+async fn run(state: &S, acct: &AccountRow, org: &str, ctx: &Context, task: &str, host: &str) {
+    let res = agent_call(state, ctx, WORK_ACTION, json!({ "op": "run", "taskId": task, "host": host })).await;
+    let key = (acct.id.clone(), task.to_string());
+    let why = match res {
+        Ok(InvokeResponse::Ok { .. }) => {
+            backoffs().lock().unwrap().remove(&key);
+            return;
+        }
+        Ok(InvokeResponse::Pending { .. }) => "the Agent asked for an approval before starting".to_string(),
+        Ok(InvokeResponse::Denied { error, .. }) => error.message,
+        Err(e) => e.message,
+    };
+    tracing::info!(task, error = %why, "bot work did not finish on this host");
+    let until = {
+        let mut b = backoffs().lock().unwrap();
+        let n = b.get(&key).map_or(0, |(n, _)| *n) + 1;
+        let until = now_ms() + give_back_backoff_ms(n);
+        b.insert(key, (n, until));
+        until
+    };
+    match move_work(state, acct, task, "claimed", "queued", host, None).await {
+        Ok(true) => wake_at(state, &acct.id, org, until),
+        _ => {
+            let _ = move_work(state, acct, task, "running", "failed", host, Some("host_gave_up")).await;
+        }
+    }
+}
+
+/// Have the Agent read its bots' mail in each workspace of the org where it can (the window-open watcher is the fallback; both
+/// claim each message once in the Agent's own records).
+async fn pull_mail(state: &S, acct: &AccountRow, org: &str) -> MiniResult<()> {
+    let workspaces: Vec<String> = acct.me["orgs"].as_array().into_iter().flatten()
+        .filter(|o| o["id"].as_str() == Some(org))
+        .flat_map(|o| o["workspaces"].as_array().cloned().unwrap_or_default())
+        .filter_map(|w| w["id"].as_str().map(String::from))
+        .collect();
+    for ws in workspaces {
+        let Some(ctx) = team_context(state, acct, org, &ws) else { continue };
+        if !agent_here(state, &ctx, "portal.api") || !agent_here(state, &ctx, portal::MESSAGES_CAPABILITY) {
+            continue;
+        }
+        if let Err(e) = agent_call(state, &ctx, WORK_ACTION, json!({ "op": "mail" })).await {
+            tracing::info!(workspace = %ws, error = %e.message, "bot mail not read");
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ev(action: &str, detail: Value) -> OrgEvent {
+        OrgEvent::parse(&json!({"seq": 1, "action": action, "actorId": "u2", "workspaceId": "w", "detail": detail})).unwrap()
+    }
+
+    #[test]
+    fn only_work_for_my_own_local_bots_wakes_the_router() {
+        let w = |e: &OrgEvent| wants(e, "me", "hst_me");
+        let assigned = |assignee: &str, owner: &str| ev("task.assigned", json!({"assignee": assignee, "owner": owner}));
+        assert_eq!(w(&assigned("bot:me/b", "me")), Some(Kind::Tasks));
+        assert_eq!(w(&assigned("bot:you/b", "you")), None, "someone else's bot");
+        assert_eq!(w(&assigned("user:me", "me")), None, "a person");
+        assert_eq!(w(&assigned("bot:me/b@other.test", "me")), None, "a remote address naming me is not mine");
+        assert_eq!(w(&assigned("bot:me/b", "you")), None, "the owner field must be me too");
+        let moved = |from: &str, to: &str, by: &str| ev("task.work", json!({"assignee": "bot:me/b", "owner": "me", "from": from, "to": to, "byHost": by}));
+        assert_eq!(w(&moved("failed", "queued", "vw_1")), Some(Kind::Tasks), "the owner's Try again");
+        assert_eq!(w(&moved("claimed", "queued", "hst_other")), Some(Kind::Tasks), "another device gave it back: this one may take it");
+        assert_eq!(w(&moved("running", "done", "hst_me")), None);
+        assert_eq!(w(&ev("message.created", json!({"kind": "mail"}))), Some(Kind::Mail));
+        assert_eq!(w(&ev("message.created", json!({"kind": "channel"}))), None);
+        assert_eq!(w(&ev("task.move", json!({}))), None);
+    }
+
+    #[test]
+    fn the_router_never_wakes_on_its_own_give_backs() {
+        let back = ev("task.work", json!({"assignee": "bot:me/b", "owner": "me", "from": "claimed", "to": "queued", "byHost": "hst_me"}));
+        assert_eq!(wants(&back, "me", "hst_me"), None, "its own give-back would claim the task again at once");
+        assert_eq!(wants(&back, "me", "hst_other"), Some(Kind::Tasks));
+    }
+
+    #[test]
+    fn a_task_given_back_again_and_again_is_left_alone_longer_each_time() {
+        let waits: Vec<i64> = (1..=8).map(give_back_backoff_ms).collect();
+        assert_eq!(&waits[..4], [60_000, 120_000, 240_000, 480_000]);
+        assert!(waits.windows(2).all(|w| w[0] <= w[1]));
+        assert_eq!(give_back_backoff_ms(40), 60 * 60_000, "at most an hour");
+    }
+}

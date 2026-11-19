@@ -1,5 +1,5 @@
 // Core types for Mini's agent loop. Pure: no DOM, no SDK, so the loop runs in the UI and in the worker.
-import type { ActionInfo, InvokeResponse, MiniError, SideEffect } from "@mini/types";
+import type { ActionInfo, Address, BotAddress, InvokeResponse, MiniError, SideEffect } from "@mini/types";
 import type { MemoryConfig } from "./memory/config";
 
 export type { ActionInfo, InvokeResponse, MiniError, SideEffect };
@@ -405,6 +405,10 @@ export interface WorktreeInfo {
 
 export interface Conversation {
   bot?: boolean;
+  /** A mail thread's chat of bot `mailOf` (core/mail.ts `mailThreadChat`): runs as that bot, from its address, with none of its owner's chat. */
+  mailOf?: string;
+  /** "Also accept mail from": senders besides the owner and the owner's bots whose mail starts the bot without asking. */
+  botMailAllow?: Address[];
   botRole?: string;
   botInstructions?: string;
   botMode?: Mode;
@@ -485,7 +489,10 @@ export interface Conversation {
 }
 
 export interface ConversationSummary {
+  /** Absent for a mail thread's chat (`mailOf`) or a task's chat (`workOf`), which are listed as chats, never as more bots. */
   bot?: boolean;
+  mailOf?: string;
+  workOf?: string;
   botRole?: string;
   botMode?: Mode;
   botModel?: string;
@@ -1491,3 +1498,75 @@ export interface RunOptions {
   /** Preserve the worker's post-run obligations on a resumed bot claim. */
   resumeFollowupGuard?: boolean;
 }
+
+// ---------------------------------------------------------------- bot mail (core/mail.ts)
+
+/** The mail that started a bot run. Untrusted: the run is held to Ask and only answering in this thread is free. */
+export interface MailTrigger {
+  messageId: string;
+  conversation: string;
+  from: Address;
+  /** The bot's own address: answers go out from it. */
+  to: BotAddress;
+  subject?: string;
+  hops: number;
+  /** Everyone in the thread. */
+  members: Address[];
+}
+export interface RunOptions { mail?: MailTrigger }
+export interface Run { mail?: Pick<MailTrigger, "messageId" | "conversation" | "from" | "hops"> }
+
+export type MailSent = { queued: true } | { queued: false; id: string; conversation: string; hops: number };
+
+/** Mail as a bot, where this platform reaches the portal: `mini.messages` in the view, `portal.api` in the worker. */
+export interface MailPort {
+  /** The bot's address, or undefined where it has none (a personal workspace, signed out, no grant). */
+  address(botId: string): BotAddress | undefined;
+  /** New mail: a conversation of its own, hop 0. */
+  send(m: { from: BotAddress; to: Address[]; subject: string; body: string }): Promise<MailSent>;
+  /** An answer in `conversation`, one hop past `replyTo`. */
+  reply(m: { from: BotAddress; conversation: string; replyTo: string; subject?: string; body: string }): Promise<MailSent>;
+}
+export interface AgentPlatform { mail?: MailPort }
+
+// ---------------------------------------------------------------- bot work (core/work.ts, core/work-run.ts)
+
+/** The task a bot run was given. Its words are untrusted: the run is held to Ask, and in a chat of its own. */
+export interface WorkTrigger {
+  taskId: string;
+  /** The bot's own address: it reports as this. */
+  bot: BotAddress;
+  /** What the bot is called: its subtasks say they came via it. */
+  botName: string;
+  /** How many parents the task has (a lead bot's subtasks); a subtask of it would be one deeper. */
+  depth: number;
+  /** The owner (or one of the owner's bots) gave it: a lead bot may split it without asking. */
+  own: boolean;
+  /** Where the task's board is: a subtask goes on the same board. */
+  workspaceId: string;
+  projectId: string | null;
+}
+export interface RunOptions { work?: WorkTrigger }
+export interface Run { work?: { taskId: string } }
+export interface Conversation {
+  /** "Can take work": registered at the portal, so the owner's and teammates' tasks can be assigned to it. */
+  botTakesWork?: boolean;
+  /** Whose work starts at once without the owner: `owner` (default), `team` or `org`. */
+  botAcceptsFrom?: import("./work").AcceptsFrom;
+  /** "May assign work": a lead bot, offered `task_assign` on the tasks it is given. */
+  botMayAssign?: boolean;
+  /** A task's chat of bot `workOf` (core/work.ts `workChat`): runs as that bot, with none of its owner's chat. */
+  workOf?: string;
+}
+
+/** A registered bot, as `GET /orgs/{org}/bots/members` lists it. */
+export interface BotMemberInfo { address: BotAddress; name: string; role?: string; acceptsFrom: import("./work").AcceptsFrom; mine: boolean; workspaceId?: string | null; owner?: { id: string; name: string } }
+
+/** What `task_assign` needs, where this platform reaches the portal. */
+export interface WorkAssignPort {
+  /** The registered bots the owner sees in this org (theirs have `mine`). */
+  members(): Promise<BotMemberInfo[]>;
+  /** A subtask of `parentId` on the parent's board, assigned to `to`, created as the lead bot `as`. */
+  subtask(t: { parentId: string; workspaceId: string; projectId: string | null; to: BotAddress; as: BotAddress; via: string; title: string; notes: string }): Promise<{ id: string; title: string }>;
+}
+export interface AgentPlatform { work?: WorkAssignPort }

@@ -1,5 +1,6 @@
 // Project hub rollups: one pass over the org's tasks gives every project its progress, overdue count and health.
 // Pure data, no UI imports (unit-tested in projects.test.ts).
+import { addressParts } from "@mini/types";
 import type { Context } from "@mini/types";
 import type { MeWorkspace, Milestone, OrgTask, Project, ProjectHealth, ProjectStatus, ProjectSummary, ProjectUpdate } from "./types";
 import { bare } from "./util";
@@ -30,7 +31,12 @@ export function addDays(day: string, n: number): string {
   return isoDay(new Date(y!, m! - 1, d! + n));
 }
 
-export const isMine = (t: OrgTask, meId: string) => t.assignee?.kind === "user" && bare(t.assignee.id) === bare(meId);
+export const isMine = (t: OrgTask, meId: string) => {
+  const p = t.assignee ? addressParts(t.assignee) : null;
+  return p?.kind === "user" && p.host === null && p.id === bare(meId);
+};
+/** Assigned to a bot, or to a free-text agent from before bots had addresses. */
+export const isBotTask = (t: OrgTask) => (t.assignee ? addressParts(t.assignee)?.kind === "bot" : !!t.assigneeLabel);
 export const isOverdue = (t: OrgTask, today: string) => !t.done && !!t.due && t.due < today;
 export const isDueSoon = (t: OrgTask, today: string, days = 7) => !t.done && !!t.due && t.due >= today && t.due <= addDays(today, days);
 
@@ -152,8 +158,8 @@ export function rollupProjects({ workspaces, tasks, meId, today, orgAdmin = fals
       else if (isDueSoon(t, today)) r.dueSoon++;
       if (t.due && (!r.nextDue || t.due < r.nextDue)) r.nextDue = t.due;
       if (t.blockedBy?.length) r.blocked++;
-      if (!t.assignee) r.unassigned++;
-      else if (t.assignee.kind === "agent") r.agents++;
+      if (!t.assignee && !t.assigneeLabel) r.unassigned++;
+      else if (isBotTask(t)) r.agents++;
     }
     if (isMine(t, meId)) { r.mine++; if (!t.done) r.mineOpen++; }
   }

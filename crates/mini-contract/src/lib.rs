@@ -523,6 +523,7 @@ pub const CAPABILITIES: &[&str] = &[
     "host.service",
     "host.metrics",
     "system.read",
+    "collab.messages",
 ];
 
 /// Capabilities granted without a review prompt. (`shell.views` is not here: an app may always open

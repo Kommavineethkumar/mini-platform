@@ -262,6 +262,10 @@ export const K = {
   botIdem: (convId: string) => `bot-idem:${convId}`,
   /** When a bot's recent runs started, for its runs-per-hour limit. */
   botRate: (convId: string) => `bot-rate:${convId}`,
+  /** The mail a bot was given and what came of it (`BotMailRecord[]`, core/mail.ts). */
+  botMail: (convId: string) => `bot-mail:${convId}`,
+  /** When a bot answered each sender by mail on its own, for its answers-per-hour limit. */
+  botMailRate: (convId: string) => `bot-mail-rate:${convId}`,
   /**
    * Bot runs that failed for good, for every bot of the workspace: `DeadLetterEntry[]`, newest first, then their fences and
    * prune count (see `bot-engine.ts`). A key of its own, never written by an older version: an older writer rebuilds its
@@ -409,6 +413,7 @@ export const unsupportedAtomic = (e: unknown) => {
 /** Keys of one chat's stored data, for deleting it (DC3). */
 export const convKeys = (convId: string) => [
   K.conv(convId), K.draft(convId), K.failedSend(convId), K.outbox(convId), K.botState(convId), K.botMem(convId), K.botRuns(convId), MEM_CHAT_KEY(convId), K.botIdem(convId), K.botRate(convId), K.botReconcile(convId),
+  K.botMail(convId), K.botMailRate(convId),
 ];
 
 /** Out-of-band keys a run's steps hold (`out:<runId>:<stepId>` spilled outputs). */
@@ -603,7 +608,9 @@ export function convSummary(c: Conversation): ConversationSummary {
   const triggers = c.botTriggers?.filter((t) => t.enabled).length ?? 0;
   return {
     id: c.id,
-    ...(c.bot ? { bot: true } : {}),
+    ...(c.bot && !c.mailOf && !c.workOf ? { bot: true } : {}),
+    ...(c.mailOf ? { mailOf: c.mailOf } : {}),
+    ...(c.workOf ? { workOf: c.workOf } : {}),
     ...(c.botRole ? { botRole: c.botRole } : {}),
     ...(c.botMode ? { botMode: c.botMode } : {}),
     ...(c.botModel ? { botModel: c.botModel } : {}),
@@ -2047,7 +2054,7 @@ export class AgentStore {
   }
 
   /** Keep a chat's list fields (pin, archive, name, project, seen) in step with its stored object. */
-  async updateConversation(id: string, patch: Partial<Pick<Conversation, "pinned" | "archived" | "title" | "titleSet" | "project" | "projectId" | "projectWorkspace" | "memoryOff" | "seenAt" | "worktree" | "botRole" | "botInstructions" | "botMode" | "botModel" | "botTriageModel" | "botScheduleHint" | "botAllowedActions" | "quietChecks" | V2BotField>>): Promise<Conversation | undefined> {
+  async updateConversation(id: string, patch: Partial<Pick<Conversation, "pinned" | "archived" | "title" | "titleSet" | "project" | "projectId" | "projectWorkspace" | "memoryOff" | "seenAt" | "worktree" | "botRole" | "botInstructions" | "botMode" | "botModel" | "botTriageModel" | "botScheduleHint" | "botAllowedActions" | "botMailAllow" | "botTakesWork" | "botAcceptsFrom" | "botMayAssign" | "quietChecks" | V2BotField>>): Promise<Conversation | undefined> {
     return this.serial(K.conv(id), () => this.casConversation(id, (c) => {
       const next: Conversation = { ...c, ...patch };
       if (patch.pinned === false) delete next.pinned;
@@ -2064,6 +2071,7 @@ export class AgentStore {
       if ("botTriageModel" in patch && !patch.botTriageModel) delete next.botTriageModel;
       if ("botScheduleHint" in patch && !patch.botScheduleHint) delete next.botScheduleHint;
       if ("botAllowedActions" in patch && !patch.botAllowedActions?.length) delete next.botAllowedActions;
+      if ("botMailAllow" in patch && !patch.botMailAllow?.length) delete next.botMailAllow;
       // `0` is a real value for the numeric limits (no limit); only an explicit `undefined` clears a v2 field.
       for (const k of V2_BOT_FIELDS) if (k in patch && patch[k] === undefined) delete next[k];
       return next;

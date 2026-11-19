@@ -25,13 +25,17 @@ import { parseGoalCommand } from "../core/templates";
 import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ContextAttachment, type Conversation, type InteractionMode, type Mode, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunSummary, type Thinking, type TodoItem } from "../core/types";
 import { asActions, asModels, modelKey, parseModelKey, windowFor } from "../platform/common";
 import { createUiPlatform } from "../platform/ui";
+import { createMailPort, type BotMailPort } from "../platform/mail";
+import { ControllerMail } from "./controllerMail";
+import { ControllerWork } from "./controllerWork";
+import type { AcceptsFrom } from "../core/work";
 import type { EffortLevel } from "@mini/kit";
 import { EFFORT_KEY, effortFor, isEffort, thinkingFor } from "./effort";
 import { BotActions, type RecoverBotOptions } from "./controllerBots";
 import { IMAGE_ERRORS, MAX_IMAGES, blobOf, imageAttachment, imageFromOutput, imageLabel, readImage, uniqueLabel } from "./images";
 import { LIVE_POLL_MS, WAKE_DEBOUNCE_MS, needsLivePoll, nextPollDelay, viewVisible, type LiveInputs } from "./livesync";
 import { rewindTo } from "./rewind";
-import type { GitDiff, GitStatus } from "@mini/types";
+import type { Address, GitDiff, GitStatus } from "@mini/types";
 import { reviewRequest } from "./askBridge";
 import type { ChangeScope } from "./changes";
 import { validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
@@ -78,7 +82,7 @@ const INTERRUPTED_DELETE = "Deleting this chat did not finish. Delete it again t
 const ADMITTED_SEND = "A run had already started on this message, so it may have been sent and its actions may have run. Check the chat and what the bot changed, then say whether it was sent before restoring it.";
 
 /** The settings a bot run never changes (it holds the bot's claim): saved from this view, they win over a run's older copy. */
-const BOT_SETTINGS = ["botRole", "botInstructions", "botMode", "botModel", "botTriageModel", "botScheduleHint", "botAllowedActions", "botPersona", "botFallbackModel", "botThinking", "botMaxSteps", "botTokenBudget", "botMaxRunsPerHour", "botCircuitThreshold", "botSkills", "botTriggers", "botHandoffs"] as const;
+const BOT_SETTINGS = ["botRole", "botInstructions", "botMode", "botModel", "botTriageModel", "botScheduleHint", "botAllowedActions", "botMailAllow", "botPersona", "botFallbackModel", "botThinking", "botMaxSteps", "botTokenBudget", "botMaxRunsPerHour", "botCircuitThreshold", "botSkills", "botTriggers", "botHandoffs"] as const;
 /** The person's own prompt templates (this app's storage for the person). */
 const TEMPLATES_KEY = "ui:promptTemplates";
 const MAX_TEMPLATES = 50;
@@ -191,6 +195,11 @@ export class Controller {
   // ---- live sync (zero idle work): events wake the view; a timer runs only while a run is live and the view is seen
   private liveStarted = false;
   private scheduler?: Scheduler;
+  /** Bots' mail: the port the platform sends with, and the watcher that starts bots on mail (`controllerMail.ts`). */
+  readonly mailPort: BotMailPort;
+  private mail?: ControllerMail;
+  /** Bots' work on team boards: the Work page and "Can take work" (`controllerWork.ts`). */
+  private work?: ControllerWork;
   private disposed = false;
   private pollTimer: ReturnType<typeof setTimeout> | undefined;
   private pollDelay = LIVE_POLL_MS;
@@ -271,7 +280,8 @@ export class Controller {
   state: UiState;
 
   constructor(readonly mini: Mini, readonly init: InitInfo) {
-    const platform = createUiPlatform({ mini, token: init.token, hostUrl: init.hostUrl, onEvent: (e) => this.onEvent(e), onBudget: (q, signal) => this.askBudget(q, signal) });
+    this.mailPort = createMailPort(mini);
+    const platform = createUiPlatform({ mini, token: init.token, hostUrl: init.hostUrl, onEvent: (e) => this.onEvent(e), onBudget: (q, signal) => this.askBudget(q, signal), mail: this.mailPort });
     this.platform = platform;
     this.store = new AgentStore(platform.store);
     const ctl = this;
@@ -553,6 +563,8 @@ export class Controller {
     this.disposed = true;
     this.bots.dispose();
     this.scheduler?.stop();
+    this.mail?.stop();
+    this.work?.stop();
     this.stopPoll();
     clearTimeout(this.wakeTimer);
     clearTimeout(this.tasksTimer);
@@ -595,6 +607,7 @@ export class Controller {
     this.set({ convs, ready: true });
     await this.loadTemplates();
     await this.startSchedules();
+    this.startMail();
     let id = opts.conversationId;
     if (!id && opts.openLast) {
       const last = await this.mini.kv.get<string>(LAST_CONV).catch(() => undefined);
@@ -2613,6 +2626,107 @@ export class Controller {
     await this.scheduler?.tick();
     this.announce();
     return true;
+  }
+
+  // ---------------------------------------------------------------- bot mail
+
+  /** Start the bots on mail to their addresses: once per view, never for a closed one. */
+  private startMail() {
+    if (this.mail || this.disposed) return;
+    const ctl = this;
+    this.mail = new ControllerMail({
+      get state() { return ctl.state; }, get disposed() { return ctl.disposed; },
+      mini: this.mini, store: this.store, platform: this.platform, port: this.mailPort,
+      runOptions: (id) => this.runOptions(id),
+      set: (patch) => this.set(patch),
+      reload: (id) => this.open(id),
+      announce: () => this.announce(),
+      log: (m, e) => console.warn(`[agent] ${m}`, e ?? ""),
+    });
+    this.mail.start();
+  }
+
+  /** A bot's mail address, or why it has none (Bot Studio). */
+  mailStatus(botId: string) {
+    return this.mailPort.status(botId);
+  }
+
+  /** The Mail view: every bot's address and the mail it was given. */
+  loadMail(): Promise<void> {
+    this.startMail();
+    return this.mail?.load() ?? Promise.resolve();
+  }
+
+  /** Start a bot on mail that waits for its owner (the Mail page's "Start"). */
+  approveMail(botId: string, messageId: string) {
+    this.startMail();
+    return this.mail?.approve(botId, messageId) ?? Promise.resolve("gone" as const);
+  }
+
+  /** Ignore mail that waits for its owner: it never starts the bot. */
+  declineMail(botId: string, messageId: string) {
+    this.startMail();
+    return this.mail?.decline(botId, messageId) ?? Promise.resolve(false);
+  }
+
+  /** A bot's "Also accept mail from" (Bot Studio): mail from these starts it without asking. Empty clears it. */
+  setBotMailAllow(botId: string, allow: Address[]) {
+    return this.patchConv(botId, { botMailAllow: allow });
+  }
+
+  /** Look for new mail now, then show it. */
+  checkMail(): Promise<void> {
+    this.startMail();
+    return this.mail?.check() ?? Promise.resolve();
+  }
+
+  // ---------------------------------------------------------------- bot work
+
+  private workCtl(): ControllerWork {
+    if (!this.work) {
+      const ctl = this;
+      this.work = new ControllerWork({
+        get state() { return ctl.state; }, get disposed() { return ctl.disposed; },
+        mini: this.mini, store: this.store, platform: this.platform,
+        runOptions: (id) => this.runOptions(id),
+        set: (patch) => this.set(patch),
+        reload: (id) => this.open(id),
+        announce: () => this.announce(),
+      });
+      this.work.start();
+    }
+    return this.work;
+  }
+
+  /** The Work page: each bot's tasks on the team's boards and where their work is. */
+  loadWork(): Promise<void> {
+    return this.workCtl().load();
+  }
+
+  /**
+   * Start, post, turn down or retry one task of the Work page. Start runs it here, where Mini can ask about each action; post
+   * posts `text`, the report as the Work page shows it (and the owner perhaps edited it).
+   */
+  workAct(op: "start" | "post" | "decline" | "retry", taskId: string, text?: string) {
+    return this.workCtl().act(op, { id: taskId }, text);
+  }
+
+  /** Whether bot work is possible here (a team workspace, signed in). */
+  workTeam(): boolean {
+    return !!this.workCtl().scope();
+  }
+
+  /** Bot Studio's "Can take work": registered at the portal with whose work it starts on, and saved on the bot. */
+  async setBotTakesWork(botId: string, on: boolean, acceptsFrom: AcceptsFrom) {
+    const bot = await this.store.getConversation(botId);
+    if (!bot?.bot) throw new Error("That bot no longer exists.");
+    await this.workCtl().setTakesWork(bot, on, acceptsFrom);
+    return this.patchConv(botId, { botTakesWork: on, botAcceptsFrom: acceptsFrom });
+  }
+
+  /** "May assign work": a lead bot, which may split a task it is given among its owner's other bots that take work. */
+  setBotMayAssign(botId: string, on: boolean) {
+    return this.patchConv(botId, { botMayAssign: on });
   }
 
   private schedulerStarting?: Promise<void>;

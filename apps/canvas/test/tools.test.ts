@@ -1,0 +1,102 @@
+import { describe, expect, it } from "vitest";
+import type { Rect, ShapeId } from "../src/model";
+import { WRITE_EVERY_MS, resizeRect, step, type Ctx, type Input, type Mode } from "../src/tools";
+
+const rects: Record<string, Rect> = { "a:1": { x: 0, y: 0, w: 100, h: 50 } };
+const ctx = (o: Partial<Ctx> = {}): Ctx => ({
+  tool: "select", selection: [], viewport: { x: 0, y: 0, zoom: 1 }, now: 0, readOnly: false,
+  rectOf: (id) => rects[id], within: (r) => (r.x <= 0 && r.y <= 0 && r.x + r.w >= 100 && r.y + r.h >= 50 ? ["a:1"] : []),
+  ...o,
+});
+const down = (x: number, y: number, o: Partial<Extract<Input, { type: "down" }>> = {}): Input => ({ type: "down", at: { x, y }, screen: { x, y }, hit: null, handle: null, shift: false, pan: false, ...o });
+const move = (x: number, y: number): Input => ({ type: "move", at: { x, y }, screen: { x, y } });
+const idle: Mode = { kind: "idle" };
+
+/** Run inputs through the machine, gathering effects; each input may carry its own ctx changes. */
+function run(inputs: [Input, Partial<Ctx>?][], start: Mode = idle) {
+  let mode = start;
+  const effects: any[] = [];
+  for (const [input, o] of inputs) { const r = step(mode, input, ctx(o)); mode = r.mode; effects.push(...r.effects); }
+  return { mode, effects };
+}
+
+describe("tool state machine", () => {
+  it("draws a shape with a drag, or a default-sized one with a click, then goes idle", () => {
+    const drag = run([[down(10, 10), { tool: "rect" }], [move(60, 40)], [move(5, 50)], [{ type: "up" }]]);
+    expect(drag.effects).toEqual([{ type: "create", kind: "rect", rect: { x: 5, y: 10, w: 5, h: 40 } }]);
+    expect(drag.mode).toEqual(idle);
+    const click = run([[down(10, 10), { tool: "frame" }], [{ type: "up" }]]);
+    expect(click.effects).toEqual([{ type: "create", kind: "frame", rect: { x: 10, y: 10, w: 400, h: 300 } }]);
+    expect(run([[down(10, 10), { tool: "ellipse" }], [move(80, 80)], [{ type: "cancel" }]]).effects).toEqual([]);
+  });
+
+  it("selects on press; a drag sends live offsets, writes at most every 250 ms, and finishes on release", () => {
+    const r = run([
+      [down(5, 5, { hit: "a:1" }), { now: 0 }],
+      [move(6, 6), { now: 10, selection: ["a:1"] }], // inside the click slop: nothing yet
+      [move(25, 5), { now: 50, selection: ["a:1"] }],
+      [move(45, 5), { now: WRITE_EVERY_MS, selection: ["a:1"] }],
+      [move(55, 5), { now: WRITE_EVERY_MS + 50, selection: ["a:1"] }],
+      [{ type: "up" }],
+    ]);
+    expect(r.effects).toEqual([
+      { type: "select", ids: ["a:1"] },
+      { type: "live", live: { drag: { ids: ["a:1"], dx: 20, dy: 0 } } },
+      { type: "move", ids: ["a:1"], dx: 40, dy: 0, final: false },
+      { type: "live", live: { drag: { ids: ["a:1"], dx: 0, dy: 0 } } },
+      { type: "live", live: { drag: { ids: ["a:1"], dx: 10, dy: 0 } } },
+      { type: "move", ids: ["a:1"], dx: 10, dy: 0, final: true },
+      { type: "live", live: null },
+    ]);
+    expect(r.mode).toEqual(idle);
+  });
+
+  it("a click on a shape is not a move; Escape takes back what a long drag already wrote", () => {
+    expect(run([[down(5, 5, { hit: "a:1" })], [{ type: "up" }]]).effects).toEqual([{ type: "select", ids: ["a:1"] }]);
+    const esc = run([[down(0, 0, { hit: "a:1" }), { selection: ["a:1"] }], [move(30, 0), { now: WRITE_EVERY_MS }], [move(50, 0), { now: WRITE_EVERY_MS + 1 }], [{ type: "cancel" }]]);
+    expect(esc.effects.filter((e) => e.type === "move")).toEqual([
+      { type: "move", ids: ["a:1"], dx: 30, dy: 0, final: false },
+      { type: "move", ids: ["a:1"], dx: -30, dy: 0, final: true },
+    ]);
+    expect(esc.effects.at(-1)).toEqual({ type: "live", live: null });
+  });
+
+  it("shift toggles; an empty press starts a marquee that keeps the shift selection", () => {
+    expect(run([[down(5, 5, { hit: "b:1", shift: true }), { selection: ["a:1"] }]]).effects).toEqual([{ type: "select", ids: ["a:1", "b:1"] }]);
+    const off = run([[down(5, 5, { hit: "a:1", shift: true }), { selection: ["a:1", "b:1"] }]]);
+    expect(off).toEqual({ mode: idle, effects: [{ type: "select", ids: ["b:1"] }] });
+    const marquee = run([[down(-10, -10, { shift: true }), { selection: ["b:1"] }], [move(120, 70)], [{ type: "up" }]]);
+    expect(marquee.effects).toEqual([{ type: "select", ids: ["b:1", "a:1"] }]);
+    const plain = run([[down(-10, -10), { selection: ["b:1"] }], [move(120, 70)], [{ type: "cancel" }]]);
+    expect(plain.effects).toEqual([{ type: "select", ids: [] }, { type: "select", ids: ["a:1"] }, { type: "select", ids: [] }]);
+  });
+
+  it("resizes from a handle, flipping past the opposite edge", () => {
+    const r = run([[down(100, 50, { handle: "se" }), { selection: ["a:1"] }], [move(150, 80), { now: 10 }], [{ type: "up" }]]);
+    expect(r.effects).toEqual([{ type: "resize", id: "a:1", rect: { x: 0, y: 0, w: 150, h: 80 }, final: true }]);
+    expect(resizeRect({ x: 0, y: 0, w: 100, h: 50 }, "w", 130, 0)).toEqual({ x: 100, y: 0, w: 30, h: 50 });
+    expect(resizeRect({ x: 0, y: 0, w: 100, h: 50 }, "n", 0, 10)).toEqual({ x: 0, y: 10, w: 100, h: 40 });
+  });
+
+  it("pans by screen distance at any zoom, and returns to idle", () => {
+    const vp = { x: 100, y: 100, zoom: 2 };
+    const r = run([[down(0, 0, { pan: true, screen: { x: 10, y: 10 } }), { viewport: vp }], [{ type: "move", at: { x: 0, y: 0 }, screen: { x: 30, y: 50 } }], [{ type: "up" }]]);
+    expect(r.effects).toEqual([{ type: "pan", viewport: { x: 90, y: 80, zoom: 2 } }]);
+    expect(r.mode).toEqual(idle);
+  });
+
+  it("text editing is a state of its own, left on done or Escape", () => {
+    const editing = step(idle, { type: "edit", id: "a:1" as ShapeId }, ctx()).mode;
+    expect(editing).toEqual({ kind: "editingText", id: "a:1" });
+    expect(step(editing, { type: "editDone" }, ctx()).mode).toEqual(idle);
+    expect(step(editing, { type: "cancel" }, ctx()).mode).toEqual(idle);
+    expect(step(editing, move(1, 1), ctx()).mode).toBe(editing);
+  });
+
+  it("a read-only role selects and pans but never draws, moves or resizes", () => {
+    const ro = { readOnly: true };
+    expect(run([[down(5, 5), { ...ro, tool: "rect" }]]).mode.kind).toBe("selecting");
+    expect(run([[down(5, 5, { hit: "a:1" }), ro], [move(80, 80), ro], [{ type: "up" }, ro]]).effects).toEqual([{ type: "select", ids: ["a:1"] }]);
+    expect(run([[down(100, 50, { handle: "se" }), { ...ro, selection: ["a:1"] }]]).mode.kind).toBe("selecting");
+  });
+});

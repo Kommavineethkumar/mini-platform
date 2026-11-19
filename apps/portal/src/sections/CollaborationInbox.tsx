@@ -8,11 +8,8 @@ import {
   useCollabRoom,
 } from "@mini/kit";
 import type { CollabRoom } from "@mini/sdk";
-import {
-  notifications,
-  readNotification,
-  type MentionNotification,
-} from "../portal";
+import { notificationWords, type OrgNotification } from "@mini/types";
+import { notifications, readNotification } from "../portal";
 import { useLive, useSession } from "../session";
 import { bare } from "../util";
 import { openBoard } from "./Projects";
@@ -20,7 +17,7 @@ import { openBoard } from "./Projects";
 export function CollaborationInbox() {
   const s = useSession();
   const org = bare(s.org.id);
-  const [items, setItems] = useState<MentionNotification[]>([]);
+  const [items, setItems] = useState<OrgNotification[]>([]);
   const [error, setError] = useState("");
   const [room, setRoom] = useState<CollabRoom<unknown, unknown> | null>(null);
   const state = useCollabRoom(room);
@@ -60,7 +57,7 @@ export function CollaborationInbox() {
   return (
     <Section
       title="Mentions inbox"
-      sub="Comments that mention you across your organisation."
+      sub="Mentions of you, and tasks assigned to you or your bots, across your organisation."
     >
       {room && (
         <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
@@ -81,16 +78,16 @@ export function CollaborationInbox() {
       {items.map((item) => (
         <div key={item.id} class="portal-row">
           <div style={{ flex: 1 }}>
-            <b>{item.sender}</b> mentioned you in <b>{item.title}</b>
-            <p>{item.body}</p>
+            <b>{notificationWords(item).who}</b> {notificationWords(item).action} <b>{item.title}</b>
+            {(item.kind === "task" || item.kind === "message") && <p>{item.body}</p>}
           </div>
           <Button
             size="sm"
             onClick={() => {
               openBoard(s, {
-                workspaceId: item.workspaceId,
+                workspaceId: item.workspaceId ?? "",
                 projectId: item.projectId,
-                task: item.taskId,
+                task: item.kind === "message" ? undefined : item.taskId,
               });
               void readNotification(org, item.id).then(refresh);
             }}

@@ -10,7 +10,9 @@ import { answerOf, askAndWait, asActions, asWaitStatus, islandText } from "./com
 const INVOKE_WAIT_MS = 120_000;
 
 
-export function createWorkerPlatform(ctx: WorkerCtx): AgentPlatform {
+/** `invokeWaitMs`: how long the host holds a call that needs a decision (a run nobody watches asks for none: 0). */
+export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number } = {}): AgentPlatform {
+  const waitMs = o.invokeWaitMs ?? INVOKE_WAIT_MS;
   const runs = new Map<string, Run>();
   // Older hosts expose no deadline; use their conservative default call limit.
   const deadlineAt = ctx.deadlineAt ?? Date.now() + 30_000;
@@ -74,7 +76,7 @@ export function createWorkerPlatform(ctx: WorkerCtx): AgentPlatform {
     },
     async invoke(action, input, task, mode?: Mode): Promise<InvokeResponse> {
       // waitMs: the host holds the call until someone decides, then runs it, so headless runs need no polling.
-      return bounded(ctx.cap<InvokeResponse>("actions.invoke", "invoke", { action, input, task, waitMs: INVOKE_WAIT_MS, ...(mode ? { mode } : {}) }));
+      return bounded(ctx.cap<InvokeResponse>("actions.invoke", "invoke", { action, input, task, waitMs, ...(mode ? { mode } : {}) }));
     },
     ask(task, q, onRequest, signal) {
       return askAndWait((args) => bounded(ctx.cap("actions.invoke", "ask", args)), (id, s) => this.waitRequest(id, s), task, q, onRequest, signal);

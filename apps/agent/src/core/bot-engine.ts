@@ -1328,7 +1328,8 @@ function judgeHandoff(conv: Conversation, run: Run, text: string, rule: BotHando
  * always ends.
  */
 export function evaluateBotHandoffs(conv: Conversation, run: Run, finalText: string, handoffDepth: number, o?: HandoffEvalOptions): { rule: BotHandoffRule; prompt: string }[] {
-  if (run.status === "stopped" || run.dryRun) return [];
+  // A run mail started carries someone else's words: a rule would pass them to a bot running in its own mode, unasked.
+  if (run.status === "stopped" || run.dryRun || run.mail) return [];
   const depth = Number.isFinite(handoffDepth) ? Math.max(0, Math.floor(handoffDepth)) : 0;
   const text = finalText ?? "";
   const chain = chainOf(conv, run, o);

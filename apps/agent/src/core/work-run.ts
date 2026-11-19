@@ -1,0 +1,292 @@
+// One task a bot was given, run to its end (docs/design/company-and-federation.md § 2): the work is portal state, moved by
+// compare-and-set (`claimed → running → done | failed | waiting_owner`), and only from the claim this device holds. Through
+// the work gate (core/work.ts): someone else's task waits for the owner to start it; a run that stopped for an approval nobody
+// could give here waits for the owner; a report going to people other than the owner waits for the owner's yes. A report that
+// may go out is posted on the task as the bot (`via` its name) in the same step as the move to done, so it lands only while this
+// device holds the claim; then the task moves to review if its board has a review column. While a run goes on (waiting on
+// approvals too) this device renews its claim, and a run whose claim another device took back is stopped. The same steps run
+// headless in the worker (the host router) and in the Agent view (the owner's Start).
+import type { BotAddress } from "@mini/types";
+import type { Conversation, KvStore, RunStatus, WorkTrigger } from "./types";
+import { checkBotRateLimit } from "./bot-engine";
+import { sha256Hex } from "./store";
+import { TASK_ASSIGN_TOOL } from "./virtual";
+import { ownBotId, reportBody, startsNow, taskGate, taskPrompt, type WorkError, type WorkState, type WorkTask, type WorkWait } from "./work";
+
+/** The portal, as the bot's owner: only their own bots' tasks. */
+export interface WorkPortal {
+  task(id: string): Promise<WorkTask>;
+  queue(): Promise<WorkTask[]>;
+  /** One compare-and-set; `report` (with `to: "done"`) is posted on the task as the bot in the same step, or not at all. */
+  move(id: string, m: { from: WorkState; to: WorkState; host: string; wait?: WorkWait; code?: WorkError; report?: { body: string; via: string }; run?: string; reportHash?: string; deferUntil?: number }): Promise<WorkTask>;
+  /** This host's claim goes on (`conflict` once another host holds it). */
+  renew(id: string, host: string): Promise<void>;
+  column(id: string, column: string): Promise<void>;
+}
+
+/** How long work given back over the bot's runs per hour waits at least, and at most (the portal's limit). */
+const MIN_DEFER_MS = 30_000;
+const MAX_DEFER_MS = 60 * 60_000 - 1_000;
+
+/** How often a run renews its claim: well inside the portal's 15 minutes before a claim may be taken back. */
+export const RENEW_EVERY_MS = 60_000;
+
+export interface WorkRunResult {
+  runId: string;
+  status: RunStatus;
+  text: string;
+  error?: string;
+  /** It stopped for an approval nobody could give where it ran. */
+  needsOwner?: boolean;
+}
+
+export interface WorkHost {
+  portal: WorkPortal;
+  kv: KvStore;
+  /** The signed-in owner's user id on the portal. */
+  owner: string;
+  /** The bot as stored on this device. */
+  bot(id: string): Promise<Conversation | undefined>;
+  /**
+   * One run of the bot on the task, in the task's own chat (core/work.ts `workChat`), held to Ask, memory off. `signal` aborts
+   * it when this device no longer holds the task.
+   */
+  run(bot: Conversation, prompt: string, trigger: WorkTrigger, signal: AbortSignal): Promise<WorkRunResult>;
+  now?(): number;
+  /** Tests: how often the claim is renewed (default `RENEW_EVERY_MS`). */
+  renewEveryMs?: number;
+}
+
+export type WorkOutcome =
+  | { outcome: "done"; runId?: string }
+  | { outcome: "failed"; error: string; runId?: string }
+  | { outcome: "waiting"; wait: WorkWait; runId?: string }
+  | { outcome: "skipped"; reason: string };
+
+/**
+ * A report held for the owner's yes, on the device that ran it. The portal knows it by `runId` and `hash` (of `text`): only
+ * the report waiting there now can be posted, and one turned down on any device never is.
+ */
+export interface HeldReport { taskId: string; botId: string; runId: string; text: string; hash: string; at: number }
+export const heldKey = (taskId: string) => `work-held:${taskId}`;
+export const reportHash = (text: string) => sha256Hex(text);
+
+/** This device's held report for `t`, when it is the one waiting at the portal; a copy that is not (declined, replaced) is dropped. */
+export async function heldReport(kv: KvStore, t: Pick<WorkTask, "id" | "work">): Promise<HeldReport | undefined> {
+  const held = await kv.get<HeldReport>(heldKey(t.id)).catch(() => undefined);
+  if (!held) return undefined;
+  const waiting = t.work?.state === "waiting_owner" && t.work.wait === "result" ? t.work.held : undefined;
+  if (waiting && held.runId === waiting.run && held.hash === waiting.hash && typeof held.text === "string" && reportHash(held.text) === held.hash) return held;
+  // the portal says it waits for another run's report, or for none: this copy can never be posted
+  if (t.work && !(t.work.state === "waiting_owner" && t.work.wait === "result" && !t.work.held)) await kv.delete?.(heldKey(t.id));
+  return undefined;
+}
+/** What went wrong with a task's work in detail, on the device it ran on: the portal keeps only a code. */
+export interface WorkDetail { code: WorkError; detail: string; at: number }
+export const detailKey = (taskId: string) => `work-detail:${taskId}`;
+
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const code = (e: unknown) => (e && typeof e === "object" ? (e as { code?: unknown }).code : undefined);
+/** Another device moved the work meanwhile: nothing more is this one's to do. */
+const moved = (e: unknown) => code(e) === "conflict" || code(e) === "not_found";
+
+/** The review column of a board, if it has one that the task has not passed. */
+export function reviewColumn(t: Pick<WorkTask, "column" | "columns">): string | null {
+  const cols = t.columns ?? [];
+  const i = cols.findIndex((c) => c.id === "review" || /\breview\b/i.test(c.name));
+  if (i < 0) return null;
+  const at = cols.findIndex((c) => c.id === t.column);
+  return at >= 0 && at >= i ? null : cols[i]!.id;
+}
+
+/** The work done with its report, in one step the portal takes only from `from` as it holds it; then to review. */
+async function finish(h: WorkHost, t: WorkTask, from: WorkState, host: string, via: string, body: string, fence: Record<string, unknown> = {}): Promise<void> {
+  await h.portal.move(t.id, { from, to: "done", host, report: { body, via: via.slice(0, 60) }, ...fence });
+  const review = reviewColumn(t);
+  if (review) await h.portal.column(t.id, review).catch(() => undefined);
+}
+
+/**
+ * Renews this host's claim on `taskId` while a run goes on. The first renewal the portal refuses because another host holds
+ * the task aborts `ac`: the run stops, and nothing of it is posted.
+ */
+function keepClaim(h: WorkHost, taskId: string, host: string, ac: AbortController): { stop(): void; readonly lost: boolean } {
+  let lost = false;
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const every = h.renewEveryMs ?? RENEW_EVERY_MS;
+  // a timeout chain, not an interval: the host's worker runtime has only setTimeout
+  const beat = async () => {
+    try {
+      await h.portal.renew(taskId, host);
+    } catch (e) {
+      if (moved(e)) { lost = true; ac.abort(); return; }
+    }
+    if (!stopped) timer = setTimeout(() => void beat(), every);
+  };
+  timer = setTimeout(() => void beat(), every);
+  return { stop: () => { stopped = true; if (timer !== undefined) clearTimeout(timer); }, get lost() { return lost; } };
+}
+
+const LOST = "Another device took the task back while it ran: nothing of this run was posted.";
+
+/**
+ * Run a task this device claimed (`claimed` with `host`). `started`: the owner pressed Start, so work someone else gave the
+ * bot runs now; it still reports to others only with the owner's yes.
+ */
+export async function runTask(h: WorkHost, taskId: string, host: string, o: { started?: boolean } = {}): Promise<WorkOutcome> {
+  const t = await h.portal.task(taskId);
+  if (t.work?.state !== "claimed" || t.work.host !== host) return { outcome: "skipped", reason: "This device does not hold the task." };
+  const move = (to: WorkState, extra: { wait?: WorkWait; code?: WorkError; deferUntil?: number } = {}) => h.portal.move(taskId, { from: t.work!.state, to, host, ...extra });
+  const at = () => h.now?.() ?? Date.now();
+  // A failure goes to the portal as a code; its detail is kept here, for the owner.
+  const fail = async (code: WorkError, detail: string, via: (to: WorkState, extra: { code: WorkError }) => Promise<unknown>, runId?: string): Promise<WorkOutcome> => {
+    const error = detail.slice(0, 400);
+    await h.kv.set(detailKey(taskId), { code, detail: error, at: at() } satisfies WorkDetail).catch(() => undefined);
+    await via("failed", { code });
+    return { outcome: "failed", error, ...(runId ? { runId } : {}) };
+  };
+  const botId = ownBotId(t.assignee, h.owner);
+  const bot = botId ? await h.bot(botId) : undefined;
+  if (!bot?.bot || !botId) return fail("bot_missing", "That bot is not on the device that took the task.", (to, x) => move(to, x).catch(() => undefined));
+  const address = (t.bot?.address ?? t.assignee) as BotAddress;
+  if (!startsNow(taskGate(t, address), o.started)) {
+    await move("waiting_owner", { wait: "start" });
+    return { outcome: "waiting", wait: "start" };
+  }
+  // The bot's own limits hold for tasks as for mail and triggers: an open circuit fails the task (its owner resets the bot and
+  // tries again); over its runs per hour, the claim goes back to the queue, deferred until the bot may run again, so no host
+  // takes it again at once.
+  if (bot.botHealth?.circuitOpen && !o.started) return fail("circuit_open", "The bot stopped running by itself after repeated failures. Reset it in Bot Studio, then try again.", move);
+  const rate = await checkBotRateLimit(h.kv, bot, at(), { consume: true });
+  if (!rate.allowed) {
+    const deferUntil = at() + Math.min(MAX_DEFER_MS, Math.max(MIN_DEFER_MS, rate.retryAfterMs ?? MIN_DEFER_MS));
+    await move("queued", { deferUntil }).catch(() => undefined);
+    return { outcome: "skipped", reason: "The bot is over its runs per hour: the task waits in the queue until it may run again." };
+  }
+  // The task as the run starts is what it runs on and what decides it: an edit since the claim counts.
+  let now: WorkTask;
+  try {
+    now = await h.portal.move(taskId, { from: "claimed", to: "running", host });
+  } catch (e) {
+    if (moved(e)) return { outcome: "skipped", reason: "The work moved meanwhile." };
+    throw e;
+  }
+  const running = (to: WorkState, extra: { wait?: WorkWait; code?: WorkError } = {}) => h.portal.move(taskId, { from: "running", to, host, ...extra }).catch((e) => { if (!moved(e)) throw e; });
+  const gate = taskGate(now, address);
+  if (!startsNow(gate, o.started)) {
+    await running("waiting_owner", { wait: "start" });
+    return { outcome: "waiting", wait: "start" };
+  }
+  const trigger: WorkTrigger = { taskId, bot: address, botName: bot.title, depth: now.depth, own: gate.from === "owner", workspaceId: now.workspaceId, projectId: now.projectId };
+  const ac = new AbortController();
+  const claim = keepClaim(h, taskId, host, ac);
+  let r: WorkRunResult;
+  try {
+    r = await h.run(bot, taskPrompt(now, address, bot.botMayAssign ? { assignTool: TASK_ASSIGN_TOOL } : {}), trigger, ac.signal);
+  } catch (e) {
+    if (claim.lost) return { outcome: "skipped", reason: LOST };
+    return fail("not_started", `The run could not start: ${errText(e)}`, running);
+  } finally {
+    claim.stop();
+  }
+  if (claim.lost) return { outcome: "skipped", reason: LOST };
+  if (r.needsOwner) {
+    await running("waiting_owner", { wait: "approval" });
+    return { outcome: "waiting", wait: "approval", runId: r.runId };
+  }
+  if (r.status !== "done") {
+    const code: WorkError = r.status === "stopped" ? "run_stopped" : "run_failed";
+    return fail(code, r.error ?? (code === "run_stopped" ? "The run stopped early." : "The run failed."), running, r.runId);
+  }
+  if (gate.results === "ask") {
+    const text = reportBody(r.text);
+    const hash = reportHash(text);
+    await h.kv.set(heldKey(taskId), { taskId, botId, runId: r.runId, text, hash, at: at() } satisfies HeldReport);
+    try {
+      await h.portal.move(taskId, { from: "running", to: "waiting_owner", host, wait: "result", run: r.runId, reportHash: hash });
+    } catch (e) {
+      await h.kv.delete?.(heldKey(taskId));
+      if (moved(e)) return { outcome: "skipped", reason: LOST };
+      throw e;
+    }
+    return { outcome: "waiting", wait: "result", runId: r.runId };
+  }
+  try {
+    await finish(h, now, "running", host, bot.title, reportBody(r.text));
+  } catch (e) {
+    if (moved(e)) return { outcome: "skipped", reason: LOST };
+    throw e;
+  }
+  return { outcome: "done", runId: r.runId };
+}
+
+/** The owner starts work that waits for them: claimed here, then run (the view, where approvals can be answered). */
+export async function startWaiting(h: WorkHost, taskId: string, host: string): Promise<WorkOutcome> {
+  const t = await h.portal.task(taskId);
+  if (t.work?.state !== "waiting_owner" || t.work.wait === "result") return { outcome: "skipped", reason: "It no longer waits to be started." };
+  try {
+    await h.portal.move(taskId, { from: "waiting_owner", to: "claimed", host });
+  } catch (e) {
+    if (moved(e)) return { outcome: "skipped", reason: "It was started meanwhile." };
+    throw e;
+  }
+  return runTask(h, taskId, host, { started: true });
+}
+
+/** The longest report a task takes (the portal's comment limit). */
+export const MAX_REPORT = 4000;
+
+/**
+ * The owner lets a held report go: `text`, what they read (and perhaps edited) of it, is posted on the task as the bot as given
+ * (less the surrounding whitespace a comment never keeps), and the work is done. Only the report waiting now, from this device,
+ * can be let go.
+ */
+export async function postHeld(h: WorkHost, taskId: string, host: string, text: string): Promise<WorkOutcome> {
+  const body = typeof text === "string" ? text.trim() : "";
+  if (!body || body.length > MAX_REPORT) throw Object.assign(new Error(`A report is 1–${MAX_REPORT} characters.`), { code: "invalid_input" });
+  const t = await h.portal.task(taskId);
+  if (t.work?.state !== "waiting_owner" || t.work.wait !== "result") {
+    await h.kv.delete?.(heldKey(taskId));
+    return { outcome: "skipped", reason: "No report waits for you on this task." };
+  }
+  const held = await heldReport(h.kv, t);
+  if (!held) return { outcome: "skipped", reason: "The report waiting is on the device that ran the task." };
+  const bot = await h.bot(held.botId);
+  // One step, for this run's report only: posted once, and done only if it is posted (a report that fails to post still waits).
+  try {
+    await finish(h, t, "waiting_owner", host, bot?.title ?? t.bot?.name ?? "Bot", body, { run: held.runId, reportHash: held.hash });
+  } catch (e) {
+    if (moved(e)) return { outcome: "skipped", reason: "The task moved meanwhile." };
+    throw e;
+  }
+  await h.kv.delete?.(heldKey(taskId));
+  return { outcome: "done", runId: held.runId };
+}
+
+/** The owner turns work down: it fails with their reason, and any held report is dropped. */
+export async function declineWaiting(h: WorkHost, taskId: string, host: string): Promise<WorkOutcome> {
+  try {
+    await h.portal.move(taskId, { from: "waiting_owner", to: "failed", host, code: "declined" });
+  } catch (e) {
+    if (moved(e)) return { outcome: "skipped", reason: "The task moved meanwhile." };
+    throw e;
+  }
+  await h.kv.delete?.(heldKey(taskId));
+  return { outcome: "failed", error: "Its owner turned it down." };
+}
+
+/** What the Work page says about one task. */
+export function workLine(t: Pick<WorkTask, "work">): string {
+  const w = t.work;
+  if (!w) return "No work";
+  switch (w.state) {
+    case "queued": return "Queued";
+    case "claimed": return "Taken by a device";
+    case "running": return "Working on it";
+    case "done": return "Done";
+    case "failed": return `Failed${w.error ? `: ${w.error}` : ""}`;
+    case "waiting_owner":
+      return w.wait === "result" ? "Report waits for your yes" : w.wait === "approval" ? "Stopped for your approval" : "Waits for you to start it";
+  }
+}

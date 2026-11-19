@@ -65,6 +65,12 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/portal/{account}/{*path}", any(portal_proxy))
         .route("/collab/{scope_kind}/{scope_id}/{room}", get(collab_room).delete(collab_room))
         .route("/collab/{scope_kind}/{scope_id}/{room}/{action}", post(collab_action))
+        .route("/messages/conversations", get(messages_conversations).post(messages_conversations))
+        .route("/messages/conversations/{id}", get(messages_conversation))
+        .route("/messages/conversations/{id}/messages", get(messages_history).post(messages_history))
+        .route("/messages/conversations/{id}/read", post(messages_read))
+        .route("/messages/conversations/{id}/members", post(messages_members))
+        .route("/messages/mailbox", get(messages_mailbox))
         .route("/apps", get(list_apps))
         .route("/apps/install", post(install))
         .route("/apps/install/confirm", post(install_confirm))
@@ -381,6 +387,17 @@ async fn delete_account(State(s): State<S>, c: Caller, Path(id): Path<String>) -
     ok(json!({}))
 }
 
+/// The portal's answer as it is, with its `Retry-After` (whole seconds), so an app backs off as long as the portal asked.
+fn passthrough(r: portal::PortalResponse) -> Response {
+    let mut b = Response::builder()
+        .status(StatusCode::from_u16(r.status).unwrap_or(StatusCode::BAD_GATEWAY))
+        .header("content-type", r.content_type);
+    if let Some(ms) = r.retry_after_ms {
+        b = b.header("retry-after", ms.div_ceil(1000).to_string());
+    }
+    b.body(Body::from(r.body)).unwrap()
+}
+
 async fn portal_proxy(
     State(s): State<S>,
     c: Caller,
@@ -401,11 +418,7 @@ async fn portal_proxy(
     let ct = headers.get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("application/json").to_string();
     let body = if body.is_empty() { None } else { Some((body.to_vec(), ct)) };
     let r = portal::proxy(&s, &account, method.as_str(), &path, query.as_deref(), body).await?;
-    Ok(Response::builder()
-        .status(StatusCode::from_u16(r.status).unwrap_or(StatusCode::BAD_GATEWAY))
-        .header("content-type", r.content_type)
-        .body(Body::from(r.body))
-        .unwrap())
+    Ok(passthrough(r))
 }
 
 // ---------------------------------------------------------------- collab rooms
@@ -485,11 +498,96 @@ async fn collab_forward(
         .map_err(|_| err(ErrorCode::InvalidInput, "Request body too large."))?;
     let body = if body.is_empty() { None } else { Some((body.to_vec(), "application/json".to_string())) };
     let r = portal::call(s, &acct, method.as_str(), &path, body).await?;
-    Ok(Response::builder()
-        .status(StatusCode::from_u16(r.status).unwrap_or(StatusCode::BAD_GATEWAY))
-        .header("content-type", r.content_type)
-        .body(Body::from(r.body))
-        .unwrap())
+    Ok(passthrough(r))
+}
+
+// ---------------------------------------------------------------- messages
+
+/// Largest body of a messages call: a 16 KB message escaped as JSON, with room to spare. The portal checks the real limits.
+const MESSAGES_BODY_LIMIT: usize = 256 * 1024;
+
+/// The person (shell, CLI), or an app or its agent run that holds `collab.messages`. Messages cross apps, so unlike rooms the
+/// app id narrows nothing: the grant is the whole check, and what the person may read is the portal's to decide.
+fn messages_caller(s: &S, c: &Caller) -> Result<(), ApiError> {
+    if c.is_user() {
+        return Ok(());
+    }
+    let app_id = match (c.kind, &c.app_id) {
+        (TokenKind::App | TokenKind::AgentRun, Some(id)) => id,
+        _ => return Err(forbidden("Only the shell and apps with collab.messages can use team messages.")),
+    };
+    let app = apps::find_app(s, app_id)?.ok_or_else(|| forbidden("App not installed."))?;
+    dispatch::grant_constraints(s, &app, portal::MESSAGES_CAPABILITY)?;
+    Ok(())
+}
+
+/// Sends a messages call to `orgs/{org}/{rest}` on the portal of `?account=&org=` with the person's portal token, passing on
+/// only the query keys in `pass`. `rest` is `conversations/<id><tail>` when `id` is given, else `tail`. The portal's answer
+/// comes back as it is.
+#[allow(clippy::too_many_arguments)]
+async fn messages_forward(s: &S, c: &Caller, method: Method, id: Option<&str>, tail: &str, pass: &[&str], q: HashMap<String, String>, req: Request) -> ApiResult<Response> {
+    messages_caller(s, c)?;
+    let rest = match id {
+        Some(id) => format!("conversations/{}{tail}", conversation_id(id)?),
+        None => tail.to_string(),
+    };
+    let text = |k: &str| q.get(k).map(String::as_str).filter(|v| !v.is_empty());
+    let (acct, org) = portal::messages_target(s, text("account"), text("org"))?;
+    let enc = portal::enc;
+    let query: Vec<String> = pass.iter().filter_map(|k| text(k).map(|v| format!("{k}={}", enc(v)))).collect();
+    let mut path = format!("orgs/{}/{rest}", enc(&org));
+    if !query.is_empty() {
+        path = format!("{path}?{}", query.join("&"));
+    }
+    let body = if method == Method::GET {
+        None
+    } else {
+        let b = axum::body::to_bytes(req.into_body(), MESSAGES_BODY_LIMIT)
+            .await
+            .map_err(|_| err(ErrorCode::InvalidInput, "Request body too large."))?;
+        (!b.is_empty()).then(|| (b.to_vec(), "application/json".to_string()))
+    };
+    let r = portal::call(s, &acct, method.as_str(), &path, body).await?;
+    Ok(passthrough(r))
+}
+
+/// `GET|POST /api/v1/messages/conversations?account=&org=&kind=`
+async fn messages_conversations(State(s): State<S>, c: Caller, method: Method, Query(q): Q, req: Request) -> ApiResult<Response> {
+    messages_forward(&s, &c, method, None, "conversations", &["kind"], q, req).await
+}
+
+/// `GET /api/v1/messages/conversations/{id}`
+async fn messages_conversation(State(s): State<S>, c: Caller, method: Method, Path(id): Path<String>, Query(q): Q, req: Request) -> ApiResult<Response> {
+    messages_forward(&s, &c, method, Some(&id), "", &[], q, req).await
+}
+
+/// `GET|POST /api/v1/messages/conversations/{id}/messages?since=&limit=`
+async fn messages_history(State(s): State<S>, c: Caller, method: Method, Path(id): Path<String>, Query(q): Q, req: Request) -> ApiResult<Response> {
+    messages_forward(&s, &c, method, Some(&id), "/messages", &["since", "limit"], q, req).await
+}
+
+/// `POST /api/v1/messages/conversations/{id}/read`
+async fn messages_read(State(s): State<S>, c: Caller, method: Method, Path(id): Path<String>, Query(q): Q, req: Request) -> ApiResult<Response> {
+    messages_forward(&s, &c, method, Some(&id), "/read", &[], q, req).await
+}
+
+/// `POST /api/v1/messages/conversations/{id}/members {add?, remove?}`
+async fn messages_members(State(s): State<S>, c: Caller, method: Method, Path(id): Path<String>, Query(q): Q, req: Request) -> ApiResult<Response> {
+    messages_forward(&s, &c, method, Some(&id), "/members", &[], q, req).await
+}
+
+/// A conversation id as the portal makes them (`cnv_<hex>`): letters, digits, `_` and `-`, so it is always one path segment.
+fn conversation_id(id: &str) -> Result<&str, ApiError> {
+    if (1..=128).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-')) {
+        Ok(id)
+    } else {
+        Err(err(ErrorCode::InvalidInput, "That is not a conversation id."))
+    }
+}
+
+/// `GET /api/v1/messages/mailbox?account=&org=&as=`
+async fn messages_mailbox(State(s): State<S>, c: Caller, method: Method, Query(q): Q, req: Request) -> ApiResult<Response> {
+    messages_forward(&s, &c, method, None, "mailbox", &["as"], q, req).await
 }
 
 // ---------------------------------------------------------------- apps
@@ -2253,6 +2351,14 @@ mod tests {
     fn civil_dates() {
         assert_eq!(super::civil(0), (1970, 1, 1));
         assert_eq!(super::civil(20_399), (2025, 11, 7));
+    }
+
+    #[test]
+    fn a_passed_through_answer_keeps_the_portals_retry_after() {
+        let r = |status, retry_after_ms| passthrough(portal::PortalResponse { status, content_type: "application/json".into(), body: b"{}".to_vec(), retry_after_ms });
+        let limited = r(429, Some(1500));
+        assert_eq!((limited.status().as_u16(), limited.headers()["retry-after"].to_str().unwrap()), (429, "2"));
+        assert!(r(200, None).headers().get("retry-after").is_none());
     }
 
     /// A portal that signs anyone in, has one workspace with one project, and echoes what reaches its collab routes.

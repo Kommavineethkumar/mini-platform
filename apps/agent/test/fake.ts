@@ -94,6 +94,8 @@ export class FakePlatform implements AgentPlatform {
     };
   }
   ask: AgentPlatform["ask"] = undefined;
+  /** Bot mail, when a test gives the platform a mail port (`mini.messages` in the view). */
+  mail: AgentPlatform["mail"] = undefined;
   /** The project context each invoke was sent with, parallel to `invocations`. */
   contexts: (RunContext | undefined)[] = [];
   async invoke(action: string, input: unknown, task: string, mode?: Mode, context?: RunContext) {

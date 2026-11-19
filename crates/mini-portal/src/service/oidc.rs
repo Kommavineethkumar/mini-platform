@@ -275,6 +275,8 @@ pub fn exchange(tx: &mut dyn Tx, org_key: &str, body: Value) -> MiniResult<Value
                 joined_at: now,
                 offboard_at: None,
                 transfer_to: None,
+                title: None,
+                manager_user_id: None,
             })?;
         }
     }

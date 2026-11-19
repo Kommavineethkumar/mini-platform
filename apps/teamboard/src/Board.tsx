@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
+import { userAddress } from "@mini/types";
 import { Badge, Button, Empty, ErrorNote, Icon, IconButton, Kbd, PageHead, Pill, Segmented, Skeleton, inShell } from "@mini/kit";
-import { FILTERABLE, GROUPABLE, agentNames, bare, inOrganisation, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, groupTasks, indexFromY, isEmptyValue, labelKind, missingRequired, moveLocal, visibleFields } from "./core";
+import { FILTERABLE, GROUPABLE, agentNames, assigneeName, bare, inOrganisation, isBotTask, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, groupTasks, indexFromY, isEmptyValue, labelKind, missingRequired, moveLocal, visibleFields } from "./core";
 import type { BlockedBy, BoardData, Column, Ctx, FieldDef, FieldValues, Filter, Milestone, Person, Task, TaskGroup } from "./core";
 import { apiFor, whoAmI } from "./api";
 import { BoardCollaboration, BoardMentions, useBoardPresence } from "./Collaboration";
 import { TaskSheet } from "./TaskSheet";
-import { AssigneeMark, BlockedPill, BotRun, MilestoneBadge, RiskPills } from "./parts";
+import { AssigneeMark, BlockedPill, BotRun, MilestoneBadge, RiskPills, WorkPill } from "./parts";
 import { CardField, FieldControl } from "./fields";
 import { BoardSettings } from "./BoardSettings";
 import { ChooseTemplateCard } from "./Templates";
 import { onSidebarActivate, syncSidebar } from "./sidebar";
-import { PERSONAL_ME, personalApi } from "./personal";
+import { PERSONAL_ME, drivePersonalWork, personalBoard, startPersonalWork } from "./personal";
+import { runPersonalTask } from "./bots";
 import type { KvStore } from "./personal";
 import { agentHandoff, runBlockedReason } from "./handoff";
 import type { HandoffContext } from "./handoff";
@@ -62,7 +64,8 @@ export function taskParam(p: unknown): string | undefined {
 export function Board({ ctx }: { ctx: Ctx }) {
   // in a local workspace there is no portal: the board is the personal one, kept in storage.kv on this device
   const personal = !inOrganisation(ctx);
-  const api = useMemo(() => (personal ? personalApi(viewStore(ctx.workspace), ctx) : apiFor(ctx)), [personal, ctx.account, ctx.workspace, ctx.project]);
+  const local = useMemo(() => (personal ? personalBoard(viewStore(ctx.workspace), ctx) : null), [personal, ctx.workspace]);
+  const api = useMemo(() => local?.api ?? apiFor(ctx), [local, ctx.account, ctx.workspace, ctx.project]);
   const [data, setData] = useState<BoardData | null>(null);
   const [me, setMe] = useState<{ id: string; name: string } | null>(personal ? PERSONAL_ME : null);
   const [query, setQuery] = useState("");
@@ -114,6 +117,22 @@ export function Board({ ctx }: { ctx: Ctx }) {
     }
   }, [api]);
   const flush = () => { if (stale.current && busy.current === 0 && !dragRef.current) void load(true); };
+  // A personal board's bot tasks run on this device (an organisation board's run on their owner's devices, never from here).
+  const driving = useRef(false);
+  const drive = useCallback(async () => {
+    if (!local || driving.current) return;
+    driving.current = true;
+    try { if (await drivePersonalWork(local, runPersonalTask)) await load(true); }
+    catch { /* the Agent is not here: the tasks stay queued */ }
+    finally { driving.current = false; await load(true); }
+  }, [local, load]);
+  // the owner starts a personal task an app or an agent wrote, having read it in the sheet
+  const startWork = useCallback(async (t: Task) => {
+    if (!local) return;
+    try { await startPersonalWork(local, t.id, runPersonalTask); }
+    catch (e) { setError(explain(e)); }
+    finally { await load(true); }
+  }, [local, load]);
 
   // an organisation board follows the portal's change feed through the host, so a teammate's change shows within a second
   const live = useLiveSync({
@@ -123,7 +142,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   });
 
   useEffect(() => {
-    void load().then(() => sync());
+    void load().then(() => sync()).then(() => drive());
     if (!personal) whoAmI(ctx.account ?? "").then(setMe).catch(() => {});
     const onFocus = () => void load(true);
     window.addEventListener("focus", onFocus);
@@ -246,7 +265,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     if (ffDef && fieldFilter?.value && fieldFilter.value !== "none" && !(ffDef.id in fields) && (ffDef.type === "select" || ffDef.type === "person" || ffDef.type === "agent")) fields[ffDef.id] = fieldFilter.value;
     // …and while the list is filtered by a milestone, a new task joins it for the same reason
     const milestoneId = effMs && effMs !== "none" ? effMs : undefined;
-    const made = await write(() => api.createTask({ title: t, column, assignee: filter === "me" && meId ? { kind: "user", id: meId } : undefined, fields: Object.keys(fields).length ? fields : undefined, milestoneId }));
+    const made = await write(() => api.createTask({ title: t, column, assignee: filter === "me" && meId ? userAddress(meId) ?? undefined : undefined, fields: Object.keys(fields).length ? fields : undefined, milestoneId }));
     if (!made) return false;
     setData((d) => (d ? { ...d, tasks: [...d.tasks, made] } : d));
     void sync(true);
@@ -530,7 +549,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
       {data && open && (
         <TaskSheet presenceRoom={presenceRoom} key={open.id} task={open} data={data} meId={meId} api={api} today={today} agents={agentNames(tasks, defs)} milestones={milestones} canApprove={canApprove}
-          onClose={() => setOpenId(null)} onSaved={afterSave} onRunWithAgent={onRun} onCommented={(id) => setData((d) => (d ? { ...d, tasks: d.tasks.map((x) => (x.id === id ? { ...x, commentCount: x.commentCount + 1 } : x)) } : d))}
+          onClose={() => setOpenId(null)} onSaved={afterSave} onRunWithAgent={onRun} onBotAssigned={() => void drive()} {...(local ? { onStartWork: (t: Task) => void startWork(t) } : {})} onCommented={(id) => setData((d) => (d ? { ...d, tasks: d.tasks.map((x) => (x.id === id ? { ...x, commentCount: x.commentCount + 1 } : x)) } : d))}
           onDeleted={(id) => { setOpenId(null); setData((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== id) } : d)); mini.ui.toast("Task deleted"); void sync(true); }} />
       )}
       {data && settingsOpen && <BoardSettings api={api} data={data} today={today} onClose={() => setSettingsOpen(false)} onSaved={() => void load()} />}
@@ -639,7 +658,7 @@ function Card({ task, cardDefs, people, today, milestone, personal, selected, dr
   onOpen: (t: Task) => void; onRun: (t: Task) => void; onDragStart: (e: DragEvent, t: Task) => void; onDragEnd: () => void; onKey: (e: KeyboardEvent, t: Task) => void;
 }) {
   const due = dueInfo(task.due, today);
-  const who = !task.assignee ? "Unassigned" : task.assignee.kind === "agent" ? `${task.assignee.name}` : task.assignee.name;
+  const who = assigneeName(task);
   const titleId = `t-title-${task.id}`;
   const gate: AgentGate = agentGate(task, personal);
   const highRisk = task.risk === "high";
@@ -655,12 +674,13 @@ function Card({ task, cardDefs, people, today, milestone, personal, selected, dr
       {cardDefs.some((d) => !isEmptyValue(task.fields?.[d.id])) && <span class="t-cf">{cardDefs.map((d) => <CardField key={d.id} def={d} value={task.fields?.[d.id]} people={people} today={today} />)}</span>}
       <span class="t-meta">
         <AssigneeMark task={task} />
-        <span class="who">{task.assignee?.kind === "agent" ? `Bot · ${who}` : who}</span>
+        <span class="who">{isBotTask(task) ? `Bot · ${who}` : who}</span>
+        {task.work && <WorkPill work={task.work} />}
         {due && <span class={`due ${due.tone}`}>{due.label}</span>}
         {task.commentCount > 0 && <span class="cc" title={`${task.commentCount} comments`}><Icon name="note" size={12} /> {task.commentCount}</span>}
       </span>
     </button>
-    {task.assignee?.kind === "agent" && <BotRun taskId={task.id} />}
+    {isBotTask(task) && <BotRun taskId={task.id} />}
     <button type="button" class="t-run" aria-label={gate === "open" ? "Run with Agent" : "Approval needed before running with Agent"} aria-describedby={titleId}
       title={gate === "open" ? "Run with Agent" : gate === "pending" ? "Approval pending" : "Needs approval before an agent runs it"} onClick={() => onRun(task)}>
       <Icon name={gate === "open" ? "agent" : "shield"} size={13} />

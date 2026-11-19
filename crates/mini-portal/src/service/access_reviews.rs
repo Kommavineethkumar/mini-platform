@@ -190,6 +190,7 @@ fn remove_member(
             return Ok(());
         }
         tx.remove_scope_member(MemberScope::Workspace, &r.scope_id, user_id)?;
+        super::people::drop_stale_leads(tx, Some(user), &r.scope_id, None)?;
     } else if let Some(mut member) = tx.org_member(&r.org_id, user_id)? {
         if member.status == MemberStatus::Removed {
             return Ok(());
@@ -204,11 +205,11 @@ fn remove_member(
                 ));
             }
         }
-        member.status = MemberStatus::Removed;
-        member.offboard_at = Some(now_ms());
+        // The same final step as offboarding: scopes, reporting line, leads, tokens and devices. A transfer the
+        // offboarding named is not made; the review only removes.
         member.transfer_to = None;
-        tx.upsert_org_member(&member)?;
-        tx.remove_user_from_org_scopes(&r.org_id, user_id)?;
+        member.offboard_at = None;
+        super::orgs::finalize_removal(tx, Some(user), member)?;
     }
     audit(
         tx,

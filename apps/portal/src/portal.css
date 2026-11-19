@@ -108,6 +108,15 @@
 }
 .portal-rowbtn:hover { background: var(--hover); }
 
+/* Org chart: nested lists, each level indented on a hairline so a branch reads as one group. */
+.portal-chart, .portal-chart ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.portal-chart ul { margin: 2px 0 4px calc(var(--icon-hit) / 2); padding-left: calc(var(--icon-hit) / 2 + 2px); border-left: 1px solid var(--hair2); }
+.portal-chart-node { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.portal-chart-spacer { width: var(--icon-hit); flex: none; }
+/* A name that opens another person: a real button that reads as a link. */
+.portal-linkbtn { border: 0; margin: 0; padding: 0; background: none; font: inherit; color: var(--accent-ink, var(--accent)); text-align: left; text-decoration: underline; text-underline-offset: 2px; }
+.portal-linkbtn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
+
 .portal-cardbtn:focus-visible, .portal-rowbtn:focus-visible, .portal-navselect:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;

@@ -18,6 +18,8 @@ import { MemorySheet } from "./MemorySheet";
 import { Composer, NoModels, RunBody, StatusPill, attIcon, openRun, useCtl } from "./parts";
 import { turnBranches, type TurnBranches } from "./run/branches";
 import { Tasks } from "./Tasks";
+import { MailView } from "./MailView";
+import { WorkView } from "./WorkView";
 import { WorktreeDialog } from "./WorktreeDialog";
 
 /** "◀ 1/2 ▶" on a message that exists in more than one version: step between the branches that start here. */
@@ -526,7 +528,7 @@ export function Chat({ c }: { c: Controller }) {
   const roomy = useWide(1080);
   const [showList, setShowList] = useState<boolean | null>(null);
   const listOpen = showList ?? (hosted ? false : wide);
-  const [page, setPage] = useState<"chat" | "tasks">("chat");
+  const [page, setPage] = useState<"chat" | "tasks" | "mail" | "work">("chat");
   // Bot Studio sheets: making a bot, and the open bot's settings.
   const [studio, setStudio] = useState<"new" | "settings" | null>(null);
   const [worktreeOpen, setWorktreeOpen] = useState(false);
@@ -547,7 +549,8 @@ export function Chat({ c }: { c: Controller }) {
   // A new chat is the hero: the full backdrop with the composer card in the middle of it. A thread keeps the forest as a
   // frame around the conversation, its text on smoked-glass cushions (`.ag-art-thread` in agent.css).
   const hero = page === "chat" && s.ready && !conv && !noModels;
-  const title = page === "tasks" ? "Tasks" : conv?.title || "New chat";
+  const title = page === "tasks" ? "Tasks" : page === "mail" ? "Mail" : conv?.title || "New chat";
+  const hasBots = s.convs.some((x) => x.bot);
   useEffect(() => {
     // The shell's top band shows this next to the app's name, for every view and not only a chat that was just opened.
     if (!s.ready) return;
@@ -603,6 +606,8 @@ export function Chat({ c }: { c: Controller }) {
             </Button>
           )}
           {!listOpen && <IconButton icon="list" label="Tasks" active={page === "tasks"} pressed={page === "tasks"} color={onArt} onClick={() => setPage(page === "tasks" ? "chat" : "tasks")} />}
+          {hasBots && <IconButton icon="mail" label="Bot mail" active={page === "mail"} pressed={page === "mail"} color={onArt} onClick={() => setPage(page === "mail" ? "chat" : "mail")} />}
+          {hasBots && <IconButton icon="kanban" label="Bot work" active={page === "work"} pressed={page === "work"} color={onArt} onClick={() => setPage(page === "work" ? "chat" : "work")} />}
           {page === "chat" && s.session.running && <Button size="sm" icon="stop" onClick={() => c.stop()}>Stop</Button>}
           {v2 && <IconButton icon="search" label="Command palette" haspopup="dialog" expanded={!!s.paletteOpen} color={onArt} onClick={() => c.togglePalette()} />}
           {currentRun && <IconButton icon="history" label="Open run inspector" onClick={() => openRun(c, currentRun.id)} />}
@@ -610,7 +615,7 @@ export function Chat({ c }: { c: Controller }) {
           <IconButton icon="note" label="Memory" color={onArt} onClick={() => void c.openMemory()} active={s.memory.open} pressed={s.memory.open} />
           {!hero && <IconButton icon="edit" label="New chat" onClick={() => { c.newChat(); setPage("chat"); }} />}
         </header>
-        {page === "tasks" ? <Tasks c={c} onOpenChat={() => setPage("chat")} /> : <>
+        {page === "tasks" ? <Tasks c={c} onOpenChat={() => setPage("chat")} /> : page === "mail" ? <MailView c={c} s={s} /> : page === "work" ? <WorkView c={c} s={s} /> : <>
         {conv && <BranchBar c={c} s={s} conv={conv} />}
         {conv?.bot && <BotPresence c={c} s={s} conv={conv} onTasks={() => setPage("tasks")} onSettings={() => setStudio("settings")} />}
         {conv?.bot && <RecoveryBanner key={`rec-${conv.id}`} c={c} s={s} conv={conv} />}

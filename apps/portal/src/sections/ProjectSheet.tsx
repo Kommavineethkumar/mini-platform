@@ -7,7 +7,7 @@ import { Async, EmptyState, Note, confirmDialog, run, toast, useBusy, useResourc
 import { useLive, useSession } from "../session";
 import {
   HEALTH, HEALTH_FROM_LABEL, HEALTH_KIND, HEALTH_LABEL, PROJECT_STATUSES, STATUS_KIND, STATUS_LABEL, canDeleteUpdate, canEditProject, canPostUpdate, dueText,
-  isHealth, isOverdue, milestoneErrors, milestoneOverdue, milestonePct, projectPatch, sortMilestones, updateErrors, UPDATE_MAX_BODY, type ProjectRow,
+  isBotTask, isHealth, isOverdue, milestoneErrors, milestoneOverdue, milestonePct, projectPatch, sortMilestones, updateErrors, UPDATE_MAX_BODY, type ProjectRow,
 } from "../projects";
 import { fmtDate, fmtTime, plural } from "../util";
 import { MembershipEditor } from "./Memberships";
@@ -18,9 +18,9 @@ type Tab = "overview" | "updates" | "milestones";
 const day = (d: string) => fmtDate(Date.parse(`${d}T00:00:00`));
 
 function assigneeName(t: OrgTask): string {
-  const a = t.assignee;
-  if (!a) return "Unassigned";
-  return a.kind === "agent" ? `${a.name} (agent)` : a.name || a.email || "Someone";
+  if (!t.assignee && !t.assigneeLabel) return "Unassigned";
+  if (!t.assignee) return `${t.assigneeLabel} (agent)`;
+  return isBotTask(t) ? `${t.assigneeLabel ?? "A bot"} (bot)` : t.assigneeLabel || "Someone";
 }
 
 export function ProjectSheet({ row, tasks, today, initialTab, onClose, onChanged }: { row: ProjectRow; tasks: OrgTask[]; today: string; initialTab?: string; onClose: () => void; onChanged: () => Promise<void> }) {
@@ -86,7 +86,7 @@ function Overview({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[]; to
                     <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{t.columnName ?? t.column ?? ""}{t.blockedBy?.length ? " · Blocked" : ""}</span>
                   </span>
                   <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 2, flex: "none", fontSize: "var(--fs-meta)" }}>
-                    {t.assignee ? <Who name={assigneeName(t)} size={18} /> : <span class="muted">Unassigned</span>}
+                    {t.assignee || t.assigneeLabel ? <Who name={assigneeName(t)} size={18} /> : <span class="muted">Unassigned</span>}
                     {t.due && <span class="num" style={{ color: isOverdue(t, today) ? "var(--danger-ink)" : "var(--muted)" }}>{dueText(t.due, today)}</span>}
                   </span>
                 </button>
@@ -99,7 +99,7 @@ function Overview({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[]; to
 
       <Section title="Members" sub={row.manages ? "You can change who is here." : undefined}>
         {row.kind === "project" && row.projectId
-          ? <MembershipEditor kind="project" id={row.projectId} editable={row.manages} />
+          ? <MembershipEditor kind="project" id={row.projectId} editable={row.manages} leadUserId={row.leadUserId} />
           : <MembershipEditor kind="workspace" id={row.workspaceId} editable={row.manages} />}
       </Section>
     </>

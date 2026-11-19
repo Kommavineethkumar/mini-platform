@@ -179,6 +179,7 @@ pub async fn seed(s: &PortalState, seed_packages: &[Vec<u8>]) -> MiniResult<Demo
                             email: e,
                             role: role.as_str().into(),
                             workspace_ids: ws_ids,
+                            project_ids: Vec::new(),
                             message: Some("Welcome to Acme on Mini.".into()),
                             expires_in_days: None,
                         },
@@ -349,8 +350,8 @@ async fn seed_team_board(s: &PortalState, op: &User, eng_id: &str, users: &std::
             }
             let now = mini_contract::now_ms();
             let who = |k: &str| users.get(k).cloned().ok_or_else(|| MiniError::internal(format!("seed user {k} missing")));
-            let person = |k: &str| -> MiniResult<Option<AssigneeIn>> { Ok(Some(AssigneeIn::User { id: who(k)?.id })) };
-            let agent = |n: &str| Some(AssigneeIn::Agent { name: n.into() });
+            let person = |k: &str| -> MiniResult<Option<AssigneeIn>> { Ok(Address::user(&who(k)?.id).map(AssigneeIn::Address)) };
+            let agent = |n: &str| Some(AssigneeIn::Legacy(n.into()));
             let labels = |l: &[&str]| Some(l.iter().map(|x| x.to_string()).collect::<Vec<_>>());
             let due = |d: i64| Some(tasks::date_after(now, d));
             // (creator, task, comments as (author, text))
@@ -359,7 +360,7 @@ async fn seed_team_board(s: &PortalState, op: &User, eng_id: &str, users: &std::
                 let made = tasks::create_task(tx, &who(creator)?, &scope, t)?;
                 let id = made["task"]["id"].as_str().unwrap_or_default().to_string();
                 for (author, body) in comments {
-                    tasks::add_comment(tx, &who(author)?, &id, CommentIn { body: (*body).into(), via: None })?;
+                    tasks::add_comment(tx, &who(author)?, &id, CommentIn { body: (*body).into(), via: None, from: None })?;
                 }
                 Ok(())
             };

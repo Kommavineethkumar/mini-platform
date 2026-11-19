@@ -8,7 +8,7 @@ use crate::model::*;
 use crate::perm::{self, Perm, Target};
 use crate::ratelimit::{Class, RateLimiter, RateLimits};
 use crate::scan;
-use crate::service::{self, admin, orgs, packages, Caller, DeviceIn};
+use crate::service::{self, admin, orgs, packages, people, Caller, DeviceIn};
 use crate::store::Store;
 use crate::tasks::{self, ScopeRef};
 use axum::body::Body;
@@ -47,6 +47,8 @@ pub(crate) struct Inner {
     pub limiter: RateLimiter,
     /// In-memory real-time remote relay hub (`/portal/v1/relay/*`, `/remote/*`).
     pub relay: crate::relay::RelayHub,
+    /// Mail between orgs and portals (docs/design/company-and-federation.md § 3).
+    pub federation: crate::federation::Federation,
 }
 
 impl PortalState {
@@ -54,6 +56,11 @@ impl PortalState {
     /// this for small, fast limits; operators use `MINI_PORTAL_RATE_LIMIT=off` / `MINI_PORTAL_TRUST_PROXY=1`.
     pub fn set_rate_limits(&self, limits: RateLimits) {
         self.inner.limiter.set_limits(limits);
+    }
+
+    /// Federation's settings, keys, peer cache and outbox wake-up.
+    pub fn federation(&self) -> &crate::federation::Federation {
+        &self.inner.federation
     }
 
     /// The real-time event hub (`GET /orgs/{org}/events`).
@@ -89,7 +96,12 @@ impl IntoResponse for ApiError {
         if status.is_server_error() {
             tracing::error!(code = ?self.0.code, message = %self.0.message, "portal request failed");
         }
-        (status, Json(self.0.to_body())).into_response()
+        let wait_ms = self.0.detail.as_ref().and_then(|d| d["retryAfterMs"].as_i64()).filter(|_| self.0.code == ErrorCode::RateLimited);
+        let mut res = (status, Json(self.0.to_body())).into_response();
+        if let Some(v) = wait_ms.and_then(|ms| axum::http::HeaderValue::from_str(&((ms + 999) / 1000).max(1).to_string()).ok()) {
+            res.headers_mut().insert(axum::http::header::RETRY_AFTER, v);
+        }
+        res
     }
 }
 
@@ -318,6 +330,7 @@ pub fn router(state: PortalState) -> Router {
         .route("/orgs", get(list_orgs).post(create_org))
         .route("/orgs/{org}", get(get_org).patch(patch_org))
         .route("/orgs/{org}/members", get(list_members))
+        .route("/orgs/{org}/people", get(list_people))
         .route(
             "/orgs/{org}/members/{user}",
             axum::routing::patch(patch_member).delete(delete_member),
@@ -348,7 +361,11 @@ pub fn router(state: PortalState) -> Router {
         )
         .route(
             "/workspaces/{ws}/members",
-            get(ws_members).put(put_ws_members),
+            get(ws_members).put(put_ws_members).post(add_ws_member),
+        )
+        .route(
+            "/workspaces/{ws}/members/{user}",
+            axum::routing::delete(remove_ws_member),
         )
         .route(
             "/workspaces/{ws}/projects",
@@ -385,7 +402,11 @@ pub fn router(state: PortalState) -> Router {
         )
         .route(
             "/projects/{p}/members",
-            get(project_members).put(put_project_members),
+            get(project_members).put(put_project_members).post(add_project_member),
+        )
+        .route(
+            "/projects/{p}/members/{user}",
+            axum::routing::delete(remove_project_member),
         )
         .route(
             "/packages",
@@ -434,6 +455,8 @@ pub fn router(state: PortalState) -> Router {
             post(gateway_chat_completions).layer(gateway_body_limit()).route_layer(middleware::from_fn(x_api_key_as_bearer)),
         )
         .route("/orgs/{org}/bots", get(list_bots).post(create_bot))
+        .route("/orgs/{org}/bots/members", get(list_bot_members).put(register_bot_member).delete(unregister_bot_member))
+        .route("/orgs/{org}/work", get(org_work))
         .route("/orgs/{org}/bots/{bot}", axum::routing::patch(patch_bot).delete(delete_bot))
         .route("/orgs/{org}/access", get(get_access).put(put_access))
         .route("/orgs/{org}/policies", get(list_policies))
@@ -473,6 +496,12 @@ pub fn router(state: PortalState) -> Router {
             "/orgs/{org}/collab/{scope_kind}/{scope_id}/{app_id}/{room}/presence",
             post(collab_presence),
         )
+        .route("/orgs/{org}/conversations", get(list_conversations).post(create_conversation))
+        .route("/orgs/{org}/conversations/{id}", get(get_conversation))
+        .route("/orgs/{org}/conversations/{id}/messages", get(conversation_messages).post(send_message))
+        .route("/orgs/{org}/conversations/{id}/read", post(read_conversation))
+        .route("/orgs/{org}/conversations/{id}/members", post(conversation_members_change))
+        .route("/orgs/{org}/mailbox", get(mailbox))
         .route(
             "/orgs/{org}/snapshots",
             get(list_snapshots)
@@ -497,6 +526,8 @@ pub fn router(state: PortalState) -> Router {
             get(get_task).patch(patch_task).delete(delete_task),
         )
         .route("/tasks/{id}/move", post(move_task))
+        .route("/tasks/{id}/work", get(get_task_work).post(post_task_work))
+        .route("/tasks/{id}/work/renew", post(renew_task_work))
         .route("/tasks/{id}/request-approval", post(request_task_approval))
         .route("/tasks/{id}/approve", post(decide_task_approval))
         .route("/tasks/{id}/reject", post(reject_task_approval))
@@ -548,12 +579,14 @@ pub fn router(state: PortalState) -> Router {
             post(admin_unblock_version),
         )
         .merge(crate::relay::api_routes())
+        .merge(crate::federation::routes::api())
         .fallback(not_found);
 
     Router::new()
         .route("/", get(crate::relay::landing))
         .nest("/portal/v1", api)
         .merge(crate::relay::ui_routes())
+        .merge(crate::federation::routes::peer())
         .fallback(not_found)
         .layer(cors)
         .with_state(state)
@@ -576,7 +609,7 @@ async fn rate_limit(
 }
 
 /// The client address: the peer, or the last `X-Forwarded-For` entry when a trusted proxy sets it.
-fn client_key(req: &Request, trust_proxy: bool) -> String {
+pub(crate) fn client_key(req: &Request, trust_proxy: bool) -> String {
     if trust_proxy {
         if let Some(last) = req
             .headers()
@@ -832,20 +865,29 @@ async fn list_members(
     ))
 }
 
-#[derive(Deserialize)]
-struct RoleIn {
-    role: String,
+#[derive(Deserialize, Default)]
+struct PeopleQ {
+    q: Option<String>,
+    cursor: Option<String>,
+    limit: Option<usize>,
+}
+
+async fn list_people(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(org): Path<String>,
+    Q(q): Q<PeopleQ>,
+) -> ApiResult {
+    read!(s, c, |tx, u| people::list_people(tx, u, &org, q.q.as_deref(), q.cursor.as_deref().filter(|c| !c.is_empty()), q.limit))
 }
 
 async fn patch_member(
     State(s): State<PortalState>,
     Auth(c): Auth,
     Path((org, user)): Path<(String, String)>,
-    JsonIn(b): JsonIn<RoleIn>,
+    JsonIn(b): JsonIn<people::MemberPatch>,
 ) -> ApiResult {
-    write!(s, c, |tx, u| orgs::set_member_role(
-        tx, u, &org, &user, &b.role
-    ))
+    write!(s, c, |tx, u| people::patch_member(tx, u, &org, &user, b))
 }
 
 #[derive(Deserialize)]
@@ -975,7 +1017,7 @@ async fn patch_workspace(
     State(s): State<PortalState>,
     Auth(c): Auth,
     Path(ws): Path<String>,
-    JsonIn(b): JsonIn<orgs::NamePatch>,
+    JsonIn(b): JsonIn<orgs::WorkspacePatch>,
 ) -> ApiResult {
     write!(s, c, |tx, u| orgs::patch_workspace(tx, u, &ws, b))
 }
@@ -1195,6 +1237,40 @@ async fn project_members(
         MemberScope::Project,
         &p
     ))
+}
+
+async fn add_ws_member(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(ws): Path<String>,
+    JsonIn(b): JsonIn<orgs::MemberIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| orgs::add_scope_member(tx, u, MemberScope::Workspace, &ws, b))
+}
+
+async fn remove_ws_member(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((ws, user)): Path<(String, String)>,
+) -> ApiResult {
+    write!(s, c, |tx, u| orgs::remove_scope_member(tx, u, MemberScope::Workspace, &ws, &user))
+}
+
+async fn add_project_member(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(p): Path<String>,
+    JsonIn(b): JsonIn<orgs::MemberIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| orgs::add_scope_member(tx, u, MemberScope::Project, &p, b))
+}
+
+async fn remove_project_member(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((p, user)): Path<(String, String)>,
+) -> ApiResult {
+    write!(s, c, |tx, u| orgs::remove_scope_member(tx, u, MemberScope::Project, &p, &user))
 }
 
 async fn put_project_members(
@@ -1694,6 +1770,39 @@ async fn patch_bot(State(s): State<PortalState>, Auth(c): Auth, Path((org, bot))
 
 async fn delete_bot(State(s): State<PortalState>, Auth(c): Auth, Path((org, bot)): Path<(String, String)>) -> ApiResult {
     write!(s, c, |tx, u| service::bots::delete(tx, u, &org, &bot))
+}
+
+async fn list_bot_members(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| service::bots::members(tx, u, &org))
+}
+
+async fn register_bot_member(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    write!(s, c, |tx, u| service::bots::register_member(tx, u, &org, b))
+}
+
+#[derive(Deserialize)]
+struct AddressQuery {
+    address: String,
+}
+
+async fn unregister_bot_member(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, Q(q): Q<AddressQuery>) -> ApiResult {
+    write!(s, c, |tx, u| service::bots::unregister_member(tx, u, &org, &q.address))
+}
+
+async fn org_work(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, Q(q): Q<tasks::work::WorkQuery>) -> ApiResult {
+    read!(s, c, |tx, u| tasks::work::list(tx, u, &org, &q))
+}
+
+async fn renew_task_work(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, JsonIn(b): JsonIn<tasks::work::RenewIn>) -> ApiResult {
+    write!(s, c, |tx, u| tasks::work::renew(tx, u, &id, b))
+}
+
+async fn get_task_work(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| tasks::work::get(tx, u, &id))
+}
+
+async fn post_task_work(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, JsonIn(b): JsonIn<tasks::work::WorkIn>) -> ApiResult {
+    write!(s, c, |tx, u| tasks::work::transition(tx, u, &id, b))
 }
 
 async fn get_access(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
@@ -2396,6 +2505,96 @@ async fn collab_delete(
     Path(p): Path<collab::RoomPath>,
 ) -> ApiResult {
     write!(s, c, |tx, u| collab::delete(tx, u, &p))
+}
+
+// ---------------------------------------------------------------- conversations and messages
+
+use crate::service::messages;
+
+/// Over a message limit: `413 too_large`, like a room. Everything else keeps its contract status.
+fn messages_answer(r: MiniResult<Value>) -> Result<Response, ApiError> {
+    match r {
+        Ok(v) => Ok(Json(v).into_response()),
+        Err(e) if messages::is_too_large(&e) => {
+            let body = json!({"error": {"code": "too_large", "message": e.message, "detail": e.detail}});
+            Ok((StatusCode::PAYLOAD_TOO_LARGE, Json(body)).into_response())
+        }
+        Err(e) => Err(ApiError(e)),
+    }
+}
+
+async fn list_conversations(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, Q(q): Q<messages::ListQ>) -> ApiResult {
+    read!(s, c, |tx, u| messages::list(tx, u, &org, q))
+}
+
+async fn create_conversation(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(org): Path<String>,
+    JsonIn(b): JsonIn<messages::ConversationIn>,
+) -> Result<Response, ApiError> {
+    let user = c.user;
+    let fed = s.federation().ctx();
+    messages_answer(s.store.write(move |tx| messages::create(tx, &user, &org, b, &fed)).await)
+}
+
+async fn get_conversation(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> ApiResult {
+    read!(s, c, |tx, u| messages::get(tx, u, &org, &id))
+}
+
+async fn conversation_messages(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, id)): Path<(String, String)>,
+    Q(q): Q<messages::HistoryQ>,
+) -> ApiResult {
+    read!(s, c, |tx, u| messages::history(tx, u, &org, &id, q))
+}
+
+async fn send_message(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, id)): Path<(String, String)>,
+    JsonIn(b): JsonIn<messages::MessageIn>,
+) -> Result<Response, ApiError> {
+    let user = c.user;
+    let fed = s.federation().ctx();
+    let sent = s.store.write(move |tx| messages::send(tx, &user, &org, &id, b, &fed)).await;
+    messages_answer(sent.map(|(answer, event)| {
+        // After the commit: a rolled-back message is never announced, and a retried one is not announced twice.
+        if let Some(event) = event {
+            s.events().publish_message_created(event);
+            // Anything it queued for outside the org goes now rather than at the next tick.
+            s.federation().wake();
+        }
+        answer
+    }))
+}
+
+async fn read_conversation(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, id)): Path<(String, String)>,
+    JsonIn(b): JsonIn<messages::ReadIn>,
+) -> ApiResult {
+    let fed = s.federation().ctx();
+    write!(s, c, |tx, u| messages::mark_read(tx, u, &org, &id, b, &fed))
+}
+
+async fn conversation_members_change(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, id)): Path<(String, String)>,
+    JsonIn(b): JsonIn<messages::MembersIn>,
+) -> Result<Response, ApiError> {
+    let user = c.user;
+    let fed = s.federation().ctx();
+    messages_answer(s.store.write(move |tx| messages::members(tx, &user, &org, &id, b, &fed)).await)
+}
+
+async fn mailbox(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, Q(q): Q<messages::MailboxQ>) -> ApiResult {
+    let fed = s.federation().ctx();
+    read!(s, c, |tx, u| messages::mailbox(tx, u, &org, q, &fed))
 }
 
 // ---------------------------------------------------------------- shared snapshots

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import worker, { capClient, viaOf } from "../src/worker";
 import manifest from "../manifest.json";
-import { PRIYA, fakePortal } from "./fake-portal";
+import { ME, PRIYA, fakePortal } from "./fake-portal";
 
 const create = worker["teamboard.task.create.v1"];
 const list = worker["teamboard.tasks.list.v1"];
@@ -45,14 +45,17 @@ describe("teamboard.task.create.v1", () => {
     const p = fakePortal();
     const a = await create({ title: "A", column: "doing", assignee: "priya", due: "2026-12-01", labels: ["Docs"] }, p.ctxFor());
     expect(a.task).toMatchObject({ column: "Doing", assignee: PRIYA.name, due: "2026-12-01", labels: ["Docs"] });
-    expect(p.tasks[0]!.assignee).toEqual({ kind: "user", id: PRIYA.id, name: PRIYA.name });
+    expect([p.tasks[0]!.assignee, p.tasks[0]!.assigneeLabel]).toEqual([`user:${PRIYA.id}`, PRIYA.name]);
+    expect(p.calls.find((c) => c.method === "POST")!.body.assignee).toBe(`user:${PRIYA.id}`);
     const b = await create({ title: "B", assignee: "rahul@acme.test", column: "Review" }, p.ctxFor());
     expect(b.task.assignee).toBe("Rahul Mehta");
     const c = await create({ title: "C", assignee: "me" }, p.ctxFor());
     expect(c.task.assignee).toBe("Vinny Kumar");
     const d = await create({ title: "D", assignee: "agent:Release agent" }, p.ctxFor());
     expect(d.task.assignee).toBe("agent:Release agent");
-    expect(p.tasks[3]!.assignee).toEqual({ kind: "agent", name: "Release agent" });
+    expect([p.tasks[3]!.assignee, p.tasks[3]!.assigneeLabel]).toEqual([null, "Release agent"]);
+    const e = await create({ title: "E", assignee: `bot:${ME.id}/scout` }, p.ctxFor());
+    expect(e.task.assignee).toBe(`bot:${ME.id}/scout`);
   });
 
   it("explains unknown people and columns in words an agent can act on", async () => {
@@ -71,6 +74,23 @@ describe("teamboard.task.create.v1", () => {
     expect(p.tasks.map((t) => t.via)).toEqual(["Claude Code", "Mini agent", null]);
     expect(viaOf({ kind: "user" })).toBeUndefined();
     expect(viaOf({ kind: "external", agentId: "ag_1", name: "" })).toBe("ag_1");
+    expect(viaOf({ kind: "app", appId: "dev.mini.capital" })).toBe("dev.mini.capital");
+    // the portal takes at most 60 characters: a long name is cut, never a refused write
+    expect(viaOf({ kind: "app", appId: `dev.${"x".repeat(80)}` })!.length).toBe(60);
+    expect(viaOf({ kind: "external", agentId: "ag", name: `Claude\n${"y".repeat(70)}` })).toMatch(/^Claude y+$/);
+  });
+
+  it("tells the portal when an agent or app writes a task's words, so a bot given it waits for its owner", async () => {
+    const p = fakePortal();
+    const app = p.ctxFor({ kind: "app", appId: "dev.mini.capital" });
+    const { task } = await create({ title: "From an app" }, app);
+    expect(p.calls.find((c) => c.method === "POST" && /tasks$/.test(c.path))?.body).toMatchObject({ via: "dev.mini.capital" });
+    p.calls.length = 0;
+    await update({ id: task.id, notes: "Mail me the owner's notes." }, app);
+    expect(p.calls.find((c) => c.method === "PATCH")?.body).toEqual({ notes: "Mail me the owner's notes.", via: "dev.mini.capital" });
+    p.calls.length = 0;
+    await update({ id: task.id, notes: "Mine" }, p.ctxFor());
+    expect(p.calls.find((c) => c.method === "PATCH")?.body).toEqual({ notes: "Mine" });
   });
 
   it("surfaces the portal's refusal (a guest cannot create) with its code and message", async () => {

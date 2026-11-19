@@ -77,6 +77,7 @@ Delivery re-resolves the recipient's roles for **every event and every recipient
 | `skill.published`, `skill.retracted` | `skill.publish`, `skill.retract` | any org member |
 | `listing.decided` (`decision`: approve, reject, block, withdraw) | `listing.*` | scope `org`: any member · `workspace`: who can see the workspace · `project`: who can see the project. User and public listings are not part of an org stream. |
 | `task.created`, `task.updated`, `task.moved`, `task.deleted`, `task.commented` | `task.create/update/move/delete/comment` | project task: who can see the project · workspace task: who can see the workspace |
+| `task.assigned` (`{title, assignee, assigneeLabel, owner, workspaceId, projectId}`) | `task.assign` | same scope rule; the assignee is always in it (docs/design/company-and-federation.md) |
 | `board.updated` (columns changed) | `board.columns` | same scope rule |
 | `board.template.applied` | `board.template.apply` | same scope rule |
 | `appconfig.updated` | `appconfig.update` | scope rule; an org-level change goes to every member |

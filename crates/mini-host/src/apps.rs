@@ -406,6 +406,7 @@ pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
         "model" => "Use your AI models".into(),
         "notify" => "Show notifications".into(),
         "portal.api" => "Act on your organization's portal".into(),
+        "collab.messages" => "Read and send your team chats, mentions and mail as you".into(),
         "shell.views" => "Open other apps and hand them what to do (for example, ask the Agent)".into(),
         "schedule" => "Run its own actions on a schedule while Mini is open".into(),
         "device.microphone" => "Use your microphone while you talk to it".into(),

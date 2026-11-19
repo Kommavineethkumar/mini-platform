@@ -3,6 +3,7 @@
 use mini_contract::{MiniError, MiniResult, ScopeKind};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::borrow::Cow;
 
 macro_rules! str_enum {
     ($(#[$m:meta])* $name:ident { $($var:ident => $s:literal),* $(,)? }) => {
@@ -144,6 +145,10 @@ pub struct OrgMember {
     pub joined_at: i64,
     pub offboard_at: Option<i64>,
     pub transfer_to: Option<String>,
+    /// Job title, at most 80 characters.
+    pub title: Option<String>,
+    /// Who this person reports to: an active member of the same org, never forming a cycle.
+    pub manager_user_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -153,6 +158,10 @@ pub struct Workspace {
     pub org_id: String,
     pub slug: String,
     pub name: String,
+    /// A workspace is the team (docs/design/company-and-federation.md § 1): what it does, and who leads it.
+    pub description: String,
+    /// A member of the workspace; cleared when they leave it.
+    pub lead_user_id: Option<String>,
     pub created_at: i64,
     pub created_by: String,
 }
@@ -227,6 +236,8 @@ pub struct Invite {
     pub email: String,
     pub role: OrgRole,
     pub workspace_ids: Vec<String>,
+    /// Projects joined as `member` on acceptance.
+    pub project_ids: Vec<String>,
     pub message: Option<String>,
     pub created_by: String,
     pub created_at: i64,
@@ -607,4 +618,538 @@ pub struct OrgAccessRow {
     pub config: Value,
     pub updated_by: String,
     pub updated_at: i64,
+}
+
+// ---------------------------------------------------------------- addresses (docs/design/company-and-federation.md § Foundation)
+
+/// The public host of another portal: a lowercase DNS name with an optional port (`mini.acme.com`, `portal.test:8443`).
+/// Only the canonical spelling parses, so an address compares and stores as its string.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Host(String);
+
+impl Host {
+    pub fn parse(s: &str) -> Option<Host> {
+        let (name, port) = match s.split_once(':') {
+            Some((name, port)) => (name, Some(port)),
+            None => (s, None),
+        };
+        let label = |l: &str| {
+            (1..=63).contains(&l.len())
+                && l.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+                && !l.starts_with('-')
+                && !l.ends_with('-')
+        };
+        let port_ok = port.is_none_or(|p| {
+            (1..=5).contains(&p.len()) && !p.starts_with('0') && p.bytes().all(|c| c.is_ascii_digit()) && p.parse::<u32>().is_ok_and(|n| n <= 65535)
+        });
+        ((1..=253).contains(&name.len()) && name.split('.').all(label) && port_ok).then(|| Host(s.to_string()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Display for Host {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// A person or a bot, on this portal or another: what a task is assigned to, who is in a conversation, who a notification
+/// is for. Bots are not portal principals (docs/AGENTS.md), so a bot address names its owner and the portal only ever
+/// authenticates the owner. An address on this portal never carries a host, so a portal that changes its public URL
+/// keeps its own data as it is.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub enum Address {
+    /// `user:<userId>`, or `user:<userId>@<host>` on another portal.
+    User { id: String, host: Option<Host> },
+    /// `bot:<ownerUserId>/<botId>`, or `bot:<ownerUserId>/<botId>@<host>` on another portal.
+    Bot { owner: String, bot: String, host: Option<Host> },
+    /// `system:<name>`: this portal itself, as the author of a notice it writes into a conversation ("not delivered").
+    /// Nobody answers for it and nobody can name it: [`Address::parse`] (every request, delivery and member list) refuses
+    /// it, and only rows this portal stored are read back with it ([`Address::parse_stored`]).
+    System(String),
+}
+
+/// A user or bot id in an address: 1 to 128 of `A-Z a-z 0-9 _ . -`, so `@` only ever starts the host.
+fn is_address_id(x: &str) -> bool {
+    (1..=128).contains(&x.len()) && x.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.' | b'-'))
+}
+
+impl Address {
+    /// A person on this portal; `None` for an id that cannot be in an address.
+    pub fn user(id: &str) -> Option<Address> {
+        is_address_id(id).then(|| Address::User { id: id.to_string(), host: None })
+    }
+
+    /// A bot on this portal; `None` for ids that cannot be in an address.
+    pub fn bot(owner: &str, bot: &str) -> Option<Address> {
+        (is_address_id(owner) && is_address_id(bot)).then(|| Address::Bot { owner: owner.to_string(), bot: bot.to_string(), host: None })
+    }
+
+    /// The author of the notices federation writes.
+    pub fn federation() -> Address {
+        Address::System("federation".into())
+    }
+
+    /// An address as this portal stored it: [`Address::parse`], or a `system:` author.
+    pub fn parse_stored(s: &str) -> Option<Address> {
+        match s.strip_prefix("system:") {
+            Some(name) => is_address_id(name).then(|| Address::System(name.to_string())),
+            None => Address::parse(s),
+        }
+    }
+
+    /// The one parser of the wire form. A `system:` address is never accepted here.
+    pub fn parse(s: &str) -> Option<Address> {
+        let id = is_address_id;
+        let (local, host) = match s.split_once('@') {
+            Some((local, host)) => (local, Some(Host::parse(host)?)),
+            None => (s, None),
+        };
+        if let Some(user) = local.strip_prefix("user:") {
+            return id(user).then(|| Address::User { id: user.to_string(), host });
+        }
+        let (owner, bot) = local.strip_prefix("bot:")?.split_once('/')?;
+        (id(owner) && id(bot)).then(|| Address::Bot { owner: owner.to_string(), bot: bot.to_string(), host })
+    }
+
+    /// Who answers for this address: the user, or the bot's owner. On another portal that is `<userId>@<host>`, which is
+    /// never a local user id, so "is this mine" checks against a local user cannot match a remote address.
+    pub fn owner(&self) -> Cow<'_, str> {
+        let (id, host) = match self {
+            Address::User { id, host } | Address::Bot { owner: id, host, .. } => (id, host),
+            // never a user id, which has no `:`
+            Address::System(name) => return Cow::Owned(format!("system:{name}")),
+        };
+        match host {
+            None => Cow::Borrowed(id),
+            Some(h) => Cow::Owned(format!("{id}@{h}")),
+        }
+    }
+
+    /// The other portal this address lives on; `None` on this portal.
+    pub fn host(&self) -> Option<&Host> {
+        match self {
+            Address::User { host, .. } | Address::Bot { host, .. } => host.as_ref(),
+            Address::System(_) => None,
+        }
+    }
+
+    pub fn is_local(&self) -> bool {
+        self.host().is_none()
+    }
+
+    pub fn is_bot(&self) -> bool {
+        matches!(self, Address::Bot { .. })
+    }
+
+    pub fn is_system(&self) -> bool {
+        matches!(self, Address::System(_))
+    }
+
+    /// Refuses an address on another portal: nothing reaches other portals until federation is turned on
+    /// (`invalid_input`, `detail.code = "federation_disabled"`).
+    pub fn require_local(&self) -> MiniResult<()> {
+        if self.is_local() {
+            return Ok(());
+        }
+        Err(MiniError::invalid(format!("{self} is on another portal, and this portal does not exchange work or messages with other portals yet."))
+            .with_detail(serde_json::json!({"code": "federation_disabled", "address": self})))
+    }
+}
+
+impl std::fmt::Display for Address {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let host = match self {
+            Address::User { id, host } => {
+                write!(f, "user:{id}")?;
+                host
+            }
+            Address::Bot { owner, bot, host } => {
+                write!(f, "bot:{owner}/{bot}")?;
+                host
+            }
+            Address::System(name) => return write!(f, "system:{name}"),
+        };
+        match host {
+            Some(h) => write!(f, "@{h}"),
+            None => Ok(()),
+        }
+    }
+}
+
+impl TryFrom<String> for Address {
+    type Error = String;
+    fn try_from(s: String) -> Result<Self, Self::Error> {
+        Address::parse(&s).ok_or_else(|| format!("'{s}' is not an address (user:<id> or bot:<ownerId>/<botId>, with @<host> for another portal)"))
+    }
+}
+
+impl From<Address> for String {
+    fn from(a: Address) -> String {
+        a.to_string()
+    }
+}
+
+str_enum!(ConversationKind { Channel => "channel", Dm => "dm", Mail => "mail" });
+
+/// Where a conversation lives. Who can see the scope bounds who can read the conversation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConversationScope {
+    Org,
+    Workspace(String),
+    Project { workspace: String, project: String },
+}
+
+#[derive(Debug, Clone)]
+pub struct ConversationRow {
+    pub id: String,
+    pub org_id: String,
+    pub kind: ConversationKind,
+    pub title: Option<String>,
+    pub scope: ConversationScope,
+    /// The sorted pair of a direct message, so the same two addresses always get the same one.
+    pub dm_key: Option<String>,
+    /// The creator's retry key.
+    pub client_id: Option<String>,
+    pub created_by: String,
+    pub created_at: i64,
+    /// Highest `seq` handed out.
+    pub head: i64,
+    pub last_at: i64,
+    /// A channel anyone who may write in its scope joins by asking for it by title.
+    pub open: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct ConversationMember {
+    pub address: Address,
+    /// How far this address has read.
+    pub read_seq: i64,
+    /// It reads the messages after this one: the head when it was added to mail, else 0.
+    pub from_seq: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct MessageRow {
+    pub id: String,
+    pub conversation_id: String,
+    pub seq: i64,
+    pub from: Address,
+    /// The person who sent it: the user in `from`, or the owner of the bot in `from`.
+    pub sender_id: String,
+    pub via: Option<String>,
+    pub client_id: Option<String>,
+    pub subject: Option<String>,
+    pub body: String,
+    pub mentions: Vec<Address>,
+    pub reply_to: Option<String>,
+    pub hops: i64,
+    pub at: i64,
+}
+
+/// What an `org_notifications` row points at.
+#[derive(Debug, Clone, Copy)]
+pub enum NotificationAbout<'a> {
+    /// A mention in a task comment.
+    TaskComment { task: &'a str, comment: &'a str },
+    /// A mention in a message.
+    Message { conversation: &'a str, message: &'a str },
+    /// The task was assigned to `assignee`: the recipient, or one of the recipient's bots.
+    TaskAssigned { task: &'a str, assignee: &'a Address },
+    /// The bot `assignee` the recipient gave the task to moved its work to `state` (done, failed, waiting for its owner).
+    TaskWork { task: &'a str, assignee: &'a Address, state: WorkState },
+}
+
+str_enum!(
+    /// Whose work a registered bot starts on at once (docs/design/company-and-federation.md § 2): its owner only, people who share
+    /// the task's workspace (team) with the owner, or anyone in the org. Anyone else's work waits for the owner to start it.
+    AcceptsFrom { Owner => "owner", Team => "team", Org => "org" }
+);
+
+/// A bot its owner registered at the portal (`org_bot_members`): only a registered bot can be assigned a task.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BotMember {
+    pub org_id: String,
+    /// `bot:<owner>/<botId>`, always local.
+    pub address: Address,
+    pub owner_user_id: String,
+    pub name: String,
+    pub role: String,
+    pub accepts_from: AcceptsFrom,
+    /// The workspace whose Agent holds the bot: its owner's devices run its work there.
+    pub workspace_id: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+str_enum!(
+    /// Where a bot's task is in its work: `queued → claimed → running → waiting_owner → done | failed` (`tasks::TRANSITIONS`).
+    WorkState { Queued => "queued", Claimed => "claimed", Running => "running", WaitingOwner => "waiting_owner", Done => "done", Failed => "failed" }
+);
+
+str_enum!(
+    /// What a task `waiting_owner` waits for: the owner to start work someone else gave the bot, to answer an approval the
+    /// headless run could not ask, or to let a result go to people other than the owner.
+    WorkWait { Start => "start", Approval => "approval", Result => "result" }
+);
+
+/// Someone whose words are in a task's title or notes (`tasks.content_by`). A bot's work is its owner's only when every
+/// writer is the owner or one of the owner's bots (`tasks::work::trust`).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Writer {
+    /// A person writing themselves, or one of their bots acting for them (`as`).
+    By(Address),
+    /// An agent or an app writing for a person (`via`): not that person's own words.
+    Via(String),
+}
+
+impl Writer {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.strip_prefix("via:") {
+            Some(user) if !user.is_empty() => Some(Writer::Via(user.to_string())),
+            Some(_) => None,
+            None => Address::parse(s).map(Writer::By),
+        }
+    }
+}
+
+impl std::fmt::Display for Writer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Writer::By(a) => write!(f, "{a}"),
+            Writer::Via(user) => write!(f, "via:{user}"),
+        }
+    }
+}
+
+str_enum!(
+    /// How far a bot's work goes without its owner: `owner` (it starts, and its report goes out), `trusted` (it starts, its
+    /// report waits for the owner), `other` (it waits for the owner to start it, and its report too).
+    Trust { Owner => "owner", Trusted => "trusted", Other => "other" }
+);
+
+impl Trust {
+    /// The less trusted of the two.
+    pub fn and(self, other: Trust) -> Trust {
+        let rank = |t: Trust| match t {
+            Trust::Owner => 0,
+            Trust::Trusted => 1,
+            Trust::Other => 2,
+        };
+        if rank(other) > rank(self) { other } else { self }
+    }
+}
+
+str_enum!(
+    /// Why a bot's work failed, as everyone who can read the board sees it: a code with a fixed message. What went wrong in
+    /// detail (an exception, a model's error) stays on the owner's device.
+    WorkError {
+        BotMissing => "bot_missing", CircuitOpen => "circuit_open", NotStarted => "not_started", RunFailed => "run_failed",
+        RunStopped => "run_stopped", Declined => "declined", HostGaveUp => "host_gave_up"
+    }
+);
+
+impl WorkError {
+    pub fn message(self) -> &'static str {
+        match self {
+            WorkError::BotMissing => "The bot is not on the device that took the task.",
+            WorkError::CircuitOpen => "The bot stopped running by itself after repeated failures; its owner can reset it.",
+            WorkError::NotStarted => "The run could not start.",
+            WorkError::RunFailed => "The run failed.",
+            WorkError::RunStopped => "The run stopped early.",
+            WorkError::Declined => "Its owner turned it down.",
+            WorkError::HostGaveUp => "The device that took it could not finish it.",
+        }
+    }
+}
+
+impl WorkWait {
+    /// What a task waiting for its owner says, to everyone who can read the board.
+    pub fn message(self) -> &'static str {
+        match self {
+            WorkWait::Start => "It waits for the bot's owner to start it.",
+            WorkWait::Approval => "It stopped for an approval only the bot's owner can give.",
+            WorkWait::Result => "Its report waits for the bot's owner to let it go.",
+        }
+    }
+}
+
+/// A report waiting for its owner's yes (`waiting_owner`, `result`): the run that wrote it and a hash of its text. The text stays
+/// on the device that ran it; only that report, from a device that holds it, can be let go, and turning it down ends it on
+/// every device.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HeldReport {
+    pub run: String,
+    pub hash: String,
+}
+
+/// What else must hold for a work compare-and-set: nothing, the claim is this host's, the claim is older than a time, the
+/// report waiting is this one, or queued work is not deferred past a time.
+#[derive(Debug, Clone, Copy)]
+pub enum WorkFence<'a> {
+    Any,
+    Host(&'a str),
+    StaleBefore(i64),
+    Held(&'a HeldReport),
+    ReadyAt(i64),
+}
+
+/// A bot task's work, as the portal keeps it: the state, which host holds it and since when.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TaskWork {
+    pub state: WorkState,
+    /// Set exactly when `state` is `waiting_owner`.
+    pub wait: Option<WorkWait>,
+    pub host: Option<String>,
+    pub claimed_at: Option<i64>,
+    /// Set only when `state` is `failed`.
+    pub error: Option<WorkError>,
+    /// Set exactly when it waits for the owner's yes on a report.
+    pub held: Option<HeldReport>,
+    /// Queued work that may not be claimed before this time (the bot is over its runs per hour).
+    pub deferred_until: Option<i64>,
+}
+
+#[cfg(test)]
+mod address_tests {
+    use super::*;
+    use serde_json::json;
+
+    const VECTORS: &str = include_str!("../../../sdk/js/contract/address.cases.json");
+
+    #[test]
+    fn the_shared_vectors_parse_the_same_here_as_in_the_sdk() {
+        let v: Value = serde_json::from_str(VECTORS).unwrap();
+        for c in v["valid"].as_array().unwrap() {
+            let s = c["address"].as_str().unwrap();
+            let a = Address::parse(s).unwrap_or_else(|| panic!("{s} should parse"));
+            assert_eq!(a.to_string(), s, "round trip");
+            assert_eq!(a.owner(), c["owner"].as_str().unwrap(), "{s}");
+            assert_eq!(a.host().map(Host::as_str), c["host"].as_str(), "{s}");
+            assert_eq!(a.is_local(), c["host"].is_null(), "{s}");
+            match (&a, c["kind"].as_str().unwrap()) {
+                (Address::User { .. }, "user") => {}
+                (Address::Bot { bot, .. }, "bot") => assert_eq!(bot, c["bot"].as_str().unwrap()),
+                _ => panic!("{s} has the wrong kind"),
+            }
+            assert_eq!(serde_json::from_value::<Address>(json!(s)).unwrap(), a);
+            assert_eq!(serde_json::to_value(&a).unwrap(), json!(s));
+        }
+        for bad in v["invalid"].as_array().unwrap() {
+            let s = bad.as_str().unwrap();
+            assert_eq!(Address::parse(s), None, "{s:?} should not parse");
+            assert!(serde_json::from_value::<Address>(json!(s)).is_err());
+        }
+    }
+
+    /// The portal's own author of notices is read back from stored rows only: no request, delivery or member list can
+    /// name it, and it answers for no user.
+    #[test]
+    fn a_system_address_is_only_read_back_from_storage() {
+        let a = Address::parse_stored("system:federation").unwrap();
+        assert_eq!((a.clone(), a.to_string()), (Address::federation(), "system:federation".to_string()));
+        assert!(a.is_system() && !a.is_bot() && a.owner().contains(':'));
+        assert_eq!(Address::parse("system:federation"), None);
+        assert!(serde_json::from_value::<Address>(json!("system:federation")).is_err());
+        assert_eq!(serde_json::to_value(&a).unwrap(), json!("system:federation"));
+        assert_eq!(Address::parse_stored("system:"), None);
+        assert_eq!(Address::parse_stored("user:u1"), Address::user("u1"));
+    }
+
+    /// A small deterministic generator, so the properties below cover many shapes without a dependency.
+    struct Gen(u64);
+    impl Gen {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+        fn pick(&mut self, alphabet: &[u8], min: usize, max: usize) -> String {
+            let n = min + (self.next() as usize) % (max - min + 1);
+            (0..n).map(|_| alphabet[(self.next() as usize) % alphabet.len()] as char).collect()
+        }
+        fn id(&mut self) -> String {
+            self.pick(b"ABCxyz019_.-", 1, 20)
+        }
+        fn host(&mut self) -> Option<Host> {
+            if self.next() % 3 == 0 {
+                return None;
+            }
+            let labels: Vec<String> = (0..1 + self.next() % 3).map(|_| format!("a{}0", self.pick(b"abc-9", 0, 5))).collect();
+            let port = if self.next() % 2 == 0 { format!(":{}", 1 + self.next() % 65535) } else { String::new() };
+            Some(Host::parse(&format!("{}{port}", labels.join("."))).expect("generated hosts are valid"))
+        }
+        fn address(&mut self) -> Address {
+            let host = self.host();
+            if self.next() % 2 == 0 {
+                Address::User { id: self.id(), host }
+            } else {
+                Address::Bot { owner: self.id(), bot: self.id(), host }
+            }
+        }
+    }
+
+    #[test]
+    fn every_address_round_trips_through_its_wire_form() {
+        let mut g = Gen(0x9e37_79b9_7f4a_7c15);
+        for _ in 0..5_000 {
+            let a = g.address();
+            let s = a.to_string();
+            assert_eq!(Address::parse(&s), Some(a.clone()), "{s}");
+            assert_eq!(a.is_local(), !s.contains('@'));
+        }
+    }
+
+    #[test]
+    fn a_remote_bot_is_never_local_and_never_owned_by_a_local_user() {
+        let mut g = Gen(0x2545_f491_4f6c_dd1d);
+        for _ in 0..5_000 {
+            let me = g.id();
+            let Some(host) = g.host() else { continue };
+            let a = Address::parse(&format!("bot:{me}/{}@{host}", g.id())).unwrap();
+            assert!(!a.is_local());
+            assert_ne!(a.owner(), me.as_str());
+            assert_eq!(a.owner(), format!("{me}@{host}"));
+            assert!(a.require_local().is_err());
+        }
+        let local = Address::bot("usr_me", "x").unwrap();
+        assert!(local.is_local() && local.owner() == "usr_me" && local.require_local().is_ok());
+    }
+
+    #[test]
+    fn the_constructors_refuse_what_parse_refuses() {
+        // an id with an `@` would print as an address on another portal
+        assert_eq!(Address::bot("usr_me", "x@other.test"), None);
+        assert_eq!(Address::user("u@other.test"), None);
+        assert_eq!(Address::user(""), None);
+        assert_eq!(Address::bot("a/b", "c"), None);
+        assert_eq!(Address::user(&"x".repeat(129)), None);
+        let mut g = Gen(0x1234_5678_9abc_def1);
+        for _ in 0..2_000 {
+            let (owner, bot) = (g.id(), g.id());
+            let a = Address::bot(&owner, &bot).unwrap();
+            assert_eq!(Address::parse(&a.to_string()), Some(a));
+            assert_eq!(Address::user(&owner).map(|a| a.to_string()), Some(format!("user:{owner}")));
+        }
+    }
+
+    #[test]
+    fn a_remote_address_is_refused_as_federation_disabled() {
+        let e = Address::parse("user:u@other.test").unwrap().require_local().unwrap_err();
+        assert_eq!(e.code, mini_contract::ErrorCode::InvalidInput);
+        assert_eq!(e.detail.unwrap()["code"], "federation_disabled");
+    }
+
+    #[test]
+    fn local_addresses_sort_as_they_always_have() {
+        // A direct message's key is its two members in this order, so it must not move for stored conversations.
+        let mut v = vec![Address::bot("a", "b").unwrap(), Address::user("b").unwrap(), Address::user("a").unwrap()];
+        v.sort();
+        assert_eq!(v.iter().map(Address::to_string).collect::<Vec<_>>(), ["user:a", "user:b", "bot:a/b"]);
+    }
 }

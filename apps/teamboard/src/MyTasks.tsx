@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Badge, Button, Empty, ErrorNote, Icon, IconButton, Skeleton, inShell } from "@mini/kit";
-import { bare, dayString, dueInfo, explain } from "./core";
+import { userAddress } from "@mini/types";
+import { bare, dayString, dueInfo, explain, isBotTask } from "./core";
 import type { Ctx, MyTask } from "./core";
 import { apiFor, whoAmI } from "./api";
 import { AssigneeMark, BotRun } from "./parts";
@@ -66,7 +67,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
     if (!title || adding || !meId) return;
     setAdding(true);
     try {
-      await api.createTask({ title, assignee: { kind: "user", id: meId } });
+      await api.createTask({ title, assignee: userAddress(meId) });
       setText("");
       await load(true);
     } catch (e) { mini.ui.toast(explain(e)); }
@@ -109,7 +110,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
                     <span class="mine-meta">{t.scope.project?.name ?? t.scope.workspace.name} · {t.columnName}{d && <> · <span class={`due ${d.tone}`}>{d.label}</span></>}</span>
                   </span>
                   <Icon name="right" size={12} />
-                </button>{t.assignee?.kind === "agent" && <BotRun taskId={t.id} />}</div>
+                </button>{isBotTask(t) && <BotRun taskId={t.id} />}</div>
               );
             })}
           </div>

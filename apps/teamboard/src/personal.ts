@@ -2,8 +2,9 @@
 // One `storage.kv` key per local workspace holds its columns' tasks and comments. It speaks the same `BoardApi` as the
 // portal client, so the board view, the task sheet and the worker's actions work on it unchanged.
 // No DOM and no host calls here: the view and the worker each pass their own `KvStore`.
-import { bare, moveLocal } from "./core";
-import type { Assignee, AssigneeIn, BlockedBy, Board, BoardData, Column, Comment, Ctx, FieldDef, FieldValues, Milestone, MyTask, Person, Risk, Task } from "./core";
+import { addressParts, parseAddress, userAddress, workMoveAllowed, type BotAddress, type TaskAssignee } from "@mini/types";
+import { assigneeKind, bare, isAssignedTo, isBotTask, moveLocal } from "./core";
+import type { AssigneeIn, BlockedBy, Board, BoardData, Column, Comment, Ctx, FieldDef, FieldValues, Milestone, MyTask, Person, Risk, Task, TaskWork, WorkState } from "./core";
 import type { BoardApi, ListFilter, MilestoneIn, MilestonePatch, MoveArgs, NewTask, TaskPatch } from "./portal";
 import { MAX_DEPENDENCIES } from "./plan";
 
@@ -36,7 +37,7 @@ const fixedSetup = () => new Error("A personal board keeps a simple To Do, Doing
 function makeTask(workspace: string, id: string, now: number, t: Partial<Task> & Pick<Task, "title" | "column" | "order">): Task {
   return {
     id, boardId: personalKey(workspace), workspaceId: bare(workspace), projectId: null,
-    notes: "", assignee: null, due: null, labels: [], fields: {}, createdBy: me, via: null, createdAt: now, updatedAt: now, commentCount: 0,
+    notes: "", assignee: null, assigneeLabel: null, due: null, labels: [], fields: {}, createdBy: me, via: null, createdAt: now, updatedAt: now, commentCount: 0,
     ...t,
   };
 }
@@ -59,17 +60,31 @@ export function seedState(workspace: string, now = Date.now()): PersonalState {
       notes: "Write a short plan in Notes, or start a blueprint in Builder: the goal, the first three steps and what done looks like. Move this card to Done when the draft exists.",
     }),
   ];
-  return { v: 1, seq: tasks.length, createdAt: now, tasks, comments: [] };
+  // the board's own starting points, written for its owner when it is first opened: theirs
+  return { v: 1, seq: tasks.length, createdAt: now, tasks: tasks.map((t) => ({ ...t, writtenBy: [OWNER_WRITER] })), comments: [] };
 }
 
 const validState = (v: unknown): v is PersonalState =>
   !!v && typeof v === "object" && (v as PersonalState).v === 1 && Array.isArray((v as PersonalState).tasks) && Array.isArray((v as PersonalState).comments);
 
+/**
+ * A task saved before assignees were addresses held `{kind: "user", id, name}` or `{kind: "agent", name}`: read as the address
+ * and the name. The board is written back in the new shape on its next change.
+ */
+export function upgradeAssignee(t: Task): Task {
+  const old = t.assignee as unknown;
+  if (old === null || old === undefined || typeof old === "string") return { ...t, assignee: (old as Task["assignee"]) ?? null, assigneeLabel: t.assigneeLabel ?? null };
+  const o = old as { kind?: unknown; id?: unknown; name?: unknown };
+  const name = typeof o.name === "string" && o.name ? o.name : null;
+  if (o.kind === "user" && typeof o.id === "string" && userAddress(o.id)) return { ...t, assignee: userAddress(o.id), assigneeLabel: name };
+  return { ...t, assignee: null, assigneeLabel: o.kind === "agent" ? name : null };
+}
+
 /** The workspace's board, seeded (and saved) the first time it is opened. */
 export async function loadPersonal(store: KvStore, workspace: string, now = Date.now()): Promise<PersonalState> {
   const key = personalKey(workspace);
   const got = await store.get<PersonalState>(key);
-  if (validState(got)) return got;
+  if (validState(got)) return { ...got, tasks: got.tasks.map(upgradeAssignee) };
   const seeded = seedState(workspace, now);
   await store.set(key, seeded);
   return seeded;
@@ -95,11 +110,13 @@ export function filterPersonal(tasks: Task[], f: ListFilter = {}): Task[] {
     if (ms === "none" && t.milestoneId) return false;
     if (ms && ms !== "none" && t.milestoneId !== ms) return false;
     if (a) {
-      if (al === "me" && !(t.assignee?.kind === "user" && t.assignee.id === PERSONAL_ME.id)) return false;
-      if (al === "unassigned" && t.assignee) return false;
-      if (al === "agents" && t.assignee?.kind !== "agent") return false;
-      if (al.startsWith("agent:") && !(t.assignee?.kind === "agent" && t.assignee.name.toLowerCase() === al.slice(6).trim())) return false;
-      if (al.startsWith("user:") && !(t.assignee?.kind === "user" && t.assignee.id === a.slice(5).trim())) return false;
+      if (al === "me" && !isAssignedTo(t, PERSONAL_ME.id)) return false;
+      if (al === "unassigned" && assigneeKind(t)) return false;
+      if ((al === "agents" || al === "bots") && !isBotTask(t)) return false;
+      if (al === "mybots" && !(t.assignee && addressParts(t.assignee)?.kind === "bot")) return false;
+      if (al.startsWith("agent:") && !(assigneeKind(t) === "agent" && t.assigneeLabel!.toLowerCase() === al.slice(6).trim())) return false;
+      const address = parseAddress(a);
+      if (address && t.assignee !== address) return false;
     }
     if (label && !t.labels.some((l) => l.toLowerCase() === label)) return false;
     if (ws.length) { const hay = `${t.title}\n${t.notes}`.toLowerCase(); if (!ws.every((w) => hay.includes(w))) return false; }
@@ -107,12 +124,15 @@ export function filterPersonal(tasks: Task[], f: ListFilter = {}): Task[] {
   });
 }
 
-function assigneeOf(a: AssigneeIn | null | undefined): Assignee | undefined {
+/** You, one of your bots (`bot:me/<botId>`) or a free-text agent: the only people a personal board knows. */
+function assigneeOf(a: AssigneeIn | null | undefined, label: string | undefined): TaskAssignee | undefined {
   if (a === undefined) return undefined;
-  if (a === null) return null;
-  if (a.kind === "agent") return { kind: "agent", name: a.name };
-  if (a.id === PERSONAL_ME.id) return { kind: "user", id: PERSONAL_ME.id, name: PERSONAL_ME.name };
-  throw Object.assign(new Error("On your personal board a task can be assigned to you or to an agent."), { code: "invalid_input" });
+  if (a === null) return { assignee: null, assigneeLabel: null };
+  if (typeof a !== "string") return { assignee: null, assigneeLabel: a.name };
+  const p = addressParts(a);
+  if (p?.kind === "user" && p.id === PERSONAL_ME.id && p.host === null) return { assignee: a, assigneeLabel: PERSONAL_ME.name };
+  if (p?.kind === "bot" && p.owner === PERSONAL_ME.id && p.host === null) return { assignee: a, assigneeLabel: label?.trim() || p.bot };
+  throw Object.assign(new Error("On your personal board a task can be assigned to you, one of your bots or an agent."), { code: "invalid_input" });
 }
 
 function columnOf(id: string | undefined): string | undefined {
@@ -221,11 +241,40 @@ const titleOk = (t: unknown): string => {
   return t.trim().slice(0, 200);
 };
 
+/** The board's owner, as a writer of a task (the Agent's `PERSONAL_OWNER`). */
+export const OWNER_WRITER = "me";
+/** Whether only the owner wrote a task's title and notes; a task from before writers were kept is not known to be theirs. */
+export const ownerWrote = (t: Pick<Task, "writtenBy">): boolean => !!t.writtenBy?.length && t.writtenBy.every((w) => w === OWNER_WRITER);
+/**
+ * Whether a bot's task is its owner's own work: they alone wrote it and they gave it to the bot. An app or an agent that only
+ * assigns the owner's task to a bot has not had the owner's say either.
+ */
+export const ownersOwn = (t: Pick<Task, "writtenBy" | "assignedVia">): boolean => ownerWrote(t) && t.assignedVia === OWNER_WRITER;
+// never trimmed: dropping a writer would make someone else's words the owner's
+const addWriter = (list: string[] | undefined, w: string): string[] => (list?.includes(w) ? list : [...(list ?? []), w]);
+
+/** The work a new assignee starts on a personal board: one of my bots' tasks is queued, anything else has none. */
+const workFor = (t: Pick<Task, "assignee">): TaskWork | null => (t.assignee && addressParts(t.assignee)?.kind === "bot" ? { state: "queued" } : null);
+
+/** A personal board's bot work, moved like the portal's: compare-and-set along the same transitions, in the board's queue. */
+export interface PersonalWork {
+  /** Moves the task's work from `from` to `to`; false when it was no longer `from` (or the move is not allowed). */
+  move(id: string, from: WorkState, to: WorkState, extra?: { wait?: TaskWork["wait"]; error?: string }): Promise<boolean>;
+  /** The bot's report, as a comment from its address. */
+  report(id: string, body: string, from: BotAddress, via: string): Promise<void>;
+}
+
 /**
  * A `BoardApi` over `storage.kv`. Writes are serialized through one queue per api, so quick changes in a row never
- * overwrite each other; each one reads the latest board, changes it and saves it.
+ * overwrite each other; each one reads the latest board, changes it and saves it. `writer`: who writes through it, the owner
+ * (`me`, the board view) or the app or agent whose action does (Team board's worker).
  */
-export function personalApi(store: KvStore, ctx: Pick<Ctx, "workspace">, clock: () => number = Date.now): BoardApi {
+export function personalApi(store: KvStore, ctx: Pick<Ctx, "workspace">, clock: () => number = Date.now, writer: string = OWNER_WRITER): BoardApi {
+  return personalBoard(store, ctx, clock, writer).api;
+}
+
+/** The personal board's api and its work queue, sharing one write queue. */
+export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock: () => number = Date.now, writer: string = OWNER_WRITER): { api: BoardApi; work: PersonalWork } {
   const ws = ctx.workspace;
   const key = personalKey(ws);
   let queue: Promise<unknown> = Promise.resolve();
@@ -248,18 +297,21 @@ export function personalApi(store: KvStore, ctx: Pick<Ctx, "workspace">, clock: 
   const nextId = (s: PersonalState, now: number) => { s.seq += 1; return taskId(now, s.seq); };
   const place = (s: PersonalState, id: string, column: string, index?: number) => { s.tasks = moveLocal(s.tasks, id, column, index); };
 
-  return {
+  const api: BoardApi = {
     board: async (f: ListFilter = {}) => data(await queue.then(read), f),
     createTask: (t: NewTask) => change((s, now) => {
       const column = columnOf(t.column) ?? PERSONAL_COLUMNS[0]!.id;
       const task = makeTask(ws, nextId(s, now), now, {
         title: titleOk(t.title), column, order: s.tasks.filter((x) => x.column === column).reduce((m, x) => Math.max(m, x.order + 1), 0),
         notes: typeof t.notes === "string" ? t.notes.slice(0, 10_000) : "",
-        assignee: assigneeOf(t.assignee) ?? null, due: dueOk(t.due) ?? null, labels: t.labels ?? [],
-        fields: personalFields({}, t.fields), via: t.via ?? null,
+        ...assigneeOf(t.assignee, t.assigneeLabel), due: dueOk(t.due) ?? null, labels: t.labels ?? [],
+        fields: personalFields({}, t.fields), via: t.via ?? null, writtenBy: [writer],
         ...(milestoneRef(s, t.milestoneId) ? { milestoneId: milestoneRef(s, t.milestoneId) } : {}),
         ...(riskOk(t.risk) ? { risk: riskOk(t.risk) } : {}),
       });
+      const work = workFor(task);
+      if (work) task.work = work;
+      if (task.assignee) task.assignedVia = writer;
       s.tasks.push(task);
       return task;
     }),
@@ -273,14 +325,21 @@ export function personalApi(store: KvStore, ctx: Pick<Ctx, "workspace">, clock: 
         ...cur,
         ...(p.title !== undefined ? { title: titleOk(p.title) } : {}),
         ...(p.notes !== undefined ? { notes: String(p.notes).slice(0, 10_000) } : {}),
-        ...(p.assignee !== undefined ? { assignee: assigneeOf(p.assignee) ?? null } : {}),
+        ...assigneeOf(p.assignee, p.assigneeLabel),
         ...(p.due !== undefined ? { due: dueOk(p.due) ?? null } : {}),
         ...(p.labels !== undefined ? { labels: p.labels } : {}),
         fields: personalFields(cur.fields ?? {}, p.fields),
         updatedAt: now,
       };
+      if (next.title !== cur.title || next.notes !== cur.notes) next.writtenBy = addWriter(cur.writtenBy, writer);
       if (milestoneId !== undefined) { if (milestoneId) next.milestoneId = milestoneId; else delete next.milestoneId; }
       if (risk !== undefined) { if (risk) next.risk = risk; else delete next.risk; }
+      // a new assignee starts over: one of my bots' tasks is queued again, anything earlier is dropped
+      if (next.assignee !== cur.assignee) {
+        const w = workFor(next);
+        if (w) next.work = w; else delete next.work;
+        if (next.assignee) next.assignedVia = writer; else delete next.assignedVia;
+      }
       s.tasks = s.tasks.map((x) => (x.id === id ? next : x));
       if ((column && column !== cur.column) || p.index !== undefined) place(s, id, column ?? cur.column, p.index);
       return out(s, id);
@@ -372,6 +431,8 @@ export function personalApi(store: KvStore, ctx: Pick<Ctx, "workspace">, clock: 
     deleteTemplate: async () => { throw fixedSetup(); },
     applyTemplate: async () => { throw fixedSetup(); },
     createSnapshot: async () => { throw fixedSetup(); },
+    // the bots on this device are the only ones a personal board knows (no portal register)
+    botMembers: async () => [],
     orgTasks: async (f: ListFilter = {}) => {
       const s = await queue.then(read);
       const last = PERSONAL_COLUMNS[PERSONAL_COLUMNS.length - 1]!.id;
@@ -381,4 +442,84 @@ export function personalApi(store: KvStore, ctx: Pick<Ctx, "workspace">, clock: 
       }));
     },
   };
+  const work: PersonalWork = {
+    move: (id, from, to, extra = {}) => change((s, now) => {
+      const t = s.tasks.find((x) => x.id === id);
+      if (!t?.work || t.work.state !== from || !workMoveAllowed(from, to)) return false;
+      t.work = { state: to, ...(to === "waiting_owner" ? { wait: extra.wait ?? "start" } : {}), ...(extra.error && (to === "failed" || to === "waiting_owner") ? { error: extra.error.slice(0, 500) } : {}) };
+      t.updatedAt = now;
+      return true;
+    }),
+    report: (id, body, from, via) => change((s, now) => {
+      const t = find(s, id);
+      s.seq += 1;
+      s.comments.push({ id: `cmt_${now.toString(36)}${s.seq.toString(36)}`, taskId: id, author: me, via: via.slice(0, 60), from, fromName: via.slice(0, 60), body: body.trim().slice(0, 4000) || "Done.", createdAt: now });
+      t.commentCount += 1;
+    }),
+  };
+  return { api, work };
+}
+
+/** What the Agent answered for one personal task (`agent.bot.work.v1 {op: "personal"}`). */
+export interface PersonalRun { state: "done" | "failed" | "waiting_owner"; text?: string; error?: string; botTitle?: string }
+
+/** One personal task's run: `started` when its owner pressed Start on a task someone else wrote. */
+export type RunPersonal = (botId: string, t: Task, o?: { started?: boolean }) => Promise<PersonalRun>;
+
+const WAITS_FOR_START = "An app or an agent wrote it or gave it to the bot, not you: start it yourself when you have read it.";
+
+/** Runs a task claimed and running here, and reports back on it as the bot. */
+async function runClaimed(board: { work: PersonalWork }, t: Task, bot: string, run: RunPersonal, started: boolean): Promise<void> {
+  let r: PersonalRun;
+  try {
+    r = started ? await run(bot, t, { started }) : await run(bot, t);
+  } catch (e) {
+    await board.work.move(t.id, "running", "failed", { error: e instanceof Error ? e.message : String(e) });
+    return;
+  }
+  if (r.state === "waiting_owner") await board.work.move(t.id, "running", "waiting_owner", { wait: "approval", error: "It stopped for an approval: run it with Agent to answer it." });
+  else if (r.state === "failed") await board.work.move(t.id, "running", "failed", { error: r.error ?? "The run failed." });
+  else {
+    await board.work.report(t.id, r.text ?? "Done.", t.assignee as BotAddress, r.botTitle ?? t.assigneeLabel ?? bot);
+    await board.work.move(t.id, "running", "done");
+  }
+}
+
+const myBot = (t: Task): string | null => {
+  const p = t.assignee ? addressParts(t.assignee) : null;
+  return p?.kind === "bot" && p.host === null ? p.bot : null;
+};
+
+/**
+ * The personal board's queue, driven on this device: each queued task of one of my bots is claimed, run by the Agent (held to
+ * Ask, stopping at the first approval), and reported back on the task as the bot. A task an app or an agent wrote (through
+ * Team board's actions) is not its owner's words: it waits for them to start it (`startPersonalWork`). Returns how many ran.
+ * A task another driver took meanwhile is left to it.
+ */
+export async function drivePersonalWork(board: { api: BoardApi; work: PersonalWork }, run: RunPersonal): Promise<number> {
+  const { tasks } = await board.api.board();
+  let ran = 0;
+  for (const t of tasks) {
+    const bot = myBot(t);
+    if (t.work?.state !== "queued" || !bot) continue;
+    if (!(await board.work.move(t.id, "queued", "claimed"))) continue;
+    if (!ownersOwn(t)) {
+      await board.work.move(t.id, "claimed", "waiting_owner", { wait: "start", error: WAITS_FOR_START });
+      continue;
+    }
+    if (!(await board.work.move(t.id, "claimed", "running"))) continue;
+    ran++;
+    await runClaimed(board, t, bot, run, false);
+  }
+  return ran;
+}
+
+/** The owner starts a personal task that waits for them (someone else wrote it): run now, held to Ask. False when it no longer waits. */
+export async function startPersonalWork(board: { api: BoardApi; work: PersonalWork }, id: string, run: RunPersonal): Promise<boolean> {
+  const { task: t } = await board.api.task(id);
+  const bot = myBot(t);
+  if (!bot || t.work?.state !== "waiting_owner" || t.work.wait !== "start") return false;
+  if (!(await board.work.move(id, "waiting_owner", "claimed")) || !(await board.work.move(id, "claimed", "running"))) return false;
+  await runClaimed(board, t, bot, run, true);
+  return true;
 }

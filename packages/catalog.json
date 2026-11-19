@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.6.0",
-    "sha256": "330d7e5befde59846838aa27b3d4d2e53417ac29cd925212180bb9f3e03573da",
-    "size": 677205,
+    "version": "1.7.0",
+    "sha256": "c65a17b9ba283b7f80808316ca4b0ca2c23828d19534f0b0f11a696e16128252",
+    "size": 719471,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.6.0",
+      "version": "1.7.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -102,6 +102,10 @@
                   "maxLength": 100,
                   "description": "An action pattern: letters, digits and . _ - : * (notes.*, teamboard.task.create.v1, *)."
                 }
+              },
+              "mayAssign": {
+                "type": "boolean",
+                "description": "A lead bot: it may split a task it is given into subtasks for your other bots that take work."
               },
               "triageModel": {
                 "type": "string",
@@ -932,6 +936,88 @@
               "fired",
               "conversationId"
             ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "timeoutMs": 600000
+        },
+        {
+          "id": "agent.bot.work.v1",
+          "title": "Run a bot's work",
+          "description": "Runs work given to one of your bots, headless: a team task this device claimed (run), what waits for you (start, post, decline), the bots' unread mail (mail), or a personal board's task (personal). Mini's host starts it when work reaches a bot with no window open. Who assigned the task and whether the bot may start on it are read from the portal; the work text is untrusted data, and the run is held to Ask. A report held for you is read with held and posted with post, which posts exactly the text you pass.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "run",
+                  "start",
+                  "held",
+                  "post",
+                  "decline",
+                  "mail",
+                  "personal"
+                ]
+              },
+              "taskId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000,
+                "description": "post: the report as you read it (and perhaps edited it), posted exactly."
+              },
+              "host": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "The device holding the claim."
+              },
+              "botId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "task": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "notes": {
+                    "type": "string"
+                  },
+                  "writers": {
+                    "type": "array",
+                    "maxItems": 50,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "description": "personal: who wrote the title and notes, me for the owner on the board; anyone else's task waits for started."
+                  },
+                  "assignedVia": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "description": "personal: who gave it to the bot, me for the owner on the board."
+                  }
+                }
+              },
+              "started": {
+                "type": "boolean",
+                "description": "personal: the owner pressed Start on a task someone else wrote."
+              }
+            }
+          },
+          "output": {
+            "type": "object"
           },
           "sideEffect": "local",
           "handler": "worker",
@@ -3151,6 +3237,14 @@
         {
           "id": "activity.read",
           "reason": "Show what a run did and touched."
+        },
+        {
+          "id": "collab.messages",
+          "reason": "Give each bot a mail address in a team workspace, so people and other bots can mail it and it can answer them as you."
+        },
+        {
+          "id": "portal.api",
+          "reason": "Let your bots take work on team boards: register the ones that can take work, run the tasks assigned to them while Mini runs in the background, and report back on the task as the bot."
         }
       ],
       "settings": [
@@ -3366,8 +3460,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.5.1",
-    "sha256": "a36d2cf87db1aba809ba41c62d40a370cad78803cf3dde3f8a61a2114ecdb370",
-    "size": 252255,
+    "sha256": "aedc68255c002cb9e11901a7a7b36ff28fe34b4c2c54da20220dedc11614360a",
+    "size": 257390,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -5192,8 +5286,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.0.0",
-    "sha256": "32c64f229ec0cbd2acdb62debb827096ebb13bd07ccd49da681920ddca119c9b",
-    "size": 215772,
+    "sha256": "5246157220fc69a7ebdf61617bd538080909feb7a99a550eed687cdeb9b29f6d",
+    "size": 220934,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -5246,10 +5340,59 @@
     }
   },
   {
+    "packageId": "dev.mini.canvas",
+    "version": "0.1.0",
+    "sha256": "7a8e785cafdff4dafe236757da50414ac9babb8ee69340de295476194bcb4b7b",
+    "size": 160262,
+    "manifest": {
+      "schema": "mini.app/v1",
+      "id": "dev.mini.canvas",
+      "name": "Canvas",
+      "version": "0.1.0",
+      "publisher": {
+        "id": "mini",
+        "name": "Mini"
+      },
+      "description": "A shared board for sketching with your team: rectangles, ellipses, text and frames, with everyone's cursors, selections and drags live. In a local workspace it stays on this device.",
+      "icon": "icon.svg",
+      "category": "productivity",
+      "kind": "app",
+      "entry": {
+        "ui": "ui/index.html"
+      },
+      "views": [
+        {
+          "id": "main",
+          "title": "Canvas",
+          "slots": [
+            "full-page",
+            "pane"
+          ],
+          "default": "full-page"
+        }
+      ],
+      "capabilities": [
+        {
+          "id": "storage.kv",
+          "reason": "Keep your canvas, and the changes you make offline, on this device"
+        },
+        {
+          "id": "collab.messages",
+          "reason": "Chat with the people on a shared canvas and mention them"
+        }
+      ],
+      "roles": [
+        "desktop",
+        "server"
+      ],
+      "minHost": "0.1.0"
+    }
+  },
+  {
     "packageId": "dev.mini.capital",
     "version": "0.1.0",
-    "sha256": "2a7620c44e28f59f46a464ffb2acf7cb32e5d97be9cb3283b9775cfd3ce6a544",
-    "size": 139817,
+    "sha256": "89ce08204d5cac5a36af8c90a56b25c6c16583a8eceb93417acfdb665595a86d",
+    "size": 144752,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
@@ -5963,8 +6106,8 @@
   {
     "packageId": "dev.mini.checkin",
     "version": "0.1.0",
-    "sha256": "c35088fb07e5d3a085934d7b890c27edae4df76a02e996dbe135413ef095b0a4",
-    "size": 142775,
+    "sha256": "d5de2c9e65c18054ac20e6bf880c98429f8fcf20bafa80fcb14107bd8fd2329b",
+    "size": 147767,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
@@ -6124,8 +6267,8 @@
   {
     "packageId": "dev.mini.dashboard",
     "version": "1.2.0",
-    "sha256": "aab6d6e8e6b7e78c98bc56823495b421b2003743b14b15770edf04871d77d240",
-    "size": 198574,
+    "sha256": "ed69a8396bbe58458b865de9a96e6ebb19c2df8256c6dde2ea3f1d8a1309f8ff",
+    "size": 203599,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -6448,8 +6591,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.0.0",
-    "sha256": "913d3eea911f80d14c984d1a629363a5f4edc245af5252d3053adcb1d5cc5718",
-    "size": 407978,
+    "sha256": "40c6b54136faf30c4d332ba69a0d328d9a9237c7bbb53c25b62c431a7788c57b",
+    "size": 413442,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -6643,8 +6786,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.2.0",
-    "sha256": "3cd92b9aed25cddacdb7e4851a82a8676ddbbc9687c5b6ded95f3cae33b572f6",
-    "size": 136591,
+    "sha256": "3e3e6429f16d3d76bc64d5448b9f9024e30a7d63ee43a077d05851f340ecb42f",
+    "size": 141587,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -6736,8 +6879,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.0.0",
-    "sha256": "c3273264f2da05463971bd9cbf9dbdaa16e69399531b70ff4ad7d92f45aea034",
-    "size": 150819,
+    "sha256": "9e212735265fc359491b29b1ee4b9fd5cdc11fff3ce52edb5ad00ac33a933953",
+    "size": 155894,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
@@ -7206,8 +7349,8 @@
   {
     "packageId": "dev.mini.focus",
     "version": "0.1.0",
-    "sha256": "1b0b2ef7efcf0b7bdc5ed581e7e339219ee0126428a92e5db00836c28a830944",
-    "size": 140874,
+    "sha256": "d43de2225102a07d07daeee70171502f40800bd88c24f1b9ac46dd9edcc114a4",
+    "size": 145921,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
@@ -7593,8 +7736,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.0.0",
-    "sha256": "43c714813041e514103d82fd5e6e84803bc0793fcb5c13994110815f67cddf84",
-    "size": 149615,
+    "sha256": "af0b2e2ec2200a5947b774f4c100991748600cf8621d82e2dd08634be0d4d75e",
+    "size": 154631,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -8035,8 +8178,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.3.0",
-    "sha256": "12e47fad0ac68f9af38713e5cdb8946d01119403e8c799efdd56b893cab64692",
-    "size": 189690,
+    "sha256": "b57389c5c0d6bda285ac68c7973b2b64247cb55b42f69606340bb85cea2734f7",
+    "size": 195017,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -8702,8 +8845,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.1.0",
-    "sha256": "05f2725240b32c78e05dceeaa2b11dd2d3f63832edb6246f4293d4b841cdd6b9",
-    "size": 230149,
+    "sha256": "da0d97465c2d0ca0d14aafcc2282b94db1807a58a54ce8f08afcd34442195744",
+    "size": 273084,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -8791,8 +8934,8 @@
   {
     "packageId": "dev.mini.reader",
     "version": "1.0.0",
-    "sha256": "630e01dd53aa20f598eb11bc89b788988d56c09982fdc24c9a7eaafcb3fe95ea",
-    "size": 675579,
+    "sha256": "e63e6d4678b25eb0aa4b00f7d8f9477ead585980aa5dbd6f6d119a6c06cd0b30",
+    "size": 680568,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
@@ -9302,8 +9445,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.3.1",
-    "sha256": "94c3cab04ab62d1ae2470f875cfa89a01f0817b692b2a68480108e8b4b295ad1",
-    "size": 180782,
+    "sha256": "8c0775f7c003f5b970b4662acbb05d87d1c9395ba1c44b0f2ed50bbc9ce1a2f3",
+    "size": 185887,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -10057,8 +10200,8 @@
   {
     "packageId": "dev.mini.remote",
     "version": "1.0.0",
-    "sha256": "51e1738e82a066298204d7da631df04fba6c749c9e5041cb91eba8dc9f5bb17f",
-    "size": 171922,
+    "sha256": "4441705414bb5dcead0b1771402842a55e8cf365aeb7b1fe1ed18110ba6e0262",
+    "size": 177418,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
@@ -10374,8 +10517,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.1.1",
-    "sha256": "ccc0e6532bd1332e2047c3b15b088c390de672f163978282727da4cc129e1e1d",
-    "size": 187726,
+    "sha256": "9836a179ea73dc9bb23ee982af00ef1d72798eb4e554cc0b9f45c0785088c5ce",
+    "size": 192740,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -10736,14 +10879,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.0.0",
-    "sha256": "22c2cfb0c0040a2e9b61799798a3a85fe38da1c444914721d1a809e9e9b1f07f",
-    "size": 205141,
+    "version": "1.1.0",
+    "sha256": "318bd5d4edd62f8598b095aa277ecbacb03e44d7683ff0d0c0725efa4c922dc3",
+    "size": 214010,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Team board",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -10784,7 +10927,7 @@
             "properties": {
               "assignee": {
                 "type": "string",
-                "description": "\"me\", \"unassigned\", \"agents\" (any agent), a person's name or email, or \"agent:<name>\""
+                "description": "\"me\", \"unassigned\", \"bots\" (any bot or agent), \"mybots\", a person's name or email, an address (user:<id> or bot:<ownerId>/<botId>), or \"agent:<name>\""
               },
               "column": {
                 "type": "string",
@@ -10894,7 +11037,7 @@
               },
               "assignee": {
                 "type": "string",
-                "description": "\"me\", a person's name or email, or \"agent:<name>\""
+                "description": "\"me\", a person's name or email, an address (user:<id> or bot:<ownerId>/<botId>), or \"agent:<name>\""
               },
               "due": {
                 "type": "string",
@@ -10955,7 +11098,7 @@
                   "string",
                   "null"
                 ],
-                "description": "\"me\", a person's name or email, \"agent:<name>\", or null to unassign"
+                "description": "\"me\", a person's name or email, an address (user:<id> or bot:<ownerId>/<botId>), \"agent:<name>\", or null to unassign"
               },
               "due": {
                 "type": [
@@ -11356,8 +11499,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.4.0",
-    "sha256": "e03f4b69ed3c26b6789f6f1fea6f4effffd87e02a79daa9aea0f4e6b1fba760a",
-    "size": 318487,
+    "sha256": "b00341dd6193e9f92dab5614c64d713063daa039704669b1c2323a7646762cfe",
+    "size": 323520,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -11912,8 +12055,8 @@
   {
     "packageId": "dev.mini.vault",
     "version": "1.0.0",
-    "sha256": "cc5bf54e834b84c247b216728ce704efd8c7ae0376b8e6662e05d37a3cfa8ba3",
-    "size": 140154,
+    "sha256": "cf3d4cea77db7f8f5b64a397e762b1987d1f7def832cb8e91f5f879a421c21ca",
+    "size": 145192,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
@@ -11957,8 +12100,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.0.0",
-    "sha256": "07d83fd959f79f5822b6f0683b5c5e68018c9869833b688f73227754f970670a",
-    "size": 158447,
+    "sha256": "a1779e94912fce449c20b88f980fbacbc21117910fef1815a389d838661cf8b9",
+    "size": 163469,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",

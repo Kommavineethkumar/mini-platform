@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Bot hand-off by id, task deep-links and Decision records.
+// Bot work by id (queued, never dispatched from the board), task deep-links and Decision records.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -15,6 +15,7 @@ const sdk = vi.hoisted(() => {
       kv: {
         get: vi.fn(async (key: string, _ws?: string) => (kv.has(key) ? JSON.parse(JSON.stringify(kv.get(key))) : undefined)),
         set: vi.fn(async (key: string, value: unknown, _ws?: string) => { kv.set(key, JSON.parse(JSON.stringify(value))); }),
+        delete: vi.fn(async (key: string) => { kv.delete(key); }),
       },
       ui: { openView: vi.fn(), toast: vi.fn(), setTitle: vi.fn() },
       call: vi.fn(async (_a: string, _b?: unknown): Promise<unknown> => ({})),
@@ -30,7 +31,7 @@ const sdk = vi.hoisted(() => {
 });
 vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<object>()), mini: sdk.mini }));
 
-import { botLabel, botUnavailable, loadBots, resolveBot, triggerBot } from "../src/bots";
+import { botLabel, botUnavailable, loadBots, resolveBot, runPersonalTask } from "../src/bots";
 import type { BotInfo } from "../src/bots";
 import { applyDecisionTemplate, applyKind, isDecision, parseReviewDate, reviewOverdue, withDecisionLabel } from "../src/decisions";
 
@@ -64,39 +65,32 @@ describe("bot listing", () => {
   it("keeps two same-titled bots distinct", () => {
     const a = bot("aaaaaa111", "Scout"), b = bot("bbbbbb222", "Scout");
     expect(botLabel(a, [a, b])).not.toBe(botLabel(b, [a, b]));
-    expect(resolveBot([a, b], "Scout", "bbbbbb222")?.id).toBe("bbbbbb222");
-    expect(resolveBot([bot("x", "Scout")], "Scout", null)).toBeNull(); // no name shortcut
+    expect(resolveBot([a, b], { assignee: "bot:me/bbbbbb222" }, "me")?.id).toBe("bbbbbb222");
+    expect(resolveBot([bot("x", "Scout")], { assignee: null }, "me")).toBeNull(); // no name shortcut
+    expect(resolveBot([a], { assignee: "bot:someone/aaaaaa111" }, "me")).toBeNull(); // another person's bot
+    expect(resolveBot([a], { assignee: "bot:me/aaaaaa111@other.test" }, "me")).toBeNull(); // another portal's
   });
 });
 
-describe("trigger", () => {
-  it("sends the exact event, payload and dedupeKey for the chosen id", async () => {
-    sdk.mini.call.mockResolvedValueOnce({ triggered: true, runId: "r1" });
-    const out = await triggerBot(bot("bbb", "Scout"), task);
+describe("a personal board's task", () => {
+  it("runs through the Agent's work action, by bot id", async () => {
+    sdk.mini.call.mockResolvedValueOnce({ state: "done", text: "Shipped.", runId: "r1", botTitle: "Scout" });
+    const out = await runPersonalTask("bbb", task);
     expect(sdk.mini.call).toHaveBeenCalledTimes(1);
-    expect(sdk.mini.call).toHaveBeenCalledWith("agent.bot.trigger.v1", {
-      botId: "bbb", event: "teamboard.task.assigned", payload: { taskId: "tsk_1", title: "Ship it", notes: "n", column: "todo" }, dedupeKey: "task:tsk_1:bbb",
-    });
-    expect(out).toMatchObject({ kind: "handed-off", runId: "r1" });
+    // who wrote it goes with it (none known here: the Agent then waits for the owner's Start)
+    expect(sdk.mini.call).toHaveBeenCalledWith("agent.bot.work.v1", { op: "personal", botId: "bbb", task: { id: "tsk_1", title: "Ship it", notes: "n", writers: [] } });
+    expect(out).toMatchObject({ state: "done", text: "Shipped." });
   });
-  it("reports deduplicated and skipped results without retrying", async () => {
-    sdk.mini.call.mockResolvedValueOnce({ triggered: false, deduplicated: true });
-    expect((await triggerBot(bot("b", "Scout"), task)).kind).toBe("deduplicated");
-    sdk.mini.call.mockResolvedValueOnce({ triggered: false, skippedReason: "rate limited" });
-    const s = await triggerBot(bot("b", "Scout"), task);
-    expect(s).toMatchObject({ kind: "skipped", reason: "rate limited" });
-    expect(s.message).toContain("rate limited");
-    expect(sdk.mini.call).toHaveBeenCalledTimes(2);
+  it("refuses an answer that does not say how it went", async () => {
+    sdk.mini.call.mockResolvedValueOnce({ triggered: true });
+    await expect(runPersonalTask("b", task)).rejects.toThrow();
   });
-  it("never triggers a disabled, paused or open-circuit bot, or no bot", async () => {
+  it("still labels unavailable bots", () => {
     for (const p of [{ enabled: false }, { paused: true }, { circuitState: "open" }]) {
       const b = bot("b", "Scout", p);
       expect(botUnavailable(b)).toBeTruthy();
       expect(botLabel(b, [b])).toMatch(/\(/);
-      expect((await triggerBot(b, task)).kind).toBe("unavailable");
     }
-    expect((await triggerBot(null, task)).kind).toBe("unavailable");
-    expect(sdk.mini.call).not.toHaveBeenCalled();
   });
 });
 
@@ -191,25 +185,53 @@ describe("board", () => {
     expect(document.querySelector("aside.mini-sheet")).toBeTruthy();
   });
 
-  it("dispatches the chosen bot id from the sheet, not a name", async () => {
+  it("queues the chosen bot's task and runs it through the Agent's work gate, never agent.bot.trigger.v1", async () => {
     sdk.mini.call.mockImplementation(async (a: string) => {
       if (a === "agent.bots.list.v1") return { bots: [bot("id_one", "Scout"), bot("id_two", "Scout")] };
-      if (a === "agent.bot.trigger.v1") return { triggered: true, runId: "run_1" };
+      if (a === "agent.bot.work.v1") return { state: "done", text: "Sorted it.", runId: "run_1", botTitle: "Scout" };
       return {};
     });
     await mount();
     await click(host.querySelector("[data-task]"));
     await flush(3);
     const sel = document.querySelector("#ts-who") as HTMLSelectElement;
-    expect([...sel.options].filter((o) => o.value.startsWith("bot:")).map((o) => o.value)).toEqual(["bot:id_one", "bot:id_two"]);
-    sel.value = "bot:id_two";
+    // the picker offers my bots by address, people by address, and nothing device-local
+    expect([...sel.options].filter((o) => o.value.startsWith("bot:")).map((o) => o.value)).toEqual(["bot:me/id_one", "bot:me/id_two"]);
+    expect([...sel.options].map((o) => o.value)).toContain("user:me");
+    sel.value = "bot:me/id_two";
     await act(async () => { sel.dispatchEvent(new Event("change", { bubbles: true })); });
     await click(btn("Save"));
+    await flush(8);
+    expect(sdk.mini.call.mock.calls.some((c) => c[0] === "agent.bot.trigger.v1")).toBe(false);
+    const work = sdk.mini.call.mock.calls.filter((c) => c[0] === "agent.bot.work.v1");
+    expect(work).toHaveLength(1);
+    expect(work[0]![1]).toMatchObject({ op: "personal", botId: "id_two" });
+    // the task names the bot; its work went queued, claimed, running, done; the report is a comment from the bot
+    const saved = (boardState().tasks as any[]).find((t) => t.assignee === "bot:me/id_two");
+    expect(saved).toMatchObject({ assigneeLabel: "Scout", work: { state: "done" }, commentCount: 1 });
+    expect(boardState().comments.find((c: any) => c.taskId === saved.id)).toMatchObject({ body: "Sorted it.", from: "bot:me/id_two", fromName: "Scout" });
+    expect(host.querySelector(`[data-task="${saved.id}"]`)?.closest(".task-wrap")?.textContent).toContain("Bot done");
+    // run once: a second look at the board finds nothing queued
+    await mount();
+    expect(sdk.mini.call.mock.calls.filter((c) => c[0] === "agent.bot.work.v1")).toHaveLength(1);
+  });
+
+  /** The personal board's stored state, as the sheet and the board write it. */
+  const boardState = () => sdk.kv.get([...sdk.kv.keys()].find((k) => k.startsWith("personal:board:"))!) as { tasks: any[]; comments: any[] };
+
+  it("ignores a bot kept on this device before bot assignees were addresses: the portal's register moves those tasks", async () => {
+    sdk.mini.call.mockImplementation(async (a: string) => (a === "agent.bots.list.v1" ? { bots: [bot("id_one", "Scout")] } : {}));
+    await mount();
+    render(null, host);
+    const state = boardState();
+    const [legacy] = state.tasks;
+    legacy.assignee = { kind: "agent", name: "Scout" };
+    delete legacy.assigneeLabel;
+    sdk.kv.set(`bot-assign:${legacy.id}`, "id_one");
+    await mount();
+    await click(host.querySelector(`[data-task="${legacy.id}"]`));
     await flush(4);
-    const trig = sdk.mini.call.mock.calls.filter((c) => c[0] === "agent.bot.trigger.v1");
-    expect(trig).toHaveLength(1);
-    expect((trig[0]![1] as any).botId).toBe("id_two");
-    expect((trig[0]![1] as any).dedupeKey).toMatch(/:id_two$/);
-    expect(sdk.mini.call.mock.calls.some((c) => c[0] === "agent.ask.v1")).toBe(false);
+    expect(JSON.stringify(boardState().tasks.find((t) => t.id === legacy.id).assignee)).not.toContain("bot:");
+    expect(sdk.mini.call.mock.calls.some((c) => c[0] === "agent.bot.trigger.v1" || c[0] === "agent.bot.work.v1")).toBe(false);
   });
 });
