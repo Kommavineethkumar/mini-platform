@@ -1227,8 +1227,8 @@ async function startQueued(ctx: WorkerCtx, store: AgentStore, botId: string, id:
     }
     const input: BotTriggerInput = { conversationId: botId, ...(taken.triggerId ? { triggerId: taken.triggerId } : {}), ...(firing ?? {}) } as BotTriggerInput;
     const out = await fireBotTrigger(input, ctx, { started: taken });
-    // over its runs per hour, its circuit open: it waits again, for a later Start
-    if (!out.fired && (out.reason === "rate_limited" || out.reason === "circuit_open")) {
+    // over its runs per hour (and not kept as a dead letter to retry), its circuit open: it waits again, for a later Start
+    if (!out.fired && ((out.reason === "rate_limited" && !out.deadLetterId) || out.reason === "circuit_open")) {
       await again();
       return { started: false, id, reason: out.reason };
     }
