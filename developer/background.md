@@ -58,7 +58,7 @@ Any other event type fails the install with a message that lists the allowed one
 - A service from outside Mini is **off** after install. The install review says what it will do ("Starts its work each time Mini starts", "Does nothing until you turn it on in Settings, Running"), and the person turns it on in Settings, Running. A service that is off is inert: no trigger fires, `startup` included.
 - A service that comes with Mini follows its manifest default: on, unless it sets `"autoStart": false`.
 - An organization can switch third-party services off for everyone with the policy `services.allowThirdParty: false`. They then show as Blocked and cannot be turned on.
-- The person can Pause, Resume, **Run now** and Turn off any service. "Pause background work" in the icon menu pauses all of them, and nothing queues.
+- The person can Pause, Resume, **Run now** and Turn off any service. "Pause background work" in the icon menu pauses all of them, and nothing queues. (A durable schedule, the `schedule` capability set with `missed`, is different: it keeps what came due and runs it when the pause ends. See CONTRACT.md § schedule.)
 
 ## Budgets
 
