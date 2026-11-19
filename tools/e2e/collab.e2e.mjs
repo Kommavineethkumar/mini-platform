@@ -832,6 +832,8 @@ async function messagesBotLoop() {
   await needMessaging();
   const m = (metrics.scenarios["messages-bot-loop"] = {});
   const ma = await sdkMessages(A), mb = await sdkMessages(B);
+  // two people's bots write to each other only while the org shares bots (each is its owner's alone otherwise)
+  await pcall("PATCH", `/orgs/${ORG}`, opToken, { sharedBots: true });
   try {
     const bots = { A: `bot:${ma.self}/scout`, B: `bot:${mb.self}/critic` };
     const hops = [], conversations = new Set();
@@ -1440,7 +1442,7 @@ async function botLeadSubtasks() {
     return all.length === 2 && all.every((t) => t.work?.state === "done") ? all : null;
   }, 90000, 300);
   m.subtasks = subs.map((t) => ({ assignee: t.assignee === writer.address ? "writer" : t.assignee === checker.address ? "checker" : t.assignee, by: t.assignedBy === lead.address ? "lead" : t.assignedBy, via: t.via, state: t.work.state }));
-  must(new Set(subs.map((t) => t.assignee)).size === 2 && subs.every((t) => [writer.address, checker.address].includes(t.assignee) && t.assignedBy === lead.address && t.via === "Lead"), "the subtasks are not the lead's, for the two other bots", m);
+  must(new Set(subs.map((t) => t.assignee)).size === 2 && subs.every((t) => [writer.address, checker.address].includes(t.assignee) && t.assignedBy === lead.address && !t.via), "the subtasks are not the lead's, for the two other bots (written as the lead, with no name in via)", m);
   for (const t of subs) {
     const c = (await w.task(t.id)).comments.filter((x) => x.from === t.assignee);
     must(c.length === 1 && c[0].body.startsWith("Report: Part"), `subtask ${t.id} has no report from its bot`, m);
