@@ -49,6 +49,8 @@ const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const desktop = !!(window as any).__MINI__?.token;
 /** macOS draws its traffic lights over the top-left corner of the window; Windows and Linux keep a native title bar. */
 const traffic = desktop && (window as any).__MINI__?.platform === "macos";
+/** Windows draws no native frame: the shell draws the caption buttons (WindowCaption.tsx). */
+const frameless = desktop && (window as any).__MINI__?.platform === "windows";
 
 // Pop-ups over native pages: kit overlays hold occlusion; the island card (its own element) too.
 installOcclusion();
@@ -263,7 +265,7 @@ export function Frame() {
   }, [f?.id, f && titles.value[f.id]?.title, activeLabel.value.workspace]);
 
   return (
-    <div class={`shell ${mode === "rail" ? "rail" : mode === "hidden" ? "nosb" : ""}${desktop ? " desktop" : ""}${traffic ? " traffic" : ""}${dragging.value ? " is-dragging" : ""}${dragging.value?.startsWith(SIDEBAR_DRAG) ? " sb-dragging" : ""}${interacting && !dragging.value ? " is-resizing" : ""}${lm !== "shell" ? " focus-mode" : ""}${sidebarResizing.value ? " sb-live" : ""}${stageHostResize.value ? " host-stage" : ""}${soloPane.value ? " solo-pane" : ""}`} data-tint={sidebarTint.value} data-layout-mode={lm} data-stage={stage} data-skin={shellSkin.value} data-focus-col={focusCol}
+    <div class={`shell ${mode === "rail" ? "rail" : mode === "hidden" ? "nosb" : ""}${desktop ? " desktop" : ""}${traffic ? " traffic" : ""}${frameless ? " frameless" : ""}${dragging.value ? " is-dragging" : ""}${dragging.value?.startsWith(SIDEBAR_DRAG) ? " sb-dragging" : ""}${interacting && !dragging.value ? " is-resizing" : ""}${lm !== "shell" ? " focus-mode" : ""}${sidebarResizing.value ? " sb-live" : ""}${stageHostResize.value ? " host-stage" : ""}${soloPane.value ? " solo-pane" : ""}`} data-tint={sidebarTint.value} data-layout-mode={lm} data-stage={stage} data-skin={shellSkin.value} data-focus-col={focusCol}
       style={{ "--sbw": mode === "full" ? `${sidebarWidth.value}px` : mode === "rail" ? "68px" : "0px" }}>
       <a class="skip" href="#main" onClick={(e) => { e.preventDefault(); const id = focused.value?.id; (document.querySelector<HTMLElement>(id ? `iframe[data-item="${CSS.escape(id)}"]` : ".pane") ?? document.querySelector<HTMLElement>(".pane"))?.focus(); }}>Skip to content</a>
       {mode !== "hidden" && <Sidebar onPeekEnter={startPeek} onPeekCancel={cancelPeek} onPeekLeave={leavePeek} />}
