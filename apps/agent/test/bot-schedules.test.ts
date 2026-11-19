@@ -449,6 +449,28 @@ describe("a bot's triggers made by anyone but the person", () => {
   });
 });
 
+describe("a handoff carries the trust of the run it came from", () => {
+  it("runs the next bot held to Ask with its words quoted when the first run was another app's, as before when it was the owner's", async () => {
+    const f = fakeCtx(() => say("Found three issues."));
+    const target = await makeBot(f.ctx, { title: "Fixer", mode: "full" });
+    const lead = await makeBot(f.ctx, { title: "Lead", mode: "full", triggers: [{ id: "w", kind: "webhook", label: "Ping" }], handoffs: [{ targetBotId: target, on: "always" }] });
+    const runOf = async (runId: string) => new AgentStore(f.store).getRun(runId);
+    // the rules let this app start the lead bot: the handoff it causes is this app's work too
+    await setRules(f.ctx, lead, { apps: [{ app: "dev.acme.other", start: "start", results: "post" }] });
+    const viaApp = await fire(f.ctx, lead, { triggerId: "w", prompt: "Look at the build." }, { kind: "app", appId: "dev.acme.other" });
+    expect(viaApp).toMatchObject({ fired: true });
+    const handed = viaApp.handoffs?.find((h: any) => h.botId === target);
+    expect(handed?.runId).toBeTruthy();
+    expect((await runOf(handed!.runId!))?.mode).toBe("ask");
+    expect(JSON.stringify(f.models().at(-1))).toContain('trigger_request from=\\"app:dev.acme.other\\"');
+    // the owner's own run: the handoff runs as it always has
+    const own = await fire(f.ctx, lead, { triggerId: "w" }, { kind: "user" });
+    const ownHand = own.handoffs?.find((h: any) => h.botId === target);
+    expect((await runOf(ownHand!.runId!))?.mode).toBe("full");
+    expect(JSON.stringify(f.models().at(-1).messages.at(-1))).not.toContain("trigger_request");
+  });
+});
+
 describe("a personal board's run and its driver's claim", () => {
   it("is stopped by a stop its driver sent before the run got here, and not by one older than the run", async () => {
     const f = fakeCtx(() => say("Tidied."));

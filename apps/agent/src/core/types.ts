@@ -1510,9 +1510,17 @@ export interface Goal {
   resumeFinals?: Record<string, { stepId: string; text?: string; driven: boolean; decision: { continue: true; message: string } | { continue: false; reason: string } }>;
 }
 
+/**
+ * A run that was not the owner's own (an app's, an agent's, or one of theirs the owner started from the queue): who it came
+ * from in the gate's words (`app:<id>`, `agent`) and its results rule. The bots it hands off to run as that work too.
+ */
+export interface HandoffTrust { caller: string; results: "free" | "ask" }
+
 export interface RunOptions {
   /** Trigger data needed when a resumed bot renders an automatic handoff. */
   triggerPayload?: Record<string, unknown>;
+  /** The run is someone else's work (`HandoffTrust`): kept for a resumed run's handoffs, which then run as that work too. */
+  handoffTrust?: HandoffTrust;
   /** Preserve the worker's post-run obligations on a resumed bot claim. */
   resumeFollowupGuard?: boolean;
 }

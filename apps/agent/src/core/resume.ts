@@ -1,5 +1,5 @@
 import { AgentStore, K, unsupportedAtomic, type BotClaim } from "./store";
-import { admitDeadLetterRetry, admitTriggerIdempotency, ensureDeadLetter, evaluateBotHandoffs, getDeadLetter, noteTriggerFired, recordTriggerIdempotency, settleRetryingDeadLetter, updateBotHealthAfterRun } from "./bot-engine";
+import { admitDeadLetterRetry, admitTriggerIdempotency, callerTextBlock, ensureDeadLetter, evaluateBotHandoffs, getDeadLetter, noteTriggerFired, recordTriggerIdempotency, settleRetryingDeadLetter, updateBotHealthAfterRun } from "./bot-engine";
 import { appendBotRunLedger, ledgerEntryFromRun } from "./bot-ledger";
 import { stricterMode } from "./guard";
 import type { RunGuard } from "./guard";
@@ -201,13 +201,17 @@ async function resumedHandoffs(p: AgentPlatform, store: AgentStore, source: Conv
   const chain = [...(run.handoffChain ?? []), source.id];
   const handoffs = evaluateBotHandoffs(source, run, result.text, run.handoffDepth ?? 0, { handoffChain: chain, payloadText: payload });
   const { runTurn } = await import("./loop");
-  for (const { rule, prompt } of handoffs) {
+  // a handoff from someone else's work is theirs too (runHandoffs in the worker): quoted as theirs, held to Ask
+  const trust = base?.handoffTrust;
+  for (const handoff of handoffs) {
+    const { rule } = handoff;
+    const prompt = trust ? `Do what this bot is for.\n\n${callerTextBlock(handoff.prompt, trust.caller)}` : handoff.prompt;
     const target = await store.getConversation(rule.targetBotId);
     if (!target?.bot) continue;
     const model = target.botTriageModel ?? target.botModel;
     const selected = model ? parseModelKey(model) : { provider: base?.provider, model: base?.model };
     const options: RunOptions = {
-      ...base, ...selected, mode: stricterMode(run.mode, target.botMode ?? "read"), research: run.research,
+      ...base, ...selected, mode: stricterMode(stricterMode(run.mode, target.botMode ?? "read"), trust ? "ask" : undefined), research: run.research,
       maxSteps: Math.min(run.maxSteps, target.botMaxSteps ?? 100), origin: "worker", keepBotClaim: true,
       resumeFollowupGuard: true, triggerSource: `handoff:${source.id}`, handoffDepth: (run.handoffDepth ?? 0) + 1,
       handoffChain: chain, triggerFiring: undefined, triggerPayload: undefined,

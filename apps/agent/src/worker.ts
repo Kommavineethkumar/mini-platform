@@ -65,6 +65,7 @@ import {
   type Conversation,
   type DeadLetterEntry,
   type ErrorClass,
+  type HandoffTrust,
   type InteractionMode,
   type KvStore,
   type Mode,
@@ -140,7 +141,7 @@ interface AskOutput {
 
 /** What `agent.ask.v1` does with a run into a bot's chat once the gate decided: run it (perhaps with the caller's words quoted), or this answer. */
 type AskGate =
-  | { run: AskInput; withhold: boolean }
+  | { run: AskInput; withhold: boolean; trust?: HandoffTrust }
   | { answer: { status: "queued"; queued: true; queuedId: string; conversationId: string; text: string } | { status: "duplicate"; duplicate: true; conversationId: string; text: string } };
 
 /**
@@ -193,7 +194,9 @@ async function askGate(input: AskInput, ctx: WorkerCtx): Promise<AskGate> {
   }
   if (mark && !(await claimWindowMark(kv, mark, at))) return repeat;
   // anyone else's work runs held to Ask whatever the bot's mode, or stricter when it asked for less
-  return { run: caller ? { ...input, prompt: quotedAsk(input.prompt, caller), mode: stricterMode("ask", input.mode) } : input, withhold: !!caller && decision.results !== "free" };
+  return caller
+    ? { run: { ...input, prompt: quotedAsk(input.prompt, caller), mode: stricterMode("ask", input.mode) }, withhold: decision.results !== "free", trust: { caller, results: decision.results } }
+    : { run: input, withhold: false };
 }
 
 /**
@@ -266,6 +269,8 @@ interface AskInternal {
   followUpInfo?: ClaimReconcile["followUp"];
   /** What admitted the run, fenced to it under its claim before the turn starts (`RunOptions.admission`). */
   admission?: RunOptions["admission"];
+  /** The run is someone else's work (`HandoffTrust`): its handoffs run held to Ask, their words quoted as that caller's. */
+  trust?: HandoffTrust;
 }
 
 /** What `askTurn` got to before it returned or threw, for `executeAsk` to settle the bot's claim. */
@@ -588,6 +593,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
       ...(bot && !dryRun ? { keepBotClaim: true } : {}),
       ...(bot && !dryRun && o.trigger ? { triggerFiring: o.trigger } : {}),
       ...(o.payload ? { triggerPayload: o.payload } : {}),
+      ...(o.trust ? { handoffTrust: o.trust } : {}),
       ...(bot && !dryRun && o.admission ? { admission: o.admission } : {}),
       ...(fallbackModel ? { fallbackModel } : {}),
       ...(handoffDepth ? { handoffDepth } : {}),
@@ -628,7 +634,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
         ctx.log("bot health update failed after run", bot.id, r.run.id, errMessage(lastError));
       }
       // Handoffs run while this bot's claim is held (a chain never comes back to a bot in it, `evaluateBotHandoffs`).
-      const handed = await runHandoffs(ctx, saved ?? bot, r, handoffDepth, [...(o.handoffChain ?? []), bot.id], o.payload);
+      const handed = await runHandoffs(ctx, saved ?? bot, r, handoffDepth, [...(o.handoffChain ?? []), bot.id], o.payload, o.trust);
       handoffs.push(...handed.outcomes);
       if (handed.failure) {
         progress.handoffFailure = handed.failure;
@@ -704,6 +710,7 @@ async function runHandoffs(
   depth: number,
   chain: string[],
   payload?: Record<string, unknown>,
+  trust?: HandoffTrust,
 ): Promise<{ outcomes: HandoffOutcome[]; failure?: { error: unknown; repair?: FollowUpRepair } }> {
   const kv = createWorkerPlatform(ctx).store;
   const store = new AgentStore(kv);
@@ -711,7 +718,10 @@ async function runHandoffs(
   const unsaved: DeadLetterEntry[] = [];
   const errors: string[] = [];
   const payloadText = payload ? JSON.stringify(payload) : undefined;
-  for (const { rule, prompt } of evaluateBotHandoffs(source, r.run, r.text, depth, { handoffChain: chain, payloadText })) {
+  for (const handoff of evaluateBotHandoffs(source, r.run, r.text, depth, { handoffChain: chain, payloadText })) {
+    const { rule } = handoff;
+    // a handoff from someone else's work is theirs too: its words (the first bot's answer to them) quoted as theirs, held to Ask
+    const prompt = trust ? quotedAsk(handoff.prompt, trust.caller) : handoff.prompt;
     const base = { botId: rule.targetBotId, ruleId: rule.id, ...(rule.targetBotTitle ? { botTitle: rule.targetBotTitle } : {}), from: source.id, depth: depth + 1 };
     const target = await store.getConversation(rule.targetBotId).catch(() => undefined);
     if (!target?.bot) {
@@ -740,8 +750,9 @@ async function runHandoffs(
     };
     let recorded = false;
     try {
-      await executeAsk(ctx, { prompt, conversationId: target.id, mustExist: true, triggerSource, handoffDepth: depth + 1 }, {
+      await executeAsk(ctx, { prompt, conversationId: target.id, mustExist: true, triggerSource, handoffDepth: depth + 1, ...(trust ? { mode: "ask" } : {}) }, {
         handoffChain: chain,
+        ...(trust ? { trust } : {}),
         followUp: async (outcome, failure) => {
           recorded = true;
           await record(outcome, failure);
@@ -1198,6 +1209,8 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
       { prompt: selected.renderedPrompt, conversationId, mustExist: true, triggerSource: source, ...(caller ? { mode: "ask" } : {}), ...(dryRun ? { dryRun: true } : {}) },
       {
         ...(payload.value ? { payload: payload.value } : {}),
+        // someone else's work: the bots it hands off to run as that work too
+        ...(caller ? { trust: { caller, results: ruled.results } } : {}),
         ...((trigger?.kind ?? input.kind) === "schedule" ? { cause: { kind: "schedule" as const, ref: trigger?.id, text: trigger?.label } } : {}),
         ...(trigger ? { triggerId: trigger.id } : {}),
         // Written with the run's claim before the turn, and counted in the same write as the run's health.
@@ -1299,7 +1312,7 @@ async function startQueued(ctx: WorkerCtx, store: AgentStore, botId: string, id:
       const prompt = firing?.prompt ?? "";
       // the mode Recipes asked for, and for anyone else's heartbeat never looser than Ask
       const mode = taken.caller ? stricterMode("ask", firing?.mode) : firing?.mode;
-      const { turn } = await executeAsk(ctx, { prompt: taken.caller ? quotedAsk(prompt, taken.caller) : prompt, conversationId: botId, mustExist: true, triggerSource: `queued:${id}`.slice(0, 200), ...(mode ? { mode } : {}) });
+      const { turn } = await executeAsk(ctx, { prompt: taken.caller ? quotedAsk(prompt, taken.caller) : prompt, conversationId: botId, mustExist: true, triggerSource: `queued:${id}`.slice(0, 200), ...(mode ? { mode } : {}) }, taken.caller ? { trust: { caller: taken.caller, results: d.results } } : {});
       const withhold = !!taken.caller && d.results !== "free";
       return { started: true, id, runId: turn.run.id, status: turn.run.status, ...(withhold ? { resultsHeld: true } : { text: turn.text }) };
     }
@@ -2190,7 +2203,7 @@ export default {
     const gate = await askGate(input, ctx);
     // waits for the owner's Start: nothing ran (no run id), and it is on the Work page
     if ("answer" in gate) return { ...gate.answer, runId: "", steps: 0 };
-    const { turn: r, timedOut, handoffs, healthWarning } = await executeAsk(ctx, gate.run);
+    const { turn: r, timedOut, handoffs, healthWarning } = await executeAsk(ctx, gate.run, gate.trust ? { trust: gate.trust } : {});
     if (r.run.status === "error") {
       throw Object.assign(new Error(r.run.error ?? "The agent run failed."), { code: "upstream_error", detail: { runId: r.run.id } });
     }
