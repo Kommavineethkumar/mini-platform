@@ -7,7 +7,9 @@
 //! A personal board has no portal: its work is in Team board's own storage on this device, claimed there by compare-and-set
 //! (apps/teamboard/src/personal.ts). The router wakes Team board's driver for it (`teamboard.personal.work.v1`, headless, as
 //! Team board) when a local workspace's personal board changes, when the host starts, and every few minutes for claims that
-//! went stale; the driver claims, heartbeats and runs through the Agent's gate, as the board's view does.
+//! went stale; the driver claims, heartbeats and runs through the Agent's gate, as the board's view does. While "Pause background
+//! work" is on (background.rs) the router does not wake the driver; a board passed over then is looked at on the first sweep
+//! after the pause ends.
 //!
 //! Without the Agent (not installed here, off, too old, or without `portal.api`), nothing is claimed: the work stays queued
 //! for a device that can run it. A claim whose run never started is given back, and this host leaves that task alone for a
@@ -343,8 +345,8 @@ fn wake_every_personal(state: &S) {
     }
 }
 
-/// The local workspaces whose board had work open, for the sweep.
-fn wake_open_personal(state: &S) {
+/// The local workspaces whose board had work open, for the sweep (`pub` for `RunningHost::sweep_personal_boards`).
+pub fn wake_open_personal(state: &S) {
     let open: Vec<String> = personal_open().lock().unwrap().iter().cloned().collect();
     for ws in open {
         wake(state, "", &ws, Kind::Personal);
@@ -390,6 +392,13 @@ async fn drive_personal(state: &S, workspace: &str) -> MiniResult<()> {
     }
     let Ok(Some(agent)) = apps::visible_app(state, &ctx, AGENT_APP) else { return Ok(()) };
     if !agent.enabled || agent.manifest.action(WORK_ACTION).is_none() {
+        return Ok(());
+    }
+    // "Pause background work" (background.rs): this turn is skipped and nothing queues, as for routines and background
+    // triggers. The board is kept for the sweep, so the first sweep after the pause looks at it again: work it holds is not
+    // left until the board next changes.
+    if crate::background::paused(state) {
+        personal_open().lock().unwrap().insert(workspace.to_string());
         return Ok(());
     }
     let req = InvokeRequest { action: PERSONAL_ACTION.into(), input: json!({}), context: Some(ctx), task: None, wait_ms: 0 };

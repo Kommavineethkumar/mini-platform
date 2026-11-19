@@ -605,6 +605,13 @@ impl RunningHost {
         }
         n
     }
+    /// Run the personal boards' sweep now (the host does it every few minutes): Team board's driver is woken for each local
+    /// workspace whose board had bot work open, or was passed over while background work was paused. Returns at once; the
+    /// drivers run on their own. For tests and tools.
+    #[doc(hidden)]
+    pub fn sweep_personal_boards(&self) {
+        botwork::wake_open_personal(&self.state)
+    }
     /// Run the `auto-safe` update pass as if it were `now_ms` (the host does it every 30 minutes). Returns the app ids it updated.
     /// For tests and tools.
     pub async fn run_auto_updates(&self, now_ms: i64) -> Vec<String> {
