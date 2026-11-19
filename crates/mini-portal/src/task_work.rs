@@ -22,8 +22,45 @@ const MAX_HOST: usize = 64;
 pub const MAX_DEFER_MS: i64 = 60 * 60_000;
 /// The longest report that waits for its owner (a comment's length, which it becomes).
 pub const MAX_HELD_REPORT: usize = 4000;
+/// How long a report waits on the portal for its owner's yes.
+pub const HELD_REPORT_TTL_MS: i64 = 7 * 24 * 3600 * 1000;
+/// Most reports one sweep drops (the 30-second sweep takes the rest next time).
+const EXPIRE_BATCH: usize = 200;
 
 use WorkState::*;
+
+/// Drop reports that waited longer than [`HELD_REPORT_TTL_MS`]: the text goes, and a task still waiting on that very report
+/// fails as `report_expired` (its owner can queue it again). One indexed read of the rows it drops; nothing when none are due.
+pub fn expire_held_reports(tx: &mut dyn Tx, now: i64) -> MiniResult<usize> {
+    let due = tx.held_reports_before(now - HELD_REPORT_TTL_MS, EXPIRE_BATCH)?;
+    for (task_id, run, hash) in &due {
+        let held = HeldReport { run: run.clone(), hash: hash.clone() };
+        let waiting = tx.task_by_id(task_id)?.filter(|t| t.work.as_ref().is_some_and(|w| w.state == WaitingOwner && w.wait == Some(WorkWait::Result) && w.held.as_ref() == Some(&held)));
+        if let Some(t) = waiting {
+            let w = t.work.clone().expect("checked above");
+            let next = TaskWork { state: Failed, wait: None, held: None, error: Some(WorkError::ReportExpired), deferred_until: None, ..w };
+            if tx.task_work_swap(&t.id, WaitingOwner, WorkFence::Held(&held), &next, now)? {
+                let owner = t.assignee.as_ref().map(|a| a.owner().into_owned());
+                tx.insert_audit(&AuditRow {
+                    id: mini_contract::new_id("aud"),
+                    org_id: Some(t.org_id.clone()),
+                    actor_user_id: None,
+                    actor_kind: "system".into(),
+                    action: "task.work".into(),
+                    target_kind: "task".into(),
+                    target_id: t.id.clone(),
+                    detail: json!({
+                        "title": t.title, "assignee": t.assignee, "owner": owner, "from": WaitingOwner, "to": Failed, "error": WorkError::ReportExpired,
+                        "workspaceId": t.workspace_id, "projectId": t.project_id,
+                    }),
+                    at: now,
+                })?;
+            }
+        }
+        tx.delete_held_report(task_id)?;
+    }
+    Ok(due.len())
+}
 
 /// Every move work may make. Leaving `claimed` or `running` is the claiming host's alone, except a stale claim, which any of
 /// the owner's hosts may take back (`claimed`/`running` → `claimed` after [`RECLAIM_AFTER_MS`]).

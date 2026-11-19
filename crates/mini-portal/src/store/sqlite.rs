@@ -452,6 +452,9 @@ CREATE TABLE IF NOT EXISTS task_held_reports(
   task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
   run TEXT NOT NULL, hash TEXT NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL);
 "# },
+    // A held report waits a week at most (`tasks::work::expire_held_reports`, on the portal's 30-second sweep): its age is indexed
+    // so the sweep reads only the rows it drops.
+    Migration { name: "held_report_expiry", hooks: &[], sql: "CREATE INDEX IF NOT EXISTS task_held_reports_created ON task_held_reports(created_at);" },
 ];
 
 /// One step of the schema, known by a name that never changes. A database records the names it applied
@@ -2514,6 +2517,13 @@ impl Tx for SqliteTx<'_> {
     fn delete_held_report(&mut self, task_id: &str) -> MiniResult<()> {
         self.exec("DELETE FROM task_held_reports WHERE task_id = ?1", [task_id])?;
         Ok(())
+    }
+    fn held_reports_before(&mut self, before: i64, limit: usize) -> MiniResult<Vec<(String, String, String)>> {
+        self.many(
+            "SELECT task_id, run, hash FROM task_held_reports WHERE created_at < ?1 ORDER BY created_at LIMIT ?2",
+            params![before, limit as i64],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
     }
     fn task_work_swap(&mut self, id: &str, from: WorkState, fence: WorkFence<'_>, next: &TaskWork, at: i64) -> MiniResult<bool> {
         let (mode, host, before, held) = match fence {

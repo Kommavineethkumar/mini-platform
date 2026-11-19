@@ -214,6 +214,8 @@ pub trait Tx {
     fn held_report_text(&mut self, task_id: &str, run: &str, hash: &str) -> MiniResult<Option<String>>;
     fn put_held_report(&mut self, task_id: &str, run: &str, hash: &str, body: &str, at: i64) -> MiniResult<()>;
     fn delete_held_report(&mut self, task_id: &str) -> MiniResult<()>;
+    /// Held reports older than `before`, oldest first, at most `limit`: `(task_id, run, hash)`.
+    fn held_reports_before(&mut self, before: i64, limit: usize) -> MiniResult<Vec<(String, String, String)>>;
     /// A claim's sign of life: `claimed_at = at` while `host` holds the work (`claimed` or `running`). Not a move: nothing
     /// else changes, not even `updated_at`. False when `host` no longer holds it.
     fn task_work_renew(&mut self, id: &str, host: &str, at: i64) -> MiniResult<bool>;

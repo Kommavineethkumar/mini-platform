@@ -427,7 +427,7 @@ export type WorkWait = "start" | "approval" | "result";
  * Why work failed, as the portal keeps it: a code with a fixed message every board reader sees. What went wrong in detail
  * stays on the owner's device (`work-detail:<task>`).
  */
-export type WorkError = "bot_missing" | "circuit_open" | "not_started" | "run_failed" | "run_stopped" | "declined" | "host_gave_up" | "not_accepted";
+export type WorkError = "bot_missing" | "circuit_open" | "not_started" | "run_failed" | "run_stopped" | "declined" | "host_gave_up" | "not_accepted" | "report_expired";
 
 /** The task as the run's prompt: quoted, with how to report. */
 export function taskPrompt(t: WorkTask, bot: BotAddress, o: { assignTool?: string; personal?: { ownerWrote: boolean } } = {}): string {

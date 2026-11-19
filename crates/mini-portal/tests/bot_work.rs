@@ -802,3 +802,35 @@ fn registering_a_bot_adopts_its_owners_free_text_agent_tasks_of_that_name() {
     p.ok(p.put(&format!("/orgs/{org}/bots/members"), &c.rahul, json!({"address": format!("bot:{rahul}/rel"), "name": "Shipper"})));
     assert_eq!(task(&mine)["assigneeLabel"], "Shipper");
 }
+
+/// A report waits on the portal a week at most: the sweep drops its text and the task's work fails as `report_expired`; one
+/// that has not waited that long, or a task that moved on, is left alone.
+#[test]
+fn a_held_report_that_waited_a_week_is_dropped_and_its_task_fails() {
+    use sha2::{Digest, Sha256};
+    let p = start();
+    let t = team(&p);
+    let c = &t.c;
+    let id = p.ok(p.post(&t.tasks, &c.priya, json!({"title": "Check the notes", "assignee": t.triage})))["task"]["id"].as_str().unwrap().to_string();
+    let body = "The launch moves to March.";
+    let hash = hex::encode(Sha256::digest(body.as_bytes()));
+    p.ok(work(&p, &c.rahul, &id, "queued", "claimed", "h1"));
+    p.ok(work(&p, &c.rahul, &id, "claimed", "running", "h1"));
+    p.ok(p.post(&format!("/tasks/{id}/work"), &c.rahul, json!({"from": "running", "to": "waiting_owner", "host": "h1", "wait": "result", "run": "run_1", "reportHash": hash, "report": {"body": body, "via": "Triage"}})));
+    let state = p.portal.as_ref().unwrap().state().clone();
+    let sweep = |at: i64| p.rt.block_on(state.store.write(move |tx| mini_portal::tasks::work::expire_held_reports(tx, at))).unwrap();
+    let stored = || {
+        let (tid, h) = (id.clone(), hash.clone());
+        p.rt.block_on(state.store.read(move |tx| tx.held_report_text(&tid, "run_1", &h))).unwrap()
+    };
+    let now = mini_contract::now_ms();
+    // six days on: still waiting
+    assert_eq!(sweep(now + 6 * 24 * 3600 * 1000), 0);
+    assert_eq!(stored().as_deref(), Some(body));
+    // eight days on: gone, and the task says why
+    assert_eq!(sweep(now + 8 * 24 * 3600 * 1000), 1);
+    assert!(stored().is_none());
+    let w = p.ok(p.get(&format!("/tasks/{id}/work"), &c.rahul))["task"]["work"].clone();
+    assert_eq!((w["state"].as_str(), w["errorCode"].as_str(), w["held"].is_null()), (Some("failed"), Some("report_expired"), true), "{w}");
+    assert_eq!(sweep(now + 9 * 24 * 3600 * 1000), 0, "nothing left to drop");
+}

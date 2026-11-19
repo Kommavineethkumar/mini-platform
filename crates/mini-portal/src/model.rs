@@ -998,7 +998,8 @@ str_enum!(
     /// detail (an exception, a model's error) stays on the owner's device.
     WorkError {
         BotMissing => "bot_missing", CircuitOpen => "circuit_open", NotStarted => "not_started", RunFailed => "run_failed",
-        RunStopped => "run_stopped", Declined => "declined", HostGaveUp => "host_gave_up", NotAccepted => "not_accepted"
+        RunStopped => "run_stopped", Declined => "declined", HostGaveUp => "host_gave_up", NotAccepted => "not_accepted",
+        ReportExpired => "report_expired"
     }
 );
 
@@ -1013,6 +1014,7 @@ impl WorkError {
             WorkError::Declined => "Its owner turned it down.",
             WorkError::HostGaveUp => "The device that took it could not finish it.",
             WorkError::NotAccepted => "The bot's owner does not let it take work like this.",
+            WorkError::ReportExpired => "Its report waited a week for the bot's owner and was dropped.",
         }
     }
 }

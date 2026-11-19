@@ -187,6 +187,10 @@ pub async fn serve(cfg: PortalConfig) -> anyhow::Result<RunningPortal> {
             if let Err(e) = sweep_state.store.write(move |tx| tx.delete_expired_snapshots(now - 7 * 24 * 3600 * 1000)).await {
                 tracing::warn!(error = %e.message, "snapshot sweep failed");
             }
+            // a report that waited a week for its owner goes, and its task's work fails as `report_expired`
+            if let Err(e) = sweep_state.store.write(move |tx| tasks::work::expire_held_reports(tx, now)).await {
+                tracing::warn!(error = %e.message, "held report sweep failed");
+            }
         }
     });
 
