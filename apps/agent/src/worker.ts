@@ -842,7 +842,8 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
   // Who asked, as the host verified it (never the input): the person; the Agent itself firing one of the bot's schedules as
   // configured (its own scheduler, no words of its own); or anyone else, an app (its row, or its own rule) or an agent.
   const actor = ctx.actor as { kind?: string; appId?: string } | undefined;
-  const byOwner = actor?.kind === "user";
+  // the person, or the Agent itself replaying one of the bot's past runs (Bot Studio's Replay, the owner's own view)
+  const byOwner = actor?.kind === "user" || (actor?.kind === "app" && actor.appId === AGENT_APP_ID && !!o.replayOf);
   const configured = (conv.botTriggers ?? []).find((t) => t.id === input.triggerId);
   const ownSchedule = actor?.kind === "app" && actor.appId === AGENT_APP_ID && configured?.kind === "schedule" && input.prompt === undefined;
   const caller = byOwner || ownSchedule ? undefined : actor?.kind === "app" && actor.appId ? `app:${actor.appId}` : actor?.kind ?? "unknown";

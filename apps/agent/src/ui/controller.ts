@@ -1,6 +1,6 @@
 import { Scheduler, nextRun, parseScheduleCommand } from "../core/scheduler";
 import { startControllerScheduler } from "./controllerSchedules";
-import { scheduledRuns, takeScheduledRun, type ScheduledRun } from "../core/schedule-queue";
+import { queueScheduledRun, scheduledRuns, takeScheduledRun, type ScheduledRun } from "../core/schedule-queue";
 import { expandSlashTemplate } from "../core/skills";
 import { loadFileCommands } from "../core/file-commands";
 import { netSnapshotDiffs } from "../core/snapshots";
@@ -2766,7 +2766,13 @@ export class Controller {
     const stored = (await this.store.listSchedules()).find((x) => x.id === r.triggerId);
     const options: RunOptions = this.runOptions(botId);
     options.cause = { kind: "schedule", ref: r.triggerId, text: stored?.expression ?? trigger.scheduleHint ?? trigger.label };
-    await runTurn(this.platform, { text: stored?.prompt ?? trigger.prompt ?? "Do your scheduled check-in.", conversationId: botId, mustExist: true, options });
+    try {
+      await runTurn(this.platform, { text: stored?.prompt ?? trigger.prompt ?? "Do your scheduled check-in.", conversationId: botId, mustExist: true, options });
+    } catch (e) {
+      // it did not run: it waits again (the same trigger and time, so never twice)
+      await queueScheduledRun(this.store.kv, { botId, triggerId: r.triggerId, label: r.label, scheduledAt: r.scheduledAt }).catch(() => undefined);
+      throw e;
+    }
     if (this.state.conv?.id === botId) await this.open(botId);
     return true;
   }

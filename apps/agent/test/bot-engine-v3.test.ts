@@ -413,6 +413,16 @@ describe("agent.bot.trigger.v1 ledger, idempotency order, runs and replay", () =
     expect(await fire({ kind: "user" })).toMatchObject({ fired: true });
   });
 
+  it("replays a past run for Bot Studio (the Agent's own view) as the owner's, and for any other app as that app's work", async () => {
+    const { ctx, kv } = fakeCtx(() => say("Reviewed."));
+    kv.set("conv:bot", botConv("bot", { botTriggers: triggers }));
+    const first = await worker["agent.bot.trigger.v1"]({ conversationId: "bot", triggerId: "t_pr", payload: { action: "opened" } }, ctx as never);
+    expect(first).toMatchObject({ fired: true });
+    const replay = (actor: unknown) => worker["agent.bot.replay.v1"]({ botId: "bot", runId: first.runId! }, { ...ctx, actor } as never);
+    expect(await replay({ kind: "app", appId: "dev.mini.agent" })).toMatchObject({ fired: true, text: "Reviewed." });
+    expect(await replay({ kind: "app", appId: "dev.acme.other" })).toMatchObject({ fired: false, reason: "waits_for_owner" });
+  });
+
   it("keeps a schedule whose rule asks first on this device for the owner's Start: once per trigger and due time, nothing on the portal", async () => {
     const { ctx, kv, models } = fakeCtx(() => say("ran"));
     const caps: string[] = [];
@@ -420,7 +430,8 @@ describe("agent.bot.trigger.v1 ledger, idempotency order, runs and replay", () =
     (ctx as any).cap = async (cap: string, op: string, args: any) => { caps.push(cap); return base(cap, op, args); };
     const sched = { id: "daily", kind: "schedule" as const, label: "Daily check", enabled: true, scheduleHint: "daily at 08:00", timeZone: "UTC" };
     kv.set("conv:bot", botConv("bot", { botTriggers: [sched], botWorkRules: { rows: { schedule: { start: "ask", results: "post" } } } }));
-    const fire = (scheduledFor: number) => worker["agent.bot.trigger.v1"]({ conversationId: "bot", triggerId: "daily", scheduledFor } as never, { ...ctx, actor: { kind: "app", appId: "dev.mini.agent" } } as never);
+    // in a team workspace (the bot works on org tasks): the run still waits on this device, not the portal
+    const fire = (scheduledFor: number) => worker["agent.bot.trigger.v1"]({ conversationId: "bot", triggerId: "daily", scheduledFor } as never, { ...ctx, actor: { kind: "app", appId: "dev.mini.agent" }, context: { workspace: "acct/ws1", account: "acct", org: "org1" } } as never);
     const due = Date.UTC(2026, 10, 19, 8, 0);
     const store = createWorkerPlatform(ctx as never).store;
     expect(await fire(due)).toMatchObject({ fired: false, reason: "queued" });
