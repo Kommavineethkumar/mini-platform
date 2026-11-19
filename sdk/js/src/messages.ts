@@ -89,6 +89,11 @@ export interface MiniMessages {
   pending(): Promise<PendingMessage[]>;
   /** Try the queue now. */
   flush(): Promise<void>;
+  /**
+   * The same client aimed at another account and org than the app's context (an app that lets the person pick the org, as
+   * Portal does). It shares the queue, the open conversations and the events; only where its calls go differs.
+   */
+  at(target: { account?: string; org?: string }): MiniMessages;
 }
 
 const RETRY_CODES: readonly string[] = ["network_error", "timeout", "not_ready", "unauthenticated", "rate_limited", "upstream_error"];
@@ -145,7 +150,8 @@ export function makeMessages(host: MessagesHost): MiniMessages {
   const now = host.now ?? Date.now;
   const newId = host.newId ?? (() => globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`);
   const enc = encodeURIComponent;
-  const target = (): Target => { const t = host.target(); return { ...(t.account ? { account: t.account } : {}), ...(t.org ? { org: t.org } : {}) }; };
+  const clean = (t: Target): Target => ({ ...(t.account ? { account: t.account } : {}), ...(t.org ? { org: t.org } : {}) });
+  const contextTarget = (): Target => clean(host.target());
   const qs = (t: Target, extra: Record<string, string | number | undefined> = {}) => {
     const parts = Object.entries({ ...t, ...extra }).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => `${enc(k)}=${enc(String(v))}`);
     return parts.length ? `?${parts.join("&")}` : "";
@@ -370,7 +376,7 @@ export function makeMessages(host: MessagesHost): MiniMessages {
   const fetchConversation = async (id: string, t: Target): Promise<Conversation> =>
     conversationOf(await host.request<Record<string, unknown>>("GET", `${base}/conversations/${enc(id)}${qs(t)}`));
 
-  function open(id: string): ConversationHandle {
+  function open(id: string, target: () => Target): ConversationHandle {
     if (typeof id !== "string" || !id) throw invalid("Open a conversation by its id.");
     listen();
     const h: Handle = { id, target: target(), seen: new Set(), last: 0, messages: new Set(), errors: new Set(), catching: null, again: false, loaded: false };
@@ -411,7 +417,7 @@ export function makeMessages(host: MessagesHost): MiniMessages {
     } as ConversationHandle;
   }
 
-  return {
+  const api = (target: () => Target): MiniMessages => ({
     async conversations(o = {}) {
       const r = await host.request<Record<string, unknown>>("GET", `${base}/conversations${qs(target(), { kind: o.kind })}`);
       return (Array.isArray(r?.conversations) ? r.conversations : []).map(parseConversation).filter((c): c is MailItem => c !== null);
@@ -425,7 +431,7 @@ export function makeMessages(host: MessagesHost): MiniMessages {
         ...(o.open ? { open: true } : {}),
       }));
     },
-    open,
+    open: (id) => open(id, target),
     mail: {
       async inbox(o = {}) {
         const as = o.as === undefined ? undefined : checkAddress(o.as, "as");
@@ -443,5 +449,7 @@ export function makeMessages(host: MessagesHost): MiniMessages {
     },
     async pending() { return (await load()).map(pendingOf); },
     flush: () => reconnect(),
-  };
+    at: (t) => { const fixed = clean({ account: t?.account, org: t?.org }); return api(() => fixed); },
+  });
+  return api(contextTarget);
 }

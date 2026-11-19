@@ -1,0 +1,416 @@
+// @vitest-environment happy-dom
+// Portal's Messages as a person meets it, over a fake `mini.messages`: the list (kinds, unread, previews, search), a thread
+// (latest page, earlier pages, a bot's `via`, mentions, a send still waiting, the portal's "not delivered" line, read on view),
+// live messages, the composer's @ suggestions and Enter to send, new DMs and mail (remote addresses only with federation on),
+// the members panel, and a link to one message.
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Address, ChatMessage, Conversation, MailItem, Message } from "@mini/types";
+import type { Session } from "./session";
+
+type Listener = (e: any) => void;
+const world = vi.hoisted(() => ({
+  convs: [] as any[],
+  messages: {} as Record<string, any[]>,
+  pending: {} as Record<string, any[]>,
+  calls: [] as unknown[][],
+  handles: [] as { id: string; emit: (m: unknown) => void; closed: boolean }[],
+  listeners: new Map<string, Set<(e: any) => void>>(),
+  outside: false,
+  target: null as unknown,
+  sendResult: null as null | ((body: any) => unknown),
+  listError: null as null | Error,
+}));
+
+vi.mock("./portal", async (orig) => ({
+  ...(await orig<typeof import("./portal")>()),
+  people: async () => [
+    { userId: "amy", name: "Amy", email: "amy@acme.test" },
+    { userId: "bea", name: "Bea Lund", email: "bea@acme.test" },
+    { userId: "cal", name: "Cal", email: "cal@acme.test" },
+  ],
+  orgFederation: async () => ({ portal: { enabled: world.outside, host: "acme.example" }, policy: { enabled: world.outside, allow: world.outside ? ["*"] : [], deny: [] }, canEdit: false }),
+}));
+
+vi.mock("./host", async (orig) => {
+  const real = await orig<typeof import("./host")>();
+  const call = (...a: unknown[]) => world.calls.push(a);
+  const convOf = (id: string) => world.convs.find((c) => c.id === id);
+  const messages: any = {
+    async conversations() { call("conversations"); if (world.listError) throw world.listError; return world.convs.map((c) => ({ ...c, last: undefined })); },
+    async get(id: string) { call("get", id); const c = convOf(id); return { ...c, names: { "user:amy": "Amy", "user:bea": "Bea Lund", "user:cal": "Cal", "bot:bea/scout": "scout" } }; },
+    async create(o: any) {
+      call("create", o);
+      const c = { id: `new_${world.convs.length}`, org: "org1", kind: o.kind, title: o.title, scope: o.scope ? { ...o.scope } : { kind: "org", id: "org1" }, members: ["user:amy", ...o.members], createdBy: "amy", createdAt: 1, head: 0, lastAt: 9e12, mine: [{ address: "user:amy", readSeq: 0, unread: 0 }], unread: 0 };
+      world.convs.push(c);
+      return c;
+    },
+    open(id: string) {
+      const handle = { id, closed: false, subs: new Set<Listener>(), emit(m: unknown) { handle.subs.forEach((cb) => cb(m)); } };
+      world.handles.push(handle);
+      return {
+        id,
+        async history(since?: number, limit?: number) {
+          call("history", id, since, limit);
+          const all = world.messages[id] ?? [];
+          const page = since === undefined ? all.slice(-(limit ?? 200)) : all.filter((m) => m.seq > since).slice(0, limit ?? 200);
+          return [...page, ...(world.pending[id] ?? [])];
+        },
+        async send(m: any) {
+          call("send", id, m);
+          if (world.sendResult) return world.sendResult(m);
+          const c = convOf(id);
+          const stored = { id: `s${Date.now()}`, conversation: id, seq: ++c.head, from: "user:amy", body: m.body, mentions: [], hops: 0, at: Date.now(), clientId: "k1", ...(m.subject ? { subject: m.subject } : {}) };
+          world.messages[id] = [...(world.messages[id] ?? []), stored];
+          return stored;
+        },
+        subscribe(type: string, cb: Listener) { if (type === "message") handle.subs.add(cb); return () => handle.subs.delete(cb); },
+        async markRead(o: any) { call("markRead", id, o); },
+        async members(o: any) {
+          call("members", id, o);
+          const c = convOf(id);
+          c.members = [...new Set([...c.members, ...(o.add ?? [])])].filter((a: string) => !(o.remove ?? []).includes(a));
+          return { ...c, names: { "user:amy": "Amy", "user:bea": "Bea Lund", "user:cal": "Cal" } };
+        },
+        close() { handle.closed = true; },
+      };
+    },
+    mail: {
+      async inbox() { call("inbox"); return world.convs.filter((c) => c.kind === "mail"); },
+      async send(m: any) {
+        call("mail.send", m);
+        const c = await messages.create({ kind: "mail", title: m.subject, members: m.to });
+        return { id: "mm", conversation: c.id, seq: 1, from: "user:amy", body: m.body, subject: m.subject, mentions: [], hops: 0, at: 1 };
+      },
+    },
+    async pending() { return []; },
+    async flush() {},
+    at(t: unknown) { world.target = t; return messages; },
+  };
+  const mini = {
+    messages,
+    context: { account: "acct", org: "org1", workspace: "acct/ws1" },
+    on(type: string, cb: Listener) { const s = world.listeners.get(type) ?? new Set(); s.add(cb); world.listeners.set(type, s); return () => s.delete(cb); },
+  };
+  return { ...real, mini };
+});
+
+const me = "user:amy" as Address;
+const stored = (conversation: string, seq: number, o: Partial<Message> = {}): Message => ({ id: `${conversation}-m${seq}`, conversation, seq, from: "user:bea" as Address, body: `message ${seq}`, mentions: [], hops: 0, at: Date.UTC(2026, 10, 19, 9, 0, seq), ...o } as Message);
+
+function reset() {
+  world.calls.length = 0; world.handles.length = 0; world.listeners.clear(); world.outside = false; world.target = null; world.sendResult = null; world.listError = null;
+  world.convs = [
+    { id: "c1", org: "org1", kind: "channel", title: "design", scope: { kind: "workspace", id: "ws1" }, members: ["user:amy", "user:bea", "user:cal", "bot:bea/scout"], createdBy: "amy", createdAt: 1, head: 60, lastAt: 3000, mine: [{ address: me, readSeq: 57, unread: 3 }], unread: 3 },
+    { id: "c2", org: "org1", kind: "dm", scope: { kind: "org", id: "org1" }, members: ["user:amy", "user:bea"], createdBy: "bea", createdAt: 1, head: 1, lastAt: 2000, mine: [{ address: me, readSeq: 1, unread: 0 }], unread: 0 },
+    { id: "c3", org: "org1", kind: "mail", title: "Launch notes", scope: { kind: "org", id: "org1" }, members: ["user:amy", "user:zed@other.example"], createdBy: "amy", createdAt: 1, head: 3, lastAt: 1000, mine: [{ address: me, readSeq: 3, unread: 0 }], unread: 0,
+      last: { id: "c3-m1", seq: 1, from: "user:amy", at: 1000, preview: "Draft attached", subject: "Launch notes" } },
+  ];
+  const c1 = Array.from({ length: 60 }, (_, i) => stored("c1", i + 1));
+  c1[57] = stored("c1", 58, { from: "bot:bea/scout" as Address, via: "scout", body: "Summary ready" });
+  c1[58] = stored("c1", 59, { body: "@{user:amy} can you look? cc @{user:cal}", mentions: [me, "user:cal" as Address] });
+  world.messages = {
+    c1,
+    c2: [stored("c2", 1, { body: "Lunch?" })],
+    c3: [
+      stored("c3", 1, { from: me, subject: "Launch notes", body: "Draft attached" }),
+      stored("c3", 2, { from: "user:zed@other.example" as Address, body: "Got it", subject: "Re: Launch notes", origin: "other.example" }),
+      { ...stored("c3", 3), from: "system:federation", notice: { code: "not_delivered", message: "c3-m1", to: ["user:zed@other.example"], reasons: [{ to: "user:zed@other.example", code: "federation_denied" }] } } as unknown as Message,
+    ],
+  };
+  world.pending = { c1: [{ pending: true, clientId: "q1", conversation: "c1", from: me, body: "queued hello", at: Date.now() }] };
+}
+
+const root = document.createElement("div");
+beforeEach(() => { reset(); document.body.append(root); });
+afterEach(() => { act(() => render(null, root)); root.remove(); document.body.innerHTML = ""; });
+
+function session(params: Record<string, string> = {}, role = "member"): Session {
+  return {
+    account: "acct", role, isAdmin: role === "admin", seesAdmin: false, isOperator: false,
+    org: { id: "acct/org1", name: "Acme", role, workspaces: [{ id: "acct/ws1", name: "Studio", role: "member", projects: [{ id: "acct/p1", name: "Launch", role: "member" }] }] },
+    me: { user: { id: "amy", name: "Amy", email: "amy@acme.test" }, orgs: [] },
+    people: [{ userId: "amy", name: "Amy", email: "amy@acme.test", role: "member", status: "active" }, { userId: "bea", name: "Bea Lund", email: "bea@acme.test", role: "member", status: "active" }],
+    nav: { section: "messages", params }, go: vi.fn(),
+  } as unknown as Session;
+}
+
+async function mount(s = session()) {
+  const { SessionProvider } = await import("./session");
+  const { Messages } = await import("./sections/Messages");
+  await act(async () => { render(h(SessionProvider, { session: s }, h(Messages, {})), root); });
+  await settle();
+}
+const settle = async () => { for (let i = 0; i < 5; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+const rows = () => [...root.querySelectorAll<HTMLButtonElement>(".msg-row")];
+const rowFor = (name: RegExp) => rows().find((b) => name.test(b.getAttribute("aria-label") ?? ""))!;
+const button = (name: RegExp) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => name.test(b.getAttribute("aria-label") || b.textContent || ""))!;
+const items = () => [...root.querySelectorAll(".msg-item")].map((e) => e.querySelector(".msg-body")?.textContent ?? "");
+const type = async (el: HTMLInputElement | HTMLTextAreaElement, value: string) => {
+  await act(async () => { el.value = value; el.setSelectionRange?.(value.length, value.length); el.dispatchEvent(new Event("input", { bubbles: true })); });
+};
+const key = async (el: Element, k: string, o: KeyboardEventInit = {}) => { await act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...o })); }); };
+const open = async (name: RegExp) => { await act(async () => rowFor(name).click()); await settle(); };
+
+describe("the list", () => {
+  it("lists channels, DMs and mail with unread counts and last lines, aimed at the org Portal shows", async () => {
+    await mount();
+    expect(world.target).toEqual({ account: "acct", org: "org1" });
+    expect(rows().map((b) => b.querySelector(".msg-row-title")?.textContent)).toEqual(["# design", "Bea Lund", "Launch notes"]);
+    expect(rowFor(/^Channel: design/).getAttribute("aria-label")).toContain("3 unread");
+    expect(rowFor(/^Channel: design/).querySelector(".msg-row-line")?.textContent).toBe("Bea Lund: message 60");
+    expect(rowFor(/^Direct message: Bea Lund/).querySelector(".msg-row-line")?.textContent).toBe("Bea Lund: Lunch?");
+    expect(rowFor(/^Mail: Launch notes/).querySelector(".msg-row-line")?.textContent).toBe("You: Draft attached");
+    // a preview's handle is closed again
+    expect(world.handles.every((x) => x.closed)).toBe(true);
+  });
+
+  it("filters by kind and searches by title or member, a remote one by its host", async () => {
+    await mount();
+    await act(async () => button(/^Mail$/).click());
+    expect(rows().map((b) => b.querySelector(".msg-row-title")?.textContent)).toEqual(["Launch notes"]);
+    await act(async () => button(/^All$/).click());
+    const search = root.querySelector<HTMLInputElement>('input[type="search"]')!;
+    await type(search, "other.example");
+    expect(rows().map((b) => b.querySelector(".msg-row-title")?.textContent)).toEqual(["Launch notes"]);
+    await type(search, "cal");
+    expect(rows().map((b) => b.querySelector(".msg-row-title")?.textContent)).toEqual(["# design"]);
+    await type(search, "zebra");
+    expect(root.textContent).toContain("Nothing matches");
+  });
+
+  it("moves a conversation up and shows its line when a message arrives live", async () => {
+    await mount();
+    const m = stored("c3", 3, { from: "user:zed@other.example" as Address, body: "Looks good", subject: "Launch notes", at: 9000 });
+    await act(async () => world.listeners.get("portal.message.created")!.forEach((cb) => cb({ account: "acct", orgId: "org1", data: { conversation: "c3", seq: 3, kind: "mail", message: m } })));
+    expect(rows()[0]!.querySelector(".msg-row-line")?.textContent).toBe("zed@other.example: Looks good");
+    // another org's event changes nothing
+    await act(async () => world.listeners.get("portal.message.created")!.forEach((cb) => cb({ account: "acct", orgId: "org2", data: { conversation: "c2", seq: 2, kind: "dm", message: stored("c2", 2, { at: 99999 }) } })));
+    expect(rows()[0]!.querySelector(".msg-row-title")?.textContent).toBe("Launch notes");
+  });
+
+  it("says which grant is missing when Portal may not use team messages, and tries again", async () => {
+    const { MiniApiError } = await import("@mini/sdk");
+    world.listError = new MiniApiError("capability_not_granted", "capability not granted", 403);
+    await mount();
+    expect(root.textContent).toContain("Update or reinstall Portal from the Library and allow Team messages");
+    world.listError = null;
+    await act(async () => button(/^Try again$/).click());
+    await settle();
+    expect(rows()).toHaveLength(3);
+  });
+});
+
+describe("a thread", () => {
+  it("shows the latest page with a bot's via, mentions, a send that waits, and marks it read", async () => {
+    await mount();
+    await open(/^Channel: design/);
+    expect(world.calls).toContainEqual(["history", "c1", undefined, 50]);
+    expect(items()).toHaveLength(51);
+    expect(items()[0]).toBe("message 11");
+    const bot = [...root.querySelectorAll(".msg-item")].find((e) => e.textContent?.includes("Summary ready"))!;
+    expect(bot.querySelector(".msg-who")?.textContent).toBe("scout (Bea Lund's bot)");
+    expect(bot.querySelector(".msg-via")?.textContent).toBe("via scout");
+    const mention = [...root.querySelectorAll(".msg-item")].find((e) => e.textContent?.includes("can you look"))!;
+    expect(mention.querySelector(".msg-mention[data-me]")?.textContent).toBe("@Amy");
+    expect(mention.querySelector("button.msg-mention")?.getAttribute("aria-label")).toBe("@Cal: message Cal");
+    const pending = root.querySelector(".msg-item[data-pending]")!;
+    expect(pending.textContent).toContain("queued hello");
+    expect(pending.textContent).toContain("Waiting to send");
+    expect(world.calls).toContainEqual(["markRead", "c1", { seq: 60 }]);
+    expect(rowFor(/^Channel: design/).getAttribute("aria-label")).not.toContain("unread");
+    expect(root.querySelector('[role="log"]')?.getAttribute("aria-label")).toBe("Messages in design");
+  });
+
+  it("pages back to the start of the thread", async () => {
+    await mount();
+    await open(/^Channel: design/);
+    await act(async () => button(/^Show earlier messages$/).click());
+    await settle();
+    expect(world.calls).toContainEqual(["history", "c1", 0, 10]);
+    expect(items()[0]).toBe("message 1");
+    expect(items()).toHaveLength(61);
+    expect(button(/^Show earlier messages$/)).toBeUndefined();
+  });
+
+  it("shows the portal's notice as its own line, never as a person, and a remote sender's host", async () => {
+    await mount();
+    await open(/^Mail: Launch notes/);
+    const note = root.querySelector('.msg-notice[role="note"]')!;
+    expect(note.textContent).toContain("Portal");
+    expect(note.textContent).toContain("Not delivered to user:zed@other.example (their organization does not accept mail from yours).");
+    expect([...root.querySelectorAll(".msg-who")].map((e) => e.textContent)).toEqual(["You", "zed@other.example"]);
+    expect(root.querySelector(".msg-host")?.textContent).toBe("@other.example");
+    expect(root.querySelector(".msg-subject")?.textContent).toBe("Launch notes");
+    expect(root.querySelector('input[aria-label="Subject"]')).not.toBeNull();
+  });
+
+  it("shows mail only the reader's bot is in as read-only, and leaves the bot's read mark alone", async () => {
+    world.convs.push({ id: "c5", org: "org1", kind: "mail", title: "Invoice", scope: { kind: "org", id: "org1" }, members: ["bot:amy/helper", "user:bea"], createdBy: "bea", createdAt: 1, head: 2, lastAt: 500,
+      mine: [{ address: "bot:amy/helper", readSeq: 0, unread: 2 }], unread: 2, last: { id: "c5-m2", seq: 2, from: "user:bea", at: 500, preview: "Second", subject: "Invoice" } });
+    world.messages.c5 = [stored("c5", 1, { body: "First" }), stored("c5", 2, { body: "Second" })];
+    await mount();
+    // the bot's unread is the Agent's to clear, not a count for the person
+    expect(rowFor(/^Mail: Invoice/).getAttribute("aria-label")).not.toContain("unread");
+    await open(/^Mail: Invoice/);
+    expect(items()).toEqual(["First", "Second"]);
+    expect(root.querySelector('textarea[aria-label="Message"]')).toBeNull();
+    expect(root.querySelector(".msg-readonly")?.textContent).toContain("You read this through helper (Amy's bot)");
+    expect(world.calls.some((c) => c[0] === "markRead" && c[1] === "c5")).toBe(false);
+  });
+
+  it("adds a message that arrives live", async () => {
+    await mount();
+    await open(/^Direct message: Bea Lund/);
+    const h = world.handles.filter((x) => x.id === "c2" && !x.closed).at(-1)!;
+    await act(async () => h.emit(stored("c2", 2, { body: "Are you there?" })));
+    expect(items()).toEqual(["Lunch?", "Are you there?"]);
+    expect(world.calls).toContainEqual(["markRead", "c2", { seq: 2 }]);
+  });
+});
+
+describe("the composer", () => {
+  it("suggests people after @, sends mentions by address on Enter, and keeps Shift+Enter for a new line", async () => {
+    await mount();
+    await open(/^Direct message: Bea Lund/);
+    const box = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')!;
+    await type(box, "ping @c");
+    const options = [...root.querySelectorAll('[role="listbox"] [role="option"]')].map((o) => o.textContent);
+    expect(options).toEqual(["Cal cal@acme.test"]);
+    expect(box.getAttribute("aria-expanded")).toBe("true");
+    await key(box, "Enter");
+    await settle();
+    expect(box.value).toBe("ping @Cal ");
+    await key(box, "Enter", { shiftKey: true });
+    expect(world.calls.some((c) => c[0] === "send")).toBe(false);
+    await key(box, "Enter");
+    await settle();
+    expect(world.calls).toContainEqual(["send", "c2", { body: "ping @{user:cal}" }]);
+    expect(items().at(-1)).toBe("ping @Cal");
+    expect(box.value).toBe("");
+  });
+
+  it("shows a send that waits offline as pending", async () => {
+    world.sendResult = (m) => ({ pending: true, clientId: "q9", conversation: "c2", from: me, body: m.body, at: Date.now() });
+    await mount();
+    await open(/^Direct message: Bea Lund/);
+    const box = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')!;
+    await type(box, "later");
+    await key(box, "Enter");
+    await settle();
+    expect(root.querySelector(".msg-item[data-pending]")?.textContent).toContain("Waiting to send");
+  });
+});
+
+describe("new conversations", () => {
+  const dialog = () => document.querySelector('[role="dialog"]')!;
+  const newOne = async () => { await act(async () => button(/^New$/).click()); await settle(); };
+  const kind = async (name: string) => { await act(async () => [...dialog().querySelectorAll("button")].find((b) => b.textContent === name)!.click()); };
+
+  it("starts a DM with a person picked by name", async () => {
+    await mount();
+    await newOne();
+    const to = dialog().querySelector<HTMLInputElement>("#msg-new-dm")!;
+    await act(async () => { to.dispatchEvent(new FocusEvent("focus")); });
+    await type(to, "ca");
+    await key(to, "Enter");
+    expect(dialog().querySelector(".msg-chip")?.textContent).toContain("Cal");
+    await act(async () => button(/^Message$/).click());
+    await settle();
+    expect(world.calls).toContainEqual(["create", { kind: "dm", members: ["user:cal"] }]);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(root.querySelector(".msg-thread h2")?.textContent).toBe("Cal");
+  });
+
+  it("starts a channel in a workspace or project", async () => {
+    await mount();
+    await newOne();
+    await kind("Channel");
+    const title = [...dialog().querySelectorAll("label")].find((l) => l.textContent === "Title")!;
+    await type(document.getElementById(title.getAttribute("for")!) as HTMLInputElement, "launch-room");
+    const scope = dialog().querySelector("select")!;
+    expect([...scope.options].map((o) => o.textContent)).toEqual(["Studio", "Studio › Launch"]);
+    await act(async () => { scope.value = "project:p1"; scope.dispatchEvent(new Event("change", { bubbles: true })); });
+    const members = dialog().querySelector<HTMLInputElement>("#msg-new-members")!;
+    await type(members, "bea@acme.test");
+    await key(members, "Enter");
+    await act(async () => button(/^Create channel$/).click());
+    await settle();
+    expect(world.calls).toContainEqual(["create", { kind: "channel", title: "launch-room", scope: { kind: "project", id: "p1" }, members: ["user:bea"] }]);
+  });
+
+  it("refuses a remote address while the org does not exchange mail outside, and sends mail to it once it does", async () => {
+    await mount();
+    await newOne();
+    await kind("Mail");
+    const to = () => dialog().querySelector<HTMLInputElement>("#msg-new-to")!;
+    await type(to(), "user:zed@other.example");
+    await key(to(), "Enter");
+    expect(dialog().querySelector('[role="alert"]')?.textContent).toContain("Acme does not exchange mail with other organisations");
+    expect(to().getAttribute("aria-invalid")).toBe("true");
+    expect(dialog().querySelector(".msg-chip")).toBeNull();
+    await act(async () => button(/^Cancel$/).click());
+
+    act(() => render(null, root));
+    world.outside = true;
+    await mount();
+    await newOne();
+    await kind("Mail");
+    await type(to(), "user:zed@other.example");
+    await key(to(), "Enter");
+    expect(dialog().querySelector(".msg-chip")?.textContent).toContain("zed@other.example");
+    // a bare address of another portal's bot is fine too; a typo is not
+    await type(to(), "bot:zed/helper@other");
+    await key(to(), "Enter");
+    await type(to(), "user:zed@@other");
+    await key(to(), "Enter");
+    expect(dialog().querySelector('[role="alert"]')?.textContent).toContain("is not an address");
+    await type(to(), "");
+    const labels = [...dialog().querySelectorAll("label")];
+    await type(document.getElementById(labels.find((l) => l.textContent === "Subject")!.getAttribute("for")!) as HTMLInputElement, "Partner launch");
+    await type(document.getElementById(labels.find((l) => l.textContent === "Message")!.getAttribute("for")!) as HTMLTextAreaElement, "Dates attached.");
+    await act(async () => button(/^Send mail$/).click());
+    await settle();
+    expect(world.calls).toContainEqual(["mail.send", { to: ["user:zed@other.example", "bot:zed/helper@other"], subject: "Partner launch", body: "Dates attached." }]);
+  });
+});
+
+describe("members and links", () => {
+  it("lets the channel's creator remove and add members", async () => {
+    await mount();
+    await open(/^Channel: design/);
+    await act(async () => button(/^Members$/).click());
+    const sheet = () => document.querySelector(".mini-sheet, [role='dialog']")!;
+    expect([...sheet().querySelectorAll(".msg-member-name")].map((e) => e.textContent)).toEqual(["You", "Bea Lund", "Cal", "scout (Bea Lund's bot)"]);
+    await act(async () => button(/^Remove Cal$/).click());
+    await settle();
+    expect(world.calls).toContainEqual(["members", "c1", { remove: ["user:cal"] }]);
+    const add = sheet().querySelector<HTMLInputElement>("#msg-add-member")!;
+    await type(add, "Cal");
+    await key(add, "Enter");
+    await act(async () => button(/^Add to channel$/).click());
+    await settle();
+    expect(world.calls).toContainEqual(["members", "c1", { add: ["user:cal"] }]);
+  });
+
+  it("opens a thread at the message a notification links to, paging back to find it", async () => {
+    await mount(session({ conversation: "c1", message: "c1-m3" }));
+    expect(world.calls).toContainEqual(["history", "c1", 0, 10]);
+    const hit = root.querySelector(".msg-item[data-highlight]")!;
+    expect(hit.getAttribute("data-id")).toBe("c1-m3");
+    expect(hit.textContent).toContain("message 3");
+  });
+
+  it("pages back as far as it takes to reach an old message", async () => {
+    world.messages.c1 = Array.from({ length: 130 }, (_, i) => stored("c1", i + 1));
+    world.convs[0].head = 130;
+    await mount(session({ conversation: "c1", message: "c1-m5" }));
+    expect(world.calls.filter((c) => c[0] === "history" && c[1] === "c1" && c[2] !== undefined && c[3] !== 1)).toEqual([["history", "c1", 30, 50], ["history", "c1", 0, 30]]);
+    expect(root.querySelector(".msg-item[data-highlight]")?.getAttribute("data-id")).toBe("c1-m5");
+    expect(items()).toHaveLength(131);
+  });
+});
+
+// The type checker sees the fake's shapes as the SDK's.
+export type _Shapes = [ChatMessage, Conversation, MailItem];
