@@ -1692,6 +1692,21 @@ async function botScheduleCatchup() {
     must(started.started === true && ran() === 1, `Start did not run it once: ${JSON.stringify(started).slice(0, 300)}`, m);
     const twice = await invoke("agent.bot.work.v1", { op: "queue_start", botId: bot, id: first[0].id });
     must(twice.started === false && ran() === 1 && (await queued()).length === 0, "a second Start ran it again", twice);
+    // a heartbeat the person made in Recipes (what Bot Studio's Turn on schedule makes) into a bot with the default rules runs
+    // at once: Recipes' nested call reaches the Agent's gate as Recipes, which says the person made it
+    const rpkg = resolve(root, "packages", "dev.mini.recipes.minipkg");
+    if (existsSync(rpkg)) {
+      const { json: rin } = await S.call("POST", "/api/v1/apps/install", { source: { kind: "file", path: rpkg } });
+      if (rin.status === "review") await S.call("POST", "/api/v1/apps/install/confirm", { reviewId: rin.review.id, grants: rin.review.capabilities.filter((c) => !c.autoGranted).map((c) => c.id) });
+      const beat = (await invoke("agent.bot.create.v1", { title: "Beat", role: "Checks in", mode: "ask" })).conversationId;
+      const hb = `Heartbeat ${run}.`;
+      const routine = (await invoke("recipes.routine.create.v1", { conversationId: beat, prompt: hb, every: 60 })).routine;
+      await invoke("recipes.routine.run.v1", { id: routine.id, wait: true });
+      await until("the person's heartbeat to run in the bot", async () => model.calls.some((c) => c.user.includes(hb)), 30000, 250);
+      const waiting = ((await invoke("agent.bot.work.v1", { op: "queued" })).runs ?? []).filter((r) => r.botId === beat);
+      m.heartbeat = { ran: model.calls.filter((c) => c.user.includes(hb)).length, waiting: waiting.length };
+      must(m.heartbeat.ran === 1 && m.heartbeat.waiting === 0, `the person's heartbeat did not run once at once: ${JSON.stringify(m.heartbeat)}`, m);
+    }
     // nothing of it is on a portal: this host never had an account
     const { json: ctx } = await S.call("GET", "/api/v1/contexts");
     m.accounts = (ctx.accounts ?? []).length;
@@ -2336,7 +2351,7 @@ if (FW?.answer) lines.push(`fed-no-widen: ${JSON.stringify(FW.answer)}; Carol re
 if (FK?.cachedPeerMs != null) lines.push(`fed-lockout: cached peer answered in ${FK.cachedPeerMs} ms while 8 tarpit lookups were held (${FK.held} connections; they ended ${FK.tarpit?.join(",")} after ${FK.tarpitMs} ms)`);
 if (FB?.stages) lines.push(`fed-bot-remote: ${Object.entries(FB.stages).map(([k, v]) => `${k} ${typeof v === "object" ? JSON.stringify(v) : v}`).join("; ")}`);
 const BSC = metrics.scenarios["bot-schedule-catchup"];
-if (BSC?.queued) lines.push(`bot-schedule-catchup: host down ${BSC.downMs} ms across the window (stopped ${BSC.stoppedBeforeDueMs} ms before it); waiting after the restart ${BSC.queuedAfterRestartMs} ms (${BSC.queued.length} run), after a second restart ${BSC.afterSecondRestart}; Start ${BSC.started?.status}`);
+if (BSC?.queued) lines.push(`bot-schedule-catchup: host down ${BSC.downMs} ms across the window (stopped ${BSC.stoppedBeforeDueMs} ms before it); waiting after the restart ${BSC.queuedAfterRestartMs} ms (${BSC.queued.length} run), after a second restart ${BSC.afterSecondRestart}; Start ${BSC.started?.status}; the person's Recipes heartbeat ${BSC.heartbeat ? `ran ${BSC.heartbeat.ran}, waiting ${BSC.heartbeat.waiting}` : "not checked (no Recipes package)"}`);
 const CE = metrics.scenarios["company-end-to-end"];
 if (CE?.stages) lines.push(`company-end-to-end: ${Object.entries(CE.stages).map(([k, v]) => `${k} ${typeof v === "object" ? JSON.stringify(v) : v}`).join("; ")}`);
 const PM = metrics.scenarios["portal-messages-ui"];
