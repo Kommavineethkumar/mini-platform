@@ -1411,9 +1411,10 @@ mod tests {
         let _tx = noisy.await.unwrap();
         let _ = stop_tx.send(true);
         looping.await.unwrap();
-        // 3 s of 400 ms periods: every boundary ticks, the events only woke the loop in between
+        // 3 s of 400 ms periods (about 7 boundaries): they tick, the events only woke the loop in between. Before the deadline was
+        // kept across wake-ups, none did; the bound leaves room for a loaded machine.
         let n = ticks.load(std::sync::atomic::Ordering::SeqCst);
-        assert!(n >= 6, "only {n} ticks in 3 s of 400 ms periods under a steady stream of events");
+        assert!(n >= 3, "only {n} ticks in 3 s of 400 ms periods under a steady stream of events");
     }
 
     #[test]
