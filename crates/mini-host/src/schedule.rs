@@ -819,7 +819,7 @@ impl Scheduler {
     }
 
     /// One task, woken at each minute boundary until `stop` turns true.
-    pub fn spawn(&self, mut stop: tokio::sync::watch::Receiver<bool>) {
+    pub fn spawn(&self, stop: tokio::sync::watch::Receiver<bool>) {
         let me = self.clone();
         tokio::spawn(async move {
             if let Err(e) = reindex(&me.state) {
@@ -829,31 +829,14 @@ impl Scheduler {
             // instead of waiting for the next minute boundary. `reindex` keeps each entry's stored `nextAt`, so they are still seen.
             tokio::task::yield_now().await;
             me.tick(now_ms());
-            let mut events = me.state.events.subscribe();
-            loop {
-                let now = now_ms();
-                // Wake just after the next minute boundary (never more than once a minute), or when a pause ends (Resume): what
-                // durable schedules kept for it runs then, not at the next minute.
-                let wait = MINUTE - now.rem_euclid(MINUTE) + 200;
-                tokio::select! {
-                    _ = tokio::time::sleep(Duration::from_millis(wait as u64)) => {}
-                    ev = events.recv() => {
-                        match ev {
-                            Ok(ev) if pause_changed(&ev) && !crate::background::paused(&me.state) => {
-                                me.tick(now_ms());
-                            }
-                            Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-                            _ => {}
-                        }
-                        continue;
-                    }
-                    _ = stop.changed() => break,
-                }
-                if *stop.borrow() {
-                    break;
-                }
+            let events = me.state.events.subscribe();
+            // Wake just after each minute boundary (never more than once a minute), and when a pause ends (Resume): what
+            // durable schedules kept for it runs then, not at the next minute.
+            let resumed = me.clone();
+            ticker(MINUTE, 200, events, stop, move |ev| pause_changed(ev) && !crate::background::paused(&resumed.state), || {
                 me.tick(now_ms());
-            }
+            })
+            .await;
         });
     }
 
@@ -984,6 +967,40 @@ impl Scheduler {
             }
             let _ = reindex(&state);
         }))
+    }
+}
+
+/// The scheduler's wake-ups: `lag` ms after each `period` boundary of the wall clock, and at once for an event `wake_for` picks.
+/// The next boundary is fixed before waiting and kept through every event that wakes the loop in between, so a busy host
+/// (an event every few ms) never pushes a tick out. Returns when `stop` turns true or the event channel closes.
+async fn ticker(
+    period: i64,
+    lag: i64,
+    mut events: tokio::sync::broadcast::Receiver<Event>,
+    mut stop: tokio::sync::watch::Receiver<bool>,
+    mut wake_for: impl FnMut(&Event) -> bool,
+    mut tick: impl FnMut(),
+) {
+    loop {
+        let now = now_ms();
+        let deadline = tokio::time::Instant::now() + Duration::from_millis((period - now.rem_euclid(period) + lag) as u64);
+        let due = tokio::time::sleep_until(deadline);
+        tokio::pin!(due);
+        loop {
+            tokio::select! {
+                _ = &mut due => break,
+                ev = events.recv() => match ev {
+                    Ok(ev) if wake_for(&ev) => tick(),
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+                    _ => {}
+                },
+                _ = stop.changed() => return,
+            }
+        }
+        if *stop.borrow() {
+            return;
+        }
+        tick();
     }
 }
 
@@ -1240,6 +1257,31 @@ mod tests {
         assert!(r.stale);
         assert!(old.queued.iter().all(|w| *w >= MON + 22 * 60 * MINUTE), "{:?}", old.queued);
         assert_eq!(old.queued.len(), 18);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_steady_stream_of_host_events_does_not_stop_the_ticks() {
+        let (tx, events) = tokio::sync::broadcast::channel::<Event>(64);
+        let (stop_tx, stop) = tokio::sync::watch::channel(false);
+        let ticks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = ticks.clone();
+        // a "minute" of 400 ms, woken 200 ms past each boundary; an event every 100 ms, none of which asks for a tick
+        let looping = tokio::spawn(ticker(400, 200, events, stop, |_| false, move || {
+            counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }));
+        let noisy = tokio::spawn(async move {
+            for _ in 0..30 {
+                let _ = tx.send(Event::new("storage.changed", json!({})));
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            tx
+        });
+        let _tx = noisy.await.unwrap();
+        let _ = stop_tx.send(true);
+        looping.await.unwrap();
+        // 3 s of 400 ms periods: every boundary ticks, the events only woke the loop in between
+        let n = ticks.load(std::sync::atomic::Ordering::SeqCst);
+        assert!(n >= 6, "only {n} ticks in 3 s of 400 ms periods under a steady stream of events");
     }
 
     #[test]
