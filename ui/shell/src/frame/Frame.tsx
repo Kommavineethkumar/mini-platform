@@ -44,6 +44,9 @@ import { MagnetOverlay } from "./MagnetOverlay";
 import { RuntimeSwitcher, openRuntimeSwitcher, toggleRuntimeSwitcher } from "./RuntimeSwitcher";
 import type { ArrangeAction } from "../state/arrange";
 import { editableSaveTarget, topbarShortcut } from "../state/topbarActions";
+import { comboOf, handleLayoutEditKey, phase as layoutEditPhase, wireLayoutEdit } from "../state/layoutEdit";
+import { wireFrameLink } from "./layoutEdit/frameLink";
+import { LayoutEditHost } from "./layoutEdit/LayoutEditHost";
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const desktop = !!(window as any).__MINI__?.token;
@@ -140,6 +143,16 @@ function browserShortcutCommand(e: KeyboardEvent, mod: boolean): string | null {
 function useGlobalKeys() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // The layout editor (⌘⇧E always; Esc, Enter, ⌘Z, ⇧⌘Z and Delete only while editing). First, so nothing else takes its keys.
+      const combo = !e.repeat && !e.isComposing && !e.defaultPrevented ? comboOf(e, isMac) : null;
+      if (combo && (combo === "Mod+Shift+E" || layoutEditPhase.peek() !== "off")) {
+        const t = e.target instanceof Element ? e.target : null;
+        const field = editableSaveTarget(e);
+        const control = !!t?.closest("button:not([role=radio]), a, [role=checkbox], select");
+        const overlay = paletteOpen.value || launcherOpen.value || shortcutsOpen.value;
+        const skip = combo !== "Mod+Shift+E" && (overlay || (combo !== "Escape" && (field || ((combo === "Enter" || combo === "Delete") && control))));
+        if (!skip && handleLayoutEditKey(combo)) { e.preventDefault(); e.stopPropagation(); return; }
+      }
       // ponytail: Cmd+S belongs to editors and web pages; only the focused native shell may use it.
       const mini = (window as Window & { __MINI__?: { desktop?: boolean; platform?: string } }).__MINI__;
       if (mini?.desktop && mini.platform === "macos" && e.key === "s" && e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.repeat && !e.isComposing && !e.defaultPrevented && document.hasFocus()) {
@@ -214,7 +227,7 @@ export function Overlays() {
 
 export function Frame() {
   useGlobalKeys();
-  useEffect(() => { wireLayoutMode(); wireStageMode(); }, []);
+  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLayoutEdit(); wireFrameLink(); }, []);
   const lm = layoutMode.value;
   const mode = stagedSidebarMode.value;
   const stage = shellStageMode.value;
@@ -283,6 +296,8 @@ export function Frame() {
       {lm === "shell" && stage === "full-skin" && <SkinExit onExit={exitSkin} />}
       <MagnetOverlay />
       <RuntimeSwitcher />
+      {/* The layout editor (frame/layoutEdit/): outside every region, so overrides never reach it. */}
+      <LayoutEditHost />
       <Overlays />
     </div>
   );

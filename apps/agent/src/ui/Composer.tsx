@@ -856,7 +856,7 @@ export function Composer({ c, s, compact, placeholder, onTasks, hero }: { c: Con
     for (const cmd of slashMatches("/", [])) add(cmd.name, cmd.description, () => offer(`/${cmd.name} `));
   }
   return (
-    <div class={`composer-wrap${hero ? " hero" : ""}`}>
+    <div class={`composer-wrap${hero ? " hero" : ""}`} data-mini-region="composer" data-mini-region-label="Message box">
       {(s.schedules ?? []).some(schedule => schedule.chatId === convId) && <section aria-label="Schedules" style={{ padding: 8 }}>
         <small>Schedules</small>
         {(s.schedules ?? []).filter(schedule => schedule.chatId === convId).map(schedule => <div key={schedule.id}>
@@ -944,7 +944,7 @@ export function Composer({ c, s, compact, placeholder, onTasks, hero }: { c: Con
           />
           <input ref={picker} type="file" accept={IMAGE_ACCEPT} multiple hidden aria-hidden="true" tabIndex={-1} class="visually-hidden" data-image-picker
             onChange={(e) => { const el = e.currentTarget; takeImages(imageFiles({ files: el.files }), "Image"); el.value = ""; }} />
-          <div class="bar" style={{ flexWrap: "wrap", rowGap: 4 }}>
+          <div class="bar" style={{ flexWrap: "wrap", rowGap: 4 }} data-mini-region="composer/toolbar" data-mini-region-label="Message box toolbar">
             {!compact && !hero && <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onInsert={insert} />}
             {!compact && <InteractionModeSeg c={c} s={s} />}
             <ModePicker c={c} s={s} hero={!!hero} />

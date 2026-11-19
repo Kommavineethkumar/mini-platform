@@ -443,7 +443,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
   return (
     <div class={`tb mini-root${embedded ? " embedded" : ""}`}>
-      <div class="tb-head">
+      <div class="tb-head" data-mini-region="header" data-mini-region-label="Header">
         {embedded ? (
           <div class="tb-head-row">
             <h1 class="sr-only">Team board</h1>
@@ -455,7 +455,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           <PageHead icon="kanban" title="Team board" count={data ? tasks.length : undefined} sub={headSub} right={headRight} />
         )}
         {!personal && <><BoardCollaboration room={presenceRoom} onOpen={setOpenId} /><BoardMentions account={ctx.account??""} org={bare(ctx.org)} onOpen={setOpenId}/></>}
-        <div class="tb-bar">
+        <div class="tb-bar" data-mini-region="toolbar" data-mini-region-label="Filters">
           <Segmented<Filter> label="Show tasks for" value={filter} onChange={setFilter}
             items={[{ value: "everyone", label: <><Icon name="users" size={13} /> Everyone</> }, { value: "me", label: <><Icon name="user" size={13} /> Me</> }, { value: "agents", label: <><Icon name="agent" size={13} /> Agents</> }]} />
           <Segmented<KindFilter> label="Show tasks or decisions" value={kind} onChange={setKind}
@@ -499,7 +499,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           <Segmented<ViewMode> label="View" value={view} onChange={chooseView}
             items={[{ value: "board", label: <><Icon name="kanban" size={13} /> Board</> }, { value: "table", label: <><Icon name="list" size={13} /> Table</> }, { value: "timeline", label: <><Icon name="cal" size={13} /> Timeline</> }]} />
         </div>
-        <div class="tb-bar tb-bar2">
+        <div class="tb-bar tb-bar2" data-mini-region="search-bar" data-mini-region-label="Search and quick filters">
           <span class="tb-ctl tb-find">
             <Icon name="search" size={13} />
             <input ref={searchRef} class="inp sm" type="search" aria-label="Search tasks" aria-keyshortcuts="/" placeholder="Search tasks" value={query}
@@ -560,7 +560,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       )}
 
       {data && !empty && view === "board" && (
-        <div class="tb-cols" role="list" aria-label="Board columns">
+        <div class="tb-cols" role="list" aria-label="Board columns" data-mini-region="columns" data-mini-region-label="Board columns">
           {columns.map((c) => (
             <ColumnView key={c.id} column={c} tasks={groups[c.id] ?? []} total={(groupByColumn(columns, tasks)[c.id] ?? []).length}
               heads={heads} cardDefs={cardDefs} people={people} msTitles={msTitles} personal={personal} requiredDefs={requiredDefs} agents={agentNames(tasks, defs)} meId={meId}

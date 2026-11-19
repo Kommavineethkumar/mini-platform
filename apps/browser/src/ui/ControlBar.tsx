@@ -37,7 +37,7 @@ export function ControlBar({ tab }: { tab: Tab }) {
   if (driving) {
     const line = stepLine(step, Date.now(), "Starting…");
     return (
-      <div class="agent-bar" data-state="driving" role="region" aria-label="Agent controls">
+      <div class="agent-bar" data-mini-region="agent-bar" data-mini-region-label="Agent controls" data-state="driving" role="region" aria-label="Agent controls">
         <span class="ab-mark" aria-hidden="true"><span class="ab-pulse" /><Icon name="agent" size={13} /></span>
         <div class="ab-text">
           <b>The agent is using this tab</b>
@@ -54,7 +54,7 @@ export function ControlBar({ tab }: { tab: Tab }) {
   }
   const paused = !!tab.paused;
   return (
-    <div class="agent-bar quiet" data-state={paused ? "paused" : "person"} role="region" aria-label="Agent controls">
+    <div class="agent-bar quiet" data-mini-region="agent-bar" data-mini-region-label="Agent controls" data-state={paused ? "paused" : "person"} role="region" aria-label="Agent controls">
       <span class="ab-mark" aria-hidden="true"><Icon name={paused ? "pause" : "hand"} size={13} /></span>
       <div class="ab-text">
         <b>{paused ? "The agent is paused" : "You have control of this tab"}</b>
@@ -76,7 +76,7 @@ export function PersonalTabBar({ tab }: { tab: Tab }) {
   const step = agentSteps.value[tab.id];
   if (tab.agent || !step || Date.now() - step.at > RECENT_MS || !accessGranted()) return null;
   return (
-    <div class="agent-bar" data-state="driving" role="region" aria-label="Agent controls">
+    <div class="agent-bar" data-mini-region="agent-bar" data-mini-region-label="Agent controls" data-state="driving" role="region" aria-label="Agent controls">
       <span class="ab-mark" aria-hidden="true"><span class="ab-pulse" /><Icon name="agent" size={13} /></span>
       <div class="ab-text">
         <b>The agent is using this tab</b>

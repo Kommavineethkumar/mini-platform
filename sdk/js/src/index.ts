@@ -32,6 +32,8 @@ export { SIDEBAR_COMMANDS, type MiniSidebar, type SidebarEntry, type SidebarEntr
 export { createCollabRoom, makeCollab, personalDriver, teamDriver } from "./collab";
 export type { MiniCollab, CollabHost, CollabAccess, CollabRoom, CollabRoomOptions, CollabOp, CollabResult, CollabEvents, CollabStatus, CollabChangeOrigin, CollabDriver, CollabDriverContext, CollabDriverEvent, CollabSendResult, CollabLoadResult } from "./collab";
 export { bindReadOnly, type CollabUiRoot } from "./collabUi";
+export { createLayoutEditRuntime, connectLayoutEdit, layoutEditKey, LAYOUT_EDIT_TO_APP_TYPES } from "./layoutEdit";
+export type { LayoutEditRuntime, LayoutEditRuntimeOptions, LayoutEditTransport, LayoutEditConnection } from "./layoutEdit";
 export { makeMessages, isRetryable as isRetryableMessageError, MESSAGES_QUEUE_KEY } from "./messages";
 export type { MiniMessages, MessagesHost, MessagesTarget, ConversationHandle, SendInput, MailInput, CreateConversationInput, MessageSendFailure, QueuedSend } from "./messages";
 

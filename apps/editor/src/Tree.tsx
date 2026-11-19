@@ -46,5 +46,5 @@ function Level({ dir, depth, p }: { dir: string; depth: number; p: Props }) {
 }
 
 export function Tree(p: Props) {
-  return <div class="tree" role="tree" aria-label="Files"><Level dir="" depth={0} p={p} /></div>;
+  return <div class="tree" role="tree" aria-label="Files" data-mini-region="file-tree/list" data-mini-region-label="File list"><Level dir="" depth={0} p={p} /></div>;
 }

@@ -115,7 +115,7 @@ export function Panel({ c }: { c: Controller }) {
 
   return (
     <div class="ag-main ag-panel" style={{ height: "100%" }}>
-      <header class={`ag-head${hosted ? " hosted" : ""}`}>
+      <header class={`ag-head${hosted ? " hosted" : ""}`} data-mini-region="header" data-mini-region-label="Header">
         {!hosted && (
           <>
             <span class="crumb"><Icon name="agent" size={14} color="var(--agent)" />Agent</span>
@@ -129,7 +129,7 @@ export function Panel({ c }: { c: Controller }) {
         <IconButton icon="popout" label="Open chat" onClick={() => openView(c, { view: "main", slot: "full-page", ...(s.conv ? { params: { conversationId: s.conv.id } } : {}) })} />
         <IconButton icon="edit" label="New chat" onClick={() => c.newChat()} />
       </header>
-      <div class="ag-scroll">
+      <div class="ag-scroll" data-mini-region="thread" data-mini-region-label="Conversation">
         <div class="ag-thread">
           {noModels && !run ? (
             <NoModels c={c} />

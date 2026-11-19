@@ -25,7 +25,7 @@ export function Sidebar() {
 
   return (
     <div class="rc-side mini-root">
-      <div class="scroll">
+      <div class="scroll" data-mini-region="sidebar" data-mini-region-label="Routines and recipes">
         <div class="sec">Routines</div>
         {d.routineError && <div class="rc-err" role="alert">{d.routineError}</div>}
         {d.routines === null ? <div style={{ padding: 8 }}><Skeleton height={10} /></div> : d.routines.length === 0 ? (

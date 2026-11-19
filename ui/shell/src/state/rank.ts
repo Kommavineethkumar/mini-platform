@@ -138,6 +138,22 @@ export function rankItems(items: PaletteItem[], query: string, scope: Scope = "a
     .map((r) => r.item);
 }
 
+/**
+ * A shell command whose title the query spells out (exactly, or its beginning, 4+ characters) is what the person asked for: its
+ * section moves first and it leads it, so Enter runs it rather than a fuzzy action match ("Revert layout to original", which the
+ * layout editor tells people to type, must never run an agent action). Otherwise the groups are returned unchanged.
+ */
+export function pinCommandTitleMatch<G extends { items: PaletteItem[] }>(groups: G[], query: string): G[] {
+  const q = norm(query).trim().replace(/\s+/g, " ");
+  if (q.length < 4) return groups;
+  const gi = groups.findIndex((g) => g.items.some((i) => i.id.startsWith("command:") && norm(i.title).startsWith(q)));
+  if (gi < 0) return groups;
+  const g = groups[gi]!;
+  const hit = g.items.find((i) => i.id.startsWith("command:") && norm(i.title).startsWith(q))!;
+  const lead = { ...g, items: [hit, ...g.items.filter((i) => i !== hit)] };
+  return [lead, ...groups.filter((_, j) => j !== gi)];
+}
+
 /** Group a ranked list into labelled sections while keeping the global order stable inside each group. */
 export function groupByKind(items: PaletteItem[]): { kind: PaletteKind; title: string; items: PaletteItem[] }[] {
   const out: { kind: PaletteKind; title: string; items: PaletteItem[] }[] = [];

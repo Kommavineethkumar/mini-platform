@@ -53,7 +53,7 @@ export function Bar(p: BarProps) {
   const commit = () => { const n = Number(draft); setDraft(null); if (Number.isFinite(n) && n >= 1) p.onPage(Math.min(p.pages, Math.floor(n))); };
   const sizeLabel = p.view === "reflow" ? "text size" : "zoom";
   return (
-    <Glass hidden={p.hidden} role="toolbar" aria-label="Reader controls">
+    <Glass hidden={p.hidden} role="toolbar" aria-label="Reader controls" data-mini-region="toolbar" data-mini-region-label="Toolbar">
       <div class="grp">
         <Tool icon="sidebar" label="Contents and search results" pressed={p.sidebar} onClick={p.onSidebar} keys="S" />
         <Tool icon="search" label="Find in PDF" pressed={p.findOpen} onClick={p.onFind} keys="Control+F" />
@@ -131,15 +131,15 @@ export interface SidebarProps {
 
 export function Sidebar(p: SidebarProps) {
   return (
-    <aside class="side" aria-label="Document navigation" onKeyDown={(e) => { if (e.key === "Escape") p.onClose(); }}>
-      <div class="side-head">
+    <aside class="side" aria-label="Document navigation" data-mini-region="sidebar" data-mini-region-label="Contents sidebar" onKeyDown={(e) => { if (e.key === "Escape") p.onClose(); }}>
+      <div class="side-head" data-mini-region="sidebar/header" data-mini-region-label="Sidebar header">
         <div role="tablist" aria-label="Sidebar">
           <button type="button" role="tab" aria-selected={p.tab === "outline"} class={p.tab === "outline" ? "on" : ""} onClick={() => p.onTab("outline")}>Contents</button>
           <button type="button" role="tab" aria-selected={p.tab === "results"} class={p.tab === "results" ? "on" : ""} onClick={() => p.onTab("results")}>Results{p.query && p.textReady ? ` (${p.totalHits})` : ""}</button>
         </div>
         <button type="button" class="tool plain" aria-label="Close sidebar" onClick={p.onClose}><Icon name="x" size={14} /></button>
       </div>
-      <div class="side-body" role="tabpanel">
+      <div class="side-body" role="tabpanel" data-mini-region="sidebar/body" data-mini-region-label="Sidebar content">
         {p.tab === "outline" ? (
           p.outline.length ? (
             <ul class="outline">

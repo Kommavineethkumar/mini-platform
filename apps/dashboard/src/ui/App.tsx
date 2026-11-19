@@ -16,7 +16,7 @@ function Toolbar({ store, embedded }: { store: Store; embedded: boolean }) {
   const fixed = store.fixed.value;
   const startsHere = store.policy.value.startPage === "dashboard";
   return (
-    <header class="bar">
+    <header class="bar" data-mini-region="toolbar" data-mini-region-label="Toolbar">
       {!embedded && <h1>Dashboard</h1>}
       {fixed && <span class="muted org-note" role="note"><Icon name="lock" size={13} /> Your organization sets this dashboard</span>}
       {!fixed && startsHere && <span class="muted org-note" role="note"><Icon name="info" size={13} /> Your organization opens Mini here</span>}
@@ -61,7 +61,7 @@ export function App({ store }: { store: Store }) {
     <StoreCtx.Provider value={store}>
       <div class={`dash${store.editing.value ? " is-editing" : ""}${embedded ? " embedded" : ""}`}>
         {doc && <Toolbar store={store} embedded={embedded} />}
-        <div class="scroll">
+        <div class="scroll" data-mini-region="content" data-mini-region-label="Dashboard">
           {store.loadError.value && <div class="blank" role="alert"><p class="bad-t">Couldn't load your dashboard: {store.loadError.value}</p><Button onClick={() => void store.load()}>Try again</Button></div>}
           {doc && <PulseStrip store={store} />}
           {doc && <SetupChecklist store={store} />}

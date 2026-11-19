@@ -118,7 +118,7 @@ export function Builder({ edit, seedAction }: { edit?: { custom: CustomWidget; i
         <Button kind="primary" disabled={!ready} onClick={save}>{edit ? "Save changes" : "Add to dashboard"}</Button>
       </>}>
       <div class="bd">
-        <div class="bd-steps">
+        <div class="bd-steps" data-mini-region="builder/steps" data-mini-region-label="Builder steps">
           {!edit && (
             <section class="bd-ask">
               <button type="button" class="link bd-ask-t" aria-expanded={ask} onClick={() => setAsk(!ask)}><Icon name="agent" size={14} />Ask the agent to build this widget<Icon name={ask ? "up" : "down"} size={12} /></button>
@@ -222,7 +222,7 @@ export function Builder({ edit, seedAction }: { edit?: { custom: CustomWidget; i
           )}
         </div>
 
-        <aside class="bd-pv" aria-label="Live preview">
+        <aside class="bd-pv" aria-label="Live preview" data-mini-region="builder/preview" data-mini-region-label="Builder preview">
           <div class="pv-head"><b>Preview</b><span class="muted">{sample === undefined ? "Appears after you run the action" : "Updates as you type"}</span></div>
           <div class="pv-stage">
             {sample === undefined

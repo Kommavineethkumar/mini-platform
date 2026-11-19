@@ -45,7 +45,7 @@ export function SetupChecklist({ store }: { store: Store }) {
   const items: SetupChecklistItem[] = setupSteps({ flags, doc, fixed: store.fixed.value, requests: store.pulse.value?.requests ?? null })
     .map((s) => ({ id: s.id, title: s.title, detail: s.detail, done: s.done, actionLabel: s.actionLabel, onAction: () => act(store, s.id) }));
   return (
-    <div class="setup-wrap">
+    <div class="setup-wrap" data-mini-region="setup" data-mini-region-label="Setup checklist">
       <SetupChecklistCard items={items} title="Get your dashboard ready" doneTitle="Your dashboard is ready" onDismiss={() => store.dismissSetup()} />
     </div>
   );
@@ -56,7 +56,7 @@ export function PulseStrip({ store }: { store: Store }) {
   if (!doc) return null;
   const metrics = pulseMetrics(doc, store.pulse.value, store.minute.value);
   return (
-    <div class="pulse" role="group" aria-label="Workspace pulse">
+    <div class="pulse" role="group" aria-label="Workspace pulse" data-mini-region="pulse" data-mini-region-label="Workspace pulse">
       {metrics.map((m) => (
         <MetricExplainer key={m.id} compact label={m.label} value={m.value ?? "—"} status={m.status} note={m.note}
           breakdown={m.parts.length ? m.parts.map((p) => ({ label: p.label, value: p.value, share: p.share })) : undefined} />

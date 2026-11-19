@@ -404,14 +404,14 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
   return (
     <>
       {sheet && <div class="ag-list-scrim" aria-hidden="true" style={{ display: "block" }} onClick={() => c.toggleInspector(false)} />}
-      <aside class={`ag-inspector${sheet ? " ag-inspector-sheet" : ""}`} aria-label="Inspector" onKeyDown={(e) => { if (e.key === "Escape" && sheet) { e.stopPropagation(); c.toggleInspector(false); } }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 8px 0 10px", flex: "none" }}>
+      <aside class={`ag-inspector${sheet ? " ag-inspector-sheet" : ""}`} aria-label="Inspector" data-mini-region="inspector" data-mini-region-label="Inspector" onKeyDown={(e) => { if (e.key === "Escape" && sheet) { e.stopPropagation(); c.toggleInspector(false); } }}>
+        <div data-mini-region="inspector/tabs" data-mini-region-label="Inspector tabs" style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 8px 0 10px", flex: "none" }}>
           <div style={{ flex: 1, minWidth: 0, overflowX: "auto" }}>
             <Tabs label="Inspector sections" items={tabs} value={tab} onChange={(t) => c.toggleInspector(true, t)} />
           </div>
           <IconButton icon="x" size={13} label="Close inspector" onClick={() => c.toggleInspector(false)} />
         </div>
-        <div class="ag-inspector-body" role="tabpanel" aria-label={tabs.find((t) => t.value === tab)!.label}>
+        <div class="ag-inspector-body" data-mini-region="inspector/body" data-mini-region-label="Inspector content" role="tabpanel" aria-label={tabs.find((t) => t.value === tab)!.label}>
           {run?.bgTasks?.length ? <BackgroundTasks c={c} run={run} /> : null}
           {tab === "run" ? <><RunTab c={c} s={s} run={run} conv={conv} /><ChildJobCards run={run} c={c} /></> : tab === "plan" ? <PlanTab c={c} s={s} conv={conv} /> : tab === "files" ? (
             // One place for what changed: the repository as git sees it (staged, unstaged, against the base), then the edits of this run.

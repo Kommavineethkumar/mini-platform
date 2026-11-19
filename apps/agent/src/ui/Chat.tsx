@@ -412,7 +412,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
       </>
     );
   return (
-    <nav class="ag-list" aria-label="Chats">
+    <nav class="ag-list" aria-label="Chats" data-mini-region="chat-list" data-mini-region-label="Chat list">
       <div style={{ display: "flex", alignItems: "center", padding: "10px 8px 6px 14px" }}>
         <span style={{ fontWeight: 650, fontSize: 13 }}>Chats</span>
         <span style={{ flex: 1 }} />
@@ -503,7 +503,7 @@ export function BranchBar({ c, s, conv }: { c: Controller; s: UiState; conv: Con
   const busy = !!s.sessions[conv.id]?.running;
   const origin = conv.forkOf;
   return (
-    <div class="ag-branch-bar" role="group" aria-label="Branches of this chat">
+    <div class="ag-branch-bar" role="group" aria-label="Branches of this chat" data-mini-region="branch-bar" data-mini-region-label="Branches">
       {origin && (
         <button type="button" class="ag-fork-badge" title={`Open the chat this was forked from: ${origin.title}`} disabled={!s.convs.some((x) => x.id === origin.conversationId)} onClick={() => void c.open(origin.conversationId)}>
           <Icon name="split" size={11} />Forked from {origin.title}{conv.worktree && " · shares worktree"}
@@ -572,9 +572,9 @@ export function Chat({ c }: { c: Controller }) {
     <div class={`ag-shell ag-workspace${drawer ? " list-drawer" : ""}`}>
       {listOpen && <ConvList c={c} s={s} onTasks={() => { setPage(page === "tasks" ? "chat" : "tasks"); closeDrawer(); }} tasksOpen={page === "tasks"} onNewBot={() => { setStudio("new"); closeDrawer(); }} onPicked={closeDrawer} onNewWorktree={() => { setWorktreeOpen(true); closeDrawer(); }} />}
       {drawer && <div class="ag-list-scrim" aria-hidden="true" onClick={() => setShowList(false)} />}
-      <main class={`ag-main${hero ? " ag-hero" : page === "chat" ? " ag-art-thread" : ""}`}>
+      <main class={`ag-main${hero ? " ag-hero" : page === "chat" ? " ag-art-thread" : ""}`} data-mini-region="main" data-mini-region-label="Chat area">
         {page === "chat" && <DitherBackdrop key={hero ? "hero" : "thread"} variant={hero ? "hero" : "thread"} />}
-        <header class={`ag-head ag-topbar${hosted ? " hosted" : ""}`}>
+        <header class={`ag-head ag-topbar${hosted ? " hosted" : ""}`} data-mini-region="header" data-mini-region-label="Header">
           <IconButton icon="sidebar" label={listOpen ? "Hide chats" : "Show chats"} expanded={listOpen} color={onArt} onClick={() => setShowList(!listOpen)} />
           {!hosted && (
             <>
@@ -620,8 +620,8 @@ export function Chat({ c }: { c: Controller }) {
         {conv?.bot && <BotPresence c={c} s={s} conv={conv} onTasks={() => setPage("tasks")} onSettings={() => setStudio("settings")} />}
         {conv?.bot && <RecoveryBanner key={`rec-${conv.id}`} c={c} s={s} conv={conv} />}
         {conv?.bot && <Responsibilities c={c} s={s} conv={conv} />}
-        {s.session.error && <div role="alert" class="ag-session-error">{s.session.error} Check the run before resending: {s.session.text}</div>}
-        <div class="ag-scroll" ref={scroll}>
+        {s.session.error && <div role="alert" class="ag-session-error" data-mini-region="session-error" data-mini-region-label="Run error">{s.session.error} Check the run before resending: {s.session.text}</div>}
+        <div class="ag-scroll" ref={scroll} data-mini-region="thread" data-mini-region-label="Conversation">
           {!s.ready ? (
             <div class="ag-thread"><Skeleton width="60%" /><Skeleton width="80%" /><Skeleton width="40%" /></div>
           ) : noModels && !conv ? (

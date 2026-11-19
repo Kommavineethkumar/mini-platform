@@ -186,7 +186,7 @@ export function App() {
       : <header class="masthead"><h1>{APP_NAME}</h1><p>Timed single-task sessions</p></header>}
     {error && <p role="alert" class="error">{error}</p>}
     <p class="sr-only" aria-live="polite">{announcement}</p>
-    {active ? <section class="stage-card timer" tabIndex={0} aria-label="Focus timer" onKeyDown={e => { if (e.code === "Space" && e.target === e.currentTarget) { e.preventDefault(); toggle(); } }}>
+    {active ? <section class="stage-card timer" data-mini-region="session" data-mini-region-label="Focus session" tabIndex={0} aria-label="Focus timer" onKeyDown={e => { if (e.code === "Space" && e.target === e.currentTarget) { e.preventDefault(); toggle(); } }}>
       <h2 class="intent">{state?.session?.title || "Focus block"}</h2>
       <Dial state={paused ? "paused" : "active"} fraction={1 - progress} time={clock(seconds)} caption={paused ? "Paused" : "Remaining"} />
       <progress class="sr-only" aria-label="Focus progress" value={progress} max={1} />
@@ -196,7 +196,7 @@ export function App() {
         <button type="button" class="sec-btn quiet" onClick={() => void act("cancel")}><Icon name="x" size={13} />Cancel</button>
       </div>
       <p class="hint" aria-hidden="true">Press <kbd>Space</kbd> to {paused ? "resume" : "pause"}</p>
-    </section> : <section class="stage-card setup" aria-labelledby="focus-setup-h">
+    </section> : <section class="stage-card setup" aria-labelledby="focus-setup-h" data-mini-region="session" data-mini-region-label="Focus session">
       <h2 id="focus-setup-h" class="sr-only">Start a block</h2>
       <Dial state="idle" fraction={Math.min(1, minutes / 60)} time={clock(minutes * 60)} caption={completed ? "Block complete" : preset?.title || "Ready"} />
       <label class="intention">
@@ -220,12 +220,12 @@ export function App() {
       {completed && <p class="done" role="status">{celebration || state?.lastDigest?.summary || "Block complete."} Take a breath.</p>}
       {completed && state?.session?.linkedHourId && <button type="button" class="sec-btn" onClick={() => mini.ui.openView({ app: "dev.mini.capital", view: "main", params: { closeHourId: state?.session?.linkedHourId } })}><Icon name="chart" size={13} />Close out hour in Capital</button>}
     </section>}
-    <p class="stats">
+    <p class="stats" data-mini-region="stats" data-mini-region-label="Stats">
       <span class="stat"><b>{today}</b> {today === 1 ? "block" : "blocks"} completed today</span>
       <span class="sep" aria-hidden="true">·</span>
       <span class="stat"><b>{active ? state?.session?.durationMin ?? minutes : minutes}m</b> target</span>
     </p>
-    {recent.length > 0 && <section class="recent" aria-labelledby="recent-h">
+    {recent.length > 0 && <section class="recent" aria-labelledby="recent-h" data-mini-region="recent" data-mini-region-label="Recent focus">
       <h2 id="recent-h">Recent focus</h2>
       <ul>
         {recent.map(d => <li key={d.id}><strong>{d.title || "Focus block"}</strong> · {d.focusedMin} min{d.category ? ` · ${d.category}` : ""} · <time dateTime={d.completedAt}>{new Date(d.completedAt).toLocaleString()}</time></li>)}

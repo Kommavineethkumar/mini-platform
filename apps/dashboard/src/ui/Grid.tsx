@@ -20,7 +20,7 @@ export function Grid() {
   useLayoutEffect(() => { ctl.attach(box.current!); return () => ctl.detach(); }, [ctl]);
   useLayoutEffect(() => { ctl.update(doc.items, editing); });
   return (
-    <div class={`grid${editing ? " editing" : ""}`} ref={box} role="list" aria-label="Widgets">
+    <div class={`grid${editing ? " editing" : ""}`} ref={box} role="list" aria-label="Widgets" data-mini-region="widgets" data-mini-region-label="Widgets">
       {doc.items.map((inst, i) => <Card key={inst.id} inst={inst} ctl={ctl} index={i} total={doc.items.length} />)}
     </div>
   );

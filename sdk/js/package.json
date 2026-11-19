@@ -7,9 +7,10 @@
   "main": "src/index.ts",
   "types": "src/index.ts",
   "scripts": {
-    "build": "tsc -p tsconfig.json --noEmit",
+    "build": "tsc -p tsconfig.json --noEmit && vite build -c layoutEdit.iife.config.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run --passWithNoTests",
+    "build:layout-edit": "vite build -c layoutEdit.iife.config.ts"
   },
   "dependencies": {
     "@mini/types": "workspace:*"
@@ -57,7 +58,8 @@
     "./voice-session": {
       "types": "./src/voiceSession.ts",
       "default": "./src/voiceSession.ts"
-    }
+    },
+    "./layout-edit.iife": "./dist/layout-edit.iife.js"
   },
   "description": "Mini app SDK: bridge, typed host client, worker typings, Vite preset.",
   "peerDependencies": {

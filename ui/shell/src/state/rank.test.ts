@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupByKind, rankItems, scoreItem, type PaletteItem } from "./rank";
+import { groupByKind, pinCommandTitleMatch, rankItems, scoreItem, type PaletteItem } from "./rank";
 
 const it_ = (id: string, kind: PaletteItem["kind"], title: string, sub?: string, keywords?: string[]): PaletteItem => ({ id, kind, title, sub, keywords });
 const items = [
@@ -48,5 +48,25 @@ describe("palette ranking", () => {
   });
   it("groups for display", () => {
     expect(groupByKind(rankItems(items, "")).map((g) => g.title)).toEqual(["Actions", "Apps", "Views", "Settings"]);
+  });
+
+  it("puts a command whose title the query spells out ahead of fuzzy action matches", () => {
+    const items: PaletteItem[] = [
+      // An action whose words happen to match every token (its description, as real ones carry).
+      { id: "action:agent.delegate.v1", kind: "action", title: "Hand a sub-task to a fresh agent", sub: "agent.delegate.v1", keywords: ["revert", "layout", "to", "original"] },
+      { id: "action:agent.bot.state.v1", kind: "action", title: "Read or update bot state", sub: "agent.bot.state.v1" },
+      { id: "page:layouts", kind: "view", title: "Layouts" },
+      { id: "command:layoutEdit.revert", kind: "view", title: "Revert layout to original", sub: "Turn My layout off; your edits are kept" },
+    ];
+    const first = (q: string) => pinCommandTitleMatch(groupByKind(rankItems(items, q)), q).flatMap((g) => g.items)[0]?.id;
+    // (without the pin the Actions section leads: Enter would run an agent action)
+    expect(groupByKind(rankItems(items, "Revert layout to original")).flatMap((g) => g.items)[0]?.kind).toBe("action");
+    expect(first("Revert layout to original")).toBe("command:layoutEdit.revert");
+    expect(first("revert layout")).toBe("command:layoutEdit.revert");
+    // Short or non-title queries keep the usual order.
+    const plain = groupByKind(rankItems(items, "rev"));
+    expect(pinCommandTitleMatch(plain, "rev")).toBe(plain);
+    const other = groupByKind(rankItems(items, "agent"));
+    expect(pinCommandTitleMatch(other, "agent")).toBe(other);
   });
 });

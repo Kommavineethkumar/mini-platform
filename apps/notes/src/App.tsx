@@ -737,7 +737,7 @@ export function App() {
   return (
     <div ref={rootRef} class={`notes mini-root${compact ? " compact" : ""}${shell ? " in-shell" : ""}`} data-collab-readonly={readOnly ? "" : undefined}>
       {scope && (
-        <header class="notes-head">
+        <header class="notes-head" data-mini-region="collab-bar" data-mini-region-label="Collaboration bar">
           <CollabStatusPill scope={scope} peers={rs.peers} status={room ? rs.status : undefined} compact={width < 360} personalCopy={personalCopy}
             onPersonalCopy={team && (personalCopy || teamRoom.current) ? (on) => void (on ? openCopy(false) : backToTeam()) : undefined}
             onFork={team && !personalCopy && teamRoom.current ? () => void openCopy(true) : undefined}
@@ -758,15 +758,15 @@ export function App() {
       )}
       <div class="notes-main">
       {showList && (
-        <section class="list" aria-label="Notes list">
+        <section class="list" aria-label="Notes list" data-mini-region="note-list" data-mini-region-label="Notes list">
           {inTrash ? (
-            <div class="list-head trash-head">
+            <div class="list-head trash-head" data-mini-region="note-list/header" data-mini-region-label="Notes list header">
               <IconButton icon="left" label="Show all notes" onClick={closeTrash} />
               <span class="grow trash-title"><Icon name="trash" size={13} /> Trash</span>
               <Button size="sm" kind="danger" onClick={() => setConfirmPurge("all")} disabled={!trashCount || purging}>Empty Trash</Button>
             </div>
           ) : (
-            <div class="list-head">
+            <div class="list-head" data-mini-region="note-list/header" data-mini-region-label="Notes list header">
               <div class="grow">
                 <Field value={query} onInput={setQuery} placeholder="Search notes" icon="search" />
               </div>
@@ -775,7 +775,7 @@ export function App() {
             </div>
           )}
           {!inTrash && tags.length > 0 && (
-            <div class="tags" role="group" aria-label="Filter by tag">
+            <div class="tags" role="group" aria-label="Filter by tag" data-mini-region="note-list/tags" data-mini-region-label="Tag filters">
               {tags.map((t) => (
                 <button key={t.tag} type="button" class={`chip tag-pill${tag === t.tag ? " on" : ""}`} aria-pressed={tag === t.tag} onClick={() => pickTag(t.tag)}>
                   #{t.tag}{t.count > 0 && <span class="num tag-n">{t.count}</span>}
@@ -785,7 +785,7 @@ export function App() {
             </div>
           )}
           {error && <div class="pad"><ErrorNote error={error} /><div style={{ marginTop: 8 }}><Button size="sm" icon="refresh" onClick={() => { setError(null); void load(); void loadTrash(inTrash); }}>Try again</Button></div></div>}
-          <div class="scroll">
+          <div class="scroll" data-mini-region="note-list/items" data-mini-region-label="Notes">
             {shown === null || notes === null ? (
               <div class="skel" aria-busy="true" aria-label="Loading notes">{[0, 1, 2, 3].map((i) => <div key={i}><Skeleton width={i % 2 ? "70%" : "55%"} height={11} /><div style={{ height: 6 }} /><Skeleton height={9} /></div>)}</div>
             ) : inTrash && shown.length === 0 ? (
@@ -808,7 +808,7 @@ export function App() {
             )}
           </div>
           {!inTrash && !room && (
-            <div class="list-foot">
+            <div class="list-foot" data-mini-region="note-list/footer" data-mini-region-label="Notes list footer">
               <button type="button" class="btn sm ghost trash-open" onClick={() => void openTrash()}>
                 <Icon name="trash" size={13} />Trash{trashCount > 0 && <Badge>{trashCount}</Badge>}
               </button>
@@ -818,10 +818,10 @@ export function App() {
       )}
 
       {showEditor && (
-        <section class="editor" aria-label={sel.kind === "trash" ? "Deleted note" : "Note editor"}>
+        <section class="editor" aria-label={sel.kind === "trash" ? "Deleted note" : "Note editor"} data-mini-region="editor" data-mini-region-label="Note editor">
           {sel.kind === "trash" ? (
             <>
-              <div class="bar">
+              <div class="bar" data-mini-region="editor/toolbar" data-mini-region-label="Editor toolbar">
                 {compact && <IconButton icon="left" label="Back to notes" onClick={back} />}
                 <span class="grow">{trashed?.title ?? "Deleted note"}</span>
                 <Button size="sm" icon="history" onClick={() => void restoreNote(sel.id)} disabled={!trashed || purging}>Restore</Button>
@@ -830,7 +830,7 @@ export function App() {
               {trashed ? (
                 <div class="preview solo" role="document" aria-label={`Deleted note: ${trashed.title}`} tabIndex={0}><Markdown text={trashed.text} readOnly /></div>
               ) : <div class="center"><span class="muted">This note is no longer in Trash.</span></div>}
-              <div class="foot" role="status"><Icon name="trash" size={11} /> In Trash{trashed?.trashedAt ? ` · deleted ${ago(trashed.trashedAt)}` : ""} · read only</div>
+              <div class="foot" role="status" data-mini-region="editor/status-bar" data-mini-region-label="Status bar"><Icon name="trash" size={11} /> In Trash{trashed?.trashedAt ? ` · deleted ${ago(trashed.trashedAt)}` : ""} · read only</div>
             </>
           ) : !editing ? (
             <div class="center">
@@ -854,7 +854,7 @@ export function App() {
           ) : (
             <>
               {compact && error && <div class="pad"><ErrorNote error={error} /><Button size="sm" onClick={() => setError(null)}>Dismiss</Button></div>}
-              <div class="bar">
+              <div class="bar" data-mini-region="editor/toolbar" data-mini-region-label="Editor toolbar">
                 {compact && <IconButton icon="left" label="Back to notes" onClick={back} />}
                 <span class="grow">{!shell && draftTitle}</span>
                 {peerEditing && <span class="peer-editing">Editing: {peerEditing.name}</span>}
@@ -867,13 +867,13 @@ export function App() {
                 {!readOnly && <IconButton icon="trash" label="Delete note" onClick={() => setConfirmDelete(true)} disabled={!current || deleting !== null} />}
               </div>
               {(actionItems.length > 0 || ctx?.account) && (
-                <div class="collaboration">
+                <div class="collaboration" data-mini-region="editor/collaboration" data-mini-region-label="Hand-off bar">
                   {actionItems.length > 0 && <><span class="num">{actionItems.length} open {actionItems.length === 1 ? "item" : "items"}</span><Button size="sm" onClick={handOff} disabled={workspace.current !== ctx?.workspace}>Hand off items</Button></>}
                   <Button size="sm" onClick={() => mini.ui.openView({ app: "dev.mini.teamboard", view: "main" })}>Open board</Button>
                 </div>
               )}
               {historyOpen && (
-                <div class="history" id="note-history" aria-label="Note history">
+                <div class="history" id="note-history" aria-label="Note history" data-mini-region="editor/history" data-mini-region-label="Note history">
                   {revisions === null ? <div class="history-load"><Spinner /> Loading earlier versions…</div>
                     : revisions.length === 0 ? <div class="history-empty"><Icon name="history" size={13} /> No earlier versions yet. Notes keeps one each time you come back and change this note, up to 10.</div>
                     : <RewindScrubber items={timeline} value={revSel} onChange={setRevSel} onRestore={(id) => void restoreRevision(id)} label="Note versions" restoreLabel={restoring ? "Restoring…" : "Restore"} />}
@@ -882,7 +882,7 @@ export function App() {
               {previewing ? (
                 <div class="body rev-preview" role="document" aria-label={`Earlier version: ${previewing.title}`} tabIndex={0}>{previewing.text}</div>
               ) : (
-                <div class={`panes mode-${mode}`}>
+                <div class={`panes mode-${mode}`} data-mini-region="editor/body" data-mini-region-label="Note text">
                   {showWrite && <textarea ref={taRef} class="body" aria-label="Note text" value={draft} disabled={locked} readOnly={readOnly} aria-readonly={readOnly ? "true" : undefined} placeholder="Start writing. The first line becomes the title." spellcheck onInput={(e) => { if (!readOnlyRef.current) onInput((e.target as HTMLTextAreaElement).value); }} onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); void flush(); }} />}
                   {showPreview && (
                     <div class={`preview${showWrite ? "" : " solo"}`} role="document" aria-label="Note preview" tabIndex={0}>
@@ -892,12 +892,12 @@ export function App() {
                 </div>
               )}
               {!previewing && backlinks.length > 0 && (
-                <nav class="backlinks" aria-label="Linked from">
+                <nav class="backlinks" aria-label="Linked from" data-mini-region="editor/backlinks" data-mini-region-label="Backlinks">
                   <span class="backlinks-label"><Icon name="link" size={11} /> Linked from</span>
                   {backlinks.map((n) => <button key={n.id} type="button" class="chip backlink" title={`Open “${n.title}”`} onClick={() => void openNote(n.id)}>{n.title}</button>)}
                 </nav>
               )}
-              <div class="foot" role="status">
+              <div class="foot" role="status" data-mini-region="editor/status-bar" data-mini-region-label="Status bar">
                 {save === "saving" && <><Spinner /> Saving…</>}
                 {save === "saved" && <><Icon name="check" size={11} /> Saved</>}
                 {save === "error" && <span class="err">Not saved: {saveErr} <button type="button" class="btn sm" onClick={() => void flush()}>Retry</button></span>}

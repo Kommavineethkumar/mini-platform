@@ -21,6 +21,7 @@ import { makeLink } from "./link";
 import { makeWidgets } from "./widgets";
 import { makeCollab } from "./collab";
 import { makeMessages } from "./messages";
+import { connectLayoutEdit, type LayoutEditConnection } from "./layoutEdit";
 
 export interface MiniEventMap {
   theme: Theme;
@@ -145,6 +146,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
    */
   let claimedInstance: string | undefined;
   let readyPromise: Promise<InitInfo> | null = null;
+  /** The layout editor wired to this document's bridge (none in standalone mode or without a DOM). */
+  let layoutEdit: LayoutEditConnection | null = null;
   /** Settles the first time `ready()` succeeds: what waits for the host without starting the handshake itself. */
   let markReady!: () => void;
   const readied = new Promise<void>((r) => { markReady = r; });
@@ -396,6 +399,11 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     const e = getEnv();
     const p = (async () => {
       bridge = new Bridge(e.bridge);
+      // The layout editor's runtime (docs/design/layout-editor/DESIGN.md): every SDK app supports it, no opt-in. Its handlers go
+      // on before the handshake so an `apply` right behind `init` is never dropped; `layoutEdit.ready` goes out after `init`.
+      if (!opts.standalone && e.document?.defaultView && !layoutEdit) {
+        try { layoutEdit = connectLayoutEdit(bridge, { doc: e.document, owner: () => state?.app.id ?? "app" }); } catch (err) { console.error("[mini] layout editor unavailable", err); }
+      }
       let init: InitInfo;
       if (opts.standalone) {
         const s = opts.standalone;
@@ -416,13 +424,14 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       events = new EventsSocket(() => http().wsUrl("/api/v1/events"), e.WebSocket);
       applyTheme(init.theme);
       wire(bridge);
+      layoutEdit?.announce();
       announceMode(); // a consumer that subscribed or left while the handshake was in flight
       for (const fn of awaitingInit.splice(0)) if (applyListeners.has(fn)) deliverInit(fn);
       markReady();
       return init;
     })();
     readyPromise = p;
-    p.catch(() => { readyPromise = null; bridge?.dispose(); bridge = null; });
+    p.catch(() => { readyPromise = null; layoutEdit?.dispose(); layoutEdit = null; bridge?.dispose(); bridge = null; });
     return p;
   }
 

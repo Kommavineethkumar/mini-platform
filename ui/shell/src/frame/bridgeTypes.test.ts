@@ -23,7 +23,12 @@ const KNOWN = {
   "link.status": true, "link.data": true,
   "collab.scope": true, "collab.scope.get": true, "collab.local": true, "collab.status": true, "collab.mode": true, announce: true,
   "toolbar.state": true, "toolbar.omnibox": true,
+  "layoutEdit.apply": true, "layoutEdit.enter": true, "layoutEdit.mode": true, "layoutEdit.scope": true, "layoutEdit.overrides": true,
+  "layoutEdit.patch": true, "layoutEdit.select": true, "layoutEdit.exit": true,
+  "layoutEdit.ready": true, "layoutEdit.selected": true, "layoutEdit.change": true, "layoutEdit.changes": true, "layoutEdit.regions": true, "layoutEdit.key": true,
+  "layoutEdit.sites": true, "layoutEdit.sitesWanted": true, "layoutEdit.siteRevert": true, "layoutEdit.page": true,
 } satisfies Record<BridgeMessage["type"], true>;
+const known = (t: string) => t in KNOWN;
 
 const here = dirname(fileURLToPath(import.meta.url));
 const src = join(here, "..");
@@ -54,7 +59,7 @@ describe("BridgeMessage covers the bridge", () => {
   it("names every message the shell sends to a frame", () => {
     const sent = posted();
     expect(sent.size).toBeGreaterThan(10); // the scan found the posts at all
-    const missing = [...sent].filter(([t]) => !(t in KNOWN)).map(([t, f]) => `${t} (${f})`);
+    const missing = [...sent].filter(([t]) => !known(t)).map(([t, f]) => `${t} (${f})`);
     expect(missing).toEqual([]);
   });
 
@@ -63,7 +68,7 @@ describe("BridgeMessage covers the bridge", () => {
     const body = text.slice(text.indexOf("switch (d.type)") >= 0 ? text.indexOf("switch (d.type)") : text.indexOf("switch ("));
     const cases = [...body.matchAll(/case "([\w.]+)"/g)].map((m) => m[1]!);
     expect(cases.length).toBeGreaterThan(10);
-    expect(cases.filter((t) => !(t in KNOWN))).toEqual([]);
+    expect(cases.filter((t) => !known(t))).toEqual([]);
   });
 
   it("includes the messages punch-list PL-6 found missing", () => {

@@ -32,6 +32,8 @@ import { shellSkin, shellStageMode } from "../state/stageMode";
 import { openRuntimeSwitcher } from "./RuntimeSwitcher";
 import { useRelayStatus } from "../pages/relay/useRelayStatus";
 import { navigate } from "../state/store";
+import { editShortcut, isEditing, toggleEditMode } from "../state/layoutEdit";
+import { EdIcon } from "./layoutEdit/icons";
 
 // ---------------------------------------------------------------- status items (CONTRACT § 5)
 
@@ -53,7 +55,7 @@ function StatusItems() {
   const at = (e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); return { x: r.right - 240, y: r.bottom + 6 }; };
   const click = (i: ShownStatus, e: MouseEvent) => { if (i.menu?.length) setMenu({ ...at(e), items: [i], overflow: false }); else activate(i); };
   return (
-    <div class="tb-status nodrag" role="group" aria-label="Status">
+    <div class="tb-status nodrag" role="group" aria-label="Status" data-mini-region="shell.topband.status" data-mini-region-label="Status">
       {shown.map((i) => (
         <button key={i.appId} type="button" class="tb-st" data-tint={i.tint} aria-label={label(i)} title={label(i)} aria-haspopup={i.menu?.length ? "menu" : undefined} onClick={(e) => click(i, e as unknown as MouseEvent)}>
           <StatusIcon icon={i.icon} />
@@ -151,6 +153,8 @@ function TopbarControls({ focusMode, others, relayIdle }: { focusMode: boolean; 
   );
 }
 
+const isMacKeys = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+
 export function toggleSidebar() {
   if (sidebarHidden.value) { sidebarHidden.value = false; sidebarSheet.value = sidebarMode.value === "hidden"; }
   else if (sidebarMode.value === "full") sidebarCollapsed.value = true;
@@ -216,21 +220,21 @@ export function TopBand() {
   }, []);
   return (
     <>
-    <header ref={headerRef} class="topband" onMouseDown={windowDrag} aria-label="Window" aria-hidden={covered ? "true" : undefined} {...({ inert: covered } as object)}>
+    <header ref={headerRef} class="topband" data-mini-region="shell.topband" data-mini-region-label="Top bar" onMouseDown={windowDrag} aria-label="Window" aria-hidden={covered ? "true" : undefined} {...({ inert: covered } as object)}>
       <IconButton icon="sidebar" label={sidebarMode.value === "full" ? "Hide sidebar" : "Show sidebar"} onClick={toggleSidebar} />
       {bv ? (
         <BandLeft key={bv.itemId} view={bv} fit={bandFit} hidden={voiceUp} />
       ) : solo ? (
-        <div class="tb-title solo" aria-live="off"><PaneHeader item={solo} band onPointerDown={(e) => startSoloMove(e, solo)} /></div>
+        <div class="tb-title solo" aria-live="off" data-mini-region="shell.topband.title" data-mini-region-label="Title"><PaneHeader item={solo} band onPointerDown={(e) => startSoloMove(e, solo)} /></div>
       ) : title ? (
-        <div class="tb-title" aria-live="off">
+        <div class="tb-title" aria-live="off" data-mini-region="shell.topband.title" data-mini-region-label="Title">
           <div class="a">{title}</div>
           {sub && <div class="b">{sub}</div>}
         </div>
       ) : null}
-      <div class={`tb-center nodrag${islandIdle ? " idle" : ""}`} aria-hidden={voiceUp ? "true" : undefined} {...({ inert: voiceUp } as object)}><IslandView /></div>
+      <div class={`tb-center nodrag${islandIdle ? " idle" : ""}`} data-mini-region="shell.topband.centre" data-mini-region-label="Island" aria-hidden={voiceUp ? "true" : undefined} {...({ inert: voiceUp } as object)}><IslandView /></div>
       <span class="window-drag-space" style={{ flex: 1 }} />
-      <div ref={rightRef} class="tb-right" aria-hidden={voiceUp ? "true" : undefined} {...({ inert: voiceUp } as object)}>
+      <div ref={rightRef} class="tb-right" data-mini-region="shell.topband.right" data-mini-region-label="Top-bar controls" aria-hidden={voiceUp ? "true" : undefined} {...({ inert: voiceUp } as object)}>
       {bv && <BandRight key={bv.itemId} view={bv} fit={bandFit} hidden={voiceUp} pane={solo && solo.id === bv.itemId ? solo : null} />}
       {solo && !bv && <PaneBandActions item={solo} />}
       {connection.value === "reconnecting" && <span class="conn" role="status">Reconnecting…</span>}
@@ -250,7 +254,7 @@ export function TopBand() {
       )}
       <StatusItems />
       <ActiveChips />
-      {!focusMode && !hideLayouts && <div class="tb-layouts" role="group" aria-label="Layout">
+      {!focusMode && !hideLayouts && <div class="tb-layouts" role="group" aria-label="Layout" data-mini-region="shell.topband.layouts" data-mini-region-label="Layout buttons">
         {([1, 2, 3] as const).map((m) => (
           <button key={m} type="button" class="ib" aria-label={`${m} pane${m > 1 ? "s" : ""}`} aria-pressed={layout.value.mode === m} title={`${m} pane${m > 1 ? "s" : ""} (${formatShortcut(`Mod+${m}`)})`}
             disabled={m > maxPanes.value} onClick={() => setMode(m)} data-on={mode === m ? "1" : undefined}>
@@ -261,6 +265,12 @@ export function TopBand() {
         ))}
         <LayoutPickerButton />
       </div>}
+      {/* The layout editor's way in and out: never inside a region that can be hidden (state/layoutEdit.ts PROTECTED_SHELL). */}
+      <button type="button" class="ib tb-edit nodrag" data-mini-edit-keep="" aria-label={isEditing.value ? "Stop editing the layout" : "Edit layout"} aria-pressed={isEditing.value}
+        aria-keyshortcuts={isMacKeys ? "Meta+Shift+E" : "Control+Shift+E"} title={`${isEditing.value ? "Stop editing the layout" : "Edit layout"} (${editShortcut()})`} onClick={toggleEditMode}
+        style={isEditing.value ? { background: "color-mix(in srgb, var(--guide) 12%, transparent)", color: "var(--guide)" } : undefined}>
+        <EdIcon name="layout" size={15} />
+      </button>
       <TopbarControls focusMode={focusMode} others={others} relayIdle={relayIdle} />
       <IconButton icon="agent" label={agentOpen ? "Close agent panel" : "Open agent panel"} color="var(--agent)" active={agentOpen} onClick={toggleAgentPanel} />
       </div>

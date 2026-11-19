@@ -54,9 +54,9 @@ export function TopbarActions() {
   };
 
   return (
-    <div ref={bar} class="tb-acts nodrag" role="toolbar" aria-label={`${appName} actions`} data-testid="topbar-actions" data-app={appId} onKeyDown={onKeyDown as never}>
+    <div ref={bar} class="tb-acts nodrag" data-mini-region="shell.topbar-actions" data-mini-region-label={`${appName} actions`} role="toolbar" aria-label={`${appName} actions`} data-testid="topbar-actions" data-app={appId} onKeyDown={onKeyDown as never}>
       {model.visible.map((a, i) => (
-        <button key={a.id} type="button" class="ib tb-act" data-tbact={a.id} aria-label={a.title} title={tip(a)} aria-keyshortcuts={a.shortcut} tabIndex={i === at ? 0 : -1}
+        <button key={a.id} type="button" class="ib tb-act" data-tbact={a.id} {...(preview || !/^[A-Za-z0-9_.:-]{1,60}$/.test(a.id) ? {} : { "data-mini-region": `shell.topbar-action.${a.id}`, "data-mini-region-label": a.title, "data-mini-topbar-app": appId, "data-mini-topbar-action": a.id })} aria-label={a.title} title={tip(a)} aria-keyshortcuts={a.shortcut} tabIndex={i === at ? 0 : -1}
           disabled={running.value.has(`${appId}/${a.id}`)} onFocus={() => setCur(i)} onClick={() => press(a)}>
           <Icon name={a.icon} size={15} />
         </button>

@@ -8,6 +8,8 @@ import { parseEngineAction } from "./engineActions";
 import { parseTabDrag } from "./tabDrop";
 import { parseMicMessage, type MicMessage } from "./mic";
 import { parseToolbarState, type ToolbarState } from "@mini/types/toolbar";
+import { LAYOUT_EDIT_APP_TYPES, LAYOUT_EDIT_KEYS, LIMITS as EDIT_LIMITS, isAutoRegion, isRegionId, sanitizeOverride, type LayoutEditFromApp, type RegionInfo, type Sides } from "@mini/types/layoutEdit";
+import { isSiteKey, type SiteLayoutFromBrowser } from "./layoutEditSites";
 
 export type AppMessage =
   /**
@@ -61,7 +63,11 @@ export type AppMessage =
   // keyboard route into the band's address field (⌘L pressed where only the app hears it).
   | { type: "toolbar.state"; state: ToolbarState | null }
   | { type: "toolbar.omnibox"; op: "focus" }
-  | MicMessage;
+  | MicMessage
+  // The layout editor's in-app runtime (docs/design/layout-editor/DESIGN.md; `parseLayoutEditMessage` below).
+  | LayoutEditFromApp
+  // Phase 3, websites in the Mini Browser (docs/design/layout-editor/PHASE3.md); the shell acts on them only from the Browser's frame.
+  | SiteLayoutFromBrowser;
 
 export interface QuestionAnswerMsg { type: "question.answer"; id?: string; requestId: string; decision: "answer" | "deny"; choiceId?: string; text?: string; done?: true }
 
@@ -122,6 +128,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
   if (ev.origin !== "null" && ev.origin !== hostOrigin) return null;
   const d = ev.data;
   if (!isObj(d) || d.mini !== 1 || typeof d.type !== "string") return null;
+  // Before the generic `id` check: a layout region id may be up to 400 characters.
+  if (d.type.startsWith("layoutEdit.")) return parseLayoutEditMessage(d);
   const id = optStr(d.id, LIMITS.id);
   if (id === null) return null;
 
@@ -297,6 +305,126 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return d.op === "focus" ? { type: "toolbar.omnibox", op: "focus" } : null;
     default:
       return null; // includes messages meant for the app (init, theme …) bounced back at us
+  }
+}
+
+// ---------------------------------------------------------------- layout editing (app → shell)
+/** The keys a region patch may carry (the model's `RegionOverride`). */
+export const LAYOUT_PATCH_KEYS = ["padding", "margin", "gap", "border", "radius", "width", "height", "bold", "order", "hidden"] as const;
+const LABEL_MAX = 120;
+/** The most patches one `layoutEdit.changes` carries (a reorder of a long list). */
+export const LAYOUT_CHANGES_MAX = 64;
+const PATH_MAX = 24;
+const BOX_MAX = 100_000;
+const clampNum = (v: unknown, min: number, max: number): number | undefined => (typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : undefined);
+
+/**
+ * A region patch from an app: only known keys, each value one the model accepts after clamping (checked by `sanitizeOverride`),
+ * `null` (or `hidden: false`) clears a key. Anything else drops the whole message.
+ */
+export function parseRegionPatch(v: unknown): Record<string, unknown> | null {
+  if (!isObj(v)) return null;
+  const keys = Object.keys(v);
+  if (!keys.length || keys.length > LAYOUT_PATCH_KEYS.length) return null;
+  const out: Record<string, unknown> = {};
+  for (const k of keys) {
+    if (!(LAYOUT_PATCH_KEYS as readonly string[]).includes(k)) return null;
+    const raw = v[k];
+    if (raw === null || raw === undefined || (k === "hidden" && raw === false)) { out[k] = null; continue; }
+    if ((k === "padding" || k === "margin") && (!isObj(raw) || Object.keys(raw).some((s) => !["t", "r", "b", "l"].includes(s)))) return null;
+    const clean = sanitizeOverride({ [k]: raw }) as Record<string, unknown> | null;
+    if (!clean || !(k in clean)) return null;
+    out[k] = clean[k];
+  }
+  return out;
+}
+
+const sidesOf = (v: unknown, min: number, max: number): Sides | null => {
+  if (!isObj(v)) return null;
+  const o: Partial<Sides> = {};
+  for (const k of ["t", "r", "b", "l"] as const) { const n = clampNum(v[k], min, max); if (n === undefined) return null; o[k] = n; }
+  return o as Sides;
+};
+
+/** A measured region (`layoutEdit.selected`): a valid id, short words, finite numbers clamped to the model's limits. */
+export function parseRegionInfo(v: unknown): RegionInfo | null {
+  if (!isObj(v) || !isRegionId(v.id)) return null;
+  const label = str(v.label, LABEL_MAX), owner = str(v.owner, LABEL_MAX);
+  if (label === undefined || owner === undefined) return null;
+  if (!Array.isArray(v.path) || v.path.length > PATH_MAX || v.path.some((p) => typeof p !== "string" || p.length > LABEL_MAX)) return null;
+  const b = v.box;
+  if (!isObj(b)) return null;
+  const x = clampNum(b.x, -BOX_MAX, BOX_MAX), y = clampNum(b.y, -BOX_MAX, BOX_MAX), w = clampNum(b.w, 0, BOX_MAX), h = clampNum(b.h, 0, BOX_MAX);
+  if (x === undefined || y === undefined || w === undefined || h === undefined) return null;
+  const padding = sidesOf(v.padding, EDIT_LIMITS.space.min, EDIT_LIMITS.space.max * 10), margin = sidesOf(v.margin, EDIT_LIMITS.margin.min * 10, EDIT_LIMITS.margin.max * 10);
+  const gap = clampNum(v.gap, 0, EDIT_LIMITS.gap.max * 10), border = clampNum(v.border, 0, EDIT_LIMITS.border.max * 10), radius = clampNum(v.radius, 0, EDIT_LIMITS.radius.max * 10);
+  if (!padding || !margin || gap === undefined || border === undefined || radius === undefined) return null;
+  if (typeof v.bold !== "boolean" || typeof v.reorderable !== "boolean" || typeof v.auto !== "boolean") return null;
+  if ((v.gapable !== undefined && typeof v.gapable !== "boolean") || (v.hideable !== undefined && typeof v.hideable !== "boolean")) return null;
+  return {
+    id: v.id, label, owner, path: v.path as string[], box: { x, y, w, h }, padding, margin, gap, border, radius, bold: v.bold, reorderable: v.reorderable, auto: v.auto,
+    ...(typeof v.gapable === "boolean" ? { gapable: v.gapable } : {}), ...(typeof v.hideable === "boolean" ? { hideable: v.hideable } : {}),
+  };
+}
+
+/**
+ * What a website's runtime said, relayed by the Browser (`layoutEdit.page {site, msg}`). The same validation as an app's message,
+ * stricter: only the runtime's own types, only `auto:` region ids, and of the shell's keys only Escape (undo, redo, Delete, Enter and
+ * ⌘⇧E act on the whole editor, so a page may not send them).
+ */
+export function parsePageMessage(v: unknown): LayoutEditFromApp | null {
+  if (!isObj(v) || typeof v.type !== "string" || !(LAYOUT_EDIT_APP_TYPES as readonly string[]).includes(v.type)) return null;
+  const m = parseLayoutEditMessage(v) as LayoutEditFromApp | null;
+  if (!m) return null;
+  if (m.type === "layoutEdit.change" && !isAutoRegion(m.id)) return null;
+  if (m.type === "layoutEdit.changes" && m.changes.some((c) => !isAutoRegion(c.id))) return null;
+  if (m.type === "layoutEdit.selected" && m.region && !isAutoRegion(m.region.id)) return null;
+  if (m.type === "layoutEdit.key" && m.combo !== "Escape") return null;
+  return m;
+}
+
+/** `layoutEdit.*` from an app's edit runtime (sdk/js/src/layoutEdit.ts). Validated hard: any doubt drops the message. */
+export function parseLayoutEditMessage(d: Record<string, unknown>): LayoutEditFromApp | SiteLayoutFromBrowser | null {
+  switch (d.type) {
+    case "layoutEdit.sitesWanted":
+      return { type: "layoutEdit.sitesWanted" };
+    case "layoutEdit.siteRevert":
+      return isSiteKey(d.site) ? { type: "layoutEdit.siteRevert", site: d.site } : null;
+    case "layoutEdit.page": {
+      const msg = parsePageMessage(d.msg);
+      return isSiteKey(d.site) && msg ? { type: "layoutEdit.page", site: d.site, msg } : null;
+    }
+    case "layoutEdit.ready":
+      return d.supported === true ? { type: "layoutEdit.ready", supported: true } : null;
+    case "layoutEdit.selected": {
+      if (d.region === null) return { type: "layoutEdit.selected", region: null };
+      const region = parseRegionInfo(d.region);
+      return region ? { type: "layoutEdit.selected", region } : null;
+    }
+    case "layoutEdit.change": {
+      if (!isRegionId(d.id)) return null;
+      const patch = parseRegionPatch(d.patch);
+      return patch ? { type: "layoutEdit.change", id: d.id, patch } : null;
+    }
+    case "layoutEdit.changes": { // one undo step for several regions (a reorder): every entry must pass, or the message is dropped
+      if (!Array.isArray(d.changes) || !d.changes.length || d.changes.length > LAYOUT_CHANGES_MAX) return null;
+      const changes: { id: string; patch: Record<string, unknown> }[] = [];
+      for (const c of d.changes) {
+        if (!isObj(c) || !isRegionId(c.id)) return null;
+        const patch = parseRegionPatch(c.patch);
+        if (!patch) return null;
+        changes.push({ id: c.id, patch });
+      }
+      return { type: "layoutEdit.changes", changes };
+    }
+    case "layoutEdit.regions": {
+      const n = clampNum(d.count, 0, 1_000_000);
+      return n === undefined ? null : { type: "layoutEdit.regions", count: Math.round(n) };
+    }
+    case "layoutEdit.key":
+      return typeof d.combo === "string" && (LAYOUT_EDIT_KEYS as readonly string[]).includes(d.combo) ? { type: "layoutEdit.key", combo: d.combo as (typeof LAYOUT_EDIT_KEYS)[number] } : null;
+    default:
+      return null;
   }
 }
 

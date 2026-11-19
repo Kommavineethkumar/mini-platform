@@ -112,7 +112,7 @@ export function PaneHeader({ item, onPointerDown, compact, band }: { item: ViewI
   const word = !band && !compact && state ? STATE_WORD[state.kind] : undefined;
   return (
     // The band's breadcrumb is a move handle, not window chrome: `nodrag` keeps a press on it from dragging the window.
-    <div class={band ? "phead tb-crumb nodrag" : "phead"} onPointerDown={onPointerDown as any}
+    <div class={band ? "phead tb-crumb nodrag" : "phead"} onPointerDown={onPointerDown as any} {...(band ? {} : { "data-mini-region": "shell.pane-header", "data-mini-region-label": "Pane header" })}
       title={band && onPointerDown ? "Drag to move this view" : undefined} style={band && onPointerDown ? { cursor: "grab" } : undefined}>
       <span class="ico" aria-hidden="true">
         {item.appId === CORE ? <Icon name={t.icon} size={14} /> : <AppIcon src={api.iconUrl(item.appId)} size={16} fallback={t.icon} />}
@@ -223,12 +223,12 @@ export function Pane({ item, style, focusedPane, multi, pos, bare }: { item: Vie
   // A pane a sidebar drop just placed snaps in once (magnet.css `pane-magnet-snap`).
   const attaching = !absorbing && lastAttached.value === item.id;
   return (
-    <section ref={ref} id={`pane-${item.id}`} class={`pane${lifting ? " lifting" : ""}${absorbing ? " absorbing" : ""}${attaching ? " attaching" : ""}`} data-pane={item.id} data-pos={pos} data-dock={item.slot === "dock" ? "" : undefined} data-bare={bare ? "" : undefined} data-skin-target={skin?.kind === "view" && skin.id === item.id ? "true" : undefined} data-from={absorbing ? came!.from : undefined} data-focus={focusedPane && multi ? "1" : undefined} style={style}
+    <section ref={ref} id={`pane-${item.id}`} class={`pane${lifting ? " lifting" : ""}${absorbing ? " absorbing" : ""}${attaching ? " attaching" : ""}`} data-pane={item.id} data-pos={pos} data-dock={item.slot === "dock" ? "" : undefined} data-mini-region={item.slot === "dock" ? "shell.dock" : "shell.pane"} data-mini-region-label={item.slot === "dock" ? "Dock" : "Pane"} data-bare={bare ? "" : undefined} data-skin-target={skin?.kind === "view" && skin.id === item.id ? "true" : undefined} data-from={absorbing ? came!.from : undefined} data-focus={focusedPane && multi ? "1" : undefined} style={style}
       aria-label={`${itemTitle(item).app}${titles.value[item.id]?.title ? ` · ${titles.value[item.id]!.title}` : ""}`}
       onAnimationEnd={absorbing || attaching ? (e) => { if (e.target !== e.currentTarget) return; if (absorbing) lastAbsorbed.value = null; else if ((e as AnimationEvent).animationName === "seam-magnet-flash") lastAttached.value = null; } : undefined}
       onPointerDownCapture={() => focusView(item.id)}>
       {!bare && <PaneHeader item={item} onPointerDown={onDown} />}
-      <div class="pbody"><ViewBody item={item} /></div>
+      <div class="pbody" data-mini-region="shell.pane-body" data-mini-region-label="Pane body"><ViewBody item={item} /></div>
     </section>
   );
 }

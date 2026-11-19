@@ -12,6 +12,11 @@ import { Main, mainMounted } from "./ui/Main";
 import { loadEngines, loadRules } from "./engines/registry";
 import { KV } from "./core/types";
 import { loadOrgPolicy, startOrgPolicy } from "./orgPolicy";
+import { setRuntimeSource, startSiteLayout } from "./siteLayoutLive";
+// The layout editor's page script (sdk/js, built into its dist by the SDK's build), injected into a website while it is edited.
+import layoutEditRuntime from "@mini/sdk/layout-edit.iife?raw";
+
+setRuntimeSource(async () => layoutEditRuntime);
 
 async function start() {
   const root = document.getElementById("app")!;
@@ -31,6 +36,7 @@ async function start() {
     registerAgentActions();
     render(<Main />, root);
     startOrgPolicy();
+    startSiteLayout();
   } catch (e) {
     render(<div style={{ padding: 16 }}><ErrorNote error={e instanceof MiniApiError ? e : { message: (e as Error).message }} /></div>, root);
   }

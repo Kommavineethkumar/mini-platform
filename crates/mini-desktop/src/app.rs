@@ -183,6 +183,8 @@ pub(crate) enum MenuAction {
     Lock,
     ToggleSkin,
     OpenWindows,
+    /// "Edit Layout…" (⇧⌘E): the shell's layout editor on or off. A menu accelerator, so it works while a native page has focus.
+    EditLayout,
     ShowMain,
     Shortcuts,
     Diagnostics,
@@ -842,6 +844,11 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                     }
                     MenuAction::ToggleSkin => native.run_in_shell_of(&win, &scripts::shell_command_script("toggleSkin")),
                     MenuAction::OpenWindows => native.run_in_shell_of(&win, &scripts::shell_command_script("openWindows")),
+                    MenuAction::EditLayout => {
+                        // Editing happens in the main window (pop-outs only show the saved layout).
+                        native.focus_main();
+                        native.run_in_shell(&scripts::shell_command_script("layoutEdit.toggle"));
+                    }
                     MenuAction::ShowMain => bgrt.open(&native, target),
                     MenuAction::Shortcuts => {
                         native.focus_main();

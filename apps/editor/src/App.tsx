@@ -563,8 +563,8 @@ export function App() {
           action={<Button kind="primary" onClick={() => mini.ui.openView({ app: "core", view: "settings", params: { section: "workspaces" } })}>Open Workspace settings</Button>} /> :
         <Empty icon="warn" title="Editor can't open your files" sub={fatal!} action={<Button icon="refresh" onClick={() => { setFatal(null); void loadDir(""); }}>Try again</Button>} />}</div>}
       {showTree && (
-        <aside class="tree-col" aria-label="File explorer">
-          <div class="tree-head"><span class="grow">Files</span>
+        <aside class="tree-col" aria-label="File explorer" data-mini-region="file-tree" data-mini-region-label="File explorer">
+          <div class="tree-head" data-mini-region="file-tree/header" data-mini-region-label="Explorer header"><span class="grow">Files</span>
             <IconButton icon="plus" label="New file" onClick={() => setNewFile("")} size={14} />
             <IconButton icon="refresh" label="Refresh files" onClick={refreshTree} size={14} />
           </div>
@@ -573,7 +573,7 @@ export function App() {
       )}
 
       <div class="col">
-        <div class="phead">
+        <div class="phead" data-mini-region="toolbar" data-mini-region-label="Toolbar">
           {compact && <IconButton icon="sidebar" label={showTree ? "Hide files" : "Show files"} onClick={() => setShowTree((s) => !s)} />}
           {!shell && <><Icon name="code" size={14} /><span class="crumb">Editor</span></>}
           {tab && <>{!shell && <span class="crumb">/</span>}<span class="path" title={tab.draft ? tab.name : tab.path}><bdi>{crumbs.join(" › ")}</bdi></span></>}
@@ -587,7 +587,7 @@ export function App() {
         </div>
 
         {tabs.length > 0 && (
-          <div class="tabs" role="tablist" aria-label="Open files">
+          <div class="tabs" role="tablist" aria-label="Open files" data-mini-region="tabs" data-mini-region-label="Open files">
             {tabs.map((t) => (
               <div key={t.path} class="tab" role="tab" aria-selected={t.path === active} title={t.draft ? t.name : t.path}>
                 <button type="button" class="name" onClick={() => activate(t.path)}><Icon name="file" size={12} />{t.name}{t.dirty && <span class="dirty" aria-label="Unsaved changes" />}</button>
@@ -610,8 +610,8 @@ export function App() {
             <Button size="sm" kind="ghost" onClick={() => patchTab(tab.path, { restored: undefined })}>Keep</Button></div>
         )}
 
-        <div class="body">
-          <div ref={host} class={`cm-host${showEditor ? "" : " off"}`} />
+        <div class="body" data-mini-region="editor-area" data-mini-region-label="Editor area">
+          <div ref={host} class={`cm-host${showEditor ? "" : " off"}`} data-mini-region="off" />
           {tab && tab.kind !== "text" && <div class="center"><Empty icon="file" title={tab.name} sub={tab.note} /></div>}
           {!tab && (
             <div class="center"><div class="welcome">
@@ -654,7 +654,7 @@ export function App() {
           )}
 
           {showEditor && sel && !quick && find === null && (
-            <div class="sel-actions" role="toolbar" aria-label="Ask Agent about the selection">
+            <div class="sel-actions" role="toolbar" aria-label="Ask Agent about the selection" data-mini-region="selection-actions" data-mini-region-label="Selection actions">
               <Icon name="agent" size={13} /><span class="what">{sel.from === sel.to ? `Line ${sel.from}` : `Lines ${sel.from}–${sel.to}`}</span>
               {ASK_KINDS.map((k) => <Button key={k.kind} size="sm" kind="ghost" title={k.hint} onClick={() => void ask(k.kind)}>{k.label}</Button>)}
             </div>
@@ -664,7 +664,7 @@ export function App() {
           {find !== null && <FindInFiles initial={find} run={runSearch} onQuery={(q) => { lastQuery.current = q; }} onPick={pickResult} onClose={() => { setFind(null); view.current?.focus(); }} />}
         </div>
 
-        <div class="status" role="status">
+        <div class="status" role="status" data-mini-region="status-bar" data-mini-region-label="Status bar">
           {showEditor ? <><span class="sb num">Ln {pos.line}, Col {pos.col}</span><span class="sb">{tab.lang ? LANG_LABEL[tab.lang] : "Plain text"}</span><span class="sb">UTF-8</span></> : isText ? <span class="sb">{shown === "diff" ? "Diff" : "Preview"} · read-only</span> : <span class="sb">{tabs.length} open</span>}
           <span class="grow" />
           {tab && isText && (dirtyTab ? <span class="sb unsaved">Unsaved · draft kept · <Kbd>⌘S</Kbd></span> : <span class="sb saved"><Icon name="check" size={11} />Saved</span>)}

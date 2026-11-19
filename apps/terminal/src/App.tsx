@@ -612,7 +612,7 @@ export function App() {
   );
 
   const tabBar = (
-    <div class="tabs" role="tablist" aria-label="Terminal tabs">
+    <div class="tabs" role="tablist" aria-label="Terminal tabs" data-mini-region="tab-bar" data-mini-region-label="Tab bar">
       {tabs.map((t, i) => {
         const ids = panes(t.layout);
         const views = ids.map((id) => sessions?.find((s) => s.id === id));
@@ -648,7 +648,7 @@ export function App() {
       <IconButton icon="down" label="New tab from a profile" onClick={(e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setNewMenu({ x: r.left, y: r.bottom + 4 }); }} disabled={busy} />
       {busy && <Spinner />}
       <span style={{ flex: 1 }} />
-      <span class="acts">{actions}</span>
+      <span class="acts" data-mini-region="tab-bar/actions" data-mini-region-label="Tab bar actions">{actions}</span>
     </div>
   );
 
@@ -658,8 +658,8 @@ export function App() {
     <div ref={rootRef} class="term mini-root" style={{ gap: 0 }}>
       <div class="main">
         {tabBar}
-        {error && <div class="banner"><ErrorNote error={error} /></div>}
-        <div class={`screen${tab?.broadcast ? " broadcasting" : ""}`} ref={screen} onClick={() => activeId && !find.open && !histOpen && !snipOpen && live.current.get(activeId)?.focus()}>
+        {error && <div class="banner" data-mini-region="banner" data-mini-region-label="Error banner"><ErrorNote error={error} /></div>}
+        <div class={`screen${tab?.broadcast ? " broadcasting" : ""}`} data-mini-region="off" ref={screen} onClick={() => activeId && !find.open && !histOpen && !snipOpen && live.current.get(activeId)?.focus()}>
           {tab && dividers(tab.layout).map((d) => (
             <div key={d.path} class={`divider ${d.dir}`} role="separator" aria-orientation={d.dir === "row" ? "vertical" : "horizontal"} aria-valuenow={Math.round(d.ratio * 100)}
               style={d.dir === "row"
@@ -688,9 +688,9 @@ export function App() {
       </div>
 
       {!compact && (
-        <aside class="side" aria-label="Sessions">
-          <div class="head"><span>Sessions</span>{!!sessions?.length && <span class="count">{sessions.length}</span>}<span style={{ flex: 1 }} /><IconButton icon="plus" label="New terminal session" onClick={() => void newSession()} disabled={busy} /></div>
-          <div class="list">
+        <aside class="side" aria-label="Sessions" data-mini-region="sessions" data-mini-region-label="Sessions">
+          <div class="head" data-mini-region="sessions/header" data-mini-region-label="Sessions header"><span>Sessions</span>{!!sessions?.length && <span class="count">{sessions.length}</span>}<span style={{ flex: 1 }} /><IconButton icon="plus" label="New terminal session" onClick={() => void newSession()} disabled={busy} /></div>
+          <div class="list" data-mini-region="sessions/list" data-mini-region-label="Session list">
             {(sessions ?? []).map((s) => (
               <button type="button" key={s.id} class={`srow ${dotState(s)}`} aria-current={s.id === activeId} onClick={() => select(s.id)}>
                 <span class="dot" aria-hidden="true" />

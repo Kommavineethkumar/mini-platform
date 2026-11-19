@@ -22,6 +22,7 @@ import { closeThisWindow } from "../state/popWindows";
 import { openUrl } from "../state/openUrl";
 import { contexts } from "../state/store";
 import { orderedWorkspaces, stepWorkspace } from "../state/workspaceStep";
+import { hasSavedEdits, phase as layoutEditPhase, revertToOriginal, saved as layoutEditSaved, setLayoutEnabled, startEdit, toggleEditMode } from "../state/layoutEdit";
 
 const modeCommand = (m: LayoutMode) => `layout.${m}`;
 const arrangeCommand = (id: string) => `arrange.${id}`;
@@ -85,6 +86,12 @@ export const COMMANDS: Record<string, () => void> = {
   saveLayout: saveLayoutCommand,
   workspacePrev: () => { stepWorkspace(-1); },
   workspaceNext: () => { stepWorkspace(1); },
+  // The layout editor (docs/design/layout-editor/DESIGN.md): always reachable, whatever the layout looks like.
+  "layoutEdit.start": () => { paletteOpen.value = false; startEdit(); },
+  /** ⇧⌘E from the native menu (View › Edit Layout…), which reaches the shell even while a native page has the keyboard. */
+  "layoutEdit.toggle": () => { if (!isRuntimeWindow) { paletteOpen.value = false; toggleEditMode(); } },
+  "layoutEdit.revert": () => { void revertToOriginal(); },
+  "layoutEdit.useMine": () => { void setLayoutEnabled(true); },
 };
 
 /** Commands the palette lists (title, keywords), when they can work now. */
@@ -117,6 +124,9 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
     available: () => layoutMode.value === "shell" && p.mode <= maxPanes.value,
   })),
   { name: "saveLayout", title: "Save current layout…", sub: "Keep this arrangement, with or without its apps", keywords: ["save", "layout", "arrangement", "workspace", "scene", "pin", "preset"], icon: "plus", available: () => layoutMode.value === "shell" },
+  { name: "layoutEdit.start", title: "Edit layout", sub: "Spacing, sizes, order and visibility of the sidebar, top bar and panes", keywords: ["edit", "layout", "customise", "customize", "spacing", "padding", "margin", "hide", "reorder", "skeleton", "ghost", "design"], icon: "edit", available: () => layoutEditPhase.value === "off" && !isRuntimeWindow, shortcut: "Mod+Shift+E" },
+  { name: "layoutEdit.revert", title: "Revert layout to original", sub: "Turn My layout off; your edits are kept", keywords: ["revert", "original", "reset", "layout", "default", "undo", "my layout"], icon: "refresh", available: () => layoutEditSaved.value.enabled && hasSavedEdits.value },
+  { name: "layoutEdit.useMine", title: "Use my layout", sub: "Turn your saved layout back on", keywords: ["my layout", "layout", "custom", "restore", "edits"], icon: "layers", available: () => !layoutEditSaved.value.enabled && hasSavedEdits.value },
   { name: "workspacePrev", title: "Previous workspace", sub: "Switch to the previous workspace", keywords: ["workspace", "profile", "space", "previous", "switch", "swipe"], icon: "layers", available: () => orderedWorkspaces(contexts.value).length > 1, shortcut: "Ctrl+Shift+[" },
   { name: "workspaceNext", title: "Next workspace", sub: "Switch to the next workspace", keywords: ["workspace", "profile", "space", "next", "switch", "swipe"], icon: "layers", available: () => orderedWorkspaces(contexts.value).length > 1, shortcut: "Ctrl+Shift+]" },
 ];

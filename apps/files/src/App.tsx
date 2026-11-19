@@ -235,15 +235,15 @@ export function App() {
   return <main class={`files${narrow ? " narrow" : ""}${shell ? " in-shell" : ""}`} ref={rootRef}>
     {shell
       // Hosted: one slim bar. The shell already shows the app's name and the open file, so only navigation and actions remain.
-      ? <header class="toolbar unified">{crumbs}<span class="toolbar-grow" />{count}{rootSwitch}{folderActions}</header>
-      : <><header class="toolbar">{rootSwitch}<div class="toolbar-grow" />{folderActions}</header>
-        <div class="location">{crumbs}<span class="location-spacer" />{count}</div></>}
-    <div class="browser-body">
-      <section class={`file-column ${narrow && showPreview ? "hidden-narrow" : ""}`} aria-label="Workspace files">
-        <div class="search-row"><Icon name="search" size={14}/><input ref={filterRef} value={query} onInput={(e) => setQuery(e.currentTarget.value)} onKeyDown={onListKey} placeholder="Filter files…" aria-label="Filter and search workspace files"/><kbd>⌘P</kbd></div>
-        <div class="quick-filters" role="group" aria-label="Quick filters">{(["all", "files", "folders", "recent", "blocked"] as Filter[]).map((f) => <button type="button" class={`filter-chip${filter === f ? " active" : ""}`} aria-pressed={filter === f} onClick={() => { setFilter(f); setQuery(""); }}>{f === "all" ? "All" : f[0]!.toUpperCase() + f.slice(1)}</button>)}</div>
+      ? <header class="toolbar unified" data-mini-region="toolbar" data-mini-region-label="Toolbar">{crumbs}<span class="toolbar-grow" />{count}{rootSwitch}{folderActions}</header>
+      : <><header class="toolbar" data-mini-region="toolbar" data-mini-region-label="Toolbar">{rootSwitch}<div class="toolbar-grow" />{folderActions}</header>
+        <div class="location" data-mini-region="location" data-mini-region-label="Location bar">{crumbs}<span class="location-spacer" />{count}</div></>}
+    <div class="browser-body" data-mini-region="browser" data-mini-region-label="Browser">
+      <section class={`file-column ${narrow && showPreview ? "hidden-narrow" : ""}`} aria-label="Workspace files" data-mini-region="file-column" data-mini-region-label="Files">
+        <div class="search-row" data-mini-region="file-column/search" data-mini-region-label="Filter"><Icon name="search" size={14}/><input ref={filterRef} value={query} onInput={(e) => setQuery(e.currentTarget.value)} onKeyDown={onListKey} placeholder="Filter files…" aria-label="Filter and search workspace files"/><kbd>⌘P</kbd></div>
+        <div class="quick-filters" role="group" aria-label="Quick filters" data-mini-region="file-column/filters" data-mini-region-label="Quick filters">{(["all", "files", "folders", "recent", "blocked"] as Filter[]).map((f) => <button type="button" class={`filter-chip${filter === f ? " active" : ""}`} aria-pressed={filter === f} onClick={() => { setFilter(f); setQuery(""); }}>{f === "all" ? "All" : f[0]!.toUpperCase() + f.slice(1)}</button>)}</div>
         {error && <div class="error-note" role="alert"><Icon name="warn" size={13}/>{error}<IconButton icon="x" label="Dismiss message" onClick={() => setError("")} /></div>}
-        {busy && !entries.length ? <div class="loading"><Spinner/> Loading workspace</div> : <div class="file-list" role="listbox" aria-label="Files and folders" tabIndex={0} onKeyDown={onListKey}>
+        {busy && !entries.length ? <div class="loading"><Spinner/> Loading workspace</div> : <div class="file-list" role="listbox" aria-label="Files and folders" data-mini-region="file-column/list" data-mini-region-label="File list" tabIndex={0} onKeyDown={onListKey}>
           {shown.map((entry) => {
             const name = entry.path.split("/").at(-1) || entry.path;
             const blocked = "blocked" in entry && entry.blocked;
@@ -255,11 +255,11 @@ export function App() {
           {!shown.length && <div class="empty-list"><span class="empty-icon" aria-hidden="true"><Icon name="folder" size={20}/></span><strong>{query ? "No matches" : filter === "blocked" ? "No blocked paths here" : "Folder is empty"}</strong><span>{query ? "Try a shorter name or phrase." : "Files in this workspace directory will appear here."}</span></div>}
         </div>}
       </section>
-      <section class={`preview-column ${narrow && !showPreview ? "hidden-narrow" : ""}`} aria-label="File preview">
-        <div class="preview-head">{narrow && <IconButton icon="chevron-left" label="Back to files" onClick={() => setShowPreview(false)} />}<div class="preview-title"><span class="ficon" aria-hidden="true"><Icon name={selection ? "file" : "reader"} size={14}/></span><strong>{selection ? basename(selection) : "Preview"}</strong>{selection && <span class="preview-path">{selection}</span>}{selection && <IconSwapButton icon="copy" activeIcon="check" label="Copy path" activeLabel="Copied path" size={14} onClick={copyPath} />}</div><span class="toolbar-grow" />{selection && preview?.content !== undefined && <>{edit ? <><Button size="sm" onClick={() => { setEdit(false); setDraft(preview.content ?? ""); }}>Cancel</Button><Button size="sm" kind="primary" onClick={() => void saveEdit()}>Save file</Button></> : <Button size="sm" onClick={() => setEdit(true)}>Edit</Button>}</>}</div>
+      <section class={`preview-column ${narrow && !showPreview ? "hidden-narrow" : ""}`} aria-label="File preview" data-mini-region="preview" data-mini-region-label="Preview">
+        <div class="preview-head" data-mini-region="preview/header" data-mini-region-label="Preview header">{narrow && <IconButton icon="chevron-left" label="Back to files" onClick={() => setShowPreview(false)} />}<div class="preview-title"><span class="ficon" aria-hidden="true"><Icon name={selection ? "file" : "reader"} size={14}/></span><strong>{selection ? basename(selection) : "Preview"}</strong>{selection && <span class="preview-path">{selection}</span>}{selection && <IconSwapButton icon="copy" activeIcon="check" label="Copy path" activeLabel="Copied path" size={14} onClick={copyPath} />}</div><span class="toolbar-grow" />{selection && preview?.content !== undefined && <>{edit ? <><Button size="sm" onClick={() => { setEdit(false); setDraft(preview.content ?? ""); }}>Cancel</Button><Button size="sm" kind="primary" onClick={() => void saveEdit()}>Save file</Button></> : <Button size="sm" onClick={() => setEdit(true)}>Edit</Button>}</>}</div>
         {preview?.size !== undefined && <div class="preview-meta"><Pill icon={preview.kind === "markdown" ? "note" : preview.kind === "csv" ? "grid" : preview.kind === "pdf" ? "doc" : "code"}>{preview.kind}</Pill><span class="mono">{formatBytes(preview.size)}</span>{preview.language && <span class="mono">{preview.language}</span>}</div>}
-        <div class="preview-content">{renderPreview()}</div>
-        {selection && <footer class="preview-footer"><span>Workspace preview</span><Button size="sm" icon="history" onClick={openCheckpoints}>Checkpoints</Button></footer>}
+        <div class="preview-content" data-mini-region="preview/content" data-mini-region-label="Preview content">{renderPreview()}</div>
+        {selection && <footer class="preview-footer" data-mini-region="preview/footer" data-mini-region-label="Preview footer"><span>Workspace preview</span><Button size="sm" icon="history" onClick={openCheckpoints}>Checkpoints</Button></footer>}
       </section>
     </div>
     {checkpointOpen && <Sheet title="Checkpoints / Rewind" sub={selection ? basename(selection) : "Workspace snapshots"} onClose={() => setCheckpointOpen(false)} footer={selection ? <Button kind="primary" icon="plus" onClick={() => void createCheckpoint()}>Create checkpoint</Button> : undefined}>

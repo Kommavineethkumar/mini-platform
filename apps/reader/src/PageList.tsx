@@ -99,7 +99,7 @@ export function PageList({ doc, pages, fitWidth, zoom, scroller }: PageListProps
   }, [pages, doc, scale]);
 
   return (
-    <div class="pages" ref={hostRef}>
+    <div class="pages" ref={hostRef} data-mini-region="off">
       {Array.from({ length: pages }, (_, i) => i + 1).map((n) => (
         <PageSlot key={n} doc={doc} n={n} scale={scale} size={sizes.get(n) ?? first} near={near.has(n)} onSize={onSize} />
       ))}

@@ -34,6 +34,8 @@ export * from "./tasks";
 // Quoting someone else's words inside a prompt (bot work, Team board's hand-off).
 export * from "./untrusted";
 import type { CollabRole, CollabScope, WireLocal } from "./collab";
+import type { LayoutEditFromApp, LayoutEditToApp, SiteLayoutFromBrowser, SiteLayoutToBrowser } from "./layoutEdit";
+export * as layoutEdit from "./layoutEdit"; // the layout editor's model (docs/design/layout-editor/DESIGN.md); a namespace because the names are generic
 export * as topbarActivities from "./topbarActivities"; // proactive top-bar activities (AK18); a namespace because the names are generic
 
 export type ErrorCode =
@@ -384,6 +386,11 @@ export interface BridgeRect { x: number; y: number; w: number; h: number }
 
 // Bridge messages (app iframe <-> shell)
 export type BridgeMessage =
+  // The layout editor (docs/design/layout-editor/DESIGN.md): `./layoutEdit` has the shapes, both directions.
+  | ({ mini: 1 } & LayoutEditToApp)
+  | ({ mini: 1 } & LayoutEditFromApp)
+  | ({ mini: 1 } & SiteLayoutToBrowser)
+  | ({ mini: 1 } & SiteLayoutFromBrowser)
   // `doc`: this document's token (the same in every repeat); `handoff: 1`: the app has a completion consumer, so pop-out
   // handoffs are completed explicitly (sent only then; a consumer that subscribes later is announced with `handoff.mode`).
   | { mini: 1; type: "hello"; id?: string; doc?: string; handoff?: 1 }

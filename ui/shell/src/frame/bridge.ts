@@ -108,10 +108,18 @@ export function post(ctx: FrameCtx, msg: { type: string; [k: string]: unknown })
   try { ctx.win.postMessage({ mini: 1, ...msg }, "*"); } catch { /* frame gone */ }
 }
 
+/** Called each time a frame's document got its `init` (every new document, a reload too): the layout editor's apply path. */
+const readyTaps = new Set<(ctx: FrameCtx) => void>();
+export function onFrameReady(fn: (ctx: FrameCtx) => void): () => void {
+  readyTaps.add(fn);
+  return () => { readyTaps.delete(fn); };
+}
+
 export function markReady(ctx: FrameCtx) {
   ctx.ready = true;
   const w = ctx.readyWaiters.splice(0);
   w.forEach((f) => f());
+  for (const t of readyTaps) { try { t(ctx); } catch (e) { console.error("[mini] frame ready tap failed", e); } }
 }
 
 export function waitReady(ctx: FrameCtx, ms: number): Promise<boolean> {
@@ -126,6 +134,8 @@ export function broadcast(msg: { type: string; [k: string]: unknown }, only?: (c
   for (const c of frames.values()) if (c.ready && (!only || only(c))) post(c, msg);
 }
 
+/** Every registered frame of this window. */
+export const allFrames = (): FrameCtx[] => [...frames.values()];
 export const framesOf = (appId: string) => [...frames.values()].filter((c) => c.appId === appId);
 export const frameById = (itemId: string) => [...frames.values()].find((c) => c.itemId === itemId);
 

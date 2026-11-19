@@ -105,7 +105,7 @@ export function App() {
       <div class="rc-scroll">
         <div class="rc-page">
           {embedded ? (
-            <div class="rc-head">{tabs}<span class="grow" />{newButton}</div>
+            <div class="rc-head" data-mini-region="header" data-mini-region-label="Header">{tabs}<span class="grow" />{newButton}</div>
           ) : (
             <>
               <PageHead icon="wand" title="Recipes" count={d.recipes?.length ?? undefined}
@@ -117,7 +117,7 @@ export function App() {
 
           {tab === "recipes" ? (
             <>
-              <div class="rc-bar">
+              <div class="rc-bar" data-mini-region="toolbar" data-mini-region-label="Category and search">
                 <Segmented label="Category" value={cat} onChange={setCat} items={CATEGORIES.map((c) => ({ value: c.value, label: c.label }))} />
                 <span class="grow" />
                 <Field value={q} onInput={setQ} placeholder="Search recipes" icon="search" width={compact ? "100%" : 220} />
@@ -129,7 +129,7 @@ export function App() {
                 <Empty icon={q ? "search" : "wand"} title={q ? "No matches" : cat === "mine" ? "No recipes of your own yet" : "Nothing here"} sub={q ? `No recipe mentions “${q.trim()}”.` : "Make one from a task you repeat: give it inputs, steps and a prompt."}
                   action={<Button icon="plus" onClick={() => setPanel({ kind: "edit" })}>New recipe</Button>} />
               ) : (
-                <div class="rc-grid">
+                <div class="rc-grid" data-mini-region="recipe-grid" data-mini-region-label="Recipes">
                   {shown.map((r) => <RecipeCard key={r.id} r={r} routines={routinesByRecipe.get(r.id) ?? []} installed={d.installed} tz={tz}
                     onOpen={() => setPanel({ kind: "detail", id: r.id })} />)}
                 </div>
@@ -212,7 +212,7 @@ function Routines({ rows, error, recipes, open, setOpen, tz, refresh, onEdit, on
   };
 
   return (
-    <div class="rc-list">
+    <div class="rc-list" data-mini-region="routine-list" data-mini-region-label="Routines">
       {err && <ErrorNote error={err} />}
       {rows.map((r) => {
         const hb = isHeartbeat(r);

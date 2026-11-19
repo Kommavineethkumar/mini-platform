@@ -104,7 +104,7 @@ export function App({ services }: { services: Services }) {
   const pct = layout === "right" ? size.right : size.bottom;
   return (
     <div class="mini-root mo" ref={root} data-layout={layout} onKeyDown={onKeyDown}>
-      <header class="mo-nav" data-region="nav">
+      <header class="mo-nav" data-region="nav" data-mini-region="nav" data-mini-region-label="Navigation">
         <Tabs label="Surfaces" value={surface} onChange={go}
           items={SURFACES.map((s) => ({ value: s.id, label: <span class="mo-tab" title={s.label}><Icon name={s.icon} size={14} /><span class="mo-tab-label">{s.label}</span></span> }))} />
         <span class="mo-spacer" />
@@ -112,7 +112,7 @@ export function App({ services }: { services: Services }) {
         <IconButton icon="search" label="Search everything" onClick={() => setSpotter(true)} />
       </header>
       <div class="mo-body" ref={body} data-layout={layout} style={`--dock:${pct}%`}>
-        <main class="mo-surface" role="tabpanel" aria-label={label} tabIndex={-1} data-region="surface" hidden={shown && layout === "full"}>
+        <main class="mo-surface" role="tabpanel" aria-label={label} tabIndex={-1} data-region="surface" data-mini-region="surface" data-mini-region-label="Surface" hidden={shown && layout === "full"}>
           <div class="mo-fill" hidden={surface !== "play"}>
             <Playground {...props} incoming={incoming} announce={setMessage} onOpenSurface={go} />
           </div>

@@ -9,7 +9,7 @@ import type { ActionInfo } from "@mini/types";
 import { loadUsage, recordAction, usageInfo } from "../state/usage";
 import { api, explain } from "../api/client";
 import { framesOf, post } from "./bridge";
-import { KIND_TITLE, groupByKind, rankItems, recentItems, usageCounts, type PaletteItem, type Scope } from "../state/rank";
+import { KIND_TITLE, groupByKind, pinCommandTitleMatch, rankItems, recentItems, usageCounts, type PaletteItem, type Scope } from "../state/rank";
 import { coerceInput, initialValues, isReady, schemaToFields, type Field, type FormValues } from "../state/schema";
 import { getPages } from "../state/pages";
 import { agentApp, appById, catalogVersion, launchable, navigate, openView, paletteOpen, paletteSeed, refreshRequests, reviewRequestId, toast, apps } from "../state/store";
@@ -347,7 +347,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     return r;
   }, [all, q, scope, agent, calc, linkHits, cross, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems]);
 
-  const groups = useMemo(() => groupByKind(ranked), [ranked]);
+  const groups = useMemo(() => pinCommandTitleMatch(groupByKind(ranked), q), [ranked, q]);
   const flat = groups.flatMap((g) => g.items);
   const cur = flat[Math.min(sel, flat.length - 1)];
 

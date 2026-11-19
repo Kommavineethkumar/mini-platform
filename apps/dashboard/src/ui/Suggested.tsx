@@ -26,7 +26,7 @@ export function Suggested({ store }: { store: Store }) {
   const list = shelfCards(cards.value, store.doc.value, audience.value);
   if (!list.length) return null;
   return (
-    <section class="sg-shelf" aria-label="Suggested widgets" data-testid="suggested-shelf">
+    <section class="sg-shelf" aria-label="Suggested widgets" data-testid="suggested-shelf" data-mini-region="suggested" data-mini-region-label="Suggested widgets">
       <h2 class="sg-title">Suggested</h2>
       <div class="sg-grid">
         {list.map((c) => (

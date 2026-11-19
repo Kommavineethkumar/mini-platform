@@ -65,10 +65,10 @@ export function App() {
   useEffect(() => { setTitle(viewTitle); }, [viewTitle]);
   return <main class={`mini-root page${shell ? " in-shell" : ""}`}>
     {shell ? <h1 class="sr-only">{viewTitle}</h1> : <h1>{APP_NAME}</h1>}
-    <div class="viewbar"><Segmented label="Collaboration mode" value={mode} onChange={setMode} items={[...MODES]} /></div>
+    <div class="viewbar" data-mini-region="mode-switch" data-mini-region-label="Mode switch"><Segmented label="Collaboration mode" value={mode} onChange={setMode} items={[...MODES]} /></div>
     <ErrorNote error={error} /><p aria-live="polite" class="muted">{notice}</p>
     {mode === "checkins" ? <section class="stack">
-      <div class="composer stack">
+      <div class="composer stack" data-mini-region="composer" data-mini-region-label="Check-in form">
       <div class="actions"><Button disabled={busy} onClick={() => void run(async () => { const d = await makeDraft(client, ctx); setForm(d); setHealth(d.suggestedHealth); })}>Draft from my tasks</Button>
       <Button onClick={() => mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { prompt: `Refine this check-in while preserving its meaning:\n\n${markdown(form)}`, send: false, source: "checkin" } })}>Ask Agent to refine</Button></div>
       <div class="actions"><Button disabled={busy} onClick={() => void run(async () => { const g = await gather(client, ctx); setGathered(g); setPicked(new Set(g.items.filter(selectedByDefault).map(i => i.key))); setMoved({}); })}>Pull from sources</Button></div>

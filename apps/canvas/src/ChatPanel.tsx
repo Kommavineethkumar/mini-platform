@@ -180,8 +180,8 @@ export function ChatPanel({ chat, peers, onClose }: { chat: CanvasChat; peers: r
   };
 
   return (
-    <aside class="chat" aria-label="Chat">
-      <header class="chat-head">
+    <aside class="chat" aria-label="Chat" data-mini-region="chat" data-mini-region-label="Chat">
+      <header class="chat-head" data-mini-region="chat/header" data-mini-region-label="Chat header">
         <span class="chat-title">Chat</span>
         <IconButton icon="x" label="Close chat" onClick={onClose} />
       </header>
@@ -189,7 +189,7 @@ export function ChatPanel({ chat, peers, onClose }: { chat: CanvasChat; peers: r
       {chat.status === "loading" && <p class="chat-note"><Spinner /> Opening the chat</p>}
       {chat.status === "outside" && <p class="chat-note">You can read this chat once someone who edits the canvas adds you or mentions you.</p>}
       {chat.status === "ready" && (
-        <div class="chat-log" role="log" aria-label="Messages">
+        <div class="chat-log" role="log" aria-label="Messages" data-mini-region="chat/messages" data-mini-region-label="Chat messages">
           {!chat.items.length && <p class="chat-note">No messages yet. Say something to the people on this canvas.</p>}
           <ol ref={list}>
             {chat.items.map((m) => {
@@ -212,7 +212,7 @@ export function ChatPanel({ chat, peers, onClose }: { chat: CanvasChat; peers: r
         </div>
       )}
       {chat.status === "ready" && (chat.canWrite ? (
-        <form class="chat-compose" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+        <form class="chat-compose" data-mini-region="chat/composer" data-mini-region-label="Chat message box" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
           <div class="chat-input">
             <textarea ref={input} class="inp" rows={2} aria-label="Message" placeholder="Message, @ to mention" value={draft}
               role="combobox" aria-autocomplete="list" aria-expanded={options.length > 0} aria-controls="chat-people"

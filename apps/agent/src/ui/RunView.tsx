@@ -177,7 +177,7 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
 
   return (
     <div class="run">
-      <div class="run-main">
+      <div class="run-main" data-mini-region="run" data-mini-region-label="Run details">
         <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
           <Tile icon="agent" size={36} radius={10} color="var(--agent)" />
           <div style={{ flex: 1, minWidth: 0 }}>

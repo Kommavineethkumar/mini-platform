@@ -419,7 +419,7 @@ export function App() {
   const order = store.current.tree.order;
   return (
     <div class="canvas-app mini-root" data-tool={tool} data-readonly={readOnly ? "" : undefined}>
-      <header class="bar">
+      <header class="bar" data-mini-region="toolbar" data-mini-region-label="Toolbar">
         {!readOnly && <Segmented label="Tool" items={TOOLS.map((t) => ({ value: t.value, label: t.label }))} value={tool} onChange={(t) => setTool(t)} />}
         <span class="group">
           <IconButton icon="trash" label="Delete" disabled={!hasSel} onClick={removeSelection} />
@@ -446,12 +446,12 @@ export function App() {
       </header>
       <ErrorNote error={error} />
       {cap.state !== "ok" && (
-        <p class="cap-note" role="status">
+        <p class="cap-note" role="status" data-mini-region="limit-note" data-mini-region-label="Limit note">
           {cap.state === "full" ? `This canvas is full: it holds ${cap.max} shapes. Delete some to add more.` : `This canvas holds ${count} of ${cap.max} shapes. Start another canvas for more.`}
         </p>
       )}
       <div class="main">
-        <div ref={stageRef} class="stage">
+        <div ref={stageRef} class="stage" data-mini-region="off">
           <canvas ref={canvasRef} tabIndex={0} role="img" aria-label={`Canvas with ${count} ${count === 1 ? "shape" : "shapes"}${selection.length ? `, ${selection.length} selected` : ""}`}
             onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={() => dispatch({ type: "up" })} onPointerCancel={() => dispatch({ type: "cancel" })}
             onPointerLeave={() => roomRef.current?.setPresence({ cursor: null })} onDblClick={onDblClick} onWheel={onWheel} />
@@ -469,7 +469,7 @@ export function App() {
           {room && rs.status !== "loading" && !count && <div class="hint">{readOnly ? "Nothing on this canvas yet." : "Pick a tool and drag on the canvas to draw."}</div>}
         </div>
         {layersOpen && (
-          <ul ref={layersRef} class="layers" aria-label="Layers">
+          <ul ref={layersRef} class="layers" aria-label="Layers" data-mini-region="layers" data-mini-region-label="Layers">
             {[...order].reverse().map((id) => {
               const s = store.current.doc.get(id)!;
               const on = selection.includes(id);

@@ -84,7 +84,7 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
   // Hosted, the shell's top band already reads "Tasks" (Chat sets the title): the heading stays for screen readers only.
   const hosted = inShell();
   return (
-    <div class="ag-scroll">
+    <div class="ag-scroll" data-mini-region="tasks" data-mini-region-label="Tasks">
       <div class="ag-thread" style={{ maxWidth: 820 }}>
         <div class="tasks-head">
           {!hosted && <Icon name="list" size={18} color="var(--agent)" />}

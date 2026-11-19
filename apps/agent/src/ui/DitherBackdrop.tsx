@@ -206,7 +206,7 @@ export function DitherBackdrop({ variant }: { variant: DitherVariant }) {
       clearTimeout(timer);
     };
   }, [variant]);
-  return <div class={`ag-dither ${variant}`} aria-hidden="true"><canvas ref={ref} /></div>;
+  return <div class={`ag-dither ${variant}`} aria-hidden="true" data-mini-region="off"><canvas ref={ref} /></div>;
 }
 
 // ---------------------------------------------------------------- the hero orb

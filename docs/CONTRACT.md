@@ -1112,6 +1112,27 @@ The shell passes the outcome to Voice as `command voice.shortcutStatus {accelera
 
 Settings: `wake`, `afterReply`, `autoSend`, `speakReplies`, `inputDevice`, `provider`, `language`, `voice`, `rate` keep their values (checked for type) and go to Voice. A `shortcut` the person chose is kept if the rules above accept it; the old default `Alt+Space` (it types a space on a Mac) becomes the new default `Mod+Shift+Space`. Until the migration has run the shell keeps honouring Voice Island's `island.mode`, so nothing stops working in between.
 
+### Layout editing (decided 2026-11-19; `sdk/types/layoutEdit.ts`, `sdk/js/src/layoutEdit*.ts`, `ui/shell/src/state/layoutEdit.ts`)
+
+A person customises the spacing, size, border, weight, order and visibility of regions of the whole window (spec: [design/layout-editor/DESIGN.md](design/layout-editor/DESIGN.md)). The store is the core setting `layoutEdit.v1` (`LayoutEditStore`: `enabled`, `workspaces`, `shell`, `apps[appId]`, `sites[origin]`), validated by `parseStore` on every read. Overrides are applied as one generated stylesheet keyed on region ids (`data-mini-region="…"` for named regions, `auto:<selector>` for ones found from the DOM). The SDK starts the runtime itself on `hello`/`init`; no manifest entry is needed. An app marks a subtree uneditable with `data-mini-region="off"`.
+
+| direction | message | meaning |
+| --- | --- | --- |
+| shell → app `layoutEdit.apply` | `overrides` | the app's overrides in normal mode (sent after `init`, on every change, and after `exit`). Empty removes the sheet |
+| shell → app `layoutEdit.enter` | `mode` (`ghost`\|`skeleton`), `scope` (`FrameScope`: `all`\|`none`\|`rect`, in the frame's own coordinates), `overrides` | start editing; the frame freezes and draws its own overlay |
+| shell → app `layoutEdit.mode` / `scope` / `overrides` / `patch {id, patch}` / `select {id?}` / `exit` | | change the look, the scope or the draft; apply an inspector edit; select (omit `id` for nothing); stop editing |
+| app → shell `layoutEdit.ready` | `supported: true` | sent after `init`; a frame that never answers is dimmed and left unedited while editing |
+| app → shell `layoutEdit.selected` | `region: RegionInfo \| null` | the selection and its measurements, for the inspector (`owner` is the app id) |
+| app → shell `layoutEdit.change` / `changes` | `{id, patch}` / `{changes: [{id, patch}]}` | an edit made in the frame; `changes` is one undo step (a reorder) |
+| app → shell `layoutEdit.regions` | `count` | how many regions the frame found |
+| app → shell `layoutEdit.key` | `combo` (`Mod+Shift+E` always, `Escape`, `Mod+Z`, `Mod+Shift+Z`, `Delete`, `Enter` while editing) | a key the shell owns, pressed while the app has focus |
+
+The shell validates every `layoutEdit.*` message from a frame (`parseAppMessage`): region ids with `isRegionId`, patches clamped by `sanitizeOverride`, measurements finite and bounded, keys from the list above. The frame's edits are filed under the sending app's id, never one the frame names. Limits: 400 regions per app, 200 apps or sites, a store of at most 1.5 MB (the settings route accepts 2 MiB).
+
+Native pages (the Browser app's websites, `sites[origin]`) are not iframes; the Browser relays through its existing `host.webview` `eval` path, with extra messages `layoutEdit.sites`, `layoutEdit.sitesWanted`, `layoutEdit.siteRevert` and `layoutEdit.page` between the shell and the first-party Browser app only. The route, the site key rule and the threat model are in [design/layout-editor/PHASE3.md](design/layout-editor/PHASE3.md).
+
+Safety: the way back (⌘⇧E, the palette command "Revert layout to original", the toolbar) is never inside an editable region and ignores overrides; a stored override that would hide a region holding it is ignored.
+
 ## 6. Worker (`worker.js`, headless)
 
 ```js

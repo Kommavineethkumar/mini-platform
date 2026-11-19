@@ -17,7 +17,7 @@ export function TabStrip() {
   const shown = tabs.value.tabs.filter((t) => !t.snoozedUntil && (!owners.value[t.id] || owners.value[t.id].instance === instanceId() || Date.now() - owners.value[t.id].at >= 8000 || t.id === cur));
   const mt = menu ? tabs.value.tabs.find((t) => t.id === menu.id) : undefined;
   return (
-    <div class="br-strip" role="tablist" aria-label="Tabs" onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e)}>
+    <div class="br-strip" role="tablist" aria-label="Tabs" data-mini-region="tab-strip" data-mini-region-label="Tab strip" onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e)}>
       {shown.map((t) => {
         const g = t.group ? tabs.value.groups.find((x) => x.id === t.group) : undefined;
         return (

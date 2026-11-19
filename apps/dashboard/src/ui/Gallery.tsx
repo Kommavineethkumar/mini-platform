@@ -110,7 +110,7 @@ export function Gallery() {
         <Button kind="primary" icon="plus" disabled={!sel || Object.keys(built.errors).length > 0} onClick={add}>Add to dashboard</Button>
       </>}>
       <div class="gal">
-        <nav class="gal-apps" aria-label="Apps">
+        <nav class="gal-apps" aria-label="Apps" data-mini-region="gallery/apps" data-mini-region-label="Gallery apps">
           <Field value={q} onInput={setQ} placeholder="Search widgets" icon="search" />
           <ul>
             <li><button type="button" class="ga" aria-current={app === "*"} onClick={() => setApp("*")}><span>All widgets</span><span class="num">{all.length}</span></button></li>
@@ -122,7 +122,7 @@ export function Gallery() {
           </ul>
           {store.declsNote.value && <p class="muted gal-note">{store.declsNote.value}</p>}
         </nav>
-        <div class="gal-list" role="listbox" aria-label="Widgets">
+        <div class="gal-list" role="listbox" aria-label="Widgets" data-mini-region="gallery/list" data-mini-region-label="Gallery widgets">
           {shown.length === 0 && <div class="empty"><span class="e-ic"><Icon name="search" size={16} /></span><div class="e-tx">No widgets match “{q}”.</div><Button size="sm" onClick={() => { setQ(""); setApp("*"); }}>Clear search</Button></div>}
           {shown.map((e) => (
             <button type="button" role="option" aria-selected={sel?.key === e.key} class="gc" onClick={() => choose(e)} onDblClick={() => { choose(e); }}>
@@ -132,7 +132,7 @@ export function Gallery() {
             </button>
           ))}
         </div>
-        <aside class="gal-pv" aria-label="Preview">
+        <aside class="gal-pv" aria-label="Preview" data-mini-region="gallery/preview" data-mini-region-label="Gallery preview">
           {sel && inst ? (
             <>
               <div class="pv-head"><b>{sel.title}</b><span class="muted">{sel.appName}</span><span style={{ flex: 1 }} /><button type="button" class="ib" aria-label="Reload preview" onClick={() => setNonce((n) => n + 1)}><Icon name="refresh" size={13} /></button></div>
