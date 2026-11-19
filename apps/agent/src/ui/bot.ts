@@ -1,6 +1,6 @@
 // Bot Studio, the UI side: the blueprints a new bot can start from, the routines ("responsibilities") that keep it busy,
 // the schedules a blueprint or the bot suggests, and when its recovery banner shows. Pure, so it is tested without a DOM.
-import { BOT_LIMITS, clampBotBound, isBotPersona, isBotScope, parseBotHandoffs, parseBotSkills, parseBotTriggers, type BotBound } from "../core/bot-limits";
+import { BOT_LIMITS, clampBotBound, isBotPersona, isBotScope, keepTriggerMakers, parseBotHandoffs, parseBotSkills, parseBotTriggers, type BotBound } from "../core/bot-limits";
 import type { ActionInfo, BotHandoffRule, BotPersonaPreset, BotTrigger, Conversation, ConversationSummary, Mode, Thinking } from "../core/types";
 import type { ClaimReconcile, ReconcileLogEntry } from "../core/store";
 import type { UiState } from "./uiState";
@@ -46,7 +46,7 @@ const BOUNDED: readonly [keyof BotExtrasInput & BotBound, "botMaxSteps" | "botTo
  * so an older sheet saving only role, mode, model and scopes keeps the rest. Throws when triggers, handoffs or skills
  * are not what a bot may hold (the same checks the worker makes).
  */
-export function botExtras(x: BotExtrasInput, clear = false): BotFields {
+export function botExtras(x: BotExtrasInput, clear = false, priorTriggers?: readonly BotTrigger[]): BotFields {
   const out: BotFields = {};
   if (x.mode === "read" || x.mode === "ask" || x.mode === "full") out.botMode = x.mode;
   if (typeof x.model === "string") {
@@ -94,7 +94,8 @@ export function botExtras(x: BotExtrasInput, clear = false): BotFields {
       const was = given.find((g) => g.id === t.id);
       return { ...t, ...(was?.lastFiredAt !== undefined ? { lastFiredAt: was.lastFiredAt } : {}), ...(was?.lastStatus ? { lastStatus: was.lastStatus } : {}), ...(was?.fireCount !== undefined ? { fireCount: was.fireCount } : {}) };
     });
-    if (list.length || clear) out.botTriggers = list.length ? list : undefined;
+    // a trigger an app or an agent made stays theirs while it says what it said (`priorTriggers`: the bot's as saved)
+    if (list.length || clear) out.botTriggers = list.length ? keepTriggerMakers(list, priorTriggers) : undefined;
   }
   if ("handoffs" in x) {
     const r = parseBotHandoffs(x.handoffs ?? [], newPartId);

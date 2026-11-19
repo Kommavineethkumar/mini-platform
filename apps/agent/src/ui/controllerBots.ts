@@ -101,7 +101,8 @@ export class BotActions {
 
   async configureBot(id: string, role: string, instructions: string, extras?: BotExtras) {
     if (role.length > BOT_LIMITS.role || instructions.length > BOT_LIMITS.instructions) throw new Error("Role or instructions are too long.");
-    await this.h.patchConv(id, { botRole: role.trim(), botInstructions: instructions.trim(), ...(extras ? botExtras(extras, true) : {}) });
+    const prior = extras && "triggers" in extras ? (await this.h.store.getConversation(id))?.botTriggers : undefined;
+    await this.h.patchConv(id, { botRole: role.trim(), botInstructions: instructions.trim(), ...(extras ? botExtras(extras, true, prior) : {}) });
     this.h.announce();
   }
 
@@ -117,7 +118,7 @@ export class BotActions {
   }
 
   async saveBotTriggers(convId: string, triggers: BotTrigger[]): Promise<void> {
-    await this.h.patchConv(convId, botExtras({ triggers }, true));
+    await this.h.patchConv(convId, botExtras({ triggers }, true, (await this.h.store.getConversation(convId))?.botTriggers));
     const stored = await this.h.store.listSchedules();
     for (const schedule of stored.filter(s => s.chatId === convId && s.bot && s.id.startsWith("trg_"))) {
       if (!triggers.some(t => t.id === schedule.id)) await this.h.store.deleteSchedule(schedule.id);

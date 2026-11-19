@@ -38,7 +38,7 @@ import { appendBotRunLedger, findBotRunEntry, ledgerEntryFromRun, listBotRunLedg
 import { BOT_PACK_FIELDS, exportBotPack, importBotPack } from "./core/bot-pack";
 import { botMemoryKey, deleteBotMemoryEntry, flattenBotMemory, markBotSeenIds, patchBotMemoryObject, readBotMemoryDoc, setBotMemoryEntry, writeBotMemoryDoc } from "./core/bot-state";
 import { runBotSandboxTest } from "./core/bot-test";
-import { BOT_LIMITS, checkBotBound, isBotPersona, isBotScope, isBotTriggerKind, parseBotHandoffs, parseBotSkills, parseBotTriggers } from "./core/bot-limits";
+import { BOT_LIMITS, checkBotBound, isBotPersona, isBotScope, isBotTriggerKind, markTriggerMaker, parseBotHandoffs, parseBotSkills, parseBotTriggers } from "./core/bot-limits";
 import { HeadlessControl, remoteSteers, withRemoteSteer, withoutRemoteSteers, type RemoteCommand } from "./core/control";
 import { RunGuard, stricterMode } from "./core/guard";
 import { botStateKey, clearBotState, errMessage, keptClaimOf, readBotState, runTurn, type BotClaimThrown, type TurnResult } from "./core/loop";
@@ -190,6 +190,17 @@ async function askGate(input: AskInput, ctx: WorkerCtx): Promise<AskGate> {
   if (mark && !(await claimWindowMark(kv, mark, at))) return repeat;
   // anyone else's work runs held to Ask whatever the bot's mode, or stricter when it asked for less
   return { run: caller ? { ...input, prompt: quotedAsk(input.prompt, caller), mode: stricterMode("ask", input.mode) } : input, withhold: !!caller && decision.results !== "free" };
+}
+
+/**
+ * Who is calling, as the host verified it, when it is not the bot's owner: `app:<id>` for another app, else the actor's kind
+ * (`agent`, `external`). Undefined for the owner: the person, Mini itself, and the Agent's own view and worker (a model's run
+ * reaches the host as `agent`).
+ */
+function notOwner(ctx: WorkerCtx): string | undefined {
+  const a = ctx.actor as { kind?: string; appId?: string } | undefined;
+  if (a?.kind === "user" || a?.kind === "system" || (a?.kind === "app" && a.appId === AGENT_APP_ID)) return undefined;
+  return a?.kind === "app" && a.appId ? `app:${a.appId}` : a?.kind ?? "unknown";
 }
 
 /** Someone else's words into a bot's chat: the bot's own instruction first, theirs quoted after it as data. */
@@ -946,9 +957,13 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
   // the person, or the Agent itself replaying one of the bot's past runs (Bot Studio's Replay, the owner's own view)
   const byOwner = !o.started && (actor?.kind === "user" || (actor?.kind === "app" && actor.appId === AGENT_APP_ID && !!o.replayOf));
   const configured = (conv.botTriggers ?? []).find((t) => t.id === input.triggerId);
-  const ownSchedule = o.started ? (o.started.source ?? "schedule") === "schedule" : actor?.kind === "app" && actor.appId === AGENT_APP_ID && configured?.kind === "schedule" && input.prompt === undefined;
-  const caller = o.started ? o.started.caller : byOwner || ownSchedule ? undefined : actor?.kind === "app" && actor.appId ? `app:${actor.appId}` : actor?.kind ?? "unknown";
-  const callerApp = o.started ? o.started.app : actor?.kind === "app" && actor.appId ? actor.appId : undefined;
+  // the Agent itself (the host's scheduler, its view) firing one of the bot's schedules as configured
+  const scheduleFire = !o.started && actor?.kind === "app" && actor.appId === AGENT_APP_ID && configured?.kind === "schedule" && input.prompt === undefined;
+  // a schedule an app or an agent made is theirs when it fires: their rule, their words quoted, never the `schedule` row
+  const madeBy = scheduleFire ? configured?.createdBy : undefined;
+  const ownSchedule = o.started ? (o.started.source ?? "schedule") === "schedule" : scheduleFire && !madeBy;
+  const caller = o.started ? o.started.caller : byOwner || ownSchedule ? undefined : madeBy ?? (actor?.kind === "app" && actor.appId ? `app:${actor.appId}` : actor?.kind ?? "unknown");
+  const callerApp = o.started ? o.started.app : madeBy ? (madeBy.startsWith("app:") ? madeBy.slice(4) : undefined) : actor?.kind === "app" && actor.appId ? actor.appId : undefined;
   // A caller's idempotency key is its own (`<caller>/<key>`): another app that happens to use the same key neither has its
   // event taken for a repeat nor gets the first one's answer.
   const key = !dryRun && rawKey?.trim() ? (caller ? `${caller}/${rawKey.trim()}` : rawKey.trim()) : undefined;
@@ -975,15 +990,15 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
     // recorded, never run: the Work page says it did not run and why (a schedule's once per window)
     if (!o.started && !dryRun) {
       const at = scheduledFor ?? now;
-      const id = ownSchedule && trigger ? `${trigger.id}@${at}` : key ?? `${caller ?? "unknown"}/${newId("fire")}`;
-      await recordDeclinedRun(kv, { id, botId: conversationId, source: ownSchedule ? "schedule" : "app", triggerId: trigger?.id ?? "", label, scheduledAt: at, ...(callerApp && caller?.startsWith("app:") ? { app: callerApp } : {}) }, now).catch(() => undefined);
+      const id = scheduleFire && trigger ? `${trigger.id}@${at}` : key ?? `${caller ?? "unknown"}/${newId("fire")}`;
+      await recordDeclinedRun(kv, { id, botId: conversationId, source: scheduleFire ? "schedule" : "app", triggerId: trigger?.id ?? "", label, scheduledAt: at, ...(callerApp && caller?.startsWith("app:") ? { app: callerApp } : {}) }, now).catch(() => undefined);
     }
     return withAliases({ ...tagged, reason: "not_accepted" });
   }
   // what the rules say waits for the owner: kept on this device for their Start (the Work page), once per firing (a
   // schedule's trigger and due time, an app's idempotency key), never on the portal
   if (!dryRun && !o.started && !byOwner && ruled.start === "owner") {
-    if (ownSchedule && configured) {
+    if (scheduleFire && configured) {
       const scheduledAt = scheduledFor ?? now;
       const queuedId = `${configured.id}@${Math.floor(scheduledAt)}`;
       // The window is marked when it is queued: delivered again (the host stopped before it wrote down that it delivered it),
@@ -991,7 +1006,7 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
       if (hostFire && !(await claimScheduledWindow(kv, conversationId, configured.id, scheduledAt))) {
         if (!(await scheduledRuns(kv, conversationId)).some((x) => x.id === queuedId)) return duplicate();
       } else {
-        await queueScheduledRun(kv, { botId: conversationId, source: "schedule", triggerId: configured.id, label: configured.label, scheduledAt, results: ruled.results }, now);
+        await queueScheduledRun(kv, { botId: conversationId, source: "schedule", triggerId: configured.id, label: configured.label, scheduledAt, results: ruled.results, ...(caller ? { caller } : {}), ...(callerApp ? { app: callerApp } : {}) }, now);
       }
       return withAliases({ ...tagged, reason: "queued", queued: true, queuedId });
     }
@@ -1663,7 +1678,8 @@ export default {
       ...(input.thinking ? { botThinking: input.thinking } : {}),
       ...bounds,
       ...(skills?.ok && skills.value.length ? { botSkills: skills.value } : {}),
-      ...(triggers?.ok && triggers.value.length ? { botTriggers: triggers.value } : {}),
+      // made by anyone but the owner: each trigger is marked as theirs, and fires under their rule (fireBotTrigger)
+      ...(triggers?.ok && triggers.value.length ? { botTriggers: markTriggerMaker(triggers.value, notOwner(ctx)) } : {}),
       ...(handoffs?.ok && handoffs.value.length ? { botHandoffs: handoffs.value } : {}),
       ...(input.mayAssign ? { botMayAssign: true } : {}),
     };
@@ -2091,6 +2107,14 @@ export default {
     if (!result.ok) return { ok: false, dryRun, errors: result.errors };
     const starterStateKeys = Object.fromEntries(Object.entries(result.starterStates).map(([id, st]) => [id, Object.keys(st)]));
     if (dryRun) return { ok: true, dryRun: true, plan: result.plan, warnings: result.warnings, starterStateKeys };
+    // Only the owner changes a bot that is here: an app or an agent would rewrite its instructions, mode and triggers, and
+    // the owner's own schedules would then run its words as the owner's. New bots it may import, their triggers marked as its.
+    const by = notOwner(ctx);
+    const updates = result.plan.filter((p) => p.action !== "create");
+    if (by && updates.length) {
+      throw Object.assign(new Error("Only you can change a bot that is already here: import this pack in Bot Studio, or import it as new bots."), { code: "forbidden", detail: { reason: "owner_only", bots: updates.map((p) => p.botId) } });
+    }
+    if (by) for (const conv of result.conversations) if (conv.botTriggers?.length) conv.botTriggers = markTriggerMaker(conv.botTriggers, by);
     for (const [i, conv] of result.conversations.entries()) {
       const entry = result.plan[i]!;
       if (entry.action === "create") await store.saveConversation(conv);

@@ -178,6 +178,28 @@ export function parseBotTriggers(v: unknown, newId: (prefix: string) => string):
   return { ok: true, value: out };
 }
 
+/** Whether two triggers say the same (all but whether they are on, and what the engine counts on them). */
+export function sameTriggerContent(a: BotTrigger, b: BotTrigger): boolean {
+  const said = (t: BotTrigger) => JSON.stringify([t.kind, t.label, t.scheduleHint ?? "", t.timeZone ?? "", t.eventTopic ?? "", t.filter ?? {}, t.stopCondition ?? "", t.missedPolicy ?? "", t.missedCap ?? 0, t.limitPolicy ?? "", t.prompt ?? ""]);
+  return said(a) === said(b);
+}
+
+/**
+ * Triggers saved by the owner (Bot Studio, the owner's import): one that says what it said before keeps who made it
+ * (`createdBy`), so saving a bot never makes an app's words the owner's; one the owner changed is the owner's from now on.
+ */
+export function keepTriggerMakers(next: BotTrigger[] | undefined, prior: readonly BotTrigger[] | undefined): BotTrigger[] | undefined {
+  if (!next || !prior?.some((t) => t.createdBy)) return next;
+  return next.map((t) => {
+    const { createdBy: _c, ...plain } = t;
+    const was = prior.find((p) => p.id === t.id);
+    return was?.createdBy && sameTriggerContent(was, t) ? { ...plain, createdBy: was.createdBy } : plain;
+  });
+}
+
+/** Triggers made by `by` (anyone but the owner), marked as theirs. */
+export const markTriggerMaker = (list: BotTrigger[], by: string | undefined): BotTrigger[] => (by ? list.map((t) => ({ ...t, createdBy: by.slice(0, 120) })) : list);
+
 /** A list of handoff output matchers (`whenContains` / `whenNotContains`): trimmed, deduplicated, bounded. */
 function parseMatchers(v: unknown, at: string): Parsed<string[] | undefined> {
   if (v === undefined || v === null) return { ok: true, value: undefined };

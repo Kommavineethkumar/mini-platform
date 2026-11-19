@@ -2,7 +2,7 @@
 // handoffs between them, starter working memory and test cases, plus the curated starter archetypes. Import also takes
 // the Builder's v1 packs (`mini.bot-pack/v1`) and single-bot v1 objects. Runtime state (health, dead letters, trigger
 // counters, chats) is never exported and never imported. Pure.
-import { BOT_LIMITS, checkBotBound, isBotPersona, isBotScope, parseBotHandoffs, parseBotSkills, parseBotTriggers } from "./bot-limits";
+import { BOT_LIMITS, checkBotBound, isBotPersona, isBotScope, keepTriggerMakers, parseBotHandoffs, parseBotSkills, parseBotTriggers } from "./bot-limits";
 import type { BotHandoffRule, BotPackBotSpec, BotPackV2, BotTestCase, BotTrigger, Conversation, Mode, Thinking } from "./types";
 
 export const BOT_PACK_SCHEMA = "mini.bot-pack/v2" as const;
@@ -562,9 +562,9 @@ export function importBotPack(raw: unknown, opts: { existing: Conversation[]; ne
       const next: Conversation = clone(prior);
       for (const k of BOT_PACK_FIELDS) delete (next as unknown as Record<string, unknown>)[k];
       Object.assign(next, clone(fields));
-      // A trigger the bot already had keeps its counters.
+      // A trigger the bot already had keeps its counters, and who made it while it says the same.
       if (next.botTriggers && prior.botTriggers) {
-        next.botTriggers = next.botTriggers.map((t) => {
+        next.botTriggers = keepTriggerMakers(next.botTriggers, prior.botTriggers)!.map((t) => {
           const old = prior.botTriggers!.find((o) => o.id === t.id);
           return old ? { ...t, ...(old.lastFiredAt ? { lastFiredAt: old.lastFiredAt } : {}), ...(old.lastStatus ? { lastStatus: old.lastStatus } : {}), ...(old.fireCount ? { fireCount: old.fireCount } : {}) } : t;
         });

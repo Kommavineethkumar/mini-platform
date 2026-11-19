@@ -772,6 +772,12 @@ export interface BotTrigger {
   fireCount?: number;
   /** The firing last counted in `fireCount`: a retried or recovered count of the same firing changes nothing. */
   lastFireId?: string;
+  /**
+   * Who made the trigger (or last changed what it says) when it was not the bot's owner: `app:<id>` or `agent`, as the host
+   * verified the caller. Its own words are quoted as theirs and its firings follow their rule (core/work.ts), never the
+   * `schedule` row. Absent: the owner's (Bot Studio, the person's own calls).
+   */
+  createdBy?: string;
 }
 
 export interface BotHandoffRule {

@@ -253,7 +253,9 @@ export function selectTrigger(conv: Conversation, input: BotTriggerInput, o: { q
       return { ok: false, reason: triggers.some((t) => t.enabled) ? "filtered" : triggers.length ? "disabled" : "not_found" };
     }
   }
-  const own = trigger?.prompt?.trim() || (trigger ? `Your ${trigger.kind} trigger "${trigger.label}" fired. Do what this bot is for.` : eventName ? `Event "${eventName}" arrived. Do what this bot is for.` : "Do what this bot is for.");
+  const fired = trigger ? `Your ${trigger.kind} trigger "${trigger.label}" fired. Do what this bot is for.` : eventName ? `Event "${eventName}" arrived. Do what this bot is for.` : "Do what this bot is for.";
+  // a trigger an app or an agent made: what it says is theirs, quoted after the bot's own instruction, never the owner's words
+  const own = trigger?.createdBy && trigger.prompt?.trim() ? `${fired}\n\n${callerTextBlock(trigger.prompt.trim(), trigger.createdBy)}` : trigger?.prompt?.trim() || fired;
   // the owner's (or their own scheduler's) words lead; anyone else's are quoted after the bot's own instruction, as data
   const base = !override ? own : o.quoteFrom ? `${own}\n\n${callerTextBlock(override, o.quoteFrom)}` : override;
   const parts: string[] = [];
