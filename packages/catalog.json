@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.8.0",
-    "sha256": "f19c8cd5cbc2000efe54bb731ad66c6dc6e47827dc2708b08af3fe5ddc04b044",
-    "size": 735155,
+    "sha256": "52ff34f4e4fba90e0420c84f0a7c7b87d2460dd3f7170c37f437823a17c4628c",
+    "size": 736873,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -1054,7 +1054,12 @@
               "budgetMs": {
                 "type": "integer",
                 "minimum": 1,
-                "description": "personal: how long the run may take before it is stopped and the task fails (the caller's own time limit, less a margin)."
+                "description": "personal: how long the run may take before it is stopped and the task fails (the caller's own time limit, less a margin; 15 minutes when not given)."
+              },
+              "sentAt": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "personal: when the driver sent the run (unix ms): a personal_stop it sent since then stops the run, also one that arrived first."
               }
             }
           },
@@ -9499,8 +9504,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.3.2",
-    "sha256": "521e3a7f22bdd925f4c736c24e85732e57c071ccfa3ace712dd0989a1f4c2921",
-    "size": 186572,
+    "sha256": "b8a1d708c06a220cdf109dd624784e115855ecbd6c125db59c915712875cd107",
+    "size": 187227,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -10938,8 +10943,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.1.1",
-    "sha256": "ba77cf78cf09c6c71c89be8aefdef7a851cda1f9642434c216c2a055c47057c9",
-    "size": 220246,
+    "sha256": "d9ec2cea97f30984c6d1f7d38e636d66181421cf6d2cc78b1cbf84a2bc49bd91",
+    "size": 220477,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -12180,14 +12185,14 @@
   },
   {
     "packageId": "dev.mini.voice",
-    "version": "2.0.0",
-    "sha256": "66b65f39233fe95d8a2be38f5b4e0defffbad751eaf58ff5856f820dc73d7850",
-    "size": 163725,
+    "version": "2.0.1",
+    "sha256": "de82dda9ee7253871eac9c52262a8cab441f43d46bc4fb19ca909726bd773eda",
+    "size": 163750,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
       "name": "Voice",
-      "version": "2.0.0",
+      "version": "2.0.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
