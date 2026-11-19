@@ -6,6 +6,7 @@ import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BotAddress } from "@mini/types";
 import type { WorkTask } from "../src/core/work";
+import type { ScheduledRun } from "../src/core/schedule-queue";
 import type { Controller, UiState } from "../src/ui/controller";
 import { WorkRulesEditor, WorkView } from "../src/ui/WorkView";
 
@@ -20,22 +21,45 @@ function task(o: Partial<WorkTask> = {}): WorkTask {
   };
 }
 
-function page(t: WorkTask, held?: string) {
+function page(t: WorkTask, held?: string, scheduled: ScheduledRun[] = []) {
   const root = document.createElement("div");
   document.body.appendChild(root);
   const workAct = vi.fn(async () => ({ outcome: "done" as const }));
-  const c = { loadWork: async () => {}, workAct } as unknown as Controller;
+  let waiting = [...scheduled];
+  const startScheduledRun = vi.fn(async (_bot: string, id: string) => { waiting = waiting.filter((r) => r.id !== id); return true; });
+  const dismissScheduledRun = vi.fn(async (_bot: string, id: string) => { waiting = waiting.filter((r) => r.id !== id); return true; });
+  const c = { loadWork: async () => {}, workAct, scheduledRuns: async () => waiting, startScheduledRun, dismissScheduledRun, state: { convs: [{ id: "b1", title: "Triage", bot: true }] } } as unknown as Controller;
   const s = {
     convs: [{ id: "b1", title: "Triage", bot: true }],
     work: { loading: false, team: true, bots: [{ id: "b1", title: "Triage", address: BOT, registered: true, tasks: [t], ...(held !== undefined ? { held: { [t.id]: held } } : {}) }] },
   } as unknown as UiState;
   act(() => render(<WorkView c={c} s={s} />, root));
-  return { root, workAct };
+  return { root, workAct, startScheduledRun, dismissScheduledRun };
 }
 
 const button = (root: HTMLElement, label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
 
 afterEach(() => { document.body.innerHTML = ""; });
+
+describe("the Work page's scheduled runs", () => {
+  it("lists a bot's schedules that wait for the owner, and starts or drops each from there", async () => {
+    const due = Date.now() - 60_000;
+    const runs: ScheduledRun[] = [
+      { id: `daily@${due}`, botId: "b1", triggerId: "daily", label: "Daily check", scheduledAt: due, queuedAt: due },
+      { id: `weekly@${due}`, botId: "b1", triggerId: "weekly", label: "Weekly sweep", scheduledAt: due, queuedAt: due },
+    ];
+    const { root, startScheduledRun, dismissScheduledRun } = page(task(), undefined, runs);
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    const list = root.querySelector('[aria-label="Scheduled runs waiting for you"]')!;
+    expect(list.textContent).toContain("Daily check");
+    expect(list.textContent).toContain("Weekly sweep");
+    await act(async () => { [...list.querySelectorAll("button")].find((b) => b.textContent === "Start")!.click(); await new Promise((r) => setTimeout(r, 0)); });
+    expect(startScheduledRun).toHaveBeenCalledWith("b1", `daily@${due}`);
+    await act(async () => { [...root.querySelector('[aria-label="Scheduled runs waiting for you"]')!.querySelectorAll("button")].find((b) => b.textContent === "Dismiss")!.click(); await new Promise((r) => setTimeout(r, 0)); });
+    expect(dismissScheduledRun).toHaveBeenCalledWith("b1", `weekly@${due}`);
+    expect(root.querySelector('[aria-label="Scheduled runs waiting for you"]')).toBeNull();
+  });
+});
 
 describe("the Work page's held report", () => {
   it("shows the whole report as it will be posted, and posts exactly what the box holds", async () => {

@@ -7,6 +7,7 @@ import { runTurn, errMessage } from "../core/loop";
 import { stricterMode } from "../core/launch";
 import { parseModelKey } from "../platform/common";
 import { resolveRules, workGate } from "../core/work";
+import { queueScheduledRun } from "../core/schedule-queue";
 import type { BotAddress } from "@mini/types";
 import { scheduleArgsFromHint } from "./bot";
 import type { AgentPlatform, RunOptions } from "../core/types";
@@ -51,9 +52,17 @@ export async function startControllerScheduler(h: ScheduleHost): Promise<Schedul
     run: async schedule => {
       const chat = await h.store.getConversation(schedule.chatId);
       if (!chat) { await h.store.deleteSchedule(schedule.id); return; }
-      // a bot's schedule follows its owner's rule for schedules and triggers: one that waits or never runs is not run here
-      if (chat.bot && workGate({ kind: "trigger" }, `bot:me/${chat.id}` as BotAddress, resolveRules(chat)).start !== "now") {
-        h.note(`${chat.title}'s work rules do not start it on a schedule: it did not run.`);
+      // a bot's schedule follows its owner's rule for schedules and triggers: one that asks first waits on this device for the
+      // owner's Start (the Work page), once per trigger and due time; one the rules never take does not run
+      const start = chat.bot ? workGate({ kind: "trigger" }, `bot:me/${chat.id}` as BotAddress, resolveRules(chat)).start : "now";
+      if (start === "owner") {
+        const label = chat.botTriggers?.find((t) => t.id === schedule.id)?.label ?? schedule.expression;
+        await queueScheduledRun(h.store.kv, { botId: chat.id, triggerId: schedule.id, label, scheduledAt: schedule.nextRunAt });
+        h.note(`${chat.title}'s schedule waits for your Start on the Work page.`);
+        return;
+      }
+      if (start === "never") {
+        h.note(`${chat.title}'s work rules never start it on a schedule: it did not run.`);
         return;
       }
       let text = schedule.prompt;

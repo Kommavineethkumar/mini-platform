@@ -1132,6 +1132,8 @@ export interface ParentLink {
 /** `agent.bot.trigger.v1`: fire one of a bot's triggers (or a webhook / event aimed at it). */
 export interface BotTriggerInput {
   conversationId?: string;
+  /** A schedule's firing: when it was due (unix ms). A run that waits for the owner is kept once per trigger and time. */
+  scheduledFor?: number;
   /** Alias for `conversationId` used by cross-app callers (Recipes, Team board, Shell palette). */
   botId?: string;
   /** Event name for cross-app event firings (e.g. `teamboard.task.assigned`, `recipes.step`). */

@@ -10,6 +10,8 @@ import { evaluateBotAssertions, runBotSandboxTest } from "../src/core/bot-test";
 import { simulateDryRunTool } from "../src/core/permissions";
 import { AgentStore, MemoryKv } from "../src/core/store";
 import type { BotRunEntry, Conversation, Run } from "../src/core/types";
+import { scheduledRuns, takeScheduledRun } from "../src/core/schedule-queue";
+import { createWorkerPlatform } from "../src/platform/worker";
 import worker from "../src/worker";
 import { action, done, FakePlatform, opts, text, tool } from "./fake";
 
@@ -409,6 +411,34 @@ describe("agent.bot.trigger.v1 ledger, idempotency order, runs and replay", () =
     expect(await fire({ kind: "user" })).toMatchObject({ fired: false, reason: "not_accepted" });
     kv.set("conv:bot", botConv("bot", { botTriggers: triggers, botWorkRules: { rows: { schedule: { start: "ask", results: "post" } } } }));
     expect(await fire({ kind: "user" })).toMatchObject({ fired: true });
+  });
+
+  it("keeps a schedule whose rule asks first on this device for the owner's Start: once per trigger and due time, nothing on the portal", async () => {
+    const { ctx, kv, models } = fakeCtx(() => say("ran"));
+    const caps: string[] = [];
+    const base = (ctx as any).cap.bind(ctx);
+    (ctx as any).cap = async (cap: string, op: string, args: any) => { caps.push(cap); return base(cap, op, args); };
+    const sched = { id: "daily", kind: "schedule" as const, label: "Daily check", enabled: true, scheduleHint: "daily at 08:00", timeZone: "UTC" };
+    kv.set("conv:bot", botConv("bot", { botTriggers: [sched], botWorkRules: { rows: { schedule: { start: "ask", results: "post" } } } }));
+    const fire = (scheduledFor: number) => worker["agent.bot.trigger.v1"]({ conversationId: "bot", triggerId: "daily", scheduledFor } as never, { ...ctx, actor: { kind: "app", appId: "dev.mini.agent" } } as never);
+    const due = Date.UTC(2026, 10, 19, 8, 0);
+    const store = createWorkerPlatform(ctx as never).store;
+    expect(await fire(due)).toMatchObject({ fired: false, reason: "queued" });
+    // the same firing again (a restart, a second look): still one; the next day's is another
+    expect(await fire(due)).toMatchObject({ fired: false, reason: "queued" });
+    expect((await scheduledRuns(store, "bot")).map((r) => r.id)).toEqual([`daily@${due}`]);
+    await fire(due + 86_400_000);
+    const runs = await scheduledRuns(store, "bot");
+    expect(runs.map((r) => [r.triggerId, r.label, r.scheduledAt])).toEqual([["daily", "Daily check", due], ["daily", "Daily check", due + 86_400_000]]);
+    // nothing ran, and nothing went to the portal
+    expect(models()).toHaveLength(0);
+    expect(caps).not.toContain("portal.api");
+    // Start or Dismiss takes it off the list, once
+    expect(await takeScheduledRun(store, "bot", `daily@${due}`)).toMatchObject({ scheduledAt: due });
+    expect(await takeScheduledRun(store, "bot", `daily@${due}`)).toBeUndefined();
+    expect(await scheduledRuns(store, "bot")).toHaveLength(1);
+    // the person firing it runs it at once
+    expect(await worker["agent.bot.trigger.v1"]({ conversationId: "bot", triggerId: "daily" } as never, ctx as never)).toMatchObject({ fired: true });
   });
 
   it("treats a firing by anyone but the person or the Agent's own scheduler as that app's work: its row, its words quoted, its results held", async () => {

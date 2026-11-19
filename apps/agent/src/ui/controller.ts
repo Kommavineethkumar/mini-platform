@@ -1,5 +1,6 @@
 import { Scheduler, nextRun, parseScheduleCommand } from "../core/scheduler";
 import { startControllerScheduler } from "./controllerSchedules";
+import { scheduledRuns, takeScheduledRun, type ScheduledRun } from "../core/schedule-queue";
 import { expandSlashTemplate } from "../core/skills";
 import { loadFileCommands } from "../core/file-commands";
 import { netSnapshotDiffs } from "../core/snapshots";
@@ -22,7 +23,7 @@ import { readSettings } from "../core/settings";
 import { parseSlash, skillAttachment } from "../core/skills";
 import { AgentStore, K, convSummary, titleFrom } from "../core/store";
 import { parseGoalCommand } from "../core/templates";
-import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ContextAttachment, type Conversation, type InteractionMode, type Mode, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunSummary, type Thinking, type TodoItem } from "../core/types";
+import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ContextAttachment, type Conversation, type InteractionMode, type Mode, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunOptions, type RunSummary, type Thinking, type TodoItem } from "../core/types";
 import { asActions, asModels, modelKey, parseModelKey, windowFor } from "../platform/common";
 import { createUiPlatform } from "../platform/ui";
 import { createMailPort, type BotMailPort } from "../platform/mail";
@@ -2743,6 +2744,36 @@ export class Controller {
     // and to the bot's registrations in the portal's other orgs
     await this.workCtl().mirrorColleagues({ ...bot, botWorkRules: checked.rules }).catch((e) => this.note(errMessage(e)));
     return saved;
+  }
+
+  /** Scheduled runs that wait for the owner's Start (core/schedule-queue.ts), of every bot on this device, oldest first. */
+  async scheduledRuns(): Promise<ScheduledRun[]> {
+    const out: ScheduledRun[] = [];
+    for (const b of this.state.convs.filter((x) => x.bot)) out.push(...(await scheduledRuns(this.store.kv, b.id)));
+    return out.sort((a, b) => a.scheduledAt - b.scheduledAt);
+  }
+
+  /**
+   * The owner starts a scheduled run that waited for them: the schedule's prompt runs now, as their own. False when it no longer
+   * waits (another view took it) or the schedule is gone.
+   */
+  async startScheduledRun(botId: string, id: string): Promise<boolean> {
+    const r = await takeScheduledRun(this.store.kv, botId, id);
+    if (!r) return false;
+    const chat = await this.store.getConversation(botId);
+    const trigger = chat?.botTriggers?.find((t) => t.id === r.triggerId);
+    if (!chat?.bot || !trigger) return false;
+    const stored = (await this.store.listSchedules()).find((x) => x.id === r.triggerId);
+    const options: RunOptions = this.runOptions(botId);
+    options.cause = { kind: "schedule", ref: r.triggerId, text: stored?.expression ?? trigger.scheduleHint ?? trigger.label };
+    await runTurn(this.platform, { text: stored?.prompt ?? trigger.prompt ?? "Do your scheduled check-in.", conversationId: botId, mustExist: true, options });
+    if (this.state.conv?.id === botId) await this.open(botId);
+    return true;
+  }
+
+  /** The owner drops a scheduled run that waited for them: it never runs. */
+  async dismissScheduledRun(botId: string, id: string): Promise<boolean> {
+    return !!(await takeScheduledRun(this.store.kv, botId, id));
   }
 
   /** "May assign work": a lead bot, which may split a task it is given among its owner's other bots that take work. */

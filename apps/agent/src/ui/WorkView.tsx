@@ -6,6 +6,7 @@ import { useEffect, useState } from "preact/hooks";
 import { ACCEPTS_FROM, REMOTE_SOURCES, RESULTS_RULES, START_RULES, WORK_SOURCES, appIdOf, resolveRules, type AcceptsFrom, type ResolvedRules, type ResultsRule, type StartRule, type WorkRule, type WorkSourceId, type WorkTask } from "../core/work";
 import { MAX_REPORT, workLine } from "../core/work-run";
 import type { Conversation } from "../core/types";
+import type { ScheduledRun } from "../core/schedule-queue";
 import type { Controller, UiState } from "./controller";
 
 const ACCEPTS_TEXT: Record<AcceptsFrom, string> = {
@@ -209,15 +210,49 @@ function TaskActions({ c, t, held }: { c: Controller; t: WorkTask; held?: string
 }
 
 /** The Work page: each bot's tasks, oldest first, and what waits for me. */
+/**
+ * Scheduled runs that wait for the owner's Start (a bot whose rules ask before a schedule runs), kept on this device: Start runs
+ * the schedule's prompt now, Dismiss drops it. Shown in any workspace, team or personal.
+ */
+export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) {
+  const [runs, setRuns] = useState<ScheduledRun[]>([]);
+  const [busy, setBusy] = useState<string | null>(null);
+  const load = () => c.scheduledRuns().then(setRuns, () => setRuns([]));
+  useEffect(() => { void load(); }, [bots]);
+  if (!runs.length) return null;
+  const act = async (r: ScheduledRun, start: boolean) => {
+    setBusy(r.id);
+    try { await (start ? c.startScheduledRun(r.botId, r.id) : c.dismissScheduledRun(r.botId, r.id)); } finally { setBusy(null); void load(); }
+  };
+  return (
+    <section class="ag-mail-bot" aria-label="Scheduled runs waiting for you">
+      <header><h3><Icon name="clock" size={14} /> Scheduled runs waiting for you</h3><Pill kind="agent">{runs.length}</Pill></header>
+      <ul class="ag-mail-list">
+        {runs.map((r) => (
+          <li key={`${r.botId}:${r.id}`}>
+            <span class="ag-mail-from">{c.state.convs.find((x) => x.id === r.botId)?.title ?? "A bot"}</span>
+            <span class="ag-mail-subject">{r.label}</span>
+            <span class="muted">due {ago(r.scheduledAt)}</span>
+            <Button size="sm" kind="primary" disabled={busy === r.id} onClick={() => void act(r, true)}>Start</Button>
+            <Button size="sm" kind="ghost" disabled={busy === r.id} onClick={() => void act(r, false)}>Dismiss</Button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function WorkView({ c, s }: { c: Controller; s: UiState }) {
   useEffect(() => { void c.loadWork().catch(() => undefined); }, [s.convs.filter((x) => x.bot).length]);
   const work = s.work;
+  const scheduled = <ScheduledRunsList c={c} bots={s.convs.filter((x) => x.bot).length} />;
   if (!work || (work.loading && !work.bots.length)) return <div class="ag-scroll"><div class="ag-thread"><Skeleton width="60%" /><Skeleton width="80%" /></div></div>;
-  if (!work.team) return <div class="ag-scroll"><Empty icon="kanban" title="Team work only" sub="Bots take tasks on team boards in a team workspace. On a personal board, assign a task to a bot from Team board." /></div>;
-  if (!work.bots.length) return <div class="ag-scroll"><Empty icon="kanban" title="No bots yet" sub="Make a bot in Bot Studio and turn on Can take work." /></div>;
+  if (!work.team) return <div class="ag-scroll"><div class="ag-mail">{scheduled}</div><Empty icon="kanban" title="Team work only" sub="Bots take tasks on team boards in a team workspace. On a personal board, assign a task to a bot from Team board." /></div>;
+  if (!work.bots.length) return <div class="ag-scroll"><div class="ag-mail">{scheduled}</div><Empty icon="kanban" title="No bots yet" sub="Make a bot in Bot Studio and turn on Can take work." /></div>;
   return (
     <div class="ag-scroll">
       <div class="ag-mail">
+        {scheduled}
         <div class="ag-mail-bar">
           <span class="muted">Tasks your bots were given on the team's boards. They run in the background; a task from someone your bot does not start for, or a report to someone else, waits for you here.</span>
           <Button size="sm" icon="refresh" disabled={work.loading} onClick={() => void c.loadWork().catch(() => undefined)}>{work.loading ? "Checking…" : "Check now"}</Button>

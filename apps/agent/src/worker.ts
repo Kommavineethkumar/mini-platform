@@ -81,6 +81,7 @@ import { createWorkerPlatform } from "./platform/worker";
 import { botsWidget, needsYouWidget, runsWidget } from "./core/widgets";
 import { botAddress, type Address, type BotAddress } from "@mini/types";
 import { mailThreadChat, mailThreadId, syncThreadSettings, updateBotMail } from "./core/mail";
+import { queueScheduledRun } from "./core/schedule-queue";
 import { MailWatcher } from "./core/mail-watch";
 import { checkRules, resolveRules, startsNow, syncWorkSettings, taskPrompt, workChat, workChatId, workGate, type WorkTask } from "./core/work";
 import { declineWaiting, heldReport, postHeld, runTask, startWaiting, type WorkHost } from "./core/work-run";
@@ -855,6 +856,13 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
   // the owner's rules: the schedule row for the owner and their own scheduler, the app's row (or its own rule) for anyone else
   const ruled = workGate(caller ? { kind: "app", ...(actor?.kind === "app" && actor.appId ? { app: actor.appId } : {}) } : { kind: "trigger" }, `bot:me/${conversationId}` as BotAddress, resolveRules(conv));
   if (!dryRun && ruled.start === "never") return withAliases({ ...tagged, reason: "not_accepted" });
+  // one of the bot's schedules whose rule asks first: kept on this device for the owner's Start (the Work page), once per
+  // trigger and due time, never on the portal
+  if (!dryRun && ownSchedule && configured && ruled.start === "owner") {
+    const scheduledAt = typeof input.scheduledFor === "number" && Number.isFinite(input.scheduledFor) ? input.scheduledFor : now;
+    await queueScheduledRun(kv, { botId: conversationId, triggerId: configured.id, label: configured.label, scheduledAt }, now);
+    return withAliases({ ...tagged, reason: "queued" });
+  }
   if (!dryRun && !startsNow(ruled, byOwner)) return withAliases({ ...tagged, reason: "waits_for_owner" });
   // what the run answers goes back to the caller only where the rules let results go: else the owner reads it in the Agent
   const withhold = !!caller && ruled.results !== "free";
