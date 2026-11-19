@@ -354,6 +354,44 @@ async fn missed_windows_are_made_up_as_each_schedule_says_after_a_restart() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_window_left_waiting_across_a_restart_runs_only_if_its_policy_keeps_it_and_it_is_not_stale() {
+    let mut t = T::new().await;
+    let stale = t.bot_schedule("bt.stale", "t-stale", json!({ "missed": "each", "missedCap": 5 })).await;
+    let skip = t.bot_schedule("bt.left", "t-left", json!({ "missed": "skip" })).await;
+    let kept = t.bot_schedule("bt.kept", "t-kept", json!({ "missed": "once" })).await;
+    // the host stopped (a quit, a crash) with windows written down and not run: 20 hours old; half an hour old under skip;
+    // and two under once, 50 and 30 minutes old
+    let now = now_ms();
+    let write = |e: &Value, queued: &[i64]| {
+        let mut stored = e.clone();
+        stored["nextAt"] = json!(now + HOUR);
+        stored["queued"] = json!(queued);
+        for k in ["describe", "workspace"] {
+            stored.as_object_mut().unwrap().remove(k);
+        }
+        let key = format!("e\u{1f}{AGENT}\u{1f}{}\u{1f}{}", e["workspace"].as_str().unwrap(), e["id"].as_str().unwrap());
+        t.env().kv_set("core:schedule", &key, &stored).unwrap();
+    };
+    write(&stale, &[now - 20 * HOUR]);
+    write(&skip, &[now - 30 * MINUTE]);
+    t.stop_with_due(&kept, -HOUR, &[now - 50 * MINUTE, now - 30 * MINUTE]).await;
+    t.restart().await;
+    until("the window once keeps", 10, || t.of("fired", "t-kept").len() == 1).await;
+    settle().await;
+    assert_eq!(t.of("fired", "t-kept")[0]["at"], json!(now - 30 * MINUTE), "the newest of the left-over windows");
+    assert!(t.of("fired", "t-stale").is_empty(), "a window 20 hours old is not made up");
+    assert!(t.of("fired", "t-left").is_empty(), "skip makes up none of the windows left from before the restart");
+    for id in ["bt.stale", "bt.left", "bt.kept"] {
+        assert!(t.entry(id).await.get("queued").is_none(), "{id}");
+    }
+    let (_, act) = http("GET", format!("{}/api/v1/activity?limit=200", t.host().url()), t.shell.clone(), None).await;
+    let rows = act.as_array().cloned().or_else(|| act["items"].as_array().cloned()).unwrap_or_default();
+    let missed = |id: &str| rows.iter().filter(|a| a["kind"] == "schedule.missed" && a["detail"]["schedule"] == id).map(|a| a["detail"]["skipped"].as_u64().unwrap_or(0)).sum::<u64>();
+    assert_eq!((missed("bt.stale"), missed("bt.left"), missed("bt.kept")), (1, 1, 1));
+    t.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_window_due_while_background_work_is_paused_waits_and_runs_once_on_resume() {
     let mut t = T::new().await;
     let from = t.seen.lock().unwrap().len();

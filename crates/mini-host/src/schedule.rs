@@ -21,9 +21,11 @@
 //!
 //! Durable schedules (`missed` set on `set`; the Agent's bot schedules use them): every window that comes due is first written
 //! to the entry's `queued` list, in the same atomic write that moves `nextAt` on, and only then run; it leaves the list once its
-//! run has returned. A window is never lost to a crash, a restart or a pause, and never run twice by the host for one due time:
-//! the action gets `input.scheduledFor` (the window, unix ms), so a run the host had to start again after a crash is the same
-//! firing to the app (the Agent keys its idempotency and its "waits for your Start" queue on it). Windows that passed while
+//! run has returned. A window is not lost to a pause, nor to a crash or a restart within two minutes; one left waiting across a
+//! longer stop is a missed window, kept as the policy below says, and none older than 18 hours ever runs (`prune_queued`).
+//! The host never runs a window twice for one due time on purpose: the action gets `input.scheduledFor` (the window, unix ms),
+//! so a run the host had to start again after a crash is the same firing to the app (the Agent keys its idempotency and its
+//! "waits for your Start" queue on it). Windows that passed while
 //! Mini was closed, the Mac slept, or **background work was paused** are *missed*, and the entry's policy decides what is kept
 //! of them: `skip` (none), `once` (the newest, the default) or `each` (the newest `missedCap`, default 10), each no older than
 //! the 18-hour bound above. While the pause lasts nothing runs: what is kept waits in `queued` and runs, in order, once it ends
@@ -810,12 +812,14 @@ impl Capability for ScheduleCap {
 pub struct Scheduler {
     state: S,
     running: Running,
+    /// When this host started (unix ms): a durable entry's windows due before it were missed while Mini was closed.
+    started: i64,
 }
 
 impl Scheduler {
     pub fn new(state: S) -> Self {
         let running = running_for(&state);
-        Self { state, running }
+        Self { state, running, started: now_ms() }
     }
 
     /// One task, woken at each minute boundary until `stop` turns true.
@@ -937,20 +941,30 @@ impl Scheduler {
 
     /// Run a durable entry's queued windows in order, each once, until none waits, background work is paused or the app is off.
     /// A window leaves the list only once its run has returned: a crash or a quit in between runs it again on the next start,
-    /// with the same `scheduledFor`.
+    /// with the same `scheduledFor`, if the entry's policy keeps it (it was missed while Mini was closed) and it is not older
+    /// than 18 hours ([`prune_queued`], before each run).
     fn drain(&self, key: String) -> Option<JoinHandle<()>> {
         if !self.running.lock().unwrap().insert(key.clone()) {
             return None;
         }
         let state = self.state.clone();
         let busy = Busy(self.running.clone(), key.clone());
+        let started = self.started;
         Some(tokio::spawn(async move {
             let _busy = busy;
             loop {
                 if crate::background::paused(&state) {
                     break;
                 }
+                let mut pruned = Recorded::default();
+                if update(&state, &key, |cur| pruned = prune_queued(cur, now_ms(), started)).is_err() {
+                    break;
+                }
                 let Ok(Some(e)) = load(&state, &key) else { break };
+                if pruned.dropped > 0 {
+                    let why = if pruned.stale { "missed runs older than 18 hours are not made up" } else { "this schedule's policy keeps no more of the runs missed while Mini was closed" };
+                    state.log(&Actor::App { app_id: e.app_id.clone() }, Some(&e.app_id), "schedule.missed", Some(&e.action), format!("Skipped {} waiting run{} of {}: {why}", pruned.dropped, if pruned.dropped > 1 { "s" } else { "" }, title_of(&e)), "ok", json!({ "schedule": e.id, "skipped": pruned.dropped, "stale": pruned.stale, "reason": why }), None, Some(&e.context));
+                }
                 let Some(&due) = e.queued.first() else { break };
                 // Off, or its app turned off: what waits is kept for when it is on again (an app that is gone is dropped by `fire`).
                 if !e.enabled || app_off(&state, &e) {
@@ -1066,6 +1080,26 @@ fn record_due(e: &mut Entry, now: i64, paused: bool, running: bool) -> Recorded 
         out.dropped += over;
     }
     e.queued = queued;
+    out
+}
+
+/// Before a durable entry's next queued window runs: windows older than [`MAX_CATCH_UP_AGE_MS`] are dropped (a pause that
+/// lasted a day, an app turned off for longer), and of the windows that came due before this host started (`started`) and are
+/// late by more than [`MISSED_AFTER_MS`], left from before a quit or a crash, only what the entry's policy keeps of missed
+/// windows stays (none for `skip`, the newest for `once`, the newest `missedCap` for `each`). Windows queued while this host
+/// runs (on time, behind a run going on) are kept. Safe to repeat.
+fn prune_queued(e: &mut Entry, now: i64, started: i64) -> Recorded {
+    let mut out = Recorded::default();
+    let before = e.queued.len();
+    e.queued.retain(|w| now - *w <= MAX_CATCH_UP_AGE_MS);
+    out.stale = e.queued.len() < before;
+    let left_over: Vec<i64> = e.queued.iter().copied().filter(|w| *w < started && now - *w > MISSED_AFTER_MS).collect();
+    let keep = e.missed_keep();
+    if left_over.len() > keep {
+        let drop: HashSet<i64> = left_over[..left_over.len() - keep].iter().copied().collect();
+        e.queued.retain(|w| !drop.contains(w));
+    }
+    out.dropped = before - e.queued.len();
     out
 }
 
@@ -1257,6 +1291,34 @@ mod tests {
         assert!(r.stale);
         assert!(old.queued.iter().all(|w| *w >= MON + 22 * 60 * MINUTE), "{:?}", old.queued);
         assert_eq!(old.queued.len(), 18);
+    }
+
+    #[test]
+    fn a_waiting_window_older_than_18_hours_or_left_over_beyond_the_policy_is_dropped_before_it_runs() {
+        const H: i64 = 60 * MINUTE;
+        let started = MON + 30 * H;
+        // left from before this host started: one 20 hours old, two late by an hour and 40 minutes
+        for (policy, cap, want) in [(Missed::Skip, None, vec![]), (Missed::Once, None, vec![started - 40 * MINUTE]), (Missed::Each, Some(5), vec![started - H, started - 40 * MINUTE])] {
+            let mut e = durable(policy, cap, started + H);
+            e.queued = vec![started - 20 * H, started - H, started - 40 * MINUTE];
+            let r = prune_queued(&mut e, started + 1_000, started);
+            assert_eq!(e.queued, want, "{policy:?}");
+            assert!(r.stale);
+            assert_eq!(r.dropped, 3 - want.len());
+            // a second look drops nothing more
+            assert_eq!(prune_queued(&mut e, started + 2_000, started).dropped, 0);
+        }
+        // queued while this host runs: kept whatever the policy (a window waiting behind a run), until it is 18 hours old
+        let mut e = durable(Missed::Skip, None, started + H);
+        e.queued = vec![started + 10 * MINUTE];
+        assert_eq!(prune_queued(&mut e, started + 30 * MINUTE, started).dropped, 0);
+        assert_eq!(e.queued, vec![started + 10 * MINUTE]);
+        let r = prune_queued(&mut e, started + 10 * MINUTE + MAX_CATCH_UP_AGE_MS + 1, started);
+        assert!(r.stale && e.queued.is_empty());
+        // a window late by less than two minutes (Mini restarted at once) is redelivered, even under skip
+        let mut e = durable(Missed::Skip, None, started + H);
+        e.queued = vec![started - MINUTE];
+        assert_eq!(prune_queued(&mut e, started + 1_000, started).dropped, 0);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
