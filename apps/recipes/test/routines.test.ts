@@ -288,6 +288,19 @@ describe("heartbeat runs", () => {
     expect(sent.prompt.trimEnd().endsWith("</event_context>")).toBe(true);
   });
 
+  it("names no window for a firing anyone but the person makes, so it never takes the host's window from it", async () => {
+    const { ctx, routine, invoked } = await hb(() => ({ text: "ok", status: "done" }));
+    const other = { kind: "app", appId: "dev.acme.other" } as any;
+    // another app fires it (not as a Run now), or says it is a deferred retry: its own firing, with no window
+    await worker["recipes.routine.fire.v1"]({ routineId: routine.id }, { ...ctx, actor: other });
+    expect(invoked.at(-1)!.input.heartbeat).toEqual({ routineId: routine.id, by: "app:dev.acme.other" });
+    await worker["recipes.routine.fire.v1"]({ routineId: routine.id, deferred: true }, { ...ctx, actor: other });
+    expect(invoked.at(-1)!.input.heartbeat).toEqual({ routineId: routine.id, by: "app:dev.acme.other" });
+    // the host's own firing names its window
+    await worker["recipes.routine.fire.v1"]({ routineId: routine.id }, ctx);
+    expect(invoked.at(-1)!.input.heartbeat).toMatchObject({ routineId: routine.id, scheduledFor: expect.any(Number), by: "you" });
+  });
+
   it("a run that stopped early is partial", async () => {
     const { ctx, routine } = await hb(() => ({ text: "Got partway.", status: "stopped" }));
     expect((await worker["recipes.routine.fire.v1"]({ routineId: routine.id }, ctx)).status).toBe("partial");

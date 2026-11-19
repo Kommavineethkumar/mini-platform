@@ -370,7 +370,9 @@ async function fireRoutine(ctx: WorkerCtx, id: string, manualAsked: boolean, eve
     return skip("This routine no longer exists.");
   }
   const runNowBy = !manualAsked && !deferredRetry ? await takeManualFlag(ctx, id) : undefined;
-  const manual = manualAsked || runNowBy !== undefined;
+  // only the host's schedule makes a scheduled firing: anyone else's is like a Run now, with no window (a window it named
+  // would be claimed in the Agent before the host's real firing of it)
+  const manual = manualAsked || runNowBy !== undefined || firedBy !== "you";
   const firer = lessTrusted(firedBy, runNowBy ?? "you");
   const by = lessTrusted(routine.createdBy ?? "you", firer);
   if (!routine.enabled && !(manual && firer === "you")) {
@@ -773,7 +775,7 @@ export default defineWorker<RecipesActions>({
     // the window comes only from the host's schedule (it fires as Recipes): a firing delivered again is the same one
     const host = ctx.actor.kind === "app" && ctx.actor.appId === RECIPES_ID;
     const window = host && typeof input?.scheduledFor === "number" && Number.isFinite(input.scheduledFor) ? Math.floor(input.scheduledFor) : undefined;
-    return fireRoutine(ctx, String(input?.routineId ?? ""), input?.manual === true, undefined, input?.deferred === true, window, callerOf(ctx));
+    return fireRoutine(ctx, String(input?.routineId ?? ""), input?.manual === true, undefined, host && input?.deferred === true, window, callerOf(ctx));
   },
 
   async "recipes.routines.list.v1"(_input, ctx) {
