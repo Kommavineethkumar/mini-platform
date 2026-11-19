@@ -133,15 +133,19 @@ export async function declinedRuns(kv: KvStore, botId: string): Promise<Declined
 /** The last window of one of a bot's schedules this device started (unix ms): the host delivers a trigger's windows in order. */
 export const scheduleMarkKey = (botId: string, triggerId: string) => `bot-sched-mark:${botId}:${triggerId}`.slice(0, 400);
 
+/** How far ahead of this device's clock a window may be and still be a real one (the host fires a window up to a second early). */
+export const MARK_AHEAD_MS = 5_000;
+
 /**
  * Claim a schedule's window before its run starts: false when this window (or a later one) was claimed already, so a window
  * the host delivers again (it ran, and the host stopped before writing that down) does not run twice. One small value per
- * trigger, whatever the schedule's rate (a bot's idempotency keys are for callers, and bounded).
+ * trigger, whatever the schedule's rate (a bot's idempotency keys are for callers, and bounded). A mark later than `now` is
+ * no window that came due: it was claimed while the clock ran ahead, and once the clock is put right it stops nothing.
  */
-export async function claimScheduledWindow(kv: KvStore, botId: string, triggerId: string, at: number): Promise<boolean> {
+export async function claimScheduledWindow(kv: KvStore, botId: string, triggerId: string, at: number, now = Date.now()): Promise<boolean> {
   let claimed = false;
   await updateKvAtomic<number>(kv, scheduleMarkKey(botId, triggerId), (cur) => {
-    if (typeof cur === "number" && cur >= Math.floor(at)) return undefined;
+    if (typeof cur === "number" && cur >= Math.floor(at) && cur <= now + MARK_AHEAD_MS) return undefined;
     claimed = true;
     return Math.floor(at);
   });

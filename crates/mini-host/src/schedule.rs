@@ -679,11 +679,7 @@ fn handle_inner(state: &HostState, me: Option<&S>, actor: &Actor, app_id: &str, 
                 return Err(MiniError::invalid(format!("An app can keep at most {MAX_PER_APP} schedules per workspace.")));
             }
             let now = now_ms();
-            // The same times as before: the entry keeps its next run (and a durable one what it has queued), so setting it again
-            // never pushes a run out or drops one. A plain entry whose time already passed starts afresh, as it always has.
-            let same_times = existing.as_ref().filter(|x| x.enabled && enabled && x.spec == spec && x.tz_offset_minutes == tz);
-            let kept_next = same_times.and_then(|x| x.next_at).filter(|n| *n > now || missed.is_some());
-            let next_at = if enabled { kept_next.or_else(|| next_after(&spec, tz, now)) } else { None };
+            let next_at = if enabled { kept_next(existing.as_ref(), &spec, tz, missed.is_some(), now).or_else(|| next_after(&spec, tz, now)) } else { None };
             if enabled && next_at.is_none() {
                 return Err(MiniError::invalid("That schedule never runs."));
             }
@@ -740,6 +736,26 @@ fn handle_inner(state: &HostState, me: Option<&S>, actor: &Actor, app_id: &str, 
         }
         other => Err(MiniError::not_found(format!("schedule has no operation {other}."))),
     }
+}
+
+/// The next run an entry set again (and on) with the same times keeps: its own (and a durable one what it has queued), so
+/// setting it again never pushes a run out or drops one. A plain entry whose time already passed starts afresh, as it always
+/// has, and so does one due later than its first time after now (a clock that jumped ahead and was put right).
+fn kept_next(existing: Option<&Entry>, spec: &Spec, tz: i32, durable: bool, now: i64) -> Option<i64> {
+    let same_times = existing.filter(|x| x.enabled && x.spec == *spec && x.tz_offset_minutes == tz);
+    let first = next_after(spec, tz, now + 1_000);
+    same_times.and_then(|x| x.next_at).filter(|n| (*n > now || durable) && first.is_some_and(|f| *n <= f))
+}
+
+/// An entry due later than its first time after `now` (its next run, one second ahead as the tick looks) was moved on by a
+/// clock that has since gone back: it is due at its first time after `now` again. False when it was on its own time.
+fn realign(e: &mut Entry, now: i64) -> bool {
+    let (true, Some(n)) = (e.enabled, e.next_at) else { return false };
+    if next_after(&e.spec, e.tz_offset_minutes, now + 1_000).is_some_and(|f| n <= f) {
+        return false;
+    }
+    e.next_at = next_after(&e.spec, e.tz_offset_minutes, now);
+    true
 }
 
 /// The HTTP path (`POST /api/v1/cap/schedule/{op}` with an app token). Only the app itself may
@@ -832,16 +848,47 @@ impl Scheduler {
             // Catch up on windows missed while Mini was closed (a morning check-in the Mac slept through) as soon as it opens,
             // instead of waiting for the next minute boundary. `reindex` keeps each entry's stored `nextAt`, so they are still seen.
             tokio::task::yield_now().await;
-            me.tick(now_ms());
+            // A clock put right while Mini was closed, or while it ran (the wall clock seen going back): an entry moved on by
+            // the clock that was ahead is due at its first time after now again, not when that clock would have reached it.
+            let mut seen = now_ms();
+            me.realign_all(seen);
+            me.tick(seen);
             let events = me.state.events.subscribe();
             // Wake just after each minute boundary (never more than once a minute), and when a pause ends (Resume): what
             // durable schedules kept for it runs then, not at the next minute.
             let resumed = me.clone();
             ticker(MINUTE, 200, events, stop, move |ev| pause_changed(ev) && !crate::background::paused(&resumed.state), || {
-                me.tick(now_ms());
+                let now = now_ms();
+                if now < seen - MISSED_AFTER_MS {
+                    me.realign_all(now);
+                }
+                seen = now;
+                me.tick(now);
             })
             .await;
         });
+    }
+
+    /// [`realign`] every entry at `now`, each in its own atomic write (one a tick or a `set` changed meanwhile is left as it is).
+    fn realign_all(&self, now: i64) {
+        let run = || -> MiniResult<usize> {
+            let mut moved = 0;
+            for k in all_keys(&self.state, "e")? {
+                if update(&self.state, &k, |cur| realign(cur, now))? == Some(true) {
+                    moved += 1;
+                    if let Some(e) = load(&self.state, &k)? {
+                        self.state.log(&Actor::App { app_id: e.app_id.clone() }, Some(&e.app_id), "schedule.realigned", Some(&e.action), format!("Moved the next run of {} back to its time: the clock was put right", title_of(&e)), "ok", json!({ "schedule": e.id, "nextAt": e.next_at }), None, Some(&e.context));
+                    }
+                }
+            }
+            if moved > 0 {
+                reindex(&self.state)?;
+            }
+            Ok(moved)
+        };
+        if let Err(e) = run() {
+            tracing::warn!(error = %e, "scheduler: could not check schedules against the clock");
+        }
     }
 
     /// Fire everything due at `now`. Returns the spawned runs (tests await them).
@@ -1291,6 +1338,29 @@ mod tests {
         assert!(r.stale);
         assert!(old.queued.iter().all(|w| *w >= MON + 22 * 60 * MINUTE), "{:?}", old.queued);
         assert_eq!(old.queued.len(), 18);
+    }
+
+    #[test]
+    fn a_clock_that_jumped_forward_and_back_does_not_leave_an_entry_waiting_for_the_far_future() {
+        const H: i64 = 60 * MINUTE;
+        const YEAR: i64 = 365 * 24 * H;
+        // an hourly entry; the clock jumps a year ahead and the host looks there, so the entry moves on to a time a year out
+        let mut e = durable(Missed::Once, None, MON + H);
+        record_due(&mut e, MON + YEAR + 30 * MINUTE, false, false);
+        assert!(e.next_at.unwrap() > MON + YEAR);
+        // the clock is put right: set again with the same times, it is due at its first time after now, not a year out
+        let back = MON + 10 * MINUTE;
+        assert_eq!(kept_next(Some(&e), &e.spec, 0, true, back), None);
+        // the host's own look (at start-up, or when it sees the clock go back) moves it back as well, once
+        assert!(realign(&mut e, back));
+        assert_eq!(e.next_at, next_after(&e.spec, 0, back));
+        assert!(!realign(&mut e, back + 1_000));
+        // an entry on its own time is left alone, also in the last second of a minute (the tick looks a second ahead)
+        let mut on_time = durable(Missed::Once, None, MON + H);
+        record_due(&mut on_time, MON + H - 500, false, false);
+        assert_eq!(on_time.next_at, Some(MON + 2 * H));
+        assert_eq!(kept_next(Some(&on_time), &on_time.spec, 0, true, MON + H - 500), Some(MON + 2 * H));
+        assert!(!realign(&mut on_time, MON + H - 500));
     }
 
     #[test]

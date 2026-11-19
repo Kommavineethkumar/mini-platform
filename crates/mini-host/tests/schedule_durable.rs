@@ -354,6 +354,35 @@ async fn missed_windows_are_made_up_as_each_schedule_says_after_a_restart() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn after_the_clock_jumped_forward_and_back_a_durable_schedule_is_due_at_its_next_real_time() {
+    let mut t = T::new().await;
+    let e = t.bot_schedule("bt.clock", "t-clock", json!({ "missed": "once" })).await;
+    const YEAR: i64 = 365 * 24 * HOUR;
+    // the clock jumps a year ahead and the host looks there: it makes up the newest window, and the entry moves on a year out
+    t.host().run_schedules(now_ms() + YEAR).await;
+    until("the window the forward clock made up", 10, || t.of("fired", "t-clock").len() == 1).await;
+    assert!(t.entry("bt.clock").await["nextAt"].as_i64().unwrap() > now_ms() + YEAR - HOUR);
+    // the clock is put right: the Agent sets its schedules again, unchanged, and the entry is due within the hour again
+    let again = t.bot_schedule("bt.clock", "t-clock", json!({ "missed": "once" })).await;
+    let next = again["nextAt"].as_i64().unwrap();
+    assert!(next > now_ms() && next <= now_ms() + HOUR + MINUTE, "{again}");
+    // the same jump, and a restart (the clock was put right while Mini was closed): the host moves it back when it starts
+    t.host().run_schedules(now_ms() + YEAR).await;
+    assert!(t.entry("bt.clock").await["nextAt"].as_i64().unwrap() > now_ms() + YEAR - HOUR);
+    t.stop().await;
+    t.restart().await;
+    let mut next = i64::MAX;
+    until("the entry to be due at its next real time", 10, || {
+        let key = format!("e\u{1f}{AGENT}\u{1f}{}\u{1f}bt.clock", e["workspace"].as_str().unwrap());
+        next = t.env().kv_get("core:schedule", &key).unwrap().unwrap()["nextAt"].as_i64().unwrap_or(i64::MAX);
+        next <= now_ms() + HOUR + MINUTE
+    })
+    .await;
+    assert!(next > now_ms() - MINUTE);
+    t.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_window_left_waiting_across_a_restart_runs_only_if_its_policy_keeps_it_and_it_is_not_stale() {
     let mut t = T::new().await;
     let stale = t.bot_schedule("bt.stale", "t-stale", json!({ "missed": "each", "missedCap": 5 })).await;
@@ -469,9 +498,18 @@ async fn a_window_due_while_the_agent_is_turned_off_waits_for_it_and_runs_once_i
 async fn setting_a_durable_schedule_again_unchanged_keeps_its_next_run_and_what_waits() {
     let mut t = T::new().await;
     let e = t.bot_schedule("bt.same", "t-same", json!({ "missed": "each", "missedCap": 3 })).await;
-    let next = e["nextAt"].as_i64().unwrap();
     t.host().background().pause(60).await;
-    assert_eq!(t.host().run_schedules(next + 500).await, 0);
+    // a window due a minute ago (as the host keeps it), looked at now, while background work is paused: it waits
+    // (a look at a time ahead of the clock, then a set at the clock's time, would be a clock that was put right)
+    let next = (now_ms() / MINUTE) * MINUTE - MINUTE;
+    let mut stored = e.clone();
+    stored["nextAt"] = json!(next);
+    for k in ["describe", "workspace"] {
+        stored.as_object_mut().unwrap().remove(k);
+    }
+    t.env().kv_set("core:schedule", &format!("e\u{1f}{AGENT}\u{1f}{}\u{1f}bt.same", e["workspace"].as_str().unwrap()), &stored).unwrap();
+    t.env().kv_set("core:schedule", "~next", &json!({ "at": next, "queued": false })).unwrap();
+    assert_eq!(t.host().run_schedules(now_ms()).await, 0);
     let again = t.bot_schedule("bt.same", "t-same", json!({ "missed": "each", "missedCap": 3 })).await;
     assert_eq!((again["nextAt"].as_i64(), again["queued"].clone()), (Some(next + HOUR), json!([next])), "{again}");
     // changing when it runs starts afresh, keeping what waits

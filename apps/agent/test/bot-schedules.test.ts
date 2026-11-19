@@ -60,6 +60,9 @@ function fakeCtx(respond: (args: any, n: number) => unknown = () => say("ok")) {
   return { ctx, kv, host, calls, models, writes, store: createWorkerPlatform(ctx as never).store };
 }
 
+/** A window on the hour, `n` hours ago (a window the host delivers has come due: it is never ahead of the clock). */
+const hoursAgo = (n: number) => Math.floor(Date.now() / 3_600_000) * 3_600_000 - n * 3_600_000;
+
 const sched = (id: string, hint: string, extra: Record<string, unknown> = {}) => ({ id, kind: "schedule", label: id, enabled: true, scheduleHint: hint, ...extra });
 
 async function makeBot(ctx: Record<string, any>, patch: Record<string, unknown> = {}): Promise<string> {
@@ -156,7 +159,7 @@ describe("one gate for every fire", () => {
   it("runs each window the host fires once, however often the host delivers it", async () => {
     const f = fakeCtx();
     const id = await makeBot(f.ctx, { triggers: [sched("t", "every 1 hour")] });
-    const at = Date.UTC(2026, 10, 19, 8);
+    const at = hoursAgo(3);
     expect(await fire(f.ctx, id, { triggerId: "t", scheduledFor: at })).toMatchObject({ fired: true });
     expect(await fire(f.ctx, id, { triggerId: "t", scheduledFor: at })).toMatchObject({ fired: false, duplicate: true });
     expect(await fire(f.ctx, id, { triggerId: "t", scheduledFor: at + 3_600_000 })).toMatchObject({ fired: true });
@@ -165,11 +168,24 @@ describe("one gate for every fire", () => {
     expect(await fire(f.ctx, id, { triggerId: "t" }, { kind: "user" })).toMatchObject({ fired: true });
   });
 
+  it("runs the real windows again after a clock that ran ahead was put right (a mark later than now is no window)", async () => {
+    const f = fakeCtx();
+    const id = await makeBot(f.ctx, { triggers: [sched("t", "every 1 hour")] });
+    // the clock was a year ahead: the host delivered the window it made up there
+    const ahead = Date.now() + 365 * 24 * 3_600_000;
+    expect(await fire(f.ctx, id, { triggerId: "t", scheduledFor: ahead })).toMatchObject({ fired: true });
+    // put right: the next real window runs, once
+    const real = Math.floor(Date.now() / 60_000) * 60_000;
+    expect(await fire(f.ctx, id, { triggerId: "t", scheduledFor: real })).toMatchObject({ fired: true });
+    expect(await fire(f.ctx, id, { triggerId: "t", scheduledFor: real })).toMatchObject({ fired: false, duplicate: true });
+    expect(f.models()).toHaveLength(2);
+  });
+
   it("queues a schedule whose rule asks first once per window; Start runs it once and applies the results rule", async () => {
     const f = fakeCtx(() => say("Checked."));
     const id = await makeBot(f.ctx, { triggers: [sched("t", "every 1 hour")] });
     await setRules(f.ctx, id, { rows: { schedule: { start: "ask", results: "post" } } });
-    const at = Date.UTC(2026, 10, 19, 8);
+    const at = hoursAgo(3);
     for (let i = 0; i < 3; i++) expect(await fire(f.ctx, id, { triggerId: "t", scheduledFor: at })).toMatchObject({ fired: false, reason: "queued", queued: true });
     const queued = (await work(f.ctx, { op: "queued" })).runs;
     expect(queued.map((r: any) => [r.id, r.source, r.results])).toEqual([[`t@${at}`, "schedule", "free"]]);
@@ -185,7 +201,7 @@ describe("one gate for every fire", () => {
     const f = fakeCtx();
     const id = await makeBot(f.ctx, { triggers: [sched("t", "every 1 hour")] });
     await setRules(f.ctx, id, { rows: { schedule: { start: "never", results: "post" } } });
-    const at = Date.UTC(2026, 10, 19, 8);
+    const at = hoursAgo(3);
     expect(await fire(f.ctx, id, { triggerId: "t", scheduledFor: at })).toMatchObject({ fired: false, reason: "not_accepted" });
     expect(await fire(f.ctx, id, { triggerId: "t", scheduledFor: at })).toMatchObject({ reason: "not_accepted" });
     expect((await declinedRuns(f.store, id)).map((d) => [d.id, d.source])).toEqual([[`t@${at}`, "schedule"]]);
