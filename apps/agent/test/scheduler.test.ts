@@ -92,4 +92,30 @@ describe("controller scheduler lifecycle", () => {
     } as never;
     expect(await startControllerScheduler(host)).toBeUndefined();
   });
+
+  it("makes a bot's /schedule rows from before its triggers, registers them with the host, and never fires them itself", async () => {
+    vi.useRealTimers();
+    const { startControllerScheduler } = await import("../src/ui/controllerSchedules");
+    let bot: any = { id: "bot_1", title: "B", bot: true, createdAt: 1, updatedAt: 1, items: [], history: [] };
+    const rows = [{ id: "schedule_x", chatId: "bot_1", bot: true, enabled: true, expression: "every 1m", prompt: "Look.", nextRunAt: Date.now() - 1000 }];
+    const invoked: any[] = [];
+    const run = vi.fn();
+    const host = {
+      disposed: false,
+      state: { convs: [{ id: "bot_1", bot: true }], sessions: {} },
+      store: {
+        listSchedules: async () => rows, saveSchedule: async () => true, deleteSchedule: async () => {},
+        getConversation: async () => bot,
+        modifyConversation: async (_id: string, fn: (c: any) => void) => { const c = JSON.parse(JSON.stringify(bot)); fn(c); bot = c; return c; },
+      },
+      mini: { invoke: async (action: string, input: any) => { invoked.push({ action, input }); return { status: "ok", output: { schedules: [] } }; } },
+      platform: {}, note: run, runOptions: () => ({}), reload: async () => {}, refreshSchedules: async () => {},
+    } as never;
+    const scheduler = await startControllerScheduler(host);
+    await new Promise((r) => setTimeout(r, 20));
+    scheduler?.stop();
+    expect(bot.botTriggers).toEqual([expect.objectContaining({ id: "schedule_x", kind: "schedule", scheduleHint: "every 1 minute", prompt: "Look." })]);
+    expect(invoked).toEqual([{ action: "agent.bot.work.v1", input: expect.objectContaining({ op: "schedules" }) }]);
+    expect(run).not.toHaveBeenCalled();
+  });
 });

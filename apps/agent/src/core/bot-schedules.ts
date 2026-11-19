@@ -5,7 +5,7 @@
 // `syncBotSchedules` reconciles every bot's schedule triggers with the host's entries, and is safe to run any number of times
 // (an unchanged entry is not written, one whose bot or trigger is gone is removed). Nothing of it reaches the portal.
 import { hostScheduleOf } from "./bot-engine";
-import type { BotTrigger, Conversation } from "./types";
+import type { BotTrigger, ChatSchedule, Conversation } from "./types";
 
 export const TRIGGER_ACTION = "agent.bot.trigger.v1";
 /** Every host entry of a bot schedule has an id with this prefix (the Agent's other schedules, if any, are left alone). */
@@ -42,6 +42,17 @@ export function zoneOffsetMinutes(timeZone: string, at = Date.now(), fallback = 
   } catch {
     return fallback;
   }
+}
+
+/**
+ * A `/schedule` typed in a bot's chat (`every 30m`, `every 2h`, `every 1d`, or five cron fields) as one of the bot's schedule
+ * triggers, under the same id, so the host fires it like any other (an interval as minutes, which the host keeps exactly).
+ */
+export function scheduleTriggerOf(s: Pick<ChatSchedule, "id" | "expression" | "prompt" | "enabled" | "timeZone">): BotTrigger {
+  const every = /^every\s+(\d+)\s*([mhd])$/i.exec(s.expression.trim());
+  const minutes = every ? Number(every[1]) * ({ m: 1, h: 60, d: 1440 }[every[2]!.toLowerCase() as "m" | "h" | "d"]) : undefined;
+  const hint = minutes !== undefined ? `every ${minutes} minute${minutes === 1 ? "" : "s"}` : s.expression.trim();
+  return { id: s.id, kind: "schedule", label: `/schedule ${s.expression.trim()}`.slice(0, 120), enabled: s.enabled, scheduleHint: hint, prompt: s.prompt, ...(s.timeZone ? { timeZone: s.timeZone } : {}) };
 }
 
 /** What the host does with firings missed while Mini was closed or background work was paused (default: the newest, once). */
@@ -132,7 +143,7 @@ export function sameSchedule(have: HostEntry, want: HostScheduleArgs): boolean {
 
 export type ScheduleCap = (op: "list" | "set" | "remove", args: Record<string, unknown>) => Promise<unknown>;
 
-export interface SyncResult { set: string[]; removed: string[]; kept: number; entries: HostEntry[] }
+export interface SyncResult { set: string[]; removed: string[]; kept: number; entries: HostEntry[]; failed: { id: string; error: string }[] }
 
 /**
  * Make the host's bot schedules match the bots' triggers: set what is new or changed, remove what no bot asks for any more,
@@ -143,22 +154,30 @@ export async function syncBotSchedules(cap: ScheduleCap, bots: readonly Conversa
   const listed = (await cap("list", {})) as { schedules?: HostEntry[] } | undefined;
   const have = new Map((listed?.schedules ?? []).filter((e) => typeof e?.id === "string" && e.id.startsWith(BOT_SCHEDULE_PREFIX)).map((e) => [e.id, e]));
   const want = desiredSchedules(bots, deviceOffset, now);
-  const out: SyncResult = { set: [], removed: [], kept: 0, entries: [] };
+  const out: SyncResult = { set: [], removed: [], kept: 0, entries: [], failed: [] };
+  const fail = (id: string, e: unknown) => out.failed.push({ id, error: (e instanceof Error ? e.message : String(e)).slice(0, 300) });
+  // what no bot asks for goes first, so it makes room (the host keeps at most 50 per app and workspace)
+  const wanted = new Set(want.map((w) => w.id));
+  for (const id of [...have.keys()].filter((id) => !wanted.has(id))) {
+    try {
+      await cap("remove", { id });
+      out.removed.push(id);
+    } catch (e) { fail(id, e); }
+    have.delete(id);
+  }
+  // one the host refuses (too many, a schedule it cannot keep) does not stop the others
   for (const w of want) {
     const cur = have.get(w.id);
-    have.delete(w.id);
     if (cur && sameSchedule(cur, w)) {
       out.kept++;
       out.entries.push(cur);
       continue;
     }
-    const r = (await cap("set", { ...w })) as { schedule?: HostEntry } | undefined;
-    out.set.push(w.id);
-    if (r?.schedule) out.entries.push(r.schedule);
-  }
-  for (const id of have.keys()) {
-    await cap("remove", { id });
-    out.removed.push(id);
+    try {
+      const r = (await cap("set", { ...w })) as { schedule?: HostEntry } | undefined;
+      out.set.push(w.id);
+      if (r?.schedule) out.entries.push(r.schedule);
+    } catch (e) { fail(w.id, e); }
   }
   return out;
 }

@@ -3,7 +3,7 @@
 // and agent.ask.v1 runs all go through the work gate; what waits is queued on this device and the owner's Start applies the
 // results rule; a personal board's run stops when its driver lost the claim. A fake host keeps the `schedule` capability.
 import { describe, expect, it } from "vitest";
-import { botScheduleId, desiredSchedules, sameSchedule, syncBotSchedules, type HostEntry } from "../src/core/bot-schedules";
+import { botScheduleId, desiredSchedules, sameSchedule, scheduleTriggerOf, syncBotSchedules, type HostEntry } from "../src/core/bot-schedules";
 import { hostScheduleOf } from "../src/core/bot-engine";
 import { declinedRuns, scheduledRuns } from "../src/core/schedule-queue";
 import { createWorkerPlatform } from "../src/platform/worker";
@@ -120,6 +120,30 @@ describe("bot schedules are host schedules the Agent registers", () => {
     expect(sameSchedule({ ...have, enabled: false }, want!)).toBe(false);
   });
 
+  it("makes a /schedule typed in a bot's chat one of its schedule triggers, under the same id and times", () => {
+    const every = scheduleTriggerOf({ id: "schedule_1", expression: "every 30m", prompt: "Check.", enabled: true });
+    expect(every).toMatchObject({ id: "schedule_1", kind: "schedule", scheduleHint: "every 30 minutes", prompt: "Check.", enabled: true });
+    expect(hostScheduleOf(scheduleTriggerOf({ id: "s", expression: "every 2h", prompt: "", enabled: true }).scheduleHint)).toEqual({ every: 120 });
+    expect(hostScheduleOf(scheduleTriggerOf({ id: "s", expression: "every 1d", prompt: "", enabled: true }).scheduleHint)).toEqual({ every: 1440 });
+    expect(scheduleTriggerOf({ id: "s", expression: "0 8 * * 1-5", prompt: "", enabled: false })).toMatchObject({ scheduleHint: "0 8 * * 1-5", enabled: false });
+    const bot = { id: "b", title: "B", bot: true, createdAt: 1, updatedAt: 1, items: [], history: [], botTriggers: [every] } as Conversation;
+    expect(desiredSchedules([bot], 0)).toMatchObject([{ id: botScheduleId("b", "schedule_1"), input: { conversationId: "b", triggerId: "schedule_1" }, cron: "0,30 * * * *" }]);
+  });
+
+  it("removes first and carries on past an entry the host refuses, saying which", async () => {
+    const calls: string[] = [];
+    const bot = { id: "b", title: "B", bot: true, createdAt: 1, updatedAt: 1, items: [], history: [], botTriggers: [sched("t1", "every 90 minutes"), sched("t2", "every 2 hours")] as never } as Conversation;
+    const cap = async (op: string, args: any) => {
+      calls.push(`${op}:${args.id ?? ""}`);
+      if (op === "list") return { schedules: [{ id: "bt.gone" }] };
+      if (op === "set" && args.id === botScheduleId("b", "t1")) throw new Error("An app can keep at most 50 schedules per workspace.");
+      return { schedule: { id: args.id } };
+    };
+    const r = await syncBotSchedules(cap as never, [bot], 0);
+    expect(calls).toEqual(["list:", "remove:bt.gone", `set:${botScheduleId("b", "t1")}`, `set:${botScheduleId("b", "t2")}`]);
+    expect(r).toMatchObject({ removed: ["bt.gone"], set: [botScheduleId("b", "t2")], failed: [{ id: botScheduleId("b", "t1"), error: expect.stringContaining("at most 50") }] });
+  });
+
   it("a bot that is gone takes its host schedule with it when the host fires it", async () => {
     const f = fakeCtx();
     f.host.set(botScheduleId("bot_gone", "t"), { id: botScheduleId("bot_gone", "t") });
@@ -207,8 +231,9 @@ describe("one gate for every fire", () => {
     expect(await ask({ heartbeat: { routineId: "x", scheduledFor: 3000, by: "you" } }, { kind: "app", appId: "dev.acme.other" })).toMatchObject({ status: "queued" });
     expect((await scheduledRuns(f.store, id)).map((r) => r.id).sort()).toEqual(["hb:r2@2000", expect.stringMatching(/^ask:/)].sort());
     expect(f.models()).toHaveLength(1);
-    // the person asks directly: no gate
+    // the person asks directly, or through Voice (their own words to the bot they picked): no gate
     expect(await ask({}, { kind: "user" })).toMatchObject({ text: "Heartbeat done." });
+    expect(await ask({}, { kind: "app", appId: "dev.mini.voice" })).toMatchObject({ text: "Heartbeat done." });
     // Start runs the waiting heartbeat once, its words quoted and its answer kept (the app row holds results)
     const started = await work(f.ctx, { op: "queue_start", id: "hb:r2@2000" });
     expect(started).toMatchObject({ started: true, resultsHeld: true });

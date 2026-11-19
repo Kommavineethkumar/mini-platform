@@ -398,6 +398,36 @@ async fn a_window_due_while_background_work_is_paused_waits_and_runs_once_on_res
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_window_due_while_the_agent_is_turned_off_waits_for_it_and_runs_once_it_is_back() {
+    let mut t = T::new().await;
+    let from = t.seen.lock().unwrap().len();
+    let e = t.bot_schedule("bt.off", "t-off", json!({ "missed": "once" })).await;
+    let next = e["nextAt"].as_i64().unwrap();
+    let (st, r) = http("POST", format!("{}/api/v1/apps/{AGENT}/disable", t.host().url()), t.shell.clone(), Some(json!({}))).await;
+    assert_eq!(st, 200, "{r}");
+    // the window comes while the Agent is off: it is written down and kept, not run and not lost
+    t.host().run_schedules(next + 500).await;
+    settle().await;
+    assert!(list(&t.env(), "fired").is_empty(), "nothing ran while the Agent was off");
+    let (_, l) = http("GET", format!("{}/api/v1/activity?limit=200", t.host().url()), t.shell.clone(), None).await;
+    let rows = l.as_array().cloned().or_else(|| l["items"].as_array().cloned()).unwrap_or_default();
+    assert!(!rows.iter().any(|a| a["kind"] == "schedule.run" && a["detail"]["schedule"] == "bt.off"), "no failed run was recorded");
+    let key = format!("e\u{1f}{AGENT}\u{1f}{}\u{1f}bt.off", e["workspace"].as_str().unwrap());
+    let stored = t.env().kv_get("core:schedule", &key).unwrap().unwrap();
+    assert_eq!(stored["queued"], json!([next]), "{stored}");
+    // turned on again: the next look runs it, once
+    let (st, r) = http("POST", format!("{}/api/v1/apps/{AGENT}/enable", t.host().url()), t.shell.clone(), Some(json!({}))).await;
+    assert_eq!(st, 200, "{r}");
+    t.host().run_schedules(next + MINUTE).await;
+    until("the kept window to run once the Agent is back", 10, || t.of("runs", "t-off").len() == 1).await;
+    assert_eq!(t.host().run_schedules(next + 2 * MINUTE).await, 0);
+    settle().await;
+    assert_eq!(t.of("fired", "t-off").iter().map(|f| f["at"].clone()).collect::<Vec<_>>(), vec![json!(next)]);
+    assert_no_portal_work(&t.seen, from);
+    t.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn setting_a_durable_schedule_again_unchanged_keeps_its_next_run_and_what_waits() {
     let mut t = T::new().await;
     let e = t.bot_schedule("bt.same", "t-same", json!({ "missed": "each", "missedCap": 3 })).await;

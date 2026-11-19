@@ -114,6 +114,11 @@ interface AskInput {
 }
 
 const RECIPES_APP_ID = "dev.mini.recipes";
+/**
+ * Mini's own apps that only carry the person's words, as they said them, to a chat the person chose: Voice sends what the person
+ * said to the bot they picked. What they send is the owner speaking, so the gate passes it like the person's own message.
+ */
+const PERSON_RELAY_APPS: ReadonlySet<string> = new Set(["dev.mini.voice"]);
 
 /** `agent.ask.v1`'s answer. `queued`: it waits for the owner's Start (nothing ran); `resultsHeld`: it ran, its text stays with the owner. */
 interface AskOutput {
@@ -144,7 +149,7 @@ type AskGate = { run: AskInput; withhold: boolean } | { answer: { status: "queue
 async function askGate(input: AskInput, ctx: WorkerCtx): Promise<AskGate> {
   const conversationId = typeof input?.conversationId === "string" ? input.conversationId : "";
   const actor = ctx.actor as { kind?: string; appId?: string } | undefined;
-  if (!conversationId || input.dryRun === true || actor?.kind === "user" || actor?.kind === "system" || (actor?.kind === "app" && actor.appId === AGENT_APP_ID)) return { run: input, withhold: false };
+  if (!conversationId || input.dryRun === true || actor?.kind === "user" || actor?.kind === "system" || (actor?.kind === "app" && (actor.appId === AGENT_APP_ID || PERSON_RELAY_APPS.has(actor.appId ?? "")))) return { run: input, withhold: false };
   const kv = createWorkerPlatform(ctx).store;
   const conv = await new AgentStore(kv).getConversation(conversationId).catch(() => undefined);
   if (!conv?.bot) return { run: input, withhold: false };
@@ -1195,7 +1200,7 @@ async function syncSchedules(ctx: WorkerCtx, store: AgentStore, tzOffsetMinutes?
   const offset = typeof stored === "number" ? stored : -new Date().getTimezoneOffset();
   const cap: ScheduleCap = (op, args) => ctx.cap("schedule", op, args);
   const r = await syncBotSchedules(cap, await allBots(store), offset);
-  return { schedules: r.entries, set: r.set.length, removed: r.removed.length, kept: r.kept };
+  return { schedules: r.entries, set: r.set.length, removed: r.removed.length, kept: r.kept, ...(r.failed.length ? { failed: r.failed } : {}) };
 }
 
 /** The same after a bot's triggers changed in the worker: a host without the scheduler (or a refused grant) only says so. */

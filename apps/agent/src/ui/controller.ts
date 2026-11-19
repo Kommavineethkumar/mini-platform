@@ -1,5 +1,6 @@
 import { Scheduler, nextRun, parseScheduleCommand } from "../core/scheduler";
 import { registerBotSchedules, startControllerScheduler } from "./controllerSchedules";
+import { scheduleTriggerOf } from "../core/bot-schedules";
 import { scheduledRuns, type ScheduledRun } from "../core/schedule-queue";
 import { expandSlashTemplate } from "../core/skills";
 import { loadFileCommands } from "../core/file-commands";
@@ -23,7 +24,7 @@ import { readSettings } from "../core/settings";
 import { parseSlash, skillAttachment } from "../core/skills";
 import { AgentStore, K, convSummary, titleFrom } from "../core/store";
 import { parseGoalCommand } from "../core/templates";
-import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ContextAttachment, type Conversation, type InteractionMode, type Mode, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunOptions, type RunSummary, type Thinking, type TodoItem } from "../core/types";
+import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatSchedule, type ContextAttachment, type Conversation, type InteractionMode, type Mode, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunOptions, type RunSummary, type Thinking, type TodoItem } from "../core/types";
 import { asActions, asModels, modelKey, parseModelKey, windowFor } from "../platform/common";
 import { createUiPlatform } from "../platform/ui";
 import { createMailPort, type BotMailPort } from "../platform/mail";
@@ -2627,7 +2628,14 @@ export class Controller {
     }
     const chat = this.state.conv;
     if (!chat) throw new Error("Open a chat before creating a schedule.");
-    await this.store.saveSchedule({ id: partId("schedule"), chatId: chat.id, bot: !!chat.bot, expression: command.expression, prompt: command.prompt, enabled: true, nextRunAt: nextRun(command.expression, Date.now()) });
+    const schedule: ChatSchedule = { id: partId("schedule"), chatId: chat.id, bot: !!chat.bot, expression: command.expression, prompt: command.prompt, enabled: true, nextRunAt: nextRun(command.expression, Date.now()) };
+    await this.store.saveSchedule(schedule);
+    // in a bot's chat it is one of the bot's schedules: a host schedule, through its work gate, window open or not
+    if (chat.bot) {
+      await this.store.modifyConversation(chat.id, (c) => { c.botTriggers = [...(c.botTriggers ?? []), scheduleTriggerOf(schedule)]; });
+      const registered = await registerBotSchedules(this.mini);
+      if (!registered.ok && registered.error) this.note(`The schedule is saved but Mini's host did not take it: ${registered.error}`);
+    }
     await this.refreshSchedules();
     await this.scheduler?.tick();
     this.announce();

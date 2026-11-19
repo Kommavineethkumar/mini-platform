@@ -7,6 +7,7 @@ import { runTurn, errMessage } from "../core/loop";
 import { stricterMode } from "../core/launch";
 import { parseModelKey } from "../platform/common";
 import { scheduleArgsFromHint } from "./bot";
+import { scheduleTriggerOf } from "../core/bot-schedules";
 import type { AgentPlatform, RunOptions } from "../core/types";
 import type { AgentStore } from "../core/store";
 import type { UiState } from "./uiState";
@@ -32,8 +33,11 @@ export async function registerBotSchedules(mini: Pick<Mini, "invoke">): Promise<
   try {
     const r = await mini.invoke("agent.bot.work.v1", { op: "schedules", tzOffsetMinutes: -new Date().getTimezoneOffset() });
     if (r.status !== "ok") return { ok: false, schedules: [], error: r.status === "denied" ? r.error.message : "Registering the bots' schedules waits for your OK in Requests." };
-    const out = (r as { output?: { schedules?: unknown } }).output;
-    return { ok: true, schedules: Array.isArray(out?.schedules) ? (out.schedules as never[]) : [] };
+    const out = (r as { output?: { schedules?: unknown; failed?: { error?: string }[] } }).output;
+    const schedules = Array.isArray(out?.schedules) ? (out.schedules as never[]) : [];
+    // the others are registered; the host said why it did not take these
+    if (out?.failed?.length) return { ok: false, schedules, error: `${out.failed.length} of the bots' schedules were not taken: ${out.failed[0]?.error ?? ""}` };
+    return { ok: true, schedules };
   } catch (e) {
     return { ok: false, schedules: [], error: errMessage(e) };
   }
@@ -41,10 +45,18 @@ export async function registerBotSchedules(mini: Pick<Mini, "invoke">): Promise<
 
 export async function startControllerScheduler(h: ScheduleHost): Promise<Scheduler | undefined> {
   // Show legacy stored bot triggers as rows (they fire on the host now, registered just below).
-  const known = new Set((await h.store.listSchedules()).map(s => s.id));
+  const stored = await h.store.listSchedules();
+  const known = new Set(stored.map(s => s.id));
   let scheduled = false;
   for (const summary of h.state.convs.filter(c => c.bot)) {
-    const chat = await h.store.getConversation(summary.id);
+    let chat = await h.store.getConversation(summary.id);
+    // a `/schedule` typed in the bot's chat before its schedules were the host's: it becomes one of its triggers (same id)
+    const orphans = stored.filter(s => s.bot && s.chatId === summary.id && !chat?.botTriggers?.some(t => t.id === s.id));
+    if (chat?.bot && orphans.length) {
+      try {
+        chat = await h.store.modifyConversation(summary.id, c => { c.botTriggers = [...(c.botTriggers ?? []), ...orphans.filter(s => !c.botTriggers?.some(t => t.id === s.id)).map(scheduleTriggerOf)]; }) ?? chat;
+      } catch (e) { h.note(errMessage(e)); }
+    }
     for (const trigger of chat?.botTriggers ?? []) {
       scheduled ||= trigger.kind === "schedule";
       if (trigger.kind !== "schedule" || known.has(trigger.id)) continue;
