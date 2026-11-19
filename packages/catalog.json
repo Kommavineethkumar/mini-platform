@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.7.0",
-    "sha256": "c65a17b9ba283b7f80808316ca4b0ca2c23828d19534f0b0f11a696e16128252",
-    "size": 719471,
+    "sha256": "1b691f4b372bedb0bf37daef15b673c0476b6a234500a03d15740beb8cddee9b",
+    "size": 725840,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -8488,8 +8488,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.1.0",
-    "sha256": "da0d97465c2d0ca0d14aafcc2282b94db1807a58a54ce8f08afcd34442195744",
-    "size": 273084,
+    "sha256": "ef2fa5e013c863ffcce1b89f7292bbfa323dae0d46a40675f0342445247eab3f",
+    "size": 274098,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -10523,8 +10523,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.1.0",
-    "sha256": "318bd5d4edd62f8598b095aa277ecbacb03e44d7683ff0d0c0725efa4c922dc3",
-    "size": 214010,
+    "sha256": "b516f007568ae63f45d177d9ebc116eaaa8d73a8605cd93d70321766f8d4e1bc",
+    "size": 218581,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -10813,6 +10813,29 @@
           },
           "sideEffect": "external",
           "handler": "worker"
+        },
+        {
+          "id": "teamboard.personal.work.v1",
+          "title": "Run my bots' tasks on my personal board",
+          "description": "Runs the bot tasks queued on this device's personal board through the Agent, held to Ask, and reports back on each task. Mini starts it in the background when the board changes, so the tasks run with no window open; a task an app or an agent wrote waits for your Start unless your bot's work rules let it start.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "ran": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "ran"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "timeoutMs": 600000
         },
         {
           "id": "teamboard.task.delete.v1",
