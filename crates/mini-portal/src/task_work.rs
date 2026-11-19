@@ -453,8 +453,8 @@ pub fn transition(tx: &mut dyn Tx, user: &User, id: &str, input: WorkIn) -> Mini
     // the text of a report that waits is checked against the hash it waits under, and is at most a comment's length
     let held_text = match (&held, input.report.as_ref().filter(|_| holds)) {
         (Some(h), Some(r)) => {
-            let body = r.body.trim();
-            if body.is_empty() || body.chars().count() > MAX_HELD_REPORT {
+            // counted as stored (the hash is of the whole text): spaces around a short text still count
+            if r.body.trim().is_empty() || r.body.chars().count() > MAX_HELD_REPORT {
                 return Err(MiniError::invalid(format!("A report is 1–{MAX_HELD_REPORT} characters.")));
             }
             if hex::encode(<sha2::Sha256 as sha2::Digest>::digest(r.body.as_bytes())) != h.hash {

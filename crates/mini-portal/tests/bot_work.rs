@@ -295,6 +295,9 @@ fn a_held_report_is_kept_for_its_owner_alone_until_it_is_let_go_or_turned_down()
     assert_eq!(hold("Something else", &hash).0, 400);
     let long = "x".repeat(4001);
     assert_eq!(hold(&long, &hex::encode(Sha256::digest(long.as_bytes()))).0, 400);
+    // what is stored is what is counted: a short text padded with spaces is as long as it is
+    let padded = format!("Short.{}", " ".repeat(50_000));
+    assert_eq!(hold(&padded, &hex::encode(Sha256::digest(padded.as_bytes()))).0, 400);
     p.ok(hold(secret, &hash));
     // the owner's work view, from any device, has it
     let view = p.ok(p.get(&format!("/tasks/{id}/work"), &c.rahul))["task"]["work"]["held"].clone();
