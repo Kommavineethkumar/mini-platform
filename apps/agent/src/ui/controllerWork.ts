@@ -8,7 +8,7 @@ import type { AgentStore } from "../core/store";
 import type { AgentPlatform, BotMemberInfo, Conversation, RunOptions } from "../core/types";
 import { resolveRules, syncWorkSettings, workChat, workChatId, type AcceptsFrom, type WorkTask } from "../core/work";
 import { declineWaiting, detailKey, heldReport, postHeld, startWaiting, type WorkDetail, type WorkHost, type WorkOutcome } from "../core/work-run";
-import { assignPort, membersOf, registerBot, unregisterBot, workPortal, type PortalCall } from "../platform/work";
+import { assignPort, membersOf, mirrorColleagues, registerBot, unregisterBot, workPortal, type PortalCall } from "../platform/work";
 import type { UiState, WorkViewState } from "./uiState";
 
 export interface WorkUiHost {
@@ -171,5 +171,12 @@ export class ControllerWork {
     // the colleagues row of its rules goes with it: the portal offers it to nobody else, and refuses their work, on `never`
     if (on) await registerBot(this.call(sc), sc.org, { address, name: bot.title.slice(0, 80), ...(bot.botRole ? { role: bot.botRole.slice(0, 120) } : {}), acceptsFrom, colleagues: resolveRules(bot).rows.colleague.start, ...(sc.workspace ? { workspaceId: sc.workspace } : {}) });
     else await unregisterBot(this.call(sc), sc.org, address);
+  }
+
+  /** The bot's colleagues row on every org of this portal that has it registered (`mirrorColleagues`). The orgs it changed. */
+  async mirrorColleagues(bot: Conversation): Promise<string[]> {
+    const sc = this.scope();
+    if (!sc) return [];
+    return mirrorColleagues(this.call(sc), bot.id, resolveRules(bot).rows.colleague.start);
   }
 }

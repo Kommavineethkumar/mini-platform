@@ -2740,6 +2740,8 @@ export class Controller {
     if (!checked.ok) throw Object.assign(new Error(checked.error), { code: checked.code, ...(checked.risk ? { detail: { risk: checked.risk } } : {}) });
     const saved = await this.patchConv(botId, { botWorkRules: checked.rules });
     if (bot.botTakesWork && this.workCtl().scope()) await this.workCtl().setTakesWork({ ...bot, botWorkRules: checked.rules }, true, bot.botAcceptsFrom ?? "owner");
+    // and to the bot's registrations in the portal's other orgs
+    await this.workCtl().mirrorColleagues({ ...bot, botWorkRules: checked.rules }).catch((e) => this.note(errMessage(e)));
     return saved;
   }
 

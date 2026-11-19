@@ -84,7 +84,7 @@ import { mailThreadChat, mailThreadId, syncThreadSettings, updateBotMail } from 
 import { MailWatcher } from "./core/mail-watch";
 import { checkRules, resolveRules, startsNow, syncWorkSettings, taskPrompt, workChat, workChatId, workGate, type WorkTask } from "./core/work";
 import { declineWaiting, heldReport, postHeld, runTask, startWaiting, type WorkHost } from "./core/work-run";
-import { assignPort, portalMail, registerBot, workerPortal, workPortal, type PortalCall } from "./platform/work";
+import { assignPort, mirrorColleagues, portalMail, registerBot, workerPortal, workPortal, type PortalCall } from "./platform/work";
 
 interface AskInput {
   prompt: string;
@@ -1204,17 +1204,20 @@ async function setWorkRules(input: BotWorkInput, ctx: WorkerCtx, store: AgentSto
   if (!checked.ok) throw Object.assign(new Error(checked.error), { code: checked.code, ...(checked.risk ? { detail: { reason: checked.code, risk: checked.risk } } : {}) });
   await store.updateConversation(botId, { botWorkRules: checked.rules });
   const org = ctx.context?.org;
+  const colleagues = resolveRules({ ...bot, botWorkRules: checked.rules }).rows.colleague.start;
+  const call = workerPortal(ctx);
   let mirrored = false;
   if (org && bot.botTakesWork) {
-    const call = workerPortal(ctx);
     const me = (await call("GET", "me").catch(() => undefined))?.user?.id;
     const address = typeof me === "string" ? botAddress(me, botId) : null;
     const ws = ctx.context?.workspace?.split("/").pop();
     if (address) {
-      await registerBot(call, org, { address, name: bot.title.slice(0, 80), ...(bot.botRole ? { role: bot.botRole.slice(0, 120) } : {}), acceptsFrom: bot.botAcceptsFrom ?? "owner", colleagues: resolveRules({ ...bot, botWorkRules: checked.rules }).rows.colleague.start, ...(ws ? { workspaceId: ws } : {}) });
+      await registerBot(call, org, { address, name: bot.title.slice(0, 80), ...(bot.botRole ? { role: bot.botRole.slice(0, 120) } : {}), acceptsFrom: bot.botAcceptsFrom ?? "owner", colleagues, ...(ws ? { workspaceId: ws } : {}) });
       mirrored = true;
     }
   }
+  // the colleagues row goes to every other org of this portal that has the bot registered (none without a portal)
+  if ((await mirrorColleagues(call, botId, colleagues).catch(() => [])).length) mirrored = true;
   return { botId, rules: resolveRules({ ...bot, botWorkRules: checked.rules }), mirrored };
 }
 

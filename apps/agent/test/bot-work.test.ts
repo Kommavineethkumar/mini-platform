@@ -438,6 +438,33 @@ beforeAll(() => { delete (globalThis as { structuredClone?: unknown }).structure
 afterAll(() => { globalThis.structuredClone = realClone; });
 
 describe("agent.bot.work.v1", () => {
+  it("rules: sets a bot's rules and puts its colleagues row on every org of the portal that has it registered", async () => {
+    const p: Portal = { t: wt(), comments: [], created: [], members: [], moves: [] };
+    const { ctx } = teamCtx([], p, { actor: { kind: "user" } });
+    const id = await botIn(ctx, { botTakesWork: true } as never);
+    const address = `bot:${ME}/${id}`;
+    const regs: Record<string, any> = {
+      org1: { address, name: "Triage", acceptsFrom: "owner", colleagues: "ask", mine: true, workspaceId: "ws1" },
+      org2: { address, name: "Triage (Beta)", acceptsFrom: "team", colleagues: "ask", mine: true, workspaceId: "ws9" },
+    };
+    const puts: { org: string; body: any }[] = [];
+    const base = ctx.cap.bind(ctx);
+    ctx.cap = async (cap: string, op: string, args: any = {}) => {
+      if (cap === "portal.api" && op === "request") {
+        if (args.path === "me") return { status: 200, body: { user: { id: ME }, orgs: [{ id: "org1" }, { id: "org2" }, { id: "org3" }] } };
+        const m = /^orgs\/([^/]+)\/bots\/members$/.exec(args.path);
+        if (m && args.method === "GET") return { status: 200, body: { bots: regs[m[1]] ? [regs[m[1]]] : [] } };
+        if (m && args.method === "PUT") { puts.push({ org: m[1], body: args.body }); regs[m[1]] = { ...regs[m[1]], ...args.body, mine: true }; return { status: 200, body: { bot: args.body } }; }
+      }
+      return base(cap, op, args);
+    };
+    const out = await worker["agent.bot.work.v1"]({ op: "rules", botId: id, rules: { rows: { colleague: { start: "never", results: "hold" } } } } as never, ctx as never);
+    expect(out).toMatchObject({ mirrored: true });
+    // the org in view, and the other org that has it registered with its own name, audience and workspace; not the third
+    expect(puts.map((x) => x.org).sort()).toEqual(["org1", "org2"]);
+    expect(puts.find((x) => x.org === "org2")!.body).toEqual({ address, name: "Triage (Beta)", acceptsFrom: "team", colleagues: "never", workspaceId: "ws9" });
+  });
+
   const portalWith = (botId: string, o: Partial<WorkTask> = {}): Portal => ({
     t: wt({ assignee: `bot:${ME}/${botId}` as BotAddress, bot: { address: `bot:${ME}/${botId}` as BotAddress, name: "Triage", acceptsFrom: "owner", workspaceId: "ws1" }, ...o }),
     comments: [], created: [], members: [], moves: [],

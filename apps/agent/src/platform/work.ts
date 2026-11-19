@@ -67,6 +67,27 @@ export const registerBot = (call: PortalCall, org: string, b: { address: BotAddr
 export const unregisterBot = (call: PortalCall, org: string, address: BotAddress) =>
   call("DELETE", `orgs/${enc(org)}/bots/members?address=${enc(address)}`);
 
+/**
+ * The colleagues row of a bot's rules on every org of this portal that has the bot registered, not only the one in view: the
+ * portal acts on it (`never` offers the bot to nobody else and refuses their work) wherever the bot takes work. Each
+ * registration keeps its own name, role, audience and workspace. Returns the orgs it changed.
+ */
+export async function mirrorColleagues(call: PortalCall, botId: string, colleagues: string): Promise<string[]> {
+  const me = await call("GET", "me");
+  const myId = typeof me?.user?.id === "string" ? me.user.id : "";
+  const address = myId ? botAddress(myId, botId) : null;
+  if (!address) return [];
+  const orgs: string[] = Array.isArray(me?.orgs) ? me.orgs.map((o: { id?: unknown }) => o?.id).filter((id: unknown): id is string => typeof id === "string") : [];
+  const changed: string[] = [];
+  for (const org of orgs) {
+    const mine = membersOf(await call("GET", `orgs/${enc(org)}/bots/members`).catch(() => undefined)).find((m) => m.mine && m.address === address);
+    if (!mine || mine.colleagues === colleagues) continue;
+    await registerBot(call, org, { address, name: mine.name, ...(mine.role ? { role: mine.role } : {}), acceptsFrom: mine.acceptsFrom, colleagues, ...(mine.workspaceId ? { workspaceId: mine.workspaceId } : {}) });
+    changed.push(org);
+  }
+  return changed;
+}
+
 // ---------------------------------------------------------------- mail, where the worker reads it
 
 /** A short stable hash: the same send asked twice gets the same `clientId`, and the portal keeps it once. */
