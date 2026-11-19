@@ -6,6 +6,8 @@ import { createGoal } from "../core/goal";
 import { runTurn, errMessage } from "../core/loop";
 import { stricterMode } from "../core/launch";
 import { parseModelKey } from "../platform/common";
+import { resolveRules, workGate } from "../core/work";
+import type { BotAddress } from "@mini/types";
 import { scheduleArgsFromHint } from "./bot";
 import type { AgentPlatform, RunOptions } from "../core/types";
 import type { AgentStore } from "../core/store";
@@ -49,6 +51,11 @@ export async function startControllerScheduler(h: ScheduleHost): Promise<Schedul
     run: async schedule => {
       const chat = await h.store.getConversation(schedule.chatId);
       if (!chat) { await h.store.deleteSchedule(schedule.id); return; }
+      // a bot's schedule follows its owner's rule for schedules and triggers: one that waits or never runs is not run here
+      if (chat.bot && workGate({ kind: "trigger" }, `bot:me/${chat.id}` as BotAddress, resolveRules(chat)).start !== "now") {
+        h.note(`${chat.title}'s work rules do not start it on a schedule: it did not run.`);
+        return;
+      }
       let text = schedule.prompt;
       const files = await loadFileCommands(h.platform, { mode: h.state.mode, task: "Scheduled commands", rules: chat.permissionRules, scope: { ...h.runOptions(chat.id).context, project: chat.projectId ?? h.mini.context?.project } });
       const expanded = expandSlashTemplate(text, files.commands);

@@ -1096,6 +1096,8 @@ async function orgAssignNotify() {
   // to one of Bob's bots (a bot takes work once its owner registered it): Bob answers for it, so Bob is told
   t = now();
   const helper = `bot:${bob}/helper-${run}`;
+  // Alice gives Bob's bot work: the org shares bots (off by default, bot-private-default)
+  await pcall("PATCH", `/orgs/${ORG}`, opToken, { sharedBots: true });
   await B.call("PUT", `/api/v1/portal/${B.acct}/orgs/${ORG}/bots/members`, { address: helper, name: "Helper" });
   await A.call("PUT", `/api/v1/portal/${A.acct}/orgs/${ORG}/bots/members`, { address: `bot:${alice}/triage`, name: "Triage" });
   const botTask = (await pa("POST", `workspaces/${enc(WS)}/tasks`, { title: `Bob's bot task ${run}`, assignee: helper, assigneeLabel: "Helper" })).task;
