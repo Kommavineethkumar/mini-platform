@@ -203,11 +203,23 @@ describe("heartbeat runs", () => {
   it("sends the prompt into the chat through the agent in the routine's mode, and records the answer", async () => {
     const { ctx, routine, invoked, caps } = await hb(() => ({ text: "Two PRs merged since yesterday.", status: "done" }));
     const rec = await worker["recipes.routine.fire.v1"]({ routineId: routine.id }, ctx);
-    expect(invoked).toEqual([{ action: "agent.ask.v1", input: { prompt: "Any news?", conversationId: "conv_1", mustExist: true, mode: "ask" } }]);
+    // the routine, its window and who made it go with it: into a bot's chat, the Agent's work gate reads them
+    expect(invoked).toEqual([{ action: "agent.ask.v1", input: { prompt: "Any news?", conversationId: "conv_1", mustExist: true, mode: "ask", heartbeat: expect.objectContaining({ routineId: routine.id, by: "you" }) } }]);
     expect(rec).toMatchObject({ status: "ok", via: "schedule", routineId: routine.id, summary: "Two PRs merged since yesterday.", text: "Two PRs merged since yesterday." });
     const { routines } = await worker["recipes.routine.list.v1"]({} as never, ctx);
     expect(routines[0]!.history).toHaveLength(1);
     expect(caps.some((c) => c.capability === "notify" && c.op === "toast")).toBe(true);
+  });
+
+  it("into a bot whose rules ask first, it waits for the owner's Start; one the rules never take is skipped; a held answer is not kept", async () => {
+    const queued = await hb(() => ({ status: "queued", queued: true, text: "" }));
+    expect(await worker["recipes.routine.fire.v1"]({ routineId: queued.routine.id }, queued.ctx)).toMatchObject({ status: "skipped", summary: expect.stringContaining("Work page") });
+    const never = await hb(() => { throw Object.assign(new Error("never"), { code: "conflict", detail: { reason: "not_accepted" } }); });
+    expect(await worker["recipes.routine.fire.v1"]({ routineId: never.routine.id }, never.ctx)).toMatchObject({ status: "skipped", summary: expect.stringContaining("never take") });
+    const held = await hb(() => ({ status: "done", text: "", resultsHeld: true }));
+    const rec = await worker["recipes.routine.fire.v1"]({ routineId: held.routine.id }, held.ctx);
+    expect(rec).toMatchObject({ status: "ok", summary: expect.stringContaining("keep its answer") });
+    expect(rec).not.toHaveProperty("text");
   });
 
   it("a run that stopped early is partial", async () => {
