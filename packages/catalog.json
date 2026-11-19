@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.8.0",
-    "sha256": "f30157f4160b5bce67890e576b9e28351bc7b4f6e4d6b1d2d973a42018773adb",
-    "size": 736939,
+    "sha256": "585cd569d64d7cac467d031cf0f495c7098e128e0e3639cf263907e29d237340",
+    "size": 737166,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -9504,8 +9504,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.3.2",
-    "sha256": "5e800386d7aeaa4e46e6123ebbf390eb599e7880d55e437fe2ffe3207428b071",
-    "size": 187234,
+    "sha256": "13ea289adebd24f6236d07240055992890453fa7bfcbe0ea93786df546270746",
+    "size": 187433,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
