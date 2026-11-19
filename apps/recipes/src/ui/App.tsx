@@ -233,6 +233,7 @@ function Routines({ rows, error, recipes, open, setOpen, tz, refresh, onEdit, on
                     : <span>{recipe ? recipe.title : <span class="rc-err">Recipe deleted</span>}</span>}
                   <span>{plural(r.host?.runs ?? r.history.length, "run")}</span>
                   {r.createdBy === "agent" && <span>Created by the agent</span>}
+                  {r.createdBy?.startsWith("app:") && <span>Created by {r.createdBy.slice(4)}</span>}
                   {last?.note && <span>Last run: {last.note}</span>}
                 </div>
               </div>
