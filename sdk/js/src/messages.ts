@@ -342,8 +342,13 @@ export function makeMessages(host: MessagesHost): MiniMessages {
     if (!d || typeof d.conversation !== "string" || typeof d.seq !== "number") return;
     if (offline.size) void reconnect();
     const m = parseMessage(d.message);
+    // where it was written: a conversation id is the portal's, and at() opens conversations of several accounts and orgs
+    const ev = e as unknown as Record<string, unknown>;
+    const account = typeof ev.account === "string" ? ev.account : undefined;
+    const org = typeof ev.orgId === "string" ? ev.orgId : undefined;
     handles.forEach((h) => {
       if (h.id !== d.conversation) return;
+      if ((h.target.account && account && h.target.account !== account) || (h.target.org && org && h.target.org !== org)) return;
       // In order (or the first this handle sees): show it. A gap, or a message too large to ride along: fetch what is missing.
       if (m && ((h.last === 0 && !h.loaded) || m.seq <= h.last + 1)) emit(h, m);
       else void catchUp(h, h.loaded ? h.last : h.last || Math.max(0, (d.seq as number) - 1));

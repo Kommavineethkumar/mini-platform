@@ -282,6 +282,27 @@ describe("mini.messages offline queue", () => {
 });
 
 describe("mini.messages delivery", () => {
+  it("hands a live message only to handles of its own account and org: at() opens the same id elsewhere", async () => {
+    const t = setup();
+    t.portal.add("cnv_1");
+    const here = t.messages.open("cnv_1");
+    const there = t.messages.at({ account: "acc_2", org: "org_2" }).open("cnv_1");
+    const seenHere: ChatMessage[] = [];
+    const seenThere: ChatMessage[] = [];
+    here.subscribe("message", (m) => seenHere.push(m));
+    there.subscribe("message", (m) => seenThere.push(m));
+    const m = { ...t.portal.store("cnv_1", { body: "for org 2" }, "user:u2") };
+    t.portal.messages.length = 0; // only the event carries it: nothing to fetch
+    t.hostEmit("portal.message.created", { account: "acc_2", orgId: "org_2", data: { conversation: "cnv_1", seq: m.seq, kind: "channel", message: m } });
+    await vi.waitFor(() => expect(seenThere.map((x) => x.body)).toEqual(["for org 2"]));
+    // the same conversation id in another account's org, then in another org of the same account
+    t.hostEmit("portal.message.created", { account: "acc_1", orgId: "org_2", data: { conversation: "cnv_1", seq: m.seq, kind: "channel", message: m } });
+    t.hostEmit("portal.message.created", { account: "acc_2", orgId: "org_1", data: { conversation: "cnv_1", seq: m.seq + 1, kind: "channel", message: { ...m, seq: m.seq + 1, id: `${m.id}x` } } });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(seenHere).toEqual([]);
+    expect(seenThere.map((x) => x.body)).toEqual(["for org 2"]);
+  });
+
   it("delivers each message once whether it comes from the send, the feed or a fetch", async () => {
     const t = setup();
     t.portal.add("cnv_1");

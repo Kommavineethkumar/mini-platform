@@ -521,6 +521,24 @@ fn messages_caller(s: &S, c: &Caller) -> Result<(), ApiError> {
     Ok(())
 }
 
+/// Which connected accounts and orgs a caller may reach: the person (shell, CLI) and first-party apps (Portal shows any org the
+/// person is in, the Agent's runs work in theirs) any of them; any other app only the account and org of the context it runs in,
+/// so `collab.messages` granted for one org does not read or write the person's messages in another.
+fn messages_scope(s: &S, c: &Caller, account: &str, org: &str) -> Result<(), ApiError> {
+    if c.is_user() {
+        return Ok(());
+    }
+    let first = c.app_id.as_deref().is_some_and(|id| apps::find_app(s, id).ok().flatten().is_some_and(|a| apps::is_first_party(&a)));
+    if first {
+        return Ok(());
+    }
+    let ctx = s.current_context()?;
+    if ctx.account.as_deref() == Some(account) && ctx.org.as_deref() == Some(org) {
+        return Ok(());
+    }
+    Err(forbidden("This app may use team messages only in the organization it is open in."))
+}
+
 /// Sends a messages call to `orgs/{org}/{rest}` on the portal of `?account=&org=` with the person's portal token, passing on
 /// only the query keys in `pass`. `rest` is `conversations/<id><tail>` when `id` is given, else `tail`. The portal's answer
 /// comes back as it is.
@@ -533,6 +551,7 @@ async fn messages_forward(s: &S, c: &Caller, method: Method, id: Option<&str>, t
     };
     let text = |k: &str| q.get(k).map(String::as_str).filter(|v| !v.is_empty());
     let (acct, org) = portal::messages_target(s, text("account"), text("org"))?;
+    messages_scope(s, c, &acct.id, &org)?;
     let enc = portal::enc;
     let query: Vec<String> = pass.iter().filter_map(|k| text(k).map(|v| format!("{k}={}", enc(v)))).collect();
     let mut path = format!("orgs/{}/{rest}", enc(&org));

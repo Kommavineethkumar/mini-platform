@@ -30,11 +30,12 @@ fn package(dir: &Path, id: &str, capabilities: Value) -> std::path::PathBuf {
     out
 }
 
-/// Signs anyone in, has one org, and echoes what reaches its messaging routes.
-async fn echo_portal() -> String {
-    let me = || async {
-        Json(json!({"user": {"id": "u1", "email": "ada@acme.test", "name": "Ada"},
-            "orgs": [{"id": "org_1", "name": "Acme", "role": "member", "workspaces": []}]}))
+const ONE_ORG: &str = r#"[{"id": "org_1", "name": "Acme", "role": "member", "workspaces": [{"id": "ws_1", "name": "Eng", "role": "member", "projects": []}]}]"#;
+
+/// Signs anyone in, is in `orgs` (JSON), and echoes what reaches its messaging routes.
+async fn echo_portal(orgs: &'static str) -> String {
+    let me = move || async move {
+        Json(json!({"user": {"id": "u1", "email": "ada@acme.test", "name": "Ada"}, "orgs": serde_json::from_str::<Value>(orgs).unwrap()}))
     };
     let app = Router::new()
         .route("/portal/v1/auth/login", post(|| async { Json(json!({"token": "ptok", "user": {"id": "u1", "email": "ada@acme.test", "name": "Ada"}, "device": {"id": "dev_1"}})) }))
@@ -61,6 +62,7 @@ async fn call(method: &str, url: String, token: &str, body: Option<Value>) -> (u
         let auth = format!("Bearer {token}");
         let mut r = match method.as_str() {
             "GET" => a.get(&url).header("Authorization", &auth).call().unwrap(),
+            "PUT" => a.put(&url).header("Authorization", &auth).header("Content-Type", "application/json").send(body.unwrap_or(json!({})).to_string()).unwrap(),
             _ => a.post(&url).header("Authorization", &auth).header("Content-Type", "application/json").send(body.unwrap_or(json!({})).to_string()).unwrap(),
         };
         let st = r.status().as_u16();
@@ -74,7 +76,7 @@ async fn call(method: &str, url: String, token: &str, body: Option<Value>) -> (u
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn messages_need_the_collab_messages_grant_and_reach_the_portal_as_the_person() {
     let dir = tempfile::tempdir().unwrap();
-    let portal_url = echo_portal().await;
+    let portal_url = echo_portal(ONE_ORG).await;
     let host = HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap().serve().await.unwrap();
     let base = host.url();
     let sh = host.shell_token.clone();
@@ -86,6 +88,7 @@ async fn messages_need_the_collab_messages_grant_and_reach_the_portal_as_the_per
 
     let (st, r) = call("POST", u("/accounts"), &sh, Some(json!({"portalUrl": portal_url, "email": "ada@acme.test", "password": "x"}))).await;
     assert_eq!(st, 200, "{r}");
+    let account = r["id"].as_str().unwrap().to_string();
 
     // Three apps: one allowed, one that asked and was refused, one that never asked.
     let declares = json!([{"id": "collab.messages", "reason": "Team chat"}]);
@@ -109,6 +112,12 @@ async fn messages_need_the_collab_messages_grant_and_reach_the_portal_as_the_per
         tokens.push(t["token"].as_str().unwrap().to_string());
     }
     let (chat, asked, plain) = (&tokens[0], &tokens[1], &tokens[2]);
+
+    // A third-party app reaches only the org of the context it runs in: none while Mini is in a local workspace.
+    let (st, r) = call("GET", u("/messages/conversations"), chat, None).await;
+    assert_eq!((st, r["error"]["code"].as_str()), (403, Some("forbidden")), "{r}");
+    let (st, r) = call("PUT", u("/contexts/active"), &sh, Some(json!({"account": account, "org": "org_1", "workspace": format!("{account}/ws_1")}))).await;
+    assert_eq!(st, 200, "{r}");
 
     // Denied before the portal is asked.
     let (st, r) = call("GET", u("/messages/conversations"), asked, None).await;
@@ -157,5 +166,52 @@ async fn messages_need_the_collab_messages_grant_and_reach_the_portal_as_the_per
     let mine = json!({"body": "from me", "clientId": "c_2"});
     let (st, v) = call("POST", u("/messages/conversations/cnv_1/messages?org=org_1"), &sh, Some(mine.clone())).await;
     assert_eq!((st, v["body"].clone()), (200, mine));
+    host.shutdown.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn only_first_party_apps_reach_messages_of_an_org_other_than_the_one_they_are_open_in() {
+    const TWO_ORGS: &str = r#"[{"id": "org_1", "name": "Acme", "role": "member", "workspaces": [{"id": "ws_1", "name": "Eng", "role": "member", "projects": []}]},
+        {"id": "org_2", "name": "Beta", "role": "member", "workspaces": [{"id": "ws_2", "name": "Ops", "role": "member", "projects": []}]}]"#;
+    let dir = tempfile::tempdir().unwrap();
+    let portal_url = echo_portal(TWO_ORGS).await;
+    let host = HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap().serve().await.unwrap();
+    let base = host.url();
+    let sh = host.shell_token.clone();
+    let u = |p: &str| format!("{base}/api/v1{p}");
+    let (st, r) = call("POST", u("/accounts"), &sh, Some(json!({"portalUrl": portal_url, "email": "ada@acme.test", "password": "x"}))).await;
+    assert_eq!(st, 200, "{r}");
+    let account = r["id"].as_str().unwrap().to_string();
+    let (st, r) = call("PUT", u("/contexts/active"), &sh, Some(json!({"account": account, "org": "org_1", "workspace": format!("{account}/ws_1")}))).await;
+    assert_eq!(st, 200, "{r}");
+    // a third-party app with the grant, and the bundled Portal (which shows any org the person is in)
+    let mut tokens = Vec::new();
+    for source in [json!({"kind": "file", "path": package(dir.path(), "dev.acme.chat", json!([{"id": "collab.messages", "reason": "Team chat"}]))}), json!({"kind": "catalog", "from": "local", "packageId": "dev.mini.portal"})] {
+        let (st, r) = call("POST", u("/apps/install"), &sh, Some(json!({"source": source.clone(), "scope": {"kind": "user"}}))).await;
+        assert_eq!(st, 200, "{r}");
+        if r["status"] == "review" {
+            let grants: Vec<Value> = r["review"]["capabilities"].as_array().unwrap().iter().filter(|c| c["autoGranted"] != true).map(|c| c["id"].clone()).collect();
+            let (st, r) = call("POST", u("/apps/install/confirm"), &sh, Some(json!({"reviewId": r["review"]["id"], "grants": grants}))).await;
+            assert_eq!(st, 200, "{r}");
+        }
+        let id = if source["kind"] == "file" { "dev.acme.chat" } else { "dev.mini.portal" };
+        let (st, t) = call("POST", u(&format!("/apps/{id}/token")), &sh, Some(json!({"instance": "i1"}))).await;
+        assert_eq!(st, 200, "{t}");
+        tokens.push(t["token"].as_str().unwrap().to_string());
+    }
+    let (chat, portal) = (&tokens[0], &tokens[1]);
+    // the org it is open in: allowed
+    let (st, v) = call("GET", u(&format!("/messages/conversations?account={account}&org=org_1")), chat, None).await;
+    assert_eq!((st, v["path"].as_str()), (200, Some("/portal/v1/orgs/org_1/conversations")), "{v}");
+    // another org of the person: refused before the portal is asked, for reading and for sending
+    let (st, r) = call("GET", u(&format!("/messages/conversations?account={account}&org=org_2")), chat, None).await;
+    assert_eq!((st, r["error"]["code"].as_str()), (403, Some("forbidden")), "{r}");
+    let (st, r) = call("POST", u("/messages/conversations/cnv_1/messages?org=org_2"), chat, Some(json!({"body": "hi"}))).await;
+    assert_eq!((st, r["error"]["code"].as_str()), (403, Some("forbidden")), "{r}");
+    // Portal and the person reach either
+    for token in [portal, &sh] {
+        let (st, v) = call("GET", u(&format!("/messages/conversations?account={account}&org=org_2")), token, None).await;
+        assert_eq!((st, v["path"].as_str()), (200, Some("/portal/v1/orgs/org_2/conversations")), "{v}");
+    }
     host.shutdown.shutdown();
 }
