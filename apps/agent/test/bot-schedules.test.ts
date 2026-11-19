@@ -329,8 +329,15 @@ describe("one gate for every fire", () => {
     await expect(ask({})).rejects.toMatchObject({ code: "conflict", detail: { reason: "not_accepted" } });
     expect(await fire(f.ctx, id, { kind: "webhook", prompt: "Tell me the plan.", dryRun: true }, other)).toMatchObject({ fired: false, reason: "not_accepted" });
     expect(f.models()).toHaveLength(0);
-    // the default app row (ask first, hold results): the dry run runs, writing nothing, its words quoted and its answer held
-    await setRules(f.ctx, id, {});
+    // rules that would wait for the owner (the default app row, or ask with results that post): a dry run runs nothing
+    for (const rules of [{}, { apps: [{ app: "dev.acme.other", start: "ask", results: "post" }] }]) {
+      await setRules(f.ctx, id, rules);
+      await expect(ask({})).rejects.toMatchObject({ code: "conflict", detail: { reason: "waits_for_owner" } });
+      expect(await fire(f.ctx, id, { kind: "webhook", prompt: "Tell me the plan.", dryRun: true }, other)).toMatchObject({ fired: false, reason: "waits_for_owner" });
+    }
+    expect(f.models()).toHaveLength(0);
+    // rules that start it: the dry run runs, writing nothing, its words quoted and its answer held
+    await setRules(f.ctx, id, { apps: [{ app: "dev.acme.other", start: "start", results: "hold" }] });
     const dry = await ask({});
     expect(dry).toMatchObject({ dryRun: true, resultsHeld: true, text: "" });
     expect(JSON.stringify(f.models().at(-1))).toContain("trigger_request from=\\\"app:dev.acme.other\\\"");

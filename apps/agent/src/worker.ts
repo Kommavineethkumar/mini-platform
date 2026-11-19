@@ -149,7 +149,7 @@ type AskGate =
  * app's or an agent's words, the `app` row or that app's own rule, its words quoted as theirs. What waits is queued on this
  * device for the owner's Start, once per routine and window; what the rules never take is refused (`not_accepted`); a run
  * whose results the rules hold answers without its text (the owner reads it in the Agent). A dry run is gated the same way
- * and writes nothing: refused when the rules never take it, run (not queued) when it would wait, quoted and held either way.
+ * and writes nothing: refused when the rules never take it or would have it wait for the owner, quoted and held when it runs.
  */
 async function askGate(input: AskInput, ctx: WorkerCtx): Promise<AskGate> {
   const conversationId = typeof input?.conversationId === "string" ? input.conversationId : "";
@@ -177,7 +177,11 @@ async function askGate(input: AskInput, ctx: WorkerCtx): Promise<AskGate> {
     if (!dryRun) await recordDeclinedRun(kv, { id, botId: conv.id, source: "heartbeat", triggerId: "", label, scheduledAt: at, ...(app ? { app } : {}) }, now).catch(() => undefined);
     throw Object.assign(new Error("Your rules for this bot say it never takes work like this (Bot Studio, Work rules)."), { code: "conflict", detail: { reason: "not_accepted", conversation: conv.id } });
   }
-  if (decision.start === "owner" && !dryRun) {
+  // a dry run that would wait for the owner runs nothing: running it would answer what only the owner's Start may run
+  if (decision.start === "owner" && dryRun) {
+    throw Object.assign(new Error("Your rules for this bot have work like this wait for you to start it, so it does not run for anyone else, dry run or not."), { code: "conflict", detail: { reason: "waits_for_owner", conversation: conv.id } });
+  }
+  if (decision.start === "owner") {
     // the mode it asked for goes with it: the owner's Start runs it no looser than that
     const mode = MODES.includes(input.mode as Mode) ? (input.mode as Mode) : undefined;
     if (mark && !(await claimWindowMark(kv, mark, at))) {
@@ -1036,7 +1040,8 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
     await recordTriggerIdempotency(kv, conversationId, key, Date.now(), queuedOut, { firstAt: now, fireId });
     return queuedOut;
   }
-  if (!dryRun && !startsNow(ruled, byOwner || !!o.started)) return withAliases({ ...tagged, reason: "waits_for_owner" });
+  // anyone else's dry run that would wait for the owner runs nothing either
+  if ((!dryRun || caller) && !startsNow(ruled, byOwner || !!o.started)) return withAliases({ ...tagged, reason: "waits_for_owner" });
   // the host delivers a window again when it stopped before writing down that it ran: it runs once
   if (!dryRun && hostFire && trigger && !(await claimScheduledWindow(kv, conversationId, trigger.id, scheduledFor!))) return duplicate();
   // what the run answers goes back to the caller only where the rules let results go: else the owner reads it in the Agent
