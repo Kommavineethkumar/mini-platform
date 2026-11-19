@@ -352,6 +352,8 @@ pub fn register_member(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value)
     tx.rename_bot_tasks(&org.id, &address, &name)?;
     let same_name = mine.iter().filter(|x| x.address != address && x.name.eq_ignore_ascii_case(&name)).count();
     let adopted = if same_name == 0 { tx.adopt_legacy_bot_tasks(&org.id, &user.id, &name, &address)? } else { Vec::new() };
+    // admins read the audit: while bots are not shared, a bot is "A bot" there as everywhere but to its owner
+    let shown = if shared(tx, &org)? { name.clone() } else { HIDDEN_BOT.to_string() };
     audit(
         tx,
         Some(&org.id),
@@ -359,7 +361,7 @@ pub fn register_member(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value)
         if before.is_some() { "bot.member.update" } else { "bot.member.register" },
         "bot_member",
         &address.to_string(),
-        json!({"address": address, "name": name, "acceptsFrom": accepts_from, "colleagues": m.colleagues, "workspaceId": m.workspace_id, "adoptedTasks": adopted}),
+        json!({"address": address, "name": shown, "acceptsFrom": accepts_from, "colleagues": m.colleagues, "workspaceId": m.workspace_id, "adoptedTasks": adopted}),
     )?;
     Ok(json!({"bot": member_view(tx, &m, user)?, "adoptedTasks": adopted}))
 }

@@ -468,6 +468,9 @@ fn bots_are_their_owners_alone_unless_shared() {
     for read in [format!("/orgs/{org}/events?since=0"), format!("/workspaces/{}/board", c.w.eng), format!("/tasks/{own}"), format!("/tasks/{own}/comments"), format!("/orgs/{org}/tasks")] {
         assert!(!p.ok(p.get(&read, &c.priya)).to_string().contains("Triage"), "{read} names the bot");
     }
+    // nor does the audit log an admin reads: the bot's registration is "A bot" there too
+    let audit = p.ok(p.get(&format!("/orgs/{org}/audit"), &c.w.op));
+    assert!(!audit.to_string().contains("Triage"), "the audit names the bot: {audit}");
     // a colleague edits the owner's task (sending its assignee unchanged): no right to give the bot work is needed
     p.ok(p.patch(&format!("/tasks/{own}"), &c.priya, json!({"title": "Sort the inbox today", "assignee": triage})));
     // only an org admin chooses
