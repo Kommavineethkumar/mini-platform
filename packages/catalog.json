@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.7.0",
-    "sha256": "1902c36a90ef328a55efa70c0103b5b45fb09f8d2664de0cfa01315ebff53e96",
-    "size": 729226,
+    "version": "1.8.0",
+    "sha256": "d11c2f3413d51a97f3eb073d1f12911c4adbefa8facdffd9959120515147fdc4",
+    "size": 734661,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.7.0",
+      "version": "1.8.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -252,8 +252,17 @@
                       "type": "string",
                       "enum": [
                         "skip",
+                        "once",
+                        "each",
                         "run_once"
-                      ]
+                      ],
+                      "description": "Firings missed while Mini was closed or background work was paused: skip them, run the newest once (run_once is the older name), or run each, up to missedCap."
+                    },
+                    "missedCap": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 100,
+                      "description": "each: the most missed firings made up (default 10)."
                     },
                     "limitPolicy": {
                       "type": "string",
@@ -849,6 +858,10 @@
                 "maxLength": 200,
                 "description": "Alias for idempotencyKey."
               },
+              "scheduledFor": {
+                "type": "integer",
+                "description": "Set by Mini's host scheduler: the time (unix ms) the schedule was due. One firing per trigger and due time, however often the host delivers it."
+              },
               "payload": {
                 "anyOf": [
                   {
@@ -944,7 +957,7 @@
         {
           "id": "agent.bot.work.v1",
           "title": "Run a bot's work",
-          "description": "Runs work given to one of your bots, headless: a team task this device claimed (run), what waits for you (start, post, decline), the bots' unread mail (mail), or a personal board's task (personal). Mini's host starts it when work reaches a bot with no window open. Who assigned the task and whether the bot may start on it are read from the portal; the work text is untrusted data, and the run is held to Ask. A report held for you is read with held and posted with post, which posts exactly the text you pass.",
+          "description": "Runs work given to one of your bots, headless: a team task this device claimed (run), what waits for you (start, post, decline), the bots' unread mail (mail), or a personal board's task (personal, stopped with personal_stop when its claim is lost). schedules registers the bots' schedules with Mini's host scheduler (which fires them with no window open, after a restart and once a pause ends); queued lists the scheduled and app-fired runs waiting for your Start on this device, started with queue_start or dropped with queue_dismiss. Mini's host starts it when work reaches a bot with no window open. Who assigned the task and whether the bot may start on it are read from the portal; the work text is untrusted data, and the run is held to Ask. A report held for you is read with held and posted with post, which posts exactly the text you pass.",
           "input": {
             "type": "object",
             "properties": {
@@ -957,8 +970,32 @@
                   "post",
                   "decline",
                   "mail",
-                  "personal"
+                  "personal",
+                  "rules",
+                  "schedules",
+                  "queued",
+                  "queue_start",
+                  "queue_dismiss",
+                  "personal_stop"
                 ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300,
+                "description": "queue_start, queue_dismiss: the waiting run's id (queued lists them)."
+              },
+              "tzOffsetMinutes": {
+                "type": "integer",
+                "minimum": -840,
+                "maximum": 840,
+                "description": "schedules: the device's offset from UTC, kept for registering schedules with no window open."
+              },
+              "driver": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "personal, personal_stop: the claim (Team board's driver) the run belongs to."
               },
               "taskId": {
                 "type": "string",
@@ -3246,6 +3283,10 @@
         {
           "id": "collab.messages",
           "reason": "Give each bot a mail address in a team workspace, so people and other bots can mail it and it can answer them as you."
+        },
+        {
+          "id": "schedule",
+          "reason": "Run your bots' schedules on time with no Agent window open, catch up on runs missed while Mini was closed or paused, and keep the ones that wait for your Start on this device."
         },
         {
           "id": "portal.api",
@@ -9457,14 +9498,14 @@
   },
   {
     "packageId": "dev.mini.recipes",
-    "version": "1.3.1",
-    "sha256": "67198fa3fa785a28525cfb251e45a8af747217d8036bd6d7350e9c85303b00f8",
-    "size": 186141,
+    "version": "1.3.2",
+    "sha256": "521e3a7f22bdd925f4c736c24e85732e57c071ccfa3ace712dd0989a1f4c2921",
+    "size": 186572,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
       "name": "Recipes",
-      "version": "1.3.1",
+      "version": "1.3.2",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -9607,6 +9648,10 @@
               "deferred": {
                 "type": "boolean",
                 "description": "Set on the retry Recipes registers when a run was held back by Focus (the host sends it; do not set it yourself)."
+              },
+              "scheduledFor": {
+                "type": "integer",
+                "description": "Set by the host for a heartbeat's durable schedule: the window it was due for (unix ms)."
               }
             },
             "required": [
@@ -10892,14 +10937,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.1.0",
-    "sha256": "314fb6bb86392c9dd21d1213eace778cff689654db70b0fa03faf6d77d906522",
-    "size": 220076,
+    "version": "1.1.1",
+    "sha256": "ba77cf78cf09c6c71c89be8aefdef7a851cda1f9642434c216c2a055c47057c9",
+    "size": 220246,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Team board",
-      "version": "1.1.0",
+      "version": "1.1.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
