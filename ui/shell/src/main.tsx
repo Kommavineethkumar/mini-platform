@@ -4,7 +4,7 @@ import "./styles.css";
 import "./sidebar.css";
 import { App } from "./App";
 import { handlePaletteDispatch, runCommand } from "./frame/commands";
-import { openView, receivePopParams } from "./state/store";
+import { focusView, openView, receivePopParams } from "./state/store";
 import { parsePopBack, receiveWindowResult, receiveWindows } from "./state/popWindows";
 import { receiveMagnet } from "./state/magnet";
 import { receiveRuntimeAbsorb, receiveRuntimeSendAll, receiveRuntimeSent } from "./state/runtimeBus";
@@ -22,6 +22,7 @@ setPaletteDispatchHandler(handlePaletteDispatch);
 (window as unknown as {
   __MINI_SHELL__: {
     command(name: string): boolean;
+    nativePageFocus(instance: string): void;
     windowResult(r: unknown): boolean;
     windows(l: unknown, meta?: unknown): boolean;
     popBack(v: unknown): boolean;
@@ -39,6 +40,7 @@ setPaletteDispatchHandler(handlePaletteDispatch);
   };
 }).__MINI_SHELL__ = {
   command: runCommand,
+  nativePageFocus: focusView,
   // Windows (CONTRACT § 5): the desktop's answer to a `window.open` request, and a pop-out asking to move back here.
   windowResult: receiveWindowResult,
   windows: receiveWindows,

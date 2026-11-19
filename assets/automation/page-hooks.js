@@ -17,7 +17,7 @@
  * Messages: JSON text {n: nonce, b: [event...]} with
  *   {k:"c", l:"error"|"warning"|"info"|"log"|"debug", t:text, s:source url, ln:line, ts:ms}
  *   {k:"n", m:method, u:url, st:status, ty:type, ms:duration, by:bytes, f:failed, ts:ms}
- *   {k:"p", ts:ms}   a press (mouse, pen or touch) in the page: the shell's open menus close (its `nativeClick` hook, CONTRACT § 5)
+ *   {k:"p", ts:ms}   a press selects the owning pane and dismisses open shell menus (CONTRACT § 5)
  */
 (function () {
   'use strict';
@@ -25,11 +25,20 @@
   var WANT_CONSOLE = __MINI_CONSOLE__;
   var WANT_NETWORK = __MINI_NETWORK__;
   var ipc = window.ipc;
-  if (!ipc || typeof ipc.postMessage !== 'function') return;
-  var post = ipc.postMessage.bind(ipc);
+  var post = ipc && typeof ipc.postMessage === 'function' && ipc.postMessage.bind(ipc);
   var JSONstringify = JSON.stringify;
   var setTimeout_ = window.setTimeout.bind(window);
   var now = Date.now.bind(Date);
+
+  // WebKit exposes its native handler in subframes where wry omits the window.ipc wrapper.
+  var pressIPC = ipc || window.webkit?.messageHandlers?.ipc;
+  if (pressIPC && typeof pressIPC.postMessage === 'function') {
+    var postPress = pressIPC.postMessage.bind(pressIPC);
+    window.addEventListener(window.PointerEvent ? 'pointerdown' : 'mousedown', function (e) {
+      if (e.isTrusted) postPress(JSONstringify({ n: NONCE, b: [{ k: 'p', ts: now() }] }));
+    }, true);
+  }
+  if (!post) return;
 
   var queue = [];
   var scheduled = false;
@@ -108,24 +117,6 @@
       try { emit({ k: 'c', l: 'error', t: clip('Unhandled promise rejection: ' + show(e.reason), 2000), s: clip(location.href, 500), ln: 0 }); } catch (x) { /* ignore */ }
     }, true);
   }
-
-  // ------------------------------------------------------------------ presses
-  // A native page is a view of its own: a press in it is not an event of the shell, whose pop-up menus would stay open.
-  // Report the press (not its position, not its target) at most every 150 ms; always on, whatever WANT_* say.
-  (function () {
-    var last = 0;
-    var onPress = function (e) {
-      if (e && e.isTrusted === false) return; // a script's own event
-      var t = now();
-      if (t - last < 150) return;
-      last = t;
-      emit({ k: 'p' });
-    };
-    try {
-      window.addEventListener('pointerdown', onPress, true);
-      window.addEventListener('mousedown', onPress, true);
-    } catch (e) { /* none */ }
-  })();
 
   // ------------------------------------------------------------------ network (page-world requests + resource timing)
   if (WANT_NETWORK) {
