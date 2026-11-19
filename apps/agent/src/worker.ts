@@ -82,7 +82,7 @@ import { createWorkerPlatform } from "./platform/worker";
 import { botsWidget, needsYouWidget, runsWidget } from "./core/widgets";
 import { botAddress, type Address, type BotAddress } from "@mini/types";
 import { mailThreadChat, mailThreadId, syncThreadSettings, updateBotMail } from "./core/mail";
-import { claimScheduledWindow, declinedRuns, dropQueuedFiring, queuedFiring, queueScheduledRun, recordDeclinedRun, scheduledRuns, takeScheduledRun, type ScheduledRun } from "./core/schedule-queue";
+import { claimScheduledWindow, declinedRuns, dropQueuedFiring, markWindowDone, queuedFiring, queueScheduledRun, recordDeclinedRun, scheduledRuns, takeScheduledRun, type ScheduledRun } from "./core/schedule-queue";
 import { botScheduleId, syncBotSchedules, type ScheduleCap } from "./core/bot-schedules";
 import { MailWatcher } from "./core/mail-watch";
 import { checkRules, resolveRules, startsNow, syncWorkSettings, taskPrompt, workChat, workChatId, workGate, type WorkTask } from "./core/work";
@@ -966,8 +966,15 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
   if (!dryRun && !o.started && !byOwner && ruled.start === "owner") {
     if (ownSchedule && configured) {
       const scheduledAt = scheduledFor ?? now;
-      await queueScheduledRun(kv, { botId: conversationId, source: "schedule", triggerId: configured.id, label: configured.label, scheduledAt, results: ruled.results }, now);
-      return withAliases({ ...tagged, reason: "queued", queued: true, queuedId: `${configured.id}@${Math.floor(scheduledAt)}` });
+      const queuedId = `${configured.id}@${Math.floor(scheduledAt)}`;
+      // The window is marked when it is queued: delivered again (the host stopped before it wrote down that it delivered it),
+      // it is still the one item while it waits, and nothing once the owner started or dismissed it.
+      if (hostFire && !(await claimScheduledWindow(kv, conversationId, configured.id, scheduledAt))) {
+        if (!(await scheduledRuns(kv, conversationId)).some((x) => x.id === queuedId)) return duplicate();
+      } else {
+        await queueScheduledRun(kv, { botId: conversationId, source: "schedule", triggerId: configured.id, label: configured.label, scheduledAt, results: ruled.results }, now);
+      }
+      return withAliases({ ...tagged, reason: "queued", queued: true, queuedId });
     }
     // its id names its caller (`<caller>/<key or fire id>`), so no other caller's firing is ever taken for it
     const id = key ?? `${caller ?? "unknown"}/${newId("fire")}`;
@@ -1238,6 +1245,7 @@ async function startQueued(ctx: WorkerCtx, store: AgentStore, botId: string, id:
   const kv = store.kv;
   const taken = await takeScheduledRun(kv, botId, id);
   if (!taken) return { started: false, reason: "gone", id };
+  await markWindowDone(kv, taken);
   const firing = await queuedFiring(kv, botId, id);
   const again = () => queueScheduledRun(kv, { ...taken }, taken.queuedAt, firing).catch(() => undefined);
   try {
@@ -1382,7 +1390,10 @@ async function botWork(input: BotWorkInput, ctx: WorkerCtx): Promise<Record<stri
     if (!botId) return { started: false, dismissed: false, reason: "gone", id };
     if (op === "queue_start") return startQueued(ctx, store, botId, id);
     const taken = await takeScheduledRun(platform.store, botId, id);
-    if (taken) await dropQueuedFiring(platform.store, botId, id);
+    if (taken) {
+      await markWindowDone(platform.store, taken);
+      await dropQueuedFiring(platform.store, botId, id);
+    }
     return { dismissed: !!taken, id };
   }
   const org = ctx.context?.org;

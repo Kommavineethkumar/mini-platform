@@ -149,11 +149,30 @@ export const MARK_AHEAD_MS = 5_000;
  * no window that came due: it was claimed while the clock ran ahead, and once the clock is put right it stops nothing.
  */
 export async function claimScheduledWindow(kv: KvStore, botId: string, triggerId: string, at: number, now = Date.now()): Promise<boolean> {
+  return claimWindowMark(kv, scheduleMarkKey(botId, triggerId), at, now);
+}
+
+/** {@link claimScheduledWindow} on any mark: one schedule's windows, delivered in order. */
+export async function claimWindowMark(kv: KvStore, markKey: string, at: number, now = Date.now()): Promise<boolean> {
   let claimed = false;
-  await updateKvAtomic<number>(kv, scheduleMarkKey(botId, triggerId), (cur) => {
+  await updateKvAtomic<number>(kv, markKey, (cur) => {
     if (typeof cur === "number" && cur >= Math.floor(at) && cur <= now + MARK_AHEAD_MS) return undefined;
     claimed = true;
     return Math.floor(at);
   });
   return claimed;
+}
+
+/** The mark of the schedule a waiting run's window belongs to (a bot's own schedule's), if it has one. */
+export function windowMarkOf(r: Pick<ScheduledRun, "botId" | "source" | "triggerId">): string | undefined {
+  return sourceOf(r) === "schedule" && r.triggerId ? scheduleMarkKey(r.botId, r.triggerId) : undefined;
+}
+
+/**
+ * The owner started or dismissed a waiting run: its window is done, so the host delivering it again (it stopped before it
+ * wrote down that it had) brings nothing back. It was marked when it was queued; a run queued before that is marked here.
+ */
+export async function markWindowDone(kv: KvStore, r: ScheduledRun): Promise<void> {
+  const mark = windowMarkOf(r);
+  if (mark) await claimWindowMark(kv, mark, r.scheduledAt, Math.max(Date.now(), r.scheduledAt)).catch(() => undefined);
 }

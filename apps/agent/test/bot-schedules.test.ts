@@ -197,6 +197,22 @@ describe("one gate for every fire", () => {
     expect(await scheduledRuns(f.store, id)).toEqual([]);
   });
 
+  it("keeps a window the owner started or dismissed done when the host delivers it again", async () => {
+    const f = fakeCtx(() => say("Checked."));
+    const id = await makeBot(f.ctx, { triggers: [sched("t", "every 1 hour")] });
+    await setRules(f.ctx, id, { rows: { schedule: { start: "ask", results: "post" } } });
+    const [w1, w2] = [hoursAgo(3), hoursAgo(2)];
+    expect(await fire(f.ctx, id, { triggerId: "t", scheduledFor: w1 })).toMatchObject({ reason: "queued", queuedId: `t@${w1}` });
+    expect(await work(f.ctx, { op: "queue_start", id: `t@${w1}` })).toMatchObject({ started: true, fired: true });
+    // the host stopped before it wrote down that it delivered w1: it delivers it again, and nothing comes back
+    expect(await fire(f.ctx, id, { triggerId: "t", scheduledFor: w1 })).toMatchObject({ fired: false, duplicate: true });
+    expect(await fire(f.ctx, id, { triggerId: "t", scheduledFor: w2 })).toMatchObject({ reason: "queued", queuedId: `t@${w2}` });
+    expect(await work(f.ctx, { op: "queue_dismiss", id: `t@${w2}` })).toMatchObject({ dismissed: true });
+    expect(await fire(f.ctx, id, { triggerId: "t", scheduledFor: w2 })).toMatchObject({ fired: false, duplicate: true });
+    expect(await scheduledRuns(f.store, id)).toEqual([]);
+    expect(f.models()).toHaveLength(1);
+  });
+
   it("records a window the rules never take, once, and runs nothing", async () => {
     const f = fakeCtx();
     const id = await makeBot(f.ctx, { triggers: [sched("t", "every 1 hour")] });
