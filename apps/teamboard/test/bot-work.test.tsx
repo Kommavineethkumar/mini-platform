@@ -23,6 +23,7 @@ import { TaskSheet } from "../src/TaskSheet";
 import { memberLabel, workLabel, type BoardData, type BotMember, type Task } from "../src/core";
 import { PERSONAL_RECLAIM_MS, personalKey, declinePersonalWork, drivePersonalWork, ownersOwn, personalBoard, personalHeldKey, postPersonalHeld, startPersonalWork, type KvStore, type PersonalRun, type RunPersonal } from "../src/personal";
 import worker from "../src/worker";
+import { runPersonalTask } from "../src/bots";
 
 const host = document.createElement("div");
 document.body.append(host);
@@ -318,6 +319,37 @@ describe("a personal board's queue", () => {
     expect(stops).toEqual([["b1", t.id, "A"]]);
   });
 
+  it("stops the run of the driver whose stale claim it took back, whether or not that driver's view is still open", async () => {
+    const kv = casStore();
+    let now = 1_000_000;
+    const clock = () => now;
+    const board = personalBoard(kv, ctx, clock);
+    const t = await board.api.createTask({ title: "Long", assignee: "bot:me/b1" });
+    expect(await board.work.move(t.id, "queued", "claimed", { host: "sleeper" })).toBe(true);
+    expect(await board.work.move(t.id, "claimed", "running", { host: "sleeper" })).toBe(true);
+    now += PERSONAL_RECLAIM_MS + 1;
+    const stops: [string, string, string][] = [];
+    const run = async (): Promise<PersonalRun> => ({ state: "done", text: "Done.", botTitle: "Scout" });
+    expect(await drivePersonalWork(board, run, { host: "other", now: clock, stop: async (b, id, d) => { stops.push([b, id, d]); } })).toBe(1);
+    expect(stops).toEqual([["b1", t.id, "sleeper"]]);
+  });
+
+  it("gives a run with no caller deadline (the view's) a time of its own, and says when it sent it", async () => {
+    const kv = casStore();
+    const board = personalBoard(kv, ctx);
+    await board.api.createTask({ title: "Tidy", assignee: "bot:me/b1" });
+    const asked: { budgetMs?: number; sentAt?: number; driver?: string }[] = [];
+    const run: RunPersonal = async (_b, _t, o) => { asked.push({ ...o }); return { state: "done", text: "Done.", botTitle: "Scout" }; };
+    const t0 = Date.now();
+    expect(await drivePersonalWork(board, run, { host: "v", budgetMs: 120_000, stop: async () => {} })).toBe(1);
+    expect(asked).toEqual([{ budgetMs: 120_000, sentAt: expect.any(Number), driver: "v" }]);
+    expect(asked[0]!.sentAt).toBeGreaterThanOrEqual(t0);
+    // the view's call to the Agent carries them
+    sdk.mini.call.mockResolvedValue({ state: "done", text: "ok" });
+    await runPersonalTask("b1", { id: "t1", title: "x", notes: "" } as Task, { budgetMs: 120_000, sentAt: 5, driver: "v" });
+    expect(sdk.mini.call.mock.calls.at(-1)![1]).toMatchObject({ op: "personal", budgetMs: 120_000, sentAt: 5, driver: "v" });
+  });
+
   it("runs from the worker with no window open: the host starts teamboard.personal.work.v1, which asks the Agent", async () => {
     const kv = casStore();
     const invokes: { action: string; input: any }[] = [];
@@ -332,7 +364,7 @@ describe("a personal board's queue", () => {
     // my task for my bot, written on the board, while the window was open
     const t = await personalBoard(kv, ctx).api.createTask({ title: "Tidy", assignee: "bot:me/b1" });
     expect(await worker["teamboard.personal.work.v1"]({} as never, wctx)).toEqual({ ran: 1, open: 0 });
-    expect(invokes).toEqual([{ action: "agent.bot.work.v1", input: { op: "personal", botId: "b1", task: expect.objectContaining({ id: t.id, writers: ["me"], assignedVia: "me" }), budgetMs: expect.any(Number), driver: expect.stringMatching(/^tbw_/) } }]);
+    expect(invokes).toEqual([{ action: "agent.bot.work.v1", input: { op: "personal", botId: "b1", task: expect.objectContaining({ id: t.id, writers: ["me"], assignedVia: "me" }), budgetMs: expect.any(Number), driver: expect.stringMatching(/^tbw_/), sentAt: expect.any(Number) } }]);
     expect(invokes[0]!.input.started).toBeUndefined();
     // the run's time ends a minute before the action's own limit (600 s), so it is reported inside it
     expect(invokes[0]!.input.budgetMs).toBeGreaterThan(530_000);

@@ -585,8 +585,11 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
  */
 export interface PersonalRun { state: "done" | "failed" | "waiting_owner"; text?: string; error?: string; botTitle?: string; results?: "free" | "ask" }
 
-/** One personal task's run: `started` when its owner pressed Start on a task someone else wrote; `budgetMs`: how long it may take. */
-export type RunPersonal = (botId: string, t: Task, o?: { started?: boolean; budgetMs?: number; driver?: string }) => Promise<PersonalRun>;
+/**
+ * One personal task's run: `started` when its owner pressed Start on a task someone else wrote; `budgetMs`: how long it may
+ * take; `driver`: whose run it is; `sentAt`: when that driver sent it (a stop it sends after that stops it, wherever it got to).
+ */
+export type RunPersonal = (botId: string, t: Task, o?: { started?: boolean; budgetMs?: number; driver?: string; sentAt?: number }) => Promise<PersonalRun>;
 /**
  * Tell the Agent to stop the run `driver` started on a task (`agent.bot.work.v1 {op: "personal_stop"}`): its claim was lost to
  * another driver, or its time ran out. Only that driver's run stops; the new holder's run of the same task goes on.
@@ -603,7 +606,14 @@ const refusal = (e: unknown): string | undefined => ((e as { detail?: { reason?:
  * `max`: at most this many runs, then return (the headless driver runs one per call, inside its action's time limit).
  * `deadline`: when the caller's time runs out (unix ms); each run is given what is left, less a margin, and none starts after it.
  */
-export interface DriveOptions { host?: string; renewEveryMs?: number; now?: () => number; max?: number; deadline?: number; stop?: StopPersonal }
+/**
+ * `budgetMs`: how long each run may take when the caller has no deadline of its own (the view: its run must not go on for
+ * ever if the view closes). `stop`: tells the Agent to stop a driver's run, this one's when it loses a claim, and the one it
+ * takes a stale claim back from (that driver may be a view that closed, or a device that slept).
+ */
+export interface DriveOptions { host?: string; renewEveryMs?: number; now?: () => number; max?: number; deadline?: number; budgetMs?: number; stop?: StopPersonal }
+/** How long a run from the view may take: as long as a claim nobody renews is kept. */
+export const VIEW_RUN_BUDGET_MS = 15 * 60_000;
 /** Time kept back from a caller's deadline for the run's report and the claim's moves. */
 export const DEADLINE_MARGIN_MS = 60_000;
 const newDriver = () => `drv_${Math.random().toString(36).slice(2, 12)}`;
@@ -640,8 +650,8 @@ async function runClaimed(board: { api: BoardApi; work: PersonalWork }, t0: Task
   let r: PersonalRun;
   let late: ReturnType<typeof setTimeout> | undefined;
   try {
-    // the run is this driver's (`driver`), so the stop below reaches it and no one else's
-    const opts = { ...(started ? { started } : {}), ...(budgetMs !== undefined ? { budgetMs } : {}), ...(stop ? { driver: host } : {}) };
+    // the run is this driver's (`driver`, sent now), so the stop below reaches it, and no one else's, wherever it got to
+    const opts = { ...(started ? { started } : {}), ...(budgetMs !== undefined ? { budgetMs } : {}), ...(stop ? { driver: host, sentAt: Date.now() } : {}) };
     const running = Object.keys(opts).length ? run(bot, t, opts) : run(bot, t);
     running.catch(() => {}); // answered after this driver stopped waiting: nothing to do with it
     // stop waiting when the claim is lost (another driver runs it now) or the run's time is up and the Agent has not stopped it
@@ -722,15 +732,21 @@ export async function drivePersonalWork(board: { api: BoardApi; work: PersonalWo
   let ran = 0;
   for (const t of tasks) {
     if (o.max !== undefined && ran >= o.max) break;
-    // no run starts that could not finish inside the caller's time
-    const budget = o.deadline !== undefined ? o.deadline - Date.now() - DEADLINE_MARGIN_MS : undefined;
-    if (budget !== undefined && budget <= 0) break;
+    // no run starts that could not finish inside the caller's time; one with no deadline has a time of its own
+    const left = o.deadline !== undefined ? o.deadline - Date.now() - DEADLINE_MARGIN_MS : undefined;
+    if (left !== undefined && left <= 0) break;
+    const budget = left !== undefined && o.budgetMs !== undefined ? Math.min(left, o.budgetMs) : left ?? o.budgetMs;
     const bot = myBot(t);
     if (!bot || !t.work) continue;
     // queued work, and a claim nobody renewed for a while (the device that took it slept or quit)
     const stale = (t.work.state === "claimed" || t.work.state === "running") && (t.work.claimedAt ?? 0) <= now() - PERSONAL_RECLAIM_MS;
     if (t.work.state === "queued") { if (!(await board.work.move(t.id, "queued", "claimed", { host }))) continue; }
-    else if (stale) { if (!(await board.work.reclaim(t.id, host))) continue; }
+    else if (stale) {
+      const was = t.work.host;
+      if (!(await board.work.reclaim(t.id, host))) continue;
+      // the driver it was taken from may still be running it (a closed view does not stop its run): its run stops now
+      if (was && was !== host) await o.stop?.(bot, t.id, was).catch(() => {});
+    }
     else continue;
     if (!(await board.work.move(t.id, "claimed", "running", { host }))) continue;
     ran++;
@@ -740,12 +756,12 @@ export async function drivePersonalWork(board: { api: BoardApi; work: PersonalWo
 }
 
 /** The owner starts a personal task that waits for them (someone else wrote it): run now, held to Ask. False when it no longer waits. */
-export async function startPersonalWork(board: { api: BoardApi; work: PersonalWork }, id: string, run: RunPersonal, stop?: StopPersonal): Promise<boolean> {
+export async function startPersonalWork(board: { api: BoardApi; work: PersonalWork }, id: string, run: RunPersonal, stop?: StopPersonal, budgetMs?: number): Promise<boolean> {
   const { task: t } = await board.api.task(id);
   const bot = myBot(t);
   if (!bot || t.work?.state !== "waiting_owner" || t.work.wait !== "start") return false;
   const host = newDriver();
   if (!(await board.work.move(id, "waiting_owner", "claimed", { host })) || !(await board.work.move(id, "claimed", "running", { host }))) return false;
-  await runClaimed(board, t, bot, run, true, host, PERSONAL_RENEW_MS, undefined, stop);
+  await runClaimed(board, t, bot, run, true, host, PERSONAL_RENEW_MS, budgetMs, stop);
   return true;
 }

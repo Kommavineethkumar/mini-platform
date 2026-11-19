@@ -1239,6 +1239,8 @@ interface BotWorkInput {
   tzOffsetMinutes?: number;
   /** `personal`, `personal_stop`: the claim (Team board's driver) a personal board's run belongs to. */
   driver?: string;
+  /** `personal`: when the driver sent the run (unix ms): a stop it sent after that, even before the run got here, stops it. */
+  sentAt?: number;
 }
 
 const WORK_OPS = ["run", "start", "held", "post", "decline", "mail", "personal", "rules", "schedules", "queued", "queue_start", "queue_dismiss", "personal_stop"] as const;
@@ -1324,6 +1326,8 @@ async function listQueued(store: AgentStore): Promise<Record<string, unknown>> {
 const personalStopKey = (botId: string, taskId: string, driver: string) => `personal-stop:${botId}:${taskId}:${driver}`.slice(0, 400);
 /** How often a personal board's run looks for its driver's stop. */
 const PERSONAL_STOP_POLL_MS = 1_000;
+/** A personal board's run with no time from its caller (an older Team board's view): stopped after this, as a claim nobody renews is taken back. */
+export const DEFAULT_PERSONAL_BUDGET_MS = 15 * 60_000;
 /** The callers bot work answers: the person, the host, the Agent itself (its view, and the host's router acting as it). */
 const workCaller = (ctx: WorkerCtx, also: readonly string[] = []) => {
   const a = ctx.actor;
@@ -1553,24 +1557,38 @@ async function personalWork(input: BotWorkInput, ctx: WorkerCtx, store: AgentSto
     throw Object.assign(new Error("Someone other than you wrote or assigned this task (an app or an agent): it waits for you to start it."), { code: "conflict", detail: { reason: "waits_for_owner" } });
   }
   const task: WorkTask = { id, title, notes: typeof t?.notes === "string" ? t.notes.slice(0, 10_000) : "", assignee: address, assignedBy: null, workspaceId: "", projectId: null, column: "", depth: 0, work: null, bot: null };
-  const chat = await ensureWorkChat(store, bot, id);
-  // the caller's time: a run still going at the end of it is stopped, and the task fails rather than staying "running"
-  const budget = typeof input?.budgetMs === "number" && Number.isFinite(input.budgetMs) && input.budgetMs > 0 ? Math.min(input.budgetMs, 3_600_000) : undefined;
-  const timeUp = new AbortController();
-  let outOfTime = false;
-  const timer = budget !== undefined ? setTimeout(() => { outOfTime = true; timeUp.abort(); }, budget) : undefined;
-  // the driver's stop: another driver took the task over (Team board lost its claim), so this run ends at once, not at its time
+  // the driver's stop: another driver took the task over (Team board lost its claim), so this run ends at once, not at its time.
+  // Any stop its driver sent since it sent the run counts, also one that got here first; one from before is another run's,
+  // and is left where it is (clearing it here could clear a stop sent just now).
   const driver = trimmed(input?.driver, 64);
   const stopKey = driver ? personalStopKey(botId, id, driver) : undefined;
+  const arrived = Date.now();
+  const sentAt = typeof input?.sentAt === "number" && Number.isFinite(input.sentAt) && input.sentAt <= arrived && input.sentAt >= arrived - 3_600_000 ? input.sentAt : arrived;
+  const kv = store.kv;
+  const stopped = async () => {
+    if (!stopKey) return false;
+    const v = await kv.get<{ at?: unknown }>(stopKey).catch(() => undefined);
+    return !!v && typeof v === "object" && typeof v.at === "number" && v.at >= sentAt;
+  };
+  const lostRun = { taskId: id, state: "failed", lost: true, text: "", error: "Another device took this task over, so this run was stopped.", botTitle: bot.title, results: gate.results };
+  if (await stopped()) {
+    await kv.delete?.(stopKey!)?.catch(() => undefined);
+    return lostRun;
+  }
+  const chat = await ensureWorkChat(store, bot, id);
+  // the caller's time (or, from a caller that gives none, a claim's): a run still going at the end of it is stopped, and the
+  // task fails rather than staying "running"
+  const budget = typeof input?.budgetMs === "number" && Number.isFinite(input.budgetMs) && input.budgetMs > 0 ? Math.min(input.budgetMs, 3_600_000) : DEFAULT_PERSONAL_BUDGET_MS;
+  const timeUp = new AbortController();
+  let outOfTime = false;
+  const timer = setTimeout(() => { outOfTime = true; timeUp.abort(); }, budget);
   let lost = false;
   let watching = !!stopKey;
   let watch: ReturnType<typeof setTimeout> | undefined;
-  const kv = store.kv;
   if (stopKey) {
-    await kv.delete?.(stopKey)?.catch(() => undefined);
     const look = async () => {
       if (!watching) return;
-      if (await kv.get(stopKey).catch(() => undefined)) { lost = true; timeUp.abort(); return; }
+      if (await stopped()) { lost = true; timeUp.abort(); return; }
       if (watching) watch = setTimeout(() => void look(), PERSONAL_STOP_POLL_MS);
     };
     watch = setTimeout(() => void look(), PERSONAL_STOP_POLL_MS);
@@ -1580,11 +1598,11 @@ async function personalWork(input: BotWorkInput, ctx: WorkerCtx, store: AgentSto
     r = await headlessBotRun(ctx, bot, chat, taskPrompt(task, address, { personal: { ownerWrote } }), { triggerSource: `task:${id}` }, {}, timeUp.signal);
   } finally {
     watching = false;
-    if (timer !== undefined) clearTimeout(timer);
+    clearTimeout(timer);
     if (watch !== undefined) clearTimeout(watch);
     if (stopKey && lost) await kv.delete?.(stopKey)?.catch(() => undefined);
   }
-  if (lost) return { taskId: id, state: "failed", lost: true, text: "", runId: r.runId, error: "Another device took this task over, so this run was stopped.", botTitle: bot.title, results: gate.results };
+  if (lost) return { ...lostRun, runId: r.runId };
   if (outOfTime) return { taskId: id, state: "failed", text: r.text, runId: r.runId, error: "The run took longer than its time and was stopped.", botTitle: bot.title, results: gate.results };
   const state = r.needsOwner ? "waiting_owner" : r.status === "done" ? "done" : "failed";
   // `results: ask`: the report goes to whoever wrote the task (an app reads the board): Team board holds it for the owner's yes

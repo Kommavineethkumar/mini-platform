@@ -750,7 +750,8 @@
             }
           },
           "started": { "type": "boolean", "description": "personal: the owner pressed Start on a task someone else wrote." },
-          "budgetMs": { "type": "integer", "minimum": 1, "description": "personal: how long the run may take before it is stopped and the task fails (the caller's own time limit, less a margin)." }
+          "budgetMs": { "type": "integer", "minimum": 1, "description": "personal: how long the run may take before it is stopped and the task fails (the caller's own time limit, less a margin; 15 minutes when not given)." },
+          "sentAt": { "type": "integer", "minimum": 0, "description": "personal: when the driver sent the run (unix ms): a personal_stop it sent since then stops the run, also one that arrived first." }
         }
       },
       "output": { "type": "object" },

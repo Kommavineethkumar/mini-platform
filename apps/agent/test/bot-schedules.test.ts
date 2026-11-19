@@ -443,6 +443,22 @@ describe("a bot's triggers made by anyone but the person", () => {
 });
 
 describe("a personal board's run and its driver's claim", () => {
+  it("is stopped by a stop its driver sent before the run got here, and not by one older than the run", async () => {
+    const f = fakeCtx(() => say("Tidied."));
+    const id = await makeBot(f.ctx);
+    const board = { kind: "app", appId: "dev.mini.teamboard" };
+    const task = { id: "tsk_2", title: "Tidy", notes: "", writers: ["me"], assignedVia: "me" };
+    // the driver sent the run, lost the claim and sent its stop, all before the run reached the Agent
+    const sentAt = Date.now();
+    await work(f.ctx, { op: "personal_stop", botId: id, taskId: "tsk_2", driver: "drv_a" }, board);
+    expect(await work(f.ctx, { op: "personal", botId: id, driver: "drv_a", sentAt, task }, board)).toMatchObject({ state: "failed", lost: true });
+    expect(f.models()).toHaveLength(0);
+    // a stop from before this run was sent is another run's: this one runs
+    await work(f.ctx, { op: "personal_stop", botId: id, taskId: "tsk_2", driver: "drv_b" }, board);
+    await new Promise((r) => setTimeout(r, 5));
+    expect(await work(f.ctx, { op: "personal", botId: id, driver: "drv_b", sentAt: Date.now(), task }, board)).toMatchObject({ state: "done", text: "Tidied." });
+  });
+
   it("stops at once when its driver lost the claim (personal_stop), not at the end of its time", async () => {
     let release: (() => void) | undefined;
     const f = fakeCtx(async () => {
