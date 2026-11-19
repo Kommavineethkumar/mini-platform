@@ -7,6 +7,7 @@ import { botScheduleId, desiredSchedules, sameSchedule, scheduleTriggerOf, syncB
 import { hostScheduleOf } from "../src/core/bot-engine";
 import { declinedRuns, scheduledRuns } from "../src/core/schedule-queue";
 import { createWorkerPlatform } from "../src/platform/worker";
+import { AgentStore } from "../src/core/store";
 import type { Conversation } from "../src/core/types";
 import worker from "../src/worker";
 
@@ -315,6 +316,28 @@ describe("one gate for every fire", () => {
     expect(JSON.stringify(f.models().at(-1))).toContain("trigger_request from=\\\"app:dev.acme.other\\\"");
     expect(await scheduledRuns(f.store, id)).toEqual([]);
     expect(await declinedRuns(f.store, id)).toEqual([]);
+  });
+
+  it("holds anyone else's ask to Ask mode, and keeps a stricter mode it asked for, also on the owner's Start", async () => {
+    const f = fakeCtx(() => say("Done."));
+    const id = await makeBot(f.ctx, { mode: "full" });
+    const modeOf = async (runId: string) => (await new AgentStore(f.store).getRun(runId))?.mode;
+    const ask = (input: Record<string, unknown>, actor: unknown) => worker["agent.ask.v1"]({ prompt: "Go.", conversationId: id, ...input } as never, { ...f.ctx, actor } as never) as Promise<any>;
+    // the rules let this app start the bot: its run is still held to Ask, however full the bot and the settings are
+    await setRules(f.ctx, id, { apps: [{ app: "dev.acme.other", start: "start", results: "post" }] });
+    const other = { kind: "app", appId: "dev.acme.other" };
+    expect(await modeOf((await ask({}, other)).runId)).toBe("ask");
+    expect(await modeOf((await ask({ mode: "read" }, other)).runId)).toBe("read");
+    // the person's own ask keeps the bot's mode
+    expect(await modeOf((await ask({}, { kind: "user" })).runId)).toBe("full");
+    // a heartbeat an agent made waits; the owner's Start runs it in the mode Recipes asked for, never looser than Ask
+    for (const [routine, asked, want] of [["r1", "read", "read"], ["r2", undefined, "ask"], ["r3", "full", "ask"]] as const) {
+      const queued = await ask({ heartbeat: { routineId: routine, scheduledFor: hoursAgo(1), by: "agent" }, ...(asked ? { mode: asked } : {}) }, RECIPES);
+      expect(queued).toMatchObject({ status: "queued" });
+      const started = await work(f.ctx, { op: "queue_start", id: queued.queuedId });
+      expect(started).toMatchObject({ started: true });
+      expect(await modeOf(started.runId)).toBe(want);
+    }
   });
 
   it("applies the rules of now on Start: one the owner since set to never does not run", async () => {

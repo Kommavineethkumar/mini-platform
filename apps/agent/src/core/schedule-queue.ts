@@ -42,6 +42,8 @@ export interface QueuedFiring {
   kind?: string;
   payload?: unknown;
   prompt?: string;
+  /** The mode a heartbeat asked for (`agent.ask.v1`'s `mode`): its run on Start is no looser. */
+  mode?: "read" | "ask" | "full";
 }
 
 /** Most of a bot's own schedule runs kept waiting: the oldest goes first when another is due (the newest firing is the one worth starting). */

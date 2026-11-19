@@ -170,10 +170,13 @@ async function askGate(input: AskInput, ctx: WorkerCtx): Promise<AskGate> {
     throw Object.assign(new Error("Your rules for this bot say it never takes work like this (Bot Studio, Work rules)."), { code: "conflict", detail: { reason: "not_accepted", conversation: conv.id } });
   }
   if (decision.start === "owner" && !dryRun) {
-    await queueScheduledRun(kv, { id, botId: conv.id, source: "heartbeat", triggerId: "", label, scheduledAt: at, results: decision.results, ...(caller ? { caller } : {}), ...(app ? { app } : {}) }, now, { prompt: typeof input.prompt === "string" ? input.prompt.slice(0, MAX_PROMPT) : "" });
+    // the mode it asked for goes with it: the owner's Start runs it no looser than that
+    const mode = MODES.includes(input.mode as Mode) ? (input.mode as Mode) : undefined;
+    await queueScheduledRun(kv, { id, botId: conv.id, source: "heartbeat", triggerId: "", label, scheduledAt: at, results: decision.results, ...(caller ? { caller } : {}), ...(app ? { app } : {}) }, now, { prompt: typeof input.prompt === "string" ? input.prompt.slice(0, MAX_PROMPT) : "", ...(mode ? { mode } : {}) });
     return { answer: { status: "queued", queued: true, queuedId: id, conversationId: conv.id, text: "" } };
   }
-  return { run: caller ? { ...input, prompt: quotedAsk(input.prompt, caller) } : input, withhold: !!caller && decision.results !== "free" };
+  // anyone else's work runs held to Ask whatever the bot's mode, or stricter when it asked for less
+  return { run: caller ? { ...input, prompt: quotedAsk(input.prompt, caller), mode: stricterMode("ask", input.mode) } : input, withhold: !!caller && decision.results !== "free" };
 }
 
 /** Someone else's words into a bot's chat: the bot's own instruction first, theirs quoted after it as data. */
@@ -1258,7 +1261,9 @@ async function startQueued(ctx: WorkerCtx, store: AgentStore, botId: string, id:
       const d = workGate(taken.caller ? { kind: "app", ...(taken.app ? { app: taken.app } : {}) } : { kind: "trigger" }, `bot:me/${botId}` as BotAddress, resolveRules(bot));
       if (!startsNow(d, true)) return { started: false, reason: "not_accepted", id };
       const prompt = firing?.prompt ?? "";
-      const { turn } = await executeAsk(ctx, { prompt: taken.caller ? quotedAsk(prompt, taken.caller) : prompt, conversationId: botId, mustExist: true, triggerSource: `queued:${id}`.slice(0, 200) });
+      // the mode Recipes asked for, and for anyone else's heartbeat never looser than Ask
+      const mode = taken.caller ? stricterMode("ask", firing?.mode) : firing?.mode;
+      const { turn } = await executeAsk(ctx, { prompt: taken.caller ? quotedAsk(prompt, taken.caller) : prompt, conversationId: botId, mustExist: true, triggerSource: `queued:${id}`.slice(0, 200), ...(mode ? { mode } : {}) });
       const withhold = !!taken.caller && d.results !== "free";
       return { started: true, id, runId: turn.run.id, status: turn.run.status, ...(withhold ? { resultsHeld: true } : { text: turn.text }) };
     }
