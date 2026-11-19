@@ -112,10 +112,14 @@ interface HostEntry { id: string; enabled: boolean; nextAt: number | null; lastA
  */
 async function hostSet(ctx: WorkerCtx, r: Routine): Promise<HostEntry> {
   const plan = hostSchedule(r.schedule, r.tzOffsetMinutes, Date.now());
+  const catchUp = r.catchUp ?? defaultCatchUp(r.schedule);
   const res = await ctx.cap<{ schedule: HostEntry }>("schedule", "set", {
     id: r.id,
     ...plan.args,
-    catchUp: r.catchUp ?? defaultCatchUp(r.schedule),
+    catchUp,
+    // A heartbeat (a bot's check-in, most often) is a durable host schedule: a window that comes while Mini is closed or
+    // background work is paused is kept, the newest once if it catches up, and runs when Mini is back or the pause ends.
+    ...(isHeartbeat(r) ? { missed: catchUp ? "once" : "skip" } : {}),
     tzOffsetMinutes: plan.tzOffsetMinutes,
     action: FIRE_ACTION,
     input: { routineId: r.id },

@@ -145,6 +145,10 @@
           "deferred": {
             "type": "boolean",
             "description": "Set on the retry Recipes registers when a run was held back by Focus (the host sends it; do not set it yourself)."
+          },
+          "scheduledFor": {
+            "type": "integer",
+            "description": "Set by the host for a heartbeat's durable schedule: the window it was due for (unix ms)."
           }
         },
         "required": [

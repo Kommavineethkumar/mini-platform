@@ -222,6 +222,15 @@ describe("heartbeat runs", () => {
     expect(rec).not.toHaveProperty("text");
   });
 
+  it("registers a heartbeat as a durable host schedule: a window missed or paused through is kept as its catch-up says", async () => {
+    const { caps } = await hb(() => ({ text: "ok", status: "done" }));
+    // every 15 minutes does not catch up by default: a missed window is skipped, not run late
+    expect(caps.find((c) => c.capability === "schedule" && c.op === "set")!.args).toMatchObject({ catchUp: false, missed: "skip" });
+    const c = fakeCtx({ invoke: () => ({ text: "ok", status: "done" }) });
+    await worker["recipes.routine.create.v1"]({ conversationId: "conv_1", prompt: "Morning.", daily: "08:30" }, c.ctx);
+    expect(c.caps.find((x) => x.capability === "schedule" && x.op === "set")!.args).toMatchObject({ catchUp: true, missed: "once" });
+  });
+
   it("a run that stopped early is partial", async () => {
     const { ctx, routine } = await hb(() => ({ text: "Got partway.", status: "stopped" }));
     expect((await worker["recipes.routine.fire.v1"]({ routineId: routine.id }, ctx)).status).toBe("partial");
