@@ -263,6 +263,44 @@ describe("a personal board's queue", () => {
     expect(got.comments).toEqual([]);
   });
 
+  it("runs one task a call from the worker (each inside the action's time), and the host calls again while one ran", async () => {
+    const kv = casStore();
+    let invokes = 0;
+    const wctx = { actor: { kind: "app", appId: "dev.mini.teamboard" }, context: { workspace: ctx.workspace }, log() {}, cap: async (cap: string, op: string, args: any) => {
+      if (op === "get") return { value: kv.data.get(args.key) ?? null };
+      if (op === "compareExchange") return { swapped: await kv.compareExchange!(args.key, args.expected.present ? args.expected.value : undefined, args.replacement.present ? args.replacement.value : undefined) };
+      if (op === "set") return void (await kv.set(args.key, args.value));
+      throw new Error(`unexpected ${cap}/${op}`);
+    }, invoke: async () => { invokes++; return { state: "done", text: "Done.", botTitle: "Scout", results: "free" }; } } as any;
+    const board = personalBoard(kv, ctx);
+    await board.api.createTask({ title: "One", assignee: "bot:me/b1" });
+    await board.api.createTask({ title: "Two", assignee: "bot:me/b1" });
+    expect(await worker["teamboard.personal.work.v1"]({} as never, wctx)).toEqual({ ran: 1, open: 1 });
+    expect(invokes).toBe(1);
+    expect(await worker["teamboard.personal.work.v1"]({} as never, wctx)).toEqual({ ran: 1, open: 0 });
+    expect(await worker["teamboard.personal.work.v1"]({} as never, wctx)).toEqual({ ran: 0, open: 0 });
+    expect(invokes).toBe(2);
+  });
+
+  it("stops waiting for a run whose claim another driver took, and reports nothing of it", async () => {
+    const kv = casStore();
+    let now = 1_000_000;
+    const board = personalBoard(kv, ctx, () => now);
+    const t = await board.api.createTask({ title: "Slow", assignee: "bot:me/b1" });
+    // the Agent never answers this run
+    const never = () => new Promise<PersonalRun>(() => {});
+    const driving = drivePersonalWork(board, never, { host: "A", renewEveryMs: 5, max: 1 });
+    await new Promise((r) => setTimeout(r, 10));
+    now += PERSONAL_RECLAIM_MS + 1;
+    expect(await personalBoard(kv, ctx, () => now).work.reclaim(t.id, "B")).toBe(true);
+    // A's next renewal finds B holding it: A stops waiting at once
+    const ran = await Promise.race([driving, new Promise<string>((r) => setTimeout(() => r("still waiting"), 500))]);
+    expect(ran).toBe(1);
+    const got = await board.api.task(t.id);
+    expect(got.task.work).toMatchObject({ state: "claimed", host: "B" });
+    expect(got.comments).toEqual([]);
+  });
+
   it("runs from the worker with no window open: the host starts teamboard.personal.work.v1, which asks the Agent", async () => {
     const kv = casStore();
     const invokes: { action: string; input: any }[] = [];
@@ -277,8 +315,11 @@ describe("a personal board's queue", () => {
     // my task for my bot, written on the board, while the window was open
     const t = await personalBoard(kv, ctx).api.createTask({ title: "Tidy", assignee: "bot:me/b1" });
     expect(await worker["teamboard.personal.work.v1"]({} as never, wctx)).toEqual({ ran: 1, open: 0 });
-    expect(invokes).toEqual([{ action: "agent.bot.work.v1", input: { op: "personal", botId: "b1", task: expect.objectContaining({ id: t.id, writers: ["me"], assignedVia: "me" }) } }]);
+    expect(invokes).toEqual([{ action: "agent.bot.work.v1", input: { op: "personal", botId: "b1", task: expect.objectContaining({ id: t.id, writers: ["me"], assignedVia: "me" }), budgetMs: expect.any(Number) } }]);
     expect(invokes[0]!.input.started).toBeUndefined();
+    // the run's time ends a minute before the action's own limit (600 s), so it is reported inside it
+    expect(invokes[0]!.input.budgetMs).toBeGreaterThan(530_000);
+    expect(invokes[0]!.input.budgetMs).toBeLessThanOrEqual(540_000);
     const done = await personalBoard(kv, ctx).api.task(t.id);
     expect(done.task.work).toEqual({ state: "done" });
     expect(done.comments).toEqual([expect.objectContaining({ body: "Tidied.", from: "bot:me/b1" })]);

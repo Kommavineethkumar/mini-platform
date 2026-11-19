@@ -73,6 +73,8 @@ pub const PERSONAL_ACTION: &str = "teamboard.personal.work.v1";
 const PERSONAL_PREFIX: &str = "personal:board:";
 /// How often every local workspace's personal board is looked at again, for claims that went stale (a device that slept).
 const PERSONAL_SWEEP_MS: u64 = 5 * 60_000;
+/// Most calls of Team board's driver one wake makes (one task each); work left after them waits for the next wake or sweep.
+const MAX_PERSONAL_PASSES: usize = 50;
 
 #[derive(Default)]
 struct Flight {
@@ -465,22 +467,44 @@ async fn drive_personal(state: &S, workspace: &str) -> MiniResult<()> {
     if !agent.enabled || agent.manifest.action(WORK_ACTION).is_none() {
         return Ok(());
     }
-    let req = InvokeRequest { action: PERSONAL_ACTION.into(), input: json!({}), context: Some(ctx), task: None, wait_ms: 0 };
-    match dispatch::invoke(state, Actor::App { app_id: TEAMBOARD_APP.into() }, req).await {
-        Ok(InvokeResponse::Ok { output, .. }) => {
-            if output["ran"].as_u64().is_some_and(|n| n > 0) {
-                tracing::info!(workspace, ran = %output["ran"], "ran personal board bot work");
-            }
-            let mut open = personal_open().lock().unwrap();
-            if output["open"].as_u64().is_some_and(|n| n > 0) {
-                open.insert(workspace.to_string());
-            } else {
-                open.remove(workspace);
-            }
+    // Team board runs one task a call, inside its action's time limit: call again while one ran, until the board has nothing it can
+    // take, background work is paused (the rest is held for the pause's end), or a pass cap is reached (the sweep goes on).
+    for _ in 0..MAX_PERSONAL_PASSES {
+        if crate::background::paused(state) {
+            hold(state, (String::new(), workspace.to_string(), Kind::Personal));
+            break;
         }
-        Ok(InvokeResponse::Pending { .. }) => tracing::info!(workspace, "personal board bot work asked for an approval before starting"),
-        Ok(InvokeResponse::Denied { error, .. }) => tracing::info!(workspace, error = %error.message, "personal board bot work not run"),
-        Err(e) => tracing::info!(workspace, error = %e.message, "personal board bot work not run"),
+        let req = InvokeRequest { action: PERSONAL_ACTION.into(), input: json!({}), context: Some(ctx.clone()), task: None, wait_ms: 0 };
+        let ran = match dispatch::invoke(state, Actor::App { app_id: TEAMBOARD_APP.into() }, req).await {
+            Ok(InvokeResponse::Ok { output, .. }) => {
+                let ran = output["ran"].as_u64().unwrap_or(0);
+                if ran > 0 {
+                    tracing::info!(workspace, ran, "ran personal board bot work");
+                }
+                let mut open = personal_open().lock().unwrap();
+                if output["open"].as_u64().is_some_and(|n| n > 0) {
+                    open.insert(workspace.to_string());
+                } else {
+                    open.remove(workspace);
+                }
+                ran
+            }
+            Ok(InvokeResponse::Pending { .. }) => {
+                tracing::info!(workspace, "personal board bot work asked for an approval before starting");
+                0
+            }
+            Ok(InvokeResponse::Denied { error, .. }) => {
+                tracing::info!(workspace, error = %error.message, "personal board bot work not run");
+                0
+            }
+            Err(e) => {
+                tracing::info!(workspace, error = %e.message, "personal board bot work not run");
+                0
+            }
+        };
+        if ran == 0 {
+            break;
+        }
     }
     Ok(())
 }

@@ -19,6 +19,8 @@ type Log = Arc<Mutex<Vec<(String, String)>>>;
 
 struct Stub {
     log: Log,
+    /// How many of the driver's next calls run a task (`ran: 1`) before the board has nothing left.
+    tasks: Arc<Mutex<usize>>,
 }
 
 impl WorkerExecutor for Stub {
@@ -27,12 +29,18 @@ impl WorkerExecutor for Stub {
         Box::pin(async move { f.await.map(|(v, _)| v) })
     }
     fn run_measured(&self, _app: InstalledApp, action: String, _input: Value, actor: Actor, context: Context, _task: Option<String>, _env: Arc<dyn HostEnv>) -> BoxFuture<'static, MiniResult<(Value, RunStats)>> {
-        let log = self.log.clone();
+        let (log, tasks) = (self.log.clone(), self.tasks.clone());
         Box::pin(async move {
             let out = if action == DRIVE {
                 // headless, as Team board itself
                 assert!(matches!(&actor, Actor::App { app_id } if app_id == BOARD), "{actor:?}");
-                json!({ "ran": 0, "open": 0 })
+                let mut left = tasks.lock().unwrap();
+                if *left > 0 {
+                    *left -= 1;
+                    json!({ "ran": 1, "open": *left })
+                } else {
+                    json!({ "ran": 0, "open": 0 })
+                }
             } else {
                 json!({})
             };
@@ -92,7 +100,7 @@ async fn pause_background_work_holds_the_personal_board_driver_until_the_pause_e
         .memory_keystore()
         .port(0)
         .capability(Arc::new(mini_caps::kv::KvCap))
-        .worker(Arc::new(Stub { log: log.clone() }))
+        .worker(Arc::new(Stub { log: log.clone(), tasks: Default::default() }))
         .ui_dir(None)
         .build()
         .unwrap()
@@ -152,5 +160,47 @@ async fn pause_background_work_holds_the_personal_board_driver_until_the_pause_e
     host.sweep_personal_boards();
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(drives(&log, &ws), 3, "a board with nothing open was swept again: {:?}", log.lock().unwrap());
+    let _ = host.stop().await;
+}
+
+/// Team board runs one personal task a call (inside its action's time limit): one wake calls it again while a task ran, and a
+/// pause between two calls holds the rest until the pause ends.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_wake_drives_the_personal_board_one_task_a_call_until_none_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let log: Log = Default::default();
+    let tasks: Arc<Mutex<usize>> = Default::default();
+    let host = HostBuilder::new(dir.path().join("profile"))
+        .memory_keystore()
+        .port(0)
+        .capability(Arc::new(mini_caps::kv::KvCap))
+        .worker(Arc::new(Stub { log: log.clone(), tasks: tasks.clone() }))
+        .ui_dir(None)
+        .build()
+        .unwrap()
+        .serve()
+        .await
+        .unwrap();
+    let shell = host.shell_token.clone();
+    install(&host, "dev.mini.agent").await;
+    install(&host, BOARD).await;
+    let (_, ctx) = http("GET", format!("{}/api/v1/contexts", host.url()), shell.clone(), None).await;
+    let ws = ctx["local"][0]["id"].as_str().expect("a local workspace").to_string();
+    http("PUT", format!("{}/api/v1/contexts/active", host.url()), shell.clone(), Some(json!({"workspace": ws}))).await;
+    let (_, tok) = http("POST", format!("{}/api/v1/apps/{BOARD}/token", host.url()), shell.clone(), None).await;
+    let board = tok["token"].as_str().unwrap().to_string();
+    let write = |n: u32| {
+        let (url, board, key) = (format!("{}/api/v1/cap/storage.kv/set", host.url()), board.clone(), format!("personal:board:{ws}"));
+        async move {
+            let (st, r) = http("POST", url, board, Some(json!({"key": key, "value": {"tasks": [], "comments": [], "n": n}}))).await;
+            assert_eq!(st, 200, "{r}");
+        }
+    };
+    // three tasks to run: one change to the board, four calls (three that ran one each, and the one that found none)
+    *tasks.lock().unwrap() = 3;
+    write(1).await;
+    until_drives(&log, &ws, 4, "one wake to call the driver until no task ran").await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(drives(&log, &ws), 4, "{:?}", log.lock().unwrap());
     let _ = host.stop().await;
 }

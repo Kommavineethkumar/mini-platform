@@ -1033,6 +1033,8 @@ interface BotWorkInput {
   task?: { id?: string; title?: string; notes?: string; writers?: unknown[]; assignedVia?: unknown };
   /** `personal`: the owner pressed Start on a task someone else wrote. */
   started?: boolean;
+  /** `personal`: how long the run may take (ms) before it is stopped and the task fails; the caller's own time limit, less a margin. */
+  budgetMs?: number;
   /** `rules`: the bot's new work rules (core/work.ts `WorkRules`), and `confirm` for a rule that lets remote mail run unattended. */
   rules?: unknown;
   confirm?: boolean;
@@ -1244,7 +1246,18 @@ async function personalWork(input: BotWorkInput, ctx: WorkerCtx, store: AgentSto
   }
   const task: WorkTask = { id, title, notes: typeof t?.notes === "string" ? t.notes.slice(0, 10_000) : "", assignee: address, assignedBy: null, workspaceId: "", projectId: null, column: "", depth: 0, work: null, bot: null };
   const chat = await ensureWorkChat(store, bot, id);
-  const r = await headlessBotRun(ctx, bot, chat, taskPrompt(task, address, { personal: { ownerWrote } }), { triggerSource: `task:${id}` });
+  // the caller's time: a run still going at the end of it is stopped, and the task fails rather than staying "running"
+  const budget = typeof input?.budgetMs === "number" && Number.isFinite(input.budgetMs) && input.budgetMs > 0 ? Math.min(input.budgetMs, 3_600_000) : undefined;
+  const timeUp = new AbortController();
+  let outOfTime = false;
+  const timer = budget !== undefined ? setTimeout(() => { outOfTime = true; timeUp.abort(); }, budget) : undefined;
+  let r: Awaited<ReturnType<typeof headlessBotRun>>;
+  try {
+    r = await headlessBotRun(ctx, bot, chat, taskPrompt(task, address, { personal: { ownerWrote } }), { triggerSource: `task:${id}` }, {}, timeUp.signal);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+  if (outOfTime) return { taskId: id, state: "failed", text: r.text, runId: r.runId, error: "The run took longer than its time and was stopped.", botTitle: bot.title, results: gate.results };
   const state = r.needsOwner ? "waiting_owner" : r.status === "done" ? "done" : "failed";
   // `results: ask`: the report goes to whoever wrote the task (an app reads the board): Team board holds it for the owner's yes
   return { taskId: id, state, ...(state === "waiting_owner" ? { wait: "approval" } : {}), text: r.text, runId: r.runId, ...(r.error ? { error: r.error } : {}), botTitle: bot.title, results: gate.results };

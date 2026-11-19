@@ -512,6 +512,25 @@ describe("agent.bot.work.v1", () => {
     expect(p.comments).toHaveLength(0);
   });
 
+  it("stops a personal board's run at the caller's time (budgetMs): the task fails rather than staying running", async () => {
+    const p: Portal = { t: wt(), comments: [], created: [], members: [], moves: [] };
+    const { ctx } = teamCtx([], p, { org: null, actor: { kind: "app", appId: "dev.mini.teamboard" } });
+    const id = await botIn(ctx);
+    // a model that takes longer than the run may
+    const base = ctx.cap.bind(ctx);
+    ctx.cap = async (cap: string, op: string, args: any = {}) => {
+      if (cap === "model" && op === "complete") {
+        await new Promise((r) => setTimeout(r, 400));
+        return end("Too late.");
+      }
+      return base(cap, op, args);
+    };
+    const t0 = Date.now();
+    const out = await worker["agent.bot.work.v1"]({ op: "personal", botId: id, budgetMs: 50, task: { id: "tsk_9", title: "Slow", notes: "", writers: ["me"], assignedVia: "me" } } as never, ctx as never);
+    expect(out).toMatchObject({ taskId: "tsk_9", state: "failed", error: expect.stringContaining("longer than its time") });
+    expect(Date.now() - t0).toBeLessThan(5_000);
+  });
+
   it("holds a personal board's task to Ask, and runs one an app or an agent wrote only on its owner's Start", async () => {
     const p: Portal = { t: wt(), comments: [], created: [], members: [], moves: [] };
     const invokes: any[] = [];

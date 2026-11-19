@@ -290,7 +290,7 @@
     {
       "id": "teamboard.personal.work.v1",
       "title": "Run my bots' tasks on my personal board",
-      "description": "Runs the bot tasks queued on this device's personal board through the Agent, held to Ask, and reports back on each task. Mini starts it in the background when the board changes, so the tasks run with no window open; a task an app or an agent wrote waits for your Start unless your bot's work rules let it start.",
+      "description": "Runs the next bot task queued on this device's personal board through the Agent, held to Ask, and reports back on it (one task a call, stopped before this action's time limit; Mini calls again while one ran). Mini starts it in the background when the board changes, so the tasks run with no window open; a task an app or an agent wrote waits for your Start unless your bot's work rules let it start.",
       "input": {
         "type": "object",
         "properties": {}
