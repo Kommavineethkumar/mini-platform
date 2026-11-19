@@ -172,6 +172,30 @@ describe("a personal board's queue", () => {
     return s;
   }
 
+  it("keeps a held report under the claim that ran it: a stale driver neither replaces nor deletes the winner's", async () => {
+    const kv = casStore();
+    let now = 1_000_000;
+    const clock = () => now;
+    const board = personalBoard(kv, ctx, clock);
+    const t = await board.api.createTask({ title: "Summarise my notes", assignee: "bot:me/b1", assigneeLabel: "Scout" });
+    // driver A claims and starts; its device sleeps; B takes the stale claim and holds its report
+    expect(await board.work.move(t.id, "queued", "claimed", { host: "A" })).toBe(true);
+    expect(await board.work.move(t.id, "claimed", "running", { host: "A" })).toBe(true);
+    now += PERSONAL_RECLAIM_MS + 1;
+    expect(await board.work.reclaim(t.id, "B")).toBe(true);
+    expect(await board.work.move(t.id, "claimed", "running", { host: "B" })).toBe(true);
+    expect(await board.work.hold(t.id, { text: "From B.", botTitle: "Scout", at: now, host: "B" })).toBe(true);
+    expect(await board.work.move(t.id, "running", "waiting_owner", { host: "B", wait: "result" })).toBe(true);
+    // A wakes with its own report: not kept (its claim is gone), and its tidy-up after the failed move leaves B's alone
+    expect(await board.work.hold(t.id, { text: "Stale, from A.", botTitle: "Scout", at: now, host: "A" })).toBe(false);
+    expect(await board.work.move(t.id, "running", "waiting_owner", { host: "A", wait: "result" })).toBe(false);
+    await board.work.dropHeld(t.id, "A");
+    expect((await board.work.held(t.id))?.text).toBe("From B.");
+    // the owner posts what waits: B's
+    expect(await postPersonalHeld(board, t.id, "From B.")).toBe(true);
+    expect((await board.api.task(t.id)).comments).toEqual([expect.objectContaining({ body: "From B." })]);
+  });
+
   it("is claimed by compare-and-set: two drivers over one store (the view, the worker) never run a task twice", async () => {
     const kv = casStore();
     const view = personalBoard(kv, ctx);

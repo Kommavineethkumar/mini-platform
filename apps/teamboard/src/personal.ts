@@ -297,12 +297,17 @@ export interface PersonalWork {
    * the board's tasks sees it before the owner lets it go; it survives a restart.
    */
   held(id: string): Promise<PersonalHeld | undefined>;
-  hold(id: string, h: PersonalHeld): Promise<void>;
-  dropHeld(id: string): Promise<void>;
+  /**
+   * Keep a run's report under its claim (`h.host`): only while that claim still runs the task, so a driver whose claim another
+   * took never replaces the winner's report. False when the claim is gone.
+   */
+  hold(id: string, h: PersonalHeld): Promise<boolean>;
+  /** Drop the report: with `host`, only that claim's (a driver tidying up after a lost move); without, whatever waits (the owner). */
+  dropHeld(id: string, host?: string): Promise<void>;
 }
 
-/** A personal task's report that waits for its owner: what the bot wrote, and as whom it goes on the task. */
-export interface PersonalHeld { text: string; botTitle: string; at: number }
+/** A personal task's report that waits for its owner: what the bot wrote, as whom it goes on the task, and the claim that ran it. */
+export interface PersonalHeld { text: string; botTitle: string; at: number; host?: string }
 /** The longest report (a comment's length). */
 export const MAX_PERSONAL_REPORT = 4000;
 export const personalHeldKey = (workspace: string, id: string): string => `personal:held:${bare(workspace) || "default"}:${id}`;
@@ -511,7 +516,8 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
       const t = s.tasks.find((x) => x.id === id);
       if (!t?.work || t.work.state !== from || !workMoveAllowed(from, to)) return false;
       if (extra.host && (from === "claimed" || from === "running") && t.work.host && t.work.host !== extra.host) return false;
-      const claim = (to === "claimed" || to === "running") && extra.host ? { host: extra.host, claimedAt: now } : {};
+      // a claim names its driver; so does a report waiting for its owner (the held report is that run's, `hold`)
+      const claim = (to === "claimed" || to === "running") && extra.host ? { host: extra.host, claimedAt: now } : to === "waiting_owner" && extra.wait === "result" && extra.host ? { host: extra.host } : {};
       t.work = { state: to, ...claim, ...(to === "waiting_owner" ? { wait: extra.wait ?? "start" } : {}), ...(extra.error && (to === "failed" || to === "waiting_owner") ? { error: extra.error.slice(0, 500) } : {}) };
       t.updatedAt = now;
       return true;
@@ -539,9 +545,36 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
       const h = (await store.get<PersonalHeld>(personalHeldKey(ws, id))) ?? undefined;
       return h && typeof h.text === "string" ? h : undefined;
     },
-    hold: (id, h) => store.set(personalHeldKey(ws, id), { text: h.text.slice(0, MAX_PERSONAL_REPORT), botTitle: h.botTitle.slice(0, 60), at: h.at }),
-    // a store with no delete keeps an empty value: it is no report
-    dropHeld: (id) => (store.delete ? store.delete(personalHeldKey(ws, id)) : store.set(personalHeldKey(ws, id), null)),
+    hold: async (id, h) => {
+      const k = personalHeldKey(ws, id);
+      const value = { text: h.text.slice(0, MAX_PERSONAL_REPORT), botTitle: h.botTitle.slice(0, 60), at: h.at, ...(h.host ? { host: h.host } : {}) };
+      for (let attempt = 0; attempt < 10; attempt++) {
+        // under the claim: the task must still be running as `host` (a stale driver's report never lands over the winner's)
+        if (h.host) {
+          const w = (await queue.then(read)).tasks.find((x) => x.id === id)?.work;
+          if (!w || w.state !== "running" || w.host !== h.host) return false;
+        }
+        const cur = await store.get(k);
+        if (!atomic || !store.compareExchange) { await store.set(k, value); return true; }
+        try {
+          if (await store.compareExchange(k, cur ?? undefined, value)) return true;
+        } catch (e) {
+          if ((e as { code?: unknown })?.code !== "unsupported") throw e;
+          atomic = false;
+        }
+      }
+      return false;
+    },
+    dropHeld: async (id, host) => {
+      const k = personalHeldKey(ws, id);
+      // a store with no delete keeps an empty value: it is no report
+      const drop = () => (store.delete ? store.delete(k) : store.set(k, null));
+      if (!host) return drop();
+      const cur = await store.get<PersonalHeld>(k);
+      if (!cur || cur.host !== host) return; // another claim's report, or none: not this driver's to drop
+      if (!atomic || !store.compareExchange) return drop();
+      await store.compareExchange(k, cur, undefined).catch((e) => { if ((e as { code?: unknown })?.code === "unsupported") return drop(); throw e; });
+    },
   };
   return { api, work };
 }
@@ -608,8 +641,9 @@ async function runClaimed(board: { api: BoardApi; work: PersonalWork }, t0: Task
   else if (r.state === "failed") await mv("failed", { error: r.error ?? "The run failed." });
   else if (r.results === "ask") {
     // whoever wrote it (an app reads the board) sees the report only once the owner lets it go
-    await board.work.hold(t.id, { text: (r.text ?? "").trim() || "Done.", botTitle: r.botTitle ?? t.assigneeLabel ?? bot, at: Date.now() });
-    if (!(await mv("waiting_owner", { wait: "result", error: "Its report waits for you: read it, then post it or turn it down." }))) await board.work.dropHeld(t.id);
+    // kept under this claim: none when another driver took the task over meanwhile, and only this claim's goes if the move fails
+    if (!(await board.work.hold(t.id, { text: (r.text ?? "").trim() || "Done.", botTitle: r.botTitle ?? t.assigneeLabel ?? bot, at: Date.now(), host }))) return;
+    if (!(await mv("waiting_owner", { wait: "result", error: "Its report waits for you: read it, then post it or turn it down." }))) await board.work.dropHeld(t.id, host);
   } else if (await mv("done")) {
     // done only while this driver held it: the report follows the move, once
     await board.work.report(t.id, r.text ?? "Done.", t.assignee as BotAddress, r.botTitle ?? t.assigneeLabel ?? bot);
@@ -625,7 +659,8 @@ export async function postPersonalHeld(board: { api: BoardApi; work: PersonalWor
   if (!body || body.length > MAX_PERSONAL_REPORT) throw Object.assign(new Error(`A report is 1–${MAX_PERSONAL_REPORT} characters.`), { code: "invalid_input" });
   const { task: t } = await board.api.task(id);
   const held = await board.work.held(id);
-  if (!held || t.work?.state !== "waiting_owner" || t.work.wait !== "result" || !myBot(t)) return false;
+  // the report of the run that left it waiting, none other
+  if (!held || t.work?.state !== "waiting_owner" || t.work.wait !== "result" || !myBot(t) || (held.host !== undefined && held.host !== t.work.host)) return false;
   if (!(await board.work.move(id, "waiting_owner", "done"))) return false;
   await board.work.report(id, body, t.assignee as BotAddress, held.botTitle);
   await board.work.dropHeld(id);
