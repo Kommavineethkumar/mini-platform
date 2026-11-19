@@ -21,7 +21,7 @@ vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<object>()), mini: sdk.min
 
 import { TaskSheet } from "../src/TaskSheet";
 import { memberLabel, workLabel, type BoardData, type BotMember, type Task } from "../src/core";
-import { PERSONAL_RECLAIM_MS, personalKey, declinePersonalWork, drivePersonalWork, ownersOwn, personalBoard, personalHeldKey, postPersonalHeld, startPersonalWork, type KvStore, type PersonalRun } from "../src/personal";
+import { PERSONAL_RECLAIM_MS, personalKey, declinePersonalWork, drivePersonalWork, ownersOwn, personalBoard, personalHeldKey, postPersonalHeld, startPersonalWork, type KvStore, type PersonalRun, type RunPersonal } from "../src/personal";
 import worker from "../src/worker";
 
 const host = document.createElement("div");
@@ -301,6 +301,23 @@ describe("a personal board's queue", () => {
     expect(got.comments).toEqual([]);
   });
 
+  it("tells the Agent to stop the run of a claim it lost, naming its own driver only (the new holder's run goes on)", async () => {
+    const kv = casStore();
+    let now = 1_000_000;
+    const board = personalBoard(kv, ctx, () => now);
+    const t = await board.api.createTask({ title: "Slow", assignee: "bot:me/b1" });
+    const asked: { driver?: string }[] = [];
+    const never: RunPersonal = (_b, _t, o) => { asked.push({ ...(o?.driver ? { driver: o.driver } : {}) }); return new Promise<PersonalRun>(() => {}); };
+    const stops: [string, string, string][] = [];
+    const driving = drivePersonalWork(board, never, { host: "A", renewEveryMs: 5, max: 1, stop: async (bot, id, driver) => { stops.push([bot, id, driver]); } });
+    await new Promise((r) => setTimeout(r, 10));
+    now += PERSONAL_RECLAIM_MS + 1;
+    expect(await personalBoard(kv, ctx, () => now).work.reclaim(t.id, "B")).toBe(true);
+    expect(await Promise.race([driving, new Promise<string>((r) => setTimeout(() => r("still waiting"), 500))])).toBe(1);
+    expect(asked).toEqual([{ driver: "A" }]);
+    expect(stops).toEqual([["b1", t.id, "A"]]);
+  });
+
   it("runs from the worker with no window open: the host starts teamboard.personal.work.v1, which asks the Agent", async () => {
     const kv = casStore();
     const invokes: { action: string; input: any }[] = [];
@@ -315,7 +332,7 @@ describe("a personal board's queue", () => {
     // my task for my bot, written on the board, while the window was open
     const t = await personalBoard(kv, ctx).api.createTask({ title: "Tidy", assignee: "bot:me/b1" });
     expect(await worker["teamboard.personal.work.v1"]({} as never, wctx)).toEqual({ ran: 1, open: 0 });
-    expect(invokes).toEqual([{ action: "agent.bot.work.v1", input: { op: "personal", botId: "b1", task: expect.objectContaining({ id: t.id, writers: ["me"], assignedVia: "me" }), budgetMs: expect.any(Number) } }]);
+    expect(invokes).toEqual([{ action: "agent.bot.work.v1", input: { op: "personal", botId: "b1", task: expect.objectContaining({ id: t.id, writers: ["me"], assignedVia: "me" }), budgetMs: expect.any(Number), driver: expect.stringMatching(/^tbw_/) } }]);
     expect(invokes[0]!.input.started).toBeUndefined();
     // the run's time ends a minute before the action's own limit (600 s), so it is reported inside it
     expect(invokes[0]!.input.budgetMs).toBeGreaterThan(530_000);

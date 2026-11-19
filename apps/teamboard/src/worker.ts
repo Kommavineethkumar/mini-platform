@@ -13,7 +13,7 @@ import { PERSONAL_ME, drivePersonalWork, noSwap, personalApi, personalBoard, per
 
 /** `teamboard.personal.work.v1`'s time limit (its manifest `timeoutMs`): one run must end, and be reported, inside it. */
 export const PERSONAL_ACTION_TIMEOUT_MS = 600_000;
-import type { KvStore, PersonalRun, RunPersonal } from "./personal";
+import type { KvStore, PersonalRun, RunPersonal, StopPersonal } from "./personal";
 
 export type Actions = {
   "teamboard.tasks.list.v1": {
@@ -140,9 +140,14 @@ export function workerStore(ctx: Pick<WorkerCtx, "cap">): KvStore {
  * as Team board: never "started" (only the owner's Start in the sheet says that), so the Agent's gate decides alone.
  */
 export const workerRun = (ctx: Pick<WorkerCtx, "invoke">): RunPersonal => async (botId, t, o = {}) => {
-  const r = await ctx.invoke<PersonalRun & { runId?: string }>("agent.bot.work.v1", { op: "personal", botId, task: { id: t.id, title: t.title, notes: t.notes, writers: t.writtenBy ?? [], ...(t.assignedVia ? { assignedVia: t.assignedVia } : {}) }, ...(o.budgetMs !== undefined ? { budgetMs: Math.floor(o.budgetMs) } : {}) });
+  const r = await ctx.invoke<PersonalRun & { runId?: string }>("agent.bot.work.v1", { op: "personal", botId, task: { id: t.id, title: t.title, notes: t.notes, writers: t.writtenBy ?? [], ...(t.assignedVia ? { assignedVia: t.assignedVia } : {}) }, ...(o.budgetMs !== undefined ? { budgetMs: Math.floor(o.budgetMs) } : {}), ...(o.driver ? { driver: o.driver } : {}) });
   if (!r || !["done", "failed", "waiting_owner"].includes(r.state)) throw new Error("The Agent did not say how the task went.");
   return r;
+};
+
+/** The stop for a run this driver started whose claim it lost (or whose time ran out): the Agent ends that run at once. */
+export const workerStop = (ctx: Pick<WorkerCtx, "invoke">): StopPersonal => async (botId, taskId, driver) => {
+  await ctx.invoke("agent.bot.work.v1", { op: "personal_stop", botId, taskId, driver });
 };
 
 /** Outside an organisation (a local workspace) there is no portal: the board is the personal one on this device. */
@@ -313,7 +318,7 @@ export default defineWorker<Actions>({
     if (!(await store.get(personalKey(ctx.context.workspace)))) return { ran: 0, open: 0 };
     const board = personalBoard(store, ctx.context as Ctx);
     // one task a call, its run stopped before this action's own time limit: the host calls again while one ran
-    const ran = await drivePersonalWork(board, workerRun(ctx), { host: `tbw_${(ctx.context.workspace ?? "").replace(/[^\w]/g, "").slice(-12)}_${Date.now().toString(36)}`, max: 1, deadline: Date.now() + PERSONAL_ACTION_TIMEOUT_MS });
+    const ran = await drivePersonalWork(board, workerRun(ctx), { host: `tbw_${(ctx.context.workspace ?? "").replace(/[^\w]/g, "").slice(-12)}_${Date.now().toString(36)}`, max: 1, deadline: Date.now() + PERSONAL_ACTION_TIMEOUT_MS, stop: workerStop(ctx) });
     if (ran) ctx.log("ran personal board bot work", ran);
     // bot work still under way or queued here (another driver's claim, one deferred): the host looks again on its sweep
     const open = (await board.api.board()).tasks.filter((t) => t.work && ["queued", "claimed", "running"].includes(t.work.state)).length;

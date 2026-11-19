@@ -13,7 +13,7 @@ import { BoardSettings } from "./BoardSettings";
 import { ChooseTemplateCard } from "./Templates";
 import { onSidebarActivate, syncSidebar } from "./sidebar";
 import { PERSONAL_ME, declinePersonalWork, drivePersonalWork, noSwap, personalBoard, postPersonalHeld, startPersonalWork } from "./personal";
-import { runPersonalTask } from "./bots";
+import { runPersonalTask, stopPersonalTask } from "./bots";
 import type { KvStore } from "./personal";
 import { agentHandoff, runBlockedReason } from "./handoff";
 import type { HandoffContext } from "./handoff";
@@ -133,14 +133,14 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const drive = useCallback(async () => {
     if (!local || driving.current) return;
     driving.current = true;
-    try { if (await drivePersonalWork(local, runPersonalTask)) await load(true); }
+    try { if (await drivePersonalWork(local, runPersonalTask, { stop: stopPersonalTask })) await load(true); }
     catch { /* the Agent is not here: the tasks stay queued */ }
     finally { driving.current = false; await load(true); }
   }, [local, load]);
   // the owner starts a personal task an app or an agent wrote, having read it in the sheet
   const startWork = useCallback(async (t: Task) => {
     if (!local) return;
-    try { await startPersonalWork(local, t.id, runPersonalTask); }
+    try { await startPersonalWork(local, t.id, runPersonalTask, stopPersonalTask); }
     catch (e) { setError(explain(e)); }
     finally { await load(true); }
   }, [local, load]);
