@@ -7,9 +7,12 @@
 //! A personal board has no portal: its work is in Team board's own storage on this device, claimed there by compare-and-set
 //! (apps/teamboard/src/personal.ts). The router wakes Team board's driver for it (`teamboard.personal.work.v1`, headless, as
 //! Team board) when a local workspace's personal board changes, when the host starts, and every few minutes for claims that
-//! went stale; the driver claims, heartbeats and runs through the Agent's gate, as the board's view does. While "Pause background
-//! work" is on (background.rs) the router does not wake the driver; a board passed over then is looked at on the first sweep
-//! after the pause ends.
+//! went stale; the driver claims, heartbeats and runs through the Agent's gate, as the board's view does.
+//!
+//! "Pause background work" (background.rs) holds the whole router, as it holds routines and background triggers: no queue is
+//! read, nothing is claimed and no driver is woken while it is on. Each pull or drive passed over is kept (one per org and
+//! kind, or per board) and made once when the pause ends, by Resume or when its time runs out; claims made before the pause
+//! finish their run.
 //!
 //! Without the Agent (not installed here, off, too old, or without `portal.api`), nothing is claimed: the work stays queued
 //! for a device that can run it. A claim whose run never started is given back, and this host leaves that task alone for a
@@ -84,6 +87,62 @@ fn flights() -> &'static Mutex<HashMap<Key, Flight>> {
     F.get_or_init(Default::default)
 }
 
+/// Pulls and drives passed over while background work was paused, made once each when it ends; and the pause end a timer waits
+/// for (a pause that runs out says nothing, unlike Resume).
+fn held() -> &'static Mutex<(HashSet<Key>, Option<i64>)> {
+    static H: OnceLock<Mutex<(HashSet<Key>, Option<i64>)>> = OnceLock::new();
+    H.get_or_init(Default::default)
+}
+
+/// Keep `key` for the end of the pause, and make sure something wakes then: Resume does (`on_resumed`), and a timer at the
+/// pause's end for one that runs out.
+fn hold(state: &S, key: Key) {
+    let Some(until) = state.background.paused_until() else { return };
+    let arm = {
+        let mut h = held().lock().unwrap();
+        h.0.insert(key);
+        let arm = h.1 != Some(until);
+        h.1 = Some(until);
+        arm
+    };
+    if !arm {
+        return;
+    }
+    let weak = std::sync::Arc::downgrade(state);
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis((until - now_ms()).max(0) as u64 + 50)).await;
+        let Some(state) = weak.upgrade() else { return };
+        let mine = {
+            let mut h = held().lock().unwrap();
+            let mine = h.1 == Some(until);
+            if mine {
+                h.1 = None;
+            }
+            mine
+        };
+        // a longer pause set meanwhile has a timer of its own; Resume may have woken everything already
+        if mine {
+            on_resumed(&state);
+        }
+    });
+}
+
+/// The pause ended (Resume, or its time ran out): everything passed over is woken once. Still paused: nothing (a new pause).
+pub fn on_resumed(state: &S) {
+    if crate::background::paused(state) {
+        return;
+    }
+    let keys: Vec<Key> = std::mem::take(&mut held().lock().unwrap().0).into_iter().collect();
+    for (account, org, kind) in keys {
+        wake(state, &account, &org, kind);
+    }
+}
+
+/// A host event that may say the pause ended (Resume; a new pause says the same, and `on_resumed` then does nothing).
+fn resumed(e: &Event) -> bool {
+    e.kind == "settings.changed" && e.payload["keys"].as_array().is_some_and(|k| k.iter().any(|k| k == "background.pausedUntil"))
+}
+
 /// This host's name on a claim: made once and kept, so a restart still recognises its own claims.
 pub fn host_id(state: &S) -> String {
     if let Ok(Some(v)) = state.store.kv_get(NS, "host") {
@@ -148,15 +207,20 @@ fn wake(state: &S, account: &str, org: &str, kind: Kind) {
     tokio::spawn(async move {
         loop {
             let Some(state) = weak.upgrade() else { break };
-            let result = match kind {
-                Kind::Personal => drive_personal(&state, &key.1).await,
-                _ => match state.store.account_get(&key.0) {
-                    Ok(Some(acct)) => match kind {
-                        Kind::Tasks => pull_tasks(&state, &acct, &key.1).await,
-                        _ => pull_mail(&state, &acct, &key.1).await,
+            let result = if crate::background::paused(&state) {
+                hold(&state, key.clone());
+                Ok(())
+            } else {
+                match kind {
+                    Kind::Personal => drive_personal(&state, &key.1).await,
+                    _ => match state.store.account_get(&key.0) {
+                        Ok(Some(acct)) => match kind {
+                            Kind::Tasks => pull_tasks(&state, &acct, &key.1).await,
+                            _ => pull_mail(&state, &acct, &key.1).await,
+                        },
+                        _ => Ok(()),
                     },
-                    _ => Ok(()),
-                },
+                }
             };
             if let Err(e) = result {
                 tracing::info!(account = %key.0, org = %key.1, kind = ?kind, error = %e.message, "bot work not routed");
@@ -274,6 +338,11 @@ async fn pull_tasks(state: &S, acct: &AccountRow, org: &str) -> MiniResult<()> {
         if !here[ws].as_ref().is_some_and(|b| b.contains(&bot)) {
             continue;
         }
+        // paused while this pull went on: nothing more is claimed, and the pull is made again when the pause ends
+        if crate::background::paused(state) {
+            hold(state, (acct.id.clone(), org.to_string(), Kind::Tasks));
+            break;
+        }
         // Another of the owner's devices may claim it first: then this one leaves it.
         if !move_work(state, acct, id, from, "claimed", &host, None).await? {
             continue;
@@ -353,9 +422,9 @@ pub fn wake_open_personal(state: &S) {
     }
 }
 
-/// Follow the host's storage events for personal boards (started by `Host::serve`): a change wakes that board's driver; the
-/// host's start wakes every one, and a sweep every few minutes those with work still open (claims that went stale while a
-/// device slept).
+/// Follow the host's events for the router (started by `Host::serve`): a change to a personal board wakes that board's driver;
+/// the host's start wakes every one, and a sweep every few minutes those with work still open (claims that went stale while a
+/// device slept); the end of a pause wakes what it passed over.
 pub fn spawn_personal(state: S, mut stop: tokio::sync::watch::Receiver<bool>) {
     tokio::spawn(async move {
         let mut events = state.events.subscribe();
@@ -368,6 +437,8 @@ pub fn spawn_personal(state: S, mut stop: tokio::sync::watch::Receiver<bool>) {
                     Ok(ev) => {
                         if let Some(ws) = personal_change(&ev) {
                             wake(&state, "", &ws, Kind::Personal);
+                        } else if resumed(&ev) {
+                            on_resumed(&state);
                         }
                     }
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => wake_every_personal(&state),
@@ -392,13 +463,6 @@ async fn drive_personal(state: &S, workspace: &str) -> MiniResult<()> {
     }
     let Ok(Some(agent)) = apps::visible_app(state, &ctx, AGENT_APP) else { return Ok(()) };
     if !agent.enabled || agent.manifest.action(WORK_ACTION).is_none() {
-        return Ok(());
-    }
-    // "Pause background work" (background.rs): this turn is skipped and nothing queues, as for routines and background
-    // triggers. The board is kept for the sweep, so the first sweep after the pause looks at it again: work it holds is not
-    // left until the board next changes.
-    if crate::background::paused(state) {
-        personal_open().lock().unwrap().insert(workspace.to_string());
         return Ok(());
     }
     let req = InvokeRequest { action: PERSONAL_ACTION.into(), input: json!({}), context: Some(ctx), task: None, wait_ms: 0 };

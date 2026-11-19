@@ -158,6 +158,13 @@ async fn host(name: &str, url: &str, log: &Log, agent: Agentness) -> (RunningHos
 }
 
 async fn host_with(name: &str, url: &str, log: &Log, agent: Agentness, gives_back: bool) -> (RunningHost, tempfile::TempDir) {
+    let (host, dir) = unjoined(name, log, agent, gives_back).await;
+    join(&host, url).await;
+    (host, dir)
+}
+
+/// A host with the stub Agent (and the bundled one, as `agent` says) that has not joined the portal yet.
+async fn unjoined(name: &str, log: &Log, agent: Agentness, gives_back: bool) -> (RunningHost, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let host = HostBuilder::new(dir.path().join("profile"))
         .memory_keystore()
@@ -181,9 +188,13 @@ async fn host_with(name: &str, url: &str, log: &Log, agent: Agentness, gives_bac
             assert_eq!(st, 200, "{c}");
         }
     }
-    let (st, acct) = http("POST", format!("{}/api/v1/accounts", host.url()), shell, Some(json!({"portalUrl": url, "email": "ada@acme.test", "password": "x"}))).await;
-    assert_eq!(st, 200, "{acct}");
     (host, dir)
+}
+
+/// The owner signs the host in to the portal: from then on its router follows the org.
+async fn join(host: &RunningHost, url: &str) {
+    let (st, acct) = http("POST", format!("{}/api/v1/accounts", host.url()), host.shell_token.clone(), Some(json!({"portalUrl": url, "email": "ada@acme.test", "password": "x"}))).await;
+    assert_eq!(st, 200, "{acct}");
 }
 
 async fn until(what: &str, secs: u64, mut ok: impl FnMut() -> bool) {
@@ -270,4 +281,29 @@ async fn deferred_work_waits_for_its_time_and_the_router_wakes_for_it() {
     until("the deferred task to be claimed and run", 15, || log.lock().unwrap().iter().any(|(_, _, i)| i["op"] == "run")).await;
     let p = portal.lock().unwrap();
     assert_eq!(p.claims.iter().filter(|(_, s)| *s == 200).count(), 1, "{:?}", p.claims);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pause_background_work_holds_the_router_and_the_pull_it_passed_over_runs_when_it_ends() {
+    std::env::set_var("MINI_PORTAL_EVENTS_POLL_MS", "100");
+    let portal: Shared = Arc::new(Mutex::new(Portal { work: ("queued".into(), None), ..Default::default() }));
+    let url = fake_portal(portal.clone()).await;
+    let log: Log = Default::default();
+    let (h, _d) = unjoined("g", &log, Agentness::Granted, false).await;
+    // paused before the host follows the org: its first look at the queue (and the bots' mail) waits for the pause to end
+    h.background().pause(30).await;
+    join(&h, &url).await;
+    tokio::time::sleep(Duration::from_millis(2000)).await;
+    {
+        let p = portal.lock().unwrap();
+        assert_eq!((p.work_reads, p.claims.len()), (0, 0), "the router read the queue or claimed while paused: {:?}", p.claims);
+        assert!(log.lock().unwrap().is_empty(), "the Agent was started while paused: {:?}", log.lock().unwrap());
+    }
+    // Resume: the pull it passed over is made once, and the task is claimed and run
+    h.background().resume();
+    until("the task to be claimed and run after Resume", 15, || log.lock().unwrap().iter().any(|(_, _, i)| i["op"] == "run")).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let p = portal.lock().unwrap();
+    assert_eq!(p.claims.iter().filter(|(_, s)| *s == 200).count(), 1, "{:?}", p.claims);
+    assert_eq!(log.lock().unwrap().iter().filter(|(_, _, i)| i["op"] == "mail").count(), 1, "the bots' mail is read once after the pause: {:?}", log.lock().unwrap());
 }

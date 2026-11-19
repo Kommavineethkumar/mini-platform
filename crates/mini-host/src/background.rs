@@ -251,7 +251,13 @@ impl Background {
 
     /// Pause routines and stop and refuse helpers for `minutes` (clamped to a day). Returns when the pause ends.
     pub async fn pause(&self, minutes: i64) -> i64 {
-        let until = now_ms() + minutes.clamp(1, MAX_PAUSE_MINUTES) * 60_000;
+        self.pause_ms(minutes.clamp(1, MAX_PAUSE_MINUTES) * 60_000).await
+    }
+
+    /// The same for `ms` milliseconds, unclamped: for tests that watch a pause run out.
+    #[doc(hidden)]
+    pub async fn pause_ms(&self, ms: i64) -> i64 {
+        let until = now_ms() + ms.max(1);
         self.state.background.paused_until.store(until, Ordering::Relaxed);
         for app in self.services.app_ids() {
             self.services.stop_app(&app).await;

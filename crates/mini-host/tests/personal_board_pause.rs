@@ -1,6 +1,7 @@
 //! "Pause background work" holds the personal board's headless driver (botwork.rs, `teamboard.personal.work.v1`) as it holds
 //! routines and background triggers: a board that changes while the pause is on does not wake Team board's driver, nor does the
-//! sweep, and the first sweep after the pause ends looks at that board again (its bot work is not stranded until the next change).
+//! sweep, and the end of the pause (Resume, or its time running out) wakes it once (its bot work is not stranded until the
+//! board next changes).
 //! A host of its own (the router's state is process-wide), the bundled Agent and Team board, the real `storage.kv`; the worker
 //! is a stub that records each run.
 
@@ -84,7 +85,7 @@ async fn until_drives(log: &Log, ws: &str, n: usize, what: &str) {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn pause_background_work_holds_the_personal_board_driver_until_the_first_sweep_after_it() {
+async fn pause_background_work_holds_the_personal_board_driver_until_the_pause_ends() {
     let dir = tempfile::tempdir().unwrap();
     let log: Log = Default::default();
     let host = HostBuilder::new(dir.path().join("profile"))
@@ -132,16 +133,24 @@ async fn pause_background_work_holds_the_personal_board_driver_until_the_first_s
     tokio::time::sleep(Duration::from_millis(1500)).await;
     assert_eq!(drives(&log, &ws), 1, "the driver ran while background work was paused: {:?}", log.lock().unwrap());
 
-    // resumed: the next sweep looks at the board that was passed over, once
+    // Resume wakes the board that was passed over, once, with no change to it and no sweep
     host.background().resume();
-    host.sweep_personal_boards();
-    until_drives(&log, &ws, 2, "the first sweep after the pause to wake the driver").await;
+    until_drives(&log, &ws, 2, "Resume to wake the driver of the board the pause passed over").await;
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(drives(&log, &ws), 2, "the changes made during the pause were queued up: {:?}", log.lock().unwrap());
+
+    // a pause that runs out (nobody presses Resume) wakes it as well, once its time is up
+    host.background().pause_ms(1500).await;
+    write(4).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(drives(&log, &ws), 2, "the driver ran while background work was paused: {:?}", log.lock().unwrap());
+    until_drives(&log, &ws, 3, "the end of the pause to wake the driver").await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(drives(&log, &ws), 3, "{:?}", log.lock().unwrap());
 
     // the board said it has nothing open, so later sweeps leave it alone until it changes again
     host.sweep_personal_boards();
     tokio::time::sleep(Duration::from_millis(500)).await;
-    assert_eq!(drives(&log, &ws), 2, "a board with nothing open was swept again: {:?}", log.lock().unwrap());
+    assert_eq!(drives(&log, &ws), 3, "a board with nothing open was swept again: {:?}", log.lock().unwrap());
     let _ = host.stop().await;
 }
