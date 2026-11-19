@@ -567,11 +567,11 @@ fn demo_seed_creates_realistic_tasks_once() {
     assert!(board["tasks"].as_array().unwrap().iter().any(|t| t["assignee"].is_null() && t["assigneeLabel"].is_string()));
     assert!(board["tasks"].as_array().unwrap().iter().any(|t| t["assignee"].as_str().is_some_and(|a| a.starts_with("user:"))));
     assert!(board["tasks"].as_array().unwrap().iter().any(|t| t["commentCount"].as_i64().unwrap() > 0));
-    // vinny has tasks of his own; Lena (guest in Support only) cannot see the Engineering board
+    // vinny has tasks of his own; Lena heads Engineering, so she can read its board
     let mine = p.ok(p.get(&format!("/orgs/{}/tasks?assignee=me", creds.org_id), &vinny));
     assert!(!mine["tasks"].as_array().unwrap().is_empty());
     let lena = login(&p, "lena@acme.test");
-    assert_eq!(p.get(&format!("/projects/{mini14}/board"), &lena).0, 404);
+    assert_eq!(p.get(&format!("/projects/{mini14}/board"), &lena).0, 200);
     // every seeded change went through the audited service layer
     let admin = login(&p, "admin@acme.test");
     let rows_before = p.ok(p.get(&format!("/orgs/{}/audit?action=task&limit=200", creds.org_id), &admin))["audit"].as_array().unwrap().len();

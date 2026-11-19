@@ -7,7 +7,7 @@ use crate::service::{self, admin, orgs, packages};
 use crate::appconfig::{self, Level};
 use crate::boardcfg::TEAMBOARD_ID;
 use crate::boardtpl::{self, ApplyIn};
-use crate::tasks::{self, AssigneeIn, CommentIn, ScopeRef, TaskIn, TaskPatch};
+use crate::tasks::{self, AssigneeIn, Board, CommentIn, ScopeRef, TaskIn, TaskPatch, TaskRow};
 use crate::scan;
 use mini_contract::{MiniError, MiniResult, ScopeKind};
 use serde::Serialize;
@@ -56,7 +56,7 @@ const PEOPLE: &[Person] = &[
     Person { key: "priya", name: "Priya Raman", role: OrgRole::Admin, workspaces: &["engineering", "support"] },
     Person { key: "sara", name: "Sara Lindqvist", role: OrgRole::Approver, workspaces: &["engineering", "support"] },
     Person { key: "rahul", name: "Rahul Mehta", role: OrgRole::Member, workspaces: &["engineering", "support"] },
-    Person { key: "lena", name: "Lena Fischer", role: OrgRole::Guest, workspaces: &["support"] },
+    Person { key: "lena", name: "Lena Fischer", role: OrgRole::Member, workspaces: &["support", "engineering"] },
     Person { key: "vinny", name: "Vinny", role: OrgRole::Developer, workspaces: &["engineering"] },
 ];
 
@@ -262,6 +262,9 @@ pub async fn seed(s: &PortalState, seed_packages: &[Vec<u8>]) -> MiniResult<Demo
     let applied_now = seed_board_setup(s, &op, &org.id, &eng.id).await?;
     seed_team_board(s, &op, &eng.id, &users, applied_now).await?;
 
+    // People → Network: titles, reporting lines, the bots people own and the work those bots did together.
+    seed_network(s, &op, &org.id, &eng.id, &support.id, &users).await?;
+
     // vinny submits a small app for the Mini 1.4 project → pending for the project manager
     if let Some(vinny) = users.get("vinny") {
         let exists = s.store.read(|tx| tx.version("dev.vinny.standup", "0.1.0")).await?.is_some();
@@ -426,4 +429,393 @@ pub fn standup_package() -> std::io::Result<Vec<u8>> {
 <label>Today <textarea></textarea></label><label>Blockers <textarea></textarea></label></main></body></html>"#;
     let icon = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor"><rect x="2.5" y="2.5" width="11" height="11" rx="2"/><path d="M5 6h6M5 8.5h6M5 11h3"/></svg>"#;
     scan::build_package(&[("manifest.json", &manifest), ("ui/index.html", html), ("icon.svg", icon)])
+}
+
+// ---------------------------------------------------------------- People → Network
+
+/// The demo company chart: who, their title, who they report to.
+const CHART: &[(&str, &str, Option<&str>)] = &[
+    ("admin", "Founder", None),
+    ("lena", "Head of Engineering", Some("admin")),
+    ("priya", "Head of Support", Some("admin")),
+    ("rahul", "Staff engineer", Some("lena")),
+    ("sara", "Support lead", Some("priya")),
+    ("vinny", "Engineer", Some("lena")),
+];
+
+const TRIAGE: usize = 0;
+const NOTES: usize = 1;
+const DIGEST: usize = 2;
+const INVOICE: usize = 3;
+const TESTS: usize = 4;
+
+struct DemoBot {
+    owner: &'static str,
+    id: &'static str,
+    name: &'static str,
+    role: &'static str,
+    accepts: AcceptsFrom,
+    /// Works for Engineering (else for Support).
+    engineering: bool,
+}
+
+const BOTS: [DemoBot; 5] = [
+    DemoBot { owner: "lena", id: "triage", name: "Triage", role: "Sorts new support requests and routes them", accepts: AcceptsFrom::Org, engineering: false },
+    DemoBot { owner: "rahul", id: "release-notes", name: "Release notes", role: "Writes what shipped in each release", accepts: AcceptsFrom::Org, engineering: true },
+    DemoBot { owner: "priya", id: "standup-digest", name: "Standup digest", role: "Sums up each team's day", accepts: AcceptsFrom::Team, engineering: false },
+    DemoBot { owner: "sara", id: "invoice-check", name: "Invoice check", role: "Checks invoices against contracts", accepts: AcceptsFrom::Team, engineering: false },
+    DemoBot { owner: "vinny", id: "test-runner", name: "Test runner", role: "Runs the test suite on new changes", accepts: AcceptsFrom::Owner, engineering: true },
+];
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Fate {
+    Done,
+    Failed,
+    Running,
+    Queued,
+}
+
+/// One bot task of the demo history. `done_h` is how many hours ago it ended; a parent is the lead bot's task it was split from.
+#[derive(Debug)]
+struct Job {
+    bot: usize,
+    title: String,
+    fate: Fate,
+    done_h: i64,
+    parent: Option<usize>,
+}
+
+const HOUR_MS: i64 = 3_600_000;
+/// Hour ranges that stay inside the score's windows (last 7 days, 8–30 days, 31–90 days).
+const RECENT: (i64, i64) = (3, 165);
+const MID: (i64, i64) = (180, 700);
+const OLD: (i64, i64) = (760, 2100);
+
+const CUSTOMERS: [&str; 6] = ["Northwind", "Globex", "Initech", "Hooli", "Soylent", "Vandelay"];
+const VERSIONS: [&str; 5] = ["2.4", "2.3", "2.2", "2.1", "2.0"];
+const TOPICS: [&str; 9] = [
+    "Route the login loop on Safari to Engineering",
+    "Sort the refund request from a Pro customer",
+    "Tag the upload failure report as a bug",
+    "Send the SSO question to Billing",
+    "Route the export timeout to Engineering",
+    "Sort the dark mode feature request",
+    "Answer the data residency question",
+    "Escalate the outage report to the on-call",
+    "Tag the duplicate crash report",
+];
+const DIGESTS: [&str; 4] = [
+    "Summarise Support's day",
+    "Summarise Engineering's day",
+    "Post the standup digest for the Mini 1.4 team",
+    "Sum up yesterday's open escalations",
+];
+const NOTES_OWN: [&str; 4] = [
+    "Write the release notes for the browser",
+    "Update the changelog for the updater",
+    "Draft the upgrade guide for portal accounts",
+    "Proofread the announcement post",
+];
+const TESTS_OWN: [&str; 4] = [
+    "Run the full test suite on main",
+    "Run the parity tests on Windows",
+    "Run the browser tests on the reader-mode branch",
+    "Run the updater tests on the release branch",
+];
+
+/// `n` ages in hours spread over `lo..hi`, newest first, off any regular grid so the days are not stacked.
+fn spread(n: usize, lo: i64, hi: i64) -> Vec<i64> {
+    let step = ((hi - lo) / n.max(1) as i64).max(1);
+    (0..n as i64).map(|i| lo + i * step + (i * 5 + 3) % step).collect()
+}
+
+fn add(jobs: &mut Vec<Job>, bot: usize, title: impl Into<String>, fate: Fate, done_h: i64, parent: Option<usize>) -> usize {
+    jobs.push(Job { bot, title: title.into(), fate, done_h, parent });
+    jobs.len() - 1
+}
+
+/// Triage is the busy lead (about Lead level, trusted, hands work to Release notes and Standup digest), Release notes and
+/// Standup digest are steady, Invoice check fails often, Test runner has not worked in a month. A parent always comes before
+/// the subtasks split from it.
+fn network_jobs() -> Vec<Job> {
+    let mut jobs = Vec::new();
+    let (mut asks, mut tickets) = (0usize, 0usize);
+
+    // Triage: 74 finished, of which 19 were split to other bots (13 to Release notes, 6 to Standup digest).
+    for (count, (lo, hi), to_notes, to_digest) in [(12usize, RECENT, 3usize, 2usize), (22, MID, 4, 2), (40, OLD, 6, 2)] {
+        for (i, age) in spread(count, lo, hi).into_iter().enumerate() {
+            asks += 1;
+            tickets += 1;
+            if i < to_notes {
+                let v = VERSIONS[asks % VERSIONS.len()];
+                let c = CUSTOMERS[asks % CUSTOMERS.len()];
+                let parent = add(&mut jobs, TRIAGE, format!("Reply to {c}: what shipped in {v}?"), Fate::Done, age, None);
+                let ask = match asks % 4 {
+                    0 => format!("Which fixes shipped in {v}?"),
+                    1 => format!("List the breaking changes in {v}"),
+                    2 => format!("What changed in the updater in {v}?"),
+                    _ => format!("Which {v} fixes touch the browser?"),
+                };
+                add(&mut jobs, NOTES, ask, Fate::Done, age + 1, Some(parent));
+            } else if i < to_notes + to_digest {
+                let c = CUSTOMERS[asks % CUSTOMERS.len()];
+                let parent = add(&mut jobs, TRIAGE, format!("Tell {c} how Support did this week"), Fate::Done, age, None);
+                add(&mut jobs, DIGEST, DIGESTS[asks % 2], Fate::Done, age + 1, Some(parent));
+            } else {
+                add(&mut jobs, TRIAGE, format!("{} (#{})", TOPICS[tickets % TOPICS.len()], 4100 + tickets), Fate::Done, age, None);
+            }
+        }
+    }
+    add(&mut jobs, TRIAGE, format!("{} (#4097)", TOPICS[3]), Fate::Failed, 430, None);
+    add(&mut jobs, TRIAGE, format!("{} (#4031)", TOPICS[1]), Fate::Failed, 1500, None);
+    // In flight: one split to Release notes that is running, one to Standup digest that waits in the queue.
+    let parent = add(&mut jobs, TRIAGE, "Reply to Globex: what shipped in 2.4?", Fate::Running, 0, None);
+    add(&mut jobs, NOTES, "Which fixes shipped in 2.4?", Fate::Running, 0, Some(parent));
+    let parent = add(&mut jobs, TRIAGE, "Tell Initech how Support did today", Fate::Running, 0, None);
+    add(&mut jobs, DIGEST, "Summarise Support's day", Fate::Queued, 0, Some(parent));
+
+    // Release notes' own work.
+    for (count, (lo, hi), tag) in [(3usize, RECENT, 0usize), (6, MID, 1), (8, OLD, 2)] {
+        for (i, age) in spread(count, lo, hi).into_iter().enumerate() {
+            add(&mut jobs, NOTES, NOTES_OWN[(i + tag) % NOTES_OWN.len()], Fate::Done, age, None);
+        }
+    }
+    add(&mut jobs, NOTES, "Write the release notes for the updater", Fate::Failed, 450, None);
+
+    // Standup digest: a digest every day, and four of its tasks hand a contract check to Invoice check.
+    for (count, (lo, hi), tag) in [(6usize, RECENT, 0usize), (8, MID, 1), (6, OLD, 2)] {
+        for (i, age) in spread(count, lo, hi).into_iter().enumerate() {
+            if tag > 0 && i < 2 {
+                let fate = if tag == 1 && i == 1 { Fate::Failed } else { Fate::Done };
+                let c = CUSTOMERS[(i + tag * 2) % CUSTOMERS.len()];
+                let parent = add(&mut jobs, DIGEST, "Check this month's invoices against contracts", Fate::Done, age, None);
+                add(&mut jobs, INVOICE, format!("Check invoice INV-{} against the {c} contract", 2040 + i + tag * 7), fate, age + 1, Some(parent));
+            } else {
+                add(&mut jobs, DIGEST, DIGESTS[(i + tag) % DIGESTS.len()], Fate::Done, age, None);
+            }
+        }
+    }
+    add(&mut jobs, DIGEST, "Sum up the week's escalations", Fate::Failed, 470, None);
+
+    // Invoice check: wrong about as often as it is right lately.
+    for (age, fate) in [(6, Fate::Done), (40, Fate::Failed), (210, Fate::Done), (330, Fate::Done), (560, Fate::Done), (1900, Fate::Failed), (820, Fate::Done), (1250, Fate::Done), (1800, Fate::Done)] {
+        let c = CUSTOMERS[age as usize % CUSTOMERS.len()];
+        add(&mut jobs, INVOICE, format!("Flag price differences on the {c} renewal"), fate, age, None);
+    }
+
+    // Test runner: busy two to three months ago, nothing since. Its runs fed Release notes' write-ups.
+    for (age, fate) in [(1010, Fate::Done), (1300, Fate::Done), (1700, Fate::Done), (1500, Fate::Failed)] {
+        let v = VERSIONS[(age as usize / 400) % VERSIONS.len()];
+        let parent = add(&mut jobs, TESTS, format!("Run the suite on the {v} release branch"), Fate::Done, age, None);
+        add(&mut jobs, NOTES, format!("Add the test results to the {v} release notes"), fate, age + 1, Some(parent));
+    }
+    for (i, age) in [800i64, 1100, 1650, 1950].into_iter().enumerate() {
+        add(&mut jobs, TESTS, TESTS_OWN[i], Fate::Done, age, None);
+    }
+    add(&mut jobs, TESTS, "Run the browser tests on Safari", Fate::Failed, 1250, None);
+    jobs
+}
+
+/// Titles and reporting lines, the bots people own, and what those bots did together, so People → Network shows a company at
+/// work. Written straight to the store because the task history needs its own dates; the chart and owners follow the
+/// services' rules (Lena is a member, so she can manage people and own a bot). Runs once: nothing happens when Triage is
+/// already registered, and a title or manager someone set is left as it is.
+async fn seed_network(
+    s: &PortalState,
+    op: &User,
+    org_id: &str,
+    eng_id: &str,
+    support_id: &str,
+    users: &std::collections::HashMap<&'static str, User>,
+) -> MiniResult<()> {
+    let mut ids: std::collections::HashMap<&'static str, String> = users.iter().map(|(k, u)| (*k, u.id.clone())).collect();
+    ids.insert("admin", op.id.clone());
+    let (org_id, eng_id, support_id, op) = (org_id.to_string(), eng_id.to_string(), support_id.to_string(), op.clone());
+    s.store
+        .write(move |tx| {
+            let id_of = |k: &str| ids.get(k).cloned().ok_or_else(|| MiniError::internal(format!("seed user {k} missing")));
+            for (who, title, boss) in CHART {
+                let Some(mut m) = tx.org_member(&org_id, &id_of(who)?)? else { continue };
+                if m.title.is_none() && m.manager_user_id.is_none() {
+                    m.title = Some((*title).to_string());
+                    m.manager_user_id = boss.map(id_of).transpose()?;
+                    tx.upsert_org_member(&m)?;
+                }
+            }
+
+            let address = |b: &DemoBot| Address::bot(&ids[b.owner], b.id).ok_or_else(|| MiniError::internal("seed bot address"));
+            if tx.bot_member(&org_id, &address(&BOTS[TRIAGE])?)?.is_some() {
+                return Ok(());
+            }
+            let now = mini_contract::now_ms();
+            let support = Some(support_id.clone());
+            let eng = Some(eng_id.clone());
+            for b in &BOTS {
+                tx.put_bot_member(&BotMember {
+                    org_id: org_id.clone(),
+                    address: address(b)?,
+                    owner_user_id: ids[b.owner].clone(),
+                    name: b.name.into(),
+                    role: b.role.into(),
+                    accepts_from: b.accepts,
+                    workspace_id: if b.engineering { eng.clone() } else { support.clone() },
+                    created_at: now - 100 * 24 * HOUR_MS,
+                    updated_at: now - 100 * 24 * HOUR_MS,
+                    colleagues: StartRule::Start,
+                })?;
+            }
+
+            // A bot's tasks sit on the board of the workspace it works for (not the Mini 1.4 board, which shows the team's own).
+            let mut board_of = |workspace: &str| -> MiniResult<Board> {
+                if tx.board_by_key(workspace)?.is_none() {
+                    let scope = ScopeRef::Workspace(workspace.to_string());
+                    let made = tasks::create_task(tx, &op, &scope, TaskIn { title: "Board".into(), ..Default::default() })?;
+                    if let Some(id) = made["task"]["id"].as_str() {
+                        tx.delete_task(id)?;
+                    }
+                }
+                tx.board_by_key(workspace)?.ok_or_else(|| MiniError::internal("seed board missing"))
+            };
+            let support_board = board_of(&support_id)?;
+            let eng_board = board_of(&eng_id)?;
+
+            let jobs = network_jobs();
+            let mut content: Vec<std::collections::BTreeSet<Writer>> = Vec::new();
+            let mut task_ids: Vec<String> = Vec::new();
+            for (i, j) in jobs.iter().enumerate() {
+                let bot = &BOTS[j.bot];
+                let board = if bot.engineering { &eng_board } else { &support_board };
+                let (created_at, updated_at) = match j.fate {
+                    Fate::Running => (now - 3 * HOUR_MS, now - 20 * 60_000),
+                    Fate::Queued => (now - 50 * 60_000, now - 50 * 60_000),
+                    Fate::Done | Fate::Failed => {
+                        let end = now - j.done_h * HOUR_MS;
+                        (end - (1 + j.done_h % 4) * HOUR_MS, end)
+                    }
+                };
+                let host = Some(format!("dev_{}", bot.owner));
+                let claimed_at = Some(if j.fate == Fate::Running { now - 20 * 60_000 } else { created_at + 60_000 });
+                let work = match j.fate {
+                    Fate::Queued => TaskWork { state: WorkState::Queued, wait: None, host: None, claimed_at: None, error: None, held: None, deferred_until: None },
+                    Fate::Running => TaskWork { state: WorkState::Running, wait: None, host, claimed_at, error: None, held: None, deferred_until: None },
+                    Fate::Done => TaskWork { state: WorkState::Done, wait: None, host, claimed_at, error: None, held: None, deferred_until: None },
+                    Fate::Failed => TaskWork { state: WorkState::Failed, wait: None, host, claimed_at, error: Some(WorkError::RunFailed), held: None, deferred_until: None },
+                };
+                let (created_by, assigned_by, writers) = match j.parent {
+                    Some(p) => {
+                        let lead = &BOTS[jobs[p].bot];
+                        let lead_addr = address(lead)?;
+                        let mut w = content[p].clone();
+                        w.insert(Writer::By(lead_addr.clone()));
+                        (ids[lead.owner].clone(), lead_addr, w)
+                    }
+                    None => {
+                        let me = Address::user(&ids[bot.owner]).ok_or_else(|| MiniError::internal("seed user address"))?;
+                        (ids[bot.owner].clone(), me.clone(), std::collections::BTreeSet::from([Writer::By(me)]))
+                    }
+                };
+                let id = mini_contract::new_id("tsk");
+                tx.insert_task(&TaskRow {
+                    id: id.clone(),
+                    board_id: board.id.clone(),
+                    org_id: org_id.clone(),
+                    workspace_id: board.workspace_id.clone(),
+                    project_id: board.project_id.clone(),
+                    title: j.title.clone(),
+                    notes: String::new(),
+                    column_id: match j.fate {
+                        Fate::Done => "done",
+                        Fate::Failed => "review",
+                        Fate::Running => "doing",
+                        Fate::Queued => "todo",
+                    }
+                    .into(),
+                    position: i as i64,
+                    assignee: Some(address(bot)?),
+                    assignee_label: Some(bot.name.into()),
+                    due: None,
+                    milestone_id: None,
+                    labels: Vec::new(),
+                    created_by,
+                    via: None,
+                    created_at,
+                    updated_at,
+                    updated_by: ids[bot.owner].clone(),
+                    fields: serde_json::Map::new(),
+                    risk: Risk::Low,
+                    approval_status: "none".into(),
+                    approved_by: None,
+                    approved_at: None,
+                    work: Some(work),
+                    assigned_by: Some(assigned_by),
+                    assigned_via: false,
+                    assigned_app: None,
+                    parent_id: j.parent.map(|p| task_ids[p].clone()),
+                    content_by: writers.clone(),
+                })?;
+                task_ids.push(id);
+                content.push(writers);
+            }
+            Ok(())
+        })
+        .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A bot's score as the Network view reads it: 2 a finished task in the last 7 days, 1 in 8–30 days, ½ in 31–90 days, ½ for a
+    /// finished task handed on, −2 a failed one. Also (done in 90 days, failed in 90 days, done in 30 days).
+    fn score(jobs: &[Job], bot: usize) -> (f64, usize, usize, usize) {
+        let (mut value, mut done, mut failed, mut done30) = (0.0, 0, 0, 0);
+        for j in jobs.iter().filter(|j| j.bot == bot) {
+            match j.fate {
+                Fate::Done => {
+                    done += 1;
+                    done30 += usize::from(j.done_h < 720);
+                    value += if j.done_h < 168 { 2.0 } else if j.done_h < 720 { 1.0 } else { 0.5 };
+                }
+                Fate::Failed => {
+                    failed += 1;
+                    value -= 2.0;
+                }
+                Fate::Running | Fate::Queued => {}
+            }
+        }
+        let handed = jobs.iter().filter(|c| c.fate == Fate::Done && c.parent.is_some_and(|p| jobs[p].bot == bot)).count();
+        (value + handed as f64 / 2.0, done, failed, done30)
+    }
+
+    #[test]
+    fn the_demo_history_gives_each_bot_the_standing_it_is_meant_to_show() {
+        let jobs = network_jobs();
+        assert!(jobs.iter().enumerate().all(|(i, j)| j.parent.is_none_or(|p| p < i)), "a parent comes first");
+
+        let (value, done, failed, done30) = score(&jobs, TRIAGE);
+        assert!((60.0..100.0).contains(&value), "Triage is a Lead, not a Principal: {value}");
+        assert!((done + 1) * 100 >= 90 * (done + failed + 2) && done30 >= 8, "Triage is trusted and busy");
+
+        let (_, done, failed, done30) = score(&jobs, INVOICE);
+        assert!(done30 > 0, "Invoice check still works");
+        assert!((done + 1) * 100 < 75 * (done + failed + 2), "Invoice check is weak: {done} done, {failed} failed");
+
+        let tests = jobs.iter().filter(|j| j.bot == TESTS);
+        assert!(tests.clone().all(|j| j.done_h >= 744) && tests.count() > 5, "Test runner has been quiet for over 30 days");
+    }
+
+    #[test]
+    fn the_demo_history_has_the_delegations_the_view_draws() {
+        let jobs = network_jobs();
+        let split = |from: usize, to: usize, fate: Fate| {
+            jobs.iter().filter(|j| j.bot == to && j.fate == fate && j.parent.is_some_and(|p| jobs[p].bot == from)).count()
+        };
+        assert_eq!(split(TRIAGE, NOTES, Fate::Done), 13);
+        assert_eq!(split(TRIAGE, NOTES, Fate::Running), 1);
+        assert_eq!(split(TRIAGE, DIGEST, Fate::Queued), 1);
+        assert!(split(TRIAGE, DIGEST, Fate::Done) >= 3);
+        assert_eq!(split(DIGEST, INVOICE, Fate::Running) + split(DIGEST, INVOICE, Fate::Queued), 0, "Standup digest → Invoice check is idle");
+        assert!(split(DIGEST, INVOICE, Fate::Done) >= 3);
+        assert!(split(TESTS, NOTES, Fate::Done) >= 3);
+    }
 }

@@ -814,14 +814,15 @@ fn demo_seed_is_complete_and_idempotent() {
     assert_eq!(board["required"], true);
     assert_eq!(items.iter().find(|i| i["packageId"] == "dev.mini.notes").unwrap()["required"], false);
     let lena = login("lena@acme.test");
-    assert_eq!(p.ok(p.get("/me", &lena))["orgs"][0]["role"], "guest");
+    // Lena heads Engineering in the demo chart, and a guest cannot manage people, so she is a member.
+    assert_eq!(p.ok(p.get("/me", &lena))["orgs"][0]["role"], "member");
     let roles: Vec<String> = p.ok(p.get(&format!("/orgs/{}/members", creds.org_id), &admin))["members"]
         .as_array()
         .unwrap()
         .iter()
         .map(|m| m["role"].as_str().unwrap().to_string())
         .collect();
-    for r in ["owner", "admin", "approver", "developer", "member", "guest"] {
+    for r in ["owner", "admin", "approver", "developer", "member"] {
         assert!(roles.iter().any(|x| x == r), "missing role {r}");
     }
     let stats_before = p.ok(p.get("/admin/stats", &admin));

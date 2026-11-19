@@ -1,23 +1,63 @@
-// Everyone in the organisation, as a list or as an org chart (who reports to whom), and a sheet per person.
-import { useMemo, useState } from "preact/hooks";
+// Everyone in the organisation, as a list, as an org chart (who reports to whom) or as the network of people and their
+// bots (who hands work to whom), and a sheet per person.
+import { useMemo, useRef, useState } from "preact/hooks";
 import { Segmented, Select, Table, Who } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Note, Page, SearchBox, StatusPill, useDebounced, useResource, useWidth, PageHead } from "../kitx";
+import { toPortalError } from "../host";
+import { Async, EmptyState, Note, Page, SearchBox, StatusPill, toast, useDebounced, useResource, useWidth, PageHead } from "../kitx";
+import { fetchNetwork } from "../network";
+import type { NetFilter, NetworkData, Selection } from "../network";
 import { buildChart } from "../orgchart";
 import { ORG_ROLES, ROLE_LABEL } from "../perms";
 import { useLive, useSession } from "../session";
 import { bare, fmtDate, plural } from "../util";
+import { NetworkCanvas, NetworkToolbar } from "./Network";
+import { NetworkPanel } from "./NetworkPanel";
 import { OrgChart } from "./OrgChart";
+import { openBoard } from "./Projects";
 import { PersonSheet } from "./PersonSheet";
 import type { Member, Person } from "../types";
 
-type View = "list" | "chart";
+type View = "list" | "chart" | "network";
+
+const VIEWS: { value: View; label: string }[] = [{ value: "list", label: "List" }, { value: "chart", label: "Org chart" }, { value: "network", label: "Network" }];
+
+/** The view a link asks for; guests only get the list. */
+export function initialView(param: string | undefined, guest: boolean): View {
+  return !guest && (param === "chart" || param === "network") ? param : "list";
+}
+
+/**
+ * One reload at a time: a trigger while a reload runs asks for exactly one more after it, however many arrive, so a
+ * burst of live changes costs at most two fetches.
+ */
+export function coalesce(run: () => Promise<unknown>): () => Promise<void> {
+  let running: Promise<void> | null = null;
+  let again = false;
+  const trigger = (): Promise<void> => {
+    if (running) { again = true; return running; }
+    running = (async () => {
+      try {
+        do { again = false; await run().catch(() => undefined); } while (again);
+      } finally { running = null; }
+    })();
+    return running;
+  };
+  return trigger;
+}
+
+/** The workspace whose board holds a task the network shows: the bot that worked it, or the bot a link handed it to. */
+export function taskWorkspace(data: NetworkData, taskId: string): string | null {
+  const bot = data.bots.find((b) => b.recent.some((t) => t.taskId === taskId))
+    ?? data.bots.find((b) => data.links.some((l) => l.latest?.taskId === taskId && l.to === b.address));
+  return bot?.workspaceId ?? null;
+}
 
 export function People() {
   const s = useSession();
   const org = bare(s.org.id);
   const guest = s.role === "guest";
-  const [view, setView] = useState<View>(s.nav.params.view === "chart" && !guest ? "chart" : "list");
+  const [view, setView] = useState<View>(initialView(s.nav.params.view, guest));
   const [q, setQ] = useState("");
   const [role, setRole] = useState("");
   const dq = useDebounced(q);
@@ -31,16 +71,69 @@ export function People() {
   const visible = (res.data ?? []).filter((m) => m.status !== "removed");
   const hasChart = !guest && dir.data !== null;
   const open = people.find((p) => p.userId === openId) ?? null;
-  const reload = async () => { await Promise.all([dir.reload(), res.reload(), s.reloadPeople()]); };
+  const reload = async () => { await Promise.all([dir.reload(), res.reload(), s.reloadPeople(), view === "network" ? netReload() : undefined]); };
   // In a narrow pane the list keeps the person (with their title) and the role, so nothing scrolls sideways.
   const [boxRef, width] = useWidth<HTMLDivElement>();
   const narrow = width > 0 && width < 600;
+  // The network loads only while it is open, and follows task and membership changes one reload at a time.
+  const net = useResource(() => fetchNetwork(org), [org], view !== "network" || guest);
+  const netReload = useRef(coalesce(() => net.reload())).current;
+  useLive(["tasks", "members"], () => (view === "network" ? netReload() : undefined));
+  const [selected, setSelected] = useState<Selection>(null);
+  const [filter, setFilter] = useState<NetFilter>("all");
+  const [netQ, setNetQ] = useState("");
+  const personName = (id: string | null) => (id ? net.data?.people.find((p) => p.userId === id)?.name ?? s.nameOf(id) : "nobody");
+  const reassign = async (userId: string, managerUserId: string | null) => {
+    try {
+      await api.patchMember(org, userId, { managerUserId });
+    } catch (e) {
+      // The portal's own words, a reporting loop included; rethrown so the canvas puts the person back.
+      toast(toPortalError(e).message, "error");
+      throw e;
+    }
+    toast(managerUserId ? `${personName(userId)} now reports to ${personName(managerUserId)}.` : `${personName(userId)} now reports to nobody.`);
+    await Promise.all([netReload(), dir.reload(), s.reloadPeople()]);
+  };
+  const openTask = (taskId: string) => {
+    const ws = net.data ? taskWorkspace(net.data, taskId) : null;
+    if (ws) openBoard(s, { workspaceId: ws, task: taskId });
+    else s.go("projects");
+  };
   const toPerson = (m: Member): Person => people.find((p) => p.userId === m.userId) ?? { userId: m.userId, name: m.name || m.email, email: m.email, role: String(m.role), title: m.title, managerUserId: m.managerUserId, teams: [] };
+
+  // The network body: toolbar over a row of canvas and, when something is picked, its panel.
+  const networkView = (data: NetworkData) => (
+    <>
+      <NetworkToolbar data={data} filter={filter} onFilter={setFilter} query={netQ} onQuery={setNetQ} />
+      <div style={{ display: "flex", minWidth: 0, height: "max(480px, calc(100dvh - 190px))", border: "1px solid var(--hair)", borderRadius: 12, overflow: "hidden" }}>
+        <div style={{ flex: 1, minWidth: 0, display: "flex" }}>
+          <NetworkCanvas data={data} selected={selected} onSelect={setSelected} onReassign={reassign} onOpenTask={openTask} filter={filter} query={netQ} />
+        </div>
+        {selected && (
+          <NetworkPanel data={data} selected={selected} onSelect={setSelected} onClose={() => setSelected(null)}
+            onChangeManager={(userId) => setOpenId(userId)} onOpenTask={openTask}
+            onAssign={({ workspaceId, userId }) => {
+              const ws = workspaceId ?? data.people.find((p) => p.userId === userId)?.teams[0]?.id;
+              if (ws) openBoard(s, { workspaceId: ws }); else s.go("projects");
+            }}
+            onBotSettings={() => s.go("teambots")} />
+        )}
+      </div>
+    </>
+  );
 
   return (
     <Page>
       <PageHead title="People" sub={res.data ? `${plural(visible.length, "person", "people")} in ${s.org.name}` : s.org.name}
-        right={hasChart ? <Segmented<View> label="View" value={view} onChange={setView} items={[{ value: "list", label: "List" }, { value: "chart", label: "Org chart" }]} /> : undefined} />
+        right={hasChart ? <Segmented<View> label="View" value={view} onChange={setView} items={VIEWS} /> : undefined} />
+      {view === "network" && hasChart ? (
+        <Async res={net} rows={6} isEmpty={(d) => !d || (d.people.length === 0 && d.bots.length === 0)}
+          empty={net.data === null
+            ? <EmptyState icon="users" title="Network isn't available" sub="This portal doesn't have the network yet. Use the list or the org chart." />
+            : <EmptyState icon="users" title="Nobody here yet" sub="People and their bots appear here once they join." />}>
+          {(d) => d && networkView(d)}
+        </Async>
+      ) : (<>
       <div class="portal-toolbar" role="search">
         <SearchBox value={q} onInput={setQ} placeholder={view === "chart" ? "Search by name, title or team" : "Search by name or email"} />
         {view === "list" && <Select label="" width={160} value={role} options={[{ value: "", label: "All roles" }, ...ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))]} onChange={setRole} />}
@@ -75,6 +168,7 @@ export function People() {
         </Async>
       )}
       </div>
+      </>)}
       {openId && (open ?? visible.some((m) => m.userId === openId)) && (
         <PersonSheet key={openId} person={open ?? toPerson(visible.find((m) => m.userId === openId)!)} people={people} onOpen={(p) => setOpenId(p.userId)} onClose={() => setOpenId(null)} onSaved={reload} />
       )}
