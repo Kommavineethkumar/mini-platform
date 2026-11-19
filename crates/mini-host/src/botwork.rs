@@ -329,15 +329,31 @@ fn personal_change(e: &Event) -> Option<String> {
     (key.starts_with(PERSONAL_PREFIX) && ws.starts_with("local:")).then(|| ws.to_string())
 }
 
-/// Every local workspace, for a look at its personal board.
+/// Local workspaces whose personal board had bot work still open (queued, or claimed by a driver) at Team board's last look:
+/// the sweep looks at these again, for a claim that goes stale. Others are woken only by a change to their board.
+fn personal_open() -> &'static Mutex<HashSet<String>> {
+    static O: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    O.get_or_init(Default::default)
+}
+
+/// Every local workspace, for a look at its personal board (the host's start; a lagged event stream).
 fn wake_every_personal(state: &S) {
     for w in state.store.workspace_list().unwrap_or_default() {
         wake(state, "", &w.id, Kind::Personal);
     }
 }
 
+/// The local workspaces whose board had work open, for the sweep.
+fn wake_open_personal(state: &S) {
+    let open: Vec<String> = personal_open().lock().unwrap().iter().cloned().collect();
+    for ws in open {
+        wake(state, "", &ws, Kind::Personal);
+    }
+}
+
 /// Follow the host's storage events for personal boards (started by `Host::serve`): a change wakes that board's driver; the
-/// host's start and a sweep every few minutes wake every one (claims that went stale while a device slept).
+/// host's start wakes every one, and a sweep every few minutes those with work still open (claims that went stale while a
+/// device slept).
 pub fn spawn_personal(state: S, mut stop: tokio::sync::watch::Receiver<bool>) {
     tokio::spawn(async move {
         let mut events = state.events.subscribe();
@@ -355,7 +371,7 @@ pub fn spawn_personal(state: S, mut stop: tokio::sync::watch::Receiver<bool>) {
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => wake_every_personal(&state),
                     Err(_) => break,
                 },
-                _ = sweep.tick() => wake_every_personal(&state),
+                _ = sweep.tick() => wake_open_personal(&state),
                 _ = stop.changed() => break,
             }
         }
@@ -381,6 +397,12 @@ async fn drive_personal(state: &S, workspace: &str) -> MiniResult<()> {
         Ok(InvokeResponse::Ok { output, .. }) => {
             if output["ran"].as_u64().is_some_and(|n| n > 0) {
                 tracing::info!(workspace, ran = %output["ran"], "ran personal board bot work");
+            }
+            let mut open = personal_open().lock().unwrap();
+            if output["open"].as_u64().is_some_and(|n| n > 0) {
+                open.insert(workspace.to_string());
+            } else {
+                open.remove(workspace);
             }
         }
         Ok(InvokeResponse::Pending { .. }) => tracing::info!(workspace, "personal board bot work asked for an approval before starting"),

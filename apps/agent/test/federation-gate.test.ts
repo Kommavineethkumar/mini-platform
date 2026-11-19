@@ -2,10 +2,10 @@
 // is the work gate's alone (core/work.ts): through mail (the watcher, and the owner's Start on a waiting mail) and through tasks.
 import { describe, expect, it } from "vitest";
 import { parseAddress, type Address, type BotAddress, type MailItem, type Message, type MessageNotice } from "@mini/types";
-import { claimBotMail, getBotMail } from "../src/core/mail";
+import { claimBotMail, getBotMail, mailSendPolicy } from "../src/core/mail";
 import { MailWatcher, type MailboxPort } from "../src/core/mail-watch";
 import { MemoryKv } from "../src/core/store";
-import type { Conversation } from "../src/core/types";
+import type { Conversation, MailTrigger } from "../src/core/types";
 import { isOwnAddress, mailGate, startsNow, taskGate, taskPrompt, workGate, type WorkTask } from "../src/core/work";
 import { runTask, startWaiting, type WorkHost, type WorkPortal } from "../src/core/work-run";
 
@@ -58,18 +58,33 @@ class Mailbox implements MailboxPort {
 
 function watcher(kv: MemoryKv, box: Mailbox, allow: Address[] = []) {
   const runs: string[] = [];
+  const triggers: MailTrigger[] = [];
   const bot: Conversation = { id: "b1", bot: true, title: "Scout", createdAt: 1, updatedAt: 1, history: [], items: [], botMailAllow: allow };
   const w = new MailWatcher({
     kv, mailbox: box,
     bots: async () => [bot],
     address: () => BOT,
     busy: async () => false,
-    run: async (_id, prompt, _t, onRun) => { runs.push(prompt); onRun(`run_${runs.length}`); return { runId: `run_${runs.length}`, status: "done" }; },
+    run: async (_id, prompt, t, onRun) => { runs.push(prompt); triggers.push(t); onRun(`run_${runs.length}`); return { runId: `run_${runs.length}`, status: "done" }; },
   });
-  return { w, runs };
+  return { w, runs, triggers };
 }
 
 describe("through mail", () => {
+  it("holds the bot's answer to the owner's own mail when a colleague is in the thread, and lets it go when only the owner is", async () => {
+    const me = `user:${ME}` as Address, colleague = "user:usr_c" as Address;
+    const mail = (id: string): Message => ({ id, conversation: "c1", seq: 1, from: me, body: "Summarise my notes.", mentions: [], hops: 0, at: 5 });
+    const shared = watcher(new MemoryKv(), new Mailbox([mail("m1")], [me, colleague, BOT]));
+    await shared.w.sync();
+    expect(shared.triggers.map((t) => t.results)).toEqual(["ask"]);
+    const reply = { to: [], subject: "", body: "Done", replyTo: "m1" };
+    expect(mailSendPolicy({ mode: "ask", trigger: shared.triggers[0]!, input: reply })).toMatchObject({ kind: "reply", ask: true });
+    const alone = watcher(new MemoryKv(), new Mailbox([mail("m2")], [me, BOT]));
+    await alone.w.sync();
+    expect(alone.triggers.map((t) => t.results)).toEqual(["free"]);
+    shared.w.stop(); alone.w.stop();
+  });
+
   it("keeps remote mail on the bot's list waiting, and runs it once only on the owner's Start", async () => {
     const kv = new MemoryKv();
     const from = "user:alice@other.test" as Address;

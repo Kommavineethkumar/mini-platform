@@ -8,7 +8,7 @@ import type { Address, BotAddress, MailItem, Message, PersonMessage } from "@min
 import { checkBotRateLimit } from "./bot-engine";
 import { MAIL_REPLY_MAX_HOPS, backToWaiting, claimBotMail, declineBotMail, getBotMail, mailPrompt, mailReplyAllowed, releaseBotMail, takeWaitingMail, updateBotMail, type BotMailRecord } from "./mail";
 import type { Conversation, KvStore, MailTrigger, RunStatus } from "./types";
-import { isMailWork, mailGate, resolveRules, startsNow } from "./work";
+import { isMailWork, mailGate, resolveRules, startsNow, threadResults } from "./work";
 
 /** The mailbox side of `mini.messages`, as a bot. */
 export interface MailboxPort {
@@ -214,7 +214,7 @@ export class MailWatcher {
   private async start(bot: Conversation, address: BotAddress, m: PersonMessage, thread: { conversation: string; members: Address[]; subject?: string }): Promise<boolean> {
     const { kv } = this.h;
     this.h.changed?.();
-    const results = mailGate(m, address, bot.botMailAllow, resolveRules(bot)).results;
+    const results = threadResults(m, thread.members, address, bot.botMailAllow, resolveRules(bot));
     const trigger: MailTrigger = { messageId: m.id, conversation: thread.conversation, from: m.from, to: address, hops: m.hops, members: thread.members, results, ...(thread.subject ? { subject: thread.subject } : {}) };
     let runId: string | undefined;
     try {

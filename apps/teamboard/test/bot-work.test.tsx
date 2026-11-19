@@ -252,14 +252,19 @@ describe("a personal board's queue", () => {
     }, invoke: async (action: string, input: any) => { invokes.push({ action, input }); return { state: "done", text: "Tidied.", botTitle: "Scout", results: "free" }; } } as any;
     // my task for my bot, written on the board, while the window was open
     const t = await personalBoard(kv, ctx).api.createTask({ title: "Tidy", assignee: "bot:me/b1" });
-    expect(await worker["teamboard.personal.work.v1"]({} as never, wctx)).toEqual({ ran: 1 });
+    expect(await worker["teamboard.personal.work.v1"]({} as never, wctx)).toEqual({ ran: 1, open: 0 });
     expect(invokes).toEqual([{ action: "agent.bot.work.v1", input: { op: "personal", botId: "b1", task: expect.objectContaining({ id: t.id, writers: ["me"], assignedVia: "me" }) } }]);
     expect(invokes[0]!.input.started).toBeUndefined();
     const done = await personalBoard(kv, ctx).api.task(t.id);
     expect(done.task.work).toEqual({ state: "done" });
     expect(done.comments).toEqual([expect.objectContaining({ body: "Tidied.", from: "bot:me/b1" })]);
     // in a team workspace there is no personal board to drive
-    expect(await worker["teamboard.personal.work.v1"]({} as never, { ...wctx, context: { workspace: "acct/ws1", account: "acct", org: "org1" } })).toEqual({ ran: 0 });
+    expect(await worker["teamboard.personal.work.v1"]({} as never, { ...wctx, context: { workspace: "acct/ws1", account: "acct", org: "org1" } })).toEqual({ ran: 0, open: 0 });
+    // a local workspace whose board was never opened: nothing is written there by looking
+    const before = kv.writes;
+    expect(await worker["teamboard.personal.work.v1"]({} as never, { ...wctx, context: { workspace: "local:ws_never" } })).toEqual({ ran: 0, open: 0 });
+    expect(kv.writes).toBe(before);
+    expect([...kv.data.keys()].some((k) => k.includes("ws_never"))).toBe(false);
   });
 
   it("stops at waiting_owner for an approval and fails a run that threw, along the same transitions", async () => {

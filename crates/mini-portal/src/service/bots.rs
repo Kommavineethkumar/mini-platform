@@ -234,13 +234,8 @@ pub fn shared_in(tx: &mut dyn Tx, org_id: &str) -> MiniResult<bool> {
     }
 }
 
-/// What `reader` is shown for one of `owner`'s bots in `org_id`: `name` to its owner, or to anyone while bots are shared;
-/// otherwise [`HIDDEN_BOT`], with no owner or name.
-pub fn shown_name(tx: &mut dyn Tx, reader: &str, org_id: &str, bot: &Address, name: String) -> MiniResult<String> {
-    Ok(if bot.owner() == reader || shared_in(tx, org_id)? { name } else { HIDDEN_BOT.to_string() })
-}
-
-/// How someone else's bot is shown while bots are not shared.
+/// How someone else's bot is shown while bots are not shared (on a task, its comments and its events: `tasks::Names::bot`,
+/// `tasks::event_label`), with no owner or name.
 pub const HIDDEN_BOT: &str = "A bot";
 
 fn member_view(tx: &mut dyn Tx, m: &BotMember, user: &User) -> MiniResult<Value> {

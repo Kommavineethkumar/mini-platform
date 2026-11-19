@@ -1066,9 +1066,10 @@ pub fn create_task(
         parent_id,
     };
     tx.insert_task(&t)?;
+    let label = event_label(tx, &t)?;
     let detail = json!({
         "title": t.title, "column": column_name(&board, &t.column_id), "workspaceId": t.workspace_id, "projectId": t.project_id,
-        "assignee": t.assignee, "assigneeLabel": t.assignee_label, "parentId": t.parent_id,
+        "assignee": t.assignee, "assigneeLabel": label, "parentId": t.parent_id,
         "fields": boardcfg::values_out(&cfg.fields, &t.fields),
     });
     audit(
@@ -1526,11 +1527,16 @@ pub fn add_comment(tx: &mut dyn Tx, user: &User, id: &str, input: CommentIn) -> 
     };
     tx.insert_task_comment(&c)?;
     discussion::mentions(tx, user, &t, &c)?;
+    // a bot's comment is `via` its name: in the event every board reader hears, only while the org shares bots
+    let via = match &c.from {
+        Some(a) if a.is_bot() && !crate::service::bots::shared_in(tx, &t.org_id)? => Some(crate::service::bots::HIDDEN_BOT.to_string()),
+        _ => c.via.clone(),
+    };
     audit(
         tx,
         &t.org_id,
         user,
-        c.via.as_deref(),
+        via.as_deref(),
         "task.comment",
         "task",
         &t.id,
@@ -2060,16 +2066,19 @@ fn comment_json(tx: &mut dyn Tx, reader: &User, names: &mut Names, c: &TaskComme
     let a = names.user(tx, &c.author_id)?;
     // A bot's comment says which bot: its registered name, else its id (the author is still its owner, who answers for it);
     // "A bot" to anyone but its owner while bots are not shared.
-    let from_name = match &c.from {
+    let (from_name, via) = match &c.from {
         Some(addr @ Address::Bot { bot, .. }) => {
             let org = tx.task_by_id(&c.task_id)?.map(|t| t.org_id).unwrap_or_default();
             let name = tx.bot_member(&org, addr)?.map(|m| m.name).unwrap_or_else(|| bot.clone());
-            Some(names.bot(tx, &reader.id, &org, addr, name)?)
+            let shown = names.bot(tx, &reader.id, &org, addr, name)?;
+            // its `via` is the bot's name as well
+            let via = if shown == crate::service::bots::HIDDEN_BOT { Some(shown.clone()) } else { c.via.clone() };
+            (Some(shown), via)
         }
-        _ => None,
+        _ => (None, c.via.clone()),
     };
     Ok(
-        json!({"id": c.id, "taskId": c.task_id, "author": {"id": a["id"], "name": a["name"]}, "via": c.via, "from": c.from, "fromName": from_name, "body": c.body, "createdAt": c.created_at, "thread":tx.discussion_meta(&c.id)?}),
+        json!({"id": c.id, "taskId": c.task_id, "author": {"id": a["id"], "name": a["name"]}, "via": via, "from": c.from, "fromName": from_name, "body": c.body, "createdAt": c.created_at, "thread":tx.discussion_meta(&c.id)?}),
     )
 }
 

@@ -28,7 +28,7 @@ import { createUiPlatform } from "../platform/ui";
 import { createMailPort, type BotMailPort } from "../platform/mail";
 import { ControllerMail } from "./controllerMail";
 import { ControllerWork } from "./controllerWork";
-import { checkRules, resolveRules, type AcceptsFrom, type WorkRules } from "../core/work";
+import { checkRules, resolveRules, rulesKeptAcrossAudience, type AcceptsFrom, type WorkRules } from "../core/work";
 import type { EffortLevel } from "@mini/kit";
 import { EFFORT_KEY, effortFor, isEffort, thinkingFor } from "./effort";
 import { BotActions, type RecoverBotOptions } from "./controllerBots";
@@ -2720,8 +2720,11 @@ export class Controller {
   async setBotTakesWork(botId: string, on: boolean, acceptsFrom: AcceptsFrom) {
     const bot = await this.store.getConversation(botId);
     if (!bot?.bot) throw new Error("That bot no longer exists.");
-    await this.workCtl().setTakesWork(bot, on, acceptsFrom);
-    return this.patchConv(botId, { botTakesWork: on, botAcceptsFrom: acceptsFrom });
+    // Who sees it is not what starts it: a bot from before rules keeps the rules its old accepts_from gave it, saved now, so
+    // choosing another audience never changes which work starts on its own (the registry gets the same colleagues row).
+    const botWorkRules = rulesKeptAcrossAudience(bot);
+    await this.workCtl().setTakesWork({ ...bot, botWorkRules }, on, acceptsFrom);
+    return this.patchConv(botId, { botTakesWork: on, botAcceptsFrom: acceptsFrom, botWorkRules });
   }
 
   /**

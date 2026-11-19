@@ -9,7 +9,7 @@ import { NoBoardError, boardApi } from "./portal";
 import { dueSoonWidget, myOpenWidget, notInOrganisation } from "./widgets";
 import type { TaskWidget } from "./widgets";
 import type { BoardApi, PortalClient } from "./portal";
-import { PERSONAL_ME, drivePersonalWork, personalApi, personalBoard } from "./personal";
+import { PERSONAL_ME, drivePersonalWork, noSwap, personalApi, personalBoard, personalKey } from "./personal";
 import type { KvStore, PersonalRun, RunPersonal } from "./personal";
 
 export type Actions = {
@@ -31,7 +31,7 @@ export type Actions = {
   };
   "teamboard.task.comment.v1": { input: { id: string; body: string }; output: { comment: Comment } };
   "teamboard.task.delete.v1": { input: { id: string }; output: { deleted: boolean } };
-  "teamboard.personal.work.v1": { input: Record<string, never>; output: { ran: number } };
+  "teamboard.personal.work.v1": { input: Record<string, never>; output: { ran: number; open: number } };
   "teamboard.widget.due.v1": { input: { days?: number; limit?: number } | undefined; output: TaskWidget };
   "teamboard.widget.mine.v1": { input: { limit?: number } | undefined; output: TaskWidget };
 };
@@ -121,11 +121,11 @@ export function workerStore(ctx: Pick<WorkerCtx, "cap">): KvStore {
     get: async (key) => (await ctx.cap<{ value?: any }>("storage.kv", "get", { key }))?.value ?? null,
     set: async (key, value) => { await ctx.cap("storage.kv", "set", { key, value }); },
     delete: async (key) => { await ctx.cap("storage.kv", "delete", { key }); },
-    // an older host without the swap: `unsupported`, and the board writes one value at a time as before
+    // an older host without the swap: `unsupported`, and the board writes one value at a time as before; any other error is real
     compareExchange: async (key, expected, replacement) => {
       let r: { swapped?: unknown } | undefined;
       try { r = await ctx.cap<{ swapped?: unknown }>("storage.kv", "compareExchange", { key, expected: wrap(expected), replacement: wrap(replacement) }); }
-      catch (e) { throw Object.assign(new Error("This host cannot swap storage atomically."), { code: "unsupported", cause: e }); }
+      catch (e) { throw noSwap(e) ? Object.assign(new Error("This host cannot swap storage atomically."), { code: "unsupported", cause: e }) : e; }
       if (typeof r?.swapped !== "boolean") throw Object.assign(new Error("This host cannot swap storage atomically."), { code: "unsupported" });
       return r.swapped;
     },
@@ -304,11 +304,16 @@ export default defineWorker<Actions>({
    * compare-and-set in this app's storage, renewed while a run goes on, taken back once stale; the view drives the same way.
    */
   async "teamboard.personal.work.v1"(_input, ctx) {
-    if (!isPersonal(ctx)) return { ran: 0 };
-    const board = personalBoard(workerStore(ctx), ctx.context as Ctx);
+    if (!isPersonal(ctx)) return { ran: 0, open: 0 };
+    const store = workerStore(ctx);
+    // a workspace whose board was never opened has no work (and is not given a board by looking)
+    if (!(await store.get(personalKey(ctx.context.workspace)))) return { ran: 0, open: 0 };
+    const board = personalBoard(store, ctx.context as Ctx);
     const ran = await drivePersonalWork(board, workerRun(ctx), { host: `tbw_${(ctx.context.workspace ?? "").replace(/[^\w]/g, "").slice(-12)}_${Date.now().toString(36)}` });
     if (ran) ctx.log("ran personal board bot work", ran);
-    return { ran };
+    // bot work still under way or queued here (another driver's claim, one deferred): the host looks again on its sweep
+    const open = (await board.api.board()).tasks.filter((t) => t.work && ["queued", "claimed", "running"].includes(t.work.state)).length;
+    return { ran, open };
   },
 
   async "teamboard.task.delete.v1"(input, ctx) {

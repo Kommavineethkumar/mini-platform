@@ -4,7 +4,7 @@
 // row of its own, the portal's notices are never work, and letting remote mail run unattended needs the owner's confirm.
 import { describe, expect, it } from "vitest";
 import { parseAddress, type Address, type BotAddress } from "@mini/types";
-import { DEFAULT_RULES, WORK_SOURCES, checkRules, decideWork, mailGate, resolveRules, startsNow, taskGate, workGate, type ResolvedRules, type WorkRule, type WorkSourceId, type WorkTask } from "../src/core/work";
+import { DEFAULT_RULES, WORK_SOURCES, checkRules, decideWork, mailGate, resolveRules, rulesKeptAcrossAudience, startsNow, taskGate, threadResults, workGate, type ResolvedRules, type WorkRule, type WorkSourceId, type WorkTask } from "../src/core/work";
 import { runTask, startWaiting, type WorkHost, type WorkPortal, type WorkRunResult } from "../src/core/work-run";
 import { mailSendPolicy } from "../src/core/mail";
 import type { Conversation } from "../src/core/types";
@@ -39,6 +39,11 @@ describe("the rows and their defaults", () => {
       expect(taskGate(task([{ source: "colleague" }], { assignedBy: a("user:usr_c") }), BOT, r)).toMatchObject({ start: "now", results: "ask" });
     }
     expect(resolveRules({ botAcceptsFrom: "owner" }).rows.colleague.start).toBe("ask");
+    // choosing who sees it never changes what starts it: the rules as they stand are kept
+    const kept = rulesKeptAcrossAudience({ botAcceptsFrom: "owner" });
+    expect(resolveRules({ botAcceptsFrom: "team", botWorkRules: kept }).rows.teammate.start).toBe("ask");
+    const legacy = rulesKeptAcrossAudience({ botAcceptsFrom: "team" });
+    expect(resolveRules({ botAcceptsFrom: "owner", botWorkRules: legacy }).rows.colleague.start).toBe("start");
     // once set, the rules are what count
     expect(resolveRules({ botAcceptsFrom: "team", botWorkRules: { rows: { colleague: { start: "never", results: "hold" } } } }).rows.colleague.start).toBe("never");
   });
@@ -134,6 +139,9 @@ describe("setting the rules", () => {
     expect(refused).toMatchObject({ ok: false, code: "confirm_required", risk: ["federated"] });
     expect(refused.ok ? "" : refused.error).toMatch(/other organisations and portals/);
     expect(checkRules(risky, before, { confirm: true })).toMatchObject({ ok: true, rules: { rows: { federated: START } } });
+    // results going out once the owner starts it, or for an address they allowed: the same risk, the same confirm
+    expect(checkRules({ rows: { federated: { start: "ask", results: "post" } } }, before)).toMatchObject({ ok: false, code: "confirm_required" });
+    expect(checkRules({ rows: { federated: { start: "never", results: "post" } } }, before).ok).toBe(true);
     // starting with results held, or a change that leaves an allowed row allowed, needs no confirm
     expect(checkRules({ rows: { federated: { start: "start", results: "hold" } } }, before).ok).toBe(true);
     expect(checkRules({ rows: { federated: START, own: { start: "ask", results: "post" } } }, rules({ federated: START })).ok).toBe(true);
@@ -206,6 +214,14 @@ describe("a task's run under the rules", () => {
 });
 
 describe("mail results under the rules", () => {
+  it("decides over everyone in the thread: the owner's mail in a thread with a colleague still asks", () => {
+    const me = a(`user:${ME}`), colleague = a("user:usr_c"), remote = a("user:alice@other.test");
+    expect(threadResults({ from: me }, [me, BOT], BOT, undefined, rules())).toBe("free");
+    expect(threadResults({ from: me }, [me, colleague, BOT], BOT, undefined, rules())).toBe("ask");
+    expect(threadResults({ from: me }, [me, colleague, BOT], BOT, undefined, rules({ org_mail: { start: "ask", results: "post" } }))).toBe("free");
+    expect(threadResults({ from: me }, [me, colleague, remote, BOT], BOT, undefined, rules({ org_mail: { start: "ask", results: "post" } }))).toBe("ask");
+  });
+
   it("lets the answer in the thread go on its own only where the rules let results go", () => {
     const trigger = { messageId: "m1", conversation: "c1", from: a("user:usr_c"), to: BOT, hops: 0, members: [a("user:usr_c"), BOT] };
     const reply = { to: [], subject: "", body: "Hi", replyTo: "m1" };

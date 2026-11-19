@@ -12,7 +12,7 @@ import { CardField, FieldControl } from "./fields";
 import { BoardSettings } from "./BoardSettings";
 import { ChooseTemplateCard } from "./Templates";
 import { onSidebarActivate, syncSidebar } from "./sidebar";
-import { PERSONAL_ME, declinePersonalWork, drivePersonalWork, personalBoard, postPersonalHeld, startPersonalWork } from "./personal";
+import { PERSONAL_ME, declinePersonalWork, drivePersonalWork, noSwap, personalBoard, postPersonalHeld, startPersonalWork } from "./personal";
 import { runPersonalTask } from "./bots";
 import type { KvStore } from "./personal";
 import { agentHandoff, runBlockedReason } from "./handoff";
@@ -46,7 +46,7 @@ export function viewStore(workspace: string): KvStore {
     compareExchange: async (key, expected, replacement) => {
       let r: { swapped?: unknown } | undefined;
       try { r = await mini.cap<{ swapped?: unknown }>("storage.kv", "compareExchange", { key, expected: wrap(expected), replacement: wrap(replacement), expectedWorkspace: workspace }); }
-      catch (e) { throw Object.assign(new Error("This host cannot swap storage atomically."), { code: "unsupported", cause: e }); }
+      catch (e) { throw noSwap(e) ? Object.assign(new Error("This host cannot swap storage atomically."), { code: "unsupported", cause: e }) : e; }
       if (typeof r?.swapped !== "boolean") throw Object.assign(new Error("This host cannot swap storage atomically."), { code: "unsupported" });
       return r.swapped;
     },

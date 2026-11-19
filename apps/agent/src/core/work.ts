@@ -91,16 +91,29 @@ export function resolveRules(bot: { botWorkRules?: WorkRules; botAcceptsFrom?: A
   return { rows, apps };
 }
 
+/**
+ * The rules to keep when the owner changes who sees the bot (`botAcceptsFrom`): what they are now, saved, so choosing another
+ * audience never changes which work starts on its own (a bot from before rules keeps what its old `accepts_from` gave it).
+ */
+export function rulesKeptAcrossAudience(bot: { botWorkRules?: WorkRules; botAcceptsFrom?: AcceptsFrom }): WorkRules {
+  if (bot.botWorkRules) return bot.botWorkRules;
+  const { rows, apps } = resolveRules(bot);
+  return { rows, apps };
+}
+
 const ruleOk = (r: unknown): r is WorkRule => !!r && typeof r === "object" && START_RULES.includes((r as WorkRule).start) && RESULTS_RULES.includes((r as WorkRule).results);
 /** An app's id (`dev.mini.capital`), as the portal accepts it: lowercase dotted words. */
 export const appIdOf = (s: unknown): string | null => (typeof s === "string" && s.length <= 100 && /^[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/.test(s) ? s : null);
-/** A rule lets work from someone else run and its results go out, all on its own. */
-const unattended = (r: WorkRule) => r.start === "start" && r.results === "post";
+/**
+ * A rule whose results go out without the owner's yes, for work that may run: on its own, on an allowed address, or once the
+ * owner pressed Start without reading what goes back.
+ */
+const unattended = (r: WorkRule) => r.start !== "never" && r.results === "post";
 
 /**
  * The owner's new rules for a bot, checked: every row and app rule well formed, at most {@link MAX_APP_RULES} apps, and a
- * remote row ({@link REMOTE_SOURCES}) that would newly start on its own with results posting freely only with `confirm`:
- * then nothing stops a stranger's mail from running the bot and its answer going back to them.
+ * remote row ({@link REMOTE_SOURCES}) whose results would newly post freely only with `confirm`: then nothing stops a
+ * stranger's mail from running the bot (on its own, or on an address the owner allowed) and its answer going back to them.
  */
 export function checkRules(next: unknown, before: ResolvedRules, o: { confirm?: boolean } = {}): { ok: true; rules: WorkRules } | { ok: false; code: "invalid_input" | "confirm_required"; error: string; risk?: WorkSourceId[] } {
   const bad = (error: string) => ({ ok: false as const, code: "invalid_input" as const, error });
@@ -324,6 +337,16 @@ export function startsNow(d: WorkDecision, ownerStarted = false): boolean {
 /** The gate for one message in a bot's mailbox (or the record of one), under the bot's rules. */
 export const mailGate = (m: { from: Address | SystemAddress; notice?: unknown; origin?: unknown; via?: unknown }, bot: BotAddress, allow?: readonly Address[], rules?: ResolvedRules): WorkDecision =>
   workGate({ kind: "mail", from: m.from, notice: !!m.notice, ...(allow ? { allow } : {}), ...(typeof m.origin === "string" ? { origin: m.origin } : {}), ...(typeof m.via === "string" ? { via: m.via } : {}) }, bot, rules);
+
+/**
+ * Whether what the bot answers in a mail's thread may go out on its own: the rules' results for its sender and for everyone
+ * else in the thread (the bot itself aside), the least trusting deciding. The owner's mail in a thread with a colleague asks.
+ */
+export function threadResults(m: { from: Address | SystemAddress; notice?: unknown; origin?: unknown; via?: unknown }, members: readonly Address[], bot: BotAddress, allow?: readonly Address[], rules?: ResolvedRules): WorkDecision["results"] {
+  const others = members.filter((a) => a !== bot && a !== m.from);
+  const all = [mailGate(m, bot, allow, rules), ...others.map((from) => mailGate({ from }, bot, allow, rules))];
+  return all.every((d) => d.results === "free") ? "free" : "ask";
+}
 
 /** Whether a message is work at all: the portal's own notice never is, so nothing, its owner included, starts a bot on it. */
 export const isMailWork = (m: Message, bot: BotAddress): m is PersonMessage => !(m.notice || isSystemAddress(m.from));

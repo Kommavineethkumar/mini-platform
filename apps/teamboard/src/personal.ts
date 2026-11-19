@@ -20,6 +20,13 @@ export interface KvStore {
   compareExchange?(key: string, expected: unknown, replacement: unknown): Promise<boolean>;
 }
 
+/**
+ * A host (or a runtime) without `storage.kv`'s `compareExchange`: the op is unknown there, or there is no capability call at
+ * all. Only then does the board write one value at a time; any other error of a swap is a real one.
+ */
+export const noSwap = (e: unknown): boolean =>
+  e instanceof TypeError || /compareExchange|no (such )?op(eration)?|unknown op|not supported|unsupported/i.test(e instanceof Error ? e.message : String(e));
+
 /** A claim (or a run) on a personal board that has not moved or renewed for this long may be taken by another driver. */
 export const PERSONAL_RECLAIM_MS = 15 * 60_000;
 /** How often a driver renews its claim while its run goes on: well inside {@link PERSONAL_RECLAIM_MS}. */

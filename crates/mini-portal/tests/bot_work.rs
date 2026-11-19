@@ -461,6 +461,10 @@ fn bots_are_their_owners_alone_unless_shared() {
     let events = p.ok(p.get(&format!("/orgs/{org}/events?since=0"), &c.priya));
     let labels: Vec<&Value> = events["events"].as_array().unwrap().iter().filter(|e| e["type"] == "task.assigned" || e["type"] == "task.work").map(|e| &e["data"]["assigneeLabel"]).collect();
     assert!(!labels.is_empty() && labels.iter().all(|l| *l == "A bot"), "{labels:?}");
+    // nothing priya can read names the bot: the org's events, the board, the task, its comments, her tasks across the org
+    for read in [format!("/orgs/{org}/events?since=0"), format!("/workspaces/{}/board", c.w.eng), format!("/tasks/{own}"), format!("/tasks/{own}/comments"), format!("/orgs/{org}/tasks")] {
+        assert!(!p.ok(p.get(&read, &c.priya)).to_string().contains("Triage"), "{read} names the bot");
+    }
     // a colleague edits the owner's task (sending its assignee unchanged): no right to give the bot work is needed
     p.ok(p.patch(&format!("/tasks/{own}"), &c.priya, json!({"title": "Sort the inbox today", "assignee": triage})));
     // only an org admin chooses
