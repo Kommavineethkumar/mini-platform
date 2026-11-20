@@ -412,6 +412,9 @@ export type BridgeMessage =
   // only, or null for the system accent; sent after `init` when not null and on every change. The SDK writes it as
   // `--sys-accent`, `--accent`, `--focus-ring` (and `onAccent` as `--on-accent`) on the root. Older shells never send it.
   | { mini: 1; type: "accent"; accent: string | null; onAccent?: string }
+  // shell → app frames (never native pages): Increase contrast for this app, "more" or null (follow the system). Sent after
+  // `init` when "more" and on every change; the SDK sets or removes `data-contrast="more"` on the root. Older shells never send it.
+  | { mini: 1; type: "contrast"; contrast: "more" | null }
   | { mini: 1; type: "context"; context: Context }
   | { mini: 1; type: "visibility"; visible: boolean }
   | { mini: 1; type: "rect"; x: number; y: number; w: number; h: number; re?: string }

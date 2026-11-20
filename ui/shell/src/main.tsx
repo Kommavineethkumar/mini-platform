@@ -10,6 +10,7 @@ import { receiveMagnet } from "./state/magnet";
 import { receiveRuntimeAbsorb, receiveRuntimeSendAll, receiveRuntimeSent } from "./state/runtimeBus";
 import { desktopLogPost, installConsoleLog } from "./state/consoleLog";
 import { installViewport } from "./frame/viewport";
+import { startAutoLookWhenReady } from "./state/autoLookBoot";
 import {
   receiveAppMenuCommand, receiveClipboardHistory, receiveMenubarShown,
   receivePaletteDispatch, receivePaletteShown, receiveSystemApps, setPaletteDispatchHandler,
@@ -71,5 +72,8 @@ if (logPost) installConsoleLog(logPost);
 
 // The on-screen keyboard's inset and the visible height (--kb, --vvh) for the kit's overlays, before the first paint.
 installViewport();
+
+// The Look's Auto rules (docs/design/quick-style/DESIGN.md): main window only, once the core settings are read.
+startAutoLookWhenReady();
 
 render(<App />, document.getElementById("root")!);

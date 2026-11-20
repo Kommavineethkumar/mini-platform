@@ -31,6 +31,8 @@ import { openOnStage } from "../state/stageMode";
 import { layoutMode } from "../state/layoutModeModel";
 import { hasSavedEdits, revertToOriginal, saved as layoutEditSaved, startEdit } from "../state/layoutEdit";
 import { announce } from "../state/announce";
+import { AutoLookSection } from "./AutoLook";
+import { ThisAppSection } from "./ThisAppLook";
 
 const THEMES: { value: ThemePref; label: string }[] = [{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "system", label: "System" }];
 const TINTS: { value: SidebarTint; label: string; color: string }[] = [
@@ -256,6 +258,8 @@ export function QuickStylePanel() {
               render={(it) => <><ThemeWire theme={it.value} /><span class="qs-cap">{it.label}</span></>} />
           </Section>
 
+          <AutoLookSection />
+
           <Section title="Accent" id="accent">
             <RadioRow<Accent> class="qs-swatches" label="Accent colour" value={accentPref.value} items={ACCENTS.map((a) => ({ value: a.id, label: a.label }))} onChange={setAccent}
               render={(it) => <span class="qs-sw" aria-hidden="true" style={{ background: swatchOf(it.value) }} />} />
@@ -275,6 +279,8 @@ export function QuickStylePanel() {
               <Switch label="Increase contrast" on={contrastPref.value === "more"} onChange={(v) => setContrast(v ? "more" : "system")} hint="Stronger borders and secondary text, solid surfaces" />
             </div>
           </Section>
+
+          <ThisAppSection />
 
           <Section title="Sidebar" id="sidebar">
             <Row label="Layout"><Segmented<SidebarLayout> label="Sidebar layout" value={sidebarLayout.value} onChange={(v) => setSidebarLayout(v, "default")} items={sbItems} /></Row>

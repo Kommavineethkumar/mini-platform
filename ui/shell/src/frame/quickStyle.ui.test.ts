@@ -124,6 +124,10 @@ describe("opening and closing", () => {
 });
 
 describe("the controls", () => {
+  it("has the Auto section (frame/AutoLook.ui.test.ts covers it)", async () => {
+    await open();
+    expect(panel()!.querySelector('[aria-labelledby="qs-h-auto"]')?.textContent).toContain("Add rule");
+  });
   it("theme tiles are a radio group with a wireframe each, and arrows choose", async () => {
     setTheme("system");
     await open();

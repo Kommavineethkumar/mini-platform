@@ -13,6 +13,8 @@ import { useCoreSettings } from "./core";
 import { ACCENTS, DENSITIES, accentPref, contrastPref, densityPref, setAccent, setContrast, setDensity, setTransparency, transparencyPref, type Accent, type Contrast, type Density, type Transparency } from "../../state/appearance";
 import { Loading } from "../common/ui";
 import { Setting, SettingGroup, SectionHead } from "./SettingsUi";
+import { AutoLookSettings } from "../../frame/AutoLookSettings";
+import { AppLooksSettings } from "./AppLooks";
 
 export function Appearance(props: PageProps) {
   const cs = useCoreSettings();
@@ -63,6 +65,8 @@ export function Appearance(props: PageProps) {
         <Setting id="contrast" title="Increase contrast" sub="Stronger borders and secondary text." help="Hairlines, borders and secondary text get stronger, glass turns solid and focus rings get thicker. On also when your system's Increase contrast is on."
           control={<Segmented<Contrast> label="Increase contrast" value={contrastPref.value} onChange={setContrast} items={[{ value: "system", label: "System" }, { value: "more", label: "On" }]} />} />
       </SettingGroup>
+      <AutoLookSettings />
+      <AppLooksSettings />
       <SettingGroup title="Sidebar">
         <Setting id="sidebar-layout" title="Sidebar layout" sub="Browser, Day or Stacks." help="Browser lists favourites, tabs and your apps' sections; Day puts today on a timeline; Stacks keeps one pile on screen. Each window remembers its own."
           control={<Segmented<SidebarLayout> label="Sidebar layout" value={sidebarLayout.value} onChange={(v) => setSidebarLayout(v, "default")} items={LAYOUTS.map((l) => ({ value: l.id, label: l.label }))} />} />

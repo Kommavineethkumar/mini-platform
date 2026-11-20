@@ -41,6 +41,14 @@ export function parseAccentColor(v: unknown): string | null {
   return m && m.slice(1).every((c) => Number(c) <= 255) ? `rgb(${m[1]}, ${m[2]}, ${m[3]})` : null;
 }
 
+/**
+ * The shell's `contrast` message (CONTRACT § 5): `"more"` (Increase contrast chosen in Mini, or for this app) or `null` (follow
+ * the system's own setting). Anything else is undefined: the message is ignored and the root keeps what it has.
+ */
+export function parseContrast(v: unknown): "more" | null | undefined {
+  return v === "more" ? "more" : v === null ? null : undefined;
+}
+
 export const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 
 /** True for a well-formed bridge envelope. Everything else on the message channel is ignored. */

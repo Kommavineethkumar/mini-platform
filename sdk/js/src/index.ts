@@ -11,7 +11,7 @@ export { RelayRpc } from "./relayRpc";
 export type { SSEEvent } from "./sse";
 export { Bridge, windowEnv } from "./bridge";
 export type { BridgeEnv } from "./bridge";
-export { PROTOCOL, isEnvelope, parseAccentColor, parseInit } from "./protocol";
+export { PROTOCOL, isEnvelope, parseAccentColor, parseContrast, parseInit } from "./protocol";
 export type { Envelope, InitInfo, Theme } from "./protocol";
 export type { Kv, Fs, FsEntry, FsStat, NetInit, NetResponse, ModelChunk, ModelRequest, ModelMessage, VaultItemMeta, ActivityQuery, Notify, ToastOptions } from "./caps";
 export type { PtyApi, PtyConnection, PtySession, PtySnapshot, PtySpawnOptions } from "./pty";

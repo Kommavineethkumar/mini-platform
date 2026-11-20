@@ -118,7 +118,8 @@ export function setAppearanceDepsForTests(o: { save?: Saver; now?: () => number 
   for (const k of Object.keys(lastLocal)) delete lastLocal[k];
 }
 
-function choose(key: string, ls: string | null, value: unknown) {
+/** Keep a choice: the device copy, the host's core setting, and the grace window. Exported for appearance settings kept elsewhere (state/autoLook.ts). */
+export function choose(key: string, ls: string | null, value: unknown) {
   lastLocal[key] = now();
   if (ls) writeLocal(ls, value);
   // A host that refuses the key still leaves the choice on this device: say so once in the log, never in the person's face.
@@ -165,8 +166,13 @@ export function syncAppearance(settings: unknown): void {
     const l = looksFromSettings(settings);
     if (JSON.stringify(l) !== JSON.stringify(userLooks.peek())) userLooks.value = l;
   }
+  for (const f of syncHooks) f(settings, fresh);
   applyAll();
 }
+type SyncHook = (settings: unknown, fresh: (key: string) => boolean) => void;
+const syncHooks: SyncHook[] = [];
+/** Appearance settings kept in other modules (state/autoLook.ts) read the same settings, with the same "chosen here just now" check. */
+export function onAppearanceSync(f: SyncHook): void { syncHooks.push(f); }
 
 // ---------------------------------------------------------------- Looks: named bundles of the appearance, no layout
 export type ThemeChoice = "light" | "dark" | "system";

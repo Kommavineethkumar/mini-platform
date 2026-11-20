@@ -33,8 +33,10 @@ Sections:
    - Your own Looks can be deleted. You can keep up to 8.
    - The Look that matches the screen is marked.
 2. **Theme**: Light, Dark and System tiles, each with a wireframe of the shell drawn in that theme.
+   - **Auto** (`frame/AutoLook.tsx`) follows Theme: rules that switch the Look by time, display or window width. See "Auto rules" below.
 3. **Accent**: swatches for System, Blue, Violet, Pink, Red, Orange, Green and Graphite.
 4. **Size and motion**: Density (Comfortable or Compact), Text size (four "A"s) and Motion (System, Full or Reduced). Below them is a strip of switches: Reduce motion, Reduce transparency and Increase contrast.
+   - **This app** (`frame/ThisAppLook.tsx`) shows between Size and motion and Sidebar, only while an installed app's view has the focus (not a shell page). See "Per-app looks" below.
 5. **Sidebar**: layout (Browser, Day or Stacks, plus the current layout if it is another one), Expanded or Collapsed, tint swatches, and a transparency slider. The slider appears only where Settings shows it (macOS vibrancy).
 6. **Layout**: the arrangement presets (`LayoutGlyph`; presets wider than `maxPanes` are disabled), Swap panes, and saved layouts with one-click apply. This section shows only in the full workspace.
 7. **Footer**:
@@ -53,13 +55,45 @@ All of these settings are core settings with flat keys. The host stores them as 
 | `appearance.density` | `comfortable` `compact` | `html[data-density="compact"][data-pointer="fine"]` makes the kit's targets a step smaller, never below 24 px. A finger keeps the 40–48 px targets. |
 | `appearance.transparency` | `system` `reduced` | the kit's own `html[data-transparency="reduced"]`: materials turn solid |
 | `appearance.contrast` | `system` `more` | the kit's `html[data-contrast="more"]` (tokens.css): the same declarations as its `@media (prefers-contrast: more)` block, light and dark (stronger hairlines and card rings, darker or lighter secondary text, the full accent as the focus ring, 3 px focus outlines, inputs ringed), and materials turn solid. "System" leaves it to the media query. `tokens.test.ts` checks the two blocks stay equal and the text tokens keep 4.5:1. |
+| `appearance.apps` | `{[appId]: {accent?, contrast?}}`, at most 64 apps | `state/appLooks.ts` (`parseAppLooks`): keys must be manifest ids (`[a-z0-9.-]`, 3–100, never `core`), only the valid fields of each entry are kept, an entry with none left is dropped, inherited names never read. Device copy `mini.appLooks`. Reaches app frames only, never the shell's chrome. |
 | `appearance.looks` | array of `{id, name ≤ 40, theme, accent, density, textSize, motion, tint}`, at most 8 | `state/appearance.ts` (`looksFromSettings`). Invalid entries, duplicate ids and `builtin:*` ids are dropped. |
+| `appearance.auto` | `{enabled, rules: [{id, name?, when, look}]}`, at most 8 | `state/autoLook.ts` (`autoFromSettings`); see "Auto rules" |
 
 The panel and Settings › Appearance share the same signals (`state/appearance.ts`, `state/looks.ts`). Settings has the rows `accent`, `density`, `transparency` and `contrast`, and Settings search finds them. The existing settings are written the way Settings writes them: theme `setTheme`, motion `general.motion`, text size on the kit's device-local copy, and sidebar tint and transparency.
 
 ## Accent in apps
 
-The accent also reaches app frames: the shell posts `accent {accent, onAccent?}` (CONTRACT § 5) with the chosen colour for the resolved theme, or `null` for System. It goes out right after `init` when an accent is chosen and on every change of the accent or the theme (`state/store.ts`, `accentFor` in `state/appearance.ts`). The SDK writes it as `--sys-accent`, `--accent`, `--focus-ring` and `--on-accent` on the app's root, accepting only `#rgb`, `#rrggbb` or `rgb(r, g, b)`. Native pages (websites in the Browser) never get it. Mixed versions: `state/accentBridge.test.ts` (shell with an old app and with the real SDK) and `sdk/js/test/accent.test.ts` (an SDK on a shell that never sends it). Increase contrast is not forwarded to apps; the kit's media query still covers them when the system asks for more contrast.
+The accent also reaches app frames: the shell posts `accent {accent, onAccent?}` (CONTRACT § 5) with the chosen colour for the resolved theme, or `null` for System. It goes out right after `init` when an accent is chosen and on every change of the accent or the theme (`state/store.ts`, `accentFor` in `state/appearance.ts`). The SDK writes it as `--sys-accent`, `--accent`, `--focus-ring` and `--on-accent` on the app's root, accepting only `#rgb`, `#rrggbb` or `rgb(r, g, b)`. Native pages (websites in the Browser) never get it. Mixed versions: `state/accentBridge.test.ts` (shell with an old app and with the real SDK) and `sdk/js/test/accent.test.ts` (an SDK on a shell that never sends it). Increase contrast goes the same way as `contrast {contrast: "more" | null}` (CONTRACT § 5): `"more"` when it is on, `null` to follow the system, sent after `init` when on and on every change. The SDK sets or removes `data-contrast="more"` on the app's root, so the kit's `html[data-contrast="more"]` block applies there; anything but `"more"` or `null` is ignored. Mixed versions: `state/contrastBridge.test.ts` and `sdk/js/test/contrast.test.ts`. Both messages now go out per frame from `startAppLookBridge` (`state/appLooks.ts`, started by `state/store.ts`): each frame hears only what differs from what it last heard, and a new document starts from "nothing said".
+
+## Per-app looks
+
+One app can keep its own accent and Increase contrast (like Dynamic Menu Bar's per-app looks), stored in `appearance.apps` (Settings table above), with the same save, sync, grace and storage-event path as `appearance.looks`.
+
+- **Effective value.** An app's frames show its override, else the global choice, field by field (`effectiveLook`). Its `accent` and `contrast` messages are re-sent when the global choice, the override or the theme changes. Mini's own chrome, every other app, and native pages (websites in the Browser) keep the global look. The Browser's own chrome is an app frame, so an override for the Browser changes only its tab strip and toolbar.
+- **Contrast override values.** `"more"` turns it on for the app, and `"system"` turns Mini's switch off for the app (the system's own setting still applies through the kit's media query). Unset follows the global.
+- **Theme is global.** A per-app theme was left out. A frame's theme also drives its `init`, the iframe's colour scheme and the pane chrome the shell draws around it, so one pane would show two themes. Density is left out too: it has no shell → app message.
+- **Panel.** "This app" shows the app's icon and name, a swatch row (Use global, shown with a dashed ring in the global colour, then System and the seven colours), a Global / System / On contrast control, and "Reset this app" when it has an override.
+- **Settings › Appearance › Per-app looks** (`pages/settings/AppLooks.tsx`, search row `app-looks`): one row per app with what it overrides and Reset, plus Reset all.
+- **Removed apps.** An entry for an app that is not installed does nothing, because no frame of it exists. Settings lists it as "Not installed here" (it may be installed in another workspace) so it can be reset. At the cap of 64, setting a new app first drops entries for apps that are not installed.
+- Tests: `state/appLooks.test.ts` (validation, junk, cap, sync), `state/contrastBridge.test.ts` (send and re-send per app, real SDK), `frame/thisAppLook.ui.test.ts` (panel and Settings rows, search).
+
+## Auto rules
+
+Rules switch the Look by themselves (Sundown's schedule, Workflo's display rules). Model `state/autoLook.ts`, runtime `state/autoLookRuntime.ts`, UI `frame/AutoLook.tsx` (panel) and `frame/AutoLookSettings.tsx` (Settings).
+
+- **Setting.** `appearance.auto` = `{enabled, rules: [{id, name?, when, look}]}`, at most 8 rules, with the same save, sync, grace and storage-event path as `appearance.looks` (`choose` and `onAppearanceSync` in `state/appearance.ts`; device copy `mini.autoLook`). Invalid rules and duplicate ids are dropped; anything that is not an object reads as off with no rules.
+- **Conditions.** `{kind: "schedule", from: "HH:MM", to: "HH:MM", days?: 0–6}`: local wall-clock time, `from` inclusive and `to` exclusive. `to` before `from` crosses midnight, and `days` then names the day the span starts on (Friday 22:00–06:00 holds early Saturday). Equal times mean all day. `{kind: "display", match: "external" | "builtin" | "count>=2"}` and `{kind: "width", min?, max?}` (the main window's width in CSS px, both ends inclusive, at least one given).
+- **Looks.** A built-in or saved Look id (the whole Look applies), or `{theme: "light" | "dark"}` for the theme alone. A rule whose Look was deleted is skipped.
+- **Precedence.** List order: `evaluate(rules, ctx)` returns the first rule that holds. Settings has Move up and Move down; the panel shows the list in the same order.
+- **Applying.** Only when the winner changes (its id or its Look) does anything apply, through `applyLook`, the path a click on a Look takes, so Settings, the panel and other windows follow, and nothing flickers while a condition stays true. When no rule wins any more, what was on screen before the first rule comes back, unless the person changed it meanwhile.
+- **The person wins.** A change to anything the applied rule set (the theme, or any field of a Look) pauses Auto until the winner changes again. The panel and Settings show "Auto: <rule> · paused by your change" with Resume, which applies the rule again. Changes within 1 s of an apply count as the apply settling. The paused state is kept on the device (`mini.autoLook.state`), so a reload does not re-apply.
+- **When it looks.** At start (after the core settings are read), on a timer at the next schedule boundary (`nextBoundary`: starts, ends and, for day-limited rules, midnights, built as local dates so a DST change moves with the clock; at most 6 h ahead), on a resize (debounced 250 ms), on a display change (`screen` `change`, a `resolution` media query), when the page becomes visible or focused again (sleep, clock or time zone changes), and on a one-minute backstop. Timers and listeners exist only while Auto is on and has rules.
+- **Main window only.** Runtime windows, the palette and the menu bar window do not run it, so windows of different widths never fight over the shared theme.
+- **Displays are best effort.** The shell had no display signal, and no Rust was added. The runtime reads `screen.isExtended` (Window Management API, Chromium engines). A page cannot tell built-in from external, so one display counts as built-in. WebKit (the macOS window today) does not report it, so display rules never match there, and the editor says so ("This window cannot see your displays").
+- **Sunset.** Left out: it needs a location, and Mini has none to use.
+- **Boot.** `state/autoLookBoot.ts` loads the runtime (its own chunk) only in the main window, once the core settings are read and Auto is on with a rule. The rule is weighed then, so a boundary crossed while Mini was closed can show the earlier theme for a moment at start.
+- **Panel and Settings.** The panel's "Auto" section (after Theme) has the switch, the state line, the rules ("Dark · 19:00–07:00"), Add rule, and Edit and Delete inline (time pickers, day toggles, a Look select, an optional name). Adding the first rule turns Auto on. Settings › Appearance › Auto rules has the rows `auto-look` (switch and state) and `auto-rules` (the list with Move), found by search ("auto rules", "dark at night", "sundown", "schedule").
+- Tests: `state/autoLook.test.ts` (validation, evaluate, boundaries, DST dates, sync), `state/autoLookRuntime.test.ts` (fake timers, debounce, pause and Resume, reload), `frame/AutoLook.ui.test.ts` (panel and Settings).
 
 ## Safety
 
@@ -78,7 +112,6 @@ The shell never sees keys typed inside an app's iframe, and Windows and Linux ha
 
 ## Follow-ups
 
-- **Contrast for apps.** Forward `appearance.contrast` to app frames the way the accent goes, so apps' own `prefers-contrast` styles follow Mini's switch.
-- **Schedules.** Switch between light and dark automatically on a schedule (Sundown).
-- **Per-app Looks.** Apply a Look while a given app is focused (Dynamic Menu Bar).
-- **Rules.** Switch the Look by display or by condition (Workflo).
+- **Per-app theme and density.** See "Per-app looks": theme needs per-frame `theme` and `init` plus pane chrome that follows the app, and density needs a shell → app message.
+- **Auto rules: a native display signal.** A small additive message from mini-desktop (display count and whether the window is on the built-in one) would make display rules work in WebKit and tell built-in from external.
+- **Auto rules: sunset.** A sunset or sunrise condition, once Mini has a location it may use.

@@ -3,7 +3,7 @@ import { batch, computed, effect, signal, type ReadonlySignal } from "@preact/si
 import type { ApprovalRequest, Context, ContextsTree, InstalledApp, MiniEvent, Slot } from "@mini/types";
 import { getMotion, onMotion, setMotion, type MotionPref } from "@mini/kit";
 import { api, bootstrap, explain, hostUrl, shellToken, type SessionInfo } from "../api/client";
-import { broadcast, callFrame, frameById, onFrameReady, post, type FrameCtx } from "../frame/bridge";
+import { broadcast, callFrame, frameById, post, type FrameCtx } from "../frame/bridge";
 import { createEventClient, eventsUrl } from "./events";
 import { recordOpen } from "./usage";
 import { applyIsland, pickIsland, pruneIsland, requestEntry, sortEntries, sweepIsland, type IslandEntry, type IslandMap } from "./island";
@@ -25,7 +25,8 @@ import { magneticAttach, setPeerTitles } from "./magnet";
 import { viewParamsCommand } from "./viewParams";
 import { PopHandoff, reloadedNavigation, sessionHandoffStore, urlPopParams, type FrameHandoff } from "./popHandoff";
 import { createMotionSync } from "./motion";
-import { accentFor, accentPref, syncAppearance } from "./appearance";
+import { syncAppearance } from "./appearance";
+import { startAppLookBridge } from "./appLooks";
 import { CLAIM_GRACE_MS, ReviewTracker, type PendingReview } from "./installReviews";
 import { startTarget } from "./startPage";
 import { sidebarTintFromSettings, type SidebarTint } from "./sidebarTint";
@@ -1343,21 +1344,10 @@ effect(() => {
   document.documentElement.style.colorScheme = resolvedTheme.value;
   broadcast({ type: "theme", theme: resolvedTheme.value });
 });
-// The accent reaches app frames too (CONTRACT § 5 `accent`): its colour for the resolved theme, or null for the system accent,
-// on every change of either. A new document hears it right after `init` (only when there is one: a fresh page has none).
-// Only registered app frames get it; native pages (host.webview, any website) never do.
-let accentSent = "";
-effect(() => {
-  const msg = accentFor(accentPref.value, resolvedTheme.value);
-  const key = JSON.stringify(msg);
-  if (key === accentSent) return;
-  accentSent = key;
-  broadcast({ type: "accent", ...msg });
-});
-onFrameReady((ctx) => {
-  const msg = accentFor(accentPref.peek(), resolvedTheme.peek());
-  if (msg.accent) post(ctx, { type: "accent", ...msg });
-});
+// The accent and Increase contrast reach app frames too (CONTRACT § 5 `accent`, `contrast`): each frame hears its app's
+// effective value (a per-app look, else the global choice) for the resolved theme, on every change, and right after `init` when
+// it is not the default. Only registered app frames get them; native pages (host.webview, any website) never do.
+startAppLookBridge(resolvedTheme);
 // Apps hear when the sidebar is shown or hidden (the Browser draws its own tab strip only while it is hidden).
 effect(() => { broadcast({ type: "sidebar", visible: sidebarShown.value }); });
 effect(() => { ls.set("mini.sidebarCollapsed", sidebarCollapsed.value); });
