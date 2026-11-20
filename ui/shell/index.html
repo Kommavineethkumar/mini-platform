@@ -15,6 +15,13 @@
     var dark = t === "dark" || (t === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
     if (dark) document.documentElement.classList.add("dark");
   } catch (e) {}
+  // ...and the accent and density (state/appearance.ts checks the values again once it loads).
+  try {
+    var a = JSON.parse(localStorage.getItem("mini.accent") || '"system"');
+    if (/^(blue|violet|pink|red|orange|green|graphite)$/.test(a)) document.documentElement.setAttribute("data-accent", a);
+    if (JSON.parse(localStorage.getItem("mini.density") || '"comfortable"') === "compact") document.documentElement.setAttribute("data-density", "compact");
+    if (JSON.parse(localStorage.getItem("mini.transparency") || '"system"') === "reduced") document.documentElement.setAttribute("data-transparency", "reduced");
+  } catch (e) {}
 </script>
 </head>
 <body>

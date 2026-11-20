@@ -1,5 +1,6 @@
 // Smaller shell-level overlays: toasts, shortcuts sheet, request review, move-to-workspace, new workspace, confirm, app context menu.
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import type { ComponentType } from "preact";
 import { Button, Dialog, ErrorNote, Field, Kbd, KV, MenuItem, MenuSep, Pill, Popover, ToastStack, formatShortcut, type StackToast, textPx } from "@mini/kit";
 import type { ApprovalRequest, Actor, Decision, QuestionAnswer } from "@mini/types";
 import { api, explain } from "../api/client";
@@ -12,6 +13,7 @@ import {
 import { findItem } from "../state/layout";
 import { occlude, snapshots } from "../state/occlusion";
 import { intersects, toWindowRect } from "./rect";
+import { quickStyleOpen } from "../state/quickStyle";
 
 // ---------------------------------------------------------------- occlusion snapshots (CONTRACT § 5)
 /** Pictures of the native pages, painted exactly where the pages are while an overlay holds occlusion.
@@ -27,6 +29,29 @@ export function OcclusionLayer() {
       ))}
     </div>
   );
+}
+
+// ---------------------------------------------------------------- the Look panel (⌘⇧L), loaded on first use
+let QuickStylePanel: ComponentType | null = null;
+let loading: Promise<ComponentType> | null = null;
+/** Import the panel (frame/QuickStyle.tsx) once; boot never pays for it. */
+export function loadQuickStyle(): Promise<ComponentType> {
+  loading ??= import("./QuickStyle").then((m) => (QuickStylePanel = m.QuickStylePanel));
+  return loading;
+}
+/** Mounts the panel while `quickStyleOpen`. The module is fetched a few seconds after start (or on the first open), so it opens at once. */
+export function QuickStyleMount() {
+  const open = quickStyleOpen.value;
+  const [Panel, setPanel] = useState<ComponentType | null>(() => QuickStylePanel);
+  useEffect(() => {
+    if (Panel) return;
+    let live = true;
+    const get = () => { void loadQuickStyle().then((c) => { if (live) setPanel(() => c); }); };
+    if (open) { get(); return () => { live = false; }; }
+    const t = setTimeout(get, 4000);
+    return () => { live = false; clearTimeout(t); };
+  }, [open, Panel]);
+  return open && Panel ? <Panel /> : null;
 }
 
 // ---------------------------------------------------------------- toasts
@@ -96,7 +121,7 @@ type Keys = { sc: string } | string[] | string;
 const sc = (s: string): Keys => ({ sc: s });
 const SHORTCUTS: [string, [string, Keys][]][] = [
   ["General", [["Command palette", sc("Mod+K")], ["All apps", sc("Mod+Shift+A")], ["Settings", sc("Mod+,")], ["Keyboard shortcuts", sc("Mod+/")], ["Switch workspace", "Two-finger swipe on sidebar, or Ctrl+Shift+[ / ]"], ["Close dialog or menu", sc("Esc")]]],
-  ["Layout", [["Toggle sidebar", sc("Mod+\\")], ["One pane", sc("Mod+1")], ["Two panes", sc("Mod+2")], ["Three panes", sc("Mod+3")], ["Close view", sc("Mod+W")], ["Edit layout", sc("Mod+Shift+E")]]],
+  ["Layout", [["Toggle sidebar", sc("Mod+\\")], ["One pane", sc("Mod+1")], ["Two panes", sc("Mod+2")], ["Three panes", sc("Mod+3")], ["Close view", sc("Mod+W")], ["Edit layout", sc("Mod+Shift+E")], ["Appearance & layout", sc("Mod+Shift+L")]]],
   ["Palette", [["Move through results", ["↑", "↓"]], ["Run", sc("Enter")], ["Edit fields", sc("Tab")], ["Ask the agent instead", sc("Mod+Enter")]]],
   ["Arrange", [["Move a view", "Drag its header"], ["Cancel a move", sc("Esc")], ["Resize panes", "Drag a grip, or press ← → on it"], ["Reset sizes", "Double-click a grip"]]],
 ];

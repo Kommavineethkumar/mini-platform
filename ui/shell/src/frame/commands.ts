@@ -22,6 +22,7 @@ import { closeThisWindow } from "../state/popWindows";
 import { openUrl } from "../state/openUrl";
 import { contexts } from "../state/store";
 import { orderedWorkspaces, stepWorkspace } from "../state/workspaceStep";
+import { quickStyleBlocked, toggleQuickStyle } from "../state/quickStyle";
 import { hasSavedEdits, phase as layoutEditPhase, revertToOriginal, saved as layoutEditSaved, setLayoutEnabled, startEdit, toggleEditMode } from "../state/layoutEdit";
 
 const modeCommand = (m: LayoutMode) => `layout.${m}`;
@@ -92,6 +93,9 @@ export const COMMANDS: Record<string, () => void> = {
   "layoutEdit.toggle": () => { if (!isRuntimeWindow) { paletteOpen.value = false; toggleEditMode(); } },
   "layoutEdit.revert": () => { void revertToOriginal(); },
   "layoutEdit.useMine": () => { void setLayoutEnabled(true); },
+  // The Look panel (docs/design/quick-style/DESIGN.md): ⇧⌘L, the palette, and the desktop's View › Appearance & Layout…, which
+  // reaches the shell even while a native page has the keyboard. Every window has its own (runtime windows too).
+  "quickStyle.toggle": () => { paletteOpen.value = false; toggleQuickStyle(); },
 };
 
 /** Commands the palette lists (title, keywords), when they can work now. */
@@ -125,6 +129,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   })),
   { name: "saveLayout", title: "Save current layout…", sub: "Keep this arrangement, with or without its apps", keywords: ["save", "layout", "arrangement", "workspace", "scene", "pin", "preset"], icon: "plus", available: () => layoutMode.value === "shell" },
   { name: "layoutEdit.start", title: "Edit layout", sub: "Spacing, sizes, order and visibility of the sidebar, top bar and panes", keywords: ["edit", "layout", "customise", "customize", "spacing", "padding", "margin", "hide", "reorder", "skeleton", "ghost", "design"], icon: "edit", available: () => layoutEditPhase.value === "off" && !isRuntimeWindow, shortcut: "Mod+Shift+E" },
+  { name: "quickStyle.toggle", title: "Appearance & layout…", sub: "Theme, accent, density, text size, sidebar and panes, from anywhere", keywords: ["look", "appearance", "theme", "accent", "colour", "color", "dark", "light", "density", "compact", "text size", "motion", "sidebar", "layout", "panes", "arrange", "customise", "customize", "style"], icon: "wand", available: () => !quickStyleBlocked(), shortcut: "Mod+Shift+L" },
   { name: "layoutEdit.revert", title: "Revert layout to original", sub: "Turn My layout off; your edits are kept", keywords: ["revert", "original", "reset", "layout", "default", "undo", "my layout"], icon: "refresh", available: () => layoutEditSaved.value.enabled && hasSavedEdits.value },
   { name: "layoutEdit.useMine", title: "Use my layout", sub: "Turn your saved layout back on", keywords: ["my layout", "layout", "custom", "restore", "edits"], icon: "layers", available: () => !layoutEditSaved.value.enabled && hasSavedEdits.value },
   { name: "workspacePrev", title: "Previous workspace", sub: "Switch to the previous workspace", keywords: ["workspace", "profile", "space", "previous", "switch", "swipe"], icon: "layers", available: () => orderedWorkspaces(contexts.value).length > 1, shortcut: "Ctrl+Shift+[" },

@@ -28,6 +28,9 @@ describe("searchSettings", () => {
   it("names the row to jump to when a setting matched, and none when only the section did", () => {
     expect(searchSettings(SECTIONS, "theme")[0]).toMatchObject({ row: "theme" });
     expect(searchSettings(SECTIONS, "dark mode")[0]).toMatchObject({ value: "appearance", row: "theme" });
+    expect(searchSettings(SECTIONS, "accent color")[0]).toMatchObject({ value: "appearance", row: "accent" });
+    expect(searchSettings(SECTIONS, "density")[0]).toMatchObject({ value: "appearance", row: "density" });
+    expect(searchSettings(SECTIONS, "reduce transparency")[0]).toMatchObject({ value: "appearance", row: "transparency" });
     expect(searchSettings(SECTIONS, "start page")[0]).toMatchObject({ value: "general", row: "start-page" });
     expect(searchSettings(SECTIONS, "speaking rate")[0]).toMatchObject({ value: "voice", row: "voice-rate" });
     expect(searchSettings(SECTIONS, "data")[0]).toMatchObject({ value: "privacy", match: "Data" });

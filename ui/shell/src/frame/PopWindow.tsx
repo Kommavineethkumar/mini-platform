@@ -25,6 +25,7 @@ import { RuntimeSwitcher, openRuntimeSwitcher, toggleRuntimeSwitcher } from "./R
 import { Sidebar } from "./Sidebar";
 import { detachedSidebarScope, runtimeSidebarOpen, setDetachedSidebarScope, toggleRuntimeSidebar } from "../state/sidebar";
 import { wireLayoutEdit } from "../state/layoutEdit";
+import { isQuickStyleKey, toggleQuickStyle } from "../state/quickStyle";
 import { wireFrameLink } from "./layoutEdit/frameLink";
 import "./pop.css";
 import "./magnet.css";
@@ -70,6 +71,8 @@ export function RuntimeWindow() {
       if ((mod && !e.altKey && e.shiftKey && k === "m") || (e.ctrlKey && e.altKey && !e.metaKey && !e.shiftKey && k === "m")) {
         e.preventDefault(); e.stopPropagation(); toggleRuntimeSwitcher(); return;
       }
+      // The Look panel, as in the main window (Frame.tsx).
+      if (!e.defaultPrevented && isQuickStyleKey(e, isMac)) { e.preventDefault(); e.stopPropagation(); toggleQuickStyle(); return; }
       if (!mod || e.altKey || k !== "w") return;
       e.preventDefault(); e.stopPropagation();
       if (e.shiftKey) { closeRuntimeWindow(); return; }
