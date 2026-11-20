@@ -2,12 +2,31 @@
 // The Look panel's open state (state/quickStyle.ts): open, close and toggle; never while the layout editor is on or Mini is
 // locked, and it closes when either starts; ⌘⇧L on a Mac, Ctrl+Shift+L elsewhere.
 import { afterEach, describe, expect, it } from "vitest";
-import { closeQuickStyle, isQuickStyleKey, openQuickStyle, quickStyleBlocked, quickStyleOpen, toggleQuickStyle } from "./quickStyle";
+import { FRAME_KEY_GAP_MS, closeQuickStyle, isQuickStyleKey, openQuickStyle, quickStyleBlocked, quickStyleOpen, toggleQuickStyle, toggleQuickStyleFromFrame } from "./quickStyle";
 import { phase } from "./layoutEdit";
 import { protection } from "./lock";
 
 const locked = { state: "locked" } as never;
 afterEach(() => { phase.value = "off"; protection.value = null; closeQuickStyle(); });
+
+describe("a forwarded key from an app frame", () => {
+  it("toggles once per press: a toggle right after another one (a menu hit for the same press) is dropped", () => {
+    const t = Date.now();
+    toggleQuickStyle(); // the native menu's `quickStyle.toggle`
+    expect(quickStyleOpen.value).toBe(true);
+    expect(toggleQuickStyleFromFrame(t + 20)).toBe(false); // the forwarded copy of the same press
+    expect(quickStyleOpen.value).toBe(true);
+    expect(toggleQuickStyleFromFrame(t + FRAME_KEY_GAP_MS + 50)).toBe(true); // a later press closes it
+    expect(quickStyleOpen.value).toBe(false);
+    expect(toggleQuickStyleFromFrame(Date.now() + FRAME_KEY_GAP_MS + 50)).toBe(true); // and opens it again
+    expect(quickStyleOpen.value).toBe(true);
+  });
+  it("does nothing while the layout editor is on", () => {
+    phase.value = "editing";
+    expect(toggleQuickStyleFromFrame(Date.now() + 1000)).toBe(false);
+    expect(quickStyleOpen.value).toBe(false);
+  });
+});
 
 describe("open state", () => {
   it("opens, toggles and closes", () => {

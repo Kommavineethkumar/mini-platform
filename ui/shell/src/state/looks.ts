@@ -2,9 +2,11 @@
 // together, without touching the layout. The built-ins and the person's own (`appearance.looks`) live in state/appearance.ts;
 // this module reads the live choice and applies a Look through the same setters Settings › Appearance uses, so every window
 // and device follows as it does for each setting on its own. Also the panel's "Reset appearance" (the Default Look).
+// A Look never carries Increase contrast or Reduce transparency: those are access needs, not a style, so applying any Look
+// (Presentation included) leaves them as they are. Only "Reset appearance" puts them back to System.
 import { computed, signal } from "@preact/signals";
 import { getTextSize, onTextSize, setMotion, setTextSize, type MotionPref, type TextSize } from "@mini/kit";
-import { BUILTIN_LOOKS, accentPref, densityPref, saveLook, setAccent, setDensity, userLooks, type Look } from "./appearance";
+import { BUILTIN_LOOKS, accentPref, contrastPref, densityPref, saveLook, setAccent, setContrast, setDensity, setTransparency, transparencyPref, userLooks, type Look } from "./appearance";
 import { motionPref, setSidebarTint, setTheme, sidebarTint, themePref } from "./store";
 import { saveSetting } from "../pages/settings/core";
 
@@ -50,7 +52,11 @@ export function applyLookById(id: string): boolean {
   applyLook(l);
   return true;
 }
-/** "Reset appearance": the Default Look (system theme and accent, comfortable, default text, system motion, clear tint). */
-export const resetAppearance = () => applyLook(BUILTIN_LOOKS[0]!);
+/** "Reset appearance": the Default Look (system theme and accent, comfortable, default text, system motion, clear tint), and contrast and transparency back to System. */
+export function resetAppearance(): void {
+  applyLook(BUILTIN_LOOKS[0]!);
+  if (contrastPref.peek() !== "system") setContrast("system");
+  if (transparencyPref.peek() !== "system") setTransparency("system");
+}
 /** "Save current as Look…". */
 export const saveCurrentLook = (name: string) => saveLook(name, currentLook.peek());

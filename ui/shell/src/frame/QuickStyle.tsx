@@ -15,7 +15,7 @@ import { LayoutGlyph, SavedGlyph } from "./LayoutPicker";
 import { occlude } from "../state/occlusion";
 import { closeQuickStyle } from "../state/quickStyle";
 import {
-  ACCENTS, DENSITIES, LOOKS_MAX, LOOK_NAME_MAX, accentPref, deleteLook, densityPref, isBuiltinLook, setAccent, setDensity, setTransparency, transparencyPref, userLooks, type Accent, type Density,
+  ACCENTS, DENSITIES, LOOKS_MAX, LOOK_NAME_MAX, accentPref, contrastPref, deleteLook, densityPref, isBuiltinLook, setAccent, setContrast, setDensity, setTransparency, transparencyPref, userLooks, type Accent, type Density,
 } from "../state/appearance";
 import { activeLook, allLooks, applyLookById, chooseMotion, resetAppearance, saveCurrentLook, textSizePref } from "../state/looks";
 import {
@@ -272,6 +272,7 @@ export function QuickStylePanel() {
             <div class="qs-switches" role="group" aria-label="Switches">
               <Switch label="Reduce motion" on={pref === "reduced"} onChange={(v) => chooseMotion(v ? "reduced" : "system")} />
               <Switch label="Reduce transparency" on={transparencyPref.value === "reduced"} onChange={(v) => setTransparency(v ? "reduced" : "system")} hint="Menus, the palette and the sidebar turn solid" />
+              <Switch label="Increase contrast" on={contrastPref.value === "more"} onChange={(v) => setContrast(v ? "more" : "system")} hint="Stronger borders and secondary text, solid surfaces" />
             </div>
           </Section>
 

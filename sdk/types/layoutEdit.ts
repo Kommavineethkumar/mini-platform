@@ -349,9 +349,15 @@ export type LayoutEditFromApp =
   | { type: "layoutEdit.regions"; count: number }
   /** A key the shell owns, pressed while the app has focus: the runtime forwards it (the shell never sees keys typed inside an iframe). */
   | { type: "layoutEdit.key"; combo: LayoutEditKey };
-/** `Mod` is ⌘ on macOS and Ctrl elsewhere. The runtime forwards `Mod+Shift+E` always (it starts edit mode) and the rest only while editing. */
-export const LAYOUT_EDIT_KEYS = ["Mod+Shift+E", "Escape", "Mod+Z", "Mod+Shift+Z", "Delete", "Enter"] as const;
+/**
+ * `Mod` is ⌘ on macOS and Ctrl elsewhere. The runtime forwards `Mod+Shift+E` always (it starts edit mode), `Mod+Shift+L` in normal mode
+ * (it toggles the shell's Look panel, docs/design/quick-style/DESIGN.md) and the rest only while editing. This is the one list of keys a
+ * frame forwards to the shell (a frame's keys never reach the shell on their own); no other generic "reserved keys" list exists.
+ */
+export const LAYOUT_EDIT_KEYS = ["Mod+Shift+E", "Mod+Shift+L", "Escape", "Mod+Z", "Mod+Shift+Z", "Delete", "Enter"] as const;
 export type LayoutEditKey = (typeof LAYOUT_EDIT_KEYS)[number];
+/** The forwarded key that toggles the Look panel. Only SDK apps' own code may send it, never a website (apps/browser/src/siteLayout.ts `PAGE_KEYS`). */
+export const QUICK_STYLE_KEY: LayoutEditKey = "Mod+Shift+L";
 export const LAYOUT_EDIT_APP_TYPES = ["layoutEdit.ready", "layoutEdit.selected", "layoutEdit.change", "layoutEdit.changes", "layoutEdit.regions", "layoutEdit.key"] as const;
 
 // ------------------------------------------------------------------ Phase 3: websites in the Mini Browser (docs/design/layout-editor/PHASE3.md)

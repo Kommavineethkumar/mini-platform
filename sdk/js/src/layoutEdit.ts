@@ -1,5 +1,5 @@
 // Layout editor, the in-app runtime (docs/design/layout-editor/DESIGN.md § Bridge). Transport-agnostic: give it a document and a
-// `send`, feed it the shell's messages. Normal mode costs one `<style>` (the person's overrides) and one key listener (⌘⇧E, which
+// `send`, feed it the shell's messages. Normal mode costs one `<style>` (the person's overrides) and one key listener (⌘⇧E and ⌘⇧L, which
 // the shell cannot see inside a frame). Edit mode (`layoutEdit.enter`) lives in ./layoutEditEditor. No bridge import here: the
 // Mini browser reuses this module on web pages with its own transport (see ./layoutEditIife).
 import { EDIT_MODES, isRegionId, overridesCss, sanitizeOverrides } from "@mini/types/layoutEdit";
@@ -47,6 +47,8 @@ export function layoutEditKey(e: KeyboardEvent, mac: boolean, editing: boolean):
   const key = (e.key || "").toLowerCase();
   // `code` too: Shift changes `key` ("E") and some layouts move letters.
   if (mod && e.shiftKey && !e.altKey && (key === "e" || e.code === "KeyE")) return "Mod+Shift+E";
+  // The Look panel can not open while the editor runs, and edit mode swallows every key itself, so it is a normal-mode key only.
+  if (!editing && mod && e.shiftKey && !e.altKey && (key === "l" || e.code === "KeyL")) return "Mod+Shift+L";
   if (!editing) return null;
   if (mod && !e.altKey && (key === "z" || e.code === "KeyZ")) return e.shiftKey ? "Mod+Shift+Z" : "Mod+Z";
   if (e.metaKey || e.ctrlKey || e.altKey) return null;
@@ -88,10 +90,17 @@ export function createLayoutEditRuntime(opts: LayoutEditRuntimeOptions): LayoutE
   };
   const writeCss = (next: string) => { if (next === css) return; css = next; flush(); };
 
-  // ---------------------------------------------------------------- ⌘⇧E in normal mode (edit mode catches every key itself)
+  // ---------------------------------------------------------------- ⌘⇧E and ⌘⇧L in normal mode (edit mode catches every key itself)
+  // ⌘⇧L toggles the shell's Look panel. A held key (`repeat`) is one press, so it never flickers the panel. A website's page build
+  // (`trustedOnly`) does not forward it and leaves the key to the page: the Browser relay would drop it anyway (PAGE_KEYS).
   const onKey = (e: KeyboardEvent) => {
     if (e.isComposing || e.defaultPrevented || session || (trustedOnly && !e.isTrusted)) return;
-    if (layoutEditKey(e, mac, false) === "Mod+Shift+E") { e.preventDefault(); send({ type: "layoutEdit.key", combo: "Mod+Shift+E" }); }
+    const combo = layoutEditKey(e, mac, false);
+    if (combo === "Mod+Shift+L" && trustedOnly) return;
+    if (combo === "Mod+Shift+E" || combo === "Mod+Shift+L") {
+      e.preventDefault();
+      if (!e.repeat) send({ type: "layoutEdit.key", combo });
+    }
   };
   doc.addEventListener("keydown", onKey, true);
 

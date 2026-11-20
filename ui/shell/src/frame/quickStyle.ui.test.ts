@@ -16,7 +16,7 @@ import { phase, resetLayoutEditForTests } from "../state/layoutEdit";
 import { protection } from "../state/lock";
 import { occlusionReasons } from "../state/occlusion";
 import { quickStyleOpen } from "../state/quickStyle";
-import { accentPref, densityPref, setAppearanceDepsForTests, transparencyPref, userLooks } from "../state/appearance";
+import { accentPref, contrastPref, densityPref, setAppearanceDepsForTests, transparencyPref, userLooks } from "../state/appearance";
 import { sidebarLayout } from "../state/sidebar";
 import { emptyLayout } from "../state/layout";
 
@@ -54,7 +54,8 @@ beforeEach(() => {
 afterEach(() => {
   act(() => { quickStyleOpen.value = false; resetLayoutEditForTests(); protection.value = null; });
   act(() => render(null, root)); root.remove(); opener.remove();
-  accentPref.value = "system"; densityPref.value = "comfortable"; transparencyPref.value = "system"; userLooks.value = [];
+  accentPref.value = "system"; densityPref.value = "comfortable"; transparencyPref.value = "system"; contrastPref.value = "system"; userLooks.value = [];
+  document.documentElement.removeAttribute("data-contrast"); document.documentElement.removeAttribute("data-transparency");
   setTextSize("default"); setMotion("system"); sidebarTint.value = "clear"; layout.value = emptyLayout(); shortcutsOpen.value = false;
   vi.unstubAllGlobals(); vi.clearAllMocks(); save.mockClear();
 });
@@ -155,6 +156,15 @@ describe("the controls", () => {
     act(() => byText(".qs-switch", "Reduce transparency").click());
     expect(transparencyPref.value).toBe("reduced");
     expect(document.documentElement.getAttribute("data-transparency")).toBe("reduced");
+    const contrast = byText(".qs-switch", "Increase contrast");
+    expect(contrast.getAttribute("aria-pressed")).toBe("false");
+    act(() => contrast.click());
+    expect(contrastPref.value).toBe("more");
+    expect(document.documentElement.getAttribute("data-contrast")).toBe("more");
+    expect(save).toHaveBeenCalledWith("appearance.contrast", "more");
+    expect(byText(".qs-switch", "Increase contrast").getAttribute("aria-pressed")).toBe("true");
+    act(() => byText(".qs-switch", "Increase contrast").click());
+    expect(document.documentElement.hasAttribute("data-contrast")).toBe(false);
   });
 
   it("the sidebar's layout, width and tint", async () => {
@@ -202,6 +212,16 @@ describe("Looks", () => {
     expect(layout.value.items).toEqual([]); // no layout change
   });
 
+  it("leaves Increase contrast and Reduce transparency as they are: a Look is a style, not an access need", async () => {
+    contrastPref.value = "more"; transparencyPref.value = "reduced";
+    await open();
+    for (const name of ["Presentation", "Night", "Default"]) {
+      act(() => byText(".qs-look-b", name).click());
+      expect([name, contrastPref.value, transparencyPref.value]).toEqual([name, "more", "reduced"]);
+    }
+    expect(save).not.toHaveBeenCalledWith("appearance.contrast", expect.anything());
+  });
+
   it("saves the current look under a name and deletes it; built-ins cannot be deleted", async () => {
     await open();
     act(() => buttons('[aria-label="Accent colour"] [role="radio"]')[4]!.click()); // red
@@ -228,8 +248,12 @@ describe("the footer", () => {
     await open();
     act(() => buttons('[aria-label="Accent colour"] [role="radio"]')[3]!.click());
     act(() => byText('[aria-label="Density"] button', "Compact").click());
+    act(() => byText(".qs-switch", "Increase contrast").click());
+    act(() => byText(".qs-switch", "Reduce transparency").click());
     act(() => byText(".qs-foot button", "Reset appearance").click());
     expect([themePref.value, accentPref.value, densityPref.value, textSizePref.value, motionPref.value, sidebarTint.value]).toEqual(["system", "system", "comfortable", "default", "system", "clear"]);
+    expect([contrastPref.value, transparencyPref.value]).toEqual(["system", "system"]);
+    expect(document.documentElement.hasAttribute("data-contrast")).toBe(false);
     expect(panel()!.textContent).not.toContain("Revert layout to original"); // only with saved edits switched on
     act(() => byText(".qs-foot button", "All settings").click());
     await settle();

@@ -6,7 +6,9 @@
 //
 // Applied as attributes on <html> (`data-accent`, `data-density`); styles.css turns them into the kit's tokens (`--sys-accent`,
 // `--focus-ring`, the density tokens). "system" and "comfortable" remove the attribute, so the kit's own defaults stand.
-// Reduce transparency (`appearance.transparency`: "system" | "reduced") writes the kit's own `html[data-transparency]`.
+// Reduce transparency (`appearance.transparency`: "system" | "reduced") writes the kit's own `html[data-transparency]`, and
+// Increase contrast (`appearance.contrast`: "system" | "more") the kit's `html[data-contrast]`; "system" leaves the kit's
+// media queries (`prefers-reduced-transparency`, `prefers-contrast`) to decide.
 // The person's Looks (`appearance.looks`, named bundles; state/looks.ts applies them) are kept here too, validated on read.
 // Leaf module: it imports no store, so the store can import it.
 import { signal } from "@preact/signals";
@@ -44,6 +46,21 @@ export const TRANSPARENCY_KEY = "appearance.transparency";
 export const TRANSPARENCY_LS = "mini.transparency";
 export const LOOKS_LS = "mini.looks";
 export const isTransparency = (v: unknown): v is Transparency => v === "system" || v === "reduced";
+export type Contrast = "system" | "more";
+export const CONTRAST_KEY = "appearance.contrast";
+export const CONTRAST_LS = "mini.contrast";
+export const isContrast = (v: unknown): v is Contrast => v === "system" || v === "more";
+
+/** White on every accent (4.5:1 or more, measured in appearance.test.ts). */
+export const ON_ACCENT = "#ffffff";
+/**
+ * What app frames are told (CONTRACT § 5 `accent`): the accent's colour for the resolved theme and the text colour on it, or
+ * null for "system" (the app keeps the kit's own accent). Only the table's own hex values ever leave the shell.
+ */
+export function accentFor(a: Accent, theme: "light" | "dark"): { accent: string | null; onAccent?: string } {
+  const c = ACCENTS.find((x) => x.id === a)?.[theme];
+  return c && /^#[0-9a-f]{6}$/i.test(c) ? { accent: c, onAccent: ON_ACCENT } : { accent: null };
+}
 
 export const isAccent = (v: unknown): v is Accent => typeof v === "string" && ACCENTS.some((a) => a.id === v);
 export const isDensity = (v: unknown): v is Density => v === "comfortable" || v === "compact";
@@ -60,6 +77,7 @@ function fromSettings<T>(s: unknown, key: string, ok: (v: unknown) => v is T): T
 export const accentFromSettings = (s: unknown): Accent | null => fromSettings(s, ACCENT_KEY, isAccent);
 export const densityFromSettings = (s: unknown): Density | null => fromSettings(s, DENSITY_KEY, isDensity);
 export const transparencyFromSettings = (s: unknown): Transparency | null => fromSettings(s, TRANSPARENCY_KEY, isTransparency);
+export const contrastFromSettings = (s: unknown): Contrast | null => fromSettings(s, CONTRAST_KEY, isContrast);
 
 function readLocal<T>(key: string, ok: (v: unknown) => v is T, fallback: T): T {
   try { const v = JSON.parse(localStorage.getItem(key) ?? "null"); return ok(v) ? v : fallback; } catch { return fallback; }
@@ -69,9 +87,10 @@ function writeLocal(key: string, v: unknown) { try { localStorage.setItem(key, J
 export const accentPref = signal<Accent>(readLocal(ACCENT_LS, isAccent, "system"));
 export const densityPref = signal<Density>(readLocal(DENSITY_LS, isDensity, "comfortable"));
 export const transparencyPref = signal<Transparency>(readLocal(TRANSPARENCY_LS, isTransparency, "system"));
+export const contrastPref = signal<Contrast>(readLocal(CONTRAST_LS, isContrast, "system"));
 
 /** Write the choice onto <html> (no attribute for the defaults). */
-export function applyAppearance(accent: Accent, density: Density, transparency: Transparency = transparencyPref.peek(), doc: Document | undefined = typeof document === "undefined" ? undefined : document): void {
+export function applyAppearance(accent: Accent, density: Density, transparency: Transparency = transparencyPref.peek(), doc: Document | undefined = typeof document === "undefined" ? undefined : document, contrast: Contrast = contrastPref.peek()): void {
   let root: HTMLElement | undefined;
   try { root = doc?.documentElement; } catch { root = undefined; }
   // A stubbed DOM (node tests, workers): nothing to mark.
@@ -79,8 +98,9 @@ export function applyAppearance(accent: Accent, density: Density, transparency: 
   if (accent === "system") root.removeAttribute("data-accent"); else root.setAttribute("data-accent", accent);
   if (density === "comfortable") root.removeAttribute("data-density"); else root.setAttribute("data-density", density);
   if (transparency === "system") root.removeAttribute("data-transparency"); else root.setAttribute("data-transparency", transparency);
+  if (contrast === "system") root.removeAttribute("data-contrast"); else root.setAttribute("data-contrast", contrast);
 }
-const applyAll = () => applyAppearance(accentPref.peek(), densityPref.peek(), transparencyPref.peek());
+const applyAll = () => applyAppearance(accentPref.peek(), densityPref.peek(), transparencyPref.peek(), undefined, contrastPref.peek());
 
 // ---------------------------------------------------------------- saving and syncing
 /** How long a choice made in this window is left alone by older copies arriving from the host (its save is on the way). */
@@ -123,6 +143,12 @@ export function setTransparency(t: Transparency): void {
   applyAll();
   choose(TRANSPARENCY_KEY, TRANSPARENCY_LS, t);
 }
+export function setContrast(c: Contrast): void {
+  if (!isContrast(c)) return;
+  contrastPref.value = c;
+  applyAll();
+  choose(CONTRAST_KEY, CONTRAST_LS, c);
+}
 
 /** The core settings were read (start, `settings.changed`, a reconnect): apply a saved choice that differs, unless one was just made here. */
 export function syncAppearance(settings: unknown): void {
@@ -132,6 +158,8 @@ export function syncAppearance(settings: unknown): void {
   if (d && d !== densityPref.peek() && !fresh(DENSITY_KEY)) { densityPref.value = d; writeLocal(DENSITY_LS, d); }
   const t = transparencyFromSettings(settings);
   if (t && t !== transparencyPref.peek() && !fresh(TRANSPARENCY_KEY)) { transparencyPref.value = t; writeLocal(TRANSPARENCY_LS, t); }
+  const c = contrastFromSettings(settings);
+  if (c && c !== contrastPref.peek() && !fresh(CONTRAST_KEY)) { contrastPref.value = c; writeLocal(CONTRAST_LS, c); }
   // Looks: an absent key keeps what this window has; a present one (even [] or junk, which reads as []) is the saved list.
   if (isObj(settings) && (LOOKS_KEY in settings || (isObj(settings.appearance) && "looks" in settings.appearance)) && !fresh(LOOKS_KEY)) {
     const l = looksFromSettings(settings);
@@ -214,12 +242,13 @@ export function deleteLook(id: string): boolean {
 applyAll();
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
   window.addEventListener("storage", (e: StorageEvent) => {
-    if (e.key !== ACCENT_LS && e.key !== DENSITY_LS && e.key !== TRANSPARENCY_LS && e.key !== LOOKS_LS) return;
+    if (e.key !== ACCENT_LS && e.key !== DENSITY_LS && e.key !== TRANSPARENCY_LS && e.key !== CONTRAST_LS && e.key !== LOOKS_LS) return;
     let v: unknown = null;
     try { v = JSON.parse(e.newValue ?? "null"); } catch { /* not ours */ }
     if (e.key === ACCENT_LS) accentPref.value = isAccent(v) ? v : "system";
     else if (e.key === DENSITY_LS) densityPref.value = isDensity(v) ? v : "comfortable";
     else if (e.key === TRANSPARENCY_LS) transparencyPref.value = isTransparency(v) ? v : "system";
+    else if (e.key === CONTRAST_LS) contrastPref.value = isContrast(v) ? v : "system";
     else userLooks.value = looksFromSettings({ [LOOKS_KEY]: v });
     applyAll();
   });

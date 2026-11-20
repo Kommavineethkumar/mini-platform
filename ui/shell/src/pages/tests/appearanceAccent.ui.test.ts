@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
-// Settings › Appearance › Accent color, Density and Reduce transparency (state/appearance.ts): rows with ids Settings search
+// Settings › Appearance › Accent color, Density, Reduce transparency and Increase contrast (state/appearance.ts): rows with ids Settings search
 // jumps to, sharing the Look panel's signals both ways.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { api } from "../../api/client";
 import { Appearance } from "../settings/Appearance";
-import { accentPref, densityPref, setAppearanceDepsForTests, setDensity, transparencyPref } from "../../state/appearance";
+import { accentPref, contrastPref, densityPref, setAppearanceDepsForTests, setContrast, setDensity, transparencyPref } from "../../state/appearance";
 
 const props = { navigate: () => {}, openApp: () => {}, toast: () => {} };
 let root: HTMLDivElement;
@@ -19,7 +19,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   act(() => render(null, root)); root.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); save.mockClear();
-  accentPref.value = "system"; densityPref.value = "comfortable"; transparencyPref.value = "system";
+  accentPref.value = "system"; densityPref.value = "comfortable"; transparencyPref.value = "system"; contrastPref.value = "system";
 });
 const settle = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 20)); }); };
 
@@ -27,7 +27,7 @@ describe("Settings › Appearance › accent and density", () => {
   it("has the rows, and they follow and write the panel's signals", async () => {
     await act(() => { render(h(Appearance as never, props as never), root); });
     await settle();
-    for (const id of ["accent", "density", "transparency"]) expect(root.querySelector(`[data-setting="${id}"]`), id).not.toBeNull();
+    for (const id of ["accent", "density", "transparency", "contrast"]) expect(root.querySelector(`[data-setting="${id}"]`), id).not.toBeNull();
     const density = root.querySelector<HTMLElement>('[role="tablist"][aria-label="Density"]')!;
     const sel = () => density.querySelector('[aria-selected="true"]')?.textContent;
     expect(sel()).toBe("Comfortable");
@@ -39,5 +39,13 @@ describe("Settings › Appearance › accent and density", () => {
     const tr = root.querySelector<HTMLElement>('[role="tablist"][aria-label="Reduce transparency"]')!;
     act(() => [...tr.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent === "On")!.click());
     expect(transparencyPref.value).toBe("reduced");
+    const ct = root.querySelector<HTMLElement>('[role="tablist"][aria-label="Increase contrast"]')!;
+    const ctSel = () => ct.querySelector('[aria-selected="true"]')?.textContent;
+    expect(ctSel()).toBe("System");
+    act(() => [...ct.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent === "On")!.click());
+    expect(contrastPref.value).toBe("more");
+    expect(save).toHaveBeenLastCalledWith("appearance.contrast", "more");
+    act(() => setContrast("system")); // the panel's switch shows here
+    expect(ctSel()).toBe("System");
   });
 });

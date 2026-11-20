@@ -32,7 +32,7 @@ The shell sends `layoutEdit.page {msg: LayoutEditToApp}` to the Browser frame. O
 
 - only `auto:` ids are accepted;
 - hiding `auto:html` or `auto:body` is refused (a guard against blanking a site by mistake, not a security property: `auto:html>body` names the same element);
-- of the shell's keys, only Escape is forwarded. Undo and redo act on the whole draft, Delete hides whatever is selected (even a shell region), Enter confirms a scope, and `Mod+Shift+E` starts edit mode, so a page must not be able to send them. The toolbar buttons still do all of these;
+- of the shell's keys, only Escape is forwarded. Undo and redo act on the whole draft, Delete hides whatever is selected (even a shell region), Enter confirms a scope, `Mod+Shift+E` starts edit mode and `Mod+Shift+L` toggles the Look panel, so a page must not be able to send them (the page build of the runtime does not even forward `Mod+Shift+L`). The toolbar buttons still do all of these;
 - `ready` comes from the relay itself, not from the page;
 - `owner` is the site key, never the page's own claim.
 

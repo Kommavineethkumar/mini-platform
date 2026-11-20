@@ -20,8 +20,22 @@ export function openQuickStyle(): boolean {
 export function closeQuickStyle(): void { quickStyleOpen.value = false; }
 /** The shortcut, the palette and the menu: open, or close when open. False when nothing happened. */
 export function toggleQuickStyle(): boolean {
+  lastToggleAt = Date.now();
   if (quickStyleOpen.peek()) { closeQuickStyle(); return true; }
   return openQuickStyle();
+}
+
+/**
+ * ⌘⇧L / Ctrl+Shift+L pressed inside an app frame, forwarded by its SDK runtime (`layoutEdit.key`). One key press must toggle once:
+ * the runtime already swallows the key (so the desktop's menu accelerator never sees it) and ignores a held key, and this drops a
+ * toggle that follows another one within `FRAME_KEY_GAP_MS`, so a native menu hit and a forwarded key for the same press can never
+ * open and close the panel.
+ */
+export const FRAME_KEY_GAP_MS = 250;
+let lastToggleAt = -Infinity;
+export function toggleQuickStyleFromFrame(now: number = Date.now()): boolean {
+  if (now - lastToggleAt < FRAME_KEY_GAP_MS) return false;
+  return toggleQuickStyle();
 }
 
 /** ⌘⇧L on a Mac, Ctrl+Shift+L elsewhere (by key or by physical key, so another keyboard layout still has it). */

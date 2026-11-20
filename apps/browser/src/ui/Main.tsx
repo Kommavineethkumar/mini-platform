@@ -265,6 +265,8 @@ export function Main() {
     }
     const mod = e.metaKey || e.ctrlKey;
     if (!mod) return;
+    // Mod+Shift+L is the shell's Look panel (the SDK forwards it from this frame); it is no longer "focus the address bar".
+    if (e.shiftKey && !e.altKey && (e.key.toLowerCase() === "l" || e.code === "KeyL")) return;
     const openTabs = tabs.value.tabs.filter((t) => !t.snoozedUntil);
     if (/^[1-9]$/.test(e.key)) { e.preventDefault(); const t = openTabs[e.key === "9" ? openTabs.length - 1 : Number(e.key) - 1]; if (t) void activate(t.id); return; }
     if (e.shiftKey && ["BracketLeft", "BracketRight"].includes(e.code)) {

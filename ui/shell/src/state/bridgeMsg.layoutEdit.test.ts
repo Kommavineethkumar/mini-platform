@@ -14,6 +14,7 @@ describe("layoutEdit messages from apps", () => {
     expect(msg({ type: "layoutEdit.ready", supported: true })).toEqual({ type: "layoutEdit.ready", supported: true });
     expect(msg({ type: "layoutEdit.regions", count: 12.4 })).toEqual({ type: "layoutEdit.regions", count: 12 });
     expect(msg({ type: "layoutEdit.key", combo: "Mod+Shift+E" })).toEqual({ type: "layoutEdit.key", combo: "Mod+Shift+E" });
+    expect(msg({ type: "layoutEdit.key", combo: "Mod+Shift+L" })).toEqual({ type: "layoutEdit.key", combo: "Mod+Shift+L" });
     expect(msg({ type: "layoutEdit.selected", region: null })).toEqual({ type: "layoutEdit.selected", region: null });
     expect(msg({ type: "layoutEdit.selected", region: region() })).toMatchObject({ type: "layoutEdit.selected", region: { id: "composer", box: { w: 300 } } });
     expect(msg({ type: "layoutEdit.change", id: "composer", patch: { padding: { t: 12 }, gap: null, hidden: false } })).toEqual({ type: "layoutEdit.change", id: "composer", patch: { padding: { t: 12 }, gap: null, hidden: null } });
@@ -46,6 +47,7 @@ describe("layoutEdit messages from apps", () => {
       { type: "layoutEdit.page", site: "example.com", msg: { type: "layoutEdit.change", id: "auto:a{}", patch: { gap: 4 } } },
       { type: "layoutEdit.page", site: "example.com", msg: { type: "layoutEdit.key", combo: "Mod+Z" } },
       { type: "layoutEdit.page", site: "example.com", msg: { type: "layoutEdit.key", combo: "Mod+Shift+E" } },
+      { type: "layoutEdit.page", site: "example.com", msg: { type: "layoutEdit.key", combo: "Mod+Shift+L" } }, // a page cannot toggle the Look panel
       { type: "layoutEdit.page", site: "example.com", msg: { type: "layoutEdit.page", site: "x.com", msg: { type: "layoutEdit.regions", count: 1 } } },
       { type: "layoutEdit.page", site: "example.com", msg: { type: "layoutEdit.siteRevert", site: "x.com" } },
       { type: "layoutEdit.page", site: "example.com", msg: "layoutEdit.ready" },

@@ -105,6 +105,72 @@ describe("normal mode", () => {
   });
 });
 
+describe("Mod+Shift+L (the shell's Look panel)", () => {
+  const L = (init: KeyboardEventInit = {}, target?: EventTarget) => key({ key: "L", code: "KeyL", ctrlKey: true, shiftKey: true, ...init }, target);
+  it("forwards Ctrl+Shift+L off macOS and ⌘⇧L on it, and swallows the key", () => {
+    make();
+    const e = L();
+    expect(sent).toEqual([{ type: "layoutEdit.key", combo: "Mod+Shift+L" }]);
+    expect(e.defaultPrevented).toBe(true);
+    rt.destroy();
+    sent = [];
+    make({ mac: true });
+    L({ ctrlKey: false, metaKey: true });
+    L(); // Ctrl is not Mod on a Mac
+    expect(sent).toEqual([{ type: "layoutEdit.key", combo: "Mod+Shift+L" }]);
+  });
+
+  it("finds the key by letter or by physical key, in either case", () => {
+    const ev = (init: KeyboardEventInit) => new KeyboardEvent("keydown", init);
+    expect(layoutEditKey(ev({ key: "l", ctrlKey: true, shiftKey: true }), false, false)).toBe("Mod+Shift+L");
+    expect(layoutEditKey(ev({ key: "¬", code: "KeyL", ctrlKey: true, shiftKey: true }), false, false)).toBe("Mod+Shift+L");
+    expect(layoutEditKey(ev({ key: "L", metaKey: true, shiftKey: true }), true, false)).toBe("Mod+Shift+L");
+  });
+
+  it("ignores other modifiers: no Shift, Alt, both Mod keys, none, or another letter", () => {
+    make();
+    L({ shiftKey: false });
+    L({ altKey: true });
+    L({ metaKey: true }); // Ctrl+Meta
+    L({ ctrlKey: false, shiftKey: true }); // Shift+L alone, typing
+    L({ ctrlKey: false, metaKey: true }); // ⌘⇧L off macOS
+    L({ key: "K", code: "KeyK" });
+    L({ key: "l", code: "KeyL", ctrlKey: true, shiftKey: false });
+    expect(sent).toEqual([]);
+    expect(layoutEditKey(new KeyboardEvent("keydown", { key: "L", ctrlKey: true, shiftKey: true, altKey: true }), false, false)).toBeNull();
+  });
+
+  it("behaves like Mod+Shift+E in fields and text: forwarded, but not while composing, already handled, held, or in edit mode", () => {
+    make();
+    const input = document.querySelector("input")!;
+    L({}, input);
+    expect(sent).toHaveLength(1); // a field does not keep it: the shell owns the key
+    const ce = document.createElement("div"); ce.contentEditable = "true"; document.body.append(ce);
+    L({}, ce);
+    expect(sent).toHaveLength(2);
+    L({ isComposing: true });
+    L({ repeat: true }); // a held key is one press: the panel must not flicker
+    const handled = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "L", code: "KeyL", ctrlKey: true, shiftKey: true });
+    handled.preventDefault();
+    document.body.dispatchEvent(handled);
+    expect(sent).toHaveLength(2);
+    const held = L({ repeat: true });
+    expect(held.defaultPrevented).toBe(true); // still swallowed, so the page never sees a stream of them
+    enter();
+    sent = [];
+    L();
+    expect(sent.filter((m) => m.type === "layoutEdit.key")).toEqual([]); // the panel cannot open while the editor runs
+    expect(layoutEditKey(new KeyboardEvent("keydown", { key: "L", ctrlKey: true, shiftKey: true }), false, true)).toBeNull();
+  });
+
+  it("is not sent from a website's page build (trustedOnly leaves the key to the page)", () => {
+    make({ trustedOnly: true });
+    const e = L();
+    expect(sent).toEqual([]);
+    expect(e.defaultPrevented).toBe(false);
+  });
+});
+
 describe("region discovery", () => {
   it("finds named regions with their labels, skips `off` subtrees and inline runs", () => {
     const d = discoverRegions(document, { measure });

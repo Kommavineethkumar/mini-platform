@@ -10,7 +10,7 @@ import { detachedSidebarScope, setDetachedSidebarScope, setSidebarLayout, sideba
 import { LAYOUTS, type SidebarLayout } from "../../state/sidebarModel";
 import type { PageProps } from "../common/shell";
 import { useCoreSettings } from "./core";
-import { ACCENTS, DENSITIES, accentPref, densityPref, setAccent, setDensity, setTransparency, transparencyPref, type Accent, type Density, type Transparency } from "../../state/appearance";
+import { ACCENTS, DENSITIES, accentPref, contrastPref, densityPref, setAccent, setContrast, setDensity, setTransparency, transparencyPref, type Accent, type Contrast, type Density, type Transparency } from "../../state/appearance";
 import { Loading } from "../common/ui";
 import { Setting, SettingGroup, SectionHead } from "./SettingsUi";
 
@@ -60,6 +60,8 @@ export function Appearance(props: PageProps) {
           control={<Segmented<Density> label="Density" value={densityPref.value} onChange={setDensity} items={DENSITIES.map((d) => ({ value: d.id, label: d.label }))} />} />
         <Setting id="transparency" title="Reduce transparency" sub="Menus, the palette and glass turn solid." help="On also when your system's Reduce transparency is on."
           control={<Segmented<Transparency> label="Reduce transparency" value={transparencyPref.value} onChange={setTransparency} items={[{ value: "system", label: "System" }, { value: "reduced", label: "On" }]} />} />
+        <Setting id="contrast" title="Increase contrast" sub="Stronger borders and secondary text." help="Hairlines, borders and secondary text get stronger, glass turns solid and focus rings get thicker. On also when your system's Increase contrast is on."
+          control={<Segmented<Contrast> label="Increase contrast" value={contrastPref.value} onChange={setContrast} items={[{ value: "system", label: "System" }, { value: "more", label: "On" }]} />} />
       </SettingGroup>
       <SettingGroup title="Sidebar">
         <Setting id="sidebar-layout" title="Sidebar layout" sub="Browser, Day or Stacks." help="Browser lists favourites, tabs and your apps' sections; Day puts today on a timeline; Stacks keeps one pile on screen. Each window remembers its own."

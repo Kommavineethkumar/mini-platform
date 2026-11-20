@@ -31,6 +31,8 @@ describe("searchSettings", () => {
     expect(searchSettings(SECTIONS, "accent color")[0]).toMatchObject({ value: "appearance", row: "accent" });
     expect(searchSettings(SECTIONS, "density")[0]).toMatchObject({ value: "appearance", row: "density" });
     expect(searchSettings(SECTIONS, "reduce transparency")[0]).toMatchObject({ value: "appearance", row: "transparency" });
+    expect(searchSettings(SECTIONS, "increase contrast")[0]).toMatchObject({ value: "appearance", row: "contrast" });
+    expect(searchSettings(SECTIONS, "high contrast")[0]).toMatchObject({ value: "appearance", row: "contrast" });
     expect(searchSettings(SECTIONS, "start page")[0]).toMatchObject({ value: "general", row: "start-page" });
     expect(searchSettings(SECTIONS, "speaking rate")[0]).toMatchObject({ value: "voice", row: "voice-rate" });
     expect(searchSettings(SECTIONS, "data")[0]).toMatchObject({ value: "privacy", match: "Data" });

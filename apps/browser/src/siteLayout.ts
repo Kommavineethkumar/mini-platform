@@ -231,8 +231,8 @@ export function parseRegion(v: unknown): RegionInfo | null {
 
 /**
  * Keys a page may forward while editing: Escape only. The shell's other keys act on state the page does not own (undo/redo the
- * whole draft, Delete hides whatever is selected, even a shell region; Enter confirms a scope; Mod+Shift+E starts edit mode), and a
- * page can forge any key (PHASE3.md, Security). The toolbar's buttons still do all of them.
+ * whole draft, Delete hides whatever is selected, even a shell region; Enter confirms a scope; Mod+Shift+E starts edit mode; Mod+Shift+L
+ * toggles the Look panel, which a page may not do either), and a page can forge any key (PHASE3.md, Security). The toolbar's buttons still do all of them.
  */
 export const PAGE_KEYS: readonly string[] = LAYOUT_EDIT_KEYS.filter((k) => k === "Escape");
 

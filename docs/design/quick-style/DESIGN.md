@@ -7,6 +7,7 @@ A press of **⌘⇧L** (Ctrl+Shift+L on Windows and Linux) anywhere in Mini open
 | Where | How |
 | --- | --- |
 | Keyboard, shell focused | `Mod+Shift+L` in `frame/Frame.tsx` (main window) and `frame/PopWindow.tsx` (runtime windows) |
+| Keyboard, an app frame focused | Every SDK app forwards `Mod+Shift+L` as `layoutEdit.key` (see "Keys from app frames" below). This is what makes it work on Windows and Linux; on macOS the menu already does. |
 | Native menu | View › Appearance & Layout… (⇧⌘L, mini-desktop `MenuAction::QuickStyle`) runs shell command `quickStyle.toggle`. This also works while a native page has the keyboard. |
 | Palette | "Appearance & layout…" (`quickStyle.toggle`, keywords look, theme, accent, dark, density, layout, customize…) |
 | Shortcuts sheet | Layout › Appearance & layout |
@@ -26,20 +27,20 @@ The shortcut toggles the panel. It does nothing while the layout editor is on or
 
 Sections:
 
-1. **Looks**: one-click bundles of theme, accent, density, text size, motion and sidebar tint. A Look never changes the layout.
+1. **Looks**: one-click bundles of theme, accent, density, text size, motion and sidebar tint. A Look never changes the layout, and never Increase contrast or Reduce transparency: those are access needs, not a style, so applying any Look (Presentation included) keeps them as they are, and a saved Look does not record them.
    - Built-ins: Default, Focus (compact, graphite), Presentation (light, larger text, reduced motion) and Night (dark, orange).
    - "Save current as Look…" asks for a name. Saving a name that already exists updates that Look.
    - Your own Looks can be deleted. You can keep up to 8.
    - The Look that matches the screen is marked.
 2. **Theme**: Light, Dark and System tiles, each with a wireframe of the shell drawn in that theme.
 3. **Accent**: swatches for System, Blue, Violet, Pink, Red, Orange, Green and Graphite.
-4. **Size and motion**: Density (Comfortable or Compact), Text size (four "A"s) and Motion (System, Full or Reduced). Below them is a strip of switches: Reduce motion and Reduce transparency.
+4. **Size and motion**: Density (Comfortable or Compact), Text size (four "A"s) and Motion (System, Full or Reduced). Below them is a strip of switches: Reduce motion, Reduce transparency and Increase contrast.
 5. **Sidebar**: layout (Browser, Day or Stacks, plus the current layout if it is another one), Expanded or Collapsed, tint swatches, and a transparency slider. The slider appears only where Settings shows it (macOS vibrancy).
 6. **Layout**: the arrangement presets (`LayoutGlyph`; presets wider than `maxPanes` are disabled), Swap panes, and saved layouts with one-click apply. This section shows only in the full workspace.
 7. **Footer**:
    - Edit layout… (⌘⇧E) closes the panel, then starts the editor. It is not shown in runtime windows.
    - Revert layout to original appears only when My layout is on and has edits.
-   - Reset appearance applies the Default Look.
+   - Reset appearance applies the Default Look and puts Increase contrast and Reduce transparency back to System.
    - All settings… opens Settings › Appearance.
 
 ## Settings
@@ -51,9 +52,14 @@ All of these settings are core settings with flat keys. The host stores them as 
 | `appearance.accent` | `system` `blue` `violet` `pink` `red` `orange` `green` `graphite` | `html[data-accent]` → `--sys-accent` and `--focus-ring`, one colour per theme (styles.css). White text stays at 4.5:1 or more on the accent, and the accent stays at 3:1 or more on --ground, --side and --raised (`state/appearance.test.ts`). |
 | `appearance.density` | `comfortable` `compact` | `html[data-density="compact"][data-pointer="fine"]` makes the kit's targets a step smaller, never below 24 px. A finger keeps the 40–48 px targets. |
 | `appearance.transparency` | `system` `reduced` | the kit's own `html[data-transparency="reduced"]`: materials turn solid |
+| `appearance.contrast` | `system` `more` | the kit's `html[data-contrast="more"]` (tokens.css): the same declarations as its `@media (prefers-contrast: more)` block, light and dark (stronger hairlines and card rings, darker or lighter secondary text, the full accent as the focus ring, 3 px focus outlines, inputs ringed), and materials turn solid. "System" leaves it to the media query. `tokens.test.ts` checks the two blocks stay equal and the text tokens keep 4.5:1. |
 | `appearance.looks` | array of `{id, name ≤ 40, theme, accent, density, textSize, motion, tint}`, at most 8 | `state/appearance.ts` (`looksFromSettings`). Invalid entries, duplicate ids and `builtin:*` ids are dropped. |
 
-The panel and Settings › Appearance share the same signals (`state/appearance.ts`, `state/looks.ts`). Settings has the rows `accent`, `density` and `transparency`, and Settings search finds them. The existing settings are written the way Settings writes them: theme `setTheme`, motion `general.motion`, text size on the kit's device-local copy, and sidebar tint and transparency.
+The panel and Settings › Appearance share the same signals (`state/appearance.ts`, `state/looks.ts`). Settings has the rows `accent`, `density`, `transparency` and `contrast`, and Settings search finds them. The existing settings are written the way Settings writes them: theme `setTheme`, motion `general.motion`, text size on the kit's device-local copy, and sidebar tint and transparency.
+
+## Accent in apps
+
+The accent also reaches app frames: the shell posts `accent {accent, onAccent?}` (CONTRACT § 5) with the chosen colour for the resolved theme, or `null` for System. It goes out right after `init` when an accent is chosen and on every change of the accent or the theme (`state/store.ts`, `accentFor` in `state/appearance.ts`). The SDK writes it as `--sys-accent`, `--accent`, `--focus-ring` and `--on-accent` on the app's root, accepting only `#rgb`, `#rrggbb` or `rgb(r, g, b)`. Native pages (websites in the Browser) never get it. Mixed versions: `state/accentBridge.test.ts` (shell with an old app and with the real SDK) and `sdk/js/test/accent.test.ts` (an SDK on a shell that never sends it). Increase contrast is not forwarded to apps; the kit's media query still covers them when the system asks for more contrast.
 
 ## Safety
 
@@ -61,15 +67,18 @@ The panel and Settings › Appearance share the same signals (`state/appearance.
 - The way back stays outside the panel. ⌘⇧E, the palette's "Revert layout to original" and Settings all still work.
 - Locking closes the panel.
 
+## Keys from app frames
+
+The shell never sees keys typed inside an app's iframe, and Windows and Linux have no native accelerator for it, so the SDK runtime in each app forwards the key the same way it forwards ⌘⇧E (there is no separate "reserved keys" list: `LAYOUT_EDIT_KEYS` in `sdk/types/layoutEdit.ts` is the one list of keys a frame sends to the shell).
+
+- `layoutEditKey` in `sdk/js/src/layoutEdit.ts` returns `Mod+Shift+L` in normal mode only (⌘⇧L on macOS, Ctrl+Shift+L elsewhere, by letter or physical key). It is swallowed with `preventDefault`, sent once per press (a held key is ignored) and skipped while composing or when something already handled the key. It behaves like ⌘⇧E in text fields: the shell owns it. Edit mode swallows every key itself and the panel cannot open then anyway.
+- The shell's `layoutEdit.key` handler in `frame/layoutEdit/frameLink.ts` calls `toggleQuickStyleFromFrame()` for it. That runs in every window (pop-outs and runtime windows too), not only where the editor is wired.
+- **No double toggle.** On macOS WebKit gives the page the keydown first, and the runtime's `preventDefault` stops the menu accelerator from firing for it; if the menu gets it first, the page never sees it. Either way a press toggles once. As a second guard, `toggleQuickStyleFromFrame` ignores a toggle that follows any other toggle within 250 ms. This is analysed from WebKit's key-equivalent behaviour and from the ⌘⇧E path, which has the same shape; it has not been observed on a Mac with the forwarding build.
+- **The Browser.** Its own chrome (tab strip, address bar, toolbar) is an SDK frame, so it forwards the key like any app. Its shortcut handler no longer treats Mod+Shift+L as "focus address bar" (that is plain Mod+L). **Websites do not forward it.** A native page has no runtime in normal mode (the Browser boots one only for a layout edit session), forwarding would mean running a key listener in every page, and a page can forge any key. The page build of the runtime (`trustedOnly`) never sends it, `PAGE_KEYS` in `apps/browser/src/siteLayout.ts` and the shell's `parsePageMessage` still drop it. So on Windows and Linux, while a website has the keyboard, Ctrl+Shift+L is the website's. Use the palette ("Appearance & layout…") or move the keyboard to Mini's own chrome first. On macOS the menu accelerator still works over a website.
+
 ## Follow-ups
 
-- **Keys from app frames on Windows and Linux.** On macOS the native View menu already catches ⇧⌘L while an app or a native page has focus. Elsewhere, Ctrl+Shift+L pressed inside an app iframe does not reach the shell. Mirroring the ⌘⇧E path needs these changes:
-  - Add `Mod+Shift+L` to `LAYOUT_EDIT_KEYS` (sdk/types).
-  - Forward it in `sdk/js/src/layoutEdit.ts`.
-  - Have the shell's `layoutEdit.key` handler call `toggleQuickStyle()`.
-  - Relay it from the Browser app (`apps/browser/src/siteLayout.ts`). Pages themselves must still not be able to send it.
-- **Increase contrast switch.** The kit only reads `prefers-contrast: more`, so the panel has no contrast switch. It needs an `html[data-contrast]` hook in the kit first.
-- **Accent for apps.** Forward the accent to app frames, for example as an optional `accent` field on the `theme` message. That is a protocol change (CONTRACT § 5).
+- **Contrast for apps.** Forward `appearance.contrast` to app frames the way the accent goes, so apps' own `prefers-contrast` styles follow Mini's switch.
 - **Schedules.** Switch between light and dark automatically on a schedule (Sundown).
 - **Per-app Looks.** Apply a Look while a given app is focused (Dynamic Menu Bar).
 - **Rules.** Switch the Look by display or by condition (Workflo).

@@ -21,6 +21,7 @@
     if (/^(blue|violet|pink|red|orange|green|graphite)$/.test(a)) document.documentElement.setAttribute("data-accent", a);
     if (JSON.parse(localStorage.getItem("mini.density") || '"comfortable"') === "compact") document.documentElement.setAttribute("data-density", "compact");
     if (JSON.parse(localStorage.getItem("mini.transparency") || '"system"') === "reduced") document.documentElement.setAttribute("data-transparency", "reduced");
+    if (JSON.parse(localStorage.getItem("mini.contrast") || '"system"') === "more") document.documentElement.setAttribute("data-contrast", "more");
   } catch (e) {}
 </script>
 </head>

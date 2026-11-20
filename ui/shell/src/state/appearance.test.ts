@@ -7,8 +7,8 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { contrastRatio } from "@mini/kit";
 import {
-  ACCENTS, APPEARANCE_GRACE_MS, BUILTIN_LOOKS, LOOKS_KEY, LOOKS_MAX, accentFromSettings, accentPref, applyAppearance, deleteLook, densityFromSettings, densityPref, looksFromSettings,
-  parseLook, saveLook, setAccent, setAppearanceDepsForTests, setDensity, setTransparency, syncAppearance, transparencyFromSettings, transparencyPref, userLooks, type Look,
+  ACCENTS, APPEARANCE_GRACE_MS, BUILTIN_LOOKS, LOOKS_KEY, LOOKS_MAX, accentFromSettings, accentPref, applyAppearance, contrastFromSettings, contrastPref, deleteLook, densityFromSettings, densityPref, looksFromSettings,
+  parseLook, saveLook, setAccent, setAppearanceDepsForTests, setContrast, setDensity, setTransparency, syncAppearance, transparencyFromSettings, transparencyPref, userLooks, type Look,
 } from "./appearance";
 
 const fields: Omit<Look, "id" | "name"> = { theme: "dark", accent: "pink", density: "compact", textSize: "large", motion: "reduced", tint: "green" };
@@ -17,7 +17,7 @@ const save = vi.fn(async (_k: string, _v: unknown) => ({}));
 beforeEach(() => {
   t = 1_000_000; save.mockClear();
   setAppearanceDepsForTests({ save, now: () => t });
-  accentPref.value = "system"; densityPref.value = "comfortable"; transparencyPref.value = "system"; userLooks.value = [];
+  accentPref.value = "system"; densityPref.value = "comfortable"; transparencyPref.value = "system"; contrastPref.value = "system"; userLooks.value = [];
 });
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -33,16 +33,20 @@ describe("reading the core settings", () => {
     expect(densityFromSettings({ "appearance.density": "tiny" })).toBeNull();
     expect(transparencyFromSettings({ "appearance.transparency": "reduced" })).toBe("reduced");
     expect(transparencyFromSettings({ "appearance.transparency": true })).toBeNull();
+    expect(contrastFromSettings({ "appearance.contrast": "more" })).toBe("more");
+    expect(contrastFromSettings({ appearance: { contrast: "more" } })).toBe("more");
+    expect(contrastFromSettings({ "appearance.contrast": "high" })).toBeNull();
+    expect(contrastFromSettings({ "appearance.contrast": true })).toBeNull();
   });
 });
 
 describe("choosing and syncing", () => {
   it("saves each choice under its own key, and ignores values that are not one", () => {
-    setAccent("red"); setDensity("compact"); setTransparency("reduced");
-    expect(save.mock.calls).toEqual([["appearance.accent", "red"], ["appearance.density", "compact"], ["appearance.transparency", "reduced"]]);
-    setAccent("teal" as never); setDensity("huge" as never);
-    expect(save).toHaveBeenCalledTimes(3);
-    expect([accentPref.value, densityPref.value, transparencyPref.value]).toEqual(["red", "compact", "reduced"]);
+    setAccent("red"); setDensity("compact"); setTransparency("reduced"); setContrast("more");
+    expect(save.mock.calls).toEqual([["appearance.accent", "red"], ["appearance.density", "compact"], ["appearance.transparency", "reduced"], ["appearance.contrast", "more"]]);
+    setAccent("teal" as never); setDensity("huge" as never); setContrast("high" as never);
+    expect(save).toHaveBeenCalledTimes(4);
+    expect([accentPref.value, densityPref.value, transparencyPref.value, contrastPref.value]).toEqual(["red", "compact", "reduced", "more"]);
   });
 
   it("keeps the choice on this device when the host refuses the key", async () => {
@@ -65,6 +69,19 @@ describe("choosing and syncing", () => {
     expect(accentPref.value).toBe("pink");
   });
 
+  it("syncs Increase contrast like the others: another device's choice, not over one just made here, never junk", () => {
+    syncAppearance({ "appearance.contrast": "more" });
+    expect(contrastPref.value).toBe("more");
+    setContrast("system");
+    syncAppearance({ "appearance.contrast": "more" }); // the older copy
+    expect(contrastPref.value).toBe("system");
+    t += APPEARANCE_GRACE_MS + 1;
+    syncAppearance({ "appearance.contrast": "loud" });
+    expect(contrastPref.value).toBe("system");
+    syncAppearance({ appearance: { contrast: "more" } });
+    expect(contrastPref.value).toBe("more");
+  });
+
   it("leaves the choice alone when the host has nothing, or junk", () => {
     accentPref.value = "violet"; densityPref.value = "compact";
     syncAppearance({});
@@ -75,9 +92,9 @@ describe("choosing and syncing", () => {
   it("writes attributes on <html> only for what differs from the kit's defaults", () => {
     const attrs = new Map<string, string>();
     const doc = { documentElement: { setAttribute: (k: string, v: string) => attrs.set(k, v), removeAttribute: (k: string) => attrs.delete(k) } } as unknown as Document;
-    applyAppearance("orange", "compact", "reduced", doc);
-    expect(Object.fromEntries(attrs)).toEqual({ "data-accent": "orange", "data-density": "compact", "data-transparency": "reduced" });
-    applyAppearance("system", "comfortable", "system", doc);
+    applyAppearance("orange", "compact", "reduced", doc, "more");
+    expect(Object.fromEntries(attrs)).toEqual({ "data-accent": "orange", "data-density": "compact", "data-transparency": "reduced", "data-contrast": "more" });
+    applyAppearance("system", "comfortable", "system", doc, "system");
     expect(attrs.size).toBe(0);
     expect(() => applyAppearance("blue", "compact", "system", { documentElement: {} } as unknown as Document)).not.toThrow(); // a stubbed DOM
   });

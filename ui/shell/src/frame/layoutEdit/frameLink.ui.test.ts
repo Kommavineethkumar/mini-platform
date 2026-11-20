@@ -9,6 +9,7 @@ import { apps, contexts, layout } from "../../state/store";
 import { occlusionReasons } from "../../state/occlusion";
 import { confirmScope, draft, editMode, history, saveOpen, setScope, unsaved, summarize, phase, resetLayoutEditForTests, saved, selection, startEdit, wireLayoutEdit } from "../../state/layoutEdit";
 import { wireFrameLink } from "./frameLink";
+import { closeQuickStyle, quickStyleOpen } from "../../state/quickStyle";
 
 vi.mock("../../api/client", async (orig) => {
   const m = await orig<typeof import("../../api/client")>();
@@ -36,7 +37,7 @@ beforeEach(() => {
   wireLayoutEdit();
   wireFrameLink();
 });
-afterEach(() => { regs.splice(0).forEach((r) => r.unregister()); resetLayoutEditForTests(); });
+afterEach(() => { regs.splice(0).forEach((r) => r.unregister()); resetLayoutEditForTests(); closeQuickStyle(); });
 
 describe("applying to frames", () => {
   it("sends the app its overrides when the frame becomes ready, and again for each new document", () => {
@@ -136,6 +137,45 @@ describe("the edit session in frames", () => {
     expect(phase.value).toBe("scope");
     say(win, { type: "layoutEdit.key", combo: "Enter" });
     expect(phase.value).toBe("editing");
+  });
+});
+
+describe("Mod+Shift+L from an app frame (the Look panel)", () => {
+  it("toggles the panel, once per press, and not while the editor is on", async () => {
+    const { win, ctx } = frame();
+    markReady(ctx);
+    say(win, { type: "layoutEdit.key", combo: "Mod+Shift+L" });
+    expect(quickStyleOpen.value).toBe(true);
+    expect(phase.value).toBe("off");
+    say(win, { type: "layoutEdit.key", combo: "Mod+Shift+L" }); // within the debounce window: the same press, delivered twice
+    expect(quickStyleOpen.value).toBe(true);
+    await new Promise((r) => setTimeout(r, 300));
+    say(win, { type: "layoutEdit.key", combo: "Mod+Shift+L" });
+    expect(quickStyleOpen.value).toBe(false);
+    closeQuickStyle();
+    startEdit();
+    await new Promise((r) => setTimeout(r, 300));
+    say(win, { type: "layoutEdit.key", combo: "Mod+Shift+L" });
+    expect(quickStyleOpen.value).toBe(false);
+  });
+
+  it("is not the editor's key: it never starts, ends or steers edit mode", () => {
+    const { win, ctx } = frame();
+    markReady(ctx);
+    say(win, { type: "layoutEdit.key", combo: "Mod+Shift+L" });
+    expect(phase.value).toBe("off");
+  });
+
+  it("never comes from a website: the Browser's relayed page key is dropped before it reaches the panel", () => {
+    const b = frame("dev.mini.browser", "b1");
+    markReady(b.ctx);
+    say(b.win, { type: "layoutEdit.page", site: "example.com", msg: { type: "layoutEdit.key", combo: "Mod+Shift+L" } });
+    expect(quickStyleOpen.value).toBe(false);
+  });
+
+  it("is accepted from an app frame and ignored from an unregistered window", () => {
+    say(fakeWin(), { type: "layoutEdit.key", combo: "Mod+Shift+L" });
+    expect(quickStyleOpen.value).toBe(false);
   });
 });
 
