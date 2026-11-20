@@ -94,6 +94,11 @@ define_class!(
             self.post(UserEvent::Menu(MenuAction::EditLayout));
         }
 
+        #[unsafe(method(miniQuickStyle:))]
+        fn quick_style(&self, _sender: Option<&AnyObject>) {
+            self.post(UserEvent::Menu(MenuAction::QuickStyle));
+        }
+
         #[unsafe(method(miniOpenWindows:))]
         fn open_windows(&self, _sender: Option<&AnyObject>) {
             self.post(UserEvent::Menu(MenuAction::OpenWindows));
@@ -358,6 +363,7 @@ pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name
     view_items.push(item(mtm, "Fill Window", Some(sel!(miniToggleSkin:)), "f", cmd | shift, Some(t)));
     view_items.push(item(mtm, "Windows & Runtimes…", Some(sel!(miniOpenWindows:)), "m", cmd | shift, Some(t)));
     view_items.push(item(mtm, "Edit Layout…", Some(sel!(miniEditLayout:)), "e", cmd | shift, Some(t)));
+    view_items.push(item(mtm, "Appearance & Layout…", Some(sel!(miniQuickStyle:)), "l", cmd | shift, Some(t)));
     view_items.push(sep());
     view_items.push(item(mtm, "1 Column", Some(sel!(miniLayout1:)), "1", cmd, Some(t)));
     view_items.push(item(mtm, "2 Columns", Some(sel!(miniLayout2:)), "2", cmd, Some(t)));

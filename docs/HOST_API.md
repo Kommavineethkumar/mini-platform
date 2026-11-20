@@ -197,7 +197,7 @@ Requests carry `via` (`cli`, `mcp`, `integration`; absent for the shell and for 
 
 ## Settings, models, vault, agents
 
-Core keys in use: `agent.mode`; `general.startPage` (shell: `restore` keeps the saved layout, `library`, or `app:<appId>`; anything else, including the host default `home`, opens nothing extra); `onboarding` (`{done, …}`); `appearance` (the shell writes the person's theme here as a string `light`\|`dark`\|`system`; an object with `theme` is also read, and kept on write; the shell falls back to `theme` when `appearance` is absent, and caches the choice in `localStorage` to avoid a flash before the first request). The host does not validate `appearance`.
+Core keys in use: `agent.mode`; `general.startPage` (shell: `restore` keeps the saved layout, `library`, or `app:<appId>`; anything else, including the host default `home`, opens nothing extra); `onboarding` (`{done, …}`); `appearance` (the shell writes the person's theme here as a string `light`\|`dark`\|`system`; an object with `theme` is also read, and kept on write; the shell falls back to `theme` when `appearance` is absent, and caches the choice in `localStorage` to avoid a flash before the first request). The host does not validate `appearance`. The Look panel (shell command `quickStyle.toggle`, View > Appearance & Layout…, ⇧⌘L / Ctrl+Shift+L) also saves `appearance.accent` (`system`\|`blue`\|`violet`\|`pink`\|`red`\|`orange`\|`green`\|`graphite`) and `appearance.density` (`comfortable`\|`compact`) as separate keys, like `general.motion`; the host stores them as given and the shell validates on read.
 
 | Method | Path | Who | Purpose |
 | --- | --- | --- | --- |

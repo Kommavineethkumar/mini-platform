@@ -491,6 +491,14 @@ mod tests {
     }
 
     #[test]
+    fn menu_accelerator_commands_are_dotted_shell_commands() {
+        // The View menu's "Edit Layout…" (⇧⌘E) and "Appearance & Layout…" (⇧⌘L) call these by name; a dot or a quote must stay a plain string.
+        for name in ["layoutEdit.toggle", "quickStyle.toggle"] {
+            assert_eq!(shell_command_script(name), format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.command && window.__MINI_SHELL__.command(\"{name}\")"));
+        }
+    }
+
+    #[test]
     fn pop_out_windows_get_their_own_id_class_and_nonce() {
         let pop = shell_init_script_for(&WindowInit { window_id: "win_2", pop: true, runtime_id: "rt_0a1b2c3d4e" }, "msh_abc", "http://127.0.0.1:7410", "linux", false, "nonce-pop", false);
         assert!(pop.contains("windowId: \"win_2\", windows: true, stageResize: true, runtimeId: \"rt_0a1b2c3d4e\" });"));
