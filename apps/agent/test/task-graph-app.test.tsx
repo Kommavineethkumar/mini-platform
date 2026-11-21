@@ -100,6 +100,28 @@ describe("task graph in the Agent app", () => {
     await done();
   });
 
+  it("restart before approval: a new window on the same storage shows the waiting review and applies on approval without rereading", async () => {
+    const first = await make();
+    first.c.setInteractionMode("plan");
+    await first.c.send("make the greeting friendlier");
+    await first.c.session.idle();
+    const convId = first.c.state.conv!.id;
+    await first.c.loadTaskGraph(first.c.state.conv!.activeGraphId);
+    await first.c.runTaskGraph();
+    expect(statuses(first.c.state.taskGraph)).toMatchObject({ review: "awaiting_decision", apply: "pending" });
+    await first.done(); // the window closes
+
+    const c = new Controller(first.mini as never, { settings: {}, token: "t", hostUrl: "http://h", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i2", slot: "pane" }, context: { workspace: "local:w" }, theme: "light" } as never);
+    await c.load({ conversationId: convId });
+    await c.loadTaskGraph(c.state.conv?.activeGraphId);
+    expect(statuses(c.state.taskGraph)).toEqual({ src: "done", docs: "done", review: "awaiting_decision", apply: "pending" });
+    const before = first.requests.length;
+    await c.decideTaskGraphNode("review", "approve");
+    expect(statuses(c.state.taskGraph)).toEqual({ src: "done", docs: "done", review: "approved", apply: "done" });
+    expect(first.requests.length - before).toBe(1); // only the apply node's turn; the reads were not rerun
+    await c.session.idle(); c.dispose();
+  });
+
   it("act mode does not offer submit_task_graph", async () => {
     const { c, requests, done } = await make();
     c.setInteractionMode("act");
