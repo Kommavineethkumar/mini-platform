@@ -18,6 +18,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const EVENT_MEMORY: usize = 500;
 
+/// Provider group name to the subjects in it.
+type Groups = BTreeMap<String, Vec<String>>;
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 struct Mapping {
