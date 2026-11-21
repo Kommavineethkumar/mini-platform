@@ -462,6 +462,13 @@ CREATE TABLE IF NOT EXISTS kits(
   retracted_at INTEGER,
   PRIMARY KEY(org_id, name, version));
 "# },
+    Migration { name: "p58_joint_runs", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS joint_runs(
+  org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, id TEXT NOT NULL, work_order_id TEXT NOT NULL,
+  state TEXT NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  PRIMARY KEY(org_id, id));
+CREATE INDEX IF NOT EXISTS joint_runs_work_order ON joint_runs(org_id, work_order_id);
+"# },
 ];
 
 /// One step of the schema, known by a name that never changes. A database records the names it applied
@@ -1343,6 +1350,10 @@ fn access_review_item_row(r: &Row) -> rusqlite::Result<AccessReviewItemRow> {
     Ok(AccessReviewItemRow{review_id:r.get(0)?,user_id:r.get(1)?,role_snapshot:r.get(2)?,decision:r.get(3)?,reviewer_id:r.get(4)?,note:r.get(5)?,decided_at:r.get(6)?})
 }
 
+const JOINT_RUN_COLS: &str = "org_id, id, work_order_id, state, body, created_at, updated_at";
+fn joint_run_row(r: &Row) -> rusqlite::Result<JointRunRow> {
+    Ok(JointRunRow { org_id: r.get(0)?, id: r.get(1)?, work_order_id: r.get(2)?, state: r.get(3)?, body: r.get(4)?, created_at: r.get(5)?, updated_at: r.get(6)? })
+}
 const KIT_COLS: &str = "org_id, name, version, description, body, created_by, created_at, retracted_at";
 fn kit_row(r: &Row) -> rusqlite::Result<KitRow> {
     Ok(KitRow {
@@ -3030,6 +3041,20 @@ impl Tx for SqliteTx<'_> {
             "UPDATE kits SET retracted_at = ?3 WHERE org_id = ?1 AND name = ?2 AND retracted_at IS NULL",
             params![org_id, name, at],
         )
+    }
+    fn joint_run(&mut self, org_id: &str, id: &str) -> MiniResult<Option<JointRunRow>> {
+        Ok(self.many(&format!("SELECT {JOINT_RUN_COLS} FROM joint_runs WHERE org_id = ?1 AND id = ?2"), [org_id, id], joint_run_row)?.into_iter().next())
+    }
+    fn joint_runs_for_org(&mut self, org_id: &str) -> MiniResult<Vec<JointRunRow>> {
+        self.many(&format!("SELECT {JOINT_RUN_COLS} FROM joint_runs WHERE org_id = ?1 ORDER BY created_at DESC, id"), [org_id], joint_run_row)
+    }
+    fn put_joint_run(&mut self, r: &JointRunRow) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO joint_runs(org_id, id, work_order_id, state, body, created_at, updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7) \
+             ON CONFLICT(org_id, id) DO UPDATE SET state = excluded.state, body = excluded.body, updated_at = excluded.updated_at",
+            params![r.org_id, r.id, r.work_order_id, r.state, r.body, r.created_at, r.updated_at],
+        )?;
+        Ok(())
     }
     fn kit_names(&mut self, org_id: &str) -> MiniResult<Vec<String>> {
         self.many("SELECT DISTINCT name FROM kits WHERE org_id = ?1 AND retracted_at IS NULL", [org_id], |r| r.get(0))

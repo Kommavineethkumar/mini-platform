@@ -445,6 +445,13 @@ pub fn router(state: PortalState) -> Router {
         .route("/orgs/{org}/kits", get(list_kits).post(publish_kit))
         .route("/orgs/{org}/kits/{name}", get(get_kit).delete(retract_kit))
         .route("/orgs/{org}/kits/{name}/versions", get(kit_versions))
+        .route("/orgs/{org}/joint-runs", get(list_joint_runs).post(propose_joint_run))
+        .route("/orgs/{org}/joint-runs/{id}", get(get_joint_run))
+        .route("/orgs/{org}/joint-runs/{id}/approve", post(approve_joint_run))
+        .route("/orgs/{org}/joint-runs/{id}/decline", post(decline_joint_run))
+        .route("/orgs/{org}/joint-runs/{id}/cancel", post(cancel_joint_run))
+        .route("/orgs/{org}/joint-runs/{id}/attempts", post(attempt_joint_run))
+        .route("/orgs/{org}/joint-runs/{id}/reconcile", post(reconcile_joint_run))
         .route("/orgs/{org}/skills", get(list_skills).post(publish_skill))
         .route("/workspaces/{ws}/skills", get(list_workspace_skills).post(publish_workspace_skill))
         .route("/workspaces/{ws}/skills/{name}", get(get_workspace_skill).delete(retract_workspace_skill))
@@ -1689,6 +1696,38 @@ async fn get_project_skill(State(s): State<PortalState>, Auth(c): Auth, Path((p,
 }
 async fn project_skill_versions(State(s): State<PortalState>, Auth(c): Auth, Path((p,name)): Path<(String,String)>) -> ApiResult {
     read!(s, c, |tx, u| service::skills::scoped_versions(tx,u,"project",&p,&name))
+}
+
+async fn list_joint_runs(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| service::joint_run::list(tx, u, &org))
+}
+
+async fn get_joint_run(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> ApiResult {
+    read!(s, c, |tx, u| service::joint_run::get(tx, u, &org, &id))
+}
+
+async fn propose_joint_run(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    write!(s, c, |tx, u| service::joint_run::propose(tx, u, &org, b))
+}
+
+async fn approve_joint_run(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> ApiResult {
+    write!(s, c, |tx, u| service::joint_run::approve(tx, u, &org, &id))
+}
+
+async fn decline_joint_run(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    write!(s, c, |tx, u| service::joint_run::decline(tx, u, &org, &id, b))
+}
+
+async fn cancel_joint_run(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> ApiResult {
+    write!(s, c, |tx, u| service::joint_run::cancel(tx, u, &org, &id))
+}
+
+async fn attempt_joint_run(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    write!(s, c, |tx, u| service::joint_run::record_attempt(tx, u, &org, &id, b))
+}
+
+async fn reconcile_joint_run(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> ApiResult {
+    write!(s, c, |tx, u| service::joint_run::reconcile(tx, u, &org, &id))
 }
 
 async fn list_kits(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
