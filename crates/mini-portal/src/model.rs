@@ -569,6 +569,39 @@ pub struct UsageFilter {
     pub user_id: Option<String>,
 }
 
+/// One request the model gateway decided on (`org_gateway_requests`): who, which workspace and model, what was decided and why,
+/// and what it cost once settled. Never the prompt, the reply or a key. `state` is `waiting` (admitted, no settled reply yet),
+/// `allowed` (settled and booked), `declined` (refused by a rule before anything was sent) or `failed` (the provider failed;
+/// nothing booked).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GatewayRequestRow {
+    pub id: String,
+    pub org_id: String,
+    pub workspace_id: String,
+    pub user_id: String,
+    pub at: i64,
+    pub client_request_id: Option<String>,
+    pub run_id: Option<String>,
+    pub model: String,
+    pub provider_kind: String,
+    pub state: String,
+    pub reason: Option<String>,
+    pub scope: Option<String>,
+    pub usage: UsageTotals,
+    pub updated_at: i64,
+}
+
+/// Which decided requests to list, newest first. `None` fields do not narrow.
+#[derive(Debug, Clone, Default)]
+pub struct GatewayRequestFilter {
+    pub user_id: Option<String>,
+    pub workspace_id: Option<String>,
+    pub run_id: Option<String>,
+    pub client_request_id: Option<String>,
+    pub since_ms: i64,
+    pub limit: i64,
+}
+
 /// A shared team bot blueprint an org (or one workspace) publishes for its members' agents.
 #[derive(Debug, Clone)]
 pub struct BotRow {
