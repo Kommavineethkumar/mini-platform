@@ -57,6 +57,13 @@ pub trait Tx: escalation::EscalationTx {
     /// A setting of the portal itself (`portal_settings`), such as the operator's default for bot sharing.
     fn portal_setting(&mut self, key: &str) -> MiniResult<Option<String>>;
     fn put_portal_setting(&mut self, key: &str, value: &str) -> MiniResult<()>;
+    /// Staged rollouts of an org, newest first (`rollouts`; docs/design/staged-rollout.md).
+    fn rollouts_in_org(&mut self, org_id: &str) -> MiniResult<Vec<Rollout>>;
+    fn rollout_by_id(&mut self, id: &str) -> MiniResult<Option<Rollout>>;
+    /// Every org's rollouts of one subject id (any kind), newest first.
+    fn rollouts_of_subject(&mut self, subject_id: &str) -> MiniResult<Vec<Rollout>>;
+    /// Inserts or replaces the whole rollout record.
+    fn put_rollout(&mut self, r: &Rollout) -> MiniResult<()>;
     fn all_orgs(&mut self) -> MiniResult<Vec<Org>>;
     fn orgs_for_user(&mut self, user_id: &str) -> MiniResult<Vec<(Org, OrgMember)>>;
     fn upsert_org_member(&mut self, m: &OrgMember) -> MiniResult<()>;
@@ -341,6 +348,13 @@ pub trait Tx: escalation::EscalationTx {
     fn decide_access_review_item(&mut self, review_id: &str, user_id: &str, decision: &str, reviewer_id: &str, note: &str, at: i64) -> MiniResult<u64>;
     fn remove_scope_member(&mut self, scope: MemberScope, id: &str, user_id: &str) -> MiniResult<u64>;
 
+    // access notices
+    fn insert_access_notice(&mut self, n: &AccessNotice) -> MiniResult<()>;
+    /// The person's notices, newest first (the latest 100).
+    fn access_notices_for_user(&mut self, user_id: &str) -> MiniResult<Vec<AccessNotice>>;
+    /// Drops one notice: the person was let back in, so it no longer explains anything.
+    fn delete_access_notice(&mut self, id: &str) -> MiniResult<()>;
+
     // OIDC SSO
     fn org_sso(&mut self, org_id: &str) -> MiniResult<Option<SsoRow>>;
     fn upsert_org_sso(&mut self, row: &SsoRow) -> MiniResult<()>;
@@ -363,8 +377,20 @@ pub trait Tx: escalation::EscalationTx {
     fn snapshots_for_org(&mut self, org_id: &str) -> MiniResult<Vec<SnapshotRow>>;
     /// Marks a snapshot revoked; returns false when it already was.
     fn revoke_snapshot(&mut self, id: &str, at: i64, by: &str) -> MiniResult<bool>;
+    /// Pins a snapshot to its project's home (`Some((at, by))`) or unpins it (`None`); returns false when there is no such row.
+    fn set_snapshot_pin(&mut self, id: &str, pin: Option<(i64, &str)>) -> MiniResult<bool>;
     /// Hard-deletes snapshots that expired before `before`; returns how many.
     fn delete_expired_snapshots(&mut self, before: i64) -> MiniResult<u64>;
+
+    // cross-team work orders
+    fn insert_work_order(&mut self, w: &WorkOrderRow) -> MiniResult<()>;
+    fn work_order_by_id(&mut self, id: &str) -> MiniResult<Option<WorkOrderRow>>;
+    /// The order a requesting team already sent under this key, if any.
+    fn work_order_by_key(&mut self, from_workspace_id: &str, dedupe_key: &str) -> MiniResult<Option<WorkOrderRow>>;
+    /// Every order a workspace sent or received, newest first.
+    fn work_orders_for_workspace(&mut self, workspace_id: &str) -> MiniResult<Vec<WorkOrderRow>>;
+    /// Writes the order's changeable fields if it is still in `was`; false when someone else moved it first.
+    fn update_work_order(&mut self, w: &WorkOrderRow, was: WorkOrderStatus) -> MiniResult<bool>;
 
     // release readiness decision records (Prompt 60; crate::release_decision)
     fn release_insert_record(&mut self, r: &crate::release_decision::RecordRow) -> MiniResult<()>;

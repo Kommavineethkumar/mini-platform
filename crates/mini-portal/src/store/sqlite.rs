@@ -459,6 +459,24 @@ CREATE TABLE IF NOT EXISTS task_held_reports(
     // A held report waits a week at most (`tasks::work::expire_held_reports`, on the portal's 30-second sweep): its age is indexed
     // so the sweep reads only the rows it drops.
     Migration { name: "held_report_expiry", hooks: &[], sql: "CREATE INDEX IF NOT EXISTS task_held_reports_created ON task_held_reports(created_at);" },
+    // Work one workspace asks of another in the same org. The unique key is what makes a repeated submission return
+    // the first order; `status` is only ever changed by a compare-and-set (`update_work_order`).
+    Migration { name: "work_orders", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS work_orders(
+  id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  from_workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  to_workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  requested_by TEXT NOT NULL, dedupe_key TEXT NOT NULL,
+  objective TEXT NOT NULL, acceptance TEXT NOT NULL, links_json TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL, decided_by TEXT NULL, decided_at INTEGER NULL,
+  owner_user_id TEXT NULL, bot_id TEXT NULL, result_json TEXT NULL, history_json TEXT NOT NULL DEFAULT '[]',
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  UNIQUE(from_workspace_id, dedupe_key));
+CREATE INDEX IF NOT EXISTS work_orders_to ON work_orders(to_workspace_id, created_at);
+"# },
+    // A project-scoped snapshot pinned to its project's home (Prompt 21): when and by whom. The pin lives on the snapshot itself,
+    // so revoking or expiring the snapshot takes the pin with it (`service::snapshots::pin`).
+    Migration { name: "snapshot_pins", hooks: &[snapshot_pin_columns], sql: "SELECT 1;" },
     Migration { name: "workspace_kits", hooks: &[], sql: r#"
 CREATE TABLE IF NOT EXISTS kits(
   org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, name TEXT NOT NULL, version INTEGER NOT NULL,
@@ -528,6 +546,33 @@ CREATE TABLE IF NOT EXISTS p56_dispatch_pauses(
   org_id TEXT NOT NULL, paused INTEGER NOT NULL, revision INTEGER NOT NULL, reason TEXT NOT NULL DEFAULT '',
   paused_by TEXT, paused_at INTEGER, resumed_by TEXT, resumed_at INTEGER);
 CREATE INDEX IF NOT EXISTS p56_dispatch_pauses_org ON p56_dispatch_pauses(org_id);
+"# },
+    // An org's staged rollouts of a new version (pilot workspaces first, broader only after checks pass); the record is JSON in
+    // `body`, with the columns the catalog filters by kept beside it (docs/design/staged-rollout.md).
+    Migration { name: "staged_rollouts", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS rollouts(
+  id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  subject_kind TEXT NOT NULL, subject_id TEXT NOT NULL, stage TEXT NOT NULL,
+  body TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS rollouts_org ON rollouts(org_id, created_at);
+"# },
+    Migration { name: "rollouts_subject", hooks: &[], sql: "CREATE INDEX IF NOT EXISTS rollouts_subject ON rollouts(subject_id, created_at);" },
+    // A request for a high-risk task's approval reaches the people who can decide it, once per task (notifications_shape).
+    Migration { name: "review_request_notifications", hooks: &[notifications_shape], sql: "SELECT 1;" },
+    // Why someone no longer sees a project or workspace they were removed from (`access_notices`): their next request there,
+    // and their own `/me/access-notices`, explain it instead of a bare 404 (service::project_access).
+    Migration { name: "access_notices", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS access_notices(
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, scope_kind TEXT NOT NULL, scope_id TEXT NOT NULL,
+  scope_name TEXT NOT NULL, removed_by TEXT NULL, via TEXT NOT NULL, at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS access_notices_user ON access_notices(user_id, at DESC);
+"# },
+    // Notices name their project or workspace without a foreign key (the scope is one of two tables). Deleting a project
+    // or workspace now drops its notices (`delete_project` / `delete_workspace`); this clears the ones left by earlier deletes.
+    Migration { name: "access_notices_orphans", hooks: &[], sql: r#"
+DELETE FROM access_notices WHERE (scope_kind = 'project' AND scope_id NOT IN (SELECT id FROM projects))
+  OR (scope_kind = 'workspace' AND scope_id NOT IN (SELECT id FROM workspaces));
 "# },
 ];
 
@@ -693,9 +738,10 @@ fn work_error_codes(c: &Connection) -> MiniResult<()> {
 }
 
 /// Kinds of `org_notifications` rows. A merge that adds kinds on two branches unions them here.
-const NOTIFICATION_KINDS: &[&str] = &["mention", "task_assigned", "task_work"];
-/// The kinds kept once per (task, recipient): a newer one refreshes the row, so reassigning in a loop cannot flood an inbox.
-const ONE_PER_TASK: &str = "kind IN ('task_assigned','task_work')";
+const NOTIFICATION_KINDS: &[&str] = &["mention", "task_assigned", "task_work", "review_requested"];
+/// The kinds kept once per (task, recipient): a newer one refreshes the row, so reassigning (or asking again) in a loop
+/// cannot flood an inbox.
+const ONE_PER_TASK: &str = "kind IN ('task_assigned','task_work','review_requested')";
 
 fn notifications_ddl(table: &str) -> String {
     let kinds = NOTIFICATION_KINDS.iter().map(|k| format!("'{k}'")).collect::<Vec<_>>().join(",");
@@ -712,6 +758,7 @@ fn notifications_ddl(table: &str) -> String {
   CHECK(CASE kind
     WHEN 'task_assigned' THEN task_id IS NOT NULL AND comment_id IS NULL AND conversation_id IS NULL AND message_id IS NULL AND address IS NOT NULL
     WHEN 'task_work' THEN task_id IS NOT NULL AND comment_id IS NULL AND conversation_id IS NULL AND message_id IS NULL AND address IS NOT NULL AND state IS NOT NULL
+    WHEN 'review_requested' THEN task_id IS NOT NULL AND comment_id IS NULL AND conversation_id IS NULL AND message_id IS NULL
     ELSE (task_id IS NOT NULL AND comment_id IS NOT NULL) <> (conversation_id IS NOT NULL AND message_id IS NOT NULL) END))"
     )
 }
@@ -780,6 +827,17 @@ fn migrate_pm_columns(c: &Connection) -> MiniResult<()> {
     )?;
     c.execute_batch("CREATE INDEX IF NOT EXISTS tasks_milestone ON tasks(milestone_id)")
         .map_err(db_err)
+}
+
+/// A project snapshot pinned to its project's home (Prompt 21): when, and by whom. `NULL` means not pinned.
+fn snapshot_pin_columns(c: &Connection) -> MiniResult<()> {
+    ensure_columns(
+        c,
+        &[
+            ("snapshots", "pinned_at", "ALTER TABLE snapshots ADD COLUMN pinned_at INTEGER NULL"),
+            ("snapshots", "pinned_by", "ALTER TABLE snapshots ADD COLUMN pinned_by TEXT NULL"),
+        ],
+    )
 }
 
 fn migrate_governance_columns(c: &Connection) -> MiniResult<()> {
@@ -1037,6 +1095,10 @@ fn device_row(r: &Row) -> rusqlite::Result<Device> {
     })
 }
 const ORG_COLS: &str = "o.id, o.slug, o.name, o.logo_svg, o.color, o.created_at, o.created_by, o.shared_bots";
+fn rollout_from(body: &str) -> MiniResult<Rollout> {
+    serde_json::from_str(body).map_err(|e| MiniError::internal(format!("bad rollout record: {e}")))
+}
+
 fn org_row(r: &Row) -> rusqlite::Result<Org> {
     Ok(Org {
         id: r.get(0)?,
@@ -1377,7 +1439,7 @@ fn comment_row(r: &Row) -> rusqlite::Result<TaskComment> {
     })
 }
 
-const SNAP_COLS: &str = "id, org_id, token_hash, title, kind, content, visibility, workspace_id, project_id, created_by, created_at, expires_at, revoked_at, revoked_by";
+const SNAP_COLS: &str = "id, org_id, token_hash, title, kind, content, visibility, workspace_id, project_id, created_by, created_at, expires_at, revoked_at, revoked_by, pinned_at, pinned_by";
 fn snap_row(r: &Row) -> rusqlite::Result<SnapshotRow> {
     Ok(SnapshotRow {
         id: r.get(0)?,
@@ -1394,6 +1456,37 @@ fn snap_row(r: &Row) -> rusqlite::Result<SnapshotRow> {
         expires_at: r.get(11)?,
         revoked_at: r.get(12)?,
         revoked_by: r.get(13)?,
+        pinned_at: r.get(14)?,
+        pinned_by: r.get(15)?,
+    })
+}
+
+const WORK_ORDER_COLS: &str = "id, org_id, from_workspace_id, to_workspace_id, requested_by, dedupe_key, objective, acceptance, links_json, status, decided_by, decided_at, owner_user_id, bot_id, result_json, history_json, created_at, updated_at";
+fn work_order_row(r: &Row) -> rusqlite::Result<WorkOrderRow> {
+    let bad = |idx: usize, why: String| {
+        rusqlite::Error::FromSqlConversionFailure(idx, rusqlite::types::Type::Text, why.into())
+    };
+    let status: String = r.get(9)?;
+    let result: Option<String> = r.get(14)?;
+    Ok(WorkOrderRow {
+        id: r.get(0)?,
+        org_id: r.get(1)?,
+        from_workspace_id: r.get(2)?,
+        to_workspace_id: r.get(3)?,
+        requested_by: r.get(4)?,
+        dedupe_key: r.get(5)?,
+        objective: r.get(6)?,
+        acceptance: r.get(7)?,
+        links: serde_json::from_value(json_col(r, 8)?).map_err(|e| bad(8, e.to_string()))?,
+        status: WorkOrderStatus::parse(&status).map_err(|_| bad(9, format!("unknown work order status '{status}'")))?,
+        decided_by: r.get(10)?,
+        decided_at: r.get(11)?,
+        owner_user_id: r.get(12)?,
+        bot_id: r.get(13)?,
+        result: result.map(|s| serde_json::from_str(&s)).transpose().map_err(|e| bad(14, e.to_string()))?,
+        history: serde_json::from_value(json_col(r, 15)?).map_err(|e| bad(15, e.to_string()))?,
+        created_at: r.get(16)?,
+        updated_at: r.get(17)?,
     })
 }
 fn webhook_row(r: &Row) -> rusqlite::Result<WebhookRow> {
@@ -1421,6 +1514,9 @@ fn webhook_event_name(action: &str) -> &str {
 }
 fn access_review_row(r: &Row) -> rusqlite::Result<AccessReviewRow> {
     Ok(AccessReviewRow{id:r.get(0)?,org_id:r.get(1)?,scope_kind:r.get(2)?,scope_id:r.get(3)?,title:r.get(4)?,status:r.get(5)?,due_at:r.get(6)?,created_by:r.get(7)?,created_at:r.get(8)?,closed_at:r.get(9)?})
+}
+fn access_notice_row(r: &Row) -> rusqlite::Result<AccessNotice> {
+    Ok(AccessNotice{id:r.get(0)?,user_id:r.get(1)?,org_id:r.get(2)?,scope_kind:r.get(3)?,scope_id:r.get(4)?,scope_name:r.get(5)?,removed_by:r.get(6)?,via:r.get(7)?,at:r.get(8)?})
 }
 fn access_review_item_row(r: &Row) -> rusqlite::Result<AccessReviewItemRow> {
     Ok(AccessReviewItemRow{review_id:r.get(0)?,user_id:r.get(1)?,role_snapshot:r.get(2)?,decision:r.get(3)?,reviewer_id:r.get(4)?,note:r.get(5)?,decided_at:r.get(6)?})
@@ -1839,6 +1935,33 @@ impl Tx for SqliteTx<'_> {
         self.exec("INSERT INTO portal_settings(key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value", params![key, value])?;
         Ok(())
     }
+    fn rollouts_in_org(&mut self, org_id: &str) -> MiniResult<Vec<Rollout>> {
+        let rows: Vec<String> =
+            self.many("SELECT body FROM rollouts WHERE org_id = ?1 ORDER BY created_at DESC, id DESC", [org_id], |r| r.get(0))?;
+        rows.iter().map(|b| rollout_from(b)).collect()
+    }
+    fn rollouts_of_subject(&mut self, subject_id: &str) -> MiniResult<Vec<Rollout>> {
+        let rows: Vec<String> = self.many(
+            "SELECT body FROM rollouts WHERE subject_id = ?1 ORDER BY created_at DESC, id DESC",
+            [subject_id],
+            |r| r.get(0),
+        )?;
+        rows.iter().map(|b| rollout_from(b)).collect()
+    }
+    fn rollout_by_id(&mut self, id: &str) -> MiniResult<Option<Rollout>> {
+        let row: Option<String> = self.one("SELECT body FROM rollouts WHERE id = ?1", [id], |r| r.get(0))?;
+        row.as_deref().map(rollout_from).transpose()
+    }
+    fn put_rollout(&mut self, r: &Rollout) -> MiniResult<()> {
+        let body = serde_json::to_string(r).map_err(|e| MiniError::internal(e.to_string()))?;
+        self.exec(
+            "INSERT INTO rollouts(id, org_id, subject_kind, subject_id, stage, body, created_at, updated_at) \
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8) ON CONFLICT(id) DO UPDATE SET \
+             stage = excluded.stage, body = excluded.body, updated_at = excluded.updated_at",
+            params![r.id, r.org_id, r.subject.kind.as_str(), r.subject.id, r.stage.as_str(), body, r.created_at, r.updated_at],
+        )?;
+        Ok(())
+    }
     fn all_orgs(&mut self) -> MiniResult<Vec<Org>> {
         self.many(
             &format!("SELECT {ORG_COLS} FROM orgs o ORDER BY o.created_at"),
@@ -1935,6 +2058,11 @@ impl Tx for SqliteTx<'_> {
         Ok(())
     }
     fn delete_workspace(&mut self, id: &str) -> MiniResult<()> {
+        self.exec(
+            "DELETE FROM access_notices WHERE (scope_kind = 'workspace' AND scope_id = ?1) \
+             OR (scope_kind = 'project' AND scope_id IN (SELECT id FROM projects WHERE workspace_id = ?1))",
+            [id],
+        )?;
         self.exec("DELETE FROM workspaces WHERE id = ?1", [id])?;
         Ok(())
     }
@@ -1976,6 +2104,7 @@ impl Tx for SqliteTx<'_> {
         Ok(())
     }
     fn delete_project(&mut self, id: &str) -> MiniResult<()> {
+        self.exec("DELETE FROM access_notices WHERE scope_kind = 'project' AND scope_id = ?1", [id])?;
         self.exec("DELETE FROM projects WHERE id = ?1", [id])?;
         Ok(())
     }
@@ -2812,9 +2941,11 @@ impl Tx for SqliteTx<'_> {
             NotificationAbout::Message { conversation, message } => ("mention", None, None, Some(conversation), Some(message), None, None),
             NotificationAbout::TaskAssigned { task, assignee } => ("task_assigned", Some(task), None, None, None, Some(assignee.to_string()), None),
             NotificationAbout::TaskWork { task, assignee, state } => ("task_work", Some(task), None, None, None, Some(assignee.to_string()), Some(state.as_str())),
+            NotificationAbout::ReviewRequested { task } => ("review_requested", Some(task), None, None, None, None, None),
         };
-        // A mention is kept once; an assignment or a work change refreshes the one row of its task (unread again, newest first).
-        let on_conflict = if state.is_some() || kind == "task_assigned" {
+        // A mention is kept once; an assignment, a work change or a new review request refreshes the one row of its task
+        // (unread again, newest first).
+        let on_conflict = if kind != "mention" {
             format!(
                 "ON CONFLICT(kind, task_id, recipient_id) WHERE {ONE_PER_TASK} DO UPDATE SET address = excluded.address, state = excluded.state, \
                  sender_id = excluded.sender_id, body = excluded.body, created_at = excluded.created_at, read_at = NULL"
@@ -2847,6 +2978,8 @@ impl Tx for SqliteTx<'_> {
                         if kind == "task_work" {
                             v["state"] = r.get::<_, Option<String>>(18)?.into();
                         }
+                        v["kind"] = kind.into();
+                    } else if kind == "review_requested" {
                         v["kind"] = kind.into();
                     } else {
                         v["kind"] = "task".into();
@@ -3107,10 +3240,10 @@ impl Tx for SqliteTx<'_> {
 
     fn insert_snapshot(&mut self, s: &SnapshotRow) -> MiniResult<()> {
         self.exec(
-            &format!("INSERT INTO snapshots({SNAP_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)"),
+            &format!("INSERT INTO snapshots({SNAP_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)"),
             params![
                 s.id, s.org_id, s.token_hash, s.title, s.kind, s.content, s.visibility, s.workspace_id, s.project_id,
-                s.created_by, s.created_at, s.expires_at, s.revoked_at, s.revoked_by
+                s.created_by, s.created_at, s.expires_at, s.revoked_at, s.revoked_by, s.pinned_at, s.pinned_by
             ],
         )?;
         Ok(())
@@ -3135,8 +3268,50 @@ impl Tx for SqliteTx<'_> {
     fn revoke_snapshot(&mut self, id: &str, at: i64, by: &str) -> MiniResult<bool> {
         Ok(self.exec("UPDATE snapshots SET revoked_at = ?2, revoked_by = ?3 WHERE id = ?1 AND revoked_at IS NULL", params![id, at, by])? > 0)
     }
+    fn set_snapshot_pin(&mut self, id: &str, pin: Option<(i64, &str)>) -> MiniResult<bool> {
+        let (at, by) = pin.map_or((None, None), |(at, by)| (Some(at), Some(by)));
+        Ok(self.exec("UPDATE snapshots SET pinned_at = ?2, pinned_by = ?3 WHERE id = ?1", params![id, at, by])? > 0)
+    }
     fn delete_expired_snapshots(&mut self, before: i64) -> MiniResult<u64> {
         self.exec("DELETE FROM snapshots WHERE expires_at < ?1", [before])
+    }
+
+    fn insert_work_order(&mut self, w: &WorkOrderRow) -> MiniResult<()> {
+        self.exec(
+            &format!("INSERT INTO work_orders({WORK_ORDER_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)"),
+            params![
+                w.id, w.org_id, w.from_workspace_id, w.to_workspace_id, w.requested_by, w.dedupe_key, w.objective,
+                w.acceptance, js(&w.links), w.status.as_str(), w.decided_by, w.decided_at, w.owner_user_id, w.bot_id,
+                w.result.as_ref().map(js), js(&w.history), w.created_at, w.updated_at
+            ],
+        )?;
+        Ok(())
+    }
+    fn work_order_by_id(&mut self, id: &str) -> MiniResult<Option<WorkOrderRow>> {
+        self.one(&format!("SELECT {WORK_ORDER_COLS} FROM work_orders WHERE id = ?1"), [id], work_order_row)
+    }
+    fn work_order_by_key(&mut self, from_workspace_id: &str, dedupe_key: &str) -> MiniResult<Option<WorkOrderRow>> {
+        self.one(
+            &format!("SELECT {WORK_ORDER_COLS} FROM work_orders WHERE from_workspace_id = ?1 AND dedupe_key = ?2"),
+            [from_workspace_id, dedupe_key],
+            work_order_row,
+        )
+    }
+    fn work_orders_for_workspace(&mut self, workspace_id: &str) -> MiniResult<Vec<WorkOrderRow>> {
+        self.many(
+            &format!("SELECT {WORK_ORDER_COLS} FROM work_orders WHERE from_workspace_id = ?1 OR to_workspace_id = ?1 ORDER BY created_at DESC, id DESC"),
+            [workspace_id],
+            work_order_row,
+        )
+    }
+    fn update_work_order(&mut self, w: &WorkOrderRow, was: WorkOrderStatus) -> MiniResult<bool> {
+        Ok(self.exec(
+            "UPDATE work_orders SET status = ?3, decided_by = ?4, decided_at = ?5, owner_user_id = ?6, bot_id = ?7, result_json = ?8, history_json = ?9, updated_at = ?10 WHERE id = ?1 AND status = ?2",
+            params![
+                w.id, was.as_str(), w.status.as_str(), w.decided_by, w.decided_at, w.owner_user_id, w.bot_id,
+                w.result.as_ref().map(js), js(&w.history), w.updated_at
+            ],
+        )? > 0)
     }
 
     fn release_insert_record(&mut self, r: &crate::release_decision::RecordRow) -> MiniResult<()> {
@@ -3269,6 +3444,15 @@ impl Tx for SqliteTx<'_> {
     }
     fn decide_access_review_item(&mut self, review_id: &str, user_id: &str, decision: &str, reviewer_id: &str, note: &str, at: i64) -> MiniResult<u64> {
         self.exec("UPDATE access_review_items SET decision=?3,reviewer_id=?4,note=?5,decided_at=?6 WHERE review_id=?1 AND user_id=?2",params![review_id,user_id,decision,reviewer_id,note,at])
+    }
+    fn insert_access_notice(&mut self, n: &AccessNotice) -> MiniResult<()> {
+        self.exec("INSERT INTO access_notices(id,user_id,org_id,scope_kind,scope_id,scope_name,removed_by,via,at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",params![n.id,n.user_id,n.org_id,n.scope_kind,n.scope_id,n.scope_name,n.removed_by,n.via,n.at])?; Ok(())
+    }
+    fn access_notices_for_user(&mut self, user_id: &str) -> MiniResult<Vec<AccessNotice>> {
+        self.many("SELECT id,user_id,org_id,scope_kind,scope_id,scope_name,removed_by,via,at FROM access_notices WHERE user_id=?1 ORDER BY at DESC,id DESC LIMIT 100",[user_id],access_notice_row)
+    }
+    fn delete_access_notice(&mut self, id: &str) -> MiniResult<()> {
+        self.exec("DELETE FROM access_notices WHERE id=?1",[id])?; Ok(())
     }
     fn scoped_skills_latest(&mut self, org_id: &str, scope_kind: &str, scope_id: &str) -> MiniResult<Vec<ScopedSkillRow>> {
         self.many(

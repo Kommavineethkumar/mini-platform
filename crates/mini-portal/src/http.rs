@@ -8,7 +8,7 @@ use crate::model::*;
 use crate::perm::{self, Perm, Target};
 use crate::ratelimit::{Class, RateLimiter, RateLimits};
 use crate::scan;
-use crate::service::{self, admin, orgs, packages, people, Caller, DeviceIn};
+use crate::service::{self, admin, orgs, packages, people, rollouts, Caller, DeviceIn};
 use crate::store::Store;
 use crate::tasks::{self, ScopeRef};
 use axum::body::Body;
@@ -333,6 +333,7 @@ pub fn router(state: PortalState) -> Router {
         )
         .route("/me", get(me))
         .route("/me/devices", get(me_devices))
+        .route("/me/access-notices", get(my_access_notices))
         .route("/orgs", get(list_orgs).post(create_org))
         .route("/orgs/{org}", get(get_org).patch(patch_org))
         .route("/orgs/{org}/members", get(list_members))
@@ -416,6 +417,9 @@ pub fn router(state: PortalState) -> Router {
             "/projects/{p}/members/{user}",
             axum::routing::delete(remove_project_member),
         )
+        .route("/projects/{p}/access", get(project_access))
+        .route("/projects/{p}/access/preview", post(preview_project_access))
+        .route("/projects/{p}/access/apply", post(apply_project_access))
         .route(
             "/packages",
             post(upload_package)
@@ -433,6 +437,10 @@ pub fn router(state: PortalState) -> Router {
         .route("/listings/{id}/decide", post(decide_listing))
         .route("/listings/{id}/withdraw", post(withdraw_listing))
         .route("/orgs/{org}/listings", get(org_listings))
+        .route("/orgs/{org}/rollouts", get(list_rollouts).post(create_rollout))
+        .route("/rollouts/{id}", get(get_rollout))
+        .route("/rollouts/{id}/checks", post(report_rollout_check))
+        .route("/rollouts/{id}/{action}", post(change_rollout_stage))
         .route(
             "/orgs/{org}/templates",
             get(list_templates).post(create_template),
@@ -533,7 +541,11 @@ pub fn router(state: PortalState) -> Router {
             "/orgs/{org}/snapshots/{id}",
             axum::routing::delete(revoke_snapshot),
         )
+        .route("/orgs/{org}/snapshots/{id}/pin", post(pin_snapshot))
         .route("/snapshots/{token}", get(open_snapshot))
+        .route("/workspaces/{ws}/work-orders", get(list_work_orders).post(create_work_order))
+        .route("/work-orders/{id}", get(get_work_order))
+        .route("/work-orders/{id}/{step}", post(step_work_order))
         .route("/workspaces/{ws}/board", get(ws_board).put(put_ws_board))
         .route("/workspaces/{ws}/tasks", post(create_ws_task))
         .route(
@@ -614,6 +626,7 @@ pub fn router(state: PortalState) -> Router {
         .route("/", get(crate::relay::landing))
         .nest("/portal/v1", api)
         .merge(crate::relay::ui_routes())
+        .merge(crate::review_page::routes())
         .merge(crate::federation::routes::peer())
         .fallback(not_found)
         .layer(cors)
@@ -1329,6 +1342,28 @@ async fn put_project_members(
     ))
 }
 
+async fn project_access(State(s): State<PortalState>, Auth(c): Auth, Path(p): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| service::project_access::access(tx, u, &p))
+}
+async fn preview_project_access(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(p): Path<String>,
+    JsonIn(b): JsonIn<service::project_access::Change>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::project_access::preview(tx, u, &p, b))
+}
+async fn apply_project_access(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(p): Path<String>,
+    JsonIn(b): JsonIn<service::project_access::ApplyIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::project_access::apply(tx, u, &p, b))
+}
+async fn my_access_notices(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
+    read!(s, c, |tx, u| service::project_access::my_notices(tx, u))
+}
 // ---------------------------------------------------------------- packages
 
 /// Scans, stores the blob (content-addressed) and records the version + listing.
@@ -1528,6 +1563,44 @@ async fn catalog(State(s): State<PortalState>, Auth(c): Auth, Q(q): Q<CatalogQ>)
         q: q.q,
     };
     read!(s, c, |tx, u| packages::catalog(tx, u, &q))
+}
+
+// ---------------------------------------------------------------- staged rollouts
+
+async fn list_rollouts(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| rollouts::list(tx, u, &org))
+}
+
+async fn create_rollout(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(org): Path<String>,
+    JsonIn(b): JsonIn<rollouts::CreateIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| rollouts::create(tx, u, &org, b))
+}
+
+async fn get_rollout(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| rollouts::get(tx, u, &id))
+}
+
+async fn report_rollout_check(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+    JsonIn(b): JsonIn<rollouts::CheckIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| rollouts::report_check(tx, u, &id, b))
+}
+
+/// `promote`, `pause`, `resume`, `stop` or `rollback`, with an optional `{"note": ...}`.
+async fn change_rollout_stage(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((id, action)): Path<(String, String)>,
+    JsonIn(b): JsonIn<rollouts::StageIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| rollouts::change_stage(tx, u, &id, &action, b))
 }
 
 #[derive(Deserialize, Default)]
@@ -2790,6 +2863,15 @@ async fn revoke_snapshot(
     write!(s, c, |tx, u| service::snapshots::revoke(tx, u, &org, &id))
 }
 
+async fn pin_snapshot(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, id)): Path<(String, String)>,
+    JsonIn(b): JsonIn<service::snapshots::PinIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::snapshots::pin(tx, u, &org, &id, b))
+}
+
 async fn open_snapshot(
     State(s): State<PortalState>,
     MaybeAuth(c): MaybeAuth,
@@ -2801,6 +2883,42 @@ async fn open_snapshot(
             .read(move |tx| service::snapshots::open(tx, user.as_ref(), &token))
             .await?,
     ))
+}
+
+// ---------------------------------------------------------------- cross-team work orders
+
+async fn list_work_orders(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(ws): Path<String>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::work_orders::list(tx, u, &ws))
+}
+
+async fn create_work_order(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(ws): Path<String>,
+    JsonIn(b): JsonIn<service::work_orders::WorkOrderIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::work_orders::create(tx, u, &ws, b))
+}
+
+async fn get_work_order(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::work_orders::get(tx, u, &id))
+}
+
+async fn step_work_order(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((id, step)): Path<(String, String)>,
+    JsonIn(b): JsonIn<service::work_orders::StepIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::work_orders::step(tx, u, &id, &step, b))
 }
 
 mod p59_blocked_escalation;

@@ -2,11 +2,12 @@
 // every failure is a PortalError with words for people (see host.ts).
 import { parseAddress, type OrgNotification } from "@mini/types";
 import { mini, toPortalError, type PortalError } from "./host";
-import type { AccessReview, AccessReviewItem, AgentRequest, AppConfig, BotInput, EffectivePolicy, GatewayView, Milestone, OrgAccess, OrgTask, Person, ProjectPatch, ProjectSummary, ProjectUpdate, ReviewDecision, Skill, SkillScope, SkillVersion, Snapshot, SnapshotMeta, SsoConfig, TeamBot, AppWithSettings, AuditRow, BoardTemplate, ConfigLevel, CatalogItem, Device, EffectiveItem, Invite, InviteCreated, Listing, Me, Member, Org, Overview, PackageInfo, PackageVersion, PolicyRowDto, Project, ScopeMember, Template, TemplateItem, Webhook, WebhookCreated, Workspace } from "./types";
+import type { AccessApplied, AccessChange, AccessNotice, AccessPreview, AccessReview, AccessReviewItem, AgentRequest, AppConfig, BotInput, EffectivePolicy, GatewayView, Milestone, OrgAccess, OrgTask, Person, ProjectPatch, ProjectSummary, ProjectUpdate, ReviewDecision, Skill, SkillScope, SkillVersion, Snapshot, SnapshotMeta, SsoConfig, TeamBot, AppWithSettings, AuditRow, BoardTemplate, ConfigLevel, CatalogItem, Device, EffectiveItem, Invite, InviteCreated, Listing, Me, Member, Org, Overview, PackageInfo, PackageVersion, PolicyRowDto, Project, ProjectAccess, ScopeMember, Template, TemplateItem, Webhook, WebhookCreated, Workspace } from "./types";
 import { normJob, normPools, type ComputeJob, type ComputePools } from "./compute";
 import { normRun, type JointRun } from "./jointRun";
 import { reviewsByEntry, snapshotMetaOf, type ReviewView } from "./collab";
 import { normMyFederation, normOrgFederation } from "./federation";
+import { isAccessRemoved } from "./projectaccess";
 import { activityDays, bare } from "./util";
 import { impactApi } from "./policyImpact";
 import { cleanQuery, normSearch, type ProjectSearch } from "./projectsearch";
@@ -44,9 +45,10 @@ export function asList<T>(raw: unknown, ...keys: string[]): T[] {
 
 const num = (...vals: unknown[]): number => { for (const v of vals) if (typeof v === "number" && Number.isFinite(v)) return v; return 0; };
 
-/** True when the portal does not have this route (an older portal): `404` or `405`, or `not_found` with no status. */
+/** True when the portal does not have this route (an older portal): `404` or `405`, or `not_found` with no status. A removal is a `404` too, but the route is there. */
 export function isMissingRoute(e: unknown): boolean {
   const p = toPortalError(e) as PortalError;
+  if (isAccessRemoved(p)) return false;
   return p.status === 404 || p.status === 405 || (p.status === 0 && p.code === "not_found");
 }
 /** Run a call against a newer route; `null` when this portal does not have it, so the caller can fall back. */
@@ -415,6 +417,11 @@ export const projectSearch = async (p: string, q: string): Promise<ProjectSearch
 /** One task through the normal checks (`GET /tasks/{id}`). */
 export const task = async (id: string): Promise<OrgTask> => { const r: any = await req("GET", `/tasks/${enc(id)}`); return normTask(r?.task ?? r); };
 export const deleteSnapshot = (id: string) => req("DELETE", `/snapshots/${enc(id)}`);
+/** `POST /orgs/{o}/snapshots/{id}/pin`: pin a project-scoped snapshot to its project's home, or unpin it (Prompt 21). */
+export const pinSnapshot = async (o: string, id: string, pinned: boolean) => {
+  const r: any = await req("POST", `/orgs/${enc(o)}/snapshots/${enc(id)}/pin`, { pinned });
+  return { snapshot: (r?.snapshot ?? r) as SnapshotMeta, changed: !!r?.changed };
+};
 
 export const skills = async (o: string) => asList<Skill>(await req("GET", `/orgs/${enc(o)}/skills`), "skills");
 /** The base path of a scope's skills: org, workspace or project (owner decision 4). */
@@ -485,6 +492,16 @@ export const startAccessReview = (o: string, body: { scopeKind: "org" | "workspa
 export const accessReview = (id: string) => req<any>("GET", `/access-reviews/${enc(id)}`).then(normReview);
 export const decideAccessReview = (id: string, user: string, body: { decision: ReviewDecision; note: string }) => req<any>("POST", `/access-reviews/${enc(id)}/items/${enc(user)}/decide`, body);
 export const closeAccessReview = (id: string) => req<any>("POST", `/access-reviews/${enc(id)}/close`).then(normReview);
+
+// ---------------------------------------------------------------- project access: who can use a project, and what a change would do
+
+export const projectAccess = (p: string) => req<ProjectAccess>("GET", `/projects/${enc(p)}/access`);
+/** Read-only: what the change would take away, keep and leave behind. */
+export const previewProjectAccess = (p: string, change: AccessChange) => req<AccessPreview>("POST", `/projects/${enc(p)}/access/preview`, change);
+/** Carries out the change the preview described; `409 stale_preview` when the membership moved since (see `isStalePreview`). */
+export const applyProjectAccess = (p: string, change: AccessChange, fingerprint: string) => req<AccessApplied>("POST", `/projects/${enc(p)}/access/apply`, { change, fingerprint });
+/** Projects and workspaces the signed-in person lost and still cannot see; none from a portal without the route. */
+export const accessNotices = async (): Promise<AccessNotice[]> => asList<AccessNotice>(await orMissing(req("GET", "/me/access-notices")), "notices");
 
 // ---------------------------------------------------------------- org model gateway, team bots, org access
 
