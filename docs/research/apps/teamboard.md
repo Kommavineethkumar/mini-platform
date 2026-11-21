@@ -39,7 +39,7 @@ Key: P0 blocks daily use or is a correctness hole. P1 is expected by people who 
 - Boards per workspace and per project. Tasks have column, order, assignee (user or agent), due date, labels, custom fields, comments, and an audit trail (`task.create`, `task.update`, `task.move`).
 - The task list endpoint accepts `q`, `assignee`, `column` and `label` filters (`PORTAL_API.md` line 171). The app's UI does not expose `q`.
 - Not implemented (`PORTAL_API.md` line 177): attachments, task history beyond the audit log, per-person notifications, and moving a task between boards.
-- The task model (`crates/mini-portal/src/tasks.rs`) has no dependencies, risk level, run mode or task-level access. `Risk` exists only for agent requests (`model.rs`).
+- The task model (`crates/mini-portal/src/tasks.rs`) has dependencies (`task_dependencies`, same board only, enforced on move, claim and start) but no risk level, run mode or task-level access. `Risk` exists only for agent requests (`model.rs`).
 - The portal has 64 route definitions and none for an event stream (`http.rs`).
 
 ### 1.4a What already works well
@@ -74,13 +74,13 @@ What makes each feel mature, beyond the feature list:
 | Capability | Original Mini (README "Team board", PARITY X1) | Aside (docs and changelog) | Mini today |
 | --- | --- | --- | --- |
 | Board | Kanban Backlog, To do, Doing, Review, Done. Each task has project, priority, due, labels, assignee, dependencies, risk, run mode and access. Activity and comment log. Opened with ⌥⌘B. | No team board documented. Channel agents (2026-10-24) and tasks that message each other inside an account or project (2026-10-01) are agent features. | Board with 4 default columns, custom fields, templates |
-| Dependencies | Tasks with unfinished dependencies cannot move to Doing or run | Not documented | Not in the model |
+| Dependencies | Tasks with unfinished dependencies cannot move to Doing or run | Not documented | Shipped: same-board dependencies; the portal refuses to move, claim or start a blocked task (`409 blocked_by_dependencies`) |
 | Risk and approval | High-risk tasks need a lead's approval before anyone runs them. Changing description, risk, access or mode clears that approval. | Tasks that need full access must be confirmed (2026-10-20) | Not in the model |
 | Agent run on a task | An agent can run a task. Runs land in Review unless the task says otherwise. A role's `maxAccess` caps the agent (read only, ask, full). | Agents act inside tasks (agent-side, not a board) | Assign to "agent:<name>" only; no run |
 | Sidebar and CLI | Sidebar shows how many open tasks are yours. CLI `mini tasks` and `mini task <id> ...`. | Not documented | Sidebar entries for My tasks; no CLI |
 | Live sync | Portal and each Mini hold one event stream, so a change appears at once (README "Team board") | Not documented | 10 s and 15 s polling |
 
-Mini must match: the board, the due and priority picture, the sidebar count, and the run-and-review loop. Dependencies, risk and run mode are the parts the original shipped that the portal model does not hold yet.
+Mini must match: the board, the due and priority picture, the sidebar count, and the run-and-review loop. Risk and run mode are the parts the original shipped that the portal model does not hold yet; dependencies now ship (T4).
 
 ## 4. Gap list
 
@@ -89,7 +89,7 @@ Mini must match: the board, the due and priority picture, the sidebar count, and
 | T1 | No search field on the board | Every mature tracker has one; the portal already supports `q` | P1 | S | A search box filters visible cards by title, notes and labels within 150 ms on 500 tasks. "/" focuses it, Escape clears it. Beyond 500 tasks it calls `q` on the portal | None (portal `q` exists) |
 | T2 | Keyboard coverage stops at Alt+Arrow moves | Linear users expect single keys and a command menu | P1 | M | Every board action is reachable without a pointer: S status, P priority, A assignee, L labels, C new task, J and K to move focus, "?" for help. A keyboard-only test covers each one | None; a shell palette entry is optional |
 | T3 | Polling only (10 s and 15 s) | The original synced at once; stale boards cause clashes | P1 | L | A task moved by someone else appears on an open board within 3 s. Polling stops while a live stream is connected | Portal has no event route (64 routes, none for events); host portal client has no stream code |
-| T4 | No dependencies or blocked state | Original behaviour: unfinished dependencies block Doing and runs | P1 | L | A task with an open dependency cannot move to Doing (the server refuses with `conflict`) and shows a Blocked badge. Closing the dependency clears the badge | New dependency table and rules in `crates/mini-portal`; board and sheet UI |
+| T4 | No dependencies or blocked state (shipped: Prompt 15 also covers bot claim and owner start) | Original behaviour: unfinished dependencies block Doing and runs | P1 | L | A task with an open dependency cannot move to Doing (the server refuses with `conflict`) and shows a Blocked badge. Closing the dependency clears the badge | New dependency table and rules in `crates/mini-portal`; board and sheet UI |
 | T5 | No agent run on a task, Review landing, or high-risk approval | Original core loop; Aside's agents are the same class of worker | P1 | L | "Run with agent" starts a run tied to the task id. Results land in Review. A high-risk task needs an approver's decision before it runs. The run is in Activity | Agent app run contract (CONTRACT 3.2 `actions.invoke` as agent); portal approvals; task risk and access fields |
 | T6 | No notification for assignment or mention | Users learn of work only by opening the board | P1 | M | Assigning a task to me raises a Mini toast or badge within 10 s while the board is closed | Portal has no per-person notifications (PORTAL_API 177); host `notify` (toast, badge) exists |
 | T7 | Only a board view; no table or list | GitHub and Jira users sort and scan in tables | P2 | M | Switch to a table with sortable columns (due, priority, assignee). The chosen view and columns persist per board | None (client only) |
@@ -118,5 +118,5 @@ Mini must match: the board, the due and priority picture, the sidebar count, and
 3. Is 10 s polling acceptable until the event stream exists, or is live sync a v1 requirement (T3)?
 4. Which views matter first: board only, or board plus table (T7)?
 5. Done column policy: archive after N days, or keep every task visible?
-6. Dependencies: block moves to Doing as the original did, or only warn?
+6. Dependencies: answered. They block, as the original did: the server refuses to move a blocked task out of the first column or start its bot work. A person may `force` the move; an agent or app writing for someone may not.
 7. Who receives assignment notifications (T6): the person in Mini, or also by email through the portal?
