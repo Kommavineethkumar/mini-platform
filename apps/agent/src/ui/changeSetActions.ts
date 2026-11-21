@@ -4,9 +4,10 @@
 // atomic: see `../core/change-set` for what each outcome means.
 import type { Mini } from "@mini/sdk";
 import {
-  MAX_CHANGE_SET_TEXT, changeSetText, decideChangeSet, proposeChangeSet, revertChangeSet, writesFromRun, type RunChangeSet,
+  CLAIM_HEARTBEAT_MS, MAX_CHANGE_SET_TEXT, changeSetClaim, changeSetText, decideChangeSet, proposeChangeSet, revertChangeSet,
+  writesFromRun, type RunChangeSet,
 } from "../core/change-set";
-import type { AgentStore } from "../core/store";
+import { K, unsupportedAtomic, type AgentStore } from "../core/store";
 import type { AgentPlatform, Run, RunContext } from "../core/types";
 import { sendChangeSetToEditor } from "./common";
 
@@ -16,8 +17,15 @@ export interface ChangeSetDeps {
   platform: AgentPlatform;
   /** Runs whose change set is being applied or reverted in this window right now. */
   busy: Set<string>;
+  /** This window (one controller): the name its claims on a change set carry, so other windows wait for it. */
+  owner: string;
   now?: () => number;
+  /** How often a held claim is refreshed (default `CLAIM_HEARTBEAT_MS`; tests shorten it). */
+  heartbeatMs?: number;
 }
+
+/** What a window sees when another one holds the change set's claim. */
+export const HELD_ELSEWHERE = "Another window is applying this change set. Wait for it to finish, then check the result.";
 
 export type ChangeSetActionResult = { ok: true; run: Run; shown?: string[]; error?: string } | { ok: false; error: string; run?: Run };
 
@@ -33,9 +41,14 @@ export function canProposeChangeSet(run: Run): boolean {
   }
 }
 
-/** An apply or revert that was under way when this window last stopped, so which files it reached is not known. */
-export function interruptedChangeSet(cs: RunChangeSet | undefined, busy: boolean): boolean {
-  return !!cs?.applyingSince && !busy && (!cs.record || cs.record.at < cs.applyingSince);
+/**
+ * An apply or revert that was cut off (its window stopped, or this window's own attempt failed before its record), so
+ * which files it reached is not known. A claim another window still keeps fresh is not cut off: it is still writing.
+ */
+export function interruptedChangeSet(cs: RunChangeSet | undefined, busy: boolean, owner: string, now: number): boolean {
+  if (busy) return false;
+  const claim = changeSetClaim(cs, owner, now);
+  return claim === "mine" || claim === "stale";
 }
 
 async function contextOf(d: ChangeSetDeps, run: Run): Promise<RunContext | undefined> {
@@ -47,9 +60,25 @@ async function load(d: ChangeSetDeps, runId: string): Promise<Run | undefined> {
   return d.store.getRun(runId).catch(() => undefined);
 }
 
+/**
+ * Compare-and-swap the run record from exactly `run` (as read) to `next`, the way the store itself writes runs: a
+ * change set is only ever written over the value its writer saw, so two windows never both think they hold it. Fails
+ * closed on a host without atomic storage.
+ */
+async function swapRun(d: ChangeSetDeps, run: Run, next: Run): Promise<boolean> {
+  const cas = d.store.kv.compareExchange?.bind(d.store.kv);
+  if (!cas) throw new Error("This host has no atomic storage, so Mini can't make sure only one window writes this change set.");
+  try {
+    return await cas(K.run(run.id), run, next);
+  } catch (e) {
+    if (unsupportedAtomic(e)) throw new Error("This host has no atomic storage, so Mini can't make sure only one window writes this change set.");
+    throw e;
+  }
+}
+
 async function save(d: ChangeSetDeps, run: Run, changeSet: RunChangeSet): Promise<Run> {
   const next: Run = { ...run, changeSet };
-  await d.store.saveRun(next);
+  if (!await swapRun(d, run, next)) throw new Error("The change set changed in another window; open it again.");
   return next;
 }
 
@@ -86,26 +115,91 @@ export async function proposeRunChangeSet(d: ChangeSetDeps, runId: string): Prom
   return { ok: true, run: saved, shown: sent.shown, ...(sent.ok ? {} : { error: sent.error }) };
 }
 
-/** Run an apply or revert with `applyingSince` kept first, so a window that stops halfway shows it on reopen. */
-async function guarded(d: ChangeSetDeps, run: Run, cs: RunChangeSet, work: () => Promise<RunChangeSet["record"]>): Promise<ChangeSetActionResult> {
-  if (d.busy.has(run.id)) return { ok: false, run, error: "This change set is already being written." };
-  d.busy.add(run.id);
-  let marked = run;
+type Claimed = { ok: true; run: Run; cs: RunChangeSet } | { ok: false; run?: Run; error: string };
+
+/**
+ * Claim the change set of run `runId` for this window: re-read the run, check `check` against what is stored now (so a
+ * window that lost the race sees the winner's result), and set `applyingSince` naming this window by compare-and-swap.
+ * Refused while another window's claim is fresh; a stale one (its window is gone) is taken over.
+ */
+async function claim(d: ChangeSetDeps, runId: string, check: (run: Run) => string | undefined): Promise<Claimed> {
+  const now = d.now ?? Date.now;
+  for (let tries = 0; tries < 20; tries++) {
+    const run = await load(d, runId);
+    if (!run) return { ok: false, error: "That run is no longer kept." };
+    const why = check(run);
+    if (why) return { ok: false, run, error: why };
+    const cs = run.changeSet!;
+    if (changeSetClaim(cs, d.owner, now()) === "other") return { ok: false, run, error: HELD_ELSEWHERE };
+    const t = now();
+    const next: Run = { ...run, changeSet: { ...cs, applyingSince: t, applyingOwner: d.owner, applyingHeartbeat: t } };
+    if (await swapRun(d, run, next)) return { ok: true, run: next, cs: next.changeSet! };
+  }
+  return { ok: false, error: "The run record changed too often to claim its change set; try again." };
+}
+
+/**
+ * Apply or revert under this window's claim: the claim is taken first (so a window that stops halfway shows it on
+ * reopen), refreshed while the work runs, and released with the work's record, both by compare-and-swap. If another
+ * window took the claim over meanwhile (this one stopped refreshing it), the record is not written over theirs.
+ */
+async function guarded(
+  d: ChangeSetDeps, runId: string, check: (run: Run) => string | undefined,
+  work: (run: Run, cs: RunChangeSet) => Promise<NonNullable<RunChangeSet["record"]>>,
+): Promise<ChangeSetActionResult> {
+  if (d.busy.has(runId)) return { ok: false, ...(await load(d, runId).then((run) => (run ? { run } : {}))), error: "This change set is already being written." };
+  d.busy.add(runId);
+  let timer: ReturnType<typeof setInterval> | undefined;
   try {
-    marked = await save(d, run, { ...cs, applyingSince: (d.now ?? Date.now)() });
-    const record = await work();
-    // Kept even if this save fails: the person sees the result now and the files are what they are.
-    const done: Run = { ...marked, changeSet: { proposal: cs.proposal, record } };
+    let claimed: Claimed;
     try {
-      await d.store.saveRun(done);
+      claimed = await claim(d, runId, check);
     } catch (e) {
-      return { ok: true, run: done, error: `Written, but the record could not be saved: ${errText(e)}` };
+      return { ok: false, error: errText(e) };
     }
-    return { ok: true, run: done };
-  } catch (e) {
-    return { ok: false, run: marked, error: errText(e) };
+    if (!claimed.ok) return claimed;
+    const since = claimed.cs.applyingSince;
+    const ours = (r: Run | undefined) => r?.changeSet?.applyingOwner === d.owner && r.changeSet.applyingSince === since;
+    let held = claimed.run;
+    let beat = Promise.resolve();
+    timer = setInterval(() => {
+      beat = beat.then(async () => {
+        const fresh = await load(d, runId);
+        if (!ours(fresh)) return;
+        const next: Run = { ...fresh!, changeSet: { ...fresh!.changeSet!, applyingHeartbeat: (d.now ?? Date.now)() } };
+        if (await swapRun(d, fresh!, next)) held = next;
+      }).catch(() => undefined);
+    }, d.heartbeatMs ?? CLAIM_HEARTBEAT_MS);
+    let record: NonNullable<RunChangeSet["record"]>;
+    try {
+      record = await work(claimed.run, claimed.cs);
+    } catch (e) {
+      return { ok: false, run: held, error: errText(e) };
+    }
+    clearInterval(timer);
+    timer = undefined;
+    await beat;
+    const finished = (r: Run): Run => ({ ...r, changeSet: { proposal: claimed.cs.proposal, record } });
+    // Kept even if this save fails: the person sees the result now and the files are what they are.
+    try {
+      for (let tries = 0; tries < 20; tries++) {
+        const fresh = await load(d, runId);
+        if (!fresh) return { ok: true, run: finished(held), error: "Written, but the run is no longer kept, so the record was not saved." };
+        if (!ours(fresh)) {
+          return {
+            ok: true, run: fresh,
+            error: "Written, but another window took this change set over before the record was saved; check the files.",
+          };
+        }
+        if (await swapRun(d, fresh, finished(fresh))) return { ok: true, run: finished(fresh) };
+      }
+      throw new Error("the run record changed too often");
+    } catch (e) {
+      return { ok: true, run: finished(held), error: `Written, but the record could not be saved: ${errText(e)}` };
+    }
   } finally {
-    d.busy.delete(run.id);
+    if (timer) clearInterval(timer);
+    d.busy.delete(runId);
   }
 }
 
@@ -115,20 +209,16 @@ async function guarded(d: ChangeSetDeps, run: Run, cs: RunChangeSet, work: () =>
  * proposal saw, so a file the earlier attempt already wrote is reported as a conflict and left alone, not written twice.
  */
 export async function decideRunChangeSet(d: ChangeSetDeps, runId: string, decision: "approved" | "rejected"): Promise<ChangeSetActionResult> {
-  const run = await load(d, runId);
-  const cs = run?.changeSet;
-  if (!run || !cs) return { ok: false, ...(run ? { run } : {}), error: "There is no change set to decide; review it first." };
-  if (cs.record) return { ok: false, run, error: "This change set was already decided." };
-  const ctx = await contextOf(d, run);
-  return guarded(d, run, cs, () => decideChangeSet(d.platform, cs.proposal, decision, { ctx, now: d.now }));
+  const check = (run: Run) => !run.changeSet ? "There is no change set to decide; review it first."
+    : run.changeSet.record ? "This change set was already decided." : undefined;
+  return guarded(d, runId, check, async (run, cs) =>
+    decideChangeSet(d.platform, cs.proposal, decision, { ctx: await contextOf(d, run), now: d.now }));
 }
 
 /** Put back exactly the files this change set wrote, unless any of them changed since; then nothing is put back. */
 export async function revertRunChangeSet(d: ChangeSetDeps, runId: string): Promise<ChangeSetActionResult> {
-  const run = await load(d, runId);
-  const rec = run?.changeSet?.record;
-  if (!run || !rec) return { ok: false, ...(run ? { run } : {}), error: "There is no applied change set to revert." };
-  if (!rec.written.length) return { ok: false, run, error: "Nothing this change set wrote is left to put back." };
-  const ctx = await contextOf(d, run);
-  return guarded(d, run, run.changeSet!, () => revertChangeSet(d.platform, rec, { ctx, now: d.now }));
+  const check = (run: Run) => !run.changeSet?.record ? "There is no applied change set to revert."
+    : !run.changeSet.record.written.length ? "Nothing this change set wrote is left to put back." : undefined;
+  return guarded(d, runId, check, async (run, cs) =>
+    revertChangeSet(d.platform, cs.record!, { ctx: await contextOf(d, run), now: d.now }));
 }

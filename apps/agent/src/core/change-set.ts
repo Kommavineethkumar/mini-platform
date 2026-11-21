@@ -8,6 +8,7 @@
 // (`atomic: false`) and lists each file's outcome: applied, reverted, failed, conflict, left or untouched.
 import { computeUnifiedDiff } from "./diff";
 import { PATH_WRITERS } from "./files";
+import { OWNER_TIMEOUT_MS as CLAIM_TIMEOUT_MS } from "./resume";
 import { restoreSnapshots } from "./rewind-files";
 import { contentHash, contentOf } from "./snapshots";
 import type { AgentPlatform, FileSnapshot, RewindFilesResult, Run, RunContext, StepDiff } from "./types";
@@ -16,7 +17,40 @@ const READ = "editor.read.v1";
 const WRITE = "editor.write.v1";
 const DIFF_CHARS = 200_000;
 
-type Platform = Pick<AgentPlatform, "invoke" | "store"> & Partial<Pick<AgentPlatform, "listTools">>;
+type Platform = Pick<AgentPlatform, "invoke" | "store"> & Partial<Pick<AgentPlatform, "listTools" | "waitRequest">>;
+
+const MAX_WAIT_ROUNDS = 1000;
+
+/**
+ * The platform with each call the host holds for a person's OK (`pending`) waited out, the way the run loop does
+ * (`core/loop.ts`): an approval with its result is that result; an approval the host says has not run (`not_run`) is
+ * used by invoking it once more; an approval that may already have run is never invoked again (it throws, so the caller
+ * re-reads the file rather than assume); a denial or expiry comes back as `denied`. Without `waitRequest`, unchanged.
+ */
+function waiting(p: Platform): Platform {
+  if (!p.waitRequest) return p;
+  const wait = p.waitRequest.bind(p);
+  const call = p.invoke.bind(p);
+  const invoke: AgentPlatform["invoke"] = async (action, input, task, mode, ctx) => {
+    let res = await call(action, input, task, mode, ctx);
+    for (let round = 0; res.status === "pending" && round < MAX_WAIT_ROUNDS; round++) {
+      const w = await wait(res.request);
+      if (w.status === "pending") continue; // long-poll timed out; keep waiting
+      if (w.status === "allowed") {
+        if (w.result) return w.result;
+        if (w.execution === "not_run") return call(action, input, task, mode, ctx);
+        throw new Error("It was approved, but the host did not say whether it ran; Mini did not run it again.");
+      }
+      const expired = w.status === "expired";
+      return {
+        status: "denied", invocation: "",
+        error: { code: expired ? "request_expired" : "request_denied", message: expired ? "The request expired before anyone answered." : w.note ? `Denied: ${w.note}` : "Denied in Requests." },
+      };
+    }
+    return res;
+  };
+  return { store: p.store, invoke, listTools: p.listTools?.bind(p) };
+}
 
 /** One write the Agent proposes: the full new text of a workspace file (or text to add to its end). */
 export interface ProposedWrite {
@@ -79,11 +113,38 @@ export interface ChangeSetRecord {
  * What a run keeps of its change set (on the run record, so it survives a reload): the proposal the person reviewed, the
  * latest record of what was written, and `applyingSince` while an apply or revert is under way. If that is still set
  * with no newer record, the work was cut off and which files it reached is not known: the person must check the files.
+ *
+ * `applyingSince` is also the claim that lets only one window write at a time: it is set by compare-and-swap on the
+ * run record (`ui/changeSetActions`), names the window holding it (`applyingOwner`) and is kept fresh while the work
+ * runs (`applyingHeartbeat`). Another window refuses to write while the heartbeat is recent, and treats a claim whose
+ * heartbeat stopped (its window closed or crashed) as cut off, as above.
  */
 export interface RunChangeSet {
   proposal: ChangeSet;
   record?: ChangeSetRecord;
   applyingSince?: number;
+  /** The window (one controller) holding the claim. Absent on claims kept before claims named their window. */
+  applyingOwner?: string;
+  /** When the holder last showed it is still writing; past `CLAIM_TIMEOUT_MS` the claim is stale. */
+  applyingHeartbeat?: number;
+}
+
+/**
+ * How often a window holding a change set's claim refreshes it, and how long without one before the claim is stale: the
+ * same timings as a run owner's heartbeat (`core/resume`).
+ */
+export { HEARTBEAT_MS as CLAIM_HEARTBEAT_MS, OWNER_TIMEOUT_MS as CLAIM_TIMEOUT_MS } from "./resume";
+
+/**
+ * Who holds the claim on this change set, as seen by window `owner` at `now`. A finished apply or revert saves its record
+ * and drops the claim in one compare-and-swap, so a claim still present is never older news than the record (a revert's
+ * claim can carry the same millisecond as the apply's record).
+ */
+export function changeSetClaim(cs: RunChangeSet | undefined, owner: string, now: number): "none" | "mine" | "other" | "stale" {
+  if (!cs?.applyingSince) return "none";
+  if (cs.applyingOwner === owner) return "mine";
+  const beat = cs.applyingHeartbeat ?? cs.applyingSince;
+  return cs.applyingOwner !== undefined && now - beat <= CLAIM_TIMEOUT_MS ? "other" : "stale";
 }
 
 /** The most text a run keeps for its change set (before + after of every file); larger proposals are refused. */
@@ -140,7 +201,8 @@ async function matches(current: Current, sha: string | undefined): Promise<boole
  * the record knows what to check before writing. Several writes to one path become one file (the last write wins, an
  * append adds to what the earlier ones left). Throws when a file cannot be read: a change set is never built on a guess.
  */
-export async function proposeChangeSet(p: Platform, id: string, runId: string, writes: readonly ProposedWrite[], opts: ChangeSetOptions = {}): Promise<ChangeSet> {
+export async function proposeChangeSet(host: Platform, id: string, runId: string, writes: readonly ProposedWrite[], opts: ChangeSetOptions = {}): Promise<ChangeSet> {
+  const p = waiting(host);
   const task = opts.task ?? `changeset:${id}`;
   const order: string[] = [];
   const byPath = new Map<string, { existed: boolean; before: string; after: string }>();
@@ -238,7 +300,8 @@ async function putBack(p: Platform, id: string, written: readonly FileSnapshot[]
  * files already written are put back (each only if still exactly as written), the rest are left untouched, and the record
  * lists every file's outcome.
  */
-export async function decideChangeSet(p: Platform, cs: ChangeSet, decision: "approved" | "rejected", opts: ChangeSetOptions = {}): Promise<ChangeSetRecord> {
+export async function decideChangeSet(host: Platform, cs: ChangeSet, decision: "approved" | "rejected", opts: ChangeSetOptions = {}): Promise<ChangeSetRecord> {
+  const p = waiting(host);
   const now = opts.now ?? Date.now;
   const task = opts.task ?? `changeset:${cs.id}`;
   const record = (status: ChangeSetRecord["status"], files: ChangeSetFileState[], written: FileSnapshot[]): ChangeSetRecord => ({
@@ -260,7 +323,7 @@ export async function decideChangeSet(p: Platform, cs: ChangeSet, decision: "app
     let failure: string | undefined;
     try {
       const res = await p.invoke(WRITE, { path: f.path, content: f.after, createDirs: true }, task, undefined, opts.ctx);
-      if (res.status === "pending") failure = "Waiting for your OK in Requests; not written.";
+      if (res.status === "pending") failure = "Still waiting for your OK in Requests; not written.";
       else if (res.status !== "ok") failure = res.error?.message ?? "Not allowed.";
     } catch (e) {
       failure = errMessage(e);
@@ -299,7 +362,8 @@ export async function decideChangeSet(p: Platform, cs: ChangeSet, decision: "app
  * someone else since, nothing is written and the conflicts come back. Files it created stay (`left`): the Editor cannot
  * delete. Each restore re-checks its file just before writing, so a change made during the revert is still not overwritten.
  */
-export async function revertChangeSet(p: Platform, rec: ChangeSetRecord, opts: ChangeSetOptions = {}): Promise<ChangeSetRecord> {
+export async function revertChangeSet(host: Platform, rec: ChangeSetRecord, opts: ChangeSetOptions = {}): Promise<ChangeSetRecord> {
+  const p = waiting(host);
   const now = opts.now ?? Date.now;
   const task = opts.task ?? `changeset:${rec.id}:revert`;
   const done = (status: ChangeSetRecord["status"], files: ChangeSetFileState[], written: FileSnapshot[]): ChangeSetRecord => ({
