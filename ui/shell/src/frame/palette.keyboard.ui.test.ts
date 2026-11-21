@@ -224,8 +224,10 @@ describe("keyboard only", () => {
     await typeText("Review PR 1234");
     await press("Enter");
     await flush();
-    // The confirm step: focus moves into it (it does not fall to the page), and nothing has been created.
+    // The confirm step: focus moves onto its Launch button (not Back, which comes first in the footer, and not the
+    // page), and nothing has been created.
     expect(dialog()?.getAttribute("aria-label")).toBe("Launch “PR review”?");
+    expect((document.activeElement as HTMLElement).textContent).toBe("Launch");
     expect(dialog()!.contains(document.activeElement)).toBe(true);
     expect(api.createLocalWorkspace).not.toHaveBeenCalled();
     await press("Escape");
@@ -253,7 +255,8 @@ describe("keyboard only", () => {
     expect((document.activeElement as HTMLInputElement).value).toBe("Review PR 1234");
     await press("Enter");
     await flush();
-    await arrowFocus("Launch");
+    // Back at the confirm step focus is on Launch again: Enter there is the one key that launches.
+    expect((document.activeElement as HTMLElement).textContent).toBe("Launch");
     expect(api.createLocalWorkspace).not.toHaveBeenCalled();
     await press("Enter");
     await flush();

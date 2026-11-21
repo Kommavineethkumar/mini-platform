@@ -462,14 +462,16 @@ const isEditable = (t: EventTarget | null): boolean => t instanceof HTMLElement 
 /**
  * Focus management for overlays: moves focus inside on mount, restores it on unmount, closes on Escape and
  * (when `trap`) keeps Tab inside. With `menu`, Arrow keys / Home / End move between `[role=menuitem]` buttons, and
- * typing moves to the item whose title starts with the typed letters (typeahead, as native menus do).
+ * typing moves to the item whose title starts with the typed letters (typeahead, as native menus do). `first` picks
+ * what gets focus on mount; a list is tried in order, the first selector that matches anything wins.
  */
-export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () => void; trap?: boolean; menu?: boolean; autofocus?: boolean; first?: string; restore?: boolean } = {}) {
+export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () => void; trap?: boolean; menu?: boolean; autofocus?: boolean; first?: string | readonly string[]; restore?: boolean } = {}) {
   useEffect(() => {
     const el = ref.current;
     const prev = document.activeElement as HTMLElement | null;
     if (el && o.autofocus !== false && !el.contains(document.activeElement)) {
-      const first = (o.first ? el.querySelector<HTMLElement>(o.first) : null) ?? el.querySelector<HTMLElement>(o.menu ? '[role="menuitem"]:not(:disabled)' : "[autofocus],input,textarea,select," + FOCUSABLE);
+      const wanted = typeof o.first === "string" ? [o.first] : o.first ?? [];
+      const first = wanted.reduce<HTMLElement | null>((hit, s) => hit ?? el.querySelector<HTMLElement>(s), null) ?? el.querySelector<HTMLElement>(o.menu ? '[role="menuitem"]:not(:disabled)' : "[autofocus],input,textarea,select," + FOCUSABLE);
       (first ?? el).focus({ preventScroll: true });
     }
     const typeahead = o.menu ? createTypeahead() : null;
@@ -546,8 +548,12 @@ export function Scrim({ dark, onClick }: { dark?: boolean; onClick?: () => void 
   return <div class="mini-scrim" aria-hidden="true" onClick={onClick} style={dark ? undefined : { background: "var(--scrim)" }} />;
 }
 
-/** Where an overlay puts focus when it opens: a control in its body, else the footer's main button, never the close button first. */
-const OVERLAY_FIRST = '.db [autofocus], .db input:not([disabled]), .db textarea, .db select, .db button:not([disabled]), .db [tabindex="0"], .df .btn.primary:not([disabled]), .df button:not([disabled])';
+/**
+ * Where an overlay puts focus when it opens, in this order: a control in its body (the first on the page), else the
+ * footer's main button, else any footer button; never the close button first. Separate selectors because one list
+ * would match in page order, and a footer's secondary button ("Back", "Cancel") comes before its main one.
+ */
+const OVERLAY_FIRST = ['.db [autofocus], .db input:not([disabled]), .db textarea, .db select, .db button:not([disabled]), .db [tabindex="0"]', ".df .btn.primary:not([disabled])", ".df button:not([disabled])"] as const;
 
 export function Dialog({ title, sub, children, footer, width = 560, onClose, label }: { title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; label?: string }) {
   const ref = useRef<HTMLDivElement>(null);

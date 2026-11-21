@@ -1,10 +1,10 @@
 // Launching a workspace recipe: ask for the input (a name, optionally an address and a command), then show exactly what
 // will happen and wait for the person to confirm. The dialog is the confirm gate `launchRecipe` asks for; nothing is
 // created, opened or run before "Launch". A command is never run, only shown to copy.
-import { useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Field } from "@mini/kit";
 import { appById, toast } from "../state/store";
-import { focusFrontView } from "./focusReturn";
+import { focusFrontView, focusOrigin, returnFocus } from "./focusReturn";
 import { launchRecipe, planSavedRecipe, recipeLaunchId, savedLayouts, type RecipePlan } from "../state/savedLayouts";
 
 const appName = (id: string) => appById.value.get(id)?.manifest.name ?? id;
@@ -18,6 +18,14 @@ export function RecipeLaunchDialog({ id }: { id: string }) {
   const [plan, setPlan] = useState<RecipePlan | null>(null);
   const [busy, setBusy] = useState(false);
   const decide = useRef<((go: boolean) => void) | null>(null);
+  // What had focus when the dialog opened (the palette has already put it back by then) gets it again when the dialog
+  // is cancelled from either step. Each step's Dialog restores only to what it saw, and the review step saw the form's
+  // field, which is gone. A launch moves focus into the new workspace instead.
+  const launched = useRef(false);
+  useLayoutEffect(() => {
+    const origin = focusOrigin();
+    return () => { if (!launched.current) returnFocus(origin); };
+  }, []);
   const close = () => { decide.current?.(false); decide.current = null; recipeLaunchId.value = null; };
   if (!recipe) return null;
 
@@ -29,14 +37,14 @@ export function RecipeLaunchDialog({ id }: { id: string }) {
     setErr(""); setBusy(true);
     // The gate: launchRecipe waits here until the person presses Launch (true) or goes back / cancels (false).
     void launchRecipe(id, input(), (planned) => new Promise<boolean>((resolve) => { decide.current = resolve; setPlan(planned); setBusy(false); }))
-      .then((r) => { if (r.ok) { decide.current = null; recipeLaunchId.value = null; focusFrontView(); } else setBusy(false); });
+      .then((r) => { if (r.ok) { launched.current = true; decide.current = null; recipeLaunchId.value = null; focusFrontView(); } else setBusy(false); });
   };
   const back = () => { decide.current?.(false); decide.current = null; setPlan(null); };
   const launch = () => { setBusy(true); decide.current?.(true); decide.current = null; };
   const copy = (text: string) => { void navigator.clipboard?.writeText(text).then(() => toast("Command copied.", { icon: "check" }), () => {}); };
 
-  // Each step is its own Dialog (`key`), so focus moves into the step on screen: the review's Launch (or Copy), or the
-  // form's name field after Back. One Dialog for both would leave focus on the removed field, outside the dialog.
+  // Each step is its own Dialog (`key`), so focus moves into the step on screen: the review's Copy when there is a
+  // command, else Launch (never Back, see the kit's OVERLAY_FIRST), or the form's name field after Back. One Dialog for both would leave focus on the removed field, outside the dialog.
   if (plan) {
     return (
       <Dialog key="review" title={`Launch “${recipe.name}”?`} sub="Check what will happen. Nothing runs on its own." width={460} onClose={close}
