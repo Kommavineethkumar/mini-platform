@@ -6,6 +6,7 @@ import { expandSlashTemplate } from "../core/skills";
 import { loadFileCommands } from "../core/file-commands";
 import { netSnapshotDiffs } from "../core/snapshots";
 import { refreshBg } from "../core/bg-tasks";
+import { decide, loadGraph, retryNode, runGraph, saveGraph, type TaskGraph } from "../core/task-graph";
 // UI-side state for the Agent app: conversations, runs, the session (with its follow-up queue), composer options.
 // The state's types live in uiState.ts; the bot actions (Bot Studio, responsibilities, Save as recipe) in
 // controllerBots.ts; images, rewinding a turn and bot schedules have pure helpers of their own.
@@ -2450,6 +2451,82 @@ export class Controller {
     if (!text) return;
     this.set({ interactionMode: "act" });
     await this.send(text, { literal: true });
+  }
+
+  // ---------------------------------------------------------------- Prompt 23: the chat's task graph
+
+  /** The graph this window is running, so it can be stopped; one at a time. */
+  private graphRun?: { id: string; abort: AbortController };
+
+  /**
+   * Show the open chat's task graph. Reading it from storage marks nodes left running by a closed window as
+   * interrupted (retryable), so this is skipped for the graph this window is running.
+   */
+  async loadTaskGraph(id?: string): Promise<void> {
+    if (!id) {
+      if (this.state.taskGraph) this.set({ taskGraph: undefined });
+      return;
+    }
+    if (this.graphRun?.id === id) return;
+    const graph = await loadGraph(this.platform.store, id);
+    if (this.state.conv?.activeGraphId === id) this.set({ taskGraph: graph });
+  }
+
+  /** Run every node that can run now (reads in parallel); stops at a review node waiting for a person. */
+  async runTaskGraph(): Promise<void> {
+    const conv = this.state.conv;
+    const shown = this.state.taskGraph;
+    if (!conv || !shown || shown.id !== conv.activeGraphId) throw new Error("There is no task graph in this chat.");
+    if (this.graphRun) throw new Error("A task graph is already running in this window. Stop it or wait for it.");
+    if (!shown.fromRunId) throw new Error("This task graph has no chat turn to run under.");
+    const graph = structuredClone(shown);
+    const run = { id: graph.id, abort: new AbortController() };
+    this.graphRun = run;
+    this.set({ taskGraphRunning: true });
+    try {
+      await runGraph({
+        platform: this.platform,
+        runTurn,
+        options: this.runOptions(conv.id),
+        ownerRunId: shown.fromRunId,
+        signal: run.abort.signal,
+        onChange: (g) => { if (this.state.taskGraph?.id === g.id) this.set({ taskGraph: structuredClone(g) }); },
+      }, graph);
+    } finally {
+      if (this.graphRun === run) this.graphRun = undefined;
+      this.set({ taskGraphRunning: false });
+      if (this.state.taskGraph?.id === graph.id) this.set({ taskGraph: structuredClone(graph) });
+    }
+  }
+
+  /** Stop the running graph: running nodes end stopped (retryable), finished ones are kept. */
+  stopTaskGraph(): void {
+    this.graphRun?.abort.abort();
+  }
+
+  /** Approve (then carry on: the apply nodes behind it run) or reject (the nodes behind it are skipped) a review node. */
+  async decideTaskGraphNode(nodeId: string, decision: "approve" | "reject"): Promise<void> {
+    const graph = await this.editTaskGraph((g) => decide(g, nodeId, decision));
+    if (decision === "approve" && graph) await this.runTaskGraph();
+  }
+
+  /** Put a failed, stopped or interrupted node back in line and run again; finished nodes are not rerun. */
+  async retryTaskGraphNode(nodeId: string): Promise<void> {
+    const graph = await this.editTaskGraph((g) => retryNode(g, nodeId));
+    if (graph) await this.runTaskGraph();
+  }
+
+  /** Change the shown graph from its stored copy (never while this window runs it: the run owns the graph). */
+  private async editTaskGraph(change: (graph: TaskGraph) => void): Promise<TaskGraph | undefined> {
+    const id = this.state.taskGraph?.id;
+    if (!id) throw new Error("There is no task graph in this chat.");
+    if (this.graphRun) throw new Error("The task graph is still running. Wait for the running nodes or stop them first.");
+    const graph = await loadGraph(this.platform.store, id);
+    if (!graph) throw new Error("This task graph is no longer stored.");
+    change(graph);
+    await saveGraph(this.platform.store, graph);
+    if (this.state.taskGraph?.id === id) this.set({ taskGraph: graph });
+    return graph;
   }
 
   // ---------------------------------------------------------------- v2: the queue behind a run

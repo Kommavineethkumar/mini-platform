@@ -1,0 +1,20 @@
+{
+  "schema": "mini.app/v1",
+  "id": "dev.mini.schedule",
+  "name": "Schedule",
+  "version": "0.1.0",
+  "publisher": { "id": "mini", "name": "Mini" },
+  "description": "The week of your workspace or project, shared with your team: meetings, brainstorms, build sessions and reviews at their real times, what is live now and what comes next. In a local workspace it stays on this device.",
+  "icon": "icon.svg",
+  "category": "productivity",
+  "kind": "app",
+  "entry": { "ui": "ui/index.html" },
+  "views": [
+    { "id": "main", "title": "Schedule", "slots": ["full-page", "pane"], "default": "full-page" }
+  ],
+  "capabilities": [
+    { "id": "storage.kv", "reason": "Keep the schedule, and the changes you make offline, on this device" }
+  ],
+  "roles": ["desktop", "server"],
+  "minHost": "0.1.0"
+}

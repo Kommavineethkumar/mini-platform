@@ -27,6 +27,7 @@ import { NoProgressDetector, classifyError, retryAfterMs, shouldRetryError, slee
 import { ExecutionCheckpoint, ResumeDecisionRequired, forgetGoalRun, goalForModel, recoveryResult, resumeRun as resumeInterruptedRun, supportsExecutionCheckpoint } from "./resume";
 import { resolveRole, roleBlock, roleFromBot } from "./roles";
 import { skillsBlock } from "./skills";
+import { parseGraph, saveGraph } from "./task-graph";
 import { SNAPSHOT_SINKS, SnapshotRecorder, contentOf, deleteRefs, snapshotRefs, titleOf } from "./snapshots";
 import { AgentStore, ConversationIndexError, ConversationWriteUncertainError, K, MemoryKv, adoptListFields, titleFrom, type BotClaim, type ClaimSealReason } from "./store";
 import { BudgetPool, MAX_FANOUT_CONCURRENCY, MAX_REPORT_CHARS, Mutex, childProgressLine, fenceReport, runChildTurn, touchesBrowser, type ChildRunHost, type SubAgentSpec } from "./subagents";
@@ -56,6 +57,7 @@ import {
   READ_OUTPUT_TOOL,
   SUBMIT_PLAN,
   SUBMIT_REVIEW,
+  SUBMIT_TASK_GRAPH,
   TASK_ASSIGN_TOOL,
   TODO_TOOL,
   VIRTUAL_TOOLS,
@@ -201,7 +203,7 @@ const MAX_CLAIM_REQUESTS = 50;
 /** The loop's own tools that change state or wait for the person: never part of a parallel wave. */
 const SEQUENTIAL_TOOLS = new Set([
   ...BG_NAMES,
-  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, ASK_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, HANDOFF_TOOL, DELEGATE_PARALLEL_TOOL, MAIL_SEND_TOOL,
+  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, ASK_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, DELEGATE_PARALLEL_TOOL, MAIL_SEND_TOOL,
   ...[...BOT_MEMORY_TOOLS].filter((name) => !READ_ONLY_VIRTUAL.has(name)),
 ]);
 /** Checkpoints kept per chat, files per checkpoint, and characters of inline file previews over all of a chat's checkpoints. */
@@ -1646,6 +1648,17 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       await saveRun();
       await saveConv();
       return res(`Plan saved as a draft for the person to approve (${planLine(parsed.plan)}). Stop here and tell them briefly that the plan is ready; do not start on it.`);
+    }
+    if (tu.name === SUBMIT_TASK_GRAPH) {
+      if (!virtualBase.plan) return res("submit_task_graph is only available in plan mode.", true);
+      const parsed = parseGraph(tu.input, { now: now(), newId, fromRunId: run.id });
+      if ("error" in parsed) return res(parsed.error, true);
+      await saveGraph(p.store, parsed.graph, now());
+      conv!.activeGraphId = parsed.graph.id;
+      recordArtifactStep(tu, "plan", "agent.task_graph.submit.v1", `Task graph · ${parsed.graph.title}`, `${parsed.graph.nodes.length} node${parsed.graph.nodes.length === 1 ? "" : "s"}`, parsed.graph);
+      await saveRun();
+      await saveConv();
+      return res("Task graph saved for the person to preview and run from the Plan tab. Nothing runs until they start it. Stop here and tell them briefly.");
     }
     if (tu.name === SUBMIT_REVIEW) {
       if (!virtualBase.review) return res("submit_review is only available in review mode.", true);
