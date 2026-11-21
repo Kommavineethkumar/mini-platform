@@ -845,12 +845,15 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     ...(opts.mail && !isSub ? { mail: { messageId: opts.mail.messageId, conversation: opts.mail.conversation, from: opts.mail.from, hops: opts.mail.hops } } : {}),
     ...(opts.work && !isSub ? { work: { taskId: opts.work.taskId } } : {}),
   };
+  /** Approval requests interrupted calls were still waiting on (by tool-use id), noted before their steps are stopped. */
+  const awaitingApproval = new Map<string, { request: string; expiresAt?: number }>();
   if (input.resume?.resume) {
     run.tokens = { ...input.resume.resume.tokens };
     run.steps = run.steps.slice(0, input.resume.resume.stepIndex);
     run.segments = run.segments.slice(0, input.resume.resume.segmentIndex);
     const unresolved = new Set((input.resume.resume.pendingTools ?? []).filter((tool) => !tool.result).map((tool) => tool.toolUseId));
     for (const step of run.steps) {
+      if (step.status === "waiting" && step.request && step.toolUseId) awaitingApproval.set(step.toolUseId, { request: step.request, expiresAt: step.requestExpiresAt });
       if ((step.toolUseId && unresolved.has(step.toolUseId)) || step.status === "running" || step.status === "waiting") {
         step.status = "stopped";
         step.countsTowardLimit = false;
@@ -2150,7 +2153,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
 
   const stallResults = new Map<string, unknown>();
   // ---- one tool call
-  const execTool = async (tu: ToolUse, stopReason?: string): Promise<ContentBlock> => {
+  /** `reattach`: the approval request an interrupted dispatch of this same call raised, to wait on instead of asking anew. */
+  const execTool = async (tu: ToolUse, stopReason?: string, reattach?: { request: string; expiresAt?: number }): Promise<ContentBlock> => {
     if (isPlain(tu.input) && typeof tu.input._unparsed === "string") {
       const why = stopReason === "max_tokens" ? " The model hit max_tokens while producing the arguments." : "";
       const content = `Tool arguments were truncated or were not valid JSON.${why} Retry with concise valid JSON, or split large writes into smaller calls.`;
@@ -2264,7 +2268,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     let approval: "not_run" | "unknown" | undefined;
     try {
       await execution?.dispatched(tu.id);
-      res = simulated ? simulateDryRunTool(action.id, input, risk) : await p.invoke(action.id, scoped, runId, callMode, runContext);
+      res = simulated ? simulateDryRunTool(action.id, input, risk)
+        : reattach ? { status: "pending", request: reattach.request, expiresAt: reattach.expiresAt ?? 0, invocation: "" }
+        : await p.invoke(action.id, scoped, runId, callMode, runContext);
       for (let round = 0; res.status === "pending" && round < MAX_WAIT_ROUNDS; round++) {
         step.status = "waiting";
         step.request = res.request;
@@ -2777,7 +2783,11 @@ ${progress.correctiveNote}` : goalSystem))(promptWithGoal(system, isSub ? undefi
           const original = run.steps.find((step) => step.toolUseId === use.id);
           if (original) original.countsTowardLimit = true;
         }
-        let result = recovered ?? await execTool(use, turn.stopReason);
+        // A retry re-attaches to the approval request the interrupted call was still waiting on, so the person decides
+        // on that one card rather than on it and a second request for the same call. A request that was already
+        // answered (the step moved past "waiting") is not re-used: retrying then means invoking again.
+        const reattach = retriedUnknown && !recovered ? awaitingApproval.get(use.id) : undefined;
+        let result = recovered ?? await execTool(use, turn.stopReason, reattach);
         if (retriedUnknown && !recovered && result.type === "tool_result") {
           const note = "The previous dispatch had an unknown outcome. The person chose to retry. ";
           result = { ...result, content: typeof result.content === "string" ? note + result.content : [{ type: "text", text: note }, ...result.content] };

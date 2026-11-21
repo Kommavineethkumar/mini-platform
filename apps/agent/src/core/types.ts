@@ -289,6 +289,8 @@ export interface Run {
   interactionMode?: InteractionMode;
   /** The plan a plan-mode run produced, or the approved plan an act-mode run executes. */
   plan?: PlanArtifact;
+  /** The project playbook revision this run follows (core/playbooks.ts), so the result shows which version made it. */
+  playbook?: PlaybookRef;
   /** The report of a review-mode run. */
   review?: ReviewReport;
   /** Each try of the run: the first, and every retry, compaction retry or model fallback after it. */
@@ -581,6 +583,14 @@ export interface PlanArtifact {
   status: "draft" | "approved" | "executing" | "completed" | "revised";
   createdAt: number;
   approvedAt?: number;
+}
+/** Which published playbook revision a run follows: id, revision number and the content hash pinned at start. */
+export interface PlaybookRef {
+  projectId: string;
+  id: string;
+  title: string;
+  revision: number;
+  hash: string;
 }
 
 export interface ReviewFinding {
@@ -1279,6 +1289,8 @@ export interface RewindFilesResult {
   skipped: number;
   conflicts: RewindConflict[];
   errors: string[];
+  /** Labels (path, or note title) whose restore or delete action returned ok, in the order they ran. */
+  changed: string[];
 }
 
 export interface BotMemoryEntry {
@@ -1584,6 +1596,8 @@ export interface WorkTrigger {
 }
 export interface RunOptions { work?: WorkTrigger }
 export interface Run { work?: { taskId: string } }
+/** Prompt 27: a dry run's proposed writes as one reviewable change set, kept on the run so a reload can still revert it. */
+export interface Run { changeSet?: import("./change-set").RunChangeSet }
 export interface Conversation {
   /** "Can take work": registered at the portal, so the owner's and teammates' tasks can be assigned to it. */
   botTakesWork?: boolean;

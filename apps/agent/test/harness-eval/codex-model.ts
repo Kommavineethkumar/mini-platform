@@ -87,12 +87,21 @@ export async function* codexComplete(req: CompleteRequest, signal?: AbortSignal)
       if (signal?.aborted) abort();
       else child.stdin.end(toCodexPrompt(req));
     });
-    const reply = parseReply(parseLastObject(await readFile(outputPath, "utf8")));
-    if (reply.text) yield { type: "text", text: reply.text };
-    for (const [index, call] of reply.tools.entries()) yield { type: "tool_use", index, id: `codex_${randomUUID()}`, ...call };
-    // The CLI reports one aggregate estimate, without an input/output breakdown.
-    const count = [...stderr.matchAll(/tokens used\s*([\d,]+)/gi)].at(-1)?.[1];
-    yield { type: "usage", inputTokens: 0, outputTokens: count ? Number(count.replaceAll(",", "")) : 0 };
-    yield { type: "done", stopReason: reply.tools.length ? "tool_use" : "end_turn" };
+    yield* codexChunks(await readFile(outputPath, "utf8"), stderr);
   } finally { await rm(dir, { recursive: true, force: true }); }
+}
+
+/**
+ * Turns what one `codex exec` run produced (the last-message file and the CLI's stderr) into model chunks.
+ * Separate from the spawn so scripted CLI output goes through the same parser as a live run.
+ */
+export function* codexChunks(output: string, stderr: string): Iterable<ModelChunk> {
+  const reply = parseReply(parseLastObject(output));
+  if (reply.text) yield { type: "text", text: reply.text };
+  for (const [index, call] of reply.tools.entries()) yield { type: "tool_use", index, id: `codex_${randomUUID()}`, ...call };
+  // The CLI reports one aggregate estimate, without an input/output breakdown. When it reports nothing, no usage chunk
+  // is emitted: usage is unknown, which is not the same as zero.
+  const count = [...stderr.matchAll(/tokens used\s*([\d,]+)/gi)].at(-1)?.[1];
+  if (count) yield { type: "usage", inputTokens: 0, outputTokens: Number(count.replaceAll(",", "")) };
+  yield { type: "done", stopReason: reply.tools.length ? "tool_use" : "end_turn" };
 }

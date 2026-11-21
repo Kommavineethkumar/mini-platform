@@ -11,10 +11,12 @@ import {
 } from "../projects";
 import { fmtDate, fmtTime, plural } from "../util";
 import { MembershipEditor } from "./Memberships";
+import { ProjectSearch } from "./ProjectSearch";
 import { Progress, openBoard } from "./Projects";
 import type { Milestone, OrgTask, ProjectHealth, ProjectStatus, ProjectUpdate } from "../types";
 
-type Tab = "overview" | "updates" | "milestones";
+type Tab = "overview" | "updates" | "milestones" | "search";
+const TABS: string[] = ["updates", "milestones", "search"];
 const day = (d: string) => fmtDate(Date.parse(`${d}T00:00:00`));
 
 function assigneeName(t: OrgTask): string {
@@ -26,9 +28,9 @@ function assigneeName(t: OrgTask): string {
 export function ProjectSheet({ row, tasks, today, initialTab, onClose, onChanged }: { row: ProjectRow; tasks: OrgTask[]; today: string; initialTab?: string; onClose: () => void; onChanged: () => Promise<void> }) {
   const s = useSession();
   const isProject = row.kind === "project" && !!row.projectId;
-  const [tab, setTab] = useState<Tab>(isProject && (initialTab === "updates" || initialTab === "milestones") ? initialTab : "overview");
+  const [tab, setTab] = useState<Tab>(isProject && initialTab && TABS.includes(initialTab) ? (initialTab as Tab) : "overview");
   const [editing, setEditing] = useState(false);
-  useEffect(() => { if (initialTab === "updates" || initialTab === "milestones") setTab(initialTab); }, [initialTab, row.key]);
+  useEffect(() => { if (initialTab && TABS.includes(initialTab)) setTab(initialTab as Tab); }, [initialTab, row.key]);
 
   return (
     <Sheet title={row.name} sub={`${row.kind === "workspace" ? "Workspace board" : row.workspaceName} · ${row.roleLabel}`} width={520} onClose={onClose}
@@ -43,8 +45,9 @@ export function ProjectSheet({ row, tasks, today, initialTab, onClose, onChanged
         {row.status && <Pill kind={STATUS_KIND[row.status]}>{STATUS_LABEL[row.status]}</Pill>}
         <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>{HEALTH_FROM_LABEL[row.healthFrom]}</span>
       </div>
-      {isProject && <Tabs<Tab> label="Project" value={tab} onChange={setTab} items={[{ value: "overview", label: "Overview" }, { value: "updates", label: "Check-ins" }, { value: "milestones", label: <>Milestones{row.milestonesOpen > 0 && <span class="num muted"> {row.milestonesOpen}</span>}</> }]} />}
+      {isProject && <Tabs<Tab> label="Project" value={tab} onChange={setTab} items={[{ value: "overview", label: "Overview" }, { value: "updates", label: "Check-ins" }, { value: "milestones", label: <>Milestones{row.milestonesOpen > 0 && <span class="num muted"> {row.milestonesOpen}</span>}</> }, { value: "search", label: "Search" }]} />}
       {tab === "overview" || !isProject ? <Overview row={row} tasks={tasks} today={today} />
+        : tab === "search" ? <ProjectSearch projectId={row.projectId!} projectName={row.name} />
         : tab === "updates" ? <CheckIns row={row} onChanged={onChanged} />
         : <Milestones row={row} today={today} onChanged={onChanged} />}
       {editing && <EditProject row={row} onClose={() => setEditing(false)} onSaved={onChanged} />}
