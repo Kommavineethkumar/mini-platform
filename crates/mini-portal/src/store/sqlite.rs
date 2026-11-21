@@ -519,6 +519,15 @@ CREATE TRIGGER IF NOT EXISTS release_actions_immutable BEFORE UPDATE ON release_
 CREATE TRIGGER IF NOT EXISTS release_records_frozen_stays BEFORE UPDATE ON release_records
   WHEN OLD.frozen_version IS NOT NULL
   BEGIN SELECT RAISE(ABORT, 'record_frozen'); END;
+
+    // Prompt 56: pausing new dispatch for one work order (a root task and its subtasks). One row per order, `revision` is the
+    // compare-and-set fence between supervisors; a task deleted takes its row with it.
+    Migration { name: "p56_dispatch_pauses", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS p56_dispatch_pauses(
+  task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+  org_id TEXT NOT NULL, paused INTEGER NOT NULL, revision INTEGER NOT NULL, reason TEXT NOT NULL DEFAULT '',
+  paused_by TEXT, paused_at INTEGER, resumed_by TEXT, resumed_at INTEGER);
+CREATE INDEX IF NOT EXISTS p56_dispatch_pauses_org ON p56_dispatch_pauses(org_id);
 "# },
 ];
 
@@ -1283,6 +1292,22 @@ fn opt_col<T>(r: &Row, idx: usize, f: fn(&str) -> MiniResult<T>) -> rusqlite::Re
 fn writers_json(w: &std::collections::BTreeSet<Writer>) -> String {
     Value::Array(w.iter().map(|w| Value::String(w.to_string())).collect()).to_string()
 }
+const PAUSE_COLS: &str = "task_id, org_id, paused, revision, reason, paused_by, paused_at, resumed_by, resumed_at";
+
+fn pause_row(r: &Row) -> rusqlite::Result<DispatchPause> {
+    Ok(DispatchPause {
+        task_id: r.get(0)?,
+        org_id: r.get(1)?,
+        paused: r.get(2)?,
+        revision: r.get(3)?,
+        reason: r.get(4)?,
+        paused_by: r.get(5)?,
+        paused_at: r.get(6)?,
+        resumed_by: r.get(7)?,
+        resumed_at: r.get(8)?,
+    })
+}
+
 fn task_row(r: &Row) -> rusqlite::Result<TaskRow> {
     let labels: Value = json_col(r, 12)?;
     let work = match opt_col(r, 24, WorkState::parse)? {
@@ -2685,6 +2710,28 @@ impl Tx for SqliteTx<'_> {
             params![org_id, prefix],
             task_row,
         )
+    }
+    fn dispatch_pause(&mut self, task_id: &str) -> MiniResult<Option<DispatchPause>> {
+        self.one(&format!("SELECT {PAUSE_COLS} FROM p56_dispatch_pauses WHERE task_id = ?1"), [task_id], pause_row)
+    }
+    fn dispatch_pauses_for_org(&mut self, org_id: &str) -> MiniResult<Vec<DispatchPause>> {
+        self.many(&format!("SELECT {PAUSE_COLS} FROM p56_dispatch_pauses WHERE org_id = ?1 ORDER BY task_id"), [org_id], pause_row)
+    }
+    fn dispatch_pause_swap(&mut self, n: &DispatchPause, expect: i64) -> MiniResult<bool> {
+        let rows = if expect == 0 {
+            self.exec(
+                "INSERT OR IGNORE INTO p56_dispatch_pauses(task_id, org_id, paused, revision, reason, paused_by, paused_at, resumed_by, resumed_at) \
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+                params![n.task_id, n.org_id, n.paused, n.revision, n.reason, n.paused_by, n.paused_at, n.resumed_by, n.resumed_at],
+            )?
+        } else {
+            self.exec(
+                "UPDATE p56_dispatch_pauses SET paused = ?3, revision = ?4, reason = ?5, paused_by = ?6, paused_at = ?7, resumed_by = ?8, resumed_at = ?9 \
+                 WHERE task_id = ?1 AND revision = ?10",
+                params![n.task_id, n.org_id, n.paused, n.revision, n.reason, n.paused_by, n.paused_at, n.resumed_by, n.resumed_at, expect],
+            )?
+        };
+        Ok(rows == 1)
     }
     fn adopt_legacy_bot_tasks(&mut self, org_id: &str, creator: &str, label: &str, address: &Address) -> MiniResult<Vec<String>> {
         let ids: Vec<String> = self.many(

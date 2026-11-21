@@ -154,6 +154,7 @@ const SECTION_VIEWS: Record<SectionId, () => Promise<ComponentType>> = {
   people: () => import("./sections/People").then((m) => m.People),
   workspaces: () => import("./sections/Workspaces").then((m) => () => <m.Workspaces manage={false} />),
   teambots: () => import("./sections/TeamBots").then((m) => m.TeamBots),
+  controlroom: () => import("./sections/ControlRoom").then((m) => m.ControlRoom),
   requests: () => import("./sections/MyRequests").then((m) => m.MyRequests),
   jointruns: () => import("./sections/JointRuns").then((m) => m.JointRuns),
   overview: () => import("./sections/Overview").then((m) => m.Overview),

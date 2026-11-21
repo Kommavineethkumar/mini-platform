@@ -710,3 +710,14 @@ A decision is `{id, workOrderId, decisionRef, kind, status: pending|resolved, de
 
 * Routing: the primary owner if present and qualified; otherwise the fallback if they qualify; otherwise nobody. A route changes only when the holder stops qualifying, and every change is audited (`escalation.created`, `escalation.rerouted`, `escalation.acknowledged`, `decision.resolved`).
 * Errors: `403 forbidden` with `detail.code: "escalation_not_eligible"` (named but not qualified) or `"escalation_not_routed_to_you"`; `409 conflict` with `detail.code: "escalation_already_resolved"` and `detail.resolvedBy` / `detail.outcome` for a late response, which changes nothing.
+
+## Control room for shared Agent runs (Prompt 56)
+
+A supervisor pauses *new dispatch* for one work order (a root task and its subtasks), reviews what is still in flight, then resumes under current permissions. It is a per-work-order control, not a service-health view.
+
+- `GET /orgs/{org}/control-room` → `{orders: [...], at}`. Each order: `id`, `title` (null when the root is not readable), `team`, `rootVisible`, `paused`, `revision`, `control` (`paused`, `revision`, `reason`, `pausedBy`, `pausedAt`, `resumedBy`, `resumedAt`), `canIntervene`, `cannotInterveneBecause`, `runs`, `hiddenRuns` (a count only), `counts`, `limits`. Each run: `taskId`, `title`, `team`, `assignee`, `parentId`, `state`, `step`, `outcome` (`finished`, `failed`, `in_flight`, `unknown`, `waiting`, `not_started`), `note`, `pendingDecision`, `lastProgressAt`, `heldByDevice`. Runs in teams the caller cannot read are never listed or described, only counted.
+- `GET /tasks/{id}/control` → `{order}`: the work order the task belongs to.
+- `POST /tasks/{id}/control/pause {revision, reason}`: managers of the work order's team (or org admins). `409 control_changed` when `revision` is stale; a team that cannot see the order gets `404`, a reader without the right gets `403`.
+- `POST /tasks/{id}/control/resume {revision, reviewed}`: `reviewed` must be true (`400` otherwise); the caller's permissions are checked at resume, not at pause.
+
+While paused, a claim (including taking a stale claim back) and a lead bot's subtask split return `409 dispatch_paused`. A host that already holds a run may still report on it. Pausing never undoes, stops or rolls back anything already claimed, running or finished; a run whose host stopped confirming is `unknown`, not failed. Pause and resume are audited as `task.dispatch_paused` and `task.dispatch_resumed`.

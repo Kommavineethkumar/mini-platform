@@ -25,7 +25,7 @@ export const seesAdminGroup = (r?: string) => r === "owner" || r === "admin" || 
 // ---------------------------------------------------------------- sections
 
 export type SectionId =
-  | "home" | "messages" | "projects" | "shared" | "releases" | "people" | "workspaces" | "teambots" | "compute" | "requests" | "jointruns"
+  | "home" | "messages" | "projects" | "shared" | "releases" | "people" | "workspaces" | "teambots" | "compute" | "requests" | "controlroom" | "jointruns"
   | "overview" | "members" | "offboarding" | "groups" | "adminws" | "policies" | "appsettings" | "gateway" | "catalog" | "approvals" | "devices" | "audit" | "organisation"
   | "server";
 
@@ -42,7 +42,7 @@ export const SECTIONS: SectionDef[] = [
   { id: "teambots", label: "Team bots", icon: "zap", group: "org" },
   { id: "compute", label: "Shared compute", icon: "cpu", group: "org" },
   { id: "requests", label: "My requests", icon: "flag", group: "org" },
-  { id: "jointruns", label: "Joint runs", icon: "layers", group: "org" },
+  { id: "controlroom", label: "Control room", label: "zap", label: "jointruns", label: "Joint runs", icon: "layers", group: "org" },
   { id: "overview", label: "Overview", icon: "grid", group: "admin" },
   { id: "members", label: "Members", icon: "user", group: "admin" },
   { id: "offboarding", label: "Offboarding", icon: "logout", group: "admin" },
