@@ -150,6 +150,37 @@ by nature and stay so; only its chrome is glass.
 Each app needs an audit pass for colours that bypass the kit tokens (hard-coded backgrounds, opaque
 sticky headers). That is per-app CSS work, done in parallel batches.
 
+### 8. A selectable theme; the current look stays (decided 2026-11-21 by Vinny)
+
+Settings → Appearance gets a "Look" choice: **Classic** (today's Mini, the default, unchanged in every
+detail) and **Liquid Glass**. It is independent of Light/Dark/Auto, which keep working under both.
+Persisted as `appearance.look` (`classic` | `liquid`). Picking Liquid Glass reveals its options
+(wallpaper, style, tint, reflections, motion); picking Classic hides them, removes the native layer
+and keeps the saved values for next time. Every liquid rule in the kit and in apps is scoped under
+`[data-material="liquid"]`, so Classic cannot regress; a test asserts Classic's computed tokens are
+identical with the feature present.
+
+### 9. Material fidelity checklist
+
+What makes glass read as real rather than imitated. Each item has one owner so nothing is drawn twice.
+
+| Aspect | Owner | Rule |
+|---|---|---|
+| Refraction, lensing at edges | native (`NSGlassEffectView`) | never approximated in CSS |
+| Borders | native rim overlay (section 6) | liquid CSS sets `border: 0` on glass elements; no CSS hairline on top of the native edge |
+| Shadows | native, under each panel | liquid CSS sets `box-shadow: none` on glass elements; depth 0/1/2 maps to three shadow strengths |
+| Reflections | native overlays (section 6) | one light angle for the whole window |
+| Corner radii | page reports, native draws | nested panels are concentric: inner radius = outer radius − inset; one radius scale in the kit |
+| Pixel alignment | native | frames snap to device pixels so edges never blur or shimmer while moving |
+| Merging of neighbours | `NSGlassEffectContainerView` | panels in one group (for example the agent cards) share a container with spacing so close panels blend like the system's |
+| Tint and adaptivity | native tint + scheme | glass follows Light/Dark; tint is the user's choice; the accent colour is kept for content, not smeared on glass |
+| Text and icons | kit liquid tokens | fixed ink tiers with a contrast floor checked on bright and dark wallpapers (`ui/kit/src/contrast.ts`) |
+| Hover / press | CSS on content + native highlight | a brief light lift on the panel, no scale wobble; off under reduced motion |
+| Inactive window | native | glass dims as system windows do when Mini is not key |
+| Resize, drag, scroll | bridge | sync in the same frame, no implicit animations |
+| Layer order | native | wallpaper < glass < rim/sheen < webview; popovers and menus get their own panel above the pane's |
+| Accessibility | host reports, UI obeys | Reduce Transparency → Classic surfaces; Increase Contrast → stronger tint and a solid edge; Reduce Motion → no sheen follow, no springs |
+
 ### Fallback
 
 macOS < 26, Windows, Linux, or "Reduce transparency": the setting is shown as unavailable and the app
