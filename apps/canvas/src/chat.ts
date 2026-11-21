@@ -6,6 +6,12 @@ import type { Address, ChatMessage, CollabScope, Conversation } from "@mini/type
 
 export const channelTitle = (room: string): string => `canvas:${room}`;
 
+/**
+ * Do view params ask for the chat to be open? The shell's inbox opens a mention in the canvas chat with `{ chat: true }`
+ * (as `init.view.params`, or as the args of a `view.params` command when the canvas is already open).
+ */
+export const wantsChat = (p: unknown): boolean => typeof p === "object" && p !== null && (p as { chat?: unknown }).chat === true;
+
 /** The portal's own id: team ids reach an app qualified (`<account>/<ws>`, `<org>:<ws>`). */
 const bareId = (id: string): string => id.slice(Math.max(id.lastIndexOf(":"), id.lastIndexOf("/")) + 1);
 

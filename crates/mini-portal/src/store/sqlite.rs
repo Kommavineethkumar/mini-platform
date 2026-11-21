@@ -459,6 +459,9 @@ CREATE TABLE IF NOT EXISTS task_held_reports(
     // A held report waits a week at most (`tasks::work::expire_held_reports`, on the portal's 30-second sweep): its age is indexed
     // so the sweep reads only the rows it drops.
     Migration { name: "held_report_expiry", hooks: &[], sql: "CREATE INDEX IF NOT EXISTS task_held_reports_created ON task_held_reports(created_at);" },
+    // A project-scoped snapshot pinned to its project's home (Prompt 21): when and by whom. The pin lives on the snapshot itself,
+    // so revoking or expiring the snapshot takes the pin with it (`service::snapshots::pin`).
+    Migration { name: "snapshot_pins", hooks: &[snapshot_pin_columns], sql: "SELECT 1;" },
     Migration { name: "workspace_kits", hooks: &[], sql: r#"
 CREATE TABLE IF NOT EXISTS kits(
   org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, name TEXT NOT NULL, version INTEGER NOT NULL,
@@ -539,6 +542,8 @@ CREATE TABLE IF NOT EXISTS rollouts(
 CREATE INDEX IF NOT EXISTS rollouts_org ON rollouts(org_id, created_at);
 "# },
     Migration { name: "rollouts_subject", hooks: &[], sql: "CREATE INDEX IF NOT EXISTS rollouts_subject ON rollouts(subject_id, created_at);" },
+    // A request for a high-risk task's approval reaches the people who can decide it, once per task (notifications_shape).
+    Migration { name: "review_request_notifications", hooks: &[notifications_shape], sql: "SELECT 1;" },
 ];
 
 /// One step of the schema, known by a name that never changes. A database records the names it applied
@@ -703,9 +708,10 @@ fn work_error_codes(c: &Connection) -> MiniResult<()> {
 }
 
 /// Kinds of `org_notifications` rows. A merge that adds kinds on two branches unions them here.
-const NOTIFICATION_KINDS: &[&str] = &["mention", "task_assigned", "task_work"];
-/// The kinds kept once per (task, recipient): a newer one refreshes the row, so reassigning in a loop cannot flood an inbox.
-const ONE_PER_TASK: &str = "kind IN ('task_assigned','task_work')";
+const NOTIFICATION_KINDS: &[&str] = &["mention", "task_assigned", "task_work", "review_requested"];
+/// The kinds kept once per (task, recipient): a newer one refreshes the row, so reassigning (or asking again) in a loop
+/// cannot flood an inbox.
+const ONE_PER_TASK: &str = "kind IN ('task_assigned','task_work','review_requested')";
 
 fn notifications_ddl(table: &str) -> String {
     let kinds = NOTIFICATION_KINDS.iter().map(|k| format!("'{k}'")).collect::<Vec<_>>().join(",");
@@ -722,6 +728,7 @@ fn notifications_ddl(table: &str) -> String {
   CHECK(CASE kind
     WHEN 'task_assigned' THEN task_id IS NOT NULL AND comment_id IS NULL AND conversation_id IS NULL AND message_id IS NULL AND address IS NOT NULL
     WHEN 'task_work' THEN task_id IS NOT NULL AND comment_id IS NULL AND conversation_id IS NULL AND message_id IS NULL AND address IS NOT NULL AND state IS NOT NULL
+    WHEN 'review_requested' THEN task_id IS NOT NULL AND comment_id IS NULL AND conversation_id IS NULL AND message_id IS NULL
     ELSE (task_id IS NOT NULL AND comment_id IS NOT NULL) <> (conversation_id IS NOT NULL AND message_id IS NOT NULL) END))"
     )
 }
@@ -790,6 +797,17 @@ fn migrate_pm_columns(c: &Connection) -> MiniResult<()> {
     )?;
     c.execute_batch("CREATE INDEX IF NOT EXISTS tasks_milestone ON tasks(milestone_id)")
         .map_err(db_err)
+}
+
+/// A project snapshot pinned to its project's home (Prompt 21): when, and by whom. `NULL` means not pinned.
+fn snapshot_pin_columns(c: &Connection) -> MiniResult<()> {
+    ensure_columns(
+        c,
+        &[
+            ("snapshots", "pinned_at", "ALTER TABLE snapshots ADD COLUMN pinned_at INTEGER NULL"),
+            ("snapshots", "pinned_by", "ALTER TABLE snapshots ADD COLUMN pinned_by TEXT NULL"),
+        ],
+    )
 }
 
 fn migrate_governance_columns(c: &Connection) -> MiniResult<()> {
@@ -1407,7 +1425,7 @@ fn comment_row(r: &Row) -> rusqlite::Result<TaskComment> {
     })
 }
 
-const SNAP_COLS: &str = "id, org_id, token_hash, title, kind, content, visibility, workspace_id, project_id, created_by, created_at, expires_at, revoked_at, revoked_by";
+const SNAP_COLS: &str = "id, org_id, token_hash, title, kind, content, visibility, workspace_id, project_id, created_by, created_at, expires_at, revoked_at, revoked_by, pinned_at, pinned_by";
 fn snap_row(r: &Row) -> rusqlite::Result<SnapshotRow> {
     Ok(SnapshotRow {
         id: r.get(0)?,
@@ -1424,6 +1442,8 @@ fn snap_row(r: &Row) -> rusqlite::Result<SnapshotRow> {
         expires_at: r.get(11)?,
         revoked_at: r.get(12)?,
         revoked_by: r.get(13)?,
+        pinned_at: r.get(14)?,
+        pinned_by: r.get(15)?,
     })
 }
 fn webhook_row(r: &Row) -> rusqlite::Result<WebhookRow> {
@@ -2869,9 +2889,11 @@ impl Tx for SqliteTx<'_> {
             NotificationAbout::Message { conversation, message } => ("mention", None, None, Some(conversation), Some(message), None, None),
             NotificationAbout::TaskAssigned { task, assignee } => ("task_assigned", Some(task), None, None, None, Some(assignee.to_string()), None),
             NotificationAbout::TaskWork { task, assignee, state } => ("task_work", Some(task), None, None, None, Some(assignee.to_string()), Some(state.as_str())),
+            NotificationAbout::ReviewRequested { task } => ("review_requested", Some(task), None, None, None, None, None),
         };
-        // A mention is kept once; an assignment or a work change refreshes the one row of its task (unread again, newest first).
-        let on_conflict = if state.is_some() || kind == "task_assigned" {
+        // A mention is kept once; an assignment, a work change or a new review request refreshes the one row of its task
+        // (unread again, newest first).
+        let on_conflict = if kind != "mention" {
             format!(
                 "ON CONFLICT(kind, task_id, recipient_id) WHERE {ONE_PER_TASK} DO UPDATE SET address = excluded.address, state = excluded.state, \
                  sender_id = excluded.sender_id, body = excluded.body, created_at = excluded.created_at, read_at = NULL"
@@ -2904,6 +2926,8 @@ impl Tx for SqliteTx<'_> {
                         if kind == "task_work" {
                             v["state"] = r.get::<_, Option<String>>(18)?.into();
                         }
+                        v["kind"] = kind.into();
+                    } else if kind == "review_requested" {
                         v["kind"] = kind.into();
                     } else {
                         v["kind"] = "task".into();
@@ -3164,10 +3188,10 @@ impl Tx for SqliteTx<'_> {
 
     fn insert_snapshot(&mut self, s: &SnapshotRow) -> MiniResult<()> {
         self.exec(
-            &format!("INSERT INTO snapshots({SNAP_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)"),
+            &format!("INSERT INTO snapshots({SNAP_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)"),
             params![
                 s.id, s.org_id, s.token_hash, s.title, s.kind, s.content, s.visibility, s.workspace_id, s.project_id,
-                s.created_by, s.created_at, s.expires_at, s.revoked_at, s.revoked_by
+                s.created_by, s.created_at, s.expires_at, s.revoked_at, s.revoked_by, s.pinned_at, s.pinned_by
             ],
         )?;
         Ok(())
@@ -3191,6 +3215,10 @@ impl Tx for SqliteTx<'_> {
     }
     fn revoke_snapshot(&mut self, id: &str, at: i64, by: &str) -> MiniResult<bool> {
         Ok(self.exec("UPDATE snapshots SET revoked_at = ?2, revoked_by = ?3 WHERE id = ?1 AND revoked_at IS NULL", params![id, at, by])? > 0)
+    }
+    fn set_snapshot_pin(&mut self, id: &str, pin: Option<(i64, &str)>) -> MiniResult<bool> {
+        let (at, by) = pin.map_or((None, None), |(at, by)| (Some(at), Some(by)));
+        Ok(self.exec("UPDATE snapshots SET pinned_at = ?2, pinned_by = ?3 WHERE id = ?1", params![id, at, by])? > 0)
     }
     fn delete_expired_snapshots(&mut self, before: i64) -> MiniResult<u64> {
         self.exec("DELETE FROM snapshots WHERE expires_at < ?1", [before])

@@ -624,6 +624,9 @@ pub struct SnapshotRow {
     pub expires_at: i64,
     pub revoked_at: Option<i64>,
     pub revoked_by: Option<String>,
+    /// Pinned to its project's home (project-scoped snapshots only): when, and by whom.
+    pub pinned_at: Option<i64>,
+    pub pinned_by: Option<String>,
 }
 
 /// The org model gateway settings. `config` holds the provider secrets, so it is never serialized to a client as is
@@ -949,6 +952,8 @@ pub enum NotificationAbout<'a> {
     TaskAssigned { task: &'a str, assignee: &'a Address },
     /// The bot `assignee` the recipient gave the task to moved its work to `state` (done, failed, waiting for its owner).
     TaskWork { task: &'a str, assignee: &'a Address, state: WorkState },
+    /// Someone asked for the high-risk task's approval, and the recipient is one who can decide it.
+    ReviewRequested { task: &'a str },
 }
 
 str_enum!(
