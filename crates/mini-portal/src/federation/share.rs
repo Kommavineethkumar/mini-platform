@@ -138,7 +138,7 @@ fn message_body(by: &str, title: &str, note: Option<&str>, reference: &str) -> S
         b.push_str(n);
         b.push_str("\n\n");
     }
-    b.push_str("Open it from Partner reviews on your portal; each open is checked with the sender's portal, and it stops working if they revoke it.\n");
+    b.push_str("Open it in Portal under Shared and skills, Partner review; each open is checked with the sender's portal, and it stops working if they revoke it.\n");
     b.push_str("Reply in this conversation with your review.\n\n");
     b.push_str(reference);
     b
