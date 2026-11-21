@@ -42,7 +42,7 @@ pub struct SnapshotIn {
     pub redact: Option<bool>,
 }
 
-fn meta(tx: &mut dyn Tx, s: &SnapshotRow) -> MiniResult<Value> {
+pub(crate) fn meta(tx: &mut dyn Tx, s: &SnapshotRow) -> MiniResult<Value> {
     let by = match tx.user_by_id(&s.created_by)? {
         Some(u) => json!({"id": u.id, "name": u.name}),
         None => json!({"id": s.created_by, "name": "Unknown"}),
@@ -54,7 +54,7 @@ fn meta(tx: &mut dyn Tx, s: &SnapshotRow) -> MiniResult<Value> {
     }))
 }
 
-fn live(s: &SnapshotRow, now: i64) -> bool {
+pub(crate) fn live(s: &SnapshotRow, now: i64) -> bool {
     s.revoked_at.is_none() && s.expires_at > now
 }
 
