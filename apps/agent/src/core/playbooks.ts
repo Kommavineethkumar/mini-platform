@@ -564,8 +564,9 @@ export function diffPlaybookRevisions(from: PlaybookRevision, to: PlaybookRevisi
 
 export function describeUpgrade(from: PlaybookRevision, to: PlaybookRevision): string[] {
   const changes = diffPlaybookRevisions(from, to);
-  if (!changes.length) return [`r${from.revision} → r${to.revision}: no change to the method.`];
-  return [`r${from.revision} → r${to.revision}${to.note ? ` — ${to.note}` : ""}:`, ...changes.map((c) => `${c.kind} ${c.area.replace("_", " ")} ${c.id}: ${c.detail}`)];
+  const span = from.revision === to.revision ? `r${to.revision}` : `r${from.revision} → r${to.revision}`;
+  if (!changes.length) return [`${span}: no change to the method.`];
+  return [to.note ? `${span}: ${to.note}` : span, ...changes.map((c) => `${c.kind} ${c.area.replace("_", " ")} ${c.id}: ${c.detail}`)];
 }
 
 export interface PlaybookReview {
@@ -579,6 +580,8 @@ export interface PlaybookReview {
   drafts: string[];
   /** Tool calls with an external or destructive side effect that ran. A draft-only playbook expects none. */
   sentOrPublished: string[];
+  /** Tools that ran but are not part of the pinned method: the reviewer should look at these first. */
+  offPlaybook: string[];
 }
 
 /** What a reviewer sees for a playbook run: which version, how far the plan got, which drafts await review, whether anything left. */
@@ -589,6 +592,7 @@ export function reviewPlaybookRun(run: Run, pinned: PlaybookRevision, latest?: P
   const sides = new Map(pinned.tools.map((t) => [t.action, t.sideEffect]));
   const planSteps = run.plan?.steps ?? [];
   const done = new Set(planSteps.filter((s) => s.status === "done").map((s) => s.id));
+  const okTools = run.steps.filter((s) => s.kind === "tool" && !s.virtual && s.status === "ok" && s.action).map((s) => s.action!);
   return {
     playbook: run.playbook,
     ...(latest && latest.revision > pinned.revision ? { upgradeAvailable: { latest: latest.revision, changes: describeUpgrade(pinned, latest) } } : {}),
@@ -596,6 +600,7 @@ export function reviewPlaybookRun(run: Run, pinned: PlaybookRevision, latest?: P
     steps: planSteps.map((s) => ({ id: s.id, text: s.text, status: s.status })),
     reviewPoints: pinned.reviewPoints.map((r) => ({ id: r.id, name: r.name, reached: done.has(r.afterStep) })),
     drafts: (run.files ?? []).map((f) => f.title ?? f.path ?? f.id ?? f.action),
-    sentOrPublished: run.steps.filter((s) => s.kind === "tool" && s.status === "ok" && s.action && (sides.get(s.action) === "external" || sides.get(s.action) === "destructive")).map((s) => s.action!),
+    sentOrPublished: [...new Set(okTools.filter((a) => sides.get(a) === "external" || sides.get(a) === "destructive"))],
+    offPlaybook: [...new Set(okTools.filter((a) => !sides.has(a)))],
   };
 }
