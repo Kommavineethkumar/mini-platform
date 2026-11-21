@@ -105,6 +105,8 @@ reduceMedia?.addEventListener?.("change", (e) => { reduceTransparency.value = e.
 
 /** The look actually shown: Liquid Glass only when picked, drawable here, and the OS does not ask for less transparency. */
 export const effectiveLook = computed<Look>(() => (lookPref.value === "liquid" && glassSupported.value && !reduceTransparency.value ? "liquid" : "classic"));
+/** The `material` field of `init` and `theme` messages to apps (CONTRACT § 5): present only under Liquid Glass. */
+export function materialField(): { material?: "liquid" } { return effectiveLook.value === "liquid" ? { material: "liquid" } : {}; }
 
 // ---------------------------------------------------------------- saving and reading back
 

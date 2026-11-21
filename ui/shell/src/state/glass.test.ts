@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
 import {
-  effectiveLook, GLASS_DEFAULTS, glassFromSettings, glassReflection, glassSnapshot, glassTintStrength, lookPref, reduceTransparency, REFLECTION_PRESETS,
+  effectiveLook, GLASS_DEFAULTS, glassFromSettings, glassReflection, glassSnapshot, glassTintStrength, lookPref, materialField, reduceTransparency, REFLECTION_PRESETS,
   reflectionPreset, setGlassReflection, setGlassSupported, setGlassTintStrength, setGlassWallpaper, setLook, syncGlassPrefs,
 } from "./glass";
 import "./store";
@@ -108,13 +108,16 @@ describe("the look actually shown", () => {
     expect(effectiveLook.value).toBe("classic");
   });
 
-  it("marks the shell's root with data-material only under Liquid Glass", () => {
+  it("marks the shell's root and the apps' material field only under Liquid Glass", () => {
     const root = document.documentElement;
     expect(root.hasAttribute("data-material")).toBe(false);
+    expect(materialField()).toEqual({});
     setGlassSupported(true);
     syncGlassPrefs({ "appearance.look": "liquid" }, glassSnapshot());
     expect(root.getAttribute("data-material")).toBe("liquid");
+    expect(materialField()).toEqual({ material: "liquid" });
     reduceTransparency.value = true;
     expect(root.hasAttribute("data-material")).toBe(false);
+    expect(materialField()).toEqual({});
   });
 });

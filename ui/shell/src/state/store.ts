@@ -31,7 +31,7 @@ import { sidebarTintFromSettings, type SidebarTint } from "./sidebarTint";
 import { layoutMode } from "./layoutModeModel";
 import { resolveContext, sameContext } from "./contextSwitch";
 import { hydrateSidebarPrefs } from "./sidebar";
-import { effectiveLook, glassSnapshot, syncGlassPrefs } from "./glass";
+import { glassSnapshot, materialField, syncGlassPrefs } from "./glass";
 import { parseOpenContext } from "./bridgeMsg";
 
 // ------------------------------------------------------------------ small persistence helpers
@@ -1341,9 +1341,9 @@ effect(() => {
   document.documentElement.classList.toggle("dark", resolvedTheme.value === "dark");
   document.documentElement.style.colorScheme = resolvedTheme.value;
   // Liquid Glass marks the shell and every app with `data-material="liquid"`; under Classic nothing changes.
-  const liquid = effectiveLook.value === "liquid";
-  if (liquid) document.documentElement.dataset.material = "liquid"; else delete document.documentElement.dataset.material;
-  broadcast({ type: "theme", theme: resolvedTheme.value, ...(liquid ? { material: "liquid" } : {}) });
+  const material = materialField();
+  if (material.material) document.documentElement.dataset.material = material.material; else delete document.documentElement.dataset.material;
+  broadcast({ type: "theme", theme: resolvedTheme.value, ...material });
 });
 // Apps hear when the sidebar is shown or hidden (the Browser draws its own tab strip only while it is hidden).
 effect(() => { broadcast({ type: "sidebar", visible: sidebarShown.value }); });

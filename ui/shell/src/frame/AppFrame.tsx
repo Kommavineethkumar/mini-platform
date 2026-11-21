@@ -5,6 +5,7 @@ import type { InstalledApp, Slot } from "@mini/types";
 import { AppIcon, Button, Icon, Spinner, getMotion } from "@mini/kit";
 import { api, explain, hostUrl } from "../api/client";
 import type { AppMessage, MenuSpec } from "../state/bridgeMsg";
+import { materialField } from "../state/glass";
 import { applyIsland } from "../state/island";
 import type { ViewItem } from "../state/layout";
 import { contexts, dragging, finishTabDrag, focusView, islands, openView, resolvedTheme, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, layout, titles, toast } from "../state/store";
@@ -189,7 +190,7 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface, ha
             post(reg.ctx, {
               type: "init", hostUrl: hostUrl(), token, app: { id: a.id, version: a.version }, desktop: isDesktop(),
               view: { id: view.id, instance: it.id, slot: (slotSent.current = slotFor(it.slot, slotOverride)), params: start.params, ...("resume" in start ? { resume: start.resume } : {}), ...("handoff" in start && start.handoff ? { handoff: start.handoff } : {}) },
-              context: contexts.value?.active ?? { workspace: "" }, theme: resolvedTheme.value, settings, ...(collab ? { collab } : {}), ...(msg.id ? { re: msg.id } : {}),
+              context: contexts.value?.active ?? { workspace: "" }, theme: resolvedTheme.value, ...materialField(), settings, ...(collab ? { collab } : {}), ...(msg.id ? { re: msg.id } : {}),
             });
             markReady(reg.ctx);
             ho?.ready(reg.ctx);

@@ -189,6 +189,24 @@ describe("a pop-out window's app frame", () => {
     expect(init).toMatchObject({ mini: 1, type: "init", desktop: true, hostUrl: HOST, token: "app-token", app: { id: "dev.test.app", version: "1.0.0" }, view: { id: "main", instance: "pop_win_2", slot: "window" } });
     expect(posted.map((p) => p.type)).toEqual(expect.arrayContaining(["init", "visibility", "lifecycle", "motion", "sidebar"]));
     expect(m.bridge.frameById("pop_win_2")!.ready).toBe(true);
+    expect(init).not.toHaveProperty("material");
+  });
+
+  it("tells the app its material under Liquid Glass (CONTRACT § 5)", async () => {
+    const glass = await import("../state/glass");
+    glass.setGlassSupported(true);
+    glass.syncGlassPrefs({ "appearance.look": "liquid" }, glass.glassSnapshot());
+    try {
+      const el = mount(h(m.PopWindow, { appId: "dev.test.app", viewId: "main" }));
+      const win = el.querySelector("iframe")!.contentWindow!;
+      const posted = spyOn(win);
+      hello(win);
+      await settle();
+      expect(posted.find((p) => p.type === "init")).toMatchObject({ type: "init", theme: m.store.resolvedTheme.value, material: "liquid" });
+    } finally {
+      glass.syncGlassPrefs({ "appearance.look": "classic" }, glass.glassSnapshot());
+      glass.setGlassSupported(false);
+    }
   });
 
   describe("warm handoffs (state/popHandoff.ts)", () => {
