@@ -161,6 +161,19 @@ pub fn create_portfolio(
     Ok(json!({"portfolio": portfolio_head(&row)}))
 }
 
+/// The portfolios this person leads or may view, as id, name and their role: nothing else about them.
+pub fn list_portfolios(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
+    let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
+    let mut out = Vec::new();
+    for id in tx.portfolio_ids_for_user(&org.id, &user.id)? {
+        let p = find_portfolio(tx, &id)?;
+        let role = if p.lead_user_id == user.id { "lead" } else { "viewer" };
+        out.push(json!({"id": p.id, "name": p.name, "role": role}));
+    }
+    Ok(json!({"portfolios": out}))
+}
+
 fn portfolio_head(p: &PortfolioRow) -> Value {
     json!({
         "id": p.id, "orgId": p.org_id, "name": p.name, "leadUserId": p.lead_user_id,

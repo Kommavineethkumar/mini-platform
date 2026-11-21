@@ -2001,6 +2001,13 @@ impl Tx for SqliteTx<'_> {
         }
         Ok(())
     }
+    fn portfolio_ids_for_user(&mut self, org_id: &str, user_id: &str) -> MiniResult<Vec<String>> {
+        self.many(
+            "SELECT id FROM portfolios WHERE org_id = ?1 AND (lead_user_id = ?2 OR id IN (SELECT portfolio_id FROM portfolio_viewers WHERE user_id = ?2)) ORDER BY name, id",
+            [org_id, user_id],
+            |r| r.get(0),
+        )
+    }
     fn portfolio_by_id(&mut self, id: &str) -> MiniResult<Option<PortfolioRow>> {
         let head = self.one(
             "SELECT id, org_id, name, lead_user_id, created_at FROM portfolios WHERE id = ?1",

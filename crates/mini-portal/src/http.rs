@@ -403,7 +403,10 @@ pub fn router(state: PortalState) -> Router {
             "/projects/{p}/updates",
             get(list_project_updates).post(create_project_update),
         )
-        .route("/orgs/{org}/portfolios", axum::routing::post(create_portfolio))
+        .route(
+            "/orgs/{org}/portfolios",
+            get(list_portfolios).post(create_portfolio),
+        )
         .route("/portfolios/{id}", get(read_portfolio))
         .route("/portfolios/{id}/reviews", axum::routing::post(review_portfolio))
         .route("/portfolios/{id}/shares", axum::routing::post(share_portfolio_item))
@@ -1180,6 +1183,14 @@ async fn patch_milestone(
     write!(s, c, |tx, u| service::project_management::patch_milestone(
         tx, u, &id, b
     ))
+}
+
+async fn list_portfolios(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(org): Path<String>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::portfolio::list_portfolios(tx, u, &org))
 }
 
 async fn create_portfolio(

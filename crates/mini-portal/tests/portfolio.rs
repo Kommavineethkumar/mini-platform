@@ -341,3 +341,17 @@ fn the_viewer_gets_no_review_marker_risk_or_counts_after_a_review_and_changes() 
     assert_eq!(f.p.post(&format!("/portfolios/{}/reviews", f.pf), &f.c.outsider, json!({})).0, 403);
     assert_eq!(f.p.post(&format!("/portfolios/{}/reviews", f.pf), &f.c.lena, json!({})).0, 404);
 }
+
+#[test]
+fn a_person_lists_only_the_portfolios_they_lead_or_may_view() {
+    let f = fx();
+    let url = format!("/orgs/{}/portfolios", f.c.w.org);
+    let lead = f.p.ok(f.p.get(&url, &f.c.w.op));
+    assert_eq!(lead["portfolios"][0]["id"], f.pf.as_str());
+    assert_eq!(lead["portfolios"][0]["role"], "lead");
+    let viewer = f.p.ok(f.p.get(&url, &f.c.outsider));
+    assert_eq!(viewer["portfolios"][0]["role"], "viewer");
+    assert_eq!(viewer["portfolios"][0].as_object().unwrap().len(), 3);
+    // Lena was never listed: she sees an empty list, not a refusal that hints the portfolio exists.
+    assert!(f.p.ok(f.p.get(&url, &f.c.lena))["portfolios"].as_array().unwrap().is_empty());
+}

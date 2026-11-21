@@ -153,6 +153,8 @@ pub trait Tx {
     // portfolios: a lead's coordination view over several projects (`service::portfolio`)
     fn insert_portfolio(&mut self, p: &PortfolioRow) -> MiniResult<()>;
     fn portfolio_by_id(&mut self, id: &str) -> MiniResult<Option<PortfolioRow>>;
+    /// Ids of the org's portfolios this user leads or is a listed viewer of, by name.
+    fn portfolio_ids_for_user(&mut self, org_id: &str, user_id: &str) -> MiniResult<Vec<String>>;
     fn insert_portfolio_share(&mut self, s: &PortfolioShare) -> MiniResult<()>;
     fn portfolio_share_by_id(&mut self, id: &str) -> MiniResult<Option<PortfolioShare>>;
     fn portfolio_share_by_item(
