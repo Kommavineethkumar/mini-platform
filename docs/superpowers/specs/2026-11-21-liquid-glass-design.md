@@ -81,7 +81,13 @@ existing window messages in `ipc.rs`. Only the shell origin may send it; apps ne
 ### 2. Shell bridge (`ui/shell`)
 
 - `state/glass.ts`: settings signals persisted under `appearance.glass.*`
-  (`enabled`, `wallpaper`, `style`, `tint`, `tintStrength`, `motion`), plus `supported` from the host.
+  (`enabled`, `wallpaper`, `style`, `tint`, `tintStrength`, `clarity`, `motion`), plus `supported` from the host.
+- `state/glassBridge.ts`: every panel gets a tint floor in the theme's ground colour. `clarity` (0–100,
+  default 50) sets it: at 0 the floor keeps every ink 4.5:1 over the worst wallpaper (`TINT_FLOOR`); at
+  100 Clear glass is almost untinted (`TINT_FLOOR_SHEER`) and Regular glass keeps only its own frost. In
+  between the floor moves in even steps of optical density, −ln(1 − alpha), so each step lets the same
+  share more of the wallpaper through. Regular is credited for its frost (`REGULAR_FROST`), so at the same
+  clarity it draws less tint than Clear. Increase Contrast keeps the full floor (`TINT_FLOOR_CONTRAST`).
 - A collector merges rects from two sources into window coordinates and posts one `glass sync` per
   animation frame, only when something changed:
   - shell-owned elements marked `data-glass` (sidebar, later top bar);

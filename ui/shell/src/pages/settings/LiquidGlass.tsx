@@ -3,8 +3,8 @@
 import { useEffect, useState } from "preact/hooks";
 import { Button, Field, Segmented, Select, Toggle } from "@mini/kit";
 import {
-  glassMotion, glassReflection, glassStyle, glassSupported, glassTint, glassTintStrength, glassWallpaper, lookPref, reduceTransparency, REFLECTION_MAX,
-  REFLECTION_PRESETS, reflectionPreset, setGlassMotion, setGlassReflection, setGlassStyle, setGlassTint, setGlassTintStrength, setGlassWallpaper, setLook,
+  glassClarity, glassMotion, glassReflection, glassStyle, glassSupported, glassTint, glassTintStrength, glassWallpaper, lookPref, reduceTransparency, REFLECTION_MAX,
+  REFLECTION_PRESETS, reflectionPreset, setGlassClarity, setGlassMotion, setGlassReflection, setGlassStyle, setGlassTint, setGlassTintStrength, setGlassWallpaper, setLook,
   type GlassMotion, type GlassStyle, type GlassTint, type Look, type ReflectionPreset,
 } from "../../state/glass";
 import { Setting, SettingGroup } from "./SettingsUi";
@@ -69,6 +69,8 @@ export function LiquidGlassGroup() {
           control={<WallpaperControl />} />
         <Setting id="glass-style" title="Glass" sub="Regular frosts; Clear shows more behind it."
           control={<Segmented<GlassStyle> label="Glass" value={glassStyle.value} onChange={setGlassStyle} items={[{ value: "regular", label: "Regular" }, { value: "clear", label: "Clear" }]} />} />
+        <Setting id="glass-clarity" title="Clarity" sub="How much of what is behind the glass shows through." help="At 0 Mini tints the glass enough to keep every text readable over any picture. Higher shows more of the picture and leaves readability to it. Increase Contrast in macOS keeps the full tint."
+          control={<Slider label="Clarity" value={glassClarity.value} max={100} unit="%" onInput={setGlassClarity} />} />
         <Setting id="glass-tint" title="Tint" sub="Color the glass."
           control={<Select<GlassTint> label="Tint" width={180} value={tint} onChange={setGlassTint} options={[{ value: "none", label: "None" }, { value: "dark", label: "Dark" }, { value: "light", label: "Light" }, { value: "accent", label: "Accent" }]} />} />
         {tint !== "none" && <Setting id="glass-tint-strength" title="Tint strength" sub="How much color the glass takes."

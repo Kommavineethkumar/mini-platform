@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { api } from "../../api/client";
-import { glassSnapshot, glassStyle, reduceTransparency, REFLECTION_PRESETS, setGlassStyle, setGlassSupported, setLook, syncGlassPrefs } from "../../state/glass";
+import { GLASS_DEFAULTS, glassSnapshot, glassStyle, reduceTransparency, REFLECTION_PRESETS, setGlassStyle, setGlassSupported, setLook, syncGlassPrefs } from "../../state/glass";
 import { LiquidGlassGroup, LookSetting } from "./LiquidGlass";
 
 vi.mock("../../api/client", async (orig) => {
@@ -109,6 +109,15 @@ describe("Liquid Glass group", () => {
     await flush();
     expect(root.querySelector(`[data-setting="glass-tint-strength"]`)?.textContent).toContain("80%");
     expect(saved()).toMatchObject({ "appearance.glass.tint": "accent", "appearance.glass.tintStrength": 80 });
+  });
+
+  it("starts the clarity slider at the default and saves how see-through the glass is", async () => {
+    page();
+    expect(root.querySelector(`[data-setting="glass-clarity"]`)?.textContent).toContain(`${GLASS_DEFAULTS.clarity}%`);
+    slide("Clarity", 85);
+    await flush();
+    expect(root.querySelector(`[data-setting="glass-clarity"]`)?.textContent).toContain("85%");
+    expect(saved()).toMatchObject({ "appearance.glass.clarity": 85 });
   });
 
   it("saves a wallpaper path on Enter and clears it back to the desktop", async () => {
