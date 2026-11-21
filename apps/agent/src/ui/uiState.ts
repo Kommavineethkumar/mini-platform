@@ -4,7 +4,7 @@ import type { FollowUp, Queued, SessionState } from "../core/loop";
 import type { BotMailRecord, MailOffReason } from "../core/mail";
 import type { AcceptsFrom, WorkTask } from "../core/work";
 import type { MemoryContext, MemoryItem } from "../core/memory";
-import type { ActionInfo, BudgetQuestion, ContextAttachment, ContextBreakdown, Conversation, ConversationSummary, DeadLetterEntry, InteractionMode, Mode, ModelInfo, PromptTemplate, QueuedMessage, Run, RunSummary, SkillInfo, Thinking } from "../core/types";
+import type { ActionInfo, BudgetQuestion, ContextAttachment, ContextBreakdown, Conversation, ConversationSummary, DeadLetterEntry, InteractionMode, Mode, ModelInfo, PromptTemplate, ProviderGroup, QueuedMessage, Run, RunSummary, SkillInfo, Thinking } from "../core/types";
 import type { EffortLevel } from "@mini/kit";
 import type { TaskGraph } from "../core/task-graph";
 import type { BotRoutine, BotStatus } from "./bot";
@@ -190,7 +190,24 @@ export type InspectorTab = "run" | "plan" | "files" | "timeline" | "context" | "
 /** Bot Studio's tabs. */
 export type BotStudioTab = "overview" | "builder" | "triggers" | "playground" | "runs";
 
+/** The composer's context review (Prompt 35, `controllerContextReview.ts`): what a run of the typed message would read. */
+export interface ContextReviewState {
+  convId?: string;
+  text: string;
+  attachments: ContextAttachment[];
+  preview: import("../core/context-review").ContextPreview;
+  /** Items the person took out. */
+  removed: string[];
+  /** Set when a saved draft was reopened: how each item stands now. Launch waits for a clean one. */
+  recheck?: import("../core/context-preview").DraftRecheck;
+  /** Why the review was opened again (a blocked launch), or why it cannot launch yet. */
+  notice?: string;
+  error?: string;
+}
+
 export interface UiState {
+  /** The open context review, if any (Prompt 35). */
+  contextReview?: ContextReviewState;
   schedules?: import("../core/types").ChatSchedule[];
   ready: boolean;
   convs: ConversationSummary[];
@@ -208,6 +225,8 @@ export interface UiState {
   /** The chat whose name is being edited in the list. */
   renaming?: string;
   models: ModelInfo[];
+  /** The providers the picker groups `models` by, unusable ones included (disabled with their reason). */
+  modelProviders?: ProviderGroup[];
   modelsLoaded: boolean;
   modelsError?: string;
   actions: ActionInfo[];

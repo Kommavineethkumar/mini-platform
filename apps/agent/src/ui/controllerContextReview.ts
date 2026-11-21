@@ -1,0 +1,126 @@
+// The composer's context review (Prompt 35): preview what a run will read, remove items, launch; drafts are saved per
+// chat and re-checked against the current state when the chat is opened again. Nothing here refreshes or substitutes an
+// item: a draft that no longer matches has to be reviewed again before it can launch.
+import { clearContextDraft, loadContextDraft, previewContext, recheckDraft, reviewFrom, saveContextDraft, type ContextDraft } from "../core/context-preview";
+import type { ContextReview } from "../core/context-review";
+import type { AgentPlatform, ContextAttachment, Conversation, Run, RunOptions } from "../core/types";
+import type { ContextReviewState, UiState } from "./uiState";
+
+export interface ContextReviewHost {
+  readonly state: UiState;
+  platform: AgentPlatform;
+  set(patch: Partial<UiState>): void;
+  runOptions(conversationId?: string): RunOptions;
+  /** Send `text` with exactly `attachments` and the review; true once it is on its way. */
+  sendReviewed(text: string, attachments: ContextAttachment[], review: ContextReview): Promise<boolean>;
+}
+
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const openId = (h: ContextReviewHost) => h.state.conv?.id;
+const sameAttachment = (a: ContextAttachment, b: ContextAttachment) => JSON.stringify(a) === JSON.stringify(b);
+
+function toDraft(r: ContextReviewState): ContextDraft {
+  return { text: r.text, attachments: r.attachments, preview: r.preview, removed: r.removed, savedAt: Date.now() };
+}
+
+async function build(h: ContextReviewHost, text: string, attachments: ContextAttachment[], conv: Conversation | undefined, removed: string[]): Promise<ContextReviewState> {
+  const preview = await previewContext(h.platform, { text, attachments, conversation: conv, options: h.runOptions(conv?.id) });
+  const ids = new Set(preview.items.map((x) => x.id));
+  return { convId: conv?.id, text, attachments, preview, removed: removed.filter((id) => ids.has(id)) };
+}
+
+/** Open the review for what is in the composer now. */
+export async function openReview(h: ContextReviewHost, text: string): Promise<void> {
+  const conv = h.state.conv;
+  if (!text.trim()) { h.set({ contextReview: { convId: conv?.id, text, attachments: [], preview: { scope: {}, destination: {}, items: [], denied: [], createdAt: 0 }, removed: [], error: "Type a message first: what the run reads depends on it." } }); return; }
+  try {
+    const r = await build(h, text, [...h.state.attachments], conv, []);
+    if (openId(h) !== conv?.id) return;
+    h.set({ contextReview: r });
+    await saveContextDraft(h.platform, r.convId, toDraft(r));
+  } catch (e) {
+    h.set({ error: `Could not preview the run's context: ${errText(e)}` });
+  }
+}
+
+/** Take an item out of the run, or put it back. */
+export async function toggleItem(h: ContextReviewHost, id: string): Promise<void> {
+  const r = h.state.contextReview;
+  if (!r || !r.preview.items.some((x) => x.id === id)) return;
+  const removed = r.removed.includes(id) ? r.removed.filter((x) => x !== id) : [...r.removed, id];
+  const next = { ...r, removed };
+  h.set({ contextReview: next });
+  await saveContextDraft(h.platform, r.convId, toDraft(next)).catch(() => undefined);
+}
+
+/** Review again against what a run would read now (the person accepts the changes by looking at them). */
+export async function refreshReview(h: ContextReviewHost): Promise<void> {
+  const r = h.state.contextReview;
+  if (!r) return;
+  const conv = h.state.conv?.id === r.convId ? h.state.conv : undefined;
+  try {
+    const next = await build(h, r.text, r.attachments, conv, r.removed);
+    if (openId(h) !== r.convId) return;
+    h.set({ contextReview: next });
+    await saveContextDraft(h.platform, next.convId, toDraft(next));
+  } catch (e) {
+    h.set({ contextReview: { ...r, error: `Could not preview the run's context: ${errText(e)}` } });
+  }
+}
+
+/** Launch the reviewed message. A reopened draft that no longer matches must be reviewed again first. */
+export async function launchReview(h: ContextReviewHost, onProblem: ContextReview["onProblem"] = "block"): Promise<boolean> {
+  const r = h.state.contextReview;
+  if (!r || r.error || !r.text.trim()) return false;
+  if (r.recheck && !r.recheck.clean) { h.set({ contextReview: { ...r, notice: "Something changed since this review was saved. Review again before launching." } }); return false; }
+  const sent = await h.sendReviewed(r.text, r.attachments, reviewFrom(r.preview, r.removed, onProblem));
+  if (!sent) return false;
+  if (h.state.contextReview === r) h.set({ contextReview: undefined, attachments: h.state.attachments.filter((a) => !r.attachments.some((d) => sameAttachment(a, d))) });
+  await clearContextDraft(h.platform, r.convId).catch(() => undefined);
+  return true;
+}
+
+/** Close the review and forget its draft. */
+export async function discardReview(h: ContextReviewHost): Promise<void> {
+  const r = h.state.contextReview;
+  h.set({ contextReview: undefined });
+  if (r) await clearContextDraft(h.platform, r.convId).catch(() => undefined);
+}
+
+/** A chat was opened: its saved draft comes back, re-checked against what a run would read now. */
+export async function restoreReview(h: ContextReviewHost, convId: string | undefined): Promise<void> {
+  if (h.state.contextReview?.convId !== convId) h.set({ contextReview: undefined });
+  const draft = await loadContextDraft(h.platform, convId).catch(() => undefined);
+  if (!draft || openId(h) !== convId) return;
+  const conv = h.state.conv?.id === convId ? h.state.conv : undefined;
+  try {
+    const fresh = await previewContext(h.platform, { text: draft.text, attachments: draft.attachments, conversation: conv, options: h.runOptions(convId) });
+    if (openId(h) !== convId) return;
+    h.set({ contextReview: { convId, text: draft.text, attachments: draft.attachments, preview: draft.preview, removed: draft.removed, recheck: recheckDraft(draft, fresh) } });
+  } catch (e) {
+    h.set({ contextReview: { convId, text: draft.text, attachments: draft.attachments, preview: draft.preview, removed: draft.removed, error: `Could not check the saved review: ${errText(e)}` } });
+  }
+}
+
+/** A run that a review blocked: open a review of the same message and attachments, marked against what changed. */
+export async function reviewRunAgain(h: ContextReviewHost, run: Run): Promise<void> {
+  const conv = h.state.conv;
+  if (!conv || run.conversationId !== conv.id) return;
+  const user = [...conv.items].reverse().find((i) => i.kind === "user" && i.at <= run.startedAt);
+  const text = user?.kind === "user" ? user.text : run.prompt;
+  // The chat keeps only a summary of a message's attachments, so they are not re-attached from it: the composer's chips
+  // are what this review offers, and the person is told when the blocked message had some.
+  const hadAttachments = user?.kind === "user" && !!user.attachments?.length;
+  try {
+    const r = await build(h, text, [...h.state.attachments], conv, []);
+    const problems = run.consumedContext?.blocked?.problems ?? [];
+    if (openId(h) !== conv.id) return;
+    const why = problems.length ? `The last launch was blocked: ${problems.map((p) => `${p.label ?? (p.id === "*" ? "the run" : p.id)} (${p.reason.replace("_", " ")})`).join(", ")}. Check the items below and launch again.` : "";
+    const notice = [why, hadAttachments ? "Its attachments are not kept in full: attach them again before launching if the run needs them." : ""].filter(Boolean).join(" ") || undefined;
+    const next: ContextReviewState = { ...r, notice };
+    h.set({ contextReview: next });
+    await saveContextDraft(h.platform, next.convId, toDraft(next));
+  } catch (e) {
+    h.set({ error: `Could not preview the run's context: ${errText(e)}` });
+  }
+}
