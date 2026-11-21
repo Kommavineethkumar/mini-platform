@@ -26,6 +26,34 @@ pub fn tray_rgba() -> (Vec<u8>, u32, bool) {
     }
 }
 
+/// The tray icon with `mark` drawn in its top-right corner: a dot for something waiting, a larger one when it is
+/// urgent. A template image (macOS) can only carry shape, so its dot is black like the rest and the menu bar tints
+/// it; a coloured icon gets a blue or an orange dot. A clear ring keeps the dot apart from the artwork.
+pub fn tray_rgba_marked(mark: crate::glance::TrayMark) -> (Vec<u8>, u32, bool) {
+    use crate::glance::TrayMark;
+    let (mut rgba, side, template) = tray_rgba();
+    let (radius, colour) = match mark {
+        TrayMark::None => return (rgba, side, template),
+        TrayMark::Waiting => (side as f32 * 0.17, [10, 132, 255, 255]),
+        TrayMark::Urgent => (side as f32 * 0.24, [255, 149, 0, 255]),
+    };
+    let colour = if template { [0, 0, 0, 255] } else { colour };
+    let ring = radius + (side as f32 * 0.06).max(1.0);
+    let (cx, cy) = (side as f32 - radius - 0.5, radius + 0.5);
+    for y in 0..side {
+        for x in 0..side {
+            let d = ((x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - cy).powi(2)).sqrt();
+            let px = &mut rgba[((y * side + x) * 4) as usize..][..4];
+            if d <= radius {
+                px.copy_from_slice(&colour);
+            } else if d <= ring {
+                px[3] = 0;
+            }
+        }
+    }
+    (rgba, side, template)
+}
+
 /// macOS: set the Dock icon of a bare binary. A bundled `Mini.app` is left alone, so its `Info.plist` icon wins.
 #[cfg(target_os = "macos")]
 pub fn set_macos_app_icon() {
@@ -51,6 +79,29 @@ mod tests {
     fn the_window_icon_is_a_complete_rgba_image() {
         assert_eq!(super::WINDOW_RGBA.len() as u32, super::WINDOW_SIDE * super::WINDOW_SIDE * 4);
         assert!(super::window_icon().is_some());
+    }
+
+    #[test]
+    fn the_tray_mark_is_a_dot_in_the_corner_and_urgent_is_larger() {
+        use crate::glance::TrayMark;
+        let (plain, side, template) = super::tray_rgba();
+        assert_eq!(super::tray_rgba_marked(TrayMark::None), (plain.clone(), side, template));
+        let changed = |m| {
+            let (marked, s, t) = super::tray_rgba_marked(m);
+            assert_eq!((marked.len(), s, t), (plain.len(), side, template));
+            // The corner pixel of the dot's box is opaque in the dot's centre, and nothing left of centre changed.
+            let centre = ((side as f32 * 0.2) as u32 * side + side - (side as f32 * 0.2) as u32) as usize * 4;
+            assert_eq!(marked[centre + 3], 255, "{m:?}: the dot is drawn");
+            for y in 0..side {
+                for x in 0..side / 3 {
+                    let i = ((y * side + x) * 4) as usize;
+                    assert_eq!(marked[i..i + 4], plain[i..i + 4], "{m:?}: the left of the icon is untouched");
+                }
+            }
+            marked.chunks(4).zip(plain.chunks(4)).filter(|(a, b)| a != b).count()
+        };
+        let (waiting, urgent) = (changed(TrayMark::Waiting), changed(TrayMark::Urgent));
+        assert!(waiting > 0 && urgent > waiting, "waiting {waiting}, urgent {urgent}");
     }
 
     #[test]

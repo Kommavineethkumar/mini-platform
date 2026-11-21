@@ -1981,9 +1981,9 @@ impl Native {
         true
     }
 
-    /// What the tray shows of the latest glance model.
-    pub fn glance_counts(&self) -> crate::glance::GlanceCounts {
-        self.glance.counts()
+    /// What the tray icon carries for the latest glance model.
+    pub fn glance_mark(&self) -> crate::glance::TrayMark {
+        self.glance.mark()
     }
 
     /// Whether `win` is a window that presents the glance model and may ask the main shell to act on it.

@@ -739,6 +739,7 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                     if !native.accept_glance(model) {
                         tracing::debug!("the shell published a glance model that was refused");
                     }
+                    bgrt.set_mark(native.glance_mark());
                     native.sync_island(target);
                 }
                 ShellIpc::GlanceAct { id, act } if native.is_glance_presenter(&win) => {

@@ -18,6 +18,30 @@ pub struct GlanceCounts {
     pub activities: u32,
 }
 
+/// What the tray icon carries besides the Mini mark.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TrayMark {
+    /// Nothing is waiting, or the person asked not to be disturbed.
+    #[default]
+    None,
+    /// At least one request is waiting.
+    Waiting,
+    /// At least one waiting request is high risk.
+    Urgent,
+}
+
+/// The mark for these counts and audience. Do Not Disturb (`dnd`) shows none; a locked Mini still shows one, because
+/// the mark says only that something waits, never what.
+pub fn tray_mark(counts: GlanceCounts, audience: Option<&str>) -> TrayMark {
+    if audience == Some("dnd") || counts.requests == 0 {
+        TrayMark::None
+    } else if counts.urgent > 0 {
+        TrayMark::Urgent
+    } else {
+        TrayMark::Waiting
+    }
+}
+
 /// The latest accepted model.
 #[derive(Debug, Default)]
 pub struct GlanceCache {
@@ -54,12 +78,44 @@ impl GlanceCache {
         };
         GlanceCounts { requests: read("requests"), urgent: read("urgent"), activities: read("activities") }
     }
+
+    /// The tray mark for the latest model.
+    pub fn mark(&self) -> TrayMark {
+        tray_mark(self.counts(), self.latest.as_ref().and_then(|m| m.get("audience")).and_then(Value::as_str))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn cache(audience: &str, requests: u32, urgent: u32) -> GlanceCache {
+        let mut c = GlanceCache::default();
+        assert!(c.accept(json!({ "v": 1, "audience": audience, "counts": { "requests": requests, "urgent": urgent, "activities": 3 } })));
+        c
+    }
+
+    #[test]
+    fn tray_shows_a_dot_when_something_needs_the_person() {
+        assert_eq!(GlanceCache::default().mark(), TrayMark::None, "before the first model");
+        assert_eq!(cache("open", 0, 0).mark(), TrayMark::None, "activities alone are not a reason");
+        assert_eq!(cache("open", 2, 0).mark(), TrayMark::Waiting);
+        assert_eq!(cache("locked", 1, 0).mark(), TrayMark::Waiting, "a count is not content");
+        assert_eq!(cache("presenting", 1, 0).mark(), TrayMark::Waiting);
+    }
+
+    #[test]
+    fn tray_shows_the_urgent_mark_for_a_high_risk_request() {
+        assert_eq!(cache("open", 2, 1).mark(), TrayMark::Urgent);
+        assert_eq!(cache("open", 0, 1).mark(), TrayMark::None, "an urgent count with nothing waiting is not believed");
+    }
+
+    #[test]
+    fn no_mark_while_do_not_disturb() {
+        assert_eq!(cache("dnd", 3, 2).mark(), TrayMark::None);
+        assert_eq!(tray_mark(GlanceCounts { requests: 1, urgent: 0, activities: 0 }, None), TrayMark::Waiting);
+    }
 
     #[test]
     fn glance_keeps_the_latest_model() {
