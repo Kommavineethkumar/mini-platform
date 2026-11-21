@@ -12,6 +12,7 @@ import { mini, toPortalError } from "../host";
 import { confirmDialog, toast, useWidth } from "../kitx";
 import { useSession, type Session } from "../session";
 import { bare } from "../util";
+import { findReference } from "../partnerShare";
 import "./messages.css";
 import {
   KIND_LABEL, PAGE, addressLabel, byRecent, canWrite, conversationTitle, encodeMentions, filterConversations, lastLine, latestSeq,
@@ -428,6 +429,7 @@ function Row({ m, me, names, kind, failed, highlight, onDm }: { m: ChatMessage; 
       </div>
       {kind === "mail" && m.subject && <div class="msg-subject">{m.subject}</div>}
       <Body text={m.body} names={names} me={me} onDm={onDm} />
+      {!m.pending && <ShareRef text={m.body} />}
     </li>
   );
 }
@@ -446,6 +448,14 @@ function Body({ text, names, me, onDm }: { text: string; names: Names; me: Addre
       })}
     </p>
   );
+}
+
+/** A message carrying a partner share reference (Prompt 40) gets an "Open" action; the origin checks every open. */
+function ShareRef({ text }: { text: string }) {
+  const s = useSession();
+  const ref = findReference(text);
+  if (!ref) return null;
+  return <div><Button icon="eye" onClick={() => s.go("shared", { tab: "partners", ref })}>Open shared artifact (read-only)</Button></div>;
 }
 
 // ---------------------------------------------------------------- composer

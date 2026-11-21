@@ -1,0 +1,186 @@
+// Partner review (Prompt 40, docs/design/partner-review.md, docs/PORTAL_API.md § Partner review): on the origin, the
+// preview of who receives a project snapshot and exactly what leaves, the sharing record and revoke; on the
+// recipient's portal, opening a reference read-only. The origin checks every open; nothing is kept here.
+import type { ComponentChildren } from "preact";
+import { useEffect, useState } from "preact/hooks";
+import { Button, Dialog, Field, KV, Pill, Section, TextArea, Toggle, ago } from "@mini/kit";
+import * as api from "../portal";
+import { Async, EmptyState, ErrorState, Note, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
+import { useSession } from "../session";
+import { fmtBytes, snapshotLabel, type SnapshotView } from "../collab";
+import { fmtTime } from "../util";
+import type { PortalError } from "../host";
+import type { SnapshotMeta } from "../types";
+import { STATE_LABEL, contentView, deliveryLabel, findReference, openErrorText, type OpenedShare, type SharePreview, type ShareRecord } from "../partnerShare";
+
+type BodyView = (p: { view: SnapshotView }) => ComponentChildren;
+
+/** The share-specific code the portal put in the error's detail (`share_revoked`, …), else the error's own code. */
+const shareCode = (e: unknown): string => {
+  const p = e as PortalError | undefined;
+  const d = p?.detail as { code?: unknown } | undefined;
+  return typeof d?.code === "string" ? d.code : String(p?.code ?? "");
+};
+
+// ---------------------------------------------------------------- origin: preview and share
+
+export function ShareWithPartner({ snap, onClose }: { snap: SnapshotMeta; onClose: () => void }) {
+  const s = useSession();
+  const [recipient, setRecipient] = useState("");
+  const [note, setNote] = useState("");
+  const [preview, setPreview] = useState<{ for: string; p: SharePreview } | null>(null);
+  const [busy, wrap] = useBusy();
+  const input = () => ({ snapshotId: snap.id, recipient: recipient.trim(), ...(note.trim() ? { note: note.trim() } : {}) });
+  const key = JSON.stringify(input());
+  const current = preview && preview.for === key ? preview.p : null;
+
+  const look = () => wrap(async () => {
+    try { setPreview({ for: key, p: await api.previewPartnerShare(s.org.id, input()) }); }
+    catch (e) { setPreview(null); toast((e as Error).message, "error"); }
+  });
+  const share = () => wrap(async () => {
+    if (!current?.allowed) return;
+    const ok = await confirmDialog({ title: `Share with ${current.recipient.address}?`, body: current.cannotRecall, confirmLabel: "Share read-only" });
+    if (!ok) return;
+    if (await run({ done: "Shared. The reference is on its way." }, () => api.createPartnerShare(s.org.id, input()))) onClose();
+  });
+
+  return (
+    <Dialog title="Share with a partner" sub={`${snap.title} · read-only, one named person on another portal`} width={600} onClose={onClose}
+      footer={<>
+        <Button onClick={onClose}>Cancel</Button>
+        <span style={{ flex: 1 }} />
+        <Button disabled={busy || !recipient.trim()} onClick={look}>Preview</Button>
+        <Button kind="primary" disabled={busy || !current?.allowed} onClick={share}>Share</Button>
+      </>}>
+      <Field label="Partner" value={recipient} onInput={setRecipient} mono placeholder="user:usr_…@partner.example.com"
+        hint="Their address on their own portal. Only this person can open it, and only read-only." />
+      <TextArea label="Note" value={note} onInput={setNote} rows={2} maxLength={1000} placeholder="Optional, for example which section to look at" />
+      {!current ? <Note icon="eye">Preview first: you see the recipient and exactly what leaves before anything is sent.</Note> : <PreviewBody p={current} />}
+    </Dialog>
+  );
+}
+
+function PreviewBody({ p }: { p: SharePreview }) {
+  const each = p.leavesOnEachOpen;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }} aria-label="What will leave">
+      <KV keyWidth={120} rows={[
+        ["Recipient", <span class="mono">{p.recipient.address}</span>],
+        ["Their portal", <span class="mono">{p.recipient.portal}</span>],
+      ]} />
+      {p.blockers.length > 0 && (
+        <div role="alert" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          {p.blockers.map((b) => <Note key={b.code} icon="lock">{b.message}</Note>)}
+        </div>
+      )}
+      <Section title="Leaves now" sub="One direct message, through the usual mail path.">
+        <pre class="mono" style={{ whiteSpace: "pre-wrap", margin: 0, fontSize: 12, padding: 10, borderRadius: 8, background: "var(--wash)" }}>{p.leavesNow.body}</pre>
+      </Section>
+      <Section title="Leaves on each open" sub="Sent only when they open it, and only while it is not revoked.">
+        <KV keyWidth={120} rows={[
+          ["Title", each.title],
+          ["Kind", snapshotLabel(each.kind)],
+          ["Size", <span class="num">{fmtBytes(each.bytes)}</span>],
+          ["Shared by", each.sharedBy ?? "Someone"],
+        ]} />
+      </Section>
+      <Section title="Stays here">
+        <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12.5 }}>{p.staysHome.map((x) => <li key={x}>{x}</li>)}</ul>
+      </Section>
+      <Note icon="warn"><b>What cannot be recalled.</b> {p.cannotRecall}</Note>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- origin: the sharing record
+
+export function PartnerShares() {
+  const s = useSession();
+  const res = useResource(() => api.partnerShares(s.org.id), [s.org.id]);
+  const [busy, wrap] = useBusy();
+  if (res.data === null) return <Note icon="info">This portal version does not run partner review yet. Ask your operator to update it.</Note>;
+
+  const pilot = (enabled: boolean) => wrap(() => run({ done: enabled ? "Partner review is on" : "Partner review is off; every share stops opening" }, () => api.setPartnerPilot(s.org.id, enabled), res.reload));
+  const revoke = (r: ShareRecord, recall: string) => wrap(async () => {
+    const ok = await confirmDialog({ title: `Stop ${r.recipient} opening “${r.title}”?`, body: recall, confirmLabel: "Revoke", danger: true });
+    if (ok) await run({ done: "Revoked. The next open is refused." }, () => api.revokePartnerShare(s.org.id, r.id), res.reload);
+  });
+
+  return (
+    <Async res={res}>
+      {(d) => d && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          <Section title="Partner review" sub="Share one read-only project snapshot with one named person on another portal. The organisation's federation policy still applies."
+            right={<Toggle label="Partner review for this organisation" on={d.pilot.enabled} disabled={busy || !d.pilot.canEdit} onChange={pilot} />}>
+            {!d.pilot.canEdit && <Note icon="lock">Only owners and admins can turn partner review on or off.</Note>}
+            {d.pilot.updatedAt && <div class="muted" style={{ fontSize: 12 }}>{d.pilot.enabled ? "Turned on" : "Turned off"} {ago(d.pilot.updatedAt)}</div>}
+          </Section>
+          <Section title="Sharing record" sub="Everything this organisation shared with partners that you can see, with every open counted.">
+            {d.shares.length === 0
+              ? <EmptyState icon="link" title="Nothing shared with partners" sub="Open a project snapshot under Shared snapshots and choose Share with a partner." />
+              : <ul class="portal-list" aria-label="Partner shares">{d.shares.map((r) => <RecordRow key={r.id} r={r} busy={busy} onRevoke={() => revoke(r, d.cannotRecall)} />)}</ul>}
+          </Section>
+          <Note icon="warn"><b>What cannot be recalled.</b> {d.cannotRecall}</Note>
+        </div>
+      )}
+    </Async>
+  );
+}
+
+function RecordRow({ r, busy, onRevoke }: { r: ShareRecord; busy: boolean; onRevoke: () => void }) {
+  const st = STATE_LABEL[r.state];
+  const dl = deliveryLabel(r.delivery);
+  return (
+    <li class="portal-row" style={{ display: "flex", gap: 12, alignItems: "center", padding: "10px 0" }}>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ fontWeight: 600 }}>{r.title}</div>
+        <div class="muted" style={{ fontSize: 12 }}>
+          To <span class="mono">{r.recipient}</span> · by {r.createdBy.name ?? "Someone"} · {fmtTime(r.createdAt)}
+          {" · "}{r.openCount === 1 ? "opened once" : `opened ${r.openCount} times`}{r.lastOpenedAt ? `, last ${ago(r.lastOpenedAt)}` : ""}
+          {r.revokedAt ? ` · revoked ${fmtTime(r.revokedAt)}` : ""}
+        </div>
+        {r.delivery.error && r.delivery.state !== "delivered" && <div class="muted" style={{ fontSize: 12 }}>{r.delivery.error}</div>}
+      </div>
+      <Pill kind={dl.kind}>{dl.label}</Pill>
+      <Pill kind={st.kind}>{st.label}</Pill>
+      {r.state !== "revoked" && <Button kind="danger" disabled={busy} onClick={onRevoke}>Revoke</Button>}
+    </li>
+  );
+}
+
+// ---------------------------------------------------------------- recipient: open a reference
+
+export function OpenPartnerShare({ initial, Body }: { initial?: string; Body: BodyView }) {
+  const [ref, setRef] = useState(initial ?? "");
+  const [opened, setOpened] = useState<OpenedShare | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, wrap] = useBusy();
+  const open = (raw: string) => wrap(async () => {
+    const reference = findReference(raw) ?? raw.trim();
+    setError(null);
+    try { setOpened(await api.openPartnerShare(reference)); }
+    catch (e) { setOpened(null); setError(openErrorText(shareCode(e), (e as Error).message)); }
+  });
+  // A reference that arrived through the nav (the "Open" link in a message) opens straight away.
+  useEffect(() => { if (initial) { setRef(initial); void open(initial); } }, [initial]);
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      <Section title="Open a partner share" sub="Paste the reference from the message. The sender's portal checks it each time you open it.">
+        <div style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
+          <div style={{ flex: 1 }}><Field ariaLabel="Share reference" value={ref} onInput={setRef} mono placeholder="mini-share:portal.example.com/psh_…" /></div>
+          <Button kind="primary" disabled={busy || !ref.trim()} onClick={() => open(ref)}>{opened ? "Open again" : "Open"}</Button>
+        </div>
+      </Section>
+      {error && <ErrorState error={error} />}
+      {opened && (
+        <Section title={opened.title} sub={`${snapshotLabel(opened.kind)} · from ${opened.origin}${opened.sharedBy ? ` · shared by ${opened.sharedBy}` : ""}${opened.sharedAt ? ` · ${fmtTime(opened.sharedAt)}` : ""}`}>
+          <Note icon="eye">Read-only and shared with you alone. Nothing is kept on this portal: each open asks the sender's portal again, and it stops working if they revoke it.</Note>
+          <Body view={contentView(opened.content)} />
+          <Note icon="warn">{opened.cannotRecall}</Note>
+        </Section>
+      )}
+    </div>
+  );
+}
