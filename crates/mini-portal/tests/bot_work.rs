@@ -668,7 +668,8 @@ fn whose_work_a_task_is_follows_who_wrote_its_title_and_notes() {
     let v = view(&id);
     assert_eq!(v["trust"], "other", "priya's words are in it, whoever changed it last: {v}");
     assert_eq!(writers(&id), both);
-    // the bot's own run and its move to review change nothing
+    // the bot's own run and its move to review change nothing (the task it depends on done first: a blocked task is not claimed)
+    p.ok(p.post(&format!("/tasks/{other}/move"), &c.rahul, json!({"column": "done"})));
     p.ok(work(&p, &c.rahul, &id, "queued", "claimed", "h"));
     p.ok(p.patch(&format!("/tasks/{id}"), &c.rahul, json!({"column": "done"})));
     assert_eq!(view(&id)["trust"], "other");
@@ -923,4 +924,60 @@ fn a_bots_result_goes_to_a_teammates_review_and_the_decision_comes_back() {
         ],
         "{audit:#?}"
     );
+}
+
+/// One task waits on another (Prompt 15): the portal refuses to start blocked work on every path (a host's claim, a
+/// move out of the first column, an agent's `force`), every reader sees the same blockers, a retry changes nothing, only
+/// someone who may write tasks links them, and only on one board. The blocker done, the task shows unblocked and nothing
+/// starts it: the next claim does.
+#[test]
+fn a_blocked_task_does_not_start_until_its_blocker_is_done_and_then_waits_for_a_start() {
+    let p = start();
+    let t = team(&p);
+    let c = &t.c;
+    let blocker = p.ok(p.post(&t.tasks, &c.priya, json!({"title": "Get the keys"})))["task"]["id"].as_str().unwrap().to_string();
+    let id = p.ok(p.post(&t.tasks, &c.priya, json!({"title": "Open the office", "assignee": t.triage})))["task"]["id"].as_str().unwrap().to_string();
+    let deps = format!("/tasks/{id}/dependencies");
+    // no permission to change the relationship: an org member outside the workspace, and a guest
+    for who in [&c.outsider, &c.lena] {
+        let (code, body) = p.post(&deps, who, json!({"dependsOnTaskId": blocker}));
+        assert!(code == 403 || code == 404, "{code} {body}");
+    }
+    // linked once; the same link again (a retry) is the same answer, not a second blocker
+    let first = p.ok(p.post(&deps, &c.priya, json!({"dependsOnTaskId": blocker})));
+    let again = p.ok(p.post(&deps, &c.priya, json!({"dependsOnTaskId": blocker})));
+    assert_eq!((first["task"]["blocked"].clone(), again["task"]["blockedBy"].as_array().unwrap().len()), (json!(true), 1));
+    // not across boards in this first slice: a project's task cannot block a workspace's own task
+    let elsewhere = p.ok(p.post(&format!("/projects/{}/tasks", c.w.project), &c.priya, json!({"title": "Project step"})))["task"]["id"].as_str().unwrap().to_string();
+    let cross = p.post(&deps, &c.priya, json!({"dependsOnTaskId": elsewhere}));
+    assert_eq!((cross.0, cross.1["error"]["detail"]["reason"].as_str()), (400, Some("dependency_cross_board")), "{}", cross.1);
+    // two clients see the same result
+    let view = |who: &str| {
+        let t = p.ok(p.get(&format!("/tasks/{id}"), who))["task"].clone();
+        (t["blocked"].clone(), t["blockedBy"].clone())
+    };
+    assert_eq!(view(&c.priya), view(&c.rahul));
+    assert_eq!(view(&c.rahul).1, json!([{"id": blocker, "title": "Get the keys", "done": false}]));
+    // the owner's host cannot claim it, and trying again is refused the same way; the work stays queued
+    for _ in 0..2 {
+        let (code, body) = work(&p, &c.rahul, &id, "queued", "claimed", "host-a");
+        assert_eq!((code, body["error"]["detail"]["reason"].as_str()), (409, Some("blocked_by_dependencies")), "{body}");
+        assert_eq!(body["error"]["detail"]["blockers"][0]["id"], blocker);
+    }
+    assert_eq!(state(&p.ok(p.get(&format!("/tasks/{id}/work"), &c.rahul))), "queued");
+    // an agent writing for a person cannot use the person's override; an old client that sends no `force` is refused too
+    let mv = |body: Value| p.post(&format!("/tasks/{id}/move"), &c.rahul, body);
+    assert_eq!(mv(json!({"column": "doing", "force": true, "via": "Triage"})).0, 409);
+    assert_eq!(mv(json!({"column": "doing"})).0, 409);
+    // an old client's edit that knows nothing of dependencies leaves them in place
+    p.ok(p.patch(&format!("/tasks/{id}"), &c.rahul, json!({"title": "Open the office early"})));
+    assert_eq!(view(&c.rahul).0, json!(true));
+    // the blocker done: unblocked for everyone, and nothing started it
+    p.ok(p.post(&format!("/tasks/{blocker}/move"), &c.priya, json!({"column": "done"})));
+    assert_eq!(view(&c.priya), (json!(false), json!([{"id": blocker, "title": "Get the keys", "done": true}])));
+    assert_eq!(view(&c.priya), view(&c.rahul));
+    let after = p.ok(p.get(&format!("/tasks/{id}"), &c.rahul))["task"].clone();
+    assert_eq!((after["column"].as_str(), state(&p.ok(p.get(&format!("/tasks/{id}/work"), &c.rahul))).as_str()), (Some("todo"), "queued"));
+    // the next claim takes it
+    p.ok(work(&p, &c.rahul, &id, "queued", "claimed", "host-a"));
 }

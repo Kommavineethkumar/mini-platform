@@ -1247,7 +1247,8 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, mut p: TaskPatch) -> 
             .columns
             .first()
             .is_some_and(|first| first.id != target_column)
-        && !p.force
+        // `force` is a person's override: an agent or app writing for them cannot start blocked work
+        && !(p.force && via.is_none())
     {
         let (_, blocked, blockers) = dependency_details(tx, user, &t)?;
         if blocked {
@@ -1377,6 +1378,11 @@ pub fn add_dependency(
         return Err(MiniError::invalid(
             "Both tasks must belong to the same organization.",
         ));
+    }
+    // First slice: a dependency stays on one board (one project, or one workspace's own tasks); no cross-project graph.
+    if blocker.board_id != task.board_id {
+        return Err(MiniError::invalid("Both tasks must be on the same board.")
+            .with_detail(json!({"reason": "dependency_cross_board"})));
     }
     if tx
         .task_dependencies(&task.id)?

@@ -253,6 +253,23 @@ describe("running a task", () => {
     expect(busy.runs).toHaveLength(1);
   });
 
+  it("gives a blocked task back to the queue naming what it waits on, and the owner's Start is refused the same way", async () => {
+    const blockedBy = [{ id: "t0", title: "Get the keys", done: false }, { id: "t9", title: "Old step", done: true }];
+    const x = host(wt({ blocked: true, blockedBy }));
+    expect(await runTask(x.h, "t1", "h1")).toEqual({ outcome: "skipped", reason: 'It is blocked until “Get the keys” is done.' });
+    expect(x.log).toEqual(["claimed>queued"]);
+    expect(x.runs).toHaveLength(0);
+    expect(x.task.work!.state).toBe("queued");
+    // the portal refuses the start itself (409 blocked_by_dependencies); nothing runs and nothing is retried
+    const y = host(wt({ work: { state: "waiting_owner", wait: "start", host: "h1", claimedAt: 1, error: null } as WorkTask["work"] }));
+    y.portal.move = async () => { throw Object.assign(new Error("blocked"), { code: "conflict", detail: { reason: "blocked_by_dependencies", blockers: [{ id: "t0", title: "Get the keys" }] } }); };
+    expect(await startWaiting(y.h, "t1", "h1")).toEqual({ outcome: "skipped", reason: 'It is blocked until “Get the keys” is done.' });
+    expect(y.runs).toHaveLength(0);
+    // the blocker done: the task is no longer blocked, and the next pull runs it (nothing started it in between)
+    const z = host(wt({ blocked: false, blockedBy: [{ id: "t0", title: "Get the keys", done: true }] }));
+    expect(await runTask(z.h, "t1", "h1")).toMatchObject({ outcome: "done" });
+  });
+
   it("posts a held report with the move to done, and keeps it waiting when posting fails", async () => {
     const x = host(wt({ assignedBy: a("user:usr_c"), trust: "trusted" }));
     await runTask(x.h, "t1", "h1");

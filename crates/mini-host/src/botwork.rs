@@ -329,6 +329,10 @@ async fn pull_tasks(state: &S, acct: &AccountRow, org: &str) -> MiniResult<()> {
             Some(s @ ("claimed" | "running")) if work["claimedAt"].as_i64().is_some_and(|at| at < now - RECLAIM_AFTER_MS) => s,
             _ => continue,
         };
+        // blocked by an unfinished task it depends on: the portal would refuse the claim (an older portal never sends it)
+        if from == "queued" && t["blocked"].as_bool() == Some(true) {
+            continue;
+        }
         // deferred at the portal (its bot is over its runs per hour), or given back by this host lately: not yet
         if let Some(until) = work["deferredUntil"].as_i64().filter(|&u| from == "queued" && u > now) {
             later(until);

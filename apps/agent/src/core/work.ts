@@ -423,6 +423,10 @@ export interface WorkTask {
   column: string;
   columns?: { id: string; name: string }[];
   depth: number;
+  /** A task it depends on is not done: the portal will not start it (absent from an older portal: not known, so not blocked). */
+  blocked?: boolean;
+  /** The tasks it depends on that the owner may read, and whether each is done. */
+  blockedBy?: { id: string; title: string; done: boolean }[];
   /** `error`: the portal's fixed message for `errorCode` (failed) or `wait` (waiting for the owner). */
   /**
    * `held` (the owner's view only): which report waits for their yes, by the run that wrote it and a hash of its text, and the
