@@ -13,6 +13,7 @@ import { ChangesPane } from "./ChangesPane";
 import { DiffView } from "./DiffView";
 import { TimelinePane } from "./TimelinePane";
 import { PlanCard } from "./PlanReviewCards";
+import { ConsumedContextView } from "./ContextReviewPanel";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const RUN_STATUS: Record<string, [string, "agent" | "ok" | "neutral" | "danger"]> = { running: ["Working", "agent"], waiting: ["Waiting for you", "agent"], done: ["Done", "ok"], stopped: ["Stopped", "neutral"], error: ["Failed", "danger"] };
@@ -70,6 +71,12 @@ function RunTab({ c, s, run, conv }: { c: Controller; s: UiState; run?: Run; con
         <Button size="sm" icon="popout" onClick={() => openRun(c, run.id)}>Open trace</Button>
         {s.session.running && s.session.runId === run.id && <Button size="sm" icon="stop" onClick={() => c.stop()}>Stop run</Button>}
       </div>
+      {run.consumedContext && (
+        <div>
+          {head("What this run received")}
+          <ConsumedContextView c={c} run={run} consumed={run.consumedContext} />
+        </div>
+      )}
       <div>
         {head("Checkpoints")}
         {cps.length === 0 ? empty("None yet. A checkpoint is kept when a run changes files.") : (
