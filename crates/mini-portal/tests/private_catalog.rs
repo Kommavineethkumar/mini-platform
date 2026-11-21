@@ -120,6 +120,13 @@ fn a_signed_bundle_fills_a_private_catalog_and_every_failure_leaves_it_alone() {
     assert_eq!(origin.source, "acme export");
     assert_eq!(origin.signer, hex::encode(Sha256::digest(key.verifying_key().as_bytes())));
 
+    // What the Catalog screen reads: everyone sees the origin, only the operator sees the last import.
+    let seen = p.ok(p.get("/catalog/bundle", &member));
+    assert_eq!(seen["origins"]["com.acme.notes@1.0.0"]["source"], "acme export");
+    assert!(seen["lastImport"].is_null(), "a member does not see the operator's import result");
+    let ops = p.ok(p.get("/catalog/bundle", &op));
+    assert_eq!(ops["lastImport"]["outcome"], "valid");
+
     // Superseded: the same bundle again, and an older one, are refused; the catalog is unchanged.
     assert_eq!(go(&fine, &key, "0.4.0", NOW).outcome, Outcome::Superseded);
     let older = write_bundle(&key, 4, NOW + 30 * DAY, "0.2.0", &[("com.acme.other", "1.0.0")], false, false);
@@ -130,5 +137,4 @@ fn a_signed_bundle_fills_a_private_catalog_and_every_failure_leaves_it_alone() {
     let newer = write_bundle(&key, 6, NOW + 30 * DAY, "0.2.0", &[("com.acme.notes", "1.0.0"), ("com.acme.board", "2.0.0")], false, false);
     assert_eq!(go(&newer, &key, "0.4.0", NOW).outcome, Outcome::Valid);
     assert_eq!(catalog_ids(&p, &member), vec!["com.acme.board".to_string(), "com.acme.notes".to_string()]);
-    let _ = op;
 }

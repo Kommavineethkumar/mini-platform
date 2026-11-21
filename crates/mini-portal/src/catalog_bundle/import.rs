@@ -99,6 +99,20 @@ pub fn origin_of(tx: &mut dyn crate::store::Tx, app_id: &str, version: &str) -> 
     }
 }
 
+/// What the Catalog screen shows: where each imported version came from (everyone signed in may see this, it is the
+/// answer to "where did this app come from"), and the last import attempt with its reason (operator only).
+pub fn status(tx: &mut dyn crate::store::Tx, user: &User) -> MiniResult<serde_json::Value> {
+    let state = load_state(tx)?;
+    let mut origins = serde_json::Map::new();
+    for (app_id, version) in state.known.keys() {
+        if let Some(o) = origin_of(tx, app_id, version)? {
+            origins.insert(format!("{app_id}@{version}"), serde_json::to_value(o).map_err(json_err)?);
+        }
+    }
+    let last = if user.is_operator { last_result(tx)? } else { None };
+    Ok(serde_json::json!({"origins": origins, "lastImport": last, "highestBundleVersion": state.highest_imported}))
+}
+
 struct Loaded {
     manifest: Vec<u8>,
     signature: Vec<u8>,
