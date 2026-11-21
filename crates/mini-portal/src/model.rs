@@ -214,6 +214,59 @@ pub struct ProjectUpdate {
     pub created_at: i64,
 }
 
+str_enum!(
+    /// Where a decision version stands. A version is written `suggested` and changes at most once, to `approved` or
+    /// `declined`; nothing else about it is ever edited (see `service::decisions`).
+    DecisionStatus { Suggested => "suggested", Approved => "approved", Declined => "declined" }
+);
+str_enum!(
+    /// What a decision version links to: shared evidence (`decision_versions.evidence_json`) or reviewed work
+    /// (`decision_refs.ref_kind`).
+    DecisionLinkKind { Task => "task", Snapshot => "snapshot" }
+);
+
+/// One piece of evidence a decision version cites. Kept as written; whether a reader may still open it is decided on read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DecisionEvidence {
+    pub kind: DecisionLinkKind,
+    pub id: String,
+}
+
+/// One append-only version of a decision record. The decision itself is an ordinary task labelled "Decision"; its versions
+/// carry the owner, outcome and rationale. The current decision is the highest `approved` version.
+#[derive(Debug, Clone)]
+pub struct DecisionVersion {
+    pub task_id: String,
+    /// 1, 2, 3… per task, in the order versions were written.
+    pub version: i64,
+    /// The approved version this one was written against (None when there was none yet).
+    pub base_version: Option<i64>,
+    pub status: DecisionStatus,
+    pub owner_id: String,
+    pub outcome: String,
+    pub rationale: String,
+    pub evidence: Vec<DecisionEvidence>,
+    /// `YYYY-MM-DD`, as the writer gave it.
+    pub review_date: Option<String>,
+    pub created_by: String,
+    pub created_at: i64,
+    /// Who approved or declined it, and when.
+    pub decided_by: Option<String>,
+    pub decided_at: Option<i64>,
+}
+
+/// A piece of work (a task or a shared artifact) reviewed under a given decision version. Append-only: a second review
+/// under a later version adds a row; the latest row is the version that applied the last time the work was reviewed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DecisionRef {
+    pub decision_task_id: String,
+    pub ref_kind: DecisionLinkKind,
+    pub ref_id: String,
+    pub version: i64,
+    pub created_by: String,
+    pub created_at: i64,
+}
+
 /// Which membership table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MemberScope {
