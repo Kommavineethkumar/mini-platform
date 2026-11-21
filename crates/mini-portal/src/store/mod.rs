@@ -57,6 +57,13 @@ pub trait Tx: escalation::EscalationTx {
     /// A setting of the portal itself (`portal_settings`), such as the operator's default for bot sharing.
     fn portal_setting(&mut self, key: &str) -> MiniResult<Option<String>>;
     fn put_portal_setting(&mut self, key: &str, value: &str) -> MiniResult<()>;
+    /// Staged rollouts of an org, newest first (`rollouts`; docs/design/staged-rollout.md).
+    fn rollouts_in_org(&mut self, org_id: &str) -> MiniResult<Vec<Rollout>>;
+    fn rollout_by_id(&mut self, id: &str) -> MiniResult<Option<Rollout>>;
+    /// Every org's rollouts of one subject id (any kind), newest first.
+    fn rollouts_of_subject(&mut self, subject_id: &str) -> MiniResult<Vec<Rollout>>;
+    /// Inserts or replaces the whole rollout record.
+    fn put_rollout(&mut self, r: &Rollout) -> MiniResult<()>;
     fn all_orgs(&mut self) -> MiniResult<Vec<Org>>;
     fn orgs_for_user(&mut self, user_id: &str) -> MiniResult<Vec<(Org, OrgMember)>>;
     fn upsert_org_member(&mut self, m: &OrgMember) -> MiniResult<()>;
