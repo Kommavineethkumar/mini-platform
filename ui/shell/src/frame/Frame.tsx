@@ -31,7 +31,9 @@ import { recipeLaunchId } from "../state/savedLayouts";
 import { AppFrame } from "./AppFrame";
 import { BuilderDialog } from "./BuilderDialog"; // AK10: the stand-in while dev.mini.builder is not installed
 import { CorePage } from "./CorePage";
+import { MenubarCustomize } from "./MenubarCustomize";
 import { Palette } from "./Palette";
+import { menubarCustomizeOpen } from "../state/glanceBoot";
 import { Launcher } from "./Launcher";
 import { launcherOpen, toggleLauncher } from "../state/launcher";
 import { Panes, isInteracting } from "./Panes";
@@ -228,6 +230,7 @@ export function Overlays() {
     <>
       <OcclusionLayer />
       {paletteOpen.value && <Palette />}
+      {menubarCustomizeOpen.value && <MenubarCustomize onClose={() => { menubarCustomizeOpen.value = false; }} />}
       {launcherOpen.value && <Launcher />}
       {shortcutsOpen.value && <ShortcutsSheet />}
       {reviewRequestId.value && <RequestReview id={reviewRequestId.value} />}

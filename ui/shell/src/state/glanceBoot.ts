@@ -6,36 +6,52 @@ import { api } from "../api/client";
 import { routeEnv } from "../frame/voice/routeEnv";
 import { audienceContext, lockedNow, presenting } from "./audience";
 import { glancePopoverOpen, postGlance, postGlanceResult, setGlanceDispatchHandler, setGlanceResendHandler } from "./desktopBridge";
-import { buildGlance, type GlanceAction, type GlanceAudience, type GlanceTarget, type GlanceWidget } from "./glanceModel";
+import { buildGlance, type GlanceAudience, type GlanceTarget } from "./glanceModel";
 import { createGlancePublisher, performGlanceAct, type GlanceEnv } from "./glanceWire";
 import { activityNow, activityState, buildPresented, routeAct } from "./islandActivities";
 import { wireIsland } from "./islandWire";
+import { menubarPrefs, placedInMenubar, wireMenubarPrefs } from "./menubarPrefs";
 import { dnd } from "./proactive";
 import { statusView, wireStatus } from "./status";
 import { appById, islandEntries, pendingRequests } from "./store";
 import { pressTopbarAction } from "./topbarActions";
+import { audienceFilter } from "./widgetAudience";
+import { unwatchWidgets, watchWidgets, widgetStates, wireWidgets } from "./widgets";
+import { instanceKey, topbarChip } from "./widgetsModel";
 
-/** What the person placed in the menu bar: widgets and pinned actions. Filled by menubarPrefs.ts; empty until then. */
-export const glancePlaced = signal<{ widgets: GlanceWidget[]; actions: GlanceAction[] }>({ widgets: [], actions: [] });
-/** Apps whose activities or status items the person hid from the menu bar. */
-export const glanceHidden = signal<{ activities: ReadonlySet<string>; status: ReadonlySet<string> }>({ activities: new Set(), status: new Set() });
 /** Set when the popover's "Customize…" was pressed; the main window opens the dialog and clears it. */
 export const menubarCustomizeOpen = signal(false);
 
+const WIDGET_HOLDER = "menubar";
 const nameOf = (appId: string) => appById.value.get(appId)?.manifest.name ?? appId;
+const manifestOf = (appId: string) => appById.value.get(appId)?.manifest;
+
+/** The placed widgets and pinned actions installed apps still offer (menubarPrefs.ts). */
+const placed = computed(() => placedInMenubar(menubarPrefs.value, manifestOf));
+
+/**
+ * A placed widget as one line: its title and the text of its `glance`, after the shared redaction function for the top bar surface
+ * (never above a glance, whoever is looking). A widget that has not answered yet, or is off, shows its title alone.
+ */
+export const glanceWidgets = computed(() => placed.value.widgets.map((w) => {
+  const st = widgetStates.value[instanceKey(w.appId, w.widget)];
+  const def = manifestOf(w.appId)?.widgets?.find((x) => x.id === w.widget);
+  const chip = st && st.status !== "off" && st.data ? topbarChip(audienceFilter(st.data, def?.privacy, "topbar"), w.title) : null;
+  return { ...w, text: chip?.text ?? "" };
+}));
 
 export const glanceAudience = computed<GlanceAudience>(() => (lockedNow.value ? "locked" : presenting.value ? "presenting" : dnd.value ? "dnd" : "open"));
 
 export const glanceNow = computed(() => {
-  const hidden = glanceHidden.value;
+  const prefs = menubarPrefs.value;
   // A pending request is already listed under "Needs you"; the old-style island entry for it would say the same thing twice.
   const activities = buildPresented(activityState.value, islandEntries.value, nameOf, activityNow.value, audienceContext.value)
-    .filter((a) => !a.legacy?.requestId && a.legacy?.state !== "needs" && !hidden.activities.has(a.appId));
-  const status = statusView.value.shown.filter((s) => !hidden.status.has(s.appId))
+    .filter((a) => !a.legacy?.requestId && a.legacy?.state !== "needs" && !prefs.hideActivities.includes(a.appId));
+  const status = statusView.value.shown.filter((s) => !prefs.hideStatus.includes(s.appId))
     .map((s) => ({ appId: s.appId, icon: s.icon, text: s.text, tint: s.tint, progress: s.progress }));
   return buildGlance({
     audience: glanceAudience.value, requests: pendingRequests.value, activities, status,
-    widgets: glancePlaced.value.widgets, actions: glancePlaced.value.actions, nameOf,
+    widgets: glanceWidgets.value, actions: placed.value.actions, nameOf,
   });
 });
 
@@ -65,6 +81,14 @@ export function wireGlance(): void {
   wired = true;
   wireStatus();
   wireIsland();
+  wireWidgets();
+  wireMenubarPrefs();
+  // Placed widgets refresh only while the popover is on screen and Mini is unlocked, like a hidden or locked top bar.
+  effect(() => {
+    const list = glancePopoverOpen.value && !lockedNow.value ? placed.value.widgets : [];
+    if (list.length) void watchWidgets(WIDGET_HOLDER, list.map((w) => ({ app: w.appId, widget: w.widget })));
+    else void unwatchWidgets(WIDGET_HOLDER);
+  });
   const publisher = createGlancePublisher(postGlance);
   effect(() => { publisher.offer(glanceNow.value); });
   setGlanceResendHandler(() => publisher.resend());
