@@ -559,6 +559,21 @@ CREATE INDEX IF NOT EXISTS rollouts_org ON rollouts(org_id, created_at);
     Migration { name: "rollouts_subject", hooks: &[], sql: "CREATE INDEX IF NOT EXISTS rollouts_subject ON rollouts(subject_id, created_at);" },
     // A request for a high-risk task's approval reaches the people who can decide it, once per task (notifications_shape).
     Migration { name: "review_request_notifications", hooks: &[notifications_shape], sql: "SELECT 1;" },
+    // Why someone no longer sees a project or workspace they were removed from (`access_notices`): their next request there,
+    // and their own `/me/access-notices`, explain it instead of a bare 404 (service::project_access).
+    Migration { name: "access_notices", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS access_notices(
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, scope_kind TEXT NOT NULL, scope_id TEXT NOT NULL,
+  scope_name TEXT NOT NULL, removed_by TEXT NULL, via TEXT NOT NULL, at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS access_notices_user ON access_notices(user_id, at DESC);
+"# },
+    // Notices name their project or workspace without a foreign key (the scope is one of two tables). Deleting a project
+    // or workspace now drops its notices (`delete_project` / `delete_workspace`); this clears the ones left by earlier deletes.
+    Migration { name: "access_notices_orphans", hooks: &[], sql: r#"
+DELETE FROM access_notices WHERE (scope_kind = 'project' AND scope_id NOT IN (SELECT id FROM projects))
+  OR (scope_kind = 'workspace' AND scope_id NOT IN (SELECT id FROM workspaces));
+"# },
 ];
 
 /// One step of the schema, known by a name that never changes. A database records the names it applied
@@ -1500,6 +1515,9 @@ fn webhook_event_name(action: &str) -> &str {
 fn access_review_row(r: &Row) -> rusqlite::Result<AccessReviewRow> {
     Ok(AccessReviewRow{id:r.get(0)?,org_id:r.get(1)?,scope_kind:r.get(2)?,scope_id:r.get(3)?,title:r.get(4)?,status:r.get(5)?,due_at:r.get(6)?,created_by:r.get(7)?,created_at:r.get(8)?,closed_at:r.get(9)?})
 }
+fn access_notice_row(r: &Row) -> rusqlite::Result<AccessNotice> {
+    Ok(AccessNotice{id:r.get(0)?,user_id:r.get(1)?,org_id:r.get(2)?,scope_kind:r.get(3)?,scope_id:r.get(4)?,scope_name:r.get(5)?,removed_by:r.get(6)?,via:r.get(7)?,at:r.get(8)?})
+}
 fn access_review_item_row(r: &Row) -> rusqlite::Result<AccessReviewItemRow> {
     Ok(AccessReviewItemRow{review_id:r.get(0)?,user_id:r.get(1)?,role_snapshot:r.get(2)?,decision:r.get(3)?,reviewer_id:r.get(4)?,note:r.get(5)?,decided_at:r.get(6)?})
 }
@@ -2040,6 +2058,11 @@ impl Tx for SqliteTx<'_> {
         Ok(())
     }
     fn delete_workspace(&mut self, id: &str) -> MiniResult<()> {
+        self.exec(
+            "DELETE FROM access_notices WHERE (scope_kind = 'workspace' AND scope_id = ?1) \
+             OR (scope_kind = 'project' AND scope_id IN (SELECT id FROM projects WHERE workspace_id = ?1))",
+            [id],
+        )?;
         self.exec("DELETE FROM workspaces WHERE id = ?1", [id])?;
         Ok(())
     }
@@ -2081,6 +2104,7 @@ impl Tx for SqliteTx<'_> {
         Ok(())
     }
     fn delete_project(&mut self, id: &str) -> MiniResult<()> {
+        self.exec("DELETE FROM access_notices WHERE scope_kind = 'project' AND scope_id = ?1", [id])?;
         self.exec("DELETE FROM projects WHERE id = ?1", [id])?;
         Ok(())
     }
@@ -3420,6 +3444,15 @@ impl Tx for SqliteTx<'_> {
     }
     fn decide_access_review_item(&mut self, review_id: &str, user_id: &str, decision: &str, reviewer_id: &str, note: &str, at: i64) -> MiniResult<u64> {
         self.exec("UPDATE access_review_items SET decision=?3,reviewer_id=?4,note=?5,decided_at=?6 WHERE review_id=?1 AND user_id=?2",params![review_id,user_id,decision,reviewer_id,note,at])
+    }
+    fn insert_access_notice(&mut self, n: &AccessNotice) -> MiniResult<()> {
+        self.exec("INSERT INTO access_notices(id,user_id,org_id,scope_kind,scope_id,scope_name,removed_by,via,at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",params![n.id,n.user_id,n.org_id,n.scope_kind,n.scope_id,n.scope_name,n.removed_by,n.via,n.at])?; Ok(())
+    }
+    fn access_notices_for_user(&mut self, user_id: &str) -> MiniResult<Vec<AccessNotice>> {
+        self.many("SELECT id,user_id,org_id,scope_kind,scope_id,scope_name,removed_by,via,at FROM access_notices WHERE user_id=?1 ORDER BY at DESC,id DESC LIMIT 100",[user_id],access_notice_row)
+    }
+    fn delete_access_notice(&mut self, id: &str) -> MiniResult<()> {
+        self.exec("DELETE FROM access_notices WHERE id=?1",[id])?; Ok(())
     }
     fn scoped_skills_latest(&mut self, org_id: &str, scope_kind: &str, scope_id: &str) -> MiniResult<Vec<ScopedSkillRow>> {
         self.many(
