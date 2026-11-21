@@ -37,6 +37,8 @@ pub mod model;
 pub mod perm;
 pub mod ratelimit;
 pub mod redact;
+pub mod release_decision;
+pub mod release_decision_http;
 pub mod relay;
 pub mod scan;
 pub mod seed;

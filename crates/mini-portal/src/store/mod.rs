@@ -345,6 +345,19 @@ pub trait Tx {
     /// Hard-deletes snapshots that expired before `before`; returns how many.
     fn delete_expired_snapshots(&mut self, before: i64) -> MiniResult<u64>;
 
+    // release readiness decision records (Prompt 60; crate::release_decision)
+    fn release_insert_record(&mut self, r: &crate::release_decision::RecordRow) -> MiniResult<()>;
+    fn release_record(&mut self, id: &str) -> MiniResult<Option<crate::release_decision::RecordRow>>;
+    fn release_records_for_org(&mut self, org_id: &str) -> MiniResult<Vec<crate::release_decision::RecordRow>>;
+    /// Freezes the record at `version` unless it already is; returns whether this call froze it.
+    fn release_freeze(&mut self, id: &str, version: i64, outcome: &str, at: i64) -> MiniResult<bool>;
+    fn release_insert_version(&mut self, v: &crate::release_decision::VersionRow) -> MiniResult<()>;
+    /// Every version of the record, oldest first.
+    fn release_versions(&mut self, record_id: &str) -> MiniResult<Vec<crate::release_decision::VersionRow>>;
+    fn release_insert_action(&mut self, a: &crate::release_decision::ActionRow) -> MiniResult<()>;
+    /// Every sign-off and decision of the record, oldest first.
+    fn release_actions(&mut self, record_id: &str) -> MiniResult<Vec<crate::release_decision::ActionRow>>;
+
     // org model gateway (docs/design/portal-realtime-and-gateway.md § 5)
     fn gateway_config(&mut self, org_id: &str) -> MiniResult<Option<GatewayConfigRow>>;
     fn put_gateway_config(&mut self, row: &GatewayConfigRow) -> MiniResult<()>;

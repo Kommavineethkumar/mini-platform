@@ -11,6 +11,8 @@ use std::path::Path;
 use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
+mod release_decision_sql;
+
 const MIGRATIONS: &[Migration] = &[
     Migration { name: "base", hooks: &[], sql: r#"
 CREATE TABLE users(
@@ -455,6 +457,38 @@ CREATE TABLE IF NOT EXISTS task_held_reports(
     // A held report waits a week at most (`tasks::work::expire_held_reports`, on the portal's 30-second sweep): its age is indexed
     // so the sweep reads only the rows it drops.
     Migration { name: "held_report_expiry", hooks: &[], sql: "CREATE INDEX IF NOT EXISTS task_held_reports_created ON task_held_reports(created_at);" },
+    // Release readiness decision records (Prompt 60, `crate::release_decision`). Versions and actions are append-only, and nothing
+    // can be added to a frozen record: the triggers back up the service's checks.
+    Migration { name: "p60_release_decision_records", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS release_records(
+  id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, title TEXT NOT NULL,
+  workspace_a TEXT NOT NULL, workspace_b TEXT NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
+  frozen_version INTEGER, frozen_at INTEGER, outcome TEXT);
+CREATE INDEX IF NOT EXISTS release_records_org ON release_records(org_id, created_at);
+CREATE TABLE IF NOT EXISTS release_versions(
+  record_id TEXT NOT NULL REFERENCES release_records(id) ON DELETE CASCADE, version INTEGER NOT NULL,
+  content_hash TEXT NOT NULL, items_json TEXT NOT NULL, reason TEXT NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
+  PRIMARY KEY(record_id, version));
+CREATE TABLE IF NOT EXISTS release_actions(
+  id TEXT PRIMARY KEY, record_id TEXT NOT NULL REFERENCES release_records(id) ON DELETE CASCADE, version INTEGER NOT NULL,
+  workspace_id TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('signoff','decision')),
+  choice TEXT CHECK(choice IS NULL OR choice IN ('proceed','hold')), user_id TEXT NOT NULL,
+  seen_hash TEXT NOT NULL, seen_items_json TEXT NOT NULL, note TEXT NOT NULL, created_at INTEGER NOT NULL,
+  UNIQUE(record_id, version, workspace_id, kind));
+CREATE TRIGGER IF NOT EXISTS release_versions_frozen BEFORE INSERT ON release_versions
+  WHEN (SELECT frozen_version FROM release_records WHERE id = NEW.record_id) IS NOT NULL
+  BEGIN SELECT RAISE(ABORT, 'record_frozen'); END;
+CREATE TRIGGER IF NOT EXISTS release_actions_frozen BEFORE INSERT ON release_actions
+  WHEN (SELECT frozen_version FROM release_records WHERE id = NEW.record_id) IS NOT NULL
+  BEGIN SELECT RAISE(ABORT, 'record_frozen'); END;
+CREATE TRIGGER IF NOT EXISTS release_versions_immutable BEFORE UPDATE ON release_versions
+  BEGIN SELECT RAISE(ABORT, 'release versions are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS release_actions_immutable BEFORE UPDATE ON release_actions
+  BEGIN SELECT RAISE(ABORT, 'sign-offs and decisions are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS release_records_frozen_stays BEFORE UPDATE ON release_records
+  WHEN OLD.frozen_version IS NOT NULL
+  BEGIN SELECT RAISE(ABORT, 'record_frozen'); END;
+"# },
 ];
 
 /// One step of the schema, known by a name that never changes. A database records the names it applied
@@ -2970,6 +3004,31 @@ impl Tx for SqliteTx<'_> {
     }
     fn delete_expired_snapshots(&mut self, before: i64) -> MiniResult<u64> {
         self.exec("DELETE FROM snapshots WHERE expires_at < ?1", [before])
+    }
+
+    fn release_insert_record(&mut self, r: &crate::release_decision::RecordRow) -> MiniResult<()> {
+        self.release_insert_record_sql(r)
+    }
+    fn release_record(&mut self, id: &str) -> MiniResult<Option<crate::release_decision::RecordRow>> {
+        self.release_record_sql(id)
+    }
+    fn release_records_for_org(&mut self, org_id: &str) -> MiniResult<Vec<crate::release_decision::RecordRow>> {
+        self.release_records_for_org_sql(org_id)
+    }
+    fn release_freeze(&mut self, id: &str, version: i64, outcome: &str, at: i64) -> MiniResult<bool> {
+        self.release_freeze_sql(id, version, outcome, at)
+    }
+    fn release_insert_version(&mut self, v: &crate::release_decision::VersionRow) -> MiniResult<()> {
+        self.release_insert_version_sql(v)
+    }
+    fn release_versions(&mut self, record_id: &str) -> MiniResult<Vec<crate::release_decision::VersionRow>> {
+        self.release_versions_sql(record_id)
+    }
+    fn release_insert_action(&mut self, a: &crate::release_decision::ActionRow) -> MiniResult<()> {
+        self.release_insert_action_sql(a)
+    }
+    fn release_actions(&mut self, record_id: &str) -> MiniResult<Vec<crate::release_decision::ActionRow>> {
+        self.release_actions_sql(record_id)
     }
 
     fn skill_names(&mut self, org_id: &str) -> MiniResult<Vec<String>> {
