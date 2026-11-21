@@ -44,6 +44,21 @@
           "column": {
             "type": "integer",
             "minimum": 1
+          },
+          "review": {
+            "type": "object",
+            "description": "A proposed change to show read-only (nothing is applied). Refused for another workspace or project; the same id twice shows once.",
+            "properties": {
+              "id": { "type": "string" },
+              "runId": { "type": "string" },
+              "path": { "type": "string" },
+              "diff": { "type": "string", "description": "Unified diff" },
+              "sourceUrl": { "type": "string" },
+              "excerpt": { "type": "string" },
+              "project": { "type": "string" },
+              "workspace": { "type": "string" }
+            },
+            "required": ["id", "runId", "path", "diff"]
           }
         },
         "required": [
@@ -58,6 +73,10 @@
           },
           "path": {
             "type": "string"
+          },
+          "review": {
+            "type": "string",
+            "enum": ["shown", "duplicate"]
           }
         },
         "required": [
