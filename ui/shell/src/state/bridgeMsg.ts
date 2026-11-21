@@ -108,14 +108,18 @@ export interface RawEvent { data: unknown; source: unknown; origin: string }
  */
 /**
  * One glass element of an app (`glass.panels`, CONTRACT § 5): its rect in the iframe's viewport CSS pixels, corner
- * radius, integer draw order and optional style. The id is the app's own, stable across reports.
+ * radius, drop shadow `depth` (0..=2; absent: 1), optional style and optional `group` (panels of one frame with the
+ * same group blend natively). The id and group are the app's own, stable across reports; the shell namespaces both.
  */
-export interface GlassPanelReport { id: string; x: number; y: number; w: number; h: number; radius: number; depth: number; style?: "regular" | "clear" }
+export interface GlassPanelReport { id: string; x: number; y: number; w: number; h: number; radius: number; depth: number; style?: "regular" | "clear"; group?: string }
 
 /** At most this many glass panels per app frame (the whole window takes 128). */
 export const GLASS_FRAME_MAX = 32;
 const GLASS_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/;
 const GLASS_COORD = 100_000;
+/** Drop shadow depths, as the native layer takes them (glass.rs `MAX_DEPTH`); absent is the default. */
+const GLASS_MAX_DEPTH = 2;
+const GLASS_DEFAULT_DEPTH = 1;
 
 /** Validate an app's panel list. Null (the message is dropped) when anything in it is malformed. */
 export function parseGlassPanels(v: unknown): GlassPanelReport[] | null {
@@ -125,14 +129,15 @@ export function parseGlassPanels(v: unknown): GlassPanelReport[] | null {
   const fin = (n: unknown, lo: number, hi: number): n is number => typeof n === "number" && Number.isFinite(n) && n >= lo && n <= hi;
   for (const p of v as unknown[]) {
     if (!isObj(p)) return null;
-    const { id, x, y, w, h, radius, depth, style } = p;
+    const { id, x, y, w, h, radius, depth, style, group } = p;
     if (typeof id !== "string" || !GLASS_ID.test(id) || ids.has(id)) return null;
     if (!fin(x, -GLASS_COORD, GLASS_COORD) || !fin(y, -GLASS_COORD, GLASS_COORD) || !fin(w, 0, GLASS_COORD) || !fin(h, 0, GLASS_COORD)) return null;
     if (radius !== undefined && !fin(radius, 0, 1_000)) return null;
-    if (depth !== undefined && !fin(depth, -1_000, 1_000)) return null;
+    if (depth !== undefined && !(fin(depth, 0, GLASS_MAX_DEPTH) && Number.isInteger(depth))) return null;
     if (style !== undefined && style !== "regular" && style !== "clear") return null;
+    if (group !== undefined && (typeof group !== "string" || !GLASS_ID.test(group))) return null;
     ids.add(id);
-    out.push({ id, x, y, w, h, radius: radius ?? 0, depth: Math.trunc(depth ?? 0), ...(style ? { style } : {}) });
+    out.push({ id, x, y, w, h, radius: radius ?? 0, depth: depth ?? GLASS_DEFAULT_DEPTH, ...(style ? { style } : {}), ...(group ? { group } : {}) });
   }
   return out;
 }

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { parseAppMessage, parseGlassPanels, GLASS_FRAME_MAX } from "./bridgeMsg";
 import { GLASS_DEFAULTS, glassSupported, setGlassSupported } from "./glass";
 import {
-  buildPanels, clip, configMessage, glassNativeEnabled, isPanelId, MAX_PANELS, MAX_TINT_ALPHA, measureShell, parseCssRgb, parseGlassState,
+  buildPanels, clip, configMessage, depthOf, glassNativeEnabled, increaseContrast, isPanelId, MAX_PANELS, MAX_TINT_ALPHA, measureShell, parseCssRgb, parseGlassState,
   placeFramePanels, receiveGlassState, tintRgba, wallpaperPath, type Measured,
 } from "./glassBridge";
 
@@ -16,12 +16,14 @@ const look = { style: "regular" as const, tint: null };
 const m = (id: string, x = 0, y = 0, w = 10, h = 10, over: Partial<Measured> = {}): Measured => ({ id, rect: { x, y, w, h }, radius: 0, depth: 0, ...over });
 
 describe("glass panel reports from apps", () => {
-  const p = { id: "card-1", x: 1, y: 2, w: 30, h: 40, radius: 12, depth: 1, style: "clear" };
+  const p = { id: "card-1", x: 1, y: 2, w: 30, h: 40, radius: 12, depth: 2, style: "clear", group: "cards" };
   it("takes a well-formed list, defaulting radius and depth", () => {
-    expect(parseGlassPanels([p, { id: "b", x: 0, y: 0, w: 1, h: 1 }])).toEqual([p, { id: "b", x: 0, y: 0, w: 1, h: 1, radius: 0, depth: 0 }]);
+    expect(parseGlassPanels([p, { id: "b", x: 0, y: 0, w: 1, h: 1 }])).toEqual([p, { id: "b", x: 0, y: 0, w: 1, h: 1, radius: 0, depth: 1 }]);
+    expect(parseGlassPanels([{ ...p, depth: 0 }])?.[0].depth).toBe(0);
   });
   it("drops the whole list on any malformed panel", () => {
-    for (const bad of [{ ...p, id: "-x" }, { ...p, id: "a b" }, { ...p, w: -1 }, { ...p, x: Infinity }, { ...p, radius: 2000 }, { ...p, style: "frosted" }, { ...p, x: "1" }, null]) {
+    const bads = [{ ...p, depth: 3 }, { ...p, depth: -1 }, { ...p, depth: 1.5 }, { ...p, group: "a b" }, { ...p, group: 7 }, { ...p, group: "" }];
+    for (const bad of [{ ...p, id: "-x" }, { ...p, id: "a b" }, { ...p, w: -1 }, { ...p, x: Infinity }, { ...p, radius: 2000 }, { ...p, style: "frosted" }, { ...p, x: "1" }, null, ...bads]) {
       expect(parseGlassPanels([bad])).toBeNull();
     }
     expect(parseGlassPanels([p, p])).toBeNull(); // duplicate id
@@ -53,12 +55,25 @@ describe("placing and building panels", () => {
     expect(clip({ x: 0, y: 0, w: 10, h: 10 }, { x: 5, y: 5, w: 10, h: 10 })).toEqual({ x: 5, y: 5, w: 5, h: 5 });
     expect(clip({ x: 0, y: 0, w: 10, h: 10 }, { x: 10, y: 0, w: 10, h: 10 })).toBeNull();
   });
-  it("orders by depth (stable), drops what native would reject, caps the radius and the count", () => {
-    const out = buildPanels([m("s.a", 0, 0, 10, 10, { depth: 1 }), m("s.b"), m("s.a"), m("bad id"), m("s.zero", 0, 0, 0, 5), m("s.far", 200_000), m("s.r", 0, 0, 20, 8, { radius: 30, style: "clear" })], { style: "regular", tint: [0, 0, 0, 0.2] });
-    expect(out.map((p) => p.id)).toEqual(["s.b", "s.a", "s.r"]);
-    expect(out[2]).toEqual({ id: "s.r", x: 0, y: 0, w: 20, h: 8, radius: 4, style: "clear", tint: [0, 0, 0, 0.2] });
+  it("namespaces an app's groups by its frame", () => {
+    const out = placeFramePanels([{ id: "a", x: 0, y: 0, w: 10, h: 10, radius: 0, depth: 1, group: "cards" }], { x: 0, y: 0, w: 100, h: 100 }, 1, "f3.");
+    expect(out[0].group).toBe("f3.cards");
+  });
+  it("keeps the given order (draw order), drops what native would reject, caps the radius, depth and the count", () => {
+    const out = buildPanels([m("s.a", 0, 0, 10, 10, { depth: 2 }), m("s.b", 0, 0, 10, 10, { depth: 0 }), m("s.a"), m("bad id"), m("s.zero", 0, 0, 0, 5), m("s.far", 200_000), m("s.r", 0, 0, 20, 8, { radius: 30, style: "clear", depth: 7.6 })], { style: "regular", tint: [0, 0, 0, 0.2] });
+    expect(out.map((p) => p.id)).toEqual(["s.a", "s.b", "s.r"]);
+    expect(out[2]).toEqual({ id: "s.r", x: 0, y: 0, w: 20, h: 8, radius: 4, style: "clear", tint: [0, 0, 0, 0.2], depth: 2 });
+    expect(out.map((p) => p.depth)).toEqual([2, 0, 2]);
     expect(out[0].style).toBe("regular");
     expect(buildPanels(Array.from({ length: MAX_PANELS + 5 }, (_, i) => m(`p${i}`)), look)).toHaveLength(MAX_PANELS);
+  });
+  it("sends a valid group and drops an invalid one from its panel, keeping the panel", () => {
+    const out = buildPanels([m("s.a", 0, 0, 10, 10, { group: "s.bar" }), m("s.b", 0, 0, 10, 10, { group: "s.bad group" }), m("s.c")], look);
+    expect(out.map((p) => p.group)).toEqual(["s.bar", undefined, undefined]);
+    expect("group" in out[1]).toBe(false);
+  });
+  it("reads a depth: whole, clamped to 0..=2, default 1", () => {
+    expect([undefined, "", " ", "0", "1", "2", "3", "-4", "1.6", "x"].map((v) => depthOf(v))).toEqual([1, 1, 1, 0, 1, 2, 2, 0, 2, 1]);
   });
   it("checks ids the way the desktop does", () => {
     expect(isPanelId("f1.card_2-x")).toBe(true);
@@ -70,15 +85,16 @@ describe("placing and building panels", () => {
 
 describe("the shell's own glass elements", () => {
   it("measures [data-glass] elements with their style, id, radius and depth", () => {
-    document.body.innerHTML = `<aside data-glass="clear" data-glass-id="sidebar" data-glass-depth="2" style="border-radius:12px"></aside><div data-glass data-glass-radius="6"></div><div data-glass></div><p></p>`;
+    document.body.innerHTML = `<aside data-glass="clear" data-glass-id="sidebar" data-glass-depth="2" data-glass-group="chrome" style="border-radius:12px"></aside><div data-glass data-glass-radius="6"></div><div data-glass></div><p></p>`;
     const [a, b, c] = Array.from(document.querySelectorAll<HTMLElement>("[data-glass]"));
     a.getBoundingClientRect = () => ({ left: 0, top: 0, right: 200, bottom: 600 }) as DOMRect;
     b.getBoundingClientRect = () => ({ left: 210.4, top: 10, right: 300, bottom: 50.6 }) as DOMRect;
     c.getBoundingClientRect = () => ({ left: 0, top: 0, right: 0, bottom: 0 }) as DOMRect; // not laid out
     const out = measureShell(document, 1);
     expect(out).toHaveLength(2);
-    expect(out[0]).toEqual({ id: "s.sidebar", rect: { x: 0, y: 0, w: 200, h: 600 }, radius: 12, depth: 2, style: "clear" });
-    expect(out[1]).toMatchObject({ rect: { x: 210, y: 10, w: 90, h: 41 }, radius: 6, depth: 0 });
+    expect(out[0]).toEqual({ id: "s.sidebar", rect: { x: 0, y: 0, w: 200, h: 600 }, radius: 12, depth: 2, style: "clear", group: "s.chrome" });
+    expect(out[1]).toMatchObject({ rect: { x: 210, y: 10, w: 90, h: 41 }, radius: 6, depth: 1 });
+    expect("group" in out[1]).toBe(false);
     expect(out[1].id).toMatch(/^s\.g\d+$/);
     expect(measureShell(document, 1)[1].id).toBe(out[1].id); // stable across collections
   });
@@ -130,5 +146,13 @@ describe("the desktop's answer", () => {
     expect(glassNativeEnabled.value).toBe(true);
     expect(receiveGlassState({ supported: false, enabled: false })).toBe(true);
     expect(glassSupported.value).toBe(false);
+  });
+  it("takes the host's Increase Contrast (absent: off) and rejects a malformed one", () => {
+    expect(parseGlassState({ supported: true, enabled: true })).toEqual({ supported: true, enabled: true, increaseContrast: false });
+    expect(parseGlassState({ supported: true, enabled: true, increaseContrast: "on" })).toBeNull();
+    expect(receiveGlassState({ supported: true, enabled: true, increaseContrast: true })).toBe(true);
+    expect(increaseContrast.value).toBe(true);
+    expect(receiveGlassState({ supported: true, enabled: true, increaseContrast: false })).toBe(true);
+    expect(increaseContrast.value).toBe(false);
   });
 });

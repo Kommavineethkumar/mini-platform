@@ -9,7 +9,10 @@
 //
 // Marking an element (shell or app): `data-glass` ("" or "regular": the standard glass; "clear": the clear variant),
 // optional `data-glass-id` (stable id, else one is assigned), `data-glass-radius` (px, else the computed corner
-// radius) and `data-glass-depth` (integer draw order, low first; default 0).
+// radius), `data-glass-depth` (drop shadow 0, 1 or 2; default 1) and `data-glass-group` (panels with the same group
+// share one native container and blend where they come close; app groups are namespaced by frame, so two apps never
+// merge). Draw order is list order: app frames' panels first, then the shell's in document order, so shell popovers
+// and menus sit above app glass.
 //
 // Wire format and limits: crates/mini-desktop/src/glass.rs and ipc.rs (`parse_glass`). A sync with one bad panel is
 // rejected whole there, so everything is checked here first.
@@ -24,18 +27,24 @@ import { shellZoom, toWindowRect, type Rect } from "../frame/rect";
 export const MAX_PANELS = 128;
 export const MAX_COORD = 100_000;
 export const MAX_RADIUS = 1_000;
+/** Deepest drop shadow (glass.rs `MAX_DEPTH`); an element that does not say gets [`DEFAULT_DEPTH`]. */
+export const MAX_DEPTH = 2;
+export const DEFAULT_DEPTH = 1;
 /** Native wallpaper paths: absolute, at most 1024 bytes, no control characters (ipc.rs). */
 const MAX_PATH = 1024;
 /** Tint alpha at full strength: past this the glass reads as a solid fill. */
 export const MAX_TINT_ALPHA = 0.5;
 
-/** A panel exactly as `glass sync` sends it. `tint` is `[r, g, b, a]` in 0..=1, or null for untinted. */
-export interface GlassPanel { id: string; x: number; y: number; w: number; h: number; radius: number; style: GlassStyle; tint: Rgba | null }
+/**
+ * A panel exactly as `glass sync` sends it. `tint` is `[r, g, b, a]` in 0..=1, or null for untinted; `depth` is the drop
+ * shadow, always sent (native defaults to none); `group` only when the element has one.
+ */
+export interface GlassPanel { id: string; x: number; y: number; w: number; h: number; radius: number; style: GlassStyle; tint: Rgba | null; depth: number; group?: string }
 export type Rgba = [number, number, number, number];
 type Rgb = [number, number, number];
 
 /** One glass element, measured, before ids are namespaced and the look applied. `rect` is in window CSS pixels. */
-export interface Measured { id: string; rect: Rect; radius: number; depth: number; style?: GlassStyle }
+export interface Measured { id: string; rect: Rect; radius: number; depth: number; style?: GlassStyle; group?: string }
 
 /** The look applied to every panel that does not choose its own style. */
 export interface PanelLook { style: GlassStyle; tint: Rgba | null }
@@ -61,29 +70,39 @@ export function placeFramePanels(panels: readonly GlassPanelReport[], frame: Rec
   for (const p of panels) {
     const local = toWindowRect({ left: p.x, top: p.y, right: p.x + p.w, bottom: p.y + p.h }, zoom);
     const rect = clip({ x: frame.x + local.x, y: frame.y + local.y, w: local.w, h: local.h }, frame);
-    if (rect) out.push({ id: `${prefix}${p.id}`, rect, radius: p.radius * (Number.isFinite(zoom) && zoom > 0 ? zoom : 1), depth: p.depth, ...(p.style ? { style: p.style } : {}) });
+    if (!rect) continue;
+    const radius = p.radius * (Number.isFinite(zoom) && zoom > 0 ? zoom : 1);
+    // Groups are namespaced like ids, so two apps cannot share a container (an invalid result is dropped in buildPanels).
+    out.push({ id: `${prefix}${p.id}`, rect, radius, depth: p.depth, ...(p.style ? { style: p.style } : {}), ...(p.group ? { group: `${prefix}${p.group}` } : {}) });
   }
   return out;
 }
 
 const inCoord = (n: number) => Number.isFinite(n) && Math.abs(n) <= MAX_COORD;
 
+/** An element's drop shadow from `data-glass-depth`: a whole number in 0..=[`MAX_DEPTH`], [`DEFAULT_DEPTH`] when absent or unreadable. */
+export function depthOf(raw: string | number | undefined): number {
+  const n = typeof raw === "number" ? raw : raw === undefined || raw.trim() === "" ? NaN : Number(raw);
+  return Number.isFinite(n) ? Math.min(MAX_DEPTH, Math.max(0, Math.round(n))) : DEFAULT_DEPTH;
+}
+
 /**
- * Every measured element → the `sync` panel list: stable draw order by depth, ids unique and valid, rects in range,
- * the radius no larger than half the short side, at most [`MAX_PANELS`]. Elements that cannot be drawn are dropped
- * rather than failing the whole sync.
+ * Every measured element → the `sync` panel list, in the order given (the draw order): ids unique and valid, rects in
+ * range, the radius no larger than half the short side, depth a whole number in range, at most [`MAX_PANELS`]. An
+ * element that cannot be drawn is dropped, and a group id that is not valid is dropped from its panel, rather than
+ * failing the whole sync natively.
  */
 export function buildPanels(items: readonly Measured[], look: PanelLook): GlassPanel[] {
-  const ordered = items.map((m, i) => [m, i] as const).sort((a, b) => a[0].depth - b[0].depth || a[1] - b[1]);
   const seen = new Set<string>();
   const out: GlassPanel[] = [];
-  for (const [m] of ordered) {
+  for (const m of items) {
     if (out.length >= MAX_PANELS) break;
     const { x, y, w, h } = m.rect;
     if (!isPanelId(m.id) || seen.has(m.id) || !inCoord(x) || !inCoord(y) || !inCoord(w) || !inCoord(h) || w <= 0 || h <= 0) continue;
     seen.add(m.id);
     const r = Number.isFinite(m.radius) ? Math.min(Math.max(0, m.radius), w / 2, h / 2, MAX_RADIUS) : 0;
-    out.push({ id: m.id, x, y, w, h, radius: Math.round(r * 2) / 2, style: m.style ?? look.style, tint: look.tint });
+    const group = m.group !== undefined && isPanelId(m.group) ? m.group : undefined;
+    out.push({ id: m.id, x, y, w, h, radius: Math.round(r * 2) / 2, style: m.style ?? look.style, tint: look.tint, depth: depthOf(m.depth), ...(group ? { group } : {}) });
   }
   return out;
 }
@@ -137,11 +156,16 @@ export function configMessage(p: { look: "classic" | "liquid"; reduceTransparenc
   };
 }
 
-/** The desktop's answer to `config`: `{supported, enabled}`. */
-export function parseGlassState(raw: unknown): { supported: boolean; enabled: boolean } | null {
+/**
+ * The desktop's answer to `config`: `{supported, enabled, increaseContrast?}`. `increaseContrast` is the system
+ * setting as AppKit reports it (absent from older hosts: false).
+ */
+export function parseGlassState(raw: unknown): { supported: boolean; enabled: boolean; increaseContrast: boolean } | null {
   if (!raw || typeof raw !== "object") return null;
   const m = raw as Record<string, unknown>;
-  return typeof m.supported === "boolean" && typeof m.enabled === "boolean" ? { supported: m.supported, enabled: m.enabled } : null;
+  if (typeof m.supported !== "boolean" || typeof m.enabled !== "boolean") return null;
+  if (m.increaseContrast !== undefined && typeof m.increaseContrast !== "boolean") return null;
+  return { supported: m.supported, enabled: m.enabled, increaseContrast: m.increaseContrast === true };
 }
 
 // ───────────────────────────── live state ─────────────────────────────
@@ -155,17 +179,22 @@ function mediaSignal(q: string) {
 }
 /** The OS's Reduce Motion: no sheen follow (design § 9). */
 export const reduceMotion = mediaSignal("(prefers-reduced-motion: reduce)");
-/** The OS's Increase Contrast: a stronger tint (design § 9). */
-export const increaseContrast = mediaSignal("(prefers-contrast: more)");
+/** The OS's Increase Contrast as the web view sees it. */
+const contrastMedia = mediaSignal("(prefers-contrast: more)");
+/** The OS's Increase Contrast as the desktop reports it (AppKit; authoritative where the web view does not say). */
+const contrastNative = signal(false);
+/** The OS's Increase Contrast, from either source: a stronger tint (design § 9). */
+export const increaseContrast = computed(() => contrastMedia.value || contrastNative.value);
 
 /** Whether the native layer last said it is drawing glass (the `enabled` of `__MINI_SHELL__.glass`). */
 export const glassNativeEnabled = signal(false);
 
-/** Called by the desktop with `{supported, enabled}`. Exposed as `window.__MINI_SHELL__.glass`. */
+/** Called by the desktop with `{supported, enabled, increaseContrast}`. Exposed as `window.__MINI_SHELL__.glass`. */
 export function receiveGlassState(raw: unknown): boolean {
   const s = parseGlassState(raw);
   if (!s) return false;
   setGlassSupported(s.supported);
+  contrastNative.value = s.increaseContrast;
   if (s.enabled && !glassNativeEnabled.value) lastSent = null; // freshly on: send the whole list again
   glassNativeEnabled.value = s.enabled;
   scheduleGlass();
@@ -211,9 +240,9 @@ export function measureShell(doc: Document, zoom: number): Measured[] {
     let id = given && isPanelId(given) ? given : autoIds.get(el);
     if (!id) autoIds.set(el, (id = `g${nextShellId++}`));
     const radius = Number(el.dataset.glassRadius ?? parseFloat(cs.borderTopLeftRadius));
-    const depth = Math.trunc(Number(el.dataset.glassDepth ?? 0)) || 0;
     const style = el.dataset.glass === "clear" ? "clear" : el.dataset.glass === "regular" ? "regular" : undefined;
-    out.push({ id: `s.${id}`, rect, radius: (Number.isFinite(radius) ? radius : 0) * zoom, depth, ...(style ? { style } : {}) });
+    const group = el.dataset.glassGroup;
+    out.push({ id: `s.${id}`, rect, radius: (Number.isFinite(radius) ? radius : 0) * zoom, depth: depthOf(el.dataset.glassDepth), ...(style ? { style } : {}), ...(group ? { group: `s.${group}` } : {}) });
   }
   return out;
 }
@@ -262,7 +291,8 @@ function flush() {
   raf = 0;
   if (!active.value || typeof document === "undefined") return;
   const zoom = shellZoom();
-  const panels = buildPanels([...measureShell(document, zoom), ...measureFrames(zoom)], panelLook.value);
+  // App glass first, shell glass after it: later panels draw on top, so shell popovers sit above app panels.
+  const panels = buildPanels([...measureFrames(zoom), ...measureShell(document, zoom)], panelLook.value);
   const key = JSON.stringify(panels);
   if (key !== lastSent) {
     lastSent = key;
@@ -333,7 +363,7 @@ export function installGlassBridge(opts: { dark: () => boolean }): void {
     if (!active.value) { lastSent = null; return; }
     // Read the look here too, so a settings change re-syncs.
     void panelLook.value;
-    mo?.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-glass", "data-glass-id", "data-glass-radius", "data-glass-depth", "class", "style", "hidden"] });
+    mo?.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-glass", "data-glass-id", "data-glass-radius", "data-glass-depth", "data-glass-group", "class", "style", "hidden"] });
     w.addEventListener("resize", onScroll);
     document.addEventListener("scroll", onScroll, { capture: true, passive: true });
     for (const t of ["transitionrun", "animationstart"]) document.addEventListener(t, onAnim, true);
