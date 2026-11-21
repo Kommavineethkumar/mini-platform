@@ -3,6 +3,7 @@
 import { parseAddress, type OrgNotification } from "@mini/types";
 import { mini, toPortalError, type PortalError } from "./host";
 import type { AccessReview, AccessReviewItem, AgentRequest, AppConfig, BotInput, EffectivePolicy, GatewayView, Milestone, OrgAccess, OrgTask, Person, ProjectPatch, ProjectSummary, ProjectUpdate, ReviewDecision, Skill, SkillScope, SkillVersion, Snapshot, SnapshotMeta, SsoConfig, TeamBot, AppWithSettings, AuditRow, BoardTemplate, ConfigLevel, CatalogItem, Device, EffectiveItem, Invite, InviteCreated, Listing, Me, Member, Org, Overview, PackageInfo, PackageVersion, PolicyRowDto, Project, ScopeMember, Template, TemplateItem, Webhook, WebhookCreated, Workspace } from "./types";
+import { normJob, normPools, type ComputeJob, type ComputePools } from "./compute";
 import { reviewsByEntry, snapshotMetaOf, type ReviewView } from "./collab";
 import { normMyFederation, normOrgFederation } from "./federation";
 import { activityDays, bare } from "./util";
@@ -518,3 +519,17 @@ export const putMyFederation = async (receiveOrg: string | null) => normMyFedera
 /** Mentions and assignments (docs/PORTAL_API.md § Team board). */
 export const notifications = (org:string) => req<{notifications:OrgNotification[]}>("GET",`/orgs/${enc(org)}/notifications`).then(r=>r.notifications);
 export const readNotification = (org:string,id:string) => req("POST",`/orgs/${enc(org)}/notifications/${enc(id)}/read`,{});
+
+// ---------------------------------------------------------------- shared compute pools (Prompt 53)
+
+export const computePools = async (o: string): Promise<ComputePools> => normPools(await req("GET", `/orgs/${enc(o)}/compute/pools`));
+export const computeJobs = async (o: string): Promise<ComputeJob[]> => asList<any>(await req("GET", `/orgs/${enc(o)}/compute/jobs`), "jobs").map(normJob);
+export const submitComputeJob = async (o: string, pool: string, body: { kind: string; input: Record<string, unknown> }): Promise<ComputeJob> => normJob((await req<any>("POST", `/orgs/${enc(o)}/compute/pools/${enc(pool)}/jobs`, body))?.job);
+export const cancelComputeJob = async (o: string, id: string): Promise<ComputeJob> => normJob((await req<any>("POST", `/orgs/${enc(o)}/compute/jobs/${enc(id)}/cancel`))?.job);
+export const createComputePool = (o: string, body: { name: string; maxQueue?: number; leaseMs?: number }) => req("POST", `/orgs/${enc(o)}/compute/pools`, body);
+export const putComputeGrant = (pool: string, body: { team: string; maxConcurrent: number; maxQueued: number; termsRef?: string }) => req("PUT", `/compute/pools/${enc(pool)}/grants`, body);
+export const removeComputeGrant = (pool: string, team: string) => req("DELETE", `/compute/pools/${enc(pool)}/grants/${enc(team)}`);
+export const setComputePoolStatus = (pool: string, status: "open" | "draining") => req("POST", `/compute/pools/${enc(pool)}/status`, { status });
+/** The runner's token comes back once, here, and is never shown again. */
+export const registerComputeRunner = async (pool: string, body: { name: string; kinds?: string[] }): Promise<string> => String((await req<any>("POST", `/compute/pools/${enc(pool)}/runners`, body))?.runner?.token ?? "");
+export const drainComputeRunner = (pool: string, runner: string) => req("POST", `/compute/pools/${enc(pool)}/runners/${enc(runner)}/drain`);

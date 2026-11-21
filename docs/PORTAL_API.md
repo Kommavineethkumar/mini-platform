@@ -602,3 +602,39 @@ A kit is a versioned starting point for a workspace: required and optional apps,
 | `DELETE /orgs/{org}/kits/{name}` | retract (recipients no longer see it) |
 
 The body is shape-checked (32 KiB max): a closed set of fields (`format`, `host.minVersion`, `apps`, `layout`, `links`, `instructions`); keys that name a session, path, command or credential are refused, as are `file:`/`javascript:` links, local paths and secret-looking text. The shell previews what applying would do (missing required app or too-old host blocks; a missing optional app is left out), applies to a **new** workspace only, and records the adopted version on this device. A newer version shows a diff and changes nothing until accepted. Kits never install apps, run commands or carry billing.
+
+## Shared compute pools (Prompt 53)
+
+One org (the owner) runs a pool of isolated runners and gives other orgs (teams) a **grant**: how many jobs the team may have running at once (`maxConcurrent`, 1 to 32) and how many may wait (`maxQueued`). The grants' `maxQueued` values add up to at most the pool's `maxQueue` (default 20, at most 1000), so one team's burst fills only its own share. A pool takes structured data jobs and the mock provider only (`data.summarize`, `mock.complete`); remote shells, private repositories, private memories, credentials and personal hosts are refused (`refuses` lists them) and an input has no field to name any of them. A job nobody eligible can run waits (`waiting: "no_eligible_runner"`); it is never run on another host.
+
+Fields are camelCase. Pool owner calls need `ManageOrg` on the owning org; team calls need `UseGateway` (not guests) on the team org; a team with no grant gets `404`, as does a team that asks for another team's job.
+
+| Route | What |
+| --- | --- |
+| `GET /orgs/{org}/compute/pools` | `{owned, granted}`. `owned` (admins only): pool with `teams` (`id, name, maxConcurrent, maxQueued, termsRef, counts`), `runners`, `queued`. `granted`: pool with `owner`, `queueDepth`, the team's own `share` (`maxConcurrent, maxQueued, counts`) and `runners` (`name, status, kinds, online`). Counts are `{queued, running, done, failed}`. Never another team's jobs, inputs or results |
+| `POST /orgs/{org}/compute/pools` | `{name, maxQueue?, leaseMs?}` creates a pool (`leaseMs` 500 to 3600000, default 60000) |
+| `PUT /compute/pools/{pool}/grants` | `{team, maxConcurrent, maxQueued, termsRef?}` (`team` is an org id or slug); `409` if the shares would exceed `maxQueue` |
+| `DELETE /compute/pools/{pool}/grants/{team}` | cancels that team's queued jobs (`error: "grant_removed"`); a running job finishes |
+| `POST /compute/pools/{pool}/status` | `{status: "open" \| "draining"}`; a draining pool admits nothing new and still serves what is queued |
+| `POST /compute/pools/{pool}/runners` | `{name, kinds?}` returns `{runner}` with a one-time `token` (`mrt_...`) |
+| `POST /compute/pools/{pool}/runners/{id}/drain` | the runner takes nothing new and becomes `drained` once it holds no job |
+| `POST /orgs/{org}/compute/pools/{pool}/jobs` | `{kind, input}` returns `{job}`. `data.summarize` input is `{values: [numbers, 1 to 10000], op: "count"\|"sum"\|"min"\|"max"\|"mean"}`; `mock.complete` input is `{prompt (1 to 4000 characters), maxTokens? (1 to 256)}`. Unknown fields are refused. A full share is `429 rate_limited` with `detail.retryAfterMs`; a draining pool is `409` |
+| `GET /orgs/{org}/compute/jobs` | the team's own jobs (latest 200) |
+| `GET /orgs/{org}/compute/jobs/{id}` | `{job}`: `id, poolId, kind, state (queued, leased, done, failed, cancelled), attempts, maxAttempts, ahead, waiting, result, error, inputHash, cleanedUp, createdAt, startedAt, finishedAt` |
+| `POST /orgs/{org}/compute/jobs/{id}/cancel` | the submitter or a team admin; a running job's lease is dropped |
+
+### Runner calls
+
+These use `Authorization: Bearer <runner token>` and nothing else; the token opens only these routes, for its own pool. A person's token does not work here and a runner token does not work anywhere else (`401`).
+
+| Route | What |
+| --- | --- |
+| `GET /compute/runner` | the runner's state, `accepts`, `refuses`, `needsCleanup`, `holding` |
+| `PUT /compute/runner/kinds` | `{kinds}` (at least one of the pool's kinds) |
+| `POST /compute/runner/claim` | leases the next job fairly: among teams under their `maxConcurrent` with a queued job this runner accepts, the one served least recently, then the oldest job. Returns `{job: {id, kind, input, attempt, leaseToken, leaseExpiresAt, scratch}}` (no team, no other input) or `{job: null, reason}` (`no_work`, `cleanup_pending`, `draining`, `drained`) |
+| `POST /compute/runner/jobs/{id}/heartbeat` | `{leaseToken}` extends the lease; a lapsed or cancelled lease is `409` |
+| `POST /compute/runner/jobs/{id}/finish` | `{leaseToken, result?, error?}` (result at most 64 KB) |
+| `POST /compute/runner/jobs/{id}/clean` | attests the job's scratch space is wiped; until then the runner claims nothing |
+| `POST /compute/runner/drain` | the runner drains itself |
+
+A lease that is not renewed lapses: the job goes back to its team's queue, or fails with `lease_expired` after `maxAttempts` (2), and the runner that held it is marked unclean and its old lease token opens nothing.

@@ -25,7 +25,7 @@ export const seesAdminGroup = (r?: string) => r === "owner" || r === "admin" || 
 // ---------------------------------------------------------------- sections
 
 export type SectionId =
-  | "home" | "messages" | "projects" | "shared" | "people" | "workspaces" | "teambots" | "requests"
+  | "home" | "messages" | "projects" | "shared" | "people" | "workspaces" | "teambots" | "compute" | "requests"
   | "overview" | "members" | "offboarding" | "groups" | "adminws" | "policies" | "appsettings" | "gateway" | "catalog" | "approvals" | "devices" | "audit" | "organisation"
   | "server";
 
@@ -39,6 +39,7 @@ export const SECTIONS: SectionDef[] = [
   { id: "people", label: "People", icon: "users", group: "org" },
   { id: "workspaces", label: "Workspaces", icon: "layers", group: "org" },
   { id: "teambots", label: "Team bots", icon: "zap", group: "org" },
+  { id: "compute", label: "Shared compute", icon: "cpu", group: "org" },
   { id: "requests", label: "My requests", icon: "flag", group: "org" },
   { id: "overview", label: "Overview", icon: "grid", group: "admin" },
   { id: "members", label: "Members", icon: "user", group: "admin" },
@@ -105,6 +106,7 @@ export const PERMISSIONS: Permission[] = [
   { id: "publish", group: "Catalog", label: "Publish (submit) an app", who: row("yes", "yes", "yes", "yes", "policy", "no"), note: "Everyone except guests; policy can restrict it to developers and above." },
   { id: "templates.edit", group: "Catalog", label: "Edit templates", who: row("yes", "yes", "no", "no", "no", "no") },
   { id: "gateway.manage", group: "Agent and policy", label: "Configure the AI Gateway and its budgets", who: row("yes", "yes", "no", "no", "no", "no"), note: "Every member can see the budget and their own spend." },
+  { id: "compute.manage", group: "Agent and policy", label: "Run a shared compute pool and give teams shares of it", who: row("yes", "yes", "no", "no", "no", "no"), note: "Every non-guest member can submit and cancel their own team's jobs; nobody sees another team's inputs or results." },
   { id: "bots.publish", group: "Agent and policy", label: "Publish and edit team bots", who: row("yes", "yes", "no", "yes", "no", "no"), note: "Developers can change the bots they published; admins can change any." },
   { id: "policies.edit", group: "Agent and policy", label: "Edit and publish policies", who: row("yes", "yes", "no", "no", "no", "no") },
   { id: "agent.decide", group: "Agent and policy", label: "Decide high-risk agent requests", who: row("yes", "yes", "yes", "no", "no", "no"), note: "Requests routed to approvers; admin-routed ones need an admin." },
