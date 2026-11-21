@@ -666,6 +666,34 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 .peer-cursor { position: absolute; left: 0; top: 0; z-index: 5; display: inline-flex; align-items: flex-start; color: var(--peer, var(--muted)); pointer-events: none; will-change: transform; transition: transform var(--dur-fast) var(--ease-linear); }
 .peer-cursor svg { fill: currentColor; }
 .peer-cursor > .peer-tag { margin: 12px 0 0 -2px; }
+
+/* Live sessions (live.tsx). "Live", the host, a raised hand and a finished countdown are all said in words; colour only repeats them. */
+.live-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; box-sizing: border-box; padding: 6px 12px; border-bottom: 1px solid var(--hair); background: var(--raised); color: var(--ink); font-size: var(--fs-sm); }
+.live-bar[data-phase="ended"] { color: var(--muted); }
+.live-bar-what { display: flex; flex: 1 1 240px; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.live-bar-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.live-bar-meta { color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.live-bar-meta[data-host="left"] { color: var(--warn-ink); }
+.live-bar-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.live-bar-anchor { display: inline-flex; }
+.live-bar-note { flex-basis: 100%; margin: 0; color: var(--danger-ink); font-size: var(--fs-meta); }
+.live-timer { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; background: var(--progress-wash); color: var(--progress-ink); font-size: var(--fs-meta); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.live-timer[data-done="true"] { background: var(--warn-wash); color: var(--warn-ink); }
+.live-hands { display: inline-flex; align-items: center; gap: 4px; color: var(--warn-ink); font-size: var(--fs-meta); font-weight: 600; font-variant-numeric: tabular-nums; }
+.live-hand[aria-pressed="true"] { background: var(--warn-wash); color: var(--warn-ink); border-color: currentColor; }
+.live-react { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: var(--hit-sm); min-height: var(--hit-sm); padding: 0 4px; border: 1px solid transparent; border-radius: var(--r-sm); background: transparent; color: inherit; font: inherit; font-size: var(--fs-lead); line-height: 1; cursor: pointer; }
+.live-react:hover { background: var(--hover); }
+.live-react:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.live-bursts { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.live-burst { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border: 1px solid var(--peer, var(--hair)); border-radius: 999px; background: var(--ground); font-size: var(--fs-meta); white-space: nowrap; animation: mini-rise var(--dur-enter) var(--ease) both; }
+.live-people { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.live-people > li { display: flex; align-items: center; gap: 8px; min-height: var(--hit-sm); padding: 2px 4px; border-radius: var(--r-sm); }
+.live-people > li[data-me="true"] { background: var(--sel); }
+.live-person-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-person-focus { color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; }
+.live-person-react { font-size: var(--fs-lead); line-height: 1; }
+:root[data-motion="reduced"] .live-burst { animation: none; }
+
 .snap-guide { background: var(--guide); }
 @media (forced-colors: active) {
   .collab-pill, .grip, .snap-guide, .peer-tag, .peer-outline, .peer-chip, .presence-more, .collab-pop { forced-color-adjust: auto; border: 1px solid CanvasText; background: Canvas; color: CanvasText; }
