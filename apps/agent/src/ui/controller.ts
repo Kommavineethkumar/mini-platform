@@ -29,7 +29,7 @@ import { parseSlash, skillAttachment } from "../core/skills";
 import { AgentStore, K, convSummary, titleFrom } from "../core/store";
 import { parseGoalCommand } from "../core/templates";
 import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunOptions, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo } from "../core/types";
-import { asActions, asModels, modelKey, parseModelKey, windowFor } from "../platform/common";
+import { asActions, asModels, asProviderGroups, modelKey, parseModelKey, windowFor } from "../platform/common";
 import { createUiPlatform } from "../platform/ui";
 import { createMailPort, type BotMailPort } from "../platform/mail";
 import { ControllerMail } from "./controllerMail";
@@ -669,7 +669,11 @@ export class Controller {
 
   private async fetchModels() {
     try {
-      const models = asModels(await this.mini.model.models());
+      // `catalog()` carries the providers for the grouped picker; an older SDK (or a test double) only has `models()`.
+      const model_ = this.mini.model as { catalog?: () => Promise<unknown>; models: () => Promise<unknown> };
+      const answer = model_.catalog ? await model_.catalog() : await model_.models();
+      const models = asModels(answer);
+      const modelProviders = asProviderGroups(answer);
       const keys = models.map(modelKey);
       let model = this.state.model;
       if (model && !keys.includes(model)) {
@@ -681,9 +685,9 @@ export class Controller {
         const d = models.find((m) => m.default) ?? models[0];
         model = d ? modelKey(d) : "";
       }
-      this.set({ models, model, modelsLoaded: true, modelsError: undefined });
+      this.set({ models, modelProviders, model, modelsLoaded: true, modelsError: undefined });
     } catch (e) {
-      this.set({ models: [], modelsLoaded: true, modelsError: errMessage(e) });
+      this.set({ models: [], modelProviders: [], modelsLoaded: true, modelsError: errMessage(e) });
     }
   }
 

@@ -40,6 +40,8 @@ mod logs_api;
 pub mod mcp_client;
 pub mod metrics;
 mod acp_registration;
+mod agent_autoreg; // detected agents and env keys become providers by themselves
+pub mod agent_detect; // coding-agent CLIs installed here and whether they look signed in
 mod acp_registry;
 mod provider_login;
 mod provider_quota;
@@ -60,6 +62,7 @@ pub mod remote;
 pub mod retention;
 pub mod schedule;
 pub mod service;
+pub mod shell_env; // PATH and API keys from the login shell, imported once at startup
 pub mod sidebar;
 pub mod skills;
 pub mod state;
@@ -120,6 +123,8 @@ pub struct HostBuilder {
     /// The keystore for the keyring; default is the OS one (or `MINI_KEYSTORE`).
     pub os_keystore: Option<Box<dyn mini_seal::OsKeyStore>>,
     pub model_discovery_targets: Vec<model_discovery::Runtime>,
+    /// Register signed-in coding agents at startup and after unlock (default false; the `mini` binary turns it on).
+    pub detect_agents: bool,
 }
 
 impl HostBuilder {
@@ -150,7 +155,12 @@ impl HostBuilder {
             write_runtime_file: true,
             os_keystore: None,
             model_discovery_targets: model_discovery::targets(),
+            detect_agents: false,
         }
+    }
+    pub fn detect_agents(mut self, yes: bool) -> Self {
+        self.detect_agents = yes;
+        self
     }
     pub fn port(mut self, port: u16) -> Self {
         self.port = port;
@@ -291,6 +301,7 @@ impl HostBuilder {
             local_portal: local_portal::LocalPortal::new(&self.profile_dir),
             relay,
             model_discovery_targets: self.model_discovery_targets,
+            detect_agents: self.detect_agents,
             port: AtomicU16::new(0),
             dev: self.dev,
             role: self.role.clone(),
@@ -358,10 +369,15 @@ impl Host {
     }
 
     pub async fn serve(self) -> anyhow::Result<RunningHost> {
+        // Background, bounded, best-effort: a GUI launch sees the PATH and keys from the login shell.
+        shell_env::start();
         let listener = bind(self.port).await?;
         let addr = listener.local_addr()?;
         let state = self.state;
         state.set_port(addr.port());
+        if state.detect_agents {
+            agent_autoreg::start(state.clone());
+        }
 
         let cors = CorsLayer::new()
             .allow_origin(AllowOrigin::predicate(move |origin: &HeaderValue, parts: &axum::http::request::Parts| {
