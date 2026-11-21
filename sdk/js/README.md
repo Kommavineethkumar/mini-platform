@@ -73,7 +73,7 @@ What you get after `ready()`:
 * `mini.fs.list/read/write/stat/mkdir/remove` for `host.fs`.
 * `mini.pty.spawn/list/write/resize/kill` and `mini.pty.connect(id)` for `host.pty`.
 * `mini.net.fetch(url, init)` for `net.fetch` (returns `{status, headers, body, url}`).
-* `mini.model.complete(req)` (async iterator of chunks) and `mini.model.models()`.
+* `mini.model.complete(req)` (async iterator of chunks) and `mini.model.models()`; `mini.model.catalog()` adds the `providers` (including unusable ones, with a `reason`) for pickers that group by provider.
 * `mini.webview` for `host.webview` (falls back to an `<iframe>` when the host is not a desktop).
 * `mini.vault`, `mini.portal.request(...)`, `mini.activity.list(...)`.
 * `mini.ui.setTitle`, `island`, `toast`, `openView`, `focus`, `contextMenu` and `rect()`: requests to the shell.
