@@ -1517,28 +1517,35 @@ impl Native {
         }
     }
 
-    /// A shell's native Liquid Glass: `config` turns it on or off and picks the wallpaper, answering with whether
-    /// glass is supported and on; `sync` shows exactly the listed panels (ignored while glass is off). Glass is
-    /// macOS 26 only: elsewhere `config` answers unsupported and `sync` does nothing.
+    /// A shell's native Liquid Glass: `config` turns it on or off and picks the wallpaper and the light, answering with
+    /// whether glass is supported and on; `sync` shows exactly the listed panels and `pointer` moves the sheen (both
+    /// ignored while glass is off). Glass is macOS 26 only: elsewhere `config` answers unsupported and the rest does
+    /// nothing.
     pub fn glass(&mut self, id: &str, msg: crate::glass::GlassIpc) {
         use crate::glass::{state_script, GlassIpc};
         let Some(w) = self.windows.get_mut(id) else { return };
         #[cfg(target_os = "macos")]
         match msg {
-            GlassIpc::Config { enabled, wallpaper } => {
+            GlassIpc::Config { enabled, wallpaper, reflection } => {
                 if !enabled {
                     w.glass = None;
                 } else if w.glass.is_none() {
                     w.glass = crate::glass::GlassLayer::install(&w.main.webview());
                 }
-                if let Some(g) = &w.glass {
+                if let Some(g) = &mut w.glass {
                     g.set_wallpaper(wallpaper.as_deref());
+                    g.set_reflection(reflection);
                 }
                 let _ = w.main.evaluate_script(&state_script(crate::glass::supported(), w.glass.is_some()));
             }
             GlassIpc::Sync(panels) => {
                 if let Some(g) = &mut w.glass {
                     g.apply(&panels, w.viewport, w.window.scale_factor());
+                }
+            }
+            GlassIpc::Pointer { x, y } => {
+                if let Some(g) = &mut w.glass {
+                    g.point(x, y);
                 }
             }
         }

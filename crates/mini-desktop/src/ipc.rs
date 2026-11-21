@@ -1,6 +1,6 @@
 //! Small native requests from the shell (`window.ipc.postMessage(JSON.stringify(msg))`).
 
-use crate::glass::{GlassIpc, GlassPanel, MAX_PANELS};
+use crate::glass::{GlassIpc, GlassPanel, Reflection, MAX_COORD, MAX_PANELS};
 use crate::ops::validate_external_url;
 use crate::registry::{WindowInfo, MAIN_WINDOW};
 use mini_contract::{MiniError, MiniResult};
@@ -478,9 +478,21 @@ fn parse_glass(v: &Value) -> MiniResult<GlassIpc> {
                         .to_string(),
                 ),
             };
-            Ok(GlassIpc::Config { enabled, wallpaper })
+            let reflection = match v.get("reflection") {
+                None | Some(Value::Null) => Reflection::default(),
+                // An object only: serde would also read a struct from a positional array.
+                Some(r) => r.as_object().and_then(|_| Reflection::deserialize(r).ok()).filter(Reflection::in_range).ok_or_else(|| MiniError::invalid("reflection needs rim, sheen and bloom in 0..=100, angle in 0..=360 and a boolean follow."))?,
+            };
+            Ok(GlassIpc::Config { enabled, wallpaper, reflection })
         }
-        _ => Err(MiniError::invalid("op must be sync or config.")),
+        Some("pointer") => {
+            let at = |k: &str| v.get(k).and_then(|n| n.as_f64()).filter(|n| n.abs() <= MAX_COORD);
+            match (at("x"), at("y")) {
+                (Some(x), Some(y)) => Ok(GlassIpc::Pointer { x, y }),
+                _ => Err(MiniError::invalid("pointer needs x and y in range.")),
+            }
+        }
+        _ => Err(MiniError::invalid("op must be sync, config or pointer.")),
     }
 }
 
@@ -1110,10 +1122,20 @@ mod tests {
         assert_eq!(parse(r#"{"type":"glass","op":"sync","panels":[]}"#).unwrap(), ShellIpc::Glass(GlassIpc::Sync(vec![])));
         assert_eq!(
             parse(r#"{"type":"glass","op":"config","enabled":true,"wallpaper":"/Users/me/Pictures/sea.jpg"}"#).unwrap(),
-            ShellIpc::Glass(GlassIpc::Config { enabled: true, wallpaper: Some("/Users/me/Pictures/sea.jpg".into()) })
+            ShellIpc::Glass(GlassIpc::Config { enabled: true, wallpaper: Some("/Users/me/Pictures/sea.jpg".into()), reflection: Reflection::default() })
         );
-        assert_eq!(parse(r#"{"type":"glass","op":"config","enabled":false,"wallpaper":null}"#).unwrap(), ShellIpc::Glass(GlassIpc::Config { enabled: false, wallpaper: None }));
-        assert_eq!(parse(r#"{"type":"glass","op":"config","enabled":true}"#).unwrap(), ShellIpc::Glass(GlassIpc::Config { enabled: true, wallpaper: None }));
+        assert_eq!(parse(r#"{"type":"glass","op":"config","enabled":false,"wallpaper":null}"#).unwrap(), ShellIpc::Glass(GlassIpc::Config { enabled: false, wallpaper: None, reflection: Reflection::default() }));
+        assert_eq!(parse(r#"{"type":"glass","op":"config","enabled":true}"#).unwrap(), ShellIpc::Glass(GlassIpc::Config { enabled: true, wallpaper: None, reflection: Reflection::default() }));
+        assert_eq!(
+            parse(r#"{"type":"glass","op":"config","enabled":true,"reflection":{"rim":60,"sheen":40.5,"bloom":0,"angle":315,"follow":true}}"#).unwrap(),
+            ShellIpc::Glass(GlassIpc::Config { enabled: true, wallpaper: None, reflection: Reflection { rim: 60.0, sheen: 40.5, bloom: 0.0, angle: 315.0, follow: true } })
+        );
+        assert_eq!(
+            parse(r#"{"type":"glass","op":"config","enabled":true,"reflection":{"rim":20}}"#).unwrap(),
+            ShellIpc::Glass(GlassIpc::Config { enabled: true, wallpaper: None, reflection: Reflection { rim: 20.0, ..Reflection::default() } })
+        );
+        assert_eq!(parse(r#"{"type":"glass","op":"config","enabled":true,"reflection":null}"#).unwrap(), ShellIpc::Glass(GlassIpc::Config { enabled: true, wallpaper: None, reflection: Reflection::default() }));
+        assert_eq!(parse(r#"{"type":"glass","op":"pointer","x":412.5,"y":-3}"#).unwrap(), ShellIpc::Glass(GlassIpc::Pointer { x: 412.5, y: -3.0 }));
     }
 
     #[test]
@@ -1133,6 +1155,15 @@ mod tests {
             r#"{"type":"glass","op":"config","enabled":"yes"}"#.into(),
             r#"{"type":"glass","op":"config","enabled":true,"wallpaper":"relative.jpg"}"#.into(),
             r#"{"type":"glass","op":"config","enabled":true,"wallpaper":7}"#.into(),
+            r#"{"type":"glass","op":"config","enabled":true,"reflection":{"rim":101}}"#.into(),
+            r#"{"type":"glass","op":"config","enabled":true,"reflection":{"sheen":-1}}"#.into(),
+            r#"{"type":"glass","op":"config","enabled":true,"reflection":{"bloom":"high"}}"#.into(),
+            r#"{"type":"glass","op":"config","enabled":true,"reflection":{"angle":361}}"#.into(),
+            r#"{"type":"glass","op":"config","enabled":true,"reflection":{"follow":1}}"#.into(),
+            r#"{"type":"glass","op":"config","enabled":true,"reflection":[60,40]}"#.into(),
+            r#"{"type":"glass","op":"pointer","x":1}"#.into(),
+            r#"{"type":"glass","op":"pointer","x":1,"y":"2"}"#.into(),
+            r#"{"type":"glass","op":"pointer","x":1e9,"y":2}"#.into(),
         ] {
             assert!(parse(&bad).is_err(), "{bad}");
         }
