@@ -622,6 +622,7 @@ pub fn router(state: PortalState) -> Router {
         .route("/", get(crate::relay::landing))
         .nest("/portal/v1", api)
         .merge(crate::relay::ui_routes())
+        .merge(crate::review_page::routes())
         .merge(crate::federation::routes::peer())
         .fallback(not_found)
         .layer(cors)

@@ -296,6 +296,10 @@ impl TaskPatch {
 pub struct ApprovalIn {
     pub note: Option<String>,
     pub decision: Option<String>,
+    /// The `updatedAt` the reviewer was looking at; when the task has changed since, the decision is refused (409) so a
+    /// phone that was offline never decides on a request it has not seen.
+    #[serde(default)]
+    pub expected_updated_at: Option<i64>,
 }
 
 fn approval_response(tx: &mut dyn Tx, user: &User, t: &TaskRow) -> MiniResult<Value> {
@@ -362,6 +366,11 @@ pub fn decide_approval(tx: &mut dyn Tx, user: &User, id: &str, input: ApprovalIn
     }
     if t.risk != Risk::High || t.approval_status != "pending" {
         return Err(MiniError::invalid("This task has no pending high-risk approval."));
+    }
+    if let Some(seen) = input.expected_updated_at {
+        if seen != t.updated_at {
+            return Err(MiniError::new(ErrorCode::Conflict, "This request changed after you opened it. Reload it and read the latest version before deciding."));
+        }
     }
     let decision = input.decision.as_deref().unwrap_or("approved");
     let status = match decision {
