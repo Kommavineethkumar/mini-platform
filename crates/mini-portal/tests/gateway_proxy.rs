@@ -493,7 +493,12 @@ fn a_retry_of_a_call_still_waiting_or_already_answered_is_not_sent_twice() {
     });
     let again = run_call(&p, &c, &c.rahul, "run_b:1", &claude_request(false));
     assert_eq!(again.status, 409, "an answered call is not paid for twice either");
-    assert_eq!(detail(&again)["state"], "allowed");
+    let d = detail(&again);
+    assert_eq!(d["state"], "allowed");
+    // told apart from a call still in flight: it was answered and charged, and a new attempt is charged again
+    assert_eq!(d["reason"], "already_answered", "{d}");
+    let step = d["nextStep"].as_str().unwrap_or_default();
+    assert!(step.contains("charged") && step.contains("new attempt"), "{step}");
     assert_eq!(up.seen().len(), 1);
     assert_eq!(usage(&p, &c)["requests"], 1, "booked once");
     // a different member using the same key is a different request

@@ -162,7 +162,8 @@ export function reasonText(reason: string | null, scope: string | null): string 
   if (reason === "budget_exceeded") return scope === "member" ? "The daily allowance is used up" : scope === "workspace" ? "This workspace's monthly budget is used up" : "The organisation's monthly budget is used up";
   if (reason === "model_not_allowed") return "That model is not on the organisation's list";
   if (reason === "gateway_disabled") return "The organisation's model gateway is off";
-  if (reason === "duplicate_request") return "Already sent once with this request id";
+  if (reason === "duplicate_request") return "Already sent once with this request id and still waiting for its reply";
+  if (reason === "already_answered") return "Already answered and charged with this request id; a new attempt is charged again";
   if (reason === "usage_estimated") return "Provider reported no usage; cost estimated from sizes";
   if (reason === "request_invalid") return "The request could not be read";
   if (reason === "outcome_unknown") return "Lost track of before its reply was booked; the provider may have charged for it";

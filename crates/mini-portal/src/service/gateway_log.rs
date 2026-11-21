@@ -55,6 +55,7 @@ pub fn next_step(reason: &str, scope: Option<&str>) -> Option<&'static str> {
         ("model_not_allowed", _) => "Pick one of the allowed models (shown with this refusal), or ask an org admin to allow this one.",
         ("gateway_disabled", _) => "The organisation's model gateway is off. Ask an org owner or admin to turn it on.",
         ("duplicate_request", _) => "This exact call was already sent. Wait for it to finish, or retry with a new attempt number.",
+        ("already_answered", _) => "This exact call was already answered and charged; the reply is not kept, so it cannot be sent again. Retrying with a new attempt number sends it again and is charged again.",
         ("outcome_unknown", _) => "The Portal lost track of this call before its reply was booked, so the provider may have charged for it. Retrying sends it again.",
         _ => return None,
     })
@@ -76,9 +77,15 @@ pub fn check_duplicate(tx: &mut dyn Tx, route: &ProxyRoute, key: Option<&str>) -
         r.state = "failed".into();
     }
     if let Some(first) = rows.into_iter().find(|r| r.state == "waiting" || r.state == "allowed") {
-        return Err(MiniError::new(ErrorCode::Conflict, "This request was already sent; it is not sent or paid for twice.").with_detail(json!({
-            "code": "duplicate_request", "reason": "duplicate_request", "requestId": first.id, "state": first.state,
-            "nextStep": next_step("duplicate_request", None),
+        // Still waiting and already answered are refused alike (never sent or paid twice) but said apart.
+        let (reason, message) = if first.state == "allowed" {
+            ("already_answered", "This request was already answered and charged; it is not sent or paid for twice.")
+        } else {
+            ("duplicate_request", "This request is still waiting for its reply; it is not sent or paid for twice.")
+        };
+        return Err(MiniError::new(ErrorCode::Conflict, message).with_detail(json!({
+            "code": "duplicate_request", "reason": reason, "requestId": first.id, "state": first.state,
+            "nextStep": next_step(reason, None),
         })));
     }
     Ok(())
@@ -110,7 +117,7 @@ pub fn admitted(tx: &mut dyn Tx, id: &str, route: &ProxyRoute, ask: &Ask, estima
 /// no access, a malformed request) are not the gateway's decisions and leave no row: an outsider cannot fill the log.
 pub fn declined(tx: &mut dyn Tx, id: &str, user: &User, ask: &Ask, err: &MiniError) -> MiniResult<()> {
     let reason = err.detail.as_ref().and_then(|d| d.get("reason")).and_then(Value::as_str);
-    let rule = matches!(err.code, ErrorCode::DeniedByRule) || reason == Some("duplicate_request");
+    let rule = matches!(err.code, ErrorCode::DeniedByRule) || matches!(reason, Some("duplicate_request" | "already_answered"));
     let Some(org_id) = org_of(tx, &ask.org_key).filter(|_| rule) else { return Ok(()) };
     if !perm::can(tx, user, Perm::UseGateway, &Target::Org(org_id.clone()))? {
         return Ok(());

@@ -17,6 +17,7 @@ describe("gateway decision log labels", () => {
     expect(reasonText("budget_exceeded", "org")).toMatch(/organisation's monthly budget/);
     expect(reasonText("model_not_allowed", null)).toMatch(/not on the organisation's list/);
     expect(reasonText("duplicate_request", null)).toMatch(/Already sent/);
+    expect(reasonText("already_answered", null)).toMatch(/charged again/);
     expect(reasonText(null, null)).toBe("");
   });
 
