@@ -2,6 +2,7 @@
 // evaluated by mini-desktop) and the palette. One list, so a command added here reaches both. Also the requests an app's
 // own thread asks of the shell: review a request over the pane, answer a question it asked.
 import { toggleSidebar } from "./TopBand";
+import { RESUME_FOCUS_COMMANDS, RESUME_FOCUS_PALETTE_COMMANDS } from "./resumeFocusCommands";
 import { startVoice, voiceAvailable } from "./voice/start";
 import { navigate, openView, paletteOpen, paletteSeed, pendingRequests, refreshRequests, resolvedTheme, reviewRequestId, setMode, setTheme, shortcutsOpen, toast, toggleAgentPanel, closeView, agentApp } from "../state/store";
 import { protection } from "../state/lock";
@@ -122,6 +123,8 @@ export const COMMANDS: Record<string, () => void> = {
   // The Look panel (docs/design/quick-style/DESIGN.md): ⇧⌘L, the palette, and the desktop's View › Appearance & Layout…, which
   // reaches the shell even while a native page has the keyboard. Every window has its own (runtime windows too).
   "quickStyle.toggle": () => { paletteOpen.value = false; toggleQuickStyle(); },
+  // Resume strip and focus mode (frame/resumeFocusCommands.ts).
+  ...RESUME_FOCUS_COMMANDS,
 };
 
 /** Commands the palette lists (title, keywords), when they can work now. */
@@ -163,6 +166,8 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   { name: "workspaceNext", title: "Next workspace", sub: "Switch to the next workspace", keywords: ["workspace", "profile", "space", "next", "switch", "swipe"], icon: "layers", available: () => orderedWorkspaces(contexts.value).length > 1, shortcut: "Ctrl+Shift+]" },
   // Handled by the palette itself when it is open (it clears the field and stays, in the "All" scope).
   { name: "workspaceSearch", title: "Search this workspace…", sub: "Open tabs, Editor files and Agent chats in the workspace in front", keywords: ["search", "find", "workspace", "tab", "tabs", "file", "files", "chat", "chats", "conversation"], icon: "search", available: () => !isRuntimeWindow },
+  // Resume strip and focus mode (frame/resumeFocusCommands.ts).
+  ...RESUME_FOCUS_PALETTE_COMMANDS,
 ];
 
 /** Everything the palette lists: the fixed commands, the other workspaces by name, then the person's saved layouts (a recipe launches through its confirm dialog). */
