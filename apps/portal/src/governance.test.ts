@@ -95,7 +95,7 @@ describe("identity-provider group mappings", () => {
     expect(parseSnapshot('{"eng":"a"}')).toHaveProperty("error");
   });
   it("summarises a plan including removals", () => {
-    const p = { applied: false, gain: [{}], change: [], lose: [{}, {}], removeFromOrganization: ["u"], removalEffects: null, protected: [], pendingSignIn: [], skippedGroups: [] } as never;
+    const p = { applied: false, gain: [{}], change: [], lose: [{}, {}], removeFromOrganization: ["u"], removalEffects: null, protected: [], protectedNotes: [], pendingSignIn: [], skippedGroups: [] } as never;
     expect(planSummary(p)).toBe("1 gain, 0 change role, 2 lose access, 1 leave the organization");
   });
 });

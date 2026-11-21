@@ -76,7 +76,7 @@ export function IdentityGroupsSection({ editable }: { editable: boolean }) {
                     <strong>{planSummary(plan)}.</strong>
                     {plan.removalEffects && <div>{plan.removalEffects.revokes}<br />{plan.removalEffects.keeps}</div>}
                     {plan.pendingSignIn.length > 0 && <div>{plan.pendingSignIn.length} not signed in yet; access follows their first sign-in.</div>}
-                    {plan.protected.length > 0 && <div>{plan.protected.length} owner or admin kept, because a provider fault must not lock the organization out.</div>}
+                    {plan.protectedNotes.map((n) => <div key={n.userId}>{n.email}: {n.reason}</div>)}
                   </Note>
                 )}
               </>
