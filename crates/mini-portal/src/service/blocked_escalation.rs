@@ -383,7 +383,10 @@ pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str, work_order: Option<&str
         if !mine && !can_see(tx, user, &wo) {
             continue;
         }
-        out.push(decision_json(tx, &d, &wo, now)?["decision"].take());
+        let mut item = decision_json(tx, &d, &wo, now)?["decision"].take();
+        // Whether the caller, as things stand now, independently qualifies to decide this kind. Being named as an owner never counts.
+        item["callerCanDecide"] = json!(d.status == "pending" && qualifies(tx, &user.id, &wo, &d.kind));
+        out.push(item);
     }
     Ok(json!({"decisions": out}))
 }

@@ -602,3 +602,23 @@ A kit is a versioned starting point for a workspace: required and optional apps,
 | `DELETE /orgs/{org}/kits/{name}` | retract (recipients no longer see it) |
 
 The body is shape-checked (32 KiB max): a closed set of fields (`format`, `host.minVersion`, `apps`, `layout`, `links`, `instructions`); keys that name a session, path, command or credential are refused, as are `file:`/`javascript:` links, local paths and secret-looking text. The shell previews what applying would do (missing required app or too-old host blocks; a missing optional app is left out), applies to a **new** workspace only, and records the adopted version on this device. A newer version shows a diff and changes nothing until accepted. Kits never install apps, run commands or carry billing.
+
+## Blocked-job escalation (Prompt 59)
+
+An agreed human path, not a feed and not an approval bypass. A work order names a **primary owner** and an eligible **fallback**. When a pending decision on it passes its deadline, the job is `blocked`, one escalation is routed to the person allowed to act, and the acknowledgement is visible to both teams. Elapsed time is never approval. All bodies are camelCase.
+
+| Route | What |
+| --- | --- |
+| `GET /orgs/{org}/work-orders/{wo}/escalation-owners` | `{owners:{primary, fallback, primaryAway}}` (people are `{id,name}`) |
+| `PUT /orgs/{org}/work-orders/{wo}/escalation-owners` `{requesterWorkspaceId, deciderWorkspaceId, primaryUserId?, fallbackUserId?}` | name the two teams and the owners; the fallback must be a different person. Needs `ManageWorkspace` on the deciding team. Audited |
+| `PUT /orgs/{org}/work-orders/{wo}/escalation-owners/away` `{away}` | mark the primary away or back; audited |
+| `POST /orgs/{org}/work-orders/{wo}/decisions` `{decisionRef, kind: approval\|acceptance, deadlineAt}` | register a pending decision. Registering the same `decisionRef` again changes nothing |
+| `GET /orgs/{org}/blocked-decisions?workOrderId=&routedToMe=` | `{decisions:[decision]}` for the caller's teams |
+| `POST /orgs/{org}/escalations/wake` | run the escalation rules now (the portal's periodic sweep does the same); `{created, rerouted}`. Safe to repeat |
+| `POST /blocked-decisions/{id}/acknowledge` | the routed person confirms they have it; the first acknowledgement stands. Not a decision |
+| `POST /blocked-decisions/{id}/resolve` `{outcome: approved\|rejected}` | decide. Only someone who independently qualifies for that decision kind on the deciding team |
+
+A decision is `{id, workOrderId, decisionRef, kind, status: pending|resolved, deadlineAt, blocked, blockedReason: {code:"decision_overdue", overdueMs, waitingOn:{id,name}, requestedBy:{id,name}}|null, requesterTeam, deciderTeam, owners, escalation: {at, state: unrouted|routed|acknowledged, routedTo, role: primary|fallback, reason, routeCount, acknowledgedBy, acknowledgedAt}|null, resolution: {by, at, outcome}|null, callerCanDecide}`. `reason` is `primary_available`, `primary_away`, `primary_lost_access`, `primary_not_named` or `no_eligible_owner`; with the last, nothing is routed and the decision stays pending.
+
+* Routing: the primary owner if present and qualified; otherwise the fallback if they qualify; otherwise nobody. A route changes only when the holder stops qualifying, and every change is audited (`escalation.created`, `escalation.rerouted`, `escalation.acknowledged`, `decision.resolved`).
+* Errors: `403 forbidden` with `detail.code: "escalation_not_eligible"` (named but not qualified) or `"escalation_not_routed_to_you"`; `409 conflict` with `detail.code: "escalation_already_resolved"` and `detail.resolvedBy` / `detail.outcome` for a late response, which changes nothing.

@@ -1,0 +1,96 @@
+// Blocked-job view (Prompt 59): why a job is blocked, who the escalation went to, and the
+// acknowledgement both teams see. Shown inside the Mentions inbox and Approvals; not a feed of its own.
+import { useState } from "preact/hooks";
+import { Button, Pill } from "@mini/kit";
+import { Async, useBusy, useNow, useResource } from "../kitx";
+import { useLive, useSession } from "../session";
+import { fmtTime } from "../util";
+import { acknowledgeDecision, blockedDecisions, resolveDecision } from "../escalationApi";
+import {
+  ESC_STATUS_LABEL, ackWords, actionsFor, blockedWhy, deadlineLabel, escStatus, rejectionWords, resolutionWords, routedWords, sortDecisions,
+  type EscDecision, type EscStatus,
+} from "../escalation";
+
+const KIND: Record<EscStatus, "ok" | "warn" | "danger" | "neutral" | "progress"> = {
+  waiting: "neutral", blocked: "danger", unrouted: "danger", routed: "warn", acknowledged: "progress", resolved: "ok",
+};
+
+export function BlockedEscalation({ org, routedToMe = false, workOrderId }: { org: string; routedToMe?: boolean; workOrderId?: string }) {
+  const s = useSession();
+  const now = useNow();
+  const res = useResource(() => blockedDecisions(org, { routedToMe, workOrderId }), [org, routedToMe, workOrderId]);
+  useLive(["tasks"], () => void res.reload());
+  return (
+    <section aria-labelledby="blocked-jobs-h" style={{ marginBottom: 16 }}>
+      <h2 id="blocked-jobs-h" style={{ fontSize: 15, margin: "0 0 8px" }}>Blocked jobs</h2>
+      <Async res={res} rows={2} isEmpty={(l) => l.length === 0} empty={<p class="muted">No decisions are waiting on a deadline.</p>}>
+        {(list) => (
+          <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 10 }}>
+            {sortDecisions(list).map((d) => (
+              <li key={d.id}>
+                <DecisionCard d={d} meId={s.me.user.id} now={now} onChanged={() => void res.reload()} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </Async>
+    </section>
+  );
+}
+
+function DecisionCard({ d, meId, now, onChanged }: { d: EscDecision; meId: string; now: number; onChanged: () => void }) {
+  const [busy, wrap] = useBusy();
+  const [problem, setProblem] = useState<{ late: boolean; message: string } | null>(null);
+  const status = escStatus(d);
+  const can = actionsFor(d, meId);
+  const act = (fn: () => Promise<unknown>) =>
+    wrap(async () => {
+      setProblem(null);
+      try {
+        await fn();
+      } catch (e) {
+        setProblem(rejectionWords(e));
+      }
+      onChanged();
+    });
+  const owners = d.owners;
+  return (
+    <article aria-label={`${d.decisionRef}: ${ESC_STATUS_LABEL[status]}`} style={{ border: "1px solid var(--hair)", borderRadius: 10, padding: 12, display: "flex", flexDirection: "column", gap: 6 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <b>{d.decisionRef}</b>
+        <Pill kind={KIND[status]} dot>{ESC_STATUS_LABEL[status]}</Pill>
+        <span class="muted" style={{ fontSize: 12.5 }}>{d.requesterTeam.name} → {d.deciderTeam.name}</span>
+      </div>
+      {blockedWhy(d) && <p style={{ margin: 0 }}>{blockedWhy(d)}</p>}
+      {d.status === "pending" && (
+        <p class="muted" style={{ margin: 0, fontSize: 12.5 }}>
+          {deadlineLabel(d, now)} ({fmtTime(d.deadlineAt)}). Time passing is never approval.
+        </p>
+      )}
+      <p class="muted" style={{ margin: 0, fontSize: 12.5 }}>
+        Primary owner: {owners.primary?.name ?? "not named"}{owners.primaryAway ? " (away)" : ""}. Fallback: {owners.fallback?.name ?? "not named"}.
+      </p>
+      {routedWords(d) && <p style={{ margin: 0 }}>{routedWords(d)}</p>}
+      {ackWords(d) && <p role="status" style={{ margin: 0 }}>{ackWords(d)}</p>}
+      {resolutionWords(d) && <p style={{ margin: 0 }}>{resolutionWords(d)}</p>}
+      {problem && (
+        <p role="alert" style={{ margin: 0, color: "var(--danger, #b3261e)" }}>
+          {problem.late ? "Too late. " : ""}{problem.message}
+        </p>
+      )}
+      {(can.acknowledge || can.resolve) && (
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {can.acknowledge && (
+            <Button size="sm" disabled={busy} onClick={() => void act(() => acknowledgeDecision(d.id))}>Acknowledge</Button>
+          )}
+          {can.resolve && (
+            <>
+              <Button size="sm" kind="primary" disabled={busy} onClick={() => void act(() => resolveDecision(d.id, "approved"))}>Approve</Button>
+              <Button size="sm" disabled={busy} onClick={() => void act(() => resolveDecision(d.id, "rejected"))}>Reject</Button>
+            </>
+          )}
+        </div>
+      )}
+    </article>
+  );
+}
