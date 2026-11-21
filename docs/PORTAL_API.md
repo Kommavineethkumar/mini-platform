@@ -545,6 +545,18 @@ A new portal must not be taken by whoever reaches it first, so the first account
 
 Covered by `crates/mini-portal/tests/setup_code.rs` and `hosting.rs`.
 
+### Private catalog: importing a signed bundle (Prompt 48)
+
+For a portal on a restricted network. The operator carries a signed catalog bundle in (`bundle.json`, `bundle.json.sig`, `packages/*.minipkg`) and imports it on the server, with no network:
+
+`mini portal import-bundle DIR --trusted-key HEX --operator EMAIL [--data DIR]`
+
+It opens the portal's database directly, so it runs only where the data folder is, on a stopped portal. `HEX` is the Ed25519 public key the operator trusts; Mini's root key does not sign bundles yet, so the operator passes it by hand. The bundle is imported as a whole or not at all. Refusals, each recorded with a reason: `broken_signature`, `malformed`, `unsupported_host` (the bundle needs a newer Mini than this portal runs), `missing_package`, `package_digest_mismatch`, `version_conflict`, `expired`, `superseded` (an older `bundleVersion` than one already imported). Accepted packages appear in the Public catalog and are installed and upgraded through the portal like any other listing.
+
+* `GET /catalog/bundle` (any signed-in user) → `{origins: {"appId@version": {source, signer, bundleSha256}}, lastImport, highestBundleVersion}`. `origins` answers "where did this app come from" for every member. `lastImport` is `{outcome, reason, origin, bundleVersion, packages:[{appId, version}], checkedAt}` for the **operator only**, and `null` for everyone else, so a refusal reason never reaches members. `outcome` is `valid` or one of the refusals above.
+
+Covered by `crates/mini-portal/tests/private_catalog.rs` (the refusals end to end, and the command on a stopped portal) and `crates/mini/tests/private_catalog.rs` (a real host and portal: discover, install, upgrade 1.0.0 to 1.1.0 through the portal alone).
+
 ## Seeding (`--seed-demo`)
 
 Creates operator `admin@acme.test` (password printed once), org **Acme** with workspaces *Engineering* (projects *Mini 1.4*, *Parity*) and *Support*, members with each role, nine Team board tasks for Engineering / Mini 1.4 (created as the people involved through the task service; written only while that project has no board, so a re-run never brings back deleted tasks), the **Software team** template applied to Engineering (once: only while the workspace has no `template` setting, so a re-run never undoes an admin's change) with Type, Priority, Story points, Sprint and Component values on the tasks (an old demo database gets them filled in once, for tasks that have no field values; a re-seed otherwise changes nothing), while Support keeps the default (and the "Choose a template" card), an org template (Team board and Agent required; Notes, Terminal, Editor and Browser suggested), and publishes every first-party package from the embedded `packages/` set to the public catalog, all through the same code paths as the API (no fixtures written straight into tables). Demo accounts (`admin`, `priya`, `sara`, `rahul`, `lena`, `vinny` `@acme.test`) and their passwords are printed once on first seed; a second run leaves existing accounts unchanged.
