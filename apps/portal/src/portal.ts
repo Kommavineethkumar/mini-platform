@@ -7,6 +7,7 @@ import { reviewsByEntry, snapshotMetaOf, type ReviewView } from "./collab";
 import { normMyFederation, normOrgFederation } from "./federation";
 import { activityDays, bare } from "./util";
 import { impactApi } from "./policyImpact";
+import { cleanQuery, normSearch, type ProjectSearch } from "./projectsearch";
 
 let account = "";
 export const setAccount = (id: string) => { account = id; };
@@ -385,6 +386,10 @@ export async function packetReviews(org: string, projectId: string, packetId: st
   const bodies = await Promise.all(metas.map((m) => snapshot(m.id).then((s) => ({ id: m.id, authorId: m.authorId, authorName: m.authorName, createdAt: m.createdAt, body: s.body }), () => null)));
   return reviewsByEntry(packetId, bodies.filter((b): b is NonNullable<typeof b> => !!b));
 }
+/** Search this project (Prompt 24): its shared task titles, published notes and research packets only. `404` without access. */
+export const projectSearch = async (p: string, q: string): Promise<ProjectSearch> => normSearch(await req("GET", `/projects/${enc(bare(p))}/search${qs({ q: cleanQuery(q) })}`), p);
+/** One task through the normal checks (`GET /tasks/{id}`). */
+export const task = async (id: string): Promise<OrgTask> => { const r: any = await req("GET", `/tasks/${enc(id)}`); return normTask(r?.task ?? r); };
 export const deleteSnapshot = (id: string) => req("DELETE", `/snapshots/${enc(id)}`);
 
 export const skills = async (o: string) => asList<Skill>(await req("GET", `/orgs/${enc(o)}/skills`), "skills");

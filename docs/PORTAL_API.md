@@ -414,6 +414,17 @@ A snapshot is a read-only picture of something a member chose to share with the 
 * `DELETE /snapshots/{id}` → `{ok: true}`. The author, a workspace/project admin of where it is shared, or an org owner/admin. Everyone else who can see it gets `403`.
 * Audit and feed: `snapshot.create` and `snapshot.delete` (target kind `snapshot`; `detail`: `{kind, title, size}`, never the body).
 
+### Search this project (Prompt 24)
+
+`GET /projects/{p}/search?q=` → `{project: {id, name, workspaceId, workspaceName}, query, results: [Result], total, truncated}` answers what the caller can find in **one** project: task titles on its board, published notes, and shared Browser research packets. It reads the live records each time (there is no team index and nothing is copied), and it is kept separate from workspace-wide search.
+
+* The caller needs `ViewProject` on `p`, checked on every call. Otherwise it is `404` (the project's existence stays hidden), so a newly revoked membership stops results immediately. Task titles also need `ReadTasks`. Task notes are never returned.
+* Notes and packets are the project's live, `org`-visibility snapshots of kind `note` and `report`. Research packets are `report`s whose body has `type: "research-packet"`. `link` snapshots, workspace-only snapshots and other projects' snapshots never appear, even for their author or an org admin.
+* `q`: at most 200 characters, case-insensitive substring. It is matched on the task title, the note's title and text, and the packet's title, page titles, URLs and notes. An empty `q` lists everything shared in the project. Newest first, at most 100 results.
+* `Result`: `{source: "task"|"note"|"packet", id, title, snippet, updatedAt, createdBy?, revision?, historical, supersededBy?, projectId, projectName}`.
+* **Current vs historical.** Snapshots never change, so a revision is a new snapshot. Within the project, snapshots of one source with the same base title form a chain (a packet's ` (vN)` suffix is ignored). The newest one, or the one with the highest packet `revision`, is current. Every older one has `historical: true` and `supersededBy` set to the current one's id. Revoking or expiring the current one makes the previous one current again.
+* Opening a result goes through the normal checks (`GET /snapshots/{id}`, `GET /tasks/{id}`). A result that was revoked, expired or deleted, or that is no longer visible, is `404` there.
+
 Published `data` policies may set `defaultSnapshotRetentionDays` and `maxSnapshotRetentionDays` to positive integers. When expiry is omitted, the default is applied (or the existing 30-day default if unset), capped at the configured maximum. Explicit `expiresAt` or `expiresInSec` beyond the maximum returns `400 invalid_input`.
 
 ## Enterprise governance (Wave 10)

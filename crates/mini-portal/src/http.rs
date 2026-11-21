@@ -391,6 +391,7 @@ pub fn router(state: PortalState) -> Router {
             get(get_project).patch(patch_project).delete(delete_project),
         )
         .route("/projects/{p}/summary", get(project_summary))
+        .route("/projects/{p}/search", get(project_search))
         .route(
             "/projects/{p}/milestones",
             get(list_project_milestones).post(create_project_milestone),
@@ -1121,6 +1122,15 @@ async fn project_summary(
     read!(s, c, |tx, u| {
         service::project_management::project_summary_by_id(tx, u, &p)
     })
+}
+
+async fn project_search(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(p): Path<String>,
+    Q(q): Q<service::project_search::ProjectSearchQ>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::project_search::search(tx, u, &p, &q))
 }
 
 async fn list_workspace_milestones(
