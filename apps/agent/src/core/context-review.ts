@@ -230,6 +230,7 @@ export function sendableSkills(list: readonly { name: string; body: string }[], 
 
 // ---- loading, shared by the run loop and the preview so both read the same way
 
+/** Skills a bot loads into its turn, and characters of each and of all. */
 export const MAX_BOT_SKILLS = 5;
 export const MAX_BOT_SKILL_CHARS = 8_000;
 export const MAX_BOT_SKILLS_TOTAL = 20_000;

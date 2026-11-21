@@ -1613,3 +1613,6 @@ export interface WorkAssignPort {
   subtask(t: { parentId: string; workspaceId: string; projectId: string | null; to: BotAddress; as: BotAddress; title: string; notes: string }): Promise<{ id: string; title: string }>;
 }
 export interface AgentPlatform { work?: WorkAssignPort }
+
+/** Prompt 35: what a run that went through a context review actually sent, left out, or why it did not start. */
+export interface Run { consumedContext?: import("./context-review").ConsumedContext }
