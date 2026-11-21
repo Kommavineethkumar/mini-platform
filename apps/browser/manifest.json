@@ -1943,6 +1943,10 @@
       "reason": "Show your tabs in Mini's sidebar."
     },
     {
+      "id": "portal.api",
+      "reason": "Send a research packet to a Portal project when you ask."
+    },
+    {
       "id": "schedule",
       "reason": "Bring a snoozed tab back at the time you picked, even when the Browser is closed."
     }
