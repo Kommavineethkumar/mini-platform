@@ -6,6 +6,7 @@ import type { AccessReview, AccessReviewItem, AgentRequest, AppConfig, BotInput,
 import { reviewsByEntry, snapshotMetaOf, type ReviewView } from "./collab";
 import { normMyFederation, normOrgFederation } from "./federation";
 import { activityDays, bare } from "./util";
+import { impactApi } from "./policyImpact";
 
 let account = "";
 export const setAccount = (id: string) => { account = id; };
@@ -274,6 +275,8 @@ export async function policies(o: string): Promise<PolicyRowDto[]> {
 }
 export const saveDraftPolicy = (o: string, area: string, json: unknown) => req("PUT", `/orgs/${enc(o)}/policies/${enc(area)}`, { json });
 export const publishPolicy = (o: string, area: string, note?: string) => req("POST", `/orgs/${enc(o)}/policies/${enc(area)}/publish`, note ? { note } : {});
+/** Impact preview of the Agent policy draft (Prompt 57): simulation only, nothing is dispatched. */
+export const policyImpact = impactApi(req);
 
 // ---------------------------------------------------------------- agent requests, audit, devices
 
