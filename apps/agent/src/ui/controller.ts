@@ -2682,8 +2682,13 @@ export class Controller {
   /** Runs whose change set this window is writing right now (an apply or revert in flight). */
   readonly changeSetBusy = new Set<string>();
 
+  /** This window's name on a change set's claim, so other windows wait while it writes (`changeSetActions.claim`). */
+  get changeSetOwner(): string {
+    return this.owner;
+  }
+
   private async changeSetAction(work: (d: ChangeSetDeps) => Promise<ChangeSetActionResult>): Promise<ChangeSetActionResult> {
-    const r = await work({ mini: this.mini, store: this.store, platform: this.platform, busy: this.changeSetBusy });
+    const r = await work({ mini: this.mini, store: this.store, platform: this.platform, busy: this.changeSetBusy, owner: this.owner });
     if (r.run) this.set({ runs: { ...this.state.runs, [r.run.id]: r.run } });
     return r;
   }

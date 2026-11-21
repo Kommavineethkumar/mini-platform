@@ -8,6 +8,7 @@
 // (`atomic: false`) and lists each file's outcome: applied, reverted, failed, conflict, left or untouched.
 import { computeUnifiedDiff } from "./diff";
 import { PATH_WRITERS } from "./files";
+import { OWNER_TIMEOUT_MS as CLAIM_TIMEOUT_MS } from "./resume";
 import { restoreSnapshots } from "./rewind-files";
 import { contentHash, contentOf } from "./snapshots";
 import type { AgentPlatform, FileSnapshot, RewindFilesResult, Run, RunContext, StepDiff } from "./types";
@@ -79,11 +80,38 @@ export interface ChangeSetRecord {
  * What a run keeps of its change set (on the run record, so it survives a reload): the proposal the person reviewed, the
  * latest record of what was written, and `applyingSince` while an apply or revert is under way. If that is still set
  * with no newer record, the work was cut off and which files it reached is not known: the person must check the files.
+ *
+ * `applyingSince` is also the claim that lets only one window write at a time: it is set by compare-and-swap on the
+ * run record (`ui/changeSetActions`), names the window holding it (`applyingOwner`) and is kept fresh while the work
+ * runs (`applyingHeartbeat`). Another window refuses to write while the heartbeat is recent, and treats a claim whose
+ * heartbeat stopped (its window closed or crashed) as cut off, as above.
  */
 export interface RunChangeSet {
   proposal: ChangeSet;
   record?: ChangeSetRecord;
   applyingSince?: number;
+  /** The window (one controller) holding the claim. Absent on claims kept before claims named their window. */
+  applyingOwner?: string;
+  /** When the holder last showed it is still writing; past `CLAIM_TIMEOUT_MS` the claim is stale. */
+  applyingHeartbeat?: number;
+}
+
+/**
+ * How often a window holding a change set's claim refreshes it, and how long without one before the claim is stale: the
+ * same timings as a run owner's heartbeat (`core/resume`).
+ */
+export { HEARTBEAT_MS as CLAIM_HEARTBEAT_MS, OWNER_TIMEOUT_MS as CLAIM_TIMEOUT_MS } from "./resume";
+
+/**
+ * Who holds the claim on this change set, as seen by window `owner` at `now`. A finished apply or revert saves its record
+ * and drops the claim in one compare-and-swap, so a claim still present is never older news than the record (a revert's
+ * claim can carry the same millisecond as the apply's record).
+ */
+export function changeSetClaim(cs: RunChangeSet | undefined, owner: string, now: number): "none" | "mine" | "other" | "stale" {
+  if (!cs?.applyingSince) return "none";
+  if (cs.applyingOwner === owner) return "mine";
+  const beat = cs.applyingHeartbeat ?? cs.applyingSince;
+  return cs.applyingOwner !== undefined && now - beat <= CLAIM_TIMEOUT_MS ? "other" : "stale";
 }
 
 /** The most text a run keeps for its change set (before + after of every file); larger proposals are refused. */

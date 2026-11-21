@@ -7,9 +7,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { decideChangeSet, proposeChangeSet, revertChangeSet, writesFromRun, type ChangeSetRecord } from "../src/core/change-set";
+import { CLAIM_TIMEOUT_MS, decideChangeSet, proposeChangeSet, revertChangeSet, writesFromRun, type ChangeSetRecord } from "../src/core/change-set";
 import { AgentStore } from "../src/core/store";
-import { decideRunChangeSet, interruptedChangeSet, proposeRunChangeSet, revertRunChangeSet, type ChangeSetDeps } from "../src/ui/changeSetActions";
+import { HELD_ELSEWHERE, decideRunChangeSet, interruptedChangeSet, proposeRunChangeSet, revertRunChangeSet, type ChangeSetDeps } from "../src/ui/changeSetActions";
 import { runTurn } from "../src/core/loop";
 import { sendChangeSetToEditor } from "../src/ui/common";
 import { FakePlatform, action, done, opts, text, tool } from "./fake";
@@ -192,7 +192,7 @@ describe("Agent change set on a disposable repo", () => {
 
 describe("Agent change set kept on the run record", () => {
   /** A window over the platform's store; a second call is a reopened window (new store object, nothing in memory). */
-  const window = (h: ReturnType<typeof host>): ChangeSetDeps => ({ mini: (h.ctl as { mini: ChangeSetDeps["mini"] }).mini, store: new AgentStore(h.p.store), platform: h.p, busy: new Set(), now: () => 7 });
+  const window = (h: ReturnType<typeof host>, owner = "w1", now = () => 7): ChangeSetDeps => ({ mini: (h.ctl as { mini: ChangeSetDeps["mini"] }).mini, store: new AgentStore(h.p.store), platform: h.p, busy: new Set(), owner, now });
 
   async function dryRun(h: ReturnType<typeof host>) {
     h.p.script = [
@@ -226,7 +226,7 @@ describe("Agent change set kept on the run record", () => {
     expect(kept?.changeSet?.proposal.files.map((f) => f.path)).toEqual(["src/greet.ts", "README.md"]);
     expect(kept?.changeSet?.record).toMatchObject({ status: "applied", atomic: false });
     expect(outcomes(kept!.changeSet!.record!)).toEqual({ "src/greet.ts": "applied", "README.md": "applied" });
-    expect(interruptedChangeSet(kept?.changeSet, false)).toBe(false);
+    expect(interruptedChangeSet(kept?.changeSet, false, "w1", 7)).toBe(false);
     expect((await decideRunChangeSet(window(h), runId, "rejected")).ok).toBe(false); // decided once only
 
     writeFileSync(join(repo, "notes.txt"), "unrelated, edited\n");
@@ -255,9 +255,13 @@ describe("Agent change set kept on the run record", () => {
     await proposeRunChangeSet(window(h), runId);
     const w = window(h);
     const run = (await w.store.getRun(runId))!;
-    await w.store.saveRun({ ...run, changeSet: { ...run.changeSet!, applyingSince: 6 } });
+    await w.store.saveRun({ ...run, changeSet: { ...run.changeSet!, applyingSince: 6, applyingOwner: "w1" } });
     const reopened = await window(h).store.getRun(runId);
-    expect(interruptedChangeSet(reopened?.changeSet, false)).toBe(true);
+    // the same window reopened, or any window once the claim has gone stale
+    expect(interruptedChangeSet(reopened?.changeSet, false, "w1", 7)).toBe(true);
+    expect(interruptedChangeSet(reopened?.changeSet, false, "w2", 6 + CLAIM_TIMEOUT_MS + 1)).toBe(true);
+    // another window while the claim is still fresh: it is being written, not cut off
+    expect(interruptedChangeSet(reopened?.changeSet, false, "w2", 7)).toBe(false);
   });
 
   it("an injected failure through the run is kept per file after a reload", async () => {
@@ -271,5 +275,106 @@ describe("Agent change set kept on the run record", () => {
     expect(rec?.summary).toContain("not as one transaction");
     expect(outcomes(rec!)).toEqual({ "src/greet.ts": "reverted", "README.md": "failed" });
     expect(status()).toBe("");
+  });
+
+  /** Hold every `editor.write.v1` until `open()`, so two windows' actions overlap. */
+  function gateWrites(h: ReturnType<typeof host>) {
+    const inner = h.p.invokeImpl;
+    let open!: () => void;
+    const gate = new Promise<void>((r) => (open = r));
+    let started!: () => void;
+    const firstWrite = new Promise<void>((r) => (started = r));
+    h.p.invokeImpl = async (a, input, n) => {
+      if (a === "editor.write.v1") {
+        started();
+        await gate;
+      }
+      return inner(a, input, n);
+    };
+    return { open: () => open(), firstWrite };
+  }
+
+  it("two windows racing to approve: one claims and applies once, the other is told another window is applying", async () => {
+    const h = host();
+    const runId = await dryRun(h);
+    await proposeRunChangeSet(window(h, "w1"), runId);
+    const g = gateWrites(h);
+    const first = decideRunChangeSet(window(h, "w1"), runId, "approved");
+    await g.firstWrite; // w1 holds the claim and is mid-apply
+    const second = await decideRunChangeSet(window(h, "w2"), runId, "approved");
+    expect(second).toMatchObject({ ok: false, error: HELD_ELSEWHERE });
+    const rejected = await decideRunChangeSet(window(h, "w2"), runId, "rejected");
+    expect(rejected).toMatchObject({ ok: false, error: HELD_ELSEWHERE });
+    g.open();
+    expect((await first).ok).toBe(true);
+    expect(h.writes).toEqual(["src/greet.ts", "README.md"]); // each file written once
+    const kept = await window(h, "w2").store.getRun(runId);
+    expect(kept?.changeSet?.record?.status).toBe("applied");
+    // once w1 is done the claim is released: w2 sees the decision, not a held claim
+    expect(await decideRunChangeSet(window(h, "w2"), runId, "approved")).toMatchObject({ ok: false, error: "This change set was already decided." });
+  });
+
+  it("two windows starting an approve at the same instant: exactly one wins the compare-and-swap", async () => {
+    const h = host();
+    const runId = await dryRun(h);
+    await proposeRunChangeSet(window(h, "w1"), runId);
+    const results = await Promise.all([decideRunChangeSet(window(h, "w1"), runId, "approved"), decideRunChangeSet(window(h, "w2"), runId, "approved")]);
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    const loser = results.find((r) => !r.ok)!;
+    expect([HELD_ELSEWHERE, "This change set was already decided."]).toContain(loser.error);
+    expect(h.writes).toEqual(["src/greet.ts", "README.md"]);
+  });
+
+  it("two windows racing to revert: one puts the files back, the other waits", async () => {
+    const h = host();
+    const runId = await dryRun(h);
+    await proposeRunChangeSet(window(h, "w1"), runId);
+    expect((await decideRunChangeSet(window(h, "w1"), runId, "approved")).ok).toBe(true);
+    h.writes.length = 0;
+    const g = gateWrites(h);
+    const first = revertRunChangeSet(window(h, "w2"), runId);
+    await g.firstWrite;
+    expect(await revertRunChangeSet(window(h, "w1"), runId)).toMatchObject({ ok: false, error: HELD_ELSEWHERE });
+    g.open();
+    expect((await first).ok).toBe(true);
+    expect(h.writes).toEqual(["README.md", "src/greet.ts"]); // put back once each, newest change first
+    expect(status()).toBe("");
+    expect((await window(h, "w1").store.getRun(runId))?.changeSet?.record?.status).toBe("reverted");
+  });
+
+  it("a claim left by a crashed window blocks others until it goes stale, then another window takes over", async () => {
+    const h = host();
+    const runId = await dryRun(h);
+    await proposeRunChangeSet(window(h, "w1"), runId);
+    const w = window(h, "w0");
+    const run = (await w.store.getRun(runId))!;
+    // w0 claimed at t=100 and crashed before writing anything (no heartbeat since)
+    await w.store.saveRun({ ...run, changeSet: { ...run.changeSet!, applyingSince: 100, applyingOwner: "w0", applyingHeartbeat: 100 } });
+    const fresh = await decideRunChangeSet(window(h, "w2", () => 100 + CLAIM_TIMEOUT_MS), runId, "approved");
+    expect(fresh).toMatchObject({ ok: false, error: HELD_ELSEWHERE });
+    expect(h.writes).toEqual([]);
+    const later = await decideRunChangeSet(window(h, "w2", () => 101 + CLAIM_TIMEOUT_MS), runId, "approved");
+    expect(later.ok).toBe(true);
+    expect(read("src/greet.ts")).toBe(PATCHED);
+    const kept = (await window(h, "w2").store.getRun(runId))?.changeSet;
+    expect(kept?.record?.status).toBe("applied");
+    expect(interruptedChangeSet(kept, false, "w9", 10 ** 12)).toBe(false); // the claim ended with the record
+  });
+
+  it("a window holding the claim keeps it fresh while it writes", async () => {
+    const h = host();
+    const runId = await dryRun(h);
+    await proposeRunChangeSet(window(h, "w1"), runId);
+    const g = gateWrites(h);
+    const d = { ...window(h, "w1", () => Date.now()), heartbeatMs: 5 };
+    const first = decideRunChangeSet(d, runId, "approved");
+    await g.firstWrite;
+    const since = (await d.store.getRun(runId))?.changeSet?.applyingSince ?? 0;
+    await new Promise((r) => setTimeout(r, 40));
+    const held = (await d.store.getRun(runId))?.changeSet;
+    expect(held?.applyingOwner).toBe("w1");
+    expect(held?.applyingHeartbeat ?? 0).toBeGreaterThan(since);
+    g.open();
+    expect((await first).ok).toBe(true);
   });
 });
