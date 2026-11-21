@@ -48,12 +48,19 @@ that pilot workspace (members and admins of it; viewers and guests are refused).
 ## Gating
 
 `rollouts::gate` is applied in `packages::catalog_items`, and `rollouts::held_from_user` in
-`packages::authorize_download`. Only the newest rollout of each app counts.
+`packages::authorize_download`. Each `(app, toVersion)` pair is decided by the newest rollout that staged it, so a
+later rollout of the same app does not release an older held version.
 
 * A context in a workspace the rollout is not offered to is shown the newest *other* approved version
   (normally `fromVersion`), and a download of `toVersion` is 404 — so other groups are unaffected.
+* A version whose deciding rollout ended in `stopped` or `rolledBack` stays held from everyone except approvers.
+  It is released again only by a later rollout of that same version that reaches `broad`.
+* A version with a public listing cannot be staged (409): anyone can fetch it, so no org can hold it back. The
+  other way round, a version an org is holding cannot be listed publicly (409) until that rollout reaches `broad`.
 * Org approvers can always download `toVersion` (they test before promoting).
-* Each staged catalog entry carries `rollout: {id, stage, fromVersion, toVersion, pilot, rollBack}`.
+* Only pilot workspaces and the people who manage the rollout see a `rollout` key on the catalog entry
+  (`{id, stage, fromVersion, toVersion, pilot, rollBack}`). For everyone else the entry looks exactly as it would
+  with no rollout at all.
 
 Approving the `toVersion` listing while a rollout is in `pilot` does **not** open it to everyone: staging before
 approval is the intended order. If `toVersion` is published by someone who can approve for the org, its org listing is
