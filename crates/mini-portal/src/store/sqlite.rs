@@ -2100,6 +2100,16 @@ impl Tx for SqliteTx<'_> {
             },
         )
     }
+    fn portfolio_dependency_edges(
+        &mut self,
+        org_id: &str,
+    ) -> MiniResult<Vec<(String, String, String, String)>> {
+        self.many(
+            "SELECT d.dependent_kind, d.dependent_id, s.kind, s.item_id FROM portfolio_dependencies d JOIN portfolio_shares s ON s.id = d.share_id JOIN portfolios p ON p.id = d.portfolio_id WHERE p.org_id = ?1 ORDER BY d.id",
+            [org_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+    }
     fn insert_portfolio_review(&mut self, r: &PortfolioReview) -> MiniResult<()> {
         self.exec(
             "INSERT INTO portfolio_reviews(id, portfolio_id, reviewed_by, reviewed_at, snapshot) VALUES (?1,?2,?3,?4,?5)",

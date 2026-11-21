@@ -145,6 +145,24 @@ fn a_cycle_through_a_milestones_tasks_is_refused() {
 }
 
 #[test]
+fn an_in_project_task_dependency_added_after_cross_project_links_cannot_close_a_loop() {
+    let f = fx();
+    let ta = f.task(&f.a, "API endpoint", None);
+    let ta2 = f.task(&f.a, "API docs", None);
+    let tb = f.task(&f.b, "Invoice screen", None);
+    let (sa, sb) = (f.share("task", &ta), f.share("task", &tb));
+    // Invoice screen waits on the API endpoint, and the API docs wait on the invoice screen.
+    assert_eq!(f.depend("task", &tb, &sa).0, 200);
+    assert_eq!(f.depend("task", &ta2, &sb).0, 200);
+    // The endpoint waiting on the docs (same project, so a plain task dependency) closes endpoint -> docs -> screen -> endpoint.
+    let r = f.p.post(&format!("/tasks/{ta}/dependencies"), &f.c.w.op, json!({"dependsOnTaskId": ta2}));
+    assert!(is_cycle(&r), "{:?}", r);
+    // The reverse direction is not a loop and still works.
+    let ok = f.p.post(&format!("/tasks/{ta2}/dependencies"), &f.c.w.op, json!({"dependsOnTaskId": ta}));
+    assert_eq!(ok.0, 200, "{:?}", ok);
+}
+
+#[test]
 fn a_changed_due_date_shows_as_a_late_commitment_and_at_risk() {
     let f = fx();
     let ma = f.milestone(&f.a, "Ship API", "2030-01-01");

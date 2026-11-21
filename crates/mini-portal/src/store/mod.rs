@@ -166,6 +166,9 @@ pub trait Tx {
     fn insert_portfolio_dependency(&mut self, d: &PortfolioDependency) -> MiniResult<()>;
     fn portfolio_dependencies(&mut self, portfolio_id: &str)
         -> MiniResult<Vec<PortfolioDependency>>;
+    /// Every cross-project dependency in the org as `(dependent kind, dependent id, shared kind, shared id)`, across all portfolios.
+    fn portfolio_dependency_edges(&mut self, org_id: &str)
+        -> MiniResult<Vec<(String, String, String, String)>>;
     fn insert_portfolio_review(&mut self, r: &PortfolioReview) -> MiniResult<()>;
     fn latest_portfolio_review(&mut self, portfolio_id: &str)
         -> MiniResult<Option<PortfolioReview>>;

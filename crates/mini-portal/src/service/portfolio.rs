@@ -311,7 +311,7 @@ pub fn add_dependency(
     }
     let from = node(kind, &input.dependent_id);
     let to = node(&share.kind, &share.item_id);
-    if creates_cycle(tx, &p, &existing, &from, &to)? {
+    if creates_cycle(tx, &p.org_id, &from, &to)? {
         return Err(MiniError::invalid(
             "This dependency would create a cycle across projects.",
         )
@@ -340,34 +340,25 @@ pub fn add_dependency(
     Ok(json!({"dependency": dependency_json(&dep)}))
 }
 
-fn node(kind: &str, id: &str) -> String {
+pub(crate) fn node(kind: &str, id: &str) -> String {
     format!("{kind}:{id}")
 }
 
-/// Would `from -> to` close a loop? The graph is the portfolio's cross-project dependencies plus the org's in-project
-/// task dependencies and each milestone's tasks, so a loop through a task chain or a milestone is caught too.
-fn creates_cycle(
+/// Every "waits on" edge in the org, keyed by `kind:id`: cross-project dependencies (in any portfolio), in-project task
+/// dependencies, and each milestone waiting on its own tasks. Both cycle checks (this one and `tasks::add_dependency`) walk it,
+/// so a loop through a task chain, a milestone or another portfolio is caught whichever edge is added last.
+pub(crate) fn org_dependency_graph(
     tx: &mut dyn Tx,
-    p: &PortfolioRow,
-    existing: &[PortfolioDependency],
-    from: &str,
-    to: &str,
-) -> MiniResult<bool> {
-    let shares: HashMap<String, PortfolioShare> = tx
-        .portfolio_shares(&p.id)?
-        .into_iter()
-        .map(|s| (s.id.clone(), s))
-        .collect();
+    org_id: &str,
+) -> MiniResult<HashMap<String, Vec<String>>> {
     let mut graph: HashMap<String, Vec<String>> = HashMap::new();
-    for d in existing {
-        if let Some(s) = shares.get(&d.share_id) {
-            graph
-                .entry(node(&d.dependent_kind, &d.dependent_id))
-                .or_default()
-                .push(node(&s.kind, &s.item_id));
-        }
+    for (dependent_kind, dependent_id, kind, item_id) in tx.portfolio_dependency_edges(org_id)? {
+        graph
+            .entry(node(&dependent_kind, &dependent_id))
+            .or_default()
+            .push(node(&kind, &item_id));
     }
-    for (task, blocker) in tx.task_dependency_edges(&p.org_id)? {
+    for (task, blocker) in tx.task_dependency_edges(org_id)? {
         graph
             .entry(node("task", &task))
             .or_default()
@@ -375,7 +366,7 @@ fn creates_cycle(
     }
     // A milestone is only done when its tasks are, so it waits on each of them. Without these edges a loop through a
     // milestone's tasks (task -> other project's milestone -> its task -> this milestone) would slip through.
-    for task in tx.tasks_for_org(&p.org_id, None)? {
+    for task in tx.tasks_for_org(org_id, None)? {
         if let Some(milestone) = &task.milestone_id {
             graph
                 .entry(node("milestone", milestone))
@@ -383,6 +374,17 @@ fn creates_cycle(
                 .push(node("task", &task.id));
         }
     }
+    Ok(graph)
+}
+
+/// Would `from -> to` close a loop in the org's dependency graph?
+pub(crate) fn creates_cycle(
+    tx: &mut dyn Tx,
+    org_id: &str,
+    from: &str,
+    to: &str,
+) -> MiniResult<bool> {
+    let graph = org_dependency_graph(tx, org_id)?;
     let mut queue = VecDeque::from([to.to_owned()]);
     let mut seen = HashSet::new();
     while let Some(next) = queue.pop_front() {
