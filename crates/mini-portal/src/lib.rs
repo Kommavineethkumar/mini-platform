@@ -38,6 +38,7 @@ pub mod perm;
 pub mod ratelimit;
 pub mod redact;
 pub mod relay;
+pub mod review_page;
 pub mod scan;
 pub mod seed;
 pub mod service;
