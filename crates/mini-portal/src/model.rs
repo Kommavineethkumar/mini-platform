@@ -541,6 +541,62 @@ pub struct SnapshotRow {
     pub revoked_by: Option<String>,
 }
 
+str_enum!(
+    /// Where a person-to-person handoff of a parked Agent run stands. Only `offered` can change, and only once.
+    HandoffStatus {
+        Offered => "offered", Accepted => "accepted", Declined => "declined", Withdrawn => "withdrawn", Expired => "expired"
+    }
+);
+
+/// An offer to hand one parked, test-only Agent run to a project teammate (`service::handoffs`). The run itself stays on
+/// its owner's machine; this row carries only what the teammate may see: completed steps, references to Portal
+/// snapshots as evidence, the unsatisfied decision and the remaining steps. The JSON columns hold validated arrays.
+/// Rows are never deleted while the project exists: the decided ones are the run's change-of-owner trail.
+#[derive(Debug, Clone)]
+pub struct HandoffRow {
+    pub id: String,
+    pub org_id: String,
+    pub project_id: String,
+    /// The Agent's own id for the run; opaque to the Portal.
+    pub run_id: String,
+    pub from_user_id: String,
+    pub to_user_id: String,
+    pub status: HandoffStatus,
+    /// Bumped by every transition; a transition names the version it saw (compare-and-set).
+    pub version: i64,
+    pub title: String,
+    pub summary: String,
+    pub completed_steps: Value,
+    pub evidence: Value,
+    pub decision: Value,
+    pub next_steps: Value,
+    /// The teammate's answer to the decision when they accepted (`None`: left open).
+    pub choice: Option<String>,
+    /// The step the teammate said they continue with when they accepted.
+    pub continue_step: Option<String>,
+    /// Why the teammate declined or the owner withdrew.
+    pub reason: Option<String>,
+    pub created_at: i64,
+    /// An offer still `offered` at this time is `expired` by the sweep.
+    pub expires_at: i64,
+    pub decided_at: Option<i64>,
+    /// `None` until decided, and for an offer that expired.
+    pub decided_by: Option<String>,
+}
+
+/// The outcome of a handoff transition, written in one compare-and-set.
+#[derive(Debug, Clone)]
+pub struct HandoffDecision<'a> {
+    pub id: &'a str,
+    pub expected_version: i64,
+    pub status: HandoffStatus,
+    pub decided_by: &'a str,
+    pub decided_at: i64,
+    pub choice: Option<&'a str>,
+    pub continue_step: Option<&'a str>,
+    pub reason: Option<&'a str>,
+}
+
 /// The org model gateway settings. `config` holds the provider secrets, so it is never serialized to a client as is
 /// (see `service::gateway`).
 #[derive(Debug, Clone)]

@@ -455,6 +455,25 @@ CREATE TABLE IF NOT EXISTS task_held_reports(
     // A held report waits a week at most (`tasks::work::expire_held_reports`, on the portal's 30-second sweep): its age is indexed
     // so the sweep reads only the rows it drops.
     Migration { name: "held_report_expiry", hooks: &[], sql: "CREATE INDEX IF NOT EXISTS task_held_reports_created ON task_held_reports(created_at);" },
+    // Person-to-person handoff of a parked Agent run (`service::handoffs`). A run has at most one live offer (`offered`)
+    // or one taker (`accepted`), so two offers can never race; every transition is a compare-and-set on
+    // `status = 'offered' AND version = ?`. Rows are never deleted while the project exists: the decided offers are the
+    // run's change-of-owner trail.
+    Migration { name: "run_handoffs", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS run_handoffs(
+  id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, run_id TEXT NOT NULL,
+  from_user_id TEXT NOT NULL, to_user_id TEXT NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('offered','accepted','declined','withdrawn','expired')),
+  version INTEGER NOT NULL, title TEXT NOT NULL, summary TEXT NOT NULL,
+  completed_steps TEXT NOT NULL, evidence TEXT NOT NULL, decision TEXT NOT NULL, next_steps TEXT NOT NULL,
+  choice TEXT NULL, continue_step TEXT NULL, reason TEXT NULL,
+  created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, decided_at INTEGER NULL, decided_by TEXT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS run_handoffs_one_live ON run_handoffs(from_user_id, run_id) WHERE status IN ('offered','accepted');
+CREATE INDEX IF NOT EXISTS run_handoffs_from ON run_handoffs(org_id, from_user_id, created_at);
+CREATE INDEX IF NOT EXISTS run_handoffs_to ON run_handoffs(org_id, to_user_id, created_at);
+CREATE INDEX IF NOT EXISTS run_handoffs_expiry ON run_handoffs(expires_at) WHERE status = 'offered';
+"# },
 ];
 
 /// One step of the schema, known by a name that never changes. A database records the names it applied
@@ -1304,6 +1323,32 @@ fn snap_row(r: &Row) -> rusqlite::Result<SnapshotRow> {
         expires_at: r.get(11)?,
         revoked_at: r.get(12)?,
         revoked_by: r.get(13)?,
+    })
+}
+const HANDOFF_COLS: &str = "id, org_id, project_id, run_id, from_user_id, to_user_id, status, version, title, summary, completed_steps, evidence, decision, next_steps, choice, continue_step, reason, created_at, expires_at, decided_at, decided_by";
+fn handoff_row(r: &Row) -> rusqlite::Result<HandoffRow> {
+    Ok(HandoffRow {
+        id: r.get(0)?,
+        org_id: r.get(1)?,
+        project_id: r.get(2)?,
+        run_id: r.get(3)?,
+        from_user_id: r.get(4)?,
+        to_user_id: r.get(5)?,
+        status: parse_col(r, 6, HandoffStatus::parse)?,
+        version: r.get(7)?,
+        title: r.get(8)?,
+        summary: r.get(9)?,
+        completed_steps: json_col(r, 10)?,
+        evidence: json_col(r, 11)?,
+        decision: json_col(r, 12)?,
+        next_steps: json_col(r, 13)?,
+        choice: r.get(14)?,
+        continue_step: r.get(15)?,
+        reason: r.get(16)?,
+        created_at: r.get(17)?,
+        expires_at: r.get(18)?,
+        decided_at: r.get(19)?,
+        decided_by: r.get(20)?,
     })
 }
 fn webhook_row(r: &Row) -> rusqlite::Result<WebhookRow> {
@@ -2970,6 +3015,68 @@ impl Tx for SqliteTx<'_> {
     }
     fn delete_expired_snapshots(&mut self, before: i64) -> MiniResult<u64> {
         self.exec("DELETE FROM snapshots WHERE expires_at < ?1", [before])
+    }
+
+    fn insert_handoff(&mut self, h: &HandoffRow) -> MiniResult<()> {
+        self.exec(
+            &format!("INSERT INTO run_handoffs({HANDOFF_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21)"),
+            params![
+                h.id, h.org_id, h.project_id, h.run_id, h.from_user_id, h.to_user_id, h.status.as_str(), h.version, h.title,
+                h.summary, js(&h.completed_steps), js(&h.evidence), js(&h.decision), js(&h.next_steps), h.choice,
+                h.continue_step, h.reason, h.created_at, h.expires_at, h.decided_at, h.decided_by
+            ],
+        )?;
+        Ok(())
+    }
+    fn handoff_by_id(&mut self, id: &str) -> MiniResult<Option<HandoffRow>> {
+        self.one(&format!("SELECT {HANDOFF_COLS} FROM run_handoffs WHERE id = ?1"), [id], handoff_row)
+    }
+    fn open_handoff_for_run(&mut self, from_user_id: &str, run_id: &str) -> MiniResult<Option<HandoffRow>> {
+        self.one(
+            &format!("SELECT {HANDOFF_COLS} FROM run_handoffs WHERE from_user_id = ?1 AND run_id = ?2 AND status = 'offered'"),
+            [from_user_id, run_id],
+            handoff_row,
+        )
+    }
+    fn handoffs_sent(&mut self, org_id: &str, user_id: &str) -> MiniResult<Vec<HandoffRow>> {
+        self.many(
+            &format!("SELECT {HANDOFF_COLS} FROM run_handoffs WHERE org_id = ?1 AND from_user_id = ?2 ORDER BY created_at DESC, id DESC"),
+            [org_id, user_id],
+            handoff_row,
+        )
+    }
+    fn handoffs_received(&mut self, org_id: &str, user_id: &str) -> MiniResult<Vec<HandoffRow>> {
+        self.many(
+            &format!("SELECT {HANDOFF_COLS} FROM run_handoffs WHERE org_id = ?1 AND to_user_id = ?2 ORDER BY created_at DESC, id DESC"),
+            [org_id, user_id],
+            handoff_row,
+        )
+    }
+    fn decide_handoff(&mut self, d: &HandoffDecision) -> MiniResult<bool> {
+        let changed = self.exec(
+            "UPDATE run_handoffs SET status = ?3, version = version + 1, decided_at = ?4, decided_by = ?5, choice = ?6, \
+             continue_step = ?7, reason = ?8 WHERE id = ?1 AND version = ?2 AND status = 'offered'",
+            params![d.id, d.expected_version, d.status.as_str(), d.decided_at, d.decided_by, d.choice, d.continue_step, d.reason],
+        )?;
+        Ok(changed > 0)
+    }
+    fn expire_handoffs(&mut self, now: i64) -> MiniResult<Vec<HandoffRow>> {
+        let due: Vec<String> = self.many(
+            "SELECT id FROM run_handoffs WHERE status = 'offered' AND expires_at <= ?1 ORDER BY expires_at, id",
+            [now],
+            |r| r.get(0),
+        )?;
+        let mut expired = Vec::with_capacity(due.len());
+        for id in due {
+            let changed = self.exec(
+                "UPDATE run_handoffs SET status = 'expired', version = version + 1, decided_at = ?2 WHERE id = ?1 AND status = 'offered'",
+                params![id, now],
+            )?;
+            if changed > 0 {
+                expired.extend(self.handoff_by_id(&id)?);
+            }
+        }
+        Ok(expired)
     }
 
     fn skill_names(&mut self, org_id: &str) -> MiniResult<Vec<String>> {
