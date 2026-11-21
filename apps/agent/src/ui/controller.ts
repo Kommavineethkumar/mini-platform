@@ -10,6 +10,7 @@ import { refreshBg } from "../core/bg-tasks";
 // The state's types live in uiState.ts; the bot actions (Bot Studio, responsibilities, Save as recipe) in
 // controllerBots.ts; images, rewinding a turn and bot schedules have pure helpers of their own.
 import type { InitInfo, Mini } from "@mini/sdk";
+import { clearSelection, readSelection, writeSelection } from "./restore";
 import { estimateTokens, shouldCompact } from "../core/compact";
 import { RunSlots } from "../core/control";
 import { createGoal } from "../core/goal";
@@ -24,7 +25,7 @@ import { readSettings } from "../core/settings";
 import { parseSlash, skillAttachment } from "../core/skills";
 import { AgentStore, K, convSummary, titleFrom } from "../core/store";
 import { parseGoalCommand } from "../core/templates";
-import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatSchedule, type ContextAttachment, type Conversation, type InteractionMode, type Mode, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunOptions, type RunSummary, type Thinking, type TodoItem } from "../core/types";
+import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunOptions, type RunSummary, type Thinking, type TodoItem } from "../core/types";
 import { asActions, asModels, modelKey, parseModelKey, windowFor } from "../platform/common";
 import { createUiPlatform } from "../platform/ui";
 import { createMailPort, type BotMailPort } from "../platform/mail";
@@ -48,7 +49,6 @@ export * from "./uiState";
 export { recipeIdFor } from "./controllerBots";
 
 const STOP_KEY = K.stop;
-const LAST_CONV = "ui:lastConversation";
 /** A waiting start older than this is from a view that is gone. */
 const QUEUED_FRESH_MS = 20_000;
 /** While the Tasks view is open, a burst of run events refreshes it once, this long after the last one. */
@@ -283,6 +283,7 @@ export class Controller {
 
   constructor(readonly mini: Mini, readonly init: InitInfo) {
     this.mailPort = createMailPort(mini);
+    this.selWorkspace = mini.context?.workspace;
     const platform = createUiPlatform({ mini, token: init.token, hostUrl: init.hostUrl, onEvent: (e) => this.onEvent(e), onBudget: (q, signal) => this.askBudget(q, signal), mail: this.mailPort });
     this.platform = platform;
     this.store = new AgentStore(platform.store);
@@ -611,12 +612,44 @@ export class Controller {
     await this.startSchedules();
     this.startMail();
     let id = opts.conversationId;
-    if (!id && opts.openLast) {
-      const last = await this.mini.kv.get<string>(LAST_CONV).catch(() => undefined);
-      id = last && convs.some((c) => c.id === last) ? last : convs[0]?.id;
-    }
+    if (!id && opts.openLast) id = await this.restoredConv(convs);
     if (id) await this.open(id);
     this.startLiveSync();
+  }
+
+  /** The workspace whose selection is being kept (follows the "context" event). */
+  private selWorkspace: string | undefined;
+
+  /**
+   * The chat that was in front in this workspace, if it is still listed. A saved one that is gone (deleted meanwhile)
+   * opens nothing and is forgotten, so the list shows with no error. Without a saved one the newest chat opens.
+   * Only ever opens it for reading: nothing is sent and no run is resumed (an unfinished run shows as interrupted).
+   */
+  private async restoredConv(convs: ConversationSummary[]): Promise<string | undefined> {
+    const saved = await readSelection(this.mini.kv, this.selWorkspace);
+    if (!saved) return convs[0]?.id;
+    if (convs.some((c) => c.id === saved)) return saved;
+    void clearSelection(this.mini.kv, this.selWorkspace);
+    return undefined;
+  }
+
+  private rememberConv(id: string) {
+    void writeSelection(this.mini.kv, this.selWorkspace, id);
+  }
+
+  /** The workspace changed: keep the old one's chat and unsent text, then show the new one's (or its list). */
+  private async switchWorkspace(next: string) {
+    const old = this.selWorkspace;
+    const was = this.state.conv?.id;
+    await this.flushDrafts().catch(() => undefined);
+    if (was) await writeSelection(this.mini.kv, old, was);
+    if (this.disposed || this.selWorkspace !== old) return;
+    this.selWorkspace = next;
+    this.enterNewChat(false);
+    this.set({ conv: undefined, runs: {}, convs: [], error: undefined });
+    await this.refreshList().catch(() => undefined);
+    const id = await this.restoredConv(this.state.convs);
+    if (id && !this.disposed && this.selWorkspace === next) await this.open(id);
   }
 
   async loadModels() {
@@ -858,7 +891,7 @@ export class Controller {
       ...(this.state.routines?.convId === id ? {} : { routines: undefined }),
     });
     this.set({ session: this.currentSessionState() });
-    this.mini.kv.set(LAST_CONV, id).catch(() => {});
+    this.rememberConv(id);
     void this.markSeen(conv);
     // Its deletion stopped part way (the deleter crashed or failed): its record is kept as the way back to finish it.
     void this.store.deletionState(id).then((d) => {
@@ -3719,7 +3752,7 @@ export class Controller {
       this.binding = undefined;
       this.set({ conv: this.withListFields(c) });
       this.set({ session: this.currentSessionState() });
-      this.mini.kv.set(LAST_CONV, id).catch(() => {});
+      this.rememberConv(id);
     };
     // Its saved copy cannot be read yet. The binding stays: the composer on screen is still that chat's, so what is typed,
     // attached or sent there keeps going to it (never to an empty new chat or a fresh session), and the read is retried.
@@ -3876,7 +3909,7 @@ export class Controller {
         if (this.state.conv?.id === c.id) patch.conv = c;
         this.set(patch);
         if (patch.conv) {
-          this.mini.kv.set(LAST_CONV, c.id).catch(() => {});
+          this.rememberConv(c.id);
           if (c.lastStatus !== "running" && c.lastStatus !== "waiting") void this.markSeen(c);
         }
         this.tasksChanged();
@@ -3938,6 +3971,15 @@ export class Controller {
         this.shellVisible = v !== false;
         if (this.shellVisible) seen();
         else this.stopPoll();
+      }));
+    } catch {
+      // outside the shell
+    }
+    // Another workspace: this one's chat in front and unsent text are kept, and the new one's come back.
+    try {
+      this.liveOffs.push(this.mini.on("context", (e) => {
+        const next = this.mini.context?.workspace ?? (e as { context?: { workspace?: string } } | undefined)?.context?.workspace;
+        if (next && next !== this.selWorkspace) void this.switchWorkspace(next);
       }));
     } catch {
       // outside the shell
