@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { capabilitiesFor, type CollabEntry, type CollabPeer, type CollabScope, type CollabScopeKind } from "@mini/types";
 import { followPhase, followTarget, walkthroughProblem, type WalkthroughEntry } from "./core/walkthrough";
-import { follow, present, type WalkthroughRoom } from "./walkthroughRoom";
+import {
+  follow, identityFor, inviteCode, newWalkthroughRoomName, parseInviteCode, present, type WalkthroughRoom,
+} from "./walkthroughRoom";
 
 type Room = Parameters<typeof follow>[0];
 type Listener = (e: unknown) => void;
@@ -176,5 +178,38 @@ describe("a walkthrough room", () => {
 
   it("needs a team workspace or project", () => {
     expect(() => follow(fakeSpace().join("ben", "personal"), "asha")).toThrow(/team workspace or project/);
+  });
+
+  it("lists people who opened the room but are not invited, and lets them follow once invited", async () => {
+    const { space, asha } = await walkthrough();
+    const cara = follow(space.join("cara"), "asha");
+    space.join("cara");
+    await asha.share(page(1));
+    expect(asha.waiting()).toEqual([{ id: "cara", name: "CARA" }]);
+    expect(followTarget(cara.state())).toBeNull();
+    await asha.invite(asha.waiting());
+    expect(asha.waiting()).toEqual([]);
+    expect(followTarget(cara.state())?.seq).toBe(1);
+  });
+});
+
+describe("an invite code", () => {
+  it("names the room and the presenter, and nothing else", () => {
+    const room = newWalkthroughRoomName();
+    expect(room).toMatch(/^walkthrough-[0-9a-f]{8}-[0-9a-f]{4}$/);
+    expect(newWalkthroughRoomName()).not.toBe(room);
+    const code = inviteCode({ room, presenter: "acc/1 2" });
+    expect(parseInviteCode(`  ${code}\n`)).toEqual({ room, presenter: "acc/1 2" });
+  });
+
+  it("refuses text that is not an invite code", () => {
+    for (const text of ["", "walkthrough:", "walkthrough:room/", "walkthrough:Room/asha", "walkthrough:room/asha/x",
+      "walkthrough:room/%E0%A4%A", `walkthrough:room/${"a".repeat(129)}`, "https://site.test/walkthrough:room/asha"]) {
+      expect(parseInviteCode(text)).toBeNull();
+    }
+  });
+
+  it("opens steps in the teammate's own, non-private identity", () => {
+    expect(identityFor(fakeSpace().join("ben").scope)).toEqual({ private: false });
   });
 });

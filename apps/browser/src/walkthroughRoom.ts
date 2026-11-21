@@ -6,6 +6,7 @@
 // The Portal stamps every entry's `by` from the writer's token. A teammate learns who presents from the invitation, never
 // from the room, and trusts only that person's entries: a project member who overwrites one cannot steer anyone's Browser.
 import type { CollabRoom, MiniCollab } from "@mini/sdk";
+import { COLLAB_ROOM_NAME, type CollabScope } from "@mini/types";
 import {
   WALKTHROUGH_LIMITS, followReducer, followerSignal, initialFollow, parseFollowerSignal, stepFrom, walkthroughProblem,
   type FollowAction, type FollowerSignal, type FollowState, type WalkthroughAccess, type WalkthroughEntry,
@@ -19,6 +20,41 @@ type Room = Pick<WalkthroughRoom, "scope" | "get" | "update" | "presence" | "set
 export const openWalkthroughRoom = (collab: MiniCollab, name: string): Promise<WalkthroughRoom> =>
   collab.room<WalkthroughEntry, never>(name, { validate: walkthroughProblem });
 
+/** A fresh room name, so two walkthroughs in one project never share a room. */
+export const newWalkthroughRoomName = (): string => `walkthrough-${crypto.randomUUID().slice(0, 13)}`;
+
+// ---------------------------------------------------------------- invitation
+//
+// The presenter copies an invite code to a teammate by any channel they like. It names the room and the presenter's id —
+// no address, sign-in or secret — so a teammate trusts only that person's entries. Opening the room puts the teammate on
+// the presenter's waiting list; nothing is shown until the presenter adds them to the invited list.
+
+export interface WalkthroughInvite { room: string; presenter: string }
+
+const INVITE_PREFIX = "walkthrough:";
+const PERSON_ID_CHARS = 128;
+
+export const inviteCode = (invite: WalkthroughInvite): string =>
+  `${INVITE_PREFIX}${invite.room}/${encodeURIComponent(invite.presenter)}`;
+
+/** The invitation in a pasted code, or null when it is not one. */
+export function parseInviteCode(text: string): WalkthroughInvite | null {
+  const code = text.trim();
+  if (!code.startsWith(INVITE_PREFIX)) return null;
+  const [room = "", id = "", ...rest] = code.slice(INVITE_PREFIX.length).split("/");
+  if (rest.length > 0 || !COLLAB_ROOM_NAME.test(room)) return null;
+  let presenter: string;
+  try { presenter = decodeURIComponent(id); } catch { return null; }
+  return presenter && presenter.length <= PERSON_ID_CHARS ? { room, presenter } : null;
+}
+
+/**
+ * How the teammate's Browser opens published steps for the room's `scope`: in their own identity, never the presenter's.
+ * Project-scoped identities (Prompt 33) are not built yet, so today that is the normal, non-private store; this stays
+ * the single place that picks it.
+ */
+export const identityFor = (_scope: CollabScope): { private: false } => ({ private: false });
+
 function selfOf(room: Room): WalkthroughPerson {
   const self = room.scope.self;
   if (room.scope.kind === "personal" || !self) throw new Error("A walkthrough needs a team workspace or project.");
@@ -31,11 +67,21 @@ function entryBy<V extends WalkthroughEntry>(room: Room, id: "meta" | "access" |
   return e && e.by === by && walkthroughProblem(id, e.value) === null ? (e.value as V) : null;
 }
 
+type Peer = ReturnType<Room["presence"]>[number];
+
+/** One row per person in the room — their latest session — for whom `keep` holds. */
+function people(room: Room, keep: (id: string) => boolean): Peer[] {
+  const latest = new Map<string, Peer>();
+  for (const p of room.presence()) if (keep(p.id) && (latest.get(p.id)?.at ?? -Infinity) <= p.at) latest.set(p.id, p);
+  return [...latest.values()];
+}
+
 // ---------------------------------------------------------------- presenter
 
 export interface FollowerView { id: string; name: string; signal: FollowerSignal | null }
 
 export interface Presenter {
+  readonly self: WalkthroughPerson;
   /** Adds people to the invited list (never the presenter; at most `WALKTHROUGH_LIMITS.guests`). */
   invite(people: WalkthroughPerson[]): Promise<void>;
   /** Takes a person off the invited list: their Browser stops following at once. */
@@ -46,6 +92,8 @@ export interface Presenter {
   end(): Promise<void>;
   /** Invited teammates in the room now, one row per person (their latest session). */
   followers(): FollowerView[];
+  /** People in the room who are not invited yet, one row per person: they see nothing until invited. */
+  waiting(): WalkthroughPerson[];
   subscribe(cb: () => void): () => void;
   close(): void;
 }
@@ -82,6 +130,7 @@ export async function present(room: Room, title: string, now: () => number = Dat
   repair();
 
   return {
+    self,
     guests: () => own.access.guests,
     async invite(people) {
       const byId = new Map(own.access.guests.map((g) => [g.id, g]));
@@ -103,12 +152,11 @@ export async function present(room: Room, title: string, now: () => number = Dat
     },
     followers() {
       const invited = new Set(own.access.guests.map((g) => g.id));
-      const latest = new Map<string, FollowerView & { at: number }>();
-      for (const p of room.presence()) {
-        if (!invited.has(p.id) || (latest.get(p.id)?.at ?? -Infinity) > p.at) continue;
-        latest.set(p.id, { id: p.id, name: p.name, signal: parseFollowerSignal(p.live), at: p.at });
-      }
-      return [...latest.values()].map(({ id, name, signal }) => ({ id, name, signal }));
+      return people(room, (id) => invited.has(id)).map((p) => ({ id: p.id, name: p.name, signal: parseFollowerSignal(p.live) }));
+    },
+    waiting() {
+      const invited = new Set(own.access.guests.map((g) => g.id));
+      return people(room, (id) => id !== self.id && !invited.has(id)).map((p) => ({ id: p.id, name: p.name }));
     },
     subscribe(cb) {
       const offs = [room.subscribe("change", cb), room.subscribe("presence", cb)];
