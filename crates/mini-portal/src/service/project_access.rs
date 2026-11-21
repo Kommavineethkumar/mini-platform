@@ -593,6 +593,11 @@ pub fn apply(tx: &mut dyn Tx, caller: &User, project_id: &str, input: ApplyIn) -
     if !plan.can_apply {
         return Err(MiniError::forbidden(WORKSPACE_ADMIN_ONLY));
     }
+    // Nothing to make or verify: refused rather than recorded as a verified change.
+    if plan.preview["membershipChanges"] != json!(true) {
+        return Err(conflict("This change would not alter anyone's membership, so there is nothing to apply.")
+            .with_detail(json!({"code": "no_change"})));
+    }
     make(tx, caller, &plan.scope, &input.change)?;
     let (ok, verification) = verify(tx, &plan)?;
     if !ok {

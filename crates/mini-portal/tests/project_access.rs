@@ -487,3 +487,21 @@ fn a_notice_is_cleared_when_access_returns_and_when_the_project_is_deleted() {
     p.ok(p.delete(&format!("/projects/{project}"), &t.c.w.op));
     assert_eq!(p.ok(p.get("/me/access-notices", &t.mia))["notices"], json!([]));
 }
+
+#[test]
+fn applying_a_change_that_changes_nothing_is_refused_and_not_recorded() {
+    let p = start();
+    let t = team(&p);
+    // Dana is already a member, and Mia's own workspace holds no membership of hers to remove
+    for change in [
+        json!({"kind": "setProjectRole", "userId": t.dana_id, "role": "member"}),
+        json!({"kind": "removeWorkspaceMember", "userId": t.dana_id}),
+    ] {
+        let pv = p.ok(preview(&p, &t, &t.c.w.op, change.clone()));
+        assert_eq!(pv["membershipChanges"], json!(false), "{pv}");
+        let (code, body) = apply(&p, &t, &t.c.w.op, change, &pv["fingerprint"]);
+        assert_eq!(code, 409, "{body}");
+        assert_eq!(body["error"]["detail"]["code"], json!("no_change"), "{body}");
+    }
+    assert!(audit_of(&p, &t, "action=project.access_change").is_empty(), "a no-op was recorded as a verified change");
+}

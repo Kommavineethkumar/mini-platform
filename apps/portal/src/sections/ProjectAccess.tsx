@@ -107,7 +107,7 @@ function ChangeDialog({ projectId, access, person, onClose, onApplied }: { proje
     <Dialog title={`Preview a change for ${who}`} sub="Nothing changes until you apply it." width={640} onClose={onClose}
       footer={<>
         <Button onClick={onClose}>{applied ? "Close" : "Cancel"}</Button>
-        {!applied && <Button kind={kind === "setProjectRole" ? "primary" : "danger"} disabled={busy || !preview?.canApply} onClick={() => void apply()}>Apply change…</Button>}
+        {!applied && <Button kind={kind === "setProjectRole" ? "primary" : "danger"} disabled={busy || !preview?.canApply || !preview.membershipChanges} onClick={() => void apply()}>Apply change…</Button>}
       </>}>
       <div role="status" aria-live="polite">{applied && <Verification applied={applied} person={who} labelOf={labelOf} />}</div>
       {!applied && (
