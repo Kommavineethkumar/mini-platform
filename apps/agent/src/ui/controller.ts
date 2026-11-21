@@ -591,6 +591,8 @@ export class Controller {
   // ---------------------------------------------------------------- loading
 
   async load(opts: { conversationId?: string; openLast?: boolean } = {}) {
+    // A chat the person opened or started while this loads (`navSeq` moved) is kept: the last one is not restored over it.
+    const nav = this.navSeq;
     await this.refreshInterrupted();
     let [convs] = await Promise.all([this.store.listConversations().catch(() => []), this.loadModels(), this.loadActions(), this.loadSkills(), this.loadEffort(), this.unsent.load()]);
     // Moves out of a bot's journal that a view left unfinished (it crashed, or lost an answer) are finished or undone.
@@ -613,7 +615,7 @@ export class Controller {
     this.startMail();
     let id = opts.conversationId;
     if (!id && opts.openLast) id = await this.restoredConv(convs);
-    if (id) await this.open(id);
+    if (id && nav === this.navSeq) await this.open(id);
     this.startLiveSync();
   }
 
@@ -652,7 +654,16 @@ export class Controller {
     if (id && !this.disposed && this.selWorkspace === next) await this.open(id);
   }
 
-  async loadModels() {
+  /** The model list load in flight, if any; a send made before the list arrives waits on it. */
+  private modelsLoading?: Promise<void>;
+
+  loadModels(): Promise<void> {
+    const p = this.fetchModels().finally(() => { if (this.modelsLoading === p) this.modelsLoading = undefined; });
+    this.modelsLoading = p;
+    return p;
+  }
+
+  private async fetchModels() {
     try {
       const models = asModels(await this.mini.model.models());
       const keys = models.map(modelKey);
@@ -1786,6 +1797,14 @@ export class Controller {
     }
     const sendMode = this.state.interactionMode;
     if (this.state.failedSend) { this.set({ error: "Resolve the unsent message before sending another." }); return; }
+    if (!this.state.modelsLoaded) {
+      // Sent while the model list is still loading: wait for it rather than claim no model is set up. If the person
+      // switched chats meanwhile, the message is not sent into the other one; it stays in the composer it was typed in.
+      const nav = this.navSeq;
+      await (this.modelsLoading ?? this.loadModels());
+      if (this.disposed) return false;
+      if (nav !== this.navSeq) { this.note("The chat changed before the message went out. It was not sent."); return false; }
+    }
     if (!this.state.models.length) {
       this.set({ error: "Add a model in Settings › Models first." });
       return;
