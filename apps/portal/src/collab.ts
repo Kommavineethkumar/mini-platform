@@ -81,7 +81,7 @@ export function reviewOf(body: unknown, who: { id: string; name?: string | null;
   if (!Number.isInteger(b.entry) || b.entry < 0) return null;
   return {
     packetId: b.packetId, entry: b.entry, url: typeof b.url === "string" ? b.url : "", verdict: b.verdict, note: str(b.note),
-    check: CHECKS.includes(b.check?.kind) ? b.check.kind : "unchecked", checkedAt: typeof b.checkedAt === "number" ? b.checkedAt : null,
+    check: CHECKS.includes(b.check) ? b.check : "unchecked", checkedAt: typeof b.checkedAt === "number" ? b.checkedAt : null,
     reviewerId: who.id, reviewerName: who.name?.trim() || "Someone", at: who.at ?? 0,
   };
 }

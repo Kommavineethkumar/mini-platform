@@ -172,7 +172,7 @@ describe("evidence review (Prompt 25)", () => {
   });
 
   const note = (id: string, authorId: string, createdAt: number, body: unknown) => ({ id, authorId, authorName: authorId.toUpperCase(), createdAt, body: typeof body === "string" ? body : JSON.stringify(body) });
-  const rev = (entry: number, verdict: string, check = "unchanged") => ({ type: "evidence-review", version: 1, packetId: "pk", entry, url: "https://a.example/x", textHash: "h", verdict, note: "n", check: { kind: check }, checkedAt: 3 });
+  const rev = (entry: number, verdict: string, check = "unchanged") => ({ type: "evidence-review", version: 1, packetId: "pk", entry, url: "https://a.example/x", textHash: "h", verdict, note: "n", check, checkedAt: 3 });
 
   it("groups reviews by entry, ignores other packets and non-reviews, latest review per person wins", () => {
     const by = reviewsByEntry("pk", [
@@ -199,6 +199,6 @@ describe("evidence review (Prompt 25)", () => {
   it("rejects malformed reviews", () => {
     expect(reviewOf(rev(-1, "verified"), { id: "a" })).toBeNull();
     expect(reviewOf(rev(0, "maybe"), { id: "a" })).toBeNull();
-    expect(reviewOf({ ...rev(0, "verified"), check: { kind: "weird" } }, { id: "a" })!.check).toBe("unchecked");
+    expect(reviewOf({ ...rev(0, "verified"), check: "weird" }, { id: "a" })!.check).toBe("unchecked");
   });
 });
