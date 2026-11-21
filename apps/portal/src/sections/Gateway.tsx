@@ -12,9 +12,16 @@ export function Gateway() {
   const s = useSession();
   const org = bare(s.org.id);
   const res = useResource(() => api.gateway(org), [org]);
+  const health = useResource(() => api.adminHealth(), [], !s.isOperator);
+  const provider = s.isOperator ? health.data?.components.find((c) => c.id === "provider") : undefined;
   const wsRes = useResource<Workspace[]>(() => api.workspaces(org), [org]);
   return (
     <Page>
+      {provider && (
+        <Note icon={provider.status === "healthy" ? "check" : "warn"}>
+          <b>Provider: {provider.status}.</b> {provider.detail} {provider.observedAt ? `Observed ${fmtTime(provider.observedAt)}.` : "Never observed."}{provider.status !== "healthy" && provider.nextCheck ? ` ${provider.nextCheck}` : ""}
+        </Note>
+      )}
       <Async res={res} rows={6}>
         {(view) => <GatewayBody key={`${view.gateway.updatedAt ?? 0}`} view={view} workspaces={wsRes.data ?? []} onSaved={(v) => res.set(v)} />}
       </Async>
