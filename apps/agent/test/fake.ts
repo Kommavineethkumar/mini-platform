@@ -75,10 +75,14 @@ export class FakePlatform implements AgentPlatform {
   async listTools() {
     return this.actions;
   }
-  async listSkills(): Promise<SkillInfo[]> {
+  /** The run context each listSkills / readSkill call was made with. */
+  skillContexts: (RunContext | undefined)[] = [];
+  async listSkills(context?: RunContext): Promise<SkillInfo[]> {
+    this.skillContexts.push(context);
     return this.skills.map(({ body: _b, ...i }) => i);
   }
-  async readSkill(id: string): Promise<SkillBody | undefined> {
+  async readSkill(id: string, context?: RunContext): Promise<SkillBody | undefined> {
+    this.skillContexts.push(context);
     return this.skills.find((x) => x.id === id);
   }
   get askBudget() {

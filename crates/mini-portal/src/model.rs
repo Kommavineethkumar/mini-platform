@@ -316,6 +316,66 @@ pub struct Listing {
     pub note: Option<String>,
 }
 
+str_enum!(
+    /// What a staged rollout stages. Only `app` (a catalog package) has a catalog to gate today; `kit` is reserved for team
+    /// workspace kits (Prompt 26), which plug in by matching on the subject in `service::rollouts`.
+    RolloutSubjectKind { App => "app", Kit => "kit" }
+);
+str_enum!(
+    /// Where a staged rollout is (docs/design/staged-rollout.md § Stages).
+    /// `pilot`: offered to the pilot workspaces only. `paused`: offered to no one new; installs stay. `broad`: offered to
+    /// everyone in the org. `stopped`: withdrawn for good, installs stay. `rolledBack`: withdrawn, and pilot hosts go back to
+    /// `fromVersion` with their data.
+    RolloutStage { Pilot => "pilot", Paused => "paused", Broad => "broad", Stopped => "stopped", RolledBack => "rolledBack" }
+);
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RolloutSubject {
+    pub kind: RolloutSubjectKind,
+    /// For `app`: the package id.
+    pub id: String,
+}
+
+/// A pilot workspace's report on the new version.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RolloutCheck {
+    pub workspace_id: String,
+    pub by: String,
+    pub ok: bool,
+    pub note: Option<String>,
+    pub at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RolloutEvent {
+    pub stage: RolloutStage,
+    pub by: String,
+    pub at: i64,
+    pub note: Option<String>,
+}
+
+/// An org's staged rollout of one version of one subject.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Rollout {
+    pub id: String,
+    pub org_id: String,
+    pub subject: RolloutSubject,
+    /// The version everyone else keeps, and where a rollback goes. `None`: the subject is new to the org.
+    pub from_version: Option<String>,
+    pub to_version: String,
+    pub pilot_workspaces: Vec<String>,
+    pub stage: RolloutStage,
+    pub checks: Vec<RolloutCheck>,
+    pub history: Vec<RolloutEvent>,
+    pub created_by: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct TemplateItem {
@@ -422,6 +482,31 @@ pub struct SkillRow {
     pub created_by: String,
     pub created_at: i64,
     pub retracted_at: Option<i64>,
+}
+
+/// One published version of a workspace kit (docs/PORTAL_API.md § Workspace kits). `body` is the validated kit JSON.
+#[derive(Debug, Clone)]
+pub struct KitRow {
+    pub org_id: String,
+    pub name: String,
+    pub version: i64,
+    pub description: String,
+    pub body: String,
+    pub created_by: String,
+    pub created_at: i64,
+    pub retracted_at: Option<i64>,
+}
+
+/// One joint run (Prompt 58): the validated `joint_run::JointRun` as JSON, plus the columns the portal looks it up by.
+#[derive(Debug, Clone)]
+pub struct JointRunRow {
+    pub org_id: String,
+    pub id: String,
+    pub work_order_id: String,
+    pub state: String,
+    pub body: String,
+    pub created_at: i64,
+    pub updated_at: i64,
 }
 
 #[derive(Debug, Clone)]
@@ -1064,6 +1149,23 @@ pub struct TaskWork {
     pub held: Option<HeldReport>,
     /// Queued work that may not be claimed before this time (the bot is over its runs per hour).
     pub deferred_until: Option<i64>,
+}
+
+/// Whether new dispatch is paused for one work order (a root task and the subtasks split from it): one row per order, moved only
+/// by compare-and-set on `revision` (Prompt 56, `service::run_control`). No row means never paused (revision 0).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DispatchPause {
+    /// The work order's root task.
+    pub task_id: String,
+    pub org_id: String,
+    pub paused: bool,
+    pub revision: i64,
+    pub reason: String,
+    /// Who paused, who resumed, and when each happened (the last of each).
+    pub paused_by: Option<String>,
+    pub paused_at: Option<i64>,
+    pub resumed_by: Option<String>,
+    pub resumed_at: Option<i64>,
 }
 
 #[cfg(test)]

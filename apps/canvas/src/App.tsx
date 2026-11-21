@@ -1,10 +1,13 @@
 // Canvas: shapes, frames and text on one shared board. The document is the room's entries; the pointer is one state
 // machine (tools.ts); drawing happens at most once per animation frame, and only when something changed.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { CollabConflictError, mini, type MiniCollab, type MiniMessages } from "@mini/sdk";
+import { CollabConflictError, mini, type Kv, type MiniCollab, type MiniMessages } from "@mini/sdk";
 import { Badge, Button, CollabStatusPill, ErrorNote, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Spinner, Toast, useCollabRoom } from "@mini/kit";
 import { ChatPanel, useCanvasChat } from "./ChatPanel";
 import { FeedbackPanel, useFeedbackRoom } from "./FeedbackPanel";
+import { WorkshopPanel, useWorkshopRoom } from "./WorkshopPanel";
+import { readSession, type Session, type WorkshopEntry } from "./workshop";
+import type { PortalRequest } from "./workshopIo";
 import { tally, threads, type Note } from "./feedback";
 import { CANVAS_ROOM, capacity, conversion, coordsOf, isAbsolute, liveDrag, readRoom, roomOps, type CanvasRoom, type Coords } from "./collab";
 import {
@@ -19,9 +22,21 @@ import { applyLinear, boxBounds, invert } from "./transform";
 const collabApi = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
 /** Chat needs a Mini with `mini.messages` (and the app's `collab.messages` grant, which the host checks). */
 const messagesApi = (): MiniMessages | undefined => { try { return (mini as { messages?: MiniMessages }).messages; } catch { return undefined; } };
+/** Drafts wait in `mini.kv`; publishing goes through `mini.portal` (the app's `portal.api` grant, which the host checks). */
+const kvApi = (): Kv | undefined => { try { return (mini as { kv?: Kv }).kv; } catch { return undefined; } };
+type Portal = { request<T>(account: string, method: string, path: string, body?: unknown): Promise<T> };
+const portalApi = (): Portal | undefined => { try { return (mini as { portal?: Portal }).portal; } catch { return undefined; } };
 const explain = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const raf = (cb: () => void): number => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(cb) : (setTimeout(cb, 16) as unknown as number));
 const unraf = (n: number) => (typeof cancelAnimationFrame === "function" ? cancelAnimationFrame(n) : clearTimeout(n));
+
+/** Who can own a follow-up: me, the people on the board now, and everyone whose idea made the results. */
+function workshopPeople(me: { id: string; name: string }, peers: readonly { id: string; name: string }[], s: Session | null): { id: string; name: string }[] {
+  const out = new Map<string, { id: string; name: string }>([[me.id, me]]);
+  for (const p of peers) if (!out.has(p.id)) out.set(p.id, { id: p.id, name: p.name });
+  for (const r of s?.results ?? []) if (!out.has(r.author.id)) out.set(r.author.id, r.author);
+  return [...out.values()];
+}
 
 const TOOLS: { value: Tool; label: string; key: string }[] = [
   { value: "select", label: "Select", key: "v" }, { value: "rect", label: "Rectangle", key: "r" }, { value: "ellipse", label: "Ellipse", key: "o" },
@@ -49,9 +64,12 @@ export function App() {
   const [layersOpen, setLayersOpen] = useState(false);
   const [chatOpen, setChatOpenState] = useState(false);
   const [feedbackOpen, setFeedbackOpenState] = useState(false);
+  const [workshopOpen, setWorkshopOpenState] = useState(false);
   // One side panel at a time: the board keeps its width.
-  const setChatOpen = (on: boolean) => { setChatOpenState(on); if (on) setFeedbackOpenState(false); };
-  const setFeedbackOpen = (on: boolean) => { setFeedbackOpenState(on); if (on) setChatOpenState(false); };
+  const only = (which: "chat" | "feedback" | "workshop") => { setChatOpenState(which === "chat"); setFeedbackOpenState(which === "feedback"); setWorkshopOpenState(which === "workshop"); };
+  const setChatOpen = (on: boolean) => (on ? only("chat") : setChatOpenState(false));
+  const setFeedbackOpen = (on: boolean) => (on ? only("feedback") : setFeedbackOpenState(false));
+  const setWorkshopOpen = (on: boolean) => (on ? only("workshop") : setWorkshopOpenState(false));
   const [composeRequest, setComposeRequest] = useState(0);
   const [historyLen, setHistoryLen] = useState({ undo: 0, redo: 0 });
 
@@ -93,6 +111,12 @@ export function App() {
   const pins = tally(views);
   const openThreads = views.reduce((n, v) => n + (v.value.resolved ? 0 : 1), 0);
   const me = { id: room?.scope.self?.id ?? "me", name: room?.scope.self?.name ?? "You" };
+  const workshop = useWorkshopRoom(collab, room);
+  const ws = useCollabRoom<WorkshopEntry, never>(workshop.room);
+  const [kv] = useState(kvApi);
+  const [portal] = useState(portalApi);
+  const account = room?.scope.account;
+  const request: PortalRequest | undefined = portal && account ? (method, path, body) => portal.request(account, method, path, body) : undefined;
 
   // Drawing: at most once per animation frame, and only when something changed.
   const peers = () => roomRef.current?.presence() ?? [];
@@ -479,6 +503,9 @@ export function App() {
               Comments{openThreads > 0 && <Badge kind="progress">{openThreads}</Badge>}
             </Button>
           )}
+          {team && (
+            <Button size="sm" kind="ghost" icon="list" pressed={workshopOpen} label="Workshop" onClick={() => setWorkshopOpen(!workshopOpen)}>Workshop</Button>
+          )}
           {chat.status !== "off" && (
             <Button size="sm" kind="ghost" icon="users" pressed={chatOpen} label={chat.unread && !chatOpen ? `Chat, ${chat.unread} unread` : "Chat"} onClick={() => setChatOpen(!chatOpen)}>
               Chat{chat.unread > 0 && !chatOpen && <Badge kind="progress">{chat.unread}</Badge>}
@@ -540,6 +567,10 @@ export function App() {
         {feedbackOpen && room && (
           <FeedbackPanel room={feedback.room} state={fs} error={feedback.error} views={views} focus={focus} frameName={frameName} me={me}
             composeRequest={composeRequest} onShow={(id) => setSelection(id ? [id] : [])} onClose={() => setFeedbackOpen(false)} />
+        )}
+        {workshopOpen && team && (
+          <WorkshopPanel room={workshop.room} state={ws} error={workshop.error} me={me} people={workshopPeople(me, rs.peers, readSession(ws.entries))}
+            kv={kv} request={request} onClose={() => setWorkshopOpen(false)} />
         )}
       </div>
       {toast && <div class="toast-wrap"><Toast icon="warn" text={toast} onDismiss={() => setToast(null)} /></div>}
