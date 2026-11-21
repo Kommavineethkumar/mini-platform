@@ -162,7 +162,7 @@ fn a_component_nobody_has_observed_is_unknown_never_healthy() {
 }
 
 #[test]
-fn a_real_event_stream_reads_healthy_and_a_stopped_subscriber_reads_down() {
+fn a_real_event_stream_reads_healthy_and_a_stopped_subscriber_reads_stale_not_down() {
     let p = start();
     let c = crew(&p);
     provider_and_backup_ok(&p);
@@ -174,8 +174,10 @@ fn a_real_event_stream_reads_healthy_and_a_stopped_subscriber_reads_down() {
     assert!(comp(&r, "events")["detail"].as_str().unwrap().contains("1 stream"));
     // the subscriber stops: the client goes away
     drop(stream);
-    let r = wait_status(&p, &c.w.op, "events", "down");
-    assert_only_affected(&r, "events", "down");
+    let r = wait_status(&p, &c.w.op, "events", "stale");
+    assert_only_affected(&r, "events", "stale");
+    assert!(comp(&r, "events")["detail"].as_str().unwrap().contains("No client is subscribed"));
+    assert!(comp(&r, "events")["observedAt"].as_i64().is_some(), "the observed time is when the last stream closed");
     assert!(comp(&r, "events")["affectedWorkflow"].as_str().unwrap().contains("updates"));
     // and a new subscriber heals it
     let _again = open_stream(&p, &c);

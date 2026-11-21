@@ -686,7 +686,7 @@ pub fn health_report(tx: &mut dyn Tx, user: &User, board: &HealthBoard, events_c
         Ok(_) => component("signIn", "Sign-in", "Teammates signing in and loading their session", "down", Some(now), now, "The account store holds no accounts.", "Check the data directory the portal was started with."),
         Err(_) => component("signIn", "Sign-in", "Teammates signing in and loading their session", "down", Some(now), now, "The account store did not answer.", "Check disk space and the portal log, then restart the portal."),
     };
-    let events_next = "Open the Portal in a second browser and confirm a board change appears without a refresh; restart the portal if it does not.";
+    let events_next = "When a client next connects this reads healthy again. If one is connected and it does not, open a board in a second browser to see whether changes arrive, and restart the portal if not.";
     let events = if events_closed {
         component("events", "Collaboration events", "Teammates receiving board, task and message updates live", "down", Some(now), now, "The event hub is shut down: no stream is accepted.", events_next)
     } else {

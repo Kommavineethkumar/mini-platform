@@ -22,6 +22,8 @@ const PROVIDER_KEEP: usize = 10;
 pub enum Signal {
     Healthy,
     Degraded,
+    /// Not currently observed: nothing is wrong that we can see, but nothing is being seen either.
+    Stale,
     Down,
 }
 
@@ -30,6 +32,7 @@ impl Signal {
         match self {
             Signal::Healthy => "healthy",
             Signal::Degraded => "degraded",
+            Signal::Stale => "stale",
             Signal::Down => "down",
         }
     }
@@ -100,7 +103,10 @@ impl HealthBoard {
         });
     }
 
-    /// `None` until a stream has ever opened.
+    /// `None` until a stream has ever opened. With no stream open the answer is `Stale`, never `Down`: a client leaving and a
+    /// stream failing both just drop the stream, so a missing subscriber is not evidence that delivery is broken. `Down` is
+    /// reserved for the hub being shut down (the caller checks that). Telling the two apart would need the stream to record
+    /// *why* it ended (an error path in `events.rs` versus the client closing).
     pub fn events_seen(&self, now: i64) -> Option<Seen> {
         self.with(|b| {
             let e = &b.events;
@@ -108,7 +114,7 @@ impl HealthBoard {
                 return None;
             }
             Some(if e.open == 0 {
-                Seen { signal: Signal::Down, observed_at: e.last_closed, detail: "No client is subscribed to collaboration events; the last stream has closed. Expected only if nobody is online.".into() }
+                Seen { signal: Signal::Stale, observed_at: e.last_closed, detail: "No client is subscribed to collaboration events, so delivery is not currently observed (the last stream closed). Normal when nobody is online; a client leaving cannot be told apart from a stream failing.".into() }
             } else if e.last_lag > 0 && now - e.last_lag <= HEALTH_FRESH_MS {
                 Seen { signal: Signal::Degraded, observed_at: e.last_activity, detail: format!("{} stream(s) open; one fell behind and had to resync.", e.open) }
             } else {
@@ -170,7 +176,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn events_read_unknown_then_down_without_streams_then_healthy_while_open() {
+    fn events_read_unknown_then_stale_without_streams_then_healthy_while_open() {
         let b = HealthBoard::default();
         assert!(b.events_seen(10).is_none());
         b.stream_opened(100);
@@ -182,7 +188,7 @@ mod tests {
         assert_eq!(b.events_seen(160 + HEALTH_FRESH_MS + 1).unwrap().signal, Signal::Healthy);
         b.stream_closed(200);
         let s = b.events_seen(210).unwrap();
-        assert_eq!((s.signal, s.observed_at), (Signal::Down, 200));
+        assert_eq!((s.signal, s.observed_at), (Signal::Stale, 200));
     }
 
     #[test]

@@ -5,7 +5,7 @@
 // provider, and the real backup tool (tools/portal-drill/backup.py). No real services, no network beyond localhost.
 // Each failure is made for real and the operator's GET /admin/health must change ONLY that component:
 //   1 baseline   everything observed and healthy
-//   2 events     the subscriber disconnects            → events: down
+//   2 events     the subscriber disconnects            → events: stale (not observed; down is only for a shut-down hub)
 //   3 provider   the stub starts refusing requests     → provider: degraded
 //   4 backup     the backup report is older than policy → backup: stale
 // plus: a planted secret/title/email never appears in the diagnostic export, and a non-operator gets 403.
@@ -141,10 +141,10 @@ async function main() {
     must((await call("GET", "/admin/health/export", joined.token)).status === 403, "a member read the export");
     must((await call("GET", "/admin/health", null)).status === 401, "an anonymous caller read /admin/health");
   });
-  await check("the event subscriber stops: only collaboration events go down", async () => {
+  await check("the event subscriber stops: only collaboration events read stale, not down", async () => {
     stream.close();
-    const after = await until("events to read down", async () => { const r = await health(op); return comps(r).events.status === "down" ? r : null; });
-    onlyChanged(baseline, after, "events", "down");
+    const after = await until("events to read stale", async () => { const r = await health(op); return comps(r).events.status === "stale" ? r : null; });
+    onlyChanged(baseline, after, "events", "stale");
   });
   await check("the provider starts failing: only the provider degrades", async () => {
     stream = await subscribe(org, op); // a subscriber is back, so events recover and the provider is the only change
