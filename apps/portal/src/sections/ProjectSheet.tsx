@@ -12,11 +12,12 @@ import {
 import { fmtDate, fmtTime, plural } from "../util";
 import { MembershipEditor } from "./Memberships";
 import { ProjectHome } from "./ProjectHome";
+import { ProjectSearch } from "./ProjectSearch";
 import { Progress, openBoard } from "./Projects";
 import type { Milestone, OrgTask, ProjectHealth, ProjectStatus, ProjectUpdate } from "../types";
 
-type Tab = "home" | "overview" | "updates" | "milestones";
-const TABS: readonly Tab[] = ["home", "overview", "updates", "milestones"];
+type Tab = "home" | "overview" | "updates" | "milestones" | "search";
+const TABS: readonly Tab[] = ["home", "overview", "updates", "milestones", "search"];
 /** A project opens on its shared home (Prompt 21) unless a link asks for another tab. */
 const tabFrom = (t: string | undefined): Tab | null => (TABS as readonly string[]).includes(t ?? "") ? t as Tab : null;
 const day = (d: string) => fmtDate(Date.parse(`${d}T00:00:00`));
@@ -47,9 +48,10 @@ export function ProjectSheet({ row, tasks, today, initialTab, onClose, onChanged
         {row.status && <Pill kind={STATUS_KIND[row.status]}>{STATUS_LABEL[row.status]}</Pill>}
         <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>{HEALTH_FROM_LABEL[row.healthFrom]}</span>
       </div>
-      {isProject && <Tabs<Tab> label="Project" value={tab} onChange={setTab} items={[{ value: "home", label: "Home" }, { value: "overview", label: "Overview" }, { value: "updates", label: "Check-ins" }, { value: "milestones", label: <>Milestones{row.milestonesOpen > 0 && <span class="num muted"> {row.milestonesOpen}</span>}</> }]} />}
+      {isProject && <Tabs<Tab> label="Project" value={tab} onChange={setTab} items={[{ value: "home", label: "Home" }, { value: "overview", label: "Overview" }, { value: "updates", label: "Check-ins" }, { value: "milestones", label: <>Milestones{row.milestonesOpen > 0 && <span class="num muted"> {row.milestonesOpen}</span>}</> }, { value: "search", label: "Search" }]} />}
       {!isProject || tab === "overview" ? <Overview row={row} tasks={tasks} today={today} />
         : tab === "home" ? <ProjectHome row={row} tasks={tasks} today={today} />
+        : tab === "search" ? <ProjectSearch projectId={row.projectId!} projectName={row.name} />
         : tab === "updates" ? <CheckIns row={row} onChanged={onChanged} />
         : <Milestones row={row} today={today} onChanged={onChanged} />}
       {editing && <EditProject row={row} onClose={() => setEditing(false)} onSaved={onChanged} />}

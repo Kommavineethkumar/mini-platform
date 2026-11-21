@@ -11,13 +11,15 @@ import { BlueprintPicker, Details, Permissions, ReviewCard, Surfaces } from "./C
 import { CodeEditor } from "./CodeEditor";
 import { CopyButton } from "./CopyButton";
 import { PreviewPane } from "./PreviewPane";
+import { Workshop } from "./Workshop";
+import type { WorkshopStore } from "../core/workshopStore";
 import { Problems } from "./Problems";
 import { ReadinessCard } from "./Readiness";
 import { DraftBar, type Ask } from "./DraftBar";
 import { readiness } from "../core/readiness";
 import { Ship, type FsApi, type FsState } from "./Ship";
 
-type Pane = "visual" | "compose" | "code" | "preview" | "ship";
+type Pane = "visual" | "compose" | "code" | "preview" | "ship" | "workshop";
 type Lens = "build" | "manifest";
 
 export interface Host {
@@ -32,6 +34,8 @@ export interface Host {
   /** Hosted in Mini's shell, whose header already shows the app's icon and name and the title set here. */
   embedded?: boolean;
   actions?: InstalledAction[];
+  /** The team's private workshop: this project's Portal listing, or a local catalog kept in this profile. */
+  workshop?: WorkshopStore;
 }
 
 /** The studio. It is alive from the first frame: a blueprint is already open, the preview is running, and nothing waits on a permission. */
@@ -89,6 +93,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
         <nav class="panes" aria-label="Sections">
           <Segmented<Pane> label="Section" value={pane} onChange={setPane} items={[
             { value: "visual", label: "Visual studio" }, { value: "compose", label: "Compose" }, { value: "code", label: "Code" }, { value: "preview", label: "Preview" },
+            ...(host.workshop ? [{ value: "workshop" as const, label: "Workshop" }] : []),
             { value: "ship", label: <>Check{errors > 0 ? <span class="badge-n num" aria-label={`${errors} errors`}>{errors}</span> : null}</> },
           ]} />
         </nav>
@@ -98,7 +103,9 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
       <DraftBar draft={draft} ask={host.ask ?? null} onApply={applyDrafted} />
       {!host.store.durable && <p class="strip" role="status">Drafts are kept for this session only: storage is not available here.</p>}
 
-      <div class="cols" hidden={pane === "visual"}>
+      {pane === "workshop" && host.workshop && <Workshop store={host.workshop} />}
+
+      <div class="cols" hidden={pane === "visual" || pane === "workshop"}>
         <section class="col" data-pane="compose" data-active={pane === "compose"} aria-label="Compose">
           <div class="panel">
             <h2 class="cap-t">Blueprint</h2>
