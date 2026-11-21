@@ -245,6 +245,16 @@ pub async fn handle(store: Store, user: User, org: String, wire: Wire, headers: 
             return Err(gateway_log::explain(e, &request_id));
         }
     };
+    // Once admitted, the call runs to its end in its own task: if the client hangs up (an Agent cancelled mid-call), the
+    // provider may still answer and charge for it, so the reply is still read, booked and the log row settled. Only the
+    // handler's wait for the result is dropped, never the upstream call.
+    tokio::spawn(forward(store, route, wire, headers, body, request_id))
+        .await
+        .unwrap_or_else(|e| Err(MiniError::internal(format!("the gateway call stopped: {e}"))))
+}
+
+/// Sends an admitted call upstream and settles its decision-log row (booked, or failed with the reason).
+async fn forward(store: Store, route: ProxyRoute, wire: Wire, headers: HeaderMap, body: Value, request_id: String) -> MiniResult<Response> {
     let streaming = body.get("stream").and_then(Value::as_bool).unwrap_or(false);
     let up = match upstream_for(&route, wire, &headers, body, streaming) {
         Ok(u) => u,

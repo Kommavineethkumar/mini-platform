@@ -598,3 +598,42 @@ fn members_see_only_their_own_decisions_and_admins_see_everyone() {
     assert_eq!(rahuls["requests"].as_array().unwrap().len(), 1, "{rahuls}");
     assert!(!all.to_string().contains(ANTHROPIC_KEY));
 }
+
+/// Sends a gateway call over a bare socket and hangs up after `after`, the way an Agent that is cancelled mid-call does.
+fn call_and_hang_up(p: &TestPortal, c: &Crew, token: &str, key: &str, body: &Value, after: Duration) {
+    let host = p.base.trim_start_matches("http://").split('/').next().unwrap().to_string();
+    let path = format!("/orgs/{}/gateway/v1/messages", c.w.org);
+    let body = body.to_string();
+    let mut s = std::net::TcpStream::connect(&host).unwrap();
+    let req = format!(
+        "POST {}{path} HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer {token}\r\nIdempotency-Key: {key}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        p.base.split_once("://").and_then(|(_, r)| r.find('/').map(|i| &r[i..])).unwrap_or(""),
+        body.len()
+    );
+    s.write_all(req.as_bytes()).unwrap();
+    std::thread::sleep(after);
+    drop(s);
+}
+
+#[test]
+fn a_call_whose_client_hangs_up_is_still_booked_when_the_provider_answers() {
+    let p = start();
+    let c = crew(&p);
+    let up = upstream(|_| {
+        std::thread::sleep(Duration::from_millis(700));
+        json_reply(anthropic_ok())
+    });
+    setup(&p, &c, json!([{"kind": "anthropic", "secret": ANTHROPIC_KEY, "baseUrl": up.base}]), json!({}));
+
+    call_and_hang_up(&p, &c, &c.rahul, "run_h:1", &claude_request(false), Duration::from_millis(150));
+    // the provider still answers and charges for it, so the Portal books it and settles the log row
+    let u = wait_requests(&p, &c, 1);
+    assert_eq!((u["requests"].as_i64(), u["spentMicros"].as_i64()), (Some(1), Some(10_500)), "a dropped call that the provider answered is billed: {u}");
+    let (_, log) = requests_of(&p, &c, &c.rahul, "?run=run_h");
+    assert_eq!(log["requests"][0]["state"], "allowed", "{log}");
+    assert_eq!(up.seen().len(), 1);
+    // and a retry of that attempt is the answered-call refusal, not a call stuck waiting forever
+    let again = run_call(&p, &c, &c.rahul, "run_h:1", &claude_request(false));
+    assert_eq!(again.status, 409, "{}", again.text);
+    assert_eq!(detail(&again)["state"], "allowed", "{}", again.text);
+}
