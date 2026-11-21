@@ -282,6 +282,28 @@ export async function agentRequests(o: string, status?: string): Promise<AgentRe
 }
 export const decideAgentRequest = (id: string, body: { decision: "allow" | "deny"; note?: string }) => req("POST", `/agent-requests/${enc(id)}/decide`, body);
 
+// Control room for shared Agent runs (Prompt 56). Pausing stops new dispatch only; it never undoes work already claimed, running or finished.
+export interface ControlRun {
+  taskId: string; title: string; team: { id: string; name: string } | null; assignee: string | null; parentId: string | null;
+  state: string; step: string; outcome: "finished" | "failed" | "in_flight" | "unknown" | "waiting" | "not_started"; note: string;
+  pendingDecision: { kind: string; text: string } | null; lastProgressAt: number; heldByDevice: boolean;
+}
+export interface ControlState { paused: boolean; revision: number; reason?: string; pausedBy?: { id: string; name: string } | null; pausedAt?: number | null; resumedBy?: { id: string; name: string } | null; resumedAt?: number | null }
+export interface ControlOrder {
+  id: string; title: string | null; team: { id: string; name: string } | null; rootVisible: boolean; paused: boolean; revision: number;
+  control: ControlState; canIntervene: boolean; cannotInterveneBecause: string | null; runs: ControlRun[]; hiddenRuns: number;
+  counts: Record<string, number>; limits: string;
+}
+export async function controlRoom(o: string): Promise<ControlOrder[]> {
+  return asList<ControlOrder>(await req("GET", `/orgs/${enc(o)}/control-room`), "orders");
+}
+export async function taskControl(id: string): Promise<ControlOrder> {
+  const r = await req<{ order: ControlOrder }>("GET", `/tasks/${enc(id)}/control`);
+  return r.order;
+}
+export const pauseDispatch = (id: string, body: { revision: number; reason: string }) => req("POST", `/tasks/${enc(id)}/control/pause`, body);
+export const resumeDispatch = (id: string, body: { revision: number; reviewed: boolean }) => req("POST", `/tasks/${enc(id)}/control/resume`, body);
+
 /** The server clamps `limit` to 1–1000 (default 100); the Audit section asks for AUDIT_LIMIT. */
 export const AUDIT_LIMIT = 300;
 export const AUDIT_MAX = 1000;

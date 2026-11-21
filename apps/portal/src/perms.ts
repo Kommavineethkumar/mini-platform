@@ -25,7 +25,7 @@ export const seesAdminGroup = (r?: string) => r === "owner" || r === "admin" || 
 // ---------------------------------------------------------------- sections
 
 export type SectionId =
-  | "home" | "messages" | "projects" | "shared" | "people" | "workspaces" | "teambots" | "requests"
+  | "home" | "messages" | "projects" | "shared" | "people" | "workspaces" | "teambots" | "requests" | "controlroom"
   | "overview" | "members" | "offboarding" | "groups" | "adminws" | "policies" | "appsettings" | "gateway" | "catalog" | "approvals" | "devices" | "audit" | "organisation"
   | "server";
 
@@ -40,6 +40,7 @@ export const SECTIONS: SectionDef[] = [
   { id: "workspaces", label: "Workspaces", icon: "layers", group: "org" },
   { id: "teambots", label: "Team bots", icon: "zap", group: "org" },
   { id: "requests", label: "My requests", icon: "flag", group: "org" },
+  { id: "controlroom", label: "Control room", icon: "zap", group: "org" },
   { id: "overview", label: "Overview", icon: "grid", group: "admin" },
   { id: "members", label: "Members", icon: "user", group: "admin" },
   { id: "offboarding", label: "Offboarding", icon: "logout", group: "admin" },

@@ -5,7 +5,7 @@ const ids = (role: string, op = false) => sectionsFor(role, op).map((s) => s.id)
 
 describe("sections by role", () => {
   it("members and guests only see the org group", () => {
-    for (const r of ["member", "developer", "guest"]) expect(ids(r)).toEqual(["home", "messages", "projects", "shared", "people", "workspaces", "teambots", "requests"]);
+    for (const r of ["member", "developer", "guest"]) expect(ids(r)).toEqual(["home", "messages", "projects", "shared", "people", "workspaces", "teambots", "requests", "controlroom"]);
   });
   it("owner and admin see every admin section but not Server", () => {
     for (const r of ["owner", "admin"]) {
@@ -14,7 +14,7 @@ describe("sections by role", () => {
     }
   });
   it("approvers see only what they can act on", () => {
-    expect(ids("approver")).toEqual(["home", "messages", "projects", "shared", "people", "workspaces", "teambots", "requests", "overview", "catalog", "approvals", "audit"]);
+    expect(ids("approver")).toEqual(["home", "messages", "projects", "shared", "people", "workspaces", "teambots", "requests", "controlroom", "overview", "catalog", "approvals", "audit"]);
   });
   it("Server is for the operator, whatever the org role", () => {
     expect(ids("member", true)).toContain("server");
@@ -35,7 +35,7 @@ describe("sections by role", () => {
     expect(canOpenSection("gateway", "developer")).toBe(false);
   });
   it("unknown role gets the member view", () => {
-    expect(ids("")).toEqual(["home", "messages", "projects", "shared", "people", "workspaces", "teambots", "requests"]);
+    expect(ids("")).toEqual(["home", "messages", "projects", "shared", "people", "workspaces", "teambots", "requests", "controlroom"]);
     expect(canOpenSection("members", undefined)).toBe(false);
     expect(canOpenSection("members", "admin")).toBe(true);
   });

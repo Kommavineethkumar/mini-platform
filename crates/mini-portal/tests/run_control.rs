@@ -236,6 +236,9 @@ fn a_worker_that_disconnected_is_unknown_not_failed_and_is_not_handed_on_while_p
     assert_eq!(o["counts"]["failed"], 0);
     // last confirmed progress is when the host last confirmed, not now
     assert!(a["lastProgressAt"].as_i64().unwrap() < mini_portal::mini_contract::now_ms() - 19 * 60_000);
+    p_ok(work(&r, rahul, &r.b, "queued", "claimed", "host-a"));
+    p_ok(work(&r, rahul, &r.b, "claimed", "running", "host-a"));
+    age_claim(&r, &r.b, 20);
     // paused: another device may not take the stale claim back
     p_ok(pause(&r, &r.c.priya, 0, "worker lost"));
     let (code, e) = work(&r, rahul, &r.a, "running", "claimed", "host-b");
@@ -245,9 +248,6 @@ fn a_worker_that_disconnected_is_unknown_not_failed_and_is_not_handed_on_while_p
     p_ok(work(&r, rahul, &r.a, "running", "done", "host-a"));
     assert_eq!(run(&control(&r, &r.c.priya), &r.a)["outcome"], "finished");
     // resumed, a stale claim that nobody finished can be taken back again
-    p_ok(work(&r, rahul, &r.b, "queued", "claimed", "host-a"));
-    p_ok(work(&r, rahul, &r.b, "claimed", "running", "host-a"));
-    age_claim(&r, &r.b, 20);
     p_ok(resume(&r, &r.c.w.op, 1, true));
     p_ok(work(&r, rahul, &r.b, "running", "claimed", "host-b"));
 }

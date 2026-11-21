@@ -602,3 +602,14 @@ A kit is a versioned starting point for a workspace: required and optional apps,
 | `DELETE /orgs/{org}/kits/{name}` | retract (recipients no longer see it) |
 
 The body is shape-checked (32 KiB max): a closed set of fields (`format`, `host.minVersion`, `apps`, `layout`, `links`, `instructions`); keys that name a session, path, command or credential are refused, as are `file:`/`javascript:` links, local paths and secret-looking text. The shell previews what applying would do (missing required app or too-old host blocks; a missing optional app is left out), applies to a **new** workspace only, and records the adopted version on this device. A newer version shows a diff and changes nothing until accepted. Kits never install apps, run commands or carry billing.
+
+## Control room for shared Agent runs (Prompt 56)
+
+A supervisor pauses *new dispatch* for one work order (a root task and its subtasks), reviews what is still in flight, then resumes under current permissions. It is a per-work-order control, not a service-health view.
+
+- `GET /orgs/{org}/control-room` → `{orders: [...], at}`. Each order: `id`, `title` (null when the root is not readable), `team`, `rootVisible`, `paused`, `revision`, `control` (`paused`, `revision`, `reason`, `pausedBy`, `pausedAt`, `resumedBy`, `resumedAt`), `canIntervene`, `cannotInterveneBecause`, `runs`, `hiddenRuns` (a count only), `counts`, `limits`. Each run: `taskId`, `title`, `team`, `assignee`, `parentId`, `state`, `step`, `outcome` (`finished`, `failed`, `in_flight`, `unknown`, `waiting`, `not_started`), `note`, `pendingDecision`, `lastProgressAt`, `heldByDevice`. Runs in teams the caller cannot read are never listed or described, only counted.
+- `GET /tasks/{id}/control` → `{order}`: the work order the task belongs to.
+- `POST /tasks/{id}/control/pause {revision, reason}`: managers of the work order's team (or org admins). `409 control_changed` when `revision` is stale; a team that cannot see the order gets `404`, a reader without the right gets `403`.
+- `POST /tasks/{id}/control/resume {revision, reviewed}`: `reviewed` must be true (`400` otherwise); the caller's permissions are checked at resume, not at pause.
+
+While paused, a claim (including taking a stale claim back) and a lead bot's subtask split return `409 dispatch_paused`. A host that already holds a run may still report on it. Pausing never undoes, stops or rolls back anything already claimed, running or finished; a run whose host stopped confirming is `unknown`, not failed. Pause and resume are audited as `task.dispatch_paused` and `task.dispatch_resumed`.
