@@ -574,6 +574,10 @@ impl RunningHost {
     pub fn url(&self) -> String {
         format!("http://{}", self.addr)
     }
+    /// The active workspace's id (the desktop keys per-workspace window state by it). `None` when it cannot be read.
+    pub fn current_workspace(&self) -> Option<String> {
+        self.state.current_context().ok().map(|c| c.workspace)
+    }
     /// For tests: move the widget runtime's clock forward, to see a widget go stale without waiting (AK19).
     #[doc(hidden)]
     pub fn widgets_skew(&self, ms: i64) {

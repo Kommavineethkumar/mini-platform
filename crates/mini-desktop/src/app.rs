@@ -215,6 +215,8 @@ pub(crate) enum UserEvent {
     Tray(TrayCommand),
     /// Left click on the tray icon: toggle the native menu bar popover anchored below `(x, y, w, h)`.
     TrayPopover { x: f64, y: f64, w: f64, h: f64 },
+    /// The host's active workspace changed (`context.changed`): swap the pop-out windows to that workspace's.
+    WorkspaceChanged(String),
     /// Show the main window: a second launch, or the CLI, asked.
     OpenRequest,
     /// The main window asked to close: quit, or hide it and keep running (background Mini).
@@ -525,6 +527,10 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
     // Native OS notifications (P3d): the host decides, this draws; the window events below tell the host when Mini is focused.
     crate::notifications::start(delivery.clone(), rt.handle());
     let rt_handle = rt.handle().clone();
+    // Pop-out windows are kept per workspace: the one active now picks the set that comes back at launch, and a switch
+    // later swaps the sets.
+    let launch_workspace = running.current_workspace();
+    rt.spawn(watch_workspace(delivery.events(), proxy.clone()));
 
     let mut finisher = Finisher { running: Some(running), rt: rt.handle().clone(), profile: profile.clone(), done: false };
     let mut last_normal = saved;
@@ -564,6 +570,11 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                 let palette_accel = if cfg!(target_os = "macos") { "Super+Shift+KeyK" } else { "Control+Shift+KeyK" };
                 s.register("palette", palette_accel);
                 native.resize_main();
+                // The pop-outs that were open in this workspace at the last quit come back.
+                if let Some(ws) = &launch_workspace {
+                    native.set_pop_workspace(target, ws);
+                }
+                native.restore_pops(target);
             }
             // The inspector window needs the event loop target to be created.
             Event::UserEvent(UserEvent::Native(NativeCmd::OpenInspectorWindow { url, title, page_id, origin_window }, reply)) => {
@@ -914,6 +925,7 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                 native.sync_background_snapshot(&snap);
                 bgrt.apply(snap);
             }
+            Event::UserEvent(UserEvent::WorkspaceChanged(ws)) => native.set_pop_workspace(target, &ws),
             Event::UserEvent(UserEvent::OpenRequest) => bgrt.open(&native, target),
             // macOS: the app was opened again (Spotlight, Launchpad, the Dock) while it had no window on screen.
             #[cfg(target_os = "macos")]
@@ -1097,6 +1109,24 @@ impl Finisher {
         if let Some(running) = self.running.take() {
             let rt = self.rt.clone();
             let _ = rt.block_on(async { tokio::time::timeout(Duration::from_secs(5), running.stop()).await });
+        }
+    }
+}
+
+/// Turn the host's `context.changed` events into [`UserEvent::WorkspaceChanged`]. A lagging receiver skips ahead (the
+/// next change still arrives, and the main thread ignores a repeat of the workspace it has). Ends with the host.
+async fn watch_workspace(mut events: tokio::sync::broadcast::Receiver<HostEvent>, proxy: EventLoopProxy<UserEvent>) {
+    use tokio::sync::broadcast::error::RecvError;
+    let proxy = Mutex::new(proxy);
+    loop {
+        match events.recv().await {
+            Ok(e) if e.kind == "context.changed" => {
+                if let Some(ws) = crate::window_state::changed_workspace(&e.payload) {
+                    let _ = proxy.lock().unwrap_or_else(|p| p.into_inner()).send_event(UserEvent::WorkspaceChanged(ws));
+                }
+            }
+            Ok(_) | Err(RecvError::Lagged(_)) => {}
+            Err(RecvError::Closed) => return,
         }
     }
 }
