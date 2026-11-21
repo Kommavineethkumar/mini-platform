@@ -2,9 +2,11 @@
 //! that has only ever seen a signed bundle. Real `mini-portal`, real `mini-host`, nothing mocked except the key (throwaway,
 //! from fixed bytes) and the bundle (built here from fixed packages).
 //!
-//! Observed traffic: every connection the host makes to the portal goes through a counting TCP relay on loopback, and the
-//! test asserts the host talked to that one address only. This process never resolves a hostname, so no other destination
-//! could be reached by the code under test; it does not claim to watch the machine's network interfaces.
+//! Observed traffic, two ways. (1) Every connection the host makes to the portal goes through a counting TCP relay on
+//! loopback. (2) The host runs inside this test process, so a sampler thread runs `lsof -a -i -P -n -p <this pid>` in a loop
+//! for the whole flow and records every socket peer. The test asserts that no peer is off loopback. Sampling is not a
+//! packet capture: a connection that opens and closes between two samples (about 50 ms apart) can be missed, and the
+//! sampler is skipped, loudly, where `lsof` is missing.
 
 use ed25519_dalek::{Signer, SigningKey};
 use mini_host::HostBuilder;
@@ -76,6 +78,47 @@ fn bundle(key: &SigningKey, bundle_version: u64, app_version: &str) -> tempfile:
     dir
 }
 
+/// Samples this process's sockets until stopped; returns every distinct peer address seen, or `None` where `lsof` is absent.
+struct SocketSampler {
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    handle: std::thread::JoinHandle<Option<std::collections::BTreeSet<String>>>,
+}
+
+impl SocketSampler {
+    fn start() -> SocketSampler {
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = stop.clone();
+        let handle = std::thread::spawn(move || {
+            let pid = std::process::id().to_string();
+            let mut peers = std::collections::BTreeSet::new();
+            loop {
+                let done = flag.load(Ordering::SeqCst);
+                let out = std::process::Command::new("lsof").args(["-a", "-i", "-P", "-n", "-F", "n", "-p", &pid]).output().ok()?;
+                // lsof exits 1 when the process has no matching sockets, which is fine; a missing binary returned above.
+                for line in String::from_utf8_lossy(&out.stdout).lines() {
+                    if let Some(name) = line.strip_prefix('n') {
+                        // `local->peer` for a connected socket; a bare `*:port` or `ip:port` is a listener or an unconnected UDP socket.
+                        if let Some((_, peer)) = name.split_once("->") {
+                            peers.insert(peer.to_string());
+                        }
+                    }
+                }
+                if done {
+                    return Some(peers);
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        });
+        SocketSampler { stop, handle }
+    }
+
+    /// One last sample, then the peers seen.
+    fn finish(self) -> Option<std::collections::BTreeSet<String>> {
+        self.stop.store(true, Ordering::SeqCst);
+        self.handle.join().unwrap()
+    }
+}
+
 /// A loopback relay that counts connections and remembers the one address every connection went to.
 async fn counting_relay(target: std::net::SocketAddr) -> (String, Arc<AtomicUsize>) {
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -130,6 +173,7 @@ async fn a_clean_client_discovers_installs_and_upgrades_through_the_private_port
     let ws_id = ws["workspace"]["id"].as_str().unwrap().to_string();
 
     let portal_addr: std::net::SocketAddr = portal_url.trim_start_matches("http://").trim_end_matches('/').split('/').next().unwrap().parse().unwrap();
+    let sampler = SocketSampler::start();
     let (relay_url, connections) = counting_relay(portal_addr).await;
 
     // A clean host (empty profile) connects to the portal through the relay.
@@ -188,5 +232,16 @@ async fn a_clean_client_discovers_installs_and_upgrades_through_the_private_port
     // Observed traffic: the host reached the portal, through the one relay address, and nothing else is reachable from here.
     let n = connections.load(Ordering::SeqCst);
     assert!(n > 0, "the client really went through the relay");
-    eprintln!("observed: {n} connection(s) from the host, all to the private portal at {portal_addr}; none to any other address");
+    eprintln!("observed: {n} connection(s) from the host through the relay to the private portal at {portal_addr}");
+
+    // Observed traffic, part two: every socket peer of this process during the whole flow.
+    match sampler.finish() {
+        None => eprintln!("observed sockets: SKIPPED, lsof is not available here"),
+        Some(peers) => {
+            let off_loopback: Vec<&String> = peers.iter().filter(|p| !(p.starts_with("127.0.0.1:") || p.starts_with("[::1]:"))).collect();
+            eprintln!("observed sockets: {} distinct peer(s), all loopback: {:?}", peers.len(), peers);
+            assert!(!peers.is_empty(), "the sampler saw no socket at all, so it is not observing anything");
+            assert!(off_loopback.is_empty(), "the host tried an address off this machine: {off_loopback:?}");
+        }
+    }
 }
