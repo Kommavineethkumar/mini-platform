@@ -391,6 +391,7 @@ pub fn router(state: PortalState) -> Router {
             get(get_project).patch(patch_project).delete(delete_project),
         )
         .route("/projects/{p}/summary", get(project_summary))
+        .route("/projects/{p}/search", get(project_search))
         .route(
             "/projects/{p}/milestones",
             get(list_project_milestones).post(create_project_milestone),
@@ -472,6 +473,9 @@ pub fn router(state: PortalState) -> Router {
         .route("/orgs/{org}/policies", get(list_policies))
         .route("/orgs/{org}/policies/{area}", put(put_policy))
         .route("/orgs/{org}/policies/{area}/publish", post(publish_policy))
+        .route("/orgs/{org}/policies/{area}/previews", post(create_policy_preview))
+        .route("/orgs/{org}/policies/{area}/previews/{id}", get(get_policy_preview))
+        .route("/orgs/{org}/policies/{area}/previews/{id}/publish", post(publish_policy_previewed))
         .route("/orgs/{org}/audit", get(audit))
         .route("/orgs/{org}/audit.csv", get(audit_csv))
         .route("/orgs/{org}/sso", get(get_sso).put(put_sso))
@@ -1118,6 +1122,15 @@ async fn project_summary(
     read!(s, c, |tx, u| {
         service::project_management::project_summary_by_id(tx, u, &p)
     })
+}
+
+async fn project_search(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(p): Path<String>,
+    Q(q): Q<service::project_search::ProjectSearchQ>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::project_search::search(tx, u, &p, &q))
 }
 
 async fn list_workspace_milestones(
@@ -1873,6 +1886,37 @@ async fn publish_policy(
 ) -> ApiResult {
     write!(s, c, |tx, u| admin::publish_policy(tx, u, &org, &area)
         .map(|p| json!({"policy": p})))
+}
+
+async fn create_policy_preview(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, area)): Path<(String, String)>,
+    JsonIn(b): JsonIn<crate::service::policy_preview::PreviewIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| crate::service::policy_preview::create_preview(tx, u, &org, &area, b))
+}
+
+#[derive(Deserialize, Default)]
+struct PreviewQ {
+    team: Option<String>,
+}
+
+async fn get_policy_preview(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, area, id)): Path<(String, String, String)>,
+    Q(q): Q<PreviewQ>,
+) -> ApiResult {
+    read!(s, c, |tx, u| crate::service::policy_preview::get_preview(tx, u, &org, &area, &id, q.team.as_deref()))
+}
+
+async fn publish_policy_previewed(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, area, id)): Path<(String, String, String)>,
+) -> ApiResult {
+    write!(s, c, |tx, u| crate::service::policy_preview::publish_previewed(tx, u, &org, &area, &id))
 }
 
 #[derive(Deserialize, Default)]

@@ -256,7 +256,35 @@ export class PrivateCatalog {
   private readonly installs = new Map<string, Map<string, string>>();
   private seq = 0;
 
-  constructor(readonly name: string, private readonly roster: Readonly<Record<string, WorkshopRole>>, private readonly clock: () => number = Date.now) {}
+  /**
+   * `newId` names submissions. The default (`sub-1`, `sub-2`, …) is fine for one process; a catalog shared
+   * between people (workshopRoom.ts) passes a random one so two authors never mint the same id.
+   */
+  constructor(
+    readonly name: string,
+    private readonly roster: Readonly<Record<string, WorkshopRole>>,
+    private readonly clock: () => number = Date.now,
+    private readonly newId?: () => string,
+  ) {}
+
+  /**
+   * Restore state that was saved elsewhere (the team's shared room). It bypasses the gate on purpose: the
+   * caller has already checked who wrote each record (workshopRoom.ts `readState`). Replaces what was here.
+   */
+  load(submissions: readonly Submission[], entries: readonly CatalogEntry[]): void {
+    this.submissions.clear();
+    this.entries.clear();
+    for (const s of submissions) this.submissions.set(s.id, { ...s, decision: s.decision && { ...s.decision } });
+    for (const e of entries) this.entries.set(e.appId, { ...e });
+  }
+
+  /** Every submission and catalog entry, for saving. Copies, so the caller cannot reach past the gate. */
+  snapshot(): { submissions: Submission[]; entries: CatalogEntry[] } {
+    return {
+      submissions: [...this.submissions.values()].map((s) => ({ ...s, decision: s.decision && { ...s.decision } })),
+      entries: [...this.entries.values()].map((e) => ({ ...e })),
+    };
+  }
 
   roleOf(person: string): WorkshopRole | null {
     return Object.hasOwn(this.roster, person) ? this.roster[person]! : null;
@@ -281,7 +309,9 @@ export class PrivateCatalog {
     for (const s of this.submissions.values())
       if (s.frozen.appId === frozen.appId && s.status === "pending")
         fail("already_pending", `${s.frozen.name} ${s.frozen.version} is still waiting for review. Withdraw it first.`);
-    const sub: Submission = { id: `sub-${++this.seq}`, frozen, status: "pending" };
+    const id = this.newId ? this.newId() : `sub-${++this.seq}`;
+    if (this.submissions.has(id)) fail("conflict", "That submission id is taken. Try again.");
+    const sub: Submission = { id, frozen, status: "pending" };
     this.submissions.set(sub.id, sub);
     return sub;
   }

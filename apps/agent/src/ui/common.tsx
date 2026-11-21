@@ -2,6 +2,7 @@
 // `parts.tsx`, `Composer.tsx` and `AskCard.tsx` build on these (and `parts.tsx` re-exports them for older imports).
 import { Icon, Pill } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
+import type { ChangeSet } from "../core/change-set";
 import type { Conversation, Step, TodoItem, TodoStatus } from "../core/types";
 import type { Controller, UiState } from "./controller";
 
@@ -118,6 +119,28 @@ export async function sendReviewToEditor(c: Pick<Controller, "mini">, review: Ed
     const code = (e as { code?: unknown } | null)?.code;
     return { ok: false, error: code === "not_found" ? NO_EDITOR : e instanceof Error ? e.message : String(e) };
   }
+}
+
+/**
+ * Show a whole change set through the Editor's review: one review per file (the Editor draws one file's diff at a time),
+ * ids `<changeSetId>:<n>` in write order, so the reviewer sees every file the proposal would write before it is decided.
+ * Stops at the first refusal; the result says which files were shown.
+ */
+export async function sendChangeSetToEditor(
+  c: Pick<Controller, "mini">,
+  cs: Pick<ChangeSet, "id" | "runId" | "files">,
+  ctx: { workspace?: string; project?: string } = {},
+): Promise<{ ok: boolean; shown: string[]; error?: string }> {
+  const shown: string[] = [];
+  for (const [i, f] of cs.files.entries()) {
+    const sent = await sendReviewToEditor(c, {
+      id: `${cs.id}:${i + 1}`, runId: cs.runId, path: f.path, diff: f.diff.unified,
+      ...(ctx.project ? { project: ctx.project } : {}), ...(ctx.workspace ? { workspace: ctx.workspace } : {}),
+    });
+    if (!sent.ok) return { ok: false, shown, error: `${f.path}: ${sent.error}` };
+    shown.push(f.path);
+  }
+  return { ok: true, shown };
 }
 
 /** A toast through the shell; nothing outside it. */
