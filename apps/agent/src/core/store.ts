@@ -219,6 +219,8 @@ export const K = {
   failedSend: (convId: string) => `failed-send:${convId}`,
   outbox: (convId: string) => `send-outbox:${convId}`,
   draft: (convId: string) => `draft:${convId}`,
+  /** A context review the person has not launched yet (Prompt 35, `core/context-preview.ts`); `new` is the new-chat slot's. */
+  contextDraft: (convId: string) => `context-draft:${convId}`,
   /** Runs waiting for a free slot, so the Tasks view can list them: `[{id, conversationId, title, at, owner}]`. */
   queued: "tasks:queued",
   /**
@@ -412,7 +414,7 @@ export const unsupportedAtomic = (e: unknown) => {
 
 /** Keys of one chat's stored data, for deleting it (DC3). */
 export const convKeys = (convId: string) => [
-  K.conv(convId), K.draft(convId), K.failedSend(convId), K.outbox(convId), K.botState(convId), K.botMem(convId), K.botRuns(convId), MEM_CHAT_KEY(convId), K.botIdem(convId), K.botRate(convId), K.botReconcile(convId),
+  K.conv(convId), K.draft(convId), K.contextDraft(convId), K.failedSend(convId), K.outbox(convId), K.botState(convId), K.botMem(convId), K.botRuns(convId), MEM_CHAT_KEY(convId), K.botIdem(convId), K.botRate(convId), K.botReconcile(convId),
   K.botMail(convId), K.botMailRate(convId),
 ];
 

@@ -8,6 +8,7 @@ import type { CatalogEntry } from "@mini/types";
 import { api, normalizeDiscovery, type DataProtectionStatus, type ProviderDiscovery } from "../../api/client";
 import { applyWorkspaceName, Done, ModelStep, OnboardingPage, PortalHelp } from "../onboarding";
 import { DEFAULT_APPS, PROGRESS_KEY } from "../onboarding/logic";
+import { setupDraft } from "../../state/setupDraft";
 
 const entry = (id: string, o: Partial<CatalogEntry> = {}): CatalogEntry => ({ packageId: `dev.mini.${id}`, version: "1.0.0", name: id[0]!.toUpperCase() + id.slice(1), publisher: "Mini", description: `${id} app`, category: "other", scopeKind: "public", availability: "available", installed: false, updateAvailable: false, source: "local", ...o });
 const catalog = () => [...DEFAULT_APPS.map((id) => entry(id)), entry("engine.chromium")];
@@ -60,29 +61,55 @@ function mockHost(o: { providers?: unknown[]; discovery?: ProviderDiscovery; rev
   return { rename, seed, discover, auto, install };
 }
 
-describe("Welcome: For me, Quick start", () => {
-  it("shows three cards as a radio group with the name field and both actions inside the personal card", async () => {
+describe("Welcome and the opening steps", () => {
+  it("opens with one way in and Quick start beside it", async () => {
     mockHost();
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
-    const radios = [...document.querySelectorAll('[role="radiogroup"] [role="radio"]')];
-    expect(radios.map((r) => r.textContent)).toEqual([expect.stringContaining("For me"), expect.stringContaining("Join my organisation"), expect.stringContaining("Set up a team portal")]);
-    expect(radios[0]!.getAttribute("aria-checked")).toBe("true");
-    expect(radios.map((r) => r.getAttribute("tabindex"))).toEqual(["0", "-1", "-1"]);
-    const card = document.querySelector('[data-mode="me"]')!;
-    expect((card.querySelector('input[name="workspace-name"]') as HTMLInputElement).value).toBe("Personal");
-    expect(card.textContent).toContain("Quick start");
-    expect(card.textContent).toContain("Customize setup…");
+    expect(text()).toContain("Welcome to Mini");
+    expect(button(/^Get started/)).toBeTruthy();
+    expect(button("Quick start")).toBeTruthy();
+    expect(document.querySelector('[role="radiogroup"]')).toBeNull();
+    expect(document.querySelector('input[name="workspace-name"]')).toBeNull();
     auditAria();
   });
 
-  it("moves the choice with the arrow keys and offers Continue for the team paths", async () => {
+  it("asks about a team after the name: three choices as a radio group, moved with the arrow keys", async () => {
     mockHost();
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
-    const first = document.querySelector('[data-mode="me"] [role="radio"]') as HTMLElement;
-    await act(() => { first.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
+    await click(button(/^Get started/));
+    await click(button("Continue"));
+    await settle();
+    const radios = [...document.querySelectorAll('[role="radiogroup"] [role="radio"]')];
+    expect(radios.map((r) => r.textContent)).toEqual([expect.stringContaining("Just me for now"), expect.stringContaining("Join my organisation"), expect.stringContaining("Set up a team portal")]);
+    expect(radios[0]!.getAttribute("aria-checked")).toBe("true");
+    expect(radios.map((r) => r.getAttribute("tabindex"))).toEqual(["0", "-1", "-1"]);
+    await act(() => { radios[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
     expect(document.querySelector('[data-mode="org"] [role="radio"]')!.getAttribute("aria-checked")).toBe("true");
-    expect(document.querySelector('input[name="workspace-name"]')).toBeNull();
-    expect(button(/^Continue/)).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem(PROGRESS_KEY)!)).toMatchObject({ start: "org", step: "team" });
+    auditAria();
+  });
+
+  it("shows the typed name and the picked apps to the locked sidebar before applying them", async () => {
+    mockHost();
+    await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
+    await click(button(/^Get started/));
+    const input = document.querySelector('input[name="workspace-name"]') as HTMLInputElement;
+    await act(() => { input.value = "Studio"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(setupDraft.value).toMatchObject({ workspaceName: "Studio", apps: [] });
+    await click(button("Continue"));
+    await settle();
+    // Saved: the sidebar reads the real name again.
+    expect(setupDraft.value?.workspaceName).toBe("");
+    await act(() => { render(null, root); });
+    expect(setupDraft.value).toBeNull();
+
+    localStorage.setItem(PROGRESS_KEY, JSON.stringify({ v: 1, start: "me", step: "apps" }));
+    await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
+    await settle();
+    expect(setupDraft.value!.apps.map((a) => a.id).sort()).toEqual(DEFAULT_APPS.map((x) => `dev.mini.${x}`).sort());
+    expect(new Set(setupDraft.value!.apps.map((a) => a.state))).toEqual(new Set(["queued"]));
+    await click(document.querySelector('[data-app="dev.mini.notes"]'));
+    expect(setupDraft.value!.apps.map((a) => a.id)).not.toContain("dev.mini.notes");
   });
 
   it("names the workspace, connects the local model it found, and installs the full starter pack as trusted first-party apps", async () => {
@@ -125,7 +152,7 @@ describe("Welcome: For me, Quick start", () => {
   it("seeds the customized personal workspace when continuing", async () => {
     const m = mockHost();
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
-    await click(button("Customize setup…"));
+    await click(button(/^Get started/));
     await click(button("Continue"));
     await settle();
     expect(m.seed).toHaveBeenCalledWith("local:ws_1");
@@ -139,12 +166,12 @@ describe("Welcome: For me, Quick start", () => {
     expect(m.rename).not.toHaveBeenCalled();
   });
 
-  it("Customize setup walks the streamlined steps, starting with the workspace name", async () => {
+  it("Get started walks the steps, starting with the workspace name", async () => {
     mockHost();
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
-    await click(button("Customize setup…"));
+    await click(button(/^Get started/));
     expect(text()).toContain("Name your workspace");
-    expect(text()).toContain("Step 1 of 4");
+    expect(text()).toContain("Step 1 of 5");
     expect(JSON.parse(localStorage.getItem(PROGRESS_KEY)!)).toMatchObject({ start: "me", step: "workspace" });
   });
 });
@@ -212,6 +239,9 @@ describe("Team portal: 1-click launcher", () => {
   };
   const openPortalSetup = async () => {
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn() }), root); });
+    await click(button(/^Get started/));
+    await click(button("Continue"));
+    await settle();
     await click(root.querySelector('[data-mode="portal"] button'));
     await click(button("Continue"));
     await settle();
@@ -240,6 +270,7 @@ describe("Team portal: 1-click launcher", () => {
   });
 
   it("keeps the local operator code out of a different portal and the server handoff", async () => {
+    mockHost();
     vi.spyOn(api, "localPortal").mockResolvedValue({ running: true, dataDir: "", listenUrl: "http://127.0.0.1:7444", setupCode: "LOCAL-CODE" });
     const start = vi.spyOn(api, "localPortalStart");
     await openPortalSetup();

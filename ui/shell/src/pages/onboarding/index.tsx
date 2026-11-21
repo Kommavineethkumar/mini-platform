@@ -11,11 +11,12 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Breath, Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, ProgressLine, Segmented, Spinner, Tile, textPx } from "@mini/kit";
 import type { CatalogEntry } from "@mini/types";
 import { api, type DataProtectionStatus, type InstallReview, type ProviderDiscovery } from "../../api/client";
-import { apps as appsSignal, contexts as contextsSignal, refreshApps, refreshContexts, switchContext } from "../../state";
+import { apps as appsSignal, clearSetupDraft, contexts as contextsSignal, patchSetupDraft, refreshApps, refreshContexts, switchContext } from "../../state";
 import { onboarded, relaySessionId } from "../../state/store";
 import { humanError } from "../common/errors";
 import { useAction, useLoad } from "../common/hooks";
 import { type PageProps, leaveOnboarding } from "../common/shell";
+import { fallbackIcon, iconSource } from "../common/svg";
 import { AppIcon, Code, ErrorState, Loading, Page } from "../common/ui";
 import { ConnectFields, useConnect } from "../settings/Accounts";
 import { connectLabel, isLoopbackIp } from "../settings/accountsLogic";
@@ -30,7 +31,7 @@ import { RecoveryBody, acknowledgeRecovery } from "./Recovery";
 import { needsRecovery } from "./recoveryModel";
 import {
   DEFAULT_LISTEN, DEFAULT_WORKSPACE, NO_MODEL_APPS, PROGRESS_KEY, ROW_TEXT, askCount, autoConnectName, batches, dashboardId, defaultSelection, envKeyLabel, flowOf,
-  isConnected, listenProblem, localEntries, nameProblem, newAccountId, nextStep, parseProgress, pickAutoConnect, portalCommand, portalUrlOf, prevStep, runtimeLabel,
+  isConnected, listenProblem, localEntries, nameProblem, newAccountId, nextStep, parseProgress, pendingApps, pickAutoConnect, portalCommand, portalUrlOf, prevStep, runtimeLabel,
   settledCount, sortFirstParty, stepInfo, workspacePlan, type AutoConnect, type RowState, type Start, type Step,
 } from "./logic";
 
@@ -90,14 +91,32 @@ export function OnboardingPage(props: PageProps) {
   const ctx: Ctx = { start, next, back, toast: props.toast, navigate: props.navigate, info };
   const stepRef = useRef<HTMLDivElement>(null);
 
-  /** Quick start: name the workspace, connect a model if one is found, then the full starter pack on the last screen. */
+  // The locked sidebar beside this page shows each choice before it is applied (state/setupDraft.ts).
+  const cat = useLoad(() => api.catalog(), []);
+  const [rows, setRows] = useState<Record<string, RowState>>({});
+  const tree = contextsSignal.value;
+  const installedIds = appsSignal.value.map((a) => a.id);
+  // The typed name is a preview only until the workspace step saves it, and only for the personal workspace.
+  const naming = (step === "welcome" || step === "workspace") && (!tree || tree.local.some((w) => w.id === tree.active.workspace));
+  // Quick start never visits the apps step: the last screen installs the full starter pack.
+  const wanted = picked ?? (step === "done" ? defaultSelection(localEntries(cat.data ?? [])) : undefined);
+  const pending = pendingApps(cat.data ?? [], wanted, installedIds, rows);
+  useEffect(() => {
+    patchSetupDraft({
+      workspaceName: naming ? name : "",
+      apps: pending.map((p) => ({ id: p.entry.packageId, name: p.entry.name, icon: iconSource(p.entry.icon)?.url, glyph: fallbackIcon(p.entry.name, p.entry.category), state: p.state })),
+    });
+  }, [naming, name, pending.map((p) => `${p.entry.packageId}:${p.state}`).join(" ")]);
+  useEffect(() => clearSetupDraft, []);
+
+  /** Quick start: connect a model if one is found, then the full starter pack on the last screen. Personal only. */
   const quickStart = async () => {
     try { await applyWorkspaceName(name); } catch { /* keeps the default name; Settings can rename it */ }
     const connected = await autoConnectModel();
     if (connected) props.toast(`Connected ${connected}. The agent is ready.`);
-    setExpress(true); setPicked(undefined); go("done", 1);
+    setStart("me"); setExpress(true); setPicked(undefined); go("done", 1);
   };
-  const customize = () => { setExpress(false); dir.current = 1; setStep(nextStep(start, "welcome", false)); };
+  const begin = () => { setExpress(false); go(nextStep(start, "welcome", false), 1); };
 
   // Each step takes focus (screen readers announce it; Enter continues), except the first paint of a fresh run.
   const firstPaint = useRef(true);
@@ -125,15 +144,16 @@ export function OnboardingPage(props: PageProps) {
         <div class="card onb-card">
           <StepDots start={start} step={step} express={express} />
           <div key={step} ref={stepRef} tabIndex={-1} class={`onb-step ${dir.current > 0 ? "fwd" : "back"}`} aria-label={label}>
-            {step === "welcome" && <Welcome {...ctx} value={start} onChange={setStart} name={name} onName={setName} onQuick={quickStart} onCustomize={customize} />}
+            {step === "welcome" && <Welcome {...ctx} next={begin} onQuick={quickStart} />}
             {step === "workspace" && <Workspace {...ctx} name={name} onName={setName} />}
+            {step === "team" && <Team {...ctx} value={start} onChange={setStart} />}
             {step === "engine" && <BrowserEngine {...ctx} />}
             {step === "apps" && <Apps {...ctx} picked={picked} onPick={setPicked} />}
             {step === "model" && <ModelStep {...ctx} />}
             {step === "account" && <Account {...ctx} {...(start === "portal" ? portal : undefined)} />}
             {step === "managed" && <Managed {...ctx} />}
             {step === "portal" && <PortalHelp {...ctx} initialLocation={portal?.initialPortal === "" ? "server" : "local"} onConnect={(initialPortal, setupCode) => { setPortal({ initialPortal, setupCode }); next(); }} />}
-            {step === "done" && <Done {...ctx} picked={picked} express={express} />}
+            {step === "done" && <Done {...ctx} picked={picked} express={express} onRows={setRows} />}
           </div>
         </div>
       </div>
@@ -175,18 +195,38 @@ const stepText = (c: Ctx) => `Step ${c.info.index - 1} of ${c.info.total - 1}`;
 /** An icon that settles in (scale and blur, no bounce) every time `k` changes: Copy -> Check, Installing -> Ready. */
 export const SwapIcon = ({ k, name, size = 13 }: { k: string; name: string; size?: number }) => <span key={k} class="onb-swap" aria-hidden="true"><Icon name={name} size={size} /></span>;
 
-// ------------------------------------------------------------------ welcome: three cards, Quick start for "Just me"
+// ------------------------------------------------------------------ welcome: one way in, plus Quick start
+function Welcome(c: Ctx & { onQuick: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const quick = async () => { if (busy) return; setBusy(true); try { await c.onQuick(); } finally { setBusy(false); } };
+  return (
+    <div class="onb-hello">
+      <span class="onb-mark" aria-hidden="true">mi</span>
+      <h1 class="t-head">Welcome to Mini</h1>
+      <p class="muted onb-desc">A calm browser, an agent that asks first, and apps that work together. Setup takes about a minute, and the sidebar fills in as you go.</p>
+      <div class="onb-hello-acts">
+        <button type="button" class="btn primary onb-act onb-press" data-onb-primary onClick={c.next} disabled={busy}>Get started<Icon name="right" size={13} /></button>
+        <button type="button" class="btn ghost onb-act onb-press" data-onb-quick onClick={() => void quick()} disabled={busy} aria-describedby="onb-quick-what">
+          {busy ? <><Spinner size={12} />Setting up…</> : "Quick start"}
+        </button>
+      </div>
+      <div id="onb-quick-what" class="muted onb-desc onb-fine">Quick start skips the questions: every built-in app, a model if Mini finds one on this computer, and your Dashboard.</div>
+    </div>
+  );
+}
+
+/** Where each step shows up in the locked sidebar. */
+const SidebarNote = ({ children }: { children: any }) => <div class="onb-note onb-watch"><Icon name="sidebar" size={13} />{children}</div>;
+
+// ------------------------------------------------------------------ team: stay personal, join a portal, or start one
 const MODES: { v: Start; icon: string; title: string; sub: string }[] = [
-  { v: "me", icon: "user", title: "For me", sub: "A personal workspace on this computer. Nothing leaves it." },
+  { v: "me", icon: "user", title: "Just me for now", sub: "Keep to your personal workspace. You can join a team later in Settings, Accounts." },
   { v: "org", icon: "org", title: "Join my organisation", sub: "Use an invite, a link or your work email." },
   { v: "portal", icon: "server", title: "Set up a team portal", sub: "Start one on this computer in one click, or on your own server." },
 ];
 
-function Welcome(c: Ctx & { value: Start; onChange: (s: Start) => void; name: string; onName: (v: string) => void; onQuick: () => Promise<void>; onCustomize: () => void }) {
-  const [busy, setBusy] = useState(false);
+function Team(c: Ctx & { value: Start; onChange: (s: Start) => void }) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
-  const problem = c.value === "me" ? nameProblem(c.name) : undefined;
-  const quick = async () => { if (busy || problem) return; setBusy(true); try { await c.onQuick(); } finally { setBusy(false); } };
   /** Arrow keys move the choice, like any radio group. */
   const onKey = (e: KeyboardEvent, i: number) => {
     const d = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
@@ -197,42 +237,29 @@ function Welcome(c: Ctx & { value: Start; onChange: (s: Start) => void; name: st
     refs.current[n]?.focus();
   };
   return (
-    <Frame title="Welcome to Mini" sub="A calm browser, an agent that asks first, and apps that work together. Pick how you will use it."
-      lead={<span class="onb-mark" aria-hidden="true">mi</span>}
-      left={c.value === "me" ? "Quick start takes about 10 seconds" : "Takes about a minute"}
-      right={c.value === "me" ? null : <Button kind="primary" onClick={c.next}>Continue<Icon name="right" size={13} /></Button>}>
-      <div class="onb-bento" role="radiogroup" aria-label="How will you use Mini">
+    <Frame title="Working with a team?" sub="A team lives in a portal. Join one, start one, or skip this. Your personal workspace stays either way." left={stepText(c)}
+      right={<><Button kind="ghost" onClick={c.back}>Back</Button><Button kind="primary" onClick={c.next}>Continue<Icon name="right" size={13} /></Button></>}>
+      <div class="onb-modes" role="radiogroup" aria-label="Working with a team">
         {MODES.map((m, i) => {
           const on = c.value === m.v;
           return (
-            <div class={`onb-mode-card${on ? " on" : ""}${m.v === "me" ? " lead" : ""}`} data-mode={m.v}>
+            <div class={`onb-mode-card${on ? " on" : ""}`} data-mode={m.v}>
               <button type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} class="onb-mode-hit onb-press" ref={(el) => { refs.current[i] = el; }}
                 onClick={() => c.onChange(m.v)} onKeyDown={(e) => onKey(e as unknown as KeyboardEvent, i)}>
                 <span class="onb-tile" aria-hidden="true"><Icon name={m.icon} size={16} /></span>
                 <span class="onb-mode-tx"><b>{m.title}</b><span class="muted onb-desc">{m.sub}</span></span>
                 <span class="onb-radio" aria-hidden="true" />
               </button>
-              {on && m.v === "me" && (
-                <div class="onb-quick">
-                  <Field label="Workspace name" name="workspace-name" value={c.name} onInput={c.onName} onEnter={() => void quick()} error={problem} disabled={busy} />
-                  <div class="onb-quick-acts">
-                    <button type="button" class="btn primary onb-act onb-press" data-onb-primary onClick={() => void quick()} disabled={busy || !!problem} aria-describedby="onb-quick-what">
-                      {busy ? <><Spinner size={12} color="var(--on-accent)" />Setting up…</> : <>Quick start<Icon name="right" size={13} /></>}
-                    </button>
-                    <button type="button" class="btn ghost onb-act" onClick={c.onCustomize} disabled={busy}>Customize setup…</button>
-                  </div>
-                  <div id="onb-quick-what" class="muted onb-desc onb-fine">Installs every built-in app, connects a model if Mini finds one on this computer, and opens your Dashboard. Change anything later in Settings.</div>
-                </div>
-              )}
             </div>
           );
         })}
       </div>
+      <SidebarNote>A team you join appears in the workspace menu at the top of the sidebar, next to your personal workspace.</SidebarNote>
     </Frame>
   );
 }
 
-// ------------------------------------------------------------------ workspace name (Customize)
+// ------------------------------------------------------------------ workspace name (previewed in the sidebar as it is typed)
 function Workspace(c: Ctx & { name: string; onName: (v: string) => void }) {
   const act = useAction();
   const problem = nameProblem(c.name);
@@ -241,6 +268,7 @@ function Workspace(c: Ctx & { name: string; onName: (v: string) => void }) {
     <Frame title="Name your workspace" sub="A workspace keeps its own tabs, apps and layout. You can add more any time in Settings, Workspaces." left={stepText(c)}
       right={<><Button kind="ghost" onClick={c.back}>Back</Button><Button kind="primary" onClick={() => void go()} disabled={act.busy || !!problem}>{act.busy ? "Saving..." : "Continue"}</Button></>}>
       <Field label="Workspace name" name="workspace-name" value={c.name} onInput={c.onName} onEnter={() => void go()} error={c.name ? problem : undefined} autoFocus />
+      <SidebarNote>The name appears at the top of the sidebar as you type.</SidebarNote>
       <div class="onb-note"><Icon name="lock" size={13} />Everything in a personal workspace stays on this computer.</div>
       <ErrorNote error={act.error} />
     </Frame>
@@ -283,6 +311,7 @@ function Apps(c: Ctx & { picked?: string[]; onPick: (ids: string[]) => void }) {
             })}
           </div>
         )}
+      {entries.length > 0 && <SidebarNote>Picked apps wait in the sidebar with a download mark. Nothing installs until the last step.</SidebarNote>}
     </Frame>
   );
 }
@@ -656,10 +685,12 @@ function RecoveryPill({ toast }: { toast: Ctx["toast"] }) {
   );
 }
 
-export function Done(c: Ctx & { picked?: string[]; express?: boolean }) {
+export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (rows: Record<string, RowState>) => void }) {
   const cat = useLoad(() => api.catalog(), []);
   const prov = useLoad(() => api.providers(), []);
   const [rows, setRows] = useState<Record<string, RowState>>({});
+  // The locked sidebar turns each download mark into a spinner as its app installs.
+  useEffect(() => { c.onRows?.(rows); }, [rows]);
   const [errors, setErrors] = useState<string[]>([]);
   const [reviews, setReviews] = useState<InstallReview[] | undefined>();
   const [phase, setPhase] = useState<"idle" | "running" | "review" | "done">("idle");

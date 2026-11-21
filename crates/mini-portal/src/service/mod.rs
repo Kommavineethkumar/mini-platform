@@ -4,9 +4,13 @@
 pub mod access;
 pub mod access_reviews;
 pub mod admin;
+pub mod blocked_escalation;
 pub mod bots;
 pub mod collab;
+pub mod decisions;
 pub mod gateway;
+pub mod gateway_log;
+pub mod joint_run;
 pub mod messages;
 pub mod network;
 pub mod oidc;
@@ -14,13 +18,17 @@ pub mod orgs;
 pub mod packages;
 pub mod people;
 pub mod policy_preview;
+pub mod project_access;
 pub mod project_management;
 pub mod project_search;
 pub mod projects;
 pub mod kits;
+pub mod release_decision;
+pub mod rollouts;
 pub mod skills;
 pub mod snapshots;
 pub mod webhooks;
+pub mod work_orders;
 
 pub use crate::crypto::hmac_sha256;
 

@@ -11,6 +11,7 @@ import type { AuditRow } from "../types";
 import { scopeLabel } from "./common";
 import { dueText, isOverdue, isoDay, myWork } from "../projects";
 import { memberNews, snapshotIcon, snapshotLabel, snapshotWhere } from "../collab";
+import { AccessNotices } from "./AccessNotices";
 import { CollaborationInbox } from "./CollaborationInbox";
 import { OutsideMail } from "./FederationSettings";
 import { openBoard } from "./Projects";
@@ -71,6 +72,7 @@ export function Home() {
         <div class="muted" style={{ fontSize: 12.5, marginTop: 3 }}>{s.org.name}{ws ? ` · ${ws.name}` : ""} · {ROLE_LABEL[s.role as keyof typeof ROLE_LABEL] ?? s.role}</div>
       </div>
 
+      <AccessNotices />
       {news.length > 0 && (
         <ul class="portal-list gap" aria-label="News from your organisation">
           {news.map((n) => (

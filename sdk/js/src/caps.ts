@@ -97,8 +97,16 @@ export type ModelChunk =
   | { type: "tool_use"; id?: string; name: string; input: unknown }
   | { type: "done"; usage?: unknown; stopReason?: string }
   | { type: "error"; error?: { code?: string; message: string }; message?: string };
+export interface ModelEntry { id: string; provider?: string; name?: string; default?: boolean; contextWindow?: number; [k: string]: unknown }
+export interface ModelProviderEntry { id: string; name?: string; kind?: string; available: boolean; reason?: string }
 export const makeModel = (c: CapCaller) => ({
   models: () => c.cap<{ id: string; provider?: string; name?: string; default?: boolean }[] | { models: any[] }>("model", "models", {}).then((r) => (Array.isArray(r) ? r : r?.models ?? [])),
+  /**
+   * The models plus the providers they come from, for a picker that groups by provider. `providers` also lists
+   * the ones that cannot be used right now (`available: false`) with a `reason`; an older host sends none.
+   */
+  catalog: () => c.cap<ModelEntry[] | { models?: ModelEntry[]; providers?: ModelProviderEntry[] }>("model", "models", {})
+    .then((r) => (Array.isArray(r) ? { models: r, providers: [] } : { models: r?.models ?? [], providers: r?.providers ?? [] })),
   /** Streaming completion. Iterate the chunks; stop iterating to cancel. Provider keys never reach the app. */
   complete(req: ModelRequest): AsyncIterable<ModelChunk> { return c.capStream<ModelChunk>("model", "complete", { ...req, stream: true }); },
   /** Convenience: collect the text of a completion. */

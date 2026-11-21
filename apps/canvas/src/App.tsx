@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { CollabConflictError, mini, type Kv, type MiniCollab, type MiniMessages } from "@mini/sdk";
 import { Badge, Button, CollabStatusPill, ErrorNote, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Spinner, Toast, useCollabRoom } from "@mini/kit";
 import { ChatPanel, useCanvasChat } from "./ChatPanel";
+import { wantsChat } from "./chat";
 import { FeedbackPanel, useFeedbackRoom } from "./FeedbackPanel";
 import { WorkshopPanel, useWorkshopRoom } from "./WorkshopPanel";
 import { readSession, type Session, type WorkshopEntry } from "./workshop";
@@ -62,7 +63,7 @@ export function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [said, say] = useState("");
   const [layersOpen, setLayersOpen] = useState(false);
-  const [chatOpen, setChatOpenState] = useState(false);
+  const [chatOpen, setChatOpenState] = useState(() => { try { return wantsChat(mini.view.params); } catch { return false; /* not hosted yet */ } });
   const [feedbackOpen, setFeedbackOpenState] = useState(false);
   const [workshopOpen, setWorkshopOpenState] = useState(false);
   // One side panel at a time: the board keeps its width.
@@ -71,6 +72,8 @@ export function App() {
   const setFeedbackOpen = (on: boolean) => (on ? only("feedback") : setFeedbackOpenState(false));
   const setWorkshopOpen = (on: boolean) => (on ? only("workshop") : setWorkshopOpenState(false));
   const [composeRequest, setComposeRequest] = useState(0);
+  // a mention opened from the shell's inbox while the canvas is already open asks for the chat again
+  useEffect(() => mini.on("command", (c) => { if (wantsChat((c as { args?: unknown }).args)) setChatOpen(true); }), []);
   const [historyLen, setHistoryLen] = useState({ undo: 0, redo: 0 });
 
   const roomRef = useRef<CanvasRoom | null>(null);

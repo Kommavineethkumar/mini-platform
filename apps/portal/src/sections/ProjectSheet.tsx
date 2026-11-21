@@ -10,13 +10,17 @@ import {
   isBotTask, isHealth, isOverdue, milestoneErrors, milestoneOverdue, milestonePct, projectPatch, sortMilestones, updateErrors, UPDATE_MAX_BODY, type ProjectRow,
 } from "../projects";
 import { fmtDate, fmtTime, plural } from "../util";
+import { ProjectAccess } from "./ProjectAccess";
 import { MembershipEditor } from "./Memberships";
+import { ProjectHome } from "./ProjectHome";
 import { ProjectSearch } from "./ProjectSearch";
 import { Progress, openBoard } from "./Projects";
 import type { Milestone, OrgTask, ProjectHealth, ProjectStatus, ProjectUpdate } from "../types";
 
-type Tab = "overview" | "updates" | "milestones" | "search";
-const TABS: string[] = ["updates", "milestones", "search"];
+type Tab = "home" | "overview" | "updates" | "milestones" | "search" | "access";
+const TABS: readonly Tab[] = ["home", "overview", "updates", "milestones", "search"];
+/** A project opens on its shared home (Prompt 21) unless a link asks for another tab. */
+const tabFrom = (t: string | undefined): Tab | null => (TABS as readonly string[]).includes(t ?? "") ? t as Tab : null;
 const day = (d: string) => fmtDate(Date.parse(`${d}T00:00:00`));
 
 function assigneeName(t: OrgTask): string {
@@ -28,9 +32,9 @@ function assigneeName(t: OrgTask): string {
 export function ProjectSheet({ row, tasks, today, initialTab, onClose, onChanged }: { row: ProjectRow; tasks: OrgTask[]; today: string; initialTab?: string; onClose: () => void; onChanged: () => Promise<void> }) {
   const s = useSession();
   const isProject = row.kind === "project" && !!row.projectId;
-  const [tab, setTab] = useState<Tab>(isProject && initialTab && TABS.includes(initialTab) ? (initialTab as Tab) : "overview");
+  const [tab, setTab] = useState<Tab>(isProject ? tabFrom(initialTab) ?? "home" : "overview");
   const [editing, setEditing] = useState(false);
-  useEffect(() => { if (initialTab && TABS.includes(initialTab)) setTab(initialTab as Tab); }, [initialTab, row.key]);
+  useEffect(() => { const t = tabFrom(initialTab); if (t) setTab(t); }, [initialTab, row.key]);
 
   return (
     <Sheet title={row.name} sub={`${row.kind === "workspace" ? "Workspace board" : row.workspaceName} · ${row.roleLabel}`} width={520} onClose={onClose}
@@ -45,10 +49,12 @@ export function ProjectSheet({ row, tasks, today, initialTab, onClose, onChanged
         {row.status && <Pill kind={STATUS_KIND[row.status]}>{STATUS_LABEL[row.status]}</Pill>}
         <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>{HEALTH_FROM_LABEL[row.healthFrom]}</span>
       </div>
-      {isProject && <Tabs<Tab> label="Project" value={tab} onChange={setTab} items={[{ value: "overview", label: "Overview" }, { value: "updates", label: "Check-ins" }, { value: "milestones", label: <>Milestones{row.milestonesOpen > 0 && <span class="num muted"> {row.milestonesOpen}</span>}</> }, { value: "search", label: "Search" }]} />}
-      {tab === "overview" || !isProject ? <Overview row={row} tasks={tasks} today={today} />
+      {isProject && <Tabs<Tab> label="Project" value={tab} onChange={setTab} items={[{ value: "home", label: "Home" }, { value: "overview", label: "Overview" }, { value: "updates", label: "Check-ins" }, { value: "milestones", label: <>Milestones{row.milestonesOpen > 0 && <span class="num muted"> {row.milestonesOpen}</span>}</> }, { value: "search", label: "Search" }, ...(row.manages ? [{ value: "access" as const, label: "Access" }] : [])]} />}
+      {!isProject || tab === "overview" ? <Overview row={row} tasks={tasks} today={today} />
+        : tab === "home" ? <ProjectHome row={row} tasks={tasks} today={today} />
         : tab === "search" ? <ProjectSearch projectId={row.projectId!} projectName={row.name} />
         : tab === "updates" ? <CheckIns row={row} onChanged={onChanged} />
+        : tab === "access" && row.projectId ? <ProjectAccess projectId={row.projectId} onChanged={onChanged} />
         : <Milestones row={row} today={today} onChanged={onChanged} />}
       {editing && <EditProject row={row} onClose={() => setEditing(false)} onSaved={onChanged} />}
     </Sheet>

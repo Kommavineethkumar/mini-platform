@@ -191,6 +191,7 @@ fn remove_member(
         }
         tx.remove_scope_member(MemberScope::Workspace, &r.scope_id, user_id)?;
         super::people::drop_stale_leads(tx, Some(user), &r.scope_id, None)?;
+        super::project_access::note_removal(tx, Some(user), MemberScope::Workspace, &r.scope_id, user_id, "access_review")?;
     } else if let Some(mut member) = tx.org_member(&r.org_id, user_id)? {
         if member.status == MemberStatus::Removed {
             return Ok(());
