@@ -57,7 +57,7 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
   const [name, setName] = useState("");
   const placeholder = suggestName(l, max, (i) => itemTitle(i).app, includeApps && hasViews, saved.map((s) => s.name));
   const run = (f: () => void) => () => { onClose(); f(); };
-  const save = () => { saveCurrentLayout({ name, includeApps: includeApps && hasViews, pinned: pin }); setName(""); onClose(); };
+  const save = (recipe = false) => { saveCurrentLayout({ name, includeApps: includeApps && hasViews, recipe: recipe && hasViews, pinned: pin }); setName(""); onClose(); };
 
   return (
     <Popover x={x} y={y} width={328} onClose={onClose} label="Arrange and saved layouts">
@@ -94,10 +94,10 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
           <div class="lp-saved" role="group" aria-label="Saved layouts">
             {saved.map((s) => { const on = isLayoutActive(s); return (
               <div key={s.id} class={`lp-row${on ? " on" : ""}`}>
-                <button type="button" role="menuitem" class="lp-apply" aria-current={on ? "true" : undefined} aria-label={`Apply ${s.name}`} title={layoutHint(s)} onClick={run(() => applySavedLayout(s.id))}>
+                <button type="button" role="menuitem" class="lp-apply" aria-current={on ? "true" : undefined} aria-label={`${s.kind === "recipe" ? "Launch" : "Apply"} ${s.name}`} title={layoutHint(s)} onClick={run(() => applySavedLayout(s.id))}>
                   <SavedGlyph s={s} w={26} h={18} />
                   <span class="lp-name">{s.name}</span>
-                  <span class={`lp-badge${s.kind === "bundle" ? " apps" : ""}`}>{s.kind === "bundle" ? "Apps" : "Layout"}</span>
+                  <span class={`lp-badge${s.kind !== "structure" ? " apps" : ""}`}>{s.kind === "recipe" ? "Recipe" : s.kind === "bundle" ? "Apps" : "Layout"}</span>
                 </button>
                 <button type="button" role="menuitem" class={`lp-ib${s.pinned ? " pinned" : ""}`} aria-label={s.pinned ? `Unpin ${s.name} from sidebar` : `Pin ${s.name} to sidebar`} title={s.pinned ? "Unpin from sidebar" : "Pin to sidebar"} onClick={() => togglePinLayout(s.id)}>
                   <Icon name="pin" size={13} />
@@ -126,6 +126,7 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
               <input type="checkbox" checked={pin} onChange={(e) => setPin((e.currentTarget as HTMLInputElement).checked)} />Pin to sidebar
             </label>
             <span class="grow" />
+            <button type="button" class="lp-savebtn ghost" disabled={!hasViews} title="Save the apps and their arrangement, without their content, to start a new workspace from" onClick={() => save(true)}>Save as recipe</button>
             <button type="submit" class="lp-savebtn">Save layout</button>
           </div>
         </form>

@@ -92,7 +92,7 @@ describe("capturing and applying saved layouts", () => {
     mode: 2, dockSpan: "all",
     items: [v("a", "agent", "pane", { size: 2, params: { thread: "t1" } }), v("n", "notes", "pane", { size: 1 }), v("t", "term", "dock", { size: 260 }), v("s", "files", "sidebar-panel")],
   };
-  const capture = (includeApps: boolean, l = scene) => captureLayout(l, 3, { id: "L1", name: "  Agent  +  Notes ", includeApps, pinned: true, now: 5 });
+  const capture = (includeApps: boolean, l = scene) => captureLayout(l, 3, { id: "L1", name: "  Agent  +  Notes ", kind: includeApps ? "bundle" : "structure", pinned: true, now: 5 });
   let n = 0;
   const benv = (over: Partial<BundleEnv> = {}): BundleEnv => ({ ...env, available: () => true, reuse: () => undefined, makeId: () => `new${++n}`, ...over });
   beforeEach(() => { n = 0; });

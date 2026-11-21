@@ -5,15 +5,20 @@
 //   - "structure": the shape alone (columns, their ratios, the dock's height and span), applied to the views now open;
 //   - "bundle" ("with apps"): the shape and the views in it. Applying it opens and places every view, reusing a view
 //     that is already open (or parked) so its iframe does not reload, and skipping any app no longer installed.
+//   - "recipe": a workspace's shape, to start again for a different input (another PR). It keeps the shape and which
+//     apps and views sit where, and never any view params: no tab URLs, file paths, sessions, conversations or secrets.
+//     It is launched into a fresh workspace (`launchRecipe`), never applied over the one on screen. A web address or a
+//     command comes only from the launch input and is shown for confirmation first; a command is never run, only offered.
 // A saved layout can be pinned to the sidebar (frame/Sidebar.tsx) and is listed in the palette (frame/commands.ts).
 // Kept on this device under `mini.savedLayouts.v1`, validated on every read.
 //
 // The functions above the "signals" line are pure (layouts in, layouts out) and unit tested in savedLayouts.test.ts.
 import { computed, signal } from "@preact/signals";
 import {
-  CORE, DEFAULT_DOCK, MIN_DOCK, columnSlots, columns, dockOf, setMode as lSetMode, sidePanelOf, weights as colWeights, type Mode, type ShellLayout, type ViewItem,
+  CORE, DEFAULT_DOCK, MIN_DOCK, columnSlots, columns, dockOf, emptyLayout, setMode as lSetMode, sidePanelOf, weights as colWeights, type Mode, type ShellLayout, type ViewItem,
 } from "./layout";
-import { appById, hooks, itemTitle, layout, maxPanes, newItemId, replaceLayout, slotsOf, toast } from "./store";
+import { api, explain } from "../api/client";
+import { appById, hooks, itemTitle, layout, maxPanes, newItemId, refreshContexts, replaceLayout, slotsOf, switchContext, toast, writeWorkspaceLayout } from "./store";
 
 // ------------------------------------------------------------------ arrangement presets
 export type ArrangementId = "solo" | "split-even" | "split-focus-left" | "split-focus-right" | "triple-even" | "triple-center" | "main-dock" | "split-dock";
@@ -120,7 +125,7 @@ function withSpan(l: ShellLayout, span: "first" | "all"): ShellLayout {
 }
 
 // ------------------------------------------------------------------ saved layouts
-export type SavedLayoutKind = "structure" | "bundle";
+export type SavedLayoutKind = "structure" | "bundle" | "recipe";
 export interface SavedPane { col: number; appId: string; viewId: string; size?: number; params?: unknown }
 export interface SavedDock { size: number; span: "first" | "all"; appId?: string; viewId?: string; params?: unknown }
 export interface SavedSidePanel { appId: string; viewId: string; params?: unknown }
@@ -132,10 +137,10 @@ export interface SavedLayout {
   mode: Mode;
   /** Relative widths of the columns on screen (normalised to add up to `mode`). */
   weights: number[];
-  /** Bundle: the views in their columns. */
+  /** Bundle and recipe: the views in their columns (a recipe's never carry params). */
   panes?: SavedPane[];
   dock?: SavedDock;
-  /** Bundle: the sidebar panel's view. */
+  /** Bundle and recipe: the sidebar panel's view. */
   sidePanel?: SavedSidePanel;
   createdAt: number;
   updatedAt: number;
@@ -155,22 +160,30 @@ function cleanParams(p: unknown): unknown {
   } catch { return undefined; }
 }
 const withParams = <T extends object>(o: T, p: unknown): T => { const c = cleanParams(p); return c === undefined ? o : { ...o, params: c }; };
+/** An app or view id as apps declare them. A recipe keeps a view only when both ids look like this (never a URL or path). */
+const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const safeView = (appId: string, viewId: string) => SAFE_ID.test(appId) && SAFE_ID.test(viewId);
+/** How a kind keeps a view: a bundle with its params, a recipe without them (and only with plain ids). */
+const keepView = <T extends { appId: string; viewId: string }>(kind: SavedLayoutKind, o: T, p: unknown): T | null =>
+  kind === "recipe" ? (safeView(o.appId, o.viewId) ? o : null) : withParams(o, p);
 
-/** Turn the arrangement on screen into a saved layout. `includeApps` keeps the views (a bundle). */
-export function captureLayout(l: ShellLayout, maxCols: Mode, o: { id: string; name: string; includeApps: boolean; pinned: boolean; now: number; createdAt?: number }): SavedLayout {
+/** Turn the arrangement on screen into a saved layout: its shape (structure), with its views (bundle), or with its views and no params (recipe). */
+export function captureLayout(l: ShellLayout, maxCols: Mode, o: { id: string; name: string; kind: SavedLayoutKind; pinned: boolean; now: number; createdAt?: number }): SavedLayout {
   const mode = Math.max(1, Math.min(l.mode, maxCols)) as Mode;
   const ws = normalizeWeights(slotWeights(l, mode));
   const d = dockOf(l);
   const out: SavedLayout = {
-    id: o.id, name: cleanName(o.name) || "Layout", kind: o.includeApps ? "bundle" : "structure", pinned: o.pinned, mode, weights: ws,
+    id: o.id, name: cleanName(o.name) || "Layout", kind: o.kind, pinned: o.pinned, mode, weights: ws,
     createdAt: o.createdAt ?? o.now, updatedAt: o.now,
   };
   if (d) out.dock = { size: Math.max(MIN_DOCK, Math.round(d.size ?? DEFAULT_DOCK)), span: l.dockSpan === "all" ? "all" : "first" };
-  if (o.includeApps) {
-    out.panes = columnSlots(l, mode).flatMap((c, col) => (c ? [withParams<SavedPane>({ col, appId: c.appId, viewId: c.viewId, size: ws[col] }, c.params)] : []));
-    if (d && out.dock) out.dock = withParams<SavedDock>({ ...out.dock, appId: d.appId, viewId: d.viewId }, d.params);
+  if (o.kind !== "structure") {
+    out.panes = columnSlots(l, mode).flatMap((c, col) => { const p = c && keepView<SavedPane>(o.kind, { col, appId: c.appId, viewId: c.viewId, size: ws[col] }, c.params); return p ? [p] : []; });
+    const dv = d && out.dock && keepView(o.kind, { ...out.dock, appId: d.appId, viewId: d.viewId }, d.params);
+    if (dv) out.dock = dv;
     const side = sidePanelOf(l);
-    if (side) out.sidePanel = withParams<SavedSidePanel>({ appId: side.appId, viewId: side.viewId }, side.params);
+    const sv = side && keepView<SavedSidePanel>(o.kind, { appId: side.appId, viewId: side.viewId }, side.params);
+    if (sv) out.sidePanel = sv;
   }
   return out;
 }
@@ -236,9 +249,9 @@ export function bundleLayout(l: ShellLayout, s: SavedLayout, env: BundleEnv): Bu
   return { layout: next, closed, focus: panes[0]?.id ?? dock?.id ?? null, skipped };
 }
 
-/** A saved layout applied to `l`: a bundle's views, or a structure's shape on what is open. */
+/** A saved layout applied to `l`: a bundle's (or recipe's) views, or a structure's shape on what is open. */
 export function savedLayoutFor(l: ShellLayout, s: SavedLayout, env: BundleEnv): BundleResult {
-  if (s.kind === "bundle") return bundleLayout(l, s, env);
+  if (s.kind !== "structure") return bundleLayout(l, s, env);
   const r = shapeLayout(l, { mode: s.mode, weights: s.weights, dock: s.dock ?? null }, env);
   return { ...r, focus: null, skipped: [] };
 }
@@ -257,6 +270,71 @@ export function matchesSaved(l: ShellLayout, s: SavedLayout, maxCols: Mode): boo
   if (want.length !== slots.filter(Boolean).length) return false;
   if (!want.every((p) => slots[p.col]?.appId === p.appId && slots[p.col]?.viewId === p.viewId)) return false;
   return !s.dock?.appId || (d?.appId === s.dock.appId && d.viewId === s.dock.viewId);
+}
+
+// ------------------------------------------------------------------ recipes
+/** The app a recipe's web address opens in. */
+export const BROWSER_APP = "dev.mini.browser";
+const MAX_COMMAND = 500;
+
+/** What the person gives when launching a recipe. Only these become a URL to open or a command to offer. */
+export interface RecipeInput { workspace: string; url?: string; command?: string }
+/** What a launch would do, shown for confirmation before anything happens. `problems` non-empty means it cannot launch. */
+export interface RecipePlan {
+  recipeId: string;
+  workspace: string;
+  /** The fresh workspace's layout: the recipe's views at its shape, the address (if any) in its Browser. */
+  layout: ShellLayout;
+  /** Ids of the apps that open, in order. */
+  apps: string[];
+  /** Ids of the recipe's apps that are not installed here (left out). */
+  skipped: string[];
+  url: string | null;
+  /** Offered after launch to copy into a terminal. Never run. */
+  command: string | null;
+  problems: string[];
+}
+
+/** A web address the Browser can open (http or https, with no user name or password in it), or null. */
+function webUrl(s: string): string | null {
+  try { const u = new URL(s); return (u.protocol === "http:" || u.protocol === "https:") && !u.username && !u.password ? u.href : null; } catch { return null; }
+}
+
+/**
+ * Plan launching recipe `s` for `input` into a fresh, empty workspace. Pure: nothing is created or opened here. Views are
+ * placed as in `bundleLayout` on an empty layout (never reusing a frame of the workspace on screen) and carry no params,
+ * except the Browser, which gets the address the person typed.
+ */
+export function planRecipe(s: SavedLayout, input: RecipeInput, env: BundleEnv): RecipePlan {
+  const problems: string[] = [];
+  const workspace = cleanName(input.workspace);
+  if (!workspace) problems.push("Give the new workspace a name.");
+  const rawUrl = (input.url ?? "").trim();
+  const url = rawUrl ? webUrl(rawUrl) : null;
+  if (rawUrl && !url) problems.push("The address must start with http:// or https:// and carry no user name or password.");
+  const rawCmd = (input.command ?? "").trim();
+  if (/[\r\n]/.test(rawCmd)) problems.push("The command must be a single line.");
+  else if (rawCmd.length > MAX_COMMAND) problems.push(`The command must be at most ${MAX_COMMAND} characters.`);
+  const command = rawCmd && !problems.some((p) => p.startsWith("The command")) ? rawCmd : null;
+
+  const bare: SavedLayout = {
+    ...s, kind: "recipe",
+    panes: s.panes?.map(({ params: _p, ...p }) => p),
+    ...(s.dock ? { dock: (({ params: _p, ...d }) => d)(s.dock) } : {}),
+    ...(s.sidePanel ? { sidePanel: { appId: s.sidePanel.appId, viewId: s.sidePanel.viewId } } : {}),
+  };
+  const r = bundleLayout(emptyLayout(), bare, { ...env, reuse: () => undefined });
+  let items = r.layout.items;
+  if (!items.length) problems.push(`None of the apps in “${s.name}” are installed here.`);
+  if (url) {
+    const target = items.find((i) => i.appId === BROWSER_APP && i.slot === "pane") ?? items.find((i) => i.appId === BROWSER_APP);
+    if (!target) problems.push(r.skipped.includes(BROWSER_APP) ? "The Browser is not installed here, so the address cannot open." : `“${s.name}” has no Browser to open the address in.`);
+    else items = items.map((i) => (i === target ? { ...i, params: { url } } : i));
+  }
+  return {
+    recipeId: s.id, workspace, layout: { ...r.layout, items }, apps: items.map((i) => i.appId), skipped: r.skipped,
+    url: url && items.some((i) => i.appId === BROWSER_APP) ? url : null, command, problems,
+  };
 }
 
 // ------------------------------------------------------------------ names
@@ -292,20 +370,20 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 const str = (v: unknown, max = 200): string | null => (typeof v === "string" && v.trim() && v.length <= max ? v : null);
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
-function parsePane(v: unknown, mode: Mode): SavedPane | null {
+function parsePane(v: unknown, mode: Mode, kind: SavedLayoutKind): SavedPane | null {
   if (!isObj(v)) return null;
   const col = num(v.col), appId = str(v.appId), viewId = str(v.viewId);
   if (col === null || !Number.isInteger(col) || col < 0 || col >= mode || !appId || !viewId) return null;
   const size = num(v.size);
-  return withParams<SavedPane>({ col, appId, viewId, ...(size !== null && size > 0 ? { size: round3(size) } : {}) }, v.params);
+  return keepView<SavedPane>(kind, { col, appId, viewId, ...(size !== null && size > 0 ? { size: round3(size) } : {}) }, v.params);
 }
 
-/** One stored layout, or null when it is not one. */
+/** One stored layout, or null when it is not one. A recipe read back keeps no params, whatever was stored. */
 export function parseSavedLayout(v: unknown): SavedLayout | null {
   if (!isObj(v)) return null;
   const id = str(v.id, 64), name = typeof v.name === "string" ? cleanName(v.name) : "";
   const mode = v.mode === 1 || v.mode === 2 || v.mode === 3 ? v.mode : null;
-  if (!id || !name || !mode || (v.kind !== "structure" && v.kind !== "bundle")) return null;
+  if (!id || !name || !mode || (v.kind !== "structure" && v.kind !== "bundle" && v.kind !== "recipe")) return null;
   const rawW = Array.isArray(v.weights) ? v.weights.map(num) : [];
   const weights = rawW.length === mode && rawW.every((w): w is number => w !== null && w > 0) ? normalizeWeights(rawW) : Array.from({ length: mode }, () => 1);
   const now = Date.now();
@@ -317,16 +395,18 @@ export function parseSavedLayout(v: unknown): SavedLayout | null {
     const size = num(v.dock.size);
     const dock: SavedDock = { size: Math.max(MIN_DOCK, Math.min(4000, Math.round(size ?? DEFAULT_DOCK))), span: v.dock.span === "all" ? "all" : "first" };
     const appId = str(v.dock.appId), viewId = str(v.dock.viewId);
-    out.dock = v.kind === "bundle" && appId && viewId ? withParams<SavedDock>({ ...dock, appId, viewId }, v.dock.params) : dock;
+    out.dock = (v.kind !== "structure" && appId && viewId ? keepView(v.kind, { ...dock, appId, viewId }, v.dock.params) : null) ?? dock;
   }
-  if (v.kind === "bundle") {
+  if (v.kind !== "structure") {
+    const kind = v.kind;
     const seen = new Set<number>();
-    out.panes = (Array.isArray(v.panes) ? v.panes : []).map((p) => parsePane(p, mode)).filter((p): p is SavedPane => !!p && !seen.has(p.col) && !!seen.add(p.col));
+    out.panes = (Array.isArray(v.panes) ? v.panes : []).map((p) => parsePane(p, mode, kind)).filter((p): p is SavedPane => !!p && !seen.has(p.col) && !!seen.add(p.col));
     if (isObj(v.sidePanel)) {
       const appId = str(v.sidePanel.appId), viewId = str(v.sidePanel.viewId);
-      if (appId && viewId) out.sidePanel = withParams<SavedSidePanel>({ appId, viewId }, v.sidePanel.params);
+      const side = appId && viewId ? keepView<SavedSidePanel>(kind, { appId, viewId }, v.sidePanel.params) : null;
+      if (side) out.sidePanel = side;
     }
-    if (!out.panes.length && !out.dock?.appId) return null; // a bundle with no view left is no bundle
+    if (!out.panes.length && !out.dock?.appId) return null; // a bundle (or recipe) with no view left is no bundle
   }
   return out;
 }
@@ -393,21 +473,71 @@ export function applyArrangement(id: ArrangementId): boolean {
   return true;
 }
 
-/** Keep the arrangement on screen. Returns the saved layout. */
-export function saveCurrentLayout(o: { name?: string; includeApps?: boolean; pinned?: boolean } = {}): SavedLayout {
-  const includeApps = o.includeApps ?? columns(layout.value).length > 0;
-  const name = cleanName(o.name ?? "") || suggestName(layout.value, maxPanes.value, appTitle, includeApps, savedLayouts.value.map((s) => s.name));
-  const s = captureLayout(layout.value, maxPanes.value, { id: newLayoutId(), name, includeApps: includeApps && layout.value.items.length > 0, pinned: !!o.pinned, now: Date.now() });
+/**
+ * Keep the arrangement on screen. Returns the saved layout. `recipe` saves the workspace's shape and apps with no
+ * content (see `captureLayout`); it falls back to a plain structure when nothing is open.
+ */
+export function saveCurrentLayout(o: { name?: string; includeApps?: boolean; recipe?: boolean; pinned?: boolean } = {}): SavedLayout {
+  const open = layout.value.items.length > 0;
+  const kind: SavedLayoutKind = !open ? "structure" : o.recipe ? "recipe" : (o.includeApps ?? columns(layout.value).length > 0) ? "bundle" : "structure";
+  const name = cleanName(o.name ?? "") || suggestName(layout.value, maxPanes.value, appTitle, kind !== "structure", savedLayouts.value.map((s) => s.name));
+  const s = captureLayout(layout.value, maxPanes.value, { id: newLayoutId(), name, kind, pinned: !!o.pinned, now: Date.now() });
   persist([s, ...savedLayouts.value].slice(0, MAX_SAVED_LAYOUTS));
   return s;
 }
 
-/** Apply a saved layout. False when it is gone or nothing of it can be shown. */
+/** A recipe launch that has been planned and confirmed by the person. */
+export interface RecipeLaunch { ok: boolean; workspace?: string; plan: RecipePlan }
+
+/** Plan launching saved recipe `id` for `input` (see `planRecipe`). Null when there is no such recipe. */
+export function planSavedRecipe(id: string, input: RecipeInput): RecipePlan | null {
+  const s = savedLayouts.value.find((x) => x.id === id && x.kind === "recipe");
+  return s ? planRecipe(s, input, env()) : null;
+}
+
+/**
+ * Launch saved recipe `id` into a fresh workspace: plan it, ask the person to confirm (`confirm` gets the plan and
+ * resolves true to go ahead), then create the workspace, store the recipe's layout as its layout and switch to it.
+ * The workspace that was open is not touched. Nothing runs: a command is only shown, for the person to copy. This is
+ * the one launcher every entry point (layout menu, palette) calls.
+ */
+export async function launchRecipe(id: string, input: RecipeInput, confirm: (plan: RecipePlan) => Promise<boolean>): Promise<RecipeLaunch> {
+  const s = savedLayouts.value.find((x) => x.id === id);
+  const missing: RecipePlan = { recipeId: id, workspace: "", layout: emptyLayout(), apps: [], skipped: [], url: null, command: null, problems: [] };
+  if (!s || s.kind !== "recipe") return { ok: false, plan: { ...missing, problems: [s ? `“${s.name}” is not a recipe.` : "That recipe no longer exists."] } };
+  const plan = planRecipe(s, input, env());
+  if (plan.problems.length) { toast(plan.problems[0], { icon: "warn" }); return { ok: false, plan }; }
+  if (!(await confirm(plan))) return { ok: false, plan };
+  try {
+    const w = await api.createLocalWorkspace(plan.workspace);
+    await writeWorkspaceLayout(w.id, plan.layout);
+    await refreshContexts();
+    await switchContext({ workspace: w.id });
+    const left = plan.skipped.length ? ` ${plan.skipped.length === 1 ? "One app was" : `${plan.skipped.length} apps were`} not installed and left out.` : "";
+    toast(`Workspace “${w.name}” opened from “${s.name}”.${left}`, { icon: plan.skipped.length ? "warn" : "check" });
+    return { ok: true, workspace: w.id, plan };
+  } catch (e) {
+    toast(explain(e), { icon: "warn" });
+    return { ok: false, plan };
+  }
+}
+
+/** The recipe whose launch dialog is open (frame/RecipeLaunchDialog.tsx), or null. */
+export const recipeLaunchId = signal<string | null>(null);
+/** Open the launch dialog for recipe `id`; the dialog asks for the input and confirms before `launchRecipe`. */
+export function openRecipeLaunch(id: string): boolean {
+  if (!savedLayouts.value.some((x) => x.id === id && x.kind === "recipe")) return false;
+  recipeLaunchId.value = id;
+  return true;
+}
+
+/** Apply a saved layout. False when it is gone or nothing of it can be shown. A recipe opens its launch dialog instead. */
 export function applySavedLayout(id: string): boolean {
   const s = savedLayouts.value.find((x) => x.id === id);
   if (!s) return false;
+  if (s.kind === "recipe") return openRecipeLaunch(id);
   const r = savedLayoutFor(layout.value, s, env());
-  if (r.layout === layout.value && s.kind === "bundle") { toast(`Nothing in “${s.name}” can be opened here.`, { icon: "warn" }); return false; }
+  if (r.layout === layout.value && s.kind !== "structure") { toast(`Nothing in “${s.name}” can be opened here.`, { icon: "warn" }); return false; }
   replaceLayout(r.layout, r.closed, r.focus);
   if (r.skipped.length) toast(`${r.skipped.length === 1 ? "One app" : `${r.skipped.length} apps`} in “${s.name}” ${r.skipped.length === 1 ? "is" : "are"} not installed here and ${r.skipped.length === 1 ? "was" : "were"} skipped.`, { icon: "warn" });
   return true;
@@ -422,11 +552,11 @@ const edit = (id: string, f: (s: SavedLayout) => SavedLayout | null) => {
 /** Pin to the sidebar, or unpin. */
 export const togglePinLayout = (id: string) => edit(id, (s) => ({ ...s, pinned: !s.pinned, updatedAt: Date.now() }));
 /** Replace a saved layout with what is on screen, keeping its name, kind and pin. */
-export const updateSavedLayout = (id: string) => edit(id, (s) => captureLayout(layout.value, maxPanes.value, { id: s.id, name: s.name, includeApps: s.kind === "bundle" && layout.value.items.length > 0, pinned: s.pinned, now: Date.now(), createdAt: s.createdAt }));
+export const updateSavedLayout = (id: string) => edit(id, (s) => captureLayout(layout.value, maxPanes.value, { id: s.id, name: s.name, kind: layout.value.items.length > 0 ? s.kind : "structure", pinned: s.pinned, now: Date.now(), createdAt: s.createdAt }));
 export const renameSavedLayout = (id: string, name: string) => { const n = cleanName(name); return !!n && edit(id, (s) => ({ ...s, name: n, updatedAt: Date.now() })); };
 export const deleteSavedLayout = (id: string) => edit(id, () => null);
 
 /** How many views a saved layout opens. */
 export const appCount = (s: SavedLayout) => (s.panes?.length ?? 0) + (s.dock?.appId ? 1 : 0) + (s.sidePanel ? 1 : 0);
 /** A one-line hint for a saved layout: "3 apps · 50/50 + Dock" or "Layout · 67/33". */
-export const layoutHint = (s: SavedLayout) => `${s.kind === "bundle" ? `${appCount(s)} app${appCount(s) === 1 ? "" : "s"}` : "Layout"} · ${shapeLabel(s)}`;
+export const layoutHint = (s: SavedLayout) => `${s.kind === "recipe" ? "Recipe · " : ""}${s.kind !== "structure" ? `${appCount(s)} app${appCount(s) === 1 ? "" : "s"}` : "Layout"} · ${shapeLabel(s)}`;
