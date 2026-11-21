@@ -353,6 +353,13 @@ pub trait Tx: escalation::EscalationTx {
     fn decide_access_review_item(&mut self, review_id: &str, user_id: &str, decision: &str, reviewer_id: &str, note: &str, at: i64) -> MiniResult<u64>;
     fn remove_scope_member(&mut self, scope: MemberScope, id: &str, user_id: &str) -> MiniResult<u64>;
 
+    // access notices
+    fn insert_access_notice(&mut self, n: &AccessNotice) -> MiniResult<()>;
+    /// The person's notices, newest first (the latest 100).
+    fn access_notices_for_user(&mut self, user_id: &str) -> MiniResult<Vec<AccessNotice>>;
+    /// Drops one notice: the person was let back in, so it no longer explains anything.
+    fn delete_access_notice(&mut self, id: &str) -> MiniResult<()>;
+
     // OIDC SSO
     fn org_sso(&mut self, org_id: &str) -> MiniResult<Option<SsoRow>>;
     fn upsert_org_sso(&mut self, row: &SsoRow) -> MiniResult<()>;
@@ -411,6 +418,17 @@ pub trait Tx: escalation::EscalationTx {
     fn gateway_usage_sum(&mut self, org_id: &str, filter: &UsageFilter) -> MiniResult<UsageTotals>;
     /// `(workspace id or "", totals)` of one month, biggest spender first.
     fn gateway_usage_by_workspace(&mut self, org_id: &str, month_ym: &str) -> MiniResult<Vec<(String, UsageTotals)>>;
+    /// `(user id, totals)` of one month, biggest spender first: who used the budget.
+    fn gateway_usage_by_user(&mut self, org_id: &str, month_ym: &str) -> MiniResult<Vec<(String, UsageTotals)>>;
+    /// Records one gateway decision (`org_gateway_requests`).
+    fn gateway_request_insert(&mut self, row: &GatewayRequestRow) -> MiniResult<()>;
+    /// Moves a `waiting` request to its final `state` with what it cost. A request that is no longer `waiting` is left alone.
+    fn gateway_request_finish(&mut self, id: &str, state: &str, reason: Option<&str>, usage: &UsageTotals, at: i64) -> MiniResult<bool>;
+    /// Sum of the admission estimates (`cost_micros`) of calls still `waiting` since `since` (ms), narrowed to a workspace
+    /// and/or member when given. Counts calls in flight against the budgets before they are booked.
+    fn gateway_inflight_micros(&mut self, org_id: &str, workspace_id: Option<&str>, user_id: Option<&str>, since: i64) -> MiniResult<i64>;
+    /// Decided requests of one org, newest first.
+    fn gateway_requests(&mut self, org_id: &str, filter: &GatewayRequestFilter) -> MiniResult<Vec<GatewayRequestRow>>;
 
     // shared team bots
     fn bots_for_org(&mut self, org_id: &str) -> MiniResult<Vec<BotRow>>;

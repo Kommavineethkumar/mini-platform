@@ -333,6 +333,7 @@ pub fn router(state: PortalState) -> Router {
         )
         .route("/me", get(me))
         .route("/me/devices", get(me_devices))
+        .route("/me/access-notices", get(my_access_notices))
         .route("/orgs", get(list_orgs).post(create_org))
         .route("/orgs/{org}", get(get_org).patch(patch_org))
         .route("/orgs/{org}/members", get(list_members))
@@ -416,6 +417,9 @@ pub fn router(state: PortalState) -> Router {
             "/projects/{p}/members/{user}",
             axum::routing::delete(remove_project_member),
         )
+        .route("/projects/{p}/access", get(project_access))
+        .route("/projects/{p}/access/preview", post(preview_project_access))
+        .route("/projects/{p}/access/apply", post(apply_project_access))
         .route(
             "/packages",
             post(upload_package)
@@ -471,6 +475,8 @@ pub fn router(state: PortalState) -> Router {
         .route("/orgs/{org}/skills/{name}/versions", get(skill_versions))
         .route("/orgs/{org}/gateway", get(get_gateway).put(put_gateway))
         .route("/orgs/{org}/gateway/meter", post(meter_gateway))
+        .route("/orgs/{org}/gateway/requests", get(gateway_requests))
+        .route("/orgs/{org}/gateway/reconcile", post(gateway_reconcile))
         .route("/orgs/{org}/gateway/v1/messages", post(gateway_messages).layer(gateway_body_limit()).route_layer(middleware::from_fn(x_api_key_as_bearer)))
         .route(
             "/orgs/{org}/gateway/v1/chat/completions",
@@ -625,6 +631,7 @@ pub fn router(state: PortalState) -> Router {
         .route("/", get(crate::relay::landing))
         .nest("/portal/v1", api)
         .merge(crate::relay::ui_routes())
+        .merge(crate::review_page::routes())
         .merge(crate::federation::routes::peer())
         .fallback(not_found)
         .layer(cors)
@@ -1340,6 +1347,28 @@ async fn put_project_members(
     ))
 }
 
+async fn project_access(State(s): State<PortalState>, Auth(c): Auth, Path(p): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| service::project_access::access(tx, u, &p))
+}
+async fn preview_project_access(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(p): Path<String>,
+    JsonIn(b): JsonIn<service::project_access::Change>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::project_access::preview(tx, u, &p, b))
+}
+async fn apply_project_access(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(p): Path<String>,
+    JsonIn(b): JsonIn<service::project_access::ApplyIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::project_access::apply(tx, u, &p, b))
+}
+async fn my_access_notices(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
+    read!(s, c, |tx, u| service::project_access::my_notices(tx, u))
+}
 // ---------------------------------------------------------------- packages
 
 /// Scans, stores the blob (content-addressed) and records the version + listing.
@@ -1889,6 +1918,17 @@ async fn put_gateway(State(s): State<PortalState>, Auth(c): Auth, Path(org): Pat
 
 async fn meter_gateway(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
     write!(s, c, |tx, u| service::gateway::meter(tx, u, &org, b))
+}
+
+/// `GET /orgs/{org}/gateway/requests`: the gateway's decision log, scoped to what the caller's role permits.
+async fn gateway_requests(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, Q(q): Q<std::collections::BTreeMap<String, String>>) -> ApiResult {
+    let q = serde_json::to_value(q).unwrap_or_default();
+    read!(s, c, |tx, u| service::gateway_log::list(tx, u, &org, &q))
+}
+
+/// `POST /orgs/{org}/gateway/reconcile`: what the Portal booked for one Agent run next to the run's own outcome.
+async fn gateway_reconcile(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    read!(s, c, |tx, u| service::gateway_log::reconcile(tx, u, &org, &b))
 }
 
 /// Prompts with files and long histories are larger than the default 2 MB body limit.

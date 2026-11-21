@@ -190,7 +190,24 @@ export type InspectorTab = "run" | "plan" | "files" | "timeline" | "context" | "
 /** Bot Studio's tabs. */
 export type BotStudioTab = "overview" | "builder" | "triggers" | "playground" | "runs";
 
+/** The composer's context review (Prompt 35, `controllerContextReview.ts`): what a run of the typed message would read. */
+export interface ContextReviewState {
+  convId?: string;
+  text: string;
+  attachments: ContextAttachment[];
+  preview: import("../core/context-review").ContextPreview;
+  /** Items the person took out. */
+  removed: string[];
+  /** Set when a saved draft was reopened: how each item stands now. Launch waits for a clean one. */
+  recheck?: import("../core/context-preview").DraftRecheck;
+  /** Why the review was opened again (a blocked launch), or why it cannot launch yet. */
+  notice?: string;
+  error?: string;
+}
+
 export interface UiState {
+  /** The open context review, if any (Prompt 35). */
+  contextReview?: ContextReviewState;
   schedules?: import("../core/types").ChatSchedule[];
   ready: boolean;
   convs: ConversationSummary[];

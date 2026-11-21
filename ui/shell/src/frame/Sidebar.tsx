@@ -18,6 +18,7 @@ import {
 } from "../state/store";
 import { appSlots, categoryIcon, launcher, launcherApps, launcherOpen, openApp, openLauncher, wireLauncher } from "../state/launcher";
 import { sidebarApps } from "../state/launcherModel";
+import { setupDraft, type SetupApp } from "../state/setupDraft";
 import { ViewBody, PaneHeader, dropHoverSignal } from "./Panes";
 import { LAYOUTS, type SidebarLayout } from "../state/sidebarModel";
 import { detachedSidebarScope, setDetachedSidebarScope, setSidebarLayout, sidebarAppScope, sidebarLayout, wireSidebar } from "../state/sidebar";
@@ -187,15 +188,31 @@ function AppButton({ a, big, rail }: { a: InstalledApp; big?: boolean; rail?: bo
   );
 }
 
+/** An app first-run setup has picked (state/setupDraft.ts): it sits where the installed app will, with a download mark
+ *  in the update badge's corner. It opens nothing: the sidebar is locked while a draft exists. */
+function PendingAppButton({ a, big }: { a: SetupApp; big?: boolean }) {
+  const busy = a.state === "installing";
+  return (
+    <span class="app-wrap sb-pending" data-state={a.state}>
+      <button type="button" class={big ? "app-btn sb-pin" : "app-btn"} aria-label={`${a.name}: ${busy ? "downloading" : "downloads when setup finishes"}`} title={a.name} aria-disabled="true">
+        <AppIcon src={a.icon ?? ""} size={big ? 28 : 18} fallback={a.glyph ?? "box"} />
+      </button>
+      <span class="upd-btn upd-corner sb-pending-mark" data-state={busy ? "busy" : undefined} aria-hidden="true">
+        {busy ? <Spinner size={10} /> : <Icon name="download" size={11} stroke={1.8} />}
+      </span>
+    </span>
+  );
+}
+
 // ---------------------------------------------------------------- the sidebar
 type Menu = { kind: "ctx" | "acct" | "layout"; x: number; y: number } | null;
 
-export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, onPeekBlur, detachedAppIds }: { /** Set by a detached window: the apps open in it (frame/PopWindow.tsx). */ detachedAppIds?: readonly string[]; sheet?: boolean; peek?: boolean; onPeekEnter?: () => void; onPeekCancel?: () => void; onPeekLeave?: (event: MouseEvent, menuFocused?: boolean) => void; onPeekBlur?: (event: FocusEvent) => void }) {
+export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, onPeekBlur, detachedAppIds, locked }: { /** Set by a detached window: the apps open in it (frame/PopWindow.tsx). */ detachedAppIds?: readonly string[]; sheet?: boolean; peek?: boolean; onPeekEnter?: () => void; onPeekCancel?: () => void; onPeekLeave?: (event: MouseEvent, menuFocused?: boolean) => void; onPeekBlur?: (event: FocusEvent) => void; /** First-run setup (frame/Frame.tsx `Gate`): shown in full and inert, so it reacts to setup but takes no input. */ locked?: boolean }) {
   useEffect(() => { wireSidebar(); wireLauncher(); wireUpdates(); wireWidgets(); wireStageMode(); }, []);
   const detached = detachedAppIds !== undefined;
-  const mode = sheet || detached ? "full" : stagedSidebarMode.value;
+  const mode = sheet || detached || locked ? "full" : stagedSidebarMode.value;
   const rail = mode === "rail";
-  const strip = !sheet && !detached && shellStageMode.value === "launcher-strip";
+  const strip = !sheet && !detached && !locked && shellStageMode.value === "launcher-strip";
   // A detached window lists only its own apps unless the person asked for the whole workspace (or it holds none).
   const scopeKey = detached && detachedSidebarScope.value === "app" && detachedAppIds!.length ? [...new Set(detachedAppIds)].sort().join("\n") : "";
   const scoped = scopeKey ? scopeKey.split("\n") : null;
@@ -205,6 +222,10 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   const [entryMenu, setEntryMenu] = useState<MenuAt | null>(null);
   const t = contexts.value;
   const label = activeLabel.value;
+  // First-run setup shows its choices here before applying them: the name as it is typed, the picked apps as downloads.
+  const draft = locked ? setupDraft.value : null;
+  const workspaceName = draft?.workspaceName?.trim() || label.workspace;
+  const pending = draft?.apps ?? [];
   const pins = usePins();
   const root = useRef<HTMLElement>(null);
   const cancelResize = useRef<() => void>();
@@ -299,12 +320,12 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   // frames the webview draws above the native glass, so it keeps its own painted material.
   return (
     <aside ref={root} data-mini-region="shell.sidebar" data-mini-region-label="Sidebar" onWheel={onWheel} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} onTouchCancel={() => { swipe.current.touchId = null; }} onMouseEnter={rail || peek ? onPeekEnter : undefined} onMouseDown={rail ? onPeekCancel : undefined} onMouseLeave={rail || peek ? (event) => onPeekLeave?.(event, !!((menu || entryMenu) && document.activeElement?.closest('[role=menu]'))) : undefined} onFocusOut={peek ? (event) => { if (!((menu || entryMenu) && event.relatedTarget instanceof Element && event.relatedTarget.closest('[role=menu]'))) onPeekBlur?.(event); } : undefined} tabIndex={sheet ? -1 : undefined} data-tint={sidebarTint.value} class={`sidebar l-${lay}${sheet ? " sheet" : ""}${rail ? " rail" : ""}${GLASS && !sheet ? " glass" : ""}`} aria-label="Sidebar"
-      data-glass={sheet ? undefined : ""} data-glass-id={sheet ? undefined : "sidebar"}>
+      data-glass={sheet ? undefined : ""} data-glass-id={sheet ? undefined : "sidebar"} inert={locked || undefined} data-locked={locked ? "" : undefined}>
       <div class={`drag${TRAFFIC ? " traffic" : ""}`} onMouseDown={windowDrag} data-mini-region="shell.sidebar.header" data-mini-region-label="Workspace header">
         {!rail && (
           <>
-            <button type="button" class="ctx-btn" aria-haspopup="menu" aria-expanded={menu?.kind === "ctx"} aria-label={`Workspace: ${label.workspace}. Switch workspace`} onClick={(e) => setMenu({ kind: "ctx", ...at(e as any) })}>
-              <WorkspaceMosaic seed={t?.active?.workspace || label.workspace} /><span class="t">{label.workspace}</span><Icon name="down" size={11} color="var(--sb-label3)" />
+            <button type="button" class="ctx-btn" aria-haspopup="menu" aria-expanded={menu?.kind === "ctx"} aria-label={`Workspace: ${workspaceName}. Switch workspace`} onClick={(e) => setMenu({ kind: "ctx", ...at(e as any) })}>
+              <WorkspaceMosaic seed={t?.active?.workspace || label.workspace} /><span class="t">{workspaceName}</span><Icon name="down" size={11} color="var(--sb-label3)" />
             </button>
             <span class="grow window-drag-space" />
             <button type="button" class="sb-ib" aria-haspopup="menu" aria-expanded={menu?.kind === "layout"} aria-label="Sidebar menu: layout" title="Sidebar layout" onClick={(e) => setMenu({ kind: "layout", ...at(e as any, -230) })}><Icon name="more" size={15} /></button>
@@ -329,10 +350,11 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
             <Icon name="search" size={13} /><span class="t">Search, open or ask</span><span class="kbd">{formatShortcut("Mod+K")}</span>
           </button>
           {lay === "day" && <DayHeader />}
-          {lay === "browser" && (favApps.length + pins.length > 0) && (
+          {lay === "browser" && (favApps.length + pins.length + pending.length > 0) && (
             <div class="sb-pins" role="toolbar" aria-label="Favourites and apps" data-mini-region="shell.sidebar.pins" data-mini-region-label="Favourites">
               {pins.map((e) => <PinButton key={`${e.appId}/${e.id}`} e={e} />)}
               {favApps.map((a) => <AppButton key={a.id} a={a} big />)}
+              {pending.map((a) => <PendingAppButton key={`pending/${a.id}`} a={a} big />)}
             </div>
           )}
           {lay === "browser" && apps_.length > 0 && (
@@ -358,9 +380,10 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
       {!rail && <SidePanel />}
       {!rail && <RunCard />}
 
-      {!rail && lay !== "browser" && apps_.length > 0 && (
+      {!rail && lay !== "browser" && apps_.length + pending.length > 0 && (
         <div class="sb-apps" role="toolbar" aria-label="Apps" data-mini-region="shell.sidebar.apps" data-mini-region-label="Apps">
           {row.shown.map((a) => <AppButton key={a.id} a={a} />)}
+          {pending.map((a) => <PendingAppButton key={`pending/${a.id}`} a={a} />)}
           <button type="button" class="app-btn" aria-label={hiddenLabel(row.hidden.length)} title={shortcutTitle("All apps", "Mod+Shift+A")} aria-haspopup="dialog" aria-expanded={launcherOpen.value} onClick={openLauncher}>{allBtn(row.hidden.length)}</button>
         </div>
       )}

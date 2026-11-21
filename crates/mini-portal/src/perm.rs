@@ -256,7 +256,17 @@ pub fn require(tx: &mut dyn Tx, user: &User, perm: Perm, target: &Target) -> Min
             "You don't have permission to do that here.",
         ))
     } else {
-        Err(MiniError::not_found("Not found."))
+        Err(hidden(tx, user, target))
+    }
+}
+
+/// `not_found`; for someone who was removed from it, with who removed them and when (`access_removed`). Only they have
+/// that notice, and they knew the project already, so nobody learns of a project they never had.
+fn hidden(tx: &mut dyn Tx, user: &User, target: &Target) -> MiniError {
+    match crate::service::project_access::removal_notice(tx, user, target) {
+        Ok(Some(notice)) => MiniError::not_found(notice["message"].as_str().unwrap_or("Not found."))
+            .with_detail(serde_json::json!({"code": "access_removed", "notice": notice})),
+        _ => MiniError::not_found("Not found."),
     }
 }
 

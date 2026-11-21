@@ -275,6 +275,17 @@
   background: var(--fill2);
   color: var(--muted);
 }
+/* A fact the person must not miss, for example "still has access because …" (project access preview). */
+.portal-callout {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  border-left: 3px solid var(--ok);
+  background: var(--wash);
+  font-size: var(--fs-sm);
+}
 
 /* Calm neutral planes: matte side rail + flat raised cards with 1px hairlines. */
 .portal-shell { background: var(--ground); }
@@ -329,7 +340,7 @@
 @keyframes portal-pulse { 0% { opacity: .25; transform: scale(.8); } 100% { opacity: 1; transform: none; } }
 
 @media (forced-colors: active) {
-  .portal-page .card, .portal-stats > *, .portal-provider, .portal-cardbtn, .portal-table, .portal-roadmap, .portal-chip { border: 1px solid CanvasText; box-shadow: none; }
+  .portal-page .card, .portal-stats > *, .portal-provider, .portal-cardbtn, .portal-table, .portal-roadmap, .portal-chip, .portal-callout { border: 1px solid CanvasText; box-shadow: none; }
   .portal-shell > nav .row[aria-current="page"] { outline: 1px solid CanvasText; box-shadow: none; }
 }
 

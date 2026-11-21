@@ -2,11 +2,12 @@
 // every failure is a PortalError with words for people (see host.ts).
 import { parseAddress, type OrgNotification } from "@mini/types";
 import { mini, toPortalError, type PortalError } from "./host";
-import type { AccessReview, AccessReviewItem, AgentRequest, AppConfig, BotInput, EffectivePolicy, GatewayView, Milestone, OrgAccess, OrgTask, Person, ProjectPatch, ProjectSummary, ProjectUpdate, ReviewDecision, Skill, SkillScope, SkillVersion, Snapshot, SnapshotMeta, SsoConfig, TeamBot, AppWithSettings, AuditRow, BoardTemplate, ConfigLevel, CatalogItem, Device, EffectiveItem, Invite, InviteCreated, Listing, Me, Member, Org, Overview, PackageInfo, PackageVersion, PolicyRowDto, Project, ScopeMember, Template, TemplateItem, Webhook, WebhookCreated, Workspace } from "./types";
+import type { AccessApplied, AccessChange, AccessNotice, AccessPreview, AccessReview, AccessReviewItem, AgentRequest, AppConfig, BotInput, EffectivePolicy, GatewayReconcile, GatewayRequest, GatewayRequestLog, GatewayView, Milestone, OrgAccess, OrgTask, Person, ProjectPatch, ProjectSummary, ProjectUpdate, ReviewDecision, Skill, SkillScope, SkillVersion, Snapshot, SnapshotMeta, SsoConfig, TeamBot, AppWithSettings, AuditRow, BoardTemplate, ConfigLevel, CatalogItem, Device, EffectiveItem, Invite, InviteCreated, Listing, Me, Member, Org, Overview, PackageInfo, PackageVersion, PolicyRowDto, Project, ProjectAccess, ScopeMember, Template, TemplateItem, Webhook, WebhookCreated, Workspace } from "./types";
 import { normJob, normPools, type ComputeJob, type ComputePools } from "./compute";
 import { normRun, type JointRun } from "./jointRun";
 import { reviewsByEntry, snapshotMetaOf, type ReviewView } from "./collab";
 import { normMyFederation, normOrgFederation } from "./federation";
+import { isAccessRemoved } from "./projectaccess";
 import { activityDays, bare } from "./util";
 import { impactApi } from "./policyImpact";
 import { cleanQuery, normSearch, type ProjectSearch } from "./projectsearch";
@@ -44,9 +45,10 @@ export function asList<T>(raw: unknown, ...keys: string[]): T[] {
 
 const num = (...vals: unknown[]): number => { for (const v of vals) if (typeof v === "number" && Number.isFinite(v)) return v; return 0; };
 
-/** True when the portal does not have this route (an older portal): `404` or `405`, or `not_found` with no status. */
+/** True when the portal does not have this route (an older portal): `404` or `405`, or `not_found` with no status. A removal is a `404` too, but the route is there. */
 export function isMissingRoute(e: unknown): boolean {
   const p = toPortalError(e) as PortalError;
+  if (isAccessRemoved(p)) return false;
   return p.status === 404 || p.status === 405 || (p.status === 0 && p.code === "not_found");
 }
 /** Run a call against a newer route; `null` when this portal does not have it, so the caller can fall back. */
@@ -491,6 +493,16 @@ export const accessReview = (id: string) => req<any>("GET", `/access-reviews/${e
 export const decideAccessReview = (id: string, user: string, body: { decision: ReviewDecision; note: string }) => req<any>("POST", `/access-reviews/${enc(id)}/items/${enc(user)}/decide`, body);
 export const closeAccessReview = (id: string) => req<any>("POST", `/access-reviews/${enc(id)}/close`).then(normReview);
 
+// ---------------------------------------------------------------- project access: who can use a project, and what a change would do
+
+export const projectAccess = (p: string) => req<ProjectAccess>("GET", `/projects/${enc(p)}/access`);
+/** Read-only: what the change would take away, keep and leave behind. */
+export const previewProjectAccess = (p: string, change: AccessChange) => req<AccessPreview>("POST", `/projects/${enc(p)}/access/preview`, change);
+/** Carries out the change the preview described; `409 stale_preview` when the membership moved since (see `isStalePreview`). */
+export const applyProjectAccess = (p: string, change: AccessChange, fingerprint: string) => req<AccessApplied>("POST", `/projects/${enc(p)}/access/apply`, { change, fingerprint });
+/** Projects and workspaces the signed-in person lost and still cannot see; none from a portal without the route. */
+export const accessNotices = async (): Promise<AccessNotice[]> => asList<AccessNotice>(await orMissing(req("GET", "/me/access-notices")), "notices");
+
 // ---------------------------------------------------------------- org model gateway, team bots, org access
 
 const n0 = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
@@ -517,6 +529,39 @@ export function normGateway(r: any): GatewayView {
 }
 export const gateway = async (o: string) => normGateway(await req("GET", `/orgs/${enc(o)}/gateway`));
 export const putGateway = async (o: string, body: Record<string, unknown>) => normGateway(await req("PUT", `/orgs/${enc(o)}/gateway`, body));
+
+export function normGatewayRequest(r: any): GatewayRequest {
+  return {
+    id: String(r?.id ?? ""), at: n0(r?.at), updatedAt: n0(r?.updatedAt), state: String(r?.state ?? ""), reason: r?.reason ?? null, scope: r?.scope ?? null,
+    model: String(r?.model ?? ""), providerKind: String(r?.providerKind ?? ""), workspaceId: r?.workspaceId ?? null, workspaceName: r?.workspaceName ?? null,
+    runId: r?.runId ?? null, clientRequestId: r?.clientRequestId ?? null, inputTokens: n0(r?.inputTokens), outputTokens: n0(r?.outputTokens),
+    costMicros: n0(r?.costMicros), heldMicros: n0(r?.heldMicros), estimated: !!r?.estimated, nextStep: r?.nextStep ?? null, user: r?.user ?? null,
+  };
+}
+/** `GET /orgs/{o}/gateway/requests`: a member gets their own decisions; an admin gets everyone's plus who spent what. `null` on an older portal. */
+export async function gatewayRequests(o: string, q: { user?: string; workspace?: string; run?: string } = {}): Promise<GatewayRequestLog | null> {
+  const qs = new URLSearchParams(Object.entries(q).filter(([, v]) => !!v) as [string, string][]).toString();
+  const r: any = await orMissing(req("GET", `/orgs/${enc(o)}/gateway/requests${qs ? `?${qs}` : ""}`));
+  if (r === null) return null;
+  return {
+    requests: asList<any>(r, "requests").map(normGatewayRequest), canSeeEveryone: !!r?.canSeeEveryone, month: String(r?.month ?? ""),
+    byMember: Array.isArray(r?.byMember) ? r.byMember.map((m: any) => ({ user: m?.user ?? null, spentMicros: n0(m?.spentMicros), inputTokens: n0(m?.inputTokens), outputTokens: n0(m?.outputTokens), requests: n0(m?.requests) })) : [],
+  };
+}
+/** `POST /orgs/{o}/gateway/reconcile`: compares what the Portal booked for an Agent run with the run's own outcome. */
+export async function reconcileRun(o: string, body: { runId: string; userId?: string; inputTokens?: number; outputTokens?: number; requests?: number }): Promise<GatewayReconcile> {
+  const r: any = await req("POST", `/orgs/${enc(o)}/gateway/reconcile`, body);
+  const p = r?.portal ?? {};
+  return {
+    runId: String(r?.runId ?? body.runId), verdict: String(r?.verdict ?? ""), explain: String(r?.explain ?? ""),
+    portal: { inputTokens: n0(p.inputTokens), outputTokens: n0(p.outputTokens), costMicros: n0(p.costMicros), requests: n0(p.requests), waiting: n0(p.waiting), declined: n0(p.declined), failed: n0(p.failed), estimated: n0(p.estimated) },
+    differences: Array.isArray(r?.differences) ? r.differences.map((d: any) => ({ field: String(d?.field ?? ""), run: n0(d?.run), portal: n0(d?.portal) })) : [],
+    requests: asList<any>(r, "requests").map(normGatewayRequest),
+    byMember: Array.isArray(r?.byMember)
+      ? r.byMember.map((m: any) => ({ user: m?.user ?? null, requests: n0(m?.requests), inputTokens: n0(m?.inputTokens), outputTokens: n0(m?.outputTokens), costMicros: n0(m?.costMicros) }))
+      : null,
+  };
+}
 
 export function normBot(r: any): TeamBot {
   return { ...r, workspaceId: r?.workspaceId ?? null, recommendedModel: r?.recommendedModel ?? null, scheduleHint: r?.scheduleHint ?? null, allowedActions: Array.isArray(r?.allowedActions) ? r.allowedActions : [], defaultMode: r?.defaultMode === "read" ? "read" : "ask" };

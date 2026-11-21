@@ -559,6 +559,35 @@ CREATE INDEX IF NOT EXISTS rollouts_org ON rollouts(org_id, created_at);
     Migration { name: "rollouts_subject", hooks: &[], sql: "CREATE INDEX IF NOT EXISTS rollouts_subject ON rollouts(subject_id, created_at);" },
     // A request for a high-risk task's approval reaches the people who can decide it, once per task (notifications_shape).
     Migration { name: "review_request_notifications", hooks: &[notifications_shape], sql: "SELECT 1;" },
+    // Why someone no longer sees a project or workspace they were removed from (`access_notices`): their next request there,
+    // and their own `/me/access-notices`, explain it instead of a bare 404 (service::project_access).
+    Migration { name: "access_notices", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS access_notices(
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, scope_kind TEXT NOT NULL, scope_id TEXT NOT NULL,
+  scope_name TEXT NOT NULL, removed_by TEXT NULL, via TEXT NOT NULL, at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS access_notices_user ON access_notices(user_id, at DESC);
+"# },
+    // Notices name their project or workspace without a foreign key (the scope is one of two tables). Deleting a project
+    // or workspace now drops its notices (`delete_project` / `delete_workspace`); this clears the ones left by earlier deletes.
+    Migration { name: "access_notices_orphans", hooks: &[], sql: r#"
+DELETE FROM access_notices WHERE (scope_kind = 'project' AND scope_id NOT IN (SELECT id FROM projects))
+  OR (scope_kind = 'workspace' AND scope_id NOT IN (SELECT id FROM workspaces));
+"# },
+    // Each model-gateway decision (allowed, declined, waiting, failed) with its reason and cost, never the prompt, the reply
+    // or a key: what a teammate sees about their own runs and an admin about the org's (`service::gateway_log`).
+    Migration { name: "gateway_requests", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS org_gateway_requests(
+  id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  workspace_id TEXT NOT NULL, user_id TEXT NOT NULL, at INTEGER NOT NULL,
+  client_request_id TEXT, run_id TEXT, model TEXT NOT NULL, provider_kind TEXT NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('waiting','allowed','declined','failed')), reason TEXT, scope TEXT,
+  input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0, cost_micros INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS org_gateway_requests_at ON org_gateway_requests(org_id, at);
+CREATE INDEX IF NOT EXISTS org_gateway_requests_run ON org_gateway_requests(org_id, run_id) WHERE run_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS org_gateway_requests_client ON org_gateway_requests(org_id, client_request_id) WHERE client_request_id IS NOT NULL;
+"# },
     // Prompt 52: an action parked at a team boundary until both teams have authorised the same terms. The terms and
     // both decisions live in `body`; `state` only ever moves away from 'parked' once.
     Migration { name: "boundary_releases", hooks: &[], sql: r#"
@@ -1509,6 +1538,9 @@ fn webhook_event_name(action: &str) -> &str {
 fn access_review_row(r: &Row) -> rusqlite::Result<AccessReviewRow> {
     Ok(AccessReviewRow{id:r.get(0)?,org_id:r.get(1)?,scope_kind:r.get(2)?,scope_id:r.get(3)?,title:r.get(4)?,status:r.get(5)?,due_at:r.get(6)?,created_by:r.get(7)?,created_at:r.get(8)?,closed_at:r.get(9)?})
 }
+fn access_notice_row(r: &Row) -> rusqlite::Result<AccessNotice> {
+    Ok(AccessNotice{id:r.get(0)?,user_id:r.get(1)?,org_id:r.get(2)?,scope_kind:r.get(3)?,scope_id:r.get(4)?,scope_name:r.get(5)?,removed_by:r.get(6)?,via:r.get(7)?,at:r.get(8)?})
+}
 fn access_review_item_row(r: &Row) -> rusqlite::Result<AccessReviewItemRow> {
     Ok(AccessReviewItemRow{review_id:r.get(0)?,user_id:r.get(1)?,role_snapshot:r.get(2)?,decision:r.get(3)?,reviewer_id:r.get(4)?,note:r.get(5)?,decided_at:r.get(6)?})
 }
@@ -2053,6 +2085,11 @@ impl Tx for SqliteTx<'_> {
         Ok(())
     }
     fn delete_workspace(&mut self, id: &str) -> MiniResult<()> {
+        self.exec(
+            "DELETE FROM access_notices WHERE (scope_kind = 'workspace' AND scope_id = ?1) \
+             OR (scope_kind = 'project' AND scope_id IN (SELECT id FROM projects WHERE workspace_id = ?1))",
+            [id],
+        )?;
         self.exec("DELETE FROM workspaces WHERE id = ?1", [id])?;
         Ok(())
     }
@@ -2094,6 +2131,7 @@ impl Tx for SqliteTx<'_> {
         Ok(())
     }
     fn delete_project(&mut self, id: &str) -> MiniResult<()> {
+        self.exec("DELETE FROM access_notices WHERE scope_kind = 'project' AND scope_id = ?1", [id])?;
         self.exec("DELETE FROM projects WHERE id = ?1", [id])?;
         Ok(())
     }
@@ -3181,6 +3219,70 @@ impl Tx for SqliteTx<'_> {
             |r| Ok((r.get(0)?, UsageTotals { input_tokens: r.get(1)?, output_tokens: r.get(2)?, cost_micros: r.get(3)?, requests: r.get(4)? })),
         )
     }
+    fn gateway_usage_by_user(&mut self, org_id: &str, month_ym: &str) -> MiniResult<Vec<(String, UsageTotals)>> {
+        self.many(
+            "SELECT user_id, SUM(input_tokens), SUM(output_tokens), SUM(cost_micros), SUM(requests_count) \
+             FROM org_gateway_usage WHERE org_id = ?1 AND month_ym = ?2 GROUP BY user_id ORDER BY SUM(cost_micros) DESC, user_id",
+            params![org_id, month_ym],
+            |r| Ok((r.get(0)?, UsageTotals { input_tokens: r.get(1)?, output_tokens: r.get(2)?, cost_micros: r.get(3)?, requests: r.get(4)? })),
+        )
+    }
+    fn gateway_request_insert(&mut self, g: &GatewayRequestRow) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO org_gateway_requests(id, org_id, workspace_id, user_id, at, client_request_id, run_id, model, provider_kind, state, reason, scope, \
+             input_tokens, output_tokens, cost_micros, updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)",
+            params![
+                g.id, g.org_id, g.workspace_id, g.user_id, g.at, g.client_request_id, g.run_id, g.model, g.provider_kind, g.state, g.reason, g.scope,
+                g.usage.input_tokens, g.usage.output_tokens, g.usage.cost_micros, g.updated_at
+            ],
+        )?;
+        Ok(())
+    }
+    fn gateway_request_finish(&mut self, id: &str, state: &str, reason: Option<&str>, u: &UsageTotals, at: i64) -> MiniResult<bool> {
+        let n = self.exec(
+            "UPDATE org_gateway_requests SET state = ?2, reason = COALESCE(?3, reason), input_tokens = ?4, output_tokens = ?5, cost_micros = ?6, updated_at = ?7 \
+             WHERE id = ?1 AND state = 'waiting'",
+            params![id, state, reason, u.input_tokens, u.output_tokens, u.cost_micros, at],
+        )?;
+        Ok(n > 0)
+    }
+    fn gateway_inflight_micros(&mut self, org_id: &str, workspace_id: Option<&str>, user_id: Option<&str>, since: i64) -> MiniResult<i64> {
+        let v: Option<i64> = self.one(
+            "SELECT COALESCE(SUM(cost_micros), 0) FROM org_gateway_requests WHERE org_id = ?1 AND state = 'waiting' AND at >= ?2 \
+             AND (?3 IS NULL OR workspace_id = ?3) AND (?4 IS NULL OR user_id = ?4)",
+            params![org_id, since, workspace_id, user_id],
+            |r| r.get(0),
+        )?;
+        Ok(v.unwrap_or(0))
+    }
+    fn gateway_requests(&mut self, org_id: &str, f: &GatewayRequestFilter) -> MiniResult<Vec<GatewayRequestRow>> {
+        let limit = if f.limit > 0 { f.limit.min(1000) } else { 200 };
+        self.many(
+            "SELECT id, org_id, workspace_id, user_id, at, client_request_id, run_id, model, provider_kind, state, reason, scope, \
+             input_tokens, output_tokens, cost_micros, updated_at FROM org_gateway_requests \
+             WHERE org_id = ?1 AND at >= ?2 AND (?3 IS NULL OR user_id = ?3) AND (?4 IS NULL OR workspace_id = ?4) \
+             AND (?5 IS NULL OR run_id = ?5) AND (?6 IS NULL OR client_request_id = ?6) ORDER BY at DESC, rowid DESC LIMIT ?7",
+            params![org_id, f.since_ms, f.user_id, f.workspace_id, f.run_id, f.client_request_id, limit],
+            |r| {
+                Ok(GatewayRequestRow {
+                    id: r.get(0)?,
+                    org_id: r.get(1)?,
+                    workspace_id: r.get(2)?,
+                    user_id: r.get(3)?,
+                    at: r.get(4)?,
+                    client_request_id: r.get(5)?,
+                    run_id: r.get(6)?,
+                    model: r.get(7)?,
+                    provider_kind: r.get(8)?,
+                    state: r.get(9)?,
+                    reason: r.get(10)?,
+                    scope: r.get(11)?,
+                    usage: UsageTotals { input_tokens: r.get(12)?, output_tokens: r.get(13)?, cost_micros: r.get(14)?, requests: 1 },
+                    updated_at: r.get(15)?,
+                })
+            },
+        )
+    }
 
     // shared team bots
     fn bots_for_org(&mut self, org_id: &str) -> MiniResult<Vec<BotRow>> {
@@ -3451,6 +3553,15 @@ impl Tx for SqliteTx<'_> {
     }
     fn decide_access_review_item(&mut self, review_id: &str, user_id: &str, decision: &str, reviewer_id: &str, note: &str, at: i64) -> MiniResult<u64> {
         self.exec("UPDATE access_review_items SET decision=?3,reviewer_id=?4,note=?5,decided_at=?6 WHERE review_id=?1 AND user_id=?2",params![review_id,user_id,decision,reviewer_id,note,at])
+    }
+    fn insert_access_notice(&mut self, n: &AccessNotice) -> MiniResult<()> {
+        self.exec("INSERT INTO access_notices(id,user_id,org_id,scope_kind,scope_id,scope_name,removed_by,via,at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",params![n.id,n.user_id,n.org_id,n.scope_kind,n.scope_id,n.scope_name,n.removed_by,n.via,n.at])?; Ok(())
+    }
+    fn access_notices_for_user(&mut self, user_id: &str) -> MiniResult<Vec<AccessNotice>> {
+        self.many("SELECT id,user_id,org_id,scope_kind,scope_id,scope_name,removed_by,via,at FROM access_notices WHERE user_id=?1 ORDER BY at DESC,id DESC LIMIT 100",[user_id],access_notice_row)
+    }
+    fn delete_access_notice(&mut self, id: &str) -> MiniResult<()> {
+        self.exec("DELETE FROM access_notices WHERE id=?1",[id])?; Ok(())
     }
     fn scoped_skills_latest(&mut self, org_id: &str, scope_kind: &str, scope_id: &str) -> MiniResult<Vec<ScopedSkillRow>> {
         self.many(
