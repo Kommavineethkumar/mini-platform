@@ -245,13 +245,23 @@ pub fn access(tx: &mut dyn Tx, caller: &User, project_id: &str) -> MiniResult<Va
 
 // ---------------------------------------------------------------- preview
 
+/// Another project of the workspace that a workspace change reaches.
+struct Other {
+    project: Project,
+    before: Roles,
+    after: Roles,
+    /// Whether the caller can open it. A project they cannot open is only counted, never named.
+    visible: bool,
+}
+
 /// What a change would do, worked out before it is made and checked again after.
 struct Plan {
     scope: Scope,
     person: User,
     after: Roles,
     /// For a workspace change: the workspace's other projects, with the person's roles there after it.
-    others: Vec<(Project, Roles)>,
+    /// All are verified; only the ones the caller can open are named in what the caller gets back.
+    others: Vec<Other>,
     /// Whether the caller may make it: a workspace change takes a workspace (or org) admin.
     can_apply: bool,
     fingerprint: String,
@@ -315,7 +325,8 @@ fn history(tx: &mut dyn Tx, s: &Scope, user_id: &str) -> MiniResult<Value> {
 }
 
 /// Leads the member endpoints clear after this change (`people::drop_stale_leads`).
-fn leads_cleared(s: &Scope, change: &Change, before: &Roles, others: &[(Project, Roles)], after: &Roles) -> Vec<Value> {
+/// Only projects the caller can open are named; the others are in the workspace's `hiddenProjects` count.
+fn leads_cleared(s: &Scope, change: &Change, before: &Roles, others: &[Other], after: &Roles) -> Vec<Value> {
     let uid = change.user_id();
     let lead = |p: &Project| p.lead_user_id.as_deref() == Some(uid);
     let project = |p: &Project| json!({"kind": "project", "id": p.id, "name": p.name});
@@ -327,7 +338,7 @@ fn leads_cleared(s: &Scope, change: &Change, before: &Roles, others: &[(Project,
                 out.push(json!({"kind": "workspace", "id": s.workspace.id, "name": s.workspace.name}));
             }
             let here = std::iter::once((&s.project, after));
-            for (p, r) in here.chain(others.iter().map(|(p, r)| (p, r))) {
+            for (p, r) in here.chain(others.iter().filter(|o| o.visible).map(|o| (&o.project, &o.after))) {
                 if lead(p) && !perm::allowed(r, Perm::ViewProject) {
                     out.push(project(p));
                 }
@@ -368,33 +379,46 @@ fn withdrawal() -> Value {
     })
 }
 
-fn other_projects(tx: &mut dyn Tx, s: &Scope, person: &User, change: &Change) -> MiniResult<Vec<(Project, Roles, Roles)>> {
+fn other_projects(tx: &mut dyn Tx, s: &Scope, caller: &User, person: &User, change: &Change) -> MiniResult<Vec<Other>> {
     if !matches!(change, Change::RemoveWorkspaceMember { .. }) {
         return Ok(Vec::new());
     }
     let mut out = Vec::new();
-    for p in tx.projects_for_workspace(&s.workspace.id)?.into_iter().filter(|p| p.id != s.project.id) {
-        let before = perm::resolve(tx, person, &Target::Project(p.id.clone()))?;
+    for project in tx.projects_for_workspace(&s.workspace.id)?.into_iter().filter(|p| p.id != s.project.id) {
+        let target = Target::Project(project.id.clone());
+        let before = perm::resolve(tx, person, &target)?;
         let after = change.after(&before)?;
-        out.push((p, before, after));
+        let visible = perm::can(tx, caller, Perm::ViewProject, &target)?;
+        out.push(Other { project, before, after, visible });
     }
     Ok(out)
 }
 
-fn workspace_json(tx: &mut dyn Tx, s: &Scope, person: &User, others: &[(Project, Roles, Roles)]) -> MiniResult<Value> {
+fn hidden_count(others: &[Other]) -> usize {
+    others.iter().filter(|o| !o.visible).count()
+}
+
+fn workspace_json(tx: &mut dyn Tx, s: &Scope, person: &User, others: &[Other]) -> MiniResult<Value> {
     let before = perm::resolve(tx, person, &Target::Workspace(s.workspace.id.clone()))?;
     let after = Roles { workspace: None, ..before.clone() };
     let projects: Vec<Value> = others
         .iter()
-        .map(|(p, b, a)| {
-            let (lost, _, _) = diff(b, a);
-            json!({"id": p.id, "name": p.name, "lost": keys(&lost), "canOpenAfter": perm::allowed(a, Perm::ViewProject)})
+        .filter(|o| o.visible)
+        .map(|o| {
+            let (lost, _, _) = diff(&o.before, &o.after);
+            json!({"id": o.project.id, "name": o.project.name, "lost": keys(&lost), "canOpenAfter": perm::allowed(&o.after, Perm::ViewProject)})
         })
         .collect();
+    let hidden = hidden_count(others);
     Ok(json!({
         "id": s.workspace.id, "name": s.workspace.name,
         "losesWorkspace": perm::allowed(&before, Perm::ViewWorkspace) && !perm::allowed(&after, Perm::ViewWorkspace),
         "otherProjects": projects,
+        "hiddenProjects": hidden,
+        "hiddenNote": (hidden > 0).then(|| format!(
+            "{hidden} other project{} in this workspace that you cannot open would also change. They are not named here.",
+            if hidden == 1 { "" } else { "s" }
+        )),
     }))
 }
 
@@ -409,8 +433,7 @@ fn plan(tx: &mut dyn Tx, caller: &User, project_id: &str, change: &Change) -> Mi
     }
     let before = scope.roles(tx, &person)?;
     let after = change.after(&before)?;
-    let outside = other_projects(tx, &scope, &person, change)?;
-    let others: Vec<(Project, Roles)> = outside.iter().map(|(p, _, a)| (p.clone(), a.clone())).collect();
+    let others = other_projects(tx, &scope, caller, &person, change)?;
     let (lost, kept, gained) = diff(&before, &after);
     let agent_lost: Vec<&Surface> = lost.iter().copied().filter(|s| s.agent).collect();
     let agent_kept: Vec<&Surface> = kept.iter().copied().filter(|s| s.agent).collect();
@@ -424,7 +447,7 @@ fn plan(tx: &mut dyn Tx, caller: &User, project_id: &str, change: &Change) -> Mi
         _ => true,
     };
     let workspace = match change {
-        Change::RemoveWorkspaceMember { .. } => Some(workspace_json(tx, &scope, &person, &outside)?),
+        Change::RemoveWorkspaceMember { .. } => Some(workspace_json(tx, &scope, &person, &others)?),
         _ => None,
     };
     let fingerprint = fingerprint(tx, &scope)?;
@@ -474,9 +497,12 @@ fn verify(tx: &mut dyn Tx, plan: &Plan) -> MiniResult<(bool, Value)> {
     let now = plan.scope.roles(tx, &plan.person)?;
     let surfaces = check(&plan.after, &now);
     let mut projects = Vec::new();
-    for (p, after) in &plan.others {
-        let fresh = perm::resolve(tx, &plan.person, &Target::Project(p.id.clone()))?;
-        projects.push(json!({"id": p.id, "name": p.name, "surfaces": check(after, &fresh)}));
+    for o in &plan.others {
+        let fresh = perm::resolve(tx, &plan.person, &Target::Project(o.project.id.clone()))?;
+        let surfaces = check(&o.after, &fresh); // checked even when the caller may not see the result
+        if o.visible {
+            projects.push(json!({"id": o.project.id, "name": o.project.name, "surfaces": surfaces}));
+        }
     }
     let agent_surfaces: Vec<Value> = surfaces.iter().filter(|v| SURFACES.iter().any(|s| s.agent && v["key"] == s.key)).cloned().collect();
     let agents: Vec<Value> = plan
@@ -485,7 +511,8 @@ fn verify(tx: &mut dyn Tx, plan: &Plan) -> MiniResult<(bool, Value)> {
         .iter()
         .map(|b| json!({"address": b.address, "name": b.name, "surfaces": agent_surfaces}))
         .collect();
-    Ok((ok, json!({"ok": ok, "surfaces": surfaces, "agents": agents, "otherProjects": projects})))
+    let hidden = hidden_count(&plan.others);
+    Ok((ok, json!({"ok": ok, "surfaces": surfaces, "agents": agents, "otherProjects": projects, "hiddenProjectsChecked": hidden})))
 }
 
 fn make(tx: &mut dyn Tx, caller: &User, s: &Scope, change: &Change) -> MiniResult<()> {

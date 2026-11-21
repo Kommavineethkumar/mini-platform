@@ -336,13 +336,14 @@ fn a_workspace_removal_lists_other_projects_needs_a_workspace_admin_and_explains
     let pv = p.ok(preview(&p, &t, &t.mia, change.clone()));
     assert_eq!(surface_keys(&pv["lost"]), ALL);
     assert_eq!(pv["workspace"]["losesWorkspace"], true);
-    let others = pv["workspace"]["otherProjects"].as_array().unwrap();
-    assert_eq!((others.len(), others[0]["name"].as_str(), others[0]["canOpenAfter"].as_bool()), (1, Some("Docs"), Some(false)));
-    assert_eq!(surface_keys(&others[0]["lost"]), ALL);
+    assert_eq!((pv["workspace"]["otherProjects"].clone(), pv["workspace"]["hiddenProjects"].clone()), (json!([]), json!(1)), "Mia cannot open Docs");
     assert_eq!(pv["canApply"], false, "Mia manages the project, not the workspace");
     assert_eq!(apply(&p, &t, &t.mia, change.clone(), &pv["fingerprint"]).0, 403);
 
     let pv = p.ok(preview(&p, &t, &t.c.priya, change.clone()));
+    let others = pv["workspace"]["otherProjects"].as_array().unwrap();
+    assert_eq!((others.len(), others[0]["name"].as_str(), others[0]["canOpenAfter"].as_bool()), (1, Some("Docs"), Some(false)));
+    assert_eq!(surface_keys(&others[0]["lost"]), ALL);
     assert_eq!(pv["canApply"], true);
     let done = p.ok(apply(&p, &t, &t.c.priya, change, &pv["fingerprint"]));
     assert_eq!(done["verification"]["otherProjects"][0]["surfaces"].as_array().unwrap().iter().filter(|s| s["ok"] == true).count(), ALL.len());
@@ -375,4 +376,34 @@ fn plain_member_removal_and_access_reviews_leave_the_same_notice_until_access_re
     assert_eq!((notice["scopeKind"].as_str(), notice["via"].as_str()), (Some("workspace"), Some("access_review")));
     assert!(notice["message"].as_str().unwrap().contains("in an access review"));
     assert_eq!(p.get(&format!("/projects/{}", t.c.w.project), &t.c.lena).1["error"]["detail"]["code"], "access_removed");
+}
+
+#[test]
+fn a_project_manager_is_not_shown_sibling_projects_they_cannot_open() {
+    let p = start();
+    let t = team(&p);
+    let secret = json!({"name": "Secret plans", "leadUserId": t.c.rahul_id});
+    let secret_id = id_of(&p.ok(p.post(&format!("/workspaces/{}/projects", t.c.w.eng), &t.c.w.op, secret)), "project");
+    let change = json!({"kind": "removeWorkspaceMember", "userId": t.c.rahul_id});
+
+    // Mia manages Mini 1.4 only, and cannot open Secret plans
+    assert_eq!(p.get(&format!("/projects/{secret_id}"), &t.mia).0, 404);
+    let pv = p.ok(preview(&p, &t, &t.mia, change.clone()));
+    let text = pv.to_string();
+    assert!(!text.contains("Secret plans") && !text.contains(&secret_id), "the preview names a project Mia cannot open: {text}");
+    assert_eq!(pv["workspace"]["otherProjects"], json!([]));
+    assert_eq!(pv["workspace"]["hiddenProjects"], 1, "only a count of what she cannot see");
+    let refused = apply(&p, &t, &t.mia, change.clone(), &pv["fingerprint"]);
+    assert!(!refused.1.to_string().contains("Secret plans"));
+
+    // a workspace admin can open it, so sees it by name, and so does what apply and verify return
+    let pv = p.ok(preview(&p, &t, &t.c.priya, change.clone()));
+    assert_eq!(pv["workspace"]["otherProjects"][0]["name"], "Secret plans");
+    assert_eq!(pv["workspace"]["hiddenProjects"], 0);
+    assert!(pv["leadsCleared"].as_array().unwrap().iter().any(|l| l["id"] == secret_id.as_str()));
+    let done = p.ok(apply(&p, &t, &t.c.priya, change, &pv["fingerprint"]));
+    assert_eq!(done["verification"]["otherProjects"][0]["name"], "Secret plans");
+    // the removal notice names only the workspace, never the sibling project
+    let notices = p.ok(p.get("/me/access-notices", &t.c.rahul));
+    assert!(!notices.to_string().contains("Secret plans"));
 }
