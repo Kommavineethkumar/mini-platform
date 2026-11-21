@@ -111,7 +111,7 @@ fn admission_is_fair_under_a_burst_and_each_team_keeps_its_queue_share() {
     let a: Vec<String> = (0..4).map(|i| f.p.ok(f.submit(&f.alice, &f.team_a, &pool, i))["job"]["id"].as_str().unwrap().to_string()).collect();
     let (code, body) = f.submit(&f.alice, &f.team_a, &pool, 9);
     assert_eq!(code, 429, "{body}");
-    assert!(body["detail"]["retryAfterMs"].as_i64().unwrap() > 0 || body.to_string().contains("retryAfterMs"));
+    assert!(body.to_string().contains("retryAfterMs"), "{body}");
     // team B, arriving after the burst, is admitted at once
     let b: Vec<String> = (0..2).map(|i| f.p.ok(f.submit(&f.bob, &f.team_b, &pool, i))["job"]["id"].as_str().unwrap().to_string()).collect();
     assert_eq!(f.submit(&f.bob, &f.team_b, &pool, 7).0, 429);
@@ -179,12 +179,12 @@ fn a_run_sees_only_its_own_input_and_one_team_cannot_read_the_others() {
     // team B cannot read or cancel team A's job, even by id, nor use team A's org path
     assert_eq!(f.p.get(&format!("/orgs/{}/compute/jobs/{a}", f.team_b), &f.bob).0, 404);
     assert_eq!(f.p.post(&format!("/orgs/{}/compute/jobs/{a}/cancel", f.team_b), &f.bob, json!({})).0, 404);
-    assert_eq!(f.p.get(&format!("/orgs/{}/compute/jobs", f.team_a), &f.bob).0, 403);
-    assert_eq!(f.p.post(&format!("/orgs/{}/compute/pools/{pool}/jobs", f.team_a), &f.bob, json!({"kind": "mock.complete", "input": {"prompt": "x"}})).0, 403);
+    assert_eq!(f.p.get(&format!("/orgs/{}/compute/jobs", f.team_a), &f.bob).0, 404);
+    assert_eq!(f.p.post(&format!("/orgs/{}/compute/pools/{pool}/jobs", f.team_a), &f.bob, json!({"kind": "mock.complete", "input": {"prompt": "x"}})).0, 404);
     // the lists are per team
     let la = f.p.ok(f.p.get(&format!("/orgs/{}/compute/jobs", f.team_a), &f.alice));
     assert_eq!(la["jobs"].as_array().unwrap().len(), 1);
-    assert!(!la.to_string().contains("22"));
+    assert!(!la.to_string().contains(id2), "team A sees only its own job");
     // the pool owner sees counts per team, never an input or a result; a team sees its own share and the pool's depth
     f.p.ok(f.finish(&r1, &c1["job"]));
     let owned = f.p.ok(f.p.get(&format!("/orgs/{}/compute/pools", f.owner_org), &f.owner));
@@ -198,8 +198,8 @@ fn a_run_sees_only_its_own_input_and_one_team_cannot_read_the_others() {
     let (carol, _) = f.p.register("carol@c.test", "Carol", None);
     let team_c = org(&f.p, &carol, "Team C", "team-c");
     assert_eq!(f.p.post(&format!("/orgs/{team_c}/compute/pools/{pool}/jobs"), &carol, json!({"kind": "mock.complete", "input": {"prompt": "x"}})).0, 404);
-    assert_eq!(f.p.post(&format!("/compute/pools/{pool}/runners"), &f.alice, json!({"name": "mine"})).0, 403);
-    assert_eq!(f.p.put(&format!("/compute/pools/{pool}/grants"), &f.alice, json!({"team": f.team_a, "maxConcurrent": 9, "maxQueued": 1})).0, 403);
+    assert_eq!(f.p.post(&format!("/compute/pools/{pool}/runners"), &f.alice, json!({"name": "mine"})).0, 404);
+    assert_eq!(f.p.put(&format!("/compute/pools/{pool}/grants"), &f.alice, json!({"team": f.team_a, "maxConcurrent": 9, "maxQueued": 1})).0, 404);
 }
 
 #[test]
@@ -237,7 +237,7 @@ fn a_draining_runner_finishes_what_it_holds_and_takes_nothing_new() {
     // the pool owner drains it mid-job: draining, not drained
     let d = f.p.ok(f.p.post(&format!("/compute/pools/{pool}/runners/{rid}/drain"), &f.owner, json!({})));
     assert_eq!(d["runner"]["status"], "draining");
-    assert_eq!(f.p.post("/compute/runner/claim", &tok, json!({})).0, 409);
+    assert!(f.p.ok(f.p.post("/compute/runner/claim", &tok, json!({})))["job"].is_null());
     f.p.ok(f.finish(&tok, &held["job"]));
     f.p.ok(f.clean(&tok, held["job"]["id"].as_str().unwrap()));
     let me = f.p.ok(f.p.get("/compute/runner", &tok));
@@ -319,7 +319,7 @@ fn removing_a_grant_cancels_that_teams_queue_and_nothing_else() {
     let pool = f.pool(6, 60_000, (1, 3), (1, 3));
     let a = f.p.ok(f.submit(&f.alice, &f.team_a, &pool, 1))["job"]["id"].as_str().unwrap().to_string();
     let b = f.p.ok(f.submit(&f.bob, &f.team_b, &pool, 1))["job"]["id"].as_str().unwrap().to_string();
-    assert_eq!(f.p.delete(&format!("/compute/pools/{pool}/grants/{}", f.team_a), &f.alice).0, 403);
+    assert_eq!(f.p.delete(&format!("/compute/pools/{pool}/grants/{}", f.team_a), &f.alice).0, 404);
     let r = f.p.ok(f.p.delete(&format!("/compute/pools/{pool}/grants/{}", f.team_a), &f.owner));
     assert_eq!(r["cancelled"], 1);
     assert_eq!(f.job(&f.alice, &f.team_a, &a)["state"], "cancelled");
