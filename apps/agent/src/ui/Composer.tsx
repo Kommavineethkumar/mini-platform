@@ -11,6 +11,7 @@ import { modelKey } from "../platform/common";
 import { TodoList, attIcon, kTokens, openModelSettings, openView } from "./common";
 import type { AttachSource, BotCancelState, Controller, UiState } from "./controller";
 import { HeroOrb } from "./DitherBackdrop";
+import { ContextReviewPanel } from "./ContextReviewPanel";
 import { chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName } from "./export";
 import { EFFORT_INFO, effortFor } from "./effort";
 import { IMAGE_ACCEPT, IMAGE_ERRORS, dragHasFiles, imageFiles, imageSrc } from "./images";
@@ -614,6 +615,12 @@ export function Composer({ c, s, compact, placeholder, onTasks, hero }: { c: Con
     });
   };
   const submit = (flip = false) => sendText(text, { flip, fromBox: true });
+  // Prompt 35: a launched review sent the text it was opened with; the box empties only if it still holds that text.
+  const reviewLaunched = (sentText: string) => {
+    if (!ta.current || ta.current.value !== sentText) return;
+    setText("");
+    c.saveDraft(convId, "");
+  };
   // The controller cleared this chat's saved draft because the message typed in it went out, and nothing was typed
   // since (it checks): this composer may not be the one it was sent from (a new chat became this chat meanwhile), so
   // it empties too, unless something was typed between that check and now (the draft's version moved on). A clear from
@@ -866,6 +873,7 @@ export function Composer({ c, s, compact, placeholder, onTasks, hero }: { c: Con
         </div>)}
       </section>}
       <div class="composer-inner">
+        <ContextReviewPanel c={c} s={s} onLaunched={reviewLaunched} />
         {/* Over the backdrop the notices sit on one solid panel, so their washes read as they do on the page. */}
         {hero ? <div class="hero-notes">{notes}</div> : notes}
         {hero && (
@@ -957,6 +965,9 @@ export function Composer({ c, s, compact, placeholder, onTasks, hero }: { c: Con
             {!hero && <EnsembleChip c={c} s={s} compact={compact} />}
             <span style={{ flex: 1 }} />
             <ContextMeter c={c} s={s} />
+            {!running && !s.contextReview && !!text.trim() && !text.trimStart().startsWith("/") && (
+              <Button size="sm" kind="ghost" title="See what this run will read, remove items, then launch" disabled={noModels || !!s.failedSend} onClick={() => void c.reviewContext(text)}>Review context</Button>
+            )}
             {running && (
               <button type="button" class="send stop" aria-label="Stop" title="Stop" onClick={() => c.stop()}>
                 <Icon name="stop" size={13} />

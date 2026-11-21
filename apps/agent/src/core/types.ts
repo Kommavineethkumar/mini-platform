@@ -373,6 +373,8 @@ export interface ProjectContextInfo {
   source?: string;
   files: { path: string; bytes: number; loadedAt: number }[];
   text: string;
+  /** Instruction files the host refused to read (access denied), as opposed to files that do not exist. */
+  denied?: string[];
 }
 
 /** What the model's context holds now, for the meter. Updated after every model call and every compaction. */
@@ -1660,3 +1662,6 @@ export interface WorkAssignPort {
   subtask(t: { parentId: string; workspaceId: string; projectId: string | null; to: BotAddress; as: BotAddress; title: string; notes: string }): Promise<{ id: string; title: string }>;
 }
 export interface AgentPlatform { work?: WorkAssignPort }
+
+/** Prompt 35: what a run that went through a context review actually sent, left out, or why it did not start. */
+export interface Run { consumedContext?: import("./context-review").ConsumedContext }
