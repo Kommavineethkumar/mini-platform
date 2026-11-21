@@ -1277,6 +1277,8 @@ export interface RewindFilesResult {
   skipped: number;
   conflicts: RewindConflict[];
   errors: string[];
+  /** Labels (path, or note title) whose restore or delete action returned ok, in the order they ran. */
+  changed: string[];
 }
 
 export interface BotMemoryEntry {
