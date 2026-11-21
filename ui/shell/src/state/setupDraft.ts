@@ -5,8 +5,10 @@ export interface SetupApp {
   /** The catalog package id (a pending row is keyed by it). */
   id: string;
   name: string;
-  /** The catalog icon URL, when the catalog has one. */
+  /** An image URL for the icon, when the catalog carries one. */
   icon?: string;
+  /** The kit glyph drawn when there is no image. */
+  glyph?: string;
   /** `queued`: will download when setup finishes. `installing`: downloading now. Installed apps leave the draft. */
   state: "queued" | "installing";
 }

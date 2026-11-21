@@ -195,7 +195,7 @@ function PendingAppButton({ a, big }: { a: SetupApp; big?: boolean }) {
   return (
     <span class="app-wrap sb-pending" data-state={a.state}>
       <button type="button" class={big ? "app-btn sb-pin" : "app-btn"} aria-label={`${a.name}: ${busy ? "downloading" : "downloads when setup finishes"}`} title={a.name} aria-disabled="true">
-        <AppIcon src={a.icon ?? ""} size={big ? 28 : 18} fallback="box" />
+        <AppIcon src={a.icon ?? ""} size={big ? 28 : 18} fallback={a.glyph ?? "box"} />
       </button>
       <span class="upd-btn upd-corner sb-pending-mark" data-state={busy ? "busy" : undefined} aria-hidden="true">
         {busy ? <Spinner size={10} /> : <Icon name="download" size={11} stroke={1.8} />}
