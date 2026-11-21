@@ -14,7 +14,7 @@ describe("sections by role", () => {
     }
   });
   it("approvers see only what they can act on", () => {
-    expect(ids("approver")).toEqual(["home", "messages", "projects", "shared")).toEqual(["releases", "people", "workspaces", "teambots", "compute", "requests")).toEqual(["controlroom")).toEqual(["jointruns", "overview", "catalog", "approvals", "audit"]);
+    expect(ids("approver")).toEqual(["home", "messages", "projects", "shared", "releases", "people", "workspaces", "teambots", "compute", "requests", "controlroom", "jointruns", "overview", "catalog", "approvals", "audit"]);
   });
   it("Server is for the operator, whatever the org role", () => {
     expect(ids("member", true)).toContain("server");
@@ -35,7 +35,7 @@ describe("sections by role", () => {
     expect(canOpenSection("gateway", "developer")).toBe(false);
   });
   it("unknown role gets the member view", () => {
-    expect(ids("")).toEqual(["home", "messages", "projects", "shared")).toEqual(["releases", "people", "workspaces", "teambots", "compute", "requests")).toEqual(["controlroom")).toEqual(["jointruns"]);
+    expect(ids("")).toEqual(["home", "messages", "projects", "shared", "releases", "people", "workspaces", "teambots", "compute", "requests", "controlroom", "jointruns"]);
     expect(canOpenSection("members", undefined)).toBe(false);
     expect(canOpenSection("members", "admin")).toBe(true);
   });

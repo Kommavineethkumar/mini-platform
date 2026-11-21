@@ -519,7 +519,7 @@ CREATE TRIGGER IF NOT EXISTS release_actions_immutable BEFORE UPDATE ON release_
 CREATE TRIGGER IF NOT EXISTS release_records_frozen_stays BEFORE UPDATE ON release_records
   WHEN OLD.frozen_version IS NOT NULL
   BEGIN SELECT RAISE(ABORT, 'record_frozen'); END;
-
+"# },
     // Prompt 56: pausing new dispatch for one work order (a root task and its subtasks). One row per order, `revision` is the
     // compare-and-set fence between supervisors; a task deleted takes its row with it.
     Migration { name: "p56_dispatch_pauses", hooks: &[], sql: r#"
