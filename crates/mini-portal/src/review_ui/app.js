@@ -399,6 +399,14 @@
           return;
         }
         if (e instanceof ApiErr && e.status === 401) return; // the sign-in page is already up and the draft is saved
+        if (e instanceof ApiErr && e.status === 403 && kind !== "comment") {
+          // Not an approver: say so plainly and offer the same words as a comment; the draft stays where it is.
+          var asComment = h("button", { type: "button", class: "primary", text: "Send as a comment instead" });
+          asComment.addEventListener("click", function () { submit("comment", asComment, status); });
+          status.replaceChildren(notice("warn", "Only an approver can approve or request changes on this request. Your text is saved; you can send it as a comment instead."), asComment);
+          say("You can't decide this request. You can send your text as a comment instead.");
+          return;
+        }
         var retry = e && (e.network || (e instanceof ApiErr && e.status >= 500));
         status.replaceChildren(notice("error", why(e) + (retry ? " Your draft is saved. Tap the button again to retry; it will not send twice." : ""), null));
       });
