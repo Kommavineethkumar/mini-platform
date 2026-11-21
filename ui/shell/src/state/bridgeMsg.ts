@@ -30,6 +30,8 @@ export type AppMessage =
   | { type: "focus" }
   | { type: "requestRect"; id?: string }
   | { type: "occlude"; on: boolean }
+  /** Liquid Glass: the app's `data-glass` elements, in its viewport (state/glassBridge.ts, CONTRACT § 5). */
+  | { type: "glass.panels"; panels: GlassPanelReport[] }
   | { type: "contextMenu"; id?: string; items: MenuSpec[]; x?: number; y?: number }
   | { type: "commandResult"; re: string; output?: unknown; error?: { code?: string; message?: string } }
   | { type: "intent.send"; id: string; intent: string; data: Record<string, unknown>; choose: boolean }
@@ -104,6 +106,37 @@ export interface RawEvent { data: unknown; source: unknown; origin: string }
  * The `context` of an `openView` (CONTRACT § 5): an object with a non-empty string `workspace` and optional non-empty
  * `account`, `org` and `project` strings. `undefined` when absent, `null` when malformed (the message is dropped).
  */
+/**
+ * One glass element of an app (`glass.panels`, CONTRACT § 5): its rect in the iframe's viewport CSS pixels, corner
+ * radius, integer draw order and optional style. The id is the app's own, stable across reports.
+ */
+export interface GlassPanelReport { id: string; x: number; y: number; w: number; h: number; radius: number; depth: number; style?: "regular" | "clear" }
+
+/** At most this many glass panels per app frame (the whole window takes 128). */
+export const GLASS_FRAME_MAX = 32;
+const GLASS_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/;
+const GLASS_COORD = 100_000;
+
+/** Validate an app's panel list. Null (the message is dropped) when anything in it is malformed. */
+export function parseGlassPanels(v: unknown): GlassPanelReport[] | null {
+  if (!Array.isArray(v) || v.length > GLASS_FRAME_MAX) return null;
+  const out: GlassPanelReport[] = [];
+  const ids = new Set<string>();
+  const fin = (n: unknown, lo: number, hi: number): n is number => typeof n === "number" && Number.isFinite(n) && n >= lo && n <= hi;
+  for (const p of v as unknown[]) {
+    if (!isObj(p)) return null;
+    const { id, x, y, w, h, radius, depth, style } = p;
+    if (typeof id !== "string" || !GLASS_ID.test(id) || ids.has(id)) return null;
+    if (!fin(x, -GLASS_COORD, GLASS_COORD) || !fin(y, -GLASS_COORD, GLASS_COORD) || !fin(w, 0, GLASS_COORD) || !fin(h, 0, GLASS_COORD)) return null;
+    if (radius !== undefined && !fin(radius, 0, 1_000)) return null;
+    if (depth !== undefined && !fin(depth, -1_000, 1_000)) return null;
+    if (style !== undefined && style !== "regular" && style !== "clear") return null;
+    ids.add(id);
+    out.push({ id, x, y, w, h, radius: radius ?? 0, depth: Math.trunc(depth ?? 0), ...(style ? { style } : {}) });
+  }
+  return out;
+}
+
 export function parseOpenContext(v: unknown): Context | undefined | null {
   if (v === undefined) return undefined;
   if (!isObj(v)) return null;
@@ -163,6 +196,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return { type: "requestRect", id };
     case "occlude": // pop-up room over the app's native pages (CONTRACT § 5)
       return typeof d.on === "boolean" ? { type: "occlude", on: d.on } : null;
+    case "glass.panels": {
+      const panels = parseGlassPanels(d.panels);
+      return panels ? { type: "glass.panels", panels } : null;
+    }
     case "setTitle": {
       const title = str(d.title, LIMITS.title);
       const sub = optStr(d.subtitle, LIMITS.title);

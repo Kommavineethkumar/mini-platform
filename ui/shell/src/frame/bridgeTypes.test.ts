@@ -11,7 +11,7 @@ import type { BridgeMessage } from "@mini/types";
 const KNOWN = {
   hello: true, init: true, "handoff.done": true, "handoff.mode": true, setTitle: true, island: true, openView: true, toast: true, focus: true, requestRect: true,
   theme: true, context: true, visibility: true, rect: true, settings: true, lifecycle: true, slot: true, token: true,
-  sidebar: true, motion: true, audience: true, command: true, commandResult: true, occlude: true, contextMenu: true,
+  sidebar: true, motion: true, audience: true, command: true, commandResult: true, occlude: true, "glass.panels": true, contextMenu: true,
   "intent.send": true, "intent.result": true,
   "widgets.suggest": true, "widgets.suggest.result": true, suggestions: true, "suggestion.act": true, "suggestions.watch": true,
   "developerMode.ask": true, "developerMode.result": true,
