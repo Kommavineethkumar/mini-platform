@@ -139,7 +139,9 @@ export function buildPacket(
     if (isQuote && opts.excerpts !== false && squash(c.excerpt, Infinity).length > PACKET_EXCERPT_MAX) { out("quote-too-long"); continue; }
     const excerpt = opts.excerpts === false ? "" : squash(c.excerpt, PACKET_EXCERPT_MAX);
     if (urlLooksSecret(data.url) || textLooksSecret(`${data.title} ${note} ${excerpt}`)) { out("secret"); continue; }
-    const key = withoutHash(data.url);
+    // The same page may back several conclusions (a quote and an Agent summary of it): labelled entries are told apart
+    // by label and saved text; an unlabelled entry is a page and is de-duplicated by page, as before.
+    const key = isEvidenceKind(c.kind) ? `${withoutHash(data.url)}\u0000${c.kind}\u0000${excerpt}` : withoutHash(data.url);
     if (seen.has(key)) { out("duplicate"); continue; }
     if (entries.length >= PACKET_MAX_ENTRIES) { out("over-limit"); continue; }
     seen.add(key);

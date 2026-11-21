@@ -12,6 +12,18 @@ export const SNAPSHOT_ICON: Record<SnapshotKind, string> = { board: "kanban", ru
 export const snapshotLabel = (k: string) => SNAPSHOT_LABEL[k as SnapshotKind] ?? k.charAt(0).toUpperCase() + k.slice(1);
 export const snapshotIcon = (k: string) => SNAPSHOT_ICON[k as SnapshotKind] ?? "file";
 
+/**
+ * The Portal answers a snapshot with `createdBy: { id, name }`; the app reads `authorId` / `authorName`. Fill them
+ * in (keeping anything already there) so author-based rules and per-reviewer grouping have a real person to use.
+ */
+export function snapshotMetaOf(raw: unknown): SnapshotMeta {
+  const r = (raw && typeof raw === "object" ? raw : {}) as any;
+  const by = r.createdBy && typeof r.createdBy === "object" ? r.createdBy : null;
+  const authorId = typeof r.authorId === "string" && r.authorId ? r.authorId : by?.id ?? (typeof r.createdBy === "string" ? r.createdBy : "");
+  const authorName = typeof r.authorName === "string" && r.authorName ? r.authorName : typeof by?.name === "string" ? by.name : undefined;
+  return { ...r, authorId: String(authorId ?? ""), authorName } as SnapshotMeta;
+}
+
 /** Who may delete: the author, an org owner/admin, or an admin of the workspace (manager of the project) it is shared to. */
 export function canDeleteSnapshot(s: Pick<SnapshotMeta, "authorId" | "workspaceId" | "projectId">, meId: string, org: Pick<MeOrg, "role" | "workspaces">): boolean {
   if (bare(s.authorId) === bare(meId) || isAdminRole(String(org.role))) return true;

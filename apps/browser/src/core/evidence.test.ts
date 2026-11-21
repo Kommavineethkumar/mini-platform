@@ -34,6 +34,17 @@ describe("buildPacket evidence labels", () => {
     expect(packet.entries[0]).toMatchObject({ kind: "claim" });
   });
 
+  it("keeps a quote and an Agent summary of the same page as two entries; unlabelled pages still de-duplicate", () => {
+    const { packet, excluded } = buildPacket([
+      { url: "https://a.example/plan#a", kind: "quote", excerpt: "Plan A costs 40 euros" },
+      { url: "https://a.example/plan#b", kind: "summary", excerpt: "A is cheaper", by: "Mira" },
+      { url: "https://a.example/plan", kind: "quote", excerpt: "Plan A costs 40 euros" },
+      { url: "https://a.example/other" },
+      { url: "https://a.example/other#x" },
+    ], { now: NOW });
+    expect(packet.entries.map((e) => e.kind ?? "page")).toEqual(["quote", "summary", "page"]);
+    expect(excluded.map((e) => e.reason)).toEqual(["duplicate", "duplicate"]);
+  });
   it("drops a malformed fingerprint and an unknown kind instead of storing them", () => {
     const { packet } = buildPacket([{ url: "https://a.example/x", kind: "bogus" as never, pageHash: "nope" }], { now: NOW });
     expect(packet.entries[0]).toEqual({ url: "https://a.example/x", title: "a.example", addedAt: NOW });

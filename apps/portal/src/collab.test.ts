@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { entryStatus, packetOf, reviewOf, reviewsByEntry, canDeleteSnapshot, canPublishScoped, canPublishSkill, canRetractScoped, skillScopeLabel, canRetractSkill, canSeeSkillVersions, fmtBytes, memberNews, skillErrors, skillSlug, skillUnchanged, snapshotLabel, snapshotWhere, utf8Bytes, viewOfSnapshot } from "./collab";
+import { entryStatus, packetOf, reviewOf, reviewsByEntry, snapshotMetaOf, canDeleteSnapshot, canPublishScoped, canPublishSkill, canRetractScoped, skillScopeLabel, canRetractSkill, canSeeSkillVersions, fmtBytes, memberNews, skillErrors, skillSlug, skillUnchanged, snapshotLabel, snapshotWhere, utf8Bytes, viewOfSnapshot } from "./collab";
 import { ORG_ROLES } from "./perms";
 import type { MeOrg, Skill } from "./types";
 
@@ -200,5 +200,14 @@ describe("evidence review (Prompt 25)", () => {
     expect(reviewOf(rev(-1, "verified"), { id: "a" })).toBeNull();
     expect(reviewOf(rev(0, "maybe"), { id: "a" })).toBeNull();
     expect(reviewOf({ ...rev(0, "verified"), check: "weird" }, { id: "a" })!.check).toBe("unchecked");
+  });
+});
+
+describe("snapshotMetaOf", () => {
+  it("reads the author from the Portal's createdBy, keeping anything already there", () => {
+    expect(snapshotMetaOf({ id: "s", createdBy: { id: "u1", name: "Carol" } })).toMatchObject({ id: "s", authorId: "u1", authorName: "Carol" });
+    expect(snapshotMetaOf({ id: "s", authorId: "u2", authorName: "Ben", createdBy: { id: "u1", name: "Carol" } })).toMatchObject({ authorId: "u2", authorName: "Ben" });
+    expect(snapshotMetaOf({ createdBy: "u3" }).authorId).toBe("u3");
+    expect(snapshotMetaOf(null).authorId).toBe("");
   });
 });
