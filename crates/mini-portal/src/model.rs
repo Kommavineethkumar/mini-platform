@@ -864,6 +864,8 @@ pub enum NotificationAbout<'a> {
     TaskAssigned { task: &'a str, assignee: &'a Address },
     /// The bot `assignee` the recipient gave the task to moved its work to `state` (done, failed, waiting for its owner).
     TaskWork { task: &'a str, assignee: &'a Address, state: WorkState },
+    /// Someone asked for the high-risk task's approval, and the recipient is one who can decide it.
+    ReviewRequested { task: &'a str },
 }
 
 str_enum!(
