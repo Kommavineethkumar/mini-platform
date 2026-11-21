@@ -49,6 +49,13 @@ pub struct VersionIn {
     pub base_version: Option<i64>,
 }
 
+/// `POST /tasks/{id}/decision/reviews`: the task or snapshot reviewed under the decision's current version.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ReviewIn {
+    pub kind: DecisionLinkKind,
+    pub id: String,
+}
+
 pub fn is_decision(t: &TaskRow) -> bool {
     t.labels.iter().any(|l| l.trim().eq_ignore_ascii_case(DECISION_LABEL))
 }
@@ -364,6 +371,18 @@ pub fn record_review(tx: &mut dyn Tx, user: &User, task_id: &str, kind: Decision
     Ok(json!({"review": {"kind": kind, "id": r.ref_id, "title": title, "version": cur, "added": added}}))
 }
 
+/// Called by `tasks::delete_task`. A decision task that already has versions is history the team relies on, so it can
+/// not be deleted (tasks cascade to their versions); supersede it instead. A decision task with no versions, and any
+/// reviewed work, deletes as before: reviews of deleted work keep their row and read as an unreadable link.
+pub fn guard_delete(tx: &mut dyn Tx, t: &TaskRow) -> MiniResult<()> {
+    if is_decision(t) && !tx.decision_versions(&t.id)?.is_empty() {
+        return Err(conflict(
+            "This decision has recorded versions and cannot be deleted. Suggest a new version to supersede it instead.",
+        ));
+    }
+    Ok(())
+}
+
 /// `GET /tasks/{id}/decisions` (or a snapshot's): each decision this work was reviewed under that the reader may see,
 /// with the version that applied at the latest review, the current version, and whether that still applies.
 pub fn for_work(tx: &mut dyn Tx, user: &User, kind: DecisionLinkKind, id: &str) -> MiniResult<Value> {
@@ -413,15 +432,9 @@ pub fn for_work(tx: &mut dyn Tx, user: &User, kind: DecisionLinkKind, id: &str) 
     Ok(json!({"decisions": out}))
 }
 
-// The shared harness is private to `collaboration_tests`; loading it here too keeps Phase 1 inside the storage files
-// (clippy notes `duplicate_mod`). Once `collaboration_tests` exposes it as `pub(crate)`, replace this with a `use`.
-#[cfg(test)]
-#[path = "../../tests/common/mod.rs"]
-mod common;
-
 #[cfg(test)]
 mod tests {
-    use super::common::*;
+    use crate::collaboration_tests::common::*;
     use super::*;
     use crate::store::Store;
 
@@ -614,5 +627,64 @@ mod tests {
         let items = after["versions"][0]["evidence"].as_array().unwrap();
         assert_eq!(items.len(), 2);
         assert!(items.iter().all(|e| e["readable"] == false && e.get("title").is_none()));
+    }
+
+    /// The same rules over HTTP: routes, status codes, read-only access and the delete guard.
+    #[test]
+    fn decision_routes_over_http() {
+        let p = start();
+        let c = crew(&p);
+        let rahul_id = c.rahul_id.clone();
+        let mk = |title: &str, labels: serde_json::Value| -> String {
+            p.ok(p.post(&format!("/projects/{}/tasks", c.w.project), &c.rahul, json!({"title": title, "labels": labels})))["task"]["id"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        let decision = mk("Storage engine", json!(["Decision"]));
+        let work = mk("Ship sync v1", json!([]));
+        let base = format!("/tasks/{decision}/decision");
+
+        // An empty record reads fine; a non-decision task is refused.
+        assert_eq!(p.ok(p.get(&base, &c.lena))["current"], Value::Null);
+        assert_eq!(p.post(&format!("/tasks/{work}/decision/versions"), &c.rahul, json!({"ownerId": rahul_id, "outcome": "x", "rationale": "y"})).0, 400);
+
+        // Rahul suggests and, as owner, approves v1; the guest cannot suggest.
+        let v1 = json!({"ownerId": rahul_id, "outcome": "Use SQLite", "rationale": "Small and local.",
+                        "evidence": [{"kind": "task", "id": work}], "reviewDate": "2027-01-15"});
+        assert_eq!(p.post(&format!("{base}/versions"), &c.lena, v1.clone()).0, 403);
+        assert_eq!(p.ok(p.post(&format!("{base}/versions"), &c.rahul, v1))["version"]["status"], "suggested");
+        assert_eq!(p.post(&format!("{base}/versions/1/maybe"), &c.rahul, json!({})).0, 404);
+        assert_eq!(p.ok(p.post(&format!("{base}/versions/1/approve"), &c.rahul, json!({})))["version"]["status"], "approved");
+        assert_eq!(p.post(&format!("{base}/versions/1/approve"), &c.rahul, json!({})).0, 409);
+
+        // Work is reviewed under v1, then Priya supersedes with v2.
+        p.ok(p.post(&format!("{base}/reviews"), &c.rahul, json!({"kind": "task", "id": work})));
+        let v2 = json!({"ownerId": rahul_id, "outcome": "Use SQLite with WAL", "rationale": "Measured.", "baseVersion": 1});
+        p.ok(p.post(&format!("{base}/versions"), &c.priya, v2.clone()));
+        // A second suggestion written against v1 after v2 is approved is stale.
+        p.ok(p.post(&format!("{base}/versions/2/approve"), &c.priya, json!({})));
+        assert_eq!(p.post(&format!("{base}/versions"), &c.rahul, v2).0, 409);
+
+        let d = p.ok(p.get(&format!("/tasks/{work}/decisions"), &c.lena));
+        let d0 = &d["decisions"][0];
+        assert_eq!(d0["reviewedUnder"]["version"], 1);
+        assert_eq!(d0["current"]["version"], 2);
+        assert_eq!(d0["stillApplies"], false);
+
+        // An outsider cannot see either the decision or the work's decisions.
+        assert_eq!(p.get(&base, &c.outsider).0, 404);
+        assert_eq!(p.get(&format!("/tasks/{work}/decisions"), &c.outsider).0, 404);
+
+        // A snapshot path under the wrong org is not found.
+        assert_eq!(p.get("/orgs/nope/snapshots/missing/decisions", &c.rahul).0, 404);
+
+        // A decision with history cannot be deleted; the reviewed work still can.
+        assert_eq!(p.delete(&format!("/tasks/{decision}"), &c.rahul).0, 409);
+        p.ok(p.delete(&format!("/tasks/{work}"), &c.rahul));
+        let rec = p.ok(p.get(&base, &c.rahul));
+        assert_eq!(rec["versions"].as_array().unwrap().len(), 2);
+        // Deleted work is no longer listed (listing it would say it exists); the versions are intact.
+        assert!(rec["reviewedWork"].as_array().unwrap().iter().all(|r| r["id"] != work.as_str()));
     }
 }

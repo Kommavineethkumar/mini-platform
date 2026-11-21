@@ -80,6 +80,7 @@ Single objects are wrapped under their name and lists under the plural name; the
 | `GET /tasks/{id}` | `{task, comments}` |
 | `DELETE /tasks/{id}` | `{ok: true}` |
 | `GET /tasks/{id}/comments` · `POST /tasks/{id}/comments` | `{comments}` · `{comment}` |
+| `GET /tasks/{id}/decision` · `POST /tasks/{id}/decision/versions` · `POST /tasks/{id}/decision/versions/{n}/approve\|decline` · `POST /tasks/{id}/decision/reviews` · `GET /tasks/{id}/decisions` · `GET /orgs/{o}/snapshots/{id}/decisions` | `{decision, current, versions, reviewedWork, canSuggest}` · `{version}` · `{version}` · `{review}` · `{decisions}` · `{decisions}` |
 | `GET /orgs/{o}/tasks` | `{tasks}` |
 | `GET /orgs/{o}/apps` | `{apps}` (§ App configuration) |
 | `GET/PUT /orgs/{o}/apps/{appId}/config` · `GET/PUT /workspaces/{ws}/apps/{appId}/config` · `GET/PUT /projects/{p}/apps/{appId}/config` | config object (§ App configuration) |
@@ -411,6 +412,20 @@ A snapshot is a read-only picture of something a member chose to share with the 
 * Audit and feed: `snapshot.create` and `snapshot.delete` (target kind `snapshot`; `detail`: `{kind, title, size}`, never the body).
 
 Published `data` policies may set `defaultSnapshotRetentionDays` and `maxSnapshotRetentionDays` to positive integers. When expiry is omitted, the default is applied (or the existing 30-day default if unset), capped at the configured maximum. Explicit `expiresAt` or `expiresInSec` beyond the maximum returns `400 invalid_input`.
+
+## Decision records (Prompt 38)
+
+A decision is an ordinary task labelled `Decision` (case-insensitive; the Team Board's decision template is unchanged). Its versions are append-only rows beside it (`crates/mini-portal/src/service/decisions.rs`), so the past is never edited: a new version supersedes the old one.
+
+* Who may do what: anyone who can read the decision task (`ReadTasks`) can read it; anyone who can write tasks there (`WriteTasks`) can suggest a version and record a review; only the version's owner or a project manager (`ManageProject`, or `ManageWorkspace` for a task with no project) can approve or decline (`can_decide`). Calling any of these routes on a task without the label is `400 invalid_input`; a task the caller cannot read is `404`.
+* `GET /tasks/{id}/decision` → `{decision: {taskId, title, workspaceId, projectId}, current, versions, reviewedWork, canSuggest}`. `current` is the highest **approved** version (or `null`); `versions` lists every version, newest first. A version is `{taskId, version, baseVersion, status: suggested|approved|declined, current, superseded, owner, outcome, rationale, evidence, reviewDate, reviewDue, createdBy, createdAt, decidedBy, decidedAt}` (people are `{id, name}`). Each `evidence` item is `{kind: task|snapshot, id, readable, title?}`: work the reader can no longer open stays listed with `readable: false` and no title. `reviewedWork` items are `{kind, id, title, version, stillApplies, reviewedBy, reviewedAt}`, and only work the reader can open is listed.
+* `POST /tasks/{id}/decision/versions {ownerId, outcome, rationale, evidence?: [{kind, id}], reviewDate?: "YYYY-MM-DD", baseVersion?}` → `{version}` with status `suggested`. `outcome` is 1–2,000 characters and `rationale` 1–10,000, with at most 20 evidence links, each one the writer can open now; the owner must be able to read the decision. Secrets are refused (`400`, `detail.code: "secrets_detected"`). `baseVersion` is the approved version the writer was looking at (omit it when there is none yet); if it is not the current approved version, the answer is `409 conflict` with `detail.currentVersion`.
+* `POST /tasks/{id}/decision/versions/{n}/approve` or `/decline` → `{version}`. Only a `suggested` version can be decided (`409` otherwise), and a suggestion written against an approved version that is no longer current cannot be approved (`409`; it can still be declined). Approving does not change the version's `reviewDate`.
+* `POST /tasks/{id}/decision/reviews {kind: task|snapshot, id}` → `{review: {kind, id, title, version, added}}`: records that this work was reviewed under the current approved version (`400` when there is none). Recording the same work under the same version again is a no-op (`added: false`).
+* `GET /tasks/{id}/decisions` and `GET /orgs/{o}/snapshots/{id}/decisions` → `{decisions: [{decision: {taskId, title}, reviewedUnder, current, stillApplies, reviewedAt}]}`: each decision this work was last reviewed under that the reader may see, with the version that applied then and the version that applies now.
+* Deleting a decision task that has versions is `409 conflict`: supersede it instead. Reviewed work and evidence can still be deleted; the record keeps the links and shows them as unreadable.
+* Audit: `decision.suggest`, `decision.approve`, `decision.decline`, `decision.review` (target kind `task`, the decision task).
+* Stored shape (for export): `decision_versions(task_id, version, base_version, status, owner_id, outcome, rationale, evidence_json, review_date, created_by, created_at, decided_by, decided_at)`, primary key `(task_id, version)`; `decision_refs(decision_task_id, ref_kind, ref_id, version, created_by, created_at)`, primary key `(decision_task_id, ref_kind, ref_id, version)`. Both cascade when the decision task goes.
 
 ## Enterprise governance (Wave 10)
 
