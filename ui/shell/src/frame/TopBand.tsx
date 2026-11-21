@@ -221,20 +221,23 @@ export function TopBand() {
   return (
     <>
     <header ref={headerRef} class="topband" data-mini-region="shell.topband" data-mini-region-label="Top bar" onMouseDown={windowDrag} aria-label="Window" aria-hidden={covered ? "true" : undefined} {...({ inert: covered } as object)}>
-      <IconButton icon="sidebar" label={sidebarMode.value === "full" ? "Hide sidebar" : "Show sidebar"} onClick={toggleSidebar} />
-      {bv ? (
-        <BandLeft key={bv.itemId} view={bv} fit={bandFit} hidden={voiceUp} />
-      ) : solo ? (
-        <div class="tb-title solo" aria-live="off" data-mini-region="shell.topband.title" data-mini-region-label="Title"><PaneHeader item={solo} band onPointerDown={(e) => startSoloMove(e, solo)} /></div>
-      ) : title ? (
-        <div class="tb-title" aria-live="off" data-mini-region="shell.topband.title" data-mini-region-label="Title">
-          <div class="a">{title}</div>
-          {sub && <div class="b">{sub}</div>}
-        </div>
-      ) : null}
+      {/* No box under Classic (display: contents); Liquid Glass makes it the band's leading capsule (liquid.css). */}
+      <div class="tb-lead" data-glass="" data-glass-id="band-lead">
+        <IconButton icon="sidebar" label={sidebarMode.value === "full" ? "Hide sidebar" : "Show sidebar"} onClick={toggleSidebar} />
+        {bv ? (
+          <BandLeft key={bv.itemId} view={bv} fit={bandFit} hidden={voiceUp} />
+        ) : solo ? (
+          <div class="tb-title solo" aria-live="off" data-mini-region="shell.topband.title" data-mini-region-label="Title"><PaneHeader item={solo} band onPointerDown={(e) => startSoloMove(e, solo)} /></div>
+        ) : title ? (
+          <div class="tb-title" aria-live="off" data-mini-region="shell.topband.title" data-mini-region-label="Title">
+            <div class="a">{title}</div>
+            {sub && <div class="b">{sub}</div>}
+          </div>
+        ) : null}
+      </div>
       <div class={`tb-center nodrag${islandIdle ? " idle" : ""}`} data-mini-region="shell.topband.centre" data-mini-region-label="Island" aria-hidden={voiceUp ? "true" : undefined} {...({ inert: voiceUp } as object)}><IslandView /></div>
       <span class="window-drag-space" style={{ flex: 1 }} />
-      <div ref={rightRef} class="tb-right" data-mini-region="shell.topband.right" data-mini-region-label="Top-bar controls" aria-hidden={voiceUp ? "true" : undefined} {...({ inert: voiceUp } as object)}>
+      <div ref={rightRef} class="tb-right" data-glass="" data-glass-id="band-right" data-mini-region="shell.topband.right" data-mini-region-label="Top-bar controls" aria-hidden={voiceUp ? "true" : undefined} {...({ inert: voiceUp } as object)}>
       {bv && <BandRight key={bv.itemId} view={bv} fit={bandFit} hidden={voiceUp} pane={solo && solo.id === bv.itemId ? solo : null} />}
       {solo && !bv && <PaneBandActions item={solo} />}
       {connection.value === "reconnecting" && <span class="conn" role="status">Reconnecting…</span>}

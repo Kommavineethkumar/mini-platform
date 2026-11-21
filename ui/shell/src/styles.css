@@ -21,6 +21,8 @@ button { -webkit-tap-highlight-color: transparent; }
    to the finger's 44 (--isl-h) and stays centred. */
 .topband { --isl-h: max(30px, var(--hit)); position: absolute; left: var(--sbw); right: 0; top: 0; height: var(--band-h); display: flex; align-items: center; gap: 6px; padding: 0 10px 0 6px; z-index: 5; -webkit-app-region: drag; }
 .topband button, .topband .nodrag { -webkit-app-region: no-drag; }
+/* The sidebar button and the title: one group for Liquid Glass's leading capsule (frame/liquid.css), no box here. */
+.tb-lead { display: contents; }
 /* Only macOS draws traffic lights over the window (Windows and Linux keep their native title bar). */
 .shell.traffic.rail .topband, .shell.traffic.nosb .topband { padding-left: 80px; }
 .tb-title { min-width: 0; max-width: 300px; margin-left: 4px; }
