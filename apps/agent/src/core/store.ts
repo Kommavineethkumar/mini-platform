@@ -2248,11 +2248,16 @@ export class AgentStore {
 /** In-memory KvStore (tests, previews). */
 /** Object keys sorted, recursively: how Mini's host hands back stored JSON (serde_json without preserve_order). */
 const sortKeys = (v: unknown): unknown => Array.isArray(v) ? v.map(sortKeys) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortKeys((v as Record<string, unknown>)[k])])) : v;
+/**
+ * A deep copy of a stored value. Mini's worker runtime (QuickJS) has no `structuredClone`, and a bot's dry run keeps its
+ * working memory in a MemoryKv inside that worker; host storage holds JSON only, so a JSON copy is the same value there.
+ */
+const cloneStored: (v: unknown) => unknown = typeof structuredClone === "function" ? (v) => structuredClone(v) : (v) => JSON.parse(JSON.stringify(v)) as unknown;
 export class MemoryKv implements KvStore {
   data = new Map<string, unknown>();
   /** `sortKeys`: store values the way the real host does, keys sorted, so key-order assumptions show up in tests. */
   constructor(private readonly o: { sortKeys?: boolean } = {}) {}
-  private sorted = (v: unknown) => (this.o.sortKeys ? sortKeys(structuredClone(v)) : structuredClone(v));
+  private sorted = (v: unknown) => (this.o.sortKeys ? sortKeys(cloneStored(v)) : cloneStored(v));
   async compareExchange(key: string, expected: unknown | undefined, replacement: unknown | undefined): Promise<boolean> {
     if (JSON.stringify(this.data.get(key)) !== JSON.stringify(this.o.sortKeys ? sortKeys(expected) : expected)) return false;
     if (replacement === undefined) this.data.delete(key);
@@ -2261,7 +2266,7 @@ export class MemoryKv implements KvStore {
   }
   async get<T>(key: string): Promise<T | undefined> {
     const v = this.data.get(key);
-    return v === undefined ? undefined : (structuredClone(v) as T);
+    return v === undefined ? undefined : (cloneStored(v) as T);
   }
   async set(key: string, value: unknown): Promise<void> {
     this.data.set(key, this.sorted(value));
