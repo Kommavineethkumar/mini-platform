@@ -39,7 +39,7 @@ fn write_bundle(key: &SigningKey, version: u64, expires: i64, min_host: &str, pk
         if !omit_package {
             std::fs::write(dir.path().join("packages").join(format!("{sha}.minipkg")), &bytes).unwrap();
         }
-        list.push(BundlePackage { app_id: id.to_string(), version: v.to_string(), min_host: "0.2.0".into(), sha256: sha, size: bytes.len() as u64 });
+        list.push(BundlePackage { app_id: id.to_string(), version: v.to_string(), min_host: min_host.into(), sha256: sha, size: bytes.len() as u64 });
     }
     let m = BundleManifest { bundle_version: version, expires, source: "acme export".into(), min_host: min_host.into(), packages: list };
     let raw = serde_json::to_vec(&m).unwrap();
@@ -137,4 +137,29 @@ fn a_signed_bundle_fills_a_private_catalog_and_every_failure_leaves_it_alone() {
     let newer = write_bundle(&key, 6, NOW + 30 * DAY, "0.2.0", &[("com.acme.notes", "1.0.0"), ("com.acme.board", "2.0.0")], false, false);
     assert_eq!(go(&newer, &key, "0.4.0", NOW).outcome, Outcome::Valid);
     assert_eq!(catalog_ids(&p, &member), vec!["com.acme.board".to_string(), "com.acme.notes".to_string()]);
+}
+
+#[test]
+fn the_operator_command_imports_into_a_stopped_portal_and_the_catalog_is_there_on_restart() {
+    let data = tempfile::tempdir().unwrap();
+    let key = SigningKey::from_bytes(&[7; 32]);
+    {
+        let p = start_at(data.path(), false, vec![]);
+        p.register("admin@acme.test", "Admin", None);
+    }
+    let bundle = write_bundle(&key, 1, i64::MAX / 2, "0.0.1", &[("com.acme.notes", "1.0.0")], false, false);
+    let hexkey = hex::encode(key.verifying_key().as_bytes());
+    let r = mini_portal::catalog_bundle::import::import_bundle_dir(data.path(), bundle.dir.path(), &hexkey, "admin@acme.test");
+    // The clock here is the real one, so only a bundle that has not expired is importable; this one has not.
+    let r = r.unwrap();
+    assert_eq!(r.outcome, Outcome::Valid, "{}", r.reason);
+
+    let wrong = hex::encode(SigningKey::from_bytes(&[9; 32]).verifying_key().as_bytes());
+    let newer = write_bundle(&key, 2, i64::MAX / 2, "0.0.1", &[("com.acme.board", "1.0.0")], false, false);
+    let r = mini_portal::catalog_bundle::import::import_bundle_dir(data.path(), newer.dir.path(), &wrong, "admin@acme.test").unwrap();
+    assert_eq!(r.outcome, Outcome::BrokenSignature);
+
+    let p = start_at(data.path(), false, vec![]);
+    let (tok, _) = p.register("sam@acme.test", "Sam", None);
+    assert_eq!(catalog_ids(&p, &tok), vec!["com.acme.notes".to_string()]);
 }
