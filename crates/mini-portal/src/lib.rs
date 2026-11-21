@@ -27,6 +27,7 @@ mod collaboration_tests;
 pub mod appconfig;
 pub mod boardcfg;
 pub mod boardtpl;
+pub mod catalog_bundle;
 pub mod crypto;
 pub mod events;
 pub mod federation;
