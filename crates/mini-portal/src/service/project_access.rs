@@ -346,11 +346,10 @@ fn history(tx: &mut dyn Tx, s: &Scope, user_id: &str) -> MiniResult<Value> {
     }
     let created = tasks.iter().filter(|t| t.created_by == user_id).count();
     let assigned = tasks.iter().filter(|t| t.assignee.as_ref().is_some_and(|a| a.owner() == user_id)).count();
-    let audit_rows = tx
-        .audit(&AuditQuery { org_id: Some(s.org_id().into()), actor: Some(user_id.into()), action: None, target: None, since: None, limit: 10_000 })?
-        .len();
+    // No audit count: the audit trail is not indexed by project, and an org-wide count would show
+    // the manager activity outside this project. The text below still says audit entries stay.
     Ok(json!({
-        "tasksCreated": created, "comments": comments, "auditEntries": audit_rows, "tasksAssigned": assigned,
+        "tasksCreated": created, "comments": comments, "tasksAssigned": assigned,
         "text": "Tasks, comments, messages and audit entries they wrote stay as they are, under their name. Removing access never rewrites or deletes authorship.",
         "assignedText": if assigned > 0 { Some("Tasks assigned to them or their Agents stay assigned. If they lose task access, reassign those tasks: they and their Agents no longer see them.") } else { None },
     }))

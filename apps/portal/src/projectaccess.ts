@@ -84,7 +84,6 @@ export function historyLines(h: AccessPreview["history"]): string[] {
   const counts = [
     h.tasksCreated && plural(h.tasksCreated, "task created", "tasks created"),
     h.comments && plural(h.comments, "comment"),
-    h.auditEntries && plural(h.auditEntries, "audit entry", "audit entries"),
     h.tasksAssigned && plural(h.tasksAssigned, "task assigned to them", "tasks assigned to them"),
   ].filter(Boolean);
   return [...(counts.length ? [counts.join(" · ")] : []), h.text, ...(h.assignedText ? [h.assignedText] : [])];

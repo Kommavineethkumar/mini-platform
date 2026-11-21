@@ -223,7 +223,7 @@ export interface AccessPreview {
   agents: { address: string; name: string; lost: SurfaceRef[]; kept: SurfaceRef[] }[];
   workspace: null | { id: string; name: string; losesWorkspace: boolean; otherProjects: { id: string; name: string; lost: SurfaceRef[]; canOpenAfter: boolean }[] };
   leadsCleared: { kind: "project" | "workspace"; id: string; name: string }[];
-  history: { tasksCreated: number; comments: number; auditEntries: number; tasksAssigned: number; text: string; assignedText: string | null };
+  history: { tasksCreated: number; comments: number; tasksAssigned: number; text: string; assignedText: string | null };
   stillReachable: { kind: "snapshotLinks"; count: number; text: string }[];
   exported: { withdrawn: string; notWithdrawable: { key: string; text: string }[] };
   canApply: boolean; applyNote: string | null; fingerprint: string;

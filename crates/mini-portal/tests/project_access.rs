@@ -252,7 +252,8 @@ fn the_preview_predicts_what_apply_does_and_every_surface_closes_on_fresh_reques
     assert_eq!(surface_keys(&pv["agents"][0]["lost"]), ["agent.work", "agent.assign"]);
     let h = &pv["history"];
     assert_eq!((h["tasksCreated"].as_u64(), h["comments"].as_u64(), h["tasksAssigned"].as_u64()), (Some(2), Some(1), Some(2)));
-    assert_eq!(h["auditEntries"].as_u64(), Some(dana_audit as u64));
+    // no org-wide activity count: her audit entries include work outside this project (registering her Agent is one)
+    assert!(h.get("auditEntries").is_none(), "{h}");
     assert_eq!(pv["stillReachable"][0]["count"], 1, "the link snapshot is not closed by membership");
     assert!(pv["exported"]["notWithdrawable"].as_array().unwrap().len() >= 3);
     assert_eq!(pv["leadsCleared"], json!([]));
