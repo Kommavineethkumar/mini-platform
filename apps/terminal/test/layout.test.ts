@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  closePane, cycle, dividers, equalize, moveTab, neighbor, pane, panes, readTabs, reconcile, rects, remove, replace, setRatio, split, tabOf, type Tab,
+  closePane, cycle, dividers, equalize, goneSince, moveTab, neighbor, pane, panes, readTabs, reconcile, rects, remove, replace, setRatio, split, tabOf, type Tab,
 } from "../src/layout";
 
 describe("split panes", () => {
@@ -67,6 +67,12 @@ describe("tabs", () => {
     const next = reconcile(saved, ["a", "new"]);
     expect(next.map((x) => [x.key.length > 0, panes(x.layout)])).toEqual([[true, ["a"]], [true, ["new"]]]);
     expect(next[0]!.focus).toBe("a");
+  });
+  it("counts saved sessions the host no longer has (ended across a restart), once each", () => {
+    const saved = [t("1", "a", "gone"), t("2", "gone2"), t("3", "gone")];
+    expect(goneSince(saved, ["a", "new"])).toBe(2);
+    expect(goneSince(saved, ["a", "gone", "gone2"])).toBe(0);
+    expect(goneSince([], [])).toBe(0);
   });
   it("drops malformed stored tabs", () => {
     const ok = t("1", "a", "b");

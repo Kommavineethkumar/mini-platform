@@ -187,6 +187,107 @@ impl PopStates {
     }
 }
 
+/// The key pop-outs are saved under before the active workspace is known (and the key older builds of this file used).
+/// [`OpenPops::adopt_unkeyed`] hands such a set to the first real workspace.
+pub const POP_WORKSPACE: &str = "";
+
+/// The workspace a `context.changed` host event moved to (`{"context": {"workspace": ...}}`), if it says.
+pub fn changed_workspace(payload: &serde_json::Map<String, serde_json::Value>) -> Option<String> {
+    let ws = payload.get("context")?.get("workspace")?.as_str()?.trim();
+    (!ws.is_empty()).then(|| ws.to_string())
+}
+
+/// One pop-out that was open: what it showed and where it sat.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OpenPop {
+    pub app_id: String,
+    pub view_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub params: Option<serde_json::Value>,
+    #[serde(default)]
+    pub title: String,
+    pub geometry: WindowState,
+}
+
+/// The pop-outs that are open, per workspace (`<profile>/windows-open.json`). Written whenever one opens, closes
+/// or moves, and left alone while the app quits, so it holds exactly the windows still open at quit.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct OpenPops {
+    #[serde(default)]
+    pub version: u32,
+    #[serde(default)]
+    pub by_workspace: BTreeMap<String, Vec<OpenPop>>,
+}
+
+impl OpenPops {
+    const VERSION: u32 = 1;
+
+    pub fn path(profile: &Path) -> PathBuf {
+        profile.join("windows-open.json")
+    }
+
+    /// Anything unreadable (missing, garbage, a future shape) gives an empty set.
+    pub fn load(profile: &Path) -> OpenPops {
+        std::fs::read(Self::path(profile)).ok().and_then(|b| serde_json::from_slice::<OpenPops>(&b).ok()).unwrap_or_default()
+    }
+
+    /// Atomic like [`WindowState::save`]; failures are only logged.
+    pub fn save(&self, profile: &Path) {
+        let path = Self::path(profile);
+        let tmp = path.with_extension("json.tmp");
+        let result = serde_json::to_vec_pretty(self)
+            .map_err(std::io::Error::other)
+            .and_then(|body| std::fs::write(&tmp, body))
+            .and_then(|_| std::fs::rename(&tmp, &path));
+        if let Err(e) = result {
+            tracing::debug!("could not save the open pop-out windows: {e}");
+        }
+    }
+
+    pub fn get(&self, workspace: &str) -> &[OpenPop] {
+        self.by_workspace.get(workspace).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    /// Replace a workspace's open set (at most [`MAX_POP_WINDOWS`]; an empty set drops the key). False when nothing changed.
+    pub fn set(&mut self, workspace: &str, mut pops: Vec<OpenPop>) -> bool {
+        pops.truncate(MAX_POP_WINDOWS);
+        if self.get(workspace) == pops.as_slice() {
+            return false;
+        }
+        if pops.is_empty() {
+            self.by_workspace.remove(workspace);
+        } else {
+            self.by_workspace.insert(workspace.to_string(), pops);
+        }
+        self.version = Self::VERSION;
+        true
+    }
+
+    /// Give the set saved under no workspace ([`POP_WORKSPACE`]) to `workspace`, unless that workspace already has
+    /// its own set (then the unkeyed one is dropped). True when the file changed.
+    pub fn adopt_unkeyed(&mut self, workspace: &str) -> bool {
+        if workspace == POP_WORKSPACE {
+            return false;
+        }
+        let Some(unkeyed) = self.by_workspace.remove(POP_WORKSPACE) else { return false };
+        self.by_workspace.entry(workspace.to_string()).or_insert(unkeyed);
+        self.version = Self::VERSION;
+        true
+    }
+}
+
+/// Where each saved pop-out reopens: its own saved geometry, put back on a visible screen by [`place_pop`] (one
+/// that has no position cascades from `anchor`). Entries without an app or view are skipped, and no more than
+/// [`MAX_POP_WINDOWS`] come back.
+pub fn plan_restore(saved: &[OpenPop], anchor: Option<(f64, f64)>, monitors: &[MonitorRect]) -> Vec<(OpenPop, WindowState)> {
+    let mut out: Vec<(OpenPop, WindowState)> = Vec::new();
+    for pop in saved.iter().filter(|p| !p.app_id.trim().is_empty() && !p.view_id.trim().is_empty()).take(MAX_POP_WINDOWS) {
+        let placed = place_pop(Some(pop.geometry), anchor, out.len(), monitors);
+        out.push((pop.clone(), placed));
+    }
+    out
+}
+
 /// Where a new pop-out window goes: its remembered size and position when they still fit on a screen, else
 /// the default size cascaded from `anchor` (the main window's position) by the number of pop-outs `open`
 /// already. The result is always fully on one screen when it can be (a window larger than the screen is
@@ -281,6 +382,140 @@ mod tests {
     use super::*;
 
     const SCREEN: MonitorRect = (0.0, 0.0, 1920.0, 1080.0);
+
+    fn open_pop(app: &str, x: Option<f64>, y: Option<f64>) -> OpenPop {
+        OpenPop {
+            app_id: app.into(),
+            view_id: "main".into(),
+            params: Some(serde_json::json!({ "note": "n_1" })),
+            title: "Notes".into(),
+            geometry: WindowState { width: 700.0, height: 500.0, x, y, maximized: false },
+        }
+    }
+
+    #[test]
+    fn open_pops_round_trip_with_params_and_geometry() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(OpenPops::load(dir.path()), OpenPops::default());
+        let mut o = OpenPops::default();
+        let set = vec![open_pop("dev.mini.notes", Some(10.0), Some(20.0)), open_pop("dev.mini.browser", None, None)];
+        assert!(o.set(POP_WORKSPACE, set.clone()));
+        assert!(!o.set(POP_WORKSPACE, set.clone()), "an identical set is not a change");
+        o.save(dir.path());
+        let back = OpenPops::load(dir.path());
+        assert_eq!(back, o);
+        assert_eq!(back.version, 1);
+        assert_eq!(back.get(POP_WORKSPACE), set.as_slice());
+        assert!(back.get("other").is_empty());
+        assert!(!dir.path().join("windows-open.json.tmp").exists());
+        // closing the last one drops the workspace key
+        let mut o = back;
+        assert!(o.set(POP_WORKSPACE, vec![]));
+        assert!(o.by_workspace.is_empty());
+    }
+
+    #[test]
+    fn open_pops_cap_the_count() {
+        let mut o = OpenPops::default();
+        let many: Vec<OpenPop> = (0..MAX_POP_WINDOWS + 5).map(|i| open_pop(&format!("a{i}"), None, None)).collect();
+        o.set("ws", many);
+        assert_eq!(o.get("ws").len(), MAX_POP_WINDOWS);
+    }
+
+    #[test]
+    fn open_pops_keep_each_workspaces_set_apart() {
+        let mut o = OpenPops::default();
+        o.set("local:a", vec![open_pop("dev.mini.editor", None, None)]);
+        o.set("local:b", vec![open_pop("dev.mini.terminal", None, None), open_pop("dev.mini.browser", None, None)]);
+        // B's windows closing (on a switch away the set is frozen, but an explicit close empties it) leaves A's alone.
+        o.set("local:b", vec![]);
+        assert_eq!(o.get("local:a").len(), 1);
+        assert_eq!(o.get("local:a")[0].app_id, "dev.mini.editor");
+        assert!(o.get("local:b").is_empty());
+        assert!(!o.by_workspace.contains_key("local:b"), "an empty set drops the key");
+    }
+
+    #[test]
+    fn unkeyed_set_goes_to_the_first_real_workspace_once() {
+        let mut o = OpenPops::default();
+        o.set(POP_WORKSPACE, vec![open_pop("dev.mini.editor", None, None)]);
+        assert!(!o.adopt_unkeyed(POP_WORKSPACE), "the unkeyed set is not adopted by itself");
+        assert!(o.adopt_unkeyed("local:a"));
+        assert_eq!(o.get("local:a").len(), 1);
+        assert!(o.get(POP_WORKSPACE).is_empty());
+        assert!(!o.adopt_unkeyed("local:b"), "nothing left to adopt");
+        assert!(o.get("local:b").is_empty());
+
+        // A workspace with its own set keeps it; the stale unkeyed one is dropped.
+        o.set(POP_WORKSPACE, vec![open_pop("dev.mini.terminal", None, None)]);
+        assert!(o.adopt_unkeyed("local:a"));
+        assert_eq!(o.get("local:a")[0].app_id, "dev.mini.editor");
+        assert!(o.get(POP_WORKSPACE).is_empty());
+    }
+
+    #[test]
+    fn context_changed_payload_names_the_workspace() {
+        let map = |v: serde_json::Value| v.as_object().cloned().unwrap();
+        assert_eq!(changed_workspace(&map(serde_json::json!({"context": {"workspace": "local:ws_1", "org": null}}))).as_deref(), Some("local:ws_1"));
+        assert_eq!(changed_workspace(&map(serde_json::json!({"context": {"workspace": "  "}}))), None);
+        assert_eq!(changed_workspace(&map(serde_json::json!({"context": {"workspace": 5}}))), None);
+        assert_eq!(changed_workspace(&map(serde_json::json!({"workspace": "local:x"}))), None);
+    }
+
+    #[test]
+    fn open_pops_tolerate_old_and_garbage_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = OpenPops::path(dir.path());
+        for body in [&b""[..], b"[1,2", b"null", b"[]", b"{\"by_workspace\":5}", b"{\"by_workspace\":{\"\":[{\"app_id\":1}]}}", b"\xff\xfe"] {
+            std::fs::write(&path, body).unwrap();
+            assert_eq!(OpenPops::load(dir.path()), OpenPops::default(), "{body:?}");
+        }
+        // an old file without a version, with unknown fields and optional entry fields missing
+        std::fs::write(&path, br#"{"by_workspace":{"":[{"app_id":"a","view_id":"v","geometry":{"width":640,"height":480},"future":1}]},"extra":true}"#).unwrap();
+        let o = OpenPops::load(dir.path());
+        let p = &o.get("")[0];
+        assert_eq!((p.app_id.as_str(), p.view_id.as_str(), p.params.as_ref(), p.title.as_str()), ("a", "v", None, ""));
+        assert_eq!((p.geometry.width, p.geometry.x, p.geometry.maximized), (640.0, None, false));
+        assert_eq!(o.version, 0);
+    }
+
+    #[test]
+    fn restore_keeps_each_windows_own_geometry() {
+        let saved = vec![open_pop("a", Some(100.0), Some(120.0)), open_pop("b", Some(900.0), Some(300.0))];
+        let plan = plan_restore(&saved, None, &[SCREEN]);
+        assert_eq!(plan.len(), 2);
+        assert_eq!((plan[0].1.x, plan[0].1.y, plan[0].1.width), (Some(100.0), Some(120.0), 700.0));
+        assert_eq!((plan[1].1.x, plan[1].1.y), (Some(900.0), Some(300.0)));
+        assert_eq!(plan[1].0.params, saved[1].params);
+    }
+
+    #[test]
+    fn restore_clamps_an_unplugged_monitor_onto_a_visible_one() {
+        // saved on a second screen to the right that is gone now
+        let saved = vec![open_pop("a", Some(2500.0), Some(200.0)), open_pop("b", Some(-1500.0), Some(-400.0)), open_pop("c", Some(1800.0), Some(1000.0))];
+        for (_, g) in plan_restore(&saved, None, &[SCREEN]) {
+            let (x, y) = (g.x.unwrap(), g.y.unwrap());
+            assert!(x >= 0.0 && x + g.width <= 1920.0, "x {x} w {}", g.width);
+            assert!(y >= 0.0 && y + g.height <= 1080.0, "y {y} h {}", g.height);
+        }
+        // the second screen is still there: the window stays on it
+        let two = [SCREEN, (1920.0, 0.0, 1920.0, 1080.0)];
+        let plan = plan_restore(&saved[..1], None, &two);
+        assert_eq!(plan[0].1.x, Some(2500.0));
+    }
+
+    #[test]
+    fn restore_skips_invalid_entries_and_caps() {
+        let mut bad = open_pop("", None, None);
+        bad.app_id = "  ".into();
+        let mut saved = vec![bad, open_pop("ok", None, None)];
+        saved.extend((0..MAX_POP_WINDOWS + 3).map(|i| open_pop(&format!("a{i}"), None, None)));
+        let plan = plan_restore(&saved, Some((50.0, 50.0)), &[SCREEN]);
+        assert_eq!(plan.len(), MAX_POP_WINDOWS);
+        assert_eq!(plan[0].0.app_id, "ok");
+        // windows with no position cascade instead of stacking exactly
+        assert_ne!(plan[0].1.x, plan[1].1.x);
+    }
 
     #[test]
     fn round_trips_through_the_profile_dir() {

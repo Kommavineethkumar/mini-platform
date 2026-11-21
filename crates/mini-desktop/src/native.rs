@@ -20,7 +20,7 @@ use crate::events::{Emitter, EventSink};
 use crate::ipc::{GrowEdge, StageOp, WindowRequest};
 use crate::magnet;
 use crate::registry::{WindowInfo, MAIN_WINDOW};
-use crate::window_state::{full_stage_width, grown_width, place_pop, pop_key, strip_width, MonitorRect, PopStates, WindowState, MAX_POP_WINDOWS, MIN_HEIGHT, MIN_WIDTH, POP_MIN_HEIGHT, POP_MIN_WIDTH, STRIP_MIN_WIDTH};
+use crate::window_state::{full_stage_width, grown_width, place_pop, plan_restore, pop_key, strip_width, MonitorRect, OpenPop, OpenPops, PopStates, POP_WORKSPACE, WindowState, MAX_POP_WINDOWS, MIN_HEIGHT, MIN_WIDTH, POP_MIN_HEIGHT, POP_MIN_WIDTH, STRIP_MIN_WIDTH};
 use crate::geometry::{self, Viewport};
 use crate::occlusion::{Effect, Occlusion, Shot};
 use crate::ops::{allow_child_navigation, allow_shell_navigation, host_of, scheme_of, Bounds, Store};
@@ -588,6 +588,13 @@ pub struct Native {
     profile: PathBuf,
     pop_states: PopStates,
     pop_states_dirty: bool,
+    /// The pop-outs that are open, saved for the next launch (`windows-open.json`).
+    open_pops: OpenPops,
+    /// No saving of the open set: while the saved windows come back, and once the app is quitting (the windows that
+    /// close then are still "open" for the next launch).
+    open_pops_frozen: bool,
+    /// The workspace the open pop-outs belong to (their key in `open_pops`); [`POP_WORKSPACE`] until the host says.
+    pop_workspace: String,
     // What every new window's shell needs.
     host_url: String,
     token: String,
@@ -776,6 +783,9 @@ impl Native {
             profile: profile.to_path_buf(),
             pop_states: PopStates::load(profile),
             pop_states_dirty: false,
+            open_pops: OpenPops::load(profile),
+            open_pops_frozen: false,
+            pop_workspace: POP_WORKSPACE.to_string(),
             host_url,
             token,
             dev_tools,
@@ -1197,6 +1207,11 @@ impl Native {
     /// Open `req` in its own window, or bring the one that already shows it to the front. `from` is the window that asked:
     /// the new one is placed beside it (else beside the main window when that is on screen, else where the system likes).
     pub fn open_window(&mut self, target: &EventLoopWindowTarget<UserEvent>, req: &WindowRequest, from: &str) -> Result<Opened, String> {
+        self.open_window_placed(target, req, from, None)
+    }
+
+    /// [`Native::open_window`], with the geometry to use when it is a restored window (else the one remembered for the view).
+    fn open_window_placed(&mut self, target: &EventLoopWindowTarget<UserEvent>, req: &WindowRequest, from: &str, placed: Option<WindowState>) -> Result<Opened, String> {
         let plan = resolve_pop_open(
             self.windows.iter().filter_map(|(id, w)| match &w.kind {
                 WinKind::Pop(p) => Some((id.as_str(), p.app_id.as_str(), p.view_id.as_str(), p.params.as_ref(), p.views.as_slice())),
@@ -1246,7 +1261,10 @@ impl Native {
             let on_screen = |id: &str| self.windows.get(id).filter(|w| (id != MAIN_WINDOW || self.main_visible()) && !w.window.is_minimized());
             on_screen(from).or_else(|| on_screen(MAIN_WINDOW)).and_then(|w| w.window.outer_position().ok().map(|p| p.to_logical::<f64>(w.window.scale_factor()))).map(|p| (p.x, p.y))
         };
-        let geometry = place_pop(self.pop_states.get(&key), anchor, open, &monitors);
+        let geometry = match placed {
+            Some(state) => place_pop(Some(state), anchor, open, &monitors),
+            None => place_pop(self.pop_states.get(&key), anchor, open, &monitors),
+        };
 
         let mut wb = WindowBuilder::new()
             .with_title(req.title.clone())
@@ -1317,6 +1335,7 @@ impl Native {
         // A new window opens in front.
         self.focused(&id);
         tracing::debug!(window = %id, app = %req.app_id, view = %req.view_id, "pop-out window opened");
+        self.save_open_pops();
         Ok(Opened { window_id: id, reused: false, answer_later: false })
     }
 
@@ -1360,6 +1379,7 @@ impl Native {
             focus_ctx(next);
         }
         tracing::debug!(window = %id, "pop-out window closed");
+        self.save_open_pops();
         Some(closed)
     }
 
@@ -2163,10 +2183,85 @@ impl Native {
         for id in open {
             self.close_inspector(&id);
         }
+        // The pop-outs still open now are the ones to bring back; the set stays frozen while the app goes.
+        self.put_away_pops();
+    }
+
+    /// Close every pop-out without forgetting it: take each one's last geometry, save the set under the current
+    /// workspace, and keep that set as it is while they close (a quit, or a switch to another workspace). Leaves the
+    /// open set frozen.
+    fn put_away_pops(&mut self) {
+        for w in self.windows.values_mut() {
+            if let WinKind::Pop(p) = &mut w.kind {
+                p.state = remembered(capture_state(&w.window, p.state), w.full_width);
+            }
+        }
+        self.save_open_pops();
+        self.open_pops_frozen = true;
         let pops: Vec<String> = self.windows.iter().filter(|(_, w)| matches!(w.kind, WinKind::Pop(_))).map(|(id, _)| id.clone()).collect();
         for id in pops {
             self.close_pop(&id);
         }
+    }
+
+    /// The host's active workspace is `workspace` (at launch, and on every `context.changed`). The first time, a set
+    /// saved before the workspace was known becomes this workspace's. On a real switch the old workspace's pop-outs
+    /// are put away (still saved under it) and the new one's come back. The same workspace again changes nothing, and
+    /// so does anything once the app is quitting.
+    pub fn set_pop_workspace(&mut self, target: &EventLoopWindowTarget<UserEvent>, workspace: &str) {
+        let workspace = workspace.trim();
+        if workspace.is_empty() || workspace == self.pop_workspace || self.open_pops_frozen {
+            return;
+        }
+        if self.pop_workspace == POP_WORKSPACE {
+            // Windows already open (none at launch; the unkeyed set if the workspace could not be read then) are
+            // simply the new workspace's from now on.
+            if self.open_pops.adopt_unkeyed(workspace) {
+                self.open_pops.save(&self.profile);
+            }
+            self.pop_workspace = workspace.to_string();
+            return;
+        }
+        self.put_away_pops();
+        self.open_pops_frozen = false;
+        self.pop_workspace = workspace.to_string();
+        self.restore_pops(target);
+    }
+
+    /// Save the pop-outs that are open now (in the order they opened) unless the file already says so.
+    fn save_open_pops(&mut self) {
+        if self.open_pops_frozen {
+            return;
+        }
+        let mut open: Vec<(&String, &Pop)> = self.windows.iter().filter_map(|(id, w)| if let WinKind::Pop(p) = &w.kind { Some((id, p)) } else { None }).collect();
+        open.sort_by(|a, b| (a.0.len(), a.0).cmp(&(b.0.len(), b.0)));
+        let set: Vec<OpenPop> = open
+            .into_iter()
+            .map(|(_, p)| OpenPop { app_id: p.app_id.clone(), view_id: p.view_id.clone(), params: p.params.clone(), title: p.title.clone(), geometry: p.state })
+            .collect();
+        if self.open_pops.set(&self.pop_workspace, set) {
+            self.open_pops.save(&self.profile);
+        }
+    }
+
+    /// Bring back the pop-outs that were open at the last quit, each at its own saved place (put back on a screen
+    /// that exists) with its view and params, for the current workspace. At launch, and after a workspace switch.
+    pub fn restore_pops(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
+        let saved = self.open_pops.get(&self.pop_workspace).to_vec();
+        if saved.is_empty() {
+            return;
+        }
+        self.open_pops_frozen = true;
+        let monitors = monitor_rects(target);
+        for (n, (pop, geometry)) in plan_restore(&saved, None, &monitors).into_iter().enumerate() {
+            let req = WindowRequest { app_id: pop.app_id, view_id: pop.view_id, params: pop.params, title: pop.title, nonce: format!("restore_{n}"), new_instance: true, instance: None };
+            if let Err(e) = self.open_window_placed(target, &req, MAIN_WINDOW, Some(geometry)) {
+                tracing::debug!(app = %req.app_id, view = %req.view_id, "pop-out not restored: {e}");
+            }
+        }
+        self.open_pops_frozen = false;
+        self.save_open_pops();
+        self.push_windows(None);
     }
 
     /// Notice URL changes that produce no page-load event (single-page apps, `pushState`), update clipboard history,
@@ -2182,6 +2277,7 @@ impl Native {
         for (id, url) in changed {
             self.note_url(&id, &url);
         }
+        let mut open_changed = false;
         for w in self.windows.values_mut() {
             if let WinKind::Pop(p) = &mut w.kind {
                 if p.dirty {
@@ -2189,8 +2285,12 @@ impl Native {
                     p.state = remembered(capture_state(&w.window, p.state), w.full_width);
                     self.pop_states.set(&p.key, p.state);
                     self.pop_states_dirty = true;
+                    open_changed = true;
                 }
             }
+        }
+        if open_changed {
+            self.save_open_pops();
         }
         if self.pop_states_dirty {
             self.pop_states_dirty = false;
