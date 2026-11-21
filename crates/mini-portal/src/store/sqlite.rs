@@ -573,6 +573,7 @@ CREATE INDEX IF NOT EXISTS access_notices_user ON access_notices(user_id, at DES
     Migration { name: "access_notices_orphans", hooks: &[], sql: r#"
 DELETE FROM access_notices WHERE (scope_kind = 'project' AND scope_id NOT IN (SELECT id FROM projects))
   OR (scope_kind = 'workspace' AND scope_id NOT IN (SELECT id FROM workspaces));
+"# },
     // Each model-gateway decision (allowed, declined, waiting, failed) with its reason and cost, never the prompt, the reply
     // or a key: what a teammate sees about their own runs and an admin about the org's (`service::gateway_log`).
     Migration { name: "gateway_requests", hooks: &[], sql: r#"
