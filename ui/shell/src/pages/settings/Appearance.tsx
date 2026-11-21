@@ -3,6 +3,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { Button, ErrorNote, getTextSize, onMotion, onTextSize, reducedMotion, Segmented, Select, setMotion, setTextSize, TEXT_SIZES, type TextSize } from "@mini/kit";
 import { apps as installedApps, motionPref, setTheme, themePref, type ThemePref } from "../../state";
+import { reduceTransparency } from "../../state/glass";
 import { chooseIsland } from "../../state/islandChoice";
 import { presenter } from "../../state/islandWire";
 import { sidebarCollapsed, sidebarHidden, sidebarHoverReveal, sidebarTint, setSidebarTint, sidebarTransparency, setSidebarTransparency } from "../../state/store";
@@ -10,6 +11,7 @@ import { detachedSidebarScope, setDetachedSidebarScope, setSidebarLayout, sideba
 import { LAYOUTS, type SidebarLayout } from "../../state/sidebarModel";
 import type { PageProps } from "../common/shell";
 import { useCoreSettings } from "./core";
+import { LiquidGlassGroup, LookSetting } from "./LiquidGlass";
 import { Loading } from "../common/ui";
 import { Setting, SettingGroup, SectionHead } from "./SettingsUi";
 
@@ -27,14 +29,7 @@ export function Appearance(props: PageProps) {
   }, []);
   const pref = motionPref.value;
   const motion: "full" | "reduced" = pref === "system" ? (osReduced ? "reduced" : "full") : pref;
-  const [reduceTransparency, setReduceTransparency] = useState(() => !!window.matchMedia?.("(prefers-reduced-transparency: reduce)").matches);
-  useEffect(() => {
-    const media = window.matchMedia?.("(prefers-reduced-transparency: reduce)");
-    const change = (e: MediaQueryListEvent) => setReduceTransparency(e.matches);
-    media?.addEventListener?.("change", change);
-    return () => media?.removeEventListener?.("change", change);
-  }, []);
-  const transparency = sidebarTransparency.value ?? (reduceTransparency ? 0 : 100);
+  const transparency = sidebarTransparency.value ?? (reduceTransparency.value ? 0 : 100);
   // Text size (NU8): kept on this device; live, so another window's choice shows here too.
   const [textSize, setTextSizeShown] = useState<TextSize>(() => getTextSize());
   useEffect(() => { const off = onTextSize(setTextSizeShown); return () => { off(); }; }, []);
@@ -47,6 +42,7 @@ export function Appearance(props: PageProps) {
     <>
       <SectionHead title="Appearance" sub="How Mini looks" />
       <SettingGroup title="Look">
+        <LookSetting />
         <Setting id="theme" title="Theme" sub="Light, dark, or follow your Mac."
           control={<Segmented<ThemePref> label="Theme" value={themePref.value} onChange={setTheme} items={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "system", label: "System" }]} />} />
         <Setting id="motion" title="Motion" sub="Reduced keeps fades, drops movement." help="Reduced keeps fades and drops movement, pulses and shimmer. Mini starts from your system's Reduce motion setting."
@@ -54,6 +50,7 @@ export function Appearance(props: PageProps) {
         <Setting id="text-size" title="Text size" sub="Scales Mini's text on this device." help="Small is 90 %, Large 115 % and Larger 130 % of Mini's text; rows and buttons grow with it. It is kept on this device."
           control={<Segmented<TextSize> label="Text size" value={textSize} onChange={setTextSize} items={TEXT_SIZES.map((s) => ({ value: s.id, label: s.label }))} />} />
       </SettingGroup>
+      <LiquidGlassGroup />
       <SettingGroup title="Sidebar">
         <Setting id="sidebar-layout" title="Sidebar layout" sub="Browser, Day or Stacks." help="Browser lists favourites, tabs and your apps' sections; Day puts today on a timeline; Stacks keeps one pile on screen. Each window remembers its own."
           control={<Segmented<SidebarLayout> label="Sidebar layout" value={sidebarLayout.value} onChange={(v) => setSidebarLayout(v, "default")} items={LAYOUTS.map((l) => ({ value: l.id, label: l.label }))} />} />

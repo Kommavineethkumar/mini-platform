@@ -1,0 +1,125 @@
+// @vitest-environment happy-dom
+// Appearance › Look and the Liquid Glass group: Classic by default, Liquid Glass only where the host can draw it, the group shown only
+// under Liquid Glass, and every control saving its appearance.* key.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { api } from "../../api/client";
+import { glassSnapshot, glassStyle, reduceTransparency, REFLECTION_PRESETS, setGlassStyle, setGlassSupported, setLook, syncGlassPrefs } from "../../state/glass";
+import { LiquidGlassGroup, LookSetting } from "./LiquidGlass";
+
+vi.mock("../../api/client", async (orig) => {
+  const m = await orig<typeof import("../../api/client")>();
+  return { ...m, api: { ...m.api, saveCoreSettings: vi.fn(async () => ({})), coreSettings: vi.fn(async () => ({})) } };
+});
+
+let root: HTMLDivElement;
+let server: Record<string, unknown> = {};
+beforeEach(() => {
+  root = document.createElement("div"); document.body.appendChild(root);
+  server = {};
+  vi.mocked(api.saveCoreSettings).mockClear();
+  vi.mocked(api.saveCoreSettings).mockImplementation(async (patch) => { Object.assign(server, patch); return server; });
+  vi.mocked(api.coreSettings).mockImplementation(async () => ({ ...server }));
+});
+afterEach(async () => {
+  act(() => render(null, root)); root.remove();
+  await flush();
+  syncGlassPrefs({}, glassSnapshot());
+  setGlassSupported(false);
+  reduceTransparency.value = false;
+});
+
+const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+const page = () => act(() => render(h("div", null, h(LookSetting, null), h(LiquidGlassGroup, null)), root));
+const tabs = (label: string) => [...root.querySelectorAll<HTMLButtonElement>(`[role="tablist"][aria-label="${label}"] [role="tab"]`)];
+const selected = (label: string) => tabs(label).find((b) => b.getAttribute("aria-selected") === "true")?.textContent;
+const pick = (label: string, option: string) => act(() => tabs(label).find((b) => b.textContent === option)!.click());
+const row = (id: string) => root.querySelector(`[data-setting="${id}"]`);
+const lookSub = () => row("look")?.textContent ?? "";
+const slide = (label: string, value: number) => act(() => {
+  const input = root.querySelector<HTMLInputElement>(`input[type="range"][aria-label="${label}"]`)!;
+  input.value = String(value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+});
+const saved = () => Object.assign({}, ...vi.mocked(api.saveCoreSettings).mock.calls.map(([patch]) => patch)) as Record<string, unknown>;
+
+describe("Look", () => {
+  it("is Classic and cannot pick Liquid Glass where the host cannot draw it", async () => {
+    setLook("liquid"); // chosen on another Mac that can
+    await flush();
+    vi.mocked(api.saveCoreSettings).mockClear();
+    page();
+    expect(selected("Look")).toBe("Classic");
+    expect(tabs("Look").every((b) => b.closest("fieldset")?.disabled)).toBe(true);
+    expect(lookSub()).toContain("needs macOS 26 or later");
+    expect(root.textContent).not.toContain("Wallpaper");
+    expect(api.saveCoreSettings).not.toHaveBeenCalled();
+  });
+
+  it("shows the Liquid Glass group once picked and hides it again under Classic, keeping its values", async () => {
+    setGlassSupported(true);
+    page();
+    expect(selected("Look")).toBe("Classic");
+    expect(row("glass-style")).toBeNull();
+    pick("Look", "Liquid Glass");
+    expect(row("glass-style")).not.toBeNull();
+    pick("Glass", "Clear");
+    pick("Look", "Classic");
+    await flush();
+    expect(row("glass-style")).toBeNull();
+    expect(glassStyle.value).toBe("clear");
+    expect(saved()).toMatchObject({ "appearance.look": "classic", "appearance.glass.style": "clear" });
+  });
+
+  it("says Classic is shown while macOS reduces transparency", () => {
+    setGlassSupported(true);
+    setLook("liquid");
+    reduceTransparency.value = true;
+    page();
+    expect(selected("Look")).toBe("Liquid Glass");
+    expect(lookSub()).toContain("Classic while Reduce transparency is on");
+  });
+});
+
+describe("Liquid Glass group", () => {
+  beforeEach(() => { setGlassSupported(true); setLook("liquid"); setGlassStyle("regular"); });
+
+  it("starts on the Reference reflections, offers Custom once a slider moves, and goes back with a preset", async () => {
+    page();
+    expect(tabs("Reflections").map((b) => b.textContent)).toEqual(["Off", "Subtle", "Reference"]);
+    expect(selected("Reflections")).toBe("Reference");
+    slide("Rim", 12);
+    expect(selected("Reflections")).toBe("Custom");
+    pick("Reflections", "Subtle");
+    await flush();
+    expect(selected("Reflections")).toBe("Subtle");
+    expect(tabs("Reflections").map((b) => b.textContent)).not.toContain("Custom");
+    const s = REFLECTION_PRESETS.subtle;
+    expect(saved()).toMatchObject({ "appearance.glass.reflection.rim": s.rim, "appearance.glass.reflection.sheen": s.sheen, "appearance.glass.reflection.bloom": s.bloom, "appearance.glass.reflection.follow": s.follow });
+  });
+
+  it("shows tint strength only for a tint", async () => {
+    page();
+    expect(row("glass-tint-strength")).toBeNull();
+    const select = root.querySelector<HTMLSelectElement>(`[data-setting="glass-tint"] select`)!;
+    act(() => { select.value = "accent"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    slide("Tint strength", 80);
+    await flush();
+    expect(root.querySelector(`[data-setting="glass-tint-strength"]`)?.textContent).toContain("80%");
+    expect(saved()).toMatchObject({ "appearance.glass.tint": "accent", "appearance.glass.tintStrength": 80 });
+  });
+
+  it("saves a wallpaper path on Enter and clears it back to the desktop", async () => {
+    page();
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="Wallpaper path"]')!;
+    act(() => { input.value = "/pics/dunes.jpg"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    await flush();
+    expect(saved()["appearance.glass.wallpaper"]).toBe("/pics/dunes.jpg");
+    act(() => [...root.querySelectorAll<HTMLButtonElement>(`[data-setting="glass-wallpaper"] button`)].find((b) => b.textContent === "Clear")!.click());
+    await flush();
+    expect(input.value).toBe("");
+    expect(saved()["appearance.glass.wallpaper"]).toBeNull();
+  });
+});

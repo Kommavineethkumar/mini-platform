@@ -39,7 +39,8 @@ const KEYS = {
   motion: "appearance.glass.motion",
 } as const;
 const reflectionKey = (k: keyof GlassReflection) => `appearance.glass.reflection.${k}`;
-const REFLECTION_MAX = { rim: 100, sheen: 100, bloom: 100, angle: 360 } as const;
+/** The top of each reflection slider (the bottom is 0). Angle is in degrees. */
+export const REFLECTION_MAX = { rim: 100, sheen: 100, bloom: 100, angle: 360 } as const;
 
 const oneOf = <T extends string>(v: unknown, options: readonly T[], fallback: T): T => ((options as readonly unknown[]).includes(v) ? (v as T) : fallback);
 const inRange = (v: unknown, max: number, fallback: number) => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= max ? v : fallback);
