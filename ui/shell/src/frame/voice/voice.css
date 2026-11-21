@@ -11,6 +11,12 @@
 .vi-session > iframe { width: 1px; height: 1px; border: 0; }
 .vi-host > iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: transparent; color-scheme: normal; }
 .vi-host > .frame-note { pointer-events: none; background: transparent; }
+/* Voice owns the whole band (TopBand.tsx marks it): the shell's bar underneath fades out and is gone, so its controls do not
+   ghost through the Voice glass. An animation, not a transition: the band's own transition list (styles.css) stays as it is. */
+.topband[data-voice="up"] { visibility: hidden; animation: tb-voice-out var(--dur-base) var(--ease); }
+@keyframes tb-voice-out { from { visibility: visible; opacity: 1; } to { visibility: visible; opacity: 0; } }
+:root[data-motion="reduced"] .topband[data-voice="up"] { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .topband[data-voice="up"] { animation: none; } }
 /* The shell draws the microphone indicator itself: the app cannot hide or move it. Its look is shared with the built-in island's chip
    (styles.css `.mic-live, .vi-mic`); this only places it: vertically centred in the band, and just left of the band's right-hand
    controls, whose width the top band measures (`--tb-right-w`, TopBand.tsx). Same slot in the bar and on the stage. */
