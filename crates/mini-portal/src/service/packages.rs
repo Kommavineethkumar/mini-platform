@@ -357,6 +357,8 @@ pub fn catalog_items(
         scopes.push((ScopeKind::Project, Some(p.to_string())));
     }
     let listings = tx.approved_listings_in(&scopes)?;
+    // a version an org is staging reaches only the workspaces its rollout offers it to (service::rollouts)
+    let gate = super::rollouts::gate(tx, org, ws)?;
     // latest version per package; for that version prefer a `required` listing, then the narrowest scope
     let rank = |k: ScopeKind| match k {
         ScopeKind::Project => 0,
@@ -369,6 +371,9 @@ pub fn catalog_items(
     for l in listings {
         // versions the portal operator blocked everywhere are not offered at all
         if tx.version(&l.package_id, &l.version)?.map(|v| v.blocked_at.is_some()).unwrap_or(true) {
+            continue;
+        }
+        if gate.held.contains(&(l.package_id.clone(), l.version.clone())) {
             continue;
         }
         let replace = match best.get(&l.package_id) {
@@ -409,6 +414,7 @@ pub fn catalog_items(
             "scope": {"kind": l.scope_kind, "id": l.scope_id}, "scopeKind": l.scope_kind, "scopeId": l.scope_id,
             "availability": l.availability, "sha256": v.sha256, "size": v.size, "manifest": v.manifest,
             "publishedAt": l.decided_at.unwrap_or(l.requested_at),
+            "rollout": gate.notes.get(&p.id),
         }));
     }
     Ok(out)
@@ -438,7 +444,16 @@ pub fn authorize_download(tx: &mut dyn Tx, user: &User, package_id: &str, versio
         if ok {
             break;
         }
-        ok = listing_visible(tx, user, l)? || can_review(tx, user, l)?;
+        if can_review(tx, user, l)? {
+            ok = true;
+            break;
+        }
+        // an org that is staging this version hands it only to the workspaces its rollout offers it to
+        let held = match &l.org_id {
+            Some(org) if l.scope_kind != ScopeKind::Public => super::rollouts::held_from_user(tx, user, org, package_id, version)?,
+            _ => false,
+        };
+        ok = !held && listing_visible(tx, user, l)?;
     }
     if !ok {
         return Err(nf());

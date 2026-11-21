@@ -1186,3 +1186,108 @@ fn a_removed_member_cannot_replay_their_invite() {
     let (st, v) = p.post("/invites/accept", &ray, json!({"token": token}));
     assert!(st == 400 || st == 401, "removed member must not get back in: {st} {v}");
 }
+
+/// The catalog entry (version and rollout note) a caller sees for one package, if any.
+fn catalog_entry(p: &TestPortal, token: &str, query: &str, id: &str) -> Option<Value> {
+    let v = p.ok(p.get(&format!("/catalog{query}"), token));
+    v["items"].as_array().unwrap().iter().find(|i| i["packageId"] == id).cloned()
+}
+
+#[test]
+fn staged_rollout_offers_a_new_version_to_pilots_first_and_can_pause_stop_and_roll_back() {
+    let p = start();
+    let w = world(&p);
+    let (dev, _) = p.join(&w.op, &w.org, "vinny@acme.test", "developer", &[&w.eng]);
+    // org-wide listings and rollouts are decided by whoever may approve for the org (here its admin)
+    let sara = w.op.clone();
+    let (raj, _) = p.join(&w.op, &w.org, "raj@acme.test", "member", &[&w.eng]);
+    let (lena, _) = p.join(&w.op, &w.org, "lena@acme.test", "member", &[&w.support]);
+    let org_scope = [("scopeKind", "org"), ("scopeId", w.org.as_str())];
+    let id = "dev.vinny.notes";
+    let publish = |v: &str| {
+        let r = p.ok(p.upload(&dev, &package(id, v, &[]), &org_scope));
+        r["listing"]["id"].as_str().unwrap().to_string()
+    };
+    let approve = |l: &str| p.ok(p.post(&format!("/listings/{l}/decide"), &sara, json!({"decision": "approve"})));
+    approve(&publish("1.0.0"));
+    let eng_q = format!("?workspace={}", w.eng);
+    let sup_q = format!("?workspace={}", w.support);
+    let org_q = format!("?org={}", w.org);
+    let version = |t: &str, q: &str| catalog_entry(&p, t, q, id).map(|e| e["version"].as_str().unwrap().to_string());
+    assert_eq!(version(&lena, &sup_q).as_deref(), Some("1.0.0"));
+
+    // 2.0.0 is staged while its listing is still pending, so approval never opens it to everyone at once
+    let l2 = publish("2.0.0");
+    let rollouts = format!("/orgs/{}/rollouts", w.org);
+    let body = json!({"subject": {"kind": "app", "id": id}, "fromVersion": "1.0.0", "toVersion": "2.0.0", "pilotWorkspaces": [w.eng]});
+    assert_eq!(p.post(&rollouts, &dev, body.clone()).0, 403, "only approvers stage rollouts");
+    let kit = json!({"subject": {"kind": "kit", "id": "acme.team"}, "toVersion": "1.0.0", "pilotWorkspaces": [w.eng]});
+    assert_eq!(p.post(&rollouts, &sara, kit).0, 400, "kits are a subject kind, but none exist to stage yet");
+    let r = p.ok(p.post(&rollouts, &sara, body.clone()))["rollout"].clone();
+    let rid = r["id"].as_str().unwrap().to_string();
+    assert_eq!(r["stage"], "pilot");
+    assert_eq!(p.post(&rollouts, &sara, body).0, 409, "one open rollout per app");
+    approve(&l2);
+
+    // pilot workspace gets 2.0.0; everyone else keeps 1.0.0 and cannot fetch 2.0.0
+    let e = catalog_entry(&p, &raj, &eng_q, id).unwrap();
+    assert_eq!(e["version"], "2.0.0");
+    assert_eq!(e["rollout"]["pilot"], true);
+    assert_eq!(version(&lena, &sup_q).as_deref(), Some("1.0.0"));
+    assert_eq!(version(&lena, &org_q).as_deref(), Some("1.0.0"), "org-wide context is outside the pilot");
+    assert_eq!(p.download_status(&raj, id, "2.0.0"), 200);
+    assert_eq!(p.download_status(&lena, id, "2.0.0"), 404);
+    assert_eq!(p.download_status(&lena, id, "1.0.0"), 200);
+
+    // promotion waits for every pilot workspace to report a passing check
+    let at = |a: &str| format!("/rollouts/{rid}/{a}");
+    assert_eq!(p.post(&at("promote"), &sara, json!({})).0, 409);
+    assert!(matches!(p.post(&at("checks"), &lena, json!({"workspaceId": w.eng, "ok": true})).0, 403 | 404));
+    assert_eq!(p.post(&at("checks"), &raj, json!({"workspaceId": w.support, "ok": true})).0, 400);
+    p.ok(p.post(&at("checks"), &raj, json!({"workspaceId": w.eng, "ok": false, "note": "sync broke"})));
+    let refused = p.post(&at("promote"), &sara, json!({}));
+    assert_eq!(refused.0, 409);
+    assert_eq!(version(&lena, &sup_q).as_deref(), Some("1.0.0"), "a blocked pilot changes nothing for others");
+    p.ok(p.post(&at("checks"), &raj, json!({"workspaceId": w.eng, "ok": true})));
+    assert_eq!(p.post(&at("promote"), &raj, json!({})).0, 403, "members report checks, approvers promote");
+    let r = p.ok(p.post(&at("promote"), &sara, json!({"note": "pilot green"})))["rollout"].clone();
+    assert_eq!(r["stage"], "broad");
+    assert_eq!(version(&lena, &sup_q).as_deref(), Some("2.0.0"));
+    assert_eq!(p.download_status(&lena, id, "2.0.0"), 200);
+    assert_eq!(p.post(&at("rollback"), &sara, json!({})).0, 200, "broad can still be rolled back");
+    assert_eq!(version(&lena, &sup_q).as_deref(), Some("1.0.0"));
+
+    // 3.0.0: pause holds it back from the pilot too, rollback tells pilot hosts to go back, stop is final
+    approve(&publish("3.0.0"));
+    // approved before any rollout exists: everyone sees it (the caller chose not to stage it)
+    assert_eq!(version(&lena, &sup_q).as_deref(), Some("3.0.0"));
+    let body = json!({"subject": {"kind": "app", "id": id}, "fromVersion": "1.0.0", "toVersion": "3.0.0", "pilotWorkspaces": [w.eng]});
+    let rid = p.ok(p.post(&rollouts, &sara, body))["rollout"]["id"].as_str().unwrap().to_string();
+    let at = |a: &str| format!("/rollouts/{rid}/{a}");
+    assert_eq!(version(&raj, &eng_q).as_deref(), Some("3.0.0"));
+    assert_eq!(version(&lena, &sup_q).as_deref(), Some("2.0.0"), "the newest version not held back");
+    p.ok(p.post(&at("pause"), &sara, json!({})));
+    assert_eq!(version(&raj, &eng_q).as_deref(), Some("2.0.0"));
+    assert_eq!(p.download_status(&raj, id, "3.0.0"), 404);
+    assert_eq!(p.post(&at("promote"), &sara, json!({})).0, 409, "a paused rollout resumes before promoting");
+    p.ok(p.post(&at("resume"), &sara, json!({})));
+    assert_eq!(version(&raj, &eng_q).as_deref(), Some("3.0.0"));
+    let r = p.ok(p.post(&at("rollback"), &sara, json!({"note": "data loss on sync"})))["rollout"].clone();
+    assert_eq!(r["stage"], "rolledBack");
+    let e = catalog_entry(&p, &raj, &eng_q, id).unwrap();
+    assert_eq!(e["rollout"]["rollBack"], true);
+    assert_eq!(e["rollout"]["fromVersion"], "1.0.0");
+    assert_eq!(p.post(&at("stop"), &sara, json!({})).0, 409, "rolled back is final");
+    let hist = p.ok(p.get(&format!("/rollouts/{rid}"), &raj))["rollout"]["history"].as_array().unwrap().len();
+    assert_eq!(hist, 4, "created, paused, resumed, rolled back");
+    // other orgs never see Acme's rollouts
+    let (other, _) = p.register("olga@other.test", "Olga", None);
+    assert!(matches!(p.get(&format!("/rollouts/{rid}"), &other).0, 403 | 404));
+    assert!(matches!(p.get(&rollouts, &other).0, 403 | 404));
+    // a stopped rollout leaves the version unoffered and frees the app for the next one
+    let body = json!({"subject": {"kind": "app", "id": id}, "toVersion": "3.0.0", "pilotWorkspaces": [w.support]});
+    let rid = p.ok(p.post(&rollouts, &sara, body))["rollout"]["id"].as_str().unwrap().to_string();
+    p.ok(p.post(&format!("/rollouts/{rid}/stop"), &sara, json!({})));
+    assert_eq!(version(&lena, &sup_q).as_deref(), Some("2.0.0"));
+    assert_eq!(p.post(&format!("/rollouts/{rid}/rollback"), &sara, json!({})).0, 400, "no fromVersion to go back to");
+}
