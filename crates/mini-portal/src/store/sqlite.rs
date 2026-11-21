@@ -637,6 +637,15 @@ CREATE TABLE IF NOT EXISTS evidence_grants(
   state TEXT NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS evidence_grants_work_order ON evidence_grants(work_order_id, created_at);
 "# },
+    // Prompt 55: what a work order is to hand over and whether the asking team accepted it. One row per work order
+    // (the unique key is what makes a second delivery impossible); the contract, every revision sent and every
+    // verdict live in `body`.
+    Migration { name: "deliverables", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS deliverables(
+  id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  work_order_id TEXT NOT NULL UNIQUE REFERENCES work_orders(id) ON DELETE CASCADE,
+  state TEXT NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+"# },
 ];
 
 /// One step of the schema, known by a name that never changes. A database records the names it applied
@@ -1592,6 +1601,10 @@ fn boundary_release_row(r: &Row) -> rusqlite::Result<BoundaryReleaseRow> {
 const EVIDENCE_GRANT_COLS: &str = "org_id, id, work_order_id, state, body, created_at, updated_at";
 fn evidence_grant_row(r: &Row) -> rusqlite::Result<EvidenceGrantRow> {
     Ok(EvidenceGrantRow { org_id: r.get(0)?, id: r.get(1)?, work_order_id: r.get(2)?, state: r.get(3)?, body: r.get(4)?, created_at: r.get(5)?, updated_at: r.get(6)? })
+}
+const DELIVERABLE_COLS: &str = "org_id, id, work_order_id, state, body, created_at, updated_at";
+fn deliverable_row(r: &Row) -> rusqlite::Result<DeliverableRow> {
+    Ok(DeliverableRow { org_id: r.get(0)?, id: r.get(1)?, work_order_id: r.get(2)?, state: r.get(3)?, body: r.get(4)?, created_at: r.get(5)?, updated_at: r.get(6)? })
 }
 const DECISION_VERSION_COLS: &str = "task_id, version, base_version, status, owner_id, outcome, rationale, evidence_json, \
      review_date, created_by, created_at, decided_by, decided_at";
@@ -3642,6 +3655,20 @@ impl Tx for SqliteTx<'_> {
         self.exec(
             "INSERT INTO evidence_grants(org_id, id, work_order_id, state, body, created_at, updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7) \
              ON CONFLICT(id) DO UPDATE SET state = excluded.state, body = excluded.body, updated_at = excluded.updated_at",
+            params![r.org_id, r.id, r.work_order_id, r.state, r.body, r.created_at, r.updated_at],
+        )?;
+        Ok(())
+    }
+    fn deliverable_for_work_order(&mut self, work_order_id: &str) -> MiniResult<Option<DeliverableRow>> {
+        Ok(self
+            .many(&format!("SELECT {DELIVERABLE_COLS} FROM deliverables WHERE work_order_id = ?1"), [work_order_id], deliverable_row)?
+            .into_iter()
+            .next())
+    }
+    fn put_deliverable(&mut self, r: &DeliverableRow) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO deliverables(org_id, id, work_order_id, state, body, created_at, updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7) \
+             ON CONFLICT(work_order_id) DO UPDATE SET state = excluded.state, body = excluded.body, updated_at = excluded.updated_at",
             params![r.org_id, r.id, r.work_order_id, r.state, r.body, r.created_at, r.updated_at],
         )?;
         Ok(())

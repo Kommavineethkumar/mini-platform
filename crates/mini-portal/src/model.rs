@@ -588,6 +588,20 @@ pub struct EvidenceGrantRow {
     pub updated_at: i64,
 }
 
+/// What a work order is to hand over and whether it was accepted (Prompt 55): the `service::deliverable::Deliverable`
+/// as JSON, one per work order. `state` is the last thing stored: proposed, agreed, submitted, rejected,
+/// revision_requested or accepted.
+#[derive(Debug, Clone)]
+pub struct DeliverableRow {
+    pub org_id: String,
+    pub id: String,
+    pub work_order_id: String,
+    pub state: String,
+    pub body: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
 #[derive(Debug, Clone)]
 pub struct ScopedSkillRow {
     pub org_id: String,

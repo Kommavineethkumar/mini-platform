@@ -350,6 +350,10 @@ pub trait Tx: escalation::EscalationTx {
     /// Every grant made on a work order, newest first.
     fn evidence_grants_for_work_order(&mut self, work_order_id: &str) -> MiniResult<Vec<EvidenceGrantRow>>;
     fn put_evidence_grant(&mut self, r: &EvidenceGrantRow) -> MiniResult<()>;
+    // deliverables (Prompt 55): the contract a work order is delivered against, every revision sent, and the verdicts
+    /// The one deliverable of a work order, if a contract was ever proposed for it.
+    fn deliverable_for_work_order(&mut self, work_order_id: &str) -> MiniResult<Option<DeliverableRow>>;
+    fn put_deliverable(&mut self, r: &DeliverableRow) -> MiniResult<()>;
     fn scoped_skills_latest(&mut self, org_id: &str, scope_kind: &str, scope_id: &str) -> MiniResult<Vec<ScopedSkillRow>>;
     fn scoped_skill_versions(&mut self, org_id: &str, scope_kind: &str, scope_id: &str, name: &str) -> MiniResult<Vec<ScopedSkillRow>>;
     fn scoped_skill_max_version(&mut self, org_id: &str, scope_kind: &str, scope_id: &str, name: &str) -> MiniResult<i64>;

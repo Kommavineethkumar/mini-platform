@@ -91,6 +91,7 @@ Single objects are wrapped under their name and lists under the plural name; the
 | `GET/POST /workspaces/{ws}/work-orders` · `GET /work-orders/{id}` · `POST /work-orders/{id}/{step}` | `{sent, received, teams}` · `{order, duplicate}` · `{order}` · `{order, repeated}` (§ Cross-team work orders) |
 | `GET/POST /work-orders/{id}/releases` · `GET /boundary-releases/{id}` · `POST /boundary-releases/{id}/{step}` | `{releases}` · `{release}` · `{release}` · `{release, repeated}` (§ Boundary releases) |
 | `GET/POST /work-orders/{id}/evidence-grants` · `POST …/evidence-grants/preview` · `GET /evidence-grants/{id}` · `POST /evidence-grants/{id}/read` · `POST /evidence-grants/{id}/revoke` | `{grants}` · `{grant}` · `{preview}` · `{grant}` · `{grant, evidence, modelContext, terms}` · `{grant, repeated}` (§ Evidence grants) |
+| `GET /work-orders/{id}/deliverable` · `POST /work-orders/{id}/deliverable/{step}` | `{deliverable}` · `{deliverable, repeated}` (§ Deliverables) |
 | `GET/POST /orgs/{o}/release-records` · `GET /orgs/{o}/release-records/{id}[?version=]` · `POST …/{id}/items` · `…/sync` · `…/signoff` · `…/decision` | `{records}` · record view · new version · new version · sign-off · decision (§ Release decision records) |
 | `GET /admin/orgs` · `GET /admin/stats` | `{orgs}` · counts object |
 
@@ -536,6 +537,35 @@ One team of a work order lends the other a few lines of a snapshot, for **one na
 **What a grant does not do.** `enforced` is `{reader, run, expiry, revocation: true, recallAfterRead: false, derivedOutput: false}`. Revoking or expiring stops future reads; it cannot take back a read that already happened (`recall.possible` is `false` once `reads.count > 0`, and `recall.note` says so). `shareBack` is the lender's stated term, passed to the model in `modelContext`; the Portal cannot follow what a run derives from the excerpt. A run is named by the caller, not authenticated: the check is that an authenticated member of the borrowing team asked for the run the grant names, and each read records who.
 
 Audit: `evidence_grant.create|read|revoke` (target kind `evidence_grant`; `detail` carries ids, line numbers, `bytes`, `hash` and counts, never the text). A refused read is not recorded. Not on the live event feed yet.
+
+### Deliverables
+
+What a work order is to hand over, and whether the team that asked for it accepted it. A run finishing and the work being accepted are separate facts: the two teams agree a **contract** (an output type, named acceptance checks and a reviewer from the asking team), the providing team **submits** a delivery, the Portal runs the contract's checks on exactly what was sent, and the **reviewer** accepts, rejects with reasons or asks for another revision. The asking team is `requester` (`consuming`); the team doing the work is `provider` (`producing`).
+
+* `GET /work-orders/{id}/deliverable` → `{deliverable}`, the same for both teams; `null` (with `outputTypes`) until terms are proposed. `404` for anyone on neither team.
+* `POST /work-orders/{id}/deliverable/{step}` → `{deliverable, repeated}`. Repeating a step that already took effect returns `repeated: true` and changes nothing.
+
+| Step | Body | Who | Effect |
+|---|---|---|---|
+| `propose` | `{outputType, checks: [{name, kind, value}], reviewer, side?}` | the requester or a lead of the asking team; the accountable person or a lead of the providing team | sets the terms as a new contract `version`, unagreed. `outputType` is `report`. `kind` is `section` (the report has a non-empty section headed `value`), `source` (the evidence cites `value` with a link or a quote) or `checklist` (the item `value` is ticked). `reviewer` is a user id of someone who works on tasks in the asking team. `side` is needed only by someone who speaks for both teams. The same terms again are not a change. Allowed while the order is `submitted`, `clarifying` or `accepted` and the delivery is not accepted |
+| `agree` | `{version}` | someone who speaks for the *other* team, not the proposer | agrees to that version. `409` with `detail.version` when the terms changed since they were read |
+| `submit` | `{title, sections: [{heading, body}], evidence: [{source, url?, quote?}], checklist: [{item, done}], run?: {id, status}}` | the accountable person or a lead of the providing team | adds a revision and checks it. Needs an `accepted` order and agreed terms. At most 64 KB; a credential anywhere in it is refused with `400`, never rewritten. `run.status` is `succeeded` or `failed` |
+| `accept` | `{binding}` | the reviewer | accepts the latest revision and moves the order to `delivered`, with the report's title and its linked evidence as the order's `result`. `409` with `detail.failed` when any check failed |
+| `reject` · `revise` | `{binding, reasons: [..]}` | the reviewer | turns the revision down, or asks for another. 1-5 reasons. The order stays `accepted`; the provider may send another revision |
+
+**What this guarantees.**
+
+* *An order with agreed terms is closed by the reviewer's acceptance and by nothing else.* The plain `deliver` step of the work order answers `409` once terms are agreed. A run that reports success changes nothing by itself, and a revision with a failed check cannot be accepted. Terms nobody agreed to bind nobody: until `agree`, the order is delivered as before.
+* *Every revision is kept as sent*, with the checks it got and the verdict and reasons it received. Sending again adds a revision; it never rewrites one.
+* *Checks do not carry over.* They belong to one revision and one contract version. A verdict must quote the `binding` of the revision it is about: a missing one is `400`, one that is no longer current is `409` with `detail: {binding, revision}`. When the terms change, revisions checked under the earlier version show `checks.superseded: true` and cannot be decided; the same text sent again under the new terms is a new revision, checked afresh.
+* *The same delivery sent twice is one delivery*, whoever sends it. A revision that was rejected or sent back cannot be sent again unchanged (`409`).
+* *Nobody reviews a delivery they sent* (`403`). If the reviewer no longer works in the asking team, a lead of that team decides instead, and the verdict says `stoodIn: true`.
+
+`deliverable`: `id, workOrderId, status, requester, provider, summary: {ran, delivered, checksPassed, verdict, accepted, orderStatus, note}, contract: {version, outputType, checks, reviewer, proposedBy, proposedSide, proposedAt, agreed: {by, at}?}, revisions: [{number, hash, binding, submittedBy, submittedAt, run: {id, reported, verified: false}?, contractVersion, checks: {passed, superseded, results: [{name, kind, value, passed, detail?}]}, verdict: {decision, by, at, reasons, stoodIn}?, artifact}], history: [{at, by, action, note}], can: {propose, agree, submit, review}, createdAt, updatedAt`. `status` is `proposed`, `agreed`, `submitted`, `revision_requested`, `rejected` or `accepted`. `summary` keeps the three facts apart: `ran` is what the run reported (`succeeded`, `failed` or `not_reported`), `delivered` the latest revision number, `accepted` the reviewer's decision.
+
+**What a deliverable does not do.** The run report is the providing team's own statement: the Portal did not observe the run and marks it `verified: false`. The checks look at the shape of what was sent (a heading, a named source, a ticked item), not at whether it is true; that judgement is the reviewer's. A rejection does not close the order: an accepted work order still ends only by delivery, so after `reject` it stays `accepted` until a later revision is accepted.
+
+Audit: `deliverable.propose|agree|submit|accept|reject|revise` (target kind `deliverable`; `detail` carries ids, the revision number, `hash`, `contractVersion`, `checksFailed` and counts, never the report or the reasons). Retries and refusals are not recorded. Not on the live event feed yet.
 
 ## Enterprise governance (Wave 10)
 

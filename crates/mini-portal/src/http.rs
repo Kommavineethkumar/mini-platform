@@ -563,6 +563,8 @@ pub fn router(state: PortalState) -> Router {
         .route("/evidence-grants/{id}", get(get_evidence_grant))
         .route("/evidence-grants/{id}/read", post(read_evidence_grant))
         .route("/evidence-grants/{id}/revoke", post(revoke_evidence_grant))
+        .route("/work-orders/{id}/deliverable", get(get_deliverable))
+        .route("/work-orders/{id}/deliverable/{step}", post(step_deliverable))
         .route("/workspaces/{ws}/board", get(ws_board).put(put_ws_board))
         .route("/workspaces/{ws}/tasks", post(create_ws_task))
         .route(
@@ -3100,6 +3102,21 @@ async fn revoke_evidence_grant(
     JsonIn(b): JsonIn<service::evidence_grant::RevokeIn>,
 ) -> ApiResult {
     write!(s, c, |tx, u| service::evidence_grant::revoke(tx, u, &id, b))
+}
+
+// ------------------------------------------------------------------- deliverables (contract, delivery, acceptance)
+
+async fn get_deliverable(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| service::deliverable::get(tx, u, &id))
+}
+
+async fn step_deliverable(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((id, step)): Path<(String, String)>,
+    JsonIn(b): JsonIn<service::deliverable::StepIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::deliverable::step(tx, u, &id, &step, b))
 }
 
 mod p59_blocked_escalation;
