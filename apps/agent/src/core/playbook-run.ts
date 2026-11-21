@@ -81,19 +81,36 @@ export interface PlaybookRunOptions {
 
 /** The turn input a prepared playbook run starts with (exported for tests and for the UI's controller). */
 export function playbookTurnInput(prepared: PreparedPlaybookRun, o: PlaybookRunOptions): TurnInput {
-  const options: RunOptions = {
-    ...o.base,
-    mode: prepared.mode,
-    allowedActions: [...prepared.allowedActions],
-    // The runner's own rules only; never the author's, never the chat's (the chat is new).
-    permissionRules: o.base.permissionRules ?? [],
-    activePlan: { ...prepared.plan, steps: prepared.plan.steps.map((s) => ({ ...s })) },
-    interactionMode: "act",
-    playbook: { ...prepared.playbook },
-    hooks: playbookHooks(prepared, o.catalog, o.base.hooks),
-  };
+  // A fresh chat: never a plan or mode other than the prepared run's.
+  const options = playbookRunOptions(prepared, { ...o.base, mode: undefined, activePlan: undefined }, o.catalog);
   return { text: prepared.prompt, options, signal: o.signal, onRun: o.onRun, onSaved: o.onSaved };
 }
+
+/**
+ * The options every run in a playbook chat starts with, its first and any follow-up: the runner's own settings with the
+ * playbook's mode (never looser than the runner's current one), only its pinned actions, the review-point holds, and its
+ * revision. The chat's own plan wins once it has one (a follow-up keeps the executing plan's progress).
+ */
+export function playbookRunOptions(
+  prepared: PreparedPlaybookRun,
+  base: Omit<RunOptions, "mode" | "allowedActions" | "activePlan" | "playbook"> & Partial<Pick<RunOptions, "mode" | "activePlan">>,
+  catalog: readonly ActionInfo[],
+): RunOptions {
+  return {
+    ...base,
+    mode: base.mode ? stricter(base.mode, prepared.mode) : prepared.mode,
+    allowedActions: [...prepared.allowedActions],
+    // The runner's own rules (and in a follow-up, the chat's); never the author's.
+    permissionRules: base.permissionRules ?? [],
+    activePlan: base.activePlan ?? { ...prepared.plan, steps: prepared.plan.steps.map((s) => ({ ...s })) },
+    interactionMode: "act",
+    playbook: { ...prepared.playbook },
+    hooks: playbookHooks(prepared, catalog, base.hooks),
+  };
+}
+
+const MODE_RANK: Record<RunOptions["mode"], number> = { read: 0, ask: 1, full: 2 };
+const stricter = (a: RunOptions["mode"], b: RunOptions["mode"]): RunOptions["mode"] => (MODE_RANK[a] <= MODE_RANK[b] ? a : b);
 
 /** Start a real loop run from a prepared playbook run, in a new chat. */
 export async function startPlaybookRun(p: AgentPlatform, prepared: PreparedPlaybookRun, o: PlaybookRunOptions): Promise<TurnResult> {

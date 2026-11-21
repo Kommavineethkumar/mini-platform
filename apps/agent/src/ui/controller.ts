@@ -18,6 +18,8 @@ import { discardInterruptedRun, findInterruptedRuns } from "../core/resume";
 import { MAIN_BRANCH_ID, branchFromItem, forkConversation, switchBranch } from "../core/branch";
 import { rewindFiles, type RewindFilesOptions } from "../core/rewind-files";
 import { AgentSession, compactChat, errMessage, runTurn, type Admit, type FollowUp, type Queued, type SessionState } from "../core/loop";
+import { playbookRunOptions } from "../core/playbook-run";
+import type { PreparedPlaybookRun } from "../core/playbooks";
 import { hasLaunch, mergeAttachments, parseLaunch, stricterMode, type Launch } from "../core/launch";
 import { splitFiles } from "../core/files";
 import { MemoryEngine, type ChatForget, type MemoryContext, type MemoryType, type SaveResult, type ScopeKind } from "../core/memory";
@@ -161,6 +163,8 @@ export class Controller {
   /** The limit on runs at once, shared by every chat's session. */
   readonly slots: RunSlots;
   private sessionMap = new Map<string, AgentSession>();
+  /** Prepared playbook runs by chat, loaded with the chat (`K.playbookRun`) so its runs keep the playbook's holds. */
+  private readonly playbookRuns = new Map<string, PreparedPlaybookRun>();
   private draftSession: AgentSession | undefined;
   /** Sessions of new chats that started but whose chat does not exist yet, in the order they started. */
   private pending: AgentSession[] = [];
@@ -380,7 +384,7 @@ export class Controller {
     const full = this.state.conv && (!conversationId || this.state.conv.id === conversationId) ? this.state.conv : undefined;
     const fallback = (full?.bot && full.botFallbackModel) || this.state.fallbackModel;
     const plan = full?.activePlan?.status === "approved" || full?.activePlan?.status === "executing" ? full.activePlan : undefined;
-    return {
+    const base = {
       mode,
       provider: pm.provider,
       model: pm.model,
@@ -406,6 +410,10 @@ export class Controller {
       ...(plan ? { activePlan: plan } : {}),
       ...(conv?.worktree ? { worktree: { path: conv.worktree.path, branch: conv.worktree.branch, ...(conv.worktree.base ? { base: conv.worktree.base } : {}) } } : {}),
     };
+    // A playbook chat keeps the playbook's mode (never looser), pinned tools and review-point holds on every run in it,
+    // follow-ups included (Prompt 42).
+    const prepared = conv ? this.playbookRuns.get(conv.id) : undefined;
+    return prepared ? playbookRunOptions(prepared, base, this.state.actions) : base;
   }
 
   private makeSession(conversationId?: string): AgentSession {
@@ -840,6 +848,17 @@ export class Controller {
   // ---------------------------------------------------------------- conversations
 
   /** Show a chat. True once it is the open chat; false if it does not exist or another switch came first while it loaded. */
+  /**
+   * The chat's prepared playbook run, from storage, so its next run keeps the playbook's holds after a reload. A failed
+   * read keeps whatever copy is already in memory (never loosens a chat that has one); an absent key clears it.
+   */
+  private async loadPlaybookRun(id: string): Promise<void> {
+    let saved: PreparedPlaybookRun | undefined;
+    try { saved = await this.platform.store.get<PreparedPlaybookRun>(K.playbookRun(id)); } catch { return; }
+    if (saved?.playbook && saved.mode && Array.isArray(saved.allowedActions)) this.playbookRuns.set(id, saved);
+    else this.playbookRuns.delete(id);
+  }
+
   async open(id: string | undefined): Promise<boolean> {
     if (!id) {
       this.newChat();
@@ -852,6 +871,7 @@ export class Controller {
     // A new chat's first save, not yet matched to the session running it: showing it now would give it a second,
     // idle session (two runs on one chat, and the running one no longer shown), so its own session is waited for.
     await this.whenClaimed(id);
+    await this.loadPlaybookRun(id);
     // Fresh from storage: settings saved here are in it.
     this.botEdits.delete(id);
     // Made elsewhere since the list was read (a bot from Portal, Recipes or another app's `agent.bot.create.v1`).
@@ -1037,6 +1057,33 @@ export class Controller {
   importLegacyDeadLetters(oldWritersStopped: boolean) { return this.bots.importLegacyDeadLetters(oldWritersStopped); }
   listHeldKeys(convId: string) { return this.bots.listHeldKeys(convId); }
   recoverHeldKey(convId: string, key: string, decision?: "ran" | "rerun") { return this.bots.recoverHeldKey(convId, key, decision); }
+
+  /**
+   * Start a prepared playbook run in a new chat of its own (Prompt 42). The prepared run is saved before the chat, so
+   * no run in it can start without its holds; the chat then sends the playbook's prompt, and every run in it, follow-ups
+   * and runs after a reload included, gets the playbook's mode, pinned tools and review-point holds (`runOptions`).
+   */
+  async startPlaybook(prepared: PreparedPlaybookRun): Promise<string> {
+    const now = Date.now();
+    const conv: Conversation = {
+      id: `conv_${crypto.randomUUID()}`,
+      title: `${prepared.playbook.title} (r${prepared.playbook.revision})`.slice(0, 80),
+      titleSet: true, createdAt: now, updatedAt: now, items: [], history: [],
+    };
+    const key = K.playbookRun(conv.id);
+    await this.platform.store.set(key, prepared);
+    try {
+      await this.store.saveConversation(conv);
+    } catch (e) {
+      try { await this.platform.store.delete?.(key); } catch { /* the chat was never saved; a stray copy holds nothing */ }
+      throw e;
+    }
+    this.playbookRuns.set(conv.id, prepared);
+    this.set({ convs: await this.store.listConversations() });
+    if (!await this.open(conv.id)) throw new Error("The playbook chat could not be opened.");
+    await this.send(prepared.prompt, { literal: true });
+    return conv.id;
+  }
 
   /** A new, empty chat. Runs in other chats keep going. */
   newChat() {
