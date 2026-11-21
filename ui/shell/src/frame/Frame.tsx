@@ -27,6 +27,7 @@ import { UpdateReview } from "./UpdateReview";
 import { updateReview } from "../state/updates";
 import { AppContextMenu, ConfirmDialog, MoveDialog, NewWorkspaceDialog, OcclusionLayer, QuickStyleMount, RequestReview, ShortcutsSheet, Toasts } from "./Overlays";
 import { RecipeLaunchDialog } from "./RecipeLaunchDialog";
+import { KitMount } from "./KitDialogs";
 import { recipeLaunchId } from "../state/savedLayouts";
 import { AppFrame } from "./AppFrame";
 import { BuilderDialog } from "./BuilderDialog"; // AK10: the stand-in while dev.mini.builder is not installed
@@ -236,6 +237,7 @@ export function Overlays() {
       {moveDialogFor.value && <MoveDialog id={moveDialogFor.value} />}
       {newWorkspaceOpen.value && <NewWorkspaceDialog />}
       {recipeLaunchId.value && <RecipeLaunchDialog key={recipeLaunchId.value} id={recipeLaunchId.value} />}
+      <KitMount />
       {confirmDlg.value && <ConfirmDialog />}
       <BuilderDialog />
       <QuickStyleMount />
