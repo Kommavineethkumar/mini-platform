@@ -1100,6 +1100,8 @@ export interface RunOptions {
   /** The approved plan this run executes. */
   activePlan?: PlanArtifact;
   hooks?: AgentHooks;
+  /** The playbook revision this run follows (core/playbook-run.ts sets it): recorded on the run as `Run.playbook`. */
+  playbook?: PlaybookRef;
 }
 
 type MaybePromise<T> = Promise<T> | T;
