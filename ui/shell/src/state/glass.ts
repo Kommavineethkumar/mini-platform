@@ -11,7 +11,7 @@ export type GlassTint = "none" | "dark" | "light" | "accent";
 export type GlassMotion = "full" | "reduced";
 /** The highlights the native layer draws on each panel's edge: strengths 0–100, `angle` of the light in degrees (0–360). */
 export interface GlassReflection { rim: number; sheen: number; bloom: number; angle: number; follow: boolean }
-export interface GlassPrefs { look: Look; wallpaper: string | null; style: GlassStyle; tint: GlassTint; tintStrength: number; motion: GlassMotion; reflection: GlassReflection }
+export interface GlassPrefs { look: Look; wallpaper: string | null; style: GlassStyle; tint: GlassTint; tintStrength: number; clarity: number; motion: GlassMotion; reflection: GlassReflection }
 
 const LOOKS: readonly Look[] = ["classic", "liquid"];
 const GLASS_STYLES: readonly GlassStyle[] = ["regular", "clear"];
@@ -30,7 +30,7 @@ export const REFLECTION_PRESETS = {
 export type ReflectionPreset = keyof typeof REFLECTION_PRESETS;
 
 export const GLASS_DEFAULTS: GlassPrefs = {
-  look: "classic", wallpaper: null, style: "regular", tint: "none", tintStrength: 50, motion: "full", reflection: { ...REFLECTION_PRESETS.off },
+  look: "classic", wallpaper: null, style: "regular", tint: "none", tintStrength: 50, clarity: 50, motion: "full", reflection: { ...REFLECTION_PRESETS.off },
 };
 
 const KEYS = {
@@ -39,6 +39,7 @@ const KEYS = {
   style: "appearance.glass.style",
   tint: "appearance.glass.tint",
   tintStrength: "appearance.glass.tintStrength",
+  clarity: "appearance.glass.clarity",
   motion: "appearance.glass.motion",
 } as const;
 const reflectionKey = (k: keyof GlassReflection) => `appearance.glass.reflection.${k}`;
@@ -67,6 +68,7 @@ export function glassFromSettings(s: Record<string, unknown>): GlassPrefs {
     style: oneOf(read(s, KEYS.style), GLASS_STYLES, d.style),
     tint: oneOf(read(s, KEYS.tint), GLASS_TINTS, d.tint),
     tintStrength: inRange(read(s, KEYS.tintStrength), 100, d.tintStrength),
+    clarity: inRange(read(s, KEYS.clarity), 100, d.clarity),
     motion: oneOf(read(s, KEYS.motion), GLASS_MOTIONS, d.motion),
     reflection: {
       rim: inRange(read(s, reflectionKey("rim")), REFLECTION_MAX.rim, d.reflection.rim),
@@ -93,6 +95,8 @@ export const glassWallpaper = signal<string | null>(GLASS_DEFAULTS.wallpaper);
 export const glassStyle = signal<GlassStyle>(GLASS_DEFAULTS.style);
 export const glassTint = signal<GlassTint>(GLASS_DEFAULTS.tint);
 export const glassTintStrength = signal(GLASS_DEFAULTS.tintStrength);
+/** How see-through the glass is, 0–100: 0 keeps the full legibility floor, 100 leaves the glass almost untinted (glassBridge.ts floorAlpha). */
+export const glassClarity = signal(GLASS_DEFAULTS.clarity);
 export const glassMotion = signal<GlassMotion>(GLASS_DEFAULTS.motion);
 export const glassReflection = signal<GlassReflection>(GLASS_DEFAULTS.reflection);
 
@@ -146,6 +150,7 @@ export function syncGlassPrefs(settings: Record<string, unknown> | null | undefi
     glassStyle.value = p.style;
     glassTint.value = p.tint;
     glassTintStrength.value = p.tintStrength;
+    glassClarity.value = p.clarity;
     glassMotion.value = p.motion;
     glassReflection.value = p.reflection;
   });
@@ -165,6 +170,12 @@ export function setGlassTintStrength(value: number) {
   const v = clamp(value, 100);
   glassTintStrength.value = v;
   save({ [KEYS.tintStrength]: v });
+}
+export function setGlassClarity(value: number) {
+  if (!Number.isFinite(value)) return;
+  const v = clamp(value, 100);
+  glassClarity.value = v;
+  save({ [KEYS.clarity]: v });
 }
 export function setGlassMotion(v: GlassMotion) { glassMotion.value = v; save({ [KEYS.motion]: v }); }
 /** Change some reflection values (a slider) or all of them (a preset). */

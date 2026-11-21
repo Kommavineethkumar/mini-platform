@@ -2,8 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
 import {
-  effectiveLook, GLASS_DEFAULTS, glassFromSettings, glassReflection, glassSnapshot, glassTintStrength, lookPref, materialField, reduceTransparency, REFLECTION_PRESETS,
-  reflectionPreset, setGlassReflection, setGlassSupported, setGlassTintStrength, setGlassWallpaper, setLook, syncGlassPrefs,
+  effectiveLook, GLASS_DEFAULTS, glassClarity, glassFromSettings, glassReflection, glassSnapshot, glassTintStrength, lookPref, materialField, reduceTransparency, REFLECTION_PRESETS,
+  reflectionPreset, setGlassClarity, setGlassReflection, setGlassSupported, setGlassTintStrength, setGlassWallpaper, setLook, syncGlassPrefs,
 } from "./glass";
 import "./store";
 
@@ -35,9 +35,10 @@ describe("glass settings", () => {
     expect(GLASS_DEFAULTS.look).toBe("classic");
     expect(GLASS_DEFAULTS.reflection).toEqual(REFLECTION_PRESETS.off);
     expect(GLASS_DEFAULTS.reflection.follow).toBe(false);
+    expect(GLASS_DEFAULTS.clarity).toBe(50); // halfway between the full legibility floor and bare glass (glassBridge.ts floorAlpha)
     const bad = glassFromSettings({
       "appearance.look": "glass", "appearance.glass.wallpaper": "  ", "appearance.glass.style": "frosted", "appearance.glass.tint": "red",
-      "appearance.glass.tintStrength": 140, "appearance.glass.motion": "none", "appearance.glass.reflection.angle": -1, "appearance.glass.reflection.follow": "yes",
+      "appearance.glass.tintStrength": 140, "appearance.glass.clarity": -3, "appearance.glass.motion": "none", "appearance.glass.reflection.angle": -1, "appearance.glass.reflection.follow": "yes",
     });
     expect(bad).toEqual(GLASS_DEFAULTS);
   });
@@ -45,10 +46,10 @@ describe("glass settings", () => {
   it("reads every value it knows", () => {
     expect(glassFromSettings({
       "appearance.look": "liquid", "appearance.glass.wallpaper": "/pics/dunes.jpg", "appearance.glass.style": "clear", "appearance.glass.tint": "accent",
-      "appearance.glass.tintStrength": 0, "appearance.glass.motion": "reduced", "appearance.glass.reflection.rim": 10, "appearance.glass.reflection.sheen": 20,
+      "appearance.glass.tintStrength": 0, "appearance.glass.clarity": 100, "appearance.glass.motion": "reduced", "appearance.glass.reflection.rim": 10, "appearance.glass.reflection.sheen": 20,
       "appearance.glass.reflection.bloom": 30, "appearance.glass.reflection.angle": 360, "appearance.glass.reflection.follow": false,
     })).toEqual({
-      look: "liquid", wallpaper: "/pics/dunes.jpg", style: "clear", tint: "accent", tintStrength: 0, motion: "reduced",
+      look: "liquid", wallpaper: "/pics/dunes.jpg", style: "clear", tint: "accent", tintStrength: 0, clarity: 100, motion: "reduced",
       reflection: { rim: 10, sheen: 20, bloom: 30, angle: 360, follow: false },
     });
   });
@@ -71,15 +72,18 @@ describe("saving", () => {
   it("saves each change under its appearance key, clamped", async () => {
     setLook("liquid");
     setGlassTintStrength(180.4);
+    setGlassClarity(-7.2);
+    setGlassClarity(Number.NaN);
     setGlassWallpaper("  ");
     setGlassReflection({ rim: -5, angle: 400.6, follow: false });
     setGlassReflection({ sheen: Number.NaN });
     await flush();
     expect(lookPref.value).toBe("liquid");
     expect(glassTintStrength.value).toBe(100);
+    expect(glassClarity.value).toBe(0);
     expect(glassReflection.value).toEqual({ ...REFLECTION_PRESETS.off, rim: 0, angle: 360, follow: false });
     expect(Object.assign({}, ...saved())).toEqual({
-      "appearance.look": "liquid", "appearance.glass.tintStrength": 100, "appearance.glass.wallpaper": null,
+      "appearance.look": "liquid", "appearance.glass.tintStrength": 100, "appearance.glass.clarity": 0, "appearance.glass.wallpaper": null,
       "appearance.glass.reflection.rim": 0, "appearance.glass.reflection.angle": 360, "appearance.glass.reflection.follow": false,
     });
   });
