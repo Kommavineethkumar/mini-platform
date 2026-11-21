@@ -94,6 +94,15 @@ export function PlaybookRunForm({ c, index, onBack, onStarted }: { c: PlaybookUi
   }, [c, index.id, revision]);
 
   const setInput = (name: string, v: PlaybookInputValue | undefined) => { setInputs((x) => ({ ...x, [name]: v })); setReady(undefined); setProblems([]); };
+  /** One part of a brief, merged into the latest value (not the one this render saw) so quick edits never drop a part. */
+  const setBrief = (name: string, part: "title" | "body", text: string) => {
+    setInputs((x) => {
+      const cur = x[name];
+      const b = typeof cur === "object" ? cur : { title: "", body: "" };
+      return { ...x, [name]: { ...b, [part]: text } };
+    });
+    setReady(undefined); setProblems([]);
+  };
 
   const check = () => {
     if (!rev) return;
@@ -142,16 +151,16 @@ export function PlaybookRunForm({ c, index, onBack, onStarted }: { c: PlaybookUi
                 return (
                   <fieldset key={p.name} style={{ border: 0, padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 6 }}>
                     <legend style={{ fontWeight: 600, fontSize: 13 }}>{label}</legend>
-                    <Field label="Title" ariaLabel={`${p.label} title`} value={b.title} onInput={(t) => setInput(p.name, { ...b, title: t })} />
-                    <TextArea label="Brief" ariaLabel={`${p.label} body`} rows={4} value={b.body} onInput={(t) => setInput(p.name, { ...b, body: t })} />
+                    <Field label="Title" value={b.title} onInput={(t) => setBrief(p.name, "title", t)} />
+                    <TextArea label="Brief" rows={4} value={b.body} onInput={(t) => setBrief(p.name, "body", t)} />
                   </fieldset>
                 );
               }
               if (p.type === "choice") {
                 const opts = [{ value: "", label: "Choose…" }, ...(p.options ?? []).map((o) => ({ value: o, label: o }))];
-                return <Select key={p.name} label={label} ariaLabel={p.label} value={typeof v === "string" ? v : ""} options={opts} onChange={(x) => setInput(p.name, x || undefined)} />;
+                return <Select key={p.name} label={label} value={typeof v === "string" ? v : ""} options={opts} onChange={(x) => setInput(p.name, x || undefined)} />;
               }
-              return <Field key={p.name} label={label} ariaLabel={p.label} value={typeof v === "string" ? v : ""} onInput={(x) => setInput(p.name, x)} />;
+              return <Field key={p.name} label={label} value={typeof v === "string" ? v : ""} onInput={(x) => setInput(p.name, x)} />;
             })}
           </Section>
           {problems.length > 0 && (
