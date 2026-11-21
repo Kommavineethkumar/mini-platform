@@ -108,6 +108,26 @@ and physical (spring on expand, dot-matrix pulse) and stop under reduced motion.
 The sidebar becomes one glass panel (`data-glass` on the `<aside>`), replacing the tint overlay when
 Liquid Glass is on. `sidebarTransparency`/`sidebarTint` keep working when it is off.
 
+### 6. Reflections (added 2026-11-21, asked for by Vinny)
+
+The references show more light than plain glass gives: a bright edge along each panel, a soft sheen
+sweeping across the surface, and the wallpaper's bright areas blooming through. `NSGlassEffectView`
+supplies its own highlights but exposes no control over them, so the extra light is drawn natively in
+the same glass layer, one overlay per panel, never in CSS:
+
+- `rim`: strength of the edge highlight (gradient stroke following the corner radius).
+- `sheen`: strength of the diagonal specular sweep (`CAGradientLayer`, screen-blended).
+- `angle`: light direction shared by rim and sheen, so every panel is lit from the same side.
+- `bloom`: brightness/saturation lift on the wallpaper layer, which is what makes light spill through.
+- `follow`: optional, the sheen shifts slightly with the pointer. Off under reduced motion.
+
+All are 0–100 sliders (angle in degrees) under `appearance.glass.reflection.*`, with presets
+"Subtle", "Reference" (tuned to the screenshots) and "Off". At 0 the overlay layers are not created.
+Colours come from white at varying alpha only, so reflections stay wallpaper-neutral.
+
+Wire format: an additive `reflection` object on the `glass config` message. Built as phase 1b, after
+phase 1 lands, so the running phase is not disturbed.
+
 ### Fallback
 
 macOS < 26, Windows, Linux, or "Reduce transparency": the setting is shown as unavailable and the app
@@ -116,7 +136,8 @@ keeps the current theme. No imitation.
 ## Phases (each ≤ 5 files, verified, approved before the next)
 
 1. Native glass layer + IPC (`glass.rs`, `macos.rs`/`native.rs` hook, `ipc.rs`, `Cargo.toml`, tests).
-2. Shell bridge + settings state + Appearance UI.
+1b. Native reflection overlays (rim, sheen, angle, bloom, follow) on the `glass config` message.
+2. Shell bridge + settings state + Appearance UI (including the reflection sliders and presets).
 3. SDK tracker + Agent liquid theme.
 4. Sidebar.
 
