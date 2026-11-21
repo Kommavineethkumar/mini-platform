@@ -405,6 +405,7 @@ pub fn router(state: PortalState) -> Router {
         )
         .route("/orgs/{org}/portfolios", axum::routing::post(create_portfolio))
         .route("/portfolios/{id}", get(read_portfolio))
+        .route("/portfolios/{id}/reviews", axum::routing::post(review_portfolio))
         .route("/portfolios/{id}/shares", axum::routing::post(share_portfolio_item))
         .route(
             "/portfolios/{id}/shares/{share}",
@@ -1196,6 +1197,14 @@ async fn read_portfolio(
     Path(id): Path<String>,
 ) -> ApiResult {
     read!(s, c, |tx, u| service::portfolio::read_portfolio(tx, u, &id))
+}
+
+async fn review_portfolio(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::portfolio::record_review(tx, u, &id))
 }
 
 async fn share_portfolio_item(

@@ -207,8 +207,137 @@ fn the_viewer_sees_no_notes_unshared_titles_or_counts() {
     f.task(&f.a, "Hidden task title", Some(&ma));
     f.share("milestone", &ma);
     let text = f.viewer().to_string();
-    for leak in ["secret detail", "secret notes", "Internal cleanup", "Hidden task title", "totalTasks", "doneTasks", "atRisk"] {
+    for leak in ["secret detail", "secret notes", "Internal cleanup", "Hidden task title", "totalTasks", "doneTasks", "atRisk", "risks", "review", "removedSince", "changes", "previousDue", "decisionOwner"] {
         assert!(!text.contains(leak), "viewer view leaks {leak}: {text}");
     }
     assert_eq!(f.viewer()["items"].as_array().unwrap().len(), 1);
+}
+
+fn item<'a>(v: &'a Value, id: &str) -> &'a Value {
+    v["items"].as_array().unwrap().iter().find(|i| i["itemId"] == id).unwrap()
+}
+
+fn changes(v: &Value, id: &str) -> Vec<String> {
+    item(v, id)["changes"].as_array().unwrap().iter().map(|c| c.as_str().unwrap().to_owned()).collect()
+}
+
+fn reasons(v: &Value) -> Vec<String> {
+    v["risks"][0]["reasons"].as_array().unwrap().iter().map(|c| c.as_str().unwrap().to_owned()).collect()
+}
+
+#[test]
+fn nothing_is_marked_changed_until_the_lead_reviews() {
+    let f = fx();
+    let ma = f.milestone(&f.a, "Ship API", "2030-01-01");
+    f.share("milestone", &ma);
+    let lead = f.lead();
+    assert!(lead["review"].is_null());
+    assert!(item(&lead, &ma).get("changes").is_none());
+}
+
+#[test]
+fn the_read_path_marks_what_changed_since_the_last_review() {
+    let f = fx();
+    let (m1, m2, m3) = (
+        f.milestone(&f.a, "Ship API", "2030-01-01"),
+        f.milestone(&f.a, "Docs", "2030-01-01"),
+        f.milestone(&f.b, "Billing", "2030-01-01"),
+    );
+    f.share("milestone", &m1);
+    let s2 = f.share("milestone", &m2);
+    f.share("milestone", &m3);
+    let before = f.p.ok(f.p.post(&format!("/portfolios/{}/reviews", f.pf), &f.c.w.op, json!({})));
+    assert!(before["review"]["id"].as_str().unwrap().starts_with("pfr_"));
+    let quiet = f.lead();
+    assert!(quiet["review"]["reviewedAt"].is_number());
+    assert!(changes(&quiet, &m1).is_empty());
+    // After the review: m1 moves its date, m2 is withdrawn, m3 closes and a new milestone is shared.
+    f.p.ok(f.p.patch(&format!("/milestones/{m1}"), &f.c.w.op, json!({"dueDate": "2030-06-01"})));
+    f.p.ok(f.p.delete(&format!("/portfolios/{}/shares/{s2}", f.pf), &f.c.w.op));
+    f.p.ok(f.p.patch(&format!("/milestones/{m3}"), &f.c.w.op, json!({"status": "closed"})));
+    let m4 = f.milestone(&f.b, "Pricing", "2030-02-01");
+    f.share("milestone", &m4);
+    let lead = f.lead();
+    assert_eq!(changes(&lead, &m1), ["due_changed"]);
+    assert_eq!(item(&lead, &m1)["previousDue"], "2030-01-01");
+    assert_eq!(changes(&lead, &m3), ["completed"]);
+    assert_eq!(changes(&lead, &m4), ["added"]);
+    let gone = lead["removedSince"]["items"].as_array().unwrap();
+    assert_eq!(gone.len(), 1);
+    assert_eq!(gone[0]["itemId"], m2.as_str());
+    // Reopening the closed one is a change from the earlier snapshot only if it was closed then; here it is back to its old state.
+    f.p.ok(f.p.patch(&format!("/milestones/{m3}"), &f.c.w.op, json!({"status": "open"})));
+    assert!(changes(&f.lead(), &m3).is_empty());
+    // A new review resets the marks.
+    f.p.ok(f.p.post(&format!("/portfolios/{}/reviews", f.pf), &f.c.w.op, json!({})));
+    assert!(changes(&f.lead(), &m1).is_empty());
+}
+
+#[test]
+fn a_reopened_blocker_is_at_risk_and_names_who_decides() {
+    let f = fx();
+    let ma = f.milestone(&f.a, "Ship API", "2030-01-01");
+    let mb = f.milestone(&f.b, "Launch billing", "2030-03-01");
+    f.p.ok(f.p.patch(&format!("/projects/{}", f.a), &f.c.w.op, json!({"leadUserId": f.c.rahul_id})));
+    f.p.ok(f.p.patch(&format!("/milestones/{ma}"), &f.c.w.op, json!({"status": "closed"})));
+    let sa = f.share("milestone", &ma);
+    f.share("milestone", &mb);
+    assert_eq!(f.depend("milestone", &mb, &sa).0, 200);
+    f.p.ok(f.p.post(&format!("/portfolios/{}/reviews", f.pf), &f.c.w.op, json!({})));
+    assert!(f.lead()["risks"].as_array().unwrap().is_empty());
+    // The blocker was done at the review and is open again: at risk, owned by the blocker project's lead.
+    f.p.ok(f.p.patch(&format!("/milestones/{ma}"), &f.c.w.op, json!({"status": "open"})));
+    let lead = f.lead();
+    assert_eq!(changes(&lead, &ma), ["reopened"]);
+    assert_eq!(reasons(&lead), ["reopened_blocker"]);
+    assert_eq!(lead["atRisk"].as_array().unwrap().len(), 1);
+    let owner = &lead["risks"][0]["decisionOwner"];
+    assert_eq!(owner["userId"], f.c.rahul_id.as_str());
+    assert_eq!(owner["source"], "project_lead");
+}
+
+#[test]
+fn a_blocker_due_after_its_dependent_is_at_risk_and_falls_back_to_the_portfolio_lead() {
+    let f = fx();
+    let ma = f.milestone(&f.a, "Ship API", "2030-06-01");
+    let mb = f.milestone(&f.b, "Launch billing", "2030-03-01");
+    let sa = f.share("milestone", &ma);
+    f.share("milestone", &mb);
+    assert_eq!(f.depend("milestone", &mb, &sa).0, 200);
+    let lead = f.lead();
+    assert_eq!(reasons(&lead), ["blocker_due_after_dependent"]);
+    // Project A has no lead, so the decision falls to the portfolio lead, and says so.
+    assert_eq!(lead["risks"][0]["decisionOwner"]["source"], "portfolio_lead");
+    assert_eq!(lead["risks"][0]["decisionOwner"]["userId"], lead["portfolio"]["leadUserId"]);
+    // A late blocker adds its own reason.
+    f.p.ok(f.p.patch(&format!("/milestones/{ma}"), &f.c.w.op, json!({"dueDate": "2020-01-01"})));
+    f.p.ok(f.p.patch(&format!("/milestones/{mb}"), &f.c.w.op, json!({"dueDate": "2030-03-01"})));
+    assert_eq!(reasons(&f.lead()), ["late_blocker"]);
+    // Once the blocker is done there is no risk left.
+    f.p.ok(f.p.patch(&format!("/milestones/{ma}"), &f.c.w.op, json!({"status": "closed"})));
+    assert!(f.lead()["risks"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn the_viewer_gets_no_review_marker_risk_or_counts_after_a_review_and_changes() {
+    let f = fx();
+    let ma = f.milestone(&f.a, "Ship API", "2030-06-01");
+    let mb = f.milestone(&f.b, "Launch billing", "2030-03-01");
+    let sa = f.share("milestone", &ma);
+    f.share("milestone", &mb);
+    f.depend("milestone", &mb, &sa);
+    f.p.ok(f.p.post(&format!("/portfolios/{}/reviews", f.pf), &f.c.w.op, json!({})));
+    f.p.ok(f.p.patch(&format!("/milestones/{ma}"), &f.c.w.op, json!({"dueDate": "2020-01-01"})));
+    let viewer = f.viewer();
+    for key in ["review", "risks", "atRisk", "removedSince", "withdrawn"] {
+        assert!(viewer.get(key).is_none(), "viewer has {key}");
+    }
+    assert!(item(&viewer, &ma).get("changes").is_none());
+    assert!(item(&viewer, &ma).get("previousDue").is_none());
+    for dep in viewer["dependencies"].as_array().unwrap() {
+        assert!(dep.get("changes").is_none() && dep.get("decisionOwner").is_none());
+    }
+    // A viewer cannot mark the portfolio reviewed, and a stranger cannot find it.
+    assert_eq!(f.p.post(&format!("/portfolios/{}/reviews", f.pf), &f.c.outsider, json!({})).0, 403);
+    assert_eq!(f.p.post(&format!("/portfolios/{}/reviews", f.pf), &f.c.lena, json!({})).0, 404);
 }

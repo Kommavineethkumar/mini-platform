@@ -11,11 +11,11 @@ use crate::model::*;
 use crate::perm::{self, Perm, Target};
 use crate::service::orgs::{find_project, find_ws as find_workspace};
 use crate::service::{audit, clean_name, find_org};
-use crate::store::{PortfolioDependency, PortfolioRow, PortfolioShare, Tx};
+use crate::store::{PortfolioDependency, PortfolioReview, PortfolioRow, PortfolioShare, Tx};
 use mini_contract::{new_id, now_ms, MiniError, MiniResult};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 const MAX_PORTFOLIO_PROJECTS: usize = 50;
 
@@ -414,8 +414,127 @@ fn dependency_json(d: &PortfolioDependency) -> Value {
     })
 }
 
-/// The one read path. Lead: every shared item, every dependency, and what is at risk. Limited viewer: shared items only
-/// (title, date, done), and a dependency only when both of its ends are shared.
+/// What one live shared item looked like when the lead marked the portfolio reviewed.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SnapItem {
+    kind: String,
+    item_id: String,
+    project_id: String,
+    title: String,
+    due: Option<String>,
+    done: bool,
+}
+
+/// The portfolio at a review: live shared items and dependencies (dependency id -> "dependent -> blocker").
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Snapshot {
+    items: BTreeMap<String, SnapItem>,
+    dependencies: BTreeMap<String, String>,
+}
+
+type Live<'a> = HashMap<String, (Item, &'a PortfolioShare)>;
+
+/// Item state by node, for live shares only. An item deleted since sharing simply drops out.
+fn live_items<'a>(tx: &mut dyn Tx, shares: &'a [PortfolioShare]) -> Live<'a> {
+    let mut live = HashMap::new();
+    for s in shares.iter().filter(|s| s.withdrawn_at.is_none()) {
+        if let Ok(item) = load_item(tx, &s.kind, &s.item_id) {
+            live.insert(node(&s.kind, &s.item_id), (item, s));
+        }
+    }
+    live
+}
+
+fn snapshot_of(live: &Live<'_>, shares: &[PortfolioShare], deps: &[PortfolioDependency]) -> Snapshot {
+    let items = live
+        .iter()
+        .map(|(key, (item, s))| {
+            (
+                key.clone(),
+                SnapItem {
+                    kind: s.kind.clone(),
+                    item_id: s.item_id.clone(),
+                    project_id: s.project_id.clone(),
+                    title: item.title.clone(),
+                    due: item.due.clone(),
+                    done: item.done,
+                },
+            )
+        })
+        .collect();
+    let dependencies = deps
+        .iter()
+        .filter_map(|d| {
+            let share = shares.iter().find(|s| s.id == d.share_id)?;
+            Some((
+                d.id.clone(),
+                format!(
+                    "{} -> {}",
+                    node(&d.dependent_kind, &d.dependent_id),
+                    node(&share.kind, &share.item_id)
+                ),
+            ))
+        })
+        .collect();
+    Snapshot { items, dependencies }
+}
+
+/// The lead marks the portfolio reviewed: what it looks like now is kept, so later reads can say what changed.
+pub fn record_review(tx: &mut dyn Tx, user: &User, portfolio_id: &str) -> MiniResult<Value> {
+    let p = find_portfolio(tx, portfolio_id)?;
+    if !access(&p, user)? {
+        return Err(MiniError::forbidden("Only the portfolio lead can mark it reviewed."));
+    }
+    let shares = tx.portfolio_shares(&p.id)?;
+    let deps = tx.portfolio_dependencies(&p.id)?;
+    let live = live_items(tx, &shares);
+    let snapshot = serde_json::to_string(&snapshot_of(&live, &shares, &deps))
+        .map_err(|e| MiniError::internal(format!("review snapshot: {e}")))?;
+    let review = PortfolioReview {
+        id: new_id("pfr"),
+        portfolio_id: p.id.clone(),
+        reviewed_by: user.id.clone(),
+        reviewed_at: now_ms(),
+        snapshot,
+    };
+    tx.insert_portfolio_review(&review)?;
+    audit(
+        tx,
+        Some(&p.org_id),
+        Some(user),
+        "portfolio.review",
+        "portfolio",
+        &p.id,
+        json!({"items": live.len(), "dependencies": deps.len()}),
+    )?;
+    Ok(json!({"review": review_json(&review)}))
+}
+
+fn review_json(r: &PortfolioReview) -> Value {
+    json!({"id": r.id, "reviewedBy": r.reviewed_by, "reviewedAt": r.reviewed_at})
+}
+
+fn is_late(item: &Item, today: &str) -> bool {
+    !item.done && item.due.as_deref().is_some_and(|d| d < today)
+}
+
+/// Who decides what happens next about a blocker: the lead of the blocker's project; the portfolio lead when that project
+/// has none (`source` says which).
+fn decision_owner(tx: &mut dyn Tx, p: &PortfolioRow, blocker_project_id: &str) -> MiniResult<Value> {
+    let project_lead = find_project(tx, blocker_project_id)?.lead_user_id;
+    let (user_id, source) = match project_lead {
+        Some(id) => (id, "project_lead"),
+        None => (p.lead_user_id.clone(), "portfolio_lead"),
+    };
+    let name = tx.user_by_id(&user_id)?.map(|u| u.name);
+    Ok(json!({"userId": user_id, "name": name, "source": source}))
+}
+
+/// The one read path. Lead: every shared item, every dependency, what changed since the last review, and what is at risk
+/// with the reason and who decides next. Limited viewer: shared items only (title, date, done), and a dependency only when
+/// both of its ends are shared; no review mark, no risk, no counts.
 pub fn read_portfolio(tx: &mut dyn Tx, user: &User, portfolio_id: &str) -> MiniResult<Value> {
     let p = find_portfolio(tx, portfolio_id)?;
     let lead = access(&p, user)?;
@@ -429,73 +548,148 @@ pub fn read_portfolio(tx: &mut dyn Tx, user: &User, portfolio_id: &str) -> MiniR
         projects.push(json!({"id": project.id, "name": project.name, "workspaceName": workspace.name}));
     }
     let today = today_string();
-    // Item state by node, for live shares only.
-    let mut live: HashMap<String, (Item, &PortfolioShare)> = HashMap::new();
-    for s in shares.iter().filter(|s| s.withdrawn_at.is_none()) {
-        // An item deleted since sharing simply drops out.
-        if let Ok(item) = load_item(tx, &s.kind, &s.item_id) {
-            live.insert(node(&s.kind, &s.item_id), (item, s));
-        }
-    }
+    let live = live_items(tx, &shares);
+    // The lead's last review, if any; the viewer never reads it.
+    let review = if lead { tx.latest_portfolio_review(&p.id)? } else { None };
+    let before: Option<Snapshot> = review
+        .as_ref()
+        .and_then(|r| serde_json::from_str(&r.snapshot).ok());
     let mut items = Vec::new();
-    for (item, s) in live.values() {
-        let late = !item.done && item.due.as_deref().is_some_and(|d| d < today.as_str());
-        items.push(json!({
+    for (key, (item, s)) in &live {
+        let mut entry = json!({
             "shareId": s.id, "projectId": s.project_id, "kind": s.kind, "itemId": s.item_id,
-            "title": item.title, "due": item.due, "done": item.done, "late": late,
-        }));
+            "title": item.title, "due": item.due, "done": item.done, "late": is_late(item, &today),
+        });
+        if let Some(before) = &before {
+            let mut changes = Vec::new();
+            match before.items.get(key) {
+                None => changes.push("added"),
+                Some(old) => {
+                    if old.due != item.due {
+                        changes.push("due_changed");
+                        entry["previousDue"] = json!(old.due);
+                    }
+                    if !old.done && item.done {
+                        changes.push("completed");
+                    }
+                    if old.done && !item.done {
+                        changes.push("reopened");
+                    }
+                    if old.title != item.title {
+                        changes.push("retitled");
+                    }
+                }
+            }
+            entry["changes"] = json!(changes);
+        }
+        items.push(entry);
     }
     items.sort_by(|a, b| {
         (a["projectId"].as_str(), a["itemId"].as_str())
             .cmp(&(b["projectId"].as_str(), b["itemId"].as_str()))
     });
     let mut dependencies = Vec::new();
-    let mut at_risk = Vec::new();
+    let mut risks = Vec::new();
     for d in &deps {
         let Some(share) = shares.iter().find(|s| s.id == d.share_id) else {
             continue;
         };
-        let blocker = live.get(&node(&share.kind, &share.item_id));
+        let blocker_key = node(&share.kind, &share.item_id);
+        let blocker = live.get(&blocker_key);
         let dependent = live.get(&node(&d.dependent_kind, &d.dependent_id));
         if !lead && (blocker.is_none() || dependent.is_none()) {
             continue;
         }
-        let blocker_late = blocker.is_some_and(|(i, _)| {
-            !i.done && i.due.as_deref().is_some_and(|due| due < today.as_str())
-        });
-        let blocker_open = blocker.is_some_and(|(i, _)| !i.done);
+        let blocker_done = blocker.is_some_and(|(i, _)| i.done);
         let mut entry = dependency_json(d);
         entry["blockerVisible"] = json!(blocker.is_some());
-        entry["blockerDone"] = json!(blocker.is_some_and(|(i, _)| i.done));
-        if blocker_open && blocker_late {
-            at_risk.push(d.id.clone());
-        }
+        entry["blockerDone"] = json!(blocker_done);
         if !lead {
             // The viewer already knows both items; nothing else about the edge.
             entry = json!({
                 "id": d.id, "shareId": d.share_id, "dependentKind": d.dependent_kind,
-                "dependentId": d.dependent_id, "blockerDone": blocker.is_some_and(|(i, _)| i.done),
+                "dependentId": d.dependent_id, "blockerDone": blocker_done,
             });
+        } else {
+            if before.as_ref().is_some_and(|b| !b.dependencies.contains_key(&d.id)) {
+                entry["changes"] = json!(["added"]);
+            }
+            if let Some((blocker, _)) = blocker.filter(|(i, _)| !i.done) {
+                // The lead sees the dependent even when its own project never shared it.
+                let dependent = load_item(tx, &d.dependent_kind, &d.dependent_id).ok();
+                if dependent.as_ref().is_some_and(|i| i.done) {
+                    dependencies.push(entry);
+                    continue;
+                }
+                let mut reasons = Vec::new();
+                if is_late(blocker, &today) {
+                    reasons.push("late_blocker");
+                }
+                if before
+                    .as_ref()
+                    .and_then(|b| b.items.get(&blocker_key))
+                    .is_some_and(|old| old.done)
+                {
+                    reasons.push("reopened_blocker");
+                }
+                let dependent_due = dependent.as_ref().and_then(|i| i.due.as_deref());
+                if blocker.due.as_deref().zip(dependent_due).is_some_and(|(b, d)| b > d) {
+                    reasons.push("blocker_due_after_dependent");
+                }
+                if !reasons.is_empty() {
+                    risks.push(json!({
+                        "dependencyId": d.id, "reasons": reasons,
+                        "blockerItemId": share.item_id, "blockerProjectId": share.project_id,
+                        "dependentItemId": d.dependent_id, "dependentProjectId": d.dependent_project_id,
+                        "decisionOwner": decision_owner(tx, &p, &share.project_id)?,
+                    }));
+                }
+            }
         }
         dependencies.push(entry);
     }
     let mut out = json!({
         "portfolio": {"id": p.id, "name": p.name, "leadUserId": p.lead_user_id},
         "projects": projects, "items": items, "dependencies": dependencies,
-        "atRisk": at_risk, "view": if lead { "lead" } else { "limited" },
+        "view": if lead { "lead" } else { "limited" },
     });
     if lead {
         out["portfolio"] = portfolio_head(&p);
+        out["atRisk"] = json!(risks.iter().map(|r| r["dependencyId"].clone()).collect::<Vec<_>>());
+        out["risks"] = json!(risks);
+        out["review"] = json!(review.as_ref().map(review_json));
+        if let Some(before) = &before {
+            out["removedSince"] = removed_since(before, &live, &deps, &shares);
+        }
         out["withdrawn"] = json!(shares
             .iter()
             .filter(|s| s.withdrawn_at.is_some())
             .map(share_json)
             .collect::<Vec<_>>());
-    } else {
-        // A limited viewer does not learn how many projects hold nothing shared: all listed projects stay, no counts.
-        out.as_object_mut().map(|o| o.remove("atRisk"));
     }
     Ok(out)
+}
+
+/// Items and dependencies that were in the last review and are gone now (withdrawn, deleted, or the dependency removed).
+fn removed_since(
+    before: &Snapshot,
+    live: &Live<'_>,
+    deps: &[PortfolioDependency],
+    shares: &[PortfolioShare],
+) -> Value {
+    let now = snapshot_of(live, shares, deps);
+    let items: Vec<&SnapItem> = before
+        .items
+        .iter()
+        .filter(|(key, _)| !now.items.contains_key(*key))
+        .map(|(_, item)| item)
+        .collect();
+    let dependencies: Vec<&String> = before
+        .dependencies
+        .keys()
+        .filter(|id| !now.dependencies.contains_key(*id))
+        .collect();
+    json!({"items": items, "dependencies": dependencies})
 }
 
 fn today_string() -> String {
