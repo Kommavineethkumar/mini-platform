@@ -1495,6 +1495,69 @@ async function botTaskReview() {
   return m;
 }
 
+/** One task waits on another (Prompt 15): a bot's task that depends on unfinished work is not claimed by the host and
+ *  not claimed by the Agent (asked again, the same answer), Hana and Cole see the same blockers, an agent cannot force it
+ *  past them, and an old client's edit leaves them alone. The blocker done, both see it unblocked; the portal starts
+ *  nothing; the host looks at the queue again and the run goes ahead as it would have (here, at Hana's Start). */
+async function botTaskBlocked() {
+  const w = await botWorldUp();
+  const m = (metrics.scenarios["bot-task-blocked"] = {});
+  const keysTitle = `Get the keys ${run}`;
+  const title = `Open the office ${run}`;
+  const blocker = (await w.pr("POST", `workspaces/${enc(w.ws)}/tasks`, { title: keysTitle })).task;
+  const made = (await w.pr("POST", `workspaces/${enc(w.ws)}/tasks`, { title, notes: "Unlock and open up." })).task;
+  const linked = (await w.pr("POST", `tasks/${made.id}/dependencies`, { dependsOnTaskId: blocker.id })).task;
+  must(linked.blocked === true, "the task is not blocked once it depends on unfinished work", linked);
+  // the same link again (a retry) is the same answer
+  const relinked = (await w.pr("POST", `tasks/${made.id}/dependencies`, { dependsOnTaskId: blocker.id })).task;
+  must(relinked.blockedBy.length === 1, "a retried link added a second blocker", relinked.blockedBy);
+  const queued = (await w.pr("PATCH", `tasks/${made.id}`, { assignee: w.bots.solo.address })).task;
+  must(queued.work?.state === "queued", "the bot's task was not queued", queued.work);
+  // two clients, one answer: Hana and Cole both see why it cannot start
+  const coleTask = async () => (await pcall("GET", `/tasks/${enc(made.id)}`, w.cole.token)).task;
+  const hanaTask = async () => (await w.task(made.id)).task;
+  const why = (t) => JSON.stringify([t.blocked, (t.blockedBy ?? []).map((b) => [b.id, b.title, b.done])]);
+  const expected = JSON.stringify([true, [[blocker.id, keysTitle, false]]]);
+  const seenBy = [why(await hanaTask()), why(await coleTask())];
+  m.blockedSeen = seenBy.map((v) => v === expected);
+  must(m.blockedSeen.every(Boolean), "Hana and Cole do not both see the blocker", { expected, seenBy });
+  // the host does not claim it: the work stays queued, the card in To Do, no model call, no report
+  await sleep(3000);
+  const held = await hanaTask();
+  m.whileBlocked = { work: held.work?.state, column: held.column, calls: w.model.calls.filter((c) => c.user.includes(title)).length };
+  must(m.whileBlocked.work === "queued" && m.whileBlocked.calls === 0, "blocked work was started", m.whileBlocked);
+  must(held.column === made.column, "the blocked card moved", m.whileBlocked);
+  // the Agent claiming it through its portal access is refused with the blockers, and a retry gets the same answer
+  const raw = async (method, path, body) => (await w.H.call("POST", "/api/v1/cap/portal.api/request", { method, path, body, account: w.H.acct }, { token: w.agentToken, allow: ["*"] })).json;
+  const claim = async () => raw("POST", `tasks/${made.id}/work`, { from: "queued", to: "claimed", host: "harness" });
+  const claims = [await claim(), await claim()];
+  m.agentClaims = claims.map((c) => c?.status);
+  must(claims.every((c) => c?.status === 409 && JSON.stringify(c).includes("blocked_by_dependencies") && JSON.stringify(c).includes(keysTitle)), `the Agent claimed a blocked task: ${JSON.stringify(claims).slice(0, 400)}`, m);
+  must((await hanaTask()).work?.state === "queued", "the refused claim left the work out of the queue", m);
+  // nor can it force the card past its blockers
+  const forced = await raw("POST", `tasks/${made.id}/move`, { column: "doing", force: true, via: "Solo" });
+  m.agentForce = forced?.status;
+  must(forced?.status === 409, `an agent forced a blocked task to start: ${JSON.stringify(forced).slice(0, 300)}`, m);
+  // an old client that knows nothing of dependencies edits the task: they stay
+  await pcall("PATCH", `/tasks/${enc(made.id)}`, w.cole.token, { notes: "Unlock, open up, put the kettle on." });
+  must((await coleTask()).blocked === true, "an old client's edit dropped the dependency", m);
+  // the blocker done: both see it unblocked at once, and the portal itself changed nothing on the task
+  const doneMove = await w.pr("POST", `tasks/${blocker.id}/move`, { column: "done" });
+  const right = await hanaTask();
+  m.unblocked = { hana: right.blocked, cole: (await coleTask()).blocked, done: right.blockedBy[0]?.done, column: right.column };
+  must(doneMove.task.column === "done" && m.unblocked.hana === false && m.unblocked.cole === false && m.unblocked.done === true, "the finished blocker is not reflected for both", m.unblocked);
+  must(right.column === made.column, "finishing the blocker moved the dependent card", m.unblocked);
+  // the host looks at the queue again: Cole wrote the notes, so the run waits for Hana to start it, and her Start runs it
+  const waiting = await w.settled(made.id, ["done", "failed", "waiting_owner"]);
+  m.after = [waiting.task.work.state, waiting.task.work.wait];
+  must(m.after[0] === "waiting_owner" && m.after[1] === "start", `the unblocked work did not wait for Hana: ${waiting.task.work.error ?? ""}`, m);
+  const start = (await w.H.call("POST", "/api/v1/actions/invoke", { action: "agent.bot.work.v1", input: { op: "start", taskId: made.id, host: "harness" }, waitMs: 60000 })).json;
+  m.start = start.output?.outcome ?? start.status;
+  must(start.status === "ok" && ["waiting", "done"].includes(start.output?.outcome), `Hana could not start the unblocked task: ${JSON.stringify(start).slice(0, 300)}`, m);
+  must(w.model.calls.filter((c) => c.user.includes(title)).length === 1, "the unblocked task did not run once", m);
+  return m;
+}
+
 /** A lead bot splits its task between two of the owner's other bots: subtasks of it, run headless, each reporting back. */
 async function botLeadSubtasks() {
   const w = await botWorldUp();
@@ -2273,6 +2336,7 @@ const SCENARIOS = [
   { name: "bot-task-own", run: botTaskOwn },
   { name: "bot-task-colleague", run: botTaskColleague },
   { name: "bot-task-review", run: botTaskReview },
+  { name: "bot-task-blocked", run: botTaskBlocked },
   { name: "bot-lead-subtasks", run: botLeadSubtasks },
   { name: "bot-task-edited", run: botTaskEdited },
   { name: "bot-private-default", run: botPrivateDefault },
