@@ -1,0 +1,289 @@
+/**
+ * Per-run context review (Prompt 35).
+ *
+ * Before a run, the person sees every item it will read (attachments, pinned items, project instruction files, memory
+ * notes, bot skills), each with why it is included, a revision (a hash of its body) and where it is going. They may
+ * remove items, then launch with the reviewed set. At launch the run collects its context again through the SAME
+ * routine (`contextItems`) and gates it against the review (`gateContext`):
+ *
+ * - An item's id embeds the run's workspace/project scope, so an item from another project never matches a reviewed one:
+ *   a lookalike is never substituted.
+ * - A reviewed item that changed, disappeared or became unreadable blocks the run by default; with `onProblem: "omit"`
+ *   it is left out and the record says why.
+ * - An item that appeared after the review is left out ("not_reviewed"), never silently added.
+ * - Text going to the provider on a reviewed run has secrets replaced with `[redacted]` (`redactSecrets`).
+ *
+ * The run keeps a `ConsumedContext` record of what was sent, what was left out and why, or why it was blocked.
+ */
+import { coreBlock, redactSecrets, retrievedBlock, NONE, type Injected, type MemoryConfig, type MemoryContext, type MemoryEngine, type MemoryItem } from "./memory";
+import { joinProjectInstructions, projectInstructionBodies } from "./project-context";
+import type { AgentPlatform, ContextAttachment, PinnedContextItem, ProjectContextInfo, SkillInfo } from "./types";
+
+export type ContextItemKind = "attachment" | "pinned" | "instruction" | "memory" | "skill";
+
+/** The workspace and project a run reads in. Part of every item id. */
+export interface ContextScope {
+  workspace?: string;
+  project?: string;
+}
+
+/** Where the context is going: the model and provider the run will call (and the model it falls back to). */
+export interface ContextDestination {
+  provider?: string;
+  model?: string;
+  fallbackModel?: string;
+}
+
+export interface ContextItem {
+  /** `kind:workspace/project:local-id`. Stable across preview and launch while the item is the same item. */
+  id: string;
+  kind: ContextItemKind;
+  label: string;
+  /** Why the run reads it, in plain words. */
+  reason: string;
+  /** A hash of the body as read; a different revision means the content changed since the review. */
+  revision: string;
+  scope: ContextScope;
+  bytes: number;
+  /** Secrets that will be replaced with `[redacted]` before the body is sent. */
+  redactions: number;
+}
+
+/** An item the run would read but cannot, because the host refused access. */
+export interface DeniedContextItem {
+  id: string;
+  kind: ContextItemKind;
+  label: string;
+}
+
+export interface ContextPreview {
+  scope: ContextScope;
+  destination: ContextDestination;
+  items: ContextItem[];
+  denied: DeniedContextItem[];
+  createdAt: number;
+}
+
+/** What the person approved: the items they kept (at the revision they saw) and the ones they took out. */
+export interface ContextReview {
+  scope: ContextScope;
+  destination: ContextDestination;
+  items: { id: string; revision: string }[];
+  removed?: string[];
+  /** What to do when a reviewed item changed, is missing or was denied. Default "block". */
+  onProblem?: "block" | "omit";
+}
+
+export type ContextProblem = "changed" | "missing" | "denied" | "scope_changed" | "destination_changed";
+export type LeftOutReason = "removed" | "not_reviewed" | ContextProblem;
+
+/** What a reviewed run actually sent, what it left out and why, or why it did not start. */
+export interface ConsumedContext {
+  scope: ContextScope;
+  destination: ContextDestination;
+  sent: { id: string; kind: ContextItemKind; label: string; revision: string; redactions: number }[];
+  leftOut: { id: string; label?: string; reason: LeftOutReason }[];
+  blocked?: { problems: { id: string; label?: string; reason: ContextProblem }[] };
+  at: number;
+}
+
+/** The raw material a run reads, as loaded for this run. Preview and launch build it the same way. */
+export interface RunSources {
+  scope: ContextScope;
+  attachments?: readonly ContextAttachment[];
+  pinned?: readonly PinnedContextItem[];
+  project?: ProjectContextInfo;
+  /** Memory notes always shown (pinned, preference, procedure). */
+  memoryCore?: readonly MemoryItem[];
+  /** Memory notes recalled for this message. */
+  memoryRecalled?: readonly MemoryItem[];
+  skills?: readonly { name: string; body: string }[];
+}
+
+const encoder = new TextEncoder();
+
+export function contextItemId(kind: ContextItemKind, scope: ContextScope, local: string): string {
+  return `${kind}:${scope.workspace ?? ""}/${scope.project ?? ""}:${local}`;
+}
+
+/** An attachment's local id: its position and label in the message (attachments travel with the message itself). */
+export function attachmentKey(a: Pick<ContextAttachment, "label">, index: number): string {
+  return `${index}:${a.label}`;
+}
+
+function attachmentBody(a: ContextAttachment): string {
+  return [a.kind, a.label, a.text, a.data ?? "", a.url ?? "", a.excerpt ?? ""].join("\u0000");
+}
+
+/** sha-256 of the text (hex, first 32 characters). */
+export async function revisionOf(text: string): Promise<string> {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) throw new Error("Context review needs Web Crypto to fingerprint items.");
+  const digest = new Uint8Array(await subtle.digest("SHA-256", encoder.encode(text)));
+  return Array.from(digest.slice(0, 16), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** Every item the run will read, in the order they reach the model. */
+export async function contextItems(src: RunSources): Promise<ContextItem[]> {
+  const { scope } = src;
+  const raw: { kind: ContextItemKind; local: string; label: string; reason: string; body: string; sent: string }[] = [];
+  (src.attachments ?? []).forEach((a, i) => raw.push({ kind: "attachment", local: attachmentKey(a, i), label: a.label, reason: "Attached to this message", body: attachmentBody(a), sent: `${a.text}\n${a.excerpt ?? ""}` }));
+  for (const x of src.pinned ?? []) raw.push({ kind: "pinned", local: x.id, label: x.label, reason: "Pinned to this chat", body: x.content, sent: x.content });
+  for (const f of projectInstructionBodies(src.project)) raw.push({ kind: "instruction", local: f.path, label: f.path, reason: "Instruction file of this project", body: f.body, sent: f.body });
+  for (const m of src.memoryCore ?? []) raw.push({ kind: "memory", local: m.id, label: m.text.slice(0, 80), reason: "Saved note always shown in this scope", body: m.text, sent: m.text });
+  for (const m of src.memoryRecalled ?? []) raw.push({ kind: "memory", local: m.id, label: m.text.slice(0, 80), reason: "Saved note recalled as relevant to this message", body: m.text, sent: m.text });
+  for (const s of src.skills ?? []) raw.push({ kind: "skill", local: s.name, label: s.name, reason: "Skill this bot always works with", body: s.body, sent: s.body });
+  return Promise.all(raw.map(async (r) => ({
+    id: contextItemId(r.kind, scope, r.local),
+    kind: r.kind,
+    label: r.label,
+    reason: r.reason,
+    revision: await revisionOf(r.body),
+    scope: { ...scope },
+    bytes: encoder.encode(r.body).byteLength,
+    redactions: redactSecrets(r.sent).count,
+  })));
+}
+
+/** Instruction files the host refused, as items the person can see are missing. */
+export function deniedItems(src: Pick<RunSources, "scope" | "project">): DeniedContextItem[] {
+  return (src.project?.denied ?? []).map((path) => ({ id: contextItemId("instruction", src.scope, path), kind: "instruction", label: path }));
+}
+
+const sameScope = (a: ContextScope, b: ContextScope) => (a.workspace ?? "") === (b.workspace ?? "") && (a.project ?? "") === (b.project ?? "");
+const sameDestination = (a: ContextDestination, b: ContextDestination) =>
+  (a.provider ?? "") === (b.provider ?? "") && (a.model ?? "") === (b.model ?? "") && (a.fallbackModel ?? "") === (b.fallbackModel ?? "");
+
+/**
+ * Compare the context collected at launch with what the person reviewed. Returns the ids the run may send and the record
+ * to keep. A changed scope or destination always blocks: there is nothing meaningful to "leave out" when the whole run
+ * goes elsewhere.
+ */
+export function gateContext(
+  review: ContextReview,
+  current: readonly ContextItem[],
+  at: { scope: ContextScope; destination: ContextDestination; denied?: readonly DeniedContextItem[]; now: number },
+): { allowed: Set<string>; consumed: ConsumedContext } {
+  const byId = new Map(current.map((x) => [x.id, x]));
+  const denied = new Set((at.denied ?? []).map((d) => d.id));
+  const reviewed = new Set(review.items.map((x) => x.id));
+  const removed = new Set(review.removed ?? []);
+  const problems: { id: string; label?: string; reason: ContextProblem }[] = [];
+  const hard: typeof problems = [];
+  if (!sameScope(review.scope, at.scope)) hard.push({ id: "*", reason: "scope_changed" });
+  if (!sameDestination(review.destination, at.destination)) hard.push({ id: "*", reason: "destination_changed" });
+  const allowed = new Set<string>();
+  for (const r of review.items) {
+    const cur = byId.get(r.id);
+    if (!cur) problems.push({ id: r.id, reason: denied.has(r.id) ? "denied" : "missing" });
+    else if (cur.revision !== r.revision) problems.push({ id: r.id, label: cur.label, reason: "changed" });
+    else allowed.add(r.id);
+  }
+  const leftOut: ConsumedContext["leftOut"] = [];
+  for (const x of current) if (!reviewed.has(x.id)) leftOut.push({ id: x.id, label: x.label, reason: removed.has(x.id) ? "removed" : "not_reviewed" });
+  for (const id of removed) if (!byId.has(id)) leftOut.push({ id, reason: "removed" });
+  const base = { scope: { ...at.scope }, destination: { ...at.destination }, at: at.now };
+  const block = hard.length > 0 || (problems.length > 0 && (review.onProblem ?? "block") === "block");
+  if (block) return { allowed: new Set(), consumed: { ...base, sent: [], leftOut, blocked: { problems: [...hard, ...problems] } } };
+  leftOut.push(...problems);
+  const sent = current.filter((x) => allowed.has(x.id)).map((x) => ({ id: x.id, kind: x.kind, label: x.label, revision: x.revision, redactions: x.redactions }));
+  return { allowed, consumed: { ...base, sent, leftOut } };
+}
+
+/** A person-readable reason a run did not start. */
+export function blockedMessage(consumed: ConsumedContext): string {
+  const p = consumed.blocked?.problems ?? [];
+  const what = (r: ContextProblem) => ({ changed: "changed", missing: "is no longer available", denied: "can no longer be read", scope_changed: "", destination_changed: "" })[r];
+  if (p.some((x) => x.reason === "scope_changed")) return "The chat moved to another workspace or project after the context was reviewed. Review it again before running.";
+  if (p.some((x) => x.reason === "destination_changed")) return "The model or provider changed after the context was reviewed. Review it again before running.";
+  const lines = p.map((x) => `${x.label ?? x.id.split(":").slice(2).join(":")} ${what(x.reason)}`);
+  return `Context changed since it was reviewed, so the run did not start: ${lines.join("; ")}. Review it again, or remove those items.`;
+}
+
+// ---- applying a gate decision to what the run sends
+
+/** Attachments the person kept, with secrets redacted. */
+export function sendableAttachments(list: readonly ContextAttachment[] | undefined, scope: ContextScope, allowed: ReadonlySet<string>): ContextAttachment[] {
+  return (list ?? []).flatMap((a, i) => allowed.has(contextItemId("attachment", scope, attachmentKey(a, i)))
+    ? [{ ...a, text: redactSecrets(a.text).text, ...(a.excerpt ? { excerpt: redactSecrets(a.excerpt).text } : {}) }]
+    : []);
+}
+
+export function sendablePinned(list: readonly PinnedContextItem[] | undefined, scope: ContextScope, allowed: ReadonlySet<string>): PinnedContextItem[] {
+  return (list ?? []).filter((x) => allowed.has(contextItemId("pinned", scope, x.id))).map((x) => ({ ...x, content: redactSecrets(x.content).text }));
+}
+
+/** The instruction files the person kept, as a fresh info object (the chat's cached copy is left as it is). */
+export function sendableProject(info: ProjectContextInfo | undefined, scope: ContextScope, allowed: ReadonlySet<string>): ProjectContextInfo | undefined {
+  if (!info) return undefined;
+  const kept = projectInstructionBodies(info).filter((f) => allowed.has(contextItemId("instruction", scope, f.path))).map((f) => ({ path: f.path, body: redactSecrets(f.body).text }));
+  return {
+    ...info,
+    files: kept.map((f) => ({ ...info.files.find((x) => x.path === f.path)!, bytes: encoder.encode(f.body).byteLength })),
+    text: joinProjectInstructions(kept),
+  };
+}
+
+export function sendableSkills(list: readonly { name: string; body: string }[], scope: ContextScope, allowed: ReadonlySet<string>): { name: string; body: string }[] {
+  return list.filter((s) => allowed.has(contextItemId("skill", scope, s.name))).map((s) => ({ ...s, body: redactSecrets(s.body).text }));
+}
+
+// ---- loading, shared by the run loop and the preview so both read the same way
+
+export const MAX_BOT_SKILLS = 5;
+export const MAX_BOT_SKILL_CHARS = 8_000;
+export const MAX_BOT_SKILLS_TOTAL = 20_000;
+
+/** Skills a bot always works with, read in full (bounded). */
+export async function readBotSkills(p: Pick<AgentPlatform, "readSkill" | "listSkills">, names: readonly string[] | undefined, listed?: SkillInfo[]): Promise<{ name: string; body: string }[]> {
+  const out: { name: string; body: string }[] = [];
+  if (!names?.length || !p.readSkill) return out;
+  const known = listed?.length ? listed : await p.listSkills?.().catch(() => [] as SkillInfo[]) ?? [];
+  let total = 0;
+  for (const raw of names.slice(0, MAX_BOT_SKILLS)) {
+    const name = raw.replace(/^\/+/, "").trim();
+    if (!name) continue;
+    const info = known.find((x) => x.name === name || x.id === name);
+    const body = await p.readSkill(info?.id ?? name).catch(() => undefined);
+    const text = body?.body?.trim().slice(0, Math.min(MAX_BOT_SKILL_CHARS, MAX_BOT_SKILLS_TOTAL - total)) ?? "";
+    if (!text) continue;
+    total += text.length;
+    out.push({ name: body?.name || name, body: text });
+    if (total >= MAX_BOT_SKILLS_TOTAL) break;
+  }
+  return out;
+}
+
+/** The memory blocks for a run, and the notes each one shows (so they can be reviewed one by one). */
+export interface MemorySelection {
+  core: Injected;
+  recalled: Injected;
+  coreItems: MemoryItem[];
+  recalledItems: MemoryItem[];
+  /** Everything the selection was made from, so a reviewed run can rebuild the blocks from the kept notes only. */
+  items: MemoryItem[];
+  hits: { item: MemoryItem; score: number }[];
+}
+
+export const NO_MEMORY: MemorySelection = { core: NONE, recalled: NONE, coreItems: [], recalledItems: [], items: [], hits: [] };
+
+export async function selectMemory(memory: Pick<MemoryEngine, "items" | "recall">, ctx: MemoryContext, text: string, cfg: MemoryConfig, canWrite: boolean): Promise<MemorySelection> {
+  const items = await memory.items(ctx);
+  const hits = await memory.recall(text, ctx, { limit: cfg.retrievalK * 3 });
+  return memoryBlocks(items, hits, cfg, canWrite);
+}
+
+/** The memory blocks rebuilt from the notes a review kept (redacted), so no note the person did not see can slip in. */
+export function reviewedMemory(sel: MemorySelection, scope: ContextScope, allowed: ReadonlySet<string>, cfg: MemoryConfig, canWrite: boolean): MemorySelection {
+  const keep = (m: MemoryItem) => allowed.has(contextItemId("memory", scope, m.id));
+  const clean = (m: MemoryItem): MemoryItem => ({ ...m, text: redactSecrets(m.text).text });
+  return memoryBlocks(sel.items.filter(keep).map(clean), sel.hits.filter((h) => keep(h.item)).map((h) => ({ ...h, item: clean(h.item) })), cfg, canWrite);
+}
+
+/** Build the two memory blocks from the given notes (all of them, or only the ones a review kept). */
+export function memoryBlocks(items: MemoryItem[], hits: { item: MemoryItem; score: number }[], cfg: MemoryConfig, canWrite: boolean): MemorySelection {
+  const core = coreBlock(items, cfg, canWrite);
+  const recalled = retrievedBlock(hits, cfg, new Set(core.ids));
+  const pick = (ids: string[], from: MemoryItem[]) => ids.map((id) => from.find((x) => x.id === id)).filter((x): x is MemoryItem => !!x);
+  return { core, recalled, coreItems: pick(core.ids, items), recalledItems: pick(recalled.ids, hits.map((h) => h.item)), items, hits };
+}
