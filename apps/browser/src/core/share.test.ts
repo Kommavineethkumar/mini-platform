@@ -1,6 +1,40 @@
 import { describe, expect, it } from "vitest";
-import { shareData, openUrlOf } from "./share";
+import { shareData, openUrlOf, teammateShare } from "./share";
 import { downloadStatus, type Download } from "./downloads";
+
+describe("Send to a teammate", () => {
+  const page = { url: "https://docs.example/guide#setup", title: "Setup guide", excerpt: "Install, then sign in." };
+  const to = { name: "Carol", workspaceId: "ws1", workspaceName: "Review", members: ["Alice", "Carol"] };
+
+  it("says what is sent, to whom, and that the page itself stays live", () => {
+    const s = teammateShare(page, to)!;
+    expect(s.confirm).toEqual([
+      "Sending: a link to the live page “Setup guide” (docs.example), with a saved excerpt of what you saw.",
+      "To: Carol — the snapshot opens only for members of Review (Alice, Carol).",
+      "The page is not copied. Carol opens it in their own browser, which may ask them to sign in.",
+    ]);
+  });
+
+  it("is a workspace-scoped org snapshot whose body keeps the link and the excerpt apart", () => {
+    const s = teammateShare(page, to)!;
+    expect(s.request).toEqual({
+      kind: "note",
+      title: "Setup guide",
+      visibility: "org",
+      workspaceId: "ws1",
+      content: "Link to a live page (not a copy): https://docs.example/guide#setup\n\nSaved excerpt, as shared:\nInstall, then sign in.",
+    });
+    expect(s.message("https://portal.test/s/abc")).toBe("Shared with you: “Setup guide”\nhttps://portal.test/s/abc");
+  });
+
+  it("says nothing was saved when there is no excerpt, and refuses pages that are not on the web", () => {
+    const s = teammateShare({ url: "https://a.example/", title: "A" }, to)!;
+    expect(s.confirm[0]).toBe("Sending: a link to the live page “A” (a.example). Nothing from the page is saved.");
+    expect(s.request.content).toBe("Link to a live page (not a copy): https://a.example/");
+    expect(teammateShare(null, to)).toBeNull();
+    expect(teammateShare({ url: "mini://start", title: "Start" }, to)).toBeNull();
+  });
+});
 
 describe("Browser intents", () => {
   it("shares web pages only", () => {
