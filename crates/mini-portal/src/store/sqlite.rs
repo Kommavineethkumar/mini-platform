@@ -1,6 +1,8 @@
 //! SQLite implementation of [`Tx`]: WAL, foreign keys on, migrations by name (`schema_migrations`), a small
 //! connection pool. SQL is kept portable: TEXT ids, INTEGER unix-ms timestamps and booleans, TEXT JSON.
 
+mod p59_escalation;
+
 use super::{Backend, CountTable, Tx};
 use crate::model::*;
 use crate::tasks::{Board, Column, TaskComment, TaskRow};
@@ -480,6 +482,9 @@ CREATE TABLE IF NOT EXISTS joint_runs(
   PRIMARY KEY(org_id, id));
 CREATE INDEX IF NOT EXISTS joint_runs_work_order ON joint_runs(org_id, work_order_id);
 "# },
+
+    // Prompt 59: blocked-job escalation (owners per work order, pending decisions with their single escalation).
+    Migration { name: "p59_blocked_escalation", hooks: &[], sql: p59_escalation::SCHEMA },
 ];
 
 /// One step of the schema, known by a name that never changes. A database records the names it applied

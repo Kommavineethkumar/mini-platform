@@ -602,6 +602,7 @@ pub fn router(state: PortalState) -> Router {
         .merge(crate::relay::api_routes())
         .merge(crate::federation::routes::api())
         .merge(crate::compute_pool::routes::api())
+        .merge(p59_blocked_escalation::routes())
         .fallback(not_found);
 
     Router::new()
@@ -2780,3 +2781,5 @@ async fn open_snapshot(
             .await?,
     ))
 }
+
+mod p59_blocked_escalation;
