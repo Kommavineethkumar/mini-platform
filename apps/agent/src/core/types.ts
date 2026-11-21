@@ -267,6 +267,10 @@ export interface Run {
   rootConversationId?: string;
   /** Sites the person allowed sensitive actions on during this run (H6b), after the first one. */
   sites?: string[];
+  /** The skills that governed this run, with the version each had then (see `RunSkill`). */
+  skills?: RunSkill[];
+  /** The workspace and project the run listed its skills in, to check later whether a version was superseded. */
+  skillsContext?: RunContext;
   /** The site the run started on (H6b). */
   firstSite?: string;
   steps: Step[];
@@ -346,6 +350,8 @@ export interface ContextAttachment {
   mediaType?: string;
   /** Raw base64 payload (without `data:...;base64,` prefix) when `kind === "image"`. */
   data?: string;
+  /** The skill a `skill` attachment carries, as it was when the person invoked it. */
+  skill?: Pick<SkillInfo, "id" | "name" | "source" | "version" | "scope" | "scopeId">;
   /** Provenance of a hand-off from another app (a Browser page or selection): the source URL and the excerpt the person chose. */
   url?: string;
   excerpt?: string;
@@ -950,9 +956,12 @@ export type AskResult =
 
 export interface AgentPlatform {
   complete(req: CompleteRequest, signal?: AbortSignal): AsyncIterable<ModelChunk>;
-  /** Skills the person or an installed app provides (names and descriptions only). Absent on older hosts. */
-  listSkills?(): Promise<SkillInfo[]>;
-  readSkill?(id: string): Promise<SkillBody | undefined>;
+  /**
+   * Skills the person, an installed app or the team provides (names and descriptions only). Absent on older hosts.
+   * `context` lists them for a run's own workspace and project instead of the active one.
+   */
+  listSkills?(context?: RunContext): Promise<SkillInfo[]>;
+  readSkill?(id: string, context?: RunContext): Promise<SkillBody | undefined>;
   /** Ask the person whether a run that reached its token budget may go on. Headless platforms omit it: the run stops. */
   askBudget?(q: BudgetQuestion, signal?: AbortSignal): Promise<"continue" | "stop">;
   listTools(): Promise<ActionInfo[]>;
@@ -992,8 +1001,11 @@ export interface RunContext {
   project?: string;
 }
 
+/** Where a team skill was published in the portal; the closest one wins a clashing name (project, workspace, org). */
+export type SkillScope = "org" | "workspace" | "project";
+
 export interface SkillInfo {
-  /** `profile:<name>` or `app:<appId>:<name>`. */
+  /** `profile:<name>`, `app:<appId>:<name>`, `team:<org>:<name>` or `team:<org>:<scope>:<scopeId>:<name>`. */
   id: string;
   /** The `/name` in the composer. */
   name: string;
@@ -1001,6 +1013,25 @@ export interface SkillInfo {
   source: string;
   /** An earlier source already provides this name. */
   shadowed?: boolean;
+  /** The portal's version of a team skill; profile and app skills have none. */
+  version?: number;
+  /** A team skill's portal scope and that scope's portal id. */
+  scope?: SkillScope;
+  scopeId?: string;
+}
+
+/** How a skill governed a run: offered in its prompt, read in full (by the model, a bot or a delegation), or invoked as `/name`. */
+export type SkillUseKind = "listed" | "read" | "invoked";
+
+/** A skill as a run used it, kept with the run: a later republish or retraction never rewrites it. */
+export interface RunSkill {
+  id: string;
+  name: string;
+  source: string;
+  version?: number;
+  scope?: SkillScope;
+  scopeId?: string;
+  uses: SkillUseKind[];
 }
 
 export interface SkillBody extends SkillInfo {

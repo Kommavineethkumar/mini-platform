@@ -26,7 +26,8 @@ import { botSkillsBlock, extractSources, interactionPrompt, personaPrompt, pinne
 import { NoProgressDetector, classifyError, retryAfterMs, shouldRetryError, sleep } from "./resilience";
 import { ExecutionCheckpoint, ResumeDecisionRequired, forgetGoalRun, goalForModel, recoveryResult, resumeRun as resumeInterruptedRun, supportsExecutionCheckpoint } from "./resume";
 import { resolveRole, roleBlock, roleFromBot } from "./roles";
-import { skillsBlock } from "./skills";
+import { promptSkills, skillsBlock } from "./skills";
+import { noteSkill, skillFromReadOutput } from "./skillUse";
 import { SNAPSHOT_SINKS, SnapshotRecorder, contentOf, deleteRefs, snapshotRefs, titleOf } from "./snapshots";
 import { AgentStore, ConversationIndexError, ConversationWriteUncertainError, K, MemoryKv, adoptListFields, titleFrom, type BotClaim, type ClaimSealReason } from "./store";
 import { BudgetPool, MAX_FANOUT_CONCURRENCY, MAX_REPORT_CHARS, Mutex, childProgressLine, fenceReport, runChildTurn, touchesBrowser, type ChildRunHost, type SubAgentSpec } from "./subagents";
@@ -1085,20 +1086,25 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   const fileAgents = !isSub ? await loadFileAgents(p, { mode: guard.mode, rules: opts.permissionRules ?? conv.permissionRules, task: runId, scope: runContext, signal }) : { roles: [], warnings: [] };
   for (const text of fileAgents.warnings) run.segments.push({ type: "notice", kind: "info", text: `Agent files: ${text}` });
   let skills: SkillInfo[] = [];
-  if (!isSub && offered.some((a) => a.id === "agent.skill.read.v1")) skills = await p.listSkills?.().catch(() => [] as SkillInfo[]) ?? [];
+  // Skills are listed for the run's own workspace and project, so a project chat never sees another project's skills.
+  if (!isSub && offered.some((a) => a.id === "agent.skill.read.v1")) skills = await p.listSkills?.(runContext).catch(() => [] as SkillInfo[]) ?? [];
+  if (runContext?.workspace || runContext?.project) run.skillsContext = { ...runContext };
+  for (const s of promptSkills(skills)) noteSkill(run, s, "listed");
+  for (const a of input.attachments ?? []) if (a.kind === "skill" && a.skill) noteSkill(run, a.skill, "invoked");
   // Skills a bot always works with, read in full (bounded) into its system prompt.
   const botSkills: { name: string; body: string }[] = [];
   const roleSkills = opts.roleSpec?.skills ?? (!isSub && conv.bot ? conv.botSkills : undefined);
   if (roleSkills?.length && p.readSkill) {
-    const listed = skills.length ? skills : await p.listSkills?.().catch(() => [] as SkillInfo[]) ?? [];
+    const listed = skills.length ? skills : await p.listSkills?.(runContext).catch(() => [] as SkillInfo[]) ?? [];
     let total = 0;
     for (const raw of roleSkills.slice(0, MAX_BOT_SKILLS)) {
       const name = raw.replace(/^\/+/, "").trim();
       if (!name) continue;
       const info = listed.find((x) => x.name === name || x.id === name);
-      const body = await p.readSkill(info?.id ?? name).catch(() => undefined);
+      const body = await p.readSkill(info?.id ?? name, runContext).catch(() => undefined);
       const text = body?.body?.trim().slice(0, Math.min(MAX_BOT_SKILL_CHARS, MAX_BOT_SKILLS_TOTAL - total)) ?? "";
       if (!text) continue;
+      noteSkill(run, body!, "read");
       total += text.length;
       botSkills.push({ name: body?.name || name, body: text });
       if (total >= MAX_BOT_SKILLS_TOTAL) break;
@@ -1835,9 +1841,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     let childTask = inp.task;
     if (inp.skill) {
       const name = inp.skill.replace(/^\/+/, "");
-      const available = (skills.length ? skills : await p.listSkills?.().catch(() => []) ?? []).find((s) => s.name === name || s.id === name);
-      const body = available ? await p.readSkill?.(available.id).catch(() => undefined) : undefined;
+      const available = (skills.length ? skills : await p.listSkills?.(runContext).catch(() => []) ?? []).find((s) => s.name === name || s.id === name);
+      const body = available ? await p.readSkill?.(available.id, runContext).catch(() => undefined) : undefined;
       if (!body) return err(`No readable skill named ${name} is available.`);
+      noteSkill(run, body, "read");
       childTask = `${inp.task}\n\nFollow this skill guidance (${body.name}):\n${body.body.slice(0, 60_000)}`;
     }
     const { mode: childMode, maxSteps: childMaxSteps, model, thinking } = childSettings(inp, roleSpec);
@@ -2363,6 +2370,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       const cleanOutput = extractToolImages(withoutEnvelope(res.output));
       const extracted = web.web ? cleanOutput : extractToolImages(res.output);
       step.output = storable(cleanOutput.output);
+      if (action.id === "agent.skill.read.v1" && !step.error) {
+        const read = skillFromReadOutput(cleanOutput.output, skills);
+        if (read) noteSkill(run, read, "read");
+      }
       let content = resultForModel(extracted.output);
       if (web.web) {
         content = wrapUntrusted(action.id, web, content);
@@ -2529,6 +2540,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     if (!ownsSteers || !control?.hasSteers()) return false;
     for (const st of control.takeSteers()) {
       run.segments.push({ type: "steer", text: st.text });
+      for (const a of st.attachments ?? []) if (a.kind === "skill" && a.skill) noteSkill(run, a.skill, "invoked");
       textSeg = undefined;
       thinkSeg = undefined;
       appendUser(conv!.history, userContent(st.text, st.attachments));
