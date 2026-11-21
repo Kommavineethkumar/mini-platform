@@ -216,7 +216,11 @@ export function LiveBar(p: LiveBarProps): JSX.Element | null {
   const [ending, setEnding] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const timerBtn = useRef<HTMLSpanElement>(null);
-  const left = live && state.timer ? Math.max(0, state.timer.endsAt - now) : null;
+  // Never more than the countdown's own length: this clock may be a moment behind the one that
+  // started it, and a five minute countdown must not open on 5:01.
+  const left = live && state.timer
+    ? Math.max(0, Math.min(state.timer.endsAt - now, state.timer.endsAt - state.timer.startedAt))
+    : null;
   const timeUp = left === 0;
   const said = useLiveAnnouncement(snap, timeUp);
 
@@ -369,13 +373,16 @@ export function LivePeople({ session, focusLabel }: LivePeopleProps): JSX.Elemen
       <ul class="live-people" aria-label={snap.phase === "live" ? "People in this session" : "People here"}>
         {snap.people.map((person) => {
           const looking = person.focus === null ? null : focusLabel?.(person.focus) ?? null;
+          // A personal workspace has nobody signed in, so its one person arrives without a name.
+          const given = person.name.trim();
+          const name = given || (person.me ? "You" : "Someone");
           return (
             <li key={person.id} data-me={person.me ? "true" : undefined}>
               <span class="peer-chip" data-peer-hue={person.hue === null ? undefined : peerHue(person.hue)} aria-hidden="true">
                 {person.hue !== null && <span class="peer-glyph">{peerShape(person.hue)}</span>}
-                <span>{peerInitials(person.name)}</span>
+                <span>{peerInitials(name)}</span>
               </span>
-              <span class="live-person-name">{person.name}{person.me && <span class="live-bar-meta"> (you)</span>}</span>
+              <span class="live-person-name">{name}{person.me && given !== "" && <span class="live-bar-meta"> (you)</span>}</span>
               {looking && <span class="live-person-focus">Looking at {looking}</span>}
               {person.reaction && (
                 <span class="live-person-react" role="img" aria-label={LIVE_REACTION_MARKS[person.reaction].label} title={LIVE_REACTION_MARKS[person.reaction].label}>
@@ -385,7 +392,7 @@ export function LivePeople({ session, focusLabel }: LivePeopleProps): JSX.Elemen
               {person.hand !== null && <Pill kind="warn" icon="hand">Hand up</Pill>}
               {person.host && <Pill kind="neutral" icon="star">Host</Pill>}
               {snap.canControl && !person.me && (
-                <Button size="sm" kind="ghost" label={`Make ${person.name} the host`} onClick={() => pass(person.id)}>Make host</Button>
+                <Button size="sm" kind="ghost" label={`Make ${name} the host`} onClick={() => pass(person.id)}>Make host</Button>
               )}
             </li>
           );

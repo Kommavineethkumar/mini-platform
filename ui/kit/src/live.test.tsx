@@ -205,6 +205,12 @@ describe("LiveBar", () => {
     expect(root.querySelector('[role="status"]')!.textContent).toBe("Time is up");
   });
 
+  it("never shows more time left than the countdown was set for", () => {
+    const s = fake(snap({ state: { ...running, timer: { label: "", startedAt: T0, endsAt: T0 + 5 * MIN } } }));
+    mount(<LiveBar session={s.session} now={T0 - 400} />);
+    expect(root.querySelector(".live-timer")!.getAttribute("aria-label")).toBe("Timer: 5:00 left");
+  });
+
   it("calls a countdown without a label Timer", () => {
     const s = fake(snap({ state: { ...running, timer: { label: " ", startedAt: T0, endsAt: T0 + MIN } } }));
     mount(<LiveBar session={s.session} now={T0} />);
@@ -340,6 +346,15 @@ describe("LivePeople", () => {
     expect(rows[2]!.querySelector(".peer-glyph")).toBeNull();
     expect(rows[0]!.querySelector(".peer-chip")!.getAttribute("data-peer-hue")).toBe("0");
     expect(root.querySelector("button")).toBeNull();
+  });
+
+  it("gives a person who arrives without a name one to be read by", () => {
+    const s = fake(hosting({ people: [{ ...me, name: "", host: true }, { ...amy, name: "  " }] }));
+    mount(<LivePeople session={s.session} />);
+    const rows = [...root.querySelectorAll(".live-people > li")];
+    expect(rows.map((li) => li.querySelector(".live-person-name")!.textContent)).toEqual(["You", "Someone"]);
+    expect(rows[0]!.querySelector(".peer-chip")!.textContent).not.toBe("");
+    expect(root.querySelector("button")!.getAttribute("aria-label")).toBe("Make Someone the host");
   });
 
   it("names the list plainly outside a session and says nothing about a focus it has no word for", () => {

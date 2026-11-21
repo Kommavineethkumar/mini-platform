@@ -687,10 +687,11 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 .live-bursts { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .live-burst { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border: 1px solid var(--peer, var(--hair)); border-radius: 999px; background: var(--ground); font-size: var(--fs-meta); white-space: nowrap; animation: mini-rise var(--dur-enter) var(--ease) both; }
 .live-people { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
-.live-people > li { display: flex; align-items: center; gap: 8px; min-height: var(--hit-sm); padding: 2px 4px; border-radius: var(--r-sm); }
+/* A row wraps in a narrow list: what the person is looking at drops to a line of its own. */
+.live-people > li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: var(--hit-sm); padding: 2px 4px; border-radius: var(--r-sm); }
 .live-people > li[data-me="true"] { background: var(--sel); }
-.live-person-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.live-person-focus { color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; }
+.live-person-name { flex: 1 1 48px; min-width: 48px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-person-focus { order: 1; flex: 1 1 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; }
 .live-person-react { font-size: var(--fs-lead); line-height: 1; }
 :root[data-motion="reduced"] .live-burst { animation: none; }
 
