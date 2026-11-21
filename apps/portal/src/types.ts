@@ -127,12 +127,20 @@ export interface OrgTask extends Partial<TaskAssignee> {
   createdBy?: Brief | null; createdAt?: number; updatedAt?: number; commentCount?: number;
   scope?: { workspace: { id: string; name: string }; project: { id: string; name: string } | null };
   blockedBy?: string[];
+  /** True while a task it waits on is open (absent from older portals). */
+  blocked?: boolean;
+  /** A high-risk task's agent-run approval: `pending` once someone asked (absent from older portals). */
+  approvalStatus?: string | null;
+  /** Who handed the task to its assignee: a person reviews what their bot brings back (Prompt 14). */
+  assignedBy?: string | null;
 }
 
 export type SnapshotKind = "board" | "run" | "note" | "dashboard" | "report";
 export interface SnapshotMeta {
   id: string; kind: SnapshotKind | string; title: string; authorId: string; authorName?: string;
   workspaceId?: string | null; projectId?: string | null; size?: number; createdAt: number; expiresAt?: number | null;
+  /** When it was pinned to its project's home; `null` when not pinned, absent from portals that predate pins. */
+  pinnedAt?: number | null; pinnedBy?: string | null;
 }
 export interface Snapshot extends SnapshotMeta { body: unknown }
 

@@ -5,6 +5,7 @@ import { Async, ErrorState, Note, Page, confirmDialog, run, toast, useBusy, useR
 import { AREAS, DEFAULT_RULE, FIELDS, enforcementNote, enforcerOf, RULE_DECISIONS, diffPolicy, formToJson, jsonToForm, splitPolicyRows, validate, type FieldSpec, type PolicyArea, type PolicyRow, type RiskRule, type Values } from "../policy";
 import { can } from "../perms";
 import { useSession } from "../session";
+import { PolicyImpact } from "./PolicyImpact";
 import { bare, fmtTime, plural } from "../util";
 
 export function Policies() {
@@ -40,6 +41,7 @@ function PolicyEditor({ area, rows, editable, onChanged }: { area: PolicyArea; r
   const [values, setValues] = useState<Values>(initial.values);
   const [showErrors, setShowErrors] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [impact, setImpact] = useState(false);
   const [busy, wrap] = useBusy();
   useEffect(() => setValues(initial.values), [initial]);
 
@@ -81,6 +83,7 @@ function PolicyEditor({ area, rows, editable, onChanged }: { area: PolicyArea; r
           <Button disabled={busy || !dirty} onClick={() => { setValues(initial.values); setShowErrors(false); }} title="Undo edits you have not saved">Discard changes</Button>
           {(draftDiffers || (dirty && !!published)) && <Button icon="history" disabled={busy} onClick={restorePublished}>Restore published to draft</Button>}
           <Button disabled={busy || !dirty} onClick={() => wrap(saveDraft)}>Save draft</Button>
+          {area === "agent" && <Button icon="eye" disabled={busy || dirty || !draft} onClick={() => setImpact(true)} title={dirty ? "Save the draft first" : !draft ? "Save a draft first" : "See what this draft would change for teams"}>Preview impact…</Button>}
           <Button kind="primary" disabled={busy || (!!published && changes.length === 0)} onClick={() => { setShowErrors(true); if (Object.keys(errors).length) { toast("Fix the highlighted fields first.", "error"); return; } setPublishing(true); }}>Publish…</Button>
         </>}
       </div>
@@ -90,6 +93,8 @@ function PolicyEditor({ area, rows, editable, onChanged }: { area: PolicyArea; r
       <div style={{ display: "flex", flexDirection: "column" }}>
         {FIELDS[area].map((f, i) => <FieldRow key={f.key} area={area} f={f} first={i === 0} value={values[f.key]} onChange={(v) => set(f.key, v)} error={showErrors ? errors[f.key] : undefined} disabled={!editable} />)}
       </div>
+
+      {impact && draft && <PolicyImpact org={org} draftKey={JSON.stringify(draft.json)} onClose={() => setImpact(false)} onPublished={onChanged} />}
 
       {publishing && (
         <PublishDialog area={area} version={nextVersion} changes={changes} first={!published} members={s.badges.members || s.people.length} onClose={() => setPublishing(false)}

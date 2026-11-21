@@ -17,7 +17,7 @@ import {
   setDockHeight, weights, type DetentPoint, type DetentState, type ItemSlot, type Mode, type ShellLayout, type ViewItem,
 } from "../state/layout";
 import {
-  appById, apps as appList, detentCaught, dragging, focusView, focused, insertItem, isRuntimeWindow, itemTitle, lastAbsorbed, launchable, layout, layoutHistory, maxPanes,
+  appById, apps as appList, detentCaught, dragging, firstRunShown, focusView, focused, insertItem, isRuntimeWindow, itemTitle, lastAbsorbed, launchable, layout, layoutHistory, maxPanes,
   moveItem, openBeside, openCore, openView, peerWindows, sendViews, setLayout, sidebarShown, slotsOf, soloPane, tearOff, titles, winH, islands,
 } from "../state/store";
 import { layoutMode, modeInfo, setLayoutMode } from "../state/layoutMode";
@@ -583,7 +583,8 @@ export function Panes() {
         <Pane key={it.id} item={it} focusedPane={it.id === focusId} multi={cols.length + (dock ? 1 : 0) > 1} pos={it.slot === "pane" ? colPos(slotIndex.get(it.id)!) : undefined} bare={it.id === soloId}
           style={it.slot === "dock" ? dockStyle : place(slotIndex.get(it.id)!)} />
       ))}
-      {Array.from({ length: n }, (_, i) => i).filter((i) => !slots[i]).map((i) => <EmptySlot key={`e${i}`} index={i} style={place(i)} />)}
+      {/* The first-run choice stands in for the empty pane: never both, one on top of the other. */}
+      {!firstRunShown.value && Array.from({ length: n }, (_, i) => i).filter((i) => !slots[i]).map((i) => <EmptySlot key={`e${i}`} index={i} style={place(i)} />)}
 
       {Array.from({ length: n - 1 }, (_, i) => {
         const v = colValue(i);

@@ -174,7 +174,20 @@ export interface LinkStatus {
 // ---------------------------------------------------------------- the app-side client
 
 type Handle = (name: string, fn: (args: unknown) => unknown) => () => void;
-const raf = (fn: () => void) => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(() => fn()) : setTimeout(fn, 16));
+/** How long a publish waits for an animation frame before it leaves on a timer instead. */
+const UNPAINTED_FLUSH_MS = 50;
+/**
+ * Run `fn` once, on the next animation frame or `UNPAINTED_FLUSH_MS` later, whichever comes first. A frame the browser does
+ * not paint (hidden, 1px, off screen: a provider with no face of its own, such as Voice's session view) gets no animation
+ * frames at all, and what it publishes must still leave it.
+ */
+function nextFlush(fn: () => void): void {
+  const hasRaf = typeof requestAnimationFrame === "function";
+  let done = false, frame = 0;
+  const timer = setTimeout(() => { if (hasRaf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(frame); run(); }, hasRaf ? UNPAINTED_FLUSH_MS : 16);
+  function run() { if (done) return; done = true; clearTimeout(timer); fn(); }
+  if (hasRaf) frame = requestAnimationFrame(run);
+}
 
 export interface LinkConsumer {
   readonly status: LinkStatus;
@@ -304,7 +317,7 @@ export function makeLink(getBridge: () => Bridge, handle: Handle): MiniLink {
         if (state) { const s = state; state = null; b.post("link.publish", { link, kind: "state", data: s.v }); }
         if (signal) { const v = signal; signal = null; b.post("link.publish", { link, kind: "signal", data: v }); }
       };
-      const schedule = () => { if (!queued) { queued = true; raf(flush); } };
+      const schedule = () => { if (!queued) { queued = true; nextFlush(flush); } };
       return {
         publish(data) { state = { v: data }; schedule(); },
         signal(values) { signal = values; schedule(); },

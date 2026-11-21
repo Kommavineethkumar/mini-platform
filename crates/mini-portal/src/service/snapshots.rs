@@ -42,7 +42,7 @@ pub struct SnapshotIn {
     pub redact: Option<bool>,
 }
 
-fn meta(tx: &mut dyn Tx, s: &SnapshotRow) -> MiniResult<Value> {
+pub(crate) fn meta(tx: &mut dyn Tx, s: &SnapshotRow) -> MiniResult<Value> {
     let by = match tx.user_by_id(&s.created_by)? {
         Some(u) => json!({"id": u.id, "name": u.name}),
         None => json!({"id": s.created_by, "name": "Unknown"}),
@@ -51,6 +51,8 @@ fn meta(tx: &mut dyn Tx, s: &SnapshotRow) -> MiniResult<Value> {
         "id": s.id, "orgId": s.org_id, "title": s.title, "kind": s.kind, "visibility": s.visibility,
         "workspaceId": s.workspace_id, "projectId": s.project_id, "createdBy": by,
         "createdAt": s.created_at, "expiresAt": s.expires_at, "revokedAt": s.revoked_at, "bytes": s.content.len(),
+        // Always present (null when not pinned), so a client can tell this portal knows about pins from one that predates them.
+        "pinnedAt": s.pinned_at, "pinnedBy": s.pinned_by,
     }))
 }
 
@@ -175,6 +177,8 @@ pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: SnapshotIn, pu
         expires_at,
         revoked_at: None,
         revoked_by: None,
+        pinned_at: None,
+        pinned_by: None,
     };
     tx.insert_snapshot(&row)?;
     audit(
@@ -255,4 +259,60 @@ pub fn revoke(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniResu
         audit(tx, Some(&org.id), Some(user), "snapshot.revoke", "snapshot", &s.id, json!({"title": s.title, "createdBy": s.created_by}))?;
     }
     Ok(json!({"ok": true, "revoked": true, "alreadyRevoked": !changed}))
+}
+
+/// How many snapshots one project's home shows pinned: "a few", so the home stays a starting point rather than a second list.
+pub const MAX_PINS_PER_PROJECT: usize = 5;
+
+#[derive(Deserialize)]
+pub struct PinIn {
+    pub pinned: bool,
+}
+
+/// `POST /orgs/{org}/snapshots/{id}/pin {pinned}`: pin a live project-scoped snapshot to that project's home, or unpin it.
+/// Someone who cannot see the project gets the same `404` as for a snapshot that does not exist; among those who can, only
+/// the person who shared it or a manager of the project (project manager, workspace or org admin) may change the pin.
+pub fn pin(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: PinIn) -> MiniResult<Value> {
+    let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
+    let now = now_ms();
+    let s = tx
+        .snapshot_by_id(id)?
+        .filter(|s| s.org_id == org.id && live(s, now) && scope_visible(tx, user, s))
+        .ok_or_else(|| MiniError::not_found("Snapshot not found."))?;
+    let Some(project_id) = s.project_id.clone() else {
+        return Err(MiniError::invalid("Only a snapshot shared to a project can be pinned to that project's home."));
+    };
+    if s.created_by != user.id && !perm::can(tx, user, Perm::ManageProject, &Target::Project(project_id.clone()))? {
+        return Err(MiniError::forbidden("Only the person who shared this snapshot or a manager of the project can pin or unpin it."));
+    }
+    if input.pinned == s.pinned_at.is_some() {
+        return Ok(json!({"snapshot": meta(tx, &s)?, "changed": false}));
+    }
+    if input.pinned {
+        let pinned = tx
+            .snapshots_for_org(&org.id)?
+            .iter()
+            .filter(|o| o.project_id.as_deref() == Some(project_id.as_str()) && o.pinned_at.is_some() && live(o, now))
+            .count();
+        if pinned >= MAX_PINS_PER_PROJECT {
+            return Err(MiniError::new(
+                ErrorCode::Conflict,
+                format!("This project already has {MAX_PINS_PER_PROJECT} pinned items. Unpin one before pinning another."),
+            ));
+        }
+    }
+    tx.set_snapshot_pin(&s.id, input.pinned.then_some((now, user.id.as_str())))?;
+    let action = if input.pinned { "snapshot.pin" } else { "snapshot.unpin" };
+    audit(
+        tx,
+        Some(&org.id),
+        Some(user),
+        action,
+        "snapshot",
+        &s.id,
+        json!({"title": s.title, "kind": s.kind, "workspaceId": s.workspace_id, "projectId": project_id}),
+    )?;
+    let s = tx.snapshot_by_id(&s.id)?.ok_or_else(|| MiniError::not_found("Snapshot not found."))?;
+    Ok(json!({"snapshot": meta(tx, &s)?, "changed": true}))
 }
