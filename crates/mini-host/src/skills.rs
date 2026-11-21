@@ -196,13 +196,16 @@ pub fn collect(state: &S, ctx: &Context) -> MiniResult<Vec<Skill>> {
 /// Ids name the scope (`team:<org>:<name>`, `team:<org>:workspace:<id>:<name>`, `team:<org>:project:<id>:<name>`) so
 /// a clashing name stays readable by id while the closer scope wins by name.
 fn team_skills(state: &S, ctx: &Context) -> Vec<Skill> {
+    // only a context the person has, completed from the account tree (so `org` is set even when the caller named
+    // just a workspace and project, and a project is only taken inside its own workspace)
+    let Ok(Some(ctx)) = crate::dispatch::known_context(state, ctx) else { return vec![] };
     let (Some(acct), Some(org)) = (ctx.account.as_deref(), ctx.org.as_deref()) else { return vec![] };
     let Some(entry) = crate::orgdata::get(state, acct, org) else { return vec![] };
     let ws = ctx.workspace.strip_prefix(&format!("{acct}/")).filter(|w| !w.is_empty());
     let empty = Vec::new();
     let scoped = |kind: &str, id: &str| entry.scoped.get(&crate::orgdata::scope_key(kind, id)).unwrap_or(&empty);
     let mut layers: Vec<(&'static str, String, &Vec<crate::orgdata::TeamSkill>)> = Vec::new();
-    // a project is only taken inside its workspace (`known_context` checked it belongs there); the portal decided
+    // a project is only taken inside its workspace (`known_context` above checked it belongs there); the portal decided
     // which scopes the person may see when the cache was filled
     if let (Some(_), Some(p)) = (ws, ctx.project.as_deref()) {
         layers.push(("project", p.to_string(), scoped("project", p)));
