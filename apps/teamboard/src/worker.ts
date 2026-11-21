@@ -5,7 +5,7 @@ import { defineWorker } from "@mini/sdk/worker";
 import type { Actor, WorkerCtx } from "@mini/sdk/worker";
 import { assignedTo, assigneeUserId, findField, inOrganisation, isBotAssignee, isBotTask, matchesFieldFilter, resolveAssignee, resolveColumn, serverAssignee, slimTask, visibleFields } from "./core";
 import type { Comment, Ctx, FieldDef, Person, SlimTask, Task } from "./core";
-import { NoBoardError, boardApi } from "./portal";
+import { NoBoardError, boardApi, workspaceProjects } from "./portal";
 import { dueSoonWidget, myOpenWidget, notInOrganisation } from "./widgets";
 import type { TaskWidget } from "./widgets";
 import type { BoardApi, PortalClient } from "./portal";
@@ -25,9 +25,11 @@ export type Actions = {
     output: { columns: { id: string; name: string }[]; fields: FieldInfo[]; cardFields: string[]; template: string | null };
   };
   "teamboard.task.create.v1": {
-    input: { title: string; notes?: string; column?: string; assignee?: string; due?: string; labels?: string[]; fields?: Record<string, unknown> };
+    input: { title: string; notes?: string; column?: string; assignee?: string; due?: string; labels?: string[]; fields?: Record<string, unknown>; project?: string };
     output: { task: SlimTask };
   };
+  "teamboard.projects.list.v1": { input: Record<string, never>; output: { projects: { id: string; name: string }[] } };
+  "teamboard.project.people.v1": { input: { project: string }; output: { people: { id: string; name: string; email?: string }[] } };
   "teamboard.task.update.v1": {
     input: { id: string; title?: string; notes?: string; column?: string; assignee?: string | null; due?: string | null; labels?: string[]; fields?: Record<string, unknown> };
     output: { task: SlimTask };
@@ -155,6 +157,15 @@ export const isPersonal = (ctx: Pick<WorkerCtx, "context">): boolean => !inOrgan
 
 const need = (ctx: WorkerCtx): BoardApi => (isPersonal(ctx) ? personalApi(workerStore(ctx), ctx.context as Ctx, Date.now, writerOf(ctx.actor)) : boardApi(capClient(ctx), ctx.context as Ctx));
 
+/** The board of a project the caller names (an id from `teamboard.projects.list.v1`); the current board when none is named. Only organisations have projects. */
+function needIn(ctx: WorkerCtx, project: unknown): BoardApi {
+  if (project === undefined) return need(ctx);
+  if (typeof project !== "string" || !/^[A-Za-z0-9_.:-]{1,80}$/.test(project.trim())) throw new Error('"project" must be a project id from teamboard.projects.list.v1.');
+  const id = project.trim();
+  if (isPersonal(ctx)) throw new Error("A personal board has no projects: leave project out.");
+  return boardApi(capClient(ctx), { ...(ctx.context as Ctx), project: id });
+}
+
 /** The caller's own portal user id, fetched only when the assignee says "me". */
 async function meFor(ctx: WorkerCtx, assignee: unknown): Promise<string> {
   if (typeof assignee !== "string" || !/^(me|myself)$/i.test(assignee.trim())) return "";
@@ -237,8 +248,18 @@ export default defineWorker<Actions>({
     return { columns: data.board.columns, fields: visibleFields(data.board.fields).map(fieldInfo), cardFields: data.board.cardFields ?? [], template: data.board.template ?? null };
   },
 
+  async "teamboard.projects.list.v1"(_input, ctx) {
+    if (isPersonal(ctx)) return { projects: [] };
+    return { projects: await workspaceProjects(capClient(ctx), ctx.context as Ctx) };
+  },
+
+  async "teamboard.project.people.v1"(input, ctx) {
+    const data = await needIn(ctx, input?.project).board();
+    return { people: data.people.map((p: Person) => ({ id: p.id, name: p.name, ...(p.email ? { email: p.email } : {}) })) };
+  },
+
   async "teamboard.task.create.v1"(input, ctx) {
-    const api = need(ctx);
+    const api = needIn(ctx, input?.project);
     const title = requireText(input?.title, "title", 200);
     const needsBoard = input?.column !== undefined || input?.assignee !== undefined || input?.fields !== undefined;
     const data = needsBoard ? await api.board() : null;
