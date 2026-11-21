@@ -18,6 +18,7 @@
 //!
 //! Phase 1 stops here: nothing reads a folder, writes the catalog, or touches the network.
 
+pub mod import;
 mod result;
 #[cfg(test)]
 mod tests;
