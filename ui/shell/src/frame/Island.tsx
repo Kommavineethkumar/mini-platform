@@ -136,15 +136,17 @@ export function IslandView() {
   const now = activityNow.value;
   return (
     <>
-      <div class="island-wrap" role="group" aria-label="Activity island" data-presenter={byApp ? "app" : "builtin"} style={byApp ? { background: "transparent", boxShadow: "none" } : undefined}>
+      <div class="island-wrap" role="group" aria-label="Activity island" data-presenter={byApp ? "app" : "builtin"} style={byApp ? { background: "transparent", boxShadow: "none" } : undefined}
+        data-glass={byApp ? undefined : ""} data-glass-id={byApp ? undefined : "island"}>
         {byApp
-          // The Island app draws the pill in a box over this slot; the slot keeps the band's layout steady.
+          // The Island app draws the pill in a box over this slot; the slot keeps the band's layout steady. Under Liquid
+          // Glass the shell's own pills are glass capsules (liquid.css); the app's box is the app's to mark.
           ? (
             <>
               <div class="island-slot" aria-hidden="true" style={{ width: Math.max(pillW.value, 120), height: "var(--isl-h, 30px)" }} />
               {/* The app has nothing on show (it docks no box): the shell keeps a quiet pill here, the way into Voice. */}
               {dock.value.w === 0 && voice && !mic && (
-                <button type="button" class="island rest" data-testid="island-rest" aria-label="Start voice" title="Start voice" onClick={() => startVoice("button")}
+                <button type="button" class="island rest" data-testid="island-rest" data-glass="" data-glass-id="island-rest" aria-label="Start voice" title="Start voice" onClick={() => startVoice("button")}
                   style={{ position: "absolute", left: "50%", top: "50%", transform: "translate(-50%, -50%)" }}>
                   <Icon name="mic" size={13} /><span class="rest-label">Voice</span>
                 </button>

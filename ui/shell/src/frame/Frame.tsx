@@ -13,12 +13,14 @@ import { pushFocusedAppMenu, runNativeAppMenuCommand } from "../state/nativeAppM
 import { setAppMenuHandler } from "../state/desktopBridge";
 import { installOcclusion, occlude, postDesktop } from "../state/occlusion";
 import { installGlassBridge } from "../state/glassBridge";
+import { effectiveLook } from "../state/glass";
 import { closeThisWindow } from "../state/popWindows";
 import { installMenus } from "../state/menus";
 import { notifyView } from "./appCommand";
 import { runCommand } from "./commands";
 import { stepWorkspace } from "../state/workspaceStep";
 import "./native.css";
+import "./liquid.css";
 import { resolvePage } from "../state/pages";
 import { IncomingReview } from "./IncomingReview";
 import { UpdateReview } from "./UpdateReview";
@@ -62,8 +64,9 @@ installMenus(); // menus end on navigation and on the desktop's native-click rep
 effect(() => (islandOpen.value ? occlude("island") : undefined));
 // The sidebar as a floating sheet (rail / hidden modes) sits over the panes too.
 effect(() => (sidebarSheet.value && stagedSidebarMode.value !== "full" ? occlude("sidebar-sheet") : undefined));
+// The sidebar transparency washes Classic's vibrant plane (native.css); Liquid Glass paints no plane (liquid.css).
 effect(() => {
-  const value = sidebarTransparency.value;
+  const value = effectiveLook.value === "liquid" ? null : sidebarTransparency.value;
   const root = document.documentElement;
   root.toggleAttribute("data-sidebar-transparency", value !== null);
   if (value === null) root.style.removeProperty("--sidebar-transparency");
@@ -287,7 +290,7 @@ export function Frame() {
       {mode !== "hidden" && <Sidebar onPeekEnter={startPeek} onPeekCancel={cancelPeek} onPeekLeave={leavePeek} />}
       {mode === "hidden" && lm === "shell" && sidebarHidden.value && sidebarHoverReveal.value && <div class="sb-edge" onMouseEnter={startPeek} onMouseLeave={leavePeek} />}
       <TopBand />
-      <main id="main" class="main"><Panes /></main>
+      <main id="main" class="main" data-glass="" data-glass-id="stage"><Panes /></main>
       {/* Every app iframe of the window: placed over the slots above, never re-parented (frame/layer/). */}
       <FrameLayer />
       {sidebarSheet.value && (mode !== "full") && (
