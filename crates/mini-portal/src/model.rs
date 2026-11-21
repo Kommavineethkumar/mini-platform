@@ -369,6 +369,66 @@ pub struct Listing {
     pub note: Option<String>,
 }
 
+str_enum!(
+    /// What a staged rollout stages. Only `app` (a catalog package) has a catalog to gate today; `kit` is reserved for team
+    /// workspace kits (Prompt 26), which plug in by matching on the subject in `service::rollouts`.
+    RolloutSubjectKind { App => "app", Kit => "kit" }
+);
+str_enum!(
+    /// Where a staged rollout is (docs/design/staged-rollout.md § Stages).
+    /// `pilot`: offered to the pilot workspaces only. `paused`: offered to no one new; installs stay. `broad`: offered to
+    /// everyone in the org. `stopped`: withdrawn for good, installs stay. `rolledBack`: withdrawn, and pilot hosts go back to
+    /// `fromVersion` with their data.
+    RolloutStage { Pilot => "pilot", Paused => "paused", Broad => "broad", Stopped => "stopped", RolledBack => "rolledBack" }
+);
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RolloutSubject {
+    pub kind: RolloutSubjectKind,
+    /// For `app`: the package id.
+    pub id: String,
+}
+
+/// A pilot workspace's report on the new version.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RolloutCheck {
+    pub workspace_id: String,
+    pub by: String,
+    pub ok: bool,
+    pub note: Option<String>,
+    pub at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RolloutEvent {
+    pub stage: RolloutStage,
+    pub by: String,
+    pub at: i64,
+    pub note: Option<String>,
+}
+
+/// An org's staged rollout of one version of one subject.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Rollout {
+    pub id: String,
+    pub org_id: String,
+    pub subject: RolloutSubject,
+    /// The version everyone else keeps, and where a rollback goes. `None`: the subject is new to the org.
+    pub from_version: Option<String>,
+    pub to_version: String,
+    pub pilot_workspaces: Vec<String>,
+    pub stage: RolloutStage,
+    pub checks: Vec<RolloutCheck>,
+    pub history: Vec<RolloutEvent>,
+    pub created_by: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct TemplateItem {
@@ -477,6 +537,31 @@ pub struct SkillRow {
     pub retracted_at: Option<i64>,
 }
 
+/// One published version of a workspace kit (docs/PORTAL_API.md § Workspace kits). `body` is the validated kit JSON.
+#[derive(Debug, Clone)]
+pub struct KitRow {
+    pub org_id: String,
+    pub name: String,
+    pub version: i64,
+    pub description: String,
+    pub body: String,
+    pub created_by: String,
+    pub created_at: i64,
+    pub retracted_at: Option<i64>,
+}
+
+/// One joint run (Prompt 58): the validated `joint_run::JointRun` as JSON, plus the columns the portal looks it up by.
+#[derive(Debug, Clone)]
+pub struct JointRunRow {
+    pub org_id: String,
+    pub id: String,
+    pub work_order_id: String,
+    pub state: String,
+    pub body: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
 #[derive(Debug, Clone)]
 pub struct ScopedSkillRow {
     pub org_id: String,
@@ -521,6 +606,24 @@ pub struct AccessReviewRow {
 pub struct AccessReviewItemRow {
     pub review_id: String, pub user_id: String, pub role_snapshot: String, pub decision: String,
     pub reviewer_id: Option<String>, pub note: Option<String>, pub decided_at: Option<i64>,
+}
+
+/// Why someone no longer sees a project or workspace: written when they are removed from it, read back only by them.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccessNotice {
+    pub id: String,
+    pub user_id: String,
+    pub org_id: String,
+    /// `project` or `workspace`.
+    pub scope_kind: String,
+    pub scope_id: String,
+    /// The name when it happened: a later rename does not change what they were told.
+    pub scope_name: String,
+    pub removed_by: Option<String>,
+    /// How: `members` (a member list change) or `access_review`.
+    pub via: String,
+    pub at: i64,
 }
 
 #[derive(Debug, Clone)]
@@ -592,6 +695,80 @@ pub struct SnapshotRow {
     pub expires_at: i64,
     pub revoked_at: Option<i64>,
     pub revoked_by: Option<String>,
+    /// Pinned to its project's home (project-scoped snapshots only): when, and by whom.
+    pub pinned_at: Option<i64>,
+    pub pinned_by: Option<String>,
+}
+
+str_enum!(
+    /// Where a cross-team work order stands. `Submitted` and `Clarifying` still wait on the receiving team's lead, and
+    /// are the only states the requester can withdraw from; the rest are settled or in the receiving team's hands.
+    WorkOrderStatus {
+        Submitted => "submitted", Clarifying => "clarifying", Accepted => "accepted",
+        Declined => "declined", Withdrawn => "withdrawn", Delivered => "delivered"
+    }
+);
+impl WorkOrderStatus {
+    /// Still waiting on the receiving team's decision.
+    pub fn is_open(self) -> bool {
+        matches!(self, Self::Submitted | Self::Clarifying)
+    }
+}
+
+/// A link one side chose to show the other on a work order. Nothing else of either workspace travels with it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkOrderLink {
+    pub label: String,
+    pub url: String,
+}
+
+/// One step in a work order's life, kept so both teams read the same trail.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorkOrderEvent {
+    pub at: i64,
+    /// User id of whoever took the step.
+    pub by: String,
+    /// submit | clarify | answer | accept | decline | withdraw | deliver
+    pub action: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+/// What the receiving team hands back: a summary and the links it chose to share, never its board or chats.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkOrderResult {
+    pub summary: String,
+    #[serde(default)]
+    pub links: Vec<WorkOrderLink>,
+    pub delivered_by: String,
+    pub delivered_at: i64,
+}
+
+/// Work one team (a workspace) asks of another in the same org, without either joining the other's workspace.
+#[derive(Debug, Clone)]
+pub struct WorkOrderRow {
+    pub id: String,
+    pub org_id: String,
+    pub from_workspace_id: String,
+    pub to_workspace_id: String,
+    pub requested_by: String,
+    /// The requester's own key for this request: sending it again returns the first order instead of a second.
+    pub dedupe_key: String,
+    pub objective: String,
+    pub acceptance: String,
+    pub links: Vec<WorkOrderLink>,
+    pub status: WorkOrderStatus,
+    pub decided_by: Option<String>,
+    pub decided_at: Option<i64>,
+    /// The receiving team's accountable person, named when the order is accepted.
+    pub owner_user_id: Option<String>,
+    /// The registered Agent that person may use for it, if any.
+    pub bot_id: Option<String>,
+    pub result: Option<WorkOrderResult>,
+    pub history: Vec<WorkOrderEvent>,
+    pub created_at: i64,
+    pub updated_at: i64,
 }
 
 /// The org model gateway settings. `config` holds the provider secrets, so it is never serialized to a client as is
@@ -917,6 +1094,8 @@ pub enum NotificationAbout<'a> {
     TaskAssigned { task: &'a str, assignee: &'a Address },
     /// The bot `assignee` the recipient gave the task to moved its work to `state` (done, failed, waiting for its owner).
     TaskWork { task: &'a str, assignee: &'a Address, state: WorkState },
+    /// Someone asked for the high-risk task's approval, and the recipient is one who can decide it.
+    ReviewRequested { task: &'a str },
 }
 
 str_enum!(
@@ -1117,6 +1296,23 @@ pub struct TaskWork {
     pub held: Option<HeldReport>,
     /// Queued work that may not be claimed before this time (the bot is over its runs per hour).
     pub deferred_until: Option<i64>,
+}
+
+/// Whether new dispatch is paused for one work order (a root task and the subtasks split from it): one row per order, moved only
+/// by compare-and-set on `revision` (Prompt 56, `service::run_control`). No row means never paused (revision 0).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DispatchPause {
+    /// The work order's root task.
+    pub task_id: String,
+    pub org_id: String,
+    pub paused: bool,
+    pub revision: i64,
+    pub reason: String,
+    /// Who paused, who resumed, and when each happened (the last of each).
+    pub paused_by: Option<String>,
+    pub paused_at: Option<i64>,
+    pub resumed_by: Option<String>,
+    pub resumed_at: Option<i64>,
 }
 
 #[cfg(test)]

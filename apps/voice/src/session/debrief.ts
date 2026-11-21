@@ -1,0 +1,262 @@
+// The debrief session: an explicit, visible recording → text → editable draft → exact preview → share to one named project.
+//
+// This is deliberately not the voice controller. It never listens on its own, never hands text to the Agent, never writes the
+// history (`voice.recent`) and never sends audio anywhere: the only transcriber it accepts is one the host says runs on this device.
+// Everything it holds (clip, transcript, draft) is in memory, private to this view, and gone on cancel, publish or dispose.
+import { explainMic } from "../core/errors";
+import {
+  addLine, buildDraft, buildPreview, editLine, renameTerm, setExcerptRemoved, setKeepTranscript, setProject, setTaskAssignee, setTitle,
+  type Draft, type Member, type Preview, type PreviewItem, type Project,
+} from "../core/debrief";
+import type { Clip, Recording } from "../platform/recorder";
+
+/** A debrief recording stops by itself after this long: it is meant for a short spoken handoff, not a meeting. */
+export const MAX_DEBRIEF_MS = 5 * 60_000;
+
+export type DebriefPhase =
+  | "idle" | "capturing" | "transcribing" | "transcribe_failed" | "draft" | "previewing" | "publishing" | "publish_failed" | "published" | "cancelled" | "failed";
+
+export interface DebriefError { kind: "mic" | "unsupported" | "transcribe" | "empty" | "publish" | "stale" | "blocked"; message: string }
+
+export interface DebriefState {
+  phase: DebriefPhase;
+  error: DebriefError | null;
+  /** Set only while capturing, so the view can show "Recording" and a running time the whole way. */
+  recordingSince: number | null;
+  draft: Draft | null;
+  preview: Preview | null;
+  /** How many of the preview's items the project already has (a retry only sends the rest). */
+  sent: number;
+  /** What a finished share reached, kept after the draft is gone. */
+  published: { project: string; items: number } | null;
+  /** Whether this device can turn a recording into text without sending it anywhere. */
+  canTranscribeHere: boolean;
+}
+
+/** Everything the session needs from outside. The browser one is in platform/host.ts; tests pass fakes. */
+export interface DebriefPlatform {
+  now(): number;
+  newId(): string;
+  after(ms: number, fn: () => void): () => void;
+  canRecord(): boolean;
+  /** Opens the microphone. Rejects like getUserMedia does (NotAllowedError, NotFoundError …). */
+  startRecording(): Promise<Recording>;
+  /** Turns a clip into text on this device. Absent when the host has no on-device transcriber: the person types or pastes instead. */
+  transcribeLocally?(clip: Clip): Promise<string>;
+  projects(): Promise<Project[]>;
+  members(projectId: string): Promise<Member[]>;
+  /** Creates one item in the project (a Teamboard task). Resolves to the new id. */
+  createItem(projectId: string, item: PreviewItem): Promise<{ id: string }>;
+}
+
+export function explainTranscribeLocal(e: unknown): DebriefError {
+  const m = (e as { message?: string })?.message;
+  return { kind: "transcribe", message: `Could not turn the recording into text${m ? `: ${m}` : "."} Your recording is still here: try again, or type what you said instead.` };
+}
+
+export function explainPublish(e: unknown): DebriefError {
+  const code = (e as { code?: string })?.code;
+  const m = (e as { message?: string })?.message ?? "";
+  const why =
+    code === "request_denied" ? "That was not allowed." :
+    code === "forbidden" ? "You can't add to that project." :
+    code === "network_error" ? "Can't reach the portal right now." :
+    code === "timeout" ? "The portal took too long." :
+    m || "Something went wrong.";
+  return { kind: "publish", message: `${why} Nothing is lost: your draft is still here. Try sharing again.` };
+}
+
+const initial = (canTranscribeHere: boolean): DebriefState => ({ phase: "idle", error: null, recordingSince: null, draft: null, preview: null, sent: 0, published: null, canTranscribeHere });
+
+export class DebriefSession {
+  private s: DebriefState;
+  private listeners = new Set<() => void>();
+  private rec: Recording | null = null;
+  private clip: Clip | null = null;
+  private stopTimer: (() => void) | null = null;
+  private ledger = new Map<string, string>();
+  private ids = 0;
+  private token = 0;
+  private opening = false;
+
+  constructor(private p: DebriefPlatform) { this.s = initial(!!p.transcribeLocally); }
+
+  get state(): DebriefState { return this.s; }
+  subscribe(fn: () => void): () => void { this.listeners.add(fn); return () => this.listeners.delete(fn); }
+  private set(patch: Partial<DebriefState>) { this.s = { ...this.s, ...patch }; for (const l of [...this.listeners]) l(); }
+  private nextId = () => `u${++this.ids}`;
+
+  /** Whether a recording or a transcription is in flight (the view keeps its "recording" banner on for exactly this). */
+  get busy() { return this.s.phase === "capturing" || this.s.phase === "transcribing"; }
+
+  private drop() {
+    this.stopTimer?.(); this.stopTimer = null;
+    try { this.rec?.cancel(); } catch { /* already stopped */ }
+    this.rec = null;
+    this.clip = null;
+  }
+
+  // ---------------------------------------------------------------- capture
+
+  /** The only way a recording starts: the person pressed Record. */
+  async start(): Promise<void> {
+    if (this.opening || !["idle", "cancelled", "failed", "published"].includes(this.s.phase)) return;
+    this.ledger.clear();
+    const mine = ++this.token;
+    this.set({ ...initial(this.s.canTranscribeHere), phase: "idle" });
+    if (!this.p.canRecord()) { this.set({ phase: "failed", error: { kind: "unsupported", message: "This view can't record audio here. Type or paste what you want to hand off instead." } }); return; }
+    let rec: Recording;
+    this.opening = true;
+    try { rec = await this.p.startRecording(); } catch (e) {
+      this.opening = false;
+      if (mine === this.token) this.set({ phase: "failed", error: { kind: "mic", message: explainMic(e).message } });
+      return;
+    }
+    this.opening = false;
+    if (mine !== this.token) { rec.cancel(); return; } // cancelled while the microphone was opening
+    this.rec = rec;
+    this.set({ phase: "capturing", recordingSince: this.p.now() });
+    this.stopTimer = this.p.after(MAX_DEBRIEF_MS, () => { void this.stop(); });
+  }
+
+  /** Stop recording and turn it into a draft. */
+  async stop(): Promise<void> {
+    if (this.s.phase !== "capturing" || !this.rec) return;
+    const rec = this.rec;
+    this.stopTimer?.(); this.stopTimer = null;
+    this.rec = null;
+    const mine = this.token;
+    this.set({ phase: "transcribing", recordingSince: null });
+    try { this.clip = await rec.stop(); } catch (e) {
+      if (mine === this.token) this.set({ phase: "failed", error: { kind: "mic", message: explainMic(e).message } });
+      return;
+    }
+    await this.transcribe(mine);
+  }
+
+  /** Try the transcription again with the recording we still hold. */
+  async retryTranscription(): Promise<void> {
+    if (this.s.phase !== "transcribe_failed" || !this.clip) return;
+    this.set({ phase: "transcribing", error: null });
+    await this.transcribe(this.token);
+  }
+
+  private async transcribe(mine: number): Promise<void> {
+    const clip = this.clip;
+    const local = this.p.transcribeLocally;
+    if (!clip) return;
+    if (!local) {
+      this.set({ phase: "transcribe_failed", error: { kind: "unsupported", message: "This device has no on-device speech-to-text, and your recording is not sent anywhere else. Type or paste what you said instead." } });
+      return;
+    }
+    let text: string;
+    try { text = await local(clip); } catch (e) {
+      if (mine === this.token) this.set({ phase: "transcribe_failed", error: explainTranscribeLocal(e) });
+      return;
+    }
+    if (mine !== this.token) return; // cancelled meanwhile: the draft must not appear
+    this.clip = null; // the recording is not needed once we have the words
+    this.fromText(text);
+  }
+
+  /** Build the draft from text the person typed or pasted (or a fixture). The held recording, if any, is discarded. */
+  submitTranscript(text: string): void {
+    if (!["idle", "transcribe_failed", "failed", "cancelled", "published"].includes(this.s.phase)) return;
+    this.ledger.clear();
+    this.drop();
+    ++this.token;
+    this.fromText(text);
+  }
+
+  private fromText(text: string) {
+    const draft = buildDraft({ id: this.p.newId(), transcript: text, today: new Date(this.p.now()).toISOString().slice(0, 10) });
+    if (!draft.excerpts.length) { this.drop(); this.set({ phase: "failed", draft: null, error: { kind: "empty", message: "Nothing was heard. Try again a little closer to the microphone, or type it." } }); return; }
+    this.set({ phase: "draft", error: null, draft, preview: null, sent: 0 });
+  }
+
+  // ---------------------------------------------------------------- draft
+
+  private edit(fn: (d: Draft) => Draft) {
+    const d = this.s.draft;
+    // Not once a share has started: items already in the project must match what the person last previewed.
+    if (!d || (this.s.phase !== "draft" && this.s.phase !== "previewing")) return;
+    // Any change after the preview means the person has to look at the new preview before sharing.
+    this.set({ draft: fn(d), preview: null, phase: "draft", error: null });
+  }
+
+  setTitle(title: string) { this.edit((d) => setTitle(d, title)); }
+  renameTerm(from: string, to: string) { this.edit((d) => renameTerm(d, from, to)); }
+  setExcerptRemoved(id: string, removed: boolean) { this.edit((d) => setExcerptRemoved(d, id, removed)); }
+  editLine(group: "summary" | "questions" | "tasks", id: string, patch: { text?: string; included?: boolean }) { this.edit((d) => editLine(d, group, id, patch)); }
+  addLine(group: "summary" | "questions" | "tasks", text: string) { this.edit((d) => addLine(d, group, text, this.nextId)); }
+  setAssignee(taskId: string, memberId: string | null) { this.edit((d) => setTaskAssignee(d, taskId, memberId)); }
+  setKeepTranscript(keep: boolean) { this.edit((d) => setKeepTranscript(d, keep)); }
+
+  listProjects(): Promise<Project[]> { return this.p.projects(); }
+
+  /** Name the project it goes to; its members are read so a spoken name can be matched to exactly one of them. */
+  async chooseProject(project: Project | null): Promise<void> {
+    if (!this.s.draft) return;
+    const mine = this.token;
+    let members: Member[] = [];
+    if (project) {
+      try { members = await this.p.members(project.id); } catch { members = []; }
+    }
+    if (mine !== this.token) return;
+    this.edit((d) => setProject(d, project, members));
+  }
+
+  // ---------------------------------------------------------------- preview and share
+
+  /** Show exactly what would reach the project. Nothing is sent. */
+  showPreview(): boolean {
+    const d = this.s.draft;
+    if (!d || this.s.phase !== "draft") return false;
+    const preview = buildPreview(d);
+    if (!preview) { this.set({ error: { kind: "blocked", message: "Name the project this goes to first." } }); return false; }
+    this.set({ phase: "previewing", preview, error: preview.blocked.length ? { kind: "blocked", message: preview.blocked[0] } : null });
+    return !preview.blocked.length;
+  }
+
+  backToDraft() { if (this.s.phase === "previewing") this.set({ phase: "draft", preview: null, error: null }); }
+
+  /** Send the previewed items to the project. Items already created (an earlier try that stopped half way) are not sent twice. */
+  async publish(): Promise<boolean> {
+    const { draft, preview, phase } = this.s;
+    if (!draft || !preview || (phase !== "previewing" && phase !== "publish_failed")) return false;
+    const fresh = buildPreview(draft);
+    if (!fresh || fresh.digest !== preview.digest) { this.set({ phase: "draft", preview: null, error: { kind: "stale", message: "The draft changed after the preview. Look at the preview again." } }); return false; }
+    if (preview.blocked.length) { this.set({ error: { kind: "blocked", message: preview.blocked[0] } }); return false; }
+    const mine = this.token;
+    this.set({ phase: "publishing", error: null, sent: this.ledger.size });
+    for (const item of preview.items) {
+      if (this.ledger.has(item.key)) continue;
+      try {
+        const r = await this.p.createItem(preview.project.id, item);
+        if (mine !== this.token) return false;
+        this.ledger.set(item.key, r.id);
+        this.set({ sent: this.ledger.size });
+      } catch (e) {
+        if (mine === this.token) this.set({ phase: "publish_failed", error: explainPublish(e) });
+        return false;
+      }
+    }
+    this.drop();
+    this.ledger.clear();
+    this.set({ phase: "published", draft: null, preview: null, error: null, sent: 0, published: { project: preview.project.name, items: preview.items.length } });
+    return true;
+  }
+
+  // ---------------------------------------------------------------- leaving
+
+  /** Throw everything away: the recording, the transcript, the draft. Allowed at any point except mid-share. */
+  cancel(): void {
+    if (this.s.phase === "publishing") return;
+    ++this.token; // late results from an in-flight start / transcription are ignored
+    this.drop();
+    this.ledger.clear();
+    this.set({ ...initial(this.s.canTranscribeHere), phase: "cancelled" });
+  }
+
+  dispose(): void { this.cancel(); this.listeners.clear(); }
+}

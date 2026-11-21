@@ -6,6 +6,7 @@ import { notificationWords, type Context, type ContextsTree, type OrgNotificatio
 
 export const TEAMBOARD_APP = "dev.mini.teamboard";
 export const PORTAL_APP = "dev.mini.portal";
+export const CANVAS_APP = "dev.mini.canvas";
 
 /** A notification with the account and organisation it came from (the inbox may read several). */
 export interface InboxItem {
@@ -16,8 +17,18 @@ export interface InboxItem {
   note: OrgNotification;
 }
 
+/**
+ * One row of the inbox: the work (a task, or a conversation) that one or more notifications are about. `item` is the one
+ * the row words and opens (the newest unread, else the newest); `keys` are all of them, which open and "mark read" clear.
+ */
 export interface InboxView {
+  /** The work's key (`workKey`): stable while the row's notifications come and go. */
+  id: string;
   item: InboxItem;
+  keys: string[];
+  /** How many notifications are about this work, and how many of them are unread. */
+  count: number;
+  unreadCount: number;
   who: string;
   what: string;
   title: string;
@@ -34,6 +45,18 @@ export interface InboxGroup { id: "new" | "earlier"; label: string; items: Inbox
 const bare = (id: string | null | undefined): string => (id ? id.slice(id.lastIndexOf("/") + 1) : "");
 
 export const itemKey = (account: string, org: string, id: string): string => `${account}\u0000${org}\u0000${id}`;
+
+/**
+ * The work a notification is about, within its account and organisation: the task (its assignment, its review request,
+ * mentions in its comments and its bot work), or the conversation (mentions in its messages). Rows group by it.
+ */
+export function workKey(item: InboxItem): string {
+  const n = item.note;
+  return `${item.account}\u0000${item.org}\u0000${n.kind === "message" ? `conversation:${n.conversationId}` : `task:${n.taskId}`}`;
+}
+
+/** A mention in a Canvas room's chat: the channel Canvas keeps for the room (`canvas:<room>`, apps/canvas/src/chat.ts). */
+export const isCanvasChat = (n: OrgNotification): boolean => n.kind === "message" && typeof n.title === "string" && n.title.startsWith("canvas:");
 
 export function toItems(account: string, org: string, orgName: string, notes: readonly OrgNotification[]): InboxItem[] {
   return notes.filter((n) => n && typeof n.id === "string" && n.id).map((note) => ({ key: itemKey(account, org, note.id), account, org, orgName, note }));
@@ -61,7 +84,16 @@ export function markRead(items: readonly InboxItem[], key: string, at: number): 
   return items.map((it) => (it.key === key && it.note.readAt === null ? { ...it, note: { ...it.note, readAt: at } } : it));
 }
 
-export const unreadCount = (items: readonly InboxItem[]): number => items.reduce((n, it) => n + (it.note.readAt === null ? 1 : 0), 0);
+/** Every notification about the same work as `key` (itself included), or none when `key` is not there. */
+export function sameWork(items: readonly InboxItem[], key: string): InboxItem[] {
+  const it = items.find((i) => i.key === key);
+  if (!it) return [];
+  const w = workKey(it);
+  return items.filter((i) => workKey(i) === w);
+}
+
+/** What the badge counts: pieces of work with something unread, so three mentions in one thread count once. */
+export const unreadCount = (items: readonly InboxItem[]): number => new Set(items.filter((it) => it.note.readAt === null).map(workKey)).size;
 
 /** "Inbox", "Inbox, 3 unread" — the button's accessible name. */
 export const inboxLabel = (unread: number): string => (unread > 0 ? `Inbox, ${unread} unread` : "Inbox");
@@ -95,23 +127,36 @@ export function placeText(tree: ContextsTree | null, item: InboxItem): string {
   return item.orgName;
 }
 
-export function view(tree: ContextsTree | null, item: InboxItem, now: number): InboxView {
+const openLabelOf = (n: OrgNotification): string => (isCanvasChat(n) ? "Open in Canvas" : n.kind === "message" ? "Open in Portal" : "Open in Team Board");
+
+/** A row for the notifications about one piece of work (`all`, newest first, at least one). */
+export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: number): InboxView {
+  const item = all.find((i) => i.note.readAt === null) ?? all[0];
   const n = item.note;
   const { who, action } = notificationWords(n);
-  const title = n.title?.trim() || (n.kind === "message" ? "a message" : "a task");
+  const title = isCanvasChat(n) ? "the canvas chat" : n.title?.trim() || (n.kind === "message" ? "a message" : "a task");
   const where = placeText(tree, item);
   const when = whenText(n.createdAt, now);
-  const unread = n.readAt === null;
+  const unreadCount = all.filter((i) => i.note.readAt === null).length;
+  const unread = unreadCount > 0;
+  const more = all.length > 1 ? ` ${all.length} updates${unreadCount > 1 ? `, ${unreadCount} unread` : ""}.` : "";
   return {
-    item, who, what: action, title, where, when, unread,
-    label: `${unread ? "Unread. " : ""}${who} ${action} ${title}. ${where}. ${when}.`,
-    openLabel: n.kind === "message" ? "Open in Portal" : "Open in Team Board",
+    id: workKey(item), item, keys: all.map((i) => i.key), count: all.length, unreadCount,
+    who, what: action, title, where, when, unread,
+    label: `${unread ? "Unread. " : ""}${who} ${action} ${title}. ${where}. ${when}.${more}`,
+    openLabel: openLabelOf(n),
   };
 }
 
 /** Unread rows first (“New”), then the rest (“Earlier”); each newest first. An empty group is left out. */
 export function group(tree: ContextsTree | null, items: readonly InboxItem[], now: number): InboxGroup[] {
-  const sorted = [...items].sort(newestFirst).map((it) => view(tree, it, now));
+  const byWork = new Map<string, InboxItem[]>();
+  for (const it of [...items].sort(newestFirst)) {
+    const w = workKey(it);
+    const list = byWork.get(w);
+    if (list) list.push(it); else byWork.set(w, [it]);
+  }
+  const sorted = [...byWork.values()].map((all) => view(tree, all, now)).sort((a, b) => newestFirst(a.item, b.item));
   const fresh = sorted.filter((v) => v.unread);
   const earlier = sorted.filter((v) => !v.unread);
   return [
@@ -123,17 +168,23 @@ export function group(tree: ContextsTree | null, items: readonly InboxItem[], no
 /** The rows in the order they are drawn (what arrow keys walk). */
 export const flatten = (groups: readonly InboxGroup[]): InboxView[] => groups.flatMap((g) => g.items);
 
-/** Where a row opens: Team Board for task rows (the task's sheet), Portal's Messages for a mention in a message. */
+/**
+ * Where a row opens: Team Board for task rows (the task's sheet), Canvas with its chat open for a mention in a Canvas
+ * room's chat, Portal's Messages for any other mention in a message. Never an app's landing screen.
+ */
 export interface OpenTarget { appId: string; viewId: string; params: Record<string, unknown>; context?: Context }
 
 export function targetOf(item: InboxItem): OpenTarget {
   const n = item.note;
-  if (n.kind === "message") return { appId: PORTAL_APP, viewId: "main", params: { section: "messages", conversation: n.conversationId, message: n.messageId } };
   const ws = bare(n.workspaceId);
   const project = bare(n.projectId);
   const context: Context | undefined = ws
     ? { account: item.account, org: bare(item.org), workspace: item.account ? `${item.account}/${ws}` : ws, ...(project ? { project } : {}) }
     : undefined;
+  if (n.kind === "message" && isCanvasChat(n) && context) {
+    return { appId: CANVAS_APP, viewId: "main", context, params: { chat: true, conversation: n.conversationId, message: n.messageId } };
+  }
+  if (n.kind === "message") return { appId: PORTAL_APP, viewId: "main", params: { section: "messages", conversation: n.conversationId, message: n.messageId } };
   return {
     appId: TEAMBOARD_APP, viewId: "main", context,
     params: { account: item.account, org: bare(item.org), workspace: ws, project: project || undefined, task: n.taskId },
@@ -149,9 +200,11 @@ export function arrivals(known: ReadonlySet<string> | null, items: readonly Inbo
 /** One polite sentence for new rows: the newest in words, then how many more. */
 export function arrivalSentence(tree: ContextsTree | null, fresh: readonly InboxItem[], now: number): string {
   if (!fresh.length) return "";
-  const v = view(tree, fresh[0], now);
+  const v = view(tree, [fresh[0]], now);
   const head = `${v.who} ${v.what} ${v.title}.`;
-  return fresh.length === 1 ? head : `${head} ${fresh.length - 1} more in your inbox.`;
+  // "more" counts other pieces of work, not repeated notifications about the same one
+  const others = new Set(fresh.map(workKey)).size - 1;
+  return others === 0 ? head : `${head} ${others} more in your inbox.`;
 }
 
 // ------------------------------------------------------------------ presence

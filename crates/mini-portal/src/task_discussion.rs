@@ -87,7 +87,14 @@ pub fn inbox(tx: &mut dyn Tx, user: &User, org: &str) -> MiniResult<Value> {
     let mut visible = Vec::new();
     for item in tx.notifications(&org.id, &user.id)? {
         let readable = if let Some(task) = item["taskId"].as_str() {
-            find_task(tx, task).is_ok_and(|t| require(tx, user, Perm::ReadTasks, &Scope::of_task(&t)).is_ok())
+            match find_task(tx, task) {
+                Ok(t) if require(tx, user, Perm::ReadTasks, &Scope::of_task(&t)).is_ok() => {
+                    // A review request lasts while it is pending and the reader may still decide it: once someone has
+                    // approved or rejected it (or the reader lost the role), there is nothing left to do here.
+                    item["kind"] != "review_requested" || (t.approval_status == "pending" && crate::tasks::can_decide(tx, user, &t)?)
+                }
+                _ => false,
+            }
         } else if let Some(conversation) = item["conversationId"].as_str() {
             crate::service::messages::can_read(tx, user, conversation)?
         } else {
