@@ -136,7 +136,7 @@ function SnapshotSheet({ id, onClose, onDelete }: { id: string; onClose: () => v
   );
 }
 
-function SnapshotBody({ view }: { view: SnapshotView }) {
+export function SnapshotBody({ view }: { view: SnapshotView }) {
   switch (view.kind) {
     case "text": return <p class="portal-prose">{view.text}</p>;
     case "columns": return (

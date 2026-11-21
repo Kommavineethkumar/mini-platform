@@ -5,6 +5,7 @@ import { mini, toPortalError, type PortalError } from "./host";
 import type { AccessReview, AccessReviewItem, AgentRequest, AppConfig, BotInput, EffectivePolicy, GatewayView, Milestone, OrgAccess, OrgTask, Person, ProjectPatch, ProjectSummary, ProjectUpdate, ReviewDecision, Skill, SkillScope, SkillVersion, Snapshot, SnapshotMeta, SsoConfig, TeamBot, AppWithSettings, AuditRow, BoardTemplate, ConfigLevel, CatalogItem, Device, EffectiveItem, Invite, InviteCreated, Listing, Me, Member, Org, Overview, PackageInfo, PackageVersion, PolicyRowDto, Project, ScopeMember, Template, TemplateItem, Webhook, WebhookCreated, Workspace } from "./types";
 import { normMyFederation, normOrgFederation } from "./federation";
 import { activityDays, bare } from "./util";
+import { cleanQuery, normSearch, type ProjectSearch } from "./projectsearch";
 
 let account = "";
 export const setAccount = (id: string) => { account = id; };
@@ -371,6 +372,10 @@ export async function snapshots(o: string, f: { kind?: string; workspace?: strin
 }
 /** `GET /snapshots/{id}` answers `{ snapshot, content, readOnly }`: the body is the `content`. */
 export const snapshot = async (id: string) => { const r: any = await req("GET", `/snapshots/${enc(id)}`); return { ...(r?.snapshot ?? r), body: r?.content ?? r?.body } as Snapshot; };
+/** Search this project (Prompt 24): its shared task titles, published notes and research packets only. `404` without access. */
+export const projectSearch = async (p: string, q: string): Promise<ProjectSearch> => normSearch(await req("GET", `/projects/${enc(bare(p))}/search${qs({ q: cleanQuery(q) })}`), p);
+/** One task through the normal checks (`GET /tasks/{id}`). */
+export const task = async (id: string): Promise<OrgTask> => { const r: any = await req("GET", `/tasks/${enc(id)}`); return normTask(r?.task ?? r); };
 export const deleteSnapshot = (id: string) => req("DELETE", `/snapshots/${enc(id)}`);
 
 export const skills = async (o: string) => asList<Skill>(await req("GET", `/orgs/${enc(o)}/skills`), "skills");
