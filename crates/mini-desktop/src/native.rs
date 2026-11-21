@@ -557,6 +557,8 @@ pub struct Native {
     locked: bool,
     /// Latest redacted background snapshot JSON for the menu bar popover.
     last_snapshot: Value,
+    /// The main shell's latest summary of what Mini is doing, relayed to the menu bar popover (crate::glance).
+    glance: crate::glance::GlanceCache,
     /// Developer mode as the host last said: shell and page views allow their own inspector while it is on.
     developer_mode: bool,
     #[cfg(any(target_os = "linux", windows))]
@@ -754,6 +756,7 @@ impl Native {
             system_apps: Vec::new(),
             system_apps_scanned_at: None,
             locked: false,
+            glance: crate::glance::GlanceCache::default(),
             last_snapshot: json!({
                 "locked": false,
                 "services": 0,
@@ -1926,6 +1929,44 @@ impl Native {
     pub fn push_menubar_state(&self) {
         if let Some(m) = &self.menubar {
             let _ = m.view.evaluate_script(&scripts::menubar_shown_script(m.shown, &self.last_snapshot));
+            match self.glance.latest() {
+                Some(model) => {
+                    let _ = m.view.evaluate_script(&scripts::glance_script(model));
+                }
+                // Nothing to show yet (the popover came up before the main shell published): ask for it.
+                None => self.run_in_shell(&scripts::glance_watch_script(m.shown, true)),
+            }
+        }
+    }
+
+    /// The main shell published a new glance model: keep it and hand it to every presenter that exists.
+    /// False when the model is refused (crate::glance), and the presenters keep what they had.
+    pub fn accept_glance(&mut self, model: Value) -> bool {
+        if !self.glance.accept(model) {
+            return false;
+        }
+        if let (Some(m), Some(model)) = (&self.menubar, self.glance.latest()) {
+            let _ = m.view.evaluate_script(&scripts::glance_script(model));
+        }
+        true
+    }
+
+    /// What the tray shows of the latest glance model.
+    pub fn glance_counts(&self) -> crate::glance::GlanceCounts {
+        self.glance.counts()
+    }
+
+    /// Whether `win` is a window that presents the glance model and may ask the main shell to act on it.
+    pub fn is_glance_presenter(&self, win: &str) -> bool {
+        win == MENUBAR_WINDOW
+    }
+
+    /// Run a script in a glance presenter's page; nothing happens when that presenter does not exist.
+    pub fn run_in_glance_presenter(&self, win: &str, script: &str) {
+        if win == MENUBAR_WINDOW {
+            if let Some(m) = &self.menubar {
+                let _ = m.view.evaluate_script(script);
+            }
         }
     }
 
@@ -2012,6 +2053,11 @@ impl Native {
             let _ = m.view.focus();
             m.shown = true;
             let _ = m.view.evaluate_script(&scripts::menubar_shown_script(true, &self.last_snapshot));
+            if let Some(model) = self.glance.latest() {
+                let _ = m.view.evaluate_script(&scripts::glance_script(model));
+            }
+            // The main shell watches the widgets placed in the menu bar only while the popover is on screen.
+            self.run_in_shell(&scripts::glance_watch_script(true, self.glance.latest().is_none()));
         }
     }
 
@@ -2021,6 +2067,7 @@ impl Native {
                 m.shown = false;
                 m.window.set_visible(false);
                 let _ = m.view.evaluate_script(&scripts::menubar_shown_script(false, &self.last_snapshot));
+                self.run_in_shell(&scripts::glance_watch_script(false, false));
             }
         }
     }

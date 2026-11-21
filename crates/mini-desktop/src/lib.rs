@@ -19,6 +19,7 @@ pub mod drive;
 pub mod edge;
 pub mod events;
 pub mod geometry;
+pub mod glance;
 pub mod glass;
 pub mod ipc;
 pub mod login;

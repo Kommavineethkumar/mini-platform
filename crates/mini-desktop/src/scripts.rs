@@ -346,6 +346,36 @@ pub fn system_apps_script(apps: &Value) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.systemApps && window.__MINI_SHELL__.systemApps({})", js_json(apps))
 }
 
+/// Hand the glance model to a presenter (menu bar popover, notch island): `window.__MINI_SHELL__.glance(model)`.
+pub fn glance_script(model: &Value) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.glance && window.__MINI_SHELL__.glance({})", js_json(model))
+}
+
+/// Hand a presenter's press to the main shell, which performs it: `window.__MINI_SHELL__.glanceDispatch({from, id, act})`.
+pub fn glance_dispatch_script(from: &str, id: &str, act: &Value) -> String {
+    let msg = json!({ "from": from, "id": id, "act": act });
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.glanceDispatch && window.__MINI_SHELL__.glanceDispatch({})", js_json(&msg))
+}
+
+/// The main shell's answer to a press, for the presenter that asked: `window.__MINI_SHELL__.glanceResult({id, ok, message?})`.
+pub fn glance_result_script(id: &str, ok: bool, message: Option<&str>) -> String {
+    let mut msg = json!({ "id": id, "ok": ok });
+    if let Some(m) = message {
+        msg["message"] = json!(m);
+    }
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.glanceResult && window.__MINI_SHELL__.glanceResult({})", js_json(&msg))
+}
+
+/// Tell the main shell whether the menu bar popover is on screen, and (`resend`) that native has no model to show yet:
+/// `window.__MINI_SHELL__.glanceWatch({open, resend?})`.
+pub fn glance_watch_script(open: bool, resend: bool) -> String {
+    let mut msg = json!({ "open": open });
+    if resend {
+        msg["resend"] = json!(true);
+    }
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.glanceWatch && window.__MINI_SHELL__.glanceWatch({})", js_json(&msg))
+}
+
 /// Notify the menu bar popover of visibility and latest background glance snapshot.
 pub fn menubar_shown_script(shown: bool, snapshot: &Value) -> String {
     let msg = json!({ "shown": shown, "snapshot": snapshot });
@@ -549,6 +579,26 @@ mod tests {
         assert!(b.contains("popBack({") && b.contains("\"appId\":\"dev.mini.notes\""));
         let p = pop_params_script(&json!({"tabId": "t1", "routedTo": "pop_win_2"}));
         assert!(p.contains("popParams({") && p.contains("\"tabId\":\"t1\""));
+    }
+
+    #[test]
+    fn glance_scripts_call_the_shell_hooks_and_escape_their_payloads() {
+        // Evaluated in the page, never written into an HTML <script>, so the line separators are what must not survive.
+        let hostile = "a\"b\\c\u{2028}\u{2029}";
+        let model = glance_script(&json!({ "v": 1, "requests": [{ "title": hostile }] }));
+        assert!(model.starts_with("window.__MINI_SHELL__ && window.__MINI_SHELL__.glance && window.__MINI_SHELL__.glance({"));
+        let dispatch = glance_dispatch_script("menubar", "g1", &json!({ "kind": "decide", "id": hostile, "decision": "allow" }));
+        assert!(dispatch.contains("glanceDispatch({") && dispatch.contains("\"from\":\"menubar\"") && dispatch.contains("\"id\":\"g1\""));
+        let result = glance_result_script("g1", false, Some(hostile));
+        assert!(result.contains("glanceResult({") && result.contains("\"ok\":false"));
+        for script in [&model, &dispatch, &result] {
+            assert!(!script.contains('\u{2028}') && !script.contains('\u{2029}'), "{script}");
+            assert!(script.contains("a\\\"b\\\\c"), "quotes and backslashes stay inside the string: {script}");
+        }
+        assert!(!glance_result_script("g1", true, None).contains("message"));
+        assert_eq!(glance_watch_script(true, false), "window.__MINI_SHELL__ && window.__MINI_SHELL__.glanceWatch && window.__MINI_SHELL__.glanceWatch({\"open\":true})");
+        let resend = glance_watch_script(false, true);
+        assert!(resend.contains("\"open\":false") && resend.contains("\"resend\":true"));
     }
 
     #[test]

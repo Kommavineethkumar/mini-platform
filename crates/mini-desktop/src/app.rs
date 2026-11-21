@@ -733,6 +733,25 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                     bgrt.open(&native, target);
                     native.run_in_shell(&scripts::palette_dispatch_script(&payload));
                 }
+                // The glance relay: only the main window publishes and answers, only a presenter asks (crate::glance).
+                ShellIpc::Glance { model } if win == MAIN_WINDOW => {
+                    if !native.accept_glance(model) {
+                        tracing::debug!("the shell published a glance model that was refused");
+                    }
+                }
+                ShellIpc::GlanceAct { id, act } if native.is_glance_presenter(&win) => {
+                    if native.has_window(MAIN_WINDOW) {
+                        native.run_in_shell(&scripts::glance_dispatch_script(&win, &id, &act));
+                    } else {
+                        native.run_in_glance_presenter(&win, &scripts::glance_result_script(&id, false, Some("Mini is not open")));
+                    }
+                }
+                ShellIpc::GlanceResult { to, id, ok, message } if win == MAIN_WINDOW => {
+                    native.run_in_glance_presenter(&to, &scripts::glance_result_script(&id, ok, message.as_deref()));
+                }
+                ShellIpc::Glance { .. } | ShellIpc::GlanceAct { .. } | ShellIpc::GlanceResult { .. } => {
+                    tracing::debug!(%win, "a glance message from a window that may not send it");
+                }
                 ShellIpc::MenubarClose => native.hide_menubar(),
                 ShellIpc::MenubarReady => native.push_menubar_state(),
                 ShellIpc::MenubarAction { op, params } => {
