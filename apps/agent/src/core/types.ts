@@ -1287,6 +1287,8 @@ export interface RewindFilesResult {
   skipped: number;
   conflicts: RewindConflict[];
   errors: string[];
+  /** Labels (path, or note title) whose restore or delete action returned ok, in the order they ran. */
+  changed: string[];
 }
 
 export interface BotMemoryEntry {
@@ -1592,6 +1594,8 @@ export interface WorkTrigger {
 }
 export interface RunOptions { work?: WorkTrigger }
 export interface Run { work?: { taskId: string } }
+/** Prompt 27: a dry run's proposed writes as one reviewable change set, kept on the run so a reload can still revert it. */
+export interface Run { changeSet?: import("./change-set").RunChangeSet }
 export interface Conversation {
   /** "Can take work": registered at the portal, so the owner's and teammates' tasks can be assigned to it. */
   botTakesWork?: boolean;
