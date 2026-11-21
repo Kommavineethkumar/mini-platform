@@ -35,6 +35,8 @@ export type OrgNotification = OrgNotificationBase & (
    * bot's owner.
    */
   | { kind: "task_work"; taskId: string; assignee: Address; state: WorkState }
+  /** Someone asked for a high-risk task's approval and the reader may decide it. One row per task; gone once decided. */
+  | { kind: "review_requested"; taskId: string }
 );
 
 export interface OrgNotificationBase {
@@ -62,6 +64,8 @@ export function notificationWords(n: OrgNotification): { who: string; action: st
       return { who: n.sender, action: addressParts(n.assignee)?.kind === "bot" ? "assigned your bot" : "assigned you" };
     case "task_work":
       return { who: `${n.sender}'s bot`, action: n.state === "done" ? "finished" : n.state === "failed" ? "could not finish" : n.state === "waiting_owner" ? "is waiting for its owner on" : "is working on" };
+    case "review_requested":
+      return { who: n.sender, action: "asked you to review" };
     default:
       return { who: n.sender, action: "mentioned you in" };
   }

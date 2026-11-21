@@ -68,3 +68,29 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .canvas-app .main { position: relative; }
   .canvas-app .chat { position: absolute; inset: 0; width: auto; max-width: none; z-index: 6; border-left: 0; }
 }
+
+/* Workshop: one facilitated flow as a list beside the board (WorkshopPanel.tsx); it reuses the chat panel's frame. */
+.canvas-app .workshop { width: 340px; }
+.canvas-app .wk-body { flex: 1; min-height: 0; overflow: auto; padding-bottom: calc(8px + var(--safe-bottom, 0px)); }
+.canvas-app .wk-title { margin: 0; padding: 10px 12px 0; font-size: var(--fs-title); font-weight: 600; overflow-wrap: anywhere; }
+.canvas-app .wk-by { padding-top: 2px; }
+.canvas-app .wk-steps { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0 12px 8px; list-style: none; font-size: var(--fs-meta); color: var(--muted); }
+.canvas-app .wk-steps li { padding: 2px 8px; border-radius: var(--r-sm); border: 1px solid var(--hair); }
+.canvas-app .wk-steps li[data-done] { color: var(--ok-ink); border-color: var(--ok); }
+.canvas-app .wk-steps li[aria-current="step"] { color: var(--ink); font-weight: 600; border-color: var(--focus-ring); }
+.canvas-app .wk-section { padding: 4px 0 8px; border-top: 1px solid var(--hair); }
+.canvas-app .wk-section h3 { margin: 0; padding: 8px 12px 0; font-size: var(--fs-sm); font-weight: 600; }
+.canvas-app .wk-list { margin: 0; padding: 0; list-style: none; }
+.canvas-app .wk-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 12px; }
+.canvas-app .wk-item[data-chosen] { background: var(--ok-wash); }
+.canvas-app .wk-item[data-draft] .chat-body { color: var(--muted); }
+.canvas-app .wk-idea { display: flex; flex-direction: column; min-width: 0; }
+.canvas-app .wk-form { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 8px 12px; }
+.canvas-app .wk-field { display: flex; flex-direction: column; gap: 4px; width: 100%; margin: 0; padding: 0; border: 0; font-size: var(--fs-sm); }
+.canvas-app .wk-field legend { padding: 0; margin-bottom: 4px; }
+.canvas-app .wk-field input, .canvas-app .wk-field textarea, .canvas-app .wk-field select { width: 100%; box-sizing: border-box; font: inherit; font-size: var(--field-fs); }
+.canvas-app .wk-field :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.canvas-app .wk-choice { display: flex; align-items: flex-start; gap: 6px; }
+.canvas-app .wk-choice input { width: auto; }
+.canvas-app .wk-row { display: grid; grid-template-columns: 1fr; gap: 4px; padding-bottom: 6px; border-bottom: 1px dashed var(--hair); }
+.canvas-app .wk-facilitate { display: flex; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--hair); }

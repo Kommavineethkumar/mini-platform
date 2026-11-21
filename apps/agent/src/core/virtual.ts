@@ -1,4 +1,5 @@
 import { BG_NAMES, BG_SPECS } from "./bg-tasks";
+import { MAX_GRAPH_NODES } from "./task-graph";
 // The loop's own tools: a checklist the model keeps (H19), questions to the person (H32), sub-agents (H19), the plan and
 // review artifacts of plan and review mode, and hand-offs to bots. They are not Mini actions: the loop handles them.
 // Everything a sub-agent or an answer leads to still goes through the dispatcher, so mode, rules and approvals are the host's.
@@ -29,6 +30,8 @@ export const READ_ONLY_VIRTUAL = new Set([BOT_STATE_GET, BOT_STATE_LIST, READ_OU
 export const FINISH_QUIET_CHECK = "finish_quiet_check";
 export const SUBMIT_PLAN = "submit_plan";
 export const SUBMIT_REVIEW = "submit_review";
+/** Plan mode: propose a same-project task graph (core/task-graph.ts) for the person to preview and run. */
+export const SUBMIT_TASK_GRAPH = "submit_task_graph";
 export const HANDOFF_TOOL = "handoff_to_bot";
 export const MAIL_SEND_TOOL = "mail_send";
 /** A lead bot hands part of its task to another of its owner's bots, as a subtask (core/work.ts). */
@@ -37,7 +40,7 @@ export const VIRTUAL_TOOLS = new Set([
   ...BG_NAMES,
   "agent_status", "agent_cancel", "agent_send", "agent_wait",
   TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, GOAL_GET, GOAL_UPDATE, GOAL_COMPLETE, ASK_TOOL, DELEGATE_TOOL, DELEGATE_PARALLEL_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL,
-  ...BOT_MEMORY_TOOLS, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, HANDOFF_TOOL, MAIL_SEND_TOOL, TASK_ASSIGN_TOOL,
+  ...BOT_MEMORY_TOOLS, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, MAIL_SEND_TOOL, TASK_ASSIGN_TOOL,
 ]);
 /**
  * The loop's own tools a run that mail started may use without its owner: reads, its own checklist, questions to the owner,
@@ -297,6 +300,36 @@ export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
           risks: { type: "array", items: { type: "string", maxLength: 300 }, maxItems: 20 },
         },
         required: ["title", "summary", "steps"],
+      },
+    });
+    specs.push({
+      name: SUBMIT_TASK_GRAPH,
+      description:
+        "Instead of submit_plan, when the work splits into independent parts: submit a small task graph for the person to preview and run. " +
+        "Nodes are `read` (looks at this project only, changes nothing; independent reads run in parallel), `review` (the person approves or rejects) " +
+        "and `apply` (changes this project; it must depend on a review node). Call it once, then stop.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          title: { type: "string", minLength: 1, maxLength: 200 },
+          nodes: {
+            type: "array",
+            minItems: 1,
+            maxItems: MAX_GRAPH_NODES,
+            items: {
+              type: "object",
+              properties: {
+                id: { type: "string", pattern: "^[A-Za-z0-9_-]{1,40}$" },
+                title: { type: "string", minLength: 1, maxLength: 200 },
+                kind: { type: "string", enum: ["read", "review", "apply"] },
+                task: { type: "string", minLength: 1, maxLength: 4000 },
+                dependsOn: { type: "array", items: { type: "string" }, maxItems: MAX_GRAPH_NODES },
+              },
+              required: ["id", "title", "kind", "task"],
+            },
+          },
+        },
+        required: ["title", "nodes"],
       },
     });
   }

@@ -33,10 +33,19 @@
 /* Shared tile: 32px, inner radius, concentric with its card. */
 .onb-tile { width: 32px; height: 32px; flex: none; border-radius: var(--onb-r-inner); display: inline-flex; align-items: center; justify-content: center; background: var(--raised); color: var(--ink); box-shadow: var(--pill-shadow); }
 
-/* ---------------------------------------------------------------- welcome bento */
-.onb-bento { display: grid; grid-template-columns: 1.25fr 1fr; grid-template-rows: auto auto; gap: 8px; }
+/* ---------------------------------------------------------------- welcome: the mark settles, then each line follows */
+.onb-hello { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 44px 40px 36px; }
+.onb-hello > * { animation: mini-line-in var(--dur-enter) var(--ease) backwards; animation-delay: calc(var(--t-stagger, 40ms) * var(--i, 0) + 80ms); }
+.onb-hello > .onb-mark { animation-name: mini-pop; animation-timing-function: var(--ease-pop); animation-delay: 0ms; margin-bottom: 6px; }
+.onb-hello > .t-head { --i: 1; margin: 0; }
+.onb-hello > p { --i: 2; margin: 0; max-width: 44ch; font-size: var(--fs-body); line-height: 1.45; }
+.onb-hello-acts { --i: 3; display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 10px; }
+.onb-hello > .onb-fine { --i: 4; max-width: 46ch; text-align: center; }
+:root[data-motion="reduced"] .onb-hello > * { animation-name: mini-fade; }
+
+/* ---------------------------------------------------------------- team: one choice of three */
+.onb-modes { display: grid; gap: 8px; }
 .onb-mode-card { border-radius: var(--onb-r-outer); padding: var(--onb-pad); background: var(--raised); box-shadow: var(--card-shadow); display: flex; flex-direction: column; gap: var(--onb-pad); transition: box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); min-width: 0; }
-.onb-mode-card.lead { grid-row: span 2; }
 .onb-mode-card:hover { box-shadow: var(--hover-shadow, var(--card-shadow)); }
 .onb-mode-card.on { box-shadow: 0 0 0 1.5px var(--sys-accent), var(--card-shadow); background: color-mix(in srgb, var(--sys-accent) 4%, var(--raised)); }
 .onb-mode-hit { display: flex; gap: 10px; align-items: flex-start; width: 100%; min-height: 52px; padding: 6px; border: 0; border-radius: var(--onb-r-inner); background: transparent; color: inherit; text-align: left; font: inherit; cursor: pointer; }
@@ -47,13 +56,9 @@
 .onb-radio { width: 16px; height: 16px; flex: none; margin-top: 2px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--hair3); transition: box-shadow var(--dur-base) var(--onb-swap-ease); }
 .onb-mode-card.on .onb-radio { box-shadow: inset 0 0 0 5px var(--accent, var(--sys-accent)); }
 .onb-mode-card.on .onb-tile { background: var(--sys-accent); color: var(--on-accent); box-shadow: none; }
-.onb-quick { display: flex; flex-direction: column; gap: 10px; padding: 2px 6px 6px; animation: mini-line-in var(--dur-base) var(--ease) both; }
-.onb-quick-acts { display: flex; gap: 8px; flex-wrap: wrap; }
-.onb-quick-acts .primary { flex: 1 1 auto; justify-content: center; }
-@media (max-width: 560px) {
-  .onb-bento { grid-template-columns: 1fr; }
-  .onb-mode-card.lead { grid-row: auto; }
-}
+
+/* Where a step shows up in the locked sidebar. */
+.onb-watch svg { flex: none; color: var(--sys-accent); }
 
 /* ---------------------------------------------------------------- starter apps */
 .onb-app.onb-press:active:not([aria-disabled="true"]) { transform: scale(0.985); }
@@ -107,7 +112,8 @@
 .onb-pill:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .onb-swap, .onb-quick, .onb-detect { animation: none; }
+  .onb-swap, .onb-detect { animation: none; }
+  :root:not([data-motion="full"]) .onb-hello > * { animation-name: mini-fade; }
   .onb-press, .onb-radio, .onb-more > summary::before, .onb-row, .onb-check-box { transition: none; }
   .onb-press:active:not(:disabled):not([aria-disabled="true"]) { transform: none; }
 }

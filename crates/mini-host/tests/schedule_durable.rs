@@ -115,12 +115,15 @@ async fn fake_portal(seen: Requests) -> String {
 }
 
 /// Everything the host asked the portal since `from`: only the reads any signed-in host makes when it starts or follows the org
-/// (the account, the org's policy, skills and gateway, its feed and work queue), never a write, and nothing about schedules.
+/// (the account, the org's policy, skills and gateway, its feed and work queue, and the skills of its workspaces and
+/// projects), never a write, and nothing about schedules.
 fn assert_no_portal_work(seen: &Requests, from: usize) {
     let all = seen.lock().unwrap().clone();
     const READS: &[&str] = &["/events", "/work", "/policy", "/skills", "/gateway"];
+    let scoped_skills = |p: &str| (p.starts_with("/portal/v1/workspaces/") || p.starts_with("/portal/v1/projects/")) && p.ends_with("/skills");
     for (m, p) in &all[from.min(all.len())..] {
-        let read = m == "GET" && (p == "/portal/v1/me" || (p.starts_with("/portal/v1/orgs/org_1/") && READS.iter().any(|r| p.ends_with(r))));
+        let read = m == "GET"
+            && (p == "/portal/v1/me" || scoped_skills(p) || (p.starts_with("/portal/v1/orgs/org_1/") && READS.iter().any(|r| p.ends_with(r))));
         assert!(read || (m == "POST" && p == "/portal/v1/auth/login"), "the schedules reached the portal: {m} {p} (all: {all:?})");
         assert!(!p.contains("sched") && !p.contains("queue"), "{m} {p}");
     }

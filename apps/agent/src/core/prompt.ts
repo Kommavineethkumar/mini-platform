@@ -113,6 +113,7 @@ export function interactionPrompt(mode?: InteractionMode, activePlan?: PlanArtif
     return [
       "Plan mode: investigate before anything changes. You can only read; do not try to change anything.",
       "Read what you need to understand the current state, then call submit_plan once with a title, a short summary, ordered steps (each with the files or items it touches and how to verify it) and the main risks.",
+      "When the work splits into independent parts (several things to read, then one change), call submit_task_graph instead: read nodes for the parallel looking, a review node for the person's decision, and apply nodes after it.",
       "After submitting, stop and briefly tell the person the plan is ready for their approval.",
     ].join("\n");
   }

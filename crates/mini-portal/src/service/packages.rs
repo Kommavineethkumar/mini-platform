@@ -221,6 +221,12 @@ fn request_listing_inner(tx: &mut dyn Tx, user: &User, package_id: &str, version
     if blocked_here {
         return Err(MiniError::forbidden("This version was blocked by an approver for that scope."));
     }
+    if input.scope_kind == ScopeKind::Public && super::rollouts::held_by_any_org(tx, package_id, version)? {
+        return Err(conflict(
+            "An organization is holding this version back in a staged rollout. List it publicly once that rollout has reached everyone."
+                .to_string(),
+        ));
+    }
     let auto = perm::can(tx, user, Perm::Approve, &target)?;
     let now = now_ms();
     let l = Listing {
@@ -357,6 +363,8 @@ pub fn catalog_items(
         scopes.push((ScopeKind::Project, Some(p.to_string())));
     }
     let listings = tx.approved_listings_in(&scopes)?;
+    // a version an org is staging reaches only the workspaces its rollout offers it to (service::rollouts)
+    let gate = super::rollouts::gate(tx, user, org, ws)?;
     // latest version per package; for that version prefer a `required` listing, then the narrowest scope
     let rank = |k: ScopeKind| match k {
         ScopeKind::Project => 0,
@@ -369,6 +377,9 @@ pub fn catalog_items(
     for l in listings {
         // versions the portal operator blocked everywhere are not offered at all
         if tx.version(&l.package_id, &l.version)?.map(|v| v.blocked_at.is_some()).unwrap_or(true) {
+            continue;
+        }
+        if gate.held.contains(&(l.package_id.clone(), l.version.clone())) {
             continue;
         }
         let replace = match best.get(&l.package_id) {
@@ -399,7 +410,7 @@ pub fn catalog_items(
         }
         let Some(v) = tx.version(&l.package_id, &l.version)? else { continue };
         let publisher = tx.user_by_id(&p.publisher_user_id)?;
-        out.push(json!({
+        let mut item = json!({
             "listingId": l.id, "packageId": p.id, "version": l.version, "name": p.name,
             "description": p.description, "category": p.category, "icon": p.icon_svg,
             "publisher": {
@@ -409,7 +420,12 @@ pub fn catalog_items(
             "scope": {"kind": l.scope_kind, "id": l.scope_id}, "scopeKind": l.scope_kind, "scopeId": l.scope_id,
             "availability": l.availability, "sha256": v.sha256, "size": v.size, "manifest": v.manifest,
             "publishedAt": l.decided_at.unwrap_or(l.requested_at),
-        }));
+        });
+        // only where the caller should see the rollout; elsewhere the entry is the same as without one
+        if let Some(n) = gate.notes.get(&p.id) {
+            item["rollout"] = n.clone();
+        }
+        out.push(item);
     }
     Ok(out)
 }
@@ -438,7 +454,16 @@ pub fn authorize_download(tx: &mut dyn Tx, user: &User, package_id: &str, versio
         if ok {
             break;
         }
-        ok = listing_visible(tx, user, l)? || can_review(tx, user, l)?;
+        if can_review(tx, user, l)? {
+            ok = true;
+            break;
+        }
+        // an org that is staging this version hands it only to the workspaces its rollout offers it to
+        let held = match &l.org_id {
+            Some(org) if l.scope_kind != ScopeKind::Public => super::rollouts::held_from_user(tx, user, org, package_id, version)?,
+            _ => false,
+        };
+        ok = !held && listing_visible(tx, user, l)?;
     }
     if !ok {
         return Err(nf());
