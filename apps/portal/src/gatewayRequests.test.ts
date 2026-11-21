@@ -31,6 +31,7 @@ describe("gateway decision log labels", () => {
   it("labels reconciliation verdicts", () => {
     expect(verdictView("match").kind).toBe("ok");
     expect(verdictView("mismatch").kind).toBe("danger");
+    expect(verdictView("several_members")).toEqual({ label: "Several members share this run id", kind: "warn" });
     expect(verdictView("pending").kind).toBe("warn");
     expect(verdictView("estimated").kind).toBe("warn");
     expect(verdictView("unknown_run").label).toBe("No usage recorded");

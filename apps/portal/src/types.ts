@@ -194,11 +194,13 @@ export interface GatewayRequest {
 }
 export interface GatewayMemberUsage { user: Brief | null; spentMicros: number; inputTokens: number; outputTokens: number; requests: number }
 export interface GatewayRequestLog { requests: GatewayRequest[]; canSeeEveryone: boolean; month: string; byMember: GatewayMemberUsage[] }
-export type ReconcileVerdict = "match" | "mismatch" | "estimated" | "pending" | "unknown_run";
+export type ReconcileVerdict = "match" | "mismatch" | "estimated" | "pending" | "unknown_run" | "several_members";
 export interface GatewayReconcile {
   runId: string; verdict: ReconcileVerdict | string; explain: string;
   portal: { inputTokens: number; outputTokens: number; costMicros: number; requests: number; waiting: number; declined: number; failed: number; estimated: number };
   differences: { field: string; run: number; portal: number }[]; requests: GatewayRequest[];
+  /** Admins only, when more than one member's calls carry the run id: each member's booked share. */
+  byMember: { user: Brief | null; requests: number; inputTokens: number; outputTokens: number; costMicros: number }[] | null;
 }
 
 export type BotMode = "read" | "ask";

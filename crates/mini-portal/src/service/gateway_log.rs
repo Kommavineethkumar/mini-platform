@@ -243,6 +243,11 @@ pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str, q: &Value) -> MiniResul
 /// `POST /orgs/{org}/gateway/reconcile {runId, inputTokens, outputTokens, requests?}`: what the Portal booked for one Agent
 /// run, next to the run outcome the caller reports. Members reconcile their own runs; admins anyone's. The answer names the
 /// difference and never shows other members' requests to a member.
+///
+/// The run id is whatever the caller's `Idempotency-Key` / `X-Mini-Run` said, so another member can tag calls with the same
+/// id. A member's reconcile only ever counts their own rows, so that cannot change it. An admin's counts every member's rows
+/// under the id; when more than one member has some, the answer is `several_members` with each member's share rather than a
+/// silent sum, and `userId` narrows it to one member.
 pub fn reconcile(tx: &mut dyn Tx, user: &User, org_key: &str, body: &Value) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::UseGateway, &Target::Org(org.id.clone()))?;
@@ -255,7 +260,14 @@ pub fn reconcile(tx: &mut dyn Tx, user: &User, org_key: &str, body: &Value) -> M
         }
     };
     let (input, output, requests) = (count("inputTokens")?, count("outputTokens")?, count("requests")?);
-    let filter = GatewayRequestFilter { user_id: (!admin).then(|| user.id.clone()), run_id: Some(run.clone()), limit: 1000, ..Default::default() };
+    let for_user = match body.get("userId") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(v.as_str().map(str::trim).filter(|s| !s.is_empty()).ok_or_else(|| MiniError::invalid("userId must be a member's id."))?.to_string()),
+    };
+    if for_user.as_deref().is_some_and(|u| !admin && u != user.id) {
+        return Err(MiniError::forbidden("Only org owners and admins can reconcile other members' runs."));
+    }
+    let filter = GatewayRequestFilter { user_id: if admin { for_user } else { Some(user.id.clone()) }, run_id: Some(run.clone()), limit: 1000, ..Default::default() };
     let rows = tx.gateway_requests(&org.id, &filter)?;
     let mut booked = UsageTotals::default();
     let (mut waiting, mut declined, mut failed, mut estimated) = (0, 0, 0, 0);
@@ -279,8 +291,14 @@ pub fn reconcile(tx: &mut dyn Tx, user: &User, org_key: &str, body: &Value) -> M
             diffs.push(json!({"field": name, "run": rep, "portal": portal}));
         }
     }
+    let mut members: Vec<&str> = rows.iter().map(|r| r.user_id.as_str()).collect();
+    members.sort_unstable();
+    members.dedup();
     let verdict = if rows.is_empty() {
         "unknown_run"
+    } else if members.len() > 1 {
+        diffs.clear();
+        "several_members"
     } else if waiting > 0 {
         "pending"
     } else if diffs.is_empty() {
@@ -294,6 +312,7 @@ pub fn reconcile(tx: &mut dyn Tx, user: &User, org_key: &str, body: &Value) -> M
         "unknown_run" => "The Portal has no gateway requests for this run: it did not go through this organisation's gateway, or it is not yours.",
         "pending" => "Some of this run's requests are still waiting for a reply; reconcile again when the run has finished.",
         "match" => "The Portal booked exactly what the run reports.",
+        "several_members" => "More than one member's calls carry this run id, so they are not compared with one run's outcome; pick a member to reconcile their share.",
         "estimated" => "The provider reported no usage for some requests, so the Portal booked a deliberate over-estimate from sizes.",
         _ => "The Portal's booking differs from the run outcome; the requests below show what was booked for each call.",
     };
@@ -302,8 +321,19 @@ pub fn reconcile(tx: &mut dyn Tx, user: &User, org_key: &str, body: &Value) -> M
         let ws = workspace_label(tx, user, admin, &r.workspace_id)?;
         list.push(row_json(tx, r, admin, ws)?);
     }
+    let by_member = if members.len() > 1 {
+        let mut v = Vec::with_capacity(members.len());
+        for uid in &members {
+            let mine = rows.iter().filter(|r| r.user_id == *uid && r.state == "allowed");
+            let (n, i, o, c) = mine.fold((0, 0, 0, 0), |(n, i, o, c), r| (n + 1, i + r.usage.input_tokens, o + r.usage.output_tokens, c + r.usage.cost_micros));
+            v.push(json!({"user": user_brief(tx, uid)?, "requests": n, "inputTokens": i, "outputTokens": o, "costMicros": c}));
+        }
+        Some(v)
+    } else {
+        None
+    };
     Ok(json!({
-        "runId": run, "verdict": verdict, "explain": explain, "differences": diffs,
+        "runId": run, "verdict": verdict, "explain": explain, "differences": diffs, "byMember": by_member,
         "portal": {"inputTokens": booked.input_tokens, "outputTokens": booked.output_tokens, "costMicros": booked.cost_micros, "requests": booked.requests,
                    "waiting": waiting, "declined": declined, "failed": failed, "estimated": estimated},
         "requests": list,

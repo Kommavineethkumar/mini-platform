@@ -728,3 +728,34 @@ fn a_waiting_call_shows_the_estimate_it_holds_apart_from_cost_and_releases_it_on
     let again = run_call(&p, &c, &c.rahul, "run_h:2", &claude_request(false));
     assert_eq!(again.status, 200);
 }
+
+#[test]
+fn a_run_id_shared_by_two_members_is_not_summed_into_one_runs_booking() {
+    let p = start();
+    let c = crew(&p);
+    let up = upstream(|_| json_reply(anthropic_ok()));
+    setup(&p, &c, json!([{"kind": "anthropic", "secret": ANTHROPIC_KEY, "baseUrl": up.base}]), json!({}));
+    assert_eq!(run_call(&p, &c, &c.rahul, "run_t:1", &claude_request(false)).status, 200);
+    // another member tags a call with Rahul's run id
+    assert_eq!(run_call(&p, &c, &c.priya, "run_t:x", &claude_request(false)).status, 200);
+    let a = auth(&c.priya);
+    let r = raw_post(&p, &format!("/orgs/{}/gateway/v1/messages", c.w.org), &[("Authorization", a.as_str()), ("X-Mini-Run", "run_t")], &claude_request(false));
+    assert_eq!(r.status, 200);
+    let reported = json!({"runId": "run_t", "inputTokens": 1000, "outputTokens": 500, "requests": 1});
+    // Rahul's own reconcile counts only his rows
+    let mine = reconcile(&p, &c, &c.rahul, reported.clone());
+    assert_eq!(mine["verdict"], "match", "{mine}");
+    // the admin is told two members share the id instead of a silent sum
+    let all = reconcile(&p, &c, &c.w.op, reported.clone());
+    assert_eq!(all["verdict"], "several_members", "{all}");
+    assert_eq!(all["byMember"].as_array().unwrap().len(), 2, "{all}");
+    assert!(all["differences"].as_array().unwrap().is_empty(), "{all}");
+    // and can narrow to one member
+    let mut one = reported.clone();
+    one["userId"] = json!(c.rahul_id);
+    let rahul = reconcile(&p, &c, &c.w.op, one.clone());
+    assert_eq!(rahul["verdict"], "match", "{rahul}");
+    // a member cannot ask for someone else's share
+    let r = p.post(&format!("/orgs/{}/gateway/reconcile", c.w.org), &c.priya, one);
+    assert_eq!(r.0, 403, "{:?}", r.1);
+}

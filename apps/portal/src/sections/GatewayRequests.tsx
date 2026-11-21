@@ -105,6 +105,7 @@ function Reconcile({ org }: { org: string }) {
           </div>
           <span class="muted num">Portal booked {formatTokens(result.portal.inputTokens)} in / {formatTokens(result.portal.outputTokens)} out over {result.portal.requests} request(s), {formatUsd(result.portal.costMicros)}
             {result.portal.declined ? ` · ${result.portal.declined} declined` : ""}{result.portal.failed ? ` · ${result.portal.failed} failed` : ""}{result.portal.waiting ? ` · ${result.portal.waiting} waiting` : ""}</span>
+          {result.byMember?.map((m) => <span key={m.user?.id ?? ""} class="num">{m.user?.name ?? m.user?.email ?? "Former member"}: {m.requests} request(s), {formatTokens(m.inputTokens)} in / {formatTokens(m.outputTokens)} out, {formatUsd(m.costMicros)}</span>)}
           {result.differences.map((d) => <span key={d.field} class="num" style={{ color: "var(--danger-ink)" }}>{d.field}: run says {d.run}, Portal booked {d.portal}</span>)}
           {result.requests.length > 0 && <RequestTable rows={result.requests} showUser={false} />}
         </div>

@@ -181,6 +181,7 @@ export function verdictView(verdict: string): { label: string; kind: "ok" | "war
     case "pending": return { label: "Still waiting", kind: "warn" };
     case "mismatch": return { label: "Differs from the run", kind: "danger" };
     case "unknown_run": return { label: "No usage recorded", kind: "neutral" };
+    case "several_members": return { label: "Several members share this run id", kind: "warn" };
     default: return { label: verdict || "Unknown", kind: "neutral" };
   }
 }

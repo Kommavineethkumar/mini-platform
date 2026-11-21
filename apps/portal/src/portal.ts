@@ -489,7 +489,7 @@ export async function gatewayRequests(o: string, q: { user?: string; workspace?:
   };
 }
 /** `POST /orgs/{o}/gateway/reconcile`: compares what the Portal booked for an Agent run with the run's own outcome. */
-export async function reconcileRun(o: string, body: { runId: string; inputTokens?: number; outputTokens?: number; requests?: number }): Promise<GatewayReconcile> {
+export async function reconcileRun(o: string, body: { runId: string; userId?: string; inputTokens?: number; outputTokens?: number; requests?: number }): Promise<GatewayReconcile> {
   const r: any = await req("POST", `/orgs/${enc(o)}/gateway/reconcile`, body);
   const p = r?.portal ?? {};
   return {
@@ -497,6 +497,9 @@ export async function reconcileRun(o: string, body: { runId: string; inputTokens
     portal: { inputTokens: n0(p.inputTokens), outputTokens: n0(p.outputTokens), costMicros: n0(p.costMicros), requests: n0(p.requests), waiting: n0(p.waiting), declined: n0(p.declined), failed: n0(p.failed), estimated: n0(p.estimated) },
     differences: Array.isArray(r?.differences) ? r.differences.map((d: any) => ({ field: String(d?.field ?? ""), run: n0(d?.run), portal: n0(d?.portal) })) : [],
     requests: asList<any>(r, "requests").map(normGatewayRequest),
+    byMember: Array.isArray(r?.byMember)
+      ? r.byMember.map((m: any) => ({ user: m?.user ?? null, requests: n0(m?.requests), inputTokens: n0(m?.inputTokens), outputTokens: n0(m?.outputTokens), costMicros: n0(m?.costMicros) }))
+      : null,
   };
 }
 
