@@ -196,3 +196,47 @@ export interface BotInput { name: string; role: string; instructions: string; de
 export type JoinMode = "invite_only" | "domain_auto_join" | "domain_request";
 export interface SsoProvider { kind: "oidc" | "saml"; issuerUrl: string; clientId: string; enforceSso: boolean }
 export interface OrgAccess { joinMode: JoinMode; allowedDomains: string[]; ssoProvider: SsoProvider | null; updatedAt?: number | null; updatedBy?: Brief | null }
+
+// ---------------------------------------------------------------- project access (who can use a project, and what a change would do)
+
+export interface AccessReason { kind: "operator" | "org" | "workspace" | "project"; role?: string; scopeId?: string; scopeName?: string; text: string }
+export interface AccessSurface { key: string; label: string; agent: boolean; checks: string[] }
+export interface AccessAgent { address: string; name: string; workspaceId: string }
+export interface AccessPerson {
+  user: Brief & { email: string }; orgRole: OrgRole | null; canOpen: boolean; reasons: AccessReason[];
+  surfaces: { key: string; allowed: boolean }[]; agents: AccessAgent[];
+}
+/** `GET /projects/{p}/access`. */
+export interface ProjectAccess {
+  project: { id: string; name: string; workspaceId: string; workspaceName: string };
+  surfaces: AccessSurface[]; people: AccessPerson[]; operatorNote: string; fingerprint: string;
+}
+export type ProjectRoleChoice = "manager" | "member" | "viewer";
+export type AccessChange =
+  | { kind: "removeProjectMember"; userId: string }
+  | { kind: "setProjectRole"; userId: string; role: ProjectRoleChoice }
+  | { kind: "removeWorkspaceMember"; userId: string };
+export interface SurfaceRef { key: string; label: string }
+export interface AccessPreview {
+  change: AccessChange; person: Brief & { email: string }; membershipChanges: boolean; accessChanges: boolean; summary: string;
+  canOpenAfter: boolean; keptBecause: AccessReason[]; lost: SurfaceRef[]; kept: SurfaceRef[]; gained: SurfaceRef[];
+  agents: { address: string; name: string; lost: SurfaceRef[]; kept: SurfaceRef[] }[];
+  workspace: null | { id: string; name: string; losesWorkspace: boolean; otherProjects: { id: string; name: string; lost: SurfaceRef[]; canOpenAfter: boolean }[] };
+  leadsCleared: { kind: "project" | "workspace"; id: string; name: string }[];
+  history: { tasksCreated: number; comments: number; auditEntries: number; tasksAssigned: number; text: string; assignedText: string | null };
+  stillReachable: { kind: "snapshotLinks"; count: number; text: string }[];
+  exported: { withdrawn: string; notWithdrawable: { key: string; text: string }[] };
+  canApply: boolean; applyNote: string | null; fingerprint: string;
+}
+export interface SurfaceCheck { key: string; expected: boolean; allowed: boolean; ok: boolean }
+export interface AccessVerification {
+  ok: boolean; surfaces: SurfaceCheck[]; agents: { address: string; name: string; surfaces: SurfaceCheck[] }[];
+  otherProjects: { id: string; name: string; surfaces: SurfaceCheck[] }[];
+}
+/** `POST /projects/{p}/access/apply`. */
+export interface AccessApplied { preview: AccessPreview; verification: AccessVerification; fingerprint: string }
+/** Why someone can no longer see a project or workspace (`GET /me/access-notices`, or the `404` of that scope). */
+export interface AccessNotice {
+  id: string; orgId: string; scopeKind: "project" | "workspace"; scopeId: string; scopeName: string;
+  removedBy: (Brief & { email: string }) | null; via: "members" | "access_review"; at: number; message: string;
+}

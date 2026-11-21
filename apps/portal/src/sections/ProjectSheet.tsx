@@ -10,11 +10,12 @@ import {
   isBotTask, isHealth, isOverdue, milestoneErrors, milestoneOverdue, milestonePct, projectPatch, sortMilestones, updateErrors, UPDATE_MAX_BODY, type ProjectRow,
 } from "../projects";
 import { fmtDate, fmtTime, plural } from "../util";
+import { ProjectAccess } from "./ProjectAccess";
 import { MembershipEditor } from "./Memberships";
 import { Progress, openBoard } from "./Projects";
 import type { Milestone, OrgTask, ProjectHealth, ProjectStatus, ProjectUpdate } from "../types";
 
-type Tab = "overview" | "updates" | "milestones";
+type Tab = "overview" | "updates" | "milestones" | "access";
 const day = (d: string) => fmtDate(Date.parse(`${d}T00:00:00`));
 
 function assigneeName(t: OrgTask): string {
@@ -43,9 +44,10 @@ export function ProjectSheet({ row, tasks, today, initialTab, onClose, onChanged
         {row.status && <Pill kind={STATUS_KIND[row.status]}>{STATUS_LABEL[row.status]}</Pill>}
         <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>{HEALTH_FROM_LABEL[row.healthFrom]}</span>
       </div>
-      {isProject && <Tabs<Tab> label="Project" value={tab} onChange={setTab} items={[{ value: "overview", label: "Overview" }, { value: "updates", label: "Check-ins" }, { value: "milestones", label: <>Milestones{row.milestonesOpen > 0 && <span class="num muted"> {row.milestonesOpen}</span>}</> }]} />}
+      {isProject && <Tabs<Tab> label="Project" value={tab} onChange={setTab} items={[{ value: "overview", label: "Overview" }, { value: "updates", label: "Check-ins" }, { value: "milestones", label: <>Milestones{row.milestonesOpen > 0 && <span class="num muted"> {row.milestonesOpen}</span>}</> }, ...(row.manages ? [{ value: "access" as const, label: "Access" }] : [])]} />}
       {tab === "overview" || !isProject ? <Overview row={row} tasks={tasks} today={today} />
         : tab === "updates" ? <CheckIns row={row} onChanged={onChanged} />
+        : tab === "access" && row.projectId ? <ProjectAccess projectId={row.projectId} onChanged={onChanged} />
         : <Milestones row={row} today={today} onChanged={onChanged} />}
       {editing && <EditProject row={row} onClose={() => setEditing(false)} onSaved={onChanged} />}
     </Sheet>
