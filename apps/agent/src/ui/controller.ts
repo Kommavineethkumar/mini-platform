@@ -37,6 +37,7 @@ import { checkRules, resolveRules, rulesKeptAcrossAudience, type AcceptsFrom, ty
 import type { EffortLevel } from "@mini/kit";
 import { EFFORT_KEY, effortFor, isEffort, thinkingFor } from "./effort";
 import { BotActions, type RecoverBotOptions } from "./controllerBots";
+import { PlaybookActions } from "./controllerPlaybooks";
 import { IMAGE_ERRORS, MAX_IMAGES, blobOf, imageAttachment, imageFromOutput, imageLabel, readImage, uniqueLabel } from "./images";
 import { LIVE_POLL_MS, WAKE_DEBOUNCE_MS, needsLivePoll, nextPollDelay, viewVisible, type LiveInputs } from "./livesync";
 import { rewindTo } from "./rewind";
@@ -193,6 +194,8 @@ export class Controller {
   private listeners = new Set<() => void>();
   /** Bot Studio, responsibilities, a bot's working state and Save as recipe (controllerBots.ts). */
   private readonly bots: BotActions;
+  /** Project playbooks: capture, publish, list, prepare and review (controllerPlaybooks.ts; Prompt 42). */
+  readonly playbooks: PlaybookActions;
   /**
    * Bot settings saved here, so a copy of the chat read before they were saved cannot undo them (see `withListFields`).
    * Dropped once the chat is read again: opened, a copy with them arrives, or a run or compaction of it starts here.
@@ -306,6 +309,11 @@ export class Controller {
         ...(signal ? { signal } : {}),
         ...(onRun ? { onRun: (run: Run) => onRun(run) } : {}),
       }),
+    });
+    this.playbooks = new PlaybookActions({
+      mini, store: this.store, kv: platform.store,
+      catalog: () => this.state.actions,
+      mode: () => this.state.mode,
     });
     const cfg = readSettings(init.settings);
     this.memory = new MemoryEngine({ kv: platform.store, person: platform.personStore, config: cfg.memoryConfig });
