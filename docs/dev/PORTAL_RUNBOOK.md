@@ -41,14 +41,25 @@ Evidence: every step below was run against a disposable portal on port 7434 with
 ## 4. Backup / restore
 
 The whole portal is one directory (`<dir>`, SQLite `portal.db` plus package blobs).
-Backup: stop the portal (or use `sqlite3 <dir>/portal.db ".backup <file>"` while running), then copy `<dir>`.
-Restore: stop, replace `<dir>`, start with the same `--data` and `--public-url`. **UNVERIFIED end to end**: a restore drill and a
-client reconnect after restore have not been run.
+Backup: stop the portal, then copy `<dir>`. Restore: stop, replace `<dir>` with the copy, start with the same `--data` and `--public-url`.
+
+**VERIFIED (cold copy)** by `tools/portal-drill/drill.py` (19/19): after deleting the data dir and restoring the copy, the portal starts,
+the operator's old token and members survive, data written after the backup is gone (expected), a connected client's
+`POST /api/v1/accounts/{id}/refresh` succeeds with no re-login, and a teammate can sign in. **UNVERIFIED**: the live
+`sqlite3 <dir>/portal.db ".backup <file>"` variant (and blobs consistency while running).
 
 ## 5. Upgrade
 
-Stop, back up (section 4), swap the `mini` binary, start with the same flags. Schema migrations run on start. **UNVERIFIED**:
-no old-to-new binary upgrade or rollback was run. Prefer a rehearsal on a copy of the backup first.
+Stop, back up (section 4), swap the `mini` binary, start with the same flags. Schema migrations run on start.
+
+**VERIFIED** by the same drill: a binary built from this worktree before the invite-replay change (same portal schema as fa4799f) was
+seeded, then the current binary started on the same data dir: no new setup code, tokens and members intact, the client reconnects,
+new writes work. Limits: the two binaries share a schema, so this does not exercise a real migration; downgrade (new data under the
+old binary) was **not run**. Rehearse on a copy of the backup before any release that changes the schema.
+
+Run the drills: put the old and new binaries at `<scratch>/bin/mini-old` and `mini-new`, then
+`python3 -I tools/portal-drill/drill.py <scratch>` (ports 7434 portal / 7424 host; edit the constants to change) and
+`python3 -I tools/portal-drill/solo.py <scratch> <mini-binary>` (solo first launch on a blank profile).
 
 ## 6. Federation
 
@@ -57,6 +68,9 @@ Rotate or revoke keys: `mini portal federation-key --rotate|--revoke <id> --data
 
 ## Known gaps / recommendations
 
-- No backup/restore/upgrade drill exists; script one into `tests/` before calling this supported.
-- The setup code is only on the server console; the onboarding screen should say where to find it.
-- A rate-limit 429 on first-run login is easy to hit while testing; the UI shows the message but not the countdown.
+- Add the drill to CI once a release binary pair is available; add a live-backup and a downgrade case.
+- The setup-code field hint now says it is printed in the terminal where the portal started (and expires after 24 hours). The onboarding
+  "start local portal" path fills it in for you.
+- A rate-limit 429 shows "Try again in N seconds" as static text; a live countdown on the button was not built (larger UI change).
+- Solo first launch was walked headlessly (`solo.py`, 11 checks): a blank profile has a Personal workspace and no account, the recovery key is
+  shown once then acknowledged, discovery answers, 23 catalog entries, rename works, the four starter apps install. Not walked in a browser.

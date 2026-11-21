@@ -119,7 +119,7 @@ export function ConnectFields({ c }: { c: ReturnType<typeof useConnect> }) {
       <Field label={f.mode === "signin" ? "Password" : "Choose a password"} type="password" value={f.password} onInput={(v) => set({ password: v })} onEnter={go} error={errs.password}
         hint={<span style={{ display: "inline-flex", gap: 5, alignItems: "center" }}><Icon name="lock" size={12} />Your portal token is kept in the vault.</span>} />
       {f.mode === "create" && <Field label="Setup code (optional)" type="password" value={f.setupCode ?? ""} onInput={(v) => set({ setupCode: v })} onEnter={go}
-        hint="Enter the portal’s setup code if you’re creating its first operator account. For open sign-up, leave this blank. If sign-up is closed, ask for an invite." />}
+        hint="Creating the first operator account? Enter the setup code printed in the terminal where the portal started (it works once and expires after 24 hours). For open sign-up, leave this blank. If sign-up is closed, ask for an invite." />}
       <ErrorNote error={c.error} />
     </>
   );

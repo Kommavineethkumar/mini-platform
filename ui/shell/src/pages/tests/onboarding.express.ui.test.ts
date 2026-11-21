@@ -253,6 +253,7 @@ describe("Team portal: 1-click launcher", () => {
     expect(field("Portal address").value).toBe("");
     await click(button("Create an account"));
     expect(field("Setup code (optional)").value).toBe("");
+    expect(text()).toContain("printed in the terminal where the portal started");
     const register = vi.spyOn(api, "connectAccount");
     await fill("Portal address", "http://team.example.test");
     await fill("Your name", "Sam");
