@@ -12,6 +12,7 @@ import {
 import { pushFocusedAppMenu, runNativeAppMenuCommand } from "../state/nativeAppMenu";
 import { setAppMenuHandler } from "../state/desktopBridge";
 import { installOcclusion, occlude, postDesktop } from "../state/occlusion";
+import { installGlassBridge } from "../state/glassBridge";
 import { closeThisWindow } from "../state/popWindows";
 import { installMenus } from "../state/menus";
 import { notifyView } from "./appCommand";
@@ -70,6 +71,8 @@ effect(() => {
 });
 // The window's glass and traffic lights follow the shell's theme (macOS appearance).
 effect(() => postDesktop({ type: "window", op: "appearance", value: resolvedTheme.value }));
+// Liquid Glass: settings and `data-glass` rects to the native layer; its `supported` answer enables the Look switch.
+installGlassBridge({ dark: () => resolvedTheme.value === "dark" });
 
 /** Ctrl+Alt+key on the focused pane. True when the key is one of ours (it is then consumed even if the action is refused, and the refusal is spoken). */
 function arrangeKey(e: KeyboardEvent): boolean {
