@@ -1,6 +1,6 @@
 // The chat's mention helpers and where the room's channel lives.
 import { describe, expect, it } from "vitest";
-import { channelScope, encodeMentions, mentionQuery, segments, suggest, type Person } from "../src/chat";
+import { channelScope, encodeMentions, mentionQuery, segments, suggest, wantsChat, type Person } from "../src/chat";
 
 const asha: Person = { address: "user:usr_asha", name: "Asha Rao" };
 const ash: Person = { address: "user:usr_ash", name: "Ash" };
@@ -34,5 +34,15 @@ describe("canvas chat helpers", () => {
     expect(channelScope({ kind: "workspace", workspaceId: "acc_1/ws_1" })).toEqual({ kind: "workspace", id: "ws_1" });
     expect(channelScope({ kind: "project", workspaceId: "acc_1/ws_1", projectId: "org_1:prj_2" })).toEqual({ kind: "project", id: "prj_2" });
     expect(channelScope({ kind: "personal", workspaceId: "local:ws_1" })).toBeNull();
+  });
+});
+
+describe("wantsChat", () => {
+  it("opens the chat only for an inbox hand-off that asks for it", () => {
+    expect(wantsChat({ chat: true, conversation: "cv_1" })).toBe(true);
+    expect(wantsChat({ chat: "yes" })).toBe(false);
+    expect(wantsChat({})).toBe(false);
+    expect(wantsChat(undefined)).toBe(false);
+    expect(wantsChat(null)).toBe(false);
   });
 });

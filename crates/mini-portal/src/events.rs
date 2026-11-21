@@ -498,6 +498,7 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         }
         "snapshot.create" => "snapshot.created",
         "snapshot.revoke" => "snapshot.revoked",
+        "snapshot.pin" | "snapshot.unpin" => "snapshot.pinned",
         _ => return Vec::new(),
     };
     let draft = match kind {
@@ -542,6 +543,13 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         }
         "gateway.updated" | "policy.published" | "snapshot.created" | "snapshot.revoked" => {
             one(org, kind, Audience::Org, None, None, detail.clone())
+        }
+        "snapshot.pinned" => {
+            // a pin only ever lands on a project-scoped snapshot, so only that project's people hear about it
+            let Some(audience) = scoped_audience(&ws, &project) else {
+                return Vec::new();
+            };
+            one(org, kind, audience, ws, project, json!({"pinned": a.action == "snapshot.pin", "title": detail["title"], "kind": detail["kind"]}))
         }
         "device.decided" => one(
             org,
@@ -1076,6 +1084,17 @@ mod tests {
             )),
             Audience::Project("prj_9".into())
         );
+        // a pin on a project home is only announced to that project, and says which way it went
+        let pinned = translate(&row(
+            Some("o"),
+            "snapshot.unpin",
+            json!({"workspaceId": "ws_1", "projectId": "prj_1", "title": "Notes", "kind": "report"}),
+        ))
+        .pop()
+        .unwrap();
+        assert_eq!((pinned.kind, pinned.audience), ("snapshot.pinned", Audience::Project("prj_1".into())));
+        assert_eq!(pinned.data["pinned"], false);
+        assert!(translate(&row(Some("o"), "snapshot.pin", json!({"title": "No scope"}))).is_empty());
         let pending = translate(&row(
             None,
             "device.register",

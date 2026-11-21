@@ -728,6 +728,133 @@ async function notesUiLive() {
   } finally { await browser.close(); }
 }
 
+/**
+ * The project brief in Notes (apps/notes/src/brief.ts, BriefPanel.tsx; handoff Prompt 31) in the real Notes bundle, between
+ * two members (Alice on A, Bob on B) and a read-only workspace viewer (Vera on VW) on this run's disposable Portal. It runs in
+ * the WORKSPACE scope: the harness has no project scope yet, so this is the narrowest shared scope that exists. Alice adds
+ * two sections; Bob sees them live and who is editing; Alice and Bob each change a different section and both edits land;
+ * both change the same lines, the later one is kept as Bob's draft, never written over Alice's, and Bob recovers it with
+ * "Keep both"; Bob closes and reopens Notes and the brief is all there; Vera reads it, sees no way to edit, and the
+ * portal refuses her raw write.
+ */
+async function notesBrief() {
+  if (APP !== "dev.mini.notes") throw new Inconclusive(`skipped: drives the Notes UI, and --app is ${APP}`);
+  const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
+  if (!existsSync(CHROME)) throw new Inconclusive(`Chrome not found at ${CHROME} (set CHROME=)`);
+  const { chromium } = await import("playwright-core");
+  const browser = await chromium.launch({ executablePath: CHROME, args: ["--no-sandbox"] });
+  const m = (metrics.scenarios["notes-brief"] = {});
+  const ROOM_BRIEF = "notes.brief"; // apps/notes/src/brief.ts BRIEF_ROOM
+  const notesFrame = (page) => page.frames().filter((x) => x !== page.mainFrame() && !x.isDetached() && x.url().includes(`/apps/${APP}/`)).at(-1);
+  const openBrief = async (host, page) => {
+    page ??= await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    await page.goto(host.url);
+    await page.getByRole("complementary", { name: "Sidebar" }).waitFor({ timeout: 30000 });
+    await page.getByRole("toolbar", { name: "Favourites and apps" }).getByRole("button", { name: "Notes", exact: true }).click({ timeout: 15000 });
+    await (await until("the Notes frame", () => notesFrame(page), 30000, 100)).waitForSelector("button", { timeout: 20000 });
+    const v = { page };
+    Object.defineProperty(v, "f", { get: () => notesFrame(page) });
+    // The shell may replace the frame while it restores panes, so click until the brief stays open.
+    await until("the brief to open", async () => {
+      const f = v.f;
+      if (await f.locator(".brief .brief-head").isVisible().catch(() => false)) return true;
+      const btn = f.getByRole("button", { name: "Project brief", exact: true });
+      if ((await btn.count().catch(() => 0)) && (await btn.getAttribute("aria-pressed").catch(() => null)) !== "true") await btn.click({ timeout: 2000 }).catch(() => {});
+      return false;
+    }, 30000, 500);
+    say(`notes-brief: ${host.label} opened the brief`);
+    return v;
+  };
+  const section = (v, heading) => v.f.locator(`.brief-read[aria-label^="${heading}"]`);
+  const body = async (h, heading) => Object.values((await getRoom(h, ROOM_BRIEF)).entries ?? {}).find((e) => !e.tomb && e.value?.heading === heading)?.value?.body;
+  /** Opens the editor on `heading`, replaces its text and saves with Ctrl+Enter (the keyboard path). */
+  const write = async (v, heading, text, { save = true } = {}) => {
+    await v.f.getByRole("button", { name: `Edit ${heading}`, exact: true }).click({ timeout: 10000 });
+    const ed = v.f.locator(".brief-editor");
+    await ed.locator("textarea").fill(text);
+    if (save) await ed.locator("textarea").press("Control+Enter");
+  };
+  try {
+    await ensureViewer(ROOM_BRIEF, m);
+    const a = await openBrief(A), b = await openBrief(B);
+
+    // Alice adds two sections; each opens in the editor with the heading focused.
+    for (const [heading, text] of [["Goal", `Ship the beta ${run}.`], ["Risks", "None yet."]]) {
+      await a.f.getByRole("button", { name: "Add section", exact: true }).click({ timeout: 10000 });
+      const ed = a.f.locator(".brief-editor");
+      await ed.locator("input").fill(heading);
+      await ed.locator("textarea").fill(text);
+      await ed.locator("textarea").press("Control+Enter");
+      await ed.waitFor({ state: "detached", timeout: 10000 });
+    }
+    const t0 = now();
+    m.sectionsOnBMs = await section(b, "Risks").waitFor({ timeout: 10000 }).then(() => r1(now() - t0)).catch(() => null);
+    must(m.sectionsOnBMs != null, "Bob's open brief did not show Alice's sections within 10 s");
+
+    // Bob opens Goal; Alice sees him editing it.
+    await b.f.getByRole("button", { name: "Edit Goal", exact: true }).click();
+    m.presence = await section(a, "Goal").locator(".brief-editing").textContent({ timeout: 10000 }).catch(() => null);
+    must(/Bob is editing/.test(m.presence ?? ""), "Alice's brief does not show Bob editing Goal", m.presence);
+    await b.f.locator(".brief-editor").getByRole("button", { name: "Cancel", exact: true }).click();
+    await a.page.screenshot({ path: join(out, "notes-brief-A-presence.png") });
+
+    // Different sections: both land.
+    await write(a, "Goal", `Ship the beta to ten teams ${run}.`);
+    await write(b, "Risks", "Budget.");
+    m.differentSections = await until("both edits in the room", async () => {
+      const [g, r] = [await body(A, "Goal"), await body(A, "Risks")];
+      return g === `Ship the beta to ten teams ${run}.` && r === "Budget." ? { goal: g, risks: r } : null;
+    }, 10000, 200).catch(() => null);
+    must(m.differentSections, "an edit to a different section was lost", { goal: await body(A, "Goal"), risks: await body(A, "Risks") });
+
+    // Same lines: both open Goal, Alice saves first; Bob's later save is kept as his draft and the brief keeps Alice's line.
+    await section(b, "Goal").filter({ hasText: "ten teams" }).waitFor({ timeout: 10000 });
+    await write(a, "Goal", `Ship the beta in May ${run}.`, { save: false });
+    await write(b, "Goal", `Ship the beta to everyone ${run}.`, { save: false });
+    await a.f.locator(".brief-editor textarea").press("Control+Enter");
+    await until("Alice's save to land", async () => (await body(A, "Goal")) === `Ship the beta in May ${run}.`, 10000, 200);
+    await b.f.locator(".brief-editor textarea").press("Control+Enter");
+    await b.f.locator('[aria-label="Kept drafts"]').waitFor({ timeout: 10000 });
+    m.afterClash = await body(A, "Goal");
+    must(m.afterClash === `Ship the beta in May ${run}.`, "Bob's same-line edit overwrote Alice's", m.afterClash);
+    await b.page.screenshot({ path: join(out, "notes-brief-B-kept-draft.png") });
+    await b.f.getByRole("button", { name: "Compare…", exact: true }).click();
+    const dialog = b.f.getByRole("dialog");
+    m.compare = (await dialog.textContent({ timeout: 10000 })) ?? "";
+    must(m.compare.includes(`Yours: Ship the beta to everyone ${run}.`) && m.compare.includes(`Shared: Ship the beta in May ${run}.`), "the compare panel does not show both versions", m.compare);
+    await dialog.getByRole("button", { name: "Keep both", exact: true }).click();
+    m.recovered = await until("both lines in Goal", async () => { const g = await body(A, "Goal"); return g?.includes("in May") && g.includes("to everyone") ? g : null; }, 10000, 200).catch(() => null);
+    must(m.recovered, "Keep both did not put both versions in the brief", await body(A, "Goal"));
+    must((await b.f.locator('[aria-label="Kept drafts"]').count()) === 0, "the recovered draft is still listed");
+
+    // Bob closes and reopens Notes: the brief is all there.
+    await openBrief(B, b.page);
+    await section(b, "Goal").filter({ hasText: "to everyone" }).waitFor({ timeout: 10000 });
+    m.reopened = await b.f.locator(".brief-read").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
+    must(m.reopened.join() === "Goal,Risks", "the reopened brief does not hold Goal and Risks", m.reopened);
+
+    // Vera (viewer) reads it, has no way to edit, and the portal refuses her raw write.
+    const v = await openBrief(VW);
+    await section(v, "Goal").filter({ hasText: "in May" }).waitFor({ timeout: 15000 });
+    m.viewer = {
+      note: (await v.f.locator(".brief [role=note]").allTextContents()).join(" "),
+      editButtons: await v.f.getByRole("button", { name: /^(Edit|Delete) |^Add section$/ }).count(),
+      textareas: await v.f.locator(".brief textarea").count(),
+    };
+    const refused = await postOps(VW, ROOM_BRIEF, [{ op: "set", id: "s_vera", value: { id: "s_vera", heading: "Vera", body: "no" } }], { allow: [403] });
+    m.viewer.rawWrite = refused.status;
+    await v.page.screenshot({ path: join(out, "notes-brief-viewer.png") });
+    must(m.viewer.editButtons === 0 && m.viewer.textareas === 0, "the viewer has a way to edit the brief", m.viewer);
+    must(/read this brief but not edit it/.test(m.viewer.note), "the viewer's brief does not say why they cannot edit", m.viewer);
+    must(refused.status === 403, `the portal answered the viewer's write with ${refused.status}`, refused.json);
+    m.screenshots = ["notes-brief-A-presence.png", "notes-brief-B-kept-draft.png", "notes-brief-viewer.png"];
+    return m;
+  } catch (e) {
+    for (const [i, p] of browser.contexts().flatMap((c) => c.pages()).entries()) await p.screenshot({ path: join(out, `notes-brief-fail-${i}.png`) }).catch(() => {});
+    throw e;
+  } finally { await browser.close(); }
+}
+
 /** Chrome driven by playwright-core, for the checks that drive the Canvas UI. Inconclusive without Chrome or with another --app. */
 async function canvasBrowser() {
   if (APP !== "dev.mini.canvas") throw new Inconclusive(`skipped: drives the Canvas UI, and --app is ${APP}`);
@@ -812,6 +939,35 @@ async function canvasUiLive() {
 }
 
 /**
+ * Vera, on a host of her own (VW): in the org and the workspace with the workspace role viewer. Made once and reused by
+ * the scenarios that need a read-only member; `room` is the room whose answer must say viewer before going on. The first
+ * caller records how it went in `m` (viewerRoom, viewerHostRole).
+ */
+async function ensureViewer(room, m) {
+  if (!VW) {
+    const email = `vera-${run}@collab-e2e.test`;
+    const invite = secret((await pcall("POST", `/orgs/${ORG}/invites`, opToken, { email, role: "member", workspaceIds: [WS] })).token);
+    people.vera = { email, name: "Vera", password: secret(randomBytes(12).toString("base64url")), invite };
+    VW = await startHost("V");
+    await joinHost(VW, people.vera, { org: ORG, ws: WS });
+    await pcall("POST", `/workspaces/${enc(WS)}/members`, opToken, { userId: await userOf(VW), role: "viewer" });
+    // The room reports the role the portal resolves for the reader: viewer, so canWrite is false.
+    m.viewerRoom = await until("the portal to answer Vera as a viewer", async () => {
+      const r = await getRoom(VW, room).catch(() => null);
+      return r?.role === "viewer" ? { role: r.role, canWrite: r.capabilities?.canWrite } : null;
+    }, 30000, 500);
+    must(m.viewerRoom.canWrite === false, "the viewer's room says they can write", m.viewerRoom);
+    // The shell scopes the app from the host's account tree, which learns the new role on a refresh.
+    m.viewerHostRole = await until("Vera's host to hold the viewer role", async () => {
+      await VW.call("POST", `/api/v1/accounts/${VW.acct}/refresh`, {}, { allow: ["*"] });
+      const a = (await VW.call("GET", "/api/v1/contexts")).json.accounts.find((x) => x.id === VW.acct);
+      const role = a?.orgs.find((o) => o.id === ORG)?.workspaces.find((w) => w.id === VW.wsId)?.role;
+      return role === "viewer" ? role : null;
+    }, 30000, 500);
+  }
+}
+
+/**
  * Comments on frames (apps/canvas/src/feedback.ts, FeedbackPanel.tsx) in the real Canvas bundle, live between two people and
  * a read-only viewer through the real portal. Two frames are written as raw room ops (so their ids and places are known), then
  * everything else happens in the UI: Alice comments on frame X, Bob's open canvas shows the marker on exactly X, Bob replies
@@ -826,28 +982,7 @@ async function canvasFeedback() {
   // World boxes; root shapes with the highest positions, so nothing drawn earlier covers them.
   const frame = (x, pos) => ({ kind: "frame", parent: { id: "root", pos }, x, y: 300, w: 160, h: 120, rot: 0, fill: "none", stroke: "neutral" });
   try {
-    // Vera: in the org and the workspace, with the workspace role viewer.
-    if (!VW) {
-      const email = `vera-${run}@collab-e2e.test`;
-      const invite = secret((await pcall("POST", `/orgs/${ORG}/invites`, opToken, { email, role: "member", workspaceIds: [WS] })).token);
-      people.vera = { email, name: "Vera", password: secret(randomBytes(12).toString("base64url")), invite };
-      VW = await startHost("V");
-      await joinHost(VW, people.vera, { org: ORG, ws: WS });
-      await pcall("POST", `/workspaces/${enc(WS)}/members`, opToken, { userId: await userOf(VW), role: "viewer" });
-      // The room reports the role the portal resolves for the reader: viewer, so canWrite is false.
-      m.viewerRoom = await until("the portal to answer Vera as a viewer", async () => {
-        const r = await getRoom(VW, ROOM_FB).catch(() => null);
-        return r?.role === "viewer" ? { role: r.role, canWrite: r.capabilities?.canWrite } : null;
-      }, 30000, 500);
-      must(m.viewerRoom.canWrite === false, "the viewer's room says they can write", m.viewerRoom);
-      // The shell scopes the app from the host's account tree, which learns the new role on a refresh.
-      m.viewerHostRole = await until("Vera's host to hold the viewer role", async () => {
-        await VW.call("POST", `/api/v1/accounts/${VW.acct}/refresh`, {}, { allow: ["*"] });
-        const a = (await VW.call("GET", "/api/v1/contexts")).json.accounts.find((x) => x.id === VW.acct);
-        const role = a?.orgs.find((o) => o.id === ORG)?.workspaces.find((w) => w.id === VW.wsId)?.role;
-        return role === "viewer" ? role : null;
-      }, 30000, 500);
-    }
+    await ensureViewer(ROOM_FB, m);
     const bob = await userOf(B);
 
     await postOps(A, CANVAS_ROOM_NAME, [{ op: "set", id: X, value: frame(0, "zzzzzzzz1") }, { op: "set", id: Y, value: frame(400, "zzzzzzzz2") }]);
@@ -2589,6 +2724,7 @@ const SCENARIOS = [
   { name: "delete-vs-late-write", run: deleteVsLateWrite },
   { name: "sdk-live-peer-write", run: sdkLivePeerWrite },
   { name: "notes-ui-live", run: notesUiLive },
+  { name: "notes-brief", run: notesBrief },
   { name: "canvas-ui-live", run: canvasUiLive },
   { name: "canvas-feedback", run: canvasFeedback },
   { name: "canvas-big-move", run: canvasBigMove },
