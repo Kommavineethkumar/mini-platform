@@ -521,3 +521,52 @@ fn a_manager_cannot_tell_an_unknown_user_id_from_someone_in_another_org() {
     assert_eq!(known.0 .0, 404);
     assert_eq!(known, unknown, "the two 404s differ, so a manager can probe which user ids exist");
 }
+
+#[test]
+fn demoting_to_viewer_keeps_reading_and_closes_writing_for_the_person_and_their_agent() {
+    let p = start();
+    let t = team(&p);
+    let fx = fixture(&p, &t);
+    let project = &t.c.w.project;
+    let change = json!({"kind": "setProjectRole", "userId": t.dana_id, "role": "viewer"});
+    let pv = p.ok(preview(&p, &t, &t.mia, change.clone()));
+    assert_eq!(pv["canOpenAfter"], json!(true));
+    let lost = surface_keys(&pv["lost"]);
+    assert!(lost.contains(&"tasks.write".to_string()) && !lost.contains(&"tasks.read".to_string()), "{lost:?}");
+    let done = p.ok(apply(&p, &t, &t.mia, change, &pv["fingerprint"]));
+    assert_eq!(done["verification"]["ok"], json!(true), "{done}");
+    // fresh requests: reading still works, writing does not, and nothing tells her she was removed
+    p.ok(p.get(&format!("/tasks/{}", fx.own_task), &t.dana));
+    p.ok(p.get(&format!("/tasks/{}/comments", fx.own_task), &t.dana));
+    assert_eq!(p.post(&format!("/projects/{project}/tasks"), &t.dana, json!({"title": "after demotion"})).0, 403);
+    assert_eq!(p.post(&format!("/tasks/{}/comments", fx.own_task), &t.dana, json!({"body": "after"})).0, 403);
+    assert_eq!(p.ok(p.get("/me/access-notices", &t.dana))["notices"], json!([]));
+    // her Agent loses what she lost
+    let agent = &done["verification"]["agents"][0];
+    for s in agent["surfaces"].as_array().unwrap() {
+        assert_eq!(s["ok"], json!(true), "{agent}");
+        if lost.iter().any(|k| s["key"] == json!(k)) {
+            assert_eq!(s["allowed"], json!(false), "{agent}");
+        }
+    }
+    assert_eq!(audit_of(&p, &t, "action=project.access_change").len(), 1);
+}
+
+#[test]
+fn a_removal_that_leaves_another_path_says_plainly_that_access_is_kept() {
+    let p = start();
+    let t = team(&p);
+    let project = &t.c.w.project;
+    p.ok(p.post(&format!("/workspaces/{}/members", t.c.w.eng), &t.c.w.op, json!({"userId": t.dana_id, "role": "member"})));
+    let pv = p.ok(preview(&p, &t, &t.mia, remove_project(&t.dana_id)));
+    assert_eq!(pv["canOpenAfter"], json!(true), "{pv}");
+    assert_eq!(pv["keptBecause"][0]["kind"], json!("workspace"), "{pv}");
+    assert!(pv["summary"].as_str().unwrap().contains("still"), "{}", pv["summary"]);
+    let done = p.ok(apply(&p, &t, &t.mia, remove_project(&t.dana_id), &pv["fingerprint"]));
+    assert_eq!(done["verification"]["ok"], json!(true), "{done}");
+    p.ok(p.get(&format!("/projects/{project}"), &t.dana));
+    assert_eq!(p.ok(p.get("/me/access-notices", &t.dana))["notices"], json!([]));
+    // what the view now says matches: she is in through the workspace only
+    let view = p.ok(p.get(&format!("/projects/{project}/access"), &t.mia));
+    assert_eq!(reason_kinds(person(&view, &t.dana_id).unwrap()), vec!["workspace".to_string()]);
+}
