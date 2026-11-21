@@ -1,0 +1,120 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { api } from "../api/client";
+import { GLANCE_ACTIONS_MAX, GLANCE_WIDGETS_MAX } from "./glanceModel";
+import {
+  addMenubarWidget, EMPTY_MENUBAR, isMenubarDefault, MENUBAR_KEY, menubarPrefs, parseMenubarPrefs, pinMenubarAction, placedInMenubar,
+  removeMenubarWidget, resetMenubar, saveMenubar, setMenubarAppShown, unpinMenubarAction, type MenubarPrefs,
+} from "./menubarPrefs";
+
+const many = <T,>(n: number, f: (i: number) => T) => Array.from({ length: n }, (_, i) => f(i));
+const manifests: Record<string, unknown> = {
+  "dev.mini.capital": { widgets: [{ id: "pnl", title: "Capital", action: "x", placements: ["dashboard", "menubar"] }, { id: "big", title: "Chart", action: "x" }] },
+  "dev.mini.notes": { topbar: { actions: [{ id: "new", title: "New note", icon: "plus", action: "notes.create.v1" }] } },
+};
+const manifestOf = (id: string) => manifests[id] as never;
+
+afterEach(() => { vi.restoreAllMocks(); menubarPrefs.value = EMPTY_MENUBAR; });
+
+describe("menu bar prefs", () => {
+  it("parses nothing, and anything that is not prefs, as empty", () => {
+    for (const raw of [null, undefined, 1, "x", [], { widgets: "no", actions: 3, hideActivities: {}, hideStatus: null }]) {
+      expect(parseMenubarPrefs(raw)).toEqual(EMPTY_MENUBAR);
+    }
+  });
+
+  it("enforces the caps of 4 and 6 and drops repeats and wrong shapes", () => {
+    expect(GLANCE_WIDGETS_MAX).toBe(4);
+    expect(GLANCE_ACTIONS_MAX).toBe(6);
+    const p = parseMenubarPrefs({
+      widgets: [{ app: "a", widget: "w0" }, { app: "a", widget: "w0" }, { app: "", widget: "w" }, { app: 1 }, null, ...many(9, (i) => ({ app: "a", widget: `x${i}` }))],
+      actions: [{ appId: "a", id: "a0" }, { appId: "a", id: "a0" }, { id: "x" }, ...many(9, (i) => ({ appId: "a", id: `y${i}` }))],
+      hideActivities: ["a", "a", 3, ""], hideStatus: ["b"], extra: true,
+    });
+    expect(p.widgets).toHaveLength(4);
+    expect(p.widgets[0]).toEqual({ app: "a", widget: "w0" });
+    expect(p.widgets[1]).toEqual({ app: "a", widget: "x0" });
+    expect(p.actions).toHaveLength(6);
+    expect(p.hideActivities).toEqual(["a"]);
+    expect(p.hideStatus).toEqual(["b"]);
+    expect(Object.keys(p).sort()).toEqual(["actions", "hideActivities", "hideStatus", "widgets"]);
+  });
+
+  it("adds and removes without repeats, and stops at the caps", () => {
+    let p: MenubarPrefs = EMPTY_MENUBAR;
+    for (let i = 0; i < 6; i++) p = addMenubarWidget(p, { app: "a", widget: `w${i}` });
+    expect(p.widgets.map((w) => w.widget)).toEqual(["w0", "w1", "w2", "w3"]);
+    expect(addMenubarWidget(p, { app: "a", widget: "w0" })).toBe(p);
+    p = removeMenubarWidget(p, { app: "a", widget: "w1" });
+    expect(p.widgets.map((w) => w.widget)).toEqual(["w0", "w2", "w3"]);
+    expect(removeMenubarWidget(p, { app: "a", widget: "nope" })).toBe(p);
+    for (let i = 0; i < 8; i++) p = pinMenubarAction(p, { appId: "a", id: `a${i}` });
+    expect(p.actions).toHaveLength(6);
+    expect(pinMenubarAction(p, { appId: "a", id: "a0" })).toBe(p);
+    expect(unpinMenubarAction(p, { appId: "a", id: "a0" }).actions).toHaveLength(5);
+    expect(unpinMenubarAction(p, { appId: "b", id: "a0" })).toBe(p);
+  });
+
+  it("hides and shows an app's activities and status separately", () => {
+    let p = setMenubarAppShown(EMPTY_MENUBAR, "a", "activities", false);
+    expect(p).toMatchObject({ hideActivities: ["a"], hideStatus: [] });
+    expect(setMenubarAppShown(p, "a", "activities", false)).toBe(p);
+    p = setMenubarAppShown(p, "a", "status", false);
+    p = setMenubarAppShown(p, "a", "activities", true);
+    expect(p).toMatchObject({ hideActivities: [], hideStatus: ["a"] });
+    expect(setMenubarAppShown(p, "b", "status", true)).toBe(p);
+  });
+
+  it("draws only what installed apps still offer, and keeps the stored choice", () => {
+    const p = parseMenubarPrefs({
+      widgets: [{ app: "dev.mini.capital", widget: "pnl" }, { app: "dev.mini.capital", widget: "big" }, { app: "dev.mini.capital", widget: "gone" }, { app: "dev.gone", widget: "w" }],
+      actions: [{ appId: "dev.mini.notes", id: "new" }, { appId: "dev.mini.notes", id: "gone" }, { appId: "dev.gone", id: "x" }],
+    });
+    expect(placedInMenubar(p, manifestOf)).toEqual({
+      widgets: [{ appId: "dev.mini.capital", widget: "pnl", title: "Capital" }],
+      actions: [{ appId: "dev.mini.notes", id: "new", label: "New note", icon: "plus" }],
+    });
+    expect(p.widgets).toHaveLength(4);
+    expect(placedInMenubar(EMPTY_MENUBAR, manifestOf)).toEqual({ widgets: [], actions: [] });
+  });
+
+  it("saves under one core setting and resetMenubar clears everything", async () => {
+    const save = vi.spyOn(api, "saveCoreSettings").mockResolvedValue(undefined as never);
+    const p = pinMenubarAction(addMenubarWidget(EMPTY_MENUBAR, { app: "a", widget: "w" }), { appId: "a", id: "x" });
+    await saveMenubar(p);
+    expect(save).toHaveBeenLastCalledWith({ [MENUBAR_KEY]: p });
+    expect(menubarPrefs.value).toBe(p);
+    await saveMenubar(p);
+    expect(save).toHaveBeenCalledTimes(1);
+    await resetMenubar();
+    expect(save).toHaveBeenLastCalledWith({ [MENUBAR_KEY]: null });
+    expect(isMenubarDefault(menubarPrefs.value)).toBe(true);
+  });
+
+  it("puts the earlier choices back when the save fails", async () => {
+    vi.spyOn(api, "saveCoreSettings").mockRejectedValue(new Error("offline"));
+    await saveMenubar(addMenubarWidget(EMPTY_MENUBAR, { app: "a", widget: "w" }));
+    expect(menubarPrefs.value).toBe(EMPTY_MENUBAR);
+  });
+});
+
+describe("the Customize dialog's rows", () => {
+  const app = (id: string, enabled: boolean, manifest: Record<string, unknown>) => ({ id, enabled, manifest: { name: id.split(".").pop()!, ...manifest } }) as never;
+  const list = [
+    app("dev.mini.capital", true, { capabilities: [{ id: "notify" }], widgets: [{ id: "pnl", title: "Capital", action: "x", placements: ["menubar"] }, { id: "big", title: "Chart", action: "x" }] }),
+    app("dev.mini.notes", true, { topbar: { actions: [{ id: "new", title: "New note", icon: "plus", action: "n" }] } }),
+    app("dev.mini.off", false, { capabilities: [{ id: "notify" }], widgets: [{ id: "w", title: "Off", action: "x", placements: ["menubar"] }], topbar: { actions: [{ id: "a", title: "A", icon: "x", action: "n" }] } }),
+  ];
+  it("offers menu bar widgets, declared actions and notifying apps of apps that are on", async () => {
+    const { customizeRows } = await import("./menubarPrefs");
+    const p = parseMenubarPrefs({ widgets: [{ app: "dev.mini.capital", widget: "pnl" }], hideStatus: ["dev.mini.notes"] });
+    const r = customizeRows(p, list);
+    expect(r.widgets).toEqual([{ app: "dev.mini.capital", widget: "pnl", title: "Capital", appName: "capital", on: true }]);
+    expect(r.actions).toEqual([{ appId: "dev.mini.notes", id: "new", title: "New note", icon: "plus", appName: "notes", on: false }]);
+    // An app the person hid stays listed, so the choice can be undone.
+    expect(r.apps).toEqual([
+      { appId: "dev.mini.capital", name: "capital", activities: true, status: true },
+      { appId: "dev.mini.notes", name: "notes", activities: true, status: false },
+    ]);
+  });
+});

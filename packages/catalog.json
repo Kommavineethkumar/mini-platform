@@ -11750,8 +11750,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.1.1",
-    "sha256": "53fd01d865a7b7a1c1861175a9a18aa8feb117bbd978e33f545c1180e2010b3b",
-    "size": 213905,
+    "sha256": "dfc237d37e2b0f9f79372ab01037d02eacacb56c2372aa035cbf61f6dc4c7ffd",
+    "size": 213910,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -11967,6 +11967,7 @@
           "placements": [
             "sidebar",
             "topbar",
+            "menubar",
             "dashboard"
           ],
           "needs": [
@@ -13400,8 +13401,8 @@
   {
     "packageId": "dev.mini.vault",
     "version": "1.1.0",
-    "sha256": "15563d49b4b52e621d9227e4405846735b726a591b036724dbacf4f9daa7f81b",
-    "size": 167451,
+    "sha256": "30f16275bdca5f7ed2f91e7211110c72f8c1cf0ec92ea90d09e986fd5c0b07cf",
+    "size": 167454,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
@@ -13475,7 +13476,8 @@
           "placements": [
             "sidebar",
             "dashboard",
-            "topbar"
+            "topbar",
+            "menubar"
           ],
           "privacy": "secret",
           "needs": [
