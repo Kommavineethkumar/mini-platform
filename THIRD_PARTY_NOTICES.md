@@ -3,7 +3,7 @@
 
 Mini includes software written by other people. This file lists it and reproduces the licences that require it. Mini itself is licensed under the Apache License 2.0 (see the LICENSE and NOTICE files); this file is about everything else.
 
-It covers 429 components that ship in Mini's downloads: 386 Rust crates linked into the `mini` program (for Linux x86-64, macOS arm64 and Windows x64), 39 JavaScript packages (and vendored libraries) built into the interface and the mini apps, and 2 bundled native libraries that have no package manifest of their own, and 2 bundled fonts.
+It covers 430 components that ship in Mini's downloads: 387 Rust crates linked into the `mini` program (for Linux x86-64, macOS arm64 and Windows x64), 39 JavaScript packages (and vendored libraries) built into the interface and the mini apps, and 2 bundled native libraries that have no package manifest of their own, and 2 bundled fonts.
 
 Where a component offers a choice of licences (for example "MIT OR Apache-2.0"), Mini relies on the one named in the "relied on" column of the summary and reproduces that text. The machine-readable version of this list is `third-party-licenses.json`.
 
@@ -11,7 +11,7 @@ Where a component offers a choice of licences (for example "MIT OR Apache-2.0"),
 
 | Licence relied on | Rust crates | JavaScript packages | Native and fonts | Total |
 | --- | ---: | ---: | ---: | ---: |
-| MIT | 345 | 38 | 0 | 383 |
+| MIT | 346 | 38 | 0 | 384 |
 | Unicode-3.0 | 15 | 0 | 0 | 15 |
 | Apache-2.0 | 4 | 1 | 0 | 5 |
 | BSD-3-Clause | 3 | 0 | 1 | 4 |
@@ -30,7 +30,7 @@ Where a component offers a choice of licences (for example "MIT OR Apache-2.0"),
 | CDLA-Permissive-2.0 | 1 | 0 | 0 | 1 |
 | LicenseRef-PublicDomain-SQLite | 0 | 0 | 1 | 1 |
 | MPL-2.0 | 1 | 0 | 0 | 1 |
-| **Total** | 386 | 39 | 4 | 429 |
+| **Total** | 387 | 39 | 4 | 430 |
 
 ## Components under file-level copyleft
 
@@ -42,7 +42,7 @@ These are under the Mozilla Public License 2.0. Mini ships them unmodified. Unde
 
 ### MIT
 
-389 components, 8 versions of the text.
+390 components, 8 versions of the text.
 
 #### MIT text 1 of 8
 
@@ -295,6 +295,7 @@ Applies to:
 * objc2-app-kit 0.3.2 (macos only) - Copyright (c) the objc2-app-kit authors
 * objc2-core-foundation 0.3.2 (macos only) - Copyright (c) the objc2-core-foundation authors
 * objc2-core-graphics 0.3.2 (macos only) - Copyright (c) the objc2-core-graphics authors
+* objc2-core-image 0.3.2 (macos only) - Copyright (c) the objc2-core-image authors
 * objc2-encode 4.1.0 (macos only) - Copyright (c) Mads Marquart
 * objc2-exception-helper 0.1.1 (macos only) - Copyright (c) Mads Marquart
 * objc2-foundation 0.3.2 (macos only) - Copyright (c) the objc2-foundation authors
@@ -3002,6 +3003,7 @@ Every component, with the licence it declares. Packages are listed by name and v
 | objc2-app-kit | 0.3.2 | Rust crate | Zlib OR Apache-2.0 OR MIT | MIT | macos |
 | objc2-core-foundation | 0.3.2 | Rust crate | Zlib OR Apache-2.0 OR MIT | MIT | macos |
 | objc2-core-graphics | 0.3.2 | Rust crate | Zlib OR Apache-2.0 OR MIT | MIT | macos |
+| objc2-core-image | 0.3.2 | Rust crate | Zlib OR Apache-2.0 OR MIT | MIT | macos |
 | objc2-encode | 4.1.0 | Rust crate | MIT | MIT | macos |
 | objc2-exception-helper | 0.1.1 | Rust crate | Zlib OR Apache-2.0 OR MIT | MIT | macos |
 | objc2-foundation | 0.3.2 | Rust crate | MIT | MIT | macos |

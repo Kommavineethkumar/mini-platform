@@ -1208,13 +1208,15 @@ async fn mcp_disable(State(s): State<S>, c: Caller, Path(name): Path<String>) ->
 /// Skills visible in a context (CONTRACT § 3.9), without bodies. S, or an app with `actions.invoke` (the Agent).
 async fn list_skills(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
     skills_access(&s, &c)?;
-    ok(crate::skills::list_json(&s, &ctx_from_query(&s, &q)?)?)
+    let ctx = dispatch::effective_context(&s, &c.actor, Some(&ctx_from_query(&s, &q)?))?;
+    ok(crate::skills::list_json(&s, &ctx)?)
 }
 
 /// One skill's text: `?id=profile:name` (or a bare name). Same access as the list.
 async fn read_skill(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
     skills_access(&s, &c)?;
-    ok(crate::skills::read_json(&s, &ctx_from_query(&s, &q)?, q.get("id").map(String::as_str).unwrap_or(""))?)
+    let ctx = dispatch::effective_context(&s, &c.actor, Some(&ctx_from_query(&s, &q)?))?;
+    ok(crate::skills::read_json(&s, &ctx, q.get("id").map(String::as_str).unwrap_or(""))?)
 }
 
 fn skills_access(s: &S, c: &Caller) -> Result<(), ApiError> {

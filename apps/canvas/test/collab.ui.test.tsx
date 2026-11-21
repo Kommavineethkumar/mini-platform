@@ -11,7 +11,7 @@ import { capabilitiesFor, collabScopeKey, personalCollabScope, type CollabDocArr
 const mocks = vi.hoisted(() => ({ collab: undefined as unknown, messages: undefined as unknown }));
 vi.mock("@mini/sdk", async (actual) => ({
   ...(await actual<typeof import("@mini/sdk")>()),
-  mini: { get collab() { return mocks.collab; }, get messages() { return mocks.messages; }, context: { workspace: "ws_1" }, ui: { setTitle: vi.fn(), toast: vi.fn() } },
+  mini: { get collab() { return mocks.collab; }, get messages() { return mocks.messages; }, context: { workspace: "ws_1" }, view: { params: {} }, on: () => () => {}, ui: { setTitle: vi.fn(), toast: vi.fn() } },
 }));
 // A small cap, read by the app from COLLAB_LIMITS, so the warning shows without writing 1800 shapes.
 vi.mock("@mini/types", async (actual) => {
@@ -24,6 +24,7 @@ import { App } from "../src/App";
 import { openCanvasChannel } from "../src/chat";
 import type { CanvasRoom } from "../src/collab";
 import type { Shape } from "../src/model";
+import { FEEDBACK_ROOM, newReply, newThread, noteId, resolution, validNote, type Note, type ThreadId } from "../src/feedback";
 
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -57,15 +58,22 @@ function merge(base: any, mine: any, theirs: any): unknown | null {
 }
 
 /** One portal for every team room: numbers ops with its ifSeq and merge rules, and passes ops and presence on. */
-function relay() {
+type Stored = { value?: unknown; seq: number; by: string; tomb?: true };
+/** Another room in the same workspace (the canvas's comments): its own entries, log and seq. */
+interface OtherRoom { log: WireOp[]; entries: Map<string, Stored>; driver: (ctx: CollabDriverContext) => CollabDriver }
+function relay(name = "canvas") {
   let head = 0, paused = false, allowed = Infinity;
-  const entries = new Map<string, { value?: unknown; seq: number; by: string; tomb?: true }>();
-  const arrangement = new Map<string, { value?: unknown; seq: number; by: string; tomb?: true }>();
+  const rooms = new Map<string, OtherRoom>();
+  const other = (room: string): OtherRoom => { let r = rooms.get(room); if (!r) rooms.set(room, (r = relay(room))); return r; };
+  const entries = new Map<string, Stored>();
+  const arrangement = new Map<string, Stored>();
   const members = new Set<{ user: string; deliver: (m: CollabDriverEvent) => void; held: CollabDriverEvent[] | null }>();
   const log: WireOp[] = [];
   const waiting: (() => void)[] = [];
   const net = {
     log, entries, arrangement,
+    /** The relay for another room by name; this one serves only `name`. */
+    room: other,
     /** Hold back what reaches `user` (a slow connection) until `release`. */
     hold(user: string) { for (const m of members) if (m.user === user) m.held = []; },
     release(user: string) { for (const m of members) if (m.user === user && m.held) { const q = m.held; m.held = null; q.forEach(m.deliver); } },
@@ -78,6 +86,7 @@ function relay() {
     /** Let `n` more requests in, then refuse every later one whole, as the portal refuses invalid ops. */
     refuseAfter(n: number) { allowed = n; },
     driver: (ctx: CollabDriverContext): CollabDriver => {
+      if (ctx.room !== name) return other(ctx.room).driver(ctx);
       const listeners = new Set<(m: CollabDriverEvent) => void>();
       const me = { user: ctx.scope.self?.id ?? "", deliver: (m: CollabDriverEvent) => [...listeners].forEach((cb) => cb(copy(m))), held: null as CollabDriverEvent[] | null };
       members.add(me);
@@ -794,5 +803,119 @@ describe("Canvas chat", () => {
     await tick(40);
     expect(chatButton()).toBeNull();
     expect(chat.creates).toEqual([]);
+  });
+});
+
+// ---- comments on frames: a second room per canvas, beside the shapes
+const ASHA = { id: "usr_asha", name: "Asha" };
+const notesOf = async (name = "Asha", role: CollabRole = "member") => {
+  const c = fakeCollab(teamScope(role, { id: `usr_${name.toLowerCase()}`, name }), net);
+  const room = await c.collab.room<Note, never>(FEEDBACK_ROOM, { validate: validNote });
+  opened.push(room);
+  return room;
+};
+const twoFrames = (asha: CanvasRoom) => asha.batch([
+  { op: "arr", key: "coords", value: { relativeAfter: 0 } },
+  { op: "set", id: "asha1:1", value: rect({ kind: "frame", x: 100, y: 100, w: 300, h: 200 }), ifSeq: 0 },
+  { op: "set", id: "asha1:2", value: rect({ kind: "frame", x: 500, y: 100, w: 200, h: 200 }), ifSeq: 0 },
+]);
+const pins = () => [...host.querySelectorAll<HTMLButtonElement>(".fb-pin")];
+const pinAt = (frame: string) => pins().find((p) => p.dataset.frame === frame)!.style.transform;
+const commentButton = () => [...host.querySelectorAll<HTMLButtonElement>(".bar button")].find((b) => b.textContent === "Comment") ?? null;
+const shownThreads = () => [...host.querySelectorAll(".fb-thread")];
+const field = (label: string) => host.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${label}"]`);
+const write = async (label: string, text: string) => {
+  const t = field(label);
+  expect(t).toBeTruthy();
+  await act(async () => { t!.value = text; t!.dispatchEvent(new Event("input", { bubbles: true })); });
+  await click(t!.closest("form")!.querySelector('button[type="submit"]'));
+  await tick(40);
+};
+
+describe("Comments on frames", () => {
+  it("a comment left on a frame reaches a teammate on exactly that frame, and their reply and resolution show up live", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    await mount(teamScope("member"));
+    await tick(40); // the comments room opens once the canvas room has
+    expect(pins()).toEqual([]);
+    expect(commentButton()?.disabled).toBe(true);
+    await pointer("pointerdown", 300, 250); await pointer("pointerup", 300, 250);
+    expect(commentButton()?.getAttribute("aria-label")).toBe("Comment on Frame 1");
+    await click(commentButton());
+    await write("Comment on Frame 1", "Tighten the heading");
+    const t = notes.entries().find((e) => e.value.kind === "thread")!;
+    expect(t.value).toMatchObject({ kind: "thread", frame: "asha1:1", text: "Tighten the heading", author: { id: "usr_me", name: "Me" }, resolved: null });
+    expect(notes.entries()).toHaveLength(1);
+    // One marker, on frame 1's top-right corner (view at -40,-40, zoom 1), none on frame 2.
+    expect(pins().map((p) => [p.dataset.frame, p.textContent])).toEqual([["asha1:1", "1"]]);
+    expect(pinAt("asha1:1")).toContain("translate(440px, 140px)");
+    // The teammate replies, then resolves.
+    await notes.batch([{ op: "set", id: noteId("r"), value: newReply(t.id as ThreadId, ASHA, "Done, have a look", 2), ifSeq: 0 }]);
+    await tick(40);
+    expect(shownThreads()[0]?.textContent).toContain("Done, have a look");
+    await notes.patch(t.id, resolution(ASHA, 3), t.value);
+    await tick(40);
+    expect(shownThreads()[0]?.textContent).toContain("Resolved by Asha");
+    expect(pins()[0]?.dataset.resolved).toBe("");
+    // Reopened here, it is open again for the teammate.
+    await click(button("Reopen"));
+    expect(notes.get(t.id)?.value).toMatchObject({ resolved: null });
+    expect(pins()[0]?.dataset.resolved).toBeUndefined();
+  });
+
+  it("a marker follows its frame when moved; a deleted frame keeps its thread as frame removed, and undo brings it back", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const tid = noteId("t");
+    await notes.batch([{ op: "set", id: tid, value: newThread("asha1:1", ASHA, "Too tight", 1), ifSeq: 0 }]);
+    await mount(teamScope("member"));
+    await tick(40); // the comments room opens once the canvas room has
+    expect(pinAt("asha1:1")).toContain("translate(440px, 140px)");
+    // Open it from the marker and reply.
+    await click(pins()[0]!);
+    await click(button("Reply"));
+    await write("Reply to Asha", "Loosened it");
+    expect(notes.entries().find((e) => e.value.kind === "reply")?.value).toMatchObject({ thread: tid, text: "Loosened it", author: { id: "usr_me" } });
+    // The teammate moves the frame: the marker goes with it.
+    const f = asha.get("asha1:1")!;
+    await asha.batch([{ op: "set", id: "asha1:1", value: { ...(f.value as Shape), x: 150, y: 120 }, ifSeq: f.seq }]);
+    await tick(150);
+    expect(pinAt("asha1:1")).toContain("translate(490px, 160px)");
+    // Deleting the frame leaves the thread in the room, listed as frame removed, with no marker.
+    await pointer("pointerdown", 300, 250); await pointer("pointerup", 300, 250);
+    await key("Delete");
+    await tick(40);
+    expect(asha.get("asha1:1")).toBeUndefined();
+    expect(pins()).toEqual([]);
+    expect(notes.get(tid)).toBeDefined();
+    const orphan = host.querySelector(".fb-thread[data-orphan]");
+    expect(orphan?.textContent).toContain("Frame removed");
+    expect(orphan?.textContent).toContain("Too tight");
+    await click(button("Undo"));
+    await tick(40);
+    expect(pins().map((p) => p.dataset.frame)).toEqual(["asha1:1"]);
+    expect(host.querySelector(".fb-thread[data-orphan]")).toBeNull();
+  });
+
+  it("a view-only role sees the markers and threads but cannot add, and says so", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    await notes.batch([{ op: "set", id: noteId("t"), value: newThread("asha1:2", ASHA, "Wrong colour", 1), ifSeq: 0 }]);
+    const sent = net.room(FEEDBACK_ROOM).log.length;
+    await mount(teamScope("viewer"));
+    await tick(40);
+    expect(pins().map((p) => p.dataset.frame)).toEqual(["asha1:2"]);
+    expect(commentButton()).toBeNull();
+    await click(pins()[0]!);
+    expect(shownThreads()[0]?.textContent).toContain("Wrong colour");
+    expect(host.querySelector(".chat")?.textContent).toContain("You can read these comments but not add to them");
+    expect(button("Reply")).toBeNull();
+    expect(button("Resolve")).toBeNull();
+    expect(host.querySelector(".chat textarea")).toBeNull();
+    expect(net.room(FEEDBACK_ROOM).log.length).toBe(sent);
   });
 });

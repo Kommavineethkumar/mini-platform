@@ -1,0 +1,69 @@
+// @vitest-environment happy-dom
+// Prompt 27: the change set card says the apply is not atomic and shows each file's outcome after a partial failure.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { RunChangeSet } from "../src/core/change-set";
+import type { Run } from "../src/core/types";
+import { ChangeSetCard } from "../src/ui/ChangeSetCard";
+import type { Controller } from "../src/ui/controller";
+
+const root = document.createElement("div");
+document.body.append(root);
+afterEach(() => render(null, root));
+
+const file = (path: string, existed = true) => ({ path, existed, before: existed ? "a\n" : "", after: "b\n", diff: { additions: 1, deletions: existed ? 1 : 0 } });
+
+function ctl() {
+  const r = async () => ({ ok: true as const, run: {} as Run });
+  return { changeSetBusy: new Set<string>(), proposeRunChangeSet: vi.fn(r), decideRunChangeSet: vi.fn(r), revertRunChangeSet: vi.fn(r) };
+}
+
+function show(changeSet: RunChangeSet | undefined, c = ctl()) {
+  const run = { id: "r1", dryRun: true, status: "done", steps: [], changeSet } as unknown as Run;
+  act(() => render(<ChangeSetCard c={c as unknown as Controller} run={run} />, root));
+  return c;
+}
+
+const proposal = { id: "cs_r1", runId: "r1", createdAt: 1, files: [file("src/greet.ts"), file("README.md"), file("docs/USAGE.md", false)] } as unknown as RunChangeSet["proposal"];
+
+describe("ChangeSetCard", () => {
+  it("says it is not atomic and lists the exact write set before a decision", () => {
+    const c = show({ proposal });
+    expect(root.textContent).toContain("Not atomic");
+    expect(root.textContent).toContain("not as one transaction");
+    expect([...root.querySelectorAll("[aria-label='Write set'] code")].map((e) => e.textContent)).toEqual(["src/greet.ts", "README.md", "docs/USAGE.md"]);
+    const approve = [...root.querySelectorAll("button")].find((b) => b.textContent?.includes("Approve"))!;
+    act(() => approve.click());
+    expect(c.decideRunChangeSet).toHaveBeenCalledWith("r1", "approved");
+  });
+
+  it("shows each file's outcome after a partial failure", () => {
+    show({
+      proposal,
+      record: {
+        id: "cs_r1", runId: "r1", status: "partial", atomic: false, at: 2, written: [],
+        files: [
+          { path: "src/greet.ts", outcome: "reverted" },
+          { path: "README.md", outcome: "failed", reason: "disk full" },
+          { path: "docs/USAGE.md", outcome: "untouched" },
+        ],
+        summary: "Not fully applied. Applied one file at a time, not as one transaction.",
+      },
+    });
+    const rows = [...root.querySelectorAll("[aria-label='Write set'] li")].map((li) => li.textContent);
+    expect(rows[0]).toContain("Reverted");
+    expect(rows[1]).toContain("Failed");
+    expect(rows[1]).toContain("disk full");
+    expect(rows[2]).toContain("Untouched");
+    expect(root.textContent).toContain("Not fully applied");
+    expect([...root.querySelectorAll("button")].some((b) => b.textContent?.includes("Approve"))).toBe(false);
+  });
+
+  it("warns when an apply was cut off and blocks further writes", () => {
+    show({ proposal, applyingSince: 3 });
+    expect(root.querySelector("[role='alert']")?.textContent).toContain("cut off");
+    const approve = [...root.querySelectorAll("button")].find((b) => b.textContent?.includes("Approve")) as HTMLButtonElement;
+    expect(approve.disabled).toBe(true);
+  });
+});

@@ -1,0 +1,88 @@
+// Prompt 23: the chat's task graph in the Plan tab. One row per node with its durable status and its dependencies in
+// plain words, a glance line for what is running, blocked, verified and waiting on the person, and the person's
+// actions: run, stop, approve or reject a review node, retry a failed/stopped/interrupted node. Presentational: the
+// callbacks come from the controller; without them the card only shows.
+import { Button, Pill } from "@mini/kit";
+import { Fragment, type JSX } from "preact";
+import { describeNode, readyNodes, statusWord, summarizeGraph, type GraphNode, type NodeStatus, type TaskGraph } from "../core/task-graph";
+
+type PillKind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral";
+
+const card: JSX.CSSProperties = { border: "1px solid var(--agent-line)", borderRadius: 12, background: "var(--raised)", padding: "12px 14px", display: "flex", flexDirection: "column", gap: 10, minWidth: 0 };
+const titleStyle: JSX.CSSProperties = { flex: 1, minWidth: 0, fontWeight: 650, fontSize: "var(--fs-body)", overflowWrap: "anywhere" };
+const meta: JSX.CSSProperties = { fontSize: "var(--fs-meta)", color: "var(--muted)", overflowWrap: "anywhere" };
+const row: JSX.CSSProperties = { display: "flex", flexDirection: "column", gap: 4, padding: "8px 0", borderTop: "1px solid var(--hair)", minWidth: 0 };
+
+const STATUS_KIND: Record<NodeStatus, PillKind> = {
+  pending: "neutral", running: "progress", done: "ok", error: "danger", stopped: "warn", interrupted: "warn",
+  awaiting_decision: "agent", approved: "ok", rejected: "danger", skipped: "neutral",
+};
+const KIND_WORD: Record<GraphNode["kind"], string> = { read: "Read-only", review: "Your review", apply: "Applies a change" };
+const RETRYABLE: readonly NodeStatus[] = ["error", "stopped", "interrupted"];
+
+export interface TaskGraphCardProps {
+  graph: TaskGraph;
+  /** This window is running the graph. */
+  running?: boolean;
+  /** Something else is running in the chat (the graph waits for the chat turn to finish). */
+  busy?: boolean;
+  onRun?: () => void;
+  onStop?: () => void;
+  onDecide?: (nodeId: string, decision: "approve" | "reject") => void;
+  onRetry?: (nodeId: string) => void;
+}
+
+const names = (nodes: GraphNode[]) => nodes.map((n) => n.title).join(", ");
+
+export function TaskGraphCard({ graph, running, busy, onRun, onStop, onDecide, onRetry }: TaskGraphCardProps) {
+  const sum = summarizeGraph(graph);
+  const canRun = !running && !busy && readyNodes(graph).length > 0;
+  const glance: [string, GraphNode[]][] = [
+    ["Running", sum.running], ["Needs your decision", sum.needsDecision], ["Needs a retry", sum.needsRetry],
+    ["Blocked", sum.blocked], ["Verified", sum.verified],
+  ];
+  return (
+    <section style={card} aria-label={`Task graph: ${graph.title}`} data-mini-region="task-graph">
+      <div style={{ display: "flex", alignItems: "flex-start", gap: 8, minWidth: 0 }}>
+        <div style={titleStyle}>{graph.title}</div>
+        <Pill kind={running ? "progress" : "neutral"} dot={running}>{running ? "Running" : "Task graph"}</Pill>
+      </div>
+      <dl style={{ margin: 0, display: "grid", gridTemplateColumns: "auto 1fr", gap: "2px 10px", fontSize: "var(--fs-meta)" }}>
+        {glance.filter(([, nodes]) => nodes.length > 0).map(([label, nodes]) => (
+          <Fragment key={label}>
+            <dt style={{ color: "var(--muted)" }}>{label}</dt>
+            <dd style={{ margin: 0, overflowWrap: "anywhere" }}>{names(nodes)}</dd>
+          </Fragment>
+        ))}
+      </dl>
+      <ol style={{ listStyle: "none", margin: 0, padding: 0 }}>
+        {graph.nodes.map((n) => (
+          <li key={n.id} style={row} aria-label={`${n.title}: ${statusWord(n.status)}`}>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+              <span style={{ flex: 1, minWidth: 0, fontWeight: 600, overflowWrap: "anywhere" }}>{n.title}</span>
+              <Pill kind="neutral">{KIND_WORD[n.kind]}</Pill>
+              <Pill kind={STATUS_KIND[n.status]} dot={n.status === "running"}>{statusWord(n.status)}</Pill>
+            </div>
+            <div style={meta}>{describeNode(graph, n)}</div>
+            {n.result && n.status === "done" && <div style={{ ...meta, whiteSpace: "pre-wrap", maxHeight: 120, overflow: "auto" }}>{n.result}</div>}
+            {n.status === "awaiting_decision" && onDecide && (
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                <Button size="sm" kind="primary" disabled={running} onClick={() => onDecide(n.id, "approve")}>Approve</Button>
+                <Button size="sm" kind="ghost" disabled={running} onClick={() => onDecide(n.id, "reject")}>Reject</Button>
+              </div>
+            )}
+            {RETRYABLE.includes(n.status) && onRetry && (
+              <div><Button size="sm" disabled={running || busy} onClick={() => onRetry(n.id)}>Retry</Button></div>
+            )}
+          </li>
+        ))}
+      </ol>
+      {(onRun || onStop) && (
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          {onRun && !running && <Button size="sm" kind="primary" icon="play" disabled={!canRun} onClick={() => onRun()}>Run ready steps</Button>}
+          {onStop && running && <Button size="sm" kind="danger" onClick={() => onStop()}>Stop</Button>}
+        </div>
+      )}
+    </section>
+  );
+}

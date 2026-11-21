@@ -1,0 +1,127 @@
+// Feedback on frames: comment threads pinned to a frame's stable id, in a second room beside the canvas so the
+// shapes' room keeps its own limits. Pure: what an entry may hold, how entries become threads, and the ops that
+// change them. A thread and each reply are separate entries, so two people replying at once never collide;
+// resolving changes one field, which the room merges field by field.
+import { COLLAB_LIMITS } from "@mini/types";
+import { isShapeId, type ShapeId } from "./model";
+
+export const FEEDBACK_ROOM = "canvas-feedback";
+/** The longest comment or reply, in characters: a paragraph, well inside the room's entry size. */
+export const MAX_COMMENT = 2000;
+export const MAX_NAME = 120;
+
+export interface Author { id: string; name: string }
+/** A thread's first comment. `frame` is the frame's id: the thread follows it through moves, resizes and reparenting. */
+export interface Thread {
+  kind: "thread";
+  frame: ShapeId;
+  author: Author;
+  text: string;
+  created: number;
+  /** Who closed the thread and when; null while it is open. */
+  resolved: { by: Author; at: number } | null;
+}
+export interface Reply { kind: "reply"; thread: ThreadId; author: Author; text: string; created: number }
+export type Note = Thread | Reply;
+export type ThreadId = `t:${string}`;
+export type ReplyId = `r:${string}`;
+
+const NOTE_ID = /^([tr]):[a-z0-9]{8,32}$/;
+export const isThreadId = (s: unknown): s is ThreadId => typeof s === "string" && NOTE_ID.test(s) && s[0] === "t";
+
+const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
+const isTime = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n >= 0;
+
+function authorProblem(a: unknown): string | null {
+  if (!isRecord(a) || typeof a.id !== "string" || typeof a.name !== "string") return "the author is malformed";
+  if (!a.id || a.id.length > MAX_NAME || a.name.length > MAX_NAME) return "the author is malformed";
+  return null;
+}
+
+/** What a comment's text may be: something to say, and not too much of it. */
+export function textProblem(text: string): string | null {
+  if (!text.trim()) return "the comment is empty";
+  if (text.length > MAX_COMMENT) return `the comment is longer than ${MAX_COMMENT} characters`;
+  return null;
+}
+
+/** The room's `validate`: a teammate's malformed write is refused, never shown. */
+export function validNote(id: string, value: unknown): string | null {
+  const m = NOTE_ID.exec(id);
+  if (!m) return "not a comment id";
+  if (!isRecord(value)) return "not a comment";
+  const kind = m[1] === "t" ? "thread" : "reply";
+  if (value.kind !== kind) return "the kind does not match the id";
+  const who = authorProblem(value.author);
+  if (who) return who;
+  if (typeof value.text !== "string") return "the text is missing";
+  const text = textProblem(value.text);
+  if (text) return text;
+  if (!isTime(value.created)) return "the time is malformed";
+  if (kind === "reply") return isThreadId(value.thread) ? null : "the reply belongs to no thread";
+  if (!isShapeId(value.frame)) return "the frame id is malformed";
+  const r = value.resolved;
+  if (r !== null && (!isRecord(r) || authorProblem(r.by) || !isTime(r.at))) return "the resolution is malformed";
+  return null;
+}
+
+export interface ThreadView {
+  id: ThreadId;
+  value: Thread;
+  replies: { id: ReplyId; value: Reply }[];
+  /** The frame is gone (deleted, or no longer a frame): the thread stays, marked, and comes back with the frame. */
+  orphan: boolean;
+}
+
+/**
+ * Entries as threads, oldest first, each with its replies oldest first. `isFrame` says whether an id is a frame on
+ * the canvas now. A reply whose thread is missing is not shown: threads are never removed, so only a malformed
+ * write leaves one.
+ */
+export function threads(entries: Iterable<{ id: string; value: Note }>, isFrame: (id: ShapeId) => boolean): ThreadView[] {
+  const out = new Map<ThreadId, ThreadView>();
+  const replies: { id: ReplyId; value: Reply }[] = [];
+  for (const { id, value } of entries) {
+    if (value.kind === "thread") out.set(id as ThreadId, { id: id as ThreadId, value, replies: [], orphan: !isFrame(value.frame) });
+    else replies.push({ id: id as ReplyId, value });
+  }
+  const byTime = <T extends { id: string; value: { created: number } }>(a: T, b: T) => a.value.created - b.value.created || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  for (const r of replies.sort(byTime)) out.get(r.value.thread)?.replies.push(r);
+  return [...out.values()].sort(byTime);
+}
+
+export interface FrameTally { open: number; total: number }
+/** Per frame on the canvas, how many threads it has and how many are still open: what its marker shows. */
+export function tally(views: readonly ThreadView[]): Map<ShapeId, FrameTally> {
+  const out = new Map<ShapeId, FrameTally>();
+  for (const v of views) {
+    if (v.orphan) continue;
+    const t = out.get(v.value.frame) ?? { open: 0, total: 0 };
+    t.total++;
+    if (!v.value.resolved) t.open++;
+    out.set(v.value.frame, t);
+  }
+  return out;
+}
+
+/** Whether the room can take `n` more entries. The room counts every live entry against one limit. */
+export const roomHas = (entries: number, n = 1, max: number = COLLAB_LIMITS.roomEntries) => entries + n <= max;
+
+const ID_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789";
+/** A fresh id: random, so two people commenting at once never pick the same one. */
+export function noteId<K extends "t" | "r">(kind: K, rand: (n: number) => Uint8Array = (n) => crypto.getRandomValues(new Uint8Array(n))): `${K}:${string}` {
+  let s = "";
+  for (const b of rand(16)) s += ID_CHARS[b % ID_CHARS.length];
+  return `${kind}:${s}`;
+}
+
+export function newThread(frame: ShapeId, author: Author, text: string, now: number): Thread {
+  return { kind: "thread", frame, author: cleanAuthor(author), text, created: now, resolved: null };
+}
+export function newReply(thread: ThreadId, author: Author, text: string, now: number): Reply {
+  return { kind: "reply", thread, author: cleanAuthor(author), text, created: now };
+}
+const cleanAuthor = (a: Author): Author => ({ id: a.id.slice(0, MAX_NAME), name: a.name.slice(0, MAX_NAME) });
+
+/** The one field a resolve or reopen changes; the room merges it alone, so it never undoes a concurrent edit. */
+export const resolution = (by: Author | null, now: number): Pick<Thread, "resolved"> => ({ resolved: by ? { by: cleanAuthor(by), at: now } : null });

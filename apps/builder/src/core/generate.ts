@@ -37,6 +37,12 @@ function merge(into: Record<string, unknown>, key: string, value: unknown) {
   else into[key] = value;
 }
 
+/** Whether worker source defines a handler for `id` as an object key (`"id"(…)` or `"id": …`), not merely mentions it. */
+export function definesHandler(worker: string, id: string): boolean {
+  const key = JSON.stringify(id).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?:^|[{,\\s])(?:async\\s+)?${key}\\s*[(:]`).test(worker);
+}
+
 /** The manifest for a draft, as the object that goes into manifest.json. */
 export function draftToManifest(d: Draft): Record<string, unknown> {
   const m: Record<string, unknown> = {};
@@ -49,11 +55,15 @@ export function draftToManifest(d: Draft): Record<string, unknown> {
     merge(m, "skills", p.skills);
   }
   if (d.visual) {
+    // A visual project replaces the blueprint's views and widgets, but keeps any blueprint action its worker
+    // still defines (a template worker carried into the visual studio, e.g. the private workshop's apps).
+    const kept = ((m.actions as { id: string }[] | undefined) ?? []).filter((a) => definesHandler(d.files.worker, a.id));
     for (const key of Object.keys(m)) delete m[key];
+    if (kept.length) m.actions = kept;
     if (d.surfaces.includes("main")) m.views=[{id:"main",title:d.name,slots:["pane","full-page","window"],default:"pane"}];
     if (d.surfaces.includes("skill")) m.skills="skills/";
     if (d.surfaces.includes("widget")) {
-      m.actions=[{id:"studio.widget.v1",title:"Widget data",handler:"worker",sideEffect:"none",input:{type:"object",properties:{}},output:{type:"object"}}];
+      m.actions=[...((m.actions as unknown[] | undefined) ?? []),{id:"studio.widget.v1",title:"Widget data",handler:"worker",sideEffect:"none",input:{type:"object",properties:{}},output:{type:"object"}}];
       m.widgets=[{id:"visual",title:d.name,action:"studio.widget.v1",sizes:["s","m"],defaultSize:"m",refreshSec:60}];
     }
   }

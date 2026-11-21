@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ContextsTree, OrgNotification } from "@mini/types";
-import { applyPresence, arrivalSentence, arrivals, badgeText, flatten, group, inboxLabel, itemKey, markRead, mergeOrg, onlineIn, presenceLabel, pruneBook, targetOf, toItems, unreadCount, whenText, PRESENCE_TTL_MS, type PresenceBook } from "./inboxLogic";
+import { applyPresence, arrivalSentence, arrivals, badgeText, flatten, group, inboxLabel, isCanvasChat, itemKey, markRead, mergeOrg, sameWork, workKey, onlineIn, presenceLabel, pruneBook, targetOf, toItems, unreadCount, whenText, PRESENCE_TTL_MS, type PresenceBook } from "./inboxLogic";
 
 const base = { title: "Ship v1", sender: "Asha", workspaceId: "ws_1", projectId: "prj_1" };
 const task = (id: string, createdAt: number, readAt: number | null = null): OrgNotification => ({ ...base, id, createdAt, readAt, body: "hi", kind: "task", taskId: "t_" + id, commentId: "c1" });
@@ -65,6 +65,58 @@ describe("inbox rows", () => {
     expect(arrivals(new Set([i[0].key]), i).map((x) => x.note.id)).toEqual(["b"]);
     expect(arrivalSentence(tree, arrivals(new Set(), items(task("a", 1), task("b", 2))), 0)).toBe("Asha mentioned you in Ship v1. 1 more in your inbox.");
     expect(arrivalSentence(tree, [], 0)).toBe("");
+  });
+});
+
+describe("actionable queue (Prompt 22)", () => {
+  const assigned = (id: string, at: number, readAt: number | null = null): OrgNotification => ({ ...base, id, createdAt: at, readAt, body: "Ship v1", kind: "task_assigned", taskId: "t_ship", assignee: "user:u" });
+  const review = (id: string, at: number): OrgNotification => ({ ...base, id, createdAt: at, readAt: null, body: "", kind: "review_requested", taskId: "t_ship" });
+  const mention = (id: string, at: number): OrgNotification => ({ ...base, id, createdAt: at, readAt: null, body: "see this", kind: "task", taskId: "t_ship", commentId: "c_" + id });
+  const canvas = (id: string, at: number): OrgNotification => ({ ...base, id, createdAt: at, readAt: null, body: "@you", kind: "message", conversationId: "cv_room", messageId: "ms_" + id, title: "canvas:room_1", projectId: null });
+
+  it("brings an assignment, a review request and a Canvas mention together, one row per piece of work", () => {
+    const all = items(assigned("n1", 1), mention("n2", 2), review("n3", 3), canvas("n4", 4), canvas("n5", 5));
+    const rows = flatten(group(tree, all, 0));
+    expect(rows).toHaveLength(2);
+    const [chat, ship] = rows;
+    expect(chat).toMatchObject({ count: 2, unreadCount: 2, title: "the canvas chat", openLabel: "Open in Canvas" });
+    expect(chat.item.note.id).toBe("n5");
+    expect(ship).toMatchObject({ count: 3, unreadCount: 3, what: "asked you to review", title: "Ship v1", openLabel: "Open in Team Board" });
+    expect(ship.keys).toHaveLength(3);
+    expect(ship.label).toContain("3 updates, 3 unread.");
+    expect(unreadCount(all)).toBe(2);
+    expect(sameWork(all, all[0].key).map((i) => i.note.id).sort()).toEqual(["n1", "n2", "n3"]);
+    expect(sameWork(all, "missing")).toEqual([]);
+  });
+
+  it("collapses duplicate delivery of the same notification and keeps the row read when a stale copy arrives", () => {
+    const once = mergeOrg([], "acc", "org_1", items(review("n3", 3), review("n3", 3), review("n3", 3)));
+    expect(once).toHaveLength(1);
+    const read = markRead(once, once[0].key, 50);
+    const again = mergeOrg(read, "acc", "org_1", items(review("n3", 3)), new Set([once[0].key]));
+    expect(again).toHaveLength(1);
+    expect(again[0].note.readAt).not.toBeNull();
+    expect(unreadCount(again)).toBe(0);
+  });
+
+  it("keeps unrelated accounts and organisations apart even when their ids collide", () => {
+    const a = toItems("acc", "org_1", "Acme", [assigned("n1", 1)]);
+    const b = toItems("acc", "org_2", "Beta", [assigned("n1", 1)]);
+    const c = toItems("acc2", "org_1", "Acme (other account)", [assigned("n1", 1)]);
+    const all = mergeOrg(mergeOrg([...a, ...c], "acc", "org_2", b), "acc", "org_1", a);
+    expect(all).toHaveLength(3);
+    expect(new Set(all.map(workKey)).size).toBe(3);
+    expect(flatten(group(null, all, 0))).toHaveLength(3);
+    expect(sameWork(all, a[0].key)).toHaveLength(1);
+    expect(unreadCount(all)).toBe(3);
+  });
+
+  it("opens the exact item: the task's sheet, Canvas with its chat, never a landing screen", () => {
+    const [t] = items(review("n3", 3));
+    expect(targetOf(t)).toMatchObject({ appId: "dev.mini.teamboard", viewId: "main", params: { task: "t_ship", workspace: "ws_1", project: "prj_1" } });
+    const [c] = items(canvas("n4", 4));
+    expect(isCanvasChat(c.note)).toBe(true);
+    expect(targetOf(c)).toEqual({ appId: "dev.mini.canvas", viewId: "main", context: { account: "acc", org: "org_1", workspace: "acc/ws_1" }, params: { chat: true, conversation: "cv_room", message: "ms_n4" } });
   });
 });
 
