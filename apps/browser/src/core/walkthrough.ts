@@ -52,6 +52,27 @@ export function stepFrom(
   return { ok: true, step: { seq, url, title: clip(tab.title, WALKTHROUGH_LIMITS.titleChars) || new URL(url).host, ...(hl ? { highlight: hl } : {}), at } };
 }
 
+/** A path segment that names a sign-in page. */
+const SIGN_IN_SEGMENT = /(^|\/)(log[-_]?in|sign[-_]?in|sso|auth|oauth2?|authorize|saml|cas)(\/|$)/i;
+/** The same site for redirect purposes: scheme upgrades and a leading `www.` don't count as leaving it. */
+const siteOf = (u: URL) => `${u.hostname.replace(/^www\./i, "")}:${u.port}`;
+
+/**
+ * Why a shared page that finished loading in the teammate's Browser was not really opened, or null when it was. Judged
+ * only from the HTTP status the host saw for the main document (absent when the engine doesn't report one) and the
+ * address the tab ended on: a 401 or 403, a redirect to another site, or a redirect to a sign-in path. Nothing about
+ * the page's contents is read, and the result never leaves the teammate's Browser.
+ */
+export function landingProblem(requested: string, landed: string, status?: number): string | null {
+  if (status === 401) return "401 Unauthorized";
+  if (status === 403) return "403 Forbidden";
+  let from: URL, to: URL;
+  try { from = new URL(requested); to = new URL(landed); } catch { return null; }
+  if (siteOf(from) !== siteOf(to)) return `Sent to another site instead (${to.host})`;
+  if (to.pathname !== from.pathname && SIGN_IN_SEGMENT.test(to.pathname) && !SIGN_IN_SEGMENT.test(from.pathname)) return "Sent to a sign-in page instead";
+  return null;
+}
+
 // ---------------------------------------------------------------- room entries
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);

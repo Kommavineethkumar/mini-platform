@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  WALKTHROUGH_LIMITS, followPhase, followReducer as r, followTarget, followerSignal, initialFollow, parseFollowerSignal, shareableUrl, stepFrom,
+  WALKTHROUGH_LIMITS, followPhase, followReducer as r, followTarget, followerSignal, initialFollow, landingProblem, parseFollowerSignal, shareableUrl, stepFrom,
   walkthroughProblem, type FollowState, type WalkthroughStep,
 } from "./walkthrough";
 
@@ -157,5 +157,35 @@ describe("what a teammate tells the presenter", () => {
     expect(parseFollowerSignal({ mode: "following", on: -1, blocked: 1.5 })).toEqual({ mode: "following" });
     expect(parseFollowerSignal({ mode: "driving" })).toBeNull();
     expect(parseFollowerSignal(null)).toBeNull();
+  });
+});
+
+describe("whether the teammate really opened a page", () => {
+  it("counts 401 and 403 as not opened, whatever the address", () => {
+    expect(landingProblem("https://intranet.test/a", "https://intranet.test/a", 403)).toBe("403 Forbidden");
+    expect(landingProblem("https://intranet.test/a", "https://intranet.test/a", 401)).toBe("401 Unauthorized");
+    expect(landingProblem("https://site.test/a", "https://site.test/a", 200)).toBeNull();
+    expect(landingProblem("https://site.test/a", "https://site.test/a", 404)).toBeNull();
+    expect(landingProblem("https://site.test/a", "https://site.test/a")).toBeNull();
+  });
+
+  it("counts a redirect to another site as not opened, but not a scheme upgrade or a www. prefix", () => {
+    expect(landingProblem("https://site.test/a", "https://accounts.idp.test/o/authorize?x=1")).toBe("Sent to another site instead (accounts.idp.test)");
+    expect(landingProblem("https://site.test/a", "https://site.test:8443/a")).toBe("Sent to another site instead (site.test:8443)");
+    expect(landingProblem("http://site.test/a", "https://www.site.test/a")).toBeNull();
+    expect(landingProblem("https://site.test/a", "https://site.test/b")).toBeNull();
+  });
+
+  it("counts a redirect to a sign-in path as not opened, unless a sign-in page was what was shared", () => {
+    for (const path of ["/login", "/users/sign_in", "/sign-in?next=%2Fa", "/auth/realms/x", "/sso/start", "/oauth2/authorize"]) {
+      expect(landingProblem("https://site.test/a", `https://site.test${path}`), path).toBe("Sent to a sign-in page instead");
+    }
+    expect(landingProblem("https://site.test/login", "https://site.test/login")).toBeNull();
+    expect(landingProblem("https://site.test/login", "https://site.test/signin")).toBeNull();
+    expect(landingProblem("https://site.test/a", "https://site.test/authors")).toBeNull();
+  });
+
+  it("gives up quietly on addresses it cannot read", () => {
+    expect(landingProblem("https://site.test/a", "")).toBeNull();
   });
 });
