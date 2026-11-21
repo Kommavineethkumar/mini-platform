@@ -472,6 +472,10 @@ pub fn router(state: PortalState) -> Router {
         .route("/orgs/{org}/audit", get(audit))
         .route("/orgs/{org}/audit.csv", get(audit_csv))
         .route("/orgs/{org}/sso", get(get_sso).put(put_sso))
+        .route("/orgs/{org}/idp/mappings", get(get_idp_mappings).put(put_idp_mappings))
+        .route("/orgs/{org}/idp/grants", get(get_idp_grants))
+        .route("/orgs/{org}/idp/preview", post(idp_preview))
+        .route("/orgs/{org}/idp/apply", post(idp_apply))
         .route("/orgs/{org}/webhooks", get(list_webhooks).post(create_webhook))
         .route("/orgs/{org}/webhooks/{id}", patch(patch_webhook).delete(delete_webhook))
         .route("/orgs/{org}/webhooks/{id}/deliveries", get(webhook_deliveries))
@@ -1901,6 +1905,26 @@ async fn get_sso(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<St
 async fn put_sso(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
     let url = s.public_url.clone();
     write!(s, c, |tx, u| service::oidc::put_sso(tx, u, &org, b, url.as_deref()))
+}
+
+async fn get_idp_mappings(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| service::idp::get_mappings(tx, u, &org))
+}
+
+async fn put_idp_mappings(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    write!(s, c, |tx, u| service::idp::put_mappings(tx, u, &org, b))
+}
+
+async fn get_idp_grants(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| service::idp::grants(tx, u, &org))
+}
+
+async fn idp_preview(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    read!(s, c, |tx, u| service::idp::preview(tx, u, &org, b))
+}
+
+async fn idp_apply(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    write!(s, c, |tx, u| service::idp::apply(tx, u, &org, b))
 }
 
 async fn oidc_start(State(s): State<PortalState>, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
