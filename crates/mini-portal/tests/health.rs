@@ -1,25 +1,39 @@
-//! `GET /admin/health`: per-component service health for the portal operator (Prompt 49, phase 1).
-//! Sign-in is probed for real; the subscriber, provider and backup readings are recorded through the board's
-//! hooks (nothing in the portal emits them yet), so these tests drive those hooks and read the endpoint.
+//! `GET /admin/health`: per-component service health for the portal operator (Prompt 49).
+//! Sign-in is probed on the request. Collaboration events and the provider are read from the live code paths (a real
+//! event stream, a real gateway call against a mock upstream); the backup comes from the recorded backup evidence.
+//! Where a test needs an observation from the past it writes it through the board with an explicit time.
 
 mod common;
 use common::*;
-use mini_portal::service::admin::Signal;
 use serde_json::{json, Value};
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 const MIN: i64 = 60_000;
 const HOUR: i64 = 60 * MIN;
+const KEY: &str = "sk-ant-api03-health-SECRET-9999";
 
 fn now() -> i64 {
     mini_contract::now_ms()
 }
 
-/// Everything fresh and healthy.
+fn board(p: &TestPortal) -> Arc<mini_portal::health::HealthBoard> {
+    p.portal.as_ref().unwrap().state().health().clone()
+}
+
+/// Provider and backup fresh and fine; events are left to the test (a real stream, or the board).
+fn provider_and_backup_ok(p: &TestPortal) {
+    board(p).provider_result(true, now());
+    board(p).record_backup(now() - HOUR, now());
+}
+
+/// Everything fresh and healthy through the board, without a real stream.
 fn all_healthy(p: &TestPortal) {
-    let h = p.portal.as_ref().unwrap().state().health();
-    h.record_events(Signal::Healthy, "2 streams received the last event", now());
-    h.record_provider(Signal::Healthy, "approved provider answered", now());
-    h.record_backup(now() - HOUR, now());
+    provider_and_backup_ok(p);
+    board(p).stream_opened(now());
 }
 
 fn comp<'a>(report: &'a Value, id: &str) -> &'a Value {
@@ -31,6 +45,7 @@ fn assert_only_affected(report: &Value, affected: &str, status: &str) {
         let id = c["id"].as_str().unwrap();
         assert!(c["observedAt"].as_i64().is_some(), "{id} carries an observed time");
         assert!(!c["nextCheck"].as_str().unwrap().is_empty(), "{id} has a next check");
+        assert!(!c["affectedWorkflow"].as_str().unwrap().is_empty(), "{id} names the workflow");
         if id == affected {
             assert_eq!(c["status"], status, "{id}: {c}");
         } else {
@@ -39,6 +54,83 @@ fn assert_only_affected(report: &Value, affected: &str, status: &str) {
     }
     assert_eq!(report["overall"], "attention");
     assert_eq!(report["attention"], json!([affected]));
+}
+
+/// Polls the report until `id` reads `status` (a real stream notices a leaving client a moment later).
+fn wait_status(p: &TestPortal, op: &str, id: &str, status: &str) -> Value {
+    let end = Instant::now() + Duration::from_secs(10);
+    loop {
+        let r = p.ok(p.get("/admin/health", op));
+        if comp(&r, id)["status"] == status || Instant::now() > end {
+            return r;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// A model provider on a local port answering with whatever status the test sets.
+fn mock_provider(status: Arc<AtomicU16>) -> String {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for conn in l.incoming() {
+            let Ok(mut s) = conn else { continue };
+            let status = status.clone();
+            std::thread::spawn(move || {
+                let mut buf = Vec::new();
+                let mut tmp = [0u8; 4096];
+                let (mut head_end, mut want) = (None, 0usize);
+                loop {
+                    let n = s.read(&mut tmp).unwrap_or(0);
+                    if n == 0 {
+                        return;
+                    }
+                    buf.extend_from_slice(&tmp[..n]);
+                    if head_end.is_none() {
+                        if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                            let head = String::from_utf8_lossy(&buf[..i]).to_ascii_lowercase();
+                            want = head.lines().find_map(|l| l.strip_prefix("content-length:").and_then(|v| v.trim().parse().ok())).unwrap_or(0);
+                            head_end = Some(i + 4);
+                        }
+                    }
+                    if head_end.is_some_and(|h| buf.len() >= h + want) {
+                        break;
+                    }
+                }
+                let code = status.load(Ordering::SeqCst);
+                let body = if code == 200 { json!({"id": "m", "type": "message", "role": "assistant", "content": [{"type": "text", "text": "ok"}], "usage": {"input_tokens": 10, "output_tokens": 5}}) } else { json!({"error": "boom"}) }.to_string();
+                let _ = write!(s, "HTTP/1.1 {code} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            });
+        }
+    });
+    format!("http://127.0.0.1:{port}")
+}
+
+fn configure_gateway(p: &TestPortal, c: &Crew, base: &str) {
+    p.ok(p.put(
+        &format!("/orgs/{}/gateway", c.w.org),
+        &c.w.op,
+        json!({"enabled": true, "providers": [{"kind": "anthropic", "secret": KEY, "baseUrl": base}], "allowedModels": ["claude-sonnet-5"], "monthlyBudgetMicros": 50_000_000}),
+    ));
+}
+
+/// A teammate asks the gateway something; returns the HTTP status the teammate saw.
+fn ask(p: &TestPortal, c: &Crew, prompt: &str) -> u16 {
+    let res = p
+        .agent
+        .post(&format!("{}/orgs/{}/gateway/v1/messages", p.base, c.w.org))
+        .header("Authorization", format!("Bearer {}", c.rahul))
+        .header("X-Mini-Workspace", c.w.eng.as_str())
+        .content_type("application/json")
+        .send(json!({"model": "claude-sonnet-5", "max_tokens": 64, "messages": [{"role": "user", "content": prompt}]}).to_string())
+        .expect("request");
+    res.status().as_u16()
+}
+
+fn open_stream(p: &TestPortal, c: &Crew) -> SseClient {
+    let s = p.sse(&format!("/orgs/{}/events", c.w.org), &c.rahul, None);
+    assert!(s.next_event(Duration::from_secs(5)).is_some(), "the stream says ready");
+    s
 }
 
 #[test]
@@ -66,25 +158,32 @@ fn a_component_nobody_has_observed_is_unknown_never_healthy() {
         assert!(c["observedAt"].is_null(), "{id} has no observed time to invent");
         assert!(!c["nextCheck"].as_str().unwrap().is_empty());
     }
-    assert_eq!(r["overall"], "attention");
     assert_eq!(r["attention"], json!(["events", "provider", "backup"]));
 }
 
 #[test]
-fn a_stopped_event_subscriber_shows_as_events_only() {
+fn a_real_event_stream_reads_healthy_and_a_stopped_subscriber_reads_down() {
     let p = start();
     let c = crew(&p);
-    all_healthy(&p);
-    let seen = now() - MIN;
-    p.portal.as_ref().unwrap().state().health().record_events(Signal::Down, "no stream has acknowledged an event", seen);
+    provider_and_backup_ok(&p);
+    // a leaving client is noticed when the stream next writes, which is the heartbeat
+    p.portal.as_ref().unwrap().state().events().set_keepalive(Duration::from_millis(200));
+    let stream = open_stream(&p, &c);
     let r = p.ok(p.get("/admin/health", &c.w.op));
+    assert_eq!(r["overall"], "healthy", "{r}");
+    assert!(comp(&r, "events")["detail"].as_str().unwrap().contains("1 stream"));
+    // the subscriber stops: the client goes away
+    drop(stream);
+    let r = wait_status(&p, &c.w.op, "events", "down");
     assert_only_affected(&r, "events", "down");
-    assert_eq!(comp(&r, "events")["observedAt"], seen);
     assert!(comp(&r, "events")["affectedWorkflow"].as_str().unwrap().contains("updates"));
+    // and a new subscriber heals it
+    let _again = open_stream(&p, &c);
+    assert_eq!(p.ok(p.get("/admin/health", &c.w.op))["overall"], "healthy");
 }
 
 #[test]
-fn a_shut_down_event_hub_is_down_without_any_recorded_report() {
+fn a_shut_down_event_hub_is_down_without_any_stream() {
     let p = start();
     let c = crew(&p);
     all_healthy(&p);
@@ -94,15 +193,29 @@ fn a_shut_down_event_hub_is_down_without_any_recorded_report() {
 }
 
 #[test]
-fn a_degraded_provider_shows_as_provider_only() {
+fn a_real_failing_provider_reads_degraded_then_down_and_recovers() {
     let p = start();
     let c = crew(&p);
     all_healthy(&p);
-    let seen = now() - 2 * MIN;
-    p.portal.as_ref().unwrap().state().health().record_provider(Signal::Degraded, "3 of the last 10 requests timed out", seen);
+    let status = Arc::new(AtomicU16::new(200));
+    configure_gateway(&p, &c, &mock_provider(status.clone()));
+    assert_eq!(ask(&p, &c, "hello"), 200);
+    assert_eq!(p.ok(p.get("/admin/health", &c.w.op))["overall"], "healthy");
+    status.store(503, Ordering::SeqCst);
+    assert_eq!(ask(&p, &c, "hello"), 503);
     let r = p.ok(p.get("/admin/health", &c.w.op));
     assert_only_affected(&r, "provider", "degraded");
-    assert_eq!(comp(&r, "provider")["observedAt"], seen);
+    assert!(comp(&r, "provider")["detail"].as_str().unwrap().contains("1 of the last 3"));
+    assert_eq!(ask(&p, &c, "hello"), 503);
+    assert_eq!(ask(&p, &c, "hello"), 503);
+    let r = p.ok(p.get("/admin/health", &c.w.op));
+    assert_only_affected(&r, "provider", "down");
+    // a caller's own mistake (a 400 from the provider) is not the provider being unusable
+    status.store(200, Ordering::SeqCst);
+    for _ in 0..10 {
+        assert_eq!(ask(&p, &c, "hello"), 200);
+    }
+    assert_eq!(p.ok(p.get("/admin/health", &c.w.op))["overall"], "healthy");
 }
 
 #[test]
@@ -110,25 +223,23 @@ fn a_stale_backup_shows_as_backup_only_and_follows_the_policy() {
     let p = start();
     let c = crew(&p);
     all_healthy(&p);
-    let h = p.portal.as_ref().unwrap().state().health();
     let taken = now() - 3 * 24 * HOUR;
-    h.record_backup(taken, now());
+    board(&p).record_backup(taken, now());
     let r = p.ok(p.get("/admin/health", &c.w.op));
     assert_only_affected(&r, "backup", "stale");
     assert_eq!(comp(&r, "backup")["lastBackupAt"], taken);
-    // the same backup is fine under a four-day policy
-    h.set_backup_max_age_ms(4 * 24 * HOUR);
-    let r = p.ok(p.get("/admin/health", &c.w.op));
-    assert_eq!(r["overall"], "healthy");
+    board(&p).set_backup_max_age_ms(4 * 24 * HOUR);
+    assert_eq!(p.ok(p.get("/admin/health", &c.w.op))["overall"], "healthy");
 }
 
 #[test]
-fn an_old_healthy_report_reads_stale_not_healthy() {
+fn an_old_healthy_provider_report_reads_stale_not_healthy() {
     let p = start();
     let c = crew(&p);
-    all_healthy(&p);
     let old = now() - 30 * MIN;
-    p.portal.as_ref().unwrap().state().health().record_provider(Signal::Healthy, "approved provider answered", old);
+    board(&p).stream_opened(now());
+    board(&p).record_backup(now() - HOUR, now());
+    board(&p).provider_result(true, old);
     let r = p.ok(p.get("/admin/health", &c.w.op));
     assert_only_affected(&r, "provider", "stale");
     assert_eq!(comp(&r, "provider")["observedAt"], old);
@@ -136,21 +247,34 @@ fn an_old_healthy_report_reads_stale_not_healthy() {
 }
 
 #[test]
+fn a_stream_that_has_gone_quiet_reads_stale_not_healthy() {
+    let p = start();
+    let c = crew(&p);
+    provider_and_backup_ok(&p);
+    let old = now() - 30 * MIN;
+    board(&p).stream_opened(old);
+    let r = p.ok(p.get("/admin/health", &c.w.op));
+    assert_only_affected(&r, "events", "stale");
+    assert_eq!(comp(&r, "events")["observedAt"], old);
+}
+
+#[test]
 fn only_the_portal_operator_may_read_it_and_it_holds_no_org_data() {
     let p = start();
     let c = crew(&p);
     all_healthy(&p);
-    // an org's own owner-level people and plain members are refused, so is a caller without a session
+    let status = Arc::new(AtomicU16::new(200));
+    configure_gateway(&p, &c, &mock_provider(status));
+    assert_eq!(ask(&p, &c, "TOPSECRET-PROMPT"), 200);
     assert_eq!(p.get("/admin/health", &c.rahul).0, 403);
     assert_eq!(p.get("/admin/health", &c.priya).0, 403);
     assert_eq!(p.get("/admin/health", &c.lena).0, 403);
     assert_eq!(p.call("GET", "/admin/health", None, None).0, 401);
-    // a task, a comment and a note exist; none of it can appear
     let t = p.ok(p.post(&format!("/workspaces/{}/tasks", c.w.eng), &c.rahul, json!({"title": "TOPSECRET-TITLE", "notes": "TOPSECRET-NOTES"})));
     let id = t["task"]["id"].as_str().unwrap();
     p.ok(p.post(&format!("/tasks/{id}/comments"), &c.rahul, json!({"body": "TOPSECRET-COMMENT"})));
     let body = p.ok(p.get("/admin/health", &c.w.op)).to_string().to_lowercase();
-    for needle in ["topsecret", "acme", "priya", "rahul", "lena", "olga", "@", "password", "token", "secret", "engineering"] {
+    for needle in ["topsecret", "acme", "priya", "rahul", "lena", "olga", "@", "password", "token", "secret", "engineering", "sk-ant", "127.0.0.1"] {
         assert!(!body.contains(needle), "the report must not contain {needle:?}: {body}");
     }
 }

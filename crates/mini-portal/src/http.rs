@@ -49,8 +49,6 @@ pub(crate) struct Inner {
     pub relay: crate::relay::RelayHub,
     /// Mail between orgs and portals (docs/design/company-and-federation.md § 3).
     pub federation: crate::federation::Federation,
-    /// What observers report about events, providers and backups (`GET /admin/health`).
-    pub health: crate::service::admin::HealthBoard,
 }
 
 impl PortalState {
@@ -71,9 +69,9 @@ impl PortalState {
         &self.inner.federation
     }
 
-    /// Observations behind `GET /admin/health`. Only tests feed it today.
-    pub fn health(&self) -> &crate::service::admin::HealthBoard {
-        &self.inner.health
+    /// Observations behind `GET /admin/health`.
+    pub fn health(&self) -> &std::sync::Arc<crate::health::HealthBoard> {
+        self.store.health()
     }
 
     /// The real-time event hub (`GET /orgs/{org}/events`).
@@ -2010,10 +2008,10 @@ async fn admin_stats(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
 }
 
 async fn admin_health(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
-    let inner = s.inner.clone();
+    let board = s.health().clone();
     let closed = s.events().is_closed();
     let now = mini_contract::now_ms();
-    read!(s, c, |tx, u| admin::health_report(tx, u, &inner.health, closed, now))
+    read!(s, c, |tx, u| admin::health_report(tx, u, &board, closed, now))
 }
 
 #[derive(Deserialize, Default)]

@@ -118,6 +118,14 @@ fn send(up: &Upstream) -> MiniResult<ureq::http::Response<ureq::Body>> {
     })
 }
 
+/// Tells the health board how a provider call went. The provider failed when it was unreachable, timed out, answered
+/// `5xx` or `429`, or refused the org's key; any other reply (including a `4xx` about the caller's own request) means
+/// the provider is usable.
+fn observe(store: &Store, outcome: Result<u16, ()>) {
+    let ok = matches!(outcome, Ok(s) if !(s >= 500 || s == 429 || key_refused(s)));
+    store.health().provider_result(ok, mini_contract::now_ms());
+}
+
 /// A provider that refuses the org's own key is the admin's problem, not the caller's: say so without echoing the reply.
 fn key_refused(status: u16) -> bool {
     status == 401 || status == 403
@@ -209,7 +217,7 @@ pub async fn handle(store: Store, user: User, org: String, wire: Wire, headers: 
 
 async fn once(store: Store, route: ProxyRoute, wire: Wire, up: Upstream, request_id: String) -> MiniResult<Response> {
     let sent = up.payload.len();
-    let (status, ctype, retry_after, bytes) = tokio::task::spawn_blocking(move || -> MiniResult<_> {
+    let joined = tokio::task::spawn_blocking(move || -> MiniResult<_> {
         let mut resp = send(&up)?;
         let status = resp.status().as_u16();
         let limit = if status >= 400 { MAX_ERROR_BODY } else { MAX_REPLY };
@@ -217,7 +225,9 @@ async fn once(store: Store, route: ProxyRoute, wire: Wire, up: Upstream, request
         Ok((status, header_of(&resp, "content-type"), header_of(&resp, "retry-after"), bytes))
     })
     .await
-    .map_err(|e| MiniError::internal(format!("worker failed: {e}")))??;
+    .map_err(|e| MiniError::internal(format!("worker failed: {e}")))?;
+    observe(&store, joined.as_ref().map(|r| r.0).map_err(|_| ()));
+    let (status, ctype, retry_after, bytes) = joined?;
     if key_refused(status) {
         return Err(refused_key_error());
     }
@@ -249,11 +259,13 @@ async fn stream(store: Store, route: ProxyRoute, wire: Wire, up: Upstream, reque
         let mut resp = match send(&up) {
             Ok(r) => r,
             Err(e) => {
+                observe(&w_store, Err(()));
                 let _ = head_tx.send(Err(e));
                 return;
             }
         };
         let status = resp.status().as_u16();
+        observe(&w_store, Ok(status));
         if status >= 400 {
             let body = resp.body_mut().with_config().limit(MAX_ERROR_BODY).read_to_vec().unwrap_or_default();
             let head = Head::Error { status, content_type: header_of(&resp, "content-type"), retry_after: header_of(&resp, "retry-after"), body };
