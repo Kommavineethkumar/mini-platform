@@ -8,7 +8,7 @@ use crate::model::*;
 use crate::perm::{self, Perm, Target};
 use crate::ratelimit::{Class, RateLimiter, RateLimits};
 use crate::scan;
-use crate::service::{self, admin, orgs, packages, people, Caller, DeviceIn};
+use crate::service::{self, admin, orgs, packages, people, rollouts, Caller, DeviceIn};
 use crate::store::Store;
 use crate::tasks::{self, ScopeRef};
 use axum::body::Body;
@@ -433,6 +433,10 @@ pub fn router(state: PortalState) -> Router {
         .route("/listings/{id}/decide", post(decide_listing))
         .route("/listings/{id}/withdraw", post(withdraw_listing))
         .route("/orgs/{org}/listings", get(org_listings))
+        .route("/orgs/{org}/rollouts", get(list_rollouts).post(create_rollout))
+        .route("/rollouts/{id}", get(get_rollout))
+        .route("/rollouts/{id}/checks", post(report_rollout_check))
+        .route("/rollouts/{id}/{action}", post(change_rollout_stage))
         .route(
             "/orgs/{org}/templates",
             get(list_templates).post(create_template),
@@ -1531,6 +1535,44 @@ async fn catalog(State(s): State<PortalState>, Auth(c): Auth, Q(q): Q<CatalogQ>)
         q: q.q,
     };
     read!(s, c, |tx, u| packages::catalog(tx, u, &q))
+}
+
+// ---------------------------------------------------------------- staged rollouts
+
+async fn list_rollouts(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| rollouts::list(tx, u, &org))
+}
+
+async fn create_rollout(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(org): Path<String>,
+    JsonIn(b): JsonIn<rollouts::CreateIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| rollouts::create(tx, u, &org, b))
+}
+
+async fn get_rollout(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| rollouts::get(tx, u, &id))
+}
+
+async fn report_rollout_check(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+    JsonIn(b): JsonIn<rollouts::CheckIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| rollouts::report_check(tx, u, &id, b))
+}
+
+/// `promote`, `pause`, `resume`, `stop` or `rollback`, with an optional `{"note": ...}`.
+async fn change_rollout_stage(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((id, action)): Path<(String, String)>,
+    JsonIn(b): JsonIn<rollouts::StageIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| rollouts::change_stage(tx, u, &id, &action, b))
 }
 
 #[derive(Deserialize, Default)]

@@ -316,6 +316,66 @@ pub struct Listing {
     pub note: Option<String>,
 }
 
+str_enum!(
+    /// What a staged rollout stages. Only `app` (a catalog package) has a catalog to gate today; `kit` is reserved for team
+    /// workspace kits (Prompt 26), which plug in by matching on the subject in `service::rollouts`.
+    RolloutSubjectKind { App => "app", Kit => "kit" }
+);
+str_enum!(
+    /// Where a staged rollout is (docs/design/staged-rollout.md § Stages).
+    /// `pilot`: offered to the pilot workspaces only. `paused`: offered to no one new; installs stay. `broad`: offered to
+    /// everyone in the org. `stopped`: withdrawn for good, installs stay. `rolledBack`: withdrawn, and pilot hosts go back to
+    /// `fromVersion` with their data.
+    RolloutStage { Pilot => "pilot", Paused => "paused", Broad => "broad", Stopped => "stopped", RolledBack => "rolledBack" }
+);
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RolloutSubject {
+    pub kind: RolloutSubjectKind,
+    /// For `app`: the package id.
+    pub id: String,
+}
+
+/// A pilot workspace's report on the new version.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RolloutCheck {
+    pub workspace_id: String,
+    pub by: String,
+    pub ok: bool,
+    pub note: Option<String>,
+    pub at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RolloutEvent {
+    pub stage: RolloutStage,
+    pub by: String,
+    pub at: i64,
+    pub note: Option<String>,
+}
+
+/// An org's staged rollout of one version of one subject.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Rollout {
+    pub id: String,
+    pub org_id: String,
+    pub subject: RolloutSubject,
+    /// The version everyone else keeps, and where a rollback goes. `None`: the subject is new to the org.
+    pub from_version: Option<String>,
+    pub to_version: String,
+    pub pilot_workspaces: Vec<String>,
+    pub stage: RolloutStage,
+    pub checks: Vec<RolloutCheck>,
+    pub history: Vec<RolloutEvent>,
+    pub created_by: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct TemplateItem {
@@ -960,6 +1020,8 @@ pub enum NotificationAbout<'a> {
     TaskAssigned { task: &'a str, assignee: &'a Address },
     /// The bot `assignee` the recipient gave the task to moved its work to `state` (done, failed, waiting for its owner).
     TaskWork { task: &'a str, assignee: &'a Address, state: WorkState },
+    /// Someone asked for the high-risk task's approval, and the recipient is one who can decide it.
+    ReviewRequested { task: &'a str },
 }
 
 str_enum!(
