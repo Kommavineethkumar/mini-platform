@@ -1,6 +1,6 @@
 // The kit's Liquid Glass tokens (ui/kit/src/tokens.css, `[data-material="liquid"]`) measured where they really sit: on
-// glass whose legibility floor (glassBridge.ts floorTint) lies over the worst wallpaper for the theme (white behind dark
-// theme, black behind light), with the glass itself assumed to add nothing. Every ink used for text (ink, ink2, muted,
+// glass whose full legibility floor (glassBridge.ts floorTint at clarity 0) lies over the worst wallpaper for the theme
+// (white behind dark theme, black behind light), with the glass itself assumed to add nothing. Every ink used for text (ink, ink2, muted,
 // faint, link, the status inks) must keep the kit's 4.5:1 there: on chrome (the sidebar, band capsules, island), bare
 // and under a selected or hovered row, and on the stage, bare and under every translucent kit surface. Plain and under
 // Increase Contrast. The person's Tint lies under the floor, so it cannot make any of this worse (glassBridge.test.ts).
@@ -43,7 +43,7 @@ const LAYERS: Record<PanelKind, readonly string[]> = {
 };
 
 function glass(theme: Theme, kind: PanelKind, contrast: boolean): Rgb {
-  const [r, g, b, a] = floorTint(null, kind, { contrast, dark: theme === "dark" });
+  const [r, g, b, a] = floorTint(null, kind, { contrast, dark: theme === "dark", clarity: 0, style: "clear" });
   return blendOver([r, g, b], a, WORST[theme]);
 }
 function on(theme: Theme, ground: Rgb, layer: string): Rgb {

@@ -12,15 +12,15 @@
 // radius), `data-glass-depth` (drop shadow 0, 1 or 2; default 0) and `data-glass-group` (panels with the same group
 // share one native container and blend where they come close; app groups are namespaced by frame, so two apps never
 // merge). Draw order is list order: app frames' panels first, then the shell's in document order, so shell popovers
-// and menus sit above app glass. Every panel gets a legibility floor over the person's tint ([`floorTint`]), so text on
-// it stays readable on any wallpaper; a shell element that carries content marks `data-glass-tint="content"` and gets
+// and menus sit above app glass. Every panel gets a legibility floor over the person's tint ([`floorTint`]), as thick as
+// the clarity setting asks (at clarity 0 text on it stays readable on any wallpaper); a shell element that carries content marks `data-glass-tint="content"` and gets
 // the content floor, which also covers the kit's translucent surfaces.
 //
 // Wire format and limits: crates/mini-desktop/src/glass.rs and ipc.rs (`parse_glass`). A sync with one bad panel is
 // rejected whole there, so everything is checked here first.
 import { computed, effect, signal } from "@preact/signals";
 import type { GlassPanelReport } from "./bridgeMsg";
-import { effectiveLook, glassMotion, glassReflection, glassStyle, glassTint, glassTintStrength, glassWallpaper, lookPref, reduceTransparency, setGlassSupported, type GlassReflection, type GlassStyle, type GlassTint } from "./glass";
+import { effectiveLook, glassClarity, glassMotion, glassReflection, glassStyle, glassTint, glassTintStrength, glassWallpaper, lookPref, reduceTransparency, setGlassSupported, type GlassReflection, type GlassStyle, type GlassTint } from "./glass";
 import { isDesktop, postDesktop } from "./occlusion";
 import { shellZoom, toWindowRect, type Rect } from "../frame/rect";
 
@@ -43,8 +43,8 @@ export const MAX_TINT_ALPHA = 0.5;
  */
 export type PanelKind = "chrome" | "content";
 /**
- * The legibility floor: alpha of the theme base (black in dark theme, white in light) under every panel, per kind, plain
- * and under Increase Contrast. Our text is in the webview, so the native glass cannot adapt it to what shows through; the
+ * The full legibility floor: alpha of the theme base (black in dark theme, white in light) under every panel, per kind, at
+ * clarity 0 and under Increase Contrast. Our text is in the webview, so the native glass cannot adapt it to what shows through; the
  * floor gives the theme's ink a known worst case instead. Over the worst wallpaper (white behind dark theme, black behind
  * light), with the glass itself assumed to add nothing (true of Clear, conservative for Regular), every Liquid ink used
  * for text (ink, ink2, muted, faint, link, status inks) keeps the kit's 4.5:1 on chrome, on a selected row, and on every
@@ -54,6 +54,19 @@ export type PanelKind = "chrome" | "content";
  */
 export const TINT_FLOOR = { chrome: { dark: 0.76, light: 0.72 }, content: { dark: 0.78, light: 0.74 } } as const;
 export const TINT_FLOOR_CONTRAST = { chrome: { dark: 0.82, light: 0.8 }, content: { dark: 0.82, light: 0.8 } } as const;
+/**
+ * The floor at clarity 100: Clear glass almost untinted, chrome and content keeping their offset. Light sits lower than dark
+ * because a white wash veils a photo more than a black one of the same alpha (it lifts the shadows, where the eye is most
+ * sensitive). Here the text no longer has a guarantee: it relies on the wallpaper and the person's eye.
+ */
+export const TINT_FLOOR_SHEER = { chrome: { dark: 0.15, light: 0.12 }, content: { dark: 0.17, light: 0.14 } } as const;
+/**
+ * Regular glass draws its own frosted material and Clear does not, and the desktop sends both the same tint
+ * (glass.rs `setTintColor`), so a floor that looks right on Clear reads as a slab on Regular. As clarity rises Regular's
+ * floor is thinned by this much more (as a tint alpha), reaching the bare material before clarity 100. At clarity 0 it is
+ * not credited: the material adapts to what is behind it, so it cannot stand in for the guaranteed floor.
+ */
+export const REGULAR_FROST = 0.3;
 
 /**
  * A panel exactly as `glass sync` sends it. `tint` is `[r, g, b, a]` in 0..=1, or null for untinted; `depth` is the drop
@@ -66,8 +79,8 @@ type Rgb = [number, number, number];
 /** One glass element, measured, before ids are namespaced and the look applied. `rect` is in window CSS pixels. */
 export interface Measured { id: string; rect: Rect; radius: number; depth: number; style?: GlassStyle; group?: string; content?: boolean }
 
-/** The look applied to every panel: `style` unless it picks its own, `tint` for chrome, `content` for content panels. */
-export interface PanelLook { style: GlassStyle; tint: Rgba; content: Rgba }
+/** The look applied to every panel: `style` unless it picks its own, and the tint for each style and kind of panel. */
+export interface PanelLook { style: GlassStyle; tint: Record<GlassStyle, Record<PanelKind, Rgba>> }
 
 // ───────────────────────────── pure parts ─────────────────────────────
 
@@ -122,7 +135,8 @@ export function buildPanels(items: readonly Measured[], look: PanelLook): GlassP
     seen.add(m.id);
     const r = Number.isFinite(m.radius) ? Math.min(Math.max(0, m.radius), w / 2, h / 2, MAX_RADIUS) : 0;
     const group = m.group !== undefined && isPanelId(m.group) ? m.group : undefined;
-    out.push({ id: m.id, x, y, w, h, radius: Math.round(r * 2) / 2, style: m.style ?? look.style, tint: m.content ? look.content : look.tint, depth: depthOf(m.depth), ...(group ? { group } : {}) });
+    const style = m.style ?? look.style;
+    out.push({ id: m.id, x, y, w, h, radius: Math.round(r * 2) / 2, style, tint: look.tint[style][m.content ? "content" : "chrome"], depth: depthOf(m.depth), ...(group ? { group } : {}) });
   }
   return out;
 }
@@ -143,15 +157,34 @@ export function tintRgba(tint: GlassTint, strength: number, o: { contrast: boole
   return [r3(rgb[0]), r3(rgb[1]), r3(rgb[2]), r3(alpha)];
 }
 
+/** What the floor under a panel depends on: Increase Contrast, the theme, the clarity setting (0–100) and the panel's style. */
+export interface FloorOptions { contrast: boolean; dark: boolean; clarity: number; style: GlassStyle }
+
+const density = (alpha: number) => -Math.log(1 - alpha);
+/**
+ * The floor's alpha for a panel of `kind`. Clarity 0 is the full floor ([`TINT_FLOOR`]), 100 the sheer one
+ * ([`TINT_FLOOR_SHEER`]), less [`REGULAR_FROST`] on Regular glass. In between the curve is linear in optical density
+ * (−ln(1 − alpha)), so the share of the wallpaper that comes through (1 − alpha) changes by the same factor at each step,
+ * which the eye sees as even steps; linear in alpha would barely change the look over the first half of the slider and
+ * then rush. Increase Contrast keeps its own floor whatever the clarity, as Reduce Transparency wins over the look.
+ */
+export function floorAlpha(kind: PanelKind, o: FloorOptions): number {
+  const theme = o.dark ? "dark" : "light";
+  if (o.contrast) return TINT_FLOOR_CONTRAST[kind][theme];
+  const t = o.clarity / 100;
+  const sheer = density(TINT_FLOOR_SHEER[kind][theme]) - (o.style === "regular" ? density(REGULAR_FROST) : 0);
+  return r3(Math.max(0, 1 - Math.exp(-(density(TINT_FLOOR[kind][theme]) * (1 - t) + sheer * t))));
+}
+
 /**
  * The tint a panel of `kind` is sent with: the person's own tint (`user`, from [`tintRgba`], already stronger under
- * Increase Contrast) with the theme's legibility floor ([`TINT_FLOOR`]) laid over it, as one colour is laid over another
+ * Increase Contrast) with the theme's legibility floor ([`floorAlpha`]) laid over it, as one colour is laid over another
  * (source-over). Their tint adds to the floor and never replaces it: whatever it is (Light in the dark theme, a bright
  * accent), what lies under the floor is at worst the worst wallpaper, so the floor's contrast guarantee holds. The
  * result is never more transparent than the floor.
  */
-export function floorTint(user: Rgba | null, kind: PanelKind, o: { contrast: boolean; dark: boolean }): Rgba {
-  const a0 = (o.contrast ? TINT_FLOOR_CONTRAST : TINT_FLOOR)[kind][o.dark ? "dark" : "light"];
+export function floorTint(user: Rgba | null, kind: PanelKind, o: FloorOptions): Rgba {
+  const a0 = floorAlpha(kind, o);
   const c0 = o.dark ? 0 : 1;
   if (!user) return [c0, c0, c0, a0];
   const [r, g, b, a1] = user;
@@ -311,7 +344,11 @@ let darkTheme: () => boolean = () => false;
 const panelLook = computed<PanelLook>(() => {
   const o = { contrast: increaseContrast.value, dark: darkTheme() };
   const user = tintRgba(glassTint.value, glassTintStrength.value, { ...o, accent: glassTint.value === "accent" ? accentRgb() : null });
-  return { style: glassStyle.value, tint: floorTint(user, "chrome", o), content: floorTint(user, "content", o) };
+  const forStyle = (style: GlassStyle) => {
+    const f = { ...o, clarity: glassClarity.value, style };
+    return { chrome: floorTint(user, "chrome", f), content: floorTint(user, "content", f) };
+  };
+  return { style: glassStyle.value, tint: { regular: forStyle("regular"), clear: forStyle("clear") } };
 });
 
 /** Glass is synced only while it is the look actually shown. */

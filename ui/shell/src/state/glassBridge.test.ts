@@ -3,8 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import { parseAppMessage, parseGlassPanels, GLASS_FRAME_MAX } from "./bridgeMsg";
 import { GLASS_DEFAULTS, glassSupported, setGlassSupported } from "./glass";
 import {
-  buildPanels, clip, configMessage, depthOf, floorTint, glassNativeEnabled, increaseContrast, isPanelId, MAX_PANELS, MAX_TINT_ALPHA, measureShell, parseCssRgb, parseGlassState,
-  placeFramePanels, receiveGlassState, TINT_FLOOR, TINT_FLOOR_CONTRAST, tintRgba, wallpaperPath, type Measured,
+  buildPanels, clip, configMessage, depthOf, floorAlpha, floorTint, glassNativeEnabled, increaseContrast, isPanelId, MAX_PANELS, MAX_TINT_ALPHA, measureShell, parseCssRgb, parseGlassState,
+  placeFramePanels, receiveGlassState, REGULAR_FROST, TINT_FLOOR, TINT_FLOOR_CONTRAST, TINT_FLOOR_SHEER, tintRgba, wallpaperPath, type Measured, type PanelLook,
 } from "./glassBridge";
 
 vi.mock("../api/client", async (orig) => {
@@ -12,7 +12,7 @@ vi.mock("../api/client", async (orig) => {
   return { ...m, api: { ...m.api, saveCoreSettings: vi.fn(async () => ({})), coreSettings: vi.fn(async () => ({})) } };
 });
 
-const look = { style: "regular" as const, tint: [0, 0, 0, 0.66] as [number, number, number, number], content: [0, 0, 0, 0.7] as [number, number, number, number] };
+const look: PanelLook = { style: "regular", tint: { regular: { chrome: [0, 0, 0, 0.66], content: [0, 0, 0, 0.7] }, clear: { chrome: [0, 0, 0, 0.5], content: [0, 0, 0, 0.55] } } };
 const m = (id: string, x = 0, y = 0, w = 10, h = 10, over: Partial<Measured> = {}): Measured => ({ id, rect: { x, y, w, h }, radius: 0, depth: 0, ...over });
 
 describe("glass panel reports from apps", () => {
@@ -60,17 +60,17 @@ describe("placing and building panels", () => {
     expect(out[0].group).toBe("f3.cards");
   });
   it("keeps the given order (draw order), drops what native would reject, caps the radius, depth and the count", () => {
-    const out = buildPanels([m("s.a", 0, 0, 10, 10, { depth: 2 }), m("s.b", 0, 0, 10, 10, { depth: 0 }), m("s.a"), m("bad id"), m("s.zero", 0, 0, 0, 5), m("s.far", 200_000), m("s.r", 0, 0, 20, 8, { radius: 30, style: "clear", depth: 7.6 })], { ...look, tint: [0, 0, 0, 0.2] });
+    const out = buildPanels([m("s.a", 0, 0, 10, 10, { depth: 2 }), m("s.b", 0, 0, 10, 10, { depth: 0 }), m("s.a"), m("bad id"), m("s.zero", 0, 0, 0, 5), m("s.far", 200_000), m("s.r", 0, 0, 20, 8, { radius: 30, style: "clear", depth: 7.6 })], look);
     expect(out.map((p) => p.id)).toEqual(["s.a", "s.b", "s.r"]);
-    expect(out[2]).toEqual({ id: "s.r", x: 0, y: 0, w: 20, h: 8, radius: 4, style: "clear", tint: [0, 0, 0, 0.2], depth: 2 });
+    expect(out[2]).toEqual({ id: "s.r", x: 0, y: 0, w: 20, h: 8, radius: 4, style: "clear", tint: [0, 0, 0, 0.5], depth: 2 });
     expect(out.map((p) => p.depth)).toEqual([2, 0, 2]);
     expect(out[0].style).toBe("regular");
     expect(buildPanels(Array.from({ length: MAX_PANELS + 5 }, (_, i) => m(`p${i}`)), look)).toHaveLength(MAX_PANELS);
   });
-  it("gives content panels the content floor and every other panel the chrome floor", () => {
-    const [a, b] = buildPanels([m("s.stage", 0, 0, 10, 10, { content: true }), m("s.sidebar")], { ...look, tint: [1, 1, 1, 0.2] });
-    expect(a.tint).toEqual(look.content);
-    expect(b.tint).toEqual([1, 1, 1, 0.2]);
+  it("gives each panel the floor of its own style: content panels the content floor, every other panel the chrome floor", () => {
+    const out = buildPanels([m("s.stage", 0, 0, 10, 10, { content: true }), m("s.sidebar"), m("s.card", 0, 0, 10, 10, { content: true, style: "clear" }), m("s.chip", 0, 0, 10, 10, { style: "clear" })], look);
+    expect(out.map((p) => p.tint)).toEqual([look.tint.regular.content, look.tint.regular.chrome, look.tint.clear.content, look.tint.clear.chrome]);
+    expect(buildPanels([m("s.sidebar")], { ...look, style: "clear" })[0].tint).toEqual(look.tint.clear.chrome);
   });
   it("sends a valid group and drops an invalid one from its panel, keeping the panel", () => {
     const out = buildPanels([m("s.a", 0, 0, 10, 10, { group: "s.bar" }), m("s.b", 0, 0, 10, 10, { group: "s.bad group" }), m("s.c")], look);
@@ -126,11 +126,11 @@ describe("tint, wallpaper and config", () => {
     expect(tintRgba("light", 100, { ...o, contrast: true })).toEqual([1, 1, 1, 0.6]);
   });
   it("lays a theme floor under every panel: stronger on content, stronger again under Increase Contrast", () => {
-    for (const dark of [true, false]) {
+    for (const dark of [true, false]) for (const style of ["regular", "clear"] as const) {
       const theme = dark ? "dark" : "light", c0 = dark ? 0 : 1;
       for (const kind of ["chrome", "content"] as const) {
-        expect(floorTint(null, kind, { contrast: false, dark })).toEqual([c0, c0, c0, TINT_FLOOR[kind][theme]]);
-        expect(floorTint(null, kind, { contrast: true, dark })).toEqual([c0, c0, c0, TINT_FLOOR_CONTRAST[kind][theme]]);
+        expect(floorTint(null, kind, { contrast: false, dark, clarity: 0, style })).toEqual([c0, c0, c0, TINT_FLOOR[kind][theme]]);
+        expect(floorTint(null, kind, { contrast: true, dark, clarity: 0, style })).toEqual([c0, c0, c0, TINT_FLOOR_CONTRAST[kind][theme]]);
         expect(TINT_FLOOR_CONTRAST[kind][theme]).toBeGreaterThan(TINT_FLOOR[kind][theme]);
         expect(TINT_FLOOR_CONTRAST[kind][theme]).toBeLessThanOrEqual(0.85); // the wallpaper still shows
       }
@@ -138,16 +138,41 @@ describe("tint, wallpaper and config", () => {
       expect(TINT_FLOOR.content[theme]).toBeLessThanOrEqual(0.8); // the wallpaper still shows
     }
   });
+  it("thins the floor as clarity rises, in even steps of optical density, Regular more than Clear", () => {
+    for (const dark of [true, false]) for (const kind of ["chrome", "content"] as const) {
+      const theme = dark ? "dark" : "light";
+      const at = (clarity: number, style: "regular" | "clear") => floorAlpha(kind, { contrast: false, dark, clarity, style });
+      expect(at(100, "clear")).toBe(TINT_FLOOR_SHEER[kind][theme]);
+      expect(at(100, "regular")).toBe(0); // the bare frosted material: the sheer floor is thinner than Regular's own frost
+      expect(TINT_FLOOR_SHEER[kind][theme]).toBeLessThan(REGULAR_FROST);
+      expect(at(0, "regular")).toBe(at(0, "clear"));
+      for (let c = 5; c <= 100; c += 5) {
+        expect(at(c, "clear")).toBeLessThan(at(c - 5, "clear"));
+        expect(at(c, "regular")).toBeLessThanOrEqual(at(c - 5, "regular"));
+        expect(at(c, "regular")).toBeLessThan(at(c, "clear"));
+        expect(floorAlpha("content", { contrast: false, dark, clarity: c, style: "clear" })).toBeGreaterThan(floorAlpha("chrome", { contrast: false, dark, clarity: c, style: "clear" }));
+      }
+      // The share of the wallpaper that comes through (1 − alpha) grows by the same factor at each step.
+      const through = [0, 25, 50, 75, 100].map((c) => 1 - at(c, "clear"));
+      for (let i = 1; i < 4; i++) expect(through[i + 1]! / through[i]!).toBeCloseTo(through[i]! / through[i - 1]!, 1);
+      // Increase Contrast keeps its floor whatever the clarity.
+      expect(floorAlpha(kind, { contrast: true, dark, clarity: 100, style: "regular" })).toBe(TINT_FLOOR_CONTRAST[kind][theme]);
+    }
+    // Halfway in density is the geometric mean in transmittance: 1 − √(.24 × .85) on Clear, and Regular's frost (.7 through) halved.
+    expect(floorAlpha("chrome", { contrast: false, dark: true, clarity: 50, style: "clear" })).toBe(0.548);
+    expect(floorAlpha("chrome", { contrast: false, dark: true, clarity: 50, style: "regular" })).toBe(0.46);
+  });
   it("lays the floor over the person's tint: their colour shows, the panel never gets thinner, the floor always holds", () => {
-    const o = { contrast: false, dark: true, accent: [0, 0.5, 1] as [number, number, number] };
+    const o = { contrast: false, dark: true, clarity: 0, style: "regular" as const, accent: [0, 0.5, 1] as [number, number, number] };
     // Black at .78 over accent at 40 % strength (alpha .2): alpha .78 + .2 × .22 = .824, colour (accent × .2 × .22) / .824.
     expect(floorTint(tintRgba("accent", 40, o), "content", o)).toEqual([0, 0.027, 0.053, 0.824]);
     const lum = ([r, g, b]: readonly number[]) => 0.2126 * r! + 0.7152 * g! + 0.0722 * b!; // monotone enough to order greys
     const over = (t: readonly number[], w: readonly number[]) => w.map((c, i) => t[i]! * t[3]! + c * (1 - t[3]!));
     for (const tint of ["dark", "light", "accent"] as const) for (const contrast of [false, true]) for (const dark of [false, true]) {
-      for (const kind of ["chrome", "content"] as const) for (const strength of [30, 100]) {
-        const base = floorTint(null, kind, { contrast, dark });
-        const out = floorTint(tintRgba(tint, strength, { ...o, contrast, dark }), kind, { contrast, dark });
+      for (const kind of ["chrome", "content"] as const) for (const strength of [30, 100]) for (const clarity of [0, 50, 100]) for (const style of ["regular", "clear"] as const) {
+        const f = { contrast, dark, clarity, style };
+        const base = floorTint(null, kind, f);
+        const out = floorTint(tintRgba(tint, strength, { ...o, contrast, dark }), kind, f);
         expect(out[3]).toBeGreaterThanOrEqual(base[3]);
         expect(out.every((c) => c >= 0 && c <= 1)).toBe(true);
         // Whatever the tint and the wallpaper, the panel is never further from the theme's ground than the bare floor
@@ -161,9 +186,9 @@ describe("tint, wallpaper and config", () => {
       }
     }
     // Increase Contrast thickens every panel whatever the person's tint.
-    for (const tint of ["none", "dark", "light", "accent"] as const) for (const dark of [false, true]) for (const kind of ["chrome", "content"] as const) {
-      const plain = floorTint(tintRgba(tint, 60, { ...o, dark }), kind, { contrast: false, dark });
-      const strong = floorTint(tintRgba(tint, 60, { ...o, contrast: true, dark }), kind, { contrast: true, dark });
+    for (const tint of ["none", "dark", "light", "accent"] as const) for (const dark of [false, true]) for (const kind of ["chrome", "content"] as const) for (const clarity of [0, 100]) {
+      const plain = floorTint(tintRgba(tint, 60, { ...o, dark }), kind, { ...o, dark, clarity });
+      const strong = floorTint(tintRgba(tint, 60, { ...o, contrast: true, dark }), kind, { ...o, contrast: true, dark, clarity });
       expect(strong[3]).toBeGreaterThan(plain[3]);
     }
   });
