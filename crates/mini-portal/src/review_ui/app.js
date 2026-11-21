@@ -63,18 +63,19 @@
       else if (k.slice(0, 2) === "on") el.addEventListener(k.slice(2), v);
       else el.setAttribute(k, v === true ? "" : v);
     });
-    for (var i = 2; i < arguments.length; i++) {
-      var c = arguments[i];
-      if (c == null || c === false) continue;
+    var add = function (c) {
+      if (c == null || c === false) return;
+      if (Array.isArray(c)) { c.forEach(add); return; }
       el.appendChild(typeof c === "string" ? document.createTextNode(c) : c);
-    }
+    };
+    for (var i = 2; i < arguments.length; i++) add(arguments[i]);
     return el;
   }
   function bare(id) { id = String(id || ""); var i = id.lastIndexOf("/"); return i >= 0 ? id.slice(i + 1) : id; }
   function say(msg) { live.textContent = ""; setTimeout(function () { live.textContent = msg; }, 30); }
   function when(ms) { try { return new Date(ms).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }); } catch (e) { return ""; } }
   function show(nodes, focusHeading) {
-    main.replaceChildren.apply(main, nodes);
+    main.replaceChildren.apply(main, nodes.filter(Boolean));
     var head = main.querySelector("h1");
     if (focusHeading !== false && head) { head.setAttribute("tabindex", "-1"); head.focus({ preventScroll: false }); }
   }
@@ -222,10 +223,10 @@
         var high = (res.tasks || []).filter(function (t) { return t.risk === "high" && t.approvalStatus && t.approvalStatus !== "none"; });
         var pending = high.filter(function (t) { return t.approvalStatus === "pending"; });
         var decided = high.filter(function (t) { return t.approvalStatus !== "pending"; }).sort(function (a, b) { return b.updatedAt - a.updatedAt; }).slice(0, 10);
-        body.replaceChildren(
+        body.replaceChildren.apply(body, [
           pending.length ? rows(pending) : h("p", { text: "Nothing is waiting for a review right now." }),
           decided.length ? h("h2", { text: "Recently decided" }) : null, decided.length ? rows(decided) : null,
-          h("p", { class: "muted", text: "Only requests that need approval appear here. Other tasks are on the board, which needs the desktop." }));
+          h("p", { class: "muted", text: "Only requests that need approval appear here. Other tasks are on the board, which needs the desktop." })].filter(Boolean));
         if (!quiet) say(pending.length + " waiting for review");
       }, function (e) {
         if (quiet) return;
@@ -371,6 +372,7 @@
       if (navigator.onLine === false) { status.replaceChildren(notice("warn", "You are offline. Your draft is saved on this phone. Send it when you are back online.")); return; }
       state.busy = true;
       var all = compose.querySelectorAll("button"); Array.prototype.forEach.call(all, function (b) { b.setAttribute("aria-disabled", "true"); });
+      live_.replaceChildren();
       status.replaceChildren(notice("ok", "Sending…"));
       say("Sending");
       var known = snapshotIds();
@@ -389,6 +391,7 @@
         });
       }).catch(function (e) {
         state.busy = false;
+        status = document.getElementById("send-status") || status; // the form may have been redrawn while the request was away
         Array.prototype.forEach.call(compose.querySelectorAll("button"), function (b) { b.removeAttribute("aria-disabled"); });
         if (e && e.stale) {
           seenAt = task.updatedAt; // the next decision is made on what is now on screen
@@ -402,7 +405,7 @@
         if (e instanceof ApiErr && e.status === 403 && kind !== "comment") {
           // Not an approver: say so plainly and offer the same words as a comment; the draft stays where it is.
           var asComment = h("button", { type: "button", class: "primary", text: "Send as a comment instead" });
-          asComment.addEventListener("click", function () { submit("comment", asComment, status); });
+          asComment.addEventListener("click", function () { submit("comment", asComment, document.getElementById("send-status") || status); });
           status.replaceChildren(notice("warn", "Only an approver can approve or request changes on this request. Your text is saved; you can send it as a comment instead."), asComment);
           say("You can't decide this request. You can send your text as a comment instead.");
           return;
