@@ -353,6 +353,8 @@ pub trait Tx {
     fn gateway_usage_sum(&mut self, org_id: &str, filter: &UsageFilter) -> MiniResult<UsageTotals>;
     /// `(workspace id or "", totals)` of one month, biggest spender first.
     fn gateway_usage_by_workspace(&mut self, org_id: &str, month_ym: &str) -> MiniResult<Vec<(String, UsageTotals)>>;
+    /// `(user id, totals)` of one month, biggest spender first: who used the budget.
+    fn gateway_usage_by_user(&mut self, org_id: &str, month_ym: &str) -> MiniResult<Vec<(String, UsageTotals)>>;
     /// Records one gateway decision (`org_gateway_requests`).
     fn gateway_request_insert(&mut self, row: &GatewayRequestRow) -> MiniResult<()>;
     /// Moves a `waiting` request to its final `state` with what it cost. A request that is no longer `waiting` is left alone.

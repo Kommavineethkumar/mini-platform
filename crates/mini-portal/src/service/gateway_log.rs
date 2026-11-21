@@ -1,0 +1,297 @@
+//! The model gateway's decision log (`org_gateway_requests`): one row per proxied request saying whether it was allowed,
+//! declined or is still waiting for its reply, why, and what it cost once settled. It never holds a prompt, a reply or a key.
+//!
+//! - A teammate reads their own rows and, after a refusal, a next step that names what to do (`next_step`).
+//! - An org admin reads every row with who sent it, and per-member spend for the month: who used the budget.
+//! - `reconcile` compares what the Portal booked for one Agent run with the run outcome the caller reports.
+//!
+//! Requests carry `Idempotency-Key: <run>:<turn>:<attempt>` (docs/design/portal-realtime-and-gateway.md § 5.3). A retry
+//! with a key that is already waiting or allowed is refused before anything is sent, so a retried call is never paid twice.
+
+use super::{find_org, user_brief};
+use crate::model::*;
+use crate::perm::{self, Perm, Target};
+use crate::service::gateway::{month_and_day, ProxyRoute};
+use crate::store::Tx;
+use mini_contract::{new_id, now_ms, ErrorCode, MiniError, MiniResult};
+use serde_json::{json, Value};
+
+/// The longest idempotency key or run id kept.
+pub const MAX_KEY: usize = 200;
+
+/// Who asked, for what: everything about a request the log keeps before a decision.
+#[derive(Debug, Clone, Default)]
+pub struct Ask {
+    pub org_key: String,
+    pub workspace: Option<String>,
+    pub model: Option<String>,
+    pub client_request_id: Option<String>,
+    pub run_id: Option<String>,
+}
+
+/// A key or run id as kept: trimmed, printable, at most [`MAX_KEY`] characters; anything else is dropped.
+pub fn clean_key(s: Option<&str>) -> Option<String> {
+    let s = s?.trim();
+    (!s.is_empty() && s.len() <= MAX_KEY && !s.chars().any(char::is_control)).then(|| s.to_string())
+}
+
+/// The run an idempotency key names (`<run>:<turn>:<attempt>`), when no `X-Mini-Run` header said.
+pub fn run_of_key(key: &str) -> Option<String> {
+    let (run, rest) = key.split_once(':')?;
+    (!run.is_empty() && !rest.is_empty()).then(|| run.to_string())
+}
+
+/// What a teammate can do after a refusal, worded for them; `None` when nothing they can do helps.
+pub fn next_step(reason: &str, scope: Option<&str>) -> Option<&'static str> {
+    Some(match (reason, scope) {
+        ("budget_exceeded", Some("member")) => "Your daily allowance resets at midnight UTC. If the work cannot wait, ask an org admin to raise the per-member allowance.",
+        ("budget_exceeded", Some("workspace")) => "This workspace's monthly budget is used up. It resets on the 1st (UTC); a workspace or org admin can raise it in Portal > Gateway.",
+        ("budget_exceeded", _) => "The organisation's monthly budget is used up. It resets on the 1st (UTC); ask an org owner or admin to raise it in Portal > Gateway.",
+        ("model_not_allowed", _) => "Pick one of the allowed models (shown with this refusal), or ask an org admin to allow this one.",
+        ("gateway_disabled", _) => "The organisation's model gateway is off. Ask an org owner or admin to turn it on.",
+        ("duplicate_request", _) => "This exact call was already sent. Wait for it to finish, or retry with a new attempt number.",
+        _ => return None,
+    })
+}
+
+fn org_of(tx: &mut dyn Tx, org_key: &str) -> Option<String> {
+    find_org(tx, org_key).ok().map(|o| o.id)
+}
+
+/// Refuses a retry whose key already has a waiting or allowed request in this org for this user.
+pub fn check_duplicate(tx: &mut dyn Tx, route: &ProxyRoute, key: Option<&str>) -> MiniResult<()> {
+    let Some(key) = key else { return Ok(()) };
+    let filter = GatewayRequestFilter { user_id: Some(route.user_id.clone()), client_request_id: Some(key.to_string()), limit: 20, ..Default::default() };
+    if let Some(first) = tx.gateway_requests(&route.org_id, &filter)?.into_iter().find(|r| r.state == "waiting" || r.state == "allowed") {
+        return Err(MiniError::new(ErrorCode::Conflict, "This request was already sent; it is not sent or paid for twice.").with_detail(json!({
+            "code": "duplicate_request", "reason": "duplicate_request", "requestId": first.id, "state": first.state,
+            "nextStep": next_step("duplicate_request", None),
+        })));
+    }
+    Ok(())
+}
+
+/// Records an admitted request as `waiting` under `id` (the `x-mini-request-id` the caller gets).
+pub fn admitted(tx: &mut dyn Tx, id: &str, route: &ProxyRoute, ask: &Ask) -> MiniResult<()> {
+    let now = now_ms();
+    tx.gateway_request_insert(&GatewayRequestRow {
+        id: id.to_string(),
+        org_id: route.org_id.clone(),
+        workspace_id: route.workspace_id.clone(),
+        user_id: route.user_id.clone(),
+        at: now,
+        client_request_id: ask.client_request_id.clone(),
+        run_id: ask.run_id.clone(),
+        model: route.model.clone(),
+        provider_kind: route.provider_kind.clone(),
+        state: "waiting".into(),
+        updated_at: now,
+        ..Default::default()
+    })
+}
+
+/// Records a refusal by rule (`denied_by_rule` or a duplicate). Refusals that are not about this org's rules (no such org,
+/// no access, a malformed request) are not the gateway's decisions and leave no row: an outsider cannot fill the log.
+pub fn declined(tx: &mut dyn Tx, id: &str, user: &User, ask: &Ask, err: &MiniError) -> MiniResult<()> {
+    let reason = err.detail.as_ref().and_then(|d| d.get("reason")).and_then(Value::as_str);
+    let rule = matches!(err.code, ErrorCode::DeniedByRule) || reason == Some("duplicate_request");
+    let Some(org_id) = org_of(tx, &ask.org_key).filter(|_| rule) else { return Ok(()) };
+    if !perm::can(tx, user, Perm::UseGateway, &Target::Org(org_id.clone()))? {
+        return Ok(());
+    }
+    let workspace_id = match ask.workspace.as_deref() {
+        Some(w) => tx.workspace_by_id(w)?.filter(|ws| ws.org_id == org_id).map(|ws| ws.id).unwrap_or_default(),
+        None => String::new(),
+    };
+    let now = now_ms();
+    tx.gateway_request_insert(&GatewayRequestRow {
+        id: id.to_string(),
+        org_id,
+        workspace_id,
+        user_id: user.id.clone(),
+        at: now,
+        client_request_id: ask.client_request_id.clone(),
+        run_id: ask.run_id.clone(),
+        model: ask.model.clone().unwrap_or_default(),
+        provider_kind: String::new(),
+        state: "declined".into(),
+        reason: reason.map(String::from),
+        scope: err.detail.as_ref().and_then(|d| d.get("scope")).and_then(Value::as_str).map(String::from),
+        updated_at: now,
+        ..Default::default()
+    })
+}
+
+/// A refusal as the caller gets it: the rule's detail plus the request id and the next step.
+pub fn explain(mut err: MiniError, id: &str) -> MiniError {
+    if let Some(d) = err.detail.as_mut().and_then(Value::as_object_mut) {
+        let reason = d.get("reason").and_then(Value::as_str).map(String::from);
+        let scope = d.get("scope").and_then(Value::as_str).map(String::from);
+        if let Some(step) = reason.as_deref().and_then(|r| next_step(r, scope.as_deref())) {
+            d.insert("nextStep".into(), json!(step));
+        }
+        d.entry("requestId").or_insert(json!(id));
+    }
+    err
+}
+
+/// Settles a waiting request as `allowed` with what was booked; `estimated` when the provider reported no usage and the
+/// cost came from sizes.
+pub fn settled(tx: &mut dyn Tx, id: &str, input: i64, output: i64, cost: i64, estimated: bool) -> MiniResult<()> {
+    let u = UsageTotals { input_tokens: input.max(0), output_tokens: output.max(0), cost_micros: cost.max(0), requests: 1 };
+    tx.gateway_request_finish(id, "allowed", estimated.then_some("usage_estimated"), &u, now_ms())?;
+    Ok(())
+}
+
+/// Ends a waiting request that the provider failed: nothing was booked.
+pub fn failed(tx: &mut dyn Tx, id: &str, reason: &str) -> MiniResult<()> {
+    tx.gateway_request_finish(id, "failed", Some(reason), &UsageTotals::default(), now_ms())?;
+    Ok(())
+}
+
+fn row_json(tx: &mut dyn Tx, r: &GatewayRequestRow, with_user: bool, ws_name: Option<String>) -> MiniResult<Value> {
+    let mut v = json!({
+        "id": r.id, "at": r.at, "updatedAt": r.updated_at, "state": r.state, "reason": r.reason, "scope": r.scope,
+        "model": r.model, "providerKind": r.provider_kind, "workspaceId": (!r.workspace_id.is_empty()).then_some(&r.workspace_id),
+        "workspaceName": ws_name, "runId": r.run_id, "clientRequestId": r.client_request_id,
+        "inputTokens": r.usage.input_tokens, "outputTokens": r.usage.output_tokens, "costMicros": r.usage.cost_micros,
+        "estimated": r.reason.as_deref() == Some("usage_estimated"),
+        "nextStep": (r.state == "declined").then(|| r.reason.as_deref().and_then(|x| next_step(x, r.scope.as_deref()))).flatten(),
+    });
+    if with_user {
+        v["user"] = user_brief(tx, &r.user_id)?;
+    }
+    Ok(v)
+}
+
+fn workspace_label(tx: &mut dyn Tx, user: &User, admin: bool, ws_id: &str) -> MiniResult<Option<String>> {
+    if ws_id.is_empty() {
+        return Ok(None);
+    }
+    Ok(match tx.workspace_by_id(ws_id)? {
+        Some(w) if admin || perm::can(tx, user, Perm::ViewWorkspace, &Target::Workspace(w.id.clone()))? => Some(w.name),
+        _ => None,
+    })
+}
+
+/// `GET /orgs/{org}/gateway/requests?user=&workspace=&run=&since=&limit=`: the decision log. A member sees only their own
+/// requests (a `user` other than themselves is refused); an org owner or admin sees everyone's, with who sent each, and the
+/// month's spend per member.
+pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str, q: &Value) -> MiniResult<Value> {
+    let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
+    let admin = perm::can(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
+    let s = |k: &str| q.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).map(String::from);
+    let asked_user = s("user");
+    if !admin && asked_user.as_deref().is_some_and(|u| u != user.id) {
+        return Err(MiniError::forbidden("Only org owners and admins can see other members' model requests."));
+    }
+    let workspace = s("workspace");
+    if let Some(w) = workspace.as_deref() {
+        let ws = tx.workspace_by_id(w)?.filter(|ws| ws.org_id == org.id).ok_or_else(|| MiniError::not_found("Workspace not found."))?;
+        if !admin {
+            perm::require(tx, user, Perm::ViewWorkspace, &Target::Workspace(ws.id))?;
+        }
+    }
+    let num = |k: &str| q.get(k).and_then(|v| v.as_i64().or_else(|| v.as_str().and_then(|s| s.parse().ok())));
+    let filter = GatewayRequestFilter {
+        user_id: if admin { asked_user } else { Some(user.id.clone()) },
+        workspace_id: workspace,
+        run_id: s("run"),
+        client_request_id: None,
+        since_ms: num("since").unwrap_or(0).max(0),
+        limit: num("limit").unwrap_or(100).clamp(1, 500),
+    };
+    let rows = tx.gateway_requests(&org.id, &filter)?;
+    let mut out = Vec::with_capacity(rows.len());
+    for r in &rows {
+        let ws = workspace_label(tx, user, admin, &r.workspace_id)?;
+        out.push(row_json(tx, r, admin, ws)?);
+    }
+    let (month, _) = month_and_day(now_ms());
+    let by_member = if admin {
+        let mut v = Vec::new();
+        for (uid, t) in tx.gateway_usage_by_user(&org.id, &month)? {
+            v.push(json!({"user": user_brief(tx, &uid)?, "spentMicros": t.cost_micros, "inputTokens": t.input_tokens, "outputTokens": t.output_tokens, "requests": t.requests}));
+        }
+        Some(v)
+    } else {
+        None
+    };
+    Ok(json!({"requests": out, "canSeeEveryone": admin, "month": month, "byMember": by_member}))
+}
+
+/// `POST /orgs/{org}/gateway/reconcile {runId, inputTokens, outputTokens, requests?}`: what the Portal booked for one Agent
+/// run, next to the run outcome the caller reports. Members reconcile their own runs; admins anyone's. The answer names the
+/// difference and never shows other members' requests to a member.
+pub fn reconcile(tx: &mut dyn Tx, user: &User, org_key: &str, body: &Value) -> MiniResult<Value> {
+    let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::UseGateway, &Target::Org(org.id.clone()))?;
+    let admin = perm::can(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
+    let run = clean_key(body.get("runId").and_then(Value::as_str)).ok_or_else(|| MiniError::invalid("runId must be the Agent run's id."))?;
+    let count = |k: &str| -> MiniResult<Option<i64>> {
+        match body.get(k) {
+            None | Some(Value::Null) => Ok(None),
+            Some(v) => v.as_i64().filter(|n| *n >= 0).map(Some).ok_or_else(|| MiniError::invalid(format!("{k} must be a whole number of 0 or more."))),
+        }
+    };
+    let (input, output, requests) = (count("inputTokens")?, count("outputTokens")?, count("requests")?);
+    let filter = GatewayRequestFilter { user_id: (!admin).then(|| user.id.clone()), run_id: Some(run.clone()), limit: 1000, ..Default::default() };
+    let rows = tx.gateway_requests(&org.id, &filter)?;
+    let mut booked = UsageTotals::default();
+    let (mut waiting, mut declined, mut failed, mut estimated) = (0, 0, 0, 0);
+    for r in &rows {
+        match r.state.as_str() {
+            "allowed" => {
+                booked.input_tokens += r.usage.input_tokens;
+                booked.output_tokens += r.usage.output_tokens;
+                booked.cost_micros += r.usage.cost_micros;
+                booked.requests += 1;
+                estimated += i64::from(r.reason.as_deref() == Some("usage_estimated"));
+            }
+            "waiting" => waiting += 1,
+            "declined" => declined += 1,
+            _ => failed += 1,
+        }
+    }
+    let mut diffs = Vec::new();
+    for (name, reported, portal) in [("inputTokens", input, booked.input_tokens), ("outputTokens", output, booked.output_tokens), ("requests", requests, booked.requests)] {
+        if let Some(rep) = reported.filter(|r| *r != portal) {
+            diffs.push(json!({"field": name, "run": rep, "portal": portal}));
+        }
+    }
+    let verdict = if rows.is_empty() {
+        "unknown_run"
+    } else if waiting > 0 {
+        "pending"
+    } else if diffs.is_empty() {
+        "match"
+    } else if estimated > 0 {
+        "estimated"
+    } else {
+        "mismatch"
+    };
+    let explain = match verdict {
+        "unknown_run" => "The Portal has no gateway requests for this run: it did not go through this organisation's gateway, or it is not yours.",
+        "pending" => "Some of this run's requests are still waiting for a reply; reconcile again when the run has finished.",
+        "match" => "The Portal booked exactly what the run reports.",
+        "estimated" => "The provider reported no usage for some requests, so the Portal booked a deliberate over-estimate from sizes.",
+        _ => "The Portal's booking differs from the run outcome; the requests below show what was booked for each call.",
+    };
+    let mut list = Vec::with_capacity(rows.len());
+    for r in &rows {
+        let ws = workspace_label(tx, user, admin, &r.workspace_id)?;
+        list.push(row_json(tx, r, admin, ws)?);
+    }
+    Ok(json!({
+        "runId": run, "verdict": verdict, "explain": explain, "differences": diffs,
+        "portal": {"inputTokens": booked.input_tokens, "outputTokens": booked.output_tokens, "costMicros": booked.cost_micros, "requests": booked.requests,
+                   "waiting": waiting, "declined": declined, "failed": failed, "estimated": estimated},
+        "requests": list,
+    }))
+}
+
+/// A fresh decision id, the same one the caller sees as `x-mini-request-id`.
+pub fn new_request_id() -> String {
+    new_id("gwr")
+}
