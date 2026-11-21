@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import { AgentSession, runTurn } from "../src/core/loop";
 import { contextItemId, type ContextScope } from "../src/core/context-review";
 import { clearContextDraft, loadContextDraft, previewContext, recheckDraft, reviewFrom, saveContextDraft } from "../src/core/context-preview";
-import { convKeys, K } from "../src/core/store";
-import type { ContextAttachment, PinnedContextItem, RunContext, RunOptions } from "../src/core/types";
+import { AgentStore, convKeys, K } from "../src/core/store";
+import type { ContextAttachment, Conversation, PinnedContextItem, RunContext, RunOptions } from "../src/core/types";
 import { FakePlatform, done, opts, text } from "./fake";
 
 const ALPHA: ContextScope = { workspace: "w", project: "alpha" };
@@ -173,5 +173,29 @@ describe("a reviewed message in a session (Prompt 35)", () => {
     expect(payload(p)).toContain("ALPHA-PINNED-STYLE");
     expect(payload(p)).not.toContain("ALPHA-PINNED-DRAFT");
     expect(payload(p)).not.toContain(SECRET);
+  });
+});
+
+describe("bot skills in a reviewed run (Prompt 35, after merging skill versions)", () => {
+  it("previews and runs bot skills from the chat's own project, and a removed skill is neither sent nor recorded as read", async () => {
+    const p = host({ alpha: { "AGENTS.md": "ALPHA-RULES" } });
+    p.skills = [
+      { id: "alpha:triage", name: "triage", description: "", source: "project", body: "ALPHA-SKILL-TRIAGE" },
+      { id: "alpha:tone", name: "tone", description: "", source: "project", body: "ALPHA-SKILL-TONE" },
+    ];
+    const conv: Conversation = { id: "b1", title: "Bot", bot: true, projectId: "alpha", botSkills: ["triage", "tone"], createdAt: 1, updatedAt: 1, items: [], history: [] };
+    await new AgentStore(p.store).saveConversation(conv);
+    const preview = await previewContext(p, { text: "go", conversation: conv, options: runOpts(ALPHA, { pinnedContext: [] }) });
+    expect(preview.items.filter((x) => x.kind === "skill").map((x) => x.label).sort()).toEqual(["tone", "triage"]);
+    expect(p.skillContexts.length).toBeGreaterThan(0);
+    expect(p.skillContexts.every((c) => c?.project === "alpha")).toBe(true);
+    const drop = contextItemId("skill", ALPHA, "tone");
+    const r = await runTurn(p, { conversationId: "b1", text: "go", contextReview: reviewFrom(preview, [drop]), options: runOpts(ALPHA, { pinnedContext: [] }) });
+    expect(r.run.status).toBe("done");
+    expect(payload(p)).toContain("ALPHA-SKILL-TRIAGE");
+    expect(payload(p)).not.toContain("ALPHA-SKILL-TONE");
+    expect(r.run.consumedContext?.leftOut).toContainEqual({ id: drop, label: "tone", reason: "removed" });
+    const read = (r.run.skills ?? []).filter((s) => s.uses.includes("read")).map((s) => s.name);
+    expect(read).toEqual(["triage"]);
   });
 });

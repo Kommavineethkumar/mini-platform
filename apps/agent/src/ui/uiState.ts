@@ -6,6 +6,7 @@ import type { AcceptsFrom, WorkTask } from "../core/work";
 import type { MemoryContext, MemoryItem } from "../core/memory";
 import type { ActionInfo, BudgetQuestion, ContextAttachment, ContextBreakdown, Conversation, ConversationSummary, DeadLetterEntry, InteractionMode, Mode, ModelInfo, PromptTemplate, QueuedMessage, Run, RunSummary, SkillInfo, Thinking } from "../core/types";
 import type { EffortLevel } from "@mini/kit";
+import type { TaskGraph } from "../core/task-graph";
 import type { BotRoutine, BotStatus } from "./bot";
 
 export type { FollowUp, Queued, SessionState };
@@ -281,6 +282,9 @@ export interface UiState {
   // ---- v2: modes, navigation, the queue behind a run, templates, Bot Studio
   /** What the next message does: act, plan first, or review (the open chat's, or the setting for a new chat). */
   interactionMode: InteractionMode;
+  /** The open chat's task graph (Prompt 23, `Conversation.activeGraphId`), and whether this window is running it. */
+  taskGraph?: TaskGraph;
+  taskGraphRunning?: boolean;
   /** The model a run switches to when its own keeps failing (the setting; a bot may have its own). Empty: none. */
   fallbackModel: string;
   chatFilter: ChatFilter;

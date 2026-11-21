@@ -17,7 +17,7 @@
  */
 import { coreBlock, redactSecrets, retrievedBlock, NONE, type Injected, type MemoryConfig, type MemoryContext, type MemoryEngine, type MemoryItem } from "./memory";
 import { joinProjectInstructions, projectInstructionBodies } from "./project-context";
-import type { AgentPlatform, ContextAttachment, PinnedContextItem, ProjectContextInfo, SkillInfo } from "./types";
+import type { AgentPlatform, ContextAttachment, PinnedContextItem, ProjectContextInfo, RunContext, SkillBody, SkillInfo } from "./types";
 
 export type ContextItemKind = "attachment" | "pinned" | "instruction" | "memory" | "skill";
 
@@ -224,7 +224,7 @@ export function sendableProject(info: ProjectContextInfo | undefined, scope: Con
   };
 }
 
-export function sendableSkills(list: readonly { name: string; body: string }[], scope: ContextScope, allowed: ReadonlySet<string>): { name: string; body: string }[] {
+export function sendableSkills<T extends { name: string; body: string }>(list: readonly T[], scope: ContextScope, allowed: ReadonlySet<string>): T[] {
   return list.filter((s) => allowed.has(contextItemId("skill", scope, s.name))).map((s) => ({ ...s, body: redactSecrets(s.body).text }));
 }
 
@@ -236,24 +236,28 @@ export const MAX_BOT_SKILL_CHARS = 8_000;
 export const MAX_BOT_SKILLS_TOTAL = 20_000;
 
 /** Skills a bot always works with, read in full (bounded). */
-export async function readBotSkills(p: Pick<AgentPlatform, "readSkill" | "listSkills">, names: readonly string[] | undefined, listed?: SkillInfo[]): Promise<{ name: string; body: string }[]> {
-  const out: { name: string; body: string }[] = [];
+export async function readBotSkills(p: Pick<AgentPlatform, "readSkill" | "listSkills">, names: readonly string[] | undefined, listed?: SkillInfo[], scope?: RunContext): Promise<BotSkill[]> {
+  const out: BotSkill[] = [];
   if (!names?.length || !p.readSkill) return out;
-  const known = listed?.length ? listed : await p.listSkills?.().catch(() => [] as SkillInfo[]) ?? [];
+  // Listed and read in the run's own workspace and project, as the loop does, so another project's skill is never used.
+  const known = listed?.length ? listed : await p.listSkills?.(scope).catch(() => [] as SkillInfo[]) ?? [];
   let total = 0;
   for (const raw of names.slice(0, MAX_BOT_SKILLS)) {
     const name = raw.replace(/^\/+/, "").trim();
     if (!name) continue;
     const info = known.find((x) => x.name === name || x.id === name);
-    const body = await p.readSkill(info?.id ?? name).catch(() => undefined);
+    const body = await p.readSkill(info?.id ?? name, scope).catch(() => undefined);
     const text = body?.body?.trim().slice(0, Math.min(MAX_BOT_SKILL_CHARS, MAX_BOT_SKILLS_TOTAL - total)) ?? "";
     if (!text) continue;
     total += text.length;
-    out.push({ name: body?.name || name, body: text });
+    out.push({ name: body?.name || name, body: text, skill: body! });
     if (total >= MAX_BOT_SKILLS_TOTAL) break;
   }
   return out;
 }
+
+/** A bot skill read into the system prompt; `skill` is the host's record of it (id, version), for the run's skill use. */
+export interface BotSkill { name: string; body: string; skill?: SkillBody }
 
 /** The memory blocks for a run, and the notes each one shows (so they can be reviewed one by one). */
 export interface MemorySelection {

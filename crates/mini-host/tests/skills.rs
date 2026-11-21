@@ -200,6 +200,24 @@ async fn apps_need_actions_invoke_and_use_the_capability_ops() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_run_may_name_its_own_context_but_never_one_the_person_cannot_see() {
+    // Prompt 18: a run lists and reads skills in its own workspace and project (`context`), checked like a process's.
+    let t = setup().await;
+    let tok = t.app_token(AGENTISH).await;
+    for target in [json!({"workspace": "local:unknown"}), json!({"workspace": "acct_none/ws_x", "project": "p_x"})] {
+        let (st, r) = t.post("/api/v1/cap/actions.invoke/skills", &tok, json!({ "context": target })).await;
+        assert_eq!(st, 403, "{target}: {r}");
+        let (st, r) = t.post("/api/v1/cap/actions.invoke/skill", &tok, json!({ "id": "triage", "context": target })).await;
+        assert_eq!(st, 403, "{target}: {r}");
+    }
+    assert_eq!(t.post("/api/v1/cap/actions.invoke/skills", &tok, json!({ "context": { "workspace": 3 } })).await.0, 400);
+    // no context, or a null one, keeps the caller's
+    let (st, r) = t.post("/api/v1/cap/actions.invoke/skills", &tok, json!({ "context": null })).await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(r["skills"].as_array().unwrap().len(), 3);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_disabled_app_and_edited_profile_files_are_reflected() {
     let t = setup().await;
     t.post(&format!("/api/v1/apps/{TEAM}/disable"), &t.shell, json!({})).await;

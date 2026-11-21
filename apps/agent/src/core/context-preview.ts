@@ -52,7 +52,8 @@ export async function previewContext(p: AgentPlatform, input: PreviewInput): Pro
     const engine = new MemoryEngine({ kv: p.store, person: p.personStore, config: cfg, now: () => (p.now ? p.now() : Date.now()) });
     try { memory = await selectMemory(engine, ctx, input.text, cfg, false); } catch { /* memory never stops a run, nor its preview */ }
   }
-  const skills = await readBotSkills(p, opts.roleSpec?.skills ?? (conv.bot ? conv.botSkills : undefined));
+  // Read in the chat's own workspace and project, as the run reads them.
+  const skills = await readBotSkills(p, opts.roleSpec?.skills ?? (conv.bot ? conv.botSkills : undefined), undefined, chatScope(conv, opts));
   const projectScoped = !!(conv.projectId || opts.context?.project || opts.context?.workspace);
   let actions: ActionInfo[] = [];
   if (projectScoped) { try { actions = await p.listTools(); } catch { actions = []; } }
