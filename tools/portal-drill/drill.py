@@ -1,13 +1,37 @@
 """Portal drill: upgrade (old binary -> new binary, same data dir) and backup/restore, each ending in a client reconnect.
-usage: drill.py SCRATCH   (needs SCRATCH/bin/mini-old and mini-new). Disposable dirs under SCRATCH/drill/."""
-import json, sys, os, shutil, subprocess, time, urllib.request, urllib.error, re, signal
 
-S = sys.argv[1]
-D = S + "/drill"
-shutil.rmtree(D, ignore_errors=True)
-os.makedirs(D)
-PORT = 7434
-HP = 7424
+usage: drill.py [--old BIN] [--new BIN] [--portal-port N] [--host-port N] SCRATCH
+       drill.py --self-test
+
+SCRATCH must be a directory under a temp location (e.g. $(mktemp -d)). The drill works in SCRATCH/drill, which it
+empties first, but only when it made it (see scratch.py). Binaries default to SCRATCH/bin/mini-old and mini-new.
+Exit status: 0 when every check passes, 1 when one fails, 2 on bad arguments."""
+import argparse, json, sys, os, shutil, subprocess, time, urllib.request, urllib.error, re, signal
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import scratch  # noqa: E402
+
+ap = argparse.ArgumentParser(description="Portal upgrade and backup/restore drill against disposable data.")
+ap.add_argument("scratch", nargs="?", help="a directory under a temp location; the drill uses SCRATCH/drill")
+ap.add_argument("--old", help="the binary to seed with (default SCRATCH/bin/mini-old)")
+ap.add_argument("--new", help="the binary to upgrade to (default SCRATCH/bin/mini-new)")
+ap.add_argument("--portal-port", type=int, default=7434)
+ap.add_argument("--host-port", type=int, default=7424)
+ap.add_argument("--self-test", action="store_true", help="check the scratch-dir guard and exit; starts nothing")
+args = ap.parse_args()
+if args.self_test:
+    sys.exit(1 if scratch.self_test() else 0)
+if not args.scratch:
+    ap.error("SCRATCH is required (e.g. $(mktemp -d))")
+S = scratch.check_scratch(args.scratch)
+OLD = os.path.abspath(args.old or S + "/bin/mini-old")
+NEW = os.path.abspath(args.new or S + "/bin/mini-new")
+for b in (OLD, NEW):
+    if not os.access(b, os.X_OK):
+        ap.error(f"binary not found or not executable: {b}")
+D = scratch.prepare(S, "drill")
+PORT = args.portal_port
+HP = args.host_port
 P = f"http://127.0.0.1:{PORT}/portal/v1"
 H = f"http://127.0.0.1:{HP}/api/v1"
 res = []
@@ -69,7 +93,7 @@ def host(binary, prof):
 
 
 try:
-    old, new = S + "/bin/mini-old", S + "/bin/mini-new"
+    old, new = OLD, NEW
     data = D + "/data"
     # ---- seed with the OLD binary
     p = portal(old, data, D + "/portal-old.log")
@@ -136,3 +160,4 @@ finally:
             pass
 f = [n for n, ok in res if not ok]
 print(f"\n{len(res) - len(f)}/{len(res)} passed; failed: {f}")
+sys.exit(1 if f or not res else 0)

@@ -1,17 +1,23 @@
 """Solo first launch, headless: fresh MINI_HOME, `mini serve --port 7424`, then the calls the onboarding page makes.
-usage: solo.py SCRATCH BINARY"""
-import json, sys, os, shutil, subprocess, time, urllib.request, urllib.error
+usage: solo.py SCRATCH BINARY   (SCRATCH under a temp location, e.g. $(mktemp -d); the profile is SCRATCH/solo-home)"""
+import json, sys, os, subprocess, time, urllib.request, urllib.error
 
-S, B = sys.argv[1], sys.argv[2]
-prof = S + "/solo-home"
-shutil.rmtree(prof, ignore_errors=True)
-os.makedirs(prof)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import scratch  # noqa: E402
+
+if len(sys.argv) != 3 or sys.argv[1] in ("-h", "--help"):
+    sys.exit(__doc__)
+S = scratch.check_scratch(sys.argv[1])
+B = os.path.abspath(sys.argv[2])
+if not os.access(B, os.X_OK):
+    sys.exit(f"binary not found or not executable: {B}")
+prof = scratch.prepare(S, "solo-home")
 H = "http://127.0.0.1:7424/api/v1"
 res = []
 
 
 def check(n, ok, d=""):
-    res.append(ok)
+    res.append(bool(ok))
     print(("PASS " if ok else "FAIL ") + n, str(d)[:230], flush=True)
 
 
@@ -79,3 +85,4 @@ try:
 finally:
     p.kill()
     print(f"\n{sum(res)}/{len(res)} passed")
+sys.exit(0 if res and all(res) else 1)
