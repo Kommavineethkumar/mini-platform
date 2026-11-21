@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MAX_AGENT_SOURCES, agentHandoff, cleanQuery, isMachineRecord, normSearch, prunePicks, recheck, sourceLabel, togglePick, type ProjectSearch, type RecheckDeps } from "./projectsearch";
+import { buildReview } from "../../browser/src/core/review";
 import type { OrgTask, Snapshot } from "./types";
 
 const project = (id: string, name: string) => ({ id, name, workspaceId: "ws_eng", workspaceName: "Engineering" });
@@ -182,5 +183,12 @@ describe("machine-typed notes (Prompt 25 evidence reviews) never surface", () =>
     expect(r.dropped[0].reason).toMatch(/record kept for an app/);
     const h = agentHandoff(r.ok, found.project, found.results);
     expect(h.attachments.every((a) => !a.text.includes("evidence-review"))).toBe(true);
+  });
+  it("the note Prompt 25's Browser really writes (buildReview, now on main) is a typed record and never a result", () => {
+    const { request } = buildReview({ projectId: "p_a", projectName: "Alpha", packetId: "snap_pk" }, { url: "https://acme.example/pricing", excerpt: "Acme costs $10" }, 0, "verified", "Acme pricing still matches", "unchanged", 1763700000000);
+    expect(request.kind).toBe("note");
+    expect(isMachineRecord(request.content, "note")).toBe(true);
+    const s = normSearch({ project: project("p_a", "Alpha"), results: [row({ id: "s_real", title: request.title, projectId: "p_a", snippet: request.content }), row({ id: "s_ok", projectId: "p_a", snippet: "Use Postgres" })] }, "p_a");
+    expect(s.results.map((r) => r.id)).toEqual(["s_ok"]);
   });
 });

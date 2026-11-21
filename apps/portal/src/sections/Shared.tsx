@@ -5,9 +5,10 @@ import { Button, Checkbox, Dialog, Field, IconButton, KV, Pill, Section, Segment
 import * as api from "../portal";
 import { Async, CopyButton, EmptyState, ErrorState, LoadingRows, Note, Page, SearchBox, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
 import { useLive, useSession } from "../session";
-import { SKILL_MAX_BYTES, SKILL_MAX_PER_ORG, canDeleteSnapshot, canPublishScoped, canRetractScoped, canSeeSkillVersions, fmtBytes, skillScopeLabel, skillErrors, skillSlug, skillUnchanged, snapshotIcon, snapshotLabel, snapshotWhere, utf8Bytes, viewOfSnapshot, SNAPSHOT_KINDS, type SnapshotView } from "../collab";
+import { EVIDENCE_LABEL, SKILL_MAX_BYTES, SKILL_MAX_PER_ORG, canDeleteSnapshot, canPublishScoped, canRetractScoped, canSeeSkillVersions, entryStatus, fmtBytes, reviewsByEntry, skillScopeLabel, skillErrors, skillSlug, skillUnchanged, snapshotIcon, snapshotLabel, snapshotWhere, utf8Bytes, viewOfSnapshot, SNAPSHOT_KINDS, type SnapshotView } from "../collab";
 import { bare, fmtTime, plural } from "../util";
 import type { Skill, SkillScope, SnapshotMeta } from "../types";
+import { packetOf, type PacketView, type ReviewView } from "../collab";
 import type { Session } from "../session";
 
 type Tab = "snapshots" | "skills";
@@ -111,6 +112,8 @@ function SnapshotSheet({ id, onClose, onDelete }: { id: string; onClose: () => v
   const s = useSession();
   const res = useResource(() => api.snapshot(id), [id]);
   const snap = res.data;
+  const packet = snap ? packetOf(snap.body) : null;
+  const reviews = useResource(() => (packet && snap?.projectId ? api.packetReviews(s.org.id, snap.projectId, id) : Promise.resolve(new Map<number, ReviewView[]>())), [id, snap?.projectId, !!packet]);
   return (
     <Sheet title={snap?.title ?? "Shared snapshot"} sub={snap ? `${snapshotLabel(snap.kind)} · shared by ${snap.authorName ?? s.nameOf(snap.authorId)} · ${fmtTime(snap.createdAt)}` : undefined} width={520} onClose={onClose}
       footer={snap ? <>
@@ -129,14 +132,14 @@ function SnapshotSheet({ id, onClose, onDelete }: { id: string; onClose: () => v
               ...(snap.size ? [["Size", <span class="num">{fmtBytes(snap.size)}</span>] as [string, any]] : []),
             ]} />
             <Note icon="eye">A read-only copy of what was shared. Changes to the original do not show here.</Note>
-            <SnapshotBody view={viewOfSnapshot(snap.body)} />
+            <SnapshotBody view={viewOfSnapshot(snap.body)} reviews={reviews.data} />
           </>
         )}
     </Sheet>
   );
 }
 
-export function SnapshotBody({ view }: { view: SnapshotView }) {
+export function SnapshotBody({ view, reviews }: { view: SnapshotView; reviews?: Map<number, ReviewView[]> }) {
   switch (view.kind) {
     case "text": return <p class="portal-prose">{view.text}</p>;
     case "columns": return (
@@ -160,6 +163,7 @@ export function SnapshotBody({ view }: { view: SnapshotView }) {
               <div class="muted ell" style={{ fontSize: 11.5 }}>{e.url}</div>
               {e.note && <div style={{ marginTop: 2 }}>{e.note}</div>}
               {e.excerpt && <blockquote class="muted" style={{ margin: "4px 0 0", fontSize: 12.5 }}>{e.excerpt}</blockquote>}
+              <EvidenceLine entry={e} reviews={reviews?.get(i) ?? []} />
             </li>
           ))}
         </ol>
@@ -167,6 +171,35 @@ export function SnapshotBody({ view }: { view: SnapshotView }) {
       </Section>
     );
   }
+}
+
+const STATUS_PILL = { unreviewed: ["neutral", "Not reviewed"], verified: ["ok", "Verified"], disputed: ["danger", "Disputed"], contested: ["warn", "Teammates disagree"] } as const;
+const CHECK_TEXT = { unchanged: "page still matches", changed: "page looks different", unavailable: "page could not be opened", unchecked: "not compared" } as const;
+
+/** What kind of evidence an entry is, when it was captured, and who has verified or disputed it. The citation above is never edited by a review. */
+function EvidenceLine({ entry, reviews }: { entry: PacketView; reviews: ReviewView[] }) {
+  if (!entry.evidence && !reviews.length) return null;
+  const status = entryStatus(reviews);
+  const [tone, label] = STATUS_PILL[status];
+  return (
+    <div style={{ marginTop: 4, display: "flex", flexDirection: "column", gap: 2, fontSize: 12 }}>
+      <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+        {entry.evidence && <Pill kind="neutral">{EVIDENCE_LABEL[entry.evidence]}{entry.by ? ` · ${entry.by}` : ""}</Pill>}
+        <Pill kind={tone}>{label}</Pill>
+        {entry.capturedAt && <span class="muted">Captured {fmtTime(entry.capturedAt)}</span>}
+      </div>
+      {reviews.length > 0 && (
+        <ul class="portal-list" aria-label="Reviews of this entry" style={{ margin: 0, paddingLeft: 16 }}>
+          {reviews.map((r) => (
+            <li key={r.reviewerId} style={{ padding: "2px 0" }}>
+              <b>{r.reviewerName}</b> {r.verdict === "verified" ? "verified" : "disputed"} · {CHECK_TEXT[r.check]}{r.checkedAt ? ` · ${fmtTime(r.checkedAt)}` : ""}
+              {r.note && <span class="muted"> — {r.note}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
 }
 
 // ---------------------------------------------------------------- skills

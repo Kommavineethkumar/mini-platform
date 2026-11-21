@@ -1,3 +1,11 @@
+// Preloaded into the live eval's vitest process by live-gating.test.ts. It replaces the network and the codex CLI:
+//  - every fetch / codex spawn is recorded in HARNESS_FETCH_MARKER;
+//  - HARNESS_FAKE_MODE=deny refuses them (proves the live suite stays offline unless fully approved);
+//  - HARNESS_FAKE_MODE=scripted serves HARNESS_FAKE_SCRIPT, a JSON map of scenario prompt -> per-call replies that
+//    the test pre-encoded as Anthropic SSE ({ plain, correction? }; `correction` is served once the harness has
+//    appended its stall-correction text to the system prompt).
+// It also fails a call that replays thinking blocks after the system prompt or tools changed, because signed
+// thinking is bound to them.
 const childProcess = require("node:child_process");
 const realSpawn = childProcess.spawn;
 childProcess.spawn = (command, ...args) => {
@@ -6,45 +14,32 @@ childProcess.spawn = (command, ...args) => {
   throw new Error("Unexpected process spawn in offline live-suite test");
 };
 require("node:module").syncBuiltinESMExports();
-const { appendFileSync } = require("node:fs");
+
+const { appendFileSync, readFileSync } = require("node:fs");
 const prefixes = new Map();
+const calls = new Map();
+const script = process.env.HARNESS_FAKE_SCRIPT ? JSON.parse(readFileSync(process.env.HARNESS_FAKE_SCRIPT, "utf8")) : {};
+const firstUserText = messages => {
+  const first = messages.find(m => m.role === "user");
+  if (!first) return "";
+  return typeof first.content === "string" ? first.content : first.content.filter(b => b.type === "text").map(b => b.text).join("");
+};
 
 globalThis.fetch = async (_url, init) => {
   appendFileSync(process.env.HARNESS_FETCH_MARKER, "fetch\n");
   if (process.env.HARNESS_FAKE_MODE !== "scripted") throw new Error("Unexpected network request");
   const request = JSON.parse(init.body);
-  const messages = JSON.stringify(request.messages);
-  const goal = messages.includes("Read release.txt");
+  const key = firstUserText(request.messages);
   const prefix = JSON.stringify({ system: request.system, tools: request.tools });
-  if (prefixes.has(goal) && prefixes.get(goal) !== prefix) { appendFileSync(process.env.HARNESS_FETCH_MARKER, "prefix changed\n"); throw new Error("The thinking prefix changed"); }
-  prefixes.set(goal, prefix);
-  for (const message of request.messages) {
-    if (message.role !== "assistant" || !Array.isArray(message.content) || !message.content.some(block => block.type === "tool_use")) continue;
-    if (!message.content.some(block => block.type === "thinking" && block.signature === "signed-value")) { appendFileSync(process.env.HARNESS_FETCH_MARKER, "thinking missing\n"); throw new Error("Signed thinking was not returned"); }
-  }
-  let name;
-  let input;
-  if (goal && !messages.includes('"name":"files__read_file__v1"')) {
-    name = "files__read_file__v1"; input = { path: "release.txt" };
-  } else if (goal && !messages.includes('"name":"goal_update"')) {
-    name = "goal_update"; input = { criteria: [{ id: "release", met: true, evidence: "release: ready" }, { id: "tests", met: true, evidence: "tests: passing" }] };
-  } else if (goal && !messages.includes('"name":"goal_complete"')) {
-    name = "goal_complete"; input = {};
-  } else if (!goal && !messages.includes('"name":"files__write__v1"')) {
-    name = "files__write__v1"; input = { text: "hello" };
-  }
-  const events = [{ type: "message_start", message: { usage: { input_tokens: 25, output_tokens: 1 } } }];
-  if (name) {
-    events.push({ type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "", signature: "" } });
-    events.push({ type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "" } });
-    events.push({ type: "content_block_delta", index: 0, delta: { type: "signature_delta", signature: "signed-value" } });
-    events.push({ type: "content_block_stop", index: 0 });
-    events.push({ type: "content_block_start", index: 1, content_block: { type: "tool_use", id: `toolu_${name}`, name, input: {} } });
-    events.push({ type: "content_block_delta", index: 1, delta: { type: "input_json_delta", partial_json: JSON.stringify(input) } });
-  } else {
-    events.push({ type: "content_block_start", index: 0, content_block: { type: "text", text: "Finished." } });
-  }
-  events.push({ type: "message_delta", delta: { stop_reason: name ? "tool_use" : "end_turn" }, usage: { output_tokens: 5 } });
-  events.push({ type: "message_stop" });
-  return new Response(events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""));
+  const hasThinking = request.messages.some(m => Array.isArray(m.content) && m.content.some(b => b.type === "thinking"));
+  if (hasThinking && prefixes.has(key) && prefixes.get(key) !== prefix) throw new Error("The thinking prefix changed");
+  prefixes.set(key, prefix);
+  const replies = script[key];
+  if (!replies) throw new Error(`No scripted replies for prompt: ${key.slice(0, 60)}`);
+  const n = calls.get(key) ?? 0;
+  calls.set(key, n + 1);
+  const reply = replies[Math.min(n, replies.length - 1)];
+  const system = typeof request.system === "string" ? request.system : JSON.stringify(request.system);
+  const body = reply.correction && system.includes(reply.marker) ? reply.correction : reply.plain;
+  return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
 };

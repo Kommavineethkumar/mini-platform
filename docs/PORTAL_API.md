@@ -599,3 +599,17 @@ Reusable bot blueprints published across an organisation or scoped to one worksp
 
 * `GET /orgs/{o}/access` → `{access: {joinMode: "invite_only"|"domain_auto_join"|"domain_request", allowedDomains: [string], ssoProvider: {kind: "oidc"|"saml", issuerUrl, clientId, enforceSso}|null}, canEdit}`. Any active member.
 * `PUT /orgs/{o}/access` → `{access, canEdit}` (org owner/admin). `domain_auto_join` requires at least one corporate domain and rejects common consumer email domains (`gmail.com`, `outlook.com`, `yahoo.com`, `icloud.com`, `proton.me`, etc.); matching accounts registering via `POST /auth/register` automatically join as `member` (audit `member.auto_join`). `ssoProvider.issuerUrl` must use `https://`; `ssoProvider: null` clears SSO. Audit `access.update`.
+
+## Workspace kits (Prompt 26)
+
+A kit is a versioned starting point for a workspace: required and optional apps, a layout, entry links and optional team instructions. Org level, published by someone with `EditTemplates` (owner/admin); every member reads the latest. It reuses the shell's saved-recipe shape, so there is no second layout format.
+
+| Route | What |
+| --- | --- |
+| `GET /orgs/{org}/kits` | latest version of each live kit (summary) |
+| `POST /orgs/{org}/kits` | `{name, description, body}` publishes the next version; identical content is a no-op |
+| `GET /orgs/{org}/kits/{name}[?version=n]` | one version (default latest) |
+| `GET /orgs/{org}/kits/{name}/versions` | version history |
+| `DELETE /orgs/{org}/kits/{name}` | retract (recipients no longer see it) |
+
+The body is shape-checked (32 KiB max): a closed set of fields (`format`, `host.minVersion`, `apps`, `layout`, `links`, `instructions`); keys that name a session, path, command or credential are refused, as are `file:`/`javascript:` links, local paths and secret-looking text. The shell previews what applying would do (missing required app or too-old host blocks; a missing optional app is left out), applies to a **new** workspace only, and records the adopted version on this device. A newer version shows a diff and changes nothing until accepted. Kits never install apps, run commands or carry billing.
