@@ -14,6 +14,8 @@
 pub mod discussion;
 #[path = "task_work.rs"]
 pub mod work;
+#[path = "task_run_control.rs"]
+pub mod run_control;
 
 use crate::appconfig::{self, Level, ScopeIds};
 use crate::boardcfg::{self, BoardConfig, FieldDef, FieldFilter, FieldKind};

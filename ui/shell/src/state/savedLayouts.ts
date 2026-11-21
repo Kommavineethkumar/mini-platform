@@ -463,6 +463,8 @@ const env = (): BundleEnv => ({
   reuse: (appId, viewId) => hooks.reuseFrame(appId, viewId),
   makeId: newItemId,
 });
+/** The shell's view of what a bundle, recipe or kit may open (installed apps, frames to reuse). */
+export const bundleEnv = env;
 const newLayoutId = () => `lay_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 const appTitle = (i: ViewItem) => itemTitle(i).app;
 

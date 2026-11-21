@@ -1,6 +1,6 @@
 // The platform for the agent loop running in the app's UI (iframe): SDK calls with the app token.
 import type { Mini } from "@mini/sdk";
-import { asSkillBody, asSkills } from "../core/skills";
+import { asSkillBody, asSkills, skillContext } from "../core/skills";
 import type { AgentEvent, AgentPlatform, BudgetQuestion, CompleteRequest, InvokeResponse, MailPort, Mode, ModelChunk, Run, RunContext, WaitResult } from "../core/types";
 import { abortable, answerOf, askAndWait, asActions, asWaitStatus, islandText } from "./common";
 export { islandText };
@@ -66,15 +66,15 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
     complete(req: CompleteRequest, signal?: AbortSignal): AsyncIterable<ModelChunk> {
       return abortable(mini.capStream<ModelChunk>("model", "complete", req), signal);
     },
-    async listSkills() {
+    async listSkills(context) {
       try {
-        return asSkills(await mini.cap("actions.invoke", "skills", {}));
+        return asSkills(await mini.cap("actions.invoke", "skills", skillContext(context)));
       } catch {
         return []; // older host: no skills
       }
     },
-    async readSkill(id) {
-      return asSkillBody(await mini.cap("actions.invoke", "skill", { id }));
+    async readSkill(id, context) {
+      return asSkillBody(await mini.cap("actions.invoke", "skill", { id, ...skillContext(context) }));
     },
     askBudget: (q, signal) => o.onBudget(q, signal),
     async listTools() {
