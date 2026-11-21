@@ -9,14 +9,16 @@
 //                guard's permission prompt) with only the project's `none`/`local` actions: never external, destructive
 //                or web actions.
 //
-// Each node has exactly one durable status, saved under `K_GRAPH(id)` after every transition, and each node that ran
-// keeps the id of its own durable run. On load (`loadGraph`) a node saved as `running` (its owner died) becomes
+// Each node has exactly one durable status, saved under `K_GRAPH(id)` after every transition. A read or apply node runs
+// as a Prompt 12 child job of the chat turn that proposed the graph (`ChildJobs` + `runChildTurn`): it keeps the id of
+// its job and of its own durable run, and its terminal status uses the job's words (done, stopped, error). On load (`loadGraph`) a node saved as `running` (its owner died) becomes
 // `interrupted`: truthful and recoverable. `retryNode` puts a failed, stopped or interrupted node back to `pending`
 // without touching completed nodes; `runGraph` never reruns a `done` node. Stopping the graph (its signal) stops every
 // running child run and leaves each node `stopped` (retryable) or untouched (`pending`, still waiting).
-import { WEB_ACTION } from "./guard";
-import { MAX_FANOUT_CONCURRENCY } from "./subagents";
-import type { ActionInfo, AgentPlatform, KvStore, RunOptions } from "./types";
+import { ChildJobs } from "./child-jobs";
+import { RunGuard, WEB_ACTION } from "./guard";
+import { MAX_FANOUT_CONCURRENCY, runChildTurn, type SubAgentSpec } from "./subagents";
+import type { ActionInfo, AgentPlatform, ChildJob, KvStore, Run, RunOptions } from "./types";
 import type { TurnInput, TurnResult } from "./loop";
 
 export const MAX_GRAPH_NODES = 8;
@@ -29,7 +31,8 @@ export type NodeStatus =
   | "pending"
   | "running"
   | "done"
-  | "failed"
+  /** The run failed (a child job's `error`); can be retried. */
+  | "error"
   /** Stopped by a person while running; can be retried. */
   | "stopped"
   /** Was running when its owner went away (restart, crash); can be retried. */
@@ -50,6 +53,8 @@ export interface GraphNode {
   dependsOn: string[];
   status: NodeStatus;
   attempts: number;
+  /** The node's latest Prompt 12 child job on the owner run (`Run.childJobs`). */
+  childJobId?: string;
   /** The node's latest durable run. */
   runId?: string;
   /** The run's report (read/apply), trimmed. */
@@ -72,7 +77,7 @@ export interface TaskGraph {
 
 const MAX_RESULT_CHARS = 4000;
 const SETTLED: readonly NodeStatus[] = ["done", "approved"];
-const RETRYABLE: readonly NodeStatus[] = ["failed", "stopped", "interrupted"];
+const RETRYABLE: readonly NodeStatus[] = ["error", "stopped", "interrupted"];
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const line = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
@@ -225,103 +230,166 @@ export function nodePlatform(base: AgentPlatform, allowed: readonly string[]): A
     work: undefined,
     createWorktree: undefined,
     finishChildWorktree: undefined,
+    // Bound to the base, as `runChildTurn` does for its own child platform: a platform that keeps its id counter or
+    // clock on `this` would otherwise give each node its own copy (through the prototype), and two nodes running at
+    // once the same run id, so one node's saves would overwrite the other's run.
+    ...(base.newId ? { newId: base.newId.bind(base) } : {}),
+    ...(base.now ? { now: base.now.bind(base) } : {}),
   });
 }
 
 export interface GraphHost {
+  /** The real platform (it must offer async children, as the app's and the worker's do). */
   platform: AgentPlatform;
   runTurn: (p: AgentPlatform, input: TurnInput) => Promise<TurnResult>;
   /** The parent run's options: model, provider, scope, permission rules. Mode and actions are always narrowed here. */
   options: RunOptions;
+  /**
+   * The run that owns the graph's nodes: the chat turn that proposed the graph. Each node runs as one of its Prompt 12
+   * child jobs (`Run.childJobs`), so the run's Child jobs card lists them and a restart marks them truthfully.
+   */
+  ownerRunId: string;
   signal?: AbortSignal;
   /** The graph changed (saved); for a live view. */
   onChange?: (graph: TaskGraph) => void;
 }
+
+/** A child job's terminal state as a node status (the same words: done, stopped, error). */
+const NODE_OF_JOB: Record<Exclude<ChildJob["state"], "running">, NodeStatus> = { done: "done", stopped: "stopped", error: "error" };
 
 /**
  * Run everything that can run now: ready read/apply nodes in parallel (bounded), review nodes that become ready move to
  * `awaiting_decision` and stop there. Returns when nothing more can run without a person (or when stopped).
  */
 export async function runGraph(host: GraphHost, graph: TaskGraph): Promise<TaskGraph> {
-  const store = host.platform.store;
-  const now = () => host.platform.now?.() ?? Date.now();
-  let chain = Promise.resolve();
+  const kv = host.platform.store;
+  const owner = await kv.get<Run>(`run:${host.ownerRunId}`);
+  if (!owner) throw new Error("The chat turn that proposed this plan no longer exists.");
+  if (owner.status === "running" || owner.status === "waiting") throw new Error("The chat turn is still running; run the plan when it has finished.");
+  graph.fromRunId = owner.id;
   // Saves are serialized: parallel nodes finishing at once never race each other's write.
+  let chain = Promise.resolve();
   const save = () => (chain = chain.then(async () => {
-    await saveGraph(store, graph, now());
+    await saveGraph(kv, graph);
     host.onChange?.(graph);
   }));
-  const tools = await host.platform.listTools();
-  const running = new Map<string, Promise<void>>();
+  const saveOwner = () => (chain = chain.then(async () => {
+    await kv.set(`run:${owner.id}`, owner);
+    host.platform.emit({ type: "run", run: structuredClone(owner) });
+  }));
+  // Prompt 12's mailbox: admission limits, durable job records, cancel and settle. Depth 0: the graph sits at the
+  // owner's level, so each node is a direct child and may not delegate further (childDepth 1 below).
+  const jobs = new ChildJobs(host.platform, owner, owner.id, 0, saveOwner);
+  const tools = await host.platform.listTools().catch(() => []);
+  const guard = new RunGuard("ask");
+  const results = new Map<string, TurnResult>();
+  const errors = new Map<string, string>();
+  const running = new Map<string, string>();
 
   const start = (n: GraphNode) => {
-    n.status = "running";
-    n.attempts += 1;
-    n.startedAt = now();
-    delete n.runId;
-    delete n.result;
-    delete n.error;
     const kind = n.kind as Exclude<NodeKind, "review">;
     const allowed = nodeActions(kind, tools);
-    const task = (async () => {
-      await save();
-      try {
-        const result = await host.runTurn(nodePlatform(host.platform, allowed), {
-          text: nodePrompt(graph, n),
-          signal: host.signal,
-          options: {
-            ...host.options,
-            mode: kind === "read" ? "read" : "ask",
-            allowedActions: allowed,
-            childDepth: 2,
-            memory: false,
-            rememberTasks: false,
-            interactionMode: undefined,
-            activePlan: undefined,
-          },
-          onRun: (run) => {
-            n.runId = run.id;
-            void save();
-          },
-        });
-        n.runId = result.run.id;
-        if (host.signal?.aborted || result.run.status === "stopped") {
-          n.status = "stopped";
-          n.error = "Stopped before it finished. Retry it to run it again.";
-        } else if (result.run.status === "error") {
-          n.status = "failed";
-          n.error = line(result.run.error, 500) || "The step failed.";
-        } else {
-          n.status = "done";
-          n.result = result.text.slice(0, MAX_RESULT_CHARS);
-        }
-      } catch (e) {
-        n.status = host.signal?.aborted ? "stopped" : "failed";
-        n.error = host.signal?.aborted ? "Stopped before it finished. Retry it to run it again." : line(String((e as Error)?.message ?? e), 500) || "The step failed.";
-      }
-      n.endedAt = now();
-      running.delete(n.id);
-      await save();
-    })();
-    running.set(n.id, task);
+    const spec: SubAgentSpec = {
+      virtual: "delegate",
+      action: "task_graph",
+      title: n.title,
+      text: nodePrompt(graph, n),
+      stepInput: { graph: graph.id, node: n.id },
+      mode: kind === "read" ? "read" : "ask",
+      maxSteps: Math.min(25, host.options.maxSteps || 25),
+      model: {},
+      research: false,
+      tokenBudget: 0,
+      allowed,
+      tag: "subagent_report",
+      intro: `Task graph node ${n.id}.`,
+      failure: "The step failed.",
+    };
+    const id = jobs.start(async (bind, life) => {
+      const result = await runChildTurn({
+        platform: nodePlatform(host.platform, allowed),
+        runTurn: host.runTurn,
+        options: { ...host.options, childDepth: 1, childRootRunId: owner.id },
+        parentRunId: owner.id,
+        guard,
+        signal: life.signal,
+        scope: host.options.scope,
+        permissionRules: host.options.permissionRules,
+        rootConversationId: owner.rootConversationId ?? owner.conversationId,
+      }, spec, `graph:${graph.id}:${n.id}`, {
+        onStart: (r) => {
+          bind(r.id);
+          n.runId = r.id;
+          void save();
+        },
+      }).catch((e: unknown) => {
+        errors.set(n.id, e instanceof Error ? e.message : String(e));
+        throw e;
+      });
+      results.set(n.id, result);
+      const failed = result.run.status === "error";
+      return { type: "tool_result", toolUseId: `graph:${n.id}`, content: result.text, ...(failed ? { isError: true } : {}) };
+    });
+    n.status = "running";
+    n.attempts += 1;
+    n.childJobId = id;
+    n.startedAt = Date.now();
+    delete n.endedAt;
+    delete n.runId;
+    delete n.error;
+    delete n.result;
+    errors.delete(n.id);
+    running.set(n.id, id);
   };
 
-  for (;;) {
-    if (!host.signal?.aborted) {
+  /** Copy each settled child job onto its node. */
+  const collect = () => {
+    for (const [nodeId, jobId] of running) {
+      const job = jobs.list([jobId])[0];
+      if (!job || job.state === "running") continue;
+      const n = nodeOf(graph, nodeId);
+      const result = results.get(nodeId);
+      running.delete(nodeId);
+      results.delete(nodeId);
+      n.status = NODE_OF_JOB[job.state];
+      n.runId = job.runId || n.runId;
+      n.endedAt = job.endedAt ?? Date.now();
+      if (n.status === "done") n.result = (result?.text ?? "").slice(0, MAX_RESULT_CHARS);
+      else if (n.status === "stopped") n.error = "Stopped before it finished. Retry it to run it again.";
+      else n.error = line(result?.run.error ?? errors.get(nodeId) ?? result?.text, 500) || "The step failed.";
+    }
+  };
+
+  try {
+    for (;;) {
+      if (host.signal?.aborted) break;
+      let changed = false;
       for (const n of readyNodes(graph)) {
         if (n.kind === "review") {
           n.status = "awaiting_decision";
-          await save();
+          changed = true;
           continue;
         }
         if (running.size >= MAX_FANOUT_CONCURRENCY) break;
         start(n);
+        changed = true;
       }
+      if (changed) await save();
+      if (!running.size) break;
+      await jobs.wait([...running.values()], 1000);
+      collect();
+      await save();
     }
-    if (!running.size) break;
-    await Promise.race(running.values());
+  } finally {
+    // Stopping the parent: cancel every running child (stop key, then a grace period); any still running after it is
+    // recorded as stopped. Each node ends `stopped` (retryable) or keeps its own status.
+    if (running.size) {
+      await jobs.settle(true, host.signal);
+      collect();
+      await save();
+    }
+    await chain;
   }
-  await chain;
   return graph;
 }
 
@@ -340,7 +408,7 @@ function nodePrompt(graph: TaskGraph, n: GraphNode): string {
 
 export function statusWord(s: NodeStatus): string {
   return ({
-    pending: "waiting", running: "running", done: "done", failed: "failed", stopped: "stopped", interrupted: "interrupted",
+    pending: "waiting", running: "running", done: "done", error: "failed", stopped: "stopped", interrupted: "interrupted",
     awaiting_decision: "needs your decision", approved: "approved", rejected: "rejected", skipped: "skipped",
   } as const)[s];
 }
@@ -353,15 +421,16 @@ export function describeNode(graph: TaskGraph, n: GraphNode): string {
   switch (n.status) {
     case "pending": {
       const broken = deps.filter((d) => RETRYABLE.includes(d.status));
-      if (broken.length) return `Blocked: ${names(broken)} ${broken.length > 1 ? "have" : "has"} not finished (${broken.map((d) => statusWord(d.status)).join(", ")}). Retry ${broken.length > 1 ? "them" : "it"} to continue.`;
+      // The Team Board's words for task dependencies (Prompt 15): "Blocked by" unfinished work, "Waiting on" the rest.
+      if (broken.length) return `Blocked by ${names(broken)} (${broken.map((d) => statusWord(d.status)).join(", ")}). Retry ${broken.length > 1 ? "them" : "it"} to continue.`;
       const decision = deps.filter((d) => d.kind === "review" && d.status !== "approved");
-      if (decision.length) return `Waiting for your decision on ${names(decision)}.`;
+      if (decision.length) return `Waiting on your decision: ${names(decision)}.`;
       const open = deps.filter((d) => !SETTLED.includes(d.status));
-      return open.length ? `Waits for ${names(open)}.` : "Ready to run.";
+      return open.length ? `Waiting on ${names(open)}.` : "Ready to run.";
     }
     case "running": return n.kind === "read" ? "Running (read-only)." : "Running; each change asks for permission.";
     case "done": return n.kind === "read" ? "Done. Verified by reading only; nothing was changed." : "Done. The approved change was applied.";
-    case "failed": return `Failed: ${n.error ?? "unknown error"}. Retry it; finished steps are kept.`;
+    case "error": return `Failed: ${n.error ?? "unknown error"}. Retry it; finished steps are kept.`;
     case "stopped": return "Stopped before it finished. Retry it to run it again.";
     case "interrupted": return n.error ?? "Interrupted. Retry it to run it again.";
     case "awaiting_decision": return `Needs your decision: ${n.task}`;
