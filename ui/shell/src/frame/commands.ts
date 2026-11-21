@@ -141,8 +141,8 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
   return [
     ...PALETTE_COMMANDS,
     ...savedLayouts.value.map((s) => ({
-      name: `${SAVED}${s.id}`, title: `Apply layout: ${s.name}`, sub: layoutHint(s), icon: s.kind === "bundle" ? "layers" : "columns",
-      keywords: ["layout", "saved", "apply", "arrangement", ...(s.pinned ? ["pinned"] : []), ...s.name.toLowerCase().split(/\s+/)],
+      name: `${SAVED}${s.id}`, title: s.kind === "recipe" ? `New workspace from recipe: ${s.name}` : `Apply layout: ${s.name}`, sub: layoutHint(s), icon: s.kind === "structure" ? "columns" : "layers",
+      keywords: ["layout", "saved", "apply", "arrangement", ...(s.kind === "recipe" ? ["recipe", "workspace", "launch"] : []), ...(s.pinned ? ["pinned"] : []), ...s.name.toLowerCase().split(/\s+/)],
       available: () => layoutMode.value === "shell",
     })),
   ];

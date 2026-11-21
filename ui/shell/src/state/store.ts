@@ -909,6 +909,13 @@ function forwardOpen(req: OpenRequest) {
   api.openViewAs(shellToken(), { appId: req.appId, viewId, slot: req.slot, instance: req.instance, newInstance: req.newInstance, params: req.params, ...(req.context ? { context: req.context } : {}) }).catch((e) => toast(explain(e), { icon: "warn" }));
 }
 
+/** Store `l` as another workspace's layout (it shows when that workspace is switched to). The open one is not touched. */
+export async function writeWorkspaceLayout(workspace: string, l: ShellLayout) {
+  const rsid = relaySessionId.value;
+  if (rsid) ls.set(relayLayoutKey(rsid, workspace), toLayout(l));
+  else await api.saveLayout(workspace, toLayout(l));
+}
+
 export async function moveToWorkspace(id: string, targetWorkspace: string, name: string) {
   const it = findItem(layout.value, id);
   if (!it) return;
@@ -919,8 +926,7 @@ export async function moveToWorkspace(id: string, targetWorkspace: string, name:
       : await api.layout(targetWorkspace).catch(() => null);
     const target = fromLayout(rawTarget);
     const r = lOpen(target, { appId: it.appId, viewId: it.viewId, slot: it.slot === "pane" ? "pane" : it.slot, params: it.params }, { placement: "beside" });
-    if (rsid) ls.set(relayLayoutKey(rsid, targetWorkspace), toLayout(r.layout));
-    else await api.saveLayout(targetWorkspace, toLayout(r.layout));
+    await writeWorkspaceLayout(targetWorkspace, r.layout);
     closeView(id);
     toast(`Moved to ${name}.`, { icon: "move" });
   } catch (e) { toast(explain(e), { icon: "warn" }); }
