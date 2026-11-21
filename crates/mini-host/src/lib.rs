@@ -40,6 +40,7 @@ mod logs_api;
 pub mod mcp_client;
 pub mod metrics;
 mod acp_registration;
+pub mod agent_detect; // coding-agent CLIs installed here and whether they look signed in
 mod acp_registry;
 mod provider_login;
 mod provider_quota;
@@ -60,6 +61,7 @@ pub mod remote;
 pub mod retention;
 pub mod schedule;
 pub mod service;
+pub mod shell_env; // PATH and API keys from the login shell, imported once at startup
 pub mod sidebar;
 pub mod skills;
 pub mod state;
@@ -358,6 +360,8 @@ impl Host {
     }
 
     pub async fn serve(self) -> anyhow::Result<RunningHost> {
+        // Background, bounded, best-effort: a GUI launch sees the PATH and keys from the login shell.
+        shell_env::start();
         let listener = bind(self.port).await?;
         let addr = listener.local_addr()?;
         let state = self.state;

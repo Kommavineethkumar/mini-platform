@@ -1835,8 +1835,14 @@ fn provider_public(p: &Value) -> Value {
 
 async fn discover_providers(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    let runtimes = crate::model_discovery::discover(s.model_discovery_targets.clone()).await;
-    ok(json!({ "runtimes": runtimes, "envKeys": crate::model_discovery::env_hints() }))
+    // Agent detection stats files and may ask the keychain, so it runs off the async workers,
+    // alongside the local runtime probes.
+    let (runtimes, agents) = tokio::join!(
+        crate::model_discovery::discover(s.model_discovery_targets.clone()),
+        tokio::task::spawn_blocking(crate::agent_detect::detect),
+    );
+    let agents = agents.unwrap_or_else(|e| { tracing::warn!("agent detection failed: {e}"); Vec::new() });
+    ok(json!({ "runtimes": runtimes, "envKeys": crate::model_discovery::env_hints(), "agents": agents }))
 }
 
 async fn fetch_provider_catalog(State(_): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
@@ -1852,12 +1858,9 @@ async fn fetch_provider_catalog(State(_): State<S>, c: Caller, JsonBody(b): Json
 async fn auto_connect_provider(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     let entry = if let Some(env_var) = b["envVar"].as_str() {
-        let provider = crate::model_discovery::ENV_KEYS.iter().find(|(name, _)| *name == env_var)
-            .map(|(_, provider)| *provider).ok_or_else(|| err(ErrorCode::InvalidInput, "Unknown environment variable"))?;
-        let key = std::env::var(env_var).ok().filter(|v| !v.is_empty()).ok_or_else(|| err(ErrorCode::InvalidInput, "Environment variable is not set"))?;
-        if provider == "gemini" {
-            json!({"kind": "openai_compatible", "name": "Gemini", "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai", "apiKey": key})
-        } else { json!({"kind": provider, "apiKey": key}) }
+        let known = crate::model_discovery::env_key(env_var).ok_or_else(|| err(ErrorCode::InvalidInput, "Unknown environment variable"))?;
+        let key = crate::shell_env::effective_env(env_var).ok_or_else(|| err(ErrorCode::InvalidInput, "Environment variable is not set"))?;
+        crate::model_discovery::env_provider_entry(known, key)
     } else {
         let kind = b["kind"].as_str().ok_or_else(|| err(ErrorCode::InvalidInput, "kind or envVar is required"))?;
         let target = s.model_discovery_targets.iter().cloned().find(|t| t.kind == kind).ok_or_else(|| err(ErrorCode::InvalidInput, "Unknown local runtime"))?;
