@@ -126,6 +126,19 @@ fn a_declined_sponsor_or_one_without_capacity_never_falls_back_to_another_payer(
     assert_eq!(seen["state"], "proposed");
     assert_eq!(seen["capacity"]["fits"], false);
     assert_eq!(p.post(&path(org, "/jr-2/attempts"), &t.support_admin, done("a1", None, "completed", 1, 1)).0, 409);
+    // the refusal is kept: one event, one audit row with the ceiling and the shortfall, nothing reserved; pressing again adds nothing
+    assert_eq!(p.post(&path(org, "/jr-2/approve"), &t.finance_admin, json!({})).0, 403);
+    let seen = p.ok(p.get(&path(org, "/jr-2"), &t.finance_admin))["jointRun"].clone();
+    let blocked = seen["events"].as_array().unwrap().iter().filter(|e| e["kind"] == "capacity_blocked").count();
+    assert_eq!(blocked, 1);
+    assert_eq!(seen["statement"]["reservedMicros"], 0);
+    assert_eq!(seen["statement"]["chargedMicros"], 0);
+    let audit = p.ok(p.get(&format!("/orgs/{org}/audit?action=joint_run.capacity_blocked"), &t.c.w.op));
+    let rows: Vec<&Value> = audit["entries"].as_array().or(audit["audit"].as_array()).or(audit["rows"].as_array()).expect("audit rows").iter().collect();
+    assert_eq!(rows.len(), 1, "{audit}");
+    let d = &rows[0]["detail"];
+    assert_eq!((d["runId"].clone(), d["ceilingMicros"].clone(), d["availableMicros"].clone(), d["shortfallMicros"].clone()), (json!("jr-2"), json!(50_000), json!(20_000), json!(30_000)));
+    assert!(!d.to_string().contains("prompt"));
 
     // a decline is final and carries a note; there is no fallback and approving later does not revive it
     let d = p.ok(p.post(&path(org, "/jr-2/decline"), &t.finance_admin, json!({"decision": "decline", "note": "Not this quarter"})));

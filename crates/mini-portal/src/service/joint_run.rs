@@ -191,6 +191,27 @@ pub fn approve(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniRes
     })
 }
 
+/// Records a refused approval. The refusal rolled back the transaction that raised it, so this runs in its own: one audit row and
+/// one event, and only when the sponsor really has no capacity now. Nothing is reserved; the run stays proposed.
+pub fn note_capacity_block(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniResult<()> {
+    let org = find_org(tx, org_key)?;
+    let (mut run, created) = load(tx, &org.id, id)?;
+    if !roles_of(tx, user, &run)?.sponsor {
+        return Ok(());
+    }
+    let now = now_ms();
+    let cap = sponsor_capacity(tx, &org.id, &run.sponsor_workspace_id, &month_and_day(now).0, &run.id)?;
+    if cap.can_hold(run.ceiling_micros) || !run.note_capacity_blocked(&user.id, now) {
+        return Ok(());
+    }
+    save(tx, &org.id, &run, created, now)?;
+    let available = cap.available();
+    audit(tx, Some(&org.id), Some(user), "joint_run.capacity_blocked", "joint_run", id, json!({
+        "runId": id, "ceilingMicros": run.ceiling_micros, "availableMicros": available,
+        "shortfallMicros": available.map(|a| run.ceiling_micros - a), "capacityScope": cap.scope,
+    }))
+}
+
 pub fn decline(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, body: Value) -> MiniResult<Value> {
     let input: DecideIn = jr::parse(body)?;
     if input.decision != "decline" {

@@ -1711,7 +1711,21 @@ async fn propose_joint_run(State(s): State<PortalState>, Auth(c): Auth, Path(org
 }
 
 async fn approve_joint_run(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> ApiResult {
-    write!(s, c, |tx, u| service::joint_run::approve(tx, u, &org, &id))
+    let user = c.user.clone();
+    let first = {
+        let (user, org, id) = (user.clone(), org.clone(), id.clone());
+        s.store.write(move |tx| service::joint_run::approve(tx, &user, &org, &id)).await
+    };
+    match first {
+        Ok(v) => Ok(Json(serde_json::to_value(v).map_err(|e| MiniError::internal(e.to_string()))?)),
+        Err(e) => {
+            // The refusal rolled the transaction back; keep a record of it in its own.
+            if e.detail.as_ref().and_then(|d| d.get("reason")).and_then(Value::as_str) == Some("sponsor_capacity") {
+                let _ = s.store.write(move |tx| service::joint_run::note_capacity_block(tx, &user, &org, &id)).await;
+            }
+            Err(e.into())
+        }
+    }
 }
 
 async fn decline_joint_run(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>, JsonIn(b): JsonIn<Value>) -> ApiResult {

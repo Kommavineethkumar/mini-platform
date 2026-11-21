@@ -477,14 +477,14 @@ impl JointRun {
     }
 
     /// Notes that an approval was refused for capacity, once (a sponsor pressing again does not flood the log).
-    pub fn note_capacity_blocked(&mut self, by: &str, now: i64) {
-        if self
-            .events
-            .last()
-            .is_none_or(|e| e.kind != "capacity_blocked")
-        {
-            self.log("capacity_blocked", by, now, None);
+    /// Returns whether it added an entry.
+    pub fn note_capacity_blocked(&mut self, by: &str, now: i64) -> bool {
+        if self.state != State::Proposed || self.events.last().is_some_and(|e| e.kind == "capacity_blocked") {
+            return false;
         }
+        let before = self.events.len();
+        self.log("capacity_blocked", by, now, None);
+        self.events.len() > before
     }
 
     pub fn decline(&mut self, by: &str, note: Option<String>, now: i64) -> MiniResult<bool> {
