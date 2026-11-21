@@ -6,6 +6,7 @@ pub mod access_reviews;
 pub mod admin;
 pub mod bots;
 pub mod collab;
+pub mod decisions;
 pub mod gateway;
 pub mod messages;
 pub mod network;
