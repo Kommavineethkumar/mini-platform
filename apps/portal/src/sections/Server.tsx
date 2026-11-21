@@ -1,6 +1,6 @@
-import { Card, Pill, Stat, Table } from "@mini/kit";
+import { Button, Card, Pill, Stat, Table } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Note, Page, useResource, PageHead } from "../kitx";
+import { Async, EmptyState, Note, Page, downloadText, run, useResource, PageHead } from "../kitx";
 import { useSession } from "../session";
 import { fmtDate, fmtTime } from "../util";
 
@@ -38,7 +38,17 @@ export function Server() {
   return (
     <Page>
       <PageHead title="Server" sub={`${s.portalHost || "This portal"} · every organisation it holds stays isolated`} />
-      <div style={{ fontWeight: 650, fontSize: 13.5 }}>Service health</div>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+        <div style={{ fontWeight: 650, fontSize: 13.5 }}>Service health</div>
+        <Button
+          onClick={() => run({ done: "Saved the diagnostic report. It holds no transcripts, secrets or member data." }, async () => {
+            const r = await api.adminHealthExport();
+            downloadText(`portal-health-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(r, null, 2), "application/json");
+          })}
+        >
+          Save diagnostic report
+        </Button>
+      </div>
       <Health />
       <Async res={stats} rows={2}>
         {(d) => {
