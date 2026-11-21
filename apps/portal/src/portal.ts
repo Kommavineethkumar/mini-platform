@@ -4,6 +4,7 @@ import { parseAddress, type OrgNotification } from "@mini/types";
 import { mini, toPortalError, type PortalError } from "./host";
 import type { AccessReview, AccessReviewItem, AgentRequest, AppConfig, BotInput, EffectivePolicy, GatewayView, Milestone, OrgAccess, OrgTask, Person, ProjectPatch, ProjectSummary, ProjectUpdate, ReviewDecision, Skill, SkillScope, SkillVersion, Snapshot, SnapshotMeta, SsoConfig, TeamBot, AppWithSettings, AuditRow, BoardTemplate, ConfigLevel, CatalogItem, Device, EffectiveItem, Invite, InviteCreated, Listing, Me, Member, Org, Overview, PackageInfo, PackageVersion, PolicyRowDto, Project, ScopeMember, Template, TemplateItem, Webhook, WebhookCreated, Workspace } from "./types";
 import { normMyFederation, normOrgFederation } from "./federation";
+import type { ExportPreview, IdentityMap, ImportReceipt, MoveBundle } from "./projectmove";
 import { activityDays, bare } from "./util";
 
 let account = "";
@@ -132,6 +133,12 @@ export const deleteWorkspace = (ws: string) => req("DELETE", `/workspaces/${enc(
 export const projects = async (ws: string) => asList<Project>(await req("GET", `/workspaces/${enc(ws)}/projects`), "projects");
 export const createProject = (ws: string, body: { name: string; slug: string }) => req<any>("POST", `/workspaces/${enc(ws)}/projects`, body).then((r): Project => r?.project ?? r);
 export const patchProject = (p: string, body: ProjectPatch) => req<any>("PATCH", `/projects/${enc(p)}`, body).then((r): Project => r?.project ?? r);
+
+// ---------------------------------------------------------------- moving a project to another portal (Prompt 37)
+
+export const previewProjectExport = (p: string) => req<ExportPreview>("GET", `/projects/${enc(p)}/export`);
+export const exportProject = (p: string, artifactIds: string[]) => req<MoveBundle>("POST", `/projects/${enc(p)}/export`, { artifactIds });
+export const importProject = (ws: string, body: { bundle: MoveBundle; identityMap: IdentityMap; name?: string }) => req<ImportReceipt>("POST", `/workspaces/${enc(ws)}/project-imports`, body);
 
 // ---------------------------------------------------------------- project management (migration 9)
 
