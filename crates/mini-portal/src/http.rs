@@ -148,7 +148,7 @@ pub struct Auth(pub Caller);
 pub struct AuthAllowPending(pub Caller);
 
 /// The raw token of an `Authorization: Bearer …` header.
-fn bearer_token(headers: &HeaderMap) -> Option<String> {
+pub(crate) fn bearer_token(headers: &HeaderMap) -> Option<String> {
     headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
@@ -446,6 +446,13 @@ pub fn router(state: PortalState) -> Router {
         .route("/orgs/{org}/kits", get(list_kits).post(publish_kit))
         .route("/orgs/{org}/kits/{name}", get(get_kit).delete(retract_kit))
         .route("/orgs/{org}/kits/{name}/versions", get(kit_versions))
+        .route("/orgs/{org}/joint-runs", get(list_joint_runs).post(propose_joint_run))
+        .route("/orgs/{org}/joint-runs/{id}", get(get_joint_run))
+        .route("/orgs/{org}/joint-runs/{id}/approve", post(approve_joint_run))
+        .route("/orgs/{org}/joint-runs/{id}/decline", post(decline_joint_run))
+        .route("/orgs/{org}/joint-runs/{id}/cancel", post(cancel_joint_run))
+        .route("/orgs/{org}/joint-runs/{id}/attempts", post(attempt_joint_run))
+        .route("/orgs/{org}/joint-runs/{id}/reconcile", post(reconcile_joint_run))
         .route("/orgs/{org}/skills", get(list_skills).post(publish_skill))
         .route("/workspaces/{ws}/skills", get(list_workspace_skills).post(publish_workspace_skill))
         .route("/workspaces/{ws}/skills/{name}", get(get_workspace_skill).delete(retract_workspace_skill))
@@ -542,6 +549,10 @@ pub fn router(state: PortalState) -> Router {
         .route("/tasks/{id}/move", post(move_task))
         .route("/tasks/{id}/work", get(get_task_work).post(post_task_work))
         .route("/tasks/{id}/work/renew", post(renew_task_work))
+        .route("/orgs/{org}/control-room", get(control_room))
+        .route("/tasks/{id}/control", get(get_task_control))
+        .route("/tasks/{id}/control/pause", post(pause_task_dispatch))
+        .route("/tasks/{id}/control/resume", post(resume_task_dispatch))
         .route("/tasks/{id}/request-approval", post(request_task_approval))
         .route("/tasks/{id}/approve", post(decide_task_approval))
         .route("/tasks/{id}/reject", post(reject_task_approval))
@@ -593,7 +604,10 @@ pub fn router(state: PortalState) -> Router {
             post(admin_unblock_version),
         )
         .merge(crate::relay::api_routes())
+        .merge(crate::release_decision_http::api_routes())
         .merge(crate::federation::routes::api())
+        .merge(crate::compute_pool::routes::api())
+        .merge(p59_blocked_escalation::routes())
         .fallback(not_found);
 
     Router::new()
@@ -1704,6 +1718,52 @@ async fn project_skill_versions(State(s): State<PortalState>, Auth(c): Auth, Pat
     read!(s, c, |tx, u| service::skills::scoped_versions(tx,u,"project",&p,&name))
 }
 
+async fn list_joint_runs(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| service::joint_run::list(tx, u, &org))
+}
+
+async fn get_joint_run(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> ApiResult {
+    read!(s, c, |tx, u| service::joint_run::get(tx, u, &org, &id))
+}
+
+async fn propose_joint_run(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    write!(s, c, |tx, u| service::joint_run::propose(tx, u, &org, b))
+}
+
+async fn approve_joint_run(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> ApiResult {
+    let user = c.user.clone();
+    let first = {
+        let (user, org, id) = (user.clone(), org.clone(), id.clone());
+        s.store.write(move |tx| service::joint_run::approve(tx, &user, &org, &id)).await
+    };
+    match first {
+        Ok(v) => Ok(Json(serde_json::to_value(v).map_err(|e| MiniError::internal(e.to_string()))?)),
+        Err(e) => {
+            // The refusal rolled the transaction back; keep a record of it in its own.
+            if e.detail.as_ref().and_then(|d| d.get("reason")).and_then(Value::as_str) == Some("sponsor_capacity") {
+                let _ = s.store.write(move |tx| service::joint_run::note_capacity_block(tx, &user, &org, &id)).await;
+            }
+            Err(e.into())
+        }
+    }
+}
+
+async fn decline_joint_run(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    write!(s, c, |tx, u| service::joint_run::decline(tx, u, &org, &id, b))
+}
+
+async fn cancel_joint_run(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> ApiResult {
+    write!(s, c, |tx, u| service::joint_run::cancel(tx, u, &org, &id))
+}
+
+async fn attempt_joint_run(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    write!(s, c, |tx, u| service::joint_run::record_attempt(tx, u, &org, &id, b))
+}
+
+async fn reconcile_joint_run(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> ApiResult {
+    write!(s, c, |tx, u| service::joint_run::reconcile(tx, u, &org, &id))
+}
+
 async fn list_kits(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
     read!(s, c, |tx, u| service::kits::list(tx, u, &org))
 }
@@ -1843,6 +1903,22 @@ async fn unregister_bot_member(State(s): State<PortalState>, Auth(c): Auth, Path
 
 async fn org_work(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, Q(q): Q<tasks::work::WorkQuery>) -> ApiResult {
     read!(s, c, |tx, u| tasks::work::list(tx, u, &org, &q))
+}
+
+async fn control_room(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| tasks::run_control::room(tx, u, &org))
+}
+
+async fn get_task_control(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| tasks::run_control::get(tx, u, &id))
+}
+
+async fn pause_task_dispatch(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, JsonIn(b): JsonIn<tasks::run_control::PauseIn>) -> ApiResult {
+    write!(s, c, |tx, u| tasks::run_control::pause(tx, u, &id, b))
+}
+
+async fn resume_task_dispatch(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, JsonIn(b): JsonIn<tasks::run_control::ResumeIn>) -> ApiResult {
+    write!(s, c, |tx, u| tasks::run_control::resume(tx, u, &id, b))
 }
 
 async fn renew_task_work(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, JsonIn(b): JsonIn<tasks::work::RenewIn>) -> ApiResult {
@@ -2726,3 +2802,5 @@ async fn open_snapshot(
             .await?,
     ))
 }
+
+mod p59_blocked_escalation;
