@@ -86,6 +86,8 @@ Single objects are wrapped under their name and lists under the plural name; the
 | `GET/POST /orgs/{o}/board-templates` · `DELETE …/{id}` · `POST …/{id}/apply` | `{templates}` · `{template}` · `{ok}` · apply result (§ Board templates) |
 | `GET /orgs/{o}/events?since=&limit=` | `{events:[{seq, ts, action, actorId, workspaceId?, projectId?, targetType?, targetId?, detail}], nextSeq, resync}` or a `text/event-stream` (§ Org events) |
 | `GET/POST /orgs/{o}/snapshots` · `GET /snapshots/{id}` · `DELETE /snapshots/{id}` | `{snapshots}` · `{snapshot}` · `{snapshot}` · `{ok: true}` (§ Shared snapshots) |
+| `GET/POST /workspaces/{ws}/work-orders` · `GET /work-orders/{id}` · `POST /work-orders/{id}/{step}` | `{sent, received, teams}` · `{order, duplicate}` · `{order}` · `{order, repeated}` (§ Cross-team work orders) |
+| `GET/POST /orgs/{o}/release-records` · `GET /orgs/{o}/release-records/{id}[?version=]` · `POST …/{id}/items` · `…/sync` · `…/signoff` · `…/decision` | `{records}` · record view · new version · new version · sign-off · decision (§ Release decision records) |
 | `GET /admin/orgs` · `GET /admin/stats` | `{orgs}` · counts object |
 
 The invite `token` and `url` are returned **once**, by `POST /orgs/{o}/invites`; later reads (`GET …/invites`) never include them.
@@ -401,6 +403,17 @@ For each new event, the host:
 
 `portal.event`, `portal.invalidate`, `portal.resync` and `portal.rate_limited` go to the shell over the host's event stream, and to the installed first-party apps that follow the org (Team Board `dev.mini.teamboard`, Portal `dev.mini.portal`, Dashboard `dev.mini.dashboard`) as a copy tagged with that app's id, because an app token only receives events tagged with its own id. The shell, which sees every event, should use the copy that has no `app_id`. They are **not** on the third-party event allowlist (`mini_contract::events_allowlist`), because they say who did what in a team.
 
+## Release decision records
+
+Two teams (workspaces) of one organisation bring accepted deliverables, check results, explicit risks and evidence links into one read-only record. Recording a decision ships and deploys nothing.
+
+* `POST /orgs/{o}/release-records` `{title, workspaceIds: [a, b]}` opens a record; `POST …/{id}/items` `{baseVersion, items}` replaces the caller's team's items as a new version (stale `baseVersion` → `409 stale_version`; a team cannot touch the other team's items).
+* Only an accepted deliverable can enter a record; evidence links must point at a live snapshot of the organisation.
+* `GET …/{id}[?version=]` returns `{readOnly, record, selected, needsSync, versions, actions, viewer}`. Each item carries `currentStatus` and `changedSinceVersion`, so a revoked or expired evidence link stays visible. `POST …/{id}/sync` records such changes as a new version.
+* `POST …/{id}/signoff` `{version, contentHash, note}` and `POST …/{id}/decision` `{version, contentHash, choice: proceed|hold, reason}` are for a team's lead only and must quote the version and hash they saw (`409 version_mismatch` otherwise). A decision needs a sign-off first. A new version needs fresh sign-off; earlier versions and their actions are never rewritten.
+* When both leads have decided on the same version the record freezes (`outcome`: `proceed`, `hold` or `split`) and later writes fail with `409 record_frozen`.
+* People outside both teams who are not org admins get `404`; a plain member of a team can read but not act. Leads of unrelated teams cannot read the record.
+
 ## Shared snapshots
 
 A snapshot is a read-only picture of something a member chose to share with the org (a board view, an agent run's result, a dashboard) so a teammate can open exactly what they saw, without access to the source.
@@ -413,6 +426,7 @@ A snapshot is a read-only picture of something a member chose to share with the 
 * `GET /snapshots/{id}` → `{snapshot}` with `body`. `404` when it does not exist **or** the caller may not open it (the portal never says which). An expired snapshot is `404`.
 * `DELETE /snapshots/{id}` → `{ok: true}`. The author, a workspace/project admin of where it is shared, or an org owner/admin. Everyone else who can see it gets `403`.
 * Audit and feed: `snapshot.create` and `snapshot.delete` (target kind `snapshot`; `detail`: `{kind, title, size}`, never the body).
+* `POST /orgs/{org}/snapshots/{id}/pin {pinned: bool}` → `{snapshot, changed}`. Pins a live **project** snapshot to that project's home (Prompt 21) or takes the pin off. Allowed for the person who shared it or a project manager (`ManageProject`); other people who can see it get `403`, everyone else `404`. A snapshot not shared to a project is `400`. At most **5** pins per project: a sixth is `409 conflict` until one is removed. Revoked or expired snapshots stop counting and cannot be pinned again. Snapshot metadata carries `pinnedAt` (`null` when not pinned; absent on portals older than Prompt 21, which a client reads as "this portal has no pins"). Audited as `snapshot.pin` / `snapshot.unpin`; the feed sends `snapshot.pinned {pinned, title, kind}` to the project only, and hosts refresh the `snapshots` scope.
 
 ### Search this project (Prompt 24)
 
@@ -426,6 +440,35 @@ A snapshot is a read-only picture of something a member chose to share with the 
 * Opening a result goes through the normal checks (`GET /snapshots/{id}`, `GET /tasks/{id}`). A result that was revoked, expired or deleted, or that is no longer visible, is `404` there.
 
 Published `data` policies may set `defaultSnapshotRetentionDays` and `maxSnapshotRetentionDays` to positive integers. When expiry is omitted, the default is applied (or the existing 30-day default if unset), capped at the configured maximum. Explicit `expiresAt` or `expiresInSec` beyond the maximum returns `400 invalid_input`.
+
+## Cross-team work orders
+
+One team (a workspace) asks another team in the same org for a piece of work. Neither side joins the other's workspace: the order is the only thing both teams read, and it carries only what each side put on it. Nothing of either workspace's board, chats or artifacts travels with it.
+
+A **lead** of a team is a workspace admin, or the workspace's named lead (`leadUserId`) while they can still work on its tasks. Membership is checked on every call, so someone who leaves a team loses its orders at once, and the team keeps them.
+
+* `GET /workspaces/{ws}/work-orders` → `{sent, received, teams}`. Anyone who can see the workspace. `teams` is the other workspaces of the org as `{id, name}` only, and only for callers who may send; otherwise `[]`.
+* `POST /workspaces/{ws}/work-orders {to, objective, acceptance, links?: [{label?, url}], key?}` → `{order, duplicate}`. Anyone who can work on the workspace's tasks (not guests).
+  * `to`: another workspace of the same org. `objective`, `acceptance`: required, at most 2000 characters. `links`: at most 10, `http(s)` only, URL at most 2000 characters, label at most 120.
+  * **Secrets are refused.** A credential in the objective, the acceptance condition or a link is `400 invalid_input`; nothing is stored.
+  * **Duplicates.** Repeating a `key` (at most 120 characters) returns the first order with `duplicate: true`; the same key with different content is `409 conflict`. With no key, the same requester repeating the same still-open request also gets the first order back.
+* `GET /work-orders/{id}` → `{order}`. `404` for anyone on neither team (the portal never says whether it exists).
+* `POST /work-orders/{id}/{step} {note?, owner?, bot?, summary?, links?}` → `{order, repeated}`. Repeating a step that already took effect returns the order with `repeated: true`; a step someone else got to first is `409 conflict`.
+
+| Step | Who | From | To | Needs |
+|---|---|---|---|---|
+| `clarify` | a lead of the receiving team | `submitted` | `clarifying` | `note` (the question) |
+| `answer` | anyone who can work on the requesting team's tasks | `clarifying` | `submitted` | `note` |
+| `accept` | a lead of the receiving team | `submitted`, `clarifying` | `accepted` | `owner?` (the accountable person; defaults to the accepting lead; must be able to work on the receiving team's tasks), `bot?` (an Agent registered for the receiving team or the whole org) |
+| `decline` | a lead of the receiving team | `submitted`, `clarifying` | `declined` | `note` (the reason) |
+| `withdraw` | the requester, or a lead of the requesting team | `submitted`, `clarifying` | `withdrawn` | `note?` |
+| `deliver` | the accountable person, or a lead of the receiving team | `accepted` | `delivered` | `summary`, `links?` |
+
+`order`: `id, status, side` (`requesting` \| `receiving` \| `both`), `from`, `to`, `requestedBy`, `objective`, `acceptance`, `links`, `decidedBy?`, `decidedAt?`, `owner?`, `agent?`, `result?: {summary, links, deliveredBy, deliveredAt}`, `history: [{at, by, action, note?}]`, `can: {withdraw, answer, decide, deliver}`, `createdAt`, `updatedAt`. The requesting team sees an Agent that is private to the receiving workspace only as `{private: true}`. `can` is what the caller may do next, so a client does not have to re-derive the rules.
+
+Two leads deciding at once leave one decision: the first wins and the other gets `409`. Once accepted, the work is in the receiving team's hands and can no longer be withdrawn.
+
+Audit: `work_order.submit|clarify|answer|accept|decline|withdraw|deliver` (target kind `work_order`; `detail`: `{from, to, status}`, never the text). These are not on the live event feed yet, so a client refreshes the list to see a change made by the other team.
 
 ## Enterprise governance (Wave 10)
 
@@ -617,3 +660,95 @@ A kit is a versioned starting point for a workspace: required and optional apps,
 | `DELETE /orgs/{org}/kits/{name}` | retract (recipients no longer see it) |
 
 The body is shape-checked (32 KiB max): a closed set of fields (`format`, `host.minVersion`, `apps`, `layout`, `links`, `instructions`); keys that name a session, path, command or credential are refused, as are `file:`/`javascript:` links, local paths and secret-looking text. The shell previews what applying would do (missing required app or too-old host blocks; a missing optional app is left out), applies to a **new** workspace only, and records the adopted version on this device. A newer version shows a diff and changes nothing until accepted. Kits never install apps, run commands or carry billing.
+
+## Shared compute pools (Prompt 53)
+
+One org (the owner) runs a pool of isolated runners and gives other orgs (teams) a **grant**: how many jobs the team may have running at once (`maxConcurrent`, 1 to 32) and how many may wait (`maxQueued`). The grants' `maxQueued` values add up to at most the pool's `maxQueue` (default 20, at most 1000), so one team's burst fills only its own share. A pool takes structured data jobs and the mock provider only (`data.summarize`, `mock.complete`); remote shells, private repositories, private memories, credentials and personal hosts are refused (`refuses` lists them) and an input has no field to name any of them. A job nobody eligible can run waits (`waiting: "no_eligible_runner"`); it is never run on another host.
+
+Fields are camelCase. Pool owner calls need `ManageOrg` on the owning org; team calls need `UseGateway` (not guests) on the team org; a team with no grant gets `404`, as does a team that asks for another team's job.
+
+| Route | What |
+| --- | --- |
+| `GET /orgs/{org}/compute/pools` | `{owned, granted}`. `owned` (admins only): pool with `teams` (`id, name, maxConcurrent, maxQueued, termsRef, counts`), `runners`, `queued`. `granted`: pool with `owner`, `queueDepth`, the team's own `share` (`maxConcurrent, maxQueued, counts`) and `runners` (`name, status, kinds, online`). Counts are `{queued, running, done, failed}`. Never another team's jobs, inputs or results |
+| `POST /orgs/{org}/compute/pools` | `{name, maxQueue?, leaseMs?}` creates a pool (`leaseMs` 500 to 3600000, default 60000) |
+| `PUT /compute/pools/{pool}/grants` | `{team, maxConcurrent, maxQueued, termsRef?}` (`team` is an org id or slug); `409` if the shares would exceed `maxQueue` |
+| `DELETE /compute/pools/{pool}/grants/{team}` | cancels that team's queued jobs (`error: "grant_removed"`); a running job finishes |
+| `POST /compute/pools/{pool}/status` | `{status: "open" \| "draining"}`; a draining pool admits nothing new and still serves what is queued |
+| `POST /compute/pools/{pool}/runners` | `{name, kinds?}` returns `{runner}` with a one-time `token` (`mrt_...`) |
+| `POST /compute/pools/{pool}/runners/{id}/drain` | the runner takes nothing new and becomes `drained` once it holds no job |
+| `POST /orgs/{org}/compute/pools/{pool}/jobs` | `{kind, input}` returns `{job}`. `data.summarize` input is `{values: [numbers, 1 to 10000], op: "count"\|"sum"\|"min"\|"max"\|"mean"}`; `mock.complete` input is `{prompt (1 to 4000 characters), maxTokens? (1 to 256)}`. Unknown fields are refused. A full share is `429 rate_limited` with `detail.retryAfterMs`; a draining pool is `409` |
+| `GET /orgs/{org}/compute/jobs` | the team's own jobs (latest 200) |
+| `GET /orgs/{org}/compute/jobs/{id}` | `{job}`: `id, poolId, kind, state (queued, leased, done, failed, cancelled), attempts, maxAttempts, ahead, waiting, result, error, inputHash, cleanedUp, createdAt, startedAt, finishedAt` |
+| `POST /orgs/{org}/compute/jobs/{id}/cancel` | the submitter or a team admin; a running job's lease is dropped |
+
+### Runner calls
+
+These use `Authorization: Bearer <runner token>` and nothing else; the token opens only these routes, for its own pool. A person's token does not work here and a runner token does not work anywhere else (`401`).
+
+| Route | What |
+| --- | --- |
+| `GET /compute/runner` | the runner's state, `accepts`, `refuses`, `needsCleanup`, `holding` |
+| `PUT /compute/runner/kinds` | `{kinds}` (at least one of the pool's kinds) |
+| `POST /compute/runner/claim` | leases the next job fairly: among teams under their `maxConcurrent` with a queued job this runner accepts, the one served least recently, then the oldest job. Returns `{job: {id, kind, input, attempt, leaseToken, leaseExpiresAt, scratch}}` (no team, no other input) or `{job: null, reason}` (`no_work`, `cleanup_pending`, `draining`, `drained`) |
+| `POST /compute/runner/jobs/{id}/heartbeat` | `{leaseToken}` extends the lease; a lapsed or cancelled lease is `409` |
+| `POST /compute/runner/jobs/{id}/finish` | `{leaseToken, result?, error?}` (result at most 64 KB) |
+| `POST /compute/runner/jobs/{id}/clean` | attests the job's scratch space is wiped; until then the runner claims nothing |
+| `POST /compute/runner/drain` | the runner drains itself |
+
+A lease that is not renewed lapses: the job goes back to its team's queue, or fails with `lease_expired` after `maxAttempts` (2), and the runner that held it is marked unclean and its old lease token opens nothing.
+
+## Joint runs (Prompt 58)
+
+One job shared by two teams: the requesting workspace proposes a cost ceiling and **one named sponsoring workspace**; the sponsor sees the estimate and its basis, then approves (the ceiling is reserved) or declines. The producing workspace reports mock usage per attempt; the run reconciles once. If the sponsor declines or has no capacity nothing falls back to the producing team's or a personal budget: the run stays proposed or declined and no usage can be booked. Rules live in `crates/mini-portal/src/joint_run.rs` (pure); the service in `service/joint_run.rs`.
+
+A person acts for a workspace when they can manage it (workspace admin or org admin). A person's roles on a run are requester, sponsor and/or producer; the response is the union of what those roles may see.
+
+| Route | Who | What |
+| --- | --- | --- |
+| `GET /orgs/{org}/joint-runs` | any party | runs the caller is a party to |
+| `GET /orgs/{org}/joint-runs/{id}` | any party | one run (`404` for anyone else); the sponsor also gets `capacity` while it is proposed |
+| `POST /orgs/{org}/joint-runs` | requester | `{requestId?, workOrder: {id, requestingWorkspaceId, producingWorkspaceId}, sponsorWorkspaceId, ceilingMicros, estimate?: {model, inputTokens, outputTokens}}`; the same `requestId` and content is a no-op, different content is `409`; one open run per work order |
+| `POST …/{id}/approve` | sponsor | reserves the ceiling; `403 denied_by_rule` when the sponsor's capacity cannot hold it (nothing reserved); a repeat is a no-op |
+| `POST …/{id}/decline` | sponsor | `{decision: "decline", note?}`; final |
+| `POST …/{id}/cancel` | requester or sponsor | releases the hold down to what settled |
+| `POST …/{id}/attempts` | producer | `{attemptId, retryOf?, outcome: completed\|failed\|cancelled, model, usage?: {inputTokens, outputTokens}, reference?}`; an attempt id reported again changes nothing |
+| `POST …/{id}/reconcile` | requester or sponsor | settles once: charged + released = reserved; a repeat is a no-op |
+
+* **Capacity** is the sponsor workspace's gateway budget (`workspaceBudgetsMicros`), else the org's `monthlyBudgetMicros`, minus the month's metered spend and other runs' unreconciled holds. `service::joint_run::sponsor_capacity` is the one place a different limit plugs in.
+* **Gaps.** Missing usage or a model without a price books a gap (`usage_unavailable`, `pricing_unavailable`), never an invented charge; a run with gaps cannot be reconciled until they are filled. Cost is gateway list price in micro-USD.
+* **Roles.** The sponsor and requester see money (ceiling, estimate with basis, statement, per-attempt cost, events). The producer sees the work, whether it is funded and whether usage was reported, and no amounts.
+* **Receipts carry amounts and references only.** Unknown fields (a prompt, a document) are refused by name and never echoed. Every change is in the audit log (`joint_run.*`).
+* Table `joint_runs` (migration `p58_joint_runs`); the run is stored as JSON.
+
+The web UI is the *Joint runs* section of `apps/portal`.
+
+## Blocked-job escalation (Prompt 59)
+
+An agreed human path, not a feed and not an approval bypass. A work order names a **primary owner** and an eligible **fallback**. When a pending decision on it passes its deadline, the job is `blocked`, one escalation is routed to the person allowed to act, and the acknowledgement is visible to both teams. Elapsed time is never approval. All bodies are camelCase.
+
+| Route | What |
+| --- | --- |
+| `GET /orgs/{org}/work-orders/{wo}/escalation-owners` | `{owners:{primary, fallback, primaryAway}}` (people are `{id,name}`) |
+| `PUT /orgs/{org}/work-orders/{wo}/escalation-owners` `{requesterWorkspaceId, deciderWorkspaceId, primaryUserId?, fallbackUserId?}` | name the two teams and the owners; the fallback must be a different person. Needs `ManageWorkspace` on the deciding team. Audited |
+| `PUT /orgs/{org}/work-orders/{wo}/escalation-owners/away` `{away}` | mark the primary away or back; audited |
+| `POST /orgs/{org}/work-orders/{wo}/decisions` `{decisionRef, kind: approval\|acceptance, deadlineAt}` | register a pending decision. Registering the same `decisionRef` again changes nothing |
+| `GET /orgs/{org}/blocked-decisions?workOrderId=&routedToMe=` | `{decisions:[decision]}` for the caller's teams |
+| `POST /orgs/{org}/escalations/wake` | run the escalation rules now (the portal's periodic sweep does the same); `{created, rerouted}`. Safe to repeat |
+| `POST /blocked-decisions/{id}/acknowledge` | the routed person confirms they have it; the first acknowledgement stands. Not a decision |
+| `POST /blocked-decisions/{id}/resolve` `{outcome: approved\|rejected}` | decide. Only someone who independently qualifies for that decision kind on the deciding team |
+
+A decision is `{id, workOrderId, decisionRef, kind, status: pending|resolved, deadlineAt, blocked, blockedReason: {code:"decision_overdue", overdueMs, waitingOn:{id,name}, requestedBy:{id,name}}|null, requesterTeam, deciderTeam, owners, escalation: {at, state: unrouted|routed|acknowledged, routedTo, role: primary|fallback, reason, routeCount, acknowledgedBy, acknowledgedAt}|null, resolution: {by, at, outcome}|null, callerCanDecide}`. `reason` is `primary_available`, `primary_away`, `primary_lost_access`, `primary_not_named` or `no_eligible_owner`; with the last, nothing is routed and the decision stays pending.
+
+* Routing: the primary owner if present and qualified; otherwise the fallback if they qualify; otherwise nobody. A route changes only when the holder stops qualifying, and every change is audited (`escalation.created`, `escalation.rerouted`, `escalation.acknowledged`, `decision.resolved`).
+* Errors: `403 forbidden` with `detail.code: "escalation_not_eligible"` (named but not qualified) or `"escalation_not_routed_to_you"`; `409 conflict` with `detail.code: "escalation_already_resolved"` and `detail.resolvedBy` / `detail.outcome` for a late response, which changes nothing.
+
+## Control room for shared Agent runs (Prompt 56)
+
+A supervisor pauses *new dispatch* for one work order (a root task and its subtasks), reviews what is still in flight, then resumes under current permissions. It is a per-work-order control, not a service-health view.
+
+- `GET /orgs/{org}/control-room` → `{orders: [...], at}`. Each order: `id`, `title` (null when the root is not readable), `team`, `rootVisible`, `paused`, `revision`, `control` (`paused`, `revision`, `reason`, `pausedBy`, `pausedAt`, `resumedBy`, `resumedAt`), `canIntervene`, `cannotInterveneBecause`, `runs`, `hiddenRuns` (a count only), `counts`, `limits`. Each run: `taskId`, `title`, `team`, `assignee`, `parentId`, `state`, `step`, `outcome` (`finished`, `failed`, `in_flight`, `unknown`, `waiting`, `not_started`), `note`, `pendingDecision`, `lastProgressAt`, `heldByDevice`. Runs in teams the caller cannot read are never listed or described, only counted.
+- `GET /tasks/{id}/control` → `{order}`: the work order the task belongs to.
+- `POST /tasks/{id}/control/pause {revision, reason}`: managers of the work order's team (or org admins). `409 control_changed` when `revision` is stale; a team that cannot see the order gets `404`, a reader without the right gets `403`.
+- `POST /tasks/{id}/control/resume {revision, reviewed}`: `reviewed` must be true (`400` otherwise); the caller's permissions are checked at resume, not at pause.
+
+While paused, a claim (including taking a stale claim back) and a lead bot's subtask split return `409 dispatch_paused`. A host that already holds a run may still report on it. Pausing never undoes, stops or rolls back anything already claimed, running or finished; a run whose host stopped confirming is `unknown`, not failed. Pause and resume are audited as `task.dispatch_paused` and `task.dispatch_resumed`.

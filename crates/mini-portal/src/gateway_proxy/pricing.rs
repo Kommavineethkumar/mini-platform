@@ -56,6 +56,13 @@ pub fn rate_for(model: &str) -> Rate {
     rate_for_lower(&m)
 }
 
+/// The table's rate for a model, or `None` when no family matches. [`rate_for`] never says "unknown" (it falls back); a joint-run
+/// estimate (`crate::joint_run`) must show a pricing gap instead of a guessed charge.
+pub fn known_rate(model: &str) -> Option<Rate> {
+    let m = model.to_ascii_lowercase();
+    TABLE.iter().find(|(needle, _)| matches_family(&m, needle)).map(|(_, r)| *r)
+}
+
 fn rate_for_lower(m: &str) -> Rate {
     TABLE.iter().find(|(needle, _)| matches_family(m, needle)).map(|(_, r)| *r).unwrap_or(FALLBACK)
 }

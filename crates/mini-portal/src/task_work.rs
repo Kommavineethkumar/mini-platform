@@ -137,6 +137,10 @@ pub fn subtask_parent(tx: &mut dyn Tx, user: &User, org_id: &str, id: &str, lead
     if depth(tx, parent.clone())? + 1 > MAX_SUBTASK_DEPTH {
         return Err(MiniError::invalid(format!("Work can be split at most {MAX_SUBTASK_DEPTH} levels deep.")).with_detail(json!({"code": "subtask_depth"})));
     }
+    // a lead bot splits no more work off a paused work order (Prompt 56); a person's subtask is queued and held
+    if lead.is_some() {
+        super::run_control::dispatch_gate(tx, &parent)?;
+    }
     Ok(parent)
 }
 
@@ -477,6 +481,10 @@ pub fn transition(tx: &mut dyn Tx, user: &User, id: &str, input: WorkIn) -> Mini
     let reclaim = matches!(input.from, Claimed | Running) && input.to == Claimed;
     if !reclaim && !allowed(input.from, input.to) {
         return Err(MiniError::invalid(format!("Work cannot go from {} to {}.", input.from, input.to)));
+    }
+    // a claim, or taking back a stale one, is new dispatch: a paused work order has none (Prompt 56)
+    if input.to == Claimed {
+        super::run_control::dispatch_gate(tx, &t)?;
     }
     let wait = (input.to == WaitingOwner).then(|| input.wait.unwrap_or(WorkWait::Start));
     let named = held_of(&input)?;
