@@ -28,6 +28,8 @@ export interface ProjectHome {
 }
 
 export interface HomeInput {
+  /** The project this home is for. Rows of any other project are dropped here, not trusted to the caller or the server. */
+  projectId: string;
   tasks: readonly OrgTask[];
   /** The project's live shared snapshots; `null` when this portal has no snapshots route at all. */
   snapshots: readonly SnapshotMeta[] | null;
@@ -56,9 +58,19 @@ export function reviewNeedsMe(t: OrgTask, kind: ReviewKind, meId: string, manage
 const due = (t: OrgTask) => t.due ?? "9999-12-31";
 const byTitle = (a: OrgTask, b: OrgTask) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id);
 
+/**
+ * Only this project's records. The portal's snapshot list returns everything the caller may see
+ * (org-wide notes, other projects) whatever `?project=` says, and older portals ignore it too.
+ */
+export function ofProject<T extends { projectId?: string | null }>(rows: readonly T[], projectId: string): T[] {
+  const pid = bare(projectId);
+  return pid ? rows.filter((r) => !!r.projectId && bare(r.projectId) === pid) : [];
+}
+
 export function projectHome(input: HomeInput): ProjectHome {
   const me = bare(input.meId);
-  const open = input.tasks.filter((t) => !t.done);
+  const open = ofProject(input.tasks, input.projectId).filter((t) => !t.done);
+  const snapshots = input.snapshots === null ? null : ofProject(input.snapshots, input.projectId);
   const missing: string[] = [];
 
   const reviews: ReviewItem[] = [];
@@ -84,14 +96,14 @@ export function projectHome(input: HomeInput): ProjectHome {
   }
 
   let pinned: PinnedItem[] = [];
-  if (input.snapshots === null) {
+  if (snapshots === null) {
     missing.push("This portal cannot share snapshots, so there are no supporting items to show. Ask an admin to update it.");
   } else {
-    const pins = input.snapshots.filter((s) => s.pinnedAt != null).sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0));
-    const pinsKnown = input.snapshots.length === 0 || input.snapshots.some((s) => "pinnedAt" in s);
+    const pins = snapshots.filter((s) => s.pinnedAt != null).sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0));
+    const pinsKnown = snapshots.length === 0 || snapshots.some((s) => "pinnedAt" in s);
     if (!pinsKnown) {
       missing.push("This portal predates pinning, so the latest items shared to this project are shown instead.");
-      pinned = [...input.snapshots].sort((a, b) => b.createdAt - a.createdAt).slice(0, HOME_LIMIT).map((s) => ({ snapshot: s, pinned: false }));
+      pinned = [...snapshots].sort((a, b) => b.createdAt - a.createdAt).slice(0, HOME_LIMIT).map((s) => ({ snapshot: s, pinned: false }));
     } else {
       pinned = pins.slice(0, HOME_LIMIT).map((s) => ({ snapshot: s, pinned: true }));
     }

@@ -11,7 +11,7 @@ import { useLive, useSession } from "../session";
 import { bare } from "../util";
 import { dueText, type ProjectRow } from "../projects";
 import { snapshotIcon, snapshotLabel } from "../collab";
-import { HOME_LIMIT, canPin, pinCandidates, projectHome, type NextItem, type ReviewItem } from "../projectHome";
+import { HOME_LIMIT, canPin, ofProject, pinCandidates, projectHome, type NextItem, type ReviewItem } from "../projectHome";
 import type { OrgTask, SnapshotMeta } from "../types";
 import { openBoard } from "./Projects";
 
@@ -23,8 +23,8 @@ export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: Org
   const shared = useResource(() => api.orMissing(api.snapshots(org, { project: pid, limit: 100 })), [org, pid], !pid);
   useLive(["snapshots"], () => shared.reload());
   const home = useMemo(
-    () => projectHome({ tasks, snapshots: shared.data === undefined ? [] : shared.data, meId: s.me.user.id, today, manages: row.manages }),
-    [tasks, shared.data, s.me.user.id, today, row.manages],
+    () => projectHome({ projectId: pid, tasks, snapshots: shared.data === undefined ? [] : shared.data, meId: s.me.user.id, today, manages: row.manages }),
+    [pid, tasks, shared.data, s.me.user.id, today, row.manages],
   );
   const where = { workspaceId: row.workspaceId, projectId: row.projectId };
   const openTask = (t: OrgTask) => openBoard(s, { ...where, task: t.id });
@@ -107,7 +107,7 @@ function Pinned({ row, list, pinned, pinsKnown, onChanged }: { row: ProjectRow; 
   const [pick, setPick] = useState("");
   if (list === null) return <div class="muted" style={{ fontSize: 12.5 }}>Shared items are not available on this portal.</div>;
   const mayPin = (m: SnapshotMeta) => pinsKnown && canPin(m, s.me.user.id, row.manages);
-  const candidates = pinsKnown ? pinCandidates(list).filter(mayPin) : [];
+  const candidates = pinsKnown ? pinCandidates(ofProject(list, row.projectId ?? "")).filter(mayPin) : [];
   const setPin = (id: string, on: boolean) => wrap(() => run(
     { done: (r: { changed: boolean }) => on ? (r.changed ? "Pinned to the project home." : "Already pinned.") : (r.changed ? "Unpinned." : "Already unpinned.") },
     () => api.pinSnapshot(org, id, on),

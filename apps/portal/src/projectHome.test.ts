@@ -10,7 +10,7 @@ const task = (o: Partial<OrgTask>): OrgTask => ({
   columnName: "To do", blocked: false, approvalStatus: null, ...o,
 } as OrgTask);
 const snap = (o: Partial<SnapshotMeta>): SnapshotMeta => ({ id: `s${++n}`, kind: "report", title: `Snap ${n}`, authorId: "u_other", projectId: "p", createdAt: n, pinnedAt: null, ...o });
-const home = (tasks: OrgTask[], snapshots: SnapshotMeta[] | null = [], meId = ME, manages = false) => projectHome({ tasks, snapshots, meId, today: TODAY, manages });
+const home = (tasks: OrgTask[], snapshots: SnapshotMeta[] | null = [], meId = ME, manages = false) => projectHome({ projectId: "p", tasks, snapshots, meId, today: TODAY, manages });
 
 describe("isReviewColumn", () => {
   it("matches the same review-ish names Team Board hands work back to", () => {
@@ -89,6 +89,18 @@ describe("projectHome: pinned evidence", () => {
     const h = home([], []);
     expect(h).toMatchObject({ next: [], reviews: [], pinned: [], nextTotal: 0, reviewTotal: 0 });
   });
+
+  it("keeps only this project's records, whatever the portal returned (the snapshot list ignores ?project=)", () => {
+    const mine = task({ title: "ours" });
+    const tasks = [mine, task({ title: "other project", projectId: "q" }), task({ title: "workspace only", projectId: null })];
+    const ours = snap({ title: "ours", pinnedAt: 5 });
+    const snaps = [ours, snap({ title: "other pinned", projectId: "q", pinnedAt: 9 }), snap({ title: "org-wide", projectId: null })];
+    const h = home(tasks, snaps);
+    expect(h.next.map((n) => n.task.id)).toEqual([mine.id]);
+    expect(h.pinned.map((p) => p.snapshot.id)).toEqual([ours.id]);
+    const old = home(tasks, snaps.map(({ pinnedAt: _, ...s }) => s as SnapshotMeta));
+    expect(old.pinned.map((p) => p.snapshot.id)).toEqual([ours.id]);
+  });
 });
 
 describe("projectHome: an older portal explains what it cannot show", () => {
@@ -97,7 +109,7 @@ describe("projectHome: an older portal explains what it cannot show", () => {
   });
 
   it("from before pins: the latest shared items stand in, marked as not pinned", () => {
-    const old = [{ id: "s_a", kind: "report", title: "older", authorId: "u", createdAt: 1 }, { id: "s_b", kind: "note", title: "newer", authorId: "u", createdAt: 2 }];
+    const old = [{ id: "s_a", kind: "report", title: "older", authorId: "u", projectId: "p", createdAt: 1 }, { id: "s_b", kind: "note", title: "newer", authorId: "u", projectId: "p", createdAt: 2 }];
     const h = home([], old);
     expect(h.pinned.map((p) => [p.snapshot.title, p.pinned])).toEqual([["newer", false], ["older", false]]);
     expect(h.missing.join(" ")).toMatch(/predates pinning/);
