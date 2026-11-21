@@ -3,7 +3,7 @@
 // What crosses: only what the presenter shares on purpose. That's a web address (sign-in and token parts removed), the page title
 // and the selected text. Cookies, page contents, form values, keystrokes and private tabs never do. A teammate opens each page as
 // themselves. When their Browser cannot open it, they see that. The presenter's credentials are never tried.
-// The room contract and its transport live in ../walkthrough-room.ts.
+// The room contract and its transport live in ../walkthroughRoom.ts.
 import { isWebUrl } from "./url";
 
 export const WALKTHROUGH_LIMITS = { urlChars: 2048, titleChars: 200, highlightChars: 280, guests: 32 } as const;
