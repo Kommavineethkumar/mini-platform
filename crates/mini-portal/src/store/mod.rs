@@ -342,6 +342,8 @@ pub trait Tx {
     fn snapshots_for_org(&mut self, org_id: &str) -> MiniResult<Vec<SnapshotRow>>;
     /// Marks a snapshot revoked; returns false when it already was.
     fn revoke_snapshot(&mut self, id: &str, at: i64, by: &str) -> MiniResult<bool>;
+    /// Pins a snapshot to its project's home (`Some((at, by))`) or unpins it (`None`); returns false when there is no such row.
+    fn set_snapshot_pin(&mut self, id: &str, pin: Option<(i64, &str)>) -> MiniResult<bool>;
     /// Hard-deletes snapshots that expired before `before`; returns how many.
     fn delete_expired_snapshots(&mut self, before: i64) -> MiniResult<u64>;
 
