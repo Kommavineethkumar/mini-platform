@@ -70,7 +70,11 @@ impl HostEnv for HostEnvImpl {
             let row = match self.state.store.kv_get(crate::api::ACP_NS, &id) {
                 Ok(Some(row)) => row,
                 Ok(None) => continue,
-                Err(error) if error.detail.as_ref().is_some_and(|detail| detail["reason"] == "sealed_locked") => return Ok(Vec::new()),
+                // Locked: no agent registrations, but the env-key providers below still work.
+                Err(error) if crate::agent_autoreg::is_sealed_locked(&error) => {
+                    providers.clear();
+                    break;
+                }
                 Err(error) => return Err(error),
             };
             if row["allowTurns"] == true && row["status"]["models"].as_array().is_some_and(|m| !m.is_empty()) {
@@ -79,7 +83,12 @@ impl HostEnv for HostEnvImpl {
                 }));
             }
         }
+        providers.extend(crate::agent_autoreg::env_providers(&self.state)?);
         Ok(providers)
+    }
+
+    fn env_secret(&self, var: &str) -> MiniResult<String> {
+        crate::agent_autoreg::env_secret(var)
     }
 
     fn local_model_complete(&self, id: String, model: String, prompt: String) -> BoxFuture<'static, MiniResult<CapOutput>> {

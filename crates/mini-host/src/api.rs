@@ -141,6 +141,9 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/models/acp/{id}/login", post(login_acp_registration))
         .route("/models/acp/registry", get(list_acp_registry))
         .route("/models/acp/registry/{id}", post(register_acp_from_registry))
+        .route("/models/detected", get(list_detected))
+        .route("/models/detected/rescan", post(rescan_detected))
+        .route("/models/detected/{id}/restore", post(restore_detected))
         .route("/models/routing", get(get_routing).put(put_routing))
         .route("/vault/status", get(vault_status))
         .route("/vault/unlock", post(vault_unlock))
@@ -1968,12 +1971,13 @@ async fn delete_provider(State(s): State<S>, c: Caller, Path(id): Path<String>) 
 
 pub(crate) const ACP_NS: &str = "core:acp";
 
-fn acp_public(id: &str, row: &Value) -> Value {
+pub(crate) fn acp_public(id: &str, row: &Value) -> Value {
     let can_sign_in = serde_json::from_value::<crate::acp_registration::Registration>(row.clone())
         .is_ok_and(|registration| acp_login(&registration).is_some());
     json!({
         "id": id, "name": row["name"], "allowTurns": row["allowTurns"] == true, "canSignIn": can_sign_in,
         "status": row["status"], "history": row.get("history").cloned().unwrap_or_else(|| json!([])),
+        "checkError": row["checkError"], "detectedId": row["detectedId"],
     })
 }
 
@@ -2052,6 +2056,9 @@ fn save_acp_registration(s: &S, registration: crate::acp_registration::Registrat
 
 async fn remove_acp_registration(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
+    let row = s.store.kv_get(ACP_NS, &id)?.ok_or_else(|| err(ErrorCode::NotFound, "No such ACP registration."))?;
+    // Remembered first: a rescan between the two steps must not bring it back.
+    crate::agent_autoreg::remember_removal(&s, &row)?;
     if !s.store.kv_delete(ACP_NS, &id)? {
         return Err(err(ErrorCode::NotFound, "No such ACP registration."));
     }
@@ -2090,21 +2097,26 @@ async fn login_acp_registration(State(s): State<S>, c: Caller, Path(id): Path<St
 
 async fn check_acp_registration(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    let row = s.store.kv_get(ACP_NS, &id)?.ok_or_else(|| err(ErrorCode::NotFound, "No such ACP registration."))?;
-    let registration: crate::acp_registration::Registration = serde_json::from_value(row)
-        .map_err(|_| err(ErrorCode::Internal, "Invalid stored ACP registration."))?;
-    let status = registration.check().await.map_err(|message| err(ErrorCode::InvalidInput, message))?;
-    let mut status = to_value(&status);
-    let at = mini_contract::now_ms();
-    status["checkedAt"] = json!(at);
-    update_acp(&s, &id, |row| {
-        row["status"] = status.clone();
-        if status["usage"].as_array().is_some_and(|windows| !windows.is_empty()) {
-            append_acp_usage(row, json!({"at":at,"kind":"quota","windows":status["usage"]}));
-        }
-    })?;
-    s.emit(Event::new("models.changed", json!({"provider":id})));
-    ok(status)
+    ok(crate::agent_autoreg::check_and_record(&s, &id).await?)
+}
+
+/// Coding agents on this machine and env-key providers, joined with their registrations. No side effects.
+async fn list_detected(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let agents = tokio::task::spawn_blocking(crate::agent_detect::detect).await.unwrap_or_default();
+    ok(crate::agent_autoreg::view(&s, &agents)?)
+}
+
+/// Detect again and register what is new and signed in (removed agents stay removed).
+async fn rescan_detected(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(crate::agent_autoreg::rescan(&s).await?)
+}
+
+/// Undo the removal of a detected agent.
+async fn restore_detected(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(crate::agent_autoreg::restore(&s, &id).await?)
 }
 
 async fn get_routing(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {

@@ -1195,6 +1195,12 @@ pub trait HostEnv: Send + Sync {
     /// Read a secret field from the vault for host-side use only (model keys, fills). Never return it to apps.
     fn vault_secret(&self, item_id: &str, field: &str) -> MiniResult<String>;
 
+    /// Read a model API key from the host's environment, live, for a provider the host surfaced from
+    /// it (`apiKeyEnv`). Host-side only, like [`HostEnv::vault_secret`]; hosts limit it to known key variables.
+    fn env_secret(&self, var: &str) -> MiniResult<String> {
+        Err(MiniError::not_found(format!("The environment variable {var} is not available here.")))
+    }
+
     /// Invoke an action through the full dispatcher (grants, rules, requests).
     fn invoke(&self, actor: Actor, request: InvokeRequest) -> BoxFuture<'static, MiniResult<InvokeResponse>>;
 
