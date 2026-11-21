@@ -1,0 +1,197 @@
+// Decision records in the task sheet (docs/PORTAL_API.md § Decision records).
+// On a decision task: the version that applies now, the history (suggestions, approvals, superseded and declined
+// versions), the work reviewed under it, and a form to suggest a new version. On any other task: the decisions
+// this work was reviewed under, the version that applied then, and whether it still applies.
+// The portal enforces every rule (who may suggest, approve or decline, which evidence a reader may open); the
+// panel only hides buttons the reader cannot use.
+import { useEffect, useState } from "preact/hooks";
+import { Button, ErrorNote, Pill, ago } from "@mini/kit";
+import { explain } from "./core";
+import type { Person, Task } from "./core";
+import type { BoardApi } from "./portal";
+import { draftFrom, isDecision, versionState, workDecisionState } from "./decisions";
+import type { DecisionEvidenceView, DecisionRecord, DecisionVersion, DecisionVersionIn, WorkDecision } from "./decisions";
+
+function Evidence({ items }: { items: DecisionEvidenceView[] }) {
+  if (items.length === 0) return <span class="muted">No evidence linked</span>;
+  return (
+    <ul class="dr-evidence">
+      {items.map((e) => (
+        <li key={`${e.kind}:${e.id}`}>
+          {e.readable
+            ? <>{e.kind === "task" ? "Task" : "Snapshot"}: {e.title}</>
+            : <span class="muted">{e.kind === "task" ? "A task" : "A snapshot"} you can no longer open</span>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function VersionBody({ v }: { v: DecisionVersion }) {
+  return (
+    <div class="dr-body">
+      <div><b>{v.outcome}</b></div>
+      {v.rationale && <div class="dr-rationale">{v.rationale}</div>}
+      <div class="muted">Owner {v.owner.name} · written by {v.createdBy.name} {ago(v.createdAt)}{v.reviewDate ? ` · review by ${v.reviewDate}` : ""}</div>
+      <Evidence items={v.evidence} />
+    </div>
+  );
+}
+
+/** The record of a task labelled "Decision". */
+export function DecisionRecordPanel({ task, api, meId, people, tasks }: { task: Task; api: BoardApi; meId: string; people: Person[]; tasks: Task[] }) {
+  const [rec, setRec] = useState<DecisionRecord | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [draft, setDraft] = useState<DecisionVersionIn | null>(null);
+
+  const load = () => api.decision(task.id).then((r) => { setRec(r); setError(null); }).catch((e) => setError(explain(e)));
+  useEffect(() => { setRec(null); setDraft(null); void load(); }, [task.id]);
+
+  const act = async (fn: () => Promise<unknown>, after?: () => void) => {
+    setBusy(true);
+    try { await fn(); after?.(); setError(null); }
+    catch (e) { setError(explain(e)); }
+    finally { setBusy(false); await load(); }
+  };
+
+  if (!rec) return <section class="dr" aria-label="Decision record"><div class="cap">Decision record</div>{error ? <ErrorNote error={error} /> : <span class="muted">Loading…</span>}</section>;
+
+  const cur = rec.current;
+  const evidenceChoices = tasks.filter((t) => t.id !== task.id);
+  const toggleEvidence = (id: string) => setDraft((d) => d && ({
+    ...d,
+    evidence: d.evidence.some((e) => e.kind === "task" && e.id === id) ? d.evidence.filter((e) => !(e.kind === "task" && e.id === id)) : [...d.evidence, { kind: "task", id }],
+  }));
+
+  return (
+    <section class="dr" aria-label="Decision record">
+      <div class="cap">Decision record</div>
+      {cur
+        ? <div class={`approval ok${cur.reviewDue ? " due" : ""}`} role="status"><span class="approval-note">Applies now · version {cur.version}</span><VersionBody v={cur} />{cur.reviewDue && <span>Review date {cur.reviewDate} has passed. Revisit this decision.</span>}</div>
+        : <div class="muted">No version has been approved yet.</div>}
+
+      {rec.versions.length > 0 && (
+        <details class="dr-history" open={rec.versions.some((v) => v.status === "suggested")}>
+          <summary>History · {rec.versions.length} version{rec.versions.length === 1 ? "" : "s"}</summary>
+          <ol reversed>
+            {rec.versions.map((v) => (
+              <li key={v.version} class={`dr-version ${v.status}`}>
+                <div><Pill kind={v.current ? "ok" : v.status === "suggested" ? "warn" : "neutral"}>Version {v.version}</Pill> {versionState(v)}</div>
+                {!v.current && <VersionBody v={v} />}
+                {v.status === "suggested" && v.canDecide && (
+                  <div class="t-labels">
+                    {!v.stale && <Button size="sm" kind="primary" icon="check" disabled={busy} onClick={() => void act(() => api.decideDecision(task.id, v.version, "approve"))}>Approve</Button>}
+                    <Button size="sm" disabled={busy} onClick={() => void act(() => api.decideDecision(task.id, v.version, "decline"))}>Decline</Button>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
+
+      {rec.reviewedWork.length > 0 && (
+        <div class="dr-work">
+          <div class="muted">Work reviewed under this decision</div>
+          <ul>
+            {rec.reviewedWork.map((w) => (
+              <li key={`${w.kind}:${w.id}:${w.version}`}>{w.title} · version {w.version} · {w.stillApplies ? "still applies" : "superseded since"}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {rec.canSuggest && !draft && <Button size="sm" icon="edit" onClick={() => setDraft(draftFrom(cur, meId))}>{cur ? "Suggest a change" : "Suggest the decision"}</Button>}
+      {draft && (
+        <form class="dr-form" onSubmit={(e) => { e.preventDefault(); void act(() => api.suggestDecision(task.id, draft), () => setDraft(null)); }}>
+          <label class="lbl" for="dr-outcome">Outcome</label>
+          <input id="dr-outcome" class="inp" required maxLength={2000} value={draft.outcome} onInput={(e) => setDraft({ ...draft, outcome: (e.target as HTMLInputElement).value })} />
+          <label class="lbl" for="dr-rationale">Rationale</label>
+          <textarea id="dr-rationale" class="inp" rows={3} maxLength={10000} value={draft.rationale} onInput={(e) => setDraft({ ...draft, rationale: (e.target as HTMLTextAreaElement).value })} />
+          <label class="lbl" for="dr-owner">Owner</label>
+          <select id="dr-owner" class="inp" value={draft.ownerId} onChange={(e) => setDraft({ ...draft, ownerId: (e.target as HTMLSelectElement).value })}>
+            {people.map((p) => <option key={p.id} value={p.id}>{p.id === meId ? `${p.name} (you)` : p.name}</option>)}
+          </select>
+          <label class="lbl" for="dr-review">Review by (optional)</label>
+          <input id="dr-review" class="inp" type="date" value={draft.reviewDate ?? ""} onInput={(e) => setDraft({ ...draft, reviewDate: (e.target as HTMLInputElement).value || null })} />
+          {evidenceChoices.length > 0 && (
+            <fieldset class="dr-pick">
+              <legend class="lbl">Evidence from this board</legend>
+              {evidenceChoices.map((t) => (
+                <label key={t.id}><input type="checkbox" checked={draft.evidence.some((e) => e.kind === "task" && e.id === t.id)} onChange={() => toggleEvidence(t.id)} /> {t.title}</label>
+              ))}
+            </fieldset>
+          )}
+          <div class="t-labels">
+            <Button size="sm" kind="primary" type="submit" disabled={busy || !draft.outcome.trim()}>Suggest</Button>
+            <Button size="sm" onClick={() => setDraft(null)}>Cancel</Button>
+          </div>
+        </form>
+      )}
+      <ErrorNote error={error} />
+    </section>
+  );
+}
+
+/** On ordinary work: the decisions it was reviewed under, and a way to record a review under a board decision. */
+export function WorkDecisionsPanel({ task, api, tasks, canEdit }: { task: Task; api: BoardApi; tasks: Task[]; canEdit: boolean }) {
+  const [items, setItems] = useState<WorkDecision[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  // A failed background load is secondary to the sheet, so it is a quiet status line rather than an alert;
+  // only a failed action the person took (recording a review) is announced with ErrorNote.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [pick, setPick] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const load = () => Promise.resolve().then(() => api.taskDecisions(task.id))
+    .then((d) => { setItems(d); setLoadError(null); })
+    .catch((e) => setLoadError(explain(e)));
+  useEffect(() => { setItems(null); setError(null); void load(); }, [task.id]);
+
+  const decisions = tasks.filter((t) => t.id !== task.id && isDecision(t));
+  if ((items?.length ?? 0) === 0 && !(canEdit && decisions.length > 0) && !error && !loadError) return null;
+
+  const record = async () => {
+    if (!pick) return;
+    setBusy(true);
+    try { await api.recordDecisionReview(pick, "task", task.id); setPick(""); setError(null); }
+    catch (e) { setError(explain(e)); }
+    finally { setBusy(false); await load(); }
+  };
+
+  return (
+    <section class="dr" aria-label="Decisions this work follows">
+      <div class="cap">Decisions</div>
+      {items && items.length > 0 && (
+        <ul class="dr-work">
+          {items.map((w) => {
+            const s = workDecisionState(w);
+            return (
+              <li key={w.decision.taskId}>
+                <b>{w.decision.title}</b> <Pill kind={s.applies ? "ok" : "warn"}>{s.applies ? "Applies" : "Changed"}</Pill>
+                <div class="muted">{s.text} · reviewed {ago(w.reviewedAt)}</div>
+                <details>
+                  <summary>Version that applied when reviewed</summary>
+                  <VersionBody v={w.reviewedUnder} />
+                </details>
+                {w.current && !w.stillApplies && <div><span class="muted">Applies now:</span><VersionBody v={w.current} /></div>}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {canEdit && decisions.length > 0 && (
+        <div class="t-labels">
+          <select class="inp" aria-label="Decision this work was reviewed under" value={pick} onChange={(e) => setPick((e.target as HTMLSelectElement).value)}>
+            <option value="">Reviewed under a decision…</option>
+            {decisions.map((d) => <option key={d.id} value={d.id}>{d.title}</option>)}
+          </select>
+          <Button size="sm" disabled={busy || !pick} onClick={() => void record()}>Record review</Button>
+        </div>
+      )}
+      {loadError && <div class="muted" role="status">Decisions could not be loaded: {loadError}</div>}
+      <ErrorNote error={error} />
+    </section>
+  );
+}

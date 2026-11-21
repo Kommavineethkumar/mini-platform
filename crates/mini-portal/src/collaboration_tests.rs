@@ -1,6 +1,6 @@
 //! End-to-end tests against a real portal and SQLite database.
 #[path = "../tests/common/mod.rs"]
-mod common;
+pub(crate) mod common;
 use common::*;
 use serde_json::json;
 
