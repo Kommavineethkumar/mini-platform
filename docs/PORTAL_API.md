@@ -86,6 +86,7 @@ Single objects are wrapped under their name and lists under the plural name; the
 | `GET/POST /orgs/{o}/board-templates` · `DELETE …/{id}` · `POST …/{id}/apply` | `{templates}` · `{template}` · `{ok}` · apply result (§ Board templates) |
 | `GET /orgs/{o}/events?since=&limit=` | `{events:[{seq, ts, action, actorId, workspaceId?, projectId?, targetType?, targetId?, detail}], nextSeq, resync}` or a `text/event-stream` (§ Org events) |
 | `GET/POST /orgs/{o}/snapshots` · `GET /snapshots/{id}` · `DELETE /snapshots/{id}` | `{snapshots}` · `{snapshot}` · `{snapshot}` · `{ok: true}` (§ Shared snapshots) |
+| `GET/POST /workspaces/{ws}/work-orders` · `GET /work-orders/{id}` · `POST /work-orders/{id}/{step}` | `{sent, received, teams}` · `{order, duplicate}` · `{order}` · `{order, repeated}` (§ Cross-team work orders) |
 | `GET/POST /orgs/{o}/release-records` · `GET /orgs/{o}/release-records/{id}[?version=]` · `POST …/{id}/items` · `…/sync` · `…/signoff` · `…/decision` | `{records}` · record view · new version · new version · sign-off · decision (§ Release decision records) |
 | `GET /admin/orgs` · `GET /admin/stats` | `{orgs}` · counts object |
 
@@ -439,6 +440,35 @@ A snapshot is a read-only picture of something a member chose to share with the 
 * Opening a result goes through the normal checks (`GET /snapshots/{id}`, `GET /tasks/{id}`). A result that was revoked, expired or deleted, or that is no longer visible, is `404` there.
 
 Published `data` policies may set `defaultSnapshotRetentionDays` and `maxSnapshotRetentionDays` to positive integers. When expiry is omitted, the default is applied (or the existing 30-day default if unset), capped at the configured maximum. Explicit `expiresAt` or `expiresInSec` beyond the maximum returns `400 invalid_input`.
+
+## Cross-team work orders
+
+One team (a workspace) asks another team in the same org for a piece of work. Neither side joins the other's workspace: the order is the only thing both teams read, and it carries only what each side put on it. Nothing of either workspace's board, chats or artifacts travels with it.
+
+A **lead** of a team is a workspace admin, or the workspace's named lead (`leadUserId`) while they can still work on its tasks. Membership is checked on every call, so someone who leaves a team loses its orders at once, and the team keeps them.
+
+* `GET /workspaces/{ws}/work-orders` → `{sent, received, teams}`. Anyone who can see the workspace. `teams` is the other workspaces of the org as `{id, name}` only, and only for callers who may send; otherwise `[]`.
+* `POST /workspaces/{ws}/work-orders {to, objective, acceptance, links?: [{label?, url}], key?}` → `{order, duplicate}`. Anyone who can work on the workspace's tasks (not guests).
+  * `to`: another workspace of the same org. `objective`, `acceptance`: required, at most 2000 characters. `links`: at most 10, `http(s)` only, URL at most 2000 characters, label at most 120.
+  * **Secrets are refused.** A credential in the objective, the acceptance condition or a link is `400 invalid_input`; nothing is stored.
+  * **Duplicates.** Repeating a `key` (at most 120 characters) returns the first order with `duplicate: true`; the same key with different content is `409 conflict`. With no key, the same requester repeating the same still-open request also gets the first order back.
+* `GET /work-orders/{id}` → `{order}`. `404` for anyone on neither team (the portal never says whether it exists).
+* `POST /work-orders/{id}/{step} {note?, owner?, bot?, summary?, links?}` → `{order, repeated}`. Repeating a step that already took effect returns the order with `repeated: true`; a step someone else got to first is `409 conflict`.
+
+| Step | Who | From | To | Needs |
+|---|---|---|---|---|
+| `clarify` | a lead of the receiving team | `submitted` | `clarifying` | `note` (the question) |
+| `answer` | anyone who can work on the requesting team's tasks | `clarifying` | `submitted` | `note` |
+| `accept` | a lead of the receiving team | `submitted`, `clarifying` | `accepted` | `owner?` (the accountable person; defaults to the accepting lead; must be able to work on the receiving team's tasks), `bot?` (an Agent registered for the receiving team or the whole org) |
+| `decline` | a lead of the receiving team | `submitted`, `clarifying` | `declined` | `note` (the reason) |
+| `withdraw` | the requester, or a lead of the requesting team | `submitted`, `clarifying` | `withdrawn` | `note?` |
+| `deliver` | the accountable person, or a lead of the receiving team | `accepted` | `delivered` | `summary`, `links?` |
+
+`order`: `id, status, side` (`requesting` \| `receiving` \| `both`), `from`, `to`, `requestedBy`, `objective`, `acceptance`, `links`, `decidedBy?`, `decidedAt?`, `owner?`, `agent?`, `result?: {summary, links, deliveredBy, deliveredAt}`, `history: [{at, by, action, note?}]`, `can: {withdraw, answer, decide, deliver}`, `createdAt`, `updatedAt`. The requesting team sees an Agent that is private to the receiving workspace only as `{private: true}`. `can` is what the caller may do next, so a client does not have to re-derive the rules.
+
+Two leads deciding at once leave one decision: the first wins and the other gets `409`. Once accepted, the work is in the receiving team's hands and can no longer be withdrawn.
+
+Audit: `work_order.submit|clarify|answer|accept|decline|withdraw|deliver` (target kind `work_order`; `detail`: `{from, to, status}`, never the text). These are not on the live event feed yet, so a client refreshes the list to see a change made by the other team.
 
 ## Enterprise governance (Wave 10)
 
