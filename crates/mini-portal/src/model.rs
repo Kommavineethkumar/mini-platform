@@ -629,6 +629,77 @@ pub struct SnapshotRow {
     pub pinned_by: Option<String>,
 }
 
+str_enum!(
+    /// Where a cross-team work order stands. `Submitted` and `Clarifying` still wait on the receiving team's lead, and
+    /// are the only states the requester can withdraw from; the rest are settled or in the receiving team's hands.
+    WorkOrderStatus {
+        Submitted => "submitted", Clarifying => "clarifying", Accepted => "accepted",
+        Declined => "declined", Withdrawn => "withdrawn", Delivered => "delivered"
+    }
+);
+impl WorkOrderStatus {
+    /// Still waiting on the receiving team's decision.
+    pub fn is_open(self) -> bool {
+        matches!(self, Self::Submitted | Self::Clarifying)
+    }
+}
+
+/// A link one side chose to show the other on a work order. Nothing else of either workspace travels with it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkOrderLink {
+    pub label: String,
+    pub url: String,
+}
+
+/// One step in a work order's life, kept so both teams read the same trail.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorkOrderEvent {
+    pub at: i64,
+    /// User id of whoever took the step.
+    pub by: String,
+    /// submit | clarify | answer | accept | decline | withdraw | deliver
+    pub action: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+/// What the receiving team hands back: a summary and the links it chose to share, never its board or chats.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkOrderResult {
+    pub summary: String,
+    #[serde(default)]
+    pub links: Vec<WorkOrderLink>,
+    pub delivered_by: String,
+    pub delivered_at: i64,
+}
+
+/// Work one team (a workspace) asks of another in the same org, without either joining the other's workspace.
+#[derive(Debug, Clone)]
+pub struct WorkOrderRow {
+    pub id: String,
+    pub org_id: String,
+    pub from_workspace_id: String,
+    pub to_workspace_id: String,
+    pub requested_by: String,
+    /// The requester's own key for this request: sending it again returns the first order instead of a second.
+    pub dedupe_key: String,
+    pub objective: String,
+    pub acceptance: String,
+    pub links: Vec<WorkOrderLink>,
+    pub status: WorkOrderStatus,
+    pub decided_by: Option<String>,
+    pub decided_at: Option<i64>,
+    /// The receiving team's accountable person, named when the order is accepted.
+    pub owner_user_id: Option<String>,
+    /// The registered Agent that person may use for it, if any.
+    pub bot_id: Option<String>,
+    pub result: Option<WorkOrderResult>,
+    pub history: Vec<WorkOrderEvent>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
 /// The org model gateway settings. `config` holds the provider secrets, so it is never serialized to a client as is
 /// (see `service::gateway`).
 #[derive(Debug, Clone)]

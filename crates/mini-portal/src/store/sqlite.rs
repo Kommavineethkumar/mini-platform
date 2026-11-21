@@ -459,6 +459,21 @@ CREATE TABLE IF NOT EXISTS task_held_reports(
     // A held report waits a week at most (`tasks::work::expire_held_reports`, on the portal's 30-second sweep): its age is indexed
     // so the sweep reads only the rows it drops.
     Migration { name: "held_report_expiry", hooks: &[], sql: "CREATE INDEX IF NOT EXISTS task_held_reports_created ON task_held_reports(created_at);" },
+    // Work one workspace asks of another in the same org. The unique key is what makes a repeated submission return
+    // the first order; `status` is only ever changed by a compare-and-set (`update_work_order`).
+    Migration { name: "work_orders", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS work_orders(
+  id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  from_workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  to_workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  requested_by TEXT NOT NULL, dedupe_key TEXT NOT NULL,
+  objective TEXT NOT NULL, acceptance TEXT NOT NULL, links_json TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL, decided_by TEXT NULL, decided_at INTEGER NULL,
+  owner_user_id TEXT NULL, bot_id TEXT NULL, result_json TEXT NULL, history_json TEXT NOT NULL DEFAULT '[]',
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  UNIQUE(from_workspace_id, dedupe_key));
+CREATE INDEX IF NOT EXISTS work_orders_to ON work_orders(to_workspace_id, created_at);
+"# },
     // A project-scoped snapshot pinned to its project's home (Prompt 21): when and by whom. The pin lives on the snapshot itself,
     // so revoking or expiring the snapshot takes the pin with it (`service::snapshots::pin`).
     Migration { name: "snapshot_pins", hooks: &[snapshot_pin_columns], sql: "SELECT 1;" },
@@ -1444,6 +1459,35 @@ fn snap_row(r: &Row) -> rusqlite::Result<SnapshotRow> {
         revoked_by: r.get(13)?,
         pinned_at: r.get(14)?,
         pinned_by: r.get(15)?,
+    })
+}
+
+const WORK_ORDER_COLS: &str = "id, org_id, from_workspace_id, to_workspace_id, requested_by, dedupe_key, objective, acceptance, links_json, status, decided_by, decided_at, owner_user_id, bot_id, result_json, history_json, created_at, updated_at";
+fn work_order_row(r: &Row) -> rusqlite::Result<WorkOrderRow> {
+    let bad = |idx: usize, why: String| {
+        rusqlite::Error::FromSqlConversionFailure(idx, rusqlite::types::Type::Text, why.into())
+    };
+    let status: String = r.get(9)?;
+    let result: Option<String> = r.get(14)?;
+    Ok(WorkOrderRow {
+        id: r.get(0)?,
+        org_id: r.get(1)?,
+        from_workspace_id: r.get(2)?,
+        to_workspace_id: r.get(3)?,
+        requested_by: r.get(4)?,
+        dedupe_key: r.get(5)?,
+        objective: r.get(6)?,
+        acceptance: r.get(7)?,
+        links: serde_json::from_value(json_col(r, 8)?).map_err(|e| bad(8, e.to_string()))?,
+        status: WorkOrderStatus::parse(&status).map_err(|_| bad(9, format!("unknown work order status '{status}'")))?,
+        decided_by: r.get(10)?,
+        decided_at: r.get(11)?,
+        owner_user_id: r.get(12)?,
+        bot_id: r.get(13)?,
+        result: result.map(|s| serde_json::from_str(&s)).transpose().map_err(|e| bad(14, e.to_string()))?,
+        history: serde_json::from_value(json_col(r, 15)?).map_err(|e| bad(15, e.to_string()))?,
+        created_at: r.get(16)?,
+        updated_at: r.get(17)?,
     })
 }
 fn webhook_row(r: &Row) -> rusqlite::Result<WebhookRow> {
@@ -3222,6 +3266,44 @@ impl Tx for SqliteTx<'_> {
     }
     fn delete_expired_snapshots(&mut self, before: i64) -> MiniResult<u64> {
         self.exec("DELETE FROM snapshots WHERE expires_at < ?1", [before])
+    }
+
+    fn insert_work_order(&mut self, w: &WorkOrderRow) -> MiniResult<()> {
+        self.exec(
+            &format!("INSERT INTO work_orders({WORK_ORDER_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)"),
+            params![
+                w.id, w.org_id, w.from_workspace_id, w.to_workspace_id, w.requested_by, w.dedupe_key, w.objective,
+                w.acceptance, js(&w.links), w.status.as_str(), w.decided_by, w.decided_at, w.owner_user_id, w.bot_id,
+                w.result.as_ref().map(js), js(&w.history), w.created_at, w.updated_at
+            ],
+        )?;
+        Ok(())
+    }
+    fn work_order_by_id(&mut self, id: &str) -> MiniResult<Option<WorkOrderRow>> {
+        self.one(&format!("SELECT {WORK_ORDER_COLS} FROM work_orders WHERE id = ?1"), [id], work_order_row)
+    }
+    fn work_order_by_key(&mut self, from_workspace_id: &str, dedupe_key: &str) -> MiniResult<Option<WorkOrderRow>> {
+        self.one(
+            &format!("SELECT {WORK_ORDER_COLS} FROM work_orders WHERE from_workspace_id = ?1 AND dedupe_key = ?2"),
+            [from_workspace_id, dedupe_key],
+            work_order_row,
+        )
+    }
+    fn work_orders_for_workspace(&mut self, workspace_id: &str) -> MiniResult<Vec<WorkOrderRow>> {
+        self.many(
+            &format!("SELECT {WORK_ORDER_COLS} FROM work_orders WHERE from_workspace_id = ?1 OR to_workspace_id = ?1 ORDER BY created_at DESC, id DESC"),
+            [workspace_id],
+            work_order_row,
+        )
+    }
+    fn update_work_order(&mut self, w: &WorkOrderRow, was: WorkOrderStatus) -> MiniResult<bool> {
+        Ok(self.exec(
+            "UPDATE work_orders SET status = ?3, decided_by = ?4, decided_at = ?5, owner_user_id = ?6, bot_id = ?7, result_json = ?8, history_json = ?9, updated_at = ?10 WHERE id = ?1 AND status = ?2",
+            params![
+                w.id, was.as_str(), w.status.as_str(), w.decided_by, w.decided_at, w.owner_user_id, w.bot_id,
+                w.result.as_ref().map(js), js(&w.history), w.updated_at
+            ],
+        )? > 0)
     }
 
     fn release_insert_record(&mut self, r: &crate::release_decision::RecordRow) -> MiniResult<()> {
