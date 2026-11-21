@@ -23,7 +23,7 @@
 // and a last check greps --out for each one.
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, createPrivateKey, generateKeyPairSync, randomBytes, sign as cryptoSign } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
@@ -253,7 +253,7 @@ console.error = (...a) => { sdkLog.push({ at: new Date().toISOString(), text: re
 
 // ---- run state
 const people = {};
-let A, B, C, D, E, G, ORG, WS, opToken;
+let A, B, C, D, E, G, RITA, SAM, ORG, WS, opToken;
 const roomName = (s) => `${ROOM}-${s}-${run}`.slice(0, 64);
 const portalEpoch = async () => (await pcall("GET", `/orgs/${ORG}/events?since=0`, opToken)).epoch;
 async function portalUp() {
@@ -271,8 +271,8 @@ async function feedsLive(room, pairs = [[A, B], [B, A]], ms = 30000) {
     if (ok) return r1(now() - t0);
   }
 }
-async function bothOnline() {
-  for (const h of [A, B]) await until(`${h.label} account online`, async () => (await h.call("GET", "/api/v1/contexts")).json.accounts.find((a) => a.id === h.acct)?.status === "online" || (await h.call("POST", `/api/v1/accounts/${h.acct}/refresh`, {}, { allow: ["*"] }), false), 30000, 500);
+async function bothOnline(hosts = [A, B]) {
+  for (const h of hosts) await until(`${h.label} account online`, async () => (await h.call("GET", "/api/v1/contexts")).json.accounts.find((a) => a.id === h.acct)?.status === "online" || (await h.call("POST", `/api/v1/accounts/${h.acct}/refresh`, {}, { allow: ["*"] }), false), 30000, 500);
 }
 
 // ================================================================== scenarios
@@ -550,6 +550,124 @@ async function offlineReconnect() {
     must(problems.length === 0, problems.join("; "), m);
     return { flushedMs: m.flushedVisibleOnADocMs, aRoomMs: m.aSdkRoomShowedFinalMs, order: ids.join(","), aSawK1: m.aSdkRoomValuesForK1 };
   } finally { sb.close(); sa.close(); await portalUp(); }
+}
+
+/**
+ * Prompt 16: a small team's rollout and recovery on disposable data. An external teammate (org guest) and a second teammate
+ * (member) join from fresh profiles, share one review task, and the guest keeps one private local item. Then a clean portal
+ * restart with work queued during the outage, and a cold backup → later change → restore. After each step: the task reopens
+ * for both, its audience and audit history hold, the queued write lands exactly once, and the private item never reaches the
+ * portal. The restart stands in for an upgrade (same binary); the old → new binary step is tools/portal-drill/drill.py.
+ * The steps an operator repeats by hand are docs/dev/PORTAL_RUNBOOK.md § Rollout rehearsal.
+ */
+async function rolloutRehearsal() {
+  const m = (metrics.scenarios["rollout-rehearsal"] = {});
+  const pw = () => secret(randomBytes(12).toString("base64url"));
+  const invite = async (k, role, workspaceIds) => {
+    const email = `${k}-${run}@collab-e2e.test`;
+    return { email, name: k, password: pw(), invite: secret((await pcall("POST", `/orgs/${ORG}/invites`, opToken, { email, role, workspaceIds })).token) };
+  };
+  if (!RITA) {
+    people.rita = await invite("rita", "guest", [WS]);
+    people.sam = await invite("sam", "member", [WS]);
+    [RITA, SAM] = await Promise.all([startHost("R"), startHost("S")]);
+    await joinHost(RITA, people.rita, { org: ORG, ws: WS });
+    await joinHost(SAM, people.sam, { org: ORG, ws: WS });
+  }
+  // the audience control: in the org, not in the workspace
+  const olly = await invite("olly", "member", []);
+  const ollyToken = secret((await pcall("POST", "/auth/register", null, { email: olly.email, name: "Olly", password: olly.password, inviteToken: olly.invite })).token);
+  const outsiderStatus = async () => (await fetch(`${portal.url}/portal/v1/workspaces/${enc(WS)}/board`, { headers: { Authorization: `Bearer ${ollyToken}` } })).status;
+  const pr = (h, method, path, body) => h.call(method, `/api/v1/portal/${h.acct}/${path}`, body).then((r) => r.json);
+
+  const title = `Review the rollout notes ${run}`;
+  const task = (await pr(SAM, "POST", `workspaces/${enc(WS)}/tasks`, { title })).task;
+  await pr(SAM, "POST", `tasks/${enc(task.id)}/move`, { column: "review" });
+  const marker = `p16-private-${randomBytes(9).toString("hex")}`, privKey = `p16/private/${run}`;
+  await RITA.app("POST", "/api/v1/cap/storage.kv/set", { key: privKey, value: { note: marker } });
+
+  const board = async (h) => (await pr(h, "GET", `workspaces/${enc(WS)}/board`)).tasks ?? [];
+  const audit = async () => {
+    const rows = [];
+    for (const action of ["task.create", "task.update", "task.move"]) rows.push(...((await pcall("GET", `/orgs/${ORG}/audit?action=${action}`, opToken)).audit ?? []).filter((a) => a.targetId === task.id));
+    return JSON.stringify(rows.map((a) => `${a.action}:${a.actorId ?? a.actor?.id}:${a.detail?.to ?? (Array.isArray(a.detail?.fields) ? a.detail.fields : Object.keys(a.detail?.fields ?? {})).join("+")}`).sort());
+  };
+  // every file under the portal data dir (SQLite, WAL, blobs) and the other teammate's profile, scanned for the marker
+  const filesUnder = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? filesUnder(join(dir, e.name)) : e.isFile() ? [join(dir, e.name)] : []));
+  const leaks = () => [portal.data, join(SAM.dir, "profile")].flatMap((d) => filesUnder(d)).filter((f) => statSync(f).size < 512 * 1024 * 1024 && readFileSync(f).includes(marker)).map((f) => f.replace(tmpRoot, "$TMP"));
+  const verify = async (stage, want, auditWant) => {
+    const [r, s] = await Promise.all([board(RITA), board(SAM)]);
+    const rt = r.filter((t) => t.title?.startsWith(title)), st = s.filter((t) => t.title?.startsWith(title));
+    must(rt.length === 1 && st.length === 1, `${stage}: the shared task shows ${rt.length}× for Rita (guest) and ${st.length}× for Sam, not once each`);
+    must(rt[0].id === task.id && rt[0].column === "review" && rt[0].title === want, `${stage}: Rita reopens ${JSON.stringify({ id: rt[0].id, column: rt[0].column, title: rt[0].title })}`);
+    const out = await outsiderStatus();
+    must(out === 403 || out === 404, `${stage}: an org member outside the workspace got ${out} on its board`);
+    const a = await audit();
+    must(a === auditWant, `${stage}: the task's audit history is ${a}, not ${auditWant}`);
+    const leak = leaks();
+    must(leak.length === 0, `${stage}: the private local item reached ${leak.join(", ")}`);
+    const kept = (await RITA.app("POST", "/api/v1/cap/storage.kv/get", { key: privKey })).json?.value?.note;
+    must(kept === marker, `${stage}: Rita's private item is gone from her own profile`);
+    return { outsider: out, auditRows: JSON.parse(a).length };
+  };
+
+  const room = roomName("rollout");
+  const ss = await sdkRoom(SAM, room);
+  try {
+    must(ss.room.status === "live", `Sam's room before the restart: ${ss.room.status}`);
+    must(!(await ss.room.update("before", { v: "online" })).pending, "Sam's online write was not numbered");
+    const head0 = (await getRoom(A, room)).head;
+    const auditBefore = await audit();
+    m.joined = await verify("after joining", title, auditBefore);
+
+    // ---- 1. restart (the upgrade stand-in): stop cleanly, queue work while it is down, start on the same data dir
+    await stop(portal.p);
+    must((await ss.room.update("queued", { v: "while-down" })).pending === true, "the outage write was not queued");
+    m.taskPatchWhileDown = (await SAM.call("PATCH", `/api/v1/portal/${SAM.acct}/tasks/${enc(task.id)}`, { title: `${title} (down)` }, { allow: ["*"] })).status;
+    must(m.taskPatchWhileDown >= 400, `a task edit while the portal was down answered ${m.taskPatchWhileDown}: the runbook says it fails and is retried by hand`);
+    await sleep(1000);
+    await startPortal();
+    await bothOnline([A, RITA, SAM]);
+    await until("Sam's queued write to reach the portal", async () => (await getRoom(A, room)).entries?.queued?.value?.v === "while-down", CONVERGE_MS, 100);
+    await until("Sam's queue to drain", async () => (await ss.queue()).length === 0, 10000, 100);
+    await sleep(1500); // a second flush of the same queue would land in this window
+    const queuedOps = async () => ((await getRoom(A, room, head0)).ops ?? []).filter((o) => o.id === "queued").map((o) => `${o.seq}:${o.value?.v}`);
+    m.queuedOpsAfterRestart = await queuedOps();
+    must(m.queuedOpsAfterRestart.length === 1, `the queued write reached the portal ${m.queuedOpsAfterRestart.length}× after the restart: ${JSON.stringify(m.queuedOpsAfterRestart)}`);
+    m.restarted = await verify("after restart", title, auditBefore);
+
+    // ---- 2. restore: cold backup, a change after it, lose the dir, restore the copy
+    await stop(portal.p);
+    const backup = join(tmpRoot, "portal-backup");
+    rmSync(backup, { recursive: true, force: true });
+    cpSync(portal.data, backup, { recursive: true });
+    await startPortal();
+    await bothOnline([A, RITA, SAM]);
+    await pr(SAM, "PATCH", `tasks/${enc(task.id)}`, { title: `${title} (after backup)` });
+    const late = await until("Sam's post-backup room write to be numbered", async () => { const r = await ss.room.update("afterBackup", { v: "lost-on-restore" }); return r.pending ? null : r; }, 15000, 500);
+    m.afterBackupSeq = late.seq;
+    const epochBefore = await portalEpoch();
+    await stop(portal.p);
+    rmSync(portal.data, { recursive: true, force: true });
+    cpSync(backup, portal.data, { recursive: true });
+    await startPortal();
+    m.epochChangedOnRestore = (await portalEpoch()) !== epochBefore;
+    await bothOnline([A, RITA, SAM]);
+    m.restored = await verify("after restore", title, auditBefore);
+    m.queuedOpsAfterRestore = await queuedOps();
+    must(m.queuedOpsAfterRestore.length === 1, `the queued write is in the restored portal ${m.queuedOpsAfterRestore.length}×: ${JSON.stringify(m.queuedOpsAfterRestore)}`);
+    // the post-backup room write is gone from the portal (expected: the backup predates it); record whether a host re-sent it
+    await sleep(2000);
+    m.afterBackupWriteInRestoredPortal = (await getRoom(A, room)).entries?.afterBackup?.value?.v ?? null;
+    // and the team can keep working: a new write from Sam reaches A
+    const fresh = await until("a post-restore write to be numbered", async () => { const r = await ss.room.update("afterRestore", { v: "works" }); return r.pending ? null : r; }, 30000, 500);
+    await until("A to see the post-restore write", async () => (await getRoom(A, room)).entries?.afterRestore?.seq === fresh.seq, CONVERGE_MS, 100);
+    // the audience after the restore: the guest still reads but may not write (docs/PORTAL_API.md: 403 for guests), Sam still writes
+    m.guestCommentStatus = (await RITA.call("POST", `/api/v1/portal/${RITA.acct}/tasks/${enc(task.id)}/comments`, { body: "Reopened." }, { allow: ["*"] })).status;
+    must(m.guestCommentStatus === 403, `the guest's comment after the restore answered ${m.guestCommentStatus}, not 403`);
+    await pr(SAM, "POST", `tasks/${enc(task.id)}/comments`, { body: "Reopened after the restore." });
+    return { ...m, outsider: m.restored.outsider };
+  } finally { ss.close(); await portalUp(); }
 }
 
 /**
@@ -2319,6 +2437,7 @@ const SCENARIOS = [
   { name: "standalone-org", run: standaloneOrg },
   { name: "portal-restart", run: portalRestart },
   { name: "offline-reconnect", run: offlineReconnect },
+  { name: "rollout-rehearsal", run: rolloutRehearsal },
   // ---- messaging: mini.messages through the hosts to the portal (collaboration-framework.md § Membership, § Hop cap).
   // All but messages-grant need an app holding collab.messages (--app dev.mini.canvas) and are inconclusive otherwise.
   { name: "messages-mention", run: messagesMention },
@@ -2408,10 +2527,10 @@ try {
   checks.push({ name: "harness", status: "fail", ms: 0, error: redact(e.stack?.split("\n").slice(0, 4).join(" | ") ?? e) });
   say(`harness stopped: ${redact(e.message)}`);
 } finally {
-  for (const h of [A, B, C, D, E, G]) { h?.rec?.close(); h?.shellRec?.close(); }
+  for (const h of [A, B, C, D, E, G, RITA, SAM]) { h?.rec?.close(); h?.shellRec?.close(); }
   for (const p of procs) await stop(p);
   for (const p of portal.logs) writeFileSync(join(out, `portal-${portal.logs.indexOf(p) + 1}.log`), redact(p.log.replace(/\x1b\[[0-9;]*m/g, "").split("\n").slice(-400).join("\n")));
-  for (const h of [A, B, C, D, E, G]) if (h) writeFileSync(join(out, `host-${h.label}.log`), redact(h.p.log.replace(/\x1b\[[0-9;]*m/g, "").split("\n").slice(-400).join("\n")));
+  for (const h of [A, B, C, D, E, G, RITA, SAM]) if (h) writeFileSync(join(out, `host-${h.label}.log`), redact(h.p.log.replace(/\x1b\[[0-9;]*m/g, "").split("\n").slice(-400).join("\n")));
   // the log files (more detail than the console with MINI_LOG=debug), scrubbed like everything else
   for (const p of procs) {
     const dir = join(p.home, "logs");
@@ -2428,7 +2547,7 @@ metrics.meta.finishedAt = new Date().toISOString();
 metrics.sdkConsole = sdkLog.slice(0, 50);
 // what each host's events socket delivered to the app token, by type (diagnosis when a feed check fails)
 const byType = (rec) => rec?.frames.reduce((m, f) => ({ ...m, [f.ev.type]: (m[f.ev.type] ?? 0) + 1 }), {}) ?? null;
-metrics.eventFrames = Object.fromEntries([A, B, C, D, E, G].filter((h) => h?.rec).map((h) => [h.label, { app: byType(h.rec), shell: byType(h.shellRec) }]));
+metrics.eventFrames = Object.fromEntries([A, B, C, D, E, G, RITA, SAM].filter((h) => h?.rec).map((h) => [h.label, { app: byType(h.rec), shell: byType(h.shellRec) }]));
 writeFileSync(join(out, "metrics.json"), redact(JSON.stringify(metrics, null, 2)));
 writeFileSync(join(out, "checks.json"), redact(JSON.stringify(checks, null, 2)));
 const L = metrics.scenarios.latency;
