@@ -16,6 +16,7 @@ import { wireSuggestions } from "./state/suggestions"; // widget suggestions (AK
 import { Palette } from "./frame/Palette";
 import { MenuBarPopover } from "./pages/menubar/MenuBarPopover";
 import { postDesktop } from "./state/popWindows";
+import { wireGlance } from "./state/glanceBoot";
 
 export function App() {
   useEffect(() => {
@@ -33,6 +34,7 @@ export function App() {
       wireAudience();
       wireSuggestions();
       if (!isRuntimeWindow) wireRemoteSync();
+      if (!isRuntimeWindow) wireGlance(); // the menu bar popover and the notch island draw what this window publishes
     }
   }, [b.state]); // who is looking at widgets: locked, presenting, org ceilings (AK9)
   useEffect(() => {

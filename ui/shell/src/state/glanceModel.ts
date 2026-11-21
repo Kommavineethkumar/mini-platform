@@ -67,6 +67,8 @@ export type GlanceAct =
 
 const cut = (s: unknown, max = GLANCE_TEXT_MAX): string => (typeof s === "string" ? s.trim().slice(0, max) : "");
 const opt = (s: unknown, max = GLANCE_TEXT_MAX): string | undefined => cut(s, max) || undefined;
+/** A kit icon name. Images are not carried for activities and actions, which keeps the model small. */
+const kitIcon = (s: unknown): string | undefined => (typeof s === "string" && /^[a-z0-9-]{1,40}$/.test(s) ? s : undefined);
 
 /** Kinds that need the full sheet in Mini: a secret, a consent screen, or an answer to type. */
 const NEEDS_MINI: readonly RequestKind[] = ["credential", "install", "update", "question", "agent_connect"];
@@ -86,7 +88,7 @@ function activity(a: PresentedActivity): GlanceActivity {
     key: a.key, appId: a.appId, appName: cut(a.appName), title: cut(a.title),
     actions: (a.actions ?? []).slice(0, GLANCE_ACTIVITY_ACTIONS_MAX).map((x) => ({ id: x.id, label: cut(x.label, 40) })),
   };
-  const subtitle = opt(a.subtitle), icon = opt(a.compact?.icon ?? a.icon, 8192), tint = opt(a.compact?.tint ?? a.tint, 16), compact = opt(a.compact?.text, 24);
+  const subtitle = opt(a.subtitle), icon = kitIcon(a.compact?.icon) ?? kitIcon(a.icon), tint = opt(a.compact?.tint ?? a.tint, 16), compact = opt(a.compact?.text, 24);
   if (subtitle) out.subtitle = subtitle;
   if (icon) out.icon = icon;
   if (tint) out.tint = tint;
@@ -112,7 +114,7 @@ export function buildGlance(input: GlanceInput): GlanceModel {
     activities: input.activities.slice(0, GLANCE_ACTIVITIES_MAX).map(activity),
     status: input.status.slice(0, GLANCE_STATUS_MAX).map((s) => ({ ...s, text: opt(s.text, 40) })).map(dropUndefined),
     widgets: input.widgets.slice(0, GLANCE_WIDGETS_MAX).map((w) => ({ appId: w.appId, widget: w.widget, title: cut(w.title, 40), text: cut(w.text) })),
-    actions: input.actions.slice(0, GLANCE_ACTIONS_MAX).map((a) => dropUndefined({ appId: a.appId, id: a.id, label: cut(a.label, 40), icon: opt(a.icon, 8192) })),
+    actions: input.actions.slice(0, GLANCE_ACTIONS_MAX).map((a) => dropUndefined({ appId: a.appId, id: a.id, label: cut(a.label, 40), icon: kitIcon(a.icon) })),
     counts,
   };
 }

@@ -2,6 +2,7 @@
 // Window Tiling, Clipboard History, Installed OS Applications, and Native macOS App Menu sync).
 import { signal } from "@preact/signals";
 import { postDesktop } from "./popWindows";
+import type { GlanceModel } from "./glanceModel";
 
 export interface ClipboardEntry {
   id: string;
@@ -167,6 +168,34 @@ export function receivePaletteDispatch(raw: unknown): boolean {
   paletteDispatchHandler(raw);
   return true;
 }
+
+// ---------------------------------------------------------------- the glance relay (glanceModel.ts)
+// Main window: publishes the model, and is handed what the person pressed in the popover or the notch island.
+
+export interface GlanceDispatch { from: string; id: string; act: unknown }
+let glanceDispatchHandler: (msg: GlanceDispatch) => void = () => {};
+export function setGlanceDispatchHandler(fn: (msg: GlanceDispatch) => void) { glanceDispatchHandler = fn; }
+export function receiveGlanceDispatch(raw: unknown): boolean {
+  if (!isObj(raw) || typeof raw.from !== "string" || typeof raw.id !== "string" || !raw.id || raw.id.length > 64) return false;
+  glanceDispatchHandler({ from: raw.from, id: raw.id, act: raw.act });
+  return true;
+}
+
+/** True while the menu bar popover is on screen: the main window watches the widgets placed there only then. */
+export const glancePopoverOpen = signal(false);
+let glanceResendHandler: () => void = () => {};
+export function setGlanceResendHandler(fn: () => void) { glanceResendHandler = fn; }
+/** The desktop saying a presenter opened or closed, or (`resend`) that it lost the model and wants it again. */
+export function receiveGlanceWatch(raw: unknown): boolean {
+  if (!isObj(raw)) return false;
+  if (typeof raw.open === "boolean") glancePopoverOpen.value = raw.open;
+  if (raw.resend === true) glanceResendHandler();
+  return true;
+}
+
+export const postGlance = (model: GlanceModel) => postDesktop({ type: "glance", model });
+export const postGlanceResult = (to: string, id: string, ok: boolean, message?: string) =>
+  postDesktop({ type: "glance.result", to, id, ok, ...(message ? { message } : {}) });
 
 // ---------------------------------------------------------------- outbound IPC helpers
 

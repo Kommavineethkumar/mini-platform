@@ -1495,6 +1495,8 @@ struct DecideBody {
     limits: Option<Value>,
     note: Option<String>,
     answer: Option<Value>,
+    /// Where the person decided, when not in the main window: `menubar` or `island`.
+    via: Option<String>,
 }
 
 async fn decide_request(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<DecideBody>) -> ApiResult<Json<Value>> {
@@ -1502,7 +1504,7 @@ async fn decide_request(State(s): State<S>, c: Caller, Path(id): Path<String>, J
     if c.relay_session.is_some() && dispatch::get_request(&s, &id)?.kind == RequestKind::AgentConnect {
         return Err(err(ErrorCode::Forbidden, "Authorize persistent agent access from the local Mini shell."));
     }
-    ok(to_value(&dispatch::decide_full(&s, &id, b.decision, b.limits, b.note, b.answer, "user")?))
+    ok(to_value(&dispatch::decide_from(&s, &id, b.decision, b.limits, b.note, b.answer, "user", b.via.as_deref())?))
 }
 
 // ---------------------------------------------------------------- activity
