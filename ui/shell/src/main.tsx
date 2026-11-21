@@ -1,3 +1,4 @@
+import { receiveGlance, receiveGlanceResult } from "./state/glancePresenter";
 import { render } from "preact";
 import "@mini/kit";
 import "./styles.css";
@@ -40,6 +41,8 @@ setPaletteDispatchHandler(handlePaletteDispatch);
     appMenuCommand(id: unknown): boolean;
     glanceDispatch(m: unknown): boolean;
     glanceWatch(m: unknown): boolean;
+    glance(m: unknown): boolean;
+    glanceResult(m: unknown): boolean;
   };
 }).__MINI_SHELL__ = {
   command: runCommand,
@@ -69,6 +72,9 @@ setPaletteDispatchHandler(handlePaletteDispatch);
   // The glance relay (state/glanceBoot.ts): a press in the menu bar popover or the notch island, and whether one is open.
   glanceDispatch: receiveGlanceDispatch,
   glanceWatch: receiveGlanceWatch,
+  // The presenter's side (state/glancePresenter.ts): the model to draw, and the answer to a press.
+  glance: receiveGlance,
+  glanceResult: receiveGlanceResult,
 };
 
 // The shell's own console warnings and errors reach the desktop's log file (docs/dev/LOGS.md).

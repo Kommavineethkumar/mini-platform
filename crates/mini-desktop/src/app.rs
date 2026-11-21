@@ -740,6 +740,11 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                     }
                 }
                 ShellIpc::GlanceAct { id, act } if native.is_glance_presenter(&win) => {
+                    // Going somewhere in Mini: the popover closes and the main window comes forward, then the shell navigates.
+                    if act.get("kind").and_then(|k| k.as_str()) == Some("open") {
+                        native.hide_menubar();
+                        bgrt.open(&native, target);
+                    }
                     if native.has_window(MAIN_WINDOW) {
                         native.run_in_shell(&scripts::glance_dispatch_script(&win, &id, &act));
                     } else {
