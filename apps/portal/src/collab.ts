@@ -40,7 +40,12 @@ export type SnapshotView =
   | { kind: "packet"; title: string; revision: number; entries: PacketView[] };
 
 /** One page in a research packet. `href` is set only for web links: anything else is shown as plain text. */
-export interface PacketView { title: string; url: string; href: string | null; note: string | null; excerpt: string | null; addedAt: number | null }
+export interface PacketView { title: string; url: string; href: string | null; note: string | null; excerpt: string | null; addedAt: number | null; evidence: EvidenceKind | null; capturedAt: number | null; by: string | null }
+
+/** What a saved entry is: a quote a person selected, a summary an Agent wrote, or a claim nobody has checked. Null on packets from before evidence review. */
+export type EvidenceKind = "quote" | "summary" | "claim";
+export const EVIDENCE_KINDS: readonly EvidenceKind[] = ["quote", "summary", "claim"];
+export const EVIDENCE_LABEL: Record<EvidenceKind, string> = { quote: "Quote", summary: "Agent summary", claim: "Unverified claim" };
 
 /** A research packet (Browser: "Send research packet"): an ordered list of pages with notes. Null when `body` is not one. */
 export function packetOf(body: unknown): Extract<SnapshotView, { kind: "packet" }> | null {
@@ -52,8 +57,56 @@ export function packetOf(body: unknown): Extract<SnapshotView, { kind: "packet" 
     .map((e: any) => ({
       title: str(e.title) ?? e.url, url: e.url, href: /^https?:\/\//i.test(e.url) ? e.url : null,
       note: str(e.note), excerpt: str(e.excerpt), addedAt: typeof e.addedAt === "number" ? e.addedAt : null,
+      evidence: EVIDENCE_KINDS.includes(e.kind) ? e.kind : null,
+      capturedAt: typeof e.capturedAt === "number" ? e.capturedAt : null,
+      by: e.kind === "summary" ? str(e.by) : null,
     }));
   return { kind: "packet", title: str(b.title) ?? "Research packet", revision: typeof b.revision === "number" ? b.revision : 1, entries };
+}
+
+/** What a reviewer saw when they reopened the page: it still holds, it differs, or it could not be opened. */
+export type ReviewCheck = "unchanged" | "changed" | "unavailable" | "unchecked";
+export interface ReviewView {
+  entry: number; url: string; verdict: "verified" | "disputed"; note: string | null; check: ReviewCheck;
+  checkedAt: number | null; reviewerId: string; reviewerName: string; at: number;
+}
+const CHECKS: readonly ReviewCheck[] = ["unchanged", "changed", "unavailable", "unchecked"];
+
+/** One teammate's review of one entry (a `note` snapshot the Browser writes). Null when `body` is not one. */
+export function reviewOf(body: unknown, who: { id: string; name?: string | null; at?: number }): (ReviewView & { packetId: string }) | null {
+  let b: any = body;
+  if (typeof b === "string") { try { b = JSON.parse(b); } catch { return null; } }
+  if (!b || typeof b !== "object" || b.type !== "evidence-review" || typeof b.packetId !== "string") return null;
+  if (b.verdict !== "verified" && b.verdict !== "disputed") return null;
+  if (!Number.isInteger(b.entry) || b.entry < 0) return null;
+  return {
+    packetId: b.packetId, entry: b.entry, url: typeof b.url === "string" ? b.url : "", verdict: b.verdict, note: str(b.note),
+    check: CHECKS.includes(b.check?.kind) ? b.check.kind : "unchecked", checkedAt: typeof b.checkedAt === "number" ? b.checkedAt : null,
+    reviewerId: who.id, reviewerName: who.name?.trim() || "Someone", at: who.at ?? 0,
+  };
+}
+
+/**
+ * Reviews for one packet grouped by entry. Each reviewer counts once per entry: their latest review wins, so changing
+ * your mind is a new review, never an edit of the old one or of the citation.
+ */
+export function reviewsByEntry(packetId: string, notes: { id: string; authorId: string; authorName?: string | null; createdAt: number; body: unknown }[]): Map<number, ReviewView[]> {
+  const latest = new Map<string, ReviewView>();
+  for (const n of [...notes].sort((a, c) => a.createdAt - c.createdAt)) {
+    const r = reviewOf(n.body, { id: n.authorId, name: n.authorName, at: n.createdAt });
+    if (!r || r.packetId !== packetId) continue;
+    const { packetId: _p, ...view } = r;
+    latest.set(`${r.entry}\u0000${r.reviewerId}`, view);
+  }
+  const out = new Map<number, ReviewView[]>();
+  for (const v of latest.values()) out.set(v.entry, [...(out.get(v.entry) ?? []), v]);
+  return out;
+}
+
+/** The standing of one entry: nobody has looked, only confirmations, only objections, or teammates disagree. */
+export function entryStatus(reviews: readonly ReviewView[]): "unreviewed" | "verified" | "disputed" | "contested" {
+  const v = reviews.some((r) => r.verdict === "verified"), d = reviews.some((r) => r.verdict === "disputed");
+  return v && d ? "contested" : v ? "verified" : d ? "disputed" : "unreviewed";
 }
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v : null);
