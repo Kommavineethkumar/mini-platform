@@ -248,6 +248,8 @@ async fn changed_portal_epoch_refreshes_the_me_tree_and_invalidates_every_scope(
     rig.wait_for(|e| e["type"] == "portal.event" && e["seq"] == 1, Duration::from_secs(3)).await;
     let resync = rig.wait_for(|e| e["type"] == "portal.resync", Duration::from_secs(3)).await;
     assert_eq!(resync["seq"], 1);
+    // A new epoch may be a restore: the room drivers re-send what the portal no longer has (PORTAL_API.md).
+    assert_eq!(resync["restored"], true);
     let invalidate = rig.wait_for(|e| e["type"] == "portal.invalidate" && e["seq"] == 1 && e["scopes"].as_array().is_some_and(|s| s.len() == 6), Duration::from_secs(1)).await;
     assert_eq!(invalidate["scopes"], json!(["tasks", "snapshots", "members", "catalog", "tree", "policy"]));
     assert!(rig.mock.lock().unwrap().calls.iter().any(|c| c == "sse:since=1"));
@@ -263,6 +265,8 @@ async fn explicit_resync_frame_refreshes_even_when_head_matches_cursor() {
     rig.wait_for(|e| e["type"] == "portal.event" && e["seq"] == 1, Duration::from_secs(3)).await;
     let resync = rig.wait_for(|e| e["type"] == "portal.resync" && e["seq"] == 1, Duration::from_secs(3)).await;
     assert_eq!(resync["orgId"], "org_1");
+    // Same epoch: the portal only dropped part of its feed, it did not lose acknowledged writes.
+    assert_eq!(resync["restored"], false);
     let invalidate = rig.wait_for(|e| e["type"] == "portal.invalidate" && e["seq"] == 1 && e["scopes"].as_array().is_some_and(|s| s.len() == 6), Duration::from_secs(1)).await;
     assert_eq!(invalidate["scopes"], json!(["tasks", "snapshots", "members", "catalog", "tree", "policy"]));
     rig.finish().await;

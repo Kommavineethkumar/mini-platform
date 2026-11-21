@@ -88,10 +88,16 @@ Stages and **verified** results:
    the queued write reaches the portal **exactly once** and all four checks still pass.
 3. **Cold restore.** A cold copy is taken, then Sam writes another room value. The portal is stopped and the data dir is
    replaced with the copy. On start, the portal epoch changes and all four checks pass. The pre-backup queued write is present
-   once. **The write made after the backup is gone, and no client re-sends it**, even though Sam's host had already had it
-   acknowledged. New writes after the restore work. A guest's comment is refused (403), as documented.
+   once. The restore drops Sam's post-backup room write, but his host sees the epoch change and **re-sends it; it lands exactly
+   once**, and both Sam and A see it once. Writes the backup already held are not sent again. New writes after the restore work.
+   A guest's comment is refused (403), as documented.
 
-Before a restore, tell the team that anything they saved after the backup time must be redone. The clients will not replay it.
+Before a restore, tell the team which work after the backup time must be redone, because the clients cannot replay it:
+task edits, comments, invites and other REST changes; room messages; and room writes made in a room that is not open on its
+host when that host next reaches the portal (an offline host catches up when it reconnects), or whose writes are older than 7 days or beyond its last 200 per room. Shared room
+writes (Notes, Canvas, Team Board rooms) come back on their own from the host that made them. If someone changed the same
+item in the meantime, the re-send shows that person a conflict to redo instead of overwriting the newer value. The details
+are in docs/PORTAL_API.md, "Restore and resend".
 
 ## 5b. Rollout checklist (for a small team)
 
@@ -115,7 +121,8 @@ the portal exits on start (a migration error in the log). To roll back: stop, pu
 backup, start, and run the same verify list. Writes made on the new version are lost, so tell the team.
 
 **Restore** (data loss or corruption) follows the same steps with the latest good backup. Expect the epoch to change. Clients
-resync on their own, but work saved after the backup is not replayed (see 5a).
+resync on their own. Each host, once it reaches the portal with the room open, re-sends its own shared room writes the backup lost. Everything
+else saved after the backup must be redone (see the list in 5a).
 
 **Version skew.** Tested: a client from 0.1.0 against a portal from 0.1.1-beta.1 can reconnect, read, and patch a shared task,
 and its audit row is written (same schema). Untested: a newer client against an older portal, any release that adds a portal

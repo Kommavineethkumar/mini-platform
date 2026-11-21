@@ -208,11 +208,14 @@ export function fakeCollabRelay() {
 /** The portal's collab routes behind `host.request`. `up = false` answers 404 (routes missing / portal unreachable). */
 export function fakePortal() {
   const p = {
-    up: true, head: 0, entries: {} as Record<string, any>, arrangement: {} as Record<string, any>,
+    up: true, head: 0, clock: 1000, entries: {} as Record<string, any>, arrangement: {} as Record<string, any>,
     calls: [] as { method: string; path: string; body?: any }[],
     reject: null as null | ((op: any) => { code: string; current?: unknown } | null),
     /** A change made by somebody else, straight on the server. */
-    set(id: string, value: unknown) { p.entries[id] = { value, seq: ++p.head, by: "usr_other", at: 1 }; return p.entries[id]; },
+    set(id: string, value: unknown) { p.entries[id] = { value, seq: ++p.head, by: "usr_other", at: ++p.clock }; return p.entries[id]; },
+    /** A backup of the room as it stands, and a cold restore of one (the clock keeps running, like a real one). */
+    backup: () => copy({ head: p.head, entries: p.entries, arrangement: p.arrangement }),
+    restore(b: { head: number; entries: Record<string, any>; arrangement: Record<string, any> }) { const c = copy(b); p.head = c.head; p.entries = c.entries; p.arrangement = c.arrangement; },
     opsPosted: () => p.calls.filter((c) => c.method === "POST" && c.path.includes("/ops")).flatMap((c) => c.body.ops as any[]),
     gets: () => p.calls.filter((c) => c.method === "GET").length,
     async request(method: string, path: string, body?: any): Promise<unknown> {
@@ -224,10 +227,14 @@ export function fakePortal() {
       (body.ops as any[]).forEach((op, i) => {
         const rej = p.reject?.(op);
         if (rej) { res.rejected.push({ i, ...rej }); return; }
-        const seq = ++p.head;
-        if (op.op === "arr") p.arrangement[op.key] = op.value === null ? { tomb: true, seq, by: "usr_me" } : { value: op.value, seq, by: "usr_me" };
-        else p.entries[op.id] = op.op === "set" ? { value: op.value, seq, by: "usr_me", at: 1 } : { tomb: true, seq, by: "usr_me", at: 1 };
-        res.applied.push({ i, seq });
+        // `ifSeq` as the portal checks it: the live row's seq, 0 for none (a tombstone counts as none). An op with a
+        // `base` the portal would merge instead: this fake just takes it.
+        const cur = op.op === "arr" ? undefined : p.entries[op.id];
+        if (op.op !== "arr" && op.ifSeq !== undefined && !("base" in op) && op.ifSeq !== (cur && !cur.tomb ? cur.seq : 0)) { res.rejected.push({ i, code: "conflict", current: cur }); return; }
+        const seq = ++p.head, at = ++p.clock;
+        if (op.op === "arr") p.arrangement[op.key] = op.value === null ? { tomb: true, seq, by: "usr_me", at } : { value: op.value, seq, by: "usr_me", at };
+        else p.entries[op.id] = op.op === "set" ? { value: op.value, seq, by: "usr_me", at } : { tomb: true, seq, by: "usr_me", at };
+        res.applied.push({ i, seq, at });
       });
       res.head = p.head;
       return res;
