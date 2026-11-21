@@ -85,10 +85,11 @@ describe("Look", () => {
 describe("Liquid Glass group", () => {
   beforeEach(() => { setGlassSupported(true); setLook("liquid"); setGlassStyle("regular"); });
 
-  it("starts on the Reference reflections, offers Custom once a slider moves, and goes back with a preset", async () => {
+  it("starts with the reflections Off, under the extra light effects, offers Custom once a slider moves, and goes back with a preset", async () => {
     page();
+    expect(row("glass-reflection")?.closest(".set-group")?.querySelector(".set-group-head")?.textContent).toContain("Extra light effects");
     expect(tabs("Reflections").map((b) => b.textContent)).toEqual(["Off", "Subtle", "Reference"]);
-    expect(selected("Reflections")).toBe("Reference");
+    expect(selected("Reflections")).toBe("Off");
     slide("Rim", 12);
     expect(selected("Reflections")).toBe("Custom");
     pick("Reflections", "Subtle");

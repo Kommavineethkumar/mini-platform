@@ -62,7 +62,9 @@ components looked washed out. Do not reuse its CSS material.
 
 New module `glass.rs`, ported from the spike. One `GlassLayer` per window:
 
-- `host`: an `NSView` inserted below the webview, above the existing vibrancy view.
+- `host`: an `NSView` inserted below the webview, above the existing vibrancy view. While glass is
+  on, the vibrancy view is hidden, so the glass refracts the real desktop (or the wallpaper) rather
+  than an already blurred picture; turning glass off, or falling back, shows it again.
 - `wallpaper`: a layer-backed `NSView` (aspect-fill image). Hidden = desktop pass-through.
 - `panels`: `HashMap<String, NSGlassEffectView>` keyed by a stable id from the page. Each has frame,
   corner radius, style (regular/clear) and optional tint colour.
@@ -122,7 +124,10 @@ the same glass layer, one overlay per panel, never in CSS:
 - `follow`: optional, the sheen shifts slightly with the pointer. Off under reduced motion.
 
 All are 0–100 sliders (angle in degrees) under `appearance.glass.reflection.*`, with presets
-"Subtle", "Reference" (tuned to the screenshots) and "Off". At 0 the overlay layers are not created.
+"Subtle", "Reference" (tuned to the screenshots) and "Off". The default is "Off" (revised
+2026-11-21 after review): Apple's glass already draws its own edge light, so out of the box the
+user sees only that, and these sliders sit under "Extra light effects" for anyone who wants more.
+At 0 the overlay layers are not created.
 Colours come from white at varying alpha only, so reflections stay wallpaper-neutral.
 
 Wire format: an additive `reflection` object on the `glass config` message. Built as phase 1b, after

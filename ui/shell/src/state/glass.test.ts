@@ -30,10 +30,11 @@ afterEach(async () => {
 });
 
 describe("glass settings", () => {
-  it("defaults to Classic with the Reference reflections, and ignores unknown or out-of-range values", () => {
+  it("defaults to Classic with the reflections off, and ignores unknown or out-of-range values", () => {
     expect(glassFromSettings({})).toEqual(GLASS_DEFAULTS);
     expect(GLASS_DEFAULTS.look).toBe("classic");
-    expect(GLASS_DEFAULTS.reflection).toEqual(REFLECTION_PRESETS.reference);
+    expect(GLASS_DEFAULTS.reflection).toEqual(REFLECTION_PRESETS.off);
+    expect(GLASS_DEFAULTS.reflection.follow).toBe(false);
     const bad = glassFromSettings({
       "appearance.look": "glass", "appearance.glass.wallpaper": "  ", "appearance.glass.style": "frosted", "appearance.glass.tint": "red",
       "appearance.glass.tintStrength": 140, "appearance.glass.motion": "none", "appearance.glass.reflection.angle": -1, "appearance.glass.reflection.follow": "yes",
@@ -76,7 +77,7 @@ describe("saving", () => {
     await flush();
     expect(lookPref.value).toBe("liquid");
     expect(glassTintStrength.value).toBe(100);
-    expect(glassReflection.value).toEqual({ ...REFLECTION_PRESETS.reference, rim: 0, angle: 360, follow: false });
+    expect(glassReflection.value).toEqual({ ...REFLECTION_PRESETS.off, rim: 0, angle: 360, follow: false });
     expect(Object.assign({}, ...saved())).toEqual({
       "appearance.look": "liquid", "appearance.glass.tintStrength": 100, "appearance.glass.wallpaper": null,
       "appearance.glass.reflection.rim": 0, "appearance.glass.reflection.angle": 360, "appearance.glass.reflection.follow": false,

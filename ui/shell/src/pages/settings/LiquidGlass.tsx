@@ -63,29 +63,33 @@ export function LiquidGlassGroup() {
   if (preset === "custom") presets.push({ value: "custom", label: "Custom" });
   const pickPreset = (p: ReflectionPreset | "custom") => { if (p !== "custom") setGlassReflection(REFLECTION_PRESETS[p]); };
   return (
-    <SettingGroup title="Liquid Glass">
-      <Setting id="glass-wallpaper" title="Wallpaper" sub="The picture behind the glass." help="Mini draws it behind its own windows only. Leave it empty to let your real desktop show through."
-        control={<WallpaperControl />} />
-      <Setting id="glass-style" title="Glass" sub="Regular frosts; Clear shows more behind it."
-        control={<Segmented<GlassStyle> label="Glass" value={glassStyle.value} onChange={setGlassStyle} items={[{ value: "regular", label: "Regular" }, { value: "clear", label: "Clear" }]} />} />
-      <Setting id="glass-tint" title="Tint" sub="Color the glass."
-        control={<Select<GlassTint> label="Tint" width={180} value={tint} onChange={setGlassTint} options={[{ value: "none", label: "None" }, { value: "dark", label: "Dark" }, { value: "light", label: "Light" }, { value: "accent", label: "Accent" }]} />} />
-      {tint !== "none" && <Setting id="glass-tint-strength" title="Tint strength" sub="How much color the glass takes."
-        control={<Slider label="Tint strength" value={glassTintStrength.value} max={100} unit="%" onInput={setGlassTintStrength} />} />}
-      <Setting id="glass-motion" title="Glass motion" sub="Reduced stops springs and pulses on glass." help="Mini also stops them whenever your Motion setting or macOS asks for reduced motion."
-        control={<Segmented<GlassMotion> label="Glass motion" value={glassMotion.value} onChange={setGlassMotion} items={[{ value: "full", label: "Full" }, { value: "reduced", label: "Reduced" }]} />} />
-      <Setting id="glass-reflection" title="Reflections" sub="Light on the glass edges and surface." help="Reference matches the look Liquid Glass was designed against. Moving a slider below makes your own mix."
-        control={<Segmented<ReflectionPreset | "custom"> label="Reflections" value={preset} onChange={pickPreset} items={presets} />} />
-      <Setting id="glass-rim" title="Rim" sub="The highlight along each edge."
-        control={<Slider label="Rim" value={r.rim} max={REFLECTION_MAX.rim} unit="%" onInput={(rim) => setGlassReflection({ rim })} />} />
-      <Setting id="glass-sheen" title="Sheen" sub="The diagonal sweep across the surface."
-        control={<Slider label="Sheen" value={r.sheen} max={REFLECTION_MAX.sheen} unit="%" onInput={(sheen) => setGlassReflection({ sheen })} />} />
-      <Setting id="glass-bloom" title="Bloom" sub="How much the picture behind brightens."
-        control={<Slider label="Bloom" value={r.bloom} max={REFLECTION_MAX.bloom} unit="%" onInput={(bloom) => setGlassReflection({ bloom })} />} />
-      <Setting id="glass-angle" title="Light angle" sub="Where the light comes from."
-        control={<Slider label="Light angle" value={r.angle} max={REFLECTION_MAX.angle} unit="°" onInput={(angle) => setGlassReflection({ angle })} />} />
-      <Setting id="glass-follow" title="Follow the pointer" sub="The sheen shifts as the pointer moves." help="Off whenever motion is reduced."
-        control={<Toggle label="Follow the pointer" on={r.follow} onChange={(follow) => setGlassReflection({ follow })} />} />
-    </SettingGroup>
+    <>
+      <SettingGroup title="Liquid Glass">
+        <Setting id="glass-wallpaper" title="Wallpaper" sub="The picture behind the glass." help="Mini draws it behind its own windows only. Leave it empty to let your real desktop show through."
+          control={<WallpaperControl />} />
+        <Setting id="glass-style" title="Glass" sub="Regular frosts; Clear shows more behind it."
+          control={<Segmented<GlassStyle> label="Glass" value={glassStyle.value} onChange={setGlassStyle} items={[{ value: "regular", label: "Regular" }, { value: "clear", label: "Clear" }]} />} />
+        <Setting id="glass-tint" title="Tint" sub="Color the glass."
+          control={<Select<GlassTint> label="Tint" width={180} value={tint} onChange={setGlassTint} options={[{ value: "none", label: "None" }, { value: "dark", label: "Dark" }, { value: "light", label: "Light" }, { value: "accent", label: "Accent" }]} />} />
+        {tint !== "none" && <Setting id="glass-tint-strength" title="Tint strength" sub="How much color the glass takes."
+          control={<Slider label="Tint strength" value={glassTintStrength.value} max={100} unit="%" onInput={setGlassTintStrength} />} />}
+        <Setting id="glass-motion" title="Glass motion" sub="Reduced stops springs and pulses on glass." help="Mini also stops them whenever your Motion setting or macOS asks for reduced motion."
+          control={<Segmented<GlassMotion> label="Glass motion" value={glassMotion.value} onChange={setGlassMotion} items={[{ value: "full", label: "Full" }, { value: "reduced", label: "Reduced" }]} />} />
+      </SettingGroup>
+      <SettingGroup title="Extra light effects" sub="Mini uses Apple's glass as it is. These add light of our own on top. Off by default.">
+        <Setting id="glass-reflection" title="Reflections" sub="Light on the glass edges and surface." help="Reference matches the look Liquid Glass was designed against. Moving a slider below makes your own mix."
+          control={<Segmented<ReflectionPreset | "custom"> label="Reflections" value={preset} onChange={pickPreset} items={presets} />} />
+        <Setting id="glass-rim" title="Rim" sub="The highlight along each edge."
+          control={<Slider label="Rim" value={r.rim} max={REFLECTION_MAX.rim} unit="%" onInput={(rim) => setGlassReflection({ rim })} />} />
+        <Setting id="glass-sheen" title="Sheen" sub="The diagonal sweep across the surface."
+          control={<Slider label="Sheen" value={r.sheen} max={REFLECTION_MAX.sheen} unit="%" onInput={(sheen) => setGlassReflection({ sheen })} />} />
+        <Setting id="glass-bloom" title="Bloom" sub="How much the picture behind brightens."
+          control={<Slider label="Bloom" value={r.bloom} max={REFLECTION_MAX.bloom} unit="%" onInput={(bloom) => setGlassReflection({ bloom })} />} />
+        <Setting id="glass-angle" title="Light angle" sub="Where the light comes from."
+          control={<Slider label="Light angle" value={r.angle} max={REFLECTION_MAX.angle} unit="°" onInput={(angle) => setGlassReflection({ angle })} />} />
+        <Setting id="glass-follow" title="Follow the pointer" sub="The sheen shifts as the pointer moves." help="Off whenever motion is reduced."
+          control={<Toggle label="Follow the pointer" on={r.follow} onChange={(follow) => setGlassReflection({ follow })} />} />
+      </SettingGroup>
+    </>
   );
 }

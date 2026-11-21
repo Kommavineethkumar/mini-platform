@@ -18,7 +18,10 @@ const GLASS_STYLES: readonly GlassStyle[] = ["regular", "clear"];
 const GLASS_TINTS: readonly GlassTint[] = ["none", "dark", "light", "accent"];
 const GLASS_MOTIONS: readonly GlassMotion[] = ["full", "reduced"];
 
-/** Reflection presets. "Reference" is tuned to the reference screenshots and is the default. */
+/**
+ * Reflection presets. "Off" is the default: Apple's glass draws its own edge light, so ours is an optional extra.
+ * "Reference" is tuned to the reference screenshots.
+ */
 export const REFLECTION_PRESETS = {
   off: { rim: 0, sheen: 0, bloom: 0, angle: 315, follow: false },
   subtle: { rim: 35, sheen: 20, bloom: 15, angle: 315, follow: false },
@@ -27,7 +30,7 @@ export const REFLECTION_PRESETS = {
 export type ReflectionPreset = keyof typeof REFLECTION_PRESETS;
 
 export const GLASS_DEFAULTS: GlassPrefs = {
-  look: "classic", wallpaper: null, style: "regular", tint: "none", tintStrength: 50, motion: "full", reflection: { ...REFLECTION_PRESETS.reference },
+  look: "classic", wallpaper: null, style: "regular", tint: "none", tintStrength: 50, motion: "full", reflection: { ...REFLECTION_PRESETS.off },
 };
 
 const KEYS = {
