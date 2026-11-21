@@ -231,7 +231,7 @@ Owner names: an app (`browser app`, `agent app`, `terminal app`, `recipes app`, 
 | B2 Sidebar, drag and drop | shipped | partial | `apps/browser/src/sidebar.ts`, `core/sidebar.ts`, `ui/shell/src/frame/Sidebar.tsx` (Browser/Day/Stacks layouts) | Sidebar entries, nesting by opener and layouts exist; no drag-to-group / drag-to-split / drag-between-windows gestures | M | P2 | core: shell-frame |
 | B3 Tab groups | shipped | done | `core/types.ts` `Group` (name, colour, collapsed), `core/sidebar.ts` actions | No agent "organize tabs" tool (`browser.*` has no group action) | S | P2 | browser app |
 | B4 Split view | shipped | partial | Shell panes (`ui/shell/src/frame/Panes.tsx`, `placement: "beside"`); Browser omnibox "open beside" (`onBeside`) | Two Browser views can sit side by side, but there is no split of two tabs within one view, no swap/resize-even, not restored as a split | M | P2 | core: shell-frame |
-| B5 Multiple windows | shipped | missing | `crates/mini-desktop` opens one Tao window | One window; no tab drag out, merge, or per-window restore | L | P2 | core: mini-desktop |
+| B5 Multiple windows | shipped | partial | `crates/mini-desktop/src/app.rs`: a main window plus pop-out windows; views are sent between windows and merged (`pending_sends`, `close_pop`) | Pop-outs are not restored after a quit (only the main window's per-workspace layout is, via `/api/v1/layout`); pop-outs show the saved layout but editing it happens in the main window | M | P2 | core: mini-desktop |
 | B6 Omnibox | shipped | done | `ui/Omnibox.tsx`, `core/suggest.ts` (tabs, history, bookmarks), ⌘↩ = ask agent | No "do it in the background"; no chat-title suggestions | S | P2 | browser app |
 | B7 Reader | shipped | done | `core/reader.ts`, `ui/Reader.tsx`, `readerPrefs` | Equal for article pages | – | – | browser app |
 | B8 Find in page | shipped | done | `host.webview` op `find` (`crates/mini-desktop/src/ops.rs`), find bar in `ui/Main.tsx`, `findCountScript` | Equal | – | – | browser app |
@@ -302,7 +302,7 @@ Owner names: an app (`browser app`, `agent app`, `terminal app`, `recipes app`, 
 | T1 Terminal view | shipped | done | `apps/terminal` (xterm.js 6, `host.pty` with scrollback replay on reattach), sessions survive closing the view, selection to agent | No standalone terminal-only mode (`mini terminal-ui`) | S | P2 | terminal app |
 | T2 Command history | shipped | missing | – | No shell integration, history search or rerun | M | P1 | terminal app + core: mini-caps (`host.pty` shell hooks) |
 | T3 Find in output, a11y | shipped | missing | – (xterm search addon not used) | – | S | P1 | terminal app |
-| T4 Restore, file drop | shipped | partial | Sessions live while the host runs (`crates/mini-caps/src/pty.rs`) | Not restored after the host restarts; no file drop | M | P2 | terminal app |
+| T4 Restore, file drop | shipped | partial | Sessions live while the host runs (`crates/mini-caps/src/pty.rs`) | Not restored after the host restarts (the saved pane layout drops ended sessions and says so once; nothing is restarted); no file drop | M | P2 | terminal app |
 | T5 Agent use | shipped | partial | `terminal.start.v1`, `terminal.output.v1` | No interactive command session tool with wait-for-exit and sandbox | M | P1 | terminal app |
 
 ### 3.5 Voice
@@ -380,7 +380,7 @@ Owner names: an app (`browser app`, `agent app`, `terminal app`, `recipes app`, 
 | Feature | Original | mini-platform | Where | Gap | Effort | Prio | Owner |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | X1 Team board | shipped | done | `apps/teamboard` (custom fields, templates, My tasks, sidebar), portal `tasks.rs`, `boardcfg.rs`, `boardtpl.rs` | No "run this task with my agent" with Review landing and lead approval for high-risk tasks | M | P1 | teamboard app + agent app |
-| X2 IDE | shipped | partial | `apps/editor` (CodeMirror, tree, tabs, quick open, find, go to line) | No LSP, find in files, diff review, saved-version restore | L | P2 | editor app |
+| X2 IDE | shipped | partial | `apps/editor` (CodeMirror, tree, tabs, quick open, find, go to line); open tabs, front file and cursor return per workspace on reopen (`src/session.ts`), unsaved drafts too (`src/drafts.ts`) | No LSP, find in files, diff review, saved-version restore | L | P2 | editor app |
 | X3 IDE build/debug | shipped | missing | – | – | L | P2 | editor app |
 | X4 Notifications | shipped | done | `notify` cap, badges (CR C1), Agent declares `notify` | – | – | – | – |
 | X5 Mini apps | prototype | done | The platform itself | Far ahead | – | – | core |
