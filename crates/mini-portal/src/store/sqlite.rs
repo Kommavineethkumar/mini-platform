@@ -1,6 +1,8 @@
 //! SQLite implementation of [`Tx`]: WAL, foreign keys on, migrations by name (`schema_migrations`), a small
 //! connection pool. SQL is kept portable: TEXT ids, INTEGER unix-ms timestamps and booleans, TEXT JSON.
 
+mod p59_escalation;
+
 use super::{Backend, CountTable, Tx};
 use crate::model::*;
 use crate::tasks::{Board, Column, TaskComment, TaskRow};
@@ -10,6 +12,8 @@ use serde_json::Value;
 use std::path::Path;
 use std::sync::{Condvar, Mutex};
 use std::time::Duration;
+
+mod release_decision_sql;
 
 const MIGRATIONS: &[Migration] = &[
     Migration { name: "base", hooks: &[], sql: r#"
@@ -462,6 +466,8 @@ CREATE TABLE IF NOT EXISTS kits(
   retracted_at INTEGER,
   PRIMARY KEY(org_id, name, version));
 "# },
+    // The shared compute pool: pools, per-team grants, runners and jobs (`crate::compute_pool`, Prompt 53).
+    Migration { name: "p53_compute_pool", hooks: &[], sql: crate::compute_pool::sqlite::MIGRATION_SQL },
     // An impact report of an Agent policy draft, pinned to the exact draft content it evaluated (`draft_hash`) so a draft
     // edited afterwards is seen as stale (`policy_preview.rs`, Prompt 57).
     Migration { name: "p57_policy_previews", hooks: &[], sql: r#"
@@ -470,6 +476,58 @@ CREATE TABLE IF NOT EXISTS policy_previews(
   draft_hash TEXT NOT NULL, draft_version INTEGER NOT NULL, base_version INTEGER NOT NULL,
   created_by TEXT NOT NULL REFERENCES users(id), created_at INTEGER NOT NULL, report TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS policy_previews_org ON policy_previews(org_id, area, created_at DESC);
+"# },
+    Migration { name: "p58_joint_runs", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS joint_runs(
+  org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, id TEXT NOT NULL, work_order_id TEXT NOT NULL,
+  state TEXT NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  PRIMARY KEY(org_id, id));
+CREATE INDEX IF NOT EXISTS joint_runs_work_order ON joint_runs(org_id, work_order_id);
+"# },
+
+    // Prompt 59: blocked-job escalation (owners per work order, pending decisions with their single escalation).
+    Migration { name: "p59_blocked_escalation", hooks: &[], sql: p59_escalation::SCHEMA },
+
+    // Release readiness decision records (Prompt 60, `crate::release_decision`). Versions and actions are append-only, and nothing
+    // can be added to a frozen record: the triggers back up the service's checks.
+    Migration { name: "p60_release_decision_records", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS release_records(
+  id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, title TEXT NOT NULL,
+  workspace_a TEXT NOT NULL, workspace_b TEXT NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
+  frozen_version INTEGER, frozen_at INTEGER, outcome TEXT);
+CREATE INDEX IF NOT EXISTS release_records_org ON release_records(org_id, created_at);
+CREATE TABLE IF NOT EXISTS release_versions(
+  record_id TEXT NOT NULL REFERENCES release_records(id) ON DELETE CASCADE, version INTEGER NOT NULL,
+  content_hash TEXT NOT NULL, items_json TEXT NOT NULL, reason TEXT NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
+  PRIMARY KEY(record_id, version));
+CREATE TABLE IF NOT EXISTS release_actions(
+  id TEXT PRIMARY KEY, record_id TEXT NOT NULL REFERENCES release_records(id) ON DELETE CASCADE, version INTEGER NOT NULL,
+  workspace_id TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('signoff','decision')),
+  choice TEXT CHECK(choice IS NULL OR choice IN ('proceed','hold')), user_id TEXT NOT NULL,
+  seen_hash TEXT NOT NULL, seen_items_json TEXT NOT NULL, note TEXT NOT NULL, created_at INTEGER NOT NULL,
+  UNIQUE(record_id, version, workspace_id, kind));
+CREATE TRIGGER IF NOT EXISTS release_versions_frozen BEFORE INSERT ON release_versions
+  WHEN (SELECT frozen_version FROM release_records WHERE id = NEW.record_id) IS NOT NULL
+  BEGIN SELECT RAISE(ABORT, 'record_frozen'); END;
+CREATE TRIGGER IF NOT EXISTS release_actions_frozen BEFORE INSERT ON release_actions
+  WHEN (SELECT frozen_version FROM release_records WHERE id = NEW.record_id) IS NOT NULL
+  BEGIN SELECT RAISE(ABORT, 'record_frozen'); END;
+CREATE TRIGGER IF NOT EXISTS release_versions_immutable BEFORE UPDATE ON release_versions
+  BEGIN SELECT RAISE(ABORT, 'release versions are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS release_actions_immutable BEFORE UPDATE ON release_actions
+  BEGIN SELECT RAISE(ABORT, 'sign-offs and decisions are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS release_records_frozen_stays BEFORE UPDATE ON release_records
+  WHEN OLD.frozen_version IS NOT NULL
+  BEGIN SELECT RAISE(ABORT, 'record_frozen'); END;
+"# },
+    // Prompt 56: pausing new dispatch for one work order (a root task and its subtasks). One row per order, `revision` is the
+    // compare-and-set fence between supervisors; a task deleted takes its row with it.
+    Migration { name: "p56_dispatch_pauses", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS p56_dispatch_pauses(
+  task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+  org_id TEXT NOT NULL, paused INTEGER NOT NULL, revision INTEGER NOT NULL, reason TEXT NOT NULL DEFAULT '',
+  paused_by TEXT, paused_at INTEGER, resumed_by TEXT, resumed_at INTEGER);
+CREATE INDEX IF NOT EXISTS p56_dispatch_pauses_org ON p56_dispatch_pauses(org_id);
 "# },
     // A request for a high-risk task's approval reaches the people who can decide it, once per task (notifications_shape).
     Migration { name: "review_request_notifications", hooks: &[notifications_shape], sql: "SELECT 1;" },
@@ -922,7 +980,7 @@ pub fn db_err(e: rusqlite::Error) -> MiniError {
     MiniError::internal(format!("database error: {e}"))
 }
 
-struct SqliteTx<'a> {
+pub(crate) struct SqliteTx<'a> {
     tx: &'a Transaction<'a>,
     /// Audit rows inserted in this transaction (see [`Tx::take_audit_log`]).
     audit_log: Vec<AuditRow>,
@@ -1238,6 +1296,22 @@ fn opt_col<T>(r: &Row, idx: usize, f: fn(&str) -> MiniResult<T>) -> rusqlite::Re
 fn writers_json(w: &std::collections::BTreeSet<Writer>) -> String {
     Value::Array(w.iter().map(|w| Value::String(w.to_string())).collect()).to_string()
 }
+const PAUSE_COLS: &str = "task_id, org_id, paused, revision, reason, paused_by, paused_at, resumed_by, resumed_at";
+
+fn pause_row(r: &Row) -> rusqlite::Result<DispatchPause> {
+    Ok(DispatchPause {
+        task_id: r.get(0)?,
+        org_id: r.get(1)?,
+        paused: r.get(2)?,
+        revision: r.get(3)?,
+        reason: r.get(4)?,
+        paused_by: r.get(5)?,
+        paused_at: r.get(6)?,
+        resumed_by: r.get(7)?,
+        resumed_at: r.get(8)?,
+    })
+}
+
 fn task_row(r: &Row) -> rusqlite::Result<TaskRow> {
     let labels: Value = json_col(r, 12)?;
     let work = match opt_col(r, 24, WorkState::parse)? {
@@ -1356,6 +1430,10 @@ fn access_review_item_row(r: &Row) -> rusqlite::Result<AccessReviewItemRow> {
     Ok(AccessReviewItemRow{review_id:r.get(0)?,user_id:r.get(1)?,role_snapshot:r.get(2)?,decision:r.get(3)?,reviewer_id:r.get(4)?,note:r.get(5)?,decided_at:r.get(6)?})
 }
 
+const JOINT_RUN_COLS: &str = "org_id, id, work_order_id, state, body, created_at, updated_at";
+fn joint_run_row(r: &Row) -> rusqlite::Result<JointRunRow> {
+    Ok(JointRunRow { org_id: r.get(0)?, id: r.get(1)?, work_order_id: r.get(2)?, state: r.get(3)?, body: r.get(4)?, created_at: r.get(5)?, updated_at: r.get(6)? })
+}
 const KIT_COLS: &str = "org_id, name, version, description, body, created_by, created_at, retracted_at";
 fn kit_row(r: &Row) -> rusqlite::Result<KitRow> {
     Ok(KitRow {
@@ -1567,7 +1645,7 @@ fn member_table(s: MemberScope) -> (&'static str, &'static str) {
 }
 
 impl SqliteTx<'_> {
-    fn one<T>(
+    pub(crate) fn one<T>(
         &self,
         sql: &str,
         p: impl rusqlite::Params,
@@ -1576,7 +1654,7 @@ impl SqliteTx<'_> {
         let mut st = self.tx.prepare_cached(sql).map_err(db_err)?;
         st.query_row(p, f).optional().map_err(db_err)
     }
-    fn many<T>(
+    pub(crate) fn many<T>(
         &self,
         sql: &str,
         p: impl rusqlite::Params,
@@ -1586,7 +1664,7 @@ impl SqliteTx<'_> {
         let rows = st.query_map(p, f).map_err(db_err)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(db_err)
     }
-    fn exec(&self, sql: &str, p: impl rusqlite::Params) -> MiniResult<u64> {
+    pub(crate) fn exec(&self, sql: &str, p: impl rusqlite::Params) -> MiniResult<u64> {
         let mut st = self.tx.prepare_cached(sql).map_err(db_err)?;
         st.execute(p).map(|n| n as u64).map_err(db_err)
     }
@@ -2474,6 +2552,9 @@ impl Tx for SqliteTx<'_> {
         self.audit_log.push(a.clone());
         Ok(())
     }
+    fn pool(&mut self) -> &mut dyn crate::compute_pool::store::PoolTx {
+        self
+    }
     fn take_audit_log(&mut self) -> Vec<AuditRow> {
         std::mem::take(&mut self.audit_log)
     }
@@ -2633,6 +2714,28 @@ impl Tx for SqliteTx<'_> {
             params![org_id, prefix],
             task_row,
         )
+    }
+    fn dispatch_pause(&mut self, task_id: &str) -> MiniResult<Option<DispatchPause>> {
+        self.one(&format!("SELECT {PAUSE_COLS} FROM p56_dispatch_pauses WHERE task_id = ?1"), [task_id], pause_row)
+    }
+    fn dispatch_pauses_for_org(&mut self, org_id: &str) -> MiniResult<Vec<DispatchPause>> {
+        self.many(&format!("SELECT {PAUSE_COLS} FROM p56_dispatch_pauses WHERE org_id = ?1 ORDER BY task_id"), [org_id], pause_row)
+    }
+    fn dispatch_pause_swap(&mut self, n: &DispatchPause, expect: i64) -> MiniResult<bool> {
+        let rows = if expect == 0 {
+            self.exec(
+                "INSERT OR IGNORE INTO p56_dispatch_pauses(task_id, org_id, paused, revision, reason, paused_by, paused_at, resumed_by, resumed_at) \
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+                params![n.task_id, n.org_id, n.paused, n.revision, n.reason, n.paused_by, n.paused_at, n.resumed_by, n.resumed_at],
+            )?
+        } else {
+            self.exec(
+                "UPDATE p56_dispatch_pauses SET paused = ?3, revision = ?4, reason = ?5, paused_by = ?6, paused_at = ?7, resumed_by = ?8, resumed_at = ?9 \
+                 WHERE task_id = ?1 AND revision = ?10",
+                params![n.task_id, n.org_id, n.paused, n.revision, n.reason, n.paused_by, n.paused_at, n.resumed_by, n.resumed_at, expect],
+            )?
+        };
+        Ok(rows == 1)
     }
     fn adopt_legacy_bot_tasks(&mut self, org_id: &str, creator: &str, label: &str, address: &Address) -> MiniResult<Vec<String>> {
         let ids: Vec<String> = self.many(
@@ -3044,6 +3147,31 @@ impl Tx for SqliteTx<'_> {
         self.exec("DELETE FROM snapshots WHERE expires_at < ?1", [before])
     }
 
+    fn release_insert_record(&mut self, r: &crate::release_decision::RecordRow) -> MiniResult<()> {
+        self.release_insert_record_sql(r)
+    }
+    fn release_record(&mut self, id: &str) -> MiniResult<Option<crate::release_decision::RecordRow>> {
+        self.release_record_sql(id)
+    }
+    fn release_records_for_org(&mut self, org_id: &str) -> MiniResult<Vec<crate::release_decision::RecordRow>> {
+        self.release_records_for_org_sql(org_id)
+    }
+    fn release_freeze(&mut self, id: &str, version: i64, outcome: &str, at: i64) -> MiniResult<bool> {
+        self.release_freeze_sql(id, version, outcome, at)
+    }
+    fn release_insert_version(&mut self, v: &crate::release_decision::VersionRow) -> MiniResult<()> {
+        self.release_insert_version_sql(v)
+    }
+    fn release_versions(&mut self, record_id: &str) -> MiniResult<Vec<crate::release_decision::VersionRow>> {
+        self.release_versions_sql(record_id)
+    }
+    fn release_insert_action(&mut self, a: &crate::release_decision::ActionRow) -> MiniResult<()> {
+        self.release_insert_action_sql(a)
+    }
+    fn release_actions(&mut self, record_id: &str) -> MiniResult<Vec<crate::release_decision::ActionRow>> {
+        self.release_actions_sql(record_id)
+    }
+
     fn kits_latest(&mut self, org_id: &str) -> MiniResult<Vec<KitRow>> {
         self.many(
             &format!(
@@ -3081,6 +3209,20 @@ impl Tx for SqliteTx<'_> {
             "UPDATE kits SET retracted_at = ?3 WHERE org_id = ?1 AND name = ?2 AND retracted_at IS NULL",
             params![org_id, name, at],
         )
+    }
+    fn joint_run(&mut self, org_id: &str, id: &str) -> MiniResult<Option<JointRunRow>> {
+        Ok(self.many(&format!("SELECT {JOINT_RUN_COLS} FROM joint_runs WHERE org_id = ?1 AND id = ?2"), [org_id, id], joint_run_row)?.into_iter().next())
+    }
+    fn joint_runs_for_org(&mut self, org_id: &str) -> MiniResult<Vec<JointRunRow>> {
+        self.many(&format!("SELECT {JOINT_RUN_COLS} FROM joint_runs WHERE org_id = ?1 ORDER BY created_at DESC, id"), [org_id], joint_run_row)
+    }
+    fn put_joint_run(&mut self, r: &JointRunRow) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO joint_runs(org_id, id, work_order_id, state, body, created_at, updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7) \
+             ON CONFLICT(org_id, id) DO UPDATE SET state = excluded.state, body = excluded.body, updated_at = excluded.updated_at",
+            params![r.org_id, r.id, r.work_order_id, r.state, r.body, r.created_at, r.updated_at],
+        )?;
+        Ok(())
     }
     fn kit_names(&mut self, org_id: &str) -> MiniResult<Vec<String>> {
         self.many("SELECT DISTINCT name FROM kits WHERE org_id = ?1 AND retracted_at IS NULL", [org_id], |r| r.get(0))
