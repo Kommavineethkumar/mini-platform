@@ -545,6 +545,13 @@ pub fn router(state: PortalState) -> Router {
         )
         .route("/orgs/{org}/snapshots/{id}/pin", post(pin_snapshot))
         .route("/snapshots/{token}", get(open_snapshot))
+        // Decision records (`service::decisions`): versions live beside a task labelled "Decision".
+        .route("/tasks/{id}/decision", get(get_decision))
+        .route("/tasks/{id}/decision/versions", post(suggest_decision))
+        .route("/tasks/{id}/decision/versions/{n}/{verdict}", post(decide_decision))
+        .route("/tasks/{id}/decision/reviews", post(record_decision_review))
+        .route("/tasks/{id}/decisions", get(task_decisions))
+        .route("/orgs/{org}/snapshots/{id}/decisions", get(snapshot_decisions))
         .route("/workspaces/{ws}/work-orders", get(list_work_orders).post(create_work_order))
         .route("/work-orders/{id}", get(get_work_order))
         .route("/work-orders/{id}/{step}", post(step_work_order))
@@ -2447,6 +2454,69 @@ async fn remove_task_dependency(
     Path((id, dep_id)): Path<(String, String)>,
 ) -> ApiResult {
     write!(s, c, |tx, u| tasks::remove_dependency(tx, u, &id, &dep_id))
+}
+
+async fn get_decision(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::decisions::view(tx, u, &id))
+}
+
+async fn suggest_decision(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+    JsonIn(b): JsonIn<service::decisions::VersionIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::decisions::suggest(tx, u, &id, b))
+}
+
+/// `POST /tasks/{id}/decision/versions/{n}/approve` or `.../decline`.
+async fn decide_decision(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((id, n, verdict)): Path<(String, i64, String)>,
+) -> ApiResult {
+    let approve = match verdict.as_str() {
+        "approve" => true,
+        "decline" => false,
+        _ => return Err(MiniError::not_found("Not found.").into()),
+    };
+    write!(s, c, |tx, u| service::decisions::decide(tx, u, &id, n, approve))
+}
+
+async fn record_decision_review(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+    JsonIn(b): JsonIn<service::decisions::ReviewIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::decisions::record_review(tx, u, &id, b.kind, &b.id))
+}
+
+async fn task_decisions(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::decisions::for_work(tx, u, DecisionLinkKind::Task, &id))
+}
+
+/// The snapshot must belong to the org in the path; anything else is not found.
+async fn snapshot_decisions(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, id)): Path<(String, String)>,
+) -> ApiResult {
+    read!(s, c, |tx, u| {
+        let o = service::find_org(tx, &org)?;
+        match tx.snapshot_by_id(&id)? {
+            Some(sn) if sn.org_id == o.id => service::decisions::for_work(tx, u, DecisionLinkKind::Snapshot, &id),
+            _ => Err(MiniError::not_found("Not found.")),
+        }
+    })
 }
 
 async fn list_task_comments(
