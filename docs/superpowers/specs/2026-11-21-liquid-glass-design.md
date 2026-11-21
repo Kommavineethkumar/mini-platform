@@ -1,0 +1,128 @@
+# Liquid Glass (native) — design
+
+Status: approach approved by Vinny on 2026-11-21 after the spike (`spikes/liquid-glass`, commit ea11d59).
+Branch: `feat/liquid-glass-native`, worktree `mini-platform-liquid-glass`. Nothing here lands on `main` yet.
+
+## Intent
+
+An optional "Liquid Glass" look for Mini that is real Apple glass, not a CSS imitation. The reference is
+the three screenshots in the brief (task rows over a wallpaper, the "Listening…" pill, the Synq agent
+list). The earlier attempt on `wip/liquid-glass-and-widgets` (commit 3004165) was rejected: the glass
+looked artificial and mimicked, borders/shadows/animations felt fake, the layout was not liked and
+components looked washed out. Do not reuse its CSS material.
+
+## Goals
+
+- Glass panels are `NSGlassEffectView` (macOS 26+), drawn natively under a transparent webview.
+- Glass takes its colour from whatever is behind it. Two sources:
+  1. a wallpaper the user picked, drawn natively behind the panels;
+  2. no wallpaper + fully transparent window: the real macOS desktop passes through.
+- Works on any wallpaper; no colour is hard-coded to the blue of the reference shots.
+- Opt-in and separate. The existing themes and the existing `data-material` work are untouched.
+  Starts in the Agent app only, then the shell sidebar, later other apps.
+- Customisable by the user: on/off, wallpaper (pick image / none = desktop), glass style
+  (regular / clear), tint (none / dark / light / accent, plus strength), motion (on / reduced).
+
+## Non-goals
+
+- Glass that refracts page content scrolling under it (the spike showed this limit: native glass sits
+  below the web layer, so it bends the wallpaper or desktop, never HTML). Scrolled lists fade or clip
+  at docked bars instead.
+- Windows and Linux native glass. They, and macOS < 26, get the fallback below.
+- Moving other apps to glass in this work.
+
+## Anti-goals
+
+- No CSS `backdrop-filter` stand-in presented as "Liquid Glass" on macOS 26. If native glass is not
+  available the setting says so and falls back; it never fakes it silently.
+- No washed-out text: every text tier must hold contrast on a bright and a dark wallpaper.
+
+## Constraints found in the code
+
+- Apps are iframes inside the shell's single webview (`ui/shell/src/frame/AppFrame.tsx`). The window is
+  already transparent with an `NSVisualEffectView` behind it (`crates/mini-desktop/src/macos.rs`,
+  `install_vibrancy`). Sidebar transparency and tint already exist as settings
+  (`appearance.sidebarTransparency`, `sidebarTint` in `ui/shell/src/state/store.ts`).
+- Native views are already positioned from measured web rects for the Browser app
+  (`NativeCmd::SetBounds`, `crates/mini-desktop/src/native.rs`, `cap.rs`). Glass follows that precedent.
+- `objc2-app-kit` 0.3.2 has `NSGlassEffectView` and `NSGlassEffectContainerView` bindings.
+- The Agent paints an opaque ground plus `DitherBackdrop`; both must go transparent under glass.
+
+## Approaches considered
+
+- A. Native glass panels under a transparent webview, positions reported from the page. **Picked.**
+  Real material, real refraction and highlights, follows system settings. Cost: rect tracking, macOS only.
+- B. GPU shader in the page (WebGL refraction of a wallpaper texture). Cross-platform and can refract
+  page content, but it is an imitation, cannot see the real desktop, and is what was rejected in spirit.
+- C. CSS `backdrop-filter` + gradients. Already tried on the other branch and rejected.
+
+## Design
+
+### 1. Native glass layer (`crates/mini-desktop`)
+
+New module `glass.rs`, ported from the spike. One `GlassLayer` per window:
+
+- `host`: an `NSView` inserted below the webview, above the existing vibrancy view.
+- `wallpaper`: a layer-backed `NSView` (aspect-fill image). Hidden = desktop pass-through.
+- `panels`: `HashMap<String, NSGlassEffectView>` keyed by a stable id from the page. Each has frame,
+  corner radius, style (regular/clear) and optional tint colour.
+- `apply(GlassFrame)`: diff by id inside one `CATransaction` with actions disabled, so panels never
+  animate behind the page. Unknown ids are created, missing ids removed.
+- `set_wallpaper(Option<path>)`, `set_enabled(bool)`. Disabled removes the host and restores today's look.
+
+Web coordinates are top-left CSS px; conversion to AppKit's bottom-left happens in one pure function
+(unit-tested, no AppKit needed). Runtime check: macOS < 26 reports `supported: false`.
+
+IPC: a new shell-only desktop message `glass` with `{ op: "sync" | "config", ... }`, handled next to the
+existing window messages in `ipc.rs`. Only the shell origin may send it; apps never talk to it directly.
+
+### 2. Shell bridge (`ui/shell`)
+
+- `state/glass.ts`: settings signals persisted under `appearance.glass.*`
+  (`enabled`, `wallpaper`, `style`, `tint`, `tintStrength`, `motion`), plus `supported` from the host.
+- A collector merges rects from two sources into window coordinates and posts one `glass sync` per
+  animation frame, only when something changed:
+  - shell-owned elements marked `data-glass` (sidebar, later top bar);
+  - app frames, which report their own `data-glass` rects through the SDK; the shell offsets them by
+    the iframe's rect and clips them to it. Hidden/occluded frames contribute nothing.
+- Settings → Appearance gets a "Liquid Glass" group with the options above. Disabled with an
+  explanation when `supported` is false.
+
+### 3. SDK (`sdk/js`)
+
+`mini.glass.track(root)`: observes `[data-glass]` elements (ResizeObserver, scroll, MutationObserver)
+and posts `{ id, x, y, w, h, radius, depth, style }` to the shell. The theme message gains
+`material: "liquid"` so an app knows to drop its opaque ground. No-op outside the desktop host.
+
+### 4. Agent theme (`apps/agent`)
+
+A separate stylesheet `liquid.css`, active only under `[data-material="liquid"]`. Ground and
+`DitherBackdrop` go transparent; panels become transparent boxes with `data-glass`. Layout follows the
+references: agent cards with a dot-matrix progress meter and percentage, expandable step list with
+dimming tiers, floating composer ("Ask anything…" with a `+`), voice pill ("Listening…" with stop).
+Text tiers are fixed white/ink alphas checked against bright and dark wallpapers. Animations are few
+and physical (spring on expand, dot-matrix pulse) and stop under reduced motion.
+
+### 5. Sidebar (after the Agent is accepted)
+
+The sidebar becomes one glass panel (`data-glass` on the `<aside>`), replacing the tint overlay when
+Liquid Glass is on. `sidebarTransparency`/`sidebarTint` keep working when it is off.
+
+### Fallback
+
+macOS < 26, Windows, Linux, or "Reduce transparency": the setting is shown as unavailable and the app
+keeps the current theme. No imitation.
+
+## Phases (each ≤ 5 files, verified, approved before the next)
+
+1. Native glass layer + IPC (`glass.rs`, `macos.rs`/`native.rs` hook, `ipc.rs`, `Cargo.toml`, tests).
+2. Shell bridge + settings state + Appearance UI.
+3. SDK tracker + Agent liquid theme.
+4. Sidebar.
+
+## Open risks
+
+- Rect tracking lag during fast scroll or resize. Mitigation: sync in the same frame, panels that
+  scroll are kept few (cards), docked bars never move.
+- The shell's own opaque surfaces between the iframe and the window must be transparent wherever a
+  glass panel sits; Phase 2 has to audit that path.
