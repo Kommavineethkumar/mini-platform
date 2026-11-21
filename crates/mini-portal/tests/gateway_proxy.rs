@@ -371,7 +371,22 @@ fn upstream_failures_keep_their_shape_and_never_reveal_the_key() {
         assert_eq!(r.status, 502, "{}", r.text);
         assert!(!r.text.contains(ANTHROPIC_KEY) && !r.text.contains("authentication_error"), "{}", r.text);
         assert!(r.text.contains("upstream_error"), "{}", r.text);
+        assert!(r.text.contains("rejected its key"), "{}", r.text);
     }
+    // a 403 that is about access to the model, not the key, is not blamed on the key
+    let denied = upstream(|_| Reply { status: 403, content_type: "application/json", body: json!({"type": "error", "error": {"type": "permission_error", "message": "Your organization does not have access to this model"}}).to_string(), extra: vec![], slow: false });
+    setup(&p, &c, json!([]), json!({"providers": [{"kind": "anthropic", "secret": ANTHROPIC_KEY, "baseUrl": denied.base}]}));
+    for stream in [false, true] {
+        let r = messages(&p, &c, &c.rahul, None, &claude_request(stream));
+        assert_eq!(r.status, 502, "{}", r.text);
+        assert!(!r.text.contains("rejected its key") && r.text.contains("refused this request"), "{}", r.text);
+        assert!(!r.text.contains(ANTHROPIC_KEY) && !r.text.contains("permission_error"), "{}", r.text);
+    }
+    // ... while a 403 whose reply says the key is the problem still is
+    let key403 = upstream(|_| Reply { status: 403, content_type: "application/json", body: json!({"error": {"type": "invalid_request_error", "code": "invalid_api_key", "message": "Incorrect API key"}}).to_string(), extra: vec![], slow: false });
+    setup(&p, &c, json!([]), json!({"providers": [{"kind": "anthropic", "secret": ANTHROPIC_KEY, "baseUrl": key403.base}]}));
+    let r = messages(&p, &c, &c.rahul, None, &claude_request(false));
+    assert!(r.text.contains("rejected its key"), "{}", r.text);
     // a busy provider: status, body and Retry-After pass through so the host's own retry logic works
     let busy = upstream(|_| Reply { status: 429, content_type: "application/json", body: json!({"type": "error", "error": {"type": "rate_limit_error", "message": "slow down"}}).to_string(), extra: vec![("Retry-After", "7")], slow: false });
     setup(&p, &c, json!([]), json!({"providers": [{"kind": "anthropic", "secret": ANTHROPIC_KEY, "baseUrl": busy.base}]}));

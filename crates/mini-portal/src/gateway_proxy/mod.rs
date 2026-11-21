@@ -119,9 +119,29 @@ fn send(up: &Upstream) -> MiniResult<ureq::http::Response<ureq::Body>> {
     })
 }
 
-/// A provider that refuses the org's own key is the admin's problem, not the caller's: say so without echoing the reply.
-fn key_refused(status: u16) -> bool {
-    status == 401 || status == 403
+/// A provider that refuses the org's own credentials is the admin's problem, not the caller's: say so without echoing
+/// the reply (it may quote the key). A 401 is always the key; a 403 only when the reply's error type or code says so
+/// (`authentication_error`, `invalid_api_key`, ...) - otherwise it is usually the account's access to the model.
+fn refused(status: u16, body: &[u8]) -> Option<MiniError> {
+    match status {
+        401 => Some(refused_key_error()),
+        403 if names_the_key(body) => Some(refused_key_error()),
+        403 => Some(MiniError::new(
+            ErrorCode::UpstreamError,
+            "The organization's model provider refused this request (403 Forbidden); the provider account may not have access to this model. Ask an organization admin to check the provider account.",
+        )),
+        _ => None,
+    }
+}
+
+/// Whether an error reply's `error.type` / `error.code` (Anthropic and OpenAI shapes) is about the key itself.
+fn names_the_key(body: &[u8]) -> bool {
+    let v: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
+    let err = &v["error"];
+    [&err["type"], &err["code"]].iter().filter_map(|f| f.as_str()).any(|t| {
+        let t = t.to_ascii_lowercase();
+        t.contains("authentication") || t.contains("api_key") || t.contains("invalid_key")
+    })
 }
 
 fn refused_key_error() -> MiniError {
@@ -305,8 +325,8 @@ async fn once(store: Store, route: ProxyRoute, wire: Wire, up: Upstream, request
     })
     .await
     .map_err(|e| MiniError::internal(format!("worker failed: {e}")))??;
-    if key_refused(status) {
-        return Err(refused_key_error());
+    if let Some(e) = refused(status, &bytes) {
+        return Err(e);
     }
     if status >= 400 {
         return Ok(error_response(status, ctype, retry_after, bytes, &request_id, &route.secret));
@@ -377,8 +397,10 @@ async fn stream(store: Store, route: ProxyRoute, wire: Wire, up: Upstream, reque
     });
     let head = head_rx.await.map_err(|_| MiniError::internal("the gateway worker stopped"))??;
     match head {
-        Head::Error { status, .. } if key_refused(status) => Err(refused_key_error()),
-        Head::Error { status, content_type, retry_after, body } => Ok(error_response(status, content_type, retry_after, body, &request_id, &route.secret)),
+        Head::Error { status, content_type, retry_after, body } => match refused(status, &body) {
+            Some(e) => Err(e),
+            None => Ok(error_response(status, content_type, retry_after, body, &request_id, &route.secret)),
+        },
         Head::Stream { content_type } => {
             let chunks = futures_util::stream::unfold(rx, |mut rx| async move { rx.recv().await.map(|b| (Ok::<_, std::io::Error>(b), rx)) });
             let mut r = Response::new(Body::from_stream(chunks));
