@@ -8,7 +8,7 @@ beforeAll(() => {
   vi.stubGlobal("localStorage", { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) });
   vi.stubGlobal("location", { search: "", origin: "http://127.0.0.1:7410" });
   vi.stubGlobal("window", { innerWidth: 1400, innerHeight: 900, matchMedia: undefined, addEventListener() {}, location: { search: "" } });
-  vi.stubGlobal("document", { documentElement: { classList: { toggle() {} }, style: {}, setAttribute() {}, removeAttribute() {}, getAttribute: () => null }, addEventListener() {}, visibilityState: "visible" });
+  vi.stubGlobal("document", { documentElement: { classList: { toggle() {} }, style: {}, dataset: {}, setAttribute() {}, removeAttribute() {}, getAttribute: () => null }, addEventListener() {}, visibilityState: "visible" });
 });
 beforeEach(() => { vi.useFakeTimers(); vi.stubGlobal("fetch", async () => ({ ok: true, status: 200, statusText: "OK", text: async () => "{}" })); });
 afterEach(() => { vi.useRealTimers(); });
