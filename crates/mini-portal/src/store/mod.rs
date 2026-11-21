@@ -9,6 +9,45 @@ use crate::tasks::{Board, TaskComment, TaskRow};
 use mini_contract::{MiniError, MiniResult, ScopeKind};
 use std::sync::Arc;
 
+/// A portfolio: the projects a program lead coordinates, and who may look in as a limited viewer.
+#[derive(Debug, Clone)]
+pub struct PortfolioRow {
+    pub id: String,
+    pub org_id: String,
+    pub name: String,
+    pub lead_user_id: String,
+    pub created_at: i64,
+    pub project_ids: Vec<String>,
+    pub viewer_ids: Vec<String>,
+}
+
+/// One commitment (`kind` is `milestone` or `task`) its owning project chose to share into a portfolio.
+/// Withdrawing keeps the row (so a dependency on it can say "no longer visible").
+#[derive(Debug, Clone)]
+pub struct PortfolioShare {
+    pub id: String,
+    pub portfolio_id: String,
+    pub project_id: String,
+    pub kind: String,
+    pub item_id: String,
+    pub shared_by: String,
+    pub shared_at: i64,
+    pub withdrawn_at: Option<i64>,
+}
+
+/// A milestone or task in one project that depends on a shared commitment of another.
+#[derive(Debug, Clone)]
+pub struct PortfolioDependency {
+    pub id: String,
+    pub portfolio_id: String,
+    pub share_id: String,
+    pub dependent_kind: String,
+    pub dependent_id: String,
+    pub dependent_project_id: String,
+    pub created_by: String,
+    pub created_at: i64,
+}
+
 /// One unit of work inside a database transaction. All methods are synchronous; [`Store`] runs them
 /// on the blocking thread pool so the async runtime is never blocked.
 pub trait Tx {
@@ -101,6 +140,22 @@ pub trait Tx {
     fn task_dependencies(&mut self, task_id: &str) -> MiniResult<Vec<(String, String)>>;
     fn task_dependency_edges(&mut self, org_id: &str) -> MiniResult<Vec<(String, String)>>;
     fn task_dependency_count(&mut self, task_id: &str) -> MiniResult<i64>;
+    // portfolios: a lead's coordination view over several projects (`service::portfolio`)
+    fn insert_portfolio(&mut self, p: &PortfolioRow) -> MiniResult<()>;
+    fn portfolio_by_id(&mut self, id: &str) -> MiniResult<Option<PortfolioRow>>;
+    fn insert_portfolio_share(&mut self, s: &PortfolioShare) -> MiniResult<()>;
+    fn portfolio_share_by_id(&mut self, id: &str) -> MiniResult<Option<PortfolioShare>>;
+    fn portfolio_share_by_item(
+        &mut self,
+        portfolio_id: &str,
+        kind: &str,
+        item_id: &str,
+    ) -> MiniResult<Option<PortfolioShare>>;
+    fn portfolio_shares(&mut self, portfolio_id: &str) -> MiniResult<Vec<PortfolioShare>>;
+    fn set_portfolio_share_withdrawn(&mut self, id: &str, at: Option<i64>) -> MiniResult<()>;
+    fn insert_portfolio_dependency(&mut self, d: &PortfolioDependency) -> MiniResult<()>;
+    fn portfolio_dependencies(&mut self, portfolio_id: &str)
+        -> MiniResult<Vec<PortfolioDependency>>;
     fn insert_project_update(&mut self, update: &ProjectUpdate) -> MiniResult<()>;
     fn project_update_by_id(&mut self, id: &str) -> MiniResult<Option<ProjectUpdate>>;
     fn project_updates(&mut self, project_id: &str, limit: i64) -> MiniResult<Vec<ProjectUpdate>>;
