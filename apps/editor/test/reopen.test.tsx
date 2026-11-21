@@ -5,13 +5,25 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { EditorView } from "@codemirror/view";
 import { App } from "../src/App";
+import { sessionKey } from "../src/session";
 
 const mocks = vi.hoisted(() => ({ write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn() }));
 const ctx = vi.hoisted(() => ({ workspace: "ws-a" }));
 const listeners = vi.hoisted(() => new Map<string, (data: unknown) => void>());
+// The host kv: one map that outlives unmount/mount, and refuses a call whose expectedWorkspace is not the current one (as the host does).
+const kvHost = vi.hoisted(() => {
+  const data = new Map<string, unknown>();
+  const check = (ws?: string) => { if (ws !== ctx.workspace) throw new Error("storage.kv workspace changed; retry in the original workspace"); };
+  return {
+    data, fail: false,
+    get: vi.fn(async (k: string, ws?: string) => { if (kvHost.fail) throw new Error("kv unavailable"); check(ws); return data.get(`${ws}|${k}`); }),
+    set: vi.fn(async (k: string, v: unknown, ws?: string) => { if (kvHost.fail) throw new Error("kv unavailable"); check(ws); data.set(`${ws}|${k}`, v); }),
+    delete: vi.fn(async (k: string, ws?: string) => { check(ws); data.delete(`${ws}|${k}`); }),
+  };
+});
 vi.mock("../src/lang", () => ({ loadLang: async () => null }));
 vi.mock("@mini/sdk", () => ({ mini: {
-  fs: mocks, context: ctx, view: {}, ui: { setTitle: () => {}, toast: () => {} }, handle: () => () => {},
+  fs: mocks, kv: kvHost, context: ctx, view: {}, ui: { setTitle: () => {}, toast: () => {} }, handle: () => () => {},
   on: (event: string, cb: (data: unknown) => void) => { listeners.set(event, cb); return () => { listeners.delete(event); }; },
 } }));
 
@@ -24,6 +36,8 @@ document.dispatchEvent = (e: Event) => (e.type === "selectionchange" ? true : di
 
 let root: HTMLDivElement;
 let disk: Record<string, string>;
+const slot = (ws: string) => `${ws}|${sessionKey(ws)}`;
+const hide = () => window.dispatchEvent(new Event("pagehide")); // what the webview fires on its way out: flushes the debounced write
 const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
 const click = async (selector: string) => { const el = root.querySelector<HTMLElement>(selector); expect(el).toBeTruthy(); await act(async () => { el!.click(); }); await flush(); };
 const tabNames = () => [...root.querySelectorAll<HTMLElement>(".tab")].map((t) => t.getAttribute("title") ?? t.textContent ?? "");
@@ -32,7 +46,7 @@ const mount = async () => { root = document.createElement("div"); document.body.
 const unmount = () => { act(() => render(null, root)); root.remove(); listeners.clear(); };
 
 beforeEach(async () => {
-  localStorage.clear(); listeners.clear(); vi.clearAllMocks(); ctx.workspace = "ws-a";
+  localStorage.clear(); listeners.clear(); vi.clearAllMocks(); ctx.workspace = "ws-a"; kvHost.data.clear(); kvHost.fail = false;
   disk = { "a.txt": "a\n", "b.txt": "line1\nline2\nline3\nline4\n", "c.txt": "c\n" };
   mocks.list.mockImplementation(async () => Object.keys(disk).map((name) => ({ name, kind: "file" })));
   mocks.stat.mockImplementation(async (p: string) => {
@@ -71,10 +85,12 @@ it("skips a file deleted since, without an error banner", async () => {
 
 it("keeps each workspace's tabs apart across a switch", async () => {
   await click('.trow[title="a.txt"]');
+  hide(); await flush(); // the host moves on before the app is told, so a write after that point would be refused
   ctx.workspace = "ws-b";
   await act(async () => { listeners.get("context")?.({ workspace: "ws-b" }); }); await flush();
   expect(tabNames()).toEqual([]);
   await click('.trow[title="c.txt"]');
+  hide(); await flush();
   ctx.workspace = "ws-a";
   await act(async () => { listeners.get("context")?.({ workspace: "ws-a" }); }); await flush();
   expect(tabNames().join(" ")).toContain("a.txt");
@@ -82,4 +98,76 @@ it("keeps each workspace's tabs apart across a switch", async () => {
   unmount(); ctx.workspace = "ws-b"; await mount();
   expect(tabNames().join(" ")).toContain("c.txt");
   expect(tabNames().join(" ")).not.toContain("a.txt");
+});
+
+it("remembers in host kv, per workspace, not in localStorage", async () => {
+  await click('.trow[title="a.txt"]');
+  expect(kvHost.set).not.toHaveBeenCalled(); // debounced: nothing yet
+  hide(); await flush();
+  expect(kvHost.set).toHaveBeenCalledTimes(1);
+  expect(kvHost.set.mock.calls[0]![2]).toBe("ws-a");
+  expect(kvHost.data.get(slot("ws-a"))).toMatchObject({ paths: ["a.txt"], active: "a.txt" });
+  expect(localStorage.getItem(sessionKey("ws-a"))).toBeNull();
+});
+
+it("a write that lands after a workspace switch is refused, never stored under the new workspace", async () => {
+  await click('.trow[title="a.txt"]');
+  ctx.workspace = "ws-b"; // no pagehide first: the debounced write is still waiting when the switch arrives
+  await act(async () => { listeners.get("context")?.({ workspace: "ws-b" }); }); await flush();
+  expect(kvHost.data.has(slot("ws-b"))).toBe(false);
+  expect(kvHost.data.has(slot("ws-a"))).toBe(false);
+  expect(tabNames()).toEqual([]);
+});
+
+it("moves an old localStorage entry to kv and deletes it, then restores from it", async () => {
+  unmount();
+  localStorage.setItem(sessionKey("ws-a"), JSON.stringify({ paths: ["a.txt", "b.txt"], active: "a.txt" }));
+  await mount();
+  expect(tabNames().join(" ")).toMatch(/a\.txt.*b\.txt/);
+  expect(localStorage.getItem(sessionKey("ws-a"))).toBeNull();
+  expect(kvHost.data.get(slot("ws-a"))).toMatchObject({ paths: ["a.txt", "b.txt"], active: "a.txt" });
+});
+
+it("with a value in kv, the old localStorage entry is deleted and kv wins", async () => {
+  unmount();
+  kvHost.data.set(slot("ws-a"), { paths: ["c.txt"], active: "c.txt" });
+  localStorage.setItem(sessionKey("ws-a"), JSON.stringify({ paths: ["a.txt"], active: "a.txt" }));
+  await mount();
+  expect(tabNames().join(" ")).toContain("c.txt");
+  expect(tabNames().join(" ")).not.toContain("a.txt");
+  expect(localStorage.getItem(sessionKey("ws-a"))).toBeNull();
+});
+
+it("a kv failure leaves the editor working with no restore", async () => {
+  await click('.trow[title="a.txt"]');
+  hide(); await flush();
+  unmount();
+  kvHost.fail = true;
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  await mount();
+  expect(tabNames()).toEqual([]);
+  expect(root.querySelector(".cm-editor, .trow")).toBeTruthy();
+  await click('.trow[title="c.txt"]'); // still usable
+  expect(tabNames().join(" ")).toContain("c.txt");
+  expect(warn).toHaveBeenCalled();
+  warn.mockRestore();
+});
+
+it("a late restore does not close or displace tabs the user opened meanwhile", async () => {
+  await click('.trow[title="a.txt"]');
+  hide(); await flush();
+  unmount();
+  let release!: () => void;
+  const gate = new Promise<void>((r) => { release = r; });
+  const real = kvHost.get.getMockImplementation()!;
+  kvHost.get.mockImplementationOnce(async (k: string, ws?: string) => { await gate; return real(k, ws); });
+  await mount();
+  await click('.trow[title="c.txt"]'); // opened while the read is still out
+  expect(tabNames().join(" ")).toContain("c.txt");
+  await act(async () => { release(); }); await flush();
+  expect(tabNames().join(" ")).toMatch(/a\.txt/);
+  expect(tabNames().join(" ")).toContain("c.txt");
+  expect(view().state.doc.toString()).toBe(disk["c.txt"]); // c.txt stays in front
+  hide(); await flush();
+  expect((kvHost.data.get(slot("ws-a")) as { paths: string[] }).paths.sort()).toEqual(["a.txt", "c.txt"]);
 });

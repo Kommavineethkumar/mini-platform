@@ -300,6 +300,10 @@
     {
       "id": "actions.invoke",
       "reason": "Find in files and compare with checkpoints through the Files app, and ask the agent about selected code"
+    },
+    {
+      "id": "storage.kv",
+      "reason": "Remember the files you had open in each workspace, and where you were in them"
     }
   ],
   "roles": [

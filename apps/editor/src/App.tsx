@@ -79,7 +79,8 @@ export function App() {
   const store = useMemo(() => new DraftStore(browserStorage()), []);
   const saver = useMemo(() => new DraftSaver(store), [store]);
   const flights = useMemo(() => new Flights(), []);
-  const openTabs = useMemo(() => new SessionStore(browserStorage()), []);
+  const openTabs = useMemo(() => new SessionStore(mini.kv, browserStorage()), []);
+  const [restored, setRestored] = useState(0);
   /** True until this workspace's remembered tabs are back: the empty tab list in between must not overwrite them. */
   const restoring = useRef(true);
 
@@ -248,9 +249,12 @@ export function App() {
    */
   const restoreTabs = useCallback(async (keepFront: boolean) => {
     const seq = contextSeq.current;
+    const before = tabsRef.current.length;
     try {
-      const s = openTabs.load(wsRef.current);
-      if (!s) return;
+      const s = await openTabs.load(wsRef.current); // host kv: async, may fail (then nothing is restored)
+      if (!s || seq !== contextSeq.current) return;
+      // Tabs the user opened while the read was out stay as they are, and in front.
+      if (tabsRef.current.length > before) keepFront = true;
       const front = activeRef.current;
       for (const p of s.paths) {
         if (seq !== contextSeq.current) return;
@@ -262,15 +266,16 @@ export function App() {
       if (seq !== contextSeq.current) return;
       if (keepFront && front) activate(front);
       else if (s.active && tabsRef.current.some((t) => t.path === s.active)) await openFile(s.active, { line: s.line, column: s.column }).catch(() => {});
-    } finally { if (seq === contextSeq.current) restoring.current = false; }
+    } finally { if (seq === contextSeq.current) { restoring.current = false; setRestored((n) => n + 1); } }
   }, [activate, openFile, openTabs]);
 
-  // Remember the open files, the one in front and its cursor, per workspace (session.ts).
+  // Remember the open files, the one in front and its cursor, per workspace (session.ts: debounced, written to host kv).
+  // `restored` re-runs this once the restore is over, so tabs opened while the read was out are remembered too.
   const openPaths = tabs.map((t) => t.path).join("\n");
   useEffect(() => {
     if (restoring.current) return;
     openTabs.save(wsRef.current, toSession(openPaths ? openPaths.split("\n") : [], active, { line: pos.line, column: pos.col }));
-  }, [openPaths, active, pos, openTabs]);
+  }, [openPaths, active, pos, openTabs, restored]);
 
   const save = useCallback(async (closeAfter = false) => {
     const p = activeRef.current, v = view.current;
@@ -501,13 +506,14 @@ export function App() {
     else void loadDir("").then(() => act.current.restoreTabs(false)).then(() => act.current.openParams(launch));
     // Nothing is looked at while hidden; showing the app again catches up on everything missed.
     let hidden = false;
-    const offVis = mini.on("visibility", (v) => { hidden = !v; if (v) { void checkExternal(); reloadTree(false); } else saver.flush(); });
+    const offVis = mini.on("visibility", (v) => { hidden = !v; if (v) { void checkExternal(); reloadTree(false); } else { saver.flush(); openTabs.flush(); } });
     const onFocus = () => { if (!hidden) void checkExternal(); };
-    const onHide = () => saver.flush();
+    const onHide = () => { saver.flush(); openTabs.flush(); };
     window.addEventListener("focus", onFocus);
     window.addEventListener("pagehide", onHide);
     const offCtx = mini.on("context", (ctx) => {
       saver.flush(); // drafts of the workspace being left, under its own key
+      openTabs.flush(); // its open tabs too, still addressed to it (expectedWorkspace) before wsRef moves on
       restoring.current = true; // the cleared tab list below belongs to no workspace: keep it from overwriting either one
       contextSeq.current++;
       wsRef.current = ctx?.workspace ?? mini.context.workspace;
@@ -542,7 +548,7 @@ export function App() {
       else if (e.shiftKey && (k === "e" || k === "r" || k === "x") && modeRef.current === "edit" && view.current?.hasFocus) { e.preventDefault(); void act.current.ask(k === "e" ? "explain" : k === "r" ? "review" : "fix"); }
     };
     window.addEventListener("keydown", key);
-    return () => { saver.flush(); offVis(); offCtx(); offOpen(); offIntent(); offCmd(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("pagehide", onHide); window.removeEventListener("keydown", key); };
+    return () => { saver.flush(); openTabs.flush(); offVis(); offCtx(); offOpen(); offIntent(); offCmd(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("pagehide", onHide); window.removeEventListener("keydown", key); };
   }, []);
 
   useEffect(() => { if (compact) setShowTree(false); else setShowTree(true); }, [compact]);
