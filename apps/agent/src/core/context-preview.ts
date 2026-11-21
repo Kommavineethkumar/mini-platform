@@ -32,7 +32,8 @@ export function reviewScopeOf(conv: Conversation | undefined, opts: RunOptions):
 export async function previewContext(p: AgentPlatform, input: PreviewInput): Promise<ContextPreview> {
   const opts = input.options;
   const now = p.now ? p.now() : Date.now();
-  const conv: Conversation = input.conversation ?? { id: "", title: "", createdAt: now, updatedAt: now, items: [], history: [] };
+  // A copy: loading instructions caches them on the chat it is given, and a preview must not change the caller's chat.
+  const conv: Conversation = input.conversation ? { ...input.conversation } : { id: "", title: "", createdAt: now, updatedAt: now, items: [], history: [] };
   const scope = reviewScopeOf(input.conversation, opts);
   const readOnly = opts.interactionMode === "plan" || opts.interactionMode === "review";
   const mode = readOnly ? stricterMode(opts.mode, "read") : opts.mode;
