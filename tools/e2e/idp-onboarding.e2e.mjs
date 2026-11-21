@@ -111,6 +111,39 @@ async function main() {
     must(a.applied === true && (await access(maya)) !== 200, "leaving the group did not revoke access", a);
   });
 
+  await check("a team of five joins through one group; each person's reason is clear; the whole group goes in one step", async () => {
+    const PWS = (await ok("POST", `/orgs/${ORG}/workspaces`, op, { name: "Platform" })).workspace.id;
+    const cur = (await ok("GET", idp("mappings"), op)).mappings;
+    await ok("PUT", idp("mappings"), op, { mappings: [...cur, { group: "platform", workspaceId: PWS, role: "member" }] });
+    const team = ["ana", "ben", "cy", "dee"].map((n) => ({ n, sub: `sub-${n}`, email: `${n}-${run}@idp-e2e.test` }));
+    const tokens = {};
+    for (const t of team) tokens[t.n] = await signIn(t.sub, t.email, t.n.toUpperCase());
+    const members = [...team.map((t) => t.sub), "sub-erin-not-yet"];
+    const pv = await ok("POST", idp("preview"), op, { groups: { platform: members } });
+    must(pv.gain.length === 4, "the preview did not show four gains", pv);
+    const erin = pv.pendingSignIn.find((x) => x.subject === "sub-erin-not-yet");
+    must(erin && /first sign-in/.test(erin.reason), "the person who has not signed in has no explanation", pv.pendingSignIn);
+    await ok("POST", idp("apply"), op, { eventId: `t1-${run}`, groups: { platform: members } });
+    const why = async () => (await ok("GET", idp("grants"), op)).grants.filter((g) => g.workspaceId === PWS);
+    let grants = await why();
+    for (const t of team) {
+      const g = grants.find((x) => x.email === t.email);
+      must(g && g.group === "platform" && g.role === "member" && /platform/.test(g.reason), `no clear reason for ${t.n}`, g);
+      must((await call("GET", `/workspaces/${PWS}`, tokens[t.n])).status === 200, `${t.n} cannot open the workspace`);
+    }
+    const eToken = await signIn("sub-erin-not-yet", `erin-${run}@idp-e2e.test`, "Erin");
+    must((await call("GET", `/workspaces/${PWS}`, eToken)).status !== 200, "Erin had access before the next reconcile");
+    await ok("POST", idp("apply"), op, { eventId: `t2-${run}`, groups: { platform: members } });
+    grants = await why();
+    must(grants.length === 5 && grants.every((g) => g.group === "platform"), "the fifth person has no reason after signing in", grants);
+    must((await call("GET", `/workspaces/${PWS}`, eToken)).status === 200, "Erin has no access after the reconcile");
+    const gone = await ok("PUT", idp("groups/platform"), op, { eventId: `t3-${run}`, members: [] });
+    must(gone.applied === true && gone.lose.length === 5, "one step did not remove all five", gone);
+    for (const [n, tk] of [...Object.entries(tokens), ["erin", eToken]]) must((await call("GET", `/workspaces/${PWS}`, tk)).status !== 200, `${n} still has access`);
+    must((await ok("GET", idp("grants"), op)).grants.filter((g) => g.workspaceId === PWS).length === 0, "grants remain after removal");
+    return `${gone.lose.length} removed in one step`;
+  });
+
   await check("a workspace member who is not an org admin is refused", async () => {
     for (const [m, p, b] of [["PUT", "idp/mappings", { mappings: [] }], ["POST", "idp/preview", { groups }], ["POST", "idp/apply", { eventId: "x", groups }], ["PUT", "idp/groups/eng", { eventId: "y", members: [] }]]) {
       const r = await call(m, `/orgs/${ORG}/${p}`, lead, b);
