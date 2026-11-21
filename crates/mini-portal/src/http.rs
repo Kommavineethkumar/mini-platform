@@ -590,6 +590,7 @@ pub fn router(state: PortalState) -> Router {
         )
         .merge(crate::relay::api_routes())
         .merge(crate::federation::routes::api())
+        .merge(crate::federation::share::api())
         .fallback(not_found);
 
     Router::new()
@@ -597,6 +598,7 @@ pub fn router(state: PortalState) -> Router {
         .nest("/portal/v1", api)
         .merge(crate::relay::ui_routes())
         .merge(crate::federation::routes::peer())
+        .merge(crate::federation::share::peer())
         .fallback(not_found)
         .layer(cors)
         .with_state(state)

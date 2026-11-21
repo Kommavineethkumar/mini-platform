@@ -62,13 +62,22 @@ async fn inbox_post(State(s): State<PortalState>, req: Request) -> Response {
     }
 }
 
+/// A signed request from another portal whose signature checked out against that portal's published keys.
+pub(super) struct Verified {
+    /// The signer: the portal the request speaks for.
+    pub host: Host,
+    pub body: Bytes,
+    pub nonce: String,
+    pub now: i64,
+}
+
+/// Checks a signed `POST` to `target` (one of this portal's federation URLs): limited by caller before anything else, the
+/// body bounded by `max`, the signature fresh and made by a key the signer publishes. The nonce is the caller's to record,
+/// in the same transaction as whatever the request stores.
 #[allow(clippy::result_large_err)]
-async fn inbox_inner(s: &PortalState, req: Request) -> Result<Value, Response> {
+pub(super) async fn verified(s: &PortalState, req: Request, target: &str, max: usize) -> Result<Verified, Response> {
     let api = |e: ApiError| e.into_response();
     let fed = s.federation();
-    let (Some(target), true) = (fed.inbox_url(), fed.config().enabled) else {
-        return Err(api(off()));
-    };
     // Before the signature is known good its portal is only a claim: limit by who is calling.
     let limiter = &s.inner.limiter;
     let limits = limiter.limits();
@@ -79,7 +88,7 @@ async fn inbox_inner(s: &PortalState, req: Request) -> Result<Value, Response> {
         }
     }
     let headers = req.headers().clone();
-    let body: Bytes = axum::body::to_bytes(req.into_body(), MAX_INBOX_BYTES).await.map_err(|_| api(ApiError(MiniError::invalid("The body is too large or cut short."))))?;
+    let body: Bytes = axum::body::to_bytes(req.into_body(), max).await.map_err(|_| api(ApiError(MiniError::invalid("The body is too large or cut short."))))?;
     let claim = sign::parse(header(&headers, "signature-input"), header(&headers, "signature"), header(&headers, "content-digest"), &body).map_err(|r| api(refused(r)))?;
     let now = now_ms();
     if !claim.fresh(now / 1000) {
@@ -98,9 +107,22 @@ async fn inbox_inner(s: &PortalState, req: Request) -> Result<Value, Response> {
     };
     let created_ms = claim.created_ms().ok_or_else(|| api(refused(Refusal::Skew)))?;
     let key = keys.iter().find(|k| k.id == claim.key_id && k.covers(created_ms)).ok_or_else(|| api(refused(Refusal::UnknownKey)))?;
-    if !claim.verify(&key.key, "POST", &target) {
+    if !claim.verify(&key.key, "POST", target) {
         return Err(api(refused(Refusal::BadSignature)));
     }
+    Ok(Verified { host, body, nonce: claim.nonce, now })
+}
+
+#[allow(clippy::result_large_err)]
+async fn inbox_inner(s: &PortalState, req: Request) -> Result<Value, Response> {
+    let api = |e: ApiError| e.into_response();
+    let fed = s.federation();
+    let (Some(target), true) = (fed.inbox_url(), fed.config().enabled) else {
+        return Err(api(off()));
+    };
+    let Verified { host, body, nonce, now } = verified(s, req, &target, MAX_INBOX_BYTES).await?;
+    let limiter = &s.inner.limiter;
+    let limits = limiter.limits();
     let wire: Delivery =
         serde_json::from_slice(&body).map_err(|e| api(ApiError(coded(MiniError::invalid(format!("Not a delivery: {e}")), "bad_delivery", json!({})))))?;
     let d = wire.localize(fed.identity().map(|i| i.host).as_ref());
@@ -114,7 +136,7 @@ async fn inbox_inner(s: &PortalState, req: Request) -> Result<Value, Response> {
         limiter.check(Class::FedSender, &d.message.from.to_string()).map_err(IntoResponse::into_response)?;
         limiter.check(Class::FedGlobal, "inbound").map_err(IntoResponse::into_response)?;
     }
-    let (state, h, nonce) = (s.clone(), host.to_string(), claim.nonce.clone());
+    let (state, h) = (s.clone(), host.to_string());
     // The nonce and the delivery are stored together: one refused for its org's or recipient's limits leaves no nonce.
     let got = s
         .store

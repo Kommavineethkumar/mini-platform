@@ -458,6 +458,18 @@ pub trait Tx {
     /// loopback. A former member of the org is never one, so they stop getting its messages as before.
     fn fed_outside_add(&mut self, conversation_id: &str, address: &Address) -> MiniResult<()>;
     fn fed_outside(&mut self, conversation_id: &str) -> MiniResult<Vec<Address>>;
+    /// Partner review pilot (docs/design/partner-review.md): whether the org turned it on, by whom and when.
+    fn fed_share_pilot(&mut self, org_id: &str) -> MiniResult<Option<(bool, String, i64)>>;
+    fn fed_put_share_pilot(&mut self, org_id: &str, enabled: bool, by: &str, at: i64) -> MiniResult<()>;
+    /// A new partner share; `Conflict` when the snapshot already has a live one.
+    fn fed_share_insert(&mut self, row: &crate::federation::share::ShareRow) -> MiniResult<()>;
+    fn fed_share_by_id(&mut self, id: &str) -> MiniResult<Option<crate::federation::share::ShareRow>>;
+    /// The org's partner shares, newest first.
+    fn fed_shares_for_org(&mut self, org_id: &str) -> MiniResult<Vec<crate::federation::share::ShareRow>>;
+    /// Marks a live share revoked; `false` when it already was.
+    fn fed_share_revoke(&mut self, id: &str, at: i64, by: &str) -> MiniResult<bool>;
+    /// Counts an authorized open.
+    fn fed_share_opened(&mut self, id: &str, at: i64) -> MiniResult<()>;
     /// Records a signed request's nonce; `true` when it was already there (a replay).
     fn fed_nonce_seen(&mut self, host: &str, nonce: &str, at: i64) -> MiniResult<bool>;
     /// Forgets nonces older than `nonces_before` and finished outbox rows older than `done_before`.
