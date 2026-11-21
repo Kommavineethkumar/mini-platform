@@ -244,3 +244,36 @@ fn creators_and_org_admins_revoke_and_it_is_audited() {
     assert!(create["detail"].get("content").is_none());
     assert!(!a.to_string().contains(&mine_tok));
 }
+
+#[test]
+fn a_project_snapshot_opens_by_id_only_for_people_who_can_view_the_project() {
+    let p = start();
+    let c = crew(&p);
+    let org = &c.w.org;
+    let made = p.ok(p.post(&snaps(org), &c.rahul, json!({"title": "Packet", "kind": "report", "content": "{\"type\":\"research-packet\"}", "projectId": c.w.project})));
+    let id = made["snapshot"]["id"].as_str().unwrap().to_string();
+    let listed = p.ok(p.get(&format!("{}?project={}", snaps(org), c.w.project), &c.priya));
+    assert_eq!(listed["snapshots"][0]["id"], id.as_str());
+    // a project viewer opens it from the id the list gave them
+    let open = p.ok(p.get(&format!("/snapshots/{id}"), &c.priya));
+    assert_eq!(open["content"], "{\"type\":\"research-packet\"}");
+    assert_eq!(open["readOnly"], true);
+    // an org member outside the project, a stranger and an anonymous caller do not
+    assert_eq!(p.get(&format!("/snapshots/{id}"), &c.outsider).0, 404);
+    let (stranger, _) = p.register("stranger2@else.test", "Stranger", None);
+    assert_eq!(p.get(&format!("/snapshots/{id}"), &stranger).0, 404);
+    assert_eq!(p.call("GET", &format!("/snapshots/{id}"), None, None).0, 404);
+    // revoking stops the id too
+    p.ok(p.call("DELETE", &format!("{}/{id}", snaps(org)), Some(&c.rahul), None));
+    assert_eq!(p.get(&format!("/snapshots/{id}"), &c.priya).0, 404);
+}
+
+#[test]
+fn a_link_snapshot_is_never_opened_by_its_id() {
+    let p = start();
+    let c = crew(&p);
+    let made = p.ok(p.post(&snaps(&c.w.org), &c.rahul, json!({"title": "Link only", "kind": "report", "content": "secret-ish", "visibility": "link"})));
+    let id = made["snapshot"]["id"].as_str().unwrap();
+    assert_eq!(p.get(&format!("/snapshots/{id}"), &c.priya).0, 404);
+    assert_eq!(p.call("GET", &format!("/snapshots/{id}"), None, None).0, 404);
+}

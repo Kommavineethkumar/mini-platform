@@ -88,6 +88,8 @@ async function arrowTo(text: string) {
 }
 
 beforeEach(async () => {
+  // Not a first run: a true first run now offers a choice instead of opening the first app (state/resumeModel.ts).
+  localStorage.setItem("mini.firstRunSeen", "true");
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
   active = "ws-a"; failSwitch = false; created.length = 0;
   apps.value = [app("dev.mini.browser", "Browser"), app("dev.mini.editor", "Editor"), app("dev.mini.agent", "Agent")];
@@ -296,7 +298,7 @@ describe("no chord collisions", () => {
     const palette = PALETTE_COMMANDS.flatMap((c) => (c.shortcut ? [c.shortcut] : []));
     expect(new Set(palette).size).toBe(palette.length);
     for (const s of palette) expect(elsewhere).not.toContain(s);
-    expect(sheet.sort()).toEqual(["Esc", "Mod+,", "Mod+/", "Mod+1", "Mod+2", "Mod+3", "Mod+K", "Mod+Shift+A", "Mod+Shift+E", "Mod+Shift+L", "Mod+W", "Mod+\\"].sort());
+    expect(sheet.sort()).toEqual(["Esc", "Mod+,", "Mod+/", "Mod+1", "Mod+2", "Mod+3", "Mod+K", "Mod+Shift+A", "Mod+Shift+E", "Mod+Shift+L", "Mod+W", "Mod+\\", "Mod+Shift+\\", "Mod+Alt+\\"].sort());
   });
 
   it("the ⌘/ sheet says how to reach each new command", () => {

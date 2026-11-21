@@ -18,6 +18,8 @@ import {
   CORE, DEFAULT_DOCK, MIN_DOCK, columnSlots, columns, dockOf, emptyLayout, setMode as lSetMode, sidePanelOf, weights as colWeights, type Mode, type ShellLayout, type ViewItem,
 } from "./layout";
 import { api, explain } from "../api/client";
+import { noteRestore } from "./restoreFocus";
+import { appliedSummary } from "./resumeModel";
 import { appById, hooks, itemTitle, layout, maxPanes, newItemId, refreshContexts, replaceLayout, slotsOf, switchContext, toast, writeWorkspaceLayout } from "./store";
 
 // ------------------------------------------------------------------ arrangement presets
@@ -539,6 +541,7 @@ export function applySavedLayout(id: string): boolean {
   const r = savedLayoutFor(layout.value, s, env());
   if (r.layout === layout.value && s.kind !== "structure") { toast(`Nothing in “${s.name}” can be opened here.`, { icon: "warn" }); return false; }
   replaceLayout(r.layout, r.closed, r.focus);
+  noteRestore(appliedSummary(s.name, layout.value.items.filter((i) => i.slot === "pane").map((i) => appById.value.get(i.appId)?.manifest.name ?? i.appId)));
   if (r.skipped.length) toast(`${r.skipped.length === 1 ? "One app" : `${r.skipped.length} apps`} in “${s.name}” ${r.skipped.length === 1 ? "is" : "are"} not installed here and ${r.skipped.length === 1 ? "was" : "were"} skipped.`, { icon: "warn" });
   return true;
 }

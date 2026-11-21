@@ -12,6 +12,7 @@ import {
   applyPreset, insertView, setDockSpan, swapColumns, type Preset,
   type MoveTarget, type Mode, type ShellLayout, type ViewItem,
 } from "./layout";
+import { canUndoLayout, emptyHistory, hiddenAfterRestore, popLayout, pushLayout, restoreDefaultLayout, sameLayout, type LayoutHistory } from "./layoutHistory";
 import { pageIcon, pageTitle } from "./pages";
 import { canProbeWebPop, closeThisWindow, desktopRuntimeId, desktopWindowId, discoverPopWindows, findPopInstance, forgetDesktopPop, isDesktop, isPrimary, openNativeWindow, paramsFit, parseWindowMode, popFrameId, popUrl, probeWebPop, registerWebPop, requestWindows, runtimeUrl, setWebPopRefusalHandler, shouldAnswerUi, showMainWindow, windowsMeta, windowsSupported, type WindowMode } from "./popWindows";
 import { postDesktop } from "./occlusion";
@@ -33,6 +34,8 @@ import { sidebarTintFromSettings, type SidebarTint } from "./sidebarTint";
 import { layoutMode } from "./layoutModeModel";
 import { resolveContext, sameContext } from "./contextSwitch";
 import { hydrateSidebarPrefs } from "./sidebar";
+import { firstRunChoices, isTrueFirstRun, resumeSummary, type ResumeInfo } from "./resumeModel";
+import { noteRestore } from "./restoreFocus";
 import { glassSnapshot, materialField, syncGlassPrefs } from "./glass";
 import { parseOpenContext } from "./bridgeMsg";
 
@@ -133,6 +136,12 @@ export const sidebarSheet = signal(false);
 export const sidebarCollapsed = signal<boolean>(ls.get("mini.sidebarCollapsed", false));
 export const sidebarHidden = signal<boolean>(ls.get("mini.sidebarHidden", false));
 export const sidebarHoverReveal = signal<boolean>(ls.get("mini.sidebarHoverReveal", true));
+/** The "Restored N panes" strip under the top bar (Settings / palette: "Resume strip"). On by default. */
+export const resumeStripEnabled = signal<boolean>(ls.get("mini.resumeStrip", true));
+/** What came back at launch, when a previous session was restored; null otherwise. The strip reads it. */
+export const resumeInfo = signal<ResumeInfo | null>(null);
+/** True on the very first run (nothing saved, nothing opened before): the Browser / Editor / Agent choice shows instead of an app. */
+export const firstRunChoice = signal(false);
 /** The sidebar's width when the person has not dragged it (the design's 252 px; releases before 0.2 stored 238). */
 export const SIDEBAR_WIDTH_DEFAULT = 252;
 const storedSidebarWidth = ls.get<number>("mini.sidebarWidth", SIDEBAR_WIDTH_DEFAULT);
@@ -693,25 +702,54 @@ export function setMode(mode: Mode) {
   const r = lSetMode(layout.value, mode);
   commit(r.layout, r.closed);
 }
-export function moveItem(id: string, to: MoveTarget) { commit(moveView(layout.value, id, to)); }
+export function moveItem(id: string, to: MoveTarget) { recordLayout(); commit(moveView(layout.value, id, to)); }
 export function setLayout(next: ShellLayout) { commit(next); }
+
+// ---- Layout undo (state/layoutHistory.ts). Only arrangement changes record; resizes, opens and closes do not.
+export const layoutHistory = signal<LayoutHistory>(emptyHistory);
+/** Remember the arrangement on screen before an arrangement change, so `undoLayout` can return to it. */
+export function recordLayout() { layoutHistory.value = pushLayout(layoutHistory.peek(), layout.peek()); }
+export const canUndoLayoutChange = computed(() => canUndoLayout(layoutHistory.value));
+/** Put back the arrangement from before the last change. Views closed since are dropped from it. False when there is nothing to undo. */
+export function undoLayout(): boolean {
+  const r = popLayout(layoutHistory.peek());
+  if (!r) return false;
+  layoutHistory.value = r.history;
+  const prev = prune(r.layout, available);
+  const focus = findItem(prev, focusedId.peek())?.id ?? columns(prev)[0]?.id ?? null;
+  commit(prev, [], focus);
+  return true;
+}
+/**
+ * "Restore default layout": the arrangement a fresh profile gets (one pane, no dock), with every open view kept as a
+ * hidden column rather than closed (see `restoreDefaultLayout`). Undoable. Returns how many views stayed open out of sight.
+ */
+export function restoreDefaultArrangement(): { changed: boolean; kept: number } {
+  const next = restoreDefaultLayout(layout.value, focusedId.value);
+  if (sameLayout(next, layout.value)) return { changed: false, kept: hiddenAfterRestore(next) };
+  recordLayout();
+  commit(next, [], columns(next)[0]?.id);
+  return { changed: true, kept: hiddenAfterRestore(next) };
+}
 /**
  * Replace the whole arrangement in one step (a saved layout, an arrangement preset): the views it drops are closed like
  * any closed view (recents, frame keep-alive), and `focus` takes the focus.
  */
 export function replaceLayout(next: ShellLayout, closed: readonly ViewItem[] = [], focus?: string | null) {
+  recordLayout();
   if (closed.length) hooks.framesClosed([...closed]);
   commit(next, [...closed], focus);
 }
 /** A new view id for this window (a runtime window's ids name the window). */
 export function newItemId(): string { return isRuntimeWindow ? runtimeItemId() : newId(); }
 /** Reorder: put a view at column `index`, shifting the others (magnetic-layout-and-runtimes.md § 3.2). */
-export function insertItem(id: string, index: number) { commit(insertView(layout.value, id, index, maxPanes.value), [], id); }
-export function swapItems(i: number, j: number) { commit(swapColumns(layout.value, i, j)); }
+export function insertItem(id: string, index: number) { recordLayout(); commit(insertView(layout.value, id, index, maxPanes.value), [], id); }
+export function swapItems(i: number, j: number) { recordLayout(); commit(swapColumns(layout.value, i, j)); }
 /** A layout preset (§ 3.3). `focus` closes the other columns; they reach recents like any closed view. */
 export function presetLayout(p: Preset) {
   const r = applyPreset(layout.value, p, focusedId.value);
   if (r.layout === layout.value) return;
+  recordLayout();
   if (r.closed.length) hooks.framesClosed(r.closed);
   commit(r.layout, r.closed, r.id);
 }
@@ -983,6 +1021,15 @@ function seedRuntimeLayout(): ShellLayout {
 }
 
 /** Load everything that depends on the active context. */
+/** The first context load of this window is the launch: only it can be a restore or a first run. */
+let firstRunHandled = false;
+
+/** The first-run choice was made (or skipped): never show it again on this profile. */
+export function finishFirstRunChoice(): void {
+  firstRunChoice.value = false;
+  ls.set("mini.firstRunSeen", true);
+}
+
 export async function loadContext(onlyIfChanged = false) {
   const my = ++loadSeq;
   const tree = await api.contexts();
@@ -1009,11 +1056,30 @@ export async function loadContext(onlyIfChanged = false) {
     let l = prune(isRuntimeWindow ? (layout.peek().items.length ? layout.peek() : seedRuntimeLayout()) : fromLayout(chosenRawLayout), available);
     if (isRuntimeWindow) { if (!runtime.peek().workspace) runtime.value = { ...runtime.peek(), workspace: ws }; }
     else if (!columns(l).length && !l.items.length) {
-      const first = launchable.value[0];
-      const v = first?.manifest.views[0];
-      if (first && v) l = lOpen(l, { appId: first.id, viewId: v.id, slot: v.slots.includes("pane") ? "pane" : v.default ?? "pane" }).layout;
+      // Only a true first run (nothing saved, nothing opened, choice never shown) offers the choice; an empty layout later keeps opening the first app.
+      const choices = firstRunChoices(launchable.value.map((a) => ({ id: a.id, name: a.manifest.name })));
+      if (!firstRunHandled && !rsid && choices.length && isTrueFirstRun({ savedPanes: 0, seen: ls.get("mini.firstRunSeen", false), hasRecents: ls.get<unknown[]>(recentsKey(), []).length > 0 })) {
+        firstRunChoice.value = true;
+      } else {
+        const first = launchable.value[0];
+        const v = first?.manifest.views[0];
+        if (first && v) l = lOpen(l, { appId: first.id, viewId: v.id, slot: v.slots.includes("pane") ? "pane" : v.default ?? "pane" }).layout;
+      }
+    }
+    if (!isRuntimeWindow && !isAuxiliaryWindow && !firstRunHandled) {
+      firstRunHandled = true;
+      const panes = l.items.filter((i) => i.slot === "pane");
+      if (panes.length) {
+        ls.set("mini.firstRunSeen", true);
+        const names = panes.map((i) => appById.peek().get(i.appId)?.manifest.name ?? i.appId);
+        const info: ResumeInfo = { paneNames: names, pendingRequests: reqs.length };
+        resumeInfo.value = info;
+        const sum = resumeSummary(info);
+        if (sum) noteRestore(sum.announcement);
+      }
     }
     layout.value = l;
+    layoutHistory.value = emptyHistory;
     focusedId.value = (isRuntimeWindow ? findItem(l, focusedId.peek())?.id : undefined) ?? columns(l)[0]?.id ?? null;
     recents.value = ls.get(recentsKey(), []);
   });
@@ -1374,6 +1440,7 @@ effect(() => { broadcast({ type: "sidebar", visible: sidebarShown.value }); });
 effect(() => { ls.set("mini.sidebarCollapsed", sidebarCollapsed.value); });
 effect(() => { ls.set("mini.sidebarHidden", sidebarHidden.value); });
 effect(() => { ls.set("mini.sidebarHoverReveal", sidebarHoverReveal.value); });
+effect(() => { ls.set("mini.resumeStrip", resumeStripEnabled.value); });
 let persistedSidebarWidth = sidebarWidth.value;
 ls.set("mini.sidebarWidth", persistedSidebarWidth);
 effect(() => {

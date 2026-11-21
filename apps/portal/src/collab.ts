@@ -6,9 +6,9 @@ import { bare } from "./util";
 
 // ---------------------------------------------------------------- snapshots
 
-export const SNAPSHOT_KINDS: SnapshotKind[] = ["board", "run", "note", "dashboard"];
-export const SNAPSHOT_LABEL: Record<SnapshotKind, string> = { board: "Board", run: "Agent run", note: "Note", dashboard: "Dashboard" };
-export const SNAPSHOT_ICON: Record<SnapshotKind, string> = { board: "kanban", run: "agent", note: "note", dashboard: "chart" };
+export const SNAPSHOT_KINDS: SnapshotKind[] = ["board", "run", "note", "dashboard", "report"];
+export const SNAPSHOT_LABEL: Record<SnapshotKind, string> = { board: "Board", run: "Agent run", note: "Note", dashboard: "Dashboard", report: "Report" };
+export const SNAPSHOT_ICON: Record<SnapshotKind, string> = { board: "kanban", run: "agent", note: "note", dashboard: "chart", report: "note" };
 export const snapshotLabel = (k: string) => SNAPSHOT_LABEL[k as SnapshotKind] ?? k.charAt(0).toUpperCase() + k.slice(1);
 export const snapshotIcon = (k: string) => SNAPSHOT_ICON[k as SnapshotKind] ?? "file";
 
@@ -36,7 +36,25 @@ export type SnapshotView =
   | { kind: "columns"; columns: { name: string; items: string[] }[] }
   | { kind: "list"; items: string[] }
   | { kind: "pairs"; rows: [string, string][] }
-  | { kind: "json"; text: string };
+  | { kind: "json"; text: string }
+  | { kind: "packet"; title: string; revision: number; entries: PacketView[] };
+
+/** One page in a research packet. `href` is set only for web links: anything else is shown as plain text. */
+export interface PacketView { title: string; url: string; href: string | null; note: string | null; excerpt: string | null; addedAt: number | null }
+
+/** A research packet (Browser: "Send research packet"): an ordered list of pages with notes. Null when `body` is not one. */
+export function packetOf(body: unknown): Extract<SnapshotView, { kind: "packet" }> | null {
+  let b: any = body;
+  if (typeof b === "string") { try { b = JSON.parse(b); } catch { return null; } }
+  if (!b || typeof b !== "object" || b.type !== "research-packet" || !Array.isArray(b.entries)) return null;
+  const entries: PacketView[] = b.entries
+    .filter((e: any) => e && typeof e === "object" && typeof e.url === "string" && e.url)
+    .map((e: any) => ({
+      title: str(e.title) ?? e.url, url: e.url, href: /^https?:\/\//i.test(e.url) ? e.url : null,
+      note: str(e.note), excerpt: str(e.excerpt), addedAt: typeof e.addedAt === "number" ? e.addedAt : null,
+    }));
+  return { kind: "packet", title: str(b.title) ?? "Research packet", revision: typeof b.revision === "number" ? b.revision : 1, entries };
+}
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v : null);
 const titleOf = (v: any): string => str(v?.title) ?? str(v?.name) ?? str(v?.label) ?? str(v?.text) ?? (typeof v === "string" ? v : JSON.stringify(v));
@@ -46,6 +64,8 @@ const titleOf = (v: any): string => str(v?.title) ?? str(v?.name) ?? str(v?.labe
  * common shapes (text, a board's columns and tasks, a list of items, flat key-value data) and falls back to JSON.
  */
 export function viewOfSnapshot(body: unknown): SnapshotView {
+  const packet = packetOf(body);
+  if (packet) return packet;
   if (typeof body === "string") return { kind: "text", text: body };
   if (body && typeof body === "object" && !Array.isArray(body)) {
     const b = body as Record<string, any>;

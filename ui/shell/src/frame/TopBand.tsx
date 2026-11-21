@@ -14,6 +14,7 @@ import { appName } from "../state/sidebar";
 import { statusView, wireStatus, type ShownStatus } from "../state/status";
 import { appCommand } from "./appCommand";
 import { TopbarActions } from "./TopbarActions";
+import { TopbarInbox } from "./Inbox";
 import { BandLeft, BandRight, useBandFit, useBandRooms } from "./BrowserBand";
 import { bandHidesLayouts, bandView, wireToolbar } from "../state/toolbar";
 import { strip as topbarStrip } from "../state/topbarActions";
@@ -248,6 +249,7 @@ export function TopBand() {
         </button>
       )}
       {!focusMode && <TopbarWidgets visible={windowVisible && !covered && !voiceUp} />}
+      <TopbarInbox />
       {!relayIdle && <RelayIndicator load={relay} />}
       {collab && (
         <span class="tb-collab nodrag">

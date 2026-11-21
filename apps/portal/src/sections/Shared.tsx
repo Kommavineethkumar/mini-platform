@@ -151,6 +151,21 @@ function SnapshotBody({ view }: { view: SnapshotView }) {
     case "list": return <ul class="portal-list">{view.items.map((t, i) => <li key={i} class="portal-row" style={{ fontSize: 13, padding: "6px 0" }}>{t}</li>)}</ul>;
     case "pairs": return <KV keyWidth={140} rows={view.rows.map(([k, v]) => [<span class="mono">{k}</span>, v])} />;
     case "json": return <pre class="mono portal-pre">{view.text}</pre>;
+    case "packet": return (
+      <Section title={view.title} sub={`${view.entries.length} ${view.entries.length === 1 ? "page" : "pages"} · version ${view.revision}`} gap={8}>
+        <ol class="portal-list" aria-label="Pages in this packet" style={{ margin: 0, paddingLeft: 20 }}>
+          {view.entries.map((e, i) => (
+            <li key={i} style={{ padding: "6px 0", fontSize: 13 }}>
+              {e.href ? <a href={e.href} target="_blank" rel="noopener noreferrer">{e.title}</a> : <span>{e.title}</span>}
+              <div class="muted ell" style={{ fontSize: 11.5 }}>{e.url}</div>
+              {e.note && <div style={{ marginTop: 2 }}>{e.note}</div>}
+              {e.excerpt && <blockquote class="muted" style={{ margin: "4px 0 0", fontSize: 12.5 }}>{e.excerpt}</blockquote>}
+            </li>
+          ))}
+        </ol>
+        <Note icon="eye">Links open the live pages, which may ask you to sign in. Only the notes and excerpts shown here were shared.</Note>
+      </Section>
+    );
   }
 }
 

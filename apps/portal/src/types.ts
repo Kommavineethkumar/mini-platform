@@ -129,7 +129,7 @@ export interface OrgTask extends Partial<TaskAssignee> {
   blockedBy?: string[];
 }
 
-export type SnapshotKind = "board" | "run" | "note" | "dashboard";
+export type SnapshotKind = "board" | "run" | "note" | "dashboard" | "report";
 export interface SnapshotMeta {
   id: string; kind: SnapshotKind | string; title: string; authorId: string; authorName?: string;
   workspaceId?: string | null; projectId?: string | null; size?: number; createdAt: number; expiresAt?: number | null;

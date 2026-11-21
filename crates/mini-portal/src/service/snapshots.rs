@@ -224,7 +224,12 @@ pub fn open(tx: &mut dyn Tx, viewer: Option<&User>, token: &str) -> MiniResult<V
     if token.is_empty() || token.len() > 200 {
         return Err(gone());
     }
-    let s = tx.snapshot_by_token_hash(&super::hash_token(token))?.ok_or_else(gone)?;
+    let s = match tx.snapshot_by_token_hash(&super::hash_token(token))? {
+        Some(s) => s,
+        // The Portal's own Shared view lists snapshots by id: a signed-in member may open an `org` one that way, under the
+        // same checks below. A `link` snapshot stays reachable only by its secret link.
+        None => viewer.and_then(|_| tx.snapshot_by_id(token).ok().flatten()).filter(|s| s.visibility == "org").ok_or_else(gone)?,
+    };
     if !live(&s, now_ms()) {
         return Err(gone());
     }

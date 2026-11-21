@@ -38,8 +38,11 @@ export function arrangeNotes<T extends Note>(notes: T[], pinnedOrder: unknown, b
   return [...sorted.filter((n) => n.pinned).sort((a, b) => at(a) - at(b)), ...sorted.filter((n) => !n.pinned)];
 }
 
-/** The same calls as `api`, answered by a room instead of the worker. */
-export function roomStore(room: NotesRoom): NotesStore {
+/**
+ * The same calls as `api`, answered by a room instead of the worker. `ifSeqOf` names the version an edit was made on, so
+ * the room refuses (and reports a conflict for) a write that would overwrite a newer one, instead of last-writer-wins.
+ */
+export function roomStore(room: NotesRoom, ifSeqOf?: (id: string) => number | undefined): NotesStore {
   const all = (): Note[] => room.entries().map((e) => e.value);
   const pinnedOrder = (): string[] => { const p = room.arrangement().pinned; return Array.isArray(p) ? p : []; };
   /** The pinned order with `id` put first or taken out. Skipped for a role that may not rearrange. */
@@ -65,7 +68,8 @@ export function roomStore(room: NotesRoom): NotesStore {
       const pinned = patch.pinned ?? cur.pinned;
       if (text === cur.text && pinned === cur.pinned) return view(cur);
       const next: Note = { ...cur, text, pinned, updatedAt: text !== cur.text ? Date.now() : cur.updatedAt };
-      await room.batch([{ op: "set", id, value: next }, ...(pinned !== cur.pinned ? pinOp(id, pinned) : [])]);
+      const ifSeq = ifSeqOf?.(id);
+      await room.batch([{ op: "set", id, value: next, ...(ifSeq !== undefined ? { ifSeq } : {}) }, ...(pinned !== cur.pinned ? pinOp(id, pinned) : [])]);
       return view(next);
     },
     async remove(id) {
