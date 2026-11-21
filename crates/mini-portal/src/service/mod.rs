@@ -9,6 +9,7 @@ pub mod bots;
 pub mod boundary_release;
 pub mod collab;
 pub mod decisions;
+pub mod evidence_grant;
 pub mod gateway;
 pub mod gateway_log;
 pub mod joint_run;

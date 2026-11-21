@@ -558,6 +558,11 @@ pub fn router(state: PortalState) -> Router {
         .route("/work-orders/{id}/releases", get(list_boundary_releases).post(propose_boundary_release))
         .route("/boundary-releases/{id}", get(get_boundary_release))
         .route("/boundary-releases/{id}/{step}", post(step_boundary_release))
+        .route("/work-orders/{id}/evidence-grants", get(list_evidence_grants).post(create_evidence_grant))
+        .route("/work-orders/{id}/evidence-grants/preview", post(preview_evidence_grant))
+        .route("/evidence-grants/{id}", get(get_evidence_grant))
+        .route("/evidence-grants/{id}/read", post(read_evidence_grant))
+        .route("/evidence-grants/{id}/revoke", post(revoke_evidence_grant))
         .route("/workspaces/{ws}/board", get(ws_board).put(put_ws_board))
         .route("/workspaces/{ws}/tasks", post(create_ws_task))
         .route(
@@ -3041,6 +3046,60 @@ async fn step_boundary_release(
     JsonIn(b): JsonIn<service::boundary_release::StepIn>,
 ) -> ApiResult {
     write!(s, c, |tx, u| service::boundary_release::step(tx, u, &id, &step, b))
+}
+
+// ---------------------------------------------------------------- evidence grants (an excerpt lent to one run)
+
+async fn list_evidence_grants(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::evidence_grant::list(tx, u, &id))
+}
+
+async fn preview_evidence_grant(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+    JsonIn(b): JsonIn<service::evidence_grant::GrantIn>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::evidence_grant::preview(tx, u, &id, b))
+}
+
+async fn create_evidence_grant(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+    JsonIn(b): JsonIn<service::evidence_grant::GrantIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::evidence_grant::create(tx, u, &id, b))
+}
+
+async fn get_evidence_grant(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::evidence_grant::get(tx, u, &id))
+}
+
+async fn read_evidence_grant(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+    JsonIn(b): JsonIn<service::evidence_grant::ReadIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::evidence_grant::read(tx, u, &id, b))
+}
+
+async fn revoke_evidence_grant(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+    JsonIn(b): JsonIn<service::evidence_grant::RevokeIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::evidence_grant::revoke(tx, u, &id, b))
 }
 
 mod p59_blocked_escalation;

@@ -628,6 +628,15 @@ CREATE TABLE IF NOT EXISTS boundary_releases(
   state TEXT NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS boundary_releases_work_order ON boundary_releases(work_order_id, created_at);
 "# },
+    // Prompt 54: a frozen, redacted excerpt lent to one named run on a work order. The excerpt, its terms and who
+    // read it live in `body`; `state` only ever moves from 'active' to 'revoked'.
+    Migration { name: "evidence_grants", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS evidence_grants(
+  id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  work_order_id TEXT NOT NULL REFERENCES work_orders(id) ON DELETE CASCADE,
+  state TEXT NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS evidence_grants_work_order ON evidence_grants(work_order_id, created_at);
+"# },
 ];
 
 /// One step of the schema, known by a name that never changes. A database records the names it applied
@@ -1579,6 +1588,10 @@ fn access_review_item_row(r: &Row) -> rusqlite::Result<AccessReviewItemRow> {
 const BOUNDARY_RELEASE_COLS: &str = "org_id, id, work_order_id, state, body, created_at, updated_at";
 fn boundary_release_row(r: &Row) -> rusqlite::Result<BoundaryReleaseRow> {
     Ok(BoundaryReleaseRow { org_id: r.get(0)?, id: r.get(1)?, work_order_id: r.get(2)?, state: r.get(3)?, body: r.get(4)?, created_at: r.get(5)?, updated_at: r.get(6)? })
+}
+const EVIDENCE_GRANT_COLS: &str = "org_id, id, work_order_id, state, body, created_at, updated_at";
+fn evidence_grant_row(r: &Row) -> rusqlite::Result<EvidenceGrantRow> {
+    Ok(EvidenceGrantRow { org_id: r.get(0)?, id: r.get(1)?, work_order_id: r.get(2)?, state: r.get(3)?, body: r.get(4)?, created_at: r.get(5)?, updated_at: r.get(6)? })
 }
 const DECISION_VERSION_COLS: &str = "task_id, version, base_version, status, owner_id, outcome, rationale, evidence_json, \
      review_date, created_by, created_at, decided_by, decided_at";
@@ -3610,6 +3623,24 @@ impl Tx for SqliteTx<'_> {
     fn put_boundary_release(&mut self, r: &BoundaryReleaseRow) -> MiniResult<()> {
         self.exec(
             "INSERT INTO boundary_releases(org_id, id, work_order_id, state, body, created_at, updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7) \
+             ON CONFLICT(id) DO UPDATE SET state = excluded.state, body = excluded.body, updated_at = excluded.updated_at",
+            params![r.org_id, r.id, r.work_order_id, r.state, r.body, r.created_at, r.updated_at],
+        )?;
+        Ok(())
+    }
+    fn evidence_grant(&mut self, id: &str) -> MiniResult<Option<EvidenceGrantRow>> {
+        Ok(self.many(&format!("SELECT {EVIDENCE_GRANT_COLS} FROM evidence_grants WHERE id = ?1"), [id], evidence_grant_row)?.into_iter().next())
+    }
+    fn evidence_grants_for_work_order(&mut self, work_order_id: &str) -> MiniResult<Vec<EvidenceGrantRow>> {
+        self.many(
+            &format!("SELECT {EVIDENCE_GRANT_COLS} FROM evidence_grants WHERE work_order_id = ?1 ORDER BY created_at DESC, id DESC"),
+            [work_order_id],
+            evidence_grant_row,
+        )
+    }
+    fn put_evidence_grant(&mut self, r: &EvidenceGrantRow) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO evidence_grants(org_id, id, work_order_id, state, body, created_at, updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7) \
              ON CONFLICT(id) DO UPDATE SET state = excluded.state, body = excluded.body, updated_at = excluded.updated_at",
             params![r.org_id, r.id, r.work_order_id, r.state, r.body, r.created_at, r.updated_at],
         )?;

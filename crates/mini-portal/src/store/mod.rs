@@ -345,6 +345,11 @@ pub trait Tx: escalation::EscalationTx {
     /// Every release proposed on a work order, newest first.
     fn boundary_releases_for_work_order(&mut self, work_order_id: &str) -> MiniResult<Vec<BoundaryReleaseRow>>;
     fn put_boundary_release(&mut self, r: &BoundaryReleaseRow) -> MiniResult<()>;
+    // evidence grants (Prompt 54): a frozen excerpt lent to one named run on a work order
+    fn evidence_grant(&mut self, id: &str) -> MiniResult<Option<EvidenceGrantRow>>;
+    /// Every grant made on a work order, newest first.
+    fn evidence_grants_for_work_order(&mut self, work_order_id: &str) -> MiniResult<Vec<EvidenceGrantRow>>;
+    fn put_evidence_grant(&mut self, r: &EvidenceGrantRow) -> MiniResult<()>;
     fn scoped_skills_latest(&mut self, org_id: &str, scope_kind: &str, scope_id: &str) -> MiniResult<Vec<ScopedSkillRow>>;
     fn scoped_skill_versions(&mut self, org_id: &str, scope_kind: &str, scope_id: &str, name: &str) -> MiniResult<Vec<ScopedSkillRow>>;
     fn scoped_skill_max_version(&mut self, org_id: &str, scope_kind: &str, scope_id: &str, name: &str) -> MiniResult<i64>;

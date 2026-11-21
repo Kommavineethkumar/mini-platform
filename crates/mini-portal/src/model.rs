@@ -575,6 +575,19 @@ pub struct BoundaryReleaseRow {
     pub updated_at: i64,
 }
 
+/// One evidence grant (Prompt 54): the `service::evidence_grant::Grant` as JSON, plus the columns the portal looks
+/// it up by. `state` is what was last stored (active or revoked); expiry is worked out on reading.
+#[derive(Debug, Clone)]
+pub struct EvidenceGrantRow {
+    pub org_id: String,
+    pub id: String,
+    pub work_order_id: String,
+    pub state: String,
+    pub body: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
 #[derive(Debug, Clone)]
 pub struct ScopedSkillRow {
     pub org_id: String,

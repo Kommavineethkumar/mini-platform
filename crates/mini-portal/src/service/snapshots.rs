@@ -86,13 +86,14 @@ fn scope_visible(tx: &mut dyn Tx, user: &User, s: &SnapshotRow) -> bool {
 }
 
 /// How long an org keeps snapshots: its published data policy's default and ceiling, where it sets them.
-struct Retention {
+pub(super) struct Retention {
     default_days: Option<i64>,
-    max_expiry: Option<i64>,
+    /// The latest moment anything shared at `now` may live to, when the policy sets a ceiling.
+    pub(super) max_expiry: Option<i64>,
 }
 
 impl Retention {
-    fn of(tx: &mut dyn Tx, org_id: &str, now: i64) -> MiniResult<Self> {
+    pub(super) fn of(tx: &mut dyn Tx, org_id: &str, now: i64) -> MiniResult<Self> {
         let data_policy = tx.policy_published(org_id, PolicyArea::Data)?.map(|p| p.json).unwrap_or(Value::Null);
         let days = |key: &str| data_policy.get(key).and_then(Value::as_i64).filter(|d| *d > 0);
         Ok(Self {
