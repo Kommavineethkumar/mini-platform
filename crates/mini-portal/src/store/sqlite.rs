@@ -455,6 +455,15 @@ CREATE TABLE IF NOT EXISTS task_held_reports(
     // A held report waits a week at most (`tasks::work::expire_held_reports`, on the portal's 30-second sweep): its age is indexed
     // so the sweep reads only the rows it drops.
     Migration { name: "held_report_expiry", hooks: &[], sql: "CREATE INDEX IF NOT EXISTS task_held_reports_created ON task_held_reports(created_at);" },
+    // An impact report of an Agent policy draft, pinned to the exact draft content it evaluated (`draft_hash`) so a draft
+    // edited afterwards is seen as stale (`policy_preview.rs`, Prompt 57).
+    Migration { name: "p57_policy_previews", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS policy_previews(
+  id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, area TEXT NOT NULL,
+  draft_hash TEXT NOT NULL, draft_version INTEGER NOT NULL, base_version INTEGER NOT NULL,
+  created_by TEXT NOT NULL REFERENCES users(id), created_at INTEGER NOT NULL, report TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS policy_previews_org ON policy_previews(org_id, area, created_at DESC);
+"# },
 ];
 
 /// One step of the schema, known by a name that never changes. A database records the names it applied
@@ -2331,6 +2340,40 @@ impl Tx for SqliteTx<'_> {
             params![p.id, p.version, js(&p.json), p.published_by, p.published_at, p.is_draft as i64],
         )?;
         Ok(())
+    }
+    fn insert_policy_preview(&mut self, p: &crate::policy_preview::PreviewRow) -> MiniResult<()> {
+        let report = serde_json::to_string(&p.report).map_err(|e| MiniError::internal(e.to_string()))?;
+        self.exec(
+            "INSERT INTO policy_previews(id, org_id, area, draft_hash, draft_version, base_version, created_by, created_at, report) \
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+            params![p.id, p.org_id, p.area, p.draft_hash, p.draft_version, p.base_version, p.created_by, p.created_at, report],
+        )?;
+        Ok(())
+    }
+    fn policy_preview(&mut self, org_id: &str, id: &str) -> MiniResult<Option<crate::policy_preview::PreviewRow>> {
+        let row = self.one(
+            "SELECT id, org_id, area, draft_hash, draft_version, base_version, created_by, created_at, report \
+             FROM policy_previews WHERE org_id = ?1 AND id = ?2",
+            [org_id, id],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, i64>(4)?,
+                    r.get::<_, i64>(5)?,
+                    r.get::<_, String>(6)?,
+                    r.get::<_, i64>(7)?,
+                    r.get::<_, String>(8)?,
+                ))
+            },
+        )?;
+        row.map(|(id, org_id, area, draft_hash, draft_version, base_version, created_by, created_at, report)| {
+            let report = serde_json::from_str(&report).map_err(|e| MiniError::internal(e.to_string()))?;
+            Ok(crate::policy_preview::PreviewRow { id, org_id, area, draft_hash, draft_version, base_version, created_by, created_at, report })
+        })
+        .transpose()
     }
 
     fn insert_agent_request(&mut self, r: &AgentRequest) -> MiniResult<()> {
