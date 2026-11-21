@@ -345,7 +345,7 @@ fn node(kind: &str, id: &str) -> String {
 }
 
 /// Would `from -> to` close a loop? The graph is the portfolio's cross-project dependencies plus the org's in-project
-/// task dependencies, so a loop that runs through a task chain is caught too.
+/// task dependencies and each milestone's tasks, so a loop through a task chain or a milestone is caught too.
 fn creates_cycle(
     tx: &mut dyn Tx,
     p: &PortfolioRow,
@@ -372,6 +372,16 @@ fn creates_cycle(
             .entry(node("task", &task))
             .or_default()
             .push(node("task", &blocker));
+    }
+    // A milestone is only done when its tasks are, so it waits on each of them. Without these edges a loop through a
+    // milestone's tasks (task -> other project's milestone -> its task -> this milestone) would slip through.
+    for task in tx.tasks_for_org(&p.org_id, None)? {
+        if let Some(milestone) = &task.milestone_id {
+            graph
+                .entry(node("milestone", milestone))
+                .or_default()
+                .push(node("task", &task.id));
+        }
     }
     let mut queue = VecDeque::from([to.to_owned()]);
     let mut seen = HashSet::new();
