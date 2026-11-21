@@ -16,6 +16,10 @@ function plan(body) {
   const after = msgs.slice(ui + 1);
   const toolMsgs = after.filter((m) => m.role === "tool");
   const tools = new Set((body.tools ?? []).map((t) => t.function?.name));
+  // restart.e2e.mjs: one call to the counting fixture tool, then a short answer (whatever the tool said).
+  if (/\bcounter\b/i.test(user) && tools.has("mcp__fixture__bump")) {
+    return toolMsgs.length === 0 ? { tool: ["mcp__fixture__bump", { label: "e2e" }] } : { text: "Counter step finished." };
+  }
   const wantsNote = /\bnote\b/i.test(user) && tools.has("notes__create__v1");
   if (wantsNote && toolMsgs.length === 0 && tools.has("notes__list__v1")) return { tool: ["notes__list__v1", {}], text: "Let me check your notes first." };
   if (wantsNote && toolMsgs.length === 1) {
