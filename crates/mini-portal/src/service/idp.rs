@@ -141,7 +141,7 @@ fn change_json(c: &Change) -> Value {
     })
 }
 
-fn parse_groups(body: &Value) -> MiniResult<Option<BTreeMap<String, Vec<String>>>> {
+fn parse_groups(body: &Value) -> MiniResult<Option<Groups>> {
     let Some(g) = body.get("groups").filter(|g| !g.is_null()) else {
         return Ok(None);
     };
@@ -266,7 +266,7 @@ fn plan_json(p: &Plan) -> Value {
     })
 }
 
-fn snapshot(tx: &mut dyn Tx, user: &User, org_key: &str, body: &Value) -> MiniResult<(Org, Option<BTreeMap<String, Vec<String>>>)> {
+fn snapshot(tx: &mut dyn Tx, user: &User, org_key: &str, body: &Value) -> MiniResult<(Org, Option<Groups>)> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ManageMembers, &Target::Org(org.id.clone()))?;
     let groups = parse_groups(body)?;
