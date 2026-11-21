@@ -121,14 +121,14 @@ describe("Agent widgets and intent", () => {
     const l = parseLaunch({ intent: "ask.agent", data: { prompt: "Explain this error", attachments: [{ kind: "terminal", title: "zsh · mini", text: "error[E0308]" }, { kind: "page", title: "Docs", url: "https://a.example" }] }, from: "dev.mini.terminal" });
     expect(l.prefill).toBe("Explain this error");
     expect(l.send).toBe(false);
-    expect(l.attachments).toEqual([{ kind: "terminal", label: "zsh · mini", text: "error[E0308]" }, { kind: "page", label: "Docs", text: "URL: https://a.example" }]);
+    expect(l.attachments).toEqual([{ kind: "terminal", label: "zsh · mini", text: "error[E0308]" }, { kind: "page", label: "Docs", text: "URL: https://a.example", url: "https://a.example/" }]);
     expect(l.source).toBe("intent");
   });
 
   it("a shared page or text becomes context, with no prompt", () => {
     const l = parseLaunch({ intent: "share.url", data: { url: "https://a.example/post", title: "Calm", excerpt: "Body." } });
     expect(l.prefill).toBe("");
-    expect(l.attachments).toEqual([{ kind: "page", label: "Calm", text: "Title: Calm\nURL: https://a.example/post\n\nBody." }]);
+    expect(l.attachments).toEqual([{ kind: "page", label: "Calm", text: "Title: Calm\nURL: https://a.example/post\n\nBody.", url: "https://a.example/post", excerpt: "Body." }]);
     expect(parseLaunch({ intent: "share.text", data: { text: "some words" } }).attachments).toEqual([{ kind: "text", label: "Shared text", text: "some words" }]);
   });
 });

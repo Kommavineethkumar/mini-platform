@@ -6,13 +6,13 @@ describe("parseLaunch", () => {
     const l = parseLaunch({ prompt: 'Summarise "Calm"', page: { url: "https://a.example/post", title: "Calm", text: "Body text." } });
     expect(l.prefill).toBe('Summarise "Calm"');
     expect(l.send).toBe(false);
-    expect(l.attachments).toEqual([{ kind: "page", label: "Calm", text: "Title: Calm\nURL: https://a.example/post\n\nBody text." }]);
+    expect(l.attachments).toEqual([{ kind: "page", label: "Calm", text: "Title: Calm\nURL: https://a.example/post\n\nBody text.", url: "https://a.example/post", excerpt: "Body text." }]);
   });
 
   it.each(["intent", "params"])("keeps the URL alongside page text from %s attachments", (delivery) => {
     const data = { prompt: "Summarise", attachments: [{ kind: "page", title: "Article", url: "https://example.org/exact?ref=browser", text: "Selected passage" }] };
     const l = parseLaunch(delivery === "intent" ? { intent: "ask.agent", data } : data);
-    expect(l.attachments).toEqual([{ kind: "page", label: "Article", text: "URL: https://example.org/exact?ref=browser\n\nSelected passage" }]);
+    expect(l.attachments).toEqual([{ kind: "page", label: "Article", text: "URL: https://example.org/exact?ref=browser\n\nSelected passage", url: "https://example.org/exact?ref=browser", excerpt: "Selected passage" }]);
     expect(l.send).toBe(false);
   });
 

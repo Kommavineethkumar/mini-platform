@@ -2,7 +2,7 @@
 // `parts.tsx`, `Composer.tsx` and `AskCard.tsx` build on these (and `parts.tsx` re-exports them for older imports).
 import { Icon, Pill } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
-import type { TodoItem, TodoStatus } from "../core/types";
+import type { Conversation, Step, TodoItem, TodoStatus } from "../core/types";
 import type { Controller, UiState } from "./controller";
 
 export function useCtl(c: Controller): UiState {
@@ -53,6 +53,70 @@ export function openInEditor(c: Pick<Controller, "mini">, path: string, line?: n
     return true;
   } catch {
     return false;
+  }
+}
+
+/**
+ * A proposed change handed to the Editor for review (the `review` input of `editor.open.v1`). Editor shows it read-only
+ * and applies nothing; approving or denying stays in the Agent's request card. `id` is the step id, so a second send
+ * of the same proposal is a no-op in the Editor.
+ */
+export interface EditorReview {
+  id: string;
+  runId: string;
+  path: string;
+  diff: string;
+  sourceUrl?: string;
+  excerpt?: string;
+  project?: string;
+  workspace?: string;
+}
+
+/** The review for a step's proposed change, with the provenance of the hand-off that started the chat (if any). */
+export function reviewFor(
+  step: Pick<Step, "id" | "diff">,
+  runId: string | undefined,
+  conv: Pick<Conversation, "items" | "projectId" | "projectWorkspace"> | undefined,
+  ctx: { workspace?: string; project?: string } | undefined,
+): EditorReview | undefined {
+  if (!step.diff?.unified || !step.diff.path || !runId) return undefined;
+  // The newest hand-off the person sent in this chat: its source URL and the excerpt they chose.
+  let sourceUrl: string | undefined;
+  let excerpt: string | undefined;
+  for (const it of [...(conv?.items ?? [])].reverse()) {
+    const a = it.kind === "user" ? it.attachments?.find((x) => x.url) : undefined;
+    if (a) { sourceUrl = a.url; excerpt = a.excerpt; break; }
+  }
+  const project = conv?.projectId ?? ctx?.project;
+  const workspace = conv?.projectWorkspace ?? ctx?.workspace;
+  return {
+    id: step.id, runId, path: step.diff.path, diff: step.diff.unified,
+    ...(sourceUrl ? { sourceUrl } : {}), ...(excerpt ? { excerpt } : {}),
+    ...(project ? { project } : {}), ...(workspace ? { workspace } : {}),
+  };
+}
+
+export type ReviewSent = { ok: true; status: "shown" | "duplicate" } | { ok: false; error: string };
+
+const NO_EDITOR = "The Editor isn't installed, so the change can't be reviewed there.";
+
+/**
+ * Ask the Editor to show a proposed change. Through the Editor's action (not the shell's openView) so a refusal is
+ * seen here: no Editor installed (the host answers `not_found`), a denied permission, another project or a malformed
+ * review all come back as `{ ok: false }`. Nothing is retried and nothing else is sent.
+ */
+export async function sendReviewToEditor(c: Pick<Controller, "mini">, review: EditorReview): Promise<ReviewSent> {
+  try {
+    const res = (await c.mini.invoke("editor.open.v1", { path: review.path, review })) as
+      | { status?: string; output?: { review?: unknown }; error?: { code?: string; message?: string } }
+      | undefined;
+    if (res?.status === "ok") return { ok: true, status: res.output?.review === "duplicate" ? "duplicate" : "shown" };
+    if (res?.status === "pending") return { ok: false, error: "Waiting for permission to open the Editor. Approve it in Requests, then send again." };
+    if (res?.error?.code === "not_found") return { ok: false, error: NO_EDITOR };
+    return { ok: false, error: res?.error?.message || "The Editor did not take the change." };
+  } catch (e) {
+    const code = (e as { code?: unknown } | null)?.code;
+    return { ok: false, error: code === "not_found" ? NO_EDITOR : e instanceof Error ? e.message : String(e) };
   }
 }
 

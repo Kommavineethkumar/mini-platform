@@ -8,7 +8,7 @@
 // one page attachment) show as chips and go to the model as context with the next message. `send: true` sends right away,
 // and so does `source: "palette"`, where the person already pressed Enter. Everything here is untrusted input from another
 // app: strings are bounded, unknown kinds become "text", and anything malformed is dropped rather than thrown.
-import type { ContextAttachment, Mode } from "./types";
+import { MAX_PROVENANCE_EXCERPT, type ContextAttachment, type Mode } from "./types";
 
 export const MAX_PREFILL = 20_000;
 export const MAX_ATTACHMENT_TEXT = 40_000;
@@ -51,6 +51,20 @@ function label(raw: unknown, fallback: string): string {
   return (t || fallback).slice(0, MAX_LABEL);
 }
 
+/** Where a hand-off came from, kept for display: an http(s)/file URL only, and the start of the excerpt the person chose. */
+function provenance(url: string, body: string): Pick<ContextAttachment, "url" | "excerpt"> {
+  let safe: string | undefined;
+  try {
+    const u = new URL(url);
+    if (u.protocol === "http:" || u.protocol === "https:" || u.protocol === "file:") safe = u.href;
+  } catch {
+    // not a URL: no source shown
+  }
+  if (!safe) return {};
+  const excerpt = body.trim().slice(0, MAX_PROVENANCE_EXCERPT);
+  return { url: safe, ...(excerpt ? { excerpt } : {}) };
+}
+
 function attachmentOf(v: unknown): ContextAttachment | undefined {
   if (!isRecord(v)) return undefined;
   const body = str(v.text), url = str(v.url);
@@ -58,7 +72,7 @@ function attachmentOf(v: unknown): ContextAttachment | undefined {
   if (!text.trim()) return undefined;
   const kind = KINDS.includes(v.kind as ContextAttachment["kind"]) ? (v.kind as ContextAttachment["kind"]) : "text";
   const fallback = kind === "page" ? "This page" : kind === "terminal" ? "Terminal output" : kind === "file" ? "File" : "Context";
-  return { kind, label: label(str(v.title) || v.label, fallback), text: text.slice(0, MAX_ATTACHMENT_TEXT) };
+  return { kind, label: label(str(v.title) || v.label, fallback), text: text.slice(0, MAX_ATTACHMENT_TEXT), ...provenance(url, body) };
 }
 
 /** `{url, title, text}` from the Browser as one page attachment. The URL leads the text so the model can cite it. */
@@ -73,6 +87,7 @@ function pageAttachment(v: unknown): ContextAttachment | undefined {
     kind: "page",
     label: label(title, hostOf(url) || "This page"),
     text: (head ? `${head}\n\n${body}` : body).slice(0, MAX_ATTACHMENT_TEXT),
+    ...provenance(url, body),
   };
 }
 
