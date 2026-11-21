@@ -192,7 +192,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Check that the Agent started and finished, so Voice can confirm out loud."
+      "reason": "Check that the Agent started and finished, so Voice can confirm out loud. Also lists a project's people and adds the tasks of a debrief you chose to share."
     },
     {
       "id": "device.microphone",

@@ -1,6 +1,7 @@
 //! Repository layer. Business logic talks to [`Tx`] only, so a Postgres backend can implement the
 //! same trait later. SQL in the SQLite backend is kept portable (TEXT ids, INTEGER unix-ms, TEXT JSON).
 
+pub mod escalation;
 pub mod sqlite;
 
 use crate::events::EventHub;
@@ -11,7 +12,7 @@ use std::sync::Arc;
 
 /// One unit of work inside a database transaction. All methods are synchronous; [`Store`] runs them
 /// on the blocking thread pool so the async runtime is never blocked.
-pub trait Tx {
+pub trait Tx: escalation::EscalationTx {
     // users
     fn user_count(&mut self) -> MiniResult<i64>;
     fn insert_user(&mut self, u: &User, password_hash: &str) -> MiniResult<()>;
@@ -177,6 +178,9 @@ pub trait Tx {
     fn policy_published(&mut self, org_id: &str, area: PolicyArea) -> MiniResult<Option<Policy>>;
     fn insert_policy(&mut self, p: &Policy) -> MiniResult<()>;
     fn update_policy(&mut self, p: &Policy) -> MiniResult<()>;
+    // policy impact previews (Prompt 57)
+    fn insert_policy_preview(&mut self, p: &crate::policy_preview::PreviewRow) -> MiniResult<()>;
+    fn policy_preview(&mut self, org_id: &str, id: &str) -> MiniResult<Option<crate::policy_preview::PreviewRow>>;
 
     // agent requests
     fn insert_agent_request(&mut self, r: &AgentRequest) -> MiniResult<()>;
@@ -221,6 +225,12 @@ pub trait Tx {
     fn task_work_renew(&mut self, id: &str, host: &str, at: i64) -> MiniResult<bool>;
     /// The org's tasks of `owner`'s bots with work that is not done, oldest first.
     fn work_for_owner(&mut self, org_id: &str, owner: &str) -> MiniResult<Vec<TaskRow>>;
+    /// The dispatch pause of a work order (its root task), when it ever had one.
+    fn dispatch_pause(&mut self, task_id: &str) -> MiniResult<Option<DispatchPause>>;
+    /// Every work order of the org that was ever paused.
+    fn dispatch_pauses_for_org(&mut self, org_id: &str) -> MiniResult<Vec<DispatchPause>>;
+    /// Compare-and-set of a work order's pause: only while its revision is `expect` (0: it never had one). False when it moved.
+    fn dispatch_pause_swap(&mut self, next: &DispatchPause, expect: i64) -> MiniResult<bool>;
     /// Gives tasks `creator` assigned to the free-text agent `label` the bot `address`; returns their ids.
     fn adopt_legacy_bot_tasks(&mut self, org_id: &str, creator: &str, label: &str, address: &Address) -> MiniResult<Vec<String>>;
     /// The bot's tasks take its registered name.
@@ -293,6 +303,17 @@ pub trait Tx {
     /// Marks every live version retracted; returns how many rows changed.
     fn retract_skill(&mut self, org_id: &str, name: &str, at: i64) -> MiniResult<u64>;
     fn skill_names(&mut self, org_id: &str) -> MiniResult<Vec<String>>;
+    // workspace kits (versioned, org level)
+    fn kits_latest(&mut self, org_id: &str) -> MiniResult<Vec<KitRow>>;
+    fn kit_versions(&mut self, org_id: &str, name: &str) -> MiniResult<Vec<KitRow>>;
+    fn kit_max_version(&mut self, org_id: &str, name: &str) -> MiniResult<i64>;
+    fn insert_kit(&mut self, k: &KitRow) -> MiniResult<()>;
+    fn retract_kit(&mut self, org_id: &str, name: &str, at: i64) -> MiniResult<u64>;
+    fn kit_names(&mut self, org_id: &str) -> MiniResult<Vec<String>>;
+    // joint runs (Prompt 58): who pays for one job shared by two teams
+    fn joint_run(&mut self, org_id: &str, id: &str) -> MiniResult<Option<JointRunRow>>;
+    fn joint_runs_for_org(&mut self, org_id: &str) -> MiniResult<Vec<JointRunRow>>;
+    fn put_joint_run(&mut self, r: &JointRunRow) -> MiniResult<()>;
     fn scoped_skills_latest(&mut self, org_id: &str, scope_kind: &str, scope_id: &str) -> MiniResult<Vec<ScopedSkillRow>>;
     fn scoped_skill_versions(&mut self, org_id: &str, scope_kind: &str, scope_id: &str, name: &str) -> MiniResult<Vec<ScopedSkillRow>>;
     fn scoped_skill_max_version(&mut self, org_id: &str, scope_kind: &str, scope_id: &str, name: &str) -> MiniResult<i64>;
@@ -344,6 +365,19 @@ pub trait Tx {
     fn revoke_snapshot(&mut self, id: &str, at: i64, by: &str) -> MiniResult<bool>;
     /// Hard-deletes snapshots that expired before `before`; returns how many.
     fn delete_expired_snapshots(&mut self, before: i64) -> MiniResult<u64>;
+
+    // release readiness decision records (Prompt 60; crate::release_decision)
+    fn release_insert_record(&mut self, r: &crate::release_decision::RecordRow) -> MiniResult<()>;
+    fn release_record(&mut self, id: &str) -> MiniResult<Option<crate::release_decision::RecordRow>>;
+    fn release_records_for_org(&mut self, org_id: &str) -> MiniResult<Vec<crate::release_decision::RecordRow>>;
+    /// Freezes the record at `version` unless it already is; returns whether this call froze it.
+    fn release_freeze(&mut self, id: &str, version: i64, outcome: &str, at: i64) -> MiniResult<bool>;
+    fn release_insert_version(&mut self, v: &crate::release_decision::VersionRow) -> MiniResult<()>;
+    /// Every version of the record, oldest first.
+    fn release_versions(&mut self, record_id: &str) -> MiniResult<Vec<crate::release_decision::VersionRow>>;
+    fn release_insert_action(&mut self, a: &crate::release_decision::ActionRow) -> MiniResult<()>;
+    /// Every sign-off and decision of the record, oldest first.
+    fn release_actions(&mut self, record_id: &str) -> MiniResult<Vec<crate::release_decision::ActionRow>>;
 
     // org model gateway (docs/design/portal-realtime-and-gateway.md § 5)
     fn gateway_config(&mut self, org_id: &str) -> MiniResult<Option<GatewayConfigRow>>;
@@ -458,6 +492,8 @@ pub trait Tx {
 
     /// Audit rows written through this transaction so far, drained. The [`Store`] turns them into
     /// real-time events once the transaction has committed.
+    /// The shared compute pool's tables (`crate::compute_pool`).
+    fn pool(&mut self) -> &mut dyn crate::compute_pool::store::PoolTx;
     fn take_audit_log(&mut self) -> Vec<AuditRow>;
 
     // stats

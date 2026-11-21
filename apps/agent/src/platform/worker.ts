@@ -2,7 +2,7 @@
 // Model streams arrive as one array of chunks (the runtime collects them); invocations wait on the host side.
 import type { GitStatus, GitWorktreeAdded } from "@mini/types";
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { asSkillBody, asSkills } from "../core/skills";
+import { asSkillBody, asSkills, skillContext } from "../core/skills";
 import type { AgentPlatform, CompleteRequest, InvokeResponse, Mode, ModelChunk, Run, WaitResult, RunContext } from "../core/types";
 import { answerOf, askAndWait, asActions, asWaitStatus, islandText } from "./common";
 
@@ -60,15 +60,15 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number 
       const chunks = Array.isArray(out) ? out : out && typeof out === "object" && Array.isArray((out as { chunks?: unknown }).chunks) ? (out as { chunks: unknown[] }).chunks : [out];
       for (const c of chunks) yield c as ModelChunk;
     },
-    async listSkills() {
+    async listSkills(context) {
       try {
-        return asSkills(await ctx.cap("actions.invoke", "skills", {}));
+        return asSkills(await ctx.cap("actions.invoke", "skills", skillContext(context)));
       } catch {
         return [];
       }
     },
-    async readSkill(id) {
-      return asSkillBody(await ctx.cap("actions.invoke", "skill", { id }));
+    async readSkill(id, context) {
+      return asSkillBody(await ctx.cap("actions.invoke", "skill", { id, ...skillContext(context) }));
     },
     // No askBudget: nobody is there to answer, so a headless run that reaches its budget stops.
     async listTools() {
