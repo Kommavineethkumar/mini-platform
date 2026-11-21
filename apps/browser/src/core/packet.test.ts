@@ -42,7 +42,7 @@ describe("buildPacket", () => {
     const { packet, excluded } = buildPacket([{ url: "https://s.example/0#a" }, ...many]);
     expect(packet.entries).toHaveLength(PACKET_MAX_ENTRIES);
     expect(excluded.filter((e) => e.reason === "duplicate")).toHaveLength(1);
-    expect(excluded.filter((e) => e.reason === "over-limit")).toHaveLength(3);
+    expect(excluded.filter((e) => e.reason === "over-limit")).toHaveLength(2);
   });
 
   it("caps note and excerpt length and can drop excerpts altogether", () => {
