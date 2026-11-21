@@ -43,14 +43,14 @@ pub enum Side {
 }
 
 impl Side {
-    fn as_str(self) -> &'static str {
+    pub(super) fn as_str(self) -> &'static str {
         match self {
             Side::Producing => "producing",
             Side::Consuming => "consuming",
         }
     }
 
-    fn other(self) -> Side {
+    pub(super) fn other(self) -> Side {
         match self {
             Side::Producing => Side::Consuming,
             Side::Consuming => Side::Producing,
@@ -233,15 +233,16 @@ pub struct StepIn {
     pub expires_at: Option<i64>,
 }
 
-/// The order a release hangs off, its two teams, and what the caller is to each of them.
-struct Scene {
-    order: WorkOrderRow,
-    producing: Workspace,
-    consuming: Workspace,
-    writes_producing: bool,
-    writes_consuming: bool,
-    leads_producing: bool,
-    leads_consuming: bool,
+/// The order a release hangs off, its two teams, and what the caller is to each of them. Deliverables (Prompt 55)
+/// stand on the same scene.
+pub(super) struct Scene {
+    pub(super) order: WorkOrderRow,
+    pub(super) producing: Workspace,
+    pub(super) consuming: Workspace,
+    pub(super) writes_producing: bool,
+    pub(super) writes_consuming: bool,
+    pub(super) leads_producing: bool,
+    pub(super) leads_consuming: bool,
 }
 
 impl Scene {
@@ -288,7 +289,7 @@ fn scene(tx: &mut dyn Tx, user: &User, work_order_id: &str) -> MiniResult<Option
     }))
 }
 
-fn order_scene(tx: &mut dyn Tx, user: &User, work_order_id: &str) -> MiniResult<Scene> {
+pub(super) fn order_scene(tx: &mut dyn Tx, user: &User, work_order_id: &str) -> MiniResult<Scene> {
     scene(tx, user, work_order_id)?.ok_or_else(|| MiniError::not_found("Work order not found."))
 }
 

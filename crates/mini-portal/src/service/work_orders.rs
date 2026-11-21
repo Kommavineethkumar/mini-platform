@@ -435,6 +435,12 @@ pub fn step(tx: &mut dyn Tx, user: &User, id: &str, step: &str, input: StepIn) -
             if was != Accepted {
                 return Err(conflict(format!("This work order is {was}; only accepted work can be delivered.")));
             }
+            // With an agreed contract the asking team's reviewer closes the order, not the team that did the work.
+            if super::deliverable::governs(tx, &w.id)? {
+                return Err(conflict(
+                    "This work order has an agreed contract. Submit the delivery for review; it is delivered when the reviewer accepts it.",
+                ));
+            }
             w.result = Some(WorkOrderResult {
                 summary: required_text("summary", input.summary)?,
                 links: clean_links(input.links)?,
