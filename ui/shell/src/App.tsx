@@ -6,7 +6,7 @@ import { IntentChooser, installIntents } from "./frame/IntentChooser";
 import "./state/developerMode"; // answers the bridge message `developerMode.ask`
 import { pushAllSettings, pushSettingsNow } from "./frame/settingsPush";
 import {
-  boot, firstRun, hooks, init, isAuxiliaryWindow, isMenubarWindow, isPaletteWindow, isRuntimeWindow, resolvedTheme,
+  boot, firstRun, hooks, init, isAuxiliaryWindow, isIslandWindow, isMenubarWindow, isPaletteWindow, isRuntimeWindow, resolvedTheme,
 } from "./state/store";
 import { RuntimeWindow } from "./frame/PopWindow";
 import { useLockScreen } from "./frame/LockScreen";
@@ -15,7 +15,9 @@ import { wireAudience } from "./state/audience";
 import { wireSuggestions } from "./state/suggestions"; // widget suggestions (AK10)
 import { Palette } from "./frame/Palette";
 import { MenuBarPopover } from "./pages/menubar/MenuBarPopover";
+import { NotchIsland } from "./pages/island/NotchIsland";
 import { postDesktop } from "./state/popWindows";
+import { wireGlance } from "./state/glanceBoot";
 
 export function App() {
   useEffect(() => {
@@ -33,6 +35,7 @@ export function App() {
       wireAudience();
       wireSuggestions();
       if (!isRuntimeWindow) wireRemoteSync();
+      if (!isRuntimeWindow) wireGlance(); // the menu bar popover and the notch island draw what this window publishes
     }
   }, [b.state]); // who is looking at widgets: locked, presenting, org ceilings (AK9)
   useEffect(() => {
@@ -40,6 +43,7 @@ export function App() {
   }, [resolvedTheme.value]);
   useLockScreen(b.state === "ready" && !firstRun.value, !isRuntimeWindow && !isAuxiliaryWindow); // the lock screen and auto-lock (data-protection.md DP9)
   if (isMenubarWindow) return <MenuBarPopover />;
+  if (isIslandWindow) return <NotchIsland />;
   if (b.state === "loading") return <div class="boot" role="status"><Icon name="agent" size={22} />Connecting to Mini…</div>;
   if (b.state === "error") {
     return (

@@ -465,7 +465,9 @@ export const api = {
   updateRule: (id: string, p: Partial<Rule>) => req<Rule>("PATCH", `/api/v1/rules/${id}`, p),
   deleteRule: (id: string) => req("DELETE", `/api/v1/rules/${id}`),
   requests: (status: "pending" | "all" = "pending") => req<ApprovalRequest[]>("GET", `/api/v1/requests${q({ status })}`),
-  decide: (id: string, decision: Decision, limits?: unknown, note?: string, answer?: QuestionAnswer) => req<ApprovalRequest>("POST", `/api/v1/requests/${id}/decide`, { decision, limits, note, ...(answer ? { answer } : {}) }),
+  /** `via`: the surface the person decided on when it was not the main window; the host keeps it as `detail.decidedVia`. */
+  decide: (id: string, decision: Decision, limits?: unknown, note?: string, answer?: QuestionAnswer, via?: "menubar" | "island") =>
+    req<ApprovalRequest>("POST", `/api/v1/requests/${id}/decide`, { decision, limits, note, ...(answer ? { answer } : {}), ...(via ? { via } : {}) }),
   mcpServers: () => req<McpServersResponse>("GET", "/api/v1/mcp/servers"),
   mcpPut: (name: string, body: Record<string, unknown>) => req<McpServer>("PUT", `/api/v1/mcp/servers/${encodeURIComponent(name)}`, body),
   mcpDelete: (name: string) => req("DELETE", `/api/v1/mcp/servers/${encodeURIComponent(name)}`),

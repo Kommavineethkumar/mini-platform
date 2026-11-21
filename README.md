@@ -50,7 +50,7 @@ target/release/mini
 
 In Mini, open **Settings › Accounts › Connect a portal**. Enter `http://127.0.0.1:7420`, then `admin@acme.test` and the password the portal printed. Use the workspace switcher in the sidebar to move between **Personal** (local, only yours) and **Acme › Engineering › Mini 1.4**. Joining Acme installs the org's required app (Agent) from the org template and suggests the others. The **Portal** app is where an org is run: members, approvals, catalog review, policies, audit.
 
-Pick a sidebar layout from the sidebar's ⋯ menu (Browser, Day, Stacks). Install **Voice Island** from the Library and press ⌥Space for voice in the top bar. Team board fields and templates are set by org admins in the Portal app (App settings) or in the board's settings.
+Pick a sidebar layout from the sidebar's ⋯ menu (Browser, Day, Stacks). Install **Voice Island** from the Library and press ⌥Space for voice in the top bar. With **Keep Mini running in the background** on (Settings > General > Background), the menu-bar icon opens a live popover: requests you can allow or deny in place, running activities with their buttons, and the widgets and quick actions you chose under Customize…; the icon carries a dot while something is waiting. On a Mac, **Show the island at the notch** puts the same live activity at the MacBook notch. Team board fields and templates are set by org admins in the Portal app (App settings) or in the board's settings.
 
 Data lives in `~/Library/Application Support/Mini` on macOS and `~/.local/share/mini` on Linux. Set `MINI_HOME` to use another folder.
 

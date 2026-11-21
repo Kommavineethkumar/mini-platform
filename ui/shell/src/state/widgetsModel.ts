@@ -4,6 +4,7 @@ import {
   patchWidgetStyle, placementsOf, PLACEMENT_LABEL, storableWidgetStyle, supportsPlacement, updatedAgo, WIDGET_BUDGET,
   type CatalogEntry, type CatalogWidget, type InstalledApp, type RedactedWidget, type WidgetData, type WidgetInfo, type WidgetPlacement, type WidgetSize, type WidgetState, type WidgetStyle,
 } from "@mini/types";
+import { GLANCE_WIDGETS_MAX } from "./glanceModel";
 
 /** The core setting that keeps the person's sidebar widgets (per person, in the order shown). */
 export const SIDEBAR_WIDGETS_KEY = "sidebar.widgets";
@@ -107,8 +108,8 @@ export function filterGallery(all: GalleryWidget[], q: string, placement: Widget
 // ---------------------------------------------------------------- the add flow
 
 /** Where a widget can be added. `team` is the organisation's Dashboard layout (D4) and is offered to people who may change it. */
-export type Target = "topbar" | "sidebar" | "dashboard" | "team";
-export const TARGET_LABEL: Record<Target, string> = { topbar: "Add to top bar", sidebar: "Add to sidebar", dashboard: "Add to Dashboard", team: "Add to team layout" };
+export type Target = "topbar" | "menubar" | "sidebar" | "dashboard" | "team";
+export const TARGET_LABEL: Record<Target, string> = { topbar: "Add to top bar", menubar: "Add to menu bar", sidebar: "Add to sidebar", dashboard: "Add to Dashboard", team: "Add to team layout" };
 
 export interface TargetChoice { target: Target; label: string; enabled: boolean; why?: string }
 
@@ -116,7 +117,7 @@ export interface TargetChoice { target: Target; label: string; enabled: boolean;
  * The buttons for one gallery card. A widget cannot be placed where it lists no placement, and that is said in words, not by hiding
  * the button. `canEditTeam` is true for an administrator of the active organisation; `teamLayout` false outside an organisation.
  */
-export function targetsFor(w: GalleryWidget, o: { teamLayout: boolean; canEditTeam: boolean; sidebarFull?: boolean; alreadyInSidebar?: boolean; topbarFull?: boolean; alreadyInTopbar?: boolean }): TargetChoice[] {
+export function targetsFor(w: GalleryWidget, o: { teamLayout: boolean; canEditTeam: boolean; sidebarFull?: boolean; alreadyInSidebar?: boolean; topbarFull?: boolean; alreadyInTopbar?: boolean; menubarFull?: boolean; alreadyInMenubar?: boolean }): TargetChoice[] {
   const out: TargetChoice[] = [];
   const no = (p: WidgetPlacement) => `${w.title} cannot be placed in the ${PLACEMENT_LABEL[p].toLowerCase()}.`;
   // The top bar is offered only to widgets that declare it: most widgets never do, and a disabled button on every card would be noise.
@@ -125,6 +126,14 @@ export function targetsFor(w: GalleryWidget, o: { teamLayout: boolean; canEditTe
       target: "topbar", label: TARGET_LABEL.topbar,
       enabled: !o.topbarFull && !o.alreadyInTopbar && !w.needsInput,
       why: o.alreadyInTopbar ? "Already in the top bar." : o.topbarFull ? `The top bar holds at most ${TOPBAR_WIDGETS_MAX} widgets.` : w.needsInput ? `${w.title} needs settings first. Add it to the Dashboard to set it up.` : undefined,
+    });
+  }
+  // The menu bar, like the top bar, is offered only to widgets that declare it.
+  if (w.placements.includes("menubar")) {
+    out.push({
+      target: "menubar", label: TARGET_LABEL.menubar,
+      enabled: !o.menubarFull && !o.alreadyInMenubar && !w.needsInput,
+      why: o.alreadyInMenubar ? "Already in the menu bar." : o.menubarFull ? `The menu bar holds at most ${GLANCE_WIDGETS_MAX} widgets.` : w.needsInput ? `${w.title} needs settings first. Add it to the Dashboard to set it up.` : undefined,
     });
   }
   out.push({

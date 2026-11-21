@@ -283,7 +283,7 @@ const revKey = (projectId: string, id: string, n: number) => `playbook:${project
 const listKey = (projectId: string) => `playbooks:${projectId}`;
 
 /** Who may publish a project playbook: members who can write to the project. Guests and viewers cannot. */
-const PUBLISH_ROLES: ReadonlySet<CollabRole> = new Set<CollabRole>(["owner", "admin", "manager", "developer", "member"]);
+export const PUBLISH_ROLES: ReadonlySet<CollabRole> = new Set<CollabRole>(["owner", "admin", "manager", "developer", "member"]);
 /** Who may run one: the same; an approver may run too (they review results). */
 const RUN_ROLES: ReadonlySet<CollabRole> = new Set<CollabRole>(["owner", "admin", "manager", "developer", "member", "approver"]);
 

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { ResumeStrip, resumeDismissed, resumeShown } from "./ResumeStrip";
+import { RELEASE_MS, ResumeStrip, resumeDismissed, resumeShown } from "./ResumeStrip";
 import { FirstRunChoice } from "./FirstRunChoice";
 import { RESUME_FOCUS_COMMANDS, RESUME_FOCUS_PALETTE_COMMANDS } from "./resumeFocusCommands";
 import { PALETTE_COMMANDS, COMMANDS } from "./commands";
@@ -34,6 +34,39 @@ it("never hides on a timer", () => {
   act(() => render(h(ResumeStrip, {}), root));
   act(() => { vi.advanceTimersByTime(10 * 60 * 1000); });
   expect(root.querySelector(".resume-strip")).toBeTruthy();
+});
+
+// Closing the strip moves the panes up, so a press that is still held must not close it: the click would land elsewhere.
+it("stays while a press in a pane is held and goes once the click is delivered", () => {
+  act(() => render(h(ResumeStrip, {}), root));
+  const pane = document.createElement("div"); pane.className = "pane";
+  const btn = document.createElement("button"); pane.appendChild(btn); document.body.appendChild(pane);
+  let clicked = 0; let shownAtClick = false;
+  btn.addEventListener("click", () => { clicked++; shownAtClick = !!root.querySelector(".resume-strip"); });
+  act(() => { btn.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
+  act(() => { vi.advanceTimersByTime(60 * 1000); });
+  expect(root.querySelector(".resume-strip")).toBeTruthy();
+  act(() => { btn.dispatchEvent(new Event("pointerup", { bubbles: true })); btn.click(); });
+  expect(clicked).toBe(1);
+  expect(shownAtClick).toBe(true);
+  act(() => { vi.advanceTimersByTime(0); });
+  expect(root.querySelector(".resume-strip")).toBeNull();
+  pane.remove();
+});
+
+it("goes shortly after a release that brings no click, and ignores presses outside the panes", () => {
+  act(() => render(h(ResumeStrip, {}), root));
+  const outside = document.createElement("button"); document.body.appendChild(outside);
+  act(() => { outside.dispatchEvent(new Event("pointerdown", { bubbles: true })); outside.dispatchEvent(new Event("pointerup", { bubbles: true })); outside.click(); });
+  act(() => { vi.advanceTimersByTime(60 * 1000); });
+  expect(root.querySelector(".resume-strip")).toBeTruthy();
+  const pane = document.createElement("div"); pane.className = "pane"; document.body.appendChild(pane);
+  act(() => { pane.dispatchEvent(new Event("pointerdown", { bubbles: true })); pane.dispatchEvent(new Event("pointerup", { bubbles: true })); });
+  act(() => { vi.advanceTimersByTime(RELEASE_MS - 1); });
+  expect(root.querySelector(".resume-strip")).toBeTruthy();
+  act(() => { vi.advanceTimersByTime(1); });
+  expect(root.querySelector(".resume-strip")).toBeNull();
+  outside.remove(); pane.remove();
 });
 
 it("closes on the button and on Escape while it has focus", () => {

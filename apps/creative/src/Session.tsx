@@ -1,0 +1,255 @@
+// One session: its board of cards, with the live-session bar and the people list of the kit on top.
+//
+// The board is always usable. Starting the session adds what a room of people needs while they are together: a host,
+// a countdown, raised hands, reactions, and one card put on screen for everyone. All of that is the SDK's live layer.
+import { useEffect, useMemo, useState } from "preact/hooks";
+import { liveSession, mini, type LiveSession } from "@mini/sdk";
+import {
+  Button, CollabStatusPill, ErrorNote, Field, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, Pill, PresenceStack, Segmented, Select, Spinner,
+  useCollabRoom, useLiveSession,
+} from "@mini/kit";
+import {
+  boardOf, isKind, KIND_ICON, KIND_LABEL, laneOf, LANES, LIMITS, oneLine, removalOf, roomOf, summaryOf, validItem, voteId,
+  type Card, type CardView, type Item, type Kind, type Lane, type LaneView, type Opening,
+} from "./model";
+import { copyText, explain, ME, useRoom } from "./rooms";
+
+type Order = "written" | "votes";
+const ORDERS: { value: Order; label: string }[] = [{ value: "written", label: "In order" }, { value: "votes", label: "Most votes" }];
+
+interface Notice { text: string; tone: "ok" | "error" }
+
+interface CardActions {
+  vote(c: CardView): void;
+  move(c: CardView, lane: string): void;
+  rewrite(c: CardView, text: string): void;
+  remove(c: CardView): void;
+  show(id: string | null): void;
+  look(id: string): void;
+}
+
+interface CardProps { view: CardView; lanes: readonly Lane[]; lane: Lane; readonly: boolean; onScreen: boolean; canShow: boolean; act: CardActions }
+
+function CardItem({ view, lanes, lane, readonly, onScreen, canShow, act }: CardProps) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const { card } = view;
+  const short = oneLine(card.text, 40);
+  const save = () => {
+    const text = (draft ?? "").trim();
+    if (text !== "" && text !== card.text) act.rewrite(view, text);
+    setDraft(null);
+  };
+  const votes = view.votes === 1 ? "1 vote" : `${view.votes} votes`;
+
+  return (
+    <li class={`card${onScreen ? " on" : ""}`} onPointerDown={() => act.look(view.id)} onFocusIn={() => act.look(view.id)}>
+      {draft === null ? (
+        <p class="card-text">{card.text}</p>
+      ) : (
+        <form class="card-edit" onSubmit={(e) => { e.preventDefault(); save(); }}>
+          <Field ariaLabel="Card text" value={draft} onInput={(v) => setDraft(v.slice(0, LIMITS.text))} />
+          <Button size="sm" kind="primary" type="submit" disabled={draft.trim() === ""}>Save</Button>
+          <Button size="sm" onClick={() => setDraft(null)}>Cancel</Button>
+        </form>
+      )}
+      <div class="card-foot">
+        <span class="by">{card.by.name}</span>
+        {onScreen && <Pill kind="agent" icon="eye">On screen</Pill>}
+        <span class="grow" />
+        <button
+          type="button" class="vote" aria-pressed={view.mine} disabled={readonly}
+          aria-label={`${view.mine ? "Take back your vote for" : "Vote for"} ${short}, ${votes}`}
+          title={view.voters.length ? `Voted by ${view.voters.join(", ")}` : "No votes yet"}
+          onClick={() => act.vote(view)}
+        >
+          <Icon name="up" size={12} /><span>{view.votes}</span>
+        </button>
+      </div>
+      {!readonly && draft === null && (
+        <div class="card-tools">
+          <Select ariaLabel={`Move ${short} to`} value={lane.id} options={lanes.map((l) => ({ value: l.id, label: l.title }))} onChange={(v) => act.move(view, v)} />
+          <span class="grow" />
+          {canShow && (
+            <IconButton icon={onScreen ? "eyeoff" : "eye"} pressed={onScreen} label={onScreen ? `Take ${short} off screen` : `Show ${short} to everyone`} onClick={() => act.show(onScreen ? null : view.id)} />
+          )}
+          <IconButton icon="edit" label={`Edit ${short}`} onClick={() => setDraft(card.text)} />
+          <IconButton icon="trash" label={`Delete ${short}`} onClick={() => act.remove(view)} />
+        </div>
+      )}
+    </li>
+  );
+}
+
+interface LaneProps { view: LaneView; lanes: readonly Lane[]; readonly: boolean; spot: string | null; canShow: boolean; act: CardActions; onAdd: (lane: string, text: string) => void }
+
+function LaneColumn({ view, lanes, readonly, spot, canShow, act, onAdd }: LaneProps) {
+  const [text, setText] = useState("");
+  const { lane, cards } = view;
+  const add = () => {
+    const t = text.trim();
+    if (t === "") return;
+    onAdd(lane.id, t);
+    setText("");
+  };
+  return (
+    <section class="lane" aria-label={lane.title}>
+      <h2>{lane.title}<span class="count">{cards.length}</span></h2>
+      {cards.length === 0 ? <p class="lane-empty">Nothing here yet.</p> : (
+        <ul>
+          {cards.map((c) => <CardItem key={c.id} view={c} lanes={lanes} lane={lane} readonly={readonly} onScreen={spot === c.id} canShow={canShow} act={act} />)}
+        </ul>
+      )}
+      {!readonly && (
+        <form class="lane-add" onSubmit={(e) => { e.preventDefault(); add(); }}>
+          <Field ariaLabel={lane.add} placeholder={lane.add} value={text} onInput={(v) => setText(v.slice(0, LIMITS.text))} />
+          <IconButton icon="plus" label={lane.add} disabled={text.trim() === ""} onClick={add} />
+        </form>
+      )}
+    </section>
+  );
+}
+
+export function Session({ opening, onBack }: { opening: Opening; onBack: () => void }) {
+  const { room, error } = useRoom<Item>(roomOf(opening.session), validItem);
+  const rs = useCollabRoom<Item, unknown>(room);
+  const [live, setLive] = useState<LiveSession | null>(null);
+  const [order, setOrder] = useState<Order>("written");
+  const [people, setPeople] = useState(true);
+  const [notice, setNotice] = useState<Notice | null>(null);
+
+  useEffect(() => {
+    if (!room) { setLive(null); return; }
+    const s = liveSession(room);
+    setLive(s);
+    return () => s.close();
+  }, [room]);
+  const snap = useLiveSession(live);
+
+  useEffect(() => {
+    try { mini.ui.setTitle("Creative", opening.title); } catch { /* a host without titles */ }
+  }, [opening.title]);
+
+  const me = room?.scope.self ?? ME;
+  const running = snap?.phase === "live";
+  // While a session runs, everyone sees the lanes of the kind it was started as.
+  const liveKind = snap?.state?.kind;
+  const kind: Kind = running && isKind(liveKind) ? liveKind : opening.kind;
+  const board = useMemo(() => boardOf(rs.entries, kind, me.id, order === "votes"), [rs.entries, kind, me.id, order]);
+  const cards = useMemo(() => new Map(board.lanes.flatMap((l) => l.cards.map((c) => [c.id, c] as const))), [board]);
+  const spot = running ? snap?.state?.spotlight ?? null : null;
+  const shown = spot === null ? undefined : cards.get(spot);
+  const canShow = running && !!snap?.canControl;
+
+  const failed = (what: string) => (e: unknown) => setNotice({ text: `${what}: ${explain(e)}`, tone: "error" });
+  const host = (p: Promise<{ ok: true } | { ok: false; reason: string }> | undefined) => {
+    void p?.then((r) => { if (!r.ok) setNotice({ text: liveRefusalText(r.reason), tone: "error" }); });
+  };
+
+  const act: CardActions = {
+    vote(c) {
+      if (!room) return;
+      if (!c.mine) { room.update(voteId(c.id, me.id), { t: "vote", card: c.id, by: me, at: Date.now() }).catch(failed("Your vote was not counted")); return; }
+      // Every vote of mine for the card, in case another client stored one under a different id.
+      const mine = rs.entries.filter((e) => e.value.t === "vote" && e.value.card === c.id && e.value.by.id === me.id);
+      room.batch(mine.map((e) => ({ op: "del" as const, id: e.id }))).catch(failed("Your vote could not be taken back"));
+    },
+    move(c, lane) {
+      if (lane !== c.card.lane) room?.patch(c.id, { lane }, c.card).catch(failed("The card was not moved"));
+    },
+    rewrite(c, text) {
+      room?.patch(c.id, { text }, c.card).catch(failed("The card was not changed"));
+    },
+    remove(c) {
+      if (!room) return;
+      if (spot === c.id && canShow) host(live?.spotlight(null));
+      room.batch(removalOf(rs.entries, c.id)).catch(failed("The card was not deleted"));
+    },
+    show(id) { host(live?.spotlight(id)); },
+    look(id) { live?.lookAt(id); },
+  };
+
+  const add = (lane: string, text: string) => {
+    const card: Card = { t: "card", text, lane, by: me, at: Date.now() };
+    room?.update(crypto.randomUUID(), card).catch(failed("The card was not added"));
+  };
+
+  const copy = async () => {
+    const ok = await copyText(summaryOf(opening.title, kind, boardOf(rs.entries, kind, me.id)));
+    setNotice(ok ? { text: "Summary copied. Paste it into a note or a message.", tone: "ok" } : { text: "The summary could not be copied: Mini was not allowed to use the clipboard.", tone: "error" });
+  };
+
+  const start = () => host(live?.start({ title: opening.title, kind: opening.kind }));
+  const focusLabel = (id: string): string | null => {
+    const c = cards.get(id);
+    return c ? oneLine(c.card.text, 40) : null;
+  };
+
+  return (
+    <main class={`creative-app session ${kind}`}>
+      <header class="bar">
+        <IconButton icon="left" label="All sessions" onClick={onBack} />
+        <div class="heading">
+          <h1>{opening.title}</h1>
+          <p class="muted"><span class="kind-item"><Icon name={KIND_ICON[kind]} size={12} />{KIND_LABEL[kind]}</span> · {board.cards === 1 ? "1 card" : `${board.cards} cards`}</p>
+        </div>
+        <span class="grow" />
+        {room && <PresenceStack peers={rs.peers} />}
+        {room && <CollabStatusPill scope={room.scope} peers={rs.peers} status={rs.status} compact />}
+        <Segmented label="Order of cards" items={ORDERS} value={order} onChange={setOrder} />
+        <Button size="sm" icon="copy" onClick={() => void copy()} disabled={!room || board.cards === 0}>Copy summary</Button>
+        <IconButton icon="users" label={people ? "Hide people" : "Show people"} pressed={people} onClick={() => setPeople(!people)} />
+      </header>
+
+      {error && <ErrorNote error={error} />}
+      {notice && (
+        <p class={`notice ${notice.tone}`} role={notice.tone === "error" ? "alert" : "status"}>
+          {notice.text}<IconButton icon="x" label="Dismiss" onClick={() => setNotice(null)} />
+        </p>
+      )}
+      {!room && !error && <p class="hint"><Spinner /> Opening the session…</p>}
+
+      {live && snap && (
+        <>
+          <LiveBar session={live} kindLabels={KIND_LABEL} showEnded onPeople={() => setPeople(true)} />
+          {!running && (
+            <section class="start" aria-label="Start the session">
+              <div>
+                <strong>{snap.phase === "ended" ? "This session has ended." : "This session has not started."}</strong>
+                <span class="muted">
+                  {snap.canStart
+                    ? "Start it to give everyone here a countdown, raised hands, reactions and a card on screen. The board works either way."
+                    : "Someone who can host has to start it. You can read the board meanwhile."}
+                </span>
+              </div>
+              {snap.canStart && <Button kind="primary" icon="play" onClick={start}>{snap.phase === "ended" ? "Start again" : "Start session"}</Button>}
+            </section>
+          )}
+          {shown && (
+            <section class="stage" aria-label="On screen for everyone" aria-live="polite">
+              <span class="stage-tag"><Icon name="eye" size={12} />On screen</span>
+              <p class="stage-text">{shown.card.text}</p>
+              <span class="muted">{laneOf(shown.card, kind).title} · {shown.card.by.name}</span>
+              {canShow && <Button size="sm" onClick={() => act.show(null)}>Take off screen</Button>}
+            </section>
+          )}
+        </>
+      )}
+
+      {room && (
+        <div class={`work${people ? " with-people" : ""}`}>
+          <div class="lanes">
+            {board.lanes.map((l) => (
+              <LaneColumn key={l.lane.id} view={l} lanes={LANES[kind]} readonly={rs.readOnly} spot={spot} canShow={canShow} act={act} onAdd={add} />
+            ))}
+          </div>
+          {people && live && (
+            <aside class="people" aria-label="People">
+              <h2>People</h2>
+              <LivePeople session={live} focusLabel={focusLabel} />
+            </aside>
+          )}
+        </div>
+      )}
+    </main>
+  );
+}

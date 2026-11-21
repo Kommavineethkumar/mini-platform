@@ -8,6 +8,7 @@
     {"name": "apps/canvas", "file": "apps/canvas/manifest.json", "kind": "app"},
     {"name": "apps/capital", "file": "apps/capital/manifest.json", "kind": "app"},
     {"name": "apps/checkin", "file": "apps/checkin/manifest.json", "kind": "app"},
+    {"name": "apps/creative", "file": "apps/creative/manifest.json", "kind": "app"},
     {"name": "apps/dashboard", "file": "apps/dashboard/manifest.json", "kind": "app"},
     {"name": "apps/editor", "file": "apps/editor/manifest.json", "kind": "app"},
     {"name": "apps/files", "file": "apps/files/manifest.json", "kind": "app"},
