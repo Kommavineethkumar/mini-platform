@@ -29,7 +29,7 @@ describe("measureGlass", () => {
     const out = measureGlass(document, document, () => "auto");
     expect(out).toEqual([
       { id: "card.1", x: 10, y: 20, w: 100, h: 50, radius: 12, depth: 2, style: "clear", group: "cards" },
-      { id: "auto", x: 0, y: 0, w: 30, h: 30, radius: 0, depth: 1 },
+      { id: "auto", x: 0, y: 0, w: 30, h: 30, radius: 0, depth: 0 },
     ]);
   });
 
@@ -39,7 +39,7 @@ describe("measureGlass", () => {
     box(document.getElementById("b")!, 0, 0, 10, 10);
     const out = measureGlass(document, document, () => "auto");
     expect("group" in out[0]).toBe(false);
-    expect(out.map((p) => p.depth)).toEqual([0, 1]);
+    expect(out.map((p) => p.depth)).toEqual([0, 0]);
   });
 
   it("skips empty, hidden and off-screen elements, and replaces bad or duplicate ids", () => {
@@ -75,7 +75,7 @@ describe("mini.glass.track", () => {
     const glass = makeGlass({ post: (p) => sent.push(p), getDocument: () => document });
     const stop = glass.track();
     flush();
-    expect(sent).toEqual([[{ id: "g1", x: 1, y: 2, w: 3, h: 4, radius: 0, depth: 1 }]]);
+    expect(sent).toEqual([[{ id: "g1", x: 1, y: 2, w: 3, h: 4, radius: 0, depth: 0 }]]);
     glass.refresh(); flush();
     expect(sent).toHaveLength(1); // unchanged: nothing sent
     box(a, 5, 2, 3, 4);
@@ -110,7 +110,7 @@ describe("mini.glass.track", () => {
     box(el, 0, 0, 10, 10);
     document.body.appendChild(el);
     await tick(); flush();
-    expect(sent.at(-1)).toEqual([{ id: "g1", x: 0, y: 0, w: 10, h: 10, radius: 0, depth: 1, style: "regular" }]);
+    expect(sent.at(-1)).toEqual([{ id: "g1", x: 0, y: 0, w: 10, h: 10, radius: 0, depth: 0, style: "regular" }]);
     el.remove();
     await tick(); flush();
     expect(sent.at(-1)).toEqual([]);
@@ -127,7 +127,7 @@ describe("mini.glass.track", () => {
     glass.track(document.getElementById("s")!);
     expect(sent.at(-1)).toEqual([]); // the first tracker withdrew
     flush();
-    expect(sent.at(-1)).toEqual([{ id: "g1", x: 0, y: 0, w: 10, h: 10, radius: 0, depth: 1 }]);
+    expect(sent.at(-1)).toEqual([{ id: "g1", x: 0, y: 0, w: 10, h: 10, radius: 0, depth: 0 }]);
   });
 
   it("posts {mini:1, type:'glass.panels', panels} through the bridge", () => {
@@ -138,6 +138,6 @@ describe("mini.glass.track", () => {
     box(document.getElementById("a")!, 0, 0, 10, 10);
     makeGlass({ post: (panels) => bridge.post("glass.panels", { panels }), getDocument: () => document }).track();
     flush();
-    expect(out).toEqual([{ mini: 1, type: "glass.panels", panels: [{ id: "g1", x: 0, y: 0, w: 10, h: 10, radius: 0, depth: 1 }] }]);
+    expect(out).toEqual([{ mini: 1, type: "glass.panels", panels: [{ id: "g1", x: 0, y: 0, w: 10, h: 10, radius: 0, depth: 0 }] }]);
   });
 });

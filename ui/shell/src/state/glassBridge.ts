@@ -9,7 +9,7 @@
 //
 // Marking an element (shell or app): `data-glass` ("" or "regular": the standard glass; "clear": the clear variant),
 // optional `data-glass-id` (stable id, else one is assigned), `data-glass-radius` (px, else the computed corner
-// radius), `data-glass-depth` (drop shadow 0, 1 or 2; default 1) and `data-glass-group` (panels with the same group
+// radius), `data-glass-depth` (drop shadow 0, 1 or 2; default 0) and `data-glass-group` (panels with the same group
 // share one native container and blend where they come close; app groups are namespaced by frame, so two apps never
 // merge). Draw order is list order: app frames' panels first, then the shell's in document order, so shell popovers
 // and menus sit above app glass.
@@ -29,7 +29,7 @@ export const MAX_COORD = 100_000;
 export const MAX_RADIUS = 1_000;
 /** Deepest drop shadow (glass.rs `MAX_DEPTH`); an element that does not say gets [`DEFAULT_DEPTH`]. */
 export const MAX_DEPTH = 2;
-export const DEFAULT_DEPTH = 1;
+export const DEFAULT_DEPTH = 0;
 /** Native wallpaper paths: absolute, at most 1024 bytes, no control characters (ipc.rs). */
 const MAX_PATH = 1024;
 /** Tint alpha at full strength: past this the glass reads as a solid fill. */

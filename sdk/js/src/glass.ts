@@ -8,7 +8,7 @@
  *   other value, or empty) for the standard one.
  * - `data-glass-id`: a stable id (`[A-Za-z0-9][A-Za-z0-9._-]{0,47}`, unique in the app). Optional: one is assigned.
  * - `data-glass-radius`: corner radius in CSS px. Optional: the computed `border-top-left-radius` is used.
- * - `data-glass-depth`: the drop shadow, 0 (none), 1 or 2 (deepest). Optional: 1.
+ * - `data-glass-depth`: the drop shadow, 0 (none), 1 or 2 (deepest). Optional: 0.
  * - `data-glass-group`: an id (same pattern as `data-glass-id`). Panels with the same group share one native glass
  *   container and blend into each other where they come close, the way neighbouring system glass does. Groups are
  *   per app: two apps' panels never merge. Optional: the panel stands alone.
@@ -50,9 +50,9 @@ export const GLASS_MAX_PANELS = 32;
 const ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/;
 const MAX_COORD = 100_000;
 const MAX_RADIUS = 1_000;
-/** The deepest drop shadow, and the one an element gets when it does not say. */
+/** The deepest drop shadow, and the one an element gets when it does not say (none). */
 const MAX_DEPTH = 2;
-const DEFAULT_DEPTH = 1;
+const DEFAULT_DEPTH = 0;
 /** How long to keep measuring every frame after a transition or animation starts or ends, ms. */
 const FOLLOW_MS = 450;
 

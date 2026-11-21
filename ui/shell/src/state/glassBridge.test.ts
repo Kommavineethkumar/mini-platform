@@ -18,7 +18,7 @@ const m = (id: string, x = 0, y = 0, w = 10, h = 10, over: Partial<Measured> = {
 describe("glass panel reports from apps", () => {
   const p = { id: "card-1", x: 1, y: 2, w: 30, h: 40, radius: 12, depth: 2, style: "clear", group: "cards" };
   it("takes a well-formed list, defaulting radius and depth", () => {
-    expect(parseGlassPanels([p, { id: "b", x: 0, y: 0, w: 1, h: 1 }])).toEqual([p, { id: "b", x: 0, y: 0, w: 1, h: 1, radius: 0, depth: 1 }]);
+    expect(parseGlassPanels([p, { id: "b", x: 0, y: 0, w: 1, h: 1 }])).toEqual([p, { id: "b", x: 0, y: 0, w: 1, h: 1, radius: 0, depth: 0 }]);
     expect(parseGlassPanels([{ ...p, depth: 0 }])?.[0].depth).toBe(0);
   });
   it("drops the whole list on any malformed panel", () => {
@@ -72,8 +72,8 @@ describe("placing and building panels", () => {
     expect(out.map((p) => p.group)).toEqual(["s.bar", undefined, undefined]);
     expect("group" in out[1]).toBe(false);
   });
-  it("reads a depth: whole, clamped to 0..=2, default 1", () => {
-    expect([undefined, "", " ", "0", "1", "2", "3", "-4", "1.6", "x"].map((v) => depthOf(v))).toEqual([1, 1, 1, 0, 1, 2, 2, 0, 2, 1]);
+  it("reads a depth: whole, clamped to 0..=2, default 0", () => {
+    expect([undefined, "", " ", "0", "1", "2", "3", "-4", "1.6", "x"].map((v) => depthOf(v))).toEqual([0, 0, 0, 0, 1, 2, 2, 0, 2, 0]);
   });
   it("checks ids the way the desktop does", () => {
     expect(isPanelId("f1.card_2-x")).toBe(true);
@@ -93,7 +93,7 @@ describe("the shell's own glass elements", () => {
     const out = measureShell(document, 1);
     expect(out).toHaveLength(2);
     expect(out[0]).toEqual({ id: "s.sidebar", rect: { x: 0, y: 0, w: 200, h: 600 }, radius: 12, depth: 2, style: "clear", group: "s.chrome" });
-    expect(out[1]).toMatchObject({ rect: { x: 210, y: 10, w: 90, h: 41 }, radius: 6, depth: 1 });
+    expect(out[1]).toMatchObject({ rect: { x: 210, y: 10, w: 90, h: 41 }, radius: 6, depth: 0 });
     expect("group" in out[1]).toBe(false);
     expect(out[1].id).toMatch(/^s\.g\d+$/);
     expect(measureShell(document, 1)[1].id).toBe(out[1].id); // stable across collections

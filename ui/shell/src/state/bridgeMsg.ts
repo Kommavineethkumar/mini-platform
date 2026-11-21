@@ -119,7 +119,7 @@ const GLASS_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/;
 const GLASS_COORD = 100_000;
 /** Drop shadow depths, as the native layer takes them (glass.rs `MAX_DEPTH`); absent is the default. */
 const GLASS_MAX_DEPTH = 2;
-const GLASS_DEFAULT_DEPTH = 1;
+const GLASS_DEFAULT_DEPTH = 0;
 
 /** Validate an app's panel list. Null (the message is dropped) when anything in it is malformed. */
 export function parseGlassPanels(v: unknown): GlassPanelReport[] | null {
