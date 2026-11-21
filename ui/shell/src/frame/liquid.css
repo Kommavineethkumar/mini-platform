@@ -10,9 +10,9 @@
    The band's capsules are --isl-h tall (32 px with a mouse) and centred in the 48 px band, so they too sit --lg-gap
    from the window's top and from the stage below.
 
-   The stage is one glass panel: the panes share it, meeting on the grip's seam as in Classic. A pane's body keeps the
-   kit's --ground (opaque today, so page content reads as before; it turns to glass when the kit's liquid tokens make
-   --ground transparent); its header, empty slots and the gaps between split panes show the stage's glass.
+   The stage is one glass panel: the panes share it, meeting on the grip's seam as in Classic. Its glass carries the
+   content tint (data-glass-tint="content", glassBridge.ts contentTint), so shell pages and apps paint on it directly:
+   the kit's liquid tokens make --ground transparent and cards, fields and buttons translucent (ui/kit/src/tokens.css).
 
    The bridge drops hidden and zero-size elements only: the band fades out by opacity in the launcher strip and the
    sidebar and view skins (it is aria-hidden then, TopBand.tsx `covered`), so it is hidden outright here to take its
@@ -55,3 +55,10 @@
 :root[data-material="liquid"] .shell .pane:not([data-focus="1"]),
 :root[data-material="liquid"] .shell .panes[data-cols="1"] > .pane,
 :root[data-material="liquid"] .shell .panes.single > .pane { box-shadow: none; }
+
+/* App frames. Their hosts and iframes are painted with --ground, transparent here, and every app's document turns its
+   own ground transparent (the SDK sets data-material on its root). The engine still paints an opaque backdrop behind a
+   frame whose document's colour scheme differs from the iframe element's (CSS Color Adjustment § 3.2), and the
+   elements say `normal` (light): in dark theme every app would sit on a white slab. Here they take the shell's scheme,
+   which is the theme each app is told to follow (`body` outranks the hosts' own `.pane .pbody > iframe`). */
+:root[data-material="liquid"] body iframe { color-scheme: inherit; }

@@ -85,3 +85,15 @@ it("scopes every Liquid Glass rule under the attribute, so Classic cannot change
   const styles = readFileSync(join(here, "../styles.css"), "utf8");
   expect([...styles.matchAll(/(^|[\s,}])\.tb-lead\b[^{]*\{([^}]*)\}/g)].map((m) => m[2]!.trim())).toEqual(["display: contents;"]);
 });
+
+it("lets app frames show the stage's glass: their iframes take the shell's colour scheme, so no opaque backdrop is painted", () => {
+  const css = readFileSync(join(here, "liquid.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  expect(css).toMatch(/:root\[data-material="liquid"\] body iframe \{ color-scheme: inherit; \}/);
+  // The hosts and iframes are painted with the ground the kit makes transparent under Liquid Glass.
+  for (const [file, sel] of [["layer/layer.css", ".fl-host > iframe"], ["../styles.css", ".pane .pbody > iframe"], ["pop.css", ".pop .pbody > iframe"], ["../sidebar.css", ".sb-panel .pbody > iframe"]] as const) {
+    const sheet = readFileSync(join(here, file), "utf8");
+    const at = sheet.indexOf(`${sel} {`);
+    expect(at, `${file} ${sel}`).toBeGreaterThan(-1);
+    expect(sheet.slice(at, sheet.indexOf("}", at)), `${file} ${sel}`).toMatch(/background: (var\(--ground\)|transparent)/);
+  }
+});
