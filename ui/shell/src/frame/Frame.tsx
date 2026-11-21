@@ -7,7 +7,7 @@ import { api } from "../api/client";
 import { columns } from "../state/layout";
 import {
   apps, catalogVersion, confirmDlg, dragging, finishOnboarding, focusView, focused, appById, itemTitle, layout, moveDialogFor, navigate, newWorkspaceOpen, openCore, paletteOpen, reviewRequestId, incomingReviewId,
-  setMode, shortcutsOpen, sidebarHidden, sidebarHoverReveal, sidebarMode, sidebarSheet, sidebarTint, sidebarWidth, sidebarTransparency, titles, activeLabel, islandOpen, resolvedTheme, soloPane,
+  setMode, shortcutsOpen, sidebarHidden, sidebarHoverReveal, sidebarMode, sidebarSheet, sidebarTint, sidebarWidth, sidebarTransparency, titles, activeLabel, islandOpen, resolvedTheme, soloPane, firstRunChoice,
 } from "../state/store";
 import { pushFocusedAppMenu, runNativeAppMenuCommand } from "../state/nativeAppMenu";
 import { setAppMenuHandler } from "../state/desktopBridge";
@@ -39,6 +39,8 @@ import { FrameLayer } from "./layer/FrameLayer";
 import { Sidebar } from "./Sidebar";
 import { SIDEBAR_DRAG } from "./sidebar/dnd";
 import { TopBand, toggleSidebar } from "./TopBand";
+import { ResumeStrip, resumeShown } from "./ResumeStrip";
+import { FirstRunChoice } from "./FirstRunChoice";
 import { layoutMode, wireLayoutMode } from "../state/layoutMode";
 import { exitSkin, shellSkin, shellStageMode, stageHostResize, stagedSidebarMode, toggleSkin, wireStageMode } from "../state/stageMode";
 import { assertiveText, politeText } from "../state/announce";
@@ -169,6 +171,12 @@ function useGlobalKeys() {
       if (mini?.desktop && mini.platform === "macos" && e.key === "s" && e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.repeat && !e.isComposing && !e.defaultPrevented && document.hasFocus()) {
         if (!editableSaveTarget(e) && !topbarShortcut(e, isMac)) { e.preventDefault(); e.stopPropagation(); toggleSidebar(); return; }
       }
+      // Focus mode (⌘⇧\\) and peeking at the hidden sidebar (⌘⌥\\): by code, as Shift and Alt change what `\\` types.
+      if (e.code === "Backslash" && (isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && (e.shiftKey !== e.altKey) && !e.repeat && !e.isComposing && !e.defaultPrevented) {
+        e.preventDefault(); e.stopPropagation();
+        if (e.shiftKey) runCommand("focusMode"); else runCommand("peekSidebar");
+        return;
+      }
       // Pane arrangement by keyboard (collaborative-sdk-and-accessibility.md § 6.2): Ctrl+Alt on every platform. AltGr
       // reports as Ctrl+Alt on Windows and types characters there, so it is left alone.
       if (e.ctrlKey && e.altKey && !e.metaKey && !e.repeat && !e.isComposing && !e.getModifierState?.("AltGraph")) { if (arrangeKey(e)) { e.preventDefault(); e.stopPropagation(); } return; }
@@ -297,7 +305,7 @@ export function Frame() {
       {mode !== "hidden" && <Sidebar onPeekEnter={startPeek} onPeekCancel={cancelPeek} onPeekLeave={leavePeek} />}
       {mode === "hidden" && lm === "shell" && sidebarHidden.value && sidebarHoverReveal.value && <div class="sb-edge" onMouseEnter={startPeek} onMouseLeave={leavePeek} />}
       <TopBand />
-      <main id="main" class="main" data-glass="" data-glass-id="stage" data-glass-tint="content"><Panes /></main>
+      <main id="main" class={`main${resumeShown.value ? " has-resume" : ""}`} data-glass="" data-glass-id="stage" data-glass-tint="content"><ResumeStrip /><Panes />{firstRunChoice.value && <FirstRunChoice />}</main>
       {/* Every app iframe of the window: placed over the slots above, never re-parented (frame/layer/). */}
       <FrameLayer />
       {sidebarSheet.value && (mode !== "full") && (

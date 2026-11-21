@@ -90,17 +90,31 @@ describe("entry points", () => {
     const names = () => PALETTE_COMMANDS.filter((c) => c.available()).map((c) => c.name);
     expect(names()).toContain("layoutEdit.start");
     expect(PALETTE_COMMANDS.find((c) => c.name === "layoutEdit.start")!.shortcut).toBe("Mod+Shift+E");
-    expect(names()).not.toContain("layoutEdit.revert");
+    expect(names()).not.toContain("layoutEdit.toggleMine");
     act(() => { saved.value = { ...emptyStore(), shell: { "shell.sidebar.footer": { gap: 2 } } }; });
-    expect(names()).toContain("layoutEdit.revert");
+    expect(names()).toContain("layoutEdit.toggleMine");
+    const toggle = PALETTE_COMMANDS.find((c) => c.name === "layoutEdit.toggleMine")!;
+    expect(toggle.title).toBe("My layout: on (turn off)");
+    expect(names()).not.toContain("layoutEdit.revert");
     expect(runCommand("layoutEdit.start")).toBe(true);
     await settle();
     expect(phase.value).toBe("scope");
+    act(() => { phase.value = "off"; });
+    expect(runCommand("layoutEdit.toggleMine")).toBe(true);
+    await settle();
+    expect(saved.value.enabled).toBe(false);
+    expect(toggle.title).toBe("My layout: off (turn on)");
+    expect(names()).not.toContain("layoutEdit.useMine");
+    // The toggle turns it back on, and the old names still run (aliases).
+    expect(runCommand("layoutEdit.toggleMine")).toBe(true);
+    await settle();
+    expect(saved.value.enabled).toBe(true);
     expect(runCommand("layoutEdit.revert")).toBe(true);
     await settle();
-    expect(phase.value).toBe("off");
     expect(saved.value.enabled).toBe(false);
-    expect(names()).toContain("layoutEdit.useMine");
+    expect(runCommand("layoutEdit.useMine")).toBe(true);
+    await settle();
+    expect(saved.value.enabled).toBe(true);
   });
 });
 

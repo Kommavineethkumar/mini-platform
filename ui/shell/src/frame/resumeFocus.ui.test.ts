@@ -1,0 +1,103 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { ResumeStrip, resumeDismissed, resumeShown } from "./ResumeStrip";
+import { FirstRunChoice } from "./FirstRunChoice";
+import { RESUME_FOCUS_COMMANDS, RESUME_FOCUS_PALETTE_COMMANDS } from "./resumeFocusCommands";
+import { PALETTE_COMMANDS, COMMANDS } from "./commands";
+import { SHORTCUTS } from "./Overlays";
+import { politeText } from "../state/announce";
+import { noteRestore } from "../state/restoreFocus";
+import { apps, firstRunChoice, layout, resumeInfo, resumeStripEnabled, sidebarHidden, sidebarSheet } from "../state/store";
+import { emptyLayout } from "../state/layout";
+
+vi.mock("./layer/FrameLayer", () => ({ FrameLayer: () => null }));
+let root: HTMLElement;
+beforeEach(() => {
+  vi.useFakeTimers();
+  resumeInfo.value = { paneNames: ["Browser", "Editor", "Agent"], pendingRequests: 0 };
+  resumeStripEnabled.value = true; resumeDismissed.value = false; politeText.value = "";
+  root = document.createElement("div"); document.body.appendChild(root);
+});
+afterEach(() => { act(() => render(null, root)); root.remove(); vi.useRealTimers(); resumeInfo.value = null; sidebarHidden.value = false; sidebarSheet.value = false; });
+
+it("shows what came back without taking focus, with a labelled close button", () => {
+  const before = document.activeElement;
+  act(() => render(h(ResumeStrip, {}), root));
+  expect(root.textContent).toContain("Restored 3 panes: Browser, Editor, Agent");
+  expect(root.querySelector("[aria-label='Dismiss restored session summary']")).toBeTruthy();
+  expect(document.activeElement).toBe(before);
+});
+
+it("never hides on a timer", () => {
+  act(() => render(h(ResumeStrip, {}), root));
+  act(() => { vi.advanceTimersByTime(10 * 60 * 1000); });
+  expect(root.querySelector(".resume-strip")).toBeTruthy();
+});
+
+it("closes on the button and on Escape while it has focus", () => {
+  act(() => render(h(ResumeStrip, {}), root));
+  act(() => { (root.querySelector("[aria-label='Dismiss restored session summary']") as HTMLElement).click(); });
+  expect(root.querySelector(".resume-strip")).toBeNull();
+  act(() => { resumeDismissed.value = false; });
+  act(() => { root.querySelector(".resume-strip")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  expect(resumeShown.value).toBe(false);
+});
+
+it("is off when the setting is off", () => {
+  resumeStripEnabled.value = false;
+  act(() => render(h(ResumeStrip, {}), root));
+  expect(root.querySelector(".resume-strip")).toBeNull();
+});
+
+it("announces a restore once and not again on re-render", async () => {
+  act(() => render(h(ResumeStrip, {}), root));
+  act(() => { noteRestore("Restored 3 panes: Browser, Editor, Agent. Focus is on the active pane."); });
+  act(() => { vi.advanceTimersByTime(400); });
+  await Promise.resolve();
+  expect(politeText.value).toContain("Restored 3 panes");
+  politeText.value = "";
+  act(() => render(h(ResumeStrip, {}), root));
+  act(() => { vi.advanceTimersByTime(400); });
+  await Promise.resolve();
+  expect(politeText.value).toBe("");
+});
+
+it("first run offers three buttons with the first focused", () => {
+  layout.value = emptyLayout();
+  const mk = (id: string, name: string) => ({ id, enabled: true, manifest: { id, name, entry: { ui: "index.html" }, views: [{ id: "main", slots: ["pane"] }], category: "x" } }) as never;
+  apps.value = [mk("dev.mini.agent", "Agent"), mk("dev.mini.browser", "Browser"), mk("dev.mini.editor", "Editor")];
+  firstRunChoice.value = true;
+  act(() => render(h(FirstRunChoice, {}), root));
+  const buttons = [...root.querySelectorAll("button")];
+  expect(buttons.map((b) => b.textContent)).toEqual(["Browser", "Editor", "Agent"]);
+  expect(document.activeElement).toBe(buttons[0]);
+  firstRunChoice.value = false;
+});
+
+it("focus mode and peek are palette commands with shortcuts, and do not collide", () => {
+  for (const c of RESUME_FOCUS_PALETTE_COMMANDS) { expect(COMMANDS[c.name]).toBeTypeOf("function"); expect(PALETTE_COMMANDS).toContain(c); }
+  const chords = SHORTCUTS.flatMap(([, rows]) => rows.map(([, k]) => (typeof k === "object" && "sc" in k ? k.sc : null))).filter((k) => k && k !== "Esc");
+  expect(new Set(chords).size).toBe(chords.length);
+  expect(chords).toContain("Mod+Shift+\\");
+  expect(Object.keys(RESUME_FOCUS_COMMANDS)).toEqual(["focusMode", "peekSidebar", "toggleResumeStrip"]);
+});
+
+it("focus mode toggles the hidden sidebar, and peeking returns focus to where it was", async () => {
+  const { toggleFocusMode, peekSidebar } = await import("./focusMode");
+  const { layoutMode } = await import("../state/layoutMode");
+  expect(layoutMode.value).toBe("shell");
+  const btn = document.createElement("button"); document.body.appendChild(btn); btn.focus();
+  toggleFocusMode();
+  expect(sidebarHidden.value).toBe(true);
+  peekSidebar();
+  expect(sidebarSheet.value).toBe(true);
+  btn.blur();
+  sidebarSheet.value = false;
+  await Promise.resolve();
+  expect(document.activeElement).toBe(btn);
+  toggleFocusMode();
+  expect(sidebarHidden.value).toBe(false);
+  btn.remove();
+});

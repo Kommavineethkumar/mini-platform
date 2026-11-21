@@ -2,7 +2,9 @@
 // evaluated by mini-desktop) and the palette. One list, so a command added here reaches both. Also the requests an app's
 // own thread asks of the shell: review a request over the pane, answer a question it asked.
 import { toggleSidebar } from "./TopBand";
+import { RESUME_FOCUS_COMMANDS, RESUME_FOCUS_PALETTE_COMMANDS } from "./resumeFocusCommands";
 import { startVoice, voiceAvailable } from "./voice/start";
+import { openInbox } from "../state/inbox";
 import { navigate, openView, paletteOpen, paletteSeed, pendingRequests, refreshRequests, resolvedTheme, reviewRequestId, setMode, setTheme, shortcutsOpen, toast, toggleAgentPanel, closeView, agentApp } from "../state/store";
 import { protection } from "../state/lock";
 import { launcherApps, openLauncher } from "../state/launcher";
@@ -25,6 +27,8 @@ import { focusFrontView } from "./focusReturn";
 import { orderedWorkspaces, stepWorkspace } from "../state/workspaceStep";
 import { quickStyleBlocked, toggleQuickStyle } from "../state/quickStyle";
 import { hasSavedEdits, phase as layoutEditPhase, revertToOriginal, saved as layoutEditSaved, setLayoutEnabled, startEdit, toggleEditMode } from "../state/layoutEdit";
+
+import { PANE_COMMANDS, canUndoLayout, paneAvailable, paneRunners, restoreDefaultCommand, undoLayoutCommand } from "./paneCommands";
 
 const modeCommand = (m: LayoutMode) => `layout.${m}`;
 const arrangeCommand = (id: string) => `arrange.${id}`;
@@ -64,6 +68,7 @@ function saveLayoutCommand() {
 export const COMMANDS: Record<string, () => void> = {
   toggleSidebar: () => { if (isRuntimeWindow) toggleRuntimeSidebar(); else toggleSidebar(); },
   toggleAgent: toggleAgentPanel,
+  openInbox,
   openPalette: () => { paletteOpen.value = true; },
   togglePalette: () => { paletteOpen.value = !paletteOpen.value; },
   /** The "All apps" launcher (⇧⌘A). */
@@ -117,17 +122,26 @@ export const COMMANDS: Record<string, () => void> = {
   "layoutEdit.start": () => { paletteOpen.value = false; startEdit(); },
   /** ⇧⌘E from the native menu (View › Edit Layout…), which reaches the shell even while a native page has the keyboard. */
   "layoutEdit.toggle": () => { if (!isRuntimeWindow) { paletteOpen.value = false; toggleEditMode(); } },
+  // Pane arrangement (frame/paneCommands.ts): restore the default, undo, and moves that need no drag.
+  "layout.restoreDefault": restoreDefaultCommand,
+  "layout.undo": undoLayoutCommand,
+  ...paneRunners,
+  // One "My layout" toggle. The two old names stay as aliases (menus and saved shortcuts may still send them).
+  "layoutEdit.toggleMine": () => { void (layoutEditSaved.value.enabled ? revertToOriginal() : setLayoutEnabled(true)); },
   "layoutEdit.revert": () => { void revertToOriginal(); },
   "layoutEdit.useMine": () => { void setLayoutEnabled(true); },
   // The Look panel (docs/design/quick-style/DESIGN.md): ⇧⌘L, the palette, and the desktop's View › Appearance & Layout…, which
   // reaches the shell even while a native page has the keyboard. Every window has its own (runtime windows too).
   "quickStyle.toggle": () => { paletteOpen.value = false; toggleQuickStyle(); },
+  // Resume strip and focus mode (frame/resumeFocusCommands.ts).
+  ...RESUME_FOCUS_COMMANDS,
 };
 
 /** Commands the palette lists (title, keywords), when they can work now. */
 export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywords: string[]; icon: string; available: () => boolean; /** The key that runs it, as the shortcuts sheet writes them. */ shortcut?: string }[] = [
   // Handled by the palette itself (it switches to the Apps scope and stays open), not a window command.
   { name: "openApps", title: "Open app…", sub: "Every installed app, with search", keywords: ["apps", "app", "launch", "open", "launcher", "all apps", "application", "switch"], icon: "grid", available: () => launcherApps.value.length > 0 },
+  { name: "openInbox", title: "Open inbox", sub: "Mentions, assignments and requests from your team", keywords: ["inbox", "notifications", "mentions", "assigned", "review", "team", "unread"], icon: "bell", available: () => true },
   { name: "voice", title: "Start voice", sub: "Talk to Mini", keywords: ["voice", "talk", "speak", "dictate", "microphone", "listen"], icon: "mic", available: voiceAvailable },
   { name: "stageStrip", title: "Sidebar only (Launcher strip)", sub: "Opening an app attaches the workspace", keywords: ["strip", "launcher", "sidebar only", "compact", "stage"], icon: "sidebar", available: () => layoutMode.value === "shell" && shellStageMode.value === "full-shell" },
   { name: "stageFull", title: "Show full workspace", sub: "Leave the launcher strip", keywords: ["workspace", "attach", "stage", "strip", "expand"], icon: "lay1", available: () => shellStageMode.value === "launcher-strip" },
@@ -157,12 +171,17 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   { name: "saveRecipe", title: "Save this workspace as a recipe", sub: "Its apps and their arrangement, never their content, to start a new workspace from", keywords: ["save", "recipe", "workspace", "template", "setup", "review", "launch"], icon: "wand", available: () => layoutMode.value === "shell" && !isRuntimeWindow && layout.value.items.length > 0 },
   { name: "layoutEdit.start", title: "Edit layout", sub: "Spacing, sizes, order and visibility of the sidebar, top bar and panes", keywords: ["edit", "layout", "customise", "customize", "spacing", "padding", "margin", "hide", "reorder", "skeleton", "ghost", "design"], icon: "edit", available: () => layoutEditPhase.value === "off" && !isRuntimeWindow, shortcut: "Mod+Shift+E" },
   { name: "quickStyle.toggle", title: "Appearance & layout…", sub: "Theme, accent, density, text size, sidebar and panes, from anywhere", keywords: ["look", "appearance", "theme", "accent", "colour", "color", "dark", "light", "density", "compact", "text size", "motion", "sidebar", "layout", "panes", "arrange", "customise", "customize", "style"], icon: "wand", available: () => !quickStyleBlocked(), shortcut: "Mod+Shift+L" },
-  { name: "layoutEdit.revert", title: "Revert layout to original", sub: "Turn My layout off; your edits are kept", keywords: ["revert", "original", "reset", "layout", "default", "undo", "my layout"], icon: "refresh", available: () => layoutEditSaved.value.enabled && hasSavedEdits.value },
-  { name: "layoutEdit.useMine", title: "Use my layout", sub: "Turn your saved layout back on", keywords: ["my layout", "layout", "custom", "restore", "edits"], icon: "layers", available: () => !layoutEditSaved.value.enabled && hasSavedEdits.value },
+  { name: "layout.restoreDefault", title: "Restore default layout", sub: "One pane, no dock; your other views stay open out of sight. Undo brings it back", keywords: ["restore", "reset", "default", "layout", "panes", "arrange", "original", "fresh", "one pane"], icon: "refresh", available: () => true },
+  { name: "layout.undo", title: "Undo layout change", sub: "Go back one arrangement change (restore, preset, move, swap, dock)", keywords: ["undo", "layout", "revert", "back", "arrange", "panes", "move"], icon: "refresh", available: canUndoLayout },
+  ...PANE_COMMANDS.map((c) => ({ name: c.name, title: c.title, sub: c.sub, keywords: c.keywords, icon: c.icon, available: paneAvailable(c) })),
+  // One toggle whose title says what it does now (the getter reads the signal each time the palette builds its list).
+  { name: "layoutEdit.toggleMine", get title() { return layoutEditSaved.value.enabled ? "My layout: on (turn off)" : "My layout: off (turn on)"; }, get sub() { return layoutEditSaved.value.enabled ? "Turn off your saved edits; they are kept" : "Turn your saved layout back on"; }, keywords: ["my layout", "layout", "custom", "restore", "edits", "revert", "original", "reset", "default", "toggle", "on", "off"], icon: "layers", available: () => hasSavedEdits.value },
   { name: "workspacePrev", title: "Previous workspace", sub: "Switch to the previous workspace", keywords: ["workspace", "profile", "space", "previous", "switch", "swipe"], icon: "layers", available: () => orderedWorkspaces(contexts.value).length > 1, shortcut: "Ctrl+Shift+[" },
   { name: "workspaceNext", title: "Next workspace", sub: "Switch to the next workspace", keywords: ["workspace", "profile", "space", "next", "switch", "swipe"], icon: "layers", available: () => orderedWorkspaces(contexts.value).length > 1, shortcut: "Ctrl+Shift+]" },
   // Handled by the palette itself when it is open (it clears the field and stays, in the "All" scope).
   { name: "workspaceSearch", title: "Search this workspace…", sub: "Open tabs, Editor files and Agent chats in the workspace in front", keywords: ["search", "find", "workspace", "tab", "tabs", "file", "files", "chat", "chats", "conversation"], icon: "search", available: () => !isRuntimeWindow },
+  // Resume strip and focus mode (frame/resumeFocusCommands.ts).
+  ...RESUME_FOCUS_PALETTE_COMMANDS,
 ];
 
 /** Everything the palette lists: the fixed commands, the other workspaces by name, then the person's saved layouts (a recipe launches through its confirm dialog). */
