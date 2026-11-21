@@ -470,6 +470,24 @@ pub struct AccessReviewItemRow {
     pub reviewer_id: Option<String>, pub note: Option<String>, pub decided_at: Option<i64>,
 }
 
+/// Why someone no longer sees a project or workspace: written when they are removed from it, read back only by them.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccessNotice {
+    pub id: String,
+    pub user_id: String,
+    pub org_id: String,
+    /// `project` or `workspace`.
+    pub scope_kind: String,
+    pub scope_id: String,
+    /// The name when it happened: a later rename does not change what they were told.
+    pub scope_name: String,
+    pub removed_by: Option<String>,
+    /// How: `members` (a member list change) or `access_review`.
+    pub via: String,
+    pub at: i64,
+}
+
 #[derive(Debug, Clone)]
 pub struct SsoRow {
     pub org_id: String,

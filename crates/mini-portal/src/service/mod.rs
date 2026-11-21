@@ -13,6 +13,7 @@ pub mod oidc;
 pub mod orgs;
 pub mod packages;
 pub mod people;
+pub mod project_access;
 pub mod project_management;
 pub mod projects;
 pub mod skills;

@@ -320,6 +320,11 @@ pub trait Tx {
     fn decide_access_review_item(&mut self, review_id: &str, user_id: &str, decision: &str, reviewer_id: &str, note: &str, at: i64) -> MiniResult<u64>;
     fn remove_scope_member(&mut self, scope: MemberScope, id: &str, user_id: &str) -> MiniResult<u64>;
 
+    // access notices
+    fn insert_access_notice(&mut self, n: &AccessNotice) -> MiniResult<()>;
+    /// The person's notices, newest first (the latest 100).
+    fn access_notices_for_user(&mut self, user_id: &str) -> MiniResult<Vec<AccessNotice>>;
+
     // OIDC SSO
     fn org_sso(&mut self, org_id: &str) -> MiniResult<Option<SsoRow>>;
     fn upsert_org_sso(&mut self, row: &SsoRow) -> MiniResult<()>;

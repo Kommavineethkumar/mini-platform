@@ -54,7 +54,7 @@ fn meta(tx: &mut dyn Tx, s: &SnapshotRow) -> MiniResult<Value> {
     }))
 }
 
-fn live(s: &SnapshotRow, now: i64) -> bool {
+pub(crate) fn live(s: &SnapshotRow, now: i64) -> bool {
     s.revoked_at.is_none() && s.expires_at > now
 }
 

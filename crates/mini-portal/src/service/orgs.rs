@@ -1060,11 +1060,15 @@ impl Staffing {
         audit(tx, Some(&self.org_id), Some(user), &format!("{kind}.members"), kind, &self.id, detail)
     }
 
-    /// Clears the leads that the people who `left` no longer qualify for, and answers with the member list.
+    /// Clears the leads that the people who `left` no longer qualify for, tells those who lost sight of the scope why,
+    /// and answers with the member list.
     fn done(&self, tx: &mut dyn Tx, user: &User, left: &[String]) -> MiniResult<Value> {
         if !left.is_empty() {
             let project = (self.scope == MemberScope::Project).then_some((self.id.as_str(), left));
             super::people::drop_stale_leads(tx, Some(user), &self.workspace_id, project)?;
+        }
+        for member in left {
+            super::project_access::note_removal(tx, Some(user), self.scope, &self.id, member, "members")?;
         }
         Ok(json!({"members": tx.scope_members(self.scope, &self.id)?}))
     }

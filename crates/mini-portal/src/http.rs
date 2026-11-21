@@ -333,6 +333,7 @@ pub fn router(state: PortalState) -> Router {
         )
         .route("/me", get(me))
         .route("/me/devices", get(me_devices))
+        .route("/me/access-notices", get(my_access_notices))
         .route("/orgs", get(list_orgs).post(create_org))
         .route("/orgs/{org}", get(get_org).patch(patch_org))
         .route("/orgs/{org}/members", get(list_members))
@@ -415,6 +416,9 @@ pub fn router(state: PortalState) -> Router {
             "/projects/{p}/members/{user}",
             axum::routing::delete(remove_project_member),
         )
+        .route("/projects/{p}/access", get(project_access))
+        .route("/projects/{p}/access/preview", post(preview_project_access))
+        .route("/projects/{p}/access/apply", post(apply_project_access))
         .route(
             "/packages",
             post(upload_package)
@@ -1299,6 +1303,28 @@ async fn put_project_members(
     ))
 }
 
+async fn project_access(State(s): State<PortalState>, Auth(c): Auth, Path(p): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| service::project_access::access(tx, u, &p))
+}
+async fn preview_project_access(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(p): Path<String>,
+    JsonIn(b): JsonIn<service::project_access::Change>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::project_access::preview(tx, u, &p, b))
+}
+async fn apply_project_access(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(p): Path<String>,
+    JsonIn(b): JsonIn<service::project_access::ApplyIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::project_access::apply(tx, u, &p, b))
+}
+async fn my_access_notices(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
+    read!(s, c, |tx, u| service::project_access::my_notices(tx, u))
+}
 // ---------------------------------------------------------------- packages
 
 /// Scans, stores the blob (content-addressed) and records the version + listing.
