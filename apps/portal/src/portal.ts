@@ -2,6 +2,7 @@
 // every failure is a PortalError with words for people (see host.ts).
 import { parseAddress, type OrgNotification } from "@mini/types";
 import { mini, toPortalError, type PortalError } from "./host";
+import type { IdpMapping, IdpPlan } from "./governance";
 import type { AccessReview, AccessReviewItem, AgentRequest, AppConfig, BotInput, EffectivePolicy, GatewayView, Milestone, OrgAccess, OrgTask, Person, ProjectPatch, ProjectSummary, ProjectUpdate, ReviewDecision, Skill, SkillScope, SkillVersion, Snapshot, SnapshotMeta, SsoConfig, TeamBot, AppWithSettings, AuditRow, BoardTemplate, ConfigLevel, CatalogItem, Device, EffectiveItem, Invite, InviteCreated, Listing, Me, Member, Org, Overview, PackageInfo, PackageVersion, PolicyRowDto, Project, ScopeMember, Template, TemplateItem, Webhook, WebhookCreated, Workspace } from "./types";
 import { normMyFederation, normOrgFederation } from "./federation";
 import { activityDays, bare } from "./util";
@@ -507,3 +508,9 @@ export const putMyFederation = async (receiveOrg: string | null) => normMyFedera
 /** Mentions and assignments (docs/PORTAL_API.md § Team board). */
 export const notifications = (org:string) => req<{notifications:OrgNotification[]}>("GET",`/orgs/${enc(org)}/notifications`).then(r=>r.notifications);
 export const readNotification = (org:string,id:string) => req("POST",`/orgs/${enc(org)}/notifications/${enc(id)}/read`,{});
+
+// ---------------------------------------------------------------- identity-provider group onboarding
+export const idpMappings = async (o: string): Promise<IdpMapping[] | null> => { const r = await orMissing(req<any>("GET", `/orgs/${enc(o)}/idp/mappings`)); return r === null ? null : Array.isArray(r?.mappings) ? r.mappings : []; };
+export const putIdpMappings = (o: string, mappings: IdpMapping[]) => req<any>("PUT", `/orgs/${enc(o)}/idp/mappings`, { mappings }).then((r) => (Array.isArray(r?.mappings) ? r.mappings as IdpMapping[] : []));
+export const idpPreview = (o: string, groups: Record<string, string[]>) => req<IdpPlan>("POST", `/orgs/${enc(o)}/idp/preview`, { groups });
+export const idpApply = (o: string, eventId: string, groups: Record<string, string[]>) => req<IdpPlan>("POST", `/orgs/${enc(o)}/idp/apply`, { eventId, groups });

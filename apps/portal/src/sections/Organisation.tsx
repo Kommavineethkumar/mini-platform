@@ -9,6 +9,7 @@ import { BotSharing } from "./BotSharing";
 import { FederationSettings } from "./FederationSettings";
 import { bare, fmtDate, logoProblem } from "../util";
 import { SsoSection, WebhooksSection } from "./Governance";
+import { IdentityGroupsSection } from "./IdentityGroups";
 
 const SWATCHES = ["#1f4fd1", "#2c9f6b", "#d9822b", "#c2477d", "#8a5cd6", "#2b8fbd", "#141416", "#6d7a86"];
 const HEX = /^#[0-9a-fA-F]{6}$/;
@@ -62,6 +63,7 @@ export function Organisation() {
         <BotSharing editable={editable} />
         <FederationSettings />
         <SsoSection editable={editable} />
+        <IdentityGroupsSection editable={editable} />
         <WebhooksSection editable={editable} />
       </div>
     </Page>

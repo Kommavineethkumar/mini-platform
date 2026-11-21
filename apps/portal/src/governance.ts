@@ -95,3 +95,46 @@ export function reviewScopeLabel(r: Pick<AccessReview, "scopeKind" | "scopeId">,
   const w = org.workspaces.find((x) => bare(x.id) === bare(r.scopeId));
   return w ? `Workspace · ${w.name}` : "A workspace";
 }
+
+// ---------------------------------------------------------------- identity-provider group mappings
+
+export interface IdpMapping { group: string; workspaceId: string; role: string }
+export interface IdpChange { userId: string; email: string; group: string; workspaceId: string; from: string | null; to: string | null; reason: string }
+export interface IdpPlan {
+  applied: boolean; duplicate?: boolean; reason?: string;
+  gain: IdpChange[]; change: IdpChange[]; lose: IdpChange[];
+  removeFromOrganization: string[];
+  removalEffects: { revokes: string; keeps: string } | null;
+  protected: string[]; pendingSignIn: string[]; skippedGroups: unknown[];
+}
+
+/** A row is complete when it names a provider group, a workspace and a workspace role; a group maps to one workspace once. */
+export function mappingErrors(rows: IdpMapping[], workspaceIds: string[]): string | null {
+  const seen = new Set<string>();
+  for (const r of rows) {
+    const g = r.group.trim();
+    if (!g) return "Every row needs a provider group name.";
+    if (!workspaceIds.includes(r.workspaceId)) return `Group '${g}' needs a workspace.`;
+    if (!["admin", "member", "viewer"].includes(r.role)) return `Group '${g}' needs a role.`;
+    const key = `${g}\u0000${r.workspaceId}`;
+    if (seen.has(key)) return `Group '${g}' is mapped to the same workspace twice.`;
+    seen.add(key);
+  }
+  return null;
+}
+
+/** Parses the pasted snapshot `{"group": ["subject", …]}`; anything else is an error message, never a half-read object. */
+export function parseSnapshot(text: string): { groups: Record<string, string[]> } | { error: string } {
+  let v: unknown;
+  try { v = JSON.parse(text); } catch { return { error: "That is not valid JSON." }; }
+  if (!v || typeof v !== "object" || Array.isArray(v)) return { error: "Use an object that maps each group to a list of people." };
+  for (const [g, m] of Object.entries(v)) if (!Array.isArray(m) || m.some((x) => typeof x !== "string")) return { error: `Group '${g}' must be a list of subject ids.` };
+  return { groups: v as Record<string, string[]> };
+}
+
+/** One line a person can read before applying: what changes and who leaves the organization. */
+export function planSummary(p: IdpPlan): string {
+  const parts = [`${p.gain.length} gain`, `${p.change.length} change role`, `${p.lose.length} lose access`];
+  if (p.removeFromOrganization.length) parts.push(`${p.removeFromOrganization.length} leave the organization`);
+  return parts.join(", ");
+}
