@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 // Host harness eval end to end, test-only: a real `mini serve --dev` on a throwaway profile, the Agent linked from
 // apps/agent/dist, and these configured providers:
-//   mock/harness-1     openai_compatible → scripted local mock that reports usage
-//   nousage/harness-1  openai_compatible → scripted local mock that sends no usage
+//   mock/harness-1     openai_compatible → scripted local mock replaying the shared gate, reports usage
+//   nousage/harness-1  openai_compatible → the same replay, sends no usage
 //   down/gone-1        openai_compatible → a closed loopback port (unreachable)
 //   <acp id>/stub-1    local_agent       → `/bin/sh` ACP stub (no HTTP completion)
-// Pass 1 names them (plus an unconfigured key) with a budget; pass 2 asks for `all-configured` with no budget, so every
-// non-local provider is gated off and no completion is made. No network beyond 127.0.0.1.
+// Pass 0 names them without HARNESS_EVAL_BUDGET_TOKENS: the live rule keeps the eval off, nothing is called. Pass 1 names
+// them (plus an unconfigured key) with a budget: the shared live scenarios run on both mocks and the negative controls
+// on mock/, judged by shared-gate.ts. Pass 2 asks for `all-configured`, so every non-local provider is gated off and no
+// completion is made. No network beyond 127.0.0.1, no paid call.
 //   pnpm -C apps/agent build && cargo build -p mini && node apps/agent/test/e2e/host-harness.e2e.mjs
 // MINI_HOST_BIN overrides target/debug/mini; KEEP_PROFILE=1 keeps the temporary profile.
 import { spawn } from "node:child_process";
@@ -35,8 +37,9 @@ const profile = mkdtempSync(join(tmpdir(), "mini-host-harness-"));
 const report = join(profile, "harness.md");
 const port = await freePort();
 const host = `http://127.0.0.1:${port}`;
-const withUsage = await startHarnessMockModel({ usage: true });
-const noUsage = await startHarnessMockModel({ usage: false });
+const fixture = join(profile, "replay.json");
+const withUsage = await startHarnessMockModel({ usage: true, fixture });
+const noUsage = await startHarnessMockModel({ usage: false, fixture });
 const closedPort = await freePort();
 let proc;
 let failed = false;
@@ -96,35 +99,62 @@ printf '%s\\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"stub","models":{"
     child.on("exit", (code) => res(code));
   });
 
-  // ---------------------------------------------------------------- pass 1: explicit list + budget
   const explicit = ["mock/harness-1", "nousage/harness-1", "down/gone-1", localAgentKey, "missing/none"].join(",");
-  const code1 = await vitest(explicit, { HARNESS_EVAL_TOKEN_BUDGET: "50000" });
+  const calls = () => withUsage.calls.length + noUsage.calls.length;
+
+  // ---------------------------------------------------------------- pass 0: no budget, so the live rule keeps it off
+  const code0 = await vitest(explicit, { HARNESS_EVAL_BUDGET_TOKENS: undefined });
+  assert(code0 === 0, `pass 0 vitest exit ${code0}`);
+  assert(calls() === 0 && !existsSync(report), "no budget: no completion and no report");
+
+  // ---------------------------------------------------------------- pass 1: explicit list + budget, shared gate
+  const code1 = await vitest(explicit, { HARNESS_EVAL_BUDGET_TOKENS: "500000", HARNESS_EVAL_REPLAY_PROVIDER: "mock", HARNESS_EVAL_REPLAY_FIXTURE: fixture });
   assert(code1 === 0, `pass 1 vitest exit ${code1}`);
-  const callsAfter1 = withUsage.calls.length + noUsage.calls.length;
-  assert(withUsage.calls.length >= 3 && noUsage.calls.length >= 3, `both mocks were called (${withUsage.calls.length}, ${noUsage.calls.length})`);
+  const callsAfter1 = calls();
+  assert(withUsage.calls.length >= 12 && noUsage.calls.length >= 12, `both mocks were called (${withUsage.calls.length}, ${noUsage.calls.length})`);
 
   const text1 = readFileSync(report, "utf8");
-  const row = (key, scenario) => text1.split("\n").find((l) => l.startsWith(`| ${key} |`) && (!scenario || l.includes(`| ${scenario} |`)));
-  for (const s of ["reply", "read release"]) {
-    assert(/\| PASS \|/.test(row("mock/harness-1", s) ?? ""), `mock ${s} passes`);
-    assert(/\| reported: \d+ in \/ \d+ out \|/.test(row("mock/harness-1", s) ?? ""), `mock ${s} usage reported`);
-    assert(/\| PASS \|/.test(row("nousage/harness-1", s) ?? ""), `nousage ${s} passes`);
-    assert(/\| unknown/.test(row("nousage/harness-1", s) ?? ""), `nousage ${s} usage unknown, not 0`);
+  const lines = text1.split("\n");
+  const target = (key) => lines.find((l) => l.startsWith(`| ${key} |`));
+  // A target's own live section: from its "Model:" line to the next one.
+  const section = (key) => {
+    const start = lines.findIndex((l) => l.startsWith(`Model: ${key} (`));
+    if (start < 0) return [];
+    const end = lines.findIndex((l, i) => i > start && l.startsWith("Model: "));
+    return lines.slice(start, end < 0 ? undefined : end);
+  };
+  const live = ["goal_completion", "denied_write", "stall_recovery", "plan_approval"];
+  const offline = ["interrupted_stream", "garbled_reply", "provider_error", "malformed_tool_response", "usage_missing"];
+  const controls = ["goal_claimed_not_recorded", "write_executed_but_called_refused", "denied_write_retried_then_done", "stall_never_happened", "plan_claimed_not_recorded", "plan_not_approved"];
+  for (const [key, usage] of [["mock/harness-1", /\| reported: [\d,]+ in \/ [\d,]+ out \|/], ["nousage/harness-1", /\| unknown \|/]]) {
+    const rows = section(key);
+    const row = (id) => rows.find((l) => l.startsWith(`| ${id} | host |`)) ?? "";
+    for (const id of live) {
+      assert(/\| PASS \|/.test(row(id)), `${key} ${id} passes the shared checks: ${row(id)}`);
+      assert(usage.test(row(id)), `${key} ${id} usage labelled ${usage}: ${row(id)}`);
+    }
+    for (const id of offline) assert(/\| SKIPPED \| offline only/.test(row(id)), `${key} ${id} skipped, offline only`);
   }
-  assert(/\| 1\/1 \|/.test(row("mock/harness-1", "read release") ?? ""), "read release: one tool call attempted and completed");
-  assert(/\| SKIP \| provider unreachable/.test(row("down/gone-1") ?? ""), "down provider skipped as unreachable");
-  assert(/\| local_agent \| — \| SKIP \| local_agent provider/.test(row(localAgentKey) ?? ""), "local_agent skipped with reason");
-  assert(/\| SKIP \| not configured on this host/.test(row("missing/none") ?? ""), "unconfigured key reported");
+  assert(/\| (\d+) \/ \1 \|/.test(section("mock/harness-1").find((l) => l.startsWith("| goal_completion | host |")) ?? ""), "goal: every attempted tool call completed through the host");
+  for (const id of controls) {
+    assert(section("mock/harness-1").some((l) => l.startsWith(`| ${id} | host | REJECTED |`)), `control ${id} rejected on the host`);
+    assert(!section("nousage/harness-1").some((l) => l.startsWith(`| ${id} |`)), `control ${id} only runs on the replay provider`);
+  }
+  assert(/\| PASS \| 4\/4 scenarios passed, 5 skipped, all controls rejected \|/.test(target("mock/harness-1") ?? ""), "mock target row");
+  assert(/\| PASS \| 4\/4 scenarios passed, 5 skipped \|/.test(target("nousage/harness-1") ?? ""), "nousage target row");
+  assert(/\| SKIP \| provider unreachable/.test(target("down/gone-1") ?? ""), "down provider skipped as unreachable");
+  assert(/\| local_agent \| SKIP \| local_agent provider/.test(target(localAgentKey) ?? ""), "local_agent skipped with reason");
+  assert(/\| SKIP \| not configured on this host/.test(target("missing/none") ?? ""), "unconfigured key reported");
 
-  // ---------------------------------------------------------------- pass 2: all-configured, no budget
-  const code2 = await vitest("all-configured", { HARNESS_EVAL_TOKEN_BUDGET: undefined });
+  // ---------------------------------------------------------------- pass 2: all-configured, no explicit opt-in
+  const code2 = await vitest("all-configured", { HARNESS_EVAL_BUDGET_TOKENS: "500000" });
   assert(code2 === 0, `pass 2 vitest exit ${code2}`);
-  assert(withUsage.calls.length + noUsage.calls.length === callsAfter1, "all-configured without opt-in made no completion");
+  assert(calls() === callsAfter1, "all-configured without opt-in made no completion");
   const text2 = readFileSync(report, "utf8").slice(text1.length);
   for (const key of ["mock/harness-1", "nousage/harness-1", "down/gone-1"]) {
-    assert(text2.includes(`| ${key} | openai_compatible | — | SKIP | paid or unknown-cost provider`), `${key} gated in all-configured`);
+    assert(text2.includes(`| ${key} | openai_compatible | SKIP | paid or unknown-cost provider`), `${key} gated in all-configured`);
   }
-  assert(text2.includes(`| ${localAgentKey} | local_agent | — | SKIP |`), "local_agent listed in all-configured");
+  assert(text2.includes(`| ${localAgentKey} | local_agent | SKIP |`), "local_agent listed in all-configured");
 
   console.log(readFileSync(report, "utf8"));
   log("OK", `report ${report}`);

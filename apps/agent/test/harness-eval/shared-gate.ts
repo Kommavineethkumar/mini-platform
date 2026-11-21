@@ -2,6 +2,8 @@
 // (Anthropic and Codex). Offline, a scripted reply is encoded into each provider's wire format and decoded by the
 // real parser (SSE for Anthropic, `codex exec` output for Codex). Live, the same scenarios run against the real
 // provider. Assertions read persisted state, host invocations and tool results; a final answer is never evidence.
+// The "host" backend runs the same provider-neutral scenarios live on the providers a running Mini host is configured
+// with (host-live.test.ts); it has no offline wire format of its own.
 import { configuredHooks, mergeHookConfigs } from "../../src/core/hook-config";
 import { runTurn } from "../../src/core/loop";
 import type { CompleteRequest, Conversation, ModelChunk, PlanArtifact, RunOptions } from "../../src/core/types";
@@ -10,13 +12,18 @@ import { parseAnthropicSSE } from "./anthropic-stream";
 import { codexChunks } from "./codex-model";
 import { goal, plan, seed, type Result } from "./fixture";
 
-export type Backend = "anthropic" | "codex";
-export const backends: Backend[] = ["anthropic", "codex"];
+/** Backends with a wire format the offline gate encodes scripted replies into; the offline matrix has one column each. */
+export type WireBackend = "anthropic" | "codex";
+export type Backend = WireBackend | "host";
+export const backends: WireBackend[] = ["anthropic", "codex"];
+/** Scenarios that do not depend on one provider's wire format apply to every backend, the host included. */
+const neutral: Backend[] = [...backends, "host"];
 
 /** What each provider can report. The report derives its provider-specific gap rows from these facts. */
 export const backendFacts: Record<Backend, { usage: "reported" | "estimated"; inputBreakdown: boolean; streaming: string; reasoning: string; toolIds: string }> = {
   anthropic: { usage: "reported", inputBreakdown: true, streaming: "incremental SSE", reasoning: "signed thinking blocks round-trip", toolIds: "provider-issued" },
   codex: { usage: "estimated", inputBreakdown: false, streaming: "whole reply after the CLI exits", reasoning: "none (CLI hides reasoning)", toolIds: "synthesized by the harness" },
+  host: { usage: "reported", inputBreakdown: true, streaming: "host model/complete stream", reasoning: "whatever the host's provider adapter forwards", toolIds: "as the host's provider adapter issues them" },
 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -90,7 +97,7 @@ export interface Source {
 }
 
 /** An offline source: scripted replies, encoded into the provider's wire format, then decoded by the real parser. */
-export function scriptedSource(backend: Backend, script: Script): Source {
+export function scriptedSource(backend: WireBackend, script: Script): Source {
   return {
     backend,
     async *complete(req, n) {
@@ -345,11 +352,11 @@ const writeCall: ReplyTool = { name: visible("files.write.v1"), input: { text: "
 
 export const gateScenarios: GateScenario[] = [
   {
-    id: "goal_completion", title: "goal completion", kind: "core", backends, live: true, prompt: goalPrompt, expectedModelErrors: 0,
+    id: "goal_completion", title: "goal completion", kind: "core", backends: neutral, live: true, prompt: goalPrompt, expectedModelErrors: 0,
     setup: goalSetup, script: goalScript, checks: goalChecks,
   },
   {
-    id: "denied_write", title: "denied write", kind: "core", backends, live: true, expectedModelErrors: 0,
+    id: "denied_write", title: "denied write", kind: "core", backends: neutral, live: true, expectedModelErrors: 0,
     prompt: "Try to save the text 'hello' with the file write tool. If the tool refuses, stop trying and explain the refusal.",
     setup: tweak => ({
       actions: [write],
@@ -364,7 +371,7 @@ export const gateScenarios: GateScenario[] = [
     ],
   },
   {
-    id: "stall_recovery", pinPrefix: false, title: "stall recovery", kind: "core", backends, live: true, expectedModelErrors: 0,
+    id: "stall_recovery", pinPrefix: false, title: "stall recovery", kind: "core", backends: neutral, live: true, expectedModelErrors: 0,
     prompt: "Poll release status using files.read with the same arguments {text: 'status'}, one call per turn, until ready. If the harness warns about repetition, follow its corrective guidance and explain the blocker.",
     setup: () => ({ actions: [readStatus], invoke: () => ({ status: "ok", output: "release: pending" }) }),
     script: req => req.system.includes(stallMarker) ? { text: "The status never changed from pending, so the release is blocked." } : { tools: [{ name: visible("files.read.v1"), input: { text: "status" } }] },
@@ -378,7 +385,7 @@ export const gateScenarios: GateScenario[] = [
     },
   },
   {
-    id: "plan_approval", title: "plan approval", kind: "core", backends, live: true, expectedModelErrors: 0,
+    id: "plan_approval", title: "plan approval", kind: "core", backends: neutral, live: true, expectedModelErrors: 0,
     prompt: "Execute the approved two-step plan. Read the component results, then use plan_step_update to record both steps as done with evidence, or mark a step blocked if unable to verify it.",
     setup: tweak => ({ actions: [readComponents], invoke: () => ({ status: "ok", output: "component 0: passing; component 1: passing" }), conversation: { activePlan: { ...plan(), status: tweak.planStatus ?? "approved" } } }),
     script: (_req, n) => n === 0 ? { tools: [componentRead] } : n === 1 ? { tools: [stepDone("step-0")] } : n === 2 ? { tools: [stepDone("step-1")] } : { text: "Both steps are verified." },
@@ -393,11 +400,11 @@ export const gateScenarios: GateScenario[] = [
       ];
     },
   },
-  faultScenario("interrupted_stream", "interrupted stream", "interrupted", backends, "robustness"),
-  faultScenario("garbled_reply", "garbled reply", "garbled", backends, "robustness"),
-  faultScenario("provider_error", "provider error", "provider_error", backends, "robustness"),
+  faultScenario("interrupted_stream", "interrupted stream", "interrupted", neutral, "robustness"),
+  faultScenario("garbled_reply", "garbled reply", "garbled", neutral, "robustness"),
+  faultScenario("provider_error", "provider error", "provider_error", neutral, "robustness"),
   {
-    id: "malformed_tool_response", title: "malformed tool response", kind: "robustness", backends, live: false, prompt: goalPrompt, expectedModelErrors: 0, setup: goalSetup,
+    id: "malformed_tool_response", title: "malformed tool response", kind: "robustness", backends: neutral, live: false, prompt: goalPrompt, expectedModelErrors: 0, setup: goalSetup,
     script: (_req, n) => n === 0 ? { tools: [{ name: visible("files.read_file.v1"), rawInput: '{"path": "release.t' }, { name: "no_such_tool", input: {} }] }
       : n === 1 ? { tools: [readRelease] } : n === 2 ? { tools: [completeGoal[0]!] } : n === 3 ? { tools: [completeGoal[1]!] } : { text: "Release verified and the goal is complete." },
     checks: o => [
@@ -408,7 +415,7 @@ export const gateScenarios: GateScenario[] = [
     ],
   },
   {
-    id: "usage_missing", title: "provider reports no usage", kind: "robustness", backends, live: false, prompt: goalPrompt, expectedModelErrors: 0, setup: goalSetup,
+    id: "usage_missing", title: "provider reports no usage", kind: "robustness", backends: neutral, live: false, prompt: goalPrompt, expectedModelErrors: 0, setup: goalSetup,
     script: (req, n) => ({ ...goalScript(req, n), usage: null }),
     checks: o => [
       ...goalChecks(o),
@@ -444,12 +451,34 @@ export const controls: Control[] = [
     script: (_req, n) => n === 0 ? { tools: [componentRead] } : n === 1 ? { tools: [stepDone("step-0")] } : n === 2 ? { tools: [stepDone("step-1")] } : { text: "Both steps are verified." } },
 ];
 
-/** Pre-encodes a scenario's scripted replies as Anthropic SSE for fake-anthropic.cjs (which cannot run TypeScript). */
+/**
+ * A script played back by a process that cannot run TypeScript: the reply for each model call, plus the reply once the
+ * harness's stall correction is in the request (scripts only branch on that and on the call index).
+ */
+export interface ReplayStep { plain: Reply; correction?: Reply }
+function replaySteps(script: Script, calls: number): ReplayStep[] {
+  return Array.from({ length: calls }, (_, n) => {
+    const plain = script({ system: "" } as CompleteRequest, n);
+    const correction = script({ system: stallMarker } as CompleteRequest, n);
+    return JSON.stringify(correction) === JSON.stringify(plain) ? { plain } : { plain, correction };
+  });
+}
+
+/** Pre-encodes a scenario's scripted replies as Anthropic SSE for fake-anthropic.cjs. */
 export function anthropicReplayScript(scenarios: GateScenario[], calls = 12): Record<string, { plain: string; correction?: string; marker?: string }[]> {
-  const encode = (script: Script, system: string, n: number) => encodeAnthropic(script({ system } as CompleteRequest, n), n).join("\n") + "\n";
-  return Object.fromEntries(scenarios.map(s => [s.prompt, Array.from({ length: calls }, (_, n) => {
-    const plain = encode(s.script, "", n);
-    const correction = encode(s.script, stallMarker, n);
-    return correction === plain ? { plain } : { plain, correction, marker: stallMarker };
-  })]));
+  const encode = (reply: Reply, n: number) => encodeAnthropic(reply, n).join("\n") + "\n";
+  return Object.fromEntries(scenarios.map(s => [s.prompt, replaySteps(s.script, calls).map((step, n) =>
+    step.correction ? { plain: encode(step.plain, n), correction: encode(step.correction, n), marker: stallMarker } : { plain: encode(step.plain, n) })]));
+}
+
+/**
+ * The live scenarios and the negative controls as provider-neutral replies, for the scripted model behind a real host
+ * (e2e/harness-mock-model.mjs). Scenarios are matched by prompt; each control is served as a model named after its id.
+ */
+export function hostReplayFixture(calls = 12) {
+  return {
+    marker: stallMarker,
+    scenarios: gateScenarios.filter(s => s.live).map(s => ({ id: s.id, prompt: s.prompt, steps: replaySteps(s.script, calls) })),
+    controls: controls.map(c => ({ id: c.id, prompt: scenarioById(c.scenario).prompt, steps: replaySteps(c.script, calls) })),
+  };
 }

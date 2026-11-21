@@ -3,6 +3,7 @@
 import { asModels } from "../../src/platform/common";
 import { SseParser } from "../../src/core/stream";
 import type { CompleteRequest, ModelChunk } from "../../src/core/types";
+import type { Source } from "./shared-gate";
 
 /** One provider/model a backend can run, or the reason it will not run. */
 export interface HarnessTarget {
@@ -28,9 +29,14 @@ export interface HostEvalConfig {
   url: string;
   token: string;
   models: "all-configured" | string[];
-  /** Tokens (input + output) one scenario run may use; required before any non-local provider runs. */
-  tokenBudget?: number;
+  /** Tokens (input + output, as counted by the harness) the whole run may spend across targets and scenarios. */
+  budgetTokens: number;
   maxSteps: number;
+  /**
+   * Test-only: a provider whose models are the scripted replay model (e2e/harness-mock-model.mjs). The negative controls
+   * run only on it (a real model will not lie on cue), and the replay fixture is written to `replayFixture` for it.
+   */
+  replay?: { provider: string; fixture: string };
 }
 
 export const ALL_CONFIGURED = "all-configured";
@@ -41,12 +47,15 @@ const DEFAULT_MAX_STEPS = 8;
 type Env = Record<string, string | undefined>;
 
 /**
- * The host backend's settings, or why it stays off. Nothing here touches the network: a config is returned only with
- * `HARNESS_EVAL_BACKEND=host`, `HARNESS_EVAL_LIVE=1`, a host URL and token, and an explicit `HARNESS_EVAL_MODELS`.
+ * The host backend's settings, or why it stays off. Nothing here touches the network. The live rule is the one every
+ * backend follows (`HARNESS_EVAL_LIVE=1`, `HARNESS_EVAL_BACKEND=host`, `HARNESS_EVAL_BUDGET_TOKENS`); on top of it the
+ * host needs its URL, an Agent app token and an explicit `HARNESS_EVAL_MODELS`.
  */
 export function hostEvalConfig(env: Env = process.env): { config: HostEvalConfig } | { skip: string } {
   if (env.HARNESS_EVAL_BACKEND !== "host") return { skip: "HARNESS_EVAL_BACKEND is not host" };
   if (env.HARNESS_EVAL_LIVE !== "1") return { skip: "HARNESS_EVAL_LIVE=1 is not set" };
+  const budgetTokens = positiveInt(env.HARNESS_EVAL_BUDGET_TOKENS);
+  if (budgetTokens === undefined) return { skip: "HARNESS_EVAL_BUDGET_TOKENS=<positive integer> is not set (live runs need a budget)" };
   const url = env.HARNESS_EVAL_HOST_URL?.trim().replace(/\/+$/, "");
   const token = env.HARNESS_EVAL_HOST_TOKEN?.trim();
   if (!url || !token) return { skip: "HARNESS_EVAL_HOST_URL and HARNESS_EVAL_HOST_TOKEN (an Agent app token) are required" };
@@ -54,10 +63,11 @@ export function hostEvalConfig(env: Env = process.env): { config: HostEvalConfig
   if (!raw) return { skip: `HARNESS_EVAL_MODELS is not set (provider/model[,...] or ${ALL_CONFIGURED})` };
   const models = raw === ALL_CONFIGURED ? ALL_CONFIGURED : raw.split(",").map((s) => s.trim()).filter(Boolean);
   if (models !== ALL_CONFIGURED && !models.length) return { skip: "HARNESS_EVAL_MODELS names no model" };
-  const tokenBudget = positiveInt(env.HARNESS_EVAL_TOKEN_BUDGET);
-  if (env.HARNESS_EVAL_TOKEN_BUDGET !== undefined && tokenBudget === undefined) return { skip: "HARNESS_EVAL_TOKEN_BUDGET must be a positive integer" };
   const maxSteps = positiveInt(env.HARNESS_EVAL_MAX_STEPS) ?? DEFAULT_MAX_STEPS;
-  return { config: { url, token, models, tokenBudget, maxSteps } };
+  const provider = env.HARNESS_EVAL_REPLAY_PROVIDER?.trim();
+  const fixture = env.HARNESS_EVAL_REPLAY_FIXTURE?.trim();
+  if (!provider !== !fixture) return { skip: "HARNESS_EVAL_REPLAY_PROVIDER and HARNESS_EVAL_REPLAY_FIXTURE go together" };
+  return { config: { url, token, models, budgetTokens, maxSteps, ...(provider && fixture ? { replay: { provider, fixture } } : {}) } };
 }
 
 function positiveInt(v: string | undefined): number | undefined {
@@ -76,14 +86,14 @@ export function parseTargetKey(key: string): { provider: string; model: string }
 
 /**
  * Which listed targets run, and why the others do not. Every requested or listed target comes back exactly once:
- * local agents, unconfigured keys and paid providers without an explicit opt-in are rows with a `skip` reason.
+ * local agents, unconfigured keys and paid providers without an explicit opt-in are rows with a `skip` reason. Naming a
+ * paid or unknown-cost model in `HARNESS_EVAL_MODELS` is the opt-in; the run's budget applies to it like to any other.
  */
-export function selectTargets(listed: HarnessTarget[], config: Pick<HostEvalConfig, "models" | "tokenBudget">): HarnessTarget[] {
+export function selectTargets(listed: HarnessTarget[], config: Pick<HostEvalConfig, "models">): HarnessTarget[] {
   const gate = (t: HarnessTarget, explicit: boolean): HarnessTarget => {
     if (t.kind === "local_agent") return { ...t, skip: "local_agent provider: no HTTP completion path (it runs a CLI agent)" };
     if (LOCAL_KINDS.has(t.kind)) return t;
     if (!explicit) return { ...t, skip: `paid or unknown-cost provider (${t.kind}): name it in HARNESS_EVAL_MODELS to run it` };
-    if (config.tokenBudget === undefined) return { ...t, skip: `paid or unknown-cost provider (${t.kind}): HARNESS_EVAL_TOKEN_BUDGET is not set` };
     return t;
   };
   if (config.models === ALL_CONFIGURED) return listed.map((t) => gate(t, false));
@@ -173,51 +183,61 @@ export function hostBackend(opts: { url: string; token: string; fetch?: typeof g
   };
 }
 
-// ---------------------------------------------------------------- usage and report rows
+// ---------------------------------------------------------------- the gate's model source
 
-export type UsageLabel = "reported" | "estimated" | "unknown";
-export interface UsageTally { label: UsageLabel; inputTokens?: number; outputTokens?: number; reportedCalls: number; calls: number }
+/** Connection-level failures: the provider behind the host is not there, so its target is skipped, not failed. */
+const UNREACHABLE = /connect|refused|unreachable|resolve|dns|timed? ?out|network|ECONN|EHOSTUNREACH|ENOTFOUND|socket/i;
+
+const noUsage = (u: unknown) => {
+  if (!u || typeof u !== "object") return false;
+  const { inputTokens, outputTokens } = u as { inputTokens?: unknown; outputTokens?: unknown };
+  return !(Number(inputTokens ?? 0) > 0) && !(Number(outputTokens ?? 0) > 0);
+};
+
+/** A shared-gate `Source` for one host target, which also remembers enough to tell an unreachable provider apart. */
+export interface HostSource extends Source {
+  /** Why the target never produced a reply, when every call failed on a connection-level error; otherwise undefined. */
+  unreachable(): string | undefined;
+}
 
 /**
- * Usage of one scenario from its `done` chunks. The host fills `{inputTokens: 0, outputTokens: 0}` when the provider sent
- * no usage, so an all-zero count is treated as missing. Missing usage on any call makes the row `unknown`, never 0.
+ * The gate's model source for one host target (`model` overrides the target's, for the scripted replay model). The host
+ * fills `{inputTokens: 0, outputTokens: 0}` when the provider sent no usage, so an all-zero count is dropped: the gate
+ * then labels the usage `unknown` (or `partial`), never 0.
  */
-export function tallyUsage(dones: Extract<ModelChunk, { type: "done" }>[], calls = dones.length): UsageTally {
-  let input = 0;
-  let output = 0;
-  let reported = 0;
-  for (const d of dones) {
-    const i = typeof d.usage?.inputTokens === "number" ? d.usage.inputTokens : 0;
-    const o = typeof d.usage?.outputTokens === "number" ? d.usage.outputTokens : 0;
-    if (i > 0 || o > 0) { reported++; input += i; output += o; }
-  }
-  if (calls > 0 && reported === calls) return { label: "reported", inputTokens: input, outputTokens: output, reportedCalls: reported, calls };
-  return { label: "unknown", reportedCalls: reported, calls };
-}
-
-export interface HostRow {
-  key: string;
-  kind: string;
-  scenario: string;
-  result: "PASS" | "FAIL" | "SKIP";
-  /** Run status / stop reason, or the skip reason. */
-  outcome: string;
-  toolCallsAttempted: number;
-  toolCallsCompleted: number;
-  latencyMs?: number;
-  usage?: UsageTally;
-  commit: string;
-}
-
-const cell = (s: string) => s.replaceAll("|", "\\|").replaceAll("\n", " ");
-const usageCell = (u: UsageTally | undefined) => !u ? "—"
-  : u.label === "unknown" ? `unknown${u.calls ? ` (${u.reportedCalls}/${u.calls} calls reported)` : ""}`
-  : `${u.label}: ${u.inputTokens} in / ${u.outputTokens} out`;
-
-export function hostReport(rows: HostRow[], host: string): string {
-  return [`Backend: host (${cell(host)})`, "",
-    "| Model | Kind | Scenario | Result | Outcome / stop reason | Tool calls (attempted/completed) | Latency ms | Usage | Commit |",
-    "|---|---|---|---|---|---:|---:|---|---|",
-    ...rows.map((r) => `| ${cell(r.key)} | ${cell(r.kind)} | ${cell(r.scenario)} | ${r.result} | ${cell(r.outcome)} | ${r.toolCallsAttempted}/${r.toolCallsCompleted} | ${r.latencyMs ?? "—"} | ${usageCell(r.usage)} | ${cell(r.commit)} |`),
-  ].join("\n");
+export function hostSource(backend: HarnessBackend, target: HarnessTarget, model = target.model): HostSource {
+  const errors: { message: string; code?: string }[] = [];
+  let replies = 0;
+  return {
+    backend: "host",
+    async *complete(req, _n, signal) {
+      try {
+        for await (const chunk of backend.complete({ ...target, model }, req, signal)) {
+          if (chunk.type === "error") {
+            const e = chunk.error && typeof chunk.error === "object" ? chunk.error as { code?: unknown; message?: unknown } : undefined;
+            errors.push({ message: String(chunk.message ?? e?.message ?? chunk.error ?? "model error"), ...(typeof e?.code === "string" ? { code: e.code } : {}) });
+            yield chunk;
+            continue;
+          }
+          if (chunk.type === "done") replies++;
+          const usage = chunk.type === "usage" ? chunk : chunk.type === "done" ? chunk.usage : undefined;
+          if (chunk.type === "usage" && noUsage(usage)) continue;
+          if (chunk.type === "done" && noUsage(usage)) {
+            const { usage: _none, ...rest } = chunk as Record<string, unknown>;
+            yield rest as ModelChunk;
+            continue;
+          }
+          yield chunk;
+        }
+      } catch (error) {
+        errors.push({ message: error instanceof Error ? error.message : String(error), ...(error instanceof HostCallError && error.code ? { code: error.code } : {}) });
+        throw error;
+      }
+    },
+    unreachable() {
+      if (replies || !errors.length) return undefined;
+      const e = errors.find(x => x.code === "upstream_error" || x.code === "timeout" || UNREACHABLE.test(x.message));
+      return e ? `provider unreachable: ${e.message.slice(0, 160)}` : undefined;
+    },
+  };
 }

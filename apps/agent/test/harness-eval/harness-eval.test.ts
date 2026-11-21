@@ -47,7 +47,8 @@ describe("provider-neutral gate", () => {
     try { return await run(); } finally { globalThis.fetch = fetch; }
   };
   for (const scenario of gateScenarios) {
-    for (const backend of scenario.backends) {
+    // Offline, a scenario runs on each wire format it applies to; the host only runs live (host-live.test.ts).
+    for (const backend of backends.filter(b => scenario.backends.includes(b))) {
       it(`${scenario.id} / ${backend}`, async () => {
         const outcome = await offline(() => runGate(scenario, scriptedSource(backend, scenario.script)));
         outcomes.push(outcome);
