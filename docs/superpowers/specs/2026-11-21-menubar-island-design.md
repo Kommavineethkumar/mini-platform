@@ -59,8 +59,8 @@ current while Mini runs in the background, open to Mini app developers, and also
 - `POST /requests/{id}/decide` requires the shell token (`need_shell()`); so do `widgets/watch`,
   `widgets/detail` and `PUT /settings`. The popover qualifies.
 - Island activities and status items exist only as events (`island.activity`, `status`) and are held in
-  main-window memory (`state/islandActivities.ts`, `state/status.ts`). The host keeps no list and the
-  events socket has no replay, so a window that connects later starts empty.
+  main-window memory (`state/islandActivities.ts`, `state/status.ts`). This is deliberate: the host
+  keeps no list and the events socket has no replay, so the main shell is the single owner.
 - Widget placements are a closed set, `["topbar","sidebar","dashboard"]`, validated in
   `mini-contract/src/widgets.rs`, mirrored in `sdk/types/widgets.ts` and
   `sdk/types/manifest.schema.json` (a Rust test compares the schema). Status placements are a second
@@ -77,10 +77,10 @@ current while Mini runs in the background, open to Mini app developers, and also
 draws. Quick, but every new kind of content and every action needs hand-written native code, and
 developers get nothing beyond what Mini hard-codes. Rejected.
 
-**B. The popover becomes a real Mini surface (chosen).** It boots a slim shell with the token it
-already has, reads the same host state and events as the main window, and draws existing components.
-Apps opt in through a `menubar` placement. The notch is a second small panel on the same footing.
-More plumbing first, then developers get the menu bar almost for free.
+**B. The popover becomes a real Mini surface (chosen).** It is told what to show by the main shell,
+which already owns every piece of live state, and it draws existing components. Its actions go back to
+the main shell to be performed. Apps opt in through a `menubar` placement. The notch is a second small
+panel on the same footing. More plumbing first, then developers get the menu bar almost for free.
 
 **C. The menu bar as a bundled, replaceable Mini app in a frame.** Most flexible, but needs all of B
 plus app hosting in the popover, and an app token cannot decide approvals, so those controls would be
@@ -88,38 +88,46 @@ Mini's anyway. Deferred; B is built so it can follow.
 
 ## Design
 
-### 1. Host: a glance registry (`mini-host`)
+### 1. One owner, relayed: the glance model
 
-The structural gap is that live activities and status items have no home in the host. Fix that once
-rather than relaying main-window memory over IPC (which would fail exactly when the main window is
-closed, the case that matters most).
+The code already decides who owns live state. `mini-caps/src/notify.rs` says the host "keeps no state;
+the shell owns the registry", and `state/islandActivities.ts` says the main shell is "the single owner
+of what is live" so that no restart can leave two copies that disagree. The fold itself lives in
+`@mini/sdk/activities` with shared contract cases. An earlier draft of this design added a second
+registry in the host; that would have broken this rule, so it was dropped.
 
-- New module `mini-host/src/glance.rs` holding, in memory, the current activities and status items,
-  keyed by app. It is updated at the two places that emit today: `mini-caps/src/notify.rs`
-  (`notify/activity`, `notify/status`) and `mini-host/src/proactive.rs`.
-- Activities are dropped on `end`, when their app is uninstalled or disabled, and when they pass their
-  own expiry. The registry is bounded per app (my call: 8 activities, 4 status items, matching the
-  shell's existing status cap) so a misbehaving app cannot grow it.
-- New endpoint `GET /api/v1/glance` (shell only) returning
-  `{ activities: [...], status: [...], requests: { pending: n } }`. Events are unchanged; a window
-  takes the snapshot once, then applies events.
-- The main window also adopts the snapshot at boot, so a reloaded main window no longer loses live
-  activities. This removes a real existing defect rather than adding a parallel path.
+The main shell webview exists for the whole life of the process: with background running, closing the
+main window hides it (`app.rs:914`), and a login launch builds it hidden (`app.rs:375-393`). So the
+main shell stays the one owner, and the popover and the notch become presenters that are told what to
+show, exactly as the Island app is, over the relay the command palette already uses
+(`ShellIpc::PaletteDispatch` → `palette_dispatch_script`).
 
-### 2. Shell: a shared glance session
+- New `state/glanceModel.ts` in the shell: a pure function from existing state to one serialisable
+  `GlanceModel { v, audience, requests, activities, status, widgets, actions, counts }`. It reuses
+  `buildPresented` and `forAudience` for activities, `redactWidgetOutput` for widgets, and the existing
+  request and status signals. Redaction for locked, Presenting and Do Not Disturb is applied here, once,
+  before anything leaves the main window.
+- The main shell publishes the model to native whenever it changes (coalesced, and only when the
+  serialised model differs): `postDesktop({ type: "glance", model })`.
+- Native caches the latest model and pushes it into the popover and notch windows when they become
+  ready and on every change (`glance_script`). Native reads only `counts` from it, to decide the tray
+  badge and whether the notch has anything to show.
 
-- New `state/glanceSession.ts`: a small boot used by auxiliary surfaces. It reads the token and host
-  URL from the init script, fetches `GET /glance` and pending requests, opens the events socket, and
-  exposes signals for activities, status items, pending requests, placed menu bar widgets, and the
-  lock/presenting/DND state. It deliberately does not load the app list UI, layout, panes or agents.
-- The existing reducers are reused, not copied: `receiveActivity`, the status reducer, `pendingRequests`
-  and `watchWidgets` are called from both the main boot and the glance session. Where they currently
-  reach into main-only state they are split so the pure part is shared.
-- Widget watches run only while the popover is visible and the session is unlocked, as
-  `TopbarWidgets.tsx` already does for the top bar. The events socket stays open while the popover
-  window exists so counts and activities are current the moment it opens.
-- Reconnect uses the same backoff as the main window. If the host is unreachable the popover falls
-  back to the native snapshot it already receives and says it is reconnecting.
+### 2. Actions come back the same way
+
+- The popover and notch send `glance.act { kind, ... }` to native, which forwards it to the main shell
+  (`glance_dispatch_script`). The main shell performs it with the functions it already has:
+  `api.decide` for a request, `routeAct` for an activity action, the existing action invoker for a
+  pinned action, and the existing open-app and open-request navigation.
+- The result goes back as a short `glance.result { id, ok, message? }` so a failed decide is shown in
+  place. Success needs no special handling: the model changes and is pushed.
+- Menu bar widgets are watched by the main shell under a new holder, `"menubar"`, only while the
+  popover is open and the session is unlocked, as `TopbarWidgets.tsx` does for the top bar. Native
+  tells the main shell when the popover opens and closes.
+- The popover and notch never call the host API. They keep the init script they have today but use
+  none of it beyond the window id, which keeps the surface that touches the shell token unchanged.
+- If the main shell has not published yet (first moments after launch), the popover shows the native
+  snapshot it already receives: state, counts, and the fixed rows.
 
 ### 3. The popover
 
@@ -193,7 +201,7 @@ Layout, top to bottom (360 wide; height fits content up to 560, then the middle 
 ### 5. The notch island (macOS)
 
 - A third auxiliary window, `island`, loaded as the shell with `?island=1`, built with the same
-  floating panel builder as the popover and the same glance session.
+  floating panel builder as the popover and fed the same glance model.
 - Geometry comes from `NSScreen`: on a screen with `safeAreaInsets.top > 0` the notch rectangle is the
   gap between `auxiliaryTopLeftArea` and `auxiliaryTopRightArea`. Compact, the panel is a black pill
   extending a little either side of the notch, showing the leading activity's icon on the left and its
@@ -216,23 +224,24 @@ Layout, top to bottom (360 wide; height fits content up to 560, then the middle 
 
 ### 6. Security and privacy
 
-- No new token kind. The popover and notch windows already receive the shell token in the top frame
-  through the init script; neither hosts app iframes, so nothing new can reach it.
-- `GET /glance` is shell-only. Activities and status items in it are the same data the shell already
-  receives as events.
-- Deciding a request from the popover records `decided_by` as the user and adds `via: "menubar"` (the
-  record already has a `via` field) so the audit trail shows where the decision was made.
-- Redaction rules are applied in the shared glance session, so both surfaces get them from one place.
+- No new token kind, no new host endpoint, and no new window that uses the shell token.
+- The glance model is redacted in the main shell before it is published, so native and the two
+  presenter windows only ever hold what may be shown.
+- `glance.act` is checked in the main shell against the current model: an action is performed only if
+  the request, activity action or pinned action it names is present and allowed in place. A stale or
+  forged message does nothing.
+- Deciding a request from the popover records `decided_by` as the user and `via: "menubar"` (the
+  record already has a `via` field), so the audit trail shows where the decision was made.
 
 ### 7. Testing
 
 - `mini-contract`: placement validation accepts `menubar`; schema test regenerated.
-- `mini-host`: glance registry (start, update, end, expiry, per-app cap, uninstall) and the endpoint's
-  auth; `island.notch` setting validation; `via` recorded on decide.
+- `mini-host`: `island.notch` setting validation and its place in the background snapshot; `via`
+  recorded on decide.
 - `mini-desktop` (`--lib`): notch geometry maths from screen rectangles as a pure function; the action
   handler's hide/keep-open decision; script escaping for any new script.
-- Shell (vitest): glance session reducers, the popover model (what shows, ordering, caps, which
-  requests may be allowed in place, redaction states), the customise model, and the island compact
+- Shell (vitest): the glance model (what shows, ordering, caps, which requests may be allowed in
+  place, each redaction state), the `glance.act` guard, the customise model, and the island compact
   and expanded selectors.
 - Manual on macOS: popover live update with the main window closed; allow and deny; an activity
   action; the notch on a notched display and on an external display; toggling the setting.
@@ -241,8 +250,8 @@ Layout, top to bottom (360 wide; height fits content up to 560, then the middle 
 
 Each piece is committed and verified on its own.
 
-1. Host glance registry and endpoint; main window adopts the snapshot.
-2. Glance session and the live popover, including in-place approvals and activities.
+1. The glance model, its relay through native in both directions, and the action guard.
+2. The live popover drawn from the model, including in-place approvals and activities.
 3. `menubar` placement in the contract, SDK, schema and docs; settings; the customise dialog; bundled
    manifests.
 4. Notch island: native geometry and window, the island page, the setting.
