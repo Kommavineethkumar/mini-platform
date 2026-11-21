@@ -265,6 +265,11 @@ fn the_preview_predicts_what_apply_does_and_every_surface_closes_on_fresh_reques
     }
     assert_eq!(v["agents"][0]["surfaces"].as_array().unwrap().len(), 2);
     assert!(v["agents"][0]["surfaces"].as_array().unwrap().iter().all(|s| s["allowed"] == false));
+    // the Agent is checked through its own work: the task assigned to it, gated as its owner
+    assert_eq!(v["agents"][0]["actsAs"], "owner");
+    assert!(v["agents"][0]["text"].as_str().unwrap().contains("acts with"));
+    let agent_tasks = v["agents"][0]["assignedTasks"].as_array().unwrap();
+    assert!(agent_tasks.iter().any(|c| c["taskId"] == fx.bot_task.as_str() && c["allowed"] == false && c["ok"] == true), "{agent_tasks:?}");
 
     // fresh requests: the project and each surface on it
     let gone = p.get(&format!("/projects/{project}"), &t.dana);

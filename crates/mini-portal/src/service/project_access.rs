@@ -536,13 +536,33 @@ fn verify(tx: &mut dyn Tx, plan: &Plan) -> MiniResult<(bool, Value)> {
             projects.push(json!({"id": o.project.id, "name": o.project.name, "surfaces": surfaces}));
         }
     }
+    // An Agent has no credential of its own: it calls the Portal with its owner's sign-in and
+    // `acting_as`, and every route it uses (the work queue, `/tasks/{id}/work`, lead subtasks)
+    // gates on the owner's permission for the task's scope. So it is checked here by running
+    // that same gate, as the owner, for each task of this project assigned to the Agent, and the
+    // result says plainly that it acts with the person's access.
     let agent_surfaces: Vec<Value> = surfaces.iter().filter(|v| SURFACES.iter().any(|s| s.agent && v["key"] == s.key)).cloned().collect();
-    let agents: Vec<Value> = plan
-        .scope
-        .agents(tx, &plan.person.id)?
-        .iter()
-        .map(|b| json!({"address": b.address, "name": b.name, "surfaces": agent_surfaces}))
-        .collect();
+    let read_tasks = SURFACES.iter().find(|s| s.key == "tasks.read").expect("tasks.read is a surface");
+    let want = opens(&plan.after, read_tasks);
+    let tasks = tx.tasks_for_project(&plan.scope.project.id)?;
+    let mut agents = Vec::new();
+    for b in plan.scope.agents(tx, &plan.person.id)? {
+        let mut checked = Vec::new();
+        for t in tasks.iter().filter(|t| t.assignee.as_ref() == Some(&b.address)) {
+            let target = Target::Project(t.project_id.clone().unwrap_or_else(|| plan.scope.project.id.clone()));
+            let got = perm::can(tx, &plan.person, Perm::ReadTasks, &target)?;
+            ok &= want == got;
+            checked.push(json!({"taskId": t.id, "expected": want, "allowed": got, "ok": want == got}));
+        }
+        agents.push(json!({
+            "address": b.address,
+            "name": b.name,
+            "actsAs": "owner",
+            "text": format!("{} acts with {}'s access, so it gains or loses exactly what they do.", b.name, plan.person.name),
+            "surfaces": agent_surfaces,
+            "assignedTasks": checked,
+        }));
+    }
     let hidden = hidden_count(&plan.others);
     Ok((ok, json!({"ok": ok, "surfaces": surfaces, "agents": agents, "otherProjects": projects, "hiddenProjectsChecked": hidden})))
 }
