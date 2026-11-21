@@ -9,6 +9,8 @@ import { LANGUAGES, RATES, readSettings } from "../core/settings";
 import { speechProviders, type ModelEntry, type SpeechProvider } from "../core/providers";
 import type { BotTarget } from "../core/handoff";
 import type { VoiceSettings } from "../core/types";
+import { createDebriefPlatform } from "../platform/debrief-host";
+import { Debrief } from "./Debrief";
 import type { Host } from "../platform/host";
 import { listInputs } from "../platform/mic";
 import type { InputDevice } from "../platform/recorder";
@@ -27,9 +29,10 @@ const shellShown = (fn: () => void) => mini.on("visibility", (v) => { if (v !== 
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 
 export function Main({ host, settings }: { host: Host; settings: { current: VoiceSettings } }) {
+  const debriefPlatform = useMemo(() => createDebriefPlatform(mini), []);
   const v = useVoice();
   const [cfg, setCfg] = useState<VoiceSettings>(settings.current);
-  const [section, setSection] = useState<"live" | "settings">("live");
+  const [section, setSection] = useState<"live" | "settings" | "debrief">("live");
   const { bots, target, setTarget } = useBots(host.platform, shellShown);
   const [agentOk, setAgentOk] = useState<boolean | null>(null);
   const [saveErr, setSaveErr] = useState<string | null>(null);
@@ -82,7 +85,13 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
 
   return (
     <div class="voice mini-root" data-state={s.face} data-section={section}>
-      {section === "live"
+      {section !== "settings" && (
+        <nav class="seg" aria-label="Voice mode">
+          <Button kind={section === "live" ? "primary" : "ghost"} aria-pressed={section === "live"} onClick={() => setSection("live")}>Talk to Mini</Button>
+          <Button kind={section === "debrief" ? "primary" : "ghost"} aria-pressed={section === "debrief"} onClick={() => setSection("debrief")}>Team debrief</Button>
+        </nav>
+      )}
+      {section === "debrief" ? <Debrief platform={debriefPlatform} /> : section === "live"
         ? <Live v={v} cfg={cfg} platform={platform} agentOk={agentOk} bots={bots} target={target} onTarget={(id) => { setTarget(id); void mini.kv.set("voice.target", id).catch(() => mini.ui.toast("Could not save the voice target.")); }} onSettings={() => setSection("settings")} />
         : <SettingsView v={v} host={host} cfg={cfg} save={save} err={saveErr} onDone={() => setSection("live")} />}
     </div>

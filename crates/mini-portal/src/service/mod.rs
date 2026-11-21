@@ -15,6 +15,7 @@ pub mod packages;
 pub mod people;
 pub mod project_management;
 pub mod projects;
+pub mod kits;
 pub mod release_decision;
 pub mod skills;
 pub mod snapshots;

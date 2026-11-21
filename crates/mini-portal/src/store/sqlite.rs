@@ -457,6 +457,13 @@ CREATE TABLE IF NOT EXISTS task_held_reports(
     // A held report waits a week at most (`tasks::work::expire_held_reports`, on the portal's 30-second sweep): its age is indexed
     // so the sweep reads only the rows it drops.
     Migration { name: "held_report_expiry", hooks: &[], sql: "CREATE INDEX IF NOT EXISTS task_held_reports_created ON task_held_reports(created_at);" },
+    Migration { name: "workspace_kits", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS kits(
+  org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, name TEXT NOT NULL, version INTEGER NOT NULL,
+  description TEXT NOT NULL, body TEXT NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
+  retracted_at INTEGER,
+  PRIMARY KEY(org_id, name, version));
+"# },
     // Release readiness decision records (Prompt 60, `crate::release_decision`). Versions and actions are append-only, and nothing
     // can be added to a frozen record: the triggers back up the service's checks.
     Migration { name: "p60_release_decision_records", hooks: &[], sql: r#"
@@ -1368,6 +1375,20 @@ fn access_review_row(r: &Row) -> rusqlite::Result<AccessReviewRow> {
 }
 fn access_review_item_row(r: &Row) -> rusqlite::Result<AccessReviewItemRow> {
     Ok(AccessReviewItemRow{review_id:r.get(0)?,user_id:r.get(1)?,role_snapshot:r.get(2)?,decision:r.get(3)?,reviewer_id:r.get(4)?,note:r.get(5)?,decided_at:r.get(6)?})
+}
+
+const KIT_COLS: &str = "org_id, name, version, description, body, created_by, created_at, retracted_at";
+fn kit_row(r: &Row) -> rusqlite::Result<KitRow> {
+    Ok(KitRow {
+        org_id: r.get(0)?,
+        name: r.get(1)?,
+        version: r.get(2)?,
+        description: r.get(3)?,
+        body: r.get(4)?,
+        created_by: r.get(5)?,
+        created_at: r.get(6)?,
+        retracted_at: r.get(7)?,
+    })
 }
 
 const SKILL_COLS: &str =
@@ -3031,6 +3052,47 @@ impl Tx for SqliteTx<'_> {
         self.release_actions_sql(record_id)
     }
 
+    fn kits_latest(&mut self, org_id: &str) -> MiniResult<Vec<KitRow>> {
+        self.many(
+            &format!(
+                "SELECT {KIT_COLS} FROM kits k WHERE org_id = ?1 AND retracted_at IS NULL \
+                 AND version = (SELECT MAX(version) FROM kits WHERE org_id = k.org_id AND name = k.name AND retracted_at IS NULL) \
+                 ORDER BY name"
+            ),
+            [org_id],
+            kit_row,
+        )
+    }
+    fn kit_versions(&mut self, org_id: &str, name: &str) -> MiniResult<Vec<KitRow>> {
+        self.many(
+            &format!("SELECT {KIT_COLS} FROM kits WHERE org_id = ?1 AND name = ?2 AND retracted_at IS NULL ORDER BY version DESC"),
+            [org_id, name],
+            kit_row,
+        )
+    }
+    fn kit_max_version(&mut self, org_id: &str, name: &str) -> MiniResult<i64> {
+        let rows = self.many("SELECT MAX(version) FROM kits WHERE org_id = ?1 AND name = ?2", [org_id, name], |r| {
+            r.get::<_, Option<i64>>(0)
+        })?;
+        Ok(rows.into_iter().flatten().next().unwrap_or(0))
+    }
+    fn insert_kit(&mut self, k: &KitRow) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO kits(org_id, name, version, description, body, created_by, created_at, retracted_at) \
+             VALUES (?1,?2,?3,?4,?5,?6,?7,NULL)",
+            params![k.org_id, k.name, k.version, k.description, k.body, k.created_by, k.created_at],
+        )?;
+        Ok(())
+    }
+    fn retract_kit(&mut self, org_id: &str, name: &str, at: i64) -> MiniResult<u64> {
+        self.exec(
+            "UPDATE kits SET retracted_at = ?3 WHERE org_id = ?1 AND name = ?2 AND retracted_at IS NULL",
+            params![org_id, name, at],
+        )
+    }
+    fn kit_names(&mut self, org_id: &str) -> MiniResult<Vec<String>> {
+        self.many("SELECT DISTINCT name FROM kits WHERE org_id = ?1 AND retracted_at IS NULL", [org_id], |r| r.get(0))
+    }
     fn skill_names(&mut self, org_id: &str) -> MiniResult<Vec<String>> {
         self.many(
             "SELECT DISTINCT name FROM skills WHERE org_id = ?1 AND retracted_at IS NULL",
