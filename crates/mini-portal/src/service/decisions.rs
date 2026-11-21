@@ -153,6 +153,11 @@ fn version_json(tx: &mut dyn Tx, user: &User, decision: &TaskRow, v: &DecisionVe
         None => Value::Null,
     };
     let today = date_after(now_ms(), 0);
+    let suggested = v.status == DecisionStatus::Suggested;
+    // Whether this reader may approve or decline it now, and whether it was written against a version since replaced
+    // (it can then only be declined). The same rules as `decide`; the server still checks on every call.
+    let may_decide = suggested && can_decide(tx, user, decision, v)?;
+    let stale = suggested && v.base_version != current;
     Ok(json!({
         "taskId": v.task_id,
         "version": v.version,
@@ -170,6 +175,8 @@ fn version_json(tx: &mut dyn Tx, user: &User, decision: &TaskRow, v: &DecisionVe
         "createdAt": v.created_at,
         "decidedBy": decided_by,
         "decidedAt": v.decided_at,
+        "canDecide": may_decide,
+        "stale": stale,
     }))
 }
 
@@ -574,8 +581,21 @@ mod tests {
             let (d, owner) = (decision.clone(), priya.id.clone());
             run(&p, move |tx| suggest(tx, &who, &d, version_in(&owner, outcome, vec![], Some(1)))).unwrap();
         }
+        // The sheet is told who may decide each suggestion, and which ones were overtaken.
+        let (r, d) = (rahul.clone(), decision.clone());
+        let as_rahul = run(&p, move |tx| view(tx, &r, &d)).unwrap();
+        assert_eq!(as_rahul["versions"][0]["canDecide"], false);
+        let (pr, d) = (priya.clone(), decision.clone());
+        let as_priya = run(&p, move |tx| view(tx, &pr, &d)).unwrap();
+        assert_eq!(as_priya["versions"][0]["canDecide"], true);
+        assert_eq!(as_priya["versions"][0]["stale"], false);
         let (pr, d) = (priya.clone(), decision.clone());
         run(&p, move |tx| decide(tx, &pr, &d, 3, true)).unwrap();
+        let (pr, d) = (priya.clone(), decision.clone());
+        let after = run(&p, move |tx| view(tx, &pr, &d)).unwrap();
+        let v2 = after["versions"].as_array().unwrap().iter().find(|v| v["version"] == 2).unwrap().clone();
+        assert_eq!(v2["stale"], true);
+        assert_eq!(after["current"]["canDecide"], false);
         let (pr, d) = (priya.clone(), decision.clone());
         assert_eq!(run(&p, move |tx| decide(tx, &pr, &d, 2, true)).unwrap_err().code, mini_contract::ErrorCode::Conflict);
         // It can still be declined, and a suggestion against a stale base is refused.
