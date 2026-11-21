@@ -407,3 +407,52 @@ fn a_project_manager_is_not_shown_sibling_projects_they_cannot_open() {
     let notices = p.ok(p.get("/me/access-notices", &t.c.rahul));
     assert!(!notices.to_string().contains("Secret plans"));
 }
+
+#[test]
+fn apply_refuses_a_change_other_than_the_one_previewed() {
+    let p = start();
+    let t = team(&p);
+    let pv = p.ok(preview(&p, &t, &t.mia, remove_project(&t.dana_id)));
+    let others = [
+        remove_project(&t.adam_id),
+        json!({"kind": "setProjectRole", "userId": t.dana_id, "role": "viewer"}),
+        json!({"kind": "removeWorkspaceMember", "userId": t.c.rahul_id}),
+    ];
+    for other in others {
+        let r = apply(&p, &t, &t.mia, other.clone(), &pv["fingerprint"]);
+        assert_eq!((r.0, r.1["error"]["detail"]["code"].as_str()), (409, Some("stale_preview")), "{other} went through on Dana's preview");
+    }
+    let listed = p.ok(p.get(&members(&t.c.w.project), &t.mia));
+    let role = |id: &str| listed["members"].as_array().unwrap().iter().find(|m| m["userId"] == id).map(|m| m["role"].clone());
+    assert_eq!((role(&t.adam_id), role(&t.dana_id)), (Some(json!("viewer")), Some(json!("member"))), "nothing changed");
+    assert_eq!(p.get(&format!("/projects/{}", t.c.w.project), &t.c.rahul).0, 200);
+    // the change that was previewed still goes through on that fingerprint
+    assert_eq!(p.ok(apply(&p, &t, &t.mia, remove_project(&t.dana_id), &pv["fingerprint"]))["verification"]["ok"], true);
+}
+
+#[test]
+fn only_state_that_decides_the_change_makes_a_preview_stale() {
+    let p = start();
+    let t = team(&p);
+    let docs = id_of(&p.ok(p.post(&format!("/workspaces/{}/projects", t.c.w.eng), &t.c.w.op, json!({"name": "Docs"}))), "project");
+    let lena_id = me_id(&p, &t.c.lena);
+    let change = remove_project(&t.dana_id);
+    let pv = p.ok(preview(&p, &t, &t.mia, change.clone()));
+    // a membership edit in a sibling project Mia cannot open says nothing about Dana's access here
+    p.ok(p.post(&members(&docs), &t.c.w.op, json!({"userId": lena_id, "role": "viewer"})));
+    assert_eq!(p.ok(preview(&p, &t, &t.mia, change.clone()))["fingerprint"], pv["fingerprint"]);
+    // Dana joining the workspace does: she would keep the project through it
+    p.ok(p.post(&format!("/workspaces/{}/members", t.c.w.eng), &t.c.w.op, json!({"userId": t.dana_id, "role": "member"})));
+    let r = apply(&p, &t, &t.mia, change.clone(), &pv["fingerprint"]);
+    assert_eq!((r.0, r.1["error"]["detail"]["code"].as_str()), (409, Some("stale_preview")));
+    assert_eq!(p.get(&format!("/projects/{}", t.c.w.project), &t.dana).0, 200);
+
+    // for a workspace removal, a new project in the workspace changes what it removes
+    let ws_change = json!({"kind": "removeWorkspaceMember", "userId": t.c.rahul_id});
+    let pv = p.ok(preview(&p, &t, &t.c.priya, ws_change.clone()));
+    p.ok(p.post(&format!("/workspaces/{}/projects", t.c.w.eng), &t.c.w.op, json!({"name": "Later"})));
+    let r = apply(&p, &t, &t.c.priya, ws_change.clone(), &pv["fingerprint"]);
+    assert_eq!((r.0, r.1["error"]["detail"]["code"].as_str()), (409, Some("stale_preview")));
+    let pv = p.ok(preview(&p, &t, &t.c.priya, ws_change.clone()));
+    assert_eq!(p.ok(apply(&p, &t, &t.c.priya, ws_change, &pv["fingerprint"]))["verification"]["ok"], true);
+}

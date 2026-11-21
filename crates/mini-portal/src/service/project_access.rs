@@ -141,23 +141,55 @@ impl Scope {
     }
 }
 
-/// A hash of every membership that decides access here: the org's members, the workspace's, and each of its projects'.
-/// Any change to them, through this flow or another, makes an earlier preview stale.
-fn fingerprint(tx: &mut dyn Tx, s: &Scope) -> MiniResult<String> {
+fn digest(mut lines: Vec<String>) -> String {
+    lines.sort();
+    hex::encode(Sha256::digest(lines.join("\n").as_bytes()))[..16].to_string()
+}
+
+fn member_rows(tx: &mut dyn Tx, tag: &str, scope: MemberScope, id: &str, only: Option<&str>) -> MiniResult<Vec<String>> {
+    Ok(tx
+        .scope_members(scope, id)?
+        .into_iter()
+        .filter(|m| only.is_none_or(|u| m.user_id == u))
+        .map(|m| format!("{tag}:{id}:{}:{}", m.user_id, m.role))
+        .collect())
+}
+
+/// A hash of who can use this project, as `GET …/access` lists it: the org's members, the workspace's and the
+/// project's. It tells a reader the list moved; it does not authorise a change (that takes a preview's fingerprint).
+fn view_fingerprint(tx: &mut dyn Tx, s: &Scope) -> MiniResult<String> {
     let mut lines: Vec<String> = tx
         .org_members(s.org_id())?
         .into_iter()
         .map(|(m, _)| format!("o:{}:{}:{}", m.user_id, m.role, m.status))
         .collect();
-    let rows = |tx: &mut dyn Tx, tag: &str, scope: MemberScope, id: &str| -> MiniResult<Vec<String>> {
-        Ok(tx.scope_members(scope, id)?.into_iter().map(|m| format!("{tag}:{id}:{}:{}", m.user_id, m.role)).collect())
-    };
-    lines.extend(rows(tx, "w", MemberScope::Workspace, &s.workspace.id)?);
-    for p in tx.projects_for_workspace(&s.workspace.id)? {
-        lines.extend(rows(tx, "p", MemberScope::Project, &p.id)?);
+    lines.extend(member_rows(tx, "w", MemberScope::Workspace, &s.workspace.id, None)?);
+    lines.extend(member_rows(tx, "p", MemberScope::Project, &s.project.id, None)?);
+    Ok(digest(lines))
+}
+
+/// A hash of one change and of the state that decides its outcome: the change itself (kind, person, role) and the
+/// project; the person's org membership; this project's members and lead; the person's workspace role; and for a
+/// workspace removal, the workspace lead and each project of the workspace with the person's role and lead there.
+/// Apply refuses a fingerprint that is not this, so it makes exactly the change that was previewed, on the state that
+/// was previewed. Edits elsewhere (another project the person is not in, another person's workspace role) leave it.
+fn change_fingerprint(tx: &mut dyn Tx, s: &Scope, change: &Change) -> MiniResult<String> {
+    let uid = change.user_id();
+    let mut lines = vec![format!("c:{}:{}", s.project.id, json!(change))];
+    if let Some(m) = tx.org_member(s.org_id(), uid)? {
+        lines.push(format!("o:{}:{}", m.role, m.status));
     }
-    lines.sort();
-    Ok(hex::encode(Sha256::digest(lines.join("\n").as_bytes()))[..16].to_string())
+    lines.extend(member_rows(tx, "p", MemberScope::Project, &s.project.id, None)?);
+    lines.push(format!("pl:{}", s.project.lead_user_id.as_deref().unwrap_or("")));
+    lines.extend(member_rows(tx, "w", MemberScope::Workspace, &s.workspace.id, Some(uid))?);
+    if matches!(change, Change::RemoveWorkspaceMember { .. }) {
+        lines.push(format!("wl:{}", s.workspace.lead_user_id.as_deref() == Some(uid)));
+        for p in tx.projects_for_workspace(&s.workspace.id)?.into_iter().filter(|p| p.id != s.project.id) {
+            lines.push(format!("s:{}:{}", p.id, p.lead_user_id.as_deref() == Some(uid)));
+            lines.extend(member_rows(tx, "sp", MemberScope::Project, &p.id, Some(uid))?);
+        }
+    }
+    Ok(digest(lines))
 }
 
 // ---------------------------------------------------------------- why someone can use it
@@ -239,7 +271,7 @@ pub fn access(tx: &mut dyn Tx, caller: &User, project_id: &str) -> MiniResult<Va
         "surfaces": surfaces_meta(),
         "people": people,
         "operatorNote": "Portal operators can open every project, as organization owners do. They are listed only when they hold a role in this organization.",
-        "fingerprint": fingerprint(tx, &s)?,
+        "fingerprint": view_fingerprint(tx, &s)?,
     }))
 }
 
@@ -450,7 +482,7 @@ fn plan(tx: &mut dyn Tx, caller: &User, project_id: &str, change: &Change) -> Mi
         Change::RemoveWorkspaceMember { .. } => Some(workspace_json(tx, &scope, &person, &others)?),
         _ => None,
     };
-    let fingerprint = fingerprint(tx, &scope)?;
+    let fingerprint = change_fingerprint(tx, &scope, change)?;
     let still = perm::allowed(&after, Perm::ViewProject);
     let preview = json!({
         "change": change,
@@ -553,7 +585,7 @@ pub fn apply(tx: &mut dyn Tx, caller: &User, project_id: &str, input: ApplyIn) -
         "lost": p["lost"], "kept": p["kept"], "gained": p["gained"], "agents": p["agents"], "workspace": p["workspace"],
         "leadsCleared": p["leadsCleared"], "verified": true,
     }))?;
-    Ok(json!({"preview": plan.preview, "verification": verification, "fingerprint": fingerprint(tx, &plan.scope)?}))
+    Ok(json!({"preview": plan.preview, "verification": verification, "fingerprint": view_fingerprint(tx, &plan.scope)?}))
 }
 
 // ---------------------------------------------------------------- the removed person's side
