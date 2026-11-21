@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from "vitest";
+import { contrastRatio } from "@mini/kit";
 import { parseAppMessage, parseGlassPanels, GLASS_FRAME_MAX } from "./bridgeMsg";
 import { GLASS_DEFAULTS, glassSupported, setGlassSupported } from "./glass";
 import {
-  buildPanels, clip, configMessage, depthOf, glassNativeEnabled, increaseContrast, isPanelId, MAX_PANELS, MAX_TINT_ALPHA, measureShell, parseCssRgb, parseGlassState,
+  buildPanels, clip, configMessage, CONTENT_TINT_ALPHA, CONTENT_TINT_CONTRAST_ALPHA, contentTint, depthOf, glassNativeEnabled, increaseContrast, isPanelId, MAX_PANELS, MAX_TINT_ALPHA, measureShell, parseCssRgb, parseGlassState,
   placeFramePanels, receiveGlassState, tintRgba, wallpaperPath, type Measured,
 } from "./glassBridge";
 
@@ -12,7 +13,7 @@ vi.mock("../api/client", async (orig) => {
   return { ...m, api: { ...m.api, saveCoreSettings: vi.fn(async () => ({})), coreSettings: vi.fn(async () => ({})) } };
 });
 
-const look = { style: "regular" as const, tint: null };
+const look = { style: "regular" as const, tint: null, content: [0, 0, 0, 0.62] as [number, number, number, number] };
 const m = (id: string, x = 0, y = 0, w = 10, h = 10, over: Partial<Measured> = {}): Measured => ({ id, rect: { x, y, w, h }, radius: 0, depth: 0, ...over });
 
 describe("glass panel reports from apps", () => {
@@ -60,17 +61,23 @@ describe("placing and building panels", () => {
     expect(out[0].group).toBe("f3.cards");
   });
   it("keeps the given order (draw order), drops what native would reject, caps the radius, depth and the count", () => {
-    const out = buildPanels([m("s.a", 0, 0, 10, 10, { depth: 2 }), m("s.b", 0, 0, 10, 10, { depth: 0 }), m("s.a"), m("bad id"), m("s.zero", 0, 0, 0, 5), m("s.far", 200_000), m("s.r", 0, 0, 20, 8, { radius: 30, style: "clear", depth: 7.6 })], { style: "regular", tint: [0, 0, 0, 0.2] });
+    const out = buildPanels([m("s.a", 0, 0, 10, 10, { depth: 2 }), m("s.b", 0, 0, 10, 10, { depth: 0 }), m("s.a"), m("bad id"), m("s.zero", 0, 0, 0, 5), m("s.far", 200_000), m("s.r", 0, 0, 20, 8, { radius: 30, style: "clear", depth: 7.6 })], { ...look, tint: [0, 0, 0, 0.2] });
     expect(out.map((p) => p.id)).toEqual(["s.a", "s.b", "s.r"]);
     expect(out[2]).toEqual({ id: "s.r", x: 0, y: 0, w: 20, h: 8, radius: 4, style: "clear", tint: [0, 0, 0, 0.2], depth: 2 });
     expect(out.map((p) => p.depth)).toEqual([2, 0, 2]);
     expect(out[0].style).toBe("regular");
     expect(buildPanels(Array.from({ length: MAX_PANELS + 5 }, (_, i) => m(`p${i}`)), look)).toHaveLength(MAX_PANELS);
   });
+  it("gives content panels the content tint and every other panel the plain one", () => {
+    const [a, b] = buildPanels([m("s.stage", 0, 0, 10, 10, { content: true }), m("s.sidebar")], { ...look, tint: [1, 1, 1, 0.2] });
+    expect(a.tint).toEqual(look.content);
+    expect(b.tint).toEqual([1, 1, 1, 0.2]);
+  });
   it("sends a valid group and drops an invalid one from its panel, keeping the panel", () => {
     const out = buildPanels([m("s.a", 0, 0, 10, 10, { group: "s.bar" }), m("s.b", 0, 0, 10, 10, { group: "s.bad group" }), m("s.c")], look);
     expect(out.map((p) => p.group)).toEqual(["s.bar", undefined, undefined]);
     expect("group" in out[1]).toBe(false);
+    expect("content" in out[0] || "content" in out[1]).toBe(false);
   });
   it("reads a depth: whole, clamped to 0..=2, default 0", () => {
     expect([undefined, "", " ", "0", "1", "2", "3", "-4", "1.6", "x"].map((v) => depthOf(v))).toEqual([0, 0, 0, 0, 1, 2, 2, 0, 2, 0]);
@@ -98,6 +105,13 @@ describe("the shell's own glass elements", () => {
     expect(out[1].id).toMatch(/^s\.g\d+$/);
     expect(measureShell(document, 1)[1].id).toBe(out[1].id); // stable across collections
   });
+  it("marks an element with data-glass-tint=\"content\" as carrying content", () => {
+    document.body.innerHTML = `<main data-glass data-glass-tint="content"></main><div data-glass data-glass-tint="other"></div>`;
+    for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-glass]"))) el.getBoundingClientRect = () => ({ left: 0, top: 0, right: 10, bottom: 10 }) as DOMRect;
+    const [a, b] = measureShell(document, 1);
+    expect(a.content).toBe(true);
+    expect("content" in b).toBe(false);
+  });
 });
 
 describe("tint, wallpaper and config", () => {
@@ -111,6 +125,42 @@ describe("tint, wallpaper and config", () => {
     expect(tintRgba("accent", 40, { ...o, accent: null })).toBeNull();
     expect(tintRgba("none", 0, { ...o, contrast: true, dark: true })).toEqual([0, 0, 0, 0.25]);
     expect(tintRgba("light", 100, { ...o, contrast: true })).toEqual([1, 1, 1, 0.6]);
+  });
+  it("tints content toward the theme: on the worst wallpaper ink keeps 4.5:1, muted ink 3:1 (4.5:1 under Increase Contrast)", () => {
+    const ink = { dark: "#f5f5f7", light: "#111216" }, muted = { dark: "#b0b0bc", light: "#545663" }; // tokens.css --ink, --muted
+    const worst = { dark: [1, 1, 1], light: [0, 0, 0] } as const; // the wallpaper that fights each theme's ink most
+    for (const dark of [true, false]) {
+      const theme = dark ? "dark" : "light";
+      for (const contrast of [false, true]) {
+        const [r, g, b, a] = contentTint(null, { contrast, dark });
+        expect(a).toBe((contrast ? CONTENT_TINT_CONTRAST_ALPHA : CONTENT_TINT_ALPHA)[theme]);
+        expect(a).toBeLessThanOrEqual(0.8); // the wallpaper still shows
+        const w = worst[theme];
+        const panel = [r * a + w[0] * (1 - a), g * a + w[1] * (1 - a), b * a + w[2] * (1 - a)] as const;
+        expect(contrastRatio(ink[theme], panel)).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(muted[theme], panel)).toBeGreaterThanOrEqual(contrast ? 4.5 : 3);
+      }
+      expect(CONTENT_TINT_CONTRAST_ALPHA[theme]).toBeGreaterThan(CONTENT_TINT_ALPHA[theme]);
+    }
+    expect(contentTint(null, { contrast: false, dark: true })).toEqual([0, 0, 0, CONTENT_TINT_ALPHA.dark]);
+    expect(contentTint(null, { contrast: false, dark: false })).toEqual([1, 1, 1, CONTENT_TINT_ALPHA.light]);
+  });
+  it("lays the person's tint over the content base: their colour shows and the panel never gets thinner", () => {
+    const o = { contrast: false, dark: true, accent: [0, 0.5, 1] as [number, number, number] };
+    // Accent at 40 % strength (alpha .2) over the dark base (.64): alpha .2 + .64 × .8 = .712, colour (accent × .2) / .712.
+    expect(contentTint(tintRgba("accent", 40, o), o)).toEqual([0, 0.14, 0.281, 0.712]);
+    for (const tint of ["dark", "light", "accent"] as const) for (const contrast of [false, true]) for (const dark of [false, true]) {
+      const base = contentTint(null, { contrast, dark });
+      const out = contentTint(tintRgba(tint, 100, { ...o, contrast, dark }), { contrast, dark });
+      expect(out[3]).toBeGreaterThanOrEqual(base[3]);
+      expect(out.every((c) => c >= 0 && c <= 1)).toBe(true);
+    }
+    // Increase Contrast thickens the content panel whatever the person's tint.
+    for (const tint of ["none", "dark", "light", "accent"] as const) for (const dark of [false, true]) {
+      const plain = contentTint(tintRgba(tint, 60, { ...o, dark }), { contrast: false, dark });
+      const strong = contentTint(tintRgba(tint, 60, { ...o, contrast: true, dark }), { contrast: true, dark });
+      expect(strong[3]).toBeGreaterThan(plain[3]);
+    }
   });
   it("parses computed colours", () => {
     expect(parseCssRgb("rgb(255, 0, 51)")).toEqual([1, 0, 0.2]);

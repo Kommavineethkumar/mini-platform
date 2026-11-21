@@ -44,6 +44,9 @@ it("marks the docked sidebar, the band's capsules and the stage as glass", () =>
   expect(glassOf(".topband .tb-right")).toEqual({ glass: "", id: "band-right" });
   expect(glassOf(".island-wrap[data-presenter=\"builtin\"]")).toEqual({ glass: "", id: "island" });
   expect(glassOf("main.main")).toEqual({ glass: "", id: "stage" });
+  // The stage holds pages and apps, so it carries the content tint (glassBridge.ts contentTint); the chrome does not.
+  expect(root.querySelector<HTMLElement>("main.main")!.dataset.glassTint).toBe("content");
+  expect(root.querySelector<HTMLElement>(".shell > .sidebar:not(.sheet)")!.dataset.glassTint).toBeUndefined();
   // The leading capsule groups the sidebar button with the title; under Classic it has no box (styles.css).
   expect(root.querySelector(".tb-lead > button.ib[aria-label$=\"sidebar\"]")).not.toBeNull();
 });

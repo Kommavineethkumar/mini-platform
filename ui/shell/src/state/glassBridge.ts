@@ -12,7 +12,8 @@
 // radius), `data-glass-depth` (drop shadow 0, 1 or 2; default 0) and `data-glass-group` (panels with the same group
 // share one native container and blend where they come close; app groups are namespaced by frame, so two apps never
 // merge). Draw order is list order: app frames' panels first, then the shell's in document order, so shell popovers
-// and menus sit above app glass.
+// and menus sit above app glass. A shell element that carries content marks `data-glass-tint="content"`: its panel
+// gets the content tint ([`contentTint`]) in place of the plain one, so text on it stays readable on any wallpaper.
 //
 // Wire format and limits: crates/mini-desktop/src/glass.rs and ipc.rs (`parse_glass`). A sync with one bad panel is
 // rejected whole there, so everything is checked here first.
@@ -34,6 +35,13 @@ export const DEFAULT_DEPTH = 0;
 const MAX_PATH = 1024;
 /** Tint alpha at full strength: past this the glass reads as a solid fill. */
 export const MAX_TINT_ALPHA = 0.5;
+/**
+ * Alpha of the content tint's theme base (black in dark theme, white in light), plain and under Increase Contrast. Over
+ * the worst wallpaper (white behind dark theme, black behind light) the kit's body ink keeps 4.5:1 and its muted ink 3:1;
+ * under Increase Contrast muted ink keeps 4.5:1 too. Weak enough that the wallpaper's colour still comes through.
+ */
+export const CONTENT_TINT_ALPHA = { dark: 0.64, light: 0.66 } as const;
+export const CONTENT_TINT_CONTRAST_ALPHA = { dark: 0.76, light: 0.8 } as const;
 
 /**
  * A panel exactly as `glass sync` sends it. `tint` is `[r, g, b, a]` in 0..=1, or null for untinted; `depth` is the drop
@@ -44,10 +52,10 @@ export type Rgba = [number, number, number, number];
 type Rgb = [number, number, number];
 
 /** One glass element, measured, before ids are namespaced and the look applied. `rect` is in window CSS pixels. */
-export interface Measured { id: string; rect: Rect; radius: number; depth: number; style?: GlassStyle; group?: string }
+export interface Measured { id: string; rect: Rect; radius: number; depth: number; style?: GlassStyle; group?: string; content?: boolean }
 
-/** The look applied to every panel that does not choose its own style. */
-export interface PanelLook { style: GlassStyle; tint: Rgba | null }
+/** The look applied to every panel that does not choose its own style; `content` tints the panels that carry content. */
+export interface PanelLook { style: GlassStyle; tint: Rgba | null; content: Rgba }
 
 // ───────────────────────────── pure parts ─────────────────────────────
 
@@ -102,7 +110,7 @@ export function buildPanels(items: readonly Measured[], look: PanelLook): GlassP
     seen.add(m.id);
     const r = Number.isFinite(m.radius) ? Math.min(Math.max(0, m.radius), w / 2, h / 2, MAX_RADIUS) : 0;
     const group = m.group !== undefined && isPanelId(m.group) ? m.group : undefined;
-    out.push({ id: m.id, x, y, w, h, radius: Math.round(r * 2) / 2, style: m.style ?? look.style, tint: look.tint, depth: depthOf(m.depth), ...(group ? { group } : {}) });
+    out.push({ id: m.id, x, y, w, h, radius: Math.round(r * 2) / 2, style: m.style ?? look.style, tint: m.content ? look.content : look.tint, depth: depthOf(m.depth), ...(group ? { group } : {}) });
   }
   return out;
 }
@@ -120,9 +128,27 @@ export function tintRgba(tint: GlassTint, strength: number, o: { contrast: boole
     alpha = Math.min(0.6, Math.max(alpha * 1.5, 0.25));
   }
   if (!rgb || alpha <= 0) return null;
-  const r3 = (n: number) => Math.round(n * 1000) / 1000;
   return [r3(rgb[0]), r3(rgb[1]), r3(rgb[2]), r3(alpha)];
 }
+
+/**
+ * The tint of a panel that carries content: the theme's base ([`CONTENT_TINT_ALPHA`], stronger under Increase Contrast)
+ * with the person's own tint (`user`, from [`tintRgba`], already stronger under Increase Contrast) laid over it as one
+ * colour is laid over another (source-over). Their tint colours the content panel as it colours every other panel; the
+ * result is never more transparent than the base.
+ */
+export function contentTint(user: Rgba | null, o: { contrast: boolean; dark: boolean }): Rgba {
+  const theme = o.dark ? "dark" : "light";
+  const a0 = (o.contrast ? CONTENT_TINT_CONTRAST_ALPHA : CONTENT_TINT_ALPHA)[theme];
+  const c0 = o.dark ? 0 : 1;
+  if (!user) return [c0, c0, c0, a0];
+  const [r, g, b, a1] = user;
+  const a = a1 + a0 * (1 - a1);
+  const mix = (c1: number) => r3((c1 * a1 + c0 * a0 * (1 - a1)) / a);
+  return [mix(r), mix(g), mix(b), r3(a)];
+}
+
+const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
 /** `rgb(…)` / `rgba(…)` from `getComputedStyle` → 0..=1 channels. */
 export function parseCssRgb(css: string): Rgb | null {
@@ -242,7 +268,8 @@ export function measureShell(doc: Document, zoom: number): Measured[] {
     const radius = Number(el.dataset.glassRadius ?? parseFloat(cs.borderTopLeftRadius));
     const style = el.dataset.glass === "clear" ? "clear" : el.dataset.glass === "regular" ? "regular" : undefined;
     const group = el.dataset.glassGroup;
-    out.push({ id: `s.${id}`, rect, radius: (Number.isFinite(radius) ? radius : 0) * zoom, depth: depthOf(el.dataset.glassDepth), ...(style ? { style } : {}), ...(group ? { group: `s.${group}` } : {}) });
+    const content = el.dataset.glassTint === "content";
+    out.push({ id: `s.${id}`, rect, radius: (Number.isFinite(radius) ? radius : 0) * zoom, depth: depthOf(el.dataset.glassDepth), ...(style ? { style } : {}), ...(group ? { group: `s.${group}` } : {}), ...(content ? { content } : {}) });
   }
   return out;
 }
@@ -269,10 +296,11 @@ function accentRgb(): Rgb | null {
 
 let darkTheme: () => boolean = () => false;
 /** The look every panel gets unless it picks its own style. Reactive: re-syncs when a setting changes. */
-const panelLook = computed<PanelLook>(() => ({
-  style: glassStyle.value,
-  tint: tintRgba(glassTint.value, glassTintStrength.value, { contrast: increaseContrast.value, dark: darkTheme(), accent: glassTint.value === "accent" ? accentRgb() : null }),
-}));
+const panelLook = computed<PanelLook>(() => {
+  const o = { contrast: increaseContrast.value, dark: darkTheme() };
+  const tint = tintRgba(glassTint.value, glassTintStrength.value, { ...o, accent: glassTint.value === "accent" ? accentRgb() : null });
+  return { style: glassStyle.value, tint, content: contentTint(tint, o) };
+});
 
 /** Glass is synced only while it is the look actually shown. */
 const active = computed(() => effectiveLook.value === "liquid");
@@ -363,7 +391,7 @@ export function installGlassBridge(opts: { dark: () => boolean }): void {
     if (!active.value) { lastSent = null; return; }
     // Read the look here too, so a settings change re-syncs.
     void panelLook.value;
-    mo?.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-glass", "data-glass-id", "data-glass-radius", "data-glass-depth", "data-glass-group", "class", "style", "hidden"] });
+    mo?.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-glass", "data-glass-id", "data-glass-radius", "data-glass-depth", "data-glass-group", "data-glass-tint", "class", "style", "hidden"] });
     w.addEventListener("resize", onScroll);
     document.addEventListener("scroll", onScroll, { capture: true, passive: true });
     for (const t of ["transitionrun", "animationstart"]) document.addEventListener(t, onAnim, true);

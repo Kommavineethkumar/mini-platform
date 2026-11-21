@@ -290,7 +290,7 @@ export function Frame() {
       {mode !== "hidden" && <Sidebar onPeekEnter={startPeek} onPeekCancel={cancelPeek} onPeekLeave={leavePeek} />}
       {mode === "hidden" && lm === "shell" && sidebarHidden.value && sidebarHoverReveal.value && <div class="sb-edge" onMouseEnter={startPeek} onMouseLeave={leavePeek} />}
       <TopBand />
-      <main id="main" class="main" data-glass="" data-glass-id="stage"><Panes /></main>
+      <main id="main" class="main" data-glass="" data-glass-id="stage" data-glass-tint="content"><Panes /></main>
       {/* Every app iframe of the window: placed over the slots above, never re-parented (frame/layer/). */}
       <FrameLayer />
       {sidebarSheet.value && (mode !== "full") && (
