@@ -1,0 +1,143 @@
+// The debrief view: Record (explicit, with a visible "Recording" banner) or paste → editable draft → exact preview → share.
+// Everything shown here lives in a DebriefSession, which holds it in memory only.
+import { useEffect, useMemo, useState } from "preact/hooks";
+import { Button, Pill, Spinner, Toggle } from "@mini/kit";
+import type { Project } from "../core/debrief";
+import { DebriefSession, type DebriefPlatform, type DebriefState } from "../session/debrief";
+
+function useSession(platform: DebriefPlatform): [DebriefSession, DebriefState] {
+  const session = useMemo(() => new DebriefSession(platform), [platform]);
+  const [state, setState] = useState<DebriefState>(session.state);
+  useEffect(() => { setState(session.state); const off = session.subscribe(() => setState(session.state)); return () => { off(); session.dispose(); }; }, [session]);
+  return [session, state];
+}
+
+function useElapsed(since: number | null): number {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (since === null) return;
+    const t = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(t);
+  }, [since]);
+  return since === null ? 0 : Math.max(0, Math.floor((now - since) / 1000));
+}
+
+const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+
+export function Debrief({ platform }: { platform: DebriefPlatform }) {
+  const [s, st] = useSession(platform);
+  const [pasted, setPasted] = useState("");
+  const [projects, setProjects] = useState<Project[] | null>(null);
+  const [rename, setRename] = useState({ from: "", to: "" });
+  const elapsed = useElapsed(st.recordingSince);
+  useEffect(() => { if (st.phase === "draft" && !projects) void s.listProjects().then(setProjects).catch(() => setProjects([])); }, [st.phase]);
+  const d = st.draft;
+
+  return (
+    <div class="debrief" data-phase={st.phase}>
+      {st.phase === "capturing" && (
+        <section class="vcard live" role="status" aria-live="polite">
+          <Pill kind="danger" dot>Recording</Pill> <span class="rec-time" aria-label="Recording time">{clock(elapsed)}</span>
+          <p class="muted">Only this view is recording, and only until you stop. Nothing is sent anywhere.</p>
+          <Button onClick={() => void s.stop()}>Stop and make a draft</Button> <Button kind="ghost" onClick={() => s.cancel()}>Cancel</Button>
+        </section>
+      )}
+
+      {st.phase === "transcribing" && <section class="vcard" role="status"><Spinner /> Working on your debrief…</section>}
+
+      {st.error && (
+        <section class="vcard err" role="alert">
+          <p>{st.error.message}</p>
+          {st.phase === "transcribe_failed" && st.canTranscribeHere && <Button onClick={() => void s.retryTranscription()}>Try again</Button>}
+          {st.phase === "publish_failed" && <Button onClick={() => void s.publish()}>Try sharing again</Button>}
+        </section>
+      )}
+
+      {["idle", "cancelled", "failed", "published", "transcribe_failed"].includes(st.phase) && (
+        <section class="vcard">
+          {st.phase === "published" && st.published && <p role="status">Shared {st.published.items} item{st.published.items === 1 ? "" : "s"} to {st.published.project}. The recording and draft are gone.</p>}
+          {st.phase === "cancelled" && <p role="status">Draft discarded. Nothing was kept or shared.</p>}
+          <Button disabled={!platform.canRecord()} onClick={() => void s.start()}>Record a debrief</Button>
+          <p class="muted">Or type or paste what you want to hand off:</p>
+          <textarea aria-label="Debrief text" rows={5} value={pasted} onInput={(e) => setPasted((e.target as HTMLTextAreaElement).value)} />
+          <Button kind="ghost" disabled={!pasted.trim()} onClick={() => { s.submitTranscript(pasted); setPasted(""); }}>Make a draft from this text</Button>
+        </section>
+      )}
+
+      {d && st.phase === "draft" && (
+        <section class="vcard" aria-label="Draft debrief">
+          <label>Title <input value={d.title} onInput={(e) => s.setTitle((e.target as HTMLInputElement).value)} /></label>
+
+          <h3>Summary</h3>
+          {d.summary.length === 0 && <p class="muted">No summary lines.</p>}
+          {d.summary.map((l) => <LineRow key={l.id} text={l.text} included={l.included} onText={(t) => s.editLine("summary", l.id, { text: t })} onInclude={(v) => s.editLine("summary", l.id, { included: v })} />)}
+
+          <h3>Open questions</h3>
+          {d.questions.length === 0 && <p class="muted">No open questions.</p>}
+          {d.questions.map((l) => <LineRow key={l.id} text={l.text} included={l.included} onText={(t) => s.editLine("questions", l.id, { text: t })} onInclude={(v) => s.editLine("questions", l.id, { included: v })} />)}
+
+          <h3>Proposed tasks</h3>
+          {d.tasks.length === 0 && <p class="muted">No tasks.</p>}
+          {d.tasks.map((t) => (
+            <div key={t.id} class="task-row">
+              <LineRow text={t.text} included={t.included} onText={(x) => s.editLine("tasks", t.id, { text: x })} onInclude={(v) => s.editLine("tasks", t.id, { included: v })} />
+              {t.assignee.heard && !t.assignee.member && <p class="muted" role="note">{t.assignee.note ?? `Heard "${t.assignee.heard}". Pick who it is, or leave it unassigned.`}</p>}
+              <select aria-label={`Assignee for ${t.text}`} value={t.assignee.member?.id ?? ""} onChange={(e) => s.setAssignee(t.id, (e.target as HTMLSelectElement).value || null)}>
+                <option value="">Unassigned</option>
+                {d.members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+              </select>
+            </div>
+          ))}
+
+          <h3>Transcript excerpts</h3>
+          <p class="muted">Remove anything you don't want to reach the project. Lines that look like secrets or contact details start removed.</p>
+          {d.excerpts.map((x) => (
+            <label key={x.id} class={`excerpt ${x.removed ? "removed" : ""}`}>
+              <input type="checkbox" checked={x.removed} onChange={(e) => s.setExcerptRemoved(x.id, (e.target as HTMLInputElement).checked)} />
+              <span> {x.flagged && <Pill kind="warn">Looks sensitive</Pill>} {x.text}</span>
+            </label>
+          ))}
+
+          <h3>Fix a name</h3>
+          <form onSubmit={(e) => { e.preventDefault(); if (rename.from.trim() && rename.to.trim()) { s.renameTerm(rename.from, rename.to); setRename({ from: "", to: "" }); } }}>
+            <input aria-label="Heard as" placeholder="Heard as" value={rename.from} onInput={(e) => setRename({ ...rename, from: (e.target as HTMLInputElement).value })} />
+            <input aria-label="Should be" placeholder="Should be" value={rename.to} onInput={(e) => setRename({ ...rename, to: (e.target as HTMLInputElement).value })} />
+            <Button type="submit" kind="ghost">Replace everywhere</Button>
+          </form>
+
+          <Toggle label="Include the transcript in what is shared" on={d.keepTranscript} onChange={(v: boolean) => s.setKeepTranscript(v)} />
+
+          <label>Share to project
+            <select aria-label="Project" value={d.project?.id ?? ""} onChange={(e) => { const p = projects?.find((x) => x.id === (e.target as HTMLSelectElement).value) ?? null; void s.chooseProject(p); }}>
+              <option value="">Choose a project…</option>
+              {(projects ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </label>
+
+          <Button disabled={!d.project} onClick={() => s.showPreview()}>Preview what will be shared</Button> <Button kind="ghost" onClick={() => s.cancel()}>Discard draft</Button>
+        </section>
+      )}
+
+      {st.preview && ["previewing", "publishing", "publish_failed"].includes(st.phase) && (
+        <section class="vcard" aria-label="Preview">
+          <h3>Exactly what {st.preview.project.name} will receive</h3>
+          <ol>{st.preview.items.map((i) => (
+            <li key={i.key}><strong>{i.kind === "handoff" ? "Handoff" : "Task"}: {i.title}</strong>{i.assignee ? ` → ${i.assignee.name}` : ""}<pre>{i.notes}</pre></li>
+          ))}</ol>
+          <p class="muted">{st.preview.transcriptIncluded ? "The transcript text is included." : "The transcript is not included."} The recording is never shared.</p>
+          <Button disabled={st.phase === "publishing"} onClick={() => void s.publish()}>{st.phase === "publishing" ? "Sharing…" : "Share"}</Button>{" "}
+          <Button kind="ghost" disabled={st.phase === "publishing"} onClick={() => s.backToDraft()}>Back to the draft</Button>
+        </section>
+      )}
+    </div>
+  );
+}
+
+function LineRow({ text, included, onText, onInclude }: { text: string; included: boolean; onText: (t: string) => void; onInclude: (v: boolean) => void }) {
+  return (
+    <div class="line-row">
+      <input type="checkbox" aria-label="Include" checked={included} onChange={(e) => onInclude((e.target as HTMLInputElement).checked)} />
+      <input aria-label="Line text" value={text} onInput={(e) => onText((e.target as HTMLInputElement).value)} />
+    </div>
+  );
+}

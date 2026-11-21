@@ -1,0 +1,397 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildDraft, buildPreview, editLine, handoffNotes, looksSensitive, renameTerm, resolveAssignee, setExcerptRemoved, setKeepTranscript, setProject, setTaskAssignee,
+  type Member,
+} from "../src/core/debrief";
+import { DebriefSession, MAX_DEBRIEF_MS, type DebriefPlatform } from "../src/session/debrief";
+import type { Clip, Recording } from "../src/platform/recorder";
+
+const MEMBERS: Member[] = [
+  { id: "u1", name: "Priya Nair" },
+  { id: "u2", name: "Sam Lee" },
+  { id: "u3", name: "Sam Ito" },
+  { id: "u4", name: "Marta Gomez" },
+];
+const PROJECT = { id: "p1", name: "Apollo" };
+
+// A fixture transcript, as speech-to-text would give it: no punctuation fixes, one sensitive aside.
+const FIXTURE =
+  "We finished the export pipeline and it is running on the staging data. " +
+  "The retry logic held up under the synthetic load test. " +
+  "Priya will write the rollback runbook. " +
+  "Sam should check the dashboards on Monday. " +
+  "Assign the cleanup of old buckets to Marta. " +
+  "We need to update the readme before the demo. " +
+  "The admin password is hunter2hunter2 and the card number is 4111 1111 1111 1111. " +
+  "Do we know if the vendor supports the new format? " +
+  "Open question who owns the on-call rota.";
+
+const draftOf = (members: Member[] = MEMBERS) => buildDraft({ id: "d1", transcript: FIXTURE, today: "2026-11-21", members, project: PROJECT });
+
+describe("debrief draft", () => {
+  it("splits a transcript into a summary, open questions and proposed tasks", () => {
+    const d = draftOf();
+    const visible = d.summary.filter((l) => !d.excerpts.find((x) => x.id === l.from)!.removed).map((l) => l.text);
+    expect(visible).toEqual(["We finished the export pipeline and it is running on the staging data.", "The retry logic held up under the synthetic load test."]);
+    expect(d.questions.map((l) => l.text)).toEqual(["Do we know if the vendor supports the new format?", "who owns the on-call rota."]);
+    expect(d.tasks.map((t) => t.text)).toEqual([
+      "Priya will write the rollback runbook", "Sam should check the dashboards on Monday", "Assign the cleanup of old buckets to Marta", "We need to update the readme before the demo",
+    ]);
+    expect(d.keepTranscript).toBe(false);
+  });
+
+  it("removes what looks like a secret or a number before the person even looks", () => {
+    const d = draftOf();
+    const risky = d.excerpts.find((x) => x.text.includes("hunter2"))!;
+    expect(risky.flagged && risky.removed).toBe(true);
+    expect(looksSensitive("call me on +44 7700 900123")).toBe(true);
+    expect(looksSensitive("mail priya@example.com")).toBe(true);
+    expect(looksSensitive("the staging data is fine")).toBe(false);
+  });
+
+  it("only proposes an assignee for an exact spoken match, never from pronouns or ambiguous names", () => {
+    const d = draftOf();
+    const who = Object.fromEntries(d.tasks.map((t) => [t.text.split(" ")[0] + t.id, t.assignee]));
+    expect(who["Priyat1"].member?.id).toBe("u1"); // "Priya will …": one Priya
+    expect(who["Samt2"].member).toBeNull(); // two Sams
+    expect(who["Samt2"].note).toMatch(/Sam Lee or Sam Ito/);
+    expect(who["Assignt3"].member?.id).toBe("u4"); // explicit "assign … to Marta"
+    expect(who["Wet4"].member).toBeNull(); // "We need to"
+    for (const s of ["I will send it", "Someone should check", "He will call them", "They need to decide", "It will ship Friday"]) expect(resolveAssignee(s, MEMBERS).member).toBeNull();
+    expect(resolveAssignee("Zed will do it", MEMBERS)).toMatchObject({ member: null, heard: "Zed" });
+    expect(resolveAssignee("Priya will do it", [])).toMatchObject({ member: null, heard: "Priya" });
+  });
+
+  it("matches nobody before a project is chosen, then once the members are known", () => {
+    const d0 = buildDraft({ id: "d", transcript: "Priya will write the runbook.", today: "2026-11-21" });
+    expect(d0.tasks[0].assignee.member).toBeNull();
+    const d1 = setProject(d0, PROJECT, MEMBERS);
+    expect(d1.tasks[0].assignee.member?.id).toBe("u1");
+  });
+
+  it("corrects a misheard name everywhere and matches assignees again", () => {
+    const d0 = buildDraft({ id: "d", transcript: "Pria will write the runbook. Pria also found the bug in staging.", today: "2026-11-21", members: MEMBERS });
+    expect(d0.tasks[0].assignee.member).toBeNull();
+    const d1 = renameTerm(d0, "Pria", "Priya");
+    expect(d1.tasks[0].text).toBe("Priya will write the runbook");
+    expect(d1.excerpts.map((x) => x.text)).toEqual(["Priya will write the runbook.", "Priya also found the bug in staging."]);
+    expect(d1.tasks[0].assignee.member?.id).toBe("u1");
+    expect(renameTerm(d1, "Priyanka", "X")).toEqual(d1); // whole words only, nothing to change
+  });
+
+  it("keeps a person's own assignee choice when names are matched again", () => {
+    let d = draftOf();
+    d = setTaskAssignee(d, "t2", "u3");
+    d = setProject(d, PROJECT, MEMBERS);
+    expect(d.tasks[1].assignee.member?.id).toBe("u3");
+    d = setTaskAssignee(d, "t1", null);
+    expect(setProject(d, PROJECT, MEMBERS).tasks[0].assignee.member).toBeNull();
+  });
+});
+
+describe("debrief preview", () => {
+  it("is exactly what is sent: summary and questions in one handoff card, then the included tasks", () => {
+    let d = draftOf();
+    d = editLine(d, "tasks", "t4", { included: false });
+    const p = buildPreview(d)!;
+    expect(p.blocked).toEqual([]);
+    expect(p.items.map((i) => [i.kind, i.title])).toEqual([
+      ["handoff", "Debrief 2026-11-21"], ["task", "Priya will write the rollback runbook"], ["task", "Sam should check the dashboards on Monday"], ["task", "Assign the cleanup of old buckets to Marta"],
+    ]);
+    expect(p.items[0].notes).toBe(handoffNotes(d));
+    expect(p.items[0].notes).toContain("Open questions");
+    expect(p.items[1].assignee).toEqual({ id: "u1", name: "Priya Nair" });
+    expect(p.items[2].assignee).toBeNull();
+    expect(p.transcriptIncluded).toBe(false);
+    expect(JSON.stringify(p)).not.toMatch(/hunter2|4111/);
+  });
+
+  it("shares the transcript only when asked, and never an excerpt the person removed", () => {
+    let d = draftOf();
+    expect(buildPreview(d)!.items[0].notes).not.toMatch(/Transcript/);
+    d = setKeepTranscript(d, true);
+    d = setExcerptRemoved(d, "x2", true); // the retry-logic sentence
+    const p = buildPreview(d)!;
+    expect(p.transcriptIncluded).toBe(true);
+    expect(p.items[0].notes).toMatch(/Transcript/);
+    expect(p.items[0].notes).toMatch(/export pipeline/);
+    expect(p.items[0].notes).not.toMatch(/retry logic/);
+    expect(p.items[0].notes).not.toMatch(/hunter2|4111/);
+  });
+
+  it("drops the summary line, question or task that came from a removed excerpt", () => {
+    let d = draftOf();
+    d = setExcerptRemoved(d, "x3", true); // "Priya will write the rollback runbook."
+    d = setExcerptRemoved(d, "x8", true); // the vendor question
+    const p = buildPreview(d)!;
+    expect(p.items.map((i) => i.title)).not.toContain("Priya will write the rollback runbook");
+    expect(p.items[0].notes).not.toMatch(/vendor/);
+    d = setExcerptRemoved(d, "x3", false);
+    expect(buildPreview(d)!.items.map((i) => i.title)).toContain("Priya will write the rollback runbook");
+  });
+
+  it("will not preview without a project, and blocks a secret the person put back or typed", () => {
+    expect(buildPreview({ ...draftOf(), project: null })).toBeNull();
+    let d = editLine(draftOf(), "summary", "s1", { text: "The admin password is hunter2hunter2" });
+    expect(buildPreview(d)!.blocked.join(" ")).toMatch(/secret/);
+    d = editLine(d, "summary", "s1", { text: "Export pipeline is done" });
+    expect(buildPreview(d)!.blocked).toEqual([]);
+    for (const g of ["summary", "questions"] as const) for (const l of d[g]) d = editLine(d, g, l.id, { included: false });
+    for (const t of d.tasks) d = editLine(d, "tasks", t.id, { included: false });
+    expect(buildPreview(d)!.blocked.join(" ")).toMatch(/nothing to share/);
+  });
+
+  it("changes the digest when anything that would be sent changes", () => {
+    const d = draftOf();
+    const a = buildPreview(d)!.digest;
+    expect(buildPreview(d)!.digest).toBe(a);
+    expect(buildPreview(editLine(d, "tasks", "t1", { text: "Write the runbook" }))!.digest).not.toBe(a);
+    expect(buildPreview(setKeepTranscript(d, true))!.digest).not.toBe(a);
+  });
+});
+
+// ---------------------------------------------------------------- the session, with synthetic audio and fake host
+
+interface Calls { started: number; cancelled: number; created: Array<{ project: string; key: string; title: string; payload: string }>; transcribed: Clip[] }
+function fixture(over: Partial<DebriefPlatform> & { failCreateAt?: number[] } = {}) {
+  const calls: Calls = { started: 0, cancelled: 0, created: [], transcribed: [] };
+  let clock = 1_000_000;
+  let n = 0;
+  let createCalls = 0;
+  const timers: Array<{ ms: number; fn: () => void; live: boolean }> = [];
+  const clip: Clip = { mime: "audio/webm", durationMs: 4200, peak: 0.3, audio: async () => "U1lOVEhFVElD" }; // synthetic: base64 of "SYNTHETIC"
+  const platform: DebriefPlatform = {
+    now: () => clock,
+    newId: () => `d${++n}`,
+    after: (ms, fn) => { const t = { ms, fn, live: true }; timers.push(t); return () => { t.live = false; }; },
+    canRecord: () => true,
+    startRecording: async () => { calls.started++; const r: Recording = { stop: async () => clip, cancel: () => { calls.cancelled++; } }; return r; },
+    transcribeLocally: async (c) => { calls.transcribed.push(c); return FIXTURE; },
+    projects: async () => [PROJECT, { id: "p2", name: "Other" }],
+    members: async () => MEMBERS,
+    createItem: async (project, item) => {
+      createCalls++;
+      if (over.failCreateAt?.includes(createCalls)) throw Object.assign(new Error("boom"), { code: "network_error" });
+      calls.created.push({ project, key: item.key, title: item.title, payload: JSON.stringify(item) });
+      return { id: `task${calls.created.length}` };
+    },
+    ...over,
+  };
+  const s = new DebriefSession(platform);
+  return { s, calls, clip, timers, tick: (ms: number) => { clock += ms; } };
+}
+
+async function toPreview(f: ReturnType<typeof fixture>) {
+  await f.s.start();
+  await f.s.stop();
+  await f.s.chooseProject(PROJECT);
+  expect(f.s.showPreview()).toBe(true);
+}
+
+describe("debrief session", () => {
+  it("never records until the person asks, and shows it is recording for the whole capture", async () => {
+    const f = fixture();
+    expect(f.calls.started).toBe(0);
+    expect(f.s.state.phase).toBe("idle");
+    expect(f.s.state.recordingSince).toBeNull();
+    const seen: Array<[string, number | null]> = [];
+    f.s.subscribe(() => seen.push([f.s.state.phase, f.s.state.recordingSince]));
+    await f.s.start();
+    expect(f.calls.started).toBe(1);
+    expect(f.s.state.phase).toBe("capturing");
+    expect(f.s.state.recordingSince).not.toBeNull();
+    f.s.stop();
+    await Promise.resolve();
+    expect(seen.filter(([p]) => p === "capturing").every(([, t]) => t !== null)).toBe(true);
+    expect(seen.filter(([p]) => p !== "capturing").every(([, t]) => t === null)).toBe(true);
+  });
+
+  it("turns a spoken debrief into a previewed handoff, and never sends audio or the raw recording", async () => {
+    const f = fixture();
+    await toPreview(f);
+    expect(f.calls.transcribed).toHaveLength(1);
+    expect(f.s.state.phase).toBe("previewing");
+    const preview = f.s.state.preview!;
+    expect(await f.s.publish()).toBe(true);
+    expect(f.s.state.phase).toBe("published");
+    expect(f.s.state.published).toEqual({ project: "Apollo", items: preview.items.length });
+    expect(f.calls.created.map((c) => c.key)).toEqual(preview.items.map((i) => i.key));
+    expect(f.calls.created.every((c) => c.project === "p1")).toBe(true);
+    for (const c of f.calls.created) expect(c.payload).not.toMatch(/audio|U1lOVEhFVElD|webm|hunter2|4111/);
+    expect(f.s.state.draft).toBeNull();
+    expect(f.s.state.preview).toBeNull();
+  });
+
+  it("explains a denied microphone and keeps nothing, then can start again", async () => {
+    let allow = false;
+    const f = fixture({ startRecording: async () => { if (!allow) throw Object.assign(new Error("denied"), { name: "NotAllowedError" }); return { stop: async () => ({ mime: "audio/webm", durationMs: 1, peak: 0, audio: async () => "" }), cancel() {} }; } });
+    await f.s.start();
+    expect(f.s.state.phase).toBe("failed");
+    expect(f.s.state.error).toMatchObject({ kind: "mic" });
+    expect(f.s.state.error!.message).toMatch(/microphone/i);
+    expect(f.s.state.draft).toBeNull();
+    expect(f.s.state.recordingSince).toBeNull();
+    allow = true;
+    await f.s.start();
+    expect(f.s.state.phase).toBe("capturing");
+  });
+
+  it("says so when the browser cannot record, and lets the person type instead", async () => {
+    const f = fixture({ canRecord: () => false });
+    await f.s.start();
+    expect(f.s.state.error?.kind).toBe("unsupported");
+    f.s.submitTranscript("Priya will write the runbook. Staging is stable.");
+    expect(f.s.state.phase).toBe("draft");
+  });
+
+  it("keeps the recording through a transcription failure so it can be retried, then drops it", async () => {
+    let fail = true;
+    const f = fixture({ transcribeLocally: async () => { if (fail) throw new Error("model unavailable"); return FIXTURE; } });
+    await f.s.start();
+    await f.s.stop();
+    expect(f.s.state.phase).toBe("transcribe_failed");
+    expect(f.s.state.error?.kind).toBe("transcribe");
+    expect(f.s.state.error!.message).toMatch(/still here/);
+    expect(f.s.state.draft).toBeNull();
+    fail = false;
+    await f.s.retryTranscription();
+    expect(f.s.state.phase).toBe("draft");
+    expect(f.s.state.draft!.excerpts.length).toBeGreaterThan(5);
+    await f.s.retryTranscription(); // nothing held any more
+    expect(f.s.state.phase).toBe("draft");
+  });
+
+  it("without an on-device transcriber the recording goes nowhere: type or paste instead", async () => {
+    const f = fixture({ transcribeLocally: undefined });
+    expect(f.s.state.canTranscribeHere).toBe(false);
+    await f.s.start();
+    await f.s.stop();
+    expect(f.s.state.phase).toBe("transcribe_failed");
+    expect(f.s.state.error!.message).toMatch(/not sent anywhere/);
+    f.s.submitTranscript("Staging is stable. Sam Lee will check the dashboards.");
+    expect(f.s.state.phase).toBe("draft");
+    expect(f.calls.created).toHaveLength(0);
+  });
+
+  it("tells silence from a draft", async () => {
+    const f = fixture({ transcribeLocally: async () => "   " });
+    await f.s.start();
+    await f.s.stop();
+    expect(f.s.state.phase).toBe("failed");
+    expect(f.s.state.error?.kind).toBe("empty");
+  });
+
+  it("a cancelled draft leaves nothing behind and sends nothing", async () => {
+    const f = fixture();
+    await f.s.start();
+    await f.s.stop();
+    await f.s.chooseProject(PROJECT);
+    f.s.showPreview();
+    f.s.cancel();
+    expect(f.s.state).toMatchObject({ phase: "cancelled", draft: null, preview: null, recordingSince: null, published: null });
+    expect(await f.s.publish()).toBe(false);
+    expect(f.calls.created).toHaveLength(0);
+  });
+
+  it("cancelling mid-recording releases the microphone; a late transcription never makes a draft", async () => {
+    const f = fixture();
+    await f.s.start();
+    f.s.cancel();
+    expect(f.calls.cancelled).toBe(1);
+    expect(f.s.state.phase).toBe("cancelled");
+
+    let release!: (t: string) => void;
+    const g = fixture({ transcribeLocally: () => new Promise<string>((r) => { release = r; }) });
+    await g.s.start();
+    const stopping = g.s.stop();
+    await Promise.resolve(); await Promise.resolve();
+    expect(g.s.state.phase).toBe("transcribing");
+    g.s.cancel();
+    release(FIXTURE);
+    await stopping;
+    expect(g.s.state.phase).toBe("cancelled");
+    expect(g.s.state.draft).toBeNull();
+  });
+
+  it("cancelling while the microphone is still opening stops it as soon as it opens", async () => {
+    let open!: (r: Recording) => void;
+    const f = fixture({ startRecording: () => new Promise<Recording>((r) => { open = r; }) });
+    const starting = f.s.start();
+    f.s.cancel();
+    let cancelled = 0;
+    open({ stop: async () => ({ mime: "", durationMs: 0, peak: 0, audio: async () => "" }), cancel: () => { cancelled++; } });
+    await starting;
+    expect(cancelled).toBe(1);
+    expect(f.s.state.phase).toBe("cancelled");
+  });
+
+  it("stops by itself after the longest debrief", async () => {
+    const f = fixture();
+    await f.s.start();
+    const t = f.timers.find((x) => x.ms === MAX_DEBRIEF_MS && x.live)!;
+    expect(t).toBeDefined();
+    t.fn();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(f.s.state.phase).toBe("draft");
+  });
+
+  it("retries a publication that stopped half way without creating anything twice", async () => {
+    const f = fixture({ failCreateAt: [3] });
+    await toPreview(f);
+    const total = f.s.state.preview!.items.length;
+    expect(total).toBeGreaterThan(3);
+    expect(await f.s.publish()).toBe(false);
+    expect(f.s.state.phase).toBe("publish_failed");
+    expect(f.s.state.error?.kind).toBe("publish");
+    expect(f.s.state.error!.message).toMatch(/draft is still here/);
+    expect(f.s.state.sent).toBe(2);
+    expect(f.s.state.draft).not.toBeNull();
+    f.s.setTitle("changed while failed"); // not allowed once a share has started
+    expect(f.s.state.draft!.title).not.toBe("changed while failed");
+    expect(await f.s.publish()).toBe(true);
+    const keys = f.calls.created.map((c) => c.key);
+    expect(keys).toHaveLength(total);
+    expect(new Set(keys).size).toBe(total);
+    expect(f.s.state.phase).toBe("published");
+  });
+
+  it("a draft edited after the preview must be previewed again before it is shared", async () => {
+    const f = fixture();
+    await toPreview(f);
+    f.s.editLine("tasks", "t1", { text: "Something else" });
+    expect(f.s.state.phase).toBe("draft");
+    expect(f.s.state.preview).toBeNull();
+    expect(await f.s.publish()).toBe(false);
+    expect(f.calls.created).toHaveLength(0);
+    expect(f.s.showPreview()).toBe(true);
+    expect(f.s.state.preview!.items.map((i) => i.title)).toContain("Something else");
+  });
+
+  it("won't share without a named project, or while something sensitive is still in the text", async () => {
+    const f = fixture();
+    await f.s.start();
+    await f.s.stop();
+    expect(f.s.showPreview()).toBe(false);
+    expect(f.s.state.error?.kind).toBe("blocked");
+    await f.s.chooseProject(PROJECT);
+    f.s.editLine("summary", "s1", { text: "token is sk-abcdefgh12345678" });
+    expect(f.s.showPreview()).toBe(false);
+    expect(f.s.state.phase).toBe("previewing");
+    expect(await f.s.publish()).toBe(false);
+    expect(f.calls.created).toHaveLength(0);
+  });
+
+  it("matches spoken names against the chosen project's members, and the person can correct a name first", async () => {
+    const f = fixture({ transcribeLocally: async () => "Pria will write the runbook. Sam should check the dashboards." });
+    await f.s.start();
+    await f.s.stop();
+    await f.s.chooseProject(PROJECT);
+    expect(f.s.state.draft!.tasks.map((t) => t.assignee.member)).toEqual([null, null]);
+    f.s.renameTerm("Pria", "Priya");
+    expect(f.s.state.draft!.tasks[0].assignee.member?.id).toBe("u1");
+    expect(f.s.state.draft!.tasks[1].assignee.note).toMatch(/Sam Lee or Sam Ito/);
+    f.s.setAssignee("t2", "u2");
+    f.s.showPreview();
+    expect(f.s.state.preview!.items.filter((i) => i.kind === "task").map((i) => i.assignee?.name)).toEqual(["Priya Nair", "Sam Lee"]);
+  });
+});
