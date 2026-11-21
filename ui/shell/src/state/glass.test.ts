@@ -52,6 +52,12 @@ describe("glass settings", () => {
     });
   });
 
+  it("reads the nested shape too, preferring the flat key", () => {
+    const p = glassFromSettings({ appearance: { look: "liquid", glass: { style: "clear", reflection: { rim: 5 } } }, "appearance.glass.style": "regular" });
+    expect([p.look, p.style, p.reflection.rim]).toEqual(["liquid", "regular", 5]);
+    expect(glassFromSettings({ appearance: "dark" })).toEqual(GLASS_DEFAULTS);
+  });
+
   it("names the preset the reflection values match", () => {
     expect(reflectionPreset(REFLECTION_PRESETS.off)).toBe("off");
     expect(reflectionPreset(REFLECTION_PRESETS.subtle)).toBe("subtle");

@@ -44,24 +44,31 @@ const REFLECTION_MAX = { rim: 100, sheen: 100, bloom: 100, angle: 360 } as const
 const oneOf = <T extends string>(v: unknown, options: readonly T[], fallback: T): T => ((options as readonly unknown[]).includes(v) ? (v as T) : fallback);
 const inRange = (v: unknown, max: number, fallback: number) => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= max ? v : fallback);
 const clamp = (v: number, max: number) => Math.max(0, Math.min(max, Math.round(v)));
+/** A dotted key, stored flat ("appearance.look") or nested ({appearance: {look}}). */
+function read(s: Record<string, unknown>, key: string): unknown {
+  if (key in s) return s[key];
+  let cur: unknown = s;
+  for (const part of key.split(".")) cur = typeof cur === "object" && cur !== null && !Array.isArray(cur) ? (cur as Record<string, unknown>)[part] : undefined;
+  return cur;
+}
 
 /** Read the look and the glass options from the core settings. Anything unknown or out of range falls back to its default. */
 export function glassFromSettings(s: Record<string, unknown>): GlassPrefs {
   const d = GLASS_DEFAULTS;
-  const wallpaper = s[KEYS.wallpaper];
-  const follow = s[reflectionKey("follow")];
+  const wallpaper = read(s, KEYS.wallpaper);
+  const follow = read(s, reflectionKey("follow"));
   return {
-    look: oneOf(s[KEYS.look], LOOKS, d.look),
+    look: oneOf(read(s, KEYS.look), LOOKS, d.look),
     wallpaper: typeof wallpaper === "string" && wallpaper.trim() ? wallpaper : null,
-    style: oneOf(s[KEYS.style], GLASS_STYLES, d.style),
-    tint: oneOf(s[KEYS.tint], GLASS_TINTS, d.tint),
-    tintStrength: inRange(s[KEYS.tintStrength], 100, d.tintStrength),
-    motion: oneOf(s[KEYS.motion], GLASS_MOTIONS, d.motion),
+    style: oneOf(read(s, KEYS.style), GLASS_STYLES, d.style),
+    tint: oneOf(read(s, KEYS.tint), GLASS_TINTS, d.tint),
+    tintStrength: inRange(read(s, KEYS.tintStrength), 100, d.tintStrength),
+    motion: oneOf(read(s, KEYS.motion), GLASS_MOTIONS, d.motion),
     reflection: {
-      rim: inRange(s[reflectionKey("rim")], REFLECTION_MAX.rim, d.reflection.rim),
-      sheen: inRange(s[reflectionKey("sheen")], REFLECTION_MAX.sheen, d.reflection.sheen),
-      bloom: inRange(s[reflectionKey("bloom")], REFLECTION_MAX.bloom, d.reflection.bloom),
-      angle: inRange(s[reflectionKey("angle")], REFLECTION_MAX.angle, d.reflection.angle),
+      rim: inRange(read(s, reflectionKey("rim")), REFLECTION_MAX.rim, d.reflection.rim),
+      sheen: inRange(read(s, reflectionKey("sheen")), REFLECTION_MAX.sheen, d.reflection.sheen),
+      bloom: inRange(read(s, reflectionKey("bloom")), REFLECTION_MAX.bloom, d.reflection.bloom),
+      angle: inRange(read(s, reflectionKey("angle")), REFLECTION_MAX.angle, d.reflection.angle),
       follow: typeof follow === "boolean" ? follow : d.reflection.follow,
     },
   };
