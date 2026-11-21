@@ -584,6 +584,7 @@ pub fn router(state: PortalState) -> Router {
         .route("/admin/stats", get(admin_stats))
         .route("/admin/health", get(admin_health))
         .route("/admin/health/policy", put(admin_health_policy))
+        .route("/admin/health/export", get(admin_health_export))
         .route(
             "/admin/packages/{id}/versions/{v}/block",
             post(admin_block_version),
@@ -2027,6 +2028,15 @@ struct HealthPolicyIn {
 
 async fn admin_health_policy(State(s): State<PortalState>, Auth(c): Auth, JsonIn(b): JsonIn<HealthPolicyIn>) -> ApiResult {
     write!(s, c, |tx, u| admin::set_backup_policy(tx, u, b.backup_max_age_hours))
+}
+
+/// A diagnostic report the operator can save and send for help. Never sent anywhere by the portal.
+async fn admin_health_export(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
+    read_backup_evidence(&s).await;
+    let board = s.health().clone();
+    let closed = s.events().is_closed();
+    let now = mini_contract::now_ms();
+    read!(s, c, |tx, u| admin::health_export(tx, u, &board, closed, now))
 }
 
 async fn admin_health(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {

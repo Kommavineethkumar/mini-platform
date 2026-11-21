@@ -664,6 +664,18 @@ pub fn set_backup_policy(tx: &mut dyn Tx, user: &User, hours: i64) -> MiniResult
     Ok(json!({"backupMaxAgeHours": hours}))
 }
 
+/// `GET /admin/health/export`: the health report as a document to save and share. It carries component state,
+/// times and next checks only; the report itself holds no transcript, secret, member or organisation data, and
+/// this wrapper adds none (portal version and the retention of the report are the only extras).
+pub fn health_export(tx: &mut dyn Tx, user: &User, board: &HealthBoard, events_closed: bool, now: i64) -> MiniResult<Value> {
+    let mut r = health_report(tx, user, board, events_closed, now)?;
+    r["kind"] = json!("portal-health-export");
+    r["redacted"] = json!(true);
+    r["portalVersion"] = json!(env!("CARGO_PKG_VERSION"));
+    r["note"] = json!("Component state and times only. Contains no transcripts, secrets, member names or organisation data.");
+    Ok(r)
+}
+
 /// `GET /admin/health`: per-component state for the portal operator. Portal-wide and metadata only: no
 /// transcript, secret, member name or any organisation's data. `now` is passed in so tests can fix the clock.
 pub fn health_report(tx: &mut dyn Tx, user: &User, board: &HealthBoard, events_closed: bool, now: i64) -> MiniResult<Value> {

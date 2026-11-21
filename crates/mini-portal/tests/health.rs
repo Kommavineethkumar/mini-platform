@@ -316,3 +316,22 @@ fn only_the_operator_sets_the_backup_policy_and_it_is_range_checked() {
     assert_eq!(p.put("/admin/health/policy", &c.w.op, json!({"backupMaxAgeHours": 999999})).0, 400);
     p.ok(p.put("/admin/health/policy", &c.w.op, json!({"backupMaxAgeHours": 6})));
 }
+
+#[test]
+fn the_diagnostic_export_is_operator_only_and_leaks_nothing() {
+    let p = start();
+    let c = crew(&p);
+    provider_and_backup_ok(&p);
+    // content that must never appear: a task title, a member's email, another org's name, a planted secret
+    p.ok(p.post(&format!("/workspaces/{}/tasks", c.w.eng), &c.rahul, json!({"title": "TOPSECRET-EXPORT-TITLE", "notes": "sk-ant-api03-EXPORT-SECRET-1"})));
+    assert_eq!(p.get("/admin/health/export", &c.rahul).0, 403);
+    assert_eq!(p.get("/admin/health/export", &c.w.op).0, 200);
+    let r = p.ok(p.get("/admin/health/export", &c.w.op));
+    assert_eq!(r["kind"], "portal-health-export");
+    assert_eq!(r["redacted"], true);
+    assert!(r["components"].as_array().unwrap().len() >= 4);
+    let text = r.to_string().to_lowercase();
+    for needle in ["topsecret", "sk-ant", "rahul@", "priya@", "acme", "password"] {
+        assert!(!text.contains(needle), "export leaked {needle}");
+    }
+}
