@@ -12,6 +12,7 @@ import {
   applyPreset, insertView, setDockSpan, swapColumns, type Preset,
   type MoveTarget, type Mode, type ShellLayout, type ViewItem,
 } from "./layout";
+import { canUndoLayout, emptyHistory, hiddenAfterRestore, popLayout, pushLayout, restoreDefaultLayout, sameLayout, type LayoutHistory } from "./layoutHistory";
 import { pageIcon, pageTitle } from "./pages";
 import { canProbeWebPop, closeThisWindow, desktopRuntimeId, desktopWindowId, discoverPopWindows, findPopInstance, forgetDesktopPop, isDesktop, isPrimary, openNativeWindow, paramsFit, parseWindowMode, popFrameId, popUrl, probeWebPop, registerWebPop, requestWindows, runtimeUrl, setWebPopRefusalHandler, shouldAnswerUi, showMainWindow, windowsMeta, windowsSupported, type WindowMode } from "./popWindows";
 import { postDesktop } from "./occlusion";
@@ -693,25 +694,54 @@ export function setMode(mode: Mode) {
   const r = lSetMode(layout.value, mode);
   commit(r.layout, r.closed);
 }
-export function moveItem(id: string, to: MoveTarget) { commit(moveView(layout.value, id, to)); }
+export function moveItem(id: string, to: MoveTarget) { recordLayout(); commit(moveView(layout.value, id, to)); }
 export function setLayout(next: ShellLayout) { commit(next); }
+
+// ---- Layout undo (state/layoutHistory.ts). Only arrangement changes record; resizes, opens and closes do not.
+export const layoutHistory = signal<LayoutHistory>(emptyHistory);
+/** Remember the arrangement on screen before an arrangement change, so `undoLayout` can return to it. */
+export function recordLayout() { layoutHistory.value = pushLayout(layoutHistory.peek(), layout.peek()); }
+export const canUndoLayoutChange = computed(() => canUndoLayout(layoutHistory.value));
+/** Put back the arrangement from before the last change. Views closed since are dropped from it. False when there is nothing to undo. */
+export function undoLayout(): boolean {
+  const r = popLayout(layoutHistory.peek());
+  if (!r) return false;
+  layoutHistory.value = r.history;
+  const prev = prune(r.layout, available);
+  const focus = findItem(prev, focusedId.peek())?.id ?? columns(prev)[0]?.id ?? null;
+  commit(prev, [], focus);
+  return true;
+}
+/**
+ * "Restore default layout": the arrangement a fresh profile gets (one pane, no dock), with every open view kept as a
+ * hidden column rather than closed (see `restoreDefaultLayout`). Undoable. Returns how many views stayed open out of sight.
+ */
+export function restoreDefaultArrangement(): { changed: boolean; kept: number } {
+  const next = restoreDefaultLayout(layout.value, focusedId.value);
+  if (sameLayout(next, layout.value)) return { changed: false, kept: hiddenAfterRestore(next) };
+  recordLayout();
+  commit(next, [], columns(next)[0]?.id);
+  return { changed: true, kept: hiddenAfterRestore(next) };
+}
 /**
  * Replace the whole arrangement in one step (a saved layout, an arrangement preset): the views it drops are closed like
  * any closed view (recents, frame keep-alive), and `focus` takes the focus.
  */
 export function replaceLayout(next: ShellLayout, closed: readonly ViewItem[] = [], focus?: string | null) {
+  recordLayout();
   if (closed.length) hooks.framesClosed([...closed]);
   commit(next, [...closed], focus);
 }
 /** A new view id for this window (a runtime window's ids name the window). */
 export function newItemId(): string { return isRuntimeWindow ? runtimeItemId() : newId(); }
 /** Reorder: put a view at column `index`, shifting the others (magnetic-layout-and-runtimes.md § 3.2). */
-export function insertItem(id: string, index: number) { commit(insertView(layout.value, id, index, maxPanes.value), [], id); }
-export function swapItems(i: number, j: number) { commit(swapColumns(layout.value, i, j)); }
+export function insertItem(id: string, index: number) { recordLayout(); commit(insertView(layout.value, id, index, maxPanes.value), [], id); }
+export function swapItems(i: number, j: number) { recordLayout(); commit(swapColumns(layout.value, i, j)); }
 /** A layout preset (§ 3.3). `focus` closes the other columns; they reach recents like any closed view. */
 export function presetLayout(p: Preset) {
   const r = applyPreset(layout.value, p, focusedId.value);
   if (r.layout === layout.value) return;
+  recordLayout();
   if (r.closed.length) hooks.framesClosed(r.closed);
   commit(r.layout, r.closed, r.id);
 }
@@ -1014,6 +1044,7 @@ export async function loadContext(onlyIfChanged = false) {
       if (first && v) l = lOpen(l, { appId: first.id, viewId: v.id, slot: v.slots.includes("pane") ? "pane" : v.default ?? "pane" }).layout;
     }
     layout.value = l;
+    layoutHistory.value = emptyHistory;
     focusedId.value = (isRuntimeWindow ? findItem(l, focusedId.peek())?.id : undefined) ?? columns(l)[0]?.id ?? null;
     recents.value = ls.get(recentsKey(), []);
   });
