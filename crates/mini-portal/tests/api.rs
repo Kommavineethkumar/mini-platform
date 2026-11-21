@@ -393,8 +393,10 @@ fn invite_preview_accept_memberships() {
     let me = p.ok(p.get("/me", &lena));
     assert_eq!(me["orgs"][0]["workspaces"].as_array().unwrap().len(), 1);
     assert_eq!(me["orgs"][0]["workspaces"][0]["role"], "member");
-    // reuse fails; preview shows accepted
-    assert_eq!(p.post("/invites/accept", &lena, json!({"token": token})).0, 400);
+    // the same person replaying their link gets the same answer (a retry after a dropped connection); anyone else is refused
+    let again = p.ok(p.post("/invites/accept", &lena, json!({"token": token})));
+    assert_eq!((&again["membership"]["role"], &again["workspaces"][0]["id"]), (&acc["membership"]["role"], &acc["workspaces"][0]["id"]));
+    assert_eq!(p.post("/invites/accept", &other, json!({"token": token})).0, 400);
     assert_eq!(p.ok(p.call("GET", &format!("/invites/{token}/preview"), None, None))["status"], "accepted");
     // register-with-invite path + revoke
     let (_, uid) = p.join(&w.op, &w.org, "sara@acme.test", "approver", &[&w.eng]);
@@ -1167,4 +1169,20 @@ fn the_first_party_namespace_is_published_by_the_operator_only() {
     let r = p.ok(p.upload(&w.op, &package_by("dev.mini.notes", "mini", "1.0.0", &[]), &org));
     assert_eq!(r["listing"]["status"], "approved", "{r}");
     assert!(p.catalog_ids(&admin, &q).contains(&"dev.mini.notes".to_string()));
+}
+
+/// A spent invite link replays only for the person who used it and only while they are still a member: a removed
+/// member cannot walk back in with an old link.
+#[test]
+fn a_removed_member_cannot_replay_their_invite() {
+    let p = start();
+    let w = world(&p);
+    let inv = p.ok(p.post(&format!("/orgs/{}/invites", w.org), &w.op, json!({"email": "ray@acme.test", "role": "member", "workspaceIds": [w.eng]})));
+    let token = inv["token"].as_str().unwrap().to_string();
+    let (ray, v) = p.register("ray@acme.test", "Ray", Some(&token));
+    let uid = v["user"]["id"].as_str().unwrap().to_string();
+    assert_eq!(p.post("/invites/accept", &ray, json!({"token": token})).0, 200, "replay while a member");
+    assert_eq!(p.call("DELETE", &format!("/orgs/{}/members/{uid}", w.org), Some(&w.op), None).0, 200);
+    let (st, v) = p.post("/invites/accept", &ray, json!({"token": token}));
+    assert!(st == 400 || st == 401, "removed member must not get back in: {st} {v}");
 }

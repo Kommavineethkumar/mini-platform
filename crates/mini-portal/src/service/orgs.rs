@@ -647,8 +647,15 @@ pub fn accept_invite(tx: &mut dyn Tx, user: &User, token: &str) -> MiniResult<Va
         .invite_by_token_hash(&hash_token(token))?
         .ok_or_else(|| MiniError::not_found("This invite link is not valid."))?;
     let now = now_ms();
+    // The same person replaying their own accepted link (a retry after a dropped connection, a second click)
+    // gets the same answer as the first time, as long as they are still a member. Anyone else, or a member
+    // who has since been removed, cannot use a spent link.
+    let replay = inv.state(now) == "accepted"
+        && inv.accepted_by.as_deref() == Some(user.id.as_str())
+        && tx.org_member(&inv.org_id, &user.id)?.is_some_and(|m| m.status == MemberStatus::Active);
     match inv.state(now) {
         "pending" => {}
+        _ if replay => {}
         s => return Err(MiniError::invalid(format!("This invite is {s}."))),
     }
     if inv.email != user.email {
@@ -693,9 +700,10 @@ pub fn accept_invite(tx: &mut dyn Tx, user: &User, token: &str) -> MiniResult<Va
         let Some(ws) = tx.workspace_by_id(w)? else {
             continue;
         };
-        if tx
-            .scope_member_role(MemberScope::Workspace, &ws.id, &user.id)?
-            .is_none()
+        if !replay
+            && tx
+                .scope_member_role(MemberScope::Workspace, &ws.id, &user.id)?
+                .is_none()
         {
             tx.set_scope_member(
                 MemberScope::Workspace,
@@ -711,7 +719,7 @@ pub fn accept_invite(tx: &mut dyn Tx, user: &User, token: &str) -> MiniResult<Va
         let Some(p) = tx.project_by_id(p)?.filter(|p| p.org_id == org.id) else {
             continue;
         };
-        if tx.scope_member_role(MemberScope::Project, &p.id, &user.id)?.is_none() {
+        if !replay && tx.scope_member_role(MemberScope::Project, &p.id, &user.id)?.is_none() {
             tx.set_scope_member(MemberScope::Project, &p.id, &user.id, ProjectRole::Member.as_str())?;
         }
         projects.push(json!({"id": p.id, "name": p.name, "workspaceId": p.workspace_id}));
@@ -722,18 +730,20 @@ pub fn accept_invite(tx: &mut dyn Tx, user: &User, token: &str) -> MiniResult<Va
             super::people::drop_stale_leads(tx, Some(user), &w.id, None)?;
         }
     }
-    inv.accepted_at = Some(now);
-    inv.accepted_by = Some(user.id.clone());
-    tx.update_invite(&inv)?;
-    audit(
-        tx,
-        Some(&org.id),
-        Some(user),
-        "invite.accept",
-        "invite",
-        &inv.id,
-        json!({"role": member.role}),
-    )?;
+    if !replay {
+        inv.accepted_at = Some(now);
+        inv.accepted_by = Some(user.id.clone());
+        tx.update_invite(&inv)?;
+        audit(
+            tx,
+            Some(&org.id),
+            Some(user),
+            "invite.accept",
+            "invite",
+            &inv.id,
+            json!({"role": member.role}),
+        )?;
+    }
     let first_ws = inv.workspace_ids.first().cloned();
     let installs = admin::effective_template(tx, user, &org.id, first_ws.as_deref())?;
     Ok(json!({
