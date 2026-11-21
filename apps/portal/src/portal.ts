@@ -3,6 +3,7 @@
 import { parseAddress, type OrgNotification } from "@mini/types";
 import { mini, toPortalError, type PortalError } from "./host";
 import type { AccessReview, AccessReviewItem, AgentRequest, AppConfig, BotInput, EffectivePolicy, GatewayView, Milestone, OrgAccess, OrgTask, Person, ProjectPatch, ProjectSummary, ProjectUpdate, ReviewDecision, Skill, SkillScope, SkillVersion, Snapshot, SnapshotMeta, SsoConfig, TeamBot, AppWithSettings, AuditRow, BoardTemplate, ConfigLevel, CatalogItem, Device, EffectiveItem, Invite, InviteCreated, Listing, Me, Member, Org, Overview, PackageInfo, PackageVersion, PolicyRowDto, Project, ScopeMember, Template, TemplateItem, Webhook, WebhookCreated, Workspace } from "./types";
+import { normRun, type JointRun } from "./jointRun";
 import { reviewsByEntry, snapshotMetaOf, type ReviewView } from "./collab";
 import { normMyFederation, normOrgFederation } from "./federation";
 import { activityDays, bare } from "./util";
@@ -518,3 +519,10 @@ export const putMyFederation = async (receiveOrg: string | null) => normMyFedera
 /** Mentions and assignments (docs/PORTAL_API.md § Team board). */
 export const notifications = (org:string) => req<{notifications:OrgNotification[]}>("GET",`/orgs/${enc(org)}/notifications`).then(r=>r.notifications);
 export const readNotification = (org:string,id:string) => req("POST",`/orgs/${enc(org)}/notifications/${enc(id)}/read`,{});
+
+// ---------------------------------------------------------------- joint runs (Prompt 58)
+const jr = (o: string, rest = "") => `/orgs/${enc(o)}/joint-runs${rest}`;
+export const jointRuns = async (o: string): Promise<JointRun[]> => asList<JointRun>(await req("GET", jr(o)), "jointRuns").map(normRun);
+export const proposeJointRun = async (o: string, body: Record<string, unknown>) => normRun((await req("POST", jr(o), body)).jointRun);
+export const decideJointRun = async (o: string, id: string, action: "approve" | "cancel" | "reconcile") => normRun((await req("POST", jr(o, `/${enc(id)}/${action}`), {})).jointRun);
+export const declineJointRun = async (o: string, id: string, note: string) => normRun((await req("POST", jr(o, `/${enc(id)}/decline`), { decision: "decline", note: note.trim() || undefined })).jointRun);
