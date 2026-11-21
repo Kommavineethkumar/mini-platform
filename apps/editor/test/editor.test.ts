@@ -115,3 +115,47 @@ describe("editor worker", () => {
     await expect(worker["editor.write.v1"]({ path: "a", content: 5 as any }, ctx)).rejects.toThrow(/content/);
   });
 });
+
+describe("editor.files.recent.v1 (workspace search)", () => {
+  /** Each workspace has its own kv, scoped by the calling workspace the way the host scopes storage.kv. */
+  function recentCtx(workspace: string, kv: Record<string, Record<string, unknown>>, files: Record<string, string> = {}, fsErr?: string) {
+    const keys: string[] = [];
+    const ctx = {
+      context: { workspace },
+      log: () => {},
+      cap: async (cap: string, op: string, args: any) => {
+        if (cap === "storage.kv" && op === "get") { keys.push(args.key); return { value: kv[workspace]?.[args.key] ?? null }; }
+        if (cap === "host.fs" && op === "stat") {
+          if (fsErr) throw Object.assign(new Error("denied"), { code: fsErr });
+          const rel = String(args.path).replace("${workspace}/", "");
+          if (rel in files) return { kind: "file", size: 1 };
+          throw Object.assign(new Error("not found"), { code: "not_found" });
+        }
+        throw new Error(`unexpected ${cap}.${op}`);
+      },
+    } as unknown as WorkerCtx;
+    return { ctx, keys };
+  }
+  const kv = {
+    "ws-a": { "mini.editor.open.v1:ws-a": { paths: ["src/a.ts", "README.md", "draft:1"], active: "README.md", line: 7, column: 2 } },
+    "ws-b": { "mini.editor.open.v1:ws-b": { paths: ["README.md"], active: null } },
+  };
+
+  it("is a read-only worker action", () => {
+    expect(manifest.actions.find((a) => a.id === "editor.files.recent.v1")).toMatchObject({ sideEffect: "none", handler: "worker" });
+  });
+  it("lists only the calling workspace's remembered files, the one in front first, never drafts", async () => {
+    const a = recentCtx("ws-a", kv);
+    expect(await worker["editor.files.recent.v1"](undefined, a.ctx)).toEqual({ workspace: "ws-a", files: [{ path: "README.md", active: true, line: 7 }, { path: "src/a.ts" }] });
+    expect(a.keys).toEqual(["mini.editor.open.v1:ws-a"]);
+    expect(await worker["editor.files.recent.v1"]({}, recentCtx("ws-b", kv).ctx)).toEqual({ workspace: "ws-b", files: [{ path: "README.md" }] });
+    expect(await worker["editor.files.recent.v1"]({}, recentCtx("ws-c", kv).ctx)).toEqual({ workspace: "ws-c", files: [] });
+  });
+  it("with a path, says whether that file still exists (a moved file is false; other errors are not an answer)", async () => {
+    const { ctx } = recentCtx("ws-a", kv, { "src/a.ts": "x" });
+    expect(await worker["editor.files.recent.v1"]({ path: "src/a.ts" }, ctx)).toEqual({ workspace: "ws-a", files: [{ path: "src/a.ts", exists: true }] });
+    expect(await worker["editor.files.recent.v1"]({ path: "src/moved.ts" }, ctx)).toEqual({ workspace: "ws-a", files: [{ path: "src/moved.ts", exists: false }] });
+    await expect(worker["editor.files.recent.v1"]({ path: "../x" }, ctx)).rejects.toThrow(/inside the workspace/);
+    await expect(worker["editor.files.recent.v1"]({ path: "a" }, recentCtx("ws-a", kv, {}, "forbidden").ctx)).rejects.toThrow(/denied/);
+  });
+});

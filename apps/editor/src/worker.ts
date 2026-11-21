@@ -2,10 +2,14 @@
 import { defineWorker } from "@mini/sdk/worker";
 import { relPath, toHostPath } from "./paths";
 import { isNoWorkspaceError, projectWidget, scanChanged, type FsListEntry } from "./widgets";
+import { readSession, sessionKey } from "./session";
+
+export interface RecentFile { path: string; active?: boolean; line?: number; exists?: boolean }
 
 export type EditorActions = {
   "editor.read.v1": { input: { path: string; maxBytes?: number }; output: { path: string; content: string; size: number } };
   "editor.write.v1": { input: { path: string; content: string; createDirs?: boolean }; output: { path: string; bytes: number } };
+  "editor.files.recent.v1": { input: { path?: string } | undefined; output: { workspace: string; files: RecentFile[] } };
   "editor.widget.project.v1": { input: Record<string, never>; output: ReturnType<typeof projectWidget> };
 };
 
@@ -32,6 +36,27 @@ export default defineWorker<EditorActions>({
     await ctx.cap("host.fs", "write", { path: toHostPath(rel), content: input.content, ...(input.createDirs ? { createDirs: true } : {}) });
     ctx.log("wrote", rel);
     return { path: rel, bytes: new TextEncoder().encode(input.content).length };
+  },
+
+  /**
+   * The files the Editor has open in this workspace, read from the same per-workspace session the UI keeps (session.ts) in
+   * storage.kv, which the host scopes to the calling workspace. Only file paths: draft tabs and their text are never kept
+   * there. With `path` it answers only whether that file still exists, so a search result can be checked before it opens.
+   */
+  async "editor.files.recent.v1"(input, ctx) {
+    const workspace = ctx.context?.workspace ?? "";
+    if (typeof input?.path === "string") {
+      const rel = relPath(input.path);
+      if (!rel) throw new Error('"path" must name a file, not the workspace root');
+      let exists = false;
+      try { exists = (await ctx.cap<{ kind?: string }>("host.fs", "stat", { path: toHostPath(rel) }))?.kind !== "dir"; } catch (e) { if ((e as { code?: unknown })?.code !== "not_found") throw e; } // gone; anything else is not an answer
+      return { workspace, files: [{ path: rel, exists }] };
+    }
+    const stored = await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: sessionKey(workspace) });
+    const s = readSession(stored?.value);
+    if (!s) return { workspace, files: [] };
+    const order = s.active ? [s.active, ...s.paths.filter((p) => p !== s.active)] : s.paths;
+    return { workspace, files: order.map((p) => (p === s.active ? { path: p, active: true, ...(s.line ? { line: s.line } : {}) } : { path: p })) };
   },
 
   /** The "Project" widget: the workspace folder and the files changed in it lately, from a bounded walk through host.fs. */
