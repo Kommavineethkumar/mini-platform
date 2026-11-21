@@ -7,6 +7,7 @@ import { can, mayTry } from "../perms";
 import { useSession } from "../session";
 import { bare, fmtDate, plural } from "../util";
 import { scopeLabel, usePackageNames } from "./common";
+import { importSummary, originLine, type BundleStatus } from "../catalogbundle";
 import type { Listing, ScanFinding, Template, TemplateItem } from "../types";
 
 type Tab = "listings" | "review" | "templates";
@@ -44,13 +45,14 @@ export function Catalog() {
   );
 }
 
-function ListingTable({ rows, onOpen }: { rows: Listing[]; onOpen: (l: Listing) => void }) {
+function ListingTable({ rows, onOpen, bundle }: { rows: Listing[]; onOpen: (l: Listing) => void; bundle?: BundleStatus }) {
   const s = useSession();
   const nameOf = usePackageNames(rows.filter((r) => !r.name).map((r) => r.packageId));
   return (
     <Table rows={rows} onRowClick={onOpen} columns={[
       { key: "app", title: "Package", render: (l) => <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><Tile icon="box" size={26} /><b style={{ fontWeight: 600 }}>{l.name ?? nameOf(l.packageId)}</b></span> },
       { key: "v", title: "Version", width: 90, render: (l) => <span class="mono">{l.version}</span> },
+      ...(bundle && Object.keys(bundle.origins).length > 0 ? [{ key: "origin", title: "Origin", render: (l: Listing) => <span class="muted">{originLine(bundle, l.packageId, l.version) ?? "Published here"}</span> }] : []),
       { key: "scope", title: "For", render: (l) => scopeLabel(s, l.scopeKind, l.scopeId) },
       { key: "status", title: "Status", width: 120, render: (l) => <StatusPill status={l.status} /> },
       { key: "av", title: "Members", width: 110, render: (l) => <StatusPill status={l.availability} /> },
@@ -65,11 +67,16 @@ function Listings({ onOpen }: { onOpen: (l: Listing) => void }) {
   const org = bare(s.org.id);
   const [status, setStatus] = useState<(typeof STATUSES)[number]>("");
   const res = useResource(() => api.orgListings(org, status), [org, status]);
+  const bundle = useResource(() => api.catalogBundle(), [org]);
+  const last = s.isOperator ? importSummary(bundle.data?.lastImport ?? null) : null;
+  const imported = Object.keys(bundle.data?.origins ?? {}).length;
   return (
     <>
+      {last && <Note icon={last.ok ? "check" : "warn"}>Private catalog bundle: {last.text}</Note>}
+      {!last && imported > 0 && <Note>{plural(imported, "app version")} in this catalog came from a signed bundle.</Note>}
       <Segmented label="Status" value={status} onChange={setStatus} items={STATUSES.map((v) => ({ value: v, label: v ? v.charAt(0).toUpperCase() + v.slice(1) : "All" }))} />
       <Async res={res} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="box" title={status ? `No ${status} listings` : "No listings yet"} sub="Publish an app, or approve what members request, and it shows up here." />}>
-        {(rows) => <ListingTable rows={rows} onOpen={onOpen} />}
+        {(rows) => <ListingTable rows={rows} onOpen={onOpen} bundle={bundle.data} />}
       </Async>
     </>
   );
