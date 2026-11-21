@@ -257,6 +257,26 @@ async fn changed_portal_epoch_refreshes_the_me_tree_and_invalidates_every_scope(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_restored_portal_already_past_our_cursor_is_still_a_restore() {
+    // A restored portal keeps writing; once its head passes our old cursor it answers an ordinary page, no `resync`.
+    let mut rig = Rig::start(false, false, false).await;
+    rig.wait_call("json:since=0").await;
+    rig.mutate().await;
+    rig.wait_for(|e| e["type"] == "portal.event" && e["seq"] == 1, Duration::from_secs(3)).await;
+    {
+        let mut m = rig.mock.lock().unwrap();
+        m.epoch += 1;
+        m.push("task.create");
+        m.push("task.create");
+    }
+    rig.mutate().await;
+    let resync = rig.wait_for(|e| e["type"] == "portal.resync", Duration::from_secs(5)).await;
+    assert_eq!(resync["restored"], true);
+    assert_eq!(resync["seq"], 4, "jumps to the restored portal's head, not through events of the old feed");
+    rig.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn explicit_resync_frame_refreshes_even_when_head_matches_cursor() {
     let mut rig = Rig::start(true, true, false).await;
     rig.wait_call("sse:since=0").await;

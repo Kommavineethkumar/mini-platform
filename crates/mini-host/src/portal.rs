@@ -1494,17 +1494,19 @@ pub async fn poll_org_events(state: &S, acct: &AccountRow, org_id: &str) -> Mini
         };
         let page = parse_page(&body, out.cursor);
         let epoch = body["epoch"].as_i64();
+        // A new epoch means our cursor counts a feed this portal no longer has. A restored portal that has since
+        // written past that cursor answers an ordinary page, so the epoch, not `resync`, is what tells us.
+        let restored = epoch_changed(state, &acct.id, org_id, epoch);
 
-        if page.resync {
+        if page.resync || restored {
             // The portal cannot give the events between our cursor and its head: re-read everything, then jump to its head.
             if let Err(e) = refresh_me(state, &acct.id).await {
                 note_failure(&key);
                 return Err(e);
             }
-            out.cursor = page.next_seq;
+            out.cursor = if page.resync { page.next_seq } else { body["head"].as_u64().unwrap_or(page.next_seq) };
             out.since = Some(out.cursor);
             out.resynced = true;
-            let restored = epoch_changed(state, &acct.id, org_id, epoch);
             if let Some(epoch) = epoch { set_event_epoch(state, &acct.id, org_id, epoch, out.cursor); } else { set_event_cursor(state, &acct.id, org_id, out.cursor); }
             emit_resync(state, resync_payload(&acct.id, org_id, out.cursor, restored));
             emit_invalidate(state, &live, &acct.id, org_id, &Effects::all(), out.cursor);

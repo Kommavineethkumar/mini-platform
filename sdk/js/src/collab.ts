@@ -535,7 +535,11 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       } catch (e) {
         if (!isOffline(e)) console.error("[mini] collab sync failed", e);
         goOffline();
-      } finally { syncing = null; }
+      } finally {
+        syncing = null;
+        // A restore signalled while this run was past its own `resynced()` (or waiting on a flush timer) is not lost.
+        if (restorePending && online && !closed) void resynced();
+      }
     })());
   }
 
