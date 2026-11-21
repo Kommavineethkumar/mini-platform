@@ -1,0 +1,608 @@
+//! Moving one project between two disposable Portals (Prompt 37): preview with exclusions, export bundle, explicit
+//! identity mapping, no carried grants, links among imported artifacts, an interrupted and a retried import, manifest
+//! checks and refused readers on both sides.
+
+mod common;
+use common::*;
+use mini_portal::service::project_transfer::{payload_sha256, Payload, LEAD_RULE, UNAVAILABLE};
+use serde_json::{json, Value};
+
+/// Markers seeded into everything the default exclusion list keeps on the source Portal.
+const NEVER_IN_BUNDLE: &[&str] = &[
+    "COMMENT-MARKER",
+    "TRANSCRIPT-MARKER",
+    "UNSELECTED-MARKER",
+    "REVOKED-MARKER",
+    "SCOUT-BOT-MARKER",
+    "FIELD-MARKER",
+    "APPROVAL-MARKER",
+    "OTHER-PROJECT-MARKER",
+    "OTHER-TASK-MARKER",
+    "@acme.test",
+    "correct horse",
+];
+
+struct Snap {
+    id: String,
+    token: String,
+    path: String,
+}
+
+fn snap(p: &TestPortal, c: &Crew, kind: &str, title: &str, content: &str) -> Snap {
+    let v = p.ok(p.post(
+        &format!("/orgs/{}/snapshots", c.w.org),
+        &c.w.op,
+        json!({"title": title, "kind": kind, "content": content, "visibility": "org", "projectId": c.w.project}),
+    ));
+    Snap {
+        id: v["snapshot"]["id"].as_str().unwrap().to_owned(),
+        token: v["token"].as_str().unwrap().to_owned(),
+        path: v["path"].as_str().unwrap().to_owned(),
+    }
+}
+
+fn task(p: &TestPortal, c: &Crew, body: Value) -> String {
+    let v = p.ok(p.post(&format!("/projects/{}/tasks", c.w.project), &c.w.op, body));
+    v["task"]["id"].as_str().unwrap().to_owned()
+}
+
+fn detail_code(r: &Resp) -> String {
+    r.1["error"]["detail"]["code"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned()
+}
+
+fn denied(status: u16) -> bool {
+    status == 403 || status == 404
+}
+
+/// A source project with every kind of record: carried ones and excluded ones.
+struct Source {
+    c: Crew,
+    lena_id: String,
+    priya_id: String,
+    a: Snap,
+    b: Snap,
+    c_unselected: Snap,
+    d_revoked: Snap,
+    e_transcript: Snap,
+}
+
+fn source(p: &TestPortal) -> Source {
+    let c = crew(p);
+    let lena_id = p.ok(p.get("/me", &c.lena))["user"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let priya_id = p.ok(p.get("/me", &c.priya))["user"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let proj = c.w.project.clone();
+    p.ok(p.patch(
+        &format!("/projects/{proj}"),
+        &c.w.op,
+        json!({"leadUserId": c.rahul_id, "description": "Ship 1.4"}),
+    ));
+    p.ok(p.post(
+        &format!("/projects/{proj}/members"),
+        &c.w.op,
+        json!({"userId": lena_id, "role": "viewer"}),
+    ));
+    let ms = p.ok(p.post(
+        &format!("/projects/{proj}/milestones"),
+        &c.w.op,
+        json!({"title": "Beta"}),
+    ));
+    let ms_id = ms["milestone"]["id"].as_str().unwrap().to_owned();
+
+    let b = snap(p, &c, "note", "Spec", "The spec body.");
+    let c_unselected = snap(p, &c, "note", "Scratch", "UNSELECTED-MARKER notes");
+    let a = snap(
+        p,
+        &c,
+        "report",
+        "Weekly report",
+        &format!(
+            "See the spec at {} and the scratch at {}.",
+            b.path, c_unselected.path
+        ),
+    );
+    let d_revoked = snap(p, &c, "note", "Old plan", "REVOKED-MARKER plan");
+    p.ok(p.delete(
+        &format!("/orgs/{}/snapshots/{}", c.w.org, d_revoked.id),
+        &c.w.op,
+    ));
+    let e_transcript = snap(
+        p,
+        &c,
+        "conversation",
+        "Agent chat",
+        "User: hi\nAssistant: TRANSCRIPT-MARKER",
+    );
+
+    let t1 = task(
+        p,
+        &c,
+        json!({"title": "Draft spec", "notes": format!("Spec: {} Report: {}", b.path, a.path),
+               "assignee": {"kind": "user", "id": c.rahul_id}, "milestoneId": ms_id}),
+    );
+    let t2 = task(
+        p,
+        &c,
+        json!({"title": "Scout review", "assignee": {"kind": "agent", "name": "SCOUT-BOT-MARKER"},
+               "fields": {"Priority": "High"}, "labels": ["review"], "risk": "high"}),
+    );
+    let t3 = task(
+        p,
+        &c,
+        json!({"title": "Ship", "assignee": {"kind": "user", "id": priya_id}, "parentId": t1}),
+    );
+    p.ok(p.post(
+        &format!("/tasks/{t3}/dependencies"),
+        &c.w.op,
+        json!({"dependsOnTaskId": t2}),
+    ));
+    p.ok(p.post(
+        &format!("/tasks/{t1}/comments"),
+        &c.rahul,
+        json!({"body": "COMMENT-MARKER looks right"}),
+    ));
+    p.ok(p.post(
+        &format!("/tasks/{t2}/request-approval"),
+        &c.w.op,
+        json!({"note": "APPROVAL-MARKER please"}),
+    ));
+    let up = p.post(
+        &format!("/projects/{proj}/updates"),
+        &c.w.op,
+        json!({"health": "on_track", "title": "Week 1", "body": format!("Spec ready: {}", b.path)}),
+    );
+    assert_eq!(up.0, 201, "{}", up.1);
+
+    let other = p.ok(p.post(
+        &format!("/workspaces/{}/projects", c.w.eng),
+        &c.w.op,
+        json!({"name": "OTHER-PROJECT-MARKER"}),
+    ));
+    let other_id = other["project"]["id"].as_str().unwrap();
+    p.ok(p.post(
+        &format!("/projects/{other_id}/tasks"),
+        &c.w.op,
+        json!({"title": "OTHER-TASK-MARKER"}),
+    ));
+
+    Source {
+        c,
+        lena_id,
+        priya_id,
+        a,
+        b,
+        c_unselected,
+        d_revoked,
+        e_transcript,
+    }
+}
+
+/// The destination Portal: its own owner and people; none of them exist on the source.
+struct Dest {
+    owner: String,
+    owner_id: String,
+    org: String,
+    ws: String,
+    ws2: String,
+    dee: String,
+    dee_id: String,
+    vic: String,
+    vic_id: String,
+    gus: String,
+}
+
+fn dest(p: &TestPortal) -> Dest {
+    let (owner, me) = p.register("owner@beta.test", "Bea", None);
+    let owner_id = me["user"]["id"].as_str().unwrap().to_owned();
+    let org = p.ok(p.post("/orgs", &owner, json!({"name": "Beta", "slug": "beta"})))["org"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mk = |name: &str| {
+        p.ok(p.post(
+            &format!("/orgs/{org}/workspaces"),
+            &owner,
+            json!({"name": name}),
+        ))["workspace"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let (ws, ws2) = (mk("Imports"), mk("Archive"));
+    let (dee, dee_id) = p.join(&owner, &org, "dee@beta.test", "member", &[&ws]);
+    let (vic, vic_id) = p.join(&owner, &org, "vic@beta.test", "member", &[]);
+    let (gus, _) = p.join(&owner, &org, "gus@beta.test", "guest", &[&ws]);
+    Dest {
+        owner,
+        owner_id,
+        org,
+        ws,
+        ws2,
+        dee,
+        dee_id,
+        vic,
+        vic_id,
+        gus,
+    }
+}
+
+fn tokens_in(text: &str) -> Vec<String> {
+    text.match_indices("/snapshots/")
+        .map(|(i, m)| {
+            text[i + m.len()..]
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+                .collect::<String>()
+        })
+        .filter(|t| t.len() >= 20)
+        .collect()
+}
+
+fn board_tasks(p: &TestPortal, who: &str, project: &str) -> Vec<Value> {
+    let board = p.ok(p.get(&format!("/projects/{project}/board"), who));
+    board["tasks"].as_array().unwrap().clone()
+}
+
+fn projects_in(p: &TestPortal, who: &str, ws: &str) -> usize {
+    p.ok(p.get(&format!("/workspaces/{ws}/projects"), who))["projects"]
+        .as_array()
+        .unwrap()
+        .len()
+}
+
+fn snapshot_count(p: &TestPortal, who: &str, org: &str) -> usize {
+    p.ok(p.get(&format!("/orgs/{org}/snapshots"), who))["snapshots"]
+        .as_array()
+        .unwrap()
+        .len()
+}
+
+#[test]
+fn a_project_moves_to_another_portal_with_exclusions_mapping_links_and_retries() {
+    let src = start();
+    let s = source(&src);
+    let c = &s.c;
+    let export = format!("/projects/{}/export", c.w.project);
+
+    // ---- refused readers on the source: guest viewer, member outside the workspace, stranger, anonymous
+    for who in [&c.lena, &c.outsider] {
+        assert!(denied(src.get(&export, who).0), "preview refused");
+        assert!(
+            denied(src.post(&export, who, json!({"artifactIds": [s.a.id]})).0),
+            "export refused"
+        );
+    }
+    let (stranger, _) = src.register("stranger@else.test", "Stranger", None);
+    assert!(denied(src.get(&export, &stranger).0));
+    assert_eq!(src.call("GET", &export, None, None).0, 401);
+
+    // ---- preview: what would travel and what stays, before anything is created
+    let preview = src.ok(src.get(&export, &c.w.op));
+    assert_eq!(preview["format"], "mini.project-export");
+    assert_eq!(preview["version"], 1);
+    let excluded: Vec<&str> = preview["excluded"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["what"].as_str().unwrap())
+        .collect();
+    for what in [
+        "Project members and their roles",
+        "Task comments",
+        "Conversation snapshots (agent and chat transcripts)",
+        "Credentials, tokens, keys, gateway and webhook settings",
+        "Email addresses",
+        "Decision records",
+    ] {
+        assert!(
+            excluded.contains(&what),
+            "preview lists '{what}' as excluded: {excluded:?}"
+        );
+    }
+    let artifact = |id: &str| {
+        preview["artifacts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["id"] == id)
+            .cloned()
+            .unwrap_or(Value::Null)
+    };
+    assert_eq!(artifact(&s.a.id)["eligible"], true);
+    assert_eq!(
+        artifact(&s.e_transcript.id)["eligible"],
+        false,
+        "transcripts are never exportable"
+    );
+    assert_eq!(
+        artifact(&s.d_revoked.id)["eligible"],
+        false,
+        "revoked artifacts are not exportable"
+    );
+    assert!(
+        !preview.to_string().contains(&s.a.token),
+        "the preview never shows link tokens"
+    );
+
+    // ---- private and revoked artifacts cannot be selected
+    for bad in [&s.e_transcript.id, &s.d_revoked.id] {
+        let r = src.post(&export, &c.w.op, json!({"artifactIds": [s.a.id, bad]}));
+        assert_eq!(r.0, 400, "{}", r.1);
+        assert_eq!(detail_code(&r), "artifact_not_exportable");
+    }
+
+    // ---- the bundle
+    let bundle = src.ok(src.post(&export, &c.w.op, json!({"artifactIds": [s.a.id, s.b.id]})));
+    let bytes = bundle.to_string();
+    for marker in NEVER_IN_BUNDLE {
+        assert!(
+            !bytes.contains(marker),
+            "'{marker}' must stay on the source Portal"
+        );
+    }
+    for secret in [&c.w.op, &c.priya, &c.rahul, &c.lena, &c.outsider] {
+        assert!(
+            !bytes.contains(secret.as_str()),
+            "session tokens never travel"
+        );
+    }
+    for t in [
+        &s.a.token,
+        &s.b.token,
+        &s.c_unselected.token,
+        &s.d_revoked.token,
+        &s.e_transcript.token,
+    ] {
+        assert!(!bytes.contains(t.as_str()), "link tokens never travel");
+    }
+    assert!(
+        !bytes.contains("approvedBy") && !bytes.contains("\"fields\""),
+        "no approvals or field values"
+    );
+    let payload = &bundle["payload"];
+    let titles: Vec<&str> = payload["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["title"].as_str().unwrap())
+        .collect();
+    assert_eq!(titles.len(), 3, "{titles:?}");
+    assert_eq!(payload["artifacts"].as_array().unwrap().len(), 2);
+    let manifest = &bundle["manifest"];
+    assert_eq!(manifest["counts"]["tasks"], 3);
+    assert_eq!(manifest["counts"]["artifacts"], 2);
+    assert!(
+        manifest["unavailableLinks"].as_u64().unwrap() >= 1,
+        "the unselected scratch link is marked"
+    );
+    let people: Vec<&str> = manifest["identities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["sourceUserId"].as_str().unwrap())
+        .collect();
+    assert!(people.contains(&c.rahul_id.as_str()) && people.contains(&s.priya_id.as_str()));
+    assert!(
+        !people.contains(&s.lena_id.as_str()),
+        "a project viewer is a grant, not an identity in the records"
+    );
+    let unmapped_source_people: Vec<String> = people.iter().map(|s| s.to_string()).collect();
+
+    // ---- the destination Portal
+    let dst = start();
+    let d = dest(&dst);
+    let imports = format!("/workspaces/{}/project-imports", d.ws);
+    let mut map = serde_json::Map::new();
+    for id in &unmapped_source_people {
+        map.insert(id.clone(), Value::Null);
+    }
+    map.insert(c.rahul_id.clone(), json!(d.dee_id));
+    let good = json!({"bundle": bundle, "identityMap": map});
+
+    // refused importers: org member without the workspace, guest of the workspace, anonymous
+    for who in [&d.vic, &d.gus] {
+        assert!(
+            denied(dst.post(&imports, who, good.clone()).0),
+            "import refused"
+        );
+    }
+    assert_eq!(dst.call("POST", &imports, None, Some(good.clone())).0, 401);
+
+    // identity-map errors: someone left out, an unknown source key, a destination user outside the org
+    let mut missing = map.clone();
+    missing.remove(&c.rahul_id);
+    let r = dst.post(
+        &imports,
+        &d.owner,
+        json!({"bundle": bundle, "identityMap": missing}),
+    );
+    assert_eq!(
+        (r.0, detail_code(&r)),
+        (400, "identity_map".to_owned()),
+        "{}",
+        r.1
+    );
+    assert!(r.1["error"]["detail"]["missing"]
+        .to_string()
+        .contains(&c.rahul_id));
+    let mut unknown = map.clone();
+    unknown.insert("usr_ghost".into(), Value::Null);
+    let r = dst.post(
+        &imports,
+        &d.owner,
+        json!({"bundle": bundle, "identityMap": unknown}),
+    );
+    assert_eq!((r.0, detail_code(&r)), (400, "identity_map".to_owned()));
+    let mut outside = map.clone();
+    outside.insert(c.rahul_id.clone(), json!("usr_not_here"));
+    let r = dst.post(
+        &imports,
+        &d.owner,
+        json!({"bundle": bundle, "identityMap": outside}),
+    );
+    assert_eq!((r.0, detail_code(&r)), (400, "identity_map".to_owned()));
+
+    // manifest checks: another version, a changed payload
+    let mut b2 = bundle.clone();
+    b2["manifest"]["version"] = json!(2);
+    let r = dst.post(
+        &imports,
+        &d.owner,
+        json!({"bundle": b2, "identityMap": map}),
+    );
+    assert_eq!(
+        (r.0, detail_code(&r)),
+        (400, "unsupported_manifest".to_owned())
+    );
+    let mut b3 = bundle.clone();
+    b3["payload"]["tasks"][0]["title"] = json!("Changed in transit");
+    let r = dst.post(
+        &imports,
+        &d.owner,
+        json!({"bundle": b3, "identityMap": map}),
+    );
+    assert_eq!((r.0, detail_code(&r)), (400, "integrity".to_owned()));
+
+    // an import interrupted part-way (after the project, milestones and artifacts are written) leaves nothing
+    let mut broken: Payload = serde_json::from_value(payload.clone()).unwrap();
+    let (first, second) = (broken.tasks[0].id.clone(), broken.tasks[1].id.clone());
+    broken.tasks[0].parent_id = Some(second);
+    broken.tasks[1].parent_id = Some(first);
+    let mut b4 = bundle.clone();
+    b4["manifest"]["payloadSha256"] = json!(payload_sha256(&broken).unwrap());
+    b4["payload"] = serde_json::to_value(&broken).unwrap();
+    let r = dst.post(
+        &imports,
+        &d.owner,
+        json!({"bundle": b4, "identityMap": map}),
+    );
+    assert_eq!(r.0, 400, "{}", r.1);
+    assert_eq!(
+        projects_in(&dst, &d.owner, &d.ws),
+        0,
+        "nothing half-imported"
+    );
+    assert_eq!(
+        snapshot_count(&dst, &d.owner, &d.org),
+        0,
+        "no orphan artifacts"
+    );
+
+    // ---- the import
+    let receipt = dst.ok(dst.post(&imports, &d.owner, good.clone()));
+    assert_eq!(receipt["alreadyImported"], false);
+    assert_eq!(receipt["grantsCarried"], false);
+    assert_eq!(receipt["moved"]["tasks"], 3);
+    assert_eq!(receipt["moved"]["artifacts"], 2);
+    assert_eq!(receipt["moved"]["milestones"], 1);
+    assert_eq!(receipt["moved"]["dependencies"], 1);
+    assert_eq!(receipt["moved"]["projectUpdates"], 1);
+    assert_eq!(receipt["lead"]["applied"], true, "dee can see Imports");
+    assert_eq!(receipt["lead"]["mappedTo"], d.dee_id.as_str());
+    assert_eq!(receipt["lead"]["rule"], LEAD_RULE);
+    assert!(
+        receipt["notApplied"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n["sourceUserId"] == s.priya_id.as_str() && n["as"] == "assignee"),
+        "the unmapped assignee is reported: {}",
+        receipt["notApplied"]
+    );
+    assert!(!receipt["excluded"].as_array().unwrap().is_empty());
+    let project = receipt["project"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        dst.ok(dst.get(&format!("/projects/{project}"), &d.owner))["project"]["leadUserId"],
+        d.dee_id.as_str()
+    );
+
+    // no carried grants: only the importer holds a role on the project; dee sees it through the workspace only
+    let members = receipt["access"]["projectMembers"].as_array().unwrap();
+    assert_eq!(members.len(), 1, "{members:?}");
+    assert_eq!(members[0]["userId"], d.owner_id.as_str());
+    assert_eq!(dst.get(&format!("/projects/{project}"), &d.dee).0, 200);
+    assert!(
+        denied(dst.get(&format!("/projects/{project}"), &d.vic).0),
+        "vic has no way in"
+    );
+    assert!(
+        !receipt.to_string().contains(&d.vic_id),
+        "vic appears nowhere"
+    );
+
+    // links among imported artifacts resolve on the destination; the unselected one is marked unavailable
+    let tasks = board_tasks(&dst, &d.owner, &project);
+    assert_eq!(tasks.len(), 3);
+    let draft = tasks.iter().find(|t| t["title"] == "Draft spec").unwrap();
+    assert_eq!(
+        draft["assignee"],
+        format!("user:{}", d.dee_id),
+        "mapped assignee"
+    );
+    let ship = tasks.iter().find(|t| t["title"] == "Ship").unwrap();
+    assert!(
+        ship["assignee"].is_null(),
+        "unmapped assignee is left empty"
+    );
+    assert_eq!(ship["parentId"], draft["id"], "subtask link kept");
+    let notes = draft["notes"].as_str().unwrap();
+    let new_tokens = tokens_in(notes);
+    assert_eq!(new_tokens.len(), 2, "{notes}");
+    for t in &new_tokens {
+        assert!(
+            t != &s.a.token && t != &s.b.token,
+            "destination links are new"
+        );
+    }
+    let report = new_tokens
+        .iter()
+        .map(|t| dst.ok(dst.get(&format!("/snapshots/{t}"), &d.dee)))
+        .find(|o| o["snapshot"]["title"] == "Weekly report")
+        .expect("the report opens on the destination");
+    let content = report["content"].as_str().unwrap();
+    assert!(content.contains(UNAVAILABLE), "{content}");
+    let spec_link = tokens_in(content);
+    assert_eq!(spec_link.len(), 1, "{content}");
+    assert_eq!(
+        dst.ok(dst.get(&format!("/snapshots/{}", spec_link[0]), &d.dee))["content"],
+        "The spec body."
+    );
+
+    // ---- a retry returns the same receipt and creates nothing new
+    let again = dst.ok(dst.post(&imports, &d.owner, good.clone()));
+    assert_eq!(again["alreadyImported"], true);
+    assert_eq!(again["project"]["id"], project.as_str());
+    assert_eq!(projects_in(&dst, &d.owner, &d.ws), 1);
+    assert_eq!(
+        board_tasks(&dst, &d.owner, &project).len(),
+        3,
+        "no duplicate tasks"
+    );
+    assert_eq!(
+        snapshot_count(&dst, &d.owner, &d.org),
+        2,
+        "no duplicate artifacts"
+    );
+
+    // ---- into a workspace dee cannot see, the lead is reported and not applied
+    let archive = dst.ok(dst.post(
+        &format!("/workspaces/{}/project-imports", d.ws2),
+        &d.owner,
+        json!({"bundle": bundle, "identityMap": map}),
+    ));
+    assert_eq!(archive["lead"]["applied"], false);
+    assert!(archive["project"]["leadUserId"].is_null());
+    assert!(archive["notApplied"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|n| n["as"] == "lead"));
+}

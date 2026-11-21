@@ -31,6 +31,9 @@ pub const ARTIFACT_MARKER: &str = "[[mini-artifact:";
 pub const UNAVAILABLE: &str = "[unavailable: a shared artifact that was not part of this export]";
 /// Snapshot kinds that never travel: a conversation snapshot is an agent or chat transcript.
 const NEVER_EXPORTED_KINDS: &[&str] = &["conversation"];
+/// Shown in every import receipt that names a source lead.
+pub const LEAD_RULE: &str =
+    "A mapped lead is given the lead role only if they can already see the destination workspace.";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -837,6 +840,12 @@ pub fn import(
         "expected": manifest.counts,
         "artifacts": artifacts,
         "identities": identities,
+        "lead": src.lead_user_id.as_ref().map(|l| json!({
+            "sourceUserId": l,
+            "mappedTo": input.identity_map.get(l).cloned().flatten(),
+            "applied": lead.is_some(),
+            "rule": LEAD_RULE,
+        })),
         "notApplied": not_applied,
         "assigneesDropped": assignees_dropped,
         "unavailableLinks": manifest.unavailable_links + unavailable,
