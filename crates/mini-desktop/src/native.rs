@@ -404,9 +404,17 @@ fn expire_handoff_later(notify: &Notify, win: &str, nonce: &str) {
     });
 }
 
+/// macOS: the native Liquid Glass under a window's shell, made when the shell turns glass on and dropped (restoring
+/// the plain vibrancy look) when it turns it off. Elsewhere nothing.
+#[cfg(target_os = "macos")]
+type GlassSlot = Option<crate::glass::GlassLayer>;
+#[cfg(not(target_os = "macos"))]
+type GlassSlot = ();
+
 /// One window: its shell webview, the overlay (Linux) holding that and the pages, and the per-window
-/// occlusion and viewport state. Fields drop in order: the view, the layer, then the window.
+/// occlusion and viewport state. Fields drop in order: the glass, the view, the layer, then the window.
 struct WinCtx {
+    glass: GlassSlot,
     main: WebView,
     /// Linux: the overlay holding the shell view and the pages. Elsewhere nothing.
     #[allow(dead_code)]
@@ -726,7 +734,7 @@ impl Native {
         let mut windows = BTreeMap::new();
         windows.insert(
             MAIN_WINDOW.to_string(),
-            WinCtx { main, layer, window, kind: WinKind::Main, occlusion: Occlusion::new(), viewport: Viewport::default(), full_width: None },
+            WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Main, occlusion: Occlusion::new(), viewport: Viewport::default(), full_width: None },
         );
 
         let shared = Shared::new(profile, registry.clone(), sink.clone());
@@ -1305,7 +1313,7 @@ impl Native {
             state: geometry,
             dirty: false,
         };
-        self.windows.insert(id.clone(), WinCtx { main, layer, window, kind: WinKind::Pop(pop), occlusion: Occlusion::new(), viewport: Viewport::default(), full_width: None });
+        self.windows.insert(id.clone(), WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Pop(pop), occlusion: Occlusion::new(), viewport: Viewport::default(), full_width: None });
         // A new window opens in front.
         self.focused(&id);
         tracing::debug!(window = %id, app = %req.app_id, view = %req.view_id, "pop-out window opened");
@@ -1506,6 +1514,37 @@ impl Native {
                 tracing::warn!(window = %id, inset = w.viewport.top_inset, "the shell starts below the window's top; pages are placed with that offset");
             }
             self.replace_all(id);
+        }
+    }
+
+    /// A shell's native Liquid Glass: `config` turns it on or off and picks the wallpaper, answering with whether
+    /// glass is supported and on; `sync` shows exactly the listed panels (ignored while glass is off). Glass is
+    /// macOS 26 only: elsewhere `config` answers unsupported and `sync` does nothing.
+    pub fn glass(&mut self, id: &str, msg: crate::glass::GlassIpc) {
+        use crate::glass::{state_script, GlassIpc};
+        let Some(w) = self.windows.get_mut(id) else { return };
+        #[cfg(target_os = "macos")]
+        match msg {
+            GlassIpc::Config { enabled, wallpaper } => {
+                if !enabled {
+                    w.glass = None;
+                } else if w.glass.is_none() {
+                    w.glass = crate::glass::GlassLayer::install(&w.main.webview());
+                }
+                if let Some(g) = &w.glass {
+                    g.set_wallpaper(wallpaper.as_deref());
+                }
+                let _ = w.main.evaluate_script(&state_script(crate::glass::supported(), w.glass.is_some()));
+            }
+            GlassIpc::Sync(panels) => {
+                if let Some(g) = &mut w.glass {
+                    g.apply(&panels, w.viewport, w.window.scale_factor());
+                }
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        if let GlassIpc::Config { .. } = msg {
+            let _ = w.main.evaluate_script(&state_script(false, false));
         }
     }
 

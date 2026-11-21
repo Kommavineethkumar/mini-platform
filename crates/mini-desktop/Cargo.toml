@@ -77,7 +77,13 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
   "NSImageRep",
   "NSBitmapImageRep",
   "objc2-core-foundation",
+  # Liquid Glass (macOS 26): glass panels, the wallpaper's layer and the Reduce Transparency check
+  "NSGlassEffectView",
+  "NSAccessibility",
+  "objc2-quartz-core",
 ] }
+# Liquid Glass: the wallpaper layer and actionless panel moves. Already in Cargo.lock through objc2-app-kit; Zlib OR Apache-2.0 OR MIT.
+objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["std", "CALayer", "CATransaction"] }
 objc2-web-kit = { version = "0.3.2", default-features = false, features = [
   "std",
   "block2",
