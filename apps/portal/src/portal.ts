@@ -3,6 +3,7 @@
 import { parseAddress, type OrgNotification } from "@mini/types";
 import { mini, toPortalError, type PortalError } from "./host";
 import type { AccessReview, AccessReviewItem, AgentRequest, AppConfig, BotInput, EffectivePolicy, GatewayView, Milestone, OrgAccess, OrgTask, Person, ProjectPatch, ProjectSummary, ProjectUpdate, ReviewDecision, Skill, SkillScope, SkillVersion, Snapshot, SnapshotMeta, SsoConfig, TeamBot, AppWithSettings, AuditRow, BoardTemplate, ConfigLevel, CatalogItem, Device, EffectiveItem, Invite, InviteCreated, Listing, Me, Member, Org, Overview, PackageInfo, PackageVersion, PolicyRowDto, Project, ScopeMember, Template, TemplateItem, Webhook, WebhookCreated, Workspace } from "./types";
+import { reviewsByEntry, type ReviewView } from "./collab";
 import { normMyFederation, normOrgFederation } from "./federation";
 import { activityDays, bare } from "./util";
 
@@ -371,6 +372,16 @@ export async function snapshots(o: string, f: { kind?: string; workspace?: strin
 }
 /** `GET /snapshots/{id}` answers `{ snapshot, content, readOnly }`: the body is the `content`. */
 export const snapshot = async (id: string) => { const r: any = await req("GET", `/snapshots/${enc(id)}`); return { ...(r?.snapshot ?? r), body: r?.content ?? r?.body } as Snapshot; };
+/**
+ * Teammates' reviews of one research packet. A review is its own `note` snapshot in the packet's project (the Browser
+ * writes it), so reading them is the ordinary snapshot list the caller is already allowed to see: nobody gets to see a
+ * review of a packet they cannot open. At most 50 notes are read, newest first.
+ */
+export async function packetReviews(org: string, projectId: string, packetId: string, max = 50): Promise<Map<number, ReviewView[]>> {
+  const metas = await snapshots(org, { kind: "note", project: projectId, limit: max });
+  const bodies = await Promise.all(metas.map((m) => snapshot(m.id).then((s) => ({ id: m.id, authorId: m.authorId, authorName: m.authorName, createdAt: m.createdAt, body: s.body }), () => null)));
+  return reviewsByEntry(packetId, bodies.filter((b): b is NonNullable<typeof b> => !!b));
+}
 export const deleteSnapshot = (id: string) => req("DELETE", `/snapshots/${enc(id)}`);
 
 export const skills = async (o: string) => asList<Skill>(await req("GET", `/orgs/${enc(o)}/skills`), "skills");
