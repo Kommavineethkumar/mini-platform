@@ -1,6 +1,6 @@
 # Live menu bar and notch island — design
 
-Date: 2026-11-22
+Date: 2026-11-21
 Branch: `menubar-island`
 Status: approved direction (approach B); details below marked "my call" were chosen by the builder and are open to correction.
 
