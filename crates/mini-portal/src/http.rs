@@ -148,7 +148,7 @@ pub struct Auth(pub Caller);
 pub struct AuthAllowPending(pub Caller);
 
 /// The raw token of an `Authorization: Bearer …` header.
-fn bearer_token(headers: &HeaderMap) -> Option<String> {
+pub(crate) fn bearer_token(headers: &HeaderMap) -> Option<String> {
     headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
@@ -594,6 +594,7 @@ pub fn router(state: PortalState) -> Router {
         )
         .merge(crate::relay::api_routes())
         .merge(crate::federation::routes::api())
+        .merge(crate::compute_pool::routes::api())
         .fallback(not_found);
 
     Router::new()

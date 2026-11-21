@@ -161,6 +161,7 @@ const SECTION_VIEWS: Record<SectionId, () => Promise<ComponentType>> = {
   adminws: () => import("./sections/Workspaces").then((m) => () => <m.Workspaces manage />),
   policies: () => import("./sections/Policies").then((m) => m.Policies),
   appsettings: () => import("./sections/AppSettings").then((m) => m.AppSettings),
+  compute: () => import("./sections/Compute").then((m) => m.Compute),
   gateway: () => import("./sections/Gateway").then((m) => m.Gateway),
   catalog: () => import("./sections/Catalog").then((m) => m.Catalog),
   approvals: () => import("./sections/Approvals").then((m) => m.Approvals),

@@ -468,6 +468,8 @@ pub trait Tx {
 
     /// Audit rows written through this transaction so far, drained. The [`Store`] turns them into
     /// real-time events once the transaction has committed.
+    /// The shared compute pool's tables (`crate::compute_pool`).
+    fn pool(&mut self) -> &mut dyn crate::compute_pool::store::PoolTx;
     fn take_audit_log(&mut self) -> Vec<AuditRow>;
 
     // stats

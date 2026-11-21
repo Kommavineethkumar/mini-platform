@@ -462,6 +462,8 @@ CREATE TABLE IF NOT EXISTS kits(
   retracted_at INTEGER,
   PRIMARY KEY(org_id, name, version));
 "# },
+    // The shared compute pool: pools, per-team grants, runners and jobs (`crate::compute_pool`, Prompt 53).
+    Migration { name: "p53_compute_pool", hooks: &[], sql: crate::compute_pool::sqlite::MIGRATION_SQL },
     // An impact report of an Agent policy draft, pinned to the exact draft content it evaluated (`draft_hash`) so a draft
     // edited afterwards is seen as stale (`policy_preview.rs`, Prompt 57).
     Migration { name: "p57_policy_previews", hooks: &[], sql: r#"
@@ -918,7 +920,7 @@ pub fn db_err(e: rusqlite::Error) -> MiniError {
     MiniError::internal(format!("database error: {e}"))
 }
 
-struct SqliteTx<'a> {
+pub(crate) struct SqliteTx<'a> {
     tx: &'a Transaction<'a>,
     /// Audit rows inserted in this transaction (see [`Tx::take_audit_log`]).
     audit_log: Vec<AuditRow>,
@@ -1563,7 +1565,7 @@ fn member_table(s: MemberScope) -> (&'static str, &'static str) {
 }
 
 impl SqliteTx<'_> {
-    fn one<T>(
+    pub(crate) fn one<T>(
         &self,
         sql: &str,
         p: impl rusqlite::Params,
@@ -1572,7 +1574,7 @@ impl SqliteTx<'_> {
         let mut st = self.tx.prepare_cached(sql).map_err(db_err)?;
         st.query_row(p, f).optional().map_err(db_err)
     }
-    fn many<T>(
+    pub(crate) fn many<T>(
         &self,
         sql: &str,
         p: impl rusqlite::Params,
@@ -1582,7 +1584,7 @@ impl SqliteTx<'_> {
         let rows = st.query_map(p, f).map_err(db_err)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(db_err)
     }
-    fn exec(&self, sql: &str, p: impl rusqlite::Params) -> MiniResult<u64> {
+    pub(crate) fn exec(&self, sql: &str, p: impl rusqlite::Params) -> MiniResult<u64> {
         let mut st = self.tx.prepare_cached(sql).map_err(db_err)?;
         st.execute(p).map(|n| n as u64).map_err(db_err)
     }
@@ -2469,6 +2471,9 @@ impl Tx for SqliteTx<'_> {
         }
         self.audit_log.push(a.clone());
         Ok(())
+    }
+    fn pool(&mut self) -> &mut dyn crate::compute_pool::store::PoolTx {
+        self
     }
     fn take_audit_log(&mut self) -> Vec<AuditRow> {
         std::mem::take(&mut self.audit_log)

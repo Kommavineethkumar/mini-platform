@@ -27,6 +27,7 @@ mod collaboration_tests;
 pub mod appconfig;
 pub mod boardcfg;
 pub mod boardtpl;
+pub mod compute_pool;
 pub mod crypto;
 pub mod events;
 pub mod federation;
@@ -187,6 +188,10 @@ pub async fn serve(cfg: PortalConfig) -> anyhow::Result<RunningPortal> {
             // snapshots stay (as "expired") for a week after their link stopped working, then go
             if let Err(e) = sweep_state.store.write(move |tx| tx.delete_expired_snapshots(now - 7 * 24 * 3600 * 1000)).await {
                 tracing::warn!(error = %e.message, "snapshot sweep failed");
+            }
+            // a lease nobody renewed lapses: the job goes back to its team's queue, or fails after its last attempt
+            if let Err(e) = sweep_state.store.write(move |tx| compute_pool::service::expire_leases(tx, now)).await {
+                tracing::warn!(error = %e.message, "compute lease sweep failed");
             }
             // a report that waited a week for its owner goes, and its task's work fails as `report_expired`
             if let Err(e) = sweep_state.store.write(move |tx| tasks::work::expire_held_reports(tx, now)).await {
