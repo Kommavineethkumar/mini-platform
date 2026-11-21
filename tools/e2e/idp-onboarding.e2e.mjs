@@ -96,7 +96,7 @@ async function main() {
     must(d.duplicate === true && (await access(maya)) === 200, "a replayed event changed access", d);
   });
 
-  await check("a provider outage and an empty member list sent to one group route remove nobody", async () => {
+  await check("a provider outage and a group route call with no member list remove nobody", async () => {
     const o = await ok("POST", idp("apply"), op, { eventId: `e2-${run}` });
     must(o.applied === false, "an outage applied", o);
     const g = await ok("PUT", idp("groups/eng"), op, { eventId: `e3-${run}` });
