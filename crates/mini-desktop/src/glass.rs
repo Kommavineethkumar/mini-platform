@@ -231,10 +231,26 @@ pub fn bloom_controls(bloom: f64) -> Option<(f64, f64)> {
     })
 }
 
-/// The glass state, to the shell that sent `config`: `window.__MINI_SHELL__.glass({supported, enabled})`. `enabled` is
-/// whether glass is on now (never while unsupported).
-pub fn state_script(supported: bool, enabled: bool) -> String {
-    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.glass && window.__MINI_SHELL__.glass({{\"supported\":{supported},\"enabled\":{enabled}}})")
+/// The rim's colour with Increase Contrast on, `(gray, alpha)`: a solid mid-gray edge reads on light and dark alike.
+pub const CONTRAST_RIM: (f64, f64) = (0.45, 1.0);
+/// How much of the reflections and shadows stays while the window is not key (the glass itself is the system's).
+pub const INACTIVE_ALPHA: f64 = 0.5;
+
+/// The reflection as drawn: with Increase Contrast on, the sheen goes and the rim is always on, as a solid
+/// [`CONTRAST_RIM`] edge whatever its strength.
+pub fn drawn(r: Reflection, increase_contrast: bool) -> Reflection {
+    if increase_contrast {
+        Reflection { rim: MAX_STRENGTH, sheen: 0.0, ..r }
+    } else {
+        r
+    }
+}
+
+/// The glass state, to the shell that sent `config`: `window.__MINI_SHELL__.glass({supported, enabled,
+/// increaseContrast})`. `enabled` is whether glass is on now (never while unsupported); `increaseContrast` is the
+/// system setting, so the shell can strengthen its tints. Sent again when Increase Contrast changes while glass is on.
+pub fn state_script(supported: bool, enabled: bool, increase_contrast: bool) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.glass && window.__MINI_SHELL__.glass({{\"supported\":{supported},\"enabled\":{enabled},\"increaseContrast\":{increase_contrast}}})")
 }
 
 /// Can this Mac show native glass? macOS 26 (`NSGlassEffectView` exists) with Reduce Transparency off.
@@ -248,12 +264,23 @@ pub fn supported() -> bool {
     false
 }
 
+/// Is the system's Increase Contrast setting on?
+#[cfg(target_os = "macos")]
+pub fn increase_contrast() -> bool {
+    objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldIncreaseContrast()
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn increase_contrast() -> bool {
+    false
+}
+
 #[cfg(target_os = "macos")]
 pub use mac::GlassLayer;
 
 #[cfg(target_os = "macos")]
 mod mac {
-    use super::{bloom_controls, light_axis, outline_corner, panel_frame, rim_path, rim_stops, shadow_frame, sheen_shift, sheen_stops, supported, y_up, GlassPanel, GlassStyle, Reflection, Shadow, GROUP_SPACING, RIM_WIDTH};
+    use super::{bloom_controls, drawn, increase_contrast, light_axis, outline_corner, panel_frame, rim_path, rim_stops, shadow_frame, sheen_shift, sheen_stops, supported, y_up, GlassPanel, GlassStyle, Reflection, Shadow, CONTRAST_RIM, GROUP_SPACING, INACTIVE_ALPHA, RIM_WIDTH};
     use crate::geometry::Viewport;
     use objc2::rc::Retained;
     use objc2::runtime::AnyObject;
@@ -282,6 +309,8 @@ mod mac {
         groups: HashMap<String, Group>,
         shines: HashMap<String, Shine>,
         reflection: Reflection,
+        /// Increase Contrast, as last seen (see [`drawn`]).
+        contrast: bool,
         /// The last pointer position, in shell CSS pixels.
         pointer: Option<(f64, f64)>,
         /// The last `apply`, replayed when the light changes.
@@ -356,8 +385,9 @@ mod mac {
             Shine { view, rim: None, sheen: None }
         }
 
-        /// Fit the panel at `frame` with corner `radius` and light it with `r`, the sheen moved by `shift`.
-        fn update(&mut self, frame: NSRect, radius: f64, r: &Reflection, shift: f64) {
+        /// Fit the panel at `frame` with corner `radius` and light it with `r` (as [`drawn`](super::drawn)), the sheen
+        /// moved by `shift`; `contrast` makes the rim a solid [`CONTRAST_RIM`] edge.
+        fn update(&mut self, frame: NSRect, radius: f64, r: &Reflection, shift: f64, contrast: bool) {
             self.view.setFrame(frame);
             let Some(layer) = self.view.layer() else { return };
             layer.setCornerRadius(radius);
@@ -370,7 +400,7 @@ mod mac {
                     sheen
                 });
                 sheen.setFrame(bounds);
-                paint(sheen, &sheen_stops(r.sheen, shift), axis);
+                paint(sheen, 1.0, &sheen_stops(r.sheen, shift), axis);
             } else if let Some(sheen) = self.sheen.take() {
                 sheen.removeFromSuperlayer();
             }
@@ -393,16 +423,20 @@ mod mac {
                     unsafe { CGPath::with_rounded_rect(CGRect::new(CGPoint::new(x, y), NSSize::new(w, h)), c, c, std::ptr::null()) }
                 });
                 outline.setPath(path.as_deref());
-                paint(fill, &rim_stops(r.rim), axis);
+                if contrast {
+                    paint(fill, CONTRAST_RIM.0, &[(0.0, CONTRAST_RIM.1), (1.0, CONTRAST_RIM.1)], axis);
+                } else {
+                    paint(fill, 1.0, &rim_stops(r.rim), axis);
+                }
             } else if let Some((fill, _)) = self.rim.take() {
                 fill.removeFromSuperlayer();
             }
         }
     }
 
-    /// White `stops` `(location, alpha)` on `gradient` along `axis` (see [`light_axis`]).
-    fn paint(gradient: &CAGradientLayer, stops: &[(f64, f64)], (start, end): ((f64, f64), (f64, f64))) {
-        let colors: Vec<_> = stops.iter().map(|&(_, a)| CGColor::new_generic_gray(1.0, a)).collect();
+    /// `gray` (1: white) `stops` `(location, alpha)` on `gradient` along `axis` (see [`light_axis`]).
+    fn paint(gradient: &CAGradientLayer, gray: f64, stops: &[(f64, f64)], (start, end): ((f64, f64), (f64, f64))) {
+        let colors: Vec<_> = stops.iter().map(|&(_, a)| CGColor::new_generic_gray(gray, a)).collect();
         let colors: Vec<&AnyObject> = colors.iter().map(|c| c.as_ref()).collect();
         let locations: Vec<_> = stops.iter().map(|&(l, _)| NSNumber::new_f64(l)).collect();
         // SAFETY: `colors` holds only `CGColor`s, as `CAGradientLayer` requires.
@@ -457,7 +491,9 @@ mod mac {
             parent.addSubview_positioned_relativeTo(&host, NSWindowOrderingMode::Below, Some(wk_view));
             parent.addSubview_positioned_relativeTo(&overlays, NSWindowOrderingMode::Below, Some(wk_view));
             let (panels, groups, shines) = (HashMap::new(), HashMap::new(), HashMap::new());
-            Some(GlassLayer { mtm, wallpaper, host, shadows, cutout, overlays, panels, groups, shines, reflection: Reflection::default(), pointer: None, shown: Default::default() })
+            let layer = GlassLayer { mtm, wallpaper, host, shadows, cutout, overlays, panels, groups, shines, reflection: Reflection::default(), contrast: increase_contrast(), pointer: None, shown: Default::default() };
+            layer.set_active(wk_view.window().is_some_and(|w| w.isKeyWindow()));
+            Some(layer)
         }
 
         /// Show exactly `panels`: create unknown ids, move and restyle known ones, remove the rest, and the same for their
@@ -465,7 +501,7 @@ mod mac {
         pub fn apply(&mut self, panels: &[GlassPanel], viewport: Viewport, scale: f64) {
             let host_h = self.host.bounds().size.height;
             let flipped = self.host.isFlipped();
-            let r = self.reflection;
+            let r = drawn(self.reflection, self.contrast);
             let lit = r.rim > 0.0 || r.sheen > 0.0;
             let pointer = self.pointer.filter(|_| r.follow);
             let mtm = self.mtm;
@@ -535,7 +571,7 @@ mod mac {
                 if lit {
                     let shift = pointer.map_or(0.0, |(px, py)| sheen_shift(p, r.angle, px, py));
                     let shine = self.shines.entry(p.id.clone()).or_insert_with(|| Shine::new(self.mtm, &self.overlays, frame, flipped));
-                    shine.update(frame, radius, &r, shift);
+                    shine.update(frame, radius, &r, shift, self.contrast);
                 }
             }
             let keep: HashSet<&str> = panels.iter().map(|p| p.id.as_str()).collect();
@@ -597,10 +633,33 @@ mod mac {
             self.apply(&panels, viewport, scale);
         }
 
+        /// Follow the system's Increase Contrast setting (see [`drawn`]), replaying the last panels when it changed.
+        /// `true` when it changed.
+        pub fn set_contrast(&mut self, on: bool) -> bool {
+            if self.contrast == on {
+                return false;
+            }
+            self.contrast = on;
+            let (panels, viewport, scale) = std::mem::take(&mut self.shown);
+            self.apply(&panels, viewport, scale);
+            true
+        }
+
+        /// The window became key (`true`) or stopped being key: dim the reflections and shadows to [`INACTIVE_ALPHA`]
+        /// while it is not, as system windows dim. The glass itself is left to the system.
+        pub fn set_active(&self, active: bool) {
+            let alpha = if active { 1.0 } else { INACTIVE_ALPHA };
+            CATransaction::begin();
+            CATransaction::setDisableActions(true);
+            self.overlays.setAlphaValue(alpha);
+            self.shadows.setAlphaValue(alpha);
+            CATransaction::commit();
+        }
+
         /// The pointer is at `(x, y)` in shell CSS pixels: pull every sheen toward it while `follow` is on.
         pub fn point(&mut self, x: f64, y: f64) {
             self.pointer = Some((x, y));
-            let r = self.reflection;
+            let r = drawn(self.reflection, self.contrast);
             if !r.follow || r.sheen <= 0.0 {
                 return;
             }
@@ -608,7 +667,7 @@ mod mac {
             CATransaction::setDisableActions(true);
             for p in &self.shown.0 {
                 if let Some(sheen) = self.shines.get(&p.id).and_then(|s| s.sheen.as_ref()) {
-                    paint(sheen, &sheen_stops(r.sheen, sheen_shift(p, r.angle, x, y)), light_axis(r.angle));
+                    paint(sheen, 1.0, &sheen_stops(r.sheen, sheen_shift(p, r.angle, x, y)), light_axis(r.angle));
                 }
             }
             CATransaction::commit();
@@ -809,8 +868,18 @@ mod tests {
     }
 
     #[test]
+    fn increase_contrast_trades_the_sheen_for_a_solid_rim() {
+        let r = Reflection { rim: 10.0, sheen: 80.0, bloom: 30.0, angle: 45.0, follow: true };
+        assert_eq!(drawn(r, false), r);
+        assert_eq!(drawn(r, true), Reflection { rim: MAX_STRENGTH, sheen: 0.0, ..r });
+        assert_eq!(drawn(Reflection::default(), true).rim, MAX_STRENGTH);
+        assert_eq!(CONTRAST_RIM.1, 1.0);
+        assert!((0.0..1.0).contains(&INACTIVE_ALPHA));
+    }
+
+    #[test]
     fn the_state_script_calls_the_shell() {
-        assert_eq!(state_script(true, false), r#"window.__MINI_SHELL__ && window.__MINI_SHELL__.glass && window.__MINI_SHELL__.glass({"supported":true,"enabled":false})"#);
+        assert_eq!(state_script(true, false, true), r#"window.__MINI_SHELL__ && window.__MINI_SHELL__.glass && window.__MINI_SHELL__.glass({"supported":true,"enabled":false,"increaseContrast":true})"#);
     }
 
     #[cfg(not(target_os = "macos"))]

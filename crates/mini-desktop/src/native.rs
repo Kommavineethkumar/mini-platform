@@ -1532,11 +1532,13 @@ impl Native {
                 } else if w.glass.is_none() {
                     w.glass = crate::glass::GlassLayer::install(&w.main.webview());
                 }
+                let contrast = crate::glass::increase_contrast();
                 if let Some(g) = &mut w.glass {
                     g.set_wallpaper(wallpaper.as_deref());
+                    g.set_contrast(contrast);
                     g.set_reflection(reflection);
                 }
-                let _ = w.main.evaluate_script(&state_script(crate::glass::supported(), w.glass.is_some()));
+                let _ = w.main.evaluate_script(&state_script(crate::glass::supported(), w.glass.is_some(), contrast));
             }
             GlassIpc::Sync(panels) => {
                 if let Some(g) = &mut w.glass {
@@ -1551,8 +1553,25 @@ impl Native {
         }
         #[cfg(not(target_os = "macos"))]
         if let GlassIpc::Config { .. } = msg {
-            let _ = w.main.evaluate_script(&state_script(false, false));
+            let _ = w.main.evaluate_script(&state_script(false, false, false));
         }
+    }
+
+    /// App window `id` became key (`true`) or stopped being key: its glass dims while it is not. Becoming key also
+    /// re-reads Increase Contrast (changing it in System Settings takes the keyboard away and back) and, when it
+    /// changed, tells the shell again with the glass state.
+    pub fn glass_key(&mut self, id: &str, key: bool) {
+        #[cfg(target_os = "macos")]
+        if let Some(w) = self.windows.get_mut(id) {
+            let Some(g) = &mut w.glass else { return };
+            g.set_active(key);
+            let contrast = crate::glass::increase_contrast();
+            if key && g.set_contrast(contrast) {
+                let _ = w.main.evaluate_script(&crate::glass::state_script(crate::glass::supported(), true, contrast));
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (id, key);
     }
 
     fn replace_all(&mut self, win: &str) {
