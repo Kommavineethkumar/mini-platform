@@ -20,7 +20,8 @@ import { notifyView } from "./appCommand";
 import { openRuntimeSwitcher } from "./RuntimeSwitcher";
 import { closeThisWindow } from "../state/popWindows";
 import { openUrl } from "../state/openUrl";
-import { contexts } from "../state/store";
+import { contexts, openWorkspaceSearch, switchContext } from "../state/store";
+import { focusFrontView } from "./focusReturn";
 import { orderedWorkspaces, stepWorkspace } from "../state/workspaceStep";
 import { quickStyleBlocked, toggleQuickStyle } from "../state/quickStyle";
 import { hasSavedEdits, phase as layoutEditPhase, revertToOriginal, saved as layoutEditSaved, setLayoutEnabled, startEdit, toggleEditMode } from "../state/layoutEdit";
@@ -29,6 +30,28 @@ const modeCommand = (m: LayoutMode) => `layout.${m}`;
 const arrangeCommand = (id: string) => `arrange.${id}`;
 /** A saved layout's command: `savedLayout:<id>` (resolved by `runCommand`, since saved layouts come and go). */
 const SAVED = "savedLayout:";
+/** Switching to a workspace by name: `workspace:<id>` (resolved by `runCommand`, since workspaces come and go). */
+const WORKSPACE = "workspace:";
+
+/** Every workspace but the one in front, as the sidebar's switcher lists them. */
+const otherWorkspaces = () => orderedWorkspaces(contexts.value).filter((w) => w.context.workspace !== contexts.value?.active?.workspace);
+
+/**
+ * Switch to workspace `id` the way the sidebar does (`switchContext`), then put focus in the app in front there. False,
+ * with a notice, when the workspace has gone; a switch the host refuses keeps the workspace (and focus) where it was.
+ */
+function switchToWorkspace(id: string): boolean {
+  const w = orderedWorkspaces(contexts.value).find((x) => x.context.workspace === id);
+  if (!w) { toast("That workspace no longer exists.", { icon: "warn" }); return false; }
+  void switchContext(w.context).then(() => { if (contexts.peek()?.active?.workspace === id) focusFrontView(); });
+  return true;
+}
+
+/** "Save as recipe" from the layout menu, without the menu: the apps and their arrangement, under a suggested name. */
+function saveRecipeCommand() {
+  const s = saveCurrentLayout({ recipe: true });
+  toast(`Saved recipe “${s.name}”. Rename it from the layout menu; launch it from the palette.`, { icon: "check" });
+}
 
 /** "Save current layout…": the band's picker when it is on screen (name, apps, pin), otherwise saved at once. */
 function saveLayoutCommand() {
@@ -85,6 +108,9 @@ export const COMMANDS: Record<string, () => void> = {
   // Split & pane arrangements (state/savedLayouts.ts): `arrange.solo`, `arrange.split-even`, …
   ...Object.fromEntries(ARRANGEMENT_PRESETS.map((p) => [arrangeCommand(p.id), () => openOnStage(() => { applyArrangement(p.id); })])),
   saveLayout: saveLayoutCommand,
+  saveRecipe: saveRecipeCommand,
+  // Workspace search (P8): the palette, empty, in its "All" scope, which searches the workspace in front.
+  workspaceSearch: () => { openWorkspaceSearch(); },
   workspacePrev: () => { stepWorkspace(-1); },
   workspaceNext: () => { stepWorkspace(1); },
   // The layout editor (docs/design/layout-editor/DESIGN.md): always reachable, whatever the layout looks like.
@@ -128,18 +154,26 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
     available: () => layoutMode.value === "shell" && p.mode <= maxPanes.value,
   })),
   { name: "saveLayout", title: "Save current layout…", sub: "Keep this arrangement, with or without its apps", keywords: ["save", "layout", "arrangement", "workspace", "scene", "pin", "preset"], icon: "plus", available: () => layoutMode.value === "shell" },
+  { name: "saveRecipe", title: "Save this workspace as a recipe", sub: "Its apps and their arrangement, never their content, to start a new workspace from", keywords: ["save", "recipe", "workspace", "template", "setup", "review", "launch"], icon: "wand", available: () => layoutMode.value === "shell" && !isRuntimeWindow && layout.value.items.length > 0 },
   { name: "layoutEdit.start", title: "Edit layout", sub: "Spacing, sizes, order and visibility of the sidebar, top bar and panes", keywords: ["edit", "layout", "customise", "customize", "spacing", "padding", "margin", "hide", "reorder", "skeleton", "ghost", "design"], icon: "edit", available: () => layoutEditPhase.value === "off" && !isRuntimeWindow, shortcut: "Mod+Shift+E" },
   { name: "quickStyle.toggle", title: "Appearance & layout…", sub: "Theme, accent, density, text size, sidebar and panes, from anywhere", keywords: ["look", "appearance", "theme", "accent", "colour", "color", "dark", "light", "density", "compact", "text size", "motion", "sidebar", "layout", "panes", "arrange", "customise", "customize", "style"], icon: "wand", available: () => !quickStyleBlocked(), shortcut: "Mod+Shift+L" },
   { name: "layoutEdit.revert", title: "Revert layout to original", sub: "Turn My layout off; your edits are kept", keywords: ["revert", "original", "reset", "layout", "default", "undo", "my layout"], icon: "refresh", available: () => layoutEditSaved.value.enabled && hasSavedEdits.value },
   { name: "layoutEdit.useMine", title: "Use my layout", sub: "Turn your saved layout back on", keywords: ["my layout", "layout", "custom", "restore", "edits"], icon: "layers", available: () => !layoutEditSaved.value.enabled && hasSavedEdits.value },
   { name: "workspacePrev", title: "Previous workspace", sub: "Switch to the previous workspace", keywords: ["workspace", "profile", "space", "previous", "switch", "swipe"], icon: "layers", available: () => orderedWorkspaces(contexts.value).length > 1, shortcut: "Ctrl+Shift+[" },
   { name: "workspaceNext", title: "Next workspace", sub: "Switch to the next workspace", keywords: ["workspace", "profile", "space", "next", "switch", "swipe"], icon: "layers", available: () => orderedWorkspaces(contexts.value).length > 1, shortcut: "Ctrl+Shift+]" },
+  // Handled by the palette itself when it is open (it clears the field and stays, in the "All" scope).
+  { name: "workspaceSearch", title: "Search this workspace…", sub: "Open tabs, Editor files and Agent chats in the workspace in front", keywords: ["search", "find", "workspace", "tab", "tabs", "file", "files", "chat", "chats", "conversation"], icon: "search", available: () => !isRuntimeWindow },
 ];
 
-/** Everything the palette lists: the fixed commands, then the person's saved layouts. */
+/** Everything the palette lists: the fixed commands, the other workspaces by name, then the person's saved layouts (a recipe launches through its confirm dialog). */
 export function paletteCommands(): typeof PALETTE_COMMANDS {
   return [
     ...PALETTE_COMMANDS,
+    ...otherWorkspaces().map((w) => ({
+      name: `${WORKSPACE}${w.context.workspace}`, title: `Switch to workspace: ${w.label}`, sub: w.context.org ? "Organisation workspace" : "Your workspace", icon: "layers",
+      keywords: ["workspace", "switch", "go", "profile", "space", ...w.label.toLowerCase().split(/\s+/)],
+      available: () => !isRuntimeWindow,
+    })),
     ...savedLayouts.value.map((s) => ({
       name: `${SAVED}${s.id}`, title: s.kind === "recipe" ? `New workspace from recipe: ${s.name}` : `Apply layout: ${s.name}`, sub: layoutHint(s), icon: s.kind === "structure" ? "columns" : "layers",
       keywords: ["layout", "saved", "apply", "arrangement", ...(s.kind === "recipe" ? ["recipe", "workspace", "launch"] : []), ...(s.pinned ? ["pinned"] : []), ...s.name.toLowerCase().split(/\s+/)],
@@ -156,6 +190,7 @@ export function runCommand(name: string): boolean {
     openOnStage(() => { applySavedLayout(id); });
     return true;
   }
+  if (name.startsWith(WORKSPACE)) return switchToWorkspace(name.slice(WORKSPACE.length));
   const run = Object.prototype.hasOwnProperty.call(COMMANDS, name) ? COMMANDS[name] : undefined;
   if (run) run();
   return Boolean(run);

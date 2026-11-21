@@ -16,6 +16,7 @@ import { activeWorkspaceId, agentApp, appById, catalogVersion, contexts, launcha
 import { isPinned, launcherApps, togglePin } from "../state/launcher";
 import { occlude } from "../state/occlusion";
 import { paletteCommands, runCommand } from "./commands";
+import { focusFrontView, focusOrigin, returnFocus } from "./focusReturn";
 import { calculate, type CalcResult } from "../state/calc";
 import { matchQuicklinks, parseQuicklinks, QUICKLINKS_KEY, type Quicklink, type QuicklinkMatch } from "../state/quicklinks";
 import { CROSS_MIN_CHARS, botTriggerInput, checkHit, currentHits, failureNotice, hitTarget, matches, searchWorkspace, type CrossHit, type CrossKind, type CrossResult } from "../state/crossSearch";
@@ -232,7 +233,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     paletteOpen.value = false;
     paletteSeed.value = "";
   };
-  useFocusScope(root, { onEscape: close, trap: true, autofocus: false });
+  // Focus goes back to what had it before ⌘K (see the layout effect below), not to what useFocusScope would see first:
+  // by the time its effect runs, the field already has focus.
+  useFocusScope(root, { onEscape: close, trap: true, autofocus: false, restore: false });
   // Native pages are drawn above the shell: swap them for pictures while the inline palette is open.
   useEffect(() => (standalone ? undefined : occlude("palette")), [standalone]);
   // openWorkspaceSearch(query) while the palette is already open: search that, in the "All" scope.
@@ -275,8 +278,14 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   }, [q, scope, actions, locked, ws]);
   const notice = !locked && scope === "all" && cross.q === q.trim() && cross.workspace === ws ? failureNotice(cross.failed) : null;
 
-  // Focus before the first paint so keys typed right after ⌘K / ⇧⌘K are not lost.
-  useLayoutEffect(() => { input.current?.focus(); }, []);
+  // Focus before the first paint so keys typed right after ⌘K / ⇧⌘K are not lost. What had focus first gets it back when
+  // the palette closes (Escape, ⌘K again, or a command that opens nothing); a result that opens a view moves focus into
+  // that view afterwards (`focusFrontView`), and a dialog a command opens returns focus there when it is cancelled.
+  useLayoutEffect(() => {
+    const opener = standalone ? null : focusOrigin();
+    input.current?.focus();
+    return () => { returnFocus(opener); };
+  }, []);
   useEffect(() => { api.actions().then(setActions).catch(() => {}); }, [catalogVersion.value, apps.value.length]);
 
   const all = useMemo(() => buildItems(actions), [actions, apps.value, catalogVersion.value]);
@@ -375,6 +384,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const row = h.kind === "tab" ? sidebarEntries.value.find((e) => e.appId === h.appId && e.id === h.ref && e.kind === "tab") : undefined;
     if (row) void sidebarCommand(row, "activate");
     else openView({ appId: r.target.appId, params: r.target.params });
+    focusFrontView();
   };
   /** Run a hit's own action (a recipe, a bot) from its detail panel: the person pressed the button, so it is theirs. */
   const runHit = (actionId: string, inputFn: (a: ActionInfo) => Record<string, unknown>) => {
@@ -414,7 +424,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         const appId = (item.data as { appId: string }).appId;
         close();
         if (standalone) dispatchPalettePayload({ kind: "view", appId });
-        else openView({ appId });
+        else { openView({ appId }); focusFrontView(); }
         return;
       }
       case "view": {
@@ -437,6 +447,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         }
         // "Open app…": stay in the palette, show every app (fuzzy search over all of them).
         if (d.command === "openApps") { setScope("apps"); setQ(""); input.current?.focus(); return; }
+        // "Search this workspace…": the palette is that search already; clear the field and stay, in the "All" scope.
+        if (d.command === "workspaceSearch" && !standalone) { setScope("all"); setQ(""); input.current?.focus(); return; }
         close();
         if (standalone) {
           if (d.command) dispatchPalettePayload({ kind: "command", command: d.command });
@@ -445,7 +457,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         } else {
           if (d.command) runCommand(d.command);
           else if (d.route) navigate(d.route);
-          else openView({ appId: d.appId!, viewId: d.viewId });
+          else { openView({ appId: d.appId!, viewId: d.viewId }); focusFrontView(); }
         }
         return;
       }
@@ -516,7 +528,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         close();
         if (t) {
           if (standalone) dispatchPalettePayload({ kind: "view", appId: t.appId, params: t.params });
-          else openView({ appId: t.appId, params: t.params });
+          else { openView({ appId: t.appId, params: t.params }); focusFrontView(); }
         }
         return;
       }

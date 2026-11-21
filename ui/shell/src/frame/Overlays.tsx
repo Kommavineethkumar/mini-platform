@@ -119,9 +119,13 @@ export function Toasts() {
 /** A shortcut written the platform's way (`sc`: ⌘K on a Mac, Ctrl+K elsewhere), separate keys, or words. */
 type Keys = { sc: string } | string[] | string;
 const sc = (s: string): Keys => ({ sc: s });
-const SHORTCUTS: [string, [string, Keys][]][] = [
+/** In the palette: ⌘K, then type. Commands reached this way have no chord of their own (no collision to manage). */
+const inPalette = (typed: string): string => `${formatShortcut("Mod+K")}, then type “${typed}”`;
+/** The sheet's rows by group. Exported for the chord-collision test. */
+export const SHORTCUTS: [string, [string, Keys][]][] = [
   ["General", [["Command palette", sc("Mod+K")], ["All apps", sc("Mod+Shift+A")], ["Settings", sc("Mod+,")], ["Keyboard shortcuts", sc("Mod+/")], ["Switch workspace", "Two-finger swipe on sidebar, or Ctrl+Shift+[ / ]"], ["Close dialog or menu", sc("Esc")]]],
   ["Layout", [["Toggle sidebar", sc("Mod+\\")], ["One pane", sc("Mod+1")], ["Two panes", sc("Mod+2")], ["Three panes", sc("Mod+3")], ["Close view", sc("Mod+W")], ["Edit layout", sc("Mod+Shift+E")], ["Appearance & layout", sc("Mod+Shift+L")]]],
+  ["Workspace", [["Search this workspace", inPalette("what you are looking for")], ["Switch to a workspace by name", inPalette("its name")], ["Launch a recipe", inPalette("recipe")], ["Save this workspace as a recipe", inPalette("save recipe")]]],
   ["Palette", [["Move through results", ["↑", "↓"]], ["Run", sc("Enter")], ["Edit fields", sc("Tab")], ["Ask the agent instead", sc("Mod+Enter")]]],
   ["Arrange", [["Move a view", "Drag its header"], ["Cancel a move", sc("Esc")], ["Resize panes", "Drag a grip, or press ← → on it"], ["Reset sizes", "Double-click a grip"]]],
 ];

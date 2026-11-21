@@ -4,6 +4,7 @@
 import { useRef, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Field } from "@mini/kit";
 import { appById, toast } from "../state/store";
+import { focusFrontView } from "./focusReturn";
 import { launchRecipe, planSavedRecipe, recipeLaunchId, savedLayouts, type RecipePlan } from "../state/savedLayouts";
 
 const appName = (id: string) => appById.value.get(id)?.manifest.name ?? id;
@@ -28,15 +29,17 @@ export function RecipeLaunchDialog({ id }: { id: string }) {
     setErr(""); setBusy(true);
     // The gate: launchRecipe waits here until the person presses Launch (true) or goes back / cancels (false).
     void launchRecipe(id, input(), (planned) => new Promise<boolean>((resolve) => { decide.current = resolve; setPlan(planned); setBusy(false); }))
-      .then((r) => { if (r.ok) { decide.current = null; recipeLaunchId.value = null; } else setBusy(false); });
+      .then((r) => { if (r.ok) { decide.current = null; recipeLaunchId.value = null; focusFrontView(); } else setBusy(false); });
   };
   const back = () => { decide.current?.(false); decide.current = null; setPlan(null); };
   const launch = () => { setBusy(true); decide.current?.(true); decide.current = null; };
   const copy = (text: string) => { void navigator.clipboard?.writeText(text).then(() => toast("Command copied.", { icon: "check" }), () => {}); };
 
+  // Each step is its own Dialog (`key`), so focus moves into the step on screen: the review's Launch (or Copy), or the
+  // form's name field after Back. One Dialog for both would leave focus on the removed field, outside the dialog.
   if (plan) {
     return (
-      <Dialog title={`Launch “${recipe.name}”?`} sub="Check what will happen. Nothing runs on its own." width={460} onClose={close}
+      <Dialog key="review" title={`Launch “${recipe.name}”?`} sub="Check what will happen. Nothing runs on its own." width={460} onClose={close}
         footer={<><Button kind="ghost" onClick={back} disabled={busy}>Back</Button><Button kind="primary" disabled={busy} onClick={launch}>Launch</Button></>}>
         <div class="recipe-review" style={{ fontSize: "var(--fs-body)", display: "grid", gap: "8px" }}>
           <div>Creates the workspace <b>{plan.workspace}</b> and switches to it. The workspace open now is not changed.</div>
@@ -54,7 +57,7 @@ export function RecipeLaunchDialog({ id }: { id: string }) {
     );
   }
   return (
-    <Dialog title={`New workspace from “${recipe.name}”`} sub="The recipe brings the apps and their arrangement, never their content." width={460} onClose={close}
+    <Dialog key="form" title={`New workspace from “${recipe.name}”`} sub="The recipe brings the apps and their arrangement, never their content." width={460} onClose={close}
       footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" disabled={busy} onClick={review}>Review</Button></>}>
       <Field label="Workspace name" value={workspace} onInput={setWorkspace} placeholder="Review PR 1234" autoFocus onEnter={review} />
       <Field label="Address to open (optional)" value={url} onInput={setUrl} placeholder="https://github.com/org/repo/pull/1234" mono hint="Opens in the recipe's Browser." onEnter={review} />
