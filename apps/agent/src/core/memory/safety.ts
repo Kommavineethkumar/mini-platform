@@ -55,6 +55,30 @@ export function looksSecret(text: string): boolean {
   return SECRET_PATTERNS.some((r) => r.test(t)) || hasCardNumber(t);
 }
 
+/** The marker a redacted secret is replaced with. */
+export const REDACTED = "[redacted]";
+
+/**
+ * The text with every credential-looking run (the patterns `looksSecret` refuses, card numbers included) replaced by
+ * `[redacted]`, and how many were replaced. Used for reviewed context on its way to a model provider.
+ */
+export function redactSecrets(text: string): { text: string; count: number } {
+  let out = String(text ?? "");
+  let count = 0;
+  for (const re of SECRET_PATTERNS) {
+    out = out.replace(new RegExp(re.source, re.flags.includes("g") ? re.flags : `${re.flags}g`), () => {
+      count++;
+      return REDACTED;
+    });
+  }
+  out = out.replace(/(?<![\d-])(?:\d[ -]?){13,19}(?![\d-])/g, (m) => {
+    if (!hasCardNumber(m)) return m;
+    count++;
+    return REDACTED;
+  });
+  return { text: out, count };
+}
+
 const SENSITIVE: { label: string; re: RegExp }[] = [
   { label: "health", re: /\b(?:diagnos(?:ed|is)|cancer|diabet(?:es|ic)|\bhiv\b|depress(?:ion|ed)|anxiety|therap(?:y|ist)|medication|prescri(?:bed|ption)|pregnan(?:t|cy)|surgery|disorder|chronic (?:pain|illness|condition)|illness|disease|mental health|adhd|autis(?:m|tic)|bipolar|migraines?|my doctor)\b/i },
   { label: "sexuality or gender identity", re: /\b(?:gay|lesbian|bisexual|transgender|queer|sexual orientation|asexual|non-?binary|gender identity|coming out)\b/i },
