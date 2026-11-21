@@ -32,6 +32,14 @@ describe("message validation", () => {
     const r = parseInit({ ...good, view: { id: "diagnostics", instance: "i", slot: "settings-page" } } as any);
     expect(r.ok && r.init.view.slot).toBe("settings-page");
   });
+  it("keeps init.material only when it is Liquid Glass (Classic and older shells omit it)", () => {
+    const liquid = parseInit({ ...good, material: "liquid" } as any);
+    expect(liquid.ok && liquid.init.material).toBe("liquid");
+    for (const material of [undefined, "classic", "glass", 1]) {
+      const r = parseInit({ ...good, material } as any);
+      expect(r.ok && "material" in r.init).toBe(false);
+    }
+  });
   it("keeps init.view.resume only when it is true (older shells omit it)", () => {
     const r = parseInit({ ...good, view: { ...good.view, params: { tabId: "t" }, resume: true } } as any);
     expect(r.ok && r.init.view).toMatchObject({ params: { tabId: "t" }, resume: true });

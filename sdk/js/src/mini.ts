@@ -7,7 +7,7 @@ import { MiniApiError, toMiniError } from "./errors";
 import { FetchLike, HostClient, errorFrom, isHostPath, readJson } from "./http";
 import { makePty } from "./pty";
 import { makeGit } from "./git";
-import { Envelope, InitInfo, SLOTS, Theme, isRecord } from "./protocol";
+import { Envelope, InitInfo, Material, SLOTS, Theme, isRecord } from "./protocol";
 import type { ActionMap } from "./worker";
 import { sseEvents } from "./sse";
 import { makeUi, MiniUi } from "./ui";
@@ -116,8 +116,8 @@ export interface MiniEnv {
   bridge: BridgeEnv;
   fetch: FetchLike;
   WebSocket?: WSCtor;
-  /** Element receiving the `dark` class (default `document.documentElement`). */
-  root?: { classList: { toggle(c: string, on?: boolean): unknown } } | null;
+  /** Element receiving the `dark` class and the `data-material` attribute (default `document.documentElement`). */
+  root?: { classList: { toggle(c: string, on?: boolean): unknown }; dataset?: Record<string, string | undefined> } | null;
   document?: Document;
 }
 
@@ -169,10 +169,13 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   let audience: AudienceContext = {};
   const emit = <K extends keyof MiniEventMap>(k: K, v: MiniEventMap[K]) => local.get(k)?.forEach((cb) => { try { cb(v); } catch (e) { console.error("[mini] listener failed", e); } });
 
-  function applyTheme(t: Theme) {
+  /** Liquid Glass sets `data-material="liquid"` on the root so an app's own CSS can follow; Classic removes it. */
+  function applyTheme(t: Theme, material: Material | undefined) {
     const root = getEnv().root;
     root?.classList.toggle("mini", true);
     root?.classList.toggle("dark", t === "dark");
+    if (!root?.dataset) return;
+    if (material) root.dataset.material = material; else delete root.dataset.material;
   }
 
   /** Bridge listeners registered before the bridge exists (`mini.collab`); attached in `wire`. */
@@ -180,7 +183,14 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
 
   function wire(b: Bridge) {
     for (const [type, cb] of bridgeSubs) b.on(type, cb);
-    b.on("theme", (m) => { if (m.theme === "light" || m.theme === "dark") { need().theme = m.theme; applyTheme(m.theme); emit("theme", m.theme); } });
+    b.on("theme", (m) => {
+      if (m.theme !== "light" && m.theme !== "dark") return;
+      const s = need();
+      s.theme = m.theme;
+      if (m.material === "liquid") s.material = "liquid"; else delete s.material;
+      applyTheme(m.theme, s.material);
+      emit("theme", m.theme);
+    });
     b.on("context", (m) => { if (isRecord(m.context)) { need().context = m.context as unknown as Context; emit("context", need().context); } });
     b.on("visibility", (m) => emit("visibility", !!m.visible));
     b.on("sidebar", (m) => {
@@ -422,7 +432,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       claimedInstance = opts.standalone ? opts.standalone.view?.instance : init.view?.instance;
       client = new HostClient(init.hostUrl, init.token, e.fetch, claimedInstance);
       events = new EventsSocket(() => http().wsUrl("/api/v1/events"), e.WebSocket);
-      applyTheme(init.theme);
+      applyTheme(init.theme, init.material);
       wire(bridge);
       layoutEdit?.announce();
       announceMode(); // a consumer that subscribed or left while the handshake was in flight

@@ -47,7 +47,7 @@ export function makeFetch(handler: (c: Call) => Response | Promise<Response> | {
   return { fetch, calls };
 }
 
-export const fakeRoot = () => { const classes = new Set<string>(); return { classes, classList: { toggle: (c: string, on?: boolean) => { (on === undefined ? !classes.has(c) : on) ? classes.add(c) : classes.delete(c); } } }; };
+export const fakeRoot = () => { const classes = new Set<string>(); return { classes, dataset: {} as Record<string, string | undefined>, classList: { toggle: (c: string, on?: boolean) => { (on === undefined ? !classes.has(c) : on) ? classes.add(c) : classes.delete(c); } } }; };
 
 export async function readyMini(fetchHandler: Parameters<typeof makeFetch>[0] = () => ({ json: {} }), extra: Partial<MiniEnv> = {}) {
   const shell = makeShell();
