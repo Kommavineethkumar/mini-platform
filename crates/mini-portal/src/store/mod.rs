@@ -294,6 +294,13 @@ pub trait Tx: escalation::EscalationTx {
     /// Marks every live version retracted; returns how many rows changed.
     fn retract_skill(&mut self, org_id: &str, name: &str, at: i64) -> MiniResult<u64>;
     fn skill_names(&mut self, org_id: &str) -> MiniResult<Vec<String>>;
+    // workspace kits (versioned, org level)
+    fn kits_latest(&mut self, org_id: &str) -> MiniResult<Vec<KitRow>>;
+    fn kit_versions(&mut self, org_id: &str, name: &str) -> MiniResult<Vec<KitRow>>;
+    fn kit_max_version(&mut self, org_id: &str, name: &str) -> MiniResult<i64>;
+    fn insert_kit(&mut self, k: &KitRow) -> MiniResult<()>;
+    fn retract_kit(&mut self, org_id: &str, name: &str, at: i64) -> MiniResult<u64>;
+    fn kit_names(&mut self, org_id: &str) -> MiniResult<Vec<String>>;
     fn scoped_skills_latest(&mut self, org_id: &str, scope_kind: &str, scope_id: &str) -> MiniResult<Vec<ScopedSkillRow>>;
     fn scoped_skill_versions(&mut self, org_id: &str, scope_kind: &str, scope_id: &str, name: &str) -> MiniResult<Vec<ScopedSkillRow>>;
     fn scoped_skill_max_version(&mut self, org_id: &str, scope_kind: &str, scope_id: &str, name: &str) -> MiniResult<i64>;

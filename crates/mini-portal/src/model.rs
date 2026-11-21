@@ -424,6 +424,19 @@ pub struct SkillRow {
     pub retracted_at: Option<i64>,
 }
 
+/// One published version of a workspace kit (docs/PORTAL_API.md § Workspace kits). `body` is the validated kit JSON.
+#[derive(Debug, Clone)]
+pub struct KitRow {
+    pub org_id: String,
+    pub name: String,
+    pub version: i64,
+    pub description: String,
+    pub body: String,
+    pub created_by: String,
+    pub created_at: i64,
+    pub retracted_at: Option<i64>,
+}
+
 #[derive(Debug, Clone)]
 pub struct ScopedSkillRow {
     pub org_id: String,
