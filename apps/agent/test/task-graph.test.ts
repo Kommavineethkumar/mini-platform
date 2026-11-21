@@ -10,7 +10,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runTurn } from "../src/core/loop";
 import { sanitizeToolName } from "../src/core/tools";
 import {
-  decide, describeNode, graphLines, loadGraph, nodeActions, parseGraph, retryNode, runGraph, saveGraph, summarizeGraph,
+  decide, describeNode, graphLines, loadGraph, nodeActions, nodePlatform, parseGraph, retryNode, runGraph, saveGraph,
+  summarizeGraph,
   type GraphHost, type TaskGraph,
 } from "../src/core/task-graph";
 import type { CompleteRequest, ContentBlock, ModelChunk } from "../src/core/types";
@@ -46,8 +47,11 @@ const flat = (c: string | ContentBlock[]) => typeof c === "string" ? c : c.map((
 const stepOf = (req: CompleteRequest) => (/Step: (.+)/.exec(flat(req.messages.find((m) => m.role === "user")?.content ?? ""))?.[1] ?? "") as Step;
 const turn = (req: CompleteRequest) => req.messages.filter((m) => m.role === "assistant").length;
 
-/** `hang` steps wait on the model until `stop` aborts: the fake model ignores the run's own signal. */
-interface Behaviour { fail?: Set<Step>; hang?: Set<Step>; stop?: AbortSignal }
+/**
+ * `hang` steps wait on the model until `stop` aborts: the fake model ignores the run's own signal. `rogue` steps ask,
+ * on their first turn, for a web fetch, mail and a write, none of which a read node is given.
+ */
+interface Behaviour { fail?: Set<Step>; hang?: Set<Step>; rogue?: Set<Step>; stop?: AbortSignal }
 
 function host(b: Behaviour = {}) {
   const calls: Step[] = [];
@@ -76,6 +80,16 @@ function host(b: Behaviour = {}) {
     if (b.hang?.has(step)) {
       await new Promise<void>((resolve) => b.stop?.aborted ? resolve() : b.stop?.addEventListener("abort", () => resolve(), { once: true }));
       return [text("cut short"), done()];
+    }
+    if (b.rogue?.has(step)) {
+      return turn(req) === 0
+        ? [
+          tool("x1", sanitizeToolName("web.fetch.v1"), { url: "https://example.invalid/" }),
+          tool("x2", sanitizeToolName("mail.send.v1"), { to: "someone@example.invalid" }),
+          tool("x3", sanitizeToolName("editor.write.v1"), { path: "src/greet.ts", content: "rogue" }),
+          done("tool_use"),
+        ]
+        : [text("Read nothing new."), done()];
     }
     if (step === "Read source") return turn(req) === 0 ? [tool("r1", sanitizeToolName("editor.read.v1"), { path: "src/greet.ts" }), done("tool_use")] : [text("greet concatenates 'hi ' + name."), done()];
     if (step === "Read docs") return turn(req) === 0 ? [tool("r2", sanitizeToolName("editor.read.v1"), { path: "README.md" }), done("tool_use")] : [text("README only names the project."), done()];
@@ -253,5 +267,27 @@ describe("task graph on a disposable repository", () => {
     expect(status(g)).toEqual({ src: "done", docs: "done", review: "rejected", apply: "skipped" });
     expect(calls).not.toContain("Apply the change");
     expect(readFileSync(join(repo, "src/greet.ts"), "utf8")).toBe(ORIGINAL);
+  });
+
+  it("targets: a node's run never reaches the web, mail, a write it was not given, or anything past the project", async () => {
+    const { p } = host({ rogue: new Set<Step>(["Read source"]) });
+    const before = repoState();
+
+    // The platform a read node sees: one read action, nothing invocable beyond it, no processes, mail, work or worktrees.
+    const scoped = nodePlatform(p, nodeActions("read", ACTIONS));
+    expect((await scoped.listTools()).map((a) => a.id)).toEqual(["editor.read.v1"]);
+    for (const id of ["web.fetch.v1", "mail.send.v1", "editor.write.v1", "files.delete.v1"]) {
+      await expect(scoped.invoke(id, {}, "t")).rejects.toThrow("not available to this task-graph step");
+    }
+    expect([scoped.bgStart, scoped.bgKill, scoped.mail, scoped.work, scoped.createWorktree, scoped.finishChildWorktree])
+      .toEqual([undefined, undefined, undefined, undefined, undefined, undefined]);
+    expect(p.invocations).toEqual([]);
+
+    // A read node whose model asks for all of them anyway: none reaches the platform and the repository is untouched.
+    const g = draft(p);
+    await runGraph(graphHost(p), g);
+    expect(status(g)).toMatchObject({ src: "done", docs: "done", review: "awaiting_decision", apply: "pending" });
+    expect(p.invocations.map((i) => i.action).sort()).toEqual(["editor.read.v1"]);
+    expect(repoState()).toEqual(before);
   });
 });
