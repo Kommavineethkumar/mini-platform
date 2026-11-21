@@ -86,6 +86,7 @@ Single objects are wrapped under their name and lists under the plural name; the
 | `GET/POST /orgs/{o}/board-templates` · `DELETE …/{id}` · `POST …/{id}/apply` | `{templates}` · `{template}` · `{ok}` · apply result (§ Board templates) |
 | `GET /orgs/{o}/events?since=&limit=` | `{events:[{seq, ts, action, actorId, workspaceId?, projectId?, targetType?, targetId?, detail}], nextSeq, resync}` or a `text/event-stream` (§ Org events) |
 | `GET/POST /orgs/{o}/snapshots` · `GET /snapshots/{id}` · `DELETE /snapshots/{id}` | `{snapshots}` · `{snapshot}` · `{snapshot}` · `{ok: true}` (§ Shared snapshots) |
+| `GET/POST /orgs/{o}/release-records` · `GET /orgs/{o}/release-records/{id}[?version=]` · `POST …/{id}/items` · `…/sync` · `…/signoff` · `…/decision` | `{records}` · record view · new version · new version · sign-off · decision (§ Release decision records) |
 | `GET /admin/orgs` · `GET /admin/stats` | `{orgs}` · counts object |
 
 The invite `token` and `url` are returned **once**, by `POST /orgs/{o}/invites`; later reads (`GET …/invites`) never include them.
@@ -396,6 +397,17 @@ For each new event, the host:
 5. On `429` it emits `portal.rate_limited` `{account, orgId, retryAfterMs}` and waits. An unreachable portal marks the account `offline` (the cached tree keeps working) and is retried with bounded backoff and jitter. A portal that answers `404` or rejects SSE uses JSON polling and is asked about SSE again after ten minutes.
 
 `portal.event`, `portal.invalidate`, `portal.resync` and `portal.rate_limited` go to the shell over the host's event stream, and to the installed first-party apps that follow the org (Team Board `dev.mini.teamboard`, Portal `dev.mini.portal`, Dashboard `dev.mini.dashboard`) as a copy tagged with that app's id, because an app token only receives events tagged with its own id. The shell, which sees every event, should use the copy that has no `app_id`. They are **not** on the third-party event allowlist (`mini_contract::events_allowlist`), because they say who did what in a team.
+
+## Release decision records
+
+Two teams (workspaces) of one organisation bring accepted deliverables, check results, explicit risks and evidence links into one read-only record. Recording a decision ships and deploys nothing.
+
+* `POST /orgs/{o}/release-records` `{title, workspaceIds: [a, b]}` opens a record; `POST …/{id}/items` `{baseVersion, items}` replaces the caller's team's items as a new version (stale `baseVersion` → `409 stale_version`; a team cannot touch the other team's items).
+* Only an accepted deliverable can enter a record; evidence links must point at a live snapshot of the organisation.
+* `GET …/{id}[?version=]` returns `{readOnly, record, selected, needsSync, versions, actions, viewer}`. Each item carries `currentStatus` and `changedSinceVersion`, so a revoked or expired evidence link stays visible. `POST …/{id}/sync` records such changes as a new version.
+* `POST …/{id}/signoff` `{version, contentHash, note}` and `POST …/{id}/decision` `{version, contentHash, choice: proceed|hold, reason}` are for a team's lead only and must quote the version and hash they saw (`409 version_mismatch` otherwise). A decision needs a sign-off first. A new version needs fresh sign-off; earlier versions and their actions are never rewritten.
+* When both leads have decided on the same version the record freezes (`outcome`: `proceed`, `hold` or `split`) and later writes fail with `409 record_frozen`.
+* People outside both teams who are not org admins get `404`; a plain member of a team can read but not act. Leads of unrelated teams cannot read the record.
 
 ## Shared snapshots
 
