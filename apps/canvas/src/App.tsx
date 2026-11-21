@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { CollabConflictError, mini, type MiniCollab, type MiniMessages } from "@mini/sdk";
 import { Badge, Button, CollabStatusPill, ErrorNote, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Spinner, Toast, useCollabRoom } from "@mini/kit";
 import { ChatPanel, useCanvasChat } from "./ChatPanel";
+import { wantsChat } from "./chat";
 import { CANVAS_ROOM, capacity, conversion, coordsOf, isAbsolute, liveDrag, readRoom, roomOps, type CanvasRoom, type Coords } from "./collab";
 import {
   DEFAULT_FILL, center, edgePos, emptyHistory, frameAt, moveOps, newClientId, record, removeOps, reorder, stepHistory, toLocal,
@@ -45,7 +46,9 @@ export function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [said, say] = useState("");
   const [layersOpen, setLayersOpen] = useState(false);
-  const [chatOpen, setChatOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(() => { try { return wantsChat(mini.view.params); } catch { return false; /* not hosted yet */ } });
+  // a mention opened from the shell's inbox while the canvas is already open asks for the chat again
+  useEffect(() => mini.on("command", (c) => { if (wantsChat((c as { args?: unknown }).args)) setChatOpen(true); }), []);
   const [historyLen, setHistoryLen] = useState({ undo: 0, redo: 0 });
 
   const roomRef = useRef<CanvasRoom | null>(null);
