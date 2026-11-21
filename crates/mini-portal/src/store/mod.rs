@@ -221,6 +221,12 @@ pub trait Tx {
     fn task_work_renew(&mut self, id: &str, host: &str, at: i64) -> MiniResult<bool>;
     /// The org's tasks of `owner`'s bots with work that is not done, oldest first.
     fn work_for_owner(&mut self, org_id: &str, owner: &str) -> MiniResult<Vec<TaskRow>>;
+    /// The dispatch pause of a work order (its root task), when it ever had one.
+    fn dispatch_pause(&mut self, task_id: &str) -> MiniResult<Option<DispatchPause>>;
+    /// Every work order of the org that was ever paused.
+    fn dispatch_pauses_for_org(&mut self, org_id: &str) -> MiniResult<Vec<DispatchPause>>;
+    /// Compare-and-set of a work order's pause: only while its revision is `expect` (0: it never had one). False when it moved.
+    fn dispatch_pause_swap(&mut self, next: &DispatchPause, expect: i64) -> MiniResult<bool>;
     /// Gives tasks `creator` assigned to the free-text agent `label` the bot `address`; returns their ids.
     fn adopt_legacy_bot_tasks(&mut self, org_id: &str, creator: &str, label: &str, address: &Address) -> MiniResult<Vec<String>>;
     /// The bot's tasks take its registered name.

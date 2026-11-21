@@ -535,6 +535,10 @@ pub fn router(state: PortalState) -> Router {
         .route("/tasks/{id}/move", post(move_task))
         .route("/tasks/{id}/work", get(get_task_work).post(post_task_work))
         .route("/tasks/{id}/work/renew", post(renew_task_work))
+        .route("/orgs/{org}/control-room", get(control_room))
+        .route("/tasks/{id}/control", get(get_task_control))
+        .route("/tasks/{id}/control/pause", post(pause_task_dispatch))
+        .route("/tasks/{id}/control/resume", post(resume_task_dispatch))
         .route("/tasks/{id}/request-approval", post(request_task_approval))
         .route("/tasks/{id}/approve", post(decide_task_approval))
         .route("/tasks/{id}/reject", post(reject_task_approval))
@@ -1802,6 +1806,22 @@ async fn unregister_bot_member(State(s): State<PortalState>, Auth(c): Auth, Path
 
 async fn org_work(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, Q(q): Q<tasks::work::WorkQuery>) -> ApiResult {
     read!(s, c, |tx, u| tasks::work::list(tx, u, &org, &q))
+}
+
+async fn control_room(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| tasks::run_control::room(tx, u, &org))
+}
+
+async fn get_task_control(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| tasks::run_control::get(tx, u, &id))
+}
+
+async fn pause_task_dispatch(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, JsonIn(b): JsonIn<tasks::run_control::PauseIn>) -> ApiResult {
+    write!(s, c, |tx, u| tasks::run_control::pause(tx, u, &id, b))
+}
+
+async fn resume_task_dispatch(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, JsonIn(b): JsonIn<tasks::run_control::ResumeIn>) -> ApiResult {
+    write!(s, c, |tx, u| tasks::run_control::resume(tx, u, &id, b))
 }
 
 async fn renew_task_work(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, JsonIn(b): JsonIn<tasks::work::RenewIn>) -> ApiResult {

@@ -1066,6 +1066,23 @@ pub struct TaskWork {
     pub deferred_until: Option<i64>,
 }
 
+/// Whether new dispatch is paused for one work order (a root task and the subtasks split from it): one row per order, moved only
+/// by compare-and-set on `revision` (Prompt 56, `service::run_control`). No row means never paused (revision 0).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DispatchPause {
+    /// The work order's root task.
+    pub task_id: String,
+    pub org_id: String,
+    pub paused: bool,
+    pub revision: i64,
+    pub reason: String,
+    /// Who paused, who resumed, and when each happened (the last of each).
+    pub paused_by: Option<String>,
+    pub paused_at: Option<i64>,
+    pub resumed_by: Option<String>,
+    pub resumed_at: Option<i64>,
+}
+
 #[cfg(test)]
 mod address_tests {
     use super::*;
