@@ -112,7 +112,7 @@ export function App() {
   const openThreads = views.reduce((n, v) => n + (v.value.resolved ? 0 : 1), 0);
   const me = { id: room?.scope.self?.id ?? "me", name: room?.scope.self?.name ?? "You" };
   const workshop = useWorkshopRoom(collab, room);
-  const ws = useCollabRoom<WorkshopEntry, Session>(workshop.room);
+  const ws = useCollabRoom<WorkshopEntry, never>(workshop.room);
   const [kv] = useState(kvApi);
   const [portal] = useState(portalApi);
   const account = room?.scope.account;
@@ -569,7 +569,7 @@ export function App() {
             composeRequest={composeRequest} onShow={(id) => setSelection(id ? [id] : [])} onClose={() => setFeedbackOpen(false)} />
         )}
         {workshopOpen && team && (
-          <WorkshopPanel room={workshop.room} state={ws} error={workshop.error} me={me} people={workshopPeople(me, rs.peers, readSession(ws.arrangement))}
+          <WorkshopPanel room={workshop.room} state={ws} error={workshop.error} me={me} people={workshopPeople(me, rs.peers, readSession(ws.entries))}
             kv={kv} request={request} onClose={() => setWorkshopOpen(false)} />
         )}
       </div>

@@ -6,11 +6,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { capabilitiesFor, collabScopeKey, type CollabDocArrangement, type CollabDocEntry, type CollabRole, type CollabScope, type WireOp } from "@mini/types";
+import { capabilitiesFor, collabScopeKey, type CollabDocArrangement, type CollabDocEntry, type CollabRole, type CollabScope, type WireOp, type WirePresence } from "@mini/types";
 import { MiniApiError, createCollabRoom, isCollabPermissionError, type CollabDriver, type CollabDriverContext, type CollabDriverEvent, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
 import { useCollabRoom } from "@mini/kit";
 import { WorkshopPanel, type WorkshopRoom } from "../src/WorkshopPanel";
-import { WORKSHOP_ROOM, readSession, validEntry, type Person, type Session, type WorkshopEntry } from "../src/workshop";
+import { WORKSHOP_ROOM, readSession, sessionId, validEntry, type Person, type Session, type WorkshopEntry } from "../src/workshop";
 import { draftKey, type PortalRequest } from "../src/workshopIo";
 
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
@@ -34,18 +34,24 @@ function merge(base: any, mine: any, theirs: any): unknown | null {
 
 /** One portal for every team room: numbers ops with its ifSeq and merge rules, and passes ops and presence on. */
 type Stored = { value?: unknown; seq: number; by: string; tomb?: true };
-/** Another room in the same workspace (the canvas's comments): its own entries, log and seq. */
-interface OtherRoom { log: WireOp[]; entries: Map<string, Stored>; driver: (ctx: CollabDriverContext) => CollabDriver }
-function relay(name = "canvas") {
+/** One room's relay; `room(name)` reaches another room in the same workspace, with its own entries, log and seq. */
+interface Relay {
+  log: WireOp[]; entries: Map<string, Stored>; arrangement: Map<string, Stored>;
+  room(name: string): Relay;
+  pause(): void; step(): void; resume(): void; readonly waiting: number;
+  refuseAfter(n: number): void; hold(user: string): void; release(user: string): void; status(status: "live" | "offline"): void;
+  driver(ctx: CollabDriverContext): CollabDriver;
+}
+function relay(name = "canvas"): Relay {
   let head = 0, paused = false, allowed = Infinity;
-  const rooms = new Map<string, OtherRoom>();
-  const other = (room: string): OtherRoom => { let r = rooms.get(room); if (!r) rooms.set(room, (r = relay(room))); return r; };
+  const rooms = new Map<string, Relay>();
+  const other = (room: string): Relay => { let r = rooms.get(room); if (!r) rooms.set(room, (r = relay(room))); return r; };
   const entries = new Map<string, Stored>();
   const arrangement = new Map<string, Stored>();
   const members = new Set<{ user: string; deliver: (m: CollabDriverEvent) => void; held: CollabDriverEvent[] | null }>();
   const log: WireOp[] = [];
   const waiting: (() => void)[] = [];
-  const net = {
+  const net: Relay = {
     log, entries, arrangement,
     /** The relay for another room by name; this one serves only `name`. */
     room: other,
@@ -121,7 +127,7 @@ function fakeKv() {
 }
 
 /** A `mini.collab` for one device: team rooms go through `net`, personal ones live in its own `mini.kv`. */
-function fakeCollab(scope: CollabScope, net: ReturnType<typeof relay>) {
+function fakeCollab(scope: CollabScope, net: Relay) {
   let cur = scope;
   const subs = new Set<(s: CollabScope) => void>();
   const kv = fakeKv();
@@ -150,7 +156,7 @@ function fakeBoard(failAt?: number) {
   const request: PortalRequest = async <T,>(method: string, _path: string, body?: unknown): Promise<T> => {
     if (method === "GET") return { tasks: tasks.filter((t) => t.labels.includes("Workshop")) } as T;
     creates++;
-    if (creates === failAt && !failed) { failed = true; throw new MiniApiError("unavailable", "The portal did not answer.", 503); }
+    if (creates === failAt && !failed) { failed = true; throw new MiniApiError("upstream_error", "The portal did not answer.", 503); }
     const t = { id: `tsk_${tasks.length + 1}`, ...(body as any) };
     tasks.push(t);
     return { task: t } as T;
@@ -169,14 +175,14 @@ afterEach(() => {
 const tick = async (ms = 20) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
 
 function Harness(p: { room: WorkshopRoom; me: Person; kv: any; request?: PortalRequest }) {
-  const state = useCollabRoom(p.room);
+  const state = useCollabRoom<WorkshopEntry, never>(p.room);
   return <WorkshopPanel room={p.room} state={state} error={null} me={p.me} people={PEOPLE} kv={p.kv} request={p.request} onClose={() => {}} />;
 }
 
 /** One person's device: their own `mini.collab` and `mini.kv`, and the panel open on the workshop room. */
-async function join(net: ReturnType<typeof relay>, role: CollabRole, me: Person, request?: PortalRequest) {
+async function join(net: Relay, role: CollabRole, me: Person, request?: PortalRequest) {
   const c = fakeCollab(teamScope(role, me), net);
-  const room = await c.collab.room<WorkshopEntry, Session>(WORKSHOP_ROOM, { validate: validEntry, presenceMs: 0 });
+  const room = await c.collab.room<WorkshopEntry, never>(WORKSHOP_ROOM, { validate: validEntry, presenceMs: 0 });
   rooms.push(room);
   const host = document.createElement("div");
   document.body.append(host);
@@ -214,10 +220,11 @@ async function join(net: ReturnType<typeof relay>, role: CollabRole, me: Person,
   return ui;
 }
 
-const sessionIn = (net: ReturnType<typeof relay>) => readSession(Object.fromEntries([...net.room(WORKSHOP_ROOM).arrangement].map(([k, a]) => [k, a.value])));
-const ideasIn = (net: ReturnType<typeof relay>) => [...net.room(WORKSHOP_ROOM).entries.entries()].filter(([id, e]) => id.startsWith("i:") && !e.tomb).map(([, e]) => (e.value as any).text).sort();
+const sessionIn = (net: Relay) => readSession([...net.room(WORKSHOP_ROOM).entries].filter(([, e]) => !e.tomb)
+  .map(([id, e]) => ({ id, value: e.value, by: e.by, at: 0, seq: e.seq })));
+const ideasIn = (net: Relay) => [...net.room(WORKSHOP_ROOM).entries.entries()].filter(([id, e]) => id.startsWith("i:") && !e.tomb).map(([, e]) => (e.value as any).text).sort();
 
-async function startWorkshop(net: ReturnType<typeof relay>, board = fakeBoard()) {
+async function startWorkshop(net: Relay, board = fakeBoard()) {
   const a = await join(net, "admin", asha, board.request);
   const b = await join(net, "member", ben);
   await a.type(".wk-form input", "Which onboarding fix do we ship first?");
@@ -245,12 +252,17 @@ describe("a facilitated workshop", () => {
     expect(v.text()).toContain("your role here is view-only");
     expect(v.host.querySelector('section[aria-labelledby="wk-drafts"]')).toBeNull();
 
-    // Only the facilitator moves the workshop on: Ben is offered no control, and the room refuses him before any I/O.
+    // Only the facilitator moves the workshop on. Ben is offered no control, and going round the panel does not help:
+    // the portal lets any member write the room, so what it accepts from him must not count as Asha's workshop.
     expect(b.button("Open review and vote")).toBeNull();
-    const sent = net.room(WORKSHOP_ROOM).log.length;
-    const refused = await b.room.arrange({ session: { ...sessionIn(net)!, stage: "vote" } }).catch((e) => e);
-    expect(isCollabPermissionError(refused)).toBe(true);
-    expect(net.room(WORKSHOP_ROOM).log.length).toBe(sent);
+    const before = sessionIn(net)!;
+    const early = { ...before, stage: "vote", opened: { ...before.opened, vote: Date.now() }, results: [], voters: 0 } satisfies Session;
+    await act(async () => { await b.room.arrange({ session: early } as never); });   // where the draft kept the session
+    await act(async () => { await b.room.update(sessionId(ben.id), { ...early, facilitator: asha }).catch(() => {}); });
+    await tick();
+    for (const who of [a, b, v]) expect(who.host.querySelector('[aria-current="step"]')?.textContent).toBe("Ideas");
+    expect(sessionIn(net)).toEqual(before);
+    expect(net.room(WORKSHOP_ROOM).entries.has(sessionId(ben.id))).toBe(false);   // the validator refused it on his device
 
     // Review and vote: every draft is shared once, by its author, and each device forgets its drafts.
     await a.click("Open review and vote");
@@ -258,7 +270,11 @@ describe("a facilitated workshop", () => {
     expect(ideasIn(net)).toEqual(["An onboarding checklist", "Sample project on first run", "Shorter signup form"]);
     expect(b.kv.store.size).toBe(0);
     expect(a.kv.store.size).toBe(0);
-    expect(v.ideas()).toEqual(["An onboarding checklist", "Shorter signup form", "Sample project on first run"]);
+    // Oldest first, in the order the room took them (which device reveals first is a matter of timing).
+    const bySeq = [...net.room(WORKSHOP_ROOM).entries].filter(([id]) => id.startsWith("i:")).sort(([, x], [, y]) => x.seq - y.seq)
+      .map(([, e]) => (e.value as { text: string }).text);
+    expect(bySeq.slice().sort()).toEqual(["An onboarding checklist", "Sample project on first run", "Shorter signup form"]);
+    expect(v.ideas()).toEqual(bySeq);
     expect(v.button("Vote for: An onboarding checklist")).toBeNull();
 
     await b.click("Vote for: An onboarding checklist");

@@ -6,7 +6,7 @@ import { SECTIONS, applyDecisionTemplate, isDecision, parseReviewDate } from "..
 import type { Task } from "../../teamboard/src/core";
 import {
   LIMITS, advance, ballotId, ballots, decisionProblem, decisionTask, followUpTasks, ideaId, newId, newSession, nextStage, published, publishing,
-  readSession, refIn, refOf, tally, toggleVote, validEntry, visibleIdeas, type Decision, type Idea, type Session, type Stored,
+  readSession, refIn, refOf, sessionId, tally, toggleVote, validEntry, visibleIdeas, type Decision, type Idea, type Session, type Stored,
 } from "../src/workshop";
 import { boardBase, draftKey, loadDrafts, publishDecision, revealDrafts, saveDrafts, type PortalRequest } from "../src/workshopIo";
 
@@ -100,18 +100,46 @@ describe("the stage machine", () => {
     expect(() => advance(s2, withVotes, T0 + 3)).toThrow(/no next stage/);
   });
 
-  it("reads only a well-formed session from the arrangement", () => {
+  it("reads only a well-formed session from its facilitator's own entry", () => {
     const s = decided([idea("aaaaaaaaaaaa")]);
-    expect(readSession({ session: s })).toEqual(s);
-    expect(readSession({})).toBeNull();
-    expect(readSession({ session: { ...s, stage: "later" } })).toBeNull();
-    expect(readSession({ session: { ...s, results: undefined } })).toBeNull();
-    expect(readSession({ session: { ...s, facilitator: { id: "bad id!", name: "x" } } })).toBeNull();
-    expect(readSession({ session: { ...s, stage: "published" } })).toBeNull();
+    const own = (v: unknown, by = asha.id, id = sessionId(asha.id)) => stored(id, v, by);
+    expect(readSession([own(s)])).toEqual(s);
+    expect(readSession([])).toBeNull();
+    expect(readSession([own({ ...s, stage: "later" })])).toBeNull();
+    expect(readSession([own({ ...s, results: undefined })])).toBeNull();
+    expect(readSession([own({ ...s, stage: "published" })])).toBeNull();
     const p = publishing(s, decision(s), asha, T0 + 3);
-    expect(readSession({ session: p })?.publication?.state).toBe("publishing");
+    expect(readSession([own(p)])?.publication?.state).toBe("publishing");
     const done = published(p, asha, T0 + 4, { id: "tsk_d", title: "Ship the checklist first" }, [{ id: "tsk_1", title: "Draft", assignee: ben }]);
-    expect(readSession({ session: done })?.stage).toBe("published");
+    expect(readSession([own(done)])?.stage).toBe("published");
+  });
+
+  // The permission finding: the portal lets any member write any entry (and arrange the room), so the workshop must not
+  // trust where a session sits, only who the portal says wrote it. Each of these is a member trying to run Asha's workshop.
+  it("ignores a session anyone but its facilitator wrote", () => {
+    const s = at("collect");
+    const mine = stored(sessionId(asha.id), s, asha.id);
+    // Ben rewrites Asha's entry to close her vote early: the portal records him as the writer, so it does not count.
+    const forged = stored(sessionId(asha.id), advance(s, [], T0 + 1), ben.id);
+    expect(readSession([mine])).toEqual(s);
+    expect(readSession([forged])).toBeNull();
+    // Ben names Asha as facilitator in his own entry: the entry is not hers, so the validator refuses it.
+    expect(validEntry(sessionId(ben.id), s)).toMatch(/not this person's workshop/);
+    expect(readSession([stored(sessionId(ben.id), s, ben.id)])).toBeNull();
+    // Ben marks Asha's publication as done by himself: a publication only counts when its writer is the facilitator.
+    const d = decided([idea("aaaaaaaaaaaa")]);
+    const benPublishing = publishing(d, decision(d), ben, T0 + 3);
+    expect(readSession([stored(sessionId(asha.id), benPublishing, asha.id)])).toBeNull();
+  });
+
+  it("keeps the running workshop when a teammate starts another, and shows the last published one after", () => {
+    const first = stored(sessionId(asha.id), at("vote"), asha.id);
+    const later = stored(sessionId(ben.id), { ...newSession("bbbbbbbbbbbb", "Something else", ben, T0 + 50) }, ben.id);
+    expect(readSession([later, first])?.id).toBe(S);
+    const d = decided([idea("aaaaaaaaaaaa")]);
+    const done = published(publishing(d, decision(d), asha, T0 + 3), asha, T0 + 4, { id: "tsk_d", title: "t" }, []);
+    expect(readSession([stored(sessionId(asha.id), done, asha.id)])?.stage).toBe("published");
+    expect(readSession([stored(sessionId(asha.id), done, asha.id), later])?.id).toBe("bbbbbbbbbbbb");
   });
 
   it("says what is missing from a decision", () => {

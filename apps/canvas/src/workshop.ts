@@ -1,16 +1,19 @@
 // Workshops on a shared Canvas board: one facilitated flow from private drafts to a published decision. Pure: types,
 // validation, the stage machine, what each person may see, the tally, and the records sent to Teamboard.
 //
-// Kept in the `canvas-workshop` room beside the canvas room, apart from frame comments (feedback.ts):
-//   arrangement "session"           -> Session  the stage, the frozen results, the decision and its publication. The
-//                                               portal lets only people who may arrange the room change it (admins in a
-//                                               workspace, also project managers in a project), so only they facilitate.
+// Kept in the `canvas-workshop` room beside the canvas room, apart from frame comments (feedback.ts). Every record is an
+// entry, because an entry carries `by`, the writer the portal recorded, and that is what each record is checked against:
+//   entry "w:<user>"                -> Session  a workshop run by <user>: the stage, the frozen results, the decision and
+//                                               its publication. It counts only when the portal says <user> wrote it.
 //   entry "i:<session>:<draft>"     -> Idea     a submitted idea, written by its author once the vote opens
 //   entry "v:<session>:<user>"      -> Ballot   one per voter; it only counts when the portal says the voter wrote it
 // Drafts never enter the room: they wait in this device's storage until the facilitator opens the vote (workshopIo.ts).
+//
+// Why not the room's arrangement: the portal lets every member arrange a team room and the SDK does not say who wrote an
+// arrangement key, so a session kept there could be moved on, reset or rewritten by anyone who can write the board.
+// Whoever starts a workshop facilitates it; only they can move it on or publish it, and every client enforces that here.
 
 export const WORKSHOP_ROOM = "canvas-workshop";
-export const SESSION_KEY = "session";
 export const WORKSHOP_LABEL = "Workshop";
 export const DECISION_LABEL = "Decision";
 
@@ -40,12 +43,12 @@ export interface Result { idea: string; text: string; author: Person; votes: num
 export interface FollowUp { title: string; assignee: Person; due: string | null }
 export interface Decision { idea: string; title: string; rationale: string; review: string | null; followUps: FollowUp[] }
 export interface TaskRef { id: string; title: string; assignee?: Person }
-/** "publishing" is written before the first task is created, so a retry (by anyone who may facilitate) knows to look. */
+/** "publishing" is written before the first task is created, so a retry (by the facilitator, on any device) knows to look. */
 export interface Publication { state: "publishing" | "published"; by: Person; at: number; decisionTask?: TaskRef; tasks?: TaskRef[] }
 
 export interface Idea { kind: "idea"; session: string; author: Person; text: string }
 export interface Ballot { kind: "ballot"; session: string; ideas: string[] }
-export type WorkshopEntry = Idea | Ballot;
+export type WorkshopEntry = Idea | Ballot | Session;
 /** An entry as the room hands it over: `by` is the writer the portal recorded, not anything the writer claimed. */
 export interface Stored<T> { id: string; value: T; by: string; at: number; seq: number }
 export interface IdeaView { id: string; text: string; author: Person; at: number }
@@ -62,6 +65,8 @@ export function newId(rand: (n: number) => Uint8Array = (n) => crypto.getRandomV
   for (const b of rand(12)) s += ID_CHARS[b % ID_CHARS.length];
   return s;
 }
+/** The entry a person's workshop lives in: one per facilitator, so nobody else's write can pass for theirs. */
+export const sessionId = (user: string) => `w:${user}`;
 export const ideaId = (session: string, draft: string) => `i:${session}:${draft}`;
 export const ballotId = (session: string, user: string) => `v:${session}:${user}`;
 
@@ -87,6 +92,11 @@ export function ideaProblem(t: string): string | null {
 /** The room's validator: a malformed entry from any client is refused on write and never shown. */
 export function validEntry(id: string, value: unknown): string | null {
   if (!isRecord(value)) return "not a workshop entry";
+  if (id.startsWith("w:")) {
+    const user = id.slice(2);
+    if (!USER.test(user) || !isRecord(value.facilitator) || value.facilitator.id !== user) return "not this person's workshop";
+    return sessionProblem(value);
+  }
   const [kind, session, rest, extra] = id.split(":");
   if (extra !== undefined || !RAND.test(session ?? "") || value.session !== session) return "not a workshop entry id";
   if (kind === "i") {
@@ -127,22 +137,49 @@ export function decisionProblem(d: unknown, results: readonly Result[]): string 
   return null;
 }
 
-/** The workshop in the room's arrangement, or null when there is none or it is malformed (it is then ignored). */
-export function readSession(arrangement: Readonly<Record<string, unknown>>): Session | null {
-  const s = arrangement[SESSION_KEY];
-  if (!isRecord(s) || s.kind !== "workshop" || typeof s.id !== "string" || !RAND.test(s.id)) return null;
-  if (!text(s.title, LIMITS.title) || !isPerson(s.facilitator) || !STAGES.includes(s.stage as Stage) || !isRecord(s.opened)) return null;
+/** Why a value is not a well-formed session, or null. */
+export function sessionProblem(s: unknown): string | null {
+  if (!isRecord(s) || s.kind !== "workshop" || typeof s.id !== "string" || !RAND.test(s.id)) return "not a workshop";
+  if (!text(s.title, LIMITS.title) || !isPerson(s.facilitator) || !STAGES.includes(s.stage as Stage) || !isRecord(s.opened)) return "the workshop is malformed";
   const stage = s.stage as Stage;
-  if (s.results !== undefined && !resultsOk(s.results)) return null;
-  if ((stage === "decide" || stage === "published") && s.results === undefined) return null;
-  if (s.decision !== undefined && decisionProblem(s.decision, s.results as Result[] ?? []) !== null) return null;
+  if (!Object.entries(s.opened).every(([k, v]) => STAGES.includes(k as Stage) && typeof v === "number") || typeof s.opened.collect !== "number") return "the stage times are malformed";
+  if (s.results !== undefined && !resultsOk(s.results)) return "the results are malformed";
+  if ((stage === "decide" || stage === "published") && s.results === undefined) return "a closed vote has no results";
+  if (s.voters !== undefined && !(Number.isInteger(s.voters) && (s.voters as number) >= 0)) return "the voter count is malformed";
+  if (s.decision !== undefined && decisionProblem(s.decision, s.results as Result[] ?? []) !== null) return "the decision is malformed";
   const p = s.publication;
   if (p !== undefined) {
-    if (!isRecord(p) || (p.state !== "publishing" && p.state !== "published") || !isPerson(p.by) || typeof p.at !== "number" || s.decision === undefined) return null;
-    if (p.state === "published" && (!taskRefOk(p.decisionTask) || !Array.isArray(p.tasks) || !p.tasks.every(taskRefOk))) return null;
+    if (!isRecord(p) || (p.state !== "publishing" && p.state !== "published") || !isPerson(p.by) || typeof p.at !== "number" || s.decision === undefined) return "the publication is malformed";
+    if (p.state === "published" && (!taskRefOk(p.decisionTask) || !Array.isArray(p.tasks) || !p.tasks.every(taskRefOk))) return "the publication is malformed";
   }
-  if (stage === "published" && (p as Publication | undefined)?.state !== "published") return null;
-  return s as unknown as Session;
+  if (stage === "published" && (p as Publication | undefined)?.state !== "published") return "a published workshop has no publication";
+  return null;
+}
+
+/**
+ * The session in one entry, or null. It counts only when the portal recorded its facilitator as the writer: a write
+ * by anyone else (a member who may write the board but does not run this workshop) is ignored, whatever it claims.
+ */
+export function ownSession(e: Stored<unknown>): Session | null {
+  if (!e.id.startsWith("w:") || e.by !== e.id.slice(2) || validEntry(e.id, e.value) !== null) return null;
+  const s = e.value as Session;
+  return s.publication === undefined || s.publication.by.id === e.by ? s : null;
+}
+
+/**
+ * The board's workshop: the one running (started earliest, so a later start cannot push it aside), else the one
+ * published last. Null when there is none.
+ */
+export function readSession(entries: readonly Stored<unknown>[]): Session | null {
+  let running: Session | null = null, done: Session | null = null;
+  for (const e of entries) {
+    const s = ownSession(e);
+    if (!s) continue;
+    const start = s.opened.collect ?? 0;
+    if (s.stage !== "published") { if (!running || start < (running.opened.collect ?? 0) || (start === running.opened.collect && s.id < running.id)) running = s; }
+    else if (!done || (s.opened.published ?? 0) > (done.opened.published ?? 0)) done = s;
+  }
+  return running ?? done;
 }
 
 // ---------------------------------------------------------------- the stage machine

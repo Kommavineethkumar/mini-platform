@@ -1,8 +1,9 @@
 // The canvas's workshop panel: one facilitated flow (workshop.ts) in the `canvas-workshop` room beside the canvas,
 // laid out as a list so adding an idea and voting need no dragging. Stages: ideas (drafts stay on each device) →
 // review and vote (drafts revealed) → decide (results frozen) → published (a Teamboard decision and its follow-ups).
-// Only someone who may arrange the room facilitates; the portal refuses anyone else's stage change. View-only
-// members follow along and are told why they cannot add or vote.
+// Whoever starts a workshop facilitates it: only their own writes move it on or publish it (workshop.ts ignores a
+// stage change anyone else writes, so hiding the controls here is a courtesy, not the guard). View-only members follow
+// along and are told why they cannot add or vote.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { isCollabPermissionError, type CollabRoom, type Kv, type MiniCollab } from "@mini/sdk";
 import { Button, ErrorNote, IconButton, Pill, Spinner, type CollabRoomState } from "@mini/kit";
@@ -10,13 +11,14 @@ import type { CollabScope } from "@mini/types";
 import type { CanvasRoom } from "./collab";
 import {
   LIMITS, STAGES, STAGE_NAME, WORKSHOP_ROOM, advance, ballotId, ballots, decisionProblem, ideaProblem, newId, newSession, nextStage,
-  published, publishing, readSession, toggleVote, validEntry, visibleIdeas,
+  published, publishing, readSession, sessionId, toggleVote, validEntry, visibleIdeas,
   type Decision, type FollowUp, type Person, type Session, type Stored, type WorkshopEntry,
 } from "./workshop";
 import { boardBase, loadDrafts, publishDecision, revealDrafts, saveDrafts, type Draft, type PortalRequest } from "./workshopIo";
 
-export type WorkshopRoom = CollabRoom<WorkshopEntry, Session>;
-export type WorkshopState = CollabRoomState<WorkshopEntry, Session>;
+/** Everything is an entry (see workshop.ts for why the arrangement is not used). */
+export type WorkshopRoom = CollabRoom<WorkshopEntry, never>;
+export type WorkshopState = CollabRoomState<WorkshopEntry, never>;
 
 const explain = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
@@ -30,7 +32,7 @@ export function useWorkshopRoom(collab: MiniCollab | undefined, canvas: CanvasRo
     if (!collab || !canvas || canvas.scope.kind === "personal") return;
     let live = true, opened: WorkshopRoom | null = null;
     // Presence is the canvas room's: a second heartbeat would only count everyone twice.
-    collab.room<WorkshopEntry, Session>(WORKSHOP_ROOM, { validate: validEntry, presenceMs: 0 }).then(
+    collab.room<WorkshopEntry, never>(WORKSHOP_ROOM, { validate: validEntry, presenceMs: 0 }).then(
       (r) => { if (live) { opened = r; setRoom(r); } else r.close(); },
       (e) => { if (live) setError(`The workshop could not be opened: ${explain(e)}`); },
     );
@@ -53,25 +55,30 @@ export interface WorkshopProps {
   onClose(): void;
 }
 
-/** Whoever may arrange the room facilitates. The portal enforces it; this only decides what to offer. */
-export const canFacilitate = (room: WorkshopRoom | null) => !!room && room.capabilities.canArrange && !room.capabilities.isPersonal;
+/** Anyone who may write the shared board can start a workshop when none is running. */
+export const canStart = (room: WorkshopRoom | null) => !!room && room.capabilities.canWrite && !room.capabilities.isPersonal;
+/** Only the person who started this workshop runs it. Others are offered nothing, and their writes would not count. */
+export const canFacilitate = (room: WorkshopRoom | null, session: Session | null, me: Person) =>
+  canStart(room) && !!session && session.facilitator.id === me.id;
 
 export function WorkshopPanel(p: WorkshopProps) {
   const { room, state, me } = p;
-  const session = readSession(state.arrangement);
-  const facilitator = canFacilitate(room);
+  const session = readSession(state.entries);
+  const facilitator = canFacilitate(room, session, me);
+  const starter = canStart(room) && (!session || session.stage === "published");
   const readOnly = !room || state.readOnly;
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  /** One arrangement write: a refusal is said, never swallowed. */
-  const arrange = async (next: Session | null, what: string): Promise<boolean> => {
+  /** Write my own workshop entry: a refusal is said, never swallowed. */
+  const save = async (next: Session, what: string): Promise<boolean> => {
     if (!room) return false;
     setProblem(null); setBusy(true);
-    try { await room.arrange({ session: next }); return true; }
-    catch (e) { setProblem(isCollabPermissionError(e) ? `Only someone who can organise this board can ${what}.` : `Could not ${what}: ${explain(e)}`); return false; }
+    try { await room.update(sessionId(me.id), next); return true; }
+    catch (e) { setProblem(isCollabPermissionError(e) ? `Your role on this board is view-only, so you cannot ${what}.` : `Could not ${what}: ${explain(e)}`); return false; }
     finally { setBusy(false); }
   };
+  const start = (title: string) => save(newSession(newId(), title, me, Date.now()), "start a workshop");
 
   return (
     <aside class="chat workshop" aria-label="Workshop" data-mini-region="inspector" data-mini-region-label="Workshop">
@@ -87,7 +94,7 @@ export function WorkshopPanel(p: WorkshopProps) {
       {room && state.status === "loading" && <p class="chat-note"><Spinner /> Loading the workshop…</p>}
       {room && state.status !== "loading" && (
         <div class="wk-body">
-          {!session && <Start facilitator={facilitator} busy={busy} me={me} onStart={(title) => arrange(newSession(newId(), title, me, Date.now()), "start a workshop")} />}
+          {!session && <Start allowed={starter} busy={busy} onStart={start} />}
           {session && (
             <>
               <h2 class="wk-title">{session.title}</h2>
@@ -103,8 +110,9 @@ export function WorkshopPanel(p: WorkshopProps) {
                 ? <Decide room={room} session={session} me={me} people={p.people} request={p.request} onProblem={setProblem} />
                 : <p class="chat-note" role="status">Waiting for {session.facilitator.name} to publish the decision.</p>)}
               {session.stage === "published" && <Published session={session} />}
-              {facilitator && <Facilitate session={session} busy={busy} entries={state.entries}
-                onAdvance={(next) => arrange(next, "move the workshop on")} onNew={() => arrange(null, "start a new workshop")} />}
+              {facilitator && session.stage !== "published" && <Facilitate session={session} busy={busy} entries={state.entries}
+                onAdvance={(next) => save(next, "move the workshop on")} />}
+              {session.stage === "published" && starter && <Start allowed again busy={busy} onStart={start} />}
             </>
           )}
         </div>
@@ -113,15 +121,15 @@ export function WorkshopPanel(p: WorkshopProps) {
   );
 }
 
-function Start(p: { facilitator: boolean; busy: boolean; me: Person; onStart(title: string): Promise<boolean> }) {
+function Start(p: { allowed: boolean; again?: boolean; busy: boolean; onStart(title: string): Promise<boolean> }) {
   const [title, setTitle] = useState("");
-  if (!p.facilitator) return <p class="chat-note" role="status">No workshop is running on this board. Someone who can organise the board starts one.</p>;
+  if (!p.allowed) return <p class="chat-note" role="status">No workshop is running on this board. A teammate who can edit the board can start one.</p>;
   return (
     <form class="wk-form" onSubmit={(e) => { e.preventDefault(); if (title.trim()) void p.onStart(title).then((ok) => ok && setTitle("")); }}>
       <label class="wk-field"><span>What should the team decide?</span>
         <input value={title} maxLength={LIMITS.title} placeholder="Which onboarding fix do we ship first?" onInput={(e) => setTitle(e.currentTarget.value)} />
       </label>
-      <Button type="submit" kind="primary" size="sm" disabled={p.busy || !title.trim()}>Start workshop</Button>
+      <Button type="submit" kind="primary" size="sm" disabled={p.busy || !title.trim()}>{p.again ? "Start a new workshop" : "Start workshop"}</Button>
     </form>
   );
 }
@@ -135,7 +143,7 @@ function Steps({ stage }: { stage: Session["stage"] }) {
   );
 }
 
-function Facilitate(p: { session: Session; busy: boolean; entries: readonly Stored<unknown>[]; onAdvance(next: Session): Promise<boolean>; onNew(): Promise<boolean> }) {
+function Facilitate(p: { session: Session; busy: boolean; entries: readonly Stored<unknown>[]; onAdvance(next: Session): Promise<boolean> }) {
   const to = nextStage(p.session);
   const ideas = visibleIdeas(p.entries, p.session);
   return (
@@ -143,7 +151,6 @@ function Facilitate(p: { session: Session; busy: boolean; entries: readonly Stor
       {to === "vote" && <Button kind="primary" size="sm" disabled={p.busy} onClick={() => void p.onAdvance(advance(p.session, p.entries, Date.now()))}>Open review and vote</Button>}
       {to === "decide" && <Button kind="primary" size="sm" disabled={p.busy || ideas.length === 0} title={ideas.length ? undefined : "No ideas were shared"}
         onClick={() => void p.onAdvance(advance(p.session, p.entries, Date.now()))}>Close voting</Button>}
-      {p.session.stage === "published" && <Button size="sm" disabled={p.busy} onClick={() => void p.onNew()}>Start a new workshop</Button>}
     </div>
   );
 }
@@ -254,7 +261,7 @@ function Vote(p: { room: WorkshopRoom; state: WorkshopState; session: Session; m
   return (
     <section class="wk-section" aria-labelledby="wk-ideas">
       <h3 id="wk-ideas">Ideas</h3>
-      {!p.readOnly && <p class="chat-note" role="status">{left > 0 ? `${plural(left, "vote")} left` : "All your votes are used"}; {plural(all.size, "teammate")} voted so far.</p>}
+      <p class="chat-note" role="status">{p.readOnly ? "" : `${left > 0 ? `${plural(left, "vote")} left` : "All your votes are used"}; `}{plural(all.size, "teammate")} voted so far.</p>
       {ideas.length === 0 && <p class="chat-note">No ideas have been shared yet.</p>}
       <ul class="wk-list" aria-label="Ideas to vote on">
         {ideas.map((i) => {
@@ -322,17 +329,19 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
     if (problem) { p.onProblem(problem); return; }
     p.onProblem(null); setBusy(true);
     try {
-      // Record what is being published before anything reaches Teamboard: a retry, from any facilitator, picks it up.
-      const now = readSession(p.room.arrangement());
+      // Record what is being published before anything reaches Teamboard: a retry, from any of my devices, picks it up.
+      const now = readSession(p.room.entries());
       if (!now || now.id !== s.id || now.stage !== "decide") throw new Error("the workshop moved on while you were deciding");
+      if (now.facilitator.id !== me.id) throw new Error(`only ${now.facilitator.name}, who runs this workshop, can publish it`);
+      const mine = sessionId(me.id);
       const started = now.publication?.state === "publishing" && now.decision ? now : publishing(now, d, me, Date.now());
-      if (started !== now) await p.room.arrange({ session: started });
+      if (started !== now) await p.room.update(mine, started);
       const where = p.room.scope.label.project ?? p.room.scope.label.workspace;
       const out = await publishDecision(p.request, base, started, started.decision!, where);
-      const latest = readSession(p.room.arrangement()) ?? started;
-      await p.room.arrange({ session: published({ ...latest, decision: started.decision }, me, Date.now(), out.decisionTask, out.tasks) });
+      const latest = readSession(p.room.entries());
+      await p.room.update(mine, published({ ...(latest?.id === started.id ? latest : started), decision: started.decision }, me, Date.now(), out.decisionTask, out.tasks));
     } catch (e) {
-      p.onProblem(isCollabPermissionError(e) ? "Only someone who can organise this board can publish." : `Publishing stopped part-way: ${explain(e)}. Retry to finish; nothing is created twice.`);
+      p.onProblem(isCollabPermissionError(e) ? "Your role on this board is view-only, so you cannot publish." : `Publishing stopped part-way: ${explain(e)}. Retry to finish; nothing is created twice.`);
     } finally { setBusy(false); }
   };
 
