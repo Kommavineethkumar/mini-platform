@@ -13,6 +13,7 @@ import { ChangesPane } from "./ChangesPane";
 import { DiffView } from "./DiffView";
 import { TimelinePane } from "./TimelinePane";
 import { PlanCard } from "./PlanReviewCards";
+import { TaskGraphCard } from "./TaskGraphCard";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const RUN_STATUS: Record<string, [string, "agent" | "ok" | "neutral" | "danger"]> = { running: ["Working", "agent"], waiting: ["Waiting for you", "agent"], done: ["Done", "ok"], stopped: ["Stopped", "neutral"], error: ["Failed", "danger"] };
@@ -129,7 +130,10 @@ function PlanTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversatio
   const goal = conv?.goal;
   const todo = c.todoItems();
   const fail = (e: unknown) => c.set({ error: errText(e) });
-  if (!plan && !todo.length && !goal) {
+  const graphId = conv?.activeGraphId;
+  useEffect(() => { void c.loadTaskGraph(graphId).catch(fail); }, [graphId]);
+  const graph = s.taskGraph?.id === graphId ? s.taskGraph : undefined;
+  if (!plan && !todo.length && !goal && !graph) {
     return (
       <>
         {empty("No plan in this chat. Switch to Plan and the agent investigates read-only, then proposes steps for you to approve.")}
@@ -140,6 +144,17 @@ function PlanTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversatio
   return (
     <>
       {goal && <GoalCard goal={goal} c={c} />}
+      {graph && (
+        <TaskGraphCard
+          graph={graph}
+          running={s.taskGraphRunning}
+          busy={s.session.running}
+          onRun={() => void c.runTaskGraph().catch(fail)}
+          onStop={() => c.stopTaskGraph()}
+          onDecide={(id, d) => void c.decideTaskGraphNode(id, d).catch(fail)}
+          onRetry={(id) => void c.retryTaskGraphNode(id).catch(fail)}
+        />
+      )}
       {plan && <PlanCard plan={plan} busy={s.session.running} onApprovePlan={(mode) => void c.approvePlan(mode).catch(fail)} onRevisePlan={(feedback) => void c.revisePlan(feedback).catch(fail)} />}
       {todo.length > 0 && <div>{head("Checklist")}<TodoList items={todo} /></div>}
     </>

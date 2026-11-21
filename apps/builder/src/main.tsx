@@ -9,6 +9,8 @@ import "./styles.css";
 import "./stage.css";
 import "./studio.css";
 import { applyVisual, visualOf } from "./core/visual";
+import { openWorkshop, type ScopeLike } from "./core/workshopStore";
+import { templateById } from "./core/workshopTemplates";
 import type { InstalledAction } from "./core/visual";
 
 const root = document.getElementById("app")!;
@@ -23,6 +25,11 @@ async function probe(): Promise<FsState> {
     const code = (e as { code?: string }).code;
     return code === "invalid_input" ? "no-folder" : "denied";
   }
+}
+
+/** Where this copy of Builder lives: a team project, a workspace, or the person's own. Unknown means their own. */
+function teamScope(): ScopeLike | null {
+  try { return mini.collab.scope() as ScopeLike; } catch { return null; }
 }
 
 async function boot() {
@@ -66,6 +73,12 @@ async function boot() {
       : null,
     setTitle: (t, s) => { if (inside) { try { mini.ui?.setTitle?.(t, s); } catch { /* not hosted */ } } else document.title = s ? `${t} · ${s}` : t; },
     embedded: inShell(),
+    workshop: await openWorkshop({
+      scope: inside ? teamScope() : null,
+      kv: inside ? (mini.kv as unknown as KvLike) : null,
+      request: inside ? (method, path, body) => mini.request(method, path, body) : null,
+      fixtures: (appId) => templateById(appId)?.fixture,
+    }),
   };
   render(h(App, { initial: draft, host }), root);
 }

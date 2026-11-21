@@ -253,7 +253,7 @@ console.error = (...a) => { sdkLog.push({ at: new Date().toISOString(), text: re
 
 // ---- run state
 const people = {};
-let A, B, C, D, E, G, ORG, WS, opToken;
+let A, B, C, D, E, G, VW, ORG, WS, opToken;
 const roomName = (s) => `${ROOM}-${s}-${run}`.slice(0, 64);
 const portalEpoch = async () => (await pcall("GET", `/orgs/${ORG}/events?since=0`, opToken)).epoch;
 async function portalUp() {
@@ -595,29 +595,166 @@ async function notesUiLive() {
   } finally { await browser.close(); }
 }
 
-async function canvasUiLive() {
-  if (APP !== "dev.mini.canvas") throw new Inconclusive(`skipped: drives the Canvas UI, and --app is ${APP}`);
+/**
+ * The project brief in Notes (apps/notes/src/brief.ts, BriefPanel.tsx; handoff Prompt 31) in the real Notes bundle, between
+ * two members (Alice on A, Bob on B) and a read-only workspace viewer (Vera on VW) on this run's disposable Portal. It runs in
+ * the WORKSPACE scope: the harness has no project scope yet, so this is the narrowest shared scope that exists. Alice adds
+ * two sections; Bob sees them live and who is editing; Alice and Bob each change a different section and both edits land;
+ * both change the same lines, the later one is kept as Bob's draft, never written over Alice's, and Bob recovers it with
+ * "Keep both"; Bob closes and reopens Notes and the brief is all there; Vera reads it, sees no way to edit, and the
+ * portal refuses her raw write.
+ */
+async function notesBrief() {
+  if (APP !== "dev.mini.notes") throw new Inconclusive(`skipped: drives the Notes UI, and --app is ${APP}`);
   const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
   if (!existsSync(CHROME)) throw new Inconclusive(`Chrome not found at ${CHROME} (set CHROME=)`);
   const { chromium } = await import("playwright-core");
   const browser = await chromium.launch({ executablePath: CHROME, args: ["--no-sandbox"] });
-  const m = (metrics.scenarios["canvas-ui-live"] = {});
-  const shapes = async (f) => Number(/with (\d+) shape/.exec((await f.getAttribute("canvas[role=img]", "aria-label")) ?? "")?.[1] ?? NaN);
-  const frameOf = (page) => until("the Canvas frame", () => page.frames().filter((x) => x !== page.mainFrame() && !x.isDetached() && x.url().includes(`/apps/${APP}/`)).at(-1), 30000, 100);
-  const open = async (host) => {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const m = (metrics.scenarios["notes-brief"] = {});
+  const ROOM_BRIEF = "notes.brief"; // apps/notes/src/brief.ts BRIEF_ROOM
+  const notesFrame = (page) => page.frames().filter((x) => x !== page.mainFrame() && !x.isDetached() && x.url().includes(`/apps/${APP}/`)).at(-1);
+  const openBrief = async (host, page) => {
+    page ??= await browser.newPage({ viewport: { width: 1280, height: 800 } });
     await page.goto(host.url);
     await page.getByRole("complementary", { name: "Sidebar" }).waitFor({ timeout: 30000 });
-    say(`canvas-ui: ${host === A ? "A" : "B"} sidebar loaded`);
-    await page.getByRole("toolbar", { name: "Favourites and apps" }).getByRole("button", { name: "Canvas", exact: true }).click({ timeout: 15000 });
-    say("canvas-ui: clicked Canvas");
-    await (await frameOf(page)).waitForSelector("canvas[role=img]", { timeout: 20000 });
-    await sleep(1500);
+    await page.getByRole("toolbar", { name: "Favourites and apps" }).getByRole("button", { name: "Notes", exact: true }).click({ timeout: 15000 });
+    await (await until("the Notes frame", () => notesFrame(page), 30000, 100)).waitForSelector("button", { timeout: 20000 });
     const v = { page };
-    Object.defineProperty(v, "f", { get: () => page.frames().filter((x) => x !== page.mainFrame() && !x.isDetached() && x.url().includes(`/apps/${APP}/`)).at(-1) });
-    await v.f.waitForSelector("canvas[role=img]", { timeout: 20000 });
+    Object.defineProperty(v, "f", { get: () => notesFrame(page) });
+    // The shell may replace the frame while it restores panes, so click until the brief stays open.
+    await until("the brief to open", async () => {
+      const f = v.f;
+      if (await f.locator(".brief .brief-head").isVisible().catch(() => false)) return true;
+      const btn = f.getByRole("button", { name: "Project brief", exact: true });
+      if ((await btn.count().catch(() => 0)) && (await btn.getAttribute("aria-pressed").catch(() => null)) !== "true") await btn.click({ timeout: 2000 }).catch(() => {});
+      return false;
+    }, 30000, 500);
+    say(`notes-brief: ${host.label} opened the brief`);
     return v;
   };
+  const section = (v, heading) => v.f.locator(`.brief-read[aria-label^="${heading}"]`);
+  const body = async (h, heading) => Object.values((await getRoom(h, ROOM_BRIEF)).entries ?? {}).find((e) => !e.tomb && e.value?.heading === heading)?.value?.body;
+  /** Opens the editor on `heading`, replaces its text and saves with Ctrl+Enter (the keyboard path). */
+  const write = async (v, heading, text, { save = true } = {}) => {
+    await v.f.getByRole("button", { name: `Edit ${heading}`, exact: true }).click({ timeout: 10000 });
+    const ed = v.f.locator(".brief-editor");
+    await ed.locator("textarea").fill(text);
+    if (save) await ed.locator("textarea").press("Control+Enter");
+  };
+  try {
+    await ensureViewer(ROOM_BRIEF, m);
+    const a = await openBrief(A), b = await openBrief(B);
+
+    // Alice adds two sections; each opens in the editor with the heading focused.
+    for (const [heading, text] of [["Goal", `Ship the beta ${run}.`], ["Risks", "None yet."]]) {
+      await a.f.getByRole("button", { name: "Add section", exact: true }).click({ timeout: 10000 });
+      const ed = a.f.locator(".brief-editor");
+      await ed.locator("input").fill(heading);
+      await ed.locator("textarea").fill(text);
+      await ed.locator("textarea").press("Control+Enter");
+      await ed.waitFor({ state: "detached", timeout: 10000 });
+    }
+    const t0 = now();
+    m.sectionsOnBMs = await section(b, "Risks").waitFor({ timeout: 10000 }).then(() => r1(now() - t0)).catch(() => null);
+    must(m.sectionsOnBMs != null, "Bob's open brief did not show Alice's sections within 10 s");
+
+    // Bob opens Goal; Alice sees him editing it.
+    await b.f.getByRole("button", { name: "Edit Goal", exact: true }).click();
+    m.presence = await section(a, "Goal").locator(".brief-editing").textContent({ timeout: 10000 }).catch(() => null);
+    must(/Bob is editing/.test(m.presence ?? ""), "Alice's brief does not show Bob editing Goal", m.presence);
+    await b.f.locator(".brief-editor").getByRole("button", { name: "Cancel", exact: true }).click();
+    await a.page.screenshot({ path: join(out, "notes-brief-A-presence.png") });
+
+    // Different sections: both land.
+    await write(a, "Goal", `Ship the beta to ten teams ${run}.`);
+    await write(b, "Risks", "Budget.");
+    m.differentSections = await until("both edits in the room", async () => {
+      const [g, r] = [await body(A, "Goal"), await body(A, "Risks")];
+      return g === `Ship the beta to ten teams ${run}.` && r === "Budget." ? { goal: g, risks: r } : null;
+    }, 10000, 200).catch(() => null);
+    must(m.differentSections, "an edit to a different section was lost", { goal: await body(A, "Goal"), risks: await body(A, "Risks") });
+
+    // Same lines: both open Goal, Alice saves first; Bob's later save is kept as his draft and the brief keeps Alice's line.
+    await section(b, "Goal").filter({ hasText: "ten teams" }).waitFor({ timeout: 10000 });
+    await write(a, "Goal", `Ship the beta in May ${run}.`, { save: false });
+    await write(b, "Goal", `Ship the beta to everyone ${run}.`, { save: false });
+    await a.f.locator(".brief-editor textarea").press("Control+Enter");
+    await until("Alice's save to land", async () => (await body(A, "Goal")) === `Ship the beta in May ${run}.`, 10000, 200);
+    await b.f.locator(".brief-editor textarea").press("Control+Enter");
+    await b.f.locator('[aria-label="Kept drafts"]').waitFor({ timeout: 10000 });
+    m.afterClash = await body(A, "Goal");
+    must(m.afterClash === `Ship the beta in May ${run}.`, "Bob's same-line edit overwrote Alice's", m.afterClash);
+    await b.page.screenshot({ path: join(out, "notes-brief-B-kept-draft.png") });
+    await b.f.getByRole("button", { name: "Compare…", exact: true }).click();
+    const dialog = b.f.getByRole("dialog");
+    m.compare = (await dialog.textContent({ timeout: 10000 })) ?? "";
+    must(m.compare.includes(`Yours: Ship the beta to everyone ${run}.`) && m.compare.includes(`Shared: Ship the beta in May ${run}.`), "the compare panel does not show both versions", m.compare);
+    await dialog.getByRole("button", { name: "Keep both", exact: true }).click();
+    m.recovered = await until("both lines in Goal", async () => { const g = await body(A, "Goal"); return g?.includes("in May") && g.includes("to everyone") ? g : null; }, 10000, 200).catch(() => null);
+    must(m.recovered, "Keep both did not put both versions in the brief", await body(A, "Goal"));
+    must((await b.f.locator('[aria-label="Kept drafts"]').count()) === 0, "the recovered draft is still listed");
+
+    // Bob closes and reopens Notes: the brief is all there.
+    await openBrief(B, b.page);
+    await section(b, "Goal").filter({ hasText: "to everyone" }).waitFor({ timeout: 10000 });
+    m.reopened = await b.f.locator(".brief-read").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
+    must(m.reopened.join() === "Goal,Risks", "the reopened brief does not hold Goal and Risks", m.reopened);
+
+    // Vera (viewer) reads it, has no way to edit, and the portal refuses her raw write.
+    const v = await openBrief(VW);
+    await section(v, "Goal").filter({ hasText: "in May" }).waitFor({ timeout: 15000 });
+    m.viewer = {
+      note: (await v.f.locator(".brief [role=note]").allTextContents()).join(" "),
+      editButtons: await v.f.getByRole("button", { name: /^(Edit|Delete) |^Add section$/ }).count(),
+      textareas: await v.f.locator(".brief textarea").count(),
+    };
+    const refused = await postOps(VW, ROOM_BRIEF, [{ op: "set", id: "s_vera", value: { id: "s_vera", heading: "Vera", body: "no" } }], { allow: [403] });
+    m.viewer.rawWrite = refused.status;
+    await v.page.screenshot({ path: join(out, "notes-brief-viewer.png") });
+    must(m.viewer.editButtons === 0 && m.viewer.textareas === 0, "the viewer has a way to edit the brief", m.viewer);
+    must(/read this brief but not edit it/.test(m.viewer.note), "the viewer's brief does not say why they cannot edit", m.viewer);
+    must(refused.status === 403, `the portal answered the viewer's write with ${refused.status}`, refused.json);
+    m.screenshots = ["notes-brief-A-presence.png", "notes-brief-B-kept-draft.png", "notes-brief-viewer.png"];
+    return m;
+  } catch (e) {
+    for (const [i, p] of browser.contexts().flatMap((c) => c.pages()).entries()) await p.screenshot({ path: join(out, `notes-brief-fail-${i}.png`) }).catch(() => {});
+    throw e;
+  } finally { await browser.close(); }
+}
+
+/** Chrome driven by playwright-core, for the checks that drive the Canvas UI. Inconclusive without Chrome or with another --app. */
+async function canvasBrowser() {
+  if (APP !== "dev.mini.canvas") throw new Inconclusive(`skipped: drives the Canvas UI, and --app is ${APP}`);
+  const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
+  if (!existsSync(CHROME)) throw new Inconclusive(`Chrome not found at ${CHROME} (set CHROME=)`);
+  const { chromium } = await import("playwright-core");
+  return chromium.launch({ executablePath: CHROME, args: ["--no-sandbox"] });
+}
+
+/** The live Canvas iframe in a shell page (the last attached one: a reload replaces it). */
+const canvasFrame = (page) => page.frames().filter((x) => x !== page.mainFrame() && !x.isDetached() && x.url().includes(`/apps/${APP}/`)).at(-1);
+
+/** Opens the real shell served by `host` in a fresh page and Canvas in it; `v.f` is always the current Canvas frame. */
+async function openCanvas(browser, host, tag) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  await page.goto(host.url);
+  await page.getByRole("complementary", { name: "Sidebar" }).waitFor({ timeout: 30000 });
+  say(`${tag}: ${host.label} sidebar loaded`);
+  await page.getByRole("toolbar", { name: "Favourites and apps" }).getByRole("button", { name: "Canvas", exact: true }).click({ timeout: 15000 });
+  say(`${tag}: ${host.label} clicked Canvas`);
+  await (await until("the Canvas frame", () => canvasFrame(page), 30000, 100)).waitForSelector("canvas[role=img]", { timeout: 20000 });
+  await sleep(1500);
+  const v = { page };
+  Object.defineProperty(v, "f", { get: () => canvasFrame(page) });
+  await v.f.waitForSelector("canvas[role=img]", { timeout: 20000 });
+  return v;
+}
+
+async function canvasUiLive() {
+  const browser = await canvasBrowser();
+  const m = (metrics.scenarios["canvas-ui-live"] = {});
+  const shapes = async (f) => Number(/with (\d+) shape/.exec((await f.getAttribute("canvas[role=img]", "aria-label")) ?? "")?.[1] ?? NaN);
+  const open = (host) => openCanvas(browser, host, "canvas-ui");
   try {
     const a = await open(A), b = await open(B);
     await sleep(1500);
@@ -664,6 +801,146 @@ async function canvasUiLive() {
     return m;
   } catch (e) {
     for (const [i, p] of browser.contexts().flatMap((c) => c.pages()).entries()) await p.screenshot({ path: join(out, `canvas-ui-live-fail-${i}.png`) }).catch(() => {});
+    throw e;
+  } finally { await browser.close(); }
+}
+
+/**
+ * Vera, on a host of her own (VW): in the org and the workspace with the workspace role viewer. Made once and reused by
+ * the scenarios that need a read-only member; `room` is the room whose answer must say viewer before going on. The first
+ * caller records how it went in `m` (viewerRoom, viewerHostRole).
+ */
+async function ensureViewer(room, m) {
+  if (!VW) {
+    const email = `vera-${run}@collab-e2e.test`;
+    const invite = secret((await pcall("POST", `/orgs/${ORG}/invites`, opToken, { email, role: "member", workspaceIds: [WS] })).token);
+    people.vera = { email, name: "Vera", password: secret(randomBytes(12).toString("base64url")), invite };
+    VW = await startHost("V");
+    await joinHost(VW, people.vera, { org: ORG, ws: WS });
+    await pcall("POST", `/workspaces/${enc(WS)}/members`, opToken, { userId: await userOf(VW), role: "viewer" });
+    // The room reports the role the portal resolves for the reader: viewer, so canWrite is false.
+    m.viewerRoom = await until("the portal to answer Vera as a viewer", async () => {
+      const r = await getRoom(VW, room).catch(() => null);
+      return r?.role === "viewer" ? { role: r.role, canWrite: r.capabilities?.canWrite } : null;
+    }, 30000, 500);
+    must(m.viewerRoom.canWrite === false, "the viewer's room says they can write", m.viewerRoom);
+    // The shell scopes the app from the host's account tree, which learns the new role on a refresh.
+    m.viewerHostRole = await until("Vera's host to hold the viewer role", async () => {
+      await VW.call("POST", `/api/v1/accounts/${VW.acct}/refresh`, {}, { allow: ["*"] });
+      const a = (await VW.call("GET", "/api/v1/contexts")).json.accounts.find((x) => x.id === VW.acct);
+      const role = a?.orgs.find((o) => o.id === ORG)?.workspaces.find((w) => w.id === VW.wsId)?.role;
+      return role === "viewer" ? role : null;
+    }, 30000, 500);
+  }
+}
+
+/**
+ * Comments on frames (apps/canvas/src/feedback.ts, FeedbackPanel.tsx) in the real Canvas bundle, live between two people and
+ * a read-only viewer through the real portal. Two frames are written as raw room ops (so their ids and places are known), then
+ * everything else happens in the UI: Alice comments on frame X, Bob's open canvas shows the marker on exactly X, Bob replies
+ * and resolves, Alice sees both; Alice drags X and Bob's marker follows; Vera (workspace viewer) reads the thread but has no
+ * way to add, and the portal refuses her raw write; Alice deletes X and the thread stays, as "Frame removed".
+ */
+async function canvasFeedback() {
+  const browser = await canvasBrowser();
+  const m = (metrics.scenarios["canvas-feedback"] = {});
+  const ROOM_FB = "canvas-feedback", CANVAS_ROOM_NAME = "canvas"; // apps/canvas/src/feedback.ts FEEDBACK_ROOM, collab.ts CANVAS_ROOM
+  const X = "fbe2e:1", Y = "fbe2e:2";
+  // World boxes; root shapes with the highest positions, so nothing drawn earlier covers them.
+  const frame = (x, pos) => ({ kind: "frame", parent: { id: "root", pos }, x, y: 300, w: 160, h: 120, rot: 0, fill: "none", stroke: "neutral" });
+  try {
+    await ensureViewer(ROOM_FB, m);
+    const bob = await userOf(B);
+
+    await postOps(A, CANVAS_ROOM_NAME, [{ op: "set", id: X, value: frame(0, "zzzzzzzz1") }, { op: "set", id: Y, value: frame(400, "zzzzzzzz2") }]);
+    const a = await openCanvas(browser, A, "canvas-feedback"), b = await openCanvas(browser, B, "canvas-feedback");
+    const box = await (await a.f.$("canvas[role=img]")).boundingBox();
+    // The view opens at HOME (x -40, y -40, zoom 1): world (wx, wy) is that many pixels from the canvas's corner, plus 40.
+    const at = (wx, wy) => [box.x + wx + 40, box.y + wy + 40];
+    const pin = (v, id) => v.f.locator(`.fb-pin[data-frame="${id}"]`);
+    const pinBox = async (v, id) => ((await pin(v, id).count()) ? pin(v, id).boundingBox() : null);
+    const thread = (v) => v.f.locator("aside.feedback .fb-thread");
+    const fbEntries = async (h) => Object.entries((await getRoom(h, ROOM_FB)).entries ?? {}).filter(([, e]) => !e.tomb);
+
+    // Alice selects X and comments on it from the toolbar.
+    await a.f.getByRole("tab", { name: "Select" }).click({ timeout: 10000 });
+    await a.page.mouse.click(...at(80, 360));
+    await a.f.getByRole("button", { name: /^Comment on Frame/ }).click({ timeout: 10000 });
+    const text = `Tighten the heading ${run}`;
+    await a.f.locator("aside.feedback form.chat-compose").last().locator("textarea").fill(text);
+    const t0 = now();
+    await a.f.locator("aside.feedback form.chat-compose").last().locator("button[type=submit]").click();
+    m.commentPinOnBMs = await pin(b, X).waitFor({ timeout: 10000 }).then(() => r1(now() - t0)).catch(() => null);
+    must(m.commentPinOnBMs != null, "Bob's open canvas did not show a comment marker on frame X within 10 s");
+    const stored = await fbEntries(A);
+    must(stored.length === 1 && stored[0][1].value?.kind === "thread" && stored[0][1].value.frame === X && stored[0][1].value.text === text, "the room does not hold one thread on X", stored.map(([id, e]) => [id, e.value]));
+    m.pinsOnB = await b.f.locator(".fb-pin").evaluateAll((els) => els.map((e) => e.dataset.frame));
+    must(m.pinsOnB.length === 1 && m.pinsOnB[0] === X, "Bob's markers are not exactly one, on X", m.pinsOnB);
+    await b.page.screenshot({ path: join(out, "canvas-feedback-B-marker.png") });
+
+    // Bob opens X's thread from the marker, replies; Alice's open panel shows the reply.
+    await pin(b, X).click();
+    await thread(b).filter({ hasText: text }).waitFor({ timeout: 10000 });
+    await thread(b).getByRole("button", { name: "Reply", exact: true }).click();
+    const reply = `Done, have a look ${run}`;
+    await thread(b).locator("textarea").fill(reply);
+    const t1 = now();
+    await thread(b).locator("button[type=submit]").click();
+    m.replyOnAMs = await a.f.locator(`aside.feedback .fb-replies:has-text("${reply}")`).waitFor({ timeout: 10000 }).then(() => r1(now() - t1)).catch(() => null);
+    must(m.replyOnAMs != null, "Alice's open panel did not show Bob's reply within 10 s");
+    // Bob resolves; Alice sees it resolved by Bob.
+    const t2 = now();
+    await thread(b).getByRole("button", { name: "Resolve", exact: true }).click();
+    m.resolvedOnAMs = await a.f.locator("aside.feedback .fb-thread[data-resolved] .fb-resolved").waitFor({ timeout: 10000 }).then(() => r1(now() - t2)).catch(() => null);
+    must(m.resolvedOnAMs != null, "Alice's panel did not show the thread resolved within 10 s");
+    const resolved = (await fbEntries(A)).find(([, e]) => e.value?.kind === "thread")?.[1].value;
+    must(resolved?.resolved?.by?.id === bob, "the thread is not resolved by Bob", resolved);
+    await a.page.screenshot({ path: join(out, "canvas-feedback-A-resolved.png") });
+
+    // Alice drags X; Bob's marker moves with it and stays on X.
+    const before = await pinBox(b, X);
+    const [sx, sy] = at(80, 360);
+    await a.page.mouse.move(sx, sy); await a.page.mouse.down(); await a.page.mouse.move(sx + 60, sy + 40, { steps: 10 }); await a.page.mouse.up();
+    const moved = await until("Bob's marker to follow X", async () => { const p = await pinBox(b, X); return p && Math.abs(p.x - before.x - 60) <= 3 && Math.abs(p.y - before.y - 40) <= 3 ? p : null; }, 10000, 50).catch(() => null);
+    m.pinFollow = { before: before && { x: r1(before.x), y: r1(before.y) }, after: moved && { x: r1(moved.x), y: r1(moved.y) } };
+    must(moved, "Bob's marker on X did not move with the frame", { ...m.pinFollow, now: await pinBox(b, X) });
+    const xNow = (await getRoom(A, CANVAS_ROOM_NAME)).entries?.[X]?.value;
+    must(xNow?.x === 60 && xNow?.y === 340 && xNow?.parent?.id === "root", "frame X is not where the drag left it", xNow);
+    await b.page.screenshot({ path: join(out, "canvas-feedback-B-moved.png") });
+
+    // Vera (viewer) sees the marker and the thread, has no way to add, and the portal refuses her raw write.
+    const v = await openCanvas(browser, VW, "canvas-feedback");
+    await pin(v, X).waitFor({ timeout: 15000 });
+    m.viewer = { commentButtons: await v.f.getByRole("button", { name: /^Comment on/ }).count() };
+    await pin(v, X).click();
+    await thread(v).filter({ hasText: reply }).waitFor({ timeout: 10000 });
+    m.viewer.note = (await v.f.locator("aside.feedback [role=note]").allTextContents()).join(" ");
+    m.viewer.textareas = await v.f.locator("aside.feedback textarea").count();
+    m.viewer.actions = await thread(v).getByRole("button", { name: /^(Reply|Resolve|Reopen)$/ }).count();
+    const refused = await postOps(VW, ROOM_FB, [{ op: "set", id: "t:vvvvvvvvvvvv", value: { kind: "thread", frame: X, author: { id: "x", name: "Vera" }, text: "no", created: Date.now(), resolved: null } }], { allow: [403] });
+    m.viewer.rawWrite = refused.status;
+    await v.page.screenshot({ path: join(out, "canvas-feedback-viewer.png") });
+    must(m.viewer.commentButtons === 0 && m.viewer.textareas === 0 && m.viewer.actions === 0, "the viewer has a way to comment, reply or resolve", m.viewer);
+    must(/view only/.test(m.viewer.note), "the viewer's panel does not say why they cannot add", m.viewer);
+    must(refused.status === 403, `the portal answered the viewer's write with ${refused.status}`, refused.json);
+
+    // Alice deletes X: the marker goes, the thread stays as "Frame removed" for Bob and Vera, and is still in the room.
+    await a.page.mouse.click(sx + 60, sy + 40);
+    const t3 = now();
+    await a.page.keyboard.press("Delete");
+    const orphanOn = (w) => w.f.locator('aside.feedback .fb-thread[data-orphan]:has-text("Frame removed")').waitFor({ timeout: 10000 }).then(() => r1(now() - t3)).catch(() => null);
+    [m.orphanOnBMs, m.orphanOnViewerMs] = await Promise.all([orphanOn(b), orphanOn(v)]);
+    must(m.orphanOnBMs != null && m.orphanOnViewerMs != null, "the thread on the deleted frame was not shown as removed", m);
+    must((await pin(b, X).count()) === 0, "Bob still has a marker on the deleted frame");
+    must((await getRoom(A, CANVAS_ROOM_NAME)).entries?.[X]?.tomb, "frame X is not deleted in the canvas room");
+    const kept = await fbEntries(A);
+    must(kept.length === 2 && kept.some(([, e]) => e.value?.kind === "thread" && e.value.frame === X), "the thread or its reply is gone with the frame", kept.map(([id, e]) => [id, e.value]));
+    must((await thread(b).filter({ hasText: reply }).count()) === 1, "the removed frame's thread lost its reply on Bob's side");
+    await b.page.screenshot({ path: join(out, "canvas-feedback-B-orphan.png") });
+    m.screenshots = ["canvas-feedback-B-marker.png", "canvas-feedback-A-resolved.png", "canvas-feedback-B-moved.png", "canvas-feedback-viewer.png", "canvas-feedback-B-orphan.png"];
+    return m;
+  } catch (e) {
+    for (const [i, p] of browser.contexts().flatMap((c) => c.pages()).entries()) await p.screenshot({ path: join(out, `canvas-feedback-fail-${i}.png`) }).catch(() => {});
     throw e;
   } finally { await browser.close(); }
 }
@@ -2194,7 +2471,9 @@ const SCENARIOS = [
   { name: "delete-vs-late-write", run: deleteVsLateWrite },
   { name: "sdk-live-peer-write", run: sdkLivePeerWrite },
   { name: "notes-ui-live", run: notesUiLive },
+  { name: "notes-brief", run: notesBrief },
   { name: "canvas-ui-live", run: canvasUiLive },
+  { name: "canvas-feedback", run: canvasFeedback },
   { name: "canvas-big-move", run: canvasBigMove },
   { name: "standalone-org", run: standaloneOrg },
   { name: "portal-restart", run: portalRestart },
@@ -2286,10 +2565,10 @@ try {
   checks.push({ name: "harness", status: "fail", ms: 0, error: redact(e.stack?.split("\n").slice(0, 4).join(" | ") ?? e) });
   say(`harness stopped: ${redact(e.message)}`);
 } finally {
-  for (const h of [A, B, C, D, E, G]) { h?.rec?.close(); h?.shellRec?.close(); }
+  for (const h of [A, B, C, D, E, G, VW]) { h?.rec?.close(); h?.shellRec?.close(); }
   for (const p of procs) await stop(p);
   for (const p of portal.logs) writeFileSync(join(out, `portal-${portal.logs.indexOf(p) + 1}.log`), redact(p.log.replace(/\x1b\[[0-9;]*m/g, "").split("\n").slice(-400).join("\n")));
-  for (const h of [A, B, C, D, E, G]) if (h) writeFileSync(join(out, `host-${h.label}.log`), redact(h.p.log.replace(/\x1b\[[0-9;]*m/g, "").split("\n").slice(-400).join("\n")));
+  for (const h of [A, B, C, D, E, G, VW]) if (h) writeFileSync(join(out, `host-${h.label}.log`), redact(h.p.log.replace(/\x1b\[[0-9;]*m/g, "").split("\n").slice(-400).join("\n")));
   // the log files (more detail than the console with MINI_LOG=debug), scrubbed like everything else
   for (const p of procs) {
     const dir = join(p.home, "logs");

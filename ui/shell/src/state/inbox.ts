@@ -6,7 +6,8 @@ import { computed, effect, signal } from "@preact/signals";
 import type { MiniEvent, OrgNotification } from "@mini/types";
 import { api, explain } from "../api/client";
 import { announce } from "./announce";
-import { arrivalSentence, arrivals, applyPresence, markRead, mergeOrg, onlineIn, pruneBook, targetOf, toItems, unreadCount, type InboxItem, type PresenceBook, type PresenceEvent } from "./inboxLogic";
+import { arrivalSentence, arrivals, applyPresence, markRead, mergeOrg, onlineIn, pruneBook, sameWork, targetOf, toItems, unreadCount, type InboxItem, type PresenceBook, type PresenceEvent } from "./inboxLogic";
+import { resolveContext, sameContext } from "./contextSwitch";
 import { contexts, eventTaps, openView, toast } from "./store";
 
 export const inboxOpen = signal(false);
@@ -58,29 +59,42 @@ export async function refreshInbox(): Promise<void> {
   }
 }
 
-/** `POST /orgs/{org}/notifications/{id}/read`. The row is marked read at once and put back if the portal refuses. */
+/**
+ * `POST /orgs/{org}/notifications/{id}/read` for every unread notification about the same work as `key` (one row of the
+ * inbox). They are marked read at once; any the portal refuses are put back. Read state lives on the portal, so it holds
+ * across reopen, reconnect and other devices.
+ */
 export async function markInboxRead(key: string): Promise<void> {
-  const it = inboxItems.peek().find((i) => i.key === key);
-  if (!it || it.note.readAt !== null) return;
-  const before = inboxItems.peek();
-  locallyRead.add(key);
-  inboxItems.value = markRead(before, key, Date.now());
-  try {
-    await api.portal(it.account, "POST", `orgs/${encodeURIComponent(it.org)}/notifications/${encodeURIComponent(it.note.id)}/read`, {});
-  } catch (e) {
-    locallyRead.delete(key);
-    inboxItems.value = inboxItems.peek().map((i) => (i.key === key ? before.find((b) => b.key === key) ?? i : i));
-    toast(`Could not mark it read. ${explain(e)}`, { icon: "warn" });
-  }
+  const unread = sameWork(inboxItems.peek(), key).filter((i) => i.note.readAt === null);
+  if (!unread.length) return;
+  const at = Date.now();
+  let next = inboxItems.peek();
+  for (const it of unread) { locallyRead.add(it.key); next = markRead(next, it.key, at); }
+  inboxItems.value = next;
+  const results = await Promise.allSettled(unread.map((it) => api.portal(it.account, "POST", `orgs/${encodeURIComponent(it.org)}/notifications/${encodeURIComponent(it.note.id)}/read`, {})));
+  const refused = unread.filter((_, i) => results[i].status === "rejected");
+  if (!refused.length) return;
+  const back = new Map(refused.map((it) => [it.key, it]));
+  for (const k of back.keys()) locallyRead.delete(k);
+  inboxItems.value = inboxItems.peek().map((i) => back.get(i.key) ?? i);
+  const why = results.find((r): r is PromiseRejectedResult => r.status === "rejected")?.reason;
+  toast(`Could not mark it read. ${explain(why)}`, { icon: "warn" });
 }
 
-/** Open what a row is about through `openView` (Team Board's task sheet, or Portal's Messages), and mark it read. */
+/**
+ * Open what a row is about through `openView` (Team Board's task sheet, Canvas's chat, or Portal's Messages), and mark
+ * the row's work read. A row in another workspace switches there first (`openView` returns no id for that).
+ */
 export function openInboxItem(key: string): void {
   const it = inboxItems.peek().find((i) => i.key === key);
   if (!it) return;
   const t = targetOf(it);
+  // a workspace the person no longer has resolves to nothing: that is not a switch, and the row stays as it is
+  const there = t.context ? resolveContext(contexts.peek(), t.context) : null;
+  const switching = there !== null && !sameContext(there, contexts.peek()?.active);
   const id = openView({ appId: t.appId, viewId: t.viewId, params: t.params, ...(t.context ? { context: t.context } : {}) });
-  if (id === null) { toast("That app could not be opened. Check that it is installed for this workspace.", { icon: "warn" }); return; }
+  // without a switch, no id means the app or its view is not there, and `openView` has said so: the row stays unread
+  if (id === null && !switching) return;
   inboxOpen.value = false;
   void markInboxRead(key);
 }

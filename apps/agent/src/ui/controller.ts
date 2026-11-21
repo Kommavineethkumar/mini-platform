@@ -6,6 +6,7 @@ import { expandSlashTemplate } from "../core/skills";
 import { loadFileCommands } from "../core/file-commands";
 import { netSnapshotDiffs } from "../core/snapshots";
 import { refreshBg } from "../core/bg-tasks";
+import { decide, loadGraph, retryNode, runGraph, saveGraph, type TaskGraph } from "../core/task-graph";
 // UI-side state for the Agent app: conversations, runs, the session (with its follow-up queue), composer options.
 // The state's types live in uiState.ts; the bot actions (Bot Studio, responsibilities, Save as recipe) in
 // controllerBots.ts; images, rewinding a turn and bot schedules have pure helpers of their own.
@@ -25,7 +26,7 @@ import { readSettings } from "../core/settings";
 import { parseSlash, skillAttachment } from "../core/skills";
 import { AgentStore, K, convSummary, titleFrom } from "../core/store";
 import { parseGoalCommand } from "../core/templates";
-import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunOptions, type RunSummary, type Thinking, type TodoItem } from "../core/types";
+import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunOptions, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo } from "../core/types";
 import { asActions, asModels, modelKey, parseModelKey, windowFor } from "../platform/common";
 import { createUiPlatform } from "../platform/ui";
 import { createMailPort, type BotMailPort } from "../platform/mail";
@@ -38,6 +39,7 @@ import { BotActions, type RecoverBotOptions } from "./controllerBots";
 import { IMAGE_ERRORS, MAX_IMAGES, blobOf, imageAttachment, imageFromOutput, imageLabel, readImage, uniqueLabel } from "./images";
 import { LIVE_POLL_MS, WAKE_DEBOUNCE_MS, needsLivePoll, nextPollDelay, viewVisible, type LiveInputs } from "./livesync";
 import { rewindTo } from "./rewind";
+import { decideRunChangeSet, proposeRunChangeSet, revertRunChangeSet, type ChangeSetActionResult, type ChangeSetDeps } from "./changeSetActions";
 import type { Address, GitDiff, GitStatus } from "@mini/types";
 import { reviewRequest } from "./askBridge";
 import type { ChangeScope } from "./changes";
@@ -591,6 +593,8 @@ export class Controller {
   // ---------------------------------------------------------------- loading
 
   async load(opts: { conversationId?: string; openLast?: boolean } = {}) {
+    // A chat the person opened or started while this loads (`navSeq` moved) is kept: the last one is not restored over it.
+    const nav = this.navSeq;
     await this.refreshInterrupted();
     let [convs] = await Promise.all([this.store.listConversations().catch(() => []), this.loadModels(), this.loadActions(), this.loadSkills(), this.loadEffort(), this.unsent.load()]);
     // Moves out of a bot's journal that a view left unfinished (it crashed, or lost an answer) are finished or undone.
@@ -613,7 +617,7 @@ export class Controller {
     this.startMail();
     let id = opts.conversationId;
     if (!id && opts.openLast) id = await this.restoredConv(convs);
-    if (id) await this.open(id);
+    if (id && nav === this.navSeq) await this.open(id);
     this.startLiveSync();
   }
 
@@ -652,7 +656,16 @@ export class Controller {
     if (id && !this.disposed && this.selWorkspace === next) await this.open(id);
   }
 
-  async loadModels() {
+  /** The model list load in flight, if any; a send made before the list arrives waits on it. */
+  private modelsLoading?: Promise<void>;
+
+  loadModels(): Promise<void> {
+    const p = this.fetchModels().finally(() => { if (this.modelsLoading === p) this.modelsLoading = undefined; });
+    this.modelsLoading = p;
+    return p;
+  }
+
+  private async fetchModels() {
     try {
       const models = asModels(await this.mini.model.models());
       const keys = models.map(modelKey);
@@ -677,6 +690,16 @@ export class Controller {
       this.set({ skills: (await this.platform.listSkills?.()) ?? [] });
     } catch {
       this.set({ skills: [] });
+    }
+  }
+
+  /** The skills live now for a run's workspace and project, to compare with the versions the run recorded; undefined when they cannot be listed. */
+  async currentSkillsFor(context?: RunContext): Promise<SkillInfo[] | undefined> {
+    if (!this.platform.listSkills) return undefined;
+    try {
+      return await this.platform.listSkills(context);
+    } catch {
+      return undefined;
     }
   }
 
@@ -1786,6 +1809,14 @@ export class Controller {
     }
     const sendMode = this.state.interactionMode;
     if (this.state.failedSend) { this.set({ error: "Resolve the unsent message before sending another." }); return; }
+    if (!this.state.modelsLoaded) {
+      // Sent while the model list is still loading: wait for it rather than claim no model is set up. If the person
+      // switched chats meanwhile, the message is not sent into the other one; it stays in the composer it was typed in.
+      const nav = this.navSeq;
+      await (this.modelsLoading ?? this.loadModels());
+      if (this.disposed) return false;
+      if (nav !== this.navSeq) { this.note("The chat changed before the message went out. It was not sent."); return false; }
+    }
     if (!this.state.models.length) {
       this.set({ error: "Add a model in Settings › Models first." });
       return;
@@ -2432,6 +2463,82 @@ export class Controller {
     await this.send(text, { literal: true });
   }
 
+  // ---------------------------------------------------------------- Prompt 23: the chat's task graph
+
+  /** The graph this window is running, so it can be stopped; one at a time. */
+  private graphRun?: { id: string; abort: AbortController };
+
+  /**
+   * Show the open chat's task graph. Reading it from storage marks nodes left running by a closed window as
+   * interrupted (retryable), so this is skipped for the graph this window is running.
+   */
+  async loadTaskGraph(id?: string): Promise<void> {
+    if (!id) {
+      if (this.state.taskGraph) this.set({ taskGraph: undefined });
+      return;
+    }
+    if (this.graphRun?.id === id) return;
+    const graph = await loadGraph(this.platform.store, id);
+    if (this.state.conv?.activeGraphId === id) this.set({ taskGraph: graph });
+  }
+
+  /** Run every node that can run now (reads in parallel); stops at a review node waiting for a person. */
+  async runTaskGraph(): Promise<void> {
+    const conv = this.state.conv;
+    const shown = this.state.taskGraph;
+    if (!conv || !shown || shown.id !== conv.activeGraphId) throw new Error("There is no task graph in this chat.");
+    if (this.graphRun) throw new Error("A task graph is already running in this window. Stop it or wait for it.");
+    if (!shown.fromRunId) throw new Error("This task graph has no chat turn to run under.");
+    const graph = structuredClone(shown);
+    const run = { id: graph.id, abort: new AbortController() };
+    this.graphRun = run;
+    this.set({ taskGraphRunning: true });
+    try {
+      await runGraph({
+        platform: this.platform,
+        runTurn,
+        options: this.runOptions(conv.id),
+        ownerRunId: shown.fromRunId,
+        signal: run.abort.signal,
+        onChange: (g) => { if (this.state.taskGraph?.id === g.id) this.set({ taskGraph: structuredClone(g) }); },
+      }, graph);
+    } finally {
+      if (this.graphRun === run) this.graphRun = undefined;
+      this.set({ taskGraphRunning: false });
+      if (this.state.taskGraph?.id === graph.id) this.set({ taskGraph: structuredClone(graph) });
+    }
+  }
+
+  /** Stop the running graph: running nodes end stopped (retryable), finished ones are kept. */
+  stopTaskGraph(): void {
+    this.graphRun?.abort.abort();
+  }
+
+  /** Approve (then carry on: the apply nodes behind it run) or reject (the nodes behind it are skipped) a review node. */
+  async decideTaskGraphNode(nodeId: string, decision: "approve" | "reject"): Promise<void> {
+    const graph = await this.editTaskGraph((g) => decide(g, nodeId, decision));
+    if (decision === "approve" && graph) await this.runTaskGraph();
+  }
+
+  /** Put a failed, stopped or interrupted node back in line and run again; finished nodes are not rerun. */
+  async retryTaskGraphNode(nodeId: string): Promise<void> {
+    const graph = await this.editTaskGraph((g) => retryNode(g, nodeId));
+    if (graph) await this.runTaskGraph();
+  }
+
+  /** Change the shown graph from its stored copy (never while this window runs it: the run owns the graph). */
+  private async editTaskGraph(change: (graph: TaskGraph) => void): Promise<TaskGraph | undefined> {
+    const id = this.state.taskGraph?.id;
+    if (!id) throw new Error("There is no task graph in this chat.");
+    if (this.graphRun) throw new Error("The task graph is still running. Wait for the running nodes or stop them first.");
+    const graph = await loadGraph(this.platform.store, id);
+    if (!graph) throw new Error("This task graph is no longer stored.");
+    change(graph);
+    await saveGraph(this.platform.store, graph);
+    if (this.state.taskGraph?.id === id) this.set({ taskGraph: graph });
+    return graph;
+  }
+
   // ---------------------------------------------------------------- v2: the queue behind a run
 
   /** Take a waiting message out of the queue. A bot's goes through its journal's safe cancel (`removeQueued`). */
@@ -2568,6 +2675,32 @@ export class Controller {
       this.set({ error: `Could not fork this chat: ${errMessage(e)}` });
       return undefined;
     }
+  }
+
+  // ---------------------------------------------------------------- Prompt 27: a dry run's writes as one change set
+
+  /** Runs whose change set this window is writing right now (an apply or revert in flight). */
+  readonly changeSetBusy = new Set<string>();
+
+  private async changeSetAction(work: (d: ChangeSetDeps) => Promise<ChangeSetActionResult>): Promise<ChangeSetActionResult> {
+    const r = await work({ mini: this.mini, store: this.store, platform: this.platform, busy: this.changeSetBusy });
+    if (r.run) this.set({ runs: { ...this.state.runs, [r.run.id]: r.run } });
+    return r;
+  }
+
+  /** Build a finished dry run's change set, keep it on the run, and show every file in the Editor's review. */
+  proposeRunChangeSet(runId: string) {
+    return this.changeSetAction((d) => proposeRunChangeSet(d, runId));
+  }
+
+  /** Approve (write each file in turn; not atomic) or reject (write nothing) the run's change set. */
+  decideRunChangeSet(runId: string, decision: "approved" | "rejected") {
+    return this.changeSetAction((d) => decideRunChangeSet(d, runId, decision));
+  }
+
+  /** Put back what the run's change set wrote, unless any of those files changed since. */
+  revertRunChangeSet(runId: string) {
+    return this.changeSetAction((d) => revertRunChangeSet(d, runId));
   }
 
   /**
