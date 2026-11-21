@@ -23,7 +23,7 @@
 //!   becomes one more [`Surface`] when it is.
 
 use super::orgs::{self, find_project, find_ws, MemberIn};
-use super::{audit, conflict, find_user, user_brief};
+use super::{audit, conflict, user_brief};
 use crate::model::*;
 use crate::perm::{self, Perm, Roles, Target};
 use crate::store::Tx;
@@ -458,10 +458,12 @@ const WORKSPACE_ADMIN_ONLY: &str =
 
 fn plan(tx: &mut dyn Tx, caller: &User, project_id: &str, change: &Change) -> MiniResult<Plan> {
     let scope = Scope::open(tx, caller, project_id)?;
-    let person = find_user(tx, change.user_id())?;
-    if tx.org_member(scope.org_id(), &person.id)?.is_none() {
-        return Err(MiniError::not_found("That person is not in this organization."));
+    // One answer for "no such user" and "a user of another organization", so user ids cannot be probed from here.
+    let outside = || MiniError::not_found("That person is not in this organization.");
+    if tx.org_member(scope.org_id(), change.user_id())?.is_none() {
+        return Err(outside());
     }
+    let person = tx.user_by_id(change.user_id())?.ok_or_else(outside)?;
     let before = scope.roles(tx, &person)?;
     let after = change.after(&before)?;
     let others = other_projects(tx, &scope, caller, &person, change)?;

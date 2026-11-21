@@ -505,3 +505,19 @@ fn applying_a_change_that_changes_nothing_is_refused_and_not_recorded() {
     }
     assert!(audit_of(&p, &t, "action=project.access_change").is_empty(), "a no-op was recorded as a verified change");
 }
+
+#[test]
+fn a_manager_cannot_tell_an_unknown_user_id_from_someone_in_another_org() {
+    let p = start();
+    let t = team(&p);
+    let (_, outsider) = p.register("elsewhere@other.test", "Elsewhere", None);
+    let outsider_id = outsider["user"]["id"].as_str().unwrap();
+    let answer = |id: &str| {
+        let pv = preview(&p, &t, &t.mia, remove_project(id));
+        let ap = apply(&p, &t, &t.mia, remove_project(id), &json!("0000000000000000"));
+        (pv, ap)
+    };
+    let (known, unknown) = (answer(outsider_id), answer("usr_doesnotexist"));
+    assert_eq!(known.0 .0, 404);
+    assert_eq!(known, unknown, "the two 404s differ, so a manager can probe which user ids exist");
+}
