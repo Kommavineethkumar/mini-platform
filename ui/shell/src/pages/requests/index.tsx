@@ -202,7 +202,7 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
       </div>
 
       {r.status === "pending" && (
-        <div style={{ position: "sticky", bottom: 0, background: "var(--ground)", borderTop: "1px solid var(--hair)", padding: "12px 24px", display: "flex", alignItems: "center", gap: 8 }}>
+        <div style={{ position: "sticky", bottom: 0, background: "var(--cover)", borderTop: "1px solid var(--hair)", padding: "12px 24px", display: "flex", alignItems: "center", gap: 8 }}>
           <span class="muted" style={{ flex: 1, fontSize: "var(--fs-sm)", display: "flex", gap: 6, alignItems: "center" }}><Icon name="shield" size={13} />Shown by Mini, not the page. Saved to Activity.</span>
           {canDecide && r.kind === "question" ? null : canDecide
             ? decisionsFor(r.kind, r).map((d) => <Button kind={d.primary ? "primary" : ""} disabled={act.busy} onClick={() => decide(d)}>{d.label}</Button>)

@@ -17,7 +17,7 @@ export function LockScreen({ st, onUnlocked }: { st: DataProtectionStatus; onUnl
   useOverlayHold("lock");
   return (
     <div role="dialog" aria-modal="true" aria-label="Mini is locked" data-testid="lock-screen"
-      style={{ position: "fixed", inset: 0, zIndex: 1000, background: "var(--ground)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, overflow: "auto" }}>
+      style={{ position: "fixed", inset: 0, zIndex: 1000, background: "var(--ground-solid)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, overflow: "auto" }}>
       <div style={{ width: "min(440px, 100%)", display: "flex", flexDirection: "column", gap: 16 }}>
         <div style={{ display: "flex", justifyContent: "center", color: "var(--muted)" }}><Icon name="lock" size={30} /></div>
         <div class="card" style={{ padding: 18 }}>

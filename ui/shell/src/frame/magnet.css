@@ -77,7 +77,7 @@
 .lab-step[data-state="current"] { border-color: var(--progress); box-shadow: 0 0 0 3px var(--progress-wash); }
 .lab-step[data-state="done"] { opacity: .78; }
 .lab-step .n { flex: none; width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: var(--fs-xs); font-weight: 600; background: var(--hair2); color: var(--muted); }
-.lab-step[data-state="done"] .n { background: var(--progress); color: var(--ground); }
+.lab-step[data-state="done"] .n { background: var(--progress); color: var(--ground-solid); }
 .lab-step .body { flex: 1; min-width: 0; }
 .lab-step .body b { display: block; color: var(--ink); }
 .lab-step .body span { color: var(--muted); font-size: calc(12.5px * var(--text-scale, 1)); }

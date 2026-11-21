@@ -134,7 +134,7 @@ describe("tint, wallpaper and config", () => {
       for (const contrast of [false, true]) {
         const [r, g, b, a] = contentTint(null, { contrast, dark });
         expect(a).toBe((contrast ? CONTENT_TINT_CONTRAST_ALPHA : CONTENT_TINT_ALPHA)[theme]);
-        expect(a).toBeLessThanOrEqual(0.8); // the wallpaper still shows
+        expect(a).toBeLessThanOrEqual(contrast ? 0.85 : 0.72); // the wallpaper still shows (less of it under Increase Contrast)
         const w = worst[theme];
         const panel = [r * a + w[0] * (1 - a), g * a + w[1] * (1 - a), b * a + w[2] * (1 - a)] as const;
         expect(contrastRatio(ink[theme], panel)).toBeGreaterThanOrEqual(4.5);
@@ -147,8 +147,8 @@ describe("tint, wallpaper and config", () => {
   });
   it("lays the person's tint over the content base: their colour shows and the panel never gets thinner", () => {
     const o = { contrast: false, dark: true, accent: [0, 0.5, 1] as [number, number, number] };
-    // Accent at 40 % strength (alpha .2) over the dark base (.64): alpha .2 + .64 × .8 = .712, colour (accent × .2) / .712.
-    expect(contentTint(tintRgba("accent", 40, o), o)).toEqual([0, 0.14, 0.281, 0.712]);
+    // Accent at 40 % strength (alpha .2) over the dark base (.7): alpha .2 + .7 × .8 = .76, colour (accent × .2) / .76.
+    expect(contentTint(tintRgba("accent", 40, o), o)).toEqual([0, 0.132, 0.263, 0.76]);
     for (const tint of ["dark", "light", "accent"] as const) for (const contrast of [false, true]) for (const dark of [false, true]) {
       const base = contentTint(null, { contrast, dark });
       const out = contentTint(tintRgba(tint, 100, { ...o, contrast, dark }), { contrast, dark });

@@ -37,11 +37,12 @@ const MAX_PATH = 1024;
 export const MAX_TINT_ALPHA = 0.5;
 /**
  * Alpha of the content tint's theme base (black in dark theme, white in light), plain and under Increase Contrast. Over
- * the worst wallpaper (white behind dark theme, black behind light) the kit's body ink keeps 4.5:1 and its muted ink 3:1;
- * under Increase Contrast muted ink keeps 4.5:1 too. Weak enough that the wallpaper's colour still comes through.
+ * the worst wallpaper (white behind dark theme, black behind light) the kit's body ink keeps 4.5:1 and its muted ink 3:1,
+ * on the bare glass and on every translucent kit surface laid over it (liquidTokens.test.ts); under Increase Contrast
+ * muted ink keeps 4.5:1 too. Weak enough that the wallpaper's colour still comes through.
  */
-export const CONTENT_TINT_ALPHA = { dark: 0.64, light: 0.66 } as const;
-export const CONTENT_TINT_CONTRAST_ALPHA = { dark: 0.76, light: 0.8 } as const;
+export const CONTENT_TINT_ALPHA = { dark: 0.7, light: 0.66 } as const;
+export const CONTENT_TINT_CONTRAST_ALPHA = { dark: 0.82, light: 0.8 } as const;
 
 /**
  * A panel exactly as `glass sync` sends it. `tint` is `[r, g, b, a]` in 0..=1, or null for untinted; `depth` is the drop

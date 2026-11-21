@@ -110,9 +110,44 @@
   --peer-0:#fb923c; --peer-1:#60a5fa; --peer-2:#4ade80; --peer-3:#e879f9; --peer-4:#fbbf24; --peer-5:#22d3ee; --peer-6:#a78bfa; --peer-7:#fb7185; --on-peer:#0c0c0e;
   --guide:#60a5fa;
 }
+/* Two names for the ground that must stay solid under Liquid Glass (below), where --ground turns transparent: --ground-solid
+   for what has to hide everything behind it (the lock screen) or be a colour (ink on a fill), --cover for bars that
+   content scrolls under (sticky headers and footers). Under Classic both are the ground. */
+:root, .mini, .dark { --ground-solid:var(--ground); --cover:var(--ground); }
 :root { color-scheme: light dark; }
 :root:not(.dark), .light { color-scheme: light; }
 .dark { color-scheme: dark; }
+
+/* ---------------------------------------------------------------- Liquid Glass surfaces
+   Under Liquid Glass (data-material="liquid" on the root, set by the shell and by the SDK in every app) the window draws
+   real glass under the page, and the stage's glass carries a content tint strong enough for body text (the shell's
+   glassBridge.ts contentTint). So the page paints no ground of its own, and the surfaces on it (cards, fields, buttons,
+   washes) are light translucent fills with a hairline, the way grouped content sits on glass, instead of opaque slabs that
+   would hide it. Popovers, menus, dialogs and the materials stay as they are: they float over page content, which the
+   native glass cannot cover (it is drawn under the whole page), so they must keep hiding what is behind them.
+   Ink stays readable on every one of these over the worst wallpaper (ui/shell/src/state/liquidTokens.test.ts).
+   Classic, and Liquid Glass under Reduce Transparency (the shell drops the attribute), never see these rules. */
+:root[data-material="liquid"], [data-material="liquid"] .mini {
+  --desk:transparent; --side:transparent; --ground:transparent;
+  --raised:rgba(255,255,255,.5); --raised2:rgba(255,255,255,.6); --wash:rgba(255,255,255,.3);
+  --field:rgba(255,255,255,.62); --pill:rgba(255,255,255,.66);
+  --card-shadow:0 0 0 .5px rgba(0,0,0,.12),inset 0 1px 0 rgba(255,255,255,.5);
+  --canvas-shadow:0 0 #0000;
+  --ground-solid:#fafafb; --cover:var(--mat-chrome);
+}
+:root[data-material="liquid"].dark, [data-material="liquid"] .dark, [data-material="liquid"] .mini.dark {
+  --desk:transparent; --side:transparent; --ground:transparent;
+  --raised:rgba(255,255,255,.06); --raised2:rgba(255,255,255,.085); --wash:rgba(255,255,255,.035);
+  --field:rgba(255,255,255,.07); --pill:rgba(255,255,255,.1);
+  --card-shadow:0 0 0 1px rgba(255,255,255,.08),inset 0 1px 0 rgba(255,255,255,.05);
+  --canvas-shadow:0 0 #0000;
+  --ground-solid:#0c0c0e; --cover:var(--mat-chrome);
+}
+/* Increase Contrast: the edges that separate content get stronger (the content tint thickens too, glassBridge.ts). */
+@media (prefers-contrast: more) {
+  :root[data-material="liquid"], [data-material="liquid"] .mini { --card-shadow:0 0 0 1px rgba(0,0,0,.4); }
+  :root[data-material="liquid"].dark, [data-material="liquid"] .dark, [data-material="liquid"] .mini.dark { --card-shadow:0 0 0 1px rgba(255,255,255,.4); }
+}
 
 /* ---------------------------------------------------------------- type: the system font, the rendering recipe, a tight scale */
 :root {
@@ -246,7 +281,7 @@ button, input, textarea, select {
 .hint{font-size:var(--fs-sm);color:var(--muted);margin-top:4px}
 .card{background:var(--raised);border-radius:var(--r-xl);box-shadow:var(--card-shadow)}
 .tbl{width:100%;border-collapse:separate;border-spacing:0;font-size:calc(12.5px * var(--text-scale))}
-.tbl th{font-size:var(--fs-meta);letter-spacing:.05em;text-transform:uppercase;font-weight:600;color:var(--muted);text-align:left;padding:0 10px;height:30px;border-bottom:1px solid var(--hair);white-space:nowrap;position:sticky;top:0;background:var(--ground);z-index:1}
+.tbl th{font-size:var(--fs-meta);letter-spacing:.05em;text-transform:uppercase;font-weight:600;color:var(--muted);text-align:left;padding:0 10px;height:30px;border-bottom:1px solid var(--hair);white-space:nowrap;position:sticky;top:0;background:var(--cover);z-index:1}
 .tbl td{padding:0 10px;height:40px;border-bottom:1px solid var(--hair);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}
 .tbl tr:last-child td{border-bottom-color:transparent}
 .tbl tr.sel td{background:var(--sel)}
