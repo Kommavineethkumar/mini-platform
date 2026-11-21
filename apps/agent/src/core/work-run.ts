@@ -24,7 +24,8 @@ export interface WorkPortal {
   move(id: string, m: { from: WorkState; to: WorkState; host: string; wait?: WorkWait; code?: WorkError; report?: { body: string; via: string }; run?: string; reportHash?: string; deferUntil?: number }): Promise<WorkTask>;
   /** This host's claim goes on (`conflict` once another host holds it). */
   renew(id: string, host: string): Promise<void>;
-  column(id: string, column: string): Promise<void>;
+  /** Brings the card to `column` as the bot (`via`), so the portal records the bot, not its owner, and keeps it from closing the work out. */
+  column(id: string, column: string, via: string): Promise<void>;
 }
 
 /** How long work given back over the bot's runs per hour waits at least, and at most (the portal's limit). */
@@ -114,7 +115,7 @@ export function reviewColumn(t: Pick<WorkTask, "column" | "columns">): string | 
 async function finish(h: WorkHost, t: WorkTask, from: WorkState, host: string, via: string, body: string, fence: Record<string, unknown> = {}): Promise<void> {
   await h.portal.move(t.id, { from, to: "done", host, report: { body, via: via.slice(0, 60) }, ...fence });
   const review = reviewColumn(t);
-  if (review) await h.portal.column(t.id, review).catch(() => undefined);
+  if (review) await h.portal.column(t.id, review, via.slice(0, 60)).catch(() => undefined);
 }
 
 /**

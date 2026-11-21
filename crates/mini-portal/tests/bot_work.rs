@@ -860,3 +860,67 @@ fn a_held_report_that_waited_a_week_is_dropped_and_its_task_fails() {
     assert_eq!((w["state"].as_str(), w["errorCode"].as_str(), w["held"].is_null()), (Some("failed"), Some("report_expired"), true), "{w}");
     assert_eq!(sweep(now + 9 * 24 * 3600 * 1000), 0, "nothing left to drop");
 }
+
+/// A bot's result goes to a person's review and the decision comes back to the task (Prompt 14): the bot's run lands its
+/// report and brings the card to Review, and only a person finishes it. Asking for changes moves the card back without
+/// quietly restarting the bot. Every step is in the audit log under who made it, and a repeated post adds no second record.
+#[test]
+fn a_bots_result_goes_to_a_teammates_review_and_the_decision_comes_back() {
+    let p = start();
+    let t = team(&p);
+    let (org, c) = (&t.org, &t.c);
+    // priya gives rahul's Triage bot one harmless task
+    let id = p.ok(p.post(&t.tasks, &c.priya, json!({"title": "Check the release notes", "assignee": t.triage})))["task"]["id"].as_str().unwrap().to_string();
+    // rahul's host runs it and reports as the bot; a second copy of the same report (a reconnect) is refused
+    p.ok(work(&p, &c.rahul, &id, "queued", "claimed", "host-a"));
+    p.ok(work(&p, &c.rahul, &id, "claimed", "running", "host-a"));
+    let report = json!({"from": "running", "to": "done", "host": "host-a", "report": {"body": "Checked: 3 links, 1 broken.", "via": "Triage"}});
+    p.ok(p.post(&format!("/tasks/{id}/work"), &c.rahul, report.clone()));
+    assert_eq!(p.post(&format!("/tasks/{id}/work"), &c.rahul, report).0, 409, "a reconnect cannot post the report twice");
+    // the bot brings its work to Review, and doing it again (a retry) changes nothing
+    let to_review = json!({"column": "review", "via": "Triage"});
+    p.ok(p.post(&format!("/tasks/{id}/move"), &c.rahul, to_review.clone()));
+    p.ok(p.post(&format!("/tasks/{id}/move"), &c.rahul, to_review));
+    // but it cannot close its own work out: not by move, patch, or approval
+    let finish = p.post(&format!("/tasks/{id}/move"), &c.rahul, json!({"column": "done", "via": "Triage"}));
+    assert_eq!((finish.0, finish.1["error"]["detail"]["reason"].as_str()), (403, Some("via_cannot_finish")), "{}", finish.1);
+    assert_eq!(p.patch(&format!("/tasks/{id}"), &c.rahul, json!({"column": "done", "via": "Triage"})).0, 403);
+    assert_eq!(p.post(&format!("/tasks/{id}/approve"), &c.rahul, json!({"via": "Triage"})).0, 403);
+    assert_eq!(p.post(&format!("/tasks/{id}/reject"), &c.rahul, json!({"via": "Triage"})).0, 403);
+    // priya, the teammate, sees the task in Review with the bot's report: what it checked
+    let task = |who: &str| p.ok(p.get(&format!("/tasks/{id}"), who))["task"].clone();
+    assert_eq!(task(&c.priya)["column"], "review");
+    let comments = |who: &str| p.ok(p.get(&format!("/tasks/{id}/comments"), who))["comments"].as_array().unwrap().clone();
+    let seen = comments(&c.priya);
+    assert_eq!((seen.len(), seen[0]["body"].as_str(), seen[0]["via"].as_str()), (1, Some("Checked: 3 links, 1 broken."), Some("Triage")));
+    // she asks for changes: a comment and the card back to Doing; the bot is not started again on its own
+    p.ok(p.post(&format!("/tasks/{id}/comments"), &c.priya, json!({"body": "Changes requested: fix the broken link first."})));
+    p.ok(p.post(&format!("/tasks/{id}/move"), &c.priya, json!({"column": "doing"})));
+    assert_eq!(task(&c.rahul)["column"], "doing", "the assignee's owner sees the decision");
+    assert_eq!(comments(&c.rahul).len(), 2);
+    assert_eq!(state(&p.ok(p.get(&format!("/tasks/{id}/work"), &c.rahul))), "done", "a rejected review does not restart the bot");
+    assert_eq!(work(&p, &c.rahul, &id, "queued", "claimed", "host-a").0, 409, "nothing is queued for a host to pick up");
+    // the bot brings it back to Review, and priya marks the review complete
+    p.ok(p.post(&format!("/tasks/{id}/move"), &c.rahul, json!({"column": "review", "via": "Triage"})));
+    p.ok(p.post(&format!("/tasks/{id}/move"), &c.priya, json!({"column": "done"})));
+    assert_eq!(task(&c.rahul)["column"], "done");
+    // the audit log names who made each move (the bot's under its owner, naming the bot), one row per real move
+    let audit = p.ok(p.get(&format!("/orgs/{org}/audit?action=task.move"), &c.w.op))["audit"].as_array().unwrap().clone();
+    let mut moves: Vec<(String, String, Option<String>)> = audit
+        .iter()
+        .filter(|a| a["targetId"] == id.as_str() || a["target"]["id"] == id.as_str() || a["detail"]["title"] == "Check the release notes")
+        .map(|a| (a["actor"]["email"].as_str().unwrap_or_default().to_string(), a["detail"]["to"].as_str().unwrap_or_default().to_string(), a["detail"]["via"].as_str().map(str::to_string)))
+        .collect();
+    moves.reverse();
+    let triage = Some("Triage".to_string());
+    assert_eq!(
+        moves,
+        [
+            ("rahul@acme.test".into(), "Review".into(), triage.clone()),
+            ("priya@acme.test".into(), "Doing".into(), None),
+            ("rahul@acme.test".into(), "Review".into(), triage),
+            ("priya@acme.test".into(), "Done".into(), None),
+        ],
+        "{audit:#?}"
+    );
+}

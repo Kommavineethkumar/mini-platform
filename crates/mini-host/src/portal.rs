@@ -499,7 +499,7 @@ pub enum Written {
 pub fn written(method: &str, path: &str) -> Option<Written> {
     let segs: Vec<&str> = path.split('?').next().unwrap_or_default().split('/').filter(|s| !s.is_empty() && *s != ".").collect();
     match (method.to_ascii_uppercase().as_str(), segs.as_slice()) {
-        ("POST", ["workspaces", _, "tasks"]) | ("POST", ["projects", _, "tasks"]) | ("PATCH", ["tasks", _]) | ("POST", ["tasks", _, "comments"]) => Some(Written::Task),
+        ("POST", ["workspaces", _, "tasks"]) | ("POST", ["projects", _, "tasks"]) | ("PATCH", ["tasks", _]) | ("POST", ["tasks", _, "comments" | "move" | "request-approval" | "approve" | "reject"]) => Some(Written::Task),
         ("POST", ["orgs", _, "conversations", _, "messages"]) => Some(Written::Message),
         _ => None,
     }
