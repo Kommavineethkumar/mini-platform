@@ -539,6 +539,9 @@ pub fn router(state: PortalState) -> Router {
         )
         .route("/orgs/{org}/snapshots/{id}/pin", post(pin_snapshot))
         .route("/snapshots/{token}", get(open_snapshot))
+        .route("/workspaces/{ws}/work-orders", get(list_work_orders).post(create_work_order))
+        .route("/work-orders/{id}", get(get_work_order))
+        .route("/work-orders/{id}/{step}", post(step_work_order))
         .route("/workspaces/{ws}/board", get(ws_board).put(put_ws_board))
         .route("/workspaces/{ws}/tasks", post(create_ws_task))
         .route(
@@ -2854,6 +2857,42 @@ async fn open_snapshot(
             .read(move |tx| service::snapshots::open(tx, user.as_ref(), &token))
             .await?,
     ))
+}
+
+// ---------------------------------------------------------------- cross-team work orders
+
+async fn list_work_orders(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(ws): Path<String>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::work_orders::list(tx, u, &ws))
+}
+
+async fn create_work_order(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(ws): Path<String>,
+    JsonIn(b): JsonIn<service::work_orders::WorkOrderIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::work_orders::create(tx, u, &ws, b))
+}
+
+async fn get_work_order(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::work_orders::get(tx, u, &id))
+}
+
+async fn step_work_order(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((id, step)): Path<(String, String)>,
+    JsonIn(b): JsonIn<service::work_orders::StepIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::work_orders::step(tx, u, &id, &step, b))
 }
 
 mod p59_blocked_escalation;
