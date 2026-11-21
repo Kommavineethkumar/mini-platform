@@ -1372,7 +1372,7 @@ async function botWorldUp() {
     const { json } = await H.call("POST", "/api/v1/actions/invoke", { action: "agent.bot.work.v1", input: { op: "rules", botId, rules: r, ...(confirm ? { confirm } : {}) }, waitMs: 30000 }, { allow: ["*"] });
     return json;
   };
-  botWorld = { H, pr, org, ws, owner, bots, model, cole, kvGet, task, settled, rules };
+  botWorld = { H, pr, org, ws, owner, bots, model, cole, kvGet, task, settled, rules, agentToken };
   // the host's feed must be live, or the event that wakes the router is only seen at the next resync
   botWorld.feedLiveMs = await feedsLive(roomName("bot-work"), [[H, H]]);
   return botWorld;
@@ -1435,6 +1435,63 @@ async function botTaskColleague() {
   m.final = after.task.work.state;
   const landed = after.comments.filter((c) => c.from === w.bots.solo.address);
   must(post.output?.outcome === "done" && m.final === "done" && landed.length === 1 && landed[0].body === shown, "the approved report did not land once, as shown", m);
+  return m;
+}
+
+/**
+ * A bot's result becomes a teammate's review (docs/design/portal-collaboration-and-pm.md): Hana's bot runs her task headless and
+ * brings the card to Review as the Agent; Cole, a second profile in the same workspace, reads the report, asks for changes, then
+ * marks the review complete; each decision reaches Hana and the audit log. The bot cannot close out its own work, a reconnect
+ * posts nothing twice, and a rejection restarts nothing.
+ */
+async function botTaskReview() {
+  const w = await botWorldUp();
+  const m = (metrics.scenarios["bot-task-review"] = {});
+  const title = `Review task ${run}`;
+  const made = (await w.pr("POST", `workspaces/${enc(w.ws)}/tasks`, { title, notes: "Check the release notes.", assignee: w.bots.solo.address })).task;
+  const done = await w.settled(made.id, ["done", "failed", "waiting_owner"]);
+  must(done.task.work.state === "done", `the work ended ${done.task.work.state}: ${done.task.work.error ?? ""}`, done.task.work);
+  // as Cole sees it: the card in Review, the bot's report (what it checked) once, and the work done (the result is current)
+  const coleTask = async () => pcall("GET", `/tasks/${enc(made.id)}`, w.cole.token);
+  const coleComments = async () => (await pcall("GET", `/tasks/${enc(made.id)}/comments`, w.cole.token)).comments;
+  const seen = await until("the card in Review for Cole", async () => { const t = (await coleTask()).task; return t.column === "review" ? t : null; }, 10000, 200);
+  m.reviewSeen = { column: seen.column, work: seen.work?.state ?? null };
+  const reports = (await coleComments()).filter((c) => c.from === w.bots.solo.address);
+  m.reports = reports.length;
+  must(reports.length === 1 && reports[0].via === "Solo" && reports[0].body === `Report: ${title}`, "Cole does not see the bot's report once", reports);
+  // a reconnect (the Agent running the same task again) posts nothing twice
+  const again = (await w.H.call("POST", "/api/v1/actions/invoke", { action: "agent.bot.work.v1", input: { op: "run", taskId: made.id, host: "harness" }, waitMs: 30000 })).json;
+  m.rerun = again.output?.outcome ?? again.status;
+  must(again.output?.outcome !== "done", `a second run of finished work posted again: ${JSON.stringify(again).slice(0, 300)}`, m);
+  // the Agent cannot mark its own work approved: its portal access moving the card to Done as the bot is refused
+  const raw = async (method, path, body) => (await w.H.call("POST", "/api/v1/cap/portal.api/request", { method, path, body, account: w.H.acct }, { token: w.agentToken, allow: ["*"] })).json;
+  const finish = await raw("PATCH", `tasks/${made.id}`, { column: "done", via: "Solo" });
+  const viaMove = await raw("POST", `tasks/${made.id}/move`, { column: "done", via: "Solo" });
+  m.botFinish = [finish?.status, viaMove?.status];
+  must(finish?.status === 403 && viaMove?.status === 403, `the bot closed out its own work: ${JSON.stringify([finish, viaMove]).slice(0, 300)}`, m);
+  // Cole asks for changes: a comment and the card back to Doing, through the task flow
+  const calls = w.model.calls.length;
+  await pcall("POST", `/tasks/${enc(made.id)}/comments`, w.cole.token, { body: "Changes requested: link the changelog." });
+  await pcall("POST", `/tasks/${enc(made.id)}/move`, w.cole.token, { column: "doing" });
+  const back = await w.task(made.id);
+  m.afterChanges = { column: back.task.column, work: back.task.work?.state };
+  must(back.task.column === "doing" && back.comments.some((c) => c.body === "Changes requested: link the changelog."), "Hana does not see Cole's decision", m);
+  await sleep(1500);
+  const still = await w.task(made.id);
+  must(still.task.work?.state === "done" && w.model.calls.length === calls && still.comments.filter((c) => c.from === w.bots.solo.address).length === 1, "the rejected review restarted the bot", { work: still.task.work, calls: w.model.calls.length - calls });
+  // Hana brings it back to Review herself, and Cole marks the review complete; Hana sees it Done
+  await w.pr("POST", `tasks/${enc(made.id)}/move`, { column: "review" });
+  await pcall("POST", `/tasks/${enc(made.id)}/move`, w.cole.token, { column: "done" });
+  const closed = await w.task(made.id);
+  m.final = closed.task.column;
+  must(closed.task.column === "done", "Cole's completed review did not reach Hana", m);
+  // the audit log names who made each move: the bot (under Hana, naming it) to Review, Cole to Doing and
+  // to Done, Hana herself back to Review
+  const audit = (await w.pr("GET", `orgs/${enc(w.org)}/audit?action=task.move`)).audit ?? [];
+  const moves = audit.filter((a) => a.targetId === made.id || a.target?.id === made.id || a.detail?.title === title)
+    .map((a) => `${a.actor?.email === people.hana.email ? "hana" : a.actor?.email === `cole-${run}@collab-e2e.test` ? "Cole" : a.actor?.email ?? a.actor?.name}>${a.detail?.to}${a.detail?.via ? `:${a.detail.via}` : ""}`).reverse();
+  m.audit = moves;
+  must(JSON.stringify(moves) === JSON.stringify(["hana>Review:Solo", "Cole>Doing", "hana>Review", "Cole>Done"]), "the audit log does not record who did what", moves);
   return m;
 }
 
@@ -2215,6 +2272,7 @@ const SCENARIOS = [
   // ---- bot work: a host of its own (H) with the Agent and a scripted model
   { name: "bot-task-own", run: botTaskOwn },
   { name: "bot-task-colleague", run: botTaskColleague },
+  { name: "bot-task-review", run: botTaskReview },
   { name: "bot-lead-subtasks", run: botLeadSubtasks },
   { name: "bot-task-edited", run: botTaskEdited },
   { name: "bot-private-default", run: botPrivateDefault },
