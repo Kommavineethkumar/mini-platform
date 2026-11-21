@@ -624,6 +624,9 @@ pub struct SnapshotRow {
     pub expires_at: i64,
     pub revoked_at: Option<i64>,
     pub revoked_by: Option<String>,
+    /// Pinned to its project's home (project-scoped snapshots only): when, and by whom.
+    pub pinned_at: Option<i64>,
+    pub pinned_by: Option<String>,
 }
 
 /// The org model gateway settings. `config` holds the provider secrets, so it is never serialized to a client as is
