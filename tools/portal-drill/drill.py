@@ -1,7 +1,9 @@
 """Portal drill: upgrade (old binary -> new binary, same data dir) and backup/restore, each ending in a client reconnect.
 
-usage: drill.py [--old BIN] [--new BIN] [--portal-port N] [--host-port N] SCRATCH
+usage: drill.py [--mode upgrade|migrate|skew|downgrade|live-backup] [--expect-refuse] [--old BIN] [--new BIN]
+                [--portal-port N] [--host-port N] SCRATCH
        drill.py --self-test
+The non-upgrade modes live in modes.py.
 
 SCRATCH must be a directory under a temp location (e.g. $(mktemp -d)). The drill works in SCRATCH/drill, which it
 empties first, but only when it made it (see scratch.py). Binaries default to SCRATCH/bin/mini-old and mini-new.
@@ -17,6 +19,10 @@ ap.add_argument("--old", help="the binary to seed with (default SCRATCH/bin/mini
 ap.add_argument("--new", help="the binary to upgrade to (default SCRATCH/bin/mini-new)")
 ap.add_argument("--portal-port", type=int, default=7434)
 ap.add_argument("--host-port", type=int, default=7424)
+ap.add_argument("--mode", choices=["upgrade", "migrate", "skew", "downgrade", "live-backup"], default="upgrade",
+                help="upgrade (default) and backup/restore; migrate: upgrade that must apply at least one migration; "
+                     "skew: newer client vs older portal; downgrade: --old on data --new upgraded; live-backup (see modes.py)")
+ap.add_argument("--expect-refuse", action="store_true", help="downgrade: fail unless the older portal refuses to start")
 ap.add_argument("--self-test", action="store_true", help="check the scratch-dir guard and exit; starts nothing")
 args = ap.parse_args()
 if args.self_test:
@@ -92,7 +98,19 @@ def host(binary, prof):
     raise SystemExit("host did not start")
 
 
+import modes  # noqa: E402
+
+
+class ModeDone(Exception):
+    """A non-upgrade mode finished; skip the upgrade flow below."""
+
+
 try:
+    if args.mode != "upgrade" and args.mode != "migrate":
+        x = argparse.Namespace(check=check, call=call, portal=portal, stop=stop, host=host, procs=procs, P=P, H=H, PORT=PORT, OLD=OLD, NEW=NEW)
+        {"skew": lambda: modes.skew(x, D), "downgrade": lambda: modes.downgrade(x, D, args.expect_refuse),
+         "live-backup": lambda: modes.live_backup(x, D)}[args.mode]()
+        raise ModeDone
     old, new = OLD, NEW
     data = D + "/data"
     # ---- seed with the OLD binary
@@ -129,8 +147,13 @@ try:
     stop(p)
     time.sleep(.5)
     shutil.copytree(data, D + "/backup")
+    applied_before = modes.migrations(data + "/portal.db")
     p = portal(new, data, D + "/portal-new.log")
     check("upgrade: new binary starts on old data dir", True)
+    ran = sorted(modes.migrations(data + "/portal.db") - applied_before)
+    print("NOTE upgrade: migrations applied by the new binary:", ran or "none", flush=True)
+    if args.mode == "migrate":
+        check("migrate: the new binary applied at least one migration", ran, ran)
     check("upgrade: no new setup code (operator exists)", "Setup code" not in open(D + "/portal-new.log").read())
     s, r = call(P, "GET", "/me", None, tok)
     check("upgrade: operator's old token still valid", s == 200, s)
@@ -174,6 +197,8 @@ try:
     check("restore: client reconnects (no re-login)", s == 200, s)
     s, r = call(P, "POST", "/auth/login", {"email": "cy@acme.test", "password": "correct horse 12"})
     check("restore: teammate can sign in fresh", s == 200, s)
+except ModeDone:
+    pass
 finally:
     for q in procs:
         try:
