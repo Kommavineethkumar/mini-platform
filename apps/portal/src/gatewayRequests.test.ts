@@ -24,6 +24,7 @@ describe("gateway decision log labels", () => {
     expect(reasonText("provider_status_529", null)).toBe("The provider answered 529");
     expect(reasonText("provider_timeout", null)).toBe("The provider could not be reached (timeout)");
     expect(reasonText("usage_estimated", null)).toMatch(/estimated/);
+    expect(reasonText("outcome_unknown", null)).toMatch(/may have charged/);
     expect(reasonText("something_new", null)).toBe("something new");
   });
 

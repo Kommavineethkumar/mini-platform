@@ -165,6 +165,7 @@ export function reasonText(reason: string | null, scope: string | null): string 
   if (reason === "duplicate_request") return "Already sent once with this request id";
   if (reason === "usage_estimated") return "Provider reported no usage; cost estimated from sizes";
   if (reason === "request_invalid") return "The request could not be read";
+  if (reason === "outcome_unknown") return "Lost track of before its reply was booked; the provider may have charged for it";
   if (reason === "provider_sent_nothing") return "The provider closed the reply without sending anything";
   const m = /^provider_status_(\d{3})$/.exec(reason);
   if (m) return `The provider answered ${m[1]}`;

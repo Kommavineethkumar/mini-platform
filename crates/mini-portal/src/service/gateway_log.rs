@@ -41,6 +41,11 @@ pub fn run_of_key(key: &str) -> Option<String> {
     (!run.is_empty() && !rest.is_empty()).then(|| run.to_string())
 }
 
+/// A `waiting` row older than this can no longer be waiting on its provider: the upstream client gives up after 30 minutes
+/// (`gateway_proxy::agent_for`), so such a row was left by a Portal crash or restart mid-call, or by a settle that could
+/// not be written. It is settled as `failed` / `outcome_unknown` on the next admission for its key and stops blocking it.
+pub const STALE_WAITING_MS: i64 = 35 * 60 * 1000;
+
 /// What a teammate can do after a refusal, worded for them; `None` when nothing they can do helps.
 pub fn next_step(reason: &str, scope: Option<&str>) -> Option<&'static str> {
     Some(match (reason, scope) {
@@ -50,6 +55,7 @@ pub fn next_step(reason: &str, scope: Option<&str>) -> Option<&'static str> {
         ("model_not_allowed", _) => "Pick one of the allowed models (shown with this refusal), or ask an org admin to allow this one.",
         ("gateway_disabled", _) => "The organisation's model gateway is off. Ask an org owner or admin to turn it on.",
         ("duplicate_request", _) => "This exact call was already sent. Wait for it to finish, or retry with a new attempt number.",
+        ("outcome_unknown", _) => "The Portal lost track of this call before its reply was booked, so the provider may have charged for it. Retrying sends it again.",
         _ => return None,
     })
 }
@@ -62,7 +68,14 @@ fn org_of(tx: &mut dyn Tx, org_key: &str) -> Option<String> {
 pub fn check_duplicate(tx: &mut dyn Tx, route: &ProxyRoute, key: Option<&str>) -> MiniResult<()> {
     let Some(key) = key else { return Ok(()) };
     let filter = GatewayRequestFilter { user_id: Some(route.user_id.clone()), client_request_id: Some(key.to_string()), limit: 20, ..Default::default() };
-    if let Some(first) = tx.gateway_requests(&route.org_id, &filter)?.into_iter().find(|r| r.state == "waiting" || r.state == "allowed") {
+    let now = now_ms();
+    let mut rows = tx.gateway_requests(&route.org_id, &filter)?;
+    for r in rows.iter_mut().filter(|r| r.state == "waiting" && now - r.at > STALE_WAITING_MS) {
+        // Not billed (nothing was read back), but said plainly: the provider may have charged for it.
+        tx.gateway_request_finish(&r.id, "failed", Some("outcome_unknown"), &UsageTotals::default(), now)?;
+        r.state = "failed".into();
+    }
+    if let Some(first) = rows.into_iter().find(|r| r.state == "waiting" || r.state == "allowed") {
         return Err(MiniError::new(ErrorCode::Conflict, "This request was already sent; it is not sent or paid for twice.").with_detail(json!({
             "code": "duplicate_request", "reason": "duplicate_request", "requestId": first.id, "state": first.state,
             "nextStep": next_step("duplicate_request", None),
@@ -156,7 +169,7 @@ fn row_json(tx: &mut dyn Tx, r: &GatewayRequestRow, with_user: bool, ws_name: Op
         "workspaceName": ws_name, "runId": r.run_id, "clientRequestId": r.client_request_id,
         "inputTokens": r.usage.input_tokens, "outputTokens": r.usage.output_tokens, "costMicros": r.usage.cost_micros,
         "estimated": r.reason.as_deref() == Some("usage_estimated"),
-        "nextStep": (r.state == "declined").then(|| r.reason.as_deref().and_then(|x| next_step(x, r.scope.as_deref()))).flatten(),
+        "nextStep": (r.state == "declined" || r.reason.as_deref() == Some("outcome_unknown")).then(|| r.reason.as_deref().and_then(|x| next_step(x, r.scope.as_deref()))).flatten(),
     });
     if with_user {
         v["user"] = user_brief(tx, &r.user_id)?;

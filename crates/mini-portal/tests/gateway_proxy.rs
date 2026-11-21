@@ -637,3 +637,34 @@ fn a_call_whose_client_hangs_up_is_still_booked_when_the_provider_answers() {
     assert_eq!(again.status, 409, "{}", again.text);
     assert_eq!(detail(&again)["state"], "allowed", "{}", again.text);
 }
+
+#[test]
+fn a_waiting_call_older_than_the_upstream_timeout_stops_blocking_its_retry() {
+    let p = start();
+    let c = crew(&p);
+    let up = upstream(|_| json_reply(anthropic_ok()));
+    setup(&p, &c, json!([{"kind": "anthropic", "secret": ANTHROPIC_KEY, "baseUrl": up.base}]), json!({}));
+    assert_eq!(run_call(&p, &c, &c.rahul, "run_s:1", &claude_request(false)).status, 200);
+    // what a Portal crash mid-call leaves behind: the row still `waiting`, now three hours old
+    let db = rusqlite::Connection::open(p._dir.as_ref().unwrap().path().join("portal.db")).unwrap();
+    let three_hours: i64 = 3 * 3600 * 1000;
+    db.execute("UPDATE org_gateway_requests SET state = 'waiting', reason = NULL, cost_micros = 0, at = at - ?1, updated_at = updated_at - ?1", [three_hours]).unwrap();
+    drop(db);
+
+    let (_, log) = requests_of(&p, &c, &c.rahul, "?run=run_s");
+    assert_eq!(log["requests"][0]["state"], "waiting", "{log}");
+    let again = run_call(&p, &c, &c.rahul, "run_s:1", &claude_request(false));
+    assert_eq!(again.status, 200, "a stale waiting call no longer blocks its retry: {}", again.text);
+    let (_, log) = requests_of(&p, &c, &c.rahul, "?run=run_s");
+    let rows = log["requests"].as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{log}");
+    let old = rows.iter().find(|r| r["state"] != "allowed").expect("the old row is settled");
+    assert_eq!((old["state"].as_str(), old["reason"].as_str()), (Some("failed"), Some("outcome_unknown")), "{log}");
+    assert_eq!(old["nextStep"].as_str().map(|s| s.contains("charged")), Some(true), "the next step says it may have been charged: {log}");
+    // a fresh waiting call still blocks: only rows older than the timeout are let go
+    let db = rusqlite::Connection::open(p._dir.as_ref().unwrap().path().join("portal.db")).unwrap();
+    db.execute("UPDATE org_gateway_requests SET state = 'waiting' WHERE state = 'allowed'", []).unwrap();
+    drop(db);
+    let blocked = run_call(&p, &c, &c.rahul, "run_s:1", &claude_request(false));
+    assert_eq!((blocked.status, detail(&blocked)["state"].as_str()), (409, Some("waiting")), "{}", blocked.text);
+}
