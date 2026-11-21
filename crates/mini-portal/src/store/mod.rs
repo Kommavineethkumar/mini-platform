@@ -177,6 +177,9 @@ pub trait Tx {
     fn policy_published(&mut self, org_id: &str, area: PolicyArea) -> MiniResult<Option<Policy>>;
     fn insert_policy(&mut self, p: &Policy) -> MiniResult<()>;
     fn update_policy(&mut self, p: &Policy) -> MiniResult<()>;
+    // policy impact previews (Prompt 57)
+    fn insert_policy_preview(&mut self, p: &crate::policy_preview::PreviewRow) -> MiniResult<()>;
+    fn policy_preview(&mut self, org_id: &str, id: &str) -> MiniResult<Option<crate::policy_preview::PreviewRow>>;
 
     // agent requests
     fn insert_agent_request(&mut self, r: &AgentRequest) -> MiniResult<()>;

@@ -36,6 +36,7 @@ pub mod http;
 pub mod mentions;
 pub mod model;
 pub mod perm;
+pub mod policy_preview;
 pub mod ratelimit;
 pub mod redact;
 pub mod relay;

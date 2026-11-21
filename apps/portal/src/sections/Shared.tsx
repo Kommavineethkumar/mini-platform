@@ -139,7 +139,7 @@ function SnapshotSheet({ id, onClose, onDelete }: { id: string; onClose: () => v
   );
 }
 
-function SnapshotBody({ view, reviews }: { view: SnapshotView; reviews?: Map<number, ReviewView[]> }) {
+export function SnapshotBody({ view, reviews }: { view: SnapshotView; reviews?: Map<number, ReviewView[]> }) {
   switch (view.kind) {
     case "text": return <p class="portal-prose">{view.text}</p>;
     case "columns": return (
