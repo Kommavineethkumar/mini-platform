@@ -177,6 +177,9 @@ pub trait Tx {
     fn policy_published(&mut self, org_id: &str, area: PolicyArea) -> MiniResult<Option<Policy>>;
     fn insert_policy(&mut self, p: &Policy) -> MiniResult<()>;
     fn update_policy(&mut self, p: &Policy) -> MiniResult<()>;
+    // policy impact previews (Prompt 57)
+    fn insert_policy_preview(&mut self, p: &crate::policy_preview::PreviewRow) -> MiniResult<()>;
+    fn policy_preview(&mut self, org_id: &str, id: &str) -> MiniResult<Option<crate::policy_preview::PreviewRow>>;
 
     // agent requests
     fn insert_agent_request(&mut self, r: &AgentRequest) -> MiniResult<()>;
@@ -293,6 +296,13 @@ pub trait Tx {
     /// Marks every live version retracted; returns how many rows changed.
     fn retract_skill(&mut self, org_id: &str, name: &str, at: i64) -> MiniResult<u64>;
     fn skill_names(&mut self, org_id: &str) -> MiniResult<Vec<String>>;
+    // workspace kits (versioned, org level)
+    fn kits_latest(&mut self, org_id: &str) -> MiniResult<Vec<KitRow>>;
+    fn kit_versions(&mut self, org_id: &str, name: &str) -> MiniResult<Vec<KitRow>>;
+    fn kit_max_version(&mut self, org_id: &str, name: &str) -> MiniResult<i64>;
+    fn insert_kit(&mut self, k: &KitRow) -> MiniResult<()>;
+    fn retract_kit(&mut self, org_id: &str, name: &str, at: i64) -> MiniResult<u64>;
+    fn kit_names(&mut self, org_id: &str) -> MiniResult<Vec<String>>;
     fn scoped_skills_latest(&mut self, org_id: &str, scope_kind: &str, scope_id: &str) -> MiniResult<Vec<ScopedSkillRow>>;
     fn scoped_skill_versions(&mut self, org_id: &str, scope_kind: &str, scope_id: &str, name: &str) -> MiniResult<Vec<ScopedSkillRow>>;
     fn scoped_skill_max_version(&mut self, org_id: &str, scope_kind: &str, scope_id: &str, name: &str) -> MiniResult<i64>;

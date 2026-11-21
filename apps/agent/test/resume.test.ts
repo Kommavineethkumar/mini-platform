@@ -122,6 +122,50 @@ describe("resuming interrupted runs", () => {
     expect(results(p.requests[0].messages.at(-1)!.content)[0]).toMatchObject({ toolUseId: "call-1", isError: true, content: expect.stringContaining("Outcome unknown") });
   });
 
+  it("re-attaches a retry to the approval request the interrupted call was still waiting on", async () => {
+    const waiting = deferred();
+    const release = deferred();
+    const p = new FakePlatform({
+      actions: [action("files.change.v1", "local")],
+      script: [[tool("call-1", "files__change__v1", { text: "work" }), done("tool_use")], [text("Finished."), done()]],
+      invoke: () => ({ status: "pending", request: "req_original", expiresAt: Date.now() + 60_000, invocation: "" }),
+    });
+    p.waitImpl = async () => { waiting.resolve(); await release.promise; return { status: "denied" }; };
+    let runId = "";
+    const original = runTurn(p, { text: "Do the work", options: opts(), onRun: (run) => { runId = run.id; } });
+    await waiting.promise;
+    const disk = cloneStore(p.store);
+    const before = await new AgentStore(disk).getRun(runId);
+    expect(before?.status).toBe("waiting");
+    expect(before?.steps.find((step) => step.toolUseId === "call-1")).toMatchObject({ status: "waiting", request: "req_original" });
+    release.resolve();
+    await original;
+    p.store = disk;
+    p.requests = [];
+    p.invocations = [];
+    p.waits = [];
+    p.script = [[text("Finished after resume."), done()]];
+    expect((await findInterruptedRuns(new AgentStore(disk), before!.resume!.heartbeatAt + 30_001)).map((run) => run.id)).toEqual([runId]);
+    p.answerWith(() => ({ status: "answered", choiceId: "retry" }));
+    p.waitImpl = () => ({ status: "allowed", execution: "not_run" });
+    p.invokeImpl = () => ({ status: "ok", output: "approved output" });
+    const result = await resumeRun(p, runId);
+    expect(result.run.status).toBe("done");
+    // The person decided on the original card; no second approval request was raised for the same call.
+    expect(p.waits).toEqual(["req_original"]);
+    expect(p.invocations).toHaveLength(1);
+    expect(results(p.requests[0].messages.at(-1)!.content)[0]).toMatchObject({ toolUseId: "call-1", content: expect.stringContaining("approved output") });
+  });
+
+  it("invokes again, without re-using a request, when retrying a call that was past its approval", async () => {
+    const { p, runId } = await interrupted("dispatched", "local");
+    p.answerWith(() => ({ status: "answered", choiceId: "retry" }));
+    const result = await resumeRun(p, runId);
+    expect(result.run.status).toBe("done");
+    expect(p.waits).toEqual([]);
+    expect(p.invocations).toHaveLength(1);
+  });
+
   it("automatically reruns a dispatched read", async () => {
     const { p, runId } = await interrupted("dispatched", "none");
     const result = await resumeRun(p, runId);

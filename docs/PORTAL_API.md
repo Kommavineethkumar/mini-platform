@@ -173,6 +173,10 @@ Packages and catalog
 Templates, policies, audit, devices, agent requests
 * `GET/POST /orgs/{org}/templates`, `PUT/DELETE /templates/{id}`; `GET /orgs/{org}/templates/effective?workspace=` → apps to install for a member on join/switch
 * `GET /orgs/{org}/policies`, `PUT /orgs/{org}/policies/{area}` (draft), `POST /orgs/{org}/policies/{area}/publish`
+* Agent policy impact preview (Prompt 57; admins with `EditPolicies`, `agent` area only; simulation: nothing is dispatched and no policy changes):
+  * `POST /orgs/{org}/policies/agent/previews` body `{ teams?, workOrders? }` (both optional; sample fixtures when omitted: `teams: [{id, label, role?, rules:[{action, appliesTo?, decision, routeTo?, slaMinutes?}]}]`, `workOrders: [{id, teamId, state: "queued"|"running", action, input?}]`) → `{ preview: {id, orgId, area, draftHash, draftVersion, baseVersion, createdBy, createdAt, freshness: "fresh"|"draft_changed"|"draft_gone"|"baseline_moved", stale}, report: {teams:[{teamId, label, role, current:[RuleView], proposed:[RuleView]}], queued:[Case], running:[Case], unevaluated:[orderId], counts:{unchanged, becomesBlocked, newlyAllowed, approverChanged}, warnings:[{code, message}]} }`. `Case` = `{orderId, teamId, state, action, change: "unchanged"|"becomes_blocked"|"newly_allowed"|"approver_changed", current, proposed, guidance, freshAuthorizationRequired}`; `current`/`proposed` = `{decision: {kind: "allowed"|"member"|"blocked"|"admin", route_to?, sla_minutes?}, deciding: {source: "org"|"team"|"none", rule}, conflict?}`. 404 when there is no draft; 400 for malformed fixtures.
+  * `GET /orgs/{org}/policies/agent/previews/{id}?team=` → the same shape, with `freshness` recomputed now; `team` narrows the report to one team's own rules and orders.
+  * `POST /orgs/{org}/policies/agent/previews/{id}/publish` → `{ policy, freshAuthorizationRequired: [{orderId, teamId, state, action, change}] }`. `409 conflict` (`detail.freshness`) when the draft was edited, discarded or the published version moved after the preview; nothing is published. The plain `POST …/{area}/publish` is unchanged.
 * `GET /orgs/{org}/audit?actor=&action=&since=&limit=`
 * `GET /orgs/{org}/events?since=&limit=` — the live change feed for members (§ Org events); `POST/GET /orgs/{org}/snapshots`, `GET/DELETE /snapshots/{id}` — shared snapshots (§ Shared snapshots)
 * `GET /orgs/{org}/devices`, `POST /orgs/{org}/devices/{id}/approve|revoke`. Device status is enforced on every request (see "Device approval" below).
@@ -410,6 +414,17 @@ A snapshot is a read-only picture of something a member chose to share with the 
 * `DELETE /snapshots/{id}` → `{ok: true}`. The author, a workspace/project admin of where it is shared, or an org owner/admin. Everyone else who can see it gets `403`.
 * Audit and feed: `snapshot.create` and `snapshot.delete` (target kind `snapshot`; `detail`: `{kind, title, size}`, never the body).
 
+### Search this project (Prompt 24)
+
+`GET /projects/{p}/search?q=` → `{project: {id, name, workspaceId, workspaceName}, query, results: [Result], total, truncated}` answers what the caller can find in **one** project: task titles on its board, published notes, and shared Browser research packets. It reads the live records each time (there is no team index and nothing is copied), and it is kept separate from workspace-wide search.
+
+* The caller needs `ViewProject` on `p`, checked on every call. Otherwise it is `404` (the project's existence stays hidden), so a newly revoked membership stops results immediately. Task titles also need `ReadTasks`. Task notes are never returned.
+* Notes and packets are the project's live, `org`-visibility snapshots of kind `note` and `report`. Research packets are `report`s whose body has `type: "research-packet"`. `link` snapshots, workspace-only snapshots and other projects' snapshots never appear, even for their author or an org admin.
+* `q`: at most 200 characters, case-insensitive substring. It is matched on the task title, the note's title and text, and the packet's title, page titles, URLs and notes. An empty `q` lists everything shared in the project. Newest first, at most 100 results.
+* `Result`: `{source: "task"|"note"|"packet", id, title, snippet, updatedAt, createdBy?, revision?, historical, supersededBy?, projectId, projectName}`.
+* **Current vs historical.** Snapshots never change, so a revision is a new snapshot. Within the project, snapshots of one source with the same base title form a chain (a packet's ` (vN)` suffix is ignored). The newest one, or the one with the highest packet `revision`, is current. Every older one has `historical: true` and `supersededBy` set to the current one's id. Revoking or expiring the current one makes the previous one current again.
+* Opening a result goes through the normal checks (`GET /snapshots/{id}`, `GET /tasks/{id}`). A result that was revoked, expired or deleted, or that is no longer visible, is `404` there.
+
 Published `data` policies may set `defaultSnapshotRetentionDays` and `maxSnapshotRetentionDays` to positive integers. When expiry is omitted, the default is applied (or the existing 30-day default if unset), capped at the configured maximum. Explicit `expiresAt` or `expiresInSec` beyond the maximum returns `400 invalid_input`.
 
 ## Enterprise governance (Wave 10)
@@ -588,3 +603,17 @@ Reusable bot blueprints published across an organisation or scoped to one worksp
 
 * `GET /orgs/{o}/access` → `{access: {joinMode: "invite_only"|"domain_auto_join"|"domain_request", allowedDomains: [string], ssoProvider: {kind: "oidc"|"saml", issuerUrl, clientId, enforceSso}|null}, canEdit}`. Any active member.
 * `PUT /orgs/{o}/access` → `{access, canEdit}` (org owner/admin). `domain_auto_join` requires at least one corporate domain and rejects common consumer email domains (`gmail.com`, `outlook.com`, `yahoo.com`, `icloud.com`, `proton.me`, etc.); matching accounts registering via `POST /auth/register` automatically join as `member` (audit `member.auto_join`). `ssoProvider.issuerUrl` must use `https://`; `ssoProvider: null` clears SSO. Audit `access.update`.
+
+## Workspace kits (Prompt 26)
+
+A kit is a versioned starting point for a workspace: required and optional apps, a layout, entry links and optional team instructions. Org level, published by someone with `EditTemplates` (owner/admin); every member reads the latest. It reuses the shell's saved-recipe shape, so there is no second layout format.
+
+| Route | What |
+| --- | --- |
+| `GET /orgs/{org}/kits` | latest version of each live kit (summary) |
+| `POST /orgs/{org}/kits` | `{name, description, body}` publishes the next version; identical content is a no-op |
+| `GET /orgs/{org}/kits/{name}[?version=n]` | one version (default latest) |
+| `GET /orgs/{org}/kits/{name}/versions` | version history |
+| `DELETE /orgs/{org}/kits/{name}` | retract (recipients no longer see it) |
+
+The body is shape-checked (32 KiB max): a closed set of fields (`format`, `host.minVersion`, `apps`, `layout`, `links`, `instructions`); keys that name a session, path, command or credential are refused, as are `file:`/`javascript:` links, local paths and secret-looking text. The shell previews what applying would do (missing required app or too-old host blocks; a missing optional app is left out), applies to a **new** workspace only, and records the adopted version on this device. A newer version shows a diff and changes nothing until accepted. Kits never install apps, run commands or carry billing.

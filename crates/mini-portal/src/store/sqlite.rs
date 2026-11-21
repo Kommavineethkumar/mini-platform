@@ -455,6 +455,22 @@ CREATE TABLE IF NOT EXISTS task_held_reports(
     // A held report waits a week at most (`tasks::work::expire_held_reports`, on the portal's 30-second sweep): its age is indexed
     // so the sweep reads only the rows it drops.
     Migration { name: "held_report_expiry", hooks: &[], sql: "CREATE INDEX IF NOT EXISTS task_held_reports_created ON task_held_reports(created_at);" },
+    Migration { name: "workspace_kits", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS kits(
+  org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, name TEXT NOT NULL, version INTEGER NOT NULL,
+  description TEXT NOT NULL, body TEXT NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
+  retracted_at INTEGER,
+  PRIMARY KEY(org_id, name, version));
+"# },
+    // An impact report of an Agent policy draft, pinned to the exact draft content it evaluated (`draft_hash`) so a draft
+    // edited afterwards is seen as stale (`policy_preview.rs`, Prompt 57).
+    Migration { name: "p57_policy_previews", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS policy_previews(
+  id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, area TEXT NOT NULL,
+  draft_hash TEXT NOT NULL, draft_version INTEGER NOT NULL, base_version INTEGER NOT NULL,
+  created_by TEXT NOT NULL REFERENCES users(id), created_at INTEGER NOT NULL, report TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS policy_previews_org ON policy_previews(org_id, area, created_at DESC);
+"# },
     // A request for a high-risk task's approval reaches the people who can decide it, once per task (notifications_shape).
     Migration { name: "review_request_notifications", hooks: &[notifications_shape], sql: "SELECT 1;" },
 ];
@@ -1338,6 +1354,20 @@ fn access_review_row(r: &Row) -> rusqlite::Result<AccessReviewRow> {
 }
 fn access_review_item_row(r: &Row) -> rusqlite::Result<AccessReviewItemRow> {
     Ok(AccessReviewItemRow{review_id:r.get(0)?,user_id:r.get(1)?,role_snapshot:r.get(2)?,decision:r.get(3)?,reviewer_id:r.get(4)?,note:r.get(5)?,decided_at:r.get(6)?})
+}
+
+const KIT_COLS: &str = "org_id, name, version, description, body, created_by, created_at, retracted_at";
+fn kit_row(r: &Row) -> rusqlite::Result<KitRow> {
+    Ok(KitRow {
+        org_id: r.get(0)?,
+        name: r.get(1)?,
+        version: r.get(2)?,
+        description: r.get(3)?,
+        body: r.get(4)?,
+        created_by: r.get(5)?,
+        created_at: r.get(6)?,
+        retracted_at: r.get(7)?,
+    })
 }
 
 const SKILL_COLS: &str =
@@ -2336,6 +2366,40 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
+    fn insert_policy_preview(&mut self, p: &crate::policy_preview::PreviewRow) -> MiniResult<()> {
+        let report = serde_json::to_string(&p.report).map_err(|e| MiniError::internal(e.to_string()))?;
+        self.exec(
+            "INSERT INTO policy_previews(id, org_id, area, draft_hash, draft_version, base_version, created_by, created_at, report) \
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+            params![p.id, p.org_id, p.area, p.draft_hash, p.draft_version, p.base_version, p.created_by, p.created_at, report],
+        )?;
+        Ok(())
+    }
+    fn policy_preview(&mut self, org_id: &str, id: &str) -> MiniResult<Option<crate::policy_preview::PreviewRow>> {
+        let row = self.one(
+            "SELECT id, org_id, area, draft_hash, draft_version, base_version, created_by, created_at, report \
+             FROM policy_previews WHERE org_id = ?1 AND id = ?2",
+            [org_id, id],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, i64>(4)?,
+                    r.get::<_, i64>(5)?,
+                    r.get::<_, String>(6)?,
+                    r.get::<_, i64>(7)?,
+                    r.get::<_, String>(8)?,
+                ))
+            },
+        )?;
+        row.map(|(id, org_id, area, draft_hash, draft_version, base_version, created_by, created_at, report)| {
+            let report = serde_json::from_str(&report).map_err(|e| MiniError::internal(e.to_string()))?;
+            Ok(crate::policy_preview::PreviewRow { id, org_id, area, draft_hash, draft_version, base_version, created_by, created_at, report })
+        })
+        .transpose()
+    }
 
     fn insert_agent_request(&mut self, r: &AgentRequest) -> MiniResult<()> {
         self.exec(
@@ -2980,6 +3044,47 @@ impl Tx for SqliteTx<'_> {
         self.exec("DELETE FROM snapshots WHERE expires_at < ?1", [before])
     }
 
+    fn kits_latest(&mut self, org_id: &str) -> MiniResult<Vec<KitRow>> {
+        self.many(
+            &format!(
+                "SELECT {KIT_COLS} FROM kits k WHERE org_id = ?1 AND retracted_at IS NULL \
+                 AND version = (SELECT MAX(version) FROM kits WHERE org_id = k.org_id AND name = k.name AND retracted_at IS NULL) \
+                 ORDER BY name"
+            ),
+            [org_id],
+            kit_row,
+        )
+    }
+    fn kit_versions(&mut self, org_id: &str, name: &str) -> MiniResult<Vec<KitRow>> {
+        self.many(
+            &format!("SELECT {KIT_COLS} FROM kits WHERE org_id = ?1 AND name = ?2 AND retracted_at IS NULL ORDER BY version DESC"),
+            [org_id, name],
+            kit_row,
+        )
+    }
+    fn kit_max_version(&mut self, org_id: &str, name: &str) -> MiniResult<i64> {
+        let rows = self.many("SELECT MAX(version) FROM kits WHERE org_id = ?1 AND name = ?2", [org_id, name], |r| {
+            r.get::<_, Option<i64>>(0)
+        })?;
+        Ok(rows.into_iter().flatten().next().unwrap_or(0))
+    }
+    fn insert_kit(&mut self, k: &KitRow) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO kits(org_id, name, version, description, body, created_by, created_at, retracted_at) \
+             VALUES (?1,?2,?3,?4,?5,?6,?7,NULL)",
+            params![k.org_id, k.name, k.version, k.description, k.body, k.created_by, k.created_at],
+        )?;
+        Ok(())
+    }
+    fn retract_kit(&mut self, org_id: &str, name: &str, at: i64) -> MiniResult<u64> {
+        self.exec(
+            "UPDATE kits SET retracted_at = ?3 WHERE org_id = ?1 AND name = ?2 AND retracted_at IS NULL",
+            params![org_id, name, at],
+        )
+    }
+    fn kit_names(&mut self, org_id: &str) -> MiniResult<Vec<String>> {
+        self.many("SELECT DISTINCT name FROM kits WHERE org_id = ?1 AND retracted_at IS NULL", [org_id], |r| r.get(0))
+    }
     fn skill_names(&mut self, org_id: &str) -> MiniResult<Vec<String>> {
         self.many(
             "SELECT DISTINCT name FROM skills WHERE org_id = ?1 AND retracted_at IS NULL",

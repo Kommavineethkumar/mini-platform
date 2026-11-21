@@ -1,5 +1,7 @@
 # Codex live eval results
 
+> Historical run (2026-11-17), before the provider-neutral gate. It predates the shared scenarios, the "estimated"/"unknown" usage labels and the live budget requirement; later live runs append to the generated report instead.
+
 Validated on 2026-11-17, starting from commit `028e2a6`, using the logged-in Codex CLI with `gpt-6-astra` and low reasoning effort.
 
 Command: `pnpm -C apps/agent eval:harness:codex`. All four scenarios passed. Stall recovery performed three unchanged reads, then produced a final answer after the corrective note. No harness bugs were found; no production source files changed.
