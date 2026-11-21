@@ -1,7 +1,7 @@
 // The time grid: one column per day, events at their real times, side by side where they overlap. One pointer
 // gesture at a time (move, resize or draw a new event); while it lasts the grid shows the result, and only letting
 // go writes it. Everything a drag does is also on the keyboard: Enter opens, Alt+arrows move, Alt+Shift+arrows resize.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
 import {
   DAY_MINUTES, MINUTE, addDays, atMinute, clock, layoutDay, minuteOfDay, moved, rangeLabel, resized, snap, startOfDay, statusOf,
@@ -71,7 +71,9 @@ export function WeekGrid({ days, entries, now, hour12, readOnly, onOpen, onCreat
 
   const begin = (g: Gesture) => { live.current = g; setGesture(g); };
 
-  useEffect(() => {
+  // A layout effect, not a passive one: a passive effect runs after the next paint, and a quick click releases before
+  // then, so its pointerup was never heard (the event did not open and the drag stayed armed).
+  useLayoutEffect(() => {
     if (!gesture) return;
     const move = (e: PointerEvent) => {
       const g = live.current;

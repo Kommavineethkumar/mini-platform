@@ -10,7 +10,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .meeting { --k: var(--progress); --k-wash: var(--progress-wash); --k-ink: var(--progress-ink); }
 .schedule-app .brainstorm { --k: var(--agent); --k-wash: var(--agent-wash); --k-ink: var(--agent-ink); }
 .schedule-app .build { --k: var(--ok); --k-wash: var(--ok-wash); --k-ink: var(--ok-ink); }
-.schedule-app .review { --k: var(--warn); --k-wash: var(--warn-wash); --k-ink: var(--warn-ink); }
+/* The kit has no plain --warn (only its ink and wash), so a review's stripe takes the ink. */
+.schedule-app .review { --k: var(--warn-ink); --k-wash: var(--warn-wash); --k-ink: var(--warn-ink); }
 
 /* ---------------------------------------------------------------- bar */
 .schedule-app .bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 10px; border-bottom: 1px solid var(--hair); background: var(--side); }
@@ -46,7 +47,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .cols.busy { user-select: none; cursor: grabbing; }
 /* An hour is 56px (HOUR_PX in WeekGrid.tsx): a line on the hour, a fainter one on the half. */
 .schedule-app .col { position: relative; min-width: 0; border-left: 1px solid var(--hair); touch-action: pan-y; background-image: linear-gradient(var(--hair) 1px, transparent 1px), linear-gradient(var(--hair2, var(--hair)) 1px, transparent 1px); background-size: 100% 56px, 100% 28px; }
-.schedule-app .col.today { background-color: var(--sel); }
+/* Today is tinted with the accent, faintly: a grey column reads as a day that is switched off. */
+.schedule-app .col.today { background-color: color-mix(in srgb, var(--accent) 6%, transparent); }
 .schedule-app .now { position: absolute; left: 0; right: 0; height: 0; border-top: 2px solid var(--danger); pointer-events: none; z-index: 3; }
 .schedule-app .now::before { content: ""; position: absolute; left: -4px; top: -5px; width: 8px; height: 8px; border-radius: 50%; background: var(--danger); }
 
@@ -92,7 +94,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* A pane or a narrow window: the search gives way first, then the agenda rows stack. */
 @media (max-width: 560px) {
   .schedule-app .grid { --gutter: 44px; }
-  .schedule-app .next { grid-template-columns: 1fr; }
+  /* Up next stays one row that scrolls sideways: stacked, three cards take the height the day itself needs. */
+  .schedule-app .next { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(200px, 78%); overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: none; }
+  .schedule-app .next .card { scroll-snap-align: start; }
   .schedule-app .row-open { flex-wrap: wrap; gap: 2px 10px; }
   .schedule-app .row-time { width: auto; }
   .event-form .when-row { grid-template-columns: 1fr 1fr; }
