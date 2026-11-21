@@ -5,7 +5,7 @@ import type { JSX } from "preact";
 import { useState } from "preact/hooks";
 import type { AskQuestionPart, RiskClass, Step } from "../core/types";
 import { ANSWER_TEXT_MAX, answerQuestion, inShell, reviewRequest, type QuestionReply } from "./askBridge";
-import { openRequests } from "./common";
+import { openRequests, reviewFor, sendReviewToEditor, type ReviewSent } from "./common";
 import type { Controller } from "./controller";
 import { DiffView } from "./DiffView";
 
@@ -74,6 +74,16 @@ export function RequestCard({ step, c, runId }: { step: Step; c: Controller; run
   const what = step.title.split(" · ")[0].replace(/^./, (x) => x.toLowerCase());
   const preview = step.diff ? "" : inputPreview(step.input);
   const risk = step.risk ? RISK[step.risk] : undefined;
+  // "Review in Editor": the proposed change with where the request came from, shown read-only in the Editor.
+  // One send at a time (a double click sends once); the Editor also shows a step id only once.
+  const review = reviewFor(step, runId, c.state?.conv, (c as Partial<Controller>).mini?.context);
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState<ReviewSent | null>(null);
+  const toEditor = async () => {
+    if (!review || sending) return;
+    setSending(true);
+    try { setSent(await sendReviewToEditor(c, review)); } finally { setSending(false); }
+  };
   // "Deny & steer" stops the run and sends a new direction, so it is offered only for the run this pane's session is on.
   const session = (c as Partial<Controller>).session;
   const canSteer = !!runId && typeof (c as Partial<Controller>).send === "function" && typeof session?.stop === "function" && typeof session.idle === "function" && session.snapshot?.running === true && session.snapshot.runId === runId;
@@ -124,6 +134,16 @@ export function RequestCard({ step, c, runId }: { step: Step; c: Controller; run
           </div>
         )}
         {step.diff && <DiffView diff={step.diff} collapsedLines={12} />}
+        {review && (
+          <div class="ask-acts" style={{ alignItems: "center" }}>
+            <Button size="sm" kind="ghost" icon="code" disabled={sending} label={`Show the proposed change to ${review.path} in the Editor (read-only)`} onClick={() => void toEditor()}>
+              {sending ? "Sending…" : "Review in Editor"}
+            </Button>
+            {sent && <span role={sent.ok ? "status" : "alert"} class="muted" style={{ fontSize: "var(--fs-meta)" }}>
+              {sent.ok ? (sent.status === "duplicate" ? "Already in the Editor. Allow or deny it here." : "Shown in the Editor. Nothing is applied until you allow it here.") : sent.error}
+            </span>}
+          </div>
+        )}
         {preview && preview.includes("\n") && <pre class="req-preview" aria-label="What it would send" style={previewBox}>{preview}</pre>}
         {canSteer && !said && (
           <div class="ask-acts">

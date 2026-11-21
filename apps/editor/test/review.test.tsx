@@ -1,0 +1,77 @@
+// @vitest-environment happy-dom
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { mini } from "@mini/sdk";
+import { App } from "../src/App";
+import { parseReview, wrongProject } from "../src/review";
+
+vi.mock("../src/lang", () => ({ loadLang: async () => null }));
+const handlers = new Map<string, (input: unknown) => Promise<unknown>>();
+vi.mock("@mini/sdk", () => ({ mini: {
+  view: { params: {} }, context: { workspace: "ws-a", project: "proj-a" }, ui: { setTitle: vi.fn(), toast: vi.fn() },
+  fs: { list: vi.fn(async () => []), stat: vi.fn(), write: vi.fn(), read: vi.fn() },
+  cap: vi.fn(async () => ({})), on: vi.fn(() => () => {}),
+  handle: vi.fn((name: string, fn: (input: unknown) => Promise<unknown>) => { handlers.set(name, fn); return () => handlers.delete(name); }),
+} }));
+
+const root = document.createElement("div");
+document.body.append(root);
+afterEach(async () => { await act(() => render(null, root)); handlers.clear(); vi.clearAllMocks(); });
+
+const DIFF = "--- a/notes.md\n+++ b/notes.md\n@@ -1,1 +1,2 @@\n # Notes\n+Fixture excerpt: hello from the local page\n";
+const review = (over: Record<string, unknown> = {}) => ({ id: "step-1", runId: "run-1", path: "notes.md", diff: DIFF, sourceUrl: "http://127.0.0.1:7422/fixture.html", excerpt: "hello from the local page", project: "proj-a", workspace: "ws-a", ...over });
+const invoke = async (input: unknown) => { let out: unknown; await act(async () => { out = await handlers.get("editor.open.v1")!(input); }); return out as Record<string, unknown>; };
+const panels = () => root.querySelectorAll('section.review');
+
+describe("parseReview", () => {
+  it("keeps provenance and drops unsafe sources", () => {
+    const ok = parseReview(review({ sourceUrl: "javascript:alert(1)" }));
+    expect("review" in ok && ok.review.sourceUrl).toBeUndefined();
+    expect(parseReview(review({ path: "../etc/passwd" }))).toHaveProperty("error");
+    expect(parseReview(review({ diff: "" }))).toHaveProperty("error");
+    expect(parseReview(review({ runId: undefined }))).toHaveProperty("error");
+  });
+  it("detects the wrong workspace or project", () => {
+    const r = (parseReview(review()) as { review: never }).review;
+    expect(wrongProject(r, { workspace: "ws-a", project: "proj-a" })).toBeUndefined();
+    expect(wrongProject(r, { workspace: "ws-b" })).toMatch(/ws-b/);
+    expect(wrongProject(r, { workspace: "ws-a", project: "proj-b" })).toMatch(/proj-b/);
+  });
+});
+
+describe("editor.open.v1 with a review", () => {
+  it("shows the change and its provenance read-only, writing nothing", async () => {
+    await act(() => render(<App />, root));
+    const out = await invoke({ path: "notes.md", review: review() });
+    expect(out).toMatchObject({ opened: true, review: "shown" });
+    expect(panels()).toHaveLength(1);
+    const text = root.textContent ?? "";
+    for (const s of ["notes.md", "http://127.0.0.1:7422/fixture.html", "hello from the local page", "proj-a", "run-1", "Nothing is applied here"]) expect(text).toContain(s);
+    expect(mini.fs.write).not.toHaveBeenCalled();
+    expect(mini.cap).not.toHaveBeenCalledWith(expect.stringMatching(/write/), expect.anything(), expect.anything());
+  });
+
+  it("is idempotent for a duplicate submission", async () => {
+    await act(() => render(<App />, root));
+    await invoke({ path: "notes.md", review: review() });
+    const again = await invoke({ path: "notes.md", review: review() });
+    expect(again).toMatchObject({ opened: true, review: "duplicate" });
+    expect(panels()).toHaveLength(1);
+  });
+
+  it("refuses a review for another project and changes nothing", async () => {
+    await act(() => render(<App />, root));
+    await expect(handlers.get("editor.open.v1")!({ path: "notes.md", review: review({ project: "proj-b" }) })).rejects.toThrow(/proj-b/);
+    expect(panels()).toHaveLength(0);
+    expect(mini.fs.write).not.toHaveBeenCalled();
+  });
+
+  it("closing the panel leaves the workspace unchanged", async () => {
+    await act(() => render(<App />, root));
+    await invoke({ path: "notes.md", review: review() });
+    await act(() => { [...root.querySelectorAll<HTMLButtonElement>("section.review button")].find((b) => b.textContent === "Close")!.click(); });
+    expect(panels()).toHaveLength(0);
+    expect(mini.fs.write).not.toHaveBeenCalled();
+  });
+});

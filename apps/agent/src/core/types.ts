@@ -346,10 +346,16 @@ export interface ContextAttachment {
   mediaType?: string;
   /** Raw base64 payload (without `data:...;base64,` prefix) when `kind === "image"`. */
   data?: string;
+  /** Provenance of a hand-off from another app (a Browser page or selection): the source URL and the excerpt the person chose. */
+  url?: string;
+  excerpt?: string;
 }
 
+/** Longest excerpt kept as provenance on a saved chat item (the full text still goes to the model). */
+export const MAX_PROVENANCE_EXCERPT = 2_000;
+
 export type ConvItem =
-  | { kind: "user"; id: string; text: string; at: number; attachments?: { kind: string; label: string; mediaType?: string; data?: string }[] }
+  | { kind: "user"; id: string; text: string; at: number; attachments?: { kind: string; label: string; mediaType?: string; data?: string; url?: string; excerpt?: string }[] }
   | { kind: "run"; id: string; runId: string; at: number }
   /** A line in the thread that is not a message, e.g. "Earlier messages were summarized". */
   | { kind: "note"; id: string; text: string; at: number };

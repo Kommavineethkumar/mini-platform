@@ -33,7 +33,7 @@ import { BudgetPool, MAX_FANOUT_CONCURRENCY, MAX_REPORT_CHARS, Mutex, childProgr
 import { teamTurn } from "./team-turn";
 import { ModelStreamError, TurnAssembler, addUsage, type ToolUse } from "./stream";
 import { PROGRESSIVE_TOOL_THRESHOLD, activateToolNamespaces, buildTools, filterActions, initialActiveTools, matchesAllowedAction, parseModelKey, progressiveCatalog, resolveTool, type ToolMap } from "./tools";
-import { AGENT_APP_ID } from "./types";
+import { AGENT_APP_ID, MAX_PROVENANCE_EXCERPT } from "./types";
 import { MAX_SUBTASK_DEPTH } from "./work";
 import { extractToolImages, imageAttachment, userContent } from "./vision";
 import {
@@ -877,7 +877,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   if (!input.resume) conv.items.push({ kind: "user", id: newId("msg"), text: input.text, at: startedAt, attachments: input.attachments?.map((a) => {
     // The thread shows every image the turn carries; a saved copy keeps them while the chat has room (storableConversation).
     const image = a.kind === "image" ? imageAttachment(a) : undefined;
-    return { kind: a.kind, label: a.label, ...(image ? { mediaType: image.mediaType, data: image.data } : {}) };
+    // A hand-off's source and excerpt stay on the item as provenance (shown again when a proposed change goes to Editor).
+    const source = a.url ? { url: a.url, ...(a.excerpt ? { excerpt: a.excerpt.slice(0, MAX_PROVENANCE_EXCERPT) } : {}) } : {};
+    return { kind: a.kind, label: a.label, ...(image ? { mediaType: image.mediaType, data: image.data } : {}), ...source };
   }) });
   if (!input.resume) {
     conv.items.push({ kind: "run", id: newId("item"), runId, at: startedAt });

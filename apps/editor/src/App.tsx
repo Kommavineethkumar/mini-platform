@@ -16,6 +16,8 @@ import { loadLang } from "./lang";
 import { isMarkdownPath, renderMarkdown } from "./markdown";
 import { LANG_LABEL, Lang, MAX_OPEN_BYTES, WORKSPACE, basename, dirname, extname, fileUrlPath, join, langOf, looksBinary, relCandidates, relPath, toHostPath } from "./paths";
 import { QuickOpen } from "./QuickOpen";
+import { Reviews, parseReview, wrongProject, type Review } from "./review";
+import { ReviewPanel } from "./ReviewPanel";
 import { searchWorkspace, type ResultTarget, type SearchOptions } from "./search";
 import { DirState, Tree } from "./Tree";
 
@@ -57,6 +59,8 @@ export function App() {
   const [rev, setRev] = useState(0);
   const [askMenu, setAskMenu] = useState<{ x: number; y: number } | null>(null);
   const [answer, setAnswer] = useState<{ title: string; text?: string } | null>(null);
+  const [review, setReview] = useState<Review | null>(null);
+  const reviews = useRef(new Reviews());
   const compact = width < 640;
 
   const host = useRef<HTMLDivElement>(null);
@@ -387,9 +391,23 @@ export function App() {
 
   /** `{ path, line, column }` as view params (at open and on later hand-offs): open the file there. */
   const openParams = (params: unknown) => {
-    const p = params as { path?: unknown; line?: unknown; column?: unknown; draft?: unknown } | null | undefined;
+    const p = params as { path?: unknown; line?: unknown; column?: unknown; draft?: unknown; review?: unknown } | null | undefined;
     if (p?.draft) { openDraft(p.draft); return; }
+    if (p?.review !== undefined) { void showReview(p.review).catch((e) => setError(`Review not shown: ${e instanceof Error ? e.message : String(e)}`)); return; }
     if (typeof p?.path === "string" && p.path) void openFile(p.path, { line: wholeNumber(p.line), column: wholeNumber(p.column) }).catch(() => {});
+  };
+
+  /** A change the Agent proposed (review.ts): shown read-only, once per id; refused for another workspace or project. */
+  const showReview = async (input: unknown): Promise<{ opened: true; path: string; review: "shown" | "duplicate" }> => {
+    const parsed = parseReview(input);
+    if ("error" in parsed) throw new Error(parsed.error);
+    const r = parsed.review;
+    const wrong = wrongProject(r, { workspace: wsRef.current, project: mini.context?.project });
+    if (wrong) throw new Error(wrong);
+    const { duplicate } = reviews.current.add(r);
+    setReview(r); // a duplicate shows the same single panel again (it may have been closed)
+    void openFile(r.path).catch(() => {}); // a new file has nothing to open; the diff still shows
+    return { opened: true, path: r.path, review: duplicate ? "duplicate" : "shown" };
   };
 
   // ------------------------------------------------------------------ find in files
@@ -454,8 +472,8 @@ export function App() {
   };
 
   /** What the window-level handlers call: always the functions of the latest render. */
-  const act = useRef({ openFind, ask, openParams, openFileUrl, openDraft });
-  act.current = { openFind, ask, openParams, openFileUrl, openDraft };
+  const act = useRef({ openFind, ask, openParams, openFileUrl, openDraft, showReview });
+  act.current = { openFind, ask, openParams, openFileUrl, openDraft, showReview };
 
   // ------------------------------------------------------------------ lifecycle
   useEffect(() => {
@@ -479,6 +497,7 @@ export function App() {
       flights.clear(); // work of the workspace being left must not be shared with the new one
       setDirs({}); setExpanded(new Set()); indexed.current = false; walked.current = null; lastQuery.current = "";
       setFind(null); setQuick(false); setAskMenu(null); setAnswer(null); setCheckpoint(null); setMode("edit");
+      setReview(null); reviews.current.clear(); // a review belongs to the workspace it was proposed for
       void loadDir("");
     });
     // open.url with a file: URL (CONTRACT § 3.8): open it here when it is inside the workspace folder.
@@ -488,7 +507,8 @@ export function App() {
     });
     // New params for a view that is already open (the shell's search, another app's "open at line").
     const offCmd = mini.on("command", (c) => { if (c.name === "view.params") act.current.openParams((c.args as { params?: unknown } | undefined)?.params ?? c.args); });
-    const offOpen = mini.handle("editor.open.v1", async (input: { path: string; line?: number; column?: number }) => {
+    const offOpen = mini.handle("editor.open.v1", async (input: { path: string; line?: number; column?: number; review?: unknown }) => {
+      if (input.review !== undefined) return act.current.showReview(input.review);
       const path = await openFile(input.path, { line: wholeNumber(input.line), column: wholeNumber(input.column) });
       return { opened: true, path };
     });
@@ -598,6 +618,7 @@ export function App() {
         )}
 
         {error && <div style={{ padding: "8px 12px 0" }}><ErrorNote error={error} /></div>}
+        {review && <div style={{ maxHeight: "50%", overflow: "auto", flexShrink: 0 }}><ReviewPanel review={review} onOpenFile={() => void openFile(review.path).catch((e) => setError(String(e)))} onClose={() => setReview(null)} /></div>}
         {tab?.sourceUrl && <div class="ext"><Icon name="link" size={14} /><span style={{ minWidth: 0, overflowWrap: "anywhere" }}>Source: <bdi>{tab.sourceUrl}</bdi></span></div>}
         {tab?.external && (
           <div class="ext" role="alert"><Icon name="warn" size={14} /><span style={{ flex: 1 }}>{tab.name} changed on disk while you have unsaved edits.</span>
