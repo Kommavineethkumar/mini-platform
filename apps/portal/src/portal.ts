@@ -2,7 +2,7 @@
 // every failure is a PortalError with words for people (see host.ts).
 import { parseAddress, type OrgNotification } from "@mini/types";
 import { mini, toPortalError, type PortalError } from "./host";
-import type { AccessApplied, AccessChange, AccessNotice, AccessPreview, AccessReview, AccessReviewItem, AgentRequest, AppConfig, BotInput, EffectivePolicy, GatewayView, Milestone, OrgAccess, OrgTask, Person, ProjectPatch, ProjectSummary, ProjectUpdate, ReviewDecision, Skill, SkillScope, SkillVersion, Snapshot, SnapshotMeta, SsoConfig, TeamBot, AppWithSettings, AuditRow, BoardTemplate, ConfigLevel, CatalogItem, Device, EffectiveItem, Invite, InviteCreated, Listing, Me, Member, Org, Overview, PackageInfo, PackageVersion, PolicyRowDto, Project, ProjectAccess, ScopeMember, Template, TemplateItem, Webhook, WebhookCreated, Workspace } from "./types";
+import type { AccessApplied, AccessChange, AccessNotice, AccessPreview, AccessReview, AccessReviewItem, AgentRequest, AppConfig, BotInput, EffectivePolicy, GatewayReconcile, GatewayRequest, GatewayRequestLog, GatewayView, Milestone, OrgAccess, OrgTask, Person, ProjectPatch, ProjectSummary, ProjectUpdate, ReviewDecision, Skill, SkillScope, SkillVersion, Snapshot, SnapshotMeta, SsoConfig, TeamBot, AppWithSettings, AuditRow, BoardTemplate, ConfigLevel, CatalogItem, Device, EffectiveItem, Invite, InviteCreated, Listing, Me, Member, Org, Overview, PackageInfo, PackageVersion, PolicyRowDto, Project, ProjectAccess, ScopeMember, Template, TemplateItem, Webhook, WebhookCreated, Workspace } from "./types";
 import { normJob, normPools, type ComputeJob, type ComputePools } from "./compute";
 import { normRun, type JointRun } from "./jointRun";
 import { reviewsByEntry, snapshotMetaOf, type ReviewView } from "./collab";
@@ -529,6 +529,39 @@ export function normGateway(r: any): GatewayView {
 }
 export const gateway = async (o: string) => normGateway(await req("GET", `/orgs/${enc(o)}/gateway`));
 export const putGateway = async (o: string, body: Record<string, unknown>) => normGateway(await req("PUT", `/orgs/${enc(o)}/gateway`, body));
+
+export function normGatewayRequest(r: any): GatewayRequest {
+  return {
+    id: String(r?.id ?? ""), at: n0(r?.at), updatedAt: n0(r?.updatedAt), state: String(r?.state ?? ""), reason: r?.reason ?? null, scope: r?.scope ?? null,
+    model: String(r?.model ?? ""), providerKind: String(r?.providerKind ?? ""), workspaceId: r?.workspaceId ?? null, workspaceName: r?.workspaceName ?? null,
+    runId: r?.runId ?? null, clientRequestId: r?.clientRequestId ?? null, inputTokens: n0(r?.inputTokens), outputTokens: n0(r?.outputTokens),
+    costMicros: n0(r?.costMicros), heldMicros: n0(r?.heldMicros), estimated: !!r?.estimated, nextStep: r?.nextStep ?? null, user: r?.user ?? null,
+  };
+}
+/** `GET /orgs/{o}/gateway/requests`: a member gets their own decisions; an admin gets everyone's plus who spent what. `null` on an older portal. */
+export async function gatewayRequests(o: string, q: { user?: string; workspace?: string; run?: string } = {}): Promise<GatewayRequestLog | null> {
+  const qs = new URLSearchParams(Object.entries(q).filter(([, v]) => !!v) as [string, string][]).toString();
+  const r: any = await orMissing(req("GET", `/orgs/${enc(o)}/gateway/requests${qs ? `?${qs}` : ""}`));
+  if (r === null) return null;
+  return {
+    requests: asList<any>(r, "requests").map(normGatewayRequest), canSeeEveryone: !!r?.canSeeEveryone, month: String(r?.month ?? ""),
+    byMember: Array.isArray(r?.byMember) ? r.byMember.map((m: any) => ({ user: m?.user ?? null, spentMicros: n0(m?.spentMicros), inputTokens: n0(m?.inputTokens), outputTokens: n0(m?.outputTokens), requests: n0(m?.requests) })) : [],
+  };
+}
+/** `POST /orgs/{o}/gateway/reconcile`: compares what the Portal booked for an Agent run with the run's own outcome. */
+export async function reconcileRun(o: string, body: { runId: string; userId?: string; inputTokens?: number; outputTokens?: number; requests?: number }): Promise<GatewayReconcile> {
+  const r: any = await req("POST", `/orgs/${enc(o)}/gateway/reconcile`, body);
+  const p = r?.portal ?? {};
+  return {
+    runId: String(r?.runId ?? body.runId), verdict: String(r?.verdict ?? ""), explain: String(r?.explain ?? ""),
+    portal: { inputTokens: n0(p.inputTokens), outputTokens: n0(p.outputTokens), costMicros: n0(p.costMicros), requests: n0(p.requests), waiting: n0(p.waiting), declined: n0(p.declined), failed: n0(p.failed), estimated: n0(p.estimated) },
+    differences: Array.isArray(r?.differences) ? r.differences.map((d: any) => ({ field: String(d?.field ?? ""), run: n0(d?.run), portal: n0(d?.portal) })) : [],
+    requests: asList<any>(r, "requests").map(normGatewayRequest),
+    byMember: Array.isArray(r?.byMember)
+      ? r.byMember.map((m: any) => ({ user: m?.user ?? null, requests: n0(m?.requests), inputTokens: n0(m?.inputTokens), outputTokens: n0(m?.outputTokens), costMicros: n0(m?.costMicros) }))
+      : null,
+  };
+}
 
 export function normBot(r: any): TeamBot {
   return { ...r, workspaceId: r?.workspaceId ?? null, recommendedModel: r?.recommendedModel ?? null, scheduleHint: r?.scheduleHint ?? null, allowedActions: Array.isArray(r?.allowedActions) ? r.allowedActions : [], defaultMode: r?.defaultMode === "read" ? "read" : "ask" };
