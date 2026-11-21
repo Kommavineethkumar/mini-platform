@@ -18,6 +18,7 @@ pub mod projects;
 pub mod skills;
 pub mod snapshots;
 pub mod webhooks;
+pub mod work_orders;
 
 pub use crate::crypto::hmac_sha256;
 

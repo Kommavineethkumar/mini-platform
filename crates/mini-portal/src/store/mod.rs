@@ -345,6 +345,16 @@ pub trait Tx {
     /// Hard-deletes snapshots that expired before `before`; returns how many.
     fn delete_expired_snapshots(&mut self, before: i64) -> MiniResult<u64>;
 
+    // cross-team work orders
+    fn insert_work_order(&mut self, w: &WorkOrderRow) -> MiniResult<()>;
+    fn work_order_by_id(&mut self, id: &str) -> MiniResult<Option<WorkOrderRow>>;
+    /// The order a requesting team already sent under this key, if any.
+    fn work_order_by_key(&mut self, from_workspace_id: &str, dedupe_key: &str) -> MiniResult<Option<WorkOrderRow>>;
+    /// Every order a workspace sent or received, newest first.
+    fn work_orders_for_workspace(&mut self, workspace_id: &str) -> MiniResult<Vec<WorkOrderRow>>;
+    /// Writes the order's changeable fields if it is still in `was`; false when someone else moved it first.
+    fn update_work_order(&mut self, w: &WorkOrderRow, was: WorkOrderStatus) -> MiniResult<bool>;
+
     // org model gateway (docs/design/portal-realtime-and-gateway.md § 5)
     fn gateway_config(&mut self, org_id: &str) -> MiniResult<Option<GatewayConfigRow>>;
     fn put_gateway_config(&mut self, row: &GatewayConfigRow) -> MiniResult<()>;
