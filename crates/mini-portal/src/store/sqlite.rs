@@ -455,6 +455,37 @@ CREATE TABLE IF NOT EXISTS task_held_reports(
     // A held report waits a week at most (`tasks::work::expire_held_reports`, on the portal's 30-second sweep): its age is indexed
     // so the sweep reads only the rows it drops.
     Migration { name: "held_report_expiry", hooks: &[], sql: "CREATE INDEX IF NOT EXISTS task_held_reports_created ON task_held_reports(created_at);" },
+    // Decision records (`service::decisions`): append-only versions on an ordinary "Decision" task, and the work reviewed under
+    // each. Additive: no existing row changes, and a database with no versions behaves as before. A version's content is never
+    // updated; only `status` moves once from 'suggested' (with `decided_by`/`decided_at`). `evidence_json` is a JSON array of
+    // {"kind":"task"|"snapshot","id":…}.
+    Migration { name: "decision_records", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS decision_versions(
+  task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  version INTEGER NOT NULL CHECK(version >= 1),
+  base_version INTEGER,
+  status TEXT NOT NULL CHECK(status IN ('suggested','approved','declined')),
+  owner_id TEXT NOT NULL REFERENCES users(id),
+  outcome TEXT NOT NULL,
+  rationale TEXT NOT NULL,
+  evidence_json TEXT NOT NULL DEFAULT '[]',
+  review_date TEXT,
+  created_by TEXT NOT NULL REFERENCES users(id),
+  created_at INTEGER NOT NULL,
+  decided_by TEXT REFERENCES users(id),
+  decided_at INTEGER,
+  PRIMARY KEY(task_id, version));
+CREATE TABLE IF NOT EXISTS decision_refs(
+  decision_task_id TEXT NOT NULL,
+  ref_kind TEXT NOT NULL CHECK(ref_kind IN ('task','snapshot')),
+  ref_id TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  created_by TEXT NOT NULL REFERENCES users(id),
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY(decision_task_id, ref_kind, ref_id, version),
+  FOREIGN KEY(decision_task_id, version) REFERENCES decision_versions(task_id, version) ON DELETE CASCADE);
+CREATE INDEX IF NOT EXISTS decision_refs_work ON decision_refs(ref_kind, ref_id);
+"# },
 ];
 
 /// One step of the schema, known by a name that never changes. A database records the names it applied
@@ -1336,6 +1367,40 @@ fn access_review_item_row(r: &Row) -> rusqlite::Result<AccessReviewItemRow> {
     Ok(AccessReviewItemRow{review_id:r.get(0)?,user_id:r.get(1)?,role_snapshot:r.get(2)?,decision:r.get(3)?,reviewer_id:r.get(4)?,note:r.get(5)?,decided_at:r.get(6)?})
 }
 
+const DECISION_VERSION_COLS: &str = "task_id, version, base_version, status, owner_id, outcome, rationale, evidence_json, \
+     review_date, created_by, created_at, decided_by, decided_at";
+fn decision_version_row(r: &Row) -> rusqlite::Result<DecisionVersion> {
+    let evidence: String = r.get(7)?;
+    Ok(DecisionVersion {
+        task_id: r.get(0)?,
+        version: r.get(1)?,
+        base_version: r.get(2)?,
+        status: parse_col(r, 3, DecisionStatus::parse)?,
+        owner_id: r.get(4)?,
+        outcome: r.get(5)?,
+        rationale: r.get(6)?,
+        evidence: serde_json::from_str(&evidence).map_err(|e| {
+            rusqlite::Error::FromSqlConversionFailure(7, rusqlite::types::Type::Text, Box::new(e))
+        })?,
+        review_date: r.get(8)?,
+        created_by: r.get(9)?,
+        created_at: r.get(10)?,
+        decided_by: r.get(11)?,
+        decided_at: r.get(12)?,
+    })
+}
+const DECISION_REF_COLS: &str = "decision_task_id, ref_kind, ref_id, version, created_by, created_at";
+fn decision_ref_row(r: &Row) -> rusqlite::Result<DecisionRef> {
+    Ok(DecisionRef {
+        decision_task_id: r.get(0)?,
+        ref_kind: parse_col(r, 1, DecisionLinkKind::parse)?,
+        ref_id: r.get(2)?,
+        version: r.get(3)?,
+        created_by: r.get(4)?,
+        created_at: r.get(5)?,
+    })
+}
+
 const SKILL_COLS: &str =
     "org_id, name, version, description, body, created_by, created_at, retracted_at";
 fn skill_row(r: &Row) -> rusqlite::Result<SkillRow> {
@@ -1952,6 +2017,57 @@ impl Tx for SqliteTx<'_> {
     fn delete_project_update(&mut self, id: &str) -> MiniResult<()> {
         self.exec("DELETE FROM project_updates WHERE id = ?1", [id])?;
         Ok(())
+    }
+    fn insert_decision_version(&mut self, v: &DecisionVersion) -> MiniResult<()> {
+        self.exec(
+            &format!("INSERT INTO decision_versions({DECISION_VERSION_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)"),
+            params![
+                v.task_id, v.version, v.base_version, v.status.as_str(), v.owner_id, v.outcome, v.rationale,
+                js(&v.evidence), v.review_date, v.created_by, v.created_at, v.decided_by, v.decided_at
+            ],
+        )?;
+        Ok(())
+    }
+    fn decision_versions(&mut self, task_id: &str) -> MiniResult<Vec<DecisionVersion>> {
+        self.many(
+            &format!("SELECT {DECISION_VERSION_COLS} FROM decision_versions WHERE task_id = ?1 ORDER BY version"),
+            [task_id],
+            decision_version_row,
+        )
+    }
+    fn decide_decision_version(
+        &mut self,
+        task_id: &str,
+        version: i64,
+        status: DecisionStatus,
+        by: &str,
+        at: i64,
+    ) -> MiniResult<bool> {
+        Ok(self.exec(
+            "UPDATE decision_versions SET status = ?3, decided_by = ?4, decided_at = ?5 \
+             WHERE task_id = ?1 AND version = ?2 AND status = 'suggested'",
+            params![task_id, version, status.as_str(), by, at],
+        )? == 1)
+    }
+    fn insert_decision_ref(&mut self, r: &DecisionRef) -> MiniResult<bool> {
+        Ok(self.exec(
+            &format!("INSERT OR IGNORE INTO decision_refs({DECISION_REF_COLS}) VALUES (?1,?2,?3,?4,?5,?6)"),
+            params![r.decision_task_id, r.ref_kind.as_str(), r.ref_id, r.version, r.created_by, r.created_at],
+        )? == 1)
+    }
+    fn decision_refs_for_work(&mut self, kind: DecisionLinkKind, id: &str) -> MiniResult<Vec<DecisionRef>> {
+        self.many(
+            &format!("SELECT {DECISION_REF_COLS} FROM decision_refs WHERE ref_kind = ?1 AND ref_id = ?2 ORDER BY created_at, version"),
+            params![kind.as_str(), id],
+            decision_ref_row,
+        )
+    }
+    fn decision_refs_for_decision(&mut self, task_id: &str) -> MiniResult<Vec<DecisionRef>> {
+        self.many(
+            &format!("SELECT {DECISION_REF_COLS} FROM decision_refs WHERE decision_task_id = ?1 ORDER BY created_at, version"),
+            [task_id],
+            decision_ref_row,
+        )
     }
     fn scope_members(&mut self, scope: MemberScope, id: &str) -> MiniResult<Vec<ScopeMember>> {
         let (table, col) = member_table(scope);
@@ -3890,5 +4006,80 @@ mod tests {
             "manual",
             "a second open changes nothing"
         );
+    }
+
+    /// Decision records are additive: existing tasks are untouched, versions are decided once, reviews are recorded once.
+    #[test]
+    fn decision_records_are_additive_and_append_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut c = Connection::open(dir.path().join("portal.db")).unwrap();
+        c.pragma_update(None, "foreign_keys", "ON").unwrap();
+        migrate_before(&c, "decision_records");
+        c.execute_batch(
+            "INSERT INTO users(id,email,name,password_hash,is_operator,created_at) VALUES('u','a@b.c','A','x',1,1);
+             INSERT INTO orgs(id,slug,name,created_at,created_by) VALUES('o','acme','Acme',1,'u');
+             INSERT INTO workspaces(id,org_id,slug,name,created_at,created_by) VALUES('w','o','eng','Eng',1,'u');
+             INSERT INTO task_boards(id,scope_key,org_id,workspace_id,columns_json,created_at,updated_at) VALUES('b','w','o','w','[]',1,1);
+             INSERT INTO tasks(id,board_id,org_id,workspace_id,title,notes,column_id,position,labels_json,created_by,created_at,updated_at,updated_by)
+               VALUES('d','b','o','w','Storage','## Decision','todo',0,'[\"Decision\"]','u',1,1,'u'),
+                     ('t','b','o','w','Work','','todo',1,'[]','u',1,1,'u');",
+        )
+        .unwrap();
+        let rows = |c: &Connection| -> Vec<String> {
+            let mut st = c.prepare(&format!("SELECT {TASK_COLS} FROM tasks ORDER BY id")).unwrap();
+            let r = st.query_map([], task_row).unwrap();
+            r.map(|t| format!("{:?}", t.unwrap())).collect()
+        };
+        let before = rows(&c);
+        migrate(&c).unwrap();
+        assert_eq!(rows(&c), before, "existing task rows are untouched");
+
+        let tx = c.transaction().unwrap();
+        let mut stx = SqliteTx { tx: &tx, audit_log: Vec::new() };
+        assert!(stx.decision_versions("d").unwrap().is_empty());
+        assert!(stx.decision_refs_for_work(DecisionLinkKind::Task, "t").unwrap().is_empty());
+        let v = DecisionVersion {
+            task_id: "d".into(),
+            version: 1,
+            base_version: None,
+            status: DecisionStatus::Suggested,
+            owner_id: "u".into(),
+            outcome: "Use SQLite".into(),
+            rationale: "Small and local.".into(),
+            evidence: vec![DecisionEvidence { kind: DecisionLinkKind::Task, id: "t".into() }],
+            review_date: Some("2027-01-15".into()),
+            created_by: "u".into(),
+            created_at: 2,
+            decided_by: None,
+            decided_at: None,
+        };
+        stx.insert_decision_version(&v).unwrap();
+        assert!(stx.insert_decision_version(&v).is_err(), "a version number is written once");
+        assert!(stx.decide_decision_version("d", 1, DecisionStatus::Approved, "u", 3).unwrap());
+        assert!(!stx.decide_decision_version("d", 1, DecisionStatus::Declined, "u", 4).unwrap(), "decided once");
+        let stored = stx.decision_versions("d").unwrap();
+        assert_eq!(stored.len(), 1);
+        assert_eq!((stored[0].status, stored[0].decided_at), (DecisionStatus::Approved, Some(3)));
+        assert_eq!((stored[0].evidence.clone(), stored[0].review_date.clone()), (v.evidence.clone(), v.review_date.clone()));
+        let r = DecisionRef {
+            decision_task_id: "d".into(),
+            ref_kind: DecisionLinkKind::Task,
+            ref_id: "t".into(),
+            version: 1,
+            created_by: "u".into(),
+            created_at: 5,
+        };
+        assert!(stx.insert_decision_ref(&r).unwrap());
+        assert!(!stx.insert_decision_ref(&r).unwrap(), "the same review is recorded once");
+        assert_eq!(stx.decision_refs_for_work(DecisionLinkKind::Task, "t").unwrap(), vec![r.clone()]);
+        assert_eq!(stx.decision_refs_for_decision("d").unwrap(), vec![r]);
+        drop(stx);
+        tx.commit().unwrap();
+        // Deleting the decision task takes its versions and reviews with it.
+        c.execute("DELETE FROM tasks WHERE id = 'd'", []).unwrap();
+        let left: i64 = c
+            .query_row("SELECT (SELECT COUNT(*) FROM decision_versions) + (SELECT COUNT(*) FROM decision_refs)", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(left, 0);
     }
 }
