@@ -191,6 +191,10 @@ pub async fn serve(cfg: PortalConfig) -> anyhow::Result<RunningPortal> {
             if let Err(e) = sweep_state.store.write(move |tx| tasks::work::expire_held_reports(tx, now)).await {
                 tracing::warn!(error = %e.message, "held report sweep failed");
             }
+            // a pending decision past its deadline gets its one escalation (never resolved by time)
+            if let Err(e) = sweep_state.store.write(move |tx| service::blocked_escalation::wake_all(tx, now)).await {
+                tracing::warn!(error = %e.message, "blocked escalation sweep failed");
+            }
         }
     });
 
