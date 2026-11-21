@@ -1,4 +1,5 @@
 // Intents the Browser sends and takes (CONTRACT § 3.8). Pure.
+import { isEvidenceKind, type EvidenceKind } from "./evidence";
 import { hostOf, isWebUrl } from "./url";
 
 /** "Share page…": the `share.url` data for a tab, or null for pages that are not on the web (start page, history …). */
@@ -65,11 +66,19 @@ export const PACKET_EXCERPT_MAX = 600;
 export const PACKET_TITLE_MAX = 120;
 
 /** A page the sender may put in a packet: an open tab or a saved reference. */
-export interface PacketCandidate { url: string; title?: string; note?: string; excerpt?: string; addedAt?: number; private?: boolean }
-export interface PacketEntry { url: string; title: string; note?: string; excerpt?: string; addedAt: number }
+export interface PacketCandidate {
+  url: string; title?: string; note?: string; excerpt?: string; addedAt?: number; private?: boolean;
+  /** Evidence review (optional): what the saved text is, a fingerprint of the page text it came from (`pageFingerprint`) and who wrote an Agent summary. */
+  kind?: EvidenceKind; pageHash?: string; by?: string;
+}
+/** `kind`, `capturedAt`, `pageHash` and `by` are additive (Prompt 25): packets without them stay valid and render as before. */
+export interface PacketEntry {
+  url: string; title: string; note?: string; excerpt?: string; addedAt: number;
+  kind?: EvidenceKind; capturedAt?: number; pageHash?: string; by?: string;
+}
 /** The snapshot body. `revision` counts the versions the sender has shared (a snapshot itself never changes). */
 export interface ResearchPacket { type: "research-packet"; version: 1; title: string; revision: number; entries: PacketEntry[] }
-export type ExcludeReason = "private" | "not-web" | "secret" | "duplicate" | "over-limit";
+export type ExcludeReason = "private" | "not-web" | "secret" | "duplicate" | "over-limit" | "quote-too-long";
 export interface Excluded { label: string; reason: ExcludeReason }
 
 const REASON_TEXT: Record<ExcludeReason, string> = {
@@ -78,6 +87,7 @@ const REASON_TEXT: Record<ExcludeReason, string> = {
   secret: "looks like it carries a password, key or token",
   duplicate: "already in the packet",
   "over-limit": `more than ${PACKET_MAX_ENTRIES} pages`,
+  "quote-too-long": `a quote longer than ${PACKET_EXCERPT_MAX} characters (a quote is never cut short)`,
 };
 
 const SECRET_PARAM = /^(access[_-]?token|id[_-]?token|refresh[_-]?token|token|api[_-]?key|apikey|key|secret|client[_-]?secret|password|passwd|pwd|auth|session|sessionid|sid|sig|signature|code)$/i;
@@ -124,13 +134,24 @@ export function buildPacket(
     if (c.private) { out("private"); continue; }
     if (!data) { out("not-web"); continue; }
     const note = squash(c.note, PACKET_NOTE_MAX);
+    const isQuote = c.kind === "quote";
+    // A person's quote is kept word for word (whitespace aside) or not at all; other excerpts are trimmed to fit.
+    if (isQuote && opts.excerpts !== false && squash(c.excerpt, Infinity).length > PACKET_EXCERPT_MAX) { out("quote-too-long"); continue; }
     const excerpt = opts.excerpts === false ? "" : squash(c.excerpt, PACKET_EXCERPT_MAX);
     if (urlLooksSecret(data.url) || textLooksSecret(`${data.title} ${note} ${excerpt}`)) { out("secret"); continue; }
     const key = withoutHash(data.url);
     if (seen.has(key)) { out("duplicate"); continue; }
     if (entries.length >= PACKET_MAX_ENTRIES) { out("over-limit"); continue; }
     seen.add(key);
-    entries.push({ url: data.url, title: (data.title ?? data.url).slice(0, 200), ...(note ? { note } : {}), ...(excerpt ? { excerpt } : {}), addedAt: c.addedAt ?? now });
+    // Evidence label: a "quote" with nothing saved is only a claim. Nothing is added to an entry the sender did not label.
+    const kind: EvidenceKind | undefined = isEvidenceKind(c.kind) ? (isQuote && !excerpt ? "claim" : c.kind) : undefined;
+    const by = kind === "summary" ? squash(c.by, 60) : "";
+    const pageHash = kind && typeof c.pageHash === "string" && /^f1:[0-9a-f]{16}$/.test(c.pageHash) ? c.pageHash : "";
+    const addedAt = c.addedAt ?? now;
+    entries.push({
+      url: data.url, title: (data.title ?? data.url).slice(0, 200), ...(note ? { note } : {}), ...(excerpt ? { excerpt } : {}), addedAt,
+      ...(kind ? { kind, capturedAt: now } : {}), ...(pageHash ? { pageHash } : {}), ...(by ? { by } : {}),
+    });
   }
   const title = squash(opts.title, PACKET_TITLE_MAX) || "Research packet";
   return { packet: { type: "research-packet", version: 1, title, revision: Math.max(1, Math.floor(opts.revision ?? 1)), entries }, excluded };
