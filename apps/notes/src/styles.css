@@ -136,7 +136,7 @@ body { overflow: hidden; background: var(--ground); }
 .notes .md .md-list li { display: flex; gap: 8px; align-items: baseline; padding: 1px 0; }
 .notes .md .md-marker { flex: none; min-width: 14px; color: var(--faint); font-variant-numeric: tabular-nums; }
 .notes .md .md-task { align-items: flex-start; }
-.notes .md .md-task.done .md-task-text { color: var(--faint); text-decoration: line-through; }
+.notes .md .md-task.done .md-task-text { color: var(--faint); }
 .notes .md .md-faint { color: var(--faint); }
 .notes .md .md-table { overflow: auto; }
 .notes .md table { border-collapse: collapse; font-size: 13px; }
@@ -159,3 +159,27 @@ body { overflow: hidden; background: var(--ground); }
 .notes .conflict-theirs { margin: 0; padding: 4px 8px; border-left: 3px solid var(--hair); font-size: 12px; color: var(--muted); white-space: pre-wrap; max-height: 5.5em; overflow: auto; }
 .notes .conflict-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .notes .conflict .btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+/* The project brief (Prompt 31) */
+.notes .brief { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px; overflow: auto; min-height: 0; }
+.notes .brief-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.notes .brief-title { margin: 0; font-size: 15px; font-weight: 600; flex: 1; }
+.notes .brief-note { margin: 0; padding: 6px 10px; border-left: 3px solid var(--hair); font-size: 12px; color: var(--muted); }
+.notes .brief-sections { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.notes .brief-section { border: 1px solid var(--hair); border-radius: 6px; }
+.notes .brief-section.sel { border-color: var(--accent); }
+.notes .brief-read, .notes .brief-editor { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; }
+.notes .brief-read:focus-visible, .notes .brief-editor :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.notes .brief-read h3 { margin: 0; font-size: 13px; font-weight: 600; }
+.notes .brief-body { margin: 0; white-space: pre-wrap; font-size: 13px; }
+.notes .brief-editing { margin: 0; font-size: 12px; color: var(--accent); }
+.notes .brief-editor label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); }
+.notes .brief-editor input, .notes .brief-editor textarea { font: inherit; color: var(--ink); background: var(--wash); border: 1px solid var(--hair); border-radius: 4px; padding: 4px 6px; }
+.notes .brief-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.notes .brief-drafts ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.notes .brief-drafts li { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.notes .brief-drafts h3 { margin: 0 0 4px; font-size: 13px; }
+.notes .brief-diff { list-style: none; margin: 0; padding: 0; font-family: var(--mono, monospace); font-size: 12px; white-space: pre-wrap; }
+.notes .brief-diff .d-mine { background: var(--sel); }
+.notes .brief-diff .d-theirs { background: var(--wash); }
+.notes .brief-diff .d-tag { display: inline-block; min-width: 7ch; color: var(--muted); }

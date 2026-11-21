@@ -142,6 +142,10 @@ export const resumeStripEnabled = signal<boolean>(ls.get("mini.resumeStrip", tru
 export const resumeInfo = signal<ResumeInfo | null>(null);
 /** True on the very first run (nothing saved, nothing opened before): the Browser / Editor / Agent choice shows instead of an app. */
 export const firstRunChoice = signal(false);
+/** What that choice offers: whichever of Browser, Editor and Agent can be opened here. */
+export const firstRunOffer = computed(() => firstRunChoices(launchable.value.map((a) => ({ id: a.id, name: a.manifest.name }))));
+/** The choice is on screen: asked for, nothing open yet, and something to offer. It stands in for the empty pane, which steps aside. */
+export const firstRunShown = computed(() => firstRunChoice.value && layout.value.items.length === 0 && firstRunOffer.value.length > 0);
 /** The sidebar's width when the person has not dragged it (the design's 252 px; releases before 0.2 stored 238). */
 export const SIDEBAR_WIDTH_DEFAULT = 252;
 const storedSidebarWidth = ls.get<number>("mini.sidebarWidth", SIDEBAR_WIDTH_DEFAULT);
@@ -1057,8 +1061,7 @@ export async function loadContext(onlyIfChanged = false) {
     if (isRuntimeWindow) { if (!runtime.peek().workspace) runtime.value = { ...runtime.peek(), workspace: ws }; }
     else if (!columns(l).length && !l.items.length) {
       // Only a true first run (nothing saved, nothing opened, choice never shown) offers the choice; an empty layout later keeps opening the first app.
-      const choices = firstRunChoices(launchable.value.map((a) => ({ id: a.id, name: a.manifest.name })));
-      if (!firstRunHandled && !rsid && choices.length && isTrueFirstRun({ savedPanes: 0, seen: ls.get("mini.firstRunSeen", false), hasRecents: ls.get<unknown[]>(recentsKey(), []).length > 0 })) {
+      if (!firstRunHandled && !rsid && firstRunOffer.value.length && isTrueFirstRun({ savedPanes: 0, seen: ls.get("mini.firstRunSeen", false), hasRecents: ls.get<unknown[]>(recentsKey(), []).length > 0 })) {
         firstRunChoice.value = true;
       } else {
         const first = launchable.value[0];

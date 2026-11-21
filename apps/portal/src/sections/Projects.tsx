@@ -10,6 +10,7 @@ import { EmptyState, LoadingRows, Note, Page, SearchBox, toast, useResource, Pag
 import { useLive, useSession, type Session } from "../session";
 import { HEALTH_KIND, HEALTH_LABEL, STATUS_KIND, STATUS_LABEL, boardContext, dueText, filterRows, isoDay, rollupProjects, sortRows, summaryMap, tasksOf, totals, type ProjectRow, type RowScope, type RowSort } from "../projects";
 import { bare, fmtDate, plural } from "../util";
+import { AccessNotices, ProjectUnavailable } from "./AccessNotices";
 import { ProjectSheet } from "./ProjectSheet";
 import { Roadmap } from "./Roadmap";
 import type { Project, ProjectSummary } from "../types";
@@ -73,6 +74,7 @@ export function Projects() {
     <Page>
       <PageHead title="Projects" sub="Progress, overdue work and what is yours, across every project you can see." count={all.filter((r) => r.kind === "project").length || undefined}
         right={s.isAdmin ? <><Button icon="upload" onClick={() => setImporting(true)}>Import project</Button><Button icon="plus" onClick={() => s.go("adminws")}>New project</Button></> : undefined} />
+      {s.nav.params.project && !open ? <ProjectUnavailable id={s.nav.params.project} /> : <AccessNotices />}
 
       <div class="portal-stats" aria-live="polite">
         <StatCard n={sum.open} label="Open tasks" loading={loadingCounts} />

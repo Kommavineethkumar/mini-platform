@@ -113,6 +113,41 @@ describe("teamboard.task.create.v1", () => {
   });
 });
 
+describe("naming a project", () => {
+  it("lists the projects of the workspace, with ids and names only", async () => {
+    const p = fakePortal();
+    const r = await worker["teamboard.projects.list.v1"]({}, p.ctxFor());
+    expect(r.projects).toEqual([{ id: "prj_1", name: "Apollo" }, { id: "prj_2", name: "Borealis" }]);
+    expect(p.calls[0]).toMatchObject({ method: "GET", path: "workspaces/ws_1/projects" });
+  });
+
+  it("creates the task on the named project, not the one the context points at", async () => {
+    const p = fakePortal();
+    await create({ title: "Write the runbook", project: "prj_2" }, p.ctxFor());
+    expect(p.calls[0]).toMatchObject({ method: "POST", path: "projects/prj_2/tasks" });
+  });
+
+  it("lists who can be assigned on that project", async () => {
+    const p = fakePortal();
+    const r = await worker["teamboard.project.people.v1"]({ project: "prj_2" }, p.ctxFor());
+    expect(p.calls[0]).toMatchObject({ method: "GET", path: "projects/prj_2/board" });
+    expect(r.people.map((x) => x.name)).toContain(PRIYA.name);
+  });
+
+  it("refuses a malformed project id before reaching the portal", async () => {
+    const p = fakePortal();
+    await expect(create({ title: "x", project: "../tasks" }, p.ctxFor())).rejects.toThrow(/project id/);
+    expect(p.calls).toHaveLength(0);
+  });
+
+  it("has no projects on a personal board", async () => {
+    const p = fakePortal();
+    const personal = p.ctxFor({ kind: "user" }, { workspace: "local:ws_1" } as any);
+    expect(await worker["teamboard.projects.list.v1"]({}, personal)).toEqual({ projects: [] });
+    await expect(create({ title: "x", project: "prj_2" }, personal)).rejects.toThrow(/no projects/);
+  });
+});
+
 describe("teamboard.tasks.list.v1", () => {
   async function seeded() {
     const p = fakePortal();

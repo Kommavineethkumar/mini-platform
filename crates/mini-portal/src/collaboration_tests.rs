@@ -1,6 +1,6 @@
 //! End-to-end tests against a real portal and SQLite database.
 #[path = "../tests/common/mod.rs"]
-mod common;
+pub(crate) mod common;
 use common::*;
 use serde_json::json;
 
@@ -104,4 +104,71 @@ fn field_versions_only_advance_for_changed_fields_and_stale_line_edits_merge() {
     );
     let conflict=p.ok(p.post(&format!("{room}/ops"),&c.rahul,json!({"ops":[{"op":"set","id":"card","ifSeq":1,"base":base,"value":{"title":"Conflicting rename","notes":"one\ntwo\nthree"}}]})));
     assert_eq!(conflict["rejected"][0]["code"], "conflict");
+}
+
+/// Prompt 22: one inbox for an assignment, a review request and a mention, each kept once per piece of work.
+#[test]
+fn inbox_brings_together_assignment_review_and_mention_once_per_work() {
+    let p = start();
+    let c = crew(&p);
+    let inbox = format!("/orgs/{}/notifications", c.w.org);
+    let rows = |token: &str| p.ok(p.get(&inbox, token))["notifications"].as_array().unwrap().clone();
+    let kinds = |token: &str| rows(token).iter().map(|n| n["kind"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let tasks = format!("/workspaces/{}/tasks", c.w.eng);
+    let priya_id = p.ok(p.get("/me", &c.priya))["user"]["id"].as_str().unwrap().to_string();
+
+    // a task assigned twice to Priya is one row, refreshed (unread again) rather than copied
+    let assigned = p.ok(p.post(&tasks, &c.rahul, json!({"title":"Ship it"})))["task"]["id"].as_str().unwrap().to_string();
+    let to_priya = json!({"assignee": format!("user:{priya_id}")});
+    p.ok(p.patch(&format!("/tasks/{assigned}"), &c.rahul, to_priya.clone()));
+    let first = rows(&c.priya);
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0]["kind"], "task_assigned");
+    assert_eq!(first[0]["taskId"], assigned.as_str());
+    let row = first[0]["id"].as_str().unwrap().to_string();
+    p.ok(p.post(&format!("{inbox}/{row}/read"), &c.priya, json!({})));
+    p.ok(p.patch(&format!("/tasks/{assigned}"), &c.rahul, json!({"assignee": null})));
+    p.ok(p.patch(&format!("/tasks/{assigned}"), &c.rahul, to_priya));
+    let again = rows(&c.priya);
+    assert_eq!(again.len(), 1, "a repeated assignment is the same row");
+    assert!(again[0]["readAt"].is_null(), "and it is unread again");
+
+    // a review request reaches everyone who can decide it (Priya, workspace admin; the org owner), once per task,
+    // and never the asker, a guest or someone outside the workspace
+    let risky = p.ok(p.post(&tasks, &c.rahul, json!({"title":"Deploy","risk":"high"})))["task"]["id"].as_str().unwrap().to_string();
+    for _ in 0..3 {
+        p.ok(p.post(&format!("/tasks/{risky}/request-approval"), &c.rahul, json!({"note":"Ready"})));
+    }
+    let review = |token: &str| rows(token).into_iter().filter(|n| n["kind"] == "review_requested").collect::<Vec<_>>();
+    assert_eq!(review(&c.priya).len(), 1);
+    assert_eq!(review(&c.priya)[0]["taskId"], risky.as_str());
+    assert_eq!(review(&c.priya)[0]["workspaceId"], c.w.eng.as_str());
+    assert_eq!(review(&c.w.op).len(), 1);
+    assert!(review(&c.rahul).is_empty());
+    assert!(rows(&c.lena).is_empty());
+    assert!(rows(&c.outsider).is_empty());
+
+    // a mention, twice in one comment, is one row; the inbox now holds all three kinds of work
+    let comments = format!("/tasks/{risky}/comments");
+    p.ok(p.post(&comments, &c.rahul, json!({"body": format!("@{{{priya_id}}} see the plan, @{{{priya_id}}}")})));
+    let mut all = kinds(&c.priya);
+    all.sort();
+    assert_eq!(all, ["review_requested", "task", "task_assigned"]);
+
+    // once decided, the review request is no longer something to do: it leaves every decider's queue
+    p.ok(p.post(&format!("/tasks/{risky}/approve"), &c.priya, json!({})));
+    assert!(review(&c.priya).is_empty());
+    assert!(review(&c.w.op).is_empty());
+    // asking again (after an edit) brings back exactly one row
+    p.ok(p.post(&format!("/tasks/{risky}/request-approval"), &c.rahul, json!({})));
+    assert_eq!(review(&c.priya).len(), 1);
+
+    // an item the reader can no longer open is not offered: a deleted task takes its rows with it
+    assert_eq!(p.delete(&format!("/tasks/{assigned}"), &c.rahul).0 / 100, 2);
+    assert!(rows(&c.priya).iter().all(|n| n["taskId"] != assigned.as_str()));
+
+    // another organisation's inbox is not Priya's to read
+    let other = p.ok(p.post("/orgs", &c.rahul, json!({"name":"Side","slug":"side"})))["org"]["id"].as_str().unwrap().to_string();
+    assert!(p.get(&format!("/orgs/{other}/notifications"), &c.priya).0 >= 400);
+    assert!(p.ok(p.get(&format!("/orgs/{other}/notifications"), &c.rahul))["notifications"].as_array().unwrap().is_empty());
 }

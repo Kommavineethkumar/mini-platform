@@ -62,6 +62,22 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
   const list = useRef<HTMLDivElement>(null);
 
   const rowEls = () => [...(list.current?.querySelectorAll<HTMLElement>("[data-inbox-row]") ?? [])];
+  /**
+   * Mark a row read and keep the keyboard in the queue: the row moves to "Earlier" and its "Mark read" button goes, so focus
+   * moves to the next unread row below it (else the first unread, else the row itself) once the panel has redrawn.
+   */
+  const triage = (key: string) => {
+    const before = rowEls();
+    const at = before.findIndex((el) => el.dataset.inboxRow === key);
+    const below = before.slice(at + 1).filter((el) => el.classList.contains("unread")).map((el) => el.dataset.inboxRow);
+    void markInboxRead(key);
+    requestAnimationFrame(() => {
+      const els = rowEls();
+      const byKey = (k: string | undefined) => els.find((el) => el.dataset.inboxRow === k);
+      const next = below.map(byKey).find(Boolean) ?? els.find((el) => el.classList.contains("unread")) ?? byKey(key) ?? els[0];
+      next?.focus();
+    });
+  };
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(); return; }
     const els = rowEls();
@@ -75,6 +91,10 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
       e.preventDefault();
       const key = els[i].dataset.inboxRow;
       if (key) openInboxItem(key);
+    } else if ((e.key === "m" || e.key === "M") && !e.ctrlKey && !e.metaKey && !e.altKey && i >= 0 && els[i].classList.contains("unread")) {
+      e.preventDefault();
+      const key = els[i].dataset.inboxRow;
+      if (key) triage(key);
     }
   };
 
@@ -109,14 +129,14 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
               <h3 class="inbox-group">{g.label}</h3>
               <ul class="inbox-list" role="list">
                 {g.items.map((v) => (
-                  <li key={v.item.key} class={`inbox-row${v.unread ? " unread" : ""}`} data-inbox-row={v.item.key} tabIndex={-1} aria-label={v.label}>
+                  <li key={v.id} class={`inbox-row${v.unread ? " unread" : ""}`} data-inbox-row={v.item.key} tabIndex={-1} aria-label={v.label} aria-keyshortcuts={v.unread ? "Enter M" : "Enter"}>
                     <div class="inbox-text">
                       <div class="inbox-line"><strong>{v.who}</strong> {v.what} <span class="inbox-title">{v.title}</span></div>
-                      <div class="inbox-meta">{v.where} · {v.when}</div>
+                      <div class="inbox-meta">{v.where} · {v.when}{v.count > 1 && <> · {v.count} updates</>}</div>
                     </div>
                     <div class="inbox-actions">
                       <Button size="sm" onClick={() => openInboxItem(v.item.key)}>{v.openLabel}</Button>
-                      {v.unread && <Button size="sm" kind="ghost" onClick={() => { void markInboxRead(v.item.key); }}>Mark read</Button>}
+                      {v.unread && <Button size="sm" kind="ghost" onClick={() => triage(v.item.key)}>Mark read</Button>}
                     </div>
                   </li>
                 ))}

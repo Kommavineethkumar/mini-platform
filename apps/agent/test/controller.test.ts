@@ -2093,3 +2093,61 @@ describe("opening run history", () => {
     await done();
   });
 });
+
+describe("Sending before the model list arrives", () => {
+  it("waits for the list instead of saying no model is set up", async () => {
+    const s = stub();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const real = s.mini.model.models;
+    s.mini.model.models = async () => { await gate; return real(); };
+    const c = new Controller(s.mini as never, { settings: {}, token: "t", hostUrl: "http://h", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "local:w" }, theme: "light" } as never);
+    const loading = c.load({ openLast: false });
+    for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 1));
+    expect(c.state.modelsLoaded).toBe(false);
+    const sent = c.send("hello");
+    release();
+    await loading;
+    expect(await sent).not.toBe(false);
+    await dispatched(s.requests, 1);
+    expect(c.state.error).toBeUndefined();
+    expect(s.requests).toHaveLength(1);
+    await c.session.idle();
+    c.dispose();
+  });
+
+  it("a new chat started while the view loads is not replaced by the restored last chat", async () => {
+    const first = await make();
+    await first.c.send("earlier chat");
+    await first.c.session.idle();
+    const lastId = first.c.state.conv?.id;
+    expect(lastId).toBeTruthy();
+    first.c.dispose();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const real = first.mini.model.models;
+    first.mini.model.models = async () => { await gate; return real(); };
+    const c = new Controller(first.mini as never, { settings: {}, token: "t", hostUrl: "http://h", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "local:w" }, theme: "light" } as never);
+    const loading = c.load({ openLast: true });
+    for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 1));
+    c.newChat();
+    const sent = c.send("typed into the new chat");
+    release();
+    await loading;
+    expect(await sent).not.toBe(false);
+    await dispatched(first.requests, 2);
+    await c.session.idle();
+    expect(c.state.conv?.id).toBeTruthy();
+    expect(c.state.conv?.id).not.toBe(lastId);
+    expect(JSON.stringify(c.state.conv?.history ?? [])).toContain("typed into the new chat");
+    c.dispose();
+  });
+
+  it("still says so when the list arrives empty", async () => {
+    const { c, requests, done } = await make({ models: false });
+    await c.send("hello");
+    expect(c.state.error).toBe("Add a model in Settings › Models first.");
+    expect(requests).toHaveLength(0);
+    await done();
+  });
+});

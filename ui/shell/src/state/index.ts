@@ -12,3 +12,6 @@ export type { PageProps, PageSpec } from "./pages";
 export { dedupedApps } from "./appListStore";
 export { dedupeApps, dedupeCatalog, versionsText } from "./appList";
 export type { AppEntry, InstallBadge } from "./appList";
+// First-run setup's not-yet-applied choices, shown by the locked sidebar. Onboarding writes; the sidebar reads.
+export { clearSetupDraft, patchSetupDraft } from "./setupDraft";
+export type { SetupApp, SetupDraft } from "./setupDraft";
