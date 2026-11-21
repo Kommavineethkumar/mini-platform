@@ -25,7 +25,7 @@ import { readSettings } from "../core/settings";
 import { parseSlash, skillAttachment } from "../core/skills";
 import { AgentStore, K, convSummary, titleFrom } from "../core/store";
 import { parseGoalCommand } from "../core/templates";
-import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunOptions, type RunSummary, type Thinking, type TodoItem } from "../core/types";
+import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunOptions, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo } from "../core/types";
 import { asActions, asModels, modelKey, parseModelKey, windowFor } from "../platform/common";
 import { createUiPlatform } from "../platform/ui";
 import { createMailPort, type BotMailPort } from "../platform/mail";
@@ -677,6 +677,16 @@ export class Controller {
       this.set({ skills: (await this.platform.listSkills?.()) ?? [] });
     } catch {
       this.set({ skills: [] });
+    }
+  }
+
+  /** The skills live now for a run's workspace and project, to compare with the versions the run recorded; undefined when they cannot be listed. */
+  async currentSkillsFor(context?: RunContext): Promise<SkillInfo[] | undefined> {
+    if (!this.platform.listSkills) return undefined;
+    try {
+      return await this.platform.listSkills(context);
+    } catch {
+      return undefined;
     }
   }
 

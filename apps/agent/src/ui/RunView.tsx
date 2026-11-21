@@ -4,7 +4,9 @@ import type { ActivityEvent } from "@mini/types";
 import { Button, Empty, ErrorNote, Icon, IconSwapButton, Pill, Skeleton, StepsBar, Tile } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import { accessFor } from "../core/access";
-import type { ActionInfo, ErrorClass, Run, RunAttempt } from "../core/types";
+import type { ActionInfo, ErrorClass, Run, RunAttempt, RunSkill, SkillInfo } from "../core/types";
+import { runSkillStatus, sortedRunSkills, type RunSkillStatus } from "../core/skillUse";
+import { sourceLabel } from "../core/skills";
 import { reviewRequest } from "./askBridge";
 import type { Controller, SavedRecipe } from "./controller";
 import { copyText, replyText } from "./copy";
@@ -107,6 +109,51 @@ function SaveRecipe({ c, run, live }: { c: Controller; run: Run; live: boolean }
       )}
       {error && <div role="alert" style={{ fontSize: 12.5, color: "var(--danger-ink)" }}>{error}</div>}
       <Button icon="wand" disabled={live || !run.prompt || busy} onClick={() => void save()} style={{ width: "100%" }}>{busy ? "Saving…" : saved?.where === "recipes" ? "Save again" : "Save as recipe"}</Button>
+    </>
+  );
+}
+
+const USE_LABEL: Record<RunSkill["uses"][number], string> = { invoked: "invoked", read: "read", listed: "offered" };
+const STATUS_PILL: Partial<Record<RunSkillStatus, { kind: "warn" | "danger" | "neutral"; label: string }>> = {
+  superseded: { kind: "warn", label: "Superseded" },
+  retracted: { kind: "danger", label: "Retracted" },
+  unknown: { kind: "neutral", label: "Can't check" },
+};
+
+/**
+ * The skills that governed the run, with the version each had when the run used it. The recorded version is never
+ * replaced: a skill republished since shows as superseded, one whose version is no longer live as retracted.
+ */
+function RunSkills({ c, run }: { c: Controller; run: Run }) {
+  const [current, setCurrent] = useState<SkillInfo[] | undefined | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void c.currentSkillsFor(run.skillsContext).then((list) => {
+      if (alive) setCurrent(list);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [c, run.id]);
+  const list = sortedRunSkills(run.skills);
+  return (
+    <>
+      <div class="cap">Skills used</div>
+      <ul aria-label="Skills used" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 6 }}>
+        {list.map((sk) => {
+          const status = current === null ? undefined : runSkillStatus(sk, current);
+          const pill = status ? STATUS_PILL[status] : undefined;
+          return (
+            <li class="touch" data-skill={sk.id}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div class="id">/{sk.name}{sk.version !== undefined ? <span class="muted num"> v{sk.version}</span> : null}</div>
+                <div class="s">{[sourceLabel(sk.source, sk.scope), sk.uses.map((u) => USE_LABEL[u]).join(", ")].join(" · ")}</div>
+              </div>
+              {pill && <Pill kind={pill.kind}>{pill.label}</Pill>}
+            </li>
+          );
+        })}
+      </ul>
     </>
   );
 }
@@ -273,6 +320,7 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
             <div class="chips">{apps.map((a) => <span class="chip"><Icon name="box" size={12} />{a}</span>)}</div>
           </>
         )}
+        {(run.skills?.length ?? 0) > 0 && <RunSkills key={run.id} c={c} run={run} />}
         <div class="cap">Receipt</div>
         <div class="muted" style={{ fontSize: 12.5, lineHeight: 1.5 }}>
           {live
