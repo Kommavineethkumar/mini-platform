@@ -269,8 +269,8 @@ function flush() {
     postDesktop({ type: "glass", op: "sync", panels });
   }
   // A CSS transition or animation moves elements without resizing them: follow it frame by frame (design § 9,
-  // "sync in the same frame, no implicit animations").
-  if (performance.now() < followUntil) scheduleGlass();
+  // "sync in the same frame, no implicit animations"). So does a live pane drag or sidebar resize.
+  if (performance.now() < followUntil || document.querySelector(".shell.is-resizing, .shell.is-dragging")) scheduleGlass();
 }
 
 function follow(ms = 1000) { followUntil = Math.max(followUntil, performance.now() + ms); scheduleGlass(); }
