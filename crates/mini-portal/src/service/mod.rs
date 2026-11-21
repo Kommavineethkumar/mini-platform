@@ -7,6 +7,7 @@ pub mod admin;
 pub mod bots;
 pub mod collab;
 pub mod gateway;
+pub mod handoffs;
 pub mod messages;
 pub mod network;
 pub mod oidc;
