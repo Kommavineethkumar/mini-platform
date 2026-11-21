@@ -34,6 +34,8 @@ import { sidebarTintFromSettings, type SidebarTint } from "./sidebarTint";
 import { layoutMode } from "./layoutModeModel";
 import { resolveContext, sameContext } from "./contextSwitch";
 import { hydrateSidebarPrefs } from "./sidebar";
+import { firstRunChoices, isTrueFirstRun, resumeSummary, type ResumeInfo } from "./resumeModel";
+import { noteRestore } from "./restoreFocus";
 import { glassSnapshot, materialField, syncGlassPrefs } from "./glass";
 import { parseOpenContext } from "./bridgeMsg";
 
@@ -134,6 +136,12 @@ export const sidebarSheet = signal(false);
 export const sidebarCollapsed = signal<boolean>(ls.get("mini.sidebarCollapsed", false));
 export const sidebarHidden = signal<boolean>(ls.get("mini.sidebarHidden", false));
 export const sidebarHoverReveal = signal<boolean>(ls.get("mini.sidebarHoverReveal", true));
+/** The "Restored N panes" strip under the top bar (Settings / palette: "Resume strip"). On by default. */
+export const resumeStripEnabled = signal<boolean>(ls.get("mini.resumeStrip", true));
+/** What came back at launch, when a previous session was restored; null otherwise. The strip reads it. */
+export const resumeInfo = signal<ResumeInfo | null>(null);
+/** True on the very first run (nothing saved, nothing opened before): the Browser / Editor / Agent choice shows instead of an app. */
+export const firstRunChoice = signal(false);
 /** The sidebar's width when the person has not dragged it (the design's 252 px; releases before 0.2 stored 238). */
 export const SIDEBAR_WIDTH_DEFAULT = 252;
 const storedSidebarWidth = ls.get<number>("mini.sidebarWidth", SIDEBAR_WIDTH_DEFAULT);
@@ -1013,6 +1021,15 @@ function seedRuntimeLayout(): ShellLayout {
 }
 
 /** Load everything that depends on the active context. */
+/** The first context load of this window is the launch: only it can be a restore or a first run. */
+let firstRunHandled = false;
+
+/** The first-run choice was made (or skipped): never show it again on this profile. */
+export function finishFirstRunChoice(): void {
+  firstRunChoice.value = false;
+  ls.set("mini.firstRunSeen", true);
+}
+
 export async function loadContext(onlyIfChanged = false) {
   const my = ++loadSeq;
   const tree = await api.contexts();
@@ -1039,9 +1056,27 @@ export async function loadContext(onlyIfChanged = false) {
     let l = prune(isRuntimeWindow ? (layout.peek().items.length ? layout.peek() : seedRuntimeLayout()) : fromLayout(chosenRawLayout), available);
     if (isRuntimeWindow) { if (!runtime.peek().workspace) runtime.value = { ...runtime.peek(), workspace: ws }; }
     else if (!columns(l).length && !l.items.length) {
-      const first = launchable.value[0];
-      const v = first?.manifest.views[0];
-      if (first && v) l = lOpen(l, { appId: first.id, viewId: v.id, slot: v.slots.includes("pane") ? "pane" : v.default ?? "pane" }).layout;
+      // Only a true first run (nothing saved, nothing opened, choice never shown) offers the choice; an empty layout later keeps opening the first app.
+      const choices = firstRunChoices(launchable.value.map((a) => ({ id: a.id, name: a.manifest.name })));
+      if (!firstRunHandled && !rsid && choices.length && isTrueFirstRun({ savedPanes: 0, seen: ls.get("mini.firstRunSeen", false), hasRecents: ls.get<unknown[]>(recentsKey(), []).length > 0 })) {
+        firstRunChoice.value = true;
+      } else {
+        const first = launchable.value[0];
+        const v = first?.manifest.views[0];
+        if (first && v) l = lOpen(l, { appId: first.id, viewId: v.id, slot: v.slots.includes("pane") ? "pane" : v.default ?? "pane" }).layout;
+      }
+    }
+    if (!isRuntimeWindow && !isAuxiliaryWindow && !firstRunHandled) {
+      firstRunHandled = true;
+      const panes = l.items.filter((i) => i.slot === "pane");
+      if (panes.length) {
+        ls.set("mini.firstRunSeen", true);
+        const names = panes.map((i) => appById.peek().get(i.appId)?.manifest.name ?? i.appId);
+        const info: ResumeInfo = { paneNames: names, pendingRequests: reqs.length };
+        resumeInfo.value = info;
+        const sum = resumeSummary(info);
+        if (sum) noteRestore(sum.announcement);
+      }
     }
     layout.value = l;
     layoutHistory.value = emptyHistory;
@@ -1405,6 +1440,7 @@ effect(() => { broadcast({ type: "sidebar", visible: sidebarShown.value }); });
 effect(() => { ls.set("mini.sidebarCollapsed", sidebarCollapsed.value); });
 effect(() => { ls.set("mini.sidebarHidden", sidebarHidden.value); });
 effect(() => { ls.set("mini.sidebarHoverReveal", sidebarHoverReveal.value); });
+effect(() => { ls.set("mini.resumeStrip", resumeStripEnabled.value); });
 let persistedSidebarWidth = sidebarWidth.value;
 ls.set("mini.sidebarWidth", persistedSidebarWidth);
 effect(() => {
