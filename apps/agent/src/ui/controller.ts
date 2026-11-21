@@ -38,6 +38,7 @@ import { BotActions, type RecoverBotOptions } from "./controllerBots";
 import { IMAGE_ERRORS, MAX_IMAGES, blobOf, imageAttachment, imageFromOutput, imageLabel, readImage, uniqueLabel } from "./images";
 import { LIVE_POLL_MS, WAKE_DEBOUNCE_MS, needsLivePoll, nextPollDelay, viewVisible, type LiveInputs } from "./livesync";
 import { rewindTo } from "./rewind";
+import { decideRunChangeSet, proposeRunChangeSet, revertRunChangeSet, type ChangeSetActionResult, type ChangeSetDeps } from "./changeSetActions";
 import type { Address, GitDiff, GitStatus } from "@mini/types";
 import { reviewRequest } from "./askBridge";
 import type { ChangeScope } from "./changes";
@@ -2587,6 +2588,32 @@ export class Controller {
       this.set({ error: `Could not fork this chat: ${errMessage(e)}` });
       return undefined;
     }
+  }
+
+  // ---------------------------------------------------------------- Prompt 27: a dry run's writes as one change set
+
+  /** Runs whose change set this window is writing right now (an apply or revert in flight). */
+  readonly changeSetBusy = new Set<string>();
+
+  private async changeSetAction(work: (d: ChangeSetDeps) => Promise<ChangeSetActionResult>): Promise<ChangeSetActionResult> {
+    const r = await work({ mini: this.mini, store: this.store, platform: this.platform, busy: this.changeSetBusy });
+    if (r.run) this.set({ runs: { ...this.state.runs, [r.run.id]: r.run } });
+    return r;
+  }
+
+  /** Build a finished dry run's change set, keep it on the run, and show every file in the Editor's review. */
+  proposeRunChangeSet(runId: string) {
+    return this.changeSetAction((d) => proposeRunChangeSet(d, runId));
+  }
+
+  /** Approve (write each file in turn; not atomic) or reject (write nothing) the run's change set. */
+  decideRunChangeSet(runId: string, decision: "approved" | "rejected") {
+    return this.changeSetAction((d) => decideRunChangeSet(d, runId, decision));
+  }
+
+  /** Put back what the run's change set wrote, unless any of those files changed since. */
+  revertRunChangeSet(runId: string) {
+    return this.changeSetAction((d) => revertRunChangeSet(d, runId));
   }
 
   /**
