@@ -324,6 +324,8 @@ pub trait Tx {
     fn insert_access_notice(&mut self, n: &AccessNotice) -> MiniResult<()>;
     /// The person's notices, newest first (the latest 100).
     fn access_notices_for_user(&mut self, user_id: &str) -> MiniResult<Vec<AccessNotice>>;
+    /// Drops one notice: the person was let back in, so it no longer explains anything.
+    fn delete_access_notice(&mut self, id: &str) -> MiniResult<()>;
 
     // OIDC SSO
     fn org_sso(&mut self, org_id: &str) -> MiniResult<Option<SsoRow>>;

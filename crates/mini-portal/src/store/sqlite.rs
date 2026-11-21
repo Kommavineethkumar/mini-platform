@@ -464,6 +464,12 @@ CREATE TABLE IF NOT EXISTS access_notices(
   scope_name TEXT NOT NULL, removed_by TEXT NULL, via TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS access_notices_user ON access_notices(user_id, at DESC);
 "# },
+    // Notices name their project or workspace without a foreign key (the scope is one of two tables). Deleting a project
+    // or workspace now drops its notices (`delete_project` / `delete_workspace`); this clears the ones left by earlier deletes.
+    Migration { name: "access_notices_orphans", hooks: &[], sql: r#"
+DELETE FROM access_notices WHERE (scope_kind = 'project' AND scope_id NOT IN (SELECT id FROM projects))
+  OR (scope_kind = 'workspace' AND scope_id NOT IN (SELECT id FROM workspaces));
+"# },
 ];
 
 /// One step of the schema, known by a name that never changes. A database records the names it applied
@@ -1839,6 +1845,11 @@ impl Tx for SqliteTx<'_> {
         Ok(())
     }
     fn delete_workspace(&mut self, id: &str) -> MiniResult<()> {
+        self.exec(
+            "DELETE FROM access_notices WHERE (scope_kind = 'workspace' AND scope_id = ?1) \
+             OR (scope_kind = 'project' AND scope_id IN (SELECT id FROM projects WHERE workspace_id = ?1))",
+            [id],
+        )?;
         self.exec("DELETE FROM workspaces WHERE id = ?1", [id])?;
         Ok(())
     }
@@ -1880,6 +1891,7 @@ impl Tx for SqliteTx<'_> {
         Ok(())
     }
     fn delete_project(&mut self, id: &str) -> MiniResult<()> {
+        self.exec("DELETE FROM access_notices WHERE scope_kind = 'project' AND scope_id = ?1", [id])?;
         self.exec("DELETE FROM projects WHERE id = ?1", [id])?;
         Ok(())
     }
@@ -3040,6 +3052,9 @@ impl Tx for SqliteTx<'_> {
     }
     fn access_notices_for_user(&mut self, user_id: &str) -> MiniResult<Vec<AccessNotice>> {
         self.many("SELECT id,user_id,org_id,scope_kind,scope_id,scope_name,removed_by,via,at FROM access_notices WHERE user_id=?1 ORDER BY at DESC,id DESC LIMIT 100",[user_id],access_notice_row)
+    }
+    fn delete_access_notice(&mut self, id: &str) -> MiniResult<()> {
+        self.exec("DELETE FROM access_notices WHERE id=?1",[id])?; Ok(())
     }
     fn scoped_skills_latest(&mut self, org_id: &str, scope_kind: &str, scope_id: &str) -> MiniResult<Vec<ScopedSkillRow>> {
         self.many(

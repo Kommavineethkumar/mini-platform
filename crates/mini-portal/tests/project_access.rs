@@ -462,3 +462,28 @@ fn only_state_that_decides_the_change_makes_a_preview_stale() {
     let pv = p.ok(preview(&p, &t, &t.c.priya, ws_change.clone()));
     assert_eq!(p.ok(apply(&p, &t, &t.c.priya, ws_change, &pv["fingerprint"]))["verification"]["ok"], true);
 }
+
+#[test]
+fn a_notice_is_cleared_when_access_returns_and_when_the_project_is_deleted() {
+    let p = start();
+    let t = team(&p);
+    let (org, project) = (&t.c.w.org, &t.c.w.project);
+    // removed from the project, let back in as an org admin, then losing that role (which leaves no notice of its
+    // own): the old "Mia removed you from the project" notice is not brought back to explain the new loss
+    p.ok(p.delete(&format!("{}/{}", members(project), t.dana_id), &t.mia));
+    let member = format!("/orgs/{org}/members/{}", t.dana_id);
+    p.ok(p.patch(&member, &t.c.w.op, json!({"role": "admin"})));
+    p.ok(p.get(&format!("/projects/{project}"), &t.dana));
+    p.ok(p.patch(&member, &t.c.w.op, json!({"role": "member"})));
+    let (code, body) = p.get(&format!("/projects/{project}"), &t.dana);
+    assert_eq!(code, 404);
+    assert!(!body.to_string().contains("removed you from the project"), "stale notice shown: {body}");
+    assert_eq!(p.ok(p.get("/me/access-notices", &t.dana))["notices"], json!([]));
+
+    // a project deleted after a removal leaves nothing behind for the removed person
+    // (Adam is an org admin and keeps access, so he gets no notice; Mia, removed by the owner, does)
+    p.ok(p.delete(&format!("{}/{}", members(project), me_id(&p, &t.mia)), &t.c.w.op));
+    assert_eq!(p.ok(p.get("/me/access-notices", &t.mia))["notices"].as_array().unwrap().len(), 1);
+    p.ok(p.delete(&format!("/projects/{project}"), &t.c.w.op));
+    assert_eq!(p.ok(p.get("/me/access-notices", &t.mia))["notices"], json!([]));
+}

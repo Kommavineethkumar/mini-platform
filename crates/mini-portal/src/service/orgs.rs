@@ -295,6 +295,7 @@ pub fn set_member_role(
     let old = m.role;
     m.role = role;
     tx.upsert_org_member(&m)?;
+    super::project_access::clear_returned(tx, &org.id, member_id)?;
     audit(
         tx,
         Some(&org.id),
@@ -1062,7 +1063,10 @@ impl Staffing {
 
     /// Clears the leads that the people who `left` no longer qualify for, tells those who lost sight of the scope why,
     /// and answers with the member list.
-    fn done(&self, tx: &mut dyn Tx, user: &User, left: &[String]) -> MiniResult<Value> {
+    fn done(&self, tx: &mut dyn Tx, user: &User, left: &[String], granted: &[&str]) -> MiniResult<Value> {
+        for member in granted {
+            super::project_access::clear_returned(tx, &self.org_id, member)?;
+        }
         if !left.is_empty() {
             let project = (self.scope == MemberScope::Project).then_some((self.id.as_str(), left));
             super::people::drop_stale_leads(tx, Some(user), &self.workspace_id, project)?;
@@ -1104,7 +1108,8 @@ pub fn put_scope_members(
         tx.set_scope_member(scope, id, &m.user_id, &m.role)?;
     }
     s.audit(tx, user, json!({"count": input.members.len()}))?;
-    s.done(tx, user, &left)
+    let granted: Vec<&str> = input.members.iter().map(|m| m.user_id.as_str()).collect();
+    s.done(tx, user, &left, &granted)
 }
 
 /// `POST …/members {userId, role}`: adds one person, or changes their role. Asking for what is already there changes nothing.
@@ -1122,7 +1127,7 @@ pub fn add_scope_member(
         tx.set_scope_member(scope, id, &input.user_id, &input.role)?;
         s.audit(tx, user, json!({"userId": input.user_id, "role": input.role, "from": current}))?;
     }
-    s.done(tx, user, &[])
+    s.done(tx, user, &[], &[input.user_id.as_str()])
 }
 
 /// `DELETE …/members/{user}`: removes one person. Removing someone who is not there changes nothing.
@@ -1135,9 +1140,9 @@ pub fn remove_scope_member(
 ) -> MiniResult<Value> {
     let s = Staffing::open(tx, user, scope, id)?;
     let Some(current) = tx.scope_member_role(scope, id, member_id)? else {
-        return s.done(tx, user, &[]);
+        return s.done(tx, user, &[], &[]);
     };
     tx.remove_scope_member(scope, id, member_id)?;
     s.audit(tx, user, json!({"userId": member_id, "role": null, "from": current}))?;
-    s.done(tx, user, &[member_id.to_string()])
+    s.done(tx, user, &[member_id.to_string()], &[])
 }

@@ -641,6 +641,27 @@ pub fn note_removal(tx: &mut dyn Tx, by: Option<&User>, scope: MemberScope, scop
     })
 }
 
+/// Drops `user_id`'s notices in `org_id` for every project or workspace they can see again. Called wherever access is
+/// granted (scope membership, org role), so a notice never outlives the removal it explains: someone let back in and later
+/// losing access another way is not shown the old "X removed you" message.
+pub fn clear_returned(tx: &mut dyn Tx, org_id: &str, user_id: &str) -> MiniResult<()> {
+    let Some(person) = tx.user_by_id(user_id)? else {
+        return Ok(());
+    };
+    for n in tx.access_notices_for_user(user_id)?.into_iter().filter(|n| n.org_id == org_id) {
+        let (view, target) = if n.scope_kind == "workspace" {
+            (Perm::ViewWorkspace, Target::Workspace(n.scope_id.clone()))
+        } else {
+            (Perm::ViewProject, Target::Project(n.scope_id.clone()))
+        };
+        // a scope deleted since (not found) has nothing to explain either
+        if perm::can(tx, &person, view, &target).unwrap_or(true) {
+            tx.delete_access_notice(&n.id)?;
+        }
+    }
+    Ok(())
+}
+
 fn notice_json(tx: &mut dyn Tx, n: &AccessNotice) -> MiniResult<Value> {
     let by = n.removed_by.as_deref().map(|id| user_brief(tx, id)).transpose()?;
     let who = by.as_ref().and_then(|b| b["name"].as_str()).unwrap_or("An administrator").to_string();
