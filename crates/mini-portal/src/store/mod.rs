@@ -48,6 +48,16 @@ pub struct PortfolioDependency {
     pub created_at: i64,
 }
 
+/// The lead's "reviewed" mark: what the portfolio looked like then (`snapshot`, JSON), so a later read can say what changed.
+#[derive(Debug, Clone)]
+pub struct PortfolioReview {
+    pub id: String,
+    pub portfolio_id: String,
+    pub reviewed_by: String,
+    pub reviewed_at: i64,
+    pub snapshot: String,
+}
+
 /// One unit of work inside a database transaction. All methods are synchronous; [`Store`] runs them
 /// on the blocking thread pool so the async runtime is never blocked.
 pub trait Tx {
@@ -156,6 +166,9 @@ pub trait Tx {
     fn insert_portfolio_dependency(&mut self, d: &PortfolioDependency) -> MiniResult<()>;
     fn portfolio_dependencies(&mut self, portfolio_id: &str)
         -> MiniResult<Vec<PortfolioDependency>>;
+    fn insert_portfolio_review(&mut self, r: &PortfolioReview) -> MiniResult<()>;
+    fn latest_portfolio_review(&mut self, portfolio_id: &str)
+        -> MiniResult<Option<PortfolioReview>>;
     fn insert_project_update(&mut self, update: &ProjectUpdate) -> MiniResult<()>;
     fn project_update_by_id(&mut self, id: &str) -> MiniResult<Option<ProjectUpdate>>;
     fn project_updates(&mut self, project_id: &str, limit: i64) -> MiniResult<Vec<ProjectUpdate>>;

@@ -1,7 +1,7 @@
 //! SQLite implementation of [`Tx`]: WAL, foreign keys on, migrations by name (`schema_migrations`), a small
 //! connection pool. SQL is kept portable: TEXT ids, INTEGER unix-ms timestamps and booleans, TEXT JSON.
 
-use super::{Backend, CountTable, PortfolioDependency, PortfolioRow, PortfolioShare, Tx};
+use super::{Backend, CountTable, PortfolioDependency, PortfolioReview, PortfolioRow, PortfolioShare, Tx};
 use crate::model::*;
 use crate::tasks::{Board, Column, TaskComment, TaskRow};
 use mini_contract::{ErrorCode, MiniError, MiniResult, ScopeKind};
@@ -479,6 +479,13 @@ CREATE TABLE IF NOT EXISTS portfolio_dependencies(
   dependent_project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
   UNIQUE(share_id, dependent_kind, dependent_id));
+"# },
+    // The lead's review marks, for "changed since the last review".
+    Migration { name: "portfolio_reviews", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS portfolio_reviews(
+  id TEXT PRIMARY KEY, portfolio_id TEXT NOT NULL REFERENCES portfolios(id) ON DELETE CASCADE,
+  reviewed_by TEXT NOT NULL, reviewed_at INTEGER NOT NULL, snapshot TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS portfolio_reviews_latest ON portfolio_reviews(portfolio_id, reviewed_at DESC);
 "# },
 ];
 
@@ -2089,6 +2096,31 @@ impl Tx for SqliteTx<'_> {
                     dependent_project_id: r.get(5)?,
                     created_by: r.get(6)?,
                     created_at: r.get(7)?,
+                })
+            },
+        )
+    }
+    fn insert_portfolio_review(&mut self, r: &PortfolioReview) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO portfolio_reviews(id, portfolio_id, reviewed_by, reviewed_at, snapshot) VALUES (?1,?2,?3,?4,?5)",
+            params![r.id, r.portfolio_id, r.reviewed_by, r.reviewed_at, r.snapshot],
+        )?;
+        Ok(())
+    }
+    fn latest_portfolio_review(
+        &mut self,
+        portfolio_id: &str,
+    ) -> MiniResult<Option<PortfolioReview>> {
+        self.one(
+            "SELECT id, portfolio_id, reviewed_by, reviewed_at, snapshot FROM portfolio_reviews WHERE portfolio_id = ?1 ORDER BY reviewed_at DESC, rowid DESC LIMIT 1",
+            [portfolio_id],
+            |r| {
+                Ok(PortfolioReview {
+                    id: r.get(0)?,
+                    portfolio_id: r.get(1)?,
+                    reviewed_by: r.get(2)?,
+                    reviewed_at: r.get(3)?,
+                    snapshot: r.get(4)?,
                 })
             },
         )
