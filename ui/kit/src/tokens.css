@@ -125,7 +125,11 @@
    washes) are light translucent fills with a hairline, the way grouped content sits on glass, instead of opaque slabs that
    would hide it. Popovers, menus, dialogs and the materials stay as they are: they float over page content, which the
    native glass cannot cover (it is drawn under the whole page), so they must keep hiding what is behind them.
-   Ink stays readable on every one of these over the worst wallpaper (ui/shell/src/state/liquidTokens.test.ts).
+   Our text is in the webview, so the glass cannot adapt it to what shows through; instead every panel carries a theme
+   floor (glassBridge.ts TINT_FLOOR) and the secondary and status inks are pulled toward the theme's ink until each keeps
+   4.5:1 on the floor over the worst wallpaper, bare, under a selected row and on every surface here, keeping its hue
+   (ui/shell/src/state/liquidTokens.test.ts). --ink and --ink2 already pass. The dark rule repeats every ink the light
+   one sets (even where the value is the theme's own), since the light rule also matches in dark theme and outranks .dark.
    Classic, and Liquid Glass under Reduce Transparency (the shell drops the attribute), never see these rules. */
 :root[data-material="liquid"], [data-material="liquid"] .mini {
   --desk:transparent; --side:transparent; --ground:transparent;
@@ -134,6 +138,8 @@
   --card-shadow:0 0 0 .5px rgba(0,0,0,.12),inset 0 1px 0 rgba(255,255,255,.5);
   --canvas-shadow:0 0 #0000;
   --ground-solid:#fafafb; --cover:var(--mat-chrome);
+  --muted:#36373f; --faint:#3b3d44; --link:#13397d;
+  --agent-ink:#632d05; --ok-ink:#0d4624; --warn-ink:#543700; --danger-ink:#77171c;
 }
 :root[data-material="liquid"].dark, [data-material="liquid"] .dark, [data-material="liquid"] .mini.dark {
   --desk:transparent; --side:transparent; --ground:transparent;
@@ -142,6 +148,8 @@
   --card-shadow:0 0 0 1px rgba(255,255,255,.08),inset 0 1px 0 rgba(255,255,255,.05);
   --canvas-shadow:0 0 #0000;
   --ground-solid:#0c0c0e; --cover:var(--mat-chrome);
+  --muted:#d1d1d8; --faint:#c9c9ce; --link:#afcaff;
+  --agent-ink:#ffb99c; --ok-ink:#6ee79a; --warn-ink:#f2c353; --danger-ink:#ffb8b5;
 }
 /* Increase Contrast: the edges that separate content get stronger (the content tint thickens too, glassBridge.ts). */
 @media (prefers-contrast: more) {

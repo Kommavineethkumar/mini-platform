@@ -46,11 +46,13 @@ export type PanelKind = "chrome" | "content";
  * The legibility floor: alpha of the theme base (black in dark theme, white in light) under every panel, per kind, plain
  * and under Increase Contrast. Our text is in the webview, so the native glass cannot adapt it to what shows through; the
  * floor gives the theme's ink a known worst case instead. Over the worst wallpaper (white behind dark theme, black behind
- * light), with the glass itself assumed to add nothing (true of Clear, conservative for Regular), the Liquid inks keep
- * 4.5:1 for body ink and 3:1 for muted, faint and status inks on chrome and on every kit surface on the stage; under
- * Increase Contrast muted ink keeps 4.5:1 (liquidTokens.test.ts). Weak enough that the wallpaper's colour comes through.
+ * light), with the glass itself assumed to add nothing (true of Clear, conservative for Regular), every Liquid ink used
+ * for text (ink, ink2, muted, faint, link, status inks) keeps the kit's 4.5:1 on chrome, on a selected row, and on every
+ * kit surface on the stage (liquidTokens.test.ts). The stage sits a little higher than chrome because its surfaces are
+ * light washes that lift what is behind the text. Below about .76 / .72 the muted and status inks would have to wash out
+ * to near white or black to keep 4.5:1; above it the wallpaper's colour stops coming through.
  */
-export const TINT_FLOOR = { chrome: { dark: 0.66, light: 0.62 }, content: { dark: 0.7, light: 0.66 } } as const;
+export const TINT_FLOOR = { chrome: { dark: 0.76, light: 0.72 }, content: { dark: 0.78, light: 0.74 } } as const;
 export const TINT_FLOOR_CONTRAST = { chrome: { dark: 0.82, light: 0.8 }, content: { dark: 0.82, light: 0.8 } } as const;
 
 /**

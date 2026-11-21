@@ -135,13 +135,13 @@ describe("tint, wallpaper and config", () => {
         expect(TINT_FLOOR_CONTRAST[kind][theme]).toBeLessThanOrEqual(0.85); // the wallpaper still shows
       }
       expect(TINT_FLOOR.content[theme]).toBeGreaterThanOrEqual(TINT_FLOOR.chrome[theme]);
-      expect(TINT_FLOOR.content[theme]).toBeLessThanOrEqual(0.72);
+      expect(TINT_FLOOR.content[theme]).toBeLessThanOrEqual(0.8); // the wallpaper still shows
     }
   });
   it("lays the floor over the person's tint: their colour shows, the panel never gets thinner, the floor always holds", () => {
     const o = { contrast: false, dark: true, accent: [0, 0.5, 1] as [number, number, number] };
-    // Black at .7 over accent at 40 % strength (alpha .2): alpha .7 + .2 × .3 = .76, colour (accent × .2 × .3) / .76.
-    expect(floorTint(tintRgba("accent", 40, o), "content", o)).toEqual([0, 0.039, 0.079, 0.76]);
+    // Black at .78 over accent at 40 % strength (alpha .2): alpha .78 + .2 × .22 = .824, colour (accent × .2 × .22) / .824.
+    expect(floorTint(tintRgba("accent", 40, o), "content", o)).toEqual([0, 0.027, 0.053, 0.824]);
     const lum = ([r, g, b]: readonly number[]) => 0.2126 * r! + 0.7152 * g! + 0.0722 * b!; // monotone enough to order greys
     const over = (t: readonly number[], w: readonly number[]) => w.map((c, i) => t[i]! * t[3]! + c * (1 - t[3]!));
     for (const tint of ["dark", "light", "accent"] as const) for (const contrast of [false, true]) for (const dark of [false, true]) {
