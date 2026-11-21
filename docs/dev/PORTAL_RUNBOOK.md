@@ -52,14 +52,81 @@ the operator's old token and members survive, data written after the backup is g
 
 Stop, back up (section 4), swap the `mini` binary, start with the same flags. Schema migrations run on start.
 
-**VERIFIED** by the same drill: a binary built from this worktree before the invite-replay change (same portal schema as fa4799f) was
-seeded, then the current binary started on the same data dir: no new setup code, tokens and members intact, the client reconnects,
-new writes work. Limits: the two binaries share a schema, so this does not exercise a real migration; downgrade (new data under the
-old binary) was **not run**. Rehearse on a copy of the backup before any release that changes the schema.
+**VERIFIED** by the same drill (24/24): a `mini` built from `main` (0.1.0) seeded the portal, and the client it hosts created a
+shared task and moved it to review. Then the current binary (0.1.1-beta.1) started on the same data dir. Results: no new setup code,
+tokens and members intact, and the client reconnects. The old client can still reopen the task (it appears once, in review) and
+patch it; the edit lands on the new portal and shows up exactly once in the audit log under the teammate. New writes work.
+Limits: `main` and this branch have the same 33 portal migrations, so the drill does not exercise a real migration. Downgrade (new
+data under the old binary) was **not run**. Before any release that changes the schema, rehearse on a copy of the backup.
 
-Run the drills: put the old and new binaries at `<scratch>/bin/mini-old` and `mini-new`, then
-`python3 -I tools/portal-drill/drill.py <scratch>` (ports 7434 portal / 7424 host; edit the constants to change) and
-`python3 -I tools/portal-drill/solo.py <scratch> <mini-binary>` (solo first launch on a blank profile).
+Run the drills against a scratch dir under a temp location (`S=$(mktemp -d)`). Put the old and new binaries at `$S/bin/mini-old`
+and `$S/bin/mini-new` (or pass `--old`/`--new`), then run `python3 -I tools/portal-drill/drill.py $S` (ports 7434 portal / 7424 host,
+or `--portal-port`/`--host-port`). For solo first launch on a blank profile, run `python3 -I tools/portal-drill/solo.py $S <mini-binary>`.
+The drills refuse a scratch dir outside the temp locations and only delete work dirs they created (marked `.mini-portal-drill`).
+`--self-test` exercises that guard. Exit status 0 means every check passed.
+
+## 5a. Rollout rehearsal (shared work across a restart and a restore)
+
+`node tools/e2e/collab.e2e.mjs --binary target/debug/mini --only rollout-rehearsal` (after `cargo build -p mini` and
+`pnpm build`; localhost only, no models). The setup is a disposable portal with two people on fresh profiles. Rita is a guest
+(an external teammate), invited to one workspace. Sam is a member who joins second. Olly is an org member outside the workspace.
+Rita creates one shared task and moves it to review. She also keeps one private item in her local kv. Each stage checks the
+same four things:
+
+| Check | Expected |
+|---|---|
+| Rita and Sam reopen the shared task | it appears once for each, same id, in review |
+| Audience | Olly gets 403/404 on the workspace board |
+| Audit history | exactly the original `task.create` + `task.move` rows, with nothing added by the restart |
+| Private local item | still in Rita's profile, and its marker appears nowhere in the portal data dir (SQLite, WAL, blobs) or in Sam's profile |
+
+Stages and **verified** results:
+
+1. **Joined.** All four checks pass.
+2. **Restart with queued work.** The portal is stopped. Sam writes to a shared room, and the write is queued (`pending`). A task
+   PATCH while the portal is down **fails** (502); it is not queued, and the person must redo it. After the portal starts again,
+   the queued write reaches the portal **exactly once** and all four checks still pass.
+3. **Cold restore.** A cold copy is taken, then Sam writes another room value. The portal is stopped and the data dir is
+   replaced with the copy. On start, the portal epoch changes and all four checks pass. The pre-backup queued write is present
+   once. The restore drops Sam's post-backup room write, but his host sees the epoch change and **re-sends it; it lands exactly
+   once**, and both Sam and A see it once. Writes the backup already held are not sent again. New writes after the restore work.
+   A guest's comment is refused (403), as documented.
+
+Before a restore, tell the team which work after the backup time must be redone, because the clients cannot replay it:
+task edits, comments, invites and other REST changes; room messages; and room writes made in a room that is not open on its
+host when that host next reaches the portal (an offline host catches up when it reconnects), or whose writes are older than 7 days or beyond its last 200 per room. Shared room
+writes (Notes, Canvas, Team Board rooms) come back on their own from the host that made them. If someone changed the same
+item in the meantime, the re-send shows that person a conflict to redo instead of overwriting the newer value. The details
+are in docs/PORTAL_API.md, "Restore and resend".
+
+## 5b. Rollout checklist (for a small team)
+
+**Preflight.** Note the running version (`mini --version`) and the new one. Read the release notes for schema changes. Check that the
+disk has room for a second copy of `<dir>`. Pick a quiet window, because members' clients go offline for the length of the
+restart.
+
+**Backup.** Stop the portal, copy `<dir>` to a dated location, and keep the old binary next to it.
+
+**Upgrade.** Swap the binary and start it with the same `--data`/`--public-url`. The console must **not** print a new setup code.
+
+**Verify (proceed criteria; all must hold within ~5 minutes of start):**
+- `GET /health` returns 200. The operator's existing token answers `GET /me` with 200.
+- `GET /orgs/{o}/members` matches the list taken before the upgrade.
+- A member's Mini shows the account online again without signing in.
+- One known shared task opens once, in the same column. Its `GET /orgs/{o}/audit` rows are unchanged, with no duplicates.
+- One test write (an invite, a task comment) succeeds, and a second member sees it.
+
+**Roll back** if any proceed check fails, if a new setup code is printed (the binary started on an empty or wrong dir), or if
+the portal exits on start (a migration error in the log). To roll back: stop, put the old binary back, replace `<dir>` with the
+backup, start, and run the same verify list. Writes made on the new version are lost, so tell the team.
+
+**Restore** (data loss or corruption) follows the same steps with the latest good backup. Expect the epoch to change. Clients
+resync on their own. Each host, once it reaches the portal with the room open, re-sends its own shared room writes the backup lost. Everything
+else saved after the backup must be redone (see the list in 5a).
+
+**Version skew.** Tested: a client from 0.1.0 against a portal from 0.1.1-beta.1 can reconnect, read, and patch a shared task,
+and its audit row is written (same schema). Untested: a newer client against an older portal, any release that adds a portal
+migration, downgrade on upgraded data, and a live `sqlite3 .backup` copy.
 
 ## 6. Federation
 

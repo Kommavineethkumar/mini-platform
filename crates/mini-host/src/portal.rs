@@ -499,7 +499,7 @@ pub enum Written {
 pub fn written(method: &str, path: &str) -> Option<Written> {
     let segs: Vec<&str> = path.split('?').next().unwrap_or_default().split('/').filter(|s| !s.is_empty() && *s != ".").collect();
     match (method.to_ascii_uppercase().as_str(), segs.as_slice()) {
-        ("POST", ["workspaces", _, "tasks"]) | ("POST", ["projects", _, "tasks"]) | ("PATCH", ["tasks", _]) | ("POST", ["tasks", _, "comments"]) => Some(Written::Task),
+        ("POST", ["workspaces", _, "tasks"]) | ("POST", ["projects", _, "tasks"]) | ("PATCH", ["tasks", _]) | ("POST", ["tasks", _, "comments" | "move" | "request-approval" | "approve" | "reject"]) => Some(Written::Task),
         ("POST", ["orgs", _, "conversations", _, "messages"]) => Some(Written::Message),
         _ => None,
     }
@@ -1233,24 +1233,39 @@ async fn open_event_stream(state: &S, acct: &AccountRow, org: &str, cursor: Opti
     Ok(is_sse.then_some(chunks_rx))
 }
 
+/// Whether the portal's event epoch differs from the one this host saved: the portal lost its feed, which after a cold
+/// restore means it may also lack writes it once acknowledged. Unknown on either side is not a change.
+fn epoch_changed(state: &S, account: &str, org: &str, epoch: Option<i64>) -> bool {
+    matches!((event_epoch(state, account, org), epoch), (Some(old), Some(new)) if old != new)
+}
+
+/// The `portal.resync` payload. `restored: true` tells the apps' room drivers to re-send their own acknowledged writes the
+/// portal no longer has (docs/PORTAL_API.md, "Restore and resend").
+fn resync_payload(account: &str, org: &str, seq: u64, restored: bool) -> Value {
+    json!({ "account": account, "orgId": org, "seq": seq, "restored": restored })
+}
+
 async fn resync_org(state: &S, live: &[String], account: &str, org: &str, cursor: u64, epoch: Option<i64>) -> MiniResult<()> {
     refresh_me(state, account).await?;
+    let restored = epoch_changed(state, account, org, epoch);
     if let Some(epoch) = epoch { set_event_epoch(state, account, org, epoch, cursor); } else { set_event_cursor(state, account, org, cursor); }
-    emit_resync(state, json!({ "account": account, "orgId": org, "seq": cursor }));
+    emit_resync(state, resync_payload(account, org, cursor, restored));
     emit_invalidate(state, live, account, org, &Effects::all(), cursor);
     crate::botwork::on_resync(state, account, org);
     Ok(())
 }
 
-async fn handle_sse_frame(state: &S, acct: &AccountRow, org: &str, frame: SseFrame) -> MiniResult<()> {
+/// `ready_epoch` carries a `ready` frame's epoch over to the `resync` frame it announced, which older portals send
+/// without one: otherwise a restore that also lost the cursor would look like the same epoch.
+async fn handle_sse_frame(state: &S, acct: &AccountRow, org: &str, frame: SseFrame, ready_epoch: &mut Option<i64>) -> MiniResult<()> {
     let live = live_apps(state);
     let cursor = event_cursor(state, &acct.id, org).unwrap_or(0);
     let me_id = acct.user["id"].as_str();
     match frame.event.as_str() {
         "ready" => {
             let ready: Value = serde_json::from_str(&frame.data).unwrap_or(Value::Null);
-            if ready["resync"].as_bool() == Some(true) { return Ok(()) }
             let epoch = ready["epoch"].as_i64();
+            if ready["resync"].as_bool() == Some(true) { *ready_epoch = epoch; return Ok(()) }
             let head = ready["head"].as_u64().unwrap_or(cursor);
             if let (Some(old), Some(current)) = (event_epoch(state, &acct.id, org), epoch) {
                 if old != current { resync_org(state, &live, &acct.id, org, head, Some(current)).await?; return Ok(()); }
@@ -1260,7 +1275,7 @@ async fn handle_sse_frame(state: &S, acct: &AccountRow, org: &str, frame: SseFra
         "resync" => {
             let v: Value = serde_json::from_str(&frame.data).unwrap_or(Value::Null);
             let head = frame.id.as_deref().and_then(|s| s.parse::<u64>().ok()).or_else(|| v["head"].as_u64()).or_else(|| v["nextSeq"].as_u64()).unwrap_or(cursor);
-            let epoch = v["epoch"].as_i64().or_else(|| event_epoch(state, &acct.id, org));
+            let epoch = v["epoch"].as_i64().or(ready_epoch.take()).or_else(|| event_epoch(state, &acct.id, org));
             resync_org(state, &live, &acct.id, org, head, epoch).await?;
         }
         event_type => {
@@ -1327,6 +1342,7 @@ async fn watch_org(weak: std::sync::Weak<crate::state::HostState>, key: Key) {
             Ok(Some(mut chunks)) => {
                 failures = 0;
                 let mut buffer = Vec::new();
+                let mut ready_epoch = None;
                 'stream: loop {
                     tokio::select! {
                         chunk = chunks.recv() => match chunk {
@@ -1335,7 +1351,7 @@ async fn watch_org(weak: std::sync::Weak<crate::state::HostState>, key: Key) {
                                 if buffer.len() > 128 * 1024 { buffer.clear(); break 'stream; }
                                 for frame in take_sse_frames(&mut buffer) {
                                     let Some(state) = weak.upgrade() else { return };
-                                    if let Err(e) = handle_sse_frame(&state, &acct, &key.1, frame).await {
+                                    if let Err(e) = handle_sse_frame(&state, &acct, &key.1, frame, &mut ready_epoch).await {
                                         tracing::info!(account=%key.0, org=%key.1, error=%e.message, "portal SSE frame could not be applied");
                                         drop(state);
                                         break 'stream;
@@ -1478,18 +1494,21 @@ pub async fn poll_org_events(state: &S, acct: &AccountRow, org_id: &str) -> Mini
         };
         let page = parse_page(&body, out.cursor);
         let epoch = body["epoch"].as_i64();
+        // A new epoch means our cursor counts a feed this portal no longer has. A restored portal that has since
+        // written past that cursor answers an ordinary page, so the epoch, not `resync`, is what tells us.
+        let restored = epoch_changed(state, &acct.id, org_id, epoch);
 
-        if page.resync {
+        if page.resync || restored {
             // The portal cannot give the events between our cursor and its head: re-read everything, then jump to its head.
             if let Err(e) = refresh_me(state, &acct.id).await {
                 note_failure(&key);
                 return Err(e);
             }
-            out.cursor = page.next_seq;
+            out.cursor = if page.resync { page.next_seq } else { body["head"].as_u64().unwrap_or(page.next_seq) };
             out.since = Some(out.cursor);
             out.resynced = true;
             if let Some(epoch) = epoch { set_event_epoch(state, &acct.id, org_id, epoch, out.cursor); } else { set_event_cursor(state, &acct.id, org_id, out.cursor); }
-            emit_resync(state, json!({ "account": acct.id, "orgId": org_id, "seq": out.cursor }));
+            emit_resync(state, resync_payload(&acct.id, org_id, out.cursor, restored));
             emit_invalidate(state, &live, &acct.id, org_id, &Effects::all(), out.cursor);
             crate::botwork::on_resync(state, &acct.id, org_id);
             break;

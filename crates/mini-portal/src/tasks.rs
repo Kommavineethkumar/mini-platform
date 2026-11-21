@@ -296,6 +296,9 @@ impl TaskPatch {
 pub struct ApprovalIn {
     pub note: Option<String>,
     pub decision: Option<String>,
+    /// An agent or app asking for the caller (the caller's host stamps it). It may ask for approval, never decide one.
+    #[serde(default)]
+    pub via: Option<String>,
     /// The `updatedAt` the reviewer was looking at; when the task has changed since, the decision is refused (409) so a
     /// phone that was offline never decides on a request it has not seen.
     #[serde(default)]
@@ -361,6 +364,9 @@ pub(crate) fn can_decide(tx: &mut dyn Tx, user: &User, t: &TaskRow) -> MiniResul
 
 pub fn decide_approval(tx: &mut dyn Tx, user: &User, id: &str, input: ApprovalIn) -> MiniResult<Value> {
     let mut t = find_task(tx, id)?;
+    if clean_via(input.via.as_deref())?.is_some() {
+        return Err(MiniError::forbidden("A person decides an approval; an agent or app writing for them cannot."));
+    }
     if !can_decide(tx, user, &t)? {
         return Err(MiniError::forbidden("Only an organization owner, admin or approver, workspace admin, or project manager can decide task approval."));
     }
@@ -396,12 +402,18 @@ pub fn reject_approval(tx: &mut dyn Tx, user: &User, id: &str, mut input: Approv
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct MoveIn {
     pub column: String,
     #[serde(default)]
     pub index: Option<usize>,
     #[serde(default)]
     pub force: bool,
+    /// An agent or app moving the card for the caller, as on a patch (the caller's host stamps it).
+    #[serde(default)]
+    pub via: Option<String>,
+    #[serde(default)]
+    pub via_app: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1245,6 +1257,17 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, mut p: TaskPatch) -> 
         None => t.column_id.clone(),
     };
     let moved = target_column != t.column_id || p.index.is_some();
+    // Finishing past review is a person's call: an agent or app writing for the caller can bring work to Review, never
+    // close it out (an agent must not approve its own work).
+    if via.is_some()
+        && target_column != t.column_id
+        && cfg.columns.last().is_some_and(|last| last.id == target_column)
+    {
+        return Err(MiniError::forbidden(
+            "Only a person can move a task to the last column; an agent or app writing for them cannot.",
+        )
+        .with_detail(json!({"reason": "via_cannot_finish"})));
+    }
     if approval_relevant_change && (was_high_risk || t.risk == Risk::High) {
         if t.approval_status == "approved" {
             t.approval_status = if t.risk == Risk::High { "pending" } else { "none" }.into();
@@ -1261,7 +1284,8 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, mut p: TaskPatch) -> 
             .columns
             .first()
             .is_some_and(|first| first.id != target_column)
-        && !p.force
+        // `force` is a person's override: an agent or app writing for them cannot start blocked work
+        && !(p.force && via.is_none())
     {
         let (_, blocked, blockers) = dependency_details(tx, user, &t)?;
         if blocked {
@@ -1308,7 +1332,8 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, mut p: TaskPatch) -> 
                 json!({"title": t.title, "fields": fields, "from": column_name(&board, &from_column), "to": column_name(&board, &t.column_id), "workspaceId": t.workspace_id, "projectId": t.project_id}),
             )
         };
-        audit(tx, &t.org_id, user, None, action, "task", &t.id, detail)?;
+        // an agent's move is recorded as the caller's, naming the agent that made it
+        audit(tx, &t.org_id, user, via.as_deref(), action, "task", &t.id, detail)?;
     }
     if let Some(a) = t.assignee.as_ref().filter(|a| before.as_ref() != Some(*a)) {
         assigned(tx, user, None, &t, a)?;
@@ -1390,6 +1415,11 @@ pub fn add_dependency(
         return Err(MiniError::invalid(
             "Both tasks must belong to the same organization.",
         ));
+    }
+    // First slice: a dependency stays on one board (one project, or one workspace's own tasks); no cross-project graph.
+    if blocker.board_id != task.board_id {
+        return Err(MiniError::invalid("Both tasks must be on the same board.")
+            .with_detail(json!({"reason": "dependency_cross_board"})));
     }
     if tx
         .task_dependencies(&task.id)?
@@ -1500,6 +1530,8 @@ pub fn move_task(tx: &mut dyn Tx, user: &User, id: &str, m: MoveIn) -> MiniResul
             column: Some(m.column),
             index: m.index,
             force: m.force,
+            via: m.via,
+            via_app: m.via_app,
             ..Default::default()
         },
     )
