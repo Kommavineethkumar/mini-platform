@@ -85,6 +85,75 @@ fn scope_visible(tx: &mut dyn Tx, user: &User, s: &SnapshotRow) -> bool {
     true
 }
 
+/// How long an org keeps snapshots: its published data policy's default and ceiling, where it sets them.
+struct Retention {
+    default_days: Option<i64>,
+    max_expiry: Option<i64>,
+}
+
+impl Retention {
+    fn of(tx: &mut dyn Tx, org_id: &str, now: i64) -> MiniResult<Self> {
+        let data_policy = tx.policy_published(org_id, PolicyArea::Data)?.map(|p| p.json).unwrap_or(Value::Null);
+        let days = |key: &str| data_policy.get(key).and_then(Value::as_i64).filter(|d| *d > 0);
+        Ok(Self {
+            default_days: days("defaultSnapshotRetentionDays"),
+            max_expiry: days("maxSnapshotRetentionDays").map(|d| now.saturating_add(d.saturating_mul(86_400_000))),
+        })
+    }
+
+    /// The expiry of a snapshot whose creator named none.
+    fn default_expiry(&self, now: i64) -> i64 {
+        let ttl = self.default_days.map(|d| d.saturating_mul(86_400)).unwrap_or(DEFAULT_TTL_SEC);
+        let requested = now.saturating_add(ttl.saturating_mul(1000));
+        self.max_expiry.map(|max| requested.min(max)).unwrap_or(requested)
+    }
+}
+
+/// A report published into another team's project at a team boundary (Prompt 52). The two teams' approvals of
+/// exactly this text for exactly this project are the authority, so the publisher's own reach into the project is
+/// not asked for. The text must already be clean: what lands has to be what was approved, so nothing is rewritten.
+pub(super) fn publish_report(tx: &mut dyn Tx, publisher: &User, project: &Project, title: &str, content: &str, now: i64) -> MiniResult<SnapshotRow> {
+    let title = clean_title(title)?;
+    let found: Vec<(&str, redact::Finding)> =
+        redact::scan(&title).into_iter().map(|f| ("title", f)).chain(redact::scan(content).into_iter().map(|f| ("content", f))).collect();
+    if !found.is_empty() {
+        return Err(secrets_error(&found));
+    }
+    let row = SnapshotRow {
+        id: new_id("snap"),
+        org_id: project.org_id.clone(),
+        // An org-visible snapshot is opened by id; no link is ever handed out for this one.
+        token_hash: super::hash_token(&random_token()),
+        title,
+        kind: "report".into(),
+        content: content.to_string(),
+        visibility: "org".into(),
+        workspace_id: Some(project.workspace_id.clone()),
+        project_id: Some(project.id.clone()),
+        created_by: publisher.id.clone(),
+        created_at: now,
+        expires_at: Retention::of(tx, &project.org_id, now)?.default_expiry(now),
+        revoked_at: None,
+        revoked_by: None,
+        pinned_at: None,
+        pinned_by: None,
+    };
+    tx.insert_snapshot(&row)?;
+    audit(
+        tx,
+        Some(&row.org_id),
+        Some(publisher),
+        "snapshot.create",
+        "snapshot",
+        &row.id,
+        json!({
+            "title": row.title, "kind": row.kind, "visibility": row.visibility, "bytes": row.content.len(),
+            "workspaceId": row.workspace_id, "projectId": row.project_id, "expiresAt": row.expires_at, "redactions": 0,
+        }),
+    )?;
+    Ok(row)
+}
+
 pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: SnapshotIn, public_url: Option<&str>) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::CreateSnapshot, &Target::Org(org.id.clone()))?;
@@ -103,10 +172,8 @@ pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: SnapshotIn, pu
         return Err(MiniError::invalid(format!("A snapshot is limited to {} KB of content.", MAX_CONTENT_BYTES / 1024)));
     }
     let now = now_ms();
-    let data_policy = tx.policy_published(&org.id, PolicyArea::Data)?.map(|p| p.json).unwrap_or(Value::Null);
-    let default_days = data_policy.get("defaultSnapshotRetentionDays").and_then(Value::as_i64).filter(|d| *d > 0);
-    let max_days = data_policy.get("maxSnapshotRetentionDays").and_then(Value::as_i64).filter(|d| *d > 0);
-    let max_expiry = max_days.map(|d| now.saturating_add(d.saturating_mul(86_400_000)));
+    let retention = Retention::of(tx, &org.id, now)?;
+    let max_expiry = retention.max_expiry;
     let expires_at = if let Some(expiry) = input.expires_at {
         if expiry <= now { return Err(MiniError::invalid("expiresAt must be in the future.")); }
         if max_expiry.is_some_and(|max| expiry > max) {
@@ -123,9 +190,7 @@ pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: SnapshotIn, pu
         }
         expiry
     } else {
-        let ttl = default_days.map(|d| d.saturating_mul(86_400)).unwrap_or(DEFAULT_TTL_SEC);
-        let requested = now.saturating_add(ttl.saturating_mul(1000));
-        max_expiry.map(|max| requested.min(max)).unwrap_or(requested)
+        retention.default_expiry(now)
     };
 
     // scope: a project implies its workspace; both must belong to this org and be visible to the creator

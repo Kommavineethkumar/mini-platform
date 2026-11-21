@@ -87,6 +87,7 @@ Single objects are wrapped under their name and lists under the plural name; the
 | `GET /orgs/{o}/events?since=&limit=` | `{events:[{seq, ts, action, actorId, workspaceId?, projectId?, targetType?, targetId?, detail}], nextSeq, resync}` or a `text/event-stream` (§ Org events) |
 | `GET/POST /orgs/{o}/snapshots` · `GET /snapshots/{id}` · `DELETE /snapshots/{id}` | `{snapshots}` · `{snapshot}` · `{snapshot}` · `{ok: true}` (§ Shared snapshots) |
 | `GET/POST /workspaces/{ws}/work-orders` · `GET /work-orders/{id}` · `POST /work-orders/{id}/{step}` | `{sent, received, teams}` · `{order, duplicate}` · `{order}` · `{order, repeated}` (§ Cross-team work orders) |
+| `GET/POST /work-orders/{id}/releases` · `GET /boundary-releases/{id}` · `POST /boundary-releases/{id}/{step}` | `{releases}` · `{release}` · `{release}` · `{release, repeated}` (§ Boundary releases) |
 | `GET/POST /orgs/{o}/release-records` · `GET /orgs/{o}/release-records/{id}[?version=]` · `POST …/{id}/items` · `…/sync` · `…/signoff` · `…/decision` | `{records}` · record view · new version · new version · sign-off · decision (§ Release decision records) |
 | `GET /admin/orgs` · `GET /admin/stats` | `{orgs}` · counts object |
 
@@ -469,6 +470,30 @@ A **lead** of a team is a workspace admin, or the workspace's named lead (`leadU
 Two leads deciding at once leave one decision: the first wins and the other gets `409`. Once accepted, the work is in the receiving team's hands and can no longer be withdrawn.
 
 Audit: `work_order.submit|clarify|answer|accept|decline|withdraw|deliver` (target kind `work_order`; `detail`: `{from, to, status}`, never the text). These are not on the live event feed yet, so a client refreshes the list to see a change made by the other team.
+
+### Boundary releases
+
+One action that crosses from one team to the other on a work order, parked until **each team has approved its own half**. The action today is `publish_report`: the team that took the order (the *producing* team) wrote a report, and it lands as a read-only `report` snapshot in a project of the team that asked (the *consuming* team). A lead of the producing team approves what leaves; a lead of the consuming team approves what enters. Neither approval stands in for the other.
+
+Both approvals are given against one `binding`: a digest of the action, the release's id, the report's title and text, the destination project and the expiry. Change any of them and the binding changes, so earlier approvals stay on record as `stale` and no longer count. `approve` and `publish` must send the `binding` the caller was looking at; a missing one is `400`, an out-of-date one is `409` with the current one in `detail.binding`.
+
+* `GET /work-orders/{id}/releases` → `{releases}`, newest first. `404` for anyone on neither team.
+* `POST /work-orders/{id}/releases {title, content, destination?, expiresAt?, separation?}` → `{release}`. Anyone who can work on the producing team's tasks, on an `accepted` or `delivered` order (`409` otherwise, and `409` while another release on the order is still waiting). `destination` is an open project of the consuming team and may be named later. `expiresAt` is epoch ms, between one minute and 30 days ahead (a day when left out). A title or text that looks like it holds a credential is refused with `400`, never rewritten: what the teams approve is exactly what lands. `separation: false` lets one person approve for both teams and is accepted only from an org admin.
+* `GET /boundary-releases/{id}` → `{release}`.
+* `POST /boundary-releases/{id}/{step}` → `{release, repeated}`. Repeating a step that already took effect returns the release with `repeated: true` and records nothing.
+
+| Step | Who | Body | Effect |
+|---|---|---|---|
+| `revise` | the report: someone on the producing team · destination and expiry: someone on either team | `{title?, content?, destination?, expiresAt?}` | new terms, new `binding`; both approvals become `stale` |
+| `approve` | a lead of the team named by `side` (`side` may be left out by someone who leads only one) | `{binding, side?}` | records that team's approval of these terms. The consuming lead must be able to open the destination project |
+| `veto` | a lead of either team | `{reason, side?}` | `stopped`, for good, whatever the other team decided |
+| `publish` | a lead of either team, or the proposer | `{binding}` | publishes once, if everything below holds |
+
+`publish` checks again, in the same write: both approvals quote the current binding; each approver **still leads** their team (otherwise that approval is `lapsed`); the two approvals come from different people unless separation was waived; the order is still accepted or delivered; the destination is still an open project of the consuming team; the expiry has not passed. Anything else is `409` and nothing is published. Someone who leads both teams gets `400` until they say which `side` they act for, and `403` when they try to hold both approvals.
+
+`release`: `id, workOrderId, action, status, side, producing, consuming, report: {title, content, revision, hash, bytes}, destination, expiresAt, binding, separation, approvals: {producing, consuming}` (each `null` or `{by, at, standing: current|stale|lapsed}`), `stopped: {side, by, at, reason}?`, `published: {snapshotId, by, at}?`, `proposedBy`, `history: [{at, by, action, note}]`, `can: {approve: [side…], veto, revise, publish}`, `createdAt`, `updatedAt`. `status` is `parked`, `ready` (both approvals current and the order live), `published`, `stopped` or `expired`. An expired release can be restarted only by a `revise` that sets a new `expiresAt`, which needs fresh approvals from both teams.
+
+Audit: `boundary_release.propose|revise|approve|veto|publish` (target kind `boundary_release`; `detail`: `{workOrderId, action, binding, revision, destination, status, snapshotId}`, never the report's text), plus the usual `snapshot.create` for what landed. Not on the live event feed yet.
 
 ## Enterprise governance (Wave 10)
 

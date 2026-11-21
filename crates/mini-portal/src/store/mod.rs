@@ -321,6 +321,11 @@ pub trait Tx: escalation::EscalationTx {
     fn joint_run(&mut self, org_id: &str, id: &str) -> MiniResult<Option<JointRunRow>>;
     fn joint_runs_for_org(&mut self, org_id: &str) -> MiniResult<Vec<JointRunRow>>;
     fn put_joint_run(&mut self, r: &JointRunRow) -> MiniResult<()>;
+    // boundary releases (Prompt 52): one action that two teams must each authorise
+    fn boundary_release(&mut self, id: &str) -> MiniResult<Option<BoundaryReleaseRow>>;
+    /// Every release proposed on a work order, newest first.
+    fn boundary_releases_for_work_order(&mut self, work_order_id: &str) -> MiniResult<Vec<BoundaryReleaseRow>>;
+    fn put_boundary_release(&mut self, r: &BoundaryReleaseRow) -> MiniResult<()>;
     fn scoped_skills_latest(&mut self, org_id: &str, scope_kind: &str, scope_id: &str) -> MiniResult<Vec<ScopedSkillRow>>;
     fn scoped_skill_versions(&mut self, org_id: &str, scope_kind: &str, scope_id: &str, name: &str) -> MiniResult<Vec<ScopedSkillRow>>;
     fn scoped_skill_max_version(&mut self, org_id: &str, scope_kind: &str, scope_id: &str, name: &str) -> MiniResult<i64>;

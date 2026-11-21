@@ -66,11 +66,11 @@ struct Sides {
     receiving: bool,
 }
 
-fn workspace(tx: &mut dyn Tx, id: &str) -> MiniResult<Workspace> {
+pub(super) fn workspace(tx: &mut dyn Tx, id: &str) -> MiniResult<Workspace> {
     tx.workspace_by_id(id)?.ok_or_else(|| MiniError::not_found("Workspace not found."))
 }
 
-fn in_ws(tx: &mut dyn Tx, user: &User, perm: Perm, ws_id: &str) -> MiniResult<bool> {
+pub(super) fn in_ws(tx: &mut dyn Tx, user: &User, perm: Perm, ws_id: &str) -> MiniResult<bool> {
     perm::can(tx, user, perm, &Target::Workspace(ws_id.to_string()))
 }
 
@@ -82,7 +82,7 @@ fn sides(tx: &mut dyn Tx, user: &User, w: &WorkOrderRow) -> MiniResult<Sides> {
 }
 
 /// A team's lead: whoever manages the workspace, or its named lead while they can still work in it.
-fn leads(tx: &mut dyn Tx, user: &User, ws: &Workspace) -> MiniResult<bool> {
+pub(super) fn leads(tx: &mut dyn Tx, user: &User, ws: &Workspace) -> MiniResult<bool> {
     if in_ws(tx, user, Perm::ManageWorkspace, &ws.id)? {
         return Ok(true);
     }
@@ -152,14 +152,14 @@ fn clean_links(links: Vec<WorkOrderLink>) -> MiniResult<Vec<WorkOrderLink>> {
         .collect()
 }
 
-fn person(tx: &mut dyn Tx, id: &str) -> MiniResult<Value> {
+pub(super) fn person(tx: &mut dyn Tx, id: &str) -> MiniResult<Value> {
     Ok(match tx.user_by_id(id)? {
         Some(u) => json!({"id": u.id, "name": u.name}),
         None => json!({"id": id, "name": "Unknown"}),
     })
 }
 
-fn team(tx: &mut dyn Tx, id: &str) -> MiniResult<Value> {
+pub(super) fn team(tx: &mut dyn Tx, id: &str) -> MiniResult<Value> {
     Ok(match tx.workspace_by_id(id)? {
         Some(w) => json!({"id": w.id, "name": w.name}),
         None => json!({"id": id, "name": "Unknown"}),

@@ -559,6 +559,15 @@ CREATE INDEX IF NOT EXISTS rollouts_org ON rollouts(org_id, created_at);
     Migration { name: "rollouts_subject", hooks: &[], sql: "CREATE INDEX IF NOT EXISTS rollouts_subject ON rollouts(subject_id, created_at);" },
     // A request for a high-risk task's approval reaches the people who can decide it, once per task (notifications_shape).
     Migration { name: "review_request_notifications", hooks: &[notifications_shape], sql: "SELECT 1;" },
+    // Prompt 52: an action parked at a team boundary until both teams have authorised the same terms. The terms and
+    // both decisions live in `body`; `state` only ever moves away from 'parked' once.
+    Migration { name: "boundary_releases", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS boundary_releases(
+  id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  work_order_id TEXT NOT NULL REFERENCES work_orders(id) ON DELETE CASCADE,
+  state TEXT NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS boundary_releases_work_order ON boundary_releases(work_order_id, created_at);
+"# },
 ];
 
 /// One step of the schema, known by a name that never changes. A database records the names it applied
@@ -1504,6 +1513,10 @@ fn access_review_item_row(r: &Row) -> rusqlite::Result<AccessReviewItemRow> {
     Ok(AccessReviewItemRow{review_id:r.get(0)?,user_id:r.get(1)?,role_snapshot:r.get(2)?,decision:r.get(3)?,reviewer_id:r.get(4)?,note:r.get(5)?,decided_at:r.get(6)?})
 }
 
+const BOUNDARY_RELEASE_COLS: &str = "org_id, id, work_order_id, state, body, created_at, updated_at";
+fn boundary_release_row(r: &Row) -> rusqlite::Result<BoundaryReleaseRow> {
+    Ok(BoundaryReleaseRow { org_id: r.get(0)?, id: r.get(1)?, work_order_id: r.get(2)?, state: r.get(3)?, body: r.get(4)?, created_at: r.get(5)?, updated_at: r.get(6)? })
+}
 const JOINT_RUN_COLS: &str = "org_id, id, work_order_id, state, body, created_at, updated_at";
 fn joint_run_row(r: &Row) -> rusqlite::Result<JointRunRow> {
     Ok(JointRunRow { org_id: r.get(0)?, id: r.get(1)?, work_order_id: r.get(2)?, state: r.get(3)?, body: r.get(4)?, created_at: r.get(5)?, updated_at: r.get(6)? })
@@ -3363,6 +3376,24 @@ impl Tx for SqliteTx<'_> {
         self.exec(
             "INSERT INTO joint_runs(org_id, id, work_order_id, state, body, created_at, updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7) \
              ON CONFLICT(org_id, id) DO UPDATE SET state = excluded.state, body = excluded.body, updated_at = excluded.updated_at",
+            params![r.org_id, r.id, r.work_order_id, r.state, r.body, r.created_at, r.updated_at],
+        )?;
+        Ok(())
+    }
+    fn boundary_release(&mut self, id: &str) -> MiniResult<Option<BoundaryReleaseRow>> {
+        Ok(self.many(&format!("SELECT {BOUNDARY_RELEASE_COLS} FROM boundary_releases WHERE id = ?1"), [id], boundary_release_row)?.into_iter().next())
+    }
+    fn boundary_releases_for_work_order(&mut self, work_order_id: &str) -> MiniResult<Vec<BoundaryReleaseRow>> {
+        self.many(
+            &format!("SELECT {BOUNDARY_RELEASE_COLS} FROM boundary_releases WHERE work_order_id = ?1 ORDER BY created_at DESC, id"),
+            [work_order_id],
+            boundary_release_row,
+        )
+    }
+    fn put_boundary_release(&mut self, r: &BoundaryReleaseRow) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO boundary_releases(org_id, id, work_order_id, state, body, created_at, updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7) \
+             ON CONFLICT(id) DO UPDATE SET state = excluded.state, body = excluded.body, updated_at = excluded.updated_at",
             params![r.org_id, r.id, r.work_order_id, r.state, r.body, r.created_at, r.updated_at],
         )?;
         Ok(())

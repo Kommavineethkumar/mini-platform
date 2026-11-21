@@ -542,6 +542,9 @@ pub fn router(state: PortalState) -> Router {
         .route("/workspaces/{ws}/work-orders", get(list_work_orders).post(create_work_order))
         .route("/work-orders/{id}", get(get_work_order))
         .route("/work-orders/{id}/{step}", post(step_work_order))
+        .route("/work-orders/{id}/releases", get(list_boundary_releases).post(propose_boundary_release))
+        .route("/boundary-releases/{id}", get(get_boundary_release))
+        .route("/boundary-releases/{id}/{step}", post(step_boundary_release))
         .route("/workspaces/{ws}/board", get(ws_board).put(put_ws_board))
         .route("/workspaces/{ws}/tasks", post(create_ws_task))
         .route(
@@ -2892,6 +2895,42 @@ async fn step_work_order(
     JsonIn(b): JsonIn<service::work_orders::StepIn>,
 ) -> ApiResult {
     write!(s, c, |tx, u| service::work_orders::step(tx, u, &id, &step, b))
+}
+
+// ---------------------------------------------------------------- boundary releases (two-team approval)
+
+async fn list_boundary_releases(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::boundary_release::list(tx, u, &id))
+}
+
+async fn propose_boundary_release(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+    JsonIn(b): JsonIn<service::boundary_release::ProposeIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::boundary_release::propose(tx, u, &id, b))
+}
+
+async fn get_boundary_release(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::boundary_release::get(tx, u, &id))
+}
+
+async fn step_boundary_release(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((id, step)): Path<(String, String)>,
+    JsonIn(b): JsonIn<service::boundary_release::StepIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::boundary_release::step(tx, u, &id, &step, b))
 }
 
 mod p59_blocked_escalation;
