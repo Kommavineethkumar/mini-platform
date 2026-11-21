@@ -128,6 +128,28 @@ Colours come from white at varying alpha only, so reflections stay wallpaper-neu
 Wire format: an additive `reflection` object on the `glass config` message. Built as phase 1b, after
 phase 1 lands, so the running phase is not disturbed.
 
+### 7. Whole of Mini: sidebar, top bar and every app (scope widened 2026-11-21 by Vinny)
+
+Liquid Glass is one setting for the whole window, not an Agent-only theme. The non-goal "moving other
+apps to glass" above is withdrawn. All 24 apps with a UI paint `var(--ground)` from `@mini/kit`
+(`ui/kit/src/tokens.css`), which gives one switch for all of them. Two tiers:
+
+- Tier 1, every app, no per-app code: under `[data-material="liquid"]` the kit makes `--ground`
+  transparent, and the shell registers each visible app pane as one glass panel (the shell already
+  knows each pane's rect, so no in-app tracking is needed). The sidebar (`Sidebar.tsx`) and the top
+  bar (`TopBand.tsx`) are shell-owned glass panels of their own. Kit surfaces (`--raised`, cards,
+  fields, popovers, toasts) get liquid values in the kit so they read as layers on the pane.
+- Tier 2, per app, opt-in: an app marks inner elements `data-glass` through the SDK tracker to get
+  separate floating panels (cards, composer, pills). The Agent is first, matching the references.
+
+Reading surfaces stay legible: long text and code (Editor, Terminal, Reader, Notes, the Browser's page
+area, Canvas) sit on the pane's `regular` glass with a stronger tint by default, set per app through a
+kit token (`--lg-content-tint`), so glass never costs readability. Web pages in the Browser are opaque
+by nature and stay so; only its chrome is glass.
+
+Each app needs an audit pass for colours that bypass the kit tokens (hard-coded backgrounds, opaque
+sticky headers). That is per-app CSS work, done in parallel batches.
+
 ### Fallback
 
 macOS < 26, Windows, Linux, or "Reduce transparency": the setting is shown as unavailable and the app
@@ -138,8 +160,9 @@ keeps the current theme. No imitation.
 1. Native glass layer + IPC (`glass.rs`, `macos.rs`/`native.rs` hook, `ipc.rs`, `Cargo.toml`, tests).
 1b. Native reflection overlays (rim, sheen, angle, bloom, follow) on the `glass config` message.
 2. Shell bridge + settings state + Appearance UI (including the reflection sliders and presets).
-3. SDK tracker + Agent liquid theme.
-4. Sidebar.
+3. Kit liquid tokens + shell panels for sidebar, top bar and app panes (tier 1: every app on glass).
+4. SDK tracker + Agent liquid theme (tier 2, matching the references).
+5. Per-app audit of colours that bypass the kit, in parallel batches of 5–8 apps per subagent.
 
 ## Open risks
 
