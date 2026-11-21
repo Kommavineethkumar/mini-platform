@@ -537,6 +537,7 @@ pub fn router(state: PortalState) -> Router {
             "/orgs/{org}/snapshots/{id}",
             axum::routing::delete(revoke_snapshot),
         )
+        .route("/orgs/{org}/snapshots/{id}/pin", post(pin_snapshot))
         .route("/snapshots/{token}", get(open_snapshot))
         .route("/workspaces/{ws}/board", get(ws_board).put(put_ws_board))
         .route("/workspaces/{ws}/tasks", post(create_ws_task))
@@ -2831,6 +2832,15 @@ async fn revoke_snapshot(
     Path((org, id)): Path<(String, String)>,
 ) -> ApiResult {
     write!(s, c, |tx, u| service::snapshots::revoke(tx, u, &org, &id))
+}
+
+async fn pin_snapshot(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, id)): Path<(String, String)>,
+    JsonIn(b): JsonIn<service::snapshots::PinIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::snapshots::pin(tx, u, &org, &id, b))
 }
 
 async fn open_snapshot(
