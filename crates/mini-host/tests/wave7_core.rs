@@ -303,6 +303,8 @@ async fn allow_task_site_covers_that_host_for_that_task_only() {
 struct PortalState {
     policy: Mutex<Value>,
     skills: Mutex<Value>,
+    /// Skills published to a workspace or project, by `workspace:<id>` / `project:<id>`; a missing key is a 403.
+    scoped: Mutex<Value>,
     role: Mutex<String>,
 }
 
@@ -311,9 +313,13 @@ async fn fake_portal(state: Arc<PortalState>) -> (String, tokio::sync::oneshot::
     let role = if role.is_empty() { "member".to_string() } else { role };
     let me = json!({
         "user": {"id": "u1", "email": "ada@acme.test", "name": "Ada"},
-        "orgs": [{"id": "org_1", "name": "Acme", "role": role, "workspaces": [{"id": "ws_e", "name": "Engineering", "role": "member", "projects": []}]}]
+        "orgs": [{"id": "org_1", "name": "Acme", "role": role, "workspaces": [{"id": "ws_e", "name": "Engineering", "role": "member", "projects": [{"id": "p_a", "slug": "a", "name": "A", "role": "member"}, {"id": "p_b", "slug": "b", "name": "B", "role": "member"}]}]}]
     });
-    let (s1, s2) = (state.clone(), state.clone());
+    let (s1, s2, s3, s4) = (state.clone(), state.clone(), state.clone(), state.clone());
+    let scoped = |s: Arc<PortalState>, key: String| match s.scoped.lock().unwrap().get(&key) {
+        Some(list) => Json(json!({"skills": list})).into_response(),
+        None => StatusCode::FORBIDDEN.into_response(),
+    };
     let app = Router::new()
         .route("/portal/v1/auth/login", post(|Json(b): Json<Value>| async move { Json(json!({"token": "ptok", "user": {"id": "u1", "email": b["email"], "name": "Ada"}, "device": {"id": "dev_1"}})) }))
         .route("/portal/v1/me", get(move || { let me = me.clone(); async move { Json(me) } }))
@@ -322,6 +328,8 @@ async fn fake_portal(state: Arc<PortalState>) -> (String, tokio::sync::oneshot::
             Json(json!({"orgId": "org_1", "policies": s.policy.lock().unwrap().clone()})).into_response()
         }}))
         .route("/portal/v1/orgs/{org}/skills", get(move |AxPath(_org): AxPath<String>| { let s = s2.clone(); async move { Json(json!({"skills": s.skills.lock().unwrap().clone()})) } }))
+        .route("/portal/v1/workspaces/{w}/skills", get(move |AxPath(w): AxPath<String>| { let s = s3.clone(); async move { scoped(s, format!("workspace:{w}")) } }))
+        .route("/portal/v1/projects/{p}/skills", get(move |AxPath(p): AxPath<String>| { let s = s4.clone(); async move { scoped(s, format!("project:{p}")) } }))
         .route("/portal/v1/orgs/{org}/templates/effective", get(|| async { Json(json!({"items": []})) }))
         .route("/portal/v1/catalog", get(|| async { Json(json!([])) }));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -385,6 +393,8 @@ async fn org_policy_is_cached_enforced_in_the_org_and_team_skills_are_listed() {
     let s = team.iter().find(|s| s["id"] == "team:org_1:release-notes").unwrap_or_else(|| panic!("team skill listed: {sk}"));
     assert_eq!(s["source"], "team:org_1");
     assert_eq!(s["version"], 3);
+    assert_eq!(s["scope"], "org");
+    assert_eq!(s["shadowed"], false, "the workspace has no release-notes of its own: {sk}");
 
     // full mode is capped at ask for the agent in this org; a blocked high-risk rule denies
     t.sh("PUT", "/api/v1/settings", Some(json!({"agent.mode": "full"}))).await;
@@ -409,6 +419,119 @@ async fn org_policy_is_cached_enforced_in_the_org_and_team_skills_are_listed() {
     assert_eq!(st, 200, "{r}");
     let (_, p) = t.sh("GET", "/api/v1/policy?context=current", None).await;
     assert_eq!(p["policy"], json!({}));
+    t.host.stop().await.unwrap();
+}
+
+async fn skill_list(t: &T) -> Vec<Value> {
+    let (_, v) = t.sh("GET", "/api/v1/skills", None).await;
+    v.as_array().cloned().or_else(|| v["skills"].as_array().cloned()).unwrap_or_default()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn workspace_and_project_skills_follow_the_context_and_never_cross_projects() {
+    let t = T::start().await;
+    let state = Arc::new(PortalState::default());
+    let sk = |name: &str, v: i64, body: &str| json!({"name": name, "description": format!("{name} v{v}"), "version": v, "bytes": body.len(), "body": body});
+    *state.skills.lock().unwrap() = json!([sk("style", 1, "org style"), sk("triage", 2, "org triage")]);
+    *state.scoped.lock().unwrap() = json!({
+        "workspace:ws_e": [sk("style", 4, "workspace style")],
+        "project:p_a": [sk("triage", 7, "project A triage"), sk("a-only", 1, "secret to A")],
+        // p_b publishes nothing; a missing key would be a 403, an empty list is "visible, nothing published"
+        "project:p_b": [],
+    });
+    let (portal_url, _stop) = fake_portal(state.clone()).await;
+    let (_, acct) = t.sh("POST", "/api/v1/accounts", Some(json!({"portalUrl": portal_url, "email": "ada@acme.test", "password": "right"}))).await;
+    let acct_id = acct["id"].as_str().unwrap().to_string();
+    let ws = format!("{acct_id}/ws_e");
+    let live = |all: &[Value], name: &str| all.iter().find(|s| s["name"] == name && s["shadowed"] == false).cloned();
+
+    // workspace context: the workspace's style wins over the org's, the org's triage stays
+    t.sh("PUT", "/api/v1/contexts/active", Some(json!({"account": acct_id, "org": "org_1", "workspace": ws}))).await;
+    let all = skill_list(&t).await;
+    let style = live(&all, "style").unwrap_or_else(|| panic!("{all:?}"));
+    assert_eq!((style["scope"].as_str(), style["scopeId"].as_str(), style["version"].as_i64()), (Some("workspace"), Some("ws_e"), Some(4)), "{all:?}");
+    assert_eq!(style["id"], "team:org_1:workspace:ws_e:style");
+    let org_style = all.iter().find(|s| s["id"] == "team:org_1:style").expect("the org's copy is still listed");
+    assert_eq!(org_style["shadowed"], true);
+    assert_eq!(live(&all, "triage").unwrap()["scope"], "org");
+    assert!(live(&all, "a-only").is_none(), "a project's skill is not visible from its workspace: {all:?}");
+
+    // project A: its own triage wins, and its private skill shows
+    let (st, r) = t.sh("PUT", "/api/v1/contexts/active", Some(json!({"account": acct_id, "org": "org_1", "workspace": ws, "project": "p_a"}))).await;
+    assert_eq!(st, 200, "{r}");
+    let all = skill_list(&t).await;
+    let triage = live(&all, "triage").unwrap();
+    assert_eq!((triage["scope"].as_str(), triage["version"].as_i64()), (Some("project"), Some(7)), "{all:?}");
+    assert_eq!(live(&all, "a-only").unwrap()["id"], "team:org_1:project:p_a:a-only");
+    assert_eq!(live(&all, "style").unwrap()["scope"], "workspace", "the workspace still applies inside the project");
+    let (st, body) = t.sh("GET", "/api/v1/skills/read?id=team:org_1:project:p_a:a-only", None).await;
+    assert_eq!(st, 200, "{body}");
+    assert_eq!((body["body"].as_str(), body["scope"].as_str(), body["version"].as_i64()), (Some("secret to A"), Some("project"), Some(1)));
+
+    // project B never inherits project A's skills, by name or by id
+    t.sh("PUT", "/api/v1/contexts/active", Some(json!({"account": acct_id, "org": "org_1", "workspace": ws, "project": "p_b"}))).await;
+    let all = skill_list(&t).await;
+    assert!(all.iter().all(|s| s["scopeId"] != "p_a"), "{all:?}");
+    assert_eq!(live(&all, "triage").unwrap()["scope"], "org");
+    let (st, _) = t.sh("GET", "/api/v1/skills/read?id=team:org_1:project:p_a:a-only", None).await;
+    assert_eq!(st, 404);
+
+    // losing access to project A on the portal drops its cached skills at the next refresh
+    state.scoped.lock().unwrap().as_object_mut().unwrap().remove("project:p_a");
+    t.sh("POST", "/api/v1/policy/refresh", None).await;
+    t.sh("PUT", "/api/v1/contexts/active", Some(json!({"account": acct_id, "org": "org_1", "workspace": ws, "project": "p_a"}))).await;
+    let all = skill_list(&t).await;
+    assert!(live(&all, "a-only").is_none(), "{all:?}");
+    assert_eq!(live(&all, "triage").unwrap()["scope"], "org");
+    t.host.stop().await.unwrap();
+}
+
+/// `?workspace=&project=` names a run's context without switching the active one (what the Agent does for a run):
+/// the host completes `org` from the account tree, picks up later portal changes at the next refresh, and never
+/// takes a project outside its own workspace.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn skills_listed_for_a_named_context_use_its_org_and_follow_portal_changes() {
+    let t = T::start().await;
+    let agent = t.agent().await;
+    let state = Arc::new(PortalState::default());
+    let sk = |name: &str, v: i64, body: &str| json!({"name": name, "description": format!("{name} v{v}"), "version": v, "bytes": body.len(), "body": body});
+    *state.skills.lock().unwrap() = json!([sk("triage", 1, "org triage")]);
+    *state.scoped.lock().unwrap() = json!({"workspace:ws_e": [], "project:p_a": [sk("weekly", 1, "weekly report")], "project:p_b": []});
+    let (portal_url, _stop) = fake_portal(state.clone()).await;
+    let (_, acct) = t.sh("POST", "/api/v1/accounts", Some(json!({"portalUrl": portal_url, "email": "ada@acme.test", "password": "right"}))).await;
+    let acct_id = acct["id"].as_str().unwrap().to_string();
+    // the active context stays local; only the query names the org's workspace and project
+    let local = t.sh("GET", "/api/v1/contexts", None).await.1["local"][0]["id"].as_str().unwrap().to_string();
+    t.sh("PUT", "/api/v1/contexts/active", Some(json!({"workspace": local}))).await;
+    let q = |project: &str| format!("/api/v1/skills?workspace={acct_id}%2Fws_e&project={project}");
+    let list = |tok: String, path: String| {
+        let t = &t;
+        async move {
+            let (st, v) = t.go("GET", &path, &tok, None).await;
+            assert_eq!(st, 200, "{v}");
+            v["skills"].as_array().cloned().unwrap_or_default()
+        }
+    };
+    let by_name = |all: &[Value], name: &str| all.iter().find(|s| s["name"] == name && s["shadowed"] == false).cloned();
+
+    for tok in [t.shell.clone(), agent.clone()] {
+        let all = list(tok.clone(), q("p_a")).await;
+        assert_eq!(by_name(&all, "triage").map(|s| s["version"].clone()), Some(json!(1)), "{all:?}");
+        assert_eq!(by_name(&all, "weekly").map(|s| s["id"].clone()), Some(json!("team:org_1:project:p_a:weekly")), "{all:?}");
+        let (st, body) = t.go("GET", &format!("/api/v1/skills/read?id=team:org_1:project:p_a:weekly&workspace={acct_id}%2Fws_e&project=p_a"), &tok, None).await;
+        assert_eq!((st, body["body"].as_str()), (200, Some("weekly report")), "{body}");
+    }
+    // a project that is not in the named workspace takes no team skills, even from the shell
+    let all = list(t.shell.clone(), q("p_zz")).await;
+    assert!(all.iter().all(|s| s["source"] != "team:org_1"), "{all:?}");
+
+    // republish at the org and retract at the project on the portal: the next refresh shows both, no rejoin
+    *state.skills.lock().unwrap() = json!([sk("triage", 2, "org triage v2")]);
+    state.scoped.lock().unwrap()["project:p_a"] = json!([]);
+    t.sh("POST", "/api/v1/policy/refresh", None).await;
+    let all = list(agent.clone(), q("p_a")).await;
+    assert_eq!(by_name(&all, "triage").map(|s| s["version"].clone()), Some(json!(2)), "{all:?}");
+    assert!(by_name(&all, "weekly").is_none(), "{all:?}");
     t.host.stop().await.unwrap();
 }
 

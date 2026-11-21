@@ -1,8 +1,25 @@
 import { describe, expect, it } from "vitest";
 import { BLUEPRINTS, draftOf } from "../src/core/blueprints";
-import { bundleText, draftToManifest, scaffoldFiles, skillName, slugify, totalBytes, byteLength, LIMITS } from "../src/core/generate";
+import { bundleText, definesHandler, draftToManifest, scaffoldFiles, skillName, slugify, totalBytes, byteLength, LIMITS } from "../src/core/generate";
 import { toggleSurface } from "../src/core/edit";
 import { crc32, unzipStored, zipFiles } from "../src/core/zip";
+
+describe("visual projects keep only the blueprint actions their worker defines", () => {
+  it("recognises a handler key, not a mere mention of the id", () => {
+    expect(definesHandler(`defineWorker({\n  async "a.b.v1"(input) {}`, "a.b.v1")).toBe(true);
+    expect(definesHandler(`defineWorker({ "a.b.v1": async () => 1 })`, "a.b.v1")).toBe(true);
+    expect(definesHandler(`ctx.call("a.b.v1", {})`, "a.b.v1")).toBe(false);
+    expect(definesHandler(`defineWorker({ "aXb.v1"() {} })`, "a.b.v1")).toBe(false);
+  });
+
+  it("a visual triage project keeps triage's actions; a visual project with a studio worker keeps none", () => {
+    const triage = draftOf("triage");
+    const kept = draftToManifest({ ...triage, visual: { intent: "app", blocks: [] } as never }).actions as { id: string }[];
+    expect(kept.map((a) => a.id)).toEqual(["triage.score.v1", "triage.save.v1"]);
+    const studio = draftToManifest({ ...triage, files: { ...triage.files, worker: "export default {}" }, visual: { intent: "app", blocks: [] } as never });
+    expect(studio.actions).toBeUndefined();
+  });
+});
 
 describe("template generation", () => {
   it("has six blueprints, each with the code a runnable app needs", () => {
