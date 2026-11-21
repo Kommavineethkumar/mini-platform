@@ -574,6 +574,7 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                 ShellIpc::Occlude { on } => native.occlude(&win, on),
                 ShellIpc::OcclusionPainted { seq } => native.occlusion_painted(&win, seq),
                 ShellIpc::Viewport { w, h } => native.set_viewport(&win, w, h),
+                ShellIpc::Glass(g) => native.glass(&win, g),
                 ShellIpc::Window(WindowOp::Appearance(a)) => native.set_appearance(&win, a),
                 // A pop-out closes alone, with its view and its pages (the main window's close is handled where the message arrives).
                 ShellIpc::Window(WindowOp::Close) => {
@@ -955,6 +956,7 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
             // A window lost the keyboard: its shell closes pop-up menus. The hook only evaluates a script; it never moves focus.
             Event::WindowEvent { window_id, event: WindowEvent::Focused(false), .. } => {
                 if let Some(id) = native.window_id_of(window_id).map(str::to_string) {
+                    native.glass_key(&id, false);
                     native.window_blurred(&id);
                 }
                 crate::notifications::report_windows(&delivery, native.main_visible(), native.pop_count(), false);
@@ -962,6 +964,7 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
             Event::WindowEvent { window_id, event: WindowEvent::Focused(true), .. } => {
                 // The window that had the keyboard last answers a host `view.open`: the shells learn when that changes.
                 if let Some(id) = native.window_id_of(window_id).map(str::to_string) {
+                    native.glass_key(&id, true);
                     if !native.is_aux(&id) {
                         // The OS may nudge a window while it activates: that is not a drag towards another window.
                         magnet_state.note_focused(&id, Instant::now());

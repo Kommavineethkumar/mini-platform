@@ -5,6 +5,8 @@ import type { InstalledApp, Slot } from "@mini/types";
 import { AppIcon, Button, Icon, Spinner, getMotion } from "@mini/kit";
 import { api, explain, hostUrl } from "../api/client";
 import type { AppMessage, MenuSpec } from "../state/bridgeMsg";
+import { materialField } from "../state/glass";
+import { registerGlassFrame, scheduleGlass } from "../state/glassBridge";
 import { applyIsland } from "../state/island";
 import type { ViewItem } from "../state/layout";
 import { contexts, dragging, finishTabDrag, focusView, islands, openView, resolvedTheme, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, layout, titles, toast } from "../state/store";
@@ -87,6 +89,7 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface, ha
     const shown = !hidden;
     if (shownRef.current === shown) return;
     shownRef.current = shown;
+    scheduleGlass(); // a hidden frame's glass goes, a shown one's comes back
     const ctx = frameById(item.id);
     if (!ctx?.ready) return;
     if (!shown) { releaseHold.current?.(); micBridge.release(micFrameOf(ctx), "clip"); }
@@ -131,6 +134,9 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface, ha
     };
     tokenR.then((r) => { if (!gone) scheduleRenew(r.expiresAt); }).catch(() => {});
 
+    // Liquid Glass: the app's `glass.panels`, offset by this iframe and clipped to it; nothing while hidden.
+    const glass = registerGlassFrame(iframe, () => !live.current.hidden);
+
     // Rect pushes (native pages follow them): measured once per animation frame, sent only when they changed.
     let lastRect: Rect | null = null;
     let followUntil = 0; // keep measuring every frame until then (CSS transitions, drags, live resizes)
@@ -142,7 +148,7 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface, ha
       if (r && !sameRect(r, lastRect)) { lastRect = r; post(reg.ctx, { type: "rect", ...r }); }
       if (performance.now() < followUntil || dragging.value !== null || document.querySelector(".shell.is-resizing, .shell.is-dragging")) raf = requestAnimationFrame(pushRect);
     };
-    const schedule = () => { if (rectOn && !raf) raf = requestAnimationFrame(pushRect); };
+    const schedule = () => { glass.changed(); if (rectOn && !raf) raf = requestAnimationFrame(pushRect); };
     const follow = (ms = 450) => { followUntil = Math.max(followUntil, performance.now() + ms); schedule(); };
     // An app asked for pop-up room over its native pages (`occlude` message, CONTRACT § 5).
     let appHold: (() => void) | null = null;
@@ -171,6 +177,8 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface, ha
         case "hello": {
           // A (re)loaded page in the same window is a new document: whatever the old one was recording ends here.
           micBridge.release(micFrameOf(reg.ctx), "drop");
+          glass.report([]); // ...and its glass panels went with it
+
           // The SDK repeats its `hello` until it hears `init`, with the same `doc` token. A repeat is the same document:
           // it must not start a new handoff document (that would post its in-flight events to it a second time).
           // A `hello` without a token (an older SDK) counts as a new document.
@@ -190,7 +198,7 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface, ha
             post(reg.ctx, {
               type: "init", hostUrl: hostUrl(), token, app: { id: a.id, version: a.version }, desktop: isDesktop(),
               view: { id: view.id, instance: it.id, slot: (slotSent.current = slotFor(it.slot, slotOverride)), params: start.params, ...("resume" in start ? { resume: start.resume } : {}), ...("handoff" in start && start.handoff ? { handoff: start.handoff } : {}) },
-              context: contexts.value?.active ?? { workspace: "" }, theme: resolvedTheme.value, settings, ...(collab ? { collab } : {}), ...(msg.id ? { re: msg.id } : {}),
+              context: contexts.value?.active ?? { workspace: "" }, theme: resolvedTheme.value, ...materialField(), settings, ...(collab ? { collab } : {}), ...(msg.id ? { re: msg.id } : {}),
             });
             markReady(reg.ctx);
             ho?.ready(reg.ctx);
@@ -269,6 +277,9 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface, ha
           if (msg.on && !hid) { if (!appHold) appHold = occlude(`app:${a.id}`); }
           else if (appHold) { appHold(); appHold = null; }
           break;
+        case "glass.panels":
+          glass.report(msg.panels);
+          break;
         case "mic.start": case "mic.devices":
           // Only a frame the person can see may ask for the microphone; the grant check happens in the bridge.
           if (hid) {
@@ -330,7 +341,7 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface, ha
     const motionEvents = ["transitionrun", "transitionend", "animationstart", "animationend"] as const;
     // In the frame layer, the layer tells the frame when it moved (it already follows layout, sidebar and motion).
     // Elsewhere (pop-out window, voice island) the frame follows the window itself.
-    const offPlaced = layered ? onPlaced(item.id, () => { if (rectOn) { cancelAnimationFrame(raf); pushRect(); } }) : null;
+    const offPlaced = layered ? onPlaced(item.id, () => { glass.changed(); if (rectOn) { cancelAnimationFrame(raf); pushRect(); } }) : null;
     if (!layered) {
       window.addEventListener("resize", onResize);
       window.addEventListener("scroll", schedule, true);
@@ -356,7 +367,7 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface, ha
       micBridge.release(micFrameOf(reg.ctx), "drop"); // the frame is gone: nobody to give audio to
       if (appHold) { appHold(); appHold = null; }
       releaseHold.current = null;
-      stop(); stopScope(); offPlaced?.(); ro.disconnect(); cancelAnimationFrame(raf);
+      stop(); stopScope(); offPlaced?.(); ro.disconnect(); cancelAnimationFrame(raf); glass.dispose();
       forgetCollabStatus(item.id); forgetFrameAnnouncer(item.id);
       if (!layered) {
         window.removeEventListener("resize", onResize); window.removeEventListener("scroll", schedule, true);

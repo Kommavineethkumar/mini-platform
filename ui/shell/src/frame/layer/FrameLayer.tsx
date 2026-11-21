@@ -9,6 +9,7 @@
 import { effect } from "@preact/signals";
 import { h, render } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
+import { effectiveLook } from "../../state/glass";
 import type { ViewItem } from "../../state/layout";
 import { discarding, markShown, mountedFrames, startFrameLifecycle, visibleFrames } from "../../state/frames";
 import { occluded } from "../../state/occlusion";
@@ -225,6 +226,8 @@ function startLayer(layerEl: HTMLDivElement): () => void {
     effect(() => { layout.value; soloPane.value; sidebarWidth.value; sidebarMode.value; sidebarSheet.value; winW.value; maxPanes.value; requestPlace(450); }),
     effect(() => { if (dragging.value !== null) requestPlace(0); else requestPlace(450); }),
     effect(() => { occluded.value; requestPlace(300); }),
+    // The look reshapes the stage (Liquid Glass insets and rounds it) without always resizing a slot: re-read the corners.
+    effect(() => { effectiveLook.value; requestPlace(450); }),
   ];
   const movesSlots = (e: Event) => {
     const t = e.target;

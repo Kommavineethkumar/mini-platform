@@ -21,6 +21,7 @@ export { connectPty } from "./pty";
 export type { Webview, WebviewCreateOptions, WebviewEvent, WebviewInfo, FindResult, Bounds } from "./webview";
 export type { MiniUi, ContextMenuItem, OpenViewOptions } from "./ui";
 export type { OccludeUi } from "./occlude";
+export { GLASS_MAX_PANELS, type GlassPanel, type MiniGlass } from "./glass";
 export * from "./island";
 export { onLifecycle, lifecycleState, withLifecycle, type LifecycleState, type LifecycleInfo } from "./lifecycle";
 export { intentOf, INTENT_TIMEOUT_MS, type MiniIntents, type IntentRequest, type IntentDelivery } from "./intents";

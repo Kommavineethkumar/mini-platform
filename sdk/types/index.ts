@@ -448,6 +448,10 @@ export type BridgeMessage =
   | { mini: 1; type: "commandResult"; re: string; output?: unknown; error?: MiniError }
   // App → shell: pop-up room over native pages (CONTRACT § 5, "Pop-ups over native pages").
   | { mini: 1; type: "occlude"; on: boolean }
+  // App → shell: Liquid Glass, the app's `data-glass` elements in its viewport's CSS pixels (`mini.glass.track`, CONTRACT § 5). At most 32;
+  // ids `[A-Za-z0-9][A-Za-z0-9._-]{0,47}`, unique; `depth` the drop shadow, an integer 0..=2 (absent: 1); `group` an id of
+  // the same pattern, panels sharing it blend natively (per app). List order is draw order. The shell answers nothing.
+  | { mini: 1; type: "glass.panels"; panels: { id: string; x: number; y: number; w: number; h: number; radius?: number; depth?: number; style?: "regular" | "clear"; group?: string }[] }
   // App → shell: the app's own navigation bar for the top band (`./toolbar`, docs/design/browser-chrome-in-topbar.md). `state: null` takes it back;
   // `toolbar.omnibox` asks the band to open its address field. The shell answers nothing; it sends `command`s named `toolbar.*` for presses.
   | { mini: 1; type: "toolbar.state"; state: ToolbarState | null }

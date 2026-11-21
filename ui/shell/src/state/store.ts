@@ -33,6 +33,7 @@ import { sidebarTintFromSettings, type SidebarTint } from "./sidebarTint";
 import { layoutMode } from "./layoutModeModel";
 import { resolveContext, sameContext } from "./contextSwitch";
 import { hydrateSidebarPrefs } from "./sidebar";
+import { glassSnapshot, materialField, syncGlassPrefs } from "./glass";
 import { parseOpenContext } from "./bridgeMsg";
 
 // ------------------------------------------------------------------ small persistence helpers
@@ -1207,14 +1208,15 @@ export function handleEvent(ev: MiniEvent) {
   }
 }
 
-/** Read the core settings back (theme, sidebar tint and transparency, motion, accent and density) after they changed elsewhere. */
+/** Read the core settings back (theme, look, sidebar tint and transparency, motion, accent and density) after they changed elsewhere. */
 async function syncCoreSettings() {
-  const generation = tintGeneration, read = ++tintRead, transparency = transparencySnapshot();
+  const generation = tintGeneration, read = ++tintRead, transparency = transparencySnapshot(), glass = glassSnapshot();
   const cs = await api.coreSettings();
   const t = themeFromSettings(cs);
   if (t && t !== themePref.value) { themePref.value = t; ls.set("mini.theme", t); }
   syncSidebarTint(cs, generation, read);
   syncSidebarTransparency(cs, transparency);
+  syncGlassPrefs(cs, glass);
   motionSync.sync(cs);
   syncAppearance(cs);
   magneticAttach.value = readSetting<boolean>(cs, "layout.magneticAttach", true) !== false;
@@ -1289,7 +1291,7 @@ export async function init() {
   try {
     if (!isRuntimeWindow) discoverPopWindows();
     await bootstrap();
-    const generation = tintGeneration, read = ++tintRead, transparency = transparencySnapshot();
+    const generation = tintGeneration, read = ++tintRead, transparency = transparencySnapshot(), glass = glassSnapshot();
     const [st, settings] = await Promise.all([api.status(), api.coreSettings().catch(() => null)]);
     status.value = st;
     if (typeof st.relaySession === "string" && st.relaySession.length > 0) {
@@ -1301,6 +1303,7 @@ export async function init() {
     if (t) { themePref.value = t; ls.set("mini.theme", t); }
     syncSidebarTint(settings, generation, read);
     syncSidebarTransparency(settings, transparency);
+    syncGlassPrefs(settings, glass);
     motionSync.sync(settings);
     syncAppearance(settings);
     magneticAttach.value = readSetting<boolean>(settings, "layout.magneticAttach", true) !== false;
@@ -1342,7 +1345,10 @@ export async function init() {
 effect(() => {
   document.documentElement.classList.toggle("dark", resolvedTheme.value === "dark");
   document.documentElement.style.colorScheme = resolvedTheme.value;
-  broadcast({ type: "theme", theme: resolvedTheme.value });
+  // Liquid Glass marks the shell and every app with `data-material="liquid"`; under Classic nothing changes.
+  const material = materialField();
+  if (material.material) document.documentElement.dataset.material = material.material; else delete document.documentElement.dataset.material;
+  broadcast({ type: "theme", theme: resolvedTheme.value, ...material });
 });
 // The accent and Increase contrast reach app frames too (CONTRACT § 5 `accent`, `contrast`): each frame hears its app's
 // effective value (a per-app look, else the global choice) for the resolved theme, on every change, and right after `init` when

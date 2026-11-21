@@ -502,8 +502,8 @@ use crate::ipc::Appearance;
 use crate::ops::Bounds;
 use objc2_app_kit::{
     NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSAutoresizingMaskOptions, NSBitmapImageFileType,
-    NSBitmapImageRep, NSImage, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView, NSWindow,
-    NSWindowButton, NSWindowOrderingMode, NSWindowStyleMask,
+    NSBitmapImageRep, NSImage, NSUserInterfaceItemIdentification, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState,
+    NSVisualEffectView, NSWindow, NSWindowButton, NSWindowOrderingMode, NSWindowStyleMask,
 };
 use objc2_foundation::{NSDictionary, NSError, NSPoint, NSRect, NSSize};
 use objc2_web_kit::{WKContentMode, WKWebView};
@@ -542,7 +542,8 @@ pub fn focus_window(window: &Window) {
 /// The window as glass: an `NSVisualEffectView` (`Popover` material, behind-window blending, active state following
 /// the window's appearance) under the transparent shell webview. `Popover` gives airy behind-window vibrancy in both
 /// light and dark modes (much clearer than `UnderWindowBackground` or `Sidebar`'s heavier fill), and `Active` keeps
-/// the glass live when another window has focus; System Reduce Transparency is still honoured by AppKit.
+/// the glass live when another window has focus; System Reduce Transparency is still honoured by AppKit. Tagged with
+/// [`VIBRANCY_ID`], so native Liquid Glass can find it with [`vibrancy_view`] and hide it while it is on.
 pub fn install_vibrancy(window: &Window) {
     let (Some(mtm), Some(win)) = (MainThreadMarker::new(), ns_window(window)) else { return };
     let Some(content) = win.contentView() else { return };
@@ -551,8 +552,17 @@ pub fn install_vibrancy(window: &Window) {
     effect.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
     effect.setState(NSVisualEffectState::Active);
     effect.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
+    effect.setIdentifier(Some(ns_string!(VIBRANCY_ID)));
     // Below every other subview (the shell webview and the pages).
     content.addSubview_positioned_relativeTo(&effect, NSWindowOrderingMode::Below, None);
+}
+
+/// The identifier [`install_vibrancy`] gives its view.
+const VIBRANCY_ID: &str = "mini.vibrancy";
+
+/// The vibrancy view [`install_vibrancy`] put in `content` (a window's content view), if it did.
+pub fn vibrancy_view(content: &NSView) -> Option<Retained<NSView>> {
+    content.subviews().iter().find(|v| v.identifier().is_some_and(|id| id.isEqualToString(ns_string!(VIBRANCY_ID))))
 }
 
 /// Put the traffic lights on the sidebar's first row (`pop`: on a pop-out's slim title bar): grow the title bar

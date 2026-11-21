@@ -404,9 +404,17 @@ fn expire_handoff_later(notify: &Notify, win: &str, nonce: &str) {
     });
 }
 
+/// macOS: the native Liquid Glass under a window's shell, made when the shell turns glass on and dropped (restoring
+/// the plain vibrancy look) when it turns it off. Elsewhere nothing.
+#[cfg(target_os = "macos")]
+type GlassSlot = Option<crate::glass::GlassLayer>;
+#[cfg(not(target_os = "macos"))]
+type GlassSlot = ();
+
 /// One window: its shell webview, the overlay (Linux) holding that and the pages, and the per-window
-/// occlusion and viewport state. Fields drop in order: the view, the layer, then the window.
+/// occlusion and viewport state. Fields drop in order: the glass, the view, the layer, then the window.
 struct WinCtx {
+    glass: GlassSlot,
     main: WebView,
     /// Linux: the overlay holding the shell view and the pages. Elsewhere nothing.
     #[allow(dead_code)]
@@ -726,7 +734,7 @@ impl Native {
         let mut windows = BTreeMap::new();
         windows.insert(
             MAIN_WINDOW.to_string(),
-            WinCtx { main, layer, window, kind: WinKind::Main, occlusion: Occlusion::new(), viewport: Viewport::default(), full_width: None },
+            WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Main, occlusion: Occlusion::new(), viewport: Viewport::default(), full_width: None },
         );
 
         let shared = Shared::new(profile, registry.clone(), sink.clone());
@@ -1305,7 +1313,7 @@ impl Native {
             state: geometry,
             dirty: false,
         };
-        self.windows.insert(id.clone(), WinCtx { main, layer, window, kind: WinKind::Pop(pop), occlusion: Occlusion::new(), viewport: Viewport::default(), full_width: None });
+        self.windows.insert(id.clone(), WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Pop(pop), occlusion: Occlusion::new(), viewport: Viewport::default(), full_width: None });
         // A new window opens in front.
         self.focused(&id);
         tracing::debug!(window = %id, app = %req.app_id, view = %req.view_id, "pop-out window opened");
@@ -1507,6 +1515,63 @@ impl Native {
             }
             self.replace_all(id);
         }
+    }
+
+    /// A shell's native Liquid Glass: `config` turns it on or off and picks the wallpaper and the light, answering with
+    /// whether glass is supported and on; `sync` shows exactly the listed panels and `pointer` moves the sheen (both
+    /// ignored while glass is off). Glass is macOS 26 only: elsewhere `config` answers unsupported and the rest does
+    /// nothing.
+    pub fn glass(&mut self, id: &str, msg: crate::glass::GlassIpc) {
+        use crate::glass::{state_script, GlassIpc};
+        let Some(w) = self.windows.get_mut(id) else { return };
+        #[cfg(target_os = "macos")]
+        match msg {
+            GlassIpc::Config { enabled, wallpaper, reflection } => {
+                if !enabled {
+                    w.glass = None;
+                } else if w.glass.is_none() {
+                    w.glass = crate::glass::GlassLayer::install(&w.main.webview());
+                }
+                let contrast = crate::glass::increase_contrast();
+                if let Some(g) = &mut w.glass {
+                    g.set_wallpaper(wallpaper.as_deref());
+                    g.set_contrast(contrast);
+                    g.set_reflection(reflection);
+                }
+                let _ = w.main.evaluate_script(&state_script(crate::glass::supported(), w.glass.is_some(), contrast));
+            }
+            GlassIpc::Sync(panels) => {
+                if let Some(g) = &mut w.glass {
+                    g.apply(&panels, w.viewport, w.window.scale_factor());
+                }
+            }
+            GlassIpc::Pointer { x, y } => {
+                if let Some(g) = &mut w.glass {
+                    g.point(x, y);
+                }
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        if let GlassIpc::Config { .. } = msg {
+            let _ = w.main.evaluate_script(&state_script(false, false, false));
+        }
+    }
+
+    /// App window `id` became key (`true`) or stopped being key: its glass dims while it is not. Becoming key also
+    /// re-reads Increase Contrast (changing it in System Settings takes the keyboard away and back) and, when it
+    /// changed, tells the shell again with the glass state.
+    pub fn glass_key(&mut self, id: &str, key: bool) {
+        #[cfg(target_os = "macos")]
+        if let Some(w) = self.windows.get_mut(id) {
+            let Some(g) = &mut w.glass else { return };
+            g.set_active(key);
+            let contrast = crate::glass::increase_contrast();
+            if key && g.set_contrast(contrast) {
+                let _ = w.main.evaluate_script(&crate::glass::state_script(crate::glass::supported(), true, contrast));
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (id, key);
     }
 
     fn replace_all(&mut self, win: &str) {

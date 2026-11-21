@@ -46,7 +46,7 @@ zbus = { version = "5.19", default-features = false, features = ["blocking-api",
 libc = "0.2"
 objc2 = "0.6.5"
 block2 = "0.6.2"
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSObject", "NSURL", "NSThread", "NSGeometry", "NSData", "NSDictionary", "NSError", "NSArray", "NSDate", "NSHTTPCookie", "NSUUID", "NSEnumerator", "NSValue", "NSBundle", "objc2-core-foundation"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSObject", "NSURL", "NSThread", "NSGeometry", "NSData", "NSDictionary", "NSError", "NSArray", "NSDate", "NSHTTPCookie", "NSUUID", "NSEnumerator", "NSValue", "NSBundle", "NSKeyValueCoding", "objc2-core-foundation"] }
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFCGTypes"] }
 # Native notifications (P3d): already in Cargo.lock through objc2-app-kit; Zlib OR Apache-2.0 OR MIT.
 objc2-user-notifications = { version = "0.3.2", default-features = false, features = ["std", "block2", "bitflags", "UNError", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSettings", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter"] }
@@ -77,7 +77,18 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
   "NSImageRep",
   "NSBitmapImageRep",
   "objc2-core-foundation",
+  # Liquid Glass (macOS 26): glass panels, the wallpaper's layer and the Reduce Transparency check
+  "NSGlassEffectView",
+  "NSAccessibility",
+  "objc2-quartz-core",
+  # Liquid Glass: tags the window's vibrancy view so the glass can hide it while it is on
+  "NSUserInterfaceItemIdentification",
 ] }
+# Liquid Glass: the wallpaper layer, actionless panel moves, the reflection overlays (rim, sheen) and shadows, and the
+# wallpaper bloom filter. Already in Cargo.lock through objc2-app-kit; Zlib OR Apache-2.0 OR MIT.
+objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["std", "CALayer", "CATransaction", "CAGradientLayer", "CAShapeLayer", "objc2-core-foundation", "objc2-core-graphics"] }
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGColor", "CGPath"] }
+objc2-core-image = { version = "0.3.2", default-features = false, features = ["std", "CIFilter"] }
 objc2-web-kit = { version = "0.3.2", default-features = false, features = [
   "std",
   "block2",

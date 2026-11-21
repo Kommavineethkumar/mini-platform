@@ -1,8 +1,10 @@
 //! Small native requests from the shell (`window.ipc.postMessage(JSON.stringify(msg))`).
 
+use crate::glass::{GlassIpc, GlassPanel, Reflection, MAX_COORD, MAX_PANELS};
 use crate::ops::validate_external_url;
 use crate::registry::{WindowInfo, MAIN_WINDOW};
 use mini_contract::{MiniError, MiniResult};
+use serde::Deserialize;
 use serde_json::{Map, Value};
 
 const MAX_BODY: usize = 8 * 1024;
@@ -10,7 +12,8 @@ const MAX_BODY: usize = 8 * 1024;
 /// (three columns and the dock). The shell uses the same limits.
 pub const MAX_TRANSFER_JSON: usize = 8000;
 pub const MAX_TRANSFER_VIEWS: usize = 4;
-/// `runtime.send` alone may be larger than [`MAX_BODY`]: it carries up to [`MAX_TRANSFER_VIEWS`] transfers.
+/// `runtime.send` and `glass` alone may be larger than [`MAX_BODY`]: they carry up to [`MAX_TRANSFER_VIEWS`] transfers
+/// or [`crate::glass::MAX_PANELS`] panels.
 const MAX_RUNTIME_BODY: usize = MAX_TRANSFER_VIEWS * MAX_TRANSFER_JSON + 1024;
 /// The envelope holds the message as a JSON string, so every quote in it is escaped.
 const MAX_ENVELOPE: usize = 2 * MAX_RUNTIME_BODY + 256;
@@ -396,6 +399,9 @@ pub enum ShellIpc {
     /// `{type:"log", level:"warn"|"error", text}`: a console warning or error of the shell itself (never of an app
     /// frame: those lack the nonce) for the log file. The text is capped, and the log writer scrubs it.
     Log { error: bool, text: String },
+    /// `{type:"glass", op:"sync"|"config", …}`: native Liquid Glass under this window's shell. Only shells send it (apps
+    /// report their glass rects to the shell, which merges them). See [`GlassIpc`].
+    Glass(GlassIpc),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -439,13 +445,67 @@ fn parse_app_menu_items(v: &Value) -> MiniResult<Vec<AppMenuItem>> {
     Ok(out)
 }
 
+/// `{"type":"glass","op":"sync","panels":[{id,x,y,w,h,radius,style,tint?}…]}` (at most [`MAX_PANELS`], ids unique) or
+/// `{"type":"glass","op":"config","enabled":bool,"wallpaper"?:"/absolute/image/path"|null}`.
+fn parse_glass(v: &Value) -> MiniResult<GlassIpc> {
+    match v.get("op").and_then(|o| o.as_str()) {
+        Some("sync") => {
+            let raw = v.get("panels").and_then(|p| p.as_array()).ok_or_else(|| MiniError::invalid("panels must be a list."))?;
+            if raw.len() > MAX_PANELS {
+                return Err(MiniError::invalid(format!("panels must hold at most {MAX_PANELS} panels.")));
+            }
+            let mut panels = Vec::with_capacity(raw.len());
+            for p in raw {
+                let panel = GlassPanel::deserialize(p).map_err(|_| MiniError::invalid("A glass panel needs id, x, y, w, h, radius and style; depth must be a whole number."))?;
+                if !is_id(&panel.id, false) || panels.iter().any(|q: &GlassPanel| q.id == panel.id) {
+                    return Err(MiniError::invalid("Glass panel ids must be unique, valid ids."));
+                }
+                if panel.group.as_deref().is_some_and(|g| !is_id(g, false)) {
+                    return Err(MiniError::invalid("A glass panel's group must be a valid id."));
+                }
+                if !panel.in_range() {
+                    return Err(MiniError::invalid("A glass panel is out of range."));
+                }
+                panels.push(panel);
+            }
+            Ok(GlassIpc::Sync(panels))
+        }
+        Some("config") => {
+            let enabled = v.get("enabled").and_then(|e| e.as_bool()).ok_or_else(|| MiniError::invalid("enabled must be true or false."))?;
+            let wallpaper = match v.get("wallpaper") {
+                None | Some(Value::Null) => None,
+                Some(w) => Some(
+                    w.as_str()
+                        .filter(|p| p.len() <= 1024 && !p.chars().any(|c| c.is_control()) && std::path::Path::new(p).is_absolute())
+                        .ok_or_else(|| MiniError::invalid("wallpaper must be an absolute path."))?
+                        .to_string(),
+                ),
+            };
+            let reflection = match v.get("reflection") {
+                None | Some(Value::Null) => Reflection::default(),
+                // An object only: serde would also read a struct from a positional array.
+                Some(r) => r.as_object().and_then(|_| Reflection::deserialize(r).ok()).filter(Reflection::in_range).ok_or_else(|| MiniError::invalid("reflection needs rim, sheen and bloom in 0..=100, angle in 0..=360 and a boolean follow."))?,
+            };
+            Ok(GlassIpc::Config { enabled, wallpaper, reflection })
+        }
+        Some("pointer") => {
+            let at = |k: &str| v.get(k).and_then(|n| n.as_f64()).filter(|n| n.abs() <= MAX_COORD);
+            match (at("x"), at("y")) {
+                (Some(x), Some(y)) => Ok(GlassIpc::Pointer { x, y }),
+                _ => Err(MiniError::invalid("pointer needs x and y in range.")),
+            }
+        }
+        _ => Err(MiniError::invalid("op must be sync, config or pointer.")),
+    }
+}
+
 /// Parse one message: `{"type":"window","op":"minimize|zoom|close|startDrag|moveBack"}`,
 /// `{"type":"window","op":"title","value":"…"}`, `{"type":"window.open","appId","viewId","params"?,"title"?,"nonce"}`,
 /// `{"type":"window","op":"appearance","value":"system|light|dark"}`, `{"type":"openExternal","url":"https://…"}`,
 /// `{"type":"occlude","on":bool}`, `{"type":"occlusionPainted","seq":n}` or `{"type":"viewport","w":n,"h":n}`;
 /// `{"type":"window","op":"showMain"}`, `{"type":"window","op":"stage","value":"strip"|"full","width"?:n}`,
 /// `{"type":"window","op":"grow","edge":"right","by":n}`; and the runtime messages `runtime.views`, `runtime.send`,
-/// `runtime.absorbed`, `runtime.focus` and `runtime.pull` (see [`ShellIpc`]).
+/// `runtime.absorbed`, `runtime.focus` and `runtime.pull`; and `glass` (see [`ShellIpc`]).
 /// Anything else is an error (and is ignored).
 pub fn parse(body: &str) -> MiniResult<ShellIpc> {
     if body.len() > MAX_RUNTIME_BODY {
@@ -453,7 +513,7 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
     }
     let v: Value = serde_json::from_str(body).map_err(|_| MiniError::invalid("That message is not JSON."))?;
     let kind = v.get("type").and_then(|t| t.as_str());
-    if body.len() > MAX_BODY && kind != Some("runtime.send") {
+    if body.len() > MAX_BODY && !matches!(kind, Some("runtime.send" | "glass")) {
         return Err(MiniError::invalid("That message is too large."));
     }
     match kind {
@@ -566,6 +626,7 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
             let items = parse_app_menu_items(&v)?;
             Ok(ShellIpc::AppMenuSync { title, items })
         }
+        Some("glass") => parse_glass(&v).map(ShellIpc::Glass),
         Some("openExternal") => {
             let url = v.get("url").and_then(|u| u.as_str()).ok_or_else(|| MiniError::invalid("url is required."))?;
             Ok(ShellIpc::OpenExternal(validate_external_url(url)?))
@@ -1052,5 +1113,80 @@ mod tests {
                 ],
             }
         );
+    }
+
+    #[test]
+    fn glass_sync_and_config_parse() {
+        let sync = r#"{"type":"glass","op":"sync","panels":[{"id":"sidebar","x":0,"y":28,"w":240,"h":600,"radius":16,"style":"regular"},{"id":"card-1","x":260,"y":40,"w":300,"h":120,"radius":12,"style":"clear","tint":[0.1,0.2,0.3,0.4]}]}"#;
+        let ShellIpc::Glass(GlassIpc::Sync(panels)) = parse(sync).unwrap() else { panic!("not a glass sync") };
+        assert_eq!(panels.len(), 2);
+        assert_eq!(panels[0].id, "sidebar");
+        assert_eq!(panels[1].tint, Some([0.1, 0.2, 0.3, 0.4]));
+        assert_eq!((panels[0].depth, panels[0].group.as_deref()), (0, None));
+        let deep = r#"{"type":"glass","op":"sync","panels":[{"id":"a","x":0,"y":0,"w":40,"h":40,"radius":20,"style":"regular","depth":2,"group":"toolbar"},{"id":"b","x":50,"y":0,"w":40,"h":40,"radius":20,"style":"regular","depth":1,"group":"toolbar"}]}"#;
+        let ShellIpc::Glass(GlassIpc::Sync(panels)) = parse(deep).unwrap() else { panic!("not a glass sync") };
+        assert_eq!(panels.iter().map(|p| (p.depth, p.group.as_deref())).collect::<Vec<_>>(), [(2, Some("toolbar")), (1, Some("toolbar"))]);
+        assert_eq!(parse(r#"{"type":"glass","op":"sync","panels":[]}"#).unwrap(), ShellIpc::Glass(GlassIpc::Sync(vec![])));
+        assert_eq!(
+            parse(r#"{"type":"glass","op":"config","enabled":true,"wallpaper":"/Users/me/Pictures/sea.jpg"}"#).unwrap(),
+            ShellIpc::Glass(GlassIpc::Config { enabled: true, wallpaper: Some("/Users/me/Pictures/sea.jpg".into()), reflection: Reflection::default() })
+        );
+        assert_eq!(parse(r#"{"type":"glass","op":"config","enabled":false,"wallpaper":null}"#).unwrap(), ShellIpc::Glass(GlassIpc::Config { enabled: false, wallpaper: None, reflection: Reflection::default() }));
+        assert_eq!(parse(r#"{"type":"glass","op":"config","enabled":true}"#).unwrap(), ShellIpc::Glass(GlassIpc::Config { enabled: true, wallpaper: None, reflection: Reflection::default() }));
+        assert_eq!(
+            parse(r#"{"type":"glass","op":"config","enabled":true,"reflection":{"rim":60,"sheen":40.5,"bloom":0,"angle":315,"follow":true}}"#).unwrap(),
+            ShellIpc::Glass(GlassIpc::Config { enabled: true, wallpaper: None, reflection: Reflection { rim: 60.0, sheen: 40.5, bloom: 0.0, angle: 315.0, follow: true } })
+        );
+        assert_eq!(
+            parse(r#"{"type":"glass","op":"config","enabled":true,"reflection":{"rim":20}}"#).unwrap(),
+            ShellIpc::Glass(GlassIpc::Config { enabled: true, wallpaper: None, reflection: Reflection { rim: 20.0, ..Reflection::default() } })
+        );
+        assert_eq!(parse(r#"{"type":"glass","op":"config","enabled":true,"reflection":null}"#).unwrap(), ShellIpc::Glass(GlassIpc::Config { enabled: true, wallpaper: None, reflection: Reflection::default() }));
+        assert_eq!(parse(r#"{"type":"glass","op":"pointer","x":412.5,"y":-3}"#).unwrap(), ShellIpc::Glass(GlassIpc::Pointer { x: 412.5, y: -3.0 }));
+    }
+
+    #[test]
+    fn bad_glass_messages_are_refused() {
+        let p = r#"{"id":"a","x":0,"y":0,"w":10,"h":10,"radius":4,"style":"regular"}"#;
+        for bad in [
+            r#"{"type":"glass"}"#.to_string(),
+            r#"{"type":"glass","op":"blur"}"#.into(),
+            r#"{"type":"glass","op":"sync"}"#.into(),
+            r#"{"type":"glass","op":"sync","panels":{}}"#.into(),
+            format!(r#"{{"type":"glass","op":"sync","panels":[{p},{p}]}}"#),
+            r#"{"type":"glass","op":"sync","panels":[{"id":"a","x":0,"y":0,"w":10,"h":10,"radius":4,"style":"frosted"}]}"#.into(),
+            r#"{"type":"glass","op":"sync","panels":[{"id":"","x":0,"y":0,"w":10,"h":10,"radius":4,"style":"regular"}]}"#.into(),
+            r#"{"type":"glass","op":"sync","panels":[{"id":"a","x":0,"y":0,"w":-10,"h":10,"radius":4,"style":"regular"}]}"#.into(),
+            r#"{"type":"glass","op":"sync","panels":[{"id":"a","y":0,"w":10,"h":10,"radius":4,"style":"regular"}]}"#.into(),
+            r#"{"type":"glass","op":"config"}"#.into(),
+            r#"{"type":"glass","op":"config","enabled":"yes"}"#.into(),
+            r#"{"type":"glass","op":"config","enabled":true,"wallpaper":"relative.jpg"}"#.into(),
+            r#"{"type":"glass","op":"config","enabled":true,"wallpaper":7}"#.into(),
+            r#"{"type":"glass","op":"config","enabled":true,"reflection":{"rim":101}}"#.into(),
+            r#"{"type":"glass","op":"config","enabled":true,"reflection":{"sheen":-1}}"#.into(),
+            r#"{"type":"glass","op":"config","enabled":true,"reflection":{"bloom":"high"}}"#.into(),
+            r#"{"type":"glass","op":"config","enabled":true,"reflection":{"angle":361}}"#.into(),
+            r#"{"type":"glass","op":"config","enabled":true,"reflection":{"follow":1}}"#.into(),
+            r#"{"type":"glass","op":"config","enabled":true,"reflection":[60,40]}"#.into(),
+            r#"{"type":"glass","op":"sync","panels":[{"id":"a","x":0,"y":0,"w":1,"h":1,"radius":0,"style":"regular","depth":3}]}"#.into(),
+            r#"{"type":"glass","op":"sync","panels":[{"id":"a","x":0,"y":0,"w":1,"h":1,"radius":0,"style":"regular","depth":-1}]}"#.into(),
+            r#"{"type":"glass","op":"sync","panels":[{"id":"a","x":0,"y":0,"w":1,"h":1,"radius":0,"style":"regular","depth":1.5}]}"#.into(),
+            r#"{"type":"glass","op":"sync","panels":[{"id":"a","x":0,"y":0,"w":1,"h":1,"radius":0,"style":"regular","group":""}]}"#.into(),
+            r#"{"type":"glass","op":"sync","panels":[{"id":"a","x":0,"y":0,"w":1,"h":1,"radius":0,"style":"regular","group":"no spaces"}]}"#.into(),
+            r#"{"type":"glass","op":"sync","panels":[{"id":"a","x":0,"y":0,"w":1,"h":1,"radius":0,"style":"regular","group":7}]}"#.into(),
+            format!(r#"{{"type":"glass","op":"sync","panels":[{{"id":"a","x":0,"y":0,"w":1,"h":1,"radius":0,"style":"regular","group":"{}"}}]}}"#, "g".repeat(129)),
+            r#"{"type":"glass","op":"pointer","x":1}"#.into(),
+            r#"{"type":"glass","op":"pointer","x":1,"y":"2"}"#.into(),
+            r#"{"type":"glass","op":"pointer","x":1e9,"y":2}"#.into(),
+        ] {
+            assert!(parse(&bad).is_err(), "{bad}");
+        }
+        let many = vec![r#"{"id":"PLACEHOLDER","x":0,"y":0,"w":10,"h":10,"radius":4,"style":"regular"}"#; MAX_PANELS + 1]
+            .iter()
+            .enumerate()
+            .map(|(i, s)| s.replace("PLACEHOLDER", &format!("p{i}")))
+            .collect::<Vec<_>>()
+            .join(",");
+        assert!(parse(&format!(r#"{{"type":"glass","op":"sync","panels":[{many}]}}"#)).is_err());
     }
 }

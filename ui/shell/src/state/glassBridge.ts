@@ -1,0 +1,464 @@
+// The Liquid Glass bridge (design 2026-11-21-liquid-glass § 2): the shell tells the desktop's native glass layer what
+// to draw. `config` carries the settings (answered with `window.__MINI_SHELL__.glass({supported, enabled})`); `sync`
+// carries every glass panel of the window in window CSS pixels, at most once per animation frame and only when
+// something changed; `pointer` pulls the reflection's sheen while `reflection.follow` is on.
+//
+// Panels come from two sources: shell elements marked `data-glass`, and app frames, which report the `data-glass`
+// elements of their own document through the SDK (`glass.panels`, CONTRACT § 5). The shell offsets an app's panels by
+// its iframe's rect and clips them to it; a hidden frame contributes nothing.
+//
+// Marking an element (shell or app): `data-glass` ("" or "regular": the standard glass; "clear": the clear variant),
+// optional `data-glass-id` (stable id, else one is assigned), `data-glass-radius` (px, else the computed corner
+// radius), `data-glass-depth` (drop shadow 0, 1 or 2; default 0) and `data-glass-group` (panels with the same group
+// share one native container and blend where they come close; app groups are namespaced by frame, so two apps never
+// merge). Draw order is list order: app frames' panels first, then the shell's in document order, so shell popovers
+// and menus sit above app glass. Every panel gets a legibility floor over the person's tint ([`floorTint`]), as thick as
+// the clarity setting asks (at clarity 0 text on it stays readable on any wallpaper); a shell element that carries content marks `data-glass-tint="content"` and gets
+// the content floor, which also covers the kit's translucent surfaces.
+//
+// Wire format and limits: crates/mini-desktop/src/glass.rs and ipc.rs (`parse_glass`). A sync with one bad panel is
+// rejected whole there, so everything is checked here first.
+import { computed, effect, signal } from "@preact/signals";
+import type { GlassPanelReport } from "./bridgeMsg";
+import { effectiveLook, glassClarity, glassMotion, glassReflection, glassStyle, glassTint, glassTintStrength, glassWallpaper, lookPref, reduceTransparency, setGlassSupported, type GlassReflection, type GlassStyle, type GlassTint } from "./glass";
+import { isDesktop, postDesktop } from "./occlusion";
+import { shellZoom, toWindowRect, type Rect } from "../frame/rect";
+
+// ───────────────────────────── limits (glass.rs) ─────────────────────────────
+
+export const MAX_PANELS = 128;
+export const MAX_COORD = 100_000;
+export const MAX_RADIUS = 1_000;
+/** Deepest drop shadow (glass.rs `MAX_DEPTH`); an element that does not say gets [`DEFAULT_DEPTH`]. */
+export const MAX_DEPTH = 2;
+export const DEFAULT_DEPTH = 0;
+/** Native wallpaper paths: absolute, at most 1024 bytes, no control characters (ipc.rs). */
+const MAX_PATH = 1024;
+/** Tint alpha at full strength: past this the glass reads as a solid fill. */
+export const MAX_TINT_ALPHA = 0.5;
+/**
+ * What a panel carries: `content` is the stage (pages and apps, with translucent kit surfaces laid on the glass);
+ * `chrome` is everything else (the sidebar, the band capsules, the island, app panels): labels and controls sit straight
+ * on the glass.
+ */
+export type PanelKind = "chrome" | "content";
+/**
+ * The full legibility floor: alpha of the theme base (black in dark theme, white in light) under every panel, per kind, at
+ * clarity 0 and under Increase Contrast. Our text is in the webview, so the native glass cannot adapt it to what shows through; the
+ * floor gives the theme's ink a known worst case instead. Over the worst wallpaper (white behind dark theme, black behind
+ * light), with the glass itself assumed to add nothing (true of Clear, conservative for Regular), every Liquid ink used
+ * for text (ink, ink2, muted, faint, link, status inks) keeps the kit's 4.5:1 on chrome, on a selected row, and on every
+ * kit surface on the stage (liquidTokens.test.ts). The stage sits a little higher than chrome because its surfaces are
+ * light washes that lift what is behind the text. Below about .76 / .72 the muted and status inks would have to wash out
+ * to near white or black to keep 4.5:1; above it the wallpaper's colour stops coming through.
+ */
+export const TINT_FLOOR = { chrome: { dark: 0.76, light: 0.72 }, content: { dark: 0.78, light: 0.74 } } as const;
+export const TINT_FLOOR_CONTRAST = { chrome: { dark: 0.82, light: 0.8 }, content: { dark: 0.82, light: 0.8 } } as const;
+/**
+ * The floor at clarity 100: Clear glass almost untinted, chrome and content keeping their offset. Light sits lower than dark
+ * because a white wash veils a photo more than a black one of the same alpha (it lifts the shadows, where the eye is most
+ * sensitive). Here the text no longer has a guarantee: it relies on the wallpaper and the person's eye.
+ */
+export const TINT_FLOOR_SHEER = { chrome: { dark: 0.15, light: 0.12 }, content: { dark: 0.17, light: 0.14 } } as const;
+/**
+ * Regular glass draws its own frosted material and Clear does not, and the desktop sends both the same tint
+ * (glass.rs `setTintColor`), so a floor that looks right on Clear reads as a slab on Regular. As clarity rises Regular's
+ * floor is thinned by this much more (as a tint alpha), reaching the bare material before clarity 100. At clarity 0 it is
+ * not credited: the material adapts to what is behind it, so it cannot stand in for the guaranteed floor.
+ */
+export const REGULAR_FROST = 0.3;
+
+/**
+ * A panel exactly as `glass sync` sends it. `tint` is `[r, g, b, a]` in 0..=1, or null for untinted; `depth` is the drop
+ * shadow, always sent (native defaults to none); `group` only when the element has one.
+ */
+export interface GlassPanel { id: string; x: number; y: number; w: number; h: number; radius: number; style: GlassStyle; tint: Rgba | null; depth: number; group?: string }
+export type Rgba = [number, number, number, number];
+type Rgb = [number, number, number];
+
+/** One glass element, measured, before ids are namespaced and the look applied. `rect` is in window CSS pixels. */
+export interface Measured { id: string; rect: Rect; radius: number; depth: number; style?: GlassStyle; group?: string; content?: boolean }
+
+/** The look applied to every panel: `style` unless it picks its own, and the tint for each style and kind of panel. */
+export interface PanelLook { style: GlassStyle; tint: Record<GlassStyle, Record<PanelKind, Rgba>> }
+
+// ───────────────────────────── pure parts ─────────────────────────────
+
+/** Native ids: an ASCII letter or digit first, then letters, digits, `.`, `_`, `-`; at most 128 bytes (ipc.rs `is_id`). */
+export const isPanelId = (s: string) => s.length <= 128 && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(s);
+
+/** The overlap of two rects, or null when they do not overlap. */
+export function clip(r: Rect, to: Rect): Rect | null {
+  const x0 = Math.max(r.x, to.x), y0 = Math.max(r.y, to.y);
+  const x1 = Math.min(r.x + r.w, to.x + to.w), y1 = Math.min(r.y + r.h, to.y + to.h);
+  return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+}
+
+/**
+ * An app's reported panels (iframe viewport CSS pixels) → window CSS pixels: scaled by the shell's own zoom (the iframe
+ * renders inside it), offset by the iframe's window rect, clipped to it. Ids get the frame's prefix.
+ */
+export function placeFramePanels(panels: readonly GlassPanelReport[], frame: Rect, zoom: number, prefix: string): Measured[] {
+  const out: Measured[] = [];
+  for (const p of panels) {
+    const local = toWindowRect({ left: p.x, top: p.y, right: p.x + p.w, bottom: p.y + p.h }, zoom);
+    const rect = clip({ x: frame.x + local.x, y: frame.y + local.y, w: local.w, h: local.h }, frame);
+    if (!rect) continue;
+    const radius = p.radius * (Number.isFinite(zoom) && zoom > 0 ? zoom : 1);
+    // Groups are namespaced like ids, so two apps cannot share a container (an invalid result is dropped in buildPanels).
+    out.push({ id: `${prefix}${p.id}`, rect, radius, depth: p.depth, ...(p.style ? { style: p.style } : {}), ...(p.group ? { group: `${prefix}${p.group}` } : {}) });
+  }
+  return out;
+}
+
+const inCoord = (n: number) => Number.isFinite(n) && Math.abs(n) <= MAX_COORD;
+
+/** An element's drop shadow from `data-glass-depth`: a whole number in 0..=[`MAX_DEPTH`], [`DEFAULT_DEPTH`] when absent or unreadable. */
+export function depthOf(raw: string | number | undefined): number {
+  const n = typeof raw === "number" ? raw : raw === undefined || raw.trim() === "" ? NaN : Number(raw);
+  return Number.isFinite(n) ? Math.min(MAX_DEPTH, Math.max(0, Math.round(n))) : DEFAULT_DEPTH;
+}
+
+/**
+ * Every measured element → the `sync` panel list, in the order given (the draw order): ids unique and valid, rects in
+ * range, the radius no larger than half the short side, depth a whole number in range, at most [`MAX_PANELS`]. An
+ * element that cannot be drawn is dropped, and a group id that is not valid is dropped from its panel, rather than
+ * failing the whole sync natively.
+ */
+export function buildPanels(items: readonly Measured[], look: PanelLook): GlassPanel[] {
+  const seen = new Set<string>();
+  const out: GlassPanel[] = [];
+  for (const m of items) {
+    if (out.length >= MAX_PANELS) break;
+    const { x, y, w, h } = m.rect;
+    if (!isPanelId(m.id) || seen.has(m.id) || !inCoord(x) || !inCoord(y) || !inCoord(w) || !inCoord(h) || w <= 0 || h <= 0) continue;
+    seen.add(m.id);
+    const r = Number.isFinite(m.radius) ? Math.min(Math.max(0, m.radius), w / 2, h / 2, MAX_RADIUS) : 0;
+    const group = m.group !== undefined && isPanelId(m.group) ? m.group : undefined;
+    const style = m.style ?? look.style;
+    out.push({ id: m.id, x, y, w, h, radius: Math.round(r * 2) / 2, style, tint: look.tint[style][m.content ? "content" : "chrome"], depth: depthOf(m.depth), ...(group ? { group } : {}) });
+  }
+  return out;
+}
+
+/**
+ * The panel tint for the person's choice. Strength 0..=100 maps to alpha 0..=[`MAX_TINT_ALPHA`]. Increase Contrast
+ * (design § 9, "Accessibility") makes the tint stronger, and tints untinted glass toward the theme's ground.
+ */
+export function tintRgba(tint: GlassTint, strength: number, o: { contrast: boolean; dark: boolean; accent: Rgb | null }): Rgba | null {
+  const s = Number.isFinite(strength) ? Math.min(Math.max(strength, 0), 100) / 100 : 0;
+  let alpha = tint === "none" ? 0 : s * MAX_TINT_ALPHA;
+  let rgb: Rgb | null = tint === "dark" ? [0, 0, 0] : tint === "light" ? [1, 1, 1] : tint === "accent" ? o.accent : null;
+  if (o.contrast) {
+    rgb ??= o.dark ? [0, 0, 0] : [1, 1, 1];
+    alpha = Math.min(0.6, Math.max(alpha * 1.5, 0.25));
+  }
+  if (!rgb || alpha <= 0) return null;
+  return [r3(rgb[0]), r3(rgb[1]), r3(rgb[2]), r3(alpha)];
+}
+
+/** What the floor under a panel depends on: Increase Contrast, the theme, the clarity setting (0–100) and the panel's style. */
+export interface FloorOptions { contrast: boolean; dark: boolean; clarity: number; style: GlassStyle }
+
+const density = (alpha: number) => -Math.log(1 - alpha);
+/**
+ * The floor's alpha for a panel of `kind`. Clarity 0 is the full floor ([`TINT_FLOOR`]), 100 the sheer one
+ * ([`TINT_FLOOR_SHEER`]), less [`REGULAR_FROST`] on Regular glass. In between the curve is linear in optical density
+ * (−ln(1 − alpha)), so the share of the wallpaper that comes through (1 − alpha) changes by the same factor at each step,
+ * which the eye sees as even steps; linear in alpha would barely change the look over the first half of the slider and
+ * then rush. Increase Contrast keeps its own floor whatever the clarity, as Reduce Transparency wins over the look.
+ */
+export function floorAlpha(kind: PanelKind, o: FloorOptions): number {
+  const theme = o.dark ? "dark" : "light";
+  if (o.contrast) return TINT_FLOOR_CONTRAST[kind][theme];
+  const t = o.clarity / 100;
+  const sheer = density(TINT_FLOOR_SHEER[kind][theme]) - (o.style === "regular" ? density(REGULAR_FROST) : 0);
+  return r3(Math.max(0, 1 - Math.exp(-(density(TINT_FLOOR[kind][theme]) * (1 - t) + sheer * t))));
+}
+
+/**
+ * The tint a panel of `kind` is sent with: the person's own tint (`user`, from [`tintRgba`], already stronger under
+ * Increase Contrast) with the theme's legibility floor ([`floorAlpha`]) laid over it, as one colour is laid over another
+ * (source-over). Their tint adds to the floor and never replaces it: whatever it is (Light in the dark theme, a bright
+ * accent), what lies under the floor is at worst the worst wallpaper, so the floor's contrast guarantee holds. The
+ * result is never more transparent than the floor.
+ */
+export function floorTint(user: Rgba | null, kind: PanelKind, o: FloorOptions): Rgba {
+  const a0 = floorAlpha(kind, o);
+  const c0 = o.dark ? 0 : 1;
+  if (!user) return [c0, c0, c0, a0];
+  const [r, g, b, a1] = user;
+  const a = a0 + a1 * (1 - a0);
+  const mix = (c1: number) => r3((c0 * a0 + c1 * a1 * (1 - a0)) / a);
+  return [mix(r), mix(g), mix(b), r3(a)];
+}
+
+const r3 = (n: number) => Math.round(n * 1000) / 1000;
+
+/** `rgb(…)` / `rgba(…)` from `getComputedStyle` → 0..=1 channels. */
+export function parseCssRgb(css: string): Rgb | null {
+  const m = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/.exec(css.trim());
+  if (!m) return null;
+  const c = [m[1], m[2], m[3]].map((v) => Math.min(Math.max(Number(v) / 255, 0), 1));
+  return c.some((v) => !Number.isFinite(v)) ? null : (c as Rgb);
+}
+
+/** A wallpaper path the desktop will take (an absolute path), or null for "no wallpaper". */
+export function wallpaperPath(p: string | null): string | null {
+  if (typeof p !== "string" || !p.startsWith("/") || new TextEncoder().encode(p).length > MAX_PATH) return null;
+  // eslint-disable-next-line no-control-regex
+  return /[\u0000-\u001f\u007f-\u009f]/.test(p) ? null : p;
+}
+
+const clampTo = (n: number, max: number) => (Number.isFinite(n) ? Math.min(Math.max(n, 0), max) : 0);
+
+/**
+ * The `glass config` message. `enabled` follows the Look choice and Reduce Transparency, not `supported` (the answer
+ * to this very message is how the shell learns `supported`). The sheen follows the pointer only under full motion
+ * and without the OS's Reduce Motion (design § 9).
+ */
+export function configMessage(p: { look: "classic" | "liquid"; reduceTransparency: boolean; wallpaper: string | null; reflection: GlassReflection; motionFull: boolean; reduceMotion: boolean }) {
+  const enabled = p.look === "liquid" && !p.reduceTransparency;
+  const r = p.reflection;
+  return {
+    type: "glass", op: "config", enabled,
+    wallpaper: enabled ? wallpaperPath(p.wallpaper) : null,
+    reflection: { rim: clampTo(r.rim, 100), sheen: clampTo(r.sheen, 100), bloom: clampTo(r.bloom, 100), angle: clampTo(r.angle, 360), follow: !!r.follow && p.motionFull && !p.reduceMotion },
+  };
+}
+
+/**
+ * The desktop's answer to `config`: `{supported, enabled, increaseContrast?}`. `increaseContrast` is the system
+ * setting as AppKit reports it (absent from older hosts: false).
+ */
+export function parseGlassState(raw: unknown): { supported: boolean; enabled: boolean; increaseContrast: boolean } | null {
+  if (!raw || typeof raw !== "object") return null;
+  const m = raw as Record<string, unknown>;
+  if (typeof m.supported !== "boolean" || typeof m.enabled !== "boolean") return null;
+  if (m.increaseContrast !== undefined && typeof m.increaseContrast !== "boolean") return null;
+  return { supported: m.supported, enabled: m.enabled, increaseContrast: m.increaseContrast === true };
+}
+
+// ───────────────────────────── live state ─────────────────────────────
+
+const media = (q: string) => (typeof window === "undefined" ? undefined : window.matchMedia?.(q));
+function mediaSignal(q: string) {
+  const m = media(q);
+  const s = signal(!!m?.matches);
+  m?.addEventListener?.("change", (e) => { s.value = e.matches; });
+  return s;
+}
+/** The OS's Reduce Motion: no sheen follow (design § 9). */
+export const reduceMotion = mediaSignal("(prefers-reduced-motion: reduce)");
+/** The OS's Increase Contrast as the web view sees it. */
+const contrastMedia = mediaSignal("(prefers-contrast: more)");
+/** The OS's Increase Contrast as the desktop reports it (AppKit; authoritative where the web view does not say). */
+const contrastNative = signal(false);
+/** The OS's Increase Contrast, from either source: a stronger tint (design § 9). */
+export const increaseContrast = computed(() => contrastMedia.value || contrastNative.value);
+
+/** Whether the native layer last said it is drawing glass (the `enabled` of `__MINI_SHELL__.glass`). */
+export const glassNativeEnabled = signal(false);
+
+/** Called by the desktop with `{supported, enabled, increaseContrast}`. Exposed as `window.__MINI_SHELL__.glass`. */
+export function receiveGlassState(raw: unknown): boolean {
+  const s = parseGlassState(raw);
+  if (!s) return false;
+  setGlassSupported(s.supported);
+  contrastNative.value = s.increaseContrast;
+  if (s.enabled && !glassNativeEnabled.value) lastSent = null; // freshly on: send the whole list again
+  glassNativeEnabled.value = s.enabled;
+  scheduleGlass();
+  return true;
+}
+
+interface FrameEntry { prefix: string; el: Element; visible: () => boolean; panels: readonly GlassPanelReport[] }
+const frames = new Map<number, FrameEntry>();
+let nextFrame = 1;
+
+/** A handle an app frame keeps for its iframe: hand it the app's panel reports; dispose on unmount. */
+export interface GlassFrame { report(panels: readonly GlassPanelReport[]): void; changed(): void; dispose(): void }
+
+/**
+ * Register an app's iframe as a glass source. `visible` is read on every collection (a hidden frame contributes
+ * nothing). Panel ids are namespaced `f<n>.` so two apps never collide.
+ */
+export function registerGlassFrame(el: Element, visible: () => boolean): GlassFrame {
+  const key = nextFrame++;
+  const entry: FrameEntry = { prefix: `f${key}.`, el, visible, panels: [] };
+  frames.set(key, entry);
+  observe(el);
+  return {
+    report(panels) { entry.panels = panels; scheduleGlass(); },
+    changed: scheduleGlass,
+    dispose() { if (frames.delete(key)) { unobserve(el); scheduleGlass(); } },
+  };
+}
+
+const autoIds = new WeakMap<Element, string>();
+let nextShellId = 1;
+
+/** The shell document's own `[data-glass]` elements, measured in window CSS pixels. */
+export function measureShell(doc: Document, zoom: number): Measured[] {
+  const out: Measured[] = [];
+  for (const el of Array.from(doc.querySelectorAll<HTMLElement>("[data-glass]"))) {
+    const rect = toWindowRect(el.getBoundingClientRect(), zoom);
+    if (rect.w <= 0 || rect.h <= 0) continue;
+    const cs = getComputedStyle(el);
+    if (cs.visibility === "hidden") continue;
+    observe(el);
+    const given = el.dataset.glassId;
+    let id = given && isPanelId(given) ? given : autoIds.get(el);
+    if (!id) autoIds.set(el, (id = `g${nextShellId++}`));
+    const radius = Number(el.dataset.glassRadius ?? parseFloat(cs.borderTopLeftRadius));
+    const style = el.dataset.glass === "clear" ? "clear" : el.dataset.glass === "regular" ? "regular" : undefined;
+    const group = el.dataset.glassGroup;
+    const content = el.dataset.glassTint === "content";
+    out.push({ id: `s.${id}`, rect, radius: (Number.isFinite(radius) ? radius : 0) * zoom, depth: depthOf(el.dataset.glassDepth), ...(style ? { style } : {}), ...(group ? { group: `s.${group}` } : {}), ...(content ? { content } : {}) });
+  }
+  return out;
+}
+
+/** Every app frame's panels, placed in the window. */
+function measureFrames(zoom: number): Measured[] {
+  const out: Measured[] = [];
+  for (const f of frames.values()) {
+    if (!f.panels.length || !f.visible() || !f.el.isConnected) continue;
+    const rect = toWindowRect(f.el.getBoundingClientRect(), zoom);
+    if (rect.w > 0 && rect.h > 0) out.push(...placeFramePanels(f.panels, rect, zoom, f.prefix));
+  }
+  return out;
+}
+
+/** The kit accent (`--accent`, which follows the system accent), resolved through a probe element. */
+function accentRgb(): Rgb | null {
+  if (typeof document === "undefined" || !document.body) return null;
+  const probe = document.createElement("span");
+  probe.style.cssText = "position:absolute;visibility:hidden;color:var(--accent)";
+  document.body.appendChild(probe);
+  try { return parseCssRgb(getComputedStyle(probe).color); } finally { probe.remove(); }
+}
+
+let darkTheme: () => boolean = () => false;
+/** The look every panel gets unless it picks its own style. Reactive: re-syncs when a setting changes. */
+const panelLook = computed<PanelLook>(() => {
+  const o = { contrast: increaseContrast.value, dark: darkTheme() };
+  const user = tintRgba(glassTint.value, glassTintStrength.value, { ...o, accent: glassTint.value === "accent" ? accentRgb() : null });
+  const forStyle = (style: GlassStyle) => {
+    const f = { ...o, clarity: glassClarity.value, style };
+    return { chrome: floorTint(user, "chrome", f), content: floorTint(user, "content", f) };
+  };
+  return { style: glassStyle.value, tint: { regular: forStyle("regular"), clear: forStyle("clear") } };
+});
+
+/** Glass is synced only while it is the look actually shown. */
+const active = computed(() => effectiveLook.value === "liquid");
+
+let raf = 0;
+let followUntil = 0;
+let lastSent: string | null = null;
+
+/** Collect and post on the next animation frame (coalesced: one sync per frame at most). */
+export function scheduleGlass(): void {
+  if (raf || typeof requestAnimationFrame === "undefined") return;
+  raf = requestAnimationFrame(flush);
+}
+
+function flush() {
+  raf = 0;
+  if (!active.value || typeof document === "undefined") return;
+  const zoom = shellZoom();
+  // App glass first, shell glass after it: later panels draw on top, so shell popovers sit above app panels.
+  const panels = buildPanels([...measureFrames(zoom), ...measureShell(document, zoom)], panelLook.value);
+  const key = JSON.stringify(panels);
+  if (key !== lastSent) {
+    lastSent = key;
+    postDesktop({ type: "glass", op: "sync", panels });
+  }
+  // A CSS transition or animation moves elements without resizing them: follow it frame by frame (design § 9,
+  // "sync in the same frame, no implicit animations"). So does a live pane drag or sidebar resize.
+  if (performance.now() < followUntil || document.querySelector(".shell.is-resizing, .shell.is-dragging")) scheduleGlass();
+}
+
+function follow(ms = 1000) { followUntil = Math.max(followUntil, performance.now() + ms); scheduleGlass(); }
+
+// Resize observation: shell glass elements and app iframes. Created on first use (not in tests without a DOM).
+let ro: ResizeObserver | null = null;
+const observed = new Set<Element>();
+function observe(el: Element) {
+  if (observed.has(el) || typeof ResizeObserver === "undefined") return;
+  ro ??= new ResizeObserver(() => scheduleGlass());
+  ro.observe(el);
+  observed.add(el);
+}
+function unobserve(el: Element) { if (observed.delete(el)) ro?.unobserve(el); }
+
+let installed = false;
+
+/**
+ * Wire the bridge to the desktop. Idempotent; call once at startup. `dark` reads the resolved theme (a signal read, so
+ * the tint follows it); passed in because store.ts must not be imported from state modules it imports.
+ */
+export function installGlassBridge(opts: { dark: () => boolean }): void {
+  darkTheme = opts.dark;
+  const w = typeof window === "undefined" ? undefined : (window as Window & { __MINI_SHELL__?: Record<string, unknown> });
+  if (installed || !w) return;
+  installed = true;
+  const hook = () => { w.__MINI_SHELL__ = Object.assign(w.__MINI_SHELL__ ?? {}, { glass: receiveGlassState }); };
+  hook();
+  // main.tsx replaces `__MINI_SHELL__` after the imports ran: add ours again once it did.
+  queueMicrotask(hook);
+  setTimeout(hook, 0);
+  if (!isDesktop()) return;
+
+  effect(() => {
+    postDesktop(configMessage({
+      look: lookPref.value, reduceTransparency: reduceTransparency.value, wallpaper: glassWallpaper.value,
+      reflection: glassReflection.value, motionFull: glassMotion.value === "full", reduceMotion: reduceMotion.value,
+    }));
+  });
+
+  // Anything that can move, add or restyle a glass element schedules a collection; only while glass is shown.
+  const onScroll = () => scheduleGlass();
+  const onAnim = () => follow();
+  const mo = typeof MutationObserver === "undefined" ? null : new MutationObserver(() => scheduleGlass());
+  let pointerRaf = 0;
+  let pointer: { x: number; y: number } | null = null;
+  const onPointer = (e: PointerEvent) => {
+    pointer = { x: e.clientX, y: e.clientY };
+    if (pointerRaf) return;
+    pointerRaf = requestAnimationFrame(() => {
+      pointerRaf = 0;
+      if (!pointer) return;
+      const z = shellZoom();
+      postDesktop({ type: "glass", op: "pointer", x: Math.round(pointer.x * z), y: Math.round(pointer.y * z) });
+    });
+  };
+  const following = computed(() => active.value && glassReflection.value.follow && glassMotion.value === "full" && !reduceMotion.value);
+
+  effect(() => {
+    if (!active.value) { lastSent = null; return; }
+    // Read the look here too, so a settings change re-syncs.
+    void panelLook.value;
+    mo?.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-glass", "data-glass-id", "data-glass-radius", "data-glass-depth", "data-glass-group", "data-glass-tint", "class", "style", "hidden"] });
+    w.addEventListener("resize", onScroll);
+    document.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    for (const t of ["transitionrun", "animationstart"]) document.addEventListener(t, onAnim, true);
+    for (const t of ["transitionend", "transitioncancel", "animationend"]) document.addEventListener(t, onScroll, true);
+    lastSent = null;
+    scheduleGlass();
+    return () => {
+      mo?.disconnect();
+      w.removeEventListener("resize", onScroll);
+      document.removeEventListener("scroll", onScroll, { capture: true });
+      for (const t of ["transitionrun", "animationstart"]) document.removeEventListener(t, onAnim, true);
+      for (const t of ["transitionend", "transitioncancel", "animationend"]) document.removeEventListener(t, onScroll, true);
+    };
+  });
+
+  effect(() => {
+    if (!following.value) return;
+    w.addEventListener("pointermove", onPointer, { passive: true });
+    return () => { w.removeEventListener("pointermove", onPointer); pointer = null; };
+  });
+}

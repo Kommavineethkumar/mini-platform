@@ -3,6 +3,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { Button, ErrorNote, formatShortcut, getTextSize, onMotion, onTextSize, reducedMotion, Segmented, Select, setMotion, setTextSize, TEXT_SIZES, type TextSize } from "@mini/kit";
 import { apps as installedApps, motionPref, setTheme, themePref, type ThemePref } from "../../state";
+import { reduceTransparency } from "../../state/glass";
 import { chooseIsland } from "../../state/islandChoice";
 import { presenter } from "../../state/islandWire";
 import { sidebarCollapsed, sidebarHidden, sidebarHoverReveal, sidebarTint, setSidebarTint, sidebarTransparency, setSidebarTransparency } from "../../state/store";
@@ -11,6 +12,7 @@ import { LAYOUTS, type SidebarLayout } from "../../state/sidebarModel";
 import type { PageProps } from "../common/shell";
 import { useCoreSettings } from "./core";
 import { ACCENTS, DENSITIES, accentPref, contrastPref, densityPref, setAccent, setContrast, setDensity, setTransparency, transparencyPref, type Accent, type Contrast, type Density, type Transparency } from "../../state/appearance";
+import { LiquidGlassGroup, LookSetting } from "./LiquidGlass";
 import { Loading } from "../common/ui";
 import { Setting, SettingGroup, SectionHead } from "./SettingsUi";
 import { AutoLookSettings } from "../../frame/AutoLookSettings";
@@ -30,14 +32,7 @@ export function Appearance(props: PageProps) {
   }, []);
   const pref = motionPref.value;
   const motion: "full" | "reduced" = pref === "system" ? (osReduced ? "reduced" : "full") : pref;
-  const [reduceTransparency, setReduceTransparency] = useState(() => !!window.matchMedia?.("(prefers-reduced-transparency: reduce)").matches);
-  useEffect(() => {
-    const media = window.matchMedia?.("(prefers-reduced-transparency: reduce)");
-    const change = (e: MediaQueryListEvent) => setReduceTransparency(e.matches);
-    media?.addEventListener?.("change", change);
-    return () => media?.removeEventListener?.("change", change);
-  }, []);
-  const transparency = sidebarTransparency.value ?? (reduceTransparency ? 0 : 100);
+  const transparency = sidebarTransparency.value ?? (reduceTransparency.value ? 0 : 100);
   // Text size (NU8): kept on this device; live, so another window's choice shows here too.
   const [textSize, setTextSizeShown] = useState<TextSize>(() => getTextSize());
   useEffect(() => { const off = onTextSize(setTextSizeShown); return () => { off(); }; }, []);
@@ -50,6 +45,7 @@ export function Appearance(props: PageProps) {
     <>
       <SectionHead title="Appearance" sub="How Mini looks" />
       <SettingGroup title="Look">
+        <LookSetting />
         <Setting id="theme" title="Theme" sub="Light, dark, or follow your Mac."
           control={<Segmented<ThemePref> label="Theme" value={themePref.value} onChange={setTheme} items={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "system", label: "System" }]} />} />
         <Setting id="motion" title="Motion" sub="Reduced keeps fades, drops movement." help="Reduced keeps fades and drops movement, pulses and shimmer. Mini starts from your system's Reduce motion setting."
@@ -65,6 +61,7 @@ export function Appearance(props: PageProps) {
         <Setting id="contrast" title="Increase contrast" sub="Stronger borders and secondary text." help="Hairlines, borders and secondary text get stronger, glass turns solid and focus rings get thicker. On also when your system's Increase contrast is on."
           control={<Segmented<Contrast> label="Increase contrast" value={contrastPref.value} onChange={setContrast} items={[{ value: "system", label: "System" }, { value: "more", label: "On" }]} />} />
       </SettingGroup>
+      <LiquidGlassGroup />
       <AutoLookSettings />
       <AppLooksSettings />
       <SettingGroup title="Sidebar">

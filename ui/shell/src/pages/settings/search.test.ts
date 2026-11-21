@@ -63,7 +63,7 @@ describe("searchSettings", () => {
 // Every section's rows are indexed: each literal row id in a section's files is reachable from search, and every id search names
 // exists in those files. Rows whose ids are built from data (`release-${key}`) are listed by hand.
 const FILES: Record<string, string[]> = {
-  appearance: ["Appearance", "../../frame/AutoLookSettings", "AppLooks"], general: ["General", "Background"], notifications: ["Notifications", "TopbarAlerts"], voice: ["Voice"],
+  appearance: ["Appearance", "../../frame/AutoLookSettings", "AppLooks", "LiquidGlass"], general: ["General", "Background"], notifications: ["Notifications", "TopbarAlerts"], voice: ["Voice"],
   workspaces: ["Workspaces"], engine: ["engine"], diagnostics: ["Diagnostics"], running: ["Running"], about: ["About"], agent: ["AgentAccess"],
   models: ["Models"], agents: ["Agents"], "mcp-servers": ["McpServers"], vault: ["Vault"], accounts: ["Accounts"], developer: ["Developer"],
   privacy: ["Privacy", "PrivacyLock", "PrivacyWidgets", "PrivacyBackup"],
@@ -92,6 +92,8 @@ describe("the row index matches the section files", () => {
 // Rows a person reaches through their section's other rows (a toggle's pair, a repeated row), not by a keyword of their own.
 const ROW_ALIASES: Record<string, string[]> = {
   voice: ["voice-install", "voice-wake", "voice-after"],
+  // The Liquid Glass rows exist only once Liquid Glass is picked, so their words lead to the Look row that picks it.
+  appearance: ["glass-wallpaper", "glass-style", "glass-clarity", "glass-tint", "glass-tint-strength", "glass-motion", "glass-reflection", "glass-rim", "glass-sheen", "glass-bloom", "glass-angle", "glass-follow"],
   engine: [],
   diagnostics: [],
   agents: [],

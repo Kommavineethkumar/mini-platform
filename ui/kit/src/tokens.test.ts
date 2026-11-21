@@ -385,7 +385,8 @@ describe("light surfaces and hairlines", () => {
 
 // ---------------------------------------------------------------- more contrast, from the system or chosen in Mini (html[data-contrast="more"])
 describe("more contrast", () => {
-  const media = block("@media (prefers-contrast: more)");
+  // Liquid Glass adds its own `prefers-contrast` block (tested below); this one is the block that restates the grounds.
+  const media = blocks("@media (prefers-contrast: more)").find((b) => b.includes(":root, .mini {")) ?? "";
   /** The declarations of the rule inside `body` whose selector is exactly `selector`. */
   const inner = (body: string, selector: string) => {
     const at = body.indexOf(`${selector} {`);
@@ -422,5 +423,44 @@ describe("more contrast", () => {
       for (const h of ["--hair", "--hair2", "--hair3"]) expect(parseColor(attr[theme].get(h)!)!.alpha, `${theme} ${h}`).toBeGreaterThan(parseColor(token(theme, h))!.alpha);
     }
     expect(low).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------- Liquid Glass surfaces
+describe("Liquid Glass surfaces", () => {
+  const liquid = {
+    light: rule(':root[data-material="liquid"], [data-material="liquid"] .mini'),
+    dark: rule(':root[data-material="liquid"].dark, [data-material="liquid"] .dark, [data-material="liquid"] .mini.dark'),
+  };
+  it("paints no ground, so the glass under the page shows", () => {
+    for (const t of ["light", "dark"] as const) for (const name of ["--desk", "--side", "--ground"]) expect(liquid[t].get(name), `${t} ${name}`).toBe("transparent");
+  });
+  it("turns cards, fields, buttons and washes into light translucent fills, never opaque slabs", () => {
+    for (const t of ["light", "dark"] as const) {
+      for (const name of ["--raised", "--raised2", "--wash", "--field", "--pill"]) {
+        const p = parseColor(liquid[t].get(name) ?? "");
+        expect(p, `${t} ${name}`).not.toBeNull();
+        expect(p!.alpha, `${t} ${name}`).toBeGreaterThan(0);
+        expect(p!.alpha, `${t} ${name}`).toBeLessThanOrEqual(0.7);
+        // A white wash: lighter than the glass in both themes, the way grouped content sits on glass.
+        expect(p!.rgb).toEqual([1, 1, 1]);
+      }
+    }
+  });
+  it("keeps a solid ground for what must hide what is behind it, and covers sticky bars with the chrome material", () => {
+    for (const t of ["light", "dark"] as const) {
+      expect(liquid[t].get("--ground-solid")).toBe(hex(solid(t, "--ground")));
+      expect(liquid[t].get("--cover")).toBe("var(--mat-chrome)");
+    }
+    expect(rule(":root, .mini, .dark")).toEqual(new Map([["--ground-solid", "var(--ground)"], ["--cover", "var(--ground)"]]));
+    expect(code).toMatch(/\.tbl th\{[^}]*position:sticky[^}]*background:var\(--cover\)/);
+  });
+  it("leaves popovers, menus and the materials alone: they float over page content the glass cannot hide", () => {
+    for (const t of ["light", "dark"] as const) for (const name of ["--pop", "--sheet", "--mat-thin", "--mat-regular", "--mat-chrome"]) expect(liquid[t].has(name), `${t} ${name}`).toBe(false);
+  });
+  it("draws stronger content edges under Increase Contrast", () => {
+    const more = blocks("@media (prefers-contrast: more)").find((b) => b.includes('[data-material="liquid"]')) ?? "";
+    expect(more).toMatch(/--card-shadow:0 0 0 1px rgba\(0,0,0,\.4\)/);
+    expect(more).toMatch(/--card-shadow:0 0 0 1px rgba\(255,255,255,\.4\)/);
   });
 });

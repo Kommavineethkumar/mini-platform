@@ -7,6 +7,8 @@ export const PROTOCOL = 1;
 export interface Envelope { mini: 1; type: string; id?: string; re?: string; [k: string]: unknown }
 
 export type Theme = "light" | "dark";
+/** The shell's surface material. Only Liquid Glass is named; absent means Classic. */
+export type Material = "liquid";
 
 export interface InitInfo {
   hostUrl: string;
@@ -21,6 +23,8 @@ export interface InitInfo {
   view: { id: string; instance: string; slot: Slot; params?: unknown; resume?: boolean; handoff?: string };
   context: Context;
   theme: Theme;
+  /** `"liquid"` while the shell shows Liquid Glass; absent under Classic and from older shells. */
+  material?: Material;
   settings: Record<string, unknown>;
   /** True inside a native Mini desktop window; false when the shell runs in an external browser. */
   desktop?: boolean;
@@ -88,6 +92,7 @@ export function parseInit(m: Envelope): { ok: true; init: InitInfo } | { ok: fal
       view: { id: view.id, instance: view.instance, slot: view.slot as Slot, params: view.params, ...(view.resume === true ? { resume: true } : {}), ...(typeof view.handoff === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(view.handoff) ? { handoff: view.handoff } : {}) },
       context: m.context as unknown as Context,
       theme: m.theme,
+      ...(m.material === "liquid" ? { material: "liquid" as const } : {}),
       settings,
       ...(m.desktop !== undefined ? { desktop: m.desktop } : {}),
       ...(collab ? { collab } : {}),

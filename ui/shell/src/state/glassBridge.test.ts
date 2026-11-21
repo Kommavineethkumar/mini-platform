@@ -1,0 +1,238 @@
+// @vitest-environment happy-dom
+import { describe, expect, it, vi } from "vitest";
+import { parseAppMessage, parseGlassPanels, GLASS_FRAME_MAX } from "./bridgeMsg";
+import { GLASS_DEFAULTS, glassSupported, setGlassSupported } from "./glass";
+import {
+  buildPanels, clip, configMessage, depthOf, floorAlpha, floorTint, glassNativeEnabled, increaseContrast, isPanelId, MAX_PANELS, MAX_TINT_ALPHA, measureShell, parseCssRgb, parseGlassState,
+  placeFramePanels, receiveGlassState, REGULAR_FROST, TINT_FLOOR, TINT_FLOOR_CONTRAST, TINT_FLOOR_SHEER, tintRgba, wallpaperPath, type Measured, type PanelLook,
+} from "./glassBridge";
+
+vi.mock("../api/client", async (orig) => {
+  const m = await orig<typeof import("../api/client")>();
+  return { ...m, api: { ...m.api, saveCoreSettings: vi.fn(async () => ({})), coreSettings: vi.fn(async () => ({})) } };
+});
+
+const look: PanelLook = { style: "regular", tint: { regular: { chrome: [0, 0, 0, 0.66], content: [0, 0, 0, 0.7] }, clear: { chrome: [0, 0, 0, 0.5], content: [0, 0, 0, 0.55] } } };
+const m = (id: string, x = 0, y = 0, w = 10, h = 10, over: Partial<Measured> = {}): Measured => ({ id, rect: { x, y, w, h }, radius: 0, depth: 0, ...over });
+
+describe("glass panel reports from apps", () => {
+  const p = { id: "card-1", x: 1, y: 2, w: 30, h: 40, radius: 12, depth: 2, style: "clear", group: "cards" };
+  it("takes a well-formed list, defaulting radius and depth", () => {
+    expect(parseGlassPanels([p, { id: "b", x: 0, y: 0, w: 1, h: 1 }])).toEqual([p, { id: "b", x: 0, y: 0, w: 1, h: 1, radius: 0, depth: 0 }]);
+    expect(parseGlassPanels([{ ...p, depth: 0 }])?.[0].depth).toBe(0);
+  });
+  it("drops the whole list on any malformed panel", () => {
+    const bads = [{ ...p, depth: 3 }, { ...p, depth: -1 }, { ...p, depth: 1.5 }, { ...p, group: "a b" }, { ...p, group: 7 }, { ...p, group: "" }];
+    for (const bad of [{ ...p, id: "-x" }, { ...p, id: "a b" }, { ...p, w: -1 }, { ...p, x: Infinity }, { ...p, radius: 2000 }, { ...p, style: "frosted" }, { ...p, x: "1" }, null, ...bads]) {
+      expect(parseGlassPanels([bad])).toBeNull();
+    }
+    expect(parseGlassPanels([p, p])).toBeNull(); // duplicate id
+    expect(parseGlassPanels("x")).toBeNull();
+    expect(parseGlassPanels(Array.from({ length: GLASS_FRAME_MAX + 1 }, (_, i) => ({ ...p, id: `p${i}` })))).toBeNull();
+  });
+  it("is a bridge message", () => {
+    const win = {};
+    expect(parseAppMessage({ data: { mini: 1, type: "glass.panels", panels: [p] }, source: win, origin: "null" }, win)).toEqual({ type: "glass.panels", panels: [p] });
+    expect(parseAppMessage({ data: { mini: 1, type: "glass.panels", panels: [{}] }, source: win, origin: "null" }, win)).toBeNull();
+  });
+});
+
+describe("placing and building panels", () => {
+  it("offsets an app's panels by its iframe, scales by the shell zoom and clips to the frame", () => {
+    const frame = { x: 100, y: 50, w: 200, h: 100 };
+    const out = placeFramePanels([
+      { id: "a", x: 10, y: 10, w: 20, h: 20, radius: 8, depth: 0 },
+      { id: "b", x: 190, y: -10, w: 40, h: 30, radius: 0, depth: 2, style: "clear" },
+      { id: "c", x: 500, y: 0, w: 10, h: 10, radius: 0, depth: 0 },
+    ], frame, 1, "f1.");
+    expect(out).toEqual([
+      { id: "f1.a", rect: { x: 110, y: 60, w: 20, h: 20 }, radius: 8, depth: 0 },
+      { id: "f1.b", rect: { x: 290, y: 50, w: 10, h: 20 }, radius: 0, depth: 2, style: "clear" },
+    ]);
+    expect(placeFramePanels([{ id: "a", x: 10, y: 10, w: 20, h: 20, radius: 8, depth: 0 }], frame, 2, "f1.")[0]).toMatchObject({ rect: { x: 120, y: 70, w: 40, h: 40 }, radius: 16 });
+  });
+  it("clips", () => {
+    expect(clip({ x: 0, y: 0, w: 10, h: 10 }, { x: 5, y: 5, w: 10, h: 10 })).toEqual({ x: 5, y: 5, w: 5, h: 5 });
+    expect(clip({ x: 0, y: 0, w: 10, h: 10 }, { x: 10, y: 0, w: 10, h: 10 })).toBeNull();
+  });
+  it("namespaces an app's groups by its frame", () => {
+    const out = placeFramePanels([{ id: "a", x: 0, y: 0, w: 10, h: 10, radius: 0, depth: 1, group: "cards" }], { x: 0, y: 0, w: 100, h: 100 }, 1, "f3.");
+    expect(out[0].group).toBe("f3.cards");
+  });
+  it("keeps the given order (draw order), drops what native would reject, caps the radius, depth and the count", () => {
+    const out = buildPanels([m("s.a", 0, 0, 10, 10, { depth: 2 }), m("s.b", 0, 0, 10, 10, { depth: 0 }), m("s.a"), m("bad id"), m("s.zero", 0, 0, 0, 5), m("s.far", 200_000), m("s.r", 0, 0, 20, 8, { radius: 30, style: "clear", depth: 7.6 })], look);
+    expect(out.map((p) => p.id)).toEqual(["s.a", "s.b", "s.r"]);
+    expect(out[2]).toEqual({ id: "s.r", x: 0, y: 0, w: 20, h: 8, radius: 4, style: "clear", tint: [0, 0, 0, 0.5], depth: 2 });
+    expect(out.map((p) => p.depth)).toEqual([2, 0, 2]);
+    expect(out[0].style).toBe("regular");
+    expect(buildPanels(Array.from({ length: MAX_PANELS + 5 }, (_, i) => m(`p${i}`)), look)).toHaveLength(MAX_PANELS);
+  });
+  it("gives each panel the floor of its own style: content panels the content floor, every other panel the chrome floor", () => {
+    const out = buildPanels([m("s.stage", 0, 0, 10, 10, { content: true }), m("s.sidebar"), m("s.card", 0, 0, 10, 10, { content: true, style: "clear" }), m("s.chip", 0, 0, 10, 10, { style: "clear" })], look);
+    expect(out.map((p) => p.tint)).toEqual([look.tint.regular.content, look.tint.regular.chrome, look.tint.clear.content, look.tint.clear.chrome]);
+    expect(buildPanels([m("s.sidebar")], { ...look, style: "clear" })[0].tint).toEqual(look.tint.clear.chrome);
+  });
+  it("sends a valid group and drops an invalid one from its panel, keeping the panel", () => {
+    const out = buildPanels([m("s.a", 0, 0, 10, 10, { group: "s.bar" }), m("s.b", 0, 0, 10, 10, { group: "s.bad group" }), m("s.c")], look);
+    expect(out.map((p) => p.group)).toEqual(["s.bar", undefined, undefined]);
+    expect("group" in out[1]).toBe(false);
+    expect("content" in out[0] || "content" in out[1]).toBe(false);
+  });
+  it("reads a depth: whole, clamped to 0..=2, default 0", () => {
+    expect([undefined, "", " ", "0", "1", "2", "3", "-4", "1.6", "x"].map((v) => depthOf(v))).toEqual([0, 0, 0, 0, 1, 2, 2, 0, 2, 0]);
+  });
+  it("checks ids the way the desktop does", () => {
+    expect(isPanelId("f1.card_2-x")).toBe(true);
+    expect(isPanelId(".a")).toBe(false);
+    expect(isPanelId("a/b")).toBe(false);
+    expect(isPanelId("a".repeat(129))).toBe(false);
+  });
+});
+
+describe("the shell's own glass elements", () => {
+  it("measures [data-glass] elements with their style, id, radius and depth", () => {
+    document.body.innerHTML = `<aside data-glass="clear" data-glass-id="sidebar" data-glass-depth="2" data-glass-group="chrome" style="border-radius:12px"></aside><div data-glass data-glass-radius="6"></div><div data-glass></div><p></p>`;
+    const [a, b, c] = Array.from(document.querySelectorAll<HTMLElement>("[data-glass]"));
+    a.getBoundingClientRect = () => ({ left: 0, top: 0, right: 200, bottom: 600 }) as DOMRect;
+    b.getBoundingClientRect = () => ({ left: 210.4, top: 10, right: 300, bottom: 50.6 }) as DOMRect;
+    c.getBoundingClientRect = () => ({ left: 0, top: 0, right: 0, bottom: 0 }) as DOMRect; // not laid out
+    const out = measureShell(document, 1);
+    expect(out).toHaveLength(2);
+    expect(out[0]).toEqual({ id: "s.sidebar", rect: { x: 0, y: 0, w: 200, h: 600 }, radius: 12, depth: 2, style: "clear", group: "s.chrome" });
+    expect(out[1]).toMatchObject({ rect: { x: 210, y: 10, w: 90, h: 41 }, radius: 6, depth: 0 });
+    expect("group" in out[1]).toBe(false);
+    expect(out[1].id).toMatch(/^s\.g\d+$/);
+    expect(measureShell(document, 1)[1].id).toBe(out[1].id); // stable across collections
+  });
+  it("marks an element with data-glass-tint=\"content\" as carrying content", () => {
+    document.body.innerHTML = `<main data-glass data-glass-tint="content"></main><div data-glass data-glass-tint="other"></div>`;
+    for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-glass]"))) el.getBoundingClientRect = () => ({ left: 0, top: 0, right: 10, bottom: 10 }) as DOMRect;
+    const [a, b] = measureShell(document, 1);
+    expect(a.content).toBe(true);
+    expect("content" in b).toBe(false);
+  });
+});
+
+describe("tint, wallpaper and config", () => {
+  it("maps tint and strength to RGBA, and Increase Contrast to a stronger one", () => {
+    const o = { contrast: false, dark: false, accent: [0, 0.5, 1] as [number, number, number] };
+    expect(tintRgba("none", 80, o)).toBeNull();
+    expect(tintRgba("dark", 0, o)).toBeNull();
+    expect(tintRgba("dark", 100, o)).toEqual([0, 0, 0, MAX_TINT_ALPHA]);
+    expect(tintRgba("light", 50, o)).toEqual([1, 1, 1, 0.25]);
+    expect(tintRgba("accent", 40, o)).toEqual([0, 0.5, 1, 0.2]);
+    expect(tintRgba("accent", 40, { ...o, accent: null })).toBeNull();
+    expect(tintRgba("none", 0, { ...o, contrast: true, dark: true })).toEqual([0, 0, 0, 0.25]);
+    expect(tintRgba("light", 100, { ...o, contrast: true })).toEqual([1, 1, 1, 0.6]);
+  });
+  it("lays a theme floor under every panel: stronger on content, stronger again under Increase Contrast", () => {
+    for (const dark of [true, false]) for (const style of ["regular", "clear"] as const) {
+      const theme = dark ? "dark" : "light", c0 = dark ? 0 : 1;
+      for (const kind of ["chrome", "content"] as const) {
+        expect(floorTint(null, kind, { contrast: false, dark, clarity: 0, style })).toEqual([c0, c0, c0, TINT_FLOOR[kind][theme]]);
+        expect(floorTint(null, kind, { contrast: true, dark, clarity: 0, style })).toEqual([c0, c0, c0, TINT_FLOOR_CONTRAST[kind][theme]]);
+        expect(TINT_FLOOR_CONTRAST[kind][theme]).toBeGreaterThan(TINT_FLOOR[kind][theme]);
+        expect(TINT_FLOOR_CONTRAST[kind][theme]).toBeLessThanOrEqual(0.85); // the wallpaper still shows
+      }
+      expect(TINT_FLOOR.content[theme]).toBeGreaterThanOrEqual(TINT_FLOOR.chrome[theme]);
+      expect(TINT_FLOOR.content[theme]).toBeLessThanOrEqual(0.8); // the wallpaper still shows
+    }
+  });
+  it("thins the floor as clarity rises, in even steps of optical density, Regular more than Clear", () => {
+    for (const dark of [true, false]) for (const kind of ["chrome", "content"] as const) {
+      const theme = dark ? "dark" : "light";
+      const at = (clarity: number, style: "regular" | "clear") => floorAlpha(kind, { contrast: false, dark, clarity, style });
+      expect(at(100, "clear")).toBe(TINT_FLOOR_SHEER[kind][theme]);
+      expect(at(100, "regular")).toBe(0); // the bare frosted material: the sheer floor is thinner than Regular's own frost
+      expect(TINT_FLOOR_SHEER[kind][theme]).toBeLessThan(REGULAR_FROST);
+      expect(at(0, "regular")).toBe(at(0, "clear"));
+      for (let c = 5; c <= 100; c += 5) {
+        expect(at(c, "clear")).toBeLessThan(at(c - 5, "clear"));
+        expect(at(c, "regular")).toBeLessThanOrEqual(at(c - 5, "regular"));
+        expect(at(c, "regular")).toBeLessThan(at(c, "clear"));
+        expect(floorAlpha("content", { contrast: false, dark, clarity: c, style: "clear" })).toBeGreaterThan(floorAlpha("chrome", { contrast: false, dark, clarity: c, style: "clear" }));
+      }
+      // The share of the wallpaper that comes through (1 − alpha) grows by the same factor at each step.
+      const through = [0, 25, 50, 75, 100].map((c) => 1 - at(c, "clear"));
+      for (let i = 1; i < 4; i++) expect(through[i + 1]! / through[i]!).toBeCloseTo(through[i]! / through[i - 1]!, 1);
+      // Increase Contrast keeps its floor whatever the clarity.
+      expect(floorAlpha(kind, { contrast: true, dark, clarity: 100, style: "regular" })).toBe(TINT_FLOOR_CONTRAST[kind][theme]);
+    }
+    // Halfway in density is the geometric mean in transmittance: 1 − √(.24 × .85) on Clear, and Regular's frost (.7 through) halved.
+    expect(floorAlpha("chrome", { contrast: false, dark: true, clarity: 50, style: "clear" })).toBe(0.548);
+    expect(floorAlpha("chrome", { contrast: false, dark: true, clarity: 50, style: "regular" })).toBe(0.46);
+  });
+  it("lays the floor over the person's tint: their colour shows, the panel never gets thinner, the floor always holds", () => {
+    const o = { contrast: false, dark: true, clarity: 0, style: "regular" as const, accent: [0, 0.5, 1] as [number, number, number] };
+    // Black at .78 over accent at 40 % strength (alpha .2): alpha .78 + .2 × .22 = .824, colour (accent × .2 × .22) / .824.
+    expect(floorTint(tintRgba("accent", 40, o), "content", o)).toEqual([0, 0.027, 0.053, 0.824]);
+    const lum = ([r, g, b]: readonly number[]) => 0.2126 * r! + 0.7152 * g! + 0.0722 * b!; // monotone enough to order greys
+    const over = (t: readonly number[], w: readonly number[]) => w.map((c, i) => t[i]! * t[3]! + c * (1 - t[3]!));
+    for (const tint of ["dark", "light", "accent"] as const) for (const contrast of [false, true]) for (const dark of [false, true]) {
+      for (const kind of ["chrome", "content"] as const) for (const strength of [30, 100]) for (const clarity of [0, 50, 100]) for (const style of ["regular", "clear"] as const) {
+        const f = { contrast, dark, clarity, style };
+        const base = floorTint(null, kind, f);
+        const out = floorTint(tintRgba(tint, strength, { ...o, contrast, dark }), kind, f);
+        expect(out[3]).toBeGreaterThanOrEqual(base[3]);
+        expect(out.every((c) => c >= 0 && c <= 1)).toBe(true);
+        // Whatever the tint and the wallpaper, the panel is never further from the theme's ground than the bare floor
+        // over the worst wallpaper: so the ink's worst case stays the one liquidTokens.test.ts measures.
+        const worst = over(base, dark ? [1, 1, 1] : [0, 0, 0]);
+        for (const wall of [[1, 1, 1], [0, 0, 0], [1, 0.2, 0.6]]) {
+          const seen = over(out, wall);
+          if (dark) expect(seen.every((c, i) => c <= worst[i]! + 1e-3)).toBe(true);
+          else expect(lum(seen)).toBeGreaterThanOrEqual(lum(worst) - 1e-3);
+        }
+      }
+    }
+    // Increase Contrast thickens every panel whatever the person's tint.
+    for (const tint of ["none", "dark", "light", "accent"] as const) for (const dark of [false, true]) for (const kind of ["chrome", "content"] as const) for (const clarity of [0, 100]) {
+      const plain = floorTint(tintRgba(tint, 60, { ...o, dark }), kind, { ...o, dark, clarity });
+      const strong = floorTint(tintRgba(tint, 60, { ...o, contrast: true, dark }), kind, { ...o, contrast: true, dark, clarity });
+      expect(strong[3]).toBeGreaterThan(plain[3]);
+    }
+  });
+  it("parses computed colours", () => {
+    expect(parseCssRgb("rgb(255, 0, 51)")).toEqual([1, 0, 0.2]);
+    expect(parseCssRgb("rgba(0 0 0 / 0.5)")).toEqual([0, 0, 0]);
+    expect(parseCssRgb("red")).toBeNull();
+  });
+  it("sends only wallpaper paths the desktop takes", () => {
+    expect(wallpaperPath("/Users/me/sea.jpg")).toBe("/Users/me/sea.jpg");
+    expect(wallpaperPath("sea.jpg")).toBeNull();
+    expect(wallpaperPath("/a\nb")).toBeNull();
+    expect(wallpaperPath(`/${"a".repeat(1024)}`)).toBeNull();
+    expect(wallpaperPath(null)).toBeNull();
+  });
+  it("builds config: enabled from the Look and Reduce Transparency, follow only under full motion", () => {
+    const base = { look: "liquid" as const, reduceTransparency: false, wallpaper: "/w.jpg", reflection: { ...GLASS_DEFAULTS.reflection, follow: true }, motionFull: true, reduceMotion: false };
+    expect(configMessage(base)).toEqual({ type: "glass", op: "config", enabled: true, wallpaper: "/w.jpg", reflection: { ...GLASS_DEFAULTS.reflection, follow: true } });
+    expect(configMessage({ ...base, reduceTransparency: true })).toMatchObject({ enabled: false, wallpaper: null });
+    expect(configMessage({ ...base, look: "classic" })).toMatchObject({ enabled: false, wallpaper: null });
+    expect(configMessage({ ...base, reduceMotion: true }).reflection.follow).toBe(false);
+    expect(configMessage({ ...base, motionFull: false }).reflection.follow).toBe(false);
+    expect(configMessage({ ...base, reflection: { rim: 500, sheen: -1, bloom: NaN, angle: 400, follow: false } }).reflection).toEqual({ rim: 100, sheen: 0, bloom: 0, angle: 360, follow: false });
+  });
+});
+
+describe("the desktop's answer", () => {
+  it("sets supported (which enables the Look switch) and records enabled", () => {
+    setGlassSupported(false);
+    expect(parseGlassState({ supported: "yes", enabled: true })).toBeNull();
+    expect(receiveGlassState({ supported: true })).toBe(false);
+    expect(glassSupported.value).toBe(false);
+    expect(receiveGlassState({ supported: true, enabled: true })).toBe(true);
+    expect(glassSupported.value).toBe(true);
+    expect(glassNativeEnabled.value).toBe(true);
+    expect(receiveGlassState({ supported: false, enabled: false })).toBe(true);
+    expect(glassSupported.value).toBe(false);
+  });
+  it("takes the host's Increase Contrast (absent: off) and rejects a malformed one", () => {
+    expect(parseGlassState({ supported: true, enabled: true })).toEqual({ supported: true, enabled: true, increaseContrast: false });
+    expect(parseGlassState({ supported: true, enabled: true, increaseContrast: "on" })).toBeNull();
+    expect(receiveGlassState({ supported: true, enabled: true, increaseContrast: true })).toBe(true);
+    expect(increaseContrast.value).toBe(true);
+    expect(receiveGlassState({ supported: true, enabled: true, increaseContrast: false })).toBe(true);
+    expect(increaseContrast.value).toBe(false);
+  });
+});

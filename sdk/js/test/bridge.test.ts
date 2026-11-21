@@ -101,6 +101,32 @@ describe("mini.ready and the shell messages", () => {
     expect(root.classes.has("dark")).toBe(true);
   });
 
+  it("marks the root data-material=liquid under Liquid Glass and clears it under Classic", async () => {
+    const s = shellOf({ init: { material: "liquid" } });
+    const root = fakeRoot();
+    const mini = createMini({ bridge: s.bridge, fetch: makeFetch(() => ({ json: {} })).fetch, root });
+    expect((await mini.ready()).material).toBe("liquid");
+    expect(root.dataset.material).toBe("liquid");
+    const seen: string[] = [];
+    mini.on("theme", (t) => seen.push(t));
+    s.send({ type: "theme", theme: "dark" });
+    await tick();
+    expect("material" in root.dataset).toBe(false);
+    s.send({ type: "theme", theme: "light", material: "liquid" });
+    await tick();
+    expect(root.dataset.material).toBe("liquid");
+    expect(root.classes.has("dark")).toBe(false);
+    expect(seen).toEqual(["dark", "light"]);
+  });
+
+  it("leaves a root without a dataset alone (a custom root)", async () => {
+    const s = shellOf({ init: { material: "liquid" } });
+    const classes = new Set<string>();
+    const root = { classList: { toggle: (c: string, on?: boolean) => { if (on) classes.add(c); else classes.delete(c); } } };
+    await createMini({ bridge: s.bridge, fetch: makeFetch(() => ({ json: {} })).fetch, root }).ready();
+    expect(classes.has("dark")).toBe(true);
+  });
+
   it("ready() is idempotent", async () => {
     const { mini, s } = await ready();
     const [a, b] = await Promise.all([mini.ready(), mini.ready()]);

@@ -17,7 +17,7 @@ let root: HTMLElement;
 beforeEach(() => {
   root = document.createElement("div"); document.body.append(root);
   vi.spyOn(HTMLIFrameElement.prototype, "contentWindow", "get").mockReturnValue({ postMessage: vi.fn() } as unknown as Window);
-  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   vi.spyOn(client, "hostUrl").mockReturnValue("http://localhost");
   vi.spyOn(api, "appToken").mockResolvedValue({ token: "token_0123456789" } as never);
   vi.spyOn(api, "settings").mockResolvedValue({});
