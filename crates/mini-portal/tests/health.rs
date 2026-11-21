@@ -278,3 +278,41 @@ fn only_the_portal_operator_may_read_it_and_it_holds_no_org_data() {
         assert!(!body.contains(needle), "the report must not contain {needle:?}: {body}");
     }
 }
+
+#[test]
+fn the_backup_report_the_backup_tool_writes_is_what_the_console_reads() {
+    let p = start();
+    let c = crew(&p);
+    provider_and_backup_ok(&p);
+    board(&p).stream_opened(now());
+    // a fresh portal's data dir holds no report
+    let dir = p._dir.as_ref().unwrap().path().to_path_buf();
+    let fresh = start();
+    let cf = crew(&fresh);
+    assert_eq!(comp(&fresh.ok(fresh.get("/admin/health", &cf.w.op)), "backup")["status"], "unknown");
+    // the tool writes `backup-report.json` beside the database
+    let taken = now() - 2 * HOUR;
+    std::fs::write(dir.join("backup-report.json"), json!({"takenAt": taken}).to_string()).unwrap();
+    let r = p.ok(p.get("/admin/health", &c.w.op));
+    assert_eq!(comp(&r, "backup")["status"], "healthy");
+    assert_eq!(comp(&r, "backup")["lastBackupAt"], taken);
+    // a report older than the policy reads stale, and the operator can tighten the policy
+    p.ok(p.put("/admin/health/policy", &c.w.op, json!({"backupMaxAgeHours": 1})));
+    let r = p.ok(p.get("/admin/health", &c.w.op));
+    assert_only_affected(&r, "backup", "stale");
+    assert_eq!(comp(&r, "backup")["policyMaxAgeMs"], HOUR);
+    // a garbled report is no evidence at all
+    std::fs::write(dir.join("backup-report.json"), "not json").unwrap();
+    // (the earlier reading stays until a good one replaces it; nothing is invented)
+    assert_eq!(p.get("/admin/health", &c.w.op).0, 200);
+}
+
+#[test]
+fn only_the_operator_sets_the_backup_policy_and_it_is_range_checked() {
+    let p = start();
+    let c = crew(&p);
+    assert_eq!(p.put("/admin/health/policy", &c.priya, json!({"backupMaxAgeHours": 6})).0, 403);
+    assert_eq!(p.put("/admin/health/policy", &c.w.op, json!({"backupMaxAgeHours": 0})).0, 400);
+    assert_eq!(p.put("/admin/health/policy", &c.w.op, json!({"backupMaxAgeHours": 999999})).0, 400);
+    p.ok(p.put("/admin/health/policy", &c.w.op, json!({"backupMaxAgeHours": 6})));
+}

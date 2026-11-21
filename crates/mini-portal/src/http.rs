@@ -583,6 +583,7 @@ pub fn router(state: PortalState) -> Router {
         .route("/admin/orgs", get(admin_orgs))
         .route("/admin/stats", get(admin_stats))
         .route("/admin/health", get(admin_health))
+        .route("/admin/health/policy", put(admin_health_policy))
         .route(
             "/admin/packages/{id}/versions/{v}/block",
             post(admin_block_version),
@@ -2007,7 +2008,29 @@ async fn admin_stats(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
     read!(s, c, |tx, u| admin::admin_stats(tx, u))
 }
 
+/// The last backup, as written by the backup tool next to the database (`backup-report.json`: `{"takenAt": <ms>}`).
+/// Recorded when it was taken and when the file last changed; a missing or unreadable file leaves the backup unknown.
+async fn read_backup_evidence(s: &PortalState) {
+    let Some(dir) = s.blobs.parent() else { return };
+    let path = dir.join("backup-report.json");
+    let Ok(text) = tokio::fs::read_to_string(&path).await else { return };
+    let Some(taken) = serde_json::from_str::<Value>(&text).ok().and_then(|v| v["takenAt"].as_i64()) else { return };
+    let seen = tokio::fs::metadata(&path).await.ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64).unwrap_or(taken);
+    s.health().record_backup(taken, seen);
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HealthPolicyIn {
+    backup_max_age_hours: i64,
+}
+
+async fn admin_health_policy(State(s): State<PortalState>, Auth(c): Auth, JsonIn(b): JsonIn<HealthPolicyIn>) -> ApiResult {
+    write!(s, c, |tx, u| admin::set_backup_policy(tx, u, b.backup_max_age_hours))
+}
+
 async fn admin_health(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
+    read_backup_evidence(&s).await;
     let board = s.health().clone();
     let closed = s.events().is_closed();
     let now = mini_contract::now_ms();

@@ -1,6 +1,7 @@
 """Portal drill: upgrade (old binary -> new binary, same data dir) and backup/restore, each ending in a client reconnect.
 usage: drill.py SCRATCH   (needs SCRATCH/bin/mini-old and mini-new). Disposable dirs under SCRATCH/drill/."""
 import json, sys, os, shutil, subprocess, time, urllib.request, urllib.error, re, signal
+from backup import backup
 
 S = sys.argv[1]
 D = S + "/drill"
@@ -98,7 +99,7 @@ try:
     # ---- UPGRADE: stop old, cold backup, start NEW on the same dir; client stays connected
     stop(p)
     time.sleep(.5)
-    shutil.copytree(data, D + "/backup")
+    backup(data, D + "/backup")  # also writes backup-report.json, which the Portal health console reads
     p = portal(new, data, D + "/portal-new.log")
     check("upgrade: new binary starts on old data dir", True)
     check("upgrade: no new setup code (operator exists)", "Setup code" not in open(D + "/portal-new.log").read())

@@ -650,6 +650,20 @@ fn from_seen(id: &str, label: &str, workflow: &str, seen: &Option<Seen>, now: i6
     }
 }
 
+/// The operator's backup policy, in hours, as a portal setting. Without it the default is [`BACKUP_MAX_AGE_MS`].
+pub const BACKUP_POLICY_KEY: &str = "health_backup_max_age_hours";
+
+/// `PUT /admin/health/policy`: the oldest a backup may be before the console calls it stale (1 hour to a year).
+pub fn set_backup_policy(tx: &mut dyn Tx, user: &User, hours: i64) -> MiniResult<Value> {
+    perm::require(tx, user, Perm::Operate, &Target::Portal)?;
+    if !(1..=24 * 365).contains(&hours) {
+        return Err(MiniError::invalid("The backup policy must be between 1 hour and 365 days."));
+    }
+    tx.put_portal_setting(BACKUP_POLICY_KEY, &hours.to_string())?;
+    audit(tx, None, Some(user), "health.policy", "portal", "portal", json!({"backupMaxAgeHours": hours}))?;
+    Ok(json!({"backupMaxAgeHours": hours}))
+}
+
 /// `GET /admin/health`: per-component state for the portal operator. Portal-wide and metadata only: no
 /// transcript, secret, member name or any organisation's data. `now` is passed in so tests can fix the clock.
 pub fn health_report(tx: &mut dyn Tx, user: &User, board: &HealthBoard, events_closed: bool, now: i64) -> MiniResult<Value> {
@@ -667,7 +681,8 @@ pub fn health_report(tx: &mut dyn Tx, user: &User, board: &HealthBoard, events_c
         from_seen("events", "Collaboration events", "Teammates receiving board, task and message updates live", &board.events_seen(now), now, events_next)
     };
     let provider = from_seen("provider", "Provider", "Teammates running agents on an approved provider", &board.provider_seen(), now, "Send one test request through the Gateway screen and check the provider's status page.");
-    let (backup_state, max_age) = board.backup();
+    let (backup_state, board_max) = board.backup();
+    let max_age = tx.portal_setting(BACKUP_POLICY_KEY)?.and_then(|v| v.parse::<i64>().ok()).filter(|h| *h > 0).map(|h| h * 3_600_000).unwrap_or(board_max);
     let backup_next = "Take a backup now and record it, then confirm the policy age on the Server screen.";
     let backup = match backup_state {
         None => component("backup", "Backup", "Recovering the portal after data loss", "unknown", None, now, "No backup has been recorded.", backup_next),
