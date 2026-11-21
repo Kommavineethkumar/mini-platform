@@ -43,8 +43,37 @@ const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0
 /** The query as the portal will take it: trimmed, at most 200 characters. */
 export const cleanQuery = (q: string) => q.trim().slice(0, MAX_QUERY_CHARS);
 
+/**
+ * The `type` of a machine-typed JSON record: an object with a `type` key, given parsed or as JSON text
+ * (an evidence review from Prompt 25, say). Null for anything else, including plain text and arrays.
+ */
+export function recordType(v: unknown): string | null {
+  let o: unknown = v;
+  if (typeof v === "string") {
+    const t = v.trim();
+    if (!t.startsWith("{")) return null;
+    try { o = JSON.parse(t); } catch { return null; }
+  }
+  if (!o || typeof o !== "object" || Array.isArray(o) || !("type" in o)) return null;
+  return String((o as Record<string, unknown>).type);
+}
+
+/**
+ * True when a shared body is a typed record this search does not render. The only typed content it renders
+ * is a research packet, and only as a packet result: such records are for an app to read, not text for people.
+ */
+export function isMachineRecord(body: unknown, source: SearchSource): boolean {
+  const t = recordType(body);
+  return t !== null && !(source === "packet" && t === "research-packet" && packetOf(body) !== null);
+}
+
+/** A snippet that is (the start of) typed JSON: cut-off snippets do not parse, so the opening is checked too. */
+const TYPED_JSON_START = /^…?\s*\{\s*"type"\s*:/;
+
 function normResult(r: any, project: ProjectSearch["project"]): SearchResult | null {
   if (!r || typeof r !== "object" || !SOURCES.includes(r.source) || !str(r.id)) return null;
+  // Defence in depth: the portal never returns typed records as results; an older one might.
+  if (r.source !== "task" && (isMachineRecord(str(r.snippet), r.source) || TYPED_JSON_START.test(str(r.snippet)))) return null;
   // Defence in depth: the portal answers for one project only, so anything naming another project is dropped.
   if (str(r.projectId) && bare(str(r.projectId)) !== bare(project.id)) return null;
   const by = r.createdBy && typeof r.createdBy === "object" ? { id: str(r.createdBy.id), name: str(r.createdBy.name) || "Unknown" } : null;
@@ -129,6 +158,7 @@ export async function recheck(picked: SearchResult[], projectId: string, deps: R
       } else {
         const snapshot = await deps.snapshot(now.id);
         if (bare(snapshot.projectId ?? "") !== bare(projectId)) { dropped.push({ result: now, reason: "Not shared to this project." }); continue; }
+        if (isMachineRecord(snapshot.body, now.source)) { dropped.push({ result: now, reason: "Not searchable text: it is a record kept for an app." }); continue; }
         ok.push({ result: now, fetched: { kind: "snapshot", snapshot } });
       }
     } catch (e) {

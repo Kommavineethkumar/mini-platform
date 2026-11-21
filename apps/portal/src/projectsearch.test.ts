@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_AGENT_SOURCES, agentHandoff, cleanQuery, normSearch, prunePicks, recheck, sourceLabel, togglePick, type ProjectSearch, type RecheckDeps } from "./projectsearch";
+import { MAX_AGENT_SOURCES, agentHandoff, cleanQuery, isMachineRecord, normSearch, prunePicks, recheck, sourceLabel, togglePick, type ProjectSearch, type RecheckDeps } from "./projectsearch";
 import type { OrgTask, Snapshot } from "./types";
 
 const project = (id: string, name: string) => ({ id, name, workspaceId: "ws_eng", workspaceName: "Engineering" });
@@ -138,5 +138,49 @@ describe("current vs superseded decision in the Agent hand-off", () => {
     expect(h.attachments[0].text).toContain("revision 2");
     expect(h.attachments[1].text.length).toBeLessThanOrEqual(8_000);
     expect(h.attachments[1].text).toMatch(/\[truncated\]$/);
+  });
+});
+
+describe("machine-typed notes (Prompt 25 evidence reviews) never surface", () => {
+  // Exactly what Prompt 25's Browser stores as the content of one teammate review note.
+  const review = {
+    type: "evidence-review", version: 1, packetId: "snap_pk", entry: 0, url: "https://acme.example/pricing",
+    textHash: "h_3f2a", verdict: "verified", note: "Acme pricing still matches", check: "unchanged", checkedAt: 1763700000000,
+  };
+  const reviewText = JSON.stringify(review);
+
+  it("recognises typed records, parsed or as text, and leaves plain notes and packets alone", () => {
+    expect(isMachineRecord(review, "note")).toBe(true);
+    expect(isMachineRecord(reviewText, "note")).toBe(true);
+    expect(isMachineRecord(`  ${reviewText}\n`, "note")).toBe(true);
+    expect(isMachineRecord({ type: "dashboard" }, "packet")).toBe(true);
+    const pk = { type: "research-packet", version: 1, title: "Vendors", entries: [{ url: "https://acme.example/", title: "Acme", addedAt: 1 }] };
+    expect(isMachineRecord(pk, "packet")).toBe(false);
+    expect(isMachineRecord(pk, "note")).toBe(true);
+    for (const plain of ["Use Postgres", "[1, 2, 3]", "{not json", '{"title": "untyped"}', { markdown: "# Notes" }]) expect(isMachineRecord(plain, "note")).toBe(false);
+  });
+
+  it("drops typed-JSON rows from search results, whole or cut off", () => {
+    const s = normSearch({
+      project: project("p_a", "Alpha"),
+      results: [
+        row({ id: "s_review", title: "Review: verified · entry 1", projectId: "p_a", snippet: reviewText }),
+        row({ id: "s_cut", title: "Review: disputed · entry 2", projectId: "p_a", snippet: `${reviewText.slice(0, 60)}…` }),
+        row({ id: "s_mid", title: "Review", projectId: "p_a", snippet: `…{"type":"evidence-review","version":1…` }),
+        row({ id: "s_ok", title: "Decision: database", projectId: "p_a", snippet: "Use Postgres" }),
+        row({ source: "task", id: "t1", title: "Ship search", projectId: "p_a" }),
+      ],
+    }, "p_a");
+    expect(s.results.map((r) => r.id)).toEqual(["s_ok", "t1"]);
+  });
+
+  it("recheck drops a picked note whose fetched body turns out to be a typed record, so it is never handed to the Agent", async () => {
+    const found = normSearch({ project: project("p_a", "Alpha"), results: [row({ id: "s_r", title: "Review", projectId: "p_a", snippet: "Acme pricing" }), row({ id: "s_ok", projectId: "p_a" })] }, "p_a");
+    const r = await recheck(found.results, "p_a", deps(() => found, { s_r: snap("s_r", "p_a", reviewText), s_ok: snap("s_ok", "p_a", "Use Postgres") }));
+    expect(r.ok.map((c) => c.result.id)).toEqual(["s_ok"]);
+    expect(r.dropped[0]).toMatchObject({ result: { id: "s_r" } });
+    expect(r.dropped[0].reason).toMatch(/record kept for an app/);
+    const h = agentHandoff(r.ok, found.project, found.results);
+    expect(h.attachments.every((a) => !a.text.includes("evidence-review"))).toBe(true);
   });
 });

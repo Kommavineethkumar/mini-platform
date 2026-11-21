@@ -302,3 +302,92 @@ fn long_or_control_queries_are_refused() {
     );
     assert_eq!(search(&p, "prj_missing", &c.rahul, "x").0, 404);
 }
+
+#[test]
+fn machine_typed_notes_such_as_evidence_reviews_are_never_results() {
+    let p = start();
+    let c = crew(&p);
+    let project = c.w.project.clone();
+    let org = c.w.org.clone();
+    let packet_id = snap(
+        &p,
+        &org,
+        &c.rahul,
+        json!({"title": "Vendor shortlist", "kind": "report", "visibility": "org", "projectId": project,
+               "content": packet("Vendor shortlist", 1, &[("Acme pricing", "https://acme.example/pricing")])}),
+    );
+    // Exactly what Prompt 25's Browser stores for one teammate review: its own `note`, JSON content.
+    let review = json!({
+        "type": "evidence-review", "version": 1, "packetId": packet_id, "entry": 0,
+        "url": "https://acme.example/pricing", "textHash": "h_3f2a", "verdict": "verified",
+        "note": "Acme pricing still matches", "check": "unchanged", "checkedAt": 1_763_700_000_000_i64,
+    });
+    let review_id = snap(
+        &p,
+        &org,
+        &c.priya,
+        json!({"title": "Review: verified · entry 1", "kind": "note", "visibility": "org", "projectId": project,
+               "content": review.to_string()}),
+    );
+    // Any other typed JSON object, in a note or a report, is excluded the same way; a research packet
+    // stored as a plain note is not rendered either.
+    for (kind, content) in [
+        (
+            "note",
+            json!({"type": "something-else", "text": "acme"}).to_string(),
+        ),
+        (
+            "report",
+            json!({"type": "dashboard", "title": "acme"}).to_string(),
+        ),
+        (
+            "note",
+            packet(
+                "Acme packet in a note",
+                1,
+                &[("Acme", "https://acme.example/")],
+            ),
+        ),
+    ] {
+        snap(
+            &p,
+            &org,
+            &c.rahul,
+            json!({"title": "Acme typed", "kind": kind, "visibility": "org", "projectId": project, "content": content}),
+        );
+    }
+    // Plain notes are still searched, including JSON that is not a typed object.
+    snap(
+        &p,
+        &org,
+        &c.rahul,
+        json!({"title": "Acme numbers", "kind": "note", "visibility": "org", "projectId": project, "content": "[1, 2, 3] acme"}),
+    );
+
+    for q in [
+        "",
+        "acme",
+        "review",
+        "verified",
+        "evidence-review",
+        "textHash",
+        "unchanged",
+    ] {
+        let v = p.ok(search(&p, &project, &c.rahul, q));
+        let rows = v["results"].as_array().unwrap();
+        assert!(
+            rows.iter()
+                .all(|r| r["id"] != review_id.as_str() && r["title"] != "Acme typed"),
+            "{q}: {v}"
+        );
+        assert!(
+            rows.iter()
+                .all(|r| !r["snippet"].as_str().unwrap_or("").contains("\"type\"")),
+            "{q}: {v}"
+        );
+    }
+    let acme = p.ok(search(&p, &project, &c.rahul, "acme"));
+    assert_eq!(titles(&acme), vec!["Acme numbers", "Vendor shortlist"]);
+    // The packet the review points at is untouched and still current.
+    assert_eq!(by_title(&acme, "Vendor shortlist")["historical"], false);
+}

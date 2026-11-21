@@ -123,8 +123,13 @@ fn snapshot_hits(tx: &mut dyn Tx, project: &Project, needle: &str) -> MiniResult
                 && is_live(s, now)
         })
         .collect();
+    // Machine-typed JSON notes (an evidence review, say) are records for an app to read, not text for
+    // people: they never become results and never take part in a revision chain.
+    let (shared, parsed): (Vec<SnapshotRow>, Vec<Parsed>) = shared
+        .into_iter()
+        .filter_map(|s| parse(&s).map(|p| (s, p)))
+        .unzip();
     // Chains of revisions, over everything shared (not only what matched), so an old match still names its successor.
-    let parsed: Vec<Parsed> = shared.iter().map(parse).collect();
     let mut current: HashMap<(String, String), usize> = HashMap::new();
     for (i, p) in parsed.iter().enumerate() {
         let key = (p.source.to_string(), p.base.to_lowercase());
@@ -170,10 +175,13 @@ struct Parsed {
     haystack: Vec<String>,
 }
 
-fn parse(s: &SnapshotRow) -> Parsed {
-    if s.kind == "report" {
-        if let Ok(v) = serde_json::from_str::<Value>(&s.content) {
-            if v["type"] == "research-packet" {
+/// How a shared snapshot is searched, or `None` when it is a machine-typed JSON record: content that
+/// parses as an object with a `type` this search does not deliberately render. The only typed content
+/// rendered is a research packet shared as a report.
+fn parse(s: &SnapshotRow) -> Option<Parsed> {
+    if let Ok(v) = serde_json::from_str::<Value>(s.content.trim()) {
+        if v.as_object().is_some_and(|o| o.contains_key("type")) {
+            if s.kind == "report" && v["type"] == "research-packet" {
                 let entries = v["entries"].as_array().cloned().unwrap_or_default();
                 let mut hay = vec![s.title.clone()];
                 let mut lines = Vec::new();
@@ -197,7 +205,7 @@ fn parse(s: &SnapshotRow) -> Parsed {
                     .map(String::from)
                     .unwrap_or_else(|| strip_revision(&s.title));
                 let n = entries.len();
-                return Parsed {
+                return Some(Parsed {
                     source: "packet",
                     base,
                     revision: v["revision"].as_i64().unwrap_or(1).max(1),
@@ -207,17 +215,18 @@ fn parse(s: &SnapshotRow) -> Parsed {
                         lines.join("; ")
                     ),
                     haystack: hay,
-                };
+                });
             }
+            return None;
         }
     }
-    Parsed {
+    Some(Parsed {
         source: "note",
         base: s.title.trim().to_string(),
         revision: 1,
         text: s.content.clone(),
         haystack: vec![s.title.clone(), s.content.clone()],
-    }
+    })
 }
 
 /// "Vendor shortlist (v3)" → "Vendor shortlist".
