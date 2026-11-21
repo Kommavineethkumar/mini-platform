@@ -20,6 +20,8 @@ pub enum Outcome {
     MissingPackage,
     /// A package's bytes do not match the hash the signed manifest names.
     PackageDigestMismatch,
+    /// An (app, version) already imported arrives with different bytes.
+    VersionConflict,
     /// `expires` has passed. Never accepted by skipping the check; the bundle must be re-exported and re-signed.
     Expired,
     /// A bundle with the same or a higher `bundleVersion` was already imported.

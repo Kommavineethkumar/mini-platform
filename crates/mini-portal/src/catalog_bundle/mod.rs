@@ -59,12 +59,14 @@ pub struct BundlePackage {
 }
 
 /// What the portal already knows when a bundle arrives.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct ImportState {
     /// Highest `bundleVersion` ever imported from this source, if any.
     pub highest_imported: Option<u64>,
     /// Latest time a bundle was verified, unix ms. Floors the clock for expiry.
     pub last_verified_at: Option<i64>,
+    /// `(appId, version)` to the sha256 already imported for it. A version is immutable (§ 3.4 "Same version, different bytes").
+    pub known: BTreeMap<(String, String), String>,
 }
 
 /// The bundle as it arrived: the manifest bytes exactly as signed, the detached signature, and package bytes keyed by
@@ -135,6 +137,15 @@ pub fn verify_bundle(input: &BundleInput, trust: &Trust) -> ImportResult {
         if manifest.bundle_version <= highest {
             let reason = format!("bundle version {} is not newer than version {highest}, which is already imported", manifest.bundle_version);
             return refuse(Outcome::Superseded, reason, &origin, m);
+        }
+    }
+
+    for p in &manifest.packages {
+        if let Some(have) = trust.state.known.get(&(p.app_id.clone(), p.version.clone())) {
+            if have != &p.sha256 {
+                let reason = format!("{}@{} was imported with different bytes; a version is immutable, so publish a new version", p.app_id, p.version);
+                return refuse(Outcome::VersionConflict, reason, &origin, m);
+            }
         }
     }
 

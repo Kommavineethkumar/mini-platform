@@ -63,7 +63,7 @@ fn a_clean_bundle_verifies_and_records_its_origin() {
 
 #[test]
 fn a_newer_bundle_than_the_last_import_verifies() {
-    let r = check(&clean(), "0.4.0", NOW, ImportState { highest_imported: Some(4), last_verified_at: Some(NOW - DAY) });
+    let r = check(&clean(), "0.4.0", NOW, ImportState { highest_imported: Some(4), last_verified_at: Some(NOW - DAY), ..Default::default() });
     assert_eq!(r.outcome, Outcome::Valid, "{}", r.reason);
 }
 
@@ -127,7 +127,7 @@ fn an_expired_bundle_is_refused_and_a_set_back_clock_does_not_revive_it() {
     assert_eq!(check(&f, "0.4.0", NOW + 30 * DAY, ImportState::default()).outcome, Outcome::Expired, "expires is exclusive");
 
     // The clock is set back to before expiry, but the portal verified something at `after`.
-    let r = check(&f, "0.4.0", NOW, ImportState { highest_imported: None, last_verified_at: Some(after) });
+    let r = check(&f, "0.4.0", NOW, ImportState { highest_imported: None, last_verified_at: Some(after), ..Default::default() });
     assert_eq!(r.outcome, Outcome::Expired);
     assert_eq!(r.checked_at, after);
 }
@@ -136,7 +136,7 @@ fn an_expired_bundle_is_refused_and_a_set_back_clock_does_not_revive_it() {
 fn a_superseded_bundle_is_refused_including_the_same_version_again() {
     let f = clean();
     for highest in [5, 6, 40] {
-        let r = check(&f, "0.4.0", NOW, ImportState { highest_imported: Some(highest), last_verified_at: None });
+        let r = check(&f, "0.4.0", NOW, ImportState { highest_imported: Some(highest), last_verified_at: None, ..Default::default() });
         assert_eq!(r.outcome, Outcome::Superseded, "highest {highest}");
         assert!(!r.accepted());
     }
@@ -150,4 +150,13 @@ fn the_result_serialises_for_the_portal_to_show() {
     assert!(v["origin"]["bundleSha256"].is_string());
     assert_eq!(v["packages"][0]["appId"], "dev.mini.notes");
     assert_eq!(serde_json::from_value::<ImportResult>(v).unwrap(), r);
+}
+
+#[test]
+fn a_known_version_with_different_bytes_is_refused() {
+    let f = clean();
+    let mut state = ImportState::default();
+    state.known.insert(("dev.mini.notes".into(), "1.3.0".into()), "0".repeat(64));
+    let r = check(&f, "0.4.0", NOW, state);
+    assert_eq!(r.outcome, Outcome::VersionConflict, "{}", r.reason);
 }
