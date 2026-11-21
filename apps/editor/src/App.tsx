@@ -17,6 +17,7 @@ import { isMarkdownPath, renderMarkdown } from "./markdown";
 import { LANG_LABEL, Lang, MAX_OPEN_BYTES, WORKSPACE, basename, dirname, extname, fileUrlPath, join, langOf, looksBinary, relCandidates, relPath, toHostPath } from "./paths";
 import { QuickOpen } from "./QuickOpen";
 import { searchWorkspace, type ResultTarget, type SearchOptions } from "./search";
+import { SessionStore, toSession } from "./session";
 import { DirState, Tree } from "./Tree";
 
 interface Tab { path: string; name: string; lang: Lang; dirty: boolean; mtime: number; kind: "text" | "binary" | "large"; note?: string; external?: boolean; /** When the restored draft was written (ms), while its banner shows. */ restored?: number; draft?: boolean; sourceUrl?: string }
@@ -78,6 +79,9 @@ export function App() {
   const store = useMemo(() => new DraftStore(browserStorage()), []);
   const saver = useMemo(() => new DraftSaver(store), [store]);
   const flights = useMemo(() => new Flights(), []);
+  const openTabs = useMemo(() => new SessionStore(browserStorage()), []);
+  /** True until this workspace's remembered tabs are back: the empty tab list in between must not overwrite them. */
+  const restoring = useRef(true);
 
   const patchTab = useCallback((path: string, patch: Partial<Tab>) => setTabs((ts) => ts.map((t) => (t.path === path ? { ...t, ...patch } : t))), []);
   const stateOf = (path: string): EditorState | undefined => (activeRef.current === path && view.current ? view.current.state : states.current.get(path));
@@ -236,6 +240,37 @@ export function App() {
       return path;
     } catch (e) { if (seq === contextSeq.current) setError(explain(e)); throw e; }
   }, [activate, loadDir, store]);
+
+  /**
+   * Reopen the tabs remembered for the current workspace through the normal open path (a newer unsaved draft still comes
+   * back as a draft). A file deleted or turned into a folder since is skipped quietly. With `keepFront`, whatever is in
+   * front now (a draft handed over at launch) stays there; otherwise the remembered file comes forward at its cursor.
+   */
+  const restoreTabs = useCallback(async (keepFront: boolean) => {
+    const seq = contextSeq.current;
+    try {
+      const s = openTabs.load(wsRef.current);
+      if (!s) return;
+      const front = activeRef.current;
+      for (const p of s.paths) {
+        if (seq !== contextSeq.current) return;
+        let st: Awaited<ReturnType<typeof fsx.stat>> | undefined;
+        try { st = await fsx.stat(p); } catch { continue; }
+        if (!st || st.exists === false || st.kind === "dir") continue;
+        await openFile(p).catch(() => {});
+      }
+      if (seq !== contextSeq.current) return;
+      if (keepFront && front) activate(front);
+      else if (s.active && tabsRef.current.some((t) => t.path === s.active)) await openFile(s.active, { line: s.line, column: s.column }).catch(() => {});
+    } finally { if (seq === contextSeq.current) restoring.current = false; }
+  }, [activate, openFile, openTabs]);
+
+  // Remember the open files, the one in front and its cursor, per workspace (session.ts).
+  const openPaths = tabs.map((t) => t.path).join("\n");
+  useEffect(() => {
+    if (restoring.current) return;
+    openTabs.save(wsRef.current, toSession(openPaths ? openPaths.split("\n") : [], active, { line: pos.line, column: pos.col }));
+  }, [openPaths, active, pos, openTabs]);
 
   const save = useCallback(async (closeAfter = false) => {
     const p = activeRef.current, v = view.current;
@@ -454,15 +489,16 @@ export function App() {
   };
 
   /** What the window-level handlers call: always the functions of the latest render. */
-  const act = useRef({ openFind, ask, openParams, openFileUrl, openDraft });
-  act.current = { openFind, ask, openParams, openFileUrl, openDraft };
+  const act = useRef({ openFind, ask, openParams, openFileUrl, openDraft, restoreTabs });
+  act.current = { openFind, ask, openParams, openFileUrl, openDraft, restoreTabs };
 
   // ------------------------------------------------------------------ lifecycle
   useEffect(() => {
     // A draft (a selection handed over from another app) needs no folder, so it opens at once; a path opens after the tree loads.
     const launch = mini.view.params;
-    if ((launch as { draft?: unknown } | null | undefined)?.draft) { act.current.openParams(launch); void loadDir(""); }
-    else void loadDir("").then(() => act.current.openParams(launch));
+    // The remembered tabs come back first; a file asked for at launch then lands in front of them.
+    if ((launch as { draft?: unknown } | null | undefined)?.draft) { act.current.openParams(launch); void loadDir("").then(() => act.current.restoreTabs(true)); }
+    else void loadDir("").then(() => act.current.restoreTabs(false)).then(() => act.current.openParams(launch));
     // Nothing is looked at while hidden; showing the app again catches up on everything missed.
     let hidden = false;
     const offVis = mini.on("visibility", (v) => { hidden = !v; if (v) { void checkExternal(); reloadTree(false); } else saver.flush(); });
@@ -472,6 +508,7 @@ export function App() {
     window.addEventListener("pagehide", onHide);
     const offCtx = mini.on("context", (ctx) => {
       saver.flush(); // drafts of the workspace being left, under its own key
+      restoring.current = true; // the cleared tab list below belongs to no workspace: keep it from overwriting either one
       contextSeq.current++;
       wsRef.current = ctx?.workspace ?? mini.context.workspace;
       askSeq.current++;
@@ -479,7 +516,7 @@ export function App() {
       flights.clear(); // work of the workspace being left must not be shared with the new one
       setDirs({}); setExpanded(new Set()); indexed.current = false; walked.current = null; lastQuery.current = "";
       setFind(null); setQuick(false); setAskMenu(null); setAnswer(null); setCheckpoint(null); setMode("edit");
-      void loadDir("");
+      void loadDir("").then(() => act.current.restoreTabs(false));
     });
     // open.url with a file: URL (CONTRACT § 3.8): open it here when it is inside the workspace folder.
     const offIntent = mini.on("intent", (i) => {
