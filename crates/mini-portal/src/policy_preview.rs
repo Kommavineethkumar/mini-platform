@@ -59,7 +59,7 @@ pub struct WorkOrder {
 
 /// Who decides a protected action. What main has: nobody (allowed), the person, or an org-level approver group.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(tag = "kind", rename_all = "snake_case", rename_all_fields = "camelCase")]
 pub enum Decision {
     Allowed,
     Member,

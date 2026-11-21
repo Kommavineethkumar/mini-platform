@@ -71,6 +71,8 @@ fn routing_to_another_approver_group_is_reported() {
     let c = case(&r, "wo-2");
     assert_eq!(c.change, Change::ApproverChanged);
     assert_eq!((c.current.decision.approver(), c.proposed.decision.approver()), ("admins".into(), "approvers".into()));
+    // The wire shape is camelCase like the rest of the API, and matches what the rule was written with.
+    assert_eq!(serde_json::to_value(&c.proposed.decision).unwrap(), json!({"kind": "admin", "routeTo": "approvers", "slaMinutes": 30}));
 }
 
 #[test]

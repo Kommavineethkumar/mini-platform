@@ -72,7 +72,7 @@ describe("words", () => {
     expect(describeDeciding(outcome({ kind: "blocked" }, "org", "shell.run rm"))).toBe("Org rule “shell.run rm”");
     expect(describeDeciding(outcome({ kind: "blocked" }, "team", "email.send"))).toBe("Team rule “email.send”");
     expect(describeDeciding(outcome({ kind: "allowed" }))).toBe("No rule matched");
-    expect(describeDecision({ kind: "admin", route_to: "approvers", sla_minutes: 30 })).toBe("Needs an approver to approve (30 min)");
+    expect(describeDecision({ kind: "admin", routeTo: "approvers", slaMinutes: 30 })).toBe("Needs an approver to approve (30 min)");
     expect(describeDecision({ kind: "blocked" })).toBe("Blocked");
   });
 });

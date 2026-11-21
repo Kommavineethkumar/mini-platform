@@ -9,7 +9,7 @@ export type Freshness = "fresh" | "draft_changed" | "draft_gone" | "baseline_mov
 export type Decision =
   | { kind: "allowed" }
   | { kind: "member" }
-  | { kind: "admin"; route_to: string; sla_minutes: number }
+  | { kind: "admin"; routeTo: string; slaMinutes: number }
   | { kind: "blocked" };
 
 export interface Deciding { source: "org" | "team" | "none"; rule: string | null }
@@ -93,7 +93,7 @@ export function describeDecision(d: Decision): string {
     case "allowed": return "Allowed";
     case "member": return "Allowed once the person approves";
     case "blocked": return "Blocked";
-    case "admin": return `Needs ${d.route_to === "approvers" ? "an approver" : d.route_to === "admins" ? "an admin" : d.route_to} to approve (${d.sla_minutes} min)`;
+    case "admin": return `Needs ${d.routeTo === "approvers" ? "an approver" : d.routeTo === "admins" ? "an admin" : d.routeTo} to approve (${d.slaMinutes} min)`;
   }
 }
 
