@@ -562,6 +562,19 @@ pub struct JointRunRow {
     pub updated_at: i64,
 }
 
+/// One boundary release (Prompt 52): the `service::boundary_release::Release` as JSON, plus the columns the portal
+/// looks it up by. `state` is what was last stored (parked, published or stopped); expiry is worked out on reading.
+#[derive(Debug, Clone)]
+pub struct BoundaryReleaseRow {
+    pub org_id: String,
+    pub id: String,
+    pub work_order_id: String,
+    pub state: String,
+    pub body: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
 #[derive(Debug, Clone)]
 pub struct ScopedSkillRow {
     pub org_id: String,
