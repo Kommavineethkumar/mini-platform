@@ -32,6 +32,7 @@ pub mod events;
 pub mod federation;
 pub mod gateway_proxy;
 pub mod http;
+pub mod joint_run;
 pub mod mentions;
 pub mod model;
 pub mod perm;
