@@ -549,3 +549,24 @@ export const jointRuns = async (o: string): Promise<JointRun[]> => asList<JointR
 export const proposeJointRun = async (o: string, body: Record<string, unknown>) => normRun((await req("POST", jr(o), body)).jointRun);
 export const decideJointRun = async (o: string, id: string, action: "approve" | "cancel" | "reconcile") => normRun((await req("POST", jr(o, `/${enc(id)}/${action}`), {})).jointRun);
 export const declineJointRun = async (o: string, id: string, note: string) => normRun((await req("POST", jr(o, `/${enc(id)}/decline`), { decision: "decline", note: note.trim() || undefined })).jointRun);
+
+// ---------------------------------------------------------------- release readiness decision records (PORTAL_API.md § Release decision records)
+export interface ReleaseItem { id: string; kind: string; title: string; detail: string; status: string; teamId: string; itemHash: string; currentStatus: string; changedSinceVersion: boolean }
+export interface ReleaseTeam { id: string; name: string; lead: string | null; signedOff?: boolean; decision?: string | null }
+export interface ReleaseAction { id: string; kind: "signoff" | "decision"; version: number; workspaceId: string; choice: string | null; by: string; note: string; contentHash: string; createdAt: number; onSelectedVersion: boolean }
+export interface ReleaseRecordMeta { id: string; title: string; state: "open" | "frozen"; outcome: string | null; latestVersion: number; createdAt: number; frozenAt: number | null; teams: ReleaseTeam[]; viewerIsLead: boolean }
+export interface ReleaseRecordView {
+  readOnly: true;
+  record: { id: string; title: string; teams: ReleaseTeam[]; state: "open" | "frozen"; frozenVersion: number | null; outcome: string | null; latestVersion: number; createdBy: unknown; createdAt: number };
+  selected: { version: number; contentHash: string; reason: string; isLatest: boolean; items: ReleaseItem[]; unresolved: { openRisks?: unknown[]; failingChecks?: unknown[] } & Record<string, unknown>; changedSinceVersion: string[]; agreement: string };
+  needsSync: boolean;
+  versions: { version: number; contentHash: string; reason: string; createdAt: number; signoffs: number; decisions: number }[];
+  actions: ReleaseAction[];
+  viewer: { workspaceId: string; isLead: boolean; canAct: boolean };
+}
+const relBase = (o: string) => `/orgs/${enc(o)}/release-records`;
+export const releaseRecords = async (o: string): Promise<ReleaseRecordMeta[]> => asList<ReleaseRecordMeta>(await req("GET", relBase(o)), "records");
+export const releaseRecord = (o: string, id: string, version?: number): Promise<ReleaseRecordView> => req("GET", `${relBase(o)}/${enc(id)}${qs({ version })}`);
+export const releaseSync = (o: string, id: string) => req("POST", `${relBase(o)}/${enc(id)}/sync`, {});
+export const releaseSignoff = (o: string, id: string, b: { version: number; contentHash: string; note?: string }) => req("POST", `${relBase(o)}/${enc(id)}/signoff`, b);
+export const releaseDecide = (o: string, id: string, b: { version: number; contentHash: string; choice: "proceed" | "hold"; reason: string }) => req("POST", `${relBase(o)}/${enc(id)}/decision`, b);

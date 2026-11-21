@@ -20,6 +20,7 @@ pub mod project_management;
 pub mod project_search;
 pub mod projects;
 pub mod kits;
+pub mod release_decision;
 pub mod skills;
 pub mod snapshots;
 pub mod webhooks;

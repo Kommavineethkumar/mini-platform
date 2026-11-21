@@ -600,6 +600,7 @@ pub fn router(state: PortalState) -> Router {
             post(admin_unblock_version),
         )
         .merge(crate::relay::api_routes())
+        .merge(crate::release_decision_http::api_routes())
         .merge(crate::federation::routes::api())
         .merge(crate::compute_pool::routes::api())
         .merge(p59_blocked_escalation::routes())
