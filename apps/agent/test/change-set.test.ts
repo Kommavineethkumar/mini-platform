@@ -8,6 +8,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { decideChangeSet, proposeChangeSet, revertChangeSet, writesFromRun, type ChangeSetRecord } from "../src/core/change-set";
+import { AgentStore } from "../src/core/store";
+import { decideRunChangeSet, interruptedChangeSet, proposeRunChangeSet, revertRunChangeSet, type ChangeSetDeps } from "../src/ui/changeSetActions";
 import { runTurn } from "../src/core/loop";
 import { sendChangeSetToEditor } from "../src/ui/common";
 import { FakePlatform, action, done, opts, text, tool } from "./fake";
@@ -186,4 +188,88 @@ describe("Agent change set on a disposable repo", () => {
       expect(rec.written).toEqual([]);
     });
   }
+});
+
+describe("Agent change set kept on the run record", () => {
+  /** A window over the platform's store; a second call is a reopened window (new store object, nothing in memory). */
+  const window = (h: ReturnType<typeof host>): ChangeSetDeps => ({ mini: (h.ctl as { mini: ChangeSetDeps["mini"] }).mini, store: new AgentStore(h.p.store), platform: h.p, busy: new Set(), now: () => 7 });
+
+  async function dryRun(h: ReturnType<typeof host>) {
+    h.p.script = [
+      [
+        tool("w1", "editor__write__v1", { path: "src/greet.ts", content: PATCHED }),
+        tool("w2", "editor__write__v1", { path: "README.md", content: "# Greeter\n\nSays hello.\n" }),
+        done("tool_use"),
+      ],
+      [text("Proposed two changes."), done()],
+    ];
+    const r = await runTurn(h.p, { text: "Make greet friendlier.", options: opts({ dryRun: true }) });
+    return r.run.id;
+  }
+
+  it("keeps the write set and outcome across a reload, and a revert after reopening still works", async () => {
+    const h = host();
+    const runId = await dryRun(h);
+
+    const shown = await proposeRunChangeSet(window(h), runId);
+    expect(shown).toMatchObject({ ok: true, shown: ["src/greet.ts", "README.md"] });
+    expect(h.reviews.map((r) => r.path)).toEqual(["src/greet.ts", "README.md"]);
+    expect(h.writes).toEqual([]);
+
+    // Reopen: the proposal is read back from the run record, then approved.
+    const applied = await decideRunChangeSet(window(h), runId, "approved");
+    expect(applied.ok).toBe(true);
+    expect(read("src/greet.ts")).toBe(PATCHED);
+
+    // Reopen again: the record survived with every file's outcome and `atomic: false`.
+    const kept = await window(h).store.getRun(runId);
+    expect(kept?.changeSet?.proposal.files.map((f) => f.path)).toEqual(["src/greet.ts", "README.md"]);
+    expect(kept?.changeSet?.record).toMatchObject({ status: "applied", atomic: false });
+    expect(outcomes(kept!.changeSet!.record!)).toEqual({ "src/greet.ts": "applied", "README.md": "applied" });
+    expect(interruptedChangeSet(kept?.changeSet, false)).toBe(false);
+    expect((await decideRunChangeSet(window(h), runId, "rejected")).ok).toBe(false); // decided once only
+
+    writeFileSync(join(repo, "notes.txt"), "unrelated, edited\n");
+    const back = await revertRunChangeSet(window(h), runId);
+    expect(back.ok).toBe(true);
+    expect(read("src/greet.ts")).toBe(ORIGINAL["src/greet.ts"]);
+    expect(read("notes.txt")).toBe("unrelated, edited\n");
+    const after = await window(h).store.getRun(runId);
+    expect(after?.changeSet?.record?.status).toBe("reverted");
+  });
+
+  it("rejecting through the run writes nothing and is kept as rejected", async () => {
+    const h = host();
+    const runId = await dryRun(h);
+    await proposeRunChangeSet(window(h), runId);
+    const r = await decideRunChangeSet(window(h), runId, "rejected");
+    expect(r.ok).toBe(true);
+    expect(h.writes).toEqual([]);
+    expect(status()).toBe("");
+    expect((await window(h).store.getRun(runId))?.changeSet?.record?.status).toBe("rejected");
+  });
+
+  it("an apply cut off before its record was saved is reported as unknown after a reload, not as done", async () => {
+    const h = host();
+    const runId = await dryRun(h);
+    await proposeRunChangeSet(window(h), runId);
+    const w = window(h);
+    const run = (await w.store.getRun(runId))!;
+    await w.store.saveRun({ ...run, changeSet: { ...run.changeSet!, applyingSince: 6 } });
+    const reopened = await window(h).store.getRun(runId);
+    expect(interruptedChangeSet(reopened?.changeSet, false)).toBe(true);
+  });
+
+  it("an injected failure through the run is kept per file after a reload", async () => {
+    const h = host((path) => (path === "README.md" ? "refuse" : undefined));
+    const runId = await dryRun(h);
+    await proposeRunChangeSet(window(h), runId);
+    const r = await decideRunChangeSet(window(h), runId, "approved");
+    expect(r.ok).toBe(true);
+    const rec = (await window(h).store.getRun(runId))?.changeSet?.record;
+    expect(rec?.status).toBe("partial");
+    expect(rec?.summary).toContain("not as one transaction");
+    expect(outcomes(rec!)).toEqual({ "src/greet.ts": "reverted", "README.md": "failed" });
+    expect(status()).toBe("");
+  });
 });

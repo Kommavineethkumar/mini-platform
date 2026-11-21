@@ -75,6 +75,24 @@ export interface ChangeSetRecord {
   at: number;
 }
 
+/**
+ * What a run keeps of its change set (on the run record, so it survives a reload): the proposal the person reviewed, the
+ * latest record of what was written, and `applyingSince` while an apply or revert is under way. If that is still set
+ * with no newer record, the work was cut off and which files it reached is not known: the person must check the files.
+ */
+export interface RunChangeSet {
+  proposal: ChangeSet;
+  record?: ChangeSetRecord;
+  applyingSince?: number;
+}
+
+/** The most text a run keeps for its change set (before + after of every file); larger proposals are refused. */
+export const MAX_CHANGE_SET_TEXT = 2_000_000;
+
+export function changeSetText(cs: Pick<ChangeSet, "files">): number {
+  return cs.files.reduce((n, f) => n + f.before.length + f.after.length, 0);
+}
+
 export interface ChangeSetOptions {
   /** Task id for the host invocations (default `changeset:<id>`). */
   task?: string;
