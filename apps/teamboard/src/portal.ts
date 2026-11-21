@@ -70,6 +70,11 @@ export function levelPath(ctx: Ctx, t: LevelTarget): string {
   return `/projects/${enc(t.projectId || bare(ctx.project))}/apps/${APP_ID}/config`;
 }
 
+/** The projects of the context's workspace, for a caller that names one (docs/PORTAL_API.md § Projects). */
+export const workspaceProjects = (c: PortalClient, ctx: Ctx): Promise<{ id: string; name: string }[]> =>
+  c.request<{ projects?: { id: string; name: string }[] }>("GET", `/workspaces/${enc(bare(ctx.workspace))}/projects`)
+    .then((r) => (r.projects ?? []).map((p) => ({ id: p.id, name: p.name })));
+
 export function boardApi(c: PortalClient, ctx: Ctx) {
   const base = () => {
     const b = scopeBase(ctx);

@@ -13,6 +13,7 @@ import { notifications, readNotification } from "../portal";
 import { useLive, useSession } from "../session";
 import { bare } from "../util";
 import { openBoard } from "./Projects";
+import { BlockedEscalation } from "./BlockedEscalation";
 
 export function CollaborationInbox() {
   const s = useSession();
@@ -69,6 +70,7 @@ export function CollaborationInbox() {
           <CollabAvatarStack peers={state.peers} />
         </div>
       )}
+      <BlockedEscalation org={org} routedToMe />
       {error && <p role="alert">{error}</p>}
       {items.length === 0 && (
         <p class="muted">
