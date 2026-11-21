@@ -56,6 +56,51 @@ pub mod budget {
     pub const PAUSED_REASON: &str = "Paused: used too much";
 }
 
+// ---------------------------------------------------------------- widget themes (docs/design/liquid-glass-and-widget-themes.md § 2)
+
+/// The preset registry's ids. Exactly one ships now. The tokens (CSS values) live only in `sdk/types/widgets.ts`
+/// (`WIDGET_PRESETS`); the ids are mirrored here so the host reads a stored style the same way.
+pub const WIDGET_PRESET_IDS: &[&str] = &["glass"];
+pub const DEFAULT_WIDGET_PRESET: &str = "glass";
+pub const STYLE_MODES: &[&str] = &["auto", "light", "dark"];
+
+/// The look of one widget instance: `preset`, `mode` (`auto` follows the scheme), an optional `tint` and the `split` layout.
+/// Always build one with [`normalize_widget_style`]; the serde form is camelCase and reads the same way (never fails).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WidgetStyle {
+    pub preset: String,
+    pub mode: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tint: Option<String>,
+    pub split: bool,
+}
+
+impl Default for WidgetStyle {
+    fn default() -> Self {
+        WidgetStyle { preset: DEFAULT_WIDGET_PRESET.into(), mode: "auto".into(), tint: None, split: true }
+    }
+}
+
+impl<'de> Deserialize<'de> for WidgetStyle {
+    /// Lenient, like [`normalize_widget_style`]: any JSON value gives a valid style.
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Ok(normalize_widget_style(&Value::deserialize(d)?))
+    }
+}
+
+/// Read a stored, imported or typed-in style as a valid `WidgetStyle`; never fails. Not an object: the default. An unknown `preset`
+/// is `glass`, a bad `mode` `auto`, a bad `tint` is dropped, a `split` that is not a boolean is `true`; other keys are dropped.
+/// Mirror of `normalizeWidgetStyle` in `sdk/types/widgets.ts`; both run `sdk/js/contract/widget-style.cases.json`.
+pub fn normalize_widget_style(v: &Value) -> WidgetStyle {
+    let Some(o) = v.as_object() else { return WidgetStyle::default() };
+    let preset = o.get("preset").and_then(Value::as_str).filter(|p| WIDGET_PRESET_IDS.contains(p)).unwrap_or(DEFAULT_WIDGET_PRESET);
+    let mode = o.get("mode").and_then(Value::as_str).filter(|m| STYLE_MODES.contains(m)).unwrap_or("auto");
+    let tint = o.get("tint").and_then(Value::as_str).filter(|t| TINTS.contains(t));
+    let split = o.get("split").and_then(Value::as_bool).unwrap_or(true);
+    WidgetStyle { preset: preset.into(), mode: mode.into(), tint: tint.map(str::to_string), split }
+}
+
 /// Where a widget's data comes from when it is not simply the widget's own `action` (§ 7.6 "What feeds it"). Exactly one of
 /// `action` (optionally of another app, `app`), `kv` or `url`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -534,6 +579,31 @@ mod tests {
         let e = validate_payload(&big).unwrap_err();
         assert_eq!(e.detail.as_ref().unwrap()["reason"], "payload_too_large");
         assert!(e.message.contains("50 KB"));
+    }
+
+    /// The fixture shared with `sdk/js/test/widgetStyle.test.ts`: the same input gives the same style.
+    #[test]
+    fn widget_style_matches_the_shared_cases() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sdk/js/contract/widget-style.cases.json");
+        let doc: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        assert_eq!(doc["presets"], json!(WIDGET_PRESET_IDS), "the fixture names the registry's ids");
+        let all = doc["cases"].as_array().unwrap();
+        assert!(all.len() >= 20, "the fixture has {} cases", all.len());
+        for c in all {
+            let got = serde_json::to_value(normalize_widget_style(&c["input"])).unwrap();
+            assert_eq!(got, c["expect"], "{}", c["name"]);
+            // normalizing is idempotent, and serde reads it the same way
+            assert_eq!(serde_json::to_value(normalize_widget_style(&got)).unwrap(), got, "{} (idempotent)", c["name"]);
+            let via_serde: WidgetStyle = serde_json::from_value(c["input"].clone()).unwrap();
+            assert_eq!(serde_json::to_value(via_serde).unwrap(), c["expect"], "{} (serde)", c["name"]);
+        }
+    }
+
+    #[test]
+    fn widget_style_serialises_camel_case_with_no_empty_tint() {
+        let s = normalize_widget_style(&json!({"preset": "glass", "mode": "dark", "tint": "warn", "split": false}));
+        assert_eq!(serde_json::to_value(&s).unwrap(), json!({"preset": "glass", "mode": "dark", "tint": "warn", "split": false}));
+        assert_eq!(serde_json::to_value(WidgetStyle::default()).unwrap(), json!({"preset": "glass", "mode": "auto", "split": true}));
     }
 
     #[test]

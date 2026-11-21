@@ -13,6 +13,7 @@ import { setTabDrag, tabDrag } from "../state/tabDrag";
 import { isDesktop, occlude } from "../state/occlusion";
 import { act as actOnSuggestion, dashboardWatching, postToDashboard, refreshSuggestions, suggestFromApp } from "../state/suggestions";
 import { DASHBOARD_APP } from "../state/widgets";
+import { placeFromDashboard, postLibraryToDashboard } from "../state/dashboardCatalog";
 import { audienceContext } from "../state/audience";
 import { sameRect, shellZoom, toWindowRect, type Rect } from "./rect";
 import { renewIn, slotFor, slotUpdate } from "../state/slotMsg";
@@ -205,7 +206,7 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface, ha
             post(reg.ctx, { type: "motion", motion: getMotion() });
             post(reg.ctx, { type: "sidebar", visible: sidebarShown.value });
             post(reg.ctx, { type: "audience", audience: audienceContext.value });
-            if (a.id === DASHBOARD_APP) postToDashboard();
+            if (a.id === DASHBOARD_APP) { postToDashboard(); void postLibraryToDashboard(); }
           } catch (e) {
             if (gone || thisDoc !== handoffDoc) break;
             setErr(explain(e)); setPhase("error"); reportStarted(a.id, false, explain(e));
@@ -259,7 +260,10 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface, ha
           if (a.id === DASHBOARD_APP && !hid) void actOnSuggestion(msg.card, msg.op);
           break;
         case "suggestions.watch":
-          if (a.id === DASHBOARD_APP) { dashboardWatching.value = msg.visible && !hid; if (msg.visible) { postToDashboard(); void refreshSuggestions(); } }
+          if (a.id === DASHBOARD_APP) { dashboardWatching.value = msg.visible && !hid; if (msg.visible) { postToDashboard(); void refreshSuggestions(); void postLibraryToDashboard(); } }
+          break;
+        case "widget.place": // the Dashboard's catalog: add to the sidebar, or open the Widget Gallery; no other app may
+          if (a.id === DASHBOARD_APP && !hid) void placeFromDashboard(msg);
           break;
         case "occlude":
           if (msg.on && !hid) { if (!appHold) appHold = occlude(`app:${a.id}`); }

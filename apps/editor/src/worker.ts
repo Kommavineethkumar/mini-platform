@@ -1,10 +1,12 @@
 // Headless file access for agents, the CLI and other apps. Everything goes through host.fs, which confines paths to the workspace.
 import { defineWorker } from "@mini/sdk/worker";
 import { relPath, toHostPath } from "./paths";
+import { isNoWorkspaceError, projectWidget, scanChanged, type FsListEntry } from "./widgets";
 
 export type EditorActions = {
   "editor.read.v1": { input: { path: string; maxBytes?: number }; output: { path: string; content: string; size: number } };
   "editor.write.v1": { input: { path: string; content: string; createDirs?: boolean }; output: { path: string; bytes: number } };
+  "editor.widget.project.v1": { input: Record<string, never>; output: ReturnType<typeof projectWidget> };
 };
 
 const DEFAULT_MAX = 1_000_000;
@@ -30,5 +32,17 @@ export default defineWorker<EditorActions>({
     await ctx.cap("host.fs", "write", { path: toHostPath(rel), content: input.content, ...(input.createDirs ? { createDirs: true } : {}) });
     ctx.log("wrote", rel);
     return { path: rel, bytes: new TextEncoder().encode(input.content).length };
+  },
+
+  /** The "Project" widget: the workspace folder and the files changed in it lately, from a bounded walk through host.fs. */
+  async "editor.widget.project.v1"(_input, ctx) {
+    try {
+      const root = await ctx.cap<{ name?: string | null }>("host.fs", "stat", { path: toHostPath("") });
+      const { files, truncated } = await scanChanged(async (dir) => (await ctx.cap<{ entries?: FsListEntry[] }>("host.fs", "list", { path: toHostPath(dir) }))?.entries ?? []);
+      return projectWidget({ name: root?.name, files, truncated });
+    } catch (e) {
+      if (isNoWorkspaceError(e)) return projectWidget({ files: [], noWorkspace: true });
+      throw e;
+    }
   },
 });

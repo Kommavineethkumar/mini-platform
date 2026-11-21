@@ -1,8 +1,10 @@
 // The dashboard document: one per workspace, kept in the app's storage.kv (which is already per workspace).
 // Pure functions only: the store decides when to save.
+import { patchWidgetStyle, storableWidgetStyle } from "@mini/types";
 import type { CustomWidget, Doc, Instance, Kind, MapSpec, Size, WidgetDecl, WidgetRef } from "./types";
 import { KINDS, MIN_REFRESH, SIZES } from "./types";
 import { BUILTIN_DEFAULTS, builtinSpec } from "./builtins";
+import { insertIndexForCell, type Cols } from "./grid";
 
 export const DOC_KEY = "dashboard.v1";
 export const EXPORT_FORMAT = "mini.dashboard/v1";
@@ -76,6 +78,39 @@ export const setOrder = (d: Doc, ids: string[]): Doc => {
 export const setSize = (d: Doc, id: string, size: Size): Doc => touch(d, { items: d.items.map((i) => (i.id === id ? { ...i, size } : i)) });
 export const setInput = (d: Doc, id: string, input: Record<string, unknown> | undefined, title?: string): Doc =>
   touch(d, { items: d.items.map((i) => (i.id === id ? { ...i, input, ...(title !== undefined ? { title: title || undefined } : {}) } : i)) });
+/**
+ * Change how one tile looks. `patch` keeps the keys it leaves out (`tint: null` removes the tint) and is normalized, so a bad value
+ * becomes the default one, never an error; `null` clears the style (back to the default look). A tile that does not exist, or a
+ * patch that changes nothing, returns the same doc (no edit, no save). A style equal to the default is not stored.
+ */
+export function setTileStyle(d: Doc, tileId: string, patch: { preset?: unknown; mode?: unknown; tint?: unknown; split?: unknown } | null): Doc {
+  const cur = d.items.find((i) => i.id === tileId);
+  if (!cur) return d;
+  const next = patch === null || typeof patch !== "object" ? undefined : storableWidgetStyle(patchWidgetStyle(cur.style, patch));
+  if (JSON.stringify(next ?? null) === JSON.stringify(cur.style ?? null)) return d;
+  return touch(d, { items: d.items.map((i) => { if (i.id !== tileId) return i; const { style: _old, ...rest } = i; return next ? { ...rest, style: next } : rest; }) });
+}
+
+export type PlaceResult = { doc: Doc; placed: true; id: string; index: number } | { doc: Doc; placed: false; reason: "full" | "invalid" };
+
+/**
+ * Place a widget from the catalog (drag and drop, or Enter). With `cell` ({col, row} in a grid `cols` wide, default 4) the tile goes
+ * where the dense packing puts it on that cell and the others reflow after it (`insertIndexForCell`); without, at the end. Refuses
+ * with `full` at MAX_ITEMS and `invalid` for an empty app or widget id (the doc is returned unchanged). An unknown `size` is `m`.
+ * Placement rules (a widget's `placements`, whether its app is installed) are the caller's.
+ */
+export function placeFromCatalog(d: Doc, o: { app: string; widget: string; size: Size; cell?: { col: number; row: number }; cols?: Cols; style?: unknown; input?: Record<string, unknown> }): PlaceResult {
+  if (typeof o.app !== "string" || typeof o.widget !== "string" || !o.app || !o.widget) return { doc: d, placed: false, reason: "invalid" };
+  if (d.items.length >= MAX_ITEMS) return { doc: d, placed: false, reason: "full" };
+  const sz = size(o.size);
+  const inst: Instance = { id: uid(), ref: { t: "app", app: o.app.slice(0, 200), widget: o.widget.slice(0, 200) }, size: sz };
+  if (o.input && isObj(o.input)) inst.input = o.input;
+  const style = o.style === undefined ? undefined : storableWidgetStyle(o.style);
+  if (style) inst.style = style;
+  const index = o.cell ? insertIndexForCell(d.items, sz, o.cell, o.cols ?? 4) : d.items.length;
+  return { doc: addInstance(d, inst, index), placed: true, id: inst.id, index };
+}
+
 export const upsertCustom = (d: Doc, w: CustomWidget): Doc => touch(d, { customs: { ...d.customs, [w.id]: w } });
 export const dropUnusedCustoms = (d: Doc): Doc => {
   const used = new Set(d.items.filter((i) => i.ref.t === "custom").map((i) => (i.ref as { id: string }).id));
@@ -142,6 +177,7 @@ export function sanitizeDoc(raw: unknown): Doc | null {
     const inst: Instance = { id, ref, size: size(it.size) };
     if (isObj(it.input)) inst.input = it.input;
     const title = s(it.title, 80); if (title) inst.title = title;
+    if (isObj(it.style)) { const st = storableWidgetStyle(it.style); if (st) inst.style = st; }
     items.push(inst);
   }
   return { v: 1, items, customs, edited: raw.edited !== false, ...(Array.isArray(raw.inboxSeen) ? { inboxSeen: raw.inboxSeen.filter((x): x is string => typeof x === "string" && /^[\w-]{1,100}$/.test(x)) } : {}), seeded: Array.isArray(raw.seeded) ? raw.seeded.filter((x): x is string => typeof x === "string").slice(0, 60) : [] };

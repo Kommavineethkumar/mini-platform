@@ -413,3 +413,77 @@ describe("the widgets list from the host", () => {
     expect(await api.widgets()).toEqual([row]);
   });
 });
+
+describe("widget themes and the catalog visuals (docs/design/liquid-glass-and-widget-themes.md)", () => {
+  const ok = (data: unknown): WidgetState => ({ key: "k", appId: NOTES.id, widget: "recent", status: "ok", data: data as never, updatedAt: Date.now(), refreshSec: 60, effectiveRefreshSec: 60, throttled: false, visible: true });
+
+  it("always offers an Add widget row in the sidebar, even with no widgets, and it opens the gallery", async () => {
+    vi.spyOn(api, "widgetWatch").mockResolvedValue({ watching: 0 });
+    await act(async () => { render(h(SidebarWidgets, {}), root); });
+    const add = button(root, "Add widget");
+    expect(add).toBeDefined();
+    expect(root.querySelectorAll(".sw")).toHaveLength(0);
+  });
+
+  it("draws a sidebar widget with its pinned theme, and the menu changes it for that widget only", async () => {
+    sidebarWidgets.value = [{ id: "a", app: NOTES.id, widget: "recent", style: { preset: "glass", mode: "dark", split: true } }, { id: "b", app: SYS.id, widget: "cpu" }] as never;
+    widgetStates.value = { [instanceKey(NOTES.id, "recent")]: ok(metric("12", "notes")), [instanceKey(SYS.id, "cpu")]: ok(metric("38%", "memory")) };
+    vi.spyOn(api, "widgetWatch").mockResolvedValue({ watching: 2 });
+    read.mockImplementation(async (app: string) => (app === NOTES.id ? ok(metric("12", "notes")) : ok(metric("38%", "memory"))));
+    await act(async () => { render(h(SidebarWidgets, {}), root); });
+    await settle();
+    const [a, b] = Array.from(root.querySelectorAll<HTMLElement>(".sw"));
+    expect([a!.dataset.wmode, a!.classList.contains("dark"), a!.dataset.wpreset]).toEqual(["dark", true, "glass"]);
+    expect(b!.dataset.wmode).toBe("auto");
+    expect(a!.style.getPropertyValue("--wgd-fill")).not.toBe("");
+    await act(async () => { b!.querySelector<HTMLButtonElement>(".sw-more")!.click(); });
+    await act(async () => { button(document.body, "Theme: Light")!.click(); });
+    await settle();
+    expect(save).toHaveBeenCalled();
+    expect(sidebarWidgets.value.find((w) => w.id === "b")!.style).toMatchObject({ mode: "light" });
+    expect(sidebarWidgets.value.find((w) => w.id === "a")!.style).toMatchObject({ mode: "dark" });
+  });
+
+  it("draws gallery previews in the shared card with a size switcher limited to the declared sizes", async () => {
+    await act(async () => { render(h(WidgetsPage, props()), root); });
+    await settle();
+    const c = card(`${NOTES.id}/recent`);
+    expect(c.querySelector(".wg")!.getAttribute("data-wsize")).toBe("s");
+    expect(Array.from(c.querySelectorAll('.wg-sizes [role="radio"]')).map((x) => x.textContent)).toEqual(["S", "M"]);
+    await act(async () => { c.querySelector<HTMLButtonElement>('[aria-label="Medium"]')!.click(); });
+    expect(c.querySelector(".wg")!.getAttribute("data-wsize")).toBe("m");
+    expect(c.getAttribute("draggable")).toBe("true");
+    expect(card(`${BOARD.id}/due`).getAttribute("draggable")).not.toBe("true"); // no sidebar placement: nothing to drag to
+  });
+
+  it("lists the sidebar's widgets on the gallery page with a theme control and the six-widget count", async () => {
+    sidebarWidgets.value = [{ id: "a", app: NOTES.id, widget: "recent" }] as never;
+    await act(async () => { render(h(WidgetsPage, props()), root); });
+    await settle();
+    const shelf = root.querySelector<HTMLElement>('[aria-label="In your sidebar"]')!;
+    expect(shelf.textContent).toContain("1 of 6");
+    await act(async () => { button(shelf, "Dark")!.click(); });
+    expect(sidebarWidgets.value[0]!.style).toMatchObject({ mode: "dark" });
+  });
+
+  it("takes a dropped gallery card in the sidebar, and refuses one that lists no sidebar placement", async () => {
+    const { draggingWidget, WIDGET_DRAG_TYPE } = await import("../../frame/sidebar/Widgets");
+    vi.spyOn(api, "widgetWatch").mockResolvedValue({ watching: 0 });
+    await act(async () => { render(h(SidebarWidgets, {}), root); });
+    const zone = root.querySelector<HTMLElement>(".sb-widgets")!;
+    const drag = (type: string) => { const e = new Event(type, { bubbles: true, cancelable: true }) as DragEvent; Object.defineProperty(e, "dataTransfer", { value: { types: [WIDGET_DRAG_TYPE], dropEffect: "" } }); return e; };
+    draggingWidget.current = { key: `${BOARD.id}/due`, appId: BOARD.id, appName: "Team board", widget: "due", title: "Due soon", description: "", sizes: ["s"], defaultSize: "s", placements: ["dashboard"], availability: "installed", needsInput: false } as never;
+    await act(async () => { zone.dispatchEvent(drag("dragover")); });
+    expect(zone.dataset.drop).toBe("no");
+    expect(zone.textContent).toContain("Not available in the sidebar");
+    await act(async () => { zone.dispatchEvent(drag("drop")); });
+    expect(sidebarWidgets.value).toHaveLength(0);
+    draggingWidget.current = { key: `${NOTES.id}/recent`, appId: NOTES.id, appName: "Notes", widget: "recent", title: "Recent notes", description: "", sizes: ["s", "m"], defaultSize: "s", placements: ["sidebar", "dashboard"], availability: "installed", needsInput: false } as never;
+    await act(async () => { zone.dispatchEvent(drag("dragover")); });
+    expect(zone.dataset.drop).toBe("ok");
+    await act(async () => { zone.dispatchEvent(drag("drop")); });
+    await settle();
+    expect(sidebarWidgets.value.map((w) => w.widget)).toEqual(["recent"]);
+    draggingWidget.current = null;
+  });
+});

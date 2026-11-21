@@ -1,0 +1,106 @@
+import { describe, expect, it } from "vitest";
+import { checkWidgetData } from "@mini/sdk";
+import { checkManifest } from "@mini/sdk/vite";
+import type { WorkerCtx } from "@mini/sdk/worker";
+import manifest from "../manifest.json";
+import worker from "../src/worker";
+import { MAX_ROWS, READ_CAP, boardPrefixes, boardsWidget, describeBoard, summarizeBoard } from "../src/widgets";
+
+const entry = (kind: string, at: number) => ({ value: { kind, x: 0, y: 0, w: 1, h: 1, rot: 0, fill: "neutral", stroke: "none", parent: { id: "root", pos: "a" }, text: "secret plan" }, seq: 1, by: "me", at });
+const tomb = (at: number) => ({ tomb: true, seq: 2, by: "me", at });
+
+function fakeKv(initial: Record<string, unknown>) {
+  const store = new Map(Object.entries(initial));
+  const calls: string[] = [];
+  const ctx = {
+    actor: { kind: "user" }, context: { workspace: "local:ws_1" }, settings: {}, log: () => {}, invoke: async () => { throw new Error("no"); },
+    async cap(capability: string, op: string, args: any) {
+      calls.push(`${capability}.${op}`);
+      if (capability !== "storage.kv") throw new Error(`capability ${capability} was not declared`);
+      if (op === "get") return { value: store.has(args.key) ? structuredClone(store.get(args.key)) : null };
+      if (op === "list") return { keys: [...store.keys()].filter((k) => k.startsWith(args.prefix ?? "")).sort() };
+      throw new Error(`the widget may not ${op}`);
+    },
+  } as unknown as WorkerCtx;
+  return { ctx, calls };
+}
+
+describe("Canvas widget manifest", () => {
+  it("is valid, none-effect, a subset of the app's capabilities, and its preview draws", () => {
+    expect(checkManifest(manifest)).toEqual([]);
+    const caps = new Set(manifest.capabilities.map((c) => c.id));
+    const actions = new Map(manifest.actions.map((a) => [a.id, a]));
+    expect(manifest.entry.worker).toBe("worker.js");
+    for (const w of manifest.widgets) {
+      expect(w.refreshSec).toBeGreaterThanOrEqual(30);
+      expect(actions.get(w.action)!.sideEffect).toBe("none");
+      for (const n of w.needs) expect(caps.has(n)).toBe(true);
+      expect(checkWidgetData(w.preview)).toBeNull();
+      expect(JSON.stringify(w.preview).length).toBeLessThanOrEqual(8192);
+      expect(w.privacy).toBe("private");
+    }
+  });
+});
+
+describe("Canvas widget shaping", () => {
+  it("finds personal and team boards from storage keys, ignoring other keys", () => {
+    const keys = ["collab/v1/p/canvas/meta", "collab/v1/p/canvas/e/a:1", "collab/v1/t/w:acct/org/ws_1/canvas/e/b:2", "collab/v1/t/j:acct/org/ws_1/p1/canvas/a/coords", "collab/v1/t/w:acct/org/ws_1/canvas/q", "collab/v1/p/notes/e/x", "other"];
+    expect(boardPrefixes(keys)).toEqual([
+      { prefix: "collab/v1/p", kind: "personal" },
+      { prefix: "collab/v1/t/j:acct/org/ws_1/p1", kind: "project" },
+      { prefix: "collab/v1/t/w:acct/org/ws_1", kind: "workspace" },
+    ]);
+  });
+  it("counts shapes, ignores tombstones and junk, and uses the latest time", () => {
+    const b = summarizeBoard("personal", [entry("rect", 100), entry("frame", 300), entry("text", 200), tomb(400), null, "x", { value: 3 }], 7);
+    expect(b).toMatchObject({ shapes: 3, frames: 1, texts: 1, editedAt: 400, capped: false });
+    expect(summarizeBoard("personal", [], 0)).toMatchObject({ shapes: 0, editedAt: null });
+    expect(summarizeBoard("personal", [entry("rect", 1)], 500).capped).toBe(true);
+  });
+  it("is an empty widget with a helpful sentence when nothing is drawn", () => {
+    for (const w of [boardsWidget([]), boardsWidget([{ kind: "personal", shapes: 0, frames: 0, texts: 0, capped: false, editedAt: null }])]) {
+      expect(w.kind).toBe("empty");
+      expect(w.empty!.text).toMatch(/Draw a shape/);
+      expect(checkWidgetData(w)).toBeNull();
+    }
+  });
+  it("one board: counts only, never a shape's text; several: newest first, truncated", () => {
+    const one = boardsWidget([summarizeBoard("personal", [entry("rect", 5)], 1)], 10);
+    expect(one.title).toBe("Canvas");
+    expect(one.items![0]!.subtitle).toBe("1 shape");
+    expect(one.glance.text).toBe("1 shape");
+    expect(JSON.stringify(one)).not.toContain("secret plan");
+    const boards = Array.from({ length: 9 }, (_, i) => ({ kind: "workspace" as const, shapes: i + 1, frames: i === 2 ? 2 : 0, texts: 0, capped: false, editedAt: i * 10 }));
+    const many = boardsWidget(boards, 10);
+    expect(many.title).toBe("Recent boards");
+    expect(many.items).toHaveLength(MAX_ROWS);
+    expect(many.items![0]!.time).toBe(80);
+    expect(many.footer!.text).toBe("3 more");
+    expect(checkWidgetData(many)).toBeNull();
+    expect(describeBoard({ kind: "personal", shapes: 5, frames: 1, texts: 0, capped: true, editedAt: 1 })).toBe("5+ shapes · 1 frame");
+    expect(many.glance.text.length).toBeLessThanOrEqual(24);
+  });
+});
+
+describe("Canvas widget worker", () => {
+  it("reads the personal room from storage and answers valid WidgetData", async () => {
+    const { ctx, calls } = fakeKv({
+      "collab/v1/p/canvas/meta": { v: 1, head: 3 }, "collab/v1/p/canvas/e/me:1": entry("frame", 1000), "collab/v1/p/canvas/e/me:2": entry("rect", 2000), "collab/v1/p/canvas/e/me:3": tomb(3000),
+      "collab/v1/t/w:a/o/ws/canvas/e/x:1": entry("rect", 500),
+    });
+    const w = await worker["canvas.widget.boards.v1"](undefined, ctx);
+    expect(checkWidgetData(w)).toBeNull();
+    expect(w.kind).toBe("list");
+    expect(w.items!.map((i) => [i.title, i.subtitle, i.time])).toEqual([["Personal canvas", "2 shapes · 1 frame", 3000], ["Team canvas", "1 shape", 500]]);
+    expect(calls.every((c) => c.startsWith("storage.kv.") && !c.endsWith("set"))).toBe(true);
+  });
+  it("is empty on a fresh install and caps what it reads on a big board", async () => {
+    expect((await worker["canvas.widget.boards.v1"](undefined, fakeKv({}).ctx)).kind).toBe("empty");
+    const big: Record<string, unknown> = {};
+    for (let i = 0; i < READ_CAP + 50; i++) big[`collab/v1/p/canvas/e/me:${i}`] = entry("rect", i);
+    const { ctx, calls } = fakeKv(big);
+    const w = await worker["canvas.widget.boards.v1"](undefined, ctx);
+    expect(calls.filter((c) => c === "storage.kv.get")).toHaveLength(READ_CAP);
+    expect(w.items![0]!.subtitle).toBe(`${READ_CAP}+ shapes`);
+  });
+});

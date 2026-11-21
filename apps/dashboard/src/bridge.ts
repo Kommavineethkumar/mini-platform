@@ -11,8 +11,10 @@ export interface Bridge {
   onViewParams(fn: Listener<unknown>): () => void;
   /** The shell's Suggested widgets (AK10): the cards to draw, sent after `init` and on every change. */
   onSuggestions(fn: Listener<unknown>): () => void;
-  /** Tell the shell what the person pressed on a card, or whether the Dashboard is on screen (so it may look for suggestions). */
-  send(type: "suggestion.act" | "suggestions.watch", payload: Record<string, unknown>): void;
+  /** The widgets of Library apps that are not installed (the catalog shows them; the Dashboard cannot read the catalogue itself). */
+  onLibrary(fn: Listener<unknown>): () => void;
+  /** Tell the shell what the person pressed on a card, whether the Dashboard is on screen, or to place a widget in its sidebar. */
+  send(type: "suggestion.act" | "suggestions.watch" | "widget.place", payload: Record<string, unknown>): void;
 }
 
 interface Env {
@@ -29,7 +31,8 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
 
 export function createBridge(env: Env = windowEnv(window)): Bridge {
   let token: string | null = null, hostUrl: string | null = null;
-  const tokenL = new Set<Listener<string>>(), paramsL = new Set<Listener<unknown>>(), suggL = new Set<Listener<unknown>>();
+  const tokenL = new Set<Listener<string>>(), paramsL = new Set<Listener<unknown>>(), suggL = new Set<Listener<unknown>>(), libL = new Set<Listener<unknown>>();
+  let lastLib: unknown, haveLib = false;
   let lastCards: unknown, haveCards = false; // the shell sends cards at hello, often before the app subscribes: replay them
 
   env.listen((data, fromParent) => {
@@ -46,6 +49,10 @@ export function createBridge(env: Env = windowEnv(window)): Bridge {
         lastCards = data.cards; haveCards = true;
         suggL.forEach((f) => f(data.cards));
         break;
+      case "widgets.library":
+        lastLib = data.widgets; haveLib = true;
+        libL.forEach((f) => f(data.widgets));
+        break;
       case "command":
         if (data.name === "view.params") paramsL.forEach((f) => f((data.args as { params?: unknown } | undefined)?.params));
         break;
@@ -59,6 +66,7 @@ export function createBridge(env: Env = windowEnv(window)): Bridge {
     onToken: sub(tokenL),
     onViewParams: sub(paramsL),
     onSuggestions: (fn) => { const off = sub(suggL)(fn); if (haveCards) fn(lastCards); return off; },
+    onLibrary: (fn) => { const off = sub(libL)(fn); if (haveLib) fn(lastLib); return off; },
     send: (type, payload) => { env.parent?.postMessage({ ...payload, mini: 1, type }, "*"); },
   };
 }

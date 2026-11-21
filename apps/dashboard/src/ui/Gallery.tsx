@@ -7,7 +7,10 @@ import { normalizeWidgetData } from "../core/data";
 import type { Instance, JsonSchema, Size, WidgetDecl, WidgetRef } from "../core/types";
 import { asDashError } from "../client";
 import type { Store, WState } from "../store";
-import { Body } from "./Grid";
+import { tileIcon, tileView } from "./Grid";
+import { WidgetCard } from "@mini/kit";
+import { widgetPreset } from "@mini/types";
+import { DASH_SLOTS } from "./render";
 import { Modal } from "./Modal";
 import { SchemaForm } from "./SchemaForm";
 import { modal, useStore } from "./ctx";
@@ -50,17 +53,20 @@ export function usePreview(store: Store, entry: Entry | undefined, input: Record
   return st;
 }
 
-/** A card drawn at its real cell size, scaled down to fit the preview pane. */
+/** A card drawn at its real cell size with the kit's widget card (as on the grid), scaled down to fit the preview pane. */
 export function PreviewCard({ inst, st, title, width = 340, act }: { inst: Instance; st: WState; title: string; width?: number; act: Actions }) {
+  const store = useStore();
   const { w: cw, h: ch } = cellsFor(inst.size, 4);
   const cell = 170; // a cell in the real grid is about this wide
   const W = cw * cell + (cw - 1) * GAP, H = ch * ROW_H + (ch - 1) * GAP;
   const k = Math.min(1, width / W);
+  const v = tileView(store, inst, st, act, () => void 0);
+  const bare = inst.ref.t === "builtin" && inst.ref.id === "greeting";
   return (
     <div class="pv-wrap" style={{ width: W * k, height: H * k }}>
-      <section class={`w pv${inst.ref.t === "builtin" && inst.ref.id === "greeting" ? " bare" : ""}`} data-size={inst.size} style={{ width: W, height: H, transform: `scale(${k})`, transformOrigin: "0 0" }}>
-        {!(inst.ref.t === "builtin" && inst.ref.id === "greeting") && <header class="wh"><h3 class="wh-t">{title}</h3></header>}
-        <div class="wb"><Body inst={inst} st={st} act={act} retry={() => void 0} /></div>
+      <section class={`w pv${bare ? " bare" : ""}`} data-size={inst.size} style={{ width: W, height: H, transform: `scale(${k})`, transformOrigin: "0 0" }}>
+        <WidgetCard size={inst.size} title={title} icon={tileIcon(store, inst)} bare={bare} style={inst.style} preset={widgetPreset(inst.style?.preset)}
+          data={v.data} body={v.body} act={v.act} slots={DASH_SLOTS} footer={v.footer} />
       </section>
     </div>
   );

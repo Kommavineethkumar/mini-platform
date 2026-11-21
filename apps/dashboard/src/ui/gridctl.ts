@@ -1,11 +1,36 @@
 // The grid's controller. Cards are absolutely positioned and moved with `transform`, so reordering and resizing animate on the
 // compositor instead of re-flowing a CSS grid. Drag and keyboard changes preview live, then commit to the store once.
-import { cellWidth, columnsFor, keyboardTarget, moveItem, pack, rectOf, sizeForCells, stepSize, totalHeight, type Cols, type Dir, type Metrics, type Rect } from "../core/grid";
+import { cellWidth, cellsFor, columnsFor, insertIndexForCell, keyboardTarget, moveItem, pack, rectOf, sizeForCells, stepSize, totalHeight, type Cell, type Cols, type Dir, type Metrics, type Rect } from "../core/grid";
 import type { Instance, Size } from "../core/types";
 import type { Store } from "../store";
 
 export const GAP = 14;
-export const ROW_H = 120;
+export const ROW_H = 150;
+const PHANTOM = "\u0000drop";
+
+/** Where a widget of `size` lands when its centre is under the point (px, py), relative to the grid's top-left corner. */
+export function cellAtPoint(px: number, py: number, size: Size, m: Metrics): Cell {
+  const cw = cellWidth(m);
+  const { w, h } = cellsFor(size, m.cols);
+  const col = Math.round(px / (cw + m.gap) - w / 2);
+  const row = Math.round(py / (m.rowH + m.gap) - h / 2);
+  return { col: Math.max(0, Math.min(m.cols - w, col)), row: Math.max(0, row) };
+}
+
+/** A drag that starts outside the grid (a catalog card). The caller decides what a drop does. */
+export interface ExternalDrag {
+  size: Size;
+  /** False: the widget lists no Dashboard placement, the grid shows "not available here" and refuses the drop. */
+  ok: boolean;
+  /** The element under the pointer at the start; a copy of it follows the pointer. */
+  source: HTMLElement;
+  /** The Dashboard's sidebar edge: dropping there adds to Mini's sidebar (null when the widget cannot go there). */
+  sidebarZone?: () => HTMLElement | null;
+  onDrop(where: { t: "grid"; cell: Cell; cols: Cols; index: number } | { t: "sidebar" }): void;
+  onCancel?(): void;
+  /** Tells the page a drag is on (for the Esc key and the drop zones). */
+  onState?(s: { over: "grid" | "sidebar" | null; ok: boolean } | null): void;
+}
 
 export class GridCtl {
   private box: HTMLElement | null = null;
@@ -61,9 +86,12 @@ export class GridCtl {
     const by = new Map(this.items.map((i) => [i.id, i]));
     const ids = (order ?? this.items.map((i) => i.id)).filter((id) => by.has(id));
     const m = this.metrics();
-    const { placed, rows } = pack(ids.map((id) => ({ id, size: this.sizeOf(by.get(id)!) })), this.cols);
+    const list = ids.map((id) => ({ id, size: this.sizeOf(by.get(id)!) }));
+    if (this.phantom) list.splice(Math.min(this.phantom.index, list.length), 0, { id: PHANTOM, size: this.phantom.size });
+    const { placed, rows } = pack(list, this.cols);
     for (const p of placed) {
       const r = rectOf(p, m);
+      if (p.id === PHANTOM) { this.showSlot(r); continue; }
       this.rects.set(p.id, r);
       if (p.id === skip) continue;
       const el = this.els.get(p.id); if (!el) continue;
@@ -79,6 +107,92 @@ export class GridCtl {
   }
 
   private rectList(order: string[]): Rect[] { return order.map((id) => this.rects.get(id)!); }
+
+  // ---------------------------------------------------------------- the drop slot (the cells a dropped catalog card will take)
+  private phantom: { size: Size; index: number } | null = null;
+  private slot: HTMLElement | null = null;
+  private showSlot(r: Rect) {
+    if (!this.box) return;
+    if (!this.slot) { this.slot = document.createElement("div"); this.slot.className = "drop-slot"; this.slot.setAttribute("aria-hidden", "true"); this.box.append(this.slot); }
+    Object.assign(this.slot.style, { width: `${r.w}px`, height: `${r.h}px`, transform: `translate3d(${r.x}px, ${r.y}px, 0)` });
+  }
+  private hideSlot() { this.slot?.remove(); this.slot = null; }
+  /** Show where a new widget would go (`index` in the order) and reflow the others; null clears it. */
+  setPhantom(p: { size: Size; index: number } | null) {
+    const same = p && this.phantom && p.size === this.phantom.size && p.index === this.phantom.index;
+    if (same || (!p && !this.phantom)) return;
+    this.phantom = p;
+    if (!p) this.hideSlot();
+    this.layout();
+  }
+  /** The order index a widget of `size` dropped with its centre at the client point would take, with the cell. */
+  dropAt(clientX: number, clientY: number, size: Size): { cell: Cell; index: number } | null {
+    if (!this.box) return null;
+    const br = this.box.getBoundingClientRect();
+    const px = clientX - br.left, py = clientY - br.top;
+    const m = this.metrics();
+    if (px < -24 || px > br.width + 24 || py < -24 || py > Math.max(br.height, m.rowH) + 2 * (m.rowH + m.gap)) return null;
+    const cell = cellAtPoint(px, py, size, m);
+    return { cell, index: insertIndexForCell(this.items.map((i) => ({ id: i.id, size: this.sizeOf(i) })), size, cell, this.cols) };
+  }
+
+  // ---------------------------------------------------------------- drag from the catalog
+  private ext: { cancel(): void } | null = null;
+  get externalDragging(): boolean { return !!this.ext; }
+  beginExternal(e: PointerEvent, o: ExternalDrag) {
+    if (e.button !== 0 || this.ext) return;
+    const src = o.source;
+    const r0 = src.getBoundingClientRect();
+    const offX = e.clientX - r0.left, offY = e.clientY - r0.top;
+    const sx = e.clientX, sy = e.clientY, pid = e.pointerId;
+    let ghost: HTMLElement | null = null, live = false;
+    let last: { t: "grid"; cell: Cell; index: number } | { t: "sidebar" } | null = null;
+    const state = (s: { over: "grid" | "sidebar" | null; ok: boolean } | null) => { o.onState?.(s); if (ghost) { ghost.dataset.over = s?.over ?? ""; ghost.dataset.ok = s && !s.ok && s.over === "grid" ? "no" : ""; } };
+    const inside = (el: HTMLElement | null | undefined, x: number, y: number) => { if (!el) return false; const r = el.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; };
+    const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== pid) return;
+      if (!live) {
+        if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 5) return;
+        live = true;
+        ghost = src.cloneNode(true) as HTMLElement;
+        ghost.classList.add("cat-ghost");
+        ghost.removeAttribute("id");
+        ghost.setAttribute("aria-hidden", "true");
+        Object.assign(ghost.style, { width: `${r0.width}px`, height: `${r0.height}px` });
+        document.body.append(ghost);
+        this.box?.classList.add("is-dropping");
+        try { src.setPointerCapture(pid); } catch { /* the pointer may already be gone */ }
+      }
+      ghost!.style.transform = `translate3d(${ev.clientX - offX}px, ${ev.clientY - offY}px, 0) rotate(-1.5deg)`;
+      const zone = o.sidebarZone?.();
+      if (inside(zone, ev.clientX, ev.clientY)) { last = { t: "sidebar" }; this.setPhantom(null); state({ over: "sidebar", ok: true }); return; }
+      const at = this.dropAt(ev.clientX - offX + r0.width / 2, ev.clientY - offY + Math.min(r0.height / 2, 60), o.size);
+      if (!at) { last = null; this.setPhantom(null); state({ over: null, ok: o.ok }); return; }
+      if (!o.ok) { last = null; this.setPhantom(null); state({ over: "grid", ok: false }); return; }
+      last = { t: "grid", cell: at.cell, index: at.index };
+      this.setPhantom({ size: o.size, index: at.index });
+      state({ over: "grid", ok: true });
+      this.autoScroll(ev.clientY);
+    };
+    const finish = (drop: boolean) => {
+      src.removeEventListener("pointermove", move); src.removeEventListener("pointerup", up); src.removeEventListener("pointercancel", cancel);
+      window.removeEventListener("keydown", key, true);
+      ghost?.remove(); ghost = null;
+      this.box?.classList.remove("is-dropping");
+      this.setPhantom(null);
+      this.ext = null;
+      state(null);
+      if (drop && live && last) o.onDrop(last.t === "grid" ? { t: "grid", cell: last.cell, cols: this.cols, index: last.index } : last);
+      else if (live) o.onCancel?.();
+    };
+    const up = (ev: PointerEvent) => { if (ev.pointerId === pid) finish(true); };
+    const cancel = (ev: PointerEvent) => { if (ev.pointerId === pid) finish(false); };
+    // Esc cancels the drag only: it must not also leave edit mode.
+    const key = (ev: KeyboardEvent) => { if (ev.key === "Escape" && live) { ev.preventDefault(); ev.stopImmediatePropagation(); finish(false); } };
+    src.addEventListener("pointermove", move); src.addEventListener("pointerup", up); src.addEventListener("pointercancel", cancel);
+    window.addEventListener("keydown", key, true);
+    this.ext = { cancel: () => finish(false) };
+  }
 
   // ---------------------------------------------------------------- pointer drag (reorder)
   beginDrag(e: PointerEvent, id: string) {

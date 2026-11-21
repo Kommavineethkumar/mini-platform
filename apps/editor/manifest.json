@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.editor",
   "name": "Editor",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -150,6 +150,28 @@
       },
       "sideEffect": "local",
       "handler": "worker"
+    },
+    {
+      "id": "editor.widget.project.v1",
+      "title": "Project widget",
+      "description": "The workspace folder and the files changed in it lately, as a widget.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "intents": [
@@ -165,6 +187,105 @@
       "schemes": [
         "file"
       ]
+    }
+  ],
+  "widgets": [
+    {
+      "id": "project",
+      "title": "Project",
+      "description": "Your workspace folder and the files changed in it lately, so you can pick up where you left off.",
+      "action": "editor.widget.project.v1",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 60,
+      "placements": [
+        "sidebar",
+        "dashboard"
+      ],
+      "privacy": "private",
+      "needs": [
+        "host.fs"
+      ],
+      "preview": {
+        "kind": "list",
+        "title": "mini-platform",
+        "subtitle": "4 files changed today",
+        "items": [
+          {
+            "id": "src/App.tsx",
+            "title": "App.tsx",
+            "subtitle": "src",
+            "icon": "code",
+            "time": 1763640000000,
+            "private": true,
+            "open": {
+              "app": "dev.mini.editor",
+              "view": "main",
+              "params": {
+                "path": "src/App.tsx"
+              }
+            }
+          },
+          {
+            "id": "README.md",
+            "title": "README.md",
+            "icon": "doc",
+            "time": 1763636400000,
+            "private": true,
+            "open": {
+              "app": "dev.mini.editor",
+              "view": "main",
+              "params": {
+                "path": "README.md"
+              }
+            }
+          },
+          {
+            "id": "src/core/grid.ts",
+            "title": "grid.ts",
+            "subtitle": "src/core",
+            "icon": "code",
+            "time": 1763632800000,
+            "private": true,
+            "open": {
+              "app": "dev.mini.editor",
+              "view": "main",
+              "params": {
+                "path": "src/core/grid.ts"
+              }
+            }
+          },
+          {
+            "id": "package.json",
+            "title": "package.json",
+            "icon": "file",
+            "time": 1763560000000,
+            "private": true,
+            "open": {
+              "app": "dev.mini.editor",
+              "view": "main",
+              "params": {
+                "path": "package.json"
+              }
+            }
+          }
+        ],
+        "footer": {
+          "text": "182 files",
+          "open": {
+            "app": "dev.mini.editor",
+            "view": "main"
+          }
+        },
+        "glance": {
+          "text": "4 changed today",
+          "icon": "code"
+        }
+      }
     }
   ],
   "capabilities": [

@@ -24,6 +24,7 @@ The rules we hold ourselves to. Most of them exist because breaking them once co
 * **File names:** components `PascalCase.tsx`, modules `camelCase.ts`. Two files whose names differ only by case are a bug on macOS and Windows; `node tools/check-case.mjs` (run by `pnpm build`) enforces it.
 * **Workers** are one file with no `import` at run time (the Vite preset bundles them) and no browser or Node globals.
 * **Keep dependencies small.** Add to your own `package.json` only (`pnpm --filter <pkg> add <dep>`) and say why.
+* **An app's widgets move with the app.** A change that alters what an app shows (its data, its views, its storage, what is private) updates its `widgets[]`, the previews and the widget data action, and their tests, in the same change; the tests check every preview and every widget output with `checkWidgetData` from `@mini/sdk` (what each app offers today: `docs/design/widget-audit.md`).
 
 ### JSON and the wire
 

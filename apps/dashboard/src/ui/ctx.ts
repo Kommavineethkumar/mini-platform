@@ -14,6 +14,12 @@ export type Modal =
   | { t: "builder"; edit?: { custom: CustomWidget; instanceId: string }; seed?: { decl?: WidgetDecl } }
   | { t: "settings"; instance: Instance };
 export const modal = signal<Modal | null>(null);
+/** The Edit widget popover: which tile, and where. */
+export const editing = signal<{ id: string; x: number; y: number } | null>(null);
+/** A catalog card is being dragged: Esc then cancels the drag only, and the drop zones show. */
+export const catalogDrag = signal<{ over: "grid" | "sidebar" | null; ok: boolean; sidebar: boolean } | null>(null);
+/** The grid's controller, for the catalog's drags (one grid per page). */
+export const gridRef: { current: import("./gridctl").GridCtl | null } = { current: null };
 
 /** Re-render only when a prop changed (props are immutable here, so identity is enough). */
 export function pure<P extends object>(C: FunctionComponent<P>, name = "Pure"): FunctionComponent<P> {

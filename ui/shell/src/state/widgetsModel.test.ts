@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { redactWidgetOutput, type CatalogEntry, type InstalledApp, type WidgetInfo } from "@mini/types";
 import {
   addSidebarWidget, buttonAllowed, filterGallery, galleryWidgets, instanceKey, moveSidebarWidget, parseSidebarWidgets, prerequisite, removeSidebarWidget, SIDEBAR_WIDGETS_MAX,
-  addTopbarWidget, parseTopbarWidgets, statusLine, targetsFor, teamLayoutRef, TOPBAR_WIDGETS_MAX, topbarChip, widgetsOfApp,
+  addTopbarWidget, parseTopbarWidgets, setSidebarWidgetStyle, statusLine, targetsFor, teamLayoutRef, TOPBAR_WIDGETS_MAX, topbarChip, widgetsOfApp,
 } from "./widgetsModel";
 
 const gw = (o: Partial<ReturnType<typeof galleryWidgets>[number]> = {}) => ({ key: "a/w", appId: "a", appName: "A", widget: "w", title: "W", description: "", sizes: ["m"], defaultSize: "m", placements: ["dashboard"], availability: "installed", needsInput: false, ...o }) as ReturnType<typeof galleryWidgets>[number];
@@ -124,5 +124,54 @@ describe("top-bar widgets", () => {
   });
   it("falls back to the widget's own icon and title when it sent no glance", () => {
     expect(topbarChip(redactWidgetOutput({ kind: "metric", value: "9" }, "private", { surface: "topbar" }), "Counter", "box")).toEqual({ icon: "box", text: undefined, tint: undefined, label: "Counter" });
+  });
+});
+
+describe("sidebar widget styles (widget themes)", () => {
+  const base = () => [{ id: "a", app: "x", widget: "w" }, { id: "b", app: "x", widget: "v" }];
+  it("sets, merges, clears and normalizes, keeping order, length and the other widgets", () => {
+    const l0 = base();
+    const l1 = setSidebarWidgetStyle(l0, "a", { mode: "dark", tint: "warn" });
+    expect(l1.map((x) => x.id)).toEqual(["a", "b"]);
+    expect(l1[0]!.style).toEqual({ preset: "glass", mode: "dark", tint: "warn", split: true });
+    expect(l1[1]).toBe(l0[1]);
+    const l2 = setSidebarWidgetStyle(l1, "a", { tint: null, split: false });
+    expect(l2[0]!.style).toEqual({ preset: "glass", mode: "dark", split: false });
+    const l3 = setSidebarWidgetStyle(l2, "a", null);
+    expect("style" in l3[0]!).toBe(false);
+  });
+  it("a bad patch becomes the default, an unknown id or a no-op returns the same list", () => {
+    const l0 = base();
+    expect(setSidebarWidgetStyle(l0, "a", { mode: "neon", preset: "x", tint: "pink" })[0]!.style).toBeUndefined();
+    expect(setSidebarWidgetStyle(l0, "zzz", { mode: "dark" })).toBe(l0);
+    expect(setSidebarWidgetStyle(l0, "a", {})).toBe(l0);
+    expect(setSidebarWidgetStyle(l0, "a", null)).toBe(l0);
+    const l1 = setSidebarWidgetStyle(l0, "a", { mode: "light" });
+    expect(setSidebarWidgetStyle(l1, "a", { mode: "light" })).toBe(l1);
+  });
+  it("an old list loads unchanged; a stored style is normalized and a garbage one dropped", () => {
+    const old = { items: [{ id: "a", app: "x", widget: "w", size: "m" }] };
+    expect(parseSidebarWidgets(old)).toEqual([{ id: "a", app: "x", widget: "w", size: "m" }]);
+    const got = parseSidebarWidgets({ items: [
+      { id: "a", app: "x", widget: "w", style: { mode: "dark", preset: "neon", evil: 1 } },
+      { id: "b", app: "x", widget: "w2", style: "dark" },
+      { id: "c", app: "x", widget: "w3", style: [1] },
+      { id: "d", app: "x", widget: "w4", style: { mode: "bogus" } },
+    ] });
+    expect(got[0]!.style).toEqual({ preset: "glass", mode: "dark", split: true });
+    for (const i of [1, 2, 3]) expect("style" in got[i]!).toBe(false);
+  });
+  it("keeps the max-six rule when adding with a style", () => {
+    let l: ReturnType<typeof parseSidebarWidgets> = [];
+    for (let i = 0; i < 9; i++) l = addSidebarWidget(l, { app: "x", widget: `w${i}`, style: { mode: "dark" } });
+    expect(l).toHaveLength(SIDEBAR_WIDGETS_MAX);
+    expect(l.every((w) => w.style?.mode === "dark")).toBe(true);
+    expect(addSidebarWidget([], { app: "x", widget: "w", style: { mode: "zzz" } })[0]!.style).toBeUndefined();
+    // setting a style on a full list never adds or drops one
+    expect(setSidebarWidgetStyle(l, l[0]!.id, { mode: "light" })).toHaveLength(SIDEBAR_WIDGETS_MAX);
+  });
+  it("the top bar never keeps a style: a chip is always auto", () => {
+    const got = parseTopbarWidgets({ items: [{ id: "a", app: "x", widget: "w", style: { mode: "dark" } }] });
+    expect("style" in got[0]!).toBe(false);
   });
 });

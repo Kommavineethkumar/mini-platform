@@ -1,4 +1,5 @@
 // Shapes shared by the Dashboard's logic and views. WidgetData is CONTRACT § 3.7; the rest is the Dashboard's own.
+import type { WidgetStyle } from "@mini/types";
 
 export type Size = "s" | "m" | "l" | "xl";
 export const SIZES: Size[] = ["s", "m", "l", "xl"];
@@ -47,6 +48,10 @@ export interface WidgetDecl {
   placements?: string[];
   /** AK9: `public`, `private` (the default) or `secret`. */
   privacy?: string;
+  /** Static sample data for the catalog (normalized; never fetched). */
+  preview?: WidgetData;
+  /** A widget of a Library app that is not installed here (sent by the shell): shown in the catalog, not placed until installed. */
+  library?: boolean;
 }
 
 export interface ActionDef {
@@ -81,7 +86,8 @@ export interface CustomWidget {
 /** `action`: a pinned action (AK8). It runs when pressed, as whoever is looking at this Dashboard; it has no data of its own. */
 export interface ActionTile { t: "action"; app: string; action: string; label: string; input?: Record<string, unknown> }
 export type WidgetRef = { t: "builtin"; id: string } | { t: "app"; app: string; widget: string } | { t: "custom"; id: string } | ActionTile;
-export interface Instance { id: string; ref: WidgetRef; size: Size; input?: Record<string, unknown>; title?: string }
+/** `style`: how this tile looks (widget themes, `WidgetStyle` in `@mini/types`). Absent = the default (glass, auto). Never trusted: read it with `normalizeWidgetStyle`. */
+export interface Instance { id: string; ref: WidgetRef; size: Size; input?: Record<string, unknown>; title?: string; style?: WidgetStyle }
 
 export interface Doc {
   v: 1;

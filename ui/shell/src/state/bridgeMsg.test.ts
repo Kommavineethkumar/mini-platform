@@ -109,6 +109,12 @@ describe("island and link messages (one dispatcher for the shell, PL-22)", () =>
     expect(ok({ mini: 1, type: "suggestions.watch", visible: true })).toEqual({ type: "suggestions.watch", visible: true });
     expect(ok({ mini: 1, type: "suggestions.watch", visible: "yes" })).toBeNull();
     expect(ok({ mini: 1, type: "suggestions", cards: [] })).toBeNull(); // shell → app only
+    // the Dashboard catalog's "Add to sidebar" and "Get app"
+    expect(ok({ mini: 1, type: "widget.place", target: "sidebar", app: "dev.mini.notes", widget: "recent", size: "s" })).toEqual({ type: "widget.place", target: "sidebar", app: "dev.mini.notes", widget: "recent", size: "s" });
+    expect(ok({ mini: 1, type: "widget.place", target: "topbar", app: "a", widget: "w", size: "s" })).toBeNull();
+    expect(ok({ mini: 1, type: "widget.place", target: "sidebar", app: "a", widget: "w", size: "huge" })).toBeNull();
+    expect(ok({ mini: 1, type: "widget.place", target: "gallery", app: "", widget: "w", size: "m" })).toBeNull();
+    expect(ok({ mini: 1, type: "widgets.library", widgets: [] })).toBeNull(); // shell → app only
   });
 });
 

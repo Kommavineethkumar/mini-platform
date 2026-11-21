@@ -21,7 +21,7 @@ pub use kinds::{kind_of_json, AppKind, Extends, PackBlock, PACK_TYPES};
 pub mod surfaces; // AK7, AK7b: the `surfaces` block, per-surface needs, `system.read` fields
 pub use surfaces::SurfaceDef;
 pub mod widgets;
-pub use widgets::{RunStats, WidgetClaim, WidgetDetail, WidgetExt, WidgetSource};
+pub use widgets::{normalize_widget_style, RunStats, WidgetClaim, WidgetDetail, WidgetExt, WidgetSource, WidgetStyle};
 pub mod redaction; // AK9: presentation levels, the one redaction function for widget output
 pub mod topbar; // AK17: the `topbar` block, fixed top-bar actions
 pub mod topbar_activities; // AK18: proactive top-bar activities, triggers, limits, DND, presentation

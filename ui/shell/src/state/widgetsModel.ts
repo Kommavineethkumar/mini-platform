@@ -1,8 +1,8 @@
 // Widgets in the shell: the Widget Gallery's model, the sidebar widget list and the words for each state of a widget
 // (docs/design/app-kinds.md §§ 7.0, 7.1, 7.6; AK8, AK19). No signals, no DOM: unit-tested (widgetsModel.test.ts).
 import {
-  placementsOf, PLACEMENT_LABEL, supportsPlacement, updatedAgo, WIDGET_BUDGET,
-  type CatalogEntry, type CatalogWidget, type InstalledApp, type RedactedWidget, type WidgetData, type WidgetInfo, type WidgetPlacement, type WidgetSize, type WidgetState,
+  patchWidgetStyle, placementsOf, PLACEMENT_LABEL, storableWidgetStyle, supportsPlacement, updatedAgo, WIDGET_BUDGET,
+  type CatalogEntry, type CatalogWidget, type InstalledApp, type RedactedWidget, type WidgetData, type WidgetInfo, type WidgetPlacement, type WidgetSize, type WidgetState, type WidgetStyle,
 } from "@mini/types";
 
 /** The core setting that keeps the person's sidebar widgets (per person, in the order shown). */
@@ -152,7 +152,8 @@ export const teamLayoutRef = (appId: string, widget: string) => `app:${appId}:${
 
 // ---------------------------------------------------------------- sidebar widgets
 
-export interface SidebarWidget { id: string; app: string; widget: string; input?: Record<string, unknown>; size?: "s" | "m" }
+/** `style`: how this widget looks (widget themes: `WidgetStyle` in `@mini/types`). Absent = the default (glass, auto). */
+export interface SidebarWidget { id: string; app: string; widget: string; input?: Record<string, unknown>; size?: "s" | "m"; style?: WidgetStyle }
 
 /** Read `sidebar.widgets` leniently: anything else is dropped. */
 export function parseSidebarWidgets(v: unknown): SidebarWidget[] {
@@ -167,6 +168,8 @@ export function parseSidebarWidgets(v: unknown): SidebarWidget[] {
     const w: SidebarWidget = { id, app: r.app, widget: r.widget };
     if (r.input && typeof r.input === "object" && !Array.isArray(r.input) && Object.keys(r.input).length) w.input = r.input;
     if (r.size === "s" || r.size === "m") w.size = r.size;
+    const style = storableWidgetStyle(r.style); // a style that is not an object, or is the default, is not kept; anything else is normalized
+    if (style && r.style && typeof r.style === "object" && !Array.isArray(r.style)) w.style = style;
     out.push(w);
     if (out.length >= SIDEBAR_WIDGETS_MAX) break;
   }
@@ -183,10 +186,24 @@ function newId(seen: Set<string>): string {
 export const serializeSidebarWidgets = (items: SidebarWidget[]) => ({ items: items.map((i) => ({ ...i })) });
 
 /** Add (at the end). The same widget with the same settings is added once. */
-export function addSidebarWidget(list: SidebarWidget[], w: { app: string; widget: string; input?: Record<string, unknown>; size?: "s" | "m" }, max = SIDEBAR_WIDGETS_MAX): SidebarWidget[] {
+export function addSidebarWidget(list: SidebarWidget[], w: { app: string; widget: string; input?: Record<string, unknown>; size?: "s" | "m"; style?: unknown }, max = SIDEBAR_WIDGETS_MAX): SidebarWidget[] {
   const dupe = list.find((x) => x.app === w.app && x.widget === w.widget && JSON.stringify(x.input ?? {}) === JSON.stringify(w.input ?? {}));
   if (dupe || list.length >= max) return list;
-  return [...list, { id: newId(new Set(list.map((x) => x.id))), ...w }];
+  const { style: raw, ...rest } = w;
+  const style = raw === undefined ? undefined : storableWidgetStyle(raw);
+  return [...list, { id: newId(new Set(list.map((x) => x.id))), ...rest, ...(style ? { style } : {}) }];
+}
+/**
+ * Change how one sidebar widget looks: `patch` keeps the keys it leaves out (`tint: null` removes the tint), is normalized (a bad value
+ * becomes the default one, never an error) and `null` clears the style. An unknown id or a patch that changes nothing returns the same
+ * list; the other widgets keep their identity. The list's length and order never change (the max-six rule is the adder's).
+ */
+export function setSidebarWidgetStyle(list: SidebarWidget[], id: string, patch: { preset?: unknown; mode?: unknown; tint?: unknown; split?: unknown } | null): SidebarWidget[] {
+  const cur = list.find((x) => x.id === id);
+  if (!cur) return list;
+  const next = patch === null || typeof patch !== "object" ? undefined : storableWidgetStyle(patchWidgetStyle(cur.style, patch));
+  if (JSON.stringify(next ?? null) === JSON.stringify(cur.style ?? null)) return list;
+  return list.map((x) => { if (x.id !== id) return x; const { style: _old, ...rest } = x; return next ? { ...rest, style: next } : rest; });
 }
 export const removeSidebarWidget = (list: SidebarWidget[], id: string) => list.filter((x) => x.id !== id);
 /** Move by `delta` places (-1 up, +1 down), staying inside the list. */
@@ -207,8 +224,8 @@ export const TOPBAR_WIDGETS_KEY = "topbar.widgets";
 /** The band is narrow and the action strip comes first: at most this many compact widgets. */
 export const TOPBAR_WIDGETS_MAX = 3;
 
-/** Read `topbar.widgets` leniently (same shape as the sidebar's list, no sizes): anything else is dropped. */
-export const parseTopbarWidgets = (v: unknown): SidebarWidget[] => parseSidebarWidgets(v).slice(0, TOPBAR_WIDGETS_MAX).map(({ size: _s, ...w }) => w);
+/** Read `topbar.widgets` leniently (same shape as the sidebar's list, no sizes and no style: a top-bar chip is always `auto`): anything else is dropped. */
+export const parseTopbarWidgets = (v: unknown): SidebarWidget[] => parseSidebarWidgets(v).slice(0, TOPBAR_WIDGETS_MAX).map(({ size: _s, style: _t, ...w }) => w);
 export const addTopbarWidget = (list: SidebarWidget[], w: { app: string; widget: string; input?: Record<string, unknown> }) => addSidebarWidget(list, w, TOPBAR_WIDGETS_MAX);
 
 /** One compact widget in the top band: an icon and at most 24 characters. `null` = draw nothing. */

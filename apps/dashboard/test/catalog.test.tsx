@@ -1,0 +1,281 @@
+// @vitest-environment happy-dom
+// The widget Catalog, catalog drag and drop, and Edit widget (docs/design/liquid-glass-and-widget-themes.md §§ 2, 3).
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { WIDGET_PRESETS } from "@mini/types";
+import { WG_TOKENS } from "@mini/kit";
+import { Store } from "../src/store";
+import { App, catalogOpen } from "../src/ui/App";
+import { catalogEntries, filterCatalog } from "../src/ui/Catalog";
+import { catalogDrag, editing, modal } from "../src/ui/ctx";
+import { GridCtl, cellAtPoint } from "../src/ui/gridctl";
+import { DOC_KEY } from "../src/core/doc";
+import { insertIndexForCell } from "../src/core/grid";
+import { SETUP_DISMISSED_KEY } from "../src/core/setup";
+import type { HostApi } from "../src/client";
+import type { Doc, WidgetDecl } from "../src/core/types";
+
+const root = document.createElement("div");
+document.body.append(root);
+afterEach(() => { render(null, root); modal.value = null; editing.value = null; catalogDrag.value = null; catalogOpen.value = true; });
+
+const decl = (appId: string, id: string, o: Partial<WidgetDecl> = {}): WidgetDecl => ({ appId, appName: appId.split(".").pop()!, id, title: `${id} widget`, description: `About ${id}`, action: `${id}.read`, sizes: ["s", "m", "l"], defaultSize: "m", refreshSec: 60, placements: ["sidebar", "dashboard"], preview: { kind: "list", items: [{ title: `${id} one` }, { title: `${id} two` }] }, ...o });
+const DECLS = [decl("dev.mini.notes", "pinned"), decl("dev.mini.agent", "runs", { sizes: ["s", "m"] }), decl("dev.mini.dashboard", "activity", { placements: ["sidebar"] })];
+const LIB: WidgetDecl[] = [decl("dev.example.weather", "now", { library: true, action: "" })];
+
+function host(over: Partial<HostApi> = {}): HostApi {
+  return {
+    async widgets() { return { decls: DECLS, source: "widgets" }; }, async actions() { return []; },
+    async invokeRead() { return {}; }, async invokePerson() { return {}; },
+    widgetRead: vi.fn(async (app: string, widget: string) => ({ key: "k", appId: app, widget, status: "ok", data: DECLS.find((d) => d.id === widget)?.preview ?? null, updatedAt: 1 })) as never,
+    async activity() { return []; }, async requests() { return { ok: true, requests: [] }; },
+    async summary() { return { count: 0, apps: [], sessions: null, source: "actions" }; },
+    appIconUrl: () => "", openView: vi.fn(), async askAgent() { return "intent"; }, toast: vi.fn(), ...over,
+  };
+}
+const settle = async () => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+async function mount(items: Doc["items"] = [], h = host()) {
+  const m = new Map<string, unknown>([[DOC_KEY, { v: 1, items, customs: {}, edited: true, seeded: [] }], [SETUP_DISMISSED_KEY, true]]);
+  const s = new Store({ host: h, kv: { async get(k: string) { return m.get(k) ?? null; }, async set(k: string, v: unknown) { m.set(k, v); } }, saveDelayMs: 0 });
+  s.library.value = LIB;
+  await s.load();
+  s.editing.value = true;
+  await act(async () => { render(<App store={s} />, root); });
+  await settle();
+  return s;
+}
+const btn = (label: string) => [...root.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === label || b.textContent?.trim() === label);
+
+describe("the glass preset", () => {
+  it("defines every widget token for light and dark", () => {
+    const glass = WIDGET_PRESETS.find((p) => p.id === "glass")!;
+    for (const scheme of ["light", "dark"] as const) expect(Object.keys(glass.tokens[scheme]).sort()).toEqual(WG_TOKENS.map((t) => `--wg-${t}`).sort());
+  });
+});
+
+describe("catalog entries", () => {
+  const store = { decls: { value: DECLS }, library: { value: [...LIB, decl("dev.mini.notes", "pinned", { library: true })] } } as never;
+
+  it("offers built-ins, every installed widget (any placement) and the Library's, without duplicates", () => {
+    const all = catalogEntries(store);
+    expect(all.filter((e) => e.kind === "app").map((e) => e.key)).toEqual(["a:dev.mini.notes:pinned", "a:dev.mini.agent:runs", "a:dev.mini.dashboard:activity"]);
+    expect(all.filter((e) => e.kind === "library").map((e) => e.key)).toEqual(["l:dev.example.weather:now"]);
+    expect(all.some((e) => e.kind === "builtin")).toBe(true);
+  });
+
+  it("filters by search words and by app", () => {
+    const all = catalogEntries(store);
+    expect(filterCatalog(all, "runs widget", "*").map((e) => e.title)).toEqual(["runs widget"]);
+    expect(filterCatalog(all, "", "dev.mini.notes").map((e) => e.key)).toEqual(["a:dev.mini.notes:pinned"]);
+    expect(filterCatalog(all, "WEATHER", "*").map((e) => e.appId)).toEqual(["dev.example.weather"]);
+  });
+});
+
+describe("placing from the catalog (store)", () => {
+  it("puts a dropped widget where the cell says, clamps its size to the declared ones, and says so", async () => {
+    const s = await mount([{ id: "x", ref: { t: "builtin", id: "clock" }, size: "s" }, { id: "y", ref: { t: "builtin", id: "clock" }, size: "s" }]);
+    const want = insertIndexForCell(s.doc.value!.items, "m", { col: 0, row: 0 }, 4);
+    const r = s.place({ app: "dev.mini.agent", widget: "runs", size: "xl", cell: { col: 0, row: 0 }, cols: 4 });
+    expect(r).toMatchObject({ ok: true, index: want });
+    const added = s.doc.value!.items[want]!;
+    expect(added).toMatchObject({ ref: { t: "app", app: "dev.mini.agent", widget: "runs" }, size: "m" }); // xl is not declared: its default
+    expect(s.announce.value).toMatch(/runs widget added to your dashboard, position 1 of 3/);
+  });
+
+  it("refuses a widget with no Dashboard placement, a Library widget and a fixed dashboard", async () => {
+    const s = await mount();
+    expect(s.place({ app: "dev.mini.dashboard", widget: "activity", size: "s" })).toEqual({ ok: false, reason: "activity widget is not available on the Dashboard." });
+    expect(s.place({ app: "dev.example.weather", widget: "now", size: "s" })).toEqual({ ok: false, reason: "Install weather first to use now widget." });
+    s.fixed.value = true;
+    expect(s.place({ app: "dev.mini.notes", widget: "pinned", size: "m" }).ok).toBe(false);
+    expect(s.doc.value!.items).toHaveLength(0);
+  });
+
+  it("saves a tile's theme and puts the default look back", async () => {
+    const s = await mount([{ id: "t", ref: { t: "app", app: "dev.mini.notes", widget: "pinned" }, size: "m" }]);
+    s.styleTile("t", { mode: "dark", tint: "accent" });
+    expect(s.doc.value!.items[0]!.style).toEqual({ preset: "glass", mode: "dark", split: true, tint: "accent" });
+    s.styleTile("t", null);
+    expect(s.doc.value!.items[0]!.style).toBeUndefined();
+  });
+});
+
+describe("the Catalog panel", () => {
+  it("draws every widget from its static preview, without reading any widget", async () => {
+    const h = host();
+    await mount([], h);
+    const cards = [...root.querySelectorAll<HTMLElement>(".cat-card")];
+    expect(cards.map((c) => c.dataset.entry)).toEqual(expect.arrayContaining(["a:dev.mini.notes:pinned", "a:dev.mini.agent:runs", "l:dev.example.weather:now"]));
+    expect(root.querySelector('[data-entry="a:dev.mini.notes:pinned"]')!.textContent).toContain("pinned one");
+    expect(h.widgetRead).not.toHaveBeenCalled();
+  });
+
+  it("filters with the search box and the app chips", async () => {
+    await mount();
+    const input = root.querySelector<HTMLInputElement>('.cat input')!;
+    await act(async () => { input.value = "runs widget"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect([...root.querySelectorAll<HTMLElement>(".cat-card")].map((c) => c.dataset.entry)).toEqual(["a:dev.mini.agent:runs"]);
+    await act(async () => { input.value = ""; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { [...root.querySelectorAll<HTMLButtonElement>(".cat-chip")].find((b) => b.textContent === "notes")!.click(); });
+    expect([...root.querySelectorAll<HTMLElement>(".cat-card")].map((c) => c.dataset.entry)).toEqual(["a:dev.mini.notes:pinned"]);
+  });
+
+  it("limits the size switcher to the declared sizes and redraws the preview at the chosen size", async () => {
+    await mount();
+    const card = root.querySelector<HTMLElement>('[data-entry="a:dev.mini.agent:runs"]')!;
+    expect([...card.querySelectorAll('.cat-sizes [role="radio"]')].map((b) => b.textContent)).toEqual(["S", "M"]);
+    await act(async () => { card.querySelector<HTMLButtonElement>('[aria-label="Small"]')!.click(); });
+    expect(card.querySelector(".wg")!.getAttribute("data-wsize")).toBe("s");
+  });
+
+  it("adds with the Add button and with Enter on a focused card, and announces it", async () => {
+    const s = await mount();
+    await act(async () => { btn("Add pinned widget")!.click(); });
+    expect(s.doc.value!.items.map((i) => i.ref)).toEqual([{ t: "app", app: "dev.mini.notes", widget: "pinned" }]);
+    expect(root.querySelector('[aria-live="polite"]')!.textContent).toMatch(/pinned widget added/);
+    const card = root.querySelector<HTMLElement>('[data-entry="a:dev.mini.agent:runs"]')!;
+    await act(async () => { card.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    expect(s.doc.value!.items).toHaveLength(2);
+  });
+
+  it("shows 'not available' for a widget without a Dashboard placement and offers the sidebar instead", async () => {
+    const s = await mount();
+    const sent: unknown[] = [];
+    s.toShell = (m) => sent.push(m);
+    await act(async () => { catalogOpen.value = false; }); await act(async () => { catalogOpen.value = true; });
+    const card = root.querySelector<HTMLElement>('[data-entry="a:dev.mini.dashboard:activity"]')!;
+    expect(card.dataset.ok).toBe("no");
+    expect(card.textContent).toContain("Not available on the Dashboard");
+    expect(btn("Add activity widget")!.disabled).toBe(true);
+    await act(async () => { btn("Add activity widget to the sidebar")!.click(); });
+    expect(sent).toEqual([{ target: "sidebar", app: "dev.mini.dashboard", widget: "activity", size: "m" }]);
+    expect(root.querySelector('[data-entry="l:dev.example.weather:now"]')!.textContent).toContain("Not installed");
+  });
+});
+
+describe("dragging a catalog card", () => {
+  const pe = (type: string, x: number, y: number) => Object.assign(new MouseEvent(type, { bubbles: true, clientX: x, clientY: y, button: 0 }), { pointerId: 1 }) as unknown as PointerEvent;
+
+  function setup(items: { id: string; size: "s" | "m" | "l" | "xl" }[] = []) {
+    const store = { focusId: null, sizesOf: () => ["s", "m"], say: vi.fn(), reorder: vi.fn(), resize: vi.fn(), remove: vi.fn(), titleOf: () => "x" } as never;
+    const box = document.createElement("div"), src = document.createElement("div");
+    document.body.append(box, src);
+    Object.defineProperty(box, "clientWidth", { value: 800 });
+    box.getBoundingClientRect = () => ({ left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600, x: 0, y: 0, toJSON() {} });
+    src.getBoundingClientRect = () => ({ left: 900, top: 0, right: 1000, bottom: 100, width: 100, height: 100, x: 900, y: 0, toJSON() {} });
+    const ctl = new GridCtl(store);
+    ctl.attach(box);
+    ctl.update(items.map((i) => ({ id: i.id, ref: { t: "builtin", id: "clock" }, size: i.size })), true);
+    return { ctl, box, src };
+  }
+
+  it("shows the ghost and the drop slot, and drops at the index the cell gives", () => {
+    const { ctl, box, src } = setup([{ id: "a", size: "m" }, { id: "b", size: "m" }]);
+    const onDrop = vi.fn(), onState = vi.fn();
+    ctl.beginExternal(pe("pointerdown", 950, 50), { size: "m", ok: true, source: src, onDrop, onState });
+    src.dispatchEvent(pe("pointermove", 960, 50));
+    src.dispatchEvent(pe("pointermove", 100, 60));
+    expect(document.querySelector(".cat-ghost")).not.toBeNull();
+    expect(box.querySelector(".drop-slot")).not.toBeNull();
+    expect(onState).toHaveBeenLastCalledWith({ over: "grid", ok: true });
+    src.dispatchEvent(pe("pointerup", 100, 60));
+    expect(onDrop).toHaveBeenCalledWith({ t: "grid", cell: { col: 0, row: 0 }, cols: 4, index: 0 });
+    expect(document.querySelector(".cat-ghost")).toBeNull();
+    expect(box.querySelector(".drop-slot")).toBeNull();
+  });
+
+  it("refuses a widget that is not available here: no slot, no drop", () => {
+    const { ctl, box, src } = setup();
+    const onDrop = vi.fn(), onState = vi.fn();
+    ctl.beginExternal(pe("pointerdown", 950, 50), { size: "s", ok: false, source: src, onDrop, onState });
+    src.dispatchEvent(pe("pointermove", 960, 50));
+    src.dispatchEvent(pe("pointermove", 100, 60));
+    expect(onState).toHaveBeenLastCalledWith({ over: "grid", ok: false });
+    expect(document.querySelector<HTMLElement>(".cat-ghost")!.dataset.ok).toBe("no");
+    expect(box.querySelector(".drop-slot")).toBeNull();
+    src.dispatchEvent(pe("pointerup", 100, 60));
+    expect(onDrop).not.toHaveBeenCalled();
+  });
+
+  it("cancels on Escape without the Escape reaching anything else (edit mode stays on)", () => {
+    const { ctl, src } = setup();
+    const onDrop = vi.fn(), onCancel = vi.fn(), other = vi.fn();
+    window.addEventListener("keydown", other);
+    try {
+      ctl.beginExternal(pe("pointerdown", 950, 50), { size: "m", ok: true, source: src, onDrop, onCancel });
+      src.dispatchEvent(pe("pointermove", 960, 50));
+      src.dispatchEvent(pe("pointermove", 100, 60));
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      expect(onCancel).toHaveBeenCalled();
+      expect(other).not.toHaveBeenCalled();
+      src.dispatchEvent(pe("pointerup", 100, 60));
+      expect(onDrop).not.toHaveBeenCalled();
+      expect(ctl.externalDragging).toBe(false);
+    } finally { window.removeEventListener("keydown", other); }
+  });
+
+  it("drops on the sidebar edge when the widget may go there", () => {
+    const { ctl, src } = setup();
+    const zone = document.createElement("div");
+    zone.getBoundingClientRect = () => ({ left: 0, top: 700, right: 300, bottom: 760, width: 300, height: 60, x: 0, y: 700, toJSON() {} });
+    const onDrop = vi.fn();
+    ctl.beginExternal(pe("pointerdown", 950, 50), { size: "m", ok: true, source: src, sidebarZone: () => zone, onDrop });
+    src.dispatchEvent(pe("pointermove", 960, 50));
+    src.dispatchEvent(pe("pointermove", 100, 720));
+    src.dispatchEvent(pe("pointerup", 100, 720));
+    expect(onDrop).toHaveBeenCalledWith({ t: "sidebar" });
+  });
+
+  it("centres the widget under the pointer when it picks a cell", () => {
+    const m = { width: 800, cols: 4 as const, gap: 14, rowH: 150 };
+    expect(cellAtPoint(10, 10, "m", m)).toEqual({ col: 0, row: 0 });
+    expect(cellAtPoint(790, 400, "m", m)).toEqual({ col: 2, row: 2 });
+    expect(cellAtPoint(790, 10, "xl", m)).toEqual({ col: 0, row: 0 });
+  });
+});
+
+describe("Edit widget", () => {
+  it("opens on right click, offers only the declared sizes, and pins the theme of that tile only", async () => {
+    const s = await mount([{ id: "t", ref: { t: "app", app: "dev.mini.agent", widget: "runs" }, size: "m" }, { id: "u", ref: { t: "app", app: "dev.mini.notes", widget: "pinned" }, size: "m" }]);
+    const tile = root.querySelector<HTMLElement>('section.w[data-id="t"]')!;
+    await act(async () => { tile.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 300, clientY: 200 })); });
+    const pop = document.querySelector('[data-testid="edit-widget"]')!;
+    expect(pop).not.toBeNull();
+    const sizeSeg = [...pop.querySelectorAll('[role="tablist"], [role="radiogroup"], .mini-seg')][0]!;
+    expect([...sizeSeg.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["S", "M"]);
+    await act(async () => { [...pop.querySelectorAll("button")].find((b) => b.textContent === "Dark")!.click(); });
+    expect(s.doc.value!.items.find((i) => i.id === "t")!.style?.mode).toBe("dark");
+    expect(s.doc.value!.items.find((i) => i.id === "u")!.style).toBeUndefined();
+    await settle();
+    const card = root.querySelector('section.w[data-id="t"] .wg')!;
+    expect(card.getAttribute("data-wmode")).toBe("dark");
+    expect(card.classList.contains("dark")).toBe(true);
+    expect(root.querySelector('section.w[data-id="u"] .wg')!.getAttribute("data-wmode")).toBe("auto");
+    await act(async () => { document.querySelector<HTMLButtonElement>('[aria-label="Orange"]')!.click(); });
+    expect(s.doc.value!.items.find((i) => i.id === "t")!.style?.tint).toBe("accent");
+  });
+});
+
+describe("what the catalog reads", () => {
+  it("keeps a widget's static preview from the host, normalized, and drops one that is too big", async () => {
+    const { parseDecl } = await import("../src/client");
+    const d = parseDecl({ appId: "a", id: "w", title: "W", action: "w.read", preview: { kind: "list", items: [{ title: "x" }], junk: 1 } })!;
+    expect(d.preview).toMatchObject({ kind: "list", items: [{ title: "x" }] });
+    expect(parseDecl({ appId: "a", id: "w", title: "W", action: "w.read", preview: { kind: "markdown", markdown: "x".repeat(9000) } })!.preview).toBeUndefined();
+    expect(parseDecl({ appId: "a", id: "w", title: "W", sourceKind: "library", preview: { kind: "metric", value: 1 } })).toMatchObject({ action: "", preview: { kind: "metric" } });
+  });
+
+  it("hears the Library's widgets from the shell, even when they arrive before it listens", async () => {
+    const { createBridge } = await import("../src/bridge");
+    let push!: (d: unknown, fromParent: boolean) => void;
+    const sent: unknown[] = [];
+    const b = createBridge({ parent: { postMessage: (m) => sent.push(m) }, listen: (cb) => { push = cb; return () => {}; } });
+    push({ mini: 1, type: "widgets.library", widgets: [{ appId: "x", id: "y" }] }, true);
+    const got = vi.fn();
+    b.onLibrary(got);
+    expect(got).toHaveBeenCalledWith([{ appId: "x", id: "y" }]);
+    b.send("widget.place", { target: "sidebar", app: "a", widget: "w", size: "s" });
+    expect(sent).toEqual([{ target: "sidebar", app: "a", widget: "w", size: "s", mini: 1, type: "widget.place" }]);
+  });
+});

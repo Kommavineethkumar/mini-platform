@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.builder",
   "name": "Builder",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "A studio for making a Mini app. Start from a working blueprint, tick what it may use and read exactly what a person will be asked, describe what you want and review the draft, edit the code beside a live preview with a widget tile, and export a folder that builds.",
   "icon": "icon.svg",
   "category": "developer",
-  "entry": { "ui": "ui/index.html" },
+  "entry": { "ui": "ui/index.html", "worker": "worker.js" },
   "views": [
     { "id": "main", "title": "Builder", "slots": ["full-page", "pane"], "default": "full-page" }
   ],
@@ -15,6 +15,43 @@
     { "id": "storage.kv", "reason": "Keep your drafts and the blueprint you were working on." },
     { "id": "host.fs", "roots": ["${workspace}"], "mode": "rw", "reason": "Write the app folder you export into your workspace folder. Without it, Builder offers a download instead." },
     { "id": "actions.invoke", "reason": "Ask Mini's agent to draft an app from your description, when Agent is installed. Without it, Builder drafts from its own templates." }
+  ],
+  "actions": [
+    {
+      "id": "builder.widget.drafts.v1",
+      "title": "Drafts widget",
+      "description": "The apps you are building (name, what each has and when you last changed it), as a widget.",
+      "input": { "type": "object", "properties": {} },
+      "output": { "type": "object", "properties": { "kind": { "type": "string" } }, "required": ["kind"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    }
+  ],
+  "widgets": [
+    {
+      "id": "drafts",
+      "title": "Drafts",
+      "description": "The apps you are building, newest first. App names stay hidden when Mini is locked.",
+      "action": "builder.widget.drafts.v1",
+      "sizes": ["s", "m", "l"],
+      "defaultSize": "m",
+      "refreshSec": 120,
+      "placements": ["sidebar", "dashboard"],
+      "privacy": "private",
+      "needs": ["storage.kv"],
+      "preview": {
+        "kind": "list",
+        "title": "Drafts",
+        "private": true,
+        "glance": { "text": "3 drafts", "icon": "puzzle" },
+        "items": [
+          { "id": "p1", "title": "Release tracker", "subtitle": "view, widget, actions · 2 permissions · v0.3.0", "time": 1700000000000, "icon": "puzzle", "private": true, "open": { "app": "dev.mini.builder", "view": "main" } },
+          { "id": "p2", "title": "Standup notes", "subtitle": "view · 1 permission · v1.0.0", "time": 1699900000000, "icon": "puzzle", "private": true, "open": { "app": "dev.mini.builder", "view": "main" } },
+          { "id": "p3", "title": "Link saver", "subtitle": "view, skill · no permissions · v0.1.0", "time": 1699800000000, "icon": "puzzle", "private": true, "open": { "app": "dev.mini.builder", "view": "main" } }
+        ],
+        "footer": { "text": "Open Builder", "open": { "app": "dev.mini.builder", "view": "main" } }
+      }
+    }
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0"

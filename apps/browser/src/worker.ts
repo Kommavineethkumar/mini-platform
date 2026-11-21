@@ -6,6 +6,7 @@ import { wakeEntries, type SidebarEntry } from "./core/sidebar";
 import { tabsReducer } from "./core/tabs";
 import { KV, type BookmarksState, type HistoryEntry, type TabsState } from "./core/types";
 import { hostOf, normalizeWebUrl } from "./core/url";
+import { recentPagesWidget, tabsWidget } from "./widgets";
 import { GROUP_COLORS } from "./core/types";
 
 interface Ctx { cap(capability: string, op: string, args?: Record<string, unknown>): Promise<any>; log?(...a: unknown[]): void }
@@ -105,6 +106,17 @@ export default {
     const left = (s?.tabs ?? []).some((t) => !t.private && t.snoozedUntil && t.snoozedUntil > now);
     if (!left) { try { await ctx.cap("schedule", "remove", { id: "snooze.wake" }); } catch { /* none */ } }
     return { woken: due.length };
+  },
+
+  /** The "Open tabs" widget: the same tab list the UI keeps (never private tabs), shaped by `tabsWidget`. */
+  async "browser.widget.tabs.v1"(_input: unknown, ctx: Ctx) {
+    return tabsWidget(await get<TabsState>(ctx, KV.tabs));
+  },
+
+  /** The "Recent pages" widget: the newest pages from the stored history (private tabs are never recorded there). */
+  async "browser.widget.recent.v1"(_input: unknown, ctx: Ctx) {
+    const [history, bookmarks] = await Promise.all([get<HistoryEntry[]>(ctx, KV.history), get<BookmarksState>(ctx, KV.bookmarks)]);
+    return recentPagesWidget(history, bookmarks);
   },
 
   async "browser.history.search.v1"(input: { q?: string; limit?: number } | undefined, ctx: Ctx) {

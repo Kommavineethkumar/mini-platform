@@ -4,7 +4,8 @@ import { batch, computed, signal, type Signal } from "@preact/signals";
 import { asDashError, type HostApi } from "./client";
 import { applyMap } from "./core/mapping";
 import { normalizeWidgetData, emptyData } from "./core/data";
-import { DOC_KEY, addInstance, appKey, defaultDoc, dropUnusedCustoms, newCustom, reconcilePristine, removeInstance, sanitizeDoc, setInput, setOrder, setSize, uid, upsertCustom } from "./core/doc";
+import { DOC_KEY, MAX_ITEMS, addInstance, appKey, defaultDoc, dropUnusedCustoms, newCustom, placeFromCatalog, reconcilePristine, removeInstance, sanitizeDoc, setInput, setOrder, setSize, setTileStyle, uid, upsertCustom } from "./core/doc";
+import type { Cols } from "./core/grid";
 import { INBOX_KEY, INBOX_PREFIX, applyInbox } from "./core/inbox";
 import { builtinSpec } from "./core/builtins";
 import { AGENT_APP, BRIEFING_SOURCES, type AppSource, type BriefingInput, type BriefingRun } from "./core/briefing";
@@ -261,6 +262,44 @@ export class Store {
   resize(id: string, size: Size): void { this.edit((d) => setSize(d, id, size)); }
   setSettings(id: string, input: Record<string, unknown> | undefined): void { this.edit((d) => setInput(d, id, input)); }
   rename(id: string, title: string): void { this.edit((d) => ({ ...d, edited: true, items: d.items.map((i) => (i.id === id ? { ...i, title: title || undefined } : i)) })); }
+  /** Change how one tile looks (Edit widget: theme mode, tint, split). `null` puts the default look back. */
+  styleTile(id: string, patch: { mode?: unknown; tint?: unknown; split?: unknown; preset?: unknown } | null): void { this.edit((d) => setTileStyle(d, id, patch)); }
+
+  /**
+   * Place an app's widget from the catalog: dropped on `cell` of a grid `cols` wide (the others reflow after it), or at the first free
+   * spot. Refuses a widget that does not list the Dashboard, one whose app is not installed here, a full or a fixed dashboard; says why.
+   */
+  place(o: { app: string; widget: string; size: Size; cell?: { col: number; row: number }; cols?: Cols; style?: unknown; input?: Record<string, unknown> }): { ok: true; id: string; index: number } | { ok: false; reason: string } {
+    const d = this.doc.value;
+    if (!d) return { ok: false, reason: "Your dashboard is still loading." };
+    if (this.fixed.value) { const reason = "Your organization sets this dashboard, so it can't be changed here."; this.say(reason); return { ok: false, reason }; }
+    const decl = this.decls.value.find((w) => w.appId === o.app && w.id === o.widget);
+    const lib = decl ? undefined : this.library.value.find((w) => w.appId === o.app && w.id === o.widget);
+    if (!decl) { const reason = lib ? `Install ${lib.appName} first to use ${lib.title}.` : "That widget is not available any more."; this.say(reason); return { ok: false, reason }; }
+    if (decl.placements && !decl.placements.includes("dashboard")) { const reason = `${decl.title} is not available on the Dashboard.`; this.say(reason); return { ok: false, reason }; }
+    if (d.items.length >= MAX_ITEMS) { const reason = `Your dashboard holds at most ${MAX_ITEMS} widgets.`; this.say(reason); return { ok: false, reason }; }
+    const size = decl.sizes.includes(o.size) ? o.size : decl.sizes.includes(decl.defaultSize) ? decl.defaultSize : decl.sizes[0] ?? "m";
+    const r = placeFromCatalog(d, { ...o, size });
+    if (!r.placed) { const reason = r.reason === "full" ? `Your dashboard holds at most ${MAX_ITEMS} widgets.` : "That widget can't be added."; this.say(reason); return { ok: false, reason }; }
+    this.focusId = r.id;
+    this.doc.value = r.doc; this.sync(); this.saveSoon();
+    this.say(`${decl.title} added to your dashboard, position ${r.index + 1} of ${r.doc.items.length}.`);
+    return { ok: true, id: r.id, index: r.index };
+  }
+
+  /** Widgets of Library apps that are not installed (the shell sends them; the Dashboard cannot read the catalogue itself). */
+  readonly library = signal<WidgetDecl[]>([]);
+  /** Ask the shell to put a widget in its sidebar (set by main.tsx; absent outside the shell). */
+  toShell: ((msg: { target: "sidebar" | "gallery"; app: string; widget: string; size: Size }) => void) | null = null;
+  /** Add an app's widget to Mini's sidebar (through the shell, which keeps the sidebar list and its six-widget limit). */
+  addToSidebar(decl: WidgetDecl, size: Size): boolean {
+    if (!decl.placements?.includes("sidebar")) { this.say(`${decl.title} is not available in the sidebar.`); return false; }
+    if (!this.toShell) { this.say("Open the Dashboard in Mini to add widgets to the sidebar."); return false; }
+    this.toShell({ target: "sidebar", app: decl.appId, widget: decl.id, size: size === "s" ? "s" : "m" });
+    this.say(`Asked Mini to add ${decl.title} to the sidebar.`);
+    return true;
+  }
+
   replaceDoc(next: Doc): void { if (this.fixed.value) return; this.fromTeam = false; this.doc.value = { ...next, inboxSeen: this.doc.value?.inboxSeen, edited: true }; this.sync(); this.saveSoon(); }
   /** Switch the whole dashboard to a layout preset. A dashboard the organization fixed never changes. */
   applyPreset(id: PresetId): void {

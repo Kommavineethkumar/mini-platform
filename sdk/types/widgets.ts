@@ -10,6 +10,117 @@ export const WIDGET_PLACEMENTS: readonly WidgetPlacement[] = ["topbar", "sidebar
 /** What a widget with no `placements` supports. */
 export const DEFAULT_PLACEMENTS: readonly WidgetPlacement[] = ["dashboard"];
 export const PLACEMENT_LABEL: Record<WidgetPlacement, string> = { topbar: "Top bar", sidebar: "Sidebar", dashboard: "Dashboard" };
+
+// ---------------------------------------------------------------- widget themes (docs/design/liquid-glass-and-widget-themes.md § 2)
+
+/** `auto` follows the scheme (the browser, or Mini's scheme setting); `light` and `dark` pin one widget and never change another. */
+export type WidgetStyleMode = "auto" | "light" | "dark";
+export const WIDGET_STYLE_MODES: readonly WidgetStyleMode[] = ["auto", "light", "dark"];
+export type WidgetStyleTint = "accent" | "agent" | "ok" | "warn" | "danger";
+export const WIDGET_STYLE_TINTS: readonly WidgetStyleTint[] = ["accent", "agent", "ok", "warn", "danger"];
+
+/**
+ * The look of one widget instance (a Dashboard tile, a sidebar widget). Absent = `DEFAULT_WIDGET_STYLE`.
+ * Stored per instance; the top-bar chip is always `auto`. Whatever reads a stored or imported style passes it through
+ * `normalizeWidgetStyle` first.
+ */
+export interface WidgetStyle {
+  /** A registry id (`WIDGET_PRESETS`); an unknown id is read as `glass`. */
+  preset: string;
+  mode: WidgetStyleMode;
+  /** A hue pushed into the glass. */
+  tint?: WidgetStyleTint;
+  /** The glass + solid split layout at sizes m, l and xl (default true). */
+  split?: boolean;
+}
+
+/** A preset is data: the `--wg-*` widget tokens for light and for dark (fill, rim, ink, ink-2, accent, solid-pane, radius). */
+export interface WidgetPreset { id: string; name: string; tokens: { light: Record<string, string>; dark: Record<string, string> } }
+
+/**
+ * The preset registry. Exactly one preset ships now. A later user-made preset is a data entry here, not new code. The ids (and only
+ * the ids) are mirrored in Rust (`WIDGET_PRESET_IDS`); the tokens are CSS and live on this side only. `tokens` are filled by the UI.
+ */
+export const WIDGET_PRESETS: readonly WidgetPreset[] = [
+  {
+    // Built from the kit's own tokens (ui/kit/src/tokens.css: the materials, --raised, --hair*, --highlight, --ink*). A card pinned to
+    // light or dark takes the kit's `mini` or `dark` class, which re-scopes those tokens for that card only, so `var(--mat-thin)` reads
+    // the pinned scheme's value. `ui/kit/src/widgets.css` maps these onto `--wg-*`; the materials already turn opaque when transparency
+    // is reduced or the engine cannot blur, so the card does too.
+    id: "glass", name: "Liquid Glass", tokens: {
+      light: {
+        "--wg-fill": "var(--mat-thin)", "--wg-fill-solid": "var(--raised)", "--wg-filter": "var(--mat-thin-filter)",
+        "--wg-rim": "inset 0 1px 0 var(--highlight), inset 0 0 0 .5px var(--hair2)",
+        "--wg-shadow": "0 0 0 .5px rgba(0,0,0,.1), 0 1px 2px rgba(16,20,40,.05), 0 12px 26px -14px rgba(16,20,40,.2), 0 30px 60px -30px rgba(16,20,40,.24)",
+        "--wg-specular": "linear-gradient(180deg, rgba(255,255,255,.6) 0%, rgba(255,255,255,0) 38%)",
+        "--wg-ink": "var(--ink)", "--wg-ink-2": "var(--ink2)", "--wg-ink-3": "var(--muted)",
+        "--wg-accent": "#e4501c", "--wg-on-accent": "#ffffff", "--wg-hair": "var(--hair)",
+        "--wg-chip": "var(--ns-glass-pill)", "--wg-pane": "color-mix(in srgb, var(--accent) 5%, rgba(255,255,255,.6))",
+        "--wg-pane-rim": "inset 0 1px 0 var(--highlight), inset 0 0 0 .5px var(--hair)",
+        "--wg-solid-pane": "var(--raised)", "--wg-solid-ink": "var(--ink)", "--wg-solid-ink-2": "var(--muted)", "--wg-solid-hair": "var(--hair)",
+        "--wg-radius": "24px", "--wg-radius-s": "20px", "--wg-radius-pane": "15px",
+      },
+      dark: {
+        "--wg-fill": "var(--mat-thin)", "--wg-fill-solid": "var(--raised)", "--wg-filter": "var(--mat-thin-filter)",
+        "--wg-rim": "inset 0 1px 0 rgba(255,255,255,.09), inset 0 0 0 1px var(--hair)",
+        "--wg-shadow": "0 0 0 1px rgba(0,0,0,.55), 0 1px 2px rgba(0,0,0,.5), 0 14px 30px -14px rgba(0,0,0,.7), 0 32px 64px -30px rgba(0,0,0,.8)",
+        "--wg-specular": "linear-gradient(180deg, rgba(255,255,255,.06) 0%, rgba(255,255,255,0) 40%)",
+        "--wg-ink": "var(--ink)", "--wg-ink-2": "var(--ink2)", "--wg-ink-3": "var(--muted)",
+        "--wg-accent": "#ff6a33", "--wg-on-accent": "#ffffff", "--wg-hair": "var(--hair)",
+        "--wg-chip": "rgba(255,255,255,.08)", "--wg-pane": "color-mix(in srgb, var(--accent) 7%, rgba(255,255,255,.05))",
+        "--wg-pane-rim": "inset 0 1px 0 rgba(255,255,255,.08), inset 0 0 0 1px rgba(255,255,255,.06)",
+        "--wg-solid-pane": "#0b0b0d", "--wg-solid-ink": "var(--ink)", "--wg-solid-ink-2": "var(--muted)", "--wg-solid-hair": "var(--hair)",
+        "--wg-radius": "24px", "--wg-radius-s": "20px", "--wg-radius-pane": "15px",
+      },
+    },
+  },
+];
+export const DEFAULT_WIDGET_PRESET = "glass";
+export const widgetPresetIds = (): string[] => WIDGET_PRESETS.map((p) => p.id);
+/** The preset for an id; an unknown id gives `glass`. */
+export const widgetPreset = (id: unknown): WidgetPreset => WIDGET_PRESETS.find((p) => p.id === id) ?? WIDGET_PRESETS[0]!;
+
+/** What a widget with no stored style looks like. */
+export const DEFAULT_WIDGET_STYLE: Readonly<WidgetStyle> = Object.freeze({ preset: "glass", mode: "auto", split: true });
+
+/**
+ * Read a stored, imported or typed-in style as a valid `WidgetStyle`. Never throws. Anything that is not an object gives the default;
+ * an unknown `preset` becomes `glass`, a bad `mode` `auto`, a bad `tint` is dropped, a `split` that is not a boolean is `true`, and any
+ * other key is dropped. The result always has `preset`, `mode` and `split`. Mirror of `normalize_widget_style` in Rust; both run
+ * `sdk/js/contract/widget-style.cases.json`.
+ */
+export function normalizeWidgetStyle(x: unknown): WidgetStyle {
+  if (!x || typeof x !== "object" || Array.isArray(x)) return { ...DEFAULT_WIDGET_STYLE };
+  const o = x as Record<string, unknown>;
+  const own = (k: string): unknown => (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
+  const preset = own("preset"), mode = own("mode"), tint = own("tint"), split = own("split");
+  const out: WidgetStyle = {
+    preset: typeof preset === "string" && WIDGET_PRESETS.some((p) => p.id === preset) ? preset : DEFAULT_WIDGET_PRESET,
+    mode: (WIDGET_STYLE_MODES as readonly unknown[]).includes(mode) ? (mode as WidgetStyleMode) : "auto",
+    split: typeof split === "boolean" ? split : true,
+  };
+  if ((WIDGET_STYLE_TINTS as readonly unknown[]).includes(tint)) out.tint = tint as WidgetStyleTint;
+  return out;
+}
+
+/** The style as a stored value: `undefined` when it is the default (a tile with no style stays small and old documents stay unchanged). */
+export function storableWidgetStyle(x: unknown): WidgetStyle | undefined {
+  const n = normalizeWidgetStyle(x);
+  return n.preset === "glass" && n.mode === "auto" && n.split === true && n.tint === undefined ? undefined : n;
+}
+
+/** Merge a patch over a style and normalize: `tint: null` removes the tint; keys the patch leaves out keep their value. */
+export function patchWidgetStyle(base: unknown, patch: { preset?: unknown; mode?: unknown; tint?: unknown; split?: unknown }): WidgetStyle {
+  const cur = normalizeWidgetStyle(base);
+  const next: Record<string, unknown> = { ...cur };
+  for (const k of ["preset", "mode", "tint", "split"] as const) {
+    if (!Object.prototype.hasOwnProperty.call(patch, k)) continue;
+    const v = patch[k];
+    if (v === undefined || v === null) { if (k === "tint") delete next.tint; else if (k === "split") next.split = true; else delete next[k]; } else next[k] = v;
+  }
+  return normalizeWidgetStyle(next);
+}
+
 /** Largest `preview`, in bytes of JSON. */
 export const PREVIEW_MAX_BYTES = 8 * 1024;
 

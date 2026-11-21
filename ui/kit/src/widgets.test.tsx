@@ -1,0 +1,138 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { RedactedBody, Ring, WidgetBody, WidgetCard, nowIndex, presetVars, splitFor, widgetThemeAttrs, type WgData, type WgPreset } from "./widgets";
+
+const root = document.createElement("div");
+document.body.append(root);
+afterEach(() => render(null, root));
+
+const PRESET: WgPreset = { id: "glass", tokens: { light: { "--wg-fill": "white", "--wg-ink": "black", "not-a-token": "x" }, dark: { "--wg-fill": "black", "--wg-ink": "white" } } };
+const list: WgData = { kind: "list", items: [{ title: "One", subtitle: "a" }, { title: "Two", tint: "ok" }, { title: "Three" }] };
+
+describe("widget theme", () => {
+  it("writes a preset's tokens as light and dark custom properties, and nothing else", () => {
+    expect(presetVars(PRESET)).toEqual({ "--wgl-fill": "white", "--wgl-ink": "black", "--wgd-fill": "black", "--wgd-ink": "white" });
+    expect(presetVars(null)).toEqual({});
+  });
+
+  it("auto follows the page; light and dark pin one card with the kit's own scheme class", () => {
+    expect(widgetThemeAttrs({ mode: "auto" }, PRESET)).toMatchObject({ class: "", "data-wmode": "auto", "data-wpreset": "glass" });
+    expect(widgetThemeAttrs({ mode: "dark" }, PRESET)).toMatchObject({ class: "dark", "data-wmode": "dark" });
+    expect(widgetThemeAttrs({ mode: "light" }, PRESET)).toMatchObject({ class: "mini light", "data-wmode": "light" });
+    expect(widgetThemeAttrs({ mode: "sideways" as never, tint: "plaid" }, PRESET)).toMatchObject({ "data-wmode": "auto" });
+    expect(widgetThemeAttrs({ mode: "sideways" as never, tint: "plaid" }, PRESET)["data-wtint"]).toBeUndefined();
+    expect(widgetThemeAttrs({ tint: "accent" }, PRESET)["data-wtint"]).toBe("accent");
+  });
+
+  it("draws a pinned card with its attributes, its class and the preset inline", () => {
+    render(<WidgetCard size="m" title="Runs" data={list} style={{ mode: "dark", tint: "ok" }} preset={PRESET} />, root);
+    const card = root.querySelector<HTMLElement>(".wg")!;
+    expect(card.dataset.wpreset).toBe("glass");
+    expect(card.dataset.wmode).toBe("dark");
+    expect(card.dataset.wtint).toBe("ok");
+    expect(card.classList.contains("dark")).toBe(true);
+    expect(card.style.getPropertyValue("--wgd-fill")).toBe("black");
+    expect(card.style.getPropertyValue("--wgl-ink")).toBe("black");
+  });
+});
+
+describe("the split layout", () => {
+  it("splits lists, timelines, tables, charts and progress at m, l and xl, never at s or when turned off", () => {
+    expect(splitFor(list, "m")).toBe(true);
+    expect(splitFor(list, "xl")).toBe(true);
+    expect(splitFor(list, "s")).toBe(false);
+    expect(splitFor(list, "l", { split: false })).toBe(false);
+    expect(splitFor({ kind: "metric", value: 3 }, "l")).toBe(false);
+    expect(splitFor({ kind: "list", items: [] }, "m")).toBe(false);
+    expect(splitFor({ kind: "progress", progress: { value: 1, max: 4 } }, "m")).toBe(true);
+    expect(splitFor({ kind: "chart", series: [{ name: "x", points: [[1, 1]] }] }, "m")).toBe(false);
+  });
+
+  it("puts the count and the date on the glass pane and the rows on the solid pane", () => {
+    render(<WidgetCard size="m" title="Runs" data={list} preset={PRESET} now={new Date(2026, 10, 20, 9).getTime()} />, root);
+    expect(root.querySelector(".wg")!.getAttribute("data-split")).toBe("1");
+    const glass = root.querySelector(".wg-glass")!;
+    expect(glass.querySelector(".wg-chip")!.textContent).toContain("Runs");
+    expect(glass.querySelector(".wv-value")!.textContent).toBe("3");
+    expect(glass.querySelector(".wv-date .wv-accent")!.textContent).toBe("20");
+    const solid = root.querySelector(".wg-solid")!;
+    expect([...solid.querySelectorAll(".wv-title")].map((t) => t.textContent)).toEqual(["One", "Two"]); // two-line rows: two fit at m
+  });
+
+  it("is one glass slab with a pill header at s", () => {
+    render(<WidgetCard size="s" title="Runs" data={list} preset={PRESET} />, root);
+    expect(root.querySelector(".wg-solid")).toBeNull();
+    expect(root.querySelector(".wg-one .wg-chip")).not.toBeNull();
+    expect(root.querySelector(".wv-s .wv-value")!.textContent).toBe("3");
+  });
+
+  it("lets a caller's body win over data (loading, errors, built-ins)", () => {
+    render(<WidgetCard size="l" title="Runs" data={list} body={<p class="mine">Loading</p>} />, root);
+    expect(root.querySelector(".mine")).not.toBeNull();
+    expect(root.querySelector(".wg")!.hasAttribute("data-split")).toBe(false);
+  });
+});
+
+describe("rich slots and hidden rows", () => {
+  it("keeps a markdown widget in one pane when the caller has a rich Markdown reader", () => {
+    const md: WgData = { kind: "markdown", markdown: "# Plan\n\n- [Doc](https://example.com)\n- Two" };
+    render(<WidgetCard size="l" title="Notes" data={md} slots={{ markdown: (src) => <a class="rich-link" href="https://example.com">{src.length}</a> }} />, root);
+    expect(root.querySelector(".wg")!.hasAttribute("data-split")).toBe(false);
+    expect(root.querySelector(".rich-link")).not.toBeNull();
+    render(<WidgetCard size="l" title="Notes" data={md} />, root);
+    expect(root.querySelector(".wg")!.getAttribute("data-split")).toBe("1");
+  });
+
+  it("counts the rows a card has no room for instead of dropping them silently", () => {
+    const many: WgData = { kind: "list", items: Array.from({ length: 9 }, (_, i) => ({ title: `Row ${i}` })) };
+    render(<WidgetCard size="m" title="Rows" data={many} />, root);
+    expect(root.querySelectorAll(".wg-solid .wv-title")).toHaveLength(3);
+    expect(root.querySelector(".wv-more")!.textContent).toBe("+6 more");
+    render(<WidgetBody data={{ kind: "table", columns: ["A"], rows: [[1], [2], [3], [4]] }} size="m" />, root);
+    expect(root.querySelector(".wv-more")!.textContent).toBe("+1 more");
+  });
+});
+
+describe("bodies", () => {
+  it("draws progress as a ring that keeps the progressbar role and values", () => {
+    render(<Ring value={30} max={120} label="Quota" />, root);
+    const r = root.querySelector('[role="progressbar"]')!;
+    expect([r.getAttribute("aria-valuenow"), r.getAttribute("aria-valuemax"), r.getAttribute("aria-label")]).toEqual(["30", "120", "Quota"]);
+    expect(r.textContent).toBe("25%");
+  });
+
+  it("marks the item that is now (the next one to come) in a timeline", () => {
+    const now = 1_000_000_000;
+    expect(nowIndex([{ title: "past", time: now - 3_600_000 }, { title: "next", time: now + 600_000 }, { title: "later", time: now + 7_200_000 }], now)).toBe(1);
+    expect(nowIndex([{ title: "past", time: now - 3_600_000 }, { title: "older", time: now - 7_200_000 }], now)).toBe(0);
+    expect(nowIndex([{ title: "no time" }], now)).toBe(-1);
+    render(<WidgetBody data={{ kind: "timeline", items: [{ title: "past", time: now - 3_600_000 }, { title: "next", time: now + 600_000 }] }} now={now} />, root);
+    expect(root.querySelector('[data-now="1"]')!.textContent).toContain("next");
+  });
+
+  it("only makes rows and buttons interactive when it is given the functions", () => {
+    const open = vi.fn(), run = vi.fn();
+    const d: WgData = { kind: "list", items: [{ title: "Doc", open: { app: "a" }, action: { id: "x", label: "Done" } }] };
+    render(<WidgetBody data={d} />, root);
+    expect(root.querySelectorAll("button")).toHaveLength(0);
+    render(<WidgetBody data={d} act={{ open, run }} />, root);
+    root.querySelector<HTMLButtonElement>("button.wv-row")!.click();
+    root.querySelector<HTMLButtonElement>("button.wv-act")!.click();
+    expect(open).toHaveBeenCalledWith({ app: "a" });
+    expect(run).toHaveBeenCalledWith({ id: "x", label: "Done" });
+  });
+
+  it("never puts widget text into the DOM as markup", () => {
+    render(<WidgetBody data={{ kind: "list", items: [{ title: "<img src=x onerror=alert(1)>" }] }} />, root);
+    expect(root.querySelector("img")).toBeNull();
+    expect(root.textContent).toContain("<img");
+  });
+
+  it("draws a redacted widget as lines and bars with the reason", () => {
+    render(<RedactedBody lines={[{ text: "Standup" }, {}, {}]} note="3 items, hidden while presenting" />, root);
+    expect(root.querySelectorAll(".wv-rd-bar")).toHaveLength(2);
+    expect(root.textContent).toContain("Standup");
+    expect(root.textContent).toContain("hidden while presenting");
+  });
+});

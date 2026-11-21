@@ -430,6 +430,10 @@ export type BridgeMessage =
   | { mini: 1; type: "suggestions"; cards: SuggestionCard[] }
   | { mini: 1; type: "suggestion.act"; card: string; op: SuggestionOp }
   | { mini: 1; type: "suggestions.watch"; visible: boolean }
+  // The Dashboard's widget catalog: shell → the Dashboard `widgets.library {widgets}` (the Library's widgets: names, sizes, placements,
+  // static previews), the Dashboard → shell `widget.place {target: "sidebar" | "gallery", app, widget, size}`.
+  | { mini: 1; type: "widgets.library"; widgets: Record<string, unknown>[] }
+  | { mini: 1; type: "widget.place"; target: "sidebar" | "gallery"; app: string; widget: string; size: "s" | "m" | "l" | "xl" }
   // `command`: UI-handled actions (`name` = action id, `args` = input, answered with `commandResult`), `toast.action`, `view.params`
   // (`args.params` = the full params, an object's fields are also spread into `args`), `palette.ask`, `status.click`, `status.menu`,
   // `sidebar.*`, `voice.*`, `island.collapse`, link commands. A frame with no handler for a command that carries an `id` answers `not_found`.

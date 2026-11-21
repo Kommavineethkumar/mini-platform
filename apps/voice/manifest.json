@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.voice",
   "name": "Voice",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -11,7 +11,8 @@
   "icon": "icon.svg",
   "category": "agent",
   "entry": {
-    "ui": "ui/index.html"
+    "ui": "ui/index.html",
+    "worker": "worker.js"
   },
   "views": [
     {
@@ -152,6 +153,28 @@
       "sideEffect": "local",
       "handler": "ui",
       "view": "session"
+    },
+    {
+      "id": "voice.widget.status.v1",
+      "title": "Voice widget",
+      "description": "How voice requests are set up right now (shortcut, who answers, language), as a widget.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "capabilities": [
@@ -295,6 +318,85 @@
       "id": "voice.session",
       "range": "^1.0.0",
       "optional": false
+    }
+  ],
+  "widgets": [
+    {
+      "id": "status",
+      "title": "Voice",
+      "description": "Your talk shortcut, which bot answers your voice requests, and your language.",
+      "action": "voice.widget.status.v1",
+      "sizes": [
+        "s",
+        "m"
+      ],
+      "defaultSize": "s",
+      "refreshSec": 120,
+      "placements": [
+        "sidebar",
+        "dashboard"
+      ],
+      "privacy": "public",
+      "needs": [
+        "storage.kv"
+      ],
+      "preview": {
+        "kind": "list",
+        "title": "Voice",
+        "items": [
+          {
+            "id": "shortcut",
+            "title": "Talk shortcut",
+            "subtitle": "⌘/Ctrl+Shift+Space",
+            "icon": "keyboard",
+            "open": {
+              "app": "dev.mini.voice",
+              "view": "main"
+            }
+          },
+          {
+            "id": "target",
+            "title": "Replies go to",
+            "subtitle": "Your main agent",
+            "icon": "agent",
+            "open": {
+              "app": "dev.mini.voice",
+              "view": "main"
+            }
+          },
+          {
+            "id": "language",
+            "title": "Language",
+            "subtitle": "Automatic",
+            "icon": "globe",
+            "open": {
+              "app": "dev.mini.voice",
+              "view": "main"
+            }
+          },
+          {
+            "id": "send",
+            "title": "Sends when you stop talking",
+            "subtitle": "Answers are read aloud",
+            "icon": "mic",
+            "open": {
+              "app": "dev.mini.voice",
+              "view": "main"
+            }
+          }
+        ],
+        "footer": {
+          "text": "Open Voice",
+          "open": {
+            "app": "dev.mini.voice",
+            "view": "main"
+          }
+        },
+        "glance": {
+          "text": "⌘/Ctrl+Shift+Space",
+          "icon": "mic"
+        }
+      }
     }
   ]
 }

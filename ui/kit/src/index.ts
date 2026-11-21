@@ -16,3 +16,4 @@ export * from "./grid";
 export * from "./textScale";
 export * from "./flip";
 export * from "./collab";
+export * from "./widgets";

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.5.1",
+  "version": "1.6.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1660,6 +1660,230 @@
       },
       "sideEffect": "local",
       "handler": "ui"
+    },
+    {
+      "id": "browser.widget.tabs.v1",
+      "title": "Open tabs widget",
+      "description": "The tabs that are open now (never private tabs), as a widget.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "browser.widget.recent.v1",
+      "title": "Recent pages widget",
+      "description": "The pages you and your agents visited lately, as a widget.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    }
+  ],
+  "widgets": [
+    {
+      "id": "tabs",
+      "title": "Open tabs",
+      "description": "The tabs open in the Browser, the one you are on first. Private tabs are never shown.",
+      "action": "browser.widget.tabs.v1",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 60,
+      "placements": [
+        "sidebar",
+        "dashboard"
+      ],
+      "privacy": "private",
+      "needs": [
+        "storage.kv"
+      ],
+      "preview": {
+        "kind": "list",
+        "title": "Open tabs",
+        "subtitle": "7 tabs",
+        "items": [
+          {
+            "id": "t1",
+            "title": "Mini platform: pull request 18",
+            "subtitle": "github.com",
+            "icon": "globe",
+            "tint": "accent",
+            "private": true,
+            "open": {
+              "app": "dev.mini.browser",
+              "view": "main",
+              "params": {
+                "tabId": "t1"
+              }
+            }
+          },
+          {
+            "id": "t2",
+            "title": "Design notes",
+            "subtitle": "notion.so",
+            "icon": "pin",
+            "private": true,
+            "open": {
+              "app": "dev.mini.browser",
+              "view": "main",
+              "params": {
+                "tabId": "t2"
+              }
+            }
+          },
+          {
+            "id": "t3",
+            "title": "Quarterly report",
+            "subtitle": "docs.example.com",
+            "icon": "globe",
+            "private": true,
+            "open": {
+              "app": "dev.mini.browser",
+              "view": "main",
+              "params": {
+                "tabId": "t3"
+              }
+            }
+          },
+          {
+            "id": "t4",
+            "title": "Research: flight options",
+            "subtitle": "example.org",
+            "icon": "agent",
+            "tint": "agent",
+            "private": true,
+            "open": {
+              "app": "dev.mini.browser",
+              "view": "main",
+              "params": {
+                "tabId": "t4"
+              }
+            }
+          }
+        ],
+        "footer": {
+          "text": "3 more · 1 snoozed",
+          "open": {
+            "app": "dev.mini.browser",
+            "view": "main"
+          }
+        },
+        "glance": {
+          "text": "7 tabs",
+          "icon": "globe"
+        }
+      }
+    },
+    {
+      "id": "recent",
+      "title": "Recent pages",
+      "description": "The pages you and your agents visited lately.",
+      "action": "browser.widget.recent.v1",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 120,
+      "placements": [
+        "sidebar",
+        "dashboard"
+      ],
+      "privacy": "private",
+      "needs": [
+        "storage.kv"
+      ],
+      "preview": {
+        "kind": "list",
+        "title": "Recent pages",
+        "items": [
+          {
+            "title": "Release notes",
+            "subtitle": "example.com",
+            "icon": "history",
+            "time": 1763640000000,
+            "private": true,
+            "open": {
+              "app": "dev.mini.browser",
+              "view": "main",
+              "params": {
+                "url": "https://example.com/releases"
+              }
+            }
+          },
+          {
+            "title": "How to bake bread",
+            "subtitle": "recipes.example.org",
+            "icon": "history",
+            "time": 1763636400000,
+            "private": true,
+            "open": {
+              "app": "dev.mini.browser",
+              "view": "main",
+              "params": {
+                "url": "https://recipes.example.org/bread"
+              }
+            }
+          },
+          {
+            "title": "Flight prices",
+            "subtitle": "travel.example.net",
+            "icon": "agent",
+            "tint": "agent",
+            "time": 1763632800000,
+            "private": true,
+            "open": {
+              "app": "dev.mini.browser",
+              "view": "main",
+              "params": {
+                "url": "https://travel.example.net/prices"
+              }
+            }
+          }
+        ],
+        "footer": {
+          "text": "12 more · 8 bookmarks",
+          "open": {
+            "app": "dev.mini.browser",
+            "view": "main"
+          }
+        },
+        "glance": {
+          "text": "Release notes",
+          "icon": "history"
+        }
+      }
     }
   ],
   "topbar": {

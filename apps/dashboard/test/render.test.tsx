@@ -27,8 +27,8 @@ describe("WidgetData renderers", () => {
 
   it("list: items open their view on click, and item buttons run the action", () => {
     const act = draw({ kind: "list", items: [{ title: "Launch checklist", subtitle: "Notes", open: { app: "dev.mini.notes", view: "main", params: { id: 1 } }, action: { id: "notes.done.v1", label: "Done", input: { id: 1 } } }, { title: "Plain" }] });
-    expect(qa(".li").length).toBe(2);
-    (qa(".li button, button.li").find((b) => b.textContent?.includes("Launch")) ?? q(".li-main") ?? q(".li")!).click();
+    expect(qa(".wv-li").length).toBe(2);
+    qa("button.wv-row").find((b) => b.textContent?.includes("Launch"))!.click();
     expect(act.open).toHaveBeenCalledWith({ app: "dev.mini.notes", view: "main", params: { id: 1 } });
     qa("button").find((b) => b.textContent?.trim() === "Done")!.click();
     expect(act.run).toHaveBeenCalledWith({ id: "notes.done.v1", label: "Done", input: { id: 1 } });
@@ -87,7 +87,7 @@ describe("WidgetData renderers", () => {
   it("untrusted data is clamped before it is drawn", () => {
     const d = normalizeWidgetData({ kind: "list", items: Array.from({ length: 5000 }, (_, i) => ({ title: "x".repeat(5000) + i })) });
     draw(d);
-    expect(qa(".li").length).toBeLessThanOrEqual(100);
+    expect(qa(".wv-li").length).toBeLessThanOrEqual(100);
     expect(host.textContent!.length).toBeLessThan(60_000);
   });
 

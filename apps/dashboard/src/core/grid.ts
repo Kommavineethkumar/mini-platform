@@ -127,3 +127,24 @@ export function sizeForCells(wCells: number, hCells: number, allowed: Size[], co
 export function previewOrder(ids: string[], dragged: string, to: number): string[] {
   return moveItem(ids, ids.indexOf(dragged), to);
 }
+
+export interface Cell { col: number; row: number }
+
+/**
+ * Where in the order a new widget of `size` must go so that `pack` puts it on `cell` (0-based column and row of a grid `cols` wide).
+ * The dropped widget takes the spot; whatever was there flows on after it (the same dense, order-preserving packing as everywhere else).
+ * When the packing cannot put it exactly there (a hole it would never leave, a cell past the end, a column the widget does not fit in)
+ * it is the index whose result is nearest; ties go to the earlier index. `cell` is clamped into the grid. An empty list gives 0.
+ */
+export function insertIndexForCell(items: { id: string; size: Size }[], size: Size, cell: Cell, cols: Cols): number {
+  const want = { col: Math.max(0, Math.min(cols - 1, Math.trunc(Number.isFinite(cell.col) ? cell.col : 0))), row: Math.max(0, Math.trunc(Number.isFinite(cell.row) ? cell.row : 0)) };
+  const probe = "\u0000new";
+  let best = items.length, bestD = Infinity;
+  for (let i = 0; i <= items.length; i++) {
+    const at = pack([...items.slice(0, i), { id: probe, size }, ...items.slice(i)], cols).placed.find((p) => p.id === probe)!;
+    const d = (at.row - want.row) ** 2 * 2 + (at.col - want.col) ** 2;   // a row off counts more than a column off: the eye reads rows first
+    if (d < bestD) { bestD = d; best = i; }
+    if (d === 0) break;
+  }
+  return best;
+}

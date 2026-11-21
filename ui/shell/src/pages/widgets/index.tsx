@@ -1,11 +1,14 @@
 // Widget Gallery (AK8): every widget of the installed apps, plus the widgets of Library apps that are not installed yet, each with a
 // preview. A person adds one to the sidebar, to the Dashboard or (an administrator) to the organisation's team layout.
 import { useMemo, useState } from "preact/hooks";
-import { Field, PageHead, Segmented } from "@mini/kit";
+import { Button, Field, PageHead, Segmented } from "@mini/kit";
+import { normalizeWidgetStyle, type WidgetStyleMode } from "@mini/types";
 import type { WidgetPlacement } from "@mini/types";
 import { Body, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { filterGallery } from "../../state/widgetsModel";
+import { filterGallery, SIDEBAR_WIDGETS_MAX, type GalleryWidget } from "../../state/widgetsModel";
+import { removeFromSidebar, sidebarWidgets, styleInSidebar } from "../../state/widgets";
+import { PreviewCard } from "./Gallery";
 import { GalleryGrid, useGallery } from "./Gallery";
 import { SuggestedShelf } from "./Suggested";
 
@@ -27,6 +30,7 @@ export function WidgetsPage(props: PageProps) {
           <span style={{ flex: 1 }} />
           <Field width={240} icon="search" value={q} onInput={setQ} placeholder="Search widgets" />
         </div>
+        <SidebarShelf widgets={g.widgets} />
         <SuggestedShelf />
         {g.error ? <ErrorState error={g.error} onRetry={g.reload} title="Mini cannot load the gallery" />
           : g.loading ? <Loading rows={4} />
@@ -34,5 +38,33 @@ export function WidgetsPage(props: PageProps) {
               empty={{ title: q || where !== "all" ? "No widgets match" : "No widgets yet", sub: q || where !== "all" ? "Try another search." : "Apps that offer widgets show up here, installed or not." }} />}
       </Body>
     </Page>
+  );
+}
+
+/** The widgets in the sidebar, with the per-widget theme (Auto follows Mini, Light and Dark pin that one widget) and Remove. */
+function SidebarShelf({ widgets }: { widgets: GalleryWidget[] }) {
+  const list = sidebarWidgets.value;
+  return (
+    <section class="wg-side" aria-label="In your sidebar">
+      <div class="wg-side-h"><h2>In your sidebar</h2><span class="muted num">{list.length} of {SIDEBAR_WIDGETS_MAX}</span></div>
+      {!list.length ? <p class="muted wg-side-none">Nothing yet. Add a widget below, or drag a card onto the sidebar.</p> : (
+        <div class="wg-side-list">
+          {list.map((w) => {
+            const g = widgets.find((x) => x.appId === w.app && x.widget === w.widget);
+            const style = normalizeWidgetStyle(w.style);
+            const title = g?.title ?? w.widget;
+            return (
+              <div class="wg-side-i" key={w.id} data-widget={`${w.app}/${w.widget}`}>
+                {g && <div class="wg-side-pv"><PreviewCard w={g} size="s" width={96} /></div>}
+                <div class="wg-side-tx"><b>{title}</b><span class="muted">{g?.appName ?? w.app}</span></div>
+                <Segmented<WidgetStyleMode> label={`Theme of ${title}`} value={style.mode} onChange={(m) => styleInSidebar(w.id, { mode: m })}
+                  items={[{ value: "auto", label: "Auto" }, { value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} />
+                <Button size="sm" kind="ghost" onClick={() => removeFromSidebar(w.id)} label={`Remove ${title} from the sidebar`}>Remove</Button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
   );
 }

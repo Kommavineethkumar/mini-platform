@@ -2,14 +2,16 @@
 // the data the host runtime fetched (no app frame is opened), a state line when it is stale, paused, failing or its app is off, and a
 // menu to move, resize or remove it. Mounting the block tells the host these widgets are on screen; unmounting stops their refresh.
 import { useEffect, useState } from "preact/hooks";
-import { AppIcon, Icon, MenuItem, MenuSep, Popover, Sheet } from "@mini/kit";
+import { AppIcon, Icon, MenuItem, MenuSep, Popover, Sheet, widgetThemeAttrs } from "@mini/kit";
+import { normalizeWidgetStyle, widgetPreset, type WidgetStyleMode } from "@mini/types";
 import type { WidgetData, WidgetItem, WidgetState } from "@mini/types";
 import { api, explain } from "../../api/client";
 import { openCore, toast } from "../../state/store";
 import { audienceFilter } from "../../state/widgetAudience";
 import {
-  appById, moveInSidebar, openWidgetTarget, readWidget, removeFromSidebar, resizeInSidebar, resumeWidget, sidebarWidgets, unwatchWidgets, watchWidgets, widgetNow, widgetStates,
+  appById, moveInSidebar, openWidgetTarget, placeWidget, readWidget, removeFromSidebar, resizeInSidebar, resumeWidget, sidebarFull, sidebarWidgets, styleInSidebar, unwatchWidgets, watchWidgets, widgetNow, widgetStates,
 } from "../../state/widgets";
+import { SIDEBAR_WIDGETS_MAX, type GalleryWidget } from "../../state/widgetsModel";
 import { buttonAllowed, instanceKey, statusLine, type SidebarWidget } from "../../state/widgetsModel";
 import { RedactedView, WidgetView } from "../WidgetView";
 
@@ -65,8 +67,11 @@ function Card({ w, index, count }: { w: SidebarWidget; index: number; count: num
     else if (line?.action === "install") openCore("widgets");
     else if (line?.action === "enable") openCore("library", `app/${w.app}`);
   };
+  const style = normalizeWidgetStyle(w.style);
+  const theme = widgetThemeAttrs(style, widgetPreset(style.preset));
   return (
-    <section class={`sw sw-${size}`} aria-label={title} data-widget={`${w.app}/${w.widget}`}>
+    <section class={`sw sw-${size} wg-themed${theme.class ? ` ${theme.class}` : ""}`} aria-label={title} data-widget={`${w.app}/${w.widget}`}
+      data-wpreset={theme["data-wpreset"]} data-wmode={theme["data-wmode"]} data-wtint={theme["data-wtint"]} style={theme.style}>
       <header class="sw-h">
         <button type="button" class="sw-title" onClick={() => setExpanded(!expanded)} aria-expanded={expanded}>
           <span class="sw-icon"><AppIcon src={api.iconUrl(w.app)} size={18} fallback="box" /></span>
@@ -104,6 +109,10 @@ function Card({ w, index, count }: { w: SidebarWidget; index: number; count: num
           <MenuItem icon="list" check={size === "s"} onClick={() => { setMenu(null); resizeInSidebar(w.id, "s"); }}>Compact</MenuItem>
           <MenuItem icon="layers" check={size === "m"} onClick={() => { setMenu(null); resizeInSidebar(w.id, "m"); }}>Taller</MenuItem>
           <MenuSep />
+          {(["auto", "light", "dark"] as WidgetStyleMode[]).map((m) => (
+            <MenuItem key={m} icon={m === "auto" ? "sync" : m === "light" ? "star" : "eyeoff"} check={style.mode === m} onClick={() => { setMenu(null); styleInSidebar(w.id, { mode: m }); }}>{m === "auto" ? "Theme: Auto" : m === "light" ? "Theme: Light" : "Theme: Dark"}</MenuItem>
+          ))}
+          <MenuSep />
           <MenuItem icon="trash" onClick={() => { setMenu(null); removeFromSidebar(w.id); }}>Remove from sidebar</MenuItem>
         </Popover>
       )}
@@ -112,21 +121,39 @@ function Card({ w, index, count }: { w: SidebarWidget; index: number; count: num
   );
 }
 
+/** The drag type of a Widget Gallery card (its `appId/widget` key). */
+export const WIDGET_DRAG_TYPE = "application/x-mini-widget";
+/** The gallery card being dragged, so a drop target can say at once whether it may take it. */
+export const draggingWidget: { current: GalleryWidget | null } = { current: null };
+
 export function SidebarWidgets() {
   const list = sidebarWidgets.value;
   const sig = list.map((w) => instanceKey(w.app, w.widget, w.input)).join("|");
+  const [drop, setDrop] = useState<"" | "ok" | "no" | "full">("");
   // Tell the host which widgets are on screen; leaving clears the list, so nothing refreshes for a sidebar that is not shown.
   useEffect(() => {
     if (!list.length) { void unwatchWidgets(HOLDER); return; }
     void watchWidgets(HOLDER, list.map((w) => ({ app: w.app, widget: w.widget, input: w.input })));
     return () => { void unwatchWidgets(HOLDER); };
   }, [sig]);
-  if (!list.length) return null;
+  const full = sidebarFull.value;
+  const judge = (): "ok" | "no" | "full" => { const g = draggingWidget.current; if (!g || !g.placements.includes("sidebar")) return "no"; return full ? "full" : "ok"; };
+  const over = (e: DragEvent) => { if (!e.dataTransfer?.types.includes(WIDGET_DRAG_TYPE)) return; e.preventDefault(); const j = judge(); e.dataTransfer.dropEffect = j === "ok" ? "copy" : "none"; setDrop(j); };
+  const dropped = (e: DragEvent) => {
+    const g = draggingWidget.current; setDrop("");
+    if (!g || !e.dataTransfer?.types.includes(WIDGET_DRAG_TYPE)) return;
+    e.preventDefault();
+    if (judge() !== "ok") { toast(full ? `The sidebar holds at most ${SIDEBAR_WIDGETS_MAX} widgets.` : `${g.title} is not available in the sidebar.`); return; }
+    placeWidget({ widget: g, target: "sidebar", size: g.sizes.includes("s") ? "s" : "m" }).then(toast, (err) => toast(explain(err), { icon: "warn" }));
+  };
   return (
-    <div class="sb-widgets" role="region" aria-label="Widgets">
-      <div class="sw-head"><span class="t">Widgets</span><button type="button" class="sb-ib" aria-label="Add a widget" title="Add a widget" onClick={() => openCore("widgets")}><Icon name="plus" size={14} /></button></div>
-      <div class="sw-list">{list.map((w, i) => <Card key={w.id} w={w} index={i} count={list.length} />)}</div>
+    <div class="sb-widgets" role="region" aria-label="Widgets" data-drop={drop || undefined} {...({ ondragover: over, ondragleave: () => setDrop(""), ondrop: dropped } as Record<string, unknown>) /* lower case: the DOM event names, whatever the engine exposes */}>
+      {list.length > 0 && <div class="sw-head"><span class="t">Widgets</span><button type="button" class="sb-ib" aria-label="Add a widget" title="Add a widget" onClick={() => openCore("widgets")}><Icon name="plus" size={14} /></button></div>}
+      {list.length > 0 && <div class="sw-list">{list.map((w, i) => <Card key={w.id} w={w} index={i} count={list.length} />)}</div>}
+      {drop && <div class="sw-drop" role="status">{drop === "ok" ? "Drop to add it to the sidebar" : drop === "full" ? `The sidebar holds at most ${SIDEBAR_WIDGETS_MAX} widgets` : "Not available in the sidebar"}</div>}
+      <button type="button" class="sw-add" onClick={() => openCore("widgets")} disabled={false} title={full ? `The sidebar holds at most ${SIDEBAR_WIDGETS_MAX} widgets` : undefined}>
+        <Icon name="plus" size={13} /><span class="t">{full ? `Widgets (${list.length} of ${SIDEBAR_WIDGETS_MAX})` : "Add widget"}</span>
+      </button>
     </div>
   );
 }
-

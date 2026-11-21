@@ -2,6 +2,7 @@
 // SDK; tests use a fake with the same shape. Everything the person could read as an error is turned into plain words here.
 import type { ActionDef, JsonSchema, Size, WidgetDecl } from "./core/types";
 import { MIN_REFRESH, SIZES } from "./core/types";
+import { normalizeWidgetData } from "./core/data";
 
 export class DashError extends Error {
   constructor(public code: string, message: string, public pending?: boolean) { super(message); }
@@ -83,7 +84,7 @@ export function parseDecl(w: unknown, app?: { id: string; name: string; icon?: s
   const sizes = parseSizes(w.sizes);
   const defaultSize = (SIZES as unknown[]).includes(w.defaultSize) && sizes.includes(w.defaultSize as Size) ? (w.defaultSize as Size) : sizes[0];
   const refresh = typeof w.refreshSec === "number" && w.refreshSec > 0 ? Math.max(MIN_REFRESH, w.refreshSec) : 300;
-  return { appId, appName: str(w.appName, 100) ?? app?.name ?? appId, icon: str(w.icon, 300) ?? app?.icon, id, title, description: str(w.description, 300), action, sizes, defaultSize, refreshSec: refresh, input: isObj(w.input) ? (w.input as JsonSchema) : undefined, privacy: str(w.privacy, 20), ...(placements ? { placements } : {}) };
+  return { appId, appName: str(w.appName, 100) ?? app?.name ?? appId, icon: str(w.icon, 300) ?? app?.icon, id, title, description: str(w.description, 300), action, sizes, defaultSize, refreshSec: refresh, input: isObj(w.input) ? (w.input as JsonSchema) : undefined, privacy: str(w.privacy, 20), ...(placements ? { placements } : {}), ...(isObj(w.preview) && typeof w.preview.kind === "string" && JSON.stringify(w.preview).length <= 8192 ? { preview: normalizeWidgetData(w.preview) } : {}) };
 }
 
 /** `GET /api/v1/widgets` → `{widgets: [...]}` (or a bare array). */

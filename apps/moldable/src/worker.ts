@@ -7,6 +7,7 @@ import { specToText } from "./core/render";
 import { findPage, fromMarkdown, searchPages, toMarkdown } from "./core/notebook";
 import { listPages, savePage } from "./pages";
 import { kvOver } from "./store";
+import { READ_CAP, asPage, recentPagesWidget, type MoldableWidget } from "./widgets";
 import { listTools, syncTools } from "./tools";
 import { hostGlobals, workspaceOver } from "./workspace";
 
@@ -17,6 +18,7 @@ export type Actions = {
   "moldable.page.write.v1": { input: { title: string; markdown: string }; output: { id: string; created: boolean } };
   "moldable.examples.run.v1": { input: { page?: string }; output: { pass: number; fail: number; results: { name: string; status: string; ms?: number; error?: string }[] } };
   "moldable.search.v1": { input: { query: string }; output: { results: { page: string; excerpt: string }[] } };
+  "moldable.widget.recent.v1": { input: Record<string, never> | undefined; output: MoldableWidget };
 };
 
 interface EvalOutput {
@@ -61,8 +63,17 @@ async function runExamples(input: { page?: string }, ctx: WorkerCtx): Promise<Ac
   return { pass, fail: fail + failed.length, results: [...failed, ...results] };
 }
 
+/** The Recent pages widget: reads `page:*` (bounded), never writes. */
+async function recentWidget(ctx: WorkerCtx): Promise<MoldableWidget> {
+  const store = kvOver(ctx.cap);
+  const keys = await store.list("page:");
+  const read = await Promise.all(keys.slice(0, READ_CAP).map((k) => store.get<unknown>(k).catch(() => null)));
+  return recentPagesWidget(read.map(asPage).filter((p): p is NonNullable<typeof p> => !!p), keys.length);
+}
+
 export default defineWorker<Actions>({
   "moldable.eval.v1": evalScript,
+  "moldable.widget.recent.v1": (_input, ctx) => recentWidget(ctx),
   async "moldable.pages.list.v1"(_input, ctx) {
     return { pages: (await listPages(kvOver(ctx.cap))).map(({ id, title, updated }) => ({ id, title, updated })) };
   },

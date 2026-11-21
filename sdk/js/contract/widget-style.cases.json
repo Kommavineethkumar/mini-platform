@@ -1,0 +1,331 @@
+{
+ "doc": "Shared by crates/mini-contract (widgets.rs) and sdk/js/test/widgetStyle.test.ts. A case is {name, input, expect}: normalizeWidgetStyle(input) / normalize_widget_style(input) must equal expect exactly (key order does not matter). `presets` lists the ids of the registry (WIDGET_PRESETS / WIDGET_PRESET_IDS): exactly one ships now. Never throws: any JSON value gives a valid style; the result always has preset, mode and split, and tint only when valid.",
+ "presets": [
+  "glass"
+ ],
+ "cases": [
+  {
+   "name": "null gives the default",
+   "input": null,
+   "expect": {
+    "preset": "glass",
+    "mode": "auto",
+    "split": true
+   }
+  },
+  {
+   "name": "a string gives the default",
+   "input": "dark",
+   "expect": {
+    "preset": "glass",
+    "mode": "auto",
+    "split": true
+   }
+  },
+  {
+   "name": "a number gives the default",
+   "input": 3,
+   "expect": {
+    "preset": "glass",
+    "mode": "auto",
+    "split": true
+   }
+  },
+  {
+   "name": "a boolean gives the default",
+   "input": true,
+   "expect": {
+    "preset": "glass",
+    "mode": "auto",
+    "split": true
+   }
+  },
+  {
+   "name": "an array gives the default",
+   "input": [
+    {
+     "mode": "dark"
+    }
+   ],
+   "expect": {
+    "preset": "glass",
+    "mode": "auto",
+    "split": true
+   }
+  },
+  {
+   "name": "an empty object gives the default",
+   "input": {},
+   "expect": {
+    "preset": "glass",
+    "mode": "auto",
+    "split": true
+   }
+  },
+  {
+   "name": "a full valid style is kept",
+   "input": {
+    "preset": "glass",
+    "mode": "dark",
+    "tint": "warn",
+    "split": false
+   },
+   "expect": {
+    "preset": "glass",
+    "mode": "dark",
+    "tint": "warn",
+    "split": false
+   }
+  },
+  {
+   "name": "light mode is kept",
+   "input": {
+    "mode": "light"
+   },
+   "expect": {
+    "preset": "glass",
+    "mode": "light",
+    "split": true
+   }
+  },
+  {
+   "name": "dark mode is kept",
+   "input": {
+    "mode": "dark"
+   },
+   "expect": {
+    "preset": "glass",
+    "mode": "dark",
+    "split": true
+   }
+  },
+  {
+   "name": "every tint is kept: accent",
+   "input": {
+    "tint": "accent"
+   },
+   "expect": {
+    "preset": "glass",
+    "mode": "auto",
+    "tint": "accent",
+    "split": true
+   }
+  },
+  {
+   "name": "every tint is kept: agent",
+   "input": {
+    "tint": "agent"
+   },
+   "expect": {
+    "preset": "glass",
+    "mode": "auto",
+    "tint": "agent",
+    "split": true
+   }
+  },
+  {
+   "name": "every tint is kept: ok",
+   "input": {
+    "tint": "ok"
+   },
+   "expect": {
+    "preset": "glass",
+    "mode": "auto",
+    "tint": "ok",
+    "split": true
+   }
+  },
+  {
+   "name": "every tint is kept: danger",
+   "input": {
+    "tint": "danger"
+   },
+   "expect": {
+    "preset": "glass",
+    "mode": "auto",
+    "tint": "danger",
+    "split": true
+   }
+  },
+  {
+   "name": "an unknown preset is glass",
+   "input": {
+    "preset": "neon",
+    "mode": "dark"
+   },
+   "expect": {
+    "preset": "glass",
+    "mode": "dark",
+    "split": true
+   }
+  },
+  {
+   "name": "a preset id is case sensitive",
+   "input": {
+    "preset": "Glass"
+   },
+   "expect": {
+    "preset": "glass",
+    "mode": "auto",
+    "split": true
+   }
+  },
+  {
+   "name": "a preset that is not a string is glass",
+   "input": {
+    "preset": 7
+   },
+   "expect": {
+    "preset": "glass",
+    "mode": "auto",
+    "split": true
+   }
+  },
+  {
+   "name": "a bad mode is auto",
+   "input": {
+    "mode": "sepia",
+    "tint": "ok"
+   },
+   "expect": {
+    "preset": "glass",
+    "mode": "auto",
+    "tint": "ok",
+    "split": true
+   }
+  },
+  {
+   "name": "a mode with different case is auto",
+   "input": {
+    "mode": "Dark"
+   },
+   "expect": {
+    "preset": "glass",
+    "mode": "auto",
+    "split": true
+   }
+  },
+  {
+   "name": "a mode that is not a string is auto",
+   "input": {
+    "mode": [
+     "dark"
+    ]
+   },
+   "expect": {
+    "preset": "glass",
+    "mode": "auto",
+    "split": true
+   }
+  },
+  {
+   "name": "a bad tint is dropped",
+   "input": {
+    "mode": "light",
+    "tint": "pink"
+   },
+   "expect": {
+    "preset": "glass",
+    "mode": "light",
+    "split": true
+   }
+  },
+  {
+   "name": "a null tint is dropped",
+   "input": {
+    "tint": null
+   },
+   "expect": {
+    "preset": "glass",
+    "mode": "auto",
+    "split": true
+   }
+  },
+  {
+   "name": "a tint that is not a string is dropped",
+   "input": {
+    "tint": {
+     "x": 1
+    }
+   },
+   "expect": {
+    "preset": "glass",
+    "mode": "auto",
+    "split": true
+   }
+  },
+  {
+   "name": "a split that is not a boolean is true",
+   "input": {
+    "split": "false"
+   },
+   "expect": {
+    "preset": "glass",
+    "mode": "auto",
+    "split": true
+   }
+  },
+  {
+   "name": "a numeric split is true",
+   "input": {
+    "split": 0
+   },
+   "expect": {
+    "preset": "glass",
+    "mode": "auto",
+    "split": true
+   }
+  },
+  {
+   "name": "split false is kept",
+   "input": {
+    "split": false
+   },
+   "expect": {
+    "preset": "glass",
+    "mode": "auto",
+    "split": false
+   }
+  },
+  {
+   "name": "unknown keys are dropped",
+   "input": {
+    "mode": "dark",
+    "evil": "<script>",
+    "__proto__": {
+     "mode": "light"
+    },
+    "constructor": {
+     "x": 1
+    },
+    "nested": {
+     "a": [
+      1,
+      2
+     ]
+    }
+   },
+   "expect": {
+    "preset": "glass",
+    "mode": "dark",
+    "split": true
+   }
+  },
+  {
+   "name": "a stored style with extra and wrong fields is repaired",
+   "input": {
+    "preset": "x",
+    "mode": 9,
+    "tint": "danger",
+    "split": null,
+    "size": "l"
+   },
+   "expect": {
+    "preset": "glass",
+    "mode": "auto",
+    "tint": "danger",
+    "split": true
+   }
+  }
+ ]
+}

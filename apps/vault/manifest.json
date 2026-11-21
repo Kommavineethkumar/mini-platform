@@ -2,14 +2,105 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.vault",
   "name": "Vault",
-  "version": "1.0.0",
-  "publisher": { "id": "mini", "name": "Mini" },
+  "version": "1.1.0",
+  "publisher": {
+    "id": "mini",
+    "name": "Mini"
+  },
   "description": "Manage vault items, generate live 2FA codes, and browse saved metadata.",
   "icon": "icon.svg",
   "category": "productivity",
-  "entry": { "ui": "ui/index.html" },
-  "views": [{ "id": "main", "title": "Vault", "slots": ["full-page", "pane", "window"], "default": "full-page" }],
-  "capabilities": [{ "id": "vault", "reason": "Manage vault items, generate live 2FA codes, and browse saved metadata." }],
-  "roles": ["desktop", "server"],
+  "entry": {
+    "ui": "ui/index.html",
+    "worker": "worker.js"
+  },
+  "views": [
+    {
+      "id": "main",
+      "title": "Vault",
+      "slots": [
+        "full-page",
+        "pane",
+        "window"
+      ],
+      "default": "full-page"
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "vault",
+      "reason": "Manage vault items, generate live 2FA codes, and browse saved metadata."
+    }
+  ],
+  "actions": [
+    {
+      "id": "vault.widget.status.v1",
+      "title": "Vault status widget",
+      "description": "Whether the vault is locked and how many items it holds, as a widget. Never names an item.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    }
+  ],
+  "widgets": [
+    {
+      "id": "status",
+      "title": "Vault status",
+      "description": "Whether your vault is locked and how many items it holds. It never shows what is in it.",
+      "action": "vault.widget.status.v1",
+      "sizes": [
+        "s",
+        "m"
+      ],
+      "defaultSize": "s",
+      "refreshSec": 60,
+      "placements": [
+        "sidebar",
+        "dashboard",
+        "topbar"
+      ],
+      "privacy": "secret",
+      "needs": [
+        "vault"
+      ],
+      "preview": {
+        "kind": "metric",
+        "title": "Vault",
+        "value": 12,
+        "unit": "items",
+        "caption": "Unlocked",
+        "glance": {
+          "text": "12 items",
+          "icon": "lock",
+          "tint": "ok"
+        },
+        "footer": {
+          "text": "Open Vault",
+          "open": {
+            "app": "dev.mini.vault",
+            "view": "main"
+          }
+        }
+      }
+    }
+  ],
+  "roles": [
+    "desktop",
+    "server"
+  ],
   "minHost": "0.1.0"
 }

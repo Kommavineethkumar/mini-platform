@@ -2,19 +2,55 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.canvas",
   "name": "Canvas",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "A shared board for sketching with your team: rectangles, ellipses, text and frames, with everyone's cursors, selections and drags live. In a local workspace it stays on this device.",
   "icon": "icon.svg",
   "category": "productivity",
   "kind": "app",
-  "entry": { "ui": "ui/index.html" },
+  "entry": { "ui": "ui/index.html", "worker": "worker.js" },
   "views": [
     { "id": "main", "title": "Canvas", "slots": ["full-page", "pane"], "default": "full-page" }
   ],
   "capabilities": [
     { "id": "storage.kv", "reason": "Keep your canvas, and the changes you make offline, on this device" },
     { "id": "collab.messages", "reason": "Chat with the people on a shared canvas and mention them" }
+  ],
+  "actions": [
+    {
+      "id": "canvas.widget.boards.v1",
+      "title": "Canvas widget",
+      "description": "What is on your canvas (shapes, frames and when it last changed), as a widget.",
+      "input": { "type": "object", "properties": {} },
+      "output": { "type": "object", "properties": { "kind": { "type": "string" } }, "required": ["kind"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    }
+  ],
+  "widgets": [
+    {
+      "id": "boards",
+      "title": "Canvas",
+      "description": "How many shapes are on your canvas and when you last changed it. Names and text stay hidden when Mini is locked.",
+      "action": "canvas.widget.boards.v1",
+      "sizes": ["s", "m"],
+      "defaultSize": "s",
+      "refreshSec": 60,
+      "placements": ["sidebar", "dashboard"],
+      "privacy": "private",
+      "needs": ["storage.kv"],
+      "preview": {
+        "kind": "list",
+        "title": "Recent boards",
+        "private": true,
+        "glance": { "text": "41 shapes", "icon": "lay1" },
+        "items": [
+          { "id": "personal-0", "title": "Personal canvas", "subtitle": "28 shapes · 3 frames", "time": 1700000000000, "icon": "lay1", "private": true, "open": { "app": "dev.mini.canvas", "view": "main" } },
+          { "id": "workspace-1", "title": "Team canvas", "subtitle": "13 shapes · 1 frame", "time": 1699990000000, "icon": "lay1", "private": true, "open": { "app": "dev.mini.canvas", "view": "main" } }
+        ],
+        "footer": { "text": "Open Canvas", "open": { "app": "dev.mini.canvas", "view": "main" } }
+      }
+    }
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0"

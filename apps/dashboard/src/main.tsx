@@ -3,7 +3,7 @@ import { render } from "preact";
 import { mini } from "@mini/sdk";
 import { wireAudience } from "./ui/Redacted";
 import { createBridge, watchPortal } from "./bridge";
-import { explain } from "./client";
+import { explain, parseWidgets } from "./client";
 import { createHost } from "./host";
 import { Store } from "./store";
 import { App } from "./ui/App";
@@ -20,6 +20,9 @@ mini.ready().then(async () => {
   render(<App store={store} />, root);
   wireAudience();
   wireSuggestions(bridge); // AK10: the Suggested shelf
+  // The catalog: Library widgets come from the shell; "Add to sidebar" and "Get app" go back to it (`widget.place`).
+  bridge.onLibrary((w) => { store.library.value = parseWidgets({ widgets: Array.isArray(w) ? w : [] }).map((d) => ({ ...d, library: true })); });
+  if (window.parent !== window) store.toShell = (m) => bridge.send("widget.place", m);
 
   const portalWatch = watchPortal((type, fn) => mini.on(type, fn), () => void store.portalChanged());
   let minuteTimer: ReturnType<typeof setInterval> | undefined;

@@ -1,0 +1,107 @@
+import { describe, expect, it } from "vitest";
+import { checkWidgetData } from "@mini/sdk";
+import { checkManifest } from "@mini/sdk/vite";
+import type { WorkerCtx } from "@mini/sdk/worker";
+import manifest from "../manifest.json";
+import worker from "../src/worker";
+import { MAX_ROWS, READ_CAP, asPage, describePage, recentPagesWidget } from "../src/widgets";
+import type { Page } from "../src/core/notebook";
+
+const page = (id: string, title: string, updated: number, kinds: string[] = ["text"]): Page => ({ id, title, updated, snippets: kinds.map((kind, i) => ({ id: `s${i}`, kind: kind as never, source: "x" })) });
+
+function fakeCtx(initial: Record<string, unknown> = {}) {
+  const kv = new Map(Object.entries(initial));
+  const calls: string[] = [];
+  const ctx = {
+    log: () => {}, settings: {}, actor: { kind: "user" }, context: { workspace: "local:test" },
+    async cap(c: string, op: string, a: any) {
+      calls.push(`${c}.${op}`);
+      if (c !== "storage.kv") throw new Error(`unexpected ${c}.${op}`);
+      if (op === "get") return { value: kv.get(a.key) ?? null };
+      if (op === "list") return { keys: [...kv.keys()].filter((k) => k.startsWith(a.prefix ?? "")) };
+      throw new Error(`the widget may not ${op}`);
+    },
+  } as unknown as WorkerCtx;
+  return { ctx, calls };
+}
+
+describe("Moldable widget manifest", () => {
+  it("is valid, none-effect, a subset of the app's capabilities, and its preview draws", () => {
+    expect(checkManifest(manifest)).toEqual([]);
+    const caps = new Set(manifest.capabilities.map((c) => c.id));
+    const actions = new Map(manifest.actions.map((a) => [a.id, a]));
+    expect(manifest.widgets.map((w) => w.id)).toEqual(["recent"]);
+    for (const w of manifest.widgets) {
+      expect(w.refreshSec).toBeGreaterThanOrEqual(30);
+      expect(actions.get(w.action)!.sideEffect).toBe("none");
+      for (const n of w.needs) expect(caps.has(n)).toBe(true);
+      expect(checkWidgetData(w.preview)).toBeNull();
+      expect(JSON.stringify(w.preview).length).toBeLessThanOrEqual(8192);
+      expect(w.privacy).toBe("private");
+    }
+  });
+});
+
+describe("Recent pages shaping", () => {
+  it("describes a page by its scripts and examples", () => {
+    expect(describePage(page("a", "A", 1, ["text", "script", "script", "example"]))).toBe("2 scripts · 1 example");
+    expect(describePage(page("a", "A", 1))).toBe("text only");
+  });
+  it("accepts only usable pages", () => {
+    expect(asPage(null)).toBeNull();
+    expect(asPage("x")).toBeNull();
+    expect(asPage({ id: "p", title: 3 })).toBeNull();
+    expect(asPage({ id: "p", title: "T", snippets: [null, 4, { kind: "script" }], updated: "x" })).toEqual({ id: "p", title: "T", snippets: [{ kind: "script" }], updated: 0 });
+  });
+  it("is empty with the right sentence: no pages, or only untouched samples", () => {
+    const none = recentPagesWidget([]);
+    expect(none.empty!.text).toMatch(/notebook is empty/);
+    const samples = recentPagesWidget([page("a", "Sample", 0)]);
+    expect(samples.kind).toBe("empty");
+    expect(samples.empty!.text).toMatch(/No pages edited yet/);
+    expect(samples.glance.text).toBe("1 page");
+    expect(checkWidgetData(none)).toBeNull();
+    expect(checkWidgetData(samples)).toBeNull();
+  });
+  it("newest first, one page, many truncated, long and odd titles", () => {
+    const one = recentPagesWidget([page("a", "Solo", 5, ["script"])], 1, 10);
+    expect(one.items).toHaveLength(1);
+    expect(one.items![0]).toMatchObject({ title: "Solo", subtitle: "1 script", time: 5, private: true });
+    expect(one.footer!.text).toBe("Open Moldable");
+    expect(one.glance.text).toBe("1 page");
+    const pages = Array.from({ length: 9 }, (_, i) => page(`p${i}`, i === 0 ? "t".repeat(300) : i === 1 ? "  " : `<img onerror=x> ${i}`, i + 1));
+    const many = recentPagesWidget(pages, 20);
+    expect(many.items).toHaveLength(MAX_ROWS);
+    expect(many.items![0]!.time).toBe(9);
+    expect(many.items!.map((i) => i.time)).toEqual([9, 8, 7, 6, 5]);
+    expect(many.footer!.text).toBe("15 more in the notebook");
+    expect(many.glance.text).toBe("20 pages");
+    const odd = recentPagesWidget([pages[0]!, pages[1]!], 2);
+    expect(odd.items![0]!.title.length).toBeLessThanOrEqual(60);
+    expect(odd.items!.some((i) => i.title === "Untitled page")).toBe(true);
+    expect(checkWidgetData(many)).toBeNull();
+    expect(many.glance.text.length).toBeLessThanOrEqual(24);
+  });
+});
+
+describe("moldable.widget.recent.v1", () => {
+  it("reads the pages the notebook saved and answers valid WidgetData, reading only", async () => {
+    const { ctx, calls } = fakeCtx({ "page:p1": page("p1", "Old", 100, ["script"]), "page:p2": page("p2", "New", 200, ["example", "script"]), "page:p3": page("p3", "Sample", 0), "page:bad": "junk", "tool:t": { x: 1 } });
+    const w = await worker["moldable.widget.recent.v1"](undefined, ctx);
+    expect(checkWidgetData(w)).toBeNull();
+    expect(w.items!.map((i) => i.title)).toEqual(["New", "Old"]);
+    expect(w.items![0]!.subtitle).toBe("1 script · 1 example");
+    expect(w.glance.text).toBe("4 pages");
+    expect(calls.every((c) => c === "storage.kv.get" || c === "storage.kv.list")).toBe(true);
+  });
+  it("is empty on a fresh install and bounds its reads", async () => {
+    expect((await worker["moldable.widget.recent.v1"](undefined, fakeCtx().ctx)).kind).toBe("empty");
+    const many: Record<string, unknown> = {};
+    for (let i = 0; i < READ_CAP + 30; i++) many[`page:p${i}`] = page(`p${i}`, `P${i}`, i + 1);
+    const { ctx, calls } = fakeCtx(many);
+    const w = await worker["moldable.widget.recent.v1"](undefined, ctx);
+    expect(calls.filter((c) => c === "storage.kv.get")).toHaveLength(READ_CAP);
+    expect(w.glance.text).toBe(`${READ_CAP + 30} pages`);
+    expect(JSON.stringify(w).length).toBeLessThan(50 * 1024);
+  });
+});

@@ -1,0 +1,167 @@
+// The widget Catalog (docs/design/liquid-glass-and-widget-themes.md § 3): in edit mode, a panel on the Dashboard's sidebar edge with
+// every widget of every installed app, the Dashboard's own, and the Library's (sent by the shell), each drawn from its static `preview`
+// (never fetched) at the size chosen on the card. Drag a card onto the grid (the drop slot shows the cells it takes, the others reflow,
+// Esc cancels), or press Add (Enter on a focused card) to put it in the first free spot. A card dragged to the panel's top edge, or its
+// "Add to sidebar", goes to Mini's sidebar when the widget lists the sidebar. A widget that lists no Dashboard placement shows
+// "Not available on the Dashboard" and the grid refuses it.
+import { useMemo, useRef, useState } from "preact/hooks";
+import type { ComponentChildren } from "preact";
+import { AppIcon, Button, Field, Icon, WG_SIZE_LABEL, WidgetCard, type WgData } from "@mini/kit";
+import { widgetPreset } from "@mini/types";
+import { BUILTINS } from "../core/builtins";
+import { cellsFor } from "../core/grid";
+import { SIZES, type Size, type WidgetData, type WidgetDecl } from "../core/types";
+import type { Store } from "../store";
+import { catalogDrag, gridRef, modal, useStore } from "./ctx";
+import { GAP, ROW_H } from "./gridctl";
+
+export const DASH_APP = "dev.mini.dashboard";
+const CELL = 160;
+
+export interface CatEntry {
+  key: string; kind: "builtin" | "app" | "library";
+  title: string; description: string; appId: string; appName: string;
+  sizes: Size[]; defaultSize: Size; placements: string[];
+  preview?: WidgetData; decl?: WidgetDecl; builtinId?: string; builtinIcon?: string;
+}
+
+/** Everything the catalog offers: built-ins, installed apps' widgets (every placement), then the Library's. */
+export function catalogEntries(store: Pick<Store, "decls" | "library">): CatEntry[] {
+  const builtins: CatEntry[] = BUILTINS.map((b) => ({ key: `b:${b.id}`, kind: "builtin", title: b.title, description: b.description, appId: DASH_APP, appName: "Dashboard", sizes: b.sizes, defaultSize: b.defaultSize, placements: ["dashboard"], builtinId: b.id, builtinIcon: b.icon }));
+  const app = (w: WidgetDecl, kind: "app" | "library"): CatEntry => ({ key: `${kind === "app" ? "a" : "l"}:${w.appId}:${w.id}`, kind, title: w.title, description: w.description ?? "", appId: w.appId, appName: w.appName, sizes: w.sizes, defaultSize: w.defaultSize, placements: w.placements ?? ["dashboard"], preview: w.preview, decl: w });
+  const installed = store.decls.value.map((w) => app(w, "app"));
+  const have = new Set(installed.map((e) => `${e.appId}/${e.decl!.id}`));
+  const library = store.library.value.filter((w) => !have.has(`${w.appId}/${w.id}`)).map((w) => app(w, "library"));
+  return [...builtins, ...installed, ...library];
+}
+
+/** Search and app filter. `app` is an app id or "*" for all. */
+export function filterCatalog(list: CatEntry[], q: string, app: string): CatEntry[] {
+  const t = q.trim().toLowerCase();
+  return list.filter((e) => (app === "*" || e.appId === app) && (!t || `${e.title} ${e.description} ${e.appName}`.toLowerCase().includes(t)));
+}
+
+export const onDashboard = (e: CatEntry) => e.kind !== "library" && e.placements.includes("dashboard");
+export const inSidebar = (e: CatEntry) => e.kind === "app" && e.placements.includes("sidebar");
+
+/** Add from the catalog (Add, Enter, or a drop): app widgets through `store.place`, built-ins as before. */
+export function addEntry(store: Store, e: CatEntry, size: Size, at?: { cell: { col: number; row: number }; cols: 1 | 2 | 4 }): boolean {
+  if (e.kind === "library") { store.say(`Install ${e.appName} first to use ${e.title}.`); return false; }
+  if (!e.placements.includes("dashboard")) { store.say(`${e.title} is not available on the Dashboard.`); return false; }
+  if (e.kind === "builtin") {
+    store.add({ ref: { t: "builtin", id: e.builtinId! }, size: e.sizes.includes(size) ? size : e.defaultSize });
+    store.say(`${e.title} added to your dashboard.`);
+    return true;
+  }
+  return store.place({ app: e.appId, widget: e.decl!.id, size, ...(at ?? {}) }).ok;
+}
+
+export function Catalog() {
+  const store = useStore();
+  const all = useMemo(() => catalogEntries(store), [store.decls.value, store.library.value]);
+  const [q, setQ] = useState("");
+  const [app, setApp] = useState("*");
+  const apps = useMemo(() => { const m = new Map<string, string>(); for (const e of all) if (!m.has(e.appId)) m.set(e.appId, e.appName); return [...m]; }, [all]);
+  const shown = filterCatalog(all, q, app);
+  const zone = useRef<HTMLDivElement>(null);
+  const drag = catalogDrag.value;
+  return (
+    <aside class="cat" aria-label="Widget catalog" data-mini-region="catalog" data-mini-region-label="Widget catalog">
+      <div class="cat-head">
+        <h2 class="cat-t">Widgets</h2>
+        <span class="muted cat-sub">Drag one onto your dashboard, or press Add.</span>
+      </div>
+      <Field value={q} onInput={setQ} placeholder="Search widgets" icon="search" ariaLabel="Search widgets" />
+      <div class="cat-chips" role="group" aria-label="Show widgets from">
+        <button type="button" class="cat-chip" aria-pressed={app === "*"} onClick={() => setApp("*")}>All <span class="num">{all.length}</span></button>
+        {apps.map(([id, name]) => <button type="button" class="cat-chip" aria-pressed={app === id} onClick={() => setApp(app === id ? "*" : id)}>{name}</button>)}
+      </div>
+      {drag && (
+        <div ref={zone} class="cat-side" data-over={drag.over === "sidebar" ? "1" : undefined} data-ok={drag.sidebar ? "1" : "no"} role="status">
+          <Icon name="sidebar" size={14} />{drag.sidebar ? "Drop here to add it to Mini's sidebar" : "Not available in the sidebar"}
+        </div>
+      )}
+      <div class="cat-list" role="list" aria-label="Widgets">
+        {shown.length === 0 && <div class="cat-none"><p class="muted">No widgets match “{q}”.</p><Button size="sm" onClick={() => { setQ(""); setApp("*"); }}>Clear search</Button></div>}
+        {shown.map((e) => <CatalogCard key={e.key} e={e} zone={() => zone.current} />)}
+      </div>
+      <div class="cat-foot">
+        <Button size="sm" kind="ghost" icon="wand" onClick={() => (modal.value = { t: "builder" })}>Build your own</Button>
+        <Button size="sm" kind="ghost" icon="eye" onClick={() => (modal.value = { t: "gallery" })}>Preview with your data</Button>
+      </div>
+      {store.declsNote.value && <p class="muted cat-note">{store.declsNote.value}</p>}
+    </aside>
+  );
+}
+
+function iconOf(store: Store, e: CatEntry, size = 16): ComponentChildren {
+  return e.builtinIcon ? <Icon name={e.builtinIcon} size={13} /> : <AppIcon src={store.host.appIconUrl(e.appId)} size={size} />;
+}
+
+/** The card drawn at its real cell size, scaled to the panel. */
+export function CatalogPreview({ e, size, width }: { e: CatEntry; size: Size; width: number }) {
+  const store = useStore();
+  const { w: cw, h: ch } = cellsFor(size, 4);
+  const W = cw * CELL + (cw - 1) * GAP, H = ch * ROW_H + (ch - 1) * GAP;
+  const k = Math.min(1, width / W);
+  const data = e.preview as WgData | undefined;
+  return (
+    <div class="cat-pv" style={{ width: `${W * k}px`, height: `${H * k}px` }}>
+      <div class="cat-pv-in" style={{ width: `${W}px`, height: `${H}px`, transform: `scale(${k})` }}>
+        <WidgetCard size={size} title={e.title} icon={iconOf(store, e)} preset={widgetPreset("glass")} data={data}
+          body={data ? undefined : <div class="cat-desc"><span class="cat-desc-ic">{e.builtinIcon ? <Icon name={e.builtinIcon} size={22} /> : <Icon name="layers" size={22} />}</span><p>{e.description || (e.kind === "builtin" ? "Shows live information from Mini." : "No preview.")}</p></div>} />
+      </div>
+    </div>
+  );
+}
+
+function CatalogCard({ e, zone }: { e: CatEntry; zone: () => HTMLElement | null }) {
+  const store = useStore();
+  // The card opens at the widget's default size, but no wider than large: an extra large preview would be too small to read here.
+  const [size, setSize] = useState<Size>(() => { const d = e.sizes.includes(e.defaultSize) ? e.defaultSize : e.sizes[0] ?? "m"; return d === "xl" ? (e.sizes.find((s) => s === "l" || s === "m") ?? d) : d; });
+  const ok = onDashboard(e);
+  const side = inSidebar(e) && !!store.toShell;
+  const add = () => addEntry(store, e, size);
+  const start = (ev: PointerEvent) => {
+    const ctl = gridRef.current;
+    if (!ctl || (ev.target as HTMLElement).closest("button,input")) return;
+    ev.preventDefault(); // no text selection while dragging
+    ctl.beginExternal(ev, {
+      size, ok, source: ev.currentTarget as HTMLElement,
+      sidebarZone: () => (side ? zone() : null),
+      onState: (s) => { catalogDrag.value = s ? { ...s, sidebar: side } : null; },
+      onDrop: (w) => {
+        if (w.t === "sidebar") { if (e.decl) store.addToSidebar(e.decl, size); return; }
+        addEntry(store, e, size, { cell: w.cell, cols: w.cols });
+      },
+      onCancel: () => store.say("Drag cancelled."),
+    });
+  };
+  return (
+    <article class="cat-card" role="listitem" tabIndex={0} aria-label={`${e.title}, ${e.appName}${ok ? "" : e.kind === "library" ? ", not installed" : ", not available on the Dashboard"}. Press Enter to add it.`}
+      data-entry={e.key} data-ok={ok ? "1" : "no"}
+      onKeyDown={(ev) => { if (ev.key === "Enter" && ev.target === ev.currentTarget) { ev.preventDefault(); add(); } }}>
+      <div class="cat-grab" onPointerDown={start} title={ok ? "Drag onto your dashboard" : undefined}>
+        <CatalogPreview e={e} size={size} width={232} />
+        {!ok && <span class="cat-na">{e.kind === "library" ? "Not installed" : "Not available on the Dashboard"}</span>}
+      </div>
+      <div class="cat-meta">
+        <span class="cat-ic">{iconOf(store, e, 14)}</span>
+        <span class="cat-tx"><span class="cat-name">{e.title}</span><span class="cat-app">{e.appName}</span></span>
+      </div>
+      {e.description && <p class="cat-d">{e.description}</p>}
+      <div class="cat-row">
+        {e.sizes.length > 1 && (
+          <span class="cat-sizes" role="radiogroup" aria-label={`Size of ${e.title}`}>
+            {SIZES.filter((s) => e.sizes.includes(s)).map((s) => <button type="button" role="radio" aria-checked={size === s} aria-label={WG_SIZE_LABEL[s]} title={WG_SIZE_LABEL[s]} onClick={() => setSize(s)}>{s.toUpperCase()}</button>)}
+          </span>
+        )}
+        <span style={{ flex: 1 }} />
+        {side && <Button size="sm" kind="ghost" onClick={() => store.addToSidebar(e.decl!, size)} label={`Add ${e.title} to the sidebar`}>Sidebar</Button>}
+        {e.kind === "library"
+          ? <Button size="sm" onClick={() => { store.toShell?.({ target: "gallery", app: e.appId, widget: e.decl!.id, size }); if (!store.toShell) store.say(`Install ${e.appName} from Mini's Library first.`); }} label={`Get ${e.appName}`}>Get app</Button>
+          : <Button size="sm" kind={ok ? "primary" : ""} icon="plus" disabled={!ok} onClick={add} label={`Add ${e.title}`}>Add</Button>}
+      </div>
+    </article>
+  );
+}

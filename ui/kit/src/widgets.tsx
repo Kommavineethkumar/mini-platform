@@ -1,0 +1,620 @@
+// One widget visual system for every place that draws `WidgetData` (CONTRACT § 3.7): the shell's sidebar, top bar and Widget Gallery,
+// and the Dashboard app. Data, never HTML: every string reaches the DOM as a text node, charts are SVG built here.
+// docs/design/liquid-glass-and-widget-themes.md §§ 0, 2.
+//
+//   WidgetCard        the slab: pill header chip, the glass + solid split at m/l/xl (or one glass pane), the per-card theme
+//   WidgetBody        one pane with everything (sidebar, a sheet, an unsplit card)
+//   WidgetSummary     the glass pane of a split card: the headline, a count, the date
+//   WidgetDetail      the solid pane of a split card: the rows, the table, the chart
+//   Ring, RedactedBody, GlanceBody, HiddenBody, WidgetStateLine, WidgetSkeleton
+//
+// The kit does not import `@mini/types`: the shapes below are structural, and the callers pass the preset (`WIDGET_PRESETS`) in.
+import "./widgets.css";
+import type { ComponentChildren, JSX } from "preact";
+import { useState } from "preact/hooks";
+import { Icon } from "./components";
+import { ICONS } from "./icons";
+
+export type WgSize = "s" | "m" | "l" | "xl";
+export type WgMode = "auto" | "light" | "dark";
+export type WgTint = "accent" | "agent" | "ok" | "warn" | "danger";
+export interface WgOpen { app: string; view?: string; params?: unknown }
+export interface WgAction { id: string; label: string; input?: unknown }
+export interface WgItem { id?: string; title: string; subtitle?: string; icon?: string; badge?: string; time?: number; tint?: string; open?: WgOpen; action?: WgAction; private?: boolean }
+export interface WgData {
+  kind: string; title?: string; subtitle?: string; updatedAt?: number;
+  value?: string | number; unit?: string; delta?: { value: number; good?: boolean }; caption?: string;
+  items?: WgItem[]; series?: { name: string; points: [number | string, number][] }[]; chart?: "line" | "bar" | "area";
+  columns?: string[]; rows?: (string | number)[][]; markdown?: string;
+  progress?: { value: number; max: number; label?: string };
+  footer?: { text: string; open?: WgOpen }; empty?: { text: string; action?: WgAction };
+}
+/** `WidgetStyle` of `@mini/types`, structurally. */
+export interface WgStyle { preset?: string; mode?: WgMode; tint?: string; split?: boolean }
+/** `WidgetPreset` of `@mini/types`, structurally: `--wg-*` values for light and dark. */
+export interface WgPreset { id: string; tokens: { light: Record<string, string>; dark: Record<string, string> } }
+/** What a widget may do when it is interactive. Leave a function out and its buttons are drawn as plain text. */
+export interface WgActions { open?: (t: WgOpen) => void; run?: (a: WgAction) => unknown }
+/** Richer drawings a caller may plug in (the Dashboard's interactive chart and its markdown parser). */
+export interface WgSlots { chart?: (d: WgData) => ComponentChildren; markdown?: (src: string) => ComponentChildren }
+
+/** Every `--wg-*` token a preset defines. widgets.css maps each one, so a new preset is data only. */
+export const WG_TOKENS = [
+  "fill", "fill-solid", "filter", "rim", "shadow", "specular", "ink", "ink-2", "ink-3", "accent", "on-accent", "hair", "chip", "pane", "pane-rim",
+  "solid-pane", "solid-ink", "solid-ink-2", "solid-hair", "radius", "radius-s", "radius-pane",
+] as const;
+
+export const WG_SIZE_LABEL: Record<WgSize, string> = { s: "Small", m: "Medium", l: "Large", xl: "Extra large" };
+const SIZE_ROWS: Record<WgSize, number> = { s: 1, m: 3, l: 7, xl: 7 };
+export const WG_TINT_VAR: Record<string, string> = { accent: "var(--wg-accent)", agent: "var(--agent)", ok: "var(--ok-ink, var(--ok))", warn: "var(--warn-ink)", danger: "var(--danger-ink, var(--danger))" };
+const tintVar = (t?: string) => (t && WG_TINT_VAR[t]) || undefined;
+const knownIcon = (s?: string) => (s && s in ICONS ? s : undefined);
+
+// ---------------------------------------------------------------- theme
+
+/** The preset as inline custom properties: `--wgl-*` (light) and `--wgd-*` (dark); widgets.css picks one set per card. */
+export function presetVars(preset?: WgPreset | null): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!preset) return out;
+  for (const [k, v] of Object.entries(preset.tokens.light ?? {})) if (k.startsWith("--wg-") && typeof v === "string") out[`--wgl-${k.slice(5)}`] = v;
+  for (const [k, v] of Object.entries(preset.tokens.dark ?? {})) if (k.startsWith("--wg-") && typeof v === "string") out[`--wgd-${k.slice(5)}`] = v;
+  return out;
+}
+
+const MODES: readonly WgMode[] = ["auto", "light", "dark"];
+const TINTS: readonly string[] = ["accent", "agent", "ok", "warn", "danger"];
+
+/**
+ * The attributes that theme one card. `data-wmode="auto"` follows the page's scheme; `light` and `dark` pin this card only: the card
+ * also takes the kit's `mini` (light) or `dark` class so the kit's own tokens (buttons, pills inside it) follow the pin.
+ */
+export function widgetThemeAttrs(style?: WgStyle | null, preset?: WgPreset | null): { class: string; "data-wpreset": string; "data-wmode": WgMode; "data-wtint"?: string; style: Record<string, string> } {
+  const mode = style?.mode && MODES.includes(style.mode) ? style.mode : "auto";
+  const tint = style?.tint && TINTS.includes(style.tint) ? style.tint : undefined;
+  return {
+    class: mode === "dark" ? "dark" : mode === "light" ? "mini light" : "",
+    "data-wpreset": preset?.id ?? style?.preset ?? "glass",
+    "data-wmode": mode,
+    ...(tint ? { "data-wtint": tint } : {}),
+    style: presetVars(preset),
+  };
+}
+
+/** Kinds whose split layout has something for both panes. */
+const SPLIT_KINDS = new Set(["list", "timeline", "chart", "table", "progress", "markdown"]);
+
+/** Whether a card is drawn as the glass + solid split: sizes m, l and xl, `style.split` not false, and data with detail to show. */
+export function splitFor(data: WgData | null | undefined, size: WgSize, style?: WgStyle | null): boolean {
+  if (size === "s" || style?.split === false || !data || !SPLIT_KINDS.has(data.kind)) return false;
+  if (data.kind === "list" || data.kind === "timeline") return (data.items?.length ?? 0) > 0;
+  if (data.kind === "table") return (data.rows?.length ?? 0) > 0;
+  if (data.kind === "chart") return (data.series?.[0]?.points.length ?? 0) > 1;
+  if (data.kind === "markdown") return plainLines(data.markdown ?? "", 3).length > 1;
+  return !!data.progress;
+}
+
+// ---------------------------------------------------------------- formatting
+
+const nf = typeof Intl !== "undefined" ? new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }) : null;
+export function wgNumber(v: unknown): string {
+  if (typeof v === "number") return Number.isFinite(v) ? (nf ? nf.format(v) : String(v)) : "–";
+  if (v === null || v === undefined || v === "") return "–";
+  return String(v);
+}
+const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+/** "4:00 PM" today, "Tomorrow 9:00 AM", else "Nov 21, 4:00 PM". */
+export function wgWhen(ms: number, now = Date.now()): string {
+  const d = new Date(ms), n = new Date(now);
+  const t = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  if (sameDay(d, n)) return t;
+  const tm = new Date(now + 86_400_000);
+  if (sameDay(d, tm)) return `Tomorrow ${t}`;
+  return `${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })}, ${t}`;
+}
+/** Relative time: "Just now", "5 min ago", "3 h ago", "Yesterday", "Nov 21". */
+export function wgAgo(ms: number, now = Date.now()): string {
+  const s = Math.round((now - ms) / 1000);
+  if (s < 0) return wgWhen(ms, now);
+  if (s < 45) return "Just now";
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  if (s < 172800) return "Yesterday";
+  return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+/** Markdown reduced to plain lines: a compact widget shows text, never HTML. */
+export function plainLines(md: string, max: number): string[] {
+  return md.split(/\r?\n/).map((l) => l.replace(/^\s*(#{1,6}|[-*+]|\d+\.)\s+/, "").replace(/[*_`>]/g, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").trim()).filter(Boolean).slice(0, max);
+}
+
+/** Points of the first series as an SVG path scaled to a 100 x 28 box. */
+export function sparkPath(points: [number | string, number][] | undefined): string {
+  const ys = (points ?? []).map((p) => p[1]).filter((n) => Number.isFinite(n));
+  if (ys.length < 2) return "";
+  const lo = Math.min(...ys), hi = Math.max(...ys), span = hi - lo || 1;
+  return ys.map((y, i) => `${i ? "L" : "M"}${((i / (ys.length - 1)) * 100).toFixed(1)} ${(26 - ((y - lo) / span) * 24).toFixed(1)}`).join(" ");
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${wgNumber(n)} ${n === 1 ? one : many}`;
+const countWord = (d: WgData) => (d.kind === "timeline" ? "event" : d.kind === "table" ? "row" : "item");
+
+/** The index of the item that is "now": the first one still to come, else the most recent one. -1 when none has a time. */
+export function nowIndex(items: WgItem[] | undefined, now = Date.now()): number {
+  const list = items ?? [];
+  let next = -1, nextAt = Infinity, last = -1, lastAt = -Infinity;
+  list.forEach((it, i) => {
+    if (typeof it.time !== "number") return;
+    if (it.time >= now - 15 * 60_000 && it.time < nextAt) { next = i; nextAt = it.time; }
+    if (it.time < now && it.time > lastAt) { last = i; lastAt = it.time; }
+  });
+  return next >= 0 ? next : last;
+}
+
+// ---------------------------------------------------------------- small parts
+
+function ActionBtn({ a, act }: { a: WgAction; act?: WgActions }) {
+  const [busy, setBusy] = useState(false);
+  if (!act?.run) return <span class="wv-act-t">{a.label}</span>;
+  return (
+    <button type="button" class="wv-act" disabled={busy} onClick={async (e) => { e.stopPropagation(); setBusy(true); try { await act.run!(a); } finally { setBusy(false); } }}>
+      {busy ? "Working…" : a.label}
+    </button>
+  );
+}
+
+/** A progress ring: the one value of a `progress` widget. Keeps the progressbar role, value and maximum. */
+export function Ring({ value, max, label, size = 56, stroke = 6, center = true }: { value: number; max: number; label?: string; size?: number; stroke?: number; center?: boolean }) {
+  const frac = Math.max(0, Math.min(1, max > 0 ? value / max : 0));
+  const r = (size - stroke) / 2, c = 2 * Math.PI * r;
+  return (
+    <span class="wv-ring" role="progressbar" aria-valuemin={0} aria-valuemax={max} aria-valuenow={value} aria-label={label ?? "Progress"} style={{ width: `${size}px`, height: `${size}px` }}>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
+        <circle class="wv-ring-track" cx={size / 2} cy={size / 2} r={r} fill="none" stroke-width={stroke} />
+        <circle class="wv-ring-arc" cx={size / 2} cy={size / 2} r={r} fill="none" stroke-width={stroke} stroke-linecap="round"
+          stroke-dasharray={`${(c * frac).toFixed(2)} ${c.toFixed(2)}`} transform={`rotate(-90 ${size / 2} ${size / 2})`} />
+      </svg>
+      {center && <span class="wv-ring-c num">{Math.round(frac * 100)}%</span>}
+    </span>
+  );
+}
+
+function Bullet({ it }: { it: WgItem }) {
+  const ic = knownIcon(it.icon);
+  if (ic) return <span class="wv-ic" style={it.tint ? { color: tintVar(it.tint) } : undefined}><Icon name={ic} size={15} /></span>;
+  return <span class="wv-bullet" data-tint={it.tint} aria-hidden="true">{it.tint === "ok" && <Icon name="check" size={10} stroke={2} />}</span>;
+}
+
+function Row({ it, act, now, timeline, isNow }: { it: WgItem; act?: WgActions; now: number; timeline?: boolean; isNow?: boolean }) {
+  const body = (
+    <>
+      {timeline ? <span class="wv-ic" style={it.tint ? { color: tintVar(it.tint) } : undefined}><Icon name={knownIcon(it.icon) ?? "cal"} size={15} /></span> : <Bullet it={it} />}
+      <span class="wv-t">
+        <span class="wv-title">{it.title}</span>
+        {timeline && typeof it.time === "number"
+          ? <span class={`wv-when num${isNow ? " wv-accent" : ""}`}><Icon name="clock" size={11} />{wgWhen(it.time, now)}{it.subtitle ? ` · ${it.subtitle}` : ""}</span>
+          : it.subtitle && <span class="wv-sub">{it.subtitle}</span>}
+      </span>
+      {it.badge && <span class="wv-badge num" data-tint={it.tint} style={it.tint ? { color: tintVar(it.tint) } : undefined}>{it.badge}</span>}
+      {!timeline && typeof it.time === "number" && <span class="wv-time num">{wgAgo(it.time, now)}</span>}
+    </>
+  );
+  return act?.open && it.open
+    ? <button type="button" class="wv-row" onClick={() => act.open!(it.open!)} title={`Open ${it.title}`}>{body}</button>
+    : <div class="wv-row">{body}</div>;
+}
+
+/** "+3 more": rows a card had no room for are counted, never silently dropped. */
+function More({ n }: { n: number }) { return n > 0 ? <div class="wv-more num">+{wgNumber(n)} more</div> : null; }
+
+function ListView({ d, act, max, now }: { d: WgData; act?: WgActions; max: number; now: number }) {
+  const all = d.items ?? [];
+  const items = all.slice(0, max);
+  if (!items.length) return <EmptyView text={d.empty?.text ?? "Nothing here."} />;
+  const timeline = d.kind === "timeline";
+  const hot = timeline ? nowIndex(items, now) : -1;
+  const Tag = timeline ? "ol" : "ul";
+  return (
+    <Tag class={timeline ? "wv-list wv-agenda" : "wv-list"} role="list">
+      {items.map((it, i) => (
+        <li class="wv-li" key={it.id ?? `${i}-${it.title}`} data-now={i === hot ? "1" : undefined}>
+          <Row it={it} act={act} now={now} timeline={timeline} isNow={i === hot} />
+          {it.action && <ActionBtn a={it.action} act={act} />}
+        </li>
+      ))}
+      {all.length > items.length && <li class="wv-li wv-more-li"><More n={all.length - items.length} /></li>}
+    </Tag>
+  );
+}
+
+function MetricView({ d, big }: { d: WgData; big?: boolean }) {
+  return (
+    <div class={`wv-metric${big ? " big" : ""}`}>
+      <div class="wv-mrow">
+        <span class="wv-value num" aria-label={`${d.title ?? ""} ${wgNumber(d.value)} ${d.unit ?? ""}`.trim()}>{wgNumber(d.value)}</span>
+        {d.unit && <span class="wv-unit">{d.unit}</span>}
+        {d.delta && <Delta delta={d.delta} />}
+      </div>
+      {d.caption && <div class="wv-cap">{d.caption}</div>}
+    </div>
+  );
+}
+
+function Delta({ delta }: { delta: { value: number; good?: boolean } }) {
+  return <span class={`wv-delta num${delta.good === false ? " bad" : delta.good ? " good" : ""}`}><Icon name={delta.value >= 0 ? "up" : "down"} size={10} stroke={2} />{wgNumber(Math.abs(delta.value))}</span>;
+}
+
+function ChartView({ d, slots, tall }: { d: WgData; slots?: WgSlots; tall?: boolean }) {
+  if (slots?.chart) return <>{slots.chart(d)}</>;
+  const s = d.series?.[0];
+  const kind = d.chart ?? "line";
+  const pts = (s?.points ?? []).filter((p) => Number.isFinite(p[1]));
+  if (pts.length < 2) return <EmptyView text="Not enough data yet." />;
+  const label = s?.name ? `${s.name} over time` : "Trend";
+  if (kind === "bar") {
+    const hi = Math.max(...pts.map((p) => p[1]), 0) || 1;
+    const w = 100 / pts.length;
+    return (
+      <div class={`wv-chart${tall ? " tall" : ""}`}>
+        <svg viewBox="0 0 100 28" preserveAspectRatio="none" role="img" aria-label={label}>
+          {pts.map((p, i) => { const h = Math.max(1, (Math.max(0, p[1]) / hi) * 26); return <rect x={i * w + w * 0.18} y={28 - h} width={w * 0.64} height={h} rx="1" class="wv-bar-r" />; })}
+        </svg>
+        {s?.name && <div class="wv-cap">{s.name}</div>}
+      </div>
+    );
+  }
+  const path = sparkPath(pts);
+  return (
+    <div class={`wv-chart${tall ? " tall" : ""}`}>
+      <svg viewBox="0 0 100 28" preserveAspectRatio="none" role="img" aria-label={label}>
+        {kind === "area" && <path d={`${path} L100 28 L0 28 Z`} class="wv-area" />}
+        <path d={path} fill="none" class="wv-line" stroke-width="1.75" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+      {s?.name && <div class="wv-cap">{s.name}</div>}
+    </div>
+  );
+}
+
+function TableView({ d, max }: { d: WgData; max: number }) {
+  const cols = d.columns ?? [];
+  const allRows = d.rows ?? [];
+  const rows = allRows.slice(0, max);
+  const numeric = cols.map((_, c) => rows.length > 0 && rows.every((r) => typeof r[c] === "number"));
+  return (
+    <div class="wv-table-wrap">
+      <table class="wv-table">
+        {cols.length > 0 && <thead><tr>{cols.map((c, i) => <th scope="col" class={numeric[i] ? "r" : ""}>{c}</th>)}</tr></thead>}
+        <tbody>{rows.map((r) => <tr>{(cols.length ? cols : r).map((_, i) => <td class={numeric[i] ? "r num" : ""} title={String(r[i] ?? "")}>{typeof r[i] === "number" ? wgNumber(r[i]) : String(r[i] ?? "")}</td>)}</tr>)}</tbody>
+      </table>
+      <More n={allRows.length - rows.length} />
+    </div>
+  );
+}
+
+function MarkdownView({ src, slots, max, skip = 0 }: { src: string; slots?: WgSlots; max: number; skip?: number }) {
+  if (slots?.markdown && !skip) return <div class="wv-md rich">{slots.markdown(src)}</div>;
+  const lines = plainLines(src, max + skip).slice(skip);
+  return lines.length ? <div class="wv-md">{lines.map((l) => <p>{l}</p>)}</div> : <EmptyView text="Nothing here." />;
+}
+
+function ProgressView({ d, big }: { d: WgData; big?: boolean }) {
+  const p = d.progress ?? { value: 0, max: 100 };
+  return (
+    <div class="wv-progress">
+      <Ring value={p.value} max={p.max} label={p.label ?? d.title ?? "Progress"} size={big ? 72 : 52} stroke={big ? 7 : 6} />
+      <div class="wv-ptext">
+        <span class="wv-pval"><span class="num">{wgNumber(p.value)}</span> <span class="wv-of">of {wgNumber(p.max)}</span></span>
+        {p.label && <span class="wv-cap">{p.label}</span>}
+      </div>
+    </div>
+  );
+}
+
+function EmptyView({ text, action, act }: { text: string; action?: WgAction; act?: WgActions }) {
+  return (
+    <div class="wv-empty">
+      <span class="wv-empty-ic" aria-hidden="true"><Icon name="check" size={14} /></span>
+      <span class="wv-empty-t">{text}</span>
+      {action && <ActionBtn a={action} act={act} />}
+    </div>
+  );
+}
+
+function Footer({ d, act }: { d: WgData; act?: WgActions }) {
+  if (!d.footer) return null;
+  return d.footer.open && act?.open
+    ? <button type="button" class="wv-foot" onClick={() => act.open!(d.footer!.open!)}>{d.footer.text}<Icon name="right" size={11} /></button>
+    : <div class="wv-foot">{d.footer.text}</div>;
+}
+
+function DateLine({ now }: { now: number }) {
+  const d = new Date(now);
+  return (
+    <span class="wv-meta wv-date">
+      <Icon name="cal" size={12} />
+      <span>{d.toLocaleDateString(undefined, { weekday: "short" })} <b class="wv-accent num">{d.getDate()}</b> {d.toLocaleDateString(undefined, { month: "short" })}</span>
+    </span>
+  );
+}
+
+// ---------------------------------------------------------------- panes
+
+export interface WidgetBodyProps {
+  data: WgData;
+  /** The card's size; without one, the body draws everything (a sheet, the Dashboard's own view). */
+  size?: WgSize;
+  /** Most rows of a list, table or timeline (default by size). */
+  rows?: number;
+  act?: WgActions;
+  slots?: WgSlots;
+  now?: number;
+}
+
+/** One pane with the whole widget. At size `s` it is the compact form (the headline and one line). */
+export function WidgetBody(p: WidgetBodyProps) {
+  const d = p.data;
+  const now = p.now ?? Date.now();
+  if (p.size === "s") return <SmallBody {...p} now={now} />;
+  const max = p.rows ?? (p.size ? SIZE_ROWS[p.size] : 100);
+  let body: ComponentChildren;
+  switch (d.kind) {
+    case "metric": body = <MetricView d={d} big={p.size === "l" || p.size === "xl"} />; break;
+    case "list": case "timeline": body = <ListView d={d} act={p.act} max={max} now={now} />; break;
+    case "chart": body = <ChartView d={d} slots={p.slots} tall={!!p.size && p.size !== "m"} />; break;
+    case "table": body = <TableView d={d} max={max} />; break;
+    case "markdown": body = <MarkdownView src={d.markdown ?? ""} slots={p.slots} max={max} />; break;
+    case "progress": body = <ProgressView d={d} big={p.size === "l" || p.size === "xl"} />; break;
+    default: body = <EmptyView text={d.empty?.text ?? "Nothing here yet."} action={d.empty?.action} act={p.act} />;
+  }
+  return (
+    <div class={`wv wv-${d.kind}`} data-kind={d.kind}>
+      <div class="wv-main">{body}</div>
+      <Footer d={d} act={p.act} />
+    </div>
+  );
+}
+
+function SmallBody({ data: d, act, now = Date.now(), slots }: WidgetBodyProps) {
+  let body: ComponentChildren;
+  switch (d.kind) {
+    case "metric": body = <MetricView d={d} />; break;
+    case "list": case "timeline": {
+      const items = d.items ?? [];
+      if (!items.length) { body = <EmptyView text={d.empty?.text ?? "Nothing here."} />; break; }
+      const hot = d.kind === "timeline" ? Math.max(0, nowIndex(items, now)) : 0;
+      const it = items[hot];
+      const n = typeof d.value === "number" ? d.value : items.length;
+      body = (
+        <div class="wv-small">
+          <div class="wv-mrow"><span class="wv-value num">{wgNumber(n)}</span><span class="wv-unit">{d.subtitle && d.subtitle.length < 16 ? d.subtitle : n === 1 ? countWord(d) : `${countWord(d)}s`}</span></div>
+          {d.kind === "timeline" && typeof it.time === "number" && <span class="wv-when num wv-accent"><Icon name="clock" size={11} />{wgWhen(it.time, now)}</span>}
+          {act?.open && it.open
+            ? <button type="button" class="wv-row wv-first" onClick={() => act.open!(it.open!)}><Bullet it={it} /><span class="wv-title">{it.title}</span></button>
+            : <div class="wv-row wv-first"><Bullet it={it} /><span class="wv-title">{it.title}</span></div>}
+        </div>
+      );
+      break;
+    }
+    case "progress": {
+      const pr = d.progress ?? { value: 0, max: 100 };
+      body = <div class="wv-small center"><Ring value={pr.value} max={pr.max} label={pr.label ?? d.title ?? "Progress"} size={64} stroke={7} />{pr.label && <span class="wv-cap">{pr.label}</span>}</div>;
+      break;
+    }
+    case "chart": {
+      const pts = d.series?.[0]?.points ?? [];
+      const last = pts[pts.length - 1];
+      body = <div class="wv-small">{last && <div class="wv-mrow"><span class="wv-value num">{wgNumber(last[1])}</span>{d.unit && <span class="wv-unit">{d.unit}</span>}</div>}<ChartView d={d} slots={undefined} /></div>;
+      void slots;
+      break;
+    }
+    case "table": {
+      const n = d.rows?.length ?? 0;
+      body = <div class="wv-small"><div class="wv-mrow"><span class="wv-value num">{wgNumber(n)}</span><span class="wv-unit">{n === 1 ? "row" : "rows"}</span></div>{d.columns?.length ? <span class="wv-cap">{d.columns.join(" · ")}</span> : null}</div>;
+      break;
+    }
+    case "markdown": body = <MarkdownView src={d.markdown ?? ""} max={3} />; break;
+    default: body = <EmptyView text={d.empty?.text ?? "Nothing here yet."} action={d.empty?.action} act={act} />;
+  }
+  return <div class={`wv wv-${d.kind} wv-s`} data-kind={d.kind}><div class="wv-main">{body}</div></div>;
+}
+
+/** The glass pane of a split card: the headline (a count, a value, a ring), a label and the date. */
+export function WidgetSummary({ data: d, size, now = Date.now() }: { data: WgData; size: WgSize; now?: number }) {
+  const big = size === "l" || size === "xl";
+  let head: ComponentChildren, label: string | undefined, meta: ComponentChildren = null;
+  switch (d.kind) {
+    case "list": case "timeline": {
+      const items = d.items ?? [];
+      const n = typeof d.value === "number" ? d.value : items.length;
+      head = <span class="wv-value num">{wgNumber(n)}</span>;
+      label = d.subtitle ?? (n === 1 ? countWord(d) : `${countWord(d)}s`);
+      const hot = nowIndex(items, now);
+      const nxt = hot >= 0 ? items[hot] : undefined;
+      meta = (
+        <>
+          <DateLine now={now} />
+          {nxt && typeof nxt.time === "number"
+            ? <span class="wv-meta"><Icon name="clock" size={12} /><span>{nxt.time >= now ? "Next" : "Last"} <b class="num">{wgWhen(nxt.time, now)}</b></span></span>
+            : typeof d.updatedAt === "number" && <span class="wv-meta"><Icon name="refresh" size={12} /><span>{wgAgo(d.updatedAt, now)}</span></span>}
+        </>
+      );
+      break;
+    }
+    case "chart": {
+      const pts = d.series?.[0]?.points ?? [];
+      const last = pts[pts.length - 1], first = pts[0];
+      head = <><span class="wv-value num">{last ? wgNumber(last[1]) : "–"}</span>{d.unit && <span class="wv-unit">{d.unit}</span>}</>;
+      label = d.series?.[0]?.name || d.caption;
+      if (last && first && first !== last) meta = <span class="wv-meta"><Delta delta={{ value: Math.round((last[1] - first[1]) * 100) / 100 }} /><span>since {String(first[0])}</span></span>;
+      break;
+    }
+    case "table": {
+      const n = d.rows?.length ?? 0;
+      head = <span class="wv-value num">{wgNumber(n)}</span>;
+      label = d.subtitle ?? (n === 1 ? "row" : "rows");
+      meta = d.columns?.length ? <span class="wv-meta wv-cols">{d.columns.slice(0, 4).join(" · ")}</span> : null;
+      break;
+    }
+    case "progress": {
+      const pr = d.progress ?? { value: 0, max: 100 };
+      head = <Ring value={pr.value} max={pr.max} label={pr.label ?? d.title ?? "Progress"} size={big ? 96 : 62} stroke={big ? 9 : 7} />;
+      label = pr.label;
+      break;
+    }
+    case "markdown": {
+      const [first] = plainLines(d.markdown ?? "", 1);
+      head = <span class="wv-headline">{first}</span>;
+      label = d.subtitle;
+      break;
+    }
+    case "metric": head = <><span class="wv-value num">{wgNumber(d.value)}</span>{d.unit && <span class="wv-unit">{d.unit}</span>}</>; label = d.caption; break;
+    default: head = null; label = d.empty?.text;
+  }
+  return (
+    <div class={`wv-sum wv-sum-${d.kind}`} data-kind={d.kind}>
+      <div class="wv-sum-head">{head}</div>
+      {label && <div class="wv-label">{label}</div>}
+      {meta && <div class="wv-sum-meta">{meta}</div>}
+    </div>
+  );
+}
+
+/** The solid pane of a split card: what the glass pane summarized, in rows. */
+export function WidgetDetail(p: WidgetBodyProps & { size: WgSize }) {
+  const d = p.data;
+  const now = p.now ?? Date.now();
+  // A medium card is one row tall: two rows when they have a second line, three when they do not.
+  const twoLine = (d.items ?? []).some((it) => it.subtitle || (d.kind === "timeline" && typeof it.time === "number"));
+  const max = p.rows ?? (p.size === "m" ? (twoLine || d.footer ? 2 : 3) : 6);
+  let body: ComponentChildren;
+  switch (d.kind) {
+    case "list": case "timeline": body = <ListView d={d} act={p.act} max={max} now={now} />; break;
+    case "chart": body = <ChartView d={d} slots={p.slots} tall />; break;
+    case "table": body = <TableView d={d} max={max} />; break;
+    case "markdown": body = <MarkdownView src={d.markdown ?? ""} max={max + 1} skip={1} />; break;
+    case "progress": {
+      const pr = d.progress ?? { value: 0, max: 100 };
+      const left = Math.max(0, pr.max - pr.value);
+      body = (
+        <div class="wv-pdetail">
+          <span class="wv-pbig"><span class="num">{wgNumber(pr.value)}</span><span class="wv-of"> of {wgNumber(pr.max)}</span></span>
+          {pr.label && <span class="wv-sub">{pr.label}</span>}
+          <span class="wv-when num wv-accent">{wgNumber(left)} left</span>
+        </div>
+      );
+      break;
+    }
+    default: body = <WidgetBody {...p} />;
+  }
+  return (
+    <div class={`wv wv-${d.kind} wv-detail`} data-kind={d.kind}>
+      <div class="wv-main">{body}</div>
+      <Footer d={d} act={p.act} />
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- privacy and states
+
+/** A widget at the `redacted` level: the lines the app did not mark private, a bar where something private was, and why. */
+export function RedactedBody({ lines, note, rows = 3 }: { lines: { text?: string }[]; note: string; rows?: number }) {
+  const shown = lines.slice(0, rows);
+  return (
+    <div class="wv wv-rd" role="list" aria-label={note}>
+      {shown.length > 0
+        ? shown.map((l, i) => (l.text !== undefined ? <div key={i} class="wv-rd-line" role="listitem">{l.text}</div> : <span key={i} class="wv-rd-bar" role="listitem" aria-label="Hidden" />))
+        : <span class="wv-rd-bar" aria-hidden="true" />}
+      <div class="wv-cap wv-rd-note">{note}</div>
+    </div>
+  );
+}
+
+/** A widget at the `glance` level: one short line (and an icon), never an item. */
+export function GlanceBody({ text, icon, tint }: { text: string; icon?: string; tint?: string }) {
+  return <div class="wv wv-glance" data-tint={tint}>{knownIcon(icon) && <Icon name={icon!} size={16} />}<span>{text}</span></div>;
+}
+
+/** A widget hidden for the audience (locked, presenting). */
+export function HiddenBody({ text }: { text: string }) {
+  return <div class="wv wv-hidden" role="status"><Icon name="eyeoff" size={16} /><span>{text}</span></div>;
+}
+
+/** The line under a widget that is out of date, paused, failing or off, with its one fix. */
+export function WidgetStateLine({ tone = "warn", icon, text, action, role = "status", class: cls }: { tone?: "warn" | "danger" | "muted"; icon?: string; text: string; action?: { label: string; onClick: () => void }; role?: "status" | "alert"; class?: string }) {
+  return (
+    <div class={`wv-state ${tone}${cls ? ` ${cls}` : ""}`} role={role}>
+      {icon && <Icon name={icon} size={12} />}
+      <span class="t">{text}</span>
+      {action && <button type="button" onClick={action.onClick}>{action.label}</button>}
+    </div>
+  );
+}
+
+export function WidgetSkeleton() {
+  return <div class="wv-skel" role="status" aria-label="Loading"><span style={{ width: "46%", height: "12px" }} /><span style={{ width: "88%" }} /><span style={{ width: "72%" }} /><span style={{ width: "58%" }} /></div>;
+}
+
+// ---------------------------------------------------------------- the card
+
+export interface WidgetCardProps {
+  size: WgSize;
+  title: string;
+  /** The header chip's icon (an AppIcon, or an Icon). */
+  icon?: ComponentChildren;
+  style?: WgStyle | null;
+  preset?: WgPreset | null;
+  /** The widget's data: the card composes the glass and solid panes itself. */
+  data?: WgData | null;
+  /** Anything else for the one pane (a loading skeleton, an error, a redacted body, the Dashboard's built-ins). Wins over `data`. */
+  body?: ComponentChildren;
+  /** State lines under the body. */
+  footer?: ComponentChildren;
+  /** Small controls in the top corner (refresh, options). */
+  tools?: ComponentChildren;
+  /** Extra chip content after the title (a count). */
+  chipExtra?: ComponentChildren;
+  act?: WgActions; slots?: WgSlots; rows?: number; now?: number;
+  /** No header chip (the Dashboard's greeting). */
+  bare?: boolean;
+  class?: string;
+  label?: string;
+  attrs?: JSX.HTMLAttributes<HTMLDivElement> & Record<string, unknown>;
+}
+
+/** The slab: frosted glass with a rim, a pill header chip, and at m/l/xl the glass summary beside the solid detail pane. */
+export function WidgetCard(p: WidgetCardProps) {
+  const theme = widgetThemeAttrs(p.style, p.preset);
+  const d = p.body === undefined ? p.data ?? null : null;
+  // A caller's rich Markdown reader draws the whole text: it is not cut into a headline and the rest.
+  const split = !!d && splitFor(d, p.size, p.style) && !(d.kind === "markdown" && p.slots?.markdown);
+  const now = p.now ?? Date.now();
+  const head = p.bare ? null : (
+    <div class="wg-hd">
+      <span class="wg-chip">{p.icon && <span class="wg-chip-ic">{p.icon}</span>}<span class="wg-chip-t">{p.title}</span>{p.chipExtra}</span>
+    </div>
+  );
+  const { style: extraStyle, class: extraClass, ...attrs } = (p.attrs ?? {}) as Record<string, unknown>;
+  return (
+    <div
+      {...attrs}
+      class={`wg${theme.class ? ` ${theme.class}` : ""}${p.class ? ` ${p.class}` : ""}${extraClass ? ` ${extraClass as string}` : ""}`}
+      data-wpreset={theme["data-wpreset"]} data-wmode={theme["data-wmode"]} data-wtint={theme["data-wtint"]}
+      data-wsize={p.size} data-wkind={d?.kind} data-split={split ? "1" : undefined} data-bare={p.bare ? "1" : undefined}
+      aria-label={p.label}
+      style={{ ...theme.style, ...((extraStyle as Record<string, string>) ?? {}) }}
+    >
+      {split && d ? (
+        <>
+          <div class="wg-glass">{head}<WidgetSummary data={d} size={p.size} now={now} /></div>
+          <div class="wg-solid"><WidgetDetail data={d} size={p.size} act={p.act} slots={p.slots} rows={p.rows} now={now} />{p.footer}</div>
+        </>
+      ) : (
+        <div class="wg-one">
+          {head}
+          <div class="wg-body">{p.body !== undefined ? p.body : d ? <WidgetBody data={d} size={p.size} act={p.act} slots={p.slots} rows={p.rows} now={now} /> : null}</div>
+          {p.footer}
+        </div>
+      )}
+      {p.tools && <div class="wg-tools">{p.tools}</div>}
+    </div>
+  );
+}

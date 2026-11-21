@@ -1,0 +1,102 @@
+// Widgets of the Portal app (CONTRACT § 3.7): "Waiting for approval" and "Organisation". Pure: the worker reads the portal and
+// hands what it got here, so the shaping is tested without a host. No imports: it is bundled into worker.js.
+
+export const APP_ID = "dev.mini.portal";
+type Tint = "accent" | "agent" | "ok" | "warn" | "danger";
+type Open = { app: string; view: string; params?: { section: string } };
+
+export interface PortalWidget {
+  kind: "list" | "empty";
+  title: string; subtitle?: string; updatedAt: number;
+  items?: { id: string; title: string; subtitle?: string; badge?: string; time?: number; tint?: Tint; icon: string; private?: boolean; open: Open }[];
+  footer?: { text: string; open: Open };
+  empty?: { text: string };
+  glance?: { text: string; icon: string; tint?: Tint };
+}
+
+/** What a portal request row has, as far as the widget cares (`GET /orgs/{o}/agent-requests`). */
+export interface RequestRow { id?: unknown; summary?: unknown; risk?: unknown; status?: unknown; createdAt?: unknown; expiresAt?: unknown; user?: { name?: unknown } | null }
+
+const section = (s: string): Open => ({ app: APP_ID, view: "main", params: { section: s } });
+const MAX_ROWS = 6;
+const RISK_RANK: Record<string, number> = { high: 2, medium: 1, low: 0 };
+
+/** One line of text: control characters and runs of space go, long text ends in an ellipsis. */
+export function oneLine(v: unknown, max: number): string {
+  const t = (typeof v === "string" ? v : "").replace(/[\p{Cc}\p{Cf}]+/gu, " ").replace(/\s+/g, " ").trim();
+  const chars = [...t];
+  return chars.length > max ? `${chars.slice(0, max - 1).join("")}…` : t;
+}
+const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined);
+const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** No signed-in portal account (a local workspace), or no organisation in the context. */
+export function notConnected(title: string, reason: "account" | "org", now = Date.now()): PortalWidget {
+  return { kind: "empty", title, updatedAt: now, empty: { text: reason === "account" ? "Connect an account in Mini to see this." : "Open an organisation workspace in Mini to see this." } };
+}
+
+/** Requests waiting for a decision from this person: their own and the ones routed to them, the most serious first, then the oldest. */
+export function approvalsWidget(rows: RequestRow[], orgName: string | undefined, now = Date.now()): PortalWidget {
+  const title = "Waiting for approval";
+  const waiting = (Array.isArray(rows) ? rows : [])
+    .filter((r) => r && typeof r === "object" && r.status === "pending" && !(num(r.expiresAt) !== undefined && (r.expiresAt as number) <= now))
+    .sort((a, b) => (RISK_RANK[String(b.risk)] ?? 0) - (RISK_RANK[String(a.risk)] ?? 0) || (num(a.createdAt) ?? 0) - (num(b.createdAt) ?? 0));
+  const org = oneLine(orgName, 60) || undefined;
+  if (!waiting.length) return { kind: "empty", title, subtitle: org, updatedAt: now, empty: { text: "Nothing is waiting for your approval." }, glance: { text: "None waiting", icon: "hand", tint: "ok" } };
+  const worst = waiting.some((r) => r.risk === "high") ? "danger" : waiting.some((r) => r.risk === "medium") ? "warn" : "accent";
+  const items = waiting.slice(0, MAX_ROWS).map((r, i) => {
+    const who = oneLine(r.user?.name, 40);
+    const risk = r.risk === "high" || r.risk === "medium" || r.risk === "low" ? `${r.risk} risk` : "";
+    const sub = [who, risk].filter(Boolean).join(" · ");
+    const at = num(r.createdAt);
+    const tint: Tint | undefined = r.risk === "high" ? "danger" : r.risk === "medium" ? "warn" : undefined;
+    return {
+      id: oneLine(r.id, 100) || `r${i}`, title: oneLine(r.summary, 90) || "A request", ...(sub ? { subtitle: sub } : {}),
+      ...(at !== undefined ? { time: at } : {}), ...(tint ? { tint } : {}), icon: "hand", private: true, open: section("approvals"),
+    };
+  });
+  const more = waiting.length - items.length;
+  return {
+    kind: "list", title, subtitle: org, updatedAt: now, items,
+    footer: { text: more > 0 ? `${more} more` : "Open approvals", open: section("approvals") },
+    glance: { text: `${waiting.length} waiting`, icon: "hand", tint: worst },
+  };
+}
+
+/** What `organisationWidget` is given: any part can be missing (a member cannot read the admin overview). */
+export interface OrgFacts {
+  name?: unknown; role?: unknown;
+  /** The org's teams (workspaces), as the portal lists them. */
+  teams?: { name?: unknown }[] | null;
+  /** `GET /orgs/{o}/overview`, administrators only. */
+  overview?: { members?: { active?: unknown } | number; invited?: unknown; devices?: { byStatus?: { pending?: unknown } }; pendingApprovals?: { total?: unknown } | number } | null;
+}
+
+const ROLE: Record<string, string> = { owner: "Owner", admin: "Admin", approver: "Approver", member: "Member", guest: "Guest" };
+
+/** The organisation in a few counts: members, invitations, devices waiting and approvals (administrators), and the teams (everyone). */
+export function organisationWidget(f: OrgFacts, now = Date.now()): PortalWidget {
+  const title = "Organisation";
+  const name = oneLine(f.name, 60);
+  if (!name) return { kind: "empty", title, updatedAt: now, empty: { text: "No organisation found on this portal." } };
+  const role = ROLE[String(f.role)] ?? undefined;
+  const items: NonNullable<PortalWidget["items"]> = [];
+  const row = (id: string, label: string, n: number | undefined, icon: string, sec: string, tint?: Tint) => {
+    if (n === undefined) return;
+    items.push({ id, title: label, badge: String(n), icon, ...(tint && n > 0 ? { tint } : {}), private: false, open: section(sec) });
+  };
+  const o = f.overview ?? null;
+  const members = o ? num(typeof o.members === "object" ? o.members?.active : o.members) : undefined;
+  row("members", "Members", members, "users", "people");
+  row("invited", "Invitations waiting", o ? num(o.invited) : undefined, "mail", "people", "accent");
+  row("devices", "Devices waiting", o ? num(o.devices?.byStatus?.pending) : undefined, "laptop", "devices", "warn");
+  row("approvals", "Approvals waiting", o ? num(typeof o.pendingApprovals === "object" ? o.pendingApprovals?.total : o.pendingApprovals) : undefined, "hand", "approvals", "warn");
+  const teams = Array.isArray(f.teams) ? f.teams : undefined;
+  row("teams", "Teams", teams?.length, "layers", "workspaces");
+  const waiting = (o ? (num(o.invited) ?? 0) + (num(o.devices?.byStatus?.pending) ?? 0) + (num(typeof o.pendingApprovals === "object" ? o.pendingApprovals?.total : o.pendingApprovals) ?? 0) : 0);
+  return {
+    kind: "list", title, subtitle: [name, role].filter(Boolean).join(" · "), updatedAt: now, items,
+    footer: { text: "Open the Portal", open: { app: APP_ID, view: "main" } },
+    glance: { text: oneLine(waiting > 0 ? `${waiting} to review` : name, 24), icon: "org", ...(waiting > 0 ? { tint: "warn" as Tint } : {}) },
+  };
+}

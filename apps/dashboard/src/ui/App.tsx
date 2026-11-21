@@ -1,7 +1,9 @@
 import { useEffect } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, Icon, Toast, inShell } from "@mini/kit";
-import { StoreCtx, modal } from "./ctx";
+import { signal } from "@preact/signals";
+import { StoreCtx, catalogDrag, editing as editSignal, modal } from "./ctx";
+import { Catalog } from "./Catalog";
 import { Grid } from "./Grid";
 import { Gallery } from "./Gallery";
 import { Builder } from "./Builder";
@@ -10,6 +12,9 @@ import { ConfirmTile } from "./ActionTile";
 import { IODialog, PresetsDialog, ResetDialog, SettingsDialog } from "./Dialogs";
 import { PulseStrip, SetupChecklist, useSetupAndPulse } from "./Setup";
 import type { Store } from "../store";
+
+/** The catalog panel in edit mode (open by default; "Add widget" shows or hides it). */
+export const catalogOpen = signal(true);
 
 function Toolbar({ store, embedded }: { store: Store; embedded: boolean }) {
   const editing = store.editing.value;
@@ -23,7 +28,7 @@ function Toolbar({ store, embedded }: { store: Store; embedded: boolean }) {
       <span class="grow" />
       {editing && !fixed ? (
         <div class="bar-btns" role="toolbar" aria-label="Edit dashboard">
-          <Button kind="primary" icon="plus" onClick={() => (modal.value = { t: "gallery" })}>Add widget</Button>
+          <Button kind="primary" icon="plus" pressed={catalogOpen.value} onClick={() => (catalogOpen.value = !catalogOpen.value)}>Add widget</Button>
           <Button icon="wand" onClick={() => (modal.value = { t: "builder" })}>Build widget</Button>
           <Button icon="layers" onClick={() => (modal.value = { t: "presets" })}>Layouts</Button>
           <Button kind="ghost" icon="download" onClick={() => (modal.value = { t: "io" })}>Export or import</Button>
@@ -45,7 +50,7 @@ export function App({ store }: { store: Store }) {
   const m = modal.value;
   // Escape leaves edit mode when nothing else is open.
   useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.key === "Escape" && store.editing.value && !modal.value && !(e.target as HTMLElement)?.closest?.("input,textarea,select")) store.editing.value = false; };
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape" && store.editing.value && !modal.value && !editSignal.value && !catalogDrag.value && !(e.target as HTMLElement)?.closest?.("input,textarea,select")) store.editing.value = false; };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, [store]);
@@ -61,20 +66,23 @@ export function App({ store }: { store: Store }) {
     <StoreCtx.Provider value={store}>
       <div class={`dash${store.editing.value ? " is-editing" : ""}${embedded ? " embedded" : ""}`}>
         {doc && <Toolbar store={store} embedded={embedded} />}
+        <div class="dash-body">
+        {doc && store.editing.value && !store.fixed.value && catalogOpen.value && <Catalog />}
         <div class="scroll" data-mini-region="content" data-mini-region-label="Dashboard">
           {store.loadError.value && <div class="blank" role="alert"><p class="bad-t">Couldn't load your dashboard: {store.loadError.value}</p><Button onClick={() => void store.load()}>Try again</Button></div>}
           {doc && <PulseStrip store={store} />}
           {doc && <SetupChecklist store={store} />}
           {doc && <Suggested store={store} />}
           {!doc ? !store.loadError.value && <div class="boot" role="status">Loading your dashboard…</div>
-            : doc.items.length === 0 ? (
+            : doc.items.length === 0 && !store.editing.value ? (
               <div class="blank">
                 <span class="e-ic"><Icon name="grid" size={18} /></span>
                 <h2>{store.fixed.value ? "No team widgets are available" : "Your dashboard is empty"}</h2>
                 <p class="muted">{store.fixed.value ? "The widgets set by your organization aren't available in this workspace." : "Add widgets from your apps, or build your own."}</p>
-                {!store.fixed.value && <div class="row-c"><Button kind="primary" icon="plus" onClick={() => { store.editing.value = true; modal.value = { t: "gallery" }; }}>Add widget</Button><Button onClick={() => store.resetToDefault()}>Use the default dashboard</Button></div>}
+                {!store.fixed.value && <div class="row-c"><Button kind="primary" icon="plus" onClick={() => { store.editing.value = true; catalogOpen.value = true; }}>Add widget</Button><Button onClick={() => store.resetToDefault()}>Use the default dashboard</Button></div>}
               </div>
             ) : <Grid />}
+        </div>
         </div>
         <div class="sr" aria-live="polite" role="status">{store.announce.value}</div>
         {store.toastText.value && <div class="toast-pos"><Toast text={store.toastText.value} /></div>}
