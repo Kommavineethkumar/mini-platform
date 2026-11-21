@@ -90,6 +90,16 @@ export interface ModelInfo {
   note?: string;
 }
 
+/** A provider the model picker groups by: one in effect (`available`), or one the person turned on
+ * that cannot be used right now, shown disabled with its `reason`. */
+export interface ProviderGroup {
+  id: string;
+  name?: string;
+  kind?: string;
+  available: boolean;
+  reason?: string;
+}
+
 // ---------------------------------------------------------------- persisted state
 
 export type RunStatus = "running" | "waiting" | "interrupted" | "done" | "stopped" | "error";

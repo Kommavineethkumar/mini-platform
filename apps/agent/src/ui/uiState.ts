@@ -4,7 +4,7 @@ import type { FollowUp, Queued, SessionState } from "../core/loop";
 import type { BotMailRecord, MailOffReason } from "../core/mail";
 import type { AcceptsFrom, WorkTask } from "../core/work";
 import type { MemoryContext, MemoryItem } from "../core/memory";
-import type { ActionInfo, BudgetQuestion, ContextAttachment, ContextBreakdown, Conversation, ConversationSummary, DeadLetterEntry, InteractionMode, Mode, ModelInfo, PromptTemplate, QueuedMessage, Run, RunSummary, SkillInfo, Thinking } from "../core/types";
+import type { ActionInfo, BudgetQuestion, ContextAttachment, ContextBreakdown, Conversation, ConversationSummary, DeadLetterEntry, InteractionMode, Mode, ModelInfo, PromptTemplate, ProviderGroup, QueuedMessage, Run, RunSummary, SkillInfo, Thinking } from "../core/types";
 import type { EffortLevel } from "@mini/kit";
 import type { TaskGraph } from "../core/task-graph";
 import type { BotRoutine, BotStatus } from "./bot";
@@ -225,6 +225,8 @@ export interface UiState {
   /** The chat whose name is being edited in the list. */
   renaming?: string;
   models: ModelInfo[];
+  /** The providers the picker groups `models` by, unusable ones included (disabled with their reason). */
+  modelProviders?: ProviderGroup[];
   modelsLoaded: boolean;
   modelsError?: string;
   actions: ActionInfo[];

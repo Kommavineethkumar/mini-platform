@@ -65,6 +65,7 @@ fn after_unlock(s: &S) {
         });
     }
     crate::spawn_migration(s.clone());
+    crate::agent_autoreg::after_unlock(s);
 }
 
 async fn setup(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> ApiResult<Json<Value>> {
