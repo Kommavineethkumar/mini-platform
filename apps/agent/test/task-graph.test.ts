@@ -14,7 +14,7 @@ import {
   summarizeGraph,
   type GraphHost, type TaskGraph,
 } from "../src/core/task-graph";
-import type { CompleteRequest, ContentBlock, ModelChunk } from "../src/core/types";
+import type { CompleteRequest, ContentBlock, ModelChunk, Run } from "../src/core/types";
 import { FakePlatform, action, done, opts, text, tool } from "./fake";
 
 const ORIGINAL = "export function greet(name: string) {\n  return 'hi ' + name;\n}\n";
@@ -48,10 +48,11 @@ const stepOf = (req: CompleteRequest) => (/Step: (.+)/.exec(flat(req.messages.fi
 const turn = (req: CompleteRequest) => req.messages.filter((m) => m.role === "assistant").length;
 
 /**
- * `hang` steps wait on the model until `stop` aborts: the fake model ignores the run's own signal. `rogue` steps ask,
+ * `hang` steps wait on the model until their own run is aborted (the signal the loop hands the model call), so a stop has
+ * to travel the real path: graph signal, Prompt 12 child-job cancel, the child's stop key and control. `rogue` steps ask,
  * on their first turn, for a web fetch, mail and a write, none of which a read node is given.
  */
-interface Behaviour { fail?: Set<Step>; hang?: Set<Step>; rogue?: Set<Step>; stop?: AbortSignal }
+interface Behaviour { fail?: Set<Step>; hang?: Set<Step>; rogue?: Set<Step>; barrier?: { steps: Set<Step>; started: Set<Step> } }
 
 function host(b: Behaviour = {}) {
   const calls: Step[] = [];
@@ -70,6 +71,14 @@ function host(b: Behaviour = {}) {
       throw new Error(`unexpected ${id}`);
     },
   });
+  // The app's and the worker's platforms offer async children (Prompt 12); the graph runs its nodes as such children.
+  Object.assign(p, { asyncChildren: true });
+  const signals = new WeakMap<CompleteRequest, AbortSignal | undefined>();
+  const complete = p.complete.bind(p);
+  p.complete = (req: CompleteRequest, signal?: AbortSignal) => {
+    signals.set(req, signal);
+    return complete(req);
+  };
   const script = async (req: CompleteRequest): Promise<ModelChunk[]> => {
     const step = stepOf(req);
     if (turn(req) === 0) {
@@ -78,8 +87,18 @@ function host(b: Behaviour = {}) {
     }
     if (b.fail?.has(step)) throw Object.assign(new Error(`mock model refused ${step}`), { status: 400 });
     if (b.hang?.has(step)) {
-      await new Promise<void>((resolve) => b.stop?.aborted ? resolve() : b.stop?.addEventListener("abort", () => resolve(), { once: true }));
+      const own = signals.get(req);
+      await new Promise<void>((resolve) => !own || own.aborted ? resolve() : own.addEventListener("abort", () => resolve(), { once: true }));
       return [text("cut short"), done()];
+    }
+    // A barrier step does not answer until every barrier step has started: it only passes if they are in flight together.
+    if (b.barrier?.steps.has(step) && turn(req) === 0) {
+      b.barrier.started.add(step);
+      const deadline = Date.now() + 5000;
+      while (b.barrier.started.size < b.barrier.steps.size) {
+        if (Date.now() > deadline) throw new Error(`${step} never saw its siblings start`);
+        await new Promise((r) => setTimeout(r, 5));
+      }
     }
     if (b.rogue?.has(step)) {
       return turn(req) === 0
@@ -115,7 +134,15 @@ function draft(p: FakePlatform): TaskGraph {
   if ("error" in r) throw new Error(r.error);
   return r.graph;
 }
-const graphHost = (p: FakePlatform, signal?: AbortSignal): GraphHost => ({ platform: p, runTurn, options: opts({ mode: "full" }), signal });
+/** The finished chat turn that proposed the plan; the graph's nodes become its Prompt 12 child jobs. */
+const OWNER = "run_owner";
+const graphHost = async (p: FakePlatform, signal?: AbortSignal): Promise<GraphHost> => {
+  if (!(await p.store.get(`run:${OWNER}`))) {
+    const owner = { id: OWNER, conversationId: "conv_owner", status: "done", startedAt: p.now(), endedAt: p.now(), steps: [] } as unknown as Run;
+    await p.store.set(`run:${OWNER}`, owner);
+  }
+  return { platform: p, runTurn, options: opts({ mode: "full" }), ownerRunId: OWNER, signal };
+};
 const status = (g: TaskGraph) => Object.fromEntries(g.nodes.map((n) => [n.id, n.status]));
 
 // ---- validation -----------------------------------------------------------------------------------------------------
@@ -143,9 +170,9 @@ describe("task graph on a disposable repository", () => {
     const { p, calls, tools } = host();
     const before = repoState();
     const g = draft(p);
-    expect(describeNode(g, g.nodes[2])).toBe("Waits for “Read source”, “Read docs”.");
+    expect(describeNode(g, g.nodes[2])).toBe("Waiting on “Read source”, “Read docs”.");
 
-    await runGraph(graphHost(p), g);
+    await runGraph(await graphHost(p), g);
     // Nothing is applied before the person decides.
     expect(status(g)).toEqual({ src: "done", docs: "done", review: "awaiting_decision", apply: "pending" });
     expect(repoState()).toEqual(before);
@@ -158,7 +185,7 @@ describe("task graph on a disposable repository", () => {
     expect(s.verified.map((n) => n.id)).toEqual(["src", "docs"]);
     expect(s.needsDecision.map((n) => n.id)).toEqual(["review"]);
     expect(s.blocked.map((n) => n.id)).toEqual(["apply"]);
-    expect(describeNode(g, g.nodes[3])).toBe("Waiting for your decision on “Review the change”.");
+    expect(describeNode(g, g.nodes[3])).toBe("Waiting on your decision: “Review the change”.");
     expect(graphLines(g)).toContain("[needs your decision] Review the change (your review)");
     // Each node that ran has its own durable run in the store.
     for (const n of g.nodes.slice(0, 2)) expect(await p.store.get(`run:${n.runId}`)).toMatchObject({ status: "done" });
@@ -166,7 +193,7 @@ describe("task graph on a disposable repository", () => {
     // Applying is refused while undecided, and the review cannot be "decided" twice.
     decide(g, "review", "approve");
     expect(() => decide(g, "review", "approve")).toThrow(/not waiting for a decision/);
-    await runGraph(graphHost(p), g);
+    await runGraph(await graphHost(p), g);
     expect(status(g)).toEqual({ src: "done", docs: "done", review: "approved", apply: "done" });
     expect(readFileSync(join(repo, "src/greet.ts"), "utf8")).toBe(PATCHED);
     // The write went out in Ask mode: the host's permission prompt still applies to the apply node.
@@ -182,17 +209,17 @@ describe("task graph on a disposable repository", () => {
     const fail = new Set<Step>(["Read docs"]);
     const { p, calls } = host({ fail });
     const g = draft(p);
-    await runGraph(graphHost(p), g);
-    expect(status(g)).toEqual({ src: "done", docs: "failed", review: "pending", apply: "pending" });
+    await runGraph(await graphHost(p), g);
+    expect(status(g)).toEqual({ src: "done", docs: "error", review: "pending", apply: "pending" });
     expect(g.nodes[1].error).toContain("mock model refused Read docs");
-    expect(describeNode(g, g.nodes[2])).toBe("Blocked: “Read docs” has not finished (failed). Retry it to continue.");
+    expect(describeNode(g, g.nodes[2])).toBe("Blocked by “Read docs” (failed). Retry it to continue.");
     expect(summarizeGraph(g).needsRetry.map((n) => n.id)).toEqual(["docs"]);
     expect(() => retryNode(g, "src")).toThrow(/only a failed, stopped or interrupted step/);
     const srcRun = g.nodes[0].runId;
 
     fail.clear();
     retryNode(g, "docs");
-    await runGraph(graphHost(p), g);
+    await runGraph(await graphHost(p), g);
     expect(status(g)).toEqual({ src: "done", docs: "done", review: "awaiting_decision", apply: "pending" });
     expect(g.nodes[0].runId).toBe(srcRun);
     expect(g.nodes[0].attempts).toBe(1);
@@ -204,9 +231,9 @@ describe("task graph on a disposable repository", () => {
   it("cancellation: stopping the parent leaves a running child stopped and retryable, finished work kept", async () => {
     const hang = new Set<Step>(["Read docs"]);
     const stop = new AbortController();
-    const { p, calls } = host({ hang, stop: stop.signal });
+    const { p, calls } = host({ hang });
     const g = draft(p);
-    const running = runGraph({ ...graphHost(p, stop.signal), onChange: (x) => { if (x.nodes[0].status === "done" && x.nodes[1].status === "running") stop.abort(); } }, g);
+    const running = runGraph({ ...(await graphHost(p, stop.signal)), onChange: (x) => { if (x.nodes[0].status === "done" && x.nodes[1].status === "running") stop.abort(); } }, g);
     await running;
     expect(status(g)).toEqual({ src: "done", docs: "stopped", review: "pending", apply: "pending" });
     expect(await p.store.get(`run:${g.nodes[1].runId}`)).toMatchObject({ status: "stopped" });
@@ -217,7 +244,7 @@ describe("task graph on a disposable repository", () => {
 
     hang.clear();
     retryNode(g, "docs");
-    await runGraph(graphHost(p), g);
+    await runGraph(await graphHost(p), g);
     expect(status(g)).toEqual({ src: "done", docs: "done", review: "awaiting_decision", apply: "pending" });
     expect(calls.filter((c) => c === "Read source")).toHaveLength(1);
   });
@@ -225,7 +252,7 @@ describe("task graph on a disposable repository", () => {
   it("restart before approval: the decision survives, nothing reruns, and the approval applies the change", async () => {
     const first = host();
     const g = draft(first.p);
-    await runGraph(graphHost(first.p), g);
+    await runGraph(await graphHost(first.p), g);
     expect(status(g)).toEqual({ src: "done", docs: "done", review: "awaiting_decision", apply: "pending" });
 
     // A new process on the same profile store: the plan is still waiting for the person, and the repo is untouched.
@@ -235,14 +262,50 @@ describe("task graph on a disposable repository", () => {
     expect(status(loaded)).toEqual({ src: "done", docs: "done", review: "awaiting_decision", apply: "pending" });
     expect(readFileSync(join(repo, "src/greet.ts"), "utf8")).toBe(ORIGINAL);
     // Running it again without a decision does nothing at all.
-    await runGraph(graphHost(second.p), loaded);
+    await runGraph(await graphHost(second.p), loaded);
     expect(second.calls).toEqual([]);
 
     decide(loaded, "review", "approve");
-    await runGraph(graphHost(second.p), loaded);
+    await runGraph(await graphHost(second.p), loaded);
     expect(status(loaded)).toEqual({ src: "done", docs: "done", review: "approved", apply: "done" });
     expect(second.calls).toEqual(["Apply the change"]);
     expect(readFileSync(join(repo, "src/greet.ts"), "utf8")).toBe(PATCHED);
+  });
+
+  it("parallel: both read-only nodes are in flight at the same time, and the apply node has done nothing", async () => {
+    const barrier = { steps: new Set<Step>(["Read source", "Read docs"]), started: new Set<Step>() };
+    const { p } = host({ barrier });
+    const g = draft(p);
+    const seen: string[][] = [];
+    await runGraph({ ...(await graphHost(p)), onChange: (x) => seen.push(x.nodes.map((n) => n.status)) }, g);
+    // Neither read node could finish until the other had started; a saved state showed both running at once.
+    expect([...barrier.started].sort()).toEqual(["Read docs", "Read source"]);
+    expect(seen.some((s) => s[0] === "running" && s[1] === "running" && s[3] === "pending")).toBe(true);
+    expect(status(g)).toEqual({ src: "done", docs: "done", review: "awaiting_decision", apply: "pending" });
+    expect(p.invocations.map((i) => i.action)).not.toContain("editor.write.v1");
+    expect(readFileSync(join(repo, "src/greet.ts"), "utf8")).toBe(ORIGINAL);
+  });
+
+  it("child jobs: each node that ran is a Prompt 12 child job of the proposing run, with the same run and status", async () => {
+    const stop = new AbortController();
+    const { p } = host({ hang: new Set<Step>(["Read docs"]) });
+    const g = draft(p);
+    await runGraph({ ...(await graphHost(p, stop.signal)), onChange: (x) => { if (x.nodes[0].status === "done" && x.nodes[1].runId) stop.abort(); } }, g);
+    const owner = (await p.store.get<Run>(`run:${OWNER}`))!;
+    const jobs = owner.childJobs ?? [];
+    expect(jobs).toHaveLength(2);
+    for (const n of g.nodes.slice(0, 2)) {
+      const job = jobs.find((j) => j.id === n.childJobId)!;
+      expect(job).toMatchObject({ parentRunId: OWNER, runId: n.runId });
+      // One durable status, in the same words: the node's and its child job's agree, and so does the child run's.
+      expect(job.state).toBe(n.status);
+      expect(await p.store.get(`run:${n.runId}`)).toMatchObject({ status: n.status, parentRunId: OWNER });
+    }
+    expect(status(g)).toMatchObject({ src: "done", docs: "stopped" });
+    // Two nodes running at once never share a run: one's saves would overwrite the other's record.
+    expect(g.nodes[0].runId).not.toBe(g.nodes[1].runId);
+    // No child job is left claiming to run once the graph has stopped.
+    expect(jobs.filter((j) => j.state === "running")).toEqual([]);
   });
 
   it("a node that was running when the app went away loads as interrupted, never as running", async () => {
@@ -261,9 +324,9 @@ describe("task graph on a disposable repository", () => {
   it("rejecting the review skips the apply node and leaves the repository untouched", async () => {
     const { p, calls } = host();
     const g = draft(p);
-    await runGraph(graphHost(p), g);
+    await runGraph(await graphHost(p), g);
     decide(g, "review", "reject");
-    await runGraph(graphHost(p), g);
+    await runGraph(await graphHost(p), g);
     expect(status(g)).toEqual({ src: "done", docs: "done", review: "rejected", apply: "skipped" });
     expect(calls).not.toContain("Apply the change");
     expect(readFileSync(join(repo, "src/greet.ts"), "utf8")).toBe(ORIGINAL);
@@ -285,7 +348,7 @@ describe("task graph on a disposable repository", () => {
 
     // A read node whose model asks for all of them anyway: none reaches the platform and the repository is untouched.
     const g = draft(p);
-    await runGraph(graphHost(p), g);
+    await runGraph(await graphHost(p), g);
     expect(status(g)).toMatchObject({ src: "done", docs: "done", review: "awaiting_decision", apply: "pending" });
     expect(p.invocations.map((i) => i.action).sort()).toEqual(["editor.read.v1"]);
     expect(repoState()).toEqual(before);
