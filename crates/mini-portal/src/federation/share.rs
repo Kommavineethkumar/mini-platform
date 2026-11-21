@@ -232,7 +232,7 @@ pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: ShareIn, fed: 
         ConversationIn { kind: ConversationKind::Dm, title: None, scope: None, members: vec![p.recipient.clone()], from: None, client_id: None, open: false },
         fed,
     )?;
-    let conversation_id = conv["id"].as_str().ok_or_else(|| MiniError::internal("conversation without an id"))?.to_string();
+    let conversation_id = conv["conversation"]["id"].as_str().ok_or_else(|| MiniError::internal("conversation without an id"))?.to_string();
     let (sent, event) = messages::send(
         tx,
         user,
