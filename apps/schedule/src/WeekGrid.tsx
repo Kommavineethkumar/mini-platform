@@ -4,9 +4,10 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
 import {
-  DAY_MINUTES, MINUTE, addDays, atMinute, clock, layoutDay, minuteOfDay, moved, rangeLabel, resized, snap, startOfDay, statusOf,
-  type Block, type Entry, type EventKind, type ScheduleEvent,
+  DAY_MINUTES, KIND_ICON, KIND_LABEL, MINUTE, addDays, atMinute, clock, layoutDay, minuteOfDay, moved, rangeLabel, repeatSaid, resized, snap,
+  startOfDay, statusOf, type Block, type Entry, type Occurrence, type ScheduleEvent, type Span,
 } from "./model";
+import { OVERLAY_APP, OVERLAY_ICON, overlaysOnDay, type OverlayItem } from "./overlays";
 
 export const HOUR_PX = 56;
 const STEP = 15;
@@ -14,23 +15,28 @@ const STEP = 15;
 const SLOP = 4;
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 
-export const KIND_ICON: Record<EventKind, string> = { meeting: "users", brainstorm: "zap", build: "code", review: "eye" };
-export const KIND_LABEL: Record<EventKind, string> = { meeting: "Meeting", brainstorm: "Brainstorm", build: "Build session", review: "Review" };
-
 type Gesture =
   /** `grab`: milliseconds from the event's start to where the pointer took hold of it. */
   | { kind: "move"; id: string; base: ScheduleEvent; grab: number; x: number; y: number; live: boolean; value: ScheduleEvent }
   | { kind: "resize"; id: string; base: ScheduleEvent; x: number; y: number; live: boolean; value: ScheduleEvent }
   | { kind: "draw"; day: number; anchor: number; x: number; y: number; live: boolean; from: number; to: number };
 
+/** What the grid lays out in a day: an event's occurrence, or an item from another app that has a time. */
+interface Cell extends Span { occ?: Occurrence; item?: OverlayItem }
+
 export interface WeekGridProps {
   /** Start of each day shown, in order. */
   days: number[];
-  entries: Entry<ScheduleEvent>[];
+  entries: Occurrence[];
+  /** Other apps' dates: drawn beside the events, never dragged or edited. */
+  overlays: OverlayItem[];
   now: number;
   hour12: boolean;
+  /** Nothing can be drawn on the days. Whether one event can be changed is its own `readOnly`. */
   readOnly: boolean;
   onOpen: (id: string) => void;
+  /** An item from another app was clicked: open it in its own app. */
+  onOpenItem: (item: OverlayItem) => void;
   /** A span drawn (or clicked) on an empty part of a day. */
   onCreate: (span: { start: number; end: number }) => void;
   /** An event moved or resized. */
@@ -41,7 +47,7 @@ const dayName = (ts: number) => new Date(ts).toLocaleDateString(undefined, { wee
 const dayLabel = (ts: number) => new Date(ts).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
 const px = (minutes: number) => (minutes / 60) * HOUR_PX;
 
-export function WeekGrid({ days, entries, now, hour12, readOnly, onOpen, onCreate, onChange }: WeekGridProps) {
+export function WeekGrid({ days, entries, overlays, now, hour12, readOnly, onOpen, onOpenItem, onCreate, onChange }: WeekGridProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const columns = useRef<HTMLDivElement>(null);
   const [gesture, setGesture] = useState<Gesture | null>(null);
@@ -130,11 +136,17 @@ export function WeekGrid({ days, entries, now, hour12, readOnly, onOpen, onCreat
   // What the grid shows: the entries, with the one being dragged at where it would land.
   const shown = useMemo(() => {
     if (!gesture || gesture.kind === "draw" || !gesture.live) return entries;
-    return entries.map((e) => (e.id === gesture.id ? { id: e.id, value: gesture.value } : e));
+    return entries.map((e) => (e.id === gesture.id ? { ...e, value: gesture.value } : e));
   }, [entries, gesture]);
 
-  const nudge = (e: KeyboardEvent, entry: Entry<ScheduleEvent>) => {
-    if (readOnly || !e.altKey) return;
+  /** A day's events and its timed items from other apps, laid out together so that none covers another. */
+  const cellsOn = (d: number): Entry<Cell>[] => [
+    ...shown.map((o) => ({ id: o.id, value: { start: o.value.start, end: o.value.end, occ: o } })),
+    ...overlaysOnDay(overlays, d).timed.map((it) => ({ id: it.id, value: { start: it.start, end: it.end, item: it } })),
+  ];
+
+  const nudge = (e: KeyboardEvent, entry: Entry<ScheduleEvent>, locked: boolean) => {
+    if (locked || !e.altKey) return;
     const dir = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0;
     const side = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
     if (!dir && !side) return;
@@ -152,55 +164,97 @@ export function WeekGrid({ days, entries, now, hour12, readOnly, onOpen, onCreat
     if (minute >= 0 && minute < DAY_MINUTES) onChange(entry.id, moved(v, day, minute, STEP));
   };
 
-  const block = (b: Block<ScheduleEvent>, day: number) => {
-    const v = b.value;
+  const block = (b: Block<Cell>, day: number) => {
+    if (b.value.item) return itemBlock(b as Block<Cell> & { value: Cell & { item: OverlayItem } }, day);
+    const occ = b.value.occ!;
+    const v = occ.value;
+    const locked = occ.readOnly;
     const status = statusOf(v, now);
     const height = Math.max(px(b.to - b.from), 22);
     const size = height < 40 ? "xs" : height < 72 ? "sm" : "md";
-    const dragging = gesture && gesture.kind !== "draw" && gesture.live && gesture.id === b.id;
+    const dragging = gesture && gesture.kind !== "draw" && gesture.live && gesture.id === occ.id;
     const people = 1 + v.attendees.length;
     const time = rangeLabel(v.start, v.end, hour12);
-    const entry = { id: b.id, value: v };
+    const entry = { id: occ.id, value: v };
+    // The marks are drawn as icons; what they mean is in the label, so the grid never says it with a symbol alone.
+    const said = [repeatSaid(v), occ.private ? "only you can see it" : null, v.live ? "live in Mini" : null].filter(Boolean);
+    const marks = [repeatSaid(v), occ.private ? "Only me" : null, v.live ? "Live in Mini" : null].filter(Boolean);
     return (
       <div
-        key={`${b.id}@${day}`}
+        key={`${occ.id}@${day}`}
         class={`ev ${v.kind} ${status} ${size}${dragging ? " dragging" : ""}${b.continuesBefore ? " from-before" : ""}${b.continuesAfter ? " runs-on" : ""}`}
         style={{ top: px(b.from), height, left: `${(b.column / b.columns) * 100}%`, width: `${100 / b.columns}%` }}
       >
         <button
           type="button"
           class="ev-body"
-          aria-label={`${v.title}, ${KIND_LABEL[v.kind]}, ${dayLabel(v.start)}, ${time}${status === "live" ? ", happening now" : ""}`}
-          aria-keyshortcuts={readOnly ? undefined : "Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight"}
+          aria-label={`${v.title}, ${KIND_LABEL[v.kind]}, ${dayLabel(v.start)}, ${time}${status === "live" ? ", happening now" : ""}${said.length ? `, ${said.join(", ")}` : ""}`}
+          aria-keyshortcuts={locked ? undefined : "Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight"}
           onPointerDown={(e) => {
             if (e.button !== 0) return;
-            if (readOnly) return;
+            if (locked) return;
             const at = locate(e.clientX, e.clientY);
             // How far into the event it was grabbed (in ms), so it does not jump to the pointer, on whichever day of it.
             const grab = at ? Math.max(0, atMinute(at.day, Math.round(at.minute)) - v.start) : 0;
-            begin({ kind: "move", id: b.id, base: v, grab, x: e.clientX, y: e.clientY, live: false, value: v });
+            begin({ kind: "move", id: occ.id, base: v, grab, x: e.clientX, y: e.clientY, live: false, value: v });
           }}
-          onClick={(e) => { if (readOnly || e.detail === 0) onOpen(b.id); }}
-          onKeyDown={(e) => nudge(e, entry)}
+          onClick={(e) => { if (locked || e.detail === 0) onOpen(occ.id); }}
+          onKeyDown={(e) => nudge(e, entry, locked)}
         >
-          <span class="ev-title"><Icon name={KIND_ICON[v.kind]} size={12} /><span class="t">{v.title}</span></span>
+          <span class="ev-title">
+            <Icon name={KIND_ICON[v.kind]} size={12} /><span class="t">{v.title}</span>
+            {(occ.repeating || occ.private || v.live) && (
+              <span class="marks" aria-hidden="true">
+                {occ.repeating && <Icon name="sync" size={11} />}
+                {occ.private && <Icon name="lock" size={11} />}
+                {v.live && <Icon name="play" size={11} />}
+              </span>
+            )}
+          </span>
           <span class="ev-time">{time}</span>
-          {size === "md" && <span class="ev-meta">{status === "live" ? "Live now · " : ""}{v.host.name}{people > 1 ? ` + ${people - 1}` : ""}</span>}
+          {size === "md" && <span class="ev-meta">{status === "live" ? "Live now · " : ""}{v.host.name}{people > 1 ? ` + ${people - 1}` : ""}{marks.length ? ` · ${marks.join(" · ")}` : ""}</span>}
         </button>
-        {!readOnly && !b.continuesAfter && (
+        {!locked && !b.continuesAfter && (
           <div
             class="ev-grip"
             aria-hidden="true"
             onPointerDown={(e) => {
               if (e.button !== 0) return;
               e.stopPropagation();
-              begin({ kind: "resize", id: b.id, base: v, x: e.clientX, y: e.clientY, live: true, value: v });
+              begin({ kind: "resize", id: occ.id, base: v, x: e.clientX, y: e.clientY, live: true, value: v });
             }}
           />
         )}
       </div>
     );
   };
+
+  /** An item from another app: outlined, not an event, never dragged. A click opens it where it lives. */
+  const itemBlock = (b: Block<Cell> & { value: Cell & { item: OverlayItem } }, day: number) => {
+    const it = b.value.item;
+    const height = Math.max(px(b.to - b.from), 22);
+    const size = height < 40 ? "xs" : height < 72 ? "sm" : "md";
+    const time = rangeLabel(it.start!, it.end!, hour12);
+    return (
+      <div
+        key={`${it.id}@${day}`}
+        class={`ev ov ${it.source} ${size}${b.continuesBefore ? " from-before" : ""}${b.continuesAfter ? " runs-on" : ""}`}
+        style={{ top: px(b.from), height, left: `${(b.column / b.columns) * 100}%`, width: `${100 / b.columns}%` }}
+      >
+        <button type="button" class="ov-body" aria-label={itemLabel(it, time)} title={`Open in ${OVERLAY_APP[it.source]}`} onClick={() => onOpenItem(it)}>
+          <span class="ev-title"><Icon name={OVERLAY_ICON[it.source]} size={12} /><span class="t">{it.title}</span></span>
+          <span class="ev-time">{time}</span>
+          {size === "md" && <span class="ev-meta">{OVERLAY_APP[it.source]}{it.detail ? ` · ${it.detail}` : ""}</span>}
+        </button>
+      </div>
+    );
+  };
+
+  const itemLabel = (it: OverlayItem, when: string) =>
+    `${it.title}, from ${OVERLAY_APP[it.source]}${it.detail ? `, ${it.detail}` : ""}, ${when}, not an event of this schedule. Opens in ${OVERLAY_APP[it.source]}`;
+
+  const allDay = days.map((d) => overlaysOnDay(overlays, d).allDay);
+  const anyAllDay = allDay.some((x) => x.length > 0);
 
   return (
     <div class="grid" role="group" aria-label="Week">
@@ -213,6 +267,20 @@ export function WeekGrid({ days, entries, now, hour12, readOnly, onOpen, onCreat
           </div>
         ))}
       </div>
+      {anyAllDay && (
+        <div class="grid-allday" role="group" aria-label="All day, from other apps">
+          <div class="gutter"><span class="allday-label">All day</span></div>
+          {days.map((d, i) => (
+            <div key={d} class="allday-cell">
+              {allDay[i]!.map((it) => (
+                <button key={it.id} type="button" class={`ov-chip ${it.source}`} aria-label={itemLabel(it, dayLabel(d))} title={`Open in ${OVERLAY_APP[it.source]}`} onClick={() => onOpenItem(it)}>
+                  <Icon name={OVERLAY_ICON[it.source]} size={11} /><span class="t">{it.title}</span>
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
       <div class="grid-scroll" ref={scroller}>
         <div class="grid-body" style={{ height: px(DAY_MINUTES) }}>
           <div class="gutter" aria-hidden="true">
@@ -233,7 +301,7 @@ export function WeekGrid({ days, entries, now, hour12, readOnly, onOpen, onCreat
                   begin({ kind: "draw", day: d, anchor, x: e.clientX, y: e.clientY, live: false, from: anchor, to: anchor });
                 }}
               >
-                {layoutDay(shown, d).map((b) => block(b, d))}
+                {layoutDay(cellsOn(d), d).map((b) => block(b, d))}
                 {gesture?.kind === "draw" && gesture.live && gesture.day === d && (
                   <div class="ev ghost" style={{ top: px(gesture.from), height: Math.max(px(gesture.to - gesture.from), 14), left: 0, width: "100%" }}>
                     <span class="ev-time">{rangeLabel(atMinute(d, gesture.from), atMinute(d, Math.max(gesture.to, gesture.from + STEP)), hour12)}</span>

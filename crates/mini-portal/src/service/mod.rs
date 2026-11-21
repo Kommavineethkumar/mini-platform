@@ -7,6 +7,7 @@ pub mod admin;
 pub mod blocked_escalation;
 pub mod bots;
 pub mod collab;
+pub mod decisions;
 pub mod gateway;
 pub mod gateway_log;
 pub mod joint_run;

@@ -1,0 +1,107 @@
+// The sessions of this workspace or project, and the form that starts a new one.
+import { useMemo, useState } from "preact/hooks";
+import { Button, CollabStatusPill, Empty, ErrorNote, Field, Icon, IconButton, Segmented, Spinner, useCollabRoom } from "@mini/kit";
+import { KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, type Kind, type Listed, type Opening, type SessionInfo } from "./model";
+import { explain, ME, type Room } from "./rooms";
+
+const KIND_ITEMS = KINDS.map((k) => ({ value: k, label: <span class="kind-item"><Icon name={KIND_ICON[k]} size={12} />{KIND_LABEL[k]}</span> }));
+
+const SHORT: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" };
+
+function whenText(row: Listed): string {
+  if (row.starts === undefined || row.ends === undefined) return `Started here ${new Date(row.at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
+  const end = new Date(row.ends).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  return `${new Date(row.starts).toLocaleString(undefined, SHORT)} – ${end}`;
+}
+
+export interface HomeProps {
+  room: Room<SessionInfo> | null;
+  error: string | null;
+  now: number;
+  onOpen: (o: Opening) => void;
+}
+
+export function Home({ room, error, now, onOpen }: HomeProps) {
+  const rs = useCollabRoom<SessionInfo, unknown>(room);
+  const [title, setTitle] = useState("");
+  const [kind, setKind] = useState<Kind>("brainstorm");
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const list = useMemo(() => listSessions(rs.entries, now), [rs.entries, now]);
+  const count = list.now.length + list.next.length + list.earlier.length;
+  // A personal workspace is named by its id, which says nothing to the person reading it.
+  const place = !room ? "" : room.scope.kind === "personal" ? "on this device" : `in ${room.scope.label.project ?? room.scope.label.workspace}`;
+
+  const start = async () => {
+    const named = title.trim();
+    if (!room || busy || named === "") return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const session = newSessionId(Date.now(), Math.random());
+      await room.update(session, { title: named, kind, by: room.scope.self ?? ME, at: Date.now() });
+      setTitle("");
+      onOpen({ session, title: named, kind });
+    } catch (e) {
+      setNotice(`The session could not be started: ${explain(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const forget = (row: Listed) => {
+    room?.remove(row.session).catch((e: unknown) => setNotice(`The session could not be removed from the list: ${explain(e)}`));
+  };
+
+  const section = (label: string, rows: Listed[]) => rows.length > 0 && (
+    <section class="sessions" aria-label={label}>
+      <h2>{label}</h2>
+      <ul>
+        {rows.map((row) => (
+          <li key={row.session} class={`session-row ${row.kind}`}>
+            <button type="button" class="session-open" onClick={() => onOpen(row)}>
+              <span class="session-title"><Icon name={KIND_ICON[row.kind]} size={13} /><span class="t">{row.title}</span></span>
+              <span class="session-meta">{KIND_LABEL[row.kind]} · {whenText(row)} · {row.by.name}</span>
+            </button>
+            {!rs.readOnly && <IconButton icon="x" label={`Remove ${row.title} from this list`} onClick={() => forget(row)} />}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+
+  return (
+    <main class="creative-app home">
+      <header class="bar">
+        <div class="heading">
+          <h1>Creative</h1>
+          <p class="muted">{place ? `Live sessions ${place}` : "Live sessions"}</p>
+        </div>
+        <span class="grow" />
+        {room && <CollabStatusPill scope={room.scope} peers={rs.peers} status={rs.status} compact />}
+      </header>
+
+      {error && <ErrorNote error={error} />}
+      {notice && <p class="notice" role="alert">{notice}<IconButton icon="x" label="Dismiss" onClick={() => setNotice(null)} /></p>}
+
+      {room && (rs.readOnly ? (
+        <p class="hint">You can join the sessions here. Your role cannot start one.</p>
+      ) : (
+        <form class="new" onSubmit={(e) => { e.preventDefault(); void start(); }}>
+          <Field label="New session" value={title} onInput={(v) => setTitle(v.slice(0, LIMITS.title))} placeholder="What is it about?" />
+          <Segmented label="Kind of session" items={KIND_ITEMS} value={kind} onChange={setKind} />
+          <Button kind="primary" icon="plus" type="submit" disabled={busy || title.trim() === ""}>{busy ? "Starting…" : "Open session"}</Button>
+        </form>
+      ))}
+
+      {!room && !error && <p class="hint"><Spinner /> Opening…</p>}
+      {section("On now", list.now)}
+      {section("Coming up", list.next)}
+      {section("Earlier", list.earlier)}
+      {room && rs.status !== "loading" && count === 0 && (
+        <Empty icon="zap" title="No sessions yet" sub="Open one here, or choose Join in Mini on a live event in the Schedule." />
+      )}
+    </main>
+  );
+}
