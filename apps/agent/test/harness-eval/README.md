@@ -30,3 +30,15 @@ Live evals run the same four scenarios against a real provider. They are off by 
 The suite stops starting scenarios once the budget is spent. The appended report section records the backend, model, effort, commit (marked when the tree is dirty), the budget and tokens spent, and every skipped case with its reason: offline-only fault scenarios and scenarios skipped for budget. Stall recovery runs without pinning the Anthropic system prompt, because the model has to see the harness's correction; if the provider rejects that, the scenario fails visibly rather than being dropped.
 
 `live-gating.test.ts` runs the real `live.test.ts` in a child vitest with `fetch` and the `codex` spawn replaced by `fake-anthropic.cjs`. It proves that without opt-in, without a backend, without a budget or with an invalid budget nothing touches the network or spawns Codex, and that a fully approved Anthropic run only makes the expected requests, against a scripted SSE endpoint. Normal `pnpm test` therefore stays offline.
+
+## Host providers
+
+`host-live.test.ts` runs harness scenarios on the model providers configured in a running Mini host. It lists targets through the Agent's own `model/models` call and sends every model call through the host's `model/complete` stream, using an Agent app token, so the loop sees what production sees. The backend lives in `host-backend.ts` behind a small `HarnessBackend` interface (`listTargets`, `complete`).
+
+It stays off unless `HARNESS_EVAL_BACKEND=host`, `HARNESS_EVAL_LIVE=1`, `HARNESS_EVAL_HOST_URL`, `HARNESS_EVAL_HOST_TOKEN` (from `POST /api/v1/apps/dev.mini.agent/token`) and `HARNESS_EVAL_MODELS` are all set. `HARNESS_EVAL_MODELS` takes `provider/model[,...]` or `all-configured`. With `all-configured`, only `ollama` models run. Paid or unknown-cost providers (`anthropic`, `openai`, `openai_compatible`) run only when you name them and also set `HARNESS_EVAL_TOKEN_BUDGET`, which caps each scenario. `HARNESS_EVAL_MAX_STEPS` defaults to 8. The live gating tests show that a normal `pnpm test` makes no host or network call.
+
+Some targets are listed but do not run: `local_agent` providers (no HTTP completion), named keys the host does not have, and paid providers that are gated off. Each appears as a `SKIP` row with its reason. A provider whose calls fail at the connection level (host code `upstream_error`/`timeout` or a connection error) is also a `SKIP` row. A host that cannot list models fails the run.
+
+Each row shows the model key, provider kind, run status and stop reason, tool calls attempted/completed, latency and commit. Usage is `reported` only when every model call in the scenario reported it. Otherwise it is `unknown`, with the count of calls that did report, and never 0.
+
+`node apps/agent/test/e2e/host-harness.e2e.mjs` proves this against a real `mini serve --dev` on a throwaway profile, with two scripted local providers (one sending no usage), an unreachable provider and an ACP stub. It needs `pnpm -C apps/agent build` and `cargo build -p mini` first.
