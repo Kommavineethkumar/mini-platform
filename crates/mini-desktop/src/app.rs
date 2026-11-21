@@ -571,6 +571,7 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                 ShellIpc::Occlude { on } => native.occlude(&win, on),
                 ShellIpc::OcclusionPainted { seq } => native.occlusion_painted(&win, seq),
                 ShellIpc::Viewport { w, h } => native.set_viewport(&win, w, h),
+                ShellIpc::Glass(g) => native.glass(&win, g),
                 ShellIpc::Window(WindowOp::Appearance(a)) => native.set_appearance(&win, a),
                 // A pop-out closes alone, with its view and its pages (the main window's close is handled where the message arrives).
                 ShellIpc::Window(WindowOp::Close) => {
