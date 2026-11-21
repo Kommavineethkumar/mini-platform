@@ -6,7 +6,7 @@
 //
 // Needs a built `mini` and apps/notes/dist (scripts/build.sh --headless). Exits 1 on the first failed check.
 import { spawn, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve, join } from "node:path";
 
 const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : d; };
@@ -16,8 +16,16 @@ const HP = Number(arg("host-port", "7423")), PP = Number(arg("portal-port", "174
 const BIN = resolve(arg("bin", "target/debug/mini"));
 const PORTAL = `http://127.0.0.1:${PP}`;
 const home = join(scratch, "profile"), pdata = join(scratch, "portal"), pk = join(scratch, "pk");
+// The scratch folder is wiped, so only ever wipe one this script created: it must be missing, empty, or
+// carry the marker from an earlier pilot run. Anything else (the repo, $HOME, a real profile) is refused.
+const MARKER = join(scratch, ".mini-release-pilot");
+if (existsSync(scratch) && readdirSync(scratch).length > 0 && !existsSync(MARKER)) {
+  console.error(`refusing to wipe ${scratch}: not empty and not a previous pilot scratch folder`);
+  process.exit(2);
+}
 rmSync(scratch, { recursive: true, force: true });
 for (const d of [home, pdata, pk]) mkdirSync(d, { recursive: true });
+writeFileSync(MARKER, "scratch folder for tools/app-release-pilot.mjs; safe to delete\n");
 
 const results = [];
 const check = (name, ok, detail = "") => { results.push({ name, ok }); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? "  " + detail : ""}`); if (!ok) throw new Error(name); };
