@@ -1,14 +1,33 @@
-import { Card, Stat, Table } from "@mini/kit";
+import { Card, Pill, Stat, Table } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Note, Page, useResource, PageHead } from "../kitx";
 import { useSession } from "../session";
-import { fmtDate } from "../util";
+import { fmtDate, fmtTime } from "../util";
 
 const LABELS: Record<string, string> = { users: "Users", orgs: "Organisations", organisations: "Organisations", packages: "Packages", listings: "Listings", devices: "Devices", invites: "Invites", audit: "Audit events", blobBytes: "Package storage", packageBytes: "Package storage", auditRows: "Audit events", versions: "Package versions" };
 const pretty = (k: string) => LABELS[k] ?? k.replace(/([A-Z])/g, " $1").replace(/^./, (c) => c.toUpperCase());
 function fmtValue(k: string, v: number): string {
   if (/bytes$/i.test(k)) return v > 1e9 ? `${(v / 1e9).toFixed(1)} GB` : v > 1e6 ? `${(v / 1e6).toFixed(1)} MB` : `${Math.round(v / 1024)} KB`;
   return String(v);
+}
+
+const HEALTH_KIND: Record<api.HealthStatus, "ok" | "warn" | "danger" | "neutral"> = { healthy: "ok", degraded: "warn", stale: "warn", down: "danger", unknown: "neutral" };
+
+function Health() {
+  const h = useResource(() => api.adminHealth(), []);
+  return (
+    <Async res={h} rows={4}>
+      {(d) => (
+        <Table rows={d.components} columns={[
+          { key: "c", title: "Service", render: (c: api.HealthComponent) => <><b style={{ fontWeight: 600 }}>{c.label}</b><div class="muted">{c.affectedWorkflow}</div></> },
+          { key: "s", title: "State", width: 110, render: (c: api.HealthComponent) => <Pill kind={HEALTH_KIND[c.status]} dot>{c.status}</Pill> },
+          { key: "o", title: "Observed", width: 150, render: (c: api.HealthComponent) => <span class="muted">{c.observedAt ? fmtTime(c.observedAt) : "never observed"}</span> },
+          { key: "d", title: "What we know", render: (c: api.HealthComponent) => c.detail },
+          { key: "n", title: "Next check", render: (c: api.HealthComponent) => c.status === "healthy" ? <span class="muted">—</span> : c.nextCheck },
+        ]} />
+      )}
+    </Async>
+  );
 }
 
 export function Server() {
@@ -19,6 +38,8 @@ export function Server() {
   return (
     <Page>
       <PageHead title="Server" sub={`${s.portalHost || "This portal"} · every organisation it holds stays isolated`} />
+      <div style={{ fontWeight: 650, fontSize: 13.5 }}>Service health</div>
+      <Health />
       <Async res={stats} rows={2}>
         {(d) => {
           const tiles = Object.entries(d).filter(([, v]) => typeof v === "number" || typeof v === "string");

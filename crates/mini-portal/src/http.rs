@@ -49,6 +49,8 @@ pub(crate) struct Inner {
     pub relay: crate::relay::RelayHub,
     /// Mail between orgs and portals (docs/design/company-and-federation.md § 3).
     pub federation: crate::federation::Federation,
+    /// What observers report about events, providers and backups (`GET /admin/health`).
+    pub health: crate::service::admin::HealthBoard,
 }
 
 impl PortalState {
@@ -67,6 +69,11 @@ impl PortalState {
     /// Federation's settings, keys, peer cache and outbox wake-up.
     pub fn federation(&self) -> &crate::federation::Federation {
         &self.inner.federation
+    }
+
+    /// Observations behind `GET /admin/health`. Only tests feed it today.
+    pub fn health(&self) -> &crate::service::admin::HealthBoard {
+        &self.inner.health
     }
 
     /// The real-time event hub (`GET /orgs/{org}/events`).
@@ -577,6 +584,7 @@ pub fn router(state: PortalState) -> Router {
         )
         .route("/admin/orgs", get(admin_orgs))
         .route("/admin/stats", get(admin_stats))
+        .route("/admin/health", get(admin_health))
         .route(
             "/admin/packages/{id}/versions/{v}/block",
             post(admin_block_version),
@@ -1999,6 +2007,13 @@ async fn admin_orgs(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
 
 async fn admin_stats(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
     read!(s, c, |tx, u| admin::admin_stats(tx, u))
+}
+
+async fn admin_health(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
+    let inner = s.inner.clone();
+    let closed = s.events().is_closed();
+    let now = mini_contract::now_ms();
+    read!(s, c, |tx, u| admin::health_report(tx, u, &inner.health, closed, now))
 }
 
 #[derive(Deserialize, Default)]

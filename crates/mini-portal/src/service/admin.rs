@@ -620,6 +620,154 @@ pub fn admin_stats(tx: &mut dyn Tx, user: &User) -> MiniResult<Value> {
     }))
 }
 
+// ---------------------------------------------------------------- live service health (Prompt 49, phase 1)
+
+/// A live observation older than this reads `stale`, never `healthy`.
+pub const HEALTH_FRESH_MS: i64 = 5 * 60_000;
+/// The backup policy when the operator has not set one: a backup no older than a day.
+pub const BACKUP_MAX_AGE_MS: i64 = 24 * 3_600_000;
+
+/// What an observer saw.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Signal {
+    Healthy,
+    Degraded,
+    Down,
+}
+
+impl Signal {
+    fn as_str(self) -> &'static str {
+        match self {
+            Signal::Healthy => "healthy",
+            Signal::Degraded => "degraded",
+            Signal::Down => "down",
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+struct Seen {
+    signal: Signal,
+    observed_at: i64,
+    detail: String,
+}
+
+#[derive(Default)]
+struct BoardState {
+    events: Option<Seen>,
+    provider: Option<Seen>,
+    /// (when the last backup was taken, when someone recorded it)
+    backup: Option<(i64, i64)>,
+    backup_max_age_ms: Option<i64>,
+}
+
+/// What observers have reported about the parts of the portal that cannot be probed inside one request.
+/// Nothing is invented: a part nobody has reported on reads `unknown`. The `record_*` methods are the only
+/// writers; today only tests call them (docs/CHANGE_REQUESTS.md asks for real emitters).
+#[derive(Default)]
+pub struct HealthBoard {
+    inner: std::sync::Mutex<BoardState>,
+}
+
+impl HealthBoard {
+    fn with<R>(&self, f: impl FnOnce(&mut BoardState) -> R) -> R {
+        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        f(&mut g)
+    }
+
+    /// An event-subscriber observation (is a client's stream receiving and delivering collaboration events?).
+    pub fn record_events(&self, signal: Signal, detail: &str, observed_at: i64) {
+        let detail = detail.chars().take(200).collect();
+        self.with(|b| b.events = Some(Seen { signal, observed_at, detail }));
+    }
+
+    /// A provider observation (can teammates use an approved provider?).
+    pub fn record_provider(&self, signal: Signal, detail: &str, observed_at: i64) {
+        let detail = detail.chars().take(200).collect();
+        self.with(|b| b.provider = Some(Seen { signal, observed_at, detail }));
+    }
+
+    /// The last backup: when it was taken and when it was recorded.
+    pub fn record_backup(&self, taken_at: i64, observed_at: i64) {
+        self.with(|b| b.backup = Some((taken_at, observed_at)));
+    }
+
+    /// The operator's backup policy: the oldest a backup may be.
+    pub fn set_backup_max_age_ms(&self, ms: i64) {
+        self.with(|b| b.backup_max_age_ms = Some(ms.max(1)));
+    }
+}
+
+fn component(id: &str, label: &str, workflow: &str, status: &str, observed_at: Option<i64>, now: i64, detail: &str, next: &str) -> Value {
+    json!({
+        "id": id,
+        "label": label,
+        "affectedWorkflow": workflow,
+        "status": status,
+        "observedAt": observed_at,
+        "ageMs": observed_at.map(|t| (now - t).max(0)),
+        "detail": detail,
+        "nextCheck": next,
+    })
+}
+
+/// A recorded observation as a component: `stale` once it is older than [`HEALTH_FRESH_MS`], `unknown` when absent.
+fn from_seen(id: &str, label: &str, workflow: &str, seen: &Option<Seen>, now: i64, next: &str) -> Value {
+    match seen {
+        None => component(id, label, workflow, "unknown", None, now, "Nothing has reported on this yet.", next),
+        Some(s) if now - s.observed_at > HEALTH_FRESH_MS => {
+            let d = format!("Last report is {} min old and may no longer be true: {}", (now - s.observed_at) / 60_000, s.detail);
+            component(id, label, workflow, "stale", Some(s.observed_at), now, &d, next)
+        }
+        Some(s) => component(id, label, workflow, s.signal.as_str(), Some(s.observed_at), now, &s.detail, next),
+    }
+}
+
+/// `GET /admin/health`: per-component state for the portal operator. Portal-wide and metadata only: no
+/// transcript, secret, member name or any organisation's data. `now` is passed in so tests can fix the clock.
+pub fn health_report(tx: &mut dyn Tx, user: &User, board: &HealthBoard, events_closed: bool, now: i64) -> MiniResult<Value> {
+    perm::require(tx, user, Perm::Operate, &Target::Portal)?;
+    // Sign-in is probed for real, now: the account store must answer.
+    let sign_in = match tx.table_count(CountTable::Users) {
+        Ok(n) if n > 0 => component("signIn", "Sign-in", "Teammates signing in and loading their session", "healthy", Some(now), now, "The account store answered just now. This is not a full login.", "Sign in with a test account; if it fails, read the portal log for store or rate-limit errors."),
+        Ok(_) => component("signIn", "Sign-in", "Teammates signing in and loading their session", "down", Some(now), now, "The account store holds no accounts.", "Check the data directory the portal was started with."),
+        Err(_) => component("signIn", "Sign-in", "Teammates signing in and loading their session", "down", Some(now), now, "The account store did not answer.", "Check disk space and the portal log, then restart the portal."),
+    };
+    let events_next = "Open the Portal in a second browser and confirm a board change appears without a refresh; restart the portal if it does not.";
+    let events = if events_closed {
+        component("events", "Collaboration events", "Teammates receiving board, task and message updates live", "down", Some(now), now, "The event hub is shut down: no stream is accepted.", events_next)
+    } else {
+        from_seen("events", "Collaboration events", "Teammates receiving board, task and message updates live", &board.with(|b| b.events.clone()), now, events_next)
+    };
+    let provider = from_seen("provider", "Provider", "Teammates running agents on an approved provider", &board.with(|b| b.provider.clone()), now, "Send one test request through the Gateway screen and check the provider's status page.");
+    let (backup_state, max_age) = board.with(|b| (b.backup, b.backup_max_age_ms.unwrap_or(BACKUP_MAX_AGE_MS)));
+    let backup_next = "Take a backup now and record it, then confirm the policy age on the Server screen.";
+    let backup = match backup_state {
+        None => component("backup", "Backup", "Recovering the portal after data loss", "unknown", None, now, "No backup has been recorded.", backup_next),
+        Some((taken, seen)) => {
+            let age = (now - taken).max(0);
+            let (status, d) = if age > max_age {
+                ("stale", format!("The last backup is {} h old; the policy allows {} h.", age / 3_600_000, max_age / 3_600_000))
+            } else {
+                ("healthy", format!("The last backup is {} h old; the policy allows {} h.", age / 3_600_000, max_age / 3_600_000))
+            };
+            let mut c = component("backup", "Backup", "Recovering the portal after data loss", status, Some(seen), now, &d, backup_next);
+            c["lastBackupAt"] = json!(taken);
+            c["policyMaxAgeMs"] = json!(max_age);
+            c
+        }
+    };
+    let components = vec![sign_in, events, provider, backup];
+    let attention: Vec<Value> = components.iter().filter(|c| c["status"] != "healthy").map(|c| c["id"].clone()).collect();
+    Ok(json!({
+        "generatedAt": now,
+        "freshWithinMs": HEALTH_FRESH_MS,
+        "overall": if attention.is_empty() { "healthy" } else { "attention" },
+        "attention": attention,
+        "components": components,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
