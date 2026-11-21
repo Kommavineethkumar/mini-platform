@@ -3052,6 +3052,8 @@ export interface Queued {
   explicitInteractionMode?: boolean;
   /** A bot that answers this message (with its instructions and limits) instead of the chat's own agent. */
   targetBotId?: string;
+  /** The context the person reviewed for this message (Prompt 35): its run reads only that, or does not start. */
+  contextReview?: ContextReview;
   queuedAt?: number;
 }
 
@@ -3063,6 +3065,8 @@ export interface SendOptions {
   snapshotInteractionMode?: InteractionMode;
   interactionMode?: InteractionMode;
   targetBotId?: string;
+  /** The context the person reviewed before launching (Prompt 35). A reviewed message always starts a run of its own. */
+  contextReview?: ContextReview;
   /** Asked right before the message joins a run (`Admit`). */
   admit?: Admit;
 }
@@ -3190,10 +3194,11 @@ export class AgentSession {
       ...(interactionMode ? { interactionMode } : {}),
       ...(o.interactionMode ? { explicitInteractionMode: true } : {}),
       ...(o.targetBotId ? { targetBotId: o.targetBotId } : {}),
+      ...(o.contextReview ? { contextReview: o.contextReview } : {}),
       queuedAt: this.p.now ? this.p.now() : Date.now(),
     };
     // A message for another mode or another bot is a turn of its own: it never steers the running one.
-    if (how === "steer" && !o.interactionMode && !o.targetBotId && interactionMode === this.runningInteractionMode && this.canSteer()) {
+    if (how === "steer" && !o.interactionMode && !o.targetBotId && !o.contextReview && interactionMode === this.runningInteractionMode && this.canSteer()) {
       if (admit) this.steerAdmitted(q, admit);
       else this.steer(q);
       return q;
@@ -3263,7 +3268,7 @@ export class AgentSession {
     if (at < 0) return false;
     const current = this.state.queue[at];
     const next: Queued = { ...current, ...(typeof patch.text === "string" && patch.text.trim() ? { text: patch.text } : {}), ...(patch.how ? { how: patch.how } : {}) };
-    if (next.how === "steer" && !next.explicitInteractionMode && !next.targetBotId && next.interactionMode === this.runningInteractionMode && this.canSteer()) {
+    if (next.how === "steer" && !next.explicitInteractionMode && !next.targetBotId && !next.contextReview && next.interactionMode === this.runningInteractionMode && this.canSteer()) {
       const admit = this.admits.get(id);
       this.admits.delete(id);
       this.set({ queue: this.state.queue.filter((q) => q.id !== id) });
@@ -3477,6 +3482,7 @@ export class AgentSession {
         const result = await runTurn(this.p, {
           text: next.text,
           attachments: next.attachments,
+          ...(next.contextReview ? { contextReview: next.contextReview } : {}),
           conversationId: this.state.conversationId,
           mustExist: !!this.state.conversationId,
           journalId: next.id.startsWith("out_") ? next.id : undefined,

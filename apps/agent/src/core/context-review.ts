@@ -165,7 +165,7 @@ export function gateContext(
   at: { scope: ContextScope; destination: ContextDestination; denied?: readonly DeniedContextItem[]; now: number },
 ): { allowed: Set<string>; consumed: ConsumedContext } {
   const byId = new Map(current.map((x) => [x.id, x]));
-  const denied = new Set((at.denied ?? []).map((d) => d.id));
+  const denied = new Map((at.denied ?? []).map((d) => [d.id, d.label]));
   const reviewed = new Set(review.items.map((x) => x.id));
   const removed = new Set(review.removed ?? []);
   const problems: { id: string; label?: string; reason: ContextProblem }[] = [];
@@ -175,7 +175,7 @@ export function gateContext(
   const allowed = new Set<string>();
   for (const r of review.items) {
     const cur = byId.get(r.id);
-    if (!cur) problems.push({ id: r.id, reason: denied.has(r.id) ? "denied" : "missing" });
+    if (!cur) problems.push(denied.has(r.id) ? { id: r.id, label: denied.get(r.id), reason: "denied" } : { id: r.id, reason: "missing" });
     else if (cur.revision !== r.revision) problems.push({ id: r.id, label: cur.label, reason: "changed" });
     else allowed.add(r.id);
   }

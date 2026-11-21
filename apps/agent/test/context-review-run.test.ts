@@ -90,7 +90,7 @@ describe("reviewed run (Prompt 35)", () => {
     const r = await runTurn(p, { text: "go", attachments, contextReview: await review(ALPHA, alphaInfo("ALPHA-RULES"), undefined, { onProblem: "omit" }), options: runOpts(ALPHA) });
     expect(p.requests).toHaveLength(1);
     expect(payload(p)).not.toContain("RULES");
-    expect(r.run.consumedContext?.leftOut).toContainEqual({ id: contextItemId("instruction", ALPHA, "AGENTS.md"), reason: "denied" });
+    expect(r.run.consumedContext?.leftOut).toContainEqual({ id: contextItemId("instruction", ALPHA, "AGENTS.md"), label: "AGENTS.md", reason: "denied" });
   });
 
   it("blocks by default when access was lost", async () => {

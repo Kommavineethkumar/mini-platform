@@ -55,7 +55,7 @@ describe("gateContext", () => {
     const s = { ...src(), project: { files: [], text: "", denied: ["AGENTS.md"] } };
     const denied = [{ id: contextItemId("instruction", A, "AGENTS.md"), kind: "instruction" as const, label: "AGENTS.md" }];
     const g = gateContext({ ...review, onProblem: "omit" }, await contextItems(s), { scope: A, destination: dest, denied, now: 5 });
-    expect(g.consumed.leftOut).toContainEqual({ id: denied[0].id, reason: "denied" });
+    expect(g.consumed.leftOut).toContainEqual({ id: denied[0].id, label: denied[0].label, reason: "denied" });
   });
 
   it("records removed items and leaves out ones added after the review", async () => {
