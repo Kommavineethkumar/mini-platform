@@ -6,12 +6,13 @@
 import { signal } from "@preact/signals";
 import { useEffect, useState } from "preact/hooks";
 import { Button, Dialog, Field, Icon } from "@mini/kit";
-import { followPhase, followTarget, type FollowState } from "../core/walkthrough";
+import { followPhase, followTarget, landingProblem, type FollowState } from "../core/walkthrough";
 import { hostOf } from "../core/url";
 import { mini } from "../mini";
-import { evalIn, findIn, navigate, pages, waitLoaded } from "../pages";
+import { evalIn, findIn, navigate, pages, waitLoaded, webviewIdOf } from "../pages";
 import { activeTab, tabs } from "../state";
 import { activate, copyText, openTab } from "../tabActions";
+import { wv } from "../webview";
 import {
   follow, identityFor, inviteCode, newWalkthroughRoomName, openWalkthroughRoom, parseInviteCode, present,
   type Follower, type FollowerView, type Presenter, type WalkthroughRoom,
@@ -38,6 +39,25 @@ let opening: number | null = null;
 
 const following = (follower: Follower) => session.value?.role === "teammate" && session.value.follower === follower;
 
+const withoutHash = (url: string) => url.split("#")[0];
+
+/** Where the tab's network log ends now, so a later read sees only the next navigation (none for a tab without a native view). */
+async function logEnd(tabId: string): Promise<number | undefined> {
+  const id = webviewIdOf(tabId);
+  return id ? wv.network(id, { limit: 1 }).then((r) => r.next).catch(() => undefined) : undefined;
+}
+
+/**
+ * The HTTP status the host logged for the tab's main document at `url` (logged after `since`), or undefined when it has
+ * none: no native view, an engine that doesn't report statuses, or no matching entry. Only the status is read.
+ */
+async function documentStatus(tabId: string, url: string, since: number | undefined): Promise<number | undefined> {
+  const id = webviewIdOf(tabId);
+  if (!id) return undefined;
+  const log = await wv.network(id, { since, limit: 500 }).catch(() => null);
+  return log?.entries.filter((e) => e.type === "document" && withoutHash(e.url) === withoutHash(url)).pop()?.status;
+}
+
 async function openStep(room: WalkthroughRoom, follower: Follower) {
   const step = followTarget(follower.state());
   if (!step || opening !== null) return;
@@ -45,11 +65,15 @@ async function openStep(room: WalkthroughRoom, follower: Follower) {
   let outcome: { ok: true; tabId: string } | { ok: false; reason: string };
   try {
     let tabId = followTab && tabs.value.tabs.some((t) => t.id === followTab) ? followTab : null;
-    if (tabId) { await activate(tabId); await navigate(tabId, step.url); }
+    let since: number | undefined;
+    if (tabId) { await activate(tabId); since = await logEnd(tabId); await navigate(tabId, step.url); }
     else tabId = followTab = await openTab(step.url, { private: identityFor(room.scope).private });
     const loaded = await waitLoaded(tabId, STEP_LOAD_MS);
     const failed = pages.value[tabId]?.failed;
-    outcome = failed || !loaded ? { ok: false, reason: failed ?? "The page did not finish loading." } : { ok: true, tabId };
+    // A page that loads can still be a refusal or a detour to sign in: judge it by the status and the address it landed on.
+    const landed = tabs.value.tabs.find((t) => t.id === tabId)?.url ?? step.url;
+    const problem = failed || (!loaded ? "The page did not finish loading." : landingProblem(step.url, landed, await documentStatus(tabId, landed, since)));
+    outcome = problem ? { ok: false, reason: problem } : { ok: true, tabId };
   } catch (e) {
     outcome = { ok: false, reason: (e as Error).message || "The page could not be opened." };
   }

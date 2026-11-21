@@ -10,9 +10,14 @@ const activeTab = signal<FakeTab | null>(null);
 const tabs = signal<{ tabs: FakeTab[] }>({ tabs: [] });
 const pages = signal<Record<string, { failed?: string }>>({});
 const evalIn = vi.fn(async (): Promise<string> => "");
-const navigate = vi.fn(async (): Promise<void> => undefined);
+const navigate = vi.fn(async (tabId: string, url: string): Promise<void> => {
+  tabs.value = { tabs: tabs.value.tabs.map((t) => (t.id === tabId ? { ...t, url } : t)) };
+});
 const waitLoaded = vi.fn(async (): Promise<boolean> => true);
 const findIn = vi.fn(async () => ({ found: true, count: 1 }));
+const webviewIdOf = vi.fn((tabId: string): string | undefined => `wv-${tabId}`);
+type LogRow = { seq: number; url: string; type?: string; status?: number; ts: number };
+const network = vi.fn(async (_id: string, _a: { since?: number; limit?: number }) => ({ entries: [] as LogRow[], next: 0, complete: true }));
 const openTab = vi.fn(async (url: string, opts: { private?: boolean }): Promise<string> => {
   tabs.value = { tabs: [...tabs.value.tabs, { id: "w", url, title: "", private: !!opts.private }] };
   return "w";
@@ -27,7 +32,8 @@ let follower: Follower & { apply(a: FollowAction): void };
 const follow = vi.fn((): Follower => follower);
 
 vi.mock("../mini", () => ({ mini: { collab: {}, ui: { toast } } }));
-vi.mock("../pages", () => ({ pages, evalIn, navigate, waitLoaded, findIn }));
+vi.mock("../pages", () => ({ pages, evalIn, navigate, waitLoaded, findIn, webviewIdOf }));
+vi.mock("../webview", () => ({ wv: { network } }));
 vi.mock("../state", () => ({ activeTab, tabs }));
 vi.mock("../tabActions", () => ({ activate, copyText, openTab }));
 vi.mock("../walkthroughRoom", async (actual) => ({
@@ -211,6 +217,44 @@ describe("teammate", () => {
     await flush(); await rerender();
     expect(navigate).toHaveBeenCalledWith("w", "https://docs.example/c");
     expect(follower.opened).toHaveBeenCalledWith(2);
+  });
+
+  it("counts a page that loaded with 401 or 403 as not opened, reading only the status the host logged after navigating", async () => {
+    await join();
+    follower.apply({ type: "access", guests: [{ id: "u-me", name: "Me" }], self: "u-me" });
+    network.mockResolvedValueOnce({ entries: [{ seq: 1, url: "https://intranet.example/x#top", type: "document", status: 401, ts: 1 }], next: 2, complete: true });
+    follower.apply({ type: "step", step: step(1, "https://intranet.example/x") });
+    await flush(); await rerender();
+    expect(follower.failed).toHaveBeenCalledWith(1, "401 Unauthorized");
+    expect(follower.opened).not.toHaveBeenCalled();
+    expect(findIn).not.toHaveBeenCalled();
+
+    // The tab now exists: the log's end is taken before navigating, so the old 401 can't be mistaken for the next page.
+    tabs.value = { tabs: [activeTab.value!, { id: "w", url: "https://docs.example/b", title: "B", private: false }] };
+    network.mockResolvedValueOnce({ entries: [], next: 7, complete: true });
+    network.mockResolvedValueOnce({ entries: [{ seq: 7, url: "https://docs.example/b", type: "document", status: 200, ts: 2 }], next: 8, complete: true });
+    follower.apply({ type: "step", step: step(2, "https://docs.example/b") });
+    await flush(); await rerender();
+    expect(network).toHaveBeenLastCalledWith("wv-w", { since: 7, limit: 500 });
+    expect(follower.opened).toHaveBeenCalledWith(2);
+  });
+
+  it("counts a redirect to another site or to a sign-in page as not opened, and never retries it", async () => {
+    await join();
+    follower.apply({ type: "access", guests: [{ id: "u-me", name: "Me" }], self: "u-me" });
+    // The host follows redirects; the tab's address is where it landed.
+    const landOn = (url: string) => { tabs.value = { tabs: [...tabs.value.tabs.filter((t) => t.id !== "w"), { id: "w", url, title: "Sign in", private: false }] }; };
+    openTab.mockImplementationOnce(async () => { landOn("https://accounts.idp.example/authorize?x=1"); return "w"; });
+    follower.apply({ type: "step", step: step(1, "https://docs.example/a") });
+    await flush(); await rerender();
+    expect(follower.failed).toHaveBeenCalledWith(1, "Sent to another site instead (accounts.idp.example)");
+
+    navigate.mockImplementationOnce(async () => landOn("https://docs.example/login?next=%2Fb"));
+    follower.apply({ type: "step", step: step(2, "https://docs.example/b") });
+    await flush(); await rerender();
+    expect(follower.failed).toHaveBeenCalledWith(2, "Sent to a sign-in page instead");
+    expect(follower.opened).not.toHaveBeenCalled();
+    expect(openTab).toHaveBeenCalledTimes(1);
   });
 
   it("stops at once when the presenter takes the teammate off", async () => {
