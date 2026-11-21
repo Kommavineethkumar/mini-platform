@@ -456,9 +456,12 @@ fn parse_glass(v: &Value) -> MiniResult<GlassIpc> {
             }
             let mut panels = Vec::with_capacity(raw.len());
             for p in raw {
-                let panel = GlassPanel::deserialize(p).map_err(|_| MiniError::invalid("A glass panel needs id, x, y, w, h, radius and style."))?;
+                let panel = GlassPanel::deserialize(p).map_err(|_| MiniError::invalid("A glass panel needs id, x, y, w, h, radius and style; depth must be a whole number."))?;
                 if !is_id(&panel.id, false) || panels.iter().any(|q: &GlassPanel| q.id == panel.id) {
                     return Err(MiniError::invalid("Glass panel ids must be unique, valid ids."));
+                }
+                if panel.group.as_deref().is_some_and(|g| !is_id(g, false)) {
+                    return Err(MiniError::invalid("A glass panel's group must be a valid id."));
                 }
                 if !panel.in_range() {
                     return Err(MiniError::invalid("A glass panel is out of range."));
@@ -1119,6 +1122,10 @@ mod tests {
         assert_eq!(panels.len(), 2);
         assert_eq!(panels[0].id, "sidebar");
         assert_eq!(panels[1].tint, Some([0.1, 0.2, 0.3, 0.4]));
+        assert_eq!((panels[0].depth, panels[0].group.as_deref()), (0, None));
+        let deep = r#"{"type":"glass","op":"sync","panels":[{"id":"a","x":0,"y":0,"w":40,"h":40,"radius":20,"style":"regular","depth":2,"group":"toolbar"},{"id":"b","x":50,"y":0,"w":40,"h":40,"radius":20,"style":"regular","depth":1,"group":"toolbar"}]}"#;
+        let ShellIpc::Glass(GlassIpc::Sync(panels)) = parse(deep).unwrap() else { panic!("not a glass sync") };
+        assert_eq!(panels.iter().map(|p| (p.depth, p.group.as_deref())).collect::<Vec<_>>(), [(2, Some("toolbar")), (1, Some("toolbar"))]);
         assert_eq!(parse(r#"{"type":"glass","op":"sync","panels":[]}"#).unwrap(), ShellIpc::Glass(GlassIpc::Sync(vec![])));
         assert_eq!(
             parse(r#"{"type":"glass","op":"config","enabled":true,"wallpaper":"/Users/me/Pictures/sea.jpg"}"#).unwrap(),
@@ -1161,6 +1168,13 @@ mod tests {
             r#"{"type":"glass","op":"config","enabled":true,"reflection":{"angle":361}}"#.into(),
             r#"{"type":"glass","op":"config","enabled":true,"reflection":{"follow":1}}"#.into(),
             r#"{"type":"glass","op":"config","enabled":true,"reflection":[60,40]}"#.into(),
+            r#"{"type":"glass","op":"sync","panels":[{"id":"a","x":0,"y":0,"w":1,"h":1,"radius":0,"style":"regular","depth":3}]}"#.into(),
+            r#"{"type":"glass","op":"sync","panels":[{"id":"a","x":0,"y":0,"w":1,"h":1,"radius":0,"style":"regular","depth":-1}]}"#.into(),
+            r#"{"type":"glass","op":"sync","panels":[{"id":"a","x":0,"y":0,"w":1,"h":1,"radius":0,"style":"regular","depth":1.5}]}"#.into(),
+            r#"{"type":"glass","op":"sync","panels":[{"id":"a","x":0,"y":0,"w":1,"h":1,"radius":0,"style":"regular","group":""}]}"#.into(),
+            r#"{"type":"glass","op":"sync","panels":[{"id":"a","x":0,"y":0,"w":1,"h":1,"radius":0,"style":"regular","group":"no spaces"}]}"#.into(),
+            r#"{"type":"glass","op":"sync","panels":[{"id":"a","x":0,"y":0,"w":1,"h":1,"radius":0,"style":"regular","group":7}]}"#.into(),
+            format!(r#"{{"type":"glass","op":"sync","panels":[{{"id":"a","x":0,"y":0,"w":1,"h":1,"radius":0,"style":"regular","group":"{}"}}]}}"#, "g".repeat(129)),
             r#"{"type":"glass","op":"pointer","x":1}"#.into(),
             r#"{"type":"glass","op":"pointer","x":1,"y":"2"}"#.into(),
             r#"{"type":"glass","op":"pointer","x":1e9,"y":2}"#.into(),

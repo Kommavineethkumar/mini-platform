@@ -55,9 +55,11 @@ pub enum GlassStyle {
     Clear,
 }
 
-/// One glass panel: `{id, x, y, w, h, radius, style, tint?}`. The rect is in the shell's CSS pixels (top-left origin of
-/// the window's shell viewport), `id` is stable across frames, and `tint` is `[r, g, b, a]` in `0..=1` (absent or
-/// `null`: untinted).
+/// One glass panel: `{id, x, y, w, h, radius, style, tint?, depth?, group?}`. The rect is in the shell's CSS pixels
+/// (top-left origin of the window's shell viewport), `id` is stable across frames, and `tint` is `[r, g, b, a]` in
+/// `0..=1` (absent or `null`: untinted). `depth` is the drop shadow, `0..=MAX_DEPTH` (absent: 0, no shadow). Panels with
+/// the same `group` id share one glass container, so neighbours blend into each other the way system glass does
+/// (absent or `null`: on its own); the id is checked by the IPC parser like `id`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct GlassPanel {
     pub id: String,
@@ -69,10 +71,14 @@ pub struct GlassPanel {
     pub style: GlassStyle,
     #[serde(default)]
     pub tint: Option<[f64; 4]>,
+    #[serde(default)]
+    pub depth: u8,
+    #[serde(default)]
+    pub group: Option<String>,
 }
 
 impl GlassPanel {
-    /// Finite numbers in range (the id is checked by the IPC parser).
+    /// Finite numbers in range (the ids are checked by the IPC parser).
     pub fn in_range(&self) -> bool {
         let coord = |v: f64| v.is_finite() && v.abs() <= MAX_COORD;
         let size = |v: f64| v.is_finite() && (0.0..=MAX_COORD).contains(&v);
@@ -83,6 +89,59 @@ impl GlassPanel {
             && self.radius.is_finite()
             && (0.0..=MAX_RADIUS).contains(&self.radius)
             && self.tint.is_none_or(|t| t.iter().all(|c| c.is_finite() && (0.0..=1.0).contains(c)))
+            && self.depth <= MAX_DEPTH
+    }
+}
+
+/// The deepest drop shadow a panel can ask for.
+pub const MAX_DEPTH: u8 = 2;
+/// How close (logical pixels) grouped panels come before their glass starts to blend.
+pub const GROUP_SPACING: f64 = 20.0;
+
+/// A panel's drop shadow, in logical pixels: blur radius, black opacity, and how far it falls below the panel.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Shadow {
+    pub blur: f64,
+    pub opacity: f64,
+    pub drop: f64,
+}
+
+impl Shadow {
+    /// The shadow for `depth` (`None` at 0, and for anything past [`MAX_DEPTH`], which the parser refuses anyway).
+    pub fn for_depth(depth: u8) -> Option<Shadow> {
+        match depth {
+            1 => Some(Shadow { blur: 8.0, opacity: 0.18, drop: 2.0 }),
+            2 => Some(Shadow { blur: 22.0, opacity: 0.28, drop: 8.0 }),
+            _ => None,
+        }
+    }
+
+    /// How far the visible shadow reaches past the panel's edge on any side, rounded up to a whole pixel: the blur
+    /// spreads about twice its radius, plus the drop. The shadow's view is the panel's frame grown by this much.
+    pub fn reach(&self) -> f64 {
+        (self.blur * 2.0 + self.drop).ceil()
+    }
+}
+
+/// The shadow's view for a panel at `frame` (AppKit `(x, y, w, h)`): the frame grown by `reach` on every side.
+pub fn shadow_frame(frame: (f64, f64, f64, f64), reach: f64) -> (f64, f64, f64, f64) {
+    (frame.0 - reach, frame.1 - reach, frame.2 + 2.0 * reach, frame.3 + 2.0 * reach)
+}
+
+/// The corner radius of a `w × h` panel's outline as CoreGraphics draws it: `radius` clamped to half the shorter side
+/// (a larger one is a CoreGraphics error). `None` for an empty panel, which has no outline to shadow or cut out.
+pub fn outline_corner(w: f64, h: f64, radius: f64) -> Option<f64> {
+    (w > 0.0 && h > 0.0).then(|| radius.clamp(0.0, w.min(h) / 2.0))
+}
+
+/// `frame` (AppKit `(x, y, w, h)` in a host `host_h` tall) in a y-up view of the same size: the shadows always live in
+/// one, even when the host is flipped.
+pub fn y_up(frame: (f64, f64, f64, f64), host_h: f64, flipped: bool) -> (f64, f64, f64, f64) {
+    let (x, y, w, h) = frame;
+    if flipped {
+        (x, host_h - y - h, w, h)
+    } else {
+        frame
     }
 }
 
@@ -194,13 +253,13 @@ pub use mac::GlassLayer;
 
 #[cfg(target_os = "macos")]
 mod mac {
-    use super::{bloom_controls, light_axis, panel_frame, rim_path, rim_stops, sheen_shift, sheen_stops, supported, GlassPanel, GlassStyle, Reflection, RIM_WIDTH};
+    use super::{bloom_controls, light_axis, outline_corner, panel_frame, rim_path, rim_stops, shadow_frame, sheen_shift, sheen_stops, supported, y_up, GlassPanel, GlassStyle, Reflection, Shadow, GROUP_SPACING, RIM_WIDTH};
     use crate::geometry::Viewport;
     use objc2::rc::Retained;
     use objc2::runtime::AnyObject;
     use objc2::{AnyThread, MainThreadMarker, MainThreadOnly};
-    use objc2_app_kit::{NSAutoresizingMaskOptions, NSColor, NSGlassEffectView, NSGlassEffectViewStyle, NSImage, NSView, NSWindowOrderingMode};
-    use objc2_core_foundation::{CGPoint, CGRect};
+    use objc2_app_kit::{NSAutoresizingMaskOptions, NSColor, NSGlassEffectContainerView, NSGlassEffectView, NSGlassEffectViewStyle, NSImage, NSView, NSWindowOrderingMode};
+    use objc2_core_foundation::{CFRetained, CGPoint, CGRect, CGSize};
     use objc2_core_graphics::{CGColor, CGPath};
     use objc2_core_image::CIFilter;
     use objc2_foundation::{ns_string, NSArray, NSNumber, NSObjectNSKeyValueCoding, NSPoint, NSRect, NSSize, NSString};
@@ -215,14 +274,64 @@ mod mac {
         mtm: MainThreadMarker,
         wallpaper: Retained<NSView>,
         host: Retained<NSView>,
+        /// The drop shadows: the host's bottom subview, so under every panel, masked by `cutout` to outside them all.
+        shadows: Retained<NSView>,
+        cutout: Retained<CAShapeLayer>,
         overlays: Retained<NSView>,
-        panels: HashMap<String, Retained<NSGlassEffectView>>,
+        panels: HashMap<String, Placed>,
+        groups: HashMap<String, Group>,
         shines: HashMap<String, Shine>,
         reflection: Reflection,
         /// The last pointer position, in shell CSS pixels.
         pointer: Option<(f64, f64)>,
         /// The last `apply`, replayed when the light changes.
         shown: (Vec<GlassPanel>, Viewport, f64),
+    }
+
+    /// A panel in the host: its glass, the `group` whose container holds it (`None`: the host itself), and its drop
+    /// shadow while it has a depth.
+    struct Placed {
+        view: Retained<NSGlassEffectView>,
+        group: Option<String>,
+        shadow: Option<Retained<NSView>>,
+    }
+
+    /// The glass container for one `group` id: a full-size `NSGlassEffectContainerView` in the host, whose content view
+    /// holds the group's panels, so their frames are the same host coordinates as every other panel's.
+    struct Group {
+        container: Retained<NSGlassEffectContainerView>,
+        content: Retained<NSView>,
+    }
+
+    impl Group {
+        fn new(mtm: MainThreadMarker, host: &NSView) -> Self {
+            let fill = NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable;
+            let container = NSGlassEffectContainerView::initWithFrame(NSGlassEffectContainerView::alloc(mtm), host.bounds());
+            container.setAutoresizingMask(fill);
+            container.setSpacing(GROUP_SPACING);
+            let content = NSView::initWithFrame(NSView::alloc(mtm), host.bounds());
+            content.setAutoresizingMask(fill);
+            container.setContentView(Some(&content));
+            host.addSubview(&container);
+            Group { container, content }
+        }
+    }
+
+    /// Fit a panel's drop shadow to the panel at `frame` (y-up, in the shadows view) with outline corner `corner`: the
+    /// view is the frame grown by the shadow's reach, and its layer draws nothing but the shadow of the panel's outline.
+    fn fit_shadow(view: &NSView, frame: (f64, f64, f64, f64), corner: f64, s: Shadow) {
+        let reach = s.reach();
+        let (x, y, w, h) = shadow_frame(frame, reach);
+        view.setFrame(NSRect::new(NSPoint::new(x, y), NSSize::new(w, h)));
+        let Some(layer) = view.layer() else { return };
+        // SAFETY: `corner` is clamped to half the shorter side, as CoreGraphics requires; no transform.
+        let outline = unsafe { CGPath::with_rounded_rect(CGRect::new(CGPoint::new(reach, reach), CGSize::new(frame.2, frame.3)), corner, corner, std::ptr::null()) };
+        layer.setShadowPath(Some(&outline));
+        layer.setShadowColor(Some(&CGColor::new_generic_gray(0.0, 1.0)));
+        layer.setShadowOpacity(s.opacity as f32);
+        layer.setShadowRadius(s.blur);
+        // The shadows view is y-up: a negative offset falls below the panel.
+        layer.setShadowOffset(CGSize::new(0.0, -s.drop));
     }
 
     /// A panel's reflections: a layer-backed view over the panel, clipped to its rounded shape, holding the sheen (a
@@ -330,6 +439,16 @@ mod mac {
             }
             let host = NSView::initWithFrame(NSView::alloc(mtm), parent.bounds());
             host.setAutoresizingMask(fill);
+            let shadows = NSView::initWithFrame(NSView::alloc(mtm), host.bounds());
+            shadows.setAutoresizingMask(fill);
+            shadows.setWantsLayer(true);
+            shadows.setHidden(true);
+            let cutout = CAShapeLayer::new();
+            if let Some(layer) = shadows.layer() {
+                // SAFETY: `cutout` is a fresh layer with no superlayer, as a mask must be, used only as this mask.
+                unsafe { layer.setMask(Some(&cutout)) };
+            }
+            host.addSubview(&shadows);
             let overlays = NSView::initWithFrame(NSView::alloc(mtm), parent.bounds());
             overlays.setAutoresizingMask(fill);
 
@@ -337,7 +456,8 @@ mod mac {
             parent.addSubview_positioned_relativeTo(&wallpaper, NSWindowOrderingMode::Below, Some(wk_view));
             parent.addSubview_positioned_relativeTo(&host, NSWindowOrderingMode::Below, Some(wk_view));
             parent.addSubview_positioned_relativeTo(&overlays, NSWindowOrderingMode::Below, Some(wk_view));
-            Some(GlassLayer { mtm, wallpaper, host, overlays, panels: HashMap::new(), shines: HashMap::new(), reflection: Reflection::default(), pointer: None, shown: Default::default() })
+            let (panels, groups, shines) = (HashMap::new(), HashMap::new(), HashMap::new());
+            Some(GlassLayer { mtm, wallpaper, host, shadows, cutout, overlays, panels, groups, shines, reflection: Reflection::default(), pointer: None, shown: Default::default() })
         }
 
         /// Show exactly `panels`: create unknown ids, move and restyle known ones, remove the rest, and the same for their
@@ -348,20 +468,62 @@ mod mac {
             let r = self.reflection;
             let lit = r.rim > 0.0 || r.sheen > 0.0;
             let pointer = self.pointer.filter(|_| r.follow);
+            let mtm = self.mtm;
+            // The shadows' mask: the window (with room to grow until the next sync) minus every panel's outline, so no
+            // shadow ever shows through glass, not even a neighbour's. Only built while some panel has a shadow.
+            let room = self.shadows.bounds();
+            let (rw, rh) = (room.size.width, room.size.height);
+            let shadowed = panels.iter().any(|p| Shadow::for_depth(p.depth).is_some());
+            // SAFETY: a plain rect, no transform.
+            let mut cut: Option<CFRetained<CGPath>> = shadowed.then(|| unsafe { CGPath::with_rect(CGRect::new(CGPoint::new(-rw, -rh), CGSize::new(3.0 * rw, 3.0 * rh)), std::ptr::null()) });
             CATransaction::begin();
             CATransaction::setDisableActions(true);
             for p in panels {
                 let ((x, y, w, h), radius) = panel_frame(p, viewport, scale, host_h, flipped);
                 let frame = NSRect::new(NSPoint::new(x, y), NSSize::new(w, h));
-                let panel = self.panels.entry(p.id.clone()).or_insert_with(|| {
-                    let panel = NSGlassEffectView::initWithFrame(NSGlassEffectView::alloc(self.mtm), frame);
+                let parent: &NSView = match &p.group {
+                    Some(g) => &self.groups.entry(g.clone()).or_insert_with(|| Group::new(mtm, &self.host)).content,
+                    None => &self.host,
+                };
+                let placed = self.panels.entry(p.id.clone()).or_insert_with(|| {
+                    let view = NSGlassEffectView::initWithFrame(NSGlassEffectView::alloc(mtm), frame);
                     // Keep the distance to the window's top while the window resizes, until the next sync.
                     if !flipped {
-                        panel.setAutoresizingMask(NSAutoresizingMaskOptions::ViewMinYMargin);
+                        view.setAutoresizingMask(NSAutoresizingMaskOptions::ViewMinYMargin);
                     }
-                    self.host.addSubview(&panel);
-                    panel
+                    parent.addSubview(&view);
+                    Placed { view, group: p.group.clone(), shadow: None }
                 });
+                if placed.group != p.group {
+                    placed.view.removeFromSuperview();
+                    parent.addSubview(&placed.view);
+                    placed.group = p.group.clone();
+                }
+                let up = y_up((x, y, w, h), host_h, flipped);
+                let corner = outline_corner(w, h, radius);
+                match (Shadow::for_depth(p.depth), corner) {
+                    (Some(s), Some(corner)) => {
+                        let view = placed.shadow.get_or_insert_with(|| {
+                            let view = NSView::initWithFrame(NSView::alloc(mtm), NSRect::ZERO);
+                            view.setWantsLayer(true);
+                            view.setAutoresizingMask(NSAutoresizingMaskOptions::ViewMinYMargin);
+                            self.shadows.addSubview(&view);
+                            view
+                        });
+                        fit_shadow(view, up, corner, s);
+                    }
+                    _ => {
+                        if let Some(view) = placed.shadow.take() {
+                            view.removeFromSuperview();
+                        }
+                    }
+                }
+                if let (Some(whole), Some(corner)) = (&cut, corner) {
+                    // SAFETY: `corner` is clamped to half the shorter side, as CoreGraphics requires; no transform.
+                    let outline = unsafe { CGPath::with_rounded_rect(CGRect::new(CGPoint::new(up.0, up.1), CGSize::new(w, h)), corner, corner, std::ptr::null()) };
+                    cut = CGPath::new_copy_by_subtracting_path(Some(whole), Some(&outline), false).or(cut);
+                }
+                let panel = &placed.view;
                 panel.setFrame(frame);
                 panel.setCornerRadius(radius);
                 panel.setStyle(match p.style {
@@ -377,13 +539,27 @@ mod mac {
                 }
             }
             let keep: HashSet<&str> = panels.iter().map(|p| p.id.as_str()).collect();
-            self.panels.retain(|id, panel| {
+            self.panels.retain(|id, placed| {
                 let kept = keep.contains(id.as_str());
                 if !kept {
-                    panel.removeFromSuperview();
+                    placed.view.removeFromSuperview();
+                    if let Some(shadow) = &placed.shadow {
+                        shadow.removeFromSuperview();
+                    }
                 }
                 kept
             });
+            let used: HashSet<&str> = panels.iter().filter_map(|p| p.group.as_deref()).collect();
+            self.groups.retain(|id, group| {
+                let kept = used.contains(id.as_str());
+                if !kept {
+                    group.container.removeFromSuperview();
+                }
+                kept
+            });
+            self.cutout.setFrame(room);
+            self.cutout.setPath(cut.as_deref());
+            self.shadows.setHidden(cut.is_none());
             self.shines.retain(|id, shine| {
                 let kept = lit && keep.contains(id.as_str());
                 if !kept {
@@ -472,7 +648,7 @@ mod tests {
     use super::*;
 
     fn panel(x: f64, y: f64, w: f64, h: f64) -> GlassPanel {
-        GlassPanel { id: "sidebar".into(), x, y, w, h, radius: 16.0, style: GlassStyle::Regular, tint: None }
+        GlassPanel { id: "sidebar".into(), x, y, w, h, radius: 16.0, style: GlassStyle::Regular, tint: None, depth: 0, group: None }
     }
 
     #[test]
@@ -506,10 +682,47 @@ mod tests {
     #[test]
     fn panels_parse_from_the_wire_shape() {
         let p: GlassPanel = serde_json::from_str(r#"{"id":"card.1","x":1,"y":2,"w":3,"h":4,"radius":12,"style":"clear","tint":[1,0.5,0,0.2]}"#).unwrap();
-        assert_eq!(p, GlassPanel { id: "card.1".into(), x: 1.0, y: 2.0, w: 3.0, h: 4.0, radius: 12.0, style: GlassStyle::Clear, tint: Some([1.0, 0.5, 0.0, 0.2]) });
+        assert_eq!(p, GlassPanel { id: "card.1".into(), x: 1.0, y: 2.0, w: 3.0, h: 4.0, radius: 12.0, style: GlassStyle::Clear, tint: Some([1.0, 0.5, 0.0, 0.2]), depth: 0, group: None });
         let p: GlassPanel = serde_json::from_str(r#"{"id":"a","x":0,"y":0,"w":1,"h":1,"radius":0,"style":"regular","tint":null}"#).unwrap();
         assert_eq!(p.tint, None);
+        let p: GlassPanel = serde_json::from_str(r#"{"id":"a","x":0,"y":0,"w":1,"h":1,"radius":0,"style":"regular","depth":2,"group":"toolbar"}"#).unwrap();
+        assert_eq!((p.depth, p.group.as_deref()), (2, Some("toolbar")));
+        let p: GlassPanel = serde_json::from_str(r#"{"id":"a","x":0,"y":0,"w":1,"h":1,"radius":0,"style":"regular","group":null}"#).unwrap();
+        assert_eq!((p.depth, p.group), (0, None));
         assert!(serde_json::from_str::<GlassPanel>(r#"{"id":"a","x":0,"y":0,"w":1,"h":1,"radius":0,"style":"frosted"}"#).is_err());
+        for depth in ["-1", "1.5", "\"1\"", "256"] {
+            let json = format!(r#"{{"id":"a","x":0,"y":0,"w":1,"h":1,"radius":0,"style":"regular","depth":{depth}}}"#);
+            assert!(serde_json::from_str::<GlassPanel>(&json).is_err(), "{depth}");
+        }
+    }
+
+    #[test]
+    fn shadows_grow_with_depth() {
+        assert_eq!(Shadow::for_depth(0), None);
+        assert_eq!(Shadow::for_depth(MAX_DEPTH + 1), None);
+        let (one, two) = (Shadow::for_depth(1).unwrap(), Shadow::for_depth(2).unwrap());
+        assert!(two.blur > one.blur && two.opacity > one.opacity && two.drop > one.drop);
+        assert!([one, two].iter().all(|s| s.opacity < 0.5 && s.drop >= 0.0));
+        assert_eq!(one.reach(), 18.0);
+        assert_eq!(two.reach(), 52.0);
+        assert_eq!(shadow_frame((100.0, 50.0, 200.0, 80.0), 18.0), (82.0, 32.0, 236.0, 116.0));
+        assert!(GlassPanel { depth: MAX_DEPTH, ..panel(0.0, 0.0, 10.0, 10.0) }.in_range());
+        assert!(!GlassPanel { depth: MAX_DEPTH + 1, ..panel(0.0, 0.0, 10.0, 10.0) }.in_range());
+    }
+
+    #[test]
+    fn outlines_fit_the_panel() {
+        assert_eq!(outline_corner(100.0, 40.0, 12.0), Some(12.0));
+        assert_eq!(outline_corner(100.0, 40.0, 999.0), Some(20.0));
+        assert_eq!(outline_corner(100.0, 40.0, 0.0), Some(0.0));
+        assert_eq!(outline_corner(0.0, 40.0, 12.0), None);
+        assert_eq!(outline_corner(100.0, 0.0, 12.0), None);
+    }
+
+    #[test]
+    fn shadows_live_y_up() {
+        assert_eq!(y_up((10.0, 20.0, 30.0, 40.0), 600.0, false), (10.0, 20.0, 30.0, 40.0));
+        assert_eq!(y_up((10.0, 20.0, 30.0, 40.0), 600.0, true), (10.0, 540.0, 30.0, 40.0));
     }
 
     #[test]
