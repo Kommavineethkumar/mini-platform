@@ -113,6 +113,25 @@ pub trait Tx: escalation::EscalationTx {
     fn project_update_by_id(&mut self, id: &str) -> MiniResult<Option<ProjectUpdate>>;
     fn project_updates(&mut self, project_id: &str, limit: i64) -> MiniResult<Vec<ProjectUpdate>>;
     fn delete_project_update(&mut self, id: &str) -> MiniResult<()>;
+    // Decision records (append-only versions on a "Decision" task, and the work reviewed under each; `service::decisions`).
+    fn insert_decision_version(&mut self, v: &DecisionVersion) -> MiniResult<()>;
+    /// Every version of the decision, oldest first.
+    fn decision_versions(&mut self, task_id: &str) -> MiniResult<Vec<DecisionVersion>>;
+    /// Moves a `suggested` version to `approved` or `declined`; false when it was not `suggested` (already decided).
+    fn decide_decision_version(
+        &mut self,
+        task_id: &str,
+        version: i64,
+        status: DecisionStatus,
+        by: &str,
+        at: i64,
+    ) -> MiniResult<bool>;
+    /// False when the same work was already recorded under the same version.
+    fn insert_decision_ref(&mut self, r: &DecisionRef) -> MiniResult<bool>;
+    /// The decisions a piece of work was reviewed under, oldest first.
+    fn decision_refs_for_work(&mut self, kind: DecisionLinkKind, id: &str) -> MiniResult<Vec<DecisionRef>>;
+    /// The work reviewed under a decision, oldest first.
+    fn decision_refs_for_decision(&mut self, task_id: &str) -> MiniResult<Vec<DecisionRef>>;
     fn scope_members(&mut self, scope: MemberScope, id: &str) -> MiniResult<Vec<ScopeMember>>;
     fn scope_member_role(
         &mut self,
@@ -321,6 +340,11 @@ pub trait Tx: escalation::EscalationTx {
     fn joint_run(&mut self, org_id: &str, id: &str) -> MiniResult<Option<JointRunRow>>;
     fn joint_runs_for_org(&mut self, org_id: &str) -> MiniResult<Vec<JointRunRow>>;
     fn put_joint_run(&mut self, r: &JointRunRow) -> MiniResult<()>;
+    // boundary releases (Prompt 52): one action that two teams must each authorise
+    fn boundary_release(&mut self, id: &str) -> MiniResult<Option<BoundaryReleaseRow>>;
+    /// Every release proposed on a work order, newest first.
+    fn boundary_releases_for_work_order(&mut self, work_order_id: &str) -> MiniResult<Vec<BoundaryReleaseRow>>;
+    fn put_boundary_release(&mut self, r: &BoundaryReleaseRow) -> MiniResult<()>;
     fn scoped_skills_latest(&mut self, org_id: &str, scope_kind: &str, scope_id: &str) -> MiniResult<Vec<ScopedSkillRow>>;
     fn scoped_skill_versions(&mut self, org_id: &str, scope_kind: &str, scope_id: &str, name: &str) -> MiniResult<Vec<ScopedSkillRow>>;
     fn scoped_skill_max_version(&mut self, org_id: &str, scope_kind: &str, scope_id: &str, name: &str) -> MiniResult<i64>;
@@ -347,6 +371,13 @@ pub trait Tx: escalation::EscalationTx {
     fn insert_access_review_item(&mut self, i: &AccessReviewItemRow) -> MiniResult<()>;
     fn decide_access_review_item(&mut self, review_id: &str, user_id: &str, decision: &str, reviewer_id: &str, note: &str, at: i64) -> MiniResult<u64>;
     fn remove_scope_member(&mut self, scope: MemberScope, id: &str, user_id: &str) -> MiniResult<u64>;
+
+    // access notices
+    fn insert_access_notice(&mut self, n: &AccessNotice) -> MiniResult<()>;
+    /// The person's notices, newest first (the latest 100).
+    fn access_notices_for_user(&mut self, user_id: &str) -> MiniResult<Vec<AccessNotice>>;
+    /// Drops one notice: the person was let back in, so it no longer explains anything.
+    fn delete_access_notice(&mut self, id: &str) -> MiniResult<()>;
 
     // OIDC SSO
     fn org_sso(&mut self, org_id: &str) -> MiniResult<Option<SsoRow>>;
@@ -375,6 +406,16 @@ pub trait Tx: escalation::EscalationTx {
     /// Hard-deletes snapshots that expired before `before`; returns how many.
     fn delete_expired_snapshots(&mut self, before: i64) -> MiniResult<u64>;
 
+    // cross-team work orders
+    fn insert_work_order(&mut self, w: &WorkOrderRow) -> MiniResult<()>;
+    fn work_order_by_id(&mut self, id: &str) -> MiniResult<Option<WorkOrderRow>>;
+    /// The order a requesting team already sent under this key, if any.
+    fn work_order_by_key(&mut self, from_workspace_id: &str, dedupe_key: &str) -> MiniResult<Option<WorkOrderRow>>;
+    /// Every order a workspace sent or received, newest first.
+    fn work_orders_for_workspace(&mut self, workspace_id: &str) -> MiniResult<Vec<WorkOrderRow>>;
+    /// Writes the order's changeable fields if it is still in `was`; false when someone else moved it first.
+    fn update_work_order(&mut self, w: &WorkOrderRow, was: WorkOrderStatus) -> MiniResult<bool>;
+
     // release readiness decision records (Prompt 60; crate::release_decision)
     fn release_insert_record(&mut self, r: &crate::release_decision::RecordRow) -> MiniResult<()>;
     fn release_record(&mut self, id: &str) -> MiniResult<Option<crate::release_decision::RecordRow>>;
@@ -396,6 +437,17 @@ pub trait Tx: escalation::EscalationTx {
     fn gateway_usage_sum(&mut self, org_id: &str, filter: &UsageFilter) -> MiniResult<UsageTotals>;
     /// `(workspace id or "", totals)` of one month, biggest spender first.
     fn gateway_usage_by_workspace(&mut self, org_id: &str, month_ym: &str) -> MiniResult<Vec<(String, UsageTotals)>>;
+    /// `(user id, totals)` of one month, biggest spender first: who used the budget.
+    fn gateway_usage_by_user(&mut self, org_id: &str, month_ym: &str) -> MiniResult<Vec<(String, UsageTotals)>>;
+    /// Records one gateway decision (`org_gateway_requests`).
+    fn gateway_request_insert(&mut self, row: &GatewayRequestRow) -> MiniResult<()>;
+    /// Moves a `waiting` request to its final `state` with what it cost. A request that is no longer `waiting` is left alone.
+    fn gateway_request_finish(&mut self, id: &str, state: &str, reason: Option<&str>, usage: &UsageTotals, at: i64) -> MiniResult<bool>;
+    /// Sum of the admission estimates (`cost_micros`) of calls still `waiting` since `since` (ms), narrowed to a workspace
+    /// and/or member when given. Counts calls in flight against the budgets before they are booked.
+    fn gateway_inflight_micros(&mut self, org_id: &str, workspace_id: Option<&str>, user_id: Option<&str>, since: i64) -> MiniResult<i64>;
+    /// Decided requests of one org, newest first.
+    fn gateway_requests(&mut self, org_id: &str, filter: &GatewayRequestFilter) -> MiniResult<Vec<GatewayRequestRow>>;
 
     // shared team bots
     fn bots_for_org(&mut self, org_id: &str) -> MiniResult<Vec<BotRow>>;

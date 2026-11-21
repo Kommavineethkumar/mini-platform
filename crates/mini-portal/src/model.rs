@@ -214,6 +214,59 @@ pub struct ProjectUpdate {
     pub created_at: i64,
 }
 
+str_enum!(
+    /// Where a decision version stands. A version is written `suggested` and changes at most once, to `approved` or
+    /// `declined`; nothing else about it is ever edited (see `service::decisions`).
+    DecisionStatus { Suggested => "suggested", Approved => "approved", Declined => "declined" }
+);
+str_enum!(
+    /// What a decision version links to: shared evidence (`decision_versions.evidence_json`) or reviewed work
+    /// (`decision_refs.ref_kind`).
+    DecisionLinkKind { Task => "task", Snapshot => "snapshot" }
+);
+
+/// One piece of evidence a decision version cites. Kept as written; whether a reader may still open it is decided on read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DecisionEvidence {
+    pub kind: DecisionLinkKind,
+    pub id: String,
+}
+
+/// One append-only version of a decision record. The decision itself is an ordinary task labelled "Decision"; its versions
+/// carry the owner, outcome and rationale. The current decision is the highest `approved` version.
+#[derive(Debug, Clone)]
+pub struct DecisionVersion {
+    pub task_id: String,
+    /// 1, 2, 3… per task, in the order versions were written.
+    pub version: i64,
+    /// The approved version this one was written against (None when there was none yet).
+    pub base_version: Option<i64>,
+    pub status: DecisionStatus,
+    pub owner_id: String,
+    pub outcome: String,
+    pub rationale: String,
+    pub evidence: Vec<DecisionEvidence>,
+    /// `YYYY-MM-DD`, as the writer gave it.
+    pub review_date: Option<String>,
+    pub created_by: String,
+    pub created_at: i64,
+    /// Who approved or declined it, and when.
+    pub decided_by: Option<String>,
+    pub decided_at: Option<i64>,
+}
+
+/// A piece of work (a task or a shared artifact) reviewed under a given decision version. Append-only: a second review
+/// under a later version adds a row; the latest row is the version that applied the last time the work was reviewed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DecisionRef {
+    pub decision_task_id: String,
+    pub ref_kind: DecisionLinkKind,
+    pub ref_id: String,
+    pub version: i64,
+    pub created_by: String,
+    pub created_at: i64,
+}
+
 /// Which membership table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MemberScope {
@@ -509,6 +562,19 @@ pub struct JointRunRow {
     pub updated_at: i64,
 }
 
+/// One boundary release (Prompt 52): the `service::boundary_release::Release` as JSON, plus the columns the portal
+/// looks it up by. `state` is what was last stored (parked, published or stopped); expiry is worked out on reading.
+#[derive(Debug, Clone)]
+pub struct BoundaryReleaseRow {
+    pub org_id: String,
+    pub id: String,
+    pub work_order_id: String,
+    pub state: String,
+    pub body: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
 #[derive(Debug, Clone)]
 pub struct ScopedSkillRow {
     pub org_id: String,
@@ -553,6 +619,24 @@ pub struct AccessReviewRow {
 pub struct AccessReviewItemRow {
     pub review_id: String, pub user_id: String, pub role_snapshot: String, pub decision: String,
     pub reviewer_id: Option<String>, pub note: Option<String>, pub decided_at: Option<i64>,
+}
+
+/// Why someone no longer sees a project or workspace: written when they are removed from it, read back only by them.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccessNotice {
+    pub id: String,
+    pub user_id: String,
+    pub org_id: String,
+    /// `project` or `workspace`.
+    pub scope_kind: String,
+    pub scope_id: String,
+    /// The name when it happened: a later rename does not change what they were told.
+    pub scope_name: String,
+    pub removed_by: Option<String>,
+    /// How: `members` (a member list change) or `access_review`.
+    pub via: String,
+    pub at: i64,
 }
 
 #[derive(Debug, Clone)]
@@ -629,6 +713,77 @@ pub struct SnapshotRow {
     pub pinned_by: Option<String>,
 }
 
+str_enum!(
+    /// Where a cross-team work order stands. `Submitted` and `Clarifying` still wait on the receiving team's lead, and
+    /// are the only states the requester can withdraw from; the rest are settled or in the receiving team's hands.
+    WorkOrderStatus {
+        Submitted => "submitted", Clarifying => "clarifying", Accepted => "accepted",
+        Declined => "declined", Withdrawn => "withdrawn", Delivered => "delivered"
+    }
+);
+impl WorkOrderStatus {
+    /// Still waiting on the receiving team's decision.
+    pub fn is_open(self) -> bool {
+        matches!(self, Self::Submitted | Self::Clarifying)
+    }
+}
+
+/// A link one side chose to show the other on a work order. Nothing else of either workspace travels with it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkOrderLink {
+    pub label: String,
+    pub url: String,
+}
+
+/// One step in a work order's life, kept so both teams read the same trail.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorkOrderEvent {
+    pub at: i64,
+    /// User id of whoever took the step.
+    pub by: String,
+    /// submit | clarify | answer | accept | decline | withdraw | deliver
+    pub action: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+/// What the receiving team hands back: a summary and the links it chose to share, never its board or chats.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkOrderResult {
+    pub summary: String,
+    #[serde(default)]
+    pub links: Vec<WorkOrderLink>,
+    pub delivered_by: String,
+    pub delivered_at: i64,
+}
+
+/// Work one team (a workspace) asks of another in the same org, without either joining the other's workspace.
+#[derive(Debug, Clone)]
+pub struct WorkOrderRow {
+    pub id: String,
+    pub org_id: String,
+    pub from_workspace_id: String,
+    pub to_workspace_id: String,
+    pub requested_by: String,
+    /// The requester's own key for this request: sending it again returns the first order instead of a second.
+    pub dedupe_key: String,
+    pub objective: String,
+    pub acceptance: String,
+    pub links: Vec<WorkOrderLink>,
+    pub status: WorkOrderStatus,
+    pub decided_by: Option<String>,
+    pub decided_at: Option<i64>,
+    /// The receiving team's accountable person, named when the order is accepted.
+    pub owner_user_id: Option<String>,
+    /// The registered Agent that person may use for it, if any.
+    pub bot_id: Option<String>,
+    pub result: Option<WorkOrderResult>,
+    pub history: Vec<WorkOrderEvent>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
 /// The org model gateway settings. `config` holds the provider secrets, so it is never serialized to a client as is
 /// (see `service::gateway`).
 #[derive(Debug, Clone)]
@@ -655,6 +810,39 @@ pub struct UsageFilter {
     pub day_ymd: Option<String>,
     pub workspace_id: Option<String>,
     pub user_id: Option<String>,
+}
+
+/// One request the model gateway decided on (`org_gateway_requests`): who, which workspace and model, what was decided and why,
+/// and what it cost once settled. Never the prompt, the reply or a key. `state` is `waiting` (admitted, no settled reply yet),
+/// `allowed` (settled and booked), `declined` (refused by a rule before anything was sent) or `failed` (the provider failed;
+/// nothing booked).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GatewayRequestRow {
+    pub id: String,
+    pub org_id: String,
+    pub workspace_id: String,
+    pub user_id: String,
+    pub at: i64,
+    pub client_request_id: Option<String>,
+    pub run_id: Option<String>,
+    pub model: String,
+    pub provider_kind: String,
+    pub state: String,
+    pub reason: Option<String>,
+    pub scope: Option<String>,
+    pub usage: UsageTotals,
+    pub updated_at: i64,
+}
+
+/// Which decided requests to list, newest first. `None` fields do not narrow.
+#[derive(Debug, Clone, Default)]
+pub struct GatewayRequestFilter {
+    pub user_id: Option<String>,
+    pub workspace_id: Option<String>,
+    pub run_id: Option<String>,
+    pub client_request_id: Option<String>,
+    pub since_ms: i64,
+    pub limit: i64,
 }
 
 /// A shared team bot blueprint an org (or one workspace) publishes for its members' agents.

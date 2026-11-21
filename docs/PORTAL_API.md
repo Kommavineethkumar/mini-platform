@@ -70,6 +70,7 @@ Single objects are wrapped under their name and lists under the plural name; the
 | `GET /orgs/{o}/audit?actor=&action=&target=&since=&limit=` · `GET /orgs/{o}/audit.csv?...` | `{audit}` · RFC-4180 CSV |
 | `GET/POST /orgs/{o}/webhooks` · `PATCH/DELETE …/{id}` · `GET …/{id}/deliveries` · `POST …/{id}/test` | `{webhooks}` · `{webhook}` · `{ok}` · `{deliveries}` · `{delivery, queued}` |
 | `GET/POST /orgs/{o}/access-reviews` · `GET /access-reviews/{id}` · `POST …/items/{userId}/decide` · `POST …/close` | `{reviews}` · `{review, items}` |
+| `GET /projects/{p}/access` · `POST …/access/preview` · `POST …/access/apply` · `GET /me/access-notices` | `{project, surfaces, people, fingerprint}` · preview · `{preview, verification, fingerprint}` · `{notices}` |
 | `GET /orgs/{o}/devices` · `POST …/approve` · `…/revoke` | `{devices}` · `{device}` |
 | `GET/POST /orgs/{o}/agent-requests` · `GET /agent-requests/{id}` · `POST …/decide` | `{requests}` · `{request}` |
 | `GET /orgs/{o}/overview` | `{orgId, members:{total, active, offboarding, byRole}, invited, devices:{total, byStatus}, pendingApprovals:{listings, agentRequests, total}, listings, activity:[{day, count}]}` |
@@ -80,12 +81,15 @@ Single objects are wrapped under their name and lists under the plural name; the
 | `GET /tasks/{id}` | `{task, comments}` |
 | `DELETE /tasks/{id}` | `{ok: true}` |
 | `GET /tasks/{id}/comments` · `POST /tasks/{id}/comments` | `{comments}` · `{comment}` |
+| `GET /tasks/{id}/decision` · `POST /tasks/{id}/decision/versions` · `POST /tasks/{id}/decision/versions/{n}/approve\|decline` · `POST /tasks/{id}/decision/reviews` · `GET /tasks/{id}/decisions` · `GET /orgs/{o}/snapshots/{id}/decisions` | `{decision, current, versions, reviewedWork, canSuggest}` · `{version}` · `{version}` · `{review}` · `{decisions}` · `{decisions}` |
 | `GET /orgs/{o}/tasks` | `{tasks}` |
 | `GET /orgs/{o}/apps` | `{apps}` (§ App configuration) |
 | `GET/PUT /orgs/{o}/apps/{appId}/config` · `GET/PUT /workspaces/{ws}/apps/{appId}/config` · `GET/PUT /projects/{p}/apps/{appId}/config` | config object (§ App configuration) |
 | `GET/POST /orgs/{o}/board-templates` · `DELETE …/{id}` · `POST …/{id}/apply` | `{templates}` · `{template}` · `{ok}` · apply result (§ Board templates) |
 | `GET /orgs/{o}/events?since=&limit=` | `{events:[{seq, ts, action, actorId, workspaceId?, projectId?, targetType?, targetId?, detail}], nextSeq, resync}` or a `text/event-stream` (§ Org events) |
 | `GET/POST /orgs/{o}/snapshots` · `GET /snapshots/{id}` · `DELETE /snapshots/{id}` | `{snapshots}` · `{snapshot}` · `{snapshot}` · `{ok: true}` (§ Shared snapshots) |
+| `GET/POST /workspaces/{ws}/work-orders` · `GET /work-orders/{id}` · `POST /work-orders/{id}/{step}` | `{sent, received, teams}` · `{order, duplicate}` · `{order}` · `{order, repeated}` (§ Cross-team work orders) |
+| `GET/POST /work-orders/{id}/releases` · `GET /boundary-releases/{id}` · `POST /boundary-releases/{id}/{step}` | `{releases}` · `{release}` · `{release}` · `{release, repeated}` (§ Boundary releases) |
 | `GET/POST /orgs/{o}/release-records` · `GET /orgs/{o}/release-records/{id}[?version=]` · `POST …/{id}/items` · `…/sync` · `…/signoff` · `…/decision` | `{records}` · record view · new version · new version · sign-off · decision (§ Release decision records) |
 | `GET /admin/orgs` · `GET /admin/stats` | `{orgs}` · counts object |
 
@@ -450,12 +454,85 @@ A snapshot is a read-only picture of something a member chose to share with the 
 
 Published `data` policies may set `defaultSnapshotRetentionDays` and `maxSnapshotRetentionDays` to positive integers. When expiry is omitted, the default is applied (or the existing 30-day default if unset), capped at the configured maximum. Explicit `expiresAt` or `expiresInSec` beyond the maximum returns `400 invalid_input`.
 
+## Decision records (Prompt 38)
+
+A decision is an ordinary task labelled `Decision` (case-insensitive; the Team Board's decision template is unchanged). Its versions are append-only rows beside it (`crates/mini-portal/src/service/decisions.rs`), so the past is never edited: a new version supersedes the old one.
+
+* Who may do what: anyone who can read the decision task (`ReadTasks`) can read it; anyone who can write tasks there (`WriteTasks`) can suggest a version and record a review; only the version's owner or a project manager (`ManageProject`, or `ManageWorkspace` for a task with no project) can approve or decline (`can_decide`). Calling any of these routes on a task without the label is `400 invalid_input`; a task the caller cannot read is `404`.
+* `GET /tasks/{id}/decision` → `{decision: {taskId, title, workspaceId, projectId}, current, versions, reviewedWork, canSuggest}`. `current` is the highest **approved** version (or `null`); `versions` lists every version, newest first. A version is `{taskId, version, baseVersion, status: suggested|approved|declined, current, superseded, owner, outcome, rationale, evidence, reviewDate, reviewDue, createdBy, createdAt, decidedBy, decidedAt}` (people are `{id, name}`). Each `evidence` item is `{kind: task|snapshot, id, readable, title?}`: work the reader can no longer open stays listed with `readable: false` and no title. `reviewedWork` items are `{kind, id, title, version, stillApplies, reviewedBy, reviewedAt}`, and only work the reader can open is listed.
+* `POST /tasks/{id}/decision/versions {ownerId, outcome, rationale, evidence?: [{kind, id}], reviewDate?: "YYYY-MM-DD", baseVersion?}` → `{version}` with status `suggested`. `outcome` is 1–2,000 characters and `rationale` 1–10,000, with at most 20 evidence links, each one the writer can open now; the owner must be able to read the decision. Secrets are refused (`400`, `detail.code: "secrets_detected"`). `baseVersion` is the approved version the writer was looking at (omit it when there is none yet); if it is not the current approved version, the answer is `409 conflict` with `detail.currentVersion`.
+* `POST /tasks/{id}/decision/versions/{n}/approve` or `/decline` → `{version}`. Only a `suggested` version can be decided (`409` otherwise), and a suggestion written against an approved version that is no longer current cannot be approved (`409`; it can still be declined). Approving does not change the version's `reviewDate`.
+* `POST /tasks/{id}/decision/reviews {kind: task|snapshot, id}` → `{review: {kind, id, title, version, added}}`: records that this work was reviewed under the current approved version (`400` when there is none). Recording the same work under the same version again is a no-op (`added: false`).
+* `GET /tasks/{id}/decisions` and `GET /orgs/{o}/snapshots/{id}/decisions` → `{decisions: [{decision: {taskId, title}, reviewedUnder, current, stillApplies, reviewedAt}]}`: each decision this work was last reviewed under that the reader may see, with the version that applied then and the version that applies now.
+* Deleting a decision task that has versions is `409 conflict`: supersede it instead. Reviewed work and evidence can still be deleted; the record keeps the links and shows them as unreadable.
+* Audit: `decision.suggest`, `decision.approve`, `decision.decline`, `decision.review` (target kind `task`, the decision task).
+* Stored shape (for export): `decision_versions(task_id, version, base_version, status, owner_id, outcome, rationale, evidence_json, review_date, created_by, created_at, decided_by, decided_at)`, primary key `(task_id, version)`; `decision_refs(decision_task_id, ref_kind, ref_id, version, created_by, created_at)`, primary key `(decision_task_id, ref_kind, ref_id, version)`. Both cascade when the decision task goes.
+## Cross-team work orders
+
+One team (a workspace) asks another team in the same org for a piece of work. Neither side joins the other's workspace: the order is the only thing both teams read, and it carries only what each side put on it. Nothing of either workspace's board, chats or artifacts travels with it.
+
+A **lead** of a team is a workspace admin, or the workspace's named lead (`leadUserId`) while they can still work on its tasks. Membership is checked on every call, so someone who leaves a team loses its orders at once, and the team keeps them.
+
+* `GET /workspaces/{ws}/work-orders` → `{sent, received, teams}`. Anyone who can see the workspace. `teams` is the other workspaces of the org as `{id, name}` only, and only for callers who may send; otherwise `[]`.
+* `POST /workspaces/{ws}/work-orders {to, objective, acceptance, links?: [{label?, url}], key?}` → `{order, duplicate}`. Anyone who can work on the workspace's tasks (not guests).
+  * `to`: another workspace of the same org. `objective`, `acceptance`: required, at most 2000 characters. `links`: at most 10, `http(s)` only, URL at most 2000 characters, label at most 120.
+  * **Secrets are refused.** A credential in the objective, the acceptance condition or a link is `400 invalid_input`; nothing is stored.
+  * **Duplicates.** Repeating a `key` (at most 120 characters) returns the first order with `duplicate: true`; the same key with different content is `409 conflict`. With no key, the same requester repeating the same still-open request also gets the first order back.
+* `GET /work-orders/{id}` → `{order}`. `404` for anyone on neither team (the portal never says whether it exists).
+* `POST /work-orders/{id}/{step} {note?, owner?, bot?, summary?, links?}` → `{order, repeated}`. Repeating a step that already took effect returns the order with `repeated: true`; a step someone else got to first is `409 conflict`.
+
+| Step | Who | From | To | Needs |
+|---|---|---|---|---|
+| `clarify` | a lead of the receiving team | `submitted` | `clarifying` | `note` (the question) |
+| `answer` | anyone who can work on the requesting team's tasks | `clarifying` | `submitted` | `note` |
+| `accept` | a lead of the receiving team | `submitted`, `clarifying` | `accepted` | `owner?` (the accountable person; defaults to the accepting lead; must be able to work on the receiving team's tasks), `bot?` (an Agent registered for the receiving team or the whole org) |
+| `decline` | a lead of the receiving team | `submitted`, `clarifying` | `declined` | `note` (the reason) |
+| `withdraw` | the requester, or a lead of the requesting team | `submitted`, `clarifying` | `withdrawn` | `note?` |
+| `deliver` | the accountable person, or a lead of the receiving team | `accepted` | `delivered` | `summary`, `links?` |
+
+`order`: `id, status, side` (`requesting` \| `receiving` \| `both`), `from`, `to`, `requestedBy`, `objective`, `acceptance`, `links`, `decidedBy?`, `decidedAt?`, `owner?`, `agent?`, `result?: {summary, links, deliveredBy, deliveredAt}`, `history: [{at, by, action, note?}]`, `can: {withdraw, answer, decide, deliver}`, `createdAt`, `updatedAt`. The requesting team sees an Agent that is private to the receiving workspace only as `{private: true}`. `can` is what the caller may do next, so a client does not have to re-derive the rules.
+
+Two leads deciding at once leave one decision: the first wins and the other gets `409`. Once accepted, the work is in the receiving team's hands and can no longer be withdrawn.
+
+Audit: `work_order.submit|clarify|answer|accept|decline|withdraw|deliver` (target kind `work_order`; `detail`: `{from, to, status}`, never the text). These are not on the live event feed yet, so a client refreshes the list to see a change made by the other team.
+
+### Boundary releases
+
+One action that crosses from one team to the other on a work order, parked until **each team has approved its own half**. The action today is `publish_report`: the team that took the order (the *producing* team) wrote a report, and it lands as a read-only `report` snapshot in a project of the team that asked (the *consuming* team). A lead of the producing team approves what leaves; a lead of the consuming team approves what enters. Neither approval stands in for the other.
+
+Both approvals are given against one `binding`: a digest of the action, the release's id, the report's title and text, the destination project and the expiry. Change any of them and the binding changes, so earlier approvals stay on record as `stale` and no longer count. `approve` and `publish` must send the `binding` the caller was looking at; a missing one is `400`, an out-of-date one is `409` with the current one in `detail.binding`.
+
+* `GET /work-orders/{id}/releases` → `{releases}`, newest first. `404` for anyone on neither team.
+* `POST /work-orders/{id}/releases {title, content, destination?, expiresAt?, separation?}` → `{release}`. Anyone who can work on the producing team's tasks, on an `accepted` or `delivered` order (`409` otherwise, and `409` while another release on the order is still waiting). `destination` is an open project of the consuming team and may be named later. `expiresAt` is epoch ms, between one minute and 30 days ahead (a day when left out). A title or text that looks like it holds a credential is refused with `400`, never rewritten: what the teams approve is exactly what lands. `separation: false` lets one person approve for both teams and is accepted only from an org admin.
+* `GET /boundary-releases/{id}` → `{release}`.
+* `POST /boundary-releases/{id}/{step}` → `{release, repeated}`. Repeating a step that already took effect returns the release with `repeated: true` and records nothing.
+
+| Step | Who | Body | Effect |
+|---|---|---|---|
+| `revise` | the report: someone on the producing team · destination and expiry: someone on either team | `{title?, content?, destination?, expiresAt?}` | new terms, new `binding`; both approvals become `stale` |
+| `approve` | a lead of the team named by `side` (`side` may be left out by someone who leads only one) | `{binding, side?}` | records that team's approval of these terms. The consuming lead must be able to open the destination project |
+| `veto` | a lead of either team | `{reason, side?}` | `stopped`, for good, whatever the other team decided |
+| `publish` | a lead of either team, or the proposer | `{binding}` | publishes once, if everything below holds |
+
+`publish` checks again, in the same write: both approvals quote the current binding; each approver **still leads** their team (otherwise that approval is `lapsed`); the two approvals come from different people unless separation was waived; the order is still accepted or delivered; the destination is still an open project of the consuming team; the expiry has not passed. Anything else is `409` and nothing is published. Someone who leads both teams gets `400` until they say which `side` they act for, and `403` when they try to hold both approvals.
+
+`release`: `id, workOrderId, action, status, side, producing, consuming, report: {title, content, revision, hash, bytes}, destination, expiresAt, binding, separation, approvals: {producing, consuming}` (each `null` or `{by, at, standing: current|stale|lapsed}`), `stopped: {side, by, at, reason}?`, `published: {snapshotId, by, at}?`, `proposedBy`, `history: [{at, by, action, note}]`, `can: {approve: [side…], veto, revise, publish}`, `createdAt`, `updatedAt`. `status` is `parked`, `ready` (both approvals current and the order live), `published`, `stopped` or `expired`. An expired release can be restarted only by a `revise` that sets a new `expiresAt`, which needs fresh approvals from both teams.
+
+Audit: `boundary_release.propose|revise|approve|veto|publish` (target kind `boundary_release`; `detail`: `{workOrderId, action, binding, revision, destination, status, snapshotId}`, never the report's text), plus the usual `snapshot.create` for what landed. Not on the live event feed yet.
+
 ## Enterprise governance (Wave 10)
 
 * Audit readers may filter `GET /orgs/{o}/audit` by `target` (exact target kind or substring of target id). `GET /orgs/{o}/audit.csv?actor=&action=&target=&since=&limit=` is limited to owner/admin/approver, clamps `limit` to 10,000, returns `text/csv; charset=utf-8`, applies RFC-4180 quoting, and prefixes spreadsheet formula cells beginning with `=`, `+`, `-` or `@` with an apostrophe.
 * `GET/POST /orgs/{o}/webhooks`, `PATCH/DELETE /orgs/{o}/webhooks/{id}`, `GET /orgs/{o}/webhooks/{id}/deliveries`, and `POST /orgs/{o}/webhooks/{id}/test` are owner/admin-only. URLs must use `http` or `https`. Creation accepts optional `description` and `events`; omitted events default to `["*"]`. A newly created secret is returned once; subsequent reads show a short mask. Test requests write an HMAC-SHA256 signed test event to the delivery outbox with `status:"pending"` and header value format `X-Mini-Signature: sha256=<hex>`. An embedding host can use `admin::pending_webhook_dispatches` to obtain the URL, payload and signature, send outside the store transaction, then call `admin::record_webhook_attempt` to record the outcome. This build exposes the worker step but does not include a network delivery loop.
 * Access reviews are created at org or workspace scope by an org owner/admin or workspace admin. Creation snapshots current members and roles; `title` defaults to `Access review`, and `dueAt` is an optional positive Unix millisecond timestamp. `POST /access-reviews/{id}/items/{userId}/decide` requires `{decision:"keep"|"remove", note, applyImmediately?}`. A removal applies immediately when requested or when `POST /access-reviews/{id}/close` closes the review. Org removals mark a member removed and drop their workspace/project memberships; the final active owner is protected.
 * `GET/PUT /orgs/{o}/sso` lets an org owner or admin configure OIDC single sign-on (`{enabled, issuer, authorizationEndpoint, tokenEndpoint, clientId, clientSecret?, scopes, defaultRole, jitProvisioning}`). Leaving `clientSecret` blank on update keeps the saved secret (`clientSecretSet: true`). `POST /auth/oidc/{org}/start` creates a 10-minute PKCE `S256` authorization request (`{authorizationUrl, state, nonce, codeVerifier, codeChallenge, redirectUri}`), and `POST /auth/oidc/{org}/exchange` consumes `state` once, verifies `codeVerifier` against the stored PKCE state, links `(org, subject)` in `user_identities` (creating or activating the org member when `jitProvisioning` is enabled), and issues a session or device token.
+
+## Project access review (who can use a project, and one verified change)
+
+* `GET /projects/{p}/access` (project manager, workspace admin or org admin): everyone with a path into the project (active org owners/admins, workspace members, project members), each with `reasons` (`org` / `workspace` / `project` / `operator`, with role and a sentence), `surfaces` (`[{key, allowed}]`) and the `agents` (registered bots) that act with their access. `surfaces` at the top level is the registry (`service::project_access::SURFACES`): each place a teammate meets the project and the permissions its endpoints check (`checks`). Every answer comes from `perm::allowed` over the person's roles read from the store.
+* `POST /projects/{p}/access/preview` with one change: `{kind: "removeProjectMember" | "removeWorkspaceMember", userId}` or `{kind: "setProjectRole", userId, role}`. Read-only. Returns `summary`, `lost` / `kept` / `gained` surfaces, `keptBecause` (the paths that still open the project, such as an org admin role), `agents` with what they lose, `workspace.otherProjects` for a workspace change (only the projects the caller can open are named; the rest are a `hiddenProjects` count), `leadsCleared`, `history` (counts of tasks and comments the person wrote in this project, which stay attributed; there is no audit count because the audit trail is not indexed by project and an org-wide count would expose activity elsewhere), `stillReachable` (live snapshot links of the project, which membership does not close), `exported` (what the Portal withdraws and what it cannot pull back from copies already exported), `canApply` and a `fingerprint` of the memberships that decide access.
+* `POST /projects/{p}/access/apply {change, fingerprint}`: `409 conflict` (`detail.code: "stale_preview"`) unless `fingerprint` is the preview's for this same change: it hashes the change (kind, person, role) with the state that decides its outcome (the person's org membership and workspace role, this project's members and lead, and for a workspace removal the workspace's projects with the person's role and lead in each). An edit that cannot change the outcome, such as a membership edit in an unrelated project, does not make a preview stale. The `fingerprint` of `GET …/access` and of the apply answer only says the member list moved; it cannot be used to apply. A change that would not alter any membership (`membershipChanges: false` in the preview) is refused with `409 conflict` (`detail.code: "no_change"`) and records nothing. Otherwise the change goes through the member endpoints' own path (same permission check, `project.members` / `workspace.members` audit, lead cleanup). The person is then resolved again from the store, and the call fails and rolls back unless every surface came out as previewed. One `project.access_change` audit row records the change, the preview summary and `verified: true`. Answers `{preview, verification: {ok, surfaces, agents, otherProjects}, fingerprint}`.
+* When a member list change or an access review takes someone off a project or workspace they can then no longer see, they get a notice. `GET /me/access-notices` lists the newest per scope they still cannot see (`{scopeKind, scopeId, scopeName, removedBy, via, at, message}`). That project's or workspace's `404 not_found` carries `detail: {code: "access_removed", notice}` for them alone; for anyone else it stays a plain `404`. A notice is dropped once the person can see that project or workspace again (a member list change or an org role that lets them back in), and when the project or workspace is deleted.
 
 ## Rate limiting (`429 rate_limited`)
 

@@ -10,13 +10,14 @@ import {
   isBotTask, isHealth, isOverdue, milestoneErrors, milestoneOverdue, milestonePct, projectPatch, sortMilestones, updateErrors, UPDATE_MAX_BODY, type ProjectRow,
 } from "../projects";
 import { fmtDate, fmtTime, plural } from "../util";
+import { ProjectAccess } from "./ProjectAccess";
 import { MembershipEditor } from "./Memberships";
 import { ProjectHome } from "./ProjectHome";
 import { ProjectSearch } from "./ProjectSearch";
 import { Progress, openBoard } from "./Projects";
 import type { Milestone, OrgTask, ProjectHealth, ProjectStatus, ProjectUpdate } from "../types";
 
-type Tab = "home" | "overview" | "updates" | "milestones" | "search";
+type Tab = "home" | "overview" | "updates" | "milestones" | "search" | "access";
 const TABS: readonly Tab[] = ["home", "overview", "updates", "milestones", "search"];
 /** A project opens on its shared home (Prompt 21) unless a link asks for another tab. */
 const tabFrom = (t: string | undefined): Tab | null => (TABS as readonly string[]).includes(t ?? "") ? t as Tab : null;
@@ -48,11 +49,12 @@ export function ProjectSheet({ row, tasks, today, initialTab, onClose, onChanged
         {row.status && <Pill kind={STATUS_KIND[row.status]}>{STATUS_LABEL[row.status]}</Pill>}
         <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>{HEALTH_FROM_LABEL[row.healthFrom]}</span>
       </div>
-      {isProject && <Tabs<Tab> label="Project" value={tab} onChange={setTab} items={[{ value: "home", label: "Home" }, { value: "overview", label: "Overview" }, { value: "updates", label: "Check-ins" }, { value: "milestones", label: <>Milestones{row.milestonesOpen > 0 && <span class="num muted"> {row.milestonesOpen}</span>}</> }, { value: "search", label: "Search" }]} />}
+      {isProject && <Tabs<Tab> label="Project" value={tab} onChange={setTab} items={[{ value: "home", label: "Home" }, { value: "overview", label: "Overview" }, { value: "updates", label: "Check-ins" }, { value: "milestones", label: <>Milestones{row.milestonesOpen > 0 && <span class="num muted"> {row.milestonesOpen}</span>}</> }, { value: "search", label: "Search" }, ...(row.manages ? [{ value: "access" as const, label: "Access" }] : [])]} />}
       {!isProject || tab === "overview" ? <Overview row={row} tasks={tasks} today={today} />
         : tab === "home" ? <ProjectHome row={row} tasks={tasks} today={today} />
         : tab === "search" ? <ProjectSearch projectId={row.projectId!} projectName={row.name} />
         : tab === "updates" ? <CheckIns row={row} onChanged={onChanged} />
+        : tab === "access" && row.projectId ? <ProjectAccess projectId={row.projectId} onChanged={onChanged} />
         : <Milestones row={row} today={today} onChanged={onChanged} />}
       {editing && <EditProject row={row} onClose={() => setEditing(false)} onSaved={onChanged} />}
     </Sheet>

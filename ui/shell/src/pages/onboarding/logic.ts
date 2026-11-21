@@ -3,16 +3,21 @@ import type { CatalogEntry } from "@mini/types";
 import type { InstallReview, LocalPortalStatus, ModelProvider, ProviderDiscovery } from "../../api/client";
 
 export type Start = "me" | "org" | "portal";
-export type Step = "welcome" | "workspace" | "engine" | "apps" | "model" | "account" | "managed" | "portal" | "done";
+export type Step = "welcome" | "workspace" | "team" | "engine" | "apps" | "model" | "account" | "managed" | "portal" | "done";
 
+/** Every run opens the same way: Welcome, name the personal workspace, then the team step. */
+const OPENING: Step[] = ["welcome", "workspace", "team"];
+/** Every run closes the same way: browser engine, starter apps, the agent's model. */
+const CLOSING: Step[] = ["engine", "apps", "model"];
 /**
- * The customizable paths. Welcome picks the path (Just me / Join my organisation / Set up a portal); `done` ends each.
+ * One flow. The team step picks what sits in the middle: nothing (`me`, not now), joining a portal (`org`), or starting
+ * one on this computer or a server first (`portal`). `done` ends each.
  * The recovery key is not a step any more: it is a non-blocking pill on `done` (and in Settings, Privacy and data).
  */
 export const FLOWS: Record<Start, Step[]> = {
-  me: ["welcome", "workspace", "engine", "apps", "model"],
-  org: ["welcome", "account", "managed", "engine", "apps", "model"],
-  portal: ["welcome", "portal", "account", "managed", "engine", "apps", "model"],
+  me: [...OPENING, ...CLOSING],
+  org: [...OPENING, "account", "managed", ...CLOSING],
+  portal: [...OPENING, "portal", "account", "managed", ...CLOSING],
 };
 /** Quick start (personal only): Welcome, then straight to `done` with the full starter pack. */
 export const EXPRESS: Step[] = ["welcome"];
@@ -36,7 +41,7 @@ export interface Progress { start: Start; step: Step; apps?: string[]; express?:
 export const PROGRESS_KEY = "mini.onboarding.progress";
 const STARTS: Start[] = ["me", "org", "portal"];
 /** Steps of older builds that are gone now: resume at the first step after Welcome instead of starting over. */
-const RETIRED = ["recovery", "workspace"];
+const RETIRED = ["recovery"];
 
 /** Parse stored progress; anything unknown or stale falls back to the start (`welcome`, or `undefined` when unusable). */
 export function parseProgress(raw: unknown): Progress | undefined {
@@ -110,6 +115,21 @@ export type RowState = "waiting" | "installing" | "installed" | "review" | "skip
 export const ROW_TEXT: Record<RowState, string> = { waiting: "Waiting", installing: "Installing", installed: "Ready", review: "Needs your review", skipped: "Skipped", failed: "Failed" };
 /** Rows that have finished one way or another. */
 export const settledCount = (rows: Record<string, RowState>) => Object.values(rows).filter((v) => v !== "waiting" && v !== "installing").length;
+
+/** An app the locked sidebar lists during setup: wanted, not in the app list yet, and either waiting or downloading. */
+export interface PendingApp { entry: CatalogEntry; state: "queued" | "installing" }
+/**
+ * What setup has picked but the app list does not hold yet, in sidebar order. `wanted` undefined: nothing picked so far.
+ * A finished download stays `installing` until the app list has it, so its place in the sidebar is never empty.
+ * Failed and skipped apps are not coming, so they leave.
+ */
+export function pendingApps(entries: CatalogEntry[], wanted: string[] | undefined, installedIds: string[], rows: Record<string, RowState> = {}): PendingApp[] {
+  if (!wanted) return [];
+  return sortFirstParty(localEntries(entries))
+    .filter((e) => wanted.includes(e.packageId) && !e.installed && !installedIds.includes(e.packageId))
+    .filter((e) => rows[e.packageId] !== "failed" && rows[e.packageId] !== "skipped")
+    .map((e): PendingApp => ({ entry: e, state: rows[e.packageId] === "installing" || rows[e.packageId] === "installed" ? "installing" : "queued" }));
+}
 
 export interface InstallOutcome { installed: string[]; reviews: InstallReview[]; failed: { name: string; error: string }[] }
 

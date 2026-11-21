@@ -1253,3 +1253,47 @@ done
     }
     t.host.stop().await.unwrap();
 }
+
+/// A decision made from the menu bar or the notch island is recorded with the request; an unknown surface is refused
+/// before anything is decided.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn decide_records_the_surface() {
+    let t = start(true).await;
+    t.install(&notes_pkg(&t.pkgs), json!({ "kind": "user" }), &["host.fs", "net.fetch"]).await;
+    let ext = t.external_token("Claude Code").await;
+    let mut ask = Vec::new();
+    for text in ["a", "b", "c"] {
+        let (st, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.create.v1", "input": { "text": text }, "task": text })).await;
+        assert_eq!(st, 202, "{r}");
+        ask.push(r["request"].as_str().unwrap().to_string());
+    }
+
+    let (st, r) = t.post(&format!("/api/v1/requests/{}/decide", ask[0]), &t.shell, json!({ "decision": "allow_once", "via": "sidebar" })).await;
+    assert_eq!(st, 400, "{r}");
+    let (_, one) = t.get(&format!("/api/v1/requests/{}", ask[0]), &t.shell).await;
+    assert_eq!(one["status"], "pending", "a refused surface decides nothing");
+
+    let (st, r) = t.post(&format!("/api/v1/requests/{}/decide", ask[0]), &t.shell, json!({ "decision": "allow_once", "via": "menubar" })).await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(r["status"], "allowed");
+    assert_eq!(r["detail"]["decidedVia"], "menubar");
+    let (_, one) = t.get(&format!("/api/v1/requests/{}", ask[0]), &t.shell).await;
+    assert_eq!(one["detail"]["decidedVia"], "menubar", "kept with the stored request");
+
+    let (st, r) = t.post(&format!("/api/v1/requests/{}/decide", ask[1]), &t.shell, json!({ "decision": "deny", "via": "island" })).await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(r["status"], "denied");
+    assert_eq!(r["detail"]["decidedVia"], "island");
+
+    let (st, r) = t.post(&format!("/api/v1/requests/{}/decide", ask[2]), &t.shell, json!({ "decision": "deny" })).await;
+    assert_eq!(st, 200, "{r}");
+    assert!(r["detail"].get("decidedVia").is_none(), "the main window leaves no surface: {r}");
+
+    // Still only the shell decides, whatever surface is claimed.
+    let (st, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.create.v1", "input": { "text": "d" }, "task": "d" })).await;
+    assert_eq!(st, 202, "{r}");
+    let last = r["request"].as_str().unwrap().to_string();
+    let (st, _) = t.post(&format!("/api/v1/requests/{last}/decide"), &ext, json!({ "decision": "allow_once", "via": "menubar" })).await;
+    assert_eq!(st, 403);
+    t.host.stop().await.unwrap();
+}

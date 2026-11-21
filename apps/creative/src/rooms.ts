@@ -1,0 +1,78 @@
+// Opening a shared room and keeping it the room of the workspace the person is looking at.
+import { useEffect, useState } from "preact/hooks";
+import { CollabConflictError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
+import type { Person } from "./model";
+
+/** Who writes when the scope names nobody: a personal workspace, where everything stays on this device. */
+export const ME: Person = { id: "me", name: "You" };
+
+const collabApi = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
+
+export const explain = (e: unknown): string =>
+  e instanceof CollabConflictError ? "Someone else changed this a moment ago. Look at it again, then make your change." : e instanceof Error ? e.message : String(e);
+
+export type Validate = (id: string, value: unknown) => string | null;
+export type Room<T> = CollabRoom<T, unknown>;
+
+/**
+ * The room called `name` in the current workspace or project, or null while it opens (and while `name` is null).
+ * When the person switches workspace the room is closed and the one of the new workspace is opened: a room never
+ * follows a person across workspaces. `validate` must be the same function on every render.
+ */
+export function useRoom<T>(name: string | null, validate: Validate): { room: Room<T> | null; error: string | null } {
+  const [room, setRoom] = useState<Room<T> | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setRoom(null);
+    setError(null);
+    if (name === null) return;
+    const c = collabApi();
+    if (!c) { setError("This version of Mini cannot open a shared session. Update Mini and try again."); return; }
+
+    const held: { room: Room<T> | null; gen: number } = { room: null, gen: 0 };
+    const open = async () => {
+      const gen = ++held.gen;
+      held.room?.close();
+      held.room = null;
+      setRoom(null);
+      setError(null);
+      try {
+        const r = await c.room<T, unknown>(name, { validate });
+        // A newer open (or the unmount) overtook this one while it waited.
+        if (gen !== held.gen) { r.close(); return; }
+        held.room = r;
+        setRoom(r);
+      } catch (e) {
+        if (gen === held.gen) setError(explain(e));
+      }
+    };
+    void open();
+    const off = c.onScope((s) => { if (!held.room || held.room.status === "closed" || s.key !== held.room.scope.key) void open(); });
+    return () => { held.gen++; off(); held.room?.close(); held.room = null; };
+  }, [name, validate]);
+
+  return { room, error };
+}
+
+/** Put text on the clipboard. Says whether it got there: an app's frame may be refused. */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // A sandboxed frame without clipboard permission: fall back to copying a selection.
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0";
+    document.body.appendChild(ta);
+    const prev = document.activeElement as HTMLElement | null;
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch { ok = false; }
+    ta.remove();
+    prev?.focus?.();
+    return ok;
+  }
+}

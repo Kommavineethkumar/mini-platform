@@ -93,6 +93,15 @@ Proves how team rooms (`mini.collab`) sync between two real hosts (docs/design/c
 
 Flags: `--binary PATH` (default `target/debug/mini`, built if missing), `--out DIR`, `--only a,b`, `--app ID` and `--room PREFIX` (swap in another app), `--latency-writes N` (200), `--converge-ms N` (90000). `CHROME=` for `notes-ui-live`. Writes `metrics.json`, `checks.json`, `summary.txt` and scrubbed logs to `--out`; credentials are never printed or written (the last check greps `--out` for every one). Exit 0 all ok, 1 a check failed, 2 only inconclusive. `messages-*` checks go in the `SCENARIOS` table (marked extension point) once the messaging routes exist.
 
+## Decision records
+
+```sh
+cargo build -p mini                                    # target/debug/mini (MINI_SHELL_DIST=<dir with index.html> if the shell is not built)
+node tools/e2e/decisions.e2e.mjs --binary target/debug/mini --out /tmp/decisions-e2e
+```
+
+Checks decision records (docs/PORTAL_API.md § Decision records) against a real, disposable `mini portal`: five people registered through real invites, one fixture decision that two tasks are reviewed under before it is superseded, suggestion versus approval, two concurrent suggestions, read-only and non-member access, a cited snapshot revoked after the fact, and the delete guard. Writes `checks.json` and a scrubbed `portal.log` to `--out`; credentials are never printed or written. Exit 0 all ok, 1 a check failed.
+
 ## Tests
 
 `pnpm --filter @mini/sdk test` includes the tooling tests (`sdk/js/test/tools.test.ts`): deterministic packing (also across time zones), catalog rebuild, validation errors, and the scaffold.

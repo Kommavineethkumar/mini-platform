@@ -98,6 +98,14 @@ describe("top-bar widgets", () => {
     expect(targetsFor(gw(), o).map((t) => t.target)).toEqual(["sidebar", "dashboard"]);
     expect(targetsFor(top(), o).map((t) => t.target)).toEqual(["topbar", "sidebar", "dashboard"]);
     expect(targetsFor(top(), o)[0]).toMatchObject({ label: "Add to top bar", enabled: true });
+    // The menu bar is offered the same way: only to a widget that declares it.
+    const mb = () => gw({ placements: ["dashboard", "menubar"] });
+    expect(targetsFor(mb(), o).map((t) => t.target)).toEqual(["menubar", "sidebar", "dashboard"]);
+    expect(targetsFor(mb(), o)[0]).toMatchObject({ label: "Add to menu bar", enabled: true });
+    expect(targetsFor(mb(), { ...o, alreadyInMenubar: true })[0]).toMatchObject({ enabled: false, why: "Already in the menu bar." });
+    expect(targetsFor(mb(), { ...o, menubarFull: true })[0]!.why).toBe("The menu bar holds at most 4 widgets.");
+    expect(targetsFor(gw({ placements: ["menubar"], needsInput: true }), o)[0]).toMatchObject({ target: "menubar", enabled: false });
+    expect(targetsFor(gw({ placements: ["menubar"] }), o).find((t) => t.target === "sidebar")!.why).toContain("cannot be placed in the sidebar");
   });
   it("disables it when already there or when the band is full, and says why", () => {
     const o = { teamLayout: false, canEditTeam: false };

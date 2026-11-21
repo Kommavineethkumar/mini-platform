@@ -15,6 +15,7 @@ import { AssigneeMark, BlockedPill, RiskPills, focusOnMount } from "./parts";
 import { blockedByServer } from "./triage";
 import { FieldControl, FieldReadout } from "./fields";
 import { BlockedMoveDialog, DependencyPicker } from "./Blocked";
+import { DecisionRecordPanel, WorkDecisionsPanel } from "./DecisionPanel";
 import { RISKS, agentGate, approvalError, approverName, blockedGate, milestoneOption, milestoneProgress, orderMilestones } from "./plan";
 
 const NEW_AGENT = "agent:+new";
@@ -342,6 +343,10 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
             <label class="lbl" for="ts-notes">Notes</label>
             <textarea id="ts-notes" class="inp notes" rows={4} value={notes} readOnly={!canEdit} placeholder={canEdit ? "Add details, links or acceptance criteria" : "No notes"} maxLength={10000} onInput={(e) => setNotes((e.target as HTMLTextAreaElement).value)} />
           </div>
+
+          {!data.board.personal && (isDecision(task)
+            ? <DecisionRecordPanel task={task} api={api} meId={meId} people={data.people} tasks={data.tasks} />
+            : <WorkDecisionsPanel task={task} api={api} tasks={data.tasks} canEdit={canEdit} />)}
 
           <ErrorNote error={error} />
 

@@ -1,7 +1,7 @@
 // Screenshots of the real shell served by the real binary, with a seeded portal behind it.
 //
 //   node tools/shell-shots.mjs [path/to/mini]      (default target/debug/mini)
-//   env: SHOTS=/tmp/mini-shell-shots  CHROME=/usr/bin/google-chrome  THEME=light|dark
+//   env: SHOTS=/tmp/mini-shell-shots  CHROME=/usr/bin/google-chrome  THEME=light|dark  LOOK=classic|liquid
 //
 // Everything is set up through the public host API (connect account, install, switch context);
 // the browser only renders and is clicked like a person would. Fails on console errors.
@@ -95,19 +95,46 @@ try {
     await api("POST", "/api/v1/actions/invoke", { action: "notes.create.v1", input: { text } });
   }
 
-  browser = await chromium.launch({ executablePath: CHROME, args: ["--no-sandbox"] });
+  // HEADED=1 opens a real window instead: some managed Chrome installs quit a headless browser about 30 s in.
+  browser = await chromium.launch({ executablePath: CHROME, headless: !process.env.HEADED, args: ["--no-sandbox"] });
   const errors = [];
   const theme = process.env.THEME ?? "light";
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, colorScheme: theme });
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  if (process.env.LOG4XX) page.on("response", (r) => { if (r.status() >= 400) console.log("      HTTP", r.status(), r.request().method(), r.url()); });
+  // The address goes with the text: "Failed to load resource" names no request, and one refusal below is expected.
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text() + (m.location()?.url ? " @ " + m.location().url : "")); });
+  if (process.env.LOG4XX) page.on("response", (r) => { if (r.status() >= 400) console.log("      HTTP", r.status(), r.request().method(), r.url(), (r.request().postData() ?? "").slice(0, 200)); });
   page.on("pageerror", (e) => errors.push("pageerror: " + e.message));
+  // A page that goes away mid-run otherwise surfaces only as "Target page, context or browser has been closed"
+  // on whichever step happened to be waiting; say which of the three it was, and when.
+  const t0 = Date.now();
+  const gone = (what) => console.log(`      !! ${what} at +${((Date.now() - t0) / 1000).toFixed(1)}s`);
+  page.on("crash", () => gone("renderer crashed"));
+  page.on("close", () => gone("page closed"));
+  browser.on("disconnected", () => gone("browser disconnected"));
   const snap = async (name) => { await sleep(500); await page.screenshot({ path: join(SHOTS, `${name}.png`) }); console.log(`      shot ${name}.png`); };
   const openCore = async (viewId, params) => { await api("POST", "/api/v1/views/open", { appId: "core", viewId, params }); await sleep(700); };
+
+  // LOOK=liquid runs the same pass under Liquid Glass. A browser has no native glass layer, so the page is told
+  // what the desktop host would say (`__MINI_SHELL__.glass`), on every load, before the saved look is read.
+  const look = process.env.LOOK ?? "classic";
+  if (look === "liquid") {
+    await api("PUT", "/api/v1/settings", { "appearance.look": "liquid" });
+    await page.addInitScript(() => {
+      const say = () => window.__MINI_SHELL__?.glass?.({ supported: true, enabled: true, increaseContrast: false });
+      const t = setInterval(() => { if (say()) clearInterval(t); }, 50);
+      setTimeout(() => clearInterval(t), 10000);
+    });
+  }
 
   await page.goto(H + "/");
   await page.waitForSelector("aside.sidebar", { timeout: 10000 });
   check(true, "shell loads from the binary");
+  if (look === "liquid") {
+    const on = await page.waitForFunction(() => window.__MINI_SHELL__?.glass?.({ supported: true, enabled: true, increaseContrast: false }) === true, null, { timeout: 5000 }).then(() => true, () => false);
+    check(on, "the shell accepts the host's glass state (Liquid Glass look)");
+    const material = await page.waitForFunction(() => document.documentElement.dataset.material === "liquid", null, { timeout: 5000 }).then(() => true, () => false);
+    check(material, "the page root is marked data-material=liquid");
+  }
   await snap("01-local-home");
 
   await page.click('button.app-btn[aria-label="Notes"]');
@@ -145,35 +172,52 @@ try {
     await strip.locator('button[data-tbact="new"]').focus();
     await page.keyboard.press("ArrowRight");
     check(await strip.locator('button[data-tbact="search"]').evaluate((b) => document.activeElement === b), "arrow keys move along the strip");
+    // A reload restores the session and, a moment later, puts focus in the pane in front. A click that lands while the
+    // restored frame is still loading can leave Chrome sending keys to that frame, so wait for the restore to settle.
+    const reloadShell = async () => {
+      await page.reload();
+      await page.waitForSelector("aside.sidebar", { timeout: 10000 });
+      await page.waitForFunction(() => document.activeElement?.tagName === "IFRAME", null, { timeout: 4000 }).catch(() => {});
+    };
+    // The strip redraws once the stored setting arrives: give it a moment to show what is expected.
+    const labelsAre = async (want) => {
+      for (let i = 0; i < 20 && JSON.stringify(await labels()) !== JSON.stringify(want); i++) await page.waitForTimeout(100);
+      return JSON.stringify(await labels()) === JSON.stringify(want);
+    };
     // Hide an action and reorder: stored per app, so it survives a reload and a reinstall.
     const key = "topbar.actions.dev.mini.notes";
     await api("PUT", "/api/v1/settings", { [key]: { show: { search: false } } });
-    await page.reload();
-    await page.waitForSelector("aside.sidebar", { timeout: 10000 });
+    await reloadShell();
     await page.click('button.app-btn[aria-label="Notes"]');
     await page.waitForSelector('[data-testid="topbar-actions"][data-app="dev.mini.notes"]', { timeout: 8000 }).catch(() => {});
-    check(JSON.stringify(await labels()) === JSON.stringify(["New note"]), "a hidden action stays hidden after a restart of the shell", await labels());
+    check(await labelsAre(["New note"]), "a hidden action stays hidden after a restart of the shell", await labels());
+    // Notes is open while it is removed here, behind the shell's back. A call its page makes before the shell takes the pane
+    // away is refused ("This app is not installed."), which is the host doing its job: drop that one refusal, and only here.
+    const beforeRemoval = errors.length;
     const un = await api("DELETE", "/api/v1/apps/dev.mini.notes");
     const re = await install("dev.mini.notes");
     check(un.status < 300 && re.body?.status === "installed", "Notes can be uninstalled and installed again", { un: un.status, re: re.body });
-    await page.reload();
-    await page.waitForSelector("aside.sidebar", { timeout: 10000 });
+    await reloadShell();
+    for (let i = errors.length - 1; i >= beforeRemoval; i--) if (/status of 403 .*\/api\/v1\/actions\/invoke/.test(errors[i])) errors.splice(i, 1);
     await page.click('button.app-btn[aria-label="Notes"]');
     await page.waitForSelector('[data-testid="topbar-actions"][data-app="dev.mini.notes"]', { timeout: 8000 }).catch(() => {});
-    check(JSON.stringify(await labels()) === JSON.stringify(["New note"]), "and it is still hidden after a reinstall", await labels());
+    check(await labelsAre(["New note"]), "and it is still hidden after a reinstall", await labels());
     await api("PUT", "/api/v1/settings", { [key]: null });
-    await page.reload();
-    await page.waitForSelector("aside.sidebar", { timeout: 10000 });
+    await reloadShell();
     await page.click('button.app-btn[aria-label="Notes"]');
     await page.waitForSelector('[data-testid="topbar-actions"][data-app="dev.mini.notes"]', { timeout: 8000 }).catch(() => {});
-    check(JSON.stringify(await labels()) === JSON.stringify(["New note", "Search"]), "Reset brings the declared actions back", await labels());
+    check(await labelsAre(["New note", "Search"]), "Reset brings the declared actions back", await labels());
   }
 
   await page.click("button.search-pill");
+  await page.waitForSelector(".palette input", { timeout: 5000 });
   await page.keyboard.type("note");
   await page.waitForTimeout(500);
+  check((await page.locator(".palette input").first().inputValue().catch(() => "")) === "note", "text typed after opening the palette lands in its search field");
   await snap("04-palette");
   await page.keyboard.press("Escape");
+  await page.waitForSelector(".palette", { state: "detached", timeout: 5000 }).catch(() => {});
+  check(await page.locator(".palette").count() === 0, "Escape closes the palette");
 
   await openCore("library");
   await snap("05-library");
@@ -192,7 +236,10 @@ try {
     const listed = await names();
     check(listed.length === installed, `the launcher lists every installed app (${installed})`, listed);
     check(await page.locator('.lc-panel section[aria-labelledby="lc-pinned"] .lc-row').count() > 0, "the launcher groups the pinned apps");
-    check(await page.locator(".lc-panel .lc-badge").first().isVisible(), "each app shows whether it is personal or from an organisation");
+    // Pinned tiles are icon and name only (launcher.css hides their badges), so the origin is read off the All apps rows.
+    const allRows = page.locator('.lc-panel section[aria-labelledby="lc-all"] .lc-row');
+    const badged = await allRows.evaluateAll((els) => els.filter((el) => { const b = el.querySelector(".lc-badge"); return !!b && b.getClientRects().length > 0 && !!b.textContent?.trim(); }).length);
+    check(badged === installed, "each app shows whether it is personal or from an organisation", `${badged} of ${installed}`);
     // Unpin two apps from the launcher: they leave the sidebar and are counted on the All apps button.
     for (const n of ["Editor", "Portal"]) await page.locator(`.lc-panel section[aria-labelledby="lc-all"] .lc-row`, { hasText: n }).locator(".lc-pin").click();
     await page.waitForTimeout(200);
@@ -210,7 +257,7 @@ try {
     check(/2 not pinned/.test((await allApps.getAttribute("aria-label")) ?? ""), "the All apps button counts the apps the sidebar does not show", await allApps.getAttribute("aria-label"));
     await snap("17a-sidebar-two-unpinned");
     // An unpinned app can still be opened from the launcher, and the shortcut opens it.
-    await page.keyboard.press("Control+Shift+A");
+    await page.keyboard.press("ControlOrMeta+Shift+A");
     await page.waitForSelector('[role="dialog"][aria-label="All apps"]');
     check(true, "Ctrl+Shift+A (Cmd+Shift+A on a Mac) opens the launcher");
     await page.locator(".lc-panel .lc-open", { hasText: "Portal" }).first().click();
@@ -232,7 +279,7 @@ try {
     check((await page.locator('.palette [role="option"] .a').first().innerText()) === "Editor", "and its fuzzy search finds an unpinned app");
     await page.keyboard.press("Escape");
     // Pin one back so the rest of the run looks as before.
-    await page.keyboard.press("Control+Shift+A");
+    await page.keyboard.press("ControlOrMeta+Shift+A");
     await page.waitForSelector(".lc-panel");
     for (const n of ["Editor", "Portal"]) await page.locator(`.lc-panel section[aria-labelledby="lc-all"] .lc-row`, { hasText: n }).locator(".lc-pin").click();
     await page.keyboard.press("Escape");
@@ -246,10 +293,8 @@ try {
   check(!(await api("GET", "/api/v1/apps")).body.some((a) => a.id === "dev.mini.agent"), "Agent is not installed yet");
   await page.fill('input[placeholder="Search library"]', "Agent");
   await page.waitForTimeout(500);
-  // Other packages mention agents too: click Get on the card whose title is exactly "Agent".
-  await page.getByText("Agent", { exact: true }).first()
-    .locator("xpath=ancestor::*[.//button[normalize-space()='Get']][1]")
-    .getByRole("button", { name: "Get", exact: true }).click();
+  // Other packages mention agents too: each card's Get button is named after its app ("Get Agent").
+  await page.getByRole("button", { name: "Get Agent", exact: true }).click();
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByText("Review install").waitFor({ timeout: 8000 });
   const reviewText = await page.locator('[role="dialog"]').innerText().catch(() => "");
@@ -308,14 +353,15 @@ try {
     check(r.body?.status === "installed", "install dev.mini.sysmon", r.body);
     // Open its status view (the sidebar panel) and its Diagnostics page; the app publishes its sidebar rows while a view is open.
     await api("POST", "/api/v1/views/open", { appId: "dev.mini.sysmon", viewId: "diagnostics" });
-    // The app's own rows (published while a view is open) and, separately, AK7: its usage line is a status surface at the sidebar
-    // footer, "CPU 12% · 214 MB", looked at by the shell through the host.
-    await page.waitForFunction(() => /System Monitor/i.test(document.querySelector("aside.sidebar")?.textContent ?? ""), null, { timeout: 15000 }).catch(() => {});
+    // Its "System use" widget lands on the sidebar's widget shelf on install, with a usage line such as
+    // "Mini: 12% CPU · 214 MB memory", looked at by the shell through the host. (It used to be a status at the sidebar footer.)
+    await page.waitForFunction(() => /System use/i.test(document.querySelector("aside.sidebar")?.textContent ?? ""), null, { timeout: 15000 }).catch(() => {});
     const own = await page.locator("aside.sidebar").innerText();
-    check(/System Monitor/i.test(own) && /(MB|GB|%)/.test(own), "System Monitor shows its rows in the sidebar", own.slice(0, 400));
-    await page.waitForFunction(() => /CPU \d+(\.\d+)?% · [\d.]+ (MB|GB)/.test(document.querySelector("aside.sidebar")?.textContent ?? ""), null, { timeout: 15000 }).catch(() => {});
+    check(/System use/i.test(own), "System Monitor's widget is on the sidebar's widget shelf", own.slice(0, 400));
+    const usage = /\d+(\.\d+)?% CPU · [\d.]+ (MB|GB) memory/;
+    await page.waitForFunction((src) => new RegExp(src).test(document.querySelector("aside.sidebar")?.textContent ?? ""), usage.source, { timeout: 15000 }).catch(() => {});
     const rows = await page.locator("aside.sidebar").innerText();
-    check(/CPU \d+(\.\d+)?% · [\d.]+ (MB|GB)/.test(rows), "System Monitor shows its usage line at the sidebar footer", rows.slice(0, 400));
+    check(usage.test(rows), "System Monitor's sidebar widget shows processor and memory use", rows.slice(0, 400));
     await snap("12f-sidebar-system-monitor");
     await openCore("settings", { section: "diagnostics" });
     await page.getByText(/Diagnostics/).first().waitFor({ timeout: 8000 });
@@ -333,7 +379,7 @@ try {
     await page.locator('[data-testid="surface-picker"]').scrollIntoViewIfNeeded().catch(() => {});
     await sleep(300);
     const picker = await page.locator('[data-testid="surface-picker"]').innerText().catch(() => "");
-    check(/Usage in the sidebar footer/.test(picker) && /Diagnostics/.test(picker), "the surface picker lists System Monitor's sidebar-footer status and its Settings page", picker.slice(0, 300));
+    check(/Diagnostics/.test(picker) && /Settings/.test(picker), "the surface picker lists System Monitor's Settings page", picker.slice(0, 300));
     await snap("12h-surface-picker");
   }
 
@@ -371,14 +417,18 @@ try {
     await page.waitForTimeout(100);
     check(await menus() === 0 && await focusIs("button.ctx-btn"), "Escape closes the menu and returns focus");
 
-    const opts = page.locator('button[aria-label="View options"]').first();
+    // A Browser pane keeps its pane menu on the band's More button; other panes have a "View options" button in their header.
+    const band = page.locator('[data-testid="band-more"]');
+    const onBand = (await band.count()) > 0 && await band.first().isVisible();
+    const opts = onBand ? band.first() : page.locator('button[aria-label="View options"]').first();
+    const optsMenu = `[role="menu"][aria-label="${onBand ? "More" : "View options"}"]`;
     await opts.click();
-    await page.waitForSelector('[role="menu"][aria-label="View options"]');
+    await page.waitForSelector(optsMenu);
     await page.mouse.click(700, 600);
     await page.waitForTimeout(150);
     check(await menus() === 0, "the pane's ... menu closes on an outside click (it did not before)");
     await opts.click();
-    await page.waitForSelector('[role="menu"][aria-label="View options"]');
+    await page.waitForSelector(optsMenu);
     await page.keyboard.press("Escape");
     await page.waitForTimeout(100);
     check(await menus() === 0, "the pane's ... menu closes on Escape");
@@ -401,7 +451,7 @@ try {
 
     await page.click("button.ctx-btn");
     await page.waitForSelector('[role="menu"]');
-    await page.keyboard.press("Control+k");
+    await page.keyboard.press("ControlOrMeta+k");
     await page.waitForSelector(".palette");
     check(await menus() === 0, "opening the palette closes the menu");
     await page.waitForSelector(".palette input:focus", { timeout: 5000 }).catch(() => {}); // Escape is heard by the focus scope: wait for focus to be inside it
@@ -429,8 +479,9 @@ try {
 
   // First-time sign-up from Settings > Accounts > Connect a portal > Create an account (the demo portal is self-serve).
   await openCore("settings", { section: "accounts" });
-  await page.getByRole("button", { name: "Connect a portal" }).first().click();
-  await page.getByRole("radio", { name: "Create an account" }).click().catch(async () => { await page.getByText("Create an account", { exact: true }).click(); });
+  // Exact: the row's "?" help button is labelled "About Connect a portal" and comes first on the page.
+  await page.getByRole("button", { name: "Connect a portal", exact: true }).first().click();
+  await page.getByRole("tab", { name: "Create an account" }).click({ timeout: 8000 });
   await page.getByLabel("Portal address").fill(P);
   await page.getByLabel("Your name").fill("Nia New");
   await page.getByLabel("Email").fill("nia.new@acme.test");
@@ -549,7 +600,7 @@ try {
     const have = (k) => keys.includes(k);
     check(have("dev.mini.notes/recent") && have("dev.mini.terminal/sessions") && have("dev.mini.dashboard/activity"), "the gallery lists the widgets of three installed apps", keys);
     check(!!only && keys.some((k) => k.startsWith(only.packageId + "/")), "and a widget of an app that is not installed, with its preview", { only: only?.packageId, keys });
-    const prevText = await page.locator('.wg-card[data-widget^="' + (only?.packageId ?? "none") + '/"] .wg-preview').first().innerText().catch(() => "");
+    const prevText = await page.locator('.wg-card[data-widget^="' + (only?.packageId ?? "none") + '/"] .wg-pv').first().innerText().catch(() => "");
     check(prevText.trim().length > 0 && !/No preview/.test(prevText), "the preview of the uninstalled app's widget is drawn", prevText);
     check((await page.locator('.wg-card iframe').count()) === 0, "the gallery opens no iframe");
     await snap("34-widget-gallery");
@@ -557,10 +608,14 @@ try {
     await page.locator('.wg-card[data-widget="dev.mini.notes/recent"] button', { hasText: "Add to sidebar" }).click();
     await page.locator('.wg-card[data-widget="dev.mini.terminal/sessions"] button', { hasText: "Add to sidebar" }).click();
     await page.waitForSelector('.sb-widgets .sw[data-widget="dev.mini.notes/recent"]', { timeout: 8000 }).catch(() => {});
+    // A sidebar widget is one row until it is opened; its rows are inside.
+    const notesRow = page.locator('.sb-widgets .sw[data-widget="dev.mini.notes/recent"] .sw-title');
+    if ((await notesRow.getAttribute("aria-expanded").catch(() => null)) === "false") await notesRow.click();
     await page.waitForFunction(() => /Launch checklist|Ideas|Groceries/.test(document.querySelector('.sw[data-widget="dev.mini.notes/recent"]')?.textContent ?? ""), null, { timeout: 12000 }).catch(() => {});
     const sw = await page.locator(".sb-widgets").innerText().catch(() => "");
     check(/Launch checklist|Ideas|Groceries/.test(sw), "a widget in the sidebar shows real data from its app", sw.slice(0, 300));
-    check((await page.locator(".sb-widgets .sw").count()) === 2 && (await page.locator(".sb-widgets iframe").count()) === 0, "two sidebar widgets, no iframe among them");
+    // System Monitor's System use is there from the start; these two join it.
+    check((await page.locator(".sb-widgets .sw").count()) === 3 && (await page.locator(".sb-widgets iframe").count()) === 0, "the two added widgets join System use in the sidebar, no iframe among them");
     await snap("35-sidebar-widgets");
     // The host knows what is on screen, and what each costs.
     const usage = (await api("GET", "/api/v1/widgets/usage")).body;
@@ -664,10 +719,10 @@ try {
       await sleep(900);
       const shown = await body();
       check(!notes.test(shown), "Presenting mode: no note text is left in the Dashboard", shown.slice(0, 300));
-      check(await dp.locator(".rd-bar").count() > 0, "the redacted widget shows bars, not text");
-      check(await dp.locator(".rd button, .rd a").count() === 0, "a redacted widget has no buttons or links");
+      check(await dp.locator(".wv-rd-bar").count() > 0, "the redacted widget shows bars, not text");
+      check(await dp.locator(".wv-rd button, .wv-rd a").count() === 0, "a redacted widget has no buttons or links");
       check(await page.locator(".tb-pres-chip").count() === 1, "the top band says Presenting");
-      await dp.locator(".rd").first().scrollIntoViewIfNeeded().catch(() => {});
+      await dp.locator(".wv-rd").first().scrollIntoViewIfNeeded().catch(() => {});
       await snap("33-dashboard-presenting");
       await setPresentingUi(page, false);
       await sleep(900);
@@ -823,7 +878,11 @@ try {
     await snap("53-proactive-settings");
   }
 
-  const real = errors.filter((e) => !/favicon|ERR_CONNECTION_REFUSED|net::ERR_/.test(e));
+  // Expected and not the product's fault: a Notes read that was in flight when the workspace was switched is refused by design
+  // (storage.kv guarded reads answer 400 "workspace changed"), and a headed Chrome reports an app frame that focuses its own
+  // field before the person has clicked in it.
+  const expected = /favicon|ERR_CONNECTION_REFUSED|net::ERR_|status of 400 .*\/cap\/storage\.kv\/(get|list)Guarded|focus-without-user-activation/;
+  const real = errors.filter((e) => !expected.test(e));
   check(real.length === 0, "no console errors in the shell or apps", [...new Set(real)]);
 
   // AK9: a widget on the sidebar is also what the lock screen may show (reduced: bars for private details).
@@ -853,6 +912,15 @@ try {
   const sbLocked = await page.evaluate(() => document.querySelector("aside.sidebar")?.innerText ?? "");
   check(!/Launch checklist|private details/.test(sbLocked), "locked: the sidebar rows hold no pinned note's words", sbLocked.slice(0, 300));
   await snap("16-locked");
+} catch (e) {
+  // Stopped on an error: keep what was on screen, so the step that broke can be seen rather than guessed at.
+  const pg = browser?.contexts()[0]?.pages()[0];
+  if (pg && !pg.isClosed()) {
+    await pg.screenshot({ path: join(SHOTS, "zz-stopped.png") }).catch(() => {});
+    const seen = await pg.evaluate(() => [...document.querySelectorAll('[role="dialog"], [role="menu"], .mini-toast, main')].map((el) => `<${el.getAttribute("role") ?? el.tagName.toLowerCase()}> ${(el.innerText ?? "").slice(0, 500)}`).join("\n---\n")).catch(() => "");
+    console.log(`      stopped on an error; shot zz-stopped.png\n${seen}`);
+  }
+  throw e;
 } finally {
   await browser?.close();
   for (const p of procs) p.kill();

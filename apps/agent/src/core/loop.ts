@@ -18,10 +18,11 @@ import { capText, computeUnifiedDiff } from "./diff";
 import { addFile, fileRecord, writePath } from "./files";
 import { RunGuard, inspectResult, isBlockedByDialog, stricterMode, withoutEnvelope, wrapUntrusted } from "./guard";
 import { completeGoal, shouldContinue, updateGoal } from "./goal";
-import { DEFAULT_MEMORY_CONFIG, MemoryEngine, NONE, coreBlock, retrievedBlock, type Injected, type MemoryContext } from "./memory";
+import { DEFAULT_MEMORY_CONFIG, MemoryEngine, type MemoryContext } from "./memory";
 import { simulateDryRunTool } from "./permissions";
 import { OUTPUT_REF, readOutputForModel, readStepOutput, spillOutput } from "./output-spill";
 import { isProjectInstructionPath, loadProjectInstructions, projectTokens } from "./project-context";
+import { blockedMessage, contextItems, deniedItems, gateContext, NO_MEMORY, readBotSkills, reviewedMemory, selectMemory, sendableAttachments, sendablePinned, sendableProject, sendableSkills, type ContextReview, type ContextScope, type MemorySelection } from "./context-review";
 import { botSkillsBlock, extractSources, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, promptWithGoal, resultForModel, stepTitle, storable, summarize, systemPrompt } from "./prompt";
 import { NoProgressDetector, classifyError, retryAfterMs, shouldRetryError, sleep } from "./resilience";
 import { ExecutionCheckpoint, ResumeDecisionRequired, forgetGoalRun, goalForModel, recoveryResult, resumeRun as resumeInterruptedRun, supportsExecutionCheckpoint } from "./resume";
@@ -127,6 +128,9 @@ export interface TurnInput {
   resume?: Run;
   journalId?: string;
   attachments?: ContextAttachment[];
+  /** The context the person reviewed before launching (Prompt 35). The run sends only those items, at those revisions,
+   *  to that destination, or does not start; see `core/context-review.ts`. */
+  contextReview?: ContextReview;
   options: RunOptions;
   signal?: AbortSignal;
   /** Called once the run exists (before the first model call). */
@@ -215,10 +219,6 @@ const MAX_CHECKPOINT_TEXT_TOTAL = 120_000;
 const CHILD_SAVE_INTERVAL_MS = 250;
 /** `<bot_state>` shows the bot's memory as JSON up to this size, else as a compact summary. */
 const BOT_STATE_INLINE_CHARS = 1_200;
-/** Skills a bot loads into its turn, and characters of each and of all. */
-const MAX_BOT_SKILLS = 5;
-const MAX_BOT_SKILL_CHARS = 8_000;
-const MAX_BOT_SKILLS_TOTAL = 20_000;
 /** What a step keeps of the text before and after a write (the diff itself is bounded separately). */
 const STEP_DIFF_TEXT = 4_000;
 const STEP_DIFF_CHARS = 12_000;
@@ -837,6 +837,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     ...(opts.firstSite ? { firstSite: opts.firstSite } : {}),
     ...(opts.interactionMode || interaction !== "act" ? { interactionMode: interaction } : {}),
     ...(executingPlan ? { plan: executingPlan } : {}),
+    ...(opts.playbook && !isSub ? { playbook: { ...opts.playbook } } : {}),
     ...(dryRun ? { dryRun: true } : {}),
     ...(opts.fallbackModel ? { fallbackModel: opts.fallbackModel } : {}),
     ...(opts.triggerSource ? { triggerSource: opts.triggerSource } : {}),
@@ -880,7 +881,17 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   const submitted = isSub || input.resume ? undefined : await eventHook("UserPromptSubmit", { text: input.text, runId });
   if (submitted?.decision === "deny" || submitted?.decision === "ask") throw new Error(submitted.reason || "Prompt blocked by a hook");
   if (submitted?.additionalContext) input = { ...input, text: `${input.text}\n\n${submitted.additionalContext}` };
-  if (!input.resume) conv.items.push({ kind: "user", id: newId("msg"), text: input.text, at: startedAt, attachments: input.attachments?.map((a) => {
+  // A reviewed run (Prompt 35) sends only the attachments the person kept, unchanged since the review, redacted. The
+  // rest of its context is gated once it is loaded, below.
+  const review = !isSub && !input.resume ? input.contextReview : undefined;
+  const reviewScope: ContextScope = (() => { const s = chatScope(conv, opts) ?? opts.context; return { workspace: s?.workspace, project: s?.project }; })();
+  let attachments = input.attachments;
+  if (review) {
+    const kept = new Map(review.items.map((x) => [x.id, x.revision]));
+    const items = await contextItems({ scope: reviewScope, attachments });
+    attachments = sendableAttachments(attachments, reviewScope, new Set(items.filter((x) => kept.get(x.id) === x.revision).map((x) => x.id)));
+  }
+  if (!input.resume) conv.items.push({ kind: "user", id: newId("msg"), text: input.text, at: startedAt, attachments: attachments?.map((a) => {
     // The thread shows every image the turn carries; a saved copy keeps them while the chat has room (storableConversation).
     const image = a.kind === "image" ? imageAttachment(a) : undefined;
     // A hand-off's source and excerpt stay on the item as provenance (shown again when a proposed change goes to Editor).
@@ -890,7 +901,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   if (!input.resume) {
     conv.items.push({ kind: "run", id: newId("item"), runId, at: startedAt });
     repairHistory(conv.history);
-    appendUser(conv.history, userContent(input.text, input.attachments));
+    appendUser(conv.history, userContent(input.text, attachments));
   }
   const turnMessage = input.resume ? undefined : conv.history[conv.history.length - 1];
   if ((!conv.title || conv.title === "New chat") && !conv.titleSet) conv.title = titleFrom(input.text);
@@ -1076,18 +1087,15 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   };
   const memory = new MemoryEngine({ kv: p.store, person: p.personStore, config: memCfg, now });
   const canRemember = offered.some((a) => a.id === "agent.memory.remember.v1");
-  let core: Injected = NONE;
-  let recalled: Injected = NONE;
+  let memorySel: MemorySelection = NO_MEMORY;
   if (memoryActive) {
     try {
-      core = coreBlock(await memory.items(memCtx), memCfg, canRemember);
-      const hits = await memory.recall(input.text, memCtx, { limit: memCfg.retrievalK * 3 });
-      recalled = retrievedBlock(hits, memCfg, new Set(core.ids));
+      memorySel = await selectMemory(memory, memCtx, input.text, memCfg, canRemember);
     } catch {
       // memory never stops a run
     }
   }
-  run.memory = { used: core.ids.length + recalled.ids.length, saved: 0, proposed: 0 };
+  let { core, recalled } = memorySel;
   const fileAgents = !isSub ? await loadFileAgents(p, { mode: guard.mode, rules: opts.permissionRules ?? conv.permissionRules, task: runId, scope: runContext, signal }) : { roles: [], warnings: [] };
   for (const text of fileAgents.warnings) run.segments.push({ type: "notice", kind: "info", text: `Agent files: ${text}` });
   let skills: SkillInfo[] = [];
@@ -1097,29 +1105,34 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   for (const s of promptSkills(skills)) noteSkill(run, s, "listed");
   for (const a of input.attachments ?? []) if (a.kind === "skill" && a.skill) noteSkill(run, a.skill, "invoked");
   // Skills a bot always works with, read in full (bounded) into its system prompt.
-  const botSkills: { name: string; body: string }[] = [];
   const roleSkills = opts.roleSpec?.skills ?? (!isSub && conv.bot ? conv.botSkills : undefined);
-  if (roleSkills?.length && p.readSkill) {
-    const listed = skills.length ? skills : await p.listSkills?.(runContext).catch(() => [] as SkillInfo[]) ?? [];
-    let total = 0;
-    for (const raw of roleSkills.slice(0, MAX_BOT_SKILLS)) {
-      const name = raw.replace(/^\/+/, "").trim();
-      if (!name) continue;
-      const info = listed.find((x) => x.name === name || x.id === name);
-      const body = await p.readSkill(info?.id ?? name, runContext).catch(() => undefined);
-      const text = body?.body?.trim().slice(0, Math.min(MAX_BOT_SKILL_CHARS, MAX_BOT_SKILLS_TOTAL - total)) ?? "";
-      if (!text) continue;
-      noteSkill(run, body!, "read");
-      total += text.length;
-      botSkills.push({ name: body?.name || name, body: text });
-      if (total >= MAX_BOT_SKILLS_TOTAL) break;
-    }
-  }
+  // Listed and read in the run's own workspace and project (the same helper the context preview uses).
+  let botSkills = await readBotSkills(p, roleSkills, skills, runContext);
   // Workspace instruction files (`AGENTS.md`, `.mini/AGENT.md`) of a chat in a workspace or project, cached on the chat.
   const projectScoped = !!(conv.projectId || opts.context?.project || opts.context?.workspace);
-  const projectInfo = opts.hooks?.inheritedProjectInstructions ?? (!isSub && projectScoped
+  const loadedProjectInfo = opts.hooks?.inheritedProjectInstructions ?? (!isSub && projectScoped
     ? await loadProjectInstructions(p, { conversation: conv, actions, task: runId, mode: guard.mode, scope: runContext, now: now() }).catch(() => undefined)
     : undefined);
+  const pinnedSource = isSub ? undefined : opts.pinnedContext ?? conv.pinnedContext;
+  // Prompt 35: a reviewed run collects its context the same way the preview did and keeps only what the person approved.
+  // Anything changed, missing or denied blocks the run (or, if the review says so, is left out); nothing unreviewed is
+  // added; secrets are redacted. The record is kept on the run either way.
+  let contextBlocked: string | undefined;
+  let projectInfo = loadedProjectInfo;
+  let pinnedSent = pinnedSource;
+  if (review) {
+    const sources = { scope: reviewScope, attachments: input.attachments, pinned: pinnedSource, project: loadedProjectInfo, memoryCore: memorySel.coreItems, memoryRecalled: memorySel.recalledItems, skills: botSkills };
+    const destination = { provider: opts.provider, model: opts.model, fallbackModel: opts.fallbackModel };
+    const gate = gateContext(review, await contextItems(sources), { scope: reviewScope, destination, denied: deniedItems(sources), now: now() });
+    run.consumedContext = gate.consumed;
+    if (gate.consumed.blocked) contextBlocked = blockedMessage(gate.consumed);
+    projectInfo = sendableProject(loadedProjectInfo, reviewScope, gate.allowed);
+    pinnedSent = sendablePinned(pinnedSource, reviewScope, gate.allowed);
+    botSkills = sendableSkills(botSkills, reviewScope, gate.allowed);
+    ({ core, recalled } = reviewedMemory(memorySel, reviewScope, gate.allowed, memCfg, canRemember));
+  }
+  // A bot skill counts as read once it is going into the prompt: a reviewed run only records the skills it kept.
+  for (const s of botSkills) if (s.skill) noteSkill(run, s.skill, "read");
   /** What the context meter reports beyond tokens: the loaded instruction files and the bot's skills. */
   const contextExtras = (): Partial<ContextUse> => ({
     ...(projectInfo?.files.length ? { projectTokens: projectTokens(projectInfo), projectFiles: projectInfo.files.map((f) => ({ path: f.path, bytes: f.bytes })) } : {}),
@@ -1131,12 +1144,14 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     conv!.context = { ...(conv!.context ?? { used: 0, estimated: true, at: now() }), ...extras };
   };
   applyContextExtras();
+  run.memory = { used: core.ids.length + recalled.ids.length, saved: 0, proposed: 0 };
   // The loop's own tools: the checklist, questions to the person, and (outside a sub-agent) delegation.
   let activeModel = opts.model;
   let activeProvider = opts.provider;
   const primaryModel = opts.primaryModel ?? conv.botModel;
   const primary = primaryModel ? parseModelKey(primaryModel) : undefined;
-  const canEscalate = !!conv.bot && !!primary?.model && (primary.model !== activeModel || (primary.provider ?? "") !== (activeProvider ?? ""));
+  // A reviewed run goes only where the person saw it would go, so it does not escalate to another model.
+  const canEscalate = !review && !!conv.bot && !!primary?.model && (primary.model !== activeModel || (primary.provider ?? "") !== (activeProvider ?? ""));
   // Hand-offs to bots: from a top-level run or a run that is itself a hand-off, while the chain is short, when there is
   // another bot to hand to.
   const handoffDepth = opts.handoffDepth ?? 0;
@@ -1244,7 +1259,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     if (phase === "check" && goalDriven && goalSeen === null) decision = { continue: false, reason: "cleared" };
     return decision;
   };
-  const pinnedText = isSub ? "" : pinnedContextBlock(opts.pinnedContext ?? conv.pinnedContext);
+  const pinnedText = isSub ? "" : pinnedContextBlock(pinnedSent);
   const system = systemPrompt({ ...opts, mode: guard.mode }, offered, now(), {
     memory: core.text,
     skills: isSub ? "" : [skillsBlock(skills), fileAgentsBlock(fileAgents.roles)].filter(Boolean).join("\n\n"),
@@ -2588,6 +2603,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     thinking: "", thinkingBlocks: [], usage: { inputTokens: 0, outputTokens: 0 },
     toolUses: (input.resume.resume.pendingTools ?? []).map((tool) => ({ id: tool.toolUseId, name: tool.name, input: tool.input })),
   } : undefined;
+  if (contextBlocked) {
+    appendText(contextBlocked);
+    return await finish("error", "context_blocked", contextBlocked);
+  }
   try {
     for (;;) {
       if (signal?.aborted) return await finish("stopped", "stopped");
@@ -3061,6 +3080,8 @@ export interface Queued {
   explicitInteractionMode?: boolean;
   /** A bot that answers this message (with its instructions and limits) instead of the chat's own agent. */
   targetBotId?: string;
+  /** The context the person reviewed for this message (Prompt 35): its run reads only that, or does not start. */
+  contextReview?: ContextReview;
   queuedAt?: number;
 }
 
@@ -3072,6 +3093,8 @@ export interface SendOptions {
   snapshotInteractionMode?: InteractionMode;
   interactionMode?: InteractionMode;
   targetBotId?: string;
+  /** The context the person reviewed before launching (Prompt 35). A reviewed message always starts a run of its own. */
+  contextReview?: ContextReview;
   /** Asked right before the message joins a run (`Admit`). */
   admit?: Admit;
 }
@@ -3199,10 +3222,11 @@ export class AgentSession {
       ...(interactionMode ? { interactionMode } : {}),
       ...(o.interactionMode ? { explicitInteractionMode: true } : {}),
       ...(o.targetBotId ? { targetBotId: o.targetBotId } : {}),
+      ...(o.contextReview ? { contextReview: o.contextReview } : {}),
       queuedAt: this.p.now ? this.p.now() : Date.now(),
     };
     // A message for another mode or another bot is a turn of its own: it never steers the running one.
-    if (how === "steer" && !o.interactionMode && !o.targetBotId && interactionMode === this.runningInteractionMode && this.canSteer()) {
+    if (how === "steer" && !o.interactionMode && !o.targetBotId && !o.contextReview && interactionMode === this.runningInteractionMode && this.canSteer()) {
       if (admit) this.steerAdmitted(q, admit);
       else this.steer(q);
       return q;
@@ -3272,7 +3296,7 @@ export class AgentSession {
     if (at < 0) return false;
     const current = this.state.queue[at];
     const next: Queued = { ...current, ...(typeof patch.text === "string" && patch.text.trim() ? { text: patch.text } : {}), ...(patch.how ? { how: patch.how } : {}) };
-    if (next.how === "steer" && !next.explicitInteractionMode && !next.targetBotId && next.interactionMode === this.runningInteractionMode && this.canSteer()) {
+    if (next.how === "steer" && !next.explicitInteractionMode && !next.targetBotId && !next.contextReview && next.interactionMode === this.runningInteractionMode && this.canSteer()) {
       const admit = this.admits.get(id);
       this.admits.delete(id);
       this.set({ queue: this.state.queue.filter((q) => q.id !== id) });
@@ -3486,6 +3510,7 @@ export class AgentSession {
         const result = await runTurn(this.p, {
           text: next.text,
           attachments: next.attachments,
+          ...(next.contextReview ? { contextReview: next.contextReview } : {}),
           conversationId: this.state.conversationId,
           mustExist: !!this.state.conversationId,
           journalId: next.id.startsWith("out_") ? next.id : undefined,

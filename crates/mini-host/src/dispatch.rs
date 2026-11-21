@@ -492,6 +492,21 @@ fn validate_answer(r: &ApprovalRequest, answer: Option<Value>) -> MiniResult<Val
 /// Decide a request. `by` is `user` (the shell) or `org:<id>` (an admin, through the portal).
 #[allow(clippy::too_many_arguments)]
 pub fn decide_full(state: &HostState, id: &str, decision: Decision, limits: Option<Value>, note: Option<String>, answer: Option<Value>, by: &str) -> MiniResult<ApprovalRequest> {
+    decide_from(state, id, decision, limits, note, answer, by, None)
+}
+
+/// Surfaces outside the main window where the person can decide a request. Kept with the request as `detail.decidedVia`, so the
+/// record shows where it was decided. Absent means the main window.
+pub const DECIDE_SURFACES: &[&str] = &["menubar", "island"];
+
+/// `decide_full`, also recording which surface the person decided on (one of `DECIDE_SURFACES`).
+#[allow(clippy::too_many_arguments)]
+pub fn decide_from(state: &HostState, id: &str, decision: Decision, limits: Option<Value>, note: Option<String>, answer: Option<Value>, by: &str, via: Option<&str>) -> MiniResult<ApprovalRequest> {
+    if let Some(v) = via {
+        if !DECIDE_SURFACES.contains(&v) {
+            return Err(MiniError::invalid("`via` is menubar or island.").with_detail(json!({ "reason": "unknown_surface" })));
+        }
+    }
     let mut r = get_request(state, id)?;
     if r.status != RequestStatus::Pending {
         return Err(MiniError::new(ErrorCode::Conflict, format!("This request is already {:?}.", r.status).to_lowercase()));
@@ -533,6 +548,11 @@ pub fn decide_full(state: &HostState, id: &str, decision: Decision, limits: Opti
     if let Some(n) = note {
         if let Value::Object(m) = &mut r.detail {
             m.insert("note".into(), Value::String(n));
+        }
+    }
+    if let Some(v) = via {
+        if let Value::Object(m) = &mut r.detail {
+            m.insert("decidedVia".into(), Value::String(v.into()));
         }
     }
     if decision == Decision::AllowTask && r.task.is_none() {

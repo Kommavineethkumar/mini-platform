@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backgroundOf, blocker, keepView, loginView, pauseLine, patchFor, KEEP_KEY, LOGIN_KEY, LOCKED_MESSAGE, NOT_DESKTOP_MESSAGE } from "./backgroundLogic";
+import { backgroundOf, blocker, islandView, ISLAND_KEY, keepView, loginView, pauseLine, patchFor, KEEP_KEY, LOGIN_KEY, LOCKED_MESSAGE, NOT_DESKTOP_MESSAGE } from "./backgroundLogic";
 
 const base = { supported: true, keepRunning: false, startAtLogin: false, allowed: true, pausedUntil: null, platform: { tray: { available: true, name: "menu bar" }, login: { supported: true, status: "off", backend: "SMAppService" }, dock: true } };
 
@@ -75,5 +75,15 @@ describe("pauseLine", () => {
     expect(pauseLine(backgroundOf({ ...base, pausedUntil: 2000 }), 1000, fmt)).toContain("paused until 14:30");
     expect(pauseLine(backgroundOf({ ...base, pausedUntil: 500 }), 1000, fmt)).toBeUndefined();
     expect(pauseLine(backgroundOf(base), 1000, fmt)).toBeUndefined();
+  });
+
+  it("offers the island only on the Mac desktop app, whatever the organization says about background Mini", () => {
+    expect(backgroundOf(base).island).toBe(false);
+    expect(backgroundOf({ ...base, island: "yes" }).island).toBe(false);
+    expect(islandView(backgroundOf(base))).toMatchObject({ on: false, disabled: false, locked: false });
+    expect(islandView(backgroundOf({ ...base, island: true, allowed: false }))).toMatchObject({ on: true, disabled: false, locked: false });
+    expect(islandView(backgroundOf({ ...base, supported: false }))).toBeUndefined();
+    expect(islandView(backgroundOf({ ...base, platform: { tray: { available: true, name: "system tray" } } }))).toBeUndefined();
+    expect(patchFor(ISLAND_KEY, true)).toEqual({ "island.notch": true });
   });
 });

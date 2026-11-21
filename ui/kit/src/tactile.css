@@ -31,6 +31,12 @@
 .mk-effort-model:hover:not(:disabled) { color: var(--ink); background: var(--hover); }
 .mk-effort-model:active:not(:disabled) { transform: scale(.98); }
 .mk-effort-model[aria-checked="true"] { background: var(--raised); color: var(--ink); box-shadow: var(--pill-shadow); }
+.mk-effort-models:has(> .mk-effort-group) { flex-direction: column; gap: 6px; max-height: 320px; overflow-y: auto; }
+.mk-effort-group { display: flex; flex-wrap: wrap; gap: 2px; }
+.mk-effort-group > .mk-effort-model { flex: 1 1 45%; }
+.mk-effort-group-h { flex-basis: 100%; padding: 2px 10px 0; font-size: var(--fs-micro); font-weight: 600; color: var(--faint); }
+.mk-effort-model.is-unavailable { opacity: .55; cursor: not-allowed; }
+.mk-effort-model.is-unavailable .s { white-space: normal; }
 .mk-effort-row { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 0 10px; background: var(--raised); box-shadow: var(--pill-shadow); }
 .mk-effort-cap { font-size: var(--fs-meta); color: var(--muted); font-weight: 600; }
 .mk-detents { flex: 1; display: flex; align-items: flex-end; gap: 4px; height: 24px; padding: 2px 0; border-radius: var(--r-xs); cursor: pointer; }

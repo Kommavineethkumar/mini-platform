@@ -12,6 +12,7 @@ import type { Controller, SavedRecipe } from "./controller";
 import { copyText, replyText } from "./copy";
 import { ChangeSetCard } from "./ChangeSetCard";
 import { PlanCard, ReviewCard } from "./PlanReviewCards";
+import { PlaybookRunPanel } from "./Playbooks";
 import { RunClock, StatusPill, StepList, TodoList, dur, kTokens, openView, toast, useCtl } from "./parts";
 
 function fmtTime(ms: number) {
@@ -343,6 +344,7 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
         )}
         <span style={{ flex: 1 }} />
         <SaveRecipe key={run.id} c={c} run={run} live={live} />
+        <PlaybookRunPanel key={`pb-${run.id}`} c={c} run={run} />
       </aside>
     </div>
   );

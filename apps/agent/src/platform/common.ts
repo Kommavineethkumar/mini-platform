@@ -1,4 +1,4 @@
-import type { ActionInfo, AskResult, ModelInfo, Run, WaitResult } from "../core/types";
+import type { ActionInfo, AskResult, ModelInfo, ProviderGroup, Run, WaitResult } from "../core/types";
 
 const STEP_BUDGET = / · (\d+) of (\d+)$/;
 const clip = (s: string, n = 60) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
@@ -63,6 +63,20 @@ export function asModels(v: unknown): ModelInfo[] {
       providerKind: typeof m.kind === "string" ? m.kind : undefined,
       contextWindow: typeof m.contextWindow === "number" ? m.contextWindow : undefined,
       default: m.default === true,
+    }));
+}
+
+/** The providers next to `models` in the model cap's answer (an older host sends none: `[]`). */
+export function asProviderGroups(v: unknown): ProviderGroup[] {
+  const list = v && typeof v === "object" && Array.isArray((v as { providers?: unknown }).providers) ? (v as { providers: unknown[] }).providers : [];
+  return list
+    .filter((p): p is Record<string, unknown> => !!p && typeof p === "object" && typeof (p as { id?: unknown }).id === "string")
+    .map((p) => ({
+      id: p.id as string,
+      name: typeof p.name === "string" && p.name ? p.name : undefined,
+      kind: typeof p.kind === "string" ? p.kind : undefined,
+      available: p.available !== false,
+      reason: typeof p.reason === "string" && p.reason ? p.reason : undefined,
     }));
 }
 
