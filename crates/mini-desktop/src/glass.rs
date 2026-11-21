@@ -1,8 +1,8 @@
 //! Native Liquid Glass (macOS 26): real `NSGlassEffectView` panels and an optional wallpaper under the transparent shell
 //! webview, so the glass refracts what is really behind the window. Layering, bottom to top: the window's vibrancy view
-//! ([`crate::macos::install_vibrancy`]), the wallpaper (hidden: the desktop shows through), the glass host with one
-//! panel per `data-glass` element of the shell, the shell webview (it draws only text, icons and controls there), the
-//! pages.
+//! ([`crate::macos::install_vibrancy`]; hidden while glass is on, so the glass is not laid over an already blurred
+//! desktop), the wallpaper (hidden: the desktop shows through), the glass host with one panel per `data-glass` element
+//! of the shell, the shell webview (it draws only text, icons and controls there), the pages.
 //!
 //! The shell measures its glass elements and sends the full list as one `glass` `sync` message per animation frame
 //! (see [`GlassIpc`]); [`GlassLayer::apply`] diffs it by id. The wire types and the coordinate math are plain and unit
@@ -295,10 +295,12 @@ mod mac {
     use std::collections::{HashMap, HashSet};
 
     /// One window's glass: the wallpaper, the glass host and the reflection overlays above it, all just under the shell
-    /// webview (which takes every mouse event, so nothing here is hit). Dropping it removes them all, which restores
-    /// the plain vibrancy look.
+    /// webview (which takes every mouse event, so nothing here is hit). The window's vibrancy view stays hidden while it
+    /// lives; dropping it removes the rest and shows the vibrancy again, which restores the plain vibrancy look.
     pub struct GlassLayer {
         mtm: MainThreadMarker,
+        /// The window's vibrancy view ([`crate::macos::vibrancy_view`]), hidden while glass is on.
+        vibrancy: Option<Retained<NSView>>,
         wallpaper: Retained<NSView>,
         host: Retained<NSView>,
         /// The drop shadows: the host's bottom subview, so under every panel, masked by `cutout` to outside them all.
@@ -448,8 +450,8 @@ mod mac {
 
     impl GlassLayer {
         /// Slide a hidden wallpaper and an empty glass host in under the shell webview `wk` (so above the vibrancy
-        /// view, which sits below every other subview). `None` when glass is not [`supported`] or `wk` is not in a
-        /// window.
+        /// view, which sits below every other subview), and hide the vibrancy view. `None` when glass is not
+        /// [`supported`] or `wk` is not in a window.
         pub fn install(wk: &WKWebView) -> Option<Self> {
             if !supported() {
                 return None;
@@ -490,8 +492,12 @@ mod mac {
             parent.addSubview_positioned_relativeTo(&wallpaper, NSWindowOrderingMode::Below, Some(wk_view));
             parent.addSubview_positioned_relativeTo(&host, NSWindowOrderingMode::Below, Some(wk_view));
             parent.addSubview_positioned_relativeTo(&overlays, NSWindowOrderingMode::Below, Some(wk_view));
+            let vibrancy = crate::macos::vibrancy_view(&parent);
+            if let Some(view) = &vibrancy {
+                show_vibrancy(view, false);
+            }
             let (panels, groups, shines) = (HashMap::new(), HashMap::new(), HashMap::new());
-            let layer = GlassLayer { mtm, wallpaper, host, shadows, cutout, overlays, panels, groups, shines, reflection: Reflection::default(), contrast: increase_contrast(), pointer: None, shown: Default::default() };
+            let layer = GlassLayer { mtm, vibrancy, wallpaper, host, shadows, cutout, overlays, panels, groups, shines, reflection: Reflection::default(), contrast: increase_contrast(), pointer: None, shown: Default::default() };
             layer.set_active(wk_view.window().is_some_and(|w| w.isKeyWindow()));
             Some(layer)
         }
@@ -698,6 +704,18 @@ mod mac {
             self.overlays.removeFromSuperview();
             self.host.removeFromSuperview();
             self.wallpaper.removeFromSuperview();
+            if let Some(view) = &self.vibrancy {
+                show_vibrancy(view, true);
+            }
+        }
+    }
+
+    /// Show or hide the window's vibrancy view. The window is not opaque, so AppKit traces its shadow from what it draws:
+    /// have it trace again now that the full-window view is there or gone.
+    fn show_vibrancy(view: &NSView, shown: bool) {
+        view.setHidden(!shown);
+        if let Some(window) = view.window() {
+            window.invalidateShadow();
         }
     }
 }

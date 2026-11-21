@@ -81,6 +81,8 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
   "NSGlassEffectView",
   "NSAccessibility",
   "objc2-quartz-core",
+  # Liquid Glass: tags the window's vibrancy view so the glass can hide it while it is on
+  "NSUserInterfaceItemIdentification",
 ] }
 # Liquid Glass: the wallpaper layer, actionless panel moves, the reflection overlays (rim, sheen) and shadows, and the
 # wallpaper bloom filter. Already in Cargo.lock through objc2-app-kit; Zlib OR Apache-2.0 OR MIT.
