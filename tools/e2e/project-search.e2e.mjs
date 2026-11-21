@@ -177,7 +177,7 @@ try {
     must(r.ok.length === 2, "recheck dropped a live decision", r);
     const h = ps.agentHandoff(r.ok, all.project, r.fresh?.results ?? all.results);
     const byId = Object.fromEntries(r.ok.map((c, i) => [c.result.id, h.attachments[i]]));
-    must(/HISTORICAL/.test(byId[ids.oldDecision].label) && /HISTORICAL/.test(byId[ids.oldDecision].text) && byId[ids.oldDecision].text.includes("MySQL"), "the old decision reaches the Agent without being marked historical", h);
+    must(/^Historical/.test(byId[ids.oldDecision].label) && /HISTORICAL/.test(byId[ids.oldDecision].text) && byId[ids.oldDecision].text.includes("MySQL"), "the old decision reaches the Agent without being marked historical", h);
     must(/CURRENT/.test(byId[ids.newDecision].text) && byId[ids.newDecision].text.includes("Postgres"), "the current decision is not marked current", h);
     must(h.attachments.every((a) => a.text.includes("Atlas") && a.text.includes("Engineering")), "an attachment does not name its project", h);
     return { labels: h.attachments.map((a) => a.label) };
