@@ -668,3 +668,63 @@ fn a_waiting_call_older_than_the_upstream_timeout_stops_blocking_its_retry() {
     let blocked = run_call(&p, &c, &c.rahul, "run_s:1", &claude_request(false));
     assert_eq!((blocked.status, detail(&blocked)["state"].as_str()), (409, Some("waiting")), "{}", blocked.text);
 }
+
+#[test]
+fn calls_in_flight_count_against_the_budget_so_concurrent_calls_cannot_overshoot_it() {
+    let p = start();
+    let c = crew(&p);
+    let up = upstream(|_| {
+        std::thread::sleep(Duration::from_millis(600));
+        json_reply(anthropic_ok())
+    });
+    // room for one call: each costs 10,500 micro-USD booked, and is estimated at admission from its size and max_tokens
+    setup(&p, &c, json!([{"kind": "anthropic", "secret": ANTHROPIC_KEY, "baseUrl": up.base}]), json!({"monthlyBudgetMicros": 12_000}));
+    let statuses: Vec<u16> = std::thread::scope(|s| {
+        let calls: Vec<_> = (0..4).map(|i| {
+            let (p, c) = (&p, &c);
+            s.spawn(move || run_call(p, c, &c.rahul, &format!("run_p:{i}"), &json!({"model": "claude-sonnet-5-5", "max_tokens": 1000, "messages": [{"role": "user", "content": "hi"}]})).status)
+        }).collect();
+        calls.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let allowed = statuses.iter().filter(|s| **s == 200).count();
+    assert_eq!(allowed, 1, "only the call that fits is sent while it is in flight: {statuses:?}");
+    assert_eq!(statuses.iter().filter(|s| **s == 403).count(), 3, "{statuses:?}");
+    assert_eq!(up.seen().len(), 1);
+    let u = usage(&p, &c);
+    assert_eq!(u["spentMicros"], 10_500, "{u}");
+    let (_, log) = requests_of(&p, &c, &c.w.op, "");
+    let declined: Vec<_> = log["requests"].as_array().unwrap().iter().filter(|r| r["state"] == "declined").collect();
+    assert!(declined.iter().all(|r| r["reason"] == "budget_exceeded" && r["scope"] == "org"), "{log}");
+}
+
+#[test]
+fn a_waiting_call_shows_the_estimate_it_holds_apart_from_cost_and_releases_it_once_booked() {
+    let p = start();
+    let c = crew(&p);
+    let up = upstream(|_| {
+        std::thread::sleep(Duration::from_millis(500));
+        json_reply(anthropic_ok())
+    });
+    setup(&p, &c, json!([{"kind": "anthropic", "secret": ANTHROPIC_KEY, "baseUrl": up.base}]), json!({"monthlyBudgetMicros": 100_000}));
+    std::thread::scope(|s| {
+        let h = s.spawn(|| run_call(&p, &c, &c.rahul, "run_h:1", &json!({"model": "claude-sonnet-5-5", "max_tokens": 1000, "messages": [{"role": "user", "content": "hi"}]})));
+        let end = Instant::now() + Duration::from_secs(5);
+        loop {
+            let (_, log) = requests_of(&p, &c, &c.rahul, "?run=run_h");
+            if let Some(w) = log["requests"].as_array().and_then(|r| r.iter().find(|r| r["state"] == "waiting")) {
+                assert_eq!(w["costMicros"], 0, "nothing is charged while waiting: {w}");
+                assert!(w["heldMicros"].as_i64().unwrap() >= 15_000, "1000 output tokens at $15/M are held: {w}");
+                break;
+            }
+            assert!(Instant::now() < end, "never saw the call waiting");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(h.join().unwrap().status, 200);
+    });
+    let (_, log) = requests_of(&p, &c, &c.rahul, "?run=run_h");
+    let r = &log["requests"][0];
+    assert_eq!((r["state"].as_str(), r["costMicros"].as_i64(), r["heldMicros"].as_i64()), (Some("allowed"), Some(10_500), Some(0)), "{r}");
+    // the hold is gone: the next call is admitted against the booked 10,500 only
+    let again = run_call(&p, &c, &c.rahul, "run_h:2", &claude_request(false));
+    assert_eq!(again.status, 200);
+}

@@ -85,7 +85,9 @@ pub fn check_duplicate(tx: &mut dyn Tx, route: &ProxyRoute, key: Option<&str>) -
 }
 
 /// Records an admitted request as `waiting` under `id` (the `x-mini-request-id` the caller gets).
-pub fn admitted(tx: &mut dyn Tx, id: &str, route: &ProxyRoute, ask: &Ask) -> MiniResult<()> {
+/// `estimate` is the call's worst-case cost (its size plus the most output it may ask for), held as the row's cost while
+/// it waits so the budgets count it; settling replaces it with what was booked, and a failure clears it.
+pub fn admitted(tx: &mut dyn Tx, id: &str, route: &ProxyRoute, ask: &Ask, estimate: i64) -> MiniResult<()> {
     let now = now_ms();
     tx.gateway_request_insert(&GatewayRequestRow {
         id: id.to_string(),
@@ -98,6 +100,7 @@ pub fn admitted(tx: &mut dyn Tx, id: &str, route: &ProxyRoute, ask: &Ask) -> Min
         model: route.model.clone(),
         provider_kind: route.provider_kind.clone(),
         state: "waiting".into(),
+        usage: UsageTotals { cost_micros: estimate.max(0), ..Default::default() },
         updated_at: now,
         ..Default::default()
     })
@@ -163,11 +166,14 @@ pub fn failed(tx: &mut dyn Tx, id: &str, reason: &str) -> MiniResult<()> {
 }
 
 fn row_json(tx: &mut dyn Tx, r: &GatewayRequestRow, with_user: bool, ws_name: Option<String>) -> MiniResult<Value> {
+    let waiting = r.state == "waiting";
     let mut v = json!({
         "id": r.id, "at": r.at, "updatedAt": r.updated_at, "state": r.state, "reason": r.reason, "scope": r.scope,
         "model": r.model, "providerKind": r.provider_kind, "workspaceId": (!r.workspace_id.is_empty()).then_some(&r.workspace_id),
         "workspaceName": ws_name, "runId": r.run_id, "clientRequestId": r.client_request_id,
-        "inputTokens": r.usage.input_tokens, "outputTokens": r.usage.output_tokens, "costMicros": r.usage.cost_micros,
+        "inputTokens": r.usage.input_tokens, "outputTokens": r.usage.output_tokens,
+        // A waiting row's cost is the estimate held against the budgets, not a charge: shown apart from what was booked.
+        "costMicros": if waiting { 0 } else { r.usage.cost_micros }, "heldMicros": if waiting { r.usage.cost_micros } else { 0 },
         "estimated": r.reason.as_deref() == Some("usage_estimated"),
         "nextStep": (r.state == "declined" || r.reason.as_deref() == Some("outcome_unknown")).then(|| r.reason.as_deref().and_then(|x| next_step(x, r.scope.as_deref()))).flatten(),
     });

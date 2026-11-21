@@ -180,6 +180,18 @@ fn header_of(resp: &ureq::http::Response<ureq::Body>, name: &str) -> Option<Stri
 
 /// What the tokens cost: the reply's own count, or (when the provider reported none) a deliberate over-estimate from sizes.
 /// The third value says the count was estimated: the decision log marks such requests.
+/// Output assumed for a call that does not cap it, when holding its estimate against the budgets.
+const DEFAULT_MAX_OUTPUT: u64 = 4096;
+/// Caps the output held for one call, so an absurd `max_tokens` cannot block a whole org on its own.
+const MAX_OUTPUT_HELD: u64 = 1_000_000;
+
+/// What an admitted call may cost at most: its request size as input (the same 3-bytes-a-token rule as [`priced`]) and
+/// all the output it may ask for. Held against the budgets while the call is in flight.
+fn admission_estimate(model: &str, sent: usize, max_output: u64) -> i64 {
+    let u = Usage { input: sent.div_ceil(3) as u64, output: max_output.min(MAX_OUTPUT_HELD), ..Default::default() };
+    pricing::cost_micros(model, &u)
+}
+
 fn priced(model: &str, mut u: Usage, sent: usize, received: usize) -> (Usage, i64, bool) {
     let estimated = u.is_empty() && (sent > 0 || received > 0);
     if estimated {
@@ -223,6 +235,11 @@ pub async fn handle(store: Store, user: User, org: String, wire: Wire, headers: 
     let run_id = gateway_log::clean_key(header("x-mini-run")).or_else(|| client_request_id.as_deref().and_then(gateway_log::run_of_key));
     let ask = Ask { org_key: org, workspace, model, client_request_id, run_id };
     let request_id = gateway_log::new_request_id();
+    let sent_bytes = body.to_string().len();
+    let max_output = ["max_tokens", "max_completion_tokens", "max_output_tokens"]
+        .iter()
+        .find_map(|k| body.get(*k).and_then(Value::as_u64))
+        .unwrap_or(DEFAULT_MAX_OUTPUT);
     // Admission is one write: the rules, the duplicate check and the `waiting` row, so two retries cannot both get in.
     let admitted = {
         let (ask, id, user) = (ask.clone(), request_id.clone(), user.clone());
@@ -230,7 +247,8 @@ pub async fn handle(store: Store, user: User, org: String, wire: Wire, headers: 
             .write(move |tx| {
                 let route = proxy_preflight(tx, &user, &ask.org_key, ask.workspace.as_deref(), wire, ask.model.as_deref(), kind_hint.as_deref())?;
                 gateway_log::check_duplicate(tx, &route, ask.client_request_id.as_deref())?;
-                gateway_log::admitted(tx, &id, &route, &ask)?;
+                let held = admission_estimate(&route.model, sent_bytes, max_output);
+                gateway_log::admitted(tx, &id, &route, &ask, held)?;
                 Ok(route)
             })
             .await

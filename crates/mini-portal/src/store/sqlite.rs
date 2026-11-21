@@ -2933,6 +2933,15 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(n > 0)
     }
+    fn gateway_inflight_micros(&mut self, org_id: &str, workspace_id: Option<&str>, user_id: Option<&str>, since: i64) -> MiniResult<i64> {
+        let v: Option<i64> = self.one(
+            "SELECT COALESCE(SUM(cost_micros), 0) FROM org_gateway_requests WHERE org_id = ?1 AND state = 'waiting' AND at >= ?2 \
+             AND (?3 IS NULL OR workspace_id = ?3) AND (?4 IS NULL OR user_id = ?4)",
+            params![org_id, since, workspace_id, user_id],
+            |r| r.get(0),
+        )?;
+        Ok(v.unwrap_or(0))
+    }
     fn gateway_requests(&mut self, org_id: &str, f: &GatewayRequestFilter) -> MiniResult<Vec<GatewayRequestRow>> {
         let limit = if f.limit > 0 { f.limit.min(1000) } else { 200 };
         self.many(

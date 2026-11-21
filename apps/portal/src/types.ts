@@ -189,7 +189,7 @@ export type GatewayRequestState = "waiting" | "allowed" | "declined" | "failed";
 export interface GatewayRequest {
   id: string; at: number; updatedAt: number; state: GatewayRequestState | string; reason: string | null; scope: string | null;
   model: string; providerKind: string; workspaceId: string | null; workspaceName: string | null; runId: string | null; clientRequestId: string | null;
-  inputTokens: number; outputTokens: number; costMicros: number; estimated: boolean; nextStep: string | null;
+  inputTokens: number; outputTokens: number; costMicros: number; heldMicros: number; estimated: boolean; nextStep: string | null;
   /** Only in an admin's view. */ user?: Brief | null;
 }
 export interface GatewayMemberUsage { user: Brief | null; spentMicros: number; inputTokens: number; outputTokens: number; requests: number }

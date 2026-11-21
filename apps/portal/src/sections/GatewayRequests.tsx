@@ -68,7 +68,7 @@ function RequestTable({ rows, showUser }: { rows: GatewayRequest[]; showUser: bo
         </div>
       ) },
       { key: "m", title: "Model / workspace", width: 190, render: ({ r }) => <span class="muted">{r.model}{r.workspaceName ? ` · ${r.workspaceName}` : ""}</span> },
-      { key: "c", title: "Cost", width: 100, align: "right", render: ({ r }) => <span class="num">{r.state === "declined" ? "—" : `${r.estimated ? "≈ " : ""}${formatUsd(r.costMicros)}`}</span> },
+      { key: "c", title: "Cost", width: 100, align: "right", render: ({ r }) => <span class="num">{r.state === "declined" ? "—" : r.state === "waiting" ? <span class="muted" title="Held against the budgets until the reply is booked">up to {formatUsd(r.heldMicros)}</span> : `${r.estimated ? "≈ " : ""}${formatUsd(r.costMicros)}`}</span> },
     ]} />
   );
 }

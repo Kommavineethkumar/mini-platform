@@ -475,7 +475,7 @@ export function normGatewayRequest(r: any): GatewayRequest {
     id: String(r?.id ?? ""), at: n0(r?.at), updatedAt: n0(r?.updatedAt), state: String(r?.state ?? ""), reason: r?.reason ?? null, scope: r?.scope ?? null,
     model: String(r?.model ?? ""), providerKind: String(r?.providerKind ?? ""), workspaceId: r?.workspaceId ?? null, workspaceName: r?.workspaceName ?? null,
     runId: r?.runId ?? null, clientRequestId: r?.clientRequestId ?? null, inputTokens: n0(r?.inputTokens), outputTokens: n0(r?.outputTokens),
-    costMicros: n0(r?.costMicros), estimated: !!r?.estimated, nextStep: r?.nextStep ?? null, user: r?.user ?? null,
+    costMicros: n0(r?.costMicros), heldMicros: n0(r?.heldMicros), estimated: !!r?.estimated, nextStep: r?.nextStep ?? null, user: r?.user ?? null,
   };
 }
 /** `GET /orgs/{o}/gateway/requests`: a member gets their own decisions; an admin gets everyone's plus who spent what. `null` on an older portal. */

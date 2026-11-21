@@ -359,6 +359,9 @@ pub trait Tx {
     fn gateway_request_insert(&mut self, row: &GatewayRequestRow) -> MiniResult<()>;
     /// Moves a `waiting` request to its final `state` with what it cost. A request that is no longer `waiting` is left alone.
     fn gateway_request_finish(&mut self, id: &str, state: &str, reason: Option<&str>, usage: &UsageTotals, at: i64) -> MiniResult<bool>;
+    /// Sum of the admission estimates (`cost_micros`) of calls still `waiting` since `since` (ms), narrowed to a workspace
+    /// and/or member when given. Counts calls in flight against the budgets before they are booked.
+    fn gateway_inflight_micros(&mut self, org_id: &str, workspace_id: Option<&str>, user_id: Option<&str>, since: i64) -> MiniResult<i64>;
     /// Decided requests of one org, newest first.
     fn gateway_requests(&mut self, org_id: &str, filter: &GatewayRequestFilter) -> MiniResult<Vec<GatewayRequestRow>>;
 
