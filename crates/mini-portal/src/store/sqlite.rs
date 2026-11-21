@@ -529,6 +529,16 @@ CREATE TABLE IF NOT EXISTS p56_dispatch_pauses(
   paused_by TEXT, paused_at INTEGER, resumed_by TEXT, resumed_at INTEGER);
 CREATE INDEX IF NOT EXISTS p56_dispatch_pauses_org ON p56_dispatch_pauses(org_id);
 "# },
+    // An org's staged rollouts of a new version (pilot workspaces first, broader only after checks pass); the record is JSON in
+    // `body`, with the columns the catalog filters by kept beside it (docs/design/staged-rollout.md).
+    Migration { name: "staged_rollouts", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS rollouts(
+  id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  subject_kind TEXT NOT NULL, subject_id TEXT NOT NULL, stage TEXT NOT NULL,
+  body TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS rollouts_org ON rollouts(org_id, created_at);
+"# },
+    Migration { name: "rollouts_subject", hooks: &[], sql: "CREATE INDEX IF NOT EXISTS rollouts_subject ON rollouts(subject_id, created_at);" },
 ];
 
 /// One step of the schema, known by a name that never changes. A database records the names it applied
@@ -1037,6 +1047,10 @@ fn device_row(r: &Row) -> rusqlite::Result<Device> {
     })
 }
 const ORG_COLS: &str = "o.id, o.slug, o.name, o.logo_svg, o.color, o.created_at, o.created_by, o.shared_bots";
+fn rollout_from(body: &str) -> MiniResult<Rollout> {
+    serde_json::from_str(body).map_err(|e| MiniError::internal(format!("bad rollout record: {e}")))
+}
+
 fn org_row(r: &Row) -> rusqlite::Result<Org> {
     Ok(Org {
         id: r.get(0)?,
@@ -1837,6 +1851,33 @@ impl Tx for SqliteTx<'_> {
     }
     fn put_portal_setting(&mut self, key: &str, value: &str) -> MiniResult<()> {
         self.exec("INSERT INTO portal_settings(key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value", params![key, value])?;
+        Ok(())
+    }
+    fn rollouts_in_org(&mut self, org_id: &str) -> MiniResult<Vec<Rollout>> {
+        let rows: Vec<String> =
+            self.many("SELECT body FROM rollouts WHERE org_id = ?1 ORDER BY created_at DESC, id DESC", [org_id], |r| r.get(0))?;
+        rows.iter().map(|b| rollout_from(b)).collect()
+    }
+    fn rollouts_of_subject(&mut self, subject_id: &str) -> MiniResult<Vec<Rollout>> {
+        let rows: Vec<String> = self.many(
+            "SELECT body FROM rollouts WHERE subject_id = ?1 ORDER BY created_at DESC, id DESC",
+            [subject_id],
+            |r| r.get(0),
+        )?;
+        rows.iter().map(|b| rollout_from(b)).collect()
+    }
+    fn rollout_by_id(&mut self, id: &str) -> MiniResult<Option<Rollout>> {
+        let row: Option<String> = self.one("SELECT body FROM rollouts WHERE id = ?1", [id], |r| r.get(0))?;
+        row.as_deref().map(rollout_from).transpose()
+    }
+    fn put_rollout(&mut self, r: &Rollout) -> MiniResult<()> {
+        let body = serde_json::to_string(r).map_err(|e| MiniError::internal(e.to_string()))?;
+        self.exec(
+            "INSERT INTO rollouts(id, org_id, subject_kind, subject_id, stage, body, created_at, updated_at) \
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8) ON CONFLICT(id) DO UPDATE SET \
+             stage = excluded.stage, body = excluded.body, updated_at = excluded.updated_at",
+            params![r.id, r.org_id, r.subject.kind.as_str(), r.subject.id, r.stage.as_str(), body, r.created_at, r.updated_at],
+        )?;
         Ok(())
     }
     fn all_orgs(&mut self) -> MiniResult<Vec<Org>> {
