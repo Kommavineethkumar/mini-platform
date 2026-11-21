@@ -437,6 +437,18 @@ pub struct KitRow {
     pub retracted_at: Option<i64>,
 }
 
+/// One joint run (Prompt 58): the validated `joint_run::JointRun` as JSON, plus the columns the portal looks it up by.
+#[derive(Debug, Clone)]
+pub struct JointRunRow {
+    pub org_id: String,
+    pub id: String,
+    pub work_order_id: String,
+    pub state: String,
+    pub body: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
 #[derive(Debug, Clone)]
 pub struct ScopedSkillRow {
     pub org_id: String,

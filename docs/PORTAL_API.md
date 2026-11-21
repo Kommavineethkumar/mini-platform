@@ -653,3 +653,28 @@ These use `Authorization: Bearer <runner token>` and nothing else; the token ope
 | `POST /compute/runner/drain` | the runner drains itself |
 
 A lease that is not renewed lapses: the job goes back to its team's queue, or fails with `lease_expired` after `maxAttempts` (2), and the runner that held it is marked unclean and its old lease token opens nothing.
+
+## Joint runs (Prompt 58)
+
+One job shared by two teams: the requesting workspace proposes a cost ceiling and **one named sponsoring workspace**; the sponsor sees the estimate and its basis, then approves (the ceiling is reserved) or declines. The producing workspace reports mock usage per attempt; the run reconciles once. If the sponsor declines or has no capacity nothing falls back to the producing team's or a personal budget: the run stays proposed or declined and no usage can be booked. Rules live in `crates/mini-portal/src/joint_run.rs` (pure); the service in `service/joint_run.rs`.
+
+A person acts for a workspace when they can manage it (workspace admin or org admin). A person's roles on a run are requester, sponsor and/or producer; the response is the union of what those roles may see.
+
+| Route | Who | What |
+| --- | --- | --- |
+| `GET /orgs/{org}/joint-runs` | any party | runs the caller is a party to |
+| `GET /orgs/{org}/joint-runs/{id}` | any party | one run (`404` for anyone else); the sponsor also gets `capacity` while it is proposed |
+| `POST /orgs/{org}/joint-runs` | requester | `{requestId?, workOrder: {id, requestingWorkspaceId, producingWorkspaceId}, sponsorWorkspaceId, ceilingMicros, estimate?: {model, inputTokens, outputTokens}}`; the same `requestId` and content is a no-op, different content is `409`; one open run per work order |
+| `POST …/{id}/approve` | sponsor | reserves the ceiling; `403 denied_by_rule` when the sponsor's capacity cannot hold it (nothing reserved); a repeat is a no-op |
+| `POST …/{id}/decline` | sponsor | `{decision: "decline", note?}`; final |
+| `POST …/{id}/cancel` | requester or sponsor | releases the hold down to what settled |
+| `POST …/{id}/attempts` | producer | `{attemptId, retryOf?, outcome: completed\|failed\|cancelled, model, usage?: {inputTokens, outputTokens}, reference?}`; an attempt id reported again changes nothing |
+| `POST …/{id}/reconcile` | requester or sponsor | settles once: charged + released = reserved; a repeat is a no-op |
+
+* **Capacity** is the sponsor workspace's gateway budget (`workspaceBudgetsMicros`), else the org's `monthlyBudgetMicros`, minus the month's metered spend and other runs' unreconciled holds. `service::joint_run::sponsor_capacity` is the one place a different limit plugs in.
+* **Gaps.** Missing usage or a model without a price books a gap (`usage_unavailable`, `pricing_unavailable`), never an invented charge; a run with gaps cannot be reconciled until they are filled. Cost is gateway list price in micro-USD.
+* **Roles.** The sponsor and requester see money (ceiling, estimate with basis, statement, per-attempt cost, events). The producer sees the work, whether it is funded and whether usage was reported, and no amounts.
+* **Receipts carry amounts and references only.** Unknown fields (a prompt, a document) are refused by name and never echoed. Every change is in the audit log (`joint_run.*`).
+* Table `joint_runs` (migration `p58_joint_runs`); the run is stored as JSON.
+
+The web UI is the *Joint runs* section of `apps/portal`.

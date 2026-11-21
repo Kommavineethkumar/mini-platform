@@ -303,6 +303,10 @@ pub trait Tx {
     fn insert_kit(&mut self, k: &KitRow) -> MiniResult<()>;
     fn retract_kit(&mut self, org_id: &str, name: &str, at: i64) -> MiniResult<u64>;
     fn kit_names(&mut self, org_id: &str) -> MiniResult<Vec<String>>;
+    // joint runs (Prompt 58): who pays for one job shared by two teams
+    fn joint_run(&mut self, org_id: &str, id: &str) -> MiniResult<Option<JointRunRow>>;
+    fn joint_runs_for_org(&mut self, org_id: &str) -> MiniResult<Vec<JointRunRow>>;
+    fn put_joint_run(&mut self, r: &JointRunRow) -> MiniResult<()>;
     fn scoped_skills_latest(&mut self, org_id: &str, scope_kind: &str, scope_id: &str) -> MiniResult<Vec<ScopedSkillRow>>;
     fn scoped_skill_versions(&mut self, org_id: &str, scope_kind: &str, scope_id: &str, name: &str) -> MiniResult<Vec<ScopedSkillRow>>;
     fn scoped_skill_max_version(&mut self, org_id: &str, scope_kind: &str, scope_id: &str, name: &str) -> MiniResult<i64>;
