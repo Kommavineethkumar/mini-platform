@@ -474,6 +474,7 @@ pub fn router(state: PortalState) -> Router {
         .route("/orgs/{org}/sso", get(get_sso).put(put_sso))
         .route("/orgs/{org}/idp/mappings", get(get_idp_mappings).put(put_idp_mappings))
         .route("/orgs/{org}/idp/grants", get(get_idp_grants))
+        .route("/orgs/{org}/idp/groups/{group}", axum::routing::put(idp_reconcile_group))
         .route("/orgs/{org}/idp/preview", post(idp_preview))
         .route("/orgs/{org}/idp/apply", post(idp_apply))
         .route("/orgs/{org}/webhooks", get(list_webhooks).post(create_webhook))
@@ -1925,6 +1926,10 @@ async fn idp_preview(State(s): State<PortalState>, Auth(c): Auth, Path(org): Pat
 
 async fn idp_apply(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
     write!(s, c, |tx, u| service::idp::apply(tx, u, &org, b))
+}
+
+async fn idp_reconcile_group(State(s): State<PortalState>, Auth(c): Auth, Path((org, group)): Path<(String, String)>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    write!(s, c, |tx, u| service::idp::reconcile_group(tx, u, &org, &group, b))
 }
 
 async fn oidc_start(State(s): State<PortalState>, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {

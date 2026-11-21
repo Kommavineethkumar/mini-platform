@@ -263,9 +263,21 @@ fn plan_json(p: &Plan) -> Value {
         "change": p.changes.iter().map(change_json).collect::<Vec<_>>(),
         "lose": p.losses.iter().map(change_json).collect::<Vec<_>>(),
         "removeFromOrganization": p.removals,
+        "removalEffects": removal_effects(!p.removals.is_empty() || !p.losses.is_empty()),
         "protected": p.protected,
         "pendingSignIn": p.pending_sign_in,
         "skippedGroups": p.skipped_groups,
+    })
+}
+
+/// What a removal does, in plain words, so a preview shows it before anyone applies it.
+fn removal_effects(any: bool) -> Value {
+    if !any {
+        return Value::Null;
+    }
+    json!({
+        "revokes": "Workspace access the group gave. A person with no other access also loses organization membership, sign-in tokens and devices (the same final step as offboarding and access reviews).",
+        "keeps": "Everything the person wrote or created: tasks, comments, messages and audit history keep their author.",
     })
 }
 
@@ -336,4 +348,20 @@ pub fn apply(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> MiniRe
     v["applied"] = json!(true);
     v["duplicate"] = json!(false);
     Ok(v)
+}
+
+/// `PUT …/idp/groups/{group} {eventId, members}`: the provisioning route for one provider group. A SCIM or OIDC
+/// bridge sends the group's current members; this reconciles only that group and leaves every other group alone.
+pub fn reconcile_group(tx: &mut dyn Tx, user: &User, org_key: &str, group: &str, body: Value) -> MiniResult<Value> {
+    let members = match body.get("members") {
+        Some(m) if !m.is_null() => m.clone(),
+        _ => return apply(tx, user, org_key, json!({"eventId": body.get("eventId")})),
+    };
+    let mut b = json!({"groups": {}});
+    b["groups"][group] = members;
+    b["eventId"] = body.get("eventId").cloned().unwrap_or(Value::Null);
+    if body.get("dryRun").and_then(|v| v.as_bool()).unwrap_or(false) {
+        return preview(tx, user, org_key, b);
+    }
+    apply(tx, user, org_key, b)
 }

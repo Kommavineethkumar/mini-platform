@@ -70,3 +70,37 @@ fn only_admins_manage_mappings() {
     let r = p.put(&format!("/orgs/{}/idp/mappings", c.w.org), &c.rahul, json!({"mappings": []}));
     assert_eq!(r.0, 403);
 }
+
+#[test]
+fn group_route_reconciles_one_group_and_treats_a_missing_list_as_an_outage() {
+    let p = start();
+    let c = crew(&p);
+    let maya = setup(&p, &c);
+    let route = format!("/orgs/{}/idp/groups/eng", c.w.org);
+
+    let dry = p.ok(p.put(&route, &c.w.op, json!({"eventId": "g0", "members": ["sub-maya"], "dryRun": true})));
+    assert_eq!(dry["applied"], false);
+    assert_ne!(ws_status(&p, &c, &maya), 200, "a dry run must not change access");
+
+    let ap = p.ok(p.put(&route, &c.w.op, json!({"eventId": "g1", "members": ["sub-maya"]})));
+    assert_eq!(ap["applied"], true);
+    assert_eq!(ws_status(&p, &c, &maya), 200);
+
+    let outage = p.ok(p.put(&route, &c.w.op, json!({"eventId": "g2"})));
+    assert_eq!(outage["applied"], false);
+    assert_eq!(ws_status(&p, &c, &maya), 200, "no member list means nothing is removed");
+
+    let gone = p.ok(p.put(&route, &c.w.op, json!({"eventId": "g3", "members": []})));
+    assert_eq!(gone["applied"], true);
+    assert!(gone["removalEffects"]["keeps"].as_str().unwrap().contains("keep their author"));
+    assert_ne!(ws_status(&p, &c, &maya), 200, "leaving the group revokes access");
+}
+
+#[test]
+fn group_route_is_refused_for_non_admins() {
+    let p = start();
+    let c = crew(&p);
+    setup(&p, &c);
+    let r = p.put(&format!("/orgs/{}/idp/groups/eng", c.w.org), &c.rahul, json!({"eventId": "x", "members": []}));
+    assert_eq!(r.0, 403);
+}
