@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.8.0",
-    "sha256": "b9a76eb4e4836e3a400be6b0c1ec7b1a7700063e667181adcdb25afe6756663f",
-    "size": 760038,
+    "sha256": "c9b3acab060e220839f2d218bfda5f65a0aad8954b011f85ecd71a73bd1fd681",
+    "size": 772916,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -3511,8 +3511,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.6.0",
-    "sha256": "9eb6328ba4afbe99c184d7ac19d1bdc20aa49dc0846386d23cb05edf97355aa2",
-    "size": 303268,
+    "sha256": "afd79ba0147ed5db8d6b19d796f6703790b3aea5358f009d7ba9357ff6b23ca0",
+    "size": 303543,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -5565,8 +5565,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.1.0",
-    "sha256": "259afb8ac2d7b1ae04772fc197d6624f3beee43399b46d175eb1fea3fe635615",
-    "size": 244620,
+    "sha256": "e4df4adb295fe87db9ab73cb3072f474e15b1e63531bb19a90060f06d0e960c2",
+    "size": 254965,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -5610,6 +5610,10 @@
         {
           "id": "actions.invoke",
           "reason": "Ask Mini's agent to draft an app from your description, when Agent is installed. Without it, Builder drafts from its own templates."
+        },
+        {
+          "id": "portal.api",
+          "reason": "Share drafts with your project's private workshop: submit an app for review, list what is waiting and approved, and download approved apps to install. Only used when you open Builder inside a team project; nothing is sent from a personal copy."
         }
       ],
       "actions": [
@@ -5723,8 +5727,8 @@
   {
     "packageId": "dev.mini.canvas",
     "version": "0.2.0",
-    "sha256": "cbfebc07a522753224606f836129c1880c1b184897bbf53f905e0ce26129d5a4",
-    "size": 186620,
+    "sha256": "925d34a46b003a84f9adbdcf16ed30833a80fed5bb21d42303482e917a6130e6",
+    "size": 194667,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
@@ -5761,6 +5765,10 @@
         {
           "id": "collab.messages",
           "reason": "Chat with the people on a shared canvas and mention them"
+        },
+        {
+          "id": "portal.api",
+          "reason": "Publish a workshop's decision and its follow-up tasks to your team's Teamboard"
         }
       ],
       "actions": [
@@ -8966,8 +8974,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.3.0",
-    "sha256": "4bd624065e499421265be2e95694c7c567115fcb632240715377f2b8ab9e186b",
-    "size": 217684,
+    "sha256": "248b853bfe319550c7b7e6d0c691223bb30b3aeb798431f08f57bd5ee639b9bf",
+    "size": 222842,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -9633,8 +9641,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.3.0",
-    "sha256": "8bb2626c76a3983640aac6c7d20db617bafedfb453e80bf1313756c9df08f4e4",
-    "size": 328337,
+    "sha256": "e0e125b8f9e717921dcd3d8f68e15249621fdef7cf2d551e621955965b729e24",
+    "size": 351506,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -11554,6 +11562,51 @@
     }
   },
   {
+    "packageId": "dev.mini.schedule",
+    "version": "0.1.0",
+    "sha256": "cf3c478fbc848627a0bbca727789a4c4721e19f0db7d2c667f1c20d788e9f337",
+    "size": 172923,
+    "manifest": {
+      "schema": "mini.app/v1",
+      "id": "dev.mini.schedule",
+      "name": "Schedule",
+      "version": "0.1.0",
+      "publisher": {
+        "id": "mini",
+        "name": "Mini"
+      },
+      "description": "The week of your workspace or project, shared with your team: meetings, brainstorms, build sessions and reviews at their real times, what is live now and what comes next. In a local workspace it stays on this device.",
+      "icon": "icon.svg",
+      "category": "productivity",
+      "kind": "app",
+      "entry": {
+        "ui": "ui/index.html"
+      },
+      "views": [
+        {
+          "id": "main",
+          "title": "Schedule",
+          "slots": [
+            "full-page",
+            "pane"
+          ],
+          "default": "full-page"
+        }
+      ],
+      "capabilities": [
+        {
+          "id": "storage.kv",
+          "reason": "Keep the schedule, and the changes you make offline, on this device"
+        }
+      ],
+      "roles": [
+        "desktop",
+        "server"
+      ],
+      "minHost": "0.1.0"
+    }
+  },
+  {
     "packageId": "dev.mini.sysmon",
     "version": "1.1.1",
     "sha256": "c8711648b30d75ec1bf7543313a41ad56d8511e70fc23febaebe8279624be660",
@@ -11919,8 +11972,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.1.1",
-    "sha256": "a867ffd60f7775cec695f530e7f8ec933beff79121f4ae1541472cb644a5aedf",
-    "size": 241328,
+    "sha256": "65c13efe3532eac57ef9ceeca03628ad8446820578d2e0322c4079127bd8e704",
+    "size": 241828,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -12091,6 +12144,10 @@
               "fields": {
                 "type": "object",
                 "description": "Custom field values, keyed by field id or name, e.g. {\"Priority\": \"High\", \"Story points\": 5}. Select fields take an option label or id, multi select and tags a list, person an email, name or \"me\", agent \"agent:<name>\", date YYYY-MM-DD, checkbox true or false. Use teamboard.fields.list.v1 to see the board's fields."
+              },
+              "project": {
+                "type": "string",
+                "description": "Project id (from teamboard.projects.list.v1) to add the task to instead of the current one. Organisation boards only."
               }
             },
             "required": [
@@ -12109,6 +12166,91 @@
             ]
           },
           "sideEffect": "external",
+          "handler": "worker"
+        },
+        {
+          "id": "teamboard.projects.list.v1",
+          "title": "List projects",
+          "description": "Lists the projects of the current workspace (id, name), so a task can be added to a named one. Empty outside an organisation.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "projects": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "projects"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "teamboard.project.people.v1",
+          "title": "List the people on a project",
+          "description": "Lists the people who can be assigned tasks on a project (id, name, email).",
+          "input": {
+            "type": "object",
+            "properties": {
+              "project": {
+                "type": "string",
+                "description": "Project id"
+              }
+            },
+            "required": [
+              "project"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "people": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "email": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "people"
+            ]
+          },
+          "sideEffect": "none",
           "handler": "worker"
         },
         {
@@ -13229,8 +13371,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.1.0",
-    "sha256": "fcf646ec2ebbbdf74acbfd772483e1bff202d12a8d44e9d2c96893d5e6b2b0d6",
-    "size": 185545,
+    "sha256": "6f14d3bedb4a8c9d654eef53b6a8116b15e4a77183d68bf104fe7fc3f09fa07f",
+    "size": 192215,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
@@ -13425,7 +13567,7 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Check that the Agent started and finished, so Voice can confirm out loud."
+          "reason": "Check that the Agent started and finished, so Voice can confirm out loud. Also lists a project's people and adds the tasks of a debrief you chose to share."
         },
         {
           "id": "device.microphone",
