@@ -80,3 +80,44 @@ describe("Liquid Glass ink on glass over the worst wallpaper", () => {
     }
   });
 });
+
+// The accent-tinted glyphs on chrome (liquid.css: band status chips, the sidebar's audio glyph) mix the system accent
+// toward the theme's ink in OKLab. Measured with the raw macOS accents (before the kit clamps them, so the worst case).
+const linear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+const gamma = (c: number) => (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055);
+function toOklab([r, g, b]: Rgb): Rgb {
+  const [R, G, B] = [linear(r), linear(g), linear(b)];
+  const l = Math.cbrt(0.4122214708 * R + 0.5363325363 * G + 0.0514459929 * B);
+  const m = Math.cbrt(0.2119034982 * R + 0.6806995451 * G + 0.1073969566 * B);
+  const s = Math.cbrt(0.0883024619 * R + 0.2817188376 * G + 0.6299787005 * B);
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+}
+function fromOklab([L, A, B]: Rgb): Rgb {
+  const l = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3, m = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3, s = (L - 0.0894841775 * A - 1.291485548 * B) ** 3;
+  const c = (v: number) => gamma(Math.min(1, Math.max(0, v)));
+  return [c(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s), c(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s), c(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s)];
+}
+function mixOklab(a: Rgb, b: Rgb, p: number): Rgb {
+  const [x, y] = [toOklab(a), toOklab(b)];
+  const at = (i: 0 | 1 | 2) => x[i] * p + y[i] * (1 - p);
+  return fromOklab([at(0), at(1), at(2)]);
+}
+const shellCss = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../frame/liquid.css"), "utf8");
+const ACCENTS: Record<Theme, string[]> = {
+  light: ["#007aff", "#953d96", "#f74f9e", "#e0383e", "#f7821b", "#ffc726", "#62ba46", "#989898"],
+  dark: ["#0a84ff", "#a550a7", "#f74f9e", "#e0383e", "#f7821b", "#ffc726", "#62ba46", "#8c8c8c", "#bf5af2", "#ff375f", "#ff453a", "#ff9f0a", "#ffd60a", "#32d74b"],
+};
+
+describe("Liquid Glass accent glyphs on chrome", () => {
+  for (const theme of ["light", "dark"] as const) {
+    it(`keeps every macOS accent at 3:1 on the chrome floor over the worst wallpaper in the ${theme} theme`, () => {
+      const sel = theme === "dark" ? '.dark .sb-gly.acc { color: color-mix(in oklab, var(--sys-accent) ' : '.sb-gly.acc { color: color-mix(in oklab, var(--sys-accent) ';
+      const at = shellCss.indexOf(sel);
+      expect(at, sel).toBeGreaterThan(-1);
+      const pct = Number(/^(\d+)%, var\(--ink\)\)/.exec(shellCss.slice(at + sel.length))![1]) / 100;
+      const ink = parseColor(token(theme, "--ink"))!.rgb;
+      const ground = glass(theme, "chrome", false);
+      for (const a of ACCENTS[theme]) expect(contrastRatio(mixOklab(parseColor(a)!.rgb, ink, pct), ground), a).toBeGreaterThanOrEqual(3);
+    });
+  }
+});

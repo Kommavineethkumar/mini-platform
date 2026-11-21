@@ -62,3 +62,15 @@
    elements say `normal` (light): in dark theme every app would sit on a white slab. Here they take the shell's scheme,
    which is the theme each app is told to follow (`body` outranks the hosts' own `.pane .pbody > iframe`). */
 :root[data-material="liquid"] body iframe { color-scheme: inherit; }
+
+/* Tinted glyphs on chrome: the band's status chips colour their icon, the sidebar its audio glyph. On glass over a
+   bright or dark wallpaper the raw system accent falls to 1:1 (green or orange on light glass), so here the accent is
+   mixed toward the theme's ink until every macOS accent keeps 3:1 for a glyph on the chrome floor over the worst
+   wallpaper (liquidTokens.test.ts), and the status tints use the kit's text inks, which keep 4.5:1. */
+:root[data-material="liquid"] .tb-st[data-tint="accent"],
+:root[data-material="liquid"] .sb-gly.acc { color: color-mix(in oklab, var(--sys-accent) 40%, var(--ink)); }
+:root[data-material="liquid"].dark .tb-st[data-tint="accent"],
+:root[data-material="liquid"].dark .sb-gly.acc { color: color-mix(in oklab, var(--sys-accent) 65%, var(--ink)); }
+:root[data-material="liquid"] .tb-st[data-tint="agent"] { color: var(--agent-ink); }
+:root[data-material="liquid"] .tb-st[data-tint="ok"] { color: var(--ok-ink); }
+:root[data-material="liquid"] .tb-st[data-tint="danger"] { color: var(--danger-ink); }
