@@ -85,14 +85,25 @@ export async function rewindFiles(
   checkpointId: string,
   opts: RewindFilesOptions = {},
 ): Promise<RewindFilesResult> {
-  const result: RewindFilesResult = { checkpointId, plan: [], restored: 0, deleted: 0, skipped: 0, conflicts: [], errors: [] };
   const checkpoint = conv.checkpoints?.find((c) => c.id === checkpointId);
-  if (!checkpoint) {
-    result.errors.push("That checkpoint is no longer kept.");
-    return result;
-  }
-  const task = opts.task ?? `rewind:${checkpointId}`;
+  if (!checkpoint) return { checkpointId, plan: [], restored: 0, deleted: 0, skipped: 0, conflicts: [], errors: ["That checkpoint is no longer kept."], changed: [] };
   const ctx: RunContext | undefined = conv.projectId ? { workspace: conv.projectWorkspace, project: conv.projectId } : undefined;
+  return restoreSnapshots(p, checkpointId, checkpoint.files, ctx, opts);
+}
+
+/**
+ * The restore itself, for any list of snapshots (a checkpoint's, or the files an Agent change set wrote): the same
+ * re-read and hash check per file, the same skip-on-conflict. `id` names the result and the default task.
+ */
+export async function restoreSnapshots(
+  p: Pick<AgentPlatform, "invoke" | "store">,
+  id: string,
+  files: readonly FileSnapshot[],
+  ctx: RunContext | undefined,
+  opts: RewindFilesOptions = {},
+): Promise<RewindFilesResult> {
+  const result: RewindFilesResult = { checkpointId: id, plan: [], restored: 0, deleted: 0, skipped: 0, conflicts: [], errors: [], changed: [] };
+  const task = opts.task ?? `rewind:${id}`;
   // The host's catalog, when this platform can list it: steps whose action it lacks are reported, not attempted.
   const lister = (p as Partial<AgentPlatform>).listTools;
   const catalog = lister ? new Set((await lister.call(p).catch(() => [])).map((a) => a.id)) : undefined;
@@ -104,7 +115,7 @@ export async function rewindFiles(
     result.skipped++;
   };
 
-  for (const { first, last } of groupFiles(checkpoint.files)) {
+  for (const { first, last } of groupFiles(files)) {
     const path = label(first);
     if (wanted && !wanted.has(path) && !(first.path && wanted.has(first.path)) && !(first.id && wanted.has(first.id))) continue;
     const prefix = appPrefix(first.action);
@@ -160,6 +171,7 @@ export async function rewindFiles(
       if (res.status === "ok") {
         if (step.op === "delete") result.deleted++;
         else result.restored++;
+        result.changed.push(path);
       } else if (res.status === "pending") result.errors.push(`${path}: waiting for your OK in Requests.`);
       else result.errors.push(`${path}: ${res.error?.message ?? "not allowed"}`);
     } catch (e) {

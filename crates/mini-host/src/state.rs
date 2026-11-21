@@ -56,6 +56,8 @@ pub struct HostState {
     pub local_portal: crate::local_portal::LocalPortal,
     pub relay: Arc<crate::relay::Relay>,
     pub model_discovery_targets: Vec<crate::model_discovery::Runtime>,
+    /// Auto-register detected coding agents (see `agent_autoreg`).
+    pub detect_agents: bool,
     pub port: AtomicU16,
     pub dev: bool,
     pub role: String,

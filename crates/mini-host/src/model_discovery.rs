@@ -79,14 +79,63 @@ pub async fn discover(targets: Vec<Runtime>) -> Vec<Runtime> {
     .await
 }
 
-pub const ENV_KEYS: [(&str, &str); 4] = [
-    ("OPENAI_API_KEY", "openai"),
-    ("ANTHROPIC_API_KEY", "anthropic"),
-    ("GEMINI_API_KEY", "gemini"),
-    ("GOOGLE_API_KEY", "gemini"),
+/// An API-key environment variable Mini recognises, and how a key from it becomes a provider.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EnvKey {
+    pub var: &'static str,
+    /// The provider family shown to the person (`openai`, `gemini`, `groq`, ...).
+    pub provider: &'static str,
+    /// Display name for the registered provider.
+    pub name: &'static str,
+    /// `None`: a native provider kind (`provider` is the kind). `Some`: an `openai_compatible`
+    /// endpoint at this base URL.
+    pub base_url: Option<&'static str>,
+}
+
+const fn native(var: &'static str, provider: &'static str, name: &'static str) -> EnvKey {
+    EnvKey { var, provider, name, base_url: None }
+}
+const fn compatible(var: &'static str, provider: &'static str, name: &'static str, base_url: &'static str) -> EnvKey {
+    EnvKey { var, provider, name, base_url: Some(base_url) }
+}
+
+const GEMINI_OPENAI_BASE: &str = "https://generativelanguage.googleapis.com/v1beta/openai";
+pub const ENV_KEYS: [EnvKey; 9] = [
+    native("OPENAI_API_KEY", "openai", "OpenAI"),
+    native("ANTHROPIC_API_KEY", "anthropic", "Anthropic"),
+    compatible("GEMINI_API_KEY", "gemini", "Gemini", GEMINI_OPENAI_BASE),
+    compatible("GOOGLE_API_KEY", "gemini", "Gemini", GEMINI_OPENAI_BASE),
+    compatible("OPENROUTER_API_KEY", "openrouter", "OpenRouter", "https://openrouter.ai/api/v1"),
+    compatible("GROQ_API_KEY", "groq", "Groq", "https://api.groq.com/openai/v1"),
+    compatible("MISTRAL_API_KEY", "mistral", "Mistral", "https://api.mistral.ai/v1"),
+    compatible("DEEPSEEK_API_KEY", "deepseek", "DeepSeek", "https://api.deepseek.com/v1"),
+    compatible("XAI_API_KEY", "xai", "xAI", "https://api.x.ai/v1"),
 ];
+
+pub fn env_key(var: &str) -> Option<&'static EnvKey> {
+    ENV_KEYS.iter().find(|k| k.var == var)
+}
+
+/// The provider entry a key from `key.var` registers as (the key value itself goes in `apiKey`).
+pub fn env_provider_entry(key: &EnvKey, api_key: String) -> Value {
+    match key.base_url {
+        Some(base) => json!({"kind": "openai_compatible", "name": key.name, "baseUrl": base, "apiKey": api_key}),
+        None => json!({"kind": key.provider, "apiKey": api_key}),
+    }
+}
+
+/// Which known key variables are set, in the process or the login shell. Presence only: the
+/// value never leaves this function.
 pub fn env_hints() -> Value {
-    Value::Array(ENV_KEYS.iter().map(|(key, provider)| json!({"envVar": key, "provider": provider, "present": std::env::var_os(key).is_some_and(|v| !v.is_empty())})).collect())
+    env_hints_with(|var| crate::shell_env::effective_env(var).is_some())
+}
+
+fn env_hints_with(present: impl Fn(&str) -> bool) -> Value {
+    Value::Array(ENV_KEYS.iter().map(|k| {
+        let mut hint = json!({"envVar": k.var, "provider": k.provider, "name": k.name, "present": present(k.var)});
+        if let Some(base) = k.base_url { hint["baseUrl"] = json!(base); }
+        hint
+    }).collect())
 }
 
 /// Fetch a catalog from the selected account without persisting its credential.
@@ -216,5 +265,32 @@ mod tests {
             ["model-a", "model-b"]
         );
         server.join().unwrap();
+    }
+
+    #[test]
+    fn env_hints_report_presence_only_and_name_compatible_endpoints() {
+        let hints = env_hints_with(|var| var == "GROQ_API_KEY" || var == "OPENAI_API_KEY");
+        let rows = hints.as_array().unwrap();
+        assert_eq!(rows.len(), ENV_KEYS.len());
+        let groq = rows.iter().find(|r| r["envVar"] == "GROQ_API_KEY").unwrap();
+        assert_eq!(groq["present"], true);
+        assert_eq!(groq["provider"], "groq");
+        assert_eq!(groq["baseUrl"], "https://api.groq.com/openai/v1");
+        let openai = rows.iter().find(|r| r["envVar"] == "OPENAI_API_KEY").unwrap();
+        assert_eq!((openai["present"].clone(), openai.get("baseUrl")), (json!(true), None));
+        let xai = rows.iter().find(|r| r["envVar"] == "XAI_API_KEY").unwrap();
+        assert_eq!(xai["present"], false);
+        assert!(rows.iter().all(|r| r.get("apiKey").is_none() && r.get("value").is_none()));
+    }
+
+    #[test]
+    fn env_keys_become_native_or_openai_compatible_providers() {
+        let openai = env_provider_entry(env_key("OPENAI_API_KEY").unwrap(), "k".into());
+        assert_eq!(openai, json!({"kind": "openai", "apiKey": "k"}));
+        let gemini = env_provider_entry(env_key("GOOGLE_API_KEY").unwrap(), "k".into());
+        assert_eq!(gemini, json!({"kind": "openai_compatible", "name": "Gemini", "baseUrl": GEMINI_OPENAI_BASE, "apiKey": "k"}));
+        let ds = env_provider_entry(env_key("DEEPSEEK_API_KEY").unwrap(), "k".into());
+        assert_eq!(ds["baseUrl"], "https://api.deepseek.com/v1");
+        assert!(env_key("AWS_SECRET_ACCESS_KEY").is_none());
     }
 }

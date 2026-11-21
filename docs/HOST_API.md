@@ -66,7 +66,7 @@ Local workspace ids look like `local:ws_…`; portal ones `acct_…/ws_…`.
 
 | Method | Path | Who | Purpose |
 | --- | --- | --- | --- |
-| GET | `/api/v1/skills?context=current` | S, A with `actions.invoke` | CONTRACT § 3.9: `{skills: [{id, name, description, source, bytes, shadowed, version?}]}`; sources are `profile`, `app:<appId>` and, for a context in a connected org, `team:<orgId>` (ids `team:<orgId>:<name>`, `version` = the portal's integer version) |
+| GET | `/api/v1/skills?context=current` | S, A with `actions.invoke` | CONTRACT § 3.9: `{skills: [{id, name, description, source, bytes, shadowed, version?}]}`; sources are `profile`, `app:<appId>` and, for a context in a connected org, `team:<orgId>` (ids `team:<orgId>:<name>` for the org's own, `team:<orgId>:workspace:<id>:<name>` / `team:<orgId>:project:<id>:<name>` for those published to the context's workspace or project; `version` = the portal's integer version, `scope` = `org`/`workspace`/`project`, `scopeId` for the last two) |
 | GET | `/api/v1/skills/read?id=` | S, A with `actions.invoke` | One skill with `body` |
 
 ## Actions, grants, rules, requests, activity

@@ -141,6 +141,9 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/models/acp/{id}/login", post(login_acp_registration))
         .route("/models/acp/registry", get(list_acp_registry))
         .route("/models/acp/registry/{id}", post(register_acp_from_registry))
+        .route("/models/detected", get(list_detected))
+        .route("/models/detected/rescan", post(rescan_detected))
+        .route("/models/detected/{id}/restore", post(restore_detected))
         .route("/models/routing", get(get_routing).put(put_routing))
         .route("/vault/status", get(vault_status))
         .route("/vault/unlock", post(vault_unlock))
@@ -1208,13 +1211,15 @@ async fn mcp_disable(State(s): State<S>, c: Caller, Path(name): Path<String>) ->
 /// Skills visible in a context (CONTRACT § 3.9), without bodies. S, or an app with `actions.invoke` (the Agent).
 async fn list_skills(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
     skills_access(&s, &c)?;
-    ok(crate::skills::list_json(&s, &ctx_from_query(&s, &q)?)?)
+    let ctx = dispatch::effective_context(&s, &c.actor, Some(&ctx_from_query(&s, &q)?))?;
+    ok(crate::skills::list_json(&s, &ctx)?)
 }
 
 /// One skill's text: `?id=profile:name` (or a bare name). Same access as the list.
 async fn read_skill(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
     skills_access(&s, &c)?;
-    ok(crate::skills::read_json(&s, &ctx_from_query(&s, &q)?, q.get("id").map(String::as_str).unwrap_or(""))?)
+    let ctx = dispatch::effective_context(&s, &c.actor, Some(&ctx_from_query(&s, &q)?))?;
+    ok(crate::skills::read_json(&s, &ctx, q.get("id").map(String::as_str).unwrap_or(""))?)
 }
 
 fn skills_access(s: &S, c: &Caller) -> Result<(), ApiError> {
@@ -1839,8 +1844,14 @@ fn provider_public(p: &Value) -> Value {
 
 async fn discover_providers(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    let runtimes = crate::model_discovery::discover(s.model_discovery_targets.clone()).await;
-    ok(json!({ "runtimes": runtimes, "envKeys": crate::model_discovery::env_hints() }))
+    // Agent detection stats files and may ask the keychain, so it runs off the async workers,
+    // alongside the local runtime probes.
+    let (runtimes, agents) = tokio::join!(
+        crate::model_discovery::discover(s.model_discovery_targets.clone()),
+        tokio::task::spawn_blocking(crate::agent_detect::detect),
+    );
+    let agents = agents.unwrap_or_else(|e| { tracing::warn!("agent detection failed: {e}"); Vec::new() });
+    ok(json!({ "runtimes": runtimes, "envKeys": crate::model_discovery::env_hints(), "agents": agents }))
 }
 
 async fn fetch_provider_catalog(State(_): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
@@ -1856,12 +1867,9 @@ async fn fetch_provider_catalog(State(_): State<S>, c: Caller, JsonBody(b): Json
 async fn auto_connect_provider(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     let entry = if let Some(env_var) = b["envVar"].as_str() {
-        let provider = crate::model_discovery::ENV_KEYS.iter().find(|(name, _)| *name == env_var)
-            .map(|(_, provider)| *provider).ok_or_else(|| err(ErrorCode::InvalidInput, "Unknown environment variable"))?;
-        let key = std::env::var(env_var).ok().filter(|v| !v.is_empty()).ok_or_else(|| err(ErrorCode::InvalidInput, "Environment variable is not set"))?;
-        if provider == "gemini" {
-            json!({"kind": "openai_compatible", "name": "Gemini", "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai", "apiKey": key})
-        } else { json!({"kind": provider, "apiKey": key}) }
+        let known = crate::model_discovery::env_key(env_var).ok_or_else(|| err(ErrorCode::InvalidInput, "Unknown environment variable"))?;
+        let key = crate::shell_env::effective_env(env_var).ok_or_else(|| err(ErrorCode::InvalidInput, "Environment variable is not set"))?;
+        crate::model_discovery::env_provider_entry(known, key)
     } else {
         let kind = b["kind"].as_str().ok_or_else(|| err(ErrorCode::InvalidInput, "kind or envVar is required"))?;
         let target = s.model_discovery_targets.iter().cloned().find(|t| t.kind == kind).ok_or_else(|| err(ErrorCode::InvalidInput, "Unknown local runtime"))?;
@@ -1969,12 +1977,13 @@ async fn delete_provider(State(s): State<S>, c: Caller, Path(id): Path<String>) 
 
 pub(crate) const ACP_NS: &str = "core:acp";
 
-fn acp_public(id: &str, row: &Value) -> Value {
+pub(crate) fn acp_public(id: &str, row: &Value) -> Value {
     let can_sign_in = serde_json::from_value::<crate::acp_registration::Registration>(row.clone())
         .is_ok_and(|registration| acp_login(&registration).is_some());
     json!({
         "id": id, "name": row["name"], "allowTurns": row["allowTurns"] == true, "canSignIn": can_sign_in,
         "status": row["status"], "history": row.get("history").cloned().unwrap_or_else(|| json!([])),
+        "checkError": row["checkError"], "detectedId": row["detectedId"],
     })
 }
 
@@ -2053,6 +2062,9 @@ fn save_acp_registration(s: &S, registration: crate::acp_registration::Registrat
 
 async fn remove_acp_registration(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
+    let row = s.store.kv_get(ACP_NS, &id)?.ok_or_else(|| err(ErrorCode::NotFound, "No such ACP registration."))?;
+    // Remembered first: a rescan between the two steps must not bring it back.
+    crate::agent_autoreg::remember_removal(&s, &row)?;
     if !s.store.kv_delete(ACP_NS, &id)? {
         return Err(err(ErrorCode::NotFound, "No such ACP registration."));
     }
@@ -2091,21 +2103,26 @@ async fn login_acp_registration(State(s): State<S>, c: Caller, Path(id): Path<St
 
 async fn check_acp_registration(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    let row = s.store.kv_get(ACP_NS, &id)?.ok_or_else(|| err(ErrorCode::NotFound, "No such ACP registration."))?;
-    let registration: crate::acp_registration::Registration = serde_json::from_value(row)
-        .map_err(|_| err(ErrorCode::Internal, "Invalid stored ACP registration."))?;
-    let status = registration.check().await.map_err(|message| err(ErrorCode::InvalidInput, message))?;
-    let mut status = to_value(&status);
-    let at = mini_contract::now_ms();
-    status["checkedAt"] = json!(at);
-    update_acp(&s, &id, |row| {
-        row["status"] = status.clone();
-        if status["usage"].as_array().is_some_and(|windows| !windows.is_empty()) {
-            append_acp_usage(row, json!({"at":at,"kind":"quota","windows":status["usage"]}));
-        }
-    })?;
-    s.emit(Event::new("models.changed", json!({"provider":id})));
-    ok(status)
+    ok(crate::agent_autoreg::check_and_record(&s, &id).await?)
+}
+
+/// Coding agents on this machine and env-key providers, joined with their registrations. No side effects.
+async fn list_detected(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let agents = tokio::task::spawn_blocking(crate::agent_detect::detect).await.unwrap_or_default();
+    ok(crate::agent_autoreg::view(&s, &agents)?)
+}
+
+/// Detect again and register what is new and signed in (removed agents stay removed).
+async fn rescan_detected(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(crate::agent_autoreg::rescan(&s).await?)
+}
+
+/// Undo the removal of a detected agent.
+async fn restore_detected(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(crate::agent_autoreg::restore(&s, &id).await?)
 }
 
 async fn get_routing(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {

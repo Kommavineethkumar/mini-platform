@@ -26,6 +26,9 @@ import { contexts, openWorkspaceSearch, switchContext } from "../state/store";
 import { focusFrontView } from "./focusReturn";
 import { orderedWorkspaces, stepWorkspace } from "../state/workspaceStep";
 import { quickStyleBlocked, toggleQuickStyle } from "../state/quickStyle";
+import { kitBrowseOpen, kitPublishOpen, kitTeamInfo, kitUpdateFor } from "../state/kitUi";
+import { kitAdoptions } from "../state/kitActions";
+import { activeWorkspaceId } from "../state/store";
 import { hasSavedEdits, phase as layoutEditPhase, revertToOriginal, saved as layoutEditSaved, setLayoutEnabled, startEdit, toggleEditMode } from "../state/layoutEdit";
 
 import { PANE_COMMANDS, canUndoLayout, paneAvailable, paneRunners, restoreDefaultCommand, undoLayoutCommand } from "./paneCommands";
@@ -114,6 +117,9 @@ export const COMMANDS: Record<string, () => void> = {
   ...Object.fromEntries(ARRANGEMENT_PRESETS.map((p) => [arrangeCommand(p.id), () => openOnStage(() => { applyArrangement(p.id); })])),
   saveLayout: saveLayoutCommand,
   saveRecipe: saveRecipeCommand,
+  newFromKit: () => { kitBrowseOpen.value = true; },
+  publishKit: () => { kitPublishOpen.value = true; },
+  reviewKitUpdate: () => { const w = activeWorkspaceId.value; if (w && kitAdoptions.value[w]) kitUpdateFor.value = w; },
   // Workspace search (P8): the palette, empty, in its "All" scope, which searches the workspace in front.
   workspaceSearch: () => { openWorkspaceSearch(); },
   workspacePrev: () => { stepWorkspace(-1); },
@@ -169,6 +175,9 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   })),
   { name: "saveLayout", title: "Save current layout…", sub: "Keep this arrangement, with or without its apps", keywords: ["save", "layout", "arrangement", "workspace", "scene", "pin", "preset"], icon: "plus", available: () => layoutMode.value === "shell" },
   { name: "saveRecipe", title: "Save this workspace as a recipe", sub: "Its apps and their arrangement, never their content, to start a new workspace from", keywords: ["save", "recipe", "workspace", "template", "setup", "review", "launch"], icon: "wand", available: () => layoutMode.value === "shell" && !isRuntimeWindow && layout.value.items.length > 0 },
+  { name: "newFromKit", title: "New workspace from a team kit…", sub: "Preview what a kit your organisation published brings, then create a workspace from it", keywords: ["kit", "team", "starter", "template", "workspace", "new", "organisation", "org"], icon: "layers", available: () => !isRuntimeWindow && kitTeamInfo() !== null },
+  { name: "publishKit", title: "Publish this workspace as a team kit…", sub: "Its apps, arrangement, links and instructions, never sessions, paths or secrets", keywords: ["kit", "team", "publish", "share", "template", "admin", "organisation", "org"], icon: "wand", available: () => !isRuntimeWindow && layoutMode.value === "shell" && kitTeamInfo()?.admin === true },
+  { name: "reviewKitUpdate", title: "Review the kit update for this workspace…", sub: "See what a newer version of its kit would change, then adopt it or keep this one", keywords: ["kit", "update", "version", "adopt", "diff", "team", "workspace"], icon: "refresh", available: () => !isRuntimeWindow && !!activeWorkspaceId.value && !!kitAdoptions.value[activeWorkspaceId.value] },
   { name: "layoutEdit.start", title: "Edit layout", sub: "Spacing, sizes, order and visibility of the sidebar, top bar and panes", keywords: ["edit", "layout", "customise", "customize", "spacing", "padding", "margin", "hide", "reorder", "skeleton", "ghost", "design"], icon: "edit", available: () => layoutEditPhase.value === "off" && !isRuntimeWindow, shortcut: "Mod+Shift+E" },
   { name: "quickStyle.toggle", title: "Appearance & layout…", sub: "Theme, accent, density, text size, sidebar and panes, from anywhere", keywords: ["look", "appearance", "theme", "accent", "colour", "color", "dark", "light", "density", "compact", "text size", "motion", "sidebar", "layout", "panes", "arrange", "customise", "customize", "style"], icon: "wand", available: () => !quickStyleBlocked(), shortcut: "Mod+Shift+L" },
   { name: "layout.restoreDefault", title: "Restore default layout", sub: "One pane, no dock; your other views stay open out of sight. Undo brings it back", keywords: ["restore", "reset", "default", "layout", "panes", "arrange", "original", "fresh", "one pane"], icon: "refresh", available: () => true },

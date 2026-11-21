@@ -371,7 +371,22 @@ fn upstream_failures_keep_their_shape_and_never_reveal_the_key() {
         assert_eq!(r.status, 502, "{}", r.text);
         assert!(!r.text.contains(ANTHROPIC_KEY) && !r.text.contains("authentication_error"), "{}", r.text);
         assert!(r.text.contains("upstream_error"), "{}", r.text);
+        assert!(r.text.contains("rejected its key"), "{}", r.text);
     }
+    // a 403 that is about access to the model, not the key, is not blamed on the key
+    let denied = upstream(|_| Reply { status: 403, content_type: "application/json", body: json!({"type": "error", "error": {"type": "permission_error", "message": "Your organization does not have access to this model"}}).to_string(), extra: vec![], slow: false });
+    setup(&p, &c, json!([]), json!({"providers": [{"kind": "anthropic", "secret": ANTHROPIC_KEY, "baseUrl": denied.base}]}));
+    for stream in [false, true] {
+        let r = messages(&p, &c, &c.rahul, None, &claude_request(stream));
+        assert_eq!(r.status, 502, "{}", r.text);
+        assert!(!r.text.contains("rejected its key") && r.text.contains("refused this request"), "{}", r.text);
+        assert!(!r.text.contains(ANTHROPIC_KEY) && !r.text.contains("permission_error"), "{}", r.text);
+    }
+    // ... while a 403 whose reply says the key is the problem still is
+    let key403 = upstream(|_| Reply { status: 403, content_type: "application/json", body: json!({"error": {"type": "invalid_request_error", "code": "invalid_api_key", "message": "Incorrect API key"}}).to_string(), extra: vec![], slow: false });
+    setup(&p, &c, json!([]), json!({"providers": [{"kind": "anthropic", "secret": ANTHROPIC_KEY, "baseUrl": key403.base}]}));
+    let r = messages(&p, &c, &c.rahul, None, &claude_request(false));
+    assert!(r.text.contains("rejected its key"), "{}", r.text);
     // a busy provider: status, body and Retry-After pass through so the host's own retry logic works
     let busy = upstream(|_| Reply { status: 429, content_type: "application/json", body: json!({"type": "error", "error": {"type": "rate_limit_error", "message": "slow down"}}).to_string(), extra: vec![("Retry-After", "7")], slow: false });
     setup(&p, &c, json!([]), json!({"providers": [{"kind": "anthropic", "secret": ANTHROPIC_KEY, "baseUrl": busy.base}]}));
@@ -401,4 +416,366 @@ fn a_reply_without_usage_is_booked_from_sizes_not_for_free() {
     let u = usage(&p, &c);
     assert_eq!(u["requests"], 1);
     assert!(u["inputTokens"].as_i64().unwrap() > 0 && u["spentMicros"].as_i64().unwrap() > 0, "{u}");
+}
+
+// ---------------------------------------------------------------- Prompt 28: decision log, retries, reconciliation
+
+/// A call made as an Agent run attempt would make it: `Idempotency-Key: <run>:<attempt>`.
+fn run_call(p: &TestPortal, c: &Crew, token: &str, key: &str, body: &Value) -> Raw {
+    let a = auth(token);
+    raw_post(p, &format!("/orgs/{}/gateway/v1/messages", c.w.org), &[("Authorization", a.as_str()), ("Idempotency-Key", key)], body)
+}
+
+fn requests_of(p: &TestPortal, c: &Crew, token: &str, query: &str) -> (u16, Value) {
+    let r = p.get(&format!("/orgs/{}/gateway/requests{query}", c.w.org), token);
+    (r.0, r.1)
+}
+
+fn reconcile(p: &TestPortal, c: &Crew, token: &str, body: Value) -> Value {
+    p.ok(p.post(&format!("/orgs/{}/gateway/reconcile", c.w.org), token, body))
+}
+
+fn detail(r: &Raw) -> Value {
+    serde_json::from_str::<Value>(&r.text).unwrap()["error"]["detail"].clone()
+}
+
+#[test]
+fn every_call_is_logged_as_allowed_or_declined_with_a_next_step() {
+    let p = start();
+    let c = crew(&p);
+    let up = upstream(|_| json_reply(anthropic_ok()));
+    setup(&p, &c, json!([{"kind": "anthropic", "secret": ANTHROPIC_KEY, "baseUrl": up.base}]), json!({"allowedModels": ["claude-sonnet-5-5"], "perMemberDailyMicros": 10_000}));
+
+    let ok = run_call(&p, &c, &c.rahul, "run_a:1", &claude_request(false));
+    assert_eq!(ok.status, 200, "{}", ok.text);
+    // the daily cap is now crossed: refused, with what to do next and the id of the logged decision
+    let over = run_call(&p, &c, &c.rahul, "run_a:2", &claude_request(false));
+    assert_eq!(over.status, 403, "{}", over.text);
+    let d = detail(&over);
+    assert_eq!((d["reason"].as_str(), d["scope"].as_str()), (Some("budget_exceeded"), Some("member")), "{d}");
+    assert!(d["nextStep"].as_str().is_some_and(|s| s.contains("midnight")), "{d}");
+    assert!(d["requestId"].as_str().is_some_and(|s| s.starts_with("gwr")), "{d}");
+    let bad = run_call(&p, &c, &c.rahul, "run_a:3", &json!({"model": "gpt-4o", "max_tokens": 8, "messages": [{"role": "user", "content": "hi"}]}));
+    assert_eq!(bad.status, 403, "{}", bad.text);
+    assert_eq!(detail(&bad)["reason"], "model_not_allowed");
+    assert!(detail(&bad)["nextStep"].is_string());
+    assert_eq!(up.seen().len(), 1, "refusals never reach the provider");
+
+    let (s, log) = requests_of(&p, &c, &c.rahul, "?run=run_a");
+    assert_eq!(s, 200, "{log}");
+    let rows = log["requests"].as_array().unwrap();
+    let mut states: Vec<(&str, Option<&str>)> = rows.iter().map(|r| (r["state"].as_str().unwrap(), r["reason"].as_str())).collect();
+    states.sort();
+    assert_eq!(states, vec![("allowed", None), ("declined", Some("budget_exceeded")), ("declined", Some("model_not_allowed"))], "{log}");
+    let allowed = rows.iter().find(|r| r["state"] == "allowed").unwrap();
+    assert_eq!((allowed["inputTokens"].as_i64(), allowed["outputTokens"].as_i64(), allowed["costMicros"].as_i64()), (Some(1000), Some(500), Some(10_500)), "{allowed}");
+    assert_eq!(allowed["clientRequestId"], "run_a:1");
+    assert_eq!(allowed["runId"], "run_a");
+    // the log holds decisions, never what was asked or the key
+    let text = log.to_string();
+    assert!(!text.contains("hi\"") && !text.contains(ANTHROPIC_KEY) && !text.contains("Hello"), "{text}");
+}
+
+#[test]
+fn a_retry_of_a_call_still_waiting_or_already_answered_is_not_sent_twice() {
+    let p = start();
+    let c = crew(&p);
+    // a slow provider: the first call stays `waiting` for a while
+    let up = upstream(|_| {
+        std::thread::sleep(Duration::from_millis(700));
+        json_reply(anthropic_ok())
+    });
+    setup(&p, &c, json!([{"kind": "anthropic", "secret": ANTHROPIC_KEY, "baseUrl": up.base}]), json!({}));
+    std::thread::scope(|sc| {
+        let first = sc.spawn(|| run_call(&p, &c, &c.rahul, "run_b:1", &claude_request(false)));
+        let end = Instant::now() + Duration::from_secs(5);
+        loop {
+            let (_, log) = requests_of(&p, &c, &c.rahul, "?run=run_b");
+            if log["requests"].as_array().is_some_and(|r| r.iter().any(|x| x["state"] == "waiting")) {
+                break;
+            }
+            assert!(Instant::now() < end, "never saw the call waiting: {log}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let dup = run_call(&p, &c, &c.rahul, "run_b:1", &claude_request(false));
+        assert_eq!(dup.status, 409, "{}", dup.text);
+        let d = detail(&dup);
+        assert_eq!((d["reason"].as_str(), d["state"].as_str()), (Some("duplicate_request"), Some("waiting")), "{d}");
+        assert!(d["nextStep"].is_string());
+        // the reconciliation says the run is not finished yet
+        assert_eq!(reconcile(&p, &c, &c.rahul, json!({"runId": "run_b"}))["verdict"], "pending");
+        assert_eq!(first.join().unwrap().status, 200);
+    });
+    let again = run_call(&p, &c, &c.rahul, "run_b:1", &claude_request(false));
+    assert_eq!(again.status, 409, "an answered call is not paid for twice either");
+    let d = detail(&again);
+    assert_eq!(d["state"], "allowed");
+    // told apart from a call still in flight: it was answered and charged, and a new attempt is charged again
+    assert_eq!(d["reason"], "already_answered", "{d}");
+    let step = d["nextStep"].as_str().unwrap_or_default();
+    assert!(step.contains("charged") && step.contains("new attempt"), "{step}");
+    assert_eq!(up.seen().len(), 1);
+    assert_eq!(usage(&p, &c)["requests"], 1, "booked once");
+    // a different member using the same key is a different request
+    assert_eq!(run_call(&p, &c, &c.priya, "run_b:1", &claude_request(false)).status, 200);
+}
+
+#[test]
+fn a_failed_call_is_logged_as_failed_and_may_be_retried() {
+    let p = start();
+    let c = crew(&p);
+    let fail = Arc::new(Mutex::new(true));
+    let f2 = fail.clone();
+    let up = upstream(move |_| {
+        if *f2.lock().unwrap() {
+            Reply { status: 529, content_type: "application/json", body: json!({"type": "error", "error": {"type": "overloaded_error", "message": "busy"}}).to_string(), extra: vec![], slow: false }
+        } else {
+            json_reply(anthropic_ok())
+        }
+    });
+    setup(&p, &c, json!([{"kind": "anthropic", "secret": ANTHROPIC_KEY, "baseUrl": up.base}]), json!({}));
+    let r = run_call(&p, &c, &c.rahul, "run_c:1", &claude_request(false));
+    assert_eq!(r.status, 529, "{}", r.text);
+    let (_, log) = requests_of(&p, &c, &c.rahul, "?run=run_c");
+    assert_eq!(log["requests"][0]["state"], "failed", "{log}");
+    assert_eq!(log["requests"][0]["reason"], "provider_status_529");
+    *fail.lock().unwrap() = false;
+    assert_eq!(run_call(&p, &c, &c.rahul, "run_c:1", &claude_request(false)).status, 200, "a failed call was never answered; retrying it is fine");
+    let rec = reconcile(&p, &c, &c.rahul, json!({"runId": "run_c", "inputTokens": 1000, "outputTokens": 500, "requests": 1}));
+    assert_eq!(rec["verdict"], "match", "{rec}");
+    assert_eq!((rec["portal"]["failed"].as_i64(), rec["portal"]["requests"].as_i64()), (Some(1), Some(1)), "{rec}");
+}
+
+#[test]
+fn usage_reconciles_against_the_agent_run_outcome() {
+    let p = start();
+    let c = crew(&p);
+    let no_usage = Arc::new(Mutex::new(false));
+    let n2 = no_usage.clone();
+    let up = upstream(move |_| {
+        if *n2.lock().unwrap() {
+            json_reply(json!({"id": "msg_2", "type": "message", "role": "assistant", "content": [{"type": "text", "text": "ok"}]}))
+        } else {
+            json_reply(anthropic_ok())
+        }
+    });
+    setup(&p, &c, json!([{"kind": "anthropic", "secret": ANTHROPIC_KEY, "baseUrl": up.base}]), json!({}));
+    for attempt in 1..=2 {
+        assert_eq!(run_call(&p, &c, &c.rahul, &format!("run_d:{attempt}"), &claude_request(false)).status, 200);
+    }
+    let rec = reconcile(&p, &c, &c.rahul, json!({"runId": "run_d", "inputTokens": 2000, "outputTokens": 1000, "requests": 2}));
+    assert_eq!(rec["verdict"], "match", "{rec}");
+    assert_eq!(rec["portal"]["costMicros"], 21_000);
+    assert_eq!(rec["requests"].as_array().unwrap().len(), 2);
+    // the run says it used less than the Portal booked: the difference is named field by field
+    let rec = reconcile(&p, &c, &c.rahul, json!({"runId": "run_d", "inputTokens": 1500, "outputTokens": 1000, "requests": 2}));
+    assert_eq!(rec["verdict"], "mismatch", "{rec}");
+    let diffs = rec["differences"].as_array().unwrap();
+    assert_eq!(diffs.len(), 1, "{rec}");
+    assert_eq!((diffs[0]["field"].as_str(), diffs[0]["run"].as_i64(), diffs[0]["portal"].as_i64()), (Some("inputTokens"), Some(1500), Some(2000)));
+    // a provider that reports no usage: the Portal books an estimate and says so
+    *no_usage.lock().unwrap() = true;
+    assert_eq!(run_call(&p, &c, &c.rahul, "run_e:1", &claude_request(false)).status, 200);
+    let rec = reconcile(&p, &c, &c.rahul, json!({"runId": "run_e", "inputTokens": 7, "outputTokens": 3, "requests": 1}));
+    assert_eq!(rec["verdict"], "estimated", "{rec}");
+    assert_eq!(rec["portal"]["estimated"], 1);
+    // a run this Portal never saw
+    assert_eq!(reconcile(&p, &c, &c.rahul, json!({"runId": "run_nope"}))["verdict"], "unknown_run");
+    // another member's run is not visible to Rahul, even by id
+    assert_eq!(run_call(&p, &c, &c.priya, "run_f:1", &claude_request(false)).status, 200);
+    assert_eq!(reconcile(&p, &c, &c.rahul, json!({"runId": "run_f"}))["verdict"], "unknown_run");
+    assert_eq!(reconcile(&p, &c, &c.w.op, json!({"runId": "run_f"}))["verdict"], "match");
+}
+
+#[test]
+fn members_see_only_their_own_decisions_and_admins_see_everyone() {
+    let p = start();
+    let c = crew(&p);
+    let up = upstream(|_| json_reply(anthropic_ok()));
+    setup(&p, &c, json!([{"kind": "anthropic", "secret": ANTHROPIC_KEY, "baseUrl": up.base}]), json!({}));
+    assert_eq!(run_call(&p, &c, &c.rahul, "r1:1", &claude_request(false)).status, 200);
+    assert_eq!(run_call(&p, &c, &c.priya, "p1:1", &claude_request(false)).status, 200);
+
+    let (s, mine) = requests_of(&p, &c, &c.rahul, "");
+    assert_eq!(s, 200);
+    assert_eq!(mine["canSeeEveryone"], false);
+    let rows = mine["requests"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{mine}");
+    assert_eq!(rows[0]["clientRequestId"], "r1:1");
+    assert!(rows[0].get("user").is_none(), "a member's own view names nobody: {mine}");
+    assert!(mine["byMember"].is_null() || mine["byMember"].as_array().is_some_and(|a| a.is_empty()), "{mine}");
+    let (s, _) = requests_of(&p, &c, &c.rahul, "?user=usr_someone_else");
+    assert_eq!(s, 403, "a member cannot read another member's log");
+    let (s, _) = requests_of(&p, &c, &c.outsider, &format!("?workspace={}", c.w.eng));
+    assert_eq!(s, 404, "nor a workspace they are not in (hidden, as everywhere in the Portal)");
+
+    let (s, all) = requests_of(&p, &c, &c.w.op, "");
+    assert_eq!(s, 200);
+    assert_eq!(all["canSeeEveryone"], true);
+    assert_eq!(all["requests"].as_array().unwrap().len(), 2, "{all}");
+    assert_eq!(all["byMember"].as_array().unwrap().len(), 2, "{all}");
+    let (_, rahuls) = requests_of(&p, &c, &c.w.op, &format!("?user={}", c.rahul_id));
+    assert_eq!(rahuls["requests"].as_array().unwrap().len(), 1, "{rahuls}");
+    assert!(!all.to_string().contains(ANTHROPIC_KEY));
+}
+
+/// Sends a gateway call over a bare socket and hangs up after `after`, the way an Agent that is cancelled mid-call does.
+fn call_and_hang_up(p: &TestPortal, c: &Crew, token: &str, key: &str, body: &Value, after: Duration) {
+    let host = p.base.trim_start_matches("http://").split('/').next().unwrap().to_string();
+    let path = format!("/orgs/{}/gateway/v1/messages", c.w.org);
+    let body = body.to_string();
+    let mut s = std::net::TcpStream::connect(&host).unwrap();
+    let req = format!(
+        "POST {}{path} HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer {token}\r\nIdempotency-Key: {key}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        p.base.split_once("://").and_then(|(_, r)| r.find('/').map(|i| &r[i..])).unwrap_or(""),
+        body.len()
+    );
+    s.write_all(req.as_bytes()).unwrap();
+    std::thread::sleep(after);
+    drop(s);
+}
+
+#[test]
+fn a_call_whose_client_hangs_up_is_still_booked_when_the_provider_answers() {
+    let p = start();
+    let c = crew(&p);
+    let up = upstream(|_| {
+        std::thread::sleep(Duration::from_millis(700));
+        json_reply(anthropic_ok())
+    });
+    setup(&p, &c, json!([{"kind": "anthropic", "secret": ANTHROPIC_KEY, "baseUrl": up.base}]), json!({}));
+
+    call_and_hang_up(&p, &c, &c.rahul, "run_h:1", &claude_request(false), Duration::from_millis(150));
+    // the provider still answers and charges for it, so the Portal books it and settles the log row
+    let u = wait_requests(&p, &c, 1);
+    assert_eq!((u["requests"].as_i64(), u["spentMicros"].as_i64()), (Some(1), Some(10_500)), "a dropped call that the provider answered is billed: {u}");
+    let (_, log) = requests_of(&p, &c, &c.rahul, "?run=run_h");
+    assert_eq!(log["requests"][0]["state"], "allowed", "{log}");
+    assert_eq!(up.seen().len(), 1);
+    // and a retry of that attempt is the answered-call refusal, not a call stuck waiting forever
+    let again = run_call(&p, &c, &c.rahul, "run_h:1", &claude_request(false));
+    assert_eq!(again.status, 409, "{}", again.text);
+    assert_eq!(detail(&again)["state"], "allowed", "{}", again.text);
+}
+
+#[test]
+fn a_waiting_call_older_than_the_upstream_timeout_stops_blocking_its_retry() {
+    let p = start();
+    let c = crew(&p);
+    let up = upstream(|_| json_reply(anthropic_ok()));
+    setup(&p, &c, json!([{"kind": "anthropic", "secret": ANTHROPIC_KEY, "baseUrl": up.base}]), json!({}));
+    assert_eq!(run_call(&p, &c, &c.rahul, "run_s:1", &claude_request(false)).status, 200);
+    // what a Portal crash mid-call leaves behind: the row still `waiting`, now three hours old
+    let db = rusqlite::Connection::open(p._dir.as_ref().unwrap().path().join("portal.db")).unwrap();
+    let three_hours: i64 = 3 * 3600 * 1000;
+    db.execute("UPDATE org_gateway_requests SET state = 'waiting', reason = NULL, cost_micros = 0, at = at - ?1, updated_at = updated_at - ?1", [three_hours]).unwrap();
+    drop(db);
+
+    let (_, log) = requests_of(&p, &c, &c.rahul, "?run=run_s");
+    assert_eq!(log["requests"][0]["state"], "waiting", "{log}");
+    let again = run_call(&p, &c, &c.rahul, "run_s:1", &claude_request(false));
+    assert_eq!(again.status, 200, "a stale waiting call no longer blocks its retry: {}", again.text);
+    let (_, log) = requests_of(&p, &c, &c.rahul, "?run=run_s");
+    let rows = log["requests"].as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{log}");
+    let old = rows.iter().find(|r| r["state"] != "allowed").expect("the old row is settled");
+    assert_eq!((old["state"].as_str(), old["reason"].as_str()), (Some("failed"), Some("outcome_unknown")), "{log}");
+    assert_eq!(old["nextStep"].as_str().map(|s| s.contains("charged")), Some(true), "the next step says it may have been charged: {log}");
+    // a fresh waiting call still blocks: only rows older than the timeout are let go
+    let db = rusqlite::Connection::open(p._dir.as_ref().unwrap().path().join("portal.db")).unwrap();
+    db.execute("UPDATE org_gateway_requests SET state = 'waiting' WHERE state = 'allowed'", []).unwrap();
+    drop(db);
+    let blocked = run_call(&p, &c, &c.rahul, "run_s:1", &claude_request(false));
+    assert_eq!((blocked.status, detail(&blocked)["state"].as_str()), (409, Some("waiting")), "{}", blocked.text);
+}
+
+#[test]
+fn calls_in_flight_count_against_the_budget_so_concurrent_calls_cannot_overshoot_it() {
+    let p = start();
+    let c = crew(&p);
+    let up = upstream(|_| {
+        std::thread::sleep(Duration::from_millis(600));
+        json_reply(anthropic_ok())
+    });
+    // room for one call: each costs 10,500 micro-USD booked, and is estimated at admission from its size and max_tokens
+    setup(&p, &c, json!([{"kind": "anthropic", "secret": ANTHROPIC_KEY, "baseUrl": up.base}]), json!({"monthlyBudgetMicros": 12_000}));
+    let statuses: Vec<u16> = std::thread::scope(|s| {
+        let calls: Vec<_> = (0..4).map(|i| {
+            let (p, c) = (&p, &c);
+            s.spawn(move || run_call(p, c, &c.rahul, &format!("run_p:{i}"), &json!({"model": "claude-sonnet-5-5", "max_tokens": 1000, "messages": [{"role": "user", "content": "hi"}]})).status)
+        }).collect();
+        calls.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let allowed = statuses.iter().filter(|s| **s == 200).count();
+    assert_eq!(allowed, 1, "only the call that fits is sent while it is in flight: {statuses:?}");
+    assert_eq!(statuses.iter().filter(|s| **s == 403).count(), 3, "{statuses:?}");
+    assert_eq!(up.seen().len(), 1);
+    let u = usage(&p, &c);
+    assert_eq!(u["spentMicros"], 10_500, "{u}");
+    let (_, log) = requests_of(&p, &c, &c.w.op, "");
+    let declined: Vec<_> = log["requests"].as_array().unwrap().iter().filter(|r| r["state"] == "declined").collect();
+    assert!(declined.iter().all(|r| r["reason"] == "budget_exceeded" && r["scope"] == "org"), "{log}");
+}
+
+#[test]
+fn a_waiting_call_shows_the_estimate_it_holds_apart_from_cost_and_releases_it_once_booked() {
+    let p = start();
+    let c = crew(&p);
+    let up = upstream(|_| {
+        std::thread::sleep(Duration::from_millis(500));
+        json_reply(anthropic_ok())
+    });
+    setup(&p, &c, json!([{"kind": "anthropic", "secret": ANTHROPIC_KEY, "baseUrl": up.base}]), json!({"monthlyBudgetMicros": 100_000}));
+    std::thread::scope(|s| {
+        let h = s.spawn(|| run_call(&p, &c, &c.rahul, "run_h:1", &json!({"model": "claude-sonnet-5-5", "max_tokens": 1000, "messages": [{"role": "user", "content": "hi"}]})));
+        let end = Instant::now() + Duration::from_secs(5);
+        loop {
+            let (_, log) = requests_of(&p, &c, &c.rahul, "?run=run_h");
+            if let Some(w) = log["requests"].as_array().and_then(|r| r.iter().find(|r| r["state"] == "waiting")) {
+                assert_eq!(w["costMicros"], 0, "nothing is charged while waiting: {w}");
+                assert!(w["heldMicros"].as_i64().unwrap() >= 15_000, "1000 output tokens at $15/M are held: {w}");
+                break;
+            }
+            assert!(Instant::now() < end, "never saw the call waiting");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(h.join().unwrap().status, 200);
+    });
+    let (_, log) = requests_of(&p, &c, &c.rahul, "?run=run_h");
+    let r = &log["requests"][0];
+    assert_eq!((r["state"].as_str(), r["costMicros"].as_i64(), r["heldMicros"].as_i64()), (Some("allowed"), Some(10_500), Some(0)), "{r}");
+    // the hold is gone: the next call is admitted against the booked 10,500 only
+    let again = run_call(&p, &c, &c.rahul, "run_h:2", &claude_request(false));
+    assert_eq!(again.status, 200);
+}
+
+#[test]
+fn a_run_id_shared_by_two_members_is_not_summed_into_one_runs_booking() {
+    let p = start();
+    let c = crew(&p);
+    let up = upstream(|_| json_reply(anthropic_ok()));
+    setup(&p, &c, json!([{"kind": "anthropic", "secret": ANTHROPIC_KEY, "baseUrl": up.base}]), json!({}));
+    assert_eq!(run_call(&p, &c, &c.rahul, "run_t:1", &claude_request(false)).status, 200);
+    // another member tags a call with Rahul's run id
+    assert_eq!(run_call(&p, &c, &c.priya, "run_t:x", &claude_request(false)).status, 200);
+    let a = auth(&c.priya);
+    let r = raw_post(&p, &format!("/orgs/{}/gateway/v1/messages", c.w.org), &[("Authorization", a.as_str()), ("X-Mini-Run", "run_t")], &claude_request(false));
+    assert_eq!(r.status, 200);
+    let reported = json!({"runId": "run_t", "inputTokens": 1000, "outputTokens": 500, "requests": 1});
+    // Rahul's own reconcile counts only his rows
+    let mine = reconcile(&p, &c, &c.rahul, reported.clone());
+    assert_eq!(mine["verdict"], "match", "{mine}");
+    // the admin is told two members share the id instead of a silent sum
+    let all = reconcile(&p, &c, &c.w.op, reported.clone());
+    assert_eq!(all["verdict"], "several_members", "{all}");
+    assert_eq!(all["byMember"].as_array().unwrap().len(), 2, "{all}");
+    assert!(all["differences"].as_array().unwrap().is_empty(), "{all}");
+    // and can narrow to one member
+    let mut one = reported.clone();
+    one["userId"] = json!(c.rahul_id);
+    let rahul = reconcile(&p, &c, &c.w.op, one.clone());
+    assert_eq!(rahul["verdict"], "match", "{rahul}");
+    // a member cannot ask for someone else's share
+    let r = p.post(&format!("/orgs/{}/gateway/reconcile", c.w.org), &c.priya, one);
+    assert_eq!(r.0, 403, "{:?}", r.1);
 }

@@ -27,6 +27,7 @@ import { UpdateReview } from "./UpdateReview";
 import { updateReview } from "../state/updates";
 import { AppContextMenu, ConfirmDialog, MoveDialog, NewWorkspaceDialog, OcclusionLayer, QuickStyleMount, RequestReview, ShortcutsSheet, Toasts } from "./Overlays";
 import { RecipeLaunchDialog } from "./RecipeLaunchDialog";
+import { KitMount } from "./KitDialogs";
 import { recipeLaunchId } from "../state/savedLayouts";
 import { AppFrame } from "./AppFrame";
 import { BuilderDialog } from "./BuilderDialog"; // AK10: the stand-in while dev.mini.builder is not installed
@@ -41,6 +42,8 @@ import { FrameLayer } from "./layer/FrameLayer";
 import { Sidebar } from "./Sidebar";
 import { SIDEBAR_DRAG } from "./sidebar/dnd";
 import { TopBand, toggleSidebar } from "./TopBand";
+import { WindowCaption } from "./WindowCaption";
+import { windowDrag } from "./windowDrag";
 import { ResumeStrip, resumeShown } from "./ResumeStrip";
 import { FirstRunChoice } from "./FirstRunChoice";
 import { layoutMode, wireLayoutMode } from "../state/layoutMode";
@@ -239,6 +242,7 @@ export function Overlays() {
       {moveDialogFor.value && <MoveDialog id={moveDialogFor.value} />}
       {newWorkspaceOpen.value && <NewWorkspaceDialog />}
       {recipeLaunchId.value && <RecipeLaunchDialog key={recipeLaunchId.value} id={recipeLaunchId.value} />}
+      <KitMount />
       {confirmDlg.value && <ConfirmDialog />}
       <BuilderDialog />
       <QuickStyleMount />
@@ -327,14 +331,24 @@ export function Frame() {
   );
 }
 
-/** Full-page first run: the onboarding core page (shell-pages), with an escape hatch. */
+/** First run: the real shell, with the onboarding core page (shell-pages) where the panes go. The sidebar is the real
+ *  one, in full and locked: it shows what setup has chosen (state/setupDraft.ts) and takes no input. A bare band keeps
+ *  what the window itself needs: dragging, the caption buttons Windows does not draw, and the escape hatch. */
 export function Gate() {
   return (
-    <div class={`shell nosb`} data-tint={sidebarTint.value}>
-      <div class="gate" role="main" aria-label="Welcome to Mini">
-        <div style={{ position: "fixed", right: 16, top: 14, zIndex: 21 }}><Button kind="ghost" size="sm" onClick={finishOnboarding}>Skip for now</Button></div>
+    <div class={`shell setup${desktop ? " desktop" : ""}${traffic ? " traffic" : ""}${frameless ? " frameless" : ""}`} data-tint={sidebarTint.value}
+      style={{ "--sbw": `${sidebarWidth.value}px` }}>
+      <Sidebar locked />
+      {/* The locked sidebar takes no pointer, so this strip over its header drags the window in its place. */}
+      <div class="setup-drag" aria-hidden="true" onMouseDown={windowDrag} />
+      <header class="topband setup-band" aria-label="Window" onMouseDown={windowDrag}>
+        <span class="grow" />
+        <Button kind="ghost" size="sm" onClick={finishOnboarding}>Skip for now</Button>
+        <WindowCaption />
+      </header>
+      <main id="main" class="main setup-main" aria-label="Welcome to Mini">
         <CorePage pageId="onboarding" />
-      </div>
+      </main>
       <Overlays />
     </div>
   );
