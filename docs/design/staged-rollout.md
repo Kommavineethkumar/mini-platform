@@ -12,7 +12,7 @@ distribution channel: the rollout only decides which version the Portal *catalog
 | field | meaning |
 | --- | --- |
 | `subject` | `{kind, id}`. `kind` is `app` today; `kit` is reserved for workspace kits (Prompt 26, not built) and is refused with 400 until a kit artifact exists. |
-| `fromVersion` / `toVersion` | the version being replaced, and the one being staged. `fromVersion` must be older and published. |
+| `fromVersion` / `toVersion` | the version being replaced, and the one being staged. `fromVersion` is optional; when given it must be older and published. Without it the rollout cannot be rolled back (400), only stopped. |
 | `pilotWorkspaces` | workspaces of the org that see `toVersion` during the pilot. |
 | `stage` | `pilot` → `broad`; `paused`, `stopped`, `rolledBack`. |
 | `checks` | one per pilot workspace: `{workspaceId, ok, note, by, at}`; the latest report counts. |
@@ -28,16 +28,22 @@ pilot ──promote (all pilot checks ok)──▶ broad
 pause resume                              stop / rollBack
   ▼  │
 paused ──stop──▶ stopped
-any open stage ──rollBack (needs fromVersion)──▶ rolledBack
+pilot, paused, broad or stopped ──rollBack (needs fromVersion)──▶ rolledBack
 ```
 
-* `promote` is refused (409, `waitingOn` / `failed`) until every pilot workspace has a passing latest check. A failing
-  check blocks promotion; nothing else changes for anyone.
+* `promote` is refused (409, `error.detail.waitingOn` / `error.detail.failed`) until every pilot workspace has a passing
+  latest check. `waitingOn` lists every pilot workspace without a passing latest check; `failed` is the subset whose
+  latest report failed. A failing check blocks promotion; nothing else changes for anyone.
+* A pilot workspace deleted (or otherwise unable to report) mid-pilot stays in `waitingOn` and keeps promotion blocked.
+  Nobody can report for it (404), so the way out is `stop`, then a new rollout with the remaining workspaces.
 * `pause` holds `toVersion` back from the pilot too; `resume` reopens it.
 * `stop` ends the rollout without offering `toVersion` to anyone; installed copies are left alone.
-* `rollBack` ends it and tells hosts with `toVersion` installed to go back to `fromVersion`.
+* `rollBack` ends it and tells hosts with `toVersion` installed to go back to `fromVersion`. It is also accepted after
+  `stop`, so a stopped pilot whose hosts already installed `toVersion` can still be sent back.
 
-Staging and stage changes need `Approve` on the org; check reports need `ViewWorkspace` on that pilot workspace.
+Staging and stage changes need `Approve` on the org. That means the org owner or admin; an org Approver has it only when
+the org's published `publishing` policy sets `approverCanApproveOrg` (default off). Check reports need `WriteTasks` on
+that pilot workspace (members and admins of it; viewers and guests are refused).
 
 ## Gating
 
@@ -50,7 +56,10 @@ Staging and stage changes need `Approve` on the org; check reports need `ViewWor
 * Each staged catalog entry carries `rollout: {id, stage, fromVersion, toVersion, pilot, rollBack}`.
 
 Approving the `toVersion` listing while a rollout is in `pilot` does **not** open it to everyone: staging before
-approval is the intended order.
+approval is the intended order. If `toVersion` is published by someone who can approve for the org, its org listing is
+auto-approved at upload and the version is visible org-wide until a rollout is created; the rollout then pulls it back
+from non-pilots. Anyone who fetched it in that window keeps what they installed. To avoid the window, have a
+non-approver publish (the listing then waits as pending) or stage it immediately.
 
 ## App and workspace state
 
