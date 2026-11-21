@@ -7,7 +7,7 @@ import { MiniApiError, toMiniError } from "./errors";
 import { FetchLike, HostClient, errorFrom, isHostPath, readJson } from "./http";
 import { makePty } from "./pty";
 import { makeGit } from "./git";
-import { Envelope, InitInfo, SLOTS, Theme, isRecord } from "./protocol";
+import { Envelope, InitInfo, SLOTS, Theme, isRecord, parseAccentColor, parseContrast } from "./protocol";
 import type { ActionMap } from "./worker";
 import { sseEvents } from "./sse";
 import { makeUi, MiniUi } from "./ui";
@@ -116,8 +116,13 @@ export interface MiniEnv {
   bridge: BridgeEnv;
   fetch: FetchLike;
   WebSocket?: WSCtor;
-  /** Element receiving the `dark` class (default `document.documentElement`). */
-  root?: { classList: { toggle(c: string, on?: boolean): unknown } } | null;
+  /** Element receiving the `dark` class, the shell's accent and `data-contrast` (default `document.documentElement`). */
+  root?: {
+    classList: { toggle(c: string, on?: boolean): unknown };
+    style?: { setProperty(k: string, v: string): void; removeProperty(k: string): unknown };
+    setAttribute?(k: string, v: string): void;
+    removeAttribute?(k: string): void;
+  } | null;
   document?: Document;
 }
 
@@ -173,6 +178,35 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     const root = getEnv().root;
     root?.classList.toggle("mini", true);
     root?.classList.toggle("dark", t === "dark");
+  }
+
+  /**
+   * The accent chosen in the shell (CONTRACT § 5 `accent`): a validated colour for the current theme, or null for the system
+   * accent. Written as custom properties on the root, so the kit's buttons, selection and focus rings follow; null (or a
+   * shell that never sends it) removes them and the kit's own accent stands. Anything that is not a plain colour is ignored.
+   */
+  const ACCENT_PROPS = ["--sys-accent", "--accent", "--focus-ring"] as const;
+  function applyAccent(m: Envelope) {
+    const style = getEnv().root?.style;
+    if (!style || typeof style.setProperty !== "function") return;
+    if (m.accent === null) { for (const p of [...ACCENT_PROPS, "--on-accent"]) style.removeProperty(p); return; }
+    const c = parseAccentColor(m.accent);
+    if (!c) return;
+    for (const p of ACCENT_PROPS) style.setProperty(p, c);
+    const on = parseAccentColor(m.onAccent);
+    if (on) style.setProperty("--on-accent", on); else style.removeProperty("--on-accent");
+  }
+
+  /**
+   * Increase contrast chosen in the shell (CONTRACT § 5 `contrast`): `"more"` sets `data-contrast="more"` on the root, so the
+   * kit's `html[data-contrast="more"]` block applies whatever the system says; null removes it and the kit's
+   * `prefers-contrast` media query decides again. Any other value is ignored.
+   */
+  function applyContrast(m: Envelope) {
+    const root = getEnv().root;
+    const c = parseContrast(m.contrast);
+    if (!root || c === undefined || typeof root.setAttribute !== "function" || typeof root.removeAttribute !== "function") return;
+    if (c === "more") root.setAttribute("data-contrast", "more"); else root.removeAttribute("data-contrast");
   }
 
   /** Bridge listeners registered before the bridge exists (`mini.collab`); attached in `wire`. */
@@ -399,6 +433,9 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     const e = getEnv();
     const p = (async () => {
       bridge = new Bridge(e.bridge);
+      // On before the handshake: the shell posts `accent` and `contrast` right behind `init`, and they need nothing from `init`.
+      bridge.on("accent", applyAccent);
+      bridge.on("contrast", applyContrast);
       // The layout editor's runtime (docs/design/layout-editor/DESIGN.md): every SDK app supports it, no opt-in. Its handlers go
       // on before the handshake so an `apply` right behind `init` is never dropped; `layoutEdit.ready` goes out after `init`.
       if (!opts.standalone && e.document?.defaultView && !layoutEdit) {

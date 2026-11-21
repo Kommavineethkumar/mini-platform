@@ -185,6 +185,9 @@ pub(crate) enum MenuAction {
     OpenWindows,
     /// "Edit Layout…" (⇧⌘E): the shell's layout editor on or off. A menu accelerator, so it works while a native page has focus.
     EditLayout,
+    /// "Appearance & Layout…" (⇧⌘L): the shell's Look quick panel (theme, accent, density, text size, sidebar, panes). Runs in the
+    /// window it was pressed in, so it also opens in a pop-out or runtime window; a menu accelerator, so it works while a native page has focus.
+    QuickStyle,
     ShowMain,
     Shortcuts,
     Diagnostics,
@@ -849,6 +852,7 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                         native.focus_main();
                         native.run_in_shell(&scripts::shell_command_script("layoutEdit.toggle"));
                     }
+                    MenuAction::QuickStyle => native.run_in_shell_of(&win, &scripts::shell_command_script("quickStyle.toggle")),
                     MenuAction::ShowMain => bgrt.open(&native, target),
                     MenuAction::Shortcuts => {
                         native.focus_main();

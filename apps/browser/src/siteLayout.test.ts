@@ -131,6 +131,7 @@ describe("what a page may say", () => {
   it("rejects forged and hostile messages", () => {
     const bad: unknown[] = [
       { type: "layoutEdit.key", combo: "Mod+Shift+E" }, // a website must not start Mini's edit mode
+      { type: "layoutEdit.key", combo: "Mod+Shift+L" }, // nor toggle the shell's Look panel
       { type: "layoutEdit.ready", supported: true }, // the relay says ready itself
       { type: "layoutEdit.change", id: "shell.sidebar", patch: { hidden: true } },
       { type: "layoutEdit.change", id: "composer", patch: { gap: 1 } },

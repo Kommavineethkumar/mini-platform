@@ -2,6 +2,12 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-11-20: App CDN provider (see `docs/design/app-distribution.md` § 4.7)
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D39 | App CDN provider (answers Q1 of `app-distribution.md`) | Owner: **Cloudflare R2** as the primary app store, and **GitHub Releases in the public `Kommavineethkumar/mini-releases` repository** as the second source. There is **no custom domain**. | Primary base is a small read-only Worker on `*.workers.dev` bound to the R2 bucket (the `r2.dev` URL is rate-limited and "not intended for production", so it is used only for staging). Fallback is one rolling release (tag `apps`) in `mini-releases` with flat, hash-named assets; the host allows exactly one redirect from `github.com` to GitHub's release-asset host for that source only. Free limits: Workers Free 100,000 requests a day (about 20,000 people at the § 4.6 model); past that, Workers Paid (USD 5 a month) or a custom domain, added later as a new `base` in root N+1 with no client change. Q4 (root key holders) and Q5 stay open. Design § 4.7 holds the details. Nothing changes in code. |
+
 ## 2026-11-11: Reader, Capital, ranged file streaming and native UI baseline (see `docs/design/product-strategy-native-ui-and-integrations.md`)
 
 | # | Topic | Decision | Consequence |

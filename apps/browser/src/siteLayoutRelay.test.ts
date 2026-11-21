@@ -62,12 +62,13 @@ describe("PageEditRelay", () => {
     expect(slot).toBeTruthy();
     for (const m of [
       { type: "layoutEdit.key", combo: "Mod+Shift+E" }, { type: "layoutEdit.change", id: "shell.sidebar", patch: { hidden: true } },
+      { type: "layoutEdit.key", combo: "Mod+Shift+L" }, // a page cannot toggle the Look panel either
       { type: "layoutEdit.change", id: "auto:x{}", patch: { gap: 1 } }, { type: "settings.open" }, { type: "layoutEdit.change", id: "auto:main", patch: { gap: 1e9 } },
     ]) fake().send(m);
     h.poll(); await settle();
     const after = h.out.slice(1);
     expect(after).toEqual([{ type: "layoutEdit.change", id: "auto:main", patch: { gap: 200 } }]);
-    expect(h.relay.dropped).toBe(4);
+    expect(h.relay.dropped).toBe(5);
     h.relay.stop();
   });
 

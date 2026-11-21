@@ -28,6 +28,27 @@ export interface InitInfo {
   collab?: CollabScope;
 }
 
+/**
+ * A colour the shell's `accent` message may carry (CONTRACT § 5): `#rgb`, `#rrggbb` or `rgb(r, g, b)` with whole channels
+ * from 0 to 255, nothing else (no keywords, `var()`, `url()` or other functions), so nothing arbitrary reaches a stylesheet.
+ * The colour, lower-cased, or null.
+ */
+export function parseAccentColor(v: unknown): string | null {
+  if (typeof v !== "string" || v.length > 32) return null;
+  const s = v.trim().toLowerCase();
+  if (/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/.test(s)) return s;
+  const m = /^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/.exec(s);
+  return m && m.slice(1).every((c) => Number(c) <= 255) ? `rgb(${m[1]}, ${m[2]}, ${m[3]})` : null;
+}
+
+/**
+ * The shell's `contrast` message (CONTRACT § 5): `"more"` (Increase contrast chosen in Mini, or for this app) or `null` (follow
+ * the system's own setting). Anything else is undefined: the message is ignored and the root keeps what it has.
+ */
+export function parseContrast(v: unknown): "more" | null | undefined {
+  return v === "more" ? "more" : v === null ? null : undefined;
+}
+
 export const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 
 /** True for a well-formed bridge envelope. Everything else on the message channel is ignored. */

@@ -118,3 +118,17 @@ it("Ctrl/Cmd+W closes the focused view, and the last one takes the window with i
   ctrlW();
   expect(posted).toContainEqual({ type: "window", op: "close" });
 });
+
+it("⌘⇧L opens the Look panel here too, under the window's bar, without the layout editor's entry", async () => {
+  await show([item("dev.test.app", "a")]);
+  const qs = await import("../state/quickStyle");
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "L", code: "KeyL", shiftKey: true, metaKey: mac, ctrlKey: !mac, bubbles: true, cancelable: true })); });
+  expect(qs.quickStyleOpen.value).toBe(true);
+  await act(async () => { await vi.dynamicImportSettled(); await new Promise((r) => setTimeout(r, 0)); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  const p = document.querySelector<HTMLElement>('[role="dialog"][aria-label="Appearance and layout"]')!;
+  expect(p).not.toBeNull();
+  expect(p.textContent).not.toContain("Edit layout");
+  act(() => { qs.closeQuickStyle(); });
+});

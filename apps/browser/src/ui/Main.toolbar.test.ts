@@ -70,6 +70,16 @@ it("⌘L opens the band's field while it carries the bar, the pane's own otherwi
   expect(posted.filter((m) => m.type === "toolbar.omnibox")).toEqual([{ type: "toolbar.omnibox", op: "focus" }]);
 });
 
+it("Ctrl/⌘+Shift+L is the shell's Look panel, not the address field", async () => {
+  await call("toolbar.hosted", { on: true, tabs: false });
+  for (const init of [{ ctrlKey: true }, { metaKey: true }]) {
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "L", code: "KeyL", shiftKey: true, ...init })); await new Promise((r) => setTimeout(r, 30)); });
+  }
+  expect(posted.some((m) => m.type === "toolbar.omnibox")).toBe(false);
+  await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "l", ctrlKey: true })); await new Promise((r) => setTimeout(r, 30)); });
+  expect(posted.filter((m) => m.type === "toolbar.omnibox")).toHaveLength(1); // plain Ctrl+L still focuses it
+});
+
 it("publishes its state for the band once it is ready, and takes it back when it goes", async () => {
   // (Outside the shell the app is standalone and publishes nothing; the message shape is covered by core/toolbar.test.ts.)
   render(null, root);

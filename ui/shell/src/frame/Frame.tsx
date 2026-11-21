@@ -22,7 +22,7 @@ import { resolvePage } from "../state/pages";
 import { IncomingReview } from "./IncomingReview";
 import { UpdateReview } from "./UpdateReview";
 import { updateReview } from "../state/updates";
-import { AppContextMenu, ConfirmDialog, MoveDialog, NewWorkspaceDialog, OcclusionLayer, RequestReview, ShortcutsSheet, Toasts } from "./Overlays";
+import { AppContextMenu, ConfirmDialog, MoveDialog, NewWorkspaceDialog, OcclusionLayer, QuickStyleMount, RequestReview, ShortcutsSheet, Toasts } from "./Overlays";
 import { AppFrame } from "./AppFrame";
 import { BuilderDialog } from "./BuilderDialog"; // AK10: the stand-in while dev.mini.builder is not installed
 import { CorePage } from "./CorePage";
@@ -46,6 +46,7 @@ import type { ArrangeAction } from "../state/arrange";
 import { editableSaveTarget, topbarShortcut } from "../state/topbarActions";
 import { comboOf, handleLayoutEditKey, phase as layoutEditPhase, wireLayoutEdit } from "../state/layoutEdit";
 import { wireFrameLink } from "./layoutEdit/frameLink";
+import { isQuickStyleKey, toggleQuickStyle } from "../state/quickStyle";
 import { LayoutEditHost } from "./layoutEdit/LayoutEditHost";
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -153,6 +154,8 @@ function useGlobalKeys() {
         const skip = combo !== "Mod+Shift+E" && (overlay || (combo !== "Escape" && (field || ((combo === "Enter" || combo === "Delete") && control))));
         if (!skip && handleLayoutEditKey(combo)) { e.preventDefault(); e.stopPropagation(); return; }
       }
+      // The Look panel (⌘⇧L / Ctrl+Shift+L), before the Browser's ⌘L: it does nothing while the layout editor is on or Mini is locked.
+      if (!e.repeat && !e.isComposing && !e.defaultPrevented && isQuickStyleKey(e, isMac)) { e.preventDefault(); e.stopPropagation(); toggleQuickStyle(); return; }
       // ponytail: Cmd+S belongs to editors and web pages; only the focused native shell may use it.
       const mini = (window as Window & { __MINI__?: { desktop?: boolean; platform?: string } }).__MINI__;
       if (mini?.desktop && mini.platform === "macos" && e.key === "s" && e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.repeat && !e.isComposing && !e.defaultPrevented && document.hasFocus()) {
@@ -218,6 +221,7 @@ export function Overlays() {
       {newWorkspaceOpen.value && <NewWorkspaceDialog />}
       {confirmDlg.value && <ConfirmDialog />}
       <BuilderDialog />
+      <QuickStyleMount />
       <AppContextMenu />
       <Toasts />
       <LiveRegions />

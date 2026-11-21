@@ -1,7 +1,7 @@
 // Appearance: theme, motion, text size, the sidebar (layout, colour, transparency, hover, detached windows) and the top bar's island.
 // Split out of General so each page holds one kind of thing; every row has an id that Settings search jumps to.
 import { useEffect, useState } from "preact/hooks";
-import { Button, ErrorNote, getTextSize, onMotion, onTextSize, reducedMotion, Segmented, Select, setMotion, setTextSize, TEXT_SIZES, type TextSize } from "@mini/kit";
+import { Button, ErrorNote, formatShortcut, getTextSize, onMotion, onTextSize, reducedMotion, Segmented, Select, setMotion, setTextSize, TEXT_SIZES, type TextSize } from "@mini/kit";
 import { apps as installedApps, motionPref, setTheme, themePref, type ThemePref } from "../../state";
 import { chooseIsland } from "../../state/islandChoice";
 import { presenter } from "../../state/islandWire";
@@ -10,8 +10,11 @@ import { detachedSidebarScope, setDetachedSidebarScope, setSidebarLayout, sideba
 import { LAYOUTS, type SidebarLayout } from "../../state/sidebarModel";
 import type { PageProps } from "../common/shell";
 import { useCoreSettings } from "./core";
+import { ACCENTS, DENSITIES, accentPref, contrastPref, densityPref, setAccent, setContrast, setDensity, setTransparency, transparencyPref, type Accent, type Contrast, type Density, type Transparency } from "../../state/appearance";
 import { Loading } from "../common/ui";
 import { Setting, SettingGroup, SectionHead } from "./SettingsUi";
+import { AutoLookSettings } from "../../frame/AutoLookSettings";
+import { AppLooksSettings } from "./AppLooks";
 
 export function Appearance(props: PageProps) {
   const cs = useCoreSettings();
@@ -53,7 +56,17 @@ export function Appearance(props: PageProps) {
           control={<Segmented<"full" | "reduced"> label="Motion" value={motion} onChange={pickMotion} items={[{ value: "full", label: "Full" }, { value: "reduced", label: "Reduced" }]} />} />
         <Setting id="text-size" title="Text size" sub="Scales Mini's text on this device." help="Small is 90 %, Large 115 % and Larger 130 % of Mini's text; rows and buttons grow with it. It is kept on this device."
           control={<Segmented<TextSize> label="Text size" value={textSize} onChange={setTextSize} items={TEXT_SIZES.map((s) => ({ value: s.id, label: s.label }))} />} />
+        <Setting id="accent" title="Accent color" sub="Buttons, selection and focus rings." help={`System follows your Mac's accent colour. Each colour is tuned for light and dark so text on it stays readable. Also in the Look panel (${formatShortcut("Mod+Shift+L")}).`}
+          control={<Select<Accent> label="Accent color" width={180} value={accentPref.value} onChange={setAccent} options={ACCENTS.map((a) => ({ value: a.id, label: a.label }))} />} />
+        <Setting id="density" title="Density" sub="Compact tightens controls for a mouse." help="Compact makes buttons, rows and fields a little smaller under a mouse or trackpad. With touch, targets stay finger-sized."
+          control={<Segmented<Density> label="Density" value={densityPref.value} onChange={setDensity} items={DENSITIES.map((d) => ({ value: d.id, label: d.label }))} />} />
+        <Setting id="transparency" title="Reduce transparency" sub="Menus, the palette and glass turn solid." help="On also when your system's Reduce transparency is on."
+          control={<Segmented<Transparency> label="Reduce transparency" value={transparencyPref.value} onChange={setTransparency} items={[{ value: "system", label: "System" }, { value: "reduced", label: "On" }]} />} />
+        <Setting id="contrast" title="Increase contrast" sub="Stronger borders and secondary text." help="Hairlines, borders and secondary text get stronger, glass turns solid and focus rings get thicker. On also when your system's Increase contrast is on."
+          control={<Segmented<Contrast> label="Increase contrast" value={contrastPref.value} onChange={setContrast} items={[{ value: "system", label: "System" }, { value: "more", label: "On" }]} />} />
       </SettingGroup>
+      <AutoLookSettings />
+      <AppLooksSettings />
       <SettingGroup title="Sidebar">
         <Setting id="sidebar-layout" title="Sidebar layout" sub="Browser, Day or Stacks." help="Browser lists favourites, tabs and your apps' sections; Day puts today on a timeline; Stacks keeps one pile on screen. Each window remembers its own."
           control={<Segmented<SidebarLayout> label="Sidebar layout" value={sidebarLayout.value} onChange={(v) => setSidebarLayout(v, "default")} items={LAYOUTS.map((l) => ({ value: l.id, label: l.label }))} />} />

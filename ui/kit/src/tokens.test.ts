@@ -207,7 +207,7 @@ describe("materials (NU9)", () => {
 
   it("turns opaque, unblurred and rimless when transparency is reduced, contrast raised, colours forced or blur missing", () => {
     const opaque: Record<(typeof LEVELS)[number], string> = { "--mat-thin": "var(--pop)", "--mat-regular": "var(--sheet)", "--mat-chrome": "var(--raised)" };
-    const attr = declarations(block(':root[data-transparency="reduced"], :root[data-transparency="reduced"] :is(.mini, .dark)'));
+    const attr = declarations(block(':root[data-transparency="reduced"], :root[data-transparency="reduced"] :is(.mini, .dark), :root[data-contrast="more"], :root[data-contrast="more"] :is(.mini, .dark)'));
     const media = declarations(block("@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active)"));
     const noBlur = declarations(block("@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)))"));
     for (const [name, d] of [["data-transparency", attr], ["media", media], ["no backdrop-filter", noBlur]] as const) {
@@ -380,5 +380,47 @@ describe("light surfaces and hairlines", () => {
   it("states .card once: the dark theme needs no copy of it", () => {
     expect(code).not.toMatch(/^\.dark \.card \{/m);
     expect(code).toMatch(/^\.card\{background:var\(--raised\);[^}]*box-shadow:var\(--card-shadow\)/m);
+  });
+});
+
+// ---------------------------------------------------------------- more contrast, from the system or chosen in Mini (html[data-contrast="more"])
+describe("more contrast", () => {
+  const media = block("@media (prefers-contrast: more)");
+  /** The declarations of the rule inside `body` whose selector is exactly `selector`. */
+  const inner = (body: string, selector: string) => {
+    const at = body.indexOf(`${selector} {`);
+    if (at < 0) throw new Error(`no rule "${selector}"`);
+    return declarations(body.slice(body.indexOf("{", at) + 1, body.indexOf("}", at)));
+  };
+  const sys = { light: inner(media, ":root, .mini"), dark: inner(media, ".dark, .mini.dark") };
+  const attr = { light: rule(':root[data-contrast="more"], :root[data-contrast="more"] .mini'), dark: rule(':root[data-contrast="more"].dark, :root[data-contrast="more"] :is(.dark, .mini.dark)') };
+
+  it("has a data-contrast block for both themes that repeats the prefers-contrast one exactly", () => {
+    for (const theme of ["light", "dark"] as const) {
+      expect(attr[theme].size, theme).toBeGreaterThanOrEqual(8);
+      expect([...attr[theme]], theme).toEqual([...sys[theme]]);
+      expect(attr[theme].get("--focus-ring"), theme).toBe("var(--sys-accent)");
+    }
+    expect(code).toContain(':root[data-contrast="more"] .inp { box-shadow: 0 0 0 1px var(--hair3) !important; }');
+    expect(code).toMatch(/:root\[data-contrast="more"\] :focus-visible \{ outline-width: (\d+)px; \}/);
+    expect(Number(/:root\[data-contrast="more"\] :focus-visible \{ outline-width: (\d+)px; \}/.exec(code)![1])).toBeGreaterThanOrEqual(2);
+    // After the themes, so it wins over them.
+    expect(code.indexOf(':root[data-contrast="more"], :root[data-contrast="more"] .mini {')).toBeGreaterThan(code.indexOf(".dark, .mini.dark {"));
+  });
+
+  it("raises secondary text and hairlines over the themes, keeping text at 4.5:1 or more (7:1 for --muted) on the grounds", () => {
+    const low: string[] = [];
+    for (const theme of ["light", "dark"] as const) {
+      for (const t of ["--muted", "--faint"]) {
+        const c = parseColor(attr[theme].get(t)!)!.rgb;
+        for (const g of TEXT_ON) {
+          const r = contrastRatio(c, solid(theme, g));
+          if (r < 4.5) low.push(`${theme} ${t} on ${g}: ${round(r)}:1`);
+          expect(r, `${theme} ${t} on ${g} is higher than without`).toBeGreaterThan(contrastRatio(solid(theme, t), solid(theme, g)));
+        }
+      }
+      for (const h of ["--hair", "--hair2", "--hair3"]) expect(parseColor(attr[theme].get(h)!)!.alpha, `${theme} ${h}`).toBeGreaterThan(parseColor(token(theme, h))!.alpha);
+    }
+    expect(low).toEqual([]);
   });
 });

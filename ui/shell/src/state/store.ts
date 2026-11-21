@@ -25,6 +25,8 @@ import { magneticAttach, setPeerTitles } from "./magnet";
 import { viewParamsCommand } from "./viewParams";
 import { PopHandoff, reloadedNavigation, sessionHandoffStore, urlPopParams, type FrameHandoff } from "./popHandoff";
 import { createMotionSync } from "./motion";
+import { syncAppearance } from "./appearance";
+import { startAppLookBridge } from "./appLooks";
 import { CLAIM_GRACE_MS, ReviewTracker, type PendingReview } from "./installReviews";
 import { startTarget } from "./startPage";
 import { sidebarTintFromSettings, type SidebarTint } from "./sidebarTint";
@@ -1205,7 +1207,7 @@ export function handleEvent(ev: MiniEvent) {
   }
 }
 
-/** Read the core settings back (theme, sidebar tint and transparency, motion) after they changed elsewhere. */
+/** Read the core settings back (theme, sidebar tint and transparency, motion, accent and density) after they changed elsewhere. */
 async function syncCoreSettings() {
   const generation = tintGeneration, read = ++tintRead, transparency = transparencySnapshot();
   const cs = await api.coreSettings();
@@ -1214,6 +1216,7 @@ async function syncCoreSettings() {
   syncSidebarTint(cs, generation, read);
   syncSidebarTransparency(cs, transparency);
   motionSync.sync(cs);
+  syncAppearance(cs);
   magneticAttach.value = readSetting<boolean>(cs, "layout.magneticAttach", true) !== false;
   hydrateSidebarPrefs(cs as Record<string, unknown>);
 }
@@ -1269,6 +1272,7 @@ export async function initAuxiliary() {
     const t = themeFromSettings(settings);
     if (t) { themePref.value = t; ls.set("mini.theme", t); }
     motionSync.sync(settings);
+    syncAppearance(settings);
     apps.value = appList;
     boot.value = { state: "ready" };
   } catch (e) {
@@ -1298,6 +1302,7 @@ export async function init() {
     syncSidebarTint(settings, generation, read);
     syncSidebarTransparency(settings, transparency);
     motionSync.sync(settings);
+    syncAppearance(settings);
     magneticAttach.value = readSetting<boolean>(settings, "layout.magneticAttach", true) !== false;
     hydrateSidebarPrefs(settings as Record<string, unknown> | null);
     trackOwnInstalls(api as never);
@@ -1339,6 +1344,10 @@ effect(() => {
   document.documentElement.style.colorScheme = resolvedTheme.value;
   broadcast({ type: "theme", theme: resolvedTheme.value });
 });
+// The accent and Increase contrast reach app frames too (CONTRACT § 5 `accent`, `contrast`): each frame hears its app's
+// effective value (a per-app look, else the global choice) for the resolved theme, on every change, and right after `init` when
+// it is not the default. Only registered app frames get them; native pages (host.webview, any website) never do.
+startAppLookBridge(resolvedTheme);
 // Apps hear when the sidebar is shown or hidden (the Browser draws its own tab strip only while it is hidden).
 effect(() => { broadcast({ type: "sidebar", visible: sidebarShown.value }); });
 effect(() => { ls.set("mini.sidebarCollapsed", sidebarCollapsed.value); });

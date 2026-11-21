@@ -5,12 +5,12 @@
 //
 //   shell → app  layoutEdit.apply {overrides}           outside edit mode: when the frame is ready, and whenever what applies changes
 //                layoutEdit.enter {mode, scope, overrides} / mode / scope / overrides / patch / select / exit   while editing
-//   app → shell  layoutEdit.ready / selected / change / regions / key   (validated in state/bridgeMsg.ts)
+//   app → shell  layoutEdit.ready / selected / change / regions / key   (validated in state/bridgeMsg.ts; `key` Mod+Shift+L toggles the Look panel)
 //
 // The scope reaches each frame in the frame's own coordinates (`frameScopeFor`, from the iframe's box in the shell). Loaded with the
 // state at boot: applying never needs the editor's components.
 import { effect } from "@preact/signals";
-import { isShellRegion, type FrameScope, type Overrides, type Rect } from "@mini/types/layoutEdit";
+import { QUICK_STYLE_KEY, isShellRegion, type FrameScope, type Overrides, type Rect } from "@mini/types/layoutEdit";
 import { allFrames, handleCentrally, onFrameReady, post, type FrameCtx } from "../bridge";
 import { activeWorkspaceId, appById, layout, winH, winW } from "../../state/store";
 import {
@@ -18,6 +18,7 @@ import {
   patchRegions, phase, revertSite, saved, scope, selection, type Selection,
 } from "../../state/layoutEdit";
 import { BROWSER_APP } from "../../state/layoutEditSites";
+import { toggleQuickStyleFromFrame } from "../../state/quickStyle";
 import type { LayoutEditToApp } from "@mini/types/layoutEdit";
 
 /** The Browser's page session (phase 3): whether the page was told `enter`, and the site it answered for (known from its first message). */
@@ -189,7 +190,11 @@ export function wireFrameLink(o: { editor?: boolean } = {}) {
 
   handleCentrally("layoutEdit.ready", (ctx) => { frameSupport.value = { ...frameSupport.value, [ctx.itemId]: { ...frameSupport.value[ctx.itemId] } }; });
   handleCentrally("layoutEdit.regions", (ctx, msg) => { frameSupport.value = { ...frameSupport.value, [ctx.itemId]: { count: msg.count } }; });
-  handleCentrally("layoutEdit.key", (_ctx, msg) => { if (editor) handleLayoutEditKey(msg.combo); });
+  handleCentrally("layoutEdit.key", (_ctx, msg) => {
+    // ⌘⇧L is the Look panel's, not the editor's: it works in every window (pop-outs and runtime windows too), and only from an app frame.
+    if (msg.combo === QUICK_STYLE_KEY) { toggleQuickStyleFromFrame(); return; }
+    if (editor) handleLayoutEditKey(msg.combo);
+  });
   handleCentrally("layoutEdit.selected", (ctx, msg) => {
     if (phase.peek() !== "editing") return;
     const cur = selection.peek();

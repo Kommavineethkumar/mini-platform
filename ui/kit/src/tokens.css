@@ -473,7 +473,7 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn,
    When transparency is reduced (Mini's html[data-transparency="reduced"] or the system setting), contrast is raised or
    colours are forced, and where the engine cannot blur, every material becomes its solid surface with no blur and no rim.
    These are tokens, so menus, toasts, the palette, the island card and apps' own materials all follow. */
-:root[data-transparency="reduced"], :root[data-transparency="reduced"] :is(.mini, .dark) {
+:root[data-transparency="reduced"], :root[data-transparency="reduced"] :is(.mini, .dark), :root[data-contrast="more"], :root[data-contrast="more"] :is(.mini, .dark) {
   --mat-thin: var(--pop); --mat-regular: var(--sheet); --mat-chrome: var(--raised); --mat-rim: 0 0 #0000;
   --mat-thin-filter: none; --mat-regular-filter: none; --mat-chrome-filter: none; --blur: none;
   --ns-glass: var(--sheet); --ns-glass-pill: var(--raised); --ns-composer-bg: var(--raised); --ns-glass-filter: none; --ns-stage-glow: none;
@@ -554,6 +554,15 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
   .inp { box-shadow: 0 0 0 1px var(--hair3) !important; }
   :focus-visible { outline-width: 3px; }
 }
+/* The same, chosen in Mini (html[data-contrast="more"], the shell's appearance.contrast) whatever the system says. CSS cannot
+   put a media query and a selector in one list, so these repeat the block above declaration for declaration (tokens.test.ts
+   checks they stay equal). Materials turn opaque with the reduced-transparency rule above. */
+:root[data-contrast="more"], :root[data-contrast="more"] .mini { --hair: rgba(0,0,0,.22); --hair2: rgba(0,0,0,.32); --hair3: rgba(0,0,0,.48); --muted: #3d3f48; --faint: #5a5c67; --focus-ring: var(--sys-accent);
+  --pill-shadow: 0 0 0 1px rgba(0,0,0,.45), inset 0 1px 0 var(--highlight); --card-shadow: 0 0 0 1px rgba(0,0,0,.3); --canvas-shadow: 0 0 0 1px rgba(0,0,0,.3); }
+:root[data-contrast="more"].dark, :root[data-contrast="more"] :is(.dark, .mini.dark) { --hair: rgba(255,255,255,.2); --hair2: rgba(255,255,255,.3); --hair3: rgba(255,255,255,.45); --muted: #c4c6ce; --faint: #a3a5ae; --focus-ring: var(--sys-accent);
+  --pill-shadow: 0 0 0 1px rgba(255,255,255,.4), inset 0 1px 0 var(--highlight); --card-shadow: 0 0 0 1px rgba(255,255,255,.28); --canvas-shadow: 0 0 0 1px rgba(255,255,255,.28); }
+:root[data-contrast="more"] .inp { box-shadow: 0 0 0 1px var(--hair3) !important; }
+:root[data-contrast="more"] :focus-visible { outline-width: 3px; }
 
 /* ---------------------------------------------------------------- reduced motion: the kit's own switches and indicators */
 :root[data-motion="reduced"] .mini-switch, :root[data-motion="reduced"] .mini-switch > span, :root[data-motion="reduced"] .mini-seg .thumb, :root[data-motion="reduced"] .mini-tabs .bar { transition: none !important; }
