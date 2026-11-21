@@ -460,6 +460,8 @@ export interface Conversation {
   interactionMode?: InteractionMode;
   /** The plan this chat is working from. */
   activePlan?: PlanArtifact;
+  /** The same-project task graph this chat proposed (`task-graph:<id>`, core/task-graph.ts), shown in the Plan tab. */
+  activeGraphId?: string;
   /** The chat this one was forked from. */
   forkOf?: { conversationId: string; title: string; itemId?: string; at: number };
   /** A worktree thread: the chat's runs work in this git worktree. */
