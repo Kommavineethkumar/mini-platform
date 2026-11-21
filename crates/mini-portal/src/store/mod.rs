@@ -59,6 +59,8 @@ pub trait Tx {
     /// Staged rollouts of an org, newest first (`rollouts`; docs/design/staged-rollout.md).
     fn rollouts_in_org(&mut self, org_id: &str) -> MiniResult<Vec<Rollout>>;
     fn rollout_by_id(&mut self, id: &str) -> MiniResult<Option<Rollout>>;
+    /// Every org's rollouts of one subject id (any kind), newest first.
+    fn rollouts_of_subject(&mut self, subject_id: &str) -> MiniResult<Vec<Rollout>>;
     /// Inserts or replaces the whole rollout record.
     fn put_rollout(&mut self, r: &Rollout) -> MiniResult<()>;
     fn all_orgs(&mut self) -> MiniResult<Vec<Org>>;

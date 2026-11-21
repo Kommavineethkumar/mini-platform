@@ -464,6 +464,7 @@ CREATE TABLE IF NOT EXISTS rollouts(
   body TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS rollouts_org ON rollouts(org_id, created_at);
 "# },
+    Migration { name: "rollouts_subject", hooks: &[], sql: "CREATE INDEX IF NOT EXISTS rollouts_subject ON rollouts(subject_id, created_at);" },
 ];
 
 /// One step of the schema, known by a name that never changes. A database records the names it applied
@@ -1747,6 +1748,14 @@ impl Tx for SqliteTx<'_> {
     fn rollouts_in_org(&mut self, org_id: &str) -> MiniResult<Vec<Rollout>> {
         let rows: Vec<String> =
             self.many("SELECT body FROM rollouts WHERE org_id = ?1 ORDER BY created_at DESC, id DESC", [org_id], |r| r.get(0))?;
+        rows.iter().map(|b| rollout_from(b)).collect()
+    }
+    fn rollouts_of_subject(&mut self, subject_id: &str) -> MiniResult<Vec<Rollout>> {
+        let rows: Vec<String> = self.many(
+            "SELECT body FROM rollouts WHERE subject_id = ?1 ORDER BY created_at DESC, id DESC",
+            [subject_id],
+            |r| r.get(0),
+        )?;
         rows.iter().map(|b| rollout_from(b)).collect()
     }
     fn rollout_by_id(&mut self, id: &str) -> MiniResult<Option<Rollout>> {
