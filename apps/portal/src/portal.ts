@@ -369,7 +369,8 @@ export function normTask(r: any): OrgTask {
 export async function snapshots(o: string, f: { kind?: string; workspace?: string; project?: string; mine?: boolean; limit?: number; before?: number } = {}): Promise<SnapshotMeta[]> {
   return asList<SnapshotMeta>(await req("GET", `/orgs/${enc(o)}/snapshots${qs({ kind: f.kind, workspace: f.workspace, project: f.project, mine: f.mine ? 1 : undefined, limit: f.limit, before: f.before })}`), "snapshots");
 }
-export const snapshot = async (id: string) => { const r: any = await req("GET", `/snapshots/${enc(id)}`); return (r?.snapshot ?? r) as Snapshot; };
+/** `GET /snapshots/{id}` answers `{ snapshot, content, readOnly }`: the body is the `content`. */
+export const snapshot = async (id: string) => { const r: any = await req("GET", `/snapshots/${enc(id)}`); return { ...(r?.snapshot ?? r), body: r?.content ?? r?.body } as Snapshot; };
 export const deleteSnapshot = (id: string) => req("DELETE", `/snapshots/${enc(id)}`);
 
 export const skills = async (o: string) => asList<Skill>(await req("GET", `/orgs/${enc(o)}/skills`), "skills");

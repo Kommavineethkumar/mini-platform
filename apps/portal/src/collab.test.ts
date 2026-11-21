@@ -36,6 +36,26 @@ describe("snapshots", () => {
   });
 });
 
+describe("research packet view", () => {
+  const body = { type: "research-packet", version: 1, title: "Atlas", revision: 2, entries: [
+    { url: "https://a.example/x", title: "A", note: "read first", addedAt: 1 },
+    { url: "javascript:alert(1)", title: "Bad", excerpt: "e", addedAt: 2 },
+    { title: "no url" },
+  ] };
+  it("lists pages in order, links only web URLs, and drops entries without a url", () => {
+    const v = viewOfSnapshot(JSON.stringify(body));
+    expect(v.kind).toBe("packet");
+    if (v.kind !== "packet") return;
+    expect(v.revision).toBe(2);
+    expect(v.entries.map((e) => [e.title, e.href, e.note, e.excerpt])).toEqual([["A", "https://a.example/x", "read first", null], ["Bad", null, null, "e"]]);
+    expect(viewOfSnapshot(body).kind).toBe("packet");
+  });
+  it("leaves other bodies alone", () => {
+    expect(viewOfSnapshot("{\"type\":\"other\"}").kind).toBe("text");
+    expect(viewOfSnapshot({ type: "research-packet" }).kind).not.toBe("packet");
+  });
+});
+
 describe("viewOfSnapshot", () => {
   it("shows text bodies as text", () => {
     expect(viewOfSnapshot("hello")).toEqual({ kind: "text", text: "hello" });
