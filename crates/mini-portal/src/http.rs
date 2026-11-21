@@ -391,6 +391,7 @@ pub fn router(state: PortalState) -> Router {
             get(get_project).patch(patch_project).delete(delete_project),
         )
         .route("/projects/{p}/summary", get(project_summary))
+        .route("/projects/{p}/search", get(project_search))
         .route(
             "/projects/{p}/milestones",
             get(list_project_milestones).post(create_project_milestone),
@@ -442,6 +443,9 @@ pub fn router(state: PortalState) -> Router {
             put(update_template).delete(delete_template),
         )
         .route("/orgs/{org}/policy", get(effective_policy))
+        .route("/orgs/{org}/kits", get(list_kits).post(publish_kit))
+        .route("/orgs/{org}/kits/{name}", get(get_kit).delete(retract_kit))
+        .route("/orgs/{org}/kits/{name}/versions", get(kit_versions))
         .route("/orgs/{org}/skills", get(list_skills).post(publish_skill))
         .route("/workspaces/{ws}/skills", get(list_workspace_skills).post(publish_workspace_skill))
         .route("/workspaces/{ws}/skills/{name}", get(get_workspace_skill).delete(retract_workspace_skill))
@@ -1117,6 +1121,15 @@ async fn project_summary(
     })
 }
 
+async fn project_search(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(p): Path<String>,
+    Q(q): Q<service::project_search::ProjectSearchQ>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::project_search::search(tx, u, &p, &q))
+}
+
 async fn list_workspace_milestones(
     State(s): State<PortalState>,
     Auth(c): Auth,
@@ -1686,6 +1699,31 @@ async fn get_project_skill(State(s): State<PortalState>, Auth(c): Auth, Path((p,
 }
 async fn project_skill_versions(State(s): State<PortalState>, Auth(c): Auth, Path((p,name)): Path<(String,String)>) -> ApiResult {
     read!(s, c, |tx, u| service::skills::scoped_versions(tx,u,"project",&p,&name))
+}
+
+async fn list_kits(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| service::kits::list(tx, u, &org))
+}
+
+async fn get_kit(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, name)): Path<(String, String)>,
+    Q(q): Q<SkillQ>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::kits::get(tx, u, &org, &name, q.version))
+}
+
+async fn kit_versions(State(s): State<PortalState>, Auth(c): Auth, Path((org, name)): Path<(String, String)>) -> ApiResult {
+    read!(s, c, |tx, u| service::kits::versions(tx, u, &org, &name))
+}
+
+async fn publish_kit(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    write!(s, c, |tx, u| service::kits::publish(tx, u, &org, b))
+}
+
+async fn retract_kit(State(s): State<PortalState>, Auth(c): Auth, Path((org, name)): Path<(String, String)>) -> ApiResult {
+    write!(s, c, |tx, u| service::kits::retract(tx, u, &org, &name))
 }
 
 #[derive(Deserialize, Default)]
