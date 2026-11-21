@@ -1,5 +1,5 @@
 // The kit's Liquid Glass surfaces (ui/kit/src/tokens.css, `[data-material="liquid"]`) measured where they really sit: on
-// the stage's glass, whose content tint (glassBridge.ts contentTint) lies over the worst wallpaper for the theme (white
+// the stage's glass, whose content floor (glassBridge.ts floorTint) lies over the worst wallpaper for the theme (white
 // behind dark theme, black behind light). Ink must keep 4.5:1 and muted ink 3:1 on the bare glass and on every
 // translucent surface laid over it; under Increase Contrast muted ink keeps 4.5:1 too.
 import { readFileSync } from "node:fs";
@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { blendOver, contrastRatio, parseColor, type Rgb } from "@mini/kit";
-import { contentTint } from "./glassBridge";
+import { floorTint } from "./glassBridge";
 
 const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../../kit/src/tokens.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
@@ -26,9 +26,9 @@ type Theme = keyof typeof base;
 const WORST: Record<Theme, Rgb> = { dark: [1, 1, 1], light: [0, 0, 0] };
 const SURFACES = ["--raised", "--raised2", "--wash", "--field", "--pill"] as const;
 
-/** The colour the eye sees under a surface: the content tint (no Tint chosen) over the worst wallpaper. */
+/** The colour the eye sees under a surface: the content floor (no Tint chosen) over the worst wallpaper. */
 function glass(theme: Theme, contrast: boolean): Rgb {
-  const [r, g, b, a] = contentTint(null, { contrast, dark: theme === "dark" });
+  const [r, g, b, a] = floorTint(null, "content", { contrast, dark: theme === "dark" });
   return blendOver([r, g, b], a, WORST[theme]);
 }
 function on(theme: Theme, ground: Rgb, surface: string): Rgb {

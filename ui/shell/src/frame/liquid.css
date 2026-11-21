@@ -11,7 +11,7 @@
    from the window's top and from the stage below.
 
    The stage is one glass panel: the panes share it, meeting on the grip's seam as in Classic. Its glass carries the
-   content tint (data-glass-tint="content", glassBridge.ts contentTint), so shell pages and apps paint on it directly:
+   content floor (data-glass-tint="content", glassBridge.ts floorTint), so shell pages and apps paint on it directly:
    the kit's liquid tokens make --ground transparent and cards, fields and buttons translucent (ui/kit/src/tokens.css).
 
    The bridge drops hidden and zero-size elements only: the band fades out by opacity in the launcher strip and the
