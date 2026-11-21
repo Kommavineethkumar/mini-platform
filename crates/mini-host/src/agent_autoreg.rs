@@ -331,6 +331,8 @@ pub(crate) fn view(s: &S, agents: &[DetectedAgent]) -> MiniResult<Value> {
             json!({
                 "id": agent.id, "name": agent.name, "agent": agent.agent, "detectedStatus": agent.status,
                 "binaryPath": agent.binary_path, "state": state, "reason": failed,
+                // What Settings needs to register a not-yet-signed-in agent so it can be signed in.
+                "command": agent.command, "args": agent.args, "profile": agent.profile,
                 "registration": registration.map(|r| crate::api::acp_public(&r.id, &r.row)),
             })
         })
@@ -399,6 +401,60 @@ pub(crate) fn env_providers(s: &S) -> MiniResult<Vec<Value>> {
             Some(row)
         })
         .collect())
+}
+
+/// The host's own model providers for `ModelCap`, split into usable ones (`{id, name, kind, models, ...}`)
+/// and ones the person turned on that cannot be used now (`{id, name, kind, reason}`): an agent registration
+/// whose last check failed or that has no models yet, an env key whose catalog could not be fetched.
+/// While the vault is locked agent registrations are skipped (unreadable) and env-key providers still count.
+pub(crate) fn model_providers(s: &S) -> MiniResult<(Vec<Value>, Vec<Value>)> {
+    let (mut usable, mut unusable) = (Vec::new(), Vec::new());
+    let ids = s.store.kv_list(ACP_NS, "acp_")?;
+    for id in &ids {
+        let row = match s.store.kv_get(ACP_NS, id) {
+            Ok(Some(row)) => row,
+            Ok(None) => continue,
+            Err(error) if is_sealed_locked(&error) => {
+                usable.clear();
+                unusable.clear();
+                break;
+            }
+            Err(error) => return Err(error),
+        };
+        if row["allowTurns"] != true {
+            continue;
+        }
+        let models = row["status"]["models"].as_array().filter(|m| !m.is_empty());
+        let reason = match (failure(&row), models) {
+            (Some(reason), _) => Some(reason),
+            (None, None) if row["status"].is_null() => Some("Checking this agent…".to_owned()),
+            (None, None) => Some("This agent reported no models.".to_owned()),
+            (None, Some(_)) => None,
+        };
+        match (reason, models) {
+            (None, Some(models)) => {
+                usable.push(json!({ "id": id, "name": row["name"], "kind": "local_agent", "models": models }))
+            }
+            (reason, _) => {
+                unusable.push(json!({ "id": id, "name": row["name"], "kind": "local_agent", "reason": reason }))
+            }
+        }
+    }
+    usable.extend(env_providers(s)?);
+    let cache = s.store.kv_get(MODEL_NS, ENV_MODELS)?.unwrap_or(Value::Null);
+    let own = s.store.kv_get(MODEL_NS, "providers")?.unwrap_or(Value::Null);
+    for key in live_env_keys() {
+        let entry = &cache[key.var];
+        if covered_by_own(&own, key) || entry["models"].as_array().is_some_and(|m| !m.is_empty()) {
+            continue;
+        }
+        let reason = entry["error"].as_str().unwrap_or("Fetching this provider's models…");
+        unusable.push(json!({
+            "id": env_provider_id(key), "name": format!("{} · {}", key.name, key.var), "kind": env_kind(key),
+            "reason": reason,
+        }));
+    }
+    Ok((usable, unusable))
 }
 
 fn env_view(s: &S) -> MiniResult<Vec<Value>> {
@@ -502,6 +558,9 @@ mod tests {
         assert_eq!(rows[0]["state"], "checking");
         assert_eq!(rows[0]["registration"]["id"], added[0].as_str());
         assert_eq!(rows[1]["state"], "needsSignIn");
+        assert!(rows[1]["registration"].is_null(), "not signed in, so not registered");
+        assert!(rows[1]["command"].as_str().is_some_and(|c| !c.is_empty()), "Settings can register it to sign in");
+        assert!(rows[1]["args"].is_array());
     }
 
     #[tokio::test]
@@ -540,6 +599,29 @@ mod tests {
         assert!(row["reason"].as_str().is_some_and(|r| !r.is_empty()));
         assert_eq!(row["registration"]["id"], id.as_str());
         assert!(unchecked(&s, &found).unwrap().is_empty(), "a failed check is not retried on every scan");
+    }
+
+    #[tokio::test]
+    async fn an_unreachable_agent_is_an_unavailable_model_provider_with_its_reason() {
+        let (_dir, s) = host();
+        let found = [agent("claude", AgentStatus::SignedIn, MISSING)];
+        let id = register_detected(&s, &found).unwrap().remove(0);
+        let (usable, unusable) = model_providers(&s).unwrap();
+        assert!(usable.iter().all(|p| p["id"] != id.as_str()), "no models yet: not selectable");
+        assert_eq!(unusable[0]["reason"], "Checking this agent…");
+
+        // Even with models from an earlier check, a newer failure makes it unusable.
+        crate::api::update_acp(&s, &id, |row| {
+            row["status"] = json!({ "models": ["sonnet"], "checkedAt": 1 });
+        })
+        .unwrap();
+        assert_eq!(model_providers(&s).unwrap().0[0]["id"], id.as_str());
+        assert!(check_and_record(&s, &id).await.is_err());
+        let (usable, unusable) = model_providers(&s).unwrap();
+        assert!(usable.iter().all(|p| p["id"] != id.as_str()));
+        assert_eq!(unusable[0]["id"], id.as_str());
+        assert_eq!(unusable[0]["name"], "Agent claude");
+        assert!(unusable[0]["reason"].as_str().is_some_and(|r| !r.is_empty() && r != "Checking this agent…"));
     }
 
     #[tokio::test]

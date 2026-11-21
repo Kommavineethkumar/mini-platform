@@ -1188,6 +1188,13 @@ pub trait HostEnv: Send + Sync {
         Ok(Vec::new())
     }
 
+    /// Host providers the person turned on that cannot be used right now, as `{id, name, kind, reason}`
+    /// (a coding agent whose check failed, an env key whose catalog could not be fetched). Listed so a
+    /// model picker can show them disabled with the reason instead of silently dropping them.
+    fn unavailable_model_providers(&self) -> MiniResult<Vec<Value>> {
+        Ok(Vec::new())
+    }
+
     fn local_model_complete(&self, _id: String, _model: String, _prompt: String) -> BoxFuture<'static, MiniResult<CapOutput>> {
         Box::pin(async { Err(MiniError::not_found("Local model runtimes are unavailable.")) })
     }

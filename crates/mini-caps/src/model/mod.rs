@@ -747,7 +747,28 @@ impl Capability for ModelCap {
                             })
                         })
                         .collect();
-                    json(json!({ "models": models }))
+                    // Every provider in effect, for grouping a picker by provider, then the host's
+                    // providers that are turned on but unusable now (shown disabled with their reason).
+                    let mut groups: Vec<Value> = providers
+                        .iter()
+                        .map(|p| {
+                            let mut row = json!({ "id": p.id, "kind": p.kind.as_str(), "available": true });
+                            if let Some(name) = &p.name {
+                                row["name"] = json!(name);
+                            }
+                            if p.gateway {
+                                row["gateway"] = json!(true);
+                            }
+                            row
+                        })
+                        .collect();
+                    if call.context.is_local() {
+                        groups.extend(call.env.unavailable_model_providers()?.into_iter().map(|mut row| {
+                            row["available"] = json!(false);
+                            row
+                        }));
+                    }
+                    json(json!({ "models": models, "providers": groups }))
                 }
                 "complete" => {
                     let mut req = Request::parse(&call.args)?;
