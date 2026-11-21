@@ -365,6 +365,8 @@ export interface ProjectContextInfo {
   source?: string;
   files: { path: string; bytes: number; loadedAt: number }[];
   text: string;
+  /** Instruction files the host refused to read (access denied), as opposed to files that do not exist. */
+  denied?: string[];
 }
 
 /** What the model's context holds now, for the meter. Updated after every model call and every compaction. */
