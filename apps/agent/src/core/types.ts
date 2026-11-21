@@ -289,6 +289,8 @@ export interface Run {
   interactionMode?: InteractionMode;
   /** The plan a plan-mode run produced, or the approved plan an act-mode run executes. */
   plan?: PlanArtifact;
+  /** The project playbook revision this run follows (core/playbooks.ts), so the result shows which version made it. */
+  playbook?: PlaybookRef;
   /** The report of a review-mode run. */
   review?: ReviewReport;
   /** Each try of the run: the first, and every retry, compaction retry or model fallback after it. */
@@ -579,6 +581,14 @@ export interface PlanArtifact {
   status: "draft" | "approved" | "executing" | "completed" | "revised";
   createdAt: number;
   approvedAt?: number;
+}
+/** Which published playbook revision a run follows: id, revision number and the content hash pinned at start. */
+export interface PlaybookRef {
+  projectId: string;
+  id: string;
+  title: string;
+  revision: number;
+  hash: string;
 }
 
 export interface ReviewFinding {
