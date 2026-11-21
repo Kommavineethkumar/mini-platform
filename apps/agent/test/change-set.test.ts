@@ -37,7 +37,8 @@ const read = (p: string) => readFileSync(join(repo, p), "utf8");
 const status = () => execFileSync("git", ["status", "--porcelain"], { cwd: repo, env: GIT_ENV, encoding: "utf8" }).replace(/\n$/, "");
 
 /** Mini's Editor on the real disposable repo: reads, writes (with an injectable failure), and the review it is sent. */
-function host(failWrite: (path: string) => "refuse" | "throw" | undefined = () => undefined) {
+function host(failWrite: (path: string) => "refuse" | "throw" | "hold" | undefined = () => undefined) {
+  const held = new Set<string>();
   const reviews: { path: string; review: { id: string; diff: string } }[] = [];
   const writes: string[] = [];
   const p = new FakePlatform({
@@ -53,6 +54,11 @@ function host(failWrite: (path: string) => "refuse" | "throw" | undefined = () =
         const f = failWrite(i.path);
         if (f === "refuse") return { status: "denied", error: { code: "upstream_error", message: "disk full" }, invocation: "inv" };
         if (f === "throw") throw new Error("host crashed mid-write");
+        // Like the real host: the first call waits for a person in Requests; the approval is used by the next call.
+        if (f === "hold" && !held.has(i.path)) {
+          held.add(i.path);
+          return { status: "pending", request: `req_${i.path}`, expiresAt: 0, invocation: "inv" };
+        }
         mkdirSync(dirname(abs), { recursive: true });
         writeFileSync(abs, i.content ?? "");
         writes.push(i.path);
@@ -188,6 +194,37 @@ describe("Agent change set on a disposable repo", () => {
       expect(rec.written).toEqual([]);
     });
   }
+
+  it("waits for the person's OK in Requests, as a real host asks, and writes once it is given", async () => {
+    const h = host(() => "hold");
+    const cs = await propose(h);
+    const rec = await decideChangeSet(h.p, cs, "approved");
+    expect(rec).toMatchObject({ status: "applied", atomic: false });
+    expect(h.p.waits).toEqual(["req_src/greet.ts", "req_README.md", "req_docs/USAGE.md"]);
+    // each approved write ran once: the approval was used by the one call after it, never replayed
+    expect(h.writes).toEqual(["src/greet.ts", "README.md", "docs/USAGE.md"]);
+    expect(read("src/greet.ts")).toBe(PATCHED);
+  });
+
+  it("a write the person denies in Requests stops the apply and puts back what was written", async () => {
+    const h = host((path) => (path === "README.md" ? "hold" : undefined));
+    h.p.waitImpl = () => ({ status: "denied", note: "not now" });
+    const cs = await propose(h);
+    const rec = await decideChangeSet(h.p, cs, "approved");
+    expect(outcomes(rec)).toEqual({ "src/greet.ts": "reverted", "README.md": "failed", "docs/USAGE.md": "untouched" });
+    expect(rec.files.find((f) => f.path === "README.md")?.reason).toMatch(/Denied: not now/);
+    expect(status()).toBe("");
+  });
+
+  it("an approval the host may already have run is not run again; the file is re-read to see what happened", async () => {
+    const h = host((path) => (path === "README.md" ? "hold" : undefined));
+    h.p.waitImpl = () => ({ status: "allowed" });
+    const cs = await propose(h);
+    const rec = await decideChangeSet(h.p, cs, "approved");
+    expect(outcomes(rec)).toEqual({ "src/greet.ts": "reverted", "README.md": "failed", "docs/USAGE.md": "untouched" });
+    expect(rec.files.find((f) => f.path === "README.md")?.reason).toMatch(/did not run it again/);
+    expect(h.writes).toEqual(["src/greet.ts", "src/greet.ts"]);
+  });
 });
 
 describe("Agent change set kept on the run record", () => {

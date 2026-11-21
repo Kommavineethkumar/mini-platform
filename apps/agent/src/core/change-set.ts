@@ -17,7 +17,40 @@ const READ = "editor.read.v1";
 const WRITE = "editor.write.v1";
 const DIFF_CHARS = 200_000;
 
-type Platform = Pick<AgentPlatform, "invoke" | "store"> & Partial<Pick<AgentPlatform, "listTools">>;
+type Platform = Pick<AgentPlatform, "invoke" | "store"> & Partial<Pick<AgentPlatform, "listTools" | "waitRequest">>;
+
+const MAX_WAIT_ROUNDS = 1000;
+
+/**
+ * The platform with each call the host holds for a person's OK (`pending`) waited out, the way the run loop does
+ * (`core/loop.ts`): an approval with its result is that result; an approval the host says has not run (`not_run`) is
+ * used by invoking it once more; an approval that may already have run is never invoked again (it throws, so the caller
+ * re-reads the file rather than assume); a denial or expiry comes back as `denied`. Without `waitRequest`, unchanged.
+ */
+function waiting(p: Platform): Platform {
+  if (!p.waitRequest) return p;
+  const wait = p.waitRequest.bind(p);
+  const call = p.invoke.bind(p);
+  const invoke: AgentPlatform["invoke"] = async (action, input, task, mode, ctx) => {
+    let res = await call(action, input, task, mode, ctx);
+    for (let round = 0; res.status === "pending" && round < MAX_WAIT_ROUNDS; round++) {
+      const w = await wait(res.request);
+      if (w.status === "pending") continue; // long-poll timed out; keep waiting
+      if (w.status === "allowed") {
+        if (w.result) return w.result;
+        if (w.execution === "not_run") return call(action, input, task, mode, ctx);
+        throw new Error("It was approved, but the host did not say whether it ran; Mini did not run it again.");
+      }
+      const expired = w.status === "expired";
+      return {
+        status: "denied", invocation: "",
+        error: { code: expired ? "request_expired" : "request_denied", message: expired ? "The request expired before anyone answered." : w.note ? `Denied: ${w.note}` : "Denied in Requests." },
+      };
+    }
+    return res;
+  };
+  return { store: p.store, invoke, listTools: p.listTools?.bind(p) };
+}
 
 /** One write the Agent proposes: the full new text of a workspace file (or text to add to its end). */
 export interface ProposedWrite {
@@ -168,7 +201,8 @@ async function matches(current: Current, sha: string | undefined): Promise<boole
  * the record knows what to check before writing. Several writes to one path become one file (the last write wins, an
  * append adds to what the earlier ones left). Throws when a file cannot be read: a change set is never built on a guess.
  */
-export async function proposeChangeSet(p: Platform, id: string, runId: string, writes: readonly ProposedWrite[], opts: ChangeSetOptions = {}): Promise<ChangeSet> {
+export async function proposeChangeSet(host: Platform, id: string, runId: string, writes: readonly ProposedWrite[], opts: ChangeSetOptions = {}): Promise<ChangeSet> {
+  const p = waiting(host);
   const task = opts.task ?? `changeset:${id}`;
   const order: string[] = [];
   const byPath = new Map<string, { existed: boolean; before: string; after: string }>();
@@ -266,7 +300,8 @@ async function putBack(p: Platform, id: string, written: readonly FileSnapshot[]
  * files already written are put back (each only if still exactly as written), the rest are left untouched, and the record
  * lists every file's outcome.
  */
-export async function decideChangeSet(p: Platform, cs: ChangeSet, decision: "approved" | "rejected", opts: ChangeSetOptions = {}): Promise<ChangeSetRecord> {
+export async function decideChangeSet(host: Platform, cs: ChangeSet, decision: "approved" | "rejected", opts: ChangeSetOptions = {}): Promise<ChangeSetRecord> {
+  const p = waiting(host);
   const now = opts.now ?? Date.now;
   const task = opts.task ?? `changeset:${cs.id}`;
   const record = (status: ChangeSetRecord["status"], files: ChangeSetFileState[], written: FileSnapshot[]): ChangeSetRecord => ({
@@ -288,7 +323,7 @@ export async function decideChangeSet(p: Platform, cs: ChangeSet, decision: "app
     let failure: string | undefined;
     try {
       const res = await p.invoke(WRITE, { path: f.path, content: f.after, createDirs: true }, task, undefined, opts.ctx);
-      if (res.status === "pending") failure = "Waiting for your OK in Requests; not written.";
+      if (res.status === "pending") failure = "Still waiting for your OK in Requests; not written.";
       else if (res.status !== "ok") failure = res.error?.message ?? "Not allowed.";
     } catch (e) {
       failure = errMessage(e);
@@ -327,7 +362,8 @@ export async function decideChangeSet(p: Platform, cs: ChangeSet, decision: "app
  * someone else since, nothing is written and the conflicts come back. Files it created stay (`left`): the Editor cannot
  * delete. Each restore re-checks its file just before writing, so a change made during the revert is still not overwritten.
  */
-export async function revertChangeSet(p: Platform, rec: ChangeSetRecord, opts: ChangeSetOptions = {}): Promise<ChangeSetRecord> {
+export async function revertChangeSet(host: Platform, rec: ChangeSetRecord, opts: ChangeSetOptions = {}): Promise<ChangeSetRecord> {
+  const p = waiting(host);
   const now = opts.now ?? Date.now;
   const task = opts.task ?? `changeset:${rec.id}:revert`;
   const done = (status: ChangeSetRecord["status"], files: ChangeSetFileState[], written: FileSnapshot[]): ChangeSetRecord => ({

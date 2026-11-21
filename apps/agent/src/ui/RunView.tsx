@@ -200,6 +200,13 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
     };
   }, [runId, runId ? s.runs[runId]?.status : undefined]);
 
+  // An action taken in this window (a change set applied or reverted) lands on the controller's copy of the run; show it
+  // here too, since a finished run is not polled.
+  const kept = runId ? s.runs[runId] : undefined;
+  useEffect(() => {
+    if (kept) setRun(kept);
+  }, [kept]);
+
   useEffect(() => {
     if (!runId) return;
     c.mini.activity
