@@ -171,6 +171,46 @@
       "handler": "worker"
     },
     {
+      "id": "editor.files.recent.v1",
+      "title": "List the files open in the editor",
+      "description": "The workspace files the Editor has open in this workspace (from its remembered tabs; never draft text), the one in front first. With \"path\", only whether that file still exists.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Check one path relative to the workspace folder instead of listing"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "workspace": {
+            "type": "string"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": { "type": "string" },
+                "active": { "type": "boolean" },
+                "line": { "type": "integer" },
+                "exists": { "type": "boolean" }
+              },
+              "required": ["path"]
+            }
+          }
+        },
+        "required": [
+          "files"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "editor.widget.project.v1",
       "title": "Project widget",
       "description": "The workspace folder and the files changed in it lately, as a widget.",

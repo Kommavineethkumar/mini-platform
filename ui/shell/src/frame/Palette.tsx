@@ -12,13 +12,13 @@ import { framesOf, post } from "./bridge";
 import { KIND_TITLE, groupByKind, pinCommandTitleMatch, rankItems, recentItems, usageCounts, type PaletteItem, type Scope } from "../state/rank";
 import { coerceInput, initialValues, isReady, schemaToFields, type Field, type FormValues } from "../state/schema";
 import { getPages } from "../state/pages";
-import { agentApp, appById, catalogVersion, launchable, navigate, openView, paletteOpen, paletteSeed, refreshRequests, reviewRequestId, toast, apps } from "../state/store";
+import { activeWorkspaceId, agentApp, appById, catalogVersion, contexts, launchable, navigate, openView, paletteOpen, paletteSeed, refreshRequests, reviewRequestId, toast, apps } from "../state/store";
 import { isPinned, launcherApps, togglePin } from "../state/launcher";
 import { occlude } from "../state/occlusion";
 import { paletteCommands, runCommand } from "./commands";
 import { calculate, type CalcResult } from "../state/calc";
 import { matchQuicklinks, parseQuicklinks, QUICKLINKS_KEY, type Quicklink, type QuicklinkMatch } from "../state/quicklinks";
-import { CROSS_MIN_CHARS, botTriggerInput, crossSearch, hitTarget, matches, type CrossHit, type CrossKind } from "../state/crossSearch";
+import { CROSS_MIN_CHARS, botTriggerInput, checkHit, currentHits, failureNotice, hitTarget, matches, searchWorkspace, type CrossHit, type CrossKind, type CrossResult } from "../state/crossSearch";
 import { openUrl } from "../state/openUrl";
 import { readSetting } from "../state/store";
 import { entries as sidebarEntries } from "../state/sidebar";
@@ -55,11 +55,11 @@ const SETTINGS_SECTIONS: [string, string, string[]][] = [
   ["accounts", "Accounts and organisations", ["portal", "join", "organisation", "sign in", "org"]],
   ["developer", "Developer", ["dev", "link", "publish", "logs"]],
 ];
-const CROSS_ICON: Record<CrossKind, string> = { tab: "globe", bookmark: "bookmark", history: "history", chat: "agent", note: "note", file: "file", task: "kanban", recipe: "wand", bot: "cpu" };
+const CROSS_ICON: Record<CrossKind, string> = { tab: "globe", bookmark: "bookmark", history: "history", recent: "code", chat: "agent", note: "note", file: "file", task: "kanban", recipe: "wand", bot: "cpu" };
 /** Kinds whose app did the searching (body text, file contents): its answer for the current query is shown as it is. */
 const APP_SEARCHED: ReadonlySet<CrossKind> = new Set<CrossKind>(["note", "file", "task"]);
 const CALC_ICON: Record<CalcResult["kind"], string> = { math: "plus", unit: "move", base: "code", tz: "clock", date: "cal" };
-const OPEN_KINDS: ReadonlySet<string> = new Set(["quicklink", "tab", "bookmark", "history", "chat", "note", "file", "task", "recipe", "bot"]);
+const OPEN_KINDS: ReadonlySet<string> = new Set(["quicklink", "tab", "bookmark", "history", "recent", "chat", "note", "file", "task", "recipe", "bot"]);
 const NOTE_CREATE = "notes.create.v1", TASK_CREATE = "teamboard.task.create.v1", RECIPE_RUN = "recipes.run.v1", BOT_TRIGGER = "agent.bot.trigger.v1";
 /** A DOM id for a result (ids may hold URLs). */
 export const optionId = (id: string) => `pal-${id.replace(/[^\w:.-]/g, "_")}`;
@@ -235,6 +235,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   useFocusScope(root, { onEscape: close, trap: true, autofocus: false });
   // Native pages are drawn above the shell: swap them for pictures while the inline palette is open.
   useEffect(() => (standalone ? undefined : occlude("palette")), [standalone]);
+  // openWorkspaceSearch(query) while the palette is already open: search that, in the "All" scope.
+  const seed = standalone ? "" : paletteSeed.value;
+  useEffect(() => { if (seed) { setQ(seed); setScope("all"); } }, [seed]);
 
   useEffect(() => {
     if (isDesktop()) requestPaletteReady();
@@ -257,17 +260,20 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     api.coreSettings().then((cs) => setLinks(parseQuicklinks(readSetting<unknown>(cs as Record<string, unknown>, QUICKLINKS_KEY, [])))).catch(() => {});
   }, [locked]);
 
-  // Other apps' things (P6), a moment after typing stops. Disabled while Mini is locked.
-  const [cross, setCross] = useState<{ q: string; hits: CrossHit[] }>({ q: "", hits: [] });
+  // Other apps' things (P6), a moment after typing stops, from the workspace in front only (P8). Disabled while Mini is locked.
+  const ws = activeWorkspaceId.value;
+  const [cross, setCross] = useState<CrossResult & { q: string }>({ q: "", workspace: ws, hits: [], failed: [] });
   useEffect(() => { void loadUsage(); }, []);
   const usage = useMemo(() => usageCounts(usageInfo.value), [usageInfo.value]);
   useEffect(() => {
     const query = q.trim();
-    if (locked || scope !== "all" || query.length < CROSS_MIN_CHARS || !actions.length) { setCross({ q: "", hits: [] }); return; }
+    if (locked || scope !== "all" || query.length < CROSS_MIN_CHARS || !actions.length) { setCross({ q: "", workspace: ws, hits: [], failed: [] }); return; }
     let live = true;
-    const t = setTimeout(() => { void crossSearch(query, actions, api.invoke).then((hits) => { if (live) setCross({ q: query, hits }); }); }, 180);
+    // An answer for a workspace the person has since left is dropped (here and in `currentHits` below).
+    const t = setTimeout(() => { void searchWorkspace(query, actions, api.invoke, contexts.value?.active).then((r) => { if (live && r.workspace === activeWorkspaceId.value) setCross({ ...r, q: query }); }); }, 180);
     return () => { live = false; clearTimeout(t); };
-  }, [q, scope, actions, locked]);
+  }, [q, scope, actions, locked, ws]);
+  const notice = !locked && scope === "all" && cross.q === q.trim() && cross.workspace === ws ? failureNotice(cross.failed) : null;
 
   // Focus before the first paint so keys typed right after ⌘K / ⇧⌘K are not lost.
   useLayoutEffect(() => { input.current?.focus(); }, []);
@@ -283,7 +289,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const ranked = useMemo(() => {
     const query = q.trim();
     const shownCross = !locked && scope === "all" && query.length >= CROSS_MIN_CHARS
-      ? cross.hits.filter((h) => (APP_SEARCHED.has(h.kind) && cross.q === query) || matches(query, h.title, h.url, h.sub, h.hay))
+      ? currentHits(cross, ws).filter((h) => (APP_SEARCHED.has(h.kind) && cross.q === query) || matches(query, h.title, h.url, h.sub, h.hay))
       : [];
 
     let pool = all;
@@ -345,7 +351,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (scope === "all" && !locked) r.push(...verbItems(query, actions));
     if (q.trim() && agent && scope === "all") r.push({ id: "agent:ask", kind: "agent", title: `Ask the agent: "${q.length > 40 ? q.slice(0, 40) + "…" : q}"`, sub: "agent.session.create.v1", icon: "agent", data: { text: q } });
     return r;
-  }, [all, q, scope, agent, calc, linkHits, cross, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems]);
+  }, [all, q, scope, agent, calc, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems]);
 
   const groups = useMemo(() => pinCommandTitleMatch(groupByKind(ranked), q), [ranked, q]);
   const flat = groups.flatMap((g) => g.items);
@@ -357,6 +363,19 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   useEffect(() => { if (cur) document.getElementById(optionId(cur.id))?.scrollIntoView?.({ block: "nearest" }); }, [cur?.id]);
 
   const installed = (id: string) => appById.value.get(id)?.enabled === true;
+  /**
+   * Open a tab, Editor file or chat from workspace search: checked first against its own app in this workspace, so a
+   * closed tab, a moved file or a deleted chat says so instead of opening something else (P8).
+   */
+  const openChecked = async (h: CrossHit) => {
+    const r = await checkHit(h, { actions, invoke: api.invoke, context: () => contexts.value?.active, installed });
+    if (!r.ok) { toast(r.message, { icon: "warn" }); return; }
+    if (standalone) { dispatchPalettePayload({ kind: "view", appId: r.target.appId, params: r.target.params }); return; }
+    // A tab shown in the sidebar is brought to the front there; any other goes through its Browser view.
+    const row = h.kind === "tab" ? sidebarEntries.value.find((e) => e.appId === h.appId && e.id === h.ref && e.kind === "tab") : undefined;
+    if (row) void sidebarCommand(row, "activate");
+    else openView({ appId: r.target.appId, params: r.target.params });
+  };
   /** Run a hit's own action (a recipe, a bot) from its detail panel: the person pressed the button, so it is theirs. */
   const runHit = (actionId: string, inputFn: (a: ActionInfo) => Record<string, unknown>) => {
     const a = actions.find((x) => x.id === actionId);
@@ -477,15 +496,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         else openUrl(m.url);
         return;
       }
-      case "tab": {
-        const h = item.data as CrossHit;
+      case "tab": case "recent": case "chat": {
         close();
-        if (standalone) {
-          if (h.url) dispatchPalettePayload({ kind: "openUrl", url: h.url, appId: h.appId });
-          return;
-        }
-        const row = sidebarEntries.value.find((e) => e.appId === h.appId && e.id === h.ref && e.kind === "tab");
-        if (row) void sidebarCommand(row, "activate"); else if (h.url) openUrl(h.url, h.appId);
+        void openChecked(item.data as CrossHit);
         return;
       }
       case "bookmark": case "history": {
@@ -497,7 +510,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         }
         return;
       }
-      case "chat": case "note": case "file": case "task": case "recipe": case "bot": {
+      case "note": case "file": case "task": case "recipe": case "bot": {
         const h = item.data as CrossHit;
         const t = hitTarget(h, installed);
         close();
@@ -626,6 +639,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       {cur.kind === "quicklink" && <div class="muted" style={{ fontSize: textPx(12.5) }}>{(cur.data as QuicklinkMatch).needsQuery && !(cur.data as QuicklinkMatch).query ? "Type a search after the name, then press Return." : "Opens this link in the Browser. Edit quicklinks in Settings › General."}</div>}
       {(cur.kind === "tab" || cur.kind === "bookmark" || cur.kind === "history") && <div class="muted mono" style={{ fontSize: textPx(11.5), wordBreak: "break-all" }}>{(cur.data as CrossHit).url}</div>}
       {cur.kind === "chat" && <div class="muted" style={{ fontSize: textPx(12.5) }}>Opens this conversation in the agent.</div>}
+      {cur.kind === "recent" && <><div class="muted mono" style={{ fontSize: textPx(11.5), wordBreak: "break-all" }}>{(cur.data as CrossHit).ref}</div><div class="muted" style={{ fontSize: textPx(12.5) }}>Brings this file to the front in the Editor.</div></>}
       {cur.kind === "note" && <div class="muted" style={{ fontSize: textPx(12.5) }}>Opens this note in Notes.</div>}
       {cur.kind === "file" && (() => {
         const h = cur.data as CrossHit;
@@ -712,6 +726,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                 })}
               </div>
             ))}
+            {notice && <div class="pal-notice muted" role="status" style={{ fontSize: textPx(12), padding: "6px 12px" }}>{notice}</div>}
             {!flat.length && <div class="pal-empty" role="status">{q ? `Nothing matches "${q}".` : "Nothing to show yet."}{agent && q ? <div style={{ marginTop: 8 }}><Button size="sm" onClick={() => { const text = q; close(); if (standalone) dispatchPalettePayload({ kind: "agent", text }); else askAgent(text); }}>Ask the agent instead</Button></div> : null}</div>}
           </div>
           {detail}

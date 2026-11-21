@@ -2,11 +2,19 @@
 // conversations from the Agent (`agent.conversations.list.v1`, or a `…search` action when one exists). Only actions
 // that are in the catalog are called, so a missing or switched-off app is simply absent; a failing call is ignored.
 // The omni-search adds notes, files, board tasks, recipes and bots, each from its app's own read-only (`none`) action.
-import type { ActionInfo, InvokeRequest, InvokeResponse } from "@mini/types";
+//
+// Workspace search (P8): every call carries the workspace the search started in (`context`), so each app answers from
+// its own storage for that workspace and nothing else; each hit records that workspace. The Editor adds the files it has
+// open there (`editor.files.recent.v1`). A source that fails is named in `failed` (the palette shows a small notice). An
+// answer that lands after a workspace switch is dropped (`currentHits`), and a tab, open file or chat is checked again
+// just before it opens (`checkHit`): one that is gone fails with a clear message instead of opening something else.
+import type { ActionInfo, Context, InvokeRequest, InvokeResponse } from "@mini/types";
 
-export type CrossKind = "tab" | "bookmark" | "history" | "chat" | "note" | "file" | "task" | "recipe" | "bot";
+export type CrossKind = "tab" | "bookmark" | "history" | "chat" | "note" | "file" | "recent" | "task" | "recipe" | "bot";
 export interface CrossHit {
   id: string; kind: CrossKind; title: string; sub?: string; url?: string; appId: string; ref?: string;
+  /** The workspace the search ran in. A hit is only ever opened in it. */
+  workspace?: string;
   /** A file hit: the line the text was found on, when the app says. */
   line?: number;
   /** Text the app matched that is not on the row (a note's body, a task's notes), so a stale answer can still be filtered. */
@@ -37,8 +45,9 @@ export function matches(q: string, ...fields: unknown[]): boolean {
 
 const hostOf = (url: string) => { try { return new URL(url).host.replace(/^www\./, ""); } catch { return url; } };
 
+/** The Browser never lists private tabs; a row marked private is dropped anyway, so one can never reach the palette. */
 export function hitsFromTabs(out: unknown, q: string, appId: string): CrossHit[] {
-  return arr((out as { tabs?: unknown })?.tabs).filter((t) => matches(q, t.title, t.url)).slice(0, PER_KIND)
+  return arr((out as { tabs?: unknown })?.tabs).filter((t) => t.private !== true && matches(q, t.title, t.url)).slice(0, PER_KIND)
     .map((t) => ({ id: `tab:${appId}:${str(t.id)}`, kind: "tab" as const, title: str(t.title) || str(t.url), sub: [hostOf(str(t.url)), str(t.group)].filter(Boolean).join(" · "), url: str(t.url), appId, ref: str(t.id) }));
 }
 
@@ -82,6 +91,17 @@ export function hitsFromFiles(out: unknown, _q: string, appId: string): CrossHit
   });
 }
 
+/** `editor.files.recent.v1` → `{ files: [{ path, active?, line? }] }`: the files open in the Editor, matched on the path. */
+export function hitsFromRecentFiles(out: unknown, q: string, appId: string): CrossHit[] {
+  return arr((out as { files?: unknown })?.files).filter((f) => str(f.path) && matches(q, f.path)).slice(0, PER_KIND).map((f) => {
+    const path = str(f.path);
+    const cut = path.lastIndexOf("/");
+    const line = f.active === true && typeof f.line === "number" && Number.isInteger(f.line) && f.line > 0 ? f.line : undefined;
+    const where = cut > 0 ? path.slice(0, cut) : "Workspace folder";
+    return { id: `recent:${appId}:${path}`, kind: "recent" as const, title: path.slice(cut + 1), sub: `${where} · ${f.active === true ? "In front in the Editor" : "Open in the Editor"}`, appId, ref: path, ...(line ? { line } : {}), hay: path };
+  });
+}
+
 /** `teamboard.tasks.list.v1` → `{ tasks: [{ id, title, column, assignee?, due? }] }`. */
 export function hitsFromTasks(out: unknown, _q: string, appId: string): CrossHit[] {
   return arr((out as { tasks?: unknown })?.tasks).filter((t) => str(t.id)).slice(0, PER_KIND).map((t) => ({
@@ -110,9 +130,12 @@ export function hitsFromBots(out: unknown, q: string, appId: string): CrossHit[]
   });
 }
 
-/** Where selecting a hit goes: the owning app and the view params it reads. Null for kinds the palette opens another way (tabs, URLs). */
+/** Where selecting a hit goes: the owning app and the view params it reads. Null for kinds the palette opens by URL (bookmarks, history). */
 export function hitTarget(h: CrossHit, installed: (appId: string) => boolean): { appId: string; params: Record<string, unknown> } | null {
   switch (h.kind) {
+    // The Browser view brings an open tab to the front by id (it never opens a new tab for an id it does not have).
+    case "tab": return { appId: h.appId, params: { tabId: h.ref } };
+    case "recent": return { appId: h.appId, params: { path: h.ref, ...(h.line ? { line: h.line } : {}) } };
     case "chat": case "bot": return { appId: h.appId, params: { conversationId: h.ref } };
     case "note": return { appId: h.appId, params: { noteId: h.ref } };
     // The Editor opens the file at the line; without it, Files shows it.
@@ -145,31 +168,118 @@ export function dedupe(hits: CrossHit[]): CrossHit[] {
 
 type Invoke = (r: InvokeRequest) => Promise<InvokeResponse>;
 
-/** Search every installed source for `q`. Resolves with what answered (never rejects). */
-export async function crossSearch(q: string, actions: readonly ActionInfo[], invoke: Invoke): Promise<CrossHit[]> {
+/** What one search found, for which workspace, and which sources could not answer (by app name). */
+export interface CrossResult { workspace: string; hits: CrossHit[]; failed: string[] }
+
+/**
+ * Search every installed source for `q` in `context`'s workspace (the host's active one when it is not given). Resolves
+ * with what answered and the names of the sources that did not (never rejects).
+ */
+export async function searchWorkspace(q: string, actions: readonly ActionInfo[], invoke: Invoke, context?: Context): Promise<CrossResult> {
+  const workspace = context?.workspace ?? "";
+  const failed: string[] = [];
   const query = q.trim();
-  if (query.length < CROSS_MIN_CHARS) return [];
+  if (query.length < CROSS_MIN_CHARS) return { workspace, hits: [], failed };
   const byId = new Map(actions.map((a) => [a.id, a]));
   const find = (re: RegExp) => actions.find((a) => re.test(a.id) && a.sideEffect === "none");
   /** A search action by id, only when it is read-only: the palette never runs something that changes things just because a person typed. */
   const read = (id: string) => { const a = byId.get(id); return a?.sideEffect === "none" ? a : undefined; };
-  const call = async (a: ActionInfo | undefined, input: Record<string, unknown>, map: (out: unknown, q: string, appId: string) => CrossHit[]) => {
+  const call = async (a: ActionInfo | undefined, input: Record<string, unknown>, map: (out: unknown, q: string, appId: string) => CrossHit[]): Promise<CrossHit[]> => {
     if (!a) return [];
-    const r = await invoke({ action: a.id, input });
-    return r.status === "ok" ? map(r.output, query, a.appId) : [];
+    try {
+      const r = await invoke({ action: a.id, input, ...(context ? { context } : {}) });
+      if (r.status === "ok") return map(r.output, query, a.appId).map((h) => (context ? { ...h, workspace } : h));
+    } catch { /* named below */ }
+    const name = a.appName || a.appId;
+    if (!failed.includes(name)) failed.push(name);
+    return [];
   };
   const chatSearch = find(/^agent\.(conversations|chats)\.search(\.v\d+)?$/);
-  const jobs = [
+  const hits = await Promise.all([
     call(byId.get("browser.tabs.list.v1"), {}, hitsFromTabs),
     call(byId.get("browser.bookmarks.list.v1"), {}, hitsFromBookmarks),
     call(byId.get("browser.history.search.v1"), { q: query, limit: 10 }, hitsFromHistory),
+    call(read("editor.files.recent.v1"), {}, hitsFromRecentFiles),
     chatSearch ? call(chatSearch, { q: query, limit: 10 }, hitsFromConversations) : call(byId.get("agent.conversations.list.v1"), { limit: 100 }, hitsFromConversations),
     call(read("notes.search.v1"), { query, limit: 8 }, hitsFromNotes),
     call(read("files.search.v1"), { query, path: "", maxDepth: 4, byteBudget: 500000 }, hitsFromFiles),
     call(read("teamboard.tasks.list.v1"), { query, limit: 8 }, hitsFromTasks),
     call(read("recipes.list.v1"), { q: query }, hitsFromRecipes),
     call(read("agent.bots.list.v1"), { q: query, limit: 8 }, hitsFromBots),
-  ];
-  const done = await Promise.allSettled(jobs);
-  return dedupe(done.flatMap((d) => (d.status === "fulfilled" ? d.value : [])));
+  ]);
+  return { workspace, hits: dedupe(hits.flat()), failed };
+}
+
+/** Search every installed source for `q`. Resolves with what answered (never rejects). */
+export async function crossSearch(q: string, actions: readonly ActionInfo[], invoke: Invoke, context?: Context): Promise<CrossHit[]> {
+  return (await searchWorkspace(q, actions, invoke, context)).hits;
+}
+
+/** The hits of `result` that may be shown while `activeWorkspace` is in front: none once the person has switched away. */
+export function currentHits(result: Pick<CrossResult, "workspace" | "hits">, activeWorkspace: string): CrossHit[] {
+  if (result.workspace !== activeWorkspace) return [];
+  return result.hits.filter((h) => h.workspace === undefined || h.workspace === activeWorkspace);
+}
+
+/** The small line the palette shows when sources could not be searched, or null. */
+export function failureNotice(failed: readonly string[]): string | null {
+  if (!failed.length) return null;
+  const names = failed.length === 1 ? failed[0] : `${failed.slice(0, -1).join(", ")} and ${failed[failed.length - 1]}`;
+  return `Couldn't search ${names} just now, so ${failed.length === 1 ? "its" : "their"} results are missing.`;
+}
+
+export type CheckedHit = { ok: true; target: { appId: string; params: Record<string, unknown> } } | { ok: false; message: string };
+export interface CheckDeps {
+  actions: readonly ActionInfo[];
+  invoke: Invoke;
+  /** The context in front right now (read again after the check, in case the person switched meanwhile). */
+  context: () => Context | undefined;
+  installed: (appId: string) => boolean;
+}
+
+const CHECKED_NOUN: Partial<Record<CrossKind, string>> = { tab: "tab", recent: "file", chat: "conversation" };
+
+/**
+ * Before a hit opens: is it from the workspace in front, and is its tab, file or conversation still there? Each check
+ * reads the owning app's own read-only action for this workspace. Fails closed: when the check cannot run, the hit does
+ * not open (opening by a stale id could show another tab, an empty new file or a different chat).
+ */
+export async function checkHit(h: CrossHit, deps: CheckDeps): Promise<CheckedHit> {
+  const ctx = deps.context();
+  const ws = ctx?.workspace ?? "";
+  if (h.workspace !== undefined && h.workspace !== ws) return { ok: false, message: "That result is from another workspace. Search again here." };
+  const target = hitTarget(h, deps.installed);
+  if (!target) return { ok: false, message: "Mini can't open that result." };
+  const noun = CHECKED_NOUN[h.kind];
+  if (noun) {
+    const has = (id: string) => deps.actions.some((a) => a.id === id && a.appId === h.appId && a.sideEffect === "none");
+    const ask = async (id: string, input: Record<string, unknown>): Promise<unknown> => {
+      if (!has(id)) throw new Error(`${id} is not available`);
+      const r = await deps.invoke({ action: id, input, ...(ctx ? { context: ctx } : {}) });
+      if (r.status !== "ok") throw new Error(`${id} did not answer`);
+      return r.output;
+    };
+    let there: boolean;
+    try {
+      if (h.kind === "tab") {
+        there = arr((await ask("browser.tabs.list.v1", {}) as { tabs?: unknown })?.tabs).some((t) => t.id === h.ref && t.private !== true);
+      } else if (h.kind === "recent") {
+        there = arr((await ask("editor.files.recent.v1", { path: h.ref }) as { files?: unknown })?.files).some((f) => f.path === h.ref && f.exists === true);
+      } else {
+        const listed = (out: unknown) => arr((out as { conversations?: unknown })?.conversations).some((c) => c.id === h.ref);
+        there = listed(await ask("agent.conversations.list.v1", { limit: 200 }));
+        // Older than the newest 200: look it up by its title, which the search ranks first.
+        if (!there && h.title && has("agent.conversations.search.v1")) there = listed(await ask("agent.conversations.search.v1", { q: h.title, limit: 50 }));
+      }
+    } catch {
+      return { ok: false, message: `Mini couldn't check that this ${noun} is still there, so it didn't open it.` };
+    }
+    if (!there) {
+      if (h.kind === "tab") return { ok: false, message: `"${h.title}" is no longer available. The tab was closed.` };
+      if (h.kind === "recent") return { ok: false, message: `${h.ref} is no longer available. It was moved or deleted.` };
+      return { ok: false, message: `The conversation "${h.title}" is no longer available.` };
+    }
+  }
+  if ((deps.context()?.workspace ?? "") !== ws) return { ok: false, message: "The workspace changed before that result opened. Search again here." };
+  return { ok: true, target };
 }

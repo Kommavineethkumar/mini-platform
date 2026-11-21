@@ -114,6 +114,15 @@ export const runtime = signal<RuntimeSession>(createRuntime(selfWindowId(), "", 
 // ------------------------------------------------------------------ UI signals
 export const paletteOpen = signal(false);
 export const paletteSeed = signal("");
+/**
+ * Open workspace search: the palette's "All" scope, which searches the open Browser tabs, the files open in the Editor and
+ * the agent's chats of the workspace in front (state/crossSearch.ts). `query` fills the field (a palette that is already
+ * open takes it too). For keyboard commands and anything else that wants the same search the visible UI uses.
+ */
+export function openWorkspaceSearch(query = ""): void {
+  paletteSeed.value = query;
+  paletteOpen.value = true;
+}
 export const shortcutsOpen = signal(false);
 export const islandOpen = signal(false);
 export const reviewRequestId = signal<string | null>(null);

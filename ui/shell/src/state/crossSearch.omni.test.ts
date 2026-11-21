@@ -66,7 +66,10 @@ describe("where a hit opens", () => {
     expect(hitTarget(hit("recipe"), none)).toEqual({ appId: "dev.mini.recipe", params: { recipeId: "id1" } });
     expect(hitTarget(hit("bot"), none)).toEqual({ appId: "dev.mini.bot", params: { conversationId: "id1" } });
     expect(hitTarget(hit("chat"), none)).toEqual({ appId: "dev.mini.chat", params: { conversationId: "id1" } });
-    expect(hitTarget(hit("tab"), none)).toBeNull();
+    // P8: a tab is brought to the front by id in its Browser view; an Editor file opens at the line it was left on.
+    expect(hitTarget(hit("tab"), none)).toEqual({ appId: "dev.mini.tab", params: { tabId: "id1" } });
+    expect(hitTarget(hit("recent", { ref: "src/a.ts", line: 3 }), none)).toEqual({ appId: "dev.mini.recent", params: { path: "src/a.ts", line: 3 } });
+    expect(hitTarget(hit("bookmark"), none)).toBeNull();
   });
   it("opens a file in the Editor at its line, or in Files without the Editor", () => {
     const file = hit("file", { appId: "dev.mini.files", ref: "src/a.ts", line: 7 });
