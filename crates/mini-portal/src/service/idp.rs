@@ -10,7 +10,11 @@
 //! - Apply is idempotent: a replayed `eventId` is a no-op, and a new event for the same state changes nothing.
 //! - Leaving a group revokes only the access the group gave. Someone left with no other access is removed
 //!   through the offboarding step (`orgs::finalize_removal`), which keeps tasks and comments they authored.
-//! - Owners and admins are never removed by a reconcile, so a provider fault cannot lock the org out.
+//! - Owners and admins are never removed by a reconcile, so a provider fault cannot lock the org out; the preview
+//!   names each one it keeps and why (`protectedNotes`).
+//! - Someone in two groups mapped to the same workspace gets the highest role of the two (`admin` > `member` >
+//!   `viewer`), never a role no mapping gives. Leaving one group keeps the seat while the other still grants it,
+//!   at that group's role. A group missing from the snapshot keeps its grants as they are and never changes a role.
 
 use super::*;
 use serde::{Deserialize, Serialize};
@@ -125,6 +129,8 @@ struct Plan {
     removals: Vec<String>,
     /// Owners and admins who lose a group's access but are never removed.
     protected: Vec<String>,
+    /// The same people, with the reason in words.
+    protected_notes: Vec<Value>,
     pending_sign_in: Vec<Value>,
     skipped_groups: Vec<Value>,
     /// Grants after apply.
@@ -164,12 +170,26 @@ fn plan(tx: &mut dyn Tx, org: &Org, groups: &BTreeMap<String, Vec<String>>) -> M
     let mappings: Vec<Mapping> = load(tx, "mappings", &org.id)?;
     let managed: BTreeSet<Grant> = load::<Grant>(tx, "managed", &org.id)?.into_iter().collect();
     let mut p = Plan { next_grants: managed.clone(), ..Plan::default() };
+    // One effective role per person and workspace: the highest role any of their groups gives. A skipped group
+    // (a missing claim) keeps the grants it already had, as a candidate that is never itself applied.
+    let rank = |r: &str| match r {
+        "admin" => 3,
+        "member" => 2,
+        "viewer" => 1,
+        _ => 0,
+    };
+    // (workspace, user) -> (group, role, fresh): `fresh` marks a grant the snapshot itself asserts.
+    let mut want: BTreeMap<(String, String), Vec<(String, String, bool)>> = BTreeMap::new();
+    let mut dropped: Vec<Grant> = Vec::new();
     for m in &mappings {
         let Some(subjects) = groups.get(&m.group) else {
             p.skipped_groups.push(json!({
                 "group": m.group,
                 "reason": "The provider sent no claim for this group, so nothing was granted or removed.",
             }));
+            for g in managed.iter().filter(|g| g.group == m.group && g.workspace_id == m.workspace_id) {
+                want.entry((g.workspace_id.clone(), g.user_id.clone())).or_default().push((m.group.clone(), m.role.clone(), false));
+            }
             continue;
         };
         let mut desired = BTreeSet::new();
@@ -184,40 +204,56 @@ fn plan(tx: &mut dyn Tx, org: &Org, groups: &BTreeMap<String, Vec<String>>) -> M
                     desired.insert(i.user_id);
                 }
                 _ => p.pending_sign_in.push(json!({
-                    "group": m.group, "subject": subject,
+                    "group": m.group, "subject": subject, "workspaceId": m.workspace_id,
                     "reason": "Not an active member yet; access follows their first sign-in and the next reconcile.",
                 })),
             }
         }
-        for uid in &desired {
-            let current = tx.scope_member_role(MemberScope::Workspace, &m.workspace_id, uid)?;
-            if current.as_deref() == Some(m.role.as_str()) {
-                continue;
-            }
-            let c = Change {
-                user_id: uid.clone(),
-                email: find_user(tx, uid)?.email,
-                group: m.group.clone(),
-                workspace_id: m.workspace_id.clone(),
-                from: current.clone(),
-                to: Some(m.role.clone()),
-            };
-            p.next_grants.insert(Grant { user_id: uid.clone(), group: m.group.clone(), workspace_id: m.workspace_id.clone() });
-            if current.is_some() { p.changes.push(c) } else { p.gains.push(c) }
-        }
-        for g in managed.iter().filter(|g| g.group == m.group && g.workspace_id == m.workspace_id && !desired.contains(&g.user_id)) {
+        for g in managed.iter().filter(|g| g.group == m.group && g.workspace_id == m.workspace_id) {
             p.next_grants.remove(g);
-            let current = tx.scope_member_role(MemberScope::Workspace, &g.workspace_id, &g.user_id)?;
-            if current.is_some() {
-                p.losses.push(Change {
-                    user_id: g.user_id.clone(),
-                    email: find_user(tx, &g.user_id)?.email,
-                    group: g.group.clone(),
-                    workspace_id: g.workspace_id.clone(),
-                    from: current,
-                    to: None,
-                });
+            if !desired.contains(&g.user_id) {
+                dropped.push(g.clone());
             }
+        }
+        for uid in desired {
+            p.next_grants.insert(Grant { user_id: uid.clone(), group: m.group.clone(), workspace_id: m.workspace_id.clone() });
+            want.entry((m.workspace_id.clone(), uid)).or_default().push((m.group.clone(), m.role.clone(), true));
+        }
+    }
+    for ((workspace_id, uid), entries) in &want {
+        if !entries.iter().any(|e| e.2) {
+            continue;
+        }
+        let best = entries.iter().fold(&entries[0], |b, e| if rank(&e.1) > rank(&b.1) { e } else { b });
+        let current = tx.scope_member_role(MemberScope::Workspace, workspace_id, uid)?;
+        if current.as_deref() == Some(best.1.as_str()) {
+            continue;
+        }
+        let c = Change {
+            user_id: uid.clone(),
+            email: find_user(tx, uid)?.email,
+            group: best.0.clone(),
+            workspace_id: workspace_id.clone(),
+            from: current.clone(),
+            to: Some(best.1.clone()),
+        };
+        if current.is_some() { p.changes.push(c) } else { p.gains.push(c) }
+    }
+    let mut lost: BTreeSet<(String, String)> = BTreeSet::new();
+    for g in &dropped {
+        if want.contains_key(&(g.workspace_id.clone(), g.user_id.clone())) || !lost.insert((g.workspace_id.clone(), g.user_id.clone())) {
+            continue;
+        }
+        let current = tx.scope_member_role(MemberScope::Workspace, &g.workspace_id, &g.user_id)?;
+        if current.is_some() {
+            p.losses.push(Change {
+                user_id: g.user_id.clone(),
+                email: find_user(tx, &g.user_id)?.email,
+                group: g.group.clone(),
+                workspace_id: g.workspace_id.clone(),
+                from: current,
+                to: None,
+            });
         }
     }
     // Someone with no group access left and no other workspace seat is offboarded, unless they run the org.
@@ -230,6 +266,10 @@ fn plan(tx: &mut dyn Tx, org: &Org, groups: &BTreeMap<String, Vec<String>>) -> M
             continue;
         };
         if matches!(om.role, OrgRole::Owner | OrgRole::Admin) {
+            p.protected_notes.push(json!({
+                "userId": uid, "email": find_user(tx, &uid)?.email,
+                "reason": format!("Kept in the organization because they are an org {}. Their access from the group is removed, but a provider change never removes someone who can run the organization.", if om.role == OrgRole::Owner { "owner" } else { "admin" }),
+            }));
             p.protected.push(uid);
             continue;
         }
@@ -265,6 +305,7 @@ fn plan_json(p: &Plan) -> Value {
         "removeFromOrganization": p.removals,
         "removalEffects": removal_effects(!p.removals.is_empty() || !p.losses.is_empty()),
         "protected": p.protected,
+        "protectedNotes": p.protected_notes,
         "pendingSignIn": p.pending_sign_in,
         "skippedGroups": p.skipped_groups,
     })
