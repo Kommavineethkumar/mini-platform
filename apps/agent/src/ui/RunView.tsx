@@ -8,6 +8,7 @@ import type { ActionInfo, ErrorClass, Run, RunAttempt } from "../core/types";
 import { reviewRequest } from "./askBridge";
 import type { Controller, SavedRecipe } from "./controller";
 import { copyText, replyText } from "./copy";
+import { ChangeSetCard } from "./ChangeSetCard";
 import { PlanCard, ReviewCard } from "./PlanReviewCards";
 import { RunClock, StatusPill, StepList, TodoList, dur, kTokens, openView, toast, useCtl } from "./parts";
 
@@ -235,6 +236,7 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
 
         {run.plan && <PlanCard plan={run.plan} />}
         {run.review && <ReviewCard review={run.review} />}
+        <ChangeSetCard c={c} run={run} />
         {run.attempts && (run.attempts.length > 1 || run.attempts.some((a) => a.error || a.errorClass || a.fallback || a.compacted)) && <Attempts attempts={run.attempts} />}
 
         <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>
