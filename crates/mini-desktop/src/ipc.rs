@@ -255,6 +255,11 @@ pub fn menubar_url(host_url: &str) -> String {
     format!("{}/?menubar=1", host_url.trim_end_matches('/'))
 }
 
+/// The shell address loaded by the notch island window (`?island=1`).
+pub fn island_url(host_url: &str) -> String {
+    format!("{}/?island=1", host_url.trim_end_matches('/'))
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum WindowOp {
     Minimize,
@@ -393,6 +398,10 @@ pub enum ShellIpc {
     PaletteDispatch { payload: Value },
     /// `{type:"menubar.close"}`: hide the menu bar popover window.
     MenubarClose,
+    /// `{type:"island.ready"}`: the notch island page mounted and asks for the latest glance model.
+    IslandReady,
+    /// `{type:"island.expand", expanded}`: the island page wants the expanded card (pointer over it) or the compact one.
+    IslandExpand { expanded: bool },
     /// `{type:"menubar.ready"}`: menu bar popover mounted and asks for latest glance snapshot.
     MenubarReady,
     /// `{type:"menubar.action", op, params?}`: execute a quick action from the menu bar popover.
@@ -621,6 +630,11 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
             Ok(ShellIpc::PaletteDispatch { payload })
         }
         Some("menubar.close") => Ok(ShellIpc::MenubarClose),
+        Some("island.ready") => Ok(ShellIpc::IslandReady),
+        Some("island.expand") => {
+            let expanded = v.get("expanded").and_then(|x| x.as_bool()).ok_or_else(|| MiniError::invalid("expanded must be true or false."))?;
+            Ok(ShellIpc::IslandExpand { expanded })
+        }
         Some("menubar.ready") => Ok(ShellIpc::MenubarReady),
         Some("menubar.action") => {
             let op = v.get("op").and_then(|x| x.as_str()).filter(|s| is_id(s, false)).ok_or_else(|| MiniError::invalid("op is required."))?.to_string();
@@ -1158,6 +1172,11 @@ mod tests {
         );
         assert!(parse(r#"{"type":"palette.dispatch","payload":"bad"}"#).is_err());
         assert_eq!(parse(r#"{"type":"menubar.close"}"#).unwrap(), ShellIpc::MenubarClose);
+        assert_eq!(parse(r#"{"type":"island.ready"}"#).unwrap(), ShellIpc::IslandReady);
+        assert_eq!(parse(r#"{"type":"island.expand","expanded":true}"#).unwrap(), ShellIpc::IslandExpand { expanded: true });
+        assert!(parse(r#"{"type":"island.expand"}"#).is_err());
+        assert!(parse(r#"{"type":"island.expand","expanded":"yes"}"#).is_err());
+        assert_eq!(island_url("http://127.0.0.1:7410/"), "http://127.0.0.1:7410/?island=1");
         assert_eq!(parse(r#"{"type":"menubar.ready"}"#).unwrap(), ShellIpc::MenubarReady);
         assert_eq!(
             parse(r#"{"type":"menubar.action","op":"openApp","params":{"appId":"dev.mini.voice"}}"#).unwrap(),

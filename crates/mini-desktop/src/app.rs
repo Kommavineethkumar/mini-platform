@@ -561,6 +561,7 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                     }
                 }
                 native.sync_background_snapshot(&bg_handle.snapshot());
+                native.sync_island(target);
                 let s = shortcuts.get_or_insert_with(|| {
                     let sp = Mutex::new(proxy.clone());
                     crate::shortcuts::Shortcuts::for_session(Arc::new(move |note| {
@@ -738,6 +739,7 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                     if !native.accept_glance(model) {
                         tracing::debug!("the shell published a glance model that was refused");
                     }
+                    native.sync_island(target);
                 }
                 ShellIpc::GlanceAct { id, act } if native.is_glance_presenter(&win) => {
                     // Going somewhere in Mini: the popover closes and the main window comes forward, then the shell navigates.
@@ -759,6 +761,10 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                 }
                 ShellIpc::MenubarClose => native.hide_menubar(),
                 ShellIpc::MenubarReady => native.push_menubar_state(),
+                // Only the island's own page shapes the island.
+                ShellIpc::IslandReady if win == crate::native::ISLAND_WINDOW => native.push_island_state(),
+                ShellIpc::IslandExpand { expanded } if win == crate::native::ISLAND_WINDOW => native.set_island_expanded(expanded),
+                ShellIpc::IslandReady | ShellIpc::IslandExpand { .. } => tracing::debug!(%win, "an island message from a window that is not the island"),
                 ShellIpc::MenubarAction { op, params } => {
                     native.hide_menubar();
                     match op.as_str() {
@@ -947,6 +953,7 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
             }
             Event::UserEvent(UserEvent::Background(snap)) => {
                 native.sync_background_snapshot(&snap);
+                native.sync_island(target);
                 bgrt.apply(snap);
             }
             Event::UserEvent(UserEvent::WorkspaceChanged(ws)) => native.set_pop_workspace(target, &ws),
@@ -1021,6 +1028,8 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                         native.resize_window(&id);
                         if id == MAIN_WINDOW {
                             dirty = true;
+                            // Entering or leaving full screen, or a changed display, moves or hides the island.
+                            native.sync_island(target);
                         } else {
                             native.window_changed(&id);
                         }

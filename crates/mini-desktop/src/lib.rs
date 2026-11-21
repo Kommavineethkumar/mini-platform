@@ -20,6 +20,7 @@ pub mod edge;
 pub mod events;
 pub mod geometry;
 pub mod glance;
+pub mod island;
 pub mod glass;
 pub mod ipc;
 pub mod login;

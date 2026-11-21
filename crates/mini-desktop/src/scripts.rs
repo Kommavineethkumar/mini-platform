@@ -376,6 +376,13 @@ pub fn glance_watch_script(open: bool, resend: bool) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.glanceWatch && window.__MINI_SHELL__.glanceWatch({})", js_json(&msg))
 }
 
+/// Tell the island page its shape: whether it sits in a notch, how tall the notch is, and whether it is expanded.
+/// `window.__MINI_SHELL__.islandShape({notch, safeTop, expanded})`.
+pub fn island_shape_script(notch: bool, safe_top: f64, expanded: bool) -> String {
+    let msg = json!({ "notch": notch, "safeTop": safe_top, "expanded": expanded });
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.islandShape && window.__MINI_SHELL__.islandShape({})", js_json(&msg))
+}
+
 /// Notify the menu bar popover of visibility and latest background glance snapshot.
 pub fn menubar_shown_script(shown: bool, snapshot: &Value) -> String {
     let msg = json!({ "shown": shown, "snapshot": snapshot });

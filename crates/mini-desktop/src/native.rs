@@ -526,6 +526,17 @@ const MAX_INSPECTORS: usize = 8;
 
 pub const PALETTE_WINDOW: &str = "palette";
 pub const MENUBAR_WINDOW: &str = "menubar";
+/// The notch island window (macOS, `island.notch`).
+pub const ISLAND_WINDOW: &str = "island";
+
+/// How an auxiliary window is dressed.
+#[derive(Debug, Clone, Copy)]
+enum AuxStyle {
+    /// Floating glass panel with this corner radius (palette, menu bar popover).
+    Glass(f64),
+    /// The notch island: above the menu bar, no glass, no shadow; the page draws the shape.
+    Island,
+}
 const PALETTE_W: f64 = 680.0;
 const PALETTE_H: f64 = 470.0;
 const MENUBAR_W: f64 = 328.0;
@@ -548,6 +559,12 @@ pub struct Native {
     palette: Option<AuxWin>,
     /// Floating menu bar extra popover window (`menubar`).
     menubar: Option<AuxWin>,
+    /// The notch island window (`island`): exists only while the setting is on.
+    island: Option<AuxWin>,
+    /// `island.notch` as the host last reported it.
+    island_on: bool,
+    /// The island shows its expanded card (the pointer is over it).
+    island_expanded: bool,
     /// In-memory clipboard history (cleared immediately when locked).
     clipboard: crate::clipboard::ClipboardHistory,
     /// Cached list of installed OS applications and when it was last refreshed.
@@ -752,6 +769,9 @@ impl Native {
             inspectors: BTreeMap::new(),
             palette: None,
             menubar: None,
+            island: None,
+            island_on: false,
+            island_expanded: false,
             clipboard: crate::clipboard::ClipboardHistory::default(),
             system_apps: Vec::new(),
             system_apps_scanned_at: None,
@@ -1819,7 +1839,7 @@ impl Native {
     }
 
     pub fn is_aux(&self, id: &str) -> bool {
-        id == PALETTE_WINDOW || id == MENUBAR_WINDOW
+        id == PALETTE_WINDOW || id == MENUBAR_WINDOW || id == ISLAND_WINDOW
     }
 
     pub fn hide_aux(&mut self, id: &str) {
@@ -1827,6 +1847,9 @@ impl Native {
             self.hide_palette();
         } else if id == MENUBAR_WINDOW {
             self.hide_menubar();
+        } else if id == ISLAND_WINDOW {
+            // The island has nothing to close: asked to go away, it folds back to its compact shape.
+            self.set_island_expanded(false);
         }
     }
 
@@ -1836,6 +1859,7 @@ impl Native {
             let aux = match id {
                 PALETTE_WINDOW => self.palette.as_ref(),
                 MENUBAR_WINDOW => self.menubar.as_ref(),
+                ISLAND_WINDOW => self.island.as_ref(),
                 _ => None,
             };
             if let Some(a) = aux {
@@ -1847,7 +1871,7 @@ impl Native {
         let _ = id;
     }
 
-    fn build_aux(&mut self, target: &EventLoopWindowTarget<UserEvent>, id: &str, url: String, title: &str, w: f64, h: f64, corner_radius: f64) -> Option<AuxWin> {
+    fn build_aux(&mut self, target: &EventLoopWindowTarget<UserEvent>, id: &str, url: String, title: &str, w: f64, h: f64, style: AuxStyle) -> Option<AuxWin> {
         let wb = crate::titlebar::floating_panel_builder(title, w, h);
         let window = match wb.build(target) {
             Ok(win) => Rc::new(win),
@@ -1857,9 +1881,12 @@ impl Native {
             }
         };
         #[cfg(target_os = "macos")]
-        crate::macos::configure_floating_panel(&window, corner_radius);
+        match style {
+            AuxStyle::Glass(corner_radius) => crate::macos::configure_floating_panel(&window, corner_radius),
+            AuxStyle::Island => crate::macos::configure_island_panel(&window),
+        }
         #[cfg(not(target_os = "macos"))]
-        let _ = corner_radius;
+        let _ = style;
 
         let ipc_nonce = crate::ipc::new_nonce();
         let runtime_id = crate::ipc::new_runtime_id();
@@ -1945,8 +1972,11 @@ impl Native {
         if !self.glance.accept(model) {
             return false;
         }
-        if let (Some(m), Some(model)) = (&self.menubar, self.glance.latest()) {
-            let _ = m.view.evaluate_script(&scripts::glance_script(model));
+        if let Some(model) = self.glance.latest() {
+            let script = scripts::glance_script(model);
+            for presenter in [&self.menubar, &self.island].into_iter().flatten() {
+                let _ = presenter.view.evaluate_script(&script);
+            }
         }
         true
     }
@@ -1958,15 +1988,88 @@ impl Native {
 
     /// Whether `win` is a window that presents the glance model and may ask the main shell to act on it.
     pub fn is_glance_presenter(&self, win: &str) -> bool {
-        win == MENUBAR_WINDOW
+        win == MENUBAR_WINDOW || win == ISLAND_WINDOW
     }
 
     /// Run a script in a glance presenter's page; nothing happens when that presenter does not exist.
     pub fn run_in_glance_presenter(&self, win: &str, script: &str) {
-        if win == MENUBAR_WINDOW {
-            if let Some(m) = &self.menubar {
-                let _ = m.view.evaluate_script(script);
+        let presenter = match win {
+            MENUBAR_WINDOW => self.menubar.as_ref(),
+            ISLAND_WINDOW => self.island.as_ref(),
+            _ => None,
+        };
+        if let Some(p) = presenter {
+            let _ = p.view.evaluate_script(script);
+        }
+    }
+
+    /// The island page mounted: give it the latest glance model (or ask the main shell for one).
+    pub fn push_island_state(&self) {
+        let Some(i) = &self.island else { return };
+        match self.glance.latest() {
+            Some(model) => {
+                let _ = i.view.evaluate_script(&scripts::glance_script(model));
             }
+            None => self.run_in_shell(&scripts::glance_watch_script(self.menubar.as_ref().is_some_and(|m| m.shown), true)),
+        }
+    }
+
+    /// The island page asked for its expanded card or its compact shape.
+    pub fn set_island_expanded(&mut self, expanded: bool) {
+        if self.island_expanded != expanded {
+            self.island_expanded = expanded;
+            self.place_island();
+        }
+    }
+
+    /// Bring the island in line with the setting and with what there is to show: create its window when the setting
+    /// turns on, destroy it when it turns off, and in between show, hide and place it. Cheap enough to call on every
+    /// glance model, snapshot and main-window move. Only macOS draws an island; elsewhere this does nothing.
+    pub fn sync_island(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
+        if !cfg!(target_os = "macos") || !self.island_on {
+            if let Some(i) = self.island.take() {
+                self.by_tao.remove(&i.window.id());
+                i.window.set_visible(false);
+            }
+            self.island_expanded = false;
+            return;
+        }
+        if self.island.is_none() {
+            let url = crate::ipc::island_url(&self.host_url);
+            self.island = self.build_aux(target, ISLAND_WINDOW, url, "Mini Island", crate::island::PILL_W, crate::island::PILL_H, AuxStyle::Island);
+        }
+        let fullscreen = self.windows.get(MAIN_WINDOW).is_some_and(|w| w.window.fullscreen().is_some());
+        let presenting = self.glance.latest().and_then(|m| m.get("audience")).and_then(Value::as_str) == Some("presenting");
+        let show = crate::island::should_show(true, &self.glance.counts(), fullscreen, presenting);
+        if !show {
+            self.island_expanded = false;
+        }
+        if show {
+            self.place_island();
+        }
+        if let Some(i) = self.island.as_mut() {
+            if i.shown != show {
+                i.shown = show;
+                if show {
+                    #[cfg(target_os = "macos")]
+                    crate::macos::show_without_focus(&i.window);
+                } else {
+                    i.window.set_visible(false);
+                }
+            }
+        }
+    }
+
+    /// Move and size the island window to its compact or expanded rectangle on the screen that has the notch.
+    fn place_island(&mut self) {
+        #[cfg(target_os = "macos")]
+        if let (Some(i), Some(screen)) = (self.island.as_ref(), crate::macos::island_screen()) {
+            let g = crate::island::geometry(&screen);
+            let r = if self.island_expanded { g.expanded } else { g.compact };
+            i.window.set_inner_size(LogicalSize::new(r.w, r.h));
+            i.window.set_outer_position(LogicalPosition::new(r.x, r.y));
+            let _ = i.view.set_bounds(Bounds { x: 0.0, y: 0.0, w: r.w, h: r.h }.to_rect());
+            let _ = i.view.evaluate_script(&scripts::island_shape_script(g.has_notch, screen.safe_top, self.island_expanded));
         }
     }
 
@@ -1978,7 +2081,7 @@ impl Native {
         self.hide_menubar();
         if self.palette.is_none() {
             let url = crate::ipc::palette_url(&self.host_url);
-            self.palette = self.build_aux(target, PALETTE_WINDOW, url, "Mini Command Palette", PALETTE_W, PALETTE_H, 14.0);
+            self.palette = self.build_aux(target, PALETTE_WINDOW, url, "Mini Command Palette", PALETTE_W, PALETTE_H, AuxStyle::Glass(14.0));
         }
         self.refresh_system_apps(false);
         let monitor = {
@@ -2026,7 +2129,7 @@ impl Native {
         self.hide_palette();
         if self.menubar.is_none() {
             let url = crate::ipc::menubar_url(&self.host_url);
-            self.menubar = self.build_aux(target, MENUBAR_WINDOW, url, "Mini", MENUBAR_W, MENUBAR_H, 12.0);
+            self.menubar = self.build_aux(target, MENUBAR_WINDOW, url, "Mini", MENUBAR_W, MENUBAR_H, AuxStyle::Glass(12.0));
         }
         let anchor = tray_logical_anchor(target, phys_x, phys_y, phys_w, phys_h);
         let work_area = {
@@ -2073,6 +2176,7 @@ impl Native {
     }
 
     pub fn sync_background_snapshot(&mut self, snap: &mini_host::background::Snapshot) {
+        self.island_on = snap.prefs.island;
         let locked = snap.glance.locked;
         self.locked = locked;
         self.last_snapshot = if locked {
@@ -2219,6 +2323,10 @@ impl Native {
         if let Some(m) = self.menubar.take() {
             self.by_tao.remove(&m.window.id());
             m.window.set_visible(false);
+        }
+        if let Some(i) = self.island.take() {
+            self.by_tao.remove(&i.window.id());
+            i.window.set_visible(false);
         }
         let ids: Vec<String> = self.children.keys().cloned().collect();
         for id in ids {

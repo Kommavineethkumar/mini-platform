@@ -1,4 +1,4 @@
-import { receiveGlance, receiveGlanceResult } from "./state/glancePresenter";
+import { receiveGlance, receiveGlanceResult, receiveIslandShape } from "./state/glancePresenter";
 import { render } from "preact";
 import "@mini/kit";
 import "./styles.css";
@@ -43,6 +43,7 @@ setPaletteDispatchHandler(handlePaletteDispatch);
     glanceWatch(m: unknown): boolean;
     glance(m: unknown): boolean;
     glanceResult(m: unknown): boolean;
+    islandShape(m: unknown): boolean;
   };
 }).__MINI_SHELL__ = {
   command: runCommand,
@@ -75,6 +76,7 @@ setPaletteDispatchHandler(handlePaletteDispatch);
   // The presenter's side (state/glancePresenter.ts): the model to draw, and the answer to a press.
   glance: receiveGlance,
   glanceResult: receiveGlanceResult,
+  islandShape: receiveIslandShape,
 };
 
 // The shell's own console warnings and errors reach the desktop's log file (docs/dev/LOGS.md).

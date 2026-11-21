@@ -211,6 +211,9 @@ export const clearClipboardHistory = () => {
 };
 export const requestMenubarReady = () => postDesktop({ type: "menubar.ready" });
 export const closeMenubarPopover = () => postDesktop({ type: "menubar.close" });
+export const requestIslandReady = () => postDesktop({ type: "island.ready" });
+/** Ask the desktop for the island's expanded card (true) or its compact shape. */
+export const setIslandExpanded = (expanded: boolean) => postDesktop({ type: "island.expand", expanded });
 export const sendMenubarAction = (op: string, params?: Record<string, unknown>) =>
   postDesktop({ type: "menubar.action", op, ...(params ? { params } : {}) });
 export const syncNativeAppMenu = (title: string, items: NativeAppMenuItem[]) =>

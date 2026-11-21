@@ -1709,6 +1709,7 @@ async fn get_core_settings(State(s): State<S>, c: Caller) -> ApiResult<Json<Valu
     all.insert(crate::background::KEEP_SETTING.into(), json!(bg.keep_running));
     all.insert(crate::background::LOGIN_SETTING.into(), json!(bg.start_at_login));
     all.insert("background.locked".into(), json!(!bg.allowed));
+    all.insert(crate::background::ISLAND_SETTING.into(), json!(bg.island));
     // Mini's own widget suggestions from local usage counters (AK10): on unless the person switched them off.
     all.insert(crate::usage::SETTING.into(), json!(crate::usage::enabled(&s)));
     ok(Value::Object(all))
@@ -1767,6 +1768,9 @@ async fn put_core_settings(State(s): State<S>, c: Caller, engines: Option<axum::
         // Background Mini: turning one on is refused while the organization locks it or this computer shows no icon. An unchanged `true` is not a new request.
         if (k == crate::background::KEEP_SETTING || k == crate::background::LOGIN_SETTING) && !(v.as_bool() == Some(true) && crate::background::stored(&s, k)) {
             crate::background::validate_setting(&s, k, v)?;
+        }
+        if k == crate::background::ISLAND_SETTING {
+            crate::background::validate_island(v)?;
         }
         // Settings pages save the whole object they read, so an unchanged `true` is not a new request to turn it on.
         if k == crate::engines::devmode::SETTING && !(v.as_bool() == Some(true) && crate::engines::devmode::setting_on(&s)) {
