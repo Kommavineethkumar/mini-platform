@@ -130,7 +130,8 @@ pub struct Manifest {
     pub created_at: i64,
     pub created_by: String,
     pub source: Value,
-    /// Lowercase hex SHA-256 of the payload serialized as compact JSON in this module's field order.
+    /// Lowercase hex SHA-256 of the payload as compact JSON with object keys sorted at every level: the form the bundle
+    /// file already carries, so anyone can recompute it from the file without this Portal.
     pub payload_sha256: String,
     pub counts: BTreeMap<String, usize>,
     pub identities: Vec<Identity>,
@@ -167,7 +168,9 @@ fn from_json<T: DeserializeOwned>(v: Value) -> MiniResult<T> {
 }
 
 pub fn payload_sha256(p: &Payload) -> MiniResult<String> {
-    let bytes = serde_json::to_vec(p).map_err(|e| MiniError::internal(e.to_string()))?;
+    // Through `Value` (a sorted map without serde_json's `preserve_order`), so the keys are sorted, not in struct order.
+    let canonical = serde_json::to_value(p).map_err(|e| MiniError::internal(e.to_string()))?;
+    let bytes = serde_json::to_vec(&canonical).map_err(|e| MiniError::internal(e.to_string()))?;
     Ok(hex::encode(Sha256::digest(&bytes)))
 }
 
@@ -986,6 +989,21 @@ mod tests {
     fn verify_accepts_an_intact_bundle() {
         let (m, p) = verify(&bundle()).unwrap();
         assert_eq!((m.export_id.as_str(), p.tasks.len()), ("pex_1", 1));
+    }
+
+    #[test]
+    fn payload_hash_is_over_sorted_keys_so_it_can_be_checked_from_the_file() {
+        // Fails if serde_json's `preserve_order` is ever switched on, which would make the hash depend on struct order.
+        assert_eq!(
+            serde_json::to_string(&json!({"b": 1, "a": {"d": 2, "c": 3}})).unwrap(),
+            r#"{"a":{"c":3,"d":2},"b":1}"#
+        );
+        let (_, p) = verify(&bundle()).unwrap();
+        let from_file = serde_json::to_vec(&bundle()["payload"]).unwrap();
+        assert_eq!(
+            payload_sha256(&p).unwrap(),
+            hex::encode(Sha256::digest(&from_file))
+        );
     }
 
     #[test]
