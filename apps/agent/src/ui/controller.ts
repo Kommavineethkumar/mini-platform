@@ -1,5 +1,7 @@
 import { Scheduler, nextRun, parseScheduleCommand } from "../core/scheduler";
 import { registerBotSchedules, startControllerScheduler } from "./controllerSchedules";
+import * as reviews from "./controllerContextReview";
+import type { ContextReview } from "../core/context-review";
 import { scheduleTriggerOf } from "../core/bot-schedules";
 import { scheduledRuns, type ScheduledRun } from "../core/schedule-queue";
 import { expandSlashTemplate } from "../core/skills";
@@ -102,7 +104,7 @@ type BotSettings = Partial<Pick<Conversation, (typeof BOT_SETTINGS)[number]>>;
  *  its saved copy (`RecoveredDraft`, owned by this view) while it waits for its chat, so a reload or a failed first run
  *  does not lose it; the same record follows it into its chat (`bind`) or back into the new-chat slot. */
 type HeldDraft = { text: string; rev: number | undefined; chips: ContextAttachment[]; recId?: string };
-type SendOptions = { literal?: boolean; how?: FollowUp; attachments?: ContextAttachment[]; fromDraft?: boolean };
+type SendOptions = { literal?: boolean; how?: FollowUp; attachments?: ContextAttachment[]; fromDraft?: boolean; contextReview?: ContextReview };
 const sameSettings = (c: Conversation, edits: BotSettings) => (Object.keys(edits) as (keyof BotSettings)[]).every((k) => JSON.stringify(c[k] ?? null) === JSON.stringify(edits[k] ?? null));
 
 /** The name of the app's own host event (`app.event`) by which a pane tells the others a run started, ended or was steered. */
@@ -903,6 +905,7 @@ export class Controller {
     });
     this.set({ session: this.currentSessionState() });
     this.rememberConv(id);
+    void reviews.restoreReview(this.reviewHost(), id);
     void this.markSeen(conv);
     // Its deletion stopped part way (the deleter crashed or failed): its record is kept as the way back to finish it.
     void this.store.deletionState(id).then((d) => {
@@ -1042,7 +1045,34 @@ export class Controller {
   newChat() {
     this.enterNewChat(true);
     void this.loadTemplates();
+    void reviews.restoreReview(this.reviewHost(), undefined);
   }
+
+  // ---------------------------------------------------------------- context review (Prompt 35)
+
+  private reviewHost(): reviews.ContextReviewHost {
+    const self = this;
+    return {
+      get state() { return self.state; },
+      platform: this.platform,
+      set: (patch) => this.set(patch),
+      runOptions: (id) => this.runOptions(id),
+      sendReviewed: async (text, attachments, contextReview) => (await this.send(text, { literal: true, attachments, contextReview })) === true,
+    };
+  }
+
+  /** Preview what a run of `text` (and the composer's chips) would read, before launching it. */
+  reviewContext(text: string): Promise<void> { return reviews.openReview(this.reviewHost(), text); }
+  /** Take an item out of the reviewed run, or put it back. */
+  toggleReviewItem(id: string): Promise<void> { return reviews.toggleItem(this.reviewHost(), id); }
+  /** Review again against what a run would read now. */
+  refreshReview(): Promise<void> { return reviews.refreshReview(this.reviewHost()); }
+  /** Launch the reviewed message; `omit` leaves out (and records) reviewed items that changed instead of blocking. */
+  launchReview(onProblem?: ContextReview["onProblem"]): Promise<boolean> { return reviews.launchReview(this.reviewHost(), onProblem); }
+  /** Close the review and forget its saved draft. */
+  discardReview(): Promise<void> { return reviews.discardReview(this.reviewHost()); }
+  /** Reopen the review of a run that a review blocked. */
+  reviewRunAgain(run: Run): Promise<void> { return reviews.reviewRunAgain(this.reviewHost(), run); }
 
   /** `restore`: a kept unsent message comes back into it if it is empty (not when one is being restored by hand). */
   private enterNewChat(restore: boolean) {
@@ -1913,7 +1943,7 @@ export class Controller {
     // (Its id is its attempt's, so the session's queue and steering messages name the record that keeps each.)
     // An `@bot` chip hands this message to that bot (with its instructions and limits).
     const target = attachments.find((a) => a.kind === "bot" && a.refId && a.refId !== convId)?.refId;
-    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(target ? { targetBotId: target } : {}), snapshotInteractionMode: sendMode }, admit);
+    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), snapshotInteractionMode: sendMode }, admit);
     // Where this went: a new chat's session may have been given its chat while a skill was read (`bind` moved its draft,
     // chips and draft version there), so it is that chat's now and is not a waiting new chat again.
     const to = convId ?? this.chatOf(sess);
