@@ -8,7 +8,7 @@ import { watchDpr } from "./dpr";
 import { fontsReady } from "./fonts";
 import { shortcutFor, shortcutLabel, type Shortcut } from "./keys";
 import {
-  MAX_PANES, closePane, cycle, dividers, equalize, moveTab, neighbor, newTabKey, pane, panes, readTabs, reconcile, rects, setRatio, split,
+  MAX_PANES, closePane, cycle, dividers, equalize, goneSince, moveTab, neighbor, newTabKey, pane, panes, readTabs, reconcile, rects, setRatio, split,
   tabOf, type Divider, type SplitDir, type Tab,
 } from "./layout";
 import { LiveSession, copyToClipboard, debounce, type LiveHooks } from "./live";
@@ -479,9 +479,13 @@ export function App() {
       if (initializing) return;
       initializing = true;
       try {
+        const saved = tabsRef.current; // before the first refresh drops panes whose session is gone
         const list = await refresh();
         if (dead || !list) return;
         initialized = true;
+        // Sessions do not survive a host restart (docs/PARITY.md § 3.4). Say so once, so a fresh shell is never mistaken for the old one.
+        const gone = goneSince(saved, list.map((session) => session.id));
+        if (gone) mini.ui.toast(`${gone === 1 ? "A terminal session" : `${gone} terminal sessions`} ended while Terminal was closed. Nothing was restarted.`);
         if (requestedSession && list.some((session) => session.id === requestedSession)) {
           select(requestedSession);
           requestedSession = undefined;
