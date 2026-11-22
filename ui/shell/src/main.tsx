@@ -1,3 +1,4 @@
+import { receiveGlance, receiveGlanceResult, receiveIslandShape } from "./state/glancePresenter";
 import { render } from "preact";
 import "@mini/kit";
 import "./styles.css";
@@ -12,7 +13,7 @@ import { desktopLogPost, installConsoleLog } from "./state/consoleLog";
 import { installViewport } from "./frame/viewport";
 import { startAutoLookWhenReady } from "./state/autoLookBoot";
 import {
-  receiveAppMenuCommand, receiveClipboardHistory, receiveMenubarShown,
+  receiveAppMenuCommand, receiveClipboardHistory, receiveGlanceDispatch, receiveGlanceWatch, receiveMenubarShown,
   receivePaletteDispatch, receivePaletteShown, receiveSystemApps, setPaletteDispatchHandler,
 } from "./state/desktopBridge";
 
@@ -38,6 +39,11 @@ setPaletteDispatchHandler(handlePaletteDispatch);
     systemApps(m: unknown): boolean;
     menubarShown(m: unknown): boolean;
     appMenuCommand(id: unknown): boolean;
+    glanceDispatch(m: unknown): boolean;
+    glanceWatch(m: unknown): boolean;
+    glance(m: unknown): boolean;
+    glanceResult(m: unknown): boolean;
+    islandShape(m: unknown): boolean;
   };
 }).__MINI_SHELL__ = {
   command: runCommand,
@@ -64,6 +70,13 @@ setPaletteDispatchHandler(handlePaletteDispatch);
   systemApps: receiveSystemApps,
   menubarShown: receiveMenubarShown,
   appMenuCommand: receiveAppMenuCommand,
+  // The glance relay (state/glanceBoot.ts): a press in the menu bar popover or the notch island, and whether one is open.
+  glanceDispatch: receiveGlanceDispatch,
+  glanceWatch: receiveGlanceWatch,
+  // The presenter's side (state/glancePresenter.ts): the model to draw, and the answer to a press.
+  glance: receiveGlance,
+  glanceResult: receiveGlanceResult,
+  islandShape: receiveIslandShape,
 };
 
 // The shell's own console warnings and errors reach the desktop's log file (docs/dev/LOGS.md).

@@ -1,0 +1,219 @@
+// Creative's model. A session is a room of cards that people sort into lanes and vote on; which lanes it has
+// depends on what the session is for. Everything here is pure: the screen and the tests share these functions.
+//
+// Who is here, who hosts, the countdown, raised hands and what is on screen are not in this file. They belong to the
+// live-session layer of the SDK (`liveSession`), which any app can put on a room of its own.
+
+/** The room that lists the sessions of a workspace or project. */
+export const SESSIONS_ROOM = "sessions";
+
+/** What a session id looks like. Schedule builds ids of this shape for its events; see `sessionId` there. */
+export const SESSION_ID = /^[a-z0-9][a-z0-9._-]{0,60}$/;
+
+/** The room of one session. Room names stop at 64 characters, which leaves a session id its 61. */
+export const roomOf = (session: string): string => `s.${session}`;
+
+export const KINDS = ["meeting", "brainstorm", "build", "review"] as const;
+export type Kind = (typeof KINDS)[number];
+
+export const KIND_ICON: Record<Kind, string> = { meeting: "users", brainstorm: "zap", build: "code", review: "eye" };
+export const KIND_LABEL: Record<Kind, string> = { meeting: "Meeting", brainstorm: "Brainstorm", build: "Build session", review: "Review" };
+
+export interface Lane { id: string; title: string; add: string }
+
+/** The lanes of each kind of session. A card always starts in the first one. */
+export const LANES: Record<Kind, readonly Lane[]> = {
+  meeting: [
+    { id: "agenda", title: "Agenda", add: "Add a topic" },
+    { id: "notes", title: "Notes", add: "Add a note" },
+    { id: "actions", title: "Actions", add: "Add an action" },
+  ],
+  brainstorm: [
+    { id: "ideas", title: "Ideas", add: "Add an idea" },
+    { id: "shortlist", title: "Shortlist", add: "Add to the shortlist" },
+    { id: "decided", title: "Decided", add: "Add a decision" },
+  ],
+  build: [
+    { id: "todo", title: "To build", add: "Add something to build" },
+    { id: "doing", title: "Building", add: "Add what is being built" },
+    { id: "done", title: "Done", add: "Add what is done" },
+  ],
+  review: [
+    { id: "good", title: "Works well", add: "Add what works" },
+    { id: "question", title: "Questions", add: "Add a question" },
+    { id: "change", title: "To change", add: "Add a change" },
+  ],
+};
+
+export const LIMITS = { title: 120, text: 500, name: 120, id: 256 } as const;
+
+export interface Person { id: string; name: string }
+
+/** A session as the list knows it. `starts` and `ends` are there when it came from an event on the Schedule. */
+export interface SessionInfo { title: string; kind: Kind; starts?: number; ends?: number; by: Person; at: number }
+
+export interface Card { t: "card"; text: string; lane: string; by: Person; at: number }
+/** One person's vote for one card. Each vote is an entry of its own, so two people voting at once never collide. */
+export interface Vote { t: "vote"; card: string; by: Person; at: number }
+export type Item = Card | Vote;
+
+export interface Entry<T> { id: string; value: T }
+
+// ---------------------------------------------------------------- validation
+
+const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
+const isText = (x: unknown, max: number): x is string => typeof x === "string" && x.trim() !== "" && x.length <= max;
+const isTime = (x: unknown): x is number => typeof x === "number" && Number.isSafeInteger(x) && x >= 0;
+const isPerson = (x: unknown): x is Person => isRecord(x) && isText(x.id, LIMITS.id) && isText(x.name, LIMITS.name);
+export const isKind = (x: unknown): x is Kind => typeof x === "string" && (KINDS as readonly string[]).includes(x);
+
+/** Why a value cannot be listed as a session, in words for the person; null when it can. */
+export function sessionProblem(x: unknown): string | null {
+  if (!isRecord(x)) return "This is not a session.";
+  if (typeof x.title !== "string" || x.title.trim() === "") return "Give the session a title.";
+  if (x.title.length > LIMITS.title) return `Keep the title under ${LIMITS.title} characters.`;
+  if (!isKind(x.kind)) return "Choose what kind of session this is.";
+  if (!isPerson(x.by) || !isTime(x.at)) return "The session does not say who made it.";
+  if ((x.starts === undefined) !== (x.ends === undefined)) return "A session has both a start and an end time, or neither.";
+  if (x.starts !== undefined && (!isTime(x.starts) || !isTime(x.ends) || (x.ends as number) <= x.starts)) return "The session's times cannot be read.";
+  return null;
+}
+
+/** Why a value cannot be stored in a session's room; null when it can. */
+export function itemProblem(x: unknown): string | null {
+  if (!isRecord(x)) return "This is not a card.";
+  if (!isPerson(x.by) || !isTime(x.at)) return "The card does not say who wrote it.";
+  if (x.t === "vote") return isText(x.card, LIMITS.id) ? null : "The vote does not say which card it is for.";
+  if (x.t !== "card") return "This is not a card.";
+  if (typeof x.text !== "string" || x.text.trim() === "") return "Write something on the card.";
+  if (x.text.length > LIMITS.text) return `Keep a card under ${LIMITS.text} characters.`;
+  if (!isText(x.lane, 64)) return "The card does not say where it belongs.";
+  return null;
+}
+
+/** The rooms' `validate` option: these refuse a local or remote value that is not one of ours. */
+export const validSession = (_id: string, value: unknown): string | null => sessionProblem(value);
+export const validItem = (_id: string, value: unknown): string | null => itemProblem(value);
+
+// ---------------------------------------------------------------- opening a session
+
+export interface Opening { session: string; title: string; kind: Kind; starts?: number; ends?: number }
+
+/**
+ * What another app asked Creative to open (Schedule's "Join in Mini"), or null when the request cannot be read.
+ * A title that is too long is cut, an unknown kind becomes a meeting, and times that do not make sense are dropped:
+ * the session still opens.
+ */
+export function parseParams(params: unknown): Opening | null {
+  if (!isRecord(params) || typeof params.session !== "string" || !SESSION_ID.test(params.session)) return null;
+  const title = typeof params.title === "string" ? params.title.trim().slice(0, LIMITS.title) : "";
+  const out: Opening = { session: params.session, title: title || "Untitled session", kind: isKind(params.kind) ? params.kind : "meeting" };
+  if (isTime(params.starts) && isTime(params.ends) && params.ends > params.starts) { out.starts = params.starts; out.ends = params.ends; }
+  return out;
+}
+
+/** The id of a session started here rather than from the Schedule. `random` is a number in [0, 1). */
+export function newSessionId(now: number, random: number): string {
+  return `c${now.toString(36)}${Math.floor(random * 36 ** 4).toString(36).padStart(4, "0")}`;
+}
+
+/** Whether the list already says this about the session, so that opening it writes nothing. */
+export function sameSession(a: SessionInfo | undefined, o: Opening): boolean {
+  return !!a && a.title === o.title && a.kind === o.kind && a.starts === o.starts && a.ends === o.ends;
+}
+
+export interface Listed extends Opening { by: Person; at: number }
+export interface SessionList { now: Listed[]; next: Listed[]; earlier: Listed[] }
+
+/**
+ * The sessions of a workspace in the order they are worth reading: the ones whose time is now, the ones still to
+ * come (soonest first), then everything else, most recent first. A session without a time counts from when it was made.
+ */
+export function listSessions(entries: Iterable<Entry<SessionInfo>>, now: number): SessionList {
+  const out: SessionList = { now: [], next: [], earlier: [] };
+  for (const e of entries) {
+    if (!SESSION_ID.test(e.id) || sessionProblem(e.value) !== null) continue;
+    const { title, kind, starts, ends, by, at } = e.value;
+    const row: Listed = { session: e.id, title, kind, by, at, ...(starts !== undefined && ends !== undefined ? { starts, ends } : {}) };
+    if (starts !== undefined && ends !== undefined && starts <= now && now < ends) out.now.push(row);
+    else if (starts !== undefined && starts > now) out.next.push(row);
+    else out.earlier.push(row);
+  }
+  const when = (r: Listed) => r.starts ?? r.at;
+  out.now.sort((a, b) => when(a) - when(b) || a.session.localeCompare(b.session));
+  out.next.sort((a, b) => when(a) - when(b) || a.session.localeCompare(b.session));
+  out.earlier.sort((a, b) => when(b) - when(a) || a.session.localeCompare(b.session));
+  return out;
+}
+
+// ---------------------------------------------------------------- the board
+
+export const voteId = (card: string, person: string): string => `v:${card}:${person}`;
+
+export interface CardView { id: string; card: Card; votes: number; mine: boolean; voters: string[] }
+export interface LaneView { lane: Lane; cards: CardView[] }
+export interface Board { lanes: LaneView[]; cards: number; votes: number }
+
+/**
+ * A room's entries as the board of a session of this kind. Cards keep the order they were written in, or go by
+ * votes when asked. A card whose lane this kind does not have (the kind was changed, or another version wrote it)
+ * is shown in the first lane rather than lost. A person counts once per card, and a vote for a card that is gone
+ * counts for nothing.
+ */
+export function boardOf(entries: Iterable<Entry<Item>>, kind: Kind, me: string, byVotes = false): Board {
+  const cards = new Map<string, CardView>();
+  const votes: Vote[] = [];
+  for (const e of entries) {
+    if (itemProblem(e.value) !== null) continue;
+    if (e.value.t === "card") cards.set(e.id, { id: e.id, card: e.value, votes: 0, mine: false, voters: [] });
+    else votes.push(e.value);
+  }
+  const seen = new Set<string>();
+  let counted = 0;
+  for (const v of votes.sort((a, b) => a.at - b.at)) {
+    const view = cards.get(v.card);
+    const key = voteId(v.card, v.by.id);
+    if (!view || seen.has(key)) continue;
+    seen.add(key);
+    view.votes++; counted++;
+    view.voters.push(v.by.name);
+    if (v.by.id === me) view.mine = true;
+  }
+  const lanes = LANES[kind].map((lane): LaneView => ({ lane, cards: [] }));
+  for (const view of cards.values()) (lanes.find((l) => l.lane.id === view.card.lane) ?? lanes[0]!).cards.push(view);
+  const written = (a: CardView, b: CardView) => a.card.at - b.card.at || a.id.localeCompare(b.id);
+  for (const l of lanes) l.cards.sort(byVotes ? (a, b) => b.votes - a.votes || written(a, b) : written);
+  return { lanes, cards: cards.size, votes: counted };
+}
+
+/** The lane a card is shown in for this kind of session. */
+export function laneOf(card: Card, kind: Kind): Lane {
+  return LANES[kind].find((l) => l.id === card.lane) ?? LANES[kind][0]!;
+}
+
+/** The writes that take a card away together with every vote for it. */
+export function removalOf(entries: Iterable<Entry<Item>>, card: string): { op: "del"; id: string }[] {
+  const ops: { op: "del"; id: string }[] = [{ op: "del", id: card }];
+  for (const e of entries) if (e.value.t === "vote" && e.value.card === card) ops.push({ op: "del", id: e.id });
+  return ops;
+}
+
+/** A card's text as one short line, for a label or the name of what someone is looking at. */
+export function oneLine(text: string, max = 60): string {
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
+}
+
+/** What the session came to, as Markdown that reads well pasted into a note or a message. */
+export function summaryOf(title: string, kind: Kind, board: Board): string {
+  const out = [`# ${title}`, "", `${KIND_LABEL[kind]} · ${board.cards === 1 ? "1 card" : `${board.cards} cards`}`];
+  for (const { lane, cards } of board.lanes) {
+    out.push("", `## ${lane.title}`, "");
+    if (cards.length === 0) { out.push("Nothing here."); continue; }
+    for (const c of cards) {
+      const votes = c.votes === 0 ? "" : c.votes === 1 ? " (1 vote)" : ` (${c.votes} votes)`;
+      out.push(`- ${c.card.text.replace(/\s+/g, " ").trim()}${votes} — ${c.card.by.name}`);
+    }
+  }
+  return `${out.join("\n")}\n`;
+}

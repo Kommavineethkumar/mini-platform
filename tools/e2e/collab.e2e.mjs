@@ -23,7 +23,7 @@
 // and a last check greps --out for each one.
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, createPrivateKey, generateKeyPairSync, randomBytes, sign as cryptoSign } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
@@ -253,7 +253,7 @@ console.error = (...a) => { sdkLog.push({ at: new Date().toISOString(), text: re
 
 // ---- run state
 const people = {};
-let A, B, C, D, E, G, VW, ORG, WS, opToken;
+let A, B, C, D, E, G, VW, RITA, SAM, ORG, WS, opToken;
 const roomName = (s) => `${ROOM}-${s}-${run}`.slice(0, 64);
 const portalEpoch = async () => (await pcall("GET", `/orgs/${ORG}/events?since=0`, opToken)).epoch;
 async function portalUp() {
@@ -271,8 +271,8 @@ async function feedsLive(room, pairs = [[A, B], [B, A]], ms = 30000) {
     if (ok) return r1(now() - t0);
   }
 }
-async function bothOnline() {
-  for (const h of [A, B]) await until(`${h.label} account online`, async () => (await h.call("GET", "/api/v1/contexts")).json.accounts.find((a) => a.id === h.acct)?.status === "online" || (await h.call("POST", `/api/v1/accounts/${h.acct}/refresh`, {}, { allow: ["*"] }), false), 30000, 500);
+async function bothOnline(hosts = [A, B]) {
+  for (const h of hosts) await until(`${h.label} account online`, async () => (await h.call("GET", "/api/v1/contexts")).json.accounts.find((a) => a.id === h.acct)?.status === "online" || (await h.call("POST", `/api/v1/accounts/${h.acct}/refresh`, {}, { allow: ["*"] }), false), 30000, 500);
 }
 
 // ================================================================== scenarios
@@ -553,6 +553,139 @@ async function offlineReconnect() {
 }
 
 /**
+ * Prompt 16: a small team's rollout and recovery on disposable data. An external teammate (org guest) and a second teammate
+ * (member) join from fresh profiles, share one review task, and the guest keeps one private local item. Then a clean portal
+ * restart with work queued during the outage, and a cold backup → later change → restore. After each step: the task reopens
+ * for both, its audience and audit history hold, the queued write lands exactly once, and the private item never reaches the
+ * portal. The restart stands in for an upgrade (same binary); the old → new binary step is tools/portal-drill/drill.py.
+ * The steps an operator repeats by hand are docs/dev/PORTAL_RUNBOOK.md § Rollout rehearsal.
+ */
+async function rolloutRehearsal() {
+  const m = (metrics.scenarios["rollout-rehearsal"] = {});
+  const pw = () => secret(randomBytes(12).toString("base64url"));
+  const invite = async (k, role, workspaceIds) => {
+    const email = `${k}-${run}@collab-e2e.test`;
+    return { email, name: k, password: pw(), invite: secret((await pcall("POST", `/orgs/${ORG}/invites`, opToken, { email, role, workspaceIds })).token) };
+  };
+  if (!RITA) {
+    people.rita = await invite("rita", "guest", [WS]);
+    people.sam = await invite("sam", "member", [WS]);
+    [RITA, SAM] = await Promise.all([startHost("R"), startHost("S")]);
+    await joinHost(RITA, people.rita, { org: ORG, ws: WS });
+    await joinHost(SAM, people.sam, { org: ORG, ws: WS });
+  }
+  // the audience control: in the org, not in the workspace
+  const olly = await invite("olly", "member", []);
+  const ollyToken = secret((await pcall("POST", "/auth/register", null, { email: olly.email, name: "Olly", password: olly.password, inviteToken: olly.invite })).token);
+  const outsiderStatus = async () => (await fetch(`${portal.url}/portal/v1/workspaces/${enc(WS)}/board`, { headers: { Authorization: `Bearer ${ollyToken}` } })).status;
+  const pr = (h, method, path, body) => h.call(method, `/api/v1/portal/${h.acct}/${path}`, body).then((r) => r.json);
+
+  const title = `Review the rollout notes ${run}`;
+  const task = (await pr(SAM, "POST", `workspaces/${enc(WS)}/tasks`, { title })).task;
+  await pr(SAM, "POST", `tasks/${enc(task.id)}/move`, { column: "review" });
+  const marker = `p16-private-${randomBytes(9).toString("hex")}`, privKey = `p16/private/${run}`;
+  await RITA.app("POST", "/api/v1/cap/storage.kv/set", { key: privKey, value: { note: marker } });
+
+  const board = async (h) => (await pr(h, "GET", `workspaces/${enc(WS)}/board`)).tasks ?? [];
+  const audit = async () => {
+    const rows = [];
+    for (const action of ["task.create", "task.update", "task.move"]) rows.push(...((await pcall("GET", `/orgs/${ORG}/audit?action=${action}`, opToken)).audit ?? []).filter((a) => a.targetId === task.id));
+    return JSON.stringify(rows.map((a) => `${a.action}:${a.actorId ?? a.actor?.id}:${a.detail?.to ?? (Array.isArray(a.detail?.fields) ? a.detail.fields : Object.keys(a.detail?.fields ?? {})).join("+")}`).sort());
+  };
+  // every file under the portal data dir (SQLite, WAL, blobs) and the other teammate's profile, scanned for the marker
+  const filesUnder = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? filesUnder(join(dir, e.name)) : e.isFile() ? [join(dir, e.name)] : []));
+  const leaks = () => [portal.data, join(SAM.dir, "profile")].flatMap((d) => filesUnder(d)).filter((f) => statSync(f).size < 512 * 1024 * 1024 && readFileSync(f).includes(marker)).map((f) => f.replace(tmpRoot, "$TMP"));
+  const verify = async (stage, want, auditWant) => {
+    const [r, s] = await Promise.all([board(RITA), board(SAM)]);
+    const rt = r.filter((t) => t.title?.startsWith(title)), st = s.filter((t) => t.title?.startsWith(title));
+    must(rt.length === 1 && st.length === 1, `${stage}: the shared task shows ${rt.length}× for Rita (guest) and ${st.length}× for Sam, not once each`);
+    must(rt[0].id === task.id && rt[0].column === "review" && rt[0].title === want, `${stage}: Rita reopens ${JSON.stringify({ id: rt[0].id, column: rt[0].column, title: rt[0].title })}`);
+    const out = await outsiderStatus();
+    must(out === 403 || out === 404, `${stage}: an org member outside the workspace got ${out} on its board`);
+    const a = await audit();
+    must(a === auditWant, `${stage}: the task's audit history is ${a}, not ${auditWant}`);
+    const leak = leaks();
+    must(leak.length === 0, `${stage}: the private local item reached ${leak.join(", ")}`);
+    const kept = (await RITA.app("POST", "/api/v1/cap/storage.kv/get", { key: privKey })).json?.value?.note;
+    must(kept === marker, `${stage}: Rita's private item is gone from her own profile`);
+    return { outsider: out, auditRows: JSON.parse(a).length };
+  };
+
+  const room = roomName("rollout");
+  const ss = await sdkRoom(SAM, room);
+  try {
+    must(ss.room.status === "live", `Sam's room before the restart: ${ss.room.status}`);
+    must(!(await ss.room.update("before", { v: "online" })).pending, "Sam's online write was not numbered");
+    const head0 = (await getRoom(A, room)).head;
+    const auditBefore = await audit();
+    m.joined = await verify("after joining", title, auditBefore);
+
+    // ---- 1. restart (the upgrade stand-in): stop cleanly, queue work while it is down, start on the same data dir
+    await stop(portal.p);
+    must((await ss.room.update("queued", { v: "while-down" })).pending === true, "the outage write was not queued");
+    m.taskPatchWhileDown = (await SAM.call("PATCH", `/api/v1/portal/${SAM.acct}/tasks/${enc(task.id)}`, { title: `${title} (down)` }, { allow: ["*"] })).status;
+    must(m.taskPatchWhileDown >= 400, `a task edit while the portal was down answered ${m.taskPatchWhileDown}: the runbook says it fails and is retried by hand`);
+    await sleep(1000);
+    await startPortal();
+    await bothOnline([A, RITA, SAM]);
+    await until("Sam's queued write to reach the portal", async () => (await getRoom(A, room)).entries?.queued?.value?.v === "while-down", CONVERGE_MS, 100);
+    await until("Sam's queue to drain", async () => (await ss.queue()).length === 0, 10000, 100);
+    await sleep(1500); // a second flush of the same queue would land in this window
+    const queuedOps = async () => ((await getRoom(A, room, head0)).ops ?? []).filter((o) => o.id === "queued").map((o) => `${o.seq}:${o.value?.v}`);
+    m.queuedOpsAfterRestart = await queuedOps();
+    must(m.queuedOpsAfterRestart.length === 1, `the queued write reached the portal ${m.queuedOpsAfterRestart.length}× after the restart: ${JSON.stringify(m.queuedOpsAfterRestart)}`);
+    m.restarted = await verify("after restart", title, auditBefore);
+
+    // ---- 2. restore: cold backup, a change after it, lose the dir, restore the copy
+    await stop(portal.p);
+    const backup = join(tmpRoot, "portal-backup");
+    rmSync(backup, { recursive: true, force: true });
+    cpSync(portal.data, backup, { recursive: true });
+    await startPortal();
+    await bothOnline([A, RITA, SAM]);
+    await pr(SAM, "PATCH", `tasks/${enc(task.id)}`, { title: `${title} (after backup)` });
+    const late = await until("Sam's post-backup room write to be numbered", async () => { const r = await ss.room.update("afterBackup", { v: "post-backup" }); return r.pending ? null : r; }, 15000, 500);
+    m.afterBackupSeq = late.seq;
+    const epochBefore = await portalEpoch();
+    await stop(portal.p);
+    rmSync(portal.data, { recursive: true, force: true });
+    cpSync(backup, portal.data, { recursive: true });
+    await startPortal();
+    m.epochChangedOnRestore = (await portalEpoch()) !== epochBefore;
+    await bothOnline([A, RITA, SAM]);
+    m.restored = await verify("after restore", title, auditBefore);
+    m.queuedOpsAfterRestore = await queuedOps();
+    must(m.queuedOpsAfterRestore.length === 1, `the queued write is in the restored portal ${m.queuedOpsAfterRestore.length}×: ${JSON.stringify(m.queuedOpsAfterRestore)}`);
+    // The backup predates Sam's post-backup room write: his host saw the epoch change and re-sends it (docs/PORTAL_API.md,
+    // "Restore and resend"). It must land once: a second landing would renumber its row, and the writes the backup
+    // already held must not be sent again at all.
+    const backAt = await until("Sam's post-backup write to be re-sent into the restored portal", async () => { const e = (await getRoom(A, room)).entries?.afterBackup; return e?.value?.v === "post-backup" ? e.seq : null; }, CONVERGE_MS, 200);
+    await sleep(2000); // a second re-send (or a second resync) would land in this window
+    const rows = (await getRoom(A, room)).entries ?? {};
+    m.afterBackupWriteInRestoredPortal = rows.afterBackup?.value?.v ?? null;
+    must(rows.afterBackup?.seq === backAt, `the post-backup write landed again after its re-send (seq ${backAt} → ${rows.afterBackup?.seq})`);
+    must(JSON.stringify(await queuedOps()) === JSON.stringify(m.queuedOpsAfterRestore), `a write the backup held was re-sent: ${JSON.stringify(await queuedOps())} vs ${JSON.stringify(m.queuedOpsAfterRestore)}`);
+    must(rows.before?.value?.v === "online" && rows.before.seq <= head0, `a write the backup held was re-sent: before is ${JSON.stringify(rows.before)}`);
+    // both teammates see it once: Sam's own room, and a fresh room on A's host
+    const aRoom = await sdkRoom(A, room);
+    try {
+      const once = (r) => r.entries().filter((e) => e.id === "afterBackup" && e.value?.v === "post-backup").length;
+      await until("Sam's room to show the re-sent write", async () => once(ss.room) === 1, CONVERGE_MS, 100);
+      await until("A's room to show the re-sent write", async () => once(aRoom.room) === 1, CONVERGE_MS, 100);
+      m.afterBackupSeenBy = { sam: once(ss.room), a: once(aRoom.room) };
+    } finally { aRoom.close(); }
+    // and the team can keep working: a new write from Sam reaches A
+    const fresh = await until("a post-restore write to be numbered", async () => { const r = await ss.room.update("afterRestore", { v: "works" }); return r.pending ? null : r; }, 30000, 500);
+    await until("A to see the post-restore write", async () => (await getRoom(A, room)).entries?.afterRestore?.seq === fresh.seq, CONVERGE_MS, 100);
+    // the audience after the restore: the guest still reads but may not write (docs/PORTAL_API.md: 403 for guests), Sam still writes
+    m.guestCommentStatus = (await RITA.call("POST", `/api/v1/portal/${RITA.acct}/tasks/${enc(task.id)}/comments`, { body: "Reopened." }, { allow: ["*"] })).status;
+    must(m.guestCommentStatus === 403, `the guest's comment after the restore answered ${m.guestCommentStatus}, not 403`);
+    await pr(SAM, "POST", `tasks/${enc(task.id)}/comments`, { body: "Reopened after the restore." });
+    return { ...m, outsider: m.restored.outsider };
+  } finally { ss.close(); await portalUp(); }
+}
+
+/**
  * The real shell (served by host A, Chrome via playwright-core) with Notes open in the team workspace. B writes a note into
  * Notes' team room; does A's open Notes view show it without a reload? A reload is the control: it proves the doc has it
  * and the view can render it. Corroborates the Node SDK room result through the real bridge and app bundle.
@@ -592,6 +725,133 @@ async function notesUiLive() {
       must(false, `A's open Notes view did not show B's note within 10 s (A's app socket carried it after ${appFeed} ms); it appears after a reload`, m);
     }
     return m;
+  } finally { await browser.close(); }
+}
+
+/**
+ * The project brief in Notes (apps/notes/src/brief.ts, BriefPanel.tsx; handoff Prompt 31) in the real Notes bundle, between
+ * two members (Alice on A, Bob on B) and a read-only workspace viewer (Vera on VW) on this run's disposable Portal. It runs in
+ * the WORKSPACE scope: the harness has no project scope yet, so this is the narrowest shared scope that exists. Alice adds
+ * two sections; Bob sees them live and who is editing; Alice and Bob each change a different section and both edits land;
+ * both change the same lines, the later one is kept as Bob's draft, never written over Alice's, and Bob recovers it with
+ * "Keep both"; Bob closes and reopens Notes and the brief is all there; Vera reads it, sees no way to edit, and the
+ * portal refuses her raw write.
+ */
+async function notesBrief() {
+  if (APP !== "dev.mini.notes") throw new Inconclusive(`skipped: drives the Notes UI, and --app is ${APP}`);
+  const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
+  if (!existsSync(CHROME)) throw new Inconclusive(`Chrome not found at ${CHROME} (set CHROME=)`);
+  const { chromium } = await import("playwright-core");
+  const browser = await chromium.launch({ executablePath: CHROME, args: ["--no-sandbox"] });
+  const m = (metrics.scenarios["notes-brief"] = {});
+  const ROOM_BRIEF = "notes.brief"; // apps/notes/src/brief.ts BRIEF_ROOM
+  const notesFrame = (page) => page.frames().filter((x) => x !== page.mainFrame() && !x.isDetached() && x.url().includes(`/apps/${APP}/`)).at(-1);
+  const openBrief = async (host, page) => {
+    page ??= await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    await page.goto(host.url);
+    await page.getByRole("complementary", { name: "Sidebar" }).waitFor({ timeout: 30000 });
+    await page.getByRole("toolbar", { name: "Favourites and apps" }).getByRole("button", { name: "Notes", exact: true }).click({ timeout: 15000 });
+    await (await until("the Notes frame", () => notesFrame(page), 30000, 100)).waitForSelector("button", { timeout: 20000 });
+    const v = { page };
+    Object.defineProperty(v, "f", { get: () => notesFrame(page) });
+    // The shell may replace the frame while it restores panes, so click until the brief stays open.
+    await until("the brief to open", async () => {
+      const f = v.f;
+      if (await f.locator(".brief .brief-head").isVisible().catch(() => false)) return true;
+      const btn = f.getByRole("button", { name: "Project brief", exact: true });
+      if ((await btn.count().catch(() => 0)) && (await btn.getAttribute("aria-pressed").catch(() => null)) !== "true") await btn.click({ timeout: 2000 }).catch(() => {});
+      return false;
+    }, 30000, 500);
+    say(`notes-brief: ${host.label} opened the brief`);
+    return v;
+  };
+  const section = (v, heading) => v.f.locator(`.brief-read[aria-label^="${heading}"]`);
+  const body = async (h, heading) => Object.values((await getRoom(h, ROOM_BRIEF)).entries ?? {}).find((e) => !e.tomb && e.value?.heading === heading)?.value?.body;
+  /** Opens the editor on `heading`, replaces its text and saves with Ctrl+Enter (the keyboard path). */
+  const write = async (v, heading, text, { save = true } = {}) => {
+    await v.f.getByRole("button", { name: `Edit ${heading}`, exact: true }).click({ timeout: 10000 });
+    const ed = v.f.locator(".brief-editor");
+    await ed.locator("textarea").fill(text);
+    if (save) await ed.locator("textarea").press("Control+Enter");
+  };
+  try {
+    await ensureViewer(ROOM_BRIEF, m);
+    const a = await openBrief(A), b = await openBrief(B);
+
+    // Alice adds two sections; each opens in the editor with the heading focused.
+    for (const [heading, text] of [["Goal", `Ship the beta ${run}.`], ["Risks", "None yet."]]) {
+      await a.f.getByRole("button", { name: "Add section", exact: true }).click({ timeout: 10000 });
+      const ed = a.f.locator(".brief-editor");
+      await ed.locator("input").fill(heading);
+      await ed.locator("textarea").fill(text);
+      await ed.locator("textarea").press("Control+Enter");
+      await ed.waitFor({ state: "detached", timeout: 10000 });
+    }
+    const t0 = now();
+    m.sectionsOnBMs = await section(b, "Risks").waitFor({ timeout: 10000 }).then(() => r1(now() - t0)).catch(() => null);
+    must(m.sectionsOnBMs != null, "Bob's open brief did not show Alice's sections within 10 s");
+
+    // Bob opens Goal; Alice sees him editing it.
+    await b.f.getByRole("button", { name: "Edit Goal", exact: true }).click();
+    m.presence = await section(a, "Goal").locator(".brief-editing").textContent({ timeout: 10000 }).catch(() => null);
+    must(/Bob is editing/.test(m.presence ?? ""), "Alice's brief does not show Bob editing Goal", m.presence);
+    await b.f.locator(".brief-editor").getByRole("button", { name: "Cancel", exact: true }).click();
+    await a.page.screenshot({ path: join(out, "notes-brief-A-presence.png") });
+
+    // Different sections: both land.
+    await write(a, "Goal", `Ship the beta to ten teams ${run}.`);
+    await write(b, "Risks", "Budget.");
+    m.differentSections = await until("both edits in the room", async () => {
+      const [g, r] = [await body(A, "Goal"), await body(A, "Risks")];
+      return g === `Ship the beta to ten teams ${run}.` && r === "Budget." ? { goal: g, risks: r } : null;
+    }, 10000, 200).catch(() => null);
+    must(m.differentSections, "an edit to a different section was lost", { goal: await body(A, "Goal"), risks: await body(A, "Risks") });
+
+    // Same lines: both open Goal, Alice saves first; Bob's later save is kept as his draft and the brief keeps Alice's line.
+    await section(b, "Goal").filter({ hasText: "ten teams" }).waitFor({ timeout: 10000 });
+    await write(a, "Goal", `Ship the beta in May ${run}.`, { save: false });
+    await write(b, "Goal", `Ship the beta to everyone ${run}.`, { save: false });
+    await a.f.locator(".brief-editor textarea").press("Control+Enter");
+    await until("Alice's save to land", async () => (await body(A, "Goal")) === `Ship the beta in May ${run}.`, 10000, 200);
+    await b.f.locator(".brief-editor textarea").press("Control+Enter");
+    await b.f.locator('[aria-label="Kept drafts"]').waitFor({ timeout: 10000 });
+    m.afterClash = await body(A, "Goal");
+    must(m.afterClash === `Ship the beta in May ${run}.`, "Bob's same-line edit overwrote Alice's", m.afterClash);
+    await b.page.screenshot({ path: join(out, "notes-brief-B-kept-draft.png") });
+    await b.f.getByRole("button", { name: "Compare…", exact: true }).click();
+    const dialog = b.f.getByRole("dialog");
+    m.compare = (await dialog.textContent({ timeout: 10000 })) ?? "";
+    must(m.compare.includes(`Yours: Ship the beta to everyone ${run}.`) && m.compare.includes(`Shared: Ship the beta in May ${run}.`), "the compare panel does not show both versions", m.compare);
+    await dialog.getByRole("button", { name: "Keep both", exact: true }).click();
+    m.recovered = await until("both lines in Goal", async () => { const g = await body(A, "Goal"); return g?.includes("in May") && g.includes("to everyone") ? g : null; }, 10000, 200).catch(() => null);
+    must(m.recovered, "Keep both did not put both versions in the brief", await body(A, "Goal"));
+    must((await b.f.locator('[aria-label="Kept drafts"]').count()) === 0, "the recovered draft is still listed");
+
+    // Bob closes and reopens Notes: the brief is all there.
+    await openBrief(B, b.page);
+    await section(b, "Goal").filter({ hasText: "to everyone" }).waitFor({ timeout: 10000 });
+    m.reopened = await b.f.locator(".brief-read").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
+    must(m.reopened.join() === "Goal,Risks", "the reopened brief does not hold Goal and Risks", m.reopened);
+
+    // Vera (viewer) reads it, has no way to edit, and the portal refuses her raw write.
+    const v = await openBrief(VW);
+    await section(v, "Goal").filter({ hasText: "in May" }).waitFor({ timeout: 15000 });
+    m.viewer = {
+      note: (await v.f.locator(".brief [role=note]").allTextContents()).join(" "),
+      editButtons: await v.f.getByRole("button", { name: /^(Edit|Delete) |^Add section$/ }).count(),
+      textareas: await v.f.locator(".brief textarea").count(),
+    };
+    const refused = await postOps(VW, ROOM_BRIEF, [{ op: "set", id: "s_vera", value: { id: "s_vera", heading: "Vera", body: "no" } }], { allow: [403] });
+    m.viewer.rawWrite = refused.status;
+    await v.page.screenshot({ path: join(out, "notes-brief-viewer.png") });
+    must(m.viewer.editButtons === 0 && m.viewer.textareas === 0, "the viewer has a way to edit the brief", m.viewer);
+    must(/read this brief but not edit it/.test(m.viewer.note), "the viewer's brief does not say why they cannot edit", m.viewer);
+    must(refused.status === 403, `the portal answered the viewer's write with ${refused.status}`, refused.json);
+    m.screenshots = ["notes-brief-A-presence.png", "notes-brief-B-kept-draft.png", "notes-brief-viewer.png"];
+    return m;
+  } catch (e) {
+    for (const [i, p] of browser.contexts().flatMap((c) => c.pages()).entries()) await p.screenshot({ path: join(out, `notes-brief-fail-${i}.png`) }).catch(() => {});
+    throw e;
   } finally { await browser.close(); }
 }
 
@@ -679,6 +939,35 @@ async function canvasUiLive() {
 }
 
 /**
+ * Vera, on a host of her own (VW): in the org and the workspace with the workspace role viewer. Made once and reused by
+ * the scenarios that need a read-only member; `room` is the room whose answer must say viewer before going on. The first
+ * caller records how it went in `m` (viewerRoom, viewerHostRole).
+ */
+async function ensureViewer(room, m) {
+  if (!VW) {
+    const email = `vera-${run}@collab-e2e.test`;
+    const invite = secret((await pcall("POST", `/orgs/${ORG}/invites`, opToken, { email, role: "member", workspaceIds: [WS] })).token);
+    people.vera = { email, name: "Vera", password: secret(randomBytes(12).toString("base64url")), invite };
+    VW = await startHost("V");
+    await joinHost(VW, people.vera, { org: ORG, ws: WS });
+    await pcall("POST", `/workspaces/${enc(WS)}/members`, opToken, { userId: await userOf(VW), role: "viewer" });
+    // The room reports the role the portal resolves for the reader: viewer, so canWrite is false.
+    m.viewerRoom = await until("the portal to answer Vera as a viewer", async () => {
+      const r = await getRoom(VW, room).catch(() => null);
+      return r?.role === "viewer" ? { role: r.role, canWrite: r.capabilities?.canWrite } : null;
+    }, 30000, 500);
+    must(m.viewerRoom.canWrite === false, "the viewer's room says they can write", m.viewerRoom);
+    // The shell scopes the app from the host's account tree, which learns the new role on a refresh.
+    m.viewerHostRole = await until("Vera's host to hold the viewer role", async () => {
+      await VW.call("POST", `/api/v1/accounts/${VW.acct}/refresh`, {}, { allow: ["*"] });
+      const a = (await VW.call("GET", "/api/v1/contexts")).json.accounts.find((x) => x.id === VW.acct);
+      const role = a?.orgs.find((o) => o.id === ORG)?.workspaces.find((w) => w.id === VW.wsId)?.role;
+      return role === "viewer" ? role : null;
+    }, 30000, 500);
+  }
+}
+
+/**
  * Comments on frames (apps/canvas/src/feedback.ts, FeedbackPanel.tsx) in the real Canvas bundle, live between two people and
  * a read-only viewer through the real portal. Two frames are written as raw room ops (so their ids and places are known), then
  * everything else happens in the UI: Alice comments on frame X, Bob's open canvas shows the marker on exactly X, Bob replies
@@ -693,28 +982,7 @@ async function canvasFeedback() {
   // World boxes; root shapes with the highest positions, so nothing drawn earlier covers them.
   const frame = (x, pos) => ({ kind: "frame", parent: { id: "root", pos }, x, y: 300, w: 160, h: 120, rot: 0, fill: "none", stroke: "neutral" });
   try {
-    // Vera: in the org and the workspace, with the workspace role viewer.
-    if (!VW) {
-      const email = `vera-${run}@collab-e2e.test`;
-      const invite = secret((await pcall("POST", `/orgs/${ORG}/invites`, opToken, { email, role: "member", workspaceIds: [WS] })).token);
-      people.vera = { email, name: "Vera", password: secret(randomBytes(12).toString("base64url")), invite };
-      VW = await startHost("V");
-      await joinHost(VW, people.vera, { org: ORG, ws: WS });
-      await pcall("POST", `/workspaces/${enc(WS)}/members`, opToken, { userId: await userOf(VW), role: "viewer" });
-      // The room reports the role the portal resolves for the reader: viewer, so canWrite is false.
-      m.viewerRoom = await until("the portal to answer Vera as a viewer", async () => {
-        const r = await getRoom(VW, ROOM_FB).catch(() => null);
-        return r?.role === "viewer" ? { role: r.role, canWrite: r.capabilities?.canWrite } : null;
-      }, 30000, 500);
-      must(m.viewerRoom.canWrite === false, "the viewer's room says they can write", m.viewerRoom);
-      // The shell scopes the app from the host's account tree, which learns the new role on a refresh.
-      m.viewerHostRole = await until("Vera's host to hold the viewer role", async () => {
-        await VW.call("POST", `/api/v1/accounts/${VW.acct}/refresh`, {}, { allow: ["*"] });
-        const a = (await VW.call("GET", "/api/v1/contexts")).json.accounts.find((x) => x.id === VW.acct);
-        const role = a?.orgs.find((o) => o.id === ORG)?.workspaces.find((w) => w.id === VW.wsId)?.role;
-        return role === "viewer" ? role : null;
-      }, 30000, 500);
-    }
+    await ensureViewer(ROOM_FB, m);
     const bob = await userOf(B);
 
     await postOps(A, CANVAS_ROOM_NAME, [{ op: "set", id: X, value: frame(0, "zzzzzzzz1") }, { op: "set", id: Y, value: frame(400, "zzzzzzzz2") }]);
@@ -1514,7 +1782,7 @@ async function botWorldUp() {
     const { json } = await H.call("POST", "/api/v1/actions/invoke", { action: "agent.bot.work.v1", input: { op: "rules", botId, rules: r, ...(confirm ? { confirm } : {}) }, waitMs: 30000 }, { allow: ["*"] });
     return json;
   };
-  botWorld = { H, pr, org, ws, owner, bots, model, cole, kvGet, task, settled, rules };
+  botWorld = { H, pr, org, ws, owner, bots, model, cole, kvGet, task, settled, rules, agentToken };
   // the host's feed must be live, or the event that wakes the router is only seen at the next resync
   botWorld.feedLiveMs = await feedsLive(roomName("bot-work"), [[H, H]]);
   return botWorld;
@@ -1577,6 +1845,126 @@ async function botTaskColleague() {
   m.final = after.task.work.state;
   const landed = after.comments.filter((c) => c.from === w.bots.solo.address);
   must(post.output?.outcome === "done" && m.final === "done" && landed.length === 1 && landed[0].body === shown, "the approved report did not land once, as shown", m);
+  return m;
+}
+
+/**
+ * A bot's result becomes a teammate's review (docs/design/portal-collaboration-and-pm.md): Hana's bot runs her task headless and
+ * brings the card to Review as the Agent; Cole, a second profile in the same workspace, reads the report, asks for changes, then
+ * marks the review complete; each decision reaches Hana and the audit log. The bot cannot close out its own work, a reconnect
+ * posts nothing twice, and a rejection restarts nothing.
+ */
+async function botTaskReview() {
+  const w = await botWorldUp();
+  const m = (metrics.scenarios["bot-task-review"] = {});
+  const title = `Review task ${run}`;
+  const made = (await w.pr("POST", `workspaces/${enc(w.ws)}/tasks`, { title, notes: "Check the release notes.", assignee: w.bots.solo.address })).task;
+  const done = await w.settled(made.id, ["done", "failed", "waiting_owner"]);
+  must(done.task.work.state === "done", `the work ended ${done.task.work.state}: ${done.task.work.error ?? ""}`, done.task.work);
+  // as Cole sees it: the card in Review, the bot's report (what it checked) once, and the work done (the result is current)
+  const coleTask = async () => pcall("GET", `/tasks/${enc(made.id)}`, w.cole.token);
+  const coleComments = async () => (await pcall("GET", `/tasks/${enc(made.id)}/comments`, w.cole.token)).comments;
+  const seen = await until("the card in Review for Cole", async () => { const t = (await coleTask()).task; return t.column === "review" ? t : null; }, 10000, 200);
+  m.reviewSeen = { column: seen.column, work: seen.work?.state ?? null };
+  const reports = (await coleComments()).filter((c) => c.from === w.bots.solo.address);
+  m.reports = reports.length;
+  must(reports.length === 1 && reports[0].via === "Solo" && reports[0].body === `Report: ${title}`, "Cole does not see the bot's report once", reports);
+  // a reconnect (the Agent running the same task again) posts nothing twice
+  const again = (await w.H.call("POST", "/api/v1/actions/invoke", { action: "agent.bot.work.v1", input: { op: "run", taskId: made.id, host: "harness" }, waitMs: 30000 })).json;
+  m.rerun = again.output?.outcome ?? again.status;
+  must(again.output?.outcome !== "done", `a second run of finished work posted again: ${JSON.stringify(again).slice(0, 300)}`, m);
+  // the Agent cannot mark its own work approved: its portal access moving the card to Done as the bot is refused
+  const raw = async (method, path, body) => (await w.H.call("POST", "/api/v1/cap/portal.api/request", { method, path, body, account: w.H.acct }, { token: w.agentToken, allow: ["*"] })).json;
+  const finish = await raw("PATCH", `tasks/${made.id}`, { column: "done", via: "Solo" });
+  const viaMove = await raw("POST", `tasks/${made.id}/move`, { column: "done", via: "Solo" });
+  m.botFinish = [finish?.status, viaMove?.status];
+  must(finish?.status === 403 && viaMove?.status === 403, `the bot closed out its own work: ${JSON.stringify([finish, viaMove]).slice(0, 300)}`, m);
+  // Cole asks for changes: a comment and the card back to Doing, through the task flow
+  const calls = w.model.calls.length;
+  await pcall("POST", `/tasks/${enc(made.id)}/comments`, w.cole.token, { body: "Changes requested: link the changelog." });
+  await pcall("POST", `/tasks/${enc(made.id)}/move`, w.cole.token, { column: "doing" });
+  const back = await w.task(made.id);
+  m.afterChanges = { column: back.task.column, work: back.task.work?.state };
+  must(back.task.column === "doing" && back.comments.some((c) => c.body === "Changes requested: link the changelog."), "Hana does not see Cole's decision", m);
+  await sleep(1500);
+  const still = await w.task(made.id);
+  must(still.task.work?.state === "done" && w.model.calls.length === calls && still.comments.filter((c) => c.from === w.bots.solo.address).length === 1, "the rejected review restarted the bot", { work: still.task.work, calls: w.model.calls.length - calls });
+  // Hana brings it back to Review herself, and Cole marks the review complete; Hana sees it Done
+  await w.pr("POST", `tasks/${enc(made.id)}/move`, { column: "review" });
+  await pcall("POST", `/tasks/${enc(made.id)}/move`, w.cole.token, { column: "done" });
+  const closed = await w.task(made.id);
+  m.final = closed.task.column;
+  must(closed.task.column === "done", "Cole's completed review did not reach Hana", m);
+  // the audit log names who made each move: the bot (under Hana, naming it) to Review, Cole to Doing and
+  // to Done, Hana herself back to Review
+  const audit = (await w.pr("GET", `orgs/${enc(w.org)}/audit?action=task.move`)).audit ?? [];
+  const moves = audit.filter((a) => a.targetId === made.id || a.target?.id === made.id || a.detail?.title === title)
+    .map((a) => `${a.actor?.email === people.hana.email ? "hana" : a.actor?.email === `cole-${run}@collab-e2e.test` ? "Cole" : a.actor?.email ?? a.actor?.name}>${a.detail?.to}${a.detail?.via ? `:${a.detail.via}` : ""}`).reverse();
+  m.audit = moves;
+  must(JSON.stringify(moves) === JSON.stringify(["hana>Review:Solo", "Cole>Doing", "hana>Review", "Cole>Done"]), "the audit log does not record who did what", moves);
+  return m;
+}
+
+/** One task waits on another (Prompt 15): a bot's task that depends on unfinished work is not claimed by the host and
+ *  not claimed by the Agent (asked again, the same answer), Hana and Cole see the same blockers, an agent cannot force it
+ *  past them, and an old client's edit leaves them alone. The blocker done, both see it unblocked; the portal starts
+ *  nothing; the host looks at the queue again and the run goes ahead as it would have (here, at Hana's Start). */
+async function botTaskBlocked() {
+  const w = await botWorldUp();
+  const m = (metrics.scenarios["bot-task-blocked"] = {});
+  const keysTitle = `Get the keys ${run}`;
+  const title = `Open the office ${run}`;
+  const blocker = (await w.pr("POST", `workspaces/${enc(w.ws)}/tasks`, { title: keysTitle })).task;
+  const made = (await w.pr("POST", `workspaces/${enc(w.ws)}/tasks`, { title, notes: "Unlock and open up." })).task;
+  const linked = (await w.pr("POST", `tasks/${made.id}/dependencies`, { dependsOnTaskId: blocker.id })).task;
+  must(linked.blocked === true, "the task is not blocked once it depends on unfinished work", linked);
+  // the same link again (a retry) is the same answer
+  const relinked = (await w.pr("POST", `tasks/${made.id}/dependencies`, { dependsOnTaskId: blocker.id })).task;
+  must(relinked.blockedBy.length === 1, "a retried link added a second blocker", relinked.blockedBy);
+  const queued = (await w.pr("PATCH", `tasks/${made.id}`, { assignee: w.bots.solo.address })).task;
+  must(queued.work?.state === "queued", "the bot's task was not queued", queued.work);
+  // two clients, one answer: Hana and Cole both see why it cannot start
+  const coleTask = async () => (await pcall("GET", `/tasks/${enc(made.id)}`, w.cole.token)).task;
+  const hanaTask = async () => (await w.task(made.id)).task;
+  const why = (t) => JSON.stringify([t.blocked, (t.blockedBy ?? []).map((b) => [b.id, b.title, b.done])]);
+  const expected = JSON.stringify([true, [[blocker.id, keysTitle, false]]]);
+  const seenBy = [why(await hanaTask()), why(await coleTask())];
+  m.blockedSeen = seenBy.map((v) => v === expected);
+  must(m.blockedSeen.every(Boolean), "Hana and Cole do not both see the blocker", { expected, seenBy });
+  // the host does not claim it: the work stays queued, the card in To Do, no model call, no report
+  await sleep(3000);
+  const held = await hanaTask();
+  m.whileBlocked = { work: held.work?.state, column: held.column, calls: w.model.calls.filter((c) => c.user.includes(title)).length };
+  must(m.whileBlocked.work === "queued" && m.whileBlocked.calls === 0, "blocked work was started", m.whileBlocked);
+  must(held.column === made.column, "the blocked card moved", m.whileBlocked);
+  // the Agent claiming it through its portal access is refused with the blockers, and a retry gets the same answer
+  const raw = async (method, path, body) => (await w.H.call("POST", "/api/v1/cap/portal.api/request", { method, path, body, account: w.H.acct }, { token: w.agentToken, allow: ["*"] })).json;
+  const claim = async () => raw("POST", `tasks/${made.id}/work`, { from: "queued", to: "claimed", host: "harness" });
+  const claims = [await claim(), await claim()];
+  m.agentClaims = claims.map((c) => c?.status);
+  must(claims.every((c) => c?.status === 409 && JSON.stringify(c).includes("blocked_by_dependencies") && JSON.stringify(c).includes(keysTitle)), `the Agent claimed a blocked task: ${JSON.stringify(claims).slice(0, 400)}`, m);
+  must((await hanaTask()).work?.state === "queued", "the refused claim left the work out of the queue", m);
+  // nor can it force the card past its blockers
+  const forced = await raw("POST", `tasks/${made.id}/move`, { column: "doing", force: true, via: "Solo" });
+  m.agentForce = forced?.status;
+  must(forced?.status === 409, `an agent forced a blocked task to start: ${JSON.stringify(forced).slice(0, 300)}`, m);
+  // an old client that knows nothing of dependencies edits the task: they stay
+  await pcall("PATCH", `/tasks/${enc(made.id)}`, w.cole.token, { notes: "Unlock, open up, put the kettle on." });
+  must((await coleTask()).blocked === true, "an old client's edit dropped the dependency", m);
+  // the blocker done: both see it unblocked at once, and the portal itself changed nothing on the task
+  const doneMove = await w.pr("POST", `tasks/${blocker.id}/move`, { column: "done" });
+  const right = await hanaTask();
+  m.unblocked = { hana: right.blocked, cole: (await coleTask()).blocked, done: right.blockedBy[0]?.done, column: right.column };
+  must(doneMove.task.column === "done" && m.unblocked.hana === false && m.unblocked.cole === false && m.unblocked.done === true, "the finished blocker is not reflected for both", m.unblocked);
+  must(right.column === made.column, "finishing the blocker moved the dependent card", m.unblocked);
+  // the host looks at the queue again: Cole wrote the notes, so the run waits for Hana to start it, and her Start runs it
+  const waiting = await w.settled(made.id, ["done", "failed", "waiting_owner"]);
+  m.after = [waiting.task.work.state, waiting.task.work.wait];
+  must(m.after[0] === "waiting_owner" && m.after[1] === "start", `the unblocked work did not wait for Hana: ${waiting.task.work.error ?? ""}`, m);
+  const start = (await w.H.call("POST", "/api/v1/actions/invoke", { action: "agent.bot.work.v1", input: { op: "start", taskId: made.id, host: "harness" }, waitMs: 60000 })).json;
+  m.start = start.output?.outcome ?? start.status;
+  must(start.status === "ok" && ["waiting", "done"].includes(start.output?.outcome), `Hana could not start the unblocked task: ${JSON.stringify(start).slice(0, 300)}`, m);
+  must(w.model.calls.filter((c) => c.user.includes(title)).length === 1, "the unblocked task did not run once", m);
   return m;
 }
 
@@ -2577,6 +2965,7 @@ const SCENARIOS = [
   { name: "delete-vs-late-write", run: deleteVsLateWrite },
   { name: "sdk-live-peer-write", run: sdkLivePeerWrite },
   { name: "notes-ui-live", run: notesUiLive },
+  { name: "notes-brief", run: notesBrief },
   { name: "canvas-ui-live", run: canvasUiLive },
   { name: "canvas-feedback", run: canvasFeedback },
   { name: "browser-walkthrough", run: browserWalkthrough },
@@ -2584,6 +2973,7 @@ const SCENARIOS = [
   { name: "standalone-org", run: standaloneOrg },
   { name: "portal-restart", run: portalRestart },
   { name: "offline-reconnect", run: offlineReconnect },
+  { name: "rollout-rehearsal", run: rolloutRehearsal },
   // ---- messaging: mini.messages through the hosts to the portal (collaboration-framework.md § Membership, § Hop cap).
   // All but messages-grant need an app holding collab.messages (--app dev.mini.canvas) and are inconclusive otherwise.
   { name: "messages-mention", run: messagesMention },
@@ -2600,6 +2990,8 @@ const SCENARIOS = [
   // ---- bot work: a host of its own (H) with the Agent and a scripted model
   { name: "bot-task-own", run: botTaskOwn },
   { name: "bot-task-colleague", run: botTaskColleague },
+  { name: "bot-task-review", run: botTaskReview },
+  { name: "bot-task-blocked", run: botTaskBlocked },
   { name: "bot-lead-subtasks", run: botLeadSubtasks },
   { name: "bot-task-edited", run: botTaskEdited },
   { name: "bot-private-default", run: botPrivateDefault },
@@ -2671,10 +3063,10 @@ try {
   checks.push({ name: "harness", status: "fail", ms: 0, error: redact(e.stack?.split("\n").slice(0, 4).join(" | ") ?? e) });
   say(`harness stopped: ${redact(e.message)}`);
 } finally {
-  for (const h of [A, B, C, D, E, G, VW]) { h?.rec?.close(); h?.shellRec?.close(); }
+  for (const h of [A, B, C, D, E, G, VW, RITA, SAM]) { h?.rec?.close(); h?.shellRec?.close(); }
   for (const p of procs) await stop(p);
   for (const p of portal.logs) writeFileSync(join(out, `portal-${portal.logs.indexOf(p) + 1}.log`), redact(p.log.replace(/\x1b\[[0-9;]*m/g, "").split("\n").slice(-400).join("\n")));
-  for (const h of [A, B, C, D, E, G, VW]) if (h) writeFileSync(join(out, `host-${h.label}.log`), redact(h.p.log.replace(/\x1b\[[0-9;]*m/g, "").split("\n").slice(-400).join("\n")));
+  for (const h of [A, B, C, D, E, G, VW, RITA, SAM]) if (h) writeFileSync(join(out, `host-${h.label}.log`), redact(h.p.log.replace(/\x1b\[[0-9;]*m/g, "").split("\n").slice(-400).join("\n")));
   // the log files (more detail than the console with MINI_LOG=debug), scrubbed like everything else
   for (const p of procs) {
     const dir = join(p.home, "logs");
@@ -2691,7 +3083,7 @@ metrics.meta.finishedAt = new Date().toISOString();
 metrics.sdkConsole = sdkLog.slice(0, 50);
 // what each host's events socket delivered to the app token, by type (diagnosis when a feed check fails)
 const byType = (rec) => rec?.frames.reduce((m, f) => ({ ...m, [f.ev.type]: (m[f.ev.type] ?? 0) + 1 }), {}) ?? null;
-metrics.eventFrames = Object.fromEntries([A, B, C, D, E, G].filter((h) => h?.rec).map((h) => [h.label, { app: byType(h.rec), shell: byType(h.shellRec) }]));
+metrics.eventFrames = Object.fromEntries([A, B, C, D, E, G, RITA, SAM].filter((h) => h?.rec).map((h) => [h.label, { app: byType(h.rec), shell: byType(h.shellRec) }]));
 writeFileSync(join(out, "metrics.json"), redact(JSON.stringify(metrics, null, 2)));
 writeFileSync(join(out, "checks.json"), redact(JSON.stringify(checks, null, 2)));
 const L = metrics.scenarios.latency;

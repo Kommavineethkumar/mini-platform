@@ -41,6 +41,21 @@ export default {
 };
 ```
 
+## Menu bar and notch island
+
+While Mini runs in the background its menu bar popover (and, on a MacBook with the setting on, the notch island) shows what your app is doing. You contribute data; the shell draws it, so there is no frame and nothing to style.
+
+- **A widget**: add `"menubar"` to its `placements`. The person can then place it with "Add to menu bar" in the Widget Gallery. It is drawn as one line: the title and the text of the widget's `glance`.
+
+  ```jsonc
+  { "id": "summary", "title": "System", "action": "sysmon.widget.summary.v1", "placements": ["sidebar", "topbar", "menubar", "dashboard"] }
+  ```
+
+- **Quick actions**: nothing new. The actions you declare under `topbar.actions` can be pinned to the menu bar by the person and run the same way.
+- **Live activities and status items** (`mini.notify.activity`, `mini.notify.status`): they appear on their own, with their buttons. The person can hide them per app in Customize….
+
+Everything shown is redacted while Mini is locked or Presenting, and quiet under Do Not Disturb. Contract: `docs/CONTRACT.md` § 3.7.
+
 ## Publishing
 
 Pack with `node tools/pack-apps.mjs --apps notes` (→ `packages/<appId>.minipkg`); scaffold a new app with `node tools/create-app.mjs <name>`. Install locally with `mini app install <file.minipkg> [--scope user|workspace|project] [--yes]`. Publish from Library › Publish in the shell, or `POST /api/v1/packages/publish` with `scope: {kind, id}` (kind `personal`/`user`, `project`, `workspace`, `org`, `public`; `id` as shown in the contexts tree; HOST_API § Apps). `mini app new|dev|pack|publish` are not implemented yet. User scope is private to you; project, workspace and org scopes wait for an approver (PORTAL_API.md § Roles). For hot reload, start `mini serve --dev` and `POST /api/v1/dev/link {path}`.

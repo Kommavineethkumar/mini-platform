@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.8.0",
-    "sha256": "dbeecce6893630282ab4072def524b6679ae3830af6f37a78922fee4dbebbc13",
-    "size": 753116,
+    "sha256": "e812709f7a8493668fd631384df48fac58bdbbee59e050b836c252870c7832e6",
+    "size": 794242,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -3510,14 +3510,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.5.1",
-    "sha256": "6322cce089ce755cfe3e891c16b306260f69a25eda1e60d2ecf2aee6e1a90e36",
-    "size": 293255,
+    "version": "1.6.0",
+    "sha256": "bcfec925ca566f06fe1fabb3de99b7021d6444efec37acf8113d32f5a76b76b4",
+    "size": 304204,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.5.1",
+      "version": "1.6.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -5213,6 +5213,230 @@
           },
           "sideEffect": "local",
           "handler": "ui"
+        },
+        {
+          "id": "browser.widget.tabs.v1",
+          "title": "Open tabs widget",
+          "description": "The tabs that are open now (never private tabs), as a widget.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "browser.widget.recent.v1",
+          "title": "Recent pages widget",
+          "description": "The pages you and your agents visited lately, as a widget.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        }
+      ],
+      "widgets": [
+        {
+          "id": "tabs",
+          "title": "Open tabs",
+          "description": "The tabs open in the Browser, the one you are on first. Private tabs are never shown.",
+          "action": "browser.widget.tabs.v1",
+          "sizes": [
+            "s",
+            "m",
+            "l"
+          ],
+          "defaultSize": "m",
+          "refreshSec": 60,
+          "placements": [
+            "sidebar",
+            "dashboard"
+          ],
+          "privacy": "private",
+          "needs": [
+            "storage.kv"
+          ],
+          "preview": {
+            "kind": "list",
+            "title": "Open tabs",
+            "subtitle": "7 tabs",
+            "items": [
+              {
+                "id": "t1",
+                "title": "Mini platform: pull request 18",
+                "subtitle": "github.com",
+                "icon": "globe",
+                "tint": "accent",
+                "private": true,
+                "open": {
+                  "app": "dev.mini.browser",
+                  "view": "main",
+                  "params": {
+                    "tabId": "t1"
+                  }
+                }
+              },
+              {
+                "id": "t2",
+                "title": "Design notes",
+                "subtitle": "notion.so",
+                "icon": "pin",
+                "private": true,
+                "open": {
+                  "app": "dev.mini.browser",
+                  "view": "main",
+                  "params": {
+                    "tabId": "t2"
+                  }
+                }
+              },
+              {
+                "id": "t3",
+                "title": "Quarterly report",
+                "subtitle": "docs.example.com",
+                "icon": "globe",
+                "private": true,
+                "open": {
+                  "app": "dev.mini.browser",
+                  "view": "main",
+                  "params": {
+                    "tabId": "t3"
+                  }
+                }
+              },
+              {
+                "id": "t4",
+                "title": "Research: flight options",
+                "subtitle": "example.org",
+                "icon": "agent",
+                "tint": "agent",
+                "private": true,
+                "open": {
+                  "app": "dev.mini.browser",
+                  "view": "main",
+                  "params": {
+                    "tabId": "t4"
+                  }
+                }
+              }
+            ],
+            "footer": {
+              "text": "3 more · 1 snoozed",
+              "open": {
+                "app": "dev.mini.browser",
+                "view": "main"
+              }
+            },
+            "glance": {
+              "text": "7 tabs",
+              "icon": "globe"
+            }
+          }
+        },
+        {
+          "id": "recent",
+          "title": "Recent pages",
+          "description": "The pages you and your agents visited lately.",
+          "action": "browser.widget.recent.v1",
+          "sizes": [
+            "s",
+            "m",
+            "l"
+          ],
+          "defaultSize": "m",
+          "refreshSec": 120,
+          "placements": [
+            "sidebar",
+            "dashboard"
+          ],
+          "privacy": "private",
+          "needs": [
+            "storage.kv"
+          ],
+          "preview": {
+            "kind": "list",
+            "title": "Recent pages",
+            "items": [
+              {
+                "title": "Release notes",
+                "subtitle": "example.com",
+                "icon": "history",
+                "time": 1763640000000,
+                "private": true,
+                "open": {
+                  "app": "dev.mini.browser",
+                  "view": "main",
+                  "params": {
+                    "url": "https://example.com/releases"
+                  }
+                }
+              },
+              {
+                "title": "How to bake bread",
+                "subtitle": "recipes.example.org",
+                "icon": "history",
+                "time": 1763636400000,
+                "private": true,
+                "open": {
+                  "app": "dev.mini.browser",
+                  "view": "main",
+                  "params": {
+                    "url": "https://recipes.example.org/bread"
+                  }
+                }
+              },
+              {
+                "title": "Flight prices",
+                "subtitle": "travel.example.net",
+                "icon": "agent",
+                "tint": "agent",
+                "time": 1763632800000,
+                "private": true,
+                "open": {
+                  "app": "dev.mini.browser",
+                  "view": "main",
+                  "params": {
+                    "url": "https://travel.example.net/prices"
+                  }
+                }
+              }
+            ],
+            "footer": {
+              "text": "12 more · 8 bookmarks",
+              "open": {
+                "app": "dev.mini.browser",
+                "view": "main"
+              }
+            },
+            "glance": {
+              "text": "Release notes",
+              "icon": "history"
+            }
+          }
         }
       ],
       "topbar": {
@@ -5270,6 +5494,10 @@
         {
           "id": "shell.sidebar",
           "reason": "Show your tabs in Mini's sidebar."
+        },
+        {
+          "id": "portal.api",
+          "reason": "Send a research packet to a Portal project when you ask."
         },
         {
           "id": "schedule",
@@ -5336,14 +5564,14 @@
   },
   {
     "packageId": "dev.mini.builder",
-    "version": "1.0.0",
-    "sha256": "e153dcac42447462504c6eb419801b8b0ba45230c49667ea3eb0a09a49822e82",
-    "size": 237031,
+    "version": "1.1.0",
+    "sha256": "05b1f6ae2fd82d1ea1b8418f16126f088b1c8f7edb6baf2d53c453bad82d994d",
+    "size": 256219,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
       "name": "Builder",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -5352,7 +5580,8 @@
       "icon": "icon.svg",
       "category": "developer",
       "entry": {
-        "ui": "ui/index.html"
+        "ui": "ui/index.html",
+        "worker": "worker.js"
       },
       "views": [
         {
@@ -5381,6 +5610,111 @@
         {
           "id": "actions.invoke",
           "reason": "Ask Mini's agent to draft an app from your description, when Agent is installed. Without it, Builder drafts from its own templates."
+        },
+        {
+          "id": "portal.api",
+          "reason": "Share drafts with your project's private workshop: submit an app for review, list what is waiting and approved, and download approved apps to install. Only used when you open Builder inside a team project; nothing is sent from a personal copy."
+        }
+      ],
+      "actions": [
+        {
+          "id": "builder.widget.drafts.v1",
+          "title": "Drafts widget",
+          "description": "The apps you are building (name, what each has and when you last changed it), as a widget.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        }
+      ],
+      "widgets": [
+        {
+          "id": "drafts",
+          "title": "Drafts",
+          "description": "The apps you are building, newest first. App names stay hidden when Mini is locked.",
+          "action": "builder.widget.drafts.v1",
+          "sizes": [
+            "s",
+            "m",
+            "l"
+          ],
+          "defaultSize": "m",
+          "refreshSec": 120,
+          "placements": [
+            "sidebar",
+            "dashboard"
+          ],
+          "privacy": "private",
+          "needs": [
+            "storage.kv"
+          ],
+          "preview": {
+            "kind": "list",
+            "title": "Drafts",
+            "private": true,
+            "glance": {
+              "text": "3 drafts",
+              "icon": "puzzle"
+            },
+            "items": [
+              {
+                "id": "p1",
+                "title": "Release tracker",
+                "subtitle": "view, widget, actions · 2 permissions · v0.3.0",
+                "time": 1700000000000,
+                "icon": "puzzle",
+                "private": true,
+                "open": {
+                  "app": "dev.mini.builder",
+                  "view": "main"
+                }
+              },
+              {
+                "id": "p2",
+                "title": "Standup notes",
+                "subtitle": "view · 1 permission · v1.0.0",
+                "time": 1699900000000,
+                "icon": "puzzle",
+                "private": true,
+                "open": {
+                  "app": "dev.mini.builder",
+                  "view": "main"
+                }
+              },
+              {
+                "id": "p3",
+                "title": "Link saver",
+                "subtitle": "view, skill · no permissions · v0.1.0",
+                "time": 1699800000000,
+                "icon": "puzzle",
+                "private": true,
+                "open": {
+                  "app": "dev.mini.builder",
+                  "view": "main"
+                }
+              }
+            ],
+            "footer": {
+              "text": "Open Builder",
+              "open": {
+                "app": "dev.mini.builder",
+                "view": "main"
+              }
+            }
+          }
         }
       ],
       "roles": [
@@ -5392,14 +5726,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.1.0",
-    "sha256": "f2f81366220286b1fd094c3726e026188f47147a67029b5ac1cd53bf6d6477c0",
-    "size": 176295,
+    "version": "0.2.0",
+    "sha256": "783b5fe7b0d1fddd76b8afcd7e89dda8a5afc39e9195ef030e9e8c5089d65ec1",
+    "size": 195416,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -5409,7 +5743,8 @@
       "category": "productivity",
       "kind": "app",
       "entry": {
-        "ui": "ui/index.html"
+        "ui": "ui/index.html",
+        "worker": "worker.js"
       },
       "views": [
         {
@@ -5430,6 +5765,98 @@
         {
           "id": "collab.messages",
           "reason": "Chat with the people on a shared canvas and mention them"
+        },
+        {
+          "id": "portal.api",
+          "reason": "Publish a workshop's decision and its follow-up tasks to your team's Teamboard"
+        }
+      ],
+      "actions": [
+        {
+          "id": "canvas.widget.boards.v1",
+          "title": "Canvas widget",
+          "description": "What is on your canvas (shapes, frames and when it last changed), as a widget.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        }
+      ],
+      "widgets": [
+        {
+          "id": "boards",
+          "title": "Canvas",
+          "description": "How many shapes are on your canvas and when you last changed it. Names and text stay hidden when Mini is locked.",
+          "action": "canvas.widget.boards.v1",
+          "sizes": [
+            "s",
+            "m"
+          ],
+          "defaultSize": "s",
+          "refreshSec": 60,
+          "placements": [
+            "sidebar",
+            "dashboard"
+          ],
+          "privacy": "private",
+          "needs": [
+            "storage.kv"
+          ],
+          "preview": {
+            "kind": "list",
+            "title": "Recent boards",
+            "private": true,
+            "glance": {
+              "text": "41 shapes",
+              "icon": "lay1"
+            },
+            "items": [
+              {
+                "id": "personal-0",
+                "title": "Personal canvas",
+                "subtitle": "28 shapes · 3 frames",
+                "time": 1700000000000,
+                "icon": "lay1",
+                "private": true,
+                "open": {
+                  "app": "dev.mini.canvas",
+                  "view": "main"
+                }
+              },
+              {
+                "id": "workspace-1",
+                "title": "Team canvas",
+                "subtitle": "13 shapes · 1 frame",
+                "time": 1699990000000,
+                "icon": "lay1",
+                "private": true,
+                "open": {
+                  "app": "dev.mini.canvas",
+                  "view": "main"
+                }
+              }
+            ],
+            "footer": {
+              "text": "Open Canvas",
+              "open": {
+                "app": "dev.mini.canvas",
+                "view": "main"
+              }
+            }
+          }
         }
       ],
       "roles": [
@@ -5442,8 +5869,8 @@
   {
     "packageId": "dev.mini.capital",
     "version": "0.1.0",
-    "sha256": "9d69aeaf6cc5538eed24f19a396d48a5be7d0e2e934bc77cf8e3c57df1aa0ef1",
-    "size": 160710,
+    "sha256": "7a8c2f883489e603645e4fa6759848c505de277dee0006c070110632682cd8c4",
+    "size": 165964,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
@@ -6157,8 +6584,8 @@
   {
     "packageId": "dev.mini.checkin",
     "version": "0.1.0",
-    "sha256": "ac6dd8de35306913d652c25ea2c1536b87e5037a63e821ff72a4110f65e2f9e2",
-    "size": 163799,
+    "sha256": "9a67de39abed5dd4ee52ea4a591d8a1a70fccfb586ac2ecd93f41f1149ecbc64",
+    "size": 169053,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
@@ -6316,10 +6743,55 @@
     }
   },
   {
+    "packageId": "dev.mini.creative",
+    "version": "0.1.0",
+    "sha256": "47de568f5dbba9c71c808e13d1ac16c8703b535c8f0549e409c78540f1b1a405",
+    "size": 177241,
+    "manifest": {
+      "schema": "mini.app/v1",
+      "id": "dev.mini.creative",
+      "name": "Creative",
+      "version": "0.1.0",
+      "publisher": {
+        "id": "mini",
+        "name": "Mini"
+      },
+      "description": "Live sessions for your workspace or project: a shared board of cards to sort and vote on for a brainstorm, a build session, a review or a meeting, with a host, a countdown, raised hands, reactions and a card put on screen for everyone. In a local workspace it stays on this device.",
+      "icon": "icon.svg",
+      "category": "productivity",
+      "kind": "app",
+      "entry": {
+        "ui": "ui/index.html"
+      },
+      "views": [
+        {
+          "id": "main",
+          "title": "Creative",
+          "slots": [
+            "full-page",
+            "pane"
+          ],
+          "default": "full-page"
+        }
+      ],
+      "capabilities": [
+        {
+          "id": "storage.kv",
+          "reason": "Keep your sessions, their cards and votes, and the changes you make offline, on this device"
+        }
+      ],
+      "roles": [
+        "desktop",
+        "server"
+      ],
+      "minHost": "0.1.0"
+    }
+  },
+  {
     "packageId": "dev.mini.dashboard",
     "version": "1.2.0",
-    "sha256": "0c3e0adde5bc46255e16927d770a4123d3a033f915ee9ec071e04d041c7fcb6c",
-    "size": 219714,
+    "sha256": "31f23b7c1db3015cf656130ab2718292cb2b7607ba08fd32f7eeb0a1395eb782",
+    "size": 237598,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -6641,14 +7113,14 @@
   },
   {
     "packageId": "dev.mini.editor",
-    "version": "1.0.0",
-    "sha256": "46592189a32d4c8cbc27f9de2a275bd3a69c097b66176f0d5411d85f6aec635b",
-    "size": 429465,
+    "version": "1.1.0",
+    "sha256": "b3a4b98a42b7d4156b09c1e320cb1dca1ef48980f4a904da87b793ae1ba1e6ad",
+    "size": 440382,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
       "name": "Editor",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -6690,6 +7162,43 @@
               "column": {
                 "type": "integer",
                 "minimum": 1
+              },
+              "review": {
+                "type": "object",
+                "description": "A proposed change to show read-only (nothing is applied). Refused for another workspace or project; the same id twice shows once.",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "runId": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "diff": {
+                    "type": "string",
+                    "description": "Unified diff"
+                  },
+                  "sourceUrl": {
+                    "type": "string"
+                  },
+                  "excerpt": {
+                    "type": "string"
+                  },
+                  "project": {
+                    "type": "string"
+                  },
+                  "workspace": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "runId",
+                  "path",
+                  "diff"
+                ]
               }
             },
             "required": [
@@ -6704,6 +7213,13 @@
               },
               "path": {
                 "type": "string"
+              },
+              "review": {
+                "type": "string",
+                "enum": [
+                  "shown",
+                  "duplicate"
+                ]
               }
             },
             "required": [
@@ -6796,6 +7312,78 @@
           },
           "sideEffect": "local",
           "handler": "worker"
+        },
+        {
+          "id": "editor.files.recent.v1",
+          "title": "List the files open in the editor",
+          "description": "The workspace files the Editor has open in this workspace (from its remembered tabs; never draft text), the one in front first. With \"path\", only whether that file still exists.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "Check one path relative to the workspace folder instead of listing"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "workspace": {
+                "type": "string"
+              },
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string"
+                    },
+                    "active": {
+                      "type": "boolean"
+                    },
+                    "line": {
+                      "type": "integer"
+                    },
+                    "exists": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "path"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "files"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "editor.widget.project.v1",
+          "title": "Project widget",
+          "description": "The workspace folder and the files changed in it lately, as a widget.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
         }
       ],
       "intents": [
@@ -6813,6 +7401,105 @@
           ]
         }
       ],
+      "widgets": [
+        {
+          "id": "project",
+          "title": "Project",
+          "description": "Your workspace folder and the files changed in it lately, so you can pick up where you left off.",
+          "action": "editor.widget.project.v1",
+          "sizes": [
+            "s",
+            "m",
+            "l"
+          ],
+          "defaultSize": "m",
+          "refreshSec": 60,
+          "placements": [
+            "sidebar",
+            "dashboard"
+          ],
+          "privacy": "private",
+          "needs": [
+            "host.fs"
+          ],
+          "preview": {
+            "kind": "list",
+            "title": "mini-platform",
+            "subtitle": "4 files changed today",
+            "items": [
+              {
+                "id": "src/App.tsx",
+                "title": "App.tsx",
+                "subtitle": "src",
+                "icon": "code",
+                "time": 1763640000000,
+                "private": true,
+                "open": {
+                  "app": "dev.mini.editor",
+                  "view": "main",
+                  "params": {
+                    "path": "src/App.tsx"
+                  }
+                }
+              },
+              {
+                "id": "README.md",
+                "title": "README.md",
+                "icon": "doc",
+                "time": 1763636400000,
+                "private": true,
+                "open": {
+                  "app": "dev.mini.editor",
+                  "view": "main",
+                  "params": {
+                    "path": "README.md"
+                  }
+                }
+              },
+              {
+                "id": "src/core/grid.ts",
+                "title": "grid.ts",
+                "subtitle": "src/core",
+                "icon": "code",
+                "time": 1763632800000,
+                "private": true,
+                "open": {
+                  "app": "dev.mini.editor",
+                  "view": "main",
+                  "params": {
+                    "path": "src/core/grid.ts"
+                  }
+                }
+              },
+              {
+                "id": "package.json",
+                "title": "package.json",
+                "icon": "file",
+                "time": 1763560000000,
+                "private": true,
+                "open": {
+                  "app": "dev.mini.editor",
+                  "view": "main",
+                  "params": {
+                    "path": "package.json"
+                  }
+                }
+              }
+            ],
+            "footer": {
+              "text": "182 files",
+              "open": {
+                "app": "dev.mini.editor",
+                "view": "main"
+              }
+            },
+            "glance": {
+              "text": "4 changed today",
+              "icon": "code"
+            }
+          }
+        }
+      ],
       "capabilities": [
         {
           "id": "host.fs",
@@ -6825,6 +7512,10 @@
         {
           "id": "actions.invoke",
           "reason": "Find in files and compare with checkpoints through the Files app, and ask the agent about selected code"
+        },
+        {
+          "id": "storage.kv",
+          "reason": "Remember the files you had open in each workspace, and where you were in them"
         }
       ],
       "roles": [
@@ -6837,8 +7528,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.2.0",
-    "sha256": "dbbdc7fb11596c897eba76680a70ccbf2df36bd4255b79eb3a45ee5866c47a87",
-    "size": 157575,
+    "sha256": "5328c0043ed023ce898c49116cd9c0fb5960cf32d0d8c07202626693b9737c2f",
+    "size": 162812,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -6930,8 +7621,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.0.0",
-    "sha256": "3da3d98c52ebbcc70d7dae18853443472d26740eeeaeca1440f4bb021f8c776b",
-    "size": 172001,
+    "sha256": "8a6d44858687dd7f3070f9bfd6b8ceda0ad2a95d6d0fed2da052f4191ee06bab",
+    "size": 177248,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
@@ -7400,8 +8091,8 @@
   {
     "packageId": "dev.mini.focus",
     "version": "0.1.0",
-    "sha256": "63e2532076e8acc93fc7b92c3c8c27c06ee8583c2a9349311f1b6ea6f7a5fe3f",
-    "size": 161894,
+    "sha256": "dfb746ff01eb1be1a0a718cc77cd3e1e01c01d29acd0cac8bc48b0e93b80179c",
+    "size": 167145,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
@@ -7787,8 +8478,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.0.0",
-    "sha256": "ca092bf03b1e99c8180689b3d58e46984d3a2e15fff65e67f66cf645bc68acff",
-    "size": 170496,
+    "sha256": "5cb072926c1ff184145071330b3d7518dd4ee77a80b34dc034487f82e82db796",
+    "size": 175809,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -7871,14 +8562,14 @@
   },
   {
     "packageId": "dev.mini.moldable",
-    "version": "0.1.0",
-    "sha256": "e7902b5bd637936eade29e20e58fff35c8af534680dea7a0c127dd7c39f193f2",
-    "size": 231428,
+    "version": "0.2.0",
+    "sha256": "574d954e4499ee1d546243f0d0ff42b60abcb41ce2ed1c206c2f1d66e0c6a306",
+    "size": 237981,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
       "name": "Moldable",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -8196,6 +8887,28 @@
           },
           "sideEffect": "none",
           "handler": "worker"
+        },
+        {
+          "id": "moldable.widget.recent.v1",
+          "title": "Recent pages widget",
+          "description": "The notebook pages you edited last, as a widget.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
         }
       ],
       "capabilities": [
@@ -8219,6 +8932,83 @@
           "reason": "Show the git history of your workspace folder"
         }
       ],
+      "widgets": [
+        {
+          "id": "recent",
+          "title": "Recent pages",
+          "description": "The notebook pages you edited last, with how many scripts and examples each has. Page titles stay hidden when Mini is locked.",
+          "action": "moldable.widget.recent.v1",
+          "sizes": [
+            "s",
+            "m",
+            "l"
+          ],
+          "defaultSize": "m",
+          "refreshSec": 120,
+          "placements": [
+            "sidebar",
+            "dashboard"
+          ],
+          "privacy": "private",
+          "needs": [
+            "storage.kv"
+          ],
+          "preview": {
+            "kind": "list",
+            "title": "Recent pages",
+            "private": true,
+            "glance": {
+              "text": "12 pages",
+              "icon": "code"
+            },
+            "items": [
+              {
+                "id": "p_a",
+                "title": "Parsing the access log",
+                "subtitle": "3 scripts · 1 example",
+                "time": 1700000000000,
+                "icon": "code",
+                "private": true,
+                "open": {
+                  "app": "dev.mini.moldable",
+                  "view": "main"
+                }
+              },
+              {
+                "id": "p_b",
+                "title": "Release checklist",
+                "subtitle": "text only",
+                "time": 1699950000000,
+                "icon": "code",
+                "private": true,
+                "open": {
+                  "app": "dev.mini.moldable",
+                  "view": "main"
+                }
+              },
+              {
+                "id": "p_c",
+                "title": "Slow tests, by folder",
+                "subtitle": "2 scripts",
+                "time": 1699900000000,
+                "icon": "code",
+                "private": true,
+                "open": {
+                  "app": "dev.mini.moldable",
+                  "view": "main"
+                }
+              }
+            ],
+            "footer": {
+              "text": "9 more in the notebook",
+              "open": {
+                "app": "dev.mini.moldable",
+                "view": "main"
+              }
+            }
+          }
+        }
+      ],
       "roles": [
         "desktop",
         "server"
@@ -8229,8 +9019,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.3.0",
-    "sha256": "a4a6bf2b7d09ca30236f0d2592b6bbdadb52c63ba2c2639ba16f068d779f8c10",
-    "size": 211039,
+    "sha256": "a9749ca3c9feba2503578331574d04dcf999f2d0d5672f5ba6b0d58e43104b0e",
+    "size": 223503,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -8895,14 +9685,14 @@
   },
   {
     "packageId": "dev.mini.portal",
-    "version": "0.2.0",
-    "sha256": "091646173e426e2add8dc27d74a6d45be8c4ba79ddc43e516a3d1d9b585279c4",
-    "size": 319692,
+    "version": "0.3.0",
+    "sha256": "c6a29ca17535cabeee11b092fcd48ba223e1262cbb5695bb6f400b04c4bf96e7",
+    "size": 361229,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
       "name": "Portal",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -8911,7 +9701,8 @@
       "icon": "icon.svg",
       "category": "admin",
       "entry": {
-        "ui": "ui/index.html"
+        "ui": "ui/index.html",
+        "worker": "worker.js"
       },
       "views": [
         {
@@ -8955,6 +9746,50 @@
           },
           "sideEffect": "none",
           "handler": "ui"
+        },
+        {
+          "id": "portal.widget.approvals.v1",
+          "title": "Waiting for approval widget",
+          "description": "The requests waiting for your decision in your organisation, as a widget.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "portal.widget.organisation.v1",
+          "title": "Organisation widget",
+          "description": "Your organisation in a few counts: members, invitations, devices and approvals waiting, and teams, as a widget.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
         }
       ],
       "capabilities": [
@@ -8987,14 +9822,208 @@
         "desktop",
         "server"
       ],
-      "minHost": "0.1.0"
+      "minHost": "0.1.0",
+      "widgets": [
+        {
+          "id": "approvals",
+          "title": "Waiting for approval",
+          "description": "Requests from you and your agents that wait for a decision, the most serious first",
+          "action": "portal.widget.approvals.v1",
+          "sizes": [
+            "s",
+            "m",
+            "l"
+          ],
+          "defaultSize": "m",
+          "refreshSec": 60,
+          "placements": [
+            "sidebar",
+            "dashboard"
+          ],
+          "privacy": "private",
+          "needs": [
+            "portal.api"
+          ],
+          "preview": {
+            "kind": "list",
+            "title": "Waiting for approval",
+            "subtitle": "Acme",
+            "items": [
+              {
+                "title": "Run a shell command on the build server",
+                "subtitle": "Priya Nair · high risk",
+                "icon": "hand",
+                "tint": "danger",
+                "private": true,
+                "open": {
+                  "app": "dev.mini.portal",
+                  "view": "main",
+                  "params": {
+                    "section": "approvals"
+                  }
+                }
+              },
+              {
+                "title": "Install the Reports app for the design team",
+                "subtitle": "Sam Ortiz · medium risk",
+                "icon": "hand",
+                "tint": "warn",
+                "private": true,
+                "open": {
+                  "app": "dev.mini.portal",
+                  "view": "main",
+                  "params": {
+                    "section": "approvals"
+                  }
+                }
+              },
+              {
+                "title": "Share the launch notes with a guest",
+                "subtitle": "Lee Chen · low risk",
+                "icon": "hand",
+                "private": true,
+                "open": {
+                  "app": "dev.mini.portal",
+                  "view": "main",
+                  "params": {
+                    "section": "approvals"
+                  }
+                }
+              }
+            ],
+            "footer": {
+              "text": "Open approvals",
+              "open": {
+                "app": "dev.mini.portal",
+                "view": "main",
+                "params": {
+                  "section": "approvals"
+                }
+              }
+            },
+            "glance": {
+              "text": "3 waiting",
+              "icon": "hand",
+              "tint": "danger"
+            }
+          }
+        },
+        {
+          "id": "organisation",
+          "title": "Organisation",
+          "description": "Members, invitations, devices and approvals waiting, and your teams",
+          "action": "portal.widget.organisation.v1",
+          "sizes": [
+            "s",
+            "m",
+            "l"
+          ],
+          "defaultSize": "m",
+          "refreshSec": 120,
+          "placements": [
+            "sidebar",
+            "dashboard"
+          ],
+          "privacy": "private",
+          "needs": [
+            "portal.api"
+          ],
+          "preview": {
+            "kind": "list",
+            "title": "Organisation",
+            "subtitle": "Acme · Admin",
+            "items": [
+              {
+                "title": "Members",
+                "badge": "24",
+                "icon": "users",
+                "private": false,
+                "open": {
+                  "app": "dev.mini.portal",
+                  "view": "main",
+                  "params": {
+                    "section": "people"
+                  }
+                }
+              },
+              {
+                "title": "Invitations waiting",
+                "badge": "2",
+                "icon": "mail",
+                "tint": "accent",
+                "private": false,
+                "open": {
+                  "app": "dev.mini.portal",
+                  "view": "main",
+                  "params": {
+                    "section": "people"
+                  }
+                }
+              },
+              {
+                "title": "Devices waiting",
+                "badge": "1",
+                "icon": "laptop",
+                "tint": "warn",
+                "private": false,
+                "open": {
+                  "app": "dev.mini.portal",
+                  "view": "main",
+                  "params": {
+                    "section": "devices"
+                  }
+                }
+              },
+              {
+                "title": "Approvals waiting",
+                "badge": "3",
+                "icon": "hand",
+                "tint": "warn",
+                "private": false,
+                "open": {
+                  "app": "dev.mini.portal",
+                  "view": "main",
+                  "params": {
+                    "section": "approvals"
+                  }
+                }
+              },
+              {
+                "title": "Teams",
+                "badge": "5",
+                "icon": "layers",
+                "private": false,
+                "open": {
+                  "app": "dev.mini.portal",
+                  "view": "main",
+                  "params": {
+                    "section": "workspaces"
+                  }
+                }
+              }
+            ],
+            "footer": {
+              "text": "Open the Portal",
+              "open": {
+                "app": "dev.mini.portal",
+                "view": "main"
+              }
+            },
+            "glance": {
+              "text": "6 to review",
+              "icon": "org",
+              "tint": "warn"
+            }
+          }
+        }
+      ]
     }
   },
   {
     "packageId": "dev.mini.reader",
     "version": "1.0.0",
-    "sha256": "39f0f28426eef6cb2d1699e69cc04a295b79edc7e82e5a7fbde8b2b000438869",
-    "size": 696567,
+    "sha256": "336ece48ac3a3711d6e5edfb1e31d87baa5403cfd58857ffa6ae5203269ca5cf",
+    "size": 701818,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
@@ -9504,8 +10533,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.3.2",
-    "sha256": "8af69530794d705e0009746bb8d572afcdef44d936442cf154b2a8861241fee3",
-    "size": 203262,
+    "sha256": "f7fcae2411713876e62c269dd8069ba198adcc13765027edddf5d92e53c1b27c",
+    "size": 208576,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -10263,8 +11292,8 @@
   {
     "packageId": "dev.mini.remote",
     "version": "1.0.0",
-    "sha256": "b4ddc63c84c2913d66584dc452e823ed15fbd00695363b3e8d9d06b84c03e5fd",
-    "size": 193488,
+    "sha256": "b2a68b0cc86f80165fe880388128396066075f8e43de9630a5ac0e1e8d5b9f6b",
+    "size": 198799,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
@@ -10578,10 +11607,151 @@
     }
   },
   {
+    "packageId": "dev.mini.schedule",
+    "version": "0.1.0",
+    "sha256": "4a3332da9b97d1e6aa67cbae3fc40c76d2c78502f35dc1ca7a51e31589daa0e6",
+    "size": 185113,
+    "manifest": {
+      "schema": "mini.app/v1",
+      "id": "dev.mini.schedule",
+      "name": "Schedule",
+      "version": "0.1.0",
+      "publisher": {
+        "id": "mini",
+        "name": "Mini"
+      },
+      "description": "The week of your workspace or project, shared with your team: meetings, brainstorms, build sessions and reviews at their real times, repeating events, live sessions in Mini, and what comes next. Events marked Only me stay on this device, and in a local workspace everything does.",
+      "icon": "icon.svg",
+      "category": "productivity",
+      "kind": "app",
+      "entry": {
+        "ui": "ui/index.html",
+        "worker": "worker.js"
+      },
+      "views": [
+        {
+          "id": "main",
+          "title": "Schedule",
+          "slots": [
+            "full-page",
+            "pane"
+          ],
+          "default": "full-page"
+        }
+      ],
+      "capabilities": [
+        {
+          "id": "storage.kv",
+          "reason": "Keep the schedule, your Only me events, which other apps' dates you show, and the changes you make offline, on this device"
+        },
+        {
+          "id": "actions.invoke",
+          "reason": "Read due dates from the Team board, sessions from Focus and hour plans from Capital to show them on the calendar, and check that Creative is installed before opening a live session"
+        },
+        {
+          "id": "shell.views",
+          "reason": "Open a live session in Creative, and open a task, Focus session or Capital hour in its own app when you click it on the calendar"
+        }
+      ],
+      "actions": [
+        {
+          "id": "schedule.widget.next.v1",
+          "title": "Up next widget",
+          "description": "The next few events on your schedule, as a widget.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        }
+      ],
+      "widgets": [
+        {
+          "id": "next",
+          "title": "Up next",
+          "description": "What is running and what comes next on your schedule. Titles of Only me events (and of a local workspace's events) stay hidden when Mini is locked.",
+          "action": "schedule.widget.next.v1",
+          "sizes": [
+            "s",
+            "m"
+          ],
+          "defaultSize": "s",
+          "refreshSec": 60,
+          "placements": [
+            "sidebar",
+            "dashboard"
+          ],
+          "privacy": "private",
+          "needs": [
+            "storage.kv"
+          ],
+          "preview": {
+            "kind": "timeline",
+            "title": "Up next",
+            "glance": {
+              "text": "Next in 25 min",
+              "icon": "cal"
+            },
+            "items": [
+              {
+                "id": "design-review",
+                "title": "Design review",
+                "subtitle": "Review",
+                "time": 1700000000000,
+                "icon": "eye",
+                "private": false,
+                "open": {
+                  "app": "dev.mini.schedule",
+                  "view": "main"
+                }
+              },
+              {
+                "id": "1-1",
+                "title": "Private appointment",
+                "subtitle": "Meeting",
+                "time": 1700003600000,
+                "icon": "users",
+                "private": true,
+                "open": {
+                  "app": "dev.mini.schedule",
+                  "view": "main"
+                }
+              }
+            ],
+            "footer": {
+              "text": "Open Schedule",
+              "open": {
+                "app": "dev.mini.schedule",
+                "view": "main"
+              }
+            }
+          }
+        }
+      ],
+      "roles": [
+        "desktop",
+        "server"
+      ],
+      "minHost": "0.1.0"
+    }
+  },
+  {
     "packageId": "dev.mini.sysmon",
     "version": "1.1.1",
-    "sha256": "9070917d2a8ca2508cd12c432164ec101a0664e8d15f1ff69128186b5d65cbd4",
-    "size": 208625,
+    "sha256": "dfc237d37e2b0f9f79372ab01037d02eacacb56c2372aa035cbf61f6dc4c7ffd",
+    "size": 213910,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -10797,6 +11967,7 @@
           "placements": [
             "sidebar",
             "topbar",
+            "menubar",
             "dashboard"
           ],
           "needs": [
@@ -10943,8 +12114,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.1.1",
-    "sha256": "e71580af8d9e219d71e74ee06e20ce879a3dd2a2a6d7a28191b293ea483c9562",
-    "size": 236272,
+    "sha256": "5a8026ca9456c89d57ef7600ed76792458e5a714e7b674480cd66f0834fcd39b",
+    "size": 244945,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -11115,6 +12286,10 @@
               "fields": {
                 "type": "object",
                 "description": "Custom field values, keyed by field id or name, e.g. {\"Priority\": \"High\", \"Story points\": 5}. Select fields take an option label or id, multi select and tags a list, person an email, name or \"me\", agent \"agent:<name>\", date YYYY-MM-DD, checkbox true or false. Use teamboard.fields.list.v1 to see the board's fields."
+              },
+              "project": {
+                "type": "string",
+                "description": "Project id (from teamboard.projects.list.v1) to add the task to instead of the current one. Organisation boards only."
               }
             },
             "required": [
@@ -11133,6 +12308,91 @@
             ]
           },
           "sideEffect": "external",
+          "handler": "worker"
+        },
+        {
+          "id": "teamboard.projects.list.v1",
+          "title": "List projects",
+          "description": "Lists the projects of the current workspace (id, name), so a task can be added to a named one. Empty outside an organisation.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "projects": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "projects"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "teamboard.project.people.v1",
+          "title": "List the people on a project",
+          "description": "Lists the people who can be assigned tasks on a project (id, name, email).",
+          "input": {
+            "type": "object",
+            "properties": {
+              "project": {
+                "type": "string",
+                "description": "Project id"
+              }
+            },
+            "required": [
+              "project"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "people": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "email": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "people"
+            ]
+          },
+          "sideEffect": "none",
           "handler": "worker"
         },
         {
@@ -11585,8 +12845,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.4.0",
-    "sha256": "109f1028eff83593651fa957e3c1a6ce04e46a1bbc4b32dcc59bd22fe8682357",
-    "size": 339467,
+    "sha256": "96a83d606fdd2060f0397e25f1372f7dc86305655306fc8567df5bf5133a2975",
+    "size": 344853,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -12140,14 +13400,14 @@
   },
   {
     "packageId": "dev.mini.vault",
-    "version": "1.0.0",
-    "sha256": "776bee8e9730d11912f0b4405ddf4c403526837475e2ab39b8531e82acad8515",
-    "size": 161128,
+    "version": "1.1.0",
+    "sha256": "30f16275bdca5f7ed2f91e7211110c72f8c1cf0ec92ea90d09e986fd5c0b07cf",
+    "size": 167454,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
       "name": "Vault",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -12156,7 +13416,8 @@
       "icon": "icon.svg",
       "category": "productivity",
       "entry": {
-        "ui": "ui/index.html"
+        "ui": "ui/index.html",
+        "worker": "worker.js"
       },
       "views": [
         {
@@ -12176,6 +13437,73 @@
           "reason": "Manage vault items, generate live 2FA codes, and browse saved metadata."
         }
       ],
+      "actions": [
+        {
+          "id": "vault.widget.status.v1",
+          "title": "Vault status widget",
+          "description": "Whether the vault is locked and how many items it holds, as a widget. Never names an item.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        }
+      ],
+      "widgets": [
+        {
+          "id": "status",
+          "title": "Vault status",
+          "description": "Whether your vault is locked and how many items it holds. It never shows what is in it.",
+          "action": "vault.widget.status.v1",
+          "sizes": [
+            "s",
+            "m"
+          ],
+          "defaultSize": "s",
+          "refreshSec": 60,
+          "placements": [
+            "sidebar",
+            "dashboard",
+            "topbar",
+            "menubar"
+          ],
+          "privacy": "secret",
+          "needs": [
+            "vault"
+          ],
+          "preview": {
+            "kind": "metric",
+            "title": "Vault",
+            "value": 12,
+            "unit": "items",
+            "caption": "Unlocked",
+            "glance": {
+              "text": "12 items",
+              "icon": "lock",
+              "tint": "ok"
+            },
+            "footer": {
+              "text": "Open Vault",
+              "open": {
+                "app": "dev.mini.vault",
+                "view": "main"
+              }
+            }
+          }
+        }
+      ],
       "roles": [
         "desktop",
         "server"
@@ -12185,14 +13513,14 @@
   },
   {
     "packageId": "dev.mini.voice",
-    "version": "2.0.1",
-    "sha256": "d521848bd716561d7d74954d39c897f3c7ac929982a34ecfa0983854d841ca50",
-    "size": 179395,
+    "version": "2.1.0",
+    "sha256": "fc50d03a6d459499029ee3be92119da7d2ce501269f659a41491754fa5c3e432",
+    "size": 192878,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
       "name": "Voice",
-      "version": "2.0.1",
+      "version": "2.1.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -12201,7 +13529,8 @@
       "icon": "icon.svg",
       "category": "agent",
       "entry": {
-        "ui": "ui/index.html"
+        "ui": "ui/index.html",
+        "worker": "worker.js"
       },
       "views": [
         {
@@ -12342,6 +13671,28 @@
           "sideEffect": "local",
           "handler": "ui",
           "view": "session"
+        },
+        {
+          "id": "voice.widget.status.v1",
+          "title": "Voice widget",
+          "description": "How voice requests are set up right now (shortcut, who answers, language), as a widget.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
         }
       ],
       "capabilities": [
@@ -12359,7 +13710,7 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Check that the Agent started and finished, so Voice can confirm out loud."
+          "reason": "Check that the Agent started and finished, so Voice can confirm out loud. Also lists a project's people and adds the tasks of a debrief you chose to share."
         },
         {
           "id": "device.microphone",
@@ -12485,6 +13836,85 @@
           "id": "voice.session",
           "range": "^1.0.0",
           "optional": false
+        }
+      ],
+      "widgets": [
+        {
+          "id": "status",
+          "title": "Voice",
+          "description": "Your talk shortcut, which bot answers your voice requests, and your language.",
+          "action": "voice.widget.status.v1",
+          "sizes": [
+            "s",
+            "m"
+          ],
+          "defaultSize": "s",
+          "refreshSec": 120,
+          "placements": [
+            "sidebar",
+            "dashboard"
+          ],
+          "privacy": "public",
+          "needs": [
+            "storage.kv"
+          ],
+          "preview": {
+            "kind": "list",
+            "title": "Voice",
+            "items": [
+              {
+                "id": "shortcut",
+                "title": "Talk shortcut",
+                "subtitle": "⌘/Ctrl+Shift+Space",
+                "icon": "keyboard",
+                "open": {
+                  "app": "dev.mini.voice",
+                  "view": "main"
+                }
+              },
+              {
+                "id": "target",
+                "title": "Replies go to",
+                "subtitle": "Your main agent",
+                "icon": "agent",
+                "open": {
+                  "app": "dev.mini.voice",
+                  "view": "main"
+                }
+              },
+              {
+                "id": "language",
+                "title": "Language",
+                "subtitle": "Automatic",
+                "icon": "globe",
+                "open": {
+                  "app": "dev.mini.voice",
+                  "view": "main"
+                }
+              },
+              {
+                "id": "send",
+                "title": "Sends when you stop talking",
+                "subtitle": "Answers are read aloud",
+                "icon": "mic",
+                "open": {
+                  "app": "dev.mini.voice",
+                  "view": "main"
+                }
+              }
+            ],
+            "footer": {
+              "text": "Open Voice",
+              "open": {
+                "app": "dev.mini.voice",
+                "view": "main"
+              }
+            },
+            "glance": {
+              "text": "⌘/Ctrl+Shift+Space",
+              "icon": "mic"
+            }
+          }
         }
       ]
     }

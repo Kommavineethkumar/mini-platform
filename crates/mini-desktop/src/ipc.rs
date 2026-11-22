@@ -25,6 +25,15 @@ pub const MAX_WINDOW_PARAMS: usize = 6 * 1024;
 const MAX_TITLE: usize = 200;
 const MAX_LOG_TEXT: usize = 1000;
 
+/// The longest answer text relayed back to a glance presenter.
+const MAX_GLANCE_MESSAGE: usize = 200;
+/// The longest id a presenter may give one press (it only pairs the answer with the press).
+const MAX_GLANCE_ID: usize = 64;
+
+fn glance_id(v: &Value) -> MiniResult<String> {
+    v.get("id").and_then(|x| x.as_str()).filter(|s| s.len() <= MAX_GLANCE_ID && is_id(s, false)).map(str::to_string).ok_or_else(|| MiniError::invalid("id is required."))
+}
+
 fn is_id(s: &str, allow_slash: bool) -> bool {
     let mut chars = s.chars();
     chars.next().is_some_and(|c| c.is_ascii_alphanumeric())
@@ -246,6 +255,11 @@ pub fn menubar_url(host_url: &str) -> String {
     format!("{}/?menubar=1", host_url.trim_end_matches('/'))
 }
 
+/// The shell address loaded by the notch island window (`?island=1`).
+pub fn island_url(host_url: &str) -> String {
+    format!("{}/?island=1", host_url.trim_end_matches('/'))
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum WindowOp {
     Minimize,
@@ -384,10 +398,20 @@ pub enum ShellIpc {
     PaletteDispatch { payload: Value },
     /// `{type:"menubar.close"}`: hide the menu bar popover window.
     MenubarClose,
+    /// `{type:"island.ready"}`: the notch island page mounted and asks for the latest glance model.
+    IslandReady,
+    /// `{type:"island.expand", expanded}`: the island page wants the expanded card (pointer over it) or the compact one.
+    IslandExpand { expanded: bool },
     /// `{type:"menubar.ready"}`: menu bar popover mounted and asks for latest glance snapshot.
     MenubarReady,
     /// `{type:"menubar.action", op, params?}`: execute a quick action from the menu bar popover.
     MenubarAction { op: String, params: Option<Value> },
+    /// `{type:"glance", model}`: the main shell's summary of what Mini is doing, for the menu bar popover and the notch island.
+    Glance { model: Value },
+    /// `{type:"glance.act", id, act}`: something the person pressed in the popover or the island; the main shell performs it.
+    GlanceAct { id: String, act: Value },
+    /// `{type:"glance.result", to, id, ok, message?}`: the main shell's answer to a `glance.act`, for the window that asked.
+    GlanceResult { to: String, id: String, ok: bool, message: Option<String> },
     /// `{type:"window.tile", op}`: tile/position the active Mini window.
     WindowTile { op: crate::window_state::TileOp },
     /// `{type:"system.launchApp", path}`: launch a validated OS application bundle.
@@ -606,11 +630,32 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
             Ok(ShellIpc::PaletteDispatch { payload })
         }
         Some("menubar.close") => Ok(ShellIpc::MenubarClose),
+        Some("island.ready") => Ok(ShellIpc::IslandReady),
+        Some("island.expand") => {
+            let expanded = v.get("expanded").and_then(|x| x.as_bool()).ok_or_else(|| MiniError::invalid("expanded must be true or false."))?;
+            Ok(ShellIpc::IslandExpand { expanded })
+        }
         Some("menubar.ready") => Ok(ShellIpc::MenubarReady),
         Some("menubar.action") => {
             let op = v.get("op").and_then(|x| x.as_str()).filter(|s| is_id(s, false)).ok_or_else(|| MiniError::invalid("op is required."))?.to_string();
             let params = v.get("params").filter(|p| !p.is_null()).cloned();
             Ok(ShellIpc::MenubarAction { op, params })
+        }
+        Some("glance") => {
+            let model = v.get("model").filter(|m| m.is_object()).cloned().ok_or_else(|| MiniError::invalid("model must be an object."))?;
+            Ok(ShellIpc::Glance { model })
+        }
+        Some("glance.act") => {
+            let id = glance_id(&v)?;
+            let act = v.get("act").filter(|a| a.is_object()).cloned().ok_or_else(|| MiniError::invalid("act must be an object."))?;
+            Ok(ShellIpc::GlanceAct { id, act })
+        }
+        Some("glance.result") => {
+            let id = glance_id(&v)?;
+            let to = v.get("to").and_then(|x| x.as_str()).filter(|s| is_id(s, false)).ok_or_else(|| MiniError::invalid("to is required."))?.to_string();
+            let ok = v.get("ok").and_then(Value::as_bool).ok_or_else(|| MiniError::invalid("ok is required."))?;
+            let message = v.get("message").and_then(|x| x.as_str()).map(|m| m.chars().take(MAX_GLANCE_MESSAGE).collect());
+            Ok(ShellIpc::GlanceResult { to, id, ok, message })
         }
         Some("window.tile") => {
             let op = v.get("op").and_then(|x| x.as_str()).ok_or_else(|| MiniError::invalid("op is required."))?;
@@ -1083,6 +1128,39 @@ mod tests {
     }
 
     #[test]
+    fn glance_relay_ipc_parse() {
+        assert_eq!(parse(r#"{"type":"glance","model":{"v":1}}"#).unwrap(), ShellIpc::Glance { model: serde_json::json!({"v": 1}) });
+        assert!(parse(r#"{"type":"glance","model":[1]}"#).is_err());
+        assert!(parse(r#"{"type":"glance"}"#).is_err());
+        assert_eq!(
+            parse(r#"{"type":"glance.act","id":"g1","act":{"kind":"decide","id":"r1","decision":"allow"}}"#).unwrap(),
+            ShellIpc::GlanceAct { id: "g1".into(), act: serde_json::json!({"kind": "decide", "id": "r1", "decision": "allow"}) }
+        );
+        assert!(parse(r#"{"type":"glance.act","id":"g1","act":"open"}"#).is_err());
+        assert!(parse(r#"{"type":"glance.act","act":{}}"#).is_err());
+        assert!(parse(r#"{"type":"glance.act","id":"a b","act":{}}"#).is_err());
+        let long = "a".repeat(65);
+        assert!(parse(&format!(r#"{{"type":"glance.act","id":"{long}","act":{{}}}}"#)).is_err(), "an id over 64 characters is rejected");
+        assert!(parse(&format!(r#"{{"type":"glance.act","id":"{}","act":{{}}}}"#, "a".repeat(64))).is_ok());
+        assert_eq!(
+            parse(r#"{"type":"glance.result","to":"menubar","id":"g1","ok":true}"#).unwrap(),
+            ShellIpc::GlanceResult { to: "menubar".into(), id: "g1".into(), ok: true, message: None }
+        );
+        assert_eq!(
+            parse(r#"{"type":"glance.result","to":"island","id":"g1","ok":false,"message":"No longer available"}"#).unwrap(),
+            ShellIpc::GlanceResult { to: "island".into(), id: "g1".into(), ok: false, message: Some("No longer available".into()) }
+        );
+        assert!(parse(r#"{"type":"glance.result","to":"menubar","id":"g1"}"#).is_err());
+        assert!(parse(r#"{"type":"glance.result","id":"g1","ok":true}"#).is_err());
+        assert!(parse(&format!(r#"{{"type":"glance.result","to":"menubar","id":"{long}","ok":true}}"#)).is_err());
+        let text = "x".repeat(500);
+        match parse(&format!(r#"{{"type":"glance.result","to":"menubar","id":"g1","ok":false,"message":"{text}"}}"#)).unwrap() {
+            ShellIpc::GlanceResult { message, .. } => assert_eq!(message.unwrap().len(), 200),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
     fn palette_menubar_tiling_and_app_menu_ipc_parse() {
         assert_eq!(palette_url("http://127.0.0.1:7410/"), "http://127.0.0.1:7410/?palette=1");
         assert_eq!(menubar_url("http://127.0.0.1:7410"), "http://127.0.0.1:7410/?menubar=1");
@@ -1094,6 +1172,11 @@ mod tests {
         );
         assert!(parse(r#"{"type":"palette.dispatch","payload":"bad"}"#).is_err());
         assert_eq!(parse(r#"{"type":"menubar.close"}"#).unwrap(), ShellIpc::MenubarClose);
+        assert_eq!(parse(r#"{"type":"island.ready"}"#).unwrap(), ShellIpc::IslandReady);
+        assert_eq!(parse(r#"{"type":"island.expand","expanded":true}"#).unwrap(), ShellIpc::IslandExpand { expanded: true });
+        assert!(parse(r#"{"type":"island.expand"}"#).is_err());
+        assert!(parse(r#"{"type":"island.expand","expanded":"yes"}"#).is_err());
+        assert_eq!(island_url("http://127.0.0.1:7410/"), "http://127.0.0.1:7410/?island=1");
         assert_eq!(parse(r#"{"type":"menubar.ready"}"#).unwrap(), ShellIpc::MenubarReady);
         assert_eq!(
             parse(r#"{"type":"menubar.action","op":"openApp","params":{"appId":"dev.mini.voice"}}"#).unwrap(),

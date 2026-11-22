@@ -138,10 +138,54 @@ export interface CollabHost {
 export interface CollabDriverContext { room: string; scope: CollabScope; session: string; workspace: string; appId?: string }
 export interface CollabSendResult {
   head: number;
-  applied: { i: number; seq: number; value?: unknown }[];
+  /** `at` is the portal's clock when it applied the op (absent from older portals). */
+  applied: { i: number; seq: number; value?: unknown; at?: number }[];
   rejected: { i: number; code: string; current?: unknown }[];
   /** The ops were not sent: they wait in the offline queue and come back in a `flushed` event. */
   queued?: true;
+}
+
+/**
+ * How many of its own acknowledged writes a team room keeps, and for how long, so it can re-send what a portal
+ * restored from a backup no longer holds (docs/PORTAL_API.md, "Restore and resend"). Personal rooms keep nothing:
+ * they never reach the portal.
+ */
+export const RESEND_WINDOW = { maxWrites: 200, maxAgeMs: 7 * 86_400_000 } as const;
+/**
+ * One acknowledged write: the op as the portal applied it (a merged value included), the portal's `at` for it (compared
+ * only with the portal's own `at`s), and `kept`, this host's clock when it was acknowledged (the window's age).
+ */
+export interface SentWrite { op: WireOp; at: number; kept: number }
+const validSent = (s: unknown): s is SentWrite => isRecord(s) && num(s.at) && num(s.kept) && validOp(s.op);
+
+/** The kept writes after `add` was acknowledged: the latest per key, none older than the window, at most its count. */
+export function retainSent(list: SentWrite[], add: SentWrite[], now: number, window: { maxWrites: number; maxAgeMs: number } = RESEND_WINDOW): SentWrite[] {
+  const byKey = new Map<string, SentWrite>();
+  for (const s of [...list, ...add]) { const k = opKey(s.op); byKey.delete(k); byKey.set(k, s); }
+  return [...byKey.values()].filter((s) => s.kept >= now - window.maxAgeMs).slice(-window.maxWrites);
+}
+
+/**
+ * The kept writes a restored portal no longer holds, as ops to send again with their own ids. A row whose `at` is the
+ * write's or later holds it (or something written over it since, which wins as it would have). Sets and deletes go
+ * out compare-and-set against the restored row, so a write that lands in between comes back as a conflict, never
+ * overwritten. Arrangement ops have no compare-and-set in the API and go out plain.
+ */
+export function missingWrites(sent: SentWrite[], doc: Record<string, unknown>): WireOp[] {
+  const rows = (m: unknown): Record<string, unknown> => (isRecord(m) ? m : {});
+  const entries = rows(doc.entries), arrangement = rows(doc.arrangement);
+  const out: WireOp[] = [];
+  for (const { op, at } of sent) {
+    const raw = op.op === "arr" ? arrangement[op.key] : entries[op.id];
+    const cur = isRecord(raw) && num(raw.seq) ? raw : null;
+    // No `at` (an older portal): cannot tell whose the row is, so leave it alone.
+    if (cur && (!num(cur.at) || cur.at >= at)) continue;
+    if (op.op === "arr") { out.push({ op: "arr", key: op.key, value: op.value }); continue; }
+    const live = cur && cur.tomb !== true ? (cur.seq as number) : 0;
+    if (op.op === "del") { if (live) out.push({ op: "del", id: op.id, ifSeq: live }); continue; }
+    out.push({ op: "set", id: op.id, value: op.value, ifSeq: live });
+  }
+  return out;
 }
 export interface CollabLoadResult {
   doc?: CollabDoc<unknown, unknown>; ops?: WireOp[]; head: number;
@@ -389,6 +433,24 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
   // Chained so saves land in call order; each writes the queue as it stands when it runs.
   let saving: Promise<unknown> = Promise.resolve();
   const saveQueue = () => { saving = saving.then(() => host.kv.set(`${prefix}/q`, [...(queue ?? [])], ctx.workspace)).catch(() => {}); };
+  /** This room's own acknowledged writes within `RESEND_WINDOW`, loaded on first use. */
+  let sent: SentWrite[] | null = null;
+  const loadSent = async (): Promise<SentWrite[]> => {
+    if (sent) return sent;
+    let v: unknown;
+    try { v = await host.kv.get(`${prefix}/sent`, ctx.workspace); } catch { /* no cache: nothing kept */ }
+    return (sent ??= Array.isArray(v) ? v.filter(validSent) : []);
+  };
+  /** Keep acknowledged writes, chained with the queue saves so they land in order. */
+  const remember = (add: SentWrite[]) => {
+    if (!add.length) return;
+    saving = saving.then(async () => {
+      sent = retainSent(await loadSent(), add, Date.now());
+      await host.kv.set(`${prefix}/sent`, sent, ctx.workspace);
+    }).catch(() => {});
+  };
+  /** Set by a `portal.resync` that says the portal was restored; cleared once `recover` ran. */
+  let restorePending = false;
   /** Best-effort cache write of numbered ops. */
   const cache = (ops: WireOp[]) => {
     const scratch = emptyDoc(room);
@@ -427,10 +489,18 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
   }
   /** After the portal numbered our ops: cache them and echo to this app's other windows ahead of the feed. */
   function accepted(ops: WireOp[], r: CollabSendResult) {
-    const done: WireOp[] = [];
-    for (const a of r.applied) { const op = ops[a.i]; if (op) done.push({ ...op, ...(op.op === "set" && a.value !== undefined ? {value:a.value} : {}), seq: a.seq, by: op.by ?? scope.self?.id } as WireOp); }
+    const done: WireOp[] = [], kept: SentWrite[] = [];
+    for (const a of r.applied) {
+      const op = ops[a.i];
+      if (!op) continue;
+      const value = op.op === "set" && a.value !== undefined ? a.value : op.op === "del" ? undefined : op.value;
+      done.push({ ...op, ...(op.op === "set" && a.value !== undefined ? { value } : {}), seq: a.seq, by: op.by ?? scope.self?.id } as WireOp);
+      // Kept bare (no base, ifSeq or seq): a re-send after a restore is a fresh compare-and-set (`missingWrites`).
+      if (num(a.at)) kept.push({ op: op.op === "arr" ? { op: "arr", key: op.key, value } : op.op === "set" ? { op: "set", id: op.id, value } : { op: "del", id: op.id }, at: a.at, kept: Date.now() });
+    }
     if (r.head > head) head = r.head;
     if (!done.length) return;
+    remember(kept);
     cache(done);
     host.post?.("collab.local", { room, scopeKey: scope.key, payload: { k: "ops", head: r.head, session, ops: done } satisfies WireLocal });
   }
@@ -460,13 +530,47 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
           await request("GET", `${base}${qs({ since: head })}`);
           online = true; retries = 0;
           emit({ k: "status", status: "live" });
-          emit({ k: "resync" });
+          await resynced();
         }
       } catch (e) {
         if (!isOffline(e)) console.error("[mini] collab sync failed", e);
         goOffline();
-      } finally { syncing = null; }
+      } finally {
+        syncing = null;
+        // A restore signalled while this run was past its own `resynced()` (or waiting on a flush timer) is not lost.
+        if (restorePending && online && !closed) void resynced();
+      }
     })());
+  }
+
+  /**
+   * The portal was restored from a backup: send this room's own kept writes it no longer holds again, with their own
+   * ids, and fold the answer in like a flush (a write someone made since comes back as a `conflict` for the user to
+   * redo). Same ids make it safe to repeat: a write the portal already holds is not sent.
+   */
+  async function recover() {
+    await saving;
+    const list = await loadSent();
+    if (!list.length) return;
+    const r = await request<Record<string, unknown>>("GET", `${base}${qs()}`);
+    const lost = missingWrites(list, isRecord(r?.doc) ? r.doc : isRecord(r) ? r : {});
+    for (let i = 0; i < lost.length && !closed; i += COLLAB_LIMITS.opsPerRequest) {
+      const part = lost.slice(i, i + COLLAB_LIMITS.opsPerRequest);
+      const res = await post(part);
+      accepted(part, res);
+      emit({ k: "flushed", ops: part, result: res });
+    }
+  }
+  /** After a resync: re-send what a restore lost (when it was one), then ask the room to reload. */
+  async function resynced() {
+    if (restorePending) {
+      restorePending = false;
+      try { await recover(); } catch (e) {
+        if (isOffline(e)) { restorePending = true; goOffline(); return; }
+        console.error("[mini] collab re-send after a portal restore failed", e);
+      }
+    }
+    emit({ k: "resync" });
   }
 
   /** The feed said something changed but did not inline it (frame over 8 KB): fetch what we miss. */
@@ -521,7 +625,10 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
   });
   sub("portal.resync", (e) => {
     if (typeof e.orgId === "string" && scope.orgId && !sameId(e.orgId, scope.orgId)) return;
-    if (online) emit({ k: "resync" }); else void sync();
+    // The host sets `restored` when the portal's event epoch changed (a restart or a restore: `recover` tells them apart).
+    const d = isRecord(e.data) ? e.data : (e as Record<string, unknown>);
+    if (d.restored === true || (e as Record<string, unknown>).restored === true) restorePending = true;
+    if (online) void resynced(); else void sync();
   });
   const offLocal = host.onLocal?.((m) => {
     if (closed || m.room !== room || m.scopeKey !== scope.key || !validLocal(m.payload)) return;

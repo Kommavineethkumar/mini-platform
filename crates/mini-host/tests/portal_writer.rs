@@ -117,9 +117,14 @@ async fn the_host_names_who_wrote_a_task_or_message_sent_through_an_apps_portal_
     assert_eq!(r["body"]["body"], json!({"body": "hi", "via": "dev.acme.tasker"}), "{r}");
     let (st, r) = request(tasker, json!({"method": "POST", "path": "workspaces/ws_1/tasks", "body": "{\"title\":\"raw\"}"})).await;
     assert_eq!((st, r["error"]["code"].as_str()), (400, Some("invalid_input")), "{r}");
+    // ... a move and a review decision, so the portal knows an app (not the person) asked to finish or approve the work
+    for path in ["tasks/t1/move", "tasks/t1/approve"] {
+        let (_, r) = request(tasker, json!({"method": "POST", "path": path, "body": {"column": "done", "via": "x"}})).await;
+        assert_eq!(r["body"]["body"], json!({"column": "done", "via": "dev.acme.tasker", "viaApp": "dev.acme.tasker"}), "{path}: {r}");
+    }
     // ... and what is not a write goes as it was
-    let (_, r) = request(tasker, json!({"method": "POST", "path": "tasks/t1/move", "body": {"column": "done", "via": "x"}})).await;
-    assert_eq!(r["body"]["body"], json!({"column": "done", "via": "x"}), "{r}");
+    let (_, r) = request(tasker, json!({"method": "POST", "path": "tasks/t1/dependencies", "body": {"dependsOnTaskId": "t2", "via": "x"}})).await;
+    assert_eq!(r["body"]["body"], json!({"dependsOnTaskId": "t2", "via": "x"}), "{r}");
 
     // The first-party Team board writing for the person keeps what it says: its own words carry no `via`.
     let (_, r) = request(board, json!({"method": "POST", "path": "workspaces/ws_1/tasks", "body": {"title": "Mine"}})).await;

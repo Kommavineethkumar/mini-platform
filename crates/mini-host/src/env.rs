@@ -65,21 +65,15 @@ impl HostEnv for HostEnvImpl {
     }
 
     fn local_model_providers(&self) -> MiniResult<Vec<Value>> {
-        let mut providers = Vec::new();
-        for id in self.state.store.kv_list(crate::api::ACP_NS, "acp_")? {
-            let row = match self.state.store.kv_get(crate::api::ACP_NS, &id) {
-                Ok(Some(row)) => row,
-                Ok(None) => continue,
-                Err(error) if error.detail.as_ref().is_some_and(|detail| detail["reason"] == "sealed_locked") => return Ok(Vec::new()),
-                Err(error) => return Err(error),
-            };
-            if row["allowTurns"] == true && row["status"]["models"].as_array().is_some_and(|m| !m.is_empty()) {
-                providers.push(serde_json::json!({
-                    "id":id,"name":row["name"],"kind":"local_agent","models":row["status"]["models"]
-                }));
-            }
-        }
-        Ok(providers)
+        Ok(crate::agent_autoreg::model_providers(&self.state)?.0)
+    }
+
+    fn unavailable_model_providers(&self) -> MiniResult<Vec<Value>> {
+        Ok(crate::agent_autoreg::model_providers(&self.state)?.1)
+    }
+
+    fn env_secret(&self, var: &str) -> MiniResult<String> {
+        crate::agent_autoreg::env_secret(var)
     }
 
     fn local_model_complete(&self, id: String, model: String, prompt: String) -> BoxFuture<'static, MiniResult<CapOutput>> {

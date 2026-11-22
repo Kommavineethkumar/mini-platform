@@ -68,6 +68,7 @@ export function fakePortal(opts: { canWrite?: boolean; fields?: FieldDef[] } = {
     const [path, query = ""] = rawPath.split("?");
     const q = new URLSearchParams(query);
     if (method === "GET" && path === "me") return { status: 200, body: { user: ME } };
+    if (method === "GET" && /^workspaces\/[^/]+\/projects$/.test(path!)) return { status: 200, body: { projects: [{ id: "prj_1", name: "Apollo", status: "active" }, { id: "prj_2", name: "Borealis", status: "active" }] } };
     if (method === "GET" && /^(workspaces|projects)\/[^/]+\/board$/.test(path!)) {
       let list = tasks.slice();
       const a = q.get("assignee");
