@@ -107,8 +107,10 @@ export function App() {
     </section>
     <section class="runtime-card" aria-label="Live telemetry"><h2>Live telemetry</h2>
       <dl class="runtime-facts"><dt>Version</dt><dd>{engine.version ?? "Not installed"}</dd><dt>Status</dt><dd>{statusLine(engine)}</dd><dt>Disk footprint</dt><dd>{engine.diskBytes === undefined ? "Not reported" : formatBytes(engine.diskBytes)}</dd></dl>
-      <div class="runtime-profiles">{["Personal", "Agent"].map((label) => {
-        const rows = running.filter((r) => /agent/i.test(r.store) === (label === "Agent"));
+      <div class="runtime-profiles">{(running.some((r) => r.store.startsWith("project-")) ? ["Personal", "Projects", "Agent"] : ["Personal", "Agent"]).map((label) => {
+        // Project profiles (Prompt 33) run in browsers of their own: counted apart, never as the personal profile.
+        const kind = (store: string) => (/agent/i.test(store) ? "Agent" : store.startsWith("project-") ? "Projects" : "Personal");
+        const rows = running.filter((r) => kind(r.store) === label);
         const pages = rows.reduce((n, r) => n + r.pages, 0);
         const measured = rows.every((r) => r.stats);
         return <div class="runtime-profile" key={label}><h3>{label}</h3><strong>{pages} running {pages === 1 ? "tab" : "tabs"}</strong><p>{measured ? `${rows.reduce((n, r) => n + (r.stats?.processes ?? 0), 0)} processes · ${formatBytes(rows.reduce((n, r) => n + (r.stats?.memoryBytes ?? 0), 0))} memory` : "Process and memory data unavailable"}</p></div>;

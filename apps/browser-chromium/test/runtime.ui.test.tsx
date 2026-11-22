@@ -81,6 +81,16 @@ it("shows both profile telemetry, the selected engine, and removal confirmation"
   await click("Remove Runtime"); expect(mini.ui.engineAction).not.toHaveBeenCalled();
   await click("Confirm Remove"); expect(mini.ui.engineAction).toHaveBeenLastCalledWith({ action: "remove", engineId: mini.app.id });
 });
+it("counts project profiles apart from the personal one (Prompt 33)", async () => {
+  engine = { ...engine, downloaded: true, selected: true, running: [
+    { store: "personal", pages: 1, stats: { processes: 2, memoryBytes: 10 * 2 ** 20 } },
+    { store: "project-acme-1", pages: 3, stats: { processes: 4, memoryBytes: 30 * 2 ** 20 } },
+  ] };
+  await mount();
+  const cards = [...root.querySelectorAll(".runtime-profile")].map((c) => c.textContent);
+  expect(cards.find((t) => t?.startsWith("Personal"))).toContain("1 running tab");
+  expect(cards.find((t) => t?.startsWith("Projects"))).toContain("3 running tabs");
+});
 it("refreshes selection on engine.changed and exposes action failures", async () => {
   engine = { ...engine, downloaded: true };
   await mount();
