@@ -1,0 +1,78 @@
+{
+  "about": "A layout bundle as Mini 1 stores and sends it (format mini.layout, v 1). Never edit `stored`: it stands for values already sitting in Portals and messages. Change the format only with a migration, and add a new fixture for the new version.",
+  "stored": {
+    "format": "mini.layout",
+    "v": 1,
+    "name": "Release   week",
+    "madeWith": "0.1.0",
+    "from": { "user": "usr_1", "name": "Vinny" },
+    "base": { "level": "project", "id": "prj_1", "rev": "1x2y3z" },
+    "futureField": { "ignored": true },
+    "parts": {
+      "shell": {
+        "shell": {
+          "shell.sidebar.widgets": { "padding": { "t": 8, "r": 8, "b": 8, "l": 8 }, "gap": 6, "radius": 12 },
+          "shell.topband.left": { "bold": true, "width": 9999 },
+          "not-a-shell-region": { "gap": 4 },
+          "shell.bad": { "colour": "red" }
+        },
+        "apps": {
+          "dev.mini.notes": { "notes.list": { "gap": 10, "hidden": true } },
+          "dev.mini.canvas": { "canvas.toolbar": { "order": 2 } }
+        },
+        "sites": { "example.com": { "auto:body": { "hidden": true } } },
+        "workspaces": ["ws_secret"]
+      },
+      "arrangement": {
+        "name": "Release week",
+        "kind": "bundle",
+        "mode": 2,
+        "weights": [2, 1],
+        "panes": [
+          { "col": 0, "appId": "dev.mini.notes", "viewId": "main", "params": { "file": "/Users/someone/secret.md" } },
+          { "col": 1, "appId": "dev.mini.canvas", "viewId": "board" }
+        ],
+        "dock": { "size": 220, "span": "all" }
+      },
+      "dashboard": {
+        "items": [
+          { "widget": "builtin:needs-you", "size": "l" },
+          "app:dev.mini.notes:pinned",
+          { "widget": "builtin:needs-you" },
+          { "widget": "not a widget" },
+          { "widget": "builtin:clock", "size": "huge" }
+        ]
+      }
+    }
+  },
+  "installed": ["dev.mini.notes"],
+  "decoded": {
+    "format": "mini.layout",
+    "v": 1,
+    "name": "Release week",
+    "madeWith": "0.1.0",
+    "from": { "user": "usr_1", "name": "Vinny" },
+    "base": { "level": "project", "id": "prj_1", "rev": "1x2y3z" },
+    "parts": {
+      "shell": {
+        "shell": {
+          "shell.sidebar.widgets": { "padding": { "t": 8, "r": 8, "b": 8, "l": 8 }, "gap": 6, "radius": 12 },
+          "shell.topband.left": { "bold": true, "width": 4000 }
+        },
+        "apps": { "dev.mini.notes": { "notes.list": { "gap": 10, "hidden": true } } }
+      },
+      "dashboard": {
+        "items": [
+          { "widget": "builtin:needs-you", "size": "l" },
+          { "widget": "app:dev.mini.notes:pinned" },
+          { "widget": "builtin:clock" }
+        ]
+      }
+    }
+  },
+  "dropped": [
+    "2 sidebar or top bar regions skipped: not known to this Mini",
+    "dev.mini.canvas is not installed: its regions skipped",
+    "2 Dashboard widgets skipped"
+  ]
+}
