@@ -85,6 +85,17 @@ const PERSONAL_STORE_ID: [u8; 16] = *b"mini.store.perso";
 #[cfg(target_os = "macos")]
 const AGENT_STORE_ID: [u8; 16] = *b"mini.store.agent";
 
+/// The data store identifier of a project profile (macOS 14+): `mprj` and 12 bytes of two FNV-1a hashes of the key,
+/// so the same project always opens the same store and two projects practically never share one.
+pub fn project_store_id(key: &str) -> [u8; 16] {
+    let fnv = |seed: u64| key.bytes().fold(seed, |h, b| (h ^ b as u64).wrapping_mul(0x0000_0100_0000_01b3));
+    let (a, b) = (fnv(0xcbf2_9ce4_8422_2325), fnv(0x84222325_cbf29ce4));
+    let mut id = *b"mprj____________";
+    id[4..12].copy_from_slice(&a.to_be_bytes());
+    id[12..16].copy_from_slice(&b.to_be_bytes()[..4]);
+    id
+}
+
 // WKWebView's default UA omits Safari's Version token, causing some sites to serve
 // a reduced WebKit experience. Restrict this to Browser's page views, not the shell.
 #[cfg(target_os = "macos")]
@@ -114,6 +125,11 @@ struct Contexts {
     personal: wry::WebContext,
     #[cfg(target_os = "linux")]
     agent: wry::WebContext,
+    /// Linux: one more context per project profile (`<profile>/webdata/project-<key>`), made on first use.
+    #[cfg(target_os = "linux")]
+    projects: HashMap<String, wry::WebContext>,
+    #[cfg(target_os = "linux")]
+    root: PathBuf,
     /// Windows: the one user data folder (`<profile>/webdata/webview2`)...
     #[cfg(windows)]
     web: wry::WebContext,
@@ -131,7 +147,7 @@ impl Contexts {
             restrict(&dir);
             wry::WebContext::new(Some(dir))
         };
-        Contexts { shell: make("shell"), personal: make("personal"), agent: make("agent") }
+        Contexts { shell: make("shell"), personal: make("personal"), agent: make("agent"), projects: HashMap::new(), root: profile.to_path_buf() }
     }
 
     #[cfg(target_os = "macos")]
@@ -2577,6 +2593,7 @@ impl Native {
                 None => answer(&slot, Err(MiniError::not_found("That window was closed."))),
             },
             NativeCmd::CookiesExport { store } => self.cookies_export(store, slot),
+            NativeCmd::ClearStore { store } => self.clear_store(store, slot),
             NativeCmd::CookiesImport { store, cookies } => self.cookies_import(store, cookies, slot),
             other => {
                 let r = self.exec_sync(other);
@@ -2635,6 +2652,26 @@ impl Native {
         match self.store_view(store).map(|v| v.webview()) {
             Ok(wv) => crate::win::export_cookies(&wv, done),
             Err(e) => done(Err(e.message)),
+        }
+    }
+
+    /// `clearStore`: every kind of site data of one project profile, and its remembered permissions. The Browser closes
+    /// the profile's tabs first; a page still open keeps what it has in memory until it is closed.
+    fn clear_store(&mut self, store: Store, slot: ReplySlot) {
+        if !matches!(store, Store::Project(_)) {
+            return reply_with(&slot, Err(MiniError::invalid("Only a project profile can be cleared on its own.")));
+        }
+        if let Err(e) = store_supported(store) {
+            return reply_with(&slot, Err(e));
+        }
+        self.shared.forget_store(store);
+        let open = self.children.values().filter(|c| c.store == store).count();
+        #[cfg(target_os = "macos")]
+        crate::macos::clear_store(store_identifier(store), Box::new(move |r| reply_with(&slot, r.map(|()| json!({ "cleared": true, "openPages": open })).map_err(MiniError::internal))));
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = open;
+            reply_with(&slot, Err(MiniError::new(ErrorCode::UnsupportedRole, "Clearing one project profile is not built for this system yet.")));
         }
     }
 
@@ -2796,6 +2833,7 @@ impl Native {
             | NativeCmd::NativeInput { .. }
             | NativeCmd::SetStorePolicy { .. }
             | NativeCmd::CookiesExport { .. }
+            | NativeCmd::ClearStore { .. }
             | NativeCmd::CookiesImport { .. } => Err(MiniError::internal("deferred command in the synchronous path")),
         }
     }
@@ -2875,6 +2913,7 @@ impl Native {
         if !self.registry.contains(id) {
             return Err(MiniError::new(ErrorCode::Conflict, "The page was cancelled before it opened."));
         }
+        store_supported(store)?;
         let em = Emitter { sink: self.sink.clone(), app_id: app_id.to_string(), id: id.to_string() };
         let reg = self.registry.clone();
         let shared = self.shared.clone();
@@ -3165,7 +3204,24 @@ fn builder_for(_contexts: &mut Contexts, store: Store) -> WebViewBuilder<'_> {
         Store::Personal => b.with_data_store_identifier(PERSONAL_STORE_ID),
         Store::Agent => b.with_data_store_identifier(AGENT_STORE_ID),
         Store::Private => b.with_incognito(true),
+        Store::Project(k) => b.with_data_store_identifier(project_store_id(k.key())),
     }
+}
+
+/// A project page needs a store of its own. Before macOS 14 every WKWebView shares the default store, so a project page
+/// would silently use the personal profile's accounts: it is refused instead (the Browser says why).
+#[cfg(target_os = "macos")]
+fn store_supported(store: Store) -> MiniResult<()> {
+    if matches!(store, Store::Project(_)) && !crate::macos::separate_stores() {
+        return Err(MiniError::new(ErrorCode::UnsupportedRole, "Project profiles need macOS 14 or later: this Mac keeps every page in one store.")
+            .with_detail(json!({ "reason": "store_unavailable", "store": store.as_str() })));
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn store_supported(_store: Store) -> MiniResult<()> {
+    Ok(())
 }
 
 /// Every page lives in the shell's WebView2 environment; the store picks the profile (own cookies, storage and
@@ -3180,6 +3236,8 @@ fn builder_for(contexts: &mut Contexts, store: Store) -> WebViewBuilder<'_> {
         Store::Personal => b.with_profile_name(PERSONAL_PROFILE),
         Store::Agent => b.with_profile_name(AGENT_PROFILE),
         Store::Private => b.with_incognito(true),
+        // Not built or run on Windows yet (docs/design/browser-project-identities.md).
+        Store::Project(k) => b.with_profile_name(format!("mini-{}", k.name())),
     }
 }
 
@@ -3189,6 +3247,17 @@ fn builder_for(contexts: &mut Contexts, store: Store) -> WebViewBuilder<'_> {
         Store::Personal => WebViewBuilder::new_with_web_context(&mut contexts.personal),
         Store::Agent => WebViewBuilder::new_with_web_context(&mut contexts.agent),
         Store::Private => WebViewBuilder::new().with_incognito(true),
+        // Not built or run on Linux yet (docs/design/browser-project-identities.md).
+        Store::Project(k) => {
+            let root = contexts.root.clone();
+            let ctx = contexts.projects.entry(k.name().to_string()).or_insert_with(|| {
+                let dir = root.join("webdata").join(k.name());
+                let _ = std::fs::create_dir_all(&dir);
+                restrict(&dir);
+                wry::WebContext::new(Some(dir))
+            });
+            WebViewBuilder::new_with_web_context(ctx)
+        }
     }
 }
 
@@ -3339,6 +3408,7 @@ fn store_identifier(store: Store) -> Option<[u8; 16]> {
         Store::Personal => Some(PERSONAL_STORE_ID),
         Store::Agent => Some(AGENT_STORE_ID),
         Store::Private => None,
+        Store::Project(k) => Some(project_store_id(k.key())),
     }
 }
 
@@ -3586,6 +3656,20 @@ fn front_after_main_hides(order: &mut Vec<String>, is_pop: impl Fn(&str) -> bool
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn project_store_ids_are_stable_distinct_and_never_a_fixed_store() {
+        let (a, b) = (project_store_id("acme"), project_store_id("beta"));
+        assert_eq!(a, project_store_id("acme"));
+        assert_ne!(a, b);
+        assert_eq!(&a[..4], b"mprj");
+        #[cfg(target_os = "macos")]
+        for fixed in [SHELL_STORE_ID, PERSONAL_STORE_ID, AGENT_STORE_ID] {
+            assert_ne!(a, fixed);
+        }
+        let many: std::collections::HashSet<[u8; 16]> = (0..2000).map(|i| project_store_id(&format!("p{i}"))).collect();
+        assert_eq!(many.len(), 2000);
+    }
 
     fn held(nonce: &str, params: Value) -> PendingHandoff {
         PendingHandoff { opener: MAIN_WINDOW.into(), nonce: nonce.into(), params }

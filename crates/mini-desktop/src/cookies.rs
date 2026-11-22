@@ -245,7 +245,8 @@ pub fn parse_store(args: &Value) -> MiniResult<Store> {
         Some("personal") => Ok(Store::Personal),
         Some("agent") => Ok(Store::Agent),
         Some("private") => Err(MiniError::invalid("Private browsing is never carried between engines.")),
-        Some(_) => Err(MiniError::invalid("store must be personal or agent.")),
+        Some(s) if s.starts_with(mini_host::engines::PROJECT_PREFIX) => Store::parse_name(s),
+        Some(_) => Err(MiniError::invalid("store must be personal, agent or project-<key>.")),
         None => Err(MiniError::invalid("store is required.")),
     }
 }

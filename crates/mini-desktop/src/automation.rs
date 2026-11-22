@@ -868,7 +868,8 @@ impl AutoOp {
                 let store = match req_str(args, "store")? {
                     "personal" => Store::Personal,
                     "agent" => Store::Agent,
-                    _ => return Err(bad("store is personal or agent.")),
+                    s if s.starts_with(mini_host::engines::PROJECT_PREFIX) => Store::parse_name(s).map_err(|_| bad("store is personal, agent or project-<key>."))?,
+                    _ => return Err(bad("store is personal, agent or project-<key>.")),
                 };
                 let policy = CookiePolicy::parse(req_str(args, "thirdPartyCookies")?)?;
                 Ok(AutoOp::SetStorePolicy { store, policy })
