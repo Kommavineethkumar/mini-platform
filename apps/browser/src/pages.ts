@@ -28,7 +28,7 @@ import { engineFailureText, needsAsk, shortName, siteOf, type AskFor, type Engin
 import { acceptedSite, acceptSite, currentEngine, decline, declinedFor, engineById, enginesSettled, forgetTab, targetFor } from "./engines/registry";
 import { blockedTabs, downloadVerdict, enforceTab, forgetBlocked, orgPolicy } from "./orgPolicy";
 import { closeSurface, openSurface, setCursor, startFrames, surfaceOf } from "./engines/offscreen";
-import { identityOf } from "./core/identity";
+import { identityOf, storeOf } from "./core/identity";
 import { heldTabs as profileHeld, holdIfProfileMissing, projectsSupported } from "./profileState";
 import { AtomicUnsupportedError, CommitUncertainError, FencedError, HANDOFF_LEASE_MS, beginTransition, claimHolder, hostKv, ownTxn, readRecord, storedOwners, strandedMarker, type Transition } from "./handoffClaim";
 
@@ -1483,7 +1483,7 @@ async function replacePage(tabId: string, opts: { engine?: string | null }) {
       }
       const fromEngine = inflight.prevOwner?.engine ?? currentEngine.value;
       if (!tab.private && fromEngine && target.id && fromEngine !== target.id) {
-        await wv.syncCookies(fromEngine, target.id, tab.agent ? "agent" : "personal").catch(() => {});
+        await wv.syncCookies(fromEngine, target.id, storeOf(identityOf(tab))).catch(() => {});
       }
       const outcome = await createNative(destination, target, undefined, mergedEngine);
       if (outcome === "committed" && mergedEngine !== undefined) {
@@ -1518,7 +1518,7 @@ async function replacePage(tabId: string, opts: { engine?: string | null }) {
     const scroll = original.wvId ? await readScroll(tabId) : undefined;
     const fromEngine = original.engine ?? (iframeSrc.value[tabId] ? "system" : currentEngine.value);
     try {
-      if (!tab.private && fromEngine && target.id && fromEngine !== target.id) await wv.syncCookies(fromEngine, target.id, tab.agent ? "agent" : "personal").catch(() => {});
+      if (!tab.private && fromEngine && target.id && fromEngine !== target.id) await wv.syncCookies(fromEngine, target.id, storeOf(identityOf(tab))).catch(() => {});
       if (pages.value[tabId]?.wvId !== original.wvId || (!original.wvId && !iframeSrc.value[tabId])) return;
       if (scroll) scrollRestore.set(tabId, scroll);
       const outcome = await createNative(destination, target, original, opts.engine);

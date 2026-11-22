@@ -194,3 +194,9 @@ Order: DP1, DP2, DP3, DP4 in one release (the "Core lane" Y3); DP5 and DP6 next;
 ## Sources
 
 [Apple: keychain trust by designated requirement](https://developer.apple.com/forums/thread/115425) · [Apple: keychain ACLs](https://developer.apple.com/documentation/security/access-control-lists.md) · [Apple forum: prompts after signing change](https://developer.apple.com/forums/thread/732869) · [CryptProtectData](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) · [Secret Service spec](https://specifications.freedesktop.org/secret-service-spec/latest/) · [libsecret notes (LWN)](https://lwn.net/Articles/490518) · [SQLCipher licence](https://www.zetetic.net/sqlcipher/license/). In the repo: `crates/mini-caps/src/vault.rs`, `crates/mini-store/src/lib.rs`, `docs/DISTRIBUTION.md`, `docs/PARITY_PLAN.md` § Y.
+
+**Browser profiles (Prompt 33).** A person's history row may carry `profile: "project-<key>"`, the project profile the
+visit was made in (absent = personal); an agent visit never carries one. The column is plain like the actor, so one
+project's history can be listed (`GET /api/v1/history?profile=`) and cleared (`DELETE ?profile=project-<key>`) without
+unsealing rows. Project profiles keep their own cookies and site storage in the engine
+(`docs/design/browser-project-identities.md`).

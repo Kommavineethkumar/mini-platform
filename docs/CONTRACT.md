@@ -205,7 +205,7 @@ Limits: HTTP callers are also bound by the host's JSON body limit (2 MB, about 1
 | `zoom` | `{id, factor}` | `{}` |
 | `list` | `{}` | `{webviews:[{id, url, title, loading}]}` |
 
-Events on the events socket: `{type:"webview.event", appId, id, event:"navigated"|"title"|"loading"|"loaded"|"newWindow"|"download"|"closed", url?, title?}`. Webviews are owned by the creating app instance and closed with it. Private webviews use a non-persistent data store; agent webviews use a separate persistent store from personal ones.
+Events on the events socket: `{type:"webview.event", appId, id, event:"navigated"|"title"|"loading"|"loaded"|"newWindow"|"download"|"closed", url?, title?}`. Webviews are owned by the creating app instance and closed with it. Private webviews use a non-persistent data store; agent webviews use a separate persistent store from personal ones. `create` may also take `project: "<key>"` (1–32 of `a-z 0-9 -`; not with `private` or `agent`): the page uses the persistent store `project-<key>`, one per project profile, apart from personal and agent. On macOS before 14 such a `create` is refused (`unsupported_role`, `detail.reason: "store_unavailable"`) rather than sharing the default store. `clearStore {store: "project-<key>"}` (Browser only, never an agent actor) deletes all site data of that one store in every engine; other stores are refused. See `docs/design/browser-project-identities.md`.
 
 #### 3.1.1 Automation, prompts and inspection ops (v2, frozen 2026-11-07 for Wave 7)
 

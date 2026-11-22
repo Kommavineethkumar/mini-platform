@@ -81,7 +81,7 @@ export const wv = {
       ...(a.engine ? { engine: a.engine } : {}), ...(a.scale ? { scale: a.scale } : {}), ...(a.thirdPartyCookies ? { thirdPartyCookies: a.thirdPartyCookies } : {}),
     }),
   navigate: (id: string, url: string) => call<NavigationResult>("navigate", { id, url }),
-  syncCookies: (fromEngine: string, toEngine: string, store: "personal" | "agent") => call("syncCookies", { fromEngine, toEngine, store }),
+  syncCookies: (fromEngine: string, toEngine: string, store: string) => call("syncCookies", { fromEngine, toEngine, store }),
   /**
    * Bind a live page to this view. `fence`: the take's fencing token (its owner record's epoch, handoffClaim.ts). A host
    * that enforces it adopts only with a token above every token it adopted that page with before, and echoes it back
