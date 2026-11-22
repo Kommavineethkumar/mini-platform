@@ -64,8 +64,8 @@ impl Store {
         let n = self
             .conn()
             .execute(
-                "INSERT OR IGNORE INTO history (id, visited_at, actor_kind, run_id, app_id, url, title) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![e.id, e.visited_at, e.actor.kind, e.actor.run, e.actor.app, url, title],
+                "INSERT OR IGNORE INTO history (id, visited_at, actor_kind, run_id, app_id, url, title, profile) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![e.id, e.visited_at, e.actor.kind, e.actor.run, e.actor.app, url, title, e.actor.profile],
             )
             .map_err(db_err)?;
         Ok(n > 0)

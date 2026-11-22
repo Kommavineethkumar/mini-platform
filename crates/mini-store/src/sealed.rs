@@ -176,8 +176,8 @@ impl Store {
         let title = self.protection.seal("history", &hist_aad(&e.id, "title"), &e.title)?;
         self.conn()
             .execute(
-                "INSERT INTO history (id, visited_at, actor_kind, run_id, app_id, url, title) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![e.id, e.visited_at, e.actor.kind, e.actor.run, e.actor.app, url, title],
+                "INSERT INTO history (id, visited_at, actor_kind, run_id, app_id, url, title, profile) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![e.id, e.visited_at, e.actor.kind, e.actor.run, e.actor.app, url, title, e.actor.profile],
             )
             .map_err(db_err)?;
         Ok(())
@@ -189,12 +189,20 @@ impl Store {
     }
 
     pub fn history_query(&self, q: &HistoryQuery) -> MiniResult<Vec<HistoryEntry>> {
-        let mut sql = String::from("SELECT id, visited_at, actor_kind, run_id, app_id, url, title FROM history WHERE 1 = 1");
+        let mut sql = String::from("SELECT id, visited_at, actor_kind, run_id, app_id, url, title, profile FROM history WHERE 1 = 1");
         let mut p: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
         for (v, col) in [(&q.actor_kind, "actor_kind"), (&q.run, "run_id")] {
             if let Some(v) = v {
                 p.push(Box::new(v.clone()));
                 sql.push_str(&format!(" AND {col} = ?{}", p.len()));
+            }
+        }
+        match q.profile.as_deref() {
+            None => {}
+            Some("personal") => sql.push_str(" AND profile IS NULL"),
+            Some(v) => {
+                p.push(Box::new(v.to_string()));
+                sql.push_str(&format!(" AND profile = ?{}", p.len()));
             }
         }
         if let Some(s) = q.since {
@@ -216,16 +224,17 @@ impl Store {
             pp.push(&l);
             pp.push(&o);
             let full = format!("{sql} ORDER BY visited_at DESC, id DESC LIMIT ?{} OFFSET ?{}", p.len() + 1, p.len() + 2);
-            let raw: Vec<(String, i64, String, Option<String>, Option<String>, String, String)> = {
+            #[allow(clippy::type_complexity)]
+            let raw: Vec<(String, i64, String, Option<String>, Option<String>, String, String, Option<String>)> = {
                 let conn = self.conn();
                 let mut st = conn.prepare(&full).map_err(db_err)?;
                 let rows = st
-                    .query_map(pp.as_slice(), |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)))
+                    .query_map(pp.as_slice(), |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?)))
                     .map_err(db_err)?;
                 rows.collect::<Result<_, _>>().map_err(db_err)?
             };
             let n = raw.len();
-            for (id, at, kind, run, app, url, title) in raw {
+            for (id, at, kind, run, app, url, title, profile) in raw {
                 let url = self.protection.open("history", &hist_aad(&id, "url"), &url)?;
                 let title = self.protection.open("history", &hist_aad(&id, "title"), &title)?;
                 if !tokens.is_empty() {
@@ -234,7 +243,7 @@ impl Store {
                         continue;
                     }
                 }
-                out.push(HistoryEntry { id, url, title, visited_at: at, actor: HistoryActor { kind, run, app } });
+                out.push(HistoryEntry { id, url, title, visited_at: at, actor: HistoryActor { kind, run, app, profile } });
                 if out.len() >= limit {
                     return Ok(out);
                 }
@@ -271,6 +280,11 @@ impl Store {
     pub fn history_delete_run(&self, run: &str) -> MiniResult<usize> {
         self.history_delete_where("run_id = ?1", Some(Box::new(run.to_string())))
     }
+    /// Every visit made in one Browser profile (`project-<key>`).
+    pub fn history_delete_profile(&self, profile: &str) -> MiniResult<usize> {
+        self.history_delete_where("profile = ?1", Some(Box::new(profile.to_string())))
+    }
+
     pub fn history_delete_agent(&self) -> MiniResult<usize> {
         self.history_delete_where("actor_kind = 'agent'", None)
     }
@@ -293,6 +307,9 @@ pub struct HistoryActor {
     pub run: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app: Option<String>,
+    /// The Browser profile of the visit: `project-<key>`, or none for the personal profile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -310,6 +327,8 @@ pub struct HistoryQuery {
     pub q: Option<String>,
     pub actor_kind: Option<String>,
     pub run: Option<String>,
+    /// `personal` (no profile) or `project-<key>`.
+    pub profile: Option<String>,
     pub since: Option<i64>,
     pub before: Option<i64>,
     pub limit: usize,
