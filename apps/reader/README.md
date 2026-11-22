@@ -19,13 +19,14 @@ no Reader installed Files says so and loses nothing else.
 ## How it is put together
 
 ```
-manifest.json        17 actions, widget, topbar, intents open.file + open.pdf, capabilities host.fs (read only) + storage.kv
+manifest.json        17 actions, widget, topbar, intents open.file + open.pdf + open.review, capabilities host.fs (read only) + storage.kv + portal.api (optional, reviews)
 src/pdf.ts           the ONLY file that touches vendored pdf.js (blob worker, password errors, typed surface)
 src/session.ts       one open document: bytes -> pdf.js -> reading model, position, resume
 src/reading/model.ts the reflow engine: text runs -> typed blocks (pure, no DOM, no pdf.js import)
 src/reading/extract.ts pdf.js pages -> model input, outline resolution, metadata
 src/reading/queries.ts outline / text slice / search / citation over a model (UI and agent share them)
 src/handlers.ts      the `handler: "ui"` actions (what the Agent calls)
+src/review.ts        document reviews: share plan, anchors, links, Portal client (ReviewPanel.tsx is its panel)
 src/worker.ts        library, progress, preferences, widget (QuickJS worker, no pdf.js)
 src/App.tsx          view, Chrome.tsx glass toolbar + sidebar, PageList.tsx canvases, Reflow.tsx article
 vendor/pdfjs/        pdf.js 4.5.136 (Apache-2.0), minified; see its README
@@ -57,6 +58,13 @@ vendor/pdfjs/        pdf.js 4.5.136 (Apache-2.0), minified; see its README
 | `reader.cite.v1` `{page, quote?}` | none | `[Title, p. 12] “quote”` + a deep link back |
 | `reader.goto.v1` `{page \| blockId}` | none | scroll the person to what the agent refers to |
 | `reader.library.list.v1`, `reader.progress.save.v1`, `reader.forget.v1`, `reader.prefs.*`, `reader.widget.continue.v1` | none / local | recents, resume position, preferences, "Continue reading" widget |
+
+**Reviewing with teammates (Prompt 32, optional, needs `portal.api`).** *More → Share for review…* lists what leaves this
+device (this one file under its name, its page text, the project) before sending it as a new review or the next revision. A
+review link (`open.review` intent, or view params `{review: {reviewId, revision, page, quote?}}`; never a path) opens that
+revision, its bytes checked against the recorded SHA-256, at the passage; when the passage cannot be marked (no text layer,
+not on that page) the review panel shows the page's text. Notes stay on the revision they were written on and say where
+they are in the latest one. See [docs/design/document-review.md](../../docs/design/document-review.md).
 
 Outgoing, through standard intents (the sender never learns who handles them): **Ask the Agent about this page/selection**
 (`ask.agent` with the text attached) and **Save page/selection to Notes** (`create.note`, citation included).

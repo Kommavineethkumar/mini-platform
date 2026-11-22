@@ -334,3 +334,26 @@ input[role="switch"]:focus-visible { outline: 2px solid var(--focus-ring); outli
 @media (forced-colors: active) { .recent, .path-field, .open-primary { border: 1px solid CanvasText; } }
 @media (prefers-reduced-motion: reduce) { .reader * { transition-duration: 1ms !important; animation-duration: 1ms !important; } }
 @media print { .lg, .side, .reveal, .extract { display: none !important; } .stage { overflow: visible; } }
+
+/* ---- review panel (Prompt 32) ---------------------------------------------------------------------------------------- */
+.side.review { left: auto; right: 0; width: min(340px, 92%); border-right: 0; border-left: 1px solid var(--hair); }
+.review-title { margin: 0 4px; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.review .side-body { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; font-size: 12.5px; }
+.review label { color: var(--muted); font-size: 12px; }
+.review textarea, .review select { width: 100%; box-sizing: border-box; font: inherit; color: var(--ink); background: var(--fill2); border: 1px solid var(--hair2); border-radius: 6px; padding: 6px; }
+.rev-line { margin: 0; color: var(--muted); }
+.rev-newer { margin: 0; padding: 6px 8px; border-radius: 6px; background: var(--fill2); }
+.review .link { border: 0; background: none; color: inherit; text-decoration: underline; font: inherit; cursor: pointer; padding: 0 0 0 4px; }
+.note-form, .share { display: flex; flex-direction: column; gap: 6px; }
+.notes-h { margin: 6px 0 0; font-size: 12px; font-weight: 600; }
+.notes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.note { padding: 8px; border-radius: 8px; border: 1px solid var(--hair); }
+.note.old { border-style: dashed; }
+.note p { margin: 4px 0; }
+.note-go { border: 0; background: none; padding: 0; color: var(--ink); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.note-status, .cites { color: var(--muted); font-size: 12px; }
+.note-reply { padding-left: 10px; border-left: 2px solid var(--hair2); }
+.fallback { padding: 8px; border-radius: 8px; background: var(--fill2); }
+.fallback-text { margin: 4px 0 0; white-space: pre-wrap; line-height: 1.5; }
+.leaves ul { margin: 4px 0; padding-left: 18px; }
+.note-quote { margin: 0; padding: 4px 8px; border-left: 2px solid var(--hair2); color: var(--muted); }

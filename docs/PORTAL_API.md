@@ -439,7 +439,7 @@ Two teams (workspaces) of one organisation bring accepted deliverables, check re
 
 A snapshot is a read-only picture of something a member chose to share with the org (a board view, an agent run's result, a dashboard) so a teammate can open exactly what they saw, without access to the source.
 
-* `POST /orgs/{org}/snapshots {kind, title, body, share?: {workspaceId?, projectId?, members?: [userId]}, expiresAt?}` → `{snapshot}` (`201`).
+* `POST /orgs/{org}/snapshots {kind, title, body, share?: {workspaceId?, projectId?, members?: [userId]}, expiresAt?}` → `{snapshot}` (`201`). (Kind `document` is a document-review revision, § Document reviews; project search does not list it.)
   * `kind`: `board` \| `run` \| `note` \| `dashboard`. `title`: 1–120 characters. `body`: JSON, at most **256 KB** serialised; anything bigger is `400 invalid_input`.
   * `share` narrows who can open it. Omitted: every member of the org. Otherwise the union of the listed workspace's/project's members and the listed users, plus the author.
   * **Secrets are refused, not stripped silently.** The portal scans `title` and every string in `body` for credentials (private keys, `Bearer` tokens, API keys with a known prefix, `password=` pairs, vault item values). A hit is `400 invalid_input` with `detail: {reason: "secret_detected", paths: ["body.env.API_KEY"]}`; nothing is stored. Hosts redact before sending (`mini_contract::redaction`), so this is the second line of defence; a host that gets the `400` shows which fields to remove.
@@ -475,6 +475,32 @@ A decision is an ordinary task labelled `Decision` (case-insensitive; the Team B
 * Deleting a decision task that has versions is `409 conflict`: supersede it instead. Reviewed work and evidence can still be deleted; the record keeps the links and shows them as unreadable.
 * Audit: `decision.suggest`, `decision.approve`, `decision.decline`, `decision.review` (target kind `task`, the decision task).
 * Stored shape (for export): `decision_versions(task_id, version, base_version, status, owner_id, outcome, rationale, evidence_json, review_date, created_by, created_at, decided_by, decided_at)`, primary key `(task_id, version)`; `decision_refs(decision_task_id, ref_kind, ref_id, version, created_by, created_at)`, primary key `(decision_task_id, ref_kind, ref_id, version)`. Both cascade when the decision task goes.
+## Document reviews (Prompt 32)
+
+A teammate shares **one PDF they chose** into a project; teammates comment on a page or a passage of the **revision** they saw.
+See [docs/design/document-review.md](design/document-review.md). Each revision is an ordinary project snapshot of kind `document`
+(org visibility, opened by id only, never by link) holding the PDF (standard base64) and each page's text; rows beside it
+(`crates/mini-portal/src/service/document_review.rs`, migration `p32_document_reviews`) number the revisions and hold the notes.
+Revisions and notes are append-only. Anyone who can see the project (`ViewProject`) reads, comments and replies; sharing also needs
+`CreateSnapshot` (not guests); a new revision is for the person who shared the review or a project manager. Everyone else gets `404`
+on every route, the revision's snapshot included.
+
+| Route | Body → answer |
+| --- | --- |
+| `POST /projects/{p}/document-reviews` | `{title, fileName, pdf, pages: [{text}]}` → the review view below (revision 1). `fileName` is a base name (a path, `/`, `\` or `:` is `400`); unknown fields are `400`. The PDF is at most **256 KB** and must start with `%PDF-` (`400 not_a_pdf`); 1–1,000 pages; title, file name and page text are scanned for secrets (`400 secrets_detected`). |
+| `POST /document-reviews/{id}/revisions` | `{baseRevision, fileName, pdf, pages}` → the view. `baseRevision` must be the latest (`409 stale_revision`, `detail.latestRevision`). Earlier revisions and their notes are not touched. |
+| `GET /document-reviews/{id}` | → `{review: {id, title, orgId, workspaceId, projectId, createdBy, createdAt, latestRevision, canRevise}, revisions: [Revision], comments: [Note]}`. |
+| `GET /document-reviews/{id}/revisions/{n}[?pdf=1]` | → `{review, revision: Revision, textLayer, pages: [{page, text, hasText}], pdf?}`: the accessible text fallback, and the bytes on request. A revoked or expired revision is `409 revision_unavailable`. |
+| `POST /document-reviews/{id}/comments` | `{revision, contentHash, page, quote?, prefix?, suffix?, body}` → `{comment: Note}`. `contentHash` is the revision's `sha256` (`409 version_mismatch` otherwise); the revision must be live (`409 revision_unavailable`). `quote` (≤ 400 characters) must be on that page after whitespace is collapsed (`400 quote_not_on_page`); on a page with no text it is `400 no_text_layer` (comment on the page instead). `prefix`/`suffix` (≤ 80) are kept only when they surround the quote there. `body` 1–4,000 characters, scanned for secrets. |
+| `POST /document-reviews/{id}/comments/{c}/replies` | `{body}` → `{reply: {id, body, author, createdAt, cites}}`. A reply cites its note's revision, hash, page and passage. |
+| `GET /projects/{p}/document-reviews` | → `{reviews: [{id, title, createdBy, createdAt, latestRevision, comments, onOlderRevisions}]}`, newest first. |
+
+* `Revision`: `{revision, fileName, sha256, bytes, pages, textPages, snapshotId, readable, createdBy, createdAt}`. `readable: false` once its snapshot is revoked or expired; its notes stay listed.
+* `Note`: `{id, revision, contentHash, anchor: {kind: passage|page, page, quote, prefix, suffix}, body, author, createdAt, outdated, onLatest, cites, reference, replies}`. The anchor never changes. `onLatest` reports the note against the latest revision: `{revision, state, pages, reason?}` with `state` `current`, `same_page`, `moved` (the passage, or the page's text, is on `pages`), `not_found`, or `unknown` (`reason`: `no_text_layer`, `revision_unavailable`). A page note is followed by its page's text hash, so a page without text is `unknown`.
+* `cites`: `{revision, contentHash, page, quote, text}`, `text` being `[Title, rev 1, p. 2] “quote”`. `reference`: `{reviewId, revision, page, quote, commentId}`: what a client sends to open Reader there (Reader: intent `open.review` with `{review: reference}`). No file path appears anywhere.
+* Audit: `document_review.share`, `.revise`, `.comment`, `.reply` (target kind `document_review`; never the text). Revisions also audit `snapshot.create`. A project export does not offer a revision's snapshot as an artifact and lists "Document reviews (revisions, notes and replies)" as staying behind, since each note is tied to its revision. The Portal app's Shared view shows a revision as its page text, never the base64.
+* Stored shape: `doc_reviews(id, org_id, workspace_id, project_id, title, created_by, created_at)`; `doc_review_revisions(review_id, revision, snapshot_id, file_name, sha256, bytes, page_count, page_hashes_json, created_by, created_at)`; `doc_review_comments(id, review_id, revision, content_hash, page, quote, prefix, suffix, page_text_hash, body, parent_id, author_id, created_at)`. All cascade with the project.
+
 ## Cross-team work orders
 
 One team (a workspace) asks another team in the same org for a piece of work. Neither side joins the other's workspace: the order is the only thing both teams read, and it carries only what each side put on it. Nothing of either workspace's board, chats or artifacts travels with it.

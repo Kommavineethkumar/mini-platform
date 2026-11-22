@@ -1,6 +1,7 @@
 //! Repository layer. Business logic talks to [`Tx`] only, so a Postgres backend can implement the
 //! same trait later. SQL in the SQLite backend is kept portable (TEXT ids, INTEGER unix-ms, TEXT JSON).
 
+pub mod doc_review;
 pub mod check_digest;
 pub mod escalation;
 pub mod external_review;
@@ -63,7 +64,7 @@ pub struct PortfolioReview {
 
 /// One unit of work inside a database transaction. All methods are synchronous; [`Store`] runs them
 /// on the blocking thread pool so the async runtime is never blocked.
-pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_review::ExternalReviewTx {
+pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_review::ExternalReviewTx + doc_review::DocReviewTx {
     // users
     fn user_count(&mut self) -> MiniResult<i64>;
     fn insert_user(&mut self, u: &User, password_hash: &str) -> MiniResult<()>;

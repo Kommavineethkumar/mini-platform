@@ -689,3 +689,8 @@ export const idpMappings = async (o: string): Promise<IdpMapping[] | null> => { 
 export const putIdpMappings = (o: string, mappings: IdpMapping[]) => req<any>("PUT", `/orgs/${enc(o)}/idp/mappings`, { mappings }).then((r) => (Array.isArray(r?.mappings) ? r.mappings as IdpMapping[] : []));
 export const idpPreview = (o: string, groups: Record<string, string[]>) => req<IdpPlan>("POST", `/orgs/${enc(o)}/idp/preview`, { groups });
 export const idpApply = (o: string, eventId: string, groups: Record<string, string[]>) => req<IdpPlan>("POST", `/orgs/${enc(o)}/idp/apply`, { eventId, groups });
+
+// ---- document reviews (Prompt 32) ---------------------------------------------------------------------------------
+export const documentReviews = async (projectId: string) => asList<import("./docReview").ReviewListing>(await req("GET", `/projects/${enc(projectId)}/document-reviews`), "reviews");
+export const documentReview = (id: string) => req<import("./docReview").ReviewDetail>("GET", `/document-reviews/${enc(id)}`);
+export const documentRevisionText = (id: string, n: number) => req<import("./docReview").RevisionText>("GET", `/document-reviews/${enc(id)}/revisions/${n}`);

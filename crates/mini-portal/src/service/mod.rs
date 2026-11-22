@@ -10,6 +10,7 @@ pub mod check_digests;
 pub mod boundary_release;
 pub mod collab;
 pub mod decisions;
+pub mod document_review;
 pub mod deliverable;
 pub mod evidence_grant;
 pub mod external_review;
