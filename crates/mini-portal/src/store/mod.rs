@@ -113,6 +113,25 @@ pub trait Tx: escalation::EscalationTx {
     fn project_update_by_id(&mut self, id: &str) -> MiniResult<Option<ProjectUpdate>>;
     fn project_updates(&mut self, project_id: &str, limit: i64) -> MiniResult<Vec<ProjectUpdate>>;
     fn delete_project_update(&mut self, id: &str) -> MiniResult<()>;
+    // Decision records (append-only versions on a "Decision" task, and the work reviewed under each; `service::decisions`).
+    fn insert_decision_version(&mut self, v: &DecisionVersion) -> MiniResult<()>;
+    /// Every version of the decision, oldest first.
+    fn decision_versions(&mut self, task_id: &str) -> MiniResult<Vec<DecisionVersion>>;
+    /// Moves a `suggested` version to `approved` or `declined`; false when it was not `suggested` (already decided).
+    fn decide_decision_version(
+        &mut self,
+        task_id: &str,
+        version: i64,
+        status: DecisionStatus,
+        by: &str,
+        at: i64,
+    ) -> MiniResult<bool>;
+    /// False when the same work was already recorded under the same version.
+    fn insert_decision_ref(&mut self, r: &DecisionRef) -> MiniResult<bool>;
+    /// The decisions a piece of work was reviewed under, oldest first.
+    fn decision_refs_for_work(&mut self, kind: DecisionLinkKind, id: &str) -> MiniResult<Vec<DecisionRef>>;
+    /// The work reviewed under a decision, oldest first.
+    fn decision_refs_for_decision(&mut self, task_id: &str) -> MiniResult<Vec<DecisionRef>>;
     fn scope_members(&mut self, scope: MemberScope, id: &str) -> MiniResult<Vec<ScopeMember>>;
     fn scope_member_role(
         &mut self,
@@ -321,6 +340,20 @@ pub trait Tx: escalation::EscalationTx {
     fn joint_run(&mut self, org_id: &str, id: &str) -> MiniResult<Option<JointRunRow>>;
     fn joint_runs_for_org(&mut self, org_id: &str) -> MiniResult<Vec<JointRunRow>>;
     fn put_joint_run(&mut self, r: &JointRunRow) -> MiniResult<()>;
+    // boundary releases (Prompt 52): one action that two teams must each authorise
+    fn boundary_release(&mut self, id: &str) -> MiniResult<Option<BoundaryReleaseRow>>;
+    /// Every release proposed on a work order, newest first.
+    fn boundary_releases_for_work_order(&mut self, work_order_id: &str) -> MiniResult<Vec<BoundaryReleaseRow>>;
+    fn put_boundary_release(&mut self, r: &BoundaryReleaseRow) -> MiniResult<()>;
+    // evidence grants (Prompt 54): a frozen excerpt lent to one named run on a work order
+    fn evidence_grant(&mut self, id: &str) -> MiniResult<Option<EvidenceGrantRow>>;
+    /// Every grant made on a work order, newest first.
+    fn evidence_grants_for_work_order(&mut self, work_order_id: &str) -> MiniResult<Vec<EvidenceGrantRow>>;
+    fn put_evidence_grant(&mut self, r: &EvidenceGrantRow) -> MiniResult<()>;
+    // deliverables (Prompt 55): the contract a work order is delivered against, every revision sent, and the verdicts
+    /// The one deliverable of a work order, if a contract was ever proposed for it.
+    fn deliverable_for_work_order(&mut self, work_order_id: &str) -> MiniResult<Option<DeliverableRow>>;
+    fn put_deliverable(&mut self, r: &DeliverableRow) -> MiniResult<()>;
     fn scoped_skills_latest(&mut self, org_id: &str, scope_kind: &str, scope_id: &str) -> MiniResult<Vec<ScopedSkillRow>>;
     fn scoped_skill_versions(&mut self, org_id: &str, scope_kind: &str, scope_id: &str, name: &str) -> MiniResult<Vec<ScopedSkillRow>>;
     fn scoped_skill_max_version(&mut self, org_id: &str, scope_kind: &str, scope_id: &str, name: &str) -> MiniResult<i64>;

@@ -155,9 +155,8 @@ fn entry_json(e: &CollabEntryRow) -> Value {
     m.insert("seq".into(), json!(e.seq));
     m.insert("fieldVersions".into(), e.field_versions.clone());
     m.insert("by".into(), json!(e.by_user));
-    if e.ns == "e" {
-        m.insert("at".into(), json!(e.at));
-    }
+    // Arrangement rows carry it too: after a restore a writer compares it with its receipt's `at` (see `apply`).
+    m.insert("at".into(), json!(e.at));
     Value::Object(m)
 }
 
@@ -293,7 +292,9 @@ pub fn send(tx: &mut dyn Tx, user: &User, p: &RoomPath, input: OpsIn) -> MiniRes
         let field_versions=collab_merge::versions(previous.as_ref(),&value,seq);
         let row = CollabEntryRow { ns: ns.into(), key, value, seq, by_user: user.id.clone(), at: now, tomb, field_versions };
         tx.collab_put_entry(&room.key, &row)?;
-        let mut receipt=json!({"i":i,"seq":seq});
+        // `at` is the portal's clock: after a restore the writer compares it with the restored entry's `at` (same clock)
+        // to tell a write of its own the backup lost from a newer one by someone else.
+        let mut receipt=json!({"i":i,"seq":seq,"at":now});
         if row.value!=original_value {receipt["value"]=row.value.clone();}
         applied.push(receipt);
         numbered.push(wire_op(&row));

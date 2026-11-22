@@ -1556,6 +1556,7 @@ pub fn delete_task(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> 
             "Only the person who created this task or a workspace admin can delete it.",
         ));
     }
+    crate::service::decisions::guard_delete(tx, &t)?;
     let board = board_or_default(tx, &sc)?;
     tx.delete_task(&t.id)?;
     compact(tx, &board, &t.column_id)?;

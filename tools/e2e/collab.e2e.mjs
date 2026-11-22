@@ -644,7 +644,7 @@ async function rolloutRehearsal() {
     await startPortal();
     await bothOnline([A, RITA, SAM]);
     await pr(SAM, "PATCH", `tasks/${enc(task.id)}`, { title: `${title} (after backup)` });
-    const late = await until("Sam's post-backup room write to be numbered", async () => { const r = await ss.room.update("afterBackup", { v: "lost-on-restore" }); return r.pending ? null : r; }, 15000, 500);
+    const late = await until("Sam's post-backup room write to be numbered", async () => { const r = await ss.room.update("afterBackup", { v: "post-backup" }); return r.pending ? null : r; }, 15000, 500);
     m.afterBackupSeq = late.seq;
     const epochBefore = await portalEpoch();
     await stop(portal.p);
@@ -656,9 +656,24 @@ async function rolloutRehearsal() {
     m.restored = await verify("after restore", title, auditBefore);
     m.queuedOpsAfterRestore = await queuedOps();
     must(m.queuedOpsAfterRestore.length === 1, `the queued write is in the restored portal ${m.queuedOpsAfterRestore.length}×: ${JSON.stringify(m.queuedOpsAfterRestore)}`);
-    // the post-backup room write is gone from the portal (expected: the backup predates it); record whether a host re-sent it
-    await sleep(2000);
-    m.afterBackupWriteInRestoredPortal = (await getRoom(A, room)).entries?.afterBackup?.value?.v ?? null;
+    // The backup predates Sam's post-backup room write: his host saw the epoch change and re-sends it (docs/PORTAL_API.md,
+    // "Restore and resend"). It must land once: a second landing would renumber its row, and the writes the backup
+    // already held must not be sent again at all.
+    const backAt = await until("Sam's post-backup write to be re-sent into the restored portal", async () => { const e = (await getRoom(A, room)).entries?.afterBackup; return e?.value?.v === "post-backup" ? e.seq : null; }, CONVERGE_MS, 200);
+    await sleep(2000); // a second re-send (or a second resync) would land in this window
+    const rows = (await getRoom(A, room)).entries ?? {};
+    m.afterBackupWriteInRestoredPortal = rows.afterBackup?.value?.v ?? null;
+    must(rows.afterBackup?.seq === backAt, `the post-backup write landed again after its re-send (seq ${backAt} → ${rows.afterBackup?.seq})`);
+    must(JSON.stringify(await queuedOps()) === JSON.stringify(m.queuedOpsAfterRestore), `a write the backup held was re-sent: ${JSON.stringify(await queuedOps())} vs ${JSON.stringify(m.queuedOpsAfterRestore)}`);
+    must(rows.before?.value?.v === "online" && rows.before.seq <= head0, `a write the backup held was re-sent: before is ${JSON.stringify(rows.before)}`);
+    // both teammates see it once: Sam's own room, and a fresh room on A's host
+    const aRoom = await sdkRoom(A, room);
+    try {
+      const once = (r) => r.entries().filter((e) => e.id === "afterBackup" && e.value?.v === "post-backup").length;
+      await until("Sam's room to show the re-sent write", async () => once(ss.room) === 1, CONVERGE_MS, 100);
+      await until("A's room to show the re-sent write", async () => once(aRoom.room) === 1, CONVERGE_MS, 100);
+      m.afterBackupSeenBy = { sam: once(ss.room), a: once(aRoom.room) };
+    } finally { aRoom.close(); }
     // and the team can keep working: a new write from Sam reaches A
     const fresh = await until("a post-restore write to be numbered", async () => { const r = await ss.room.update("afterRestore", { v: "works" }); return r.pending ? null : r; }, 30000, 500);
     await until("A to see the post-restore write", async () => (await getRoom(A, room)).entries?.afterRestore?.seq === fresh.seq, CONVERGE_MS, 100);

@@ -1,0 +1,158 @@
+// @vitest-environment happy-dom
+// Decision records in the task sheet (docs/PORTAL_API.md § Decision records): the current decision and its history,
+// suggest / approve / supersede, read-only readers, evidence a reader can no longer open, and the version a piece of
+// work was reviewed under. The portal is a fake BoardApi; the server rules themselves are tested in service::decisions.
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+
+import { DecisionRecordPanel, WorkDecisionsPanel } from "../src/DecisionPanel";
+import type { Task } from "../src/core";
+import type { DecisionRecord, DecisionVersion, WorkDecision } from "../src/decisions";
+
+const host = document.createElement("div");
+document.body.append(host);
+afterEach(() => { render(null, host); vi.clearAllMocks(); });
+const flush = async (n = 6) => { for (let i = 0; i < n; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+const btn = (text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === text) as HTMLButtonElement | undefined;
+const click = async (b: HTMLElement | undefined) => { expect(b).toBeTruthy(); await act(async () => { b!.click(); }); await flush(); };
+
+const rahul = { id: "rahul", name: "Rahul" };
+const priya = { id: "priya", name: "Priya" };
+const people = [{ id: "rahul", name: "Rahul", email: "", role: "member" }, { id: "priya", name: "Priya", email: "", role: "member" }];
+
+const mkTask = (id: string, title: string, labels: string[] = []): Task => ({
+  id, boardId: "b", workspaceId: "ws1", projectId: "p1", title, notes: "", column: "todo", order: 0, assignee: null, assigneeLabel: null,
+  due: null, labels, fields: {}, createdBy: rahul, via: null, createdAt: 1, updatedAt: 1, commentCount: 0,
+} as unknown as Task);
+const decision = mkTask("dec", "Storage engine", ["Decision"]);
+const workA = mkTask("wa", "Ship sync v1");
+const workB = mkTask("wb", "Ship export");
+
+const ver = (n: number, o: Partial<DecisionVersion> = {}): DecisionVersion => ({
+  taskId: "dec", version: n, baseVersion: n > 1 ? n - 1 : null, status: "approved", current: false, superseded: false,
+  owner: rahul, outcome: `Outcome ${n}`, rationale: `Because ${n}`, evidence: [], reviewDate: null, reviewDue: false,
+  createdBy: rahul, createdAt: n, decidedBy: rahul, decidedAt: n, ...o,
+});
+
+/** The fixture: v1 approved, two tasks reviewed under it, then v2 approved by Priya supersedes it. */
+const v1 = ver(1, { superseded: true, outcome: "Use SQLite", evidence: [{ kind: "task", id: "bench", readable: true, title: "Benchmark SQLite vs files" }, { kind: "snapshot", id: "snap1", readable: false }] });
+const v2 = ver(2, { current: true, outcome: "Use SQLite with WAL", decidedBy: priya });
+const record = (o: Partial<DecisionRecord> = {}): DecisionRecord => ({
+  decision: { taskId: "dec", title: "Storage engine", workspaceId: "ws1", projectId: "p1" },
+  current: v2, versions: [v2, v1],
+  reviewedWork: [
+    { kind: "task", id: "wa", title: "Ship sync v1", version: 1, stillApplies: false, reviewedBy: rahul, reviewedAt: 1 },
+    { kind: "task", id: "wb", title: "Ship export", version: 1, stillApplies: false, reviewedBy: rahul, reviewedAt: 1 },
+  ],
+  canSuggest: true, ...o,
+});
+
+const api = (o: Record<string, unknown> = {}) => ({
+  decision: vi.fn(async () => record()),
+  suggestDecision: vi.fn(async () => ({})),
+  decideDecision: vi.fn(async () => ({})),
+  recordDecisionReview: vi.fn(async () => ({})),
+  taskDecisions: vi.fn(async (): Promise<WorkDecision[]> => []),
+  ...o,
+});
+const showRecord = async (a: ReturnType<typeof api>, meId = "rahul") => {
+  await act(async () => { render(h(DecisionRecordPanel, { task: decision, api: a as never, meId, people: people as never, tasks: [decision, workA, workB] }), host); });
+  await flush();
+};
+const text = () => host.textContent ?? "";
+
+describe("the decision record on a decision task", () => {
+  it("shows the version that applies now, the superseded history and the work reviewed under the old version", async () => {
+    await showRecord(api());
+    expect(text()).toContain("Applies now · version 2");
+    expect(text()).toContain("Use SQLite with WAL");
+    expect(text()).toContain("Superseded");
+    expect(text()).toContain("Ship sync v1 · version 1 · superseded since");
+    expect(text()).toContain("Ship export · version 1 · superseded since");
+  });
+
+  it("names evidence the reader can still open and says only that the rest exists", async () => {
+    await showRecord(api());
+    expect(text()).toContain("Benchmark SQLite vs files");
+    expect(text()).toContain("A snapshot you can no longer open");
+    expect(text()).not.toContain("snap1");
+  });
+
+  it("writes a suggestion against the current version and leaves the applied version alone", async () => {
+    const a = api();
+    await showRecord(a);
+    await click(btn("Suggest a change"));
+    const outcome = host.querySelector("#dr-outcome") as HTMLInputElement;
+    await act(async () => { outcome.value = "Use Postgres"; outcome.dispatchEvent(new Event("input", { bubbles: true })); });
+    await click(btn("Suggest"));
+    expect(a.suggestDecision).toHaveBeenCalledWith("dec", expect.objectContaining({ outcome: "Use Postgres", baseVersion: 2, ownerId: "rahul" }));
+    // The unreadable snapshot was on v1 only; the draft carries the current version's readable evidence.
+    expect((a.suggestDecision.mock.calls[0] as unknown[])[1]).toMatchObject({ evidence: [] });
+  });
+
+  it("offers Approve and Decline only to someone who may decide, and only Decline on a stale suggestion", async () => {
+    const pending = ver(3, { status: "suggested", current: false, baseVersion: 2, decidedBy: null, decidedAt: null, canDecide: true, outcome: "Use Postgres" });
+    const stale = ver(4, { status: "suggested", current: false, baseVersion: 1, decidedBy: null, decidedAt: null, canDecide: true, stale: true });
+    const a = api({ decision: vi.fn(async () => record({ versions: [stale, pending, v2, v1] })) });
+    await showRecord(a);
+    const approves = [...host.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Approve");
+    const declines = [...host.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Decline");
+    expect(approves).toHaveLength(1);
+    expect(declines).toHaveLength(2);
+    expect(text()).toContain("Suggested against version 1, which has since been replaced");
+    await click(approves[0]);
+    expect(a.decideDecision).toHaveBeenCalledWith("dec", 3, "approve");
+  });
+
+  it("is read-only for a reader who cannot suggest or decide", async () => {
+    const pending = ver(3, { status: "suggested", current: false, decidedBy: null, decidedAt: null, canDecide: false });
+    await showRecord(api({ decision: vi.fn(async () => record({ canSuggest: false, versions: [pending, v2, v1] })) }), "guest");
+    expect(btn("Suggest a change")).toBeUndefined();
+    expect(btn("Approve")).toBeUndefined();
+    expect(btn("Decline")).toBeUndefined();
+    expect(text()).toContain("Use SQLite with WAL");
+  });
+
+  it("says plainly when no version has been approved yet", async () => {
+    await showRecord(api({ decision: vi.fn(async () => record({ current: null, versions: [], reviewedWork: [] })) }));
+    expect(text()).toContain("No version has been approved yet.");
+    expect(btn("Suggest the decision")).toBeTruthy();
+  });
+});
+
+describe("decisions on ordinary work", () => {
+  const showWork = async (a: ReturnType<typeof api>, canEdit = true) => {
+    await act(async () => { render(h(WorkDecisionsPanel, { task: workA, api: a as never, tasks: [decision, workA, workB], canEdit }), host); });
+    await flush();
+  };
+
+  it("shows the version that applied when the work was reviewed and the one that applies now", async () => {
+    const a = api({ taskDecisions: vi.fn(async (): Promise<WorkDecision[]> => [{ decision: { taskId: "dec", title: "Storage engine" }, reviewedUnder: v1, current: v2, stillApplies: false, reviewedAt: 1 }]) });
+    await showWork(a);
+    expect(text()).toContain("Storage engine");
+    expect(text()).toContain("Changed");
+    expect(text()).toContain("Reviewed under version 1; superseded by version 2");
+    expect(text()).toContain("Use SQLite");
+    expect(text()).toContain("Use SQLite with WAL");
+  });
+
+  it("records a review under a decision on the board", async () => {
+    const a = api();
+    await showWork(a);
+    const sel = host.querySelector('select[aria-label="Decision this work was reviewed under"]') as HTMLSelectElement;
+    await act(async () => { sel.value = "dec"; sel.dispatchEvent(new Event("change", { bubbles: true })); });
+    await click(btn("Record review"));
+    expect(a.recordDecisionReview).toHaveBeenCalledWith("dec", "task", "wa");
+    expect(a.taskDecisions).toHaveBeenCalledTimes(2);
+  });
+
+  it("stays out of the way when there is nothing to show, and a failed load is a quiet status, not an alert", async () => {
+    await showWork(api(), false);
+    expect(host.querySelector('[aria-label="Decisions this work follows"]')).toBeNull();
+    await act(async () => { render(null, host); });
+    await showWork(api({ taskDecisions: vi.fn(async () => { throw new Error("offline"); }) }), false);
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(host.querySelector('[role="status"]')?.textContent).toContain("Decisions could not be loaded");
+  });
+});

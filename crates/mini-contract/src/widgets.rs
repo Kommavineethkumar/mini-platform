@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 /// Where a widget may be placed (docs/design/app-kinds.md § 7.0). A widget never shows where it lists no placement.
-pub const PLACEMENTS: &[&str] = &["topbar", "sidebar", "dashboard"];
+pub const PLACEMENTS: &[&str] = &["topbar", "sidebar", "dashboard", "menubar"];
 /// What a widget with no `placements` supports.
 pub const DEFAULT_PLACEMENTS: &[&str] = &["dashboard"];
 /// Largest `preview` (serialised bytes). A preview is static sample data shipped in the manifest.
@@ -218,7 +218,7 @@ pub fn validate_widget(m: &Manifest, w: &WidgetDef) -> MiniResult<()> {
     let mut seen = std::collections::HashSet::new();
     for p in &e.placements {
         if !PLACEMENTS.contains(&p.as_str()) {
-            return Err(bad(w, format!("unknown placement {p} (topbar, sidebar, dashboard)")));
+            return Err(bad(w, format!("unknown placement {p} (topbar, sidebar, dashboard, menubar)")));
         }
         if !seen.insert(p.as_str()) {
             return Err(bad(w, format!("placement {p} is listed twice")));
@@ -517,7 +517,9 @@ mod tests {
         let base = || json!({"id": "a", "title": "A", "action": "thing.widget.v1"});
         let with = |k: &str, v: Value| { let mut b = base(); b[k] = v; b };
         assert!(check(with("placements", json!(["sidebar", "topbar", "dashboard"]))).is_ok());
+        assert!(check(with("placements", json!(["dashboard", "menubar"]))).is_ok(), "the menu bar popover is a placement");
         assert!(check(with("placements", json!(["lockscreen"]))).unwrap_err().contains("unknown placement"));
+        assert!(check(with("placements", json!(["dock"]))).unwrap_err().contains("(topbar, sidebar, dashboard, menubar)"));
         assert!(check(with("placements", json!(["sidebar", "sidebar"]))).unwrap_err().contains("twice"));
         assert!(check(with("preview", json!({"kind": "list", "items": [{"title": "One"}]}))).is_ok());
         assert!(check(with("preview", json!({"kind": "pie"}))).unwrap_err().contains("preview is not valid"));

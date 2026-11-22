@@ -16,7 +16,7 @@ const file = (path: string, existed = true) => ({ path, existed, before: existed
 
 function ctl() {
   const r = async () => ({ ok: true as const, run: {} as Run });
-  return { changeSetBusy: new Set<string>(), proposeRunChangeSet: vi.fn(r), decideRunChangeSet: vi.fn(r), revertRunChangeSet: vi.fn(r) };
+  return { changeSetBusy: new Set<string>(), changeSetOwner: "me", proposeRunChangeSet: vi.fn(r), decideRunChangeSet: vi.fn(r), revertRunChangeSet: vi.fn(r) };
 }
 
 function show(changeSet: RunChangeSet | undefined, c = ctl()) {
@@ -60,10 +60,25 @@ describe("ChangeSetCard", () => {
     expect([...root.querySelectorAll("button")].some((b) => b.textContent?.includes("Approve"))).toBe(false);
   });
 
-  it("warns when an apply was cut off and blocks further writes", () => {
+  it("warns when an apply was cut off, and lets the person go on once they have checked", () => {
     show({ proposal, applyingSince: 3 });
     expect(root.querySelector("[role='alert']")?.textContent).toContain("cut off");
     const approve = [...root.querySelectorAll("button")].find((b) => b.textContent?.includes("Approve")) as HTMLButtonElement;
-    expect(approve.disabled).toBe(true);
+    expect(approve.disabled).toBe(false); // the claim has expired; going on re-checks every file
+  });
+
+  it("says another window is applying while that window's claim is fresh, and offers no action", () => {
+    show({ proposal, applyingSince: Date.now(), applyingOwner: "other", applyingHeartbeat: Date.now() });
+    expect(root.textContent).toContain("Another window is applying this change set");
+    const buttons = [...root.querySelectorAll("button")].filter((b) => /Approve|Reject|Revert/.test(b.textContent ?? ""));
+    expect(buttons.length).toBeGreaterThan(0);
+    expect(buttons.every((b) => b.disabled)).toBe(true);
+    expect(root.textContent).not.toContain("cut off");
+  });
+
+  it("treats a claim whose window stopped refreshing it as cut off", () => {
+    show({ proposal, applyingSince: 1, applyingOwner: "other", applyingHeartbeat: 1 });
+    expect(root.textContent).not.toContain("Another window is applying");
+    expect(root.querySelector("[role='alert']")?.textContent).toMatch(/cut off/);
   });
 });

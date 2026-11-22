@@ -2,9 +2,9 @@
 // not atomic. Approve/reject/revert go through the controller (Editor review, `editor.write.v1`, checked restore).
 import { Button, ErrorNote, Icon, Pill } from "@mini/kit";
 import { useState } from "preact/hooks";
-import type { ChangeSetOutcome } from "../core/change-set";
+import { changeSetClaim, type ChangeSetOutcome } from "../core/change-set";
 import type { Run } from "../core/types";
-import { canProposeChangeSet, interruptedChangeSet, type ChangeSetActionResult } from "./changeSetActions";
+import { HELD_ELSEWHERE, canProposeChangeSet, interruptedChangeSet, type ChangeSetActionResult } from "./changeSetActions";
 import type { Controller } from "./controller";
 
 const OUTCOME: Record<ChangeSetOutcome, { label: string; kind: "ok" | "warn" | "danger" | "neutral" }> = {
@@ -34,7 +34,14 @@ export function ChangeSetCard({ c, run }: { c: Controller; run: Run }) {
   };
 
   const rec = cs?.record;
-  const cutOff = interruptedChangeSet(cs, c.changeSetBusy.has(run.id));
+  const busy = c.changeSetBusy.has(run.id);
+  const now = Date.now();
+  const cutOff = interruptedChangeSet(cs, busy, c.changeSetOwner, now);
+  // Another window holds the claim and keeps it fresh: it is writing these files now.
+  const elsewhere = !busy && changeSetClaim(cs, c.changeSetOwner, now) === "other";
+  // A cut-off attempt (its window closed or stopped refreshing the claim) does not block: going on re-checks every file
+  // against what the proposal saw, so a file the earlier attempt reached is reported as a conflict, not written twice.
+  const blocked = working || elsewhere;
   const decided = !!rec;
   const canRevert = rec && rec.written.length > 0 && rec.status !== "reverted";
   const states = new Map(rec?.files.map((f) => [f.path, f]) ?? []);
@@ -73,7 +80,10 @@ export function ChangeSetCard({ c, run }: { c: Controller; run: Run }) {
       )}
 
       {cutOff && (
-        <div class="notice" role="alert"><Icon name="alert" size={13} /><span>An apply or revert was cut off. Which files it reached is not known; check them before going on.</span></div>
+        <div class="notice" role="alert"><Icon name="alert" size={13} /><span>An apply or revert was cut off. Which files it reached is not known; check them before going on. Going on checks every file first and leaves any it already reached alone.</span></div>
+      )}
+      {elsewhere && (
+        <div class="notice" role="status"><Icon name="clock" size={13} /><span>{HELD_ELSEWHERE}</span></div>
       )}
       {rec && <div class="muted" role="status" style={{ fontSize: 12.5 }}>{rec.summary}</div>}
 
@@ -82,12 +92,12 @@ export function ChangeSetCard({ c, run }: { c: Controller; run: Run }) {
           {!decided && (
             <>
               <Button size="sm" icon="eye" disabled={working} onClick={() => void act(() => c.proposeRunChangeSet(run.id))}>Show in Editor</Button>
-              <Button size="sm" kind="primary" icon="check" disabled={working || cutOff} onClick={() => void act(() => c.decideRunChangeSet(run.id, "approved"))}>Approve and write</Button>
-              <Button size="sm" icon="x" disabled={working || cutOff} onClick={() => void act(() => c.decideRunChangeSet(run.id, "rejected"))}>Reject</Button>
+              <Button size="sm" kind="primary" icon="check" disabled={blocked} onClick={() => void act(() => c.decideRunChangeSet(run.id, "approved"))}>Approve and write</Button>
+              <Button size="sm" icon="x" disabled={blocked} onClick={() => void act(() => c.decideRunChangeSet(run.id, "rejected"))}>Reject</Button>
             </>
           )}
           {canRevert && (
-            <Button size="sm" icon="undo" disabled={working || cutOff} onClick={() => void act(() => c.revertRunChangeSet(run.id))}>Revert what was written</Button>
+            <Button size="sm" icon="undo" disabled={blocked} onClick={() => void act(() => c.revertRunChangeSet(run.id))}>Revert what was written</Button>
           )}
         </div>
       )}

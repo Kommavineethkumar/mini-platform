@@ -837,6 +837,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     ...(opts.firstSite ? { firstSite: opts.firstSite } : {}),
     ...(opts.interactionMode || interaction !== "act" ? { interactionMode: interaction } : {}),
     ...(executingPlan ? { plan: executingPlan } : {}),
+    ...(opts.playbook && !isSub ? { playbook: { ...opts.playbook } } : {}),
     ...(dryRun ? { dryRun: true } : {}),
     ...(opts.fallbackModel ? { fallbackModel: opts.fallbackModel } : {}),
     ...(opts.triggerSource ? { triggerSource: opts.triggerSource } : {}),
