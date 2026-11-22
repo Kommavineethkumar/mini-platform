@@ -433,6 +433,7 @@ pub fn router(state: PortalState) -> Router {
             post(request_listing),
         )
         .route("/catalog", get(catalog))
+        .route("/catalog/bundle", get(catalog_bundle_status))
         .route("/listings/pending", get(pending_listings))
         .route("/listings/{id}/decide", post(decide_listing))
         .route("/listings/{id}/withdraw", post(withdraw_listing))
@@ -1587,6 +1588,11 @@ async fn catalog(State(s): State<PortalState>, Auth(c): Auth, Q(q): Q<CatalogQ>)
         q: q.q,
     };
     read!(s, c, |tx, u| packages::catalog(tx, u, &q))
+}
+
+/// Where imported apps came from, and (operator only) the last bundle import with its reason.
+async fn catalog_bundle_status(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
+    read!(s, c, |tx, u| crate::catalog_bundle::import::status(tx, u))
 }
 
 // ---------------------------------------------------------------- staged rollouts

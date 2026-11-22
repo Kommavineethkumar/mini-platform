@@ -1,3 +1,4 @@
+import type { BundleStatus } from "./catalogbundle";
 // One place that knows the portal API. Every endpoint the app uses is a function here;
 // every failure is a PortalError with words for people (see host.ts).
 import { parseAddress, type OrgNotification } from "@mini/types";
@@ -226,6 +227,7 @@ export function normCatalog(r: any): CatalogItem {
 export async function catalog(f: { org: string; workspace?: string; project?: string; q?: string }): Promise<CatalogItem[]> {
   return asList<any>(await req("GET", `/catalog${qs({ org: f.org, workspace: f.workspace, project: f.project, q: f.q })}`), "listings", "catalog").map(normCatalog);
 }
+export const catalogBundle = async (): Promise<BundleStatus> => (await req("GET", "/catalog/bundle")) as BundleStatus;
 export const pkg = async (id: string) => { const r: any = await req("GET", `/packages/${enc(id)}`); return (r?.package ?? r) as PackageInfo; };
 export async function packageVersions(id: string): Promise<PackageVersion[]> {
   return asList<PackageVersion>(await req("GET", `/packages/${enc(id)}/versions`), "versions");
