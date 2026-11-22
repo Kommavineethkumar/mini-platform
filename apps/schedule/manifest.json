@@ -3,18 +3,133 @@
   "id": "dev.mini.schedule",
   "name": "Schedule",
   "version": "0.1.0",
-  "publisher": { "id": "mini", "name": "Mini" },
-  "description": "The week of your workspace or project, shared with your team: meetings, brainstorms, build sessions and reviews at their real times, what is live now and what comes next. In a local workspace it stays on this device.",
+  "publisher": {
+    "id": "mini",
+    "name": "Mini"
+  },
+  "description": "The week of your workspace or project, shared with your team: meetings, brainstorms, build sessions and reviews at their real times, repeating events, live sessions in Mini, and what comes next. Events marked Only me stay on this device, and in a local workspace everything does.",
   "icon": "icon.svg",
   "category": "productivity",
   "kind": "app",
-  "entry": { "ui": "ui/index.html" },
+  "entry": {
+    "ui": "ui/index.html",
+    "worker": "worker.js"
+  },
   "views": [
-    { "id": "main", "title": "Schedule", "slots": ["full-page", "pane"], "default": "full-page" }
+    {
+      "id": "main",
+      "title": "Schedule",
+      "slots": [
+        "full-page",
+        "pane"
+      ],
+      "default": "full-page"
+    }
   ],
   "capabilities": [
-    { "id": "storage.kv", "reason": "Keep the schedule, and the changes you make offline, on this device" }
+    {
+      "id": "storage.kv",
+      "reason": "Keep the schedule, your Only me events, which other apps' dates you show, and the changes you make offline, on this device"
+    },
+    {
+      "id": "actions.invoke",
+      "reason": "Read due dates from the Team board, sessions from Focus and hour plans from Capital to show them on the calendar, and check that Creative is installed before opening a live session"
+    },
+    {
+      "id": "shell.views",
+      "reason": "Open a live session in Creative, and open a task, Focus session or Capital hour in its own app when you click it on the calendar"
+    }
   ],
-  "roles": ["desktop", "server"],
+  "actions": [
+    {
+      "id": "schedule.widget.next.v1",
+      "title": "Up next widget",
+      "description": "The next few events on your schedule, as a widget.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    }
+  ],
+  "widgets": [
+    {
+      "id": "next",
+      "title": "Up next",
+      "description": "What is running and what comes next on your schedule. Titles of Only me events (and of a local workspace's events) stay hidden when Mini is locked.",
+      "action": "schedule.widget.next.v1",
+      "sizes": [
+        "s",
+        "m"
+      ],
+      "defaultSize": "s",
+      "refreshSec": 60,
+      "placements": [
+        "sidebar",
+        "dashboard"
+      ],
+      "privacy": "private",
+      "needs": [
+        "storage.kv"
+      ],
+      "preview": {
+        "kind": "timeline",
+        "title": "Up next",
+        "glance": {
+          "text": "Next in 25 min",
+          "icon": "cal"
+        },
+        "items": [
+          {
+            "id": "design-review",
+            "title": "Design review",
+            "subtitle": "Review",
+            "time": 1700000000000,
+            "icon": "eye",
+            "private": false,
+            "open": {
+              "app": "dev.mini.schedule",
+              "view": "main"
+            }
+          },
+          {
+            "id": "1-1",
+            "title": "Private appointment",
+            "subtitle": "Meeting",
+            "time": 1700003600000,
+            "icon": "users",
+            "private": true,
+            "open": {
+              "app": "dev.mini.schedule",
+              "view": "main"
+            }
+          }
+        ],
+        "footer": {
+          "text": "Open Schedule",
+          "open": {
+            "app": "dev.mini.schedule",
+            "view": "main"
+          }
+        }
+      }
+    }
+  ],
+  "roles": [
+    "desktop",
+    "server"
+  ],
   "minHost": "0.1.0"
 }

@@ -69,6 +69,11 @@ impl PortalState {
         &self.inner.federation
     }
 
+    /// Observations behind `GET /admin/health`.
+    pub fn health(&self) -> &std::sync::Arc<crate::health::HealthBoard> {
+        self.store.health()
+    }
+
     /// The real-time event hub (`GET /orgs/{org}/events`).
     pub fn events(&self) -> &std::sync::Arc<events::EventHub> {
         self.store.events()
@@ -435,6 +440,7 @@ pub fn router(state: PortalState) -> Router {
             post(request_listing),
         )
         .route("/catalog", get(catalog))
+        .route("/catalog/bundle", get(catalog_bundle_status))
         .route("/listings/pending", get(pending_listings))
         .route("/listings/{id}/decide", post(decide_listing))
         .route("/listings/{id}/withdraw", post(withdraw_listing))
@@ -498,6 +504,11 @@ pub fn router(state: PortalState) -> Router {
         .route("/orgs/{org}/audit", get(audit))
         .route("/orgs/{org}/audit.csv", get(audit_csv))
         .route("/orgs/{org}/sso", get(get_sso).put(put_sso))
+        .route("/orgs/{org}/idp/mappings", get(get_idp_mappings).put(put_idp_mappings))
+        .route("/orgs/{org}/idp/grants", get(get_idp_grants))
+        .route("/orgs/{org}/idp/groups/{group}", axum::routing::put(idp_reconcile_group))
+        .route("/orgs/{org}/idp/preview", post(idp_preview))
+        .route("/orgs/{org}/idp/apply", post(idp_apply))
         .route("/orgs/{org}/webhooks", get(list_webhooks).post(create_webhook))
         .route("/orgs/{org}/webhooks/{id}", patch(patch_webhook).delete(delete_webhook))
         .route("/orgs/{org}/webhooks/{id}/deliveries", get(webhook_deliveries))
@@ -557,6 +568,16 @@ pub fn router(state: PortalState) -> Router {
         .route("/workspaces/{ws}/work-orders", get(list_work_orders).post(create_work_order))
         .route("/work-orders/{id}", get(get_work_order))
         .route("/work-orders/{id}/{step}", post(step_work_order))
+        .route("/work-orders/{id}/releases", get(list_boundary_releases).post(propose_boundary_release))
+        .route("/boundary-releases/{id}", get(get_boundary_release))
+        .route("/boundary-releases/{id}/{step}", post(step_boundary_release))
+        .route("/work-orders/{id}/evidence-grants", get(list_evidence_grants).post(create_evidence_grant))
+        .route("/work-orders/{id}/evidence-grants/preview", post(preview_evidence_grant))
+        .route("/evidence-grants/{id}", get(get_evidence_grant))
+        .route("/evidence-grants/{id}/read", post(read_evidence_grant))
+        .route("/evidence-grants/{id}/revoke", post(revoke_evidence_grant))
+        .route("/work-orders/{id}/deliverable", get(get_deliverable))
+        .route("/work-orders/{id}/deliverable/{step}", post(step_deliverable))
         .route("/workspaces/{ws}/board", get(ws_board).put(put_ws_board))
         .route("/workspaces/{ws}/tasks", post(create_ws_task))
         .route(
@@ -618,6 +639,9 @@ pub fn router(state: PortalState) -> Router {
         )
         .route("/admin/orgs", get(admin_orgs))
         .route("/admin/stats", get(admin_stats))
+        .route("/admin/health", get(admin_health))
+        .route("/admin/health/policy", put(admin_health_policy))
+        .route("/admin/health/export", get(admin_health_export))
         .route(
             "/admin/packages/{id}/versions/{v}/block",
             post(admin_block_version),
@@ -1609,6 +1633,11 @@ async fn catalog(State(s): State<PortalState>, Auth(c): Auth, Q(q): Q<CatalogQ>)
     read!(s, c, |tx, u| packages::catalog(tx, u, &q))
 }
 
+/// Where imported apps came from, and (operator only) the last bundle import with its reason.
+async fn catalog_bundle_status(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
+    read!(s, c, |tx, u| crate::catalog_bundle::import::status(tx, u))
+}
+
 // ---------------------------------------------------------------- staged rollouts
 
 async fn list_rollouts(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
@@ -2179,6 +2208,30 @@ async fn put_sso(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<St
     write!(s, c, |tx, u| service::oidc::put_sso(tx, u, &org, b, url.as_deref()))
 }
 
+async fn get_idp_mappings(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| service::idp::get_mappings(tx, u, &org))
+}
+
+async fn put_idp_mappings(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    write!(s, c, |tx, u| service::idp::put_mappings(tx, u, &org, b))
+}
+
+async fn get_idp_grants(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| service::idp::grants(tx, u, &org))
+}
+
+async fn idp_preview(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    read!(s, c, |tx, u| service::idp::preview(tx, u, &org, b))
+}
+
+async fn idp_apply(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    write!(s, c, |tx, u| service::idp::apply(tx, u, &org, b))
+}
+
+async fn idp_reconcile_group(State(s): State<PortalState>, Auth(c): Auth, Path((org, group)): Path<(String, String)>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    write!(s, c, |tx, u| service::idp::reconcile_group(tx, u, &org, &group, b))
+}
+
 async fn oidc_start(State(s): State<PortalState>, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
     let url = s.public_url.clone();
     Ok(Json(s.store.write(move |tx| service::oidc::start(tx, &org, b, url.as_deref())).await?))
@@ -2275,6 +2328,44 @@ async fn admin_orgs(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
 
 async fn admin_stats(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
     read!(s, c, |tx, u| admin::admin_stats(tx, u))
+}
+
+/// The last backup, as written by the backup tool next to the database (`backup-report.json`: `{"takenAt": <ms>}`).
+/// Recorded when it was taken and when the file last changed; a missing or unreadable file leaves the backup unknown.
+async fn read_backup_evidence(s: &PortalState) {
+    let Some(dir) = s.blobs.parent() else { return };
+    let path = dir.join("backup-report.json");
+    let Ok(text) = tokio::fs::read_to_string(&path).await else { return };
+    let Some(taken) = serde_json::from_str::<Value>(&text).ok().and_then(|v| v["takenAt"].as_i64()) else { return };
+    let seen = tokio::fs::metadata(&path).await.ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64).unwrap_or(taken);
+    s.health().record_backup(taken, seen);
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HealthPolicyIn {
+    backup_max_age_hours: i64,
+}
+
+async fn admin_health_policy(State(s): State<PortalState>, Auth(c): Auth, JsonIn(b): JsonIn<HealthPolicyIn>) -> ApiResult {
+    write!(s, c, |tx, u| admin::set_backup_policy(tx, u, b.backup_max_age_hours))
+}
+
+/// A diagnostic report the operator can save and send for help. Never sent anywhere by the portal.
+async fn admin_health_export(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
+    read_backup_evidence(&s).await;
+    let board = s.health().clone();
+    let closed = s.events().is_closed();
+    let now = mini_contract::now_ms();
+    read!(s, c, |tx, u| admin::health_export(tx, u, &board, closed, now))
+}
+
+async fn admin_health(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
+    read_backup_evidence(&s).await;
+    let board = s.health().clone();
+    let closed = s.events().is_closed();
+    let now = mini_contract::now_ms();
+    read!(s, c, |tx, u| admin::health_report(tx, u, &board, closed, now))
 }
 
 #[derive(Deserialize, Default)]
@@ -3037,6 +3128,111 @@ async fn step_work_order(
     JsonIn(b): JsonIn<service::work_orders::StepIn>,
 ) -> ApiResult {
     write!(s, c, |tx, u| service::work_orders::step(tx, u, &id, &step, b))
+}
+
+// ---------------------------------------------------------------- boundary releases (two-team approval)
+
+async fn list_boundary_releases(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::boundary_release::list(tx, u, &id))
+}
+
+async fn propose_boundary_release(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+    JsonIn(b): JsonIn<service::boundary_release::ProposeIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::boundary_release::propose(tx, u, &id, b))
+}
+
+async fn get_boundary_release(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::boundary_release::get(tx, u, &id))
+}
+
+async fn step_boundary_release(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((id, step)): Path<(String, String)>,
+    JsonIn(b): JsonIn<service::boundary_release::StepIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::boundary_release::step(tx, u, &id, &step, b))
+}
+
+// ---------------------------------------------------------------- evidence grants (an excerpt lent to one run)
+
+async fn list_evidence_grants(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::evidence_grant::list(tx, u, &id))
+}
+
+async fn preview_evidence_grant(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+    JsonIn(b): JsonIn<service::evidence_grant::GrantIn>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::evidence_grant::preview(tx, u, &id, b))
+}
+
+async fn create_evidence_grant(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+    JsonIn(b): JsonIn<service::evidence_grant::GrantIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::evidence_grant::create(tx, u, &id, b))
+}
+
+async fn get_evidence_grant(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::evidence_grant::get(tx, u, &id))
+}
+
+async fn read_evidence_grant(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+    JsonIn(b): JsonIn<service::evidence_grant::ReadIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::evidence_grant::read(tx, u, &id, b))
+}
+
+async fn revoke_evidence_grant(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+    JsonIn(b): JsonIn<service::evidence_grant::RevokeIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::evidence_grant::revoke(tx, u, &id, b))
+}
+
+// ------------------------------------------------------------------- deliverables (contract, delivery, acceptance)
+
+async fn get_deliverable(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| service::deliverable::get(tx, u, &id))
+}
+
+async fn step_deliverable(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((id, step)): Path<(String, String)>,
+    JsonIn(b): JsonIn<service::deliverable::StepIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::deliverable::step(tx, u, &id, &step, b))
 }
 
 mod p59_blocked_escalation;

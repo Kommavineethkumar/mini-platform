@@ -219,6 +219,8 @@ export const K = {
   failedSend: (convId: string) => `failed-send:${convId}`,
   outbox: (convId: string) => `send-outbox:${convId}`,
   draft: (convId: string) => `draft:${convId}`,
+  /** The prepared playbook run a chat was started from (`PreparedPlaybookRun`, Prompt 42): every run in it keeps its holds. */
+  playbookRun: (convId: string) => `playbook-run:${convId}`,
   /** A context review the person has not launched yet (Prompt 35, `core/context-preview.ts`); `new` is the new-chat slot's. */
   contextDraft: (convId: string) => `context-draft:${convId}`,
   /** Runs waiting for a free slot, so the Tasks view can list them: `[{id, conversationId, title, at, owner}]`. */
@@ -415,7 +417,7 @@ export const unsupportedAtomic = (e: unknown) => {
 /** Keys of one chat's stored data, for deleting it (DC3). */
 export const convKeys = (convId: string) => [
   K.conv(convId), K.draft(convId), K.contextDraft(convId), K.failedSend(convId), K.outbox(convId), K.botState(convId), K.botMem(convId), K.botRuns(convId), MEM_CHAT_KEY(convId), K.botIdem(convId), K.botRate(convId), K.botReconcile(convId),
-  K.botMail(convId), K.botMailRate(convId),
+  K.botMail(convId), K.botMailRate(convId), K.playbookRun(convId),
 ];
 
 /** Out-of-band keys a run's steps hold (`out:<runId>:<stepId>` spilled outputs). */
@@ -2250,11 +2252,16 @@ export class AgentStore {
 /** In-memory KvStore (tests, previews). */
 /** Object keys sorted, recursively: how Mini's host hands back stored JSON (serde_json without preserve_order). */
 const sortKeys = (v: unknown): unknown => Array.isArray(v) ? v.map(sortKeys) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortKeys((v as Record<string, unknown>)[k])])) : v;
+/**
+ * A deep copy of a stored value. Mini's worker runtime (QuickJS) has no `structuredClone`, and a bot's dry run keeps its
+ * working memory in a MemoryKv inside that worker; host storage holds JSON only, so a JSON copy is the same value there.
+ */
+const cloneStored: (v: unknown) => unknown = typeof structuredClone === "function" ? (v) => structuredClone(v) : (v) => JSON.parse(JSON.stringify(v)) as unknown;
 export class MemoryKv implements KvStore {
   data = new Map<string, unknown>();
   /** `sortKeys`: store values the way the real host does, keys sorted, so key-order assumptions show up in tests. */
   constructor(private readonly o: { sortKeys?: boolean } = {}) {}
-  private sorted = (v: unknown) => (this.o.sortKeys ? sortKeys(structuredClone(v)) : structuredClone(v));
+  private sorted = (v: unknown) => (this.o.sortKeys ? sortKeys(cloneStored(v)) : cloneStored(v));
   async compareExchange(key: string, expected: unknown | undefined, replacement: unknown | undefined): Promise<boolean> {
     if (JSON.stringify(this.data.get(key)) !== JSON.stringify(this.o.sortKeys ? sortKeys(expected) : expected)) return false;
     if (replacement === undefined) this.data.delete(key);
@@ -2263,7 +2270,7 @@ export class MemoryKv implements KvStore {
   }
   async get<T>(key: string): Promise<T | undefined> {
     const v = this.data.get(key);
-    return v === undefined ? undefined : (structuredClone(v) as T);
+    return v === undefined ? undefined : (cloneStored(v) as T);
   }
   async set(key: string, value: unknown): Promise<void> {
     this.data.set(key, this.sorted(value));

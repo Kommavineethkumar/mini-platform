@@ -90,7 +90,9 @@ pub fn search(
         }
     }
     hits.extend(snapshot_hits(tx, &project, &needle)?);
-    hits.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.id.cmp(&b.id)));
+    // Newest first. Two items written in the same millisecond tie on `at`; ids are time-ordered, so the later id is
+    // the later item - the same rule the revision chain uses to pick a head (`snapshot_hits`).
+    hits.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| b.id.cmp(&a.id)));
     let total = hits.len();
     hits.truncate(MAX_RESULTS);
     let results: Vec<Value> = hits

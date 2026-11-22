@@ -51,6 +51,12 @@ fn backoffs() -> &'static Mutex<HashMap<(String, String), (u32, i64)>> {
     B.get_or_init(Default::default)
 }
 
+/// `(account, org)` pairs whose last pull left one of my bots' queued tasks waiting on an unfinished task it depends on.
+fn blocked_waits() -> &'static Mutex<HashSet<(String, String)>> {
+    static W: OnceLock<Mutex<HashSet<(String, String)>>> = OnceLock::new();
+    W.get_or_init(Default::default)
+}
+
 /// The next time the router wakes itself for `(account, org)`, when one is set.
 fn timers() -> &'static Mutex<HashMap<(String, String), i64>> {
     static T: OnceLock<Mutex<HashMap<(String, String), i64>>> = OnceLock::new();
@@ -184,11 +190,20 @@ fn wants(e: &OrgEvent, me: &str, host: &str) -> Option<Kind> {
     }
 }
 
+/// A change to any task that can finish a blocker (done, unlinked or deleted): queued work waiting on one is looked at
+/// again. The portal starts nothing when a blocker is done; the run the owner queued goes ahead at this pull.
+fn may_unblock(e: &OrgEvent) -> bool {
+    matches!(e.action.as_str(), "task.moved" | "task.updated" | "task.dependency.removed" | "task.deleted")
+}
+
 /// Fresh events of `(account, org)`, as the feed follower delivers them.
 pub fn on_events(state: &S, acct: &AccountRow, org: &str, events: &[OrgEvent]) {
     let me = acct.user["id"].as_str().unwrap_or_default();
     let host = host_id(state);
-    let kinds: HashSet<Kind> = events.iter().filter_map(|e| wants(e, me, &host)).collect();
+    let mut kinds: HashSet<Kind> = events.iter().filter_map(|e| wants(e, me, &host)).collect();
+    if events.iter().any(may_unblock) && blocked_waits().lock().unwrap().contains(&(acct.id.clone(), org.to_string())) {
+        kinds.insert(Kind::Tasks);
+    }
     for k in kinds {
         wake(state, &acct.id, org, k);
     }
@@ -315,6 +330,13 @@ async fn pull_tasks(state: &S, acct: &AccountRow, org: &str) -> MiniResult<()> {
     let host = host_id(state);
     let now = now_ms();
     let tasks: Vec<&Value> = queue["tasks"].as_array().into_iter().flatten().collect();
+    let waits = tasks.iter().any(|t| my_bot(&t["assignee"], &me).is_some() && t["work"]["state"] == "queued" && t["blocked"] == true);
+    let pair = (acct.id.clone(), org.to_string());
+    if waits {
+        blocked_waits().lock().unwrap().insert(pair);
+    } else {
+        blocked_waits().lock().unwrap().remove(&pair);
+    }
     // give-backs of tasks no longer in the queue are forgotten
     let listed: HashSet<&str> = tasks.iter().filter_map(|t| t["id"].as_str()).collect();
     backoffs().lock().unwrap().retain(|(a, task), _| a != &acct.id || listed.contains(task.as_str()));
@@ -329,6 +351,10 @@ async fn pull_tasks(state: &S, acct: &AccountRow, org: &str) -> MiniResult<()> {
             Some(s @ ("claimed" | "running")) if work["claimedAt"].as_i64().is_some_and(|at| at < now - RECLAIM_AFTER_MS) => s,
             _ => continue,
         };
+        // blocked by an unfinished task it depends on: the portal would refuse the claim (an older portal never sends it)
+        if from == "queued" && t["blocked"].as_bool() == Some(true) {
+            continue;
+        }
         // deferred at the portal (its bot is over its runs per hour), or given back by this host lately: not yet
         if let Some(until) = work["deferredUntil"].as_i64().filter(|&u| from == "queued" && u > now) {
             later(until);
@@ -560,6 +586,16 @@ mod tests {
         assert_eq!(w(&ev("message.created", json!({"kind": "mail"}))), Some(Kind::Mail));
         assert_eq!(w(&ev("message.created", json!({"kind": "channel"}))), None);
         assert_eq!(w(&ev("task.move", json!({}))), None);
+    }
+
+    #[test]
+    fn a_blocker_finished_unlinked_or_deleted_may_unblock_queued_work() {
+        for a in ["task.moved", "task.updated", "task.dependency.removed", "task.deleted"] {
+            assert!(may_unblock(&ev(a, json!({}))), "{a}");
+        }
+        for a in ["task.commented", "task.created", "task.dependency.added", "message.created"] {
+            assert!(!may_unblock(&ev(a, json!({}))), "{a}");
+        }
     }
 
     #[test]

@@ -12,7 +12,7 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadOnly};
 use objc2_app_kit::{
-    NSApplication, NSColor, NSEvent, NSEventModifierFlags, NSFloatingWindowLevel, NSMenu, NSMenuItem, NSPasteboard, NSPasteboardTypeString, NSScreen,
+    NSApplication, NSColor, NSEvent, NSEventModifierFlags, NSFloatingWindowLevel, NSMenu, NSMenuItem, NSPasteboard, NSPasteboardTypeString, NSScreen, NSStatusWindowLevel,
     NSWindowCollectionBehavior,
 };
 use objc2_foundation::{MainThreadMarker, NSObject, NSObjectProtocol, NSString};
@@ -438,6 +438,51 @@ pub fn configure_floating_panel(window: &Window, corner_radius: f64) {
         }
     }
     install_vibrancy(window);
+}
+
+/// Style the notch island's window: above the menu bar (so it can sit in the notch strip), on every Space but not over
+/// another app's full screen, out of the window cycle, with no shadow and no glass. The page draws the black shape.
+pub fn configure_island_panel(window: &Window) {
+    let Some(win) = ns_window(window) else { return };
+    win.setLevel(NSStatusWindowLevel + 1);
+    win.setCollectionBehavior(NSWindowCollectionBehavior::CanJoinAllSpaces | NSWindowCollectionBehavior::Stationary | NSWindowCollectionBehavior::IgnoresCycle);
+    win.setHidesOnDeactivate(false);
+    win.setHasShadow(false);
+    win.setOpaque(false);
+    win.setBackgroundColor(Some(&NSColor::clearColor()));
+}
+
+/// Put a window on screen without making it the key window or bringing Mini to the front.
+pub fn show_without_focus(window: &Window) {
+    if let Some(win) = ns_window(window) {
+        win.orderFrontRegardless();
+    }
+}
+
+/// The screen the island sits on: the first one with a notch, otherwise the primary one. Tao logical top-left
+/// coordinates. The notch facts are macOS 12+; an older system reads as "no notch".
+pub fn island_screen() -> Option<crate::island::ScreenInfo> {
+    use crate::magnet::Rect;
+    let mtm = MainThreadMarker::new()?;
+    let primary_h = primary_screen_height(mtm)?;
+    let to_rect = |r: NSRect| Rect { x: r.origin.x, y: primary_h - (r.origin.y + r.size.height), w: r.size.width, h: r.size.height };
+    let ear = |r: NSRect| (r.size.width > 0.0 && r.size.height > 0.0).then(|| to_rect(r));
+    let info = |s: &NSScreen| {
+        let (frame, visible) = (s.frame(), s.visibleFrame());
+        let modern: bool = unsafe { msg_send![s, respondsToSelector: sel!(safeAreaInsets)] };
+        let (safe_top, left_ear, right_ear) = if modern {
+            let insets: objc2_foundation::NSEdgeInsets = unsafe { msg_send![s, safeAreaInsets] };
+            let (l, r): (NSRect, NSRect) = unsafe { (msg_send![s, auxiliaryTopLeftArea], msg_send![s, auxiliaryTopRightArea]) };
+            (insets.top, ear(l), ear(r))
+        } else {
+            (0.0, None, None)
+        };
+        let menu_bar_h = ((frame.origin.y + frame.size.height) - (visible.origin.y + visible.size.height)).max(0.0);
+        crate::island::ScreenInfo { frame: to_rect(frame), safe_top, left_ear, right_ear, menu_bar_h }
+    };
+    let screens = NSScreen::screens(mtm);
+    let all: Vec<_> = screens.iter().map(|s| info(&s)).collect();
+    all.iter().find(|i| i.safe_top > 0.0 && i.left_ear.is_some() && i.right_ear.is_some()).or(all.first()).copied()
 }
 
 fn primary_screen_height(mtm: MainThreadMarker) -> Option<f64> {

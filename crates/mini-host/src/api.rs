@@ -1500,6 +1500,8 @@ struct DecideBody {
     limits: Option<Value>,
     note: Option<String>,
     answer: Option<Value>,
+    /// Where the person decided, when not in the main window: `menubar` or `island`.
+    via: Option<String>,
 }
 
 async fn decide_request(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<DecideBody>) -> ApiResult<Json<Value>> {
@@ -1507,7 +1509,7 @@ async fn decide_request(State(s): State<S>, c: Caller, Path(id): Path<String>, J
     if c.relay_session.is_some() && dispatch::get_request(&s, &id)?.kind == RequestKind::AgentConnect {
         return Err(err(ErrorCode::Forbidden, "Authorize persistent agent access from the local Mini shell."));
     }
-    ok(to_value(&dispatch::decide_full(&s, &id, b.decision, b.limits, b.note, b.answer, "user")?))
+    ok(to_value(&dispatch::decide_from(&s, &id, b.decision, b.limits, b.note, b.answer, "user", b.via.as_deref())?))
 }
 
 // ---------------------------------------------------------------- activity
@@ -1712,6 +1714,7 @@ async fn get_core_settings(State(s): State<S>, c: Caller) -> ApiResult<Json<Valu
     all.insert(crate::background::KEEP_SETTING.into(), json!(bg.keep_running));
     all.insert(crate::background::LOGIN_SETTING.into(), json!(bg.start_at_login));
     all.insert("background.locked".into(), json!(!bg.allowed));
+    all.insert(crate::background::ISLAND_SETTING.into(), json!(bg.island));
     // Mini's own widget suggestions from local usage counters (AK10): on unless the person switched them off.
     all.insert(crate::usage::SETTING.into(), json!(crate::usage::enabled(&s)));
     ok(Value::Object(all))
@@ -1770,6 +1773,9 @@ async fn put_core_settings(State(s): State<S>, c: Caller, engines: Option<axum::
         // Background Mini: turning one on is refused while the organization locks it or this computer shows no icon. An unchanged `true` is not a new request.
         if (k == crate::background::KEEP_SETTING || k == crate::background::LOGIN_SETTING) && !(v.as_bool() == Some(true) && crate::background::stored(&s, k)) {
             crate::background::validate_setting(&s, k, v)?;
+        }
+        if k == crate::background::ISLAND_SETTING {
+            crate::background::validate_island(v)?;
         }
         // Settings pages save the whole object they read, so an unchanged `true` is not a new request to turn it on.
         if k == crate::engines::devmode::SETTING && !(v.as_bool() == Some(true) && crate::engines::devmode::setting_on(&s)) {

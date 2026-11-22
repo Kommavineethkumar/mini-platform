@@ -340,6 +340,20 @@ pub trait Tx: escalation::EscalationTx {
     fn joint_run(&mut self, org_id: &str, id: &str) -> MiniResult<Option<JointRunRow>>;
     fn joint_runs_for_org(&mut self, org_id: &str) -> MiniResult<Vec<JointRunRow>>;
     fn put_joint_run(&mut self, r: &JointRunRow) -> MiniResult<()>;
+    // boundary releases (Prompt 52): one action that two teams must each authorise
+    fn boundary_release(&mut self, id: &str) -> MiniResult<Option<BoundaryReleaseRow>>;
+    /// Every release proposed on a work order, newest first.
+    fn boundary_releases_for_work_order(&mut self, work_order_id: &str) -> MiniResult<Vec<BoundaryReleaseRow>>;
+    fn put_boundary_release(&mut self, r: &BoundaryReleaseRow) -> MiniResult<()>;
+    // evidence grants (Prompt 54): a frozen excerpt lent to one named run on a work order
+    fn evidence_grant(&mut self, id: &str) -> MiniResult<Option<EvidenceGrantRow>>;
+    /// Every grant made on a work order, newest first.
+    fn evidence_grants_for_work_order(&mut self, work_order_id: &str) -> MiniResult<Vec<EvidenceGrantRow>>;
+    fn put_evidence_grant(&mut self, r: &EvidenceGrantRow) -> MiniResult<()>;
+    // deliverables (Prompt 55): the contract a work order is delivered against, every revision sent, and the verdicts
+    /// The one deliverable of a work order, if a contract was ever proposed for it.
+    fn deliverable_for_work_order(&mut self, work_order_id: &str) -> MiniResult<Option<DeliverableRow>>;
+    fn put_deliverable(&mut self, r: &DeliverableRow) -> MiniResult<()>;
     fn scoped_skills_latest(&mut self, org_id: &str, scope_kind: &str, scope_id: &str) -> MiniResult<Vec<ScopedSkillRow>>;
     fn scoped_skill_versions(&mut self, org_id: &str, scope_kind: &str, scope_id: &str, name: &str) -> MiniResult<Vec<ScopedSkillRow>>;
     fn scoped_skill_max_version(&mut self, org_id: &str, scope_kind: &str, scope_id: &str, name: &str) -> MiniResult<i64>;
@@ -576,6 +590,7 @@ pub trait Backend: Send + Sync + 'static {
 pub struct Store {
     backend: Arc<dyn Backend>,
     events: Arc<EventHub>,
+    health: Arc<crate::health::HealthBoard>,
 }
 
 impl Store {
@@ -583,7 +598,13 @@ impl Store {
         Self {
             backend,
             events: Arc::new(EventHub::new()),
+            health: Arc::new(crate::health::HealthBoard::default()),
         }
+    }
+
+    /// What the portal has seen of its live parts (`GET /admin/health`).
+    pub fn health(&self) -> &Arc<crate::health::HealthBoard> {
+        &self.health
     }
 
     /// The real-time event hub fed by committed audit rows.

@@ -3005,6 +3005,25 @@ describe("other views hosted in Mini's shell repeat none of its chrome", () => {
     await settle(10);
     expect(titles).toHaveBeenLastCalledWith("Run", "Tidy my notes");
   });
+
+  it("run inspector: a change set decided in this window shows on the open, finished run without a reload (Prompt 27)", async () => {
+    const { c } = await setup();
+    // the controller already holds this finished run (it ran here, or the view's card was used before)
+    await c.store.saveRun(run("run_1", { dryRun: true }));
+    c.set({ runs: { ...c.state.runs, run_1: run("run_1", { dryRun: true }) } });
+    await act(() => render(<RunView c={c} runId="run_1" />, root));
+    await settle(10);
+    const proposal = { id: "cs_run_1", runId: "run_1", createdAt: 1, files: [{ path: "a.md", existed: true, before: "a\n", after: "b\n", beforeSha: "sha-a", afterSha: "sha-b", diff: { path: "a.md", unified: "", additions: 1, deletions: 1, complete: true, isNew: false } }] };
+    const record = { id: "cs_run_1", runId: "run_1", status: "applied", atomic: false, files: [{ path: "a.md", outcome: "applied" }], written: [], summary: "Applied 1 file.", at: 2 };
+    // what the controller does with an action's result: the finished run is not polled, so only this can update the view
+    const decided = run("run_1", { dryRun: true, changeSet: { proposal, record } } as Partial<Run>);
+    await c.store.saveRun(decided);
+    await act(() => { c.set({ runs: { ...c.state.runs, run_1: decided } }); });
+    await settle(10);
+    const card = root.querySelector('section[aria-label="Change set"]')!;
+    expect(card.textContent).toContain("Applied");
+    expect(card.textContent).toContain("Not atomic");
+  });
 });
 
 // ===========================================================================================================================

@@ -486,6 +486,17 @@ pub fn transition(tx: &mut dyn Tx, user: &User, id: &str, input: WorkIn) -> Mini
     if input.to == Claimed {
         super::run_control::dispatch_gate(tx, &t)?;
     }
+    // Work does not start while a task it depends on is unfinished: not claimed from the queue, not started by the owner,
+    // not run. It is not started for anyone when the blocker is done either; the next pull or the owner's start does that.
+    let starts = matches!((input.from, input.to), (Queued, Claimed) | (Claimed, Running))
+        || (input.from == WaitingOwner && input.to == Claimed && cur.wait == Some(WorkWait::Start));
+    if starts {
+        let (_, blocked, blockers) = super::dependency_details(tx, user, &t)?;
+        if blocked {
+            return Err(MiniError::new(ErrorCode::Conflict, "This task is blocked by unfinished dependencies.")
+                .with_detail(json!({"reason": "blocked_by_dependencies", "blockers": blockers})));
+        }
+    }
     let wait = (input.to == WaitingOwner).then(|| input.wait.unwrap_or(WorkWait::Start));
     let named = held_of(&input)?;
     // A report waits under the run that wrote it, and is let go (done) only by naming it: a declined or replaced one never is.

@@ -303,6 +303,10 @@ ul.plain { margin: 0; padding-left: 18px; font-size: 13px; display: flex; flex-d
 .dep-list li.done .dep-t { color: var(--muted); text-decoration: line-through; }
 .dep-list li.done .muted { text-decoration: none; display: inline-block; }
 .dep-t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.dep-open { all: unset; flex: 1; min-width: 0; overflow-wrap: anywhere; cursor: pointer; text-decoration: underline; text-decoration-color: var(--hair); text-underline-offset: 2px; }
+.dep-open:hover { text-decoration-color: currentColor; }
+.dep-open:focus-visible { outline: 2px solid var(--progress); outline-offset: 1px; border-radius: 3px; }
+.blocked-pill { display: inline-flex; max-width: 100%; min-width: 0; }
 .dep-none { font-size: 12px; }
 .dep-add { display: flex; flex-direction: column; gap: 6px; }
 .dep-find .inp.sm { max-width: none; width: 100%; padding-right: 8px; background-image: none; }

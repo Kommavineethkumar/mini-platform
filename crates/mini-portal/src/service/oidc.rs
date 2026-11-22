@@ -224,6 +224,20 @@ pub fn exchange(tx: &mut dyn Tx, org_key: &str, body: Value) -> MiniResult<Value
     let user = if let Some(ident) = tx.user_identity(&org.id, subject)? {
         find_user(tx, &ident.user_id)?
     } else if let Some((existing, _)) = tx.user_by_email(&email)? {
+        // An email address alone never proves who someone is. Attach to an
+        // existing account only when the provider says it verified the address
+        // AND that account already belongs to this organization.
+        let verified = body.get("emailVerified").or_else(|| body.get("email_verified")).and_then(Value::as_bool) == Some(true);
+        if !verified {
+            return Err(MiniError::forbidden(
+                "An account with this email already exists, and the identity provider did not verify the address. Verify the email with your provider, or sign in with your password.",
+            ));
+        }
+        if tx.org_member(&org.id, &existing.id)?.is_none() {
+            return Err(MiniError::forbidden(
+                "An account with this email already exists but does not belong to this organization, so it cannot be linked by single sign-on. Ask an owner to invite it first.",
+            ));
+        }
         existing
     } else {
         if !sso.allow_jit {

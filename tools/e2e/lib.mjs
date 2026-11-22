@@ -56,24 +56,38 @@ export async function startRealHost(binary) {
   };
 }
 
+/** The dev host's shell page, pointed at the real workspace, or given a whole `context` (account, org, workspace) when one is passed. */
+function shellPage(context, workspaceId) {
+  const html = readFileSync(join(here, "../dev-host/shell.html"), "utf8");
+  if (context) return html.replace('context: { workspace: "local:dev" }', `context: ${JSON.stringify(context)}`);
+  return html.replace('workspace: "local:dev"', `workspace: ${JSON.stringify(workspaceId)}`);
+}
+
 export async function setup() {
   const binary = argBinary();
   const host = binary ? await startRealHost(binary) : await startDevHost({ port: 0 });
   host.workspaceId ??= "local:dev";
   // The borrowed shell page (real host) is fulfilled by a route, which newer Chrome treats as a public page: let it reach 127.0.0.1.
   const dsf = Number(process.env.MINI_DSF ?? 1);
-  const browser = await chromium.launch({ executablePath: CHROME, args: ["--no-sandbox", ...(dsf > 1 ? [`--force-device-scale-factor=${dsf}`] : []), ...(binary ? ["--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessSendPreflights,BlockInsecurePrivateNetworkRequests"] : [])] });
+  const launch = () => chromium.launch({ executablePath: CHROME, args: ["--no-sandbox", ...(dsf > 1 ? [`--force-device-scale-factor=${dsf}`] : []), ...(binary ? ["--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessSendPreflights,BlockInsecurePrivateNetworkRequests"] : [])] });
+  const browser = await launch();
+  /** Browsers launched for `fresh` views, closed with the rest. */
+  const extra = [];
   const errors = [];
   /** Open app view `app` in the fake shell. Returns { page, frame }. */
-  async function open(app, { theme = "light", slot = "pane", w = 900, h = 580, params, view = "main", onPage } = {}) {
+  /** `context`: the whole context the app is handed ({ account, org, workspace }) instead of just the real workspace; real host only. */
+  /** `fresh`: give the view its own browser, for long scripts where one shared headless Chrome may not outlive the run. */
+  async function open(app, { theme = "light", slot = "pane", w = 900, h = 580, params, view = "main", onPage, fresh = false, context } = {}) {
     if (host.install) await host.install(app);
-    const page = await browser.newPage({ viewport: { width: w + 40, height: h + 160 }, deviceScaleFactor: dsf });
+    const owner = fresh ? await launch() : browser;
+    if (fresh) extra.push(owner);
+    const page = await owner.newPage({ viewport: { width: w + 40, height: h + 160 }, deviceScaleFactor: dsf });
     page.setDefaultTimeout(8000);
     onPage?.(page); // before the first request, so a check can watch everything the view asks the host for
     page.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") errors.push(`[${app}] ${m.type()}: ${m.text()}`); });
     page.on("pageerror", (e) => errors.push(`[${app}] pageerror: ${e.message}`));
     // The real host serves no fake shell: borrow the dev host's page (same bridge handshake) for it, pointed at the real workspace.
-    if (host.install) await page.route(`${host.url}/shell*`, (route) => route.fulfill({ contentType: "text/html", body: readFileSync(join(here, "../dev-host/shell.html"), "utf8").replace('workspace: "local:dev"', `workspace: ${JSON.stringify(host.workspaceId)}`) }));
+    if (host.install) await page.route(`${host.url}/shell*`, (route) => route.fulfill({ contentType: "text/html", body: shellPage(context, host.workspaceId) }));
     const q = new URLSearchParams({ app, theme, slot, w, h, view, ...(params ? { params: JSON.stringify(params) } : {}) });
     await page.goto(`${host.url}/shell?${q}`);
     const handle = await page.waitForSelector("#frame");
@@ -81,7 +95,7 @@ export async function setup() {
     await frame.waitForSelector("#app > *", { timeout: 8000 });
     return { page, frame };
   }
-  return { host, browser, open, errors, close: async () => { await browser.close(); await host.close(); } };
+  return { host, browser, open, errors, close: async () => { for (const b of [browser, ...extra]) await b.close().catch(() => undefined); await host.close(); } };
 }
 
 // Let overlay animations finish before shooting: a screenshot taken mid-animation of a backdrop-filter overlay makes headless Chrome drop later mouse input.

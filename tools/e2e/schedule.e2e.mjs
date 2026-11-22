@@ -22,7 +22,7 @@ try {
     if (date) await dialog.getByLabel("Date").fill(date);
     if (starts) await dialog.getByLabel("Starts").fill(starts);
     if (ends) await dialog.getByLabel("Ends").fill(ends);
-    if (people !== undefined) await dialog.getByLabel("People").fill(people);
+    if (people !== undefined) await dialog.getByLabel("People", { exact: true }).fill(people);
     if (link !== undefined) await dialog.getByLabel("Join link").fill(link);
     if (notes !== undefined) await dialog.getByLabel("Notes").fill(notes);
   }
@@ -67,6 +67,51 @@ try {
     assert.equal(await event("Bad link").count(), 0);
   });
 
+  await check("repeats an event on every day of the week, and deletes the whole series", async () => {
+    await frame.getByRole("button", { name: "New event" }).click();
+    await dialog.waitFor();
+    await fill({ title: "Morning standup", date: day(-7), starts: "07:00", ends: "08:00" });
+    await dialog.getByLabel("Repeat").selectOption({ label: "Every day" });
+    await dialog.getByRole("button", { name: "Create event" }).click();
+    await dialog.waitFor({ state: "detached" });
+    await event("Morning standup").first().waitFor();
+    assert.equal(await event("Morning standup").count(), 7);
+    assert.match(await event("Morning standup").first().getAttribute("aria-label"), /repeats every day/i);
+    await event("Morning standup").first().click();
+    await dialog.getByRole("button", { name: "Delete" }).click();
+    await dialog.getByRole("button", { name: "This one" }).waitFor();
+    await dialog.getByRole("button", { name: "All of them" }).click();
+    await dialog.waitFor({ state: "detached" });
+    await frame.waitForFunction(() => !document.querySelector('.ev-body[aria-label^="Morning standup,"]'));
+  });
+
+  await check("offers Join in Mini on a live event, says when Creative is missing, and opens it when it is there", async () => {
+    await frame.getByRole("button", { name: "New event" }).click();
+    await dialog.waitFor();
+    // All of today, so it is running whatever the time of the run.
+    await fill({ title: "Live retro", kind: "Review", date: day(0), starts: "00:00", ends: "23:45" });
+    await dialog.getByRole("checkbox", { name: /Live in Mini/ }).check();
+    await dialog.getByRole("button", { name: "Create event" }).click();
+    await dialog.waitFor({ state: "detached" });
+    assert.match(await event("Live retro").getAttribute("aria-label"), /live in Mini/);
+    const join = frame.getByRole("button", { name: "Join in Mini" }).first();
+    await join.click();
+    await frame.getByText("it is not installed here", { exact: false }).waitFor();
+    if (t.host.install) {
+      await t.host.install("dev.mini.creative");
+      await join.click();
+      await page.waitForFunction(() => window.__shell.messages.some((m) => m.type === "openView" && m.app === "dev.mini.creative" && m.params?.title === "Live retro"));
+      const sent = await page.evaluate(() => window.__shell.messages.find((m) => m.type === "openView" && m.app === "dev.mini.creative").params);
+      assert.match(sent.session, /^[a-z0-9][a-z0-9-_.]{0,60}$/);
+      assert.equal(sent.kind, "review");
+    }
+    await event("Live retro").click();
+    await dialog.getByRole("button", { name: "Delete" }).click();
+    await dialog.getByRole("button", { name: "Delete" }).last().click();
+    await dialog.waitFor({ state: "detached" });
+    await frame.waitForFunction(() => !document.querySelector('.ev-body[aria-label^="Live retro,"]'));
+  });
+
   // The rest of the week, for the picture: days outside the visible week simply do not show.
   for (const [offset, title, kind, starts, ends] of [[-1, "Daily check-in", "Meeting", "09:00", "10:00"], [-1, "Build the planner", "Build session", "13:00", "15:00"], [1, "Daily check-in", "Meeting", "09:00", "10:00"], [1, "Release notes review", "Review", "11:00", "12:00"], [2, "Team brainstorm", "Brainstorm", "14:00", "15:30"]]) {
     await add({ title, kind, date: day(offset), starts, ends, people: "Nova" });
@@ -76,7 +121,7 @@ try {
   await check("edits an event and keeps the change for the next person to open it", async () => {
     await event("Design review").click();
     await dialog.waitFor();
-    assert.equal(await dialog.getByLabel("People").inputValue(), "Nova, Rico");
+    assert.equal(await dialog.getByLabel("People", { exact: true }).inputValue(), "Nova, Rico");
     await fill({ title: "Design review: planner" });
     await dialog.getByRole("button", { name: "Save" }).click();
     await dialog.waitFor({ state: "detached" });
@@ -116,7 +161,7 @@ try {
   await check("deletes an event only after confirming", async () => {
     await event("Offsite ideas").click();
     await dialog.getByRole("button", { name: "Delete" }).click();
-    await dialog.getByText("Delete this event for everyone who can see it?").waitFor();
+    await dialog.getByText("Delete this event from this device?").waitFor();
     await dialog.getByRole("button", { name: "Keep it" }).click();
     assert.equal(await event("Offsite ideas").count(), 1);
     await dialog.getByRole("button", { name: "Delete" }).click();
