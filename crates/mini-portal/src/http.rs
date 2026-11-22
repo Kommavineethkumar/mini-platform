@@ -573,6 +573,11 @@ pub fn router(state: PortalState) -> Router {
         )
         .route("/orgs/{org}/snapshots/{id}/pin", post(pin_snapshot))
         .route("/snapshots/{token}", get(open_snapshot))
+        .route("/orgs/{org}/handoffs", get(list_handoffs).post(offer_handoff))
+        .route("/orgs/{org}/handoffs/{id}", get(get_handoff))
+        .route("/orgs/{org}/handoffs/{id}/accept", post(accept_handoff))
+        .route("/orgs/{org}/handoffs/{id}/decline", post(decline_handoff))
+        .route("/orgs/{org}/handoffs/{id}/withdraw", post(withdraw_handoff))
         // Decision records (`service::decisions`): versions live beside a task labelled "Decision".
         .route("/tasks/{id}/decision", get(get_decision))
         .route("/tasks/{id}/decision/versions", post(suggest_decision))
@@ -3312,3 +3317,72 @@ async fn step_deliverable(
 }
 
 mod p59_blocked_escalation;
+
+// ---------------------------------------------------------------- run handoffs
+
+/// Runs a handoff transition. A refusal comes back as `Ok(Err(..))` so its audit row commits; it is answered here.
+macro_rules! handoff_write {
+    ($state:expr, $caller:expr, |$tx:ident, $u:ident| $body:expr) => {{
+        let user = $caller.user.clone();
+        let outcome = $state
+            .store
+            .write(move |$tx| {
+                let $u = &user;
+                $body
+            })
+            .await?;
+        Ok(Json(outcome?))
+    }};
+}
+
+async fn list_handoffs(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(org): Path<String>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::handoffs::list(tx, u, &org))
+}
+
+async fn offer_handoff(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(org): Path<String>,
+    JsonIn(b): JsonIn<service::handoffs::OfferIn>,
+) -> ApiResult {
+    handoff_write!(s, c, |tx, u| service::handoffs::offer(tx, u, &org, b))
+}
+
+async fn get_handoff(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, id)): Path<(String, String)>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::handoffs::get(tx, u, &org, &id))
+}
+
+async fn accept_handoff(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, id)): Path<(String, String)>,
+    JsonIn(b): JsonIn<service::handoffs::AcceptIn>,
+) -> ApiResult {
+    handoff_write!(s, c, |tx, u| service::handoffs::accept(tx, u, &org, &id, b))
+}
+
+async fn decline_handoff(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, id)): Path<(String, String)>,
+    JsonIn(b): JsonIn<service::handoffs::CloseIn>,
+) -> ApiResult {
+    handoff_write!(s, c, |tx, u| service::handoffs::decline(tx, u, &org, &id, b))
+}
+
+async fn withdraw_handoff(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, id)): Path<(String, String)>,
+    JsonIn(b): JsonIn<service::handoffs::CloseIn>,
+) -> ApiResult {
+    handoff_write!(s, c, |tx, u| service::handoffs::withdraw(tx, u, &org, &id, b))
+}

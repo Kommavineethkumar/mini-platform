@@ -703,6 +703,25 @@ CREATE TABLE IF NOT EXISTS fed_shares(
 CREATE INDEX IF NOT EXISTS fed_shares_org ON fed_shares(org_id, created_at);
 CREATE UNIQUE INDEX IF NOT EXISTS fed_shares_live ON fed_shares(snapshot_id) WHERE revoked_at IS NULL;
 "# },
+    // Person-to-person handoff of a parked Agent run (`service::handoffs`). A run has at most one live offer (`offered`)
+    // or one taker (`accepted`), so two offers can never race; every transition is a compare-and-set on
+    // `status = 'offered' AND version = ?`. Rows are never deleted while the project exists: the decided offers are the
+    // run's change-of-owner trail.
+    Migration { name: "run_handoffs", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS run_handoffs(
+  id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, run_id TEXT NOT NULL,
+  from_user_id TEXT NOT NULL, to_user_id TEXT NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('offered','accepted','declined','withdrawn','expired')),
+  version INTEGER NOT NULL, title TEXT NOT NULL, summary TEXT NOT NULL,
+  completed_steps TEXT NOT NULL, evidence TEXT NOT NULL, decision TEXT NOT NULL, next_steps TEXT NOT NULL,
+  choice TEXT NULL, continue_step TEXT NULL, reason TEXT NULL,
+  created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, decided_at INTEGER NULL, decided_by TEXT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS run_handoffs_one_live ON run_handoffs(from_user_id, run_id) WHERE status IN ('offered','accepted');
+CREATE INDEX IF NOT EXISTS run_handoffs_from ON run_handoffs(org_id, from_user_id, created_at);
+CREATE INDEX IF NOT EXISTS run_handoffs_to ON run_handoffs(org_id, to_user_id, created_at);
+CREATE INDEX IF NOT EXISTS run_handoffs_expiry ON run_handoffs(expires_at) WHERE status = 'offered';
+"# },
 ];
 
 /// One step of the schema, known by a name that never changes. A database records the names it applied
@@ -1665,6 +1684,32 @@ fn work_order_row(r: &Row) -> rusqlite::Result<WorkOrderRow> {
         history: serde_json::from_value(json_col(r, 15)?).map_err(|e| bad(15, e.to_string()))?,
         created_at: r.get(16)?,
         updated_at: r.get(17)?,
+    })
+}
+const HANDOFF_COLS: &str = "id, org_id, project_id, run_id, from_user_id, to_user_id, status, version, title, summary, completed_steps, evidence, decision, next_steps, choice, continue_step, reason, created_at, expires_at, decided_at, decided_by";
+fn handoff_row(r: &Row) -> rusqlite::Result<HandoffRow> {
+    Ok(HandoffRow {
+        id: r.get(0)?,
+        org_id: r.get(1)?,
+        project_id: r.get(2)?,
+        run_id: r.get(3)?,
+        from_user_id: r.get(4)?,
+        to_user_id: r.get(5)?,
+        status: parse_col(r, 6, HandoffStatus::parse)?,
+        version: r.get(7)?,
+        title: r.get(8)?,
+        summary: r.get(9)?,
+        completed_steps: json_col(r, 10)?,
+        evidence: json_col(r, 11)?,
+        decision: json_col(r, 12)?,
+        next_steps: json_col(r, 13)?,
+        choice: r.get(14)?,
+        continue_step: r.get(15)?,
+        reason: r.get(16)?,
+        created_at: r.get(17)?,
+        expires_at: r.get(18)?,
+        decided_at: r.get(19)?,
+        decided_by: r.get(20)?,
     })
 }
 fn webhook_row(r: &Row) -> rusqlite::Result<WebhookRow> {
@@ -3774,6 +3819,68 @@ impl Tx for SqliteTx<'_> {
         self.exec("DELETE FROM snapshots WHERE expires_at < ?1", [before])
     }
 
+    fn insert_handoff(&mut self, h: &HandoffRow) -> MiniResult<()> {
+        self.exec(
+            &format!("INSERT INTO run_handoffs({HANDOFF_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21)"),
+            params![
+                h.id, h.org_id, h.project_id, h.run_id, h.from_user_id, h.to_user_id, h.status.as_str(), h.version, h.title,
+                h.summary, js(&h.completed_steps), js(&h.evidence), js(&h.decision), js(&h.next_steps), h.choice,
+                h.continue_step, h.reason, h.created_at, h.expires_at, h.decided_at, h.decided_by
+            ],
+        )?;
+        Ok(())
+    }
+    fn handoff_by_id(&mut self, id: &str) -> MiniResult<Option<HandoffRow>> {
+        self.one(&format!("SELECT {HANDOFF_COLS} FROM run_handoffs WHERE id = ?1"), [id], handoff_row)
+    }
+    fn open_handoff_for_run(&mut self, from_user_id: &str, run_id: &str) -> MiniResult<Option<HandoffRow>> {
+        self.one(
+            &format!("SELECT {HANDOFF_COLS} FROM run_handoffs WHERE from_user_id = ?1 AND run_id = ?2 AND status = 'offered'"),
+            [from_user_id, run_id],
+            handoff_row,
+        )
+    }
+    fn handoffs_sent(&mut self, org_id: &str, user_id: &str) -> MiniResult<Vec<HandoffRow>> {
+        self.many(
+            &format!("SELECT {HANDOFF_COLS} FROM run_handoffs WHERE org_id = ?1 AND from_user_id = ?2 ORDER BY created_at DESC, id DESC"),
+            [org_id, user_id],
+            handoff_row,
+        )
+    }
+    fn handoffs_received(&mut self, org_id: &str, user_id: &str) -> MiniResult<Vec<HandoffRow>> {
+        self.many(
+            &format!("SELECT {HANDOFF_COLS} FROM run_handoffs WHERE org_id = ?1 AND to_user_id = ?2 ORDER BY created_at DESC, id DESC"),
+            [org_id, user_id],
+            handoff_row,
+        )
+    }
+    fn decide_handoff(&mut self, d: &HandoffDecision) -> MiniResult<bool> {
+        let changed = self.exec(
+            "UPDATE run_handoffs SET status = ?3, version = version + 1, decided_at = ?4, decided_by = ?5, choice = ?6, \
+             continue_step = ?7, reason = ?8 WHERE id = ?1 AND version = ?2 AND status = 'offered'",
+            params![d.id, d.expected_version, d.status.as_str(), d.decided_at, d.decided_by, d.choice, d.continue_step, d.reason],
+        )?;
+        Ok(changed > 0)
+    }
+    fn expire_handoffs(&mut self, now: i64) -> MiniResult<Vec<HandoffRow>> {
+        let due: Vec<String> = self.many(
+            "SELECT id FROM run_handoffs WHERE status = 'offered' AND expires_at <= ?1 ORDER BY expires_at, id",
+            [now],
+            |r| r.get(0),
+        )?;
+        let mut expired = Vec::with_capacity(due.len());
+        for id in due {
+            let changed = self.exec(
+                "UPDATE run_handoffs SET status = 'expired', version = version + 1, decided_at = ?2 WHERE id = ?1 AND status = 'offered'",
+                params![id, now],
+            )?;
+            if changed > 0 {
+                expired.extend(self.handoff_by_id(&id)?);
+            }
+        }
+        Ok(expired)
+    }
+
     fn insert_work_order(&mut self, w: &WorkOrderRow) -> MiniResult<()> {
         self.exec(
             &format!("INSERT INTO work_orders({WORK_ORDER_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)"),
@@ -4934,6 +5041,173 @@ mod tests {
             "manual",
             "a second open changes nothing"
         );
+    }
+
+    /// A migrated Portal with one org `o`, a project `p` in it, a project `q` in a second org `o2`, and users u/v/w.
+    fn handoff_store(dir: &Path) -> SqliteBackend {
+        let path = dir.join("portal.db");
+        let b = SqliteBackend::open(&path, 1).unwrap();
+        let c = Connection::open(&path).unwrap();
+        c.execute_batch(
+            "INSERT INTO users(id,email,name,password_hash,is_operator,created_at) VALUES
+               ('usr_u','u@b.c','U','x',0,1),('usr_v','v@b.c','V','x',0,1),('usr_w','w@b.c','W','x',0,1);
+             INSERT INTO orgs(id,slug,name,created_at,created_by) VALUES('o','acme','Acme',1,'usr_u'),('o2','other','Other',1,'usr_u');
+             INSERT INTO workspaces(id,org_id,slug,name,created_at,created_by) VALUES('w','o','eng','Eng',1,'usr_u'),('w2','o2','eng','Eng',1,'usr_u');
+             INSERT INTO projects(id,workspace_id,slug,name,created_at,created_by) VALUES('p','w','app','App',1,'usr_u'),('q','w2','app','App',1,'usr_u');",
+        )
+        .unwrap();
+        b
+    }
+
+    fn offer(id: &str, org: &str, project: &str, run: &str, to: &str, created_at: i64, expires_at: i64) -> HandoffRow {
+        HandoffRow {
+            id: id.into(),
+            org_id: org.into(),
+            project_id: project.into(),
+            run_id: run.into(),
+            from_user_id: "usr_u".into(),
+            to_user_id: to.into(),
+            status: HandoffStatus::Offered,
+            version: 1,
+            title: "Release notes".into(),
+            summary: "Drafted, waiting on the tone decision".into(),
+            completed_steps: serde_json::json!([{"id": "s1", "title": "Collect changes"}]),
+            evidence: serde_json::json!([{"kind": "snapshot", "id": "snap_1"}]),
+            decision: serde_json::json!({"step": "s2", "question": "Formal or casual?", "options": ["formal", "casual"]}),
+            next_steps: serde_json::json!([{"id": "s3", "title": "Publish", "localOnly": false}]),
+            choice: None,
+            continue_step: None,
+            reason: None,
+            created_at,
+            expires_at,
+            decided_at: None,
+            decided_by: None,
+        }
+    }
+
+    /// Runs `f` in one write transaction and returns what it produced.
+    fn in_tx<T>(b: &SqliteBackend, f: impl Fn(&mut dyn Tx) -> MiniResult<T>) -> MiniResult<T> {
+        let mut out = None;
+        b.run(true, &mut |tx| {
+            out = Some(f(tx)?);
+            Ok(())
+        })?;
+        Ok(out.expect("the transaction ran its closure"))
+    }
+
+    fn decision<'a>(id: &'a str, expected_version: i64, status: HandoffStatus, by: &'a str) -> HandoffDecision<'a> {
+        HandoffDecision {
+            id,
+            expected_version,
+            status,
+            decided_by: by,
+            decided_at: 50,
+            choice: None,
+            continue_step: None,
+            reason: None,
+        }
+    }
+
+    #[test]
+    fn handoffs_round_trip_and_list_by_sender_and_recipient_within_one_org() {
+        let dir = tempfile::tempdir().unwrap();
+        let b = handoff_store(dir.path());
+        in_tx(&b, |tx| {
+            tx.insert_handoff(&offer("h1", "o", "p", "run_a", "usr_v", 10, 1000))?;
+            tx.insert_handoff(&offer("h2", "o", "p", "run_b", "usr_w", 20, 1000))?;
+            tx.insert_handoff(&offer("h3", "o2", "q", "run_c", "usr_v", 30, 1000))
+        })
+        .unwrap();
+
+        let got = in_tx(&b, |tx| tx.handoff_by_id("h1")).unwrap().expect("stored");
+        assert_eq!(got.status, HandoffStatus::Offered);
+        assert_eq!((got.version, got.from_user_id.as_str(), got.to_user_id.as_str()), (1, "usr_u", "usr_v"));
+        assert_eq!(got.decision["question"], "Formal or casual?");
+        assert_eq!(got.completed_steps[0]["id"], "s1");
+        assert_eq!(got.evidence[0]["id"], "snap_1");
+        assert_eq!(got.next_steps[0]["localOnly"], false);
+        assert_eq!((got.choice, got.decided_at, got.decided_by), (None, None, None));
+        assert!(in_tx(&b, |tx| tx.handoff_by_id("missing")).unwrap().is_none());
+
+        let ids = |rows: Vec<HandoffRow>| rows.into_iter().map(|h| h.id).collect::<Vec<_>>();
+        assert_eq!(ids(in_tx(&b, |tx| tx.handoffs_sent("o", "usr_u")).unwrap()), ["h2", "h1"], "newest first, this org only");
+        assert_eq!(ids(in_tx(&b, |tx| tx.handoffs_received("o", "usr_v")).unwrap()), ["h1"]);
+        assert_eq!(ids(in_tx(&b, |tx| tx.handoffs_received("o2", "usr_v")).unwrap()), ["h3"]);
+        assert!(in_tx(&b, |tx| tx.handoffs_received("o", "usr_u")).unwrap().is_empty());
+    }
+
+    #[test]
+    fn only_one_of_two_transitions_from_the_same_version_lands() {
+        let dir = tempfile::tempdir().unwrap();
+        let b = handoff_store(dir.path());
+        in_tx(&b, |tx| tx.insert_handoff(&offer("h1", "o", "p", "run_a", "usr_v", 10, 1000))).unwrap();
+
+        let accept = HandoffDecision {
+            choice: Some("casual"),
+            continue_step: Some("s3"),
+            ..decision("h1", 1, HandoffStatus::Accepted, "usr_v")
+        };
+        assert!(in_tx(&b, |tx| tx.decide_handoff(&accept)).unwrap(), "the first accept wins");
+        assert!(!in_tx(&b, |tx| tx.decide_handoff(&accept)).unwrap(), "a second accept from the same version loses");
+        let withdraw = decision("h1", 1, HandoffStatus::Withdrawn, "usr_u");
+        assert!(!in_tx(&b, |tx| tx.decide_handoff(&withdraw)).unwrap(), "a withdrawal racing the accept loses");
+        let late = decision("h1", 2, HandoffStatus::Withdrawn, "usr_u");
+        assert!(!in_tx(&b, |tx| tx.decide_handoff(&late)).unwrap(), "an accepted offer is no longer open");
+
+        let got = in_tx(&b, |tx| tx.handoff_by_id("h1")).unwrap().unwrap();
+        assert_eq!((got.status, got.version), (HandoffStatus::Accepted, 2));
+        assert_eq!((got.decided_at, got.decided_by.as_deref()), (Some(50), Some("usr_v")));
+        assert_eq!((got.choice.as_deref(), got.continue_step.as_deref(), got.reason), (Some("casual"), Some("s3"), None));
+        assert!(in_tx(&b, |tx| tx.open_handoff_for_run("usr_u", "run_a")).unwrap().is_none());
+    }
+
+    #[test]
+    fn a_run_has_at_most_one_live_offer() {
+        let dir = tempfile::tempdir().unwrap();
+        let b = handoff_store(dir.path());
+        in_tx(&b, |tx| tx.insert_handoff(&offer("h1", "o", "p", "run_a", "usr_v", 10, 1000))).unwrap();
+        let open = in_tx(&b, |tx| tx.open_handoff_for_run("usr_u", "run_a")).unwrap();
+        assert_eq!(open.map(|h| h.id).as_deref(), Some("h1"));
+
+        let err = in_tx(&b, |tx| tx.insert_handoff(&offer("h2", "o", "p", "run_a", "usr_w", 20, 1000))).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Conflict, "a second open offer for the run is refused");
+        assert!(in_tx(&b, |tx| tx.handoff_by_id("h2")).unwrap().is_none());
+
+        let decline = HandoffDecision {
+            reason: Some("on leave"),
+            ..decision("h1", 1, HandoffStatus::Declined, "usr_v")
+        };
+        assert!(in_tx(&b, |tx| tx.decide_handoff(&decline)).unwrap());
+        in_tx(&b, |tx| tx.insert_handoff(&offer("h2", "o", "p", "run_a", "usr_w", 20, 1000))).unwrap();
+
+        let accept = decision("h2", 1, HandoffStatus::Accepted, "usr_w");
+        assert!(in_tx(&b, |tx| tx.decide_handoff(&accept)).unwrap());
+        let err = in_tx(&b, |tx| tx.insert_handoff(&offer("h3", "o", "p", "run_a", "usr_v", 30, 1000))).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Conflict, "a run already handed over cannot be offered again");
+    }
+
+    #[test]
+    fn the_sweep_expires_only_overdue_open_offers() {
+        let dir = tempfile::tempdir().unwrap();
+        let b = handoff_store(dir.path());
+        in_tx(&b, |tx| {
+            tx.insert_handoff(&offer("due", "o", "p", "run_a", "usr_v", 10, 100))?;
+            tx.insert_handoff(&offer("later", "o", "p", "run_b", "usr_v", 20, 200))?;
+            tx.insert_handoff(&offer("decided", "o", "p", "run_c", "usr_v", 30, 100))?;
+            tx.decide_handoff(&decision("decided", 1, HandoffStatus::Declined, "usr_v")).map(|_| ())
+        })
+        .unwrap();
+
+        let expired = in_tx(&b, |tx| tx.expire_handoffs(100)).unwrap();
+        assert_eq!(expired.len(), 1);
+        let due = &expired[0];
+        assert_eq!((due.id.as_str(), due.status, due.version), ("due", HandoffStatus::Expired, 2));
+        assert_eq!((due.decided_at, due.decided_by.as_deref()), (Some(100), None));
+        assert!(in_tx(&b, |tx| tx.expire_handoffs(100)).unwrap().is_empty(), "a second sweep finds nothing");
+
+        let status = |id: &'static str| in_tx(&b, move |tx| tx.handoff_by_id(id)).unwrap().unwrap().status;
+        assert_eq!(status("later"), HandoffStatus::Offered);
+        assert_eq!(status("decided"), HandoffStatus::Declined);
     }
 
     /// Decision records are additive: existing tasks are untouched, versions are decided once, reviews are recorded once.

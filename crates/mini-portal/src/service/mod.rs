@@ -12,6 +12,7 @@ pub mod decisions;
 pub mod deliverable;
 pub mod evidence_grant;
 pub mod gateway;
+pub mod handoffs;
 pub mod gateway_log;
 pub mod joint_run;
 pub mod messages;

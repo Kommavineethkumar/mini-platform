@@ -511,6 +511,22 @@ pub trait Tx: escalation::EscalationTx {
     /// Every sign-off and decision of the record, oldest first.
     fn release_actions(&mut self, record_id: &str) -> MiniResult<Vec<crate::release_decision::ActionRow>>;
 
+    // run handoffs
+    /// Fails with `Conflict` while the run has an offer still `offered`, or one already `accepted`.
+    fn insert_handoff(&mut self, h: &HandoffRow) -> MiniResult<()>;
+    fn handoff_by_id(&mut self, id: &str) -> MiniResult<Option<HandoffRow>>;
+    /// The offer on `run_id` from `from_user_id` that is still `offered`, if any.
+    fn open_handoff_for_run(&mut self, from_user_id: &str, run_id: &str) -> MiniResult<Option<HandoffRow>>;
+    /// Offers `user_id` made in the org (any state), newest first.
+    fn handoffs_sent(&mut self, org_id: &str, user_id: &str) -> MiniResult<Vec<HandoffRow>>;
+    /// Offers made to `user_id` in the org (any state), newest first.
+    fn handoffs_received(&mut self, org_id: &str, user_id: &str) -> MiniResult<Vec<HandoffRow>>;
+    /// Moves an `offered` handoff still at `d.expected_version` to `d.status`, bumping the version. Returns false when
+    /// the handoff is no longer `offered` or another transition already bumped the version (that transition won).
+    fn decide_handoff(&mut self, d: &HandoffDecision) -> MiniResult<bool>;
+    /// Marks every offer still `offered` whose `expires_at` is at or before `now` expired; returns them as now stored.
+    fn expire_handoffs(&mut self, now: i64) -> MiniResult<Vec<HandoffRow>>;
+
     // org model gateway (docs/design/portal-realtime-and-gateway.md § 5)
     fn gateway_config(&mut self, org_id: &str) -> MiniResult<Option<GatewayConfigRow>>;
     fn put_gateway_config(&mut self, row: &GatewayConfigRow) -> MiniResult<()>;
