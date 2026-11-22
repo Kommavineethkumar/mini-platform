@@ -486,6 +486,11 @@
       "intent": "open.pdf",
       "title": "Open in Reader",
       "view": "main"
+    },
+    {
+      "intent": "open.review",
+      "title": "Open review in Reader",
+      "view": "main"
     }
   ],
   "capabilities": [
@@ -500,6 +505,10 @@
     {
       "id": "storage.kv",
       "reason": "Remember your recent PDFs, reading position and reading preferences on this device"
+    },
+    {
+      "id": "portal.api",
+      "reason": "Share a PDF you choose for review in a Portal project, and open teammates' review links with their comments (optional: reading PDFs works without it)"
     }
   ]
 }

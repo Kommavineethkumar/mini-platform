@@ -10,6 +10,8 @@ import { isPdfPath, openTarget } from "./policy";
 import { chapterAt, citation, searchModel, type SearchHit } from "./reading/queries";
 import { Reflow, reflowPageAt, useReflowScroll } from "./Reflow";
 import { ReaderSession } from "./session";
+import { ReviewPanel, type ActiveReview, type ProjectChoice } from "./ReviewPanel";
+import { explainReview, fetchRevision, locate, pageTexts, ReviewClient, reviewTarget, type Note, type ReviewRef, type ReviewView } from "./review";
 
 export const session = new ReaderSession();
 
@@ -22,6 +24,21 @@ function useSession() {
 
 const selectionText = () => { try { return String(window.getSelection() ?? ""); } catch { return ""; } };
 const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+
+/** The Portal as the signed-in person, when this workspace has an account; null keeps Reader a plain PDF reader. */
+function reviewClient(): ReviewClient | null {
+  const account = (mini as { context?: { account?: string } }).context?.account;
+  const portal = (mini as { portal?: ConstructorParameters<typeof ReviewClient>[0] }).portal;
+  return account && portal ? new ReviewClient(portal, account) : null;
+}
+
+async function projectChoices(): Promise<ProjectChoice[]> {
+  const account = (mini as { context?: { account?: string } }).context?.account;
+  const portal = (mini as { portal?: ConstructorParameters<typeof ReviewClient>[0] }).portal;
+  if (!account || !portal) return [];
+  const me = await portal.request<{ orgs?: { name: string; workspaces?: { name: string; projects?: { id: string; name: string }[] }[] }[] }>(account, "GET", "/me");
+  return (me?.orgs ?? []).flatMap((o) => (o.workspaces ?? []).flatMap((w) => (w.projects ?? []).map((p) => ({ projectId: p.id, label: `${p.name} · ${w.name} · ${o.name}` }))));
+}
 
 export function App() {
   const s = useSession().state;
@@ -38,6 +55,9 @@ export function App() {
   const [notice, setNotice] = useState("");
   const [announce, setAnnounce] = useState("");
   const [dragging, setDragging] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [review, setReview] = useState<ActiveReview | null>(null);
+  const pendingRef = useRef<ReviewRef | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLElement | null>(null);
   const findRef = useRef<HTMLInputElement>(null);
@@ -87,6 +107,8 @@ export function App() {
     const ro = new ResizeObserver(([e]) => setWidth(Math.round(e?.contentRect.width ?? 0)));
     if (rootRef.current) ro.observe(rootRef.current);
     const openParams = (p: unknown) => {
+      const ref = reviewTarget(p);
+      if (ref) { void openReview(ref); return; }
       const target = openTarget(p);
       if (target.path) void session.openPath(target.path, target.page).catch((e) => setNotice(explain(e)));
     };
@@ -151,6 +173,40 @@ export function App() {
   }, []);
 
   const go = useCallback((n: number) => session.goto(n), []);
+
+  // ---- reviews (Prompt 32) -----------------------------------------------------------------------------------
+  /** Open the revision a review link names, its bytes checked against the recorded hash, at the page and passage. */
+  async function openReview(ref: ReviewRef) {
+    const client = reviewClient();
+    setReviewOpen(true);
+    if (!client) { setNotice("This review is in a Portal this Reader cannot reach. Connect the workspace to the Portal to open it."); return; }
+    try {
+      const [rev, view] = await Promise.all([fetchRevision(client, ref), client.view(ref.reviewId)]);
+      pendingRef.current = ref;
+      setReview({ view, revision: ref.revision, pages: rev.pages, textLayer: rev.textLayer, inexact: null });
+      await session.openBytes(rev.bytes, rev.meta.fileName, ref.page);
+      const model = await session.ensureModel();
+      if (pendingRef.current !== ref) return;
+      const at = locate(model, ref);
+      if (at.blockId) blockTarget.current = at.blockId;
+      session.goto(at.page);
+      if (!at.exact || at.reason) setReview((r) => (r ? { ...r, inexact: { page: at.page, reason: at.reason ?? "no_text" } } : r));
+      say(at.exact ? `Opened revision ${ref.revision}, page ${at.page}` : `Opened revision ${ref.revision}, page ${at.page}. The passage is shown as text in the review panel.`);
+    } catch (e) { setNotice(explainReview(e)); }
+  }
+  const gotoNote = (n: Note) => {
+    if (review && n.revision === review.revision) {
+      const at = locate(session.state.model, n.reference);
+      if (at.blockId) blockTarget.current = at.blockId;
+      session.goto(at.page);
+    } else void openReview(n.reference);
+  };
+  const reviewChanged = (view: ReviewView) => setReview((r) => (r && r.view.review.id === view.review.id ? { ...r, view } : null) ?? null);
+  const sharedNow = (view: ReviewView) => {
+    setReview(null);
+    mini.ui.toast?.(`Shared as revision ${view.review.latestRevision} of “${view.review.title}”`);
+    void openReview({ reviewId: view.review.id, revision: view.review.latestRevision, page: session.state.page });
+  };
 
   // ---- find --------------------------------------------------------------------------------------------------
   const [findText, setFindText] = useState("");
@@ -292,13 +348,21 @@ export function App() {
             <button type="button" role="menuitem" disabled={!model} onClick={() => void sendToAgent()}><Icon name="agent" size={14} />Ask the Agent about this {selectionText().trim() ? "selection" : "page"}</button>
             <button type="button" role="menuitem" disabled={!model} onClick={() => void sendToNotes()}><Icon name="note" size={14} />Save {selectionText().trim() ? "selection" : "page"} to Notes</button>
             <button type="button" role="menuitem" disabled={!model} onClick={() => void copyCitation()}><Icon name="copy" size={14} />Copy citation</button>
-            <button type="button" role="menuitem" onClick={() => { setPopover(""); session.close(); }}><Icon name="x" size={14} />Close PDF</button>
+            <button type="button" role="menuitem" onClick={() => { setPopover(""); setReviewOpen(true); }}><Icon name="send" size={14} />{review ? "Review comments" : "Share for review…"}</button>
+            <button type="button" role="menuitem" onClick={() => { setPopover(""); setReview(null); session.close(); }}><Icon name="x" size={14} />Close PDF</button>
           </div>
         </div>
       )}
       {ready && sidebar && (
         <Sidebar tab={tab} onTab={setTab} outline={s.outline} chapter={chapter} hits={found.hits} totalHits={found.total} query={query} textReady={!!model || s.textless} progress={progress || "Reading the text…"}
           onPage={(n) => { go(n); if (width < 700) setSidebar(false); }} onHit={(h) => { jumpHit(h); if (width < 700) setSidebar(false); }} onClose={() => setSidebar(false)} />
+      )}
+      {reviewOpen && (
+        <ReviewPanel client={reviewClient()} unavailable="Reviews need this workspace to be connected to a Portal, and Reader to be allowed to reach it (app settings). Reading PDFs works without either."
+          active={ready ? review : null} page={s.page}
+          local={ready && !review ? { name: s.name, bytes: session.wholeBytes(), texts: pageTexts(model, s.pages), title: s.title } : null}
+          projects={projectChoices} selection={selectionText} onOpen={(r) => void openReview(r)} onGoto={gotoNote}
+          onChanged={(v) => (review ? reviewChanged(v) : sharedNow(v))} onClose={() => setReviewOpen(false)} />
       )}
       <main class="stage" data-mini-region="document" data-mini-region-label="Document" ref={scroller as never} tabIndex={0} aria-label={ready ? `${s.title}, ${view === "reflow" ? "reading view" : "pages"}` : "Reader"} onScroll={onScroll}
         onClick={(e) => { if (ready && !(e.target as HTMLElement).closest("a,button,input")) { if (barHidden) reveal(); else if ((e.target as HTMLElement).closest(".reflow, .pages") && width < 700) reveal(); } }}>

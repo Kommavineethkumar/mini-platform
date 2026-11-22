@@ -74,6 +74,19 @@ export class ReaderSession {
     return this.load();
   }
 
+  /**
+   * Open bytes that came from somewhere other than this device's files: a review revision from the Portal (Prompt 32). It
+   * has no workspace path, so no saved position, and `name` is the shared file's base name.
+   */
+  async openBytes(bytes: Uint8Array, name: string, page?: number): Promise<DocState> {
+    this.begin("", name);
+    this.bytes = bytes;
+    return this.load(page);
+  }
+
+  /** The open document's bytes when it was read whole (what sharing for review sends); null for a big file read in slices. */
+  wholeBytes(): Uint8Array | null { return this.bytes; }
+
   async submitPassword(password: string): Promise<DocState> {
     if (!this.bytes && !this.source) return this.state;
     this.set({ status: "loading", error: "" });

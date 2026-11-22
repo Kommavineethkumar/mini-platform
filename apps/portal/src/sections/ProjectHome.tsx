@@ -15,6 +15,7 @@ import { HOME_LIMIT, canPin, ofProject, pinCandidates, projectHome, type NextIte
 import type { OrgTask, SnapshotMeta } from "../types";
 import { LINK_LIMIT, MAX_PORTFOLIOS_READ, linkLine, projectLinks, type LinkData, type LinkRow } from "../portfolioLinks";
 import { openBoard } from "./Projects";
+import { DocumentReviews } from "./DocumentReviews";
 
 export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[]; today: string }) {
   const s = useSession();
@@ -64,6 +65,8 @@ export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: Org
           </ul>
         </Section>
       )}
+
+      {pid && <DocumentReviews projectId={pid} />}
 
       <Section title="Pinned evidence" right={<Button size="sm" kind="ghost" onClick={() => s.go("shared", { tab: "snapshots" })}>All shared</Button>}>
         <Async res={shared} rows={2}>
