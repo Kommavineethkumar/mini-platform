@@ -18,7 +18,8 @@ pub const MAX_CONTENT_BYTES: usize = 512 * 1024;
 pub const DEFAULT_TTL_SEC: i64 = 30 * 24 * 3600;
 pub const MAX_TTL_SEC: i64 = 365 * 24 * 3600;
 pub const MIN_TTL_SEC: i64 = 60;
-const KINDS: &[&str] = &["conversation", "run", "note", "report"];
+/// `document`: one revision of a PDF under review (Prompt 32, `service::document_review`): its bytes and page text.
+const KINDS: &[&str] = &["conversation", "run", "note", "report", "document"];
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -144,6 +145,48 @@ pub(super) fn publish_report(tx: &mut dyn Tx, publisher: &User, project: &Projec
         tx,
         Some(&row.org_id),
         Some(publisher),
+        "snapshot.create",
+        "snapshot",
+        &row.id,
+        json!({
+            "title": row.title, "kind": row.kind, "visibility": row.visibility, "bytes": row.content.len(),
+            "workspaceId": row.workspace_id, "projectId": row.project_id, "expiresAt": row.expires_at, "redactions": 0,
+        }),
+    )?;
+    Ok(row)
+}
+
+/// One revision of a PDF under review (Prompt 32): an org-visible, project-scoped `document` snapshot, opened by id
+/// only (no link is handed out), so only people who can see the project can open it. The caller has already scanned
+/// the title, file name and page text for secrets; the base64 PDF bytes are not text and are not scanned.
+pub(super) fn publish_document(tx: &mut dyn Tx, author: &User, project: &Project, title: &str, content: String, now: i64) -> MiniResult<SnapshotRow> {
+    let title = clean_title(title)?;
+    if content.len() > MAX_CONTENT_BYTES {
+        return Err(MiniError::invalid(format!("A shared revision is limited to {} KB, PDF and page text together.", MAX_CONTENT_BYTES / 1024)));
+    }
+    let row = SnapshotRow {
+        id: new_id("snap"),
+        org_id: project.org_id.clone(),
+        token_hash: super::hash_token(&random_token()),
+        title,
+        kind: "document".into(),
+        content,
+        visibility: "org".into(),
+        workspace_id: Some(project.workspace_id.clone()),
+        project_id: Some(project.id.clone()),
+        created_by: author.id.clone(),
+        created_at: now,
+        expires_at: Retention::of(tx, &project.org_id, now)?.default_expiry(now),
+        revoked_at: None,
+        revoked_by: None,
+        pinned_at: None,
+        pinned_by: None,
+    };
+    tx.insert_snapshot(&row)?;
+    audit(
+        tx,
+        Some(&row.org_id),
+        Some(author),
         "snapshot.create",
         "snapshot",
         &row.id,

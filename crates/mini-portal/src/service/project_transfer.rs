@@ -539,6 +539,10 @@ fn collect(
         });
     }
     let members = tx.scope_members(MemberScope::Project, &project.id)?.len();
+    let mut review_notes = 0;
+    for r in tx.dr_reviews_for_project(&project.id)? {
+        review_notes += tx.dr_comments(&r.id)?.len();
+    }
     let ex = |what: &str, count: Option<usize>, reason: &str| Excluded {
         what: what.into(),
         count,
@@ -558,6 +562,7 @@ fn collect(
         ex("Email addresses", None, "People are listed by display name only, for the identity map."),
         ex("Other projects, workspace and organization data", None, "Only the selected project moves."),
         ex("Decision reviews of work that does not move", Some(reviews_left), "A review only means something next to the work it reviewed."),
+        ex("Document review notes and replies", Some(review_notes), "Notes are tied to the exact revision they were written on; a shared revision can travel as an artifact, its discussion stays here."),
     ];
     let p = &project;
     let payload = Payload {
