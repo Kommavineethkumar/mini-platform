@@ -748,6 +748,24 @@ struct StreamState {
     last: u64,
     tick: tokio::time::Interval,
     closed: watch::Receiver<bool>,
+    /// Tells the health board when this stream ends, however it ends (including the client just leaving).
+    _live: LiveStream,
+}
+
+/// Counts one open event stream on the health board for as long as it lives.
+struct LiveStream(Arc<crate::health::HealthBoard>);
+
+impl LiveStream {
+    fn open(board: Arc<crate::health::HealthBoard>) -> Self {
+        board.stream_opened(mini_contract::now_ms());
+        Self(board)
+    }
+}
+
+impl Drop for LiveStream {
+    fn drop(&mut self) {
+        self.0.stream_closed(mini_contract::now_ms());
+    }
 }
 
 impl StreamState {
@@ -859,6 +877,7 @@ pub async fn stream(
         hub.keepalive(),
     );
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let live = LiveStream::open(store.health().clone());
     let st = StreamState {
         closed: hub.closed_signal(),
         store,
@@ -870,6 +889,7 @@ pub async fn stream(
         out,
         last,
         tick,
+        _live: live,
     };
     futures_util::stream::unfold(st, |mut st| async move {
         loop {
@@ -886,13 +906,17 @@ pub async fn stream(
                         return None;
                     }
                     st.out.push_back(SseEvent::default().comment("keepalive"));
+                    st._live.0.stream_alive(mini_contract::now_ms());
                 }
                 got = st.rx.recv() => match got {
                     Ok(ev) => {
                         if ev.ephemeral {
                             match st.deliverable(&ev).await {
                                 None => return None,
-                                Some(true) => st.out.push_back(ev.to_sse()),
+                                Some(true) => {
+                                    st.out.push_back(ev.to_sse());
+                                    st._live.0.stream_alive(mini_contract::now_ms());
+                                }
                                 Some(false) => {}
                             }
                             continue;
@@ -906,11 +930,15 @@ pub async fn stream(
                                 st.last = ev.seq;
                                 if visible {
                                     st.out.push_back(ev.to_sse());
+                                    st._live.0.stream_alive(mini_contract::now_ms());
                                 }
                             }
                         }
                     }
-                    Err(broadcast::error::RecvError::Lagged(_)) => st.catch_up().await,
+                    Err(broadcast::error::RecvError::Lagged(_)) => {
+                        st._live.0.stream_lagged(mini_contract::now_ms());
+                        st.catch_up().await
+                    }
                     Err(broadcast::error::RecvError::Closed) => return None,
                 }
             }

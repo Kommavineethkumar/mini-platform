@@ -41,7 +41,7 @@ Evidence: every step below was run against a disposable portal on port 7434 with
 ## 4. Backup / restore
 
 The whole portal is one directory (`<dir>`, SQLite `portal.db` plus package blobs).
-Backup: stop the portal, then copy `<dir>`. Restore: stop, replace `<dir>` with the copy, start with the same `--data` and `--public-url`.
+Backup: stop the portal, then run `python3 tools/portal-drill/backup.py <dir> <copy>` (a plain copy of `<dir>` that also writes `<dir>/backup-report.json`; this is the step the Server screen's backup health reads, and `drill.py` uses the same step). A hand-made `cp -r` works as a backup but records nothing, so the console keeps reading backup health `unknown` until `backup.py` has been run. Restore: stop, replace `<dir>` with the copy, start with the same `--data` and `--public-url`.
 
 **VERIFIED (cold copy)** by `tools/portal-drill/drill.py` (19/19): after deleting the data dir and restoring the copy, the portal starts,
 the operator's old token and members survive, data written after the backup is gone (expected), a connected client's
@@ -105,7 +105,7 @@ are in docs/PORTAL_API.md, "Restore and resend".
 disk has room for a second copy of `<dir>`. Pick a quiet window, because members' clients go offline for the length of the
 restart.
 
-**Backup.** Stop the portal, copy `<dir>` to a dated location, and keep the old binary next to it.
+**Backup.** Stop the portal, run `python3 tools/portal-drill/backup.py <dir> <dated location>` (records when the backup was taken for the Server screen's backup health), and keep the old binary next to it.
 
 **Upgrade.** Swap the binary and start it with the same `--data`/`--public-url`. The console must **not** print a new setup code.
 

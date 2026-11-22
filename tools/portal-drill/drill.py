@@ -10,6 +10,7 @@ import argparse, json, sys, os, shutil, subprocess, time, urllib.request, urllib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import scratch  # noqa: E402
+from backup import backup  # noqa: E402  (the documented backup step: copies and records when it was taken)
 
 ap = argparse.ArgumentParser(description="Portal upgrade and backup/restore drill against disposable data.")
 ap.add_argument("scratch", nargs="?", help="a directory under a temp location; the drill uses SCRATCH/drill")
@@ -128,7 +129,7 @@ try:
     # ---- UPGRADE: stop old, cold backup, start NEW on the same dir; client stays connected
     stop(p)
     time.sleep(.5)
-    shutil.copytree(data, D + "/backup")
+    backup(data, D + "/backup")  # also writes data/backup-report.json, which GET /admin/health reads
     p = portal(new, data, D + "/portal-new.log")
     check("upgrade: new binary starts on old data dir", True)
     check("upgrade: no new setup code (operator exists)", "Setup code" not in open(D + "/portal-new.log").read())

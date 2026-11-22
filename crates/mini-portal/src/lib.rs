@@ -31,6 +31,7 @@ pub mod catalog_bundle;
 pub mod compute_pool;
 pub mod crypto;
 pub mod events;
+pub mod health;
 pub mod federation;
 pub mod gateway_proxy;
 pub mod http;

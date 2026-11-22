@@ -360,6 +360,12 @@ export function normOverview(r: any): Overview {
 }
 export const overview = async (o: string) => normOverview(await req("GET", `/orgs/${enc(o)}/overview`));
 export const adminStats = () => req<Record<string, unknown>>("GET", "/admin/stats");
+export type HealthStatus = "healthy" | "degraded" | "down" | "stale" | "unknown";
+export interface HealthComponent { id: string; label: string; affectedWorkflow: string; status: HealthStatus; observedAt: number | null; ageMs: number | null; detail: string; nextCheck: string }
+export interface HealthReport { generatedAt: number; overall: "healthy" | "attention"; attention: string[]; components: HealthComponent[] }
+export const adminHealthExport = () => req<Record<string, unknown>>("GET", "/admin/health/export");
+export const adminSetBackupPolicy = (backupMaxAgeHours: number) => req<{ backupMaxAgeHours: number }>("PUT", "/admin/health/policy", { backupMaxAgeHours });
+export const adminHealth = () => req<HealthReport>("GET", "/admin/health");
 export const adminOrgs = async () => asList<any>(await req("GET", "/admin/orgs"), "orgs");
 
 export { bare };

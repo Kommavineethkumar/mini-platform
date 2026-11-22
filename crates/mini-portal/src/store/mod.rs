@@ -590,6 +590,7 @@ pub trait Backend: Send + Sync + 'static {
 pub struct Store {
     backend: Arc<dyn Backend>,
     events: Arc<EventHub>,
+    health: Arc<crate::health::HealthBoard>,
 }
 
 impl Store {
@@ -597,7 +598,13 @@ impl Store {
         Self {
             backend,
             events: Arc::new(EventHub::new()),
+            health: Arc::new(crate::health::HealthBoard::default()),
         }
+    }
+
+    /// What the portal has seen of its live parts (`GET /admin/health`).
+    pub fn health(&self) -> &Arc<crate::health::HealthBoard> {
+        &self.health
     }
 
     /// The real-time event hub fed by committed audit rows.
