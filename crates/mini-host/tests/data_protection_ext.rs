@@ -689,3 +689,34 @@ async fn the_browser_app_mirrors_visits_with_its_own_token_and_other_apps_cannot
     t.stop().await;
     logs_are_clean();
 }
+
+// ---------------------------------------------------------------- history per Browser profile (Prompt 33)
+
+#[tokio::test]
+async fn each_browser_profile_has_its_own_history_and_one_project_clears_alone() {
+    let mut t = T::start().await;
+    for (url, profile) in [("https://site.example/me", Value::Null), ("https://site.example/acme", json!("project-acme")), ("https://site.example/beta", json!("project-beta"))] {
+        let (s, r) = t.post("/api/v1/history", json!({ "url": url, "title": "t", "profile": profile })).await;
+        assert_eq!(s, 200, "{r}");
+    }
+    let urls = |h: &Value| -> Vec<String> { h["entries"].as_array().unwrap().iter().map(|e| e["url"].as_str().unwrap().to_string()).collect() };
+    assert_eq!(urls(&t.get("/api/v1/history?profile=personal").await.1), ["https://site.example/me"]);
+    let (_, h) = t.get("/api/v1/history?profile=project-acme").await;
+    assert_eq!(urls(&h), ["https://site.example/acme"]);
+    assert_eq!(h["entries"][0]["actor"]["profile"], "project-acme");
+    assert_eq!(t.get("/api/v1/history").await.1["entries"].as_array().unwrap().len(), 3, "the unfiltered list has every profile");
+    // a profile that is not a store is refused, never matched
+    assert_eq!(t.post("/api/v1/history", json!({ "url": "https://x.example/", "profile": "agent" })).await.0, 400);
+    assert_eq!(t.get("/api/v1/history?profile=project-../x").await.0, 400);
+    // clearing one project's history leaves the other profiles alone
+    let (s, r) = call("DELETE", format!("{}/api/v1/history?profile=project-acme", t.host().url()), &t.host().shell_token, None).await;
+    assert_eq!((s, r["cleared"].clone()), (200, json!(1)), "{r}");
+    assert!(urls(&t.get("/api/v1/history?profile=project-acme").await.1).is_empty());
+    assert_eq!(urls(&t.get("/api/v1/history?profile=project-beta").await.1), ["https://site.example/beta"]);
+    assert_eq!(urls(&t.get("/api/v1/history?profile=personal").await.1), ["https://site.example/me"]);
+    // the profile survives a restart (reopening Mini)
+    t.stop().await;
+    t.boot().await;
+    assert_eq!(t.get("/api/v1/history?profile=project-beta").await.1["entries"][0]["actor"]["profile"], "project-beta");
+    t.stop().await;
+}

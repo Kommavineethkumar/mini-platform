@@ -43,6 +43,7 @@ vi.mock("./mini", () => ({
 const { MiniApiError } = await import("@mini/sdk");
 const P = await import("./pages");
 const S = await import("./state");
+const PS = await import("./profileState");
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 const open = (id: string, url: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url, now: Date.now(), ...extra } as any);
@@ -773,5 +774,60 @@ describe("the Browser's own pop-ups over its native page", () => {
     release();
     await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("wv1"));
     await vi.waitFor(() => expect(P.pageStill.value).toBeNull());
+  });
+});
+
+describe("project profiles (Prompt 33)", () => {
+  const acme = { key: "prj-acme", projectId: "prj_acme", name: "Acme", createdAt: 1 };
+  beforeEach(() => { PS.profiles.value = [acme]; PS.heldTabs.value = {}; PS.projectsSupported.value = true; });
+
+  it("a project tab's page opens in that project's store; a personal tab's does not name one", async () => {
+    await open("a", "https://site.example/", { profile: "project-prj-acme" });
+    await vi.waitFor(() => expect(wv.create).toHaveBeenCalled());
+    expect(wv.create).toHaveBeenLastCalledWith(expect.objectContaining({ url: "https://site.example/", project: "prj-acme", private: false, agent: false }));
+    await open("b", "https://site.example/");
+    await vi.waitFor(() => expect(wv.create).toHaveBeenCalledTimes(2));
+    expect(wv.create.mock.calls[1]![0]).not.toHaveProperty("project");
+  });
+
+  it("a pop-up from a project page opens in the same project", async () => {
+    await open("a", "https://site.example/", { profile: "project-prj-acme" });
+    await vi.waitFor(() => expect(handler).toBeTruthy());
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+    handler!({ type: "webview.event", id: "wv1", event: "newWindow", url: "https://site.example/popup" });
+    await vi.waitFor(() => expect(S.tabs.value.tabs.length).toBe(2));
+    expect(S.tabs.value.tabs[1]).toMatchObject({ url: "https://site.example/popup", profile: "project-prj-acme", parentId: "a" });
+  });
+
+  it("reopened with its profile gone, a tab waits and never opens in another store", async () => {
+    PS.profiles.value = [];
+    await open("a", "https://site.example/", { profile: "project-prj-acme" });
+    await vi.waitFor(() => expect(PS.heldTabs.value.a).toMatch(/not on this computer/));
+    await flush(); await flush();
+    expect(wv.create).not.toHaveBeenCalled();
+    // the profile comes back: the tab opens in it
+    PS.profiles.value = [acme];
+    await P.ensurePage(S.tabs.value.tabs[0]!);
+    await vi.waitFor(() => expect(wv.create).toHaveBeenCalledWith(expect.objectContaining({ project: "prj-acme" })));
+    expect(PS.heldTabs.value.a).toBeUndefined();
+  });
+
+  it("an engine that cannot keep a project apart is believed: the tab waits, nothing falls back to personal", async () => {
+    wv.create.mockImplementation(async () => { throw new MiniApiError("unsupported_role", "Project profiles need macOS 14 or later: this Mac keeps every page in one store.", 400, { reason: "store_unavailable" }); });
+    await open("a", "https://site.example/", { profile: "project-prj-acme" });
+    await vi.waitFor(() => expect(PS.heldTabs.value.a).toMatch(/macOS 14/));
+    expect(PS.projectsSupported.value).toBe(false);
+    expect(P.mode.value).not.toBe("iframe");
+    expect(wv.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("in the preview frame a project tab does not open (a frame would share sign-ins)", async () => {
+    roleNow = null;
+    wv.create.mockImplementation(async () => { throw new MiniApiError("unsupported_role", "no desktop"); });
+    await open("p", "https://plain.example/");
+    await vi.waitFor(() => expect(P.mode.value).toBe("iframe"));
+    await open("a", "https://site.example/", { profile: "project-prj-acme" });
+    await vi.waitFor(() => expect(P.pages.value.a?.failed).toMatch(/Project profiles need/));
+    expect(P.iframeSrc.value.a).toBeUndefined();
   });
 });

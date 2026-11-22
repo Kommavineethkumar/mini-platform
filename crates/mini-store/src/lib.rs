@@ -95,6 +95,12 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX history_at ON history (visited_at);
     CREATE INDEX history_run ON history (run_id);
     "#,
+    // v4: the Browser profile a visit was made in (`project-<key>`; NULL = the personal profile). Plain, like the actor,
+    // so one project profile's history can be listed and cleared without opening every row (Prompt 33).
+    r#"
+    ALTER TABLE history ADD COLUMN profile TEXT;
+    CREATE INDEX history_profile ON history (profile);
+    "#,
 ];
 
 // ---------------------------------------------------------------- row types

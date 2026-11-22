@@ -815,6 +815,33 @@ fn cookie_store(identifier: Option<[u8; 16]>, mtm: MainThreadMarker) -> Rc_<WKHT
     unsafe { data_store.httpCookieStore() }
 }
 
+/// Whether this macOS keeps a separate `WKWebsiteDataStore` per identifier (macOS 14+). Without it every page shares
+/// the default store, so a project profile cannot be kept apart.
+pub fn separate_stores() -> bool {
+    WKWebsiteDataStore::class().class_method(sel!(dataStoreForIdentifier:)).is_some()
+}
+
+type ClearDone = Box<dyn FnOnce(Result<(), String>) + 'static>;
+
+/// Remove every kind of website data (cookies, local and session storage, IndexedDB, caches, service workers) of the
+/// store made from `identifier`, and only that store.
+pub fn clear_store(identifier: Option<[u8; 16]>, done: ClearDone) {
+    let Some(mtm) = MainThreadMarker::new() else { return done(Err("The data store can only be cleared on the main thread.".into())) };
+    let Some(bytes) = identifier.filter(|_| separate_stores()) else { return done(Err("This store has no data store of its own to clear.".into())) };
+    // SAFETY: class-method and instance calls on the main thread; the block is copied by WebKit and called once.
+    unsafe {
+        let store = WKWebsiteDataStore::dataStoreForIdentifier(&NSUUID::from_bytes(bytes), mtm);
+        let types = WKWebsiteDataStore::allWebsiteDataTypes(mtm);
+        let slot = std::cell::RefCell::new(Some(done));
+        let handler = block2::RcBlock::new(move || {
+            if let Some(done) = slot.borrow_mut().take() {
+                done(Ok(()));
+            }
+        });
+        store.removeDataOfTypes_modifiedSince_completionHandler(&types, &NSDate::distantPast(), &handler);
+    }
+}
+
 /// `-[WKHTTPCookieStore getAllCookies:]` → Mini cookies. SameSite, HttpOnly, Secure and the expiry date are
 /// read from the `NSHTTPCookie`; macOS reports "no SameSite policy" as `null`.
 pub fn export_cookies(identifier: Option<[u8; 16]>, done: ExportDone) {

@@ -1,4 +1,6 @@
 // In-app sections: start page, history, bookmarks manager.
+import { identityOf, labelOf } from "../core/identity";
+import { profiles } from "../profileState";
 import { signal } from "@preact/signals";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Badge, Button, Empty, Field, Icon, IconButton, PageHead, Pill, Segmented, Select, inShell } from "@mini/kit";
@@ -229,7 +231,8 @@ export function StartPage({ onOpen, privateTab }: { onOpen(url: string): void; p
 /** The marker on an agent visit: "Agent", and the run's name when the host has one. */
 export const agentMarker = (h: { runName?: string }) => (h.runName ? `Agent · ${h.runName.length > 40 ? h.runName.slice(0, 39) + "…" : h.runName}` : "Agent");
 
-export function HistoryPage({ onOpen }: { onOpen(url: string): void }) {
+/** History rows say which profile a visit was in, and open again in that profile (Prompt 33). */
+export function HistoryPage({ onOpen }: { onOpen(url: string, profile?: string): void }) {
   const [q, setQ] = useState("");
   const [by, setBy] = useState<"all" | "you" | "agent">("all");
   const [confirm, setConfirm] = useState(false);
@@ -254,7 +257,8 @@ export function HistoryPage({ onOpen }: { onOpen(url: string): void }) {
             <div class="hist-row" key={h.id ?? h.url + h.visitedAt}>
               <span class="time num">{time(h.visitedAt)}</span>
               <SiteTile url={h.url} title={h.title} />
-              <button type="button" class="lnk" onClick={() => onOpen(h.url)} title={h.url}><span class="ti">{h.title || hostOf(h.url)}</span><span class="ho">{hostOf(h.url)}</span></button>
+              <button type="button" class="lnk" onClick={() => onOpen(h.url, h.by === "you" ? h.profile : undefined)} title={h.url}><span class="ti">{h.title || hostOf(h.url)}</span><span class="ho">{hostOf(h.url)}</span></button>
+              {h.profile && h.by === "you" && <Pill><span title="Visited in this project profile; opens there again">{labelOf(identityOf({ private: false, agent: false, profile: h.profile }), profiles.value).label}</span></Pill>}
               {h.by === "agent" && <Pill kind="agent"><span title={h.run ? `Run ${h.run}` : undefined}>{agentMarker(h)}</span></Pill>}
               <IconButton icon="x" label={`Remove ${h.title || h.url} from history`} size={13} onClick={() => void clearHistory((x) => x.url === h.url && x.visitedAt === h.visitedAt)} />
             </div>

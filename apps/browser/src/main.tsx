@@ -15,6 +15,7 @@ import { loadOrgPolicy, startOrgPolicy } from "./orgPolicy";
 import { setRuntimeSource, startSiteLayout } from "./siteLayoutLive";
 // The layout editor's page script (sdk/js, built into its dist by the SDK's build), injected into a website while it is edited.
 import layoutEditRuntime from "@mini/sdk/layout-edit.iife?raw";
+import { loadProfiles } from "./profiles";
 
 setRuntimeSource(async () => layoutEditRuntime);
 
@@ -31,6 +32,7 @@ async function start() {
   try {
     await ready();
     await boot({ wipePrivate: !(await hasOtherMain()) });
+    await loadProfiles();
     // Which engine new pages open in decides how the first page is made, so ask before any exists (but do not wait long).
     await Promise.race([Promise.all([loadEngines(), loadRules(), loadOrgPolicy()]), new Promise((r) => setTimeout(r, 2000))]).catch(() => {});
     registerAgentActions();

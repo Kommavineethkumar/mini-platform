@@ -40,6 +40,7 @@ use mini_contract::{
 };
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::fmt;
 use std::io::{Read, Seek, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -66,7 +67,7 @@ const ENGINE_OPS: &[&str] = &[
     "frameAck", "input", "cookies.export", "cookies.import", "cookies.sync",
     // § 3.1.1
     "snapshot", "frames", "console", "network", "answerDialog", "answerPermission", "answerAuth", "answerFileChooser", "holdPrompt", "inspect", "overlay",
-    "setStorePolicy",
+    "setStorePolicy", "clearStore",
 ];
 /// Host-internal op of a desktop provider: show the operating system's open dialog over a Mini window and return the
 /// chosen paths (`{paths}` or `{cancelled: true}`). `Actor::System` only; apps and agents never reach it.
@@ -111,20 +112,65 @@ impl chromium::FilePicker for SystemFilePicker {
     }
 }
 
-/// Website data store of a page (CONTRACT § 3.1).
+/// Website data store of a page (CONTRACT § 3.1). `Project` is a separate persistent profile per Portal project
+/// (`docs/design/browser-project-identities.md`): its own cookies, storage, cache and site permissions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Store {
     Personal,
     Agent,
     Private,
+    Project(ProjectKey),
+}
+
+/// The key of a project profile: 1–32 of `a-z`, `0-9`, `-`, not starting or ending with `-`. Kept as the store name
+/// `project-<key>` in a fixed buffer, so `Store` stays `Copy` and the name doubles as the profile folder name.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ProjectKey {
+    len: u8,
+    buf: [u8; PROJECT_PREFIX.len() + PROJECT_KEY_MAX],
+}
+
+pub const PROJECT_PREFIX: &str = "project-";
+pub const PROJECT_KEY_MAX: usize = 32;
+
+impl ProjectKey {
+    pub fn parse(key: &str) -> MiniResult<ProjectKey> {
+        let ok = !key.is_empty()
+            && key.len() <= PROJECT_KEY_MAX
+            && key.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+            && !key.starts_with('-')
+            && !key.ends_with('-');
+        if !ok {
+            return Err(MiniError::invalid("project must be 1-32 lowercase letters, digits or dashes."));
+        }
+        let mut buf = [0u8; PROJECT_PREFIX.len() + PROJECT_KEY_MAX];
+        let name = format!("{PROJECT_PREFIX}{key}");
+        buf[..name.len()].copy_from_slice(name.as_bytes());
+        Ok(ProjectKey { len: name.len() as u8, buf })
+    }
+    /// `project-<key>`.
+    pub fn name(&self) -> &str {
+        std::str::from_utf8(&self.buf[..self.len as usize]).unwrap_or("project-invalid")
+    }
+    /// `<key>` alone.
+    pub fn key(&self) -> &str {
+        &self.name()[PROJECT_PREFIX.len()..]
+    }
+}
+
+impl fmt::Debug for ProjectKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "ProjectKey({})", self.key())
+    }
 }
 
 impl Store {
-    pub fn as_str(self) -> &'static str {
+    pub fn as_str(&self) -> &str {
         match self {
             Store::Personal => "personal",
             Store::Agent => "agent",
             Store::Private => "private",
+            Store::Project(k) => k.name(),
         }
     }
     pub fn parse(s: &str) -> MiniResult<Store> {
@@ -132,8 +178,15 @@ impl Store {
             "personal" => Ok(Store::Personal),
             "agent" => Ok(Store::Agent),
             "private" => Ok(Store::Private),
-            _ => Err(MiniError::invalid("store must be personal, agent or private.")),
+            _ => match s.strip_prefix(PROJECT_PREFIX) {
+                Some(k) => Ok(Store::Project(ProjectKey::parse(k)?)),
+                None => Err(MiniError::invalid("store must be personal, agent, private or project-<key>.")),
+            },
         }
+    }
+    /// Stores whose data lives in a profile folder that is kept (everything but `private`).
+    pub fn persistent(&self) -> bool {
+        !matches!(self, Store::Private)
     }
 }
 
@@ -1370,13 +1423,26 @@ fn site_matches(site: &str, page_url: &str) -> bool {
     page == item || page.ends_with(&format!(".{item}"))
 }
 
+/// The Browser app. Debug builds also accept the app named by `MINI_TEST_BROWSER_APP`, because tests cannot install an
+/// app in Mini's reserved namespace from a file.
+fn is_browser(app: &str) -> bool {
+    app == "dev.mini.browser" || (cfg!(debug_assertions) && std::env::var("MINI_TEST_BROWSER_APP").is_ok_and(|v| v == app))
+}
+
 fn store_of(args: &Value) -> MiniResult<Store> {
     let private = opt_bool(args, "private")?.unwrap_or(false);
     let agent = opt_bool(args, "agent")?.unwrap_or(false);
-    match (private, agent) {
-        (true, true) => Err(MiniError::invalid("A page cannot be both private and an agent page.")),
-        (true, false) => Ok(Store::Private),
-        (false, true) => Ok(Store::Agent),
+    let project = match args.get("project") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(k)) => Some(ProjectKey::parse(k)?),
+        Some(_) => return Err(MiniError::invalid("project must be a project profile key.")),
+    };
+    match (private, agent, project) {
+        (true, true, _) => Err(MiniError::invalid("A page cannot be both private and an agent page.")),
+        (true, _, Some(_)) | (_, true, Some(_)) => Err(MiniError::invalid("A project page is neither private nor an agent page.")),
+        (true, false, None) => Ok(Store::Private),
+        (false, true, None) => Ok(Store::Agent),
+        (false, false, Some(k)) => Ok(Store::Project(k)),
         _ => Ok(Store::Personal),
     }
 }
@@ -1559,6 +1625,31 @@ impl WebviewRouter {
                 }
                 Ok(CapOutput::Json(json!({ "closed": n })))
             }
+            "clearStore" => {
+                // One project profile, every engine that has a copy of it; personal and agent are never cleared here.
+                if !is_browser(&app) || call.actor.is_agentic() {
+                    return Err(MiniError::forbidden("Only the person, in Browser, can clear a project profile."));
+                }
+                let store = Store::parse(arg_str(&args, "store")?)?;
+                if !matches!(store, Store::Project(_)) {
+                    return Err(MiniError::invalid("Only a project profile can be cleared on its own. Use Delete Browsing Data for the rest."));
+                }
+                let state = eng.state()?;
+                let mut cleared: Vec<Value> = Vec::new();
+                for (pack, _) in packs(&state)? {
+                    if cr.clear_store(&pack_root(&state.profile, &pack.id), &pack.id, store).await? {
+                        cleared.push(json!(pack.id));
+                    }
+                }
+                let mut system = Value::Null;
+                if eng.system_has("clearStore") {
+                    if let CapOutput::Json(v) = self.forward(call).await? {
+                        system = v;
+                        cleared.push(json!(SYSTEM));
+                    }
+                }
+                Ok(CapOutput::Json(json!({ "store": store.as_str(), "cleared": cleared, "system": system })))
+            }
             "setStorePolicy" => {
                 let store = Store::parse(arg_str(&args, "store")?)?;
                 let block = autoplan::parse_policy(arg_str(&args, "thirdPartyCookies")?)?;
@@ -1710,7 +1801,7 @@ impl Capability for WebviewRouter {
             "navigate" | "eval" | "fillCredentials" => SideEffect::External,
             // Acting on a page, and answering what a page asks for, is acting on the outside world.
             "edit" | "input" | "answerDialog" | "answerPermission" | "answerAuth" | "answerFileChooser" => SideEffect::External,
-            "syncCookies" | "adopt" | "setMuted" | "cancelDownload" | "cookies.import" | "cookies.sync" | "setStorePolicy" => SideEffect::Local,
+            "syncCookies" | "adopt" | "setMuted" | "cancelDownload" | "cookies.import" | "cookies.sync" | "setStorePolicy" | "clearStore" => SideEffect::Local,
             _ => SideEffect::None,
         }
     }
@@ -1797,6 +1888,35 @@ async fn switch_engine(State(s): State<S>, Extension(e): Extension<Arc<Engines>>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn project_stores_parse_round_trip_and_stay_apart_from_the_fixed_stores() {
+        let a = Store::parse("project-acme").unwrap();
+        let b = Store::parse("project-beta-2").unwrap();
+        assert_eq!(a.as_str(), "project-acme");
+        assert_ne!(a, b);
+        assert_ne!(a, Store::Personal);
+        assert!(a.persistent() && !Store::Private.persistent());
+        match a {
+            Store::Project(k) => assert_eq!(k.key(), "acme"),
+            _ => panic!("not a project store"),
+        }
+        for bad in ["project-", "project-Acme", "project--x", "project-x-", "project-a/b", "project-..", &format!("project-{}", "a".repeat(33))] {
+            assert!(Store::parse(bad).is_err(), "{bad} must be refused");
+        }
+        assert_eq!(Store::parse(&format!("project-{}", "a".repeat(32))).unwrap().as_str().len(), 8 + 32);
+    }
+
+    #[test]
+    fn create_arguments_pick_one_store() {
+        assert_eq!(store_of(&json!({})).unwrap(), Store::Personal);
+        assert_eq!(store_of(&json!({ "project": "acme" })).unwrap(), Store::parse("project-acme").unwrap());
+        assert!(store_of(&json!({ "project": "acme", "private": true })).is_err());
+        assert!(store_of(&json!({ "project": "acme", "agent": true })).is_err());
+        assert!(store_of(&json!({ "project": 7 })).is_err());
+        assert!(store_of(&json!({ "project": "../personal" })).is_err());
+        assert_eq!(store_of(&json!({ "project": null, "agent": true })).unwrap(), Store::Agent);
+    }
 
     fn block() -> Value {
         json!({

@@ -37,6 +37,8 @@ export interface ToolbarInput {
   /** The shell carries this view's bar (and tab strip): reported back so the shell can tell whether it was heard. */
   hosted: boolean;
   hostedTabs: boolean;
+  /** The tab's identity (core/identity.ts `labelOf`): shown in the band before the person navigates. Absent = not drawn. */
+  identity?: { label: string; detail: string; kind: string };
 }
 
 /** Flags that are false or missing are left out, as the shell's validation would leave them out: what we send is what it keeps. */
@@ -53,6 +55,7 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
   const downloads: ToolbarItem = { id: "downloads", name: "Downloads", title: i.downloadsBusy ? "Downloads, one in progress" : "Downloads", icon: "download", default: "menu" };
   if (i.downloadsBusy) downloads.dot = "busy"; else if (i.downloadsUnseen) downloads.dot = "new";
   const list: ToolbarItem[] = [
+    ...(i.identity ? [{ id: "identity", name: "Profile", title: `Profile: ${i.identity.label}`.slice(0, 120), icon: ({ personal: "user", project: "folder", agent: "agent", private: "eyeoff" } as Record<string, string>)[i.identity.kind] ?? "user", default: "band", text: i.identity.label.slice(0, 16), shortcut: "Mod+Alt+P" } as ToolbarItem] : []),
     { id: "bookmark", name: "Bookmark", title: i.bookmarked ? "Remove bookmark" : "Bookmark this page", icon: "star", default: "band", active: i.bookmarked, disabled: !i.web, shortcut: "Mod+D" },
     { id: "reader", name: "Reader mode", title: i.reader === "off" ? "Reader mode" : "Leave reader mode", icon: "reader", default: "menu", active: i.reader !== "off", disabled: !i.web, shortcut: "Mod+Alt+R" },
     { id: "readerSettings", name: "Reader settings", title: "Reader settings", icon: "reader", default: "band", text: "Reader", live: i.reader === "ready" },

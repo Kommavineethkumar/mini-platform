@@ -2,7 +2,7 @@
 import { HISTORY_CAP, type HistoryEntry } from "./types";
 import { isWebUrl, urlKey } from "./url";
 
-export interface RecordOpts { private?: boolean; by?: "you" | "agent"; cap?: number; run?: string; runName?: string }
+export interface RecordOpts { private?: boolean; by?: "you" | "agent"; cap?: number; run?: string; runName?: string; /** `project-<key>`; absent = personal. */ profile?: string }
 
 /** Re-visits of the same page within this window update the last entry instead of adding another. */
 const MERGE_WINDOW_MS = 30 * 60_000;
@@ -18,11 +18,11 @@ export function recordVisit(list: HistoryEntry[], e: { url: string; title?: stri
   const last = list[list.length - 1];
   let next: HistoryEntry[];
   // The same page again, by the same party and (for the agent) in the same run, within the window: one entry.
-  if (last && urlKey(last.url) === urlKey(e.url) && last.by === by && last.run === (by === "agent" ? opts.run : undefined) && e.at - last.visitedAt < MERGE_WINDOW_MS) {
+  if (last && urlKey(last.url) === urlKey(e.url) && last.by === by && last.run === (by === "agent" ? opts.run : undefined) && last.profile === (by === "you" ? opts.profile : undefined) && e.at - last.visitedAt < MERGE_WINDOW_MS) {
     next = list.slice(0, -1);
     next.push({ ...last, url: e.url, title: e.title || last.title, visitedAt: e.at, ...(by === "agent" && opts.runName ? { runName: opts.runName } : {}) });
   } else {
-    next = [...list, { url: e.url, title: e.title ?? "", visitedAt: e.at, by, ...(by === "agent" && opts.run ? { run: opts.run, ...(opts.runName ? { runName: opts.runName } : {}) } : {}) }];
+    next = [...list, { url: e.url, title: e.title ?? "", visitedAt: e.at, by, ...(by === "agent" && opts.run ? { run: opts.run, ...(opts.runName ? { runName: opts.runName } : {}) } : {}), ...(by === "you" && opts.profile ? { profile: opts.profile } : {}) }];
   }
   return next.length > cap ? next.slice(next.length - cap) : next;
 }

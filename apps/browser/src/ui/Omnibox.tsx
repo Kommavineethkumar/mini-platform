@@ -1,3 +1,4 @@
+import { historyFor } from "../core/identity";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon, Kbd } from "@mini/kit";
 import { completion, suggest, type Suggestion } from "../core/suggest";
@@ -27,7 +28,7 @@ export function Omnibox({ tab, engineBadge, apiRef, onGo, onBeside, onAsk, onSwi
 
   const rows = useMemo<Suggestion[]>(() => {
     if (!focused || !edited || !text.trim()) return [];
-    return suggest(text, { tabs: tabs.value.tabs.filter((t) => !t.agent && !t.snoozedUntil && t.private === !!tab?.private), history: tab?.private ? [] : history.value, bookmarks: bookmarks.value.items, engine: settings.value.searchEngine, currentTab: tab?.id });
+    return suggest(text, { tabs: tabs.value.tabs.filter((t) => !t.agent && !t.snoozedUntil && t.private === !!tab?.private), history: historyFor(history.value, tab), bookmarks: bookmarks.value.items, engine: settings.value.searchEngine, currentTab: tab?.id });
   }, [focused, edited, text, tabs.value, history.value, bookmarks.value, settings.value.searchEngine]);
   const open = rows.length > 0;
   // The suggestions drop over the page: the shell shows a snapshot of a native page instead of hiding it.

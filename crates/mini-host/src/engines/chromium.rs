@@ -495,7 +495,7 @@ impl Chromium {
 
     async fn launch_once(self: &Arc<Self>, launch: &Launch, store: Store) -> MiniResult<Arc<Browser>> {
         let user_data = match store {
-            Store::Personal | Store::Agent => launch.root.join("profiles").join(store.as_str()),
+            Store::Personal | Store::Agent | Store::Project(_) => launch.root.join("profiles").join(store.as_str()),
             Store::Private => launch.root.join("private").join(new_id("p")),
         };
         std::fs::create_dir_all(&user_data).map_err(|e| MiniError::internal(format!("could not create the engine profile: {e}")))?;
@@ -737,6 +737,24 @@ impl Chromium {
             self.stop_browser(b, false).await;
         }
         list.len()
+    }
+
+    /// Clear one project profile of one pack: stop its browser (its pages close with `engine_stopped`) and delete its
+    /// profile folder, nothing else. Returns whether a folder was there.
+    pub async fn clear_store(&self, pack_root: &std::path::Path, pack: &str, store: Store) -> MiniResult<bool> {
+        if !matches!(store, Store::Project(_)) {
+            return Err(MiniError::invalid("Only a project profile can be cleared on its own."));
+        }
+        let running = self.browsers.lock().unwrap().get(&(pack.to_string(), store)).cloned();
+        if let Some(b) = running {
+            self.stop_browser(&b, false).await;
+        }
+        let dir = pack_root.join("profiles").join(store.as_str());
+        if !dir.exists() {
+            return Ok(false);
+        }
+        std::fs::remove_dir_all(&dir).map_err(|e| MiniError::internal(format!("could not delete the project profile: {e}")))?;
+        Ok(true)
     }
 
     pub async fn stop_all(&self) {

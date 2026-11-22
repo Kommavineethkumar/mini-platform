@@ -108,14 +108,14 @@ export async function refreshTabs() {
 
 // ---------------------------------------------------------------- history
 
-let pendingVisits: { url: string; title?: string; at: number; by: "you" | "agent"; run?: string; runName?: string }[] = [];
+let pendingVisits: { url: string; title?: string; at: number; by: "you" | "agent"; run?: string; runName?: string; profile?: string }[] = [];
 let pendingTitles: { url: string; title: string }[] = [];
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 
 /** Record a visit. Private tabs are dropped here and nowhere else gets to see them (not the Browser's list, not the host's). */
 export function noteVisit(tab: Tab, url: string, title?: string) {
   if (tab.private) return;
-  pendingVisits.push({ url, title, at: Date.now(), by: tab.agent ? "agent" : "you", ...(tab.agent && tab.run ? { run: tab.run.id, runName: tab.run.name } : {}) });
+  pendingVisits.push({ url, title, at: Date.now(), by: tab.agent ? "agent" : "you", ...(tab.agent && tab.run ? { run: tab.run.id, runName: tab.run.name } : {}), ...(tab.profile && !tab.agent ? { profile: tab.profile } : {}) });
   schedule();
 }
 export function noteTitle(tab: Tab, url: string, title: string) {
@@ -133,7 +133,7 @@ export function flushHistory(): Promise<void> {
     let list: HistoryEntry[] = [];
     try { list = (await mini.kv.get<HistoryEntry[]>(KV.history)) ?? []; } catch { list = history.value; }
     // visits and title patches were queued in time order; replay: titles after the visits they belong to
-    for (const v of visits) list = recordVisit(list, { url: v.url, title: v.title, at: v.at }, { by: v.by, run: v.run, runName: v.runName });
+    for (const v of visits) list = recordVisit(list, { url: v.url, title: v.title, at: v.at }, { by: v.by, run: v.run, runName: v.runName, profile: v.profile });
     for (const t of titles) list = updateTitle(list, t.url, t.title);
     history.value = list;
     try { await mini.kv.set(KV.history, list); } catch (e) { console.warn("history not saved", e); }

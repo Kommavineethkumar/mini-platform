@@ -293,6 +293,19 @@ fn history_caller(c: &Caller) -> Result<(), ApiError> {
     }
 }
 
+/// `profile` of a visit or a query: absent, `null` or `personal` is the personal profile; else `project-<key>`.
+fn history_profile(v: Option<&Value>) -> Result<Option<String>, ApiError> {
+    match v {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) if s == "personal" => Ok(None),
+        Some(Value::String(s)) => match crate::engines::Store::parse(s) {
+            Ok(store @ crate::engines::Store::Project(_)) => Ok(Some(store.as_str().to_string())),
+            _ => Err(err(ErrorCode::InvalidInput, "profile must be personal or project-<key>.")),
+        },
+        Some(_) => Err(err(ErrorCode::InvalidInput, "profile must be personal or project-<key>.")),
+    }
+}
+
 async fn history_record(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> ApiResult<Json<Value>> {
     history_caller(&c)?;
     if b["private"].as_bool() == Some(true) || b["actor"]["kind"] == "private" {
@@ -302,11 +315,12 @@ async fn history_record(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> 
     let url = b["url"].as_str().filter(|u| u.starts_with("http://") || u.starts_with("https://")).ok_or_else(|| err(ErrorCode::InvalidInput, "url must be a web address."))?;
     // Who: the agent's own token marks its visits; the Browser app (first party) may state it; anyone else is a person.
     let actor = match &c.actor {
-        Actor::Agent { run_id, app_id } => HistoryActor { kind: "agent".into(), run: Some(run_id.clone()), app: Some(app_id.clone()) },
+        Actor::Agent { run_id, app_id } => HistoryActor { kind: "agent".into(), run: Some(run_id.clone()), app: Some(app_id.clone()), profile: None },
         _ if (c.is_shell() || c.app_id.as_deref() == Some(BROWSER_APP)) && b["actor"]["kind"] == "agent" => {
-            HistoryActor { kind: "agent".into(), run: b["actor"]["run"].as_str().map(String::from), app: b["actor"]["app"].as_str().map(String::from) }
+            HistoryActor { kind: "agent".into(), run: b["actor"]["run"].as_str().map(String::from), app: b["actor"]["app"].as_str().map(String::from), profile: None }
         }
-        _ => HistoryActor { kind: "person".into(), run: None, app: None },
+        // A person's visit in a project profile says so (`profile: "project-<key>"`); agent visits are the agent store's.
+        _ => HistoryActor { kind: "person".into(), run: None, app: None, profile: history_profile(b.get("profile"))? },
     };
     if let (Some(run), Some(name)) = (actor.run.as_deref(), b["actor"]["runName"].as_str().or(b["runName"].as_str())) {
         if actor.kind == "agent" {
@@ -337,6 +351,11 @@ async fn history_list(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<J
         q: q.get("q").cloned(),
         actor_kind: q.get("actor").cloned().filter(|a| matches!(a.as_str(), "person" | "agent")),
         run: q.get("run").cloned(),
+        profile: match q.get("profile") {
+            Some(p) if p == "personal" => Some(p.clone()),
+            Some(p) => history_profile(Some(&json!(p)))?,
+            None => None,
+        },
         since: q.get("since").and_then(|v| v.parse().ok()),
         before: q.get("before").and_then(|v| v.parse().ok()),
         limit: q.get("limit").and_then(|v| v.parse().ok()).unwrap_or(50),
@@ -363,12 +382,16 @@ async fn history_delete(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult
     history_caller(&c)?;
     let n = if let Some(id) = q.get("id") {
         s.store.history_delete_id(id)?
+    } else if let Some(p) = q.get("profile") {
+        // Clearing one project profile's history (the personal one goes with Delete Browsing Data).
+        let p = history_profile(Some(&json!(p)))?.ok_or_else(|| err(ErrorCode::InvalidInput, "profile must be a project profile."))?;
+        s.store.history_delete_profile(&p)?
     } else if let Some(run) = q.get("run") {
         return Ok(Json(retention::clear_history(&s, None, false, Some(run))?));
     } else if q.get("actor").map(String::as_str) == Some("agent") {
         return Ok(Json(retention::clear_history(&s, None, true, None)?));
     } else {
-        return Err(err(ErrorCode::InvalidInput, "Say what to delete: id, run or actor=agent. To clear everything use Delete Browsing Data."));
+        return Err(err(ErrorCode::InvalidInput, "Say what to delete: id, run, profile or actor=agent. To clear everything use Delete Browsing Data."));
     };
     Ok(Json(json!({ "cleared": n })))
 }

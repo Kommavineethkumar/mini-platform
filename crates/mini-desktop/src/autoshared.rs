@@ -149,6 +149,11 @@ impl Shared {
         self.policies.borrow_mut().insert(store, policy);
     }
 
+    /// Clearing a project profile: its remembered site permissions go too.
+    pub fn forget_store(&self, store: Store) {
+        self.perms.borrow_mut().forget_store(store);
+    }
+
     // ------------------------------------------------------------------------------------ logs
 
     /// A message from the page hooks (console and, where the engine has no feed of its own, network; presses).

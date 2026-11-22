@@ -9,10 +9,21 @@ import { closePage, hidePageNow, navigate, restoreScrollOnLoad, scrollOf, sleepT
 import { dispatch, homeUrl, tabs, uid } from "./state";
 import { occlude } from "./shell";
 import { useEffect } from "preact/hooks";
+import { profileField } from "./core/identity";
+import { newTabIdentity } from "./profileState";
 
-export async function openTab(url: string, opts: { private?: boolean; after?: string; activate?: boolean; group?: string | null; parentId?: string | null } = {}) {
+/**
+ * Open a tab. `profile` is the project profile (`project-<key>`); without one a tab opens in the profile the person chose for
+ * new tabs, or, when it opens next to another tab (`after`), in that tab's profile, so "open beside" stays in its project.
+ */
+export async function openTab(url: string, opts: { private?: boolean; after?: string; activate?: boolean; group?: string | null; parentId?: string | null; profile?: string | null } = {}) {
   const id = uid("t");
-  await dispatch({ type: "open", id, url, private: !!opts.private, after: opts.after, group: opts.group, activate: opts.activate ?? true, now: Date.now(), parentId: opts.parentId });
+  const beside = opts.after ? tabs.value.tabs.find((t) => t.id === opts.after) : undefined;
+  const profile = opts.private ? undefined
+    : opts.profile !== undefined ? opts.profile ?? undefined
+    : beside && !beside.private && !beside.agent ? beside.profile
+    : profileField(newTabIdentity.value);
+  await dispatch({ type: "open", id, url, private: !!opts.private, after: opts.after, group: opts.group, activate: opts.activate ?? true, now: Date.now(), parentId: opts.parentId, ...(profile ? { profile } : {}) });
   return id;
 }
 
@@ -73,7 +84,7 @@ export async function reopenClosedTab(): Promise<ClosedTab | null> {
     else { group = entry.group.id; acts.push({ type: "createGroup", id: group, name: entry.group.name, color: entry.group.color }); }
   }
   const id = uid("t");
-  acts.push({ type: "open", id, url: entry.url, title: entry.title, group, pinned: !!entry.pinned, activate: true, now: Date.now() });
+  acts.push({ type: "open", id, url: entry.url, title: entry.title, group, pinned: !!entry.pinned, activate: true, now: Date.now(), ...(entry.profile ? { profile: entry.profile } : {}) });
   await dispatch(...acts);
   if (entry.scroll) restoreScrollOnLoad(id, entry.scroll);
   return entry;
@@ -81,7 +92,7 @@ export async function reopenClosedTab(): Promise<ClosedTab | null> {
 
 export async function duplicateTab(id: string) {
   const t = tabs.value.tabs.find((x) => x.id === id);
-  if (t) await openTab(t.url, { private: t.private, after: id, group: t.group });
+  if (t) await openTab(t.url, { private: t.private, after: id, group: t.group, profile: t.profile ?? null });
 }
 
 export const pinTab = (id: string, pinned: boolean) => dispatch({ type: "pin", id, pinned });

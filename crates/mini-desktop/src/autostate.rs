@@ -407,15 +407,12 @@ pub fn safe_answer(kind: PromptKind) -> AnswerArgs {
 /// decisions are written to a file in the profile; private ones live in memory for the session.
 pub struct PermStore {
     path: Option<PathBuf>,
-    map: HashMap<&'static str, HashMap<String, HashMap<String, bool>>>,
+    map: HashMap<String, HashMap<String, HashMap<String, bool>>>,
 }
 
-fn scope_key(store: Store) -> &'static str {
-    match store {
-        Store::Personal => "personal",
-        Store::Agent => "agent",
-        Store::Private => "private",
-    }
+/// The store's name: `personal`, `agent`, `private` or `project-<key>` (each project profile decides on its own).
+fn scope_key(store: Store) -> String {
+    store.as_str().to_string()
 }
 
 impl PermStore {
@@ -425,9 +422,13 @@ impl PermStore {
         let mut s = PermStore { path: Some(path.clone()), map: HashMap::new() };
         if let Ok(text) = std::fs::read_to_string(&path) {
             if let Ok(Value::Object(root)) = serde_json::from_str::<Value>(&text) {
-                for scope in ["personal", "agent"] {
-                    if let Some(Value::Object(origins)) = root.get(scope) {
-                        let entry = s.map.entry(scope_key(if scope == "personal" { Store::Personal } else { Store::Agent })).or_default();
+                for (scope, origins) in &root {
+                    let Ok(store) = Store::parse_name(scope) else { continue };
+                    if store == Store::Private {
+                        continue;
+                    }
+                    if let Value::Object(origins) = origins {
+                        let entry = s.map.entry(scope_key(store)).or_default();
                         for (origin, perms) in origins {
                             if let (Some(origin), Value::Object(perms)) = (normalize_origin(origin), perms) {
                                 let m = entry.entry(origin).or_default();
@@ -452,7 +453,7 @@ impl PermStore {
     /// The remembered decision, if any.
     pub fn get(&self, store: Store, origin: &str, permission: &str) -> Option<bool> {
         let origin = normalize_origin(origin)?;
-        self.map.get(scope_key(store))?.get(&origin)?.get(permission).copied()
+        self.map.get(&scope_key(store))?.get(&origin)?.get(permission).copied()
     }
 
     /// Remember a decision (and write the file for personal and agent pages).
@@ -464,9 +465,16 @@ impl PermStore {
         }
     }
 
+    /// Forget every decision of one store (clearing a project profile).
+    pub fn forget_store(&mut self, store: Store) {
+        if self.map.remove(&scope_key(store)).is_some() && store != Store::Private {
+            self.save();
+        }
+    }
+
     pub fn forget_origin(&mut self, store: Store, origin: &str) {
         if let Some(o) = normalize_origin(origin) {
-            if let Some(m) = self.map.get_mut(scope_key(store)) {
+            if let Some(m) = self.map.get_mut(&scope_key(store)) {
                 m.remove(&o);
             }
             if store != Store::Private {
@@ -478,9 +486,9 @@ impl PermStore {
     fn save(&self) {
         let Some(path) = &self.path else { return };
         let mut root = serde_json::Map::new();
-        for scope in ["personal", "agent"] {
-            if let Some(origins) = self.map.get(scope) {
-                root.insert(scope.into(), serde_json::to_value(origins).unwrap_or(Value::Null));
+        for (scope, origins) in &self.map {
+            if scope != "private" {
+                root.insert(scope.clone(), serde_json::to_value(origins).unwrap_or(Value::Null));
             }
         }
         if let Some(dir) = path.parent() {
@@ -731,6 +739,27 @@ mod tests {
         let mut m = PermStore::in_memory();
         m.set(Store::Personal, "file:///x", "camera", true);
         assert_eq!(m.get(Store::Personal, "file:///x", "camera"), None);
+    }
+
+    #[test]
+    fn each_project_profile_remembers_its_own_permissions_and_clears_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let (acme, beta) = (Store::parse_name("project-acme").unwrap(), Store::parse_name("project-beta").unwrap());
+        let mut s = PermStore::load(dir.path());
+        s.set(acme, "https://a.test", "camera", true);
+        s.set(beta, "https://a.test", "camera", false);
+        s.set(Store::Personal, "https://a.test", "camera", true);
+        let mut again = PermStore::load(dir.path());
+        assert_eq!(again.get(acme, "https://a.test", "camera"), Some(true));
+        assert_eq!(again.get(beta, "https://a.test", "camera"), Some(false));
+        again.forget_store(acme);
+        let after = PermStore::load(dir.path());
+        assert_eq!(after.get(acme, "https://a.test", "camera"), None);
+        assert_eq!(after.get(beta, "https://a.test", "camera"), Some(false), "the other project keeps its decision");
+        assert_eq!(after.get(Store::Personal, "https://a.test", "camera"), Some(true), "and so does personal");
+        // a scope on disk that is not a store is ignored
+        std::fs::write(dir.path().join("webdata/site-permissions.json"), r#"{"project-../x": {"https://a.test": {"camera": true}}, "private": {"https://a.test": {"camera": true}}}"#).unwrap();
+        assert_eq!(PermStore::load(dir.path()).get(Store::Private, "https://a.test", "camera"), None);
     }
 
     #[test]

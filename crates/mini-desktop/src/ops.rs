@@ -43,6 +43,8 @@ pub const OPS: &[&str] = &[
     "inspect",
     "overlay",
     "setStorePolicy",
+    // Prompt 33: delete every bit of site data of one project profile (the Browser, for the person)
+    "clearStore",
     // Host-internal (`Actor::System` only): the inspector window and developer mode (D21)
     "devtools.window",
     "devtools.close",
@@ -70,12 +72,35 @@ impl fmt::Debug for Secret {
 }
 
 /// Which website data store a webview uses (CONTRACT § 3.1: personal and agent are separate and
-/// persistent, private is not persistent).
+/// persistent, private is not persistent). `Project` is one more persistent store per Portal project
+/// (`docs/design/browser-project-identities.md`); the key is validated by `mini_host::engines::ProjectKey`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Store {
     Personal,
     Agent,
     Private,
+    Project(mini_host::engines::ProjectKey),
+}
+
+impl Store {
+    /// `personal`, `agent`, `private` or `project-<key>`: the store's name on the wire and in files.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Store::Personal => "personal",
+            Store::Agent => "agent",
+            Store::Private => "private",
+            Store::Project(k) => k.name(),
+        }
+    }
+    /// The inverse of [`Store::as_str`].
+    pub fn parse_name(s: &str) -> MiniResult<Store> {
+        Ok(match mini_host::engines::Store::parse(s)? {
+            mini_host::engines::Store::Personal => Store::Personal,
+            mini_host::engines::Store::Agent => Store::Agent,
+            mini_host::engines::Store::Private => Store::Private,
+            mini_host::engines::Store::Project(k) => Store::Project(k),
+        })
+    }
 }
 
 /// A rectangle in window CSS pixels (the shell fills the window, so CSS px = logical px).
@@ -160,6 +185,8 @@ pub enum Op {
     Auto(AutoOp),
     /// Host-internal (`Actor::System` only): every cookie of a store (CONTRACT § 3.6).
     CookiesExport { store: Store },
+    /// Delete all site data of one project profile (cookies, storage, cache, remembered permissions).
+    ClearStore { store: Store },
     /// Host-internal (`Actor::System` only): add cookies to a store.
     CookiesImport { store: Store, cookies: Vec<crate::cookies::Cookie> },
     /// Host-internal (`Actor::System` only): show the Chromium engine's inspector page in a Mini window.
@@ -192,7 +219,13 @@ impl Op {
                 if private && agent {
                     return Err(MiniError::invalid("A page cannot be both private and an agent page."));
                 }
-                let store = if private {
+                let project = opt_str(args, "project")?.map(mini_host::engines::ProjectKey::parse).transpose()?;
+                if project.is_some() && (private || agent) {
+                    return Err(MiniError::invalid("A project page is neither private nor an agent page."));
+                }
+                let store = if let Some(k) = project {
+                    Store::Project(k)
+                } else if private {
                     Store::Private
                 } else if agent {
                     Store::Agent
@@ -205,6 +238,10 @@ impl Op {
                 let third_party = crate::automation::parse_create_policy(args)?;
                 Ok(Op::Create { url, bounds, store, view_instance, visible, third_party })
             }
+            "clearStore" => match Store::parse_name(req_str(args, "store")?)? {
+                store @ Store::Project(_) => Ok(Op::ClearStore { store }),
+                _ => Err(MiniError::invalid("Only a project profile can be cleared on its own.")),
+            },
             "adopt" => Ok(Op::Adopt { id: id_of(args)?, fence: fence_of(args)? }),
             "navigate" => Ok(Op::Navigate { id: id_of(args)?, url: validate_nav_url(req_str(args, "url")?)? }),
             "setBounds" => Ok(Op::SetBounds {
@@ -325,7 +362,7 @@ impl Op {
             | Op::Zoom { id, .. }
             | Op::Capture { id, .. } => Some(id),
             Op::Auto(a) => a.target_id(),
-            Op::Create { .. } | Op::CloseAll { .. } | Op::List | Op::CookiesExport { .. } | Op::CookiesImport { .. } | Op::DevtoolsWindow { .. } | Op::DevtoolsTitle { .. } | Op::DevtoolsClose { .. } | Op::DevtoolsMode { .. } | Op::PickFiles { .. } => None,
+            Op::Create { .. } | Op::CloseAll { .. } | Op::List | Op::CookiesExport { .. } | Op::ClearStore { .. } | Op::CookiesImport { .. } | Op::DevtoolsWindow { .. } | Op::DevtoolsTitle { .. } | Op::DevtoolsClose { .. } | Op::DevtoolsMode { .. } | Op::PickFiles { .. } => None,
         }
     }
 }
@@ -528,6 +565,28 @@ mod tests {
         assert_eq!(code(Op::parse("files.pick", &json!({"viewInstance": "vi_1", "accept": [1]}))), ErrorCode::InvalidInput);
         assert!(OPS.contains(&"files.pick") && OPS.contains(&"holdPrompt"));
         assert!(matches!(Op::parse("holdPrompt", &json!({"id": "wv_1", "requestId": "p"})).unwrap(), Op::Auto(AutoOp::Hold { .. })));
+    }
+
+    #[test]
+    fn create_takes_a_project_store() {
+        let b = json!({"x": 0, "y": 0, "w": 10, "h": 10});
+        match Op::parse("create", &json!({"bounds": b, "viewInstance": "v", "project": "acme"})).unwrap() {
+            Op::Create { store, .. } => assert_eq!(store.as_str(), "project-acme"),
+            other => panic!("{other:?}"),
+        }
+        for bad in [json!({"project": "acme", "private": true}), json!({"project": "acme", "agent": true}), json!({"project": "../x"}), json!({"project": ""})] {
+            let mut a = bad.clone();
+            a["bounds"] = b.clone();
+            a["viewInstance"] = json!("v");
+            assert_eq!(code(Op::parse("create", &a)), ErrorCode::InvalidInput, "{bad}");
+        }
+        assert_eq!(Store::parse_name("project-acme").unwrap(), Store::parse_name("project-acme").unwrap());
+        assert_ne!(Store::parse_name("project-acme").unwrap(), Store::parse_name("project-beta").unwrap());
+        assert!(matches!(Op::parse("clearStore", &json!({"store": "project-acme"})).unwrap(), Op::ClearStore { .. }));
+        for s in ["personal", "agent", "private", "project-"] {
+            assert_eq!(code(Op::parse("clearStore", &json!({"store": s}))), ErrorCode::InvalidInput, "{s}");
+        }
+        assert!(OPS.contains(&"clearStore"));
     }
 
     #[test]

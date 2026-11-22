@@ -23,6 +23,10 @@ import { activeTab, bm, bookmarks, dispatch, history, homeUrl, instanceId, mutat
 import { dropWakeScheduleIfIdle, handleSidebarCommand, registerSidebarCommands, startSidebarPublisher } from "../sidebar";
 import { activate, closeTab, closedCount, copyText, loadClosed, newTab, openTab, reopenClosedTab } from "../tabActions";
 import { BookmarksPage, HistoryPage, StartPage } from "./Pages";
+import { AddProfileDialog, ClearProfileDialog, IdentityChip, IdentityPanel, LinkAskDialog } from "./Identity";
+import { historyFor, identityOf, labelOf, linkOfIntent, type LinkPlan } from "../core/identity";
+import { openIn, planFor, refreshProfiles } from "../profiles";
+import { heldTabs as profileHeld, newTabIdentity, profiles } from "../profileState";
 import { Omnibox, type OmniApi } from "./Omnibox";
 import { DEFAULT_READER, ReaderControls, ReaderView, type ReaderPrefs } from "./Reader";
 import { LoadBar } from "./LoadBar";
@@ -64,7 +68,7 @@ const shellSidebar = signal<boolean | null>(null);
 /** The shell carries this view's bar in the top band (`toolbar.hosted`): the in-pane bar and tab strip step aside. */
 const hostedBar = signal<{ on: boolean; tabs: boolean }>({ on: false, tabs: false });
 
-type Menu = null | { kind: "more" | "site" | "reader" | "downloads" | "engine"; x: number; y: number };
+type Menu = null | { kind: "more" | "site" | "reader" | "downloads" | "engine" | "identity"; x: number; y: number };
 
 let markMounted!: () => void;
 /** Resolves once Main's page effects are running: hand-offs wait for it (main.tsx subscribes before the handshake). */
@@ -78,6 +82,8 @@ export function Main() {
   const [menu, setMenu] = useState<Menu>(null);
   const [pageMenu, setPageMenu] = useState<PageMenu | null>(null);
   const [packetOpen, setPacketOpen] = useState(false);
+  // Prompt 33: add a project profile, clear one, or ask where a project link should open.
+  const [profileDialog, setProfileDialog] = useState<null | { kind: "add" } | { kind: "clear"; key: string } | { kind: "ask"; url: string; ask: Extract<LinkPlan, { ask: unknown }>["ask"] }>(null);
   const [walkthroughOpen, setWalkthroughOpen] = useState(false);
   const [find, setFind] = useState<{ open: boolean; text: string; idx: number; count: number; msg?: string }>({ open: false, text: "", idx: 0, count: 0 });
   const [prefs, setPrefsState] = useState<ReaderPrefs>(DEFAULT_READER);
@@ -151,7 +157,12 @@ export function Main() {
     const offTbCommit = mini.handle("toolbar.commit", async (a: { text?: string; row?: unknown; alt?: boolean; meta?: boolean }) => { toolbarRef.current.commit({ text: String(a?.text ?? ""), row: a?.row ?? null, alt: !!a?.alt, meta: !!a?.meta }); return { ok: true }; });
     const offReader = mini.handle("browser.reader.toggle.v1", async () => { commandRef.current("browser.reader"); return { toggled: true }; });
     // open.url (CONTRACT § 3.8): the shell opens this view with `{intent, data}`, or hands it to the running one.
-    const offIntent = standalone ? () => {} : mini.on("intent", (i) => { const url = openUrlOf(i); if (url) void openTab(url); });
+    // A link that names a project opens in that project's profile, or asks; never in another profile's accounts.
+    const offIntent = standalone ? () => {} : mini.on("intent", (i) => {
+      const url = openUrlOf(i); if (!url) return;
+      const plan = planFor(linkOfIntent((i as { data?: unknown }).data, url));
+      if ("open" in plan) void openIn(url, plan.open); else setProfileDialog({ kind: "ask", url, ask: plan.ask });
+    });
     // Downloads in progress show as a status item in Mini's top band; clicking it opens the downloads list.
     let statusShown = false;
     if (!standalone) stops.push(effect(() => {
@@ -187,6 +198,7 @@ export function Main() {
     }, () => tabs.value.tabs.map((t) => t.snoozedUntil));
     const offStorage = mini.on("storage.changed", (event) => {
       if (event.appId === mini.app.id && event.workspace === mini.context.workspace && (event.key === KV.tabs || event.key === KV.private)) live.invalidate();
+      if (event.appId === mini.app.id && event.workspace === mini.context.workspace && event.key === KV.profiles) void refreshProfiles();
     });
     const offHello = mini.on("hello", () => live.invalidate());
     const offLag = mini.on("events.lagged", () => live.invalidate());
@@ -278,7 +290,9 @@ export function Main() {
       const next = openTabs[(index + delta + openTabs.length) % openTabs.length]; if (next) void activate(next.id); return;
     }
     const k = e.key.toLowerCase();
-    if (k === "t" && e.shiftKey) { e.preventDefault(); runCommand("browser.reopenClosedTab"); }
+    // Mod+Alt+P: the profile panel (Option changes `key` on a Mac, so the physical key counts too). With the bar in the shell's band there is no chip here.
+    if ((k === "p" || e.code === "KeyP") && e.altKey && !e.shiftKey) { e.preventDefault(); const el = document.querySelector(".br-bar .id-chip"); setMenu({ kind: "identity", ...(el ? anchorBelow(el, 300) : popupAt(undefined, 300, innerWidth)) }); }
+    else if (k === "t" && e.shiftKey) { e.preventDefault(); runCommand("browser.reopenClosedTab"); }
     else if (k === "t") { e.preventDefault(); runCommand("browser.newTab"); }
     else if (k === "n" && e.shiftKey) { e.preventDefault(); runCommand("browser.newPrivateTab"); }
     else if (k === "w" && !e.shiftKey) { e.preventDefault(); runCommand("browser.closeTab"); }
@@ -401,11 +415,12 @@ export function Main() {
     snoozed: snoozed.map((t) => ({ id: t.id, title: titleOf(t), until: snoozeLabel(t.snoozedUntil!) })),
     hasPrivateTabs: tabs.value.tabs.some((t) => t.private),
     hosted: hosted.on, hostedTabs: hosted.tabs,
+    identity: labelOf(tab ? identityOf(tab) : newTabIdentity.value, profiles.value),
   };
   const toolbarJson = JSON.stringify(toolbarState(toolbarInput));
   useEffect(() => { if (!standalone && ready.value) postShell({ type: "toolbar.state", state: JSON.parse(toolbarJson) }); }, [toolbarJson, ready.value]);
   useEffect(() => () => { postShell({ type: "toolbar.state", state: null }); }, []);
-  const suggestFor = (text: string) => (text.trim() ? suggest(text, { tabs: tabs.value.tabs.filter((t) => !t.agent && !t.snoozedUntil && t.private === !!tab?.private), history: tab?.private ? [] : history.value, bookmarks: bookmarks.value.items, engine: settings.value.searchEngine, currentTab: tab?.id }) : []);
+  const suggestFor = (text: string) => (text.trim() ? suggest(text, { tabs: tabs.value.tabs.filter((t) => !t.agent && !t.snoozedUntil && t.private === !!tab?.private), history: historyFor(history.value, tab), bookmarks: bookmarks.value.items, engine: settings.value.searchEngine, currentTab: tab?.id }) : []);
   toolbarRef.current = {
     suggest: (text) => ({ rows: suggestionRows(text, suggestFor(text)) }),
     commit: ({ text, row, alt, meta }) => {
@@ -433,6 +448,7 @@ export function Main() {
         case "zoom:in": zoomBy(zoomed + 0.1); break;
         case "downloads": pop("downloads", 340); break;
         case "engine": pop("engine", 280); break;
+        case "identity": pop("identity", 300); break;
         case "menu:newTab": runCommand("browser.newTab"); break;
         case "menu:newPrivate": runCommand("browser.newPrivateTab"); break;
         case "menu:reopen": runCommand("browser.reopenClosedTab"); break;
@@ -462,6 +478,7 @@ export function Main() {
           <IconButton icon="right" label="Forward" onClick={() => tab && control(tab.id, "forward").catch(toastErr)} disabled={!web || info?.canForward === false} />
         </>}
         <IconButton icon={info?.loading ? "x" : "refresh"} label={info?.loading ? "Stop loading" : "Reload"} onClick={() => tab && control(tab.id, info?.loading ? "stop" : "reload").catch(toastErr)} disabled={!web} />
+        <IdentityChip tab={tab ?? undefined} active={menu?.kind === "identity"} onOpen={(el) => open("identity", el, 300)} />
         <Omnibox tab={tab} engineBadge={badge?.label} apiRef={omni} onGo={go} onBeside={beside} onAsk={ask} onSwitch={(id) => void activate(id)} onSite={(el) => open("site", el, 300)} />
         <button type="button" class="chip eng-chip" aria-label={`${shortName(engInfo)}. Engine options`} title="Engine options" onClick={(e) => open("engine", e.currentTarget as Element, 280)}>{engineList.value.some(engineBusy) || info?.starting ? <Spinner /> : <Icon name="cpu" size={12} />}{shortName(engInfo)}</button>
         {agentDriving && !narrow && <span class="agent-pill" title="The agent is using this tab"><Icon name="agent" size={11} />Agent</span>}
@@ -509,10 +526,17 @@ export function Main() {
           {pageStill.value && pageStill.value.tabId === tab?.id && !covered && <img class="page-still" src={pageStill.value.src} alt="" aria-hidden="true" draggable={false} />}
           <OffscreenPages interactive={!agentDriving} onContextMenu={(m) => { setMenu(null); setPageMenu(m); }} shownId={!covered && !info?.failed && !info?.askEngine && !blockedInfo ? tab?.id ?? null : null} />
           {internal === "newtab" && <StartPage privateTab={!!tab?.private} onOpen={go} />}
-          {internal === "history" && <HistoryPage onOpen={(u) => void openTab(u, { after: tab?.id })} />}
+          {internal === "history" && <HistoryPage onOpen={(u, profile) => void openTab(u, { after: tab?.id, profile: profile ?? null })} />}
           {internal === "bookmarks" && <BookmarksPage onOpen={(u) => void openTab(u, { after: tab?.id })} />}
           {rd?.state === "ready" && !internal && <ReaderView article={rd.article} prefs={prefs} />}
           {rd?.state === "loading" && <div class="int" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}><Spinner color="var(--muted)" /> <span class="muted">Simplifying the page</span></div>}
+          {tab && profileHeld.value[tab.id] && !covered && (
+            <PageNote icon="folder" title="This tab is waiting for its project profile"
+              action={{ label: "Open in Personal", run: () => { void openIn(tab.url, { kind: "personal" }, { after: tab.id }); void closeTab(tab.id); } }}
+              secondary={{ label: "Close tab", run: () => void closeTab(tab.id) }}>
+              {profileHeld.value[tab.id]}
+            </PageNote>
+          )}
           {blockedInfo && web && !covered && tab && (
             <PageNote icon="shield" title={blockedInfo.title}
               action={blockedInfo.upgrade ? { label: "Open the https address", run: () => void navigate(tab.id, blockedInfo.upgrade!) } : undefined}>
@@ -568,6 +592,9 @@ export function Main() {
       {tab && !tab.agent && <PersonalTabBar tab={tab} />}
       <WalkthroughBar />
 
+      {profileDialog?.kind === "add" && <AddProfileDialog onClose={() => setProfileDialog(null)} />}
+      {profileDialog?.kind === "clear" && <ClearProfileDialog profileKey={profileDialog.key} onClose={() => setProfileDialog(null)} />}
+      {profileDialog?.kind === "ask" && <LinkAskDialog ask={profileDialog.ask} url={profileDialog.url} onClose={() => setProfileDialog(null)} />}
       {packetOpen && <PacketDialog excerptOf={(id) => { const r = readers.value[id]; return r && r.state === "ready" ? r.article.text?.slice(0, 1200) : undefined; }} onClose={() => setPacketOpen(false)} />}
       {walkthroughOpen && !walkthroughOn() && <WalkthroughDialog onClose={() => setWalkthroughOpen(false)} />}
       {auth && auth.kind === "auth" && <AuthDialog key={auth.requestId} prompt={auth} />}
@@ -630,6 +657,7 @@ export function Main() {
           <EngineItems tab={tab} onDone={() => setMenu(null)} />
         </Popup>
       )}
+      {menu?.kind === "identity" && <IdentityPanel tab={tab ?? undefined} x={menu.x} y={menu.y} onClose={() => setMenu(null)} onAdd={() => setProfileDialog({ kind: "add" })} onClear={(key) => setProfileDialog({ kind: "clear", key })} />}
       {menu?.kind === "site" && tab && <SitePanel tab={tab} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
       {menu?.kind === "reader" && (
         <Popup label="Reader settings" x={menu.x} y={menu.y} width={280} onClose={() => setMenu(null)}>

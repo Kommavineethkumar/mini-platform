@@ -63,6 +63,8 @@ pub enum NativeCmd {
     SetStorePolicy { store: Store, policy: CookiePolicy },
     /// `{cookies}`: every cookie of the store's engine storage.
     CookiesExport { store: Store },
+    /// `{cleared: true}` once every kind of site data of the (project) store is gone.
+    ClearStore { store: Store },
     /// `{imported, skipped}`. The cookies are already validated; the engine may still refuse some.
     CookiesImport { store: Store, cookies: Vec<crate::cookies::Cookie> },
 }
@@ -213,6 +215,9 @@ impl Core {
             (_, Op::PickFiles { .. }) => Err(MiniError::forbidden("Mini shows file dialogs itself; apps cannot call this.")),
             (Actor::System, Op::DevtoolsWindow { .. } | Op::DevtoolsTitle { .. } | Op::DevtoolsClose { .. } | Op::DevtoolsMode { .. }) => Ok(call.app_id.clone().unwrap_or_else(|| "mini".to_string())),
             (_, Op::DevtoolsWindow { .. } | Op::DevtoolsTitle { .. } | Op::DevtoolsClose { .. } | Op::DevtoolsMode { .. }) => Err(MiniError::forbidden("Mini opens its own inspector windows; apps cannot call this.")),
+            (_, Op::ClearStore { .. }) if call.actor.is_agentic() || call.app_id.as_deref() != Some("dev.mini.browser") => {
+                Err(MiniError::forbidden("Only the person, in Browser, can clear a project profile."))
+            }
             (Actor::System, _) => Err(MiniError::forbidden("Only apps can use webviews.")),
             _ => call.app_id.clone().ok_or_else(|| MiniError::forbidden("Only apps can use webviews.")),
         }
@@ -380,6 +385,7 @@ impl Core {
                 self.send(NativeCmd::PickFiles { window, multiple, accept }, Duration::from_secs(600)).await
             }
             Op::CookiesExport { store } => self.send(NativeCmd::CookiesExport { store }, script).await,
+            Op::ClearStore { store } => self.send(NativeCmd::ClearStore { store }, script).await,
             Op::CookiesImport { store, cookies } => {
                 // Expired and malformed cookies are counted, not sent.
                 let (ok, skipped_here) = crate::cookies::partition_importable(cookies, crate::cookies::now_ms());
@@ -464,7 +470,7 @@ impl Capability for WebviewCap {
             "navigate" | "eval" | "fillCredentials" | "cookies.export" | "cookies.import" => SideEffect::External,
             // Acting on a page, and answering what a page asks for (a camera, a login), is acting on the outside world.
             "input" | "answerDialog" | "answerPermission" | "answerAuth" | "answerFileChooser" => SideEffect::External,
-            "setStorePolicy" | "devtools.window" | "devtools.close" | "devtools.mode" => SideEffect::Local,
+            "setStorePolicy" | "clearStore" | "devtools.window" | "devtools.close" | "devtools.mode" => SideEffect::Local,
             // Reading what is on screen, and the console and network of the page, change nothing.
             _ => SideEffect::None,
         }
@@ -557,6 +563,7 @@ mod tests {
                     NativeCmd::Hold { id, request_id } => format!("hold {id} {request_id}"),
                     NativeCmd::PickFiles { window, multiple, .. } => format!("pick files in {window} multiple={multiple}"),
                     NativeCmd::CookiesExport { store } => format!("cookies.export {store:?}"),
+                    NativeCmd::ClearStore { store } => format!("clearStore {}", store.as_str()),
                     NativeCmd::CookiesImport { store, cookies } => format!("cookies.import {store:?} {}", cookies.len()),
                 };
                 this.seen.lock().unwrap().push(label);
@@ -837,6 +844,23 @@ mod tests {
         assert_eq!(v, json!({"cookies": []}));
         assert_eq!(&mock.seen()[n..], ["cookies.export Personal", "cookies.export Agent"]);
         let _ = id;
+    }
+
+    #[tokio::test]
+    async fn only_the_browser_clears_a_project_profile() {
+        let (cap, mock, _) = setup();
+        let args = json!({"store": "project-acme"});
+        let n = mock.seen().len();
+        for c in [
+            call(Actor::App { app_id: "a".into() }, Some("a"), "clearStore", args.clone()),
+            call(Actor::Agent { run_id: "run_1".into(), app_id: "dev.mini.browser".into() }, Some("dev.mini.browser"), "clearStore", args.clone()),
+        ] {
+            assert_eq!(run(&cap, c).await.unwrap_err().code, ErrorCode::Forbidden);
+        }
+        assert_eq!(mock.seen().len(), n);
+        run(&cap, call(Actor::App { app_id: "dev.mini.browser".into() }, Some("dev.mini.browser"), "clearStore", args.clone())).await.unwrap();
+        assert_eq!(&mock.seen()[n..], ["clearStore project-acme"]);
+        assert_eq!(cap.op_side_effect("clearStore"), SideEffect::Local);
     }
 
     #[tokio::test]

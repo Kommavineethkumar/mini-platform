@@ -292,3 +292,20 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 @media (forced-colors: active) {
   :is(.qtile, .start-search, .start-import, .start-shield, .omni-field, .site-badge, .br-chip[aria-selected="true"]) { border: 1px solid CanvasText; }
 }
+
+/* Browser identities (Prompt 33): the chip says which profile a tab signs in with, before anything loads. */
+.id-chip { border: 0; gap: 4px; color: var(--ink); max-width: 160px; }
+.id-chip .id-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.id-chip.id-project { color: var(--accent, var(--ink)); box-shadow: inset 0 0 0 1px currentColor; }
+.id-chip.id-private, .id-chip.id-agent { opacity: .9; }
+.id-chip.id-missing { color: var(--danger, #c33); box-shadow: inset 0 0 0 1px currentColor; }
+.id-detail { padding: 2px 12px 6px; font-size: 12px; }
+.id-list { outline: none; padding: 2px 4px; }
+.id-list:focus-visible { box-shadow: 0 0 0 2px var(--focus, #2f6fe4); border-radius: 6px; }
+.id-opt { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 6px; cursor: default; }
+.id-opt > span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.id-opt.on { background: var(--fill2, rgba(127,127,127,.15)); }
+.id-opt kbd { font: 11px ui-monospace, monospace; opacity: .6; }
+.id-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; }
+.id-url { word-break: break-all; font-size: 12px; }
+@media (forced-colors: active) { .id-chip.id-project, .id-chip.id-missing { border: 1px solid CanvasText; box-shadow: none; } .id-opt.on { outline: 1px solid Highlight; } }

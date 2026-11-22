@@ -6,7 +6,7 @@ import type { HistoryEntry } from "./types";
 import { urlKey } from "./url";
 
 /** A row of `GET /api/v1/history`. */
-export interface HostHistoryRow { id: string; url: string; title: string; visitedAt: number; actor?: { kind?: string; run?: string | null; app?: string | null; runName?: string | null } }
+export interface HostHistoryRow { id: string; url: string; title: string; visitedAt: number; actor?: { kind?: string; run?: string | null; app?: string | null; runName?: string | null; profile?: string | null } }
 
 /** One host row as a Browser history entry. */
 export function fromHost(r: HostHistoryRow): HistoryEntry {
@@ -15,13 +15,15 @@ export function fromHost(r: HostHistoryRow): HistoryEntry {
     id: r.id, url: r.url, title: r.title ?? "", visitedAt: r.visitedAt, by: agent ? "agent" : "you",
     ...(agent && r.actor?.run ? { run: r.actor.run } : {}),
     ...(agent && r.actor?.runName ? { runName: r.actor.runName } : {}),
+    ...(!agent && r.actor?.profile ? { profile: r.actor.profile } : {}),
   };
 }
 
 /** `POST /api/v1/history` body for one visit. The Browser app may state the actor; the host never trusts anyone else's. */
-export function toHostBody(v: { url: string; title?: string; at: number; by: "you" | "agent"; run?: string; runName?: string }) {
+export function toHostBody(v: { url: string; title?: string; at: number; by: "you" | "agent"; run?: string; runName?: string; profile?: string }) {
   return {
     url: v.url, title: v.title ?? "", visitedAt: v.at,
+    ...(v.by === "you" && v.profile ? { profile: v.profile } : {}),
     ...(v.by === "agent" ? { actor: { kind: "agent", ...(v.run ? { run: v.run } : {}), ...(v.runName ? { runName: v.runName } : {}) } } : {}),
   };
 }
