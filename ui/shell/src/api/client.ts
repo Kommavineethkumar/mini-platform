@@ -480,6 +480,8 @@ export const api = {
   activityStats: (weeks = 20) => req<{ days: { date: string; count: number }[]; totals: Record<string, number> }>("GET", `/api/v1/activity/stats${q({ weeks })}`),
 
   // settings, models, vault, agents
+  /** An app's organisation settings for the active context (cached by the host for offline use): `{values, sources, level, stale}`. */
+  orgConfig: (appId: string) => req<{ values?: Record<string, unknown>; sources?: Record<string, string>; level?: string | null; stale?: boolean }>("GET", `/api/v1/apps/${encodeURIComponent(appId)}/org-config?context=current`),
   coreSettings: () => req<Record<string, unknown>>("GET", "/api/v1/settings"),
   saveCoreSettings: (s: Record<string, unknown>) => req("PUT", "/api/v1/settings", s),
   background: () => req<unknown>("GET", "/api/v1/background"),

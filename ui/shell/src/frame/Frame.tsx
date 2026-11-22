@@ -57,6 +57,8 @@ import { RuntimeSwitcher, openRuntimeSwitcher, toggleRuntimeSwitcher } from "./R
 import type { ArrangeAction } from "../state/arrange";
 import { editableSaveTarget, topbarShortcut } from "../state/topbarActions";
 import { comboOf, handleLayoutEditKey, phase as layoutEditPhase, wireLayoutEdit } from "../state/layoutEdit";
+import { wireSharedLayouts } from "../state/sharedLayouts";
+import { ShareLayoutDialog } from "./ShareLayoutDialog";
 import { wireFrameLink } from "./layoutEdit/frameLink";
 import { isQuickStyleKey, toggleQuickStyle } from "../state/quickStyle";
 import { LayoutEditHost } from "./layoutEdit/LayoutEditHost";
@@ -243,6 +245,7 @@ export function Overlays() {
       {newWorkspaceOpen.value && <NewWorkspaceDialog />}
       {recipeLaunchId.value && <RecipeLaunchDialog key={recipeLaunchId.value} id={recipeLaunchId.value} />}
       <KitMount />
+      <ShareLayoutDialog />
       {confirmDlg.value && <ConfirmDialog />}
       <BuilderDialog />
       <QuickStyleMount />
@@ -255,7 +258,7 @@ export function Overlays() {
 
 export function Frame() {
   useGlobalKeys();
-  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLayoutEdit(); wireFrameLink(); }, []);
+  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLayoutEdit(); wireSharedLayouts(); wireFrameLink(); }, []);
   const lm = layoutMode.value;
   const mode = stagedSidebarMode.value;
   const stage = shellStageMode.value;

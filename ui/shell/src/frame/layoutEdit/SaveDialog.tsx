@@ -5,7 +5,8 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { formatShortcut } from "@mini/kit";
 import { activeWorkspaceId, contexts } from "../../state/store";
 import { orderedWorkspaces } from "../../state/workspaceStepModel";
-import { askingDiscard, discard, revertToOriginal, saveLayout, saveOpen, saved, summarize, unsaved } from "../../state/layoutEdit";
+import { askingDiscard, discard, draft, revertToOriginal, saveLayout, saveOpen, saved, summarize, unsaved } from "../../state/layoutEdit";
+import { captureCurrent, openShare, portalTarget } from "../../state/sharedLayouts";
 import { EdIcon } from "./icons";
 
 /** Keep Tab inside a dialog. */
@@ -76,6 +77,12 @@ export function SaveDialog() {
         <div class="info"><EdIcon name="info" size={14} /><span>You have one personal layout. Any workspace can go back to <b>Original</b> from {formatShortcut("Mod+K")} → “Revert layout to original”.</span></div>
         <div class="ft">
           <button type="button" class="ed-btn ghost danger" onClick={() => void revertToOriginal()}>Revert to original</button>
+          {portalTarget.value && (
+            <button type="button" class="ed-btn ghost" title="Send this layout to someone, or make it a team layout" onClick={() => {
+              const d = draft.peek();
+              void captureCurrent("My layout", d ? { shell: d.store.shell, apps: d.store.apps } : undefined).then((b) => { saveOpen.value = false; openShare(b); });
+            }}>Share…</button>
+          )}
           <span class="grow" />
           <button type="button" class="ed-btn" onClick={discard}>Discard</button>
           <button type="button" class="ed-btn primary" disabled={!k && !!ids.length} onClick={save}>{allState === true || !ids.length ? "Save to all" : `Save to ${k} workspace${k === 1 ? "" : "s"}`}</button>

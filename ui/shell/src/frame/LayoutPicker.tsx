@@ -1,15 +1,76 @@
 // Arrange and saved layouts (state/savedLayouts.ts): the top band's popover next to the 1 / 2 / 3 pane switch. Split &
 // pane arrangements with a preview of each, the layouts the person saved (apply, pin to the sidebar, update, delete),
-// and a form that saves what is on screen, with or without its apps.
-import { useState } from "preact/hooks";
+// and a form that saves what is on screen, with or without its apps. With a Portal connected (shareable layouts,
+// state/sharedLayouts.ts): the team layout of the workspace or project, layouts people shared with me, proposals to managers,
+// and Share… / Make team layout… / Propose on each saved layout.
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon, Popover } from "@mini/kit";
 import "./layoutPicker.css";
+import "./shareLayout.css";
+import { PART_LABEL, partsOf } from "@mini/types/layoutBundle";
 import { columns, dockOf, swapColumns, type Mode } from "../state/layout";
 import { itemTitle, layout, maxPanes, replaceLayout, dockSpan } from "../state/store";
 import {
   ARRANGEMENT_PRESETS, activeArrangement, applyArrangement, isLayoutActive, applySavedLayout, deleteSavedLayout, layoutHint, saveCurrentLayout, savedLayouts, slotWeights,
   suggestName, togglePinLayout, updateSavedLayout, type SavedLayout,
 } from "../state/savedLayouts";
+import {
+  acceptProposal, applyBundle, bundleFor, captureCurrent, cloneTeam, followTeam, following, keepMine, loadReceived, loadTeam, manageable, openShare, portalTarget,
+  propose, proposals, readLayoutFile, saveCopy, sharedWithMe, team, teamError, type Received,
+} from "../state/sharedLayouts";
+import { toast } from "../state/store";
+
+// ---------------------------------------------------------------- shared sections
+const partList = (r: Received) => (r.decoded.ok ? partsOf(r.decoded.bundle).map((k) => PART_LABEL[k]).join(", ") : "");
+
+function ReceivedRow({ r, run, manager }: { r: Received; run: (f: () => void) => () => void; manager?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const name = r.decoded.ok ? r.decoded.bundle.name : "Layout";
+  return (
+    <div>
+      <div class="lp-row">
+        <span class="lp-apply" title={r.decoded.ok ? partList(r) : r.decoded.message}><Icon name={manager ? "users" : "user"} size={13} /><span class="lp-name">{name}</span><span class="lp-from">{r.sender}</span></span>
+        <button type="button" role="menuitem" class="lp-ib" style={{ opacity: 1 }} aria-label={`Preview ${name}`} aria-expanded={open} title="Preview" onClick={() => setOpen(!open)}><Icon name="eye" size={13} /></button>
+        {!manager && r.decoded.ok && <button type="button" role="menuitem" class="lp-ib" style={{ opacity: 1 }} aria-label={`Save a copy of ${name}`} title="Save a copy" onClick={() => saveCopy(r.decoded)}><Icon name="download" size={13} /></button>}
+        {!manager && r.decoded.ok && <button type="button" role="menuitem" class="lp-ib" style={{ opacity: 1 }} aria-label={`Apply ${name}`} title="Apply" onClick={run(() => void applyBundle(r.decoded))}><Icon name="check" size={13} /></button>}
+        {manager && r.decoded.ok && <button type="button" role="menuitem" class="lp-ib" style={{ opacity: 1 }} aria-label={`Make ${name} the team layout`} title="Make this the team layout"
+          onClick={run(() => void acceptProposal(r).then((x) => x && toast(x.message, { icon: x.ok ? "check" : "warn" })))}><Icon name="check" size={13} /></button>}
+      </div>
+      {open && (r.decoded.ok
+        ? <div class="lp-preview">{partList(r)}{r.decoded.bundle.parts.arrangement ? ` · ${layoutHint({ ...r.decoded.bundle.parts.arrangement, id: "p", pinned: false, createdAt: 0, updatedAt: 0 })}` : ""}{r.decoded.dropped.length ? ` · ${r.decoded.dropped.join(". ")}` : ""}</div>
+        : <div class="lp-preview warn">{r.decoded.message}</div>)}
+    </div>
+  );
+}
+
+function TeamSection({ run }: { run: (f: () => void) => () => void }) {
+  const t = team.value;
+  const err = teamError.value;
+  const managers = manageable.value.length > 0;
+  if (!t) return err && managers ? <div class="lp-note warn">The team layout here cannot be read: {err} Publish it again from a saved layout.</div> : null;
+  const follow = following.value;
+  return (
+    <>
+      <div class="lp-h">Team layout</div>
+      <div class="lp-team">
+        <div class="lp-team-row">
+          <Icon name="users" size={13} /><span class="lp-name">{t.bundle.name}</span>
+          <span class={`lp-badge${t.mode === "fixed" ? " apps" : ""}`}>{t.mode === "fixed" ? "Fixed" : follow ? "Following" : "Suggested"}</span>
+        </div>
+        <div class="lp-note">{t.mode === "fixed"
+          ? "Set by your team: the parts it covers cannot be changed here."
+          : follow ? "You are using the team layout. Your own edits take over once you save them." : "Your own layout is in use. Switch to the team's any time."}</div>
+        <div class="lp-team-row">
+          {t.mode === "suggested" && (follow
+            ? <button type="button" class="lp-chip" onClick={run(keepMine)}>Use my layout</button>
+            : <button type="button" class="lp-chip" onClick={run(followTeam)}>Use team layout</button>)}
+          <button type="button" class="lp-chip" onClick={() => cloneTeam()}><Icon name="copy" size={12} />Make my own copy</button>
+        </div>
+      </div>
+    </>
+  );
+}
+
 
 // ---------------------------------------------------------------- the preview glyph
 /** A tiny picture of an arrangement: its columns at their ratios and the dock under them. */
@@ -57,6 +118,19 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
   const [name, setName] = useState("");
   const placeholder = suggestName(l, max, (i) => itemTitle(i).app, includeApps && hasViews, saved.map((s) => s.name));
   const run = (f: () => void) => () => { onClose(); f(); };
+  const portal = portalTarget.value;
+  const canPublish = manageable.value.length > 0;
+  const shared = sharedWithMe.value;
+  const props = proposals.value;
+  const file = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (portalTarget.peek()) { void loadTeam(); void loadReceived(); } }, []);
+  const openFile = async (f: File | undefined) => {
+    if (!f) return;
+    const d = readLayoutFile(await f.text());
+    if (!d.ok) { toast(d.message, { icon: "warn" }); return; }
+    saveCopy(d);
+  };
+  const doPropose = (s: SavedLayout) => () => { void propose(s).then((r) => toast(r.message, { icon: r.ok ? "check" : "warn" })); };
   const save = (recipe = false) => { saveCurrentLayout({ name, includeApps: includeApps && hasViews, recipe: recipe && hasViews, pinned: pin }); setName(""); onClose(); };
 
   return (
@@ -88,6 +162,8 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
           </div>
         ) : null}
 
+        {portal && <TeamSection run={run} />}
+
         <div class="lp-h">Saved layouts</div>
         {saved.length === 0 && <div class="lp-empty">Save the arrangement on screen to bring it back in one click, or pin it to the sidebar.</div>}
         {saved.length > 0 && (
@@ -105,6 +181,21 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
                 <button type="button" role="menuitem" class="lp-ib" aria-label={`Update ${s.name} from the current layout`} title="Update from current" onClick={() => updateSavedLayout(s.id)}>
                   <Icon name="refresh" size={13} />
                 </button>
+                {portal && (
+                  <button type="button" role="menuitem" class="lp-ib" aria-label={`Share ${s.name}`} title="Share…" onClick={run(() => openShare(bundleFor(s), "person", s))}>
+                    <Icon name="send" size={13} />
+                  </button>
+                )}
+                {portal && canPublish && (
+                  <button type="button" role="menuitem" class="lp-ib" aria-label={`Make ${s.name} a team layout`} title="Make this the team layout…" onClick={run(() => openShare(bundleFor(s), "team", s))}>
+                    <Icon name="users" size={13} />
+                  </button>
+                )}
+                {portal && s.base && (
+                  <button type="button" role="menuitem" class="lp-ib" aria-label={`Propose ${s.name} to the team`} title="Propose to team" onClick={run(doPropose(s))}>
+                    <Icon name="upload" size={13} />
+                  </button>
+                )}
                 <button type="button" role="menuitem" class="lp-ib danger" aria-label={`Delete ${s.name}`} title="Delete" onClick={() => deleteSavedLayout(s.id)}>
                   <Icon name="trash" size={13} />
                 </button>
@@ -112,6 +203,24 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
             ); })}
           </div>
         )}
+
+        {portal && shared.length > 0 && (
+          <>
+            <div class="lp-h">Shared with me</div>
+            <div class="lp-shared" role="group" aria-label="Shared with me">{shared.map((r) => <ReceivedRow key={r.id} r={r} run={run} />)}</div>
+          </>
+        )}
+        {portal && props.length > 0 && (
+          <>
+            <div class="lp-h">Proposed changes</div>
+            <div class="lp-shared" role="group" aria-label="Proposed changes">{props.map((r) => <ReceivedRow key={r.id} r={r} run={run} manager />)}</div>
+          </>
+        )}
+        <div class="lp-quick">
+          {portal && <button type="button" class="lp-chip" onClick={run(() => void captureCurrent(placeholder).then((b) => openShare(b)))}><Icon name="send" size={12} />Share what's on screen…</button>}
+          <button type="button" class="lp-chip" onClick={() => file.current?.click()}><Icon name="file" size={12} />Open a layout file…</button>
+          <input ref={file} class="lp-file" type="file" accept=".json,application/json" aria-label="Open a layout file" onChange={(e) => { const el = e.currentTarget as HTMLInputElement; void openFile(el.files?.[0]); el.value = ""; }} />
+        </div>
 
         <form class="lp-save" aria-label="Save current layout" onSubmit={(e) => { e.preventDefault(); save(); }}>
           <div class="lp-save-row">

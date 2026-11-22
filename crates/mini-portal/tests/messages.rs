@@ -577,3 +577,43 @@ fn a_client_id_names_one_request_and_is_checked_after_access() {
     assert_eq!(r.0, 404);
     assert!(!r.1.to_string().contains("launch"), "{}", r.1);
 }
+
+/// Shareable layouts (docs/superpowers/specs/2026-11-21-shareable-layouts-design.md) use these routes exactly as Mini's shell sends
+/// them (ui/shell/src/state/sharedLayouts.ts): a direct message to `user:<id>`, a layout bundle in the body read back byte for byte,
+/// `?kind=dm`, the latest page with `?limit=`, and the open "Mini layouts" channel that a second member joins by asking again.
+#[test]
+fn a_layout_travels_in_a_message_as_it_was_sent() {
+    let p = start();
+    let c = crew(&p);
+    let priya = me(&p, &c.priya);
+    let dm = p.ok(p.post(&convs(&c), &c.rahul, json!({"kind": "dm", "members": [format!("user:{priya}")]})))["conversation"].clone();
+    assert_eq!(dm["kind"], "dm");
+    let id = dm["id"].as_str().unwrap();
+    let again = p.ok(p.post(&convs(&c), &c.rahul, json!({"kind": "dm", "members": [format!("user:{priya}")]})));
+    assert_eq!(again["conversation"]["id"], dm["id"], "the same pair reuses the same conversation");
+
+    let bundle = r#"{"format":"mini.layout","v":1,"name":"Release @week","parts":{"shell":{"shell":{"shell.sidebar.widgets":{"gap":6}},"apps":{}},"dashboard":{"items":[{"widget":"builtin:clock"}]}}}"#;
+    let body = format!("A Mini layout, \"Release @week\" (sidebar and top bar, dashboard). Open the layout picker in Mini to use it.\n\n{bundle}");
+    p.ok(send(&p, &c, &c.rahul, id, json!({"subject": "mini.layout: Release @week", "body": body})));
+
+    let list = p.ok(p.get(&format!("{}?kind=dm", convs(&c)), &c.priya));
+    assert!(list["conversations"].as_array().unwrap().iter().any(|x| x["id"] == dm["id"]), "{list}");
+    let one = p.ok(p.get(&format!("{}/{id}", convs(&c)), &c.priya));
+    assert!(one["conversation"]["names"][format!("user:{}", c.rahul_id)].is_string(), "the reader names the sender: {one}");
+    let page = p.ok(p.get(&format!("{}/{id}/messages?limit=100", convs(&c)), &c.priya));
+    let m = &page["messages"][0];
+    assert_eq!(m["body"].as_str().unwrap(), body, "the body comes back exactly as sent");
+    assert_eq!(m["subject"], "mini.layout: Release @week");
+    assert_eq!(m["from"], format!("user:{}", c.rahul_id));
+
+    // proposals: the workspace's open channel, joined by asking for it again
+    let ask = json!({"kind": "channel", "title": "Mini layouts", "open": true, "scope": {"kind": "workspace", "id": c.w.eng}});
+    let ch = p.ok(p.post(&convs(&c), &c.rahul, ask.clone()))["conversation"].clone();
+    let joined = p.ok(p.post(&convs(&c), &c.priya, ask))["conversation"].clone();
+    assert_eq!(joined["id"], ch["id"]);
+    let cid = ch["id"].as_str().unwrap();
+    p.ok(send(&p, &c, &c.rahul, cid, json!({"subject": "mini.layout.proposal: Release @week", "body": body})));
+    let seen = p.ok(p.get(&format!("{}/{cid}/messages?limit=100", convs(&c)), &c.priya));
+    assert_eq!(seen["messages"][0]["body"].as_str().unwrap(), body);
+}
+

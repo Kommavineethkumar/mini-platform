@@ -14,6 +14,7 @@
 //
 // The functions above the "signals" line are pure (layouts in, layouts out) and unit tested in savedLayouts.test.ts.
 import { computed, signal } from "@preact/signals";
+import { cleanBase, cleanDashboardPart, cleanShellPart, type DashboardPart, type LayoutBase, type ShellPart } from "@mini/types/layoutBundle";
 import {
   CORE, DEFAULT_DOCK, MIN_DOCK, columnSlots, columns, dockOf, emptyLayout, setMode as lSetMode, sidePanelOf, weights as colWeights, type Mode, type ShellLayout, type ViewItem,
 } from "./layout";
@@ -146,6 +147,15 @@ export interface SavedLayout {
   sidePanel?: SavedSidePanel;
   createdAt: number;
   updatedAt: number;
+  // A copy of a shared or team layout (state/sharedLayouts.ts) also carries its other parts:
+  /** Sidebar, top bar and app regions (the layout editor's overrides), applied as "My layout" with an Undo. */
+  look?: ShellPart;
+  /** The Dashboard's widgets and sizes. */
+  dashboard?: DashboardPart;
+  /** The copy has no panes of its own: applying it leaves the panes on screen as they are. */
+  lookOnly?: true;
+  /** A clone of a team layout: where it came from, so it can be proposed back. */
+  base?: LayoutBase;
 }
 
 export const SAVED_LAYOUTS_KEY = "mini.savedLayouts.v1";
@@ -260,6 +270,7 @@ export function savedLayoutFor(l: ShellLayout, s: SavedLayout, env: BundleEnv): 
 
 /** Is `l` what `s` makes: the same shape, and for a bundle the same views in the same columns. */
 export function matchesSaved(l: ShellLayout, s: SavedLayout, maxCols: Mode): boolean {
+  if (s.lookOnly) return false; // a copy of a look has no panes to match
   const n = Math.min(l.mode, maxCols) as Mode;
   if (n !== Math.min(s.mode, maxCols)) return false;
   if (!sameWeights(normalizeWeights(slotWeights(l, n)), normalizeWeights(s.weights.slice(0, n)))) return false;
@@ -410,6 +421,11 @@ export function parseSavedLayout(v: unknown): SavedLayout | null {
     }
     if (!out.panes.length && !out.dock?.appId) return null; // a bundle (or recipe) with no view left is no bundle
   }
+  const look = cleanShellPart(v.look), dashboard = cleanDashboardPart(v.dashboard), base = cleanBase(v.base);
+  if (look) out.look = look;
+  if (dashboard) out.dashboard = dashboard;
+  if (base) out.base = base;
+  if (v.lookOnly === true && (look || dashboard)) out.lookOnly = true;
   return out;
 }
 
@@ -536,10 +552,31 @@ export function openRecipeLaunch(id: string): boolean {
 }
 
 /** Apply a saved layout. False when it is gone or nothing of it can be shown. A recipe opens its launch dialog instead. */
+/** Set by state/sharedLayouts.ts: applies a copy's look and Dashboard part (kept out of here to avoid an import cycle). */
+export const partHooks: { apply?: (s: SavedLayout) => void } = {};
+
+/** Keep a copy (of a shared or team layout). Refused, never evicting one of theirs, when the list is full. */
+export function addSavedLayout(s: Omit<SavedLayout, "id" | "createdAt" | "updatedAt" | "pinned">): SavedLayout | null {
+  if (savedLayouts.value.length >= MAX_SAVED_LAYOUTS) {
+    toast(`You have ${MAX_SAVED_LAYOUTS} saved layouts, the most Mini keeps. Delete one to save this copy.`, { icon: "warn" });
+    return null;
+  }
+  const now = Date.now();
+  const taken = new Set(savedLayouts.value.map((x) => x.name));
+  let name = cleanName(s.name) || "Shared layout";
+  for (let k = 2; taken.has(name); k++) name = cleanName(`${s.name} ${k}`);
+  const next = parseSavedLayout({ ...s, name, id: newLayoutId(), pinned: false, createdAt: now, updatedAt: now });
+  if (!next) return null;
+  persist([next, ...savedLayouts.value]);
+  return next;
+}
+
 export function applySavedLayout(id: string): boolean {
   const s = savedLayouts.value.find((x) => x.id === id);
   if (!s) return false;
   if (s.kind === "recipe") return openRecipeLaunch(id);
+  if (s.look || s.dashboard) partHooks.apply?.(s);
+  if (s.lookOnly) return true;
   const r = savedLayoutFor(layout.value, s, env());
   if (r.layout === layout.value && s.kind !== "structure") { toast(`Nothing in “${s.name}” can be opened here.`, { icon: "warn" }); return false; }
   replaceLayout(r.layout, r.closed, r.focus);
@@ -557,11 +594,19 @@ const edit = (id: string, f: (s: SavedLayout) => SavedLayout | null) => {
 /** Pin to the sidebar, or unpin. */
 export const togglePinLayout = (id: string) => edit(id, (s) => ({ ...s, pinned: !s.pinned, updatedAt: Date.now() }));
 /** Replace a saved layout with what is on screen, keeping its name, kind and pin. */
-export const updateSavedLayout = (id: string) => edit(id, (s) => captureLayout(layout.value, maxPanes.value, { id: s.id, name: s.name, kind: layout.value.items.length > 0 ? s.kind : "structure", pinned: s.pinned, now: Date.now(), createdAt: s.createdAt }));
+export const updateSavedLayout = (id: string) => edit(id, (s) => {
+  const { look, dashboard, base } = s;
+  const next = captureLayout(layout.value, maxPanes.value, { id: s.id, name: s.name, kind: layout.value.items.length > 0 ? s.kind : "structure", pinned: s.pinned, now: Date.now(), createdAt: s.createdAt });
+  return { ...next, ...(look ? { look } : {}), ...(dashboard ? { dashboard } : {}), ...(base ? { base } : {}) };
+});
 export const renameSavedLayout = (id: string, name: string) => { const n = cleanName(name); return !!n && edit(id, (s) => ({ ...s, name: n, updatedAt: Date.now() })); };
 export const deleteSavedLayout = (id: string) => edit(id, () => null);
 
 /** How many views a saved layout opens. */
 export const appCount = (s: SavedLayout) => (s.panes?.length ?? 0) + (s.dock?.appId ? 1 : 0) + (s.sidePanel ? 1 : 0);
 /** A one-line hint for a saved layout: "3 apps · 50/50 + Dock" or "Layout · 67/33". */
-export const layoutHint = (s: SavedLayout) => `${s.kind === "recipe" ? "Recipe · " : ""}${s.kind !== "structure" ? `${appCount(s)} app${appCount(s) === 1 ? "" : "s"}` : "Layout"} · ${shapeLabel(s)}`;
+export const layoutHint = (s: SavedLayout) => {
+  const extra = [s.look ? "sidebar and top bar" : "", s.dashboard ? "Dashboard" : ""].filter(Boolean).join(" and ");
+  if (s.lookOnly) return extra ? `${extra[0]!.toUpperCase()}${extra.slice(1)}` : "Layout";
+  return `${s.kind === "recipe" ? "Recipe · " : ""}${s.kind !== "structure" ? `${appCount(s)} app${appCount(s) === 1 ? "" : "s"}` : "Layout"} · ${shapeLabel(s)}${extra ? ` · ${extra}` : ""}`;
+};
