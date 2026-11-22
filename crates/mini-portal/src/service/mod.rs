@@ -16,6 +16,7 @@ pub mod gateway_log;
 pub mod joint_run;
 pub mod messages;
 pub mod network;
+pub mod idp;
 pub mod oidc;
 pub mod orgs;
 pub mod packages;
