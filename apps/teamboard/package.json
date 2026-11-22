@@ -9,7 +9,7 @@
     "build": "vite build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --passWithNoTests",
-    "test:browser": "node ../editor/test/run-browser.mjs test/ui.browser.mjs"
+    "test:browser": "node ../editor/test/run-browser.mjs test/ui.browser.mjs test/portfolio.browser.mjs"
   },
   "dependencies": {
     "@mini/kit": "workspace:*",

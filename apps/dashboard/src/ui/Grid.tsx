@@ -12,7 +12,7 @@ import { BuiltinView, waitingCount } from "./builtins";
 import { editing as editSignal, gridRef, modal, pure, useStore } from "./ctx";
 import { EditWidget } from "./EditWidget";
 import { GridCtl } from "./gridctl";
-import { AudienceView, redact } from "./Redacted";
+import { AudienceView, audience, redact } from "./Redacted";
 import { DASH_SLOTS, kitActions, type Actions } from "./render";
 
 export function Grid() {
@@ -120,6 +120,7 @@ export function tileView(store: Store, inst: Instance, st: WState, act: Actions,
   if (inst.ref.t === "builtin") return { body: <BuiltinView inst={inst} state={st} id={inst.ref.id} preview={inst.id === "preview"} />, footer };
   if (inst.ref.t === "action") return { body: <ActionTileView inst={inst} />, footer };
   const privacy = store.decl(inst)?.privacy;
+  void audience.value; // subscribe: the redaction below reads the current audience, and a tile shown in full never mounts AudienceView
   const r = redact(st.data, privacy);
   if (r.level === "full") return { data: normalizeWidgetData(r.data ?? {}) as WgData, act: kitActions(r.interactive ? act : NOOP), footer };
   return { body: <AudienceView data={st.data as WidgetData} privacy={privacy} act={act} size={inst.size} />, footer };

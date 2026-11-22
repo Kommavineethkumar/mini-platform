@@ -27,9 +27,12 @@ export function BlockedMoveDialog({ title, columnName, blockers, onCancel, onCon
 }
 
 /** "Blocked by": the tasks this one waits on, with a way to add and remove them. Changes are saved at once, like comments. */
-export function DependencyPicker({ task, tasks, api, canEdit, onChanged }: {
+export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenTask }: {
   task: Task; tasks: Task[]; api: BoardApi; canEdit: boolean; onChanged: (t: Task) => void;
+  /** Opens a blocker. Offered only for one on this board the reader can see (the portal lists no other). */
+  onOpenTask?: (id: string) => void;
 }) {
+  const onBoard = useMemo(() => new Set(tasks.map((t) => t.id)), [tasks]);
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -62,7 +65,9 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged }: {
         <ul class="dep-list">
           {blockers.map((b) => (
             <li key={b.id} class={b.done ? "done" : ""}>
-              <span class="dep-t">{b.title}{b.done ? <span class="muted"> · done</span> : null}</span>
+              {onOpenTask && onBoard.has(b.id)
+                ? <button type="button" class="dep-t dep-open" title={`Open ${b.title}`} onClick={() => onOpenTask(b.id)}>{b.title}{b.done ? <span class="muted"> · done</span> : null}</button>
+                : <span class="dep-t">{b.title}{b.done ? <span class="muted"> · done</span> : null}</span>}
               {canEdit && <IconButton icon="x" label={`Remove blocker ${b.title}`} size={12} disabled={busy === b.id} onClick={() => void remove(b)} />}
             </li>
           ))}

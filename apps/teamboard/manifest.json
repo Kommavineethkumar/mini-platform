@@ -31,6 +31,15 @@
         "sidebar-panel"
       ],
       "default": "sidebar-panel"
+    },
+    {
+      "id": "portfolio",
+      "title": "Portfolio",
+      "slots": [
+        "full-page",
+        "pane"
+      ],
+      "default": "full-page"
     }
   ],
   "actions": [
@@ -168,6 +177,10 @@
           "fields": {
             "type": "object",
             "description": "Custom field values, keyed by field id or name, e.g. {\"Priority\": \"High\", \"Story points\": 5}. Select fields take an option label or id, multi select and tags a list, person an email, name or \"me\", agent \"agent:<name>\", date YYYY-MM-DD, checkbox true or false. Use teamboard.fields.list.v1 to see the board's fields."
+          },
+          "project": {
+            "type": "string",
+            "description": "Project id (from teamboard.projects.list.v1) to add the task to instead of the current one. Organisation boards only."
           }
         },
         "required": [
@@ -186,6 +199,91 @@
         ]
       },
       "sideEffect": "external",
+      "handler": "worker"
+    },
+    {
+      "id": "teamboard.projects.list.v1",
+      "title": "List projects",
+      "description": "Lists the projects of the current workspace (id, name), so a task can be added to a named one. Empty outside an organisation.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ]
+            }
+          }
+        },
+        "required": [
+          "projects"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "teamboard.project.people.v1",
+      "title": "List the people on a project",
+      "description": "Lists the people who can be assigned tasks on a project (id, name, email).",
+      "input": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "Project id"
+          }
+        },
+        "required": [
+          "project"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "people": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "email": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ]
+            }
+          }
+        },
+        "required": [
+          "people"
+        ]
+      },
+      "sideEffect": "none",
       "handler": "worker"
     },
     {

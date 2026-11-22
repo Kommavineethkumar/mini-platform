@@ -15,11 +15,12 @@ import { AssigneeMark, BlockedPill, RiskPills, focusOnMount } from "./parts";
 import { blockedByServer } from "./triage";
 import { FieldControl, FieldReadout } from "./fields";
 import { BlockedMoveDialog, DependencyPicker } from "./Blocked";
+import { DecisionRecordPanel, WorkDecisionsPanel } from "./DecisionPanel";
 import { RISKS, agentGate, approvalError, approverName, blockedGate, milestoneOption, milestoneProgress, orderMilestones } from "./plan";
 
 const NEW_AGENT = "agent:+new";
 
-export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork }: {
+export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask }: {
   presenceRoom?: CollabRoom<unknown, unknown> | null;
   task: Task; data: BoardData; meId: string; api: BoardApi; today: string; agents: string[];
   /** The board's milestones, for the picker. */
@@ -37,6 +38,8 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
   onDeclineWork?: (t: Task) => void;
   /** A task was given to a bot: on a personal board, this device's queue runs it. */
   onBotAssigned?: (t: Task) => void;
+  /** Opens another task of this board in the sheet (a blocker). */
+  onOpenTask?: (id: string) => void;
 }) {
   // what the portal last said, for the patch and its conflict check
   const base = useRef(task);
@@ -253,7 +256,7 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
               {note && <span class="approval-note">{note}</span>}
             </div>
           )}
-          <DependencyPicker task={task} tasks={data.tasks} api={api} canEdit={canEdit} onChanged={onSaved} />
+          <DependencyPicker task={task} tasks={data.tasks} api={api} canEdit={canEdit} onChanged={onSaved} {...(onOpenTask ? { onOpenTask } : {})} />
           <div class="kv">
             <label for="ts-col">Status</label>
             <select id="ts-col" class="inp" value={column} disabled={!canEdit} onChange={(e) => setColumn((e.target as HTMLSelectElement).value)}>
@@ -340,6 +343,10 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
             <label class="lbl" for="ts-notes">Notes</label>
             <textarea id="ts-notes" class="inp notes" rows={4} value={notes} readOnly={!canEdit} placeholder={canEdit ? "Add details, links or acceptance criteria" : "No notes"} maxLength={10000} onInput={(e) => setNotes((e.target as HTMLTextAreaElement).value)} />
           </div>
+
+          {!data.board.personal && (isDecision(task)
+            ? <DecisionRecordPanel task={task} api={api} meId={meId} people={data.people} tasks={data.tasks} />
+            : <WorkDecisionsPanel task={task} api={api} tasks={data.tasks} canEdit={canEdit} />)}
 
           <ErrorNote error={error} />
 

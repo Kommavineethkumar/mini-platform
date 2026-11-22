@@ -11,7 +11,7 @@ import { capabilitiesFor, collabScopeKey, personalCollabScope, type CollabDocArr
 const mocks = vi.hoisted(() => ({ collab: undefined as unknown, messages: undefined as unknown }));
 vi.mock("@mini/sdk", async (actual) => ({
   ...(await actual<typeof import("@mini/sdk")>()),
-  mini: { get collab() { return mocks.collab; }, get messages() { return mocks.messages; }, context: { workspace: "ws_1" }, ui: { setTitle: vi.fn(), toast: vi.fn() } },
+  mini: { get collab() { return mocks.collab; }, get messages() { return mocks.messages; }, context: { workspace: "ws_1" }, view: { params: {} }, on: () => () => {}, ui: { setTitle: vi.fn(), toast: vi.fn() } },
 }));
 // A small cap, read by the app from COLLAB_LIMITS, so the warning shows without writing 1800 shapes.
 vi.mock("@mini/types", async (actual) => {

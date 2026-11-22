@@ -498,6 +498,7 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         }
         "snapshot.create" => "snapshot.created",
         "snapshot.revoke" => "snapshot.revoked",
+        "snapshot.pin" | "snapshot.unpin" => "snapshot.pinned",
         _ => return Vec::new(),
     };
     let draft = match kind {
@@ -542,6 +543,13 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         }
         "gateway.updated" | "policy.published" | "snapshot.created" | "snapshot.revoked" => {
             one(org, kind, Audience::Org, None, None, detail.clone())
+        }
+        "snapshot.pinned" => {
+            // a pin only ever lands on a project-scoped snapshot, so only that project's people hear about it
+            let Some(audience) = scoped_audience(&ws, &project) else {
+                return Vec::new();
+            };
+            one(org, kind, audience, ws, project, json!({"pinned": a.action == "snapshot.pin", "title": detail["title"], "kind": detail["kind"]}))
         }
         "device.decided" => one(
             org,
@@ -740,6 +748,24 @@ struct StreamState {
     last: u64,
     tick: tokio::time::Interval,
     closed: watch::Receiver<bool>,
+    /// Tells the health board when this stream ends, however it ends (including the client just leaving).
+    _live: LiveStream,
+}
+
+/// Counts one open event stream on the health board for as long as it lives.
+struct LiveStream(Arc<crate::health::HealthBoard>);
+
+impl LiveStream {
+    fn open(board: Arc<crate::health::HealthBoard>) -> Self {
+        board.stream_opened(mini_contract::now_ms());
+        Self(board)
+    }
+}
+
+impl Drop for LiveStream {
+    fn drop(&mut self) {
+        self.0.stream_closed(mini_contract::now_ms());
+    }
 }
 
 impl StreamState {
@@ -783,7 +809,7 @@ impl StreamState {
         let sub = self.hub.subscribe(&self.org_id, Some(self.last));
         self.rx = sub.rx;
         if sub.resync {
-            self.out.push_back(resync_event(sub.head, "lagged"));
+            self.out.push_back(resync_event(sub.head, "lagged", self.hub.epoch()));
             self.last = sub.head;
             return;
         }
@@ -801,11 +827,12 @@ impl StreamState {
     }
 }
 
-fn resync_event(head: u64, reason: &str) -> SseEvent {
+/// Carries the epoch so a host that reconnects after a restore sees it changed (and re-sends what the backup lost).
+fn resync_event(head: u64, reason: &str, epoch: i64) -> SseEvent {
     SseEvent::default()
         .event("resync")
         .id(head.to_string())
-        .data(json!({"head": head, "reason": reason}).to_string())
+        .data(json!({"head": head, "reason": reason, "epoch": epoch}).to_string())
 }
 
 /// The SSE body for `GET /orgs/{org}/events`. Ends when the portal shuts down, the token stops working or the
@@ -831,7 +858,7 @@ pub async fn stream(
             .data(json!({"orgId": org_id, "epoch": hub.epoch(), "head": sub.head, "resync": sub.resync}).to_string()),
     );
     if sub.resync {
-        out.push_back(resync_event(sub.head, "cursor"));
+        out.push_back(resync_event(sub.head, "cursor", hub.epoch()));
     } else if since.is_some() {
         let (u, replay) = (user.clone(), sub.replay);
         let visible = store
@@ -850,6 +877,7 @@ pub async fn stream(
         hub.keepalive(),
     );
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let live = LiveStream::open(store.health().clone());
     let st = StreamState {
         closed: hub.closed_signal(),
         store,
@@ -861,6 +889,7 @@ pub async fn stream(
         out,
         last,
         tick,
+        _live: live,
     };
     futures_util::stream::unfold(st, |mut st| async move {
         loop {
@@ -877,13 +906,17 @@ pub async fn stream(
                         return None;
                     }
                     st.out.push_back(SseEvent::default().comment("keepalive"));
+                    st._live.0.stream_alive(mini_contract::now_ms());
                 }
                 got = st.rx.recv() => match got {
                     Ok(ev) => {
                         if ev.ephemeral {
                             match st.deliverable(&ev).await {
                                 None => return None,
-                                Some(true) => st.out.push_back(ev.to_sse()),
+                                Some(true) => {
+                                    st.out.push_back(ev.to_sse());
+                                    st._live.0.stream_alive(mini_contract::now_ms());
+                                }
                                 Some(false) => {}
                             }
                             continue;
@@ -897,11 +930,15 @@ pub async fn stream(
                                 st.last = ev.seq;
                                 if visible {
                                     st.out.push_back(ev.to_sse());
+                                    st._live.0.stream_alive(mini_contract::now_ms());
                                 }
                             }
                         }
                     }
-                    Err(broadcast::error::RecvError::Lagged(_)) => st.catch_up().await,
+                    Err(broadcast::error::RecvError::Lagged(_)) => {
+                        st._live.0.stream_lagged(mini_contract::now_ms());
+                        st.catch_up().await
+                    }
                     Err(broadcast::error::RecvError::Closed) => return None,
                 }
             }
@@ -1075,6 +1112,17 @@ mod tests {
             )),
             Audience::Project("prj_9".into())
         );
+        // a pin on a project home is only announced to that project, and says which way it went
+        let pinned = translate(&row(
+            Some("o"),
+            "snapshot.unpin",
+            json!({"workspaceId": "ws_1", "projectId": "prj_1", "title": "Notes", "kind": "report"}),
+        ))
+        .pop()
+        .unwrap();
+        assert_eq!((pinned.kind, pinned.audience), ("snapshot.pinned", Audience::Project("prj_1".into())));
+        assert_eq!(pinned.data["pinned"], false);
+        assert!(translate(&row(Some("o"), "snapshot.pin", json!({"title": "No scope"}))).is_empty());
         let pending = translate(&row(
             None,
             "device.register",

@@ -4,7 +4,7 @@ import { useEffect } from "preact/hooks";
 import { Button, ErrorNote, Locked, Section, Toggle } from "@mini/kit";
 import { api } from "../../api/client";
 import { eventTaps } from "../../state/store";
-import { backgroundOf, blocker, DOCK_HELP, keepView, KEEP_KEY, loginView, LOGIN_KEY, pauseLine, patchFor, WHAT_KEEPS_RUNNING } from "../../state/backgroundLogic";
+import { backgroundOf, blocker, DOCK_HELP, islandView, ISLAND_KEY, keepView, KEEP_KEY, loginView, LOGIN_KEY, pauseLine, patchFor, WHAT_KEEPS_RUNNING, type BackgroundKey } from "../../state/backgroundLogic";
 import { useAction, useLoad } from "../common/hooks";
 import type { PageProps } from "../common/shell";
 import { Setting, SettingGroup } from "./SettingsUi";
@@ -25,15 +25,16 @@ export function Background(props: { toast: PageProps["toast"] }) {
   const info = load.data;
   const keep = info ? keepView(info) : undefined;
   const login = info ? loginView(info) : undefined;
+  const island = info ? islandView(info) : undefined;
   const lock = info ? blocker(info) : undefined;
   const paused = info ? pauseLine(info) : undefined;
 
-  const set = async (key: typeof KEEP_KEY | typeof LOGIN_KEY, on: boolean, done: string) => {
+  const set = async (key: BackgroundKey, on: boolean, done: string) => {
     const ok = await act.run(() => api.saveCoreSettings(patchFor(key, on)));
     await load.reload();
     if (ok !== undefined) props.toast(done);
   };
-  const control = (v: typeof keep, label: string, key: typeof KEEP_KEY | typeof LOGIN_KEY, on: string, off: string) =>
+  const control = (v: typeof keep, label: string, key: BackgroundKey, on: string, off: string) =>
     v?.locked
       ? <Locked text="Set by your organization" />
       : <Toggle label={label} on={!!v?.on} disabled={!v || v.disabled || act.busy} onChange={(next) => void set(key, next, next ? on : off)} />;
@@ -45,6 +46,10 @@ export function Background(props: { toast: PageProps["toast"] }) {
           control={control(keep, "Keep Mini running in the background", KEEP_KEY, "Mini keeps running when you close its window.", "Mini quits with its last window.")} />
         <Setting id="login-start" title="Start Mini at login" sub={login?.on ? "On: Mini starts when you sign in." : "Off: Mini starts when you open it."} help={login?.sub}
           control={control(login, "Start Mini at login", LOGIN_KEY, "Mini starts when you sign in.", "Mini no longer starts at login.")} />
+        {island && (
+          <Setting id="island-notch" title="Show the island at the notch" sub={island.on ? "On: live activity shows at the notch." : "Off: no island."} help={island.sub}
+            control={control(island, "Show the island at the notch", ISLAND_KEY, "The island shows at the notch when Mini has something live.", "The island is off.")} />
+        )}
         {paused && (
           <div class="set-row" style={{ gap: 10, fontSize: "var(--fs-sm)" }}>
             <span style={{ flex: 1 }}>{paused}</span>

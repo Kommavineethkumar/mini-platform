@@ -19,6 +19,13 @@ fn ops(p: &TestPortal, path: &str, t: &str, ops: Value) -> Resp {
     p.post(&format!("{path}/ops"), t, json!({"session": "s_test", "ops": ops}))
 }
 
+/// The `applied` receipts without their `at` (the portal's clock), after checking every receipt carries one.
+fn receipts(applied: &Value) -> Value {
+    let list = applied.as_array().expect("applied is a list");
+    assert!(list.iter().all(|r| r["at"].as_i64().is_some_and(|at| at > 0)), "every receipt carries the portal's `at`: {applied}");
+    list.iter().map(|r| json!({"i": r["i"], "seq": r["seq"]})).collect()
+}
+
 /// Joins `email` to Engineering and makes them a workspace `viewer` (the member list is replaced as a whole).
 fn add_viewer(p: &TestPortal, c: &Crew, email: &str) -> (String, String) {
     let (t, id) = p.join(&c.w.op, &c.w.org, email, "member", &[&c.w.eng]);
@@ -50,11 +57,11 @@ fn ops_get_monotonic_seqs_and_since_returns_only_what_is_newer() {
         {"op": "arr", "key": "order", "value": ["card_1", "card_2"]},
     ])));
     assert_eq!(a["head"], 3);
-    assert_eq!(a["applied"], json!([{"i": 0, "seq": 1}, {"i": 1, "seq": 2}, {"i": 2, "seq": 3}]));
+    assert_eq!(receipts(&a["applied"]), json!([{"i": 0, "seq": 1}, {"i": 1, "seq": 2}, {"i": 2, "seq": 3}]));
     assert_eq!(a["rejected"], json!([]));
 
     let b = p.ok(ops(&p, &r, &c.priya, json!([{"op": "del", "id": "card_1"}, {"op": "set", "id": "card_2", "value": {"title": "Two!"}}])));
-    assert_eq!((b["head"].as_i64(), b["applied"].clone()), (Some(5), json!([{"i": 0, "seq": 4}, {"i": 1, "seq": 5}])));
+    assert_eq!((b["head"].as_i64(), receipts(&b["applied"])), (Some(5), json!([{"i": 0, "seq": 4}, {"i": 1, "seq": 5}])));
 
     // full document: tombstone kept, higher seq wins, arrangement apart
     let doc = p.ok(p.get(&r, &c.rahul));
@@ -86,7 +93,7 @@ fn if_seq_is_compare_and_set_and_a_mismatch_is_rejected_as_conflict() {
     let c = crew(&p);
     let r = room(&c, "cas");
     // ifSeq 0: only when there is no live entry
-    assert_eq!(p.ok(ops(&p, &r, &c.rahul, json!([{"op": "set", "id": "a", "value": 1, "ifSeq": 0}])))["applied"], json!([{"i": 0, "seq": 1}]));
+    assert_eq!(receipts(&p.ok(ops(&p, &r, &c.rahul, json!([{"op": "set", "id": "a", "value": 1, "ifSeq": 0}])))["applied"]), json!([{"i": 0, "seq": 1}]));
     let again = p.ok(ops(&p, &r, &c.priya, json!([{"op": "set", "id": "a", "value": 2, "ifSeq": 0}])));
     assert_eq!((again["head"].as_i64(), again["applied"].clone()), (Some(1), json!([])));
     assert_eq!((again["rejected"][0]["i"].as_i64(), again["rejected"][0]["code"].as_str()), (Some(0), Some("conflict")));
@@ -100,7 +107,7 @@ fn if_seq_is_compare_and_set_and_a_mismatch_is_rejected_as_conflict() {
         {"op": "nope"},
         {"op": "del", "id": "a", "ifSeq": 7},
     ])));
-    assert_eq!(mixed["applied"], json!([{"i": 0, "seq": 2}, {"i": 2, "seq": 3}]));
+    assert_eq!(receipts(&mixed["applied"]), json!([{"i": 0, "seq": 2}, {"i": 2, "seq": 3}]));
     let rejected: Vec<(i64, String)> = mixed["rejected"].as_array().unwrap().iter().map(|x| (x["i"].as_i64().unwrap(), x["code"].as_str().unwrap().to_string())).collect();
     assert_eq!(rejected, vec![(1, "conflict".to_string()), (3, "invalid".to_string()), (4, "conflict".to_string())]);
     assert_eq!(mixed["rejected"][0]["current"]["seq"], 2);

@@ -12,6 +12,7 @@
 
 use crate::app::UserEvent;
 use crate::background::{menu_model, MenuEntry, TrayCommand, TOOLTIP};
+use crate::glance::TrayMark;
 use mini_host::background::Snapshot;
 use std::sync::Mutex;
 use tao::event_loop::EventLoopProxy;
@@ -22,6 +23,7 @@ use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, 
 pub struct Tray {
     icon: TrayIcon,
     shown: Vec<MenuEntry>,
+    mark: TrayMark,
 }
 
 impl Tray {
@@ -42,7 +44,7 @@ impl Tray {
             .with_menu_on_right_click(true)
             .build()
             .map_err(|e| format!("Mini could not put its icon in the {}: {e}", area_name()))?;
-        Ok(Tray { icon: built, shown: entries })
+        Ok(Tray { icon: built, shown: entries, mark: TrayMark::None })
     }
 
     /// Redraw the menu when the snapshot changed what it says.
@@ -51,6 +53,22 @@ impl Tray {
         if entries != self.shown {
             self.icon.set_menu(Some(Box::new(build_menu(&entries))));
             self.shown = entries;
+        }
+    }
+
+    /// Draw or clear the mark that says requests are waiting (crate::glance). The tooltip stays the constant.
+    pub fn set_mark(&mut self, mark: TrayMark) {
+        if mark == self.mark {
+            return;
+        }
+        let (rgba, side, _) = crate::icon::tray_rgba_marked(mark);
+        match Icon::from_rgba(rgba, side, side) {
+            // The icon keeps the template flag it was built with.
+            Ok(icon) => match self.icon.set_icon(Some(icon)) {
+                Ok(()) => self.mark = mark,
+                Err(e) => tracing::warn!("could not redraw the {} icon: {e}", area_name()),
+            },
+            Err(e) => tracing::warn!("the marked tray icon image is invalid: {e}"),
         }
     }
 

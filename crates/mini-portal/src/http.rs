@@ -8,7 +8,7 @@ use crate::model::*;
 use crate::perm::{self, Perm, Target};
 use crate::ratelimit::{Class, RateLimiter, RateLimits};
 use crate::scan;
-use crate::service::{self, admin, orgs, packages, people, Caller, DeviceIn};
+use crate::service::{self, admin, orgs, packages, people, rollouts, Caller, DeviceIn};
 use crate::store::Store;
 use crate::tasks::{self, ScopeRef};
 use axum::body::Body;
@@ -67,6 +67,11 @@ impl PortalState {
     /// Federation's settings, keys, peer cache and outbox wake-up.
     pub fn federation(&self) -> &crate::federation::Federation {
         &self.inner.federation
+    }
+
+    /// Observations behind `GET /admin/health`.
+    pub fn health(&self) -> &std::sync::Arc<crate::health::HealthBoard> {
+        self.store.health()
     }
 
     /// The real-time event hub (`GET /orgs/{org}/events`).
@@ -148,7 +153,7 @@ pub struct Auth(pub Caller);
 pub struct AuthAllowPending(pub Caller);
 
 /// The raw token of an `Authorization: Bearer …` header.
-fn bearer_token(headers: &HeaderMap) -> Option<String> {
+pub(crate) fn bearer_token(headers: &HeaderMap) -> Option<String> {
     headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
@@ -333,6 +338,7 @@ pub fn router(state: PortalState) -> Router {
         )
         .route("/me", get(me))
         .route("/me/devices", get(me_devices))
+        .route("/me/access-notices", get(my_access_notices))
         .route("/orgs", get(list_orgs).post(create_org))
         .route("/orgs/{org}", get(get_org).patch(patch_org))
         .route("/orgs/{org}/members", get(list_members))
@@ -391,6 +397,7 @@ pub fn router(state: PortalState) -> Router {
             get(get_project).patch(patch_project).delete(delete_project),
         )
         .route("/projects/{p}/summary", get(project_summary))
+        .route("/projects/{p}/search", get(project_search))
         .route(
             "/projects/{p}/milestones",
             get(list_project_milestones).post(create_project_milestone),
@@ -404,6 +411,21 @@ pub fn router(state: PortalState) -> Router {
             get(list_project_updates).post(create_project_update),
         )
         .route(
+            "/orgs/{org}/portfolios",
+            get(list_portfolios).post(create_portfolio),
+        )
+        .route("/portfolios/{id}", get(read_portfolio))
+        .route("/portfolios/{id}/reviews", axum::routing::post(review_portfolio))
+        .route("/portfolios/{id}/shares", axum::routing::post(share_portfolio_item))
+        .route(
+            "/portfolios/{id}/shares/{share}",
+            axum::routing::delete(withdraw_portfolio_share),
+        )
+        .route(
+            "/portfolios/{id}/dependencies",
+            axum::routing::post(add_portfolio_dependency),
+        )
+        .route(
             "/project-updates/{id}",
             axum::routing::delete(delete_project_update),
         )
@@ -415,6 +437,9 @@ pub fn router(state: PortalState) -> Router {
             "/projects/{p}/members/{user}",
             axum::routing::delete(remove_project_member),
         )
+        .route("/projects/{p}/access", get(project_access))
+        .route("/projects/{p}/access/preview", post(preview_project_access))
+        .route("/projects/{p}/access/apply", post(apply_project_access))
         .route(
             "/packages",
             post(upload_package)
@@ -428,10 +453,15 @@ pub fn router(state: PortalState) -> Router {
             post(request_listing),
         )
         .route("/catalog", get(catalog))
+        .route("/catalog/bundle", get(catalog_bundle_status))
         .route("/listings/pending", get(pending_listings))
         .route("/listings/{id}/decide", post(decide_listing))
         .route("/listings/{id}/withdraw", post(withdraw_listing))
         .route("/orgs/{org}/listings", get(org_listings))
+        .route("/orgs/{org}/rollouts", get(list_rollouts).post(create_rollout))
+        .route("/rollouts/{id}", get(get_rollout))
+        .route("/rollouts/{id}/checks", post(report_rollout_check))
+        .route("/rollouts/{id}/{action}", post(change_rollout_stage))
         .route(
             "/orgs/{org}/templates",
             get(list_templates).post(create_template),
@@ -442,6 +472,16 @@ pub fn router(state: PortalState) -> Router {
             put(update_template).delete(delete_template),
         )
         .route("/orgs/{org}/policy", get(effective_policy))
+        .route("/orgs/{org}/kits", get(list_kits).post(publish_kit))
+        .route("/orgs/{org}/kits/{name}", get(get_kit).delete(retract_kit))
+        .route("/orgs/{org}/kits/{name}/versions", get(kit_versions))
+        .route("/orgs/{org}/joint-runs", get(list_joint_runs).post(propose_joint_run))
+        .route("/orgs/{org}/joint-runs/{id}", get(get_joint_run))
+        .route("/orgs/{org}/joint-runs/{id}/approve", post(approve_joint_run))
+        .route("/orgs/{org}/joint-runs/{id}/decline", post(decline_joint_run))
+        .route("/orgs/{org}/joint-runs/{id}/cancel", post(cancel_joint_run))
+        .route("/orgs/{org}/joint-runs/{id}/attempts", post(attempt_joint_run))
+        .route("/orgs/{org}/joint-runs/{id}/reconcile", post(reconcile_joint_run))
         .route("/orgs/{org}/skills", get(list_skills).post(publish_skill))
         .route("/workspaces/{ws}/skills", get(list_workspace_skills).post(publish_workspace_skill))
         .route("/workspaces/{ws}/skills/{name}", get(get_workspace_skill).delete(retract_workspace_skill))
@@ -456,6 +496,8 @@ pub fn router(state: PortalState) -> Router {
         .route("/orgs/{org}/skills/{name}/versions", get(skill_versions))
         .route("/orgs/{org}/gateway", get(get_gateway).put(put_gateway))
         .route("/orgs/{org}/gateway/meter", post(meter_gateway))
+        .route("/orgs/{org}/gateway/requests", get(gateway_requests))
+        .route("/orgs/{org}/gateway/reconcile", post(gateway_reconcile))
         .route("/orgs/{org}/gateway/v1/messages", post(gateway_messages).layer(gateway_body_limit()).route_layer(middleware::from_fn(x_api_key_as_bearer)))
         .route(
             "/orgs/{org}/gateway/v1/chat/completions",
@@ -469,9 +511,17 @@ pub fn router(state: PortalState) -> Router {
         .route("/orgs/{org}/policies", get(list_policies))
         .route("/orgs/{org}/policies/{area}", put(put_policy))
         .route("/orgs/{org}/policies/{area}/publish", post(publish_policy))
+        .route("/orgs/{org}/policies/{area}/previews", post(create_policy_preview))
+        .route("/orgs/{org}/policies/{area}/previews/{id}", get(get_policy_preview))
+        .route("/orgs/{org}/policies/{area}/previews/{id}/publish", post(publish_policy_previewed))
         .route("/orgs/{org}/audit", get(audit))
         .route("/orgs/{org}/audit.csv", get(audit_csv))
         .route("/orgs/{org}/sso", get(get_sso).put(put_sso))
+        .route("/orgs/{org}/idp/mappings", get(get_idp_mappings).put(put_idp_mappings))
+        .route("/orgs/{org}/idp/grants", get(get_idp_grants))
+        .route("/orgs/{org}/idp/groups/{group}", axum::routing::put(idp_reconcile_group))
+        .route("/orgs/{org}/idp/preview", post(idp_preview))
+        .route("/orgs/{org}/idp/apply", post(idp_apply))
         .route("/orgs/{org}/webhooks", get(list_webhooks).post(create_webhook))
         .route("/orgs/{org}/webhooks/{id}", patch(patch_webhook).delete(delete_webhook))
         .route("/orgs/{org}/webhooks/{id}/deliveries", get(webhook_deliveries))
@@ -519,7 +569,28 @@ pub fn router(state: PortalState) -> Router {
             "/orgs/{org}/snapshots/{id}",
             axum::routing::delete(revoke_snapshot),
         )
+        .route("/orgs/{org}/snapshots/{id}/pin", post(pin_snapshot))
         .route("/snapshots/{token}", get(open_snapshot))
+        // Decision records (`service::decisions`): versions live beside a task labelled "Decision".
+        .route("/tasks/{id}/decision", get(get_decision))
+        .route("/tasks/{id}/decision/versions", post(suggest_decision))
+        .route("/tasks/{id}/decision/versions/{n}/{verdict}", post(decide_decision))
+        .route("/tasks/{id}/decision/reviews", post(record_decision_review))
+        .route("/tasks/{id}/decisions", get(task_decisions))
+        .route("/orgs/{org}/snapshots/{id}/decisions", get(snapshot_decisions))
+        .route("/workspaces/{ws}/work-orders", get(list_work_orders).post(create_work_order))
+        .route("/work-orders/{id}", get(get_work_order))
+        .route("/work-orders/{id}/{step}", post(step_work_order))
+        .route("/work-orders/{id}/releases", get(list_boundary_releases).post(propose_boundary_release))
+        .route("/boundary-releases/{id}", get(get_boundary_release))
+        .route("/boundary-releases/{id}/{step}", post(step_boundary_release))
+        .route("/work-orders/{id}/evidence-grants", get(list_evidence_grants).post(create_evidence_grant))
+        .route("/work-orders/{id}/evidence-grants/preview", post(preview_evidence_grant))
+        .route("/evidence-grants/{id}", get(get_evidence_grant))
+        .route("/evidence-grants/{id}/read", post(read_evidence_grant))
+        .route("/evidence-grants/{id}/revoke", post(revoke_evidence_grant))
+        .route("/work-orders/{id}/deliverable", get(get_deliverable))
+        .route("/work-orders/{id}/deliverable/{step}", post(step_deliverable))
         .route("/orgs/{org}/handoffs", get(list_handoffs).post(offer_handoff))
         .route("/orgs/{org}/handoffs/{id}", get(get_handoff))
         .route("/orgs/{org}/handoffs/{id}/accept", post(accept_handoff))
@@ -540,6 +611,10 @@ pub fn router(state: PortalState) -> Router {
         .route("/tasks/{id}/move", post(move_task))
         .route("/tasks/{id}/work", get(get_task_work).post(post_task_work))
         .route("/tasks/{id}/work/renew", post(renew_task_work))
+        .route("/orgs/{org}/control-room", get(control_room))
+        .route("/tasks/{id}/control", get(get_task_control))
+        .route("/tasks/{id}/control/pause", post(pause_task_dispatch))
+        .route("/tasks/{id}/control/resume", post(resume_task_dispatch))
         .route("/tasks/{id}/request-approval", post(request_task_approval))
         .route("/tasks/{id}/approve", post(decide_task_approval))
         .route("/tasks/{id}/reject", post(reject_task_approval))
@@ -582,6 +657,9 @@ pub fn router(state: PortalState) -> Router {
         )
         .route("/admin/orgs", get(admin_orgs))
         .route("/admin/stats", get(admin_stats))
+        .route("/admin/health", get(admin_health))
+        .route("/admin/health/policy", put(admin_health_policy))
+        .route("/admin/health/export", get(admin_health_export))
         .route(
             "/admin/packages/{id}/versions/{v}/block",
             post(admin_block_version),
@@ -591,13 +669,17 @@ pub fn router(state: PortalState) -> Router {
             post(admin_unblock_version),
         )
         .merge(crate::relay::api_routes())
+        .merge(crate::release_decision_http::api_routes())
         .merge(crate::federation::routes::api())
+        .merge(crate::compute_pool::routes::api())
+        .merge(p59_blocked_escalation::routes())
         .fallback(not_found);
 
     Router::new()
         .route("/", get(crate::relay::landing))
         .nest("/portal/v1", api)
         .merge(crate::relay::ui_routes())
+        .merge(crate::review_page::routes())
         .merge(crate::federation::routes::peer())
         .fallback(not_found)
         .layer(cors)
@@ -1122,6 +1204,15 @@ async fn project_summary(
     })
 }
 
+async fn project_search(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(p): Path<String>,
+    Q(q): Q<service::project_search::ProjectSearchQ>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::project_search::search(tx, u, &p, &q))
+}
+
 async fn list_workspace_milestones(
     State(s): State<PortalState>,
     Auth(c): Auth,
@@ -1173,6 +1264,65 @@ async fn patch_milestone(
     write!(s, c, |tx, u| service::project_management::patch_milestone(
         tx, u, &id, b
     ))
+}
+
+async fn list_portfolios(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(org): Path<String>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::portfolio::list_portfolios(tx, u, &org))
+}
+
+async fn create_portfolio(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(org): Path<String>,
+    JsonIn(b): JsonIn<service::portfolio::PortfolioIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::portfolio::create_portfolio(tx, u, &org, b))
+}
+
+async fn read_portfolio(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::portfolio::read_portfolio(tx, u, &id))
+}
+
+async fn review_portfolio(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::portfolio::record_review(tx, u, &id))
+}
+
+async fn share_portfolio_item(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+    JsonIn(b): JsonIn<service::portfolio::ShareIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::portfolio::share_item(tx, u, &id, b))
+}
+
+async fn withdraw_portfolio_share(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((id, share)): Path<(String, String)>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::portfolio::withdraw_share(tx, u, &id, &share))
+}
+
+async fn add_portfolio_dependency(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+    JsonIn(b): JsonIn<service::portfolio::DependencyIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::portfolio::add_dependency(tx, u, &id, b))
 }
 
 async fn delete_milestone(
@@ -1304,6 +1454,28 @@ async fn put_project_members(
     ))
 }
 
+async fn project_access(State(s): State<PortalState>, Auth(c): Auth, Path(p): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| service::project_access::access(tx, u, &p))
+}
+async fn preview_project_access(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(p): Path<String>,
+    JsonIn(b): JsonIn<service::project_access::Change>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::project_access::preview(tx, u, &p, b))
+}
+async fn apply_project_access(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(p): Path<String>,
+    JsonIn(b): JsonIn<service::project_access::ApplyIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::project_access::apply(tx, u, &p, b))
+}
+async fn my_access_notices(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
+    read!(s, c, |tx, u| service::project_access::my_notices(tx, u))
+}
 // ---------------------------------------------------------------- packages
 
 /// Scans, stores the blob (content-addressed) and records the version + listing.
@@ -1505,6 +1677,49 @@ async fn catalog(State(s): State<PortalState>, Auth(c): Auth, Q(q): Q<CatalogQ>)
     read!(s, c, |tx, u| packages::catalog(tx, u, &q))
 }
 
+/// Where imported apps came from, and (operator only) the last bundle import with its reason.
+async fn catalog_bundle_status(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
+    read!(s, c, |tx, u| crate::catalog_bundle::import::status(tx, u))
+}
+
+// ---------------------------------------------------------------- staged rollouts
+
+async fn list_rollouts(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| rollouts::list(tx, u, &org))
+}
+
+async fn create_rollout(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(org): Path<String>,
+    JsonIn(b): JsonIn<rollouts::CreateIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| rollouts::create(tx, u, &org, b))
+}
+
+async fn get_rollout(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| rollouts::get(tx, u, &id))
+}
+
+async fn report_rollout_check(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+    JsonIn(b): JsonIn<rollouts::CheckIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| rollouts::report_check(tx, u, &id, b))
+}
+
+/// `promote`, `pause`, `resume`, `stop` or `rollback`, with an optional `{"note": ...}`.
+async fn change_rollout_stage(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((id, action)): Path<(String, String)>,
+    JsonIn(b): JsonIn<rollouts::StageIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| rollouts::change_stage(tx, u, &id, &action, b))
+}
+
 #[derive(Deserialize, Default)]
 struct PendingQ {
     org: Option<String>,
@@ -1693,6 +1908,77 @@ async fn project_skill_versions(State(s): State<PortalState>, Auth(c): Auth, Pat
     read!(s, c, |tx, u| service::skills::scoped_versions(tx,u,"project",&p,&name))
 }
 
+async fn list_joint_runs(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| service::joint_run::list(tx, u, &org))
+}
+
+async fn get_joint_run(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> ApiResult {
+    read!(s, c, |tx, u| service::joint_run::get(tx, u, &org, &id))
+}
+
+async fn propose_joint_run(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    write!(s, c, |tx, u| service::joint_run::propose(tx, u, &org, b))
+}
+
+async fn approve_joint_run(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> ApiResult {
+    let user = c.user.clone();
+    let first = {
+        let (user, org, id) = (user.clone(), org.clone(), id.clone());
+        s.store.write(move |tx| service::joint_run::approve(tx, &user, &org, &id)).await
+    };
+    match first {
+        Ok(v) => Ok(Json(serde_json::to_value(v).map_err(|e| MiniError::internal(e.to_string()))?)),
+        Err(e) => {
+            // The refusal rolled the transaction back; keep a record of it in its own.
+            if e.detail.as_ref().and_then(|d| d.get("reason")).and_then(Value::as_str) == Some("sponsor_capacity") {
+                let _ = s.store.write(move |tx| service::joint_run::note_capacity_block(tx, &user, &org, &id)).await;
+            }
+            Err(e.into())
+        }
+    }
+}
+
+async fn decline_joint_run(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    write!(s, c, |tx, u| service::joint_run::decline(tx, u, &org, &id, b))
+}
+
+async fn cancel_joint_run(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> ApiResult {
+    write!(s, c, |tx, u| service::joint_run::cancel(tx, u, &org, &id))
+}
+
+async fn attempt_joint_run(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    write!(s, c, |tx, u| service::joint_run::record_attempt(tx, u, &org, &id, b))
+}
+
+async fn reconcile_joint_run(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> ApiResult {
+    write!(s, c, |tx, u| service::joint_run::reconcile(tx, u, &org, &id))
+}
+
+async fn list_kits(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| service::kits::list(tx, u, &org))
+}
+
+async fn get_kit(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, name)): Path<(String, String)>,
+    Q(q): Q<SkillQ>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::kits::get(tx, u, &org, &name, q.version))
+}
+
+async fn kit_versions(State(s): State<PortalState>, Auth(c): Auth, Path((org, name)): Path<(String, String)>) -> ApiResult {
+    read!(s, c, |tx, u| service::kits::versions(tx, u, &org, &name))
+}
+
+async fn publish_kit(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    write!(s, c, |tx, u| service::kits::publish(tx, u, &org, b))
+}
+
+async fn retract_kit(State(s): State<PortalState>, Auth(c): Auth, Path((org, name)): Path<(String, String)>) -> ApiResult {
+    write!(s, c, |tx, u| service::kits::retract(tx, u, &org, &name))
+}
+
 #[derive(Deserialize, Default)]
 struct SkillQ {
     version: Option<i64>,
@@ -1744,6 +2030,17 @@ async fn put_gateway(State(s): State<PortalState>, Auth(c): Auth, Path(org): Pat
 
 async fn meter_gateway(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
     write!(s, c, |tx, u| service::gateway::meter(tx, u, &org, b))
+}
+
+/// `GET /orgs/{org}/gateway/requests`: the gateway's decision log, scoped to what the caller's role permits.
+async fn gateway_requests(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, Q(q): Q<std::collections::BTreeMap<String, String>>) -> ApiResult {
+    let q = serde_json::to_value(q).unwrap_or_default();
+    read!(s, c, |tx, u| service::gateway_log::list(tx, u, &org, &q))
+}
+
+/// `POST /orgs/{org}/gateway/reconcile`: what the Portal booked for one Agent run next to the run's own outcome.
+async fn gateway_reconcile(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    read!(s, c, |tx, u| service::gateway_log::reconcile(tx, u, &org, &b))
 }
 
 /// Prompts with files and long histories are larger than the default 2 MB body limit.
@@ -1809,6 +2106,22 @@ async fn org_work(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<S
     read!(s, c, |tx, u| tasks::work::list(tx, u, &org, &q))
 }
 
+async fn control_room(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| tasks::run_control::room(tx, u, &org))
+}
+
+async fn get_task_control(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| tasks::run_control::get(tx, u, &id))
+}
+
+async fn pause_task_dispatch(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, JsonIn(b): JsonIn<tasks::run_control::PauseIn>) -> ApiResult {
+    write!(s, c, |tx, u| tasks::run_control::pause(tx, u, &id, b))
+}
+
+async fn resume_task_dispatch(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, JsonIn(b): JsonIn<tasks::run_control::ResumeIn>) -> ApiResult {
+    write!(s, c, |tx, u| tasks::run_control::resume(tx, u, &id, b))
+}
+
 async fn renew_task_work(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, JsonIn(b): JsonIn<tasks::work::RenewIn>) -> ApiResult {
     write!(s, c, |tx, u| tasks::work::renew(tx, u, &id, b))
 }
@@ -1850,6 +2163,37 @@ async fn publish_policy(
 ) -> ApiResult {
     write!(s, c, |tx, u| admin::publish_policy(tx, u, &org, &area)
         .map(|p| json!({"policy": p})))
+}
+
+async fn create_policy_preview(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, area)): Path<(String, String)>,
+    JsonIn(b): JsonIn<crate::service::policy_preview::PreviewIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| crate::service::policy_preview::create_preview(tx, u, &org, &area, b))
+}
+
+#[derive(Deserialize, Default)]
+struct PreviewQ {
+    team: Option<String>,
+}
+
+async fn get_policy_preview(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, area, id)): Path<(String, String, String)>,
+    Q(q): Q<PreviewQ>,
+) -> ApiResult {
+    read!(s, c, |tx, u| crate::service::policy_preview::get_preview(tx, u, &org, &area, &id, q.team.as_deref()))
+}
+
+async fn publish_policy_previewed(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, area, id)): Path<(String, String, String)>,
+) -> ApiResult {
+    write!(s, c, |tx, u| crate::service::policy_preview::publish_previewed(tx, u, &org, &area, &id))
 }
 
 #[derive(Deserialize, Default)]
@@ -1906,6 +2250,30 @@ async fn get_sso(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<St
 async fn put_sso(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
     let url = s.public_url.clone();
     write!(s, c, |tx, u| service::oidc::put_sso(tx, u, &org, b, url.as_deref()))
+}
+
+async fn get_idp_mappings(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| service::idp::get_mappings(tx, u, &org))
+}
+
+async fn put_idp_mappings(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    write!(s, c, |tx, u| service::idp::put_mappings(tx, u, &org, b))
+}
+
+async fn get_idp_grants(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| service::idp::grants(tx, u, &org))
+}
+
+async fn idp_preview(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    read!(s, c, |tx, u| service::idp::preview(tx, u, &org, b))
+}
+
+async fn idp_apply(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    write!(s, c, |tx, u| service::idp::apply(tx, u, &org, b))
+}
+
+async fn idp_reconcile_group(State(s): State<PortalState>, Auth(c): Auth, Path((org, group)): Path<(String, String)>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    write!(s, c, |tx, u| service::idp::reconcile_group(tx, u, &org, &group, b))
 }
 
 async fn oidc_start(State(s): State<PortalState>, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
@@ -2004,6 +2372,44 @@ async fn admin_orgs(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
 
 async fn admin_stats(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
     read!(s, c, |tx, u| admin::admin_stats(tx, u))
+}
+
+/// The last backup, as written by the backup tool next to the database (`backup-report.json`: `{"takenAt": <ms>}`).
+/// Recorded when it was taken and when the file last changed; a missing or unreadable file leaves the backup unknown.
+async fn read_backup_evidence(s: &PortalState) {
+    let Some(dir) = s.blobs.parent() else { return };
+    let path = dir.join("backup-report.json");
+    let Ok(text) = tokio::fs::read_to_string(&path).await else { return };
+    let Some(taken) = serde_json::from_str::<Value>(&text).ok().and_then(|v| v["takenAt"].as_i64()) else { return };
+    let seen = tokio::fs::metadata(&path).await.ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64).unwrap_or(taken);
+    s.health().record_backup(taken, seen);
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HealthPolicyIn {
+    backup_max_age_hours: i64,
+}
+
+async fn admin_health_policy(State(s): State<PortalState>, Auth(c): Auth, JsonIn(b): JsonIn<HealthPolicyIn>) -> ApiResult {
+    write!(s, c, |tx, u| admin::set_backup_policy(tx, u, b.backup_max_age_hours))
+}
+
+/// A diagnostic report the operator can save and send for help. Never sent anywhere by the portal.
+async fn admin_health_export(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
+    read_backup_evidence(&s).await;
+    let board = s.health().clone();
+    let closed = s.events().is_closed();
+    let now = mini_contract::now_ms();
+    read!(s, c, |tx, u| admin::health_export(tx, u, &board, closed, now))
+}
+
+async fn admin_health(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
+    read_backup_evidence(&s).await;
+    let board = s.health().clone();
+    let closed = s.events().is_closed();
+    let now = mini_contract::now_ms();
+    read!(s, c, |tx, u| admin::health_report(tx, u, &board, closed, now))
 }
 
 #[derive(Deserialize, Default)]
@@ -2215,6 +2621,69 @@ async fn remove_task_dependency(
     Path((id, dep_id)): Path<(String, String)>,
 ) -> ApiResult {
     write!(s, c, |tx, u| tasks::remove_dependency(tx, u, &id, &dep_id))
+}
+
+async fn get_decision(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::decisions::view(tx, u, &id))
+}
+
+async fn suggest_decision(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+    JsonIn(b): JsonIn<service::decisions::VersionIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::decisions::suggest(tx, u, &id, b))
+}
+
+/// `POST /tasks/{id}/decision/versions/{n}/approve` or `.../decline`.
+async fn decide_decision(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((id, n, verdict)): Path<(String, i64, String)>,
+) -> ApiResult {
+    let approve = match verdict.as_str() {
+        "approve" => true,
+        "decline" => false,
+        _ => return Err(MiniError::not_found("Not found.").into()),
+    };
+    write!(s, c, |tx, u| service::decisions::decide(tx, u, &id, n, approve))
+}
+
+async fn record_decision_review(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+    JsonIn(b): JsonIn<service::decisions::ReviewIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::decisions::record_review(tx, u, &id, b.kind, &b.id))
+}
+
+async fn task_decisions(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::decisions::for_work(tx, u, DecisionLinkKind::Task, &id))
+}
+
+/// The snapshot must belong to the org in the path; anything else is not found.
+async fn snapshot_decisions(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, id)): Path<(String, String)>,
+) -> ApiResult {
+    read!(s, c, |tx, u| {
+        let o = service::find_org(tx, &org)?;
+        match tx.snapshot_by_id(&id)? {
+            Some(sn) if sn.org_id == o.id => service::decisions::for_work(tx, u, DecisionLinkKind::Snapshot, &id),
+            _ => Err(MiniError::not_found("Not found.")),
+        }
+    })
 }
 
 async fn list_task_comments(
@@ -2647,6 +3116,15 @@ async fn revoke_snapshot(
     write!(s, c, |tx, u| service::snapshots::revoke(tx, u, &org, &id))
 }
 
+async fn pin_snapshot(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, id)): Path<(String, String)>,
+    JsonIn(b): JsonIn<service::snapshots::PinIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::snapshots::pin(tx, u, &org, &id, b))
+}
+
 async fn open_snapshot(
     State(s): State<PortalState>,
     MaybeAuth(c): MaybeAuth,
@@ -2660,6 +3138,148 @@ async fn open_snapshot(
     ))
 }
 
+// ---------------------------------------------------------------- cross-team work orders
+
+async fn list_work_orders(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(ws): Path<String>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::work_orders::list(tx, u, &ws))
+}
+
+async fn create_work_order(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(ws): Path<String>,
+    JsonIn(b): JsonIn<service::work_orders::WorkOrderIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::work_orders::create(tx, u, &ws, b))
+}
+
+async fn get_work_order(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::work_orders::get(tx, u, &id))
+}
+
+async fn step_work_order(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((id, step)): Path<(String, String)>,
+    JsonIn(b): JsonIn<service::work_orders::StepIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::work_orders::step(tx, u, &id, &step, b))
+}
+
+// ---------------------------------------------------------------- boundary releases (two-team approval)
+
+async fn list_boundary_releases(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::boundary_release::list(tx, u, &id))
+}
+
+async fn propose_boundary_release(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+    JsonIn(b): JsonIn<service::boundary_release::ProposeIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::boundary_release::propose(tx, u, &id, b))
+}
+
+async fn get_boundary_release(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::boundary_release::get(tx, u, &id))
+}
+
+async fn step_boundary_release(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((id, step)): Path<(String, String)>,
+    JsonIn(b): JsonIn<service::boundary_release::StepIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::boundary_release::step(tx, u, &id, &step, b))
+}
+
+// ---------------------------------------------------------------- evidence grants (an excerpt lent to one run)
+
+async fn list_evidence_grants(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::evidence_grant::list(tx, u, &id))
+}
+
+async fn preview_evidence_grant(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+    JsonIn(b): JsonIn<service::evidence_grant::GrantIn>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::evidence_grant::preview(tx, u, &id, b))
+}
+
+async fn create_evidence_grant(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+    JsonIn(b): JsonIn<service::evidence_grant::GrantIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::evidence_grant::create(tx, u, &id, b))
+}
+
+async fn get_evidence_grant(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::evidence_grant::get(tx, u, &id))
+}
+
+async fn read_evidence_grant(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+    JsonIn(b): JsonIn<service::evidence_grant::ReadIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::evidence_grant::read(tx, u, &id, b))
+}
+
+async fn revoke_evidence_grant(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+    JsonIn(b): JsonIn<service::evidence_grant::RevokeIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::evidence_grant::revoke(tx, u, &id, b))
+}
+
+// ------------------------------------------------------------------- deliverables (contract, delivery, acceptance)
+
+async fn get_deliverable(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| service::deliverable::get(tx, u, &id))
+}
+
+async fn step_deliverable(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((id, step)): Path<(String, String)>,
+    JsonIn(b): JsonIn<service::deliverable::StepIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::deliverable::step(tx, u, &id, &step, b))
+}
+
+mod p59_blocked_escalation;
 // ---------------------------------------------------------------- run handoffs
 
 /// Runs a handoff transition. A refusal comes back as `Ok(Err(..))` so its audit row commits; it is answered here.

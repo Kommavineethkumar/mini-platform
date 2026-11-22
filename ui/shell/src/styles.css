@@ -197,7 +197,11 @@ button { -webkit-tap-highlight-color: transparent; }
 
 /* ---------------------------------------------------------------- toasts, onboarding gate, misc */
 .toasts { display: contents; }
-.gate { position: fixed; inset: 0; background: var(--ground); z-index: 20; overflow: auto; }
+/* First run (frame/Frame.tsx `Gate`): the shell with its sidebar locked, and the onboarding page as the one surface
+   where the panes go. The band is bare; a strip over the inert sidebar's header drags the window in its place. */
+.shell.setup .setup-main { background: var(--ground); overflow: auto; }
+.setup-band { padding-right: 12px; }
+.setup-drag { position: absolute; left: 0; top: 0; width: var(--sbw); height: var(--band-h); z-index: 6; -webkit-app-region: drag; }
 .boot { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 12px; color: var(--muted); text-align: center; padding: 24px; background: var(--ground); }
 .sc-grid { display: grid; grid-template-columns: 1fr auto; gap: 8px 24px; font-size: var(--fs-body); align-items: center; }
 .sc-grid .k { display: flex; gap: 4px; justify-content: flex-end; align-items: center; min-height: 20px; }
