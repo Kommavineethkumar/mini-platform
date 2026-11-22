@@ -2,6 +2,7 @@
 // every failure is a PortalError with words for people (see host.ts).
 import { parseAddress, type OrgNotification } from "@mini/types";
 import { mini, toPortalError, type PortalError } from "./host";
+import type { IdpMapping, IdpPlan } from "./governance";
 import type { AccessApplied, AccessChange, AccessNotice, AccessPreview, AccessReview, AccessReviewItem, AgentRequest, AppConfig, BotInput, EffectivePolicy, GatewayReconcile, GatewayRequest, GatewayRequestLog, GatewayView, Milestone, OrgAccess, OrgTask, Person, ProjectPatch, ProjectSummary, ProjectUpdate, ReviewDecision, Skill, SkillScope, SkillVersion, Snapshot, SnapshotMeta, SsoConfig, TeamBot, AppWithSettings, AuditRow, BoardTemplate, ConfigLevel, CatalogItem, Device, EffectiveItem, Invite, InviteCreated, Listing, Me, Member, Org, Overview, PackageInfo, PackageVersion, PolicyRowDto, Project, ProjectAccess, ScopeMember, Template, TemplateItem, Webhook, WebhookCreated, Workspace } from "./types";
 import { normJob, normPools, type ComputeJob, type ComputePools } from "./compute";
 import { normRun, type JointRun } from "./jointRun";
@@ -642,3 +643,8 @@ export const releaseRecord = (o: string, id: string, version?: number): Promise<
 export const releaseSync = (o: string, id: string) => req("POST", `${relBase(o)}/${enc(id)}/sync`, {});
 export const releaseSignoff = (o: string, id: string, b: { version: number; contentHash: string; note?: string }) => req("POST", `${relBase(o)}/${enc(id)}/signoff`, b);
 export const releaseDecide = (o: string, id: string, b: { version: number; contentHash: string; choice: "proceed" | "hold"; reason: string }) => req("POST", `${relBase(o)}/${enc(id)}/decision`, b);
+// ---------------------------------------------------------------- identity-provider group onboarding
+export const idpMappings = async (o: string): Promise<IdpMapping[] | null> => { const r = await orMissing(req<any>("GET", `/orgs/${enc(o)}/idp/mappings`)); return r === null ? null : Array.isArray(r?.mappings) ? r.mappings : []; };
+export const putIdpMappings = (o: string, mappings: IdpMapping[]) => req<any>("PUT", `/orgs/${enc(o)}/idp/mappings`, { mappings }).then((r) => (Array.isArray(r?.mappings) ? r.mappings as IdpMapping[] : []));
+export const idpPreview = (o: string, groups: Record<string, string[]>) => req<IdpPlan>("POST", `/orgs/${enc(o)}/idp/preview`, { groups });
+export const idpApply = (o: string, eventId: string, groups: Record<string, string[]>) => req<IdpPlan>("POST", `/orgs/${enc(o)}/idp/apply`, { eventId, groups });
