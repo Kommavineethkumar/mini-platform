@@ -85,7 +85,7 @@ pub fn inbox(tx: &mut dyn Tx, user: &User, org: &str) -> MiniResult<Value> {
     let org = crate::service::find_org(tx, org)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let mut visible = Vec::new();
-    for item in tx.notifications(&org.id, &user.id)? {
+    for mut item in tx.notifications(&org.id, &user.id)? {
         let readable = if let Some(task) = item["taskId"].as_str() {
             match find_task(tx, task) {
                 Ok(t) if require(tx, user, Perm::ReadTasks, &Scope::of_task(&t)).is_ok() => {
@@ -101,6 +101,12 @@ pub fn inbox(tx: &mut dyn Tx, user: &User, org: &str) -> MiniResult<Value> {
             false
         };
         if readable {
+            // A task that holds a linked external review carries its summary (Prompt 39): the same feed, no second one.
+            if let Some(task) = item["taskId"].as_str().map(String::from) {
+                if let Some(summary) = crate::service::external_review::summary_for_task(tx, &task)? {
+                    item["externalReview"] = summary;
+                }
+            }
             visible.push(item);
         }
     }
