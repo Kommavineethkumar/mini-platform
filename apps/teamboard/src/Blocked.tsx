@@ -6,15 +6,20 @@ import type { BoardApi } from "./portal";
 import { MAX_DEPENDENCIES, blockerCandidates } from "./plan";
 import { openBlockers } from "./triage";
 
-/** The calm question asked before a blocked task is started anyway. */
+/** The calm question asked before a blocked task is started anyway. Without `onConfirm` (the reader does not run the
+ *  board, so the portal would refuse the override) it only says why the card stays and what it waits on. */
 export function BlockedMoveDialog({ title, columnName, blockers, onCancel, onConfirm }: {
-  title: string; columnName: string; blockers: BlockedBy[]; onCancel: () => void; onConfirm: () => void;
+  title: string; columnName: string; blockers: BlockedBy[]; onCancel: () => void; onConfirm?: () => void;
 }) {
   return (
-    <Dialog title="Move a blocked task?" sub={title} width={420} onClose={onCancel}
-      footer={<><Button onClick={onCancel}>Cancel</Button><Button kind="primary" icon="right" onClick={onConfirm}>Move anyway</Button></>}>
+    <Dialog title={onConfirm ? "Move a blocked task?" : "This task is blocked"} sub={title} width={420} onClose={onCancel}
+      footer={onConfirm
+        ? <><Button onClick={onCancel}>Cancel</Button><Button kind="primary" icon="right" onClick={onConfirm}>Move anyway</Button></>
+        : <Button kind="primary" onClick={onCancel}>OK</Button>}>
       <div class="gate">
-        <p class="gate-p">This task is still waiting on unfinished work. Moving it to <b>{columnName}</b> starts it before that work is done.</p>
+        {onConfirm
+          ? <p class="gate-p">This task is still waiting on unfinished work. Moving it to <b>{columnName}</b> starts it before that work is done.</p>
+          : <p class="gate-p">This task is still waiting on unfinished work, so it cannot move to <b>{columnName}</b> yet. A project manager or admin can start it before then.</p>}
         {blockers.length > 0 ? (
           <>
             <div class="cap">Waiting on</div>

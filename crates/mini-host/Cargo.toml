@@ -11,6 +11,14 @@ build = "build.rs"
 default = ["caps"]
 # Wire mini_caps::vault::Vault and mini_caps::pty::PtyManager in automatically.
 caps = []
+# Tests only, through the dev-dependency on this crate below (no binary turns it on): the embedded catalog carries the
+# checksums of the packages/*.minipkg actually embedded, so tests do not depend on when they were last built (build.rs).
+bundled-catalog-from-disk = []
+
+[build-dependencies]
+sha2 = { workspace = true }
+hex = { workspace = true }
+serde_json = { workspace = true }
 
 [dependencies]
 mini-contract = { workspace = true }
@@ -56,6 +64,7 @@ time = { version = "0.3", features = ["parsing"] }
 tempfile = { workspace = true }
 
 [dev-dependencies]
+mini-host = { path = ".", features = ["bundled-catalog-from-disk"] }
 tracing-subscriber = { workspace = true }
 # Already in the tree through axum's ws feature; used by tests as a WebSocket client.
 tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect"] }

@@ -2717,6 +2717,247 @@ async function companyEndToEnd() {
   } finally { R.rec?.close(); R.shellRec?.close(); await model.close(); }
 }
 
+// ---- Live Browser walkthrough (Prompt 41): Alice presents in the Browser on host A, Bob follows in the Browser on host B.
+// Each host is its own disposable profile with its own Chromium engine, cookie jar and account; the only link between
+// them is the walkthrough room. A local test site tells the two Browsers apart by a sign-in cookie that only Alice's
+// Browser gets, so "Bob opened it with his own sign-in" is a request without that cookie, and every page the site
+// served is on record. Run with `--app dev.mini.browser`, and MINI_ENGINE_LOCAL_DEV_MINI_ENGINE_CHROMIUM pointing at a
+// Chromium (Chrome for Testing) build: tabs are driven by the host's Chromium engine and shown as frames in the shell.
+
+/** The local test site. `signedIn` on each request: it carried Alice's session cookie. */
+async function walkthroughSite() {
+  const cookie = `sid=${randomBytes(9).toString("hex")}`, token = `tok${randomBytes(9).toString("hex")}`;
+  const seen = [];
+  const doc = (title, body, signedIn) => `<!doctype html><meta charset="utf-8"><title>${title}</title><h1>${title}</h1>${body}` +
+    // the page reports every selection, so the harness sees the highlight that Bob's Browser looks up
+    `<script>document.addEventListener("selectionchange",()=>{const t=String(getSelection()).trim();if(t)fetch("/sel?t="+encodeURIComponent(t))});` +
+    // Alice's copy selects the passage she wants to point at, as if she had dragged over it
+    (signedIn ? `addEventListener("load",()=>{const e=document.getElementById("hl");if(e)getSelection().selectAllChildren(e)});` : "") + `</script>`;
+  const srv = createHttpServer((q, r) => {
+    const u = new URL(q.url, "http://site");
+    const signedIn = (q.headers.cookie ?? "").includes(cookie);
+    seen.push({ path: u.pathname, search: u.search, signedIn, t: Date.now() });
+    const send = (status, title, body = "", headers = {}) => { r.writeHead(status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", ...headers }); r.end(title ? doc(title, body, signedIn) : ""); };
+    switch (u.pathname) {
+      case "/signin": return send(302, "", "", { "set-cookie": `${cookie}; Path=/; HttpOnly; SameSite=Lax`, location: `/guide?lang=en&token=${token}` });
+      case "/guide": return send(200, "Install guide", `<p>Start here.</p><p id="hl">Install the tool</p><form><input name="q" value=""></form>`);
+      case "/next": return send(200, "Next steps", "<p>Configure it.</p>");
+      case "/later": return send(200, "Later page", "<p>Shared after Bob was removed.</p>");
+      // a members page: signed out it sends you to sign in
+      case "/members": return signedIn ? send(200, "Members area", "<p>Team only.</p>") : send(302, "", "", { location: "/login?next=%2Fmembers" });
+      case "/login": return send(200, "Sign in", "<form><input name=\"user\"></form>");
+      // a report: signed out it is refused in place, 403 and no redirect
+      case "/report": return signedIn ? send(200, "Team report", "<p>Numbers.</p>") : send(403, "Forbidden", "<p>You need access.</p>");
+      default: r.writeHead(u.pathname === "/sel" ? 204 : 404); return r.end();
+    }
+  });
+  await new Promise((ok) => srv.listen(0, "127.0.0.1", ok));
+  const url = `http://127.0.0.1:${srv.address().port}`;
+  return { url, cookie, token, seen, close: () => new Promise((ok) => { srv.closeAllConnections(); srv.close(() => ok()); }) };
+}
+
+async function browserWalkthrough() {
+  if (APP !== "dev.mini.browser") throw new Inconclusive(`skipped: drives the Browser UI, and --app is ${APP}`);
+  const ENGINE = "dev.mini.engine.chromium";
+  if (!process.env.MINI_ENGINE_LOCAL_DEV_MINI_ENGINE_CHROMIUM) throw new Inconclusive("skipped: set MINI_ENGINE_LOCAL_DEV_MINI_ENGINE_CHROMIUM to a Chromium binary so the hosts can open real tabs");
+  const enginePkg = resolve(root, "packages", `${ENGINE}.minipkg`);
+  if (!existsSync(enginePkg)) throw new Inconclusive(`skipped: packages/${ENGINE}.minipkg is missing (node tools/pack-apps.mjs browser-chromium)`);
+  const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
+  if (!existsSync(CHROME)) throw new Inconclusive(`Chrome not found at ${CHROME} (set CHROME=)`);
+  const m = (metrics.scenarios["browser-walkthrough"] = { claims: {} });
+  const claim = (k, v) => { m.claims[k] = v; say(`browser-walkthrough: ${k}: ${JSON.stringify(v)}`); };
+
+  for (const h of [A, B]) {
+    const { json: r } = await h.call("POST", "/api/v1/apps/install", { source: { kind: "file", path: enginePkg } });
+    if (r.status === "review") await h.call("POST", "/api/v1/apps/install/confirm", { reviewId: r.review.id, grants: r.review.capabilities.filter((c) => !c.autoGranted).map((c) => c.id) });
+    await h.call("PUT", "/api/v1/settings", { "browser.engine": ENGINE });
+  }
+  const site = await walkthroughSite();
+  const { chromium } = await import("playwright-core");
+  const browser = await chromium.launch({ executablePath: CHROME, args: ["--no-sandbox"] });
+  const shots = [];
+  try {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    // "Copy invite code" goes to the clipboard; keep what was copied where the harness can read it
+    await ctx.addInitScript(() => {
+      window.__copied = [];
+      try { Object.defineProperty(Navigator.prototype, "clipboard", { configurable: true, get: () => ({ writeText: async (t) => { window.__copied.push(String(t)); }, readText: async () => "" }) }); } catch { /* best effort */ }
+    });
+    const noToast = (v) => until("the shell's toast to go", async () => (await v.page.locator(".mini-toast").count()) === 0, 15000, 250);
+    const openBrowser = async (h) => {
+      const page = await ctx.newPage();
+      await page.goto(h.url);
+      await page.getByRole("complementary", { name: "Sidebar" }).waitFor({ timeout: 30000 })
+        .catch(async (e) => { await page.screenshot({ path: join(out, `browser-walkthrough-${h.label}-no-shell.png`) }).catch(() => {}); throw e; });
+      await page.getByRole("toolbar", { name: "Favourites and apps" }).getByRole("button", { name: "Browser", exact: true }).click({ timeout: 15000 });
+      const frame = () => page.frames().find((f) => !f.isDetached() && /dev\.mini\.browser/.test(f.url()));
+      // docked in the shell, the Browser's toolbar (and its More menu) is drawn by the shell from the app's `toolbar.state`
+      await until(`${h.label}: the Browser UI`, async () => !!frame() && (await page.getByTestId("band-more").count()) > 0, 30000, 250)
+        .catch(async (e) => {
+          await page.screenshot({ path: join(out, `browser-walkthrough-${h.label}-no-browser.png`) }).catch(() => {});
+          const labels = await frame()?.evaluate(() => [...document.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent).slice(0, 30).join("|")).catch((x) => String(x));
+          throw new Error(`${e.message} (frames: ${page.frames().map((f) => f.url()).join(", ")}; buttons: ${labels})`);
+        });
+      return { page, f: frame };
+    };
+    // a tab in the Browser on `h`, through the Browser's own action (what an agent or a link would do)
+    const openTab = async (h, path) => {
+      let r; for (let i = 0; i < 60; i++) { r = await h.call("POST", "/api/v1/actions/invoke", { action: "browser.open.v1", input: { url: site.url + path } }, { allow: ["*"] }); if (r.status === 200) break; await sleep(500); }
+      must(r.status === 200, `${h.label}: browser.open.v1 ${path}: ${r.status}`, r.json);
+    };
+    const shot = async (v, name) => { const p = join(out, `browser-walkthrough-${name}.png`); await v.page.screenshot({ path: p }).catch(() => {}); shots.push(p); };
+    // the shell's More menu lists what the Browser sent; the item asks the Browser to open its dialog in the app frame
+    const openDialog = async (v) => {
+      await until("the Live walkthrough menu item", async () => {
+        await v.page.getByTestId("band-more").click();
+        const item = v.page.getByRole("menuitem", { name: /Live walkthrough/ });
+        if (await item.count()) { await item.first().click(); return true; }
+        await v.page.keyboard.press("Escape");
+        return false;
+      }, 20000, 500);
+      await v.f().locator('[aria-label="Start a walkthrough"]').waitFor({ timeout: 10000 });
+    };
+    const barText = async (v) => ((await v.f().locator('.prompt-t[role="status"]').first().textContent({ timeout: 2000 }).catch(() => "")) ?? "").trim();
+    const alertText = async (v) => ((await v.f().locator('[aria-label="Live walkthrough"] [role="alert"]').first().textContent({ timeout: 500 }).catch(() => "")) ?? "").trim();
+    const bob = (path, after) => site.seen.filter((s) => s.path === path && !s.signedIn && s.t >= after);
+    const alice = (path) => site.seen.filter((s) => s.path === path && s.signedIn);
+    // nothing reaches Bob's Browser for `ms`: the site sees no signed-out request for `path`
+    const quiet = async (path, after, ms = 5000) => { await sleep(ms); return bob(path, after).length === 0; };
+
+    const va = await openBrowser(A), vb = await openBrowser(B);
+    // Alice signs in to the test site in her own Browser; Bob never does
+    await openTab(A, "/signin");
+    await until("Alice's signed-in guide page", () => alice("/guide").length > 0, 30000, 200);
+    await until("Alice's selection on the guide", () => site.seen.some((s) => s.path === "/sel" && s.signedIn), 15000, 200);
+
+    // ---- Alice starts and shares the first page before anyone is invited
+    await openDialog(va);
+    await va.f().getByRole("textbox", { name: "Start a walkthrough" }).fill(`Onboarding ${run}`);
+    await va.f().getByRole("button", { name: "Start", exact: true }).click();
+    await va.f().getByRole("button", { name: "Copy invite code" }).click();
+    const code = await until("the copied invite code", () => va.f().evaluate(() => window.__copied.at(-1) ?? null), 10000, 200);
+    must(/^walkthrough:/.test(code), "the copied text is not an invite code", { code: redact(code) });
+    must(!code.includes(site.cookie) && !code.includes(site.token), "the invite code carries a site secret");
+    const room = decodeURIComponent(code.slice("walkthrough:".length).split("/")[0]);
+    let t0 = Date.now();
+    // The "Invite code copied" toast is drawn by the shell over the bottom of the app frame, on top of this button. Playwright's
+    // hit check stays inside the frame, so a click now would land on the toast: wait for it to go, as a person would.
+    await noToast(va);
+    await va.f().getByRole("button", { name: "Share this page" }).click();
+    await until("the first step in the room", async () => Object.entries((await getRoom(A, room)).entries ?? {}).some(([k]) => k === "step"), 15000, 250)
+      .catch(async (e) => {
+        await shot(va, "A-no-first-step");
+        const keys = Object.keys((await getRoom(A, room)).entries ?? {});
+        const barText = async () => (await va.f().locator('[aria-label="Live walkthrough"]').first().innerText({ timeout: 1000 }).catch(() => "")).replace(/\s+/g, " ").slice(0, 300);
+        const bar = await barText();
+        await sleep(30000); // a late note tells a slow share (the 20 s CDP limit) from one that never returns
+        const later = await barText();
+        const keysLater = Object.keys((await getRoom(A, room)).entries ?? {});
+        throw new Error(`${e.message} (room ${room} keys: ${keys.join(",") || "none"}, 30 s later: ${keysLater.join(",") || "none"}; Alice's bar: ${bar}; 30 s later: ${later})`);
+      });
+
+    // ---- Bob joins with the pasted code: he is in the room but not invited, so he gets no steps
+    await openDialog(vb);
+    await vb.f().getByLabel("Join with an invite code").fill(code);
+    await vb.f().getByRole("button", { name: "Join", exact: true }).click();
+    await until("Bob's 'not invited' banner", async () => /invite you/.test(await barText(vb)), 15000, 250);
+    await until("Bob in Alice's waiting list", async () => (await va.f().getByRole("button", { name: /^Invite / }).count()) > 0, 30000, 250);
+    const uninvitedQuiet = await quiet("/guide", t0, 4000);
+    claim("uninvitedGetsNoSteps", { bobOpenedGuide: !uninvitedQuiet, bobBar: await barText(vb) });
+    must(uninvitedQuiet, "Bob's Browser opened a shared page before he was invited");
+    await shot(vb, "B-not-invited");
+
+    // ---- Alice invites Bob: his own Browser opens the page with his own sign-in, and finds the highlight
+    t0 = Date.now();
+    await va.f().getByRole("button", { name: /^Invite / }).first().click();
+    await until("Bob's Browser opening the guide", () => bob("/guide", t0).length > 0, 30000, 200);
+    const hl = await until("the highlight selected in Bob's page", () => site.seen.find((s) => s.path === "/sel" && !s.signedIn && s.t >= t0), 20000, 200);
+    const hlText = new URLSearchParams(hl.search).get("t");
+    await until("Bob's bar showing the step", async () => /Following/.test(await barText(vb)), 10000, 250);
+    claim("followWithHighlight", { bobRequests: bob("/guide", t0).map((s) => s.path + s.search), highlightSelectedInBobsPage: hlText, bobBar: await barText(vb) });
+    must(hlText === "Install the tool", "Bob's page did not select the shared highlight", { hlText });
+    must(bob("/guide", t0).every((s) => !s.search.includes("token")), "Bob's Browser was sent the presenter's token");
+    await shot(vb, "B-following");
+
+    // ---- what reached the room: cleaned address, title, step number and highlight - nothing else
+    const entries = Object.fromEntries(Object.entries((await getRoom(B, room)).entries ?? {}).filter(([, e]) => !e.tomb).map(([k, e]) => [k, e.value]));
+    const dump = JSON.stringify(entries);
+    claim("roomContents", { keys: Object.keys(entries), step: entries.step });
+    must(JSON.stringify(Object.keys(entries.step ?? {}).sort()) === JSON.stringify(["at", "highlight", "seq", "title", "url"]), "the step entry carries more than address, title, number, highlight and time", entries.step);
+    must(entries.step.url === `${site.url}/guide?lang=en` && entries.step.title === "Install guide" && entries.step.highlight === "Install the tool", "the step is not the cleaned address, title and highlight", entries.step);
+    for (const bad of [site.cookie.split("=")[1], site.token, "Start here"]) must(!dump.includes(bad), `the room carries page data it should not: ${bad.slice(0, 6)}…`);
+
+    // ---- Bob explores on his own: a new step does not move him; rejoining does
+    await vb.f().getByRole("button", { name: "Explore on my own" }).click();
+    t0 = Date.now();
+    await openTab(A, "/next");
+    await until("Alice's next page", () => alice("/next").length > 0, 30000, 200);
+    await va.f().getByRole("button", { name: "Share this page" }).click();
+    const exploringQuiet = await quiet("/next", t0, 5000);
+    const exploringBar = await barText(vb);
+    await vb.f().getByRole("button", { name: "Rejoin presenter" }).click();
+    await until("Bob's Browser opening the next page after rejoining", () => bob("/next", t0).length > 0, 20000, 200);
+    claim("exploreThenRejoin", { movedWhileExploring: !exploringQuiet, barWhileExploring: exploringBar, openedOnRejoin: bob("/next", t0).length });
+    must(exploringQuiet, "Bob's Browser followed a step while he was exploring");
+
+    // ---- a page Bob cannot open: a sign-in redirect is shown as "can't open", never retried, never with Alice's cookie
+    t0 = Date.now();
+    await openTab(A, "/members");
+    await until("Alice's members page", () => alice("/members").length > 0, 30000, 200);
+    await va.f().getByRole("button", { name: "Share this page" }).click();
+    await until("Bob's signed-out request for the members page", () => bob("/members", t0).length > 0, 20000, 200);
+    const signInAlert = await until("Bob's can't-open notice for the sign-in redirect", async () => { const a = await alertText(vb); return a || null; }, 25000, 250).catch(() => "");
+    await sleep(3000);
+    claim("signInPageNotOpened", { alert: signInAlert, bobMembersRequests: bob("/members", t0).length, signedInMembersRequests: alice("/members").length, bobLoginRequests: bob("/login", t0).length });
+    must(/can't open step/.test(signInAlert) && /sign-in/.test(signInAlert), "a sign-in redirect was not reported as can't open", { signInAlert });
+    must(bob("/members", t0).length === 1, "Bob's Browser retried the page it could not open");
+    must(alice("/members").length === 1, "the members page was opened with Alice's sign-in a second time");
+    await shot(vb, "B-cannot-open-signin");
+
+    // ---- a 403 in place (no redirect): this one depends on the host reporting the main document's status
+    t0 = Date.now();
+    await openTab(A, "/report");
+    await until("Alice's report page", () => alice("/report").length > 0, 30000, 200);
+    await va.f().getByRole("button", { name: "Share this page" }).click();
+    await until("Bob's signed-out request for the report", () => bob("/report", t0).length > 0, 20000, 200);
+    const forbiddenAlert = await until("Bob's can't-open notice for the 403", async () => { const a = await alertText(vb); return /403/.test(a) ? a : null; }, 25000, 250).catch(() => "");
+    const forbiddenBar = await barText(vb);
+    claim("forbiddenPageNotOpened", { reported: Boolean(forbiddenAlert), alert: forbiddenAlert, bar: forbiddenBar, bobReportRequests: bob("/report", t0).length });
+    await shot(vb, "B-report-403");
+
+    // ---- revocation: Bob stops following at once and gets nothing new
+    await va.f().getByRole("button", { name: /^Remove / }).first().click();
+    await until("Bob's 'took you off' banner", async () => /took you off/.test(await barText(vb)), 15000, 250);
+    t0 = Date.now();
+    await openTab(A, "/later");
+    await until("Alice's later page", () => alice("/later").length > 0, 30000, 200);
+    await va.f().getByRole("button", { name: "Share this page" }).click();
+    const revokedQuiet = await quiet("/later", t0, 5000);
+    // the room is readable by every workspace member: revocation is enforced by Bob's Browser, not by the room
+    const laterInRoom = (await getRoom(B, room)).entries?.step?.value?.url ?? null;
+    claim("revocation", { followedAfterRemoval: !revokedQuiet, bobBar: await barText(vb), stepReadableByBobsHost: laterInRoom });
+    must(revokedQuiet, "Bob's Browser followed a step after he was removed");
+
+    // ---- Alice invites him again, then leaves: Bob sees the presenter is away
+    await until("Bob back in Alice's waiting list", async () => (await va.f().getByRole("button", { name: /^Invite / }).count()) > 0, 15000, 250);
+    await va.f().getByRole("button", { name: /^Invite / }).first().click();
+    await until("Bob following again", () => bob("/later", t0).length > 0, 20000, 200);
+    const leftAt = Date.now();
+    await va.page.close();
+    await until("Bob's 'presenter is away' banner", async () => /away/.test(await barText(vb)), 60000, 500);
+    claim("presenterLeaving", { awayShownAfterMs: Date.now() - leftAt, bobBar: await barText(vb) });
+    await shot(vb, "B-presenter-away");
+
+    // checked last so every other claim above is on record whatever the host reports for a 403
+    must(forbiddenAlert, "a 403 page without a redirect was not reported as can't open in Bob's Browser", { forbiddenBar });
+    m.screenshots = shots;
+    return m.claims;
+  } finally {
+    await browser.close().catch(() => {});
+    await site.close();
+  }
+}
+
 const SCENARIOS = [
   // latency first: it must not run on a portal that was just restarted (cold caches, reconnecting hosts)
   { name: "latency", run: latency },
@@ -2727,6 +2968,7 @@ const SCENARIOS = [
   { name: "notes-brief", run: notesBrief },
   { name: "canvas-ui-live", run: canvasUiLive },
   { name: "canvas-feedback", run: canvasFeedback },
+  { name: "browser-walkthrough", run: browserWalkthrough },
   { name: "canvas-big-move", run: canvasBigMove },
   { name: "standalone-org", run: standaloneOrg },
   { name: "portal-restart", run: portalRestart },

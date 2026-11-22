@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { mini } from "@mini/sdk";
 import { userAddress } from "@mini/types";
 import { Badge, Button, Empty, ErrorNote, Icon, IconButton, Kbd, PageHead, Pill, Segmented, Skeleton, inShell } from "@mini/kit";
-import { FILTERABLE, GROUPABLE, agentNames, assigneeName, bare, inOrganisation, isBotTask, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, groupTasks, indexFromY, isEmptyValue, labelKind, missingRequired, moveLocal, visibleFields } from "./core";
+import { FILTERABLE, GROUPABLE, agentNames, assigneeName, bare, canForce, inOrganisation, isBotTask, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, groupTasks, indexFromY, isEmptyValue, labelKind, missingRequired, moveLocal, visibleFields } from "./core";
 import type { BlockedBy, BoardData, Column, Ctx, FieldDef, FieldValues, Filter, Milestone, Person, Task, TaskGroup } from "./core";
 import { apiFor, whoAmI } from "./api";
 import { BoardCollaboration, BoardMentions, useBoardPresence } from "./Collaboration";
@@ -101,7 +101,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [milestones, setMilestones] = useState<Milestone[]>([]);
   const [msFilter, setMsFilter] = useState("");
   const [msManager, setMsManager] = useState<{ focus: string | "new" | null } | null>(null);
-  const [held, setHeld] = useState<{ id: string; column: string; at: number | undefined; blockers: BlockedBy[] } | null>(null);
+  // a blocked move waiting on the reader; `refused` once the portal turned down "move anyway" (the reader cannot force)
+  const [held, setHeld] = useState<{ id: string; column: string; at: number | undefined; blockers: BlockedBy[]; refused?: boolean } | null>(null);
   const [announce, setAnnounce] = useState("");
   const [syncedAt, setSyncedAt] = useState<number | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -316,7 +317,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       if (plan) { setUndo(plan); say(moveAnnouncement(plan)); }
     } catch (e) {
       const gate = blockedGate(e);
-      if (gate) { setData((d) => (d ? { ...d, tasks: before } : d)); setMilestones((ms) => adjustProgress(ms, { milestoneId: cur.milestoneId, column }, cur.column, doneColumn)); setHeld({ id, column, at, blockers: gate.blockers }); }
+      if (gate) { setData((d) => (d ? { ...d, tasks: before } : d)); setMilestones((ms) => adjustProgress(ms, { milestoneId: cur.milestoneId, column }, cur.column, doneColumn)); setHeld({ id, column, at, blockers: gate.blockers, refused: force }); }
       else { mini.ui.toast(explain(e)); void load(); }
     } finally { busy.current--; flush(); }
   };
@@ -583,7 +584,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
       )}
       {held && (
         <BlockedMoveDialog title={tasks.find((t) => t.id === held.id)?.title ?? "This task"} columnName={columns.find((c) => c.id === held.column)?.name ?? held.column} blockers={held.blockers}
-          onCancel={() => setHeld(null)} onConfirm={() => { const h = held; setHeld(null); void applyMove(h.id, h.column, h.at, true, true); }} />
+          onCancel={() => setHeld(null)}
+          onConfirm={canForce(can) && !held.refused ? () => { const h = held; setHeld(null); void applyMove(h.id, h.column, h.at, true, true); } : undefined} />
       )}
       {helpOpen && <ShortcutsDialog canWrite={can.write} onClose={() => setHelpOpen(false)} />}
       {data && shareOpen && !personal && (

@@ -9,7 +9,9 @@ import { normJob, normPools, type ComputeJob, type ComputePools } from "./comput
 import { normRun, type JointRun } from "./jointRun";
 import { reviewsByEntry, snapshotMetaOf, type ReviewView } from "./collab";
 import { normMyFederation, normOrgFederation } from "./federation";
+import type { ExportPreview, IdentityMap, ImportReceipt, MoveBundle } from "./projectmove";
 import { isAccessRemoved } from "./projectaccess";
+import { normList, normOpened, normPreview, normRecord } from "./partnerShare";
 import { activityDays, bare } from "./util";
 import { impactApi } from "./policyImpact";
 import type { LinkData, LinkListing } from "./portfolioLinks";
@@ -142,6 +144,12 @@ export const deleteWorkspace = (ws: string) => req("DELETE", `/workspaces/${enc(
 export const projects = async (ws: string) => asList<Project>(await req("GET", `/workspaces/${enc(ws)}/projects`), "projects");
 export const createProject = (ws: string, body: { name: string; slug: string }) => req<any>("POST", `/workspaces/${enc(ws)}/projects`, body).then((r): Project => r?.project ?? r);
 export const patchProject = (p: string, body: ProjectPatch) => req<any>("PATCH", `/projects/${enc(p)}`, body).then((r): Project => r?.project ?? r);
+
+// ---------------------------------------------------------------- moving a project to another portal (Prompt 37)
+
+export const previewProjectExport = (p: string) => req<ExportPreview>("GET", `/projects/${enc(p)}/export`);
+export const exportProject = (p: string, artifactIds: string[]) => req<MoveBundle>("POST", `/projects/${enc(p)}/export`, { artifactIds });
+export const importProject = (ws: string, body: { bundle: MoveBundle; identityMap: IdentityMap; name?: string }) => req<ImportReceipt>("POST", `/workspaces/${enc(ws)}/project-imports`, body);
 
 // ---------------------------------------------------------------- project management (migration 9)
 
@@ -611,6 +619,23 @@ export const myFederation = async () => {
   return r ? normMyFederation(r) : null;
 };
 export const putMyFederation = async (receiveOrg: string | null) => normMyFederation(await req("PUT", "/me/federation", { receiveOrg }));
+
+/** Partner review (docs/PORTAL_API.md § Partner review): the pilot switch and the sharing record; `null` on a portal without the routes. */
+export const partnerShares = async (o: string) => {
+  const r = await orMissing(req("GET", `/orgs/${enc(o)}/partner-shares`));
+  return r ? normList(r) : null;
+};
+export type PartnerShareInput = { snapshotId: string; recipient: string; note?: string };
+/** Who will receive it and exactly what leaves, without sending anything. */
+export const previewPartnerShare = async (o: string, body: PartnerShareInput) => normPreview(await req("POST", `/orgs/${enc(o)}/partner-shares/preview`, body));
+export const createPartnerShare = async (o: string, body: PartnerShareInput) => normRecord((await req<any>("POST", `/orgs/${enc(o)}/partner-shares`, body))?.share);
+export const setPartnerPilot = (o: string, enabled: boolean) => req("PUT", `/orgs/${enc(o)}/partner-shares/pilot`, { enabled });
+export const revokePartnerShare = async (o: string, id: string) => {
+  const r: any = await req("DELETE", `/orgs/${enc(o)}/partner-shares/${enc(id)}`);
+  return { share: normRecord(r?.share), alreadyRevoked: r?.alreadyRevoked === true };
+};
+/** Opens a share someone on another portal sent the signed-in person; the origin checks it on every call. */
+export const openPartnerShare = async (reference: string) => normOpened(await req("POST", "/me/partner-shares/open", { reference }));
 
 /** Mentions and assignments (docs/PORTAL_API.md § Team board). */
 export const notifications = (org:string) => req<{notifications:OrgNotification[]}>("GET",`/orgs/${enc(org)}/notifications`).then(r=>r.notifications);

@@ -1303,8 +1303,12 @@ pub struct LocalListing {
 }
 
 pub fn local_catalog() -> Vec<LocalListing> {
-    let Some(file) = LOCAL_PACKAGES.get_file("catalog.json") else { return Vec::new() };
-    let Ok(items) = serde_json::from_slice::<Vec<Value>>(file.contents()) else {
+    // packages/catalog.json, as build.rs embeds it (in this crate's tests, with the checksums of the packages embedded).
+    const CATALOG: &[u8] = include_bytes!(env!("MINI_LOCAL_CATALOG"));
+    if CATALOG.is_empty() {
+        return Vec::new();
+    }
+    let Ok(items) = serde_json::from_slice::<Vec<Value>>(CATALOG) else {
         tracing::warn!("packages/catalog.json is not valid; local catalog is empty");
         return Vec::new();
     };

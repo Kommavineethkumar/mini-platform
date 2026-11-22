@@ -7,7 +7,7 @@ import { popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type 
 
 const base: ToolbarInput = {
   url: "https://github.com/mini/pull/18", title: "PR 18", isPrivate: false, agentHeld: false, agentDriving: false, web: true, loading: false, engineName: "Built-in", tabCount: 4,
-  bookmarked: false, reader: "off", zoom: 1, downloadsBusy: 0, downloadsUnseen: 0, closedCount: 2, inspectable: true, standalone: false, canShare: true, canSnooze: true,
+  bookmarked: false, reader: "off", zoom: 1, downloadsBusy: 0, downloadsUnseen: 0, closedCount: 2, inspectable: true, standalone: false, canShare: true, walkthroughOn: false, canSnooze: true,
   snoozed: [], hasPrivateTabs: false, hosted: false, hostedTabs: false,
 };
 
@@ -67,10 +67,11 @@ describe("toolbarMenu", () => {
   const ids = (i: ToolbarInput) => toolbarMenu(i).map((m) => m.id);
   it("carries what the in-pane More menu had", () => {
     const m = ids(base);
-    for (const id of ["menu:newTab", "menu:newPrivate", "menu:reopen", "menu:history", "menu:bookmarks", "zoom", "menu:copyLink", "menu:share", "menu:openSystem", "menu:find", "page:askPage", "menu:inspect", "menu:inspectPick", "snooze:tonight"]) expect(m).toContain(id);
+    for (const id of ["menu:newTab", "menu:newPrivate", "menu:reopen", "menu:history", "menu:bookmarks", "zoom", "menu:copyLink", "menu:share", "menu:walkthrough", "menu:openSystem", "menu:find", "page:askPage", "menu:inspect", "menu:inspectPick", "snooze:tonight"]) expect(m).toContain(id);
   });
   it("leaves out what does not apply", () => {
     expect(ids({ ...base, standalone: true })).not.toContain("menu:share");
+    expect(ids({ ...base, standalone: true })).not.toContain("menu:walkthrough");
     expect(ids({ ...base, inspectable: false })).not.toContain("menu:inspect");
     expect(ids({ ...base, canSnooze: false })).not.toContain("snooze:tonight");
     expect(ids({ ...base, web: false })).not.toContain("zoom");

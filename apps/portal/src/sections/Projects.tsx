@@ -5,6 +5,7 @@ import { useMemo, useState } from "preact/hooks";
 import { Button, Pill, Segmented, Select, SegBar, Stat } from "@mini/kit";
 import * as api from "../portal";
 import { mini } from "../host";
+import { ImportProjectDialog } from "./ProjectMove";
 import { EmptyState, LoadingRows, Note, Page, SearchBox, toast, useResource, PageHead } from "../kitx";
 import { useLive, useSession, type Session } from "../session";
 import { HEALTH_KIND, HEALTH_LABEL, STATUS_KIND, STATUS_LABEL, boardContext, dueText, filterRows, isoDay, rollupProjects, sortRows, summaryMap, tasksOf, totals, type ProjectRow, type RowScope, type RowSort } from "../projects";
@@ -37,6 +38,7 @@ export function Projects() {
   const s = useSession();
   const org = bare(s.org.id);
   const today = isoDay();
+  const [importing, setImporting] = useState(false);
   const wsKey = s.org.workspaces.map((w) => `${w.id}:${w.projects.length}`).join("|");
   const tasks = useResource(() => api.orgTasks(org), [org]);
   // Extra project fields (description, status, target date, lead) when the portal sends them; a failure only loses those.
@@ -71,7 +73,7 @@ export function Projects() {
   return (
     <Page>
       <PageHead title="Projects" sub="Progress, overdue work and what is yours, across every project you can see." count={all.filter((r) => r.kind === "project").length || undefined}
-        right={s.isAdmin ? <Button icon="plus" onClick={() => s.go("adminws")}>New project</Button> : undefined} />
+        right={s.isAdmin ? <><Button icon="upload" onClick={() => setImporting(true)}>Import project</Button><Button icon="plus" onClick={() => s.go("adminws")}>New project</Button></> : undefined} />
       {s.nav.params.project && !open ? <ProjectUnavailable id={s.nav.params.project} /> : <AccessNotices />}
 
       <div class="portal-stats" aria-live="polite">
@@ -104,6 +106,7 @@ export function Projects() {
         </ul>
       )}
 
+      {importing && <ImportProjectDialog org={org} workspaces={s.org.workspaces.map((w) => ({ id: bare(w.id), name: w.name }))} onClose={() => setImporting(false)} onImported={reloadAll} />}
       {open && <ProjectSheet row={open} tasks={tasksOf(open, tasks.data ?? [])} today={today} initialTab={openKey?.tab} onClose={() => setOpenKey(null)} onChanged={reloadAll} />}
     </Page>
   );

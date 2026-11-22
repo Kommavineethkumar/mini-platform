@@ -9,6 +9,7 @@ pub mod net;
 pub mod outbox;
 pub mod policy;
 pub mod routes;
+pub mod share;
 pub mod sign;
 pub mod wire;
 

@@ -44,7 +44,9 @@ const portalError = (code: string, message: string, detail?: unknown) => Object.
 // ---- the fake portal: only what these tests touch, with the portal's answers and errors
 let tasks: Task[] = [];
 let milestones: Milestone[] = [];
-let can = { write: true, delete: false, columns: false };
+let can: { write: boolean; delete: boolean; columns: boolean; force?: boolean } = { write: true, delete: false, columns: false };
+/** The portal refuses `force` from a reader who does not run the project, with the same 409 as an unforced move. */
+const overrides = (body: { force?: boolean }) => !!body.force && can.force !== false;
 let serverBlocked = new Set<string>(); // tasks the portal holds back although the board did not say so
 let cycleWith = new Set<string>(); // blockers that would close a loop
 let approveError: Error | null = null;
@@ -91,7 +93,7 @@ function installPortal() {
     if (m) {
       const t = find(m[1]!);
       if (m[2] === "move") {
-        const gated = !body.force && t.column === "todo" && body.column !== "todo" && (t.blocked || serverBlocked.has(t.id));
+        const gated = !overrides(body) && t.column === "todo" && body.column !== "todo" && (t.blocked || serverBlocked.has(t.id));
         if (gated) throw portalError("conflict", "This task is blocked by unfinished dependencies.", { reason: "blocked_by_dependencies", blockers: t.blocked ? blockersOf(t) : [{ id: "z", title: "Security sign-off" }] });
         t.column = body.column;
         return { task: { ...t } };
@@ -104,7 +106,7 @@ function installPortal() {
     m = /^tasks\/([^/]+)$/.exec(path);
     if (m && method === "PATCH") {
       const t = find(m[1]!);
-      if (body.column && !body.force && t.column === "todo" && body.column !== "todo" && (t.blocked || serverBlocked.has(t.id))) {
+      if (body.column && !overrides(body) && t.column === "todo" && body.column !== "todo" && (t.blocked || serverBlocked.has(t.id))) {
         throw portalError("conflict", "This task is blocked by unfinished dependencies.", { reason: "blocked_by_dependencies", blockers: blockersOf(t) });
       }
       for (const k of ["title", "notes", "column", "due", "milestoneId", "risk", "labels"] as const) if (k in body) (t as any)[k] = body[k];
@@ -435,6 +437,53 @@ describe("the blocked-move gate", () => {
     expect(sent("POST", /\/move$/)).toHaveLength(0);
     await click(button("Move anyway", dialog()!));
     expect(sent("POST", /^tasks\/b1\/move$/)[0]!.body).toMatchObject({ column: "doing", force: true });
+  });
+
+  it("a member who cannot force is told why the task stays, with its blockers, and is not offered Move anyway", async () => {
+    can = { write: true, delete: false, columns: false, force: false };
+    await mount();
+    await key("ArrowRight", host.querySelector('[data-task="b1"]')!, { altKey: true });
+    await flush();
+    const d = dialog()!;
+    expect(d.textContent).toContain("This task is blocked");
+    expect(d.textContent).toContain("Write docs");
+    expect(d.textContent).toContain("A project manager or admin can start it");
+    expect(button("Move anyway", d)).toBeUndefined();
+    await click(button("OK", d));
+    expect(dialog()).toBeNull();
+    expect(sent("POST", /\/move$/)).toHaveLength(0);
+    expect(host.querySelector(".tb-cols .col:nth-child(1)")!.textContent).toContain("Blocked work");
+  });
+
+  it("the same in the sheet: the save is refused with the blocker reason, not a generic error", async () => {
+    can = { write: true, delete: false, columns: false, force: false };
+    await mount();
+    await openTask("b1");
+    await choose(document.getElementById("ts-col") as HTMLSelectElement, "doing");
+    await click(button("Save", sheet()!));
+    const d = dialog()!;
+    expect(d.textContent).toContain("This task is blocked");
+    expect(d.textContent).toContain("Write docs");
+    expect(button("Move anyway", d)).toBeUndefined();
+    expect(sent("PATCH", /^tasks\/b1$/)).toHaveLength(1);
+  });
+
+  it("when an older portal does not say and then refuses the override, the board explains instead of asking again", async () => {
+    // the board believes the reader may force (no `can.force`), the portal turns the forced move down all the same
+    can = { write: true, delete: false, columns: false };
+    serverBlocked.add("a4");
+    await mount();
+    can = { ...can, force: false }; // only the fake portal learns it; the board's copy has no `force`
+    await key("ArrowRight", host.querySelector('[data-task="a4"]')!, { altKey: true });
+    await flush();
+    await click(button("Move anyway", dialog()!));
+    expect(sent("POST", /^tasks\/a4\/move$/)[1]!.body).toMatchObject({ force: true });
+    const d = dialog()!;
+    expect(d.textContent).toContain("This task is blocked");
+    expect(d.textContent).toContain("Security sign-off");
+    expect(button("Move anyway", d)).toBeUndefined();
+    expect(host.querySelector(".tb-cols .col:nth-child(1)")!.textContent).toContain("Loose task");
+    expect(sdk.mini.ui.toast).not.toHaveBeenCalled();
   });
 });
 

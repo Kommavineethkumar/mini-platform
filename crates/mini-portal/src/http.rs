@@ -397,6 +397,8 @@ pub fn router(state: PortalState) -> Router {
             get(get_project).patch(patch_project).delete(delete_project),
         )
         .route("/projects/{p}/summary", get(project_summary))
+        .route("/projects/{p}/export", get(preview_project_export).post(export_project))
+        .route("/workspaces/{ws}/project-imports", post(import_project))
         .route("/projects/{p}/search", get(project_search))
         .route(
             "/projects/{p}/milestones",
@@ -673,6 +675,7 @@ pub fn router(state: PortalState) -> Router {
         .merge(crate::federation::routes::api())
         .merge(crate::compute_pool::routes::api())
         .merge(p59_blocked_escalation::routes())
+        .merge(crate::federation::share::api())
         .fallback(not_found);
 
     Router::new()
@@ -681,6 +684,7 @@ pub fn router(state: PortalState) -> Router {
         .merge(crate::relay::ui_routes())
         .merge(crate::review_page::routes())
         .merge(crate::federation::routes::peer())
+        .merge(crate::federation::share::peer())
         .fallback(not_found)
         .layer(cors)
         .with_state(state)
@@ -1192,6 +1196,39 @@ async fn workspace_project_summaries(
     read!(s, c, |tx, u| {
         service::project_management::workspace_project_summaries(tx, u, &ws)
     })
+}
+
+async fn preview_project_export(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(p): Path<String>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::project_transfer::preview(tx, u, &p))
+}
+
+async fn export_project(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(p): Path<String>,
+    JsonIn(b): JsonIn<service::project_transfer::ExportIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::project_transfer::export(tx, u, &p, b))
+}
+
+async fn import_project(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(ws): Path<String>,
+    JsonIn(b): JsonIn<service::project_transfer::ImportIn>,
+) -> ApiResult {
+    let url = s.public_url.clone();
+    write!(s, c, |tx, u| service::project_transfer::import(
+        tx,
+        u,
+        &ws,
+        b,
+        url.as_deref()
+    ))
 }
 
 async fn project_summary(

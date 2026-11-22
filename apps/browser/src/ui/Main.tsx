@@ -28,6 +28,7 @@ import { DEFAULT_READER, ReaderControls, ReaderView, type ReaderPrefs } from "./
 import { LoadBar } from "./LoadBar";
 import { DownloadsPopover } from "./Downloads";
 import { PacketDialog } from "./PacketDialog";
+import { WalkthroughBar, WalkthroughDialog, walkthroughOn } from "./Walkthrough";
 import { AuthDialog, FileBar, PageDialog, PermissionBar } from "./Prompts";
 import { AccessBar, ControlBar, PersonalTabBar } from "./ControlBar";
 import { FailedNote, PageNote, StartingNote } from "./PageNotes";
@@ -77,6 +78,7 @@ export function Main() {
   const [menu, setMenu] = useState<Menu>(null);
   const [pageMenu, setPageMenu] = useState<PageMenu | null>(null);
   const [packetOpen, setPacketOpen] = useState(false);
+  const [walkthroughOpen, setWalkthroughOpen] = useState(false);
   const [find, setFind] = useState<{ open: boolean; text: string; idx: number; count: number; msg?: string }>({ open: false, text: "", idx: 0, count: 0 });
   const [prefs, setPrefsState] = useState<ReaderPrefs>(DEFAULT_READER);
   const setPrefs = (p: ReaderPrefs) => { setPrefsState(p); void mini.kv.set(KV.readerPrefs, p).catch(() => {}); };
@@ -394,6 +396,7 @@ export function Main() {
     engineBadge: badge?.label, engineName: shortName(engInfo), tabCount: tabs.value.tabs.filter((t) => !t.snoozedUntil && (!t.private || t.id === tab?.id)).length,
     bookmarked: !!bookmarked, reader: rd ? (rd.state === "ready" ? "ready" : "loading") : "off", zoom: zoomed,
     downloadsBusy: busy, downloadsUnseen: unseen, closedCount: closed, inspectable, standalone, canShare: !!shareData(tab),
+    walkthroughOn: walkthroughOn(),
     canSnooze: !!tab && !tab.agent && !tab.private,
     snoozed: snoozed.map((t) => ({ id: t.id, title: titleOf(t), until: snoozeLabel(t.snoozedUntil!) })),
     hasPrivateTabs: tabs.value.tabs.some((t) => t.private),
@@ -437,6 +440,7 @@ export function Main() {
         case "menu:bookmarks": await openInternal("bookmarks"); break;
         case "menu:copyLink": if (tab) mini.ui.toast((await copyText(tab.url)) ? "Link copied" : "Couldn't copy the link"); break;
         case "menu:share": await sharePage(); break;
+        case "menu:walkthrough": if (!walkthroughOn()) setWalkthroughOpen(true); break;
         case "menu:openSystem": if (tab && web) window.open(tab.url, "_blank", "noopener"); break;
         case "menu:find": openFind(); break;
         case "menu:inspect": runCommand("browser.inspect"); break;
@@ -562,8 +566,10 @@ export function Main() {
 
       {tab?.agent && <ControlBar tab={tab} />}
       {tab && !tab.agent && <PersonalTabBar tab={tab} />}
+      <WalkthroughBar />
 
       {packetOpen && <PacketDialog excerptOf={(id) => { const r = readers.value[id]; return r && r.state === "ready" ? r.article.text?.slice(0, 1200) : undefined; }} onClose={() => setPacketOpen(false)} />}
+      {walkthroughOpen && !walkthroughOn() && <WalkthroughDialog onClose={() => setWalkthroughOpen(false)} />}
       {auth && auth.kind === "auth" && <AuthDialog key={auth.requestId} prompt={auth} />}
       {pageDialog && pageDialog.kind === "dialog" && !auth && <PageDialog key={pageDialog.requestId} prompt={pageDialog} host={tabHost} />}
 
@@ -588,6 +594,7 @@ export function Main() {
           <MenuItem icon="link" onClick={async () => { setMenu(null); if (tab) mini.ui.toast((await copyText(tab.url)) ? "Link copied" : "Couldn't copy the link"); }}>Copy link</MenuItem>
           {!standalone && <MenuItem icon="send" disabled={!shareData(tab)} onClick={() => { setMenu(null); void sharePage(); }}>Share page…</MenuItem>}
           {!standalone && <MenuItem icon="send" onClick={() => { setMenu(null); setPacketOpen(true); }}>Send research packet…</MenuItem>}
+          {!standalone && <MenuItem icon="users" disabled={walkthroughOn()} onClick={() => { setMenu(null); setWalkthroughOpen(true); }}>Live walkthrough…</MenuItem>}
           <MenuItem icon="popout" onClick={() => { setMenu(null); if (tab && web) window.open(tab.url, "_blank", "noopener"); }}>Open in system browser</MenuItem>
           <MenuItem icon="search" shortcut="⌘F" onClick={() => { setMenu(null); openFind(); }}>Find in page</MenuItem>
           {web && tab && <PageActions tabId={tab.id} onDone={() => setMenu(null)} />}

@@ -12,6 +12,7 @@ import {
 import { fmtDate, fmtTime, plural } from "../util";
 import { ProjectAccess } from "./ProjectAccess";
 import { MembershipEditor } from "./Memberships";
+import { ExportProjectDialog } from "./ProjectMove";
 import { ProjectHome } from "./ProjectHome";
 import { ProjectSearch } from "./ProjectSearch";
 import { Progress, openBoard } from "./Projects";
@@ -34,12 +35,14 @@ export function ProjectSheet({ row, tasks, today, initialTab, onClose, onChanged
   const isProject = row.kind === "project" && !!row.projectId;
   const [tab, setTab] = useState<Tab>(isProject ? tabFrom(initialTab) ?? "home" : "overview");
   const [editing, setEditing] = useState(false);
+  const [exporting, setExporting] = useState(false);
   useEffect(() => { const t = tabFrom(initialTab); if (t) setTab(t); }, [initialTab, row.key]);
 
   return (
     <Sheet title={row.name} sub={`${row.kind === "workspace" ? "Workspace board" : row.workspaceName} · ${row.roleLabel}`} width={520} onClose={onClose}
       footer={<>
         {canEditProject(row) && <Button icon="edit" onClick={() => setEditing(true)}>Edit project</Button>}
+        {canEditProject(row) && <Button icon="download" onClick={() => setExporting(true)}>Export</Button>}
         <span style={{ flex: 1 }} />
         <Button onClick={onClose}>Close</Button>
         <Button kind="primary" icon="kanban" onClick={() => openBoard(s, row)}>Open board</Button>
@@ -57,6 +60,7 @@ export function ProjectSheet({ row, tasks, today, initialTab, onClose, onChanged
         : tab === "access" && row.projectId ? <ProjectAccess projectId={row.projectId} onChanged={onChanged} />
         : <Milestones row={row} today={today} onChanged={onChanged} />}
       {editing && <EditProject row={row} onClose={() => setEditing(false)} onSaved={onChanged} />}
+      {exporting && row.projectId && <ExportProjectDialog projectId={row.projectId} onClose={() => setExporting(false)} />}
     </Sheet>
   );
 }

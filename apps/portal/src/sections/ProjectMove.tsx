@@ -1,0 +1,161 @@
+// Moving one project to another portal (Prompt 37). The export dialog previews
+// what travels and what stays behind before any bundle exists; the import
+// dialog makes the owner decide, per person, who they become here, then shows
+// the receipt: what moved, what stayed, and who has access now. All rules live
+// in the server; ../projectmove holds the pure helpers and the wire types.
+import { useState } from "preact/hooks";
+import { Button, Checkbox, Dialog, Field, Pill, Section, Select } from "@mini/kit";
+import * as api from "../portal";
+import { Async, Note, downloadText, run, useBusy, useResource } from "../kitx";
+import {
+  bundleFileName, countsText, eligibleArtifacts, identityMap, initialChoice, parseBundle, receiptSummary,
+  mustBeMapped, sharedTargets, undecided, usedAsText,
+  type ExportPreview, type IdentityChoice, type ImportReceipt, type MoveBundle, type MoveExcluded,
+} from "../projectmove";
+
+function Excluded({ items, title = "Stays behind" }: { items: MoveExcluded[]; title?: string }) {
+  return (
+    <Section title={title} sub="Never part of a project export.">
+      <ul class="portal-list" aria-label={title}>
+        {items.map((e) => (
+          <li key={e.what} class="portal-row" style={{ display: "block" }}>
+            <strong>{e.what}</strong>{e.count != null ? ` (${e.count})` : ""}
+            <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>{e.reason}</div>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
+/** Preview, choose shared artifacts, then download the bundle. */
+export function ExportProjectDialog({ projectId, onClose }: { projectId: string; onClose: () => void }) {
+  const res = useResource<ExportPreview>(() => api.previewProjectExport(projectId), [projectId]);
+  const [picked, setPicked] = useState<Set<string> | null>(null);
+  const [busy, wrap] = useBusy();
+  const chosen = (p: ExportPreview) => picked ?? new Set(p.artifacts.filter((a) => a.selected).map((a) => a.id));
+  const save = (p: ExportPreview) => wrap(() => run(
+    { done: (b: MoveBundle) => `Saved ${bundleFileName(b.manifest)}` },
+    async () => {
+      const b = await api.exportProject(projectId, [...chosen(p)]);
+      if (!downloadText(bundleFileName(b.manifest), JSON.stringify(b, null, 2), "application/json")) throw new Error("The browser blocked the download.");
+      return b;
+    },
+    onClose,
+  ));
+  return (
+    <Dialog title="Export project" sub="Preview what travels before a file is made." width={600} onClose={onClose}
+      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy || !res.data} onClick={() => res.data && save(res.data)}>{busy ? "Exporting…" : "Export"}</Button></>}>
+      <Async res={res}>
+        {(p) => {
+          const sel = chosen(p);
+          const toggle = (id: string, on: boolean) => { const n = new Set(sel); on ? n.add(id) : n.delete(id); setPicked(n); };
+          const eligible = eligibleArtifacts(p);
+          const blocked = p.artifacts.filter((a) => !a.eligible);
+          return (
+            <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+              <Section title={`Moves: ${p.project.name}`} sub={countsText(p.counts)}>{null}</Section>
+              <Section title="Shared artifacts" sub="Only the ones you tick travel.">
+                {eligible.length === 0 ? <Note>No shared artifacts can travel.</Note> : eligible.map((a) => (
+                  <Checkbox key={a.id} checked={sel.has(a.id)} label={a.title} sub={a.kind} onChange={(on) => toggle(a.id, on)} />
+                ))}
+                {blocked.map((a) => <Note key={a.id} icon="lock">{a.title}: {a.reason}</Note>)}
+              </Section>
+              <Section title="People named in the project" sub="Names only. The importer decides who they become.">
+                <ul class="portal-list" aria-label="People named in the project">
+                  {p.identities.map((i) => <li key={i.sourceUserId} class="portal-row">{i.name} <span class="muted">({usedAsText(i.usedAs)})</span></li>)}
+                </ul>
+              </Section>
+              {p.unavailableLinks > 0 && <Note icon="link">{p.unavailableLinks} link(s) point at things that do not move; they will read as unavailable.</Note>}
+              <Excluded items={p.excluded} />
+            </div>
+          );
+        }}
+      </Async>
+    </Dialog>
+  );
+}
+
+/** Choose a bundle, map every person, import, then show the receipt. */
+export function ImportProjectDialog({ org, workspaces, onClose, onImported }: { org: string; workspaces: { id: string; name: string }[]; onClose: () => void; onImported?: () => void }) {
+  const people = useResource(() => api.members(org), [org]);
+  const [workspaceId, setWorkspaceId] = useState(workspaces[0]?.id ?? "");
+  const [bundle, setBundle] = useState<MoveBundle | null>(null);
+  const [fileErr, setFileErr] = useState("");
+  const [choice, setChoice] = useState<IdentityChoice>({});
+  const [name, setName] = useState("");
+  const [receipt, setReceipt] = useState<ImportReceipt | null>(null);
+  const [busy, wrap] = useBusy();
+
+  const pick = async (f: File | null | undefined) => {
+    setBundle(null); setFileErr("");
+    if (!f) return;
+    const r = parseBundle(await f.text());
+    if ("error" in r) return setFileErr(r.error);
+    setBundle(r.bundle); setChoice(initialChoice(r.bundle.manifest.identities));
+  };
+
+  if (receipt) return <ImportReceiptDialog receipt={receipt} onClose={onClose} />;
+
+  const ids = bundle?.manifest.identities ?? [];
+  const open = undecided(ids, choice);
+  const deciders = mustBeMapped(ids, choice);
+  const map = identityMap(ids, choice);
+  const shared = sharedTargets(choice);
+  const submit = () => map && bundle && workspaceId && wrap(() => run(
+    { done: (r: ImportReceipt) => r.alreadyImported ? "Already imported; nothing new was created." : `Imported ${r.project.name}` },
+    async () => { const r = await api.importProject(workspaceId, { bundle, identityMap: map, name: name.trim() || undefined }); setReceipt(r); return r; },
+    onImported,
+  ));
+  const opts = (people.data ?? []).filter((m) => m.status === "active" || !m.status).map((m) => ({ value: m.userId, label: m.name || m.email }));
+
+  return (
+    <Dialog title="Import project" sub="Nothing is shared until you say who each person becomes here." width={600} onClose={onClose}
+      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy || !map} onClick={submit}>{busy ? "Importing…" : "Import"}</Button></>}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        <label class="lbl" for="pm-bundle">Project file (.miniproject.json)</label>
+        <input id="pm-bundle" class="inp" type="file" accept=".json,application/json" onChange={(e) => pick((e.target as HTMLInputElement).files?.[0])} />
+        {fileErr && <div role="alert" style={{ color: "var(--danger-ink)" }}>{fileErr}</div>}
+        {bundle && (
+          <>
+            <Section title={`From: ${bundle.manifest.source.projectName}`} sub={countsText(bundle.manifest.counts)}>{null}</Section>
+            <Select label="Into workspace" value={workspaceId} options={workspaces.map((w) => ({ value: w.id, label: w.name }))} onChange={setWorkspaceId} />
+            <Field label="Name here (optional)" value={name} onInput={setName} placeholder={bundle.manifest.source.projectName} />
+            <Section title="Who is who here" sub="Source access never carries over. Leave someone behind and their assignments are reported, not applied.">
+              {ids.map((i) => (
+                <Select key={i.sourceUserId} label={`${i.name} (${usedAsText(i.usedAs)})`} value={choice[i.sourceUserId] === undefined ? "" : choice[i.sourceUserId] ?? "-"}
+                  options={[{ value: "", label: "Choose…" }, { value: "-", label: "Leave behind" }, ...opts]}
+                  onChange={(v) => setChoice({ ...choice, [i.sourceUserId]: v === "" ? undefined : v === "-" ? null : v })} />
+              ))}
+              {open.length > 0 && <Note>Decide for {open.map((i) => i.name).join(", ")} to continue.</Note>}
+              {deciders.length > 0 && <Note icon="warn">{deciders.map((i) => i.name).join(", ")} owned, wrote, decided or reviewed a decision record. Map each one to someone here; a decision record keeps who made it.</Note>}
+              {shared.length > 0 && <Note icon="warn">One person here stands in for several source people. Check that is intended.</Note>}
+            </Section>
+            <Excluded items={bundle.manifest.excluded} title="Not in this file" />
+          </>
+        )}
+      </div>
+    </Dialog>
+  );
+}
+
+/** What moved, what stayed behind, who has access: the record both owners compare. */
+export function ImportReceiptDialog({ receipt, onClose }: { receipt: ImportReceipt; onClose: () => void }) {
+  const s = receiptSummary(receipt);
+  return (
+    <Dialog title={receipt.alreadyImported ? "Already imported" : "Import receipt"} sub={`Export ${receipt.exportId}`} width={600} onClose={onClose}
+      footer={<Button kind="primary" onClick={onClose}>Done</Button>}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        <Section title="Moved" sub={s.moved}>
+          <Pill kind="ok">Source access carried: none</Pill>
+        </Section>
+        <Section title="Stayed behind">
+          <ul class="portal-list" aria-label="Stayed behind">{s.stayed.map((t) => <li key={t} class="portal-row">{t}</li>)}</ul>
+        </Section>
+        <Section title="Who has access here">
+          <ul class="portal-list" aria-label="Who has access here">{s.access.map((t) => <li key={t} class="portal-row">{t}</li>)}</ul>
+        </Section>
+      </div>
+    </Dialog>
+  );
+}
