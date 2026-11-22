@@ -1,5 +1,5 @@
 export type Health = "on_track" | "at_risk" | "off_track";
-export interface Task { id: string; title: string; column: string; columnId?: string; due?: string | null; blocked?: boolean; labels?: string[]; milestoneId?: string | null; fields?: Record<string, unknown>; assignee?: unknown; risk?: string; approvalStatus?: string }
+export interface Task { id: string; title: string; column: string; columnId?: string; due?: string | null; blocked?: boolean; labels?: string[]; milestoneId?: string | null; fields?: Record<string, unknown>; assignee?: unknown; risk?: string; approvalStatus?: string; updatedAt?: number }
 export interface Draft { done: string; next: string; blockers: string; suggestedHealth: Health }
 export interface Signoff { id: string; title: string; reviewedAt: number | null; reviewer?: string }
 export interface Update { id: string; health: Health; title?: string; body: string; createdAt: number; author?: { name: string } }
