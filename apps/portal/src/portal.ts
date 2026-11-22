@@ -11,6 +11,7 @@ import { reviewsByEntry, snapshotMetaOf, type ReviewView } from "./collab";
 import { normMyFederation, normOrgFederation } from "./federation";
 import type { ExportPreview, IdentityMap, ImportReceipt, MoveBundle } from "./projectmove";
 import { isAccessRemoved } from "./projectaccess";
+import { normList, normOpened, normPreview, normRecord } from "./partnerShare";
 import { activityDays, bare } from "./util";
 import { impactApi } from "./policyImpact";
 import type { LinkData, LinkListing } from "./portfolioLinks";
@@ -618,6 +619,23 @@ export const myFederation = async () => {
   return r ? normMyFederation(r) : null;
 };
 export const putMyFederation = async (receiveOrg: string | null) => normMyFederation(await req("PUT", "/me/federation", { receiveOrg }));
+
+/** Partner review (docs/PORTAL_API.md § Partner review): the pilot switch and the sharing record; `null` on a portal without the routes. */
+export const partnerShares = async (o: string) => {
+  const r = await orMissing(req("GET", `/orgs/${enc(o)}/partner-shares`));
+  return r ? normList(r) : null;
+};
+export type PartnerShareInput = { snapshotId: string; recipient: string; note?: string };
+/** Who will receive it and exactly what leaves, without sending anything. */
+export const previewPartnerShare = async (o: string, body: PartnerShareInput) => normPreview(await req("POST", `/orgs/${enc(o)}/partner-shares/preview`, body));
+export const createPartnerShare = async (o: string, body: PartnerShareInput) => normRecord((await req<any>("POST", `/orgs/${enc(o)}/partner-shares`, body))?.share);
+export const setPartnerPilot = (o: string, enabled: boolean) => req("PUT", `/orgs/${enc(o)}/partner-shares/pilot`, { enabled });
+export const revokePartnerShare = async (o: string, id: string) => {
+  const r: any = await req("DELETE", `/orgs/${enc(o)}/partner-shares/${enc(id)}`);
+  return { share: normRecord(r?.share), alreadyRevoked: r?.alreadyRevoked === true };
+};
+/** Opens a share someone on another portal sent the signed-in person; the origin checks it on every call. */
+export const openPartnerShare = async (reference: string) => normOpened(await req("POST", "/me/partner-shares/open", { reference }));
 
 /** Mentions and assignments (docs/PORTAL_API.md § Team board). */
 export const notifications = (org:string) => req<{notifications:OrgNotification[]}>("GET",`/orgs/${enc(org)}/notifications`).then(r=>r.notifications);

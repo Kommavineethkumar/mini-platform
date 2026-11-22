@@ -705,6 +705,28 @@ A portfolio lets a lead see the commitments several projects chose to share, and
 
 The Portal app's project home (Prompt 21) reads these same two routes for its **Across projects** section: only the portfolios the caller leads or may view, only those that include the project, and only the dependencies that touch it. A project member who is not a lead or listed viewer reads an empty list.
 
+### Partner review (Prompt 40, gated pilot)
+
+One read-only, project-scoped snapshot (at most 64 KB, live) shared with one named person on another portal. See [docs/design/partner-review.md](design/partner-review.md). The share travels as an ordinary federated direct message carrying the reference `mini-share:<origin host>/<share id>`. The content does not travel in the message. The recipient's portal fetches the content from the origin on each open and stores nothing. Body fields not listed below are refused (`400`).
+
+| Route | Who | Body → answer |
+| --- | --- | --- |
+| `PUT /orgs/{org}/partner-shares/pilot` | owner, admin | `{enabled}` → `{pilot: {enabled, updatedBy, updatedAt, canEdit}}`. Off by default. Off stops every open. Audited `partner_share.pilot`. |
+| `POST /orgs/{org}/partner-shares/preview` | can view the snapshot's project | `{snapshotId, recipient, note?}` → `{recipient: {address, portal}, allowed, blockers: [{code, message}], leavesNow: {kind: "dm", to, body}, leavesOnEachOpen: {title, kind, content, bytes, sharedBy}, staysHome, cannotRecall}`. Records and sends nothing. Blockers: `share_pilot_off`, `federation_denied`, `share_exists`. |
+| `POST /orgs/{org}/partner-shares` | can view the snapshot's project | Same body → `{share}` (the record below). It also sends the DM through the outbox. A blocker becomes `403 share_pilot_off` / `403 federation_denied` / `409 share_exists`. |
+| `GET /orgs/{org}/partner-shares` | member | `{pilot, shares: [...], cannotRecall}`. This lists the shares the caller may see: their own, and all of them for an owner or admin or anyone who can view the project. Record: `{id, snapshotId, title, recipient, conversationId, createdBy: {id, name}, createdAt, state: "live"\|"revoked"\|"snapshot_gone", revokedAt, revokedBy, openCount, lastOpenedAt, delivery: {state, attempts, nextAt, error}}`. |
+| `DELETE /orgs/{org}/partner-shares/{id}` | the sharer, owner, admin | → `{share, alreadyRevoked, cannotRecall}`. Future opens are refused. Audited `partner_share.revoke`. |
+| `POST /me/partner-shares/open` | signed-in person (recipient side) | `{reference}` → `{share: {id, origin, title, kind, content, sharedBy, sharedAt, readOnly: true, cannotRecall}}`. The answer from the origin is untrusted. Only these fields are kept, and they are bounded. |
+| `POST /fed/v1/share` | another portal, signed | `{share, recipient}`. The signature, freshness, key, limits and nonce are checked by the same code as `/fed/v1/inbox`, against this URL. The body is at most 4 KB. |
+
+The origin checks the following on each open, in order: the signature, then the nonce (`401 replay`), then the share. The share must exist, the recipient must be the named person, and the signer must be that person's portal. Any mismatch gets `404 share_unavailable`, and the answer does not say whether the share exists. Next, the share must not be revoked, the snapshot must still be live, the pilot switch must be on, and the federation policy must still reach the signer. Each failure gets `403 share_revoked`. Opens are audited as `partner_share.open` and refusals as `partner_share.open_refused` with the code.
+
+The recipient's portal reports what happened to the recipient:
+
+- `400 federation_disabled` when it has no federation of its own or the origin does not federate.
+- `502 origin_unreachable` when the origin cannot be reached.
+- the origin's own `share_revoked` / `share_unavailable` otherwise.
+
 ## Extensions implemented beyond v1 spec
 
 * Policy area `publishing`: `{approverCanApproveOrg: bool, publishRequires: "member"|"developer"}`; policy area `devices`: `{approval: "auto"|"if_compliant"|"manual", minVersion?, …}` (migration 6 rewrites `requireApproval`; PL-4).

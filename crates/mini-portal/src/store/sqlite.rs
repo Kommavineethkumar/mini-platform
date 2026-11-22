@@ -678,6 +678,31 @@ CREATE TABLE IF NOT EXISTS portfolio_reviews(
   reviewed_by TEXT NOT NULL, reviewed_at INTEGER NOT NULL, snapshot TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS portfolio_reviews_latest ON portfolio_reviews(portfolio_id, reviewed_at DESC);
 "# },
+    // Partner review pilot (docs/design/partner-review.md): an org's switch for it, and each read-only project artifact it
+    // shared with one person on another portal. The record outlives its snapshot (no foreign key: the snapshot sweep
+    // hard-deletes expired snapshots, and the origin team still sees what was shared, with whom, and how often it was
+    // opened). At most one live partner share per snapshot.
+    Migration { name: "fed_partner_shares", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS fed_share_pilot(
+  org_id TEXT PRIMARY KEY REFERENCES orgs(id) ON DELETE CASCADE,
+  enabled INTEGER NOT NULL, updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS fed_shares(
+  id TEXT PRIMARY KEY,
+  org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  snapshot_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  recipient TEXT NOT NULL,
+  conversation_id TEXT NULL,
+  message_id TEXT NULL,
+  created_by TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  revoked_at INTEGER NULL,
+  revoked_by TEXT NULL,
+  open_count INTEGER NOT NULL DEFAULT 0,
+  last_opened_at INTEGER NULL);
+CREATE INDEX IF NOT EXISTS fed_shares_org ON fed_shares(org_id, created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS fed_shares_live ON fed_shares(snapshot_id) WHERE revoked_at IS NULL;
+"# },
 ];
 
 /// One step of the schema, known by a name that never changes. A database records the names it applied
@@ -1574,6 +1599,24 @@ fn comment_row(r: &Row) -> rusqlite::Result<TaskComment> {
     })
 }
 
+const FED_SHARE_COLS: &str = "id, org_id, snapshot_id, title, recipient, conversation_id, message_id, created_by, created_at, revoked_at, revoked_by, open_count, last_opened_at";
+fn fed_share_row(r: &Row) -> rusqlite::Result<crate::federation::share::ShareRow> {
+    Ok(crate::federation::share::ShareRow {
+        id: r.get(0)?,
+        org_id: r.get(1)?,
+        snapshot_id: r.get(2)?,
+        title: r.get(3)?,
+        recipient: r.get(4)?,
+        conversation_id: r.get(5)?,
+        message_id: r.get(6)?,
+        created_by: r.get(7)?,
+        created_at: r.get(8)?,
+        revoked_at: r.get(9)?,
+        revoked_by: r.get(10)?,
+        open_count: r.get(11)?,
+        last_opened_at: r.get(12)?,
+    })
+}
 const SNAP_COLS: &str = "id, org_id, token_hash, title, kind, content, visibility, workspace_id, project_id, created_by, created_at, expires_at, revoked_at, revoked_by, pinned_at, pinned_by";
 fn snap_row(r: &Row) -> rusqlite::Result<SnapshotRow> {
     Ok(SnapshotRow {
@@ -4448,6 +4491,53 @@ impl Tx for SqliteTx<'_> {
     }
     fn fed_outside(&mut self, conversation_id: &str) -> MiniResult<Vec<Address>> {
         self.many("SELECT address FROM fed_outside WHERE conversation_id = ?1 ORDER BY address", params![conversation_id], |r| parse_col(r, 0, address_of))
+    }
+    fn fed_share_pilot(&mut self, org_id: &str) -> MiniResult<Option<(bool, String, i64)>> {
+        self.one("SELECT enabled, updated_by, updated_at FROM fed_share_pilot WHERE org_id = ?1", params![org_id], |r| {
+            Ok((r.get::<_, i64>(0)? != 0, r.get(1)?, r.get(2)?))
+        })
+    }
+    fn fed_put_share_pilot(&mut self, org_id: &str, enabled: bool, by: &str, at: i64) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO fed_share_pilot(org_id, enabled, updated_by, updated_at) VALUES (?1,?2,?3,?4)
+             ON CONFLICT(org_id) DO UPDATE SET enabled = excluded.enabled, updated_by = excluded.updated_by, updated_at = excluded.updated_at",
+            params![org_id, enabled as i64, by, at],
+        )?;
+        Ok(())
+    }
+    fn fed_share_insert(&mut self, s: &crate::federation::share::ShareRow) -> MiniResult<()> {
+        self.exec(
+            &format!("INSERT INTO fed_shares({FED_SHARE_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)"),
+            params![
+                s.id,
+                s.org_id,
+                s.snapshot_id,
+                s.title,
+                s.recipient,
+                s.conversation_id,
+                s.message_id,
+                s.created_by,
+                s.created_at,
+                s.revoked_at,
+                s.revoked_by,
+                s.open_count,
+                s.last_opened_at
+            ],
+        )?;
+        Ok(())
+    }
+    fn fed_share_by_id(&mut self, id: &str) -> MiniResult<Option<crate::federation::share::ShareRow>> {
+        self.one(&format!("SELECT {FED_SHARE_COLS} FROM fed_shares WHERE id = ?1"), params![id], fed_share_row)
+    }
+    fn fed_shares_for_org(&mut self, org_id: &str) -> MiniResult<Vec<crate::federation::share::ShareRow>> {
+        self.many(&format!("SELECT {FED_SHARE_COLS} FROM fed_shares WHERE org_id = ?1 ORDER BY created_at DESC, id DESC LIMIT 500"), params![org_id], fed_share_row)
+    }
+    fn fed_share_revoke(&mut self, id: &str, at: i64, by: &str) -> MiniResult<bool> {
+        Ok(self.exec("UPDATE fed_shares SET revoked_at = ?2, revoked_by = ?3 WHERE id = ?1 AND revoked_at IS NULL", params![id, at, by])? > 0)
+    }
+    fn fed_share_opened(&mut self, id: &str, at: i64) -> MiniResult<()> {
+        self.exec("UPDATE fed_shares SET open_count = open_count + 1, last_opened_at = ?2 WHERE id = ?1", params![id, at])?;
+        Ok(())
     }
     fn fed_nonce_seen(&mut self, host: &str, nonce: &str, at: i64) -> MiniResult<bool> {
         Ok(self.exec("INSERT OR IGNORE INTO fed_nonces(host, nonce, at) VALUES (?1,?2,?3)", params![host, nonce, at])? == 0)

@@ -10,19 +10,31 @@ import { bare, fmtTime, plural } from "../util";
 import type { Skill, SkillScope, SnapshotMeta } from "../types";
 import { packetOf, type PacketView, type ReviewView } from "../collab";
 import type { Session } from "../session";
+import { OpenPartnerShare, PartnerShares, ShareWithPartner } from "./PartnerReview";
 
-type Tab = "snapshots" | "skills";
+type Tab = "snapshots" | "partners" | "skills";
+const isTab = (t: string | undefined): t is Tab => t === "snapshots" || t === "partners" || t === "skills";
 
 export function Shared() {
   const s = useSession();
-  const [tab, setTab] = useState<Tab>(s.nav.params.tab === "skills" ? "skills" : "snapshots");
-  useEffect(() => { if (s.nav.params.tab === "skills" || s.nav.params.tab === "snapshots") setTab(s.nav.params.tab); }, [s.nav.params.tab]);
+  const [tab, setTab] = useState<Tab>(isTab(s.nav.params.tab) ? s.nav.params.tab : "snapshots");
+  useEffect(() => { if (isTab(s.nav.params.tab)) setTab(s.nav.params.tab); }, [s.nav.params.tab]);
   return (
     <Page>
-      <PageHead title="Shared and skills" sub="Snapshots your teammates shared, and the instructions your organisation, workspaces and projects give their agents." />
-      <Tabs<Tab> label="Shared and skills" value={tab} onChange={setTab} items={[{ value: "snapshots", label: "Shared snapshots" }, { value: "skills", label: "Team skills" }]} />
-      {tab === "snapshots" ? <Snapshots /> : <Skills />}
+      <PageHead title="Shared and skills" sub="Snapshots your teammates shared, partner reviews, and the instructions your organisation, workspaces and projects give their agents." />
+      <Tabs<Tab> label="Shared and skills" value={tab} onChange={setTab} items={[{ value: "snapshots", label: "Shared snapshots" }, { value: "partners", label: "Partner review" }, { value: "skills", label: "Team skills" }]} />
+      {tab === "snapshots" ? <Snapshots /> : tab === "partners" ? <Partners initial={s.nav.params.ref} /> : <Skills />}
     </Page>
+  );
+}
+
+/** Partner review: what this organisation shared and its record, and opening what a partner shared with you. */
+function Partners({ initial }: { initial?: string }) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
+      <OpenPartnerShare initial={initial} Body={({ view }) => <SnapshotBody view={view} />} />
+      <PartnerShares />
+    </div>
   );
 }
 
@@ -114,11 +126,16 @@ function SnapshotSheet({ id, onClose, onDelete }: { id: string; onClose: () => v
   const snap = res.data;
   const packet = snap ? packetOf(snap.body) : null;
   const reviews = useResource(() => (packet && snap?.projectId ? api.packetReviews(s.org.id, snap.projectId, id) : Promise.resolve(new Map<number, ReviewView[]>())), [id, snap?.projectId, !!packet]);
+  const [sharing, setSharing] = useState(false);
+  // Partner review is for project snapshots, by whoever made one or an org admin; the portal checks again.
+  const canShare = !!snap?.projectId && canDeleteSnapshot(snap, s.me.user.id, s.org);
   return (
     <Sheet title={snap?.title ?? "Shared snapshot"} sub={snap ? `${snapshotLabel(snap.kind)} · shared by ${snap.authorName ?? s.nameOf(snap.authorId)} · ${fmtTime(snap.createdAt)}` : undefined} width={520} onClose={onClose}
       footer={snap ? <>
         {canDeleteSnapshot(snap, s.me.user.id, s.org) && <Button kind="danger" icon="trash" onClick={() => void onDelete(snap)}>Delete</Button>}
         <span style={{ flex: 1 }} />
+        {canShare && <Button icon="link" onClick={() => setSharing(true)}>Share with a partner</Button>}
+        {sharing && <ShareWithPartner snap={snap} onClose={() => setSharing(false)} />}
         <CopyButton text={JSON.stringify(snap.body, null, 2)} label="Copy contents" />
       </> : undefined}>
       {res.error && !snap ? <ErrorState error={res.error.code === "not_found" ? "This snapshot is gone, has expired, or is not shared with you." : res.error} onRetry={res.error.code === "not_found" ? undefined : res.reload} />

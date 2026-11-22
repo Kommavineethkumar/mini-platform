@@ -670,6 +670,7 @@ pub fn router(state: PortalState) -> Router {
         .merge(crate::federation::routes::api())
         .merge(crate::compute_pool::routes::api())
         .merge(p59_blocked_escalation::routes())
+        .merge(crate::federation::share::api())
         .fallback(not_found);
 
     Router::new()
@@ -678,6 +679,7 @@ pub fn router(state: PortalState) -> Router {
         .merge(crate::relay::ui_routes())
         .merge(crate::review_page::routes())
         .merge(crate::federation::routes::peer())
+        .merge(crate::federation::share::peer())
         .fallback(not_found)
         .layer(cors)
         .with_state(state)
