@@ -3,7 +3,7 @@
 
 mod p59_escalation;
 
-use super::{Backend, CountTable, Tx};
+use super::{Backend, CountTable, PortfolioDependency, PortfolioReview, PortfolioRow, PortfolioShare, Tx};
 use crate::model::*;
 use crate::tasks::{Board, Column, TaskComment, TaskRow};
 use mini_contract::{ErrorCode, MiniError, MiniResult, ScopeKind};
@@ -646,6 +646,38 @@ CREATE TABLE IF NOT EXISTS deliverables(
   work_order_id TEXT NOT NULL UNIQUE REFERENCES work_orders(id) ON DELETE CASCADE,
   state TEXT NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 "# },
+    // Portfolios (`service::portfolio`): projects a lead coordinates, the commitments each project chose to share, and the
+    // cross-project dependencies on them. A withdrawn share keeps its row so a dependency can say it is no longer visible.
+    Migration { name: "portfolios", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS portfolios(
+  id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, name TEXT NOT NULL,
+  lead_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS portfolio_projects(
+  portfolio_id TEXT NOT NULL REFERENCES portfolios(id) ON DELETE CASCADE,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, PRIMARY KEY(portfolio_id, project_id));
+CREATE TABLE IF NOT EXISTS portfolio_viewers(
+  portfolio_id TEXT NOT NULL REFERENCES portfolios(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, PRIMARY KEY(portfolio_id, user_id));
+CREATE TABLE IF NOT EXISTS portfolio_shares(
+  id TEXT PRIMARY KEY, portfolio_id TEXT NOT NULL REFERENCES portfolios(id) ON DELETE CASCADE,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, kind TEXT NOT NULL, item_id TEXT NOT NULL,
+  shared_by TEXT NOT NULL, shared_at INTEGER NOT NULL, withdrawn_at INTEGER NULL,
+  UNIQUE(portfolio_id, kind, item_id));
+CREATE TABLE IF NOT EXISTS portfolio_dependencies(
+  id TEXT PRIMARY KEY, portfolio_id TEXT NOT NULL REFERENCES portfolios(id) ON DELETE CASCADE,
+  share_id TEXT NOT NULL REFERENCES portfolio_shares(id) ON DELETE CASCADE,
+  dependent_kind TEXT NOT NULL, dependent_id TEXT NOT NULL,
+  dependent_project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
+  UNIQUE(share_id, dependent_kind, dependent_id));
+"# },
+    // The lead's review marks, for "changed since the last review".
+    Migration { name: "portfolio_reviews", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS portfolio_reviews(
+  id TEXT PRIMARY KEY, portfolio_id TEXT NOT NULL REFERENCES portfolios(id) ON DELETE CASCADE,
+  reviewed_by TEXT NOT NULL, reviewed_at INTEGER NOT NULL, snapshot TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS portfolio_reviews_latest ON portfolio_reviews(portfolio_id, reviewed_at DESC);
+"# },
 ];
 
 /// One step of the schema, known by a name that never changes. A database records the names it applied
@@ -868,6 +900,21 @@ fn notifications_shape(c: &Connection) -> MiniResult<()> {
 /// The `user_version` of a database with every migration applied: how many it applied. Branches append migrations, so
 /// tests compare with this instead of a number.
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
+
+const SHARE_SELECT: &str = "SELECT id, portfolio_id, project_id, kind, item_id, shared_by, shared_at, withdrawn_at FROM portfolio_shares";
+
+fn share_row(r: &Row) -> rusqlite::Result<PortfolioShare> {
+    Ok(PortfolioShare {
+        id: r.get(0)?,
+        portfolio_id: r.get(1)?,
+        project_id: r.get(2)?,
+        kind: r.get(3)?,
+        item_id: r.get(4)?,
+        shared_by: r.get(5)?,
+        shared_at: r.get(6)?,
+        withdrawn_at: r.get(7)?,
+    })
+}
 
 fn ensure_columns(c: &Connection, specs: &[(&str, &str, &str)]) -> MiniResult<()> {
     for &(table, column, ddl) in specs {
@@ -2288,6 +2335,166 @@ impl Tx for SqliteTx<'_> {
             |r| r.get(0),
         )?
         .ok_or_else(|| MiniError::internal("dependency count query returned no row"))
+    }
+    fn insert_portfolio(&mut self, p: &PortfolioRow) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO portfolios(id, org_id, name, lead_user_id, created_at) VALUES (?1,?2,?3,?4,?5)",
+            params![p.id, p.org_id, p.name, p.lead_user_id, p.created_at],
+        )?;
+        for project_id in &p.project_ids {
+            self.exec(
+                "INSERT INTO portfolio_projects(portfolio_id, project_id) VALUES (?1,?2)",
+                params![p.id, project_id],
+            )?;
+        }
+        for user_id in &p.viewer_ids {
+            self.exec(
+                "INSERT INTO portfolio_viewers(portfolio_id, user_id) VALUES (?1,?2)",
+                params![p.id, user_id],
+            )?;
+        }
+        Ok(())
+    }
+    fn portfolio_ids_for_user(&mut self, org_id: &str, user_id: &str) -> MiniResult<Vec<String>> {
+        self.many(
+            "SELECT id FROM portfolios WHERE org_id = ?1 AND (lead_user_id = ?2 OR id IN (SELECT portfolio_id FROM portfolio_viewers WHERE user_id = ?2)) ORDER BY name, id",
+            [org_id, user_id],
+            |r| r.get(0),
+        )
+    }
+    fn portfolio_by_id(&mut self, id: &str) -> MiniResult<Option<PortfolioRow>> {
+        let head = self.one(
+            "SELECT id, org_id, name, lead_user_id, created_at FROM portfolios WHERE id = ?1",
+            [id],
+            |r| {
+                Ok(PortfolioRow {
+                    id: r.get(0)?,
+                    org_id: r.get(1)?,
+                    name: r.get(2)?,
+                    lead_user_id: r.get(3)?,
+                    created_at: r.get(4)?,
+                    project_ids: Vec::new(),
+                    viewer_ids: Vec::new(),
+                })
+            },
+        )?;
+        let Some(mut row) = head else {
+            return Ok(None);
+        };
+        row.project_ids = self.many(
+            "SELECT project_id FROM portfolio_projects WHERE portfolio_id = ?1 ORDER BY project_id",
+            [id],
+            |r| r.get(0),
+        )?;
+        row.viewer_ids = self.many(
+            "SELECT user_id FROM portfolio_viewers WHERE portfolio_id = ?1 ORDER BY user_id",
+            [id],
+            |r| r.get(0),
+        )?;
+        Ok(Some(row))
+    }
+    fn insert_portfolio_share(&mut self, s: &PortfolioShare) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO portfolio_shares(id, portfolio_id, project_id, kind, item_id, shared_by, shared_at, withdrawn_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+            params![s.id, s.portfolio_id, s.project_id, s.kind, s.item_id, s.shared_by, s.shared_at, s.withdrawn_at],
+        )?;
+        Ok(())
+    }
+    fn portfolio_share_by_id(&mut self, id: &str) -> MiniResult<Option<PortfolioShare>> {
+        self.one(
+            &format!("{SHARE_SELECT} WHERE id = ?1"),
+            [id],
+            share_row,
+        )
+    }
+    fn portfolio_share_by_item(
+        &mut self,
+        portfolio_id: &str,
+        kind: &str,
+        item_id: &str,
+    ) -> MiniResult<Option<PortfolioShare>> {
+        self.one(
+            &format!("{SHARE_SELECT} WHERE portfolio_id = ?1 AND kind = ?2 AND item_id = ?3"),
+            params![portfolio_id, kind, item_id],
+            share_row,
+        )
+    }
+    fn portfolio_shares(&mut self, portfolio_id: &str) -> MiniResult<Vec<PortfolioShare>> {
+        self.many(
+            &format!("{SHARE_SELECT} WHERE portfolio_id = ?1 ORDER BY shared_at, id"),
+            [portfolio_id],
+            share_row,
+        )
+    }
+    fn set_portfolio_share_withdrawn(&mut self, id: &str, at: Option<i64>) -> MiniResult<()> {
+        self.exec(
+            "UPDATE portfolio_shares SET withdrawn_at = ?2 WHERE id = ?1",
+            params![id, at],
+        )?;
+        Ok(())
+    }
+    fn insert_portfolio_dependency(&mut self, d: &PortfolioDependency) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO portfolio_dependencies(id, portfolio_id, share_id, dependent_kind, dependent_id, dependent_project_id, created_by, created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+            params![d.id, d.portfolio_id, d.share_id, d.dependent_kind, d.dependent_id, d.dependent_project_id, d.created_by, d.created_at],
+        )?;
+        Ok(())
+    }
+    fn portfolio_dependencies(
+        &mut self,
+        portfolio_id: &str,
+    ) -> MiniResult<Vec<PortfolioDependency>> {
+        self.many(
+            "SELECT id, portfolio_id, share_id, dependent_kind, dependent_id, dependent_project_id, created_by, created_at FROM portfolio_dependencies WHERE portfolio_id = ?1 ORDER BY created_at, id",
+            [portfolio_id],
+            |r| {
+                Ok(PortfolioDependency {
+                    id: r.get(0)?,
+                    portfolio_id: r.get(1)?,
+                    share_id: r.get(2)?,
+                    dependent_kind: r.get(3)?,
+                    dependent_id: r.get(4)?,
+                    dependent_project_id: r.get(5)?,
+                    created_by: r.get(6)?,
+                    created_at: r.get(7)?,
+                })
+            },
+        )
+    }
+    fn portfolio_dependency_edges(
+        &mut self,
+        org_id: &str,
+    ) -> MiniResult<Vec<(String, String, String, String)>> {
+        self.many(
+            "SELECT d.dependent_kind, d.dependent_id, s.kind, s.item_id FROM portfolio_dependencies d JOIN portfolio_shares s ON s.id = d.share_id JOIN portfolios p ON p.id = d.portfolio_id WHERE p.org_id = ?1 ORDER BY d.id",
+            [org_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+    }
+    fn insert_portfolio_review(&mut self, r: &PortfolioReview) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO portfolio_reviews(id, portfolio_id, reviewed_by, reviewed_at, snapshot) VALUES (?1,?2,?3,?4,?5)",
+            params![r.id, r.portfolio_id, r.reviewed_by, r.reviewed_at, r.snapshot],
+        )?;
+        Ok(())
+    }
+    fn latest_portfolio_review(
+        &mut self,
+        portfolio_id: &str,
+    ) -> MiniResult<Option<PortfolioReview>> {
+        self.one(
+            "SELECT id, portfolio_id, reviewed_by, reviewed_at, snapshot FROM portfolio_reviews WHERE portfolio_id = ?1 ORDER BY reviewed_at DESC, rowid DESC LIMIT 1",
+            [portfolio_id],
+            |r| {
+                Ok(PortfolioReview {
+                    id: r.get(0)?,
+                    portfolio_id: r.get(1)?,
+                    reviewed_by: r.get(2)?,
+                    reviewed_at: r.get(3)?,
+                    snapshot: r.get(4)?,
+                })
+            },
+        )
     }
     fn insert_project_update(&mut self, u: &ProjectUpdate) -> MiniResult<()> {
         self.exec("INSERT INTO project_updates(id, project_id, org_id, workspace_id, author_id, health, title, body, created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)", params![u.id, u.project_id, u.org_id, u.workspace_id, u.author_id, u.health.as_str(), u.title, u.body, u.created_at])?;

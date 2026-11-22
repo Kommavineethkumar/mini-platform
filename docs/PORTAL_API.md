@@ -689,6 +689,22 @@ The signature base is RFC 9421 § 2.5's, with `@target-uri` the inbox URL from t
 
 **Rate limits** (`429` with `Retry-After`): per client address before the signature is checked (600, then 10 a second). Once it checked out and is aligned, and before anything is stored (the nonce included, so a limited delivery's retry is not a replay): per remote portal's registrable domain (300, then 5 a second; `local/<org id>` for the loopback), per remote sender (30, then one every 2 seconds), then all portals together (2,000, then 100 a second), so a portal over its own limits spends nothing of the shared one. As it is stored: per receiving org (600, then 10 a second), per recipient (60, then one a second) and per conversation a portal opens in an org (30, then one every 20 seconds); over one of these the whole delivery is refused for now. `MINI_PORTAL_RATE_LIMIT=off` turns them off with the others.
 
+## Portfolios (several projects, one view)
+
+A portfolio lets a lead see the commitments several projects chose to share, and what waits on what across them. Nothing is shared by default: each project's lead puts a milestone or task into the portfolio, and can withdraw it.
+
+* `POST /orgs/{org}/portfolios {name, projectIds, viewerUserIds?}` → `{portfolio}` (`201`). The caller becomes the lead. `projectIds`: 2–50 projects of the org, each one the caller can view. `viewerUserIds` get the limited view.
+* `GET /orgs/{org}/portfolios` → `{portfolios}`: only those the caller leads or is a listed viewer of, with their role (`lead` or `viewer`).
+* `POST /portfolios/{id}/shares {kind: "milestone"|"task", itemId}` → `{share}`. Needs manager rights on the owning project. `DELETE /portfolios/{id}/shares/{share}` withdraws it.
+* `POST /portfolios/{id}/dependencies {dependentKind, dependentId, shareId}`: the dependent item waits on the item behind `shareId` (a live share in this portfolio), across projects. A loop is `400 invalid_input` with `detail: {reason: "dependency_cycle"}`. A milestone counts as waiting on its own tasks, so a loop through a milestone's tasks is refused too. Adding an in-project task dependency that would close such a loop is refused the same way.
+* `GET /portfolios/{id}` → `{portfolio, projects, items, dependencies, view}`.
+  * **Lead (`view: "lead"`)** also gets `atRisk` (each with `reasons`: `late_blocker`, `reopened_blocker`, `blocker_due_after_dependent`, and `decisionOwner`: the blocker project's lead, else the portfolio lead), `review` (the last review, if any), `removedSince` and, per item, `changes` since that review: `added`, `due_changed` (with `previousDue`), `completed`, `reopened`, `retitled`.
+  * **Limited viewer (`view: "limited"`)** gets shared items only (title, due, done, late) and a dependency only when both ends are shared. No notes, unshared titles, counts, review mark, risk or owner. A stranger gets `404`, never `403`.
+* `POST /portfolios/{id}/reviews` → `{review}` (`201`). Lead only. Records a snapshot of due dates, done state, titles, dependencies and shares; the next read marks what changed since. A viewer gets `403`.
+* Audit: `portfolio.create`, `portfolio.share`, `portfolio.withdraw`, `portfolio.dependency.add`, `portfolio.review`.
+
+The Portal app's project home (Prompt 21) reads these same two routes for its **Across projects** section: only the portfolios the caller leads or may view, only those that include the project, and only the dependencies that touch it. A project member who is not a lead or listed viewer reads an empty list.
+
 ## Extensions implemented beyond v1 spec
 
 * Policy area `publishing`: `{approverCanApproveOrg: bool, publishRequires: "member"|"developer"}`; policy area `devices`: `{approval: "auto"|"if_compliant"|"manual", minVersion?, …}` (migration 6 rewrites `requireApproval`; PL-4).

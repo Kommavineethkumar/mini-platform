@@ -1,0 +1,186 @@
+import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
+import { mini } from "@mini/sdk";
+import { Button, Empty, ErrorNote, Icon, Pill, Skeleton } from "@mini/kit";
+import { dayString, explain } from "./core";
+import type { Ctx } from "./core";
+import { viewClient } from "./api";
+import { buildPortfolioTimeline, buildRows, portfolioApi, summarize } from "./portfolio-model";
+import type { PortfolioData, PortfolioListing, PortfolioRow, PortfolioTimeline } from "./portfolio-model";
+import { shortDay } from "./plan";
+
+const when = (ms: number) => new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+/** The portfolio view: a lead sees every shared commitment across the projects, what changed since the last review and
+ *  what is at risk with who decides next; a listed viewer sees the shared commitments only. */
+export function Portfolio({ ctx }: { ctx: Ctx }) {
+  const api = useMemo(() => portfolioApi(viewClient(ctx.account ?? ""), ctx), [ctx.account, ctx.org]);
+  const [listing, setListing] = useState<PortfolioListing[] | null>(null);
+  const [id, setId] = useState<string>("");
+  const [data, setData] = useState<PortfolioData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [selected, setSelected] = useState<string | null>(null);
+
+  const load = useCallback(async (portfolio: string) => {
+    try { setData(await api.read(portfolio)); setError(null); } catch (e) { setError(explain(e)); }
+  }, [api]);
+
+  useEffect(() => {
+    api.list().then((l) => {
+      setListing(l);
+      const wanted = (mini.view.params as { portfolio?: string } | undefined)?.portfolio;
+      setId((cur) => cur || (l.find((p) => p.id === wanted) ?? l[0])?.id || "");
+    }).catch((e) => { setError(explain(e)); setListing([]); });
+  }, [api]);
+  useEffect(() => {
+    if (!id) return;
+    setData(null);
+    void load(id);
+    const onFocus = () => void load(id);
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [id, load]);
+  useEffect(() => { try { mini.ui?.setTitle?.(data?.portfolio.name ?? "Portfolio", "Team board"); } catch { /* not hosted */ } }, [data?.portfolio.name]);
+
+  const rows = useMemo(() => (data ? buildRows(data) : []), [data]);
+  const timeline = useMemo(() => (data ? buildPortfolioTimeline(data, rows, dayString(new Date())) : null), [data, rows]);
+  const sum = data ? summarize(data) : null;
+  const lead = data?.view === "lead";
+
+  const markReviewed = async () => {
+    if (!id || busy) return;
+    setBusy(true);
+    try { await api.review(id); await load(id); } catch (e) { setError(explain(e)); } finally { setBusy(false); }
+  };
+
+  if (listing && !listing.length && !error) {
+    return <div class="tb mini-root center compact"><Empty icon="flag" title="No portfolio yet" sub="A portfolio appears here when you lead one, or its lead lists you as a viewer." /></div>;
+  }
+  return (
+    <div class="tb mini-root pf">
+      <header class="tb-head">
+        <div class="tb-head-row">
+          {listing && listing.length > 1 ? (
+            <select class="pf-pick" aria-label="Portfolio" value={id} onChange={(e) => setId((e.target as HTMLSelectElement).value)}>
+              {listing.map((p) => <option value={p.id}>{p.name}</option>)}
+            </select>
+          ) : <h1 class="pf-title">{data?.portfolio.name ?? <Skeleton width={160} height={16} />}</h1>}
+          <span class="tb-head-sub muted">{data ? (lead ? reviewLine(data) : "Shared commitments only") : ""}</span>
+          {lead && <Button kind="primary" icon="check" disabled={busy} onClick={markReviewed}>Mark reviewed</Button>}
+        </div>
+        {sum && lead && (
+          <div class="pf-sum" role="status">
+            <Pill kind={sum.atRisk ? "danger" : "ok"} icon={sum.atRisk ? "warn" : "check"}>{sum.atRisk ? `${sum.atRisk} at risk` : "Nothing at risk"}</Pill>
+            {data?.review && <Pill kind={sum.changed || sum.removed ? "warn" : "neutral"}>{sum.changed} changed{sum.removed ? `, ${sum.removed} removed` : ""} since review</Pill>}
+          </div>
+        )}
+      </header>
+      <div class="pf-body">
+        <ErrorNote error={error} />
+        {!data && !error && <Skeleton width={320} height={120} />}
+        {data && timeline && <PortfolioTimelineView timeline={timeline} selected={selected} onSelect={setSelected} />}
+        {data && <PortfolioTable data={data} rows={rows} lead={!!lead} selected={selected} onSelect={setSelected} />}
+        {data && lead && data.removedSince && (data.removedSince.items.length > 0 || data.removedSince.dependencies.length > 0) && (
+          <section class="pf-removed" aria-label="Removed since the last review">
+            <h2>Removed since the last review</h2>
+            <ul>
+              {data.removedSince.items.map((r) => <li key={`${r.kind}:${r.itemId}`}>{r.title} <span class="muted">({r.kind}, no longer shared or deleted)</span></li>)}
+              {data.removedSince.dependencies.length > 0 && <li>{data.removedSince.dependencies.length} dependency link{data.removedSince.dependencies.length === 1 ? "" : "s"} gone</li>}
+            </ul>
+          </section>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function reviewLine(data: PortfolioData): string {
+  return data.review ? `Last reviewed ${when(data.review.reviewedAt)}` : "Not reviewed yet: nothing is marked as changed";
+}
+
+function PortfolioTimelineView({ timeline, selected, onSelect }: { timeline: PortfolioTimeline; selected: string | null; onSelect: (key: string) => void }) {
+  return (
+    <div class="tl-scroll pf-tl" role="group" aria-label="Timeline by project">
+      <div class="tl-grid" style={{ "--days": timeline.days } as never}>
+        <div class="tl-row tl-head-row">
+          <div class="tl-label tl-corner"><span class="muted">Project</span></div>
+          <div class="tl-track">
+            {timeline.weeks.map((w) => <span class="tl-wk num" style={{ left: `calc(${w.offset} * var(--day))` }}>{w.label}</span>)}
+          </div>
+        </div>
+        {timeline.lanes.map((lane) => (
+          <div class="tl-row" key={lane.projectId}>
+            <div class="tl-label"><span class="tl-name-btn">{lane.name}</span>{lane.undated.length > 0 && <span class="muted">{lane.undated.length} without a date</span>}</div>
+            <div class="tl-track pf-track">
+              {lane.markers.map((m) => (
+                <button
+                  type="button" key={m.key}
+                  class={`pf-mark${m.done ? " done" : ""}${m.late ? " late" : ""}${m.atRisk ? " risk" : ""}${selected === m.key ? " sel" : ""}`}
+                  style={{ left: `calc(${m.offset} * var(--day))` }}
+                  aria-pressed={selected === m.key}
+                  aria-label={`${m.title}, due ${shortDay(m.due)}${m.done ? ", done" : m.late ? ", late" : ""}${m.atRisk ? ", at risk" : ""}`}
+                  title={`${m.title} · ${shortDay(m.due)}`}
+                  onClick={() => onSelect(m.key)}
+                ><Icon name="flag" size={12} /></button>
+              ))}
+              <span class="tl-today" aria-hidden="true" style={{ left: `calc(${timeline.todayOffset} * var(--day) + var(--day) / 2)` }} />
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function PortfolioTable({ data, rows, lead, selected, onSelect }: { data: PortfolioData; rows: PortfolioRow[]; lead: boolean; selected: string | null; onSelect: (key: string) => void }) {
+  // Arrow keys walk the rows (each row's title is its one tab stop), so the table is usable without a pointer.
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    const here = (e.target as HTMLElement).closest("button.pf-open");
+    if (!here) return;
+    const all = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>("button.pf-open")];
+    const next = all[all.indexOf(here as HTMLButtonElement) + (e.key === "ArrowDown" ? 1 : -1)];
+    if (!next) return;
+    e.preventDefault();
+    next.focus();
+    onSelect(next.dataset.key ?? "");
+  };
+  if (!rows.length) return <p class="tv-none">Nothing is shared into this portfolio yet.</p>;
+  return (
+    <div class="pf-table-wrap" onKeyDown={onKeyDown as never}>
+      <table class="tv pf-table">
+        <caption class="tb-sr">Shared commitments across {data.projects.length} projects, with waits and risks. Use the up and down arrow keys to move between rows.</caption>
+        <thead>
+          <tr>
+            <th scope="col">Project</th><th scope="col" class="tv-c-title">Commitment</th><th scope="col">Due</th><th scope="col">Status</th>
+            {lead && <th scope="col">Since last review</th>}
+            <th scope="col">Waits on</th><th scope="col">Blocks</th>
+            {lead && <th scope="col">At risk</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.key} class={`${selected === r.key ? "sel" : ""}${r.causes.length || r.exposed ? " pf-risk" : ""}`}>
+              <td>{r.projectName}</td>
+              <td class="tv-c-title"><button type="button" class="tv-open pf-open" data-key={r.key} aria-current={selected === r.key} onClick={() => onSelect(r.key)}>{r.item.title}</button><span class="muted pf-kind">{r.item.kind}</span></td>
+              <td class="tv-c-due num">{r.item.due ? shortDay(r.item.due) : "No date"}</td>
+              <td><Pill kind={r.status === "done" ? "ok" : r.status === "late" ? "danger" : "neutral"}>{r.status === "done" ? "Done" : r.status === "late" ? "Late" : "Open"}</Pill></td>
+              {lead && <td>{r.changes.length ? r.changes.map((c) => <Pill kind="warn">{c}</Pill>) : <span class="muted">{data.review ? "No change" : "—"}</span>}</td>}
+              <td>{r.waitsOn.length ? r.waitsOn.join(", ") : <span class="muted">—</span>}</td>
+              <td>{r.blocks.length ? r.blocks.join(", ") : <span class="muted">—</span>}</td>
+              {lead && (
+                <td>
+                  {r.causes.map((c) => (
+                    <div class="pf-cause"><strong>{c.reasons.join("; ")}</strong> for {c.dependentTitle}. <span class="pf-owner">Decision: {c.owner}</span></div>
+                  ))}
+                  {!r.causes.length && r.exposed && <span class="muted">Waits on something at risk</span>}
+                  {!r.causes.length && !r.exposed && <span class="muted">—</span>}
+                </td>
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}

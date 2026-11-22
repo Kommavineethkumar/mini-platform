@@ -31,6 +31,15 @@
         "sidebar-panel"
       ],
       "default": "sidebar-panel"
+    },
+    {
+      "id": "portfolio",
+      "title": "Portfolio",
+      "slots": [
+        "full-page",
+        "pane"
+      ],
+      "default": "full-page"
     }
   ],
   "actions": [

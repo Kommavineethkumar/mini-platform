@@ -5,12 +5,15 @@ import { inOrganisation } from "./core";
 import type { Ctx } from "./core";
 import { Board } from "./Board";
 import { MyTasks } from "./MyTasks";
+import { Portfolio } from "./Portfolio";
 
 export function App() {
   const [ctx, setCtx] = useState<Ctx>(mini.context as Ctx);
   useEffect(() => mini.on("context", (c) => setCtx(c as Ctx)), []);
   const key = `${ctx.account ?? ""}|${ctx.workspace}|${ctx.project ?? ""}`;
   // a local workspace gets the personal board (kept on this device); "My tasks" lists organisation tasks, so it points there
+  // portfolios belong to an organisation, so a local workspace gets the same pointer as "My tasks"
+  if (mini.view.id === "portfolio") return inOrganisation(ctx) ? <Portfolio key={key} ctx={ctx} /> : <PersonalPointer />;
   if (!inOrganisation(ctx)) return mini.view.id === "mine" ? <PersonalPointer /> : <Board key={key} ctx={ctx} />;
   return mini.view.id === "mine" ? <MyTasks key={key} ctx={ctx} /> : <Board key={key} ctx={ctx} />;
 }

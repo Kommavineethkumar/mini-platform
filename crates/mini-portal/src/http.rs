@@ -411,6 +411,21 @@ pub fn router(state: PortalState) -> Router {
             get(list_project_updates).post(create_project_update),
         )
         .route(
+            "/orgs/{org}/portfolios",
+            get(list_portfolios).post(create_portfolio),
+        )
+        .route("/portfolios/{id}", get(read_portfolio))
+        .route("/portfolios/{id}/reviews", axum::routing::post(review_portfolio))
+        .route("/portfolios/{id}/shares", axum::routing::post(share_portfolio_item))
+        .route(
+            "/portfolios/{id}/shares/{share}",
+            axum::routing::delete(withdraw_portfolio_share),
+        )
+        .route(
+            "/portfolios/{id}/dependencies",
+            axum::routing::post(add_portfolio_dependency),
+        )
+        .route(
             "/project-updates/{id}",
             axum::routing::delete(delete_project_update),
         )
@@ -1244,6 +1259,65 @@ async fn patch_milestone(
     write!(s, c, |tx, u| service::project_management::patch_milestone(
         tx, u, &id, b
     ))
+}
+
+async fn list_portfolios(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(org): Path<String>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::portfolio::list_portfolios(tx, u, &org))
+}
+
+async fn create_portfolio(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(org): Path<String>,
+    JsonIn(b): JsonIn<service::portfolio::PortfolioIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::portfolio::create_portfolio(tx, u, &org, b))
+}
+
+async fn read_portfolio(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::portfolio::read_portfolio(tx, u, &id))
+}
+
+async fn review_portfolio(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::portfolio::record_review(tx, u, &id))
+}
+
+async fn share_portfolio_item(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+    JsonIn(b): JsonIn<service::portfolio::ShareIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::portfolio::share_item(tx, u, &id, b))
+}
+
+async fn withdraw_portfolio_share(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((id, share)): Path<(String, String)>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::portfolio::withdraw_share(tx, u, &id, &share))
+}
+
+async fn add_portfolio_dependency(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+    JsonIn(b): JsonIn<service::portfolio::DependencyIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::portfolio::add_dependency(tx, u, &id, b))
 }
 
 async fn delete_milestone(

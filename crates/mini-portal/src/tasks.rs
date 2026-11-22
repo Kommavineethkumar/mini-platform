@@ -1350,14 +1350,15 @@ fn dependency_cycle(
     task_id: &str,
     blocker_id: &str,
 ) -> MiniResult<bool> {
-    let mut graph: HashMap<String, Vec<String>> = HashMap::new();
-    for (task, dependency) in tx.task_dependency_edges(org_id)? {
-        graph.entry(task).or_default().push(dependency);
-    }
+    // The org-wide graph, not just this board's task edges: a loop can run out through a cross-project dependency
+    // (a portfolio edge) and back, or through a milestone that waits on its tasks.
+    let mut graph = crate::service::portfolio::org_dependency_graph(tx, org_id)?;
     for edges in graph.values_mut() {
         edges.sort();
     }
-    let mut queue = VecDeque::from([blocker_id.to_owned()]);
+    let node = crate::service::portfolio::node;
+    let (task_id, blocker_id) = (node("task", task_id), node("task", blocker_id));
+    let mut queue = VecDeque::from([blocker_id]);
     let mut seen = HashSet::new();
     while let Some(next) = queue.pop_front() {
         if next == task_id {
