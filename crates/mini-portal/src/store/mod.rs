@@ -3,6 +3,7 @@
 
 pub mod check_digest;
 pub mod escalation;
+pub mod external_review;
 pub mod sqlite;
 
 use crate::events::EventHub;
@@ -62,7 +63,7 @@ pub struct PortfolioReview {
 
 /// One unit of work inside a database transaction. All methods are synchronous; [`Store`] runs them
 /// on the blocking thread pool so the async runtime is never blocked.
-pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx {
+pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_review::ExternalReviewTx {
     // users
     fn user_count(&mut self) -> MiniResult<i64>;
     fn insert_user(&mut self, u: &User, password_hash: &str) -> MiniResult<()>;
