@@ -341,7 +341,7 @@ fn author_json(tx: &mut dyn Tx, author_id: &str) -> MiniResult<Value> {
     })
 }
 
-fn update_json(tx: &mut dyn Tx, update: &ProjectUpdate) -> MiniResult<Value> {
+pub(crate) fn update_json(tx: &mut dyn Tx, update: &ProjectUpdate) -> MiniResult<Value> {
     Ok(
         json!({"id": update.id, "projectId": update.project_id, "health": update.health, "title": update.title,
         "body": update.body, "author": author_json(tx, &update.author_id)?, "createdAt": update.created_at}),

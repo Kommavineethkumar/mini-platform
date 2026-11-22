@@ -1,6 +1,7 @@
 //! SQLite implementation of [`Tx`]: WAL, foreign keys on, migrations by name (`schema_migrations`), a small
 //! connection pool. SQL is kept portable: TEXT ids, INTEGER unix-ms timestamps and booleans, TEXT JSON.
 
+mod p34_check_digest;
 mod p59_escalation;
 
 use super::{Backend, CountTable, PortfolioDependency, PortfolioReview, PortfolioRow, PortfolioShare, Tx};
@@ -722,6 +723,9 @@ CREATE INDEX IF NOT EXISTS run_handoffs_from ON run_handoffs(org_id, from_user_i
 CREATE INDEX IF NOT EXISTS run_handoffs_to ON run_handoffs(org_id, to_user_id, created_at);
 CREATE INDEX IF NOT EXISTS run_handoffs_expiry ON run_handoffs(expires_at) WHERE status = 'offered';
 "# },
+    // Prompt 34: a recurring project check publishes each period's digest once (`service::check_digests`), and a project
+    // update records who opened it.
+    Migration { name: "p34_project_check_digest", hooks: &[], sql: p34_check_digest::SCHEMA },
 ];
 
 /// One step of the schema, known by a name that never changes. A database records the names it applied

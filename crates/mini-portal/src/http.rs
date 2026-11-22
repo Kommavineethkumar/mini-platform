@@ -675,6 +675,7 @@ pub fn router(state: PortalState) -> Router {
         .merge(crate::federation::routes::api())
         .merge(crate::compute_pool::routes::api())
         .merge(p59_blocked_escalation::routes())
+        .merge(p34_check_digests::routes())
         .merge(crate::federation::share::api())
         .fallback(not_found);
 
@@ -3316,6 +3317,7 @@ async fn step_deliverable(
     write!(s, c, |tx, u| service::deliverable::step(tx, u, &id, &step, b))
 }
 
+mod p34_check_digests;
 mod p59_blocked_escalation;
 
 // ---------------------------------------------------------------- run handoffs

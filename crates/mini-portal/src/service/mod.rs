@@ -6,6 +6,7 @@ pub mod access_reviews;
 pub mod admin;
 pub mod blocked_escalation;
 pub mod bots;
+pub mod check_digests;
 pub mod boundary_release;
 pub mod collab;
 pub mod decisions;
