@@ -640,6 +640,8 @@ export const openPartnerShare = async (reference: string) => normOpened(await re
 /** Mentions and assignments (docs/PORTAL_API.md § Team board). */
 export const notifications = (org:string) => req<{notifications:OrgNotification[]}>("GET",`/orgs/${enc(org)}/notifications`).then(r=>r.notifications);
 export const readNotification = (org:string,id:string) => req("POST",`/orgs/${enc(org)}/notifications/${enc(id)}/read`,{});
+/** Reads a linked external review again from its provider (Prompt 39). Never changes the task. */
+export const refreshExternalReview = (id:string) => req("POST",`/review-links/${enc(id)}/refresh`,{});
 
 // ---------------------------------------------------------------- shared compute pools (Prompt 53)
 

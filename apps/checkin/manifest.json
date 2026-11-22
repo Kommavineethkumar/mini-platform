@@ -94,6 +94,211 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "checkin.check.preview.v1",
+      "title": "Preview a recurring project check",
+      "description": "Shows what a weekly check of overdue test tasks and stale reviews would gather, who would read it and when it runs, without saving anything.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "weekday": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 6
+          },
+          "time": {
+            "type": "string"
+          },
+          "timeZone": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "filters": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "weekday",
+          "time",
+          "timeZone"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "checkin.check.save.v1",
+      "title": "Schedule a recurring project check",
+      "description": "Saves and schedules the previewed check for the current project. Its first digest waits for the owner's approval.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "weekday": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 6
+          },
+          "time": {
+            "type": "string"
+          },
+          "timeZone": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "filters": {
+            "type": "object"
+          },
+          "id": {
+            "type": "string"
+          },
+          "previewHash": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "weekday",
+          "time",
+          "timeZone",
+          "previewHash"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "checkin.check.pause.v1",
+      "title": "Pause or resume a recurring project check",
+      "description": "Pauses or resumes a recurring project check.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "checkId": {
+            "type": "string"
+          },
+          "paused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "checkId",
+          "paused"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "checkin.check.run.v1",
+      "title": "Run a recurring project check",
+      "description": "Runs this week's window of a recurring project check once. Publishes only inside Mini, as a project update, and only after the owner approved.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "checkId": {
+            "type": "string"
+          },
+          "scheduledFor": {
+            "type": "number"
+          },
+          "trigger": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "retry"
+            ]
+          }
+        },
+        "required": [
+          "checkId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "external",
+      "handler": "worker"
+    },
+    {
+      "id": "checkin.check.approve.v1",
+      "title": "Approve a recurring check's digest",
+      "description": "The owner approves a digest that waits for them (the first one, or one whose audience grew) and publishes it to the project.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "checkId": {
+            "type": "string"
+          },
+          "period": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "checkId",
+          "period"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "external",
+      "handler": "worker"
+    },
+    {
+      "id": "checkin.check.list.v1",
+      "title": "List recurring project checks",
+      "description": "Recurring checks with when they run next, what each run gathered, what failed and who saw the result.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "checkin.check.remove.v1",
+      "title": "Remove a recurring project check",
+      "description": "Removes a recurring project check and its schedule.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "checkId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "checkId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "handler": "worker"
     }
   ],
   "widgets": [
@@ -145,6 +350,10 @@
     {
       "id": "shell.views",
       "reason": "Open the Agent to refine a check-in"
+    },
+    {
+      "id": "schedule",
+      "reason": "Run your weekly project check on time with no window open, and catch the newest window missed while Mini was closed"
     }
   ],
   "roles": [

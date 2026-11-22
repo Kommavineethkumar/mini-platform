@@ -16,3 +16,21 @@ describe("worker actions", () => {
   it("drafts from the current user's board", async () => { const { ctx, calls } = context(); expect(await worker["checkin.draft.v1"]({}, ctx)).toMatchObject({ done: "- Finished", suggestedHealth: "on_track" }); expect(calls).toEqual([{ action: "teamboard.tasks.list.v1", input: { assignee: "me" } }]); });
   it("posts locally and exposes the latest update in the widget", async () => { const { ctx } = context(); await worker["checkin.post.v1"]({ done: "Shipped", health: "on_track" }, ctx); const widget = await worker["checkin.widget.latest.v1"]({}, ctx); expect(widget).toMatchObject({ kind: "list", items: [{ title: "You", subtitle: "On track" }] }); });
 });
+describe("recurring project check actions", () => {
+  it("declares the schedule capability and keeps delivery inside Mini", () => {
+    expect(manifest.capabilities.map(c => c.id)).toContain("schedule");
+    const run = manifest.actions.find(a => a.id === "checkin.check.run.v1")!;
+    expect(run.description).toMatch(/only inside Mini/);
+  });
+  it("an agent or app cannot approve a publication", async () => {
+    const { ctx } = context();
+    await expect(worker["checkin.check.approve.v1"]({ checkId: "x", period: "2026-W48" }, { ...ctx, actor: { kind: "agent" } } as WorkerCtx)).rejects.toMatchObject({ code: "forbidden" });
+  });
+  it("a host wake for a removed check removes its schedule entry", async () => {
+    const removed: unknown[] = [];
+    const { ctx } = context();
+    const c = { ...ctx, async cap(cap: string, op: string, args: any) { if (cap === "schedule") { removed.push([op, args]); return {}; } return ctx.cap(cap as any, op, args); } } as WorkerCtx;
+    expect(await worker["checkin.check.run.v1"]({ checkId: "gone", scheduledFor: 1 }, c)).toMatchObject({ run: null, unknown: true });
+    expect(removed).toEqual([["remove", { id: "pc.gone" }]]);
+  });
+});

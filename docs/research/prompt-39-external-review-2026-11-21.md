@@ -54,3 +54,10 @@ Branch `p39-external-review`, cut from `main` at `021ccfb`.
 **Provider:** a `ReviewProvider` trait with one implementation, the simulator client. It is enabled only when the portal is started with `MINI_PORTAL_REVIEW_SIMULATOR=<loopback URL>`, or in tests through `PortalState::set_review_simulator`. A URL that is not loopback is refused, so this cannot become a live connector by accident.
 
 **UI:** inbox rows for a linked task carry an `externalReview` summary (source, link, last update, state, which fields are mirrored). The inbox shows it on the row, so there is no second feed.
+
+## Re-checked against main at `60350e26` (2026-11-22), implemented on `p39-external-review-impl`
+
+* **Prompt 14 is now on main** (`d12dafb4`): it is a person's review of what their bot brought back (`review_requested` rows, gone once decided). A linked review uses the persistent `task_assigned` row instead, so it stays in the reviewer's inbox while the review is open. Prompts 21–60 are on main; nothing in them is a connector, so the local simulator stands.
+* Built as designed, with these decisions: the table is `review_links.task_id UNIQUE`; the migration is named `p39_external_review` (appended last); a reviewer is required (assigning oneself writes no inbox row, so a link always names who reviews it); reconnecting reuses the source row with a new secret, so re-linking never makes a second review; while a source is `no_access`, item deliveries are not applied, and the next successful refresh restores `active`; a delivery id is recorded only after its signature passes; sync changes publish `task.review_link` so the inbox refreshes live.
+* Not built: a standalone simulator server, a connect/link UI in Portal (routes only; the inbox row shows the link, its state and a "Check now" refresh), and project move does not carry links.
+

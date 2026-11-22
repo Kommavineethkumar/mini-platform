@@ -171,6 +171,13 @@ pub async fn serve(cfg: PortalConfig) -> anyhow::Result<RunningPortal> {
     state.federation().set_config(fed);
     let shared_bots = cfg.shared_bots.unwrap_or_else(|| matches!(std::env::var("MINI_PORTAL_SHARED_BOTS").as_deref(), Ok("1") | Ok("true")));
     state.set_shared_bots_default(shared_bots).await.map_err(|e| anyhow::anyhow!("bot sharing: {}", e.message))?;
+    // Prompt 39: linked external reviews read from a local provider simulator only, never a live service.
+    if let Ok(url) = std::env::var("MINI_PORTAL_REVIEW_SIMULATOR") {
+        match service::external_review::HttpSimulator::new(&url) {
+            Some(sim) => state.set_review_provider(Some(Arc::new(sim))),
+            None => anyhow::bail!("MINI_PORTAL_REVIEW_SIMULATOR must be a loopback http(s) URL (localhost, 127.0.0.1 or ::1), not {url}"),
+        }
+    }
     // No operator yet: the first account needs a one-time code, shown here and nowhere else.
     if let Some(code) = setup_code::issue_if_needed(&state.store).await.map_err(|e| anyhow::anyhow!("setup code: {}", e.message))? {
         println!("{}", setup_code::banner(&code, Some(&url)));

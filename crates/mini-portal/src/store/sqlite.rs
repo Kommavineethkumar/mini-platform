@@ -2,6 +2,8 @@
 //! connection pool. SQL is kept portable: TEXT ids, INTEGER unix-ms timestamps and booleans, TEXT JSON.
 
 mod p32_doc_review;
+mod p34_check_digest;
+mod p39_external_review;
 mod p59_escalation;
 
 use super::{Backend, CountTable, PortfolioDependency, PortfolioReview, PortfolioRow, PortfolioShare, Tx};
@@ -723,6 +725,13 @@ CREATE INDEX IF NOT EXISTS run_handoffs_from ON run_handoffs(org_id, from_user_i
 CREATE INDEX IF NOT EXISTS run_handoffs_to ON run_handoffs(org_id, to_user_id, created_at);
 CREATE INDEX IF NOT EXISTS run_handoffs_expiry ON run_handoffs(expires_at) WHERE status = 'offered';
 "# },
+    // Prompt 39: an external pull request or issue linked to the Mini task that holds its review (`service::external_review`).
+    // A source per project and provider scope, one link per external item (`UNIQUE(source_id, item_ref)`), and each
+    // signed delivery id recorded once, so a duplicate delivery is never applied twice.
+    Migration { name: "p39_external_review", hooks: &[], sql: p39_external_review::SCHEMA },
+    // Prompt 34: a recurring project check publishes each period's digest once (`service::check_digests`), and a project
+    // update records who opened it.
+    Migration { name: "p34_project_check_digest", hooks: &[], sql: p34_check_digest::SCHEMA },
 
     // Prompt 32: reviewing a versioned PDF together (reviews, revisions pointing at `document` snapshots, revision-tied comments).
     Migration { name: "p32_document_reviews", hooks: &[], sql: p32_doc_review::SCHEMA },
