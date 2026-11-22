@@ -198,7 +198,6 @@ Nothing has a fixed width wider than the narrowest slot; tables scroll inside th
 | Scheduled access reviews and access report | PO7, PO8 | Monthly review per workspace; each member keep/remove with reviewer and note; removals queue as approvals; "who has access to this app" report reusing the export. |
 | Role model budgets | PO9 | Gateway budgets (`portal-realtime-and-gateway.md` § 5) per role and workspace, shown on Groups and roles. |
 | Project fields, check-ins and a roadmap view | new | Fields in § 2.1; `POST /projects/{p}/updates`; a timeline view in Projects that lays projects (and milestones) on a calendar by target date, read-only for members, draggable for managers. |
-| Dependencies | T4 | `task_links`; Projects already shows a Blocked count when `blockedBy` arrives. |
 | Approval SLA escalation | PO11 | One `notify` reminder at SLA and an overdue count in the island. |
 
 ### Future (new mini-apps and add-ons; each optional, each built on the records above)
@@ -220,6 +219,7 @@ Nothing has a fixed width wider than the narrowest slot; tables scroll inside th
 5. **Audit CSV escapes formulas** (`=`, `+`, `-`, `@` get a leading `'`) because audit details carry user-typed text that a reviewer opens in a spreadsheet.
 6. **Policy "restore" writes the published JSON as the draft** using the existing draft route, so it is audited like any draft save and needs no server change.
 7. **Narrow panes get a native `<select>` section picker** instead of a custom drawer: it is accessible by default, shows the platform picker on touch, and costs no code in the kit.
+8. **Task dependencies are enforced on the server, on every path that starts work (Prompt 15).** `task_dependencies` holds one task depending on another on the same board: the same project, or two workspace-level tasks of one workspace. Cross-board links (`dependency_cross_board`), self-links and cycles are refused; a task holds at most 25. A blocked task cannot leave the first column, be claimed by a bot's host or be started by its owner (`409 blocked_by_dependencies`, naming the blockers). `force` is a person's override only: an agent or app writing for someone cannot use it. When the blocker is done the task shows unblocked and nothing starts on its own; queued bot work goes ahead at its host's next pull. Team Board names the blockers on the card and sheet, and opens one the reader can see. Cross-project graphs, milestones as blockers and bulk automation are deferred.
 
 ## 8. Owner decisions (confirmed)
 

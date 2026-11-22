@@ -5,9 +5,11 @@
 // watches is not refreshed (hiding a placement stops its refresh). `widget.changed` events carry the news, so there is no polling here
 // besides a clock that keeps "Updated 14 min ago" honest.
 import { computed, effect, signal, untracked } from "@preact/signals";
-import type { MiniEvent, WidgetState } from "@mini/types";
+import { PLACEMENT_LABEL, type MiniEvent, type WidgetState } from "@mini/types";
 import { api, explain, HostError } from "../api/client";
 import { sameContext } from "./contextSwitch";
+import { GLANCE_WIDGETS_MAX } from "./glanceModel";
+import { addMenubarWidget, hasMenubarWidget, menubarPrefs, menubarWidgetsFull, saveMenubar } from "./menubarPrefs";
 import { activeWorkspaceId, apps, appById, boot, contexts, eventTaps, openView, readSetting, toast } from "./store";
 import {
   addSidebarWidget, addTopbarWidget, instanceKey, moveSidebarWidget, parseSidebarWidgets, parseTopbarWidgets, removeSidebarWidget, serializeSidebarWidgets, setSidebarWidgetStyle,
@@ -224,8 +226,14 @@ async function addToTeam(r: PlaceRequest): Promise<void> {
  * A widget cannot go where it lists no placement: that is refused here as well as in the gallery's buttons.
  */
 export async function placeWidget(r: PlaceRequest): Promise<string> {
-  const need = r.target === "sidebar" ? "sidebar" : r.target === "topbar" ? "topbar" : "dashboard";
-  if (!r.widget.placements.includes(need)) throw new Error(`${r.widget.title} cannot be placed in the ${need === "sidebar" ? "sidebar" : need === "topbar" ? "top bar" : "Dashboard"}.`);
+  const need = r.target === "sidebar" ? "sidebar" : r.target === "topbar" ? "topbar" : r.target === "menubar" ? "menubar" : "dashboard";
+  if (!r.widget.placements.includes(need)) throw new Error(`${r.widget.title} cannot be placed in the ${need === "dashboard" ? "Dashboard" : PLACEMENT_LABEL[need].toLowerCase()}.`);
+  if (r.target === "menubar") {
+    const ref = { app: r.widget.appId, widget: r.widget.widget };
+    if (!hasMenubarWidget(menubarPrefs.value, ref) && menubarWidgetsFull(menubarPrefs.value)) throw new Error(`The menu bar holds at most ${GLANCE_WIDGETS_MAX} widgets.`);
+    await saveMenubar(addMenubarWidget(menubarPrefs.value, ref));
+    return `${r.widget.title} added to the menu bar`;
+  }
   if (r.target === "topbar") {
     if (topbarFull.value) throw new Error(`The top bar holds at most ${TOPBAR_WIDGETS_MAX} widgets.`);
     addToTopbar({ app: r.widget.appId, widget: r.widget.widget });

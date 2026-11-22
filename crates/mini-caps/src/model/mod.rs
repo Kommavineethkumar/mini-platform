@@ -111,6 +111,9 @@ pub struct Provider {
     pub api_key_field: Option<String>,
     /// Extra request headers (a gateway gets `X-Mini-Workspace`).
     pub headers: BTreeMap<String, String>,
+    /// The environment variable the key is read from, live, on every call (`apiKeyEnv`). Only the host's
+    /// own env-key providers carry it; nothing is copied into the vault.
+    pub api_key_env: Option<String>,
 }
 
 impl Provider {
@@ -166,6 +169,7 @@ pub fn parse_providers(v: Option<Value>) -> MiniResult<Vec<Provider>> {
                 .as_object()
                 .map(|o| o.iter().filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_string()))).collect())
                 .unwrap_or_default(),
+            api_key_env: p["apiKeyEnv"].as_str().filter(|s| !s.is_empty()).map(String::from),
         });
     }
     Ok(out)
@@ -194,12 +198,16 @@ pub fn active_providers(own: Option<Value>, org: &Value) -> MiniResult<Vec<Provi
     for p in &mut list {
         p.gateway = false;
         p.api_key_field = None;
+        p.api_key_env = None;
         p.headers.clear();
     }
     if let Some(g) = org["gatewayProviders"].as_array().filter(|g| !g.is_empty()) {
         let mut gw = parse_providers(Some(Value::Array(g.clone())))?;
         gw.retain(|p| p.kind != Kind::LocalAgent);
-        gw.iter_mut().for_each(|p| p.gateway = true);
+        gw.iter_mut().for_each(|p| {
+            p.gateway = true;
+            p.api_key_env = None;
+        });
         list.retain(|p| !gw.iter().any(|g| g.id == p.id));
         list.extend(gw);
     }
@@ -293,6 +301,7 @@ struct Plan {
 fn plan_for(p: &Provider, model: &str, req: &Request, env: &dyn HostEnv) -> MiniResult<Plan> {
     let key = match (&p.api_key_item, p.kind) {
         (Some(item), _) => Some(env.vault_secret(item, p.api_key_field.as_deref().unwrap_or("key"))?),
+        (None, _) if p.api_key_env.is_some() => Some(env.env_secret(p.api_key_env.as_deref().unwrap_or_default())?),
         (None, Kind::Ollama | Kind::OpenAiCompatible) => None,
         (None, _) => {
             return Err(MiniError::invalid(format!(
@@ -738,7 +747,28 @@ impl Capability for ModelCap {
                             })
                         })
                         .collect();
-                    json(json!({ "models": models }))
+                    // Every provider in effect, for grouping a picker by provider, then the host's
+                    // providers that are turned on but unusable now (shown disabled with their reason).
+                    let mut groups: Vec<Value> = providers
+                        .iter()
+                        .map(|p| {
+                            let mut row = json!({ "id": p.id, "kind": p.kind.as_str(), "available": true });
+                            if let Some(name) = &p.name {
+                                row["name"] = json!(name);
+                            }
+                            if p.gateway {
+                                row["gateway"] = json!(true);
+                            }
+                            row
+                        })
+                        .collect();
+                    if call.context.is_local() {
+                        groups.extend(call.env.unavailable_model_providers()?.into_iter().map(|mut row| {
+                            row["available"] = json!(false);
+                            row
+                        }));
+                    }
+                    json(json!({ "models": models, "providers": groups }))
                 }
                 "complete" => {
                     let mut req = Request::parse(&call.args)?;

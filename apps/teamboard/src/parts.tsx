@@ -15,11 +15,15 @@ export function AssigneeMark({ task, size = 20 }: { task: Pick<Task, "assignee" 
 /** Ref callback that focuses an element when it appears. (The `autofocus` attribute is blocked inside the app's sandboxed frame.) */
 export const focusOnMount = (el: HTMLElement | null): void => { if (el) el.focus({ preventScroll: false }); };
 
+const clip = (s: string, n = 28): string => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
+
 /** A crisp "Blocked" pill when the portal says the task is held up. A task only labelled "blocked" already shows that label. */
 export function BlockedPill({ task }: { task: Pick<Task, "blocked" | "blockedBy"> }) {
   if (!blockedByServer(task)) return null;
   const open = openBlockers(task);
-  return <Pill kind="danger" icon="lock">{open.length ? `Blocked by ${open.length}` : "Blocked"}</Pill>;
+  // names what it waits on, so "why can't this start?" is answered on the card itself (hidden blockers stay unnamed)
+  const why = open.length ? `Waiting on: ${open.map((b) => b.title).join(", ")}` : "Waiting on work you cannot see";
+  return <span class="blocked-pill" title={why}><Pill kind="danger" icon="lock">{open.length === 1 ? `Blocked by ${clip(open[0]!.title)}` : open.length ? `Blocked by ${open.length}` : "Blocked"}</Pill></span>;
 }
 
 /** "High risk" on a card, and where its approval stands. Low and medium risk draw nothing: only the exception is worth a pill. */

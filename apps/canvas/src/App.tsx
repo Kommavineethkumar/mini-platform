@@ -1,9 +1,15 @@
 // Canvas: shapes, frames and text on one shared board. The document is the room's entries; the pointer is one state
 // machine (tools.ts); drawing happens at most once per animation frame, and only when something changed.
-import { useEffect, useRef, useState } from "preact/hooks";
-import { CollabConflictError, mini, type MiniCollab, type MiniMessages } from "@mini/sdk";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { CollabConflictError, mini, type Kv, type MiniCollab, type MiniMessages } from "@mini/sdk";
 import { Badge, Button, CollabStatusPill, ErrorNote, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Spinner, Toast, useCollabRoom } from "@mini/kit";
 import { ChatPanel, useCanvasChat } from "./ChatPanel";
+import { wantsChat } from "./chat";
+import { FeedbackPanel, useFeedbackRoom } from "./FeedbackPanel";
+import { WorkshopPanel, useWorkshopRoom } from "./WorkshopPanel";
+import { readSession, type Session, type WorkshopEntry } from "./workshop";
+import type { PortalRequest } from "./workshopIo";
+import { tally, threads, type Note } from "./feedback";
 import { CANVAS_ROOM, capacity, conversion, coordsOf, isAbsolute, liveDrag, readRoom, roomOps, type CanvasRoom, type Coords } from "./collab";
 import {
   DEFAULT_FILL, center, edgePos, emptyHistory, frameAt, moveOps, newClientId, record, removeOps, reorder, stepHistory, toLocal,
@@ -12,14 +18,26 @@ import {
 import { TEXT_SIZE, draw, readPalette, type Palette } from "./render";
 import { Layout, handleAt, hitTest, within, type Placed } from "./spatial";
 import { rectFrom, step, type Effect, type Input, type Mode, type Pt, type Tool, type Viewport } from "./tools";
-import { applyLinear, invert } from "./transform";
+import { applyLinear, boxBounds, invert } from "./transform";
 
 const collabApi = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
 /** Chat needs a Mini with `mini.messages` (and the app's `collab.messages` grant, which the host checks). */
 const messagesApi = (): MiniMessages | undefined => { try { return (mini as { messages?: MiniMessages }).messages; } catch { return undefined; } };
+/** Drafts wait in `mini.kv`; publishing goes through `mini.portal` (the app's `portal.api` grant, which the host checks). */
+const kvApi = (): Kv | undefined => { try { return (mini as { kv?: Kv }).kv; } catch { return undefined; } };
+type Portal = { request<T>(account: string, method: string, path: string, body?: unknown): Promise<T> };
+const portalApi = (): Portal | undefined => { try { return (mini as { portal?: Portal }).portal; } catch { return undefined; } };
 const explain = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const raf = (cb: () => void): number => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(cb) : (setTimeout(cb, 16) as unknown as number));
 const unraf = (n: number) => (typeof cancelAnimationFrame === "function" ? cancelAnimationFrame(n) : clearTimeout(n));
+
+/** Who can own a follow-up: me, the people on the board now, and everyone whose idea made the results. */
+function workshopPeople(me: { id: string; name: string }, peers: readonly { id: string; name: string }[], s: Session | null): { id: string; name: string }[] {
+  const out = new Map<string, { id: string; name: string }>([[me.id, me]]);
+  for (const p of peers) if (!out.has(p.id)) out.set(p.id, { id: p.id, name: p.name });
+  for (const r of s?.results ?? []) if (!out.has(r.author.id)) out.set(r.author.id, r.author);
+  return [...out.values()];
+}
 
 const TOOLS: { value: Tool; label: string; key: string }[] = [
   { value: "select", label: "Select", key: "v" }, { value: "rect", label: "Rectangle", key: "r" }, { value: "ellipse", label: "Ellipse", key: "o" },
@@ -45,7 +63,17 @@ export function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [said, say] = useState("");
   const [layersOpen, setLayersOpen] = useState(false);
-  const [chatOpen, setChatOpen] = useState(false);
+  const [chatOpen, setChatOpenState] = useState(() => { try { return wantsChat(mini.view.params); } catch { return false; /* not hosted yet */ } });
+  const [feedbackOpen, setFeedbackOpenState] = useState(false);
+  const [workshopOpen, setWorkshopOpenState] = useState(false);
+  // One side panel at a time: the board keeps its width.
+  const only = (which: "chat" | "feedback" | "workshop") => { setChatOpenState(which === "chat"); setFeedbackOpenState(which === "feedback"); setWorkshopOpenState(which === "workshop"); };
+  const setChatOpen = (on: boolean) => (on ? only("chat") : setChatOpenState(false));
+  const setFeedbackOpen = (on: boolean) => (on ? only("feedback") : setFeedbackOpenState(false));
+  const setWorkshopOpen = (on: boolean) => (on ? only("workshop") : setWorkshopOpenState(false));
+  const [composeRequest, setComposeRequest] = useState(0);
+  // a mention opened from the shell's inbox while the canvas is already open asks for the chat again
+  useEffect(() => mini.on("command", (c) => { if (wantsChat((c as { args?: unknown }).args)) setChatOpen(true); }), []);
   const [historyLen, setHistoryLen] = useState({ undo: 0, redo: 0 });
 
   const roomRef = useRef<CanvasRoom | null>(null);
@@ -78,6 +106,20 @@ export function App() {
   const team = !!room && room.scope.kind !== "personal";
   const [messages] = useState(messagesApi);
   const chat = useCanvasChat(team ? messages : undefined, room?.scope, CANVAS_ROOM, rs.peers, rs.status === "live");
+  const [collab] = useState(collabApi);
+  const feedback = useFeedbackRoom(collab, room);
+  const fs = useCollabRoom<Note, never>(feedback.room);
+  // Every render: a frame removed or brought back (any canvas change renders) moves its threads in or out of "removed".
+  const views = threads(fs.entries, (id) => store.current.doc.get(id)?.kind === "frame");
+  const pins = tally(views);
+  const openThreads = views.reduce((n, v) => n + (v.value.resolved ? 0 : 1), 0);
+  const me = { id: room?.scope.self?.id ?? "me", name: room?.scope.self?.name ?? "You" };
+  const workshop = useWorkshopRoom(collab, room);
+  const ws = useCollabRoom<WorkshopEntry, never>(workshop.room);
+  const [kv] = useState(kvApi);
+  const [portal] = useState(portalApi);
+  const account = room?.scope.account;
+  const request: PortalRequest | undefined = portal && account ? (method, path, body) => portal.request(account, method, path, body) : undefined;
 
   // Drawing: at most once per animation frame, and only when something changed.
   const peers = () => roomRef.current?.presence() ?? [];
@@ -101,6 +143,19 @@ export function App() {
     const layout = store.current, at = toLocal(layout, layout.tree.parents.get(id) ?? "root", r);
     return { x: at.x, y: at.y, w: r.w, h: r.h };
   };
+  /** Comment markers sit on their frame's top-right corner as drawn, so they follow a drag or resize as it happens. */
+  const pinsRef = useRef<HTMLDivElement>(null);
+  const placePins = (placed: ReadonlyMap<ShapeId, Placed>) => {
+    const box = pinsRef.current;
+    if (!box) return;
+    const layout = store.current, v = vpRef.current;
+    for (const el of Array.from(box.children) as HTMLElement[]) {
+      const id = el.dataset.frame as ShapeId, p = placed.get(id);
+      const b = p ? boxBounds(p.m, p.shape.w, p.shape.h) : layout.bounds(id);
+      el.style.visibility = b ? "" : "hidden";
+      if (b) el.style.transform = `translate(${(b.x + b.w - v.x) * v.zoom}px, ${(b.y - v.y) * v.zoom}px) translate(-50%, -50%)`;
+    }
+  };
   const paint = () => {
     frameReq.current = 0;
     if (!dirty.current) return;
@@ -113,9 +168,10 @@ export function App() {
     const g = canvas.getContext("2d");
     if (!g) return;
     palette.current ??= readPalette(stage);
-    const m = mode.current, layout = store.current, { doc } = layout;
+    const m = mode.current, layout = store.current, { doc } = layout, placed = moved();
+    placePins(placed);
     draw(g, {
-      layout, moved: moved(), selection: selRef.current,
+      layout, moved: placed, selection: selRef.current,
       peers: peers().map((p) => ({ hue: p.hue, name: p.name, selection: (p.selection ?? []).filter((id): id is ShapeId => doc.has(id as ShapeId)) })),
       marquee: m.kind === "selecting" ? rectFrom(m.from, m.to) : null,
       draft: m.kind === "drawing" ? { kind: m.shape, rect: rectFrom(m.from, m.to) } : null,
@@ -126,6 +182,8 @@ export function App() {
   const paintRef = useRef(paint);
   paintRef.current = paint;
   const invalidate = () => { dirty.current = true; if (!frameReq.current) frameReq.current = raf(() => paintRef.current()); };
+  // A marker just rendered is placed before it is shown, not on the next paint.
+  useLayoutEffect(() => placePins(moved()));
 
   const setViewport = (v: Viewport) => {
     const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, v.zoom));
@@ -417,6 +475,13 @@ export function App() {
   const editShape = editing ? store.current.rectOf(editing) : undefined;
   const hasSel = selection.length > 0 && !readOnly;
   const order = store.current.tree.order;
+  // Frames are named by their place on the canvas: what a person can find again by looking.
+  const frameNo = new Map<ShapeId, number>();
+  for (const id of order) if (store.current.doc.get(id)?.kind === "frame") frameNo.set(id, frameNo.size + 1);
+  const frameName = (id: ShapeId) => (frameNo.has(id) ? `Frame ${frameNo.get(id)}` : "a removed frame");
+  const focus = selection.length === 1 && frameNo.has(selection[0]!) ? selection[0]! : null;
+  const canComment = !!feedback.room && !fs.readOnly;
+  const commentOnFrame = () => { setFeedbackOpen(true); setComposeRequest((n) => n + 1); };
   return (
     <div class="canvas-app mini-root" data-tool={tool} data-readonly={readOnly ? "" : undefined}>
       <header class="bar" data-mini-region="toolbar" data-mini-region-label="Toolbar">
@@ -433,6 +498,17 @@ export function App() {
           <Button size="sm" kind="ghost" label={`Zoom to fit, now ${Math.round(vp.zoom * 100)}%`} onClick={fit}><span class="num">{Math.round(vp.zoom * 100)}%</span></Button>
           <IconButton icon="plus" label="Zoom in" onClick={() => zoomBy(1.25)} />
           <IconButton icon="layers" label="Layers" pressed={layersOpen} onClick={() => setLayersOpen(!layersOpen)} />
+        </span>
+        <span class="group">
+          {canComment && <Button size="sm" kind="ghost" icon="note" disabled={!focus} label={focus ? `Comment on ${frameName(focus)}` : "Comment on frame: select one frame first"} onClick={commentOnFrame}>Comment</Button>}
+          {room && (
+            <Button size="sm" kind="ghost" icon="pin" pressed={feedbackOpen} label={openThreads ? `Comments, ${openThreads} open` : "Comments"} onClick={() => setFeedbackOpen(!feedbackOpen)}>
+              Comments{openThreads > 0 && <Badge kind="progress">{openThreads}</Badge>}
+            </Button>
+          )}
+          {team && (
+            <Button size="sm" kind="ghost" icon="list" pressed={workshopOpen} label="Workshop" onClick={() => setWorkshopOpen(!workshopOpen)}>Workshop</Button>
+          )}
           {chat.status !== "off" && (
             <Button size="sm" kind="ghost" icon="users" pressed={chatOpen} label={chat.unread && !chatOpen ? `Chat, ${chat.unread} unread` : "Chat"} onClick={() => setChatOpen(!chatOpen)}>
               Chat{chat.unread > 0 && !chatOpen && <Badge kind="progress">{chat.unread}</Badge>}
@@ -458,6 +534,15 @@ export function App() {
           {rs.peers.map((p) => p.cursor && Number.isFinite(p.cursor.x) && Number.isFinite(p.cursor.y)
             ? <PeerCursor key={p.session ?? p.id} peer={p} x={(p.cursor.x! - vp.x) * vp.zoom} y={(p.cursor.y! - vp.y) * vp.zoom} />
             : null)}
+          <div ref={pinsRef} class="fb-pins">
+            {[...pins].map(([id, t]) => (
+              <button key={id} type="button" class="fb-pin" data-frame={id} data-resolved={t.open ? undefined : ""} aria-pressed={feedbackOpen && focus === id}
+                aria-label={`${frameName(id)}: ${t.open ? `${t.open} open ${t.open === 1 ? "thread" : "threads"}` : `${t.total} resolved ${t.total === 1 ? "thread" : "threads"}`}`}
+                onClick={() => { setSelection([id]); setFeedbackOpen(true); }}>
+                {t.open || t.total}
+              </button>
+            ))}
+          </div>
           {editing && editShape && (
             <textarea class="text-edit" aria-label="Text" value={draft} ref={(el) => { if (el && document.activeElement !== el) el.focus(); }}
               style={{ left: (editShape.x - vp.x) * vp.zoom, top: (editShape.y - vp.y) * vp.zoom, width: Math.max(40, editShape.w * vp.zoom), minHeight: editShape.h * vp.zoom, fontSize: TEXT_SIZE * vp.zoom }}
@@ -482,6 +567,14 @@ export function App() {
           </ul>
         )}
         {chatOpen && chat.status !== "off" && <ChatPanel chat={chat} peers={rs.peers} onClose={() => setChatOpen(false)} />}
+        {feedbackOpen && room && (
+          <FeedbackPanel room={feedback.room} state={fs} error={feedback.error} views={views} focus={focus} frameName={frameName} me={me}
+            composeRequest={composeRequest} onShow={(id) => setSelection(id ? [id] : [])} onClose={() => setFeedbackOpen(false)} />
+        )}
+        {workshopOpen && team && (
+          <WorkshopPanel room={workshop.room} state={ws} error={workshop.error} me={me} people={workshopPeople(me, rs.peers, readSession(ws.entries))}
+            kv={kv} request={request} onClose={() => setWorkshopOpen(false)} />
+        )}
       </div>
       {toast && <div class="toast-wrap"><Toast icon="warn" text={toast} onDismiss={() => setToast(null)} /></div>}
       <div class="sr-only" role="status" aria-live="polite">{said}</div>

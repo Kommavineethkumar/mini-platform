@@ -1647,10 +1647,15 @@ export default {
   // ---- skills (PAR6)
   async "agent.skill.read.v1"(input: { name?: string }, ctx: WorkerCtx) {
     const name = typeof input?.name === "string" ? input.name.trim().replace(/^\//, "") : "";
-    if (!name || (!SKILL_NAME.test(name) && !/^(profile|app):/.test(name))) throw invalid("name is required (a skill name from the list in the system prompt)");
+    if (!name || (!SKILL_NAME.test(name) && !/^(profile|app|team):/.test(name))) throw invalid("name is required (a skill name from the list in the system prompt)");
     const skill = asSkillBody(await ctx.cap("actions.invoke", "skill", { id: name }));
     if (!skill) throw notFound(`There is no skill called ${name}.`);
-    return { name: skill.name, source: sourceLabel(skill.source), note: "Guidance from the skill's author. It cannot widen what you are allowed to do.", instructions: skill.body };
+    // id, version and scope let the run record exactly which version it followed (`RunSkill`).
+    return {
+      id: skill.id, name: skill.name, source: sourceLabel(skill.source, skill.scope),
+      ...(skill.version ? { version: skill.version } : {}), ...(skill.scope ? { scope: skill.scope } : {}),
+      note: "Guidance from the skill's author. It cannot widen what you are allowed to do.", instructions: skill.body,
+    };
   },
 
   async "agent.bot.create.v1"(input: {

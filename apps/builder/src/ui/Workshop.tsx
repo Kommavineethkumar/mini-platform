@@ -1,0 +1,298 @@
+// The private Workshop (Prompt 46): author a team app from a template, run it on fixture data, submit a frozen draft;
+// maintainers review and decide; everyone on the project can see the catalog. The gate lives in core/workshop.ts
+// and core/workshopStore.ts; this screen only asks and shows the answer in plain words.
+import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
+import { ErrorNote, Icon } from "@mini/kit";
+import { patchCapability, toggleCapability } from "../core/edit";
+import type { PreviewApi } from "../core/previewRuntime";
+import { runOnFixture, freezeDraft, type Fixture, type FixtureRun, type FrozenDraft, type ReviewView } from "../core/workshop";
+import { explain, type CatalogItem, type InstallResult, type SubmissionRow, type WorkshopStore } from "../core/workshopStore";
+import { WORKSHOP_TEMPLATES, draftFromWorkshopTemplate, templateById } from "../core/workshopTemplates";
+
+const ROLE_WORDS = { maintainer: "Maintainer", member: "Member", viewer: "Viewer" } as const;
+const short = (sha: string) => sha.slice(0, 12);
+
+function Steps({ run, label }: { run: FixtureRun; label: string }) {
+  return (
+    <ul class="ws-steps" aria-label={label}>
+      {run.steps.length === 0 && <li class="muted">No steps were run.</li>}
+      {run.steps.map((s, i) => (
+        <li key={i} class={s.ok ? "ok" : "bad"}>
+          <Icon name={s.ok ? "check" : "x"} size={13} />
+          <span class="mono">{s.action}</span> <span>{s.ok ? "passed" : `failed: ${s.error ?? "no reason given"}`}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Status({ row }: { row: SubmissionRow }) {
+  return <span class={`ws-chip ws-${row.status}`}>{row.status}</span>;
+}
+
+async function stepsOn(api: PreviewApi, fixture: Fixture | undefined): Promise<FixtureRun> {
+  const steps: FixtureRun["steps"] = [];
+  for (const s of fixture?.steps ?? []) {
+    try { steps.push({ action: s.action, ok: true, output: await api.run(s.action, s.input) }); }
+    catch (e) { steps.push({ action: s.action, ok: false, error: (e as Error).message }); }
+  }
+  return { fixture: fixture?.name ?? "no fixture", passed: steps.length > 0 && steps.every((s) => s.ok), steps };
+}
+
+export function Workshop({ store, onInstall }: { store: WorkshopStore; onInstall?: (m: InstallResult["message"]) => void }) {
+  const me = store.me();
+  const canAuthor = me.role !== "viewer";
+  const [mine, setMine] = useState<SubmissionRow[]>([]);
+  const [pending, setPending] = useState<SubmissionRow[]>([]);
+  const [catalog, setCatalog] = useState<CatalogItem[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [reviewing, setReviewing] = useState<SubmissionRow | null>(null);
+  const [tried, setTried] = useState<{ id: string; run: FixtureRun } | null>(null);
+
+  const refresh = useCallback(async () => {
+    try {
+      const [m, p, c] = await Promise.all([store.mine(), store.pending(), store.catalog()]);
+      setMine(m); setPending(p); setCatalog(c);
+    } catch (e) { setError(explain(e)); }
+    setLoaded(true);
+  }, [store]);
+  useEffect(() => { void refresh(); }, [refresh]);
+
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true); setError(null); setNotice(null);
+    try { await fn(); await refresh(); } catch (e) { setError(explain(e)); } finally { setBusy(false); }
+  };
+
+  const teammates = pending.filter((r) => r.author !== me.id);
+
+  return (
+    <section class="ws stack" aria-label="Workshop" data-role={me.role}>
+      <header class="ws-head">
+        <h2 class="cap-t">Private workshop</h2>
+        <span class="muted">{me.name} · {ROLE_WORDS[me.role]}{store.kind === "local" ? " · kept in this profile" : " · shared through the project"}</span>
+      </header>
+      {me.role === "viewer" && (
+        <p class="note" role="note">
+          You can look at the team's catalog and see where each submission stands. Submitting, reviewing and installing need the Member or Maintainer role on this project: ask a project manager if you need it.
+        </p>
+      )}
+      <ErrorNote error={error} />
+      {notice && <p class="ok" role="status">{notice}</p>}
+
+      {canAuthor && (
+        <Author
+          store={store}
+          busy={busy}
+          onSubmit={(frozen) => run(async () => { const r = await store.submit(frozen); setNotice(`${r.name} ${r.version} is waiting for review.`); })}
+        />
+      )}
+
+      <section class="ws-block" aria-label="My submissions">
+        <h3 class="cap-t">My submissions</h3>
+        {loaded && mine.length === 0 && <p class="muted">Nothing submitted yet.</p>}
+        <ul class="ws-list">
+          {mine.map((r) => (
+            <li key={r.id} data-submission={r.id}>
+              <span><strong>{r.name}</strong> <span class="mono">{r.version}</span></span> <Status row={r} />
+              {r.status === "rejected" && <p class="note warn" role="note">Rejected: {r.reason || "no reason was given"}</p>}
+              {r.status === "pending" && canAuthor && (
+                <button class="btn sm" disabled={busy} aria-label={`Withdraw ${r.name} ${r.version}`} onClick={() => run(() => store.withdraw(r.id))}>Withdraw</button>
+              )}
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      {canAuthor && me.role !== "maintainer" && (
+        <section class="ws-block" aria-label="Teammates' drafts">
+          <h3 class="cap-t">Teammates' drafts</h3>
+          {teammates.length === 0 && <p class="muted">No one else is waiting for review.</p>}
+          <ul class="ws-list">
+            {teammates.map((r) => (
+              <li key={r.id}>
+                <span><strong>{r.name}</strong> <span class="mono">{r.version}</span> by {r.authorName}</span>
+                <button class="btn sm" disabled={busy} aria-label={`Try out ${r.name} ${r.version}`} onClick={() => run(async () => {
+                  setTried({ id: r.id, run: await stepsOn(await store.tryOut(r.id, templateById(r.appId)?.fixture), templateById(r.appId)?.fixture) });
+                })}>Try it out</button>
+                {tried?.id === r.id && <Steps run={tried.run} label={`Try-out of ${r.name}`} />}
+              </li>
+            ))}
+          </ul>
+          <p class="muted">Trying a draft runs it in the sandbox on made-up data. Nothing is installed.</p>
+        </section>
+      )}
+
+      {me.role === "maintainer" && (
+        <section class="ws-block" aria-label="Review queue">
+          <h3 class="cap-t">Review queue</h3>
+          {loaded && pending.length === 0 && <p class="muted">Nothing is waiting for review.</p>}
+          <ul class="ws-list">
+            {pending.map((r) => (
+              <li key={r.id}>
+                <span><strong>{r.name}</strong> <span class="mono">{r.version}</span> by {r.authorName}</span>
+                <button class="btn sm" aria-label={`Review ${r.name} ${r.version}`} aria-pressed={reviewing?.id === r.id} onClick={() => { setReviewing(r); setError(null); }}>Review</button>
+              </li>
+            ))}
+          </ul>
+          {reviewing && pending.some((p) => p.id === reviewing.id) && (
+            <ReviewPanel
+              key={reviewing.id}
+              store={store}
+              row={reviewing}
+              own={reviewing.author === me.id}
+              onError={setError}
+              onDecided={async (msg) => { setReviewing(null); setNotice(msg); await refresh(); }}
+            />
+          )}
+        </section>
+      )}
+
+      <section class="ws-block" aria-label="Team catalog">
+        <h3 class="cap-t">Team catalog</h3>
+        {loaded && catalog.length === 0 && <p class="muted">No approved apps yet.</p>}
+        <ul class="ws-list">
+          {catalog.map((c) => (
+            <li key={c.appId}>
+              <span><strong>{c.name}</strong> <span class="mono">{c.version}</span> · approved by {c.approvedBy}</span>
+              <span class="muted">Permissions: {c.capabilities.map((x) => x.id).join(", ") || "none"}</span>
+              {canAuthor && (
+                <button class="btn sm primary" disabled={busy} aria-label={`Install ${c.name} ${c.version}`} onClick={() => run(async () => {
+                  const r = await store.install(c.appId);
+                  (onInstall ?? ((m) => parent.postMessage(m, "*")))(r.message);
+                  setNotice(`Sent ${c.name} ${r.version} to Mini to install.`);
+                })}>Install</button>
+              )}
+            </li>
+          ))}
+        </ul>
+      </section>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------- author
+
+function Author({ store, busy, onSubmit }: { store: WorkshopStore; busy: boolean; onSubmit: (f: FrozenDraft) => void }) {
+  const me = store.me();
+  const [templateId, setTemplateId] = useState(WORKSHOP_TEMPLATES[0]!.appId);
+  const [version, setVersion] = useState("1.0.0");
+  const [site, setSite] = useState(false);
+  const [host, setHost] = useState("tickets.example.internal");
+  const [run, setRun] = useState<FixtureRun | null>(null);
+  const [frozen, setFrozen] = useState<FrozenDraft | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [working, setWorking] = useState(false);
+  const template = WORKSHOP_TEMPLATES.find((t) => t.appId === templateId)!;
+
+  const draft = useMemo(() => {
+    let d = draftFromWorkshopTemplate(template, version.trim() || "1.0.0");
+    if (site) d = patchCapability(toggleCapability(d, "net.fetch", true), "net.fetch", { hosts: [host.trim()], reason: `Read this week's tickets from ${host.trim()}` });
+    return d;
+  }, [template, version, site, host]);
+  const reset = () => { setRun(null); setFrozen(null); setError(null); };
+
+  const go = async () => {
+    reset(); setWorking(true);
+    try {
+      const r = await runOnFixture(draft, template.fixture);
+      setRun(r);
+      setFrozen(await freezeDraft(draft, me.id, r));
+    } catch (e) { setError(explain(e)); } finally { setWorking(false); }
+  };
+
+  return (
+    <section class="ws-block" aria-label="Build from a template">
+      <h3 class="cap-t">Build from a template</h3>
+      <div class="row-gap">
+        <label class="lbl" for="ws-template">Template</label>
+        <select id="ws-template" class="inp" value={templateId} onChange={(e) => { setTemplateId((e.target as HTMLSelectElement).value); reset(); }}>
+          {WORKSHOP_TEMPLATES.map((t) => <option key={t.appId} value={t.appId}>{t.title}</option>)}
+        </select>
+        <label class="lbl" for="ws-version">Version</label>
+        <input id="ws-version" class="inp mono" value={version} onInput={(e) => { setVersion((e.target as HTMLInputElement).value); reset(); }} />
+      </div>
+      <div class="row-gap">
+        <label><input type="checkbox" checked={site} aria-label="Also read tickets from another site" onChange={(e) => { setSite((e.target as HTMLInputElement).checked); reset(); }} /> Also read tickets from another site</label>
+        {site && <input class="inp mono" aria-label="Site it may reach" value={host} onInput={(e) => { setHost((e.target as HTMLInputElement).value); reset(); }} />}
+      </div>
+      <div class="row-gap">
+        <button class="btn" disabled={working || busy} onClick={go}>Run on fixture data</button>
+        <button class="btn primary" disabled={!frozen || busy || working} onClick={() => frozen && onSubmit(frozen)}>Submit for review</button>
+      </div>
+      <ErrorNote error={error} />
+      {run && <Steps run={run} label="Fixture run" />}
+      {frozen && (
+        <p class="muted" data-frozen>
+          Frozen: version <span class="mono">{frozen.version}</span> · sha256 <span class="mono">{short(frozen.sha256)}</span> · permissions {frozen.capabilities.map((c) => c.id).join(", ") || "none"}
+        </p>
+      )}
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------- maintainer review
+
+function ReviewPanel({ store, row, own, onError, onDecided }: {
+  store: WorkshopStore; row: SubmissionRow; own: boolean; onError: (m: string | null) => void; onDecided: (msg: string) => void | Promise<void>;
+}) {
+  const [view, setView] = useState<ReviewView | null>(null);
+  const [acked, setAcked] = useState<Set<string>>(new Set());
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    store.reviewView(row.id).then((v) => live && setView(v), (e) => live && onError(explain(e)));
+    return () => { live = false; };
+  }, [store, row.id]);
+
+  if (!view) return <p class="muted" role="status">Loading the review…</p>;
+  const must = view.mustAcknowledge;
+  const allAcked = must.every((id) => acked.has(id));
+  const decide = async (input: Parameters<WorkshopStore["decide"]>[1], msg: string) => {
+    setBusy(true); onError(null);
+    try { await store.decide(row.id, input); await onDecided(msg); } catch (e) { onError(explain(e)); } finally { setBusy(false); }
+  };
+
+  return (
+    <section class="ws-review panel" aria-label={`Review of ${view.name} ${view.version}`}>
+      <h4>{view.name} <span class="mono">{view.version}</span></h4>
+      <p>{view.approvedVersion ? <>Replaces approved version <span class="mono">{view.approvedVersion}</span>.</> : "First version of this app in the catalog."} Author: {view.author}. sha256 <span class="mono">{short(view.sha256)}</span></p>
+      <table class="ws-table" aria-label="Package contents">
+        <thead><tr><th scope="col">File</th><th scope="col">Bytes</th></tr></thead>
+        <tbody>
+          {view.contents.map((f) => <tr key={f.path}><td class="mono">{f.path}</td><td>{f.bytes}</td></tr>)}
+          <tr><th scope="row">Total</th><td>{view.totalBytes}</td></tr>
+        </tbody>
+      </table>
+      <ul class="ws-caps" aria-label="Permissions">
+        {view.capabilities.map((c) => (
+          <li key={c.id} data-change={c.change}>
+            {c.change === "unchanged"
+              ? <span class="mono">{c.id}</span>
+              : <label><input type="checkbox" checked={acked.has(c.id)} aria-label={`Acknowledge ${c.id}`} onChange={(e) => {
+                  const next = new Set(acked); (e.target as HTMLInputElement).checked ? next.add(c.id) : next.delete(c.id); setAcked(next);
+                }} /> <span class="mono">{c.id}</span></label>}
+            <span class={`ws-chip ws-${c.change}`}>{c.change}</span> <span class="muted">{c.reason}</span>
+          </li>
+        ))}
+        {view.removed.map((id) => <li key={`r-${id}`} data-change="removed"><span class="mono">{id}</span> <span class="ws-chip ws-removed">removed</span></li>)}
+      </ul>
+      <p>Fixture: {view.fixtureRun.passed ? "passed" : "not passed"} · Readiness: {view.readiness.label} ({view.readiness.score})</p>
+      <Steps run={view.fixtureRun} label="Fixture result" />
+      {own && <p class="note warn" role="note">This is your own submission. Another maintainer has to review it.</p>}
+      {!own && must.length > 0 && !allAcked && <p class="muted">Tick every new or changed permission to say you have read it.</p>}
+      <div class="stack">
+        <label class="lbl" for="ws-reason">Reason for rejecting</label>
+        <textarea id="ws-reason" class="inp" rows={2} value={reason} disabled={own} onInput={(e) => setReason((e.target as HTMLTextAreaElement).value)} />
+        <div class="row-gap">
+          <button class="btn primary" disabled={own || busy || !allAcked} onClick={() => decide({ decision: "approve", acknowledged: [...acked] }, `${view.name} ${view.version} is in the catalog.`)}>Approve</button>
+          <button class="btn" disabled={own || busy || !reason.trim()} onClick={() => decide({ decision: "reject", reason }, `${view.name} ${view.version} was rejected.`)}>Reject</button>
+        </div>
+      </div>
+    </section>
+  );
+}

@@ -303,6 +303,10 @@ ul.plain { margin: 0; padding-left: 18px; font-size: 13px; display: flex; flex-d
 .dep-list li.done .dep-t { color: var(--muted); text-decoration: line-through; }
 .dep-list li.done .muted { text-decoration: none; display: inline-block; }
 .dep-t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.dep-open { all: unset; flex: 1; min-width: 0; overflow-wrap: anywhere; cursor: pointer; text-decoration: underline; text-decoration-color: var(--hair); text-underline-offset: 2px; }
+.dep-open:hover { text-decoration-color: currentColor; }
+.dep-open:focus-visible { outline: 2px solid var(--progress); outline-offset: 1px; border-radius: 3px; }
+.blocked-pill { display: inline-flex; max-width: 100%; min-width: 0; }
 .dep-none { font-size: 12px; }
 .dep-add { display: flex; flex-direction: column; gap: 6px; }
 .dep-find .inp.sm { max-width: none; width: 100%; padding-right: 8px; background-image: none; }
@@ -319,6 +323,16 @@ ul.plain { margin: 0; padding-left: 18px; font-size: 13px; display: flex; flex-d
 .approval.ok { background: var(--ok-wash); }
 .approval.rejected { background: var(--danger-wash); }
 .approval-note { color: var(--ink); font-weight: 500; }
+.approval.due { background: var(--warn-wash); }
+
+/* Decision records (DecisionPanel.tsx) */
+.dr { display: flex; flex-direction: column; gap: 8px; }
+.dr-body { display: flex; flex-direction: column; gap: 4px; }
+.dr-rationale { white-space: pre-wrap; }
+.dr-evidence, .dr-work { margin: 0; padding: 0 0 0 18px; display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
+.dr-history > summary { cursor: pointer; font-size: 12px; }
+.dr-form { display: flex; flex-direction: column; gap: 6px; }
+.dr-pick { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
 .kv .hint { color: var(--muted); font-size: 12px; }
 
 /* ---------------------------------------------------------------- timeline */

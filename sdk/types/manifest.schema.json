@@ -1075,7 +1075,8 @@
               "enum": [
                 "topbar",
                 "sidebar",
-                "dashboard"
+                "dashboard",
+                "menubar"
               ]
             },
             "type": "array",
