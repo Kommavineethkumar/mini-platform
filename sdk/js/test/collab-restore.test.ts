@@ -1,0 +1,129 @@
+// Restore and resend (docs/PORTAL_API.md): a team room keeps its own acknowledged writes for a bounded window and,
+// when the host says the portal was restored, sends again the ones the restored portal no longer holds.
+import { describe, expect, it, vi } from "vitest";
+import { RESEND_WINDOW, createCollabRoom, missingWrites, retainSent, type SentWrite } from "../src/collab";
+import { fakeCollabHost, fakeKv, fakePortal, personalScope, teamScope, tick } from "./harness";
+
+type Card = { title: string };
+const set = (id: string, title: string, at: number, kept = at): SentWrite => ({ op: { op: "set", id, value: { title } }, at, kept });
+
+describe("retention window", () => {
+  it("keeps the latest write per key, drops what is older than the window, and caps the count", () => {
+    const now = 10 * 86_400_000;
+    let list = retainSent([], [set("a", "1", now - 1), set("b", "1", now - 1)], now);
+    list = retainSent(list, [set("a", "2", now)], now);
+    expect(list.map((s) => [s.op.op === "set" && s.op.id, (s.op as any).value.title])).toEqual([["b", "1"], ["a", "2"]]);
+
+    const old = retainSent([set("x", "old", 5, now - RESEND_WINDOW.maxAgeMs - 1)], [set("y", "new", now)], now);
+    expect(old.map((s) => (s.op as any).id)).toEqual(["y"]);
+
+    const many = retainSent([], Array.from({ length: 5 }, (_, i) => set(`k${i}`, "v", now)), now, { maxWrites: 3, maxAgeMs: 1e12 });
+    expect(many.map((s) => (s.op as any).id)).toEqual(["k2", "k3", "k4"]);
+  });
+});
+
+describe("missingWrites", () => {
+  it("re-sends only what the restored rows predate, compare-and-set against them", () => {
+    const sent: SentWrite[] = [
+      set("kept", "mine", 100), // the backup has it (same `at`)
+      set("newer", "mine", 100), // someone wrote over it since: theirs stays
+      set("lost", "mine", 200), // restored row is older: send again on it
+      set("gone", "mine", 200), // the backup predates the entry: create it
+      { op: { op: "del", id: "deleted" }, at: 200, kept: 0 }, // a delete the backup predates
+      { op: { op: "del", id: "never" }, at: 200, kept: 0 }, // deleted and absent: nothing to do
+      { op: { op: "arr", key: "order", value: ["lost"] }, at: 200, kept: 0 },
+      set("legacy", "mine", 200), // a row without `at` (older portal): left alone
+    ];
+    const doc = {
+      entries: {
+        kept: { value: { title: "mine" }, seq: 1, at: 100 }, newer: { value: { title: "theirs" }, seq: 2, at: 150 },
+        lost: { value: { title: "before" }, seq: 3, at: 50 }, deleted: { value: { title: "x" }, seq: 4, at: 50 },
+        legacy: { value: { title: "?" }, seq: 5 },
+      },
+      arrangement: { order: { value: [], seq: 6, at: 50 } },
+    };
+    expect(missingWrites(sent, doc)).toEqual([
+      { op: "set", id: "lost", value: { title: "mine" }, ifSeq: 3 },
+      { op: "set", id: "gone", value: { title: "mine" }, ifSeq: 0 },
+      { op: "del", id: "deleted", ifSeq: 4 },
+      { op: "arr", key: "order", value: ["lost"] },
+    ]);
+  });
+});
+
+describe("resend after a restore", () => {
+  it("brings a post-backup write back exactly once, ignores a plain resync, and never re-sends twice", async () => {
+    const portal = fakePortal();
+    const h = fakeCollabHost(teamScope("member"), { request: portal.request });
+    const room = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await room.update("before", { title: "in the backup" });
+    const backup = portal.backup();
+    await room.update("after", { title: "made after the backup" });
+    await tick();
+
+    // A plain resync (a restart: nothing lost) sends nothing.
+    h.hostEmit("portal.resync", { orgId: "org_1", restored: true });
+    await vi.waitFor(() => expect(portal.gets()).toBeGreaterThanOrEqual(2));
+    await tick();
+    expect(portal.opsPosted().filter((o) => o.id === "after")).toHaveLength(1);
+
+    portal.restore(backup);
+    expect(portal.entries.after).toBeUndefined();
+    h.hostEmit("portal.resync", { orgId: "org_1", restored: true });
+    await vi.waitFor(() => expect(portal.entries.after?.value).toEqual({ title: "made after the backup" }));
+    expect(portal.opsPosted().filter((o) => o.id === "after")).toHaveLength(2);
+    expect(portal.opsPosted().filter((o) => o.id === "before")).toHaveLength(1);
+    await vi.waitFor(() => expect(room.get("after")?.value).toEqual({ title: "made after the backup" }));
+
+    // Repeating the signal is safe: the portal holds it now.
+    h.hostEmit("portal.resync", { orgId: "org_1", restored: true });
+    await tick(); await tick();
+    expect(portal.opsPosted().filter((o) => o.id === "after")).toHaveLength(2);
+    room.close();
+  });
+
+  it("surfaces a conflict instead of overwriting a write someone made on the restored portal", async () => {
+    const portal = fakePortal();
+    const h = fakeCollabHost(teamScope("member"), { request: (m, path, body) => portal.request(m, path, body) });
+    const room = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    const backup = portal.backup();
+    await room.update("c1", { title: "mine" });
+    portal.restore(backup);
+    portal.set("c1", { title: "theirs, on the restored portal" });
+    // Their write is newer than mine by the portal's clock: it holds, nothing is sent.
+    h.hostEmit("portal.resync", { orgId: "org_1", restored: true });
+    await vi.waitFor(() => expect(room.get("c1")?.value).toEqual({ title: "theirs, on the restored portal" }));
+    expect(portal.opsPosted().filter((o) => o.id === "c1")).toHaveLength(1);
+
+    // A row restored older than mine but changed between the read and the re-send: a conflict, theirs kept.
+    await room.update("c2", { title: "mine" });
+    const b2 = portal.backup();
+    delete b2.entries.c2;
+    portal.restore(b2);
+    const conflicts: any[] = [];
+    room.subscribe("conflict", (e) => conflicts.push(e));
+    const real = portal.request;
+    portal.request = async (method, path, body) => {
+      const r = await real(method, path, body);
+      if (method === "GET") portal.set("c2", { title: "raced in" });
+      return r;
+    };
+    h.hostEmit("portal.resync", { orgId: "org_1", restored: true });
+    await vi.waitFor(() => expect(conflicts).toHaveLength(1));
+    expect(conflicts[0]).toMatchObject({ id: "c2", mine: { title: "mine" } });
+    expect(portal.entries.c2.value).toEqual({ title: "raced in" });
+    room.close();
+  });
+
+  it("keeps nothing for a personal room, so nothing private is ever re-sent", async () => {
+    const kv = fakeKv();
+    const h = fakeCollabHost(personalScope(), { kv, request: async () => { throw new Error("a personal room never calls the portal"); } });
+    const room = await createCollabRoom<Card, string[]>(h.host, "notes", { presenceMs: 0 });
+    await room.update("p1", { title: "private" });
+    h.hostEmit("portal.resync", { orgId: "org_1", restored: true });
+    await tick();
+    expect(h.requests).toHaveLength(0);
+    expect([...kv.store.keys()].some((k) => k.endsWith("/sent"))).toBe(false);
+    room.close();
+  });
+});

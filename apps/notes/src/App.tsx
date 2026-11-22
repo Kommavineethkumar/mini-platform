@@ -5,8 +5,12 @@ import { Badge, CollabStatusPill, PresenceStack, Segmented, useCollabRoom, Butto
 import { api, explain } from "./api";
 import { COPY_ROOM, NOTES_ROOM, NOTE_ENTRY_BYTES, arrangeNotes, askWhom, deniedSentence, modeSentence, roomStore, scopeName, validNote, type NotesArrangement, type NotesRoom, type NotesStore } from "./collab";
 import { CURRENT_REVISION, Note, NoteView, RevisionView, SearchHit, backlinksFor, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, revisionTimeline, sortNotes, tagCounts, titleOf, toggleTaskLine } from "./core";
+import { ConflictBanner, type ConflictView } from "./ConflictBanner";
+import { conflictSentence, detect, resolve, type Base, type Choice, type Remote } from "./conflict";
 import { Markdown } from "./markdown";
 import { NoteRow } from "./NoteRow";
+import { BriefPanel } from "./BriefPanel";
+import { BRIEF_ENTRY_BYTES, BRIEF_ROOM, validSection, type BriefArrangement, type BriefRoom, type Section } from "./brief";
 
 /** `trash` is a note in Trash, shown read-only until it is restored. */
 type Sel = { kind: "none" } | { kind: "new" } | { kind: "note"; id: string } | { kind: "trash"; id: string };
@@ -99,8 +103,23 @@ export function App() {
   const [noteHidden, setNoteHidden] = useState(false);
   const [focused, setFocused] = useState(false);
   const [pillOpen, setPillOpen] = useState(false);
+  /** The project brief replaces the notes view while open; `briefShare` is a personal note waiting for the share confirmation. */
+  const [briefOpen, setBriefOpen] = useState(false);
+  const [briefShare, setBriefShare] = useState<{ title: string; text: string } | null>(null);
+  const openBrief = useCallback(() => {
+    const c = collabApi();
+    if (!c) return Promise.reject(new Error("The project brief needs a team workspace or project."));
+    return c.room<Section, BriefArrangement>(BRIEF_ROOM, { validate: validSection, maxEntryBytes: BRIEF_ENTRY_BYTES }) as Promise<BriefRoom>;
+  }, []);
   const [switching, setSwitching] = useState(false);
   const [said, setSaid] = useState({ polite: "", assertive: "" });
+  /** Two versions of the open note disagree: both texts are held here until a button settles it. */
+  const [conflict, setConflict] = useState<(ConflictView & { mine: string; theirsSeq?: number }) | null>(null);
+  const [conflictErr, setConflictErr] = useState<string | null>(null);
+  const conflictRef = useRef(conflict); conflictRef.current = conflict;
+  /** What the open note looked like when this person last saw it in sync (see conflict.ts). */
+  const baseRef = useRef<(Base & { id: string }) | null>(null);
+  const lastBy = useRef<string | undefined>(undefined);
   const store = useRef<NotesStore>(api);
   const roomRef = useRef<NotesRoom | null>(null);
   const teamRoom = useRef<NotesRoom | null>(null);
@@ -124,11 +143,33 @@ export function App() {
   };
   const sortBy = (): "recent" | "title" => { const s = roomRef.current?.view().arrangement.sort; return s === "title" || s === "recent" ? s : sortSetting(); };
   const order = <T extends Note>(list: T[]): T[] => arrangeNotes(list, roomRef.current?.view().arrangement.pinned, sortBy());
-  const use = (r: NotesRoom | null) => { roomRef.current = r; store.current = r ? roomStore(r) : api; setRoom(r); };
+  const remoteOf = (id: string): Remote | null => {
+    const e = roomRef.current?.get(id);
+    return e ? { seq: e.seq, text: e.value.text, ...(e.pending ? { pending: true } : {}), ...(e.by ? { by: lastBy.current } : {}) } : null;
+  };
+  const baseFor = (id: string): Base | undefined => (baseRef.current?.id === id ? baseRef.current : undefined);
+  /** The open note now matches the room: later teammate edits are measured from here. */
+  const rebase = (id: string, text: string, saved?: string) => {
+    const e = roomRef.current?.get(id);
+    const prev = baseFor(id);
+    // A write still queued offline keeps the version it was made on; only an accepted one moves it forward.
+    baseRef.current = { id, text: e?.pending && prev ? prev.text : text, ...(e && !e.pending ? { seq: e.seq } : prev?.seq !== undefined ? { seq: prev.seq } : {}), ...(saved !== undefined ? { saved } : {}) };
+  };
+  /** The version an edit of `id` is made on: the room refuses it if a newer one has landed meanwhile. */
+  const ifSeqFor = (id: string): number | undefined => { const e = roomRef.current?.get(id); return !e ? undefined : e.pending ? baseFor(id)?.seq : e.seq; };
+  const use = (r: NotesRoom | null) => { roomRef.current = r; store.current = r ? roomStore(r, ifSeqFor) : api; setRoom(r); };
+  const unsynced = (id: string) => pending.current !== null || saving.current || !!roomRef.current?.get(id)?.pending;
+  const showConflict = (c: ConflictView & { mine: string; theirsSeq?: number }) => {
+    if (conflictRef.current?.id === c.id) return;
+    conflictRef.current = c; setConflict(c); setConflictErr(null);
+    window.clearTimeout(timer.current);
+    announce(c.sentence);
+  };
+  const clearConflict = () => { conflictRef.current = null; setConflict(null); setConflictErr(null); };
   const resetView = () => {
     navigation.current++; listVersion.current++;
     window.clearTimeout(timer.current); pending.current = null;
-    setNotes(null); setError(null); setSave("idle"); setSaveErr(null);
+    setNotes(null); setError(null); setSave("idle"); setSaveErr(null); clearConflict(); baseRef.current = null;
     setTrash(null); setViewScope("notes"); setTag(null); setConfirmPurge(null); setCreateLink(null); lastTrashed.current = null;
     selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); setQuery(""); setHits(null); setConfirmDelete(false);
   };
@@ -200,6 +241,8 @@ export function App() {
   const runSave = useCallback(() => {
     chain.current = chain.current.then(async () => {
       if (workspace.current !== mini.context?.workspace) { setSave("error"); setSaveErr(WS_CHANGED); return false; }
+      // While two versions disagree nothing is sent: the person's text stays in the editor until they choose.
+      if (conflictRef.current) { setSave("error"); setSaveErr("Choose which version to keep first (see the notice above the note)."); return false; }
       const text = pending.current;
       if (text === null) { setSave("saved"); setSaveErr(null); return true; }
       pending.current = null;
@@ -207,7 +250,19 @@ export function App() {
       setSave("saving");
       try {
         const s = selRef.current;
-        if (s.kind === "note") upsert(await store.current.update(s.id, { text }, workspace.current));
+        if (s.kind === "note" && roomRef.current) {
+          // A teammate's newer version (or a delete) must not be overwritten by a save that never saw it.
+          const v = detect({ base: baseFor(s.id), remote: remoteOf(s.id), mine: text, unsynced: true });
+          if (v.kind === "conflict") {
+            pending.current ??= text;
+            showConflict({ id: s.id, mine: v.mine, theirs: v.theirs, deleted: v.deleted, sentence: conflictSentence(v.by, v.deleted, roomRef.current.status !== "live"), theirsSeq: roomRef.current.get(s.id)?.seq });
+            setSave("error"); setSaveErr("Choose which version to keep first (see the notice above the note)."); return false;
+          }
+        }
+        if (s.kind === "note") {
+          upsert(await store.current.update(s.id, { text }, workspace.current));
+          if (roomRef.current) rebase(s.id, text, text);
+        }
         else if (s.kind === "new") {
           if (!text.trim()) { setSave("idle"); return true; }
           const r = await store.current.create(text, false, workspace.current);
@@ -217,7 +272,7 @@ export function App() {
         }
         if (workspace.current !== mini.context?.workspace) { setSave("error"); setSaveErr(WS_CHANGED); return false; }
         setSave("saved"); setSaveErr(null); return true;
-      } catch (e) { pending.current ??= text; setSave("error"); setSaveErr(explain(e)); return false; }
+      } catch (e) { pending.current ??= text; setSave("error"); setSaveErr(conflictRef.current ? "Choose which version to keep first (see the notice above the note)." : explain(e)); return false; }
       finally { saving.current = false; }
     });
     return chain.current;
@@ -233,6 +288,36 @@ export function App() {
     setDraft(text); pending.current = text; setSave("idle");
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(runSave, 700);
+  };
+
+  /** Settle an edit conflict: the chosen text becomes the note and is saved on top of the version that was refused. */
+  const settle = async (choice: Choice) => {
+    const c = conflictRef.current;
+    if (!c) return;
+    const open = selRef.current;
+    if (c.deleted) {
+      // Their delete: "Keep mine" brings the text back as a new note; accepting the deletion closes this one.
+      clearConflict();
+      if (choice === "mine") {
+        setDraft(c.mine); pending.current = c.mine; baseRef.current = null;
+        const next: Sel = { kind: "new" }; selRef.current = next; setSel(next);
+        if (await flush()) announce("Your version was kept as a new note.");
+      } else {
+        pending.current = null; window.clearTimeout(timer.current);
+        selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); setSave("idle"); setSaveErr(null); baseRef.current = null;
+        announce("The deletion was accepted.");
+      }
+      return;
+    }
+    const r = resolve(choice, c.mine, c.theirs);
+    if (!r.ok) { setConflictErr(r.reason); return; }
+    clearConflict();
+    // From here the note is measured against their version, so the chosen text is saved on top of it.
+    baseRef.current = open.kind === "note" ? { id: open.id, text: c.theirs, ...(c.theirsSeq !== undefined ? { seq: c.theirsSeq } : {}) } : null;
+    setDraft(r.text);
+    pending.current = r.text === c.theirs ? null : r.text;
+    if (pending.current === null) { setSave("saved"); setSaveErr(null); } else await flush();
+    announce(choice === "mine" ? "Kept your version." : choice === "theirs" ? "Kept their version." : "Kept both versions.");
   };
 
   // ---- boot + external changes
@@ -331,6 +416,8 @@ export function App() {
     upsert(n);
     pending.current = null; setSave("idle"); setSaveErr(null);
     setViewScope("notes");
+    clearConflict();
+    if (roomRef.current) rebase(id, n.text);
     setDraft(n.text); const s: Sel = { kind: "note", id }; selRef.current = s; setSel(s); return true;
   }, [flush, upsert]);
 
@@ -562,6 +649,11 @@ export function App() {
         void load();
         const s = selRef.current;
         const open = s.kind === "note" ? s.id : null;
+        if (e.by?.name) lastBy.current = e.by.name;
+        if (open && e.removed.includes(open) && unsynced(open)) {
+          showConflict({ id: open, mine: draftRef.current, theirs: "", deleted: true, sentence: conflictSentence(lastBy.current, true, false) });
+          return;
+        }
         if (open && e.removed.includes(open)) {
           pending.current = null; window.clearTimeout(timer.current);
           selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); setSave("idle"); setSaveErr(null);
@@ -570,9 +662,24 @@ export function App() {
         }
         const mine = open ? e.entries.find((x) => x.id === open) : undefined;
         // What a teammate typed replaces the text only while nothing of mine is waiting to be saved.
-        if (mine) { if (pending.current === null && !saving.current) setDraft(mine.value.text); return; }
+        if (mine) {
+          const remote: Remote = { seq: mine.seq, text: mine.value.text, ...(mine.pending ? { pending: true } : {}), ...(lastBy.current ? { by: lastBy.current } : {}) };
+          const v = detect({ base: baseFor(mine.id), remote, mine: draftRef.current, unsynced: unsynced(mine.id) });
+          if (v.kind === "adopt") { setDraft(v.text); rebase(mine.id, v.text); }
+          else if (v.kind === "conflict") showConflict({ id: mine.id, mine: v.mine, theirs: v.theirs, deleted: false, sentence: conflictSentence(v.by, false, wasOffline), theirsSeq: mine.seq });
+          else if (!unsynced(mine.id) && !conflictRef.current) rebase(mine.id, mine.value.text);
+          return;
+        }
         const n = e.entries.length + e.removed.length;
         if (e.by && n) announce(`${e.by.name} changed ${n} ${n === 1 ? "note" : "notes"}.`);
+      }),
+      // The room refused a write made on an older version (a queued offline edit that reconnect found outdated).
+      room.subscribe("conflict", (c) => {
+        const theirs = c.theirs.value?.text;
+        if (selRef.current.kind !== "note" || selRef.current.id !== c.id || conflictRef.current) return;
+        if (theirs === undefined) { if (unsynced(c.id) || draftRef.current === c.mine.text) showConflict({ id: c.id, mine: draftRef.current, theirs: "", deleted: true, sentence: conflictSentence(lastBy.current, true, false) }); return; }
+        const v = detect({ base: baseFor(c.id), remote: { seq: c.theirs.seq, text: theirs }, mine: draftRef.current, unsynced: true });
+        if (v.kind === "conflict") showConflict({ id: c.id, mine: v.mine, theirs: v.theirs, deleted: false, sentence: conflictSentence(lastBy.current, false, true), theirsSeq: c.theirs.seq });
       }),
       room.subscribe("arrange", () => { listVersion.current++; setNotes((c) => (c ? order(c) : c)); }),
       room.subscribe("access", (e) => {
@@ -745,6 +852,7 @@ export function App() {
             editingLabel={(id) => notes?.find((n) => n.id === id)?.title}
             open={pillOpen} onOpenChange={setPillOpen} />
           {team && !personalCopy && rs.peers.length > 0 && <PresenceStack peers={rs.peers} onOverflow={() => setPillOpen(true)} />}
+          {team && <Button size="sm" kind="ghost" icon="note" pressed={briefOpen} onClick={() => { setBriefShare(null); setBriefOpen(!briefOpen); }}>Project brief</Button>}
           <div class="sr-only" role="status" aria-live="polite">{said.polite}</div>
           <div class="sr-only" role="alert" aria-live="assertive">{said.assertive}</div>
         </header>
@@ -756,7 +864,12 @@ export function App() {
           <button type="button" class="btn sm ghost" aria-label="Dismiss the view-only note" onClick={() => setNoteHidden(true)}>Dismiss</button>
         </div>
       )}
-      <div class="notes-main">
+      {team && briefOpen && (
+        <BriefPanel open={openBrief} kv={mini.kv} share={briefShare}
+          onShareDone={(shared) => { setBriefShare(null); if (!shared) announce("Not shared. The note is still personal."); }}
+          onClose={() => { setBriefOpen(false); setBriefShare(null); }} />
+      )}
+      <div class="notes-main" style={team && briefOpen ? { display: "none" } : undefined}>
       {showList && (
         <section class="list" aria-label="Notes list" data-mini-region="note-list" data-mini-region-label="Notes list">
           {inTrash ? (
@@ -864,6 +977,9 @@ export function App() {
                   <Icon name="history" size={13} />History
                 </button>
                 <IconSwapButton icon="copy" activeIcon="check" label="Copy note Markdown" activeLabel="Copied note Markdown" onClick={copy} disabled={!draft} />
+                {team && personalCopy && current && (
+                  <Button size="sm" kind="ghost" haspopup="dialog" disabled={!draft.trim()} onClick={() => { setBriefShare({ title: draftTitle || "Untitled", text: draft }); setBriefOpen(true); }}>Share as project brief…</Button>
+                )}
                 {!readOnly && <IconButton icon="trash" label="Delete note" onClick={() => setConfirmDelete(true)} disabled={!current || deleting !== null} />}
               </div>
               {(actionItems.length > 0 || ctx?.account) && (
@@ -882,6 +998,8 @@ export function App() {
               {previewing ? (
                 <div class="body rev-preview" role="document" aria-label={`Earlier version: ${previewing.title}`} tabIndex={0}>{previewing.text}</div>
               ) : (
+                <>
+                {conflict && sel.kind === "note" && conflict.id === sel.id && <ConflictBanner conflict={conflict} onChoose={(c) => void settle(c)} error={conflictErr} />}
                 <div class={`panes mode-${mode}`} data-mini-region="editor/body" data-mini-region-label="Note text">
                   {showWrite && <textarea ref={taRef} class="body" aria-label="Note text" value={draft} disabled={locked} readOnly={readOnly} aria-readonly={readOnly ? "true" : undefined} placeholder="Start writing. The first line becomes the title." spellcheck onInput={(e) => { if (!readOnlyRef.current) onInput((e.target as HTMLTextAreaElement).value); }} onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); void flush(); }} />}
                   {showPreview && (
@@ -890,6 +1008,7 @@ export function App() {
                     </div>
                   )}
                 </div>
+                </>
               )}
               {!previewing && backlinks.length > 0 && (
                 <nav class="backlinks" aria-label="Linked from" data-mini-region="editor/backlinks" data-mini-region-label="Backlinks">

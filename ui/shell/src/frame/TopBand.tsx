@@ -14,6 +14,7 @@ import { appName } from "../state/sidebar";
 import { statusView, wireStatus, type ShownStatus } from "../state/status";
 import { appCommand } from "./appCommand";
 import { TopbarActions } from "./TopbarActions";
+import { TopbarInbox } from "./Inbox";
 import { BandLeft, BandRight, useBandFit, useBandRooms } from "./BrowserBand";
 import { bandHidesLayouts, bandView, wireToolbar } from "../state/toolbar";
 import { strip as topbarStrip } from "../state/topbarActions";
@@ -176,8 +177,8 @@ export function TopBand() {
   // While Voice Island owns the band it covers it: nothing underneath may take focus (it is also hidden from screen readers).
   // The strip and a view/sidebar skin hide the band (styles.css): it must not take focus or be read there either.
   const skin = shellSkin.value;
-  // Voice up (the island app covers the middle of the band): the sidebar button and the title stay live (the host leaves their
-  // corner uncovered, voice/geometry.ts), the controls under the app's frame cannot take focus or be read (`inert` below).
+  // Voice up: the island app covers the whole band (IslandHost passes `keep: 0`), sidebar button and title included. So the
+  // whole bar steps out, like a covered one: inert, unread, and hidden (voice.css) so nothing ghosts through the Voice glass.
   const voiceUp = takeover.value !== "rest";
   const covered = shellStageMode.value === "launcher-strip" || skin === "view" || skin === "sidebar";
   const collab = focusedCollab.value;
@@ -220,7 +221,7 @@ export function TopBand() {
   }, []);
   return (
     <>
-    <header ref={headerRef} class="topband" data-mini-region="shell.topband" data-mini-region-label="Top bar" onMouseDown={windowDrag} aria-label="Window" aria-hidden={covered ? "true" : undefined} {...({ inert: covered } as object)}>
+    <header ref={headerRef} class="topband" data-mini-region="shell.topband" data-mini-region-label="Top bar" onMouseDown={windowDrag} aria-label="Window" data-voice={voiceUp ? "up" : undefined} aria-hidden={covered || voiceUp ? "true" : undefined} {...({ inert: covered || voiceUp } as object)}>
       {/* No box under Classic (display: contents); Liquid Glass makes it the band's leading capsule (liquid.css). */}
       <div class="tb-lead" data-glass="" data-glass-id="band-lead">
         <IconButton icon="sidebar" label={sidebarMode.value === "full" ? "Hide sidebar" : "Show sidebar"} onClick={toggleSidebar} />
@@ -235,9 +236,9 @@ export function TopBand() {
           </div>
         ) : null}
       </div>
-      <div class={`tb-center nodrag${islandIdle ? " idle" : ""}`} data-mini-region="shell.topband.centre" data-mini-region-label="Island" aria-hidden={voiceUp ? "true" : undefined} {...({ inert: voiceUp } as object)}><IslandView /></div>
+      <div class={`tb-center nodrag${islandIdle ? " idle" : ""}`} data-mini-region="shell.topband.centre" data-mini-region-label="Island"><IslandView /></div>
       <span class="window-drag-space" style={{ flex: 1 }} />
-      <div ref={rightRef} class="tb-right" data-glass="" data-glass-id="band-right" data-mini-region="shell.topband.right" data-mini-region-label="Top-bar controls" aria-hidden={voiceUp ? "true" : undefined} {...({ inert: voiceUp } as object)}>
+      <div ref={rightRef} class="tb-right" data-glass="" data-glass-id="band-right" data-mini-region="shell.topband.right" data-mini-region-label="Top-bar controls">
       {bv && <BandRight key={bv.itemId} view={bv} fit={bandFit} hidden={voiceUp} pane={solo && solo.id === bv.itemId ? solo : null} />}
       {solo && !bv && <PaneBandActions item={solo} />}
       {connection.value === "reconnecting" && <span class="conn" role="status">Reconnecting…</span>}
@@ -248,6 +249,7 @@ export function TopBand() {
         </button>
       )}
       {!focusMode && <TopbarWidgets visible={windowVisible && !covered && !voiceUp} />}
+      <TopbarInbox />
       {!relayIdle && <RelayIndicator load={relay} />}
       {collab && (
         <span class="tb-collab nodrag">

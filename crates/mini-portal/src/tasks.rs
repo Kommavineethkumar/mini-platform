@@ -14,6 +14,8 @@
 pub mod discussion;
 #[path = "task_work.rs"]
 pub mod work;
+#[path = "task_run_control.rs"]
+pub mod run_control;
 
 use crate::appconfig::{self, Level, ScopeIds};
 use crate::boardcfg::{self, BoardConfig, FieldDef, FieldFilter, FieldKind};
@@ -297,6 +299,10 @@ pub struct ApprovalIn {
     /// An agent or app asking for the caller (the caller's host stamps it). It may ask for approval, never decide one.
     #[serde(default)]
     pub via: Option<String>,
+    /// The `updatedAt` the reviewer was looking at; when the task has changed since, the decision is refused (409) so a
+    /// phone that was offline never decides on a request it has not seen.
+    #[serde(default)]
+    pub expected_updated_at: Option<i64>,
 }
 
 fn approval_response(tx: &mut dyn Tx, user: &User, t: &TaskRow) -> MiniResult<Value> {
@@ -322,7 +328,38 @@ pub fn request_approval(tx: &mut dyn Tx, user: &User, id: &str, input: ApprovalI
     t.updated_by = user.id.clone();
     tx.update_task(&t)?;
     audit(tx, &t.org_id, user, None, "task.approval.request", "task", &t.id, json!({"workspaceId":t.workspace_id,"projectId":t.project_id,"note": note}))?;
+    // Everyone who could decide it (but the asker) gets one inbox row for the task; asking again makes it unread and newest.
+    for (m, _) in tx.org_members(&t.org_id)? {
+        if m.user_id != user.id && can_decide_approval(tx, &m, &t)? {
+            tx.notification_put(&t.org_id, NotificationAbout::ReviewRequested { task: &t.id }, &m.user_id, &user.id, &t.title)?;
+        }
+    }
     approval_response(tx, user, &t)
+}
+
+/// Whether the org member may approve or reject the task's high-risk approval: an active org owner, admin or approver, or a
+/// non-guest who is the task's workspace admin or project manager.
+fn can_decide_approval(tx: &mut dyn Tx, m: &OrgMember, t: &TaskRow) -> MiniResult<bool> {
+    if m.status != MemberStatus::Active {
+        return Ok(false);
+    }
+    if matches!(m.role, OrgRole::Owner | OrgRole::Admin | OrgRole::Approver) {
+        return Ok(true);
+    }
+    if m.role == OrgRole::Guest {
+        return Ok(false);
+    }
+    Ok(tx.scope_member_role(MemberScope::Workspace, &t.workspace_id, &m.user_id)?.as_deref() == Some(WsRole::Admin.as_str())
+        || t.project_id.as_deref().map(|p| tx.scope_member_role(MemberScope::Project, p, &m.user_id)).transpose()?.flatten().as_deref()
+            == Some(ProjectRole::Manager.as_str()))
+}
+
+/// Whether `user` may decide the task's high-risk approval now.
+pub(crate) fn can_decide(tx: &mut dyn Tx, user: &User, t: &TaskRow) -> MiniResult<bool> {
+    match tx.org_member(&t.org_id, &user.id)? {
+        Some(m) => can_decide_approval(tx, &m, t),
+        None => Ok(false),
+    }
 }
 
 pub fn decide_approval(tx: &mut dyn Tx, user: &User, id: &str, input: ApprovalIn) -> MiniResult<Value> {
@@ -330,16 +367,16 @@ pub fn decide_approval(tx: &mut dyn Tx, user: &User, id: &str, input: ApprovalIn
     if clean_via(input.via.as_deref())?.is_some() {
         return Err(MiniError::forbidden("A person decides an approval; an agent or app writing for them cannot."));
     }
-    let org_member = tx.org_member(&t.org_id, &user.id)?;
-    let is_org_approver = org_member.as_ref().is_some_and(|m| m.status == MemberStatus::Active && matches!(m.role, OrgRole::Owner | OrgRole::Admin | OrgRole::Approver));
-    let is_scoped_approver = org_member.as_ref().is_some_and(|m| m.status == MemberStatus::Active && m.role != OrgRole::Guest)
-        && (tx.scope_member_role(MemberScope::Workspace, &t.workspace_id, &user.id)?.as_deref() == Some(WsRole::Admin.as_str())
-            || t.project_id.as_deref().map(|p| tx.scope_member_role(MemberScope::Project, p, &user.id)).transpose()?.flatten().as_deref() == Some(ProjectRole::Manager.as_str()));
-    if !is_org_approver && !is_scoped_approver {
+    if !can_decide(tx, user, &t)? {
         return Err(MiniError::forbidden("Only an organization owner, admin or approver, workspace admin, or project manager can decide task approval."));
     }
     if t.risk != Risk::High || t.approval_status != "pending" {
         return Err(MiniError::invalid("This task has no pending high-risk approval."));
+    }
+    if let Some(seen) = input.expected_updated_at {
+        if seen != t.updated_at {
+            return Err(MiniError::new(ErrorCode::Conflict, "This request changed after you opened it. Reload it and read the latest version before deciding."));
+        }
     }
     let decision = input.decision.as_deref().unwrap_or("approved");
     let status = match decision {
@@ -1511,6 +1548,7 @@ pub fn delete_task(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> 
             "Only the person who created this task or a workspace admin can delete it.",
         ));
     }
+    crate::service::decisions::guard_delete(tx, &t)?;
     let board = board_or_default(tx, &sc)?;
     tx.delete_task(&t.id)?;
     compact(tx, &board, &t.column_id)?;

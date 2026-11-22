@@ -3,7 +3,7 @@ import type { CatalogEntry, ContextsTree, Layout } from "@mini/types";
 import type { ProviderDiscovery } from "../../api/client";
 import {
   DEFAULT_APPS, DEFAULT_LISTEN, DEFAULT_WORKSPACE, EXPRESS, FLOWS, MAX_NAME, NO_MODEL_APPS, ROW_TEXT, askCount, autoConnectName, batches, dashboardId, defaultSelection, envKeyLabel,
-  flowOf, isConnected, listenProblem, localEntries, nameProblem, newAccountId, nextStep, parseProgress, pickAutoConnect, portalCommand, portalUrlOf, prevStep, runtimeLabel,
+  flowOf, isConnected, listenProblem, localEntries, nameProblem, newAccountId, nextStep, parseProgress, pendingApps, pickAutoConnect, portalCommand, portalUrlOf, prevStep, runtimeLabel,
   settledCount, sortFirstParty, stepInfo, workspacePlan,
 } from "../onboarding/logic";
 import { framesOf, layoutSummary, tilesOf } from "../map/logic";
@@ -11,23 +11,43 @@ import { framesOf, layoutSummary, tilesOf } from "../map/logic";
 const e = (id: string, o: Partial<CatalogEntry> = {}): CatalogEntry => ({ packageId: `dev.mini.${id}`, version: "1.0.0", name: id[0]!.toUpperCase() + id.slice(1), publisher: "Mini", description: "", category: "other", scopeKind: "public", availability: "available", installed: false, updateAvailable: false, source: "local", ...o });
 
 describe("onboarding", () => {
-  it("walks each customizable flow; welcome picks the path and the recovery key is no longer a wall", () => {
+  it("walks one flow; the team step picks what sits in the middle and the recovery key is no longer a wall", () => {
     expect(nextStep("me", "welcome")).toBe("workspace");
-    expect(nextStep("me", "workspace")).toBe("engine");
+    expect(nextStep("me", "workspace")).toBe("team");
+    expect(nextStep("me", "team")).toBe("engine");
     expect(nextStep("me", "engine")).toBe("apps");
     expect(nextStep("me", "apps")).toBe("model");
     expect(nextStep("me", "model")).toBe("done");
-    expect(nextStep("org", "welcome")).toBe("account");
+    expect(nextStep("org", "team")).toBe("account");
     expect(nextStep("org", "managed")).toBe("engine");
-    expect(nextStep("portal", "welcome")).toBe("portal");
+    expect(nextStep("portal", "team")).toBe("portal");
     expect(nextStep("portal", "portal")).toBe("account");
     expect(prevStep("me", "welcome")).toBeUndefined();
+    expect(prevStep("org", "account")).toBe("team");
+    expect(prevStep("portal", "portal")).toBe("team");
     expect(prevStep("me", "model")).toBe("apps");
     expect(prevStep("me", "done")).toBe("model");
-    expect(stepInfo("me", "apps")).toEqual({ index: 4, total: 5 });
-    expect(stepInfo("me", "done")).toEqual({ index: 5, total: 5 });
-    expect(FLOWS.portal).toHaveLength(7);
-    for (const f of Object.values(FLOWS)) { expect(f[0]).toBe("welcome"); expect(f).not.toContain("recovery"); expect(f[f.length - 1]).toBe("model"); }
+    expect(stepInfo("me", "apps")).toEqual({ index: 5, total: 6 });
+    expect(stepInfo("me", "done")).toEqual({ index: 6, total: 6 });
+    expect(FLOWS.portal).toHaveLength(9);
+    for (const f of Object.values(FLOWS)) {
+      expect(f.slice(0, 3)).toEqual(["welcome", "workspace", "team"]);
+      expect(f).not.toContain("recovery");
+      expect(f.slice(-3)).toEqual(["engine", "apps", "model"]);
+    }
+  });
+  it("lists what setup picked but the app list does not hold yet", () => {
+    const cat = [e("notes"), e("browser"), e("files", { installed: true }), e("engine.chromium"), e("zeta", { source: "portal" as CatalogEntry["source"] })];
+    const ids = (wanted?: string[], installed: string[] = [], rows = {}) => pendingApps(cat, wanted, installed, rows).map((p) => `${p.entry.packageId}:${p.state}`);
+    // Nothing picked yet: nothing listed.
+    expect(ids(undefined)).toEqual([]);
+    // Sidebar order, and only local apps that are wanted and not installed.
+    expect(ids(["dev.mini.notes", "dev.mini.browser", "dev.mini.files", "dev.mini.zeta"])).toEqual(["dev.mini.browser:queued", "dev.mini.notes:queued"]);
+    // Downloading, and downloaded but not in the app list yet, both read as installing; once listed, the row leaves.
+    expect(ids(["dev.mini.notes", "dev.mini.browser"], [], { "dev.mini.browser": "installed", "dev.mini.notes": "installing" })).toEqual(["dev.mini.browser:installing", "dev.mini.notes:installing"]);
+    expect(ids(["dev.mini.notes", "dev.mini.browser"], ["dev.mini.browser"], { "dev.mini.browser": "installed", "dev.mini.notes": "review" })).toEqual(["dev.mini.notes:queued"]);
+    // Failed and skipped apps are not coming.
+    expect(ids(["dev.mini.notes", "dev.mini.browser"], [], { "dev.mini.browser": "failed", "dev.mini.notes": "skipped" })).toEqual([]);
   });
   it("Quick start goes from Welcome straight to done, only for the personal path", () => {
     expect(EXPRESS).toEqual(["welcome"]);
@@ -36,7 +56,7 @@ describe("onboarding", () => {
     expect(nextStep("me", "welcome", true)).toBe("done");
     expect(prevStep("me", "done", true)).toBe("welcome");
     expect(stepInfo("me", "done", true)).toEqual({ index: 1, total: 1 });
-    expect(nextStep("portal", "welcome", true)).toBe("portal");
+    expect(nextStep("portal", "welcome", true)).toBe("workspace");
   });
   it("resumes from stored progress and ignores anything stale", () => {
     expect(parseProgress({ v: 1, start: "org", step: "managed", apps: ["dev.mini.notes", 3] })).toEqual({ v: 1, start: "org", step: "managed", apps: ["dev.mini.notes"] });
@@ -48,8 +68,11 @@ describe("onboarding", () => {
   });
   it("resumes a run saved by an older build at the first step instead of starting over", () => {
     expect(parseProgress({ v: 1, start: "me", step: "recovery" })?.step).toBe("workspace");
-    expect(parseProgress({ v: 1, start: "org", step: "recovery" })?.step).toBe("account");
-    expect(parseProgress({ v: 1, start: "portal", step: "workspace" })?.step).toBe("portal");
+    expect(parseProgress({ v: 1, start: "org", step: "recovery" })?.step).toBe("workspace");
+    // Naming the workspace is part of every path now, and a team path saved mid-way resumes where it was.
+    expect(parseProgress({ v: 1, start: "portal", step: "workspace" })?.step).toBe("workspace");
+    expect(parseProgress({ v: 1, start: "org", step: "team" })?.step).toBe("team");
+    expect(parseProgress({ v: 1, start: "portal", step: "portal" })?.step).toBe("portal");
   });
   it("keeps Quick start and the workspace name across a quit", () => {
     expect(parseProgress({ v: 1, start: "me", step: "done", express: true, name: "Home" })).toEqual({ v: 1, start: "me", step: "done", apps: undefined, express: true, name: "Home" });

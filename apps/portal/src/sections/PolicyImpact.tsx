@@ -1,0 +1,113 @@
+import { useEffect, useMemo, useState } from "preact/hooks";
+import { Button, Dialog, Pill } from "@mini/kit";
+import * as api from "../portal";
+import { Note, toast } from "../kitx";
+import { toPortalError } from "../host";
+import { CHANGE_LABEL, FRESHNESS_TEXT, canPublishThrough, describeDecision, describeDeciding, isStale, publishFailure, recheckSummary, summarize, viewOf, type Change, type ImpactCase, type ImpactGroup, type Preview } from "../policyImpact";
+
+const KIND: Record<Change, "danger" | "ok" | "warn" | "neutral"> = { becomes_blocked: "danger", newly_allowed: "ok", approver_changed: "warn", unchanged: "neutral" };
+
+/** What the Agent policy draft would change: which cases get blocked, allowed or sent elsewhere, and which rule decided. */
+export function PolicyImpact({ org, draftKey, onClose, onPublished }: { org: string; draftKey: string; onClose: () => void; onPublished: () => Promise<void> }) {
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const load = async () => {
+    setBusy(true); setError(null); setNotice(null);
+    try { setPreview(await api.policyImpact.create(org, "agent")); }
+    catch (e) { setError(toPortalError(e).message); }
+    finally { setBusy(false); }
+  };
+  // Run once on open, and again whenever the saved draft changes underneath the dialog.
+  useEffect(() => { void load(); }, [org, draftKey]);
+
+  const view = useMemo(() => (preview ? viewOf(preview.report) : null), [preview]);
+  const stale = isStale(preview);
+
+  const publish = async () => {
+    if (!preview || !canPublishThrough(preview)) return;
+    setBusy(true);
+    try {
+      const r = await api.policyImpact.publish(org, preview.preview.id, "agent");
+      toast("Agent policy published. " + recheckSummary(r.freshAuthorizationRequired), "ok");
+      await onPublished();
+      onClose();
+    } catch (e) {
+      const f = publishFailure(e);
+      if (f.stale) {
+        setNotice(f.message);
+        setPreview({ ...preview, preview: { ...preview.preview, stale: true, freshness: "draft_changed" } });
+      } else toast(f.message, "error");
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <Dialog title="Impact of the Agent policy draft" sub="Compares the rules in force with the draft for sample teams and work orders. Nothing is run and no policy changes." width={760} onClose={onClose}
+      footer={<>
+        <Button onClick={onClose}>Close</Button>
+        <Button disabled={busy} onClick={load}>{preview ? "Run preview again" : "Run preview"}</Button>
+        <Button kind="primary" disabled={busy || !canPublishThrough(preview)} onClick={publish} title={stale ? "Run the preview again first" : undefined}>Publish this draft</Button>
+      </>}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 12 }} aria-busy={busy}>
+        {busy && !preview && <div class="muted" style={{ fontSize: 12.5 }}>Running the preview…</div>}
+        {error && <div role="alert" class="hint" style={{ color: "var(--danger-ink)" }}>{error}</div>}
+        {notice && <div role="alert" class="hint" style={{ color: "var(--danger-ink)" }}>{notice}</div>}
+        {preview && stale && <Note icon="warn">{FRESHNESS_TEXT[preview.preview.freshness === "fresh" ? "draft_changed" : preview.preview.freshness]}</Note>}
+        {view && preview && <>
+          <div style={{ fontSize: 13, fontWeight: 500 }}>{summarize(view)}</div>
+          {view.warnings.map((w, i) => <Note key={i} icon="warn">{w.message}</Note>)}
+          {view.unevaluated.length > 0 && <Note icon="warn">Not evaluated: {view.unevaluated.join(", ")}.</Note>}
+
+          <CaseSection title="Queued — not started" help="These start under the new policy once it is in force." groups={view.queued} />
+          <CaseSection title="Running — already started" help="These keep the decision they started with, but each next protected action is checked again under the new policy." groups={view.running} />
+
+          {view.recheck.length > 0 && (
+            <Note icon="lock">A fresh authorisation check is required before the next protected action of {view.recheck.length === 1 ? "this case" : `these ${view.recheck.length} cases`}: {view.recheck.map((c) => c.orderId).join(", ")}.</Note>
+          )}
+
+          <div>
+            <div style={{ fontSize: 12.5, fontWeight: 500, marginBottom: 6 }}>Effective rules per team</div>
+            {preview.report.teams.map((t) => (
+              <div key={t.teamId} style={{ borderTop: "1px solid var(--hair)", padding: "8px 0" }}>
+                <div style={{ fontSize: 12.5, fontWeight: 500 }}>{t.label}{t.role ? <span class="muted"> · {t.role}</span> : null}</div>
+                <div class="muted" style={{ fontSize: 12 }}>In force: {t.current.length ? t.current.map((r) => `${r.action} → ${describeDecision(r.decision)} (${r.source})`).join("; ") : "no rules"}</div>
+                <div class="muted" style={{ fontSize: 12 }}>Draft: {t.proposed.length ? t.proposed.map((r) => `${r.action} → ${describeDecision(r.decision)} (${r.source})`).join("; ") : "no rules"}</div>
+              </div>
+            ))}
+          </div>
+        </>}
+      </div>
+    </Dialog>
+  );
+}
+
+function CaseSection({ title, help, groups }: { title: string; help: string; groups: ImpactGroup[] }) {
+  return (
+    <section aria-label={title}>
+      <div style={{ fontSize: 12.5, fontWeight: 500 }}>{title}</div>
+      <div class="muted" style={{ fontSize: 12, marginBottom: 6 }}>{help}</div>
+      {groups.length === 0 && <div class="muted" style={{ fontSize: 12 }}>None.</div>}
+      {groups.map((g) => (
+        <div key={g.change} style={{ marginBottom: 8 }}>
+          <Pill kind={KIND[g.change]}>{CHANGE_LABEL[g.change]} · {g.cases.length}</Pill>
+          <table style={{ width: "100%", marginTop: 4, fontSize: 12 }}>
+            <tbody>{g.cases.map((c) => <CaseRow key={c.orderId} c={c} />)}</tbody>
+          </table>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function CaseRow({ c }: { c: ImpactCase }) {
+  return (
+    <tr>
+      <td style={{ padding: "3px 6px 3px 0", whiteSpace: "nowrap" }}><span class="mono">{c.orderId}</span> · {c.teamId}</td>
+      <td style={{ padding: "3px 6px" }}><span class="mono">{c.action}</span></td>
+      <td style={{ padding: "3px 6px" }}>{describeDecision(c.current.decision)} → <b>{describeDecision(c.proposed.decision)}</b></td>
+      <td class="muted" style={{ padding: "3px 0 3px 6px" }}>{c.change === "unchanged" ? describeDeciding(c.proposed) : `${describeDeciding(c.proposed)}${c.proposed.conflict ? ` — ${c.proposed.conflict}` : ""}`}</td>
+    </tr>
+  );
+}

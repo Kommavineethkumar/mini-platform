@@ -105,6 +105,8 @@ pub(crate) struct BgRuntime {
     facts: SharedFacts,
     snap: Snapshot,
     tray: Option<Tray>,
+    /// What the icon should carry; kept here so an icon made later starts with it.
+    mark: crate::glance::TrayMark,
     /// macOS: is the Dock icon shown now?
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     dock_shown: bool,
@@ -112,7 +114,15 @@ pub(crate) struct BgRuntime {
 
 impl BgRuntime {
     pub fn new(proxy: EventLoopProxy<UserEvent>, bg: Background, facts: SharedFacts, snap: Snapshot) -> Self {
-        BgRuntime { proxy, bg, facts, snap, tray: None, dock_shown: true }
+        BgRuntime { proxy, bg, facts, snap, tray: None, mark: Default::default(), dock_shown: true }
+    }
+
+    /// The main shell's glance model changed what is waiting: redraw the icon's mark.
+    pub fn set_mark(&mut self, mark: crate::glance::TrayMark) {
+        self.mark = mark;
+        if let Some(t) = self.tray.as_mut() {
+            t.set_mark(mark);
+        }
     }
 
     /// Is the icon on screen? Without it a hidden Mini would be invisible, so closing the last window quits.
@@ -145,6 +155,7 @@ impl BgRuntime {
         }
         if let Some(t) = self.tray.as_mut() {
             t.update(&self.snap);
+            t.set_mark(self.mark);
         }
     }
 

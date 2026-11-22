@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canDeleteSnapshot, canPublishScoped, canPublishSkill, canRetractScoped, skillScopeLabel, canRetractSkill, canSeeSkillVersions, fmtBytes, memberNews, skillErrors, skillSlug, skillUnchanged, snapshotLabel, snapshotWhere, utf8Bytes, viewOfSnapshot } from "./collab";
+import { entryStatus, packetOf, reviewOf, reviewsByEntry, snapshotMetaOf, canDeleteSnapshot, canPublishScoped, canPublishSkill, canRetractScoped, skillScopeLabel, canRetractSkill, canSeeSkillVersions, fmtBytes, memberNews, skillErrors, skillSlug, skillUnchanged, snapshotLabel, snapshotWhere, utf8Bytes, viewOfSnapshot } from "./collab";
 import { ORG_ROLES } from "./perms";
 import type { MeOrg, Skill } from "./types";
 
@@ -33,6 +33,26 @@ describe("snapshots", () => {
   it("labels kinds, including unknown ones", () => {
     expect(snapshotLabel("run")).toBe("Agent run");
     expect(snapshotLabel("timeline")).toBe("Timeline");
+  });
+});
+
+describe("research packet view", () => {
+  const body = { type: "research-packet", version: 1, title: "Atlas", revision: 2, entries: [
+    { url: "https://a.example/x", title: "A", note: "read first", addedAt: 1 },
+    { url: "javascript:alert(1)", title: "Bad", excerpt: "e", addedAt: 2 },
+    { title: "no url" },
+  ] };
+  it("lists pages in order, links only web URLs, and drops entries without a url", () => {
+    const v = viewOfSnapshot(JSON.stringify(body));
+    expect(v.kind).toBe("packet");
+    if (v.kind !== "packet") return;
+    expect(v.revision).toBe(2);
+    expect(v.entries.map((e) => [e.title, e.href, e.note, e.excerpt])).toEqual([["A", "https://a.example/x", "read first", null], ["Bad", null, null, "e"]]);
+    expect(viewOfSnapshot(body).kind).toBe("packet");
+  });
+  it("leaves other bodies alone", () => {
+    expect(viewOfSnapshot("{\"type\":\"other\"}").kind).toBe("text");
+    expect(viewOfSnapshot({ type: "research-packet" }).kind).not.toBe("packet");
   });
 });
 
@@ -128,5 +148,66 @@ describe("scoped team skills (owner decision 4)", () => {
     expect(skillScopeLabel({ kind: "workspace", id: "acct/ws_a" }, org)).toBe("Workspace · Design");
     expect(skillScopeLabel({ kind: "project", id: "p_2" }, org)).toBe("Project · Rota");
     expect(skillScopeLabel({ kind: "project", id: "p_9" }, org)).toBe("Project");
+  });
+});
+
+describe("evidence review (Prompt 25)", () => {
+  const packet = (entries: object[]) => ({ type: "research-packet", version: 1, title: "Plans", revision: 1, entries });
+
+  it("reads an old packet with no evidence fields", () => {
+    const v = packetOf(packet([{ url: "https://a.example/x", title: "A", excerpt: "text" }]))!;
+    expect(v.entries[0]).toMatchObject({ evidence: null, capturedAt: null, by: null, excerpt: "text" });
+  });
+
+  it("tells a quote, an Agent summary and a claim apart", () => {
+    const v = packetOf(packet([
+      { url: "https://a.example/1", kind: "quote", excerpt: "q", capturedAt: 7 },
+      { url: "https://a.example/2", kind: "summary", by: "Mira", excerpt: "s", capturedAt: 8 },
+      { url: "https://a.example/3", kind: "claim", note: "c" },
+      { url: "https://a.example/4", kind: "bogus" },
+    ]))!;
+    expect(v.entries.map((e) => e.evidence)).toEqual(["quote", "summary", "claim", null]);
+    expect(v.entries[1]).toMatchObject({ by: "Mira", capturedAt: 8 });
+    expect(v.entries[0].by).toBeNull();
+  });
+
+  const note = (id: string, authorId: string, createdAt: number, body: unknown) => ({ id, authorId, authorName: authorId.toUpperCase(), createdAt, body: typeof body === "string" ? body : JSON.stringify(body) });
+  const rev = (entry: number, verdict: string, check = "unchanged") => ({ type: "evidence-review", version: 1, packetId: "pk", entry, url: "https://a.example/x", textHash: "h", verdict, note: "n", check, checkedAt: 3 });
+
+  it("groups reviews by entry, ignores other packets and non-reviews, latest review per person wins", () => {
+    const by = reviewsByEntry("pk", [
+      note("1", "a", 1, rev(0, "verified")),
+      note("2", "b", 2, rev(0, "disputed", "changed")),
+      note("3", "b", 3, rev(1, "verified")),
+      note("4", "a", 4, { ...rev(0, "disputed"), packetId: "other" }),
+      note("5", "a", 5, { type: "something-else" }),
+      note("6", "a", 6, "not json {"),
+    ]);
+    expect(by.get(0)!.map((r) => [r.reviewerId, r.verdict, r.check])).toEqual([["a", "verified", "unchanged"], ["b", "disputed", "changed"]]);
+    expect(entryStatus(by.get(0)!)).toBe("contested");
+    expect(entryStatus(by.get(1)!)).toBe("verified");
+    expect(entryStatus([])).toBe("unreviewed");
+    expect(by.get(0)![0].reviewerName).toBe("A");
+  });
+
+  it("lets someone change their mind with a newer review", () => {
+    const by = reviewsByEntry("pk", [note("1", "a", 1, rev(0, "verified")), note("2", "a", 2, rev(0, "disputed"))]);
+    expect(by.get(0)).toHaveLength(1);
+    expect(entryStatus(by.get(0)!)).toBe("disputed");
+  });
+
+  it("rejects malformed reviews", () => {
+    expect(reviewOf(rev(-1, "verified"), { id: "a" })).toBeNull();
+    expect(reviewOf(rev(0, "maybe"), { id: "a" })).toBeNull();
+    expect(reviewOf({ ...rev(0, "verified"), check: "weird" }, { id: "a" })!.check).toBe("unchecked");
+  });
+});
+
+describe("snapshotMetaOf", () => {
+  it("reads the author from the Portal's createdBy, keeping anything already there", () => {
+    expect(snapshotMetaOf({ id: "s", createdBy: { id: "u1", name: "Carol" } })).toMatchObject({ id: "s", authorId: "u1", authorName: "Carol" });
+    expect(snapshotMetaOf({ id: "s", authorId: "u2", authorName: "Ben", createdBy: { id: "u1", name: "Carol" } })).toMatchObject({ authorId: "u2", authorName: "Ben" });
+    expect(snapshotMetaOf({ createdBy: "u3" }).authorId).toBe("u3");
+    expect(snapshotMetaOf(null).authorId).toBe("");
   });
 });

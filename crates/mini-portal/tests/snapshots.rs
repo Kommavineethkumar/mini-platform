@@ -244,3 +244,94 @@ fn creators_and_org_admins_revoke_and_it_is_audited() {
     assert!(create["detail"].get("content").is_none());
     assert!(!a.to_string().contains(&mine_tok));
 }
+
+#[test]
+fn a_project_snapshot_opens_by_id_only_for_people_who_can_view_the_project() {
+    let p = start();
+    let c = crew(&p);
+    let org = &c.w.org;
+    let made = p.ok(p.post(&snaps(org), &c.rahul, json!({"title": "Packet", "kind": "report", "content": "{\"type\":\"research-packet\"}", "projectId": c.w.project})));
+    let id = made["snapshot"]["id"].as_str().unwrap().to_string();
+    let listed = p.ok(p.get(&format!("{}?project={}", snaps(org), c.w.project), &c.priya));
+    assert_eq!(listed["snapshots"][0]["id"], id.as_str());
+    // a project viewer opens it from the id the list gave them
+    let open = p.ok(p.get(&format!("/snapshots/{id}"), &c.priya));
+    assert_eq!(open["content"], "{\"type\":\"research-packet\"}");
+    assert_eq!(open["readOnly"], true);
+    // an org member outside the project, a stranger and an anonymous caller do not
+    assert_eq!(p.get(&format!("/snapshots/{id}"), &c.outsider).0, 404);
+    let (stranger, _) = p.register("stranger2@else.test", "Stranger", None);
+    assert_eq!(p.get(&format!("/snapshots/{id}"), &stranger).0, 404);
+    assert_eq!(p.call("GET", &format!("/snapshots/{id}"), None, None).0, 404);
+    // revoking stops the id too
+    p.ok(p.call("DELETE", &format!("{}/{id}", snaps(org)), Some(&c.rahul), None));
+    assert_eq!(p.get(&format!("/snapshots/{id}"), &c.priya).0, 404);
+}
+
+#[test]
+fn a_link_snapshot_is_never_opened_by_its_id() {
+    let p = start();
+    let c = crew(&p);
+    let made = p.ok(p.post(&snaps(&c.w.org), &c.rahul, json!({"title": "Link only", "kind": "report", "content": "secret-ish", "visibility": "link"})));
+    let id = made["snapshot"]["id"].as_str().unwrap();
+    assert_eq!(p.get(&format!("/snapshots/{id}"), &c.priya).0, 404);
+    assert_eq!(p.call("GET", &format!("/snapshots/{id}"), None, None).0, 404);
+}
+
+#[test]
+fn a_project_snapshot_is_pinned_to_its_project_home_by_its_sharer_or_a_manager() {
+    let p = start();
+    let c = crew(&p);
+    let org = &c.w.org;
+    let (sam, _) = p.join(&c.w.op, org, "sam@acme.test", "member", &[&c.w.eng]);
+    let shared = |title: &str, who: &str| {
+        let made = p.ok(p.post(&snaps(org), who, json!({"title": title, "kind": "report", "content": "evidence", "projectId": c.w.project})));
+        made["snapshot"]["id"].as_str().unwrap().to_string()
+    };
+    let pin = |id: &str, who: &str, pinned: bool| p.post(&format!("{}/{id}/pin", snaps(org)), who, json!({"pinned": pinned}));
+    let id = shared("Spec review notes", &c.rahul);
+
+    // a fresh snapshot says so explicitly (null, not absent), so a client can tell this portal knows about pins
+    let listed = p.ok(p.get(&format!("{}?project={}", snaps(org), c.w.project), &c.priya));
+    assert!(listed["snapshots"][0]["pinnedAt"].is_null() && listed["snapshots"][0].get("pinnedAt").is_some());
+
+    // the sharer pins it; every project member then sees the same pin
+    let r = p.ok(pin(&id, &c.rahul, true));
+    assert_eq!(r["changed"], true);
+    assert!(r["snapshot"]["pinnedAt"].as_i64().is_some());
+    for who in [&c.priya, &sam] {
+        let l = p.ok(p.get(&format!("{}?project={}", snaps(org), c.w.project), who));
+        assert!(l["snapshots"][0]["pinnedAt"].as_i64().is_some());
+    }
+    // pinning again changes nothing
+    assert_eq!(p.ok(pin(&id, &c.rahul, true))["changed"], false);
+
+    // a plain project member who did not share it may not touch the pin; an outsider, a stranger and a missing id get 404
+    assert_eq!(pin(&id, &sam, false).0, 403);
+    assert_eq!(pin(&id, &c.outsider, false).0, 404);
+    let (stranger, _) = p.register("stranger3@else.test", "Stranger", None);
+    assert_eq!(pin(&id, &stranger, false).0, 404);
+    assert_eq!(pin("snap_missing", &c.rahul, true).0, 404);
+    // a manager of the project (here a workspace admin) unpins it
+    assert_eq!(p.ok(pin(&id, &c.priya, false))["changed"], true);
+    assert!(p.ok(p.get(&format!("{}?project={}", snaps(org), c.w.project), &sam))["snapshots"][0]["pinnedAt"].is_null());
+
+    // only project snapshots pin
+    let org_wide = p.ok(p.post(&snaps(org), &c.rahul, body("org wide")));
+    assert_eq!(pin(org_wide["snapshot"]["id"].as_str().unwrap(), &c.rahul, true).0, 400);
+
+    // "a few": the sixth pin is refused until one comes off; a revoked pin stops counting
+    let ids: Vec<String> = (0..5).map(|i| shared(&format!("evidence {i}"), &c.rahul)).collect();
+    for i in &ids {
+        p.ok(pin(i, &c.rahul, true));
+    }
+    assert_eq!(pin(&id, &c.rahul, true).0, 409);
+    p.ok(p.delete(&format!("{}/{}", snaps(org), ids[0]), &c.rahul));
+    p.ok(pin(&id, &c.rahul, true));
+    // and revoking a pinned snapshot can't be undone by pinning it
+    assert_eq!(pin(&ids[0], &c.rahul, true).0, 404);
+
+    let actions = audit_actions(&p, &c);
+    assert_eq!(actions.iter().filter(|a| *a == "snapshot.pin").count(), 7);
+    assert_eq!(actions.iter().filter(|a| *a == "snapshot.unpin").count(), 1);
+}

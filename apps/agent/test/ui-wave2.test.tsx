@@ -29,7 +29,9 @@ import { action } from "./fake";
 
 type Invoke = (action: string, input: any) => any;
 
-function stub(o: { invoke?: Invoke; actions?: unknown[]; settings?: Record<string, unknown> } = {}) {
+function stub(o: { invoke?: Invoke; actions?: unknown[]; settings?: Record<string, unknown>; skills?: unknown[] } = {}) {
+  /** The `context` each host `skills` call was made with. */
+  const skillCalls: unknown[] = [];
   const data = new Map<string, unknown>();
   const listeners = new Map<string, Set<(v: any) => void>>();
   const views: any[] = [];
@@ -51,6 +53,10 @@ function stub(o: { invoke?: Invoke; actions?: unknown[]; settings?: Record<strin
         if (arg.replacement.present) data.set(arg.key, structuredClone(arg.replacement.value)); else data.delete(arg.key);
         return { swapped: true };
       }
+      if (cap === "actions.invoke" && op === "skills") {
+        skillCalls.push(arg?.context);
+        return { skills: o.skills ?? [] };
+      }
       return { actions: o.actions ?? [] };
     },
     capStream: async function* () { yield { type: "text", text: "On it." }; yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } }; },
@@ -60,7 +66,7 @@ function stub(o: { invoke?: Invoke; actions?: unknown[]; settings?: Record<strin
     invoke: async (action: string, input: any) => { invoked.push({ action, input }); return o.invoke ? o.invoke(action, input) : { status: "ok", output: {} }; },
   };
   const emit = (ev: string, v: unknown) => { for (const cb of [...(listeners.get(ev) ?? [])]) cb(v); };
-  return { mini, data, views, toasts, invoked, emit };
+  return { mini, data, views, toasts, invoked, emit, skillCalls };
 }
 
 const init = { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "test" }, theme: "light" } as never;
@@ -2998,5 +3004,74 @@ describe("other views hosted in Mini's shell repeat none of its chrome", () => {
     await act(() => render(<RunView c={c} runId="run_1" />, root));
     await settle(10);
     expect(titles).toHaveBeenLastCalledWith("Run", "Tidy my notes");
+  });
+
+  it("run inspector: a change set decided in this window shows on the open, finished run without a reload (Prompt 27)", async () => {
+    const { c } = await setup();
+    // the controller already holds this finished run (it ran here, or the view's card was used before)
+    await c.store.saveRun(run("run_1", { dryRun: true }));
+    c.set({ runs: { ...c.state.runs, run_1: run("run_1", { dryRun: true }) } });
+    await act(() => render(<RunView c={c} runId="run_1" />, root));
+    await settle(10);
+    const proposal = { id: "cs_run_1", runId: "run_1", createdAt: 1, files: [{ path: "a.md", existed: true, before: "a\n", after: "b\n", beforeSha: "sha-a", afterSha: "sha-b", diff: { path: "a.md", unified: "", additions: 1, deletions: 1, complete: true, isNew: false } }] };
+    const record = { id: "cs_run_1", runId: "run_1", status: "applied", atomic: false, files: [{ path: "a.md", outcome: "applied" }], written: [], summary: "Applied 1 file.", at: 2 };
+    // what the controller does with an action's result: the finished run is not polled, so only this can update the view
+    const decided = run("run_1", { dryRun: true, changeSet: { proposal, record } } as Partial<Run>);
+    await c.store.saveRun(decided);
+    await act(() => { c.set({ runs: { ...c.state.runs, run_1: decided } }); });
+    await settle(10);
+    const card = root.querySelector('section[aria-label="Change set"]')!;
+    expect(card.textContent).toContain("Applied");
+    expect(card.textContent).toContain("Not atomic");
+  });
+});
+
+// ===========================================================================================================================
+
+describe("Prompt 18 · a run shows the skills that governed it, at the version it used", () => {
+  const live = (name: string, version: number, scope = "org", scopeId?: string) => ({
+    id: scope === "org" ? `team:acme:${name}` : `team:acme:${scope}:${scopeId}:${name}`,
+    name, description: "", source: "team:acme", version, scope, ...(scopeId ? { scopeId } : {}),
+  });
+  const recorded = [
+    { id: "team:acme:triage", name: "triage", source: "team:acme", version: 2, scope: "org" as const, uses: ["listed" as const] },
+    { id: "team:acme:project:p_a:weekly", name: "weekly", source: "team:acme", version: 1, scope: "project" as const, scopeId: "p_a", uses: ["listed" as const, "read" as const] },
+    { id: "team:acme:workspace:ws_1:style", name: "style", source: "team:acme", version: 4, scope: "workspace" as const, scopeId: "ws_1", uses: ["invoked" as const] },
+    { id: "profile:notes", name: "notes", source: "profile", uses: ["listed" as const] },
+  ];
+
+  it("lists name, scope, version and how it was used, and flags superseded and retracted ones", async () => {
+    // since the run: triage republished as v3, weekly v1 retracted (no live version), style unchanged
+    const { c, skillCalls } = await setup({ skills: [live("triage", 3), live("style", 4, "workspace", "ws_1"), { id: "profile:notes", name: "notes", description: "", source: "profile" }] });
+    await c.store.saveRun(run("run_1", { skills: recorded, skillsContext: { workspace: "ws_1", project: "p_a" } }));
+    await act(() => render(<RunView c={c} runId="run_1" />, root));
+    await settle(10);
+    // the comparison is made in the run's own workspace and project, not wherever the person is now
+    expect(skillCalls).toContainEqual({ workspace: "ws_1", project: "p_a" });
+    // the live check is async: wait until its result is drawn
+    for (let i = 0; i < 20 && !root.querySelector('[aria-label="Skills used"]')?.textContent?.includes("Superseded"); i++) await settle(10);
+    const list = root.querySelector('[aria-label="Skills used"]')!;
+    const rows = [...list.querySelectorAll("li")];
+    // invoked first, then read, then only offered (by name within each)
+    expect(rows.map((r) => r.getAttribute("data-skill"))).toEqual(["team:acme:workspace:ws_1:style", "team:acme:project:p_a:weekly", "profile:notes", "team:acme:triage"]);
+    const row = (id: string) => list.querySelector(`[data-skill="${id}"]`)!.textContent!;
+    expect(row("team:acme:triage")).toContain("v2");
+    expect(row("team:acme:triage")).toContain("Superseded");
+    expect(row("team:acme:triage")).not.toContain("v3");
+    expect(row("team:acme:project:p_a:weekly")).toContain("v1");
+    expect(row("team:acme:project:p_a:weekly")).toMatch(/project/);
+    expect(row("team:acme:project:p_a:weekly")).toContain("Retracted");
+    expect(row("team:acme:workspace:ws_1:style")).toMatch(/workspace/);
+    expect(row("team:acme:workspace:ws_1:style")).toContain("invoked");
+    expect(row("team:acme:workspace:ws_1:style")).not.toMatch(/Superseded|Retracted/);
+    expect(row("profile:notes")).not.toMatch(/Superseded|Retracted|v\d/);
+  });
+
+  it("shows nothing when the run used no skills", async () => {
+    const { c } = await setup();
+    await c.store.saveRun(run("run_1"));
+    await act(() => render(<RunView c={c} runId="run_1" />, root));
+    await settle(10);
+    expect(root.querySelector('[aria-label="Skills used"]')).toBeNull();
   });
 });

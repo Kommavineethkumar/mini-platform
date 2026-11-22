@@ -11,12 +11,13 @@ import { AppIcon, Button, Icon, MenuItem, Popover, formatShortcut, textPx } from
 import { api } from "../api/client";
 import { announce } from "../state/announce";
 import { createArrangeOps, type ArrangeAction } from "../state/arrange";
+import { pushLayout } from "../state/layoutHistory";
 import {
   CORE, DEFAULT_DOCK, MIN_DOCK, MIN_PANE, PANE_GAP, applyWidths, clampDock, columnDetents, columnSlots, columns, detentPositions, dockOf, magnetizePoints, parseDrop, resetWidths, resizePair,
   setDockHeight, weights, type DetentPoint, type DetentState, type ItemSlot, type Mode, type ShellLayout, type ViewItem,
 } from "../state/layout";
 import {
-  appById, apps as appList, detentCaught, dragging, focusView, focused, insertItem, isRuntimeWindow, itemTitle, lastAbsorbed, launchable, layout, maxPanes,
+  appById, apps as appList, detentCaught, dragging, firstRunShown, focusView, focused, insertItem, isRuntimeWindow, itemTitle, lastAbsorbed, launchable, layout, layoutHistory, maxPanes,
   moveItem, openBeside, openCore, openView, peerWindows, sendViews, setLayout, sidebarShown, slotsOf, soloPane, tearOff, titles, winH, islands,
 } from "../state/store";
 import { layoutMode, modeInfo, setLayoutMode } from "../state/layoutMode";
@@ -77,7 +78,11 @@ export const arrangeOps = createArrangeOps({
 
 /** Run an arrangement and say what happened. Plain resizes are silent (the separator announces its value); snaps speak. */
 export function arrange(a: ArrangeAction, itemId: string) {
+  // Moves, docks and splits are one undo step each; grip resizes are too fine-grained to be.
+  // Ops that go through insertItem record on their own; resetting to the history from before keeps it to one step.
+  const before = layout.value, past = layoutHistory.peek();
   const r = arrangeOps.run(a, itemId);
+  if (r.ok && layout.value !== before && a.kind !== "resize" && a.kind !== "resizeTo" && a.kind !== "restore") layoutHistory.value = pushLayout(past, before);
   const quiet = r.ok && (a.kind === "resize" || a.kind === "resizeTo" || a.kind === "restore") && !r.announce.startsWith("Snapped") && a.kind !== "restore";
   if (!quiet) announce(r.announce, r.ok ? { key: "arrange", coalesceMs: 200 } : { priority: "assertive" });
   return r;
@@ -578,7 +583,8 @@ export function Panes() {
         <Pane key={it.id} item={it} focusedPane={it.id === focusId} multi={cols.length + (dock ? 1 : 0) > 1} pos={it.slot === "pane" ? colPos(slotIndex.get(it.id)!) : undefined} bare={it.id === soloId}
           style={it.slot === "dock" ? dockStyle : place(slotIndex.get(it.id)!)} />
       ))}
-      {Array.from({ length: n }, (_, i) => i).filter((i) => !slots[i]).map((i) => <EmptySlot key={`e${i}`} index={i} style={place(i)} />)}
+      {/* The first-run choice stands in for the empty pane: never both, one on top of the other. */}
+      {!firstRunShown.value && Array.from({ length: n }, (_, i) => i).filter((i) => !slots[i]).map((i) => <EmptySlot key={`e${i}`} index={i} style={place(i)} />)}
 
       {Array.from({ length: n - 1 }, (_, i) => {
         const v = colValue(i);

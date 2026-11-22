@@ -7,7 +7,7 @@ import { api } from "../api/client";
 import { columns } from "../state/layout";
 import {
   apps, catalogVersion, confirmDlg, dragging, finishOnboarding, focusView, focused, appById, itemTitle, layout, moveDialogFor, navigate, newWorkspaceOpen, openCore, paletteOpen, reviewRequestId, incomingReviewId,
-  setMode, shortcutsOpen, sidebarHidden, sidebarHoverReveal, sidebarMode, sidebarSheet, sidebarTint, sidebarWidth, sidebarTransparency, titles, activeLabel, islandOpen, resolvedTheme, soloPane,
+  setMode, shortcutsOpen, sidebarHidden, sidebarHoverReveal, sidebarMode, sidebarSheet, sidebarTint, sidebarWidth, sidebarTransparency, titles, activeLabel, islandOpen, resolvedTheme, soloPane, firstRunChoice,
 } from "../state/store";
 import { pushFocusedAppMenu, runNativeAppMenuCommand } from "../state/nativeAppMenu";
 import { setAppMenuHandler } from "../state/desktopBridge";
@@ -27,11 +27,14 @@ import { UpdateReview } from "./UpdateReview";
 import { updateReview } from "../state/updates";
 import { AppContextMenu, ConfirmDialog, MoveDialog, NewWorkspaceDialog, OcclusionLayer, QuickStyleMount, RequestReview, ShortcutsSheet, Toasts } from "./Overlays";
 import { RecipeLaunchDialog } from "./RecipeLaunchDialog";
+import { KitMount } from "./KitDialogs";
 import { recipeLaunchId } from "../state/savedLayouts";
 import { AppFrame } from "./AppFrame";
 import { BuilderDialog } from "./BuilderDialog"; // AK10: the stand-in while dev.mini.builder is not installed
 import { CorePage } from "./CorePage";
+import { MenubarCustomize } from "./MenubarCustomize";
 import { Palette } from "./Palette";
+import { menubarCustomizeOpen } from "../state/glanceBoot";
 import { Launcher } from "./Launcher";
 import { launcherOpen, toggleLauncher } from "../state/launcher";
 import { Panes, isInteracting } from "./Panes";
@@ -39,6 +42,10 @@ import { FrameLayer } from "./layer/FrameLayer";
 import { Sidebar } from "./Sidebar";
 import { SIDEBAR_DRAG } from "./sidebar/dnd";
 import { TopBand, toggleSidebar } from "./TopBand";
+import { WindowCaption } from "./WindowCaption";
+import { windowDrag } from "./windowDrag";
+import { ResumeStrip, resumeShown } from "./ResumeStrip";
+import { FirstRunChoice } from "./FirstRunChoice";
 import { layoutMode, wireLayoutMode } from "../state/layoutMode";
 import { exitSkin, shellSkin, shellStageMode, stageHostResize, stagedSidebarMode, toggleSkin, wireStageMode } from "../state/stageMode";
 import { assertiveText, politeText } from "../state/announce";
@@ -169,6 +176,12 @@ function useGlobalKeys() {
       if (mini?.desktop && mini.platform === "macos" && e.key === "s" && e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.repeat && !e.isComposing && !e.defaultPrevented && document.hasFocus()) {
         if (!editableSaveTarget(e) && !topbarShortcut(e, isMac)) { e.preventDefault(); e.stopPropagation(); toggleSidebar(); return; }
       }
+      // Focus mode (⌘⇧\\) and peeking at the hidden sidebar (⌘⌥\\): by code, as Shift and Alt change what `\\` types.
+      if (e.code === "Backslash" && (isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && (e.shiftKey !== e.altKey) && !e.repeat && !e.isComposing && !e.defaultPrevented) {
+        e.preventDefault(); e.stopPropagation();
+        if (e.shiftKey) runCommand("focusMode"); else runCommand("peekSidebar");
+        return;
+      }
       // Pane arrangement by keyboard (collaborative-sdk-and-accessibility.md § 6.2): Ctrl+Alt on every platform. AltGr
       // reports as Ctrl+Alt on Windows and types characters there, so it is left alone.
       if (e.ctrlKey && e.altKey && !e.metaKey && !e.repeat && !e.isComposing && !e.getModifierState?.("AltGraph")) { if (arrangeKey(e)) { e.preventDefault(); e.stopPropagation(); } return; }
@@ -220,6 +233,7 @@ export function Overlays() {
     <>
       <OcclusionLayer />
       {paletteOpen.value && <Palette />}
+      {menubarCustomizeOpen.value && <MenubarCustomize onClose={() => { menubarCustomizeOpen.value = false; }} />}
       {launcherOpen.value && <Launcher />}
       {shortcutsOpen.value && <ShortcutsSheet />}
       {reviewRequestId.value && <RequestReview id={reviewRequestId.value} />}
@@ -228,6 +242,7 @@ export function Overlays() {
       {moveDialogFor.value && <MoveDialog id={moveDialogFor.value} />}
       {newWorkspaceOpen.value && <NewWorkspaceDialog />}
       {recipeLaunchId.value && <RecipeLaunchDialog key={recipeLaunchId.value} id={recipeLaunchId.value} />}
+      <KitMount />
       {confirmDlg.value && <ConfirmDialog />}
       <BuilderDialog />
       <QuickStyleMount />
@@ -297,7 +312,7 @@ export function Frame() {
       {mode !== "hidden" && <Sidebar onPeekEnter={startPeek} onPeekCancel={cancelPeek} onPeekLeave={leavePeek} />}
       {mode === "hidden" && lm === "shell" && sidebarHidden.value && sidebarHoverReveal.value && <div class="sb-edge" onMouseEnter={startPeek} onMouseLeave={leavePeek} />}
       <TopBand />
-      <main id="main" class="main" data-glass="" data-glass-id="stage" data-glass-tint="content"><Panes /></main>
+      <main id="main" class={`main${resumeShown.value ? " has-resume" : ""}`} data-glass="" data-glass-id="stage" data-glass-tint="content"><ResumeStrip /><Panes />{firstRunChoice.value && <FirstRunChoice />}</main>
       {/* Every app iframe of the window: placed over the slots above, never re-parented (frame/layer/). */}
       <FrameLayer />
       {sidebarSheet.value && (mode !== "full") && (
@@ -316,14 +331,24 @@ export function Frame() {
   );
 }
 
-/** Full-page first run: the onboarding core page (shell-pages), with an escape hatch. */
+/** First run: the real shell, with the onboarding core page (shell-pages) where the panes go. The sidebar is the real
+ *  one, in full and locked: it shows what setup has chosen (state/setupDraft.ts) and takes no input. A bare band keeps
+ *  what the window itself needs: dragging, the caption buttons Windows does not draw, and the escape hatch. */
 export function Gate() {
   return (
-    <div class={`shell nosb`} data-tint={sidebarTint.value}>
-      <div class="gate" role="main" aria-label="Welcome to Mini">
-        <div style={{ position: "fixed", right: 16, top: 14, zIndex: 21 }}><Button kind="ghost" size="sm" onClick={finishOnboarding}>Skip for now</Button></div>
+    <div class={`shell setup${desktop ? " desktop" : ""}${traffic ? " traffic" : ""}${frameless ? " frameless" : ""}`} data-tint={sidebarTint.value}
+      style={{ "--sbw": `${sidebarWidth.value}px` }}>
+      <Sidebar locked />
+      {/* The locked sidebar takes no pointer, so this strip over its header drags the window in its place. */}
+      <div class="setup-drag" aria-hidden="true" onMouseDown={windowDrag} />
+      <header class="topband setup-band" aria-label="Window" onMouseDown={windowDrag}>
+        <span class="grow" />
+        <Button kind="ghost" size="sm" onClick={finishOnboarding}>Skip for now</Button>
+        <WindowCaption />
+      </header>
+      <main id="main" class="main setup-main" aria-label="Welcome to Mini">
         <CorePage pageId="onboarding" />
-      </div>
+      </main>
       <Overlays />
     </div>
   );

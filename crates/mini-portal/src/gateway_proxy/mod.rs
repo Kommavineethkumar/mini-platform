@@ -11,11 +11,12 @@ pub mod usage;
 
 use crate::model::User;
 use crate::service::gateway::{proxy_preflight, proxy_settle, ProxyRoute, Wire};
+use crate::service::gateway_log::{self, Ask};
 use crate::store::Store;
 use axum::body::{Body, Bytes};
 use axum::http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::Response;
-use mini_contract::{new_id, ErrorCode, MiniError, MiniResult};
+use mini_contract::{ErrorCode, MiniError, MiniResult};
 use serde_json::{json, Value};
 use std::io::Read;
 use std::sync::OnceLock;
@@ -118,9 +119,29 @@ fn send(up: &Upstream) -> MiniResult<ureq::http::Response<ureq::Body>> {
     })
 }
 
-/// A provider that refuses the org's own key is the admin's problem, not the caller's: say so without echoing the reply.
-fn key_refused(status: u16) -> bool {
-    status == 401 || status == 403
+/// A provider that refuses the org's own credentials is the admin's problem, not the caller's: say so without echoing
+/// the reply (it may quote the key). A 401 is always the key; a 403 only when the reply's error type or code says so
+/// (`authentication_error`, `invalid_api_key`, ...) - otherwise it is usually the account's access to the model.
+fn refused(status: u16, body: &[u8]) -> Option<MiniError> {
+    match status {
+        401 => Some(refused_key_error()),
+        403 if names_the_key(body) => Some(refused_key_error()),
+        403 => Some(MiniError::new(
+            ErrorCode::UpstreamError,
+            "The organization's model provider refused this request (403 Forbidden); the provider account may not have access to this model. Ask an organization admin to check the provider account.",
+        )),
+        _ => None,
+    }
+}
+
+/// Whether an error reply's `error.type` / `error.code` (Anthropic and OpenAI shapes) is about the key itself.
+fn names_the_key(body: &[u8]) -> bool {
+    let v: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
+    let err = &v["error"];
+    [&err["type"], &err["code"]].iter().filter_map(|f| f.as_str()).any(|t| {
+        let t = t.to_ascii_lowercase();
+        t.contains("authentication") || t.contains("api_key") || t.contains("invalid_key")
+    })
 }
 
 fn refused_key_error() -> MiniError {
@@ -178,16 +199,45 @@ fn header_of(resp: &ureq::http::Response<ureq::Body>, name: &str) -> Option<Stri
 }
 
 /// What the tokens cost: the reply's own count, or (when the provider reported none) a deliberate over-estimate from sizes.
-fn priced(model: &str, mut u: Usage, sent: usize, received: usize) -> (Usage, i64) {
-    if u.is_empty() && (sent > 0 || received > 0) {
-        u = Usage { input: sent.div_ceil(3) as u64, output: received.div_ceil(3) as u64, ..Default::default() };
-    }
-    (u, pricing::cost_micros(model, &u))
+/// The third value says the count was estimated: the decision log marks such requests.
+/// Output assumed for a call that does not cap it, when holding its estimate against the budgets.
+const DEFAULT_MAX_OUTPUT: u64 = 4096;
+/// Caps the output held for one call, so an absurd `max_tokens` cannot block a whole org on its own.
+const MAX_OUTPUT_HELD: u64 = 1_000_000;
+
+/// What an admitted call may cost at most: its request size as input (the same 3-bytes-a-token rule as [`priced`]) and
+/// all the output it may ask for. Held against the budgets while the call is in flight.
+fn admission_estimate(model: &str, sent: usize, max_output: u64) -> i64 {
+    let u = Usage { input: sent.div_ceil(3) as u64, output: max_output.min(MAX_OUTPUT_HELD), ..Default::default() };
+    pricing::cost_micros(model, &u)
 }
 
-async fn settle(store: &Store, route: &ProxyRoute, u: Usage, cost: i64) {
-    let (r, input, output) = (route.clone(), u.input as i64, u.output as i64);
-    if let Err(e) = store.write(move |tx| proxy_settle(tx, &r, input, output, cost)).await {
+fn priced(model: &str, mut u: Usage, sent: usize, received: usize) -> (Usage, i64, bool) {
+    let estimated = u.is_empty() && (sent > 0 || received > 0);
+    if estimated {
+        u = Usage { input: sent.div_ceil(3) as u64, output: received.div_ceil(3) as u64, ..Default::default() };
+    }
+    (u, pricing::cost_micros(model, &u), estimated)
+}
+
+/// Books a reply in the ledger and settles its decision-log row, in one transaction.
+fn book(tx: &mut dyn crate::store::Tx, route: &ProxyRoute, request_id: &str, u: Usage, cost: i64, estimated: bool) -> MiniResult<()> {
+    let (input, output) = (u.input as i64, u.output as i64);
+    proxy_settle(tx, route, input, output, cost)?;
+    gateway_log::settled(tx, request_id, input, output, cost, estimated)
+}
+
+/// Ends a request's decision-log row as failed (a no-op once it was settled).
+async fn mark_failed(store: &Store, request_id: &str, reason: String) {
+    let id = request_id.to_string();
+    if let Err(e) = store.write(move |tx| gateway_log::failed(tx, &id, &reason)).await {
+        tracing::error!(error = %e.message, "gateway decision could not be recorded");
+    }
+}
+
+async fn settle(store: &Store, route: &ProxyRoute, request_id: &str, u: Usage, cost: i64, estimated: bool) {
+    let (r, id) = (route.clone(), request_id.to_string());
+    if let Err(e) = store.write(move |tx| book(tx, &r, &id, u, cost, estimated)).await {
         tracing::error!(error = %e.message, org = %route.org_id, "gateway usage could not be booked");
     }
 }
@@ -200,11 +250,68 @@ pub async fn handle(store: Store, user: User, org: String, wire: Wire, headers: 
     }
     let model = body.get("model").and_then(Value::as_str).map(String::from);
     let kind_hint = headers.get("x-mini-provider-kind").and_then(|v| v.to_str().ok()).map(String::from);
-    let route = store.read(move |tx| proxy_preflight(tx, &user, &org, workspace.as_deref(), wire, model.as_deref(), kind_hint.as_deref())).await?;
+    let header = |k: &str| headers.get(k).and_then(|v| v.to_str().ok());
+    let client_request_id = gateway_log::clean_key(header("idempotency-key"));
+    let run_id = gateway_log::clean_key(header("x-mini-run")).or_else(|| client_request_id.as_deref().and_then(gateway_log::run_of_key));
+    let ask = Ask { org_key: org, workspace, model, client_request_id, run_id };
+    let request_id = gateway_log::new_request_id();
+    let sent_bytes = body.to_string().len();
+    let max_output = ["max_tokens", "max_completion_tokens", "max_output_tokens"]
+        .iter()
+        .find_map(|k| body.get(*k).and_then(Value::as_u64))
+        .unwrap_or(DEFAULT_MAX_OUTPUT);
+    // Admission is one write: the rules, the duplicate check and the `waiting` row, so two retries cannot both get in.
+    let admitted = {
+        let (ask, id, user) = (ask.clone(), request_id.clone(), user.clone());
+        store
+            .write(move |tx| {
+                let route = proxy_preflight(tx, &user, &ask.org_key, ask.workspace.as_deref(), wire, ask.model.as_deref(), kind_hint.as_deref())?;
+                gateway_log::check_duplicate(tx, &route, ask.client_request_id.as_deref())?;
+                let held = admission_estimate(&route.model, sent_bytes, max_output);
+                gateway_log::admitted(tx, &id, &route, &ask, held)?;
+                Ok(route)
+            })
+            .await
+    };
+    let route = match admitted {
+        Ok(r) => r,
+        Err(e) => {
+            let (id, e2) = (request_id.clone(), e.clone());
+            if let Err(le) = store.write(move |tx| gateway_log::declined(tx, &id, &user, &ask, &e2)).await {
+                tracing::error!(error = %le.message, "gateway decision could not be recorded");
+            }
+            return Err(gateway_log::explain(e, &request_id));
+        }
+    };
+    // Once admitted, the call runs to its end in its own task: if the client hangs up (an Agent cancelled mid-call), the
+    // provider may still answer and charge for it, so the reply is still read, booked and the log row settled. Only the
+    // handler's wait for the result is dropped, never the upstream call.
+    tokio::spawn(forward(store, route, wire, headers, body, request_id))
+        .await
+        .unwrap_or_else(|e| Err(MiniError::internal(format!("the gateway call stopped: {e}"))))
+}
+
+/// Sends an admitted call upstream and settles its decision-log row (booked, or failed with the reason).
+async fn forward(store: Store, route: ProxyRoute, wire: Wire, headers: HeaderMap, body: Value, request_id: String) -> MiniResult<Response> {
     let streaming = body.get("stream").and_then(Value::as_bool).unwrap_or(false);
-    let up = upstream_for(&route, wire, &headers, body, streaming)?;
-    let request_id = new_id("gwr");
-    if streaming { stream(store, route, wire, up, request_id).await } else { once(store, route, wire, up, request_id).await }
+    let up = match upstream_for(&route, wire, &headers, body, streaming) {
+        Ok(u) => u,
+        Err(e) => {
+            mark_failed(&store, &request_id, "request_invalid".into()).await;
+            return Err(e);
+        }
+    };
+    let result = if streaming { stream(store.clone(), route, wire, up, request_id.clone()).await } else { once(store.clone(), route, wire, up, request_id.clone()).await };
+    // Read the outcome before awaiting: a `Response` is not `Sync`, so no borrow of it may live across an `.await`.
+    let failure = match &result {
+        Err(e) => Some(format!("provider_{}", json!(e.code).as_str().unwrap_or("error"))),
+        Ok(r) if r.status().as_u16() >= 400 => Some(format!("provider_status_{}", r.status().as_u16())),
+        Ok(_) => None,
+    };
+    if let Some(reason) = failure {
+        mark_failed(&store, &request_id, reason).await;
+    }
+    result
 }
 
 async fn once(store: Store, route: ProxyRoute, wire: Wire, up: Upstream, request_id: String) -> MiniResult<Response> {
@@ -218,14 +325,14 @@ async fn once(store: Store, route: ProxyRoute, wire: Wire, up: Upstream, request
     })
     .await
     .map_err(|e| MiniError::internal(format!("worker failed: {e}")))??;
-    if key_refused(status) {
-        return Err(refused_key_error());
+    if let Some(e) = refused(status, &bytes) {
+        return Err(e);
     }
     if status >= 400 {
         return Ok(error_response(status, ctype, retry_after, bytes, &request_id, &route.secret));
     }
-    let (u, cost) = priced(&route.model, usage::from_body(wire, &bytes), sent, bytes.len());
-    settle(&store, &route, u, cost).await;
+    let (u, cost, estimated) = priced(&route.model, usage::from_body(wire, &bytes), sent, bytes.len());
+    settle(&store, &route, &request_id, u, cost, estimated).await;
     let mut r = Response::new(Body::from(bytes));
     let h = r.headers_mut();
     h.insert(header::CONTENT_TYPE, ctype.and_then(|c| HeaderValue::from_str(&c).ok()).unwrap_or(HeaderValue::from_static("application/json")));
@@ -243,7 +350,7 @@ enum Head {
 async fn stream(store: Store, route: ProxyRoute, wire: Wire, up: Upstream, request_id: String) -> MiniResult<Response> {
     let (head_tx, head_rx) = oneshot::channel::<MiniResult<Head>>();
     let (tx, rx) = mpsc::channel::<Bytes>(32);
-    let (w_store, w_route) = (store, route.clone());
+    let (w_store, w_route, w_id) = (store, route.clone(), request_id.clone());
     tokio::task::spawn_blocking(move || {
         let sent = up.payload.len();
         let mut resp = match send(&up) {
@@ -278,18 +385,22 @@ async fn stream(store: Store, route: ProxyRoute, wire: Wire, up: Upstream, reque
         }
         drop(tx);
         if received == 0 {
+            if let Err(e) = w_store.write_blocking(|tx| gateway_log::failed(tx, &w_id, "provider_sent_nothing")) {
+                tracing::error!(error = %e.message, "gateway decision could not be recorded");
+            }
             return;
         }
-        let (u, cost) = priced(&w_route.model, scanner.finish(), sent, received);
-        let (input, output) = (u.input as i64, u.output as i64);
-        if let Err(e) = w_store.write_blocking(|tx| proxy_settle(tx, &w_route, input, output, cost)) {
+        let (u, cost, estimated) = priced(&w_route.model, scanner.finish(), sent, received);
+        if let Err(e) = w_store.write_blocking(|tx| book(tx, &w_route, &w_id, u, cost, estimated)) {
             tracing::error!(error = %e.message, org = %w_route.org_id, "gateway usage could not be booked");
         }
     });
     let head = head_rx.await.map_err(|_| MiniError::internal("the gateway worker stopped"))??;
     match head {
-        Head::Error { status, .. } if key_refused(status) => Err(refused_key_error()),
-        Head::Error { status, content_type, retry_after, body } => Ok(error_response(status, content_type, retry_after, body, &request_id, &route.secret)),
+        Head::Error { status, content_type, retry_after, body } => match refused(status, &body) {
+            Some(e) => Err(e),
+            None => Ok(error_response(status, content_type, retry_after, body, &request_id, &route.secret)),
+        },
         Head::Stream { content_type } => {
             let chunks = futures_util::stream::unfold(rx, |mut rx| async move { rx.recv().await.map(|b| (Ok::<_, std::io::Error>(b), rx)) });
             let mut r = Response::new(Body::from_stream(chunks));

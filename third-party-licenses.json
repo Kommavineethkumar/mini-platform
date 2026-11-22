@@ -32,9 +32,9 @@
     ]
   },
   "summary": {
-    "components": 429,
+    "components": 430,
     "byEcosystem": {
-      "rust": 386,
+      "rust": 387,
       "js": 39,
       "native": 4
     },
@@ -51,7 +51,7 @@
       "CDLA-Permissive-2.0": 1,
       "ISC": 2,
       "LicenseRef-PublicDomain-SQLite": 1,
-      "MIT": 383,
+      "MIT": 384,
       "MIT AND Unicode-3.0": 2,
       "MPL-2.0": 1,
       "OFL-1.1": 2,
@@ -91,7 +91,7 @@
       "Unlicense": 1,
       "Unlicense OR MIT": 2,
       "Zlib": 2,
-      "Zlib OR Apache-2.0 OR MIT": 11
+      "Zlib OR Apache-2.0 OR MIT": 12
     },
     "buildTimeOnlyCrates": 74
   },
@@ -4516,6 +4516,26 @@
       "repository": "https://github.com/madsmtm/objc2",
       "copyright": [
         "Copyright (c) the objc2-core-graphics authors"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "objc2-core-image",
+      "version": "0.3.2",
+      "declaredLicense": "Zlib OR Apache-2.0 OR MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "macos"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/madsmtm/objc2",
+      "copyright": [
+        "Copyright (c) the objc2-core-image authors"
       ],
       "texts": [
         "56959050891f"
@@ -9006,6 +9026,7 @@
         "apps/canvas",
         "apps/capital",
         "apps/checkin",
+        "apps/creative",
         "apps/dashboard",
         "apps/editor",
         "apps/files",
@@ -9017,6 +9038,7 @@
         "apps/reader",
         "apps/recipes",
         "apps/remote",
+        "apps/schedule",
         "apps/sysmon",
         "apps/teamboard",
         "apps/terminal",
@@ -9057,6 +9079,7 @@
         "apps/canvas",
         "apps/capital",
         "apps/checkin",
+        "apps/creative",
         "apps/dashboard",
         "apps/editor",
         "apps/files",
@@ -9068,6 +9091,7 @@
         "apps/reader",
         "apps/recipes",
         "apps/remote",
+        "apps/schedule",
         "apps/sysmon",
         "apps/teamboard",
         "apps/terminal",
@@ -9338,6 +9362,7 @@
         "apps/canvas",
         "apps/capital",
         "apps/checkin",
+        "apps/creative",
         "apps/dashboard",
         "apps/editor",
         "apps/files",
@@ -9349,6 +9374,7 @@
         "apps/reader",
         "apps/recipes",
         "apps/remote",
+        "apps/schedule",
         "apps/sysmon",
         "apps/teamboard",
         "apps/terminal",

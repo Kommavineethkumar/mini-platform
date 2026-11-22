@@ -62,10 +62,10 @@ it("preserves invalid input JSON for harness validation", async () => {
   stub(JSON.stringify({ text: "", tool_calls: [{ name: "read_file", input_json: "bad json" }] }));
   expect((await collect())[0]).toMatchObject({ type: "tool_use", input: "bad json" });
 });
-it("returns a final answer with zero usage when unavailable and honors configuration", async () => {
+it("returns a final answer with no usage chunk when unavailable and honors configuration", async () => {
   vi.stubEnv("HARNESS_EVAL_CODEX_MODEL", "custom-model"); vi.stubEnv("HARNESS_EVAL_CODEX_EFFORT", "medium");
   stub('{"text":"Done", "tool_calls":[]}', false, "");
-  expect(await collect()).toEqual([{ type: "text", text: "Done" }, { type: "usage", inputTokens: 0, outputTokens: 0 }, { type: "done", stopReason: "end_turn" }]);
+  expect(await collect()).toEqual([{ type: "text", text: "Done" }, { type: "done", stopReason: "end_turn" }]);
   expect(vi.mocked(spawn).mock.lastCall?.[1]).toEqual(expect.arrayContaining(["custom-model", "model_reasoning_effort=medium"]));
 });
 it("kills the process on abort and removes temporary files", async () => {

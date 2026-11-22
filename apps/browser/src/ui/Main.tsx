@@ -27,6 +27,7 @@ import { Omnibox, type OmniApi } from "./Omnibox";
 import { DEFAULT_READER, ReaderControls, ReaderView, type ReaderPrefs } from "./Reader";
 import { LoadBar } from "./LoadBar";
 import { DownloadsPopover } from "./Downloads";
+import { PacketDialog } from "./PacketDialog";
 import { AuthDialog, FileBar, PageDialog, PermissionBar } from "./Prompts";
 import { AccessBar, ControlBar, PersonalTabBar } from "./ControlBar";
 import { FailedNote, PageNote, StartingNote } from "./PageNotes";
@@ -75,6 +76,7 @@ export function Main() {
   const shortcutRef = useRef<(e: KeyboardEvent) => void>(() => {});
   const [menu, setMenu] = useState<Menu>(null);
   const [pageMenu, setPageMenu] = useState<PageMenu | null>(null);
+  const [packetOpen, setPacketOpen] = useState(false);
   const [find, setFind] = useState<{ open: boolean; text: string; idx: number; count: number; msg?: string }>({ open: false, text: "", idx: 0, count: 0 });
   const [prefs, setPrefsState] = useState<ReaderPrefs>(DEFAULT_READER);
   const setPrefs = (p: ReaderPrefs) => { setPrefsState(p); void mini.kv.set(KV.readerPrefs, p).catch(() => {}); };
@@ -561,6 +563,7 @@ export function Main() {
       {tab?.agent && <ControlBar tab={tab} />}
       {tab && !tab.agent && <PersonalTabBar tab={tab} />}
 
+      {packetOpen && <PacketDialog excerptOf={(id) => { const r = readers.value[id]; return r && r.state === "ready" ? r.article.text?.slice(0, 1200) : undefined; }} onClose={() => setPacketOpen(false)} />}
       {auth && auth.kind === "auth" && <AuthDialog key={auth.requestId} prompt={auth} />}
       {pageDialog && pageDialog.kind === "dialog" && !auth && <PageDialog key={pageDialog.requestId} prompt={pageDialog} host={tabHost} />}
 
@@ -584,6 +587,7 @@ export function Main() {
           )}
           <MenuItem icon="link" onClick={async () => { setMenu(null); if (tab) mini.ui.toast((await copyText(tab.url)) ? "Link copied" : "Couldn't copy the link"); }}>Copy link</MenuItem>
           {!standalone && <MenuItem icon="send" disabled={!shareData(tab)} onClick={() => { setMenu(null); void sharePage(); }}>Share page…</MenuItem>}
+          {!standalone && <MenuItem icon="send" onClick={() => { setMenu(null); setPacketOpen(true); }}>Send research packet…</MenuItem>}
           <MenuItem icon="popout" onClick={() => { setMenu(null); if (tab && web) window.open(tab.url, "_blank", "noopener"); }}>Open in system browser</MenuItem>
           <MenuItem icon="search" shortcut="⌘F" onClick={() => { setMenu(null); openFind(); }}>Find in page</MenuItem>
           {web && tab && <PageActions tabId={tab.id} onDone={() => setMenu(null)} />}

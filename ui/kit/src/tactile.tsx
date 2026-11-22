@@ -75,7 +75,27 @@ export type EffortLevel = "low" | "medium" | "high" | "max";
 export const EFFORTS: readonly EffortLevel[] = ["low", "medium", "high", "max"];
 const EFFORT_LABEL: Record<EffortLevel, string> = { low: "Low", medium: "Medium", high: "High", max: "Max" };
 
-export interface ModelOption { id: string; label: string; sub?: string }
+export interface ModelOption {
+  id: string;
+  label: string;
+  sub?: string;
+  /** Heading the chip is listed under (e.g. its provider); chips are grouped only when some option has one. */
+  group?: string;
+  /** Shown but not selectable, with `reason` as its subtitle (e.g. a provider that cannot be reached). */
+  disabled?: boolean;
+  reason?: string;
+}
+
+/** Options in group order (first appearance), each group's chips together. */
+function groupOptions(models: ModelOption[]): { group?: string; items: ModelOption[] }[] {
+  const out: { group?: string; items: ModelOption[] }[] = [];
+  for (const m of models) {
+    const g = out.find((x) => x.group === m.group);
+    if (g) g.items.push(m);
+    else out.push({ group: m.group, items: [m] });
+  }
+  return out;
+}
 
 export interface ModelEffortSelectorProps {
   models: ModelOption[];
@@ -110,32 +130,53 @@ export function ModelEffortSelector(p: ModelEffortSelectorProps) {
     if (n !== idx) p.onEffortChange(EFFORTS[n]!);
   };
 
+  const groups = groupOptions(p.models);
+  // Display order (grouped), which is also the arrow-key order; disabled chips are skipped.
+  const ordered = groups.flatMap((g) => g.items);
+  const selectable = ordered.filter((m) => !m.disabled);
+  const grouped = groups.some((g) => g.group);
+  // The chip that takes focus when tabbing in: the chosen one, else the first selectable one.
+  const focusId = selectable.some((m) => m.id === p.model) ? p.model : selectable[0]?.id;
+
   const stepModel = (e: KeyboardEvent) => {
-    if (p.disabled || !p.models.length) return;
-    const i = Math.max(0, p.models.findIndex((m) => m.id === p.model));
-    const len = p.models.length;
+    if (p.disabled || !selectable.length) return;
+    const i = Math.max(0, selectable.findIndex((m) => m.id === p.model));
+    const len = selectable.length;
     const n = e.key === "ArrowRight" || e.key === "ArrowDown" ? (i + 1) % len
       : e.key === "ArrowLeft" || e.key === "ArrowUp" ? (i - 1 + len) % len
       : e.key === "Home" ? 0 : e.key === "End" ? len - 1 : -1;
     if (n < 0) return;
     e.preventDefault();
-    p.onModelChange(p.models[n]!.id);
-    requestAnimationFrame(() => chips.current?.querySelectorAll<HTMLElement>('[role="radio"]')[n]?.focus());
+    const next = selectable[n]!;
+    p.onModelChange(next.id);
+    const at = ordered.indexOf(next);
+    requestAnimationFrame(() => chips.current?.querySelectorAll<HTMLElement>('[role="radio"]')[at]?.focus());
+  };
+
+  const chip = (m: ModelOption) => {
+    const on = m.id === p.model && !m.disabled;
+    const sub = m.disabled ? m.reason ?? m.sub : m.sub;
+    return (
+      <button type="button" role="radio" aria-checked={on} tabIndex={m.id === focusId && !m.disabled ? 0 : -1} disabled={p.disabled || m.disabled}
+        class={cx("mk-effort-model", m.disabled && "is-unavailable")} title={m.disabled ? m.reason : undefined}
+        style={{ borderRadius: radius }} onClick={() => !m.disabled && p.onModelChange(m.id)}>
+        <span class="t">{m.label}</span>{sub && <span class="s">{sub}</span>}
+      </button>
+    );
   };
 
   return (
     <div role="group" aria-label={p.label ?? "Model and effort"} class={cx("mk-effort", "mk-concentric", p.disabled && "is-disabled")}
       style={{ "--mk-r-in": `${radius}px`, "--mk-pad": `${padding}px`, borderRadius: outer, padding } as JSX.CSSProperties}>
       <div ref={chips} role="radiogroup" aria-label="Model" class="mk-effort-models" onKeyDown={stepModel}>
-        {p.models.map((m) => {
-          const on = m.id === p.model;
-          return (
-            <button type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} disabled={p.disabled}
-              class="mk-effort-model" style={{ borderRadius: radius }} onClick={() => p.onModelChange(m.id)}>
-              <span class="t">{m.label}</span>{m.sub && <span class="s">{m.sub}</span>}
-            </button>
-          );
-        })}
+        {grouped
+          ? groups.map((g) => (
+            <div role="group" aria-label={g.group ?? "Other"} class="mk-effort-group">
+              {g.group && <div class="mk-effort-group-h" aria-hidden="true">{g.group}</div>}
+              {g.items.map(chip)}
+            </div>
+          ))
+          : ordered.map(chip)}
       </div>
       <div class="mk-effort-row" style={{ borderRadius: radius }}>
         <span class="mk-effort-cap" id={`${id}-l`}>Effort</span>

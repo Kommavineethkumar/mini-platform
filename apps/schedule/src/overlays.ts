@@ -1,0 +1,179 @@
+// Other apps' dates, shown beside the events and never mixed into them. Read-only: each source is asked through the action
+// its own app publishes (the way Check-ins gathers them), shaped here into items that carry a day, or a day and a time.
+// Pure apart from `gatherOverlays`, which only calls the client it is given.
+import { MINUTE, atMinute, dayFromKey, dayKey, spanInDay, type Span } from "./model";
+
+export const OVERLAY_SOURCES = ["board", "focus", "capital"] as const;
+export type OverlaySource = (typeof OVERLAY_SOURCES)[number];
+export const OVERLAY_LABEL: Record<OverlaySource, string> = { board: "Tasks due", focus: "Focus sessions", capital: "Capital hours" };
+export const OVERLAY_ICON: Record<OverlaySource, string> = { board: "kanban", focus: "clock", capital: "chart" };
+/** The words for the app an item comes from, as a person says them. */
+export const OVERLAY_APP: Record<OverlaySource, string> = { board: "Team board", focus: "Focus", capital: "Capital" };
+
+export interface OpenTarget { app: string; view: string; params?: Record<string, string> }
+
+export interface OverlayItem {
+  /** Unique across sources. */
+  id: string;
+  source: OverlaySource;
+  title: string;
+  /** The local day, `YYYY-MM-DD`. */
+  day: string;
+  /** Both set when the item has a time; neither for one that has only a date. */
+  start?: number;
+  end?: number;
+  detail?: string;
+  open: OpenTarget;
+}
+export type Timed = OverlayItem & Span;
+
+export const isTimed = (i: OverlayItem): i is Timed => i.start !== undefined && i.end !== undefined;
+
+// ------------------------------------------------------------------ which sources are shown
+
+export type Shown = Record<OverlaySource, boolean>;
+export const DEFAULT_SHOWN: Shown = { board: true, focus: true, capital: true };
+/** The `storage.kv` key the choice is remembered under. */
+export const SHOWN_KEY = "schedule:show";
+
+/** What was remembered, with anything missing or not a yes/no taken as the default. */
+export function parseShown(v: unknown): Shown {
+  const o = typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {};
+  return Object.fromEntries(OVERLAY_SOURCES.map((s) => [s, typeof o[s] === "boolean" ? o[s] : DEFAULT_SHOWN[s]])) as Shown;
+}
+
+// ------------------------------------------------------------------ shaping what each app answers
+
+const rec = (x: unknown): Record<string, unknown> | null => (typeof x === "object" && x !== null && !Array.isArray(x) ? (x as Record<string, unknown>) : null);
+const str = (x: unknown): string => (typeof x === "string" ? x : "");
+const num = (x: unknown): number | undefined => (typeof x === "number" && Number.isFinite(x) ? x : undefined);
+const oneLine = (s: string): string => s.replace(/\s+/g, " ").trim().slice(0, 120);
+
+const TARGET: Record<OverlaySource, OpenTarget> = {
+  board: { app: "dev.mini.teamboard", view: "main" },
+  focus: { app: "dev.mini.focus", view: "main" },
+  capital: { app: "dev.mini.capital", view: "main" },
+};
+
+/** The most a focus session is drawn as lasting. */
+const MAX_SESSION_MINUTES = 12 * 60;
+
+/**
+ * Open tasks of the board that have a due date, as all-day items. `out` is what `teamboard.tasks.list.v1` answers:
+ * `{ board: { columns }, tasks }`. The last column is where finished work sits (as in Check-ins), so those are left out.
+ * Returns null when the answer does not have that shape: the source is then unavailable, not empty.
+ */
+export function boardOverlays(out: unknown): OverlayItem[] | null {
+  const r = rec(out);
+  if (!r || !Array.isArray(r.tasks)) return null;
+  const columns = Array.isArray(rec(r.board)?.columns) ? (rec(r.board)!.columns as unknown[]) : [];
+  const done = rec(columns[columns.length - 1]);
+  const doneNames = [str(done?.id), str(done?.name)].filter(Boolean).map((s) => s.toLowerCase());
+  return r.tasks.flatMap((x): OverlayItem[] => {
+    const t = rec(x);
+    const id = t && str(t.id), title = t && oneLine(str(t.title));
+    const due = t ? /^(\d{4}-\d{2}-\d{2})/.exec(str(t.due))?.[1] : undefined;
+    if (!t || !id || !title || !due || dayFromKey(due) === null) return [];
+    const column = (str(t.columnId) || str(t.column)).toLowerCase();
+    if (column && doneNames.includes(column)) return [];
+    return [{ id: `board:${id}`, source: "board", title, day: due, detail: str(t.column) || undefined, open: { ...TARGET.board, params: { task: id } } }];
+  });
+}
+
+/**
+ * Finished Focus sessions (`focus.digest.list.v1`: `{ digests }`) and the one running now (`focus.session.status.v1`), as
+ * timed items. Focus has no sessions in the future, so these are what was done, and what is being done.
+ */
+export function focusOverlays(digests: unknown, status?: unknown): OverlayItem[] | null {
+  const list = rec(digests)?.digests;
+  if (!Array.isArray(list)) return null;
+  const items = list.flatMap((x): OverlayItem[] => {
+    const d = rec(x);
+    const id = d && str(d.id), title = d && oneLine(str(d.title)), start = Date.parse(str(d?.startedAt));
+    if (!d || !id || !title || !Number.isFinite(start)) return [];
+    const focused = num(d.focusedMin);
+    const done = Date.parse(str(d.completedAt));
+    const end = Number.isFinite(done) && done > start ? done : start + Math.max(5, focused ?? 25) * MINUTE;
+    return [{ id: `focus:${id}`, source: "focus", title, day: dayKey(start), start, end: Math.min(end, start + MAX_SESSION_MINUTES * MINUTE), detail: focused !== undefined ? `${Math.round(focused)} min focused` : "Focus session", open: TARGET.focus }];
+  });
+  const s = rec(status);
+  const live = rec(s?.session);
+  if (live && (s?.status === "active" || s?.status === "paused")) {
+    const start = Date.parse(str(live.startedAt)), end = Date.parse(str(live.endsAt));
+    const title = oneLine(str(live.title));
+    if (title && Number.isFinite(start) && Number.isFinite(end) && end > start) {
+      items.push({ id: "focus:running", source: "focus", title, day: dayKey(start), start, end: Math.min(end, start + MAX_SESSION_MINUTES * MINUTE), detail: s.status === "paused" ? "Paused" : "Running now", open: TARGET.focus });
+    }
+  }
+  return items;
+}
+
+/** Capital's planned and closed hours (`capital.hour.list.v1`: `{ hours }`, each a date and a start time) as one-hour items. */
+export function capitalOverlays(out: unknown): OverlayItem[] | null {
+  const list = rec(out)?.hours;
+  if (!Array.isArray(list)) return null;
+  return list.flatMap((x): OverlayItem[] => {
+    const h = rec(x);
+    const id = h && str(h.id), title = h && oneLine(str(h.intention) || str(h.actualActivity));
+    const day = h ? dayFromKey(str(h.date)) : null;
+    const time = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(str(h?.startTime));
+    if (!h || !id || !title || day === null || !time) return [];
+    const start = atMinute(day, Number(time[1]) * 60 + Number(time[2]));
+    return [{ id: `capital:${id}`, source: "capital", title, day: str(h.date), start, end: atMinute(day, Number(time[1]) * 60 + Number(time[2]) + 60), detail: h.status === "completed" ? "Hour closed" : "Planned hour", open: TARGET.capital }];
+  });
+}
+
+// ------------------------------------------------------------------ asking the apps
+
+export interface OverlayClient {
+  invoke<T = unknown>(action: string, input: unknown): Promise<T>;
+  /** The ids of the apps that are installed and switched on, or null when that cannot be told. */
+  installed?(): Promise<ReadonlySet<string> | null>;
+}
+/** `missing`: its app is not installed here (or is switched off), so there is nothing to offer. `unavailable`: it is here and did not answer. */
+export type SourceState = "ok" | "off" | "missing" | "unavailable";
+export interface Gathered { items: OverlayItem[]; state: Record<OverlaySource, SourceState> }
+
+/** The ids of the installed, switched-on apps in the host's list of apps; null when it is not a list. */
+export function installedApps(apps: unknown): Set<string> | null {
+  if (!Array.isArray(apps)) return null;
+  return new Set(apps.flatMap((a) => { const r = rec(a); return r && typeof r.id === "string" && r.enabled !== false ? [r.id] : []; }));
+}
+
+/**
+ * Ask each shown source on its own. One that fails or answers something unexpected is `unavailable` and the others carry
+ * on; a source that is switched off is not asked at all. When the client can tell which apps are installed, a source whose
+ * app is not here is `missing` and is not asked either: asking it would only be a failed request, every refresh.
+ */
+export async function gatherOverlays(client: OverlayClient, shown: Shown): Promise<Gathered> {
+  const here = client.installed ? await client.installed().catch(() => null) : null;
+  const attempt = async (source: OverlaySource, fn: () => Promise<OverlayItem[] | null>): Promise<OverlayItem[] | "off" | "missing" | null> => {
+    if (here && !here.has(TARGET[source].app)) return "missing";
+    if (!shown[source]) return "off";
+    try { return await fn(); } catch { return null; }
+  };
+  const [board, focus, capital] = await Promise.all([
+    attempt("board", async () => boardOverlays(await client.invoke("teamboard.tasks.list.v1", { limit: 500 }))),
+    attempt("focus", async () => {
+      const digests = await client.invoke("focus.digest.list.v1", { sinceDays: 60, limit: 100 });
+      // The running session is a bonus: Focus answering the first question and not this one is still Focus.
+      const status = await client.invoke("focus.session.status.v1", {}).catch(() => undefined);
+      return focusOverlays(digests, status);
+    }),
+    attempt("capital", async () => capitalOverlays(await client.invoke("capital.hour.list.v1", { limit: 300 }))),
+  ]);
+  const parts = { board, focus, capital } as const;
+  const state = Object.fromEntries(OVERLAY_SOURCES.map((s) => [s, typeof parts[s] === "string" ? parts[s] : parts[s] ? "ok" : "unavailable"])) as Record<OverlaySource, SourceState>;
+  return { items: OVERLAY_SOURCES.flatMap((s) => (Array.isArray(parts[s]) ? (parts[s] as OverlayItem[]) : [])), state };
+}
+
+// ------------------------------------------------------------------ on a day
+
+/** What falls on one day: items with only a date, and items with a time that overlap it (a late one runs into the next day). */
+export function overlaysOnDay(items: OverlayItem[], dayStart: number): { allDay: OverlayItem[]; timed: Timed[] } {
+  const key = dayKey(dayStart);
+  return {
+    allDay: items.filter((i) => !isTimed(i) && i.day === key),
+    timed: items.filter(isTimed).filter((i) => spanInDay(i, dayStart) !== null),
+  };
+}

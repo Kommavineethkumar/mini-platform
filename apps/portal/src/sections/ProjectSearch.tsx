@@ -1,0 +1,157 @@
+// "Search this project" (Prompt 24): a tab in the project sheet. Searches only this project's shared task titles,
+// published notes and research packets (PORTAL_API § Search this project). Every result says where it came from and
+// whether it is historical; opening one or sending picked ones to the Agent rechecks them first, so nothing revoked,
+// hidden or moved since the search is shown or handed over.
+import { useEffect, useState } from "preact/hooks";
+import { Button, Dialog, Field, KV, Pill, Who, ago } from "@mini/kit";
+import * as api from "../portal";
+import { mini } from "../host";
+import { EmptyState, Note, toast, useBusy } from "../kitx";
+import { AGENT_APP } from "../bots";
+import { viewOfSnapshot } from "../collab";
+import {
+  MAX_AGENT_SOURCES, SOURCE_LABEL, agentHandoff, cleanQuery, currentOf, prunePicks, recheck, togglePick,
+  type Checked, type Dropped, type ProjectSearch as SearchData, type SearchResult,
+} from "../projectsearch";
+import { fmtTime } from "../util";
+import { SnapshotBody } from "./Shared";
+
+const ICON = { task: "check", note: "doc", packet: "book" } as const;
+
+export function ProjectSearch({ projectId, projectName }: { projectId: string; projectName: string }) {
+  const [q, setQ] = useState("");
+  const [data, setData] = useState<SearchData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [dropped, setDropped] = useState<Dropped[]>([]);
+  const [open, setOpen] = useState<Checked | null>(null);
+  const [busy, wrap] = useBusy();
+
+  useEffect(() => { setData(null); setPicked([]); setDropped([]); setError(null); }, [projectId]);
+
+  const deps = (query: string) => ({ search: () => api.projectSearch(projectId, query), snapshot: api.snapshot, task: api.task });
+
+  const search = () => wrap(async () => {
+    setError(null); setDropped([]);
+    try {
+      const r = await api.projectSearch(projectId, q);
+      setData(r);
+      setPicked((p) => prunePicks(p, r.results));
+    } catch (e: any) {
+      setData(null); setPicked([]);
+      setError(e?.code === "not_found" ? "You no longer have access to this project." : e?.message ?? String(e));
+    }
+  });
+
+  /** Recheck the given results; show anything dropped and refresh the list from the fresh search. */
+  const checked = async (rs: SearchResult[]): Promise<Checked[] | null> => {
+    try {
+      const r = await recheck(rs, projectId, deps(data?.query ?? cleanQuery(q)));
+      setDropped(r.dropped);
+      if (r.fresh) { setData(r.fresh); setPicked((p) => prunePicks(p, r.fresh!.results)); } else { setData(null); setPicked([]); }
+      return r.ok;
+    } catch (e: any) {
+      toast(e?.message ?? String(e), "error");
+      return null;
+    }
+  };
+
+  const openOne = (r: SearchResult) => wrap(async () => {
+    const ok = await checked([r]);
+    if (ok?.length) setOpen(ok[0]);
+  });
+
+  const toAgent = () => wrap(async () => {
+    if (!data) return;
+    const rs = data.results.filter((r) => picked.includes(r.id));
+    const ok = await checked(rs);
+    if (!ok) return;
+    if (!ok.length) { toast("None of the picked results can be shared any more.", "error"); return; }
+    const h = agentHandoff(ok, data.project, data.results);
+    try {
+      await mini.ui.openView({ app: AGENT_APP, view: "main", slot: "full-page", params: h });
+      toast(ok.length < rs.length ? `Opened the Agent with ${ok.length} of ${rs.length} picked sources.` : "Opened the Agent. Review the prompt before sending.");
+    } catch {
+      toast("The Agent could not be opened. Check that it is installed.", "error");
+    }
+  });
+
+  const results = data?.results ?? [];
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <div style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
+        <div style={{ flex: 1 }}>
+          <Field ariaLabel={`Search ${projectName}`} icon="search" placeholder="Task titles, notes, research packets" value={q} onInput={setQ} onEnter={() => void search()} autoFocus />
+        </div>
+        <Button kind="primary" disabled={busy} onClick={() => void search()}>Search</Button>
+      </div>
+      <Note icon="lock">Only what is shared in this project: task titles, published notes and research packets. Private notes, workspace-only snapshots and other projects never show here.</Note>
+
+      {dropped.length > 0 && (
+        <div role="status" class="hint" style={{ color: "var(--warn-ink, var(--muted))", fontSize: 12.5 }}>
+          {dropped.length === 1 ? "1 result was left out" : `${dropped.length} results were left out`}: {dropped.map((d) => `"${d.result.title}" (${d.reason})`).join("; ")}
+        </div>
+      )}
+      {error ? <EmptyState icon="lock" title="Search not available" sub={error} />
+        : !data ? null
+        : results.length === 0 ? <EmptyState icon="search" title="Nothing found" sub={data.query ? `No shared task, note or packet in ${data.project.name || projectName} matches "${data.query}".` : "Nothing is shared in this project yet."} />
+        : (
+          <>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>
+                {data.truncated ? `Newest ${results.length} of ${data.total}` : `${results.length} ${results.length === 1 ? "result" : "results"}`} in {data.project.name || projectName}
+              </span>
+              <span style={{ flex: 1 }} />
+              <Button kind="primary" size="sm" icon="agent" disabled={busy || picked.length === 0} onClick={() => void toAgent()}>
+                {picked.length ? `Ask the Agent with ${picked.length}` : "Pick results to ask the Agent"}
+              </Button>
+            </div>
+            {picked.length >= MAX_AGENT_SOURCES && <div class="hint">Up to {MAX_AGENT_SOURCES} sources go to the Agent at a time.</div>}
+            <ul class="portal-list" aria-label="Search results">
+              {results.map((r) => {
+                const cur = currentOf(r, results);
+                const isPicked = picked.includes(r.id);
+                return (
+                  <li key={`${r.source}:${r.id}`} class="portal-row" style={{ alignItems: "flex-start", gap: 10 }}>
+                    <input type="checkbox" aria-label={`Send "${r.title}" to the Agent`} checked={isPicked} disabled={!isPicked && picked.length >= MAX_AGENT_SOURCES}
+                      onChange={() => setPicked((p) => togglePick(p, r.id))} style={{ marginTop: 3 }} />
+                    <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
+                      <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                        <Pill icon={ICON[r.source]}>{SOURCE_LABEL[r.source]}</Pill>
+                        {r.historical ? <Pill kind="warn">Historical</Pill> : r.source !== "task" ? <Pill kind="ok">Current</Pill> : null}
+                        <button type="button" class="portal-linkbtn" style={{ fontWeight: 600 }} onClick={() => void openOne(r)}>{r.title}</button>
+                      </div>
+                      {r.snippet && <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{r.snippet}</span>}
+                      <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>
+                        {r.createdBy ? `${r.createdBy.name} · ` : ""}{r.updatedAt ? ago(r.updatedAt) : ""}{r.revision ? ` · revision ${r.revision}` : ""}
+                        {r.historical && ` · superseded by ${cur ? `"${cur.title}"${cur.revision ? ` (revision ${cur.revision})` : ""}` : "a newer revision"}`}
+                      </span>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        )}
+
+      {open && <Opened c={open} projectName={data?.project.name || projectName} onClose={() => setOpen(null)} />}
+    </div>
+  );
+}
+
+function Opened({ c, projectName, onClose }: { c: Checked; projectName: string; onClose: () => void }) {
+  const r = c.result;
+  return (
+    <Dialog title={r.title} sub={`${SOURCE_LABEL[r.source]} · ${projectName}`} width={560} onClose={onClose} footer={<Button onClick={onClose}>Close</Button>}>
+      <KV keyWidth={110} rows={[
+        ["Source", `${SOURCE_LABEL[r.source]} shared in ${projectName}`],
+        ["Status", r.historical ? <Pill kind="warn">Historical: a newer revision exists</Pill> : r.source === "task" ? "Live task" : <Pill kind="ok">Current</Pill>],
+        ...(r.createdBy ? [["Shared by", <Who name={r.createdBy.name} />] as [string, any]] : []),
+        ...(r.updatedAt ? [["Updated", fmtTime(r.updatedAt)] as [string, string]] : []),
+      ]} />
+      {c.fetched.kind === "task"
+        ? <Note icon="check">Task status: {c.fetched.task.done ? "done" : c.fetched.task.columnName || c.fetched.task.column || "open"}. Open the board to see the task itself.</Note>
+        : <><Note icon="eye">A read-only copy of what was shared.</Note><SnapshotBody view={viewOfSnapshot(c.fetched.snapshot.body)} /></>}
+    </Dialog>
+  );
+}
