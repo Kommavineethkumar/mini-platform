@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { mini } from "@mini/sdk";
 import { Button, Checkbox, ErrorNote, Field, inShell, Pill, Segmented, Select, TextArea } from "@mini/kit";
 import { bare, composeDraft, mergeDraft, selectedByDefault, type Bucket, explain, sourceLabel, type Candidate, type SourceId, healthLabel, markdown, personal, readiness, type Context, type Draft, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
+import { CheckPanel } from "./CheckPanel";
 import { board, gather, key, makeDraft, type Gathered, milestones, post, signs, snapshot, updates, type Client } from "./service";
 
 function clientFor(account?: string): Client {
@@ -14,14 +15,14 @@ function clientFor(account?: string): Client {
 }
 const empty: Draft = { done: "", next: "", blockers: "", suggestedHealth: "on_track" };
 export const APP_NAME = "Check-ins";
-const MODES = [{ value: "checkins", label: "Check-ins" }, { value: "gates", label: "Release gates" }] as const;
+const MODES = [{ value: "checkins", label: "Check-ins" }, { value: "gates", label: "Release gates" }, { value: "check", label: "Weekly check" }] as const;
 /** Name the active view for the shell's title band; the app name rides along unless it would just repeat the title. */
 function setTitle(title: string): void {
   try { mini.ui?.setTitle?.(title, title === APP_NAME ? undefined : APP_NAME); } catch { /* not hosted */ }
 }
 export function App() {
   const [ctx, setCtx] = useState<Context>(mini.context as Context);
-  const [mode, setMode] = useState<"checkins" | "gates">("checkins");
+  const [mode, setMode] = useState<"checkins" | "gates" | "check">("checkins");
   const [form, setForm] = useState<Draft>(empty), [health, setHealth] = useState<Health>("on_track"), [share, setShare] = useState(false);
   const [feed, setFeed] = useState<Update[]>([]), [list, setList] = useState<Milestone[]>([]), [selected, setSelected] = useState("");
   const [tasks, setTasks] = useState<Task[]>([]), [doneColumn, setDoneColumn] = useState("done"), [checklist, setChecklist] = useState<Signoff[]>([]);
@@ -29,14 +30,16 @@ export function App() {
   const [gathered, setGathered] = useState<Gathered | null>(null), [picked, setPicked] = useState<Set<string>>(new Set()), [moved, setMoved] = useState<Record<string, Bucket>>({}), [healthTouched, setHealthTouched] = useState(false);
   const [newItem, setNewItem] = useState(""), [newMilestone, setNewMilestone] = useState("");
   const [error, setError] = useState<string | null>(null), [notice, setNotice] = useState(""), [busy, setBusy] = useState(false);
-  const generation = useRef(0), visible = useRef(true), meCache = useRef<{ account?: string; name: string } | null>(null);
+  const seenSent = useRef(new Set<string>()), generation = useRef(0), visible = useRef(true), meCache = useRef<{ account?: string; name: string } | null>(null);
   const client = useMemo(() => clientFor(ctx.account), [ctx.account]);
   const reload = useCallback(async () => {
     const seq = ++generation.current;
     try {
       const [u, m, b] = await Promise.all([updates(client, ctx), milestones(client, ctx), board(client, ctx)]);
       if (generation.current !== seq) return;
-      setFeed(u); setList(m); setTasks(b.tasks); setDoneColumn(b.doneColumn); setSelected(s => m.some(x => x.id === s) ? s : m[0]?.id ?? ""); setError(null);
+      setFeed(u); setList(m);
+      // Opening the project's updates here counts as seeing them (Prompt 34); the portal ignores the author's own.
+      if (!personal(ctx) && ctx.project) for (const x of u) if (!seenSent.current.has(x.id)) { seenSent.current.add(x.id); void client.request("POST", `project-updates/${encodeURIComponent(x.id)}/seen`, {}).catch(() => seenSent.current.delete(x.id)); } setTasks(b.tasks); setDoneColumn(b.doneColumn); setSelected(s => m.some(x => x.id === s) ? s : m[0]?.id ?? ""); setError(null);
     } catch (e) { if (generation.current === seq) setError(explain(e)); }
   }, [client, ctx.org, ctx.workspace, ctx.project]);
   useEffect(() => { void reload(); return () => { generation.current++; }; }, [reload]);
@@ -61,13 +64,13 @@ export function App() {
   const ready = readiness(milestoneTasks, checklist, doneColumn);
   const patch = (field: "done" | "next" | "blockers", value: string) => setForm(f => ({ ...f, [field]: value }));
   const shell = inShell();
-  const viewTitle = mode === "gates" ? (chosen ? `Release gates · ${chosen.title}` : "Release gates") : APP_NAME;
+  const viewTitle = mode === "gates" ? (chosen ? `Release gates · ${chosen.title}` : "Release gates") : mode === "check" ? "Weekly check" : APP_NAME;
   useEffect(() => { setTitle(viewTitle); }, [viewTitle]);
   return <main class={`mini-root page${shell ? " in-shell" : ""}`}>
     {shell ? <h1 class="sr-only">{viewTitle}</h1> : <h1>{APP_NAME}</h1>}
     <div class="viewbar" data-mini-region="mode-switch" data-mini-region-label="Mode switch"><Segmented label="Collaboration mode" value={mode} onChange={setMode} items={[...MODES]} /></div>
     <ErrorNote error={error} /><p aria-live="polite" class="muted">{notice}</p>
-    {mode === "checkins" ? <section class="stack">
+    {mode === "check" ? <CheckPanel ctx={ctx} /> : mode === "checkins" ? <section class="stack">
       <div class="composer stack" data-mini-region="composer" data-mini-region-label="Check-in form">
       <div class="actions"><Button disabled={busy} onClick={() => void run(async () => { const d = await makeDraft(client, ctx); setForm(d); setHealth(d.suggestedHealth); })}>Draft from my tasks</Button>
       <Button onClick={() => mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { prompt: `Refine this check-in while preserving its meaning:\n\n${markdown(form)}`, send: false, source: "checkin" } })}>Ask Agent to refine</Button></div>

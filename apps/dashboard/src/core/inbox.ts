@@ -1,9 +1,11 @@
 // "Ask the agent to build this widget": the Agent finishes by calling `dashboard.widget.add.v1` with a widget spec. That
 // headless action writes the spec to an inbox in this app's kv; the open Dashboard (or the next one to open) turns the inbox
 // into widgets. One writer per key, so the worker and the view never overwrite each other's dashboard.
+import { cleanDashboardPart } from "@mini/types/layoutBundle";
 import { MAX_CUSTOMS, MAX_ITEMS, refKey, sanitizeDoc, uid } from "./doc";
+import { docFromPart } from "./layoutPart";
 import { KIND_DEFAULT_SIZE } from "./builtins";
-import type { CustomWidget, Doc, Instance, WidgetRef } from "./types";
+import type { CustomWidget, Doc, Instance, WidgetDecl, WidgetRef } from "./types";
 
 export const INBOX_KEY = "dashboard.inbox.v1";
 export const INBOX_PREFIX = "dashboard.inbox.v2.";
@@ -42,9 +44,35 @@ export function queueTile(inbox: unknown, spec: unknown): { inbox: unknown[]; en
   return { inbox: [...list, entry], entry };
 }
 
+/** Queue a shared layout's Dashboard part (worker side; shareable layouts). It replaces the widgets when the Dashboard next opens. */
+export function queueLayout(input: unknown): { entry?: Record<string, unknown>; error?: string } {
+  const o = input as Record<string, unknown> | null;
+  const part = o && typeof o === "object" ? cleanDashboardPart(o) : null;
+  if (!part) return { error: 'A layout needs "items": [{"widget": "builtin:clock", "size": "m"}, …].' };
+  const name = typeof o!.name === "string" && o!.name.trim() ? o!.name.trim().slice(0, 60) : "Shared layout";
+  return { entry: { id: uid("l"), layout: { name, items: part.items }, at: Date.now() } };
+}
+
 /** Turn queued specs into custom widgets and instances (view side). Returns the same doc when the inbox is empty or unusable. */
-export function applyInbox(doc: Doc, inbox: unknown): { doc: Doc; added: string[]; consumed: number[] } {
+export function applyInbox(doc: Doc, inbox: unknown, available: WidgetDecl[] = []): { doc: Doc; added: string[]; consumed: number[] } {
   if (!Array.isArray(inbox) || !inbox.length) return { doc, added: [], consumed: [] };
+  // A layout the person chose to apply replaces the widgets first; tiles queued with it are added on top.
+  let base = doc;
+  const layoutAdded: string[] = [];
+  const layoutUsed: number[] = [];
+  for (const [index, raw] of inbox.entries()) {
+    const e = raw as { id?: string; layout?: { name?: unknown; items?: unknown } };
+    if (!e || typeof e !== "object" || !e.layout || typeof e.id !== "string") continue;
+    const made = docFromPart(e.layout, available, base);
+    layoutUsed.push(index);
+    if (!made) continue;
+    base = made.doc;
+    layoutAdded.splice(0, layoutAdded.length, typeof e.layout.name === "string" ? e.layout.name : "Shared layout");
+  }
+  if (layoutUsed.length) {
+    const rest = applyInbox(base, inbox.map((x, i) => (layoutUsed.includes(i) ? null : x)), available);
+    return { doc: layoutAdded.length ? { ...rest.doc, edited: true } : rest.doc, added: [...layoutAdded, ...rest.added], consumed: [...layoutUsed, ...rest.consumed].sort((a, b) => a - b) };
+  }
   const customs = { ...doc.customs };
   const items: Instance[] = doc.items.slice();
   const added: string[] = [];

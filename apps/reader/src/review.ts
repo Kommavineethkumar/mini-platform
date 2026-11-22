@@ -1,0 +1,170 @@
+// Reviewing a versioned PDF together (Prompt 32; docs/PORTAL_API.md "Document reviews", docs/design/document-review.md).
+// The Portal keeps each copy as a numbered revision of a project review and every note on the revision it was written on.
+// This file only shapes the calls and the anchors, so it is tested with a fake client and no pdf.js. The calls go through
+// the host as the signed-in person (`portal.api`); without that grant, or with no Portal, the Reader still reads PDFs.
+import type { ReadingModel } from "./reading/model";
+import { basename } from "./policy";
+
+export interface PortalApi { request: <T = any>(account: string, method: string, path: string, body?: unknown) => Promise<T> }
+
+/** Where a review link points: one revision of one review, a page, and the passage when there is one. Never a file path. */
+export interface ReviewRef { reviewId: string; revision: number; page: number; quote?: string; commentId?: string }
+
+export interface RevisionMeta { revision: number; fileName: string; sha256: string; bytes: number; pages: number; textPages: number; readable: boolean; createdAt: number; createdBy: { id: string; name: string } }
+export interface Anchor { kind: "passage" | "page"; page: number; quote: string | null; prefix: string | null; suffix: string | null }
+export interface OnLatest { revision: number; state: "current" | "same_page" | "moved" | "not_found" | "unknown"; pages: number[]; reason?: string }
+export interface Cites { revision: number; contentHash: string; page: number; quote: string | null; text: string }
+export interface Reply { id: string; body: string; author: { id: string; name: string }; createdAt: number; cites: Cites }
+export interface Note { id: string; revision: number; contentHash: string; anchor: Anchor; body: string; author: { id: string; name: string }; createdAt: number; outdated: boolean; onLatest: OnLatest; cites: Cites; reference: ReviewRef; replies: Reply[] }
+export interface ReviewView { review: { id: string; title: string; projectId: string; latestRevision: number; canRevise: boolean }; revisions: RevisionMeta[]; comments: Note[] }
+export interface RevisionPages { revision: RevisionMeta; textLayer: boolean; pages: { page: number; text: string; hasText: boolean }[]; pdf?: string }
+
+export const MAX_SHARE_BYTES = 256 * 1024; // the Portal's limit for one revision (service::document_review::MAX_PDF_BYTES)
+export const MAX_QUOTE = 400;
+export const CONTEXT = 32;
+
+const enc = encodeURIComponent;
+
+// ---------------------------------------------------------------------------------------------------------- links
+
+/** Reads a review reference from view params or an intent (`{ review: {...} }`, possibly wrapped as `{ intent, data }`). */
+export function reviewTarget(raw: unknown): ReviewRef | null {
+  const o = (raw && typeof raw === "object" ? raw : {}) as { review?: unknown; data?: unknown };
+  const d = (o.data && typeof o.data === "object" ? o.data : {}) as { review?: unknown };
+  const r = (o.review ?? d.review) as Record<string, unknown> | undefined;
+  if (!r || typeof r !== "object") return null;
+  const id = typeof r.reviewId === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(r.reviewId) ? r.reviewId : "";
+  const revision = Number(r.revision), page = Number(r.page);
+  if (!id || !Number.isInteger(revision) || revision < 1 || !Number.isInteger(page) || page < 1) return null;
+  const quote = typeof r.quote === "string" && r.quote.trim() ? r.quote.slice(0, MAX_QUOTE) : undefined;
+  const commentId = typeof r.commentId === "string" ? r.commentId.slice(0, 80) : undefined;
+  return { reviewId: id, revision, page, ...(quote ? { quote } : {}), ...(commentId ? { commentId } : {}) };
+}
+
+/** What another app sends to open the Reader at a note: the same shape `reviewTarget` reads. */
+export const reviewOpen = (ref: ReviewRef) => ({ app: "dev.mini.reader", view: "main", params: { review: ref } });
+
+// ---------------------------------------------------------------------------------------------------------- bytes
+
+export function toBase64(bytes: Uint8Array): string {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+export function fromBase64(b64: string): Uint8Array {
+  const s = atob(b64);
+  const out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  return out;
+}
+export async function sha256Hex(bytes: Uint8Array): Promise<string> {
+  const d = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes as BufferSource));
+  return Array.from(d, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+// ---------------------------------------------------------------------------------------------------------- sharing
+
+/** Whitespace collapsed to single spaces: the Portal's only normalisation when it matches a passage. */
+export const collapse = (s: string) => s.replace(/\s+/g, " ").trim();
+
+/** Each page's text in order ("" where the PDF has no text layer). */
+export function pageTexts(model: ReadingModel | null, pages: number): string[] {
+  return Array.from({ length: pages }, (_, i) => collapse(model?.pages[i]?.text ?? ""));
+}
+
+export interface SharePlan { fileName: string; bytes: number; pages: number; textPages: number; textChars: number; tooBig: boolean }
+
+/**
+ * What leaves this device when the person shares: this one file under its name alone (never its folder), and its page
+ * text. The dialog shows exactly this before anything is sent.
+ */
+export function sharePlan(name: string, bytes: number, texts: string[]): SharePlan {
+  return { fileName: basename(name.replace(/\\/g, "/")), bytes, pages: texts.length, textPages: texts.filter(Boolean).length, textChars: texts.reduce((n, t) => n + t.length, 0), tooBig: bytes > MAX_SHARE_BYTES };
+}
+
+export function uploadBody(plan: SharePlan, bytes: Uint8Array, texts: string[]) {
+  if (plan.tooBig) throw new Error(`This PDF is larger than ${MAX_SHARE_BYTES / 1024} KB, the most one review revision can hold.`);
+  return { fileName: plan.fileName, pdf: toBase64(bytes), pages: texts.map((text) => ({ text })) };
+}
+
+// ---------------------------------------------------------------------------------------------------------- anchors
+
+/**
+ * A passage anchor from what the person selected on `page`: the quote is cut from the page's own collapsed text (so the
+ * Portal finds it exactly), with a little text either side to tell a repeated phrase apart. `null` when the selection is
+ * not on that page's text (a scan, a selection across pages): the note goes on the page instead.
+ */
+export function anchorFor(pageText: string, selection: string): { quote: string; prefix: string; suffix: string } | null {
+  const text = collapse(pageText);
+  const sel = collapse(selection).slice(0, MAX_QUOTE);
+  if (!text || !sel) return null;
+  const at = text.indexOf(sel);
+  if (at < 0) return null;
+  return { quote: sel, prefix: text.slice(Math.max(0, at - CONTEXT), at), suffix: text.slice(at + sel.length, at + sel.length + CONTEXT) };
+}
+
+/**
+ * Where to put the person when a review link opens: the page, and the block that holds the passage when the text allows.
+ * `exact: false` says the passage could not be shown precisely, so the view offers the page's text instead.
+ */
+export function locate(model: ReadingModel | null, ref: ReviewRef): { page: number; blockId?: string; exact: boolean; reason?: "no_text" | "passage_not_found" } {
+  const pages = model?.pages.length ?? 0;
+  const page = pages ? Math.min(ref.page, pages) : ref.page;
+  if (!ref.quote) return { page, exact: true };
+  if (!model) return { page, exact: false, reason: "no_text" };
+  const q = collapse(ref.quote).toLowerCase();
+  const block = model.pages[page - 1]?.blocks.find((b) => collapse(b.text).toLowerCase().includes(q));
+  if (block) return { page, blockId: block.id, exact: true };
+  return { page, exact: collapse(model.pages[page - 1]?.text ?? "").toLowerCase().includes(q), reason: "passage_not_found" };
+}
+
+/** One line a person can read about where a note stands, without the note ever moving. */
+export function noteStatus(n: Pick<Note, "revision" | "anchor" | "onLatest">): string {
+  const at = `revision ${n.revision}, page ${n.anchor.page}`;
+  const L = n.onLatest;
+  const list = (p: number[]) => (p.length === 1 ? `page ${p[0]}` : `pages ${p.join(", ")}`);
+  switch (L.state) {
+    case "current": return `On ${at}.`;
+    case "same_page": return `Written on ${at}. Revision ${L.revision} still has it on ${list(L.pages)}.`;
+    case "moved": return `Written on ${at}. In revision ${L.revision} it is on ${list(L.pages)}.`;
+    case "not_found": return `Written on ${at}. Revision ${L.revision} no longer has this ${n.anchor.kind === "passage" ? "passage" : "page"}.`;
+    default: return `Written on ${at}. ${L.reason === "no_text_layer" ? "This PDF has no text layer, so" : "The latest copy cannot be read, so"} where it is in revision ${L.revision} cannot be told.`;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------- client
+
+export class ReviewClient {
+  constructor(private api: PortalApi, private account: string) {}
+  list = (projectId: string) => this.api.request<{ reviews: { id: string; title: string; latestRevision: number; comments: number; onOlderRevisions: number }[] }>(this.account, "GET", `/projects/${enc(projectId)}/document-reviews`);
+  view = (id: string) => this.api.request<ReviewView>(this.account, "GET", `/document-reviews/${enc(id)}`);
+  revision = (id: string, n: number, pdf = false) => this.api.request<RevisionPages>(this.account, "GET", `/document-reviews/${enc(id)}/revisions/${n}${pdf ? "?pdf=1" : ""}`);
+  share = (projectId: string, title: string, body: ReturnType<typeof uploadBody>) => this.api.request<ReviewView>(this.account, "POST", `/projects/${enc(projectId)}/document-reviews`, { title, ...body });
+  revise = (id: string, baseRevision: number, body: ReturnType<typeof uploadBody>) => this.api.request<ReviewView>(this.account, "POST", `/document-reviews/${enc(id)}/revisions`, { baseRevision, ...body });
+  comment = (id: string, rev: Pick<RevisionMeta, "revision" | "sha256">, page: number, body: string, passage?: { quote: string; prefix: string; suffix: string } | null) =>
+    this.api.request<{ comment: Note }>(this.account, "POST", `/document-reviews/${enc(id)}/comments`, { revision: rev.revision, contentHash: rev.sha256, page, body, ...(passage ?? {}) });
+  reply = (id: string, commentId: string, body: string) => this.api.request<{ reply: Reply }>(this.account, "POST", `/document-reviews/${enc(id)}/comments/${enc(commentId)}/replies`, { body });
+}
+
+/** The revision a link names, its bytes checked against the hash the Portal recorded: what opens is what was reviewed. */
+export async function fetchRevision(client: ReviewClient, ref: ReviewRef): Promise<{ meta: RevisionMeta; bytes: Uint8Array; pages: RevisionPages["pages"]; textLayer: boolean }> {
+  const r = await client.revision(ref.reviewId, ref.revision, true);
+  if (!r.pdf) throw new Error("The Portal did not send this revision's file.");
+  const bytes = fromBase64(r.pdf);
+  if ((await sha256Hex(bytes)) !== r.revision.sha256) throw new Error("This copy does not match the revision that was reviewed, so it was not opened.");
+  return { meta: r.revision, bytes, pages: r.pages, textLayer: r.textLayer };
+}
+
+/** A plain-language reason for a failed review call (the Portal's typed codes, or a missing grant). */
+export function explainReview(e: unknown): string {
+  const err = e as { code?: string; status?: number; message?: string; detail?: { code?: string } };
+  const code = err?.detail?.code ?? err?.code ?? "";
+  if (/capability_not_granted|capability_not_declared/.test(code)) return "Reader is not allowed to reach your Portal. Allow it in Reader's app settings to share or open reviews; reading PDFs works without it.";
+  if (code === "not_found" || err?.status === 404) return "This review does not exist, or you do not have access to its project.";
+  if (code === "revision_unavailable") return "This revision is no longer shared. Its notes are still listed in the review.";
+  if (code === "version_mismatch" || code === "stale_revision") return "The review changed while you were looking at it. Reopen it and try again.";
+  if (code === "no_text_layer") return "This page has no text layer, so a passage cannot be marked. Comment on the page instead.";
+  if (code === "quote_not_on_page") return "That selection is not on this page of this revision. Comment on the page instead.";
+  if (code === "secrets_detected") return "This looks like it contains a secret (a key or token). Remove it before sharing.";
+  return err?.message ?? String(e);
+}

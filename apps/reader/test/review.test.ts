@@ -1,0 +1,117 @@
+// Reviewing a versioned PDF together (Prompt 32), Reader's side: what leaves the device, anchors cut from the real page text
+// (real pdf.js on generated PDFs, one of them with no text layer), opening a link at the passage, and the hash check.
+import { describe, expect, it, vi } from "vitest";
+import { bytesModel } from "./pdf-node";
+import { synthPages } from "./synth-pdf";
+import { anchorFor, collapse, explainReview, fetchRevision, fromBase64, locate, noteStatus, pageTexts, ReviewClient, reviewOpen, reviewTarget, sha256Hex, sharePlan, toBase64, uploadBody, type PortalApi } from "../src/review";
+
+const V1 = synthPages([["Release plan", "This document proposes the 1.4 release."], ["Results", "The error rate fell to two percent after the fix."], ["Appendix A lists the raw measurements."]]);
+const V2 = synthPages([["Results", "The error rate fell to two percent after the fix."], ["Release plan", "This document proposes the 1.4 release."]]);
+const SCAN = synthPages([null, null]);
+
+function fakeApi(answers: Record<string, unknown>) {
+  const calls: { method: string; path: string; body?: unknown }[] = [];
+  const api: PortalApi = { request: vi.fn(async (_account: string, method: string, path: string, body?: unknown) => { calls.push({ method, path, body }); const a = answers[`${method} ${path}`]; if (a instanceof Error) throw a; return a as never; }) };
+  return { api, calls };
+}
+
+describe("sharing a PDF for review", () => {
+  it("sends this one file under its name alone, with its page text", async () => {
+    const { model, doc } = await bytesModel(V1);
+    const texts = pageTexts(model, doc.numPages);
+    expect(texts).toHaveLength(3);
+    expect(texts[1]).toContain("error rate fell to two percent");
+    const plan = sharePlan("reviews/drafts/release-plan.pdf", V1.length, texts);
+    expect(plan).toMatchObject({ fileName: "release-plan.pdf", pages: 3, textPages: 3, tooBig: false });
+    const body = uploadBody(plan, V1, texts);
+    expect(Object.keys(body).sort()).toEqual(["fileName", "pages", "pdf"]);
+    expect(fromBase64(body.pdf)).toEqual(V1);
+    expect(JSON.stringify(body)).not.toContain("drafts");
+    expect(sharePlan("C:\\Users\\me\\a.pdf", 10, []).fileName).toBe("a.pdf");
+    expect(() => uploadBody(sharePlan("big.pdf", 300 * 1024, ["x"]), new Uint8Array(1), ["x"])).toThrow(/larger than 256 KB/);
+  });
+
+  it("a PDF without a text layer shares empty page text, takes page notes only, and opens at the page", async () => {
+    const { model, doc } = await bytesModel(SCAN);
+    const textless = !model || model.textLength < 20; // what the session decides
+    expect(textless).toBe(true);
+    const texts = pageTexts(null, doc.numPages);
+    expect(texts).toEqual(["", ""]);
+    expect(sharePlan("scan.pdf", SCAN.length, texts).textPages).toBe(0);
+    expect(anchorFor(texts[0]!, "signature")).toBeNull();
+    expect(locate(null, { reviewId: "drv_1", revision: 1, page: 2, quote: "signature" })).toEqual({ page: 2, exact: false, reason: "no_text" });
+    expect(locate(null, { reviewId: "drv_1", revision: 1, page: 2 })).toEqual({ page: 2, exact: true });
+  });
+});
+
+describe("anchors and links", () => {
+  it("cuts the passage from the page's own text, so the Portal finds it exactly", async () => {
+    const { model, doc } = await bytesModel(V1);
+    const page2 = pageTexts(model, doc.numPages)[1]!;
+    const a = anchorFor(page2, "  error rate\nfell to two   percent ")!;
+    expect(a.quote).toBe("error rate fell to two percent");
+    expect(page2).toContain(`${a.prefix}${a.quote}${a.suffix}`);
+    expect(anchorFor(page2, "not on this page")).toBeNull();
+  });
+
+  it("opens a link at the block holding the passage, and says when it cannot mark it exactly", async () => {
+    const v1 = await bytesModel(V1);
+    const ref = { reviewId: "drv_1", revision: 1, page: 2, quote: "error rate fell to two percent" };
+    const at = locate(v1.model, ref);
+    expect(at.exact).toBe(true);
+    expect(at.page).toBe(2);
+    expect(v1.model!.pages[1]!.blocks.find((b) => b.id === at.blockId)?.text).toContain("two percent");
+    // The same reference against the revised copy: page 2 no longer has it, so the view falls back to the page text.
+    const v2 = await bytesModel(V2);
+    expect(locate(v2.model, ref)).toMatchObject({ page: 2, exact: false, reason: "passage_not_found" });
+    expect(collapse(v2.model!.pages[0]!.text)).toContain("two percent");
+  });
+
+  it("reads a review reference from params or the open.review intent, and nothing that names a file", () => {
+    const ref = { reviewId: "drv_1", revision: 2, page: 3, quote: "two percent", commentId: "drc_9" };
+    expect(reviewTarget(reviewOpen(ref).params)).toEqual(ref);
+    expect(reviewTarget({ intent: "open.review", data: { review: ref } })).toEqual(ref);
+    expect(reviewTarget({ path: "papers/a.pdf" })).toBeNull();
+    expect(reviewTarget({ review: { reviewId: "../etc", revision: 1, page: 1 } })).toBeNull();
+    expect(reviewTarget({ review: { reviewId: "drv_1", revision: 0, page: 1 } })).toBeNull();
+    expect(JSON.stringify(reviewOpen(ref))).not.toContain("path");
+  });
+});
+
+describe("talking to the Portal", () => {
+  it("opens only bytes that match the revision's recorded hash", async () => {
+    const sha = await sha256Hex(V1);
+    const meta = { revision: 1, fileName: "release-plan.pdf", sha256: sha, bytes: V1.length, pages: 3, textPages: 3, readable: true, createdAt: 1, createdBy: { id: "u", name: "Rahul" } };
+    const good = fakeApi({ "GET /document-reviews/drv_1/revisions/1?pdf=1": { revision: meta, textLayer: true, pages: [], pdf: toBase64(V1) } });
+    const r = await fetchRevision(new ReviewClient(good.api, "acct"), { reviewId: "drv_1", revision: 1, page: 2 });
+    expect(r.bytes).toEqual(V1);
+    const swapped = fakeApi({ "GET /document-reviews/drv_1/revisions/1?pdf=1": { revision: meta, textLayer: true, pages: [], pdf: toBase64(V2) } });
+    await expect(fetchRevision(new ReviewClient(swapped.api, "acct"), { reviewId: "drv_1", revision: 1, page: 2 })).rejects.toThrow(/does not match/);
+  });
+
+  it("a comment quotes the revision and hash it was written on; a reply carries only its text", async () => {
+    const { api, calls } = fakeApi({ "POST /document-reviews/drv_1/comments": { comment: {} }, "POST /document-reviews/drv_1/comments/drc_1/replies": { reply: {} } });
+    const c = new ReviewClient(api, "acct");
+    await c.comment("drv_1", { revision: 1, sha256: "abc" }, 2, "Which build?", { quote: "two percent", prefix: "to ", suffix: " after" });
+    await c.comment("drv_1", { revision: 1, sha256: "abc" }, 3, "Drop this page?", null);
+    await c.reply("drv_1", "drc_1", "The nightly.");
+    expect(calls.map((x) => x.body)).toEqual([
+      { revision: 1, contentHash: "abc", page: 2, body: "Which build?", quote: "two percent", prefix: "to ", suffix: " after" },
+      { revision: 1, contentHash: "abc", page: 3, body: "Drop this page?" },
+      { body: "The nightly." },
+    ]);
+  });
+
+  it("says plainly what went wrong, including a viewer without access and a Reader without the grant", () => {
+    expect(explainReview({ code: "not_found", status: 404 })).toMatch(/do not have access/);
+    expect(explainReview({ code: "capability_not_granted" })).toMatch(/reading PDFs works without it/);
+    expect(explainReview({ code: "conflict", detail: { code: "revision_unavailable" } })).toMatch(/no longer shared/);
+  });
+
+  it("describes a note on an older revision without moving it", () => {
+    const anchor = { kind: "passage" as const, page: 2, quote: "two percent", prefix: null, suffix: null };
+    expect(noteStatus({ revision: 1, anchor, onLatest: { revision: 2, state: "moved", pages: [1] } })).toBe("Written on revision 1, page 2. In revision 2 it is on page 1.");
+    expect(noteStatus({ revision: 1, anchor: { ...anchor, kind: "page", quote: null, page: 3 }, onLatest: { revision: 2, state: "not_found", pages: [] } })).toMatch(/no longer has this page/);
+    expect(noteStatus({ revision: 1, anchor, onLatest: { revision: 2, state: "unknown", pages: [], reason: "no_text_layer" } })).toMatch(/no text layer/);
+  });
+});

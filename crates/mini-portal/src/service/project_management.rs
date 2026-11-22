@@ -341,7 +341,7 @@ fn author_json(tx: &mut dyn Tx, author_id: &str) -> MiniResult<Value> {
     })
 }
 
-fn update_json(tx: &mut dyn Tx, update: &ProjectUpdate) -> MiniResult<Value> {
+pub(crate) fn update_json(tx: &mut dyn Tx, update: &ProjectUpdate) -> MiniResult<Value> {
     Ok(
         json!({"id": update.id, "projectId": update.project_id, "health": update.health, "title": update.title,
         "body": update.body, "author": author_json(tx, &update.author_id)?, "createdAt": update.created_at}),
@@ -551,6 +551,10 @@ fn rollup_data(tx: &mut dyn Tx, workspace: &Workspace) -> MiniResult<RollupData>
     }
     let mut latest_update_by_project = HashMap::new();
     for update in tx.project_updates_for_workspace(&workspace.id)? {
+        // A recurring check's digest (Prompt 34) is a report, not a person's check-in: it never sets the health.
+        if tx.is_check_digest(&update.id)? {
+            continue;
+        }
         latest_update_by_project
             .entry(update.project_id.clone())
             .or_insert(update);

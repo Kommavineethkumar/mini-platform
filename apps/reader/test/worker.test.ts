@@ -15,8 +15,9 @@ describe("manifest and code agree", () => {
     const handlers = makeHandlers({} as never, {} as never);
     expect(Object.keys(handlers).sort()).toEqual(declared);
   });
-  it("is read-only on files and asks for nothing else", () => {
-    expect(manifest.capabilities.map((c) => c.id)).toEqual(["host.fs", "storage.kv"]);
+  it("is read-only on files and asks for nothing else but the optional Portal reach for reviews", () => {
+    expect(manifest.capabilities.map((c) => c.id)).toEqual(["host.fs", "storage.kv", "portal.api"]);
+    expect(manifest.capabilities[2]!.reason).toMatch(/reading PDFs works without it/);
     expect(manifest.capabilities[0]).toMatchObject({ roots: ["${workspace}"], mode: "r" });
   });
   it("only writes through actions that say so, and never destroys", () => {
@@ -28,10 +29,11 @@ describe("manifest and code agree", () => {
     expect(Object.values(se)).not.toContain("destructive");
     expect(Object.values(se)).not.toContain("external");
   });
-  it("declares open.file (the standard hand-off) and open.pdf (its alias) for the same view, and a widget that opens its own view", () => {
+  it("declares open.file (the standard hand-off), open.pdf (its alias) and open.review (a review link) for the same view, and a widget that opens its own view", () => {
     expect(manifest.intents).toEqual([
       { intent: "open.file", title: "Open in Reader", view: "main", types: ["application/pdf"], extensions: ["pdf"] },
       { intent: "open.pdf", title: "Open in Reader", view: "main" },
+      { intent: "open.review", title: "Open review in Reader", view: "main" },
     ]);
     expect(manifest.widgets[0]!.action).toBe("reader.widget.continue.v1");
   });

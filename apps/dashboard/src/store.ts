@@ -193,7 +193,7 @@ export class Store {
       const old = (Array.isArray(legacy) ? legacy : []).filter((entry) => validId(entry) && !seen.has(entry.id));
       const queued = entries.map((entry, index) => ({ entry, key: keys[index] })).filter(({ entry, key }) => validId(entry) && key === INBOX_PREFIX + entry.id);
       const fresh = queued.filter(({ entry }) => !seen.has((entry as { id: string }).id));
-      const result = applyInbox(this.doc.value, [...old, ...fresh.map(({ entry }) => entry)]);
+      const result = applyInbox(this.doc.value, [...old, ...fresh.map(({ entry }) => entry)], this.decls.value);
       const { added, consumed } = result;
       for (const index of consumed) {
         const entry = index < old.length ? old[index] : fresh[index - old.length].entry;

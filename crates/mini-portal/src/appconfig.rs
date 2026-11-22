@@ -183,6 +183,9 @@ pub const DASHBOARD_ID: &str = "dev.mini.dashboard";
 pub const DASHBOARD_NAME: &str = "Dashboard";
 const DASHBOARD_LAYOUT_KEY: &str = "layout";
 const MAX_LAYOUT_ITEMS: usize = 40;
+const SHELL_LAYOUT_KEY: &str = "shellLayout";
+/// The built-in widgets a team layout may name (apps/dashboard/src/core/builtins.ts).
+const DASHBOARD_BUILTINS: [&str; 7] = ["greeting", "needs-you", "activity", "links", "clock", "summary", "today"];
 
 /// The Dashboard's `orgSettings`, as the portal itself knows them, so an organization can set a team layout before anyone
 /// uploads a newer package. `apps/dashboard/manifest.json` declares the same list (a test keeps the two equal).
@@ -214,7 +217,24 @@ pub fn dashboard_schema() -> Vec<OrgSettingDef> {
         json!("suggested"),
     );
     mode.options = vec!["suggested".into(), "fixed".into()];
-    vec![layout, mode]
+    // Shareable layouts (docs/superpowers/specs/2026-11-21-shareable-layouts-design.md): the team's sidebar, top bar and panes, a
+    // `mini.layout` bundle Mini writes and reads. Stored opaque: the portal never reads inside it, so a portal upgrade cannot break it.
+    let shell = def(
+        SHELL_LAYOUT_KEY,
+        "json",
+        "Team sidebar, top bar and panes",
+        "A Mini layout (format mini.layout) that Mini publishes from its layout picker. Mini reads it; the portal stores it as it is. An empty object means none.",
+        json!({}),
+    );
+    let mut shell_mode = def(
+        "shellLayoutMode",
+        "enum",
+        "Team sidebar, top bar and panes are",
+        "Suggested: members with no layout of their own follow it, and anyone can switch. Fixed: every member sees it and cannot change the regions it covers.",
+        json!("suggested"),
+    );
+    shell_mode.options = vec!["suggested".into(), "fixed".into()];
+    vec![layout, mode, shell, shell_mode]
 }
 
 /// Apps whose settings the portal knows itself: `(display name, declared settings)`.
@@ -241,11 +261,11 @@ fn dashboard_layout(v: Value) -> MiniResult<Value> {
             Value::Object(o) => (o.get("widget").and_then(Value::as_str).unwrap_or_default(), o.get("size")),
             _ => return Err(bad(format!("item {} must be an object with a \"widget\".", i + 1))),
         };
-        let builtin = widget.strip_prefix("builtin:").is_some_and(|id| ["greeting", "needs-you", "activity", "links", "clock", "summary"].contains(&id));
+        let builtin = widget.strip_prefix("builtin:").is_some_and(|id| DASHBOARD_BUILTINS.contains(&id));
         // `app:` is an app's widget; `action:` pins one of its actions (AK8), which each member runs as themselves.
         let app = ["app:", "action:"].iter().any(|p| widget.strip_prefix(p).is_some_and(|r| r.split_once(':').is_some_and(|(a, w)| !a.is_empty() && !w.is_empty() && !r.contains(char::is_whitespace))));
         if !builtin && !app {
-            return Err(bad(format!("item {} (\"{}\") must be builtin:<greeting|needs-you|activity|links|clock|summary>, app:<appId>:<widgetId> or action:<appId>:<actionId>.", i + 1, widget.chars().take(60).collect::<String>())));
+            return Err(bad(format!("item {} (\"{}\") must be builtin:<greeting|needs-you|activity|links|clock|summary|today>, app:<appId>:<widgetId> or action:<appId>:<actionId>.", i + 1, widget.chars().take(60).collect::<String>())));
         }
         let mut row = json!({"widget": widget});
         if let Some(sz) = size {
@@ -597,7 +617,7 @@ mod dashboard_tests {
         let ours = serde_json::to_value(dashboard_schema()).unwrap();
         let manifest: Value = serde_json::from_str(include_str!("../../../apps/dashboard/manifest.json")).unwrap();
         assert_eq!(manifest["orgSettings"], ours, "apps/dashboard/manifest.json orgSettings is out of date");
-        assert_eq!(parse_org_settings(&manifest).unwrap().len(), 2);
+        assert_eq!(parse_org_settings(&manifest).unwrap().len(), 4);
     }
 
     #[test]
@@ -619,6 +639,23 @@ mod dashboard_tests {
             let e = dashboard_layout(bad.clone()).unwrap_err();
             assert!(e.message.starts_with("Team layout:"), "{bad}: {}", e.message);
         }
+        assert!(dashboard_layout(json!({"items": ["builtin:today"]})).is_ok(), "the Today briefing is a built-in widget too");
         assert!(dashboard_layout(json!({"items": (0..41).map(|_| json!("builtin:clock")).collect::<Vec<_>>()})).is_err());
+    }
+
+    /// The team's shell layout is stored as it is: the portal never reads inside a `mini.layout` bundle.
+    #[test]
+    fn a_shell_layout_is_stored_opaque() {
+        let defs = dashboard_schema();
+        let shell = defs.iter().find(|d| d.key == SHELL_LAYOUT_KEY).unwrap();
+        let bundle = json!({"format": "mini.layout", "v": 7, "name": "Release week", "parts": {"shell": {"shell": {"shell.sidebar": {"gap": 4}}, "anything": [1, 2]}}});
+        let v = validate_value(shell, &bundle).unwrap();
+        assert_eq!(normalize_setting(DASHBOARD_ID, SHELL_LAYOUT_KEY, v).unwrap(), bundle, "not rewritten, not checked");
+        assert!(validate_value(shell, &json!({"x": "y".repeat(MAX_VALUE_BYTES)})).is_err(), "64 KB at most");
+        assert!(validate_value(shell, &Value::Null).is_err());
+        let mode = defs.iter().find(|d| d.key == "shellLayoutMode").unwrap();
+        assert!(validate_value(mode, &json!("fixed")).is_ok());
+        assert!(validate_value(mode, &json!("locked")).is_err());
+        assert_eq!(shell.default, Some(json!({})), "unset reads as an empty object, which Mini reads as no team layout");
     }
 }

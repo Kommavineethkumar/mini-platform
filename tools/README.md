@@ -93,6 +93,18 @@ Proves how team rooms (`mini.collab`) sync between two real hosts (docs/design/c
 
 Flags: `--binary PATH` (default `target/debug/mini`, built if missing), `--out DIR`, `--only a,b`, `--app ID` and `--room PREFIX` (swap in another app), `--latency-writes N` (200), `--converge-ms N` (90000). `CHROME=` for `notes-ui-live`. Writes `metrics.json`, `checks.json`, `summary.txt` and scrubbed logs to `--out`; credentials are never printed or written (the last check greps `--out` for every one). Exit 0 all ok, 1 a check failed, 2 only inconclusive. `messages-*` checks go in the `SCENARIOS` table (marked extension point) once the messaging routes exist.
 
+## Independent app release lifecycle (Prompt 4)
+
+```sh
+pnpm --dir apps/notes build && pnpm --dir apps/terminal build
+node tools/pack-apps.mjs --apps notes,terminal --out /tmp/mini-pkgs        # scratch folder: packages/catalog.json stays as committed
+MINI_LOCAL_PACKAGES=/tmp/mini-pkgs MINI_SHELL_DIST=<dir with index.html> cargo build -p mini --no-default-features
+node tools/app-release-pilot.mjs --scratch /tmp/mini-release-pilot --bin target/debug/mini
+node tools/e2e/app-release.e2e.mjs --binary target/debug/mini --evidence /tmp/app-release.json
+```
+
+Both run against a disposable profile and a disposable local `mini portal` (never the real profile, never a real catalog). The pilot covers install, upgrade, rollback and refusals; the e2e adds a verification failure on upgrade, a permission-adding upgrade, the `minHost` edges, placement, a live Terminal PTY as the neighbour, and Stop/uninstall of package-owned work. Known gaps print as `GAP` lines (and `CHANGED` when the host's behaviour moves) without failing the run. Results: docs/research/prompt-04-app-release-pilot-2026-11-22.md.
+
 ## Decision records
 
 ```sh

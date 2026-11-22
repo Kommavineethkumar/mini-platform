@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.dashboard",
   "name": "Dashboard",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own.",
   "icon": "icon.svg",
@@ -69,8 +69,17 @@
       "title": "List Dashboard widgets",
       "description": "Lists the widgets on the Dashboard of this workspace (their titles and sources).",
       "input": { "type": "object", "properties": {} },
-      "output": { "type": "object", "properties": { "widgets": { "type": "array", "items": { "type": "object" } } }, "required": ["widgets"] },
+      "output": { "type": "object", "properties": { "widgets": { "type": "array", "items": { "type": "object" } }, "layout": { "type": "object" }, "customsLeftOut": { "type": "integer" } }, "required": ["widgets"] },
       "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "dashboard.layout.apply.v1",
+      "title": "Apply a shared Dashboard layout",
+      "description": "Replaces the Dashboard's widgets with a shared layout's: which widgets, in what order, at what size. The person chooses this in Mini's layout picker; it shows the next time the Dashboard is open.",
+      "input": { "type": "object", "properties": { "name": { "type": "string" }, "items": { "type": "array", "maxItems": 40, "items": {} } }, "required": ["items"] },
+      "output": { "type": "object", "properties": { "queued": { "type": "boolean" } }, "required": ["queued"] },
+      "sideEffect": "local",
       "handler": "worker"
     }
   ],
@@ -116,6 +125,21 @@
       "type": "enum",
       "title": "Team layout is",
       "description": "Suggested: members start from it and their own changes win. Fixed: every member sees it and cannot change it.",
+      "options": ["suggested", "fixed"],
+      "default": "suggested"
+    },
+    {
+      "key": "shellLayout",
+      "type": "json",
+      "title": "Team sidebar, top bar and panes",
+      "description": "A Mini layout (format mini.layout) that Mini publishes from its layout picker. Mini reads it; the portal stores it as it is. An empty object means none.",
+      "default": {}
+    },
+    {
+      "key": "shellLayoutMode",
+      "type": "enum",
+      "title": "Team sidebar, top bar and panes are",
+      "description": "Suggested: members with no layout of their own follow it, and anyone can switch. Fixed: every member sees it and cannot change the regions it covers.",
       "options": ["suggested", "fixed"],
       "default": "suggested"
     }

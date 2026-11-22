@@ -131,9 +131,18 @@ const titleOf = (v: any): string => str(v?.title) ?? str(v?.name) ?? str(v?.labe
 export function viewOfSnapshot(body: unknown): SnapshotView {
   const packet = packetOf(body);
   if (packet) return packet;
+  if (typeof body === "string" && body.startsWith("{") && body.includes('"type":"pdf-revision"')) {
+    try { return viewOfSnapshot(JSON.parse(body)); } catch { /* not JSON after all: shown as text below */ }
+  }
   if (typeof body === "string") return { kind: "text", text: body };
   if (body && typeof body === "object" && !Array.isArray(body)) {
     const b = body as Record<string, any>;
+    // A document-review revision (Prompt 32): show its page text, never the base64 PDF it also carries.
+    if (b.type === "pdf-revision") {
+      const pages = Array.isArray(b.pages) ? b.pages : [];
+      const head = `Revision ${Number(b.revision) || 1} of ${str(b.fileName) ?? "a PDF"} under review (${pages.length} page${pages.length === 1 ? "" : "s"}). Comments are in the project's Document reviews.`;
+      return { kind: "text", text: [head, ...pages.map((p: any) => `Page ${p?.page}: ${str(p?.text) ?? "(no text layer)"}`)].join("\n\n") };
+    }
     const text = str(b.markdown) ?? str(b.text) ?? str(b.summary) ?? str(b.output) ?? str(b.result) ?? str(b.content);
     if (text) return { kind: "text", text };
     if (Array.isArray(b.columns) && Array.isArray(b.tasks)) {
