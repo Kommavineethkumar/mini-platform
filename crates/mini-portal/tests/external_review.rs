@@ -273,3 +273,41 @@ fn disconnecting_keeps_the_review_refuses_deliveries_and_reconnecting_reuses_it(
     assert_eq!(f.link()["created"], false);
     assert_eq!(f.board()["tasks"].as_array().unwrap().len(), 1);
 }
+
+#[test]
+fn a_board_without_a_review_column_gets_the_review_in_its_first_column_and_a_reviewer_is_required() {
+    let f = fx();
+    f.p.ok(f.p.put(
+        &format!("/projects/{}/board", f.c.w.project),
+        &f.c.w.op,
+        json!({"columns": [{"id": "todo", "name": "To do"}, {"id": "done", "name": "Done"}]}),
+    ));
+    let (st, _) = f.p.post(&format!("/projects/{}/review-links", f.c.w.project), &f.c.priya, json!({"sourceId": f.source, "number": 42}));
+    assert_eq!(st, 400, "a link names who reviews it");
+    let reads = f.sim.reads();
+    assert_eq!(reads, 0, "a refused link reads nothing");
+    let r = f.link();
+    assert_eq!((r["created"].clone(), r["task"]["column"].clone()), (json!(true), json!("todo")));
+}
+
+#[test]
+fn sync_access_and_disconnect_changes_are_published_live_to_the_project() {
+    let f = fx();
+    f.link();
+    assert_eq!(f.deliver("e-1", &updated(2_000, "Live title", "open")).1["outcome"], "applied");
+    assert_eq!(f.deliver("e-1", &updated(2_000, "Live title", "open")).1["outcome"], "duplicate");
+    f.p.ok(f.p.delete(&format!("/review-sources/{}", f.source), &f.c.w.op));
+    let ev = f.p.ok(f.p.get(&format!("/orgs/{}/events?since=0", f.c.w.org), &f.c.rahul));
+    let changes: Vec<Value> = ev["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["type"] == "task.review_link")
+        .map(|e| e["data"]["change"].clone())
+        .collect();
+    assert_eq!(changes, vec![json!("linked"), json!("updated"), json!("disconnected")]);
+    // The event carries no provider payload; an outsider of the project does not see it.
+    assert!(!ev.to_string().contains("PRIVATE-"));
+    let out = f.p.ok(f.p.get(&format!("/orgs/{}/events?since=0", f.c.w.org), &f.c.outsider));
+    assert!(!out.to_string().contains("task.review_link"));
+}

@@ -404,7 +404,7 @@ pub struct LinkIn {
     #[serde(default)]
     pub kind: Option<String>,
     pub number: i64,
-    /// The teammate who reviews it (a user id). Defaults to the caller.
+    /// The teammate who reviews it (a user id). Required: the review reaches them through their inbox.
     #[serde(default)]
     pub reviewer: Option<String>,
 }
@@ -449,6 +449,9 @@ fn source_usable(s: &ReviewSource) -> MiniResult<()> {
 /// `POST /projects/{p}/review-links`, before the fetch.
 pub fn link_prepare(tx: &mut dyn Tx, user: &User, project: &str, input: &LinkIn) -> MiniResult<Prepared> {
     let kind = link_kind(input)?;
+    if input.reviewer.as_deref().map(str::trim).unwrap_or_default().is_empty() {
+        return Err(MiniError::invalid("Name the teammate who reviews it (reviewer, a user id)."));
+    }
     let s = link_source(tx, user, project, input)?;
     if let Some(l) = tx.review_link_by_item(&s.id, &item_ref(&kind, input.number))? {
         return Ok(Prepared::Done(json!({"link": link_json(&s, &l), "created": false})));
@@ -480,8 +483,8 @@ pub fn link_commit(tx: &mut dyn Tx, user: &User, project: &str, input: &LinkIn, 
                 .with_detail(json!({"code": "provider_unavailable"})))
         }
     };
-    let reviewer = input.reviewer.clone().filter(|r| !r.trim().is_empty()).unwrap_or_else(|| user.id.clone());
-    let assignee = Address::user(&reviewer).ok_or_else(|| MiniError::invalid("reviewer is a user id."))?;
+    let reviewer = input.reviewer.clone().unwrap_or_default();
+    let assignee = Address::user(reviewer.trim()).ok_or_else(|| MiniError::invalid("reviewer is the user id of the teammate who reviews it."))?;
     let what = if m.kind == "issue" { "issue" } else { "pull request" };
     let title: String = format!("Review {what} #{}: {}", m.number, m.title).chars().take(tasks::MAX_TITLE).collect();
     let make = |column: Option<&str>| TaskIn {
