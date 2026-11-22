@@ -175,7 +175,7 @@ try {
     must(pv.format === move.BUNDLE_FORMAT && pv.version === move.BUNDLE_VERSION, "preview format/version differ from the app's", pv);
     must(pv.counts.tasks === 3 && pv.counts.milestones === 1 && pv.counts.dependencies === 1 && pv.counts.projectUpdates === 1, "preview counts are off", pv.counts);
     const whats = pv.excluded.map((e) => e.what);
-    for (const w of ["Project members and their roles", "Task comments", "Conversation snapshots (agent and chat transcripts)", "Credentials, tokens, keys, gateway and webhook settings", "Email addresses", "Decision records"])
+    for (const w of ["Project members and their roles", "Task comments", "Conversation snapshots (agent and chat transcripts)", "Credentials, tokens, keys, gateway and webhook settings", "Email addresses", "Decision reviews of work that does not move"])
       must(whats.includes(w), `the exclusion list does not say "${w}"`, whats);
     const art = (id) => pv.artifacts.find((a) => a.id === id);
     must(art(S.spec.id)?.eligible && art(S.report.id)?.eligible && art(S.scratch.id)?.eligible, "a live shared artifact is not offered", pv.artifacts);
@@ -323,13 +323,15 @@ try {
     const bundle = await S.p.ok("POST", exportPath(), S.op.token, { artifactIds: [S.report.id, S.spec.id] });
     must(bundle.manifest.version === move.BUNDLE_VERSION && bundle.manifest.counts.decisions === 1, "the manifest does not count the decision record", bundle.manifest);
     const ids = bundle.manifest.identities;
-    const leftBehind = await D.p.call("POST", importPath(D.ws2), D.op.token, { bundle, identityMap: Object.fromEntries(ids.map((i) => [i.sourceUserId, null])) });
+    // Its own destination workspace: "Imports" and "Archive" already hold the project from the earlier checks.
+    const ws3 = (await D.p.ok("POST", `/orgs/${D.org}/workspaces`, D.op.token, { name: "Decisions" })).workspace.id;
+    const leftBehind = await D.p.call("POST", importPath(ws3), D.op.token, { bundle, identityMap: Object.fromEntries(ids.map((i) => [i.sourceUserId, null])) });
     must(leftBehind.status === 400 && code(leftBehind) === "identity_map" && JSON.stringify(leftBehind.json).includes(S.op.id),
       `leaving the decider behind was not refused: ${leftBehind.status} ${code(leftBehind)}`);
     const map = Object.fromEntries(ids.map((i) => [i.sourceUserId, i.sourceUserId === S.op.id ? D.op.id : null]));
-    const rc = await D.p.ok("POST", importPath(D.ws2), D.op.token, { bundle, identityMap: map });
+    const rc = await D.p.ok("POST", importPath(ws3), D.op.token, { bundle, identityMap: map });
     must(rc.moved.decisions === 1 && rc.decisionVersions === 2 && rc.grantsCarried === false, "the receipt does not show the decision record", rc);
-    const again = await D.p.ok("POST", importPath(D.ws2), D.op.token, { bundle, identityMap: map });
+    const again = await D.p.ok("POST", importPath(ws3), D.op.token, { bundle, identityMap: map });
     must(again.alreadyImported === true, "the retry was not recognised");
     const board = (await D.p.ok("GET", `/projects/${rc.project.id}/board`, D.op.token)).tasks;
     const decTasks = board.filter((t) => t.title === "Pick a database");
