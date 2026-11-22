@@ -1,17 +1,22 @@
 // Headless actions, so the Agent (or the CLI) can use the Dashboard with its view closed.
 //  - dashboard.widget.add.v1: queue a widget spec; the Dashboard turns the queue into widgets when it is open.
-//  - dashboard.widgets.list.v1: what is on the Dashboard now.
+//  - dashboard.widgets.list.v1: what is on the Dashboard now, and the same as a shareable layout part (`layout`).
+//  - dashboard.layout.apply.v1: a shared layout's Dashboard part the person chose to apply (the shell's layout picker); it
+//    replaces the widgets the next time the Dashboard opens.
 import { defineWorker } from "@mini/sdk/worker";
 import { DOC_KEY, sanitizeDoc } from "./core/doc";
 import { activityWidget } from "./core/activityWidget";
-import { INBOX_PREFIX, queueSpec, queueTile, type TileSpec, type WidgetSpec } from "./core/inbox";
+import { INBOX_PREFIX, queueLayout, queueSpec, queueTile, type TileSpec, type WidgetSpec } from "./core/inbox";
+import { dashboardPartOf } from "./core/layoutPart";
+import type { DashboardPart } from "@mini/types/layoutBundle";
 import type { WidgetData } from "./core/types";
 
 export type Actions = {
   "dashboard.widget.add.v1": { input: WidgetSpec; output: { queued: boolean; id?: string; note?: string } };
   "dashboard.tile.add.v1": { input: TileSpec; output: { queued: boolean; id?: string; note?: string } };
   "dashboard.widget.activity.v1": { input: { limit?: number } | undefined; output: WidgetData };
-  "dashboard.widgets.list.v1": { input: Record<string, never>; output: { widgets: { id: string; title: string; size: string; source: string }[] } };
+  "dashboard.widgets.list.v1": { input: Record<string, never>; output: { widgets: { id: string; title: string; size: string; source: string }[]; layout?: DashboardPart; customsLeftOut?: number } };
+  "dashboard.layout.apply.v1": { input: { name?: string; items: unknown[] }; output: { queued: boolean; id?: string; note?: string } };
 };
 
 export default defineWorker<Actions>({
@@ -44,6 +49,14 @@ export default defineWorker<Actions>({
       title: i.title ?? (i.ref.t === "custom" ? doc!.customs[i.ref.id]?.title ?? "Widget" : i.ref.t === "builtin" ? i.ref.id : i.ref.t === "action" ? i.ref.label : `${i.ref.app}/${i.ref.widget}`),
       source: i.ref.t === "custom" ? `action ${doc!.customs[i.ref.id]?.source.action}` : i.ref.t === "builtin" ? "built in" : i.ref.t === "action" ? `pinned action ${i.ref.action}` : `${i.ref.app} widget ${i.ref.widget}`,
     }));
-    return { widgets };
+    const { part, left } = dashboardPartOf(doc);
+    return { widgets, ...(part ? { layout: part } : {}), ...(left ? { customsLeftOut: left } : {}) };
+  },
+
+  async "dashboard.layout.apply.v1"(input, ctx) {
+    const r = queueLayout(input);
+    if (r.error || !r.entry) throw new Error(r.error ?? "That layout is not valid.");
+    await ctx.cap("storage.kv", "set", { key: INBOX_PREFIX + r.entry.id, value: r.entry });
+    return { queued: true, id: (r.entry as { id?: string }).id, note: "The Dashboard shows it the next time it is open." };
   },
 });

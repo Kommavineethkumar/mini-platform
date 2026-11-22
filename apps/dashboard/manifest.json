@@ -69,8 +69,17 @@
       "title": "List Dashboard widgets",
       "description": "Lists the widgets on the Dashboard of this workspace (their titles and sources).",
       "input": { "type": "object", "properties": {} },
-      "output": { "type": "object", "properties": { "widgets": { "type": "array", "items": { "type": "object" } } }, "required": ["widgets"] },
+      "output": { "type": "object", "properties": { "widgets": { "type": "array", "items": { "type": "object" } }, "layout": { "type": "object" }, "customsLeftOut": { "type": "integer" } }, "required": ["widgets"] },
       "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "dashboard.layout.apply.v1",
+      "title": "Apply a shared Dashboard layout",
+      "description": "Replaces the Dashboard's widgets with a shared layout's: which widgets, in what order, at what size. The person chooses this in Mini's layout picker; it shows the next time the Dashboard is open.",
+      "input": { "type": "object", "properties": { "name": { "type": "string" }, "items": { "type": "array", "maxItems": 40, "items": {} } }, "required": ["items"] },
+      "output": { "type": "object", "properties": { "queued": { "type": "boolean" } }, "required": ["queued"] },
+      "sideEffect": "local",
       "handler": "worker"
     }
   ],

@@ -101,7 +101,7 @@ export function cleanDashboardPart(v: unknown, dropped: string[] = []): Dashboar
   const seen = new Set<string>();
   let lost = 0;
   for (const raw of list) {
-    const o = isObj(raw) ? raw : { widget: raw };
+    const o: Record<string, unknown> = isObj(raw) ? raw : { widget: raw };
     const widget = typeof o.widget === "string" && WIDGET_KEY.test(o.widget) ? o.widget : null;
     if (!widget || seen.has(widget) || items.length >= MAX_DASHBOARD_ITEMS) { lost++; continue; }
     seen.add(widget);
@@ -111,7 +111,7 @@ export function cleanDashboardPart(v: unknown, dropped: string[] = []): Dashboar
   return items.length ? { items } : null;
 }
 
-function cleanBase(v: unknown): LayoutBase | undefined {
+export function cleanBase(v: unknown): LayoutBase | undefined {
   if (!isObj(v)) return undefined;
   const level = v.level === "org" || v.level === "workspace" || v.level === "project" ? v.level : null;
   const id = str(v.id, 200), rev = str(v.rev, 64);
