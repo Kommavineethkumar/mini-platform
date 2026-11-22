@@ -84,7 +84,7 @@ vi.mock("../api/client", async (importOriginal) => {
 import { saved as myLayout, teamLook } from "./layoutEdit";
 import { SAVED_LAYOUTS_KEY, applySavedLayout, captureLayout, savedLayouts } from "./savedLayouts";
 import {
-  PORTAL_TOO_OLD, acceptProposal, applyBundle, arrangementOf, bundleFor, captureCurrent, cloneTeam, decodeHere, following, keepMine, loadReceived, loadTeam,
+  PORTAL_TOO_OLD, acceptProposal, applyBundle, followTeam, resetSharedLayoutsForTests, arrangementOf, bundleFor, captureCurrent, cloneTeam, decodeHere, following, keepMine, loadReceived, loadTeam,
   parseArrangement, propose, proposals, publishTeam, readTeam, saveCopy, shareTo, sharedWithMe, targets, team, teamTargets, wireSharedLayouts, type Bundle,
 } from "./sharedLayouts";
 import { apps, confirmDlg, contexts, layout, toasts, winW } from "./store";
@@ -109,7 +109,7 @@ beforeEach(() => {
   localStorage.clear();
   savedLayouts.value = [];
   myLayout.value = emptyStore();
-  team.value = null;
+  resetSharedLayoutsForTests();
   apps.value = [app(NOTES, "Notes"), app(TERM, "Terminal"), app(DASH, "Dashboard")];
   winW.value = 1400;
   as("usr_v");
@@ -221,7 +221,9 @@ describe("team layout for a workspace or project", () => {
     expect(team.value).toMatchObject({ mode: "suggested", level: "workspace" });
     expect(following.value).toBe(true);
     expect(teamLook.value).toMatchObject({ follow: true, fixed: false, shell: look.shell });
-    expect(layout.value.items.map((i) => i.appId)).toEqual([NOTES, TERM]); // its panes, once
+    expect(layout.value.items).toEqual([]); // a suggested layout never closes or opens anyone's panes by itself
+    followTeam();
+    expect(layout.value.items.map((i) => i.appId)).toEqual([NOTES, TERM]); // only on their click
     keepMine();
     expect(following.value).toBe(false);
     expect(teamLook.value).toBeNull();
@@ -246,6 +248,36 @@ describe("team layout for a workspace or project", () => {
     expect(shellOverrides.value).toEqual({ "shell.topband.left": { bold: true }, ...look.shell }); // theirs plus the team's on top
     expect(fixedByTeam({ owner: "shell" }, "shell.sidebar.widgets")).toBe(true);
     expect(fixedByTeam({ owner: "shell" }, "shell.topband.left")).toBe(false);
+  });
+
+  it("fixed: its panes are applied once per team value, per workspace, so people can still move them", async () => {
+    await publishTeam(targets.value[0]!, bundle(), "fixed");
+    as("usr_r");
+    await loadTeam();
+    expect(layout.value.items.map((i) => i.appId)).toEqual([NOTES, TERM]);
+    layout.value = emptyLayout();
+    await loadTeam();
+    expect(layout.value.items).toEqual([]); // the same value again: not re-applied
+  });
+
+  it("switching workspace drops the old team layout at once", async () => {
+    await publishTeam(targets.value[0]!, bundle(), "fixed");
+    await loadTeam();
+    expect(team.value).not.toBeNull();
+    contexts.value = { ...contexts.value!, active: { account: "acct_1", org: "acme", workspace: "acct_1/ws_2" } } as never;
+    expect(team.value).toBeNull();
+    expect(teamLook.value).toBeNull();
+  });
+
+  it("Revert to original also stops following a suggested team layout", async () => {
+    await publishTeam(targets.value[0]!, bundle(), "suggested");
+    as("usr_r");
+    await loadTeam();
+    expect(following.value).toBe(true);
+    const { revertToOriginal } = await import("./layoutEdit");
+    await revertToOriginal();
+    expect(following.value).toBe(false);
+    expect(teamLook.value).toBeNull();
   });
 
   it("project beats workspace", async () => {

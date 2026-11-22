@@ -366,7 +366,10 @@ needs no Portal.
       stops following.
     - Fixed: the team's regions are layered over the person's own, and the editor refuses to change those regions, with the
       reason shown. The existing guards (`shellCss`: way back, locked keys) still apply.
-    - The team's panes are applied once per team value, so people can still move panes afterwards.
+    - A fixed team layout's panes are applied once per team value per workspace or project, so people can still move panes
+      afterwards. A suggested one's panes are applied only when the person clicks "Use team layout", so nobody's open views close
+      by themselves.
+    - Switching workspace drops the old team layout at once. "Revert to original" also stops following a suggested one.
     - A team value that cannot be decoded is ignored for members and shown as an error to managers.
   - **Clone and propose.** "Make my own copy" saves the copy with `base`, and "Propose to team" sends it to the scope's
     "Mini layouts" channel. Managers see these under "Proposed changes" with "Make this the team layout". If `rev` differs from
@@ -375,10 +378,21 @@ needs no Portal.
   - `dashboard.widgets.list.v1` also returns the part (custom widgets are counted, not carried).
   - The new `dashboard.layout.apply.v1` action queues a received part in the existing inbox. The Dashboard applies it as the
     person's own (`edited`), and a fixed team Dashboard still wins.
+  - The Dashboard has no undo, so the person's own custom widgets are kept, after the shared ones. The manifest version went to
+    1.3.0, following the earlier commit that added actions.
+- **Wire check**: `crates/mini-portal/tests/messages.rs` replays the shell's exact requests. They cover a DM to `user:<id>`,
+  `?kind=dm`, the latest page with `?limit=`, a body containing `@` read back byte for byte, and a second member joining the open
+  "Mini layouts" channel.
 
 ### Not done / left open
 
-- `packages/catalog.json` was not regenerated. It still lists the Dashboard's old actions and settings until the next pack.
+- `packages/catalog.json` was not regenerated. It still lists the Dashboard's old actions and settings, so the Dashboard part
+  stays inert in a packaged build until the next pack (`tools/pack-apps.mjs`).
+- Pop-out windows (`PopWindow.tsx`) do not wire shared layouts, so a fixed team look is not applied there.
+- There is no "remove the team layout" button. A manager can publish another layout, or clear `shellLayout` through the
+  Portal's app configuration.
+- Accepted proposals and old shares stay listed; there is no dismiss.
+- Not run: mini-host tests, a real Portal end to end, or a visual check of the picker and dialog.
 - Top-bar action choices are not carried (see above).
 - The arrangement of a `fixed` team layout is applied once per team value but not locked. People can still move panes; only the
   editor's regions are read-only.

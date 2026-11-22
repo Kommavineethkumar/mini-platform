@@ -201,9 +201,9 @@ export const utf8Bytes = (s: string): number => new TextEncoder().encode(s).leng
 export interface Fit { ok: boolean; bytes: number; max: number; /** The largest part, when it does not fit: the one to drop or trim. */ largest?: PartName; message?: string }
 
 /** Does it fit the lane? The message lane counts the whole body as sent. Over the cap is refused, never truncated. */
-export function fits(b: LayoutBundle<unknown>, lane: Lane): Fit {
+export function fits(b: LayoutBundle<unknown>, lane: Lane, kind: LayoutMessageKind = "share"): Fit {
   const max = LANE_BYTES[lane];
-  const bytes = utf8Bytes(lane === "message" ? layoutMessageBody(b) : JSON.stringify(b));
+  const bytes = utf8Bytes(lane === "message" ? layoutMessageBody(b, kind) : JSON.stringify(b));
   if (bytes <= max) return { ok: true, bytes, max };
   let largest: PartName | undefined, size = -1;
   for (const k of partsOf(b)) { const n = utf8Bytes(JSON.stringify(b.parts[k])); if (n > size) { size = n; largest = k; } }

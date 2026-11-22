@@ -67,7 +67,7 @@ export function applyInbox(doc: Doc, inbox: unknown, available: WidgetDecl[] = [
     layoutUsed.push(index);
     if (!made) continue;
     base = made.doc;
-    layoutAdded.splice(0, layoutAdded.length, `the layout “${typeof e.layout.name === "string" ? e.layout.name : "Shared layout"}”`);
+    layoutAdded.splice(0, layoutAdded.length, typeof e.layout.name === "string" ? e.layout.name : "Shared layout");
   }
   if (layoutUsed.length) {
     const rest = applyInbox(base, inbox.map((x, i) => (layoutUsed.includes(i) ? null : x)), available);

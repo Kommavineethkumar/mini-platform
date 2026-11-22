@@ -25,9 +25,10 @@ describe("the Dashboard part", () => {
   });
 
   it("applies as the person's own dashboard and names the apps it skipped", () => {
-    const keep = doc([{ id: "x", ref: { t: "custom", id: "c1" }, size: "m" }]);
+    const keep: Doc = { ...doc([{ id: "x", ref: { t: "custom", id: "c1" }, size: "m" }, { id: "y", ref: { t: "builtin", id: "links" }, size: "m" }]), customs: { c1: { id: "c1" } as never } };
     const r = docFromPart({ items: [{ widget: "builtin:clock", size: "s" }, "app:dev.mini.notes:pinned", "app:dev.mini.canvas:board"] }, [pinned], keep)!;
-    expect(r.doc.items.map((i) => i.ref)).toEqual([{ t: "builtin", id: "clock" }, { t: "app", app: "dev.mini.notes", widget: "pinned" }]);
+    // the shared widgets, then the person's own custom widget (it never travels, so it is kept); their other widgets are replaced
+    expect(r.doc.items.map((i) => i.ref)).toEqual([{ t: "builtin", id: "clock" }, { t: "app", app: "dev.mini.notes", widget: "pinned" }, { t: "custom", id: "c1" }]);
     expect(r.doc.edited).toBe(true);
     expect(r.skipped).toEqual(["dev.mini.canvas"]);
     expect(docFromPart({ items: [] }, [pinned], null)).toBeNull();
@@ -41,7 +42,7 @@ describe("the Dashboard part", () => {
     const r = applyInbox(before, [q.entry, tile], [pinned]);
     expect(r.doc.items.map((i) => (i.ref.t === "builtin" ? i.ref.id : i.ref.t))).toEqual(["clock", "needs-you", "app"]);
     expect(r.consumed).toEqual([0, 1]);
-    expect(r.added[0]).toBe("the layout “Release week”");
+    expect(r.added[0]).toBe("Release week");
     expect(queueLayout({ items: [] }).error).toMatch(/items/);
   });
 

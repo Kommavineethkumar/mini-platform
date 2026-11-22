@@ -9,17 +9,17 @@
 // One format for all of them (`@mini/types/layoutBundle`). Nothing here replaces the person's own layout without their click,
 // except a `fixed` team layout, which is the organisation's decision. A layout this Mini cannot read never half-applies.
 // The functions above the "signals" line are pure and tested in sharedLayouts.test.ts.
-import { computed, effect, signal } from "@preact/signals";
+import { computed, effect, signal, untracked } from "@preact/signals";
 import type { ContextsTree } from "@mini/types";
 import {
   PROPOSAL_CHANNEL, decodeBundle, encodeBundle, fits, layoutMessageBody, layoutSubject, parseLayoutMessage, partsOf, pickParts, revOf,
   type BaseLevel, type Decoded, type DashboardPart, type LayoutBundle, type LayoutMessageKind, type PartName, type ShellPart,
 } from "@mini/types/layoutBundle";
 import { api, explain } from "../api/client";
-import { saved as myLayout, layoutSavedTaps, teamLook } from "./layoutEdit";
+import { saved as myLayout, layoutRevertTaps, layoutSavedTaps, teamLook } from "./layoutEdit";
 import { LAYOUT_EDIT_KEY } from "@mini/types/layoutEdit";
-import { addSavedLayout, applySavedLayout, captureLayout, parseSavedLayout, partHooks, savedLayouts, type SavedLayout } from "./savedLayouts";
-import { appById, confirmDlg, contexts, layout, maxPanes, status, toast } from "./store";
+import { addSavedLayout, bundleEnv, captureLayout, parseSavedLayout, partHooks, savedLayoutFor, type SavedLayout } from "./savedLayouts";
+import { appById, confirmDlg, contexts, layout, maxPanes, replaceLayout, status, toast } from "./store";
 
 export const DASHBOARD_APP = "dev.mini.dashboard";
 /** A saved layout's pane arrangement as it travels: no id, pin, timestamps or view params. */
@@ -182,30 +182,38 @@ export const following = computed(() => {
   const c = choices.value[teamKey(t)];
   return c ? c === "team" : !hasOwnLook();
 });
+/** For tests: forget every follow choice. */
+export function resetSharedLayoutsForTests() { choices.value = {}; team.value = null; teamError.value = null; sharedWithMe.value = []; proposals.value = []; }
 export const followTeam = () => { setChoice("team"); applyTeamArrangement(true); };
 export const keepMine = () => setChoice("own");
 
-/** The team layout's panes, applied when it is fixed or followed: once per team value, so the person can still move panes after. */
-const APPLIED_KEY = "mini.teamLayout.appliedRev.v1";
+/**
+ * The team layout's panes. A `fixed` one is applied by itself, once per team value (per workspace or project), so people can still
+ * move panes after; a suggested one only when the person picks "Use team layout". Nothing else closes anyone's panes.
+ */
+const APPLIED_KEY = "mini.teamLayout.appliedRev.v2";
 function applyTeamArrangement(force = false) {
   const t = team.peek();
   const a = t?.bundle.parts.arrangement;
-  if (!t || !a) return;
-  const key = `${teamKey(t)}:${t.rev}`;
-  let last = "";
-  try { last = ls?.getItem(APPLIED_KEY) ?? ""; } catch { /* none */ }
-  if (!force && last === key) return;
-  try { ls?.setItem(APPLIED_KEY, key); } catch { /* none */ }
+  const k = teamKey(t);
+  if (!t || !a || !k) return;
+  let seen: Record<string, string> = {};
+  try { const v = JSON.parse(ls?.getItem(APPLIED_KEY) ?? "{}"); if (v && typeof v === "object") seen = v; } catch { /* none */ }
+  if (!force && seen[k] === t.rev) return;
+  seen[k] = t.rev;
+  try { ls?.setItem(APPLIED_KEY, JSON.stringify(seen)); } catch { /* none */ }
   applyArrangementNow(t.bundle.name, a);
 }
+/** Open a received arrangement's views in its shape (never as a recipe launch: its params are gone, it is a plain bundle here). */
 function applyArrangementNow(name: string, a: Arrangement) {
-  const id = `team_${Date.now().toString(36)}`;
-  const temp = parseSavedLayout({ ...a, id, name, pinned: false, createdAt: 0, updatedAt: 0 });
-  if (!temp) return;
-  // applySavedLayout reads from the list; apply through a short-lived entry so nothing is kept.
-  const before = savedLayouts.peek();
-  savedLayouts.value = [temp, ...before];
-  try { applySavedLayout(id); } finally { savedLayouts.value = before; }
+  untracked(() => {
+    const s = parseSavedLayout({ ...a, kind: a.kind === "recipe" ? "bundle" : a.kind, id: "shared", name, pinned: false, createdAt: 0, updatedAt: 0 });
+    if (!s) return;
+    const r = savedLayoutFor(layout.peek(), s, bundleEnv());
+    if (r.layout === layout.peek() && s.kind !== "structure") { toast(`Nothing in “${name}” can be opened here.`, { icon: "warn" }); return; }
+    replaceLayout(r.layout, r.closed, r.focus);
+    if (r.skipped.length) toast(`${r.skipped.length === 1 ? "One app" : `${r.skipped.length} apps`} in “${name}” ${r.skipped.length === 1 ? "is" : "are"} not installed here and ${r.skipped.length === 1 ? "was" : "were"} skipped.`, { icon: "warn" });
+  });
 }
 
 let wired = false;
@@ -221,23 +229,34 @@ export function wireSharedLayouts() {
     const shell = t?.bundle.parts.shell;
     teamLook.value = t && shell && (t.mode === "fixed" || follow) ? { name: t.bundle.name, shell: shell.shell, apps: shell.apps, fixed: t.mode === "fixed", follow } : null;
   });
-  effect(() => { if (team.value && (team.value.mode === "fixed" || following.value)) applyTeamArrangement(); });
-  let last = "";
+  effect(() => { if (team.value?.mode === "fixed") applyTeamArrangement(); });
+  // "Revert to original" also stops following a suggested team layout.
+  layoutRevertTaps.add(() => { if (following.peek()) setChoice("own"); });
+  let lastCtx = "", lastDash = false;
   effect(() => {
     const act = contexts.value?.active;
-    const k = act ? `${act.account ?? ""}:${act.org ?? ""}:${act.workspace}:${act.project ?? ""}` : "";
-    if (k === last) return;
-    last = k;
-    void loadTeam();
+    const ctx = act ? JSON.stringify([act.account ?? "", act.org ?? "", act.workspace, act.project ?? ""]) : "";
+    // The Dashboard may arrive after the contexts at boot: its presence is part of what decides a reload.
+    const dash = appById.value.has(DASHBOARD_APP);
+    if (ctx === lastCtx && dash === lastDash) return;
+    const moved = ctx !== lastCtx;
+    lastCtx = ctx; lastDash = dash;
+    if (moved) { team.value = null; teamError.value = null; sharedWithMe.value = []; proposals.value = []; }
+    void untracked(loadTeam);
   });
 }
 
 // ---------------------------------------------------------------- loading
 /** The team layout of the workspace or project on screen (the host's org-config, cached for offline use). */
+let teamSeq = 0;
+const contextKey = () => { const a = contexts.peek()?.active; return a ? `${a.account}:${a.org}:${a.workspace}:${a.project ?? ""}` : ""; };
 export async function loadTeam(): Promise<void> {
+  const seq = ++teamSeq;
   if (!portalTarget.peek() || !appById.peek().has(DASHBOARD_APP)) { team.value = null; teamError.value = null; return; }
+  const asked = contextKey();
   try {
     const r = await api.orgConfig(DASHBOARD_APP);
+    if (seq !== teamSeq || asked !== contextKey()) return; // another workspace or a newer read answered first
     const read = readTeam(r.values, r.sources, installed);
     team.value = read.team;
     teamError.value = read.error;
@@ -250,8 +269,8 @@ interface WireConversation { id: string; kind: string; title?: string; scope?: {
 const RECENT = 100;
 
 async function layoutMessages(account: string, org: string, c: WireConversation, me: string): Promise<{ m: WireMessage; kind: LayoutMessageKind; raw: unknown }[]> {
-  const since = Math.max(0, (c.head ?? 0) - RECENT);
-  const h = await api.portal<{ messages?: WireMessage[] }>(account, "GET", `orgs/${enc(org)}/conversations/${enc(c.id)}/messages?limit=${RECENT}${since ? `&since=${since}` : ""}`);
+  // Without `since` the Portal answers the latest page.
+  const h = await api.portal<{ messages?: WireMessage[] }>(account, "GET", `orgs/${enc(org)}/conversations/${enc(c.id)}/messages?limit=${RECENT}`);
   const out: { m: WireMessage; kind: LayoutMessageKind; raw: unknown }[] = [];
   for (const m of h.messages ?? []) {
     if (!m || m.from === `user:${me}`) continue;
@@ -424,7 +443,7 @@ export async function propose(s: SavedLayout): Promise<{ ok: boolean; message: s
   const t = base && targets.peek().find((x) => x.level === base.level && x.id === base.id);
   if (!base || !t) return { ok: false, message: "Open the workspace or project this copy came from to propose it." };
   const b = bundleFor(s);
-  const f = fits(b, "message");
+  const f = fits(b, "message", "proposal");
   if (!f.ok) return { ok: false, message: f.message! };
   try {
     const c = await proposalChannel(t);

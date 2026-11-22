@@ -2,7 +2,7 @@
 // `{items: [{widget, size?}]}`, the same shape the Portal accepts as the team layout. Which widgets, in what order, at what size:
 // never a widget's style, its input or a custom widget (those stay on this Dashboard).
 import { cleanDashboardPart, type DashboardPart } from "@mini/types/layoutBundle";
-import { refKey, uid } from "./doc";
+import { MAX_ITEMS, refKey, uid } from "./doc";
 import { parseTeamLayout, teamDoc } from "./orgPolicy";
 import type { Doc, Instance, WidgetDecl } from "./types";
 
@@ -20,7 +20,8 @@ export function dashboardPartOf(doc: Doc | null): { part: DashboardPart | null; 
 
 /**
  * A received part as this person's own dashboard: its widgets at its sizes, an app widget whose app is not installed here left out
- * (named in `skipped`). Pinned actions keep the label they had. The doc is the person's (`edited`), not a team layout.
+ * (named in `skipped`). Pinned actions keep the label they had. The person's own custom widgets stay, after the shared ones. The doc is
+ * the person's (`edited`), not a team layout.
  */
 export function docFromPart(part: unknown, available: WidgetDecl[], keep: Doc | null): { doc: Doc; skipped: string[] } | null {
   const clean = cleanDashboardPart(part);
@@ -29,6 +30,8 @@ export function docFromPart(part: unknown, available: WidgetDecl[], keep: Doc | 
   const built = teamDoc(team, available);
   const placed = new Set(built.items.map((i) => refKey(i.ref)));
   const skipped = team.items.filter((t) => !placed.has(refKey(t.ref))).map((t) => (t.ref.t === "app" ? t.ref.app : refKey(t.ref)));
-  const items: Instance[] = built.items.map((i) => ({ ...i, id: uid() }));
+  // The person's custom widgets never travel, so they are kept, after the shared ones (there is no undo on the Dashboard).
+  const mine = (keep?.items ?? []).filter((i) => i.ref.t === "custom" && keep!.customs[i.ref.id]);
+  const items: Instance[] = [...built.items.map((i) => ({ ...i, id: uid() })), ...mine].slice(0, MAX_ITEMS);
   return { doc: { v: 1, items, customs: keep?.customs ?? {}, edited: true, seeded: keep?.seeded ?? [], ...(keep?.inboxSeen ? { inboxSeen: keep.inboxSeen } : {}) }, skipped };
 }

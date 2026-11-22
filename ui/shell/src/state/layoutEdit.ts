@@ -152,6 +152,8 @@ export function fixedByTeam(target: Target, id: string): boolean {
 }
 /** Called after "My layout" is saved (sharedLayouts.ts stops following a suggested team layout then). */
 export const layoutSavedTaps = new Set<() => void>();
+/** Called on "Revert to original" (sharedLayouts.ts stops following a suggested team layout too). */
+export const layoutRevertTaps = new Set<() => void>();
 
 /** The shell overrides on screen: the draft while editing (with a live drag on top), otherwise the saved store where it applies. */
 export const shellOverrides = computed<Overrides>(() => {
@@ -544,6 +546,7 @@ export async function setLayoutEnabled(on: boolean): Promise<boolean> {
 /** Revert to original (the save dialog, the palette, Settings): leave edit mode and switch My layout off. Undo switches it back. */
 export async function revertToOriginal(): Promise<void> {
   if (phase.peek() !== "off") discard();
+  for (const f of layoutRevertTaps) f();
   if (await setLayoutEnabled(false)) {
     toast("Back to the original layout. Your edits are kept.", { icon: "check", action: "Undo", onAction: () => { void setLayoutEnabled(true); } });
   }
