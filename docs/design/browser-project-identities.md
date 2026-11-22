@@ -37,8 +37,18 @@ Every tab is in exactly one **identity**, chosen when the tab opens and never ch
   store's site data, the Browser deletes the profile's history (its own list and the host's rows with that profile) and
   remembered site permissions. Optionally the profile is removed. Personal, agent and private are refused by this op; they
   keep Delete Browsing Data.
-- **Keyboard.** Mod+Alt+P opens the chip's panel. The profile list takes focus: Up/Down/Home/End move, Enter or Space
+- **History.** The address bar suggests only visits made in the tab's own profile (a project tab never suggests personal
+  pages, or another project's; `historyFor`). The History page lists every visit, marks a project visit with its
+  profile's name, and opens a row again in the profile it was visited in.
+- **Keyboard.** Mod+Alt+P (or Mod+Option+P on a Mac, matched by the physical key) opens the chip's panel. The profile list takes focus: Up/Down/Home/End move, Enter or Space
   choose, Escape closes, 1–9 choose directly. The list is a `listbox` with `aria-activedescendant`.
+
+**Workspaces.** The Browser keeps its tabs and its list of project profiles per Mini workspace (app storage is
+`app:<id>:<workspace>`), but engine stores are per computer. So a profile's key is made from the Portal project id alone
+(a folder-safe form of the id plus an FNV-1a hash of the exact id): the same project has the same store in every
+workspace, and two projects never share one, even if their ids read alike. "Switching projects while tabs are open" was
+checked as switching the profile new tabs use (open tabs keep theirs; `profiles.test.ts`, `core/identity.test.ts`); a
+change made in another Browser view reaches this one through `storage.changed` and tabs that were waiting open.
 
 ## How it is built
 
@@ -75,6 +85,7 @@ not be described as isolated in product copy.
 | Built-in WebKit, macOS 14+ | IndexedDB, Cache Storage, service workers, HTTP cache apart | unverified | separate `WKWebsiteDataStore` by design; not exercised |
 | Built-in WebKit, macOS 14+ | remembered site permissions apart, cleared with the profile | unit-tested only | `autostate::tests::each_project_profile_remembers_its_own_permissions_and_clears_alone` |
 | Built-in WebKit, macOS 14+ | third-party cookie policy per project store | unverified | the op accepts project stores; not exercised |
+| Built-in WebKit, before macOS 14 | project cookies carried in or out ("Reopen in …") | **refused by design**, unverified | `cookies.export`/`cookies.import` answer `store_unavailable` for a project store instead of reading the shared default store |
 | Built-in WebKit, before macOS 14 | project pages | **refused by design**, unverified | no older Mac available; `create` answers `unsupported_role` / `store_unavailable` instead of sharing the default store |
 | Chromium pack (headless Chrome 158) | cookies apart (personal, 2 projects) | **verified** | `cargo test -p mini-host --test engines project_profiles` |
 | Chromium pack | `localStorage` apart | **verified** | same |
@@ -83,7 +94,7 @@ not be described as isolated in product copy.
 | Chromium pack | IndexedDB, cache, service workers apart | unverified | separate `--user-data-dir` per store by design; not exercised |
 | Engine switch with migration | project profiles' cookies | **not carried** | switch moves personal and agent only; project tabs sign in again after a switch. "Reopen in …" for one tab carries that tab's own store |
 | Preview frame (no desktop) | project tabs | **refused** | unit test; a frame cannot keep sign-ins apart |
-| Browser UI: identity before navigation, link rules, reopen hold, keyboard picker, clear plan | | **verified (unit + DOM)** | `apps/browser`: `core/identity.test.ts`, `ui/Identity.test.tsx`, `pages.test.ts` "project profiles" |
+| Browser UI: identity before navigation, link rules, reopen hold, keyboard picker, switch with tabs open, clear one, history suggestions | | **verified (unit + DOM)** | `apps/browser`: `core/identity.test.ts`, `ui/Identity.test.tsx`, `profiles.test.ts`, `pages.test.ts` "project profiles", `ui/Main.shortcuts.test.ts` |
 | Host history per profile | list, clear one, survives restart | **verified** | `cargo test -p mini-host --test data_protection_ext each_browser_profile` |
 | WebView2 (Windows) | anything | **not run** | code path written (`mini-<store>` profile name), not compiled here |
 | WebKitGTK (Linux) | anything | **not run** | code path written (one `WebContext` per project folder), not compiled here; `clearStore` answers `unsupported_role` |

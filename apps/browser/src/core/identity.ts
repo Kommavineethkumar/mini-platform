@@ -24,10 +24,18 @@ export const PERSONAL: Identity = { kind: "personal" };
 export const STORE_PREFIX = "project-";
 const KEY_MAX = 32;
 
-/** The store key of a project: its id made safe for a folder name (`a-z`, `0-9`, `-`), at most 32 characters. */
+/**
+ * The store key of a project: its id made safe for a folder name (`a-z`, `0-9`, `-`), then a hash of the exact id, at most
+ * 32 characters. The Browser's profile list is kept per workspace but engine stores are per computer, so the key comes from
+ * the id alone: the same project always has the same store, and two ids that read alike ("prj_a", "prj-A") never share one.
+ */
 export function projectKey(projectId: string): string | null {
-  const k = projectId.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, KEY_MAX).replace(/-+$/g, "");
-  return k ? k : null;
+  if (!projectId) return null;
+  let h = 0x811c9dc5;
+  for (let i = 0; i < projectId.length; i++) h = Math.imul(h ^ projectId.charCodeAt(i), 0x01000193) >>> 0;
+  const tag = h.toString(36);
+  const slug = projectId.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, KEY_MAX - tag.length - 1).replace(/-+$/g, "");
+  return slug ? `${slug}-${tag}` : tag;
 }
 
 export const validKey = (k: string) => /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/.test(k);
@@ -120,6 +128,20 @@ export function linkOfIntent(data: unknown, url: string): LinkRequest {
   return { url };
 }
 
+// ---------------------------------------------------------------- history per profile
+
+/**
+ * The history a tab may suggest from: its own profile's visits only. A project tab never suggests personal pages (or another
+ * project's), a personal or agent tab never suggests a project's, and a private tab suggests none.
+ */
+export function historyFor<T extends { profile?: string }>(list: readonly T[], tab: Pick<Tab, "private" | "agent" | "profile"> | null | undefined): T[] {
+  if (!tab) return list.filter((h) => !h.profile);
+  const id = identityOf(tab);
+  if (id.kind === "private") return [];
+  const store = id.kind === "project" ? STORE_PREFIX + id.key : undefined;
+  return list.filter((h) => (h.profile || undefined) === store);
+}
+
 // ---------------------------------------------------------------- reopening Mini
 
 /** A tab coming back after Mini reopens: it opens in its own profile, or waits when that profile is gone. */
@@ -186,17 +208,8 @@ export function clearPlan(key: string, tabs: Pick<Tab, "id" | "private" | "agent
 /** A new project profile for a Portal project (null when the project id makes no key, or the project already has one). */
 export function newProfile(project: { id: string; name: string; orgName?: string }, profiles: ProjectProfile[], now: number): ProjectProfile | null {
   if (profiles.some((p) => p.projectId === project.id)) return null;
-  const base = projectKey(project.id);
-  if (!base) return null;
-  // Another project already has this key (ids that differ only in punctuation or case): add a hash of the id.
-  let key = base;
-  if (profiles.some((p) => p.key === key)) {
-    let h = 0x811c9dc5;
-    for (const c of project.id) h = Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0;
-    const tag = h.toString(36);
-    key = `${base.slice(0, KEY_MAX - tag.length - 1).replace(/-+$/g, "")}-${tag}`;
-    if (!validKey(key) || profiles.some((p) => p.key === key)) return null;
-  }
+  const key = projectKey(project.id);
+  if (!key || !validKey(key) || profiles.some((p) => p.key === key)) return null;
   return { key, projectId: project.id, name: project.name.trim() || project.id, ...(project.orgName ? { orgName: project.orgName } : {}), createdAt: now };
 }
 

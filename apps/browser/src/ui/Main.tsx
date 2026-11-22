@@ -24,8 +24,8 @@ import { dropWakeScheduleIfIdle, handleSidebarCommand, registerSidebarCommands, 
 import { activate, closeTab, closedCount, copyText, loadClosed, newTab, openTab, reopenClosedTab } from "../tabActions";
 import { BookmarksPage, HistoryPage, StartPage } from "./Pages";
 import { AddProfileDialog, ClearProfileDialog, IdentityChip, IdentityPanel, LinkAskDialog } from "./Identity";
-import { identityOf, labelOf, linkOfIntent, type LinkPlan } from "../core/identity";
-import { openIn, planFor } from "../profiles";
+import { historyFor, identityOf, labelOf, linkOfIntent, type LinkPlan } from "../core/identity";
+import { openIn, planFor, refreshProfiles } from "../profiles";
 import { heldTabs as profileHeld, newTabIdentity, profiles } from "../profileState";
 import { Omnibox, type OmniApi } from "./Omnibox";
 import { DEFAULT_READER, ReaderControls, ReaderView, type ReaderPrefs } from "./Reader";
@@ -198,6 +198,7 @@ export function Main() {
     }, () => tabs.value.tabs.map((t) => t.snoozedUntil));
     const offStorage = mini.on("storage.changed", (event) => {
       if (event.appId === mini.app.id && event.workspace === mini.context.workspace && (event.key === KV.tabs || event.key === KV.private)) live.invalidate();
+      if (event.appId === mini.app.id && event.workspace === mini.context.workspace && event.key === KV.profiles) void refreshProfiles();
     });
     const offHello = mini.on("hello", () => live.invalidate());
     const offLag = mini.on("events.lagged", () => live.invalidate());
@@ -289,7 +290,8 @@ export function Main() {
       const next = openTabs[(index + delta + openTabs.length) % openTabs.length]; if (next) void activate(next.id); return;
     }
     const k = e.key.toLowerCase();
-    if (k === "p" && e.altKey && !e.shiftKey) { e.preventDefault(); const el = document.querySelector(".id-chip"); if (el) open("identity", el, 300); }
+    // Mod+Alt+P: the profile panel (Option changes `key` on a Mac, so the physical key counts too). With the bar in the shell's band there is no chip here.
+    if ((k === "p" || e.code === "KeyP") && e.altKey && !e.shiftKey) { e.preventDefault(); const el = document.querySelector(".br-bar .id-chip"); setMenu({ kind: "identity", ...(el ? anchorBelow(el, 300) : popupAt(undefined, 300, innerWidth)) }); }
     else if (k === "t" && e.shiftKey) { e.preventDefault(); runCommand("browser.reopenClosedTab"); }
     else if (k === "t") { e.preventDefault(); runCommand("browser.newTab"); }
     else if (k === "n" && e.shiftKey) { e.preventDefault(); runCommand("browser.newPrivateTab"); }
@@ -418,7 +420,7 @@ export function Main() {
   const toolbarJson = JSON.stringify(toolbarState(toolbarInput));
   useEffect(() => { if (!standalone && ready.value) postShell({ type: "toolbar.state", state: JSON.parse(toolbarJson) }); }, [toolbarJson, ready.value]);
   useEffect(() => () => { postShell({ type: "toolbar.state", state: null }); }, []);
-  const suggestFor = (text: string) => (text.trim() ? suggest(text, { tabs: tabs.value.tabs.filter((t) => !t.agent && !t.snoozedUntil && t.private === !!tab?.private), history: tab?.private ? [] : history.value, bookmarks: bookmarks.value.items, engine: settings.value.searchEngine, currentTab: tab?.id }) : []);
+  const suggestFor = (text: string) => (text.trim() ? suggest(text, { tabs: tabs.value.tabs.filter((t) => !t.agent && !t.snoozedUntil && t.private === !!tab?.private), history: historyFor(history.value, tab), bookmarks: bookmarks.value.items, engine: settings.value.searchEngine, currentTab: tab?.id }) : []);
   toolbarRef.current = {
     suggest: (text) => ({ rows: suggestionRows(text, suggestFor(text)) }),
     commit: ({ text, row, alt, meta }) => {
@@ -524,7 +526,7 @@ export function Main() {
           {pageStill.value && pageStill.value.tabId === tab?.id && !covered && <img class="page-still" src={pageStill.value.src} alt="" aria-hidden="true" draggable={false} />}
           <OffscreenPages interactive={!agentDriving} onContextMenu={(m) => { setMenu(null); setPageMenu(m); }} shownId={!covered && !info?.failed && !info?.askEngine && !blockedInfo ? tab?.id ?? null : null} />
           {internal === "newtab" && <StartPage privateTab={!!tab?.private} onOpen={go} />}
-          {internal === "history" && <HistoryPage onOpen={(u) => void openTab(u, { after: tab?.id })} />}
+          {internal === "history" && <HistoryPage onOpen={(u, profile) => void openTab(u, { after: tab?.id, profile: profile ?? null })} />}
           {internal === "bookmarks" && <BookmarksPage onOpen={(u) => void openTab(u, { after: tab?.id })} />}
           {rd?.state === "ready" && !internal && <ReaderView article={rd.article} prefs={prefs} />}
           {rd?.state === "loading" && <div class="int" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}><Spinner color="var(--muted)" /> <span class="muted">Simplifying the page</span></div>}

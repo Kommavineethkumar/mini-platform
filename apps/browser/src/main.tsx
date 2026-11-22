@@ -1,4 +1,3 @@
-import { loadProfiles } from "./profiles";
 import { render } from "preact";
 import "@mini/kit";
 import "./ui/styles.css";
@@ -16,6 +15,7 @@ import { loadOrgPolicy, startOrgPolicy } from "./orgPolicy";
 import { setRuntimeSource, startSiteLayout } from "./siteLayoutLive";
 // The layout editor's page script (sdk/js, built into its dist by the SDK's build), injected into a website while it is edited.
 import layoutEditRuntime from "@mini/sdk/layout-edit.iife?raw";
+import { loadProfiles } from "./profiles";
 
 setRuntimeSource(async () => layoutEditRuntime);
 

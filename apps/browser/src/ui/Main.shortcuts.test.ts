@@ -37,3 +37,15 @@ it("offers the engine control on Built-in and handles browser.open.v1 as a perso
     await expect(handlers.get("browser.open.v1")!({ url: "javascript:alert(1)" })).rejects.toMatchObject({ code: "invalid_input" });
   } finally { render(null, root); root.remove(); spy.mockRestore(); }
 });
+
+it("shows the new tab's profile before anything is typed, and Mod+Alt+P opens the profile panel (also when Option changes the key)", async () => {
+  await init(); await boot({ wipePrivate: false });
+  const root = document.createElement("div"); document.body.appendChild(root);
+  try {
+    await act(async () => { render(h(Main, {}), root); await new Promise((r) => setTimeout(r, 50)); });
+    const chip = root.querySelector(".br-bar .id-chip")!;
+    expect(chip.textContent).toContain("Personal");
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "π", code: "KeyP", altKey: true, metaKey: true })); await new Promise((r) => setTimeout(r, 50)); });
+    expect(document.querySelector('[role="listbox"][aria-label="Profile for new tabs"]')).not.toBeNull();
+  } finally { render(null, root); root.remove(); }
+});

@@ -2638,6 +2638,10 @@ impl Native {
     }
 
     fn cookies_export(&mut self, store: Store, slot: ReplySlot) {
+        // Before macOS 14 a project store would be the shared default store: never read it as the project's.
+        if let Err(e) = store_supported(store) {
+            return reply_with(&slot, Err(e));
+        }
         let done: Box<dyn FnOnce(Result<Vec<crate::cookies::Cookie>, String>)> =
             Box::new(move |r| reply_with(&slot, r.map(crate::cookies::export_json).map_err(MiniError::internal)));
         #[cfg(target_os = "macos")]
@@ -2676,6 +2680,9 @@ impl Native {
     }
 
     fn cookies_import(&mut self, store: Store, cookies: Vec<crate::cookies::Cookie>, slot: ReplySlot) {
+        if let Err(e) = store_supported(store) {
+            return reply_with(&slot, Err(e));
+        }
         let done: Box<dyn FnOnce(Result<crate::cookies::Report, String>)> = Box::new(move |r| reply_with(&slot, r.map(|r| r.to_json()).map_err(MiniError::internal)));
         #[cfg(target_os = "macos")]
         crate::macos::import_cookies(store_identifier(store), cookies, done);

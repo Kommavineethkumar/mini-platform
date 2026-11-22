@@ -3,10 +3,10 @@
 import { clearPlan, labelOf, newProfile, planLink, profileField, readProfiles, storeOf, switchDefault, PERSONAL, type Identity, type LinkPlan, type LinkRequest, type ProjectProfile } from "./core/identity";
 import { KV } from "./core/types";
 import { mini } from "./mini";
-import { closePage } from "./pages";
+import { closePage, ensurePage } from "./pages";
 import { clearHistory, dispatch, hostHistory, tabs, uid } from "./state";
 import { wv } from "./webview";
-import { newTabIdentity, profiles, projectsSupported } from "./profileState";
+import { heldTabs, newTabIdentity, profiles, projectsSupported } from "./profileState";
 
 export async function loadProfiles() {
   try { profiles.value = readProfiles(await mini.kv.get(KV.profiles)); } catch { profiles.value = []; }
@@ -15,6 +15,15 @@ export async function loadProfiles() {
     const key = typeof stored === "string" && stored.startsWith("project-") ? stored.slice(8) : null;
     newTabIdentity.value = key && profiles.value.some((p) => p.key === key) ? { kind: "project", key } : PERSONAL;
   } catch { newTabIdentity.value = PERSONAL; }
+}
+
+/** Another Browser view changed the list: read it again, and open the tabs that were waiting for a profile that is now here. */
+export async function refreshProfiles() {
+  await loadProfiles();
+  for (const id of Object.keys(heldTabs.value)) {
+    const t = tabs.value.tabs.find((x) => x.id === id);
+    if (t) void ensurePage(t).catch(() => {});
+  }
 }
 
 async function saveProfiles(list: ProjectProfile[]) {

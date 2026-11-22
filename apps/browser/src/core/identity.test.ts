@@ -1,14 +1,15 @@
 // Prompt 33: a person can predict where a link opens and where site state is kept.
 import { describe, expect, it } from "vitest";
 import {
-  clearPlan, identityOf, labelOf, linkOfIntent, newProfile, pickerChoices, pickerKey, planLink, profileField, projectKey, readProfiles,
+  clearPlan, historyFor, identityOf, labelOf, linkOfIntent, newProfile, pickerChoices, pickerKey, planLink, profileField, projectKey, readProfiles,
   restorePlan, storeOf, switchDefault, validKey, PERSONAL, type ProjectProfile,
 } from "./identity";
 import { tabsReducer, emptyTabs } from "./tabs";
 import { closedEntry, readClosed } from "./closed";
 import { recordVisit } from "./history";
 import { fromHost, toHostBody } from "./hostHistory";
-import { toolbarItems } from "./toolbar";
+import { toolbarItems, toolbarState } from "./toolbar";
+import { parseToolbarState } from "@mini/types/toolbar";
 
 const acme: ProjectProfile = { key: "prj-acme", projectId: "prj_acme", name: "Acme launch", orgName: "Acme", createdAt: 1 };
 const beta: ProjectProfile = { key: "prj-beta", projectId: "prj_beta", name: "Beta", createdAt: 2 };
@@ -27,9 +28,14 @@ describe("identities and stores", () => {
     expect(storeOf(PERSONAL)).toBe("personal");
   });
 
-  it("project keys are folder-safe, stable and at most 32 characters", () => {
-    expect(projectKey("prj_Acme Launch!")).toBe("prj-acme-launch");
-    expect(projectKey("___")).toBeNull();
+  it("project keys are folder-safe, stable, at most 32 characters, and the same for the same project everywhere", () => {
+    expect(projectKey("prj_Acme Launch!")).toMatch(/^prj-acme-launch-[a-z0-9]+$/);
+    expect(projectKey("prj_Acme Launch!")).toBe(projectKey("prj_Acme Launch!"));
+    expect(validKey(projectKey("___")!)).toBe(true);
+    expect(projectKey("")).toBeNull();
+    // ids that read alike never share a store, even when no list knows about the other (profiles are kept per workspace)
+    expect(projectKey("prj_a")).not.toBe(projectKey("prj-a"));
+    expect(projectKey("prj_a")).not.toBe(projectKey("PRJ_A"));
     const long = projectKey("p".repeat(40) + "_x")!;
     expect(long.length).toBeLessThanOrEqual(32);
     expect(validKey(long)).toBe(true);
@@ -41,7 +47,7 @@ describe("identities and stores", () => {
   it("two projects whose ids make the same key still get two profiles", () => {
     const a = newProfile({ id: "prj_a", name: "A" }, [], 1)!;
     const b = newProfile({ id: "prj-a", name: "A dash" }, [a], 2)!;
-    expect(a.key).toBe("prj-a");
+    expect(a.key).toBe(projectKey("prj_a"));
     expect(b.key).not.toBe(a.key);
     expect(validKey(b.key)).toBe(true);
     expect(newProfile({ id: "prj_a", name: "again" }, [a, b], 3)).toBeNull();
@@ -126,6 +132,15 @@ describe("reopening Mini and switching projects", () => {
 });
 
 describe("history per profile", () => {
+  it("a tab suggests only its own profile's history", () => {
+    const list = [{ url: "a", profile: undefined }, { url: "b", profile: "project-prj-acme" }, { url: "c", profile: "project-prj-beta" }];
+    expect(historyFor(list, tab()).map((h) => h.url)).toEqual(["a"]);
+    expect(historyFor(list, tab({ profile: "project-prj-acme" })).map((h) => h.url)).toEqual(["b"]);
+    expect(historyFor(list, tab({ private: true }))).toEqual([]);
+    expect(historyFor(list, tab({ agent: true })).map((h) => h.url)).toEqual(["a"]);
+    expect(historyFor(list, null).map((h) => h.url)).toEqual(["a"]);
+  });
+
   it("visits in two profiles are two entries, each marked with its profile", () => {
     let list = recordVisit([], { url: "https://site.test/", at: 1 }, { profile: "project-prj-acme" });
     list = recordVisit(list, { url: "https://site.test/", at: 2 });
@@ -179,5 +194,12 @@ describe("the shell's band shows the identity too", () => {
     const items = toolbarItems({ ...base, identity: labelOf({ kind: "project", key: "prj-acme" }, both) });
     expect(items[0]).toMatchObject({ id: "identity", text: "Acme launch", icon: "folder" });
     expect(toolbarItems(base).some((i) => i.id === "identity")).toBe(false);
+    // the shell's parser keeps it, with a long project name too
+    const long = labelOf({ kind: "project", key: "prj-long" }, [{ key: "prj-long", projectId: "p", name: "A project with a very long name ".repeat(8), createdAt: 1 }]);
+    const parsed = parseToolbarState(JSON.parse(JSON.stringify(toolbarState({ ...base, identity: long }))))!;
+    const item = parsed.items.find((i) => i.id === "identity")!;
+    expect(item).toBeTruthy();
+    expect(item.text!.length).toBeLessThanOrEqual(16);
+    expect(item.title.startsWith("Profile: A project")).toBe(true);
   });
 });
