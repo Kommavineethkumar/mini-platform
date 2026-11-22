@@ -21,7 +21,8 @@ revision and passage the reviewer saw, and nothing else from the author's device
 | Hand-off between apps | Files' "Open in Reader" (`handOffPdf`): a named intent (`open.review`), "unavailable" means show a fallback. |
 | Store layout | Prompt 59's own store trait (`store/doc_review.rs`, `sqlite/p32_doc_review.rs`) beside `Tx`. |
 
-New: three append-only tables (reviews, revisions, notes) and the `onLatest` report.
+New: three append-only tables (reviews, revisions, notes) and the `onLatest` report. A project move (Prompt 37) leaves a review whole on
+the source: its revisions are not offered as artifacts and the exclusion list names them.
 
 ## Decisions
 
@@ -49,11 +50,16 @@ who cannot revise, a revised copy with the results page moved and the appendix r
 reply citing rev 1, a path in the file name, a non-PDF, unknown fields, a secret, the stored snapshot's exact keys, a viewer without
 access (`404` everywhere, the snapshot included), a PDF without a text layer (no passage, page note `unknown`) and a revoked revision
 (`readable: false`, `409 revision_unavailable`). `apps/reader/test/review.test.ts` runs real pdf.js on generated PDFs, including a
-moved-pages revision and a scan. `apps/portal/src/docReview.test.ts` covers the Reader hand-off and the missing-Reader fallback.
+moved-pages revision and a scan. `test/review-panel.test.tsx` renders the panel (a passage comment after focus moves, a scan's fallback, sharing that waits for the text).
+`apps/portal/src/docReview.test.ts` covers the Reader hand-off, the missing-Reader fallback and the Shared view of a revision.
 
 ## Not done
 
 * No OCR. A scan takes page notes only, and moved pages in a scan cannot be followed.
 * No live push of new notes. The panel reloads after your own writes, and the Portal app reloads when you open a review.
-* No end-to-end run on two hosts, and no browser test of the panel (`test:browser`).
+* No end-to-end run on two hosts and no real-browser test of the panel (`test:browser`); the panel is tested in happy-dom with a fake
+  client (`test/review-panel.test.tsx`), and "missing Reader" only with a fake intent sender.
+* In page view a link lands on the page; the passage is not painted on the canvas (the reading view scrolls to its block, as Find does).
+* A selection made in page view comes from pdf.js's text layer; when it does not match the reading model's text for that page (running
+  heads removed, hyphens rejoined) the note becomes a page note, and the panel says so.
 * PDFs over 256 KB cannot be shared for review.

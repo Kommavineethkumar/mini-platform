@@ -434,9 +434,9 @@ pub fn comment(tx: &mut dyn Tx, user: &User, id: &str, input: CommentIn) -> Mini
         &review.id,
         json!({"comment": c.id, "revision": c.revision, "page": c.page, "passage": c.quote.is_some()}),
     )?;
-    let all = tx.dr_revisions(&review.id)?;
-    let latest = all.last().cloned().unwrap_or(rev);
-    Ok(json!({"comment": comment_json(tx, &review, &c, &latest, None, &[])?}))
+    let latest = tx.dr_revisions(&review.id)?.last().cloned().unwrap_or(rev);
+    let latest_text = if latest.revision == c.revision { None } else { revision_content(tx, &latest)?.as_ref().map(page_texts) };
+    Ok(json!({"comment": comment_json(tx, &review, &c, &latest, latest_text.as_deref(), &[])?}))
 }
 
 /// `POST /document-reviews/{id}/comments/{c}/replies`: answer a note. The reply cites the note's revision and passage.

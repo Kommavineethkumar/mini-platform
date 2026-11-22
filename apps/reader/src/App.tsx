@@ -58,6 +58,8 @@ export function App() {
   const [reviewOpen, setReviewOpen] = useState(false);
   const [review, setReview] = useState<ActiveReview | null>(null);
   const pendingRef = useRef<ReviewRef | null>(null);
+  /** The last text the person selected in the document (typing a comment moves focus and drops the live selection). */
+  const [picked, setPicked] = useState("");
   const rootRef = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLElement | null>(null);
   const findRef = useRef<HTMLInputElement>(null);
@@ -183,8 +185,11 @@ export function App() {
     try {
       const [rev, view] = await Promise.all([fetchRevision(client, ref), client.view(ref.reviewId)]);
       pendingRef.current = ref;
-      setReview({ view, revision: ref.revision, pages: rev.pages, textLayer: rev.textLayer, inexact: null });
+      setPicked("");
       await session.openBytes(rev.bytes, rev.meta.fileName, ref.page);
+      if (pendingRef.current !== ref) return;
+      // Tied to this document: opening any other file (picker, drop, path, intent) leaves the review behind.
+      setReview({ view, revision: ref.revision, pages: rev.pages, textLayer: rev.textLayer, inexact: null, generation: session.state.generation });
       const model = await session.ensureModel();
       if (pendingRef.current !== ref) return;
       const at = locate(model, ref);
@@ -194,8 +199,26 @@ export function App() {
       say(at.exact ? `Opened revision ${ref.revision}, page ${at.page}` : `Opened revision ${ref.revision}, page ${at.page}. The passage is shown as text in the review panel.`);
     } catch (e) { setNotice(explainReview(e)); }
   }
+  // Remember what was selected in the document, so a comment can quote it after focus moves to the comment box.
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const onSel = () => {
+      clearTimeout(t);
+      t = setTimeout(() => {
+        const sel = window.getSelection?.();
+        const stage = scroller.current;
+        if (!sel || !stage || !sel.anchorNode || !stage.contains(sel.anchorNode)) return; // focus moved elsewhere: keep the last pick
+        setPicked(String(sel).trim());
+      }, 120);
+    };
+    document.addEventListener("selectionchange", onSel);
+    return () => { clearTimeout(t); document.removeEventListener("selectionchange", onSel); };
+  }, []);
+  const activeReview = ready && review && review.generation === s.generation ? review : null;
+  const textReady = !!model || s.textless;
+
   const gotoNote = (n: Note) => {
-    if (review && n.revision === review.revision) {
+    if (activeReview && n.revision === activeReview.revision) {
       const at = locate(session.state.model, n.reference);
       if (at.blockId) blockTarget.current = at.blockId;
       session.goto(at.page);
@@ -348,7 +371,7 @@ export function App() {
             <button type="button" role="menuitem" disabled={!model} onClick={() => void sendToAgent()}><Icon name="agent" size={14} />Ask the Agent about this {selectionText().trim() ? "selection" : "page"}</button>
             <button type="button" role="menuitem" disabled={!model} onClick={() => void sendToNotes()}><Icon name="note" size={14} />Save {selectionText().trim() ? "selection" : "page"} to Notes</button>
             <button type="button" role="menuitem" disabled={!model} onClick={() => void copyCitation()}><Icon name="copy" size={14} />Copy citation</button>
-            <button type="button" role="menuitem" onClick={() => { setPopover(""); setReviewOpen(true); }}><Icon name="send" size={14} />{review ? "Review comments" : "Share for review…"}</button>
+            <button type="button" role="menuitem" onClick={() => { setPopover(""); setReviewOpen(true); }}><Icon name="send" size={14} />{activeReview ? "Review comments" : "Share for review…"}</button>
             <button type="button" role="menuitem" onClick={() => { setPopover(""); setReview(null); session.close(); }}><Icon name="x" size={14} />Close PDF</button>
           </div>
         </div>
@@ -359,10 +382,10 @@ export function App() {
       )}
       {reviewOpen && (
         <ReviewPanel client={reviewClient()} unavailable="Reviews need this workspace to be connected to a Portal, and Reader to be allowed to reach it (app settings). Reading PDFs works without either."
-          active={ready ? review : null} page={s.page}
-          local={ready && !review ? { name: s.name, bytes: session.wholeBytes(), texts: pageTexts(model, s.pages), title: s.title } : null}
-          projects={projectChoices} selection={selectionText} onOpen={(r) => void openReview(r)} onGoto={gotoNote}
-          onChanged={(v) => (review ? reviewChanged(v) : sharedNow(v))} onClose={() => setReviewOpen(false)} />
+          active={activeReview} page={s.page}
+          local={ready && !activeReview ? { name: s.name, bytes: session.wholeBytes(), texts: pageTexts(model, s.pages), title: s.title, textReady } : null}
+          projects={projectChoices} selection={() => picked} onOpen={(r) => void openReview(r)} onGoto={gotoNote}
+          onChanged={(v) => (activeReview ? reviewChanged(v) : sharedNow(v))} onClose={() => setReviewOpen(false)} />
       )}
       <main class="stage" data-mini-region="document" data-mini-region-label="Document" ref={scroller as never} tabIndex={0} aria-label={ready ? `${s.title}, ${view === "reflow" ? "reading view" : "pages"}` : "Reader"} onScroll={onScroll}
         onClick={(e) => { if (ready && !(e.target as HTMLElement).closest("a,button,input")) { if (barHidden) reveal(); else if ((e.target as HTMLElement).closest(".reflow, .pages") && width < 700) reveal(); } }}>

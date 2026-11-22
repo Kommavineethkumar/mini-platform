@@ -14,6 +14,8 @@ export interface ActiveReview {
   textLayer: boolean;
   /** The note the link pointed at, when it could not be placed exactly on the page. */
   inexact?: { page: number; reason: string } | null;
+  /** The session's document generation this review was opened into; another document means no review. */
+  generation: number;
 }
 
 export interface ProjectChoice { projectId: string; label: string }
@@ -24,8 +26,8 @@ export interface ReviewPanelProps {
   unavailable: string;
   active: ActiveReview | null;
   page: number;
-  /** For sharing: the open file's base name, bytes (null when it cannot be shared) and page text. */
-  local: { name: string; bytes: Uint8Array | null; texts: string[]; title: string } | null;
+  /** For sharing (only once its text is read, so a PDF with text is never shared as a scan): the open file's base name, bytes (null when it cannot be shared) and page text. */
+  local: { name: string; bytes: Uint8Array | null; texts: string[]; title: string; textReady: boolean } | null;
   projects: () => Promise<ProjectChoice[]>;
   selection: () => string;
   onOpen: (ref: ReviewRef) => void;
@@ -65,8 +67,8 @@ function Thread(p: ReviewPanelProps & { active: ActiveReview; busy: boolean; run
   const pageText = p.active.pages.find((x) => x.page === p.page);
   const mine = view.comments.filter((n) => n.revision === revision);
   const older = view.comments.filter((n) => n.revision !== revision);
+  const passage = anchorFor(pageText?.text ?? "", p.selection());
   const add = () => p.run(async () => {
-    const passage = anchorFor(pageText?.text ?? "", p.selection());
     await p.client!.comment(view.review.id, meta, p.page, body, passage);
     setBody("");
     p.onChanged(await p.client!.view(view.review.id));
@@ -85,7 +87,9 @@ function Thread(p: ReviewPanelProps & { active: ActiveReview; busy: boolean; run
       )}
       {(p.active.inexact || !p.active.textLayer) && <Fallback page={p.page} text={pageText} reason={p.active.inexact?.reason ?? "no_text"} />}
       <form class="note-form" onSubmit={(e) => { e.preventDefault(); if (body.trim()) void add(); }}>
-        <label for="note-body">Comment on {p.selection().trim() && anchorFor(pageText?.text ?? "", p.selection()) ? "the selected passage" : `page ${p.page}`}</label>
+        <label for="note-body">Comment on {passage ? "the selected passage" : `page ${p.page}`}</label>
+        {passage && <blockquote class="note-quote">“{passage.quote}”</blockquote>}
+        {!passage && p.selection() && <p class="note-status">The selection is not on page {p.page}'s text, so this comment applies to the whole page.</p>}
         <textarea id="note-body" rows={3} value={body} maxLength={4000} onInput={(e) => setBody((e.currentTarget as HTMLTextAreaElement).value)} />
         <button type="submit" class="open-primary" disabled={p.busy || !body.trim()}>Add comment</button>
       </form>
@@ -133,6 +137,7 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
   const [title, setTitle] = useState(p.local.title);
   useEffect(() => { void p.projects().then((c) => { setProjects(c); setProject(c[0]?.projectId ?? ""); }, () => setProjects([])); }, []);
   useEffect(() => { if (project) void p.client.list(project).then((r) => setReviews(r.reviews), () => setReviews([])); }, [project]);
+  if (!p.local.textReady) return <p class="empty" role="status">Reading the PDF's text first, so teammates can quote it…</p>;
   if (!p.local.bytes) return <p class="empty">This PDF was read in slices because it is large, so it cannot be shared for review.</p>;
   const plan = sharePlan(p.local.name, p.local.bytes.length, p.local.texts);
   const send = () => p.run(async () => {

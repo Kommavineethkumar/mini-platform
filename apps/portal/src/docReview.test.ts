@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { viewOfSnapshot } from "./collab";
 import { fallbackFor, handOffReview, noteWhere, REVIEW_INTENT, type RevisionText } from "./docReview";
 
 const ref = { reviewId: "drv_1", revision: 1, page: 2, quote: "two percent", commentId: "drc_1" };
@@ -34,5 +35,17 @@ describe("opening a review note", () => {
     expect(noteWhere({ revision: 1, anchor, onLatest: { revision: 2, state: "moved", pages: [1] } })).toBe("Points to rev 1, p. 2 · now on p. 1 in rev 2");
     expect(noteWhere({ revision: 2, anchor, onLatest: { revision: 2, state: "current", pages: [2] } })).toBe("On rev 2, p. 2");
     expect(noteWhere({ revision: 1, anchor, onLatest: { revision: 2, state: "unknown", pages: [], reason: "no_text_layer" } })).toMatch(/no text layer/);
+  });
+
+  it("the Shared view shows a review revision as its page text, never the PDF bytes", () => {
+    const v = viewOfSnapshot({ type: "pdf-revision", version: 1, revision: 2, fileName: "plan.pdf", pages: [{ page: 1, text: "Hello" }, { page: 2, text: "" }], pdf: "JVBERi0xLjQK" });
+    expect(v.kind).toBe("text");
+    const text = (v as { text: string }).text;
+    expect(text).toContain("Revision 2 of plan.pdf");
+    expect(text).toContain("Page 2: (no text layer)");
+    expect(text).not.toContain("JVBER");
+    // The Portal sends snapshot content as a JSON string.
+    const raw = JSON.stringify({ bytes: 9, fileName: "plan.pdf", pages: [{ page: 1, text: "Hello" }], pdf: "JVBERi0xLjQK", revision: 1, type: "pdf-revision" });
+    expect((viewOfSnapshot(raw) as { text: string }).text).toMatch(/^Revision 1 of plan.pdf/);
   });
 });

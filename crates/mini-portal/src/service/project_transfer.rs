@@ -34,6 +34,8 @@ pub const ARTIFACT_MARKER: &str = "[[mini-artifact:";
 pub const UNAVAILABLE: &str = "[unavailable: a shared artifact that was not part of this export]";
 /// Snapshot kinds that never travel: a conversation snapshot is an agent or chat transcript.
 const NEVER_EXPORTED_KINDS: &[&str] = &["conversation"];
+/// A document-review revision (Prompt 32) stays with its review: its notes are tied to it and do not travel.
+const REVIEW_REVISION_KIND: &str = "document";
 /// Roles a person plays in a decision record. Everyone named in one must be mapped: the import refuses rather than
 /// rewrite who owned, wrote, decided or reviewed a version.
 const DECISION_OWNER: &str = "decision owner";
@@ -331,6 +333,8 @@ fn collect(
         let reason = if NEVER_EXPORTED_KINDS.contains(&s.kind.as_str()) {
             transcripts += 1;
             Some("A conversation transcript: never exported.")
+        } else if s.kind == REVIEW_REVISION_KIND {
+            Some("A document-review revision: it stays with its review and notes.")
         } else if !snapshot_live(&s, now) {
             stale += 1;
             Some("Revoked or expired.")
@@ -539,10 +543,7 @@ fn collect(
         });
     }
     let members = tx.scope_members(MemberScope::Project, &project.id)?.len();
-    let mut review_notes = 0;
-    for r in tx.dr_reviews_for_project(&project.id)? {
-        review_notes += tx.dr_comments(&r.id)?.len();
-    }
+    let doc_reviews = tx.dr_reviews_for_project(&project.id)?.len();
     let ex = |what: &str, count: Option<usize>, reason: &str| Excluded {
         what: what.into(),
         count,
@@ -562,7 +563,7 @@ fn collect(
         ex("Email addresses", None, "People are listed by display name only, for the identity map."),
         ex("Other projects, workspace and organization data", None, "Only the selected project moves."),
         ex("Decision reviews of work that does not move", Some(reviews_left), "A review only means something next to the work it reviewed."),
-        ex("Document review notes and replies", Some(review_notes), "Notes are tied to the exact revision they were written on; a shared revision can travel as an artifact, its discussion stays here."),
+        ex("Document reviews (revisions, notes and replies)", Some(doc_reviews), "Each note is tied to the exact revision it was written on, so a review stays whole on the source portal."),
     ];
     let p = &project;
     let payload = Payload {

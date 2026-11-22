@@ -94,8 +94,11 @@ fn a_teammate_comments_on_the_revision_they_saw_and_a_revised_copy_never_moves_t
     let n = note(&view, &page_id);
     assert_eq!((n["revision"].as_i64(), n["anchor"]["page"].as_i64()), (Some(1), Some(3)));
     assert_eq!(n["onLatest"]["state"], "not_found");
+    // A reviewer still reading revision 1 can add a note there; it is reported against revision 2 at once.
+    let late = p.ok(p.post(&comments, &c.priya, json!({"revision": 1, "contentHash": v1_hash, "page": 1, "quote": "proposes the 1.4 release", "body": "Date?"})));
+    assert_eq!((late["comment"]["onLatest"]["state"].as_str(), late["comment"]["onLatest"]["pages"].clone()), (Some("moved"), json!([2])));
     let listed = p.ok(p.get(&format!("/projects/{}/document-reviews", c.w.project), &c.priya));
-    assert_eq!((listed["reviews"][0]["comments"].as_i64(), listed["reviews"][0]["onOlderRevisions"].as_i64()), (Some(2), Some(2)));
+    assert_eq!((listed["reviews"][0]["comments"].as_i64(), listed["reviews"][0]["onOlderRevisions"].as_i64()), (Some(3), Some(3)));
 
     // The author's answer cites the exact revision and passage the reviewer saw, not the new copy.
     let reply = p.ok(p.post(&format!("/document-reviews/{id}/comments/{passage_id}/replies"), &c.rahul, json!({"body": "The nightly from 12 May; see rev 2."})));
@@ -200,4 +203,17 @@ fn a_viewer_without_access_sees_nothing_and_a_pdf_without_text_takes_page_notes(
     let r = p.post(&format!("/document-reviews/{id}/comments"), &c.priya, json!({"revision": 1, "contentHash": hash, "page": 1, "body": "late"}));
     assert_eq!((r.0, r.1["error"]["detail"]["code"].as_str()), (409, Some("revision_unavailable")));
     assert_eq!(p.get(&format!("/document-reviews/{id}/revisions/1"), &c.priya).0, 409);
+}
+
+#[test]
+fn a_project_move_leaves_document_reviews_whole_on_the_source() {
+    let p = start();
+    let c = crew(&p);
+    let (_, shared) = share(&p, &c);
+    let snap = shared["revisions"][0]["snapshotId"].as_str().unwrap();
+    let pv = p.ok(p.get(&format!("/projects/{}/export", c.w.project), &c.w.op));
+    let art = pv["artifacts"].as_array().unwrap().iter().find(|a| a["id"] == snap).expect("the revision is listed");
+    assert_eq!(art["eligible"], false, "{art}");
+    let row = pv["excluded"].as_array().unwrap().iter().find(|e| e["what"] == "Document reviews (revisions, notes and replies)").expect("exclusion row");
+    assert_eq!(row["count"], 1);
 }

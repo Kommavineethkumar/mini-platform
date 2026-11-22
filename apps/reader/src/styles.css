@@ -356,3 +356,4 @@ input[role="switch"]:focus-visible { outline: 2px solid var(--focus-ring); outli
 .fallback { padding: 8px; border-radius: 8px; background: var(--fill2); }
 .fallback-text { margin: 4px 0 0; white-space: pre-wrap; line-height: 1.5; }
 .leaves ul { margin: 4px 0; padding-left: 18px; }
+.note-quote { margin: 0; padding: 4px 8px; border-left: 2px solid var(--hair2); color: var(--muted); }
