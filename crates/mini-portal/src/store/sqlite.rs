@@ -677,24 +677,6 @@ CREATE TABLE IF NOT EXISTS portfolio_reviews(
   id TEXT PRIMARY KEY, portfolio_id TEXT NOT NULL REFERENCES portfolios(id) ON DELETE CASCADE,
   reviewed_by TEXT NOT NULL, reviewed_at INTEGER NOT NULL, snapshot TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS portfolio_reviews_latest ON portfolio_reviews(portfolio_id, reviewed_at DESC);
-    // Person-to-person handoff of a parked Agent run (`service::handoffs`). A run has at most one live offer (`offered`)
-    // or one taker (`accepted`), so two offers can never race; every transition is a compare-and-set on
-    // `status = 'offered' AND version = ?`. Rows are never deleted while the project exists: the decided offers are the
-    // run's change-of-owner trail.
-    Migration { name: "run_handoffs", hooks: &[], sql: r#"
-CREATE TABLE IF NOT EXISTS run_handoffs(
-  id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
-  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, run_id TEXT NOT NULL,
-  from_user_id TEXT NOT NULL, to_user_id TEXT NOT NULL,
-  status TEXT NOT NULL CHECK(status IN ('offered','accepted','declined','withdrawn','expired')),
-  version INTEGER NOT NULL, title TEXT NOT NULL, summary TEXT NOT NULL,
-  completed_steps TEXT NOT NULL, evidence TEXT NOT NULL, decision TEXT NOT NULL, next_steps TEXT NOT NULL,
-  choice TEXT NULL, continue_step TEXT NULL, reason TEXT NULL,
-  created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, decided_at INTEGER NULL, decided_by TEXT NULL);
-CREATE UNIQUE INDEX IF NOT EXISTS run_handoffs_one_live ON run_handoffs(from_user_id, run_id) WHERE status IN ('offered','accepted');
-CREATE INDEX IF NOT EXISTS run_handoffs_from ON run_handoffs(org_id, from_user_id, created_at);
-CREATE INDEX IF NOT EXISTS run_handoffs_to ON run_handoffs(org_id, to_user_id, created_at);
-CREATE INDEX IF NOT EXISTS run_handoffs_expiry ON run_handoffs(expires_at) WHERE status = 'offered';
 "# },
     // Partner review pilot (docs/design/partner-review.md): an org's switch for it, and each read-only project artifact it
     // shared with one person on another portal. The record outlives its snapshot (no foreign key: the snapshot sweep
@@ -720,6 +702,25 @@ CREATE TABLE IF NOT EXISTS fed_shares(
   last_opened_at INTEGER NULL);
 CREATE INDEX IF NOT EXISTS fed_shares_org ON fed_shares(org_id, created_at);
 CREATE UNIQUE INDEX IF NOT EXISTS fed_shares_live ON fed_shares(snapshot_id) WHERE revoked_at IS NULL;
+"# },
+    // Person-to-person handoff of a parked Agent run (`service::handoffs`). A run has at most one live offer (`offered`)
+    // or one taker (`accepted`), so two offers can never race; every transition is a compare-and-set on
+    // `status = 'offered' AND version = ?`. Rows are never deleted while the project exists: the decided offers are the
+    // run's change-of-owner trail.
+    Migration { name: "run_handoffs", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS run_handoffs(
+  id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, run_id TEXT NOT NULL,
+  from_user_id TEXT NOT NULL, to_user_id TEXT NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('offered','accepted','declined','withdrawn','expired')),
+  version INTEGER NOT NULL, title TEXT NOT NULL, summary TEXT NOT NULL,
+  completed_steps TEXT NOT NULL, evidence TEXT NOT NULL, decision TEXT NOT NULL, next_steps TEXT NOT NULL,
+  choice TEXT NULL, continue_step TEXT NULL, reason TEXT NULL,
+  created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, decided_at INTEGER NULL, decided_by TEXT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS run_handoffs_one_live ON run_handoffs(from_user_id, run_id) WHERE status IN ('offered','accepted');
+CREATE INDEX IF NOT EXISTS run_handoffs_from ON run_handoffs(org_id, from_user_id, created_at);
+CREATE INDEX IF NOT EXISTS run_handoffs_to ON run_handoffs(org_id, to_user_id, created_at);
+CREATE INDEX IF NOT EXISTS run_handoffs_expiry ON run_handoffs(expires_at) WHERE status = 'offered';
 "# },
 ];
 
