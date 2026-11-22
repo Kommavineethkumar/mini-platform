@@ -1,0 +1,54 @@
+/* The notch island. The window is transparent; this draws one black shape hanging from the top edge so it reads as
+   part of the notch. Always dark, whatever Mini's theme: it sits on the hardware. */
+html.isl-root, html.isl-root body, html.isl-root #root { background: transparent !important; margin: 0; height: 100%; overflow: hidden; }
+.isl {
+  --isl-top: 0px;
+  width: 100%; height: 100%; box-sizing: border-box;
+  display: flex; flex-direction: column;
+  background: #000; color: #fff;
+  border-radius: 0 0 14px 14px;
+  font-size: var(--fs-sm);
+  overflow: hidden;
+}
+.isl.pill { border-radius: 14px; }
+.isl.open { border-radius: 0 0 22px 22px; }
+.isl.pill.open { border-radius: 18px; }
+.isl:empty { background: transparent; }
+
+.isl-compact {
+  display: flex; align-items: center; justify-content: space-between;
+  flex: 0 0 auto; width: 100%; height: 28px; padding: 0 12px;
+  border: 0; background: transparent; color: inherit; font: inherit; cursor: default;
+}
+.isl.notch .isl-compact { height: var(--isl-top); }
+.isl-compact:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -3px; border-radius: 12px; }
+/* Each ear is the strip beside the notch: the middle is hardware and shows nothing. */
+.isl-ear { display: flex; align-items: center; max-width: 84px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-variant-numeric: tabular-nums; }
+.isl-ear.right { justify-content: flex-end; }
+
+.isl-card { display: flex; flex-direction: column; gap: 8px; padding: 6px 14px 12px; min-height: 0; }
+.isl-act { display: flex; flex-direction: column; gap: 6px; }
+.isl-head { display: flex; flex-direction: column; gap: 1px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; min-width: 0; }
+.isl-title { font-size: var(--fs-body); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.isl-sub { color: rgba(255, 255, 255, 0.62); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.isl-bar { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.18); overflow: hidden; }
+.isl-bar > span { display: block; height: 100%; background: #fff; border-radius: 2px; }
+.isl-bar.busy > span { width: 35%; opacity: 0.7; }
+.isl-acts { display: flex; gap: 6px; }
+.isl-btn {
+  flex: 0 0 auto; padding: 4px 12px; border-radius: 999px; border: 0;
+  background: rgba(255, 255, 255, 0.16); color: #fff; font: inherit; font-weight: 600; cursor: pointer;
+}
+.isl-btn:hover { background: rgba(255, 255, 255, 0.26); }
+.isl-btn.primary { background: #fff; color: #000; }
+.isl-btn:disabled { opacity: 0.5; cursor: default; }
+.isl-btn:focus-visible, .isl-head:focus-visible, .isl-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.isl-req { display: flex; align-items: center; gap: 6px; }
+.isl-req[data-risk="high"] .isl-req-text b { color: var(--warn); }
+.isl-req-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.isl-more { align-self: flex-start; padding: 0; border: 0; background: transparent; color: rgba(255, 255, 255, 0.62); font: inherit; cursor: pointer; text-decoration: underline; }
+.isl-err { color: var(--warn); }
+@media (prefers-reduced-motion: no-preference) {
+  .isl-card { animation: isl-in 140ms ease-out; }
+  @keyframes isl-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+}

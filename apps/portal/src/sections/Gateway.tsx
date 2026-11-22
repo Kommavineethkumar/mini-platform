@@ -7,6 +7,7 @@ import { useSession } from "../session";
 import { bare, fmtTime, plural } from "../util";
 import { PROVIDER_KINDS, blankProvider, dollarsToMicros, draftFromConfig, formatTokens, formatUsd, gatewayBody, hasErrors, isDirty, providerLabel, utilization, validateGateway, type GatewayDraft, type ProviderDraft } from "../gateway";
 import type { GatewayView, Workspace } from "../types";
+import { GatewayRequests } from "./GatewayRequests";
 
 export function Gateway() {
   const s = useSession();
@@ -25,6 +26,7 @@ export function Gateway() {
       <Async res={res} rows={6}>
         {(view) => <GatewayBody key={`${view.gateway.updatedAt ?? 0}`} view={view} workspaces={wsRes.data ?? []} onSaved={(v) => res.set(v)} />}
       </Async>
+      <GatewayRequests org={org} />
     </Page>
   );
 }

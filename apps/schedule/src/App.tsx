@@ -1,0 +1,474 @@
+// Schedule: the events of a workspace or project, shared by everyone in it. The events are the entries of one
+// collab room, so who sees an event is who is in the scope the room belongs to: a team workspace or project is
+// shared through the Portal, a local workspace never leaves this device. "Only me" events live in a second room opened
+// with personal scope, which never leaves the device in any workspace. The views draw occurrences (a series expanded
+// into the days it falls on), with other apps' dates beside them.
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { CollabConflictError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
+import { Button, CollabStatusPill, ErrorNote, Field, Icon, IconButton, Pill, PresenceStack, Segmented, Spinner, useCollabRoom } from "@mini/kit";
+import { EventDialog } from "./EventDialog";
+import { WeekGrid } from "./WeekGrid";
+import { draftOf, newDraft, type Draft, type Visibility } from "./form";
+import { APPS_PATH, joinInMini } from "./live";
+import {
+  KIND_ICON, KIND_LABEL, MINUTE, PRIVATE_ROOM, SCHEDULE_ROOM, addDays, daysBetween, eventProblem, expandEvents, ignoresDayChange, rangeLabel,
+  repeatSaid, shiftSeries, skipDay, startOfDay, statusOf, upNext, validEvent, weekDays,
+  type Occurrence, type Person, type ScheduleEvent, type Stored, type WeekStart,
+} from "./model";
+import {
+  DEFAULT_SHOWN, OVERLAY_APP, OVERLAY_ICON, OVERLAY_LABEL, OVERLAY_SOURCES, SHOWN_KEY, gatherOverlays, installedApps, overlaysOnDay, parseShown,
+  type Gathered, type OverlayClient, type OverlayItem, type Shown,
+} from "./overlays";
+
+type Room = CollabRoom<ScheduleEvent, never>;
+type View = "week" | "day" | "agenda";
+/** An edit names the stored event (and the room it is in) and the day that was opened, since a series has many. */
+type Open = { mode: "new"; draft: Draft } | { mode: "edit"; eventId: string; private: boolean; day: string };
+
+const VIEWS: { value: View; label: string }[] = [{ value: "week", label: "Week" }, { value: "day", label: "Day" }, { value: "agenda", label: "Agenda" }];
+const DAY_MS = 1440 * MINUTE;
+/** How far ahead "up next" looks, so a series that is quiet for a while still has a next time. */
+const NEXT_DAYS = 30;
+/** How often other apps are asked again. */
+const OVERLAY_REFRESH_MS = 5 * 60_000;
+
+/** Asks the other apps for their dates, and the host which of them are here so a missing one is never asked. */
+const overlayClient: OverlayClient = {
+  invoke: (action, input) => mini.call(action, input) as Promise<never>,
+  installed: async () => installedApps(await mini.request<unknown>("GET", APPS_PATH)),
+};
+
+const collabApi = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
+const explain = (e: unknown): string =>
+  e instanceof CollabConflictError ? "Someone else changed this event a moment ago. Look at it again, then make your change." : e instanceof Error ? e.message : String(e);
+
+/** Whether this person's clock reads 1–12 with AM and PM. */
+function localeHour12(): boolean {
+  try { return new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12 ?? true; } catch { return true; }
+}
+
+/** Sunday where this person's week starts on Sunday, Monday everywhere else (and where the browser cannot say). */
+function localeWeekStart(): WeekStart {
+  try {
+    const locale = new Intl.Locale(navigator.language) as Intl.Locale & { weekInfo?: { firstDay?: number }; getWeekInfo?: () => { firstDay?: number } };
+    return (locale.getWeekInfo?.() ?? locale.weekInfo)?.firstDay === 7 ? 0 : 1;
+  } catch { return 1; }
+}
+
+function dayWord(ts: number, now: number): string {
+  const days = Math.round((startOfDay(ts) - startOfDay(now)) / DAY_MS);
+  if (days === 0) return "Today";
+  if (days === 1) return "Tomorrow";
+  return new Date(ts).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+}
+
+function rangeTitle(days: number[]): string {
+  const [first, last] = [days[0]!, days[days.length - 1]!];
+  if (first === last) return new Date(first).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+  const format = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
+  return format.formatRange(new Date(first), new Date(last));
+}
+
+const matches = (e: ScheduleEvent, q: string): boolean =>
+  [e.title, e.host.name, e.notes ?? "", KIND_LABEL[e.kind], ...e.attendees.map((p) => p.name)].some((s) => s.toLowerCase().includes(q));
+
+/** What is special about an occurrence, in icons and in words: a repeat, "Only me", a live session. */
+function Marks({ occ }: { occ: Occurrence }) {
+  const repeat = repeatSaid(occ.value);
+  if (!repeat && !occ.private && !occ.value.live) return null;
+  return (
+    <span class="marks-text">
+      {repeat && <span class="mark"><Icon name="sync" size={11} />{repeat}</span>}
+      {occ.private && <span class="mark"><Icon name="lock" size={11} />Only me</span>}
+      {occ.value.live && <span class="mark"><Icon name="play" size={11} />Live in Mini</span>}
+    </span>
+  );
+}
+
+/** Where the app shows a way in: "Join in Mini" for a live event, the https link for one held elsewhere (or both). */
+function JoinActions({ occ, primary, onJoin }: { occ: Occurrence; primary?: boolean; onJoin: (o: Occurrence) => void }) {
+  const v = occ.value;
+  return (
+    <>
+      {v.live && <Button size="sm" kind={primary ? "primary" : "ghost"} icon="play" class="join" onClick={() => onJoin(occ)}>Join in Mini</Button>}
+      {v.link && (
+        <a class={`btn sm ${primary && !v.live ? "primary" : "ghost"} join`} href={v.link} target="_blank" rel="noopener noreferrer">
+          <Icon name="play" size={12} /> {v.live ? "Join link" : "Join"}
+        </a>
+      )}
+    </>
+  );
+}
+
+export function App() {
+  const [room, setRoom] = useState<Room | null>(null);
+  const [privateRoom, setPrivateRoom] = useState<Room | null>(null);
+  const roomRef = useRef<Room | null>(null);
+  const privateRef = useRef<Room | null>(null);
+  const openGen = useRef(0);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  /** Something that is not wrong, but the person should know: a drag that did less than it looked like. */
+  const [info, setInfo] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const [anchor, setAnchor] = useState(() => startOfDay(Date.now()));
+  const [view, setView] = useState<View>(() => (typeof window !== "undefined" && window.innerWidth < 640 ? "day" : "week"));
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState<Open | null>(null);
+  const [hour12] = useState(localeHour12);
+  const [weekStart] = useState(localeWeekStart);
+  const [shownSources, setShownSources] = useState<Shown>(DEFAULT_SHOWN);
+  const [shownLoaded, setShownLoaded] = useState(false);
+  const [gathered, setGathered] = useState<Gathered | null>(null);
+  const rs = useCollabRoom<ScheduleEvent, never>(room);
+  const ps = useCollabRoom<ScheduleEvent, never>(privateRoom);
+
+  // A new scope key is another room: open it again (the old one closes itself). The personal room follows it.
+  useEffect(() => {
+    const c = collabApi();
+    const openRooms = async () => {
+      const gen = ++openGen.current;
+      if (!c) { setError("This version of Mini cannot open a shared schedule. Update Mini and try again."); return; }
+      roomRef.current?.close();
+      privateRef.current?.close();
+      privateRef.current = null;
+      setPrivateRoom(null);
+      try {
+        const r = await c.room<ScheduleEvent, never>(SCHEDULE_ROOM, { validate: validEvent });
+        if (gen !== openGen.current) { r.close(); return; }
+        roomRef.current = r;
+        setError(null);
+        setOpen(null);
+        setRoom(r);
+        try { mini.ui.setTitle("Schedule", r.scope.label.project ?? r.scope.label.workspace); } catch { /* a host without titles */ }
+        // In a personal workspace everything is already only yours: there is nothing to keep apart.
+        if (r.scope.kind === "personal") return;
+        try {
+          const p = await c.room<ScheduleEvent, never>(PRIVATE_ROOM, { scope: "personal", validate: validEvent });
+          if (gen !== openGen.current) { p.close(); return; }
+          privateRef.current = p;
+          setPrivateRoom(p);
+        } catch (e) { if (gen === openGen.current) setNotice(`Your Only me events could not be opened: ${explain(e)}`); }
+      } catch (e) { if (gen === openGen.current) setError(explain(e)); }
+    };
+    void openRooms();
+    const off = c?.onScope((s) => { const r = roomRef.current; if (!r || r.status === "closed" || s.key !== r.scope.key) void openRooms(); });
+    return () => { off?.(); openGen.current++; roomRef.current?.close(); roomRef.current = null; privateRef.current?.close(); privateRef.current = null; };
+  }, []);
+
+  // "Now" moves: the line, what is live, and what is next are read from it.
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, []);
+
+  // Which other apps' dates are shown is remembered on this device.
+  useEffect(() => {
+    let alive = true;
+    mini.cap<{ value?: unknown }>("storage.kv", "get", { key: SHOWN_KEY })
+      .then((r) => { if (alive) setShownSources(parseShown(r?.value)); })
+      .catch(() => { /* nothing remembered, or no storage: the default stands */ })
+      .finally(() => { if (alive) setShownLoaded(true); });
+    return () => { alive = false; };
+  }, []);
+
+  // Ask the apps that are shown, each on its own: one that is missing or fails is "unavailable" and nothing else changes.
+  useEffect(() => {
+    if (!shownLoaded) return;
+    let alive = true;
+    const ask = () => { void gatherOverlays(overlayClient, shownSources).then((g) => { if (alive) setGathered(g); }); };
+    ask();
+    const t = setInterval(ask, OVERLAY_REFRESH_MS);
+    return () => { alive = false; clearInterval(t); };
+  }, [shownLoaded, shownSources]);
+
+  const offered = gathered ? OVERLAY_SOURCES.filter((s) => gathered.state[s] !== "missing") : [];
+
+  const toggleSource = (s: (typeof OVERLAY_SOURCES)[number]) => {
+    const next = { ...shownSources, [s]: !shownSources[s] };
+    setShownSources(next);
+    mini.cap("storage.kv", "set", { key: SHOWN_KEY, value: next }).catch(() => { /* kept for this session only */ });
+  };
+
+  // Another version of the app may have written something this one cannot read: it is left alone, not shown.
+  const stored = useMemo<Stored[]>(() => {
+    const valid = (e: { value: unknown }) => eventProblem(e.value) === null;
+    return [
+      ...rs.entries.filter(valid).map((e) => ({ id: e.id, value: e.value, private: false, readOnly: rs.readOnly })),
+      ...ps.entries.filter(valid).map((e) => ({ id: e.id, value: e.value, private: true, readOnly: ps.readOnly })),
+    ];
+  }, [rs.entries, rs.readOnly, ps.entries, ps.readOnly]);
+  const q = query.trim().toLowerCase();
+  const days = useMemo(() => (view === "day" ? [startOfDay(anchor)] : weekDays(anchor, weekStart)), [anchor, view, weekStart]);
+  const occurrences = useMemo(() => expandEvents(stored, { start: days[0]!, end: addDays(days[days.length - 1]!, 1) }), [stored, days]);
+  const shown = useMemo(() => (q ? occurrences.filter((o) => matches(o.value, q)) : occurrences), [occurrences, q]);
+  const overlays = useMemo<OverlayItem[]>(
+    () => (gathered?.items ?? []).filter((i) => shownSources[i.source] && (!q || i.title.toLowerCase().includes(q))),
+    [gathered, shownSources, q],
+  );
+  const next = useMemo(() => upNext(expandEvents(stored, { start: now, end: addDays(startOfDay(now), NEXT_DAYS) }), now, 3), [stored, now]);
+  const known = useMemo(() => {
+    const people = new Map<string, Person>();
+    for (const p of rs.peers) people.set(p.id, { id: p.id, name: p.name });
+    for (const e of stored) for (const p of [e.value.host, ...e.value.attendees]) if (!people.has(p.id)) people.set(p.id, p);
+    return [...people.values()];
+  }, [rs.peers, stored]);
+
+  if (error && !room) return <main class="schedule-app"><div class="boot"><ErrorNote error={error} /></div></main>;
+  if (!room) return <main class="schedule-app"><div class="boot" role="status"><Spinner /> Opening the schedule…</div></main>;
+
+  const scope = room.scope;
+  const me: Person = { id: scope.self?.id ?? "me", name: scope.self?.name ?? "You" };
+  const place = scope.label.project ?? scope.label.workspace;
+  const everyone = scope.kind === "personal" ? "Only you, on this device" : `Everyone in ${place}`;
+  const audienceOf = (v: Visibility) => (v === "me" ? "Only you, on this device" : everyone);
+  const chooseVisibility = privateRoom !== null;
+  const roomFor = (isPrivate: boolean): Room | null => (isPrivate ? privateRoom : room);
+  // A shared schedule this role cannot change still lets the person keep their own events beside it.
+  const canCreate = !rs.readOnly || (privateRoom !== null && !ps.readOnly);
+  const defaultVisibility: Visibility = rs.readOnly && privateRoom ? "me" : "everyone";
+  const step = view === "day" ? 1 : 7;
+  const editing = open?.mode === "edit" ? stored.find((s) => s.id === open.eventId && s.private === open.private) : undefined;
+  const occurrenceDay = open?.mode === "edit" ? dayFromKeyLabel(open.day) : "";
+  const firstJoinable = next.find((o) => (o.value.link || o.value.live) && statusOf(o.value, now) !== "upcoming")?.id;
+  const openOccurrence = (o: Occurrence) => { setOpen({ mode: "edit", eventId: o.eventId, private: o.private, day: o.day }); };
+
+  /** An occurrence was moved or resized: a single event takes the change, a series shifts by the same amount. */
+  const change = (id: string, to: ScheduleEvent) => {
+    setNotice(null); setInfo(null);
+    const occ = occurrences.find((o) => o.id === id);
+    const target = occ && roomFor(occ.private);
+    const source = occ && stored.find((s) => s.id === occ.eventId && s.private === occ.private);
+    if (!occ || !target || !source) return;
+    const series = shiftSeries(source.value, occ.value, to);
+    const problem = eventProblem(series);
+    if (problem) { setNotice(problem); return; }
+    if (ignoresDayChange(source.value) && daysBetween(occ.value.start, to.start) !== 0) {
+      setInfo(`This event repeats every ${source.value.repeat === "daily" ? "day" : "weekday"}, so only its time changed.`);
+    }
+    if (series.start === source.value.start && series.end === source.value.end && series.until === source.value.until) return;
+    target.update(occ.eventId, series).catch((e) => setNotice(explain(e)));
+  };
+
+  const saveNew = async (value: ScheduleEvent, visibility: Visibility) => {
+    const target = roomFor(visibility === "me" && chooseVisibility);
+    if (!target) throw new Error("Your Only me events are not available right now.");
+    await target.update(crypto.randomUUID(), value);
+  };
+
+  /** Save over the event. Changing who can see it moves it to the other room: written there first, so a failure loses nothing. */
+  const saveEdit = async (s: Stored, value: ScheduleEvent, visibility: Visibility) => {
+    const toPrivate = chooseVisibility ? visibility === "me" : s.private;
+    if (toPrivate === s.private) { await roomFor(s.private)!.update(s.id, value); return; }
+    const destination = roomFor(toPrivate);
+    if (!destination) throw new Error("Your Only me events are not available right now.");
+    await destination.update(s.id, value);
+    try { await roomFor(s.private)!.remove(s.id); } catch (e) { throw new Error(`The event was copied, but the old one could not be removed: ${explain(e)}`); }
+  };
+
+  const removeEvent = async (s: Stored, which: "one" | "all", day: string) => {
+    const source = roomFor(s.private)!;
+    if (which === "one" && (s.value.repeat ?? "none") !== "none") {
+      const skipped = skipDay(s.value, day);
+      if (!skipped) throw new Error("Too many days were deleted one at a time. Delete all of them instead.");
+      await source.update(s.id, skipped);
+      return;
+    }
+    await source.remove(s.id);
+  };
+
+  const join = async (o: Occurrence) => {
+    setNotice(null);
+    const r = await joinInMini(o.eventId, o.repeating, o.value);
+    if (!r.ok) setNotice(r.message);
+  };
+
+  const openItem = (it: OverlayItem) => {
+    setNotice(null);
+    try { mini.ui.openView({ app: it.open.app, view: it.open.view, ...(it.open.params ? { params: it.open.params } : {}) }); }
+    catch (e) { setNotice(`Could not open ${OVERLAY_APP[it.source]}: ${explain(e)}`); }
+  };
+
+  const agenda = days
+    .map((d) => {
+      const on = overlaysOnDay(overlays, d);
+      return {
+        day: d,
+        items: shown.filter((o) => o.value.start < addDays(d, 1) && o.value.end > d).sort((a, b) => a.value.start - b.value.start),
+        allDay: on.allDay,
+        timed: on.timed,
+      };
+    })
+    .filter((g) => g.items.length > 0 || g.allDay.length > 0 || g.timed.length > 0);
+
+  return (
+    <main class="schedule-app">
+      <header class="bar">
+        <div class="group">
+          <IconButton icon="left" label={view === "day" ? "Previous day" : "Previous week"} onClick={() => setAnchor(addDays(startOfDay(anchor), -step))} />
+          <IconButton icon="right" label={view === "day" ? "Next day" : "Next week"} onClick={() => setAnchor(addDays(startOfDay(anchor), step))} />
+          <Button size="sm" onClick={() => setAnchor(startOfDay(now))}>Today</Button>
+        </div>
+        <h1 class="range" aria-live="polite">{rangeTitle(days)}</h1>
+        <span class="grow" />
+        <Field ariaLabel="Search events" value={query} onInput={setQuery} placeholder="Search" icon="search" width={170} />
+        <Segmented label="View" items={VIEWS} value={view} onChange={setView} />
+        <PresenceStack peers={rs.peers} />
+        <CollabStatusPill scope={scope} peers={rs.peers} status={rs.status} compact />
+        <Button kind="primary" size="sm" icon="plus" disabled={!canCreate} title={!canCreate ? "You can see this schedule, but your role cannot change it" : undefined} onClick={() => setOpen({ mode: "new", draft: newDraft(now, undefined, defaultVisibility) })}>New event</Button>
+      </header>
+
+      {/* Only the apps that are here are offered, and nothing until that is known: a chip that appears and goes is noise. */}
+      {offered.length > 0 && <div class="show-row" role="group" aria-label="Show from other apps">
+        <span class="lbl">Show</span>
+        {offered.map((s) => {
+          const on = shownSources[s];
+          const unavailable = on && gathered?.state[s] === "unavailable";
+          return (
+            <button
+              key={s}
+              type="button"
+              class={`chip ${s}${on ? " on" : ""}`}
+              aria-pressed={on}
+              title={unavailable ? `${OVERLAY_APP[s]} is not available here, so nothing from it is shown` : on ? `Hide ${OVERLAY_LABEL[s].toLowerCase()}` : `Show ${OVERLAY_LABEL[s].toLowerCase()}`}
+              onClick={() => toggleSource(s)}
+            >
+              <Icon name={unavailable ? "cloudoff" : on ? "check" : OVERLAY_ICON[s]} size={12} />
+              {OVERLAY_LABEL[s]}{unavailable ? " · unavailable" : ""}
+            </button>
+          );
+        })}
+      </div>}
+
+      {notice && (
+        <div class="notice" role="alert">
+          <ErrorNote error={notice} />
+          <IconButton icon="x" label="Dismiss" onClick={() => setNotice(null)} />
+        </div>
+      )}
+      {info && (
+        <div class="notice info" role="status">
+          <span class="info-text"><Icon name="info" size={14} />{info}</span>
+          <IconButton icon="x" label="Dismiss" onClick={() => setInfo(null)} />
+        </div>
+      )}
+
+      {next.length > 0 && (
+        <section class="next" aria-label="Up next">
+          {next.map((o) => {
+            const v = o.value;
+            const status = statusOf(v, now);
+            return (
+              <article key={o.id} class={`card ${v.kind} ${status}`}>
+                <button type="button" class="card-open" onClick={() => openOccurrence(o)}>
+                  <span class="card-title"><Icon name={KIND_ICON[v.kind]} size={13} /><span class="t">{v.title}</span></span>
+                  <span class="card-when">{dayWord(v.start, now)} · {rangeLabel(v.start, v.end, hour12)}</span>
+                  <Marks occ={o} />
+                </button>
+                <div class="card-foot">
+                  {status === "live" ? <Pill kind="ok" dot>Live now</Pill>
+                    : status === "soon" ? <Pill kind="warn">Starts in {Math.max(1, Math.ceil((v.start - now) / MINUTE))} min</Pill>
+                    : <Pill>{KIND_LABEL[v.kind]}</Pill>}
+                  <span class="grow" />
+                  {(v.link || v.live) && status !== "upcoming" && <JoinActions occ={o} primary={o.id === firstJoinable} onJoin={(x) => void join(x)} />}
+                </div>
+              </article>
+            );
+          })}
+        </section>
+      )}
+
+      {view === "agenda" ? (
+        <section class="agenda" aria-label="Agenda">
+          {agenda.length === 0 && <p class="empty">{q ? `Nothing this week matches “${query.trim()}”.` : "Nothing is planned this week."}</p>}
+          {agenda.map((g) => (
+            <div key={g.day} class="agenda-day">
+              <h2>{dayWord(g.day, now)}{startOfDay(now) === g.day || startOfDay(now) + DAY_MS === g.day ? ` · ${new Date(g.day).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}` : ""}</h2>
+              <ul>
+                {g.allDay.map((it) => (
+                  <li key={it.id} class={`row ov ${it.source}`}>
+                    <button type="button" class="row-open" title={`Open in ${OVERLAY_APP[it.source]}`} onClick={() => openItem(it)}>
+                      <span class="row-time">All day</span>
+                      <span class="row-title"><Icon name={OVERLAY_ICON[it.source]} size={13} /><span class="t">{it.title}</span></span>
+                      <span class="row-who">{OVERLAY_APP[it.source]}{it.detail ? ` · ${it.detail}` : ""}</span>
+                    </button>
+                  </li>
+                ))}
+                {[...g.items.map((o) => ({ at: o.value.start, o })), ...g.timed.map((it) => ({ at: it.start, it }))].sort((a, b) => a.at - b.at).map((x) => {
+                  if ("it" in x) {
+                    const it = x.it;
+                    return (
+                      <li key={it.id} class={`row ov ${it.source}`}>
+                        <button type="button" class="row-open" title={`Open in ${OVERLAY_APP[it.source]}`} onClick={() => openItem(it)}>
+                          <span class="row-time">{rangeLabel(it.start, it.end, hour12)}</span>
+                          <span class="row-title"><Icon name={OVERLAY_ICON[it.source]} size={13} /><span class="t">{it.title}</span></span>
+                          <span class="row-who">{OVERLAY_APP[it.source]}{it.detail ? ` · ${it.detail}` : ""}</span>
+                        </button>
+                      </li>
+                    );
+                  }
+                  const o = x.o;
+                  const v = o.value;
+                  const status = statusOf(v, now);
+                  return (
+                    <li key={o.id} class={`row ${v.kind} ${status}`}>
+                      <button type="button" class="row-open" onClick={() => openOccurrence(o)}>
+                        <span class="row-time">{rangeLabel(v.start, v.end, hour12)}</span>
+                        <span class="row-title"><Icon name={KIND_ICON[v.kind]} size={13} /><span class="t">{v.title}</span><Marks occ={o} /></span>
+                        <span class="row-who">{v.host.name}{v.attendees.length ? ` + ${v.attendees.length}` : ""}</span>
+                      </button>
+                      {status === "live" && <Pill kind="ok" dot>Live now</Pill>}
+                      {(v.link || v.live) && status !== "past" && <JoinActions occ={o} onJoin={(x) => void join(x)} />}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+        </section>
+      ) : (
+        <>
+          {stored.length === 0 && <p class="hint">{!canCreate ? "Nothing is planned here yet." : "Nothing is planned here yet. Drag on a day to add the first event."}</p>}
+          {stored.length > 0 && q && shown.length === 0 && overlays.length === 0 && <p class="hint">No event matches “{query.trim()}”.</p>}
+          <WeekGrid
+            days={days}
+            entries={shown}
+            overlays={overlays}
+            now={now}
+            hour12={hour12}
+            readOnly={!canCreate}
+            onOpen={(id) => { const o = occurrences.find((x) => x.id === id); if (o) openOccurrence(o); }}
+            onOpenItem={openItem}
+            onCreate={(span) => setOpen({ mode: "new", draft: newDraft(now, span, defaultVisibility) })}
+            onChange={change}
+          />
+        </>
+      )}
+
+      {open?.mode === "new" && (
+        <EventDialog
+          mode="new" initial={open.draft} host={me} known={known} audienceOf={audienceOf} chooseVisibility={chooseVisibility} readOnly={false} hour12={hour12}
+          onSave={saveNew}
+          onClose={() => setOpen(null)}
+        />
+      )}
+      {open?.mode === "edit" && editing && (
+        <EventDialog
+          key={`${editing.private ? "me:" : ""}${editing.id}`}
+          mode="edit" initial={draftOf(editing.value, editing.private ? "me" : "everyone")} host={editing.value.host} known={known}
+          audienceOf={audienceOf} chooseVisibility={chooseVisibility} readOnly={editing.readOnly} hour12={hour12}
+          base={editing.value} occurrence={occurrenceDay}
+          onSave={(value, visibility) => saveEdit(editing, value, visibility)}
+          onDelete={editing.readOnly ? undefined : (which) => removeEvent(editing, which, open.day)}
+          onClose={() => setOpen(null)}
+        />
+      )}
+    </main>
+  );
+}
+
+/** "Tue, Feb 6" for a `YYYY-MM-DD`: what "this one" means in the delete question. */
+function dayFromKeyLabel(key: string): string {
+  const [y, m, d] = key.split("-").map(Number);
+  return new Date(y!, m! - 1, d!).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+}

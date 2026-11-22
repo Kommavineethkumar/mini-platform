@@ -1,0 +1,70 @@
+// "Customize…" from the menu bar popover: what is placed there (widgets, quick actions) and which apps may show activities and
+// status items there. Opened in the main window, where the saved choices live (state/menubarPrefs.ts). Changes apply at once.
+import { Button, Checkbox, Dialog, Icon } from "@mini/kit";
+import { GLANCE_ACTIONS_MAX, GLANCE_WIDGETS_MAX } from "../state/glanceModel";
+import {
+  addMenubarWidget, customizeRows, isMenubarDefault, menubarActionsFull, menubarPrefs, menubarWidgetsFull, pinMenubarAction,
+  removeMenubarWidget, resetMenubar, saveMenubar, setMenubarAppShown, unpinMenubarAction,
+} from "../state/menubarPrefs";
+import { apps } from "../state/store";
+import "./topbarActions.css";
+import "./menubarCustomize.css";
+
+export function MenubarCustomize({ onClose }: { onClose: () => void }) {
+  const p = menubarPrefs.value;
+  const rows = customizeRows(p, apps.value);
+  const wFull = menubarWidgetsFull(p);
+  const aFull = menubarActionsFull(p);
+  return (
+    <Dialog title="Customize menu bar" sub="Choose what the menu bar shows while Mini runs. The notch island shows the same activities." width={480} onClose={onClose}
+      footer={<><Button kind="ghost" disabled={isMenubarDefault(p)} onClick={() => void resetMenubar()}>Reset to default</Button><span style={{ flex: 1 }} /><Button kind="primary" onClick={onClose}>Done</Button></>}>
+      <section class="mbc-sec" aria-label="Widgets">
+        <h3 class="mbc-h">Widgets <span class="mbc-n num">{p.widgets.length} of {GLANCE_WIDGETS_MAX}</span></h3>
+        {rows.widgets.length === 0 ? <p class="mbc-none">No installed app offers a menu bar widget yet.</p> : (
+          <ul class="tb-cust">
+            {rows.widgets.map((w) => (
+              <li key={`${w.app}/${w.widget}`} class="tb-cust-row">
+                <span class="tb-cust-t">
+                  <Checkbox checked={w.on} disabled={!w.on && wFull} label={w.title} sub={w.appName}
+                    onChange={(on) => void saveMenubar(on ? addMenubarWidget(menubarPrefs.peek(), w) : removeMenubarWidget(menubarPrefs.peek(), w))} />
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {wFull && <p class="mbc-none">The menu bar holds at most {GLANCE_WIDGETS_MAX} widgets.</p>}
+      </section>
+      <section class="mbc-sec" aria-label="Quick actions">
+        <h3 class="mbc-h">Quick actions <span class="mbc-n num">{p.actions.length} of {GLANCE_ACTIONS_MAX}</span></h3>
+        {rows.actions.length === 0 ? <p class="mbc-none">No installed app declares actions yet.</p> : (
+          <ul class="tb-cust">
+            {rows.actions.map((a) => (
+              <li key={`${a.appId}/${a.id}`} class="tb-cust-row">
+                <Icon name={a.icon ?? "zap"} size={15} />
+                <span class="tb-cust-t">
+                  <Checkbox checked={a.on} disabled={!a.on && aFull} label={a.title} sub={a.appName}
+                    onChange={(on) => void saveMenubar(on ? pinMenubarAction(menubarPrefs.peek(), a) : unpinMenubarAction(menubarPrefs.peek(), a))} />
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {aFull && <p class="mbc-none">The menu bar holds at most {GLANCE_ACTIONS_MAX} quick actions.</p>}
+      </section>
+      <section class="mbc-sec" aria-label="Apps">
+        <h3 class="mbc-h">Activities and status</h3>
+        {rows.apps.length === 0 ? <p class="mbc-none">No installed app posts activities or status items.</p> : (
+          <ul class="tb-cust">
+            {rows.apps.map((a) => (
+              <li key={a.appId} class="tb-cust-row mbc-app">
+                <span class="tb-cust-t">{a.name}</span>
+                <Checkbox checked={a.activities} label="Activities" onChange={(on) => void saveMenubar(setMenubarAppShown(menubarPrefs.peek(), a.appId, "activities", on))} />
+                <Checkbox checked={a.status} label="Status" onChange={(on) => void saveMenubar(setMenubarAppShown(menubarPrefs.peek(), a.appId, "status", on))} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </Dialog>
+  );
+}

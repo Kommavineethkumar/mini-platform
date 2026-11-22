@@ -161,6 +161,39 @@ describe("ModelEffortSelector", () => {
     expect(onE).not.toHaveBeenCalled();
     expect(q('[role="slider"]').getAttribute("aria-disabled")).toBe("true");
   });
+
+  const GROUPED = [
+    { id: "a/sonnet", label: "Sonnet", group: "Claude Code · naga" },
+    { id: "b/gpt", label: "GPT", group: "Codex" },
+    { id: "a/opus", label: "Opus", group: "Claude Code · naga" },
+    { id: "unavailable:c", label: "Unavailable", group: "Ollama", disabled: true, reason: "Ollama isn't running." },
+  ];
+
+  it("lists chips under their group headings, in first-seen group order", () => {
+    mount(<ModelEffortSelector models={GROUPED} model="b/gpt" effort="low" onModelChange={() => {}} onEffortChange={() => {}} />);
+    expect(qa(".mk-effort-group-h").map((h) => h.textContent)).toEqual(["Claude Code · naga", "Codex", "Ollama"]);
+    expect(qa('[role="radio"] .t').map((t) => t.textContent)).toEqual(["Sonnet", "Opus", "GPT", "Unavailable"]);
+    expect(css).toContain(".mk-effort-group");
+  });
+
+  it("shows an unavailable provider disabled with its reason, and arrows skip it", () => {
+    const onM = vi.fn();
+    mount(<ModelEffortSelector models={GROUPED} model="b/gpt" effort="low" onModelChange={onM} onEffortChange={() => {}} />);
+    const dead = qa('[role="radio"]')[3]!;
+    expect(dead.hasAttribute("disabled")).toBe(true);
+    expect(dead.textContent).toContain("Ollama isn't running.");
+    click(dead);
+    expect(onM).not.toHaveBeenCalled();
+    key(q('[role="radiogroup"]'), "ArrowRight");
+    expect(onM).toHaveBeenLastCalledWith("a/sonnet"); // wraps past the disabled chip
+    key(q('[role="radiogroup"]'), "End");
+    expect(onM).toHaveBeenLastCalledWith("b/gpt");
+  });
+
+  it("ungrouped options render flat, as before", () => {
+    mount(<ModelEffortSelector models={MODELS} model="fast" effort="low" onModelChange={() => {}} onEffortChange={() => {}} />);
+    expect(qa(".mk-effort-group")).toHaveLength(0);
+  });
 });
 
 describe("MetricExplainer", () => {

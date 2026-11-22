@@ -1,11 +1,14 @@
 import { Scheduler, nextRun, parseScheduleCommand } from "../core/scheduler";
 import { registerBotSchedules, startControllerScheduler } from "./controllerSchedules";
+import * as reviews from "./controllerContextReview";
+import type { ContextReview } from "../core/context-review";
 import { scheduleTriggerOf } from "../core/bot-schedules";
 import { scheduledRuns, type ScheduledRun } from "../core/schedule-queue";
 import { expandSlashTemplate } from "../core/skills";
 import { loadFileCommands } from "../core/file-commands";
 import { netSnapshotDiffs } from "../core/snapshots";
 import { refreshBg } from "../core/bg-tasks";
+import { decide, loadGraph, retryNode, runGraph, saveGraph, type TaskGraph } from "../core/task-graph";
 // UI-side state for the Agent app: conversations, runs, the session (with its follow-up queue), composer options.
 // The state's types live in uiState.ts; the bot actions (Bot Studio, responsibilities, Save as recipe) in
 // controllerBots.ts; images, rewinding a turn and bot schedules have pure helpers of their own.
@@ -18,6 +21,8 @@ import { discardInterruptedRun, findInterruptedRuns } from "../core/resume";
 import { MAIN_BRANCH_ID, branchFromItem, forkConversation, switchBranch } from "../core/branch";
 import { rewindFiles, type RewindFilesOptions } from "../core/rewind-files";
 import { AgentSession, compactChat, errMessage, runTurn, type Admit, type FollowUp, type Queued, type SessionState } from "../core/loop";
+import { playbookRunOptions } from "../core/playbook-run";
+import type { PreparedPlaybookRun } from "../core/playbooks";
 import { hasLaunch, mergeAttachments, parseLaunch, stricterMode, type Launch } from "../core/launch";
 import { splitFiles } from "../core/files";
 import { MemoryEngine, type ChatForget, type MemoryContext, type MemoryType, type SaveResult, type ScopeKind } from "../core/memory";
@@ -25,8 +30,8 @@ import { readSettings } from "../core/settings";
 import { parseSlash, skillAttachment } from "../core/skills";
 import { AgentStore, K, convSummary, titleFrom } from "../core/store";
 import { parseGoalCommand } from "../core/templates";
-import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunOptions, type RunSummary, type Thinking, type TodoItem } from "../core/types";
-import { asActions, asModels, modelKey, parseModelKey, windowFor } from "../platform/common";
+import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunOptions, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo } from "../core/types";
+import { asActions, asModels, asProviderGroups, modelKey, parseModelKey, windowFor } from "../platform/common";
 import { createUiPlatform } from "../platform/ui";
 import { createMailPort, type BotMailPort } from "../platform/mail";
 import { ControllerMail } from "./controllerMail";
@@ -35,9 +40,11 @@ import { checkRules, resolveRules, rulesKeptAcrossAudience, type AcceptsFrom, ty
 import type { EffortLevel } from "@mini/kit";
 import { EFFORT_KEY, effortFor, isEffort, thinkingFor } from "./effort";
 import { BotActions, type RecoverBotOptions } from "./controllerBots";
+import { PlaybookActions } from "./controllerPlaybooks";
 import { IMAGE_ERRORS, MAX_IMAGES, blobOf, imageAttachment, imageFromOutput, imageLabel, readImage, uniqueLabel } from "./images";
 import { LIVE_POLL_MS, WAKE_DEBOUNCE_MS, needsLivePoll, nextPollDelay, viewVisible, type LiveInputs } from "./livesync";
 import { rewindTo } from "./rewind";
+import { decideRunChangeSet, proposeRunChangeSet, revertRunChangeSet, type ChangeSetActionResult, type ChangeSetDeps } from "./changeSetActions";
 import type { Address, GitDiff, GitStatus } from "@mini/types";
 import { reviewRequest } from "./askBridge";
 import type { ChangeScope } from "./changes";
@@ -102,7 +109,7 @@ type BotSettings = Partial<Pick<Conversation, (typeof BOT_SETTINGS)[number]>>;
  *  its saved copy (`RecoveredDraft`, owned by this view) while it waits for its chat, so a reload or a failed first run
  *  does not lose it; the same record follows it into its chat (`bind`) or back into the new-chat slot. */
 type HeldDraft = { text: string; rev: number | undefined; chips: ContextAttachment[]; recId?: string };
-type SendOptions = { literal?: boolean; how?: FollowUp; attachments?: ContextAttachment[]; fromDraft?: boolean };
+type SendOptions = { literal?: boolean; how?: FollowUp; attachments?: ContextAttachment[]; fromDraft?: boolean; contextReview?: ContextReview };
 const sameSettings = (c: Conversation, edits: BotSettings) => (Object.keys(edits) as (keyof BotSettings)[]).every((k) => JSON.stringify(c[k] ?? null) === JSON.stringify(edits[k] ?? null));
 
 /** The name of the app's own host event (`app.event`) by which a pane tells the others a run started, ended or was steered. */
@@ -161,6 +168,8 @@ export class Controller {
   /** The limit on runs at once, shared by every chat's session. */
   readonly slots: RunSlots;
   private sessionMap = new Map<string, AgentSession>();
+  /** Prepared playbook runs by chat, loaded with the chat (`K.playbookRun`) so its runs keep the playbook's holds. */
+  private readonly playbookRuns = new Map<string, PreparedPlaybookRun>();
   private draftSession: AgentSession | undefined;
   /** Sessions of new chats that started but whose chat does not exist yet, in the order they started. */
   private pending: AgentSession[] = [];
@@ -189,6 +198,8 @@ export class Controller {
   private listeners = new Set<() => void>();
   /** Bot Studio, responsibilities, a bot's working state and Save as recipe (controllerBots.ts). */
   private readonly bots: BotActions;
+  /** Project playbooks: capture, publish, list, prepare and review (controllerPlaybooks.ts; Prompt 42). */
+  readonly playbooks: PlaybookActions;
   /**
    * Bot settings saved here, so a copy of the chat read before they were saved cannot undo them (see `withListFields`).
    * Dropped once the chat is read again: opened, a copy with them arrives, or a run or compaction of it starts here.
@@ -303,6 +314,11 @@ export class Controller {
         ...(onRun ? { onRun: (run: Run) => onRun(run) } : {}),
       }),
     });
+    this.playbooks = new PlaybookActions({
+      mini, store: this.store, kv: platform.store,
+      catalog: () => this.state.actions,
+      mode: () => this.state.mode,
+    });
     const cfg = readSettings(init.settings);
     this.memory = new MemoryEngine({ kv: platform.store, person: platform.personStore, config: cfg.memoryConfig });
     this.slots = new RunSlots(() => readSettings(this.mini.settings).maxRuns);
@@ -380,7 +396,7 @@ export class Controller {
     const full = this.state.conv && (!conversationId || this.state.conv.id === conversationId) ? this.state.conv : undefined;
     const fallback = (full?.bot && full.botFallbackModel) || this.state.fallbackModel;
     const plan = full?.activePlan?.status === "approved" || full?.activePlan?.status === "executing" ? full.activePlan : undefined;
-    return {
+    const base = {
       mode,
       provider: pm.provider,
       model: pm.model,
@@ -406,6 +422,10 @@ export class Controller {
       ...(plan ? { activePlan: plan } : {}),
       ...(conv?.worktree ? { worktree: { path: conv.worktree.path, branch: conv.worktree.branch, ...(conv.worktree.base ? { base: conv.worktree.base } : {}) } } : {}),
     };
+    // A playbook chat keeps the playbook's mode (never looser), pinned tools and review-point holds on every run in it,
+    // follow-ups included (Prompt 42).
+    const prepared = conv ? this.playbookRuns.get(conv.id) : undefined;
+    return prepared ? playbookRunOptions(prepared, base, this.state.actions) : base;
   }
 
   private makeSession(conversationId?: string): AgentSession {
@@ -665,7 +685,11 @@ export class Controller {
 
   private async fetchModels() {
     try {
-      const models = asModels(await this.mini.model.models());
+      // `catalog()` carries the providers for the grouped picker; an older SDK (or a test double) only has `models()`.
+      const model_ = this.mini.model as { catalog?: () => Promise<unknown>; models: () => Promise<unknown> };
+      const answer = model_.catalog ? await model_.catalog() : await model_.models();
+      const models = asModels(answer);
+      const modelProviders = asProviderGroups(answer);
       const keys = models.map(modelKey);
       let model = this.state.model;
       if (model && !keys.includes(model)) {
@@ -677,9 +701,9 @@ export class Controller {
         const d = models.find((m) => m.default) ?? models[0];
         model = d ? modelKey(d) : "";
       }
-      this.set({ models, model, modelsLoaded: true, modelsError: undefined });
+      this.set({ models, modelProviders, model, modelsLoaded: true, modelsError: undefined });
     } catch (e) {
-      this.set({ models: [], modelsLoaded: true, modelsError: errMessage(e) });
+      this.set({ models: [], modelProviders: [], modelsLoaded: true, modelsError: errMessage(e) });
     }
   }
 
@@ -688,6 +712,16 @@ export class Controller {
       this.set({ skills: (await this.platform.listSkills?.()) ?? [] });
     } catch {
       this.set({ skills: [] });
+    }
+  }
+
+  /** The skills live now for a run's workspace and project, to compare with the versions the run recorded; undefined when they cannot be listed. */
+  async currentSkillsFor(context?: RunContext): Promise<SkillInfo[] | undefined> {
+    if (!this.platform.listSkills) return undefined;
+    try {
+      return await this.platform.listSkills(context);
+    } catch {
+      return undefined;
     }
   }
 
@@ -840,6 +874,17 @@ export class Controller {
   // ---------------------------------------------------------------- conversations
 
   /** Show a chat. True once it is the open chat; false if it does not exist or another switch came first while it loaded. */
+  /**
+   * The chat's prepared playbook run, from storage, so its next run keeps the playbook's holds after a reload. A failed
+   * read keeps whatever copy is already in memory (never loosens a chat that has one); an absent key clears it.
+   */
+  private async loadPlaybookRun(id: string): Promise<void> {
+    let saved: PreparedPlaybookRun | undefined;
+    try { saved = await this.platform.store.get<PreparedPlaybookRun>(K.playbookRun(id)); } catch { return; }
+    if (saved?.playbook && saved.mode && Array.isArray(saved.allowedActions)) this.playbookRuns.set(id, saved);
+    else this.playbookRuns.delete(id);
+  }
+
   async open(id: string | undefined): Promise<boolean> {
     if (!id) {
       this.newChat();
@@ -852,6 +897,7 @@ export class Controller {
     // A new chat's first save, not yet matched to the session running it: showing it now would give it a second,
     // idle session (two runs on one chat, and the running one no longer shown), so its own session is waited for.
     await this.whenClaimed(id);
+    await this.loadPlaybookRun(id);
     // Fresh from storage: settings saved here are in it.
     this.botEdits.delete(id);
     // Made elsewhere since the list was read (a bot from Portal, Recipes or another app's `agent.bot.create.v1`).
@@ -903,6 +949,7 @@ export class Controller {
     });
     this.set({ session: this.currentSessionState() });
     this.rememberConv(id);
+    void reviews.restoreReview(this.reviewHost(), id);
     void this.markSeen(conv);
     // Its deletion stopped part way (the deleter crashed or failed): its record is kept as the way back to finish it.
     void this.store.deletionState(id).then((d) => {
@@ -1038,11 +1085,65 @@ export class Controller {
   listHeldKeys(convId: string) { return this.bots.listHeldKeys(convId); }
   recoverHeldKey(convId: string, key: string, decision?: "ran" | "rerun") { return this.bots.recoverHeldKey(convId, key, decision); }
 
+  /**
+   * Start a prepared playbook run in a new chat of its own (Prompt 42). The prepared run is saved before the chat, so
+   * no run in it can start without its holds; the chat then sends the playbook's prompt, and every run in it, follow-ups
+   * and runs after a reload included, gets the playbook's mode, pinned tools and review-point holds (`runOptions`).
+   */
+  async startPlaybook(prepared: PreparedPlaybookRun): Promise<string> {
+    const now = Date.now();
+    const conv: Conversation = {
+      id: `conv_${crypto.randomUUID()}`,
+      title: `${prepared.playbook.title} (r${prepared.playbook.revision})`.slice(0, 80),
+      titleSet: true, createdAt: now, updatedAt: now, items: [], history: [],
+    };
+    const key = K.playbookRun(conv.id);
+    await this.platform.store.set(key, prepared);
+    try {
+      await this.store.saveConversation(conv);
+    } catch (e) {
+      try { await this.platform.store.delete?.(key); } catch { /* the chat was never saved; a stray copy holds nothing */ }
+      throw e;
+    }
+    this.playbookRuns.set(conv.id, prepared);
+    this.set({ convs: await this.store.listConversations() });
+    if (!await this.open(conv.id)) throw new Error("The playbook chat could not be opened.");
+    await this.send(prepared.prompt, { literal: true });
+    return conv.id;
+  }
+
   /** A new, empty chat. Runs in other chats keep going. */
   newChat() {
     this.enterNewChat(true);
     void this.loadTemplates();
+    void reviews.restoreReview(this.reviewHost(), undefined);
   }
+
+  // ---------------------------------------------------------------- context review (Prompt 35)
+
+  private reviewHost(): reviews.ContextReviewHost {
+    const self = this;
+    return {
+      get state() { return self.state; },
+      platform: this.platform,
+      set: (patch) => this.set(patch),
+      runOptions: (id) => this.runOptions(id),
+      sendReviewed: async (text, attachments, contextReview) => (await this.send(text, { literal: true, attachments, contextReview })) === true,
+    };
+  }
+
+  /** Preview what a run of `text` (and the composer's chips) would read, before launching it. */
+  reviewContext(text: string): Promise<void> { return reviews.openReview(this.reviewHost(), text); }
+  /** Take an item out of the reviewed run, or put it back. */
+  toggleReviewItem(id: string): Promise<void> { return reviews.toggleItem(this.reviewHost(), id); }
+  /** Review again against what a run would read now. */
+  refreshReview(): Promise<void> { return reviews.refreshReview(this.reviewHost()); }
+  /** Launch the reviewed message; `omit` leaves out (and records) reviewed items that changed instead of blocking. */
+  launchReview(onProblem?: ContextReview["onProblem"]): Promise<boolean> { return reviews.launchReview(this.reviewHost(), onProblem); }
+  /** Close the review and forget its saved draft. */
+  discardReview(): Promise<void> { return reviews.discardReview(this.reviewHost()); }
+  /** Reopen the review of a run that a review blocked. */
+  reviewRunAgain(run: Run): Promise<void> { return reviews.reviewRunAgain(this.reviewHost(), run); }
 
   /** `restore`: a kept unsent message comes back into it if it is empty (not when one is being restored by hand). */
   private enterNewChat(restore: boolean) {
@@ -1913,7 +2014,7 @@ export class Controller {
     // (Its id is its attempt's, so the session's queue and steering messages name the record that keeps each.)
     // An `@bot` chip hands this message to that bot (with its instructions and limits).
     const target = attachments.find((a) => a.kind === "bot" && a.refId && a.refId !== convId)?.refId;
-    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(target ? { targetBotId: target } : {}), snapshotInteractionMode: sendMode }, admit);
+    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), snapshotInteractionMode: sendMode }, admit);
     // Where this went: a new chat's session may have been given its chat while a skill was read (`bind` moved its draft,
     // chips and draft version there), so it is that chat's now and is not a waiting new chat again.
     const to = convId ?? this.chatOf(sess);
@@ -2451,6 +2552,82 @@ export class Controller {
     await this.send(text, { literal: true });
   }
 
+  // ---------------------------------------------------------------- Prompt 23: the chat's task graph
+
+  /** The graph this window is running, so it can be stopped; one at a time. */
+  private graphRun?: { id: string; abort: AbortController };
+
+  /**
+   * Show the open chat's task graph. Reading it from storage marks nodes left running by a closed window as
+   * interrupted (retryable), so this is skipped for the graph this window is running.
+   */
+  async loadTaskGraph(id?: string): Promise<void> {
+    if (!id) {
+      if (this.state.taskGraph) this.set({ taskGraph: undefined });
+      return;
+    }
+    if (this.graphRun?.id === id) return;
+    const graph = await loadGraph(this.platform.store, id);
+    if (this.state.conv?.activeGraphId === id) this.set({ taskGraph: graph });
+  }
+
+  /** Run every node that can run now (reads in parallel); stops at a review node waiting for a person. */
+  async runTaskGraph(): Promise<void> {
+    const conv = this.state.conv;
+    const shown = this.state.taskGraph;
+    if (!conv || !shown || shown.id !== conv.activeGraphId) throw new Error("There is no task graph in this chat.");
+    if (this.graphRun) throw new Error("A task graph is already running in this window. Stop it or wait for it.");
+    if (!shown.fromRunId) throw new Error("This task graph has no chat turn to run under.");
+    const graph = structuredClone(shown);
+    const run = { id: graph.id, abort: new AbortController() };
+    this.graphRun = run;
+    this.set({ taskGraphRunning: true });
+    try {
+      await runGraph({
+        platform: this.platform,
+        runTurn,
+        options: this.runOptions(conv.id),
+        ownerRunId: shown.fromRunId,
+        signal: run.abort.signal,
+        onChange: (g) => { if (this.state.taskGraph?.id === g.id) this.set({ taskGraph: structuredClone(g) }); },
+      }, graph);
+    } finally {
+      if (this.graphRun === run) this.graphRun = undefined;
+      this.set({ taskGraphRunning: false });
+      if (this.state.taskGraph?.id === graph.id) this.set({ taskGraph: structuredClone(graph) });
+    }
+  }
+
+  /** Stop the running graph: running nodes end stopped (retryable), finished ones are kept. */
+  stopTaskGraph(): void {
+    this.graphRun?.abort.abort();
+  }
+
+  /** Approve (then carry on: the apply nodes behind it run) or reject (the nodes behind it are skipped) a review node. */
+  async decideTaskGraphNode(nodeId: string, decision: "approve" | "reject"): Promise<void> {
+    const graph = await this.editTaskGraph((g) => decide(g, nodeId, decision));
+    if (decision === "approve" && graph) await this.runTaskGraph();
+  }
+
+  /** Put a failed, stopped or interrupted node back in line and run again; finished nodes are not rerun. */
+  async retryTaskGraphNode(nodeId: string): Promise<void> {
+    const graph = await this.editTaskGraph((g) => retryNode(g, nodeId));
+    if (graph) await this.runTaskGraph();
+  }
+
+  /** Change the shown graph from its stored copy (never while this window runs it: the run owns the graph). */
+  private async editTaskGraph(change: (graph: TaskGraph) => void): Promise<TaskGraph | undefined> {
+    const id = this.state.taskGraph?.id;
+    if (!id) throw new Error("There is no task graph in this chat.");
+    if (this.graphRun) throw new Error("The task graph is still running. Wait for the running nodes or stop them first.");
+    const graph = await loadGraph(this.platform.store, id);
+    if (!graph) throw new Error("This task graph is no longer stored.");
+    change(graph);
+    await saveGraph(this.platform.store, graph);
+    if (this.state.taskGraph?.id === id) this.set({ taskGraph: graph });
+    return graph;
+  }
+
   // ---------------------------------------------------------------- v2: the queue behind a run
 
   /** Take a waiting message out of the queue. A bot's goes through its journal's safe cancel (`removeQueued`). */
@@ -2587,6 +2764,37 @@ export class Controller {
       this.set({ error: `Could not fork this chat: ${errMessage(e)}` });
       return undefined;
     }
+  }
+
+  // ---------------------------------------------------------------- Prompt 27: a dry run's writes as one change set
+
+  /** Runs whose change set this window is writing right now (an apply or revert in flight). */
+  readonly changeSetBusy = new Set<string>();
+
+  /** This window's name on a change set's claim, so other windows wait while it writes (`changeSetActions.claim`). */
+  get changeSetOwner(): string {
+    return this.owner;
+  }
+
+  private async changeSetAction(work: (d: ChangeSetDeps) => Promise<ChangeSetActionResult>): Promise<ChangeSetActionResult> {
+    const r = await work({ mini: this.mini, store: this.store, platform: this.platform, busy: this.changeSetBusy, owner: this.owner });
+    if (r.run) this.set({ runs: { ...this.state.runs, [r.run.id]: r.run } });
+    return r;
+  }
+
+  /** Build a finished dry run's change set, keep it on the run, and show every file in the Editor's review. */
+  proposeRunChangeSet(runId: string) {
+    return this.changeSetAction((d) => proposeRunChangeSet(d, runId));
+  }
+
+  /** Approve (write each file in turn; not atomic) or reject (write nothing) the run's change set. */
+  decideRunChangeSet(runId: string, decision: "approved" | "rejected") {
+    return this.changeSetAction((d) => decideRunChangeSet(d, runId, decision));
+  }
+
+  /** Put back what the run's change set wrote, unless any of those files changed since. */
+  revertRunChangeSet(runId: string) {
+    return this.changeSetAction((d) => revertRunChangeSet(d, runId));
   }
 
   /**

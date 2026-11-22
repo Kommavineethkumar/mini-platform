@@ -24,7 +24,8 @@ export interface WorkPortal {
   move(id: string, m: { from: WorkState; to: WorkState; host: string; wait?: WorkWait; code?: WorkError; report?: { body: string; via: string }; run?: string; reportHash?: string; deferUntil?: number }): Promise<WorkTask>;
   /** This host's claim goes on (`conflict` once another host holds it). */
   renew(id: string, host: string): Promise<void>;
-  column(id: string, column: string): Promise<void>;
+  /** Brings the card to `column` as the bot (`via`), so the portal records the bot, not its owner, and keeps it from closing the work out. */
+  column(id: string, column: string, via: string): Promise<void>;
 }
 
 /** How long work given back over the bot's runs per hour waits at least, and at most (the portal's limit). */
@@ -100,6 +101,17 @@ const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const code = (e: unknown) => (e && typeof e === "object" ? (e as { code?: unknown }).code : undefined);
 /** Another device moved the work meanwhile: nothing more is this one's to do. */
 const moved = (e: unknown) => code(e) === "conflict" || code(e) === "not_found";
+/** The portal refused to start the work: a task it depends on is not done (`409`, `reason: blocked_by_dependencies`). */
+const blockedErr = (e: unknown) => {
+  const d = e && typeof e === "object" ? (e as { detail?: { reason?: unknown; blockers?: unknown } }).detail : undefined;
+  return d?.reason === "blocked_by_dependencies" ? (Array.isArray(d.blockers) ? d.blockers : []) : null;
+};
+/** Why a blocked task waits, naming the unfinished tasks it depends on that the owner may read. */
+export function blockedReason(blockers: unknown[]): string {
+  const names = blockers.map((b) => (b && typeof b === "object" ? (b as { title?: unknown }).title : undefined)).filter((x): x is string => typeof x === "string" && !!x);
+  const list = names.map((n) => `“${n}”`).join(", ");
+  return names.length ? `It is blocked until ${list} ${names.length > 1 ? "are" : "is"} done.` : "It is blocked by a task that is not done yet.";
+}
 
 /** The review column of a board, if it has one that the task has not passed. */
 export function reviewColumn(t: Pick<WorkTask, "column" | "columns">): string | null {
@@ -114,7 +126,7 @@ export function reviewColumn(t: Pick<WorkTask, "column" | "columns">): string | 
 async function finish(h: WorkHost, t: WorkTask, from: WorkState, host: string, via: string, body: string, fence: Record<string, unknown> = {}): Promise<void> {
   await h.portal.move(t.id, { from, to: "done", host, report: { body, via: via.slice(0, 60) }, ...fence });
   const review = reviewColumn(t);
-  if (review) await h.portal.column(t.id, review).catch(() => undefined);
+  if (review) await h.portal.column(t.id, review, via.slice(0, 60)).catch(() => undefined);
 }
 
 /**
@@ -161,6 +173,13 @@ export async function runTask(h: WorkHost, taskId: string, host: string, o: { st
   const botId = ownBotId(t.assignee, h.owner);
   const bot = botId ? await h.bot(botId) : undefined;
   if (!bot?.bot || !botId) return fail("bot_missing", "That bot is not on the device that took the task.", (to, x) => move(to, x).catch(() => undefined));
+  // A task it depends on is not done: the claim goes back to the queue (no run is counted), and nothing starts it when the
+  // blocker is done; the owner's next pull, or their Start, does.
+  const giveBack = async (blockers: unknown[]): Promise<WorkOutcome> => {
+    await move("queued").catch(() => undefined);
+    return { outcome: "skipped", reason: blockedReason(blockers) };
+  };
+  if (t.blocked) return giveBack(t.blockedBy?.filter((b) => !b.done) ?? []);
   const address = (t.bot?.address ?? t.assignee) as BotAddress;
   // the owner's rules for this bot decide, for everyone who shaped the task; work it never takes is not run, even on Start
   const rules = resolveRules(bot);
@@ -184,6 +203,8 @@ export async function runTask(h: WorkHost, taskId: string, host: string, o: { st
   try {
     now = await h.portal.move(taskId, { from: "claimed", to: "running", host });
   } catch (e) {
+    const blockers = blockedErr(e);
+    if (blockers) return giveBack(blockers);
     if (moved(e)) return { outcome: "skipped", reason: "The work moved meanwhile." };
     throw e;
   }
@@ -245,6 +266,8 @@ export async function startWaiting(h: WorkHost, taskId: string, host: string): P
   try {
     await h.portal.move(taskId, { from: "waiting_owner", to: "claimed", host });
   } catch (e) {
+    const blockers = blockedErr(e);
+    if (blockers) return { outcome: "skipped", reason: blockedReason(blockers) };
     if (moved(e)) return { outcome: "skipped", reason: "It was started meanwhile." };
     throw e;
   }

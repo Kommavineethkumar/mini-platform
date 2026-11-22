@@ -3,6 +3,7 @@
 // `portal.api` capability. Both reach the same portal as the signed-in person.
 import { bare, scopeBase } from "./core";
 import type { SnapshotRequest } from "./snapshot";
+import type { DecisionLinkKind, DecisionRecord, DecisionVersionIn, WorkDecision } from "./decisions";
 import type { AssigneeIn, BoardData, BotMember, Comment, Ctx, Milestone, MyTask, Risk, SettingsLevel, Task, Template } from "./core";
 
 export interface PortalClient {
@@ -70,6 +71,11 @@ export function levelPath(ctx: Ctx, t: LevelTarget): string {
   return `/projects/${enc(t.projectId || bare(ctx.project))}/apps/${APP_ID}/config`;
 }
 
+/** The projects of the context's workspace, for a caller that names one (docs/PORTAL_API.md § Projects). */
+export const workspaceProjects = (c: PortalClient, ctx: Ctx): Promise<{ id: string; name: string }[]> =>
+  c.request<{ projects?: { id: string; name: string }[] }>("GET", `/workspaces/${enc(bare(ctx.workspace))}/projects`)
+    .then((r) => (r.projects ?? []).map((p) => ({ id: p.id, name: p.name })));
+
 export function boardApi(c: PortalClient, ctx: Ctx) {
   const base = () => {
     const b = scopeBase(ctx);
@@ -103,6 +109,16 @@ export function boardApi(c: PortalClient, ctx: Ctx) {
     task: (id: string) => c.request<{ task: Task; comments: Comment[] }>("GET", `/tasks/${enc(id)}`),
     comments: (id: string) => c.request<{ comments: Comment[] }>("GET", `/tasks/${enc(id)}/comments`).then((r) => r.comments),
     addComment: (id: string, body: string, via?: string, parentId?: string) => c.request<{ comment: Comment }>("POST", `/tasks/${enc(id)}/comments`, { body, via, ...(parentId ? {parentId} : {}) }).then((r) => r.comment),
+    /** A decision task's record: the version that applies now, every version, and the work reviewed under it (docs/PORTAL_API.md § Decision records). */
+    decision: (taskId: string) => c.request<DecisionRecord>("GET", `/tasks/${enc(taskId)}/decision`),
+    /** Suggests a new version; `baseVersion` is the approved version the writer was looking at. A stale base answers 409. */
+    suggestDecision: (taskId: string, v: DecisionVersionIn) => c.request("POST", `/tasks/${enc(taskId)}/decision/versions`, v),
+    /** The decision's owner or a project manager approves (superseding the current version) or declines a suggestion. */
+    decideDecision: (taskId: string, version: number, verdict: "approve" | "decline") => c.request("POST", `/tasks/${enc(taskId)}/decision/versions/${version}/${verdict}`, {}),
+    /** Records that a task or snapshot was reviewed under the decision's current version. */
+    recordDecisionReview: (taskId: string, kind: DecisionLinkKind, id: string) => c.request("POST", `/tasks/${enc(taskId)}/decision/reviews`, { kind, id }),
+    /** The decisions this task was reviewed under, with the version that applied then and the one that applies now. */
+    taskDecisions: (taskId: string) => c.request<{ decisions: WorkDecision[] }>("GET", `/tasks/${enc(taskId)}/decisions`).then((r) => r.decisions),
     /** The board's effective setup (`values`), where each key comes from (`sources`) and what each level stores (`layers`). */
     config: () => c.request<{ values: Record<string, unknown>; sources: Record<string, string>; layers: Record<string, Record<string, unknown>> }>("GET", `${base()}/apps/${APP_ID}/config`),
     /** Writes (or, with `null`, clears) settings at one level. Unchanged keys are no-ops. */

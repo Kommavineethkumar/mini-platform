@@ -1188,12 +1188,25 @@ pub trait HostEnv: Send + Sync {
         Ok(Vec::new())
     }
 
+    /// Host providers the person turned on that cannot be used right now, as `{id, name, kind, reason}`
+    /// (a coding agent whose check failed, an env key whose catalog could not be fetched). Listed so a
+    /// model picker can show them disabled with the reason instead of silently dropping them.
+    fn unavailable_model_providers(&self) -> MiniResult<Vec<Value>> {
+        Ok(Vec::new())
+    }
+
     fn local_model_complete(&self, _id: String, _model: String, _prompt: String) -> BoxFuture<'static, MiniResult<CapOutput>> {
         Box::pin(async { Err(MiniError::not_found("Local model runtimes are unavailable.")) })
     }
 
     /// Read a secret field from the vault for host-side use only (model keys, fills). Never return it to apps.
     fn vault_secret(&self, item_id: &str, field: &str) -> MiniResult<String>;
+
+    /// Read a model API key from the host's environment, live, for a provider the host surfaced from
+    /// it (`apiKeyEnv`). Host-side only, like [`HostEnv::vault_secret`]; hosts limit it to known key variables.
+    fn env_secret(&self, var: &str) -> MiniResult<String> {
+        Err(MiniError::not_found(format!("The environment variable {var} is not available here.")))
+    }
 
     /// Invoke an action through the full dispatcher (grants, rules, requests).
     fn invoke(&self, actor: Actor, request: InvokeRequest) -> BoxFuture<'static, MiniResult<InvokeResponse>>;

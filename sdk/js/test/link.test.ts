@@ -140,4 +140,27 @@ describe("client", () => {
     expect(posts().at(-1)).toMatchObject({ type: "link.bye", role: "provider" });
     void INIT; void vi; void shell;
   });
+  // The shell keeps Voice's session view in a 1px frame nobody sees: the browser paints nothing there, so it never gets an
+  // animation frame. What it publishes (the state the Island shows, the level under the orb) must leave it all the same.
+  it("a provider in a frame that gets no animation frames still publishes, once per change", async () => {
+    const { link, posts, tick } = await pair();
+    const cancelled: number[] = [];
+    vi.stubGlobal("requestAnimationFrame", () => 7);
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => { cancelled.push(id); });
+    try {
+      const p = link.provide("voice.session", { version: "1.0.0" });
+      await tick();
+      const before = posts().length;
+      for (let i = 0; i < 5; i++) { p.signal([i / 5]); p.publish({ face: "listening", i }); }
+      await new Promise((r) => setTimeout(r, 150));
+      const out = posts().slice(before).filter((x) => x.type === "link.publish");
+      expect(out.map((x) => x.kind)).toEqual(["state", "signal"]);
+      expect(out[0].data).toEqual({ face: "listening", i: 4 });
+      expect(cancelled).toEqual([7]);
+      p.publish({ face: "thinking" });
+      await new Promise((r) => setTimeout(r, 150));
+      expect(posts().filter((x) => x.type === "link.publish" && x.kind === "state").at(-1)!.data).toEqual({ face: "thinking" });
+      p.close();
+    } finally { vi.unstubAllGlobals(); }
+  });
 });

@@ -498,6 +498,7 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         }
         "snapshot.create" => "snapshot.created",
         "snapshot.revoke" => "snapshot.revoked",
+        "snapshot.pin" | "snapshot.unpin" => "snapshot.pinned",
         _ => return Vec::new(),
     };
     let draft = match kind {
@@ -542,6 +543,13 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         }
         "gateway.updated" | "policy.published" | "snapshot.created" | "snapshot.revoked" => {
             one(org, kind, Audience::Org, None, None, detail.clone())
+        }
+        "snapshot.pinned" => {
+            // a pin only ever lands on a project-scoped snapshot, so only that project's people hear about it
+            let Some(audience) = scoped_audience(&ws, &project) else {
+                return Vec::new();
+            };
+            one(org, kind, audience, ws, project, json!({"pinned": a.action == "snapshot.pin", "title": detail["title"], "kind": detail["kind"]}))
         }
         "device.decided" => one(
             org,
@@ -801,7 +809,7 @@ impl StreamState {
         let sub = self.hub.subscribe(&self.org_id, Some(self.last));
         self.rx = sub.rx;
         if sub.resync {
-            self.out.push_back(resync_event(sub.head, "lagged"));
+            self.out.push_back(resync_event(sub.head, "lagged", self.hub.epoch()));
             self.last = sub.head;
             return;
         }
@@ -819,11 +827,12 @@ impl StreamState {
     }
 }
 
-fn resync_event(head: u64, reason: &str) -> SseEvent {
+/// Carries the epoch so a host that reconnects after a restore sees it changed (and re-sends what the backup lost).
+fn resync_event(head: u64, reason: &str, epoch: i64) -> SseEvent {
     SseEvent::default()
         .event("resync")
         .id(head.to_string())
-        .data(json!({"head": head, "reason": reason}).to_string())
+        .data(json!({"head": head, "reason": reason, "epoch": epoch}).to_string())
 }
 
 /// The SSE body for `GET /orgs/{org}/events`. Ends when the portal shuts down, the token stops working or the
@@ -849,7 +858,7 @@ pub async fn stream(
             .data(json!({"orgId": org_id, "epoch": hub.epoch(), "head": sub.head, "resync": sub.resync}).to_string()),
     );
     if sub.resync {
-        out.push_back(resync_event(sub.head, "cursor"));
+        out.push_back(resync_event(sub.head, "cursor", hub.epoch()));
     } else if since.is_some() {
         let (u, replay) = (user.clone(), sub.replay);
         let visible = store
@@ -1103,6 +1112,17 @@ mod tests {
             )),
             Audience::Project("prj_9".into())
         );
+        // a pin on a project home is only announced to that project, and says which way it went
+        let pinned = translate(&row(
+            Some("o"),
+            "snapshot.unpin",
+            json!({"workspaceId": "ws_1", "projectId": "prj_1", "title": "Notes", "kind": "report"}),
+        ))
+        .pop()
+        .unwrap();
+        assert_eq!((pinned.kind, pinned.audience), ("snapshot.pinned", Audience::Project("prj_1".into())));
+        assert_eq!(pinned.data["pinned"], false);
+        assert!(translate(&row(Some("o"), "snapshot.pin", json!({"title": "No scope"}))).is_empty());
         let pending = translate(&row(
             None,
             "device.register",

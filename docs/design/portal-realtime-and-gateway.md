@@ -246,6 +246,10 @@ Not covered: audit-log signed webhooks and TLS flags (the other halves of S6d).
 
 **Goal.** An organization points Mini's `model` setting at its portal. Members get models without holding provider keys; admins set monthly budgets per org and workspace; spend is visible and enforced *before* a request is sent. Gateway traffic is just another model provider as far as the host is concerned.
 
+> **Status (Prompt 28).** Sections 5.3 and 5.4 below are the original plan: the reservation ledger, `gateway_budgets` and
+> `gateway_ledger` tables, request-body hashes and stored replies were **not built**. What exists is described in 5.7;
+> where the two disagree, 5.7 is what the code does.
+
 ### 5.1 Shape
 
 ```
@@ -354,6 +358,36 @@ Money is always integer micro-USD (`1_000_000 = $1`): no floats in the ledger. P
 | Provider returns no usage | `usage_source: "estimated"` from counted tokens, visible in the CSV. |
 
 ---
+
+### 5.7 What is built (Prompt 28)
+
+- **Config and usage.** The org's gateway config (switch, default model, allowed models, monthly org budget,
+  per-workspace monthly budgets, per-member daily allowance, providers with encrypted keys) is one JSON row in
+  `org_gateway_config`. Booked usage is counted in `org_gateway_usage` (org, workspace, member, month, day).
+- **Decision log.** `org_gateway_requests` has one row per proxied call: `waiting`, `allowed`, `declined` or
+  `failed`, with reason, scope, model, provider kind, token counts and cost. Never the prompt, the reply or a key.
+  `GET /orgs/{org}/gateway/requests` lists it: members see their own rows, org admins see everyone's.
+- **Admission.** Policy checks, the duplicate check and the `waiting` insert happen in one write transaction. A
+  waiting call holds a worst-case estimate (input size plus the most output it may ask for, capped) against every
+  budget it falls under, so concurrent calls cannot all pass. Settling replaces the hold with the booked cost; a
+  failure clears it. Calls that finish together can still overshoot by at most the gap between one call's estimate
+  and its real cost, because estimates are made from sizes and not from the provider's tokenizer.
+- **In-flight safety.** Once a call is admitted, the upstream call and its settlement run in their own task, so a
+  client that hangs up mid-call does not leave the row `waiting` and an answered call is still booked. A row still
+  `waiting` after the upstream timeout plus a margin (`STALE_WAITING_MS`, 35 minutes) does not block a retry. The
+  retry marks it `failed` with reason `outcome_unknown`: it was never billed, but the provider may have charged.
+- **Retries.** A call with `Idempotency-Key: <run>:<attempt>` (or `X-Mini-Run`) that is still waiting is refused
+  with 409 `duplicate_request`. A call that was already answered is refused with 409 `already_answered`. Replies are
+  not stored, so no replay: a new attempt number sends the call again and is charged again.
+- **Reconciliation.** `POST /orgs/{org}/gateway/reconcile` compares what the Portal booked for one run id with the
+  run's own outcome. Each member sees only their own rows. If more than one member's calls carry the run id, an admin
+  gets `several_members` with a per-member breakdown instead of a combined total.
+- **Provider refusals.** A 401 is reported as a rejected key, and so is a 403 whose reply names the key. Any other
+  403 is reported neutrally as the provider refusing the request. The provider's text is never passed through.
+- **Retention.** `org_gateway_requests` is not pruned. It grows by one row per proxied call, including refusals: a
+  retry loop against an exhausted budget adds one `declined` row per attempt. Each row is small (ids, counts, short
+  reason strings), so this is left as is for now. Pruning by age, or folding repeated identical refusals into one
+  row, is the follow-up if a team's log grows large.
 
 ## 6. Postgres store boundary (S6c)
 

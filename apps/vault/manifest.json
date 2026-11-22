@@ -71,7 +71,8 @@
       "placements": [
         "sidebar",
         "dashboard",
-        "topbar"
+        "topbar",
+        "menubar"
       ],
       "privacy": "secret",
       "needs": [

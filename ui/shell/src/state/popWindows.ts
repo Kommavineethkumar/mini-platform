@@ -51,12 +51,14 @@ export type WindowMode =
   | { kind: "main" }
   | { kind: "palette" }
   | { kind: "menubar" }
+  | { kind: "island" }
   | { kind: "runtime"; seed?: { appId: string; viewId: string }; runtimeId?: string };
 export function parseWindowMode(search: string): WindowMode {
   let q: URLSearchParams;
   try { q = new URLSearchParams(search); } catch { return { kind: "main" }; }
   if (q.get("palette") === "1") return { kind: "palette" };
   if (q.get("menubar") === "1") return { kind: "menubar" };
+  if (q.get("island") === "1") return { kind: "island" };
   const rt = q.get("runtime");
   const runtimeId = rt && /^rt_[a-z0-9]{10}$/.test(rt) ? rt : undefined;
   const p = q.get("pop");

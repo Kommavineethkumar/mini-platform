@@ -1,16 +1,20 @@
 //! What the host keeps from each org of a connected portal account: the **published policy** (CONTRACT § 4
-//! "Org policy") and the **team skills** (§ 3.9). Fetched when an account connects or refreshes (and by the
-//! 10-minute housekeeping refresh), cached in memory and in kv `core:org-cache` so it still applies offline.
-//! A failed fetch keeps what was cached. Nothing here is secret.
+//! "Org policy") and the **team skills** (§ 3.9): the org's own, and those published to each workspace and project
+//! the person can see. Fetched when an account connects or refreshes (and by the 10-minute housekeeping refresh),
+//! cached in memory and in kv `core:org-cache` so it still applies offline. A failed fetch keeps what was cached;
+//! a scope the portal refuses (403/404) is dropped, so losing access to a project also loses its skills.
+//! Nothing here is secret.
 
 use crate::state::{HostState, S};
 use crate::portal;
 use mini_contract::{now_ms, MiniResult};
 use mini_store::AccountRow;
 use serde_json::{json, Map, Value};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 pub const NS: &str = "core:org-cache";
+/// Workspaces plus projects whose skills one sync fetches per org.
+const MAX_SCOPES: usize = 200;
 
 #[derive(Debug, Clone, Default)]
 pub struct TeamSkill {
@@ -28,13 +32,26 @@ pub struct OrgEntry {
     pub policies: Map<String, Value>,
     pub skills_at: Option<i64>,
     pub skills: Vec<TeamSkill>,
+    /// Live skills published to one workspace or project, by [`scope_key`]. A missing key means the scope was never
+    /// fetched or the person cannot see it.
+    pub scoped: BTreeMap<String, Vec<TeamSkill>>,
+}
+
+/// `workspace:<id>` or `project:<id>` (portal ids, without the account prefix).
+pub fn scope_key(kind: &str, id: &str) -> String {
+    format!("{kind}:{id}")
+}
+
+fn skills_json(list: &[TeamSkill]) -> Value {
+    json!(list.iter().map(|s| json!({"name": s.name, "description": s.description, "version": s.version, "body": s.body})).collect::<Vec<_>>())
 }
 
 impl OrgEntry {
     fn to_json(&self) -> Value {
         json!({
             "policyAt": self.policy_at, "policies": self.policies, "skillsAt": self.skills_at,
-            "skills": self.skills.iter().map(|s| json!({"name": s.name, "description": s.description, "version": s.version, "body": s.body})).collect::<Vec<_>>(),
+            "skills": skills_json(&self.skills),
+            "scoped": self.scoped.iter().map(|(k, v)| (k.clone(), skills_json(v))).collect::<Map<String, Value>>(),
         })
     }
     fn from_json(v: &Value) -> OrgEntry {
@@ -42,18 +59,12 @@ impl OrgEntry {
             policy_at: v["policyAt"].as_i64(),
             policies: v["policies"].as_object().cloned().unwrap_or_default(),
             skills_at: v["skillsAt"].as_i64(),
-            skills: v["skills"]
-                .as_array()
+            skills: parse_skills(v),
+            scoped: v["scoped"]
+                .as_object()
                 .into_iter()
                 .flatten()
-                .filter_map(|s| {
-                    Some(TeamSkill {
-                        name: s["name"].as_str()?.to_string(),
-                        description: s["description"].as_str().unwrap_or_default().to_string(),
-                        version: s["version"].as_i64().unwrap_or(1),
-                        body: s["body"].as_str()?.to_string(),
-                    })
-                })
+                .map(|(k, list)| (k.clone(), parse_skills(&json!({ "skills": list }))))
                 .collect(),
         }
     }
@@ -121,10 +132,47 @@ pub async fn sync(state: &S, acct: &AccountRow, me: &Value) {
             Ok(r) => tracing::info!(org = org_id, status = r.status, "team skills not available"),
             Err(e) => tracing::info!(org = org_id, error = %e.message, "team skills not refreshed; using the cached copy"),
         }
+        changed |= sync_scoped(state, acct, org, &mut entry).await;
         if changed {
             put(state, &acct.id, org_id, entry);
         }
     }
+}
+
+/// The workspaces and projects of one org in `me`, as [`scope_key`]s with their skills path.
+fn scopes(org: &Value) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for w in org["workspaces"].as_array().into_iter().flatten() {
+        let Some(wid) = w["id"].as_str() else { continue };
+        out.push((scope_key("workspace", wid), format!("workspaces/{}/skills", portal::enc(wid))));
+        for p in w["projects"].as_array().into_iter().flatten() {
+            let Some(pid) = p["id"].as_str() else { continue };
+            out.push((scope_key("project", pid), format!("projects/{}/skills", portal::enc(pid))));
+        }
+    }
+    out.truncate(MAX_SCOPES);
+    out
+}
+
+/// Refresh the workspace and project skills of one org. Scopes no longer in `me`, or that the portal refuses, are
+/// dropped; a network failure keeps the cached copy. True when anything changed.
+async fn sync_scoped(state: &S, acct: &AccountRow, org: &Value, entry: &mut OrgEntry) -> bool {
+    let wanted = scopes(org);
+    let before = entry.scoped.len();
+    entry.scoped.retain(|k, _| wanted.iter().any(|(w, _)| w == k));
+    let mut changed = entry.scoped.len() != before;
+    for (key, path) in wanted {
+        match portal::call(state, acct, "GET", &path, None).await {
+            Ok(r) if r.ok() => {
+                entry.scoped.insert(key, parse_skills(&r.json()));
+                changed = true;
+            }
+            Ok(r) if matches!(r.status, 403 | 404) => changed |= entry.scoped.remove(&key).is_some(),
+            Ok(r) => tracing::info!(scope = %key, status = r.status, "scoped skills not available"),
+            Err(e) => tracing::info!(scope = %key, error = %e.message, "scoped skills not refreshed; using the cached copy"),
+        }
+    }
+    changed
 }
 
 pub fn parse_skills(v: &Value) -> Vec<TeamSkill> {

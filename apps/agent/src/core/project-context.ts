@@ -58,6 +58,7 @@ export async function loadProjectInstructions(p: Pick<AgentPlatform, "invoke" | 
   const now = context.now ?? Date.now();
   const files: ProjectContextInfo["files"] = [];
   const parts: string[] = [];
+  const denied: string[] = [];
   let room = PROJECT_INSTRUCTIONS_MAX_BYTES;
   for (const path of PROJECT_INSTRUCTION_FILES) {
     if (room <= 0) break;
@@ -65,6 +66,8 @@ export async function loadProjectInstructions(p: Pick<AgentPlatform, "invoke" | 
     try {
       const r = await p.invoke(reader, { path: root ? `${root.replace(/\/+$/, "")}/${path}` : path }, context.task, context.mode, scope);
       if (r.status === "ok") text = contentOf(r.output);
+      // A refusal is recorded (the file may exist but this chat may not read it); "not found" is simply not loaded.
+      else if (r.status === "denied" && !isNotFound(r.error)) denied.push(path);
     } catch {
       // a missing or unreadable file is simply not loaded
     }
@@ -75,9 +78,36 @@ export async function loadProjectInstructions(p: Pick<AgentPlatform, "invoke" | 
     files.push({ path, bytes, loadedAt: now });
     parts.push(`## ${path}\n${body}`);
   }
-  const info: ProjectContextInfo = { source, files, text: parts.join("\n\n") };
+  const info: ProjectContextInfo = { source, files, text: parts.join("\n\n"), ...(denied.length ? { denied } : {}) };
   context.conversation.projectContext = info;
   return info;
+}
+
+/** A host error that means the file does not exist (rather than that reading it was refused). */
+function isNotFound(error: { code?: string } | undefined): boolean {
+  return error?.code === "not_found";
+}
+
+/**
+ * Each loaded file's own body, sliced out of the joined text by its recorded byte length (so a body that happens to
+ * contain a `## AGENTS.md` heading cannot shift the split).
+ */
+export function projectInstructionBodies(info: ProjectContextInfo | undefined): { path: string; body: string }[] {
+  if (!info?.text || !info.files.length) return [];
+  const bytes = encoder.encode(info.text);
+  const out: { path: string; body: string }[] = [];
+  let at = 0;
+  for (const f of info.files) {
+    at += encoder.encode(`## ${f.path}\n`).byteLength;
+    out.push({ path: f.path, body: decoder.decode(bytes.slice(at, at + f.bytes)) });
+    at += f.bytes + 2;
+  }
+  return out;
+}
+
+/** The instruction text for a subset of the loaded files, in the same `## path` form `loadProjectInstructions` writes. */
+export function joinProjectInstructions(parts: readonly { path: string; body: string }[]): string {
+  return parts.map((x) => `## ${x.path}\n${x.body}`).join("\n\n");
 }
 
 /** Estimated tokens the instructions add to the prompt. */

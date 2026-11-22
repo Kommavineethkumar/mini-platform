@@ -5,6 +5,9 @@
 
 export const KEEP_KEY = "background.keepRunning";
 export const LOGIN_KEY = "background.startAtLogin";
+/** The notch island (macOS). Not a background setting: the organization's `background.allow` does not lock it. */
+export const ISLAND_KEY = "island.notch";
+export type BackgroundKey = typeof KEEP_KEY | typeof LOGIN_KEY | typeof ISLAND_KEY;
 
 export type LoginState = "off" | "on" | "needs-approval" | "unavailable";
 
@@ -13,6 +16,8 @@ export interface BackgroundInfo {
   supported: boolean;
   keepRunning: boolean;
   startAtLogin: boolean;
+  /** `island.notch`: show the island at the notch. */
+  island: boolean;
   /** `background.allow`: false means both toggles are locked off. */
   allowed: boolean;
   /** Unix ms until which background work is paused, or null. */
@@ -36,6 +41,7 @@ export function backgroundOf(body: unknown): BackgroundInfo {
     supported: b.supported === true,
     keepRunning: b.keepRunning === true,
     startAtLogin: b.startAtLogin === true,
+    island: b.island === true,
     allowed: b.allowed !== false,
     pausedUntil: typeof b.pausedUntil === "number" ? b.pausedUntil : null,
     tray: typeof t.available === "boolean" ? { available: t.available, name: typeof t.name === "string" ? t.name : "system tray", ...(typeof t.reason === "string" ? { reason: t.reason } : {}) } : null,
@@ -94,6 +100,15 @@ export function loginView(info: BackgroundInfo): ToggleView {
   return { on: info.startAtLogin, disabled: false, locked: false, sub };
 }
 
+/** The island switch, or undefined where there is no island to show (anything but the Mac desktop app). */
+export function islandView(info: BackgroundInfo): ToggleView | undefined {
+  if (!info.supported || !info.dock) return undefined;
+  const sub = info.island
+    ? "On. Live activities and requests waiting for you show at the notch, or under the menu bar on a display without one. It hides when there is nothing to show."
+    : "Off. Live activities and requests stay in the menu bar and in Mini.";
+  return { on: info.island, disabled: false, locked: false, sub };
+}
+
 /** "Paused until 14:30" under the pause control, or undefined when background work is running. */
 export function pauseLine(info: BackgroundInfo, now = Date.now(), fmt: (ms: number) => string = (ms) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })): string | undefined {
   if (info.pausedUntil === null || info.pausedUntil <= now) return undefined;
@@ -101,4 +116,4 @@ export function pauseLine(info: BackgroundInfo, now = Date.now(), fmt: (ms: numb
 }
 
 /** The settings object to save for a toggle: only that key. */
-export const patchFor = (key: typeof KEEP_KEY | typeof LOGIN_KEY, on: boolean): Record<string, boolean> => ({ [key]: on });
+export const patchFor = (key: BackgroundKey, on: boolean): Record<string, boolean> => ({ [key]: on });

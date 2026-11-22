@@ -1,12 +1,12 @@
 // Models (V2): providers (keys go to the host's vault), routing per task type.
 import { useState } from "preact/hooks";
-import { Button, Dialog, Empty, ErrorNote, Field, Icon, Locked, Pill, Select, Table } from "@mini/kit";
-import { api, type AcpRegistration, type ModelProvider, type ProviderQuotaWindow } from "../../api/client";
+import { Button, Dialog, Empty, ErrorNote, Field, Icon, Locked, Pill, Select, Table, Toggle } from "@mini/kit";
+import { api, type AcpRegistration, type DetectedAgent, type DetectedView, type ModelProvider, type ProviderQuotaWindow } from "../../api/client";
 import { modelsTick } from "../../state";
 import { useAction, useLoad, useWatch } from "../common/hooks";
 import { ErrorState, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { PROVIDER_KINDS, ROUTING_TASKS, kindLabel, modelOptions, providerBody, validateProvider, type ProviderForm, type ProviderKind } from "./modelsLogic";
+import { PROVIDER_KINDS, ROUTING_TASKS, detectedActions, detectedChip, detectedSub, kindLabel, modelOptions, providerBody, validateProvider, type ProviderForm, type ProviderKind } from "./modelsLogic";
 import { AcpRegistry } from "./AcpRegistry";
 import { Choice, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 
@@ -59,6 +59,8 @@ export function Models(props: PageProps) {
             )}
         </div>
       </SettingGroup>
+
+      <DetectedAgents openApp={props.openApp} toast={props.toast} onChanged={() => void registrations.reload()} />
 
       <AcpRegistrations registrations={registrations} openApp={props.openApp} toast={props.toast} />
 
@@ -139,6 +141,56 @@ function quotaWindow(window: ProviderQuotaWindow, now = Date.now()) {
     ? ` · ${window.usedPercent > 100 * (1 - Math.min(1, remainingMinutes / window.durationMinutes)) ? "Ahead of" : "Within"} even pace`
     : "";
   return `${window.label ?? (window.durationMinutes ? `${window.durationMinutes} min window` : "Quota window")} · ${left.toFixed(1)}% left${reset}${pace}`;
+}
+
+/** Coding agents found on this Mac (signed-in ones are on by default) and providers read live from env keys. */
+export function DetectedAgents({ openApp, toast, onChanged }: Pick<PageProps, "openApp" | "toast"> & { onChanged?: () => void }) {
+  const detected = useLoad(api.detected, []);
+  useWatch(() => modelsTick.value, () => { void detected.reload(); });
+  const action = useAction();
+  const apply = (view: DetectedView | undefined) => { if (view) { detected.set(view); onChanged?.(); } };
+  const after = async (ok: unknown) => { if (ok !== undefined) { await detected.reload(); onChanged?.(); } };
+  const signIn = async (a: DetectedAgent) => {
+    // Not signed in means not registered yet: register it the ordinary way, then use the existing sign-in.
+    const id = a.registration?.id ?? (await action.run(() => api.registerAcp({ name: a.name, command: a.command, args: a.args, profile: a.profile })))?.id;
+    if (!id) return;
+    const result = await action.run(() => api.signInAcp(id));
+    if (!result) return;
+    openApp("dev.mini.terminal", undefined, { sessionId: result.sessionId });
+    toast(result.instruction ?? "After signing in, press Rescan.");
+    await after(true);
+  };
+  const view = detected.data;
+
+  return <SettingGroup id="detected" title="Detected on this Mac" sub="Coding agents you're signed in to, and API keys in your environment. Nothing is copied into the vault.">
+    <Setting id="detected-rescan" title="Look again" sub={view?.locked ? "Mini is locked. Unlock it to use detected agents." : "Finds newly installed or signed-in agents."}
+      control={<Button size="sm" icon="refresh" disabled={action.busy || view?.locked} onClick={async () => apply(await action.run(api.rescanDetected))}>Rescan</Button>} />
+    {detected.error && !view ? <ErrorState error={detected.error} onRetry={detected.reload} title="Mini cannot look for agents" />
+      : detected.loading && !view ? <Loading rows={2} />
+      : !view?.agents.length && !view?.envProviders.length ? <p class="muted" style={{ margin: "4px 0 12px" }}>No coding agents or API keys found.</p>
+      : <>
+        {view.agents.map((a) => {
+          const chip = detectedChip(a);
+          const can = detectedActions(a);
+          const reg = a.registration;
+          return <Setting key={a.id} id={`detected-${a.id}`} title={a.name} sub={detectedSub(a)}
+            control={<>
+              <Pill kind={chip.kind} dot>{chip.label}</Pill>
+              {can.signIn && <Button size="sm" disabled={action.busy} onClick={() => void signIn(a)}>Sign in</Button>}
+              {can.restore && <Button size="sm" disabled={action.busy} onClick={async () => apply(await action.run(() => api.restoreDetected(a.id)))}>Restore</Button>}
+              {can.remove && reg && <Button size="sm" kind="ghost" disabled={action.busy} onClick={async () => after(await action.run(() => api.removeAcp(reg.id)))}>Remove</Button>}
+              {can.toggle && reg && <Toggle label={`Use ${a.name} in Agent`} on={reg.allowTurns} disabled={action.busy}
+                onChange={async (on) => after(await action.run(() => api.setAcpTurns(reg.id, on)))} />}
+            </>} />;
+        })}
+        {view.envProviders.filter((p) => !p.coveredByOwn).map((p) => (
+          <Setting key={p.id} id={`env-${p.id}`} title={p.name}
+            sub={p.reason ?? (p.models.length ? `${p.models.length} model${p.models.length === 1 ? "" : "s"} · from $${p.envVar}` : `From $${p.envVar}`)}
+            control={<Pill kind={p.reason ? "danger" : "ok"} dot>{p.reason ? "Unreachable" : "From environment"}</Pill>} />
+        ))}
+      </>}
+    <ErrorNote error={action.error} />
+  </SettingGroup>;
 }
 
 function AcpRegistrations({ registrations, openApp, toast }: Pick<PageProps, "openApp" | "toast"> & {
