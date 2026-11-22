@@ -130,19 +130,45 @@ const wsId = () => activeWorkspaceId.value || null;
 /** Does "My layout" apply here now? */
 export const applies = computed(() => appliesTo(saved.value, wsId()));
 
+// ------------------------------------------------------------------ the team's layout (shareable layouts)
+/**
+ * The team layout of the active workspace or project (state/sharedLayouts.ts sets it). `fixed`: its regions win over the person's
+ * own, in the editor too (read-only there). `follow`: a suggested one the person follows instead of their own. Neither: not shown.
+ * The same guards apply to it as to a stored value (`shellCss`), so a team layout can never hide the way back.
+ */
+export interface TeamLook { name: string; shell: Overrides; apps: Record<string, Overrides>; fixed: boolean; follow: boolean }
+export const teamLook = signal<TeamLook | null>(null);
+function layered(own: Overrides, team: Overrides | undefined): Overrides {
+  const t = teamLook.value;
+  if (!t) return own;
+  if (t.fixed) return team ? { ...own, ...team } : own;
+  return t.follow ? team ?? {} : own;
+}
+/** Is this region set by a fixed team layout (so the editor leaves it alone)? */
+export function fixedByTeam(target: Target, id: string): boolean {
+  const t = teamLook.peek();
+  if (!t?.fixed) return false;
+  return target.owner === "shell" ? !!t.shell[id] : target.owner === "app" ? !!t.apps[target.appId]?.[id] : false;
+}
+/** Called after "My layout" is saved (sharedLayouts.ts stops following a suggested team layout then). */
+export const layoutSavedTaps = new Set<() => void>();
+
 /** The shell overrides on screen: the draft while editing (with a live drag on top), otherwise the saved store where it applies. */
 export const shellOverrides = computed<Overrides>(() => {
   const d = draft.value;
+  const t = teamLook.value;
   if (phase.value !== "off" && d) {
     const p = preview.value;
-    return p ? withRegion(d.store.shell, p.id, p.ov) : d.store.shell;
+    const own = p ? withRegion(d.store.shell, p.id, p.ov) : d.store.shell;
+    return t?.fixed ? { ...own, ...t.shell } : own;
   }
-  return applies.value ? saved.value.shell : {};
+  return layered(applies.value ? saved.value.shell : {}, t?.shell);
 });
 
 /** What an app's frames show outside edit mode (`layoutEdit.apply`): `{}` for Original, other workspaces, or no edits. */
 export function appliedAppOverrides(appId: string): Overrides {
-  return appliesTo(saved.value, activeWorkspaceId.value || null) ? saved.value.apps[appId] ?? {} : {};
+  const own = appliesTo(saved.value, activeWorkspaceId.value || null) ? saved.value.apps[appId] ?? {} : {};
+  return layered(own, teamLook.value?.apps[appId]);
 }
 /** A website's part of the draft (phase 3): `auto:` ids only, the only kind a page can have. */
 export function draftSiteOverrides(site: string): Overrides {
@@ -158,7 +184,9 @@ export const pageCovers = signal(0);
 
 /** What an app's frames show while editing: its part of the draft. */
 export function draftAppOverrides(appId: string): Overrides {
-  return draft.value?.store.apps[appId] ?? {};
+  const own = draft.value?.store.apps[appId] ?? {};
+  const t = teamLook.value;
+  return t?.fixed && t.apps[appId] ? { ...own, ...t.apps[appId] } : own;
 }
 
 export const canUndoDraft = computed(() => !!history.value && canUndo(history.value));
@@ -399,6 +427,10 @@ export function patchRegion(target: Target, id: string, patch: Record<string, un
   if (target.owner === "shell" ? !isShellRegion(id) || id.startsWith(TOPBAR_ACTION_PREFIX)
     : target.owner === "site" ? !isSiteKey(target.site) || !isAutoRegion(id)
     : !isRegionId(id) || isShellRegion(id)) return false;
+  if (fixedByTeam(target, id)) {
+    toast(`“${teamLook.peek()!.name}” is your team's fixed layout: this part is set by it and cannot be changed here.`, { icon: "warn" });
+    return false;
+  }
   if (target.owner === "shell" && patch.hidden === true && !canHideShell(id)) {
     toast("That part holds the way back to your layout, so it stays visible.", { icon: "warn" });
     return false;
@@ -493,6 +525,7 @@ export async function saveLayout(workspaces: "all" | string[]): Promise<boolean>
   }
   topbarSnapshot = null;
   finish();
+  for (const f of layoutSavedTaps) f();
   toast(workspaces === "all" ? "Layout saved to all workspaces." : `Layout saved to ${workspaces.length} workspace${workspaces.length === 1 ? "" : "s"}.`, { icon: "check" });
   return true;
 }

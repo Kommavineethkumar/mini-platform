@@ -1,0 +1,127 @@
+// Share… and Make this the team layout… (state/sharedLayouts.ts). Person: pick someone in the organisation and the parts, then
+// send one direct message; too large for a message, it offers the layout as a file instead. Team: pick the workspace or project
+// (only those the person manages), suggested or fixed, and the parts. The Portal enforces both again.
+import { useEffect, useRef, useState } from "preact/hooks";
+import { useOverlayHold } from "@mini/kit";
+import "./shareLayout.css";
+import { PART_LABEL, fits, partsOf, pickParts, type PartName } from "@mini/types/layoutBundle";
+import { findPeople, layoutFile, manageable, publishTeam, shareDialog, shareTo, sharingBusy, type Mode, type Person } from "../state/sharedLayouts";
+import { toast } from "../state/store";
+
+/** Give the person a file (the fallback when a layout is too large for a message). */
+export function downloadText(name: string, text: string) {
+  try {
+    const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url; a.download = name; a.rel = "noopener";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch { toast("Mini could not save the file.", { icon: "warn" }); }
+}
+
+export function ShareLayoutDialog() {
+  const d = shareDialog.value;
+  if (!d) return null;
+  return <Dialog key={d.bundle.name + d.mode} />;
+}
+
+function Dialog() {
+  const d = shareDialog.value!;
+  const b = d.bundle;
+  const has = partsOf(b);
+  const [parts, setParts] = useState<PartName[]>(has);
+  const [q, setQ] = useState("");
+  const [people, setPeople] = useState<Person[]>([]);
+  const [who, setWho] = useState<Person | null>(null);
+  const targets = manageable.value;
+  const [target, setTarget] = useState(targets[targets.length - 1]?.id ?? "");
+  const [mode, setMode] = useState<Mode>("suggested");
+  const [msg, setMsg] = useState<{ text: string; warn: boolean } | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const close = () => { shareDialog.value = null; };
+  // It covers the panes, so native pages (the Browser's webviews) are swapped for pictures while it is open.
+  useOverlayHold("share-layout");
+
+  useEffect(() => {
+    if (d.mode !== "person") return;
+    let live = true;
+    const t = setTimeout(() => { findPeople(q).then((p) => { if (live) setPeople(p); }, () => { if (live) setPeople([]); }); }, 200);
+    return () => { live = false; clearTimeout(t); };
+  }, [q, d.mode]);
+  useEffect(() => { box.current?.querySelector<HTMLElement>("input")?.focus(); }, []);
+
+  const picked = pickParts(b, parts);
+  const fit = fits(picked, d.mode === "person" ? "message" : "setting");
+  const toggle = (p: PartName) => setParts(parts.includes(p) ? parts.filter((x) => x !== p) : [...parts, p]);
+  const busy = sharingBusy.value;
+
+  const send = async () => {
+    if (d.mode === "person") {
+      if (!who) return;
+      const r = await shareTo(who, b, parts);
+      if (r.ok) { toast(r.message, { icon: "check" }); close(); } else setMsg({ text: r.message, warn: true });
+    } else {
+      const t = targets.find((x) => x.id === target);
+      if (!t) return;
+      const r = await publishTeam(t, b, mode, parts);
+      if (r.ok) { toast(r.message, { icon: "check" }); close(); } else setMsg({ text: r.message, warn: true });
+    }
+  };
+  const asFile = () => { const f = layoutFile(picked); downloadText(f.name, f.text); toast(`Saved ${f.name}. Send it any way you like; they open it from the layout picker.`, { icon: "check" }); close(); };
+
+  return (
+    <div class="sl-modal" data-mle-ui="" onPointerDown={(e) => { if (e.target === e.currentTarget) close(); }} onKeyDown={(e) => { if (e.key === "Escape") close(); }}>
+      <div ref={box} class="sl-dialog" role="dialog" aria-modal="true" aria-labelledby="sl-t">
+        <h2 id="sl-t">{d.mode === "person" ? `Share “${b.name}”` : `Make “${b.name}” a team layout`}</h2>
+        <div class="sl-sub">{d.mode === "person"
+          ? "They get a copy in their layout picker under “Shared with me”. Nothing of theirs changes until they apply it. Content is never included: no files, tabs or conversations."
+          : "Members of that workspace or project see it in their layout picker. Suggested: anyone with no layout of their own follows it. Fixed: everyone sees it and cannot change what it sets."}</div>
+
+        {d.mode === "person" ? (
+          <>
+            <div class="sl-h">Send to</div>
+            <input class="lp-input" type="search" aria-label="Find a person" placeholder="Name or email" value={q} onInput={(e) => setQ((e.currentTarget as HTMLInputElement).value)} />
+            <div class="sl-people" role="radiogroup" aria-label="People">
+              {people.map((p) => (
+                <label key={p.userId} class="sl-opt"><input type="radio" name="sl-who" checked={who?.userId === p.userId} onChange={() => setWho(p)} />{p.name}</label>
+              ))}
+              {!people.length && <div class="lp-empty">No one found.</div>}
+            </div>
+          </>
+        ) : (
+          <>
+            <div class="sl-h">Team layout of</div>
+            <div class="sl-people" role="radiogroup" aria-label="Where">
+              {targets.map((t) => (
+                <label key={t.id} class="sl-opt"><input type="radio" name="sl-where" checked={target === t.id} onChange={() => setTarget(t.id)} />{t.name}<small>{t.level === "project" ? "Project" : "Workspace"}</small></label>
+              ))}
+            </div>
+            <div class="sl-h">Members</div>
+            <div class="sl-people" role="radiogroup" aria-label="Mode">
+              <label class="sl-opt"><input type="radio" name="sl-mode" checked={mode === "suggested"} onChange={() => setMode("suggested")} />Suggested<small>members can keep their own</small></label>
+              <label class="sl-opt"><input type="radio" name="sl-mode" checked={mode === "fixed"} onChange={() => setMode("fixed")} />Fixed<small>everyone sees it</small></label>
+            </div>
+          </>
+        )}
+
+        <div class="sl-h">Include</div>
+        <div class="sl-people" role="group" aria-label="Parts">
+          {has.map((p) => (
+            <label key={p} class="sl-opt"><input type="checkbox" checked={parts.includes(p)} onChange={() => toggle(p)} />{PART_LABEL[p]}</label>
+          ))}
+        </div>
+
+        {!fit.ok && parts.length > 0 && <div class="sl-msg warn" role="alert">{fit.message}</div>}
+        {msg && <div class={`sl-msg${msg.warn ? " warn" : ""}`} role="status">{msg.text}</div>}
+        <div class="sl-ft">
+          {d.mode === "person" && !fit.ok && parts.length > 0 && <button type="button" class="sl-btn" onClick={asFile}>Save as a file instead</button>}
+          <span class="grow" />
+          <button type="button" class="sl-btn" onClick={close}>Cancel</button>
+          <button type="button" class="sl-btn primary" disabled={busy || !parts.length || !fit.ok || (d.mode === "person" ? !who : !target)} onClick={() => void send()}>
+            {d.mode === "person" ? "Send" : "Publish"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
