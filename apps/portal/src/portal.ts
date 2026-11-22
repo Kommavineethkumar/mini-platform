@@ -9,6 +9,7 @@ import { normJob, normPools, type ComputeJob, type ComputePools } from "./comput
 import { normRun, type JointRun } from "./jointRun";
 import { reviewsByEntry, snapshotMetaOf, type ReviewView } from "./collab";
 import { normMyFederation, normOrgFederation } from "./federation";
+import type { ExportPreview, IdentityMap, ImportReceipt, MoveBundle } from "./projectmove";
 import { isAccessRemoved } from "./projectaccess";
 import { activityDays, bare } from "./util";
 import { impactApi } from "./policyImpact";
@@ -142,6 +143,12 @@ export const deleteWorkspace = (ws: string) => req("DELETE", `/workspaces/${enc(
 export const projects = async (ws: string) => asList<Project>(await req("GET", `/workspaces/${enc(ws)}/projects`), "projects");
 export const createProject = (ws: string, body: { name: string; slug: string }) => req<any>("POST", `/workspaces/${enc(ws)}/projects`, body).then((r): Project => r?.project ?? r);
 export const patchProject = (p: string, body: ProjectPatch) => req<any>("PATCH", `/projects/${enc(p)}`, body).then((r): Project => r?.project ?? r);
+
+// ---------------------------------------------------------------- moving a project to another portal (Prompt 37)
+
+export const previewProjectExport = (p: string) => req<ExportPreview>("GET", `/projects/${enc(p)}/export`);
+export const exportProject = (p: string, artifactIds: string[]) => req<MoveBundle>("POST", `/projects/${enc(p)}/export`, { artifactIds });
+export const importProject = (ws: string, body: { bundle: MoveBundle; identityMap: IdentityMap; name?: string }) => req<ImportReceipt>("POST", `/workspaces/${enc(ws)}/project-imports`, body);
 
 // ---------------------------------------------------------------- project management (migration 9)
 

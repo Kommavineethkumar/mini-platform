@@ -156,6 +156,19 @@ pub(super) fn publish_report(tx: &mut dyn Tx, publisher: &User, project: &Projec
 }
 
 pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: SnapshotIn, public_url: Option<&str>) -> MiniResult<Value> {
+    create_with_token(tx, user, org_key, input, public_url, random_token())
+}
+
+/// [`create`] with a link token the caller drew with [`random_token`], so a project import can write links among the
+/// artifacts it creates before each one exists (`service::project_transfer`).
+pub(crate) fn create_with_token(
+    tx: &mut dyn Tx,
+    user: &User,
+    org_key: &str,
+    input: SnapshotIn,
+    public_url: Option<&str>,
+    token: String,
+) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::CreateSnapshot, &Target::Org(org.id.clone()))?;
     let mut title = clean_title(&input.title)?;
@@ -227,7 +240,6 @@ pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: SnapshotIn, pu
         content = redact::redact(&content, &content_hits);
     }
 
-    let token = random_token();
     let row = SnapshotRow {
         id: new_id("snap"),
         org_id: org.id.clone(),
