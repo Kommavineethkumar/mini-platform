@@ -12,6 +12,7 @@
 //! mini --licenses
 //! mini portal [--data DIR] [--listen ADDR] [--public-url URL] [--seed-demo] [--closed] [--federation] [--federation-insecure-local]
 //! mini portal setup-code --rotate [--data DIR]
+//! mini portal import-bundle DIR --trusted-key HEX --operator EMAIL [--data DIR]
 //! mini portal federation-key --rotate | --revoke ID [--data DIR]
 //! mini mcp [--name NAME] [--profile DIR]
 //! mini logs [--tail N] [--path] [--portal]
@@ -66,6 +67,10 @@ const USAGE: &str = "Usage:
                                                      --federation-insecure-local also allows plain HTTP and local peers
                                                      (tests on one machine only).
   mini portal setup-code --rotate [--data DIR]       print a fresh setup code (run on the server; only while there is no operator)
+  mini portal import-bundle DIR --trusted-key HEX --operator EMAIL [--data DIR]
+                                                     put a signed catalog bundle (bundle.json, bundle.json.sig, packages/) into the
+                                                     Public catalog of a portal with no route to the public one. Verified against the
+                                                     trusted key first; nothing is imported unless it verifies. No network.
   mini portal federation-key --rotate [--data DIR]   start signing with a new federation key (the old one stays published);
                                                      restart the portal afterwards
   mini portal federation-key --revoke ID [--data DIR]
@@ -270,12 +275,20 @@ fn portal(mut p: lexopt::Parser) -> Result<()> {
     let mut fed_key = false;
     let mut rotate = false;
     let mut revoke: Option<String> = None;
+    let mut import_bundle = false;
+    let mut bundle_dir: Option<PathBuf> = None;
+    let mut trusted_key: Option<String> = None;
+    let mut operator: Option<String> = None;
     let mut federation: Option<bool> = None;
     let mut federation_insecure_local: Option<bool> = None;
     while let Some(arg) = p.next()? {
         match arg {
             Value(v) if v == "setup-code" && !setup_code && !fed_key => setup_code = true,
             Value(v) if v == "federation-key" && !setup_code && !fed_key => fed_key = true,
+            Value(v) if v == "import-bundle" && !setup_code && !fed_key && !import_bundle => import_bundle = true,
+            Value(v) if import_bundle && bundle_dir.is_none() => bundle_dir = Some(v.into()),
+            Long("trusted-key") if import_bundle => trusted_key = Some(p.value()?.string()?),
+            Long("operator") if import_bundle => operator = Some(p.value()?.string()?),
             Long("rotate") if setup_code || fed_key => rotate = true,
             Long("revoke") if fed_key => revoke = Some(p.value()?.string()?),
             Long("federation") => federation = Some(true),
@@ -319,6 +332,17 @@ fn portal(mut p: lexopt::Parser) -> Result<()> {
         }
         let id = mini_portal::rotate_federation_key(&data)?;
         println!("New federation key {id} in {}. Restart the portal to sign with it; the old key stays published.", data.display());
+        return Ok(());
+    }
+    if import_bundle {
+        let dir = bundle_dir.context("usage: mini portal import-bundle DIR --trusted-key HEX --operator EMAIL")?;
+        let key = trusted_key.context("--trusted-key is required: the hex Ed25519 public key you trust for this catalog")?;
+        let email = operator.context("--operator is required: the portal operator's email")?;
+        let r = mini_portal::catalog_bundle::import::import_bundle_dir(&data, &dir, &key, &email)?;
+        println!("{}: {}", serde_json::to_value(r.outcome)?.as_str().unwrap_or("unknown"), r.reason);
+        if !r.accepted() {
+            std::process::exit(2);
+        }
         return Ok(());
     }
     if setup_code {

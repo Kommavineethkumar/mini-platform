@@ -438,6 +438,7 @@ pub fn router(state: PortalState) -> Router {
             post(request_listing),
         )
         .route("/catalog", get(catalog))
+        .route("/catalog/bundle", get(catalog_bundle_status))
         .route("/listings/pending", get(pending_listings))
         .route("/listings/{id}/decide", post(decide_listing))
         .route("/listings/{id}/withdraw", post(withdraw_listing))
@@ -501,6 +502,11 @@ pub fn router(state: PortalState) -> Router {
         .route("/orgs/{org}/audit", get(audit))
         .route("/orgs/{org}/audit.csv", get(audit_csv))
         .route("/orgs/{org}/sso", get(get_sso).put(put_sso))
+        .route("/orgs/{org}/idp/mappings", get(get_idp_mappings).put(put_idp_mappings))
+        .route("/orgs/{org}/idp/grants", get(get_idp_grants))
+        .route("/orgs/{org}/idp/groups/{group}", axum::routing::put(idp_reconcile_group))
+        .route("/orgs/{org}/idp/preview", post(idp_preview))
+        .route("/orgs/{org}/idp/apply", post(idp_apply))
         .route("/orgs/{org}/webhooks", get(list_webhooks).post(create_webhook))
         .route("/orgs/{org}/webhooks/{id}", patch(patch_webhook).delete(delete_webhook))
         .route("/orgs/{org}/webhooks/{id}/deliveries", get(webhook_deliveries))
@@ -1592,6 +1598,11 @@ async fn catalog(State(s): State<PortalState>, Auth(c): Auth, Q(q): Q<CatalogQ>)
     read!(s, c, |tx, u| packages::catalog(tx, u, &q))
 }
 
+/// Where imported apps came from, and (operator only) the last bundle import with its reason.
+async fn catalog_bundle_status(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
+    read!(s, c, |tx, u| crate::catalog_bundle::import::status(tx, u))
+}
+
 // ---------------------------------------------------------------- staged rollouts
 
 async fn list_rollouts(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
@@ -2160,6 +2171,30 @@ async fn get_sso(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<St
 async fn put_sso(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
     let url = s.public_url.clone();
     write!(s, c, |tx, u| service::oidc::put_sso(tx, u, &org, b, url.as_deref()))
+}
+
+async fn get_idp_mappings(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| service::idp::get_mappings(tx, u, &org))
+}
+
+async fn put_idp_mappings(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    write!(s, c, |tx, u| service::idp::put_mappings(tx, u, &org, b))
+}
+
+async fn get_idp_grants(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| service::idp::grants(tx, u, &org))
+}
+
+async fn idp_preview(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    read!(s, c, |tx, u| service::idp::preview(tx, u, &org, b))
+}
+
+async fn idp_apply(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    write!(s, c, |tx, u| service::idp::apply(tx, u, &org, b))
+}
+
+async fn idp_reconcile_group(State(s): State<PortalState>, Auth(c): Auth, Path((org, group)): Path<(String, String)>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    write!(s, c, |tx, u| service::idp::reconcile_group(tx, u, &org, &group, b))
 }
 
 async fn oidc_start(State(s): State<PortalState>, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
