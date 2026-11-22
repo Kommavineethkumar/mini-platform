@@ -105,6 +105,7 @@ fn init() {
         // SAFETY: set once, before any host in this test binary starts.
         unsafe {
             std::env::set_var("MINI_ENGINE_IDLE_MS", "1500");
+            std::env::set_var("MINI_TEST_BROWSER_APP", BROWSER);
             std::env::set_var("XDG_DOWNLOAD_DIR",dir.join("downloads"));
             std::env::set_var("MINI_ENGINE_LOCAL_DEV_TEST_CR_A", CHROME);
             std::env::set_var("MINI_ENGINE_LOCAL_DEV_TEST_CR_B", CHROME);
@@ -1482,4 +1483,110 @@ async fn a_real_browser_preflights_and_completes_cross_origin_calls_naming_the_v
     }
     assert_eq!(t.wv(&tok, "close", json!({ "id": id })).await.status, 200);
     t.host.shutdown.shutdown();
+}
+
+/// Prompt 33: a personal profile and two project profiles on one Chromium pack, against a local site. Each keeps its own
+/// cookies and site storage, keeps them across an engine restart (reopening Mini), and clearing one project profile
+/// leaves the others alone. Runs on macOS and Linux wherever Chrome is installed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn project_profiles_keep_cookies_and_storage_apart_and_clear_alone() {
+    if !have_chrome() {
+        return;
+    }
+    const MINI_BROWSER: &str = BROWSER; // stands in for dev.mini.browser (MINI_TEST_BROWSER_APP)
+    let t = start().await;
+    t.install(pack_manifest(PACK_A, &"0".repeat(64), 1)).await;
+    t.install(app_manifest(MINI_BROWSER)).await;
+    t.install(app_manifest(OTHER)).await;
+    assert_eq!(t.set_engine(PACK_A).await.status, 200);
+    let tok = t.app_token(MINI_BROWSER).await;
+    let mut ev = t.events(&tok).await;
+    let bounds = json!({"x":0,"y":0,"w":300,"h":200});
+    // (label, extra create arguments, store name)
+    let stores: [(&str, Value, &str); 3] = [
+        ("personal", json!({}), "personal"),
+        ("acme", json!({ "project": "acme" }), "project-acme"),
+        ("beta", json!({ "project": "beta" }), "project-beta"),
+    ];
+    let open = |extra: &Value, path: &str| {
+        let mut b = json!({ "url": t.page(path), "bounds": bounds, "viewInstance": "v1", "visible": false });
+        for (k, v) in extra.as_object().unwrap() {
+            b[k] = v.clone();
+        }
+        b
+    };
+    let read = "document.cookie + '|' + (localStorage.getItem('who') || '')";
+
+    // Sign in to the same site in each profile.
+    for (label, extra, _) in &stores {
+        let r = t.wv(&tok, "create", open(extra, "/")).await;
+        assert_eq!(r.status, 200, "{label}: {}", r.body);
+        let id = r.body["id"].as_str().unwrap().to_string();
+        wait_loaded(&mut ev, &id, "/").await;
+        let script = format!("document.cookie='who={label}; Path=/; Max-Age=3600'; localStorage.setItem('who','{label}'); true");
+        assert_eq!(t.wv(&tok, "eval", json!({ "id": id, "script": script })).await.status, 200);
+        t.wv(&tok, "close", json!({ "id": id })).await;
+    }
+    let check = |label: &str, got: &str, want_cookie: bool| {
+        let (cookie, storage) = got.split_once('|').unwrap_or((got, ""));
+        if want_cookie {
+            assert_eq!((cookie, storage), (format!("who={label}").as_str(), label), "{label} sees another profile's site state");
+        } else {
+            assert_eq!((cookie, storage), ("", ""), "{label} was cleared but still has site state");
+        }
+    };
+    let look = |extra: Value| {
+        let body = open(&extra, "/");
+        let (t, tok) = (&t, &tok);
+        async move {
+        let r = t.wv(tok, "create", body).await;
+        assert_eq!(r.status, 200, "{}", r.body);
+        r.body["id"].as_str().unwrap().to_string()
+        }
+    };
+    for (label, extra, _) in &stores {
+        let id = look(extra.clone()).await;
+        wait_loaded(&mut ev, &id, "/").await;
+        let got = t.wv(&tok, "eval", json!({ "id": id, "script": read })).await.body["result"].as_str().unwrap_or_default().to_string();
+        check(label, &got, true);
+        t.wv(&tok, "close", json!({ "id": id })).await;
+    }
+    for (_, _, store) in &stores {
+        assert!(t.profile.join("engines").join(PACK_A).join("profiles").join(store).is_dir(), "{store} has its own profile folder");
+    }
+
+    // Reopening: the idle engine stops (as when Mini quits), and each profile comes back with its own state.
+    let running = t.engine(PACK_A).await["running"].clone();
+    assert!(running.as_array().is_some_and(|r| r.iter().any(|b| b["store"] == "project-acme")), "the project browser ran: {running}");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while t.engine(PACK_A).await["running"].as_array().is_some_and(|r| !r.is_empty()) {
+        assert!(Instant::now() < deadline, "the engine never went idle");
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+    for (label, extra, _) in &stores {
+        let id = look(extra.clone()).await;
+        wait_loaded(&mut ev, &id, "/").await;
+        let got = t.wv(&tok, "eval", json!({ "id": id, "script": read })).await.body["result"].as_str().unwrap_or_default().to_string();
+        check(label, &got, true);
+        t.wv(&tok, "close", json!({ "id": id })).await;
+    }
+
+    // Only the Browser clears, and only a project profile.
+    assert_eq!(t.wv(&t.app_token(OTHER).await, "clearStore", json!({ "store": "project-acme" })).await.status, 403);
+    assert_eq!(t.wv(&tok, "clearStore", json!({ "store": "personal" })).await.status, 400);
+    assert_eq!(t.wv(&tok, "clearStore", json!({ "store": "agent" })).await.status, 400);
+    let r = t.wv(&tok, "clearStore", json!({ "store": "project-acme" })).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.body["cleared"], json!([PACK_A]), "{}", r.body);
+    assert!(!t.profile.join("engines").join(PACK_A).join("profiles").join("project-acme").exists());
+    for (label, extra, _) in &stores {
+        let id = look(extra.clone()).await;
+        wait_loaded(&mut ev, &id, "/").await;
+        let got = t.wv(&tok, "eval", json!({ "id": id, "script": read })).await.body["result"].as_str().unwrap_or_default().to_string();
+        check(label, &got, *label != "acme");
+        t.wv(&tok, "close", json!({ "id": id })).await;
+    }
+    // A bad key never reaches the file system.
+    assert_eq!(t.wv(&tok, "create", open(&json!({ "project": "../personal" }), "/")).await.status, 400);
+    assert_eq!(t.wv(&tok, "clearStore", json!({ "store": "project-../x" })).await.status, 400);
 }
