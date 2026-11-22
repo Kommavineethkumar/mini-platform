@@ -1,0 +1,489 @@
+{
+  "host": "0.1.1-beta.1",
+  "os": "darwin 27.2.0 arm64",
+  "at": "2026-11-22T03:17:03.527Z",
+  "passed": 56,
+  "failed": 0,
+  "gaps": [
+    {
+      "area": "compat",
+      "name": "manifest has no maxHost/API range; a maxHost key is",
+      "kind": "gap",
+      "observed": "ignored (installed)",
+      "expectedToday": "ignored (installed)",
+      "changed": false,
+      "detail": ""
+    },
+    {
+      "area": "owned-work",
+      "name": "PTY the pilot spawned, after uninstall",
+      "kind": "gap",
+      "observed": "still running",
+      "expectedToday": "still running",
+      "changed": false,
+      "detail": "apps::uninstall drops tokens and sessions but does not call stop_app (worker.stop / pty.kill_owned)"
+    },
+    {
+      "area": "migration",
+      "name": "host-run data migration on upgrade/rollback",
+      "kind": "gap",
+      "observed": "none (app-owned, forward only)",
+      "expectedToday": "none (app-owned, forward only)",
+      "changed": false,
+      "detail": ""
+    }
+  ],
+  "compat": [
+    {
+      "minHost": "(none)",
+      "host": "0.1.1-beta.1",
+      "installed": true,
+      "message": ""
+    },
+    {
+      "minHost": "0.1.0",
+      "host": "0.1.1-beta.1",
+      "installed": true,
+      "message": ""
+    },
+    {
+      "minHost": "0.1.1-beta.1",
+      "host": "0.1.1-beta.1",
+      "installed": true,
+      "message": ""
+    },
+    {
+      "minHost": "0.1.1",
+      "host": "0.1.1-beta.1",
+      "installed": false,
+      "message": "mini: This app needs Mini 0.1.1 or newer. (invalid_input)"
+    },
+    {
+      "minHost": "99.0.0",
+      "host": "0.1.1-beta.1",
+      "installed": false,
+      "message": "mini: This app needs Mini 99.0.0 or newer. (invalid_input)"
+    }
+  ],
+  "results": [
+    {
+      "area": "package",
+      "name": "pack v100",
+      "kind": "check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "area": "package",
+      "name": "pack v110",
+      "kind": "check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "area": "package",
+      "name": "pack v120",
+      "kind": "check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "area": "package",
+      "name": "pack v130",
+      "kind": "check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "area": "setup",
+      "name": "host connected to the scratch portal (no production catalog)",
+      "kind": "check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "area": "neighbour",
+      "name": "Terminal installed from the bundled catalog",
+      "kind": "check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "area": "neighbour",
+      "name": "Terminal session open (PTY running)",
+      "kind": "check",
+      "ok": true,
+      "detail": "session pty_01a20141d8bb74e9841dd5b3e2bbe7ab"
+    },
+    {
+      "area": "trust",
+      "name": "publish 1.0.0 to the scratch portal",
+      "kind": "check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "area": "trust",
+      "name": "install with a wrong checksum is refused",
+      "kind": "check",
+      "ok": true,
+      "detail": "The package does not match its catalog checksum."
+    },
+    {
+      "area": "permissions",
+      "name": "install opens a permission review listing host.pty",
+      "kind": "check",
+      "ok": true,
+      "detail": "shell.views,storage.kv,shell.sidebar,host.pty"
+    },
+    {
+      "area": "install",
+      "name": "1.0.0 installed after the review",
+      "kind": "check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "area": "headless",
+      "name": "notes.create.v1 runs through `mini call` with no UI open",
+      "kind": "check",
+      "ok": true,
+      "detail": "(if Mini asks for approval, decide in the Mini window)"
+    },
+    {
+      "area": "state",
+      "name": "setting saved",
+      "kind": "check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "area": "state",
+      "name": "placement saved (layout with the pilot beside the terminal)",
+      "kind": "check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "area": "state",
+      "name": "one note stored",
+      "kind": "check",
+      "ok": true,
+      "detail": "count 1"
+    },
+    {
+      "area": "upgrade",
+      "name": "publish 1.1.0",
+      "kind": "check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "area": "upgrade",
+      "name": "1.1.0 is offered as an update",
+      "kind": "check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "area": "upgrade",
+      "name": "upgrade in place to 1.1.0 (no review: no permission added)",
+      "kind": "check",
+      "ok": true,
+      "detail": "{\"app\":{\"enabled\":true,\"firstParty\":false,\"icon\":\"/api/v1/apps/com.pilot.notes/icon\",\"id\":\"com.pilot.notes\",\"installedAt\":1795317422325,\"kind\":\"app\",\"manifest\":"
+    },
+    {
+      "area": "upgrade",
+      "name": "data survived",
+      "kind": "check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "area": "upgrade",
+      "name": "settings survived",
+      "kind": "check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "area": "upgrade",
+      "name": "placement survived",
+      "kind": "check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "area": "upgrade",
+      "name": "1.1.0 is on probation (old version kept on disk)",
+      "kind": "check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "area": "rollback",
+      "name": "a failed start on probation rolls back to 1.0.0",
+      "kind": "check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "area": "rollback",
+      "name": "data survived, including the note 1.1.0 wrote",
+      "kind": "check",
+      "ok": true,
+      "detail": "count 2"
+    },
+    {
+      "area": "rollback",
+      "name": "settings survived",
+      "kind": "check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "area": "rollback",
+      "name": "placement survived",
+      "kind": "check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "area": "rollback",
+      "name": "host.pty grant restored with 1.0.0",
+      "kind": "check",
+      "ok": true,
+      "detail": "host.pty=allow"
+    },
+    {
+      "area": "rollback",
+      "name": "update history records the rollback",
+      "kind": "check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "area": "recovery",
+      "name": "publish 1.2.0 (empty worker.js)",
+      "kind": "check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "area": "recovery",
+      "name": "1.2.0 is refused by the start check",
+      "kind": "check",
+      "ok": true,
+      "detail": "Notes Pilot 1.2.0 could not start (its background code (worker.js) is empty), so 1.0.0 stays."
+    },
+    {
+      "area": "recovery",
+      "name": "1.0.0 is still installed and runs",
+      "kind": "check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "area": "recovery",
+      "name": "settings and placement untouched by the failed upgrade",
+      "kind": "check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "area": "permissions",
+      "name": "publish 1.3.0 (adds net.fetch)",
+      "kind": "check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "area": "permissions",
+      "name": "1.3.0 opens a review instead of installing",
+      "kind": "check",
+      "ok": true,
+      "detail": "{\"review\":{\"appId\":\"com.pilot.notes\",\"capabilities\":[{\"autoGranted\":false,\"constraints\":{},\"id\":\"shell.views\",\"label\":\"Open other apps and hand them what to do "
+    },
+    {
+      "area": "permissions",
+      "name": "nothing installed while the review is open",
+      "kind": "check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "area": "permissions",
+      "name": "the review names the added permission",
+      "kind": "check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "area": "permissions",
+      "name": "confirming the review installs 1.3.0",
+      "kind": "check",
+      "ok": true,
+      "detail": "{\"app\":{\"enabled\":true,\"firstParty\":false,\"icon\":\"/api/v1/apps/com.pilot.notes/icon\",\"id\":\"com.pilot.notes\",\"installedAt\":1795317422406,\"kind\":\"app\",\"manifest\":"
+    },
+    {
+      "area": "permissions",
+      "name": "after the review: host.pty allowed, net.fetch denied",
+      "kind": "check",
+      "ok": true,
+      "detail": "host.pty=allow net.fetch=deny"
+    },
+    {
+      "area": "permissions",
+      "name": "data, settings and placement survive the reviewed upgrade",
+      "kind": "check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "area": "compat",
+      "name": "minHost absent → installs",
+      "kind": "check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "area": "compat",
+      "name": "minHost older 0.1.0 → installs",
+      "kind": "check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "area": "compat",
+      "name": "minHost equal 0.1.1-beta.1 → installs",
+      "kind": "check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "area": "compat",
+      "name": "minHost final 0.1.1 (newer than this prerelease) → refused",
+      "kind": "check",
+      "ok": true,
+      "detail": "mini: This app needs Mini 0.1.1 or newer. (invalid_input)"
+    },
+    {
+      "area": "compat",
+      "name": "minHost far newer 99.0.0 → refused",
+      "kind": "check",
+      "ok": true,
+      "detail": "mini: This app needs Mini 99.0.0 or newer. (invalid_input)"
+    },
+    {
+      "area": "compat",
+      "name": "manifest has no maxHost/API range; a maxHost key is",
+      "kind": "gap",
+      "observed": "ignored (installed)",
+      "expectedToday": "ignored (installed)",
+      "changed": false,
+      "detail": ""
+    },
+    {
+      "area": "owned-work",
+      "name": "pilot app spawns its own PTY process (granted host.pty)",
+      "kind": "check",
+      "ok": true,
+      "detail": "session pty_01a20141d99070a48ca3f158e311ea51"
+    },
+    {
+      "area": "owned-work",
+      "name": "Stop ends the pilot's PTY process",
+      "kind": "check",
+      "ok": true,
+      "detail": "{\"id\":\"com.pilot.notes\",\"stopped\":{\"terminals\":1,\"tokens\":1,\"uiInvocations\":0,\"workerCalls\":0}}"
+    },
+    {
+      "area": "neighbour",
+      "name": "Stop of the pilot did not touch the Terminal session",
+      "kind": "check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "area": "owned-work",
+      "name": "pilot app spawns a second PTY process",
+      "kind": "check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "area": "uninstall",
+      "name": "uninstall (keep data)",
+      "kind": "check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "area": "owned-work",
+      "name": "PTY the pilot spawned, after uninstall",
+      "kind": "gap",
+      "observed": "still running",
+      "expectedToday": "still running",
+      "changed": false,
+      "detail": "apps::uninstall drops tokens and sessions but does not call stop_app (worker.stop / pty.kill_owned)"
+    },
+    {
+      "area": "uninstall",
+      "name": "its actions are gone after uninstall",
+      "kind": "check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "area": "uninstall",
+      "name": "its app token no longer works",
+      "kind": "check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "area": "uninstall",
+      "name": "reinstalling 1.0.0 finds the kept notes",
+      "kind": "check",
+      "ok": true,
+      "detail": "count 2"
+    },
+    {
+      "area": "uninstall",
+      "name": "uninstall with purge",
+      "kind": "check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "area": "neighbour",
+      "name": "Terminal install record unchanged (installedAt, version)",
+      "kind": "check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "area": "neighbour",
+      "name": "the same Terminal session id and process are still running",
+      "kind": "check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "area": "host",
+      "name": "host process never restarted (no rebuild, same pid)",
+      "kind": "check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "area": "migration",
+      "name": "host-run data migration on upgrade/rollback",
+      "kind": "gap",
+      "observed": "none (app-owned, forward only)",
+      "expectedToday": "none (app-owned, forward only)",
+      "changed": false,
+      "detail": ""
+    }
+  ]
+}
