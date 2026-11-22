@@ -94,6 +94,9 @@ Single objects are wrapped under their name and lists under the plural name; the
 | `GET /work-orders/{id}/deliverable` · `POST /work-orders/{id}/deliverable/{step}` | `{deliverable}` · `{deliverable, repeated}` (§ Deliverables) |
 | `GET/POST /orgs/{o}/release-records` · `GET /orgs/{o}/release-records/{id}[?version=]` · `POST …/{id}/items` · `…/sync` · `…/signoff` · `…/decision` | `{records}` · record view · new version · new version · sign-off · decision (§ Release decision records) |
 | `GET /admin/orgs` · `GET /admin/stats` | `{orgs}` · counts object |
+| `GET /admin/health` (operator only) | `{generatedAt, overall: "healthy"\|"attention", attention:[id], freshWithinMs, components:[{id, label, affectedWorkflow, status: "healthy"\|"degraded"\|"down"\|"stale"\|"unknown", observedAt, ageMs, detail, nextCheck}]}`; components are `signIn`, `events`, `provider`, `backup`. `stale` = not observed within `freshWithinMs`, or no event stream is open right now (no client connected is normal at night, so `events` reads `stale` with the time the last stream closed, never `down`; `down` is the event hub shut down); `unknown` = never observed (neither is `healthy`). `backup` adds `lastBackupAt`, `policyMaxAgeMs`. Backup health reads `unknown` until `tools/portal-drill/backup.py` has been run against the data directory and has written its report; it never reads `healthy` on no evidence. Signals come from live use: event-stream subscribers, gateway calls to the provider, and the `backup-report.json` the backup tool (`tools/portal-drill/backup.py`) writes beside the database |
+| `PUT /admin/health/policy` (operator only) | `{backupMaxAgeHours}` (1 to 8760) → same; audited as `health.policy`. Default 24 h |
+| `GET /admin/health/export` (operator only) | the health report plus `{kind: "portal-health-export", redacted: true, portalVersion, note}`; state and times only, no transcript, secret, member or organisation data; never sent anywhere automatically |
 
 The invite `token` and `url` are returned **once**, by `POST /orgs/{o}/invites`; later reads (`GET …/invites`) never include them.
 
@@ -730,6 +733,23 @@ A new portal must not be taken by whoever reaches it first, so the first account
 5. A portal that already has an operator is unaffected: it creates no code at start, and sign-in and sign-up work as before. `--seed-demo` creates its operator in-process and needs no code.
 
 Covered by `crates/mini-portal/tests/setup_code.rs` and `hosting.rs`.
+
+### Private catalog: importing a signed bundle (Prompt 48)
+
+For a portal on a restricted network. The operator carries a signed catalog bundle in (`bundle.json`, `bundle.json.sig`, `packages/*.minipkg`) and imports it on the server, with no network:
+
+`mini portal import-bundle DIR --trusted-key HEX --operator EMAIL [--data DIR]`
+
+It opens the portal's database directly, so it runs only where the data folder is, on a stopped portal. `HEX` is the Ed25519 public key the operator trusts; Mini's root key does not sign bundles yet, so the operator passes it by hand. The bundle is imported as a whole or not at all. Refusals, each recorded with a reason: `broken_signature`, `malformed`, `unsupported_host` (the bundle needs a newer Mini than this portal runs), `missing_package`, `package_digest_mismatch`, `version_conflict`, `expired`, `superseded` (an older `bundleVersion` than one already imported). Accepted packages appear in the Public catalog and are installed and upgraded through the portal like any other listing.
+
+* `GET /catalog/bundle` (any signed-in user) → `{origins: {"appId@version": {source, signer, bundleSha256}}, lastImport, highestBundleVersion}`. `origins` answers "where did this app come from" for every member. `lastImport` is `{outcome, reason, origin, bundleVersion, packages:[{appId, version}], checkedAt}` for the **operator only**, and `null` for everyone else, so a refusal reason never reaches members. `outcome` is `valid` or one of the refusals above.
+
+Covered by `crates/mini-portal/tests/private_catalog.rs` (the refusals end to end, and the command on a stopped portal) and `crates/mini/tests/private_catalog.rs` (a real host and portal: discover, install, upgrade 1.0.0 to 1.1.0 through the portal alone).
+
+Two behaviours that are deliberate, and that the operator may not expect:
+
+* **Importing the same bundle again is refused as `superseded`.** A bundle is accepted only if its `bundleVersion` is *higher* than `highestBundleVersion`; an equal one counts as already imported, and nothing is re-imported or repaired. To change what is in the catalog, import a bundle with a higher `bundleVersion`. The refusal is recorded as the last import result and leaves the catalog as it was.
+* **An imported app is in the Public catalog, but it appears on an organisation's Catalog screen only after it is offered to that organisation.** Importing does not offer anything to an organisation. Until the operator (or an org admin) requests and approves a listing for the org, members of that org do not see the app on the Catalog screen; `GET /catalog/bundle` still reports its origin. This is not automatic on purpose; whether an import should be offered to the org straight away has not been decided.
 
 ## Seeding (`--seed-demo`)
 

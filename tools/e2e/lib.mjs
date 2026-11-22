@@ -56,6 +56,13 @@ export async function startRealHost(binary) {
   };
 }
 
+/** The dev host's shell page, pointed at the real workspace, or given a whole `context` (account, org, workspace) when one is passed. */
+function shellPage(context, workspaceId) {
+  const html = readFileSync(join(here, "../dev-host/shell.html"), "utf8");
+  if (context) return html.replace('context: { workspace: "local:dev" }', `context: ${JSON.stringify(context)}`);
+  return html.replace('workspace: "local:dev"', `workspace: ${JSON.stringify(workspaceId)}`);
+}
+
 export async function setup() {
   const binary = argBinary();
   const host = binary ? await startRealHost(binary) : await startDevHost({ port: 0 });
@@ -68,8 +75,9 @@ export async function setup() {
   const extra = [];
   const errors = [];
   /** Open app view `app` in the fake shell. Returns { page, frame }. */
+  /** `context`: the whole context the app is handed ({ account, org, workspace }) instead of just the real workspace; real host only. */
   /** `fresh`: give the view its own browser, for long scripts where one shared headless Chrome may not outlive the run. */
-  async function open(app, { theme = "light", slot = "pane", w = 900, h = 580, params, view = "main", onPage, fresh = false } = {}) {
+  async function open(app, { theme = "light", slot = "pane", w = 900, h = 580, params, view = "main", onPage, fresh = false, context } = {}) {
     if (host.install) await host.install(app);
     const owner = fresh ? await launch() : browser;
     if (fresh) extra.push(owner);
@@ -79,7 +87,7 @@ export async function setup() {
     page.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") errors.push(`[${app}] ${m.type()}: ${m.text()}`); });
     page.on("pageerror", (e) => errors.push(`[${app}] pageerror: ${e.message}`));
     // The real host serves no fake shell: borrow the dev host's page (same bridge handshake) for it, pointed at the real workspace.
-    if (host.install) await page.route(`${host.url}/shell*`, (route) => route.fulfill({ contentType: "text/html", body: readFileSync(join(here, "../dev-host/shell.html"), "utf8").replace('workspace: "local:dev"', `workspace: ${JSON.stringify(host.workspaceId)}`) }));
+    if (host.install) await page.route(`${host.url}/shell*`, (route) => route.fulfill({ contentType: "text/html", body: shellPage(context, host.workspaceId) }));
     const q = new URLSearchParams({ app, theme, slot, w, h, view, ...(params ? { params: JSON.stringify(params) } : {}) });
     await page.goto(`${host.url}/shell?${q}`);
     const handle = await page.waitForSelector("#frame");

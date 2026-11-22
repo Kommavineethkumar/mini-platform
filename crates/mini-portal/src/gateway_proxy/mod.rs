@@ -119,6 +119,14 @@ fn send(up: &Upstream) -> MiniResult<ureq::http::Response<ureq::Body>> {
     })
 }
 
+/// Tells the health board how a provider call went. The provider failed when it was unreachable, timed out, answered
+/// `5xx` or `429`, or refused the org's own credentials or access (`refused`); any other reply (including a `4xx` about
+/// the caller's own request) means the provider is usable.
+fn observe(store: &Store, reply: Option<(u16, &[u8])>) {
+    let ok = matches!(reply, Some((s, body)) if !(s >= 500 || s == 429 || refused(s, body).is_some()));
+    store.health().provider_result(ok, mini_contract::now_ms());
+}
+
 /// A provider that refuses the org's own credentials is the admin's problem, not the caller's: say so without echoing
 /// the reply (it may quote the key). A 401 is always the key; a 403 only when the reply's error type or code says so
 /// (`authentication_error`, `invalid_api_key`, ...) - otherwise it is usually the account's access to the model.
@@ -316,7 +324,7 @@ async fn forward(store: Store, route: ProxyRoute, wire: Wire, headers: HeaderMap
 
 async fn once(store: Store, route: ProxyRoute, wire: Wire, up: Upstream, request_id: String) -> MiniResult<Response> {
     let sent = up.payload.len();
-    let (status, ctype, retry_after, bytes) = tokio::task::spawn_blocking(move || -> MiniResult<_> {
+    let joined = tokio::task::spawn_blocking(move || -> MiniResult<_> {
         let mut resp = send(&up)?;
         let status = resp.status().as_u16();
         let limit = if status >= 400 { MAX_ERROR_BODY } else { MAX_REPLY };
@@ -324,7 +332,9 @@ async fn once(store: Store, route: ProxyRoute, wire: Wire, up: Upstream, request
         Ok((status, header_of(&resp, "content-type"), header_of(&resp, "retry-after"), bytes))
     })
     .await
-    .map_err(|e| MiniError::internal(format!("worker failed: {e}")))??;
+    .map_err(|e| MiniError::internal(format!("worker failed: {e}")))?;
+    observe(&store, joined.as_ref().ok().map(|r| (r.0, r.3.as_slice())));
+    let (status, ctype, retry_after, bytes) = joined?;
     if let Some(e) = refused(status, &bytes) {
         return Err(e);
     }
@@ -356,6 +366,7 @@ async fn stream(store: Store, route: ProxyRoute, wire: Wire, up: Upstream, reque
         let mut resp = match send(&up) {
             Ok(r) => r,
             Err(e) => {
+                observe(&w_store, None);
                 let _ = head_tx.send(Err(e));
                 return;
             }
@@ -363,10 +374,12 @@ async fn stream(store: Store, route: ProxyRoute, wire: Wire, up: Upstream, reque
         let status = resp.status().as_u16();
         if status >= 400 {
             let body = resp.body_mut().with_config().limit(MAX_ERROR_BODY).read_to_vec().unwrap_or_default();
+            observe(&w_store, Some((status, &body)));
             let head = Head::Error { status, content_type: header_of(&resp, "content-type"), retry_after: header_of(&resp, "retry-after"), body };
             let _ = head_tx.send(Ok(head));
             return;
         }
+        observe(&w_store, Some((status, &[])));
         let _ = head_tx.send(Ok(Head::Stream { content_type: header_of(&resp, "content-type") }));
         let mut scanner = StreamScanner::new(wire);
         let (mut received, mut buf) = (0usize, [0u8; 8192]);
