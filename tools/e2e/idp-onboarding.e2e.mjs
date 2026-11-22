@@ -58,7 +58,7 @@ async function main() {
   const pw = () => secret(randomBytes(12).toString("base64url"));
   const signIn = async (sub, email, name) => {
     const s = await ok("POST", `/auth/oidc/${SLUG}/start`, null, {});
-    return secret((await ok("POST", `/auth/oidc/${SLUG}/exchange`, null, { state: s.state, codeVerifier: s.codeVerifier, nonce: s.nonce, subject: sub, email, name })).token);
+    return secret((await ok("POST", `/auth/oidc/${SLUG}/exchange`, null, { state: s.state, codeVerifier: s.codeVerifier, nonce: s.nonce, subject: sub, email, name, emailVerified: true })).token);
   };
   const access = async (token) => (await call("GET", `/workspaces/${WS}`, token)).status;
 
