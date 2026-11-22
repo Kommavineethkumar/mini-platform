@@ -573,6 +573,11 @@ pub fn router(state: PortalState) -> Router {
         )
         .route("/orgs/{org}/snapshots/{id}/pin", post(pin_snapshot))
         .route("/snapshots/{token}", get(open_snapshot))
+        .route("/orgs/{org}/handoffs", get(list_handoffs).post(offer_handoff))
+        .route("/orgs/{org}/handoffs/{id}", get(get_handoff))
+        .route("/orgs/{org}/handoffs/{id}/accept", post(accept_handoff))
+        .route("/orgs/{org}/handoffs/{id}/decline", post(decline_handoff))
+        .route("/orgs/{org}/handoffs/{id}/withdraw", post(withdraw_handoff))
         // Decision records (`service::decisions`): versions live beside a task labelled "Decision".
         .route("/tasks/{id}/decision", get(get_decision))
         .route("/tasks/{id}/decision/versions", post(suggest_decision))
@@ -593,11 +598,6 @@ pub fn router(state: PortalState) -> Router {
         .route("/evidence-grants/{id}/revoke", post(revoke_evidence_grant))
         .route("/work-orders/{id}/deliverable", get(get_deliverable))
         .route("/work-orders/{id}/deliverable/{step}", post(step_deliverable))
-        .route("/orgs/{org}/handoffs", get(list_handoffs).post(offer_handoff))
-        .route("/orgs/{org}/handoffs/{id}", get(get_handoff))
-        .route("/orgs/{org}/handoffs/{id}/accept", post(accept_handoff))
-        .route("/orgs/{org}/handoffs/{id}/decline", post(decline_handoff))
-        .route("/orgs/{org}/handoffs/{id}/withdraw", post(withdraw_handoff))
         .route("/workspaces/{ws}/board", get(ws_board).put(put_ws_board))
         .route("/workspaces/{ws}/tasks", post(create_ws_task))
         .route(
@@ -3317,6 +3317,7 @@ async fn step_deliverable(
 }
 
 mod p59_blocked_escalation;
+
 // ---------------------------------------------------------------- run handoffs
 
 /// Runs a handoff transition. A refusal comes back as `Ok(Err(..))` so its audit row commits; it is answered here.

@@ -3819,17 +3819,6 @@ impl Tx for SqliteTx<'_> {
         self.exec("DELETE FROM snapshots WHERE expires_at < ?1", [before])
     }
 
-    fn insert_work_order(&mut self, w: &WorkOrderRow) -> MiniResult<()> {
-        self.exec(
-            &format!("INSERT INTO work_orders({WORK_ORDER_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)"),
-            params![
-                w.id, w.org_id, w.from_workspace_id, w.to_workspace_id, w.requested_by, w.dedupe_key, w.objective,
-                w.acceptance, js(&w.links), w.status.as_str(), w.decided_by, w.decided_at, w.owner_user_id, w.bot_id,
-                w.result.as_ref().map(js), js(&w.history), w.created_at, w.updated_at
-            ],
-        )?;
-        Ok(())
-    }
     fn insert_handoff(&mut self, h: &HandoffRow) -> MiniResult<()> {
         self.exec(
             &format!("INSERT INTO run_handoffs({HANDOFF_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21)"),
@@ -3837,6 +3826,68 @@ impl Tx for SqliteTx<'_> {
                 h.id, h.org_id, h.project_id, h.run_id, h.from_user_id, h.to_user_id, h.status.as_str(), h.version, h.title,
                 h.summary, js(&h.completed_steps), js(&h.evidence), js(&h.decision), js(&h.next_steps), h.choice,
                 h.continue_step, h.reason, h.created_at, h.expires_at, h.decided_at, h.decided_by
+            ],
+        )?;
+        Ok(())
+    }
+    fn handoff_by_id(&mut self, id: &str) -> MiniResult<Option<HandoffRow>> {
+        self.one(&format!("SELECT {HANDOFF_COLS} FROM run_handoffs WHERE id = ?1"), [id], handoff_row)
+    }
+    fn open_handoff_for_run(&mut self, from_user_id: &str, run_id: &str) -> MiniResult<Option<HandoffRow>> {
+        self.one(
+            &format!("SELECT {HANDOFF_COLS} FROM run_handoffs WHERE from_user_id = ?1 AND run_id = ?2 AND status = 'offered'"),
+            [from_user_id, run_id],
+            handoff_row,
+        )
+    }
+    fn handoffs_sent(&mut self, org_id: &str, user_id: &str) -> MiniResult<Vec<HandoffRow>> {
+        self.many(
+            &format!("SELECT {HANDOFF_COLS} FROM run_handoffs WHERE org_id = ?1 AND from_user_id = ?2 ORDER BY created_at DESC, id DESC"),
+            [org_id, user_id],
+            handoff_row,
+        )
+    }
+    fn handoffs_received(&mut self, org_id: &str, user_id: &str) -> MiniResult<Vec<HandoffRow>> {
+        self.many(
+            &format!("SELECT {HANDOFF_COLS} FROM run_handoffs WHERE org_id = ?1 AND to_user_id = ?2 ORDER BY created_at DESC, id DESC"),
+            [org_id, user_id],
+            handoff_row,
+        )
+    }
+    fn decide_handoff(&mut self, d: &HandoffDecision) -> MiniResult<bool> {
+        let changed = self.exec(
+            "UPDATE run_handoffs SET status = ?3, version = version + 1, decided_at = ?4, decided_by = ?5, choice = ?6, \
+             continue_step = ?7, reason = ?8 WHERE id = ?1 AND version = ?2 AND status = 'offered'",
+            params![d.id, d.expected_version, d.status.as_str(), d.decided_at, d.decided_by, d.choice, d.continue_step, d.reason],
+        )?;
+        Ok(changed > 0)
+    }
+    fn expire_handoffs(&mut self, now: i64) -> MiniResult<Vec<HandoffRow>> {
+        let due: Vec<String> = self.many(
+            "SELECT id FROM run_handoffs WHERE status = 'offered' AND expires_at <= ?1 ORDER BY expires_at, id",
+            [now],
+            |r| r.get(0),
+        )?;
+        let mut expired = Vec::with_capacity(due.len());
+        for id in due {
+            let changed = self.exec(
+                "UPDATE run_handoffs SET status = 'expired', version = version + 1, decided_at = ?2 WHERE id = ?1 AND status = 'offered'",
+                params![id, now],
+            )?;
+            if changed > 0 {
+                expired.extend(self.handoff_by_id(&id)?);
+            }
+        }
+        Ok(expired)
+    }
+
+    fn insert_work_order(&mut self, w: &WorkOrderRow) -> MiniResult<()> {
+        self.exec(
+            &format!("INSERT INTO work_orders({WORK_ORDER_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)"),
+            params![
+                w.id, w.org_id, w.from_workspace_id, w.to_workspace_id, w.requested_by, w.dedupe_key, w.objective,
+                w.acceptance, js(&w.links), w.status.as_str(), w.decided_by, w.decided_at, w.owner_user_id, w.bot_id,
+                w.result.as_ref().map(js), js(&w.history), w.created_at, w.updated_at
             ],
         )?;
         Ok(())
@@ -3998,57 +4049,6 @@ impl Tx for SqliteTx<'_> {
     fn kit_names(&mut self, org_id: &str) -> MiniResult<Vec<String>> {
         self.many("SELECT DISTINCT name FROM kits WHERE org_id = ?1 AND retracted_at IS NULL", [org_id], |r| r.get(0))
     }
-    fn handoff_by_id(&mut self, id: &str) -> MiniResult<Option<HandoffRow>> {
-        self.one(&format!("SELECT {HANDOFF_COLS} FROM run_handoffs WHERE id = ?1"), [id], handoff_row)
-    }
-    fn open_handoff_for_run(&mut self, from_user_id: &str, run_id: &str) -> MiniResult<Option<HandoffRow>> {
-        self.one(
-            &format!("SELECT {HANDOFF_COLS} FROM run_handoffs WHERE from_user_id = ?1 AND run_id = ?2 AND status = 'offered'"),
-            [from_user_id, run_id],
-            handoff_row,
-        )
-    }
-    fn handoffs_sent(&mut self, org_id: &str, user_id: &str) -> MiniResult<Vec<HandoffRow>> {
-        self.many(
-            &format!("SELECT {HANDOFF_COLS} FROM run_handoffs WHERE org_id = ?1 AND from_user_id = ?2 ORDER BY created_at DESC, id DESC"),
-            [org_id, user_id],
-            handoff_row,
-        )
-    }
-    fn handoffs_received(&mut self, org_id: &str, user_id: &str) -> MiniResult<Vec<HandoffRow>> {
-        self.many(
-            &format!("SELECT {HANDOFF_COLS} FROM run_handoffs WHERE org_id = ?1 AND to_user_id = ?2 ORDER BY created_at DESC, id DESC"),
-            [org_id, user_id],
-            handoff_row,
-        )
-    }
-    fn decide_handoff(&mut self, d: &HandoffDecision) -> MiniResult<bool> {
-        let changed = self.exec(
-            "UPDATE run_handoffs SET status = ?3, version = version + 1, decided_at = ?4, decided_by = ?5, choice = ?6, \
-             continue_step = ?7, reason = ?8 WHERE id = ?1 AND version = ?2 AND status = 'offered'",
-            params![d.id, d.expected_version, d.status.as_str(), d.decided_at, d.decided_by, d.choice, d.continue_step, d.reason],
-        )?;
-        Ok(changed > 0)
-    }
-    fn expire_handoffs(&mut self, now: i64) -> MiniResult<Vec<HandoffRow>> {
-        let due: Vec<String> = self.many(
-            "SELECT id FROM run_handoffs WHERE status = 'offered' AND expires_at <= ?1 ORDER BY expires_at, id",
-            [now],
-            |r| r.get(0),
-        )?;
-        let mut expired = Vec::with_capacity(due.len());
-        for id in due {
-            let changed = self.exec(
-                "UPDATE run_handoffs SET status = 'expired', version = version + 1, decided_at = ?2 WHERE id = ?1 AND status = 'offered'",
-                params![id, now],
-            )?;
-            if changed > 0 {
-                expired.extend(self.handoff_by_id(&id)?);
-            }
-        }
-        Ok(expired)
-    }
-
     fn skill_names(&mut self, org_id: &str) -> MiniResult<Vec<String>> {
         self.many(
             "SELECT DISTINCT name FROM skills WHERE org_id = ?1 AND retracted_at IS NULL",
@@ -5043,81 +5043,6 @@ mod tests {
         );
     }
 
-    /// Decision records are additive: existing tasks are untouched, versions are decided once, reviews are recorded once.
-    #[test]
-    fn decision_records_are_additive_and_append_only() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut c = Connection::open(dir.path().join("portal.db")).unwrap();
-        c.pragma_update(None, "foreign_keys", "ON").unwrap();
-        migrate_before(&c, "decision_records");
-        c.execute_batch(
-            "INSERT INTO users(id,email,name,password_hash,is_operator,created_at) VALUES('u','a@b.c','A','x',1,1);
-             INSERT INTO orgs(id,slug,name,created_at,created_by) VALUES('o','acme','Acme',1,'u');
-             INSERT INTO workspaces(id,org_id,slug,name,created_at,created_by) VALUES('w','o','eng','Eng',1,'u');
-             INSERT INTO task_boards(id,scope_key,org_id,workspace_id,columns_json,created_at,updated_at) VALUES('b','w','o','w','[]',1,1);
-             INSERT INTO tasks(id,board_id,org_id,workspace_id,title,notes,column_id,position,labels_json,created_by,created_at,updated_at,updated_by)
-               VALUES('d','b','o','w','Storage','## Decision','todo',0,'[\"Decision\"]','u',1,1,'u'),
-                     ('t','b','o','w','Work','','todo',1,'[]','u',1,1,'u');",
-        )
-        .unwrap();
-        let rows = |c: &Connection| -> Vec<String> {
-            let mut st = c.prepare(&format!("SELECT {TASK_COLS} FROM tasks ORDER BY id")).unwrap();
-            let r = st.query_map([], task_row).unwrap();
-            r.map(|t| format!("{:?}", t.unwrap())).collect()
-        };
-        let before = rows(&c);
-        migrate(&c).unwrap();
-        assert_eq!(rows(&c), before, "existing task rows are untouched");
-
-        let tx = c.transaction().unwrap();
-        let mut stx = SqliteTx { tx: &tx, audit_log: Vec::new() };
-        assert!(stx.decision_versions("d").unwrap().is_empty());
-        assert!(stx.decision_refs_for_work(DecisionLinkKind::Task, "t").unwrap().is_empty());
-        let v = DecisionVersion {
-            task_id: "d".into(),
-            version: 1,
-            base_version: None,
-            status: DecisionStatus::Suggested,
-            owner_id: "u".into(),
-            outcome: "Use SQLite".into(),
-            rationale: "Small and local.".into(),
-            evidence: vec![DecisionEvidence { kind: DecisionLinkKind::Task, id: "t".into() }],
-            review_date: Some("2027-01-15".into()),
-            created_by: "u".into(),
-            created_at: 2,
-            decided_by: None,
-            decided_at: None,
-        };
-        stx.insert_decision_version(&v).unwrap();
-        assert!(stx.insert_decision_version(&v).is_err(), "a version number is written once");
-        assert!(stx.decide_decision_version("d", 1, DecisionStatus::Approved, "u", 3).unwrap());
-        assert!(!stx.decide_decision_version("d", 1, DecisionStatus::Declined, "u", 4).unwrap(), "decided once");
-        let stored = stx.decision_versions("d").unwrap();
-        assert_eq!(stored.len(), 1);
-        assert_eq!((stored[0].status, stored[0].decided_at), (DecisionStatus::Approved, Some(3)));
-        assert_eq!((stored[0].evidence.clone(), stored[0].review_date.clone()), (v.evidence.clone(), v.review_date.clone()));
-        let r = DecisionRef {
-            decision_task_id: "d".into(),
-            ref_kind: DecisionLinkKind::Task,
-            ref_id: "t".into(),
-            version: 1,
-            created_by: "u".into(),
-            created_at: 5,
-        };
-        assert!(stx.insert_decision_ref(&r).unwrap());
-        assert!(!stx.insert_decision_ref(&r).unwrap(), "the same review is recorded once");
-        assert_eq!(stx.decision_refs_for_work(DecisionLinkKind::Task, "t").unwrap(), vec![r.clone()]);
-        assert_eq!(stx.decision_refs_for_decision("d").unwrap(), vec![r]);
-        drop(stx);
-        tx.commit().unwrap();
-        // Deleting the decision task takes its versions and reviews with it.
-        c.execute("DELETE FROM tasks WHERE id = 'd'", []).unwrap();
-        let left: i64 = c
-            .query_row("SELECT (SELECT COUNT(*) FROM decision_versions) + (SELECT COUNT(*) FROM decision_refs)", [], |r| r.get(0))
-            .unwrap();
-        assert_eq!(left, 0);
-    }
-
     /// A migrated Portal with one org `o`, a project `p` in it, a project `q` in a second org `o2`, and users u/v/w.
     fn handoff_store(dir: &Path) -> SqliteBackend {
         let path = dir.join("portal.db");
@@ -5283,5 +5208,80 @@ mod tests {
         let status = |id: &'static str| in_tx(&b, move |tx| tx.handoff_by_id(id)).unwrap().unwrap().status;
         assert_eq!(status("later"), HandoffStatus::Offered);
         assert_eq!(status("decided"), HandoffStatus::Declined);
+    }
+
+    /// Decision records are additive: existing tasks are untouched, versions are decided once, reviews are recorded once.
+    #[test]
+    fn decision_records_are_additive_and_append_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut c = Connection::open(dir.path().join("portal.db")).unwrap();
+        c.pragma_update(None, "foreign_keys", "ON").unwrap();
+        migrate_before(&c, "decision_records");
+        c.execute_batch(
+            "INSERT INTO users(id,email,name,password_hash,is_operator,created_at) VALUES('u','a@b.c','A','x',1,1);
+             INSERT INTO orgs(id,slug,name,created_at,created_by) VALUES('o','acme','Acme',1,'u');
+             INSERT INTO workspaces(id,org_id,slug,name,created_at,created_by) VALUES('w','o','eng','Eng',1,'u');
+             INSERT INTO task_boards(id,scope_key,org_id,workspace_id,columns_json,created_at,updated_at) VALUES('b','w','o','w','[]',1,1);
+             INSERT INTO tasks(id,board_id,org_id,workspace_id,title,notes,column_id,position,labels_json,created_by,created_at,updated_at,updated_by)
+               VALUES('d','b','o','w','Storage','## Decision','todo',0,'[\"Decision\"]','u',1,1,'u'),
+                     ('t','b','o','w','Work','','todo',1,'[]','u',1,1,'u');",
+        )
+        .unwrap();
+        let rows = |c: &Connection| -> Vec<String> {
+            let mut st = c.prepare(&format!("SELECT {TASK_COLS} FROM tasks ORDER BY id")).unwrap();
+            let r = st.query_map([], task_row).unwrap();
+            r.map(|t| format!("{:?}", t.unwrap())).collect()
+        };
+        let before = rows(&c);
+        migrate(&c).unwrap();
+        assert_eq!(rows(&c), before, "existing task rows are untouched");
+
+        let tx = c.transaction().unwrap();
+        let mut stx = SqliteTx { tx: &tx, audit_log: Vec::new() };
+        assert!(stx.decision_versions("d").unwrap().is_empty());
+        assert!(stx.decision_refs_for_work(DecisionLinkKind::Task, "t").unwrap().is_empty());
+        let v = DecisionVersion {
+            task_id: "d".into(),
+            version: 1,
+            base_version: None,
+            status: DecisionStatus::Suggested,
+            owner_id: "u".into(),
+            outcome: "Use SQLite".into(),
+            rationale: "Small and local.".into(),
+            evidence: vec![DecisionEvidence { kind: DecisionLinkKind::Task, id: "t".into() }],
+            review_date: Some("2027-01-15".into()),
+            created_by: "u".into(),
+            created_at: 2,
+            decided_by: None,
+            decided_at: None,
+        };
+        stx.insert_decision_version(&v).unwrap();
+        assert!(stx.insert_decision_version(&v).is_err(), "a version number is written once");
+        assert!(stx.decide_decision_version("d", 1, DecisionStatus::Approved, "u", 3).unwrap());
+        assert!(!stx.decide_decision_version("d", 1, DecisionStatus::Declined, "u", 4).unwrap(), "decided once");
+        let stored = stx.decision_versions("d").unwrap();
+        assert_eq!(stored.len(), 1);
+        assert_eq!((stored[0].status, stored[0].decided_at), (DecisionStatus::Approved, Some(3)));
+        assert_eq!((stored[0].evidence.clone(), stored[0].review_date.clone()), (v.evidence.clone(), v.review_date.clone()));
+        let r = DecisionRef {
+            decision_task_id: "d".into(),
+            ref_kind: DecisionLinkKind::Task,
+            ref_id: "t".into(),
+            version: 1,
+            created_by: "u".into(),
+            created_at: 5,
+        };
+        assert!(stx.insert_decision_ref(&r).unwrap());
+        assert!(!stx.insert_decision_ref(&r).unwrap(), "the same review is recorded once");
+        assert_eq!(stx.decision_refs_for_work(DecisionLinkKind::Task, "t").unwrap(), vec![r.clone()]);
+        assert_eq!(stx.decision_refs_for_decision("d").unwrap(), vec![r]);
+        drop(stx);
+        tx.commit().unwrap();
+        // Deleting the decision task takes its versions and reviews with it.
+        c.execute("DELETE FROM tasks WHERE id = 'd'", []).unwrap();
+        let left: i64 = c
+            .query_row("SELECT (SELECT COUNT(*) FROM decision_versions) + (SELECT COUNT(*) FROM decision_refs)", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(left, 0);
     }
 }

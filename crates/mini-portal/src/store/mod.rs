@@ -510,6 +510,7 @@ pub trait Tx: escalation::EscalationTx {
     fn release_insert_action(&mut self, a: &crate::release_decision::ActionRow) -> MiniResult<()>;
     /// Every sign-off and decision of the record, oldest first.
     fn release_actions(&mut self, record_id: &str) -> MiniResult<Vec<crate::release_decision::ActionRow>>;
+
     // run handoffs
     /// Fails with `Conflict` while the run has an offer still `offered`, or one already `accepted`.
     fn insert_handoff(&mut self, h: &HandoffRow) -> MiniResult<()>;
