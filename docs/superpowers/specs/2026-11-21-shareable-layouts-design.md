@@ -1,6 +1,6 @@
 # Shareable layouts — design
 
-Date: 2026-11-21. Branch: `shareable-layouts`. Status: awaiting approval.
+Date: 2026-11-21. Branch: `shareable-layouts`. Status: implemented (2026-11-22, branch `shareable-layouts-impl`; see "Implemented" at the end).
 
 ## Intent
 
@@ -302,3 +302,87 @@ sharing to a person falls back to approach 1 (a file) for that lane only.
 
 File layout, names, the card's visual design, exact wording, and how the
 codec is shared between the shell and the Dashboard.
+
+## Implemented (2026-11-22)
+
+Approved and built as option 2: no new Portal tables, routes, jobs or migrations.
+
+### Re-checked against main on 2026-11-22
+
+Every "what exists today" claim still holds. Where the check found more, the build adapted:
+
+- `STORE_BYTES_MAX` (1.5 MB) is in the shell (`ui/shell/src/state/layoutEdit.ts`), not `sdk/types/layoutEdit.ts`. A personal
+  store can be far larger than either lane, so `fits` is a real limit, not a formality.
+- `dashboard_schema()` has a twin in `apps/dashboard/manifest.json` (`orgSettings`), and a test keeps the two equal. The Portal
+  change therefore touched two files: `appconfig.rs` and the manifest.
+- The `layout` setting's description lists `builtin:today`, but `dashboard_layout()` refused it, so a team layout with the
+  Today widget could not be published. Fixed: the validator now accepts `today`, and a test covers it.
+- The host's `org-config` route answers 404 when the app is not installed. Team layouts therefore need the Dashboard installed
+  on that Mini, and without it Mini shows no team layout.
+- Proposals need a workspace or project conversation. Open channels already exist (`open: true`, joined by asking for the title
+  again), so proposals go to the open channel "Mini layouts" in that scope. A manager's Mini joins it before reading.
+- Top-bar action choices (`topbar.actions.<appId>`) are stored outside `LayoutEditStore` and are **not carried** in v1.
+- No screen shows a person a message from another person, in `ui/shell` or in `apps/` (the Agent reads bot work only). The
+  claim stands.
+
+### Measured (the plan's first task)
+
+A heavily customised shell part was measured, with every region setting padding, margin, gap, radius, border and weight
+(about 125 bytes per region; `sdk/js/test/layoutBundle.test.ts`):
+
+- 120 regions fit a 16 KB message.
+- 180 regions come to about 23 KB. That is too large for a message but fits the 64 KB setting.
+
+Lane 1 (a file) was therefore built as the fallback for a person. Too large for a message, the Share dialog says which part is
+largest and offers "Save as a file instead". "Open a layout file…" in the picker reads the file like any received layout and
+needs no Portal.
+
+### What was built
+
+- **Codec** `sdk/types/layoutBundle.ts` (`@mini/types/layoutBundle`), used by both the shell and the Dashboard. It provides
+  `encodeBundle`, `decodeBundle` (the arrangement parser is passed in), `fits`, `pickParts`, the message format
+  (`layoutSubject` / `layoutMessageBody` / `parseLayoutMessage`) and `revOf` (a hash of canonical, key-sorted JSON).
+  - `MIGRATIONS` is a scaffold: v1 is the first version.
+  - A newer layout, or one with nothing usable, is refused whole.
+  - Unknown fields, regions and apps are dropped and named.
+  - It never carries `sites` or `workspaces`.
+  - Golden fixture: `sdk/js/test/fixtures/layout-bundle-v1.json`.
+- **Portal**: `shellLayout` (json, default `{}`, stored opaque) and `shellLayoutMode` (`suggested` | `fixed`) are added to
+  `dashboard_schema()` and the manifest. Tests are in `appconfig.rs` and `tests/appconfig.rs`: opaque round trip, who may write
+  at each level, project beats workspace, the 64 KB cap, and the pinned "is not a setting of" text that Mini turns into "Your
+  Portal needs an update…".
+- **Shell** (`ui/shell/src/state/sharedLayouts.ts`, `frame/LayoutPicker.tsx`, `frame/ShareLayoutDialog.tsx`):
+  - **Saved layouts.** An entry can carry `look`, `dashboard`, `lookOnly` and `base`, all validated in `parseSavedLayout`. Save a
+    copy is refused when 40 layouts are already saved, and never evicts one.
+  - **Share to a person.** "Share…" is on each saved layout, on "Share what's on screen…" and in the layout editor's save dialog.
+    The person picks someone from the org directory and the parts. Mini sends one direct message to that person.
+  - **Shared with me.** It lists Preview, Save a copy and Apply. The sender shown is the Portal's, never the bundle's own `from`.
+    Apply sets the look as "My layout", with an Undo toast that puts the old one back.
+  - **Team layout.** "Make this the team layout…" is offered only to the workspace admin, the project manager or an org
+    owner/admin. Publishing makes two writes: the shell parts go to `shellLayout`, and the Dashboard part goes to its existing
+    `layout` setting. An old Portal therefore still takes the Dashboard part.
+    - Members read the team layout through `org-config` (cached offline).
+    - Suggested: members with no own layout follow it, with "Use my layout" / "Use team layout" to switch. Saving "My layout"
+      stops following.
+    - Fixed: the team's regions are layered over the person's own, and the editor refuses to change those regions, with the
+      reason shown. The existing guards (`shellCss`: way back, locked keys) still apply.
+    - The team's panes are applied once per team value, so people can still move panes afterwards.
+    - A team value that cannot be decoded is ignored for members and shown as an error to managers.
+  - **Clone and propose.** "Make my own copy" saves the copy with `base`, and "Propose to team" sends it to the scope's
+    "Mini layouts" channel. Managers see these under "Proposed changes" with "Make this the team layout". If `rev` differs from
+    the current team layout, Mini asks first. Proposals are never merged: accepting replaces the team layout.
+- **Dashboard** (`apps/dashboard/src/core/layoutPart.ts`, `inbox.ts`, `worker.ts`, `manifest.json`):
+  - `dashboard.widgets.list.v1` also returns the part (custom widgets are counted, not carried).
+  - The new `dashboard.layout.apply.v1` action queues a received part in the existing inbox. The Dashboard applies it as the
+    person's own (`edited`), and a fixed team Dashboard still wins.
+
+### Not done / left open
+
+- `packages/catalog.json` was not regenerated. It still lists the Dashboard's old actions and settings until the next pack.
+- Top-bar action choices are not carried (see above).
+- The arrangement of a `fixed` team layout is applied once per team value but not locked. People can still move panes; only the
+  editor's regions are read-only.
+- Received layouts are read from the 30 most recent direct conversations and the last 100 messages of each.
+- The repo rule of at most 5 files per phase was not kept for phases 2, 4 and 5. They share one state module and one picker, so
+  they were built and committed together.
+
