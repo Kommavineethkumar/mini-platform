@@ -11,6 +11,7 @@ pub mod collab;
 pub mod decisions;
 pub mod deliverable;
 pub mod evidence_grant;
+pub mod external_review;
 pub mod gateway;
 pub mod handoffs;
 pub mod gateway_log;

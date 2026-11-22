@@ -39,7 +39,32 @@ export type OrgNotification = OrgNotificationBase & (
   | { kind: "review_requested"; taskId: string }
 );
 
+/** Whether Mini's copy of a linked external review is up to date (Prompt 39). */
+export type ExternalReviewState = "current" | "stale" | "no_access" | "disconnected";
+
+/**
+ * A pull request or issue linked to the Mini task that holds its review (Prompt 39). `item` is a read-only mirror of the
+ * provider's fields (`mirrored`); the task's own fields (`miniOwned`) belong to Mini and a sync never changes them.
+ */
+export interface ExternalReview {
+  id: string;
+  taskId: string;
+  projectId: string;
+  source: { id: string; provider: string; scope: string; status: "active" | "no_access" | "disconnected" };
+  item: { kind: "pull_request" | "issue"; number: number; title: string; url: string; state: string; author: string; updatedAt: number };
+  state: ExternalReviewState;
+  /** The last successful update. */
+  lastSyncedAt: number;
+  /** The last failed attempt, and why (cleared by the next success). */
+  lastCheckAt: number | null;
+  lastError: string | null;
+  mirrored: string[];
+  miniOwned: string[];
+}
+
 export interface OrgNotificationBase {
+  /** Present when the row's task holds a linked external review. */
+  externalReview?: ExternalReview;
   id: string;
   /** The comment, the message, or (for an assignment) the task's title. */
   body: string;

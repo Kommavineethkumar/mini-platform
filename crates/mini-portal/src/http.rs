@@ -49,6 +49,8 @@ pub(crate) struct Inner {
     pub relay: crate::relay::RelayHub,
     /// Mail between orgs and portals (docs/design/company-and-federation.md § 3).
     pub federation: crate::federation::Federation,
+    /// Where linked external reviews are read from (Prompt 39): a local simulator or nothing.
+    pub review_provider: std::sync::RwLock<Option<Arc<dyn crate::service::external_review::ReviewProvider>>>,
 }
 
 impl PortalState {
@@ -62,6 +64,16 @@ impl PortalState {
     /// that has not chosen. Set at start from `PortalConfig::shared_bots` or `MINI_PORTAL_SHARED_BOTS`; tests flip it here.
     pub async fn set_shared_bots_default(&self, on: bool) -> mini_contract::MiniResult<()> {
         self.store.write(move |tx| tx.put_portal_setting(crate::service::bots::SHARED_BOTS_DEFAULT, if on { "1" } else { "0" })).await
+    }
+
+    /// The provider linked external reviews are read from (Prompt 39). `MINI_PORTAL_REVIEW_SIMULATOR` sets a loopback
+    /// simulator at start; tests put an in-process [`crate::service::external_review::ReviewSimulator`] here.
+    pub fn set_review_provider(&self, p: Option<Arc<dyn crate::service::external_review::ReviewProvider>>) {
+        *self.inner.review_provider.write().unwrap_or_else(|e| e.into_inner()) = p;
+    }
+
+    pub fn review_provider(&self) -> Option<Arc<dyn crate::service::external_review::ReviewProvider>> {
+        self.inner.review_provider.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     /// Federation's settings, keys, peer cache and outbox wake-up.
@@ -675,6 +687,7 @@ pub fn router(state: PortalState) -> Router {
         .merge(crate::federation::routes::api())
         .merge(crate::compute_pool::routes::api())
         .merge(p59_blocked_escalation::routes())
+        .merge(p39_external_review::routes())
         .merge(crate::federation::share::api())
         .fallback(not_found);
 
@@ -3386,3 +3399,4 @@ async fn withdraw_handoff(
 ) -> ApiResult {
     handoff_write!(s, c, |tx, u| service::handoffs::withdraw(tx, u, &org, &id, b))
 }
+mod p39_external_review;
