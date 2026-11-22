@@ -40,8 +40,9 @@ function fixture(now: { t: number }): { env: CheckEnv; f: Fixture; ctx: Context 
     ],
     fail: new Map(), published: [], posts: 0, views: new Map(), kv: new Map(), hostEntries: new Map(),
   };
-  const refuse = (path: string, commit: () => void) => {
-    for (const [prefix, e] of f.fail) if (path.startsWith(prefix)) { if (e.afterCommit) commit(); throw Object.assign(new Error(e.message), { status: e.status, code: e.code }); }
+  // A key is a path prefix, or `POST <path>` for one method and that exact path.
+  const refuse = (path: string, commit: () => void, method = "GET") => {
+    for (const [key, e] of f.fail) if (/^(GET|POST) /.test(key) ? key === `${method} ${path}` : path.startsWith(key)) { if (e.afterCommit) commit(); throw Object.assign(new Error(e.message), { status: e.status, code: e.code }); }
     return undefined;
   };
   const client: Client = {
@@ -53,7 +54,7 @@ function fixture(now: { t: number }): { env: CheckEnv; f: Fixture; ctx: Context 
         f.posts++;
         const existing = f.published.find(p => p.key === body.checkKey && p.period === body.period);
         const commit = () => { if (!f.published.find(p => p.key === body.checkKey && p.period === body.period)) f.published.push({ key: body.checkKey, period: body.period, id: `pup_${f.published.length + 1}`, title: body.title, body: body.body }); };
-        refuse(path, commit);
+        refuse(path, commit, "POST");
         if (existing) return { update: { id: existing.id }, publication: { updateId: existing.id, createdAt: now.t }, created: false } as T;
         commit();
         const p = f.published.at(-1)!;
@@ -61,7 +62,7 @@ function fixture(now: { t: number }): { env: CheckEnv; f: Fixture; ctx: Context 
       }
       refuse(path, () => {});
       if (path === "me") return { user: f.me } as T;
-      if (path === "projects/prj_1/members") return { members: f.members } as T;
+      if (path === "projects/prj_1/check-digests/audience") return { readers: f.members } as T;
       if (path === "projects/prj_1/board") return { board: { columns: [{ id: "todo" }, { id: "doing" }, { id: "review" }, { id: "done" }] }, tasks: f.tasks } as T;
       const seen = /^project-updates\/([^/]+)\/seen$/.exec(path);
       if (seen) { const names = f.views.get(seen[1]!) ?? []; return { count: names.length, seen: names.map(name => ({ name })) } as T; }
@@ -357,7 +358,7 @@ describe("loss of the owner's access", () => {
   it("losing write access at publish time pauses instead of retrying", async () => {
     const now = { t: iso("2026-11-10T00:00:00Z") };
     const fx = await approvedFirst(now);
-    fx.f.fail.set("projects/prj_1/check-digests", { status: 403, code: "forbidden", message: "You don't have permission to do that here." });
+    fx.f.fail.set("POST projects/prj_1/check-digests", { status: 403, code: "forbidden", message: "You don't have permission to do that here." });
     now.t = iso("2026-11-23T08:00:01Z");
     const r = await runCheck(fx.env, { checkId: fx.check.id, scheduledFor: iso("2026-11-23T08:00:00Z") });
     expect(r.run).toMatchObject({ status: "blocked_access", failure: { stage: "publish", retryable: false } });
@@ -381,7 +382,7 @@ describe("reconnect", () => {
     const now = { t: iso("2026-11-10T00:00:00Z") };
     const fx = await approvedFirst(now);
     // The portal stores the digest, then the connection drops before the answer arrives.
-    fx.f.fail.set("projects/prj_1/check-digests", { message: "network down", afterCommit: true });
+    fx.f.fail.set("POST projects/prj_1/check-digests", { message: "network down", afterCommit: true });
     const w48 = iso("2026-11-23T08:00:00Z");
     now.t = w48 + 1000;
     const lost = await runCheck(fx.env, { checkId: fx.check.id, scheduledFor: w48 });
@@ -401,7 +402,7 @@ describe("reconnect", () => {
   it("a reconnect after the audience grew holds the run for the owner instead of publishing to new people", async () => {
     const now = { t: iso("2026-11-10T00:00:00Z") };
     const fx = await approvedFirst(now);
-    fx.f.fail.set("projects/prj_1/check-digests", { message: "network down" });
+    fx.f.fail.set("POST projects/prj_1/check-digests", { message: "network down" });
     const w48 = iso("2026-11-23T08:00:00Z");
     now.t = w48 + 1000;
     expect((await runCheck(fx.env, { checkId: fx.check.id, scheduledFor: w48 })).run!.status).toBe("publishing");
@@ -454,5 +455,95 @@ describe("gathering", () => {
     expect(gatherInputs(tasks, "done", at, "Asia/Tokyo", DEFAULT_FILTERS).overdueTests).toHaveLength(0);
     expect(gatherInputs(tasks, "done", at + DAY, "Asia/Tokyo", DEFAULT_FILTERS).overdueTests).toHaveLength(1);
     expect(zoneOffsetMinutes("Asia/Tokyo", at)).toBe(540);
+  });
+});
+
+describe("changing a check", () => {
+  it("re-saving after the audience grew does not carry the approval over", async () => {
+    const now = { t: iso("2026-11-10T00:00:00Z") };
+    const fx = await approvedFirst(now);
+    fx.f.members.push({ userId: "usr_new", name: "Newcomer" });
+    const p = await previewCheck(fx.env, fx.ctx, { schedule: MONDAY_9_BERLIN });
+    expect(p.audience.map(m => m.name)).toContain("Newcomer");
+    await saveCheckFromPreview(fx.env, fx.ctx, { id: fx.check.id, schedule: MONDAY_9_BERLIN, previewHash: p.scopeHash });
+    expect((await loadCheck(fx.env, fx.check.id))!.approval).toBeUndefined();
+    now.t = iso("2026-11-23T08:00:01Z");
+    expect((await runCheck(fx.env, { checkId: fx.check.id, scheduledFor: iso("2026-11-23T08:00:00Z") })).run!.status).toBe("awaiting_approval");
+    expect(fx.f.posts).toBe(1);
+  });
+
+  it("re-saving with other filters asks again; with the same scope keeps the approval", async () => {
+    const now = { t: iso("2026-11-10T00:00:00Z") };
+    const fx = await approvedFirst(now);
+    const same = await previewCheck(fx.env, fx.ctx, { schedule: { ...MONDAY_9_BERLIN, time: "10:00" } });
+    await saveCheckFromPreview(fx.env, fx.ctx, { id: fx.check.id, schedule: { ...MONDAY_9_BERLIN, time: "10:00" }, previewHash: same.scopeHash });
+    expect((await loadCheck(fx.env, fx.check.id))!.approval).toBeDefined();
+    const wider = { schedule: MONDAY_9_BERLIN, filters: { testLabels: ["test", "qa", "e2e"] } };
+    const p = await previewCheck(fx.env, fx.ctx, wider);
+    await saveCheckFromPreview(fx.env, fx.ctx, { id: fx.check.id, ...wider, previewHash: p.scopeHash });
+    expect((await loadCheck(fx.env, fx.check.id))!.approval).toBeUndefined();
+  });
+
+  it("re-saving never un-pauses a check held for its audience or for lost access", async () => {
+    const now = { t: iso("2026-11-10T00:00:00Z") };
+    const fx = await approvedFirst(now);
+    fx.f.members.push({ userId: "usr_new", name: "Newcomer" });
+    now.t = iso("2026-11-23T08:00:01Z");
+    await runCheck(fx.env, { checkId: fx.check.id, scheduledFor: iso("2026-11-23T08:00:00Z") });
+    const p = await previewCheck(fx.env, fx.ctx, { schedule: MONDAY_9_BERLIN });
+    await saveCheckFromPreview(fx.env, fx.ctx, { id: fx.check.id, schedule: MONDAY_9_BERLIN, previewHash: p.scopeHash });
+    expect(await loadCheck(fx.env, fx.check.id)).toMatchObject({ status: "paused", pausedReason: "scope_widened" });
+    expect(fx.f.hostEntries.get("pc.chk1")!.enabled).toBe(false);
+  });
+
+  it("only the person or Check-ins' own view may save, resume, remove or approve; an agent or another app may not", async () => {
+    const now = { t: iso("2026-11-22T10:00:00Z") };
+    const fx = fixture(now);
+    const p = await previewCheck(fx.env, fx.ctx, { schedule: MONDAY_9_BERLIN });
+    await expect(saveCheckFromPreview(fx.env, fx.ctx, { schedule: MONDAY_9_BERLIN, previewHash: p.scopeHash }, { kind: "agent", appId: "dev.mini.agent" })).rejects.toMatchObject({ code: "forbidden" });
+    await expect(saveCheckFromPreview(fx.env, fx.ctx, { schedule: MONDAY_9_BERLIN, previewHash: p.scopeHash }, { kind: "app", appId: "dev.mini.recipes" })).rejects.toMatchObject({ code: "forbidden" });
+    const { check } = await saveCheckFromPreview(fx.env, fx.ctx, { schedule: MONDAY_9_BERLIN, previewHash: p.scopeHash }, { kind: "app", appId: "dev.mini.checkin" });
+    const at = nextWindow(check.schedule, now.t);
+    now.t = at + 1000;
+    await runCheck(fx.env, { checkId: check.id, scheduledFor: at });
+    await expect(approveRun(fx.env, { checkId: check.id, period: "2026-W48" }, { kind: "app", appId: "dev.mini.recipes" })).rejects.toMatchObject({ code: "forbidden" });
+    expect((await approveRun(fx.env, { checkId: check.id, period: "2026-W48" }, { kind: "app", appId: "dev.mini.checkin" })).run.status).toBe("published");
+    // Pausing is always allowed (it can only stop things); resuming is not.
+    await setPaused(fx.env, check.id, true, { kind: "agent" });
+    await expect(setPaused(fx.env, check.id, false, { kind: "agent" })).rejects.toMatchObject({ code: "forbidden" });
+  });
+
+  it("a run that waits for approval still moves the host entry across a daylight-saving change", async () => {
+    const now = { t: iso("2026-10-14T00:00:00Z") };
+    const fx = await scheduled(now);
+    expect(fx.f.hostEntries.get("pc.chk1")).toMatchObject({ tzOffsetMinutes: 120 });
+    const w = iso("2026-10-19T07:00:00Z");
+    now.t = w + 1000;
+    expect((await runCheck(fx.env, { checkId: fx.check.id, scheduledFor: w })).run!.status).toBe("awaiting_approval");
+    // The next window (26 October) is after the change.
+    expect(fx.f.hostEntries.get("pc.chk1")).toMatchObject({ daily: "09:00", tzOffsetMinutes: 60 });
+  });
+
+  it("opening Check-ins re-sets the host entry for the zone's current offset", async () => {
+    const now = { t: iso("2026-10-14T00:00:00Z") };
+    const fx = await scheduled(now);
+    now.t = iso("2026-10-21T00:00:00Z");
+    await listChecks(fx.env);
+    expect(fx.f.hostEntries.get("pc.chk1")).toMatchObject({ tzOffsetMinutes: 60 });
+  });
+
+  it("after access is back, Run this week now re-runs the week that was stopped", async () => {
+    const now = { t: iso("2026-11-10T00:00:00Z") };
+    const fx = await approvedFirst(now);
+    fx.f.fail.set("projects/prj_1", { status: 403, code: "forbidden", message: "No." });
+    now.t = iso("2026-11-23T08:00:01Z");
+    expect((await runCheck(fx.env, { checkId: fx.check.id, scheduledFor: iso("2026-11-23T08:00:00Z") })).run!.status).toBe("blocked_access");
+    fx.f.fail.clear();
+    await setPaused(fx.env, fx.check.id, false);
+    const again = await runCheck(fx.env, { checkId: fx.check.id, trigger: "manual" });
+    expect(again.duplicate).toBeUndefined();
+    expect(again.run).toMatchObject({ status: "published", period: "2026-W48" });
+    // A published week is still never re-run by hand.
+    expect((await runCheck(fx.env, { checkId: fx.check.id, trigger: "manual" })).duplicate).toBe(true);
   });
 });

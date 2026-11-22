@@ -23,8 +23,9 @@ the firing (as the schedule queue is), and one durable status per run (as Prompt
 ## Shape
 
 * **Check** (`apps/checkin/src/projectcheck.ts`): the owner, the pinned org/workspace/project, the filters (test labels
-  `test`/`qa`, review column `review` or a pending approval, stale after 3 days), the audience (the project's member list
-  when it was pinned), the schedule (weekday, `HH:MM` and an IANA zone), `active`/`paused` with a reason, and the approval
+  `test`/`qa`, review column `review` or a pending approval, stale after 3 days), the audience (everyone the portal lets
+  open the project when it was pinned, from `GET /projects/{p}/check-digests/audience`: org admins, workspace members and
+  project members, not only the project's own member list), the schedule (weekday, `HH:MM` and an IANA zone), `active`/`paused` with a reason, and the approval
   (`scopeHash`). It is kept in the app's storage on the owner's host. The delivery target is fixed to `project_update`.
 * **Run**: one per ISO week in the check's zone (`period`, e.g. `2026-W48`) with its status, trigger, attempts, duplicate
   wakes, what was gathered, the audience, the digest, the failure (stage, message and whether it is retryable), and the
@@ -35,8 +36,11 @@ the firing (as the schedule queue is), and one durable status per run (as Prompt
 * **Portal** (`crates/mini-portal/src/service/check_digests.rs`): `POST /projects/{p}/check-digests` publishes once per
   `(project, checkKey, period)` and needs `WriteTasks`. `/project-updates/{id}/seen` records and reads who opened a
   digest. See docs/PORTAL_API.md under Project management.
-* **Worker actions** (`checkin.check.*.v1`): preview, save, pause, run (the host fires it), approve (a person only, never an
-  agent or an app), list and remove. **UI**: the Check-ins *Weekly check* tab (`src/CheckPanel.tsx`).
+* **Worker actions** (`checkin.check.*.v1`): preview, save, pause, run (the host fires it), approve, list and remove.
+  Save, resume, remove and approve need the person: `actor.kind === "user"`, or Check-ins' own view
+  (`app` / `dev.mini.checkin`, which is what a view's `mini.call` to its own worker carries). An agent or another app is
+  refused. Pausing is open to any caller, because it can only stop things. Re-saving keeps the approval only when the
+  new scope hash is the same, and never un-pauses the check. **UI**: the Check-ins *Weekly check* tab (`src/CheckPanel.tsx`).
 
 ## What the owner can tell
 
@@ -59,12 +63,17 @@ Tests: `apps/checkin/test/projectcheck.test.ts`, `apps/checkin/test/ui.check.tes
 | First publication | The first run is `awaiting_approval` and posts nothing. Only `actor.kind === "user"` may approve, and the approval is bound to `scopeHash` | "the first publication waits for the owner…" |
 | Missed window | The host keeps only the newest missed window, for 18 hours. Weeks with no run are written down as `missed` on the next wake and when the owner opens the app, and are never run late. Weeks skipped while paused are `skipped_paused`, and resuming does not catch them up | `missed windows` (3 tests) |
 | Duplicate wake | The period is the run's identity. A second wake, or "Run now", for a settled week only counts `duplicateWakes`. Two of the owner's devices publish once, because the portal key holds no device id. A run stuck in `running` for more than 10 minutes may be run again | `duplicate wakes` (3 tests); Portal `a_period_is_published_once_whatever_wakes_it` |
-| Time zone / daylight saving | Windows are computed in the IANA zone. A time skipped by spring-forward runs as the clock jumps. A time repeated by fall-back runs once. The host entry is set again for the offset at the next window after every run and save. A host that fires at the old offset is still in the same week. Changing the zone mid-week does not run the week again | `time zones and daylight saving` (5 tests) |
+| Time zone / daylight saving | Windows are computed in the IANA zone. A time skipped by spring-forward runs as the clock jumps. A time repeated by fall-back runs once. The host entry is set again for the offset at the next window after every run (whatever its outcome), every save and pause, and every time the owner opens the list. A host that fires at the old offset is still in the same week. Changing the zone mid-week does not run the week again | `time zones and daylight saving` (5 tests) |
 | Provider outage | `failed` at stage `provider`, retryable, nothing posted, and the check stays active. A retry publishes once. A portal 5xx while gathering is also a retryable failure, never lost access | `provider outage` (2 tests) |
 | Owner's access lost | A 401/403/404 on reading or publishing, or someone else signed in on the device, makes the run `blocked_access`. Nothing is gathered or posted, the check is paused (`owner_access_lost`) and its host entry turned off, and later wakes are `skipped_paused`. Resuming proves the access is back | `loss of the owner's access` (3 tests); Portal `an_owner_who_lost_access_cannot_publish…` |
 | Reconnect: no double publish | A lost answer leaves the run `publishing` with the digest it was about to post. The retry posts the same digest, and the portal returns the first update (`created:false`) | "a publication whose answer was lost…" |
 | Reconnect: no silent widening | Before publishing, including on resume, the run reads the project's members again. Anyone new makes the run `held_scope` and pauses the check (`scope_widened`) until the owner approves the new audience. An approval for an audience that changed again is refused (`scope_changed`). Fewer readers stay within the approval | "a reconnect after the audience grew…", "an approval for an audience that changed again…", "fewer readers…" |
 | Never outside Mini | The only target is a project update. The portal audits `project_check.publish` without the title or body, so a webhook learns only that a digest was published | Portal `a_digest_never_leaves_mini_through_a_webhook`; worker manifest test |
+| Project health | A digest never sets the project's `effectiveHealth` or "latest check-in", so an all-clear digest cannot hide a person's off-track check-in | Portal `a_digest_never_sets_the_projects_health_or_latest_check_in` |
+
+Decision for the integrator: an org webhook that takes every audit row (`events: ["*"]`) still receives
+`project_check.publish` with ids only. This is the org's audit feed, and it is kept rather than suppressed. The digest's
+text never leaves Mini.
 
 ## Not done
 
@@ -73,3 +82,7 @@ Tests: `apps/checkin/test/projectcheck.test.ts`, `apps/checkin/test/ui.check.tes
 * A digest published by hand on the Portal is not linked to the check. Deleting a published digest does not reopen its
   week.
 * There is no real model provider, only the mock.
+* No live event is sent when a digest is published (`project_check.publish` has no event mapping), so teammates' open
+  feeds show it on their next refresh.
+* "Run this week now" re-runs a week that was stopped, skipped or missed. A published week, or one that waits for the
+  owner, is never re-run.

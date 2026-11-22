@@ -6,15 +6,18 @@
 //! * [`publish`] posts the digest as an ordinary project update, at most once per `(project, checkKey, period)`. A second
 //!   call for the same period (a duplicate wake, a retry after the answer was lost, the owner's other device) returns the
 //!   first update with `created: false` and writes nothing. The caller needs `WriteTasks` on the project at that moment,
-//!   so an owner who lost access cannot publish. It is audited as `project_check.publish`, which has no event mapping:
-//!   no webhook or federation delivery carries a digest out of Mini.
+//!   so an owner who lost access cannot publish. It is audited as `project_check.publish` with ids only (no title, no
+//!   body): an org webhook that takes every audit row learns that a digest was published, never what it said, and no
+//!   live event or federation delivery carries it. A digest never sets the project's health or latest check-in.
+//! * [`audience`] lists everyone who can open the project (and so read the digest): org owners and admins, workspace
+//!   members and project members who pass `ViewProject`, not only the project's own member list.
 //! * [`mark_seen`] records the first time someone other than the author opened an update; [`seen`] reads it back
 //!   (names for the author and project managers, a count for everyone else who can view the project).
 
 use super::audit;
 use super::orgs::find_project;
 use super::project_management::update_json;
-use crate::model::{ProjectHealth, ProjectUpdate, User};
+use crate::model::{MemberScope, MemberStatus, ProjectHealth, ProjectUpdate, User};
 use crate::perm::{self, Perm, Target};
 use crate::redact;
 use crate::store::check_digest::CheckPublication;
@@ -80,10 +83,34 @@ pub fn publish(tx: &mut dyn Tx, user: &User, project_id: &str, b: Value, now: i6
     tx.insert_project_update(&update)?;
     let p = CheckPublication { project_id: project.id.clone(), check_key, period, update_id: update.id.clone(), author_id: user.id.clone(), created_at: now };
     tx.check_publication_insert(&p)?;
-    // Not `project_update.create`: that one is mapped to an event a webhook may carry out of Mini.
+    // Not `project_update.create`: its detail carries the title, and it is mapped to a live event.
     audit(tx, Some(&update.org_id), Some(user), "project_check.publish", "project_update", &update.id,
         json!({"workspaceId": update.workspace_id, "projectId": update.project_id, "checkKey": p.check_key, "period": p.period}))?;
     Ok(json!({"update": update_json(tx, &update)?, "publication": publication_json(&p), "created": true}))
+}
+
+/// `GET /projects/{p}/check-digests/audience` → `{readers: [{userId, name}]}`: who can read what is published there.
+/// For the publisher (`WriteTasks`), so a check can show its owner the real audience and notice when it grows.
+pub fn audience(tx: &mut dyn Tx, user: &User, project_id: &str) -> MiniResult<Value> {
+    let project = find_project(tx, project_id)?;
+    let target = Target::Project(project.id.clone());
+    perm::require(tx, user, Perm::WriteTasks, &target)?;
+    let mut ids: std::collections::BTreeSet<String> = tx
+        .org_members(&project.org_id)?
+        .into_iter()
+        .filter(|(m, _)| m.status == MemberStatus::Active && m.role.is_admin())
+        .map(|(m, _)| m.user_id)
+        .collect();
+    ids.extend(tx.scope_members(MemberScope::Workspace, &project.workspace_id)?.into_iter().map(|m| m.user_id));
+    ids.extend(tx.scope_members(MemberScope::Project, &project.id)?.into_iter().map(|m| m.user_id));
+    let mut readers = Vec::new();
+    for id in ids {
+        let Some(person) = tx.user_by_id(&id)? else { continue };
+        if perm::can(tx, &person, Perm::ViewProject, &target)? {
+            readers.push(json!({"userId": person.id, "name": person.name}));
+        }
+    }
+    Ok(json!({"readers": readers}))
 }
 
 fn viewable(tx: &mut dyn Tx, user: &User, update_id: &str) -> MiniResult<ProjectUpdate> {

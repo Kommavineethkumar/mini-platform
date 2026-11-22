@@ -551,6 +551,10 @@ fn rollup_data(tx: &mut dyn Tx, workspace: &Workspace) -> MiniResult<RollupData>
     }
     let mut latest_update_by_project = HashMap::new();
     for update in tx.project_updates_for_workspace(&workspace.id)? {
+        // A recurring check's digest (Prompt 34) is a report, not a person's check-in: it never sets the health.
+        if tx.is_check_digest(&update.id)? {
+            continue;
+        }
         latest_update_by_project
             .entry(update.project_id.clone())
             .or_insert(update);

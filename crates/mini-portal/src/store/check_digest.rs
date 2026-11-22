@@ -26,6 +26,8 @@ pub struct UpdateView {
 pub trait CheckDigestTx {
     fn check_publication(&mut self, project: &str, check_key: &str, period: &str) -> MiniResult<Option<CheckPublication>>;
     fn check_publication_insert(&mut self, p: &CheckPublication) -> MiniResult<()>;
+    /// Whether a project update is a recurring check's digest (kept out of the project's health and latest check-in).
+    fn is_check_digest(&mut self, update_id: &str) -> MiniResult<bool>;
     /// Records the first view; `false` when this person had already been recorded.
     fn update_view_put(&mut self, update_id: &str, user_id: &str, at: i64) -> MiniResult<bool>;
     /// Who saw an update, earliest first.

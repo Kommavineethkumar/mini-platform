@@ -292,11 +292,17 @@ export function mockProvider(state: ProjectCheck["provider"] = "mock"): DigestPr
 
 // ------------------------------------------------------------------------------------------------- the ledger
 
+/** Who may change the check or approve a publication: the person, or the app's own view acting for them, never an agent or another app. */
+export const CHECKIN_APP_ID = "dev.mini.checkin";
+export const isPerson = (a: { kind: string; appId?: string } | undefined) => a?.kind === "user" || (a?.kind === "app" && a.appId === CHECKIN_APP_ID);
 /** A run that is finished for its period: another wake does nothing but count. */
 export const settled = (r: CheckRun) => ["published", "awaiting_approval", "held_scope", "blocked_access", "missed", "skipped_paused"].includes(r.status);
 /** May this period be run (again) now? */
-export function canRun(r: CheckRun | undefined, now: number): "new" | "retry" | "duplicate" {
+export function canRun(r: CheckRun | undefined, now: number, trigger: CheckRun["trigger"] = "schedule"): "new" | "retry" | "duplicate" {
   if (!r) return "new";
+  // The owner asking again ("Run this week now", Retry) re-runs a week that was stopped, skipped or missed, never a
+  // published one or one that waits for them.
+  if ((trigger === "manual" || trigger === "retry") && ["blocked_access", "skipped_paused", "missed"].includes(r.status)) return "retry";
   if (r.status === "failed") return "retry";
   if (r.status === "running" && now - r.startedAt > STALE_RUN_MS) return "retry";
   // `publishing` resumes: the portal publishes a period at most once, so finishing it again cannot post twice.

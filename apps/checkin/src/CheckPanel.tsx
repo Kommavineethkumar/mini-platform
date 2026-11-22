@@ -32,7 +32,7 @@ export function CheckPanel({ ctx }: { ctx: Context }) {
   const [weekday, setWeekday] = useState("1"), [time, setTime] = useState("09:00"), [tz, setTz] = useState(zone()), [preview, setPreview] = useState<Preview | null>(null);
   const reload = useCallback(async () => { try { setList((await call<{ checks: Listed[] }>("checkin.check.list.v1", {})).checks); setError(null); } catch (e) { setError(explain(e)); } }, []);
   useEffect(() => { void reload(); }, [reload, ctx.workspace, ctx.project]);
-  const run = async (fn: () => Promise<unknown>, done?: string) => { setBusy(true); setError(null); setNotice(""); try { await fn(); if (done) setNotice(done); await reload(); } catch (e) { setError(explain(e)); } finally { setBusy(false); } };
+  const run = async (fn: () => Promise<unknown>, done?: string) => { setBusy(true); setError(null); setNotice(""); try { const said = await fn(); const text = typeof said === "string" ? said : done; if (text) setNotice(text); await reload(); } catch (e) { setError(explain(e)); } finally { setBusy(false); } };
   if (personal(ctx) || !ctx.project) return <section class="stack"><p class="muted">A recurring check needs a project in an organisation workspace. Open a project first.</p></section>;
   const input = { weekday: Number(weekday), time, timeZone: tz.trim() };
   const mine = list.filter(l => l.check.scope.project === (ctx.project ?? "").split("/").pop());
@@ -44,7 +44,7 @@ export function CheckPanel({ ctx }: { ctx: Context }) {
       <p class="muted">Owner: {c.owner.name}. Publishes to the project's updates for {c.scope.audience.length} members ({c.scope.audience.map(m => m.name).join(", ")}). {c.approval ? "" : "The first digest waits for your approval."}</p>
       <div class="actions">
         <Button disabled={busy} onClick={() => void run(() => call("checkin.check.pause.v1", { checkId: c.id, paused: c.status === "active" }), c.status === "active" ? "Check paused." : "Check resumed.")}>{c.status === "active" ? "Pause" : "Resume"}</Button>
-        <Button disabled={busy} onClick={() => void run(() => call("checkin.check.run.v1", { checkId: c.id, trigger: "manual" }), "Ran this week's check.")}>Run this week now</Button>
+        <Button disabled={busy} onClick={() => void run(async () => { const r = await call<{ duplicate?: boolean }>("checkin.check.run.v1", { checkId: c.id, trigger: "manual" }); return r?.duplicate ? "This week has already run; nothing was run again." : "Ran this week's check."; })}>Run this week now</Button>
         <Button disabled={busy} onClick={() => void run(() => call("checkin.check.remove.v1", { checkId: c.id }), "Check removed.")}>Remove</Button>
       </div>
       <h3>Runs</h3>{!runs.length && <p class="muted">No runs yet.</p>}

@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS p34_check_publications(
   check_key TEXT NOT NULL, period TEXT NOT NULL,
   update_id TEXT NOT NULL, author_id TEXT NOT NULL, created_at INTEGER NOT NULL,
   PRIMARY KEY(project_id, check_key, period));
+CREATE INDEX IF NOT EXISTS p34_check_publications_update ON p34_check_publications(update_id);
 CREATE TABLE IF NOT EXISTS p34_update_views(
   update_id TEXT NOT NULL REFERENCES project_updates(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -46,6 +47,9 @@ impl CheckDigestTx for SqliteTx<'_> {
             params![p.project_id, p.check_key, p.period, p.update_id, p.author_id, p.created_at],
         )?;
         Ok(())
+    }
+    fn is_check_digest(&mut self, update_id: &str) -> MiniResult<bool> {
+        Ok(self.one("SELECT 1 FROM p34_check_publications WHERE update_id = ?1 LIMIT 1", [update_id], |r| r.get::<_, i64>(0))?.is_some())
     }
     fn update_view_put(&mut self, update_id: &str, user_id: &str, at: i64) -> MiniResult<bool> {
         Ok(self.exec("INSERT OR IGNORE INTO p34_update_views(update_id, user_id, seen_at) VALUES (?1,?2,?3)", params![update_id, user_id, at])? > 0)

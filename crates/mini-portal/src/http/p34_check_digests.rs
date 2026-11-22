@@ -12,6 +12,7 @@ use serde_json::Value;
 pub(super) fn routes() -> Router<PortalState> {
     Router::new()
         .route("/projects/{p}/check-digests", post(publish))
+        .route("/projects/{p}/check-digests/audience", get(audience))
         .route("/project-updates/{id}/seen", get(seen).post(mark_seen))
 }
 
@@ -28,4 +29,9 @@ async fn mark_seen(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<S
 async fn seen(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> ApiResult {
     let user = c.user.clone();
     Ok(Json(s.store.read(move |tx| svc::seen(tx, &user, &id)).await?))
+}
+
+async fn audience(State(s): State<PortalState>, Auth(c): Auth, Path(p): Path<String>) -> ApiResult {
+    let user = c.user.clone();
+    Ok(Json(s.store.read(move |tx| svc::audience(tx, &user, &p)).await?))
 }

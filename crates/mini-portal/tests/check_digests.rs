@@ -32,6 +32,37 @@ fn a_period_is_published_once_whatever_wakes_it() {
 }
 
 #[test]
+fn a_digest_never_sets_the_projects_health_or_latest_check_in() {
+    let p = start();
+    let c = crew(&p);
+    let summary = |p: &TestPortal| p.ok(p.get(&format!("/projects/{}/summary", c.w.project), &c.rahul))["summary"].clone();
+    assert_eq!(p.post(&format!("/projects/{}/updates", c.w.project), &c.rahul, json!({"health": "off_track", "body": "We are stuck", "syncProjectHealth": false})).0, 201);
+    let mut all_clear = digest("2026-W47");
+    all_clear["health"] = json!("on_track");
+    p.ok(p.post(&format!("/projects/{}/check-digests", c.w.project), &c.rahul, all_clear));
+    let s = summary(&p);
+    assert_eq!(s["effectiveHealth"], "off_track", "{s}");
+    assert_eq!(s["latestUpdate"]["body"], "We are stuck");
+}
+
+#[test]
+fn the_audience_is_everyone_who_can_open_the_project() {
+    let p = start();
+    let c = crew(&p);
+    let path = format!("/projects/{}/check-digests/audience", c.w.project);
+    let readers = p.ok(p.get(&path, &c.rahul))["readers"].clone();
+    let names: Vec<&str> = readers.as_array().unwrap().iter().filter_map(|r| r["name"].as_str()).collect();
+    // Workspace members read the project although none of them is on its own member list.
+    assert!(p.ok(p.get(&format!("/projects/{}/members", c.w.project), &c.rahul))["members"].as_array().unwrap().iter().all(|m| m["name"] != "rahul"));
+    for who in ["Admin", "priya", "rahul"] {
+        assert!(names.contains(&who), "{who} can open the project: {names:?}");
+    }
+    assert!(!names.contains(&"olga"), "an org member outside the workspace cannot: {names:?}");
+    let o = p.get(&path, &c.outsider);
+    assert!(o.0 == 403 || o.0 == 404, "{o:?}");
+}
+
+#[test]
 fn an_owner_who_lost_access_cannot_publish_and_bad_input_is_refused() {
     let p = start();
     let c = crew(&p);
