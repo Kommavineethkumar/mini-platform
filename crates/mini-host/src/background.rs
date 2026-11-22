@@ -39,6 +39,9 @@ use tokio::sync::broadcast;
 pub const KEEP_SETTING: &str = "background.keepRunning";
 /// Core setting: start Mini when the person logs in to the computer.
 pub const LOGIN_SETTING: &str = "background.startAtLogin";
+/// Core setting: show Mini's live activity at the MacBook notch (the island window). Default off. It only exists while
+/// Mini runs and keeps nothing alive, so the organization's background rule does not govern it.
+pub const ISLAND_SETTING: &str = "island.notch";
 /// Org policy key (area `background`).
 pub const POLICY_KEY: &str = "background.allow";
 /// `detail.reason` of the refusals below.
@@ -74,11 +77,13 @@ pub struct Prefs {
     pub start_at_login: bool,
     /// `background.allow`: false means both are locked off.
     pub allowed: bool,
+    /// `island.notch`: the notch island is wanted (the desktop decides whether this computer can draw it).
+    pub island: bool,
 }
 
 /// Pure: stored choices and the organization's say become what applies. A locked-off setting reads as off.
 pub fn effective_prefs(keep: bool, login: bool, allowed: bool) -> Prefs {
-    Prefs { keep_running: keep && allowed, start_at_login: login && allowed, allowed }
+    Prefs { keep_running: keep && allowed, start_at_login: login && allowed, allowed, island: false }
 }
 
 /// The raw stored choice (what the person toggled), without the organization's say.
@@ -97,7 +102,7 @@ pub fn allowed(state: &HostState) -> bool {
 }
 
 pub fn prefs(state: &HostState) -> Prefs {
-    effective_prefs(stored(state, KEEP_SETTING), stored(state, LOGIN_SETTING), allowed(state))
+    Prefs { island: stored(state, ISLAND_SETTING), ..effective_prefs(stored(state, KEEP_SETTING), stored(state, LOGIN_SETTING), allowed(state)) }
 }
 
 /// The refusal for turning a setting on. `allowed`: the org's say. `tray`: `None` when the desktop has not said anything
@@ -134,6 +139,15 @@ pub fn validate_setting(state: &HostState, key: &str, v: &Value) -> MiniResult<(
             }
         }
         _ => Err(MiniError::invalid(format!("{key} must be true or false."))),
+    }
+}
+
+/// Validate a write of `island.notch`: a switch, nothing else. Turning it on is never refused; a computer that cannot
+/// draw the island simply shows none.
+pub fn validate_island(v: &Value) -> MiniResult<()> {
+    match v {
+        Value::Null | Value::Bool(_) => Ok(()),
+        _ => Err(MiniError::invalid(format!("{ISLAND_SETTING} must be true or false."))),
     }
 }
 
@@ -282,6 +296,7 @@ pub fn status_json(state: &HostState) -> Value {
         "supported": state.role == "desktop",
         "keepRunning": p.keep_running,
         "startAtLogin": p.start_at_login,
+        "island": p.island,
         "allowed": p.allowed,
         "locked": !p.allowed,
         "pausedUntil": state.background.paused_until(),
@@ -336,11 +351,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn island_setting_is_a_switch() {
+        assert!(validate_island(&json!(true)).is_ok());
+        assert!(validate_island(&json!(false)).is_ok());
+        assert!(validate_island(&Value::Null).is_ok());
+        for bad in [json!("on"), json!(1), json!({}), json!([true])] {
+            assert_eq!(validate_island(&bad).unwrap_err().code, ErrorCode::InvalidInput, "{bad}");
+        }
+    }
+
+    #[test]
     fn a_locked_org_reads_both_settings_as_off() {
-        assert_eq!(effective_prefs(true, true, true), Prefs { keep_running: true, start_at_login: true, allowed: true });
-        assert_eq!(effective_prefs(true, true, false), Prefs { keep_running: false, start_at_login: false, allowed: false });
-        assert_eq!(effective_prefs(false, true, true), Prefs { keep_running: false, start_at_login: true, allowed: true });
-        assert_eq!(effective_prefs(false, false, true), Prefs { keep_running: false, start_at_login: false, allowed: true });
+        assert_eq!(effective_prefs(true, true, true), Prefs { keep_running: true, start_at_login: true, allowed: true, island: false });
+        assert_eq!(effective_prefs(true, true, false), Prefs { keep_running: false, start_at_login: false, allowed: false, island: false });
+        assert_eq!(effective_prefs(false, true, true), Prefs { keep_running: false, start_at_login: true, allowed: true, island: false });
+        assert_eq!(effective_prefs(false, false, true), Prefs { keep_running: false, start_at_login: false, allowed: true, island: false });
     }
 
     #[test]

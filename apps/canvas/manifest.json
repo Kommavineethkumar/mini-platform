@@ -14,7 +14,8 @@
   ],
   "capabilities": [
     { "id": "storage.kv", "reason": "Keep your canvas, and the changes you make offline, on this device" },
-    { "id": "collab.messages", "reason": "Chat with the people on a shared canvas and mention them" }
+    { "id": "collab.messages", "reason": "Chat with the people on a shared canvas and mention them" },
+    { "id": "portal.api", "reason": "Publish a workshop's decision and its follow-up tasks to your team's Teamboard" }
   ],
   "actions": [
     {

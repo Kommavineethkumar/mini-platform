@@ -7,6 +7,7 @@ import { assigneeKind, bare, isAssignedTo, isBotTask, moveLocal } from "./core";
 import type { AssigneeIn, BlockedBy, Board, BoardData, Column, Comment, Ctx, FieldDef, FieldValues, Milestone, MyTask, Person, Risk, Task, TaskWork, WorkState } from "./core";
 import type { BoardApi, ListFilter, MilestoneIn, MilestonePatch, MoveArgs, NewTask, TaskPatch } from "./portal";
 import { MAX_DEPENDENCIES } from "./plan";
+import type { DecisionRecord, WorkDecision } from "./decisions";
 
 /** The little of `storage.kv` the personal board needs. */
 export interface KvStore {
@@ -258,6 +259,8 @@ const dueDayOk = (d: unknown): string | null => {
   return d;
 };
 const notApprovals = () => new Error("Agent runs on a personal board need no approval. Approvals belong to organisation boards.");
+/** Decision records (versions, approvals, reviewed work) live on the portal; a personal board keeps only the label and template. */
+const notDecisions = () => Object.assign(new Error("Decision records belong to organisation boards. A personal board keeps the decision label and template only."), { code: "unsupported" });
 
 const titleOk = (t: unknown): string => {
   if (typeof t !== "string" || !t.trim()) throw Object.assign(new Error('"title" is required.'), { code: "invalid_input" });
@@ -482,6 +485,11 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
     requestApproval: async () => { throw notApprovals(); },
     approveTask: async () => { throw notApprovals(); },
     rejectTask: async () => { throw notApprovals(); },
+    decision: async (): Promise<DecisionRecord> => { throw notDecisions(); },
+    suggestDecision: async (): Promise<unknown> => { throw notDecisions(); },
+    decideDecision: async (): Promise<unknown> => { throw notDecisions(); },
+    recordDecisionReview: async (): Promise<unknown> => { throw notDecisions(); },
+    taskDecisions: async (): Promise<WorkDecision[]> => [],
     comments: async (id: string) => { const s = await queue.then(read); find(s, id); return s.comments.filter((c) => c.taskId === id); },
     addComment: (id: string, body: string, via?: string) => change((s, now) => {
       const t = find(s, id);

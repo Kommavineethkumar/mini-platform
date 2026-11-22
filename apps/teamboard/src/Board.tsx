@@ -573,7 +573,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
       {data && open && (
         <TaskSheet presenceRoom={presenceRoom} key={open.id} task={open} data={data} meId={meId} api={api} today={today} agents={agentNames(tasks, defs)} milestones={milestones} canApprove={canApprove}
-          onClose={() => setOpenId(null)} onSaved={afterSave} onRunWithAgent={onRun} onBotAssigned={() => void drive()} {...(local ? { onStartWork: (t: Task) => void startWork(t), heldReport: async (t: Task) => (await local.work.held(t.id))?.text, onPostReport: (t: Task, text: string) => void postReport(t, text), onDeclineWork: (t: Task) => void declineWork(t) } : {})} onCommented={(id) => setData((d) => (d ? { ...d, tasks: d.tasks.map((x) => (x.id === id ? { ...x, commentCount: x.commentCount + 1 } : x)) } : d))}
+          onClose={() => setOpenId(null)} onSaved={afterSave} onOpenTask={setOpenId} onRunWithAgent={onRun} onBotAssigned={() => void drive()} {...(local ? { onStartWork: (t: Task) => void startWork(t), heldReport: async (t: Task) => (await local.work.held(t.id))?.text, onPostReport: (t: Task, text: string) => void postReport(t, text), onDeclineWork: (t: Task) => void declineWork(t) } : {})} onCommented={(id) => setData((d) => (d ? { ...d, tasks: d.tasks.map((x) => (x.id === id ? { ...x, commentCount: x.commentCount + 1 } : x)) } : d))}
           onDeleted={(id) => { setOpenId(null); setData((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== id) } : d)); mini.ui.toast("Task deleted"); void sync(true); }} />
       )}
       {data && settingsOpen && <BoardSettings api={api} data={data} today={today} onClose={() => setSettingsOpen(false)} onSaved={() => void load()} />}

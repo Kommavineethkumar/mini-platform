@@ -302,6 +302,49 @@ export function normalizeDiscovery(raw: unknown): ProviderDiscovery {
   }));
   return { runtimes, envKeys };
 }
+
+/** Where a detected coding agent stands, as Settings shows it. */
+export type DetectedState = "ready" | "checking" | "unreachable" | "needsSignIn" | "installed" | "removed" | "locked";
+const DETECTED_STATES: readonly DetectedState[] = ["ready", "checking", "unreachable", "needsSignIn", "installed", "removed", "locked"];
+export interface DetectedAgent {
+  /** Stable detection id (`claude`, `claude:naga`, `codex`, …). */
+  id: string;
+  name: string;
+  binaryPath: string;
+  state: DetectedState;
+  /** Why the last check failed, when `state` is `unreachable`. */
+  reason: string | null;
+  /** The ACP registration it became, if any (absent when removed, locked or not signed in). */
+  registration: AcpRegistration | null;
+  /** How to launch it, for registering a not-yet-signed-in agent so it can be signed in. */
+  command: string;
+  args: string[];
+  profile?: [string, string];
+}
+/** A provider read live from an API key in the environment; never stored. */
+export interface EnvProvider { id: string; envVar: string; provider: string; name: string; models: string[]; reason: string | null; coveredByOwn: boolean }
+/** `GET /models/detected` (and the answer to rescan/restore). */
+export interface DetectedView { locked: boolean; agents: DetectedAgent[]; envProviders: EnvProvider[] }
+const str = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
+/** Keep only well-formed rows; an unknown state reads as `installed` rather than breaking the list. */
+export function normalizeDetected(raw: unknown): DetectedView {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  const agents = (Array.isArray(r.agents) ? r.agents : []).filter((x: any) => x && typeof x.id === "string").map((x: any): DetectedAgent => ({
+    id: x.id, name: str(x.name) ?? x.id, binaryPath: str(x.binaryPath) ?? "",
+    state: DETECTED_STATES.includes(x.state) ? x.state : "installed",
+    reason: str(x.reason),
+    registration: x.registration && typeof x.registration.id === "string" ? (x.registration as AcpRegistration) : null,
+    command: str(x.command) ?? "",
+    args: Array.isArray(x.args) ? x.args.filter((a: unknown): a is string => typeof a === "string") : [],
+    profile: Array.isArray(x.profile) && x.profile.length === 2 && x.profile.every((p: unknown) => typeof p === "string") ? [x.profile[0], x.profile[1]] : undefined,
+  }));
+  const envProviders = (Array.isArray(r.envProviders) ? r.envProviders : []).filter((x: any) => x && typeof x.id === "string" && typeof x.envVar === "string").map((x: any): EnvProvider => ({
+    id: x.id, envVar: x.envVar, provider: str(x.provider) ?? "", name: str(x.name) ?? x.envVar,
+    models: Array.isArray(x.models) ? x.models.filter((m: unknown): m is string => typeof m === "string") : [],
+    reason: str(x.reason), coveredByOwn: x.coveredByOwn === true,
+  }));
+  return { locked: r.locked === true, agents, envProviders };
+}
 /** `GET /portal/local`: the portal Mini runs for a team on this computer. */
 export interface LocalPortalStatus { running: boolean; listenUrl?: string | null; dataDir: string; pid?: number | null; lastError?: string | null; setupCode?: string | null }
 
@@ -422,7 +465,9 @@ export const api = {
   updateRule: (id: string, p: Partial<Rule>) => req<Rule>("PATCH", `/api/v1/rules/${id}`, p),
   deleteRule: (id: string) => req("DELETE", `/api/v1/rules/${id}`),
   requests: (status: "pending" | "all" = "pending") => req<ApprovalRequest[]>("GET", `/api/v1/requests${q({ status })}`),
-  decide: (id: string, decision: Decision, limits?: unknown, note?: string, answer?: QuestionAnswer) => req<ApprovalRequest>("POST", `/api/v1/requests/${id}/decide`, { decision, limits, note, ...(answer ? { answer } : {}) }),
+  /** `via`: the surface the person decided on when it was not the main window; the host keeps it as `detail.decidedVia`. */
+  decide: (id: string, decision: Decision, limits?: unknown, note?: string, answer?: QuestionAnswer, via?: "menubar" | "island") =>
+    req<ApprovalRequest>("POST", `/api/v1/requests/${id}/decide`, { decision, limits, note, ...(answer ? { answer } : {}), ...(via ? { via } : {}) }),
   mcpServers: () => req<McpServersResponse>("GET", "/api/v1/mcp/servers"),
   mcpPut: (name: string, body: Record<string, unknown>) => req<McpServer>("PUT", `/api/v1/mcp/servers/${encodeURIComponent(name)}`, body),
   mcpDelete: (name: string) => req("DELETE", `/api/v1/mcp/servers/${encodeURIComponent(name)}`),
@@ -449,6 +494,13 @@ export const api = {
   acpRegistry: () => req<import("../pages/settings/AcpRegistry").AcpRegistryRow[]>("GET", "/api/v1/models/acp/registry"),
   registerAcpRegistry: (id: string) => req<AcpRegistration>("POST", `/api/v1/models/acp/registry/${encodeURIComponent(id)}`),
   removeAcp: (id: string) => req("DELETE", `/api/v1/models/acp/${encodeURIComponent(id)}`),
+  /** Coding agents found on this Mac and env-key providers. An older host (404): nothing detected. */
+  detected: async (): Promise<DetectedView> => {
+    try { return normalizeDetected(await req<unknown>("GET", "/api/v1/models/detected")); }
+    catch (e) { if ((e as { status?: number })?.status === 404) return { locked: false, agents: [], envProviders: [] }; throw e; }
+  },
+  rescanDetected: async () => normalizeDetected(await req<unknown>("POST", "/api/v1/models/detected/rescan")),
+  restoreDetected: async (id: string) => normalizeDetected(await req<unknown>("POST", `/api/v1/models/detected/${encodeURIComponent(id)}/restore`)),
   providers: () => req<ModelProvider[]>("GET", "/api/v1/models/providers"),
   fetchProviderCatalog: (p: Pick<ModelProvider, "kind" | "baseUrl"> & { apiKey?: string }) => req<string[]>("POST", "/api/v1/models/providers/catalog", p),
   addProvider: (p: Omit<ModelProvider, "id" | "apiKeyItem"> & { apiKey?: string }) => req<ModelProvider>("POST", "/api/v1/models/providers", p),

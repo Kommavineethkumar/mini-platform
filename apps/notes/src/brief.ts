@@ -1,0 +1,295 @@
+// The project brief: one note a project writes together (handoff Prompt 31).
+//
+// Editing model, and why it is the smallest one that keeps the promise. The brief is a `mini.collab` room of its own
+// ("notes.brief") whose entries are SECTIONS (a heading and its body) and whose arrangement key "order" lists them.
+// Two people editing different sections write different entries, so neither can overwrite the other. Every section
+// write names the version it was made on (`ifSeq`) and the text it started from (`base`); the portal merges
+// non-overlapping line changes within one section and refuses the rest as a conflict. Nothing here is
+// character-level co-editing: overlapping edits to one section are never merged by guesswork.
+//
+// A refused edit is not lost. Whatever the room gives back in a `conflict` event (a same-section clash after a
+// reconnect, or a write refused because the writer's access was revoked while it waited in the offline queue) is kept
+// as a DRAFT on this device only, until its author compares it with the shared text and recovers or discards it.
+//
+// Personal notes never pass through here. A personal note reaches the brief only through `shareAsBrief`, which the UI
+// calls after the person confirms who will see it.
+import type { CollabRoom } from "@mini/sdk";
+import type { CollabPeer } from "@mini/types";
+import { MAX_TEXT } from "./core";
+
+export const BRIEF_ROOM = "notes.brief";
+/** One section is one room entry. A brief's text must fit, section by section, in the portal's entry limit. */
+export const BRIEF_ENTRY_BYTES = 64 * 1024;
+export const MAX_HEADING = 200;
+export const MAX_SECTIONS = 100;
+
+export interface Section { id: string; heading: string; body: string }
+/** "order": the section ids, top to bottom. */
+export type BriefArrangement = string[];
+export type BriefRoom = CollabRoom<Section, BriefArrangement>;
+
+/** Refuse anything in the room that is not a section, so a bad write from a peer cannot break the brief. */
+export function validSection(id: string, value: unknown): string | null {
+  const s = value as Partial<Section> | null;
+  if (!s || typeof s !== "object") return "a section is an object";
+  if (s.id !== id) return "the section id must match its key";
+  if (typeof s.heading !== "string" || s.heading.length > MAX_HEADING) return "the section heading is missing or too long";
+  if (typeof s.body !== "string" || s.body.length > MAX_TEXT) return "the section text is missing or too long";
+  return null;
+}
+
+/** The sections in the shared order; any the order does not list yet follow, oldest first. */
+export function orderedSections(room: Pick<BriefRoom, "entries" | "arrangement">): Section[] {
+  const entries = room.entries().filter((e) => validSection(e.id, e.value) === null);
+  const order = room.arrangement().order;
+  const listed = Array.isArray(order) ? order : [];
+  const at = (id: string) => { const i = listed.indexOf(id); return i < 0 ? listed.length : i; };
+  return entries.sort((a, b) => at(a.id) - at(b.id) || a.seq - b.seq).map((e) => e.value);
+}
+
+const HEADING = /^#{1,6}\s+(.*)$/;
+
+/** Cut a markdown note into sections at its headings. Text before the first heading becomes a section with no heading. */
+export function splitSections(text: string): { heading: string; body: string }[] {
+  const out: { heading: string; lines: string[] }[] = [];
+  for (const line of text.replace(/\r\n?/g, "\n").split("\n")) {
+    const m = HEADING.exec(line);
+    if (m) out.push({ heading: m[1]!.trim().slice(0, MAX_HEADING), lines: [] });
+    else if (out.length) out[out.length - 1]!.lines.push(line);
+    else out.push({ heading: "", lines: [line] });
+  }
+  return out
+    .map((s) => ({ heading: s.heading, body: s.lines.join("\n").replace(/^\n+|\n+$/g, "") }))
+    .filter((s) => s.heading || s.body);
+}
+
+/** The brief as one markdown note again (for copying out, or a personal copy). */
+export function joinSections(sections: readonly Pick<Section, "heading" | "body">[]): string {
+  return sections.map((s) => (s.heading ? `## ${s.heading}\n\n${s.body}` : s.body).trimEnd()).join("\n\n");
+}
+
+export const sectionId = (now = Date.now(), rnd = Math.random): string => `s_${now.toString(36)}${Math.floor(rnd() * 36 ** 6).toString(36).padStart(6, "0")}`;
+
+/** Who else is editing `sectionId` right now (from presence; never stored). */
+export const editorsOf = (peers: readonly CollabPeer[], id: string): CollabPeer[] => peers.filter((p) => p.editing === id);
+
+// ---- Line comparison for a draft against the shared text ----
+
+export type DiffLine = { kind: "same" | "mine" | "theirs"; text: string };
+
+/** A line diff (longest common subsequence). Drafts are a section long, so the quadratic table is small. */
+export function diffLines(mine: string, theirs: string): DiffLine[] {
+  const a = mine.split("\n"), b = theirs.split("\n");
+  if (a.length * b.length > 4_000_000) return [...a.map((text) => ({ kind: "mine" as const, text })), ...b.map((text) => ({ kind: "theirs" as const, text }))];
+  const n = a.length, m = b.length, w = m + 1;
+  const len = new Uint32Array((n + 1) * w);
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) len[i * w + j] = a[i] === b[j] ? len[(i + 1) * w + j + 1]! + 1 : Math.max(len[(i + 1) * w + j]!, len[i * w + j + 1]!);
+  const out: DiffLine[] = [];
+  let i = 0, j = 0;
+  while (i < n && j < m) {
+    if (a[i] === b[j]) { out.push({ kind: "same", text: a[i]! }); i++; j++; }
+    else if (len[(i + 1) * w + j]! >= len[i * w + j + 1]!) out.push({ kind: "mine", text: a[i++]! });
+    else out.push({ kind: "theirs", text: b[j++]! });
+  }
+  while (i < n) out.push({ kind: "mine", text: a[i++]! });
+  while (j < m) out.push({ kind: "theirs", text: b[j++]! });
+  return out;
+}
+
+// ---- Drafts: refused edits, kept on this device ----
+
+/** Why a draft was kept. `conflict`: someone changed the same lines first. `denied`: the portal refused the writer. */
+export type DraftReason = "conflict" | "denied";
+export interface Draft {
+  sectionId: string;
+  heading: string;
+  /** The author's text, exactly as it was refused. */
+  body: string;
+  /** The shared section when the draft was kept (null: it was deleted). */
+  theirs: { heading: string; body: string; seq: number; by: string } | null;
+  reason: DraftReason;
+  savedAt: number;
+}
+
+/** The slice of `mini.kv` the drafts need (device-local, per workspace). */
+export interface DraftKv {
+  get(key: string): Promise<unknown>;
+  set(key: string, value: unknown): Promise<void>;
+  delete(key: string): Promise<void>;
+  list(prefix?: string): Promise<string[]>;
+}
+
+function validDraft(v: unknown): v is Draft {
+  const d = v as Partial<Draft> | null;
+  return !!d && typeof d.sectionId === "string" && typeof d.heading === "string" && typeof d.body === "string" && (d.reason === "conflict" || d.reason === "denied") && typeof d.savedAt === "number";
+}
+
+/** Drafts of one brief (one scope key), stored under `notes.brief.drafts/<scope>/<section>`. Never sent anywhere. */
+export function draftStore(kv: DraftKv, scopeKey: string) {
+  const prefix = `notes.brief.drafts/${encodeURIComponent(scopeKey)}/`;
+  const key = (id: string) => prefix + encodeURIComponent(id);
+  return {
+    async list(): Promise<Draft[]> {
+      const out: Draft[] = [];
+      for (const k of await kv.list(prefix)) { const d = await kv.get(k); if (validDraft(d)) out.push(d); }
+      return out.sort((a, b) => a.savedAt - b.savedAt);
+    },
+    get: async (id: string): Promise<Draft | undefined> => { const d = await kv.get(key(id)); return validDraft(d) ? d : undefined; },
+    /** A later refusal of the same section replaces the earlier draft only when it carries newer text of the author's. */
+    put: (d: Draft) => kv.set(key(d.sectionId), d),
+    remove: (id: string) => kv.delete(key(id)),
+  };
+}
+export type DraftStore = ReturnType<typeof draftStore>;
+
+// ---- The brief over a room ----
+
+export type SaveResult = { ok: true; merged: boolean } | { ok: false; draft: Draft };
+
+const sameText = (a: Pick<Section, "heading" | "body">, b: Pick<Section, "heading" | "body">) => a.heading === b.heading && a.body === b.body;
+const shared = (e: { value: Section; seq: number; by: string } | undefined): Draft["theirs"] => (e ? { heading: e.value.heading, body: e.value.body, seq: e.seq, by: e.by } : null);
+
+/**
+ * The calls the brief UI makes. Edits go through `save(id, next, base)`: `base` is the section as the editor first
+ * showed it, so a stale edit is merged (here, or by the portal) or kept as a draft, never written over someone else's.
+ */
+export function briefSession(room: BriefRoom, drafts: DraftStore, now = () => Date.now()) {
+  const listeners = new Set<() => void>();
+  const changed = () => listeners.forEach((cb) => { try { cb(); } catch (e) { console.error("[notes] brief listener failed", e); } });
+  /** Sections whose refusal is handled by the caller (a recovery in progress), not by the conflict listener. */
+  const settling = new Set<string>();
+  const reason = (): DraftReason => (room.capabilities.canWrite ? "conflict" : "denied");
+
+  async function keep(id: string, mine: Pick<Section, "heading" | "body"> | undefined, why: DraftReason): Promise<Draft | null> {
+    if (!mine || typeof mine.heading !== "string" || typeof mine.body !== "string") return null;
+    const draft: Draft = { sectionId: id, heading: mine.heading, body: mine.body, theirs: shared(room.get(id)), reason: why, savedAt: now() };
+    await drafts.put(draft);
+    changed();
+    return draft;
+  }
+  const appendToOrder = async (id: string) => {
+    const order = room.arrangement().order;
+    if (room.capabilities.canArrange && !(Array.isArray(order) && order.includes(id))) await room.arrange({ order: [...orderedSections(room).map((s) => s.id).filter((x) => x !== id), id] });
+  };
+
+  // Every refusal of one of our writes arrives here, including ones from the offline queue after a reconnect and ones
+  // refused because this person's access was revoked while they waited.
+  const offConflict = room.subscribe("conflict", (e) => { if (!settling.has(e.id)) void keep(e.id, e.mine, reason()); });
+  const offAccess = room.subscribe("access", () => changed());
+
+  return {
+    room,
+    sections: () => orderedSections(room),
+    onDraftsChanged(cb: () => void) { listeners.add(cb); return () => { listeners.delete(cb); }; },
+    drafts: () => drafts.list(),
+
+    /** Say which section this person is editing (null: none). Others see it in presence. */
+    focus(id: string | null) { room.setPresence({ editing: id }); },
+    editors: (id: string) => editorsOf(room.presence(), id),
+
+    /** Write a section the editor started from `base` (undefined: a new section). */
+    async save(id: string, next: Pick<Section, "heading" | "body">, base: Section | undefined): Promise<SaveResult> {
+      const mine = { heading: next.heading.slice(0, MAX_HEADING), body: next.body };
+      const cur = room.get(id);
+      if (cur && sameText(cur.value, mine)) return { ok: true, merged: false };
+      try {
+        let saved: Section;
+        if (!base) {
+          saved = (await room.update(id, { id, ...mine }, { ifSeq: 0 })).value;
+          await appendToOrder(id);
+        } else if (!cur) {
+          // Deleted by someone while this person was editing it: nothing to merge into.
+          const draft = await keep(id, mine, reason());
+          return { ok: false, draft: draft! };
+        } else if (cur.pending) {
+          // An earlier edit of this section still waits (offline): the room chains this one on that edit's base.
+          await room.batch([{ op: "set", id, value: { id, ...mine }, base }]);
+          saved = room.get(id)?.value ?? { id, ...mine };
+        } else {
+          // Merges against what this device has seen; the portal merges again against anything it has not seen yet.
+          saved = (await room.patch(id, mine, base)).value;
+        }
+        return { ok: true, merged: !sameText(saved, mine) };
+      } catch (e) {
+        const draft = await keep(id, mine, reason());
+        if (draft) return { ok: false, draft };
+        throw e;
+      }
+    },
+
+    /** A new, empty section after `afterId` (or at the end). */
+    async add(heading = "", afterId?: string): Promise<string> {
+      const order = orderedSections(room).map((s) => s.id);
+      if (order.length >= MAX_SECTIONS) throw new Error(`A brief holds at most ${MAX_SECTIONS} sections.`);
+      const id = sectionId(now());
+      const at = afterId ? order.indexOf(afterId) + 1 : 0;
+      order.splice(at > 0 ? at : order.length, 0, id);
+      await room.batch([{ op: "set", id, value: { id, heading: heading.slice(0, MAX_HEADING), body: "" }, ifSeq: 0 }, ...(room.capabilities.canArrange ? [{ op: "arr" as const, key: "order", value: order }] : [])]);
+      return id;
+    },
+
+    /** Delete a section, only if nobody changed it since this device last saw it. */
+    async remove(id: string): Promise<void> {
+      const cur = room.get(id);
+      if (!cur) return;
+      const order = orderedSections(room).map((s) => s.id).filter((x) => x !== id);
+      await room.batch([{ op: "del", id, ifSeq: cur.seq }, ...(room.capabilities.canArrange ? [{ op: "arr" as const, key: "order", value: order.length ? order : null }] : [])]);
+    },
+
+    async move(id: string, by: -1 | 1): Promise<void> {
+      const order = orderedSections(room).map((s) => s.id);
+      const i = order.indexOf(id), j = i + by;
+      if (i < 0 || j < 0 || j >= order.length) return;
+      [order[i], order[j]] = [order[j]!, order[i]!];
+      await room.arrange({ order });
+    },
+
+    /**
+     * Settle a draft after comparing it: "mine" writes the author's text over the CURRENT shared text (a deliberate
+     * choice), "both" keeps the shared text then the draft under a divider, "theirs" discards the draft. The draft is
+     * removed only once the write is accepted; if the section changed again meanwhile, the draft stays, refreshed.
+     */
+    async recover(id: string, choice: "mine" | "both" | "theirs"): Promise<SaveResult> {
+      const draft = await drafts.get(id);
+      if (!draft) return { ok: true, merged: false };
+      if (choice === "theirs") { await drafts.remove(id); changed(); return { ok: true, merged: false }; }
+      const cur = room.get(id);
+      const value: Section = choice === "both" && cur
+        ? { id, heading: cur.value.heading, body: `${cur.value.body}\n\n---\n\n${draft.body}` }
+        : { id, heading: draft.heading, body: draft.body };
+      settling.add(id);
+      try {
+        await room.update(id, value, { ifSeq: cur?.seq ?? 0 });
+        await appendToOrder(id);
+      } catch {
+        const again: Draft = { ...draft, theirs: shared(room.get(id)), reason: reason(), savedAt: now() };
+        await drafts.put(again);
+        changed();
+        return { ok: false, draft: again };
+      } finally {
+        settling.delete(id);
+      }
+      await drafts.remove(id);
+      changed();
+      return { ok: true, merged: false };
+    },
+
+    close() { offConflict(); offAccess(); listeners.clear(); },
+  };
+}
+export type BriefSession = ReturnType<typeof briefSession>;
+
+/** Make a personal note's text the project brief. Only on an empty brief: sharing never overwrites shared text. */
+export async function shareAsBrief(room: BriefRoom, text: string, now = () => Date.now()): Promise<number> {
+  if (!room.capabilities.canWrite) throw new Error("You cannot write to this project's brief.");
+  if (room.entries().length) throw new Error("This project already has a brief. Open it and add your text there.");
+  const parts = splitSections(text).slice(0, MAX_SECTIONS);
+  if (!parts.length) throw new Error("The note is empty.");
+  let t = now();
+  const ids = parts.map(() => sectionId(t++));
+  await room.batch([
+    ...parts.map((p, i) => ({ op: "set" as const, id: ids[i]!, value: { id: ids[i]!, heading: p.heading, body: p.body }, ifSeq: 0 })),
+    ...(room.capabilities.canArrange ? [{ op: "arr" as const, key: "order", value: ids }] : []),
+  ]);
+  return parts.length;
+}

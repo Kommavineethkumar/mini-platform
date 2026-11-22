@@ -1,13 +1,37 @@
 """Portal drill: upgrade (old binary -> new binary, same data dir) and backup/restore, each ending in a client reconnect.
-usage: drill.py SCRATCH   (needs SCRATCH/bin/mini-old and mini-new). Disposable dirs under SCRATCH/drill/."""
-import json, sys, os, shutil, subprocess, time, urllib.request, urllib.error, re, signal
 
-S = sys.argv[1]
-D = S + "/drill"
-shutil.rmtree(D, ignore_errors=True)
-os.makedirs(D)
-PORT = 7434
-HP = 7424
+usage: drill.py [--old BIN] [--new BIN] [--portal-port N] [--host-port N] SCRATCH
+       drill.py --self-test
+
+SCRATCH must be a directory under a temp location (e.g. $(mktemp -d)). The drill works in SCRATCH/drill, which it
+empties first, but only when it made it (see scratch.py). Binaries default to SCRATCH/bin/mini-old and mini-new.
+Exit status: 0 when every check passes, 1 when one fails, 2 on bad arguments."""
+import argparse, json, sys, os, shutil, subprocess, time, urllib.request, urllib.error, re, signal
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import scratch  # noqa: E402
+
+ap = argparse.ArgumentParser(description="Portal upgrade and backup/restore drill against disposable data.")
+ap.add_argument("scratch", nargs="?", help="a directory under a temp location; the drill uses SCRATCH/drill")
+ap.add_argument("--old", help="the binary to seed with (default SCRATCH/bin/mini-old)")
+ap.add_argument("--new", help="the binary to upgrade to (default SCRATCH/bin/mini-new)")
+ap.add_argument("--portal-port", type=int, default=7434)
+ap.add_argument("--host-port", type=int, default=7424)
+ap.add_argument("--self-test", action="store_true", help="check the scratch-dir guard and exit; starts nothing")
+args = ap.parse_args()
+if args.self_test:
+    sys.exit(1 if scratch.self_test() else 0)
+if not args.scratch:
+    ap.error("SCRATCH is required (e.g. $(mktemp -d))")
+S = scratch.check_scratch(args.scratch)
+OLD = os.path.abspath(args.old or S + "/bin/mini-old")
+NEW = os.path.abspath(args.new or S + "/bin/mini-new")
+for b in (OLD, NEW):
+    if not os.access(b, os.X_OK):
+        ap.error(f"binary not found or not executable: {b}")
+D = scratch.prepare(S, "drill")
+PORT = args.portal_port
+HP = args.host_port
 P = f"http://127.0.0.1:{PORT}/portal/v1"
 H = f"http://127.0.0.1:{HP}/api/v1"
 res = []
@@ -69,13 +93,13 @@ def host(binary, prof):
 
 
 try:
-    old, new = S + "/bin/mini-old", S + "/bin/mini-new"
+    old, new = OLD, NEW
     data = D + "/data"
     # ---- seed with the OLD binary
     p = portal(old, data, D + "/portal-old.log")
     m = re.search(r"Setup code:\s*(\S+)", open(D + "/portal-old.log").read())
     code = m.group(1) if m else None
-    check("old: setup code printed", code, code)
+    check("old: setup code printed", code)
     s, r = call(P, "POST", "/auth/register", {"email": "ad@acme.test", "name": "Ad", "password": "correct horse 12", "setupCode": code})
     tok = r["token"]
     check("old: operator registered", s == 200 and r["user"]["isOperator"])
@@ -95,6 +119,12 @@ try:
     acc = [x for x in ctx["accounts"] if x["id"] == AID][0]
     check("old: client sees org + workspace", [x["name"] for x in acc["orgs"]] == ["Acme"] and acc["orgs"][0]["workspaces"][0]["name"] == "Engineering")
     members_before = call(P, "GET", f"/orgs/{O}/members", None, tok)[1]
+    # a shared review task made through the OLD client's portal proxy: the old client keeps using it after the upgrade
+    pr = lambda m, pth, b=None: h(m, f"/portal/{AID}/{pth}", b)
+    s, t = pr("POST", f"workspaces/{W}/tasks", {"title": "Review the rollout notes"})
+    TID = (t.get("task") or {}).get("id")
+    s2, _ = pr("POST", f"tasks/{TID}/move", {"column": "review"})
+    check("old: client creates a shared review task", s == 200 and TID and s2 == 200, (s, s2))
     # ---- UPGRADE: stop old, cold backup, start NEW on the same dir; client stays connected
     stop(p)
     time.sleep(.5)
@@ -111,6 +141,19 @@ try:
     check("upgrade: existing client reconnects without re-login", s == 200, s)
     s, r = call(P, "POST", f"/orgs/{O}/invites", {"email": "dee@acme.test", "role": "member", "workspaceIds": [W]}, tok)
     check("upgrade: new writes work after upgrade", s == 200, s)
+    # version skew: the OLD client against the NEW portal, on the shared-task read/patch path
+    s, bd = pr("GET", f"workspaces/{W}/board")
+    mine = [x for x in (bd.get("tasks") or []) if x.get("id") == TID]
+    check("skew: old client reopens the shared task once, still in review", s == 200 and len(mine) == 1 and mine[0].get("column") == "review", (s, mine))
+    s, _ = pr("PATCH", f"tasks/{TID}", {"title": "Review the rollout notes (old client)"})
+    s2, bd = call(P, "GET", f"/workspaces/{W}/board", None, tok)
+    seen = [x.get("title") for x in (bd.get("tasks") or []) if x.get("id") == TID]
+    check("skew: old client's task edit lands on the new portal", s == 200 and seen == ["Review the rollout notes (old client)"], (s, seen))
+    s, au = call(P, "GET", f"/orgs/{O}/audit?action=task.update", None, tok)
+    rows = [x for x in (au.get("audit") or []) if x.get("targetId") == TID]
+    cy = [m.get("id") or m.get("userId") for m in (members_before.get("members") or []) if m.get("email") == "cy@acme.test"]
+    who = [(x.get("actor") or {}).get("email") or x.get("actorId") for x in rows]
+    check("skew: the edit is in the audit log once, by the teammate", s == 200 and len(rows) == 1 and who[0] in ["cy@acme.test", *cy], (s, who))
     # ---- BACKUP/RESTORE: lose the dir, restore the pre-upgrade cold copy
     stop(p)
     shutil.rmtree(data)
@@ -121,6 +164,9 @@ try:
     s, r = call(P, "GET", "/me", None, tok)
     check("restore: operator token survives restore", s == 200, s)
     check("restore: members intact", call(P, "GET", f"/orgs/{O}/members", None, tok)[1] == members_before)
+    s, bd = call(P, "GET", f"/workspaces/{W}/board", None, tok)
+    seen = [(x.get("title"), x.get("column")) for x in (bd.get("tasks") or []) if x.get("id") == TID]
+    check("restore: the shared task is back as of the backup (once, pre-edit title, in review)", seen == [("Review the rollout notes", "review")], seen)
     s, inv = call(P, "GET", f"/orgs/{O}/invites", None, tok)
     emails = [i.get("email") for i in (inv if isinstance(inv, list) else inv.get("items", []))]
     check("restore: post-backup invite (dee) is gone, as expected", "dee@acme.test" not in emails, emails)
@@ -136,3 +182,4 @@ finally:
             pass
 f = [n for n, ok in res if not ok]
 print(f"\n{len(res) - len(f)}/{len(res)} passed; failed: {f}")
+sys.exit(1 if f or not res else 0)

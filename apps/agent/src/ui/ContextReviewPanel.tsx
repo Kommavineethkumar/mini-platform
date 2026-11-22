@@ -1,0 +1,154 @@
+/**
+ * Prompt 35 UI: the per-run context review above the composer, and the
+ * "What this run received" view in the Inspector (read from the run's
+ * consumed record, never re-derived).
+ */
+import { Button, ErrorNote, Pill } from "@mini/kit";
+import type { ConsumedContext, ContextItem, ContextItemKind, ContextProblem, LeftOutReason } from "../core/context-review";
+import type { DraftItemState } from "../core/context-preview";
+import type { Controller, UiState } from "./controller";
+
+const KIND_LABEL: Record<ContextItemKind, string> = {
+  attachment: "Attachment",
+  pinned: "Pinned",
+  instruction: "Project instruction",
+  memory: "Memory",
+  skill: "Skill",
+};
+
+const STATE_LABEL: Record<DraftItemState, string> = {
+  unchanged: "Unchanged",
+  new: "New since review, not reviewed",
+  changed: "Changed since review",
+  missing: "No longer available",
+  denied: "Access lost",
+};
+
+const PROBLEM_LABEL: Record<ContextProblem, string> = {
+  changed: "changed since review",
+  missing: "no longer available",
+  denied: "access lost",
+  scope_changed: "moved to another project",
+  destination_changed: "model or provider changed",
+};
+
+const LEFT_OUT_LABEL: Record<LeftOutReason, string> = {
+  removed: "removed by you",
+  not_reviewed: "not in the review",
+  changed: "changed since review",
+  missing: "no longer available",
+  denied: "access lost",
+  scope_changed: "moved to another project",
+  destination_changed: "model or provider changed",
+};
+
+function where(scope: { workspace?: string; project?: string }): string {
+  return [scope.workspace, scope.project].filter(Boolean).join(" / ") || "No project";
+}
+
+function destinationText(d: { provider?: string; model?: string; fallbackModel?: string }): string {
+  const main = [d.provider, d.model].filter(Boolean).join(" · ") || "Default model";
+  return d.fallbackModel ? `${main} (falls back to ${d.fallbackModel})` : main;
+}
+
+function ItemRow({ c, item, removed, state }: { c: Controller; item: ContextItem; removed: boolean; state?: DraftItemState }) {
+  const bad = state && state !== "unchanged";
+  const labelId = `ctx-review-${item.id.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
+  return (
+    <li style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "6px 0", opacity: removed ? 0.55 : 1 }}>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div id={labelId} style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+          <Pill kind="neutral">{KIND_LABEL[item.kind]}</Pill>
+          <span style={{ fontWeight: 500, overflowWrap: "anywhere", textDecoration: removed ? "line-through" : undefined }}>{item.label}</span>
+          {item.redactions > 0 && <Pill kind="private">{item.redactions} secret{item.redactions === 1 ? "" : "s"} redacted</Pill>}
+          {bad && <Pill kind={state === "new" ? "warn" : "danger"}>{STATE_LABEL[state!]}</Pill>}
+          {removed && <Pill kind="neutral">Removed</Pill>}
+        </div>
+        <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>
+          {item.reason} · revision <code>{item.revision.slice(0, 8)}</code> · {where(item.scope)}
+        </div>
+      </div>
+      <Button size="sm" kind="ghost" describedBy={labelId} pressed={removed} onClick={() => void c.toggleReviewItem(item.id)}>
+        {removed ? "Put back" : "Remove"}
+      </Button>
+    </li>
+  );
+}
+
+/** The review of what the next run will read, shown above the composer while a review is open. */
+export function ContextReviewPanel({ c, s, onLaunched }: { c: Controller; s: UiState; onLaunched?: (text: string) => void }) {
+  const r = s.contextReview;
+  if (!r) return null;
+  const removed = new Set(r.removed);
+  const rows = r.recheck
+    ? r.recheck.items.map((x) => ({ item: x.item, state: x.state, removed: removed.has(x.item.id) }))
+    : r.preview.items.map((item) => ({ item, state: undefined as DraftItemState | undefined, removed: removed.has(item.id) }));
+  const kept = rows.filter((x) => !x.removed).length;
+  const stale = !!r.recheck && !r.recheck.clean;
+  return (
+    <section role="region" aria-label="Context review: what this run will read" class="ag-context-review"
+      style={{ border: "1px solid var(--line)", borderRadius: 12, padding: "10px 12px", margin: "0 0 8px", background: "var(--raised)" }}>
+      <header style={{ display: "flex", gap: 8, alignItems: "baseline", flexWrap: "wrap" }}>
+        <strong>What this run will read</strong>
+        <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>
+          {kept} of {rows.length} item{rows.length === 1 ? "" : "s"} · from {where(r.preview.scope)} · to {destinationText(r.preview.destination)}
+        </span>
+      </header>
+      {r.notice && <p role="status" style={{ margin: "6px 0" }}>{r.notice}</p>}
+      {r.recheck?.scopeChanged && <p role="status" style={{ margin: "6px 0" }}>This chat is now in a different project than when you reviewed it. Review it again.</p>}
+      {r.recheck?.destinationChanged && <p role="status" style={{ margin: "6px 0" }}>The model or provider changed since you reviewed it.</p>}
+      <ErrorNote error={r.error} />
+      {rows.length === 0
+        ? <p class="muted" style={{ margin: "6px 0" }}>This run reads nothing beyond your message.</p>
+        : <ul aria-label="Items" style={{ listStyle: "none", margin: 0, padding: 0 }}>
+            {rows.map((x) => <ItemRow key={x.item.id} c={c} item={x.item} removed={x.removed} state={x.state} />)}
+          </ul>}
+      {r.preview.denied.length > 0 && (
+        <div style={{ marginTop: 6 }}>
+          <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Refused by the host, so the run cannot read them:</div>
+          <ul aria-label="Refused items" style={{ margin: "2px 0 0", paddingLeft: 18 }}>
+            {r.preview.denied.map((d) => <li key={d.id}>{KIND_LABEL[d.kind]}: {d.label} (access denied)</li>)}
+          </ul>
+        </div>
+      )}
+      <footer style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+        <Button size="sm" kind="primary" disabled={stale} title={stale ? "Things changed since the review. Review again first." : undefined} onClick={() => void c.launchReview().then((ok) => { if (ok) onLaunched?.(r.text); })}>Launch</Button>
+        {stale && <Button size="sm" onClick={() => void c.refreshReview()}>Review again</Button>}
+        <Button size="sm" kind="ghost" onClick={() => void c.discardReview()}>Cancel review</Button>
+      </footer>
+    </section>
+  );
+}
+
+/** What a reviewed run actually received, from its consumed record. */
+export function ConsumedContextView({ c, run, consumed }: { c: Controller; run: Parameters<Controller["reviewRunAgain"]>[0]; consumed?: ConsumedContext }) {
+  if (!consumed) return <p class="muted">This run was not reviewed, so no record of its context was kept.</p>;
+  return (
+    <section aria-label="What this run received">
+      <p class="muted" style={{ margin: "0 0 6px", fontSize: "var(--fs-sm)" }}>From {where(consumed.scope)} · to {destinationText(consumed.destination)}</p>
+      {consumed.blocked && (
+        <div role="status" style={{ marginBottom: 8 }}>
+          <strong>The run did not start.</strong> These reviewed items had changed:
+          <ul style={{ margin: "4px 0", paddingLeft: 18 }}>
+            {consumed.blocked.problems.map((p) => <li key={p.id}>{p.label ?? p.id}: {PROBLEM_LABEL[p.reason]}</li>)}
+          </ul>
+          <Button size="sm" onClick={() => void c.reviewRunAgain(run)}>Review again</Button>
+        </div>
+      )}
+      <h4 style={{ margin: "6px 0 2px" }}>Sent ({consumed.sent.length})</h4>
+      {consumed.sent.length === 0 ? <p class="muted">Nothing beyond the message.</p> : (
+        <ul aria-label="Sent items" style={{ margin: 0, paddingLeft: 18 }}>
+          {consumed.sent.map((x) => (
+            <li key={x.id}>{KIND_LABEL[x.kind]}: {x.label} · revision <code>{x.revision.slice(0, 8)}</code>{x.redactions > 0 ? ` · ${x.redactions} secret${x.redactions === 1 ? "" : "s"} redacted` : ""}</li>
+          ))}
+        </ul>
+      )}
+      {consumed.leftOut.length > 0 && <>
+        <h4 style={{ margin: "8px 0 2px" }}>Left out ({consumed.leftOut.length})</h4>
+        <ul aria-label="Left out items" style={{ margin: 0, paddingLeft: 18 }}>
+          {consumed.leftOut.map((x) => <li key={x.id}>{x.label ?? x.id}: {LEFT_OUT_LABEL[x.reason]}</li>)}
+        </ul>
+      </>}
+    </section>
+  );
+}

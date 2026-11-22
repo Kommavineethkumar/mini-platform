@@ -282,3 +282,21 @@
 .bd .cols[hidden] {
   display: none !important;
 }
+
+/* ---- Workshop (Prompt 46) ---- */
+.ws { padding: 8px 16px 24px; max-width: 880px; }
+.ws-head { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+.ws-block { display: flex; flex-direction: column; gap: 8px; }
+.ws-list, .ws-steps, .ws-caps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ws-list > li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 10px; background: var(--raised); border: 1px solid var(--hair); border-radius: var(--r-in); }
+.ws-steps li { display: flex; gap: 6px; align-items: center; font-size: var(--fs-sm); }
+.ws-steps li.ok { color: var(--ok-ink); }
+.ws-steps li.bad { color: var(--danger-ink); }
+.ws-caps li { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: var(--fs-sm); }
+.ws-chip { font-size: var(--fs-sm); padding: 1px 8px; border-radius: 999px; background: var(--wash); color: var(--ink2); }
+.ws-chip.ws-approved, .ws-chip.ws-unchanged { background: var(--ok-wash); color: var(--ok-ink); }
+.ws-chip.ws-rejected, .ws-chip.ws-removed { background: var(--danger-wash); color: var(--danger-ink); }
+.ws-chip.ws-pending, .ws-chip.ws-new, .ws-chip.ws-changed { background: var(--warn-wash); color: var(--warn-ink); }
+.ws-table { border-collapse: collapse; font-size: var(--fs-sm); }
+.ws-table th, .ws-table td { text-align: left; padding: 2px 12px 2px 0; }
+.ws-review { gap: 10px; }

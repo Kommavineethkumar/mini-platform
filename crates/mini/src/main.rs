@@ -243,6 +243,7 @@ fn host_builder(profile: &std::path::Path, worker: Arc<dyn mini_contract::Worker
     mini_host::HostBuilder::new(profile)
         .capabilities(mini_host::default_capabilities())
         .worker(worker)
+        .detect_agents(true)
         .routes_with(|gw, auth| mini_mcp::http_router(gw, auth))
 }
 
