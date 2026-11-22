@@ -1,0 +1,378 @@
+// Schedule model. An event is the value of one entry in the collab room "schedule", so a team workspace or project
+// shares its events and a personal workspace keeps them on this device. Everything here is pure: the week grid, the
+// "up next" strip and the worker all draw from these functions.
+//
+// Times are epoch milliseconds. Day and week boundaries are taken in the viewer's local time and built from calendar
+// fields (never by adding 24 hours), so a daylight-saving day still starts and ends at midnight.
+
+export const SCHEDULE_ROOM = "schedule";
+/** "Only me" events: a second room opened with personal scope, so what is in it never leaves this device. */
+export const PRIVATE_ROOM = "schedule-private";
+
+/** What people are meeting to do. A live session in Mini is any of these while it is running. */
+export const KINDS = ["meeting", "brainstorm", "build", "review"] as const;
+export type EventKind = (typeof KINDS)[number];
+
+/** How a series repeats. An event stored without `repeat` (written before series existed) is a single event. */
+export const REPEATS = ["none", "daily", "weekdays", "weekly"] as const;
+export type Repeat = (typeof REPEATS)[number];
+export const REPEAT_LABEL: Record<Repeat, string> = { none: "Does not repeat", daily: "Every day", weekdays: "Every weekday", weekly: "Every week" };
+
+export const KIND_ICON: Record<EventKind, string> = { meeting: "users", brainstorm: "zap", build: "code", review: "eye" };
+export const KIND_LABEL: Record<EventKind, string> = { meeting: "Meeting", brainstorm: "Brainstorm", build: "Build session", review: "Review" };
+
+export interface Person { id: string; name: string }
+
+export interface ScheduleEvent {
+  title: string;
+  kind: EventKind;
+  /** `end` is exclusive and always after `start`. For a series these are its first occurrence. */
+  start: number;
+  end: number;
+  host: Person;
+  attendees: Person[];
+  notes?: string;
+  /** An https link to join somewhere outside Mini. */
+  link?: string;
+  /** Absent means "none". */
+  repeat?: Repeat;
+  /**
+   * The last day a series may occur on, as `YYYY-MM-DD`. Days are kept as local calendar days, not instants, so
+   * "until the 12th" means the 12th for whoever reads it.
+   */
+  until?: string;
+  /** Days (`YYYY-MM-DD`) of a series that were deleted one at a time. */
+  skipped?: string[];
+  /** Held as a live session inside Mini (never set on an "Only me" event: nobody else could join). */
+  live?: boolean;
+}
+
+export interface Span { start: number; end: number }
+export interface Entry<T> { id: string; value: T }
+
+export const MINUTE = 60_000;
+export const DAY_MINUTES = 1440;
+export const LIMITS = { title: 120, notes: 2000, link: 2048, attendees: 64, minMinutes: 5, maxDays: 14, skipped: 400 } as const;
+
+// ------------------------------------------------------------------ validation
+
+const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
+const isPerson = (x: unknown): x is Person => isRecord(x) && typeof x.id === "string" && x.id.length > 0 && typeof x.name === "string";
+
+export function isJoinLink(x: unknown): x is string {
+  if (typeof x !== "string" || x.length > LIMITS.link) return false;
+  try { return new URL(x).protocol === "https:"; } catch { return false; }
+}
+
+/** Why a value cannot be stored as an event, in words for the person; null when it can. */
+export function eventProblem(value: unknown): string | null {
+  if (!isRecord(value)) return "An event must be an object.";
+  const { title, kind, start, end, host, attendees, notes, link, repeat, until, skipped, live } = value;
+  if (typeof title !== "string" || !title.trim()) return "Give the event a title.";
+  if (title.length > LIMITS.title) return `Keep the title under ${LIMITS.title} characters.`;
+  if (typeof kind !== "string" || !(KINDS as readonly string[]).includes(kind)) return "Choose what kind of event this is.";
+  if (typeof start !== "number" || typeof end !== "number" || !Number.isSafeInteger(start) || !Number.isSafeInteger(end)) return "An event needs a start and an end time.";
+  if (end - start < LIMITS.minMinutes * MINUTE) return `An event lasts at least ${LIMITS.minMinutes} minutes.`;
+  if (end - start > LIMITS.maxDays * DAY_MINUTES * MINUTE) return `An event lasts at most ${LIMITS.maxDays} days.`;
+  if (!isPerson(host)) return "An event needs a host.";
+  if (!Array.isArray(attendees) || !attendees.every(isPerson)) return "The list of people is not valid.";
+  if (attendees.length > LIMITS.attendees) return `Invite at most ${LIMITS.attendees} people.`;
+  if (notes !== undefined && (typeof notes !== "string" || notes.length > LIMITS.notes)) return `Keep the notes under ${LIMITS.notes} characters.`;
+  if (link !== undefined && !isJoinLink(link)) return "The join link must start with https://.";
+  if (repeat !== undefined && !(REPEATS as readonly unknown[]).includes(repeat)) return "Choose how the event repeats.";
+  if (until !== undefined && (typeof until !== "string" || dayFromKey(until) === null)) return "The day the repeat ends is not a real day.";
+  if (skipped !== undefined && (!Array.isArray(skipped) || !skipped.every((d) => typeof d === "string" && dayFromKey(d) !== null))) return "The list of skipped days is not valid.";
+  if (Array.isArray(skipped) && skipped.length > LIMITS.skipped) return `At most ${LIMITS.skipped} days can be skipped. Delete the whole series instead.`;
+  if (live !== undefined && typeof live !== "boolean") return "Live must be on or off.";
+  if (repeat !== undefined && repeat !== "none") {
+    // Occurrences of one series must not overlap each other, and "weekdays" has no meaning for a Saturday.
+    if (end - start > DAY_MINUTES * MINUTE) return "A repeating event has to be shorter than a day.";
+    if (repeat === "weekdays" && isWeekend(start)) return "A weekday event has to start on a weekday.";
+    if (typeof until === "string" && dayFromKey(until)! < startOfDay(start)) return "The repeat ends before the event starts.";
+  }
+  return null;
+}
+
+/** The room's `validate` option: refuses a local or remote value that is not an event. */
+export const validEvent = (_id: string, value: unknown): string | null => eventProblem(value);
+
+// ------------------------------------------------------------------ days and weeks
+
+/** 0 starts the week on Sunday, 1 on Monday. */
+export type WeekStart = 0 | 1;
+
+export function startOfDay(ts: number): number {
+  const d = new Date(ts);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+}
+
+export function addDays(dayStart: number, n: number): number {
+  const d = new Date(dayStart);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n).getTime();
+}
+
+export function startOfWeek(ts: number, weekStart: WeekStart = 1): number {
+  const d = new Date(ts);
+  const back = (d.getDay() - weekStart + 7) % 7;
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() - back).getTime();
+}
+
+/** The midnights of the week holding `ts`. `count` is 5 for a work week. */
+export function weekDays(ts: number, weekStart: WeekStart = 1, count = 7): number[] {
+  const first = startOfWeek(ts, weekStart);
+  return Array.from({ length: count }, (_, i) => addDays(first, i));
+}
+
+export function minuteOfDay(ts: number): number {
+  const d = new Date(ts);
+  return d.getHours() * 60 + d.getMinutes();
+}
+
+/** The instant `minute` minutes of clock time into a day; 1440 is the next midnight. */
+export function atMinute(dayStart: number, minute: number): number {
+  const d = new Date(dayStart);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, minute).getTime();
+}
+
+/** The part of an event that falls on one day, in minutes of that day; null when none does. */
+export function spanInDay(e: Span, dayStart: number): { from: number; to: number } | null {
+  const next = addDays(dayStart, 1);
+  if (e.end <= dayStart || e.start >= next) return null;
+  const from = e.start <= dayStart ? 0 : minuteOfDay(e.start);
+  const to = e.end >= next ? DAY_MINUTES : minuteOfDay(e.end);
+  // When clocks go back an hour repeats, and an end can read earlier than its start.
+  return { from, to: Math.max(to, from + 1) };
+}
+
+const DAY_MS = DAY_MINUTES * MINUTE;
+const two = (n: number) => String(n).padStart(2, "0");
+
+/** The local calendar day of an instant as `YYYY-MM-DD`: how `until` and `skipped` name days. */
+export function dayKey(ts: number): string {
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+}
+
+/** Start of the local day a `YYYY-MM-DD` names, or null when it is not a real day (`2024-02-31` is not February 31st). */
+export function dayFromKey(key: string): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
+  if (!m) return null;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const at = new Date(y, mo - 1, d);
+  return at.getFullYear() === y && at.getMonth() === mo - 1 && at.getDate() === d ? at.getTime() : null;
+}
+
+/** Whole calendar days from the day of `a` to the day of `b`. A daylight-saving day is 23 or 25 hours long: round, never divide exactly. */
+export function daysBetween(a: number, b: number): number {
+  return Math.round((startOfDay(b) - startOfDay(a)) / DAY_MS);
+}
+
+export function isWeekend(ts: number): boolean {
+  const dow = new Date(ts).getDay();
+  return dow === 0 || dow === 6;
+}
+
+// ------------------------------------------------------------------ series
+
+/** A stored event with what the app knows about where it lives. */
+export interface Stored { id: string; value: ScheduleEvent; /** Kept in the personal room, never shared. */ private: boolean; /** The room it lives in does not let this person change it. */ readOnly: boolean }
+
+/** One time an event happens. A single event has exactly one; a series has one per day it occurs on. */
+export interface Occurrence extends Entry<ScheduleEvent> {
+  /** The stored event it belongs to. `id` is unique per occurrence (and per room); this is the id in the room. */
+  eventId: string;
+  /** The local day it starts on, `YYYY-MM-DD`. */
+  day: string;
+  repeating: boolean;
+  private: boolean;
+  readOnly: boolean;
+}
+
+/** No range scanned is longer than this: a guard against a range that was never meant to be expanded. */
+const MAX_SCAN_DAYS = 800;
+
+/**
+ * The occurrences of `events` that overlap `range` (`end` exclusive), in no particular order. Each carries the event with
+ * `start` and `end` of that occurrence. A series is expanded by calendar fields, never by adding 24 hours, so it
+ * stays at the same wall-clock time across a daylight-saving change; skipped days and days after `until` are left out.
+ */
+export function expandEvents(events: Stored[], range: Span): Occurrence[] {
+  const out: Occurrence[] = [];
+  for (const s of events) {
+    const e = s.value;
+    const room = s.private ? "me:" : "";
+    const rep = e.repeat ?? "none";
+    const base = { eventId: s.id, private: s.private, readOnly: s.readOnly };
+    if (rep === "none") {
+      if (e.end > range.start && e.start < range.end) out.push({ ...base, id: `${room}${s.id}`, value: e, day: dayKey(e.start), repeating: false });
+      continue;
+    }
+    const first = startOfDay(e.start);
+    const [startMinute, endMinute] = [minuteOfDay(e.start), minuteOfDay(e.end)];
+    const spill = daysBetween(e.start, e.end);
+    const skipped = new Set(e.skipped);
+    const last = e.until !== undefined ? dayFromKey(e.until) : null;
+    // An occurrence that starts `spill` days before the range can still reach into it.
+    let d = Math.max(first, addDays(startOfDay(range.start), -spill));
+    const stop = Math.min(startOfDay(range.end), last ?? Infinity);
+    for (let i = 0; d <= stop && i < MAX_SCAN_DAYS; i++, d = addDays(d, 1)) {
+      if (rep === "weekly" && daysBetween(first, d) % 7 !== 0) continue;
+      if (rep === "weekdays" && isWeekend(d)) continue;
+      const key = dayKey(d);
+      if (skipped.has(key)) continue;
+      const start = atMinute(d, startMinute);
+      const end = atMinute(addDays(d, spill), endMinute);
+      if (end <= range.start || start >= range.end || end <= start) continue;
+      out.push({ ...base, id: `${room}${s.id}@${key}`, value: { ...e, start, end }, day: key, repeating: true });
+    }
+  }
+  return out;
+}
+
+/**
+ * The series after one of its occurrences was moved or resized from `from` to `to`: the whole series shifts by the same
+ * amount of clock time. A weekly series also takes the change of day. A daily or weekday series occurs on every day anyway,
+ * so a change of day means nothing to it and only the times change (the caller says so). A single event is simply `to`.
+ */
+export function shiftSeries(series: ScheduleEvent, from: Span, to: Span): ScheduleEvent {
+  if ((series.repeat ?? "none") === "none") return { ...series, start: to.start, end: to.end };
+  const dayShift = series.repeat === "weekly" ? daysBetween(from.start, to.start) : 0;
+  const day = addDays(startOfDay(series.start), dayShift);
+  const start = atMinute(day, minuteOfDay(series.start) + minuteOfDay(to.start) - minuteOfDay(from.start));
+  const end = atMinute(addDays(day, daysBetween(to.start, to.end)), minuteOfDay(to.end));
+  const shifted = (key: string) => dayKey(addDays(dayFromKey(key) ?? startOfDay(series.start), dayShift));
+  return {
+    ...series, start, end,
+    ...(series.until !== undefined ? { until: shifted(series.until) } : {}),
+    ...(series.skipped ? { skipped: series.skipped.map(shifted) } : {}),
+  };
+}
+
+/** Whether moving an occurrence to another day cannot change a series (it occurs on every day or every weekday anyway). */
+export const ignoresDayChange = (e: ScheduleEvent): boolean => e.repeat === "daily" || e.repeat === "weekdays";
+
+/** The series with one day deleted; null when there is no room left in its list of skipped days. */
+export function skipDay(series: ScheduleEvent, day: string): ScheduleEvent | null {
+  const skipped = [...new Set([...(series.skipped ?? []), day])].sort();
+  return skipped.length > LIMITS.skipped ? null : { ...series, skipped };
+}
+
+/** "Repeats every week": the words behind the repeat mark, or null for a single event. */
+export function repeatSaid(e: ScheduleEvent): string | null {
+  const r = e.repeat ?? "none";
+  return r === "none" ? null : `Repeats ${REPEAT_LABEL[r].toLowerCase()}`;
+}
+
+// ------------------------------------------------------------------ day layout
+
+export interface Block<T> {
+  id: string;
+  value: T;
+  /** Minutes of the day, clipped to it. */
+  from: number;
+  to: number;
+  /** Side by side with what it overlaps: this block takes `column` of `columns` equal lanes. */
+  column: number;
+  columns: number;
+  /** The event started before this day, or runs past the end of it. */
+  continuesBefore: boolean;
+  continuesAfter: boolean;
+}
+
+/**
+ * Places a day's events in lanes so that none covers another. Events that overlap, directly or through a chain of
+ * others, share a cluster and split the width evenly; each takes the first lane that is free when it starts.
+ * `minSpan` is the shortest height a block is drawn at, in minutes: a five-minute event still needs room for its
+ * title, so it holds its lane for that long.
+ */
+export function layoutDay<T extends Span>(entries: Entry<T>[], dayStart: number, minSpan = 20): Block<T>[] {
+  const next = addDays(dayStart, 1);
+  const blocks: Block<T>[] = [];
+  for (const { id, value } of entries) {
+    const span = spanInDay(value, dayStart);
+    if (span) blocks.push({ id, value, ...span, column: 0, columns: 1, continuesBefore: value.start < dayStart, continuesAfter: value.end > next });
+  }
+  blocks.sort((a, b) => a.from - b.from || (b.to - b.from) - (a.to - a.from) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+
+  let cluster: Block<T>[] = [];
+  let laneEnds: number[] = [];
+  let clusterEnd = -1;
+  const close = () => {
+    for (const b of cluster) b.columns = laneEnds.length;
+    cluster = []; laneEnds = []; clusterEnd = -1;
+  };
+  for (const b of blocks) {
+    if (cluster.length > 0 && b.from >= clusterEnd) close();
+    const drawnEnd = Math.max(b.to, b.from + minSpan);
+    const free = laneEnds.findIndex(end => end <= b.from);
+    b.column = free < 0 ? laneEnds.length : free;
+    laneEnds[b.column] = drawnEnd;
+    cluster.push(b);
+    clusterEnd = Math.max(clusterEnd, drawnEnd);
+  }
+  close();
+  return blocks;
+}
+
+// ------------------------------------------------------------------ now and next
+
+export type Status = "past" | "live" | "soon" | "upcoming";
+
+/** `soon` is the last few minutes before the start, when the grid offers to join. */
+export function statusOf(e: Span, now: number, soonMinutes = 10): Status {
+  if (e.end <= now) return "past";
+  if (e.start <= now) return "live";
+  return e.start - now <= soonMinutes * MINUTE ? "soon" : "upcoming";
+}
+
+/** What is running and what comes after, soonest first. */
+export function upNext<E extends Entry<Span>>(entries: E[], now: number, limit = 4): E[] {
+  return entries
+    .filter(e => e.value.end > now)
+    .sort((a, b) => a.value.start - b.value.start || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .slice(0, limit);
+}
+
+// ------------------------------------------------------------------ dragging
+
+export function snap(minute: number, step = 15): number {
+  return Math.round(minute / step) * step;
+}
+
+const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
+
+/** The event dropped on a day at a minute: it keeps its length and starts on the nearest step. */
+export function moved<T extends Span>(e: T, dayStart: number, minute: number, step = 15): T {
+  const start = atMinute(dayStart, clamp(snap(minute, step), 0, DAY_MINUTES - step));
+  return { ...e, start, end: start + (e.end - e.start) };
+}
+
+/** The event with its bottom edge dragged to a minute of its start day: never shorter than one step. */
+export function resized<T extends Span>(e: T, endMinute: number, step = 15): T {
+  const first = minuteOfDay(e.start);
+  const end = atMinute(startOfDay(e.start), clamp(snap(endMinute, step), first + step, Math.max(DAY_MINUTES, first + step)));
+  return { ...e, end };
+}
+
+// ------------------------------------------------------------------ words
+
+function clockParts(ts: number, hour12: boolean): { text: string; suffix: string } {
+  const d = new Date(ts);
+  const h = d.getHours(), m = d.getMinutes();
+  if (!hour12) return { text: `${two(h)}:${two(m)}`, suffix: "" };
+  const h12 = h % 12 || 12;
+  return { text: m ? `${h12}:${two(m)}` : `${h12}`, suffix: h < 12 ? "AM" : "PM" };
+}
+
+/** "9 AM", "9:15 AM", or "09:15" on a 24-hour clock. */
+export function clock(ts: number, hour12 = true): string {
+  const p = clockParts(ts, hour12);
+  return p.suffix ? `${p.text} ${p.suffix}` : p.text;
+}
+
+/** "9 – 10 AM", "11:30 AM – 12:30 PM", or "09:00 – 10:30": the half of the day is said once when both ends share it. */
+export function rangeLabel(start: number, end: number, hour12 = true): string {
+  const a = clockParts(start, hour12), b = clockParts(end, hour12);
+  if (!hour12) return `${a.text} – ${b.text}`;
+  return a.suffix === b.suffix ? `${a.text} – ${b.text} ${b.suffix}` : `${a.text} ${a.suffix} – ${b.text} ${b.suffix}`;
+}

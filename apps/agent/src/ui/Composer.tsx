@@ -6,11 +6,12 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { expandSlashTemplate, slashMatches, slashSuggestions, usable, type SlashSuggestion } from "../core/skills";
 import { UI_SLASH_COMMANDS, mentionAt, type AtMention, type MentionKind } from "../core/templates";
-import { INTERACTION_MODES, type InteractionMode, type Mode, type ModelInfo, type SkillInfo, type PromptTemplate } from "../core/types";
+import { INTERACTION_MODES, type InteractionMode, type Mode, type ModelInfo, type ProviderGroup, type SkillInfo, type PromptTemplate } from "../core/types";
 import { modelKey } from "../platform/common";
 import { TodoList, attIcon, kTokens, openModelSettings, openView } from "./common";
 import type { AttachSource, BotCancelState, Controller, UiState } from "./controller";
 import { HeroOrb } from "./DitherBackdrop";
+import { ContextReviewPanel } from "./ContextReviewPanel";
 import { chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName } from "./export";
 import { EFFORT_INFO, effortFor } from "./effort";
 import { IMAGE_ACCEPT, IMAGE_ERRORS, dragHasFiles, imageFiles, imageSrc } from "./images";
@@ -122,8 +123,29 @@ const Chevrons = () => (
   </svg>
 );
 
-const modelSub = (m: ModelInfo) =>
-  [m.provider, m.providerKind && m.providerKind !== m.provider ? m.providerKind : "", m.contextWindow ? `${kTokens(m.contextWindow)} context` : "", m.default ? "default" : ""].filter(Boolean).join(" · ");
+const modelSub = (m: ModelInfo, grouped = false) =>
+  [grouped ? "" : m.provider, !grouped && m.providerKind && m.providerKind !== m.provider ? m.providerKind : "", m.contextWindow ? `${kTokens(m.contextWindow)} context` : "", m.default ? "default" : ""].filter(Boolean).join(" · ");
+
+/**
+ * The picker's options, grouped under each provider's name ("Claude Code · naga", "Codex", "Ollama") once
+ * the host lists providers, with one disabled chip per provider that cannot be used now, carrying its reason.
+ * An older host lists no providers: the flat list, as before.
+ */
+export function modelOptions(models: ModelInfo[], providers: ProviderGroup[] = []): ModelOption[] {
+  if (!providers.length) return models.map((m) => ({ id: modelKey(m), label: modelLabel(m), sub: modelSub(m) || undefined }));
+  const named = new Map(providers.map((p) => [p.id, p.name ?? p.id]));
+  const options: ModelOption[] = models.map((m) => ({
+    id: modelKey(m),
+    label: modelLabel(m),
+    sub: modelSub(m, true) || undefined,
+    group: m.provider ? named.get(m.provider) ?? m.provider : undefined,
+  }));
+  for (const p of providers) {
+    if (p.available) continue;
+    options.push({ id: `unavailable:${p.id}`, label: "Unavailable", group: p.name ?? p.id, disabled: true, reason: p.reason ?? "Can't be reached right now." });
+  }
+  return options;
+}
 
 /** Model and reasoning effort in one place: the kit's selector (model chips, effort detents) plus a way to Settings › Models. */
 function ModelPicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean }) {
@@ -132,7 +154,7 @@ function ModelPicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean
   // Older states (and tests) may carry only `thinking`; the effort shown follows it.
   const effort: EffortLevel = s.effort ?? effortFor(s.thinking);
   const info = EFFORT_INFO[effort];
-  const options: ModelOption[] = s.models.map((m) => ({ id: modelKey(m), label: modelLabel(m), sub: modelSub(m) || undefined }));
+  const options = modelOptions(s.models, s.modelProviders);
   return (
     <span style={{ position: "relative" }}>
       <button type="button" class="pick" aria-haspopup="dialog" aria-expanded={open} aria-label={`Model: ${cur ? modelLabel(cur) : "none"}, effort ${info.label}`} onClick={() => setOpen(!open)}>
@@ -614,6 +636,12 @@ export function Composer({ c, s, compact, placeholder, onTasks, hero }: { c: Con
     });
   };
   const submit = (flip = false) => sendText(text, { flip, fromBox: true });
+  // Prompt 35: a launched review sent the text it was opened with; the box empties only if it still holds that text.
+  const reviewLaunched = (sentText: string) => {
+    if (!ta.current || ta.current.value !== sentText) return;
+    setText("");
+    c.saveDraft(convId, "");
+  };
   // The controller cleared this chat's saved draft because the message typed in it went out, and nothing was typed
   // since (it checks): this composer may not be the one it was sent from (a new chat became this chat meanwhile), so
   // it empties too, unless something was typed between that check and now (the draft's version moved on). A clear from
@@ -866,6 +894,7 @@ export function Composer({ c, s, compact, placeholder, onTasks, hero }: { c: Con
         </div>)}
       </section>}
       <div class="composer-inner">
+        <ContextReviewPanel c={c} s={s} onLaunched={reviewLaunched} />
         {/* Over the backdrop the notices sit on one solid panel, so their washes read as they do on the page. */}
         {hero ? <div class="hero-notes">{notes}</div> : notes}
         {hero && (
@@ -957,6 +986,9 @@ export function Composer({ c, s, compact, placeholder, onTasks, hero }: { c: Con
             {!hero && <EnsembleChip c={c} s={s} compact={compact} />}
             <span style={{ flex: 1 }} />
             <ContextMeter c={c} s={s} />
+            {!running && !s.contextReview && !!text.trim() && !text.trimStart().startsWith("/") && (
+              <Button size="sm" kind="ghost" title="See what this run will read, remove items, then launch" disabled={noModels || !!s.failedSend} onClick={() => void c.reviewContext(text)}>Review context</Button>
+            )}
             {running && (
               <button type="button" class="send stop" aria-label="Stop" title="Stop" onClick={() => c.stop()}>
                 <Icon name="stop" size={13} />

@@ -5,11 +5,11 @@
 
 import type { WidgetData } from "./index";
 
-export type WidgetPlacement = "topbar" | "sidebar" | "dashboard";
-export const WIDGET_PLACEMENTS: readonly WidgetPlacement[] = ["topbar", "sidebar", "dashboard"];
+export type WidgetPlacement = "topbar" | "sidebar" | "dashboard" | "menubar";
+export const WIDGET_PLACEMENTS: readonly WidgetPlacement[] = ["topbar", "sidebar", "dashboard", "menubar"];
 /** What a widget with no `placements` supports. */
 export const DEFAULT_PLACEMENTS: readonly WidgetPlacement[] = ["dashboard"];
-export const PLACEMENT_LABEL: Record<WidgetPlacement, string> = { topbar: "Top bar", sidebar: "Sidebar", dashboard: "Dashboard" };
+export const PLACEMENT_LABEL: Record<WidgetPlacement, string> = { topbar: "Top bar", sidebar: "Sidebar", dashboard: "Dashboard", menubar: "Menu bar" };
 
 // ---------------------------------------------------------------- widget themes (docs/design/liquid-glass-and-widget-themes.md § 2)
 
@@ -230,7 +230,7 @@ export function widgetProblems(m: any, w: any, at: string): string[] {
     else {
       const seen = new Set<string>();
       for (const x of w.placements) {
-        if (!(WIDGET_PLACEMENTS as readonly unknown[]).includes(x)) p.push(`${at}.placements: unknown placement ${x} (topbar, sidebar, dashboard)`);
+        if (!(WIDGET_PLACEMENTS as readonly unknown[]).includes(x)) p.push(`${at}.placements: unknown placement ${x} (topbar, sidebar, dashboard, menubar)`);
         else if (seen.has(x)) p.push(`${at}.placements: ${x} is listed twice`);
         else seen.add(x);
       }

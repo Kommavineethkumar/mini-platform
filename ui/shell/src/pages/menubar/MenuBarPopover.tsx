@@ -1,12 +1,15 @@
-// Native Menu Bar Extra popover UI (?menubar=1). Strict lock redaction when locked (Item 11).
-import { useEffect } from "preact/hooks";
-import { Button, Icon, Kbd } from "@mini/kit";
+// Native Menu Bar Extra popover UI (?menubar=1). It draws the glance model the main shell publishes (state/glanceModel.ts)
+// and falls back to the background snapshot's counts until one arrives. Strict lock redaction when locked (Item 11).
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Button, Icon, IconButton, Kbd } from "@mini/kit";
 import {
   closeMenubarPopover,
   menubarSession,
   requestMenubarReady,
   sendMenubarAction,
 } from "../../state/desktopBridge";
+import { glance, sendGlanceAct } from "../../state/glancePresenter";
+import { glanceIsQuiet, NeedsYou, NowList, QuickActions, StatusRow } from "./GlanceSections";
 import "./menubar.css";
 
 function pauseSummary(pausedUntil: number | null): string {
@@ -28,20 +31,44 @@ export function MenuBarPopover() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const snap = menubarSession.value.snapshot;
+  const { shown, snapshot: snap } = menubarSession.value;
   const paused = !snap.locked && snap.pausedUntil !== null && snap.pausedUntil > Date.now();
+  // The desktop learns of a lock before the main shell republishes: a model made for an unlocked session is not drawn then.
+  const model = glance.value && (!snap.locked || glance.value.audience === "locked") ? glance.value : null;
+  const locked = snap.locked || model?.audience === "locked";
+  const root = useRef<HTMLDivElement>(null);
+
+  // Opening puts the keyboard on the first thing that needs the person.
+  useEffect(() => {
+    if (shown) root.current?.querySelector<HTMLElement>("[data-needs]")?.focus();
+  }, [shown]);
+
+  // One polite announcement when a request arrives while the popover is up.
+  const [said, setSaid] = useState("");
+  const seen = useRef<number | null>(null);
+  const pending = model?.counts.requests ?? null;
+  useEffect(() => {
+    if (pending !== null && seen.current !== null && pending > seen.current) {
+      const first = model?.requests[0];
+      setSaid(first && !locked ? `New request from ${first.appName}` : "A new request is waiting");
+    }
+    seen.current = pending;
+  }, [pending]);
 
   return (
-    <div class="mb-pop" role="dialog" aria-label="Mini menu bar status">
+    <div class="mb-pop" role="dialog" aria-label="Mini menu bar status" ref={root}>
+      <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">{said}</div>
       <div class="mb-head">
         <div class="mb-title">
-          <span class={`mb-dot${snap.locked ? " locked" : paused ? " paused" : ""}`} aria-hidden="true" />
+          <span class={`mb-dot${locked ? " locked" : paused ? " paused" : ""}`} aria-hidden="true" />
           <span>Mini</span>
           <span class="muted" style={{ fontSize: "var(--fs-sm)", fontWeight: 400 }}>
-            {snap.locked ? "Locked" : pauseSummary(snap.pausedUntil)}
+            {locked ? "Locked" : pauseSummary(snap.pausedUntil)}
           </span>
         </div>
-        {!snap.locked && (
+        {!locked && <IconButton icon="zap" label="Command palette" onClick={() => sendMenubarAction("palette")} />}
+        {!locked && <IconButton icon="gear" label="Settings" onClick={() => sendMenubarAction("settings")} />}
+        {!locked && (
           <Button
             size="sm"
             icon={paused ? "play" : "pause"}
@@ -53,11 +80,37 @@ export function MenuBarPopover() {
         )}
       </div>
 
-      {snap.locked ? (
+      {locked ? (
         <div class="mb-locked-card" role="status">
           <Icon name="lock" size={22} color="var(--muted)" />
           <div class="ttl">Mini is locked</div>
           <div class="sub">Background activity, approvals, and clipboard history are hidden until you unlock Mini.</div>
+          {model && (model.counts.requests > 0 || model.counts.activities > 0) && (
+            <div class="mb-locked-counts">
+              {[model.counts.requests > 0 && `${model.counts.requests} waiting for you`, model.counts.activities > 0 && `${model.counts.activities} running`].filter(Boolean).join(" · ")}
+            </div>
+          )}
+        </div>
+      ) : model ? (
+        <div class="mb-body">
+          {glanceIsQuiet(model) ? <div class="mb-quiet">All quiet</div> : (
+            <>
+              <NeedsYou model={model} />
+              <NowList model={model} />
+              <StatusRow model={model} />
+              <QuickActions model={model} />
+            </>
+          )}
+          <div class="mb-shortcuts" role="group" aria-label="Shortcuts">
+            <button type="button" class="mb-row" onClick={() => sendMenubarAction("voice")}>
+              <Icon name="mic" size={15} color="var(--muted)" />
+              <span class="lbl">Start Voice</span>
+            </button>
+            <button type="button" class="mb-row" onClick={() => sendMenubarAction("running")}>
+              <Icon name="server" size={15} color="var(--muted)" />
+              <span class="lbl">Running & Background…</span>
+            </button>
+          </div>
         </div>
       ) : (
         <>
@@ -116,8 +169,13 @@ export function MenuBarPopover() {
 
       <div class="mb-foot">
         <Button kind="primary" size="sm" style={{ flex: 1 }} onClick={() => sendMenubarAction("open")}>
-          {snap.locked ? "Open & Unlock Mini" : "Open Mini"}
+          {locked ? "Open & Unlock Mini" : "Open Mini"}
         </Button>
+        {model && !locked && (
+          <Button kind="ghost" size="sm" onClick={() => { void sendGlanceAct({ kind: "open", target: "customize" }); }}>
+            Customize…
+          </Button>
+        )}
         <Button kind="ghost" size="sm" onClick={() => sendMenubarAction("quit")}>
           Quit Mini
         </Button>

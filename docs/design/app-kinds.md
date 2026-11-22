@@ -509,6 +509,7 @@ Mini can keep running after its last window closes. The shell stays alive with a
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | Keep Mini running in the background | off; asked once when the person closes the last window ("Keep running in the menu bar?") | closing the last window leaves the process and the icon; "Quit Mini" in the icon menu ends everything |
+| Show the island at the notch (macOS, `island.notch`) | off | a small window at the MacBook notch (a pill under the menu bar on a display without one) shows the first live activity or what is waiting, and expands on hover to its buttons and an in-place Allow or Deny; hidden in full screen, while Presenting and when there is nothing to show. Built 2026-11-21 with the live menu bar popover and the `menubar` placement: `docs/superpowers/specs/2026-11-21-menubar-island-design.md` |
 | Show the icon | on while the setting above is on (cannot be hidden then, so the process is never invisible) | the OS icon below |
 | Start at login | off | registers the login item below |
 | Services allowed in background | only those the person enabled (§ 9.1 consent) | per service switch, also in the Running page |

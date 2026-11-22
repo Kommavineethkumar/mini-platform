@@ -9,6 +9,8 @@ import { ConflictBanner, type ConflictView } from "./ConflictBanner";
 import { conflictSentence, detect, resolve, type Base, type Choice, type Remote } from "./conflict";
 import { Markdown } from "./markdown";
 import { NoteRow } from "./NoteRow";
+import { BriefPanel } from "./BriefPanel";
+import { BRIEF_ENTRY_BYTES, BRIEF_ROOM, validSection, type BriefArrangement, type BriefRoom, type Section } from "./brief";
 
 /** `trash` is a note in Trash, shown read-only until it is restored. */
 type Sel = { kind: "none" } | { kind: "new" } | { kind: "note"; id: string } | { kind: "trash"; id: string };
@@ -101,6 +103,14 @@ export function App() {
   const [noteHidden, setNoteHidden] = useState(false);
   const [focused, setFocused] = useState(false);
   const [pillOpen, setPillOpen] = useState(false);
+  /** The project brief replaces the notes view while open; `briefShare` is a personal note waiting for the share confirmation. */
+  const [briefOpen, setBriefOpen] = useState(false);
+  const [briefShare, setBriefShare] = useState<{ title: string; text: string } | null>(null);
+  const openBrief = useCallback(() => {
+    const c = collabApi();
+    if (!c) return Promise.reject(new Error("The project brief needs a team workspace or project."));
+    return c.room<Section, BriefArrangement>(BRIEF_ROOM, { validate: validSection, maxEntryBytes: BRIEF_ENTRY_BYTES }) as Promise<BriefRoom>;
+  }, []);
   const [switching, setSwitching] = useState(false);
   const [said, setSaid] = useState({ polite: "", assertive: "" });
   /** Two versions of the open note disagree: both texts are held here until a button settles it. */
@@ -842,6 +852,7 @@ export function App() {
             editingLabel={(id) => notes?.find((n) => n.id === id)?.title}
             open={pillOpen} onOpenChange={setPillOpen} />
           {team && !personalCopy && rs.peers.length > 0 && <PresenceStack peers={rs.peers} onOverflow={() => setPillOpen(true)} />}
+          {team && <Button size="sm" kind="ghost" icon="note" pressed={briefOpen} onClick={() => { setBriefShare(null); setBriefOpen(!briefOpen); }}>Project brief</Button>}
           <div class="sr-only" role="status" aria-live="polite">{said.polite}</div>
           <div class="sr-only" role="alert" aria-live="assertive">{said.assertive}</div>
         </header>
@@ -853,7 +864,12 @@ export function App() {
           <button type="button" class="btn sm ghost" aria-label="Dismiss the view-only note" onClick={() => setNoteHidden(true)}>Dismiss</button>
         </div>
       )}
-      <div class="notes-main">
+      {team && briefOpen && (
+        <BriefPanel open={openBrief} kv={mini.kv} share={briefShare}
+          onShareDone={(shared) => { setBriefShare(null); if (!shared) announce("Not shared. The note is still personal."); }}
+          onClose={() => { setBriefOpen(false); setBriefShare(null); }} />
+      )}
+      <div class="notes-main" style={team && briefOpen ? { display: "none" } : undefined}>
       {showList && (
         <section class="list" aria-label="Notes list" data-mini-region="note-list" data-mini-region-label="Notes list">
           {inTrash ? (
@@ -961,6 +977,9 @@ export function App() {
                   <Icon name="history" size={13} />History
                 </button>
                 <IconSwapButton icon="copy" activeIcon="check" label="Copy note Markdown" activeLabel="Copied note Markdown" onClick={copy} disabled={!draft} />
+                {team && personalCopy && current && (
+                  <Button size="sm" kind="ghost" haspopup="dialog" disabled={!draft.trim()} onClick={() => { setBriefShare({ title: draftTitle || "Untitled", text: draft }); setBriefOpen(true); }}>Share as project brief…</Button>
+                )}
                 {!readOnly && <IconButton icon="trash" label="Delete note" onClick={() => setConfirmDelete(true)} disabled={!current || deleting !== null} />}
               </div>
               {(actionItems.length > 0 || ctx?.account) && (

@@ -122,9 +122,25 @@ describe("organisation board", () => {
     expect(chip("Overdue").getAttribute("aria-pressed")).toBe("true");
     await act(async () => { chip("Overdue").click(); chip("Blocked").click(); });
     expect(titles()).toEqual(["Ship pricing page"]);
-    expect(host.querySelector("[data-task] .pill, [data-task] .t-labels")?.textContent).toContain("Blocked by 1");
+    // the card names what it waits on: "why can't this start?" without opening it
+    expect(host.querySelector("[data-task] .pill, [data-task] .t-labels")?.textContent).toContain("Blocked by Legal review");
+    expect(host.querySelector("[data-task] .blocked-pill")?.getAttribute("title")).toBe("Waiting on: Legal review");
     await act(async () => { chip("Blocked").click(); chip("Due soon").click(); });
     expect(titles()).toEqual(["Write release notes"]);
+  });
+
+  it("opens a blocker the reader can see from the blocked task's sheet, and leaves one off the board as plain text", async () => {
+    tasks[2] = mk("t3", "Ship pricing page", "todo", 1, { blocked: true, blockedBy: [{ id: "t1", title: "Fix login redirect" }, { id: "x", title: "Legal review" }] });
+    await mount();
+    await key("v");
+    await act(async () => { ([...host.querySelectorAll("tbody .tv-open")].find((b) => b.textContent === "Ship pricing page") as HTMLButtonElement).click(); });
+    await flush(2);
+    const group = document.querySelector('[role="group"][aria-label="Blocked by"]')!;
+    expect(group.querySelector(".dep-open")?.textContent).toBe("Fix login redirect");
+    expect([...group.querySelectorAll("span.dep-t")].map((n) => n.textContent)).toEqual(["Legal review"]); // not on this board: nothing to open
+    await act(async () => { (group.querySelector(".dep-open") as HTMLButtonElement).click(); });
+    await flush(2);
+    expect((document.querySelector('input[aria-label="Task title"]') as HTMLInputElement | null)?.value).toBe("Fix login redirect");
   });
 
   it("switches to a sortable table with the keyboard, remembers it, and opens a task from a row", async () => {

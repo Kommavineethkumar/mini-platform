@@ -1,5 +1,5 @@
 // Model providers and routing (V2): validation and options (pure, unit tested).
-import type { ModelProvider } from "../../api/client";
+import type { DetectedAgent, DetectedState, ModelProvider } from "../../api/client";
 
 export type ProviderKind = ModelProvider["kind"];
 
@@ -53,4 +53,40 @@ export function modelOptions(providers: ModelProvider[]): { value: string; label
   const out: { value: string; label: string }[] = [];
   for (const p of providers) for (const m of p.models) if (!seen.has(m)) { seen.add(m); out.push({ value: m, label: `${m} · ${kindLabel(p.kind)}` }); }
   return out;
+}
+
+/** The status chip for a detected coding agent: its words and colour, and what the row can offer. */
+export type DetectedChipKind = "ok" | "progress" | "warn" | "danger" | "neutral";
+export interface DetectedChip { label: string; kind: DetectedChipKind }
+const DETECTED_CHIPS: Record<DetectedState, DetectedChip> = {
+  ready: { label: "Ready", kind: "ok" },
+  checking: { label: "Checking…", kind: "progress" },
+  unreachable: { label: "Unreachable", kind: "danger" },
+  needsSignIn: { label: "Needs sign-in", kind: "warn" },
+  installed: { label: "Installed", kind: "neutral" },
+  removed: { label: "Removed", kind: "neutral" },
+  locked: { label: "Locked", kind: "neutral" },
+};
+export const detectedChip = (a: Pick<DetectedAgent, "state">): DetectedChip => DETECTED_CHIPS[a.state];
+
+/** One line under the agent's name: why it can't be used, else its models, else where it was found. */
+export function detectedSub(a: DetectedAgent): string {
+  if (a.state === "locked") return "Unlock Mini to use it.";
+  if (a.state === "removed") return "You removed it; a rescan won't add it back.";
+  if (a.state === "needsSignIn") return "Installed, not signed in.";
+  if (a.state === "unreachable") return a.reason ?? "The last check failed.";
+  const n = a.registration?.status?.models.length ?? 0;
+  if (a.state === "ready" && n) return `${n} model${n === 1 ? "" : "s"}${a.registration?.allowTurns ? "" : " · off in Agent"}`;
+  return a.binaryPath;
+}
+
+/** Which actions a detected agent's row offers. */
+export function detectedActions(a: DetectedAgent): { toggle: boolean; signIn: boolean; remove: boolean; restore: boolean } {
+  const reg = a.registration;
+  return {
+    toggle: !!reg && a.state !== "locked",
+    signIn: a.state === "needsSignIn" ? !!a.command : !!reg?.canSignIn && a.state === "unreachable",
+    remove: !!reg && a.state !== "locked",
+    restore: a.state === "removed",
+  };
 }
