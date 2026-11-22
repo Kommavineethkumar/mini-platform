@@ -1092,11 +1092,27 @@ fn applied(c: &Connection, list: &[Migration]) -> MiniResult<std::collections::H
     Ok(names)
 }
 
+/// A database that applied a migration this binary does not know came from a newer portal (a downgrade): its schema may
+/// hold columns, constraints or rows this code would misread or overwrite, so the portal refuses to open it rather than
+/// run silently on it. Restore the backup taken before the upgrade, or run the newer binary.
+fn refuse_unknown(done: &std::collections::HashSet<String>, list: &[Migration]) -> MiniResult<()> {
+    let mut unknown: Vec<&str> = done.iter().map(String::as_str).filter(|n| list.iter().all(|m| m.name != *n)).collect();
+    if unknown.is_empty() {
+        return Ok(());
+    }
+    unknown.sort_unstable();
+    Err(MiniError::internal(format!(
+        "the database was migrated by a newer portal (unknown migrations: {}); refusing to open it. Run the newer binary or restore the backup taken before the upgrade",
+        unknown.join(", ")
+    )))
+}
+
 /// Applies every migration of `list` that `c` has not applied, in list order (tests stop before `until` to write old rows).
 /// Each step and the record of its name commit together; `user_version` counts what is applied.
 fn migrate_list(c: &Connection, list: &[Migration], until: Option<&str>) -> MiniResult<()> {
     debug_assert!(list.iter().enumerate().all(|(i, m)| list[..i].iter().all(|x| x.name != m.name)), "migration names are unique");
     let mut done = applied(c, list)?;
+    refuse_unknown(&done, list)?;
     for m in list {
         if Some(m.name) == until {
             break;
@@ -4490,6 +4506,24 @@ mod tests {
             assert_eq!(c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(), 3);
             migrate_list(&c, &merged, None).unwrap();
         }
+    }
+
+    /// A downgrade: an older binary opening a database a newer one migrated refuses, names the unknown migration, and
+    /// leaves the database exactly as it was.
+    #[test]
+    fn a_database_migrated_by_a_newer_portal_is_refused() {
+        let (a, b) = (step("a", "CREATE TABLE ta(x);"), step("b", "CREATE TABLE tb(x);"));
+        let c = Connection::open_in_memory().unwrap();
+        migrate_list(&c, &[step("a", a.sql), step("b", b.sql)], None).unwrap();
+        let err = migrate_list(&c, &[a], None).unwrap_err();
+        assert!(err.to_string().contains("newer portal") && err.to_string().contains(": b)"), "{err}");
+        assert_eq!(names(&c), ["a", "b"]);
+        assert_eq!(c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(), 2);
+        // The real list too: an extra name in schema_migrations is a newer portal's.
+        let real = Connection::open_in_memory().unwrap();
+        migrate(&real).unwrap();
+        real.execute("INSERT INTO schema_migrations(name, applied_at) VALUES('from_the_future', 0)", []).unwrap();
+        assert!(migrate(&real).unwrap_err().to_string().contains("from_the_future"));
     }
 
     /// The real list: a database that applied later migrations but not an earlier one gets the missing one.

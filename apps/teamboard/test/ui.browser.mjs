@@ -1,6 +1,7 @@
 // Run from the app directory with pnpm test:browser (set CHROME_PATH if needed).
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
+import { blockerScenario } from './blocker.browser.mjs';
 
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' });
 try {
@@ -56,4 +57,5 @@ try {
   assert.ok(bounds.left >= 0 && bounds.right <= bounds.width, 'sheet must fit the viewport');
   assert.deepEqual(errors, []);
   console.log('Teamboard fixture: empty board, quick add, and task sheet passed');
+  await blockerScenario(browser);
 } finally { await browser.close(); }

@@ -2545,6 +2545,7 @@ dependencies = [
  "mime_guess",
  "mini-caps",
  "mini-contract",
+ "mini-host",
  "mini-seal",
  "mini-store",
  "rand 0.9.5",

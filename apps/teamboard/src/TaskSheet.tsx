@@ -8,7 +8,7 @@ import type { BotInfo } from "./bots";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabAvatarStack, CollabFieldLock, useCollabRoom, Avatar, Button, Dialog, ErrorNote, Icon, Pill, Sheet, Skeleton, ago } from "@mini/kit";
 import { userAddress } from "@mini/types";
-import { assignedUserId, assigneeFromValue, assigneeInValue, assigneeKind, assigneeName, assigneeValue, explain, fieldsPatch, labelKind, memberLabel, parseLabels, unofferedBotLabel, visibleFields, workLabel, workTone } from "./core";
+import { assignedUserId, assigneeFromValue, assigneeInValue, assigneeKind, assigneeName, assigneeValue, canForce, explain, fieldsPatch, labelKind, memberLabel, parseLabels, unofferedBotLabel, visibleFields, workLabel, workTone } from "./core";
 import type { AssigneeIn, BlockedBy, BoardData, BotMember, Comment, FieldValues, Milestone, Risk, Task } from "./core";
 import type { BoardApi, TaskPatch } from "./portal";
 import { AssigneeMark, BlockedPill, RiskPills, focusOnMount } from "./parts";
@@ -68,6 +68,7 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
   const [milestoneId, setMilestoneId] = useState(task.milestoneId ?? "");
   const [risk, setRisk] = useState<Risk | "">(task.risk ?? "");
   const [held, setHeld] = useState<BlockedBy[] | null>(null);
+  const [forceRefused, setForceRefused] = useState(false);
   const [deciding, setDeciding] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const defs = data.board.fields ?? [];
@@ -141,9 +142,9 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
       if (patch.assignee !== undefined && t.work?.state === "queued") onBotAssigned?.(t);
       onClose();
     } catch (e) {
-      // a blocked task leaving the first column: ask before starting it anyway
+      // a blocked task leaving the first column: ask before starting it anyway (refused when the override itself was turned down)
       const gate = blockedGate(e);
-      if (gate) setHeld(gate.blockers); else setError(explain(e));
+      if (gate) { setHeld(gate.blockers); setForceRefused(force); } else setError(explain(e));
       setSaving(false);
     }
   };
@@ -378,7 +379,7 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
       </Sheet>
       {held && (
         <BlockedMoveDialog title={task.title} columnName={data.board.columns.find((c) => c.id === column)?.name ?? column} blockers={held}
-          onCancel={() => setHeld(null)} onConfirm={() => void save(true)} />
+          onCancel={() => setHeld(null)} onConfirm={canForce(data.can) && !forceRefused ? () => void save(true) : undefined} />
       )}
       {confirmDelete && (
         <Dialog title="Delete this task?" sub={task.title} width={380} onClose={() => setConfirmDelete(false)}

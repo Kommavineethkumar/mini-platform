@@ -45,8 +45,26 @@ Backup: stop the portal, then run `python3 tools/portal-drill/backup.py <dir> <c
 
 **VERIFIED (cold copy)** by `tools/portal-drill/drill.py` (19/19): after deleting the data dir and restoring the copy, the portal starts,
 the operator's old token and members survive, data written after the backup is gone (expected), a connected client's
-`POST /api/v1/accounts/{id}/refresh` succeeds with no re-login, and a teammate can sign in. **UNVERIFIED**: the live
-`sqlite3 <dir>/portal.db ".backup <file>"` variant (and blobs consistency while running).
+`POST /api/v1/accounts/{id}/refresh` succeeds with no re-login, and a teammate can sign in.
+
+**Online backup (supported; portal keeps running).** Copy the database first, then the blobs:
+
+```sh
+sqlite3 <dir>/portal.db ".backup '<backup>/portal.db'"
+cp -R <dir>/blobs <backup>/blobs
+sqlite3 <backup>/portal.db "PRAGMA integrity_check"   # must print: ok
+```
+
+This works because the portal runs SQLite in WAL mode, so `.backup` gives a consistent point-in-time copy and doesn't block writers.
+Blobs are write-once and content-addressed, and the portal never deletes them. A blob copy taken *after* the database copy therefore
+holds every blob that copy refers to; any extra blobs are harmless. Restore exactly like a cold copy: put `portal.db` and `blobs/`
+in an empty `<dir>` and start the portal.
+**VERIFIED** by `drill.py --mode live-backup` (10/10). `.backup` ran while a writer posted a task comment every 20 ms. The writer got
+no errors and kept going during the copy. The copy passed `integrity_check` and `foreign_key_check`. The restored portal then
+accepted the operator's sign-in, and members, audit and every comment acknowledged before the backup started were present.
+Tested with sqlite3 3.54 on a small database under light load only. On a large database under heavy writes, `.backup` may restart
+and take longer. If that matters, use a cold copy. Don't copy `portal.db` with `cp` while the portal runs: that skips the `-wal`
+file and can tear pages.
 
 ## 5. Upgrade
 
@@ -56,12 +74,26 @@ Stop, back up (section 4), swap the `mini` binary, start with the same flags. Sc
 shared task and moved it to review. Then the current binary (0.1.1-beta.1) started on the same data dir. Results: no new setup code,
 tokens and members intact, and the client reconnects. The old client can still reopen the task (it appears once, in review) and
 patch it; the edit lands on the new portal and shows up exactly once in the audit log under the teammate. New writes work.
-Limits: `main` and this branch have the same 33 portal migrations, so the drill does not exercise a real migration. Downgrade (new
-data under the old binary) was **not run**. Before any release that changes the schema, rehearse on a copy of the backup.
+`main` and this branch share all 33 portal migrations, so that run applies none (the drill prints `migrations applied: none`).
+
+**VERIFIED with a migration** by `drill.py --mode migrate` (25/25). The "new" side is a throwaway build of this branch with one
+extra harmless migration (`drill_probe`: a new table plus a new column on `tasks`). The drill checks that the migration was
+applied, then runs the same 24 checks: shared task, audit row and members all survive. Before any release that changes the schema,
+still rehearse on a copy of the backup.
+
+**Downgrade guard.** On startup, a portal refuses a database whose `schema_migrations` lists a migration the portal doesn't know.
+It exits with: `the database was migrated by a newer portal (unknown migrations: …); refusing to open it. Run the newer binary
+or restore the backup taken before the upgrade`. `drill.py --mode downgrade --expect-refuse` (5/5) checks the refusal, that the
+refused start changed nothing, and that the newer binary still opens the data. The guard only protects downgrades *to* a
+binary that has it (this branch onward). A `main` (0.1.0) binary started on 0.1.1-beta.1 data **runs without a warning**
+(recorded by the same mode, 3/4 with the refusal check failing as expected). With identical schemas that is harmless. Once a
+release adds a migration, an older binary would silently ignore it. Rolling back therefore means restoring the backup, never just
+swapping the binary.
 
 Run the drills against a scratch dir under a temp location (`S=$(mktemp -d)`). Put the old and new binaries at `$S/bin/mini-old`
 and `$S/bin/mini-new` (or pass `--old`/`--new`), then run `python3 -I tools/portal-drill/drill.py $S` (ports 7434 portal / 7424 host,
-or `--portal-port`/`--host-port`). For solo first launch on a blank profile, run `python3 -I tools/portal-drill/solo.py $S <mini-binary>`.
+or `--portal-port`/`--host-port`). `--mode migrate|skew|downgrade|live-backup` picks one of the cases in the matrix in 5b.
+For `migrate`, and for `downgrade --expect-refuse`, "new" must be a build with a migration "old" lacks. For solo first launch on a blank profile, run `python3 -I tools/portal-drill/solo.py $S <mini-binary>`.
 The drills refuse a scratch dir outside the temp locations and only delete work dirs they created (marked `.mini-portal-drill`).
 `--self-test` exercises that guard. Exit status 0 means every check passed.
 
@@ -124,9 +156,21 @@ backup, start, and run the same verify list. Writes made on the new version are 
 resync on their own. Each host, once it reaches the portal with the room open, re-sends its own shared room writes the backup lost. Everything
 else saved after the backup must be redone (see the list in 5a).
 
-**Version skew.** Tested: a client from 0.1.0 against a portal from 0.1.1-beta.1 can reconnect, read, and patch a shared task,
-and its audit row is written (same schema). Untested: a newer client against an older portal, any release that adds a portal
-migration, downgrade on upgraded data, and a live `sqlite3 .backup` copy.
+**Version skew matrix** (`drill.py --mode …`; "old" = `main` 0.1.0, "new" = 0.1.1-beta.1):
+
+| Case | Result | Mode, checks |
+|---|---|---|
+| Old client → new portal | **works**: reconnect, reopen, patch; audit row written once | `upgrade` 24/24 |
+| New client → old portal | **works**: join, board, read, patch, comment, room message | `skew` 13/13 |
+| …the new server-side rules | **degrade**: the old portal lets an agent finish a task and accepts a cross-board dependency. Both are stored as ordinary data. After an upgrade those rows still read, and the rules apply to new writes | `skew` |
+| Upgrade that adds a migration | **works**: shared task, audit and members survive | `migrate` 25/25 |
+| Downgrade, new → binary with the guard | **guarded**: refuses to start, data untouched | `downgrade --expect-refuse` 5/5 |
+| Downgrade, new → `main` 0.1.0 | **runs silently** (pre-guard binary); restore the backup instead | `downgrade` (refusal check fails, as expected) |
+| Live `sqlite3 .backup` + restore | **works** (section 4) | `live-backup` 10/10 |
+
+The fallback in docs/design/portal-collaboration-and-pm.md is confirmed for these flows: the newer client never needed an
+endpoint the old portal lacked. Still untested: Team Board, Projects and roadmap UIs in a real browser against an older portal
+(only the API paths were driven); online backup of a large database under heavy writes; blob writes during an online backup.
 
 ## 6. Federation
 
@@ -135,7 +179,7 @@ Rotate or revoke keys: `mini portal federation-key --rotate|--revoke <id> --data
 
 ## Known gaps / recommendations
 
-- Add the drill to CI once a release binary pair is available; add a live-backup and a downgrade case.
+- Add the drill to CI (all five modes) once a release binary pair is available.
 - The setup-code field hint now says it is printed in the terminal where the portal started (and expires after 24 hours). The onboarding
   "start local portal" path fills it in for you.
 - A rate-limit 429 shows "Try again in N seconds" as static text; a live countdown on the button was not built (larger UI change).

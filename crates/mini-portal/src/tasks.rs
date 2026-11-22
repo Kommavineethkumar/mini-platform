@@ -626,6 +626,16 @@ fn can_manage_workspace(tx: &mut dyn Tx, user: &User, sc: &Scope) -> MiniResult<
     )
 }
 
+/// Whether `user` runs this board: project managers, workspace admins and org owners/admins for a project board,
+/// workspace and org admins for a workspace board. Governs the board's setup and the `force` override past blockers.
+fn can_manage_board(tx: &mut dyn Tx, user: &User, sc: &Scope) -> MiniResult<bool> {
+    if sc.project_id.is_some() {
+        perm::can(tx, user, Perm::ManageProject, &sc.target())
+    } else {
+        can_manage_workspace(tx, user, sc)
+    }
+}
+
 fn find_task(tx: &mut dyn Tx, id: &str) -> MiniResult<TaskRow> {
     tx.task_by_id(id)?
         .ok_or_else(|| MiniError::not_found("Task not found."))
@@ -784,18 +794,16 @@ pub fn get_board(
     }
     let can_write = perm::can(tx, user, Perm::WriteTasks, &sc.target())?;
     let can_manage = can_manage_workspace(tx, user, &sc)?;
-    let can_columns = if sc.project_id.is_some() {
-        perm::can(tx, user, Perm::ManageProject, &sc.target())?
-    } else {
-        can_manage
-    };
+    let can_columns = can_manage_board(tx, user, &sc)?;
     let can_org = perm::can(tx, user, Perm::ManageOrg, &Target::Org(sc.org_id.clone()))?;
     Ok(json!({
         "board": board_json(tx, &board, &cfg)?,
         "tasks": tasks,
         "people": people(tx, &sc)?,
-        // `columns` is "may change this board's setup" (columns and fields); `levels` says where a template may be applied
+        // `columns` is "may change this board's setup" (columns and fields); `force` is "may move a card past its
+        // unfinished blockers"; `levels` says where a template may be applied
         "can": {"write": can_write, "delete": can_write && can_manage, "columns": can_columns,
+                "force": can_write && can_columns,
                 "levels": {"org": can_org, "workspace": can_manage, "project": sc.project_id.is_some() && can_columns}},
     }))
 }
@@ -1284,8 +1292,9 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, mut p: TaskPatch) -> 
             .columns
             .first()
             .is_some_and(|first| first.id != target_column)
-        // `force` is a person's override: an agent or app writing for them cannot start blocked work
-        && !(p.force && via.is_none())
+        // `force` is the override of a person who runs the board (project manager, workspace or org admin). An agent or
+        // app writing for them cannot use it, and anyone else who sends it gets the same answer as without it.
+        && !(p.force && via.is_none() && can_manage_board(tx, user, &sc)?)
     {
         let (_, blocked, blockers) = dependency_details(tx, user, &t)?;
         if blocked {

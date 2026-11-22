@@ -430,3 +430,55 @@ fn summaries_hide_projects_the_caller_cannot_view() {
         "ordinary project members cannot update metadata"
     );
 }
+
+/// `force` moves a card past its unfinished blockers only for people who run the project: a project manager, a
+/// workspace admin, an org owner or admin. A member who sends it gets the same 409 and blocker list as without it,
+/// and an agent writing for anyone, a manager included, cannot use it.
+#[test]
+fn only_project_managers_and_admins_can_force_past_blockers() {
+    let p = start();
+    let c = crew(&p);
+    let project = format!("/projects/{}", c.w.project);
+    let (pat, pat_id) = p.join(&c.w.op, &c.w.org, "pat@acme.test", "member", &[&c.w.eng]);
+    p.ok(p.put(&format!("{project}/members"), &c.w.op, json!({"members": [{"userId": pat_id, "role": "manager"}]})));
+    let task = |title: &str| {
+        p.ok(p.post(&format!("{project}/tasks"), &c.rahul, json!({"title": title})))["task"]["id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let blocker = task("Unfinished blocker");
+    let waiting = |title: &str| {
+        let id = task(title);
+        p.ok(p.post(&format!("/tasks/{id}/dependencies"), &c.rahul, json!({"dependsOnTaskId": blocker})));
+        id
+    };
+    let force = |id: &str, who: &str, body: serde_json::Value| p.post(&format!("/tasks/{id}/move"), who, body);
+    let refused = |r: (u16, serde_json::Value)| {
+        assert_eq!(r.0, 409, "{}", r.1);
+        assert_eq!(r.1["error"]["detail"]["reason"], "blocked_by_dependencies");
+        assert_eq!(r.1["error"]["detail"]["blockers"][0]["id"], blocker);
+    };
+    let can_force = |who: &str| p.ok(p.get(&format!("{project}/board"), who))["can"]["force"].clone();
+
+    // a member can write tasks but not force: the same answer as an old client that sends no `force`
+    let card = waiting("Member tries");
+    assert_eq!(can_force(&c.rahul), false);
+    refused(force(&card, &c.rahul, json!({"column": "doing", "force": true})));
+    refused(force(&card, &c.rahul, json!({"column": "doing"})));
+
+    // an agent writing for a project manager cannot use the manager's override either
+    refused(force(&card, &pat, json!({"column": "doing", "force": true, "via": "Triage"})));
+
+    // the project manager, a workspace admin and the org owner can
+    for (who, title) in [(&pat, "Manager forces"), (&c.priya, "Workspace admin forces"), (&c.w.op, "Owner forces")] {
+        assert_eq!(can_force(who), true, "{title}");
+        let card = waiting(title);
+        let moved = p.ok(force(&card, who, json!({"column": "doing", "force": true})));
+        assert_eq!(moved["task"]["column"], "doing", "{title}");
+        assert_eq!(moved["task"]["blocked"], true, "{title}: forcing moves the card, it does not drop the blocker");
+    }
+
+    // a guest reads the board but neither writes nor forces
+    assert_eq!(can_force(&c.lena), false);
+}
