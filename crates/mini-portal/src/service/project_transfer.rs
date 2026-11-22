@@ -8,6 +8,7 @@
 //! written through the same service functions as API calls (tasks, milestones, check-ins, snapshots), in one write
 //! transaction, so an interrupted import leaves nothing behind and a retried one returns the first import's receipt.
 
+use super::decisions::is_decision;
 use super::orgs::{find_project, find_ws};
 use super::project_management::{self, MilestoneIn, MilestonePatch, ProjectUpdateIn};
 use super::projects::{self, ProjectCreateIn};
@@ -24,13 +25,23 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 pub const FORMAT: &str = "mini.project-export";
-pub const VERSION: u32 = 1;
+/// 2 added `payload.decisions`. A version-1 reader refuses unknown payload fields, so the version names the change
+/// instead of letting an older Portal report a newer bundle as damaged.
+pub const VERSION: u32 = 2;
 /// Stands for a link to an artifact carried in the same bundle; the import replaces it with the new artifact's link.
 pub const ARTIFACT_MARKER: &str = "[[mini-artifact:";
 /// Replaces a link to anything the bundle does not carry (an artifact not selected, revoked, expired or elsewhere).
 pub const UNAVAILABLE: &str = "[unavailable: a shared artifact that was not part of this export]";
 /// Snapshot kinds that never travel: a conversation snapshot is an agent or chat transcript.
 const NEVER_EXPORTED_KINDS: &[&str] = &["conversation"];
+/// Roles a person plays in a decision record. Everyone named in one must be mapped: the import refuses rather than
+/// rewrite who owned, wrote, decided or reviewed a version.
+const DECISION_OWNER: &str = "decision owner";
+const DECISION_AUTHOR: &str = "decision author";
+const DECIDER: &str = "decider";
+const DECISION_REVIEWER: &str = "decision reviewer";
+/// Stands in for evidence that did not travel; it never resolves, so the destination shows it as unavailable.
+pub const UNAVAILABLE_EVIDENCE: &str = "unavailable";
 /// Shown in every import receipt that names a source lead.
 pub const LEAD_RULE: &str =
     "A mapped lead is given the lead role only if they can already see the destination workspace.";
@@ -92,6 +103,53 @@ pub struct ArtifactOut {
     pub content: String,
 }
 
+/// Evidence a decision version cites: a task or shared artifact in this bundle by its source id, or `id: null` when it
+/// did not travel (the destination shows it as unavailable).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct EvidenceOut {
+    pub kind: DecisionLinkKind,
+    pub id: Option<String>,
+}
+
+/// One version of a decision record, kept with its number, base, status and the people who wrote and decided it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DecisionVersionOut {
+    pub version: i64,
+    pub base_version: Option<i64>,
+    pub status: DecisionStatus,
+    pub owner_user_id: String,
+    pub outcome: String,
+    pub rationale: String,
+    pub evidence: Vec<EvidenceOut>,
+    pub review_date: Option<String>,
+    pub created_by_user_id: String,
+    pub created_at: i64,
+    pub decided_by_user_id: Option<String>,
+    pub decided_at: Option<i64>,
+}
+
+/// Work reviewed under a decision version. Only work that travels in the bundle is carried.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DecisionRefOut {
+    pub kind: DecisionLinkKind,
+    pub id: String,
+    pub version: i64,
+    pub created_by_user_id: String,
+    pub created_at: i64,
+}
+
+/// A decision record: a task in `tasks` (labelled "Decision") and its versions, oldest first.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DecisionOut {
+    pub task_id: String,
+    pub versions: Vec<DecisionVersionOut>,
+    pub reviewed: Vec<DecisionRefOut>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Payload {
@@ -102,6 +160,7 @@ pub struct Payload {
     pub dependencies: Vec<(String, String)>,
     pub project_updates: Vec<UpdateOut>,
     pub artifacts: Vec<ArtifactOut>,
+    pub decisions: Vec<DecisionOut>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -401,6 +460,73 @@ fn collect(
         })
         .collect();
 
+    // Decision records: every version as written (history order, numbers and statuses kept), evidence by source id
+    // or null when it does not travel, and reviewed work only when that work travels too.
+    let carried_ids: BTreeSet<&str> = carried_rows.iter().map(|s| s.id.as_str()).collect();
+    let travels = |kind: DecisionLinkKind, id: &str| match kind {
+        DecisionLinkKind::Task => ids.contains(id),
+        DecisionLinkKind::Snapshot => carried_ids.contains(id),
+    };
+    let (mut decisions, mut reviews_left) = (Vec::new(), 0);
+    for t in rows.iter().filter(|t| is_decision(t)) {
+        let versions = tx.decision_versions(&t.id)?;
+        if versions.is_empty() {
+            continue;
+        }
+        let mut versions_out = Vec::with_capacity(versions.len());
+        for v in versions {
+            note(&v.owner_id, DECISION_OWNER);
+            note(&v.created_by, DECISION_AUTHOR);
+            if let Some(d) = &v.decided_by {
+                note(d, DECIDER);
+            }
+            let evidence = v
+                .evidence
+                .iter()
+                .map(|e| {
+                    let id = travels(e.kind, &e.id).then(|| e.id.clone());
+                    unavailable_links += usize::from(id.is_none());
+                    EvidenceOut { kind: e.kind, id }
+                })
+                .collect();
+            versions_out.push(DecisionVersionOut {
+                version: v.version,
+                base_version: v.base_version,
+                status: v.status,
+                owner_user_id: v.owner_id,
+                outcome: rewrite_links(&v.outcome, &carried, &mut unavailable_links),
+                rationale: rewrite_links(&v.rationale, &carried, &mut unavailable_links),
+                evidence,
+                review_date: v.review_date,
+                created_by_user_id: v.created_by,
+                created_at: v.created_at,
+                decided_by_user_id: v.decided_by,
+                decided_at: v.decided_at,
+            });
+        }
+        versions_out.sort_by_key(|v| v.version);
+        let mut reviewed = Vec::new();
+        for r in tx.decision_refs_for_decision(&t.id)? {
+            if !travels(r.ref_kind, &r.ref_id) {
+                reviews_left += 1;
+                continue;
+            }
+            note(&r.created_by, DECISION_REVIEWER);
+            reviewed.push(DecisionRefOut {
+                kind: r.ref_kind,
+                id: r.ref_id,
+                version: r.version,
+                created_by_user_id: r.created_by,
+                created_at: r.created_at,
+            });
+        }
+        decisions.push(DecisionOut {
+            task_id: t.id.clone(),
+            versions: versions_out,
+            reviewed,
+        });
+    }
+
     let mut people = Vec::new();
     for (id, used_as) in identities {
         let name = tx
@@ -431,7 +557,7 @@ fn collect(
         ex("Audit log, activity, notifications and read state", None, "Personal and operational history stays on the source portal."),
         ex("Email addresses", None, "People are listed by display name only, for the identity map."),
         ex("Other projects, workspace and organization data", None, "Only the selected project moves."),
-        ex("Decision records", None, "Not supported by this Portal build; nothing to export."),
+        ex("Decision reviews of work that does not move", Some(reviews_left), "A review only means something next to the work it reviewed."),
     ];
     let p = &project;
     let payload = Payload {
@@ -448,6 +574,7 @@ fn collect(
         dependencies,
         project_updates,
         artifacts: artifact_out,
+        decisions,
     };
     Ok(Collected {
         project,
@@ -466,6 +593,7 @@ fn counts(p: &Payload) -> BTreeMap<String, usize> {
         ("dependencies".to_owned(), p.dependencies.len()),
         ("projectUpdates".to_owned(), p.project_updates.len()),
         ("artifacts".to_owned(), p.artifacts.len()),
+        ("decisions".to_owned(), p.decisions.len()),
     ])
 }
 
@@ -616,6 +744,26 @@ pub fn import(
             ));
         }
     }
+    // Read from the payload (which the hash covers), not from the manifest's identity list.
+    let mut decision_people = BTreeSet::new();
+    for d in &payload.decisions {
+        for v in &d.versions {
+            decision_people.insert(v.owner_user_id.as_str());
+            decision_people.insert(v.created_by_user_id.as_str());
+            decision_people.extend(v.decided_by_user_id.as_deref());
+        }
+        decision_people.extend(d.reviewed.iter().map(|r| r.created_by_user_id.as_str()));
+    }
+    let unmapped: Vec<&str> = decision_people
+        .into_iter()
+        .filter(|p| !matches!(input.identity_map.get(*p), Some(Some(_))))
+        .collect();
+    if !unmapped.is_empty() {
+        return Err(MiniError::invalid(
+            "Decision records name who owned, wrote, decided and reviewed each version. Map each of these people to a destination user.",
+        )
+        .with_detail(json!({"code": "identity_map", "decisionPeople": unmapped})));
+    }
 
     let key = format!(
         "project-import:{}:{}:{}",
@@ -708,6 +856,7 @@ pub fn import(
         .collect();
     let mut unavailable = 0;
     let mut artifacts = Vec::new();
+    let mut artifact_ids: HashMap<&str, String> = HashMap::new();
     for a in &payload.artifacts {
         let made = snapshots::create_with_token(
             tx,
@@ -720,7 +869,12 @@ pub fn import(
             public_url,
             tokens[&a.id].clone(),
         )?;
-        artifacts.push(json!({"sourceId": a.id, "id": made["snapshot"]["id"], "title": a.title, "link": links[&a.id]}));
+        let id = made["snapshot"]["id"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        artifacts.push(json!({"sourceId": a.id, "id": id, "title": a.title, "link": links[&a.id]}));
+        artifact_ids.insert(a.id.as_str(), id);
     }
 
     let mut task_ids: HashMap<String, String> = HashMap::new();
@@ -803,6 +957,87 @@ pub fn import(
         }
     }
 
+    // Decision records keep their version numbers, statuses and history order: nothing is re-approved. Evidence and
+    // reviewed work point at what was carried, or at a marker that never resolves.
+    let person = |id: &str| -> String {
+        input
+            .identity_map
+            .get(id)
+            .cloned()
+            .flatten()
+            .unwrap_or_default()
+    };
+    let broken = || {
+        invalid(
+            "integrity",
+            "A decision record in the bundle is inconsistent.",
+        )
+    };
+    let mut decision_versions = 0;
+    for d in &payload.decisions {
+        let task_id = task_ids.get(&d.task_id).ok_or_else(broken)?;
+        let mut seen: BTreeSet<i64> = BTreeSet::new();
+        for v in &d.versions {
+            let base_ok = v.base_version.is_none_or(|b| seen.contains(&b));
+            if v.version < 1 || seen.last().is_some_and(|l| *l >= v.version) || !base_ok {
+                return Err(broken());
+            }
+            seen.insert(v.version);
+            let mut missing = 0;
+            let evidence = v
+                .evidence
+                .iter()
+                .map(|e| {
+                    let dest = e.id.as_deref().and_then(|id| match e.kind {
+                        DecisionLinkKind::Task => task_ids.get(id).cloned(),
+                        DecisionLinkKind::Snapshot => artifact_ids.get(id).cloned(),
+                    });
+                    DecisionEvidence {
+                        kind: e.kind,
+                        id: dest.unwrap_or_else(|| {
+                            missing += 1;
+                            format!("{UNAVAILABLE_EVIDENCE}-{missing}")
+                        }),
+                    }
+                })
+                .collect();
+            unavailable += missing;
+            tx.insert_decision_version(&DecisionVersion {
+                task_id: task_id.clone(),
+                version: v.version,
+                base_version: v.base_version,
+                status: v.status,
+                owner_id: person(&v.owner_user_id),
+                outcome: resolve_markers(&v.outcome, &links, &mut unavailable),
+                rationale: resolve_markers(&v.rationale, &links, &mut unavailable),
+                evidence,
+                review_date: v.review_date.clone(),
+                created_by: person(&v.created_by_user_id),
+                created_at: v.created_at,
+                decided_by: v.decided_by_user_id.as_deref().map(person),
+                decided_at: v.decided_at,
+            })?;
+            decision_versions += 1;
+        }
+        for r in &d.reviewed {
+            let dest = match r.kind {
+                DecisionLinkKind::Task => task_ids.get(&r.id),
+                DecisionLinkKind::Snapshot => artifact_ids.get(r.id.as_str()),
+            };
+            let (Some(ref_id), true) = (dest, seen.contains(&r.version)) else {
+                return Err(broken());
+            };
+            tx.insert_decision_ref(&DecisionRef {
+                decision_task_id: task_id.clone(),
+                ref_kind: r.kind,
+                ref_id: ref_id.clone(),
+                version: r.version,
+                created_by: person(&r.created_by_user_id),
+                created_at: r.created_at,
+            })?;
+        }
+    }
+
     for u in &payload.project_updates {
         let by = manifest
             .identities
@@ -839,7 +1074,9 @@ pub fn import(
         "moved": {
             "tasks": task_ids.len(), "milestones": milestone_ids.len(), "dependencies": dependencies,
             "projectUpdates": payload.project_updates.len(), "artifacts": artifacts.len(),
+            "decisions": payload.decisions.len(),
         },
+        "decisionVersions": decision_versions,
         "expected": manifest.counts,
         "artifacts": artifacts,
         "identities": identities,
@@ -959,6 +1196,7 @@ mod tests {
             dependencies: vec![],
             project_updates: vec![],
             artifacts: vec![],
+            decisions: vec![],
         };
         let manifest = Manifest {
             format: FORMAT.into(),

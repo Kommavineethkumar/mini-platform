@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { BUNDLE_FORMAT, bundleFileName, countsText, identityMap, initialChoice, parseBundle, receiptSummary, sharedTargets, shortfall, undecided, usedAsText, type ImportReceipt, type MoveIdentity, type MoveManifest } from "./projectmove";
+import { BUNDLE_FORMAT, BUNDLE_VERSION, bundleFileName, countsText, identityMap, initialChoice, mustBeMapped, parseBundle, receiptSummary, sharedTargets, shortfall, undecided, usedAsText, type ImportReceipt, type MoveIdentity, type MoveManifest } from "./projectmove";
 
 const ids: MoveIdentity[] = [
   { sourceUserId: "u_lena", name: "Lena", usedAs: ["lead", "assignee"] },
   { sourceUserId: "u_priya", name: "Priya", usedAs: ["author"] },
 ];
 const manifest: MoveManifest = {
-  format: BUNDLE_FORMAT, version: 1, exportId: "pex_1", createdAt: 1, createdBy: "u_lena",
+  format: BUNDLE_FORMAT, version: BUNDLE_VERSION, exportId: "pex_1", createdAt: 1, createdBy: "u_lena",
   source: { orgId: "o", workspaceId: "w", projectId: "p", projectName: "Launch: Q4 / Beta!" },
   payloadSha256: "ab", counts: { tasks: 3 }, identities: ids, excluded: [], unavailableLinks: 0,
 };
@@ -20,7 +20,9 @@ describe("parseBundle", () => {
     expect(parseBundle("not json")).toEqual({ error: expect.stringContaining("not JSON") });
     expect(parseBundle(JSON.stringify({ manifest }))).toEqual({ error: expect.stringContaining("no manifest and payload") });
     expect(parseBundle(JSON.stringify({ manifest: { ...manifest, format: "mini.backup" }, payload: {} }))).toEqual({ error: "This file is not a Mini project export." });
-    expect(parseBundle(JSON.stringify({ manifest: { ...manifest, version: 2 }, payload: {} }))).toEqual({ error: expect.stringContaining("version 2") });
+    expect(BUNDLE_VERSION).toBe(2);
+    expect(parseBundle(JSON.stringify({ manifest: { ...manifest, version: 1 }, payload: {} }))).toEqual({ error: expect.stringContaining("version 1") });
+    expect(parseBundle(JSON.stringify({ manifest: { ...manifest, version: 3 }, payload: {} }))).toEqual({ error: expect.stringContaining("version 3") });
     expect(parseBundle(JSON.stringify({ manifest: { ...manifest, identities: undefined }, payload: {} }))).toEqual({ error: expect.stringContaining("incomplete") });
   });
 });
@@ -40,6 +42,12 @@ describe("identity mapping", () => {
     expect(sharedTargets({ u_lena: "d_x", u_priya: null })).toEqual([]);
   });
   it("names roles in words", () => expect(usedAsText(["lead", "author", "x"])).toBe("lead, check-in author, x"));
+  it("will not leave a decision owner, author, decider or reviewer behind", () => {
+    const withDecider: MoveIdentity[] = [...ids, { sourceUserId: "u_rahul", name: "Rahul", usedAs: ["assignee", "decider"] }];
+    expect(mustBeMapped(withDecider, { u_lena: null, u_priya: null, u_rahul: null }).map((i) => i.name)).toEqual(["Rahul"]);
+    expect(identityMap(withDecider, { u_lena: null, u_priya: null, u_rahul: null })).toBeNull();
+    expect(identityMap(withDecider, { u_lena: null, u_priya: null, u_rahul: "d_rahul" })).toEqual({ u_lena: null, u_priya: null, u_rahul: "d_rahul" });
+  });
 });
 
 describe("words and file names", () => {

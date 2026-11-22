@@ -161,6 +161,39 @@ fn source(p: &TestPortal) -> Source {
     );
     assert_eq!(up.0, 201, "{}", up.1);
 
+    // A decision record: version 1 approved, citing a task that travels and an artifact that does not; version 2 still a
+    // suggestion; reviews of a carried artifact and of one that stays behind. Rahul does all of it, so every decision
+    // person is someone the import maps.
+    let decision = task(
+        p,
+        &c,
+        json!({"title": "Pick a database", "labels": ["Decision"]}),
+    );
+    let dpath = format!("/tasks/{decision}/decision");
+    p.ok(p.post(
+        &format!("{dpath}/versions"),
+        &c.rahul,
+        json!({"ownerId": c.rahul_id, "outcome": "Use SQLite", "rationale": format!("Small team; see {}", b.path),
+               "evidence": [{"kind": "task", "id": t1}, {"kind": "snapshot", "id": c_unselected.id}]}),
+    ));
+    p.ok(p.post(
+        &format!("{dpath}/versions/1/approve"),
+        &c.rahul,
+        json!({}),
+    ));
+    p.ok(p.post(
+        &format!("{dpath}/versions"),
+        &c.rahul,
+        json!({"ownerId": c.rahul_id, "outcome": "Use Postgres", "rationale": "If we grow.", "baseVersion": 1}),
+    ));
+    for id in [&b.id, &c_unselected.id] {
+        p.ok(p.post(
+            &format!("{dpath}/reviews"),
+            &c.rahul,
+            json!({"kind": "snapshot", "id": id}),
+        ));
+    }
+
     let other = p.ok(p.post(
         &format!("/workspaces/{}/projects", c.w.eng),
         &c.w.op,
@@ -287,7 +320,7 @@ fn a_project_moves_to_another_portal_with_exclusions_mapping_links_and_retries()
     // ---- preview: what would travel and what stays, before anything is created
     let preview = src.ok(src.get(&export, &c.w.op));
     assert_eq!(preview["format"], "mini.project-export");
-    assert_eq!(preview["version"], 1);
+    assert_eq!(preview["version"], 2);
     let excluded: Vec<&str> = preview["excluded"]
         .as_array()
         .unwrap()
@@ -300,7 +333,7 @@ fn a_project_moves_to_another_portal_with_exclusions_mapping_links_and_retries()
         "Conversation snapshots (agent and chat transcripts)",
         "Credentials, tokens, keys, gateway and webhook settings",
         "Email addresses",
-        "Decision records",
+        "Decision reviews of work that does not move",
     ] {
         assert!(
             excluded.contains(&what),
@@ -374,10 +407,20 @@ fn a_project_moves_to_another_portal_with_exclusions_mapping_links_and_retries()
         .iter()
         .map(|t| t["title"].as_str().unwrap())
         .collect();
-    assert_eq!(titles.len(), 3, "{titles:?}");
+    assert_eq!(titles.len(), 4, "{titles:?}");
     assert_eq!(payload["artifacts"].as_array().unwrap().len(), 2);
+    let decisions = payload["decisions"].as_array().unwrap();
+    assert_eq!(decisions.len(), 1);
+    assert_eq!(decisions[0]["versions"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        decisions[0]["reviewed"].as_array().unwrap().len(),
+        1,
+        "the review of the unselected scratch stays behind"
+    );
     let manifest = &bundle["manifest"];
-    assert_eq!(manifest["counts"]["tasks"], 3);
+    assert_eq!(manifest["version"], 2);
+    assert_eq!(manifest["counts"]["decisions"], 1);
+    assert_eq!(manifest["counts"]["tasks"], 4);
     assert_eq!(manifest["counts"]["artifacts"], 2);
     assert!(
         manifest["unavailableLinks"].as_u64().unwrap() >= 1,
@@ -433,6 +476,24 @@ fn a_project_moves_to_another_portal_with_exclusions_mapping_links_and_retries()
     assert!(r.1["error"]["detail"]["missing"]
         .to_string()
         .contains(&c.rahul_id));
+    // everyone named in a decision record must be mapped: the import refuses rather than rewrite who decided
+    let mut no_decider = map.clone();
+    no_decider.insert(c.rahul_id.clone(), Value::Null);
+    let r = dst.post(
+        &imports,
+        &d.owner,
+        json!({"bundle": bundle, "identityMap": no_decider}),
+    );
+    assert_eq!(
+        (r.0, detail_code(&r)),
+        (400, "identity_map".to_owned()),
+        "{}",
+        r.1
+    );
+    assert!(r.1["error"]["detail"]["decisionPeople"]
+        .to_string()
+        .contains(&c.rahul_id));
+    assert_eq!(projects_in(&dst, &d.owner, &d.ws), 0, "a refused import writes nothing");
     let mut unknown = map.clone();
     unknown.insert("usr_ghost".into(), Value::Null);
     let r = dst.post(
@@ -452,7 +513,7 @@ fn a_project_moves_to_another_portal_with_exclusions_mapping_links_and_retries()
 
     // manifest checks: another version, a changed payload
     let mut b2 = bundle.clone();
-    b2["manifest"]["version"] = json!(2);
+    b2["manifest"]["version"] = json!(3);
     let r = dst.post(
         &imports,
         &d.owner,
@@ -500,7 +561,9 @@ fn a_project_moves_to_another_portal_with_exclusions_mapping_links_and_retries()
     let receipt = dst.ok(dst.post(&imports, &d.owner, good.clone()));
     assert_eq!(receipt["alreadyImported"], false);
     assert_eq!(receipt["grantsCarried"], false);
-    assert_eq!(receipt["moved"]["tasks"], 3);
+    assert_eq!(receipt["moved"]["tasks"], 4);
+    assert_eq!(receipt["moved"]["decisions"], 1);
+    assert_eq!(receipt["decisionVersions"], 2);
     assert_eq!(receipt["moved"]["artifacts"], 2);
     assert_eq!(receipt["moved"]["milestones"], 1);
     assert_eq!(receipt["moved"]["dependencies"], 1);
@@ -540,7 +603,47 @@ fn a_project_moves_to_another_portal_with_exclusions_mapping_links_and_retries()
 
     // links among imported artifacts resolve on the destination; the unselected one is marked unavailable
     let tasks = board_tasks(&dst, &d.owner, &project);
-    assert_eq!(tasks.len(), 3);
+    assert_eq!(tasks.len(), 4);
+
+    // the decision record kept its history: version numbers, order and statuses as on the source (nothing re-approved),
+    // people mapped, evidence pointing at what moved, the unselected artifact unavailable, its review left behind
+    let dec_id = tasks
+        .iter()
+        .find(|t| t["title"] == "Pick a database")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let view = dst.ok(dst.get(&format!("/tasks/{dec_id}/decision"), &d.owner));
+    let versions = view["versions"].as_array().unwrap();
+    let history: Vec<(i64, &str)> = versions
+        .iter()
+        .map(|v| (v["version"].as_i64().unwrap(), v["status"].as_str().unwrap()))
+        .collect();
+    assert_eq!(history, vec![(2, "suggested"), (1, "approved")], "{view}");
+    assert_eq!(view["current"]["version"], 1);
+    assert_eq!(versions[0]["baseVersion"], 1);
+    let v1 = &versions[1];
+    for who in ["owner", "createdBy", "decidedBy"] {
+        assert_eq!(v1[who]["id"], d.dee_id.as_str(), "{who} is mapped: {v1}");
+    }
+    let evidence = v1["evidence"].as_array().unwrap();
+    assert_eq!(evidence.len(), 2, "{v1}");
+    assert_eq!(
+        (&evidence[0]["readable"], &evidence[0]["title"]),
+        (&json!(true), &json!("Draft spec"))
+    );
+    assert_eq!(evidence[1]["readable"], false, "the unselected scratch is unavailable");
+    let rationale = v1["rationale"].as_str().unwrap();
+    assert!(!rationale.contains(&s.b.token), "{rationale}");
+    assert!(rationale.contains("/snapshots/"), "the spec link was rewritten, not dropped: {rationale}");
+    let reviewed: Vec<&str> = view["reviewedWork"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["title"].as_str().unwrap())
+        .collect();
+    assert_eq!(reviewed, vec!["Spec"]);
     let draft = tasks.iter().find(|t| t["title"] == "Draft spec").unwrap();
     assert_eq!(
         draft["assignee"],
@@ -583,8 +686,14 @@ fn a_project_moves_to_another_portal_with_exclusions_mapping_links_and_retries()
     assert_eq!(projects_in(&dst, &d.owner, &d.ws), 1);
     assert_eq!(
         board_tasks(&dst, &d.owner, &project).len(),
-        3,
+        4,
         "no duplicate tasks"
+    );
+    let view = dst.ok(dst.get(&format!("/tasks/{dec_id}/decision"), &d.owner));
+    assert_eq!(
+        view["versions"].as_array().unwrap().len(),
+        2,
+        "no duplicate decision versions"
     );
     assert_eq!(
         snapshot_count(&dst, &d.owner, &d.org),

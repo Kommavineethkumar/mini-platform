@@ -134,6 +134,7 @@ try {
     S.transcript = await snap("conversation", "Agent chat", "User: hi\nAssistant: TRANSCRIPT-MARKER");
     const task = async (body) => (await S.p.ok("POST", `/projects/${S.proj}/tasks`, S.op.token, body)).task.id;
     const t1 = await task({ title: "Draft spec", notes: `Spec: ${S.spec.path} Report: ${S.report.path}`, assignee: { kind: "user", id: S.rahul.id }, milestoneId: ms });
+    S.t1 = t1;
     const t2 = await task({ title: "Scout review", assignee: { kind: "agent", name: "SCOUT-BOT" }, labels: ["review"], risk: "high" });
     const t3 = await task({ title: "Ship", assignee: { kind: "user", id: S.priya.id }, parentId: t1 });
     await S.p.ok("POST", `/tasks/${t3}/dependencies`, S.op.token, { dependsOnTaskId: t2 });
@@ -215,7 +216,7 @@ try {
   });
 
   await check("manifest checks: another format version, a changed payload and an incomplete identity map are refused with plain reasons", async () => {
-    const v2 = structuredClone(X.bundle); v2.manifest.version = 2;
+    const v2 = structuredClone(X.bundle); v2.manifest.version = move.BUNDLE_VERSION + 1;
     const tampered = structuredClone(X.bundle); tampered.payload.tasks[0].title = "Changed in transit";
     const ids = X.bundle.manifest.identities;
     const r = {
@@ -309,6 +310,38 @@ try {
     must(JSON.stringify(pv.excluded.map((e) => e.what)) === JSON.stringify(rc.excluded.map((e) => e.what)), "the receipt's exclusions differ from the preview's");
     must(rc.exportId === X.bundle.manifest.exportId && rc.payloadSha256 === X.bundle.manifest.payloadSha256, "the receipt names a different export");
     return { exportId: rc.exportId, moved: move.countsText(rc.moved), stayed: X.summary.stayed, access: X.summary.access };
+  });
+
+  // Runs last and on its own export, so the earlier checks keep their fixture (three tasks, nobody in a decision role).
+  await check("decision records: versions, history order and statuses survive the move; a decider cannot be left behind; a retry adds no versions", async () => {
+    const dec = (await S.p.ok("POST", `/projects/${S.proj}/tasks`, S.op.token, { title: "Pick a database", labels: ["Decision"] })).task.id;
+    const dpath = `/tasks/${dec}/decision`;
+    await S.p.ok("POST", `${dpath}/versions`, S.op.token, { ownerId: S.op.id, outcome: "Use SQLite", rationale: `Small team; see ${S.spec.path}`,
+      evidence: [{ kind: "task", id: S.t1 }, { kind: "snapshot", id: S.scratch.id }] });
+    await S.p.ok("POST", `${dpath}/versions/1/approve`, S.op.token, {});
+    await S.p.ok("POST", `${dpath}/versions`, S.op.token, { ownerId: S.op.id, outcome: "Use Postgres", rationale: "If we grow.", baseVersion: 1 });
+    const bundle = await S.p.ok("POST", exportPath(), S.op.token, { artifactIds: [S.report.id, S.spec.id] });
+    must(bundle.manifest.version === move.BUNDLE_VERSION && bundle.manifest.counts.decisions === 1, "the manifest does not count the decision record", bundle.manifest);
+    const ids = bundle.manifest.identities;
+    const leftBehind = await D.p.call("POST", importPath(D.ws2), D.op.token, { bundle, identityMap: Object.fromEntries(ids.map((i) => [i.sourceUserId, null])) });
+    must(leftBehind.status === 400 && code(leftBehind) === "identity_map" && JSON.stringify(leftBehind.json).includes(S.op.id),
+      `leaving the decider behind was not refused: ${leftBehind.status} ${code(leftBehind)}`);
+    const map = Object.fromEntries(ids.map((i) => [i.sourceUserId, i.sourceUserId === S.op.id ? D.op.id : null]));
+    const rc = await D.p.ok("POST", importPath(D.ws2), D.op.token, { bundle, identityMap: map });
+    must(rc.moved.decisions === 1 && rc.decisionVersions === 2 && rc.grantsCarried === false, "the receipt does not show the decision record", rc);
+    const again = await D.p.ok("POST", importPath(D.ws2), D.op.token, { bundle, identityMap: map });
+    must(again.alreadyImported === true, "the retry was not recognised");
+    const board = (await D.p.ok("GET", `/projects/${rc.project.id}/board`, D.op.token)).tasks;
+    const decTasks = board.filter((t) => t.title === "Pick a database");
+    must(decTasks.length === 1, `expected one decision task, found ${decTasks.length}`);
+    const view = await D.p.ok("GET", `/tasks/${decTasks[0].id}/decision`, D.op.token);
+    const history = view.versions.map((v) => `${v.version}:${v.status}`).join(",");
+    must(history === "2:suggested,1:approved", `history changed in transit: ${history}`);
+    const v1 = view.versions[1];
+    must(v1.owner?.id === D.op.id && v1.decidedBy?.id === D.op.id, "the decider was not mapped", v1);
+    must(v1.evidence.length === 2 && v1.evidence[0].readable === true && v1.evidence[1].readable === false, "evidence did not resolve as expected", v1.evidence);
+    must(!v1.rationale.includes(S.spec.token), "a source link token reached the destination");
+    return { history, receipt: move.countsText(rc.moved) };
   });
 } finally {
   await Promise.all(procs.map(stop));

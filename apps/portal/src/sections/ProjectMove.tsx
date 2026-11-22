@@ -9,7 +9,7 @@ import * as api from "../portal";
 import { Async, Note, downloadText, run, useBusy, useResource } from "../kitx";
 import {
   bundleFileName, countsText, eligibleArtifacts, identityMap, initialChoice, parseBundle, receiptSummary,
-  sharedTargets, undecided, usedAsText,
+  mustBeMapped, sharedTargets, undecided, usedAsText,
   type ExportPreview, type IdentityChoice, type ImportReceipt, type MoveBundle, type MoveExcluded,
 } from "../projectmove";
 
@@ -99,6 +99,7 @@ export function ImportProjectDialog({ org, workspaces, onClose, onImported }: { 
 
   const ids = bundle?.manifest.identities ?? [];
   const open = undecided(ids, choice);
+  const deciders = mustBeMapped(ids, choice);
   const map = identityMap(ids, choice);
   const shared = sharedTargets(choice);
   const submit = () => map && bundle && workspaceId && wrap(() => run(
@@ -127,6 +128,7 @@ export function ImportProjectDialog({ org, workspaces, onClose, onImported }: { 
                   onChange={(v) => setChoice({ ...choice, [i.sourceUserId]: v === "" ? undefined : v === "-" ? null : v })} />
               ))}
               {open.length > 0 && <Note>Decide for {open.map((i) => i.name).join(", ")} to continue.</Note>}
+              {deciders.length > 0 && <Note icon="warn">{deciders.map((i) => i.name).join(", ")} owned, wrote, decided or reviewed a decision record. Map each one to someone here; a decision record keeps who made it.</Note>}
               {shared.length > 0 && <Note icon="warn">One person here stands in for several source people. Check that is intended.</Note>}
             </Section>
             <Excluded items={bundle.manifest.excluded} title="Not in this file" />

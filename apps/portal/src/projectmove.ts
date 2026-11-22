@@ -4,7 +4,8 @@
 // Wire format: crates/mini-portal/src/service/project_transfer.rs.
 
 export const BUNDLE_FORMAT = "mini.project-export";
-export const BUNDLE_VERSION = 1;
+/** 2 added decision records (`payload.decisions`). */
+export const BUNDLE_VERSION = 2;
 
 /** Something the export leaves behind, with a reason the owner can read. */
 export interface MoveExcluded { what: string; count?: number | null; reason: string }
@@ -82,9 +83,16 @@ export const initialChoice = (ids: MoveIdentity[]): IdentityChoice => Object.fro
 /** People still to decide (map or leave behind). The import stays disabled until this is empty. */
 export const undecided = (ids: MoveIdentity[], choice: IdentityChoice): MoveIdentity[] => ids.filter((i) => choice[i.sourceUserId] === undefined);
 
+/** Roles in a decision record. The portal refuses to leave these people behind rather than rewrite who decided. */
+export const DECISION_ROLES = ["decision owner", "decision author", "decider", "decision reviewer"];
+
+/** People in a decision role who are set to be left behind; the import stays disabled until each one is mapped. */
+export const mustBeMapped = (ids: MoveIdentity[], choice: IdentityChoice): MoveIdentity[] =>
+  ids.filter((i) => choice[i.sourceUserId] === null && i.usedAs.some((u) => DECISION_ROLES.includes(u)));
+
 /** The map the portal expects: every source person, each mapped or explicitly `null`. */
 export function identityMap(ids: MoveIdentity[], choice: IdentityChoice): IdentityMap | null {
-  if (undecided(ids, choice).length) return null;
+  if (undecided(ids, choice).length || mustBeMapped(ids, choice).length) return null;
   return Object.fromEntries(ids.map((i) => [i.sourceUserId, choice[i.sourceUserId] ?? null]));
 }
 
@@ -107,8 +115,9 @@ export function bundleFileName(m: MoveManifest): string {
 const COUNT_WORDS: Record<string, [string, string]> = {
   tasks: ["task", "tasks"], milestones: ["milestone", "milestones"], dependencies: ["dependency", "dependencies"],
   projectUpdates: ["check-in", "check-ins"], artifacts: ["shared artifact", "shared artifacts"],
+  decisions: ["decision record", "decision records"],
 };
-const COUNT_ORDER = ["tasks", "milestones", "dependencies", "projectUpdates", "artifacts"];
+const COUNT_ORDER = ["tasks", "milestones", "dependencies", "projectUpdates", "artifacts", "decisions"];
 /** "3 tasks, 1 milestone, …" in a fixed order; keys the app does not know are kept at the end. */
 export function countsText(c: Record<string, number>): string {
   const keys = [...COUNT_ORDER.filter((k) => k in c), ...Object.keys(c).filter((k) => !COUNT_ORDER.includes(k)).sort()];
