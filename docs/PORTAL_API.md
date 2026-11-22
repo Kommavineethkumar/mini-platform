@@ -692,6 +692,8 @@ A portfolio lets a lead see the commitments several projects chose to share, and
 * `POST /portfolios/{id}/reviews` → `{review}` (`201`). Lead only. Records a snapshot of due dates, done state, titles, dependencies and shares; the next read marks what changed since. A viewer gets `403`.
 * Audit: `portfolio.create`, `portfolio.share`, `portfolio.withdraw`, `portfolio.dependency.add`, `portfolio.review`.
 
+The Portal app's project home (Prompt 21) reads these same two routes for its **Across projects** section: only the portfolios the caller leads or may view, only those that include the project, and only the dependencies that touch it. A project member who is not a lead or listed viewer reads an empty list.
+
 ## Extensions implemented beyond v1 spec
 
 * Policy area `publishing`: `{approverCanApproveOrg: bool, publishRequires: "member"|"developer"}`; policy area `devices`: `{approval: "auto"|"if_compliant"|"manual", minVersion?, …}` (migration 6 rewrites `requireApproval`; PL-4).
