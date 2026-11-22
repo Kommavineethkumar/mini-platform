@@ -118,6 +118,21 @@
       "description": "Suggested: members start from it and their own changes win. Fixed: every member sees it and cannot change it.",
       "options": ["suggested", "fixed"],
       "default": "suggested"
+    },
+    {
+      "key": "shellLayout",
+      "type": "json",
+      "title": "Team sidebar, top bar and panes",
+      "description": "A Mini layout (format mini.layout) that Mini publishes from its layout picker. Mini reads it; the portal stores it as it is. An empty object means none.",
+      "default": {}
+    },
+    {
+      "key": "shellLayoutMode",
+      "type": "enum",
+      "title": "Team sidebar, top bar and panes are",
+      "description": "Suggested: members with no layout of their own follow it, and anyone can switch. Fixed: every member sees it and cannot change the regions it covers.",
+      "options": ["suggested", "fixed"],
+      "default": "suggested"
     }
   ],
   "roles": ["desktop", "server"],

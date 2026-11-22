@@ -234,7 +234,7 @@ fn the_dashboards_team_layout_works_without_uploading_the_app_and_is_checked_on_
     let w = &c.w;
     let url = format!("/orgs/{}/apps/dev.mini.dashboard/config", w.org);
     let v = p.ok(p.get(&url, &c.rahul));
-    assert_eq!(v["values"], json!({"layout": {"items": []}, "layoutMode": "suggested"}), "defaults: no team layout");
+    assert_eq!(v["values"], json!({"layout": {"items": []}, "layoutMode": "suggested", "shellLayout": {}, "shellLayoutMode": "suggested"}), "defaults: no team layout");
 
     let layout = json!({"items": [{"widget": "builtin:needs-you", "size": "l"}, "app:dev.mini.teamboard:due-soon"]});
     let (st, e) = p.put(&url, &c.rahul, json!({"values": {"layout": layout}}));
@@ -257,4 +257,35 @@ fn the_dashboards_team_layout_works_without_uploading_the_app_and_is_checked_on_
     let v = p.ok(p.get(&url, &c.lena));
     assert_eq!(v["values"]["layout"]["items"][1], json!({"widget": "app:dev.mini.teamboard:due-soon"}));
     assert_eq!(v["values"]["layout"]["items"][0], json!({"widget": "builtin:needs-you", "size": "l"}));
+}
+
+// ---------------------------------------------------------------- shareable layouts: the team's sidebar, top bar and panes
+
+#[test]
+fn a_team_shell_layout_is_written_per_workspace_and_project_and_stored_opaque() {
+    let s = setup();
+    let (p, c) = (&s.p, &s.c);
+    let ws = format!("/workspaces/{}/apps/dev.mini.dashboard/config", c.w.eng);
+    let pj = format!("/projects/{}/apps/dev.mini.dashboard/config", c.w.project);
+    let bundle = json!({"format": "mini.layout", "v": 1, "name": "Release week", "parts": {"shell": {"shell": {"shell.sidebar": {"gap": 4}}, "apps": {}}}, "later": [1]});
+    let body = json!({"values": {"shellLayout": bundle, "shellLayoutMode": "fixed"}});
+    // the manage permission at that level, enforced by the portal
+    assert_eq!(p.put(&ws, &c.rahul, body.clone()).0, 403, "a member of Engineering cannot publish its team layout");
+    let r = p.ok(p.put(&ws, &c.priya, body.clone()));
+    assert_eq!(r["values"]["shellLayout"], bundle, "stored as it is");
+    assert_eq!(r["sources"]["shellLayout"], "workspace");
+    // project beats workspace
+    let proj = json!({"format": "mini.layout", "v": 1, "name": "Launch", "parts": {"dashboard": {"items": [{"widget": "builtin:clock"}]}}});
+    let r = p.ok(p.put(&pj, &s.project_manager, json!({"values": {"shellLayout": proj, "shellLayoutMode": "suggested"}})));
+    assert_eq!(r["values"]["shellLayout"]["name"], "Launch");
+    assert_eq!(r["values"]["shellLayoutMode"], "suggested");
+    let v = p.ok(p.get(&format!("/orgs/{}/apps/dev.mini.dashboard/config?workspace={}", c.w.org, c.w.eng), &c.rahul));
+    assert_eq!(v["values"]["shellLayoutMode"], "fixed", "the workspace's own value, where no project is asked for");
+    // a value over 64 KB is refused, never truncated
+    let (st, e) = p.put(&ws, &c.priya, json!({"values": {"shellLayout": {"x": "y".repeat(70 * 1024)}}}));
+    assert_eq!(st, 400, "{e}");
+    // Mini matches this text to say "Your Portal needs an update" on a portal that predates these settings.
+    let (st, e) = p.put(&ws, &c.priya, json!({"values": {"noSuchSetting": 1}}));
+    assert_eq!(st, 400, "{e}");
+    assert!(e["error"]["message"].as_str().unwrap().contains("is not a setting of Dashboard"), "{e}");
 }
