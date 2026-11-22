@@ -8,7 +8,7 @@
 // The import itself is the shipped command, `mini portal import-bundle`, run on a stopped portal as an operator would.
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -158,18 +158,11 @@ try {
   if (acct.status !== 200) throw new Error(`host could not sign in to the portal: ${acct.status} ${JSON.stringify(acct.json)}`);
   const ctx = await call("PUT", "/api/v1/contexts/active", { account: acct.json.id, org, workspace: `${acct.json.id}/${ws}` });
   if (ctx.status >= 300) throw new Error(`could not select the context: ${ctx.status}`);
-  // The borrowed dev shell hands every app a local context; this page is the operator's portal workspace instead.
+  // The Portal app is opened with the operator's portal context (account, org, workspace), not the local one.
   const portalCtx = { account: acct.json.id, org, workspace: `${acct.json.id}/${ws}` };
-  const shellHtml = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../dev-host/shell.html"), "utf8").replace('context: { workspace: "local:dev" }', `context: ${JSON.stringify(portalCtx)}`);
-  host.workspaceId = portalCtx.workspace;
-  // lib.open() installs its own /shell route after onPage runs and the later route wins, so swap the page's route() for this one URL.
-  const serveOperatorShell = (pg) => {
-    const route = pg.route.bind(pg);
-    pg.route = (url, handler) => route(url, String(url).endsWith("/shell*") ? (r) => r.fulfill({ contentType: "text/html", body: shellHtml }) : handler);
-  };
 
   const openCatalog = async () => {
-    const { page, frame } = await session.open("dev.mini.portal", { w: 1100, h: 700, onPage: serveOperatorShell });
+    const { page, frame } = await session.open("dev.mini.portal", { w: 1100, h: 700, context: portalCtx });
     await frame.getByRole("button", { name: /^Catalog/ }).first().click({ timeout: 15000 });
     await frame.getByRole("heading", { name: "Catalog" }).first().waitFor({ timeout: 15000 });
     return { page, frame };
