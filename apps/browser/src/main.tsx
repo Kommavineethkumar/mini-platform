@@ -1,3 +1,4 @@
+import { loadProfiles } from "./profiles";
 import { render } from "preact";
 import "@mini/kit";
 import "./ui/styles.css";
@@ -31,6 +32,7 @@ async function start() {
   try {
     await ready();
     await boot({ wipePrivate: !(await hasOtherMain()) });
+    await loadProfiles();
     // Which engine new pages open in decides how the first page is made, so ask before any exists (but do not wait long).
     await Promise.race([Promise.all([loadEngines(), loadRules(), loadOrgPolicy()]), new Promise((r) => setTimeout(r, 2000))]).catch(() => {});
     registerAgentActions();

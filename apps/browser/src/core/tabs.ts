@@ -4,7 +4,7 @@ import { GROUP_COLORS, type Group, type Tab, type TabsState } from "./types";
 export const emptyTabs = (): TabsState => ({ tabs: [], groups: [], activeId: null, rev: 0 });
 
 export type TabAction =
-  | { type: "open"; id: string; url: string; title?: string; private?: boolean; agent?: boolean; group?: string | null; pinned?: boolean; activate?: boolean; now: number; after?: string; parentId?: string | null; run?: { id: string; name?: string } }
+  | { type: "open"; id: string; url: string; title?: string; private?: boolean; agent?: boolean; group?: string | null; pinned?: boolean; activate?: boolean; now: number; after?: string; parentId?: string | null; run?: { id: string; name?: string }; profile?: string }
   | { type: "close"; id: string }
   | { type: "activate"; id: string; now: number }
   | { type: "update"; id: string; patch: Partial<Pick<Tab, "url" | "title" | "zoom" | "muted" | "muteAsk" | "engine" | "run">> }
@@ -49,6 +49,7 @@ export function tabsReducer(s: TabsState, a: TabAction): TabsState {
         id: a.id, url: a.url, title: a.title ?? "", group: a.group ?? null, pinned: !!a.pinned,
         private: !!a.private, agent: !!a.agent, control: a.agent ? "agent" : undefined, lastActive: a.now,
         openedAt: a.now, ...(a.parentId ? { parentId: a.parentId } : {}), ...(a.agent && a.run ? { run: a.run } : {}),
+        ...(a.profile && !a.private && !a.agent ? { profile: a.profile } : {}),
       };
       let tabs = [...s.tabs];
       const at = a.after ? tabs.findIndex((t) => t.id === a.after) : -1;

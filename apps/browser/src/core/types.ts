@@ -32,6 +32,11 @@ export interface Tab {
   snoozedUntil?: number | null;
   /** Agent tabs: the run that drives the tab now, so its visits carry the run's name in History. */
   run?: { id: string; name?: string };
+  /**
+   * The project profile the tab lives in (`project-<key>`, core/identity.ts); absent = the personal profile. Set when the tab
+   * opens and never changed: a tab does not move between profiles. Never set on private or agent tabs.
+   */
+  profile?: string;
   /** Engine the person picked for this tab ("Reopen in Chromium"): `"system"` or an engine pack's id. Null/absent = the usual rules. */
   engine?: string | null;
 }
@@ -49,7 +54,7 @@ export interface TabsState {
  * One visit. `run` / `runName` say which agent run opened it (agent visits only; `runName` is the task's name when the
  * Agent sent one). `id` is the host history entry's id, set on entries that came from the host's history API (data-protection.md DP12).
  */
-export interface HistoryEntry { url: string; title: string; visitedAt: number; by: "you" | "agent"; run?: string; runName?: string; id?: string }
+export interface HistoryEntry { url: string; title: string; visitedAt: number; by: "you" | "agent"; run?: string; runName?: string; id?: string; /** `project-<key>` (core/identity.ts); absent = personal. */ profile?: string }
 
 export interface BookmarkFolder { id: string; name: string }
 export interface Bookmark { id: string; url: string; title: string; folder: string | null; addedAt: number }
@@ -103,6 +108,10 @@ export const KV = {
   closed: "browser.closed",
   /** The engine Mini browsed with when this view last looked (the host's core setting `browser.engine` is not readable by apps). */
   engine: "browser.engine",
+  /** Project profiles (core/identity.ts `ProjectProfile[]`). */
+  profiles: "browser.profiles",
+  /** The identity new tabs use (`personal` or `project-<key>`), per Browser, kept across reopening Mini. */
+  newTabProfile: "browser.newTabProfile",
   /** Site rules: host -> engine ("Always open meet.google.com in Chromium"). */
   siteEngines: "browser.siteEngines",
 } as const;

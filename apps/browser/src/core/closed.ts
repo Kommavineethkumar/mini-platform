@@ -8,11 +8,13 @@ export interface ClosedTab {
   group?: { id: string; name: string; color: string } | null;
   pinned?: boolean;
   scroll?: { x: number; y: number };
+  /** The project profile the tab was in (`project-<key>`): it comes back there, never in another profile. */
+  profile?: string;
   closedAt: number;
 }
 
 interface Closing {
-  url: string; title: string; private: boolean; agent: boolean; pinned: boolean; group?: string | null;
+  url: string; title: string; private: boolean; agent: boolean; pinned: boolean; group?: string | null; profile?: string;
 }
 
 /** The record for a tab being closed, or null when it must not be remembered. */
@@ -24,6 +26,7 @@ export function closedEntry(t: Closing, groups: readonly { id: string; name: str
     url: t.url, title: t.title.slice(0, 200), closedAt: now,
     ...(g ? { group: { id: g.id, name: g.name, color: g.color } } : {}),
     ...(t.pinned ? { pinned: true } : {}),
+    ...(t.profile ? { profile: t.profile } : {}),
     ...(scroll && (scroll.x || scroll.y) ? { scroll: { x: Math.round(scroll.x), y: Math.round(scroll.y) } } : {}),
   };
 }
@@ -46,7 +49,7 @@ export function readClosed(raw: unknown): ClosedTab[] {
     if (!r || typeof r.url !== "string" || !/^(https?:|mini:)/i.test(r.url)) continue;
     const g = r.group && typeof r.group.id === "string" && typeof r.group.name === "string" ? { id: r.group.id, name: r.group.name.slice(0, 60), color: typeof r.group.color === "string" ? r.group.color : "#2f6fe4" } : undefined;
     const sc = r.scroll && Number.isFinite(r.scroll.x) && Number.isFinite(r.scroll.y) ? { x: r.scroll.x, y: r.scroll.y } : undefined;
-    out.push({ url: r.url, title: typeof r.title === "string" ? r.title : "", closedAt: Number(r.closedAt) || 0, ...(g ? { group: g } : {}), ...(r.pinned ? { pinned: true } : {}), ...(sc ? { scroll: sc } : {}) });
+    out.push({ url: r.url, title: typeof r.title === "string" ? r.title : "", closedAt: Number(r.closedAt) || 0, ...(g ? { group: g } : {}), ...(r.pinned ? { pinned: true } : {}), ...(sc ? { scroll: sc } : {}), ...(typeof r.profile === "string" && /^project-[a-z0-9-]{1,32}$/.test(r.profile) ? { profile: r.profile } : {}) });
   }
   return out.slice(0, CLOSED_CAP);
 }

@@ -75,7 +75,7 @@ const listeners = new Map<(e: WebviewEvent) => void, () => void>();
 
 export const wv = {
   /** `engine` is `"system"` or an engine pack's id (CONTRACT § 3.6); without it the host uses `browser.engine`. `scale` is the display's pixel ratio for off-screen engines. */
-  create: (a: { url: string; bounds: Bounds; private?: boolean; agent?: boolean; engine?: string; scale?: number; thirdPartyCookies?: "allow" | "block" }) =>
+  create: (a: { url: string; bounds: Bounds; private?: boolean; agent?: boolean; project?: string; engine?: string; scale?: number; thirdPartyCookies?: "allow" | "block" }) =>
     call<{ id: string; engine?: string; kind?: string; offscreen?: boolean; navigationError?: string; loading?: boolean; canGoBack?: boolean; canGoForward?: boolean; loadVersion?: number }>("create", {
       url: a.url, bounds: toBounds(a.bounds), private: !!a.private, agent: !!a.agent, viewInstance: viewInstance(),
       ...(a.engine ? { engine: a.engine } : {}), ...(a.scale ? { scale: a.scale } : {}), ...(a.thirdPartyCookies ? { thirdPartyCookies: a.thirdPartyCookies } : {}),
@@ -143,6 +143,8 @@ export const wv = {
   /** The agent cursor, a highlight with a label and the frame around the viewport (drawn in the page's isolated world). */
   overlay: (id: string, a: OverlayArgs) => call("overlay", { id, ...a }),
   inspect: (id: string, opts: InspectOptions = {}) => call("inspect", { id, ...opts }),
+  /** Delete every bit of site data of one project profile, in every engine (Prompt 33). The Browser closes its tabs first. */
+  clearStore: (store: string) => call<{ store: string; cleared: string[] }>("clearStore", { store }),
   /** Third-party cookie policy of a store; also accepted on `create`. */
   setStorePolicy: (store: "personal" | "agent", thirdPartyCookies: "allow" | "block") => call("setStorePolicy", { store, thirdPartyCookies }),
   /** Answer a page's permission prompt. `remember` is left to the Browser: it keeps the answers so they can be listed and taken back. */

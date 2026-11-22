@@ -28,6 +28,8 @@ import { engineFailureText, needsAsk, shortName, siteOf, type AskFor, type Engin
 import { acceptedSite, acceptSite, currentEngine, decline, declinedFor, engineById, enginesSettled, forgetTab, targetFor } from "./engines/registry";
 import { blockedTabs, downloadVerdict, enforceTab, forgetBlocked, orgPolicy } from "./orgPolicy";
 import { closeSurface, openSurface, setCursor, startFrames, surfaceOf } from "./engines/offscreen";
+import { identityOf } from "./core/identity";
+import { heldTabs as profileHeld, holdIfProfileMissing, projectsSupported } from "./profileState";
 import { AtomicUnsupportedError, CommitUncertainError, FencedError, HANDOFF_LEASE_MS, beginTransition, claimHolder, hostKv, ownTxn, readRecord, storedOwners, strandedMarker, type Transition } from "./handoffClaim";
 
 export type Mode = "unknown" | "native" | "iframe";
@@ -84,6 +86,12 @@ let lastBounds: Bounds = { x: 0, y: 0, w: 800, h: 600 };
 /** The page box in the view's own pixels: what an off-screen engine renders into (no window offset). */
 let lastLocal: Bounds = { x: 0, y: 0, w: 800, h: 600 };
 /** Scroll positions to put back once a reopened page has loaded. */
+/** `create`'s `project`: a tab in a project profile opens in that project's own engine store (core/identity.ts). */
+export function projectArg(tab: Pick<Tab, "private" | "agent" | "profile">): { project?: string } {
+  const id = identityOf(tab);
+  return id.kind === "project" ? { project: id.key } : {};
+}
+
 const scrollRestore = new Map<string, { x: number; y: number }>();
 /** The third-party cookie setting as the host spells it (CONTRACT § 3.1.1). */
 export const cookiePolicy = (): "allow" | "block" => (settings.value.blockThirdPartyCookies ? "block" : "allow");
@@ -104,7 +112,8 @@ const setPage = (tabId: string, patch: Partial<PageInfo>) => {
 export const frameRef = (tabId: string) => (el: HTMLIFrameElement | null) => { if (el) frames.set(tabId, el); else frames.delete(tabId); };
 const held = (tabId: string) => !!pages.value[tabId]?.wvId || !!iframeSrc.value[tabId];
 const heldTabs = () => [...new Set([...Object.entries(pages.value).filter(([, p]) => p.wvId).map(([id]) => id), ...Object.keys(iframeSrc.value)])];
-const iframeIsolationError = (tab: Tab) => tab.private || tab.agent ? "Private and agent tabs require an isolated browser engine; they cannot open in a preview frame." : undefined;
+const iframeIsolationError = (tab: Tab) => tab.private || tab.agent ? "Private and agent tabs require an isolated browser engine; they cannot open in a preview frame."
+  : tab.profile ? "Project profiles need a browser engine that keeps their sign-ins apart; a preview frame would share them." : undefined;
 const iframeReplacementError = "The preview frame cannot confirm that the replacement page loaded. The existing page was kept.";
 
 // ---------------------------------------------------------------- geometry
@@ -872,6 +881,8 @@ export function ensurePage(tab: Tab): Promise<void> {
   if (isInternal(tab.url) || !isWebUrl(tab.url) || tab.sleeping || tab.snoozedUntil) return Promise.resolve();
   // The organization's policy decides before any page is opened (a new tab, a restored one, a pop-up): a blocked tab gets a card, not a page.
   if (enforceTab(tab)) { if (pages.value[tab.id]?.wvId || iframeSrc.value[tab.id]) void closePage(tab.id); return Promise.resolve(); }
+  // A tab whose project profile is gone (deleted, or never made on this computer) waits: it must not open with another profile.
+  if (holdIfProfileMissing(tab)) { if (pages.value[tab.id]?.wvId) void closePage(tab.id); return Promise.resolve(); }
   if (held(tab.id)) return Promise.resolve();
   const inflight = creating.get(tab.id);
   if (inflight) return inflight;
@@ -919,7 +930,7 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
   pendingCreates++;
   try {
     wv.onEvent(onEvent);
-    const made = await wv.create({ url: tab.url, bounds: b, private: tab.private, agent: tab.agent, engine: target.id, scale: off ? dpr() : undefined, thirdPartyCookies: cookiePolicy() });
+    const made = await wv.create({ url: tab.url, bounds: b, private: tab.private, agent: tab.agent, ...projectArg(tab), engine: target.id, scale: off ? dpr() : undefined, thirdPartyCookies: cookiePolicy() });
     const { id } = made;
     if ((pageEpoch.get(tab.id) ?? 0) !== epoch || !tabs.value.tabs.some((t) => t.id === tab.id && !t.sleeping && !t.snoozedUntil)) {
       await wv.close(id).catch(() => {}); return "failed";
@@ -1002,6 +1013,13 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
   } catch (e) {
     if (replacing) { setPage(tab.id, { starting: undefined }); throw e; }
     const code = (e as MiniApiError).code;
+    // The engine cannot keep this project's profile apart (macOS before 14): say so and never fall back to a shared store.
+    if (tab.profile && (e as MiniApiError & { detail?: { reason?: string } }).detail?.reason === "store_unavailable") {
+      projectsSupported.value = false;
+      profileHeld.value = { ...profileHeld.value, [tab.id]: (e as Error).message };
+      setPage(tab.id, { loading: false, starting: undefined });
+      return "failed";
+    }
     // Only a host that is not a desktop switches to the iframe fallback. In the desktop window a refusal is an error to show.
     if (mode.value === "unknown" && code === "unsupported_role") {
       mode.value = "iframe";
@@ -1826,7 +1844,7 @@ function onEvent(e: WebviewEvent) {
         // when the person is looking at the opener (they most likely clicked it); agent and background pages stay quiet.
         const id = uid("t");
         const front = !tab.agent && visible.value && activeTab.value?.id === tabId;
-        void dispatch({ type: "open", id, url: e.url, private: tab.private, agent: tab.agent, activate: front, now: Date.now(), after: tabId, parentId: tabId, ...(tab.agent && tab.run ? { run: tab.run } : {}) });
+        void dispatch({ type: "open", id, url: e.url, private: tab.private, agent: tab.agent, activate: front, now: Date.now(), after: tabId, parentId: tabId, ...(tab.agent && tab.run ? { run: tab.run } : {}), ...(tab.profile ? { profile: tab.profile } : {}) });
         const host = hostOf(e.url) || "a page";
         quietToast(front ? `${host} opened in a new tab` : `${host} opened a pop-up in the background`, front ? { label: "Back", run: () => { void dispatch({ type: "activate", id: tabId, now: Date.now() }); } } : { label: "Show", run: () => { void dispatch({ type: "activate", id, now: Date.now() }); } });
       }
