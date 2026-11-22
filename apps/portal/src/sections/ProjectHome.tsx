@@ -13,6 +13,7 @@ import { dueText, type ProjectRow } from "../projects";
 import { snapshotIcon, snapshotLabel } from "../collab";
 import { HOME_LIMIT, canPin, ofProject, pinCandidates, projectHome, type NextItem, type ReviewItem } from "../projectHome";
 import type { OrgTask, SnapshotMeta } from "../types";
+import { LINK_LIMIT, MAX_PORTFOLIOS_READ, linkLine, projectLinks, type LinkData, type LinkRow } from "../portfolioLinks";
 import { openBoard } from "./Projects";
 
 export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[]; today: string }) {
@@ -22,6 +23,15 @@ export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: Org
   // `null` when this portal has no snapshots route at all, so an older deployment explains itself.
   const shared = useResource(() => api.orMissing(api.snapshots(org, { project: pid, limit: 100 })), [org, pid], !pid);
   useLive(["snapshots"], () => shared.reload());
+  // The portfolios this person may read that include the project. Only these are read: a project member who is
+  // neither lead nor listed viewer gets an empty list, so the section stays out of their way. A portal without
+  // portfolios answers "not found" and the section is simply absent.
+  const links = useResource(async (): Promise<LinkData[]> => {
+    const listed = await api.orMissing(api.portfolios(org));
+    const reads = await Promise.all((listed ?? []).slice(0, MAX_PORTFOLIOS_READ).map((l) => api.portfolio(l.id).catch(() => null)));
+    return reads.filter((d): d is LinkData => d !== null);
+  }, [org, pid], !pid);
+  const linkRows = useMemo(() => projectLinks(pid, links.data ?? []), [pid, links.data]);
   const home = useMemo(
     () => projectHome({ projectId: pid, tasks, snapshots: shared.data === undefined ? [] : shared.data, meId: s.me.user.id, today, manages: row.manages }),
     [pid, tasks, shared.data, s.me.user.id, today, row.manages],
@@ -47,12 +57,34 @@ export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: Org
           : <ul class="portal-list" aria-label={`Reviews in ${row.name}`}>{home.reviews.map((r) => <ReviewRow key={r.task.id} r={r} onOpen={openTask} />)}</ul>}
       </Section>
 
+      {linkRows.length > 0 && (
+        <Section title="Across projects" sub={linkRows.length > LINK_LIMIT ? `${LINK_LIMIT} of ${linkRows.length}` : undefined}>
+          <ul class="portal-list" aria-label={`Work in other projects linked to ${row.name}`}>
+            {linkRows.slice(0, LINK_LIMIT).map((r) => <LinkItemRow key={r.key} r={r} />)}
+          </ul>
+        </Section>
+      )}
+
       <Section title="Pinned evidence" right={<Button size="sm" kind="ghost" onClick={() => s.go("shared", { tab: "snapshots" })}>All shared</Button>}>
         <Async res={shared} rows={2}>
           {(list) => <Pinned row={row} list={list} pinned={home.pinned.map((p) => p.snapshot)} pinsKnown={home.pinned.every((p) => p.pinned)} onChanged={shared.reload} />}
         </Async>
       </Section>
     </div>
+  );
+}
+
+function LinkItemRow({ r }: { r: LinkRow }) {
+  return (
+    <li class="portal-row">
+      <span style={{ flex: 1, minWidth: 0 }}>
+        <span class="ell" style={{ display: "block", fontSize: 13 }}>{linkLine(r)}</span>
+        <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>
+          {r.portfolioName}{r.reasons.length > 0 ? ` · ${r.reasons.join("; ")}` : ""}{r.owner ? ` · Decision: ${r.owner}` : ""}
+        </span>
+      </span>
+      {r.direction === "waits_on" && !r.done && <Pill kind={r.late ? "danger" : "warn"}>{r.late ? "Late" : "Waiting"}</Pill>}
+    </li>
   );
 }
 

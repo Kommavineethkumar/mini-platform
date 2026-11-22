@@ -10,6 +10,7 @@ import { normMyFederation, normOrgFederation } from "./federation";
 import { isAccessRemoved } from "./projectaccess";
 import { activityDays, bare } from "./util";
 import { impactApi } from "./policyImpact";
+import type { LinkData, LinkListing } from "./portfolioLinks";
 import { cleanQuery, normSearch, type ProjectSearch } from "./projectsearch";
 
 let account = "";
@@ -396,6 +397,11 @@ export function normTask(r: any): OrgTask {
     assigneeLabel: typeof r?.assigneeLabel === "string" && r.assigneeLabel ? r.assigneeLabel : null,
   };
 }
+
+/** The portfolios this person leads or may view (`GET /orgs/{org}/portfolios`): id, name and role, nothing more. */
+export const portfolios = async (o: string) => asList<LinkListing>(await req("GET", `/orgs/${enc(o)}/portfolios`), "portfolios");
+/** One portfolio as the caller may see it: the lead's full view or the limited viewer's. */
+export const portfolio = (id: string) => req<LinkData>("GET", `/portfolios/${enc(id)}`);
 
 export async function snapshots(o: string, f: { kind?: string; workspace?: string; project?: string; mine?: boolean; limit?: number; before?: number } = {}): Promise<SnapshotMeta[]> {
   return asList<unknown>(await req("GET", `/orgs/${enc(o)}/snapshots${qs({ kind: f.kind, workspace: f.workspace, project: f.project, mine: f.mine ? 1 : undefined, limit: f.limit, before: f.before })}`), "snapshots").map(snapshotMetaOf);
