@@ -13,6 +13,7 @@ import { ReaderSession } from "./session";
 import { ReviewPanel, type ActiveReview, type ProjectChoice } from "./ReviewPanel";
 import { explainReview, fetchRevision, locate, pageTexts, ReviewClient, reviewTarget, type Note, type ReviewRef, type ReviewView } from "./review";
 import { PageScroller, type PageScrollerHandle } from "./view/PageScroller";
+import { stepPage } from "./view/layout";
 import { RenderQueue } from "./view/renderQueue";
 import { rotated, viewOf } from "./view/viewState";
 
@@ -297,6 +298,12 @@ export function App() {
   };
   // Rotation is per document, so it lives in the session (saved with the reading position), not in prefs.
   const rotate = (dir: 1 | -1) => { const r = rotated(session.state.rotation, dir); session.setRotation(r); say(`Rotated to ${r} degrees`); };
+  /** Where next (`1`) or previous (`-1`) goes from the page now: by row in the page view's one-page mode (`stepPage`), one
+   *  page otherwise. The keys and the bar's buttons both ask this, so they never disagree. */
+  const stepTo = (dir: 1 | -1): number => {
+    const { page, pages } = session.state, p = prefsRef.current;
+    return ui.current.view() === "page" ? stepPage(page, dir, pages, p.scroll, p.spread) : Math.max(1, Math.min(pages, page + dir));
+  };
   const cycleMode = () => { const order = ["auto", "light", "dark", "sepia"] as const; change((p) => ({ mode: order[(order.indexOf(p.mode) + 1) % order.length]! })); say(`${prefsRef.current.mode} mode`); };
 
   const openFromInput = async (file?: File | null) => {
@@ -334,8 +341,8 @@ export function App() {
   // render's values: the page and status are the session's, the view and prefs `prefsRef`'s, what is open `layers`'.
   // Each is up to date the moment it changes.
   const commands: Record<CommandId, () => void> = {
-    next: () => go(session.state.page + 1),
-    prev: () => go(session.state.page - 1),
+    next: () => go(stepTo(1)),
+    prev: () => go(stepTo(-1)),
     first: () => go(1),
     last: () => go(session.state.pages),
     gotoPage: () => { reveal(true); pageInput.current?.focus(); },
@@ -403,7 +410,7 @@ export function App() {
       {ready && (
         <Bar hidden={barHidden} page={s.page} pages={s.pages} view={view} prefs={prefs} effective={reading} sidebar={sidebar} findOpen={findOpen} appearanceOpen={popover === "appearance"} moreOpen={popover === "more"}
           zoomOpen={popover === "zoom"} viewOpen={popover === "view"} shownZoom={shownZoom} onZoomMenu={() => setPopover(popover === "zoom" ? "" : "zoom")}
-          onViewMenu={() => setPopover(popover === "view" ? "" : "view")} onChange={change} onRotate={rotate} canReflow={!s.textless} onPage={go} onSidebar={() => setSidebar((v) => !v)} onFind={() => (findOpen ? (setFindOpen(false), setFindText("")) : ui.current.focusFind())}
+          onViewMenu={() => setPopover(popover === "view" ? "" : "view")} onChange={change} onRotate={rotate} canReflow={!s.textless} onPage={go} stepTo={stepTo} onSidebar={() => setSidebar((v) => !v)} onFind={() => (findOpen ? (setFindOpen(false), setFindText("")) : ui.current.focusFind())}
           onAppearance={() => setPopover(popover === "appearance" ? "" : "appearance")} onMore={() => setPopover(popover === "more" ? "" : "more")} onView={toggleView}
           onSizeStep={sizeStep} onHdr={() => change((p) => ({ hdr: !p.hdr }))} onOpen={() => fileInput.current?.click()} pageInput={pageInput} />
       )}

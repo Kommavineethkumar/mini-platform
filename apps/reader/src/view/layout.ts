@@ -56,6 +56,19 @@ export function rowsOf(pages: number, spread: SpreadMode): number[][] {
   return rows;
 }
 
+/**
+ * The page next/previous goes to from `page`. One-page mode shows a row at a time, so it steps by row: the first page of
+ * the neighbouring row, or `page` itself at the first or last row. Scrolling modes step one page, clamped to 1..pages.
+ */
+export function stepPage(page: number, dir: 1 | -1, pages: number, scroll: ScrollMode, spread: SpreadMode): number {
+  if (scroll === "page") {
+    const rows = rowsOf(pages, spread);
+    const i = rows.findIndex((r) => r.includes(page));
+    if (i >= 0) return rows[i + dir]?.[0] ?? page;
+  }
+  return Math.max(1, Math.min(Math.max(1, pages), page + dir));
+}
+
 interface Slot { page: number; w: number; h: number; scale: number; dx: number; dy: number }
 interface Row { index: number; slots: Slot[]; w: number; h: number }
 

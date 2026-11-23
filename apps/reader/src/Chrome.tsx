@@ -46,6 +46,9 @@ export interface BarProps {
   shownZoom?: number | null;
   canReflow: boolean;
   onPage: (n: number) => void;
+  /** The page Previous (`-1`) or Next (`1`) goes to from the page now, as the keys go (App's one rule; by row in one-page
+   *  mode). Optional for the older chrome fixture; absent means one page, clamped. */
+  stepTo?: (dir: 1 | -1) => number;
   onSidebar: () => void;
   onFind: () => void;
   onAppearance: () => void;
@@ -81,6 +84,9 @@ export function Bar(p: BarProps) {
   const pageOnly = p.view === "page";
   const percent = p.shownZoom == null ? "—" : `${Math.round(p.shownZoom * 100)}%`;
   const pickZoom = (patch: Partial<Prefs>) => { p.onChange?.(patch); p.onZoomMenu?.(); };
+  const stepTo = (dir: 1 | -1): number => p.stepTo?.(dir) ?? Math.max(1, Math.min(p.pages, p.page + dir));
+  // Asked again on click, not taken from this render: the step reads the page as it is when pressed, as the keys do.
+  const step = (dir: 1 | -1) => () => p.onPage(stepTo(dir));
   return (
     <>
     <Glass hidden={p.hidden} role="toolbar" aria-label="Reader controls" data-mini-region="toolbar" data-mini-region-label="Toolbar">
@@ -89,7 +95,7 @@ export function Bar(p: BarProps) {
         <Tool icon="search" label="Find in PDF" pressed={p.findOpen} onClick={p.onFind} command="find" />
       </div>
       <div class="grp nav">
-        <Tool icon="up" label="Previous page" onClick={() => p.onPage(p.page - 1)} disabled={p.page <= 1} command="prev" />
+        <Tool icon="up" label="Previous page" onClick={step(-1)} disabled={stepTo(-1) === p.page} command="prev" />
         <label class="pageno">
           <span class="sr">Page number</span>
           <input ref={p.pageInput} inputMode="numeric" value={draft ?? String(p.page)} aria-label={`Page, of ${p.pages}`}
@@ -97,7 +103,7 @@ export function Bar(p: BarProps) {
             onBlur={() => setDraft(null)} onKeyDown={(e) => { if (e.key === "Enter") { commit(); (e.currentTarget as HTMLInputElement).blur(); } else if (e.key === "Escape") { setDraft(null); (e.currentTarget as HTMLInputElement).blur(); } e.stopPropagation(); }} />
           <span class="of" aria-hidden="true">/ {p.pages}</span>
         </label>
-        <Tool icon="down" label="Next page" onClick={() => p.onPage(p.page + 1)} disabled={p.page >= p.pages} command="next" />
+        <Tool icon="down" label="Next page" onClick={step(1)} disabled={stepTo(1) === p.page} command="next" />
       </div>
       <div class="grp">
         <Tool icon="minus" label={`Smaller ${sizeLabel}`} onClick={() => p.onSizeStep(-1)} command="sizeDown" disabled={p.view === "reflow" ? p.prefs.fontPx <= FONT_MIN : p.prefs.zoom <= ZOOM_MIN} text={p.view === "reflow" ? "A" : undefined} />

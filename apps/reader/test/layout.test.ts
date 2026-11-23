@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  anchorAt, centrePage, layoutPages, nearPages, reportedPage, rowsOf, sameShown, scrollTopFor, shownAt, sizeOf, type Layout, type LayoutInput,
+  anchorAt, centrePage, layoutPages, nearPages, reportedPage, rowsOf, sameShown, scrollTopFor, shownAt, sizeOf, stepPage, type Layout, type LayoutInput,
 } from "../src/view/layout";
 
 const base: LayoutInput = { pages: 2, sizes: new Map([[1, { w: 612, h: 792 }], [2, { w: 792, h: 612 }]]), rotation: 0, fit: "width", zoom: 1,
@@ -94,6 +94,49 @@ describe("sizeOf / rowsOf", () => {
     expect(rowsOf(3, "none")).toEqual([[1], [2], [3]]);
     expect(rowsOf(3, "two")).toEqual([[1, 2], [3]]);
     expect(rowsOf(4, "cover")).toEqual([[1], [2, 3], [4]]);
+  });
+});
+
+describe("stepPage", () => {
+  it("one-page mode with two-page spreads steps to the first page of the neighbouring row", () => {
+    expect(rowsOf(10, "two")).toEqual([[1, 2], [3, 4], [5, 6], [7, 8], [9, 10]]);
+    expect(stepPage(1, 1, 10, "page", "two")).toBe(3);
+    expect(stepPage(2, 1, 10, "page", "two")).toBe(3);
+    expect(stepPage(3, -1, 10, "page", "two")).toBe(1);
+    expect(stepPage(4, -1, 10, "page", "two")).toBe(1);
+  });
+  it("one-page mode at the first or last row returns the page it was given", () => {
+    expect(stepPage(9, 1, 10, "page", "two")).toBe(9);
+    expect(stepPage(10, 1, 10, "page", "two")).toBe(10);
+    expect(stepPage(2, -1, 10, "page", "two")).toBe(2);
+  });
+  it("one-page mode with the cover alone", () => {
+    expect(rowsOf(10, "cover")).toEqual([[1], [2, 3], [4, 5], [6, 7], [8, 9], [10]]);
+    expect(stepPage(1, 1, 10, "page", "cover")).toBe(2);
+    expect(stepPage(2, 1, 10, "page", "cover")).toBe(4);
+    expect(stepPage(3, 1, 10, "page", "cover")).toBe(4);
+    expect(stepPage(4, -1, 10, "page", "cover")).toBe(2);
+    expect(stepPage(2, -1, 10, "page", "cover")).toBe(1);
+  });
+  it("one-page mode without spreads steps one page, clamped", () => {
+    expect(stepPage(4, 1, 10, "page", "none")).toBe(5);
+    expect(stepPage(4, -1, 10, "page", "none")).toBe(3);
+    expect(stepPage(10, 1, 10, "page", "none")).toBe(10);
+    expect(stepPage(1, -1, 10, "page", "none")).toBe(1);
+  });
+  it("scrolling modes step one page, clamped, whatever the spread", () => {
+    expect(stepPage(1, 1, 10, "vertical", "two")).toBe(2);
+    expect(stepPage(2, -1, 10, "vertical", "two")).toBe(1);
+    expect(stepPage(10, 1, 10, "vertical", "two")).toBe(10);
+    expect(stepPage(1, -1, 10, "vertical", "two")).toBe(1);
+    expect(stepPage(5, 1, 10, "horizontal", "cover")).toBe(6);
+  });
+  it("an odd page count with two-page spreads ends on a one-page row", () => {
+    expect(rowsOf(7, "two")).toEqual([[1, 2], [3, 4], [5, 6], [7]]);
+    expect(stepPage(5, 1, 7, "page", "two")).toBe(7);
+    expect(stepPage(6, 1, 7, "page", "two")).toBe(7);
+    expect(stepPage(7, 1, 7, "page", "two")).toBe(7);
+    expect(stepPage(7, -1, 7, "page", "two")).toBe(5);
   });
 });
 
