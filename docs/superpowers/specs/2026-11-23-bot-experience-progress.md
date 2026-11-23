@@ -406,3 +406,34 @@ only the two tests that pin the placements were left behind. Fixed in `a097163e`
   across the platform, not the Studio's, and changing it is a kit decision outside this branch.
 - Still true: the bot screens are photographed in a page that frames the Agent the way the shell does, not inside the
   desktop window. The shell itself is photographed by `shell-shots` in both looks. No screen reader was run.
+
+### 5. "Start fresh" for a bot (done)
+
+Commits `d78ad93a` (store), `671c7271` (menu, profile list, reader), `d04ef064`, `5d0da046` (faults the real host
+showed), `b49c03f1` (pictures).
+
+- What it does. The bot's menu has "Start fresh". It asks first and says what stays. On yes, the transcript is filed
+  under the bot's own id and the chat opens empty with the greeting and starters. The id, settings, identity, triggers,
+  schedules, memory, mail address, picture and saved versions are untouched (a test compares every one of them before
+  and after).
+- Where the filed chats are. The profile sheet has a "Past chats" list, newest first. Each one opens read-only (its
+  branches too) and deletes behind the same confirmation as the rest. A filed chat is stored under a key of its own, so
+  it adds nothing to the live chat's size, summary or file copies. At most 20 are kept; the 21st start is refused until
+  one is deleted.
+- Deleting the bot deletes every filed chat with its runs and file copies, including when the deletion stops part way
+  and is finished later.
+- **Decision on a run in flight and queued messages: refuse, change nothing, say why.** Start fresh is refused while a
+  run is going, waiting on the person or interrupted, while another window holds the bot's turn, while a message is
+  saved to send or failed and waits for a retry, while work is queued for the bot, and while the bot is being deleted.
+  The menu shows the reason in words and what to do about it. Nothing is stopped or discarded on the person's behalf.
+- Three faults the real host showed that the unit tests had not, each now pinned by a test that failed first:
+  1. A finished run left its owner on the record, so every bot that had ever run was refused as "running". The refusal
+     now reads the run's status.
+  2. A window that closed while a run waited left a queue entry that blocked the bot for good. An entry older than the
+     queue's own freshness window (20 s, rewritten by a live window well inside that) no longer counts.
+  3. Two overlapping writes of the Tasks queue list could put a finished run's entry back. The controller now writes
+     that list one at a time.
+- A bot started fresh read "No runs yet" although it had run. The record and its list row now carry `freshAt`, and such
+  a bot reads "Ready".
+- Ran and passed: Agent typecheck, 2583 tests (5 skipped), build, lint ratchet. The screenshot walk in both looks, 184
+  pictures (92 per look, 23 steps), no failures; the three new steps looked at in both looks.
