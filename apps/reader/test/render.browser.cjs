@@ -108,9 +108,10 @@ const { join } = require('node:path');
   await page.waitForSelector('article.reflow');
   assert.equal(await page.locator('.reader').getAttribute('data-view'), 'reflow');
   assert.equal(await page.locator('article.reflow').getAttribute('aria-label'), 'Structured Reflow Fixture, reading view');
-  assert.equal(await page.locator('article h1').innerText(), 'Structured Reflow Fixture', 'the document title is the one h1');
-  await page.waitForFunction(() => document.querySelector('article h3.rh')?.innerText === 'Structured Reflow Fixture'); // first frame: content-visibility sections lay out lazily
-  assert.equal(await page.locator('article h3.rh').count(), 1, 'a level-2 heading is an h3 under the title');
+  assert.equal(await page.locator('article h1').textContent(), 'Structured Reflow Fixture', 'the document retains its h1');
+  await page.waitForFunction(() => document.querySelector('article h3.rh')?.innerText === 'Structured Reflow Fixture');
+  const titleHeadings = page.locator('article :is(h1,h2,h3,h4):not(.sr)').filter({ hasText: /^Structured Reflow Fixture$/ });
+  assert.equal(await titleHeadings.count(), 1, 'a title already in the document is not visually repeated');
   assert.match(await page.locator('article pre code').innerText(), /def add\(a, b\):\n {2}return a \+ b/);
   assert.equal(await page.locator('article [role=region][aria-label=Table] table tr:first-child td').count(), 3, 'a table keeps its three columns (this fixture has no bold header row)');
   assert.equal(await page.locator('article ul li, article ol li').count() > 0, true);

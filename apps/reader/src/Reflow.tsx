@@ -3,7 +3,7 @@
 // <article> with headings, lists and tables, so a screen reader gets the document's structure, not a pile of canvases.
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useRef } from "preact/hooks";
-import type { Block, ReadingModel, Span } from "./reading/model";
+import { normalizeText, type Block, type ReadingModel, type Span } from "./reading/model";
 import { fold } from "./reading/queries";
 
 /** Spans with every match of `query` wrapped in <mark>. Folding keeps one character per character, so offsets line up. */
@@ -74,9 +74,11 @@ export interface ReflowProps {
 }
 
 export function Reflow({ model, title, query, fontPx, lineHeight }: ReflowProps) {
+  const first = model.pages[0]?.blocks[0];
+  const titleBlock = first?.type === "heading" && normalizeText(title) !== "" && normalizeText(first.text) === normalizeText(title) ? first : null;
   return (
     <article class="reflow" aria-label={`${title}, reading view`} style={{ fontSize: `${fontPx}px`, lineHeight }}>
-      <h1 class="rtitle">{title}</h1>
+      <h1 class={titleBlock ? "sr" : "rtitle"}>{title}</h1>
       {model.pages.map((page) => (
         <section class="rpage" data-page={page.pageNumber} aria-label={`Page ${page.label}`} key={page.pageNumber}>
           <div class="pagemark" aria-hidden="true">Page {page.label}</div>
