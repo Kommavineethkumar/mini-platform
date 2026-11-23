@@ -1115,6 +1115,11 @@ pub fn event_cursor(state: &S, account: &str, org: &str) -> Option<u64> {
     state.store.kv_get(CURSOR_NS, &cursor_key(account, org)).ok().flatten().and_then(|v| v["since"].as_u64())
 }
 
+/// The portal epoch this host last saw for `(account, org)`, handed to rooms with each read (`collab_forward` in api.rs).
+pub fn restore_epoch(state: &S, account: &str, org: &str) -> Option<i64> {
+    event_epoch(state, account, org)
+}
+
 fn event_epoch(state: &S, account: &str, org: &str) -> Option<i64> {
     state.store.kv_get(CURSOR_NS, &cursor_key(account, org)).ok().flatten().and_then(|v| v["epoch"].as_i64())
 }
@@ -1237,11 +1242,15 @@ async fn open_event_stream(state: &S, acct: &AccountRow, org: &str, cursor: Opti
 /// restore means it may also lack writes it once acknowledged. A portal that sends no epoch (older portals) is never a change.
 /// An epoch this host has never saved counts as one: writes are acknowledged by the portal's ops call, not by the event feed,
 /// so a host whose feed was in back-off for the whole life of the pre-restore portal had writes acknowledged by an epoch it
-/// never saw, and only the `restored` check finds them missing. The check re-sends by id, so on a host with nothing to
-/// re-send (a first sign-in) it costs one read per kept room and changes nothing. So every first sign-in, re-added account
-/// or cursor saved without an epoch emits `restored: true` and refreshes every app; harmless, because the apps' re-send is
-/// compare-and-set and applying a write twice is idempotent (sdk/js/src/collab.ts `missingWrites`). The host only emits the
-/// signal: whether a write actually comes back is checked in the SDK's tests and end-to-end by collab.e2e.mjs.
+/// never saw, and only the `restored` check finds them missing.
+///
+/// So a first sign-in, a re-added account (`forget_event_sync` deletes the saved epoch) and a cursor saved without an
+/// epoch also emit `restored: true`. This is kept on purpose: a host that failed to reach the pre-restore portal has no
+/// cursor and no epoch either (every successful poll or `ready` frame saves the epoch), so from this host's state a real
+/// restore and a first sign-in are the same, and narrowing here would lose the write. The cost is not nil: an open room
+/// with kept writes re-sends them on that signal (compare-and-set, sdk/js/src/collab.ts `recover`), which can bring back
+/// a room another member deleted within the kept window (docs/release/open-items.md). The host only emits the signal:
+/// whether a write actually comes back is checked in the SDK's tests and end-to-end by collab.e2e.mjs.
 fn epoch_changed(state: &S, account: &str, org: &str, epoch: Option<i64>) -> bool {
     epoch.is_some_and(|new| event_epoch(state, account, org) != Some(new))
 }

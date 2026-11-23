@@ -500,8 +500,24 @@ async fn collab_forward(
         .await
         .map_err(|_| err(ErrorCode::InvalidInput, "Request body too large."))?;
     let body = if body.is_empty() { None } else { Some((body.to_vec(), "application/json".to_string())) };
-    let r = portal::call(s, &acct, method.as_str(), &path, body).await?;
+    let mut r = portal::call(s, &acct, method.as_str(), &path, body).await?;
+    if method == Method::GET && action.is_none() && r.status == 200 {
+        add_restore_epoch(&mut r, portal::restore_epoch(s, &acct.id, &org));
+    }
     Ok(passthrough(r))
+}
+
+/// A room read carries `restoreEpoch`: the portal epoch this host last saw for the org. A room remembers the one it last
+/// synced under and re-checks its kept writes on open only when it changed, so an ordinary open never re-sends (and a room
+/// deleted on purpose is not brought back), while a restore that happened with the room closed still is (sdk/js/src/collab.ts,
+/// docs/PORTAL_API.md "Restore and resend"). The portal's own answer is otherwise passed on unchanged.
+fn add_restore_epoch(r: &mut portal::PortalResponse, epoch: Option<i64>) {
+    let Some(epoch) = epoch else { return };
+    let Ok(Value::Object(mut body)) = serde_json::from_slice::<Value>(&r.body) else { return };
+    body.insert("restoreEpoch".into(), json!(epoch));
+    if let Ok(bytes) = serde_json::to_vec(&Value::Object(body)) {
+        r.body = bytes;
+    }
 }
 
 // ---------------------------------------------------------------- messages
@@ -2472,11 +2488,17 @@ mod tests {
         // it cannot name another app
         let (_, v) = call("GET", "/collab/workspace/ws_1/main?app_id=dev.other.app&appId=dev.other.app".into(), app.clone(), None).await;
         assert_eq!(v["path"], "/portal/v1/orgs/org_1/collab/workspace/ws_1/dev.acme.board/main");
+        // a room read carries the portal epoch the host last saw (none before it saw one); other calls do not
+        assert!(v.get("restoreEpoch").is_none(), "{v}");
+        host.state.store.kv_set("core:portalevents", &format!("{account}/org_1"), &json!({"since": 3, "epoch": 77})).unwrap();
+        let (_, v) = call("GET", "/collab/workspace/ws_1/main".into(), app.clone(), None).await;
+        assert_eq!(v["restoreEpoch"], 77, "{v}");
         // ops and presence, in a project, with the body as sent
         let ops = json!({"session": "s_1", "ops": [{"op": "set", "id": "a", "value": 1}]});
         let (status, v) = call("POST", "/collab/project/prj_1/main/ops".into(), app.clone(), Some(ops.clone())).await;
         assert_eq!((status, v["method"].as_str(), v["path"].as_str()), (200, Some("POST"), Some("/portal/v1/orgs/org_1/collab/project/prj_1/dev.acme.board/main/ops")));
         assert_eq!(v["body"], ops);
+        assert!(v.get("restoreEpoch").is_none(), "{v}");
         let (_, v) = call("POST", "/collab/project/prj_1/main/presence".into(), app.clone(), Some(json!({"session": "s_1"}))).await;
         assert_eq!(v["path"], "/portal/v1/orgs/org_1/collab/project/prj_1/dev.acme.board/main/presence");
         let (_, v) = call("DELETE", "/collab/workspace/ws_1/main".into(), app.clone(), None).await;
