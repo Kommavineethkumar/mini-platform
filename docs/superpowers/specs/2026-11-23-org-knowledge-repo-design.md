@@ -149,6 +149,12 @@ first created and never change on their own; a rename in Mini changes the
 name in this file, not the folder. This file is what lets another
 installation read the repository (section 9).
 
+A `mini-knowledge.json` that is over the size limit or cannot be parsed
+shows as a fault on the root of the repository. While it is broken, no
+workspace or project folder is tied to a workspace or project, not even by
+its name, so nobody counts as a member of one there. `org/` is not
+affected. A repository with no such file ties folders by name.
+
 An **entry** is a Markdown file. Optional front matter:
 
 ```
@@ -217,7 +223,9 @@ Three rules keep the file from being used against itself:
   folder as they stand on the main branch, and the root file needs an org
   owner.
 - A file the portal cannot parse closes its folder to everyone but org
-  owners, and shows as a fault in the repository's status.
+  owners, and shows as a fault in the repository's status. A file over
+  16 KB is treated the same way: it is never passed over in favour of the
+  rules above it.
 
 The portal enforces these rules. The git host cannot hide one folder from
 someone who can read the repository, which is why members never get the
