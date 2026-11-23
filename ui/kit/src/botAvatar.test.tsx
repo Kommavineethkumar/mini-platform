@@ -157,6 +157,15 @@ describe("BotAvatar: a glyph or a picture in place of the artwork", () => {
     expect([el.dataset.ring, el.dataset.badge]).toEqual(["solid", "dot"]);
   });
 
+  it("draws only the first character of a longer glyph, whole", () => {
+    const mark = (glyph: string) => draw({ seed: "s", glyph, size: 16 }).querySelector(".mini-bot-glyph")?.textContent;
+    expect(mark("Robot")).toBe("R");
+    expect(mark("  ab")).toBe("a");
+    // An emoji made of several code points is one character to the person looking.
+    expect(mark("👩‍🚀x")).toBe("👩‍🚀");
+    expect(mark("🇮🇳🇮🇳")).toBe("🇮🇳");
+  });
+
   it("shows the picture, with no words of its own, and keeps the state ring and badge", () => {
     const el = draw({ seed: "s", src: "blob:picture", glyph: "R", state: "trouble", size: 40 });
     const img = el.querySelector<HTMLImageElement>("img.mini-bot-pic");

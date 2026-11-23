@@ -121,13 +121,26 @@ function BadgeMark({ kind, flat }: { kind: Badge; flat: boolean }) {
 }
 
 /**
+ * The one character a disc has room for: the first of `glyph` as a person sees it, so an emoji made of several code
+ * points stays whole. The same rule as `firstGrapheme` of `@mini/types`, which the kit does not depend on; callers
+ * already send one character, and this keeps a longer one (a widget row may carry up to 16) from spilling over the disc.
+ */
+function firstMark(glyph: string | undefined): string {
+  const s = (glyph ?? "").trim();
+  if (!s) return "";
+  if (typeof Intl === "undefined" || typeof Intl.Segmenter !== "function") return Array.from(s)[0] ?? "";
+  for (const part of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(s)) return part.segment;
+  return "";
+}
+
+/**
  * A bot's avatar. Beside a visible name it is decoration; give it a `label` where it stands alone.
  * State changes are not announced from here (a screen can show one bot many times): the bot's header says them once.
  */
 export function BotAvatar({ seed, hue, glyph, src, state = "idle", size = "md", label, class: cls, style }: BotAvatarProps): JSX.Element {
   const px = Math.max(MIN_SIZE, Math.round(typeof size === "number" ? (Number.isFinite(size) ? size : BOT_AVATAR_SIZES.md) : BOT_AVATAR_SIZES[size]));
   const flat = px <= BOT_AVATAR_FLAT_MAX;
-  const mark = src ? "" : (glyph ?? "").trim();
+  const mark = src ? "" : firstMark(glyph);
   // A glyph sits on a plain disc so it stays readable, a picture covers it, and a flat disc has no room for the shapes.
   const plain = flat || !!mark || !!src;
   // With neither shapes nor a glyph nor a picture, the bot's colour is all the disc has to say whose it is.

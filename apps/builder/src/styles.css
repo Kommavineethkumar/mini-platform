@@ -152,6 +152,7 @@ select.inp { padding-right: 8px; }
 .wl { display: grid; gap: 4px; }
 .wl li { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; min-width: 0; }
 .wl-t { display: grid; min-width: 0; }
+.wl-l { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .tint-ok { color: var(--ok-ink); } .tint-warn { color: var(--warn-ink); } .tint-danger { color: var(--danger-ink); } .tint-accent, .tint-agent { color: var(--ink); } .tint-none { color: var(--muted); }
 .spark { display: block; width: 100%; height: 32px; }
 .wt { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }

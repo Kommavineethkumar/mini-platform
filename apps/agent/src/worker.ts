@@ -81,8 +81,8 @@ import { AgentStore, DEFAULT_SEARCH_LIMIT, K, MAX_SEARCH_LIMIT, searchWords, upd
 import { asModels, parseModelKey, windowFor } from "./platform/common";
 import { isolatedChildPlatform } from "./core/child-worktree";
 import { createWorkerPlatform } from "./platform/worker";
-import { botsWidget, needsYouWidget, runsWidget } from "./core/widgets";
-import { botAddress, botPictureSrc, type Address, type BotAddress } from "@mini/types";
+import { avatarOfLook, botsWidget, needsYouWidget, runsWidget, type AvatarLookup } from "./core/widgets";
+import { botAddress, botPictureSrc, type Address, type BotAddress, type WidgetAvatar } from "@mini/types";
 import { mailThreadChat, mailThreadId, syncThreadSettings, updateBotMail } from "./core/mail";
 import { claimScheduledWindow, claimWindowMark, declinedRuns, dropQueuedFiring, heartbeatMarkKey, markWindowDone, queuedFiring, queueScheduledRun, recordDeclinedRun, scheduledRuns, takeScheduledRun, type ScheduledRun } from "./core/schedule-queue";
 import { botScheduleId, syncBotSchedules, type ScheduleCap } from "./core/bot-schedules";
@@ -2369,14 +2369,15 @@ export default {
 
   async "agent.widget.runs.v1"(input: { limit?: number }, ctx: WorkerCtx) {
     const store = new AgentStore(createWorkerPlatform(ctx).store);
-    return runsWidget(await store.listRuns(), input);
+    const [runs, faces] = await Promise.all([store.listRuns(), botAvatars(createWorkerPlatform(ctx).store)]);
+    return runsWidget(runs, input, Date.now(), faces);
   },
 
   async "agent.widget.needs.v1"(input: { limit?: number }, ctx: WorkerCtx) {
     const store = new AgentStore(createWorkerPlatform(ctx).store);
     const waiting = (await store.listRuns()).filter((r) => r.status === "waiting").slice(0, 20);
     const runs = (await Promise.all(waiting.map((r) => store.getRun(r.id)))).filter((r): r is NonNullable<typeof r> => !!r);
-    return needsYouWidget(runs, input);
+    return needsYouWidget(runs, input, Date.now(), await botAvatars(createWorkerPlatform(ctx).store));
   },
 
   /** The Bot fleet widget: every bot, archived ones last, those that need attention first. */
@@ -2427,6 +2428,16 @@ export default {
     return picture ? { picture } : {};
   },
 };
+
+/** Chat id to the bot's avatar, from one read of the bots (archived ones too: their runs keep their face). */
+async function botAvatars(kv: KvStore): Promise<AvatarLookup> {
+  const faces = new Map<string, WidgetAvatar>();
+  for (const b of await readBotRuntime(kv, { includeDisabled: true })) {
+    const face = avatarOfLook(b.look, b.id);
+    if (face) faces.set(b.id, face);
+  }
+  return (id) => faces.get(id);
+}
 
 /** The search text of a `q` / `query` input (`q` wins); empty when neither is given. */
 function searchQuery(input: { q?: unknown; query?: unknown } | undefined): string {

@@ -3,7 +3,7 @@
 import { render, h } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { MAX_ITEMS, checkWidgetData, checkWidgetDef, plainLines, sparkPath, tileModel, widgetDataOk } from "../src/core/widget";
+import { MAX_ITEMS, checkWidgetData, checkWidgetDef, plainLines, sparkPath, tileModel, widgetDataOk, type WidgetData } from "../src/core/widget";
 import { WidgetSimulator, WidgetTile } from "../src/ui/WidgetTile";
 import type { RunResult } from "../src/ui/usePreview";
 
@@ -64,6 +64,45 @@ describe("checkWidgetData", () => {
     const d = checkWidgetData({ kind: "list", items: [] });
     expect(d).toMatchObject([{ severity: "warn", path: "items" }]);
     expect(widgetDataOk(d)).toBe(true);
+  });
+});
+
+
+describe("checkWidgetData: a row's avatar", () => {
+  const row = (avatar: unknown) => ({ kind: "list", items: [{ title: "A" }, { title: "B" }, { title: "C", avatar }] });
+  const errs = (avatar: unknown) => checkWidgetData(row(avatar)).filter((d) => d.severity === "error").map((d) => d.path);
+  it("reports nothing for a full avatar, a seed-only avatar, null and no avatar", () => {
+    expect(checkWidgetData(row({ seed: "bot-1", hue: 120, glyph: "R" }))).toEqual([]);
+    expect(checkWidgetData(row({ seed: "bot-1" }))).toEqual([]);
+    expect(checkWidgetData(row(null))).toEqual([]);
+    expect(checkWidgetData(row(undefined))).toEqual([]);
+    expect(checkWidgetData(row({ seed: "s", other: 1 }))).toEqual([]);
+  });
+  it("refuses an avatar that is not an object", () => {
+    for (const bad of ["x", 3, true, ["a"]]) expect(errs(bad), JSON.stringify(bad)).toEqual(["items[2].avatar"]);
+  });
+  it("refuses a seed that is missing, not text, empty or too long, counting characters", () => {
+    for (const bad of [{}, { seed: 4 }, { seed: "" }, { seed: null }, { seed: "a".repeat(65) }]) expect(errs(bad), JSON.stringify(bad)).toEqual(["items[2].avatar.seed"]);
+    expect(errs({ seed: "a".repeat(64) })).toEqual([]);
+    expect(errs({ seed: "😀".repeat(64) })).toEqual([]);
+    expect(errs({ seed: "😀".repeat(65) })).toEqual(["items[2].avatar.seed"]);
+  });
+  it("accepts a hue from 0 to 359 and refuses the rest", () => {
+    for (const ok of [0, 359, null]) expect(errs({ seed: "s", hue: ok }), String(ok)).toEqual([]);
+    for (const bad of [360, -1, 1.5, "10", NaN]) expect(errs({ seed: "s", hue: bad }), String(bad)).toEqual(["items[2].avatar.hue"]);
+  });
+  it("refuses a glyph that is not text or is over 16 characters", () => {
+    expect(errs({ seed: "s", glyph: 5 })).toEqual(["items[2].avatar.glyph"]);
+    expect(errs({ seed: "s", glyph: "a".repeat(17) })).toEqual(["items[2].avatar.glyph"]);
+    expect(errs({ seed: "s", glyph: "a".repeat(16) })).toEqual([]);
+    expect(errs({ seed: "s", glyph: null })).toEqual([]);
+  });
+  it("warns, without refusing, when the glyph is more than one character", () => {
+    const d = checkWidgetData(row({ seed: "s", glyph: "ab" }));
+    expect(d.map((x) => [x.severity, x.path])).toEqual([["warn", "items[2].avatar.glyph"]]);
+    expect(d[0]?.message).toContain("first character");
+    expect(widgetDataOk(d)).toBe(true);
+    expect(checkWidgetData(row({ seed: "s", glyph: "👩‍💻" }))).toEqual([]);
   });
 });
 
@@ -189,5 +228,15 @@ describe("the tile and the simulator", () => {
     expect(root.querySelector("progress")!.getAttribute("aria-label")).toBe("Quarter");
     await act(async () => { render(h(WidgetTile, { title: "T", size: "m", data: { kind: "table", columns: ["a", "b"], rows: [[1, "x"]] } }), root); });
     expect(root.querySelectorAll("th[scope='col']")).toHaveLength(2);
+  });
+
+  it("draws a bot avatar for a row that has one, and none for a row that has not", async () => {
+    const data = { kind: "list", items: [{ title: "Plain", icon: "bell" }, { title: "Mine", icon: "bell", avatar: { seed: "bot-1", hue: 40, glyph: "ab" } } ] } as WidgetData;
+    await act(async () => { render(h(WidgetTile, { title: "T", size: "m", data }), root); });
+    const rows = root.querySelectorAll(".wl li");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.querySelector(".mini-bot")).toBeNull();
+    expect(rows[1]?.querySelector(".mini-bot")).not.toBeNull();
+    expect(rows[1]?.querySelector(".mini-bot")?.textContent).toBe("a");
   });
 });
