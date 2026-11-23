@@ -42,3 +42,32 @@ No test fails at the baseline.
 **Not run yet**: `tools/gate.sh`, the e2e scripts and the screenshots. They belong to Phase 8.
 
 **After the cleanup**: Agent typecheck passes; the five Bot Studio test files (178 tests) pass.
+
+## Phase 1: Identity data (done)
+
+| Sub-phase | Commit | What |
+| --- | --- | --- |
+| 1a | `03c61f4a` | `BotIdentity` and `BotLook` types, the optional `botIdentity` on `Conversation` and `ConversationSummary`; limits in `BOT_LIMITS` (tagline 80, about 400, greeting 600, four starters of 120, seed 64, one grapheme for the glyph); `parseBotIdentity` (refuses, names the part) and `clampBotIdentity` (cuts, for stored data). |
+| 1b | `a73563dd` | `core/bot-fields.ts`: one table of every `bot*` field and where it goes (Studio, pack, thread, task, list, clearable). The six hand-copied lists (`V2_BOT_FIELDS`, `BOT_SETTINGS`, `WORK_SETTINGS`, `THREAD_SETTINGS`, `BOT_PACK_FIELDS`, and the bot part of the list summary) are read from it. |
+| 1c | `c1c578d0` | Identity saved when a bot is made and from Bot Studio, replaced whole, cleared when empty, kept over a run's older copy, and its tagline and look shown in the chat list. |
+| 1d | `c4e092a4` | Packs export identity without the picture; import gives it to a new bot and replaces an existing bot's only when the pack carries one; a picture the bot already has stays. Both import paths (Bot Studio and the worker action) write through one function, `applyImportedBot`. |
+| 1e | `25a59772` | Every blueprint and archetype has a tagline, first words and starters, and the bot made from one keeps them. |
+| 1f | `08d81a0d` | `agent.bot.create.v1` takes an identity (never a picture); `agent.bots.list.v1` returns the tagline and finds a bot by it. `manifest.json` updated. |
+| 1g | `0469305a`, `8272029c` | Pack import is all or nothing (audit P7): `core/bot-import.ts` undoes the bots already written when one cannot be, and says which bot stopped it. Bot Studio draws a fresh plan after a failed import. |
+
+**Decisions the design left open**
+- Limits as listed above. A glyph is one grapheme (`Intl.Segmenter`, with a code-point fallback), so one emoji made of several code points counts as one.
+- A stored identity that is too long is cut when read, never refused, so an old or hand-edited record still opens. A new one over a limit is refused with the part named.
+- The table marks each field's uses by hand rather than deriving them, because the lists genuinely differ (a thread never takes triggers; a pack never takes mail rules). What the compiler checks is that no `bot*` field of `Conversation` is missing from the table: `satisfies Record<BotField, BotFieldUse>` fails to compile if one is added without an entry.
+- A pack never carries the picture, and an action can never set one: the picture is stored under the bot's own key (Phase 2d), so a `picture: true` from outside would point at nothing.
+
+**Verified**
+- Typecheck, Agent: pass.
+- Tests, Agent: 121 files pass, 2 skipped; 1990 tests pass, 5 skipped (68 more than the baseline, all new).
+  New files: `bot-identity`, `bot-fields`, `bot-identity-save`, `bot-identity-pack`, `bot-identity-defaults`, `bot-import-atomic`; added cases in `worker`, `bot-engine-v3`, `ui-v3-bot-studio`, `ui-v2-bot-studio`, `ui-polish`.
+- Each new test was run and seen to fail before the code that makes it pass was written.
+- Lint ratchet: ok (biome 12374, clippy 98). The baseline's `noNonNullAssertion` went from 7577 to 7575 and was updated, as the plan allows when a count falls.
+
+**Not done, and why**
+- `packages/catalog.json` is not updated: it is rewritten by `pnpm build` for every package and the committed copy was already behind before this work. The Agent's manifest did change (the create input and the import plan), so the catalog needs a rebuild at merge. Follow-up.
+- The "compile error when a field is missing from the table" is enforced by the type, not by a test that tries to compile a broken file. I checked it by hand while adding `botIdentity` (the typecheck failed until the table had the entry).
