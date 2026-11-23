@@ -167,6 +167,14 @@ impl Rig {
         }
     }
 
+    /// The first meeting with the portal's epoch is checked as a restore (`an_epoch_the_host_never_saw_is_checked_as_a_restore`);
+    /// tests about a later epoch change take that one out first, so their `portal.resync` is the later one.
+    async fn take_first_contact_check(&mut self) {
+        let first = self.wait_for(|e| e["type"] == "portal.resync", Duration::from_secs(3)).await;
+        assert_eq!(first["restored"], true, "{first}");
+        self.seen.retain(|e| e["type"] != "portal.resync");
+    }
+
     async fn wait_call(&self, call: &str) {
         tokio::time::timeout(Duration::from_secs(3), async {
             loop {
@@ -243,6 +251,7 @@ async fn json_only_portal_automatically_uses_the_poll_fallback() {
 async fn changed_portal_epoch_refreshes_the_me_tree_and_invalidates_every_scope() {
     let mut rig = Rig::start(true, true, false).await;
     rig.wait_call("sse:since=0").await;
+    rig.take_first_contact_check().await;
     rig.mock.lock().unwrap().epoch_on_reconnect = Some(43);
     rig.mutate().await;
     rig.wait_for(|e| e["type"] == "portal.event" && e["seq"] == 1, Duration::from_secs(3)).await;
@@ -257,10 +266,27 @@ async fn changed_portal_epoch_refreshes_the_me_tree_and_invalidates_every_scope(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_epoch_the_host_never_saw_is_checked_as_a_restore() {
+    // Writes are acknowledged by the ops call, not the feed: a host whose feed missed the pre-restore portal entirely (it was in
+    // back-off) first meets the restored portal's epoch. Only a `restored` check finds its acknowledged writes missing
+    // (collab.e2e.mjs rollout-rehearsal, 2 of 20 runs before this).
+    let mut rig = Rig::start(false, false, false).await;
+    let resync = rig.wait_for(|e| e["type"] == "portal.resync", Duration::from_secs(5)).await;
+    assert_eq!(resync["restored"], true, "{resync}");
+    assert_eq!(resync["orgId"], "org_1");
+    // The epoch is saved now: the feed carries on as usual, with no second check.
+    rig.mutate().await;
+    rig.wait_for(|e| e["type"] == "portal.event" && e["seq"] == 1, Duration::from_secs(3)).await;
+    assert_eq!(rig.seen.iter().filter(|e| e["type"] == "portal.resync").count(), 1, "{:?}", rig.seen);
+    rig.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_restored_portal_already_past_our_cursor_is_still_a_restore() {
     // A restored portal keeps writing; once its head passes our old cursor it answers an ordinary page, no `resync`.
     let mut rig = Rig::start(false, false, false).await;
     rig.wait_call("json:since=0").await;
+    rig.take_first_contact_check().await;
     rig.mutate().await;
     rig.wait_for(|e| e["type"] == "portal.event" && e["seq"] == 1, Duration::from_secs(3)).await;
     {

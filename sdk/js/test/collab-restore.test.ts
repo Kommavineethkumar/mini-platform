@@ -2,6 +2,7 @@
 // when the host says the portal was restored, sends again the ones the restored portal no longer holds.
 import { describe, expect, it, vi } from "vitest";
 import { RESEND_WINDOW, createCollabRoom, missingWrites, retainSent, type SentWrite } from "../src/collab";
+import { MiniApiError } from "../src/errors";
 import { fakeCollabHost, fakeKv, fakePortal, personalScope, teamScope, tick } from "./harness";
 
 type Card = { title: string };
@@ -79,6 +80,32 @@ describe("resend after a restore", () => {
     h.hostEmit("portal.resync", { orgId: "org_1", restored: true });
     await tick(); await tick();
     expect(portal.opsPosted().filter((o) => o.id === "after")).toHaveLength(2);
+    room.close();
+  });
+
+  it("still re-sends a lost write when the first re-send after a restore fails for a non-offline reason", async () => {
+    const portal = fakePortal();
+    let failGets = 0;
+    const h = fakeCollabHost(teamScope("member"), {
+      request: (m, path, body) => {
+        if (m === "GET" && failGets > 0) { failGets--; return Promise.reject(new MiniApiError("internal", "The portal had a problem.", 500)); }
+        return portal.request(m, path, body);
+      },
+    });
+    const room = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    const backup = portal.backup();
+    await room.update("lost", { title: "made after the backup" });
+    await tick();
+    portal.restore(backup);
+    expect(portal.entries.lost).toBeUndefined();
+
+    // The restored portal is up but answers its first read with a 500: the room is still online, nothing went to the queue.
+    failGets = 1;
+    h.hostEmit("portal.resync", { orgId: "org_1", restored: true });
+    await vi.waitFor(() => expect(failGets).toBe(0));
+    // No user action, no further signal: the write comes back on its own.
+    await vi.waitFor(() => expect(portal.entries.lost?.value).toEqual({ title: "made after the backup" }), { timeout: 3000 });
+    expect(portal.opsPosted().filter((o) => o.id === "lost")).toHaveLength(2);
     room.close();
   });
 

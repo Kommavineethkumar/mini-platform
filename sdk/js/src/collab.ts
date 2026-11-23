@@ -561,13 +561,23 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       emit({ k: "flushed", ops: part, result: res });
     }
   }
+  /** Set while a re-send after a restore waits out a transient refusal; `resynced` runs again when it fires. */
+  let recoverTimer: ReturnType<typeof setTimeout> | null = null;
+  let recoverRefusals = 0;
   /** After a resync: re-send what a restore lost (when it was one), then ask the room to reload. */
   async function resynced() {
-    if (restorePending) {
+    if (restorePending && !recoverTimer) {
       restorePending = false;
-      try { await recover(); } catch (e) {
+      try { await recover(); recoverRefusals = 0; } catch (e) {
         if (isOffline(e)) { restorePending = true; goOffline(); return; }
-        console.error("[mini] collab re-send after a portal restore failed", e);
+        if (isTransient(e) && !closed) {
+          // The restored portal is there but cannot answer yet (a 5xx, its rate limit): the lost writes go again later,
+          // without the user doing anything. Dropping the signal here would lose them for good.
+          restorePending = true;
+          recoverTimer = setTimeout(() => { recoverTimer = null; if (online && !closed) void resynced(); }, retryDelayMs(e, recoverRefusals++));
+        } else {
+          console.error("[mini] collab re-send after a portal restore failed", e);
+        }
       }
     }
     emit({ k: "resync" });
@@ -711,6 +721,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       closed = true;
       if (timer) { clearTimeout(timer); timer = null; }
       if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
+      if (recoverTimer) { clearTimeout(recoverTimer); recoverTimer = null; }
       offs.forEach((o) => o());
       listeners.clear();
     },

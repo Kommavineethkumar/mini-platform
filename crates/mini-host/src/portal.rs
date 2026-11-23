@@ -1234,9 +1234,13 @@ async fn open_event_stream(state: &S, acct: &AccountRow, org: &str, cursor: Opti
 }
 
 /// Whether the portal's event epoch differs from the one this host saved: the portal lost its feed, which after a cold
-/// restore means it may also lack writes it once acknowledged. Unknown on either side is not a change.
+/// restore means it may also lack writes it once acknowledged. A portal that sends no epoch (older portals) is never a change.
+/// An epoch this host has never saved counts as one: writes are acknowledged by the portal's ops call, not by the event feed,
+/// so a host whose feed was in back-off for the whole life of the pre-restore portal had writes acknowledged by an epoch it
+/// never saw, and only the `restored` check finds them missing. The check re-sends by id, so on a host with nothing to
+/// re-send (a first sign-in) it costs one read per kept room and changes nothing.
 fn epoch_changed(state: &S, account: &str, org: &str, epoch: Option<i64>) -> bool {
-    matches!((event_epoch(state, account, org), epoch), (Some(old), Some(new)) if old != new)
+    epoch.is_some_and(|new| event_epoch(state, account, org) != Some(new))
 }
 
 /// The `portal.resync` payload. `restored: true` tells the apps' room drivers to re-send their own acknowledged writes the
@@ -1267,9 +1271,7 @@ async fn handle_sse_frame(state: &S, acct: &AccountRow, org: &str, frame: SseFra
             let epoch = ready["epoch"].as_i64();
             if ready["resync"].as_bool() == Some(true) { *ready_epoch = epoch; return Ok(()) }
             let head = ready["head"].as_u64().unwrap_or(cursor);
-            if let (Some(old), Some(current)) = (event_epoch(state, &acct.id, org), epoch) {
-                if old != current { resync_org(state, &live, &acct.id, org, head, Some(current)).await?; return Ok(()); }
-            }
+            if epoch_changed(state, &acct.id, org, epoch) { resync_org(state, &live, &acct.id, org, head, epoch).await?; return Ok(()); }
             if let Some(epoch) = epoch { set_event_epoch(state, &acct.id, org, epoch, cursor); }
         }
         "resync" => {
