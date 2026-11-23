@@ -37,6 +37,12 @@ export interface MemoryConfig {
   maxItemsPerScope: number;
   /** Team memory: reserved for the explicit "share to team memory" step (MEM10); nothing reads it yet. */
   teamShare: boolean;
+  /**
+   * Roll each finished day's tasks into a daily digest (kept `keptDays`) and each finished week's into a weekly one
+   * (kept `digestWeeklyDays`). Off: a task's request is gone when the task lapses.
+   */
+  digests: boolean;
+  digestWeeklyDays: number;
   /** The nightly tidy (Dream pass). `apply`: changes land and can be undone as one pass. `propose`: each change waits in the sheet. */
   dream: DreamMode;
   /** Model for the Dream pass; empty means the chat's own model. */
@@ -79,6 +85,8 @@ export const DEFAULT_MEMORY_CONFIG: MemoryConfig = {
   dreamOutputTokens: 3_000,
   dreamMaxOps: 25,
   onePagerTokens: 1_200,
+  digests: true,
+  digestWeeklyDays: 365,
 };
 
 const num = (v: unknown, dflt: number, lo: number, hi: number) => {
@@ -103,6 +111,8 @@ export function readMemoryConfig(raw: Record<string, unknown> | undefined | null
     dream: DREAM_MODES.includes(s.memoryDream as DreamMode) ? (s.memoryDream as DreamMode) : d.dream,
     dreamModel: typeof s.memoryDreamModel === "string" ? s.memoryDreamModel.trim().slice(0, 120) : d.dreamModel,
     onePagerTokens: num(s.memoryOnePagerTokens, d.onePagerTokens, 0, 8_000),
+    digests: bool(s.memoryDigests, d.digests),
+    digestWeeklyDays: num(s.memoryDigestWeeklyDays, d.digestWeeklyDays, 7, 3650),
   };
 }
 

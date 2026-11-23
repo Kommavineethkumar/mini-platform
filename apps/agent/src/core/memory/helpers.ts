@@ -81,9 +81,11 @@ export function cleanAbout(raw: unknown, o: { typedByPerson?: boolean } = {}): A
 }
 
 /** What recall and duplicate search read of an item: its text, an episode's outcome, and its aliases. */
-export function searchText(i: Pick<MemoryItem, "type" | "text" | "detail" | "aliases">): string {
+export function searchText(i: Pick<MemoryItem, "type" | "text" | "detail" | "aliases" | "digest">): string {
   const parts = [i.text];
-  if (i.type === "episode" && i.detail) parts.push(i.detail);
+  // A digest's detail line is cut to size; every task in it stays findable.
+  if (i.digest) parts.push(...i.digest.parts.map((p) => p.text));
+  else if (i.type === "episode" && i.detail) parts.push(i.detail);
   if (i.aliases?.length) parts.push(i.aliases.join(" "));
   return parts.join(" ");
 }
