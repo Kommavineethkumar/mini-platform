@@ -2,7 +2,7 @@
 // the schedules a blueprint or the bot suggests, and when its recovery banner shows. Pure, so it is tested without a DOM.
 import { BOT_LIMITS, clampBotBound, clampBotIdentity, isBotPersona, isBotScope, keepTriggerMakers, parseBotHandoffs, parseBotIdentity, parseBotSkills, parseBotTriggers, type BotBound } from "../core/bot-limits";
 import type { BotAvatarState } from "@mini/kit";
-import type { ActionInfo, BotHandoffRule, BotIdentity, BotPersonaPreset, BotTrigger, Conversation, ConversationSummary, DeadLetterEntry, Mode, Run, Thinking } from "../core/types";
+import type { ActionInfo, BotHandoffRule, BotIdentity, BotPersonaPreset, BotTrigger, BotTriggerKind, Conversation, ConversationSummary, DeadLetterEntry, Mode, Run, Thinking } from "../core/types";
 import type { ClaimReconcile, ReconcileLogEntry } from "../core/store";
 import type { UiState } from "./uiState";
 
@@ -131,35 +131,157 @@ export type BotActivitySource = Pick<ConversationSummary, "id" | "lastStatus" | 
   botTriggers?: readonly Pick<BotTrigger, "enabled">[];
 };
 
+/**
+ * Why a bot is in the state its avatar draws: the finer reason its chat puts into words. Needs you: `answer` (it asked
+ * a question), `approval` (an action waits for a yes), `budget`, `held` (the person paused it), `needs-you` (it waits
+ * somewhere this view cannot see). Going: `thinking`, `step` (on a tool, named in `activity`), `working` (going
+ * somewhere else). Trouble: `circuit`, `retry` (`count` failed runs wait), `failed`. Off: `archived`, `triggers-off`.
+ * At rest: `ready`, or `new` for a bot that has never run.
+ */
+export type BotStandingWhy =
+  | "answer" | "approval" | "budget" | "held" | "needs-you"
+  | "thinking" | "step" | "working"
+  | "circuit" | "retry" | "failed"
+  | "archived" | "triggers-off"
+  | "ready" | "new";
+
+/** A bot's state and the reason for it. */
+export interface BotStanding {
+  state: BotAvatarState;
+  why: BotStandingWhy;
+  /** The step a working run is on (`step`). */
+  activity?: string;
+  /** How many failed runs wait for a retry (`retry`). */
+  count?: number;
+}
+
+type StandingRun = Partial<Pick<Run, "steps" | "pause" | "paused">> | undefined;
+
 /** A going run is at work while a tool or a step of it runs, and thinking otherwise: what a run does next is ask the model. */
-function runPhase(run: Partial<Pick<Run, "steps">> | undefined): "thinking" | "working" {
-  return run?.steps?.some((st) => st.status === "running" && st.kind !== "model") ? "working" : "thinking";
+function goingRun(run: StandingRun): BotStanding {
+  const steps = run?.steps?.filter((st) => st.status === "running" && st.kind !== "model") ?? [];
+  const step = steps[steps.length - 1];
+  return step ? { state: "working", why: "step", activity: step.title } : { state: "thinking", why: "thinking" };
+}
+
+/** What a run that waits on the person waits for. */
+function waitingRun(run: StandingRun): BotStanding {
+  const step = run?.steps?.find((st) => st.status === "waiting");
+  const why: BotStandingWhy = run?.pause ? "budget" : run?.paused ? "held" : step ? (step.virtual === "ask" ? "answer" : "approval") : "needs-you";
+  return { state: "needs-you", why };
 }
 
 /**
- * What a bot is doing right now, as the one state its avatar draws. What is happening comes before what happened: a run
- * that waits on the person (an approval, a question, a budget, or held by them) needs you; a run that is going is
- * thinking or working; then trouble (the last run failed, the circuit is open, or failed runs wait for a retry), then
- * switched off (put away, or every trigger it has turned off), then idle. A run still queued for a free slot has not
- * started, so the bot shows what it was before. A run going somewhere else (a routine, the CLI, another window) is
- * known by its chat saying it is running, and is working unless this view has that run's steps.
+ * What a bot is doing right now, and why. What is happening comes before what happened: a run that waits on the person
+ * (an approval, a question, a budget, or held by them) needs you; a run that is going is thinking or working; then
+ * trouble (the circuit is open, failed runs wait for a retry, or the last run failed), then switched off (put away, or
+ * every trigger it has turned off), then at rest. A run still queued for a free slot has not started, so the bot shows
+ * what it was before. A run going somewhere else (a routine, the CLI, another window) is known by its chat saying it is
+ * running, and is working unless this view has that run's steps.
  */
-export function botActivity(s: BotActivityView, conv: BotActivitySource): BotAvatarState {
+export function botStanding(s: BotActivityView, conv: BotActivitySource): BotStanding {
   const sess = s.sessions[conv.id];
   if (sess?.running) {
     const run = s.runs[sess.runId ?? ""];
-    if (run?.status === "waiting" || run?.pause || run?.paused) return "needs-you";
-    if (!sess.waiting) return runPhase(run);
+    if (run?.status === "waiting" || run?.pause || run?.paused) return waitingRun(run);
+    if (!sess.waiting) return goingRun(run);
   } else if (conv.lastStatus === "running") {
     const run = s.runs[conv.lastRunId ?? ""];
-    if (run?.status === "waiting") return "needs-you";
-    return run?.status === "running" ? runPhase(run) : "working";
-  } else if (conv.lastStatus === "waiting") return "needs-you";
-  const failedWaiting = s.deadLetters?.some((d) => d.conversationId === conv.id && (d.status === "pending" || d.status === "retrying"));
-  if (conv.lastStatus === "error" || conv.botHealth?.circuitOpen || failedWaiting) return "trouble";
+    if (run?.status === "waiting") return waitingRun(run);
+    return run?.status === "running" ? goingRun(run) : { state: "working", why: "working" };
+  } else if (conv.lastStatus === "waiting") return { state: "needs-you", why: "needs-you" };
+  if (conv.botHealth?.circuitOpen) return { state: "trouble", why: "circuit" };
+  const failedWaiting = s.deadLetters?.filter((d) => d.conversationId === conv.id && (d.status === "pending" || d.status === "retrying")).length ?? 0;
+  if (failedWaiting) return { state: "trouble", why: "retry", count: failedWaiting };
+  if (conv.lastStatus === "error") return { state: "trouble", why: "failed" };
+  if (conv.archived) return { state: "paused", why: "archived" };
   const triggersOff = conv.botTriggersOff || (!!conv.botTriggers?.length && conv.botTriggers.every((t) => !t.enabled));
-  if (conv.archived || triggersOff) return "paused";
-  return "idle";
+  if (triggersOff) return { state: "paused", why: "triggers-off" };
+  return { state: "idle", why: conv.lastStatus ? "ready" : "new" };
+}
+
+/** The one state a bot's avatar draws (`botStanding`, without the reason). */
+export function botActivity(s: BotActivityView, conv: BotActivitySource): BotAvatarState {
+  return botStanding(s, conv).state;
+}
+
+const STANDING_WORDS: Record<Exclude<BotStandingWhy, "step" | "retry">, string> = {
+  answer: "Needs your answer",
+  approval: "Needs your approval",
+  budget: "Reached its budget",
+  held: "Paused by you",
+  "needs-you": "Needs you",
+  thinking: "Thinking",
+  working: "Working",
+  circuit: "Stopped after repeated failures",
+  failed: "Last run failed",
+  archived: "Archived",
+  "triggers-off": "Paused: its triggers are off",
+  ready: "Ready",
+  new: "No runs yet",
+};
+
+/** A bot's state in words: the line under its name in its chat, and the text beside its avatar while it works. */
+export function botStateLine(st: BotStanding): string {
+  if (st.why === "step") return st.activity ? `Working: ${st.activity}` : STANDING_WORDS.working;
+  if (st.why === "retry") {
+    const n = st.count ?? 1;
+    return `${n} failed ${n === 1 ? "run waits" : "runs wait"} for a retry`;
+  }
+  return STANDING_WORDS[st.why];
+}
+
+/** What a run's starter is named from: the bot's triggers, and the chats this view lists. */
+export interface RunStarterContext {
+  triggers?: readonly Pick<BotTrigger, "id" | "kind" | "label">[];
+  convs?: readonly Pick<ConversationSummary, "id" | "title" | "bot">[];
+}
+
+const TRIGGER_KIND_WORDS: Record<BotTriggerKind, { a: string; its: string }> = {
+  schedule: { a: "a schedule", its: "its schedule" },
+  event: { a: "an event", its: "its event" },
+  webhook: { a: "a webhook", its: "its webhook" },
+  heartbeat: { a: "a check-in", its: "its check-in" },
+  mention: { a: "a mention", its: "its mention" },
+};
+const isTriggerKind = (v: string): v is BotTriggerKind => Object.hasOwn(TRIGGER_KIND_WORDS, v);
+
+/** Sources that say everything in one word or by their prefix (`task:<id>`). */
+const STARTER_WORDS: Record<string, string> = {
+  trigger: "Started by a trigger",
+  task: "Started by a task assigned to it",
+  mail: "Started by a message in its mail",
+  queued: "Started from the request queue",
+  deadletter: "Retry of a failed run",
+  replay: "Replay of an earlier trigger",
+  playground: "Tried out in Bot Studio",
+  test: "Run as a test",
+};
+
+/**
+ * Who started a run, in words. A run with no source is the person's when it began in this app and another app's when
+ * it came through `agent.ask`; a source names a trigger of the bot, a kind of trigger, the bot that handed the work
+ * over, or one of the other ways a run starts. A source this does not know is shown as it is: never as the person's.
+ */
+export function runStartedBy(run: { origin?: Run["origin"]; triggerSource?: string }, ctx: RunStarterContext): string {
+  const source = run.triggerSource?.trim();
+  if (!source) return run.origin === "worker" ? "Asked by another app" : "Asked by you";
+  const cut = source.indexOf(":");
+  const head = cut < 0 ? source : source.slice(0, cut);
+  const ref = cut < 0 ? "" : source.slice(cut + 1);
+  if (head === "trigger" && ref) {
+    const trigger = ctx.triggers?.find((t) => t.id === ref);
+    if (!trigger) return STARTER_WORDS.trigger ?? "";
+    const words = TRIGGER_KIND_WORDS[trigger.kind];
+    const label = trigger.label.trim();
+    return label ? `Started by ${words.its} “${label}”` : `Started by ${words.a}`;
+  }
+  if (isTriggerKind(head)) return head === "event" && ref ? `Started by the event ${ref}` : `Started by ${TRIGGER_KIND_WORDS[head].a}`;
+  if (head === "handoff") {
+    const from = ctx.convs?.find((c) => c.id === ref && c.bot);
+    return `Handed over by ${from ? from.title : "another chat"}`;
+  }
+  return (Object.hasOwn(STARTER_WORDS, head) ? STARTER_WORDS[head] : undefined) ?? `Started by ${source}`;
 }
 
 /** What a bot's avatar is drawn from. `src` is the bot's own picture, drawn in place of the artwork. */
