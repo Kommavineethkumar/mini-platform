@@ -63,16 +63,21 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, handle }: 
   const hostRef = useRef<HTMLDivElement>(null);
   const [pane, setPane] = useState<Pane | null>(null);
   const [sizes, setSizes] = useState<ReadonlyMap<number, Size>>(() => new Map());
+  /** The newest sizes, including reports not rendered yet: the one place a reported size is compared with the stored one. */
+  const sizesRef = useRef(sizes);
   /** The visible area's origin in layout coordinates, kept only as often as the set of mounted pages changes. */
   const [at, setAt] = useState({ top: 0, left: 0 });
 
+  // `layoutPages` reads `current` only in page mode (to pick the one row it lays out); elsewhere it is ignored, so a
+  // constant keeps the layout (and the effects keyed on it) from being rebuilt each time the reading page changes.
+  const current = view.scroll === "page" ? view.page : 1;
   const layout = useMemo<Layout | null>(() => {
     if (!pane) return null;
     return layoutPages({
       pages: view.pages, sizes, rotation: view.rotation, fit: view.fit, zoom: view.zoom,
-      scroll: view.scroll, spread: view.spread, pane: inner(pane), current: view.page,
+      scroll: view.scroll, spread: view.spread, pane: inner(pane), current,
     });
-  }, [pane, sizes, view.pages, view.rotation, view.fit, view.zoom, view.scroll, view.spread, view.page]);
+  }, [pane, sizes, view.pages, view.rotation, view.fit, view.zoom, view.scroll, view.spread, current]);
 
   // Latest values for the scroll listener and the handle, which outlive a render.
   const layoutRef = useRef(layout); layoutRef.current = layout;
@@ -166,7 +171,8 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, handle }: 
     firstGen.current = gen;
     anchor.current = null;
     jumped.current = null;
-    setSizes(new Map());
+    sizesRef.current = new Map();
+    setSizes(sizesRef.current);
     const el = scrollPane();
     if (el && !pending.current) { el.scrollTop = 0; el.scrollLeft = 0; }
   }, [gen]);
@@ -186,6 +192,10 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, handle }: 
   }, [layout, applyPending, refresh, origin]);
 
   const onSize = useCallback((page: number, s: Size) => {
+    // A page mounting again reports the size it had: no change, so no anchor either. An anchor with no new layout
+    // after it would never be consumed, and the next unrelated layout would snap the pane back to it.
+    const prev = sizesRef.current.get(page);
+    if (prev && Math.abs(prev.w - s.w) < 0.5 && Math.abs(prev.h - s.h) < 0.5) return;
     const l = layoutRef.current, el = scrollPane();
     // Keep what is being read in place: note the position against the layout on screen before the sizes change.
     if (l && el && !anchor.current && !pending.current && scrollModeRef.current !== "horizontal") {
@@ -193,11 +203,9 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, handle }: 
       const a = anchorAt(l, top);
       anchor.current = { a, dy: top - scrollTopFor(l, a) };
     }
-    setSizes((m) => {
-      const prev = m.get(page);
-      if (prev && Math.abs(prev.w - s.w) < 0.5 && Math.abs(prev.h - s.h) < 0.5) return m;
-      return new Map(m).set(page, s);
-    });
+    // Always a new map, so a layout (and the effect that consumes the anchor) follows.
+    sizesRef.current = new Map(sizesRef.current).set(page, s);
+    setSizes(sizesRef.current);
   }, [layoutTop]);
 
   useLayoutEffect(() => {
