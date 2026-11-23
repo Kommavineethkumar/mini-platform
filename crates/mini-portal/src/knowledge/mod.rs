@@ -2,6 +2,7 @@
 //! it. `git` is the only program this module runs, and only through [`git`].
 
 pub mod git;
+pub mod layout;
 
 /// The most bytes one entry may have to be indexed and shown.
 pub const MAX_ENTRY_BYTES: usize = 256 * 1024;
