@@ -47,6 +47,9 @@ const members: BotMember[] = [
   { address: "bot:bob/helper", name: "Helper", acceptsFrom: "org", mine: false, owner: { id: "bob", name: "Bob" } },
 ];
 
+const whoField = (): HTMLButtonElement => { const b = document.querySelector<HTMLButtonElement>('button.mini-listbox[aria-label^="Assignee"]'); if (!b) throw new Error("no assignee field"); return b; };
+const whoRows = async () => { await act(async () => { whoField().click(); }); return [...document.querySelectorAll<HTMLElement>('[role="option"]')]; };
+const whoLabels = async () => { const r = await whoRows(); const l = r.map((x) => x.querySelector(".t")?.textContent ?? ""); await act(async () => { whoField().click(); }); return l; };
 describe("an organisation board's bot task", () => {
   it("offers registered bots by name and owner, shows the work, and saving a teammate's task runs nothing here", async () => {
     const t = task();
@@ -56,10 +59,9 @@ describe("an organisation board's bot task", () => {
       render(h(TaskSheet, { task: t, data: data(t), meId: "alice", api: api as never, today: "2026-11-18", agents: [], onClose: () => {}, onSaved: () => {}, onCommented: () => {}, onDeleted: () => {} }), host);
     });
     await flush();
-    const sel = document.querySelector("#ts-who") as HTMLSelectElement;
-    const labels = [...sel.options].map((o) => [o.value, o.textContent]);
-    expect(labels).toContainEqual(["bot:alice/triage", "Bot: Triage (yours)"]);
-    expect(labels).toContainEqual(["bot:bob/helper", "Bot: Helper · Bob's"]);
+    const labels = await whoLabels();
+    expect(labels).toContain("Bot: Triage (yours)");
+    expect(labels).toContain("Bot: Helper · Bob's");
     expect(sdk.mini.call.mock.calls.some((c) => c[0] === "agent.bots.list.v1")).toBe(false);
     expect(document.body.textContent).toContain("Waits for its owner");
     // Alice edits the due date of the task Bob gave her bot, and saves
@@ -81,9 +83,8 @@ describe("an organisation board's bot task", () => {
       render(h(TaskSheet, { task: t, data: data(t), meId: "alice", api: api as never, today: "2026-11-18", agents: [], onClose: () => {}, onSaved: () => {}, onCommented: () => {}, onDeleted: () => {} }), host);
     });
     await flush();
-    const labels = [...(document.querySelector("#ts-who") as HTMLSelectElement).options].map((o) => [o.value, o.textContent]);
-    expect(labels).toContainEqual(["bot:bob/helper", "A bot"]);
-    expect(labels.filter(([v]) => v?.startsWith("bot:"))).toEqual([["bot:alice/triage", "Bot: Triage (yours)"], ["bot:bob/helper", "A bot"]]);
+    const labels = await whoLabels();
+    expect(labels.filter((l) => l.startsWith("Bot") || l === "A bot")).toEqual(["Bot: Triage (yours)", "A bot"]);
     expect(document.body.textContent).not.toContain("Bob's");
   });
 
@@ -108,7 +109,7 @@ describe("a personal board's bot picture", () => {
     });
     await flush();
   };
-  const pic = () => document.querySelector(".who-pick img.mini-bot-pic") as HTMLImageElement | null;
+  const pic = () => document.querySelector("button.mini-listbox img.mini-bot-pic") as HTMLImageElement | null;
 
   it("draws the bot's own picture once it has been read, asking with { botId }", async () => {
     await open(async () => ({ picture: PIC }));
@@ -117,18 +118,17 @@ describe("a personal board's bot picture", () => {
   });
   it("keeps the generated face when the picture cannot be read or is not a picture", async () => {
     await open(async () => { throw new Error("boom"); });
-    expect(document.querySelector(".who-pick .mini-bot")).not.toBeNull();
+    expect(document.querySelector("button.mini-listbox .mini-bot")).not.toBeNull();
     expect(pic()).toBeNull();
     render(null, host);
     await open(async () => ({ picture: "https://x.test/p.png" }));
-    expect(document.querySelector(".who-pick .mini-bot")).not.toBeNull();
+    expect(document.querySelector("button.mini-listbox .mini-bot")).not.toBeNull();
     expect(pic()).toBeNull();
   });
   it("shows the bot at once from its seed while the picture is still being read", async () => {
     await open(() => new Promise(() => {}));
-    const sel = document.querySelector("#ts-who") as HTMLSelectElement;
-    expect([...sel.options].map((o) => o.value)).toContain("bot:alice/b1");
-    expect(document.querySelector(".who-pick .mini-bot")).not.toBeNull();
+    expect(whoField().getAttribute("aria-label")).toContain("Assignee: ");
+    expect(document.querySelector("button.mini-listbox .mini-bot")).not.toBeNull();
     expect(pic()).toBeNull();
   });
 });

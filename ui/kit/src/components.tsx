@@ -232,6 +232,57 @@ export function Select<T extends string>(props: { label?: string; ariaLabel?: st
   );
 }
 
+/** One row of a `Listbox`. `lead` is decoration drawn before the label (a face, an icon): the label names the row. `sub` is a second, quieter line. */
+export interface ListboxOption<T extends string = string> { value: T; label: string; sub?: string; lead?: ComponentChildren; disabled?: boolean }
+
+/** The list is never narrower than this, however narrow its field: a name and a second line need the room. */
+const LISTBOX_MIN_WIDTH = 220;
+
+/**
+ * A select whose rows can carry a face and a second line, which a native `<select>` cannot draw. Closed, it is one
+ * field showing the chosen row. Open, it is a list in the overlay root: the same `Popover` every menu uses, so it
+ * ends the same ways and focus comes back to the field. Focus moves into the list: the arrow keys, Home, End and
+ * typing a name move between rows, Enter or Space chooses, Escape leaves the value as it was.
+ * Use `Select` when the rows are plain text: a native select is better on a phone.
+ */
+export function Listbox<T extends string>(props: { label?: string; ariaLabel?: string; value: T; options: ListboxOption<T>[]; onChange: (v: T) => void; hint?: ComponentChildren; width?: number | string; disabled?: boolean; invalid?: boolean; placeholder?: string }) {
+  const id = useFieldId();
+  const ref = useRef<HTMLButtonElement>(null);
+  const [at, setAt] = useState<{ x: number; y: number; width: number } | null>(null);
+  const chosen = props.options.find((o) => o.value === props.value);
+  const shown = chosen?.label ?? props.placeholder ?? "";
+  const open = () => {
+    const r = ref.current?.getBoundingClientRect();
+    if (r && !props.disabled) setAt({ x: r.left, y: r.bottom + 4, width: Math.max(r.width, LISTBOX_MIN_WIDTH) });
+  };
+  const choose = (v: T) => { setAt(null); if (v !== props.value) props.onChange(v); };
+  return (
+    <div style={{ width: props.width }}>
+      {props.label && <label class="lbl" id={`${id}-l`} for={id}>{props.label}</label>}
+      <button ref={ref} id={id} type="button" class="inp mini-listbox" disabled={props.disabled} aria-haspopup="listbox" aria-expanded={at ? "true" : "false"}
+        aria-labelledby={props.label ? `${id}-l ${id}-v` : undefined} aria-label={!props.label && props.ariaLabel ? `${props.ariaLabel}: ${shown}` : undefined}
+        aria-invalid={props.invalid || undefined} aria-describedby={props.hint ? `${id}-d` : undefined}
+        onClick={() => (at ? setAt(null) : open())}
+        onKeyDown={(e) => { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); open(); } }}>
+        {chosen?.lead && <span class="mini-opt-lead" aria-hidden="true">{chosen.lead}</span>}
+        <span id={`${id}-v`} class="t">{shown}</span>
+        <span class="mini-listbox-caret" aria-hidden="true"><Icon name="down" size={13} /></span>
+      </button>
+      {at && (
+        <Popover role="listbox" x={at.x} y={at.y} width={at.width} label={props.label ?? props.ariaLabel ?? "Options"} onClose={() => setAt(null)}>
+          {props.options.map((o) => (
+            <button key={o.value} type="button" role="option" aria-selected={o.value === props.value ? "true" : "false"} class={`mi mini-opt${o.value === props.value ? " sel" : ""}`} disabled={o.disabled} onClick={() => choose(o.value)}>
+              {o.lead && <span class="mini-opt-lead" aria-hidden="true">{o.lead}</span>}
+              <span class="mini-opt-text"><span class="t">{o.label}</span>{o.sub && <span class="mini-opt-sub">{o.sub}</span>}</span>
+            </button>
+          ))}
+        </Popover>
+      )}
+      {props.hint && <div id={`${id}-d`} class="hint">{props.hint}</div>}
+    </div>
+  );
+}
+
 const AVATAR_COLORS = ["#5b6cf0", "#d9822b", "#2c9f6b", "#c2477d", "#2b8fbd", "#8a5cd6", "#6d7a86"];
 export function Avatar({ name, size = 24, color }: { name: string; size?: number; color?: string }) {
   const initials = name.split(/\s+|@/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join("") || "?";
@@ -462,16 +513,18 @@ const isEditable = (t: EventTarget | null): boolean => t instanceof HTMLElement 
 /**
  * Focus management for overlays: moves focus inside on mount, restores it on unmount, closes on Escape and
  * (when `trap`) keeps Tab inside. With `menu`, Arrow keys / Home / End move between `[role=menuitem]` buttons, and
- * typing moves to the item whose title starts with the typed letters (typeahead, as native menus do). `first` picks
- * what gets focus on mount; a list is tried in order, the first selector that matches anything wins.
+ * typing moves to the item whose title starts with the typed letters (typeahead, as native menus do). `items` names
+ * another role for those rows (`option`, for a list of choices). `first` picks what gets focus on mount; a list is
+ * tried in order, the first selector that matches anything wins.
  */
-export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () => void; trap?: boolean; menu?: boolean; autofocus?: boolean; first?: string | readonly string[]; restore?: boolean } = {}) {
+export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () => void; trap?: boolean; menu?: boolean; items?: "menuitem" | "option"; autofocus?: boolean; first?: string | readonly string[]; restore?: boolean } = {}) {
   useEffect(() => {
     const el = ref.current;
     const prev = document.activeElement as HTMLElement | null;
+    const row = `[role="${o.items ?? "menuitem"}"]:not(:disabled)`;
     if (el && o.autofocus !== false && !el.contains(document.activeElement)) {
       const wanted = typeof o.first === "string" ? [o.first] : o.first ?? [];
-      const first = wanted.reduce<HTMLElement | null>((hit, s) => hit ?? el.querySelector<HTMLElement>(s), null) ?? el.querySelector<HTMLElement>(o.menu ? '[role="menuitem"]:not(:disabled)' : "[autofocus],input,textarea,select," + FOCUSABLE);
+      const first = wanted.reduce<HTMLElement | null>((hit, s) => hit ?? el.querySelector<HTMLElement>(s), null) ?? el.querySelector<HTMLElement>(o.menu ? row : `[autofocus],input,textarea,select,${FOCUSABLE}`);
       (first ?? el).focus({ preventScroll: true });
     }
     const typeahead = o.menu ? createTypeahead() : null;
@@ -479,7 +532,7 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
       if (!el) return;
       if (e.key === "Escape" && o.onEscape) { e.stopPropagation(); e.preventDefault(); o.onEscape(); return; }
       if (o.menu && (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End")) {
-        const items = [...el.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)')];
+        const items = [...el.querySelectorAll<HTMLElement>(row)];
         if (!items.length) return;
         typeahead?.reset();
         const i = items.indexOf(document.activeElement as HTMLElement);
@@ -488,7 +541,7 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
         e.preventDefault();
       } else if (typeahead && typeaheadChar(e) !== null) {
         if (isEditable(e.target)) return; // a filter field inside the menu keeps its letters
-        const items = [...el.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled):not([aria-disabled="true"])')];
+        const items = [...el.querySelectorAll<HTMLElement>(`${row}:not([aria-disabled="true"])`)];
         const at = matchTypeahead(items.map(menuItemLabel), typeahead.push(typeaheadChar(e)!), items.indexOf(document.activeElement as HTMLElement));
         if (at >= 0) { items[at]!.focus(); e.preventDefault(); }
       } else if (o.trap && e.key === "Tab") {
@@ -669,11 +722,13 @@ function shieldPress() {
  *  - focus goes in on open and back to the opener on close; arrow keys, Home and End move between items.
  * `up`: `y` is the anchor's top edge and the menu opens above it (footer menus).
  */
-export function Popover(props: { children?: ComponentChildren; x: number; y: number; width?: number; onClose?: () => void; label?: string; up?: boolean }) {
+/** `role`: a menu of actions (the default), or a `listbox` of choices whose rows are `[role=option]` and whose chosen row takes focus first. */
+export interface PopoverProps { children?: ComponentChildren; x: number; y: number; width?: number; onClose?: () => void; label?: string; up?: boolean; role?: "menu" | "listbox" }
+export function Popover(props: PopoverProps) {
   return <Portal><PopoverBody {...props} /></Portal>;
 }
 
-function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up }: { children?: ComponentChildren; x: number; y: number; width?: number; onClose?: () => void; label?: string; up?: boolean }) {
+function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up, role = "menu" }: PopoverProps) {
   const ref = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -681,7 +736,7 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up 
   const [pos, setPos] = useState({ left: x, top: y });
   useOverlayHold("menu");
   const ready = useOverlayReady();
-  useFocusScope(ref, { menu: true, restore: false });
+  useFocusScope(ref, role === "listbox" ? { menu: true, items: "option", first: '[role="option"][aria-selected="true"]:not(:disabled)', restore: false } : { menu: true, restore: false });
   // Register with the window's manager: it owns every way a menu can end (popup.ts) and returns focus to the opener.
   useLayoutEffect(() => {
     const m = popups();
@@ -715,7 +770,8 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up 
   return (
     <>
       {onClose && <div class="mini-menu-backdrop" data-mini-backdrop="" aria-hidden="true" onContextMenu={(e) => e.preventDefault()} />}
-      <div ref={ref} role="menu" aria-label={label} class={`mini-menu${up ? " up" : ""}`} data-ready={ready ? "1" : "0"} style={{ left: pos.left, top: pos.top, width }}>{children}</div>
+      {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: the role is "menu" or "listbox" and both take a label; the check cannot read a role held in a variable */}
+      <div ref={ref} role={role} aria-label={label} class={`mini-menu${up ? " up" : ""}`} data-ready={ready ? "1" : "0"} style={{ left: pos.left, top: pos.top, width }}>{children}</div>
     </>
   );
 }

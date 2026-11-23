@@ -50,6 +50,10 @@ const btn = (text: string, root: ParentNode = document) => [...root.querySelecto
 beforeEach(() => { sdk.mini.call.mockReset(); sdk.mini.call.mockResolvedValue({}); sdk.mini.view.params = undefined; });
 afterEach(() => { render(null, host); sdk.kv.clear(); sdk.handlers.clear(); vi.clearAllMocks(); });
 
+const whoField = (): HTMLButtonElement => { const b = document.querySelector<HTMLButtonElement>('button.mini-listbox[aria-label^="Assignee"]'); if (!b) throw new Error("no assignee field"); return b; };
+const whoRows = async () => { await act(async () => { whoField().click(); }); return [...document.querySelectorAll<HTMLElement>('[role="option"]')]; };
+const whoLabels = async () => { const r = await whoRows(); const l = r.map((x) => x.querySelector(".t")?.textContent ?? ""); await act(async () => { whoField().click(); }); return l; };
+const whoPick = async (label: string) => { const r = (await whoRows()).find((x) => x.querySelector(".t")?.textContent === label); if (!r) throw new Error(`no row ${label}`); await act(async () => { r.click(); }); };
 describe("bot listing", () => {
   it("uses agent.bots.list.v1", async () => {
     sdk.mini.call.mockResolvedValueOnce({ bots: [bot("b1", "Scout")] });
@@ -218,12 +222,11 @@ describe("board", () => {
     await mount();
     await click(host.querySelector("[data-task]"));
     await flush(3);
-    const sel = document.querySelector("#ts-who") as HTMLSelectElement;
-    // the picker offers my bots by address, people by address, and nothing device-local
-    expect([...sel.options].filter((o) => o.value.startsWith("bot:")).map((o) => o.value)).toEqual(["bot:me/id_one", "bot:me/id_two"]);
-    expect([...sel.options].map((o) => o.value)).toContain("user:me");
-    sel.value = "bot:me/id_two";
-    await act(async () => { sel.dispatchEvent(new Event("change", { bubbles: true })); });
+    // the picker offers my bots and people, and nothing device-local
+    const labels = await whoLabels();
+    expect(labels.filter((l) => l.startsWith("Bot"))).toEqual(["Bot: Scout · triage · id_one", "Bot: Scout · triage · id_two"]);
+    expect(labels).toContain("You (you)");
+    await whoPick("Bot: Scout · triage · id_two");
     await click(btn("Save"));
     await flush(8);
     expect(sdk.mini.call.mock.calls.some((c) => c[0] === "agent.bot.trigger.v1")).toBe(false);
@@ -250,21 +253,19 @@ describe("board", () => {
     await mount();
     await click(host.querySelector("[data-task]"));
     await flush(3);
-    const sel = document.querySelector("#ts-who") as HTMLSelectElement;
-    const faceOf = async (address: string) => {
-      sel.value = address;
-      await act(async () => { sel.dispatchEvent(new Event("change", { bubbles: true })); });
-      return document.querySelector<HTMLElement>(".who-pick .mini-bot");
+    const faceOf = async (label: string) => {
+      await whoPick(label);
+      return document.querySelector<HTMLElement>("button.mini-listbox .mini-bot");
     };
-    const one = await faceOf("bot:me/id_one");
+    const one = await faceOf("Bot: Scout");
     expect(one?.style.getPropertyValue("--bot-h")).toBe("210");
     const oneStyle = one?.getAttribute("style");
-    const two = await faceOf("bot:me/id_two");
+    const two = await faceOf("Bot: Relay");
     expect(two?.style.getPropertyValue("--bot-h")).toBe("40");
     expect(two?.getAttribute("style")).not.toBe(oneStyle);
-    const old = await faceOf("bot:me/id_old");
+    const old = await faceOf("Bot: Old");
     expect(old?.style.getPropertyValue("--bot-h")).toBe(String(botLook("id_old").hue));
-    expect(await faceOf("user:me")).toBeNull();
+    expect(await faceOf("You (you)")).toBeNull();
   });
 
   it("ignores a bot kept on this device before bot assignees were addresses: the portal's register moves those tasks", async () => {

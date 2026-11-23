@@ -67,8 +67,6 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .kv .stack { display: flex; flex-direction: column; gap: 6px; }
 .kv .due-row { display: flex; gap: 6px; align-items: center; }
 .kv select.inp, .kv input.inp { height: 30px; }
-.who-pick { display: flex; align-items: center; gap: 8px; }
-.who-pick select.inp { flex: 1; min-width: 0; }
 .kv select.inp { appearance: none; -webkit-appearance: none; padding-right: 26px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 14px) 13px, calc(100% - 10px) 13px; background-size: 4px 4px; background-repeat: no-repeat; }
 .kv .inp:disabled, .inp.notes[readonly] { opacity: .75; }
 .inp.notes { height: auto; padding: 8px 10px; resize: vertical; line-height: 1.45; font: inherit; font-size: 13px; }

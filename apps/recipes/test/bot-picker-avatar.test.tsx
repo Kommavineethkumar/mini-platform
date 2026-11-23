@@ -86,7 +86,41 @@ it("keeps the generated face when the answer is not a picture", async () => {
 
 it("shows the list at once from seeds, without waiting for a slow picture", async () => {
   const { root, face } = await pick([row("a", { look: { seed: "s1", hue: 210, picture: true } })], "a", { a: () => new Promise(() => {}) });
-  expect(root.querySelector("select option[value=a]")).not.toBeNull();
+  expect(root.querySelector("button.mini-listbox")?.textContent).toContain("a");
   expect(hueOf(face())).toBe("210");
   expect(root.textContent).not.toContain("Loading Bots");
+});
+
+const openList = async (root: HTMLElement) => {
+  await act(async () => { root.querySelector<HTMLElement>("button.mini-listbox")?.click(); });
+  return [...document.querySelectorAll<HTMLElement>('[role="listbox"] [role="option"]')];
+};
+
+it("opens a list of bots, each with its face, its name and its role and mode, and chooses one", async () => {
+  const onChange = vi.fn();
+  vi.spyOn(mini, "call").mockImplementation((() => Promise.resolve({ bots: [row("a", { look: { seed: "s1", hue: 210 } }), row("b", { title: "Ledger", look: { seed: "s2", hue: 40 } })] })) as never);
+  const root = document.createElement("div");
+  document.body.append(root);
+  await act(() => render(<BotPicker label="Bot" value="" optional onChange={onChange} />, root));
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  const rows = await openList(root);
+  expect(rows.map((r) => r.textContent)).toEqual(expect.arrayContaining([expect.stringContaining("No Bot"), expect.stringContaining("Helper · ask mode")]));
+  expect(rows.filter((r) => r.querySelector(".mini-bot")).map((r) => hueOf(r.querySelector<HTMLElement>(".mini-bot")))).toEqual(["210", "40"]);
+  await act(async () => { rows.find((r) => r.textContent?.includes("Ledger"))?.click(); });
+  expect(onChange).toHaveBeenCalledWith("b", "Ledger");
+});
+
+it("tells a bot that cannot run in its row and cannot be newly chosen, and keeps a saved bot that left the list", async () => {
+  const onChange = vi.fn();
+  vi.spyOn(mini, "call").mockImplementation((() => Promise.resolve({ bots: [row("a", { enabled: false })] })) as never);
+  const root = document.createElement("div");
+  document.body.append(root);
+  await act(() => render(<BotPicker label="Bot" value="gone" savedTitle="Old" onChange={onChange} />, root));
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  expect(root.querySelector("button.mini-listbox")?.textContent).toContain("Old · not in the list");
+  const rows = await openList(root);
+  const a = rows.find((r) => r.textContent?.includes("Unavailable"));
+  expect((a as HTMLButtonElement | undefined)?.disabled).toBe(true);
+  await act(async () => { a?.click(); });
+  expect(onChange).not.toHaveBeenCalled();
 });

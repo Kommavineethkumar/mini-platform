@@ -394,9 +394,20 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn,
 .mi .mi-k { margin-left: 16px; color: var(--faint); font-size: var(--fs-sm); letter-spacing: .02em; font-variant-numeric: tabular-nums; }
 .mi.sel { background: var(--sel); }
 .mi:hover:not(:disabled), .mi:focus-visible { background: var(--sys-accent); color: #fff !important; outline: none; }
-.mi:hover:not(:disabled) *, .mi:focus-visible * { color: #fff !important; }
+/* A row under the pointer turns its text white. What a listbox row leads with (a face) is left alone: its mark, ring and badge each have a colour chosen against the disc. */
+.mi:hover:not(:disabled) :not(.mini-opt-lead, .mini-opt-lead *), .mi:focus-visible :not(.mini-opt-lead, .mini-opt-lead *) { color: #fff !important; }
 .mi:disabled { opacity: .4; }
 .mi-sep { height: 1px; flex: none; margin: 4px 10px; background: var(--hair2); }
+/* A listbox: a field that opens a list whose rows can carry a face and a second line. */
+.mini-listbox { display: flex; align-items: center; gap: 7px; text-align: left; cursor: default; }
+.mini-listbox:disabled { opacity: .55; }
+.mini-listbox .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mini-listbox-caret { display: flex; flex: none; color: var(--muted); }
+.mini-opt-lead { display: flex; flex: none; }
+.mi.mini-opt { padding-top: 4px; padding-bottom: 4px; }
+.mini-opt-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.mini-opt-text .t { flex: none; }
+.mini-opt-sub { overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: var(--fs-sm); }
 
 /* ---------------------------------------------------------------- dialogs, sheets, scrims */
 .mini-scrim { position: fixed; inset: 0; z-index: 40; background: var(--scrim-dark); animation: mini-fade var(--dur-base) var(--ease); }

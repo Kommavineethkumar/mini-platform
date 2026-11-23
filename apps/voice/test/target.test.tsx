@@ -1,20 +1,32 @@
 // @vitest-environment happy-dom
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { expect, it, vi } from "vitest";
-import { botLook } from "@mini/kit";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { botLook, setOverlayHold, setOverlayReady } from "@mini/kit";
 import { TargetSelector } from "../src/ui/Main";
+
+let tick = 0;
+// The popup manager is shared: a press that closed a list swallows a click for a moment, so each test gets its own second.
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(1_700_000_000_000 + ++tick * 5000); });
+afterEach(() => { vi.useRealTimers(); document.getElementById("mini-overlay-root")?.remove(); setOverlayHold(null); setOverlayReady(null); });
+const field = (root: HTMLElement) => root.querySelector<HTMLButtonElement>("button.mini-listbox") as HTMLButtonElement;
+const rows = () => [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+const click = (el: HTMLElement) => act(() => { el.focus(); el.click(); });
 
 it("lets the user pin a bot or return to the default agent", async () => {
   const onTarget = vi.fn();
   const root = document.createElement("div"); document.body.append(root);
   await act(() => render(<TargetSelector bots={[{ id: "scout", title: "Scout" }]} target="" onTarget={onTarget} />, root));
-  const selector = root.querySelector<HTMLSelectElement>('select[aria-label="Voice target"]')!;
-  expect(selector.value).toBe("");
-  await act(() => { selector.value = "scout"; selector.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(field(root).textContent).toContain("Default Agent");
+  click(field(root));
+  expect(rows().map((r) => r.textContent)).toEqual(["Default Agent", "Scout"]);
+  expect(rows().map((r) => r.querySelector(".mini-bot") !== null)).toEqual([false, true]);
+  click(rows()[1]);
   expect(onTarget).toHaveBeenCalledWith("scout");
   await act(() => render(<TargetSelector bots={[{ id: "scout", title: "Scout" }]} target="scout" onTarget={onTarget} />, root));
-  await act(() => { selector.value = ""; selector.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(field(root).textContent).toContain("Scout");
+  click(field(root));
+  click(rows()[0]);
   expect(onTarget).toHaveBeenLastCalledWith("");
   await act(() => render(null, root)); root.remove();
 });
