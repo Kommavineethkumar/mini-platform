@@ -1,0 +1,171 @@
+import type { Fit, Rotation, ScrollMode, SpreadMode } from "../core";
+
+export interface Size { w: number; h: number }
+/** scale: CSS px per PDF point. */
+export interface PageBox { page: number; row: number; x: number; y: number; w: number; h: number; scale: number }
+export interface LayoutInput {
+  pages: number;
+  sizes: ReadonlyMap<number, Size>;
+  rotation: Rotation;
+  fit: Fit;
+  zoom: number;
+  scroll: ScrollMode;
+  spread: SpreadMode;
+  pane: Size;
+  current: number;
+}
+export interface Layout { boxes: PageBox[]; width: number; height: number }
+/** fy: fraction of the page above the top of the pane, 0..1. */
+export interface Anchor { page: number; fy: number }
+
+export const PAD = 12;
+export const GAP = 12;
+export const MIN_FIT = 240;
+export const MAX_FIT = 1100;
+export const CSS_PER_PT = 96 / 72;
+export const DEFAULT_SIZE: Size = { w: 612, h: 792 };
+
+const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
+const finite = (v: number, fallback: number): number => (Number.isFinite(v) ? v : fallback);
+
+/** Size of a page in unrotated points; unknown pages borrow the nearest known one (ties: lower page). */
+export function sizeOf(sizes: ReadonlyMap<number, Size>, page: number): Size {
+  const own = sizes.get(page);
+  if (own) return own;
+  let best: number | undefined;
+  for (const key of sizes.keys()) {
+    if (best === undefined) { best = key; continue; }
+    const d = Math.abs(key - page);
+    const bd = Math.abs(best - page);
+    if (d < bd || (d === bd && key < best)) best = key;
+  }
+  return (best === undefined ? undefined : sizes.get(best)) ?? DEFAULT_SIZE;
+}
+
+export function rowsOf(pages: number, spread: SpreadMode): number[][] {
+  const n = Math.max(0, Math.floor(finite(pages, 0)));
+  const rows: number[][] = [];
+  let p = 1;
+  if (spread === "cover" && n > 0) { rows.push([1]); p = 2; }
+  const per = spread === "none" ? 1 : 2;
+  for (; p <= n; p += per) {
+    const row: number[] = [];
+    for (let k = 0; k < per && p + k <= n; k++) row.push(p + k);
+    rows.push(row);
+  }
+  return rows;
+}
+
+interface Slot { page: number; w: number; h: number; scale: number; dx: number; dy: number }
+interface Row { index: number; slots: Slot[]; w: number; h: number }
+
+export function layoutPages(i: LayoutInput): Layout {
+  const pane: Size = { w: Math.max(0, finite(i.pane.w, 0)), h: Math.max(0, finite(i.pane.h, 0)) };
+  const zoom = Number.isFinite(i.zoom) && i.zoom > 0 ? i.zoom : 1;
+  const swap = i.rotation === 90 || i.rotation === 270;
+  const heightLimit = Math.max(pane.h - 2 * PAD, MIN_FIT);
+  const spread = i.spread;
+
+  const sizeFor = (page: number): Size => {
+    const s = sizeOf(i.sizes, page);
+    const w = Number.isFinite(s.w) && s.w > 0 ? s.w : DEFAULT_SIZE.w;
+    const h = Number.isFinite(s.h) && s.h > 0 ? s.h : DEFAULT_SIZE.h;
+    return swap ? { w: h, h: w } : { w, h };
+  };
+
+  const build = (pageNums: number[], index: number): Row => {
+    const cols = spread === "none" ? 1 : 2;
+    const avail = clamp(pane.w - 2 * PAD - (cols - 1) * GAP, MIN_FIT * cols, MAX_FIT * cols) / cols;
+    const slots: Slot[] = pageNums.map((page) => {
+      const s = sizeFor(page);
+      let scale: number;
+      if (i.fit === "actual") scale = CSS_PER_PT;
+      else if (i.fit === "page") scale = Math.min(avail / s.w, heightLimit / s.h);
+      else scale = avail / s.w;
+      scale *= zoom;
+      return { page, w: s.w * scale, h: s.h * scale, scale, dx: 0, dy: 0 };
+    });
+    let w: number;
+    if (cols === 1) {
+      w = slots[0].w;
+    } else if (slots.length === 2) {
+      slots[1].dx = slots[0].w + GAP;
+      w = slots[0].w + GAP + slots[1].w;
+    } else {
+      // Lone page: the empty slot is sized as if its partner had the same width.
+      const only = slots[0];
+      if (spread === "cover" && index === 0) only.dx = only.w + GAP;
+      w = 2 * only.w + GAP;
+    }
+    const h = Math.max(...slots.map((s) => s.h));
+    for (const s of slots) s.dy = (h - s.h) / 2;
+    return { index, slots, w, h };
+  };
+
+  const all = rowsOf(i.pages, spread);
+  if (all.length === 0) return { boxes: [], width: pane.w, height: pane.h };
+
+  const place = (row: Row, x: number, y: number): PageBox[] =>
+    row.slots.map((s) => ({ page: s.page, row: row.index, x: x + s.dx, y: y + s.dy, w: s.w, h: s.h, scale: s.scale }));
+
+  if (i.scroll === "page") {
+    const cur = clamp(Math.floor(finite(i.current, 1)), 1, i.pages);
+    const index = Math.max(0, all.findIndex((r) => r.includes(cur)));
+    const row = build(all[index], index);
+    const width = Math.max(pane.w, row.w + 2 * PAD);
+    const height = Math.max(pane.h, row.h + 2 * PAD);
+    return { boxes: place(row, (width - row.w) / 2, (height - row.h) / 2), width, height };
+  }
+
+  const rows = all.map(build);
+
+  if (i.scroll === "horizontal") {
+    const tallest = Math.max(...rows.map((r) => r.h));
+    const height = Math.max(pane.h, tallest + 2 * PAD);
+    const boxes: PageBox[] = [];
+    let x = PAD;
+    for (const row of rows) {
+      boxes.push(...place(row, x, (height - row.h) / 2));
+      x += row.w + GAP;
+    }
+    return { boxes, width: Math.max(pane.w, x - GAP + PAD), height };
+  }
+
+  const width = Math.max(pane.w, Math.max(...rows.map((r) => r.w)) + 2 * PAD);
+  const boxes: PageBox[] = [];
+  let y = PAD;
+  for (const row of rows) {
+    boxes.push(...place(row, (width - row.w) / 2, y));
+    y += row.h + GAP;
+  }
+  return { boxes, width, height: y - GAP + PAD };
+}
+
+export function anchorAt(l: Layout, scrollTop: number): Anchor {
+  if (l.boxes.length === 0) return { page: 1, fy: 0 };
+  const top = finite(scrollTop, 0);
+  const box = l.boxes.find((b) => b.y + b.h > top);
+  if (!box) return { page: l.boxes[l.boxes.length - 1].page, fy: 1 };
+  return { page: box.page, fy: clamp((top - box.y) / box.h, 0, 1) };
+}
+
+export function scrollTopFor(l: Layout, a: Anchor): number {
+  const box = l.boxes.find((b) => b.page === a.page);
+  return box ? box.y + clamp(a.fy, 0, 1) * box.h : 0;
+}
+
+/** The page covering the pane's centre, or the nearest box when the centre is in a gap or margin. */
+export function pageAt(l: Layout, scrollTop: number, scrollLeft: number, pane: Size): number {
+  if (l.boxes.length === 0) return 1;
+  const cx = finite(scrollLeft, 0) + finite(pane.w, 0) / 2;
+  const cy = finite(scrollTop, 0) + finite(pane.h, 0) / 2;
+  let best = l.boxes[0];
+  let bestD = Infinity;
+  for (const b of l.boxes) {
+    const dx = Math.max(b.x - cx, 0, cx - (b.x + b.w));
+    const dy = Math.max(b.y - cy, 0, cy - (b.y + b.h));
+    const d = dx * dx + dy * dy;
+    if (d < bestD) { best = b; bestD = d; }
+  }
+  return best.page;
+}
