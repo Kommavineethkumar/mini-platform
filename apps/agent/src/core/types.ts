@@ -527,6 +527,9 @@ export interface Conversation {
   botTriggers?: BotTrigger[];
   botHandoffs?: BotHandoffRule[];
   botHealth?: BotHealth;
+  /** When the bot's chat was last started fresh (`AgentStore.startBotFresh`). The chat open now may hold no run, but the
+   * bot has had one before it, filed under Past chats. */
+  freshAt?: number;
   /** Optional JSON Schema describing structured output expected from this bot. */
   botOutputSchema?: Record<string, unknown>;
   /** Saved Test Bench cases & assertions for regression-testing this bot in Bot Studio. */
@@ -566,6 +569,8 @@ export interface ConversationSummary {
   worktree?: WorktreeInfo;
   botPersona?: BotPersonaPreset;
   botHealth?: BotHealth;
+  /** The bot's chat was started fresh at this time: it has run before, whatever its open chat holds. */
+  freshAt?: number;
   botTriggersCount?: number;
   /** The bot has triggers and every one is turned off, so nothing starts it by itself: it is drawn as switched off. */
   botTriggersOff?: boolean;

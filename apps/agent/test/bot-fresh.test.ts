@@ -2,7 +2,7 @@
 // bot is (settings, identity, triggers, memory, mail) stays as it was. A filed chat is read-only, counts toward nothing
 // the live chat is limited by, can be deleted on its own (with its runs and file copies), and goes when the bot does.
 import { describe, expect, it } from "vitest";
-import { AgentStore, BOT_PAST_MAX, K, MemoryKv, RUN_TOMBSTONE } from "../src/core/store";
+import { AgentStore, BOT_PAST_MAX, convSummary, K, MemoryKv, QUEUED_FRESH_MS, RUN_TOMBSTONE } from "../src/core/store";
 import type { Conversation, ConvItem, Run } from "../src/core/types";
 
 const user = (id: string, text: string, at = 10): ConvItem => ({ kind: "user", id, text, at });
@@ -21,6 +21,8 @@ const bot = (id: string, over: Partial<Conversation> = {}): Conversation => ({
   history: [{ role: "user", content: "What changed overnight?" }, { role: "assistant", content: "Two things." }],
   lastRunId: "r1",
   lastStatus: "done",
+  // A finished run leaves its owner on the record (only a failed save takes it off): every real bot chat carries one.
+  executionOwner: { runId: "r1", ownerId: "w", generation: 1 },
   compactions: 2,
   context: { used: 9000, window: 200000 },
   todo: [{ id: "t1", text: "Follow up", done: false }],
@@ -64,12 +66,23 @@ describe("starting a bot fresh", () => {
     expect(r.ok).toBe(true);
     const after = await stored(store, "b1");
     expect(after.id).toBe("b1");
+    // The emptied chat has no run of its own, so the record says the bot has had a chat before this one.
+    expect(before.freshAt).toBeUndefined();
+    expect(after.freshAt).toBe(after.updatedAt);
+    expect(convSummary(after).freshAt).toBe(after.freshAt);
     expect(after.items).toEqual([]);
     expect(after.history).toEqual([]);
-    for (const k of ["lastRunId", "lastStatus", "compactions", "context", "todo", "checkpoints", "branches", "activeBranchId", "goal", "activePlan"] as const) expect(after[k], k).toBeUndefined();
+    for (const k of ["lastRunId", "lastStatus", "executionOwner", "compactions", "context", "todo", "checkpoints", "branches", "activeBranchId", "goal", "activePlan"] as const) expect(after[k], k).toBeUndefined();
     for (const k of SETTINGS) expect(after[k], k).toEqual(before[k]);
   });
 
+  it("is not held up by a queue entry a closed window left behind", async () => {
+    // The queue is a list each window republishes while its run waits; one older than QUEUED_FRESH_MS has no window behind it.
+    const { store, kv, tick } = await seeded();
+    await kv.set(K.queued, [{ id: "t1", conversationId: "b1", at: 990 }]);
+    tick(QUEUED_FRESH_MS);
+    expect((await store.startBotFresh("b1")).ok).toBe(true);
+  });
   it("keeps what is stored beside the bot: memory, picture, saved versions, mail and the unsent draft", async () => {
     const { store, kv } = await seeded();
     const beside = [K.botMem("b1"), K.botPicture("b1"), K.botHistory("b1"), K.botMail("b1"), K.botState("b1"), K.draft("b1")];
@@ -153,10 +166,6 @@ describe("starting a bot fresh", () => {
       const { store } = await seeded({ lastStatus });
       await unchanged(store, "running");
     });
-    it("a run that holds the chat", async () => {
-      const { store } = await seeded({ executionOwner: { runId: "r9", ownerId: "w", generation: 1 } } as Partial<Conversation>);
-      await unchanged(store, "running");
-    });
     it("a turn that holds the bot's claim in another window", async () => {
       const { store, kv } = await seeded();
       await kv.set(K.lock("b1"), { id: "other", at: 1 });
@@ -175,7 +184,7 @@ describe("starting a bot fresh", () => {
     });
     it("work queued for the bot", async () => {
       const { store, kv } = await seeded();
-      await kv.set(K.queued, [{ id: "t1", conversationId: "b1" }, { id: "t2", conversationId: "other" }]);
+      await kv.set(K.queued, [{ id: "t1", conversationId: "b1", at: 990 }, { id: "t2", conversationId: "other", at: 990 }]);
       await unchanged(store, "queued");
     });
     it("a bot whose deletion has begun", async () => {

@@ -481,8 +481,11 @@ function pastChatOf(c: Conversation, now: number): BotPastChat {
 const pastSummary = ({ items: _items, branches: _branches, checkpoints: _checkpoints, ...rest }: BotPastChat): BotPastChatSummary => rest;
 
 /** What a fresh start takes out of a bot's record: the transcript and everything that describes it. The bot itself stays. */
-const FRESH_CLEARS = ["context", "compactions", "lastRunId", "lastStatus", "doneAt", "seenAt", "todo", "goal", "goalRevision", "activePlan", "activeGraphId", "forkOf", "branches", "activeBranchId", "checkpoints"] as const satisfies readonly (keyof Conversation)[];
+const FRESH_CLEARS = ["context", "compactions", "lastRunId", "lastStatus", "executionOwner", "doneAt", "seenAt", "todo", "goal", "goalRevision", "activePlan", "activeGraphId", "forkOf", "branches", "activeBranchId", "checkpoints"] as const satisfies readonly (keyof Conversation)[];
 const TERMINAL: ReadonlySet<RunStatus> = new Set(["done", "stopped", "error"]);
+/** How long an entry of `K.queued` speaks for a waiting run: its window writes it again well inside this, and one that
+ * closed while waiting leaves an entry that every reader then passes over. */
+export const QUEUED_FRESH_MS = 20_000;
 /** A saved chat is one storage value and the host takes at most 1 MiB: older images give way well below that. */
 export const MAX_CONVERSATION_BYTES = 750_000;
 /** The latest turn keeps its own images while the saved chat still fits under this, close to the host's limit. */
@@ -690,6 +693,7 @@ export function convSummary(c: Conversation): ConversationSummary {
     ...(c.worktree ? { worktree: { ...c.worktree } } : {}),
     ...(c.botPersona ? { botPersona: c.botPersona } : {}),
     ...(c.botHealth ? { botHealth: withoutCountedRuns(c.botHealth) } : {}),
+    ...(c.freshAt ? { freshAt: c.freshAt } : {}),
     ...(triggers ? { botTriggersCount: triggers } : {}),
     ...(c.botTriggers?.length && !triggers ? { botTriggersOff: true } : {}),
     ...listIdentity(c.botIdentity),
@@ -2094,12 +2098,15 @@ export class AgentStore {
     const outbox = await this.kv.get<unknown>(K.outbox(c.id));
     if (isDeletionClaim(outbox)) return "deleting";
     if (!c.items.length && !c.branches?.some((b) => b.items.length)) return "empty";
-    if (c.executionOwner || (c.lastStatus && !TERMINAL.has(c.lastStatus))) return "running";
+    // By the run's status, not by `executionOwner`: a finished run leaves its owner on the record.
+    if (c.lastStatus && !TERMINAL.has(c.lastStatus)) return "running";
     // A turn in any window holds the bot's claim; so does an interrupted one, until a person has looked at it.
     if (!o.claimed && (await this.kv.get<unknown>(K.lock(c.id))) !== undefined) return "running";
     if ((Array.isArray(outbox) && outbox.length) || (await this.kv.get<unknown>(K.failedSend(c.id))) !== undefined) return "unsent";
-    const queued = await this.kv.get<{ conversationId?: string }[]>(K.queued);
-    if (Array.isArray(queued) && queued.some((q) => q?.conversationId === c.id)) return "queued";
+    // Each window republishes its waiting runs; an entry past the window has none behind it (it closed while waiting).
+    const queued = await this.kv.get<{ conversationId?: string; at?: number }[]>(K.queued);
+    const now = this.now();
+    if (Array.isArray(queued) && queued.some((q) => q?.conversationId === c.id && typeof q.at === "number" && now - q.at < QUEUED_FRESH_MS)) return "queued";
     const kept = await this.listBotPastChats(c.id);
     if (kept.length >= BOT_PAST_MAX && !kept.some((p) => p.id === pastChatOf(c, 0).id)) return "full";
     return undefined;
@@ -2138,6 +2145,7 @@ export class AgentStore {
         cur.history = [];
         for (const k of FRESH_CLEARS) delete cur[k];
         cur.updatedAt = this.now();
+        cur.freshAt = cur.updatedAt;
       });
       if (!conversation) throw new Error("The bot was removed while its chat was being filed.");
       return { ok: true, past: summary, conversation };

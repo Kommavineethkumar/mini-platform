@@ -129,7 +129,7 @@ export type BotActivityView = Pick<UiState, "sessions" | "runs"> & {
 };
 
 /** What a bot's state is read from: its row in the chat list, or its own record. */
-export type BotActivitySource = Pick<ConversationSummary, "id" | "lastStatus" | "lastRunId" | "archived" | "botHealth" | "botTriggersOff"> & {
+export type BotActivitySource = Pick<ConversationSummary, "id" | "lastStatus" | "lastRunId" | "archived" | "botHealth" | "botTriggersOff" | "freshAt"> & {
   botTriggers?: readonly Pick<BotTrigger, "enabled">[];
 };
 
@@ -202,7 +202,8 @@ export function botStanding(s: BotActivityView, conv: BotActivitySource, now = D
   if (elsewhere) return { state: "working", why: "elsewhere", count: elsewhere };
   const triggersOff = conv.botTriggersOff || (!!conv.botTriggers?.length && conv.botTriggers.every((t) => !t.enabled));
   if (triggersOff) return { state: "paused", why: "triggers-off" };
-  return { state: "idle", why: conv.lastStatus ? "ready" : "new" };
+  // A chat started fresh holds no run of its own, yet the bot has run: only one that never had a chat is new.
+  return { state: "idle", why: conv.lastStatus || conv.freshAt ? "ready" : "new" };
 }
 
 /** The one state a bot's avatar draws (`botStanding`, without the reason). */
