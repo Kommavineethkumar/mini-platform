@@ -13,7 +13,7 @@ import { ReaderSession } from "./session";
 import { ReviewPanel, type ActiveReview, type ProjectChoice } from "./ReviewPanel";
 import { explainReview, fetchRevision, locate, pageTexts, ReviewClient, reviewTarget, type Note, type ReviewRef, type ReviewView } from "./review";
 
-export const session = new ReaderSession();
+const session = new ReaderSession();
 
 /** Re-render when the session changes. */
 function useSession() {
@@ -400,7 +400,7 @@ export function App() {
   );
 }
 
-export const APP_NAME = "Reader";
+const APP_NAME = "Reader";
 
 /** The shell title band: the open document, with the app name and reading position as the subtitle. */
 export function readerTitle(ready: boolean, title: string, page: number, pages: number): [title: string, subtitle: string | undefined] {
