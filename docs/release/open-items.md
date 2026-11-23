@@ -16,7 +16,7 @@ What Phase 3 must fix or decide. Each row says what was observed, where, and the
 
 | Item | What was observed | Where seen | Provisional class | Phase 3 must |
 |---|---|---|---|---|
-| RUSTSEC-2026-0592 in `url 2.5.8` (reached through `reqwest` and `wry`) | `cargo deny check` advisories FAILED; the advisory says `Url::origin()` overflows the stack on nested blob: URLs. Whether Mini reaches it is unknown | baseline `cargo deny check` (logs/cargo-deny.log); CI's licences job reports it in its non-blocking advisories step; the gate no longer checks advisories (it runs `cargo deny check bans licenses sources`) | crash or hang (provisional, not investigated) | upgrade `url` or record an accepted exception; the release workflow blocks on advisories |
+| RUSTSEC-2026-0594 in `cookie 0.18.2` (Cargo.lock line 598) | `cargo deny check advisories` FAILED after the `url` fix: "Private cookie nonces can repeat in processes that fork"; the advisory says upgrade to >=0.18.3 (`cargo update -p cookie`). Not in the baseline; seen on 2026-11-23 while doing Task 2. Whether Mini uses private (encrypted) cookies, or forks, is not checked | `cargo deny check advisories` run during Task 2 (RUSTSEC-2026-0592 itself is fixed: `url` 2.5.9, see task-2-report.md) | unclassified (not investigated) | upgrade `cookie` or record an accepted exception; the release workflow blocks on advisories |
 
 ## End-to-end scripts outside the gate
 
