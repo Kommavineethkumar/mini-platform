@@ -1038,12 +1038,16 @@ fn remove_dir_if_unused(state: &HostState, dir: &Path) {
 
 pub fn uninstall(state: &HostState, id: &str, scope: &Scope, purge: bool) -> MiniResult<()> {
     let app = state.store.app_get(id, scope)?.ok_or_else(|| MiniError::not_found("That app is not installed there."))?;
+    // Stop first. If stopping fails nothing has been removed: the app stays installed and listed, and
+    // the person can try again. Work is only ended when this is the app's last install, because terminals
+    // and worker calls belong to the app id, not to one scope.
+    let last_install = state.store.apps_by_id(id)?.iter().all(|a| &a.scope == scope);
+    if last_install {
+        stop_owned_work(state, id, &app.manifest.name)?;
+    }
     state.store.app_delete(id, scope)?;
     state.store.grants_delete_for_app(id, Some(scope))?;
-    let remaining = state.store.apps_by_id(id)?;
-    if remaining.is_empty() {
-        forget_sessions(state, id);
-        state.store.tokens_delete_for_app(id)?;
+    if last_install {
         state.store.grants_delete_for_app(id, None)?;
     }
     if purge {
@@ -1093,6 +1097,12 @@ pub fn set_enabled(state: &HostState, id: &str, scope: Option<&Scope>, enabled: 
 /// and agent-run tokens (open views must fetch new ones), and its island.
 pub fn stop_app(state: &HostState, id: &str) -> MiniResult<Value> {
     let app = find_app(state, id)?.ok_or_else(|| MiniError::not_found("That app is not installed."))?;
+    stop_owned_work(state, id, &app.manifest.name)
+}
+
+/// The work an app started, ended: worker calls, terminals, waiting UI calls, tokens, sessions, questions, island.
+/// Shared by Stop and by Uninstall (the last install), so a removed app cannot leave a shell running.
+fn stop_owned_work(state: &HostState, id: &str, name: &str) -> MiniResult<Value> {
     let worker_calls = state.worker.as_ref().map(|w| w.stop(id)).unwrap_or(0);
     let terminals = state.pty.as_ref().map(|p| p.kill_owned(id)).unwrap_or(0);
     let mut ui_invocations = 0;
@@ -1101,7 +1111,7 @@ pub fn stop_app(state: &HostState, id: &str) -> MiniResult<Value> {
         let ids: Vec<String> = pending.iter().filter(|(_, p)| p.app_id == id).map(|(k, _)| k.clone()).collect();
         for k in ids {
             if let Some(p) = pending.remove(&k) {
-                let _ = p.tx.send(Err(MiniError::new(ErrorCode::Conflict, format!("{} was stopped.", app.manifest.name))));
+                let _ = p.tx.send(Err(MiniError::new(ErrorCode::Conflict, format!("{} was stopped.", name))));
                 ui_invocations += 1;
             }
         }
@@ -1117,7 +1127,7 @@ pub fn stop_app(state: &HostState, id: &str) -> MiniResult<Value> {
         Some(id),
         "app.stopped",
         None,
-        format!("Stopped {}", app.manifest.name),
+        format!("Stopped {}", name),
         "ok",
         json!({ "workerCalls": worker_calls, "terminals": terminals, "uiInvocations": ui_invocations, "tokens": tokens }),
         None,

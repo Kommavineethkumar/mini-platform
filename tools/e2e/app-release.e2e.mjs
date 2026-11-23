@@ -5,7 +5,7 @@
 //   * the minHost range at its edges (older, equal, the final release of this prerelease, far newer) and an unknown range key;
 //   * placement (the saved layout), settings and data survive upgrade, rollback and a failed upgrade;
 //   * a LIVE neighbour: a Terminal PTY session keeps the same id and process through the whole lifecycle;
-//   * package-owned work: a PTY the pilot app spawned is killed by Stop, and what uninstall does to one.
+//   * package-owned work: a PTY the pilot app spawned is killed by Stop, and by uninstall.
 // No UI is opened; every step goes through the host API or the `mini` CLI. Nothing is published outside the scratch portal.
 //
 //   node tools/e2e/app-release.e2e.mjs --binary target/debug/mini [--scratch DIR] [--evidence FILE]
@@ -254,8 +254,8 @@ async function main() {
   const un = await host("DELETE", `/apps/${APP}`);
   check("uninstall", "uninstall (keep data)", un.status === 200 && un.body.purged === false);
   await sleep(500);
-  gap("owned-work", "PTY the pilot spawned, after uninstall", w2.body?.pid && alive(w2.body.pid) ? "still running" : "ended", "still running",
-    "apps::uninstall drops tokens and sessions but does not call stop_app (worker.stop / pty.kill_owned)");
+  check("owned-work", "uninstall ends the PTY the pilot spawned", w2.body?.pid && !alive(w2.body.pid), "uninstall runs the same stop as Stop before removing anything");
+  check("neighbour", "uninstall of the pilot did not touch the Terminal session", alive(nbPid));
   const gone = mini(["call", "notes.list.v1", "{}", "--no-wait"]);
   check("uninstall", "its actions are gone after uninstall", gone.status !== 0 || /not_found|No installed app/.test(gone.stdout + gone.stderr));
   check("uninstall", "its app token no longer works", (await host("POST", "/cap/host.pty/list", {}, ptok2)).status >= 400);
