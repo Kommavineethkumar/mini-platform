@@ -168,10 +168,10 @@ async function enterWorkspace(h, org, ws) {
 
 /** The host events socket as the app sees it (app token): every frame with its arrival time. */
 async function recorder(h, token = h.appToken) {
-  const rec = { frames: [], ws: null, closed: false };
+  const rec = { frames: [], ws: null, closed: false, opens: 0 };
   const open = () => new Promise((ok) => {
     const ws = new WebSocket(`${h.url.replace(/^http/, "ws")}/api/v1/events?token=${enc(token)}`);
-    rec.ws = ws;
+    rec.ws = ws; rec.opens++;
     ws.onmessage = (m) => { try { rec.frames.push({ at: now(), ev: JSON.parse(String(m.data)) }); } catch { /* not json */ } };
     ws.onopen = () => ok();
     ws.onclose = () => { if (!rec.closed) setTimeout(() => { if (!rec.closed) open(); }, 300); ok(); };
@@ -1148,11 +1148,16 @@ async function bigMove(variant) {
     // How each commit reached B: inline in its event, or an event without ops that sends B back for them (`?since=`).
     const frames = B.rec.since(t0).filter((f) => f.ev.type === "portal.collab.ops" && f.ev.target?.id === `${APP}/${room}`);
     const inline = frames.filter((f) => Array.isArray(f.ev.data?.ops)).length;
+    // Each frame's (id@seq) set: a frame whose set repeats an earlier one is the same commit delivered again, not a new write.
+    const frameKeys = frames.map((f) => roomOps(f.ev, room).map((o) => `${o.id}@${o.seq}`).sort().join(","));
+    const repeatedFrames = frameKeys.filter((key, i) => key && frameKeys.indexOf(key) < i).length;
+    const frameLog = frames.map((f, i) => ({ at: r1(f.at - t0), n: roomOps(f.ev, room).length, seqs: [...new Set(roomOps(f.ev, room).map((o) => o.seq))], repeat: frameKeys.indexOf(frameKeys[i]) < i }));
     Object.assign(m, {
       commits: k + 1, entriesPerCommit: [...new Set(perCommit)], dragWallMs: r1(tUp - t0), settledOnAMs: settledOnA, convergedOnBMs: converged,
       a: { ...ca, requestsPerSec: r1(ca.posts / ((tUp - t0) / 1000)) }, b: { inline, withoutOps: frames.length - inline, refetches: cb.refetches, http429: cb.http429, http5xx: cb.http5xx },
       refused: refused.length, conflicts: conflicts.length, pendingOnA: sa.room.entries().filter((e) => e.pending).length, wrongInDocB: wrongInDoc, wrongInRoomB: wrongOn(sb.room).length,
       shapesRewrittenOnB: ids.filter((id) => sb.room.get(id)?.seq !== seqsOnB.get(id)).length,
+      repeatedFrames, bSocketReconnects: B.rec.opens ?? null, ...(inline !== k + 1 ? { frameLog } : {}),
     });
     must(refused.length === 0 && conflicts.length === 0, `${refused.length} commits refused (${[...new Set(refused)].join(", ")}), ${conflicts.length} conflicts`, m);
     must(wrongInDoc === 0, `${wrongInDoc} dragged entries are not at their final place in the portal's doc`, m);
