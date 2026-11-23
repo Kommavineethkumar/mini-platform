@@ -2,7 +2,8 @@
 // picture, and how the pictures of a list of bots are fetched from the Agent.
 import { describe, expect, it, vi } from "vitest";
 import {
-  BOT_PICTURE_ACTION, BOT_PICTURE_MAX_BYTES, botLookOf, botPictureOf, botPictureSrc, readBotPictures,
+  BOT_HUES, BOT_IDENTITY_LIMITS, BOT_PICTURE_ACTION, BOT_PICTURE_MAX_BYTES, botLookOf, botPictureOf, botPictureSrc, firstGrapheme, isOneGrapheme,
+  readBotPictures,
 } from "@mini/types";
 
 const b64 = (bytes: number) => Buffer.alloc(bytes, 7).toString("base64");
@@ -121,5 +122,38 @@ describe("the pictures of a list of bots", () => {
     const ask = vi.fn(async (_id: string) => ({ picture: png(15) }));
     expect(await readBotPictures(bots, ask, { have: { b1: png(12) } })).toEqual({ b1: png(12), b3: png(15) });
     expect(ask.mock.calls.map((c) => c[0])).toEqual(["b3"]);
+  });
+});
+
+describe("the most a bot's identity may hold", () => {
+  it("is one set of numbers, read by the Agent, the Builder and the Portal", () => {
+    expect(BOT_IDENTITY_LIMITS).toEqual({ tagline: 80, about: 400, greeting: 600, starters: 4, starter: 120, lookSeed: 64 });
+    expect(BOT_HUES).toBe(360);
+  });
+});
+
+describe("a look's mark is one character as a person sees it", () => {
+  const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}";
+  const flag = "\u{1F1EE}\u{1F1F3}";
+  it("takes the first whole character, an emoji of several code points included", () => {
+    expect(firstGrapheme("")).toBe("");
+    expect(firstGrapheme("Rx")).toBe("R");
+    expect(firstGrapheme(`${family}!`)).toBe(family);
+    expect(firstGrapheme(`${flag}${flag}`)).toBe(flag);
+  });
+  it("says whether a text is exactly one", () => {
+    for (const one of ["R", "\u00E9", family, flag]) expect(isOneGrapheme(one)).toBe(true);
+    for (const not of ["", "Rx", `${family}!`, `${flag}${flag}`]) expect(isOneGrapheme(not)).toBe(false);
+  });
+  it("without a segmenter still takes a whole code point, never half of one", () => {
+    const real = Intl.Segmenter;
+    Object.defineProperty(Intl, "Segmenter", { value: undefined, configurable: true, writable: true });
+    try {
+      expect(firstGrapheme("\u{1F600}x")).toBe("\u{1F600}");
+      expect(isOneGrapheme("\u{1F600}")).toBe(true);
+      expect(isOneGrapheme("ab")).toBe(false);
+    } finally {
+      Object.defineProperty(Intl, "Segmenter", { value: real, configurable: true, writable: true });
+    }
   });
 });

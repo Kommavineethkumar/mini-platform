@@ -1,6 +1,7 @@
 // What a bot's settings may hold, the same wherever a bot is made or edited: Bot Studio (ui/bot.ts), the worker's
 // `agent.bot.create.v1`, and team bots added from the Portal (apps/portal/src/bots.ts, which the Portal server caps
 // tighter). Editing a bot made anywhere else must never drop one of its scopes or cut its role.
+import { BOT_HUES, BOT_IDENTITY_LIMITS, firstGrapheme } from "@mini/types";
 import type { BotHandoffRule, BotIdentity, BotLook, BotPersonaPreset, BotTrigger, BotTriggerKind } from "./types";
 
 /** How long a bot's name may be. */
@@ -37,15 +38,8 @@ export const BOT_LIMITS = {
   /** An IANA time zone name (`America/Los_Angeles`). */
   timeZone: 64,
   id: 100,
-  /** A bot's identity: the line under its name, its profile paragraph, and its first words in an empty chat. */
-  tagline: 80,
-  about: 400,
-  greeting: 600,
-  /** Suggested first messages, and the length of each. */
-  starters: 4,
-  starter: 120,
-  /** What the generated avatar is drawn from. */
-  lookSeed: 64,
+  /** A bot's identity (tagline, about, greeting, starters, look seed): the numbers the Builder and the Portal also check against. */
+  ...BOT_IDENTITY_LIMITS,
 } as const;
 
 /** Inclusive numeric bounds of a bot's run settings. */
@@ -293,16 +287,10 @@ export function parseBotHandoffs(v: unknown, newId: (prefix: string) => string):
   return { ok: true, value: out };
 }
 
-/** The first whole character of `s` as a person sees it: an emoji made of several code points is one. */
-export function firstGrapheme(s: string): string {
-  if (!s) return "";
-  // A runtime without Intl.Segmenter still gets a whole code point, never half a surrogate pair.
-  if (typeof Intl === "undefined" || typeof Intl.Segmenter !== "function") return Array.from(s)[0] ?? "";
-  for (const part of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(s)) return part.segment;
-  return "";
-}
+/** The shared rule for a look's mark, under the name this app's forms and tests already use. */
+export { firstGrapheme };
 
-const HUES = 360;
+const HUES = BOT_HUES;
 const IDENTITY_TEXTS = [["tagline", BOT_LIMITS.tagline], ["about", BOT_LIMITS.about], ["greeting", BOT_LIMITS.greeting]] as const;
 
 /** `look` with nothing absent or empty left in it; undefined when that leaves nothing. */

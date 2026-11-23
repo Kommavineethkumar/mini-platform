@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { BOT_IDENTITY_LIMITS, firstGrapheme as sharedFirstGrapheme } from "@mini/types";
 import { BOT_LIMITS, clampBotIdentity, firstGrapheme, parseBotIdentity } from "../src/core/bot-limits";
 
 const value = (v: unknown) => {
@@ -117,5 +118,15 @@ describe("firstGrapheme", () => {
     expect(firstGrapheme("abc")).toBe("a");
     expect(firstGrapheme("🧑‍🚀x")).toBe("🧑‍🚀");
     expect(firstGrapheme("🇮🇳🇮🇳")).toBe("🇮🇳");
+  });
+});
+
+describe("the identity limits", () => {
+  it("are the shared ones, not a copy", () => {
+    const { tagline, about, greeting, starters, starter, lookSeed } = BOT_LIMITS;
+    expect({ tagline, about, greeting, starters, starter, lookSeed }).toEqual(BOT_IDENTITY_LIMITS);
+  });
+  it("read one character the shared way", () => {
+    expect(firstGrapheme).toBe(sharedFirstGrapheme);
   });
 });

@@ -5,7 +5,8 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { botLook } from "@mini/kit";
 import { draftOf } from "../src/core/blueprints";
-import { handoffCheck, parseBotPack } from "../src/core/bot";
+import { BOT_HUES, BOT_IDENTITY_LIMITS } from "@mini/types";
+import { IDENTITY_LIMITS, handoffCheck, parseBotPack } from "../src/core/bot";
 import { setFile } from "../src/core/edit";
 import { applyVisual, block, visualOf } from "../src/core/visual";
 import { BotSimulator } from "../src/ui/BotSimulator";
@@ -23,6 +24,9 @@ const withBot = (change: (bot: Record<string, unknown>) => void) => {
 };
 
 describe("the pack template and parser carry the bot's identity", () => {
+  it("checks a pack against the shared identity limits, not a copy of them", () => {
+    expect(IDENTITY_LIMITS).toEqual({ ...BOT_IDENTITY_LIMITS, hues: BOT_HUES });
+  });
   it("the new-bot template has an identity in the Agent's shape", () => {
     const text = draftOf("botpack").files.bot;
     const bot = botOf(text);

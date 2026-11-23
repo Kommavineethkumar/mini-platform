@@ -1,5 +1,6 @@
 // The bot pack: a JSON file that describes the bots a team can set up from this app (persona, skills, triggers, handoffs).
 // The field names are the ones Agent uses for a bot's triggers and handoff rules, so a pack can be copied across by hand.
+import { BOT_HUES, BOT_IDENTITY_LIMITS, isOneGrapheme } from "@mini/types";
 
 export const TRIGGER_KINDS = ["schedule", "event", "webhook", "heartbeat", "mention"] as const;
 export const HANDOFF_ON = ["always", "escalation", "keyword", "explicit"] as const;
@@ -8,9 +9,9 @@ export const PERSONA_PRESETS = ["concise", "thorough", "friendly", "skeptical", 
 export const BOT_MODES = ["read", "ask", "full"] as const;
 /** The pack versions the Agent takes in. */
 export const BOT_PACK_SCHEMAS = ["mini.bot-pack/v1", "mini.bot-pack/v2"] as const;
-// The most a bot's identity may hold. Mirrors BOT_LIMITS in apps/agent/src/core/bot-limits.ts (the Builder does not import
-// from the Agent app), so a pack made here is one the Agent takes whole.
-export const IDENTITY_LIMITS = { tagline: 80, about: 400, greeting: 600, starters: 4, starter: 120, lookSeed: 64, hues: 360 } as const;
+// The most a bot's identity may hold: the shared numbers the Agent checks against too, so a pack made here is one the
+// Agent takes whole.
+export const IDENTITY_LIMITS = { ...BOT_IDENTITY_LIMITS, hues: BOT_HUES } as const;
 
 export interface BotTriggerDef { id: string; kind: string; label: string; enabled: boolean; scheduleHint?: string }
 export interface BotHandoffDef { id: string; on: string; target: string; keyword?: string; instruction?: string }
@@ -33,8 +34,6 @@ export interface BotDef {
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 const rec = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
-
-const oneMark = (v: string) => [...new Intl.Segmenter().segment(v)].length === 1;
 
 /** The identity of one bot: each part that is valid is kept, each that is not is left out and named in `problems`. */
 function readIdentity(v: unknown, at: string, problems: string[]): BotIdentityDef | undefined {
@@ -73,7 +72,7 @@ function readIdentity(v: unknown, at: string, problems: string[]): BotIdentityDe
         else problems.push(`${at}.identity.look.hue must be a whole number from 0 to ${IDENTITY_LIMITS.hues - 1}.`);
       }
       if (l.glyph !== undefined && l.glyph !== null) {
-        if (typeof l.glyph === "string" && oneMark(l.glyph.trim())) look.glyph = l.glyph.trim();
+        if (typeof l.glyph === "string" && isOneGrapheme(l.glyph.trim())) look.glyph = l.glyph.trim();
         else if (typeof l.glyph !== "string" || l.glyph.trim()) problems.push(`${at}.identity.look.glyph must be one character or emoji.`);
       }
       if (Object.keys(look).length) out.look = look;

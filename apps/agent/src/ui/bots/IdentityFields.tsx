@@ -3,6 +3,7 @@
 // both, so a bot is described the same way before and after it exists. They hold no state: every change goes out as
 // a patch to the identity they were given.
 import { Button, botLook } from "@mini/kit";
+import { BOT_HUES } from "@mini/types";
 import { BOT_LIMITS, BOT_NAME_MAX } from "../../core/bot-limits";
 import { newBotSeed } from "../bot";
 import type { IdentityDraft, IdentityPatch } from "./draft";
@@ -49,7 +50,7 @@ export function BotWhoFields({ id, d, onEdit, onPicture, onRemovePicture }: WhoP
         <div class="bot-create-row">
           <Button size="sm" icon="refresh" onClick={() => onEdit({ seed: newBotSeed(), hue: undefined })}>Shuffle</Button>
           <label class="bot-create-inline" for={`${id}-hue`}>Colour</label>
-          <input id={`${id}-hue`} class="bot-create-hue" type="range" aria-label="Avatar colour" min={0} max={359} step={1} value={hue} onInput={(e) => onEdit({ hue: Number(e.currentTarget.value) })} />
+          <input id={`${id}-hue`} class="bot-create-hue" type="range" aria-label="Avatar colour" min={0} max={BOT_HUES - 1} step={1} value={hue} onInput={(e) => onEdit({ hue: Number(e.currentTarget.value) })} />
         </div>
         <div class="bot-create-row">
           <label class="bot-create-inline" for={`${id}-glyph`}>Mark</label>

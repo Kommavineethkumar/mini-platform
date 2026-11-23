@@ -1,10 +1,40 @@
 // What every app that shows a bot agrees on. A bot lives in the Agent app; Recipes, Team board, Voice, the Portal, the
 // Dashboard, the Builder and the shell's search palette list it through `agent.bots.list.v1` and draw it with `BotAvatar`
-// from `@mini/kit`. The rules they share are here, once: how a listed look is read and what counts as a bot's picture.
-// No Rust twin: the host passes a bot's look and picture through without reading them.
+// from `@mini/kit`. The rules they share are here, once: how much a bot's identity may hold, what one character is, how a listed look is read
+// and what counts as a bot's picture. The host passes a bot's look and picture through without reading them, so it has
+// no twin of this file. The Portal server does check a team bot's tagline and look, and Rust cannot import from here:
+// its copy of those numbers is in `crates/mini-portal/src/service/bots.rs`, held equal by `apps/portal/src/botlimits.test.ts`.
 
 /** Hues on the colour wheel: a look's `hue` is a whole number from 0 to `BOT_HUES - 1`. */
 export const BOT_HUES = 360;
+
+/**
+ * The most a bot's identity may hold, wherever a bot is made, edited or packed: the Agent (which stores it), the
+ * Builder's bot packs and the Portal's team bots. Lengths are in characters after trimming.
+ */
+export const BOT_IDENTITY_LIMITS = {
+  /** The line under the bot's name, its profile paragraph, and its first words in an empty chat. */
+  tagline: 80,
+  about: 400,
+  greeting: 600,
+  /** Suggested first messages, and the length of each. */
+  starters: 4,
+  starter: 120,
+  /** What the generated avatar is drawn from. */
+  lookSeed: 64,
+} as const;
+
+/** The first whole character of `s` as a person sees it: an emoji made of several code points is one. */
+export function firstGrapheme(s: string): string {
+  if (!s) return "";
+  // A runtime without Intl.Segmenter still gets a whole code point, never half a surrogate pair.
+  if (typeof Intl === "undefined" || typeof Intl.Segmenter !== "function") return Array.from(s)[0] ?? "";
+  for (const part of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(s)) return part.segment;
+  return "";
+}
+
+/** Whether `s` is exactly one character as a person sees it, which is all a look's `glyph` may be. */
+export const isOneGrapheme = (s: string): boolean => s !== "" && firstGrapheme(s) === s;
 
 /**
  * What a bot's avatar is drawn from, as `agent.bots.list.v1` gives it. `seed` is always there (the bot's id when it chose

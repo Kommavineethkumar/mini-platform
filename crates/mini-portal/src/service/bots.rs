@@ -13,8 +13,9 @@ pub const MAX_ROLE: usize = 120;
 pub const MAX_INSTRUCTIONS: usize = 8_000;
 pub const MAX_ACTIONS: usize = 50;
 pub const MODES: &[&str] = &["read", "ask"];
-// A bot's identity. These match `apps/agent/src/core/bot-limits.ts` (`IDENTITY_LIMITS`): a bot keeps the same tagline and look
-// wherever it is made, so change them together. A glyph is one character as a person sees it (see `one_character`).
+// A bot's identity. These are the shared numbers in `sdk/types/bot.ts` (`BOT_IDENTITY_LIMITS`, `BOT_HUES`), which the
+// Agent, the Builder and the Portal app import; Rust cannot, so `apps/portal/src/botlimits.test.ts` reads these three
+// lines and fails when they differ. A glyph is one character as a person sees it (see `one_character`).
 pub const MAX_TAGLINE: usize = 80;
 pub const MAX_LOOK_SEED: usize = 64;
 /// Hues are whole degrees, `0..HUES`.

@@ -1,4 +1,5 @@
 // Team bots: validation and the hand-off to the member's own agent, and whether colleagues share their bots. Pure (unit-tested).
+import { BOT_IDENTITY_LIMITS, isOneGrapheme } from "@mini/types";
 import type { BotInput, BotMode, Org, TeamBot } from "./types";
 import { parseList } from "./gateway";
 
@@ -28,16 +29,16 @@ export const MODES: { value: BotMode; label: string; sub: string }[] = [
 export const modeLabel = (m: string) => MODES.find((x) => x.value === m)?.label ?? m;
 
 /**
+ * A team bot's tagline and look seed limits: the shared ones every bot is held to, so the member's agent takes a team
+ * bot's identity whole. The Portal server refuses at the same numbers (a test holds its copy equal to these).
+ */
+export const TEAM_BOT_IDENTITY = { tagline: BOT_IDENTITY_LIMITS.tagline, lookSeed: BOT_IDENTITY_LIMITS.lookSeed } as const;
+
+/**
  * The Portal server's limits (crates/mini-portal/src/service/bots.rs), so a form that passes here is not refused there.
  * The member's agent accepts at least as much (role 500, 64 action patterns: apps/agent/src/core/bot-limits.ts), so a
  * team bot is never cut or loses a scope when it is added or edited there.
  */
-/**
- * A team bot's tagline and look seed limits. They match `IDENTITY_LIMITS` in apps/agent/src/core/bot-limits.ts and the
- * Portal server's; a later step replaces this with one shared module, so nothing else here repeats the numbers.
- */
-export const TEAM_BOT_IDENTITY = { tagline: 80, lookSeed: 64 } as const;
-
 export const LIMITS = { name: 120, role: 120, instructions: 8000, model: 120, schedule: 200, actions: 50 } as const;
 /** `notes.*`, `teamboard.task.create.v1`, `*`: the same alphabet the portal accepts. */
 export const ACTION_PATTERN = /^[A-Za-z0-9._\-*:]{1,100}$/;
@@ -56,10 +57,6 @@ export const botFace = (bot: TeamBot): { seed: string; hue?: number; glyph?: str
   bot.look ? { seed: bot.look.seed, ...(bot.look.hue !== undefined ? { hue: bot.look.hue } : {}), ...(bot.look.glyph ? { glyph: bot.look.glyph } : {}) } : { seed: botSeed(bot) };
 /** A tagline is one line: control characters (a pasted line break) are dropped. */
 export const oneLine = (s: string): string => [...s].filter((c) => c.charCodeAt(0) > 31 && c.charCodeAt(0) !== 127).join("");
-const oneMark = (g: string): boolean => {
-  const Seg = (Intl as { Segmenter?: new (l?: string, o?: { granularity: string }) => { segment: (s: string) => Iterable<unknown> } }).Segmenter;
-  return Seg ? [...new Seg(undefined, { granularity: "grapheme" }).segment(g)].length === 1 : [...g].length === 1;
-};
 export const formFromBot = (b: TeamBot): BotForm => ({
   name: b.name, role: b.role, instructions: b.instructions, mode: b.defaultMode, model: b.recommendedModel ?? "", schedule: b.scheduleHint ?? "",
   actions: b.allowedActions.join("\n"), workspaceId: b.workspaceId ?? "", tagline: b.tagline, look: b.look ? botFace(b) : null,
@@ -78,7 +75,7 @@ export function validateBot(f: BotForm): BotErrors {
   else if (f.model.trim().length > LIMITS.model) e.model = `At most ${LIMITS.model} characters.`;
   if (f.schedule.trim().length > LIMITS.schedule) e.schedule = `At most ${LIMITS.schedule} characters.`;
   if (f.tagline.trim().length > TEAM_BOT_IDENTITY.tagline) e.tagline = `At most ${TEAM_BOT_IDENTITY.tagline} characters.`;
-  if (f.look?.glyph?.trim() && !oneMark(f.look.glyph.trim())) e.glyph = "The mark is one character or emoji.";
+  if (f.look?.glyph?.trim() && !isOneGrapheme(f.look.glyph.trim())) e.glyph = "The mark is one character or emoji.";
   const actions = parseList(f.actions);
   const bad = actions.find((a) => !ACTION_PATTERN.test(a));
   if (bad) e.actions = `“${bad}” is not an action pattern. Use letters, digits and . _ - : * (for example notes.*).`;

@@ -1,5 +1,6 @@
 import { useId, useState } from "preact/hooks";
 import { BotAvatar, Button, Card, Field, IconButton, Pill, Segmented, Select, Sheet, TextArea, botLook } from "@mini/kit";
+import { BOT_HUES } from "@mini/types";
 import * as api from "../portal";
 import { mini } from "../host";
 import { Async, EmptyState, Note, Page, SearchBox, confirmDialog, copyText, run, toast, useBusy, useResource, PageHead } from "../kitx";
@@ -177,7 +178,7 @@ function LookControl({ look, fallbackSeed, onChange, error }: { look: FormLook; 
       </div>
       <div style={row}>
         <label class="lbl" for={`${id}-hue`}>Colour</label>
-        <input id={`${id}-hue`} type="range" min={0} max={359} step={1} value={hue} style={{ flex: 1, minWidth: 120 }} onInput={(ev) => change({ hue: Number(ev.currentTarget.value) })} />
+        <input id={`${id}-hue`} type="range" min={0} max={BOT_HUES - 1} step={1} value={hue} style={{ flex: 1, minWidth: 120 }} onInput={(ev) => change({ hue: Number(ev.currentTarget.value) })} />
       </div>
       <div style={row}>
         <label class="lbl" for={`${id}-glyph`}>Mark</label>
