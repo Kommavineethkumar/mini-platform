@@ -117,6 +117,23 @@ fn null_device() -> &'static str {
     }
 }
 
+/// The arguments before `--git-dir` on every call: no hooks, no credential helper, no protocol until a call allows one.
+fn leading_args() -> Vec<String> {
+    vec![
+        "-c".into(),
+        format!("core.hooksPath={}", null_device()),
+        "-c".into(),
+        "credential.helper=".into(),
+        "-c".into(),
+        "protocol.allow=never".into(),
+    ]
+}
+
+/// `text` as one word for POSIX `sh`: in single quotes, each `'` written as `'\''`.
+fn sh_quote(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "'\\''"))
+}
+
 /// Runs `git` once and returns its standard output. Every public function here goes through this.
 async fn run(clone: Option<&Path>, args: &[OsString], env: &[(String, String)]) -> Result<Vec<u8>, GitError> {
     let home = clone.and_then(Path::parent).map(Path::to_path_buf).unwrap_or_else(std::env::temp_dir);
@@ -135,8 +152,7 @@ async fn run(clone: Option<&Path>, args: &[OsString], env: &[(String, String)]) 
     for (key, value) in env {
         command.env(key, value);
     }
-    let hooks = format!("core.hooksPath={}", null_device());
-    command.args(["-c", &hooks, "-c", "credential.helper=", "-c", "protocol.allow=never"]);
+    command.args(leading_args());
     if let Some(clone) = clone {
         command.arg("--git-dir").arg(clone);
     }
@@ -197,10 +213,10 @@ fn build_fetch(remote: &Remote, branch: &str) -> (Vec<OsString>, Vec<(String, St
             args.extend(os(&["-c", "protocol.ssh.allow=always"]));
             let mut ssh = format!(
                 "ssh -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile={}",
-                known_hosts.display()
+                sh_quote(&known_hosts.to_string_lossy())
             );
             if let Some(key) = key {
-                ssh.push_str(&format!(" -i {}", key.display()));
+                ssh.push_str(&format!(" -i {}", sh_quote(&key.to_string_lossy())));
             }
             env.push(("GIT_SSH_COMMAND".into(), ssh));
             url.into()
@@ -468,5 +484,68 @@ mod tests {
         assert_eq!(items[0].path, "--upload-pack=x.md");
         let change = last_change(&clone, &head, "--upload-pack=x.md").await.unwrap();
         assert_eq!(change.commit, head);
+    }
+
+    /// The `-c protocol.<name>.allow=always` allowances among `args`, in order.
+    fn allowances(args: &[OsString]) -> Vec<String> {
+        args.iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .filter(|a| a.starts_with("protocol.") && a.ends_with(".allow=always"))
+            .collect()
+    }
+
+    #[test]
+    fn each_remote_kind_carries_only_its_own_protocol_allowance() {
+        let https = Remote::Https { url: "https://h.example.test/r.git".into(), username: "u".into(), token: None };
+        let ssh = Remote::Ssh { url: "git@h.example.test:r.git".into(), key: None, known_hosts: "/k/known_hosts".into() };
+        let local = Remote::Local { path: "/srv/repo".into() };
+        let cases = [
+            (https, "protocol.https.allow=always"),
+            (ssh, "protocol.ssh.allow=always"),
+            (local, "protocol.file.allow=always"),
+        ];
+        for (remote, own) in cases {
+            let (args, _) = build_fetch(&remote, "main");
+            assert_eq!(allowances(&args), vec![own.to_string()], "{remote:?}");
+        }
+    }
+
+    #[test]
+    fn every_call_starts_with_no_hooks_no_credential_helper_and_no_protocol() {
+        let lead = leading_args();
+        assert!(lead.contains(&"protocol.allow=never".to_string()));
+        assert!(lead.contains(&"credential.helper=".to_string()));
+        assert!(lead.iter().any(|a| a.starts_with("core.hooksPath=")));
+        assert!(lead.iter().all(|a| !a.ends_with(".allow=always")));
+    }
+
+    #[test]
+    fn the_ssh_command_quotes_both_paths() {
+        let remote = Remote::Ssh {
+            url: "git@h.example.test:r.git".into(),
+            key: Some(PathBuf::from("/data/App Support/it's; $(x).key")),
+            known_hosts: PathBuf::from("/data/App Support/known_hosts"),
+        };
+        let (_, env) = build_fetch(&remote, "main");
+        let ssh = env.iter().find(|(k, _)| k == "GIT_SSH_COMMAND").map(|(_, v)| v.as_str()).unwrap();
+        assert_eq!(
+            ssh,
+            "ssh -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new \
+             -o UserKnownHostsFile='/data/App Support/known_hosts' -i '/data/App Support/it'\\''s; $(x).key'"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_https_remote_cannot_fetch_a_file_url() {
+        let src = source();
+        std::fs::write(src.path().join("a.md"), "one").unwrap();
+        commit(src.path(), "one");
+        let work = tempfile::tempdir().unwrap();
+        let remote = Remote::Https {
+            url: format!("file://{}", src.path().display()),
+            username: "u".into(),
+            token: None,
+        };
+        assert!(fetch(&work.path().join("clone"), &remote, "main").await.is_err());
     }
 }
