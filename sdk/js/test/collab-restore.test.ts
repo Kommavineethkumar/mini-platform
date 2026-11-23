@@ -296,3 +296,135 @@ describe("opening a room re-sends nothing", () => {
     room.close();
   });
 });
+
+// A re-send cut short must not count as done: the room remembers the epoch it is synced under only once every missing
+// write was answered, so the next open (or the next retry) sends what is left. More than one request's worth of lost
+// writes (opsPerRequest = 50), so a cut after the first part leaves some behind.
+describe("a re-send cut short", () => {
+  const settle = async () => { for (let i = 0; i < 40; i++) await tick(); };
+  type Room = Awaited<ReturnType<typeof createCollabRoom<Card, string[]>>>;
+  const N = 60;
+  const lostBack = (portal: ReturnType<typeof fakePortal>) => Object.keys(portal.entries).filter((k) => /^k\d+$/.test(k)).length;
+  const epochOf = (kv: ReturnType<typeof fakeKv>) => [...kv.store.entries()].find(([k]) => k.endsWith("/epoch"))?.[1];
+
+  /** A room with N writes after the backup, then the portal restored to the backup. `hook` sees every request after the restore. */
+  async function restoredRoom(hook: (method: string, path: string, room: Room, h: ReturnType<typeof fakeCollabHost>) => Promise<void> | void) {
+    const portal = fakePortal();
+    const kv = fakeKv(teamScope("member").workspaceId);
+    let restored = false;
+    let room: Room | null = null;
+    const h: ReturnType<typeof fakeCollabHost> = fakeCollabHost(teamScope("member"), {
+      kv,
+      request: async (method: string, path: string, body?: unknown) => {
+        if (restored && room) await hook(method, path, room, h);
+        return portal.request(method, path, body);
+      },
+    });
+    room = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await settle();
+    await room.update("before", { title: "in the backup" });
+    await settle();
+    const backup = portal.backup();
+    for (let i = 0; i < N; i++) await room.update(`k${i}`, { title: `after ${i}` });
+    await vi.waitFor(() => expect(portal.entries[`k${N - 1}`]).toBeDefined());
+    await settle();
+    portal.restore(backup);
+    restored = true;
+    return { portal, kv, h, room, restoreAt: portal.opsPosted().length };
+  }
+  const reopen = async (h: ReturnType<typeof fakeCollabHost>) => {
+    const again = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await settle();
+    again.close();
+  };
+
+  it("brings every write back on the next open when the room closes during the first send", async () => {
+    let cut = false;
+    const { portal, h } = await restoredRoom((method, _p, room) => { if (method === "POST" && !cut) { cut = true; room.close(); } });
+    h.hostEmit("portal.resync", { orgId: "org_1", restored: true });
+    await settle();
+    expect(cut).toBe(true);
+    expect(lostBack(portal)).toBe(50); // the part in flight was answered; the rest was not sent
+    await reopen(h);
+    expect(lostBack(portal)).toBe(N);
+  });
+
+  it("brings every write back on the next open when the room closes after the read, before the first send", async () => {
+    let cut = false;
+    const { portal, h } = await restoredRoom((method, path, room) => {
+      if (method === "GET" && !path.includes("since") && !cut) { cut = true; queueMicrotask(() => room.close()); }
+    });
+    h.hostEmit("portal.resync", { orgId: "org_1", restored: true });
+    await settle();
+    expect(cut).toBe(true);
+    expect(lostBack(portal)).toBe(0);
+    await reopen(h);
+    expect(lostBack(portal)).toBe(N);
+  });
+
+  it("records the epoch after a finished re-send, and a further open sends nothing", async () => {
+    const { portal, kv, h, room, restoreAt } = await restoredRoom(() => {});
+    h.hostEmit("portal.resync", { orgId: "org_1", restored: true });
+    await vi.waitFor(() => expect(lostBack(portal)).toBe(N));
+    await settle();
+    expect(epochOf(kv)).toBe(portal.epoch);
+    room.close();
+    const posted = portal.opsPosted().length;
+    expect(posted - restoreAt).toBe(N);
+    await reopen(h);
+    expect(portal.opsPosted()).toHaveLength(posted);
+  });
+
+  it("brings every write back after the app quits mid re-send, even on a host that never learned the old epoch", async () => {
+    // The app quitting: the in-flight send never answers and nothing after it runs. The room remembered no epoch
+    // (a host with no epoch before the restore), so only the mark written before the first send tells the next open.
+    let quit = false;
+    const { portal, kv, h } = await restoredRoom(async (method) => {
+      if (method === "POST" && !quit) { quit = true; await new Promise(() => {}); }
+    });
+    for (const k of [...kv.store.keys()]) if (k.endsWith("/epoch")) kv.store.delete(k);
+    h.hostEmit("portal.resync", { orgId: "org_1", restored: true });
+    await settle();
+    expect(quit).toBe(true);
+    expect(lostBack(portal)).toBe(0);
+    // A new app on the same profile: same kv, same portal.
+    const next = fakeCollabHost(teamScope("member"), { kv, request: portal.request });
+    const again = await createCollabRoom<Card, string[]>(next.host, "board", { presenceMs: 0 });
+    await vi.waitFor(() => expect(lostBack(portal)).toBe(N));
+    again.close();
+  });
+
+  it("finishes the re-send when the host comes back after going offline mid re-send", async () => {
+    let posts = 0;
+    const { portal, kv, h, room } = await restoredRoom((method) => {
+      if (method === "POST" && ++posts === 2) throw new MiniApiError("network_error", "The portal cannot be reached.");
+    });
+    h.hostEmit("portal.resync", { orgId: "org_1", restored: true });
+    await settle();
+    expect(lostBack(portal)).toBe(50);
+    expect(epochOf(kv)).not.toBe(portal.epoch); // not done yet: not recorded
+    // Back: the app comes to the front (hidden, then shown), so the room syncs at once instead of after its back-off.
+    h.setVisible(false);
+    h.setVisible(true);
+    await vi.waitFor(() => expect(lostBack(portal)).toBe(N));
+    await vi.waitFor(() => expect(epochOf(kv)).toBe(portal.epoch));
+    room.close();
+  });
+
+  it("runs one re-send at a time when a second restore signal arrives during one, and sends each write once", async () => {
+    let again = false;
+    const { portal, kv, h, room, restoreAt } = await restoredRoom((method) => {
+      if (method === "POST" && !again) { again = true; h.hostEmit("portal.resync", { orgId: "org_1", restored: true }); }
+    });
+    const conflicts: unknown[] = [];
+    room.subscribe("conflict", (e) => conflicts.push(e));
+    h.hostEmit("portal.resync", { orgId: "org_1", restored: true });
+    await vi.waitFor(() => expect(lostBack(portal)).toBe(N));
+    await settle();
+    expect(again).toBe(true);
+    expect(portal.opsPosted().length - restoreAt).toBe(N);
+    expect(conflicts).toHaveLength(0);
+    expect(epochOf(kv)).toBe(portal.epoch);
+    room.close();
+  });
+});

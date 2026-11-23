@@ -460,13 +460,19 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
    * tombstones left, so a re-send there would bring it back.
    */
   const epochKey = `${prefix}/epoch`;
-  const rememberEpoch = (epoch: number) => { void host.kv.set(epochKey, epoch, ctx.workspace).catch(() => {}); };
+  const rememberEpoch = (epoch: number) => host.kv.set(epochKey, epoch, ctx.workspace).catch(() => {});
+  /**
+   * Written in place of the epoch before a re-send's first write goes out, and replaced by the real epoch only once every
+   * missing write was acknowledged. A re-send cut short (the room closed, the app quit, offline, a refusal being retried)
+   * leaves it, and no portal epoch is 0, so the next open sees a different epoch and re-sends what is left.
+   */
+  const RESEND_OWED = 0;
   /** A changed epoch whose re-send is under way: remembered once that re-send ran, so a failed one is checked again on the next open. */
   let epochAfterResend: number | null = null;
   async function checkEpoch(now: number, doc: Record<string, unknown>) {
     const was = await host.kv.get(epochKey, ctx.workspace);
     if (was === now || closed || restorePending) return;
-    if (!num(was) || !missingWrites(await loadSent(), doc).length) { rememberEpoch(now); return; }
+    if (!num(was) || !missingWrites(await loadSent(), doc).length) { void rememberEpoch(now); return; }
     if (closed || restorePending) return;
     epochAfterResend = now;
     restorePending = true;
@@ -575,23 +581,33 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
    * write in 4 of 17 rollout-rehearsal runs. Losing a write after a restore is silent and on the path every real
    * restore takes; the cost of re-sending on a false signal (crates/mini-host/src/portal.rs `epoch_changed`: a first
    * sign-in, a re-added account) is that a room deleted within the kept window can come back, and only if it is open
-   * here with kept writes (docs/release/open-items.md). The epoch the room is now synced under is still remembered once
-   * the re-send ran, so the next open does not run it again.
+   * here with kept writes (docs/release/open-items.md). The epoch the room is now synced under is remembered only once
+   * every missing write was acknowledged (`RESEND_OWED` until then), so the next open re-sends whatever is left and
+   * does not run a finished re-send again.
+   *
+   * Returns true when the re-send finished (nothing kept, nothing missing, or every part answered), false when the room
+   * closed first. A throw (offline, a refusal) also leaves it unfinished.
    */
-  async function recover() {
+  async function recover(): Promise<boolean> {
     await saving;
     const list = await loadSent();
-    if (!list.length) return;
+    if (!list.length) return true;
+    await host.kv.set(epochKey, RESEND_OWED, ctx.workspace).catch(() => {});
     const r = await request<Record<string, unknown>>("GET", `${base}${qs()}`);
     if (num(r?.restoreEpoch)) epochAfterResend = r.restoreEpoch;
     const lost = missingWrites(list, isRecord(r?.doc) ? r.doc : isRecord(r) ? r : {});
-    for (let i = 0; i < lost.length && !closed; i += COLLAB_LIMITS.opsPerRequest) {
+    for (let i = 0; i < lost.length; i += COLLAB_LIMITS.opsPerRequest) {
+      if (closed) return false;
       const part = lost.slice(i, i + COLLAB_LIMITS.opsPerRequest);
       const res = await post(part);
+      // Only an answered part counts: `accepted` keeps what the portal applied, a compare-and-set conflict is resolved.
       accepted(part, res);
       emit({ k: "flushed", ops: part, result: res });
     }
+    return true;
   }
+  /** A re-send in progress: a signal that arrives meanwhile makes it run once more instead of starting a second one. */
+  let recovering = false;
   /**
    * Set while a re-send after a restore waits out a transient refusal; `resynced` runs again when it fires. Meanwhile
    * each sync that ends (the `restorePending` check after a flush) calls `resynced`, which skips the re-send while this
@@ -601,12 +617,16 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
   let recoverRefusals = 0;
   /** After a resync: re-send what a restore lost (when it was one), then ask the room to reload. */
   async function resynced() {
-    if (restorePending && !recoverTimer) {
-      restorePending = false;
+    if (restorePending && !recoverTimer && !recovering) {
+      recovering = true;
       try {
-        await recover();
-        recoverRefusals = 0;
-        if (epochAfterResend !== null) { rememberEpoch(epochAfterResend); epochAfterResend = null; }
+        while (restorePending && !closed) {
+          restorePending = false;
+          if (!(await recover())) break;
+          recoverRefusals = 0;
+          // A second signal during this run: go again (fresh read) before the epoch counts as synced.
+          if (!restorePending && epochAfterResend !== null) { await rememberEpoch(epochAfterResend); epochAfterResend = null; }
+        }
       } catch (e) {
         if (isOffline(e)) { restorePending = true; goOffline(); return; }
         if (isTransient(e) && !closed) {
@@ -617,6 +637,8 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
         } else {
           console.error("[mini] collab re-send after a portal restore failed", e);
         }
+      } finally {
+        recovering = false;
       }
     }
     emit({ k: "resync" });
