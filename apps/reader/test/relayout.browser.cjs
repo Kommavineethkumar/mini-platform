@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const { run } = require('./browser-kit.cjs');
 
-run('relayout', async ({ page, liveWindow, openDoc, goto, frames, topPage, mounted, topOf, until, widthOf, zoomMenu, rotateMenu, fitted, turned, afterTurn, centreOf, settledFrom }) => {
+run('relayout', async ({ page, liveWindow, openDoc, goto, frames, topPage, mounted, topOf, until, widthOf, zoomMenu, rotateMenu, fitted, turned, afterTurn, centreOf, settledFrom, allDrawn }) => {
   // ---- E. the bar in a 700 px pane --------------------------------------------------------------------------
   await openDoc('docs/viewer.pdf');
   await page.waitForSelector('.page[data-page="1"].drawn', { timeout: 20000 });
@@ -149,12 +149,7 @@ run('relayout', async ({ page, liveWindow, openDoc, goto, frames, topPage, mount
   const [lo5, hi5] = liveWindow(await centreOf(), 300);
   const live5 = m5.mounted.filter((n) => n >= lo5 && n <= hi5);
   assert.ok(live5.length > 2, `more pages fit at 50% ${JSON.stringify(m5)}`);
-  try {
-    await page.waitForFunction((ns) => ns.every((n) => document.querySelector(`.page[data-page="${n}"].drawn`)), live5, { timeout: 10000 });
-  } catch {
-    const left = await page.evaluate((ns) => ns.filter((n) => !document.querySelector(`.page[data-page="${n}"].drawn`)), live5);
-    throw new Error(`at 50%: mounted pages inside the live window are not drawn: ${left.join(', ')}`);
-  }
+  await allDrawn('at 50%: mounted pages inside the live window are not drawn', live5);
   assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('.page[data-page]')].filter((p) => window.__v.inView(p) && p.childElementCount === 0).map((p) => p.dataset.page)), [],
     'at 50%: every page box in the visible area is mounted');
   await zoomMenu('Fit width');

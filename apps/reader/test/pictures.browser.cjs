@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const { run } = require('./browser-kit.cjs');
 
-run('pictures', async ({ page, openDoc, frames, rectOf, mounted, topOf, until, widthOf, zoomMenu, rotateMenu, fitted, DEEP, turned, afterTurn, settledFrom }) => {
+run('pictures', async ({ page, openDoc, frames, rectOf, mounted, topOf, until, widthOf, zoomMenu, rotateMenu, fitted, DEEP, turned, afterTurn, settledFrom, allDrawn }) => {
   // ---- D. kept pictures ---------------------------------------------------------------------------------------
   await openDoc('docs/long.pdf', DEEP);
   await topOf(DEEP);
@@ -14,9 +14,10 @@ run('pictures', async ({ page, openDoc, frames, rectOf, mounted, topOf, until, w
     const v = window.__v;
     const shown = () => [...document.querySelectorAll('.page[data-page]')].filter((p) => p.childElementCount > 0 && v.inView(p));
     // (a) Kept pictures: the pages that were drawn and on screen when a change began, frame by frame.
-    let rec = null;
-    const sample = () => {
-      if (!rec) return;
+    // Each start() begins a new loop; a frame callback left pending by an earlier loop ends itself, so two never run.
+    let rec = null, gen = 0;
+    const sample = (g) => {
+      if (!rec || g !== gen) return;
       rec.frames++;
       let undrawn = false;
       for (const p of shown()) {
@@ -28,10 +29,10 @@ run('pictures', async ({ page, openDoc, frames, rectOf, mounted, topOf, until, w
         if (c.width > 0 && c.height > 0 && (c.width > c.height) !== (b.width > b.height)) rec.sideways.push({ frame: rec.frames, page: n, bitmap: [c.width, c.height], box: [b.width, b.height] });
       }
       if (undrawn) rec.undrawnFrames++;
-      requestAnimationFrame(sample);
+      requestAnimationFrame(() => sample(g));
     };
     window.__kept = {
-      start() { rec = { base: new Set(shown().filter((p) => p.classList.contains('drawn')).map((p) => Number(p.dataset.page))), frames: 0, undrawnFrames: 0, missing: [], unfilled: [], sideways: [] }; requestAnimationFrame(sample); },
+      start() { rec = { base: new Set(shown().filter((p) => p.classList.contains('drawn')).map((p) => Number(p.dataset.page))), frames: 0, undrawnFrames: 0, missing: [], unfilled: [], sideways: [] }; const g = ++gen; requestAnimationFrame(() => sample(g)); },
       stop() { const r = rec; rec = null; return { ...r, base: [...r.base] }; },
     };
     // (b) Ink: a canvas is inked by a drawImage onto it and wiped by any write to its width or height. A `drawn` page must
@@ -110,12 +111,7 @@ run('pictures', async ({ page, openDoc, frames, rectOf, mounted, topOf, until, w
     const before = await turned(DEEP);
     const r = await kept(() => rotateMenu(item), () => afterTurn(`page ${DEEP} redrawn after ${item}`, DEEP, before, true));
     assert.deepEqual(r.sideways, [], `${item}: no frame shows a picture turned against its box`);
-    try {
-      await page.waitForFunction((ns) => ns.every((n) => document.querySelector(`.page[data-page="${n}"].drawn`)), r.base, { timeout: 10000 });
-    } catch {
-      const left = await page.evaluate((ns) => ns.filter((n) => !document.querySelector(`.page[data-page="${n}"].drawn`)), r.base);
-      throw new Error(`${item}: pages drawn on screen before the turn are not drawn again: ${left.join(', ')}`);
-    }
+    await allDrawn(`${item}: pages drawn on screen before the turn are not drawn again`, r.base);
     assert.deepEqual(await pixelMisses(), [], `${item}: every picture is at the device pixel ratio`);
   }
   // (15) a second zoom step lands before the first one's redraw is done: the first picture stays up, and the final one is

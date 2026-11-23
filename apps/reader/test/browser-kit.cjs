@@ -93,13 +93,17 @@ function run(name, body) {
       drawn: document.querySelectorAll('.page.drawn').length,
       maxPage: Math.max(0, ...[...document.querySelectorAll('.page[data-page]')].map((p) => Number(p.dataset.page))),
     }));
-    const topOf = (pgNo) => page.waitForFunction(async (n) => {
-      const s = document.querySelector('.stage');
-      if (!s) return false;
-      const y = s.getBoundingClientRect().top + (parseFloat(getComputedStyle(s).scrollPaddingTop) || 0) + 2;
-      const hit = [...document.querySelectorAll('.page[data-page]')].find((p) => p.getBoundingClientRect().bottom > y);
-      return !!hit && Number(hit.dataset.page) === n;
-    }, pgNo, { timeout: 20000 });
+    const topOf = async (pgNo) => {
+      try {
+        return await page.waitForFunction(async (n) => {
+          const s = document.querySelector('.stage');
+          if (!s) return false;
+          const y = s.getBoundingClientRect().top + (parseFloat(getComputedStyle(s).scrollPaddingTop) || 0) + 2;
+          const hit = [...document.querySelectorAll('.page[data-page]')].find((p) => p.getBoundingClientRect().bottom > y);
+          return !!hit && Number(hit.dataset.page) === n;
+        }, pgNo, { timeout: 20000 });
+      } catch (e) { throw new Error(`timed out waiting for page ${pgNo} under the top of the pane: ${String(e.message).split('\n')[0]}`); }
+    };
     // Read from the source like LIVE_PAGES, so the sizes expected below cannot drift from the layout's.
     const layoutSrc = readFileSync(join(__dirname, '../src/view/layout.ts'), 'utf8');
     const layoutConst = (name) => {
@@ -144,6 +148,14 @@ function run(name, body) {
           return { page: Number(p.dataset.page), fx: (x - b.left) / b.width, fy: (y - b.top) / b.height };
         },
         percent: () => document.querySelector('button[aria-label^="Zoom "] .tool-text')?.textContent ?? null,
+        /** The reading view's first page block that starts in the visible area. A jump puts its page 84 px below the top
+         *  (`scrollWithin` in Reflow.tsx), so the tail of the page before may show above it. */
+        readingTop() {
+          const s = stage(), top = s.getBoundingClientRect().top + s.clientTop;
+          const section = [...document.querySelectorAll('article.reflow .rpage')].find((b) => b.getBoundingClientRect().top >= top - 1);
+          const at = section ? section.getBoundingClientRect().top - top : null;
+          return { page: Number(section?.dataset.page), at, inView: at !== null && at < s.clientHeight, scrollTop: s.scrollTop, sectionTop: section?.offsetTop };
+        },
         width: (n) => px(pageEl(n)?.style.width),
         /** Page n shows its current picture: drawn, its canvas sized for this box rather than a kept picture stretched to it. */
         sharp(n) {
@@ -165,6 +177,17 @@ function run(name, body) {
     await page.evaluate(installProbes);
     await page.addInitScript(installProbes);
     const widthOf = (n) => page.evaluate((k) => window.__v.width(k), n);
+    const percent = () => page.evaluate(() => window.__v.percent());
+    const readingTop = () => page.evaluate(() => window.__v.readingTop());
+    /** Wait for every page in `ns` to be drawn; a timeout names those still not drawn, after `what`. */
+    const allDrawn = async (what, ns) => {
+      try {
+        await page.waitForFunction((list) => list.every((n) => document.querySelector(`.page[data-page="${n}"].drawn`)), ns, { timeout: 10000 });
+      } catch {
+        const left = await page.evaluate((list) => list.filter((n) => !document.querySelector(`.page[data-page="${n}"].drawn`)), ns);
+        throw new Error(`${what}: ${left.join(', ')}`);
+      }
+    };
     /** Open a toolbar popover (unless open) and click one of its items, as a click on them does. */
     const choose = (opener, pop, item) => page.evaluate(async ([o, p, i]) => {
       if (!document.querySelector(p)) document.querySelector(o).click();
@@ -224,7 +247,7 @@ function run(name, body) {
     const settledFrom = (n, w) => until(`the gesture to settle and page ${n} to be redrawn at its new size`, ([k, old]) =>
       window.__v.transformed().length === 0 && window.__v.sharp(k) && Math.abs(window.__v.width(k) - old) > 1, [n, w]);
 
-    await body({ page, shot, LIVE_PAGES, liveWindow, openDoc, goto, readerInfo, frames, scrollTop, topPage, rectOf, inkOf, mounted, pictures, topOf, K, LETTER, until, widthOf, zoomMenu, rotateMenu, fitted, DEEP, readingButton, turned, afterTurn, centreOf, settledFrom });
+    await body({ page, shot, LIVE_PAGES, liveWindow, openDoc, goto, readerInfo, frames, scrollTop, topPage, rectOf, inkOf, mounted, pictures, topOf, K, LETTER, until, widthOf, zoomMenu, rotateMenu, fitted, DEEP, readingButton, turned, afterTurn, centreOf, settledFrom, percent, readingTop, allDrawn });
     assert.deepEqual(errors, [], 'no console or page errors');
     console.log(`${name}: passed in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
     await browser.close();

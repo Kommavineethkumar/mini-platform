@@ -133,15 +133,19 @@ run('geometry', async ({ page, openDoc, goto, readerInfo, frames, topPage, rectO
     const box = (m) => document.querySelector(`.page[data-page="${m}"]`).getBoundingClientRect();
     s.scrollTop += Math.round((box(k).bottom + box(k + 1).top) / 2 - (top + bottom) / 2);
     const a = box(k), b = box(k + 1);
-    return { upper: Math.min(a.bottom, bottom) - Math.max(a.top, top), lower: Math.min(b.bottom, bottom) - Math.max(b.top, top), h: [a.height, b.height] };
+    return { upper: Math.min(a.bottom, bottom) - Math.max(a.top, top), lower: Math.min(b.bottom, bottom) - Math.max(b.top, top), h: [a.height, b.height], w: [a.width, b.width] };
   }, n);
   for (const [from, what] of [[4, 'from page 4'], [2, 'from page 2']]) {
     await goto(from);
     await topOf(from);
-    await frames(10); await page.waitForTimeout(300);
-    assert.equal((await readerInfo()).page, from, `the tie starts ${what}`);
+    await until(`page ${from} to be reported before the tie (${what})`, async (k) => (await window.__handlers['reader.info.v1']({})).page === k, from);
+    await frames(10); await page.waitForTimeout(300); // a hold, not a wait: the report must stay put
+    assert.equal((await readerInfo()).page, from, `the tie starts ${what} and stays there`);
     const t = await splitAt(3);
-    await frames(10); await page.waitForTimeout(300);
+    await until(`page 3 to be reported for the tie (${what})`, async () => (await window.__handlers['reader.info.v1']({})).page === 3);
+    await frames(10); await page.waitForTimeout(300); // a hold, not a wait: the report must stay put
+    // A tie means equal fractions of each page's own area (layout.ts reportedPage), so the two boxes must be the same size
+    assert.ok(Math.abs(t.h[0] - t.h[1]) <= 0.5 && Math.abs(t.w[0] - t.w[1]) <= 0.5, `pages 3 and 4 are the same size, so equal parts are equal fractions ${JSON.stringify(t)}`);
     assert.ok(Math.abs(t.upper - t.lower) <= 1 && t.upper > 0 && t.upper < t.h[0] - 1 && t.lower < t.h[1] - 1, `pages 3 and 4 each show the same part, neither whole ${JSON.stringify(t)}`);
     assert.deepEqual(await wholePages(), [], 'no page is whole');
     assert.equal((await readerInfo()).page, 3, `a tie between pages 3 and 4 reports the lower, 3 (${what})`);

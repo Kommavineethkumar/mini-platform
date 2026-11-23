@@ -2,8 +2,7 @@
 const assert = require('node:assert/strict');
 const { run } = require('./browser-kit.cjs');
 
-run('zoom', async ({ page, openDoc, readerInfo, frames, scrollTop, topPage, rectOf, pictures, topOf, K, LETTER, until, widthOf, zoomMenu, fitted, DEEP, readingButton, settledFrom }) => {
-  const percent = () => page.evaluate(() => window.__v.percent());
+run('zoom', async ({ page, openDoc, readerInfo, frames, scrollTop, topPage, rectOf, pictures, topOf, K, LETTER, until, widthOf, zoomMenu, fitted, DEEP, readingButton, settledFrom, percent }) => {
   const near = (a, b) => !!a && !!b && a.page === b.page && Math.abs(a.fx - b.fx) <= 0.005 && Math.abs(a.fy - b.fy) <= 0.005;
   // ---- A. the zoom gesture -------------------------------------------------------------------------------------
   await openDoc('docs/long.pdf', 2);
@@ -50,6 +49,7 @@ run('zoom', async ({ page, openDoc, readerInfo, frames, scrollTop, topPage, rect
   await frames(10); await page.waitForTimeout(300);
 
   // (4) a jump inside the settle window wins: page 40 is shown and reported, at the zoom the gesture reached
+  const pct4 = await percent();
   const a4 = await page.evaluate(async ({ x, y }) => {
     const t0 = performance.now();
     window.__v.wheel(x, y, 30);
@@ -59,6 +59,7 @@ run('zoom', async ({ page, openDoc, readerInfo, frames, scrollTop, topPage, rect
     return { pct, previewing, ms: performance.now() - t0 };
   }, at);
   assert.ok(a4.previewing, 'the gesture is previewing when the jump arrives');
+  assert.notEqual(a4.pct, pct4, `the gesture changed the percent before the jump (${pct4} -> ${a4.pct})`);
   assert.ok(a4.ms < 150, `the jump arrives inside the settle window (${a4.ms.toFixed(0)} ms after the wheel)`);
   await topOf(40);
   await until('page 40 to show its picture with no preview left', () => window.__v.transformed().length === 0 && window.__v.sharp(40));

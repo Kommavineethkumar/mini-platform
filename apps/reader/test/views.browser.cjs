@@ -3,20 +3,12 @@
 const assert = require('node:assert/strict');
 const { run } = require('./browser-kit.cjs');
 
-run('views', async ({ page, openDoc, goto, readerInfo, frames, topPage, topOf, until, widthOf, settledFrom, DEEP }) => {
+run('views', async ({ page, openDoc, goto, readerInfo, frames, topPage, topOf, until, widthOf, settledFrom, DEEP, percent, readingTop }) => {
   const view = () => page.evaluate(() => document.querySelector('.reader').dataset.view);
   /** Key presses dispatched in one task, so no frame or render runs between them. */
   const keys = (...ks) => page.evaluate((list) => {
     for (const key of list) document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
   }, ks);
-  /** The reading view's first page block that starts in the visible area. A jump puts its page 84 px below the top
-   *  (`scrollWithin` in Reflow.tsx), so the tail of the page before may show above it. */
-  const readingTop = () => page.evaluate(() => {
-    const s = document.querySelector('.stage'), r = s.getBoundingClientRect(), top = r.top + s.clientTop;
-    const section = [...document.querySelectorAll('article.reflow .rpage')].find((b) => b.getBoundingClientRect().top >= top - 1);
-    const at = section ? section.getBoundingClientRect().top - top : null;
-    return { page: Number(section?.dataset.page), at, inView: at !== null && at < s.clientHeight, scrollTop: s.scrollTop, sectionTop: section?.offsetTop };
-  });
   const sectionTop = (n) => page.evaluate((k) => document.querySelector(`article.reflow .rpage[data-page="${k}"]`)?.offsetTop ?? null, n);
   await openDoc('docs/long.pdf', DEEP);
   await goto(DEEP);
@@ -29,11 +21,8 @@ run('views', async ({ page, openDoc, goto, readerInfo, frames, topPage, topOf, u
   await page.waitForSelector('article.reflow', { timeout: 10000 });
   assert.equal(await view(), 'reflow', 'r opens the reading view');
   try {
-    await until(`the reading view's first page block in view to be page ${DEEP}`, async (k) => {
-      const s = document.querySelector('.stage'), top = s.getBoundingClientRect().top + s.clientTop;
-      const section = [...document.querySelectorAll('article.reflow .rpage')].find((b) => b.getBoundingClientRect().top >= top - 1);
-      return Number(section?.dataset.page) === k && (await window.__handlers['reader.info.v1']({})).page === k;
-    }, DEEP);
+    await until(`the reading view's first page block in view to be page ${DEEP}`, async (k) =>
+      window.__v.readingTop().page === k && (await window.__handlers['reader.info.v1']({})).page === k, DEEP);
   } catch (e) {
     // Before ed54c96e this once showed page 166 while reporting 150, cause unproven: log the numbers rather than hide a drift
     console.log('drift', JSON.stringify({ ...(await readingTop()), reported: (await readerInfo()).page, targetTop: await sectionTop(DEEP) }));
@@ -53,8 +42,17 @@ run('views', async ({ page, openDoc, goto, readerInfo, frames, topPage, topOf, u
   assert.equal((await readerInfo()).page, DEEP, `back in the page view, page ${DEEP} is reported`);
   assert.equal(await topPage(), DEEP, `back in the page view, page ${DEEP} is under the top of the pane`);
 
-  // (V3) r twice inside one task ends in the view it started in, still on page 150
+  // (V3) r twice inside one task ends in the view it started in, still on page 150. Both presses must act: each toggle
+  // announces its new view (debounced, the last one wins), so after the status is made to say something else (four t
+  // presses cycle the mode round to auto again), "Page view" proves the second press saw the reading view the first
+  // opened. Both ignored leaves "auto mode"; both acting on the old view would say "Reading view".
+  const status = () => page.evaluate(() => document.querySelector('[role="status"]').textContent);
+  await keys('t', 't', 't', 't');
+  await until('the status to announce auto mode', () => document.querySelector('[role="status"]').textContent === 'auto mode');
   await keys('r', 'r');
+  try {
+    await until('the status to announce the page view', () => document.querySelector('[role="status"]').textContent === 'Page view');
+  } catch (e) { throw new Error(`${e.message} (status: ${JSON.stringify(await status())})`); }
   await frames(10);
   assert.equal(await view(), 'page', 'two r presses with no frame between leave the page view showing');
   assert.equal(await page.locator('article.reflow').count(), 0, 'no reading view is left behind');
@@ -103,7 +101,6 @@ run('views', async ({ page, openDoc, goto, readerInfo, frames, topPage, topOf, u
     await frames(10);
     return { ...at, after: await page.evaluate(({ x, y }) => window.__v.point(x, y), at) };
   };
-  const pct = () => page.evaluate(() => window.__v.percent());
 
   // (V6) ctrl+wheel zoom-out with the pointer on the last page, where the scroll position clamps: the page stays under it
   const last = (await readerInfo()).pageCount;
@@ -120,7 +117,7 @@ run('views', async ({ page, openDoc, goto, readerInfo, frames, topPage, topOf, u
   await topOf(P);
   await until(`page ${P} to show its picture`, (k) => window.__v.sharp(k), P);
   const z7 = await zoomOutAt(P, 12);
-  assert.equal(await pct(), '25%', 'twelve notches out reach the smallest zoom');
+  assert.equal(await percent(), '25%', 'twelve notches out reach the smallest zoom');
   assert.equal(z7.before?.page, P, `the pointer starts on page ${P} ${JSON.stringify(z7)}`);
   assert.equal(z7.after?.page, P, `zoomed out to 25%, page ${P} is still under the pointer ${JSON.stringify(z7)}`);
 });
