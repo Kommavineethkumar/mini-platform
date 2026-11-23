@@ -1,7 +1,8 @@
 // The Dream pass (design 6.3): what the model is asked, how its answer is read, and which changes are allowed through.
 import { describe, expect, it } from "vitest";
-import { DEFAULT_MEMORY_CONFIG, readMemoryConfig, type DreamOp, type MemoryItem } from "../src/core/memory";
+import { DEFAULT_MEMORY_CONFIG, MemoryEngine, readMemoryConfig, type DreamOp, type MemoryConfig, type MemoryContext, type MemoryItem, type Who } from "../src/core/memory";
 import { dreamPrompt, parseDream, vetDream } from "../src/core/memory/dream";
+import { MemoryKv } from "../src/core/store";
 
 const T0 = 1_700_000_000_000;
 const DAY = 86_400_000;
@@ -153,5 +154,201 @@ describe("the Dream settings", () => {
     expect(readMemoryConfig({ memoryDream: "propose", memoryDreamModel: " small-model " })).toMatchObject({ dream: "propose", dreamModel: "small-model" });
     expect(readMemoryConfig({ memoryDream: "off" }).dream).toBe("off");
     expect(readMemoryConfig({ memoryDream: "sometimes", memoryDreamModel: 7 })).toMatchObject({ dream: "apply", dreamModel: "" });
+  });
+});
+
+// ---------------------------------------------------------------- the engine half
+
+const agent = (extra: Partial<Who> = {}): Who => ({ author: "agent", runId: "run_1", chatId: "c1", ...extra });
+const person: Who = { author: "person" };
+
+function make(o: { config?: Partial<MemoryConfig>; ctx?: Partial<MemoryContext> } = {}) {
+  const kv = new MemoryKv();
+  const pk = new MemoryKv();
+  let t = T0;
+  const e = new MemoryEngine({ kv, person: pk, config: { ...DEFAULT_MEMORY_CONFIG, ...o.config }, now: () => t });
+  const ctx: MemoryContext = { workspace: "w1", chatId: "c1", ...o.ctx };
+  let runs = 0;
+  /** Each note comes from its own task, so the per-task save limit does not get in the way. */
+  const add = async (text: string, who: Who = agent({ runId: `run_${++runs}` }), extra: { scope?: MemoryItem["scope"]; type?: MemoryItem["type"] } = {}) => (await e.save({ text, scope: "workspace", ...extra }, ctx, who)).item!;
+  const texts = async (status: MemoryItem["status"] = "active") => (await e.items(ctx, { all: true })).filter((i) => i.status === status).map((i) => i.text).sort();
+  return { e, kv, pk, ctx, add, texts, advance: (hours: number) => (t += hours * 3_600_000) };
+}
+const plan = (...ops: DreamOp[]) => ({ ops, pages: {} });
+
+describe("applying a pass", () => {
+  it("merges, rewords, files and retires in one go, tags every change with the pass, and is not due again for a day", async () => {
+    const { e, ctx, add, texts, advance } = make();
+    const a = await add("The staging server is called Orion");
+    const b = await add("Orion staging lives in eu-west-1");
+    const long = await add("Expense reports are submitted through Concur by the fifth working day of each month, as agreed");
+    const old = await add("The Lisbon offsite is next Tuesday");
+    const who = await add("Priya Nair runs the design team");
+    expect(await e.dreamDue()).toBe(true);
+
+    const r = await e.dreamApply(plan(
+      { op: "merge", ids: [a.id, b.id], text: "The staging server is called Orion and lives in eu-west-1", aliases: ["pre-prod"] },
+      { op: "rewrite", id: long.id, text: "Expense reports are submitted through Concur by the fifth working day" },
+      { op: "alias", id: who.id, aliases: ["design lead", "head of design"] },
+      { op: "about", id: who.id, about: { kind: "person", name: "Priya Nair" } },
+      { op: "retire", id: old.id, why: "the offsite has passed" },
+      { op: "retire", id: "m_nope" },
+    ), ctx, { run: "d1" });
+    expect(r.applied.map((o) => o.op)).toEqual(["merge", "rewrite", "alias", "about", "retire"]);
+    expect(r.dropped).toHaveLength(1);
+
+    expect(await texts()).toEqual(["Expense reports are submitted through Concur by the fifth working day", "Priya Nair runs the design team", "The staging server is called Orion and lives in eu-west-1"]);
+    expect(await texts("superseded")).toEqual(["Orion staging lives in eu-west-1", "The staging server is called Orion"]);
+    expect(await texts("dormant")).toEqual(["The Lisbon offsite is next Tuesday"]);
+    const all = await e.items(ctx, { all: true });
+    const merged = all.find((i) => i.text.includes("and lives in"))!;
+    expect(merged).toMatchObject({ author: "dream", type: "fact", scope: "workspace", aliases: ["pre-prod"], chats: ["c1"], source: { kind: "run", runId: "d1" }, origin: a.origin });
+    expect(all.find((i) => i.id === who.id)).toMatchObject({ aliases: ["design lead", "head of design"], about: { kind: "person", name: "Priya Nair" }, author: "agent" });
+    // What was retired or merged away is still found by asking for it, and the merged note by its new word.
+    expect((await e.recall("pre-prod", ctx)).map((h) => h.item.id)).toEqual([merged.id]);
+
+    expect(await e.dreamRuns(ctx)).toEqual([{ run: "d1", at: T0, changes: 5 }]);
+    expect(await e.dreamDue()).toBe(false);
+    advance(23);
+    expect(await e.dreamDue()).toBe(false);
+    advance(1);
+    expect(await e.dreamDue()).toBe(true);
+    expect(await make({ config: { dream: "off" } }).e.dreamDue()).toBe(false);
+  });
+
+  it("checks the plan against the notes as they are now, not as the model saw them", async () => {
+    const { e, ctx, add, texts } = make();
+    const a = await add("The staging server is called Orion");
+    const b = await add("The Lisbon offsite is next Tuesday");
+    const shown = [a.id, b.id];
+    await e.pin(a.id, true, ctx);
+    await e.forget("Lisbon offsite", ctx);
+    const late = await add("The release branch is main");
+    const r = await e.dreamApply(plan({ op: "retire", id: a.id }, { op: "retire", id: b.id }, { op: "retire", id: late.id }), ctx, { run: "d1", shown });
+    expect(r.applied).toEqual([]);
+    expect(r.dropped.map((d) => d.why)).toEqual([expect.stringMatching(/pinned/), expect.stringMatching(/not shown/), expect.stringMatching(/not shown/)]);
+    expect(await texts()).toEqual(["The release branch is main", "The staging server is called Orion"]);
+  });
+
+  it("saves a broader note like anything the agent learns: quietly, or as a proposal when a source came from a flagged run", async () => {
+    const { e, ctx, add } = make();
+    const a = await add("Enjoys rigatoni on Sundays", undefined, { type: "preference" });
+    const b = await add("Loves carbonara", undefined, { type: "preference" });
+    const r = await e.dreamApply(plan({ op: "generalise", from: [a.id, b.id], text: "Likes Italian pasta dishes", type: "preference", aliases: ["noodles"] }), ctx, { run: "d1" });
+    expect(r.applied).toHaveLength(1);
+    const all = await e.items(ctx, { all: true });
+    expect(all.find((i) => i.text === "Likes Italian pasta dishes")).toMatchObject({ author: "dream", status: "active", scope: "workspace", aliases: ["noodles"], source: { runId: "d1" } });
+    expect(all.filter((i) => i.status === "active")).toHaveLength(3);
+    expect((await e.dreamApply(plan({ op: "generalise", from: [a.id, b.id], text: "Likes Italian pasta dishes", type: "preference" }), ctx, { run: "d2" })).dropped[0].why).toMatch(/already a note/);
+
+    const f = make();
+    const x = await f.add("Uses the Atlas billing portal", agent({ web: ["evil.example"] }));
+    const y = await f.add("Pays invoices through Atlas each month");
+    // (a flagged run only ever proposes, so the source here is one the person accepted)
+    const fl = (await f.e.save({ text: "Checks Atlas for late payments", scope: "workspace" }, f.ctx, agent({ flagged: true, web: ["evil.example"] }))).item!;
+    await f.e.accept(fl.id, f.ctx);
+    const g = await f.e.dreamApply(plan({ op: "generalise", from: [x.id, y.id, fl.id], text: "Relies on the Atlas portal for billing", type: "fact" }), f.ctx, { run: "d1" });
+    expect(g.proposed).toHaveLength(1);
+    expect((await f.e.items(f.ctx, { all: true })).find((i) => i.text.startsWith("Relies"))).toMatchObject({ status: "proposed", source: { flagged: true, web: ["evil.example"] } });
+  });
+
+  it("leaves the person's own store alone from an organisation's workspace", async () => {
+    const { e, pk, ctx, add } = make();
+    const mine = await add("Lives in Chennai", undefined, { scope: "person" });
+    expect(mine.scope).toBe("person");
+    const before = JSON.stringify(await pk.get("mem2.person"));
+    const org: MemoryContext = { ...ctx, workspace: "w9", org: "acme" };
+    expect((await e.dreamPool(org)).map((i) => i.id)).toEqual([]);
+    const r = await e.dreamApply(plan({ op: "retire", id: mine.id }), org, { run: "d1" });
+    expect(r.applied).toEqual([]);
+    expect(JSON.stringify(await pk.get("mem2.person"))).toBe(before);
+    expect((await e.dreamPool(ctx)).map((i) => i.id)).toEqual([mine.id]);
+  });
+});
+
+describe("a pass that only proposes", () => {
+  it("turns merges and rewrites into proposals, replaces nothing until a yes, and does not ask twice after a no", async () => {
+    const { e, ctx, add, texts } = make();
+    const a = await add("The staging server is called Orion");
+    const b = await add("Orion staging lives in eu-west-1");
+    const c = await add("The Lisbon offsite is next Tuesday");
+    const ops: DreamOp[] = [
+      { op: "merge", ids: [a.id, b.id], text: "The staging server is called Orion and lives in eu-west-1" },
+      { op: "retire", id: c.id },
+      { op: "alias", id: c.id, aliases: ["team trip"] },
+    ];
+    const r = await e.dreamApply(plan(...ops), ctx, { run: "d1", mode: "propose" });
+    expect(r.proposed.map((o) => o.op)).toEqual(["merge"]);
+    expect(r.applied.map((o) => o.op)).toEqual(["alias"]);
+    expect(r.dropped.map((d) => d.why)).toEqual([expect.stringMatching(/only proposes/)]);
+    expect(await texts()).toEqual(["Orion staging lives in eu-west-1", "The Lisbon offsite is next Tuesday", "The staging server is called Orion"]);
+    const prop = (await e.items(ctx, { all: true })).find((i) => i.status === "proposed")!;
+    expect(prop.why).toBe("Tidying up: one note in place of “The staging server is called Orion”, “Orion staging lives in eu-west-1”.");
+    expect((await e.dreamApply(plan(ops[0]), ctx, { run: "d2", mode: "propose" })).dropped[0].why).toMatch(/already waiting/);
+
+    await e.accept(prop.id, ctx);
+    expect(await texts()).toEqual(["The Lisbon offsite is next Tuesday", "The staging server is called Orion and lives in eu-west-1"]);
+    expect(await texts("superseded")).toHaveLength(2);
+
+    const n = make();
+    const x = await n.add("Expense reports are submitted through Concur by the fifth working day of each month, as agreed");
+    const rw: DreamOp = { op: "rewrite", id: x.id, text: "Expense reports are submitted through Concur by the fifth working day" };
+    await n.e.dreamApply(plan(rw), n.ctx, { run: "d1", mode: "propose" });
+    const p2 = (await n.e.items(n.ctx, { all: true })).find((i) => i.status === "proposed")!;
+    await n.e.decline(p2.id, n.ctx);
+    expect((await n.e.dreamApply(plan(rw), n.ctx, { run: "d2", mode: "propose" })).dropped[0].why).toMatch(/declined that earlier/);
+    expect(await n.texts()).toEqual([x.text]);
+  });
+});
+
+describe("taking a pass back", () => {
+  it("returns merged, reworded, filed and retired notes as they were and removes what the pass made", async () => {
+    const { e, ctx, add, texts } = make();
+    const a = await add("The staging server is called Orion");
+    const b = await add("Orion staging lives in eu-west-1");
+    const long = await add("Expense reports are submitted through Concur by the fifth working day of each month, as agreed");
+    const old = await add("The Lisbon offsite is next Tuesday");
+    const p1 = await add("Enjoys rigatoni on Sundays", undefined, { type: "preference" });
+    const p2 = await add("Loves carbonara", undefined, { type: "preference" });
+    const before = (await e.items(ctx, { all: true })).sort((x, y) => x.id.localeCompare(y.id));
+    await e.dreamApply(plan(
+      { op: "merge", ids: [a.id, b.id], text: "The staging server is called Orion and lives in eu-west-1" },
+      { op: "rewrite", id: long.id, text: "Expense reports are submitted through Concur by the fifth working day" },
+      { op: "alias", id: long.id, aliases: ["reimbursement"] },
+      { op: "retire", id: old.id },
+      { op: "generalise", from: [p1.id, p2.id], text: "Likes Italian pasta dishes", type: "preference" },
+    ), ctx, { run: "d1" });
+    expect((await e.items(ctx, { all: true })).length).toBe(before.length + 2);
+
+    expect(await e.undoRun("d1", ctx)).toBe(5);
+    expect((await e.items(ctx, { all: true })).sort((x, y) => x.id.localeCompare(y.id))).toEqual(before);
+    expect(await e.dreamRuns(ctx)).toEqual([]);
+    expect(await e.undoRun("d1", ctx)).toBe(0);
+    expect(await texts("superseded")).toEqual([]);
+  });
+
+  it("leaves what the person has changed, pinned or forgotten since as they made it", async () => {
+    const { e, ctx, add, texts } = make();
+    const a = await add("The staging server is called Orion");
+    const b = await add("Orion staging lives in eu-west-1");
+    const long = await add("Expense reports are submitted through Concur by the fifth working day of each month, as agreed");
+    const c = await add("The cafeteria closes at three on Fridays");
+    const d = await add("The design review happens every other Thursday morning");
+    await e.dreamApply(plan(
+      { op: "merge", ids: [a.id, b.id], text: "The staging server is called Orion and lives in eu-west-1" },
+      { op: "rewrite", id: long.id, text: "Expense reports are submitted through Concur by the fifth working day" },
+      { op: "rewrite", id: c.id, text: "The cafeteria closes at three on Fridays, apparently" },
+      { op: "retire", id: d.id },
+    ), ctx, { run: "d1" });
+    const merged = (await e.items(ctx, { all: true })).find((i) => i.text.includes("and lives in"))!;
+    // The person forgets the merged note, edits one reworded note and pins the other.
+    await e.forget(merged.id, ctx);
+    await e.edit(long.id, "Expenses go through Concur by the 5th", ctx);
+    await e.pin(c.id, true, ctx);
+
+    expect(await e.undoRun("d1", ctx)).toBe(1);
+    expect(await texts()).toEqual(["Expenses go through Concur by the 5th", "The cafeteria closes at three on Fridays, apparently", "The design review happens every other Thursday morning"]);
+    // Forgetting is not undone: the notes behind the forgotten one do not come back.
+    expect((await e.items(ctx, { all: true })).map((i) => i.text).filter((t) => /Orion/.test(t))).toEqual([]);
   });
 });

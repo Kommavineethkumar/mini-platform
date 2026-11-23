@@ -22,6 +22,10 @@ export function cleanText(raw: unknown, max: number): string {
   return t;
 }
 
+/** One sentence per note; an episode's outcome is a little shorter. */
+export const MAX_TEXT = 500;
+export const MAX_DETAIL = 400;
+
 export const MAX_ALIASES = 8;
 export const MAX_ALIAS = 40;
 export const MAX_ABOUT = 80;

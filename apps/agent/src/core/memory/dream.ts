@@ -4,8 +4,7 @@
 // The pass reads notes that may have come from untrusted pages, so the model's answer is treated as untrusted too: every
 // change is checked against the notes it names, and a change that brings in text the notes do not support is dropped.
 import type { MemoryConfig } from "./config";
-import { MAX_TEXT } from "./engine";
-import { cleanAbout, cleanAliases, cleanText, retentionScore, searchText } from "./helpers";
+import { MAX_TEXT, cleanAbout, cleanAliases, cleanText, retentionScore, searchText } from "./helpers";
 import { screen } from "./safety";
 import { contentSet, isNegated, overlap, tokenEstimate } from "./text";
 import type { Author, DreamOp, DreamPlan, MemoryItem, PageScope } from "./types";

@@ -113,6 +113,8 @@ export interface Who {
   flagged?: boolean;
   /** Sites the run read. */
   web?: string[];
+  /** Save it as a proposal whatever the settings say, with this as the reason shown (a Dream pass that only proposes). */
+  hold?: string;
 }
 
 export interface SaveRequest {
