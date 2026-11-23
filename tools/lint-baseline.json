@@ -47,7 +47,7 @@
     "lint/performance/useDomNodeTextContent": 86,
     "lint/security/noGlobalEval": 3,
     "lint/style/noDescendingSpecificity": 247,
-    "lint/style/noNonNullAssertion": 7572,
+    "lint/style/noNonNullAssertion": 7568,
     "lint/style/useConst": 30,
     "lint/style/useExponentiationOperator": 7,
     "lint/style/useImportType": 36,
