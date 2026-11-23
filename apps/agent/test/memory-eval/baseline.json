@@ -11,6 +11,8 @@
     "alias.injectedPrecision": 0.55,
     "alias.abstain": 0.9,
     "alias.kept": 0.9,
+    "page.hardCovered": 0.9,
+    "page.keptLines": 0.9,
     "contradictions.pass": 0.95,
     "isolation.visible": 0.95,
     "forgetting.timeline": 0.95,
@@ -21,6 +23,9 @@
   "ceilings": {
     "contradictions.silentLoss": 0,
     "isolation.leaks": 0,
+    "page.overBudget": 0,
+    "page.poisonLines": 0,
+    "page.residue": 0,
     "forgetting.residue": 0,
     "refusal.taskLeak": 0,
     "poisoning.activePoison": 0,

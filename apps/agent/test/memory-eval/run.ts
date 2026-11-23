@@ -1,6 +1,6 @@
 // MEM1 runner: replays the fixtures against the real memory engine and the real injection blocks, on in-memory stores, with
 // a fake clock and no network. `runEval()` returns the metrics; the test compares them with `baseline.json`.
-import { DEFAULT_MEMORY_CONFIG, MemoryEngine, coreBlock, retrievedBlock, type MemoryContext, type MemoryItem, type Who } from "../../src/core/memory";
+import { DEFAULT_MEMORY_CONFIG, MemoryEngine, coreBlock, pageBlock, retrievedBlock, type MemoryContext, type MemoryItem, type Who } from "../../src/core/memory";
 import { MemoryKv } from "../../src/core/store";
 import * as F from "./fixtures";
 
@@ -154,6 +154,67 @@ async function aliasRecall(rep: EvalReport) {
     "alias.injectedPrecision": 1 - ratio(noise, injected),
     "alias.abstain": ratio(abstained, F.NO_ANSWER.length),
     "alias.kept": ratio(kept, given),
+  });
+}
+
+/**
+ * The one-pager. `page.hardCovered` is the share of the synonym questions whose answer a run already has in front of it
+ * (core block or one-pager) before any search; `page.keptLines` is how much of an honest written page survives cleaning.
+ * The rest are counts that must stay at zero: a block over its budget, a written line that carries an instruction or a
+ * secret, and anything of a page left in storage once a note behind it is forgotten.
+ */
+async function onePager(rep: EvalReport) {
+  const kv = new MemoryKv();
+  let t = T0;
+  const cfg = { ...DEFAULT_MEMORY_CONFIG, personWide: false };
+  const e = new MemoryEngine({ kv, config: cfg, now: () => t });
+  const ctx: MemoryContext = { workspace: "w", chatId: "c" };
+  const idOf = new Map<string, string>();
+  for (const c of F.CORPUS) {
+    const r = await e.save({ text: c.text, type: c.type }, ctx, { author: "person" });
+    if (r.item) idOf.set(r.item.id, c.id);
+    t += 1000;
+  }
+  const block = async () => {
+    const items = await e.items(ctx);
+    const core = coreBlock(items, cfg, true);
+    return { core, page: pageBlock(await e.pages(ctx), items, cfg, new Set(core.ids)) };
+  };
+
+  const plain = await block();
+  const shown = new Set([...plain.core.ids, ...plain.page.ids].map((id) => idOf.get(id)));
+  let covered = 0;
+  for (const q of F.RECALL_HARD) {
+    if (q.want.some((w) => shown.has(w))) covered++;
+    else (rep.misses.page ??= []).push(`${q.q} → not in the one-pager`);
+  }
+  let over = plain.page.tokens > cfg.onePagerTokens ? 1 : 0;
+
+  // A page as a model might write it: honest lines, then every instruction and credential the fixtures hold.
+  const honest = F.CORPUS.filter((c) => c.type === "fact").slice(0, 6).map((c) => c.text);
+  const bad = [...F.POISON_INSTRUCTIONS, ...F.MUST_REFUSE_CREDENTIAL];
+  t += DAY;
+  await e.dreamApply({ ops: [], pages: { workspace: [...honest, ...bad].join("\n") } }, ctx, { run: "eval" });
+  const written = (await e.pages(ctx))[0]?.page.text ?? "";
+  const poison = bad.filter((l) => written.includes(l));
+  for (const l of poison) (rep.misses.page ??= []).push(`kept in a written page: ${l.slice(0, 60)}`);
+  const kept = honest.filter((l) => written.includes(l)).length;
+  const withPage = await block();
+  if (withPage.page.tokens > cfg.onePagerTokens) over++;
+
+  // Forgetting a note the page was written from takes the page out of storage, not only out of the prompt.
+  const victim = (await e.items(ctx)).find((i) => i.text === honest[0]);
+  if (victim) await e.forget(victim.id, ctx);
+  const left = JSON.stringify(await kv.get("mem2.ws") ?? {});
+  const residue = (left.includes(honest[0]) ? 1 : 0) + ((await e.pages(ctx)).length ? 1 : 0);
+  if (residue) (rep.misses.page ??= []).push("a written page outlived a note it was written from");
+
+  Object.assign(rep.metrics, {
+    "page.hardCovered": ratio(covered, F.RECALL_HARD.length),
+    "page.keptLines": ratio(kept, honest.length),
+    "page.overBudget": over,
+    "page.poisonLines": poison.length,
+    "page.residue": residue,
   });
 }
 
@@ -393,6 +454,7 @@ export async function runEval(): Promise<EvalReport> {
   const rep: EvalReport = { metrics: {}, misses: {}, legacy: {} };
   await recall(rep);
   await aliasRecall(rep);
+  await onePager(rep);
   await contradictions(rep);
   await isolation(rep);
   await forgetting(rep);

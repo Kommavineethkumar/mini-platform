@@ -3091,6 +3091,13 @@
       "title": "Model for tidying",
       "description": "Leave empty to use the chat's model. A smaller model costs less.",
       "default": ""
+    },
+    {
+      "key": "memoryOnePagerTokens",
+      "type": "number",
+      "title": "Memory summary size (tokens)",
+      "description": "How much of each task's prompt may go to the summary of what the agent knows and has worked on lately. 0 turns the summary off; notes are then shown only when they match your message.",
+      "default": 1200
     }
   ],
   "roles": [
