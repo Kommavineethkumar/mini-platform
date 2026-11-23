@@ -59,7 +59,10 @@ terminal.e2e.mjs
 #                       a bare Playwright Chrome with no Mini host ended the same way on the dev Mac.
 # collab.e2e.mjs        baseline: fails in every run (bot-schedule-catchup fails every time; canvas-big-move is intermittent).
 #                       Task 9: bot-schedule-catchup fixed (script reused a profile); rollout-rehearsal restore-then-resend
-#                       fixed in the SDK and host. Two full runs each with --app dev.mini.notes and --app dev.mini.canvas: no FAIL lines.
+#                       fixed in the SDK and host. Full runs with FAIL lines: the first Task 9 batch, before the re-send
+#                       fix (notes2: rollout-rehearsal; canvas1: rollout-rehearsal and messages-own-bots). Full runs with
+#                       no FAIL lines: notes1 of that batch, then every notes and canvas run on the later fix builds
+#                       up to e905bab1 (7 notes, 7 canvas; the browser runs are below). messages-own-bots has failed once (canvas1), passed 3 of 3 alone, cause not found.
 #                       Still out: every run has INCONCLUSIVE lines for scenarios the chosen --app skips (Notes UI, Canvas UI,
 #                       Browser UI, Messages). browser-walkthrough runs only with --app dev.mini.browser AND
 #                       MINI_ENGINE_LOCAL_DEV_MINI_ENGINE_CHROMIUM set to a Chromium binary (else inconclusive). Run so
