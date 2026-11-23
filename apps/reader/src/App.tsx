@@ -9,6 +9,7 @@ import { PageList, pageAt } from "./PageList";
 import { isPdfPath, openTarget } from "./policy";
 import { chapterAt, citation, searchModel, type SearchHit } from "./reading/queries";
 import { Reflow, reflowPageAt, useReflowScroll } from "./Reflow";
+import { matchKey, type CommandId } from "./keys";
 import { ReaderSession } from "./session";
 import { ReviewPanel, type ActiveReview, type ProjectChoice } from "./ReviewPanel";
 import { explainReview, fetchRevision, locate, pageTexts, ReviewClient, reviewTarget, type Note, type ReviewRef, type ReviewView } from "./review";
@@ -285,31 +286,30 @@ export function App() {
 
   // ---- keyboard ----------------------------------------------------------------------------------------------
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const mod = e.metaKey || e.ctrlKey;
-      if (mod && e.key.toLowerCase() === "f") { e.preventDefault(); ui.current.focusFind(); setFindOpen(true); return; }
-      if (e.key === "Escape") {
+    const commands: Record<CommandId, () => void> = {
+      next: () => go(s.page + 1),
+      prev: () => go(s.page - 1),
+      first: () => go(1),
+      last: () => go(s.pages),
+      gotoPage: () => { reveal(true); pageInput.current?.focus(); },
+      toggleView,
+      cycleMode,
+      toggleHdr: () => { change((p) => ({ hdr: !p.hdr })); say(prefsRef.current.hdr ? "HDR on" : "HDR off"); },
+      sizeUp: () => sizeStep(1),
+      sizeDown: () => sizeStep(-1),
+      lineHeight: () => change((p) => ({ lineHeight: nextLineHeight(p.lineHeight) })),
+      toggleSidebar: () => setSidebar((v) => !v),
+      find: () => { ui.current.focusFind(); setFindOpen(true); },
+      escape: () => {
         const L = layers.current;
         if (L.popover) { L.popover = ""; setPopover(""); } else if (L.findOpen) { L.findOpen = false; setFindOpen(false); setFindText(""); } else if (L.sidebar) { L.sidebar = false; setSidebar(false); }
-        return;
-      }
-      if (isTyping(e.target) || mod || e.altKey || !ready) return;
-      const k = e.key;
-      if (k === "n" || k === "]" || k === "ArrowRight") go(s.page + 1);
-      else if (k === "p" || k === "[" || k === "ArrowLeft") go(s.page - 1);
-      else if (k === "Home") go(1);
-      else if (k === "End") go(s.pages);
-      else if (k === "g") { e.preventDefault(); reveal(true); pageInput.current?.focus(); }
-      else if (k === "r") toggleView();
-      else if (k === "+" || k === "=") sizeStep(1);
-      else if (k === "-" || k === "_") sizeStep(-1);
-      else if (k === "t") cycleMode();
-      else if (k === "h") { change((p) => ({ hdr: !p.hdr })); say(prefsRef.current.hdr ? "HDR on" : "HDR off"); }
-      else if (k === "s") setSidebar((v) => !v);
-      else if (k === "l") change((p) => ({ lineHeight: nextLineHeight(p.lineHeight) }));
-      else if (k === "Enter" && findOpen && document.activeElement === findRef.current) stepHit(e.shiftKey ? -1 : 1);
-      else return;
-      if (k !== "Enter") e.preventDefault();
+      },
+    };
+    const onKey = (e: KeyboardEvent) => {
+      const id = matchKey(e, { ready, typing: isTyping(e.target), view, presenting: false });
+      if (!id) return;
+      if (id !== "escape") e.preventDefault();
+      commands[id]();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
