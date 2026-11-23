@@ -130,6 +130,8 @@ export function BotAvatar({ seed, hue, glyph, src, state = "idle", size = "md", 
   const mark = src ? "" : (glyph ?? "").trim();
   // A glyph sits on a plain disc so it stays readable, a picture covers it, and a flat disc has no room for the shapes.
   const plain = flat || !!mark || !!src;
+  // With neither shapes nor a glyph nor a picture, the bot's colour is all the disc has to say whose it is.
+  const solid = flat && !mark && !src;
   const look = botLook(seed, hue);
   const ring = flat ? undefined : RING[state];
   const badge = (flat ? FLAT_BADGE : BADGE)[state];
@@ -154,6 +156,7 @@ export function BotAvatar({ seed, hue, glyph, src, state = "idle", size = "md", 
       data-badge={badge}
       data-flat={flat ? "" : undefined}
       data-plain={plain ? "" : undefined}
+      data-solid={solid ? "" : undefined}
       data-hero={px >= HERO_MIN ? "" : undefined}
       {...spoken}
       style={{ ...style, ...vars } as JSX.CSSProperties}

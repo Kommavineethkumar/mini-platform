@@ -119,6 +119,18 @@ describe("BotAvatar: sizes", () => {
     expect(big.style.getPropertyValue("--b1x")).not.toBe("");
   });
 
+  it("paints a small disc in the bot's own colour only when it has no glyph and no picture", () => {
+    expect(draw({ seed: "s", size: 20 }).hasAttribute("data-solid")).toBe(true);
+    expect(draw({ seed: "s", size: 20, glyph: "S" }).hasAttribute("data-solid")).toBe(false);
+    expect(draw({ seed: "s", size: 20, src: "data:image/png;base64,AA==" }).hasAttribute("data-solid")).toBe(false);
+    expect(draw({ seed: "s", size: 28 }).hasAttribute("data-solid")).toBe(false);
+    // The colour is the artwork's ground, so the small disc and the large face are one bot.
+    const solid = botRules.find((r) => r.selector === ".mini-bot[data-solid] .mini-bot-art");
+    expect(solid?.body).toContain("oklch(var(--bot-mid-l) var(--bot-art-c) var(--bot-h");
+    const art = botRules.find((r) => r.selector.endsWith(".mini-bot:not([data-plain]) .mini-bot-art"));
+    expect(art?.body).toContain("oklch(var(--bot-mid-l) var(--bot-art-c) var(--bot-h))");
+  });
+
   it("takes a size by name or in pixels, never smaller than 16", () => {
     expect(draw({ seed: "s", size: "hero" }).style.getPropertyValue("--bot-size")).toBe(`${BOT_AVATAR_SIZES.hero}px`);
     expect(draw({ seed: "s", size: 33 }).style.getPropertyValue("--bot-size")).toBe("33px");

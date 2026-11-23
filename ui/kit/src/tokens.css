@@ -754,6 +754,9 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
     radial-gradient(circle at var(--b1x) var(--b1y), oklch(var(--bot-deep-l) var(--bot-art-c) calc(var(--bot-h) + var(--b1h))), transparent var(--b1r)),
     oklch(var(--bot-mid-l) var(--bot-art-c) var(--bot-h));
 }
+/* A small disc with no glyph and no picture takes the artwork's own ground, so it is the same bot at a glance as its
+   larger face. The pale disc under a glyph would read as an empty placeholder here. */
+.mini-bot[data-solid] .mini-bot-art { background: oklch(var(--bot-mid-l) var(--bot-art-c) var(--bot-h, 250)); }
 /* The ring: the artwork steps back to make room for it. */
 .mini-bot[data-ring] .mini-bot-art { transform: scale(.8); }
 .mini-bot[data-ring="dots"] .mini-bot-ring circle { stroke-dasharray: 0 6.25; stroke-linecap: round; }
