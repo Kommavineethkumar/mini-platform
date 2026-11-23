@@ -2,6 +2,7 @@ import { Scheduler, nextRun, parseScheduleCommand } from "../core/scheduler";
 import { registerBotSchedules, startControllerScheduler } from "./controllerSchedules";
 import * as reviews from "./controllerContextReview";
 import type { ContextReview } from "../core/context-review";
+import { BOT_STUDIO_FIELDS } from "../core/bot-fields";
 import { scheduleTriggerOf } from "../core/bot-schedules";
 import { scheduledRuns, type ScheduledRun } from "../core/schedule-queue";
 import { expandSlashTemplate } from "../core/skills";
@@ -92,8 +93,6 @@ const withoutTransfer = ({ transfer: _t, ...q }: Queued): Queued => q;
 const INTERRUPTED_DELETE = "Deleting this chat did not finish. Delete it again to finish removing it.";
 const ADMITTED_SEND = "A run had already started on this message, so it may have been sent and its actions may have run. Check the chat and what the bot changed, then say whether it was sent before restoring it.";
 
-/** The settings a bot run never changes (it holds the bot's claim): saved from this view, they win over a run's older copy. */
-const BOT_SETTINGS = ["botRole", "botInstructions", "botMode", "botModel", "botTriageModel", "botScheduleHint", "botAllowedActions", "botMailAllow", "botWorkRules", "botPersona", "botFallbackModel", "botThinking", "botMaxSteps", "botTokenBudget", "botMaxRunsPerHour", "botCircuitThreshold", "botSkills", "botTriggers", "botHandoffs"] as const;
 /** The person's own prompt templates (this app's storage for the person). */
 const TEMPLATES_KEY = "ui:promptTemplates";
 const MAX_TEMPLATES = 50;
@@ -106,7 +105,8 @@ const BRANCH_REASONS: Record<string, string> = {
   compacted: "That part of the chat was summarised; a branch can only start after the summary.",
 };
 const partId = (prefix: string) => `${prefix}_${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
-type BotSettings = Partial<Pick<Conversation, (typeof BOT_SETTINGS)[number]>>;
+/** The settings a bot run never changes (it holds the bot's claim): saved from this view, they win over a run's older copy. */
+type BotSettings = Partial<Pick<Conversation, (typeof BOT_STUDIO_FIELDS)[number]>>;
 /** A new chat's unsent draft taken out of the new-chat slot: its text, the version it was at, and its chips. `recId` is
  *  its saved copy (`RecoveredDraft`, owned by this view) while it waits for its chat, so a reload or a failed first run
  *  does not lose it; the same record follows it into its chat (`bind`) or back into the new-chat slot. */
@@ -1314,7 +1314,7 @@ export class Controller {
     const c = await this.store.withBotLock(id, () => this.store.updateConversation(id, patch), true);
     if (!c) return;
     // As stored (a cleared model or scope list is gone), so an older copy of the chat cannot bring the old ones back.
-    const edits = Object.fromEntries(BOT_SETTINGS.filter((k) => k in patch).map((k) => [k, c[k]])) as BotSettings;
+    const edits = Object.fromEntries(BOT_STUDIO_FIELDS.filter((k) => k in patch).map((k) => [k, c[k]])) as BotSettings;
     if (Object.keys(edits).length) this.botEdits.set(id, { ...this.botEdits.get(id), ...edits });
     this.set({
       convs: this.state.convs.map((x) => (x.id === id ? { ...x, ...convSummary(c) } : x)),

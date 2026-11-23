@@ -2,6 +2,7 @@
 // handoffs between them, starter working memory and test cases, plus the curated starter archetypes. Import also takes
 // the Builder's v1 packs (`mini.bot-pack/v1`) and single-bot v1 objects. Runtime state (health, dead letters, trigger
 // counters, chats) is never exported and never imported. Pure.
+import { BOT_PACK_FIELDS } from "./bot-fields";
 import { BOT_LIMITS, checkBotBound, isBotPersona, isBotScope, keepTriggerMakers, parseBotHandoffs, parseBotSkills, parseBotTriggers } from "./bot-limits";
 import type { BotHandoffRule, BotPackBotSpec, BotPackV2, BotTestCase, BotTrigger, Conversation, Mode, Thinking } from "./types";
 
@@ -18,11 +19,7 @@ const MODES: readonly Mode[] = ["read", "ask", "full"];
 const THINKING: readonly Thinking[] = ["off", "on", "hard"];
 
 /** The bot settings a pack carries (and an import may change on an existing bot). Never runtime fields. */
-export const BOT_PACK_FIELDS = [
-  "botRole", "botInstructions", "botMode", "botModel", "botTriageModel", "botFallbackModel", "botThinking", "botPersona",
-  "botMaxSteps", "botTokenBudget", "botMaxRunsPerHour", "botCircuitThreshold", "botAllowedActions", "botSkills",
-  "botScheduleHint", "botTriggers", "botHandoffs", "botOutputSchema", "botTestCases",
-] as const satisfies readonly (keyof Conversation)[];
+export { BOT_PACK_FIELDS };
 
 // ---------------------------------------------------------------- archetypes
 

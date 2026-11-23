@@ -1,6 +1,7 @@
 // Conversations, runs and recipes in storage.kv. Indexes hold summaries; full objects live under their own keys.
 import { KEY as MEM_KEY } from "./memory/engine";
 import { clearBotRunLedger } from "./bot-ledger";
+import { BOT_CLEARABLE_FIELDS, type BotField } from "./bot-fields";
 import { ensureDeadLetter, fenceDeletedBotDeadLetters, noteTriggerFired, recordTriggerIdempotency, settleRetryingDeadLetter, updateBotHealthAfterRun } from "./bot-engine";
 import { botMemoryKey, botStateKey } from "./bot-state";
 import { deleteRefs, snapshotRefs } from "./snapshots";
@@ -743,9 +744,6 @@ export async function swapOrSet(kv: KvStore, key: string, expected: unknown, nex
     throw Object.assign(new Error(`Could not confirm whether ${key} was saved: storage gave no compare-and-swap result. Nothing more was written.`), { code: "atomic_outcome_unknown", detail: { key } });
   }
 }
-
-const V2_BOT_FIELDS = ["botPersona", "botFallbackModel", "botThinking", "botMaxSteps", "botTokenBudget", "botMaxRunsPerHour", "botCircuitThreshold", "botSkills", "botTriggers", "botHandoffs", "botHealth", "botOutputSchema", "botTestCases"] as const satisfies readonly (keyof Conversation)[];
-type V2BotField = (typeof V2_BOT_FIELDS)[number];
 
 function upsert<T extends { id: string }>(list: T[], item: T, sortKey: (x: T) => number): T[] {
   const next = list.filter((x) => x.id !== item.id);
@@ -2058,7 +2056,7 @@ export class AgentStore {
   }
 
   /** Keep a chat's list fields (pin, archive, name, project, seen) in step with its stored object. */
-  async updateConversation(id: string, patch: Partial<Pick<Conversation, "pinned" | "archived" | "title" | "titleSet" | "project" | "projectId" | "projectWorkspace" | "memoryOff" | "seenAt" | "worktree" | "botRole" | "botInstructions" | "botMode" | "botModel" | "botTriageModel" | "botScheduleHint" | "botAllowedActions" | "botMailAllow" | "botTakesWork" | "botAcceptsFrom" | "botWorkRules" | "botMayAssign" | "quietChecks" | V2BotField>>): Promise<Conversation | undefined> {
+  async updateConversation(id: string, patch: Partial<Pick<Conversation, "pinned" | "archived" | "title" | "titleSet" | "project" | "projectId" | "projectWorkspace" | "memoryOff" | "seenAt" | "worktree" | "quietChecks" | BotField>>): Promise<Conversation | undefined> {
     return this.serial(K.conv(id), () => this.casConversation(id, (c) => {
       const next: Conversation = { ...c, ...patch };
       if (patch.pinned === false) delete next.pinned;
@@ -2077,8 +2075,8 @@ export class AgentStore {
       if ("botAllowedActions" in patch && !patch.botAllowedActions?.length) delete next.botAllowedActions;
       if ("botMailAllow" in patch && !patch.botMailAllow?.length) delete next.botMailAllow;
       if ("botWorkRules" in patch && !patch.botWorkRules) delete next.botWorkRules;
-      // `0` is a real value for the numeric limits (no limit); only an explicit `undefined` clears a v2 field.
-      for (const k of V2_BOT_FIELDS) if (k in patch && patch[k] === undefined) delete next[k];
+      // `0` is a real value for the numeric limits (no limit); only an explicit `undefined` clears one of these.
+      for (const k of BOT_CLEARABLE_FIELDS) if (k in patch && patch[k] === undefined) delete next[k];
       return next;
     }));
   }

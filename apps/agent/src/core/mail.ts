@@ -5,6 +5,7 @@
 // run it starts is held to Ask, and mail from anyone but the owner and the owner's own bots waits for the owner to start it.
 import { MESSAGE_LIMITS, addressOwner, botAddress, isLocalAddress, noticeText, parseAddress, type Address, type BotAddress, type MessageNotice, type SystemAddress } from "@mini/types";
 import { K, updateKvAtomic } from "./store";
+import { BOT_THREAD_FIELDS } from "./bot-fields";
 import type { Conversation, KvStore, MailTrigger, Mode } from "./types";
 import { MAIL_SEND_TOOL } from "./virtual";
 import { attr, isOwnAddress, untrustedBlock } from "./work";
@@ -344,10 +345,7 @@ export function mailRecordLine(r: BotMailRecord): string {
  * What a mail thread's chat takes from its bot before each run: who the bot is and what it may do. Never what makes it
  * run on its own (triggers, handoffs, schedules), its runs-per-hour (counted on the bot) or who it accepts mail from.
  */
-const THREAD_SETTINGS = [
-  "botRole", "botInstructions", "botMode", "botModel", "botTriageModel", "botAllowedActions", "botPersona", "botFallbackModel",
-  "botThinking", "botMaxSteps", "botTokenBudget", "botCircuitThreshold", "botSkills", "permissionRules",
-] as const satisfies readonly (keyof Conversation)[];
+const THREAD_SETTINGS = [...BOT_THREAD_FIELDS, "permissionRules"] as const satisfies readonly (keyof Conversation)[];
 
 export const mailThreadId = (botId: string, conversation: string) => `mail_${botId}_${conversation}`.replace(/[^\w.-]/g, "_").slice(0, 200);
 
