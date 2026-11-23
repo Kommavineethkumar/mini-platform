@@ -1,6 +1,7 @@
 // Run from the app directory with pnpm test:browser (set CHROME_PATH if needed).
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
+import { capRoute, fakeKv, fulfillJson } from "./fake-host.mjs";
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", headless: true });
 try {
@@ -19,8 +20,11 @@ try {
   let blocked = new Promise((resolve) => { releaseA = resolve; });
   let failA = false;
   const writes = [];
+  const kv = fakeKv("test");
   await page.route("http://127.0.0.1:9999/**", async (route) => {
-    const op = route.request().url().split("/").pop();
+    const { capability, op } = capRoute(route.request().url());
+    if (capability === "storage.kv") return fulfillJson(route, kv.call(op, route.request().postDataJSON()));
+    if (capability !== "host.fs" || !["list", "stat", "read", "write"].includes(op)) throw new Error(`fake host: no route for ${capability}/${op}`);
     const { path: raw, content } = route.request().postDataJSON();
     const path = raw.replace("${workspace}", "").replace(/^\//, "");
     let body = {};
