@@ -9,7 +9,7 @@ import { baseExtensions, langCompartment } from "./cm";
 import { collapse, diffLines, diffStats, parseUnified, type DiffRow } from "./diff";
 import { DiffView } from "./DiffView";
 import { DraftSaver, DraftStore, browserStorage, shouldRestore } from "./drafts";
-import { explain, fsx, indexFiles, isNoWorkspace, walkFiles } from "./files";
+import { explain, fsx, indexFiles, isNoWorkspace, isNotText, walkFiles } from "./files";
 import { FindInFiles } from "./FindInFiles";
 import { Flights } from "./flights";
 import { loadLang } from "./lang";
@@ -219,10 +219,11 @@ export function App() {
       let tab: Tab;
       if (st.size > MAX_OPEN_BYTES) tab = { path, name, lang, dirty: false, mtime: st.mtime, kind: "large", note: `${(st.size / 1048576).toFixed(1)} MB is too large to edit here (limit ${MAX_OPEN_BYTES / 1048576} MB).` };
       else {
-        const text = await fsx.read(path);
+        // null: the host would not return the bytes as text (not UTF-8), which is a binary file to show as such, not an error.
+        const text = await fsx.read(path).catch((e: unknown) => { if (isNotText(e)) return null; throw e; });
         checkContext();
         if (tabsRef.current.some((t) => t.path === path)) { activate(path, at); return path; } // opened twice at once
-        if (looksBinary(text)) tab = { path, name, lang, dirty: false, mtime: st.mtime, kind: "binary", note: "This looks like a binary file, so it is not shown." };
+        if (text === null || looksBinary(text)) tab = { path, name, lang, dirty: false, mtime: st.mtime, kind: "binary", note: "This looks like a binary file, so it is not shown." };
         else {
           // An unsaved draft from an earlier session comes back when it is newer than the file; an older one is dropped.
           const ws = wsRef.current, draft = store.load(ws, path);

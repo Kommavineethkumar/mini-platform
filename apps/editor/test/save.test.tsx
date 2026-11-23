@@ -41,3 +41,15 @@ it("keeps a dirty tab open when save fails, and after edits during save", async 
   expect(root.querySelector('[role="tab"]')).toBeTruthy();
   expect(root.textContent).toContain("Unsaved");
 });
+
+// The real host refuses to hand back bytes that are not UTF-8 as text (mini-caps fs.rs: invalid_input, HTTP 400); the dev
+// host decodes them lossily instead. Either way the file opens as a "binary file" note: no error, no editor, nothing to save.
+it("opens a file the host refuses as non-UTF-8 text as a binary note, not an error", async () => {
+  mocks.read.mockRejectedValueOnce(Object.assign(new Error('file is not valid UTF-8 text; read it with encoding "base64"'), { code: "invalid_input" }));
+  await click('.trow[title="a.txt"]');
+  expect(root.querySelector('[role="tab"]')?.textContent).toContain("a.txt");
+  expect(root.textContent).toContain("binary file");
+  expect(root.textContent).not.toContain("not valid UTF-8");
+  expect(root.querySelector(".cm-host")?.classList.contains("off")).toBe(true); // the editor stays mounted, hidden
+  expect(mocks.write).not.toHaveBeenCalled();
+});
