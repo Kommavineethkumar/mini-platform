@@ -22,6 +22,7 @@ import "./bots/bot-studio.css";
 import { Advanced } from "./bots/Advanced";
 import { BotCreate } from "./bots/Create";
 import { errText } from "./bots/actions";
+import { LoadFailed } from "./bots/LoadFailed";
 import { BLANK_TEMPLATE } from "./bots/draft";
 import { FleetHome } from "./bots/Fleet";
 import { RunLedger } from "./bots/Ledger";
@@ -108,14 +109,18 @@ const stateWords = (v: unknown) => {
  */
 function BotState({ c, conv, running }: { c: Controller; conv: Conversation; running: boolean }) {
   const [state, setState] = useState<Record<string, unknown> | undefined | null>(null);
+  const [failed, setFailed] = useState<string | undefined>();
+  const [reads, setReads] = useState(0);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [raw, setRaw] = useState(true);
   useEffect(() => {
     let live = true;
-    void c.getBotState(conv.id).then((v) => { if (live) setState(v); }, () => { if (live) setState(undefined); });
+    setState(null);
+    setFailed(undefined);
+    void c.getBotState(conv.id).then((v) => { if (live) setState(v); }, (e) => { if (live) setFailed(errText(e)); });
     return () => { live = false; };
-  }, [conv.id]);
+  }, [conv.id, reads]);
   const clear = async () => {
     setBusy(true);
     setNote("");
@@ -133,7 +138,7 @@ function BotState({ c, conv, running }: { c: Controller; conv: Conversation; run
   return (
     <section class="bs-state" aria-label="What it keeps between runs">
       <div class="lbl">What it keeps between runs</div>
-      {state === null ? <div class="muted">Loading…</div> : state ? (
+      {failed !== undefined ? <LoadFailed what="what it keeps between runs" reason={failed} onRetry={() => setReads((n) => n + 1)} /> : state === null ? <div class="muted">Loading…</div> : state ? (
         <>
           <dl class="bs-kv">
             {Object.entries(state).map(([k, v]) => <div class="bs-kv-row" key={k}><dt>{k}</dt><dd>{stateWords(v)}</dd></div>)}
@@ -734,7 +739,7 @@ function DeadLetters({ c, s, conv }: { c: Controller; s: UiState; conv: Conversa
   return (
     <section class="bs-card" aria-label="Undelivered runs">
       <div class="bs-card-title">Undelivered runs{list.length ? <span class="bs-badge danger">{list.length}</span> : null}</div>
-      {list.length ? list.map((d) => (
+      {s.deadLettersError !== undefined ? <LoadFailed what="undelivered runs" reason={s.deadLettersError} onRetry={() => void c.loadDeadLetters(conv.id).catch(() => undefined)} /> : list.length ? list.map((d) => (
         <div class="bs-dlq-row" key={d.id} data-legacy={d.legacy ? "true" : undefined}>
           <span class="bd-text">
             <span class="bd-t">{d.prompt.replace(/\s+/g, " ").slice(0, 140)}{d.legacy && <span class="bs-badge">Older version</span>}</span>
@@ -842,7 +847,15 @@ function HeldKeys({ c, conv }: { c: Controller; conv: Conversation }) {
   const [note, setNote] = useState("");
   const [deciding, setDeciding] = useState<Record<string, true>>({});
   const [checked, setChecked] = useState<Record<string, boolean>>({});
-  const load = async () => setKeys(await c.listHeldKeys(conv.id).catch((): IdempotencyEntry[] => []));
+  const [failed, setFailed] = useState<string | undefined>();
+  const load = async () => {
+    try {
+      setKeys(await c.listHeldKeys(conv.id));
+      setFailed(undefined);
+    } catch (e) {
+      setFailed(errText(e));
+    }
+  };
   useEffect(() => { setDeciding({}); setChecked({}); setNote(""); void load(); }, [conv.id]);
   const recover = async (key: string, decision?: "ran" | "rerun") => {
     setBusy(key);
@@ -871,7 +884,7 @@ function HeldKeys({ c, conv }: { c: Controller; conv: Conversation }) {
   return (
     <section class="bs-card" aria-label="Held trigger keys">
       <div class="bs-card-title">Held trigger keys{keys.length ? <span class="bs-badge">{keys.length}</span> : null}</div>
-      {keys.length ? keys.map((k) => {
+      {failed !== undefined ? <LoadFailed what="held trigger keys" reason={failed} onRetry={() => void load()} /> : keys.length ? keys.map((k) => {
         const decide = !!(deciding[k.key] || k.unknownSince);
         return (
           <div class="bs-dlq-row" key={k.key} data-key={k.key}>

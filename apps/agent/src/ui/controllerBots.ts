@@ -395,14 +395,17 @@ export class BotActions {
 
   // ---------------------------------------------------------------- what a bot keeps between check-ins (`bot_state_set`)
 
-  /** The open bot's saved working state (cursors, what it already reported), or undefined when it has none. */
+  /**
+   * The open bot's saved working state (cursors, what it already reported), or undefined when it has none. Throws when
+   * the state cannot be read or is not readable as JSON: that is not the same as having none.
+   */
   async getBotState(convId: string): Promise<Record<string, unknown> | undefined> {
-    const raw = await readBotState(this.h.kv, convId).catch(() => undefined);
+    const raw = await readBotState(this.h.kv, convId);
     let v: unknown;
     try {
       v = raw === undefined ? undefined : JSON.parse(raw);
     } catch {
-      return undefined;
+      throw new Error("What it keeps is saved in a form Mini cannot read.");
     }
     return v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length ? (v as Record<string, unknown>) : undefined;
   }
@@ -643,11 +646,16 @@ export class BotActions {
    */
   async loadDeadLetters(convId?: string): Promise<void> {
     this.deadLetterScope = convId;
+    let unreadable: string | undefined;
     const [list, legacy] = await Promise.all([
-      listDeadLetters(this.h.kv, { ...(convId ? { conversationId: convId } : {}), limit: 200 }).catch((): DeadLetterEntry[] => []),
+      listDeadLetters(this.h.kv, { ...(convId ? { conversationId: convId } : {}), limit: 200 }).catch((e): DeadLetterEntry[] | undefined => {
+        unreadable = errMessage(e);
+        return undefined;
+      }),
       countLegacyDeadLetters(this.h.kv).catch(() => this.h.state.legacyDeadLetters ?? 0),
     ]);
-    if (this.deadLetterScope === convId) this.h.set({ deadLetters: list, legacyDeadLetters: legacy });
+    // A list that could not be read keeps what was last loaded and says why (`deadLettersError`); it is never taken for none.
+    if (this.deadLetterScope === convId) this.h.set({ ...(list ? { deadLetters: list } : {}), deadLettersError: unreadable, legacyDeadLetters: legacy });
   }
 
   /**

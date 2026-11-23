@@ -106,3 +106,62 @@ describe("the time zone field", () => {
     expect(root.querySelector("select")?.getAttribute("aria-describedby")).toBeNull();
   });
 });
+
+describe("a read that fails is not an empty list", () => {
+  /** A host whose storage refuses to read the keys that start with any of `broken`, until the test empties it. */
+  const flaky = () => {
+    const broken = new Set<string>();
+    const kvGet = (key: string, stored: unknown) => {
+      if ([...broken].some((p) => key.startsWith(p))) throw new Error("The storage is not answering.");
+      return stored;
+    };
+    return { broken, kvGet };
+  };
+  const failedBlock = (panel: HTMLElement, what: string) => [...panel.querySelectorAll('[role="alert"]')].find((x) => text(x).includes(`Could not load ${what}.`));
+
+  it("undelivered runs: says it could not load, with a Retry, and lists them once it can", async () => {
+    const { broken, kvGet } = flaky();
+    const { c, data, scout } = await h.setup({ kvGet });
+    data.set("bot-dlq:v2", [failedRun(scout)]);
+    broken.add("bot-dlq");
+    await h.open(c, scout, "runs");
+    const block = failedBlock(runs(), "undelivered runs");
+    expect(block).toBeTruthy();
+    expect(text(block as Element)).toContain("The storage is not answering.");
+    expect(text(runs())).not.toContain("Nothing waiting.");
+    broken.clear();
+    await h.click(h.button("Retry", block as Element));
+    expect(failedBlock(runs(), "undelivered runs")).toBeUndefined();
+    expect(runs().querySelectorAll(".bs-dlq-row")).toHaveLength(1);
+  });
+
+  it("what it keeps between runs: says it could not load, not that it keeps nothing", async () => {
+    const { broken, kvGet } = flaky();
+    const { c, data, scout } = await h.setup({ kvGet });
+    data.set(`bot-state:${scout}`, JSON.stringify({ cursor: 7 }));
+    broken.add("bot-state:");
+    await h.open(c, scout, "runs");
+    const keeps = h.section("runs", "What it keeps between runs") as HTMLElement;
+    const block = failedBlock(keeps, "what it keeps between runs");
+    expect(block).toBeTruthy();
+    expect(text(keeps)).not.toContain("No saved check-in state yet.");
+    broken.clear();
+    await h.click(h.button("Retry", block as Element));
+    expect(text(keeps)).toContain("cursor");
+  });
+
+  it("held keys: says it could not load, not that no key is waiting", async () => {
+    const { broken, kvGet } = flaky();
+    const { c, scout } = await h.setup({ kvGet });
+    broken.add("bot-idem:");
+    await h.open(c, scout, "runs");
+    const held = h.section("runs", "Held trigger keys") as HTMLElement;
+    const block = failedBlock(held, "held trigger keys");
+    expect(block).toBeTruthy();
+    expect(text(held)).not.toContain("No keyed firing is waiting");
+    broken.clear();
+    await h.click(h.button("Retry", block as Element));
+    expect(failedBlock(held, "held trigger keys")).toBeUndefined();
+    expect(text(held)).toContain("No keyed firing is waiting");
+  });
+});

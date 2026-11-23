@@ -323,6 +323,8 @@ export interface UiState {
   templates: PromptTemplate[];
   /** Failed bot runs kept for a retry, as last loaded (one bot's, or all). */
   deadLetters: DeadLetterEntry[];
+  /** Why the last read of `deadLetters` failed, so a list that could not be read is not shown as an empty one. */
+  deadLettersError?: string;
   /** The pictures of the listed bots that have one, by bot id, as read from each bot's picture key. */
   botPictures: Record<string, BotPicture>;
   /** The runs each bot handed to another bot, by the id of the bot that handed them over, as last loaded. */
