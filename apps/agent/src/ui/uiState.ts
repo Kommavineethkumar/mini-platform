@@ -214,6 +214,12 @@ export interface ContextReviewState {
 /** A bot's own picture as this view holds it: a small image data URL. */
 export interface BotPicture { src: string }
 
+/**
+ * A run one bot handed to another, as the run index lists it. `beatAt` is when its owner last reported while it ran:
+ * a run still marked going long after that has no one running it.
+ */
+export type StartedRun = Pick<RunSummary, "id" | "conversationId" | "title" | "status" | "startedAt" | "endedAt"> & { beatAt?: number };
+
 export interface UiState {
   /** The open context review, if any (Prompt 35). */
   contextReview?: ContextReviewState;
@@ -317,6 +323,8 @@ export interface UiState {
   deadLetters: DeadLetterEntry[];
   /** The pictures of the listed bots that have one, by bot id, as read from each bot's picture key. */
   botPictures: Record<string, BotPicture>;
+  /** The runs each bot handed to another bot, by the id of the bot that handed them over, as last loaded. */
+  botStarted: Record<string, readonly StartedRun[]>;
   /** The Mail view, once opened: each bot's address (or why it has none) and the mail it was given. */
   mail?: MailViewState;
   /** The Work page, once opened: each bot's tasks and where their work is. */

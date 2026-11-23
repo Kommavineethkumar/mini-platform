@@ -4,6 +4,7 @@ import { BOT_LIMITS, clampBotBound, clampBotIdentity, isBotPersona, isBotScope, 
 import type { BotAvatarState } from "@mini/kit";
 import type { ActionInfo, BotHandoffRule, BotIdentity, BotPersonaPreset, BotTrigger, BotTriggerKind, Conversation, ConversationSummary, DeadLetterEntry, Mode, Run, Thinking } from "../core/types";
 import type { ClaimReconcile, ReconcileLogEntry } from "../core/store";
+import { handedGoing } from "./bots/startedWork";
 import type { UiState } from "./uiState";
 
 /** What a person sets when making or editing a bot. */
@@ -124,6 +125,7 @@ export function botExtras(x: BotExtrasInput, clear = false, priorTriggers?: read
 export type BotActivityView = Pick<UiState, "sessions" | "runs"> & {
   deadLetters?: readonly Pick<DeadLetterEntry, "conversationId" | "status">[];
   botPictures?: UiState["botPictures"];
+  botStarted?: UiState["botStarted"];
 };
 
 /** What a bot's state is read from: its row in the chat list, or its own record. */
@@ -135,12 +137,12 @@ export type BotActivitySource = Pick<ConversationSummary, "id" | "lastStatus" | 
  * Why a bot is in the state its avatar draws: the finer reason its chat puts into words. Needs you: `answer` (it asked
  * a question), `approval` (an action waits for a yes), `budget`, `held` (the person paused it), `needs-you` (it waits
  * somewhere this view cannot see). Going: `thinking`, `step` (on a tool, named in `activity`), `working` (going
- * somewhere else). Trouble: `circuit`, `retry` (`count` failed runs wait), `failed`. Off: `archived`, `triggers-off`.
+ * somewhere else). `elsewhere` (its own turn is over and `count` pieces of work it handed on are going). Trouble: `circuit`, `retry` (`count` failed runs wait), `failed`. Off: `archived`, `triggers-off`.
  * At rest: `ready`, or `new` for a bot that has never run.
  */
 export type BotStandingWhy =
   | "answer" | "approval" | "budget" | "held" | "needs-you"
-  | "thinking" | "step" | "working"
+  | "thinking" | "step" | "working" | "elsewhere"
   | "circuit" | "retry" | "failed"
   | "archived" | "triggers-off"
   | "ready" | "new";
@@ -151,7 +153,7 @@ export interface BotStanding {
   why: BotStandingWhy;
   /** The step a working run is on (`step`). */
   activity?: string;
-  /** How many failed runs wait for a retry (`retry`). */
+  /** How many failed runs wait for a retry (`retry`), or how many pieces of handed-over work are going (`elsewhere`). */
   count?: number;
 }
 
@@ -179,7 +181,7 @@ function waitingRun(run: StandingRun): BotStanding {
  * what it was before. A run going somewhere else (a routine, the CLI, another window) is known by its chat saying it is
  * running, and is working unless this view has that run's steps.
  */
-export function botStanding(s: BotActivityView, conv: BotActivitySource): BotStanding {
+export function botStanding(s: BotActivityView, conv: BotActivitySource, now = Date.now()): BotStanding {
   const sess = s.sessions[conv.id];
   if (sess?.running) {
     const run = s.runs[sess.runId ?? ""];
@@ -195,6 +197,9 @@ export function botStanding(s: BotActivityView, conv: BotActivitySource): BotSta
   if (failedWaiting) return { state: "trouble", why: "retry", count: failedWaiting };
   if (conv.lastStatus === "error") return { state: "trouble", why: "failed" };
   if (conv.archived) return { state: "paused", why: "archived" };
+  // Its own turn is over, but work it handed to another bot is still going: it is working, somewhere else.
+  const elsewhere = handedGoing(s, conv.id, now);
+  if (elsewhere) return { state: "working", why: "elsewhere", count: elsewhere };
   const triggersOff = conv.botTriggersOff || (!!conv.botTriggers?.length && conv.botTriggers.every((t) => !t.enabled));
   if (triggersOff) return { state: "paused", why: "triggers-off" };
   return { state: "idle", why: conv.lastStatus ? "ready" : "new" };
@@ -205,7 +210,7 @@ export function botActivity(s: BotActivityView, conv: BotActivitySource): BotAva
   return botStanding(s, conv).state;
 }
 
-const STANDING_WORDS: Record<Exclude<BotStandingWhy, "step" | "retry">, string> = {
+const STANDING_WORDS: Record<Exclude<BotStandingWhy, "step" | "retry" | "elsewhere">, string> = {
   answer: "Needs your answer",
   approval: "Needs your approval",
   budget: "Reached its budget",
@@ -227,6 +232,10 @@ export function botStateLine(st: BotStanding): string {
   if (st.why === "retry") {
     const n = st.count ?? 1;
     return `${n} failed ${n === 1 ? "run waits" : "runs wait"} for a retry`;
+  }
+  if (st.why === "elsewhere") {
+    const n = st.count ?? 1;
+    return `${n} ${n === 1 ? "task" : "tasks"} running`;
   }
   return STANDING_WORDS[st.why];
 }

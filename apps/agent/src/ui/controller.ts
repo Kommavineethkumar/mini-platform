@@ -371,6 +371,7 @@ export class Controller {
       templates: [],
       deadLetters: [],
       botPictures: {},
+      botStarted: {},
       followRemote: readFollowRemote(),
     };
     this.slots.onChange(() => {
@@ -1066,6 +1067,7 @@ export class Controller {
   configureBot(...a: Parameters<BotActions["configureBot"]>) { return this.bots.configureBot(...a); }
   updateBot(...a: Parameters<BotActions["updateBot"]>) { return this.bots.updateBot(...a); }
   setBotPicture(...a: Parameters<BotActions["setBotPicture"]>) { return this.bots.setBotPicture(...a); }
+  loadBotStarted() { return this.bots.loadBotStarted(); }
   clearBotPicture(...a: Parameters<BotActions["clearBotPicture"]>) { return this.bots.clearBotPicture(...a); }
   copyBotPicture(...a: Parameters<BotActions["copyBotPicture"]>) { return this.bots.copyBotPicture(...a); }
   scheduleSuggestion(...a: Parameters<BotActions["scheduleSuggestion"]>) { return this.bots.scheduleSuggestion(...a); }
@@ -4220,6 +4222,7 @@ export class Controller {
   private async refreshList() {
     const convs = await this.store.listConversations().catch(() => this.state.convs);
     this.set({ convs });
+    void this.bots.loadBotStarted(); // what the bots handed to each other follows the list (nothing is read with no bot)
     this.schedulePoll();
   }
 

@@ -12,13 +12,13 @@ import {
 } from "../core/bot-engine";
 import { errMessage, type TurnResult } from "../core/loop";
 import { type AgentStore, K, convSummary, titleFrom } from "../core/store";
-import type { BotHandoffRule, BotTrigger, Conversation, DeadLetterEntry, KvStore, Recipe, Run, RunOptions } from "../core/types";
+import type { BotHandoffRule, BotTrigger, Conversation, DeadLetterEntry, KvStore, Recipe, Run, RunOptions, RunSummary } from "../core/types";
 import { DEFAULT_CHECKIN_PROMPT, LOCK_QUIET_MS, MAX_SHOWN_RECONCILE, botExtras, lockAt, routinesFor, scheduleSuggestion, scheduleArgsFromHint, type BotConfig, type BotExtrasInput, type BotStatus } from "./bot";
 import { toast } from "./common";
 import { botPictureSrc, readBotPicture } from "./images";
 import { registerBotSchedules } from "./controllerSchedules";
 import { zoneOffsetMinutes as zoneOffset } from "../core/bot-schedules";
-import type { BotPicture, RoutinesState, SavedRecipe, UiState } from "./uiState";
+import type { BotPicture, RoutinesState, SavedRecipe, StartedRun, UiState } from "./uiState";
 
 /** The person's words a release may need (see `AgentStore.recoverBotLock`). */
 export type RecoverBotOptions = { holderStopped?: boolean; resolvedRequests?: readonly string[]; reconciled?: boolean };
@@ -33,6 +33,9 @@ export function recipeIdFor(runId: string, title: string): string {
   for (const ch of runId) h = (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0;
   return `${slug}-${h.toString(36)}`.slice(0, 48);
 }
+
+/** How a run names the bot that handed it over: this prefix, then that bot's id. */
+const HANDOFF_SOURCE = "handoff:";
 
 /** What the bot actions use of the view's controller. */
 export interface BotHost {
@@ -63,6 +66,9 @@ export class BotActions {
   private deadLetterScope: string | undefined;
   /** Bots whose picture is being read right now, so a list that changes twice does not read it twice. */
   private picturesLoading = new Set<string>();
+  /** The read of handed-over runs that is going, and whether another was asked for meanwhile. */
+  private startedLoading: Promise<void> | undefined;
+  private startedAgain = false;
 
   constructor(private readonly h: BotHost) {}
 
@@ -167,6 +173,45 @@ export class BotActions {
     if (!(id in this.h.state.botPictures)) return;
     const { [id]: _gone, ...rest } = this.h.state.botPictures;
     this.h.set({ botPictures: rest });
+  }
+
+  /**
+   * Read the runs bots handed to other bots, grouped by the bot that handed them over. A run still marked as going
+   * is read whole for its owner's last report, so a view can tell one that nobody is running any more. The view's
+   * list is replaced only when it differs, so a quiet poll redraws nothing. Nothing is read while the list has no bot,
+   * and a call made while one is reading waits for that one and reads once more after it.
+   */
+  loadBotStarted(): Promise<void> {
+    if (this.startedLoading) { this.startedAgain = true; return this.startedLoading; }
+    const once = async (): Promise<void> => {
+      do { this.startedAgain = false; await this.readBotStarted(); } while (this.startedAgain && !this.disposed);
+    };
+    const loading = once().finally(() => { this.startedLoading = undefined; });
+    this.startedLoading = loading;
+    return loading;
+  }
+
+  private async readBotStarted(): Promise<void> {
+    const { h } = this;
+    if (!h.state.convs.some((c) => c.bot)) {
+      if (Object.keys(h.state.botStarted).length) h.set({ botStarted: {} });
+      return;
+    }
+    const listed = (await h.store.listRuns().catch((): RunSummary[] => [])).filter((r) => !r.dryRun && r.triggerSource?.startsWith(HANDOFF_SOURCE));
+    const read = await Promise.all(listed.map(async (r): Promise<[string, StartedRun]> => {
+      const going = r.status === "running" || r.status === "waiting";
+      const whole = going ? await h.store.getRun(r.id).catch(() => undefined) : undefined;
+      const beatAt = whole?.resume?.heartbeatAt;
+      return [(r.triggerSource ?? "").slice(HANDOFF_SOURCE.length), {
+        id: r.id, conversationId: r.conversationId, title: r.title, status: whole?.status ?? r.status, startedAt: r.startedAt,
+        ...((whole?.endedAt ?? r.endedAt) !== undefined ? { endedAt: whole?.endedAt ?? r.endedAt } : {}),
+        ...(beatAt !== undefined ? { beatAt } : {}),
+      }];
+    }));
+    if (this.disposed) return;
+    const botStarted: Record<string, StartedRun[]> = {};
+    for (const [from, run] of read) botStarted[from] = [...(botStarted[from] ?? []), run];
+    if (JSON.stringify(botStarted) !== JSON.stringify(h.state.botStarted)) h.set({ botStarted });
   }
 
   /**
