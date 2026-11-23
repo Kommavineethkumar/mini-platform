@@ -467,3 +467,32 @@ showed), `b49c03f1` (pictures).
   files under `target/debug/deps`. It did not rewrite `target/debug/mini` (still stamped 01:18:37 on 24 November, before
   the run). Nothing there was deleted or rebuilt afterwards. Every later cargo run in this pass sets `CARGO_TARGET_DIR`
   to the scratch folder's `target`, as items 1 to 5 did.
+
+### 6b. A stored identity for Portal team bots (done)
+
+- Server (`crates/mini-portal`): a team bot stores a `tagline` and an optional `look`. Two columns on `org_bots`, added
+  by the named migration `bot_identity`, following the way `orgs.shared_bots` was added (the base table is unchanged and
+  a hook adds the columns). Both fields are optional on create and on edit; a value outside the limits is refused with
+  `400` and a plain message. A stored look that cannot be read is served as no look. `docs/PORTAL_API.md` states the
+  change as additive.
+- Portal app (`apps/portal`): the card draws the stored look and shows the tagline under the name; the form edits both;
+  "Add to my Agent" hands them over as the new bot's identity. An older server's answer reads as no tagline and no look,
+  so the app keeps drawing the face from the bot's id as before.
+- Done by two sub-agents working at once on a contract written down first (field names, limits, how a field is cleared,
+  refusals). I read both diffs and re-ran every check myself.
+- One fault the pictures showed, fixed: at 360 px the cards stack, and each card was taller than its grid row by its own
+  padding, so the second card covered the bottom 16 px of the first. The card's height now counts its padding. The fault
+  was there before this piece (the height rule is older), and a taller card with a tagline made it visible. A test pins
+  it. Measured after the fix: cards at 12 to 239 and 251 to 425, no sideways scroll at 360 or 1100, light and dark.
+- Pictures: 12 in `/tmp/mini-bot-shots/portal-team-bot` (cards, the edit form, the new-bot form; 360 and 1100 wide;
+  light and dark). They come from a throwaway page that mounts the real card and form with made-up bots; the page was
+  removed afterwards. I looked at the narrow light cards and the narrow edit form in both themes, not all 12.
+- Where the server differs from the Agent, both stated in the change request: length is counted in Unicode characters,
+  not UTF-16 units, and "one character" for the mark is checked by rule because Rust has no grapheme segmenter here.
+- Ran and passed: `cargo test -p mini-portal` (613 passed, 0 failed, scratch target folder), `pnpm build` (catalog
+  repacked), `pnpm typecheck`, `pnpm lint` (ratchet unchanged: biome 12348, clippy 98). Portal app: 41 files, 443 tests.
+- Not checked: the form and card inside a running Portal against a real server; the host's tests against the repacked
+  catalog (left for the full gate in item 7). `cargo fmt --check` already fails on files this piece did not touch, and
+  the gate does not run it, so nothing was reformatted.
+- Left as it was: the limits are now written in three places (Agent, Portal server, Portal app), each naming the Agent's
+  file as the source. Item 6c is the shared module for the TypeScript side.
