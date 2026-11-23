@@ -9,6 +9,7 @@ import { BotFace } from "./BotFace";
 import { BotSettingsSheet, BotStudioModal, QuietChecks, RecoveryBanner, Responsibilities } from "./BotStudio";
 import { BotCreateSheet } from "./bots/Create";
 import { BotHeader } from "./bots/Header";
+import { BotProfileModal } from "./bots/ProfileSheet";
 import { BotWorking } from "./bots/Working";
 import { BotTurn, BotWelcome, botActor, botName } from "./bots/Thread";
 import { CommandPalette } from "./CommandPalette";
@@ -490,14 +491,15 @@ export function Chat({ c }: { c: Controller }) {
   const [showList, setShowList] = useState<boolean | null>(null);
   const listOpen = showList ?? (hosted ? false : wide);
   const [page, setPage] = useState<"chat" | "tasks" | "mail" | "work" | "playbooks">("chat");
-  // Bot Studio sheets: making a bot, and the open bot's settings.
-  const [studio, setStudio] = useState<"new" | "settings" | null>(null);
+  // The one bot sheet the chat owns: making a bot, or the settings of one bot, shown while that bot's chat is open.
+  const [studio, setStudio] = useState<"new" | { settings: string } | null>(null);
+  const settingsOf = studio && studio !== "new" ? studio.settings : undefined;
   const [worktreeOpen, setWorktreeOpen] = useState(false);
   // The palette and ⌘⇧W ask for this dialog through the controller.
   useEffect(() => { if (s.worktreeDialog) { setWorktreeOpen(true); c.set({ worktreeDialog: false }); } }, [s.worktreeDialog]);
   const convId = s.conv?.id;
   useEffect(() => setPage("chat"), [convId]);
-  useEffect(() => { if (studio === "settings") setStudio(null); }, [convId]);
+  useEffect(() => { if (settingsOf && settingsOf !== convId) setStudio(null); }, [convId]);
   const conv = s.conv;
   const currentRun = conv?.lastRunId ? s.runs[conv.lastRunId] : undefined;
   const liveRun = s.session.running && s.session.conversationId === conv?.id ? s.runs[s.session.runId ?? ""] : undefined;
@@ -524,6 +526,13 @@ export function Chat({ c }: { c: Controller }) {
   // Over the artwork the header is only its buttons, in the ink that reads on it.
   const onArt = hero ? "var(--on-art-2)" : undefined;
   const fail = (e: unknown) => c.set({ error: e instanceof Error ? e.message : String(e) });
+  /** Opens a bot's settings, in its own chat: another bot's chat is opened first, and nothing is left waiting if it cannot be. */
+  const editBot = (id: string) => {
+    setStudio({ settings: id });
+    if (id === convId) return;
+    const drop = () => setStudio((cur) => (cur && cur !== "new" && cur.settings === id ? null : cur));
+    void c.open(id).then((found) => { if (!found) drop(); }, (e) => { drop(); fail(e); });
+  };
   // A bot's turns are shown as its own: its avatar and name before them, its state on the working row.
   const actor = conv?.bot ? botActor(s, conv) : undefined;
   const imode = s.interactionMode ?? "act";
@@ -581,7 +590,7 @@ export function Chat({ c }: { c: Controller }) {
         </header>
         {page === "tasks" ? <Tasks c={c} onOpenChat={() => setPage("chat")} /> : page === "playbooks" ? <PlaybooksPage c={c} onOpenChat={() => setPage("chat")} /> : page === "mail" ? <MailView c={c} s={s} /> : page === "work" ? <WorkView c={c} s={s} /> : <>
         {conv && <BranchBar c={c} s={s} conv={conv} />}
-        {conv?.bot && <BotHeader c={c} s={s} conv={conv} onEdit={() => setStudio("settings")} />}
+        {conv?.bot && <BotHeader c={c} s={s} conv={conv} onEdit={() => editBot(conv.id)} />}
         {conv?.bot && <BotWorking key={`work-${conv.id}`} c={c} s={s} conv={conv} />}
         {conv?.bot && <RecoveryBanner key={`rec-${conv.id}`} c={c} s={s} conv={conv} />}
         {conv?.bot && <Responsibilities c={c} s={s} conv={conv} />}
@@ -593,7 +602,7 @@ export function Chat({ c }: { c: Controller }) {
             <NoModels c={c} />
           ) : !conv ? null : (
             <div class="ag-thread" aria-live="polite">
-              {conv.bot && !conv.items.length && <BotWelcome s={s} conv={conv} locked={noModels || !!s.failedSend} onSend={(text) => void c.send(text).catch(fail)} />}
+              {conv.bot && !conv.items.length && <BotWelcome s={s} conv={conv} locked={noModels || !!s.failedSend} onSend={(text) => void c.send(text).catch(fail)} onProfile={() => c.openBotProfile(conv.id)} />}
               {conv.items.map((it, i) =>
                 it.kind === "user" ? (
                   <div key={it.id} data-item={it.id} style={{ display: "contents" }}><UserMessage c={c} it={it} canEdit={editable(c, s, conv)} versions={v2 ? turnBranches(conv, it.id, i) : undefined} busy={!!s.sessions[conv.id]?.running} /></div>
@@ -601,7 +610,7 @@ export function Chat({ c }: { c: Controller }) {
                   <div class="note-line" key={it.id} data-item={it.id} role="status"><span>{it.text}</span></div>
                 ) : s.runs[it.runId] ? (
                   <div key={it.id} data-item={it.id} style={{ display: "contents" }}>
-                    {actor && conv.items[i - 1]?.kind !== "run" && <BotTurn s={s} conv={conv} />}
+                    {actor && conv.items[i - 1]?.kind !== "run" && <BotTurn s={s} conv={conv} onProfile={() => c.openBotProfile(conv.id)} />}
                     <RunBody run={s.runs[it.runId]} c={c} by={actor}
                     {...(v2 && it.runId === conv.lastRunId && !s.session.running ? {
                       onApprovePlan: (_r, mode) => void c.approvePlan(mode).catch(fail),
@@ -628,7 +637,8 @@ export function Chat({ c }: { c: Controller }) {
       {v2 && <BotStudioModal c={c} s={s} />}
       {studio === "new" && <BotCreateSheet c={c} s={s} onClose={() => setStudio(null)} />}
       {worktreeOpen && <WorktreeDialog c={c} onClose={() => setWorktreeOpen(false)} />}
-      {studio === "settings" && conv?.bot && <BotSettingsSheet key={conv.id} c={c} s={s} conv={conv} onClose={() => setStudio(null)} />}
+      {conv?.bot && settingsOf === conv.id && <BotSettingsSheet key={conv.id} c={c} s={s} conv={conv} onClose={() => setStudio(null)} />}
+      <BotProfileModal c={c} s={s} onEdit={editBot} />
     </div>
   );
 }

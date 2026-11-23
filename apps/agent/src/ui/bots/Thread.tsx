@@ -1,6 +1,7 @@
-// What makes a bot's chat its own: the introduction an empty chat opens with, the avatar and name beside its turns,
-// and who its runs are shown as coming from.
+// What makes a bot's chat its own: the introduction an empty chat opens with, the avatar and name beside its turns
+// (both open its profile), and who its runs are shown as coming from.
 import { Button } from "@mini/kit";
+import type { ComponentChildren } from "preact";
 import type { Conversation } from "../../core/types";
 import { BotFace } from "../BotFace";
 import { botStanding, botStateLine } from "../bot";
@@ -14,20 +15,30 @@ export const botName = (conv: Pick<Conversation, "title">): string => conv.title
 export const botByline = (conv: Pick<Conversation, "botIdentity" | "botRole">): string => conv.botIdentity?.tagline?.trim() || conv.botRole?.trim() || "Assistant";
 
 /**
+ * A bot's avatar and name where they stand for the bot itself: a button that opens its profile when there is one to
+ * open (`onProfile`), and plain otherwise (a bot that is still being made has none). Its children are drawn inside a
+ * button, so they are spans.
+ */
+export function BotWho({ name, class: cls, onProfile, children }: { name: string; class: string; onProfile?: () => void; children: ComponentChildren }) {
+  if (!onProfile) return <div class={cls}>{children}</div>;
+  return <button type="button" class={`${cls} bot-who`} title={`${name}'s profile`} aria-haspopup="dialog" onClick={onProfile}>{children}</button>;
+}
+
+/**
  * A bot's empty chat: the bot itself, large, with its name and byline, its greeting as the opening bubble, and its
  * starters as buttons. Choosing a starter sends it. `locked` (nothing can be sent now) dims the starters.
  */
-export function BotWelcome({ s, conv, locked, onSend }: { s: UiState; conv: Conversation; locked?: boolean; onSend: (text: string) => void }) {
+export function BotWelcome({ s, conv, locked, onSend, onProfile }: { s: UiState; conv: Conversation; locked?: boolean; onSend: (text: string) => void; onProfile?: () => void }) {
   const name = botName(conv);
   const greeting = conv.botIdentity?.greeting?.trim();
   const starters = (conv.botIdentity?.starters ?? []).map((t) => t.trim()).filter(Boolean);
   return (
     <div class="bot-welcome">
-      <div class="bot-welcome-id">
+      <BotWho class="bot-welcome-id" name={name} onProfile={onProfile}>
         <BotFace s={s} bot={conv} size="xl" />
-        <div class="bot-welcome-name">{name}</div>
-        <div class="bot-welcome-tagline">{botByline(conv)}</div>
-      </div>
+        <span class="bot-welcome-name">{name}</span>
+        <span class="bot-welcome-tagline">{botByline(conv)}</span>
+      </BotWho>
       {greeting && <div class="msg-agent bot-greeting">{greeting}</div>}
       {starters.length > 0 && (
         <ul class="bot-starters" aria-label={`Ways to start with ${name}`}>
@@ -39,12 +50,13 @@ export function BotWelcome({ s, conv, locked, onSend }: { s: UiState; conv: Conv
 }
 
 /** The bot's avatar (at rest) and name, once before a turn of its own. */
-export function BotTurn({ s, conv }: { s: UiState; conv: Conversation }) {
+export function BotTurn({ s, conv, onProfile }: { s: UiState; conv: Conversation; onProfile?: () => void }) {
+  const name = botName(conv);
   return (
-    <div class="bot-turn">
+    <BotWho class="bot-turn" name={name} onProfile={onProfile}>
       <BotFace s={s} bot={conv} size="sm" still />
-      <b>{botName(conv)}</b>
-    </div>
+      <b>{name}</b>
+    </BotWho>
   );
 }
 

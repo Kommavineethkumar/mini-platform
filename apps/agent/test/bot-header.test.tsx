@@ -111,13 +111,14 @@ describe("The bot's header: who it is and what it is doing", () => {
 });
 
 describe("The bot's header: one menu", () => {
-  it("has one menu button and no other header buttons", async () => {
+  it("has the bot itself (which opens its profile), one menu button and no other header buttons", async () => {
     const { c } = await setup();
     await header(c);
     const buttons = [...root.querySelectorAll<HTMLButtonElement>(".bot-presence > button, .bot-presence > .ib")];
-    expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual(["More for Scout"]);
-    expect(buttons[0]?.getAttribute("aria-haspopup")).toBe("menu");
-    expect(buttons[0]?.getAttribute("aria-expanded")).toBe("false");
+    expect(buttons.map((b) => b.getAttribute("aria-label") ?? b.getAttribute("title"))).toEqual(["Scout's profile", "More for Scout"]);
+    expect(buttons[0]?.getAttribute("aria-haspopup")).toBe("dialog");
+    expect(buttons[1]?.getAttribute("aria-haspopup")).toBe("menu");
+    expect(buttons[1]?.getAttribute("aria-expanded")).toBe("false");
     expect(button("Task controls")).toBeUndefined();
     expect(button("Open Bot Studio")).toBeUndefined();
   });

@@ -1,5 +1,6 @@
-// The bot's header over its chat: who it is (its avatar in its live state, its name and tagline), what it is doing in
-// words, and one menu for everything else (edit its profile, open Bot Studio, duplicate, export, delete).
+// The bot's header over its chat: who it is (its avatar in its live state, its name and tagline) and what it is doing
+// in words, which together open its profile, and one menu for everything else (edit its profile, open Bot Studio,
+// duplicate, export, delete).
 import { Dialog, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { useState } from "preact/hooks";
 import type { Conversation } from "../../core/types";
@@ -10,6 +11,7 @@ import { botStanding, botStateLine } from "../bot";
 import { toast } from "../common";
 import type { Controller, UiState } from "../controller";
 import { PackExport } from "./Fleet";
+import { BotWho, botName } from "./Thread";
 import { duplicateBot, errText } from "./actions";
 
 const MENU_WIDTH = 220;
@@ -40,12 +42,14 @@ export function BotHeader({ c, s, conv, onEdit }: { c: Controller; s: UiState; c
   const words = deleteWords(conv);
   return (
     <div class="bot-presence">
-      <BotFace s={s} bot={conv} size="lg" />
-      <div class="bot-presence-info">
-        <b class="bot-presence-name">{conv.title}</b>
-        <span class="muted bot-presence-tagline">{conv.botIdentity?.tagline?.trim() || conv.botRole || "Assistant"}</span>
-        <span class="bot-presence-state">{botStateLine(botStanding(s, conv))}</span>
-      </div>
+      <BotWho class="bot-presence-who" name={botName(conv)} onProfile={() => c.openBotProfile(conv.id)}>
+        <BotFace s={s} bot={conv} size="lg" />
+        <span class="bot-presence-info">
+          <b class="bot-presence-name">{conv.title}</b>
+          <span class="muted bot-presence-tagline">{conv.botIdentity?.tagline?.trim() || conv.botRole || "Assistant"}</span>
+          <span class="bot-presence-state">{botStateLine(botStanding(s, conv))}</span>
+        </span>
+      </BotWho>
       <IconButton icon="more" label={`More for ${name}`} haspopup="menu" expanded={!!menu}
         onClick={(e) => {
           const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
