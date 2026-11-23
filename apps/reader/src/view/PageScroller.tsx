@@ -6,7 +6,7 @@
 // layout sees the pane without it, and `.pages` sits inside it, so page 1 clears the toolbar at the top.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { PdfDocument } from "../pdf";
-import { anchorAt, layoutPages, pageAt, PAD, scrollTopFor, type Anchor, type Layout, type PageBox, type Size } from "./layout";
+import { anchorAt, centrePage, layoutPages, PAD, reportedPage, scrollTopFor, type Anchor, type Layout, type PageBox, type Size } from "./layout";
 import { boxStyle, PageView } from "./PageView";
 import { LIVE_PAGES, type RenderQueue } from "./renderQueue";
 import type { ViewState } from "./viewState";
@@ -50,11 +50,11 @@ function nearPages(l: Layout, top: number, left: number, view: Size): number[] {
   return l.boxes.filter((b) => b.y < y1 && b.y + b.h > y0 && b.x < x1 && b.x + b.w > x0).map((b) => b.page);
 }
 
-/** The `count` pages nearest `current` by page number (ties: the lower page). */
-function nearestPages(current: number, pages: number, count: number): Set<number> {
+/** The `count` pages nearest `centre` by page number (ties: the lower page). */
+function nearestPages(centre: number, pages: number, count: number): Set<number> {
   const out = new Set<number>();
   for (let d = 0; out.size < Math.min(count, pages) && d <= pages; d++) {
-    for (const p of [current - d, current + d]) if (p >= 1 && p <= pages && out.size < count) out.add(p);
+    for (const p of [centre - d, centre + d]) if (p >= 1 && p <= pages && out.size < count) out.add(p);
   }
   return out;
 }
@@ -86,7 +86,7 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, handle }: 
   const [sizes, setSizes] = useState<ReadonlyMap<number, Size>>(() => new Map());
   /** The newest sizes, including reports not rendered yet: the one place a reported size is compared with the stored one. */
   const sizesRef = useRef(sizes);
-  /** The visible area's origin in layout coordinates, kept only as often as the set of mounted pages changes. */
+  /** The visible area's origin in layout coordinates, kept only as often as the mounted pages or the centre page change. */
   const [at, setAt] = useState({ top: 0, left: 0 });
 
   // `layoutPages` reads `current` only in page mode (to pick the one row it lays out); elsewhere it is ignored, so a
@@ -110,7 +110,7 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, handle }: 
   const pageRef = useRef(view.page); pageRef.current = view.page;
   /** A `scrollToPage` waiting for a layout that has the page. */
   const pending = useRef<{ page: number; pos?: { x?: number; y?: number } } | null>(null);
-  /** Where the last jump or restore left the pane: at that spot the reported page stands, whatever the centre says. */
+  /** Where the last jump or restore left the pane: at that spot the reported page stands, whatever a fresh measure says. */
   const pin = useRef<{ top: number; left: number } | null>(null);
   /** The reading position on screen, kept by every scroll and every placement; put back whenever the layout changes. */
   const reading = useRef<Reading | null>(null);
@@ -147,12 +147,12 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, handle }: 
   // has already happened by now and may have clamped the scroll, so it keeps the position noted at the last scroll or placement.
   if (layout && layout !== layoutRef.current && pane === paneRef.current) reading.current = capture() ?? reading.current;
 
-  /** Re-derive the mounted pages from where the pane is scrolled. */
+  /** Re-derive the mounted pages and the centre page (live window, draw order) from where the pane is scrolled. */
   const refresh = useCallback(() => {
     const el = scrollPane(), l = layoutRef.current, p = paneRef.current;
     if (!el || !l || !p) return;
-    const top = layoutTop(el), left = layoutLeft(el);
-    const key = nearPages(l, top, left, inner(p)).join(",");
+    const top = layoutTop(el), left = layoutLeft(el), v = inner(p);
+    const key = `${nearPages(l, top, left, v).join(",")}|${centrePage(l, top, left, v)}`;
     if (key !== mountedKey.current) { mountedKey.current = key; setAt({ top, left }); }
   }, [layoutTop, layoutLeft]);
 
@@ -189,7 +189,7 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, handle }: 
     if (!onScreen) {
       // Reporting a page that is not on screen is worse than changing it.
       pin.current = null;
-      onPageRef.current(pageAt(l, top, left, v));
+      onPageRef.current(reportedPage(l, top, left, v, pageRef.current));
     } else if (reportDue.current) {
       // A user scroll is still to be reported; it may change the page, measured from the restored position.
       pin.current = null;
@@ -228,7 +228,7 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, handle }: 
         const kept = pin.current;
         if (kept && Math.abs(el.scrollTop - kept.top) < 1 && Math.abs(el.scrollLeft - kept.left) < 1) return;
         pin.current = null;
-        onPageRef.current(pageAt(l, layoutTop(el), layoutLeft(el), inner(p)));
+        onPageRef.current(reportedPage(l, layoutTop(el), layoutLeft(el), inner(p), pageRef.current));
       });
     };
     el.addEventListener("scroll", onScroll, { passive: true });
@@ -286,7 +286,9 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, handle }: 
   if (!layout || !p) return <div class="pages" ref={hostRef} data-mini-region="off" />;
 
   const near = new Set(nearPages(layout, at.top, at.left, inner(p)));
-  const live = nearestPages(view.page, view.pages, LIVE_PAGES);
+  // Drawing follows what is on screen, not the reported page: in a window showing many pages they can be far apart.
+  const centre = centrePage(layout, at.top, at.left, inner(p));
+  const live = nearestPages(centre, view.pages, LIVE_PAGES);
   const labelOf = (n: number): string => labels?.[n - 1] || String(n);
   const empty = (b: PageBox) => (
     <div key={b.page} class="page" data-page={b.page} role="group" aria-label={`Page ${labelOf(b.page)}`} style={boxStyle(b) as never} />
@@ -297,7 +299,7 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, handle }: 
       style={{ width: `${layout.width}px`, height: `${layout.height}px`, margin: `${p.top}px ${p.right}px ${p.bottom}px ${p.left}px` }}>
       {layout.boxes.map((b) => near.has(b.page)
         ? <PageView key={b.page} doc={doc} box={b} rotation={view.rotation} live={live.has(b.page)} label={labelOf(b.page)}
-            queue={queue} gen={gen} priority={Math.abs(b.page - view.page)} onSize={onSize} />
+            queue={queue} gen={gen} priority={Math.abs(b.page - centre)} onSize={onSize} />
         : empty(b))}
     </div>
   );

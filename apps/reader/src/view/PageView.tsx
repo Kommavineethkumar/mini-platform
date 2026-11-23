@@ -16,7 +16,7 @@ export interface PageViewProps {
   label: string;
   queue: RenderQueue;
   gen: number;
-  /** Queue priority while the page waits to be drawn: its distance in pages from the current page. */
+  /** Queue priority while the page waits to be drawn: its distance in pages from the page at the pane's centre. */
   priority: number;
   onSize(page: number, size: Size): void;
 }

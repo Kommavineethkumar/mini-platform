@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { anchorAt, layoutPages, pageAt, rowsOf, scrollTopFor, sizeOf, type LayoutInput } from "../src/view/layout";
+import { anchorAt, centrePage, layoutPages, reportedPage, rowsOf, scrollTopFor, sizeOf, type Layout, type LayoutInput } from "../src/view/layout";
 
 const base: LayoutInput = { pages: 2, sizes: new Map([[1, { w: 612, h: 792 }], [2, { w: 792, h: 612 }]]), rotation: 0, fit: "width", zoom: 1,
   scroll: "vertical", spread: "none", pane: { w: 824, h: 600 }, current: 1 };
@@ -77,7 +77,8 @@ describe("layoutPages", () => {
     expect(Number.isFinite(l.width) && Number.isFinite(l.height)).toBe(true);
     expect(anchorAt(l, 100)).toEqual({ page: 1, fy: 0 });
     expect(scrollTopFor(l, { page: 1, fy: 0 })).toBe(0);
-    expect(pageAt(l, 0, 0, base.pane)).toBe(1);
+    expect(centrePage(l, 0, 0, base.pane)).toBe(1);
+    expect(reportedPage(l, 0, 0, base.pane, 3)).toBe(1);
   });
 });
 
@@ -150,14 +151,84 @@ describe("unequal rows and edge cases", () => {
   });
 });
 
-describe("pageAt", () => {
+describe("centrePage", () => {
   it("returns the page under the pane centre, or the nearest box", () => {
     const l = layoutPages(base);
     const pane = { w: 824, h: 600 };
-    expect(pageAt(l, 0, 0, pane)).toBe(1);
-    expect(pageAt(l, l.boxes[1].y - 300 + 100, 0, pane)).toBe(2);
+    expect(centrePage(l, 0, 0, pane)).toBe(1);
+    expect(centrePage(l, l.boxes[1].y - 300 + 100, 0, pane)).toBe(2);
     // centre in the gap between boxes → nearest box
     const gapCentre = l.boxes[0].y + l.boxes[0].h + 2;
-    expect(pageAt(l, gapCentre - 300, 0, pane)).toBe(1);
+    expect(centrePage(l, gapCentre - 300, 0, pane)).toBe(1);
+  });
+});
+
+describe("reportedPage", () => {
+  // 10 equal pages, 100px tall, in a 400px pane: about three and a half fit at once.
+  const sq = (n: number): Layout => ({ width: 100, height: n * 110 + 2, boxes: Array.from({ length: n }, (_, i) => (
+    { page: i + 1, row: i, x: 0, y: 12 + i * 110, w: 100, h: 100, scale: 1 })) });
+  const tall = sq(10);
+  const pane = { w: 100, h: 400 };
+  const box = (l: Layout, n: number) => l.boxes.find((b) => b.page === n)!;
+
+  it("keeps the current page while it is fully visible", () => {
+    const top = box(tall, 3).y; // pages 3, 4, 5 whole; 6 partly
+    expect(reportedPage(tall, top, 0, pane, 3)).toBe(3);
+    expect(reportedPage(tall, top, 0, pane, 5)).toBe(5);
+    expect(reportedPage(tall, top - 5, 0, pane, 4)).toBe(4);
+  });
+  it("tolerates sub-pixel cuts of the kept page", () => {
+    expect(reportedPage(tall, box(tall, 3).y + 0.6, 0, pane, 3)).toBe(3);
+  });
+  it("when the kept page is cut off, the largest visible fraction wins", () => {
+    // page 3 loses 60px; 4, 5 and 6 are whole → tie → the lowest whole page
+    expect(reportedPage(tall, box(tall, 3).y + 60, 0, pane, 3)).toBe(4);
+    // page 3 off screen entirely
+    expect(reportedPage(tall, box(tall, 7).y - 50, 0, pane, 3)).toBe(7);
+  });
+  it("ties go to the lowest page number", () => {
+    // 2 and 6 partly shown; 3, 4, 5 whole → 3
+    expect(reportedPage(tall, box(tall, 2).y + 50, 0, { w: 100, h: 50 + 10 + 330 + 50 + 10 }, 9)).toBe(3);
+    // only halves of 4 and 5 show → tie → 4
+    const mid = box(tall, 4).y + 50;
+    expect(reportedPage(tall, mid, 0, { w: 100, h: 110 }, 9)).toBe(4);
+  });
+  it("a page taller than the pane wins with whatever fraction it shows", () => {
+    const l = layoutPages({ ...base, pages: 3, sizes: new Map(), pane: { w: 824, h: 600 } });
+    const b2 = box(l, 2);
+    expect(reportedPage(l, b2.y + 100, 0, { w: 824, h: 600 }, 1)).toBe(2);
+  });
+  it("falls back to the nearest box when nothing is visible", () => {
+    expect(reportedPage(tall, -1000, 0, pane, 5)).toBe(1);
+    expect(reportedPage(tall, tall.height + 1000, 0, pane, 5)).toBe(10);
+    expect(reportedPage(tall, 0, 0, { w: 100, h: 0 }, 5)).toBe(1);
+  });
+  it("at the end of the document a jump to the last page keeps it", () => {
+    // the pane cannot bring page 10 to the top: it bottoms out with 7..10 visible, 8, 9 and 10 whole
+    const bottom = tall.height - 400;
+    expect(reportedPage(tall, bottom, 0, pane, 10)).toBe(10);
+    expect(reportedPage(tall, bottom, 0, pane, 9)).toBe(9);
+    // from a page not on screen, the lowest whole page is reported
+    expect(reportedPage(tall, bottom, 0, pane, 2)).toBe(8);
+  });
+  it("two-up and cover spreads: both pages whole keeps current, else the lower page", () => {
+    for (const spread of ["two", "cover"] as const) {
+      const l = layoutPages({ ...base, pages: 6, sizes: new Map(), spread, fit: "page", pane: { w: 1236, h: 900 } });
+      const row = l.boxes.filter((b) => b.row === 1);
+      const [a, b] = row;
+      const top = a.y - 6;
+      expect(reportedPage(l, top, 0, { w: 1236, h: 900 }, b.page)).toBe(b.page);
+      expect(reportedPage(l, top, 0, { w: 1236, h: 900 }, 99)).toBe(a.page);
+    }
+  });
+  it("horizontal mode measures the visible width", () => {
+    const l = layoutPages({ ...base, pages: 5, sizes: new Map(), scroll: "horizontal", fit: "page", pane: { w: 824, h: 600 } });
+    const b3 = box(l, 3);
+    expect(reportedPage(l, 0, b3.x - 6, { w: 824, h: 600 }, 3)).toBe(3);
+    // 3 is cut on the left by half; 4 shows more of itself
+    expect(reportedPage(l, 0, b3.x + b3.w / 2, { w: 824, h: 600 }, 3)).toBe(4);
+  });
+  it("an empty layout reports page 1", () => {
+    expect(reportedPage({ boxes: [], width: 0, height: 0 }, 0, 0, pane, 4)).toBe(1);
   });
 });

@@ -158,8 +158,41 @@ export function scrollTopFor(l: Layout, a: Anchor): number {
   return box ? box.y + clamp(a.fy, 0, 1) * box.h : 0;
 }
 
+/**
+ * Slack, in CSS px, for "fully visible" and for ties between visible fractions: sub-pixel scroll and layout rounding
+ * stay well under one pixel, so a box cut by less than this still counts as whole and fractions closer than one
+ * pixel's worth of the box count as equal.
+ */
+export const VISIBLE_TOLERANCE_PX = 1;
+
+/**
+ * The page the reader reports (indicator, `onPage`). Keeps `current` while it is fully visible; otherwise the page
+ * showing the largest fraction of its own area (ties: the lower page); with nothing visible, the box nearest the centre.
+ */
+export function reportedPage(l: Layout, scrollTop: number, scrollLeft: number, pane: Size, current: number): number {
+  if (l.boxes.length === 0) return 1;
+  const y0 = finite(scrollTop, 0), x0 = finite(scrollLeft, 0);
+  const y1 = y0 + Math.max(0, finite(pane.h, 0)), x1 = x0 + Math.max(0, finite(pane.w, 0));
+  // Visible extent along one axis, snapped to the whole size when no more than the tolerance is hidden.
+  const shown = (lo: number, size: number, a: number, b: number): number => {
+    const v = Math.max(0, Math.min(lo + size, b) - Math.max(lo, a));
+    return v > 0 && size - v <= VISIBLE_TOLERANCE_PX ? size : v;
+  };
+  let best: PageBox | undefined;
+  let bestF = 0;
+  for (const b of l.boxes) {
+    const w = shown(b.x, b.w, x0, x1), h = shown(b.y, b.h, y0, y1);
+    if (w <= 0 || h <= 0) continue;
+    if (b.page === current && w === b.w && h === b.h) return current;
+    const f = (w * h) / Math.max(b.w * b.h, Number.MIN_VALUE);
+    const tie = VISIBLE_TOLERANCE_PX / Math.max(b.w, b.h, best?.w ?? 0, best?.h ?? 0, 1);
+    if (!best || f > bestF + tie || (Math.abs(f - bestF) <= tie && b.page < best.page)) { best = b; bestF = f; }
+  }
+  return best ? best.page : centrePage(l, y0, x0, pane);
+}
+
 /** The page covering the pane's centre, or the nearest box when the centre is in a gap or margin. */
-export function pageAt(l: Layout, scrollTop: number, scrollLeft: number, pane: Size): number {
+export function centrePage(l: Layout, scrollTop: number, scrollLeft: number, pane: Size): number {
   if (l.boxes.length === 0) return 1;
   const cx = finite(scrollLeft, 0) + finite(pane.w, 0) / 2;
   const cy = finite(scrollTop, 0) + finite(pane.h, 0) / 2;
