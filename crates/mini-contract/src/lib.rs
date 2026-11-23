@@ -1165,6 +1165,19 @@ pub trait Capability: Send + Sync {
     fn call(&self, call: CapCall) -> BoxFuture<'static, MiniResult<CapOutput>>;
 }
 
+/// One turn for a registered local agent (see [`HostEnv::local_model_complete`]).
+#[derive(Debug, Clone, Default)]
+pub struct LocalTurn {
+    /// The whole conversation as one prompt, for an agent that starts without any of it.
+    pub prompt: String,
+    /// The caller's name for the conversation. An agent kept from the conversation's last turn already
+    /// has what came before, so it is sent only the messages after its last reply. `None` starts a new
+    /// agent session every turn.
+    pub conversation: Option<String>,
+    /// The conversation's messages in order, each as its role and its text.
+    pub messages: Vec<(String, String)>,
+}
+
 /// What the host lends to capability providers and the worker runtime.
 pub trait HostEnv: Send + Sync {
     fn profile_dir(&self) -> PathBuf;
@@ -1195,7 +1208,9 @@ pub trait HostEnv: Send + Sync {
         Ok(Vec::new())
     }
 
-    fn local_model_complete(&self, _id: String, _model: String, _prompt: String) -> BoxFuture<'static, MiniResult<CapOutput>> {
+    /// Run one turn in the registered local agent `id`. `asker` is who the turn is for: when the agent
+    /// asks before making one of its own tool calls, the person is asked in that actor's name.
+    fn local_model_complete(&self, _id: String, _model: String, _turn: LocalTurn, _asker: Actor) -> BoxFuture<'static, MiniResult<CapOutput>> {
         Box::pin(async { Err(MiniError::not_found("Local model runtimes are unavailable.")) })
     }
 

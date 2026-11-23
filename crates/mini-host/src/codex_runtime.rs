@@ -1,0 +1,306 @@
+//! Codex's app server: one thread per started process and one `turn/start` per turn.
+//! Codex runs its own commands in a read-only sandbox. When it wants more than that it asks, the person
+//! is asked, and their answer is sent back. Its commands, file changes, tool calls and plan are passed
+//! on for the run to show.
+use crate::acp_registration::rpc;
+use crate::acp_turn::{
+    activity, clip, delta, done, reject_request, remember_tool, send, usage, Asker, Heard, Output,
+    Permission, PermissionAsk, ACTIVITY_LABEL_CHARS, ACTIVITY_TEXT_CHARS, PLAN_ENTRIES,
+};
+use serde_json::{json, Map, Value};
+use std::path::Path;
+use tokio::process::ChildStdin;
+use tokio::sync::mpsc;
+
+/// Opens the thread a started process's turns belong to, and returns its id.
+pub(crate) async fn open(
+    input: &mut ChildStdin,
+    output: &mut Output,
+    cwd: &Path,
+    model: &str,
+) -> Result<String, &'static str> {
+    rpc(
+        input,
+        output,
+        1,
+        "initialize",
+        json!({"clientInfo":{"name":"mini","version":env!("CARGO_PKG_VERSION")}}),
+    )
+    .await?;
+    send(input, json!({"method":"initialized"})).await?;
+    let thread = rpc(
+        input,
+        output,
+        2,
+        "thread/start",
+        json!({
+            "model":model,"cwd":cwd,"sandbox":"read-only","approvalPolicy":"on-request","ephemeral":true
+        }),
+    )
+    .await?;
+    thread["thread"]["id"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or("Codex did not start a thread.")
+}
+
+/// The request that gives Codex `text` as the person's next message on `thread`.
+pub(crate) fn prompt(id: u64, thread: &str, text: &str) -> Value {
+    json!({"id":id,"method":"turn/start","params":{
+        "threadId":thread,"input":[{"type":"text","text":text,"textElements":[]}]
+    }})
+}
+
+/// One of Codex's own steps, as the run shows it. Codex ran it with its own access; Mini did not run it
+/// and cannot check the report. `finished` is whether Codex says the step is over.
+fn tool_activity(item: &Value, finished: bool) -> Option<Value> {
+    let (title, kind) = match item["type"].as_str()? {
+        "commandExecution" => (item["command"].as_str()?.to_owned(), "execute"),
+        "fileChange" => {
+            let paths: Vec<&str> = item["changes"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|change| change["path"].as_str())
+                .collect();
+            let title = match paths.is_empty() {
+                true => "Change files".to_owned(),
+                false => format!("Change {}", paths.join(", ")),
+            };
+            (title, "edit")
+        }
+        "mcpToolCall" => {
+            let server = item["server"].as_str().unwrap_or_default();
+            (format!("{server}: {}", item["tool"].as_str()?), "other")
+        }
+        "webSearch" => {
+            let query = item["query"].as_str().unwrap_or_default();
+            (format!("Search the web: {query}"), "fetch")
+        }
+        _ => return None,
+    };
+    let status = match item["status"].as_str() {
+        Some("failed" | "declined") => "failed",
+        Some("completed") => "completed",
+        // A web search carries no status of its own.
+        None if finished => "completed",
+        _ => "in_progress",
+    };
+    let mut chunk = json!({
+        "type":"agent_tool",
+        "id":clip(item["id"].as_str()?, ACTIVITY_LABEL_CHARS),
+        "title":clip(&title, ACTIVITY_LABEL_CHARS),
+        "kind":kind,
+        "status":status,
+    });
+    if let Some(output) = item["aggregatedOutput"]
+        .as_str()
+        .filter(|out| !out.is_empty())
+    {
+        chunk["text"] = clip(output, ACTIVITY_TEXT_CHARS).into();
+    }
+    Some(chunk)
+}
+
+/// Codex's plan as the run shows it. Each update replaces the one before it.
+fn plan_activity(params: &Value) -> Option<Value> {
+    let entries: Vec<Value> = params["plan"]
+        .as_array()?
+        .iter()
+        .filter_map(|entry| {
+            let text = entry["step"].as_str().filter(|text| !text.is_empty())?;
+            let status = match entry["status"].as_str() {
+                Some("inProgress") => "in_progress",
+                Some("completed") => "completed",
+                _ => "pending",
+            };
+            Some(json!({"text":clip(text, ACTIVITY_LABEL_CHARS),"status":status}))
+        })
+        .take(PLAN_ENTRIES)
+        .collect();
+    Some(json!({"type":"agent_plan","entries":entries}))
+}
+
+/// What `total` counts beyond `before`. Codex counts tokens for the whole thread, and a kept thread
+/// has had turns before this one.
+fn since(total: &Value, before: &Value) -> Value {
+    let Some(total) = total.as_object() else {
+        return Value::Null;
+    };
+    let spent: Map<String, Value> = total
+        .iter()
+        .map(|(key, now)| {
+            let spent = match (now.as_u64(), before[key.as_str()].as_u64()) {
+                (Some(now), Some(before)) => now.saturating_sub(before).into(),
+                _ => now.clone(),
+            };
+            (key.clone(), spent)
+        })
+        .collect();
+    spent.into()
+}
+
+/// Puts Codex's request to go beyond its sandbox to the person, and sends their answer back.
+async fn answer(
+    input: &mut ChildStdin,
+    frame: &Value,
+    asker: &Asker<'_>,
+    heard: &Heard,
+) -> Result<(), &'static str> {
+    let params = &frame["params"];
+    let edits = frame["method"] == "item/fileChange/requestApproval";
+    // The command itself when the request carries it, otherwise what Codex reported for the step.
+    let reported = params["itemId"]
+        .as_str()
+        .and_then(|id| heard.labels.get(id))
+        .map(|(title, _)| title.as_str());
+    let title = params["command"]
+        .as_str()
+        .or(reported)
+        .or(params["reason"].as_str())
+        .unwrap_or_default();
+    let ask = PermissionAsk {
+        title: clip(title, ACTIVITY_TEXT_CHARS),
+        kind: if edits { "edit" } else { "execute" }.to_owned(),
+        offered: ["accept", "acceptForSession", "decline"]
+            .map(str::to_owned)
+            .to_vec(),
+    };
+    let decision = match asker.ask(ask).await {
+        Permission::Once => "accept",
+        Permission::Lasting => "acceptForSession",
+        Permission::Refused | Permission::Unanswered => "decline",
+    };
+    send(
+        input,
+        json!({"id":frame["id"],"result":{"decision":decision}}),
+    )
+    .await
+}
+
+/// Handles one frame of the turn that request `prompt` started. `Some` is the finished turn.
+/// `counted` is what Codex had counted when the turn began.
+pub(crate) async fn frame(
+    input: &mut ChildStdin,
+    frame: &Value,
+    prompt: u64,
+    counted: &mut Value,
+    tx: &mpsc::Sender<Value>,
+    asker: &Asker<'_>,
+    heard: &mut Heard,
+) -> Result<Option<Value>, &'static str> {
+    if frame["id"] == prompt && frame.get("error").is_some() {
+        return Err("Codex rejected the prompt. Check sign-in and model access.");
+    }
+    let params = &frame["params"];
+    match frame["method"].as_str() {
+        Some("item/agentMessage/delta") => heard.say(tx, &params["delta"]).await?,
+        Some("item/reasoning/summaryTextDelta" | "item/reasoning/textDelta") => {
+            delta(tx, "thinking", &params["delta"]).await?
+        }
+        Some(method @ ("item/started" | "item/completed")) => {
+            let item = &params["item"];
+            // A message after a step starts a new paragraph of the reply.
+            if method == "item/started" && item["type"] == "agentMessage" && !heard.said.is_empty()
+            {
+                heard.say(tx, &"\n\n".into()).await?;
+            }
+            let chunk = tool_activity(item, method == "item/completed");
+            if let Some(chunk) = &chunk {
+                remember_tool(&mut heard.labels, chunk);
+            }
+            activity(tx, chunk).await?;
+        }
+        Some("turn/plan/updated") => activity(tx, plan_activity(params)).await?,
+        Some("thread/tokenUsage/updated") => heard.tokens = params["tokenUsage"]["total"].clone(),
+        Some("turn/completed") => {
+            if params["turn"]["status"] != "completed" {
+                return Err(
+                    "The Codex turn failed or was interrupted. Check the account and try again.",
+                );
+            }
+            if heard.tokens.is_null() {
+                return Ok(Some(done("end_turn", Value::Null)));
+            }
+            let spent = usage(&since(&heard.tokens, counted));
+            *counted = std::mem::take(&mut heard.tokens);
+            return Ok(Some(done("end_turn", spent)));
+        }
+        Some("item/commandExecution/requestApproval" | "item/fileChange/requestApproval")
+            if !frame["id"].is_null() =>
+        {
+            answer(input, frame, asker, heard).await?
+        }
+        _ => reject_request(input, frame).await?,
+    }
+    Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_kept_thread_reports_only_what_this_turn_spent() {
+        let first = json!({"inputTokens":100,"cachedInputTokens":40,"outputTokens":10});
+        let second = json!({"inputTokens":260,"cachedInputTokens":140,"outputTokens":25});
+        assert_eq!(since(&first, &Value::Null), first);
+        assert_eq!(
+            since(&second, &first),
+            json!({"inputTokens":160,"cachedInputTokens":100,"outputTokens":15})
+        );
+        assert_eq!(since(&Value::Null, &first), Value::Null);
+    }
+
+    #[test]
+    fn codex_steps_are_reported_as_tool_calls() {
+        let started = json!({"type":"commandExecution","id":"e1","command":"/bin/zsh -lc ls","status":"inProgress","aggregatedOutput":null});
+        assert_eq!(
+            tool_activity(&started, false),
+            Some(
+                json!({"type":"agent_tool","id":"e1","title":"/bin/zsh -lc ls","kind":"execute","status":"in_progress"})
+            )
+        );
+        let ended = json!({"type":"commandExecution","id":"e1","command":"/bin/zsh -lc ls","status":"failed","aggregatedOutput":"ls: no such file"});
+        let chunk = tool_activity(&ended, true).unwrap();
+        assert_eq!(chunk["status"], "failed");
+        assert_eq!(chunk["text"], "ls: no such file");
+        let change = json!({"type":"fileChange","id":"f1","status":"declined","changes":[{"path":"a.txt"},{"path":"b.txt"}]});
+        let chunk = tool_activity(&change, true).unwrap();
+        assert_eq!(chunk["title"], "Change a.txt, b.txt");
+        assert_eq!(
+            (chunk["kind"].as_str(), chunk["status"].as_str()),
+            (Some("edit"), Some("failed"))
+        );
+        let search = json!({"type":"webSearch","id":"w1","query":"rust serde"});
+        assert_eq!(
+            tool_activity(&search, false).unwrap()["status"],
+            "in_progress"
+        );
+        assert_eq!(tool_activity(&search, true).unwrap()["status"], "completed");
+        // The reply and the reasoning are not steps.
+        assert_eq!(
+            tool_activity(&json!({"type":"agentMessage","id":"m1"}), true),
+            None
+        );
+    }
+
+    #[test]
+    fn the_plan_is_reported_in_the_words_every_agent_plan_uses() {
+        let params = json!({"plan":[
+            {"step":"Read the file","status":"completed"},
+            {"step":"Change it","status":"inProgress"},
+            {"step":"Check it","status":"pending"},
+            {"step":"","status":"pending"},
+        ]});
+        assert_eq!(
+            plan_activity(&params),
+            Some(json!({"type":"agent_plan","entries":[
+                {"text":"Read the file","status":"completed"},
+                {"text":"Change it","status":"in_progress"},
+                {"text":"Check it","status":"pending"},
+            ]}))
+        );
+        assert_eq!(plan_activity(&json!({})), None);
+    }
+}

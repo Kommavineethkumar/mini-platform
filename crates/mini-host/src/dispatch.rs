@@ -1,5 +1,6 @@
 //! Action dispatcher: resolve → rules / agent mode / side effect → allow, deny or request → execute.
 
+use crate::acp_turn::{Permission, PermissionAsk};
 use crate::apps;
 use crate::state::{HostState, PendingUi, S};
 use mini_contract::{
@@ -417,6 +418,70 @@ pub fn get_request(state: &HostState, id: &str) -> MiniResult<ApprovalRequest> {
         let _ = state.decided.send(r.id.clone());
     }
     Ok(r)
+}
+
+/// Close a request whose asker stopped waiting, so it leaves the person's inbox. A request that was
+/// already answered is left as it is.
+pub fn withdraw_request(state: &HostState, id: &str) {
+    let Ok(Some(mut r)) = state.store.request_get(id) else { return };
+    if r.status != RequestStatus::Pending {
+        return;
+    }
+    r.status = RequestStatus::Expired;
+    if state.store.request_update(&r).is_ok() {
+        state.emit(Event::new("request.decided", json!({ "request": r })));
+        let _ = state.decided.send(r.id.clone());
+    }
+}
+
+/// Withdraws a request when its asker goes away, answered or not (see [`withdraw_request`]).
+struct WithdrawOnDrop {
+    state: S,
+    id: String,
+}
+
+impl Drop for WithdrawOnDrop {
+    fn drop(&mut self) {
+        withdraw_request(&self.state, &self.id);
+    }
+}
+
+/// Ask the person whether the local agent `agent` may make one of its own tool calls, and wait for the
+/// answer. The agent runs the tool with its own access, outside Mini, so there is no action or
+/// permission to name: "always allow" stores no rule here and lasts only as long as the agent keeps it.
+/// If the turn is dropped while this waits, the request is withdrawn.
+pub(crate) async fn agent_permission(state: &S, asker: &Actor, agent: &str, ask: PermissionAsk) -> Permission {
+    let summary = if ask.title.is_empty() {
+        format!("{agent} wants to use one of its own tools")
+    } else {
+        format!("{agent} wants to use its own tool: {}", ask.title)
+    };
+    let risk = match ask.kind.as_str() {
+        "read" | "search" | "think" => Risk::Low,
+        "edit" | "delete" | "move" | "execute" => Risk::High,
+        _ => Risk::Medium,
+    };
+    let (app_id, task) = match asker {
+        Actor::Agent { run_id, app_id } => (Some(app_id.as_str()), Some(run_id.as_str())),
+        Actor::App { app_id } => (Some(app_id.as_str()), None),
+        _ => (None, None),
+    };
+    let detail = json!({
+        "agent": agent,
+        "tool": ask.kind,
+        "agentOffers": ask.offered,
+        "about": "The agent runs this with its own access, outside Mini. A lasting choice is kept by the agent, not by Mini.",
+    });
+    let request = new_request(RequestKind::Action, asker, app_id, None, None, summary, detail, risk, task);
+    let Ok(request) = create_request(state, request) else { return Permission::Unanswered };
+    let _withdraw = WithdrawOnDrop { state: state.clone(), id: request.id.clone() };
+    let Ok(decided) = wait_request(state, &request.id, MAX_WAIT_MS).await else { return Permission::Unanswered };
+    match (decided.status, decided.decision) {
+        (RequestStatus::Denied, _) => Permission::Refused,
+        (RequestStatus::Allowed, Some(Decision::AllowOnce)) => Permission::Once,
+        (RequestStatus::Allowed, Some(Decision::AllowTask | Decision::AllowTaskSite | Decision::AllowAlways)) => Permission::Lasting,
+        _ => Permission::Unanswered,
+    }
 }
 
 /// Wait until the request leaves `pending`, or `timeout_ms` passes.
