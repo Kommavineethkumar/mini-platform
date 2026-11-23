@@ -375,6 +375,18 @@ async fn wait_loaded(rx: &mut mpsc::UnboundedReceiver<Value>, id: &str, url_part
     .await;
 }
 
+/// Waits until the page is at exactly `url`: the frame navigated there, then loaded. `wait_loaded` is not enough between
+/// history steps: "/" is part of every URL, and each load reports `loaded` more than once, so an extra `loaded` of the page
+/// being left can satisfy it while the step is still committing, and Chrome refuses a step sent then.
+async fn wait_arrived(rx: &mut mpsc::UnboundedReceiver<Value>, id: &str, url: &str) {
+    for event in ["navigated", "loaded"] {
+        wait_for(rx, &format!("{event} {url}"), 30, |e| {
+            e["type"] == "webview.event" && e["id"] == id && e["event"] == event && e["url"].as_str() == Some(url)
+        })
+        .await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn history_reports_navigation_and_noop() {
     if !have_chrome() { return; }
@@ -392,13 +404,13 @@ async fn history_reports_navigation_and_noop() {
     assert_eq!(r.body["navigated"], false, "{}", r.body);
     let r = t.wv(&tok, "navigate", json!({ "id": id, "url": t.page("/second") })).await;
     assert_eq!(r.status, 200, "{}", r.body);
-    wait_loaded(&mut ev, &id, "/second").await;
+    wait_arrived(&mut ev, &id, &t.page("/second")).await;
     let r = t.wv(&tok, "back", json!({ "id": id })).await;
     assert_eq!(r.body["navigated"], true, "{}", r.body);
-    wait_loaded(&mut ev, &id, "/").await;
+    wait_arrived(&mut ev, &id, &t.page("/")).await;
     let r = t.wv(&tok, "forward", json!({ "id": id })).await;
     assert_eq!(r.body["navigated"], true, "{}", r.body);
-    wait_loaded(&mut ev, &id, "/second").await;
+    wait_arrived(&mut ev, &id, &t.page("/second")).await;
     let r = t.wv(&tok, "forward", json!({ "id": id })).await;
     assert_eq!(r.body["navigated"], false, "{}", r.body);
     assert_eq!(t.wv(&tok, "close", json!({ "id": id })).await.status, 200);
