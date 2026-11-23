@@ -3377,6 +3377,15 @@ export class Controller {
     this.set({ studioOpen: false });
   }
 
+  /** Open a bot's profile: who it is, what it can do, what makes it run and how it is doing. */
+  openBotProfile(botId: string) {
+    this.set({ profileBotId: botId });
+  }
+
+  closeBotProfile() {
+    this.set({ profileBotId: undefined });
+  }
+
   /**
    * Put the saved message back in the composer; it never starts a run. An ordinary one keeps its stored copy until the
    * person clears it. A bot's journaled one is checked against the journal as it is now, under the bot's claim (none can

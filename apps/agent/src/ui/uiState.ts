@@ -315,6 +315,8 @@ export interface UiState {
   /** The bot Bot Studio shows (absent: a new bot). */
   studioBotId?: string;
   studioTab: BotStudioTab;
+  /** The bot whose profile is open (absent: none is). */
+  profileBotId?: string;
   /** The messages waiting behind each chat's run, by chat id (from the sessions' `queue` events). */
   queuedMessages: Record<string, QueuedMessage[]>;
   /** Prompt templates: the person's saved ones first, then the built-in ones. */

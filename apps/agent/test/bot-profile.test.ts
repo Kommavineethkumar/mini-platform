@@ -82,6 +82,14 @@ describe("botProfile", () => {
     expect(p.runs).toEqual(["Weekdays at 09:00", "When it is mentioned", "Every 15 minutes", "Friday wrap-up"]);
   });
 
+  it("says once what two triggers or routines say alike", () => {
+    const p = profile(
+      { botTriggers: [trigger({ scheduleHint: "Weekdays at 09:00" }), trigger({ id: "t2", scheduleHint: "weekdays at 09:00" })] },
+      { routines: [routine({ describe: "Weekdays at 09:00" }), routine({ id: "r2", describe: "Every 15 minutes" })] },
+    );
+    expect(p.runs).toEqual(["Weekdays at 09:00", "Every 15 minutes"]);
+  });
+
   it("says a bot with nothing set up runs only when it is messaged", () => {
     expect(profile().runs).toEqual(["Only when you message it."]);
   });

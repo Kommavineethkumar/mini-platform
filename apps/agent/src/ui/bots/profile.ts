@@ -58,7 +58,8 @@ function whatRunsIt(conv: Conversation, routines: readonly BotRoutine[]): string
     ...triggers.filter((t) => t.enabled).map(triggerWords),
     ...routines.filter((r) => r.enabled).map((r) => r.describe?.trim() || r.label.trim()).filter(Boolean),
   ];
-  if (on.length) return on;
+  // Two that read the same are said once: the profile says when the bot runs, not how many things make it.
+  if (on.length) return [...new Set(on)];
   return triggers.length || routines.length ? [ALL_OFF] : [ON_MESSAGE];
 }
 

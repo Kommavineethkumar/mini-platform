@@ -26,6 +26,7 @@ import { MemoryInspector } from "./bots/Memory";
 import { ScopePicker } from "./bots/ScopePicker";
 import { PERSONAS, TRIAGE_HINT, botModelOptions, personaLabel } from "./bots/options";
 import { TestBench, type BenchSeed } from "./bots/TestBench";
+import { useBot } from "./bots/useBot";
 import { EMPTY_CONDITIONS, HandoffConditions, NextRuns, TimeZoneSelect, TriggerSnippet, conditionsOf, handoffConditionWords, type HandoffConditionDraft } from "./bots/Workflow";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/^Error:\s*/, "");
@@ -175,25 +176,6 @@ const CUSTOM_PERSONA_SNIPPET = "Tone: (describe how this bot should sound).";
 
 const TRIGGER_KIND: Record<BotTriggerKind, string> = { schedule: "Schedule", event: "App event", webhook: "Webhook", heartbeat: "Heartbeat", mention: "@mention" };
 const HANDOFF_ON: Record<BotHandoffRule["on"], string> = { always: "On finish", escalation: "On escalation", keyword: "On keyword", explicit: "When the bot decides" };
-
-/**
- * The full bot the Studio shows: the open chat when it is that bot, otherwise read from the store (the chat that is open
- * stays open). `missing` once the store says there is no such bot.
- */
-function useStudioBot(c: Controller, s: UiState, id: string | undefined, given?: Conversation) {
-  const [loaded, setLoaded] = useState<Conversation | null | undefined>(undefined);
-  const [rev, setRev] = useState(0);
-  const live = !id ? undefined : s.conv?.id === id && s.conv.bot ? s.conv : given?.id === id ? given : undefined;
-  const updatedAt = s.convs.find((x) => x.id === id)?.updatedAt;
-  useEffect(() => {
-    if (!id || live) return;
-    let on = true;
-    void c.store.getConversation(id).then((v) => { if (on) setLoaded(v?.bot ? v : null); }, () => { if (on) setLoaded(null); });
-    return () => { on = false; };
-  }, [id, !!live, rev, updatedAt]);
-  const mine = loaded && loaded.id === id ? loaded : undefined;
-  return { conv: live ?? mine, missing: !!id && !live && loaded === null, reload: () => setRev((n) => n + 1) };
-}
 
 function NumField({ label, value, bound, hint, placeholder, onChange }: { label: string; value: number | undefined; bound: BotBound; hint?: string; placeholder?: string; onChange: (v: number | undefined) => void }) {
   const id = useFieldId("bs-num");
@@ -926,7 +908,7 @@ function StudioPanels({ c, s, conv, tab, onTab, reload }: { c: Controller; s: Ui
 /** The master-detail Studio: every bot and the templates on the left, the picked bot (or a new one) on the right. */
 function BotStudioShell({ c, s, botId, tab, given, onSelect, onTab }: { c: Controller; s: UiState; botId: string | undefined; tab: BotStudioTab; given?: Conversation; onSelect: (id: string | undefined) => void; onTab: (t: BotStudioTab) => void }) {
   const bots = s.convs.filter((x) => x.bot);
-  const { conv, missing, reload } = useStudioBot(c, s, botId, given);
+  const { conv, missing, reload } = useBot(c, s, botId, given);
   const [bp, setBp] = useState(BLANK_TEMPLATE);
   // Without a bot picked the Studio opens on the fleet; a template, a ready-made bot or "New bot" swaps it for the create flow.
   const [home, setHome] = useState(true);

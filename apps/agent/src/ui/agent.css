@@ -246,9 +246,11 @@ button.bot-working-open:hover { background: var(--wash); }
 
 /* A bot's own chat: the introduction an empty chat opens with, its name before its turns, its working row. */
 .bot-welcome { display: flex; flex-direction: column; gap: 14px; padding-top: 18px; }
-.bot-welcome-id { display: grid; justify-items: center; gap: 4px; text-align: center; overflow-wrap: anywhere; }
-.bot-welcome-name { margin-top: 8px; font-size: var(--fs-head); font-weight: 650; }
-.bot-welcome-tagline { color: var(--ink2); font-size: var(--fs-body); }
+.bot-welcome-id, .bot-profile-id { display: grid; justify-items: center; gap: 4px; text-align: center; overflow-wrap: anywhere; }
+.bot-welcome-name, .bot-profile-name { margin-top: 8px; font-size: var(--fs-head); font-weight: 650; }
+.bot-welcome-tagline, .bot-profile-tagline { color: var(--ink2); font-size: var(--fs-body); }
+.bot-profile-about { margin: 0; color: var(--ink2); font-size: var(--fs-body); text-align: center; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bot-profile-lines { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; color: var(--ink2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .bot-greeting { white-space: pre-wrap; }
 .bot-starters { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .bot-starters li { min-width: 0; max-width: 100%; }
