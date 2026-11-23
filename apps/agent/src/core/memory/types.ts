@@ -65,6 +65,33 @@ export interface MemoryItem {
   /** An episode kept 90 days instead of 30. */
   kept?: boolean;
   expiresAt?: number;
+  /** Other words someone might search this by (8 at most, 40 characters each). Indexed, never shown to the model as text. */
+  aliases?: string[];
+  /** What the item is about: files group by it. */
+  about?: About;
+  /** A roll-up of finished tasks. `parts` is the source of `text`, so one part can be removed and the text rebuilt. */
+  digest?: Digest;
+}
+
+/** The person, organisation or decision an item is about. */
+export interface About {
+  kind: "person" | "org" | "decision";
+  name: string;
+}
+export const ABOUT_KINDS: About["kind"][] = ["person", "org", "decision"];
+
+export interface DigestPart {
+  /** The episode this line came from. */
+  id: string;
+  chats: string[];
+  text: string;
+}
+
+export interface Digest {
+  period: "day" | "week";
+  from: number;
+  to: number;
+  parts: DigestPart[];
 }
 
 /** What the current chat knows about where it is. `org` is set in an organisation's workspace. */
@@ -100,6 +127,9 @@ export interface SaveRequest {
   aboutMe?: boolean;
   pinned?: boolean;
   kept?: boolean;
+  /** Other words to find it by; cleaned and screened like the text. */
+  aliases?: string[];
+  about?: About;
 }
 
 export interface SaveResult {
@@ -118,11 +148,21 @@ export interface SaveResult {
 export interface LogEntry {
   id: string;
   at: number;
-  op: "add" | "edit" | "supersede" | "forget" | "pin" | "accept" | "decline" | "fade" | "revive" | "expire";
+  op: "add" | "edit" | "supersede" | "forget" | "pin" | "accept" | "decline" | "fade" | "revive" | "expire" | "alias" | "retire" | "digest";
   itemId: string;
   by: Author;
-  /** Kept only for edit and supersede, so they can be undone. Never for forget. */
+  /** Kept only for edit, supersede, alias and retire, so they can be undone. Never for forget. */
   before?: MemoryItem;
+  /** The Dream pass that made this change, so one pass can be undone as a whole. */
+  run?: string;
+}
+
+/** The one-pager a Dream pass wrote for a scope. `basis` maps item id to its `updatedAt` when the page was written. */
+export interface Page {
+  text: string;
+  at: number;
+  by: "dream";
+  basis: Record<string, number>;
 }
 
 export interface Shard {
@@ -133,4 +173,7 @@ export interface Shard {
   sweptAt?: number;
   /** Texts the person declined, so they are not proposed again for a while: `[normalized text, until]`. */
   declined?: [string, number][];
+  /** When a Dream pass last tidied this shard. */
+  dreamedAt?: number;
+  page?: Page;
 }

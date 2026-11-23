@@ -1,5 +1,5 @@
 // The memory actions' logic (remember, forget, recall), kept apart from the worker so tests can run it on a fake store.
-import { MEMORY_TYPES, SCOPE_KINDS, type MemoryContext, type MemoryType, type SaveRequest, type ScopeKind, type Who } from "./types";
+import { ABOUT_KINDS, MEMORY_TYPES, SCOPE_KINDS, type About, type MemoryContext, type MemoryType, type SaveRequest, type ScopeKind, type Who } from "./types";
 import { MemoryEngine } from "./engine";
 import { publicItem } from "./inject";
 
@@ -32,6 +32,25 @@ export interface RememberInput {
   replaces?: string;
   importance?: number;
   aboutMe?: boolean;
+  /** Other words someone might ask for this by ("pasta" for a note about carbonara). */
+  aliases?: unknown;
+  /** The person, organisation or decision the note is about: `{ kind, name }`. */
+  about?: unknown;
+}
+
+function aboutOf(v: unknown): About | undefined {
+  if (v === undefined || v === null) return undefined;
+  const o = v as { kind?: unknown; name?: unknown };
+  const kind = typeof v === "object" ? oneOf(o.kind, ABOUT_KINDS) : undefined;
+  const name = str(o.name)?.trim();
+  if (!kind || !name) bad(`about must be { kind: one of ${ABOUT_KINDS.join(", ")}, name }`);
+  return { kind: kind!, name: name! };
+}
+
+function aliasesOf(v: unknown): string[] | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (!Array.isArray(v) || v.some((a) => typeof a !== "string")) bad("aliases must be a list of short words or phrases");
+  return v as string[];
 }
 
 export async function remember(engine: MemoryEngine, input: RememberInput | undefined, c: Caller) {
@@ -49,6 +68,8 @@ export async function remember(engine: MemoryEngine, input: RememberInput | unde
     importance: typeof input?.importance === "number" ? input.importance : undefined,
     aboutMe: input?.aboutMe === true,
     kept: task ? true : undefined,
+    aliases: aliasesOf(input?.aliases),
+    about: aboutOf(input?.about),
   };
   const r = await engine.save(req, c.ctx, c.who);
   if (r.status === "refused") bad(r.reason ?? "That was not saved.", { reason: r.code });

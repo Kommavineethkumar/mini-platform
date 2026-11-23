@@ -9,12 +9,12 @@
 // Each shard also keeps a short change log (for Undo) that never holds the text of a forgotten item. Everything is
 // written through kv, so the sealing of kv values (data protection DP3) covers it without a change here.
 import type { KvStore } from "../types";
-import { BM25_MIN, BM25_REL_MIN, cleanText, guessType, newItemId, normalize, retentionScore, scopeBoost, scopeLabel } from "./helpers";
+import { BM25_MIN, BM25_REL_MIN, cleanAbout, cleanAliases, cleanText, guessType, mergeAliases, newItemId, normalize, retentionScore, scopeBoost, scopeLabel, searchText } from "./helpers";
 import { DEFAULT_MEMORY_CONFIG, DAY, type MemoryConfig } from "./config";
 import { screen, webRisk } from "./safety";
 import { findReplaced, relate } from "./slots";
 import { Bm25, contentSet, tokenEstimate, tokens } from "./text";
-import { MEMORY_TYPES, type LogEntry, type MemoryContext, type MemoryItem, type MemoryType, type SaveRequest, type SaveResult, type ScopeKind, type Shard, type Source, type Who } from "./types";
+import { MEMORY_TYPES, type About, type LogEntry, type MemoryContext, type MemoryItem, type MemoryType, type SaveRequest, type SaveResult, type ScopeKind, type Shard, type Source, type Who } from "./types";
 
 export class MemoryError extends Error {
   code: string;
@@ -295,9 +295,10 @@ export class MemoryEngine {
     }));
   }
 
-  private make(o: { type: MemoryType; text: string; detail?: string; scope: ScopeKind; scopeId?: string; author: MemoryItem["author"]; source: Source; chats: string[]; status: MemoryItem["status"]; now: number; ctx?: MemoryContext; importance?: number }): MemoryItem {
+  private make(o: { type: MemoryType; text: string; detail?: string; scope: ScopeKind; scopeId?: string; author: MemoryItem["author"]; source: Source; chats: string[]; status: MemoryItem["status"]; now: number; ctx?: MemoryContext; importance?: number; aliases?: string[]; about?: About }): MemoryItem {
     return {
       id: this.newId(), type: o.type, text: o.text, ...(o.detail ? { detail: o.detail } : {}), scope: o.scope, ...(o.scopeId ? { scopeId: o.scopeId } : {}),
+      ...(o.aliases?.length ? { aliases: o.aliases } : {}), ...(o.about ? { about: o.about } : {}),
       author: o.author, source: o.source, chats: o.chats,
       origin: { ...(o.ctx?.workspace ? { workspace: o.ctx.workspace } : {}), ...(o.ctx?.org ? { org: o.ctx.org } : {}), ...(o.ctx?.project ? { project: o.ctx.project } : {}) },
       createdAt: o.now, updatedAt: o.now, validFrom: o.now, uses: 0, importance: o.importance ?? 3, status: o.status, pinned: false,
@@ -343,7 +344,7 @@ export class MemoryEngine {
     if (o.since) cand = cand.filter((i) => i.updatedAt >= o.since!);
     const q = tokens(query);
     const hasQuery = contentSet(query).size > 0;
-    const docs = cand.map((i) => ({ id: i.id, tokens: tokens(i.type === "episode" ? `${i.text} ${i.detail ?? ""}` : i.text) }));
+    const docs = cand.map((i) => ({ id: i.id, tokens: tokens(searchText(i)) }));
     const bm = new Bm25(docs).score(q);
     const max = Math.max(0, ...bm.values());
     const out: Hit[] = [];
@@ -372,6 +373,8 @@ export class MemoryEngine {
     if (byId.length) return byId;
     const exact = out.filter((x) => normalize(x.item.text) === q);
     if (exact.length) return exact;
+    const alias = out.filter((x) => x.item.aliases?.includes(q));
+    if (alias.length) return alias;
     return out.filter((x) => normalize(x.item.text).includes(q) || (x.item.detail && normalize(x.item.detail).includes(q)));
   }
 
@@ -418,6 +421,8 @@ export class MemoryEngine {
       const typed = who.author === "person";
       const v = screen(detail ? `${text}\n${detail}` : text, { typedByPerson: typed });
       if (!v.ok) return { status: "refused", code: v.code, reason: v.reason };
+      const aliases = cleanAliases(req.aliases, text, { typedByPerson: typed });
+      const about = cleanAbout(req.about, { typedByPerson: typed });
       const type: MemoryType = req.type && MEMORY_TYPES.includes(req.type) ? req.type : guessType(text);
       const place = this.placement(req, ctx, who, type);
       const loc = place.loc;
@@ -467,6 +472,10 @@ export class MemoryEngine {
           it.uses++;
           if (it.status === "dormant") (it.status = "active"), (it.dormantAt = undefined);
           if (typed) it.author = "person";
+          // Other words for the same thing are kept, so the note is found by them next time.
+          const merged = mergeAliases(it.aliases, cleanAliases(aliases, it.text, { typedByPerson: typed }));
+          if (merged) it.aliases = merged;
+          if (about && !it.about) it.about = about;
           await this.store(loc, shard, { aboutMe: req.aboutMe });
           return { status: "duplicate", item: it };
         }
@@ -506,7 +515,7 @@ export class MemoryEngine {
         kind: who.author === "person" ? "sheet" : who.author === "external" ? "external" : who.author === "import" ? "migration" : "run",
         at: now, ...(who.runId ? { runId: who.runId } : {}), ...(who.chatId ? { chatId: who.chatId } : {}), ...(who.web?.length ? { web: who.web.slice(0, 3) } : {}), ...(who.flagged ? { flagged: true } : {}),
       };
-      const item = this.make({ type, text, detail, scope: loc.scope, scopeId: loc.id, author: who.author, source, chats: who.chatId ? [who.chatId] : [], status, now, ctx, importance: clampInt(req.importance, 1, 5, 3) });
+      const item = this.make({ type, text, detail, scope: loc.scope, scopeId: loc.id, author: who.author, source, chats: who.chatId ? [who.chatId] : [], status, now, ctx, importance: clampInt(req.importance, 1, 5, 3), aliases, about });
       if (why) item.why = why;
       if (req.pinned) item.pinned = true;
       if (type === "episode") {
@@ -600,6 +609,10 @@ export class MemoryEngine {
       const e: LogEntry = { id: this.newId(), at: now, op: "edit", itemId: id, by: "person", before: structuredClone(item) };
       shard.log.push(e);
       item.text = t;
+      // An alias the new wording already says is no longer another word for it.
+      const aliases = cleanAliases(item.aliases, t, { typedByPerson: true });
+      if (aliases.length) item.aliases = aliases;
+      else delete item.aliases;
       item.updatedAt = now;
       item.author = "person";
       if (item.status === "dormant") (item.status = "active"), (item.dormantAt = undefined);

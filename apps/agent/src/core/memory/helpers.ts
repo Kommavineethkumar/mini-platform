@@ -1,6 +1,8 @@
 // Small pure helpers for the memory engine.
 import { DAY, type MemoryConfig } from "./config";
-import type { MemoryContext, MemoryItem, MemoryType, ScopeKind } from "./types";
+import { screen } from "./safety";
+import { contentSet } from "./text";
+import { ABOUT_KINDS, type About, type MemoryContext, type MemoryItem, type MemoryType, type ScopeKind } from "./types";
 
 /** A document must score at least this much BM25 to be recalled for a query (a single weak word is not enough). */
 export const BM25_MIN = 0.01;
@@ -18,6 +20,68 @@ export function cleanText(raw: unknown, max: number): string {
   if (!t) throw new Error("text is required");
   if (t.length > max) throw new Error(`A memory is at most ${max} characters; say it shorter.`);
   return t;
+}
+
+export const MAX_ALIASES = 8;
+export const MAX_ALIAS = 40;
+export const MAX_ABOUT = 80;
+
+/**
+ * Other words an item can be found by: lower-cased, de-duplicated, at most 8 of 40 characters. An alias whose words are
+ * all in the text already adds nothing and is dropped, and so is one the safety screen would refuse as text (a bad alias
+ * never refuses the save; it is just not kept).
+ */
+export function cleanAliases(raw: unknown, text: string, o: { typedByPerson?: boolean } = {}): string[] {
+  if (!Array.isArray(raw)) return [];
+  const have = contentSet(text);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const r of raw) {
+    if (out.length >= MAX_ALIASES) break;
+    if (typeof r !== "string") continue;
+    let a: string;
+    try {
+      a = normalize(cleanText(r, MAX_ALIAS));
+    } catch {
+      continue;
+    }
+    const words = contentSet(a);
+    if (!words.size || seen.has(a)) continue;
+    if ([...words].every((w) => have.has(w))) continue;
+    if (!screen(a, o).ok) continue;
+    seen.add(a);
+    out.push(a);
+  }
+  return out;
+}
+
+/** Aliases of an item after adding more: the old ones first, capped. Returns undefined when there are none. */
+export function mergeAliases(old: string[] | undefined, more: string[]): string[] | undefined {
+  const out = [...new Set([...(old ?? []), ...more])].slice(0, MAX_ALIASES);
+  return out.length ? out : undefined;
+}
+
+/** Who or what an item is about, or undefined when it does not say so cleanly. */
+export function cleanAbout(raw: unknown, o: { typedByPerson?: boolean } = {}): About | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const { kind, name } = raw as { kind?: unknown; name?: unknown };
+  if (typeof kind !== "string" || !(ABOUT_KINDS as string[]).includes(kind)) return undefined;
+  let n: string;
+  try {
+    n = cleanText(name, MAX_ABOUT);
+  } catch {
+    return undefined;
+  }
+  if (!screen(n, o).ok) return undefined;
+  return { kind: kind as About["kind"], name: n };
+}
+
+/** What recall and duplicate search read of an item: its text, an episode's outcome, and its aliases. */
+export function searchText(i: Pick<MemoryItem, "type" | "text" | "detail" | "aliases">): string {
+  const parts = [i.text];
+  if (i.type === "episode" && i.detail) parts.push(i.detail);
+  if (i.aliases?.length) parts.push(i.aliases.join(" "));
+  return parts.join(" ");
 }
 
 export function newItemId(now: number): string {

@@ -329,6 +329,50 @@ describe("editing, moving, pinning and exporting", () => {
   });
 });
 
+describe("aliases and what an item is about", () => {
+  it("finds a note by another word for it, which the text alone would miss", async () => {
+    const { e, ctx } = make();
+    await e.save({ text: "Loves carbonara" }, ctx, agent());
+    expect(await e.recall("pasta", ctx)).toEqual([]);
+    const r = await e.save({ text: "Enjoys rigatoni on Sundays", aliases: ["Pasta", "  PASTA ", "italian food", "Rigatoni", 7 as never, ""] }, ctx, agent());
+    // Lower-cased, said once, and not a word the text already has.
+    expect(r.item!.aliases).toEqual(["pasta", "italian food"]);
+    expect((await e.recall("pasta", ctx)).map((h) => h.item.text)).toEqual(["Enjoys rigatoni on Sundays"]);
+    expect((await e.recall("italian", ctx)).map((h) => h.item.text)).toEqual(["Enjoys rigatoni on Sundays"]);
+  });
+
+  it("keeps at most 8, drops what the safety screen would refuse, and a bad alias never refuses the save", async () => {
+    const { e, ctx } = make();
+    const many = Array.from({ length: 12 }, (_, i) => `word${i}`);
+    expect((await e.save({ text: "The weekly review is on Friday", aliases: many }, ctx, agent())).item!.aliases).toHaveLength(8);
+    const r = await e.save({ text: "Cooks at home most evenings", aliases: ["diabetes diet", "x".repeat(41), "dinner"] }, ctx, agent());
+    expect(r.status).toBe("saved");
+    expect(r.item!.aliases).toEqual(["dinner"]);
+    expect((await e.save({ text: "Walks to the office" }, ctx, agent())).item!.aliases).toBeUndefined();
+  });
+
+  it("saying it again adds the new words; editing drops the ones the new text says; forget finds it by an alias", async () => {
+    const { e, ctx } = make();
+    const first = await e.save({ text: "Loves carbonara", aliases: ["pasta"] }, ctx, person);
+    const again = await e.save({ text: "loves carbonara", aliases: ["noodles", "pasta"], about: { kind: "decision", name: "Friday dinners" } }, ctx, agent({ chatId: "c2" }));
+    expect(again.status).toBe("duplicate");
+    expect(again.item!.aliases).toEqual(["pasta", "noodles"]);
+    expect(again.item!.about).toEqual({ kind: "decision", name: "Friday dinners" });
+    const edited = await e.edit(first.item!.id, "Loves pasta carbonara", ctx);
+    expect(edited.item!.aliases).toEqual(["noodles"]);
+    expect((await e.forget("noodles", ctx)).removed.map((i) => i.text)).toEqual(["Loves pasta carbonara"]);
+  });
+
+  it("records who or what a note is about, and ignores one that is not a person, organisation or decision", async () => {
+    const { e, ctx } = make();
+    const r = await e.save({ text: "Priya runs the design team", about: { kind: "person", name: "  Priya   Nair " } }, ctx, agent());
+    expect(r.item!.about).toEqual({ kind: "person", name: "Priya Nair" });
+    const odd = await e.save({ text: "The office is on the fourth floor", about: { kind: "place", name: "HQ" } as never }, ctx, agent());
+    expect(odd.status).toBe("saved");
+    expect(odd.item!.about).toBeUndefined();
+  });
+});
+
 describe("the wave 6 memory migrates", () => {
   it("turns memory.md notes and live task records into items, once, and removes the old keys", async () => {
     const kv = new MemoryKv();
@@ -507,6 +551,8 @@ describe("worker actions", () => {
     await expect(worker["agent.memory.remember.v1"]({ text: "Has diabetes" }, ctx)).rejects.toMatchObject({ code: "invalid_input", detail: { reason: "sensitive" } });
     await expect(worker["agent.memory.remember.v1"]({}, ctx)).rejects.toMatchObject({ code: "invalid_input" });
     await expect(worker["agent.memory.remember.v1"]({ text: "x", type: "bogus" }, ctx)).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(worker["agent.memory.remember.v1"]({ text: "Loves carbonara", aliases: "pasta" }, ctx)).rejects.toMatchObject({ code: "invalid_input", message: expect.stringMatching(/aliases/) });
+    await expect(worker["agent.memory.remember.v1"]({ text: "Loves carbonara", about: { kind: "place", name: "Rome" } }, ctx)).rejects.toMatchObject({ code: "invalid_input", message: expect.stringMatching(/about/) });
     await expect(worker["agent.memory.forget.v1"]({ text: "" }, ctx)).rejects.toMatchObject({ code: "invalid_input" });
     expect([...kv.keys()].filter((k) => k.startsWith("mem2.") && k !== "mem2.migrated")).toEqual([]);
   });
