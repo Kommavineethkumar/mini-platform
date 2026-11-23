@@ -30,7 +30,7 @@ Writing of any kind (proposals, the portal creating a repository with no remote,
 ## Calls this plan makes (the spec left them open)
 
 1. **Remote forms.** `https://host/path` (no user, password, query or fragment), `ssh://[user@]host[:port]/path`, the short form `user@host:path` (stored as `ssh://user@host/path`), and `local:<name>` meaning `<data>/knowledge/local/<org id>/<name>` where `<name>` matches `[a-z0-9][a-z0-9._-]{0,63}`. Nothing else. `local:` exists so a portal operator can serve a repository from the portal's own disk, and so tests need no network. (Amended during Task 5: the organisation's id is part of the path, so one organisation's owner cannot connect a repository placed there for another.)
-2. **SSH key.** `sshKey` is a file name, not a path: the file must sit in `<data>/knowledge/keys/`. An org owner on a shared portal must not be able to point at any file on the machine. (Amended during Task 5: an ssh address is refused without `sshKey`, and the git runner never lets ssh read the portal user's own keys, agent or `~/.ssh/config`. A changed url or branch also deletes the organisation's index rows in the same transaction, so an empty `indexed_commit` always means an empty index.)
+2. **SSH key.** `sshKey` is a file name, not a path: the file must sit in `<data>/knowledge/keys/<org id>/` (amended during Task 5: one folder per organisation, so one organisation cannot use a key placed there for another). An org owner on a shared portal must not be able to point at any file on the machine. (Amended during Task 5: an ssh address is refused without `sshKey`, and the git runner never lets ssh read the portal user's own keys, agent or `~/.ssh/config`. A changed url or branch also deletes the organisation's index rows in the same transaction, so an empty `indexed_commit` always means an empty index.)
 3. **Org owners read everything.** Whoever holds the repository credential can read the repository anyway, so access files cannot shut out an org owner or a portal operator.
 4. **Guests.** A guest matches `workspace:`, `project:`, their email and `role:guest`, but not `org` and not the default for `org/`. Fail closed for people outside the company.
 5. **Files outside the layout.** Only `*.md` under `org/` and `workspaces/` are entries. Everything else is listed as skipped with a reason.
@@ -402,7 +402,7 @@ pub fn remote_of(config: &Value, knowledge_root: &Path) -> MiniResult<(git::Remo
 //   "https://git.acme.test/x.git?a=1", "file:///etc", "/etc/passwd", "local:../x", "local:UPPER", "ext::sh -c id", "-oProxyCommand=x".
 // the_short_ssh_form_is_stored_as_ssh: PUT url "git@github.com:acme/k.git" -> GET shows "ssh://git@github.com/acme/k.git".
 // ssh_keys_are_names_not_paths: "sshKey": "../../etc/id" and "/root/.ssh/id_ed25519" refused; "deploy_key" refused while
-//   <data>/knowledge/keys/deploy_key does not exist, accepted once the file is there.
+//   <data>/knowledge/keys/<org id>/deploy_key does not exist, accepted once the file is there.
 // a_branch_cannot_look_like_an_option: branch "-x", "a b", "a..b" refused.
 // disconnect_removes_the_connection: DELETE -> GET shows connected false.
 ```
@@ -685,7 +685,7 @@ What the section shows:
 ### Task 11: Documents and the size gate
 
 **Files:**
-- Modify: `docs/PORTAL_API.md` (a new section "Organisation knowledge (repository)" after the last one: the seven routes, bodies and answers from Tasks 5, 6 and 8, the `knowledge.updated` event, the two capabilities), `docs/DECISIONS.md` (one dated entry: git as the knowledge store; the ten calls listed at the top of this plan), `docs/DISTRIBUTION.md` (line 59: add `knowledge/` to what is backed up; git 2.31 or newer as an optional requirement of the portal machine; where `knowledge/keys/` and `knowledge/local/` are), `docs/superpowers/specs/2026-11-23-org-knowledge-repo-design.md` (status line: "phase 1 built"; under "Left to the builder" mark what this plan settled)
+- Modify: `docs/PORTAL_API.md` (a new section "Organisation knowledge (repository)" after the last one: the seven routes, bodies and answers from Tasks 5, 6 and 8, the `knowledge.updated` event, the two capabilities), `docs/DECISIONS.md` (one dated entry: git as the knowledge store; the ten calls listed at the top of this plan), `docs/DISTRIBUTION.md` (line 59: add `knowledge/` to what is backed up; git 2.31 or newer as an optional requirement of the portal machine; where `knowledge/keys/<org id>/` and `knowledge/local/<org id>/` are, that each organisation has its own folder in both, and that a host serving repositories from the home folder needs the full `ssh://` address rather than the short `user@host:path` form), `docs/superpowers/specs/2026-11-23-org-knowledge-repo-design.md` (status line: "phase 1 built"; under "Left to the builder" mark what this plan settled)
 
 - [ ] **Step 1: Write the four documents.**
 - [ ] **Step 2: Check every route in the new `PORTAL_API.md` section against `http/knowledge.rs`** — `grep -n '\.route(' crates/mini-portal/src/http/knowledge.rs` lists seven route lines; each appears in the document with the same path.

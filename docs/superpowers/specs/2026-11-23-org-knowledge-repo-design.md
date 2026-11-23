@@ -230,7 +230,8 @@ credential.
   the token the way it keeps model provider keys today: in the org's
   configuration, masked whenever it is read back (see "Decided by you", 1).
   Settled while building phase 1 (2026-11-23): the SSH key is given as a
-  file name inside the portal's `knowledge/keys/` folder, not a path; an
+  file name inside the organisation's own folder under the portal's
+  `knowledge/keys/<org id>/`, not a path; an
   SSH address is refused without one, and the portal never uses its own
   user's SSH keys for an organisation's fetch. A repository served from the
   portal's own disk (`local:<name>`) sits in a folder named after the
