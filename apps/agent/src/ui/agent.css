@@ -617,7 +617,6 @@ button.bot-working-open:hover { background: var(--wash); }
 .bs-card { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 12px; border-radius: 12px; background: var(--raised); box-shadow: var(--card-shadow); }
 .bs-card-title { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); font-weight: 600; color: var(--ink); }
 .bs-card-title .muted { font-weight: 400; font-size: var(--fs-meta); }
-.bs-identity { flex-direction: row; align-items: flex-start; gap: 12px; }
 .bs-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .bs-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: start; }
 .bs-fields .lbl { display: block; }
@@ -638,6 +637,9 @@ button.bot-working-open:hover { background: var(--wash); }
 .bs-kv-row { display: grid; grid-template-columns: minmax(80px, 30%) minmax(0, 1fr); gap: 10px; padding: 3px 0; border-bottom: 1px solid var(--hair); }
 .bs-kv-row dt { color: var(--muted); font-family: ui-monospace, "SF Mono", Menlo, monospace; overflow-wrap: anywhere; }
 .bs-kv-row dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.bs-stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.bs-profile { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.bs-unsaved { align-self: center; margin-right: auto; font-size: var(--fs-meta); }
 .bs-savebar { position: sticky; bottom: 0; display: flex; justify-content: flex-end; gap: 8px; padding: 8px 0; background: var(--raised); border-top: 1px solid var(--hair); }
 .bs-n { width: 84px; }
 .bs-time { width: 130px; }

@@ -19,24 +19,17 @@ import { BotMailAddress } from "./MailView";
 import { BotWorkSettings, WorkRulesEditor } from "./WorkView";
 import "./bots/bot-studio.css";
 import { BotCreate } from "./bots/Create";
+import { errText, saveErrorText } from "./bots/actions";
 import { BLANK_TEMPLATE } from "./bots/draft";
-import { FleetHome, PackExport } from "./bots/Fleet";
+import { FleetHome } from "./bots/Fleet";
 import { RunLedger } from "./bots/Ledger";
 import { MemoryInspector } from "./bots/Memory";
+import { ProfileTab } from "./bots/ProfileTab";
 import { ScopePicker } from "./bots/ScopePicker";
-import { PERSONAS, TRIAGE_HINT, botModelOptions, personaLabel } from "./bots/options";
+import { PERSONAS, TRIAGE_HINT, botModelOptions } from "./bots/options";
 import { TestBench, type BenchSeed } from "./bots/TestBench";
 import { useBot } from "./bots/useBot";
 import { EMPTY_CONDITIONS, HandoffConditions, NextRuns, TimeZoneSelect, TriggerSnippet, conditionsOf, handoffConditionWords, type HandoffConditionDraft } from "./bots/Workflow";
-
-const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/^Error:\s*/, "");
-
-/** What a busy bot's save says instead of the store's words. */
-const saveError = (e: unknown, name: string) => {
-  const m = errText(e);
-  return /active or interrupted run/i.test(m) ? `${name} is busy right now. Save again when it is idle (or release its hold below).` : m;
-};
-
 
 /** A config edit. A v2 field set to `undefined` is cleared when the bot is saved. */
 type BotPatch = { [K in keyof BotConfig]?: BotConfig[K] | undefined };
@@ -246,32 +239,6 @@ function HealthCard({ conv }: { conv: Conversation }) {
 }
 
 /** Who the bot is, and a way to take it elsewhere. */
-function ProfileTab({ c, s, conv }: { c: Controller; s: UiState; conv: Conversation }) {
-  const cfg = configOf(conv);
-  const tone = botHealthTone(s, conv);
-  return (
-    <div class="bs-grid">
-      <section class="bs-card bs-identity" aria-label="Identity">
-        <BotFace s={s} bot={conv} size="lg" />
-        <div class="bot-preview-info">
-          <b>{conv.title}</b>
-          <div class="muted">{cfg.role.trim() || "Assistant"}</div>
-          <div class="muted bs-access">{accessLine(cfg)}</div>
-          <div class="bs-row">
-            <span class={`bs-badge ${tone.tone}`}><span class={`bs-dot ${tone.tone}`} aria-hidden="true" />{tone.label}</span>
-            {cfg.persona && <span class="bs-badge">Persona: {personaLabel(cfg.persona)}</span>}
-            {conv.botTriggers?.length ? <span class="bs-badge">{conv.botTriggers.length} trigger{conv.botTriggers.length === 1 ? "" : "s"}</span> : null}
-          </div>
-        </div>
-      </section>
-      <section class="bs-card" aria-label="Export this bot">
-        <div class="bs-card-title">Export as .bot.json</div>
-        <PackExport c={c} ids={[conv.id]} />
-      </section>
-    </div>
-  );
-}
-
 function BuilderTab({ c, s, conv, onSaved }: { c: Controller; s: UiState; conv: Conversation; onSaved: () => void }) {
   // Triggers and handoffs have their own tab and save at once, and the identity is not edited here: Behaviour never
   // writes its older copy of them back.
@@ -292,7 +259,7 @@ function BuilderTab({ c, s, conv, onSaved }: { c: Controller; s: UiState; conv: 
       setStatus("Saved. The next run uses these settings.");
       onSaved();
     } catch (e) {
-      setError(saveError(e, conv.title));
+      setError(saveErrorText(e, conv.title));
     } finally {
       setBusy(false);
     }
@@ -458,7 +425,7 @@ function TriggersCard({ c, conv, onChanged }: { c: Controller; conv: Conversatio
       after?.();
       onChanged();
     } catch (e) {
-      setError(saveError(e, conv.title));
+      setError(saveErrorText(e, conv.title));
     } finally {
       setBusy(false);
     }
@@ -541,7 +508,7 @@ function HandoffsCard({ c, s, conv, onChanged }: { c: Controller; s: UiState; co
       after?.();
       onChanged();
     } catch (e) {
-      setError(saveError(e, conv.title));
+      setError(saveErrorText(e, conv.title));
     } finally {
       setBusy(false);
     }

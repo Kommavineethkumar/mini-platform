@@ -15,8 +15,6 @@ export const PERSONAS: { value: BotPersonaPreset; label: string }[] = [
   { value: "custom", label: "Custom" },
 ];
 
-export const personaLabel = (p: BotPersonaPreset | undefined) => PERSONAS.find((x) => x.value === p)?.label;
-
 /** The models a bot can be given, after the choice that means "none of its own" (`none` says what it then uses). */
 export function botModelOptions(s: Pick<UiState, "models">, none = "Same as the composer") {
   return [{ value: "", label: none }, ...s.models.map((m) => ({ value: modelKey(m), label: m.name ?? m.id }))];

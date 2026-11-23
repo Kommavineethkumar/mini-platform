@@ -27,6 +27,11 @@ export const MAX_MEMORY_VALUE_BYTES = 16 * 1024;
 export const BOT_TEST_LIMIT_MS = 110_000;
 
 export const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/^Error:\s*/, "");
+/** Why a Studio save failed, in words. A bot whose record a run is holding says so, and where the hold is released. */
+export const saveErrorText = (e: unknown, name: string) => {
+  const m = errText(e);
+  return /active or interrupted run/i.test(m) ? `${name} is busy right now. Save again when it is idle (or release its hold under Activity).` : m;
+};
 const bytes = (v: unknown) => new TextEncoder().encode(typeof v === "string" ? v : JSON.stringify(v) ?? "").byteLength;
 const newId = (prefix: string) => `${prefix}_${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
 const packId = (prefix: string) => (prefix === "bot" ? `bot_${globalThis.crypto.randomUUID()}` : newId(prefix));

@@ -1,0 +1,184 @@
+// @vitest-environment happy-dom
+// Bot Studio's Profile tab: who the bot is, edited in the same fields the create flow uses (name, tagline, about,
+// avatar, greeting, starters), with its empty chat beside them as a preview that follows every keystroke. Nothing is
+// written until Save; Discard puts the fields back; a field nobody touched here is never written back as an older copy.
+import { act } from "preact/test-utils";
+import { describe, expect, it, vi } from "vitest";
+import { K } from "../src/core/store";
+import { studioHarness } from "./studioHarness";
+
+const h = studioHarness();
+
+const profile = () => h.panel("overview");
+const preview = () => h.section("overview", "Preview");
+const named = <T extends HTMLElement = HTMLInputElement>(label: string) => h.field<T>(label, profile());
+const save = () => h.button("Save profile", profile());
+const discard = () => h.button("Discard changes", profile());
+/** The look a bot's stored record holds. */
+const lookOf = (bot: Record<string, unknown> | undefined) => (bot?.botIdentity as { look?: { hue?: number; seed?: string } } | undefined)?.look;
+const said = (role: "status" | "alert") => [...profile().querySelectorAll(`[role="${role}"]`)].map((x) => x.textContent?.trim() ?? "");
+
+describe("Bot Studio's Profile tab", () => {
+  it("shows who the bot is in fields, its first words, and its empty chat as a preview", async () => {
+    const { c, data, scout } = await h.setup();
+    await h.patchBot(c, data, scout, { botIdentity: { tagline: "Finds things out", about: "Reads the release notes.", greeting: "Hello.", starters: ["One", "Two"] } });
+    await h.open(c, scout);
+    expect(h.sections("overview")).toEqual(["Identity", "First words", "Preview", "Export this bot"]);
+    expect(named("Name").value).toBe("Scout");
+    expect(named("Tagline").value).toBe("Finds things out");
+    expect(named<HTMLTextAreaElement>("About").value).toBe("Reads the release notes.");
+    expect(named<HTMLTextAreaElement>("Greeting").value).toBe("Hello.");
+    expect(named("Starter 2").value).toBe("Two");
+    expect(preview()?.querySelector(".bot-welcome-name")?.textContent).toBe("Scout");
+    expect(preview()?.querySelector(".bot-welcome-tagline")?.textContent).toBe("Finds things out");
+    expect([...(preview()?.querySelectorAll(".bot-starters button") ?? [])].map((b) => b.textContent)).toEqual(["One", "Two"]);
+  });
+
+  it("has nothing to save until something is changed", async () => {
+    const { c, scout } = await h.setup();
+    await h.open(c, scout);
+    expect(save()?.disabled).toBe(true);
+    expect(discard()).toBeUndefined();
+    expect(said("status")).not.toContain("Unsaved changes");
+  });
+
+  it("the preview follows what is typed, and nothing is written until Save", async () => {
+    const { c, data, scout } = await h.setup();
+    await h.open(c, scout);
+    await h.type(named("Tagline"), "Finds things out");
+    await h.type(named<HTMLTextAreaElement>("Greeting"), "Hello. What should I look into?");
+    expect(preview()?.querySelector(".bot-welcome-tagline")?.textContent).toBe("Finds things out");
+    expect(preview()?.querySelector(".bot-greeting")?.textContent).toBe("Hello. What should I look into?");
+    expect(said("status")).toContain("Unsaved changes");
+    expect(save()?.disabled).toBe(false);
+    expect((h.stored(data, scout)?.botIdentity as { tagline?: string } | undefined)?.tagline).toBeUndefined();
+  });
+
+  it("Save writes the name and the identity, and says so", async () => {
+    const { c, data, scout } = await h.setup();
+    await h.open(c, scout);
+    await h.type(named("Name"), "Hawk");
+    await h.type(named("Tagline"), "Watches the build");
+    await h.type(named<HTMLTextAreaElement>("About"), "Reads every run and says what broke.");
+    await h.type(named("Starter 1"), "What broke today?");
+    await h.type(named("Avatar mark"), "H");
+    await h.click(save());
+    await h.settle(60);
+    expect(h.stored(data, scout)).toMatchObject({
+      title: "Hawk",
+      botIdentity: { tagline: "Watches the build", about: "Reads every run and says what broke.", starters: ["What broke today?"], look: { glyph: "H" } },
+    });
+    expect(said("status")).toContain("Saved.");
+    expect(said("status")).not.toContain("Unsaved changes");
+    expect(save()?.disabled).toBe(true);
+    expect(named("Name").value).toBe("Hawk");
+  });
+
+  it("changes the avatar's colour in the preview, and Shuffle goes back to the new face's own colour", async () => {
+    const { c, data, scout } = await h.setup();
+    await h.open(c, scout);
+    const face = () => preview()?.querySelector<HTMLElement>(".bot-welcome .mini-bot");
+    await h.type(named("Avatar colour"), "200");
+    expect(face()?.style.getPropertyValue("--bot-h")).toBe("200");
+    await h.click(save());
+    await h.settle(60);
+    expect(lookOf(h.stored(data, scout))?.hue).toBe(200);
+    await h.click(h.button("Shuffle", profile()));
+    await h.click(save());
+    await h.settle(60);
+    const look = lookOf(h.stored(data, scout));
+    expect(look?.hue).toBeUndefined();
+    expect(look?.seed).toBeTruthy();
+    expect(look?.seed).not.toBe(scout);
+  });
+
+  it("Discard puts the fields and the preview back as the bot is", async () => {
+    const { c, data, scout } = await h.setup();
+    await h.open(c, scout);
+    await h.type(named("Name"), "Hawk");
+    expect(preview()?.querySelector(".bot-welcome-name")?.textContent).toBe("Hawk");
+    await h.click(discard());
+    expect(named("Name").value).toBe("Scout");
+    expect(preview()?.querySelector(".bot-welcome-name")?.textContent).toBe("Scout");
+    expect(save()?.disabled).toBe(true);
+    expect(h.stored(data, scout)?.title).toBe("Scout");
+  });
+
+  it("says why it cannot be saved, in words, and writes nothing", async () => {
+    const { c, data, scout } = await h.setup();
+    await h.open(c, scout);
+    await h.type(named("Name"), "  ");
+    await h.type(named("Tagline"), "Finds things out");
+    await h.click(save());
+    await h.settle(40);
+    expect(said("alert")).toContain("Give your bot a name.");
+    expect(h.stored(data, scout)?.title).toBe("Scout");
+    expect(h.stored(data, scout)?.botIdentity).toBeUndefined();
+    expect(named("Tagline").value).toBe("Finds things out"); // what was typed is still there to fix
+  });
+
+  it("never writes an older copy of a field it did not change", async () => {
+    const { c, data, scout } = await h.setup();
+    await h.open(c, scout);
+    await h.type(named<HTMLTextAreaElement>("About"), "Reads the release notes.");
+    // Another pane gives the bot a tagline while this one is still being edited.
+    await h.patchBot(c, data, scout, { botIdentity: { tagline: "From elsewhere" } });
+    expect(named("Tagline").value).toBe("From elsewhere");
+    await h.click(save());
+    await h.settle(60);
+    expect(h.stored(data, scout)?.botIdentity).toMatchObject({ tagline: "From elsewhere", about: "Reads the release notes." });
+  });
+
+  it("cannot be saved while the bot is working, and says so", async () => {
+    const { c, scout } = await h.setup();
+    await h.open(c, scout);
+    await h.type(named("Tagline"), "Finds things out");
+    await act(async () => { c.set({ sessions: { ...c.state.sessions, [scout]: { ...c.state.sessions[scout], running: true } as never } }); });
+    expect(save()?.disabled).toBe(true);
+    expect(said("status").join(" ")).toMatch(/Scout is working\. Save when the run is done\./);
+  });
+
+  it("shows a chosen picture in the preview, keeps it on Save, and takes it away again", async () => {
+    vi.stubGlobal("createImageBitmap", async () => ({ width: 400, height: 400, close: () => undefined }));
+    class FakeCanvas {
+      constructor(public width: number, public height: number) {}
+      getContext() { return { fillStyle: "", fillRect() {}, drawImage() {} }; }
+      async convertToBlob(o: { type: string }) { return new Blob([new Uint8Array(900)], { type: o.type }); }
+    }
+    vi.stubGlobal("OffscreenCanvas", FakeCanvas);
+    const { c, data, scout } = await h.setup();
+    await h.open(c, scout);
+    const input = named("Avatar picture");
+    Object.defineProperty(input, "files", { configurable: true, value: [new File([new Uint8Array(2000)], "face.png", { type: "image/png" })] });
+    await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+    await h.settle(60);
+    expect(preview()?.querySelector(".bot-welcome .mini-bot img")).not.toBeNull();
+    expect(data.get(K.botPicture(scout))).toBeUndefined(); // not kept until Save
+    expect(said("status")).toContain("Unsaved changes");
+    await h.click(save());
+    await h.settle(80);
+    expect(String(data.get(K.botPicture(scout)))).toMatch(/^data:image\//);
+    expect((await c.store.getConversation(scout))?.botIdentity?.look?.picture).toBe(true);
+    expect(preview()?.querySelector(".bot-welcome .mini-bot img")).not.toBeNull();
+
+    await h.click(h.button("Remove picture", profile()));
+    expect(preview()?.querySelector(".bot-welcome .mini-bot img")).toBeNull();
+    expect(String(data.get(K.botPicture(scout)))).toMatch(/^data:image\//); // still the bot's until Save
+    await h.click(save());
+    await h.settle(80);
+    expect(data.get(K.botPicture(scout))).toBeUndefined();
+    expect((await c.store.getConversation(scout))?.botIdentity?.look?.picture).toBeUndefined();
+  });
+
+  it("says why a picture cannot be used, and keeps the face it had", async () => {
+    const { c, scout } = await h.setup();
+    await h.open(c, scout);
+    const input = named("Avatar picture");
+    Object.defineProperty(input, "files", { configurable: true, value: [new File(["x"], "notes.txt", { type: "text/plain" })] });
+    await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+    await h.settle(40);
+    expect(said("alert").join(" ")).toMatch(/picture/i);
+    expect(preview()?.querySelector(".bot-welcome .mini-bot img")).toBeNull();
+    expect(save()?.disabled).toBe(true);
+  });
+});
