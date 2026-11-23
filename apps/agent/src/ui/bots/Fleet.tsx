@@ -6,7 +6,7 @@ import type { BotPackV2 } from "../../core/types";
 import { scopeLabel } from "../bot";
 import type { Controller, UiState } from "../controller";
 import { copyText } from "../copy";
-import { MAX_PACK_BYTES, applyBotImport, createBotFromArchetype, downloadPack, errText, exportBots, loadFleet, packFileName, previewBotImport, type BotImportResult, type BotRuntimeState } from "./actions";
+import { BotImportError, MAX_PACK_BYTES, applyBotImport, createBotFromArchetype, downloadPack, errText, exportBots, loadFleet, packFileName, previewBotImport, type BotImportResult, type BotRuntimeState } from "./actions";
 
 const CIRCUIT: Record<string, { tone: string; label: string }> = { open: { tone: "danger", label: "Circuit open" }, half_open: { tone: "warn", label: "Recovering" }, closed: { tone: "ok", label: "Healthy" } };
 const fleetTone = (b: BotRuntimeState) => (b.circuitState === "open" ? CIRCUIT.open! : b.deadLetterCount ? { tone: "danger", label: "Needs attention" } : b.circuitState === "half_open" ? CIRCUIT.half_open! : b.paused && b.triggerCount === 0 ? { tone: "", label: "On demand" } : CIRCUIT.closed!);
@@ -84,7 +84,11 @@ export function PackImport({ c, onImported }: { c: Controller; onImported?: (ids
       onImported?.([...done.created, ...done.updated]);
     } catch (e) {
       const m = errText(e);
-      setNote({ ok: false, text: /active or interrupted run/i.test(m) ? "One of these bots is busy right now. Import again when it is idle." : m });
+      // a busy bot, and everything before it put back: say which bot, in fewer words than the storage error
+      if (e instanceof BotImportError && !e.left.length && /active or interrupted run/i.test(m)) setNote({ ok: false, text: `${e.failed} is busy right now, so nothing was imported. Import again when it is idle.` });
+      else setNote({ ok: false, text: m });
+      // a plan is good for one try: a bot the undo removed keeps its id retired, and the bots here may have changed
+      setResult(await previewBotImport(c, text).catch(() => undefined));
     } finally {
       setBusy(false);
     }

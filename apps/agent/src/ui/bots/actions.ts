@@ -3,8 +3,9 @@
 // controller's public store, SDK handle and init info, so the controller itself stays as it is.
 import { readBotRuntime, type BotRuntimeState } from "../../core/bot-engine";
 import { findBotRunEntry, listBotRunLedger, readBotRunPayload, rollupBotHealth } from "../../core/bot-ledger";
+import { BotImportError, writeBotImport } from "../../core/bot-import";
 import { BOT_LIMITS } from "../../core/bot-limits";
-import { BOT_IMPORT_FIELDS, MAX_BOT_TEST_CASES, applyImportedBot, archetypePack, exportBotPack, importBotPack, type BotImportPlanEntry, type BotImportResult } from "../../core/bot-pack";
+import { BOT_IMPORT_FIELDS, MAX_BOT_TEST_CASES, archetypePack, exportBotPack, importBotPack, type BotImportPlanEntry, type BotImportResult } from "../../core/bot-pack";
 import { deleteBotMemoryEntry, patchBotMemoryObject, readBotMemoryDoc, setBotMemoryEntry } from "../../core/bot-state";
 import { runBotSandboxTest } from "../../core/bot-test";
 import { stricterMode } from "../../core/guard";
@@ -16,6 +17,7 @@ import { createUiPlatform } from "../../platform/ui";
 import type { Controller } from "../controller";
 
 export type { BotImportPlanEntry, BotImportResult, BotRuntimeState };
+export { BotImportError };
 
 /** The largest pack the Studio reads, and the largest value one memory key holds (the worker's own limits). */
 export const MAX_PACK_BYTES = 512 * 1024;
@@ -83,23 +85,23 @@ export interface AppliedImport { imported: number; created: string[]; updated: s
 export async function applyBotImport(c: Controller, result: Extract<BotImportResult, { ok: true }>): Promise<AppliedImport> {
   const kv = c.store.kv;
   const out: AppliedImport = { imported: 0, created: [], updated: [], seeded: [], warnings: [...result.warnings] };
-  for (const [i, conv] of result.conversations.entries()) {
-    const entry = result.plan[i]!;
-    if (entry.action === "create") {
-      await c.store.saveConversation(conv);
-      out.created.push(conv.id);
-    } else {
-      await c.store.withBotLock(conv.id, () => c.store.modifyConversation(conv.id, (cur) => {
-        if (!cur.bot) return false;
-        applyImportedBot(cur, conv, entry);
-      }), true);
-      out.updated.push(conv.id);
-      if (c.state.conv?.id === conv.id) {
-        const stored = await c.store.getConversation(conv.id).catch(() => undefined);
-        if (stored) c.set({ conv: { ...c.state.conv, ...Object.fromEntries(BOT_IMPORT_FIELDS.map((k) => [k, stored[k]])), title: stored.title } as Conversation });
-      }
-    }
-    out.imported++;
+  // every bot of the pack or none: a bot that cannot be written (it is running, storage refused) undoes the ones before it
+  const written = await writeBotImport({
+    create: (conv) => c.store.saveConversation(conv),
+    update: (id, fn) => c.store.withBotLock(id, () => c.store.modifyConversation(id, fn), true),
+    remove: (id) => c.store.deleteConversation(id),
+  }, result).catch(async (e: unknown) => {
+    // bots the undo could not put back are in storage: the list shows them
+    if (e instanceof BotImportError && e.left.length) await refreshList(c).catch(() => undefined);
+    throw e;
+  });
+  out.created = written.created;
+  out.updated = written.updated;
+  out.imported = written.created.length + written.updated.length;
+  const open = c.state.conv;
+  if (open && written.updated.includes(open.id)) {
+    const stored = await c.store.getConversation(open.id).catch(() => undefined);
+    if (stored && c.state.conv?.id === open.id) c.set({ conv: { ...c.state.conv, ...Object.fromEntries(BOT_IMPORT_FIELDS.map((k) => [k, stored[k]])), title: stored.title } as Conversation });
   }
   for (const [botId, state] of Object.entries(result.starterStates)) {
     const doc = await readBotMemoryDoc(kv, botId);

@@ -35,7 +35,8 @@ import {
   updateBotHealthAfterRun,
 } from "./core/bot-engine";
 import { appendBotRunLedger, findBotRunEntry, ledgerEntryFromRun, listBotRunLedger, readBotRunPayload, rollupBotHealth } from "./core/bot-ledger";
-import { applyImportedBot, exportBotPack, importBotPack } from "./core/bot-pack";
+import { writeBotImport } from "./core/bot-import";
+import { exportBotPack, importBotPack } from "./core/bot-pack";
 import { botMemoryKey, deleteBotMemoryEntry, flattenBotMemory, markBotSeenIds, patchBotMemoryObject, readBotMemoryDoc, setBotMemoryEntry, writeBotMemoryDoc } from "./core/bot-state";
 import { runBotSandboxTest } from "./core/bot-test";
 import { BOT_LIMITS, checkBotBound, isBotPersona, isBotScope, isBotTriggerKind, markTriggerMaker, parseBotHandoffs, parseBotIdentity, parseBotSkills, parseBotTriggers, portableBotIdentity } from "./core/bot-limits";
@@ -2171,13 +2172,12 @@ export default {
       throw Object.assign(new Error("Only you can change a bot that is already here: import this pack in Bot Studio, or import it as new bots."), { code: "forbidden", detail: { reason: "owner_only", bots: updates.map((p) => p.botId) } });
     }
     if (by) for (const conv of result.conversations) if (conv.botTriggers?.length) conv.botTriggers = markTriggerMaker(conv.botTriggers, by);
-    for (const [i, conv] of result.conversations.entries()) {
-      const entry = result.plan[i]!;
-      if (entry.action === "create") await store.saveConversation(conv);
-      else {
-        await updateBotRecord(store, conv.id, (c) => applyImportedBot(c, conv, entry));
-      }
-    }
+    // every bot of the pack or none (`BotImportError`, a conflict, names the bot that stopped it)
+    await writeBotImport({
+      create: (conv) => store.saveConversation(conv),
+      update: (id, fn) => updateBotRecord(store, id, fn),
+      remove: (id) => store.deleteConversation(id),
+    }, result);
     const seeded: string[] = [];
     for (const [botId, state] of Object.entries(result.starterStates)) {
       // Starter memory only goes into a bot that has none: an import never overwrites what a bot learned.

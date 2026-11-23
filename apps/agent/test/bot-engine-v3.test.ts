@@ -547,6 +547,27 @@ describe("agent.bot.export.v1 / agent.bot.import.v1", () => {
     expect(again.plan!.map((p) => [p.action, p.botId])).toEqual([["update", alphaId], ["update", betaId]]);
     expect(await worker["agent.bot.import.v1"]({ pack: { schema: "nope" } }, fresh.ctx as never)).toMatchObject({ ok: false, errors: [expect.any(String)] });
   });
+
+  it("imports every bot of a pack or none: a busy bot leaves no new bot behind and no bot changed", async () => {
+    const { ctx, kv } = fakeCtx(() => []);
+    const pack = { schema: "mini.bot-pack/v2", exportedAt: 1, bots: [{ slug: "alpha", title: "Alpha", role: "New" }, { slug: "beta", title: "Beta", role: "From the pack" }] };
+    kv.set("conv:bot_b", botConv("bot_b", { title: "Beta", botRole: "As it was" }));
+    kv.set("conversations", [{ id: "bot_b", title: "Beta", bot: true, updatedAt: 1 }]);
+    // Beta is in the middle of a run: its claim is held
+    kv.set("conv-lock:bot_b", { id: "run_live", at: 1 });
+    const failure = await (worker["agent.bot.import.v1"]({ pack }, ctx as never) as Promise<unknown>).catch((e: unknown) => e);
+    expect(failure).toMatchObject({ code: "conflict", detail: { reason: "import_failed", failed: "Beta", left: [] } });
+    expect((failure as Error).message).toMatch(/^Nothing was imported\. Beta could not be written/);
+    expect(kv.get("conv:bot_b")).toMatchObject({ title: "Beta", botRole: "As it was" });
+    expect([...kv.keys()].filter((k) => k.startsWith("conv:"))).toEqual(["conv:bot_b"]);
+    expect((kv.get("conversations") as { id: string }[]).map((c) => c.id)).toEqual(["bot_b"]);
+    // when Beta is idle again, the same pack goes in whole
+    kv.delete("conv-lock:bot_b");
+    const done = await worker["agent.bot.import.v1"]({ pack }, ctx as never);
+    expect(done).toMatchObject({ ok: true, imported: 2 });
+    expect(kv.get("conv:bot_b")).toMatchObject({ botRole: "From the pack" });
+    expect((kv.get("conversations") as { title: string }[]).map((c) => c.title).sort()).toEqual(["Alpha", "Beta"]);
+  });
 });
 
 describe("agent.delegate.parallel.v1 and delegate recording", () => {
