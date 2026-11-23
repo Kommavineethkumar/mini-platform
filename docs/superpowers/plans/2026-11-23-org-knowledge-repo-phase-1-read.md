@@ -438,7 +438,7 @@ impl Jobs {
     pub fn new(root: PathBuf) -> Self;
     pub async fn git_ok(&self) -> bool;                       // probed once, then remembered
     pub fn root(&self) -> &Path;
-    pub fn is_syncing(&self, org_id: &str) -> bool;
+    pub fn running_now(&self) -> HashSet<String>;             // amended during Task 7: a copy, taken before the status read
     pub fn start(self: &Arc<Self>, store: Store, org_id: String) -> bool;   // false: one is already running
     pub async fn run(&self, store: &Store, org_id: &str) -> MiniResult<()>;
     pub async fn forget(&self, org_id: &str);                 // waits for the org's job, then deletes its clone
@@ -506,6 +506,13 @@ impl Jobs {
 - Produces: `impl Jobs { pub fn ensure_timer(self: &Arc<Self>, store: Store, stop: watch::Receiver<bool>, every: Duration) -> bool }` — starts the loop at most once per portal and returns true only for the call that started it. Each tick reads `kn_connected_orgs` and calls `run` for each in turn.
 - `lib.rs`: after the store opens, if `kn_connected_orgs` is non-empty call `ensure_timer` with `FETCH_INTERVAL_SECS`; also hand `Jobs` the `stop` receiver so the first successful `PUT /repo` can start it. A portal with no repository starts no timer.
 - `events.rs`: `"knowledge.update" => "knowledge.updated"`, audience `Audience::Org`, data `{"commit": <id>}` and nothing else.
+- Amended during Task 7:
+  - The loop waits one interval before its first round; the sync on `PUT /repo` and sync-now are immediate, so a restart does not fetch every organisation at once.
+  - `start` and the timer's round share one private helper, `spawn_run`, which marks the organisation running and runs its sync in its own spawned task. The round awaits each handle in turn and logs a failed or panicked run, so one organisation's failure stops neither the round nor the timer. In a release build the workspace sets `panic = "abort"`, so there a panic still ends the portal; this protection covers errors everywhere and panics in dev and test builds.
+  - A round does nothing, and logs a warning, while `git_ok()` is false, the same rule connect and sync-now follow.
+  - A sync-now is refused while a timer run of the same organisation is in flight, even if that run fetched before the newest push; the next round picks it up.
+  - A failed `kn_connected_orgs` read at startup makes `serve` fail, like the startup reads beside it.
+  - The status answer takes `running_now()` before the store read begins, so a sync that ends in between shows as still syncing for one more poll instead of "not syncing, no error yet". `is_syncing` is removed.
 
 - [ ] **Step 1: Write the failing tests:**
 
