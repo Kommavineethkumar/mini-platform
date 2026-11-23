@@ -8,7 +8,7 @@ Build, pack and test helpers for Mini apps. Everything here is plain Node (ESM, 
 | `create-app.mjs` | Scaffolds a new app from `templates/app` |
 | `dev-host/` | A stand-in host plus a fake shell page, for developing and testing apps without the Rust host |
 | `terminal-bench.mjs` | Terminal throughput and frame-time benchmark against the real `mini` binary (see below) |
-| `e2e/` | Headless-Chrome checks of Notes, Terminal, Editor and Reader against the dev host (also take screenshots) |
+| `e2e/` | Headless-Chrome checks of Notes, Terminal, Editor and Reader against the dev host (also take screenshots); `e2e/gate-list.txt` names the scripts the merge gate runs and records those it does not yet |
 | `gate.sh` | The merge gate: runs every check (case, typecheck, lint ratchet for Biome and clippy, tests, builds, deny) and exits non-zero if any step failed or could not run |
 | `lint-ratchet.mjs` | `pnpm lint`: Biome and clippy counts per rule may fall but never rise (`tools/lint-baseline.json`; `--update` records drops). Clippy is compared per lint on macOS only, since the baseline is recorded there; other platforms still run clippy and fail on errors but skip the comparison |
 
