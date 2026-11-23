@@ -1020,7 +1020,7 @@ function BotStudioShell({ c, s, botId, tab, given, onSelect, onTab }: { c: Contr
   const goHome = () => { setHome(true); onSelect(undefined); };
   return (
     <div class="bs-studio">
-      <nav class="bs-sidebar" aria-label="Bots and templates">
+      <nav class="bs-sidebar" aria-label="Bots and templates" data-bot={botId ? "" : undefined}>
         <button type="button" class="bsx-home" aria-pressed={!botId && home} onClick={goHome}><Icon name="grid" size={14} /><span>Fleet home</span></button>
         <div class="bs-side-head"><span class="lbl">Bots</span><Button size="sm" icon="plus" onClick={() => startNew(BLANK_TEMPLATE)}>New bot</Button></div>
         {bots.length ? (
@@ -1039,7 +1039,7 @@ function BotStudioShell({ c, s, botId, tab, given, onSelect, onTab }: { c: Contr
             })}
           </ul>
         ) : <div class="muted bs-side-empty">No bots yet. Start from a template below.</div>}
-        <div class="lbl" id="bs-tpl-lbl">Template gallery</div>
+        <div class="lbl bs-tpl-lbl" id="bs-tpl-lbl">Template gallery</div>
         <div class="bs-templates" role="group" aria-labelledby="bs-tpl-lbl">
           {ALL_BLUEPRINTS.map((b) => (
             <button type="button" class="bs-tpl" data-tpl={b.id} aria-pressed={!botId && !home && bp === b.id} title={b.blurb} onClick={() => startNew(b.id)}>

@@ -285,8 +285,11 @@ button.bot-working-open:hover { background: var(--wash); }
 .bot-create-group legend { padding: 0; }
 .bot-create-inline { min-width: 52px; font-size: var(--fs-sm); color: var(--ink2); }
 .bot-create-hue { flex: 1; min-width: 120px; accent-color: var(--agent); }
-.bot-create-glyph { width: 84px; text-align: center; }
+/* Wide enough for its placeholder ("A letter or emoji"), which 84px cut off after "A letter or e". */
+.bot-create-glyph { width: 136px; text-align: center; }
 .bot-create-file { min-width: 0; max-width: 100%; font: inherit; font-size: var(--fs-meta); color: var(--ink2); }
+/* The picker's own button is the browser's grey box unless it is dressed as the kit's small button. */
+.bot-create-file::file-selector-button { min-height: var(--hit-sm); margin-right: 8px; padding: 0 9px; border: 0; border-radius: var(--r-sm); background: var(--pill); box-shadow: var(--pill-shadow); font: inherit; font-size: var(--fs-sm); font-weight: 500; color: var(--ink); cursor: pointer; }
 .bot-create-goal { flex: 1; min-width: 160px; }
 .bot-create-proposal { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; padding: 10px; border-radius: var(--r-lg); background: var(--wash); }
 .bot-create-proposal-text { max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-sm); line-height: 1.45; color: var(--ink); }
@@ -329,6 +332,9 @@ button.bot-working-open:hover { background: var(--wash); }
 .bot-studio { display: flex; flex-direction: column; gap: 14px; font-size: 12.5px; }
 .bot-studio .inp { width: 100%; box-sizing: border-box; }
 .bot-studio textarea.inp { height: auto; min-height: 96px; padding: 8px 10px; resize: vertical; line-height: 1.45; }
+/* The kit's field is one line high, text areas included. Two Studio tabs (Profile, Test) are not inside `.bot-studio`,
+   so theirs showed a line and a half of three; in every tab a text area takes its height from its rows. */
+.bs-panel textarea.inp { height: auto; padding: 8px 10px; resize: vertical; line-height: 1.45; }
 .bs-group { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .bs-group legend { padding: 0; margin-bottom: 2px; }
 .bs-scopes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
@@ -612,7 +618,11 @@ button.bot-working-open:hover { background: var(--wash); }
 .bs-tpl:hover { background: var(--hover); color: var(--ink); }
 .bs-tpl[aria-pressed="true"] { background: var(--agent-wash); color: var(--agent-ink); }
 .bs-main { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
-.bs-tabs { position: sticky; top: 0; z-index: 2; background: var(--raised); border-bottom: 1px solid var(--hair); overflow-x: auto; scrollbar-width: none; }
+/* The strip and the save bar stay put while the tab scrolls under them, so they stand on the sheet's own ground:
+   `--raised` is see-through under Liquid Glass and the fields passing beneath were read through both. The strip also
+   covers the sheet body's top gutter (the kit's 14px), where a line of the tab showed above it once stuck. Both reach
+   2px past the cards on either side: a card's outline is drawn outside its box and ran on through them as two hairlines. */
+.bs-tabs { position: sticky; top: -14px; margin: -14px -2px 0; padding: 14px 2px 0; z-index: 2; background: var(--sheet); border-bottom: 1px solid var(--hair); overflow-x: auto; scrollbar-width: none; }
 .bs-panel { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .bs-panel[hidden] { display: none; }
 .bs-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
@@ -648,7 +658,7 @@ button.bot-working-open:hover { background: var(--wash); }
 .bs-unsaved { align-self: center; margin-right: auto; font-size: var(--fs-meta); }
 /* The bar sits in the sheet body's bottom gutter (the kit's 14px), at rest and while stuck: stuck at 0 it stopped
    short of the sheet's footer and the fields scrolling past showed in the strip beneath it. */
-.bs-savebar { position: sticky; bottom: -14px; margin-bottom: -14px; display: flex; justify-content: flex-end; gap: 8px; padding: 8px 0; background: var(--raised); border-top: 1px solid var(--hair); }
+.bs-savebar { position: sticky; bottom: -14px; margin: 0 -2px -14px; z-index: 2; display: flex; justify-content: flex-end; gap: 8px; padding: 8px 2px; background: var(--sheet); border-top: 1px solid var(--hair); }
 .bs-n { width: 84px; }
 .bs-time { width: 130px; }
 .bs-days { display: inline-flex; gap: 4px; flex-wrap: wrap; }
@@ -691,6 +701,9 @@ button.bot-working-open:hover { background: var(--wash); }
   .bs-bots { max-height: 140px; }
   .bs-templates { flex-direction: row; flex-wrap: wrap; }
   .bs-tpl { width: auto; }
+  /* With a bot open the gallery stood between the list and the tabs and left the tab a third of the window. It is
+     for starting a bot, which "New bot" and Fleet home still do. */
+  .bs-sidebar[data-bot] > .bs-tpl-lbl, .bs-sidebar[data-bot] > .bs-templates { display: none; }
   .bs-grid, .bs-playground { grid-template-columns: minmax(0, 1fr); }
   .bs-health-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
