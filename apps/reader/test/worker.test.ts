@@ -62,6 +62,15 @@ describe("library and progress", () => {
     expect(docs.map((d) => d.path)).toEqual(["a.pdf", "b.pdf"]);
     expect(docs[0]).toMatchObject({ title: "Named", page: 4, progress: 0.75 });
   });
+  it("stores a rotation with the position, cleans an invalid one, and keeps it when a save does not carry one", async () => {
+    const { ctx, store } = fakeCtx();
+    await worker["reader.progress.save.v1"]({ path: "r.pdf", page: 1, pages: 5, rotation: 270 }, ctx);
+    expect((store.get(docKey("r.pdf")) as { rotation?: number }).rotation).toBe(270);
+    await worker["reader.progress.save.v1"]({ path: "r.pdf", page: 2, pages: 5 }, ctx);
+    expect((store.get(docKey("r.pdf")) as { rotation?: number }).rotation).toBe(270);
+    await worker["reader.progress.save.v1"]({ path: "r.pdf", page: 2, pages: 5, rotation: 45 as never }, ctx);
+    expect((store.get(docKey("r.pdf")) as { rotation?: number }).rotation).toBe(0);
+  });
   it("clamps the page into 1..pages and bounds the library", async () => {
     const { ctx, store } = fakeCtx();
     expect((await worker["reader.progress.save.v1"]({ path: "a.pdf", page: 99, pages: 5 }, ctx)).saved.page).toBe(5);
