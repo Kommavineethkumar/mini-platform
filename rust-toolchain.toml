@@ -1,0 +1,6 @@
+# The Rust toolchain for this repository, locally and in CI (.github/workflows/build.yml installs
+# exactly this). The lint baseline's clippy counts were recorded with it, so a bump is its own
+# commit that also re-records tools/lint-baseline.json (see CONTRIBUTING.md).
+[toolchain]
+channel = "1.99.1"
+components = ["clippy", "rustfmt"]

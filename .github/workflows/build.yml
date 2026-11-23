@@ -35,7 +35,8 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - uses: dtolnay/rust-toolchain@stable
+      # The Rust version is pinned once, in rust-toolchain.toml; this local action installs exactly that.
+      - uses: ./.github/actions/rust-toolchain
       - name: JavaScript dependencies
         run: pnpm install --frozen-lockfile
       - name: Crate sources for the three release targets
@@ -61,6 +62,11 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     continue-on-error: ${{ matrix.continue-on-error }}
+    # The installer-test outcomes for the roll-up. Matrix legs share one set of job outputs, so each key is written
+    # by one leg only (Linux writes install_linux, Windows install_windows) and no leg overwrites another's.
+    outputs:
+      install_linux: ${{ steps.result.outputs.install_linux }}
+      install_windows: ${{ steps.result.outputs.install_windows }}
     strategy:
       fail-fast: false
       matrix:
@@ -106,7 +112,8 @@ jobs:
           node-version: 22
           cache: pnpm
 
-      - uses: dtolnay/rust-toolchain@stable
+      # The Rust version pinned in rust-toolchain.toml (one source of truth).
+      - uses: ./.github/actions/rust-toolchain
 
       - uses: Swatinem/rust-cache@v2
 
@@ -189,3 +196,156 @@ jobs:
           path: ${{ runner.temp }}/mini-desktop-shots
           if-no-files-found: ignore
           retention-days: 7
+
+      # Installer tests (offline, no network). Recorded, never blocking: continue-on-error keeps the job green and
+      # the step's `outcome` (not its `conclusion`) still says failure, which the result table below reports.
+      # test-install.sh needs only bash (and dash if present); signature checks use stand-in minisign/curl.
+      - name: Installer test (Linux, tools/test-install.sh)
+        id: install_linux
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        run: tools/test-install.sh
+
+      # PowerShell 7 (pwsh) is preinstalled on the Windows runner; the script is offline too.
+      - name: Installer test (Windows, tools/test-install.ps1)
+        id: install_windows
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        shell: pwsh
+        run: ./tools/test-install.ps1
+
+      - name: Result table
+        id: result
+        if: always()
+        env:
+          PLATFORM: ${{ matrix.name }}
+          JOB_STATUS: ${{ job.status }}
+          INSTALL_LINUX: ${{ steps.install_linux.outcome }}
+          INSTALL_WINDOWS: ${{ steps.install_windows.outcome }}
+        run: |
+          {
+            echo "| Platform | Check | Outcome |"
+            echo "| --- | --- | --- |"
+            echo "| $PLATFORM | build and tests (enforced) | $JOB_STATUS |"
+            if [ "$RUNNER_OS" = "Linux" ]; then
+              echo "| $PLATFORM | installer test, tools/test-install.sh (recorded, not enforced) | $INSTALL_LINUX |"
+            elif [ "$RUNNER_OS" = "Windows" ]; then
+              echo "| $PLATFORM | installer test, tools/test-install.ps1 (recorded, not enforced) | $INSTALL_WINDOWS |"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          # Hand the outcome to the roll-up job (see the job's outputs); "not run" if the step never started.
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            echo "install_linux=${INSTALL_LINUX:-not run}" >> "$GITHUB_OUTPUT"
+          elif [ "$RUNNER_OS" = "Windows" ]; then
+            echo "install_windows=${INSTALL_WINDOWS:-not run}" >> "$GITHUB_OUTPUT"
+          fi
+
+  # The merge gate (tools/gate.sh) on macOS: every check plus the end-to-end scripts listed in tools/e2e/gate-list.txt.
+  # The e2e scripts drive the system Chrome through playwright-core (a root devDependency), so no browser download
+  # step is needed; they only need CHROME to point at an installed Chrome.
+  gate:
+    name: Gate (macOS)
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      GATE_LOG_DIR: ${{ runner.temp }}/gate-logs
+      MINI_SHOTS: ${{ runner.temp }}/gate-shots
+      CHROME: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+    steps:
+      - uses: actions/checkout@v4
+
+      # pnpm's version comes from "packageManager" in package.json.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      # The Rust version pinned in rust-toolchain.toml, with its clippy (the lint baseline was recorded with it).
+      - uses: ./.github/actions/rust-toolchain
+
+      - uses: Swatinem/rust-cache@v2
+
+      # gate.sh runs `cargo deny check bans licenses sources` (advisories are the licences job's separate,
+      # non-blocking step); without cargo-deny that step is MISSING and fails the gate.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+
+      - name: Chrome is installed
+        run: |
+          if [ ! -x "$CHROME" ]; then
+            echo "::error::Google Chrome was not found at '$CHROME'. The end-to-end scripts drive the system Chrome; the macOS image should have it preinstalled."
+            exit 1
+          fi
+          "$CHROME" --version
+
+      - name: JavaScript dependencies
+        run: pnpm install --frozen-lockfile
+
+      # The UI kit, SDK, shell and apps are embedded in the binary, so they are built first.
+      - name: Build the UI, SDK and apps
+        run: pnpm build
+
+      - name: Build the debug mini binary
+        run: cargo build -p mini --locked
+
+      - name: Gate
+        run: |
+          mkdir -p "$GATE_LOG_DIR" "$MINI_SHOTS"
+          tools/gate.sh --e2e --binary "$PWD/target/debug/mini"
+
+      - name: Upload gate logs and screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-logs
+          path: |
+            ${{ runner.temp }}/gate-logs
+            ${{ runner.temp }}/gate-shots
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Result table
+        if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          {
+            echo "| Platform | Check | Outcome |"
+            echo "| --- | --- | --- |"
+            echo "| macOS (arm64) | merge gate with end-to-end (enforced) | $JOB_STATUS |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Roll-up of every job's result for the run's summary page. It fails when the licence check, the gate or a build
+  # leg did not succeed. The Linux and Windows installer tests are shown as recorded rows (from the build job's
+  # outputs) and never fail anything.
+  summary:
+    name: Results
+    runs-on: ubuntu-24.04
+    needs: [licences, build, gate]
+    if: always()
+    steps:
+      - name: Roll-up
+        env:
+          LICENCES: ${{ needs.licences.result }}
+          BUILD: ${{ needs.build.result }}
+          GATE: ${{ needs.gate.result }}
+          INSTALL_LINUX: ${{ needs.build.outputs.install_linux }}
+          INSTALL_WINDOWS: ${{ needs.build.outputs.install_windows }}
+        run: |
+          {
+            echo "## Build results"
+            echo "| Job | Result |"
+            echo "| --- | --- |"
+            echo "| Licences (enforced) | $LICENCES |"
+            echo "| Build, all platforms (macOS, Linux, Windows) (enforced) | $BUILD |"
+            echo "| Gate (macOS) (enforced) | $GATE |"
+            echo "| Installer test, Linux (recorded, not enforced) | ${INSTALL_LINUX:-not reported} |"
+            echo "| Installer test, Windows (recorded, not enforced) | ${INSTALL_WINDOWS:-not reported} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$LICENCES" != "success" ] || [ "$GATE" != "success" ] || [ "$BUILD" != "success" ]; then
+            echo "::error::licences=$LICENCES gate=$GATE build=$BUILD"
+            exit 1
+          fi
