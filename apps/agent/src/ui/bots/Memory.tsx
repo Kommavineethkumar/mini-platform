@@ -3,6 +3,7 @@ import { Button, IconButton, Select } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import type { BotMemoryDoc, BotMemoryEntry, Conversation } from "../../core/types";
 import type { Controller } from "../controller";
+import { Confirm } from "./Confirm";
 import { deleteBotMemory, errText, parseMemoryValue, readBotMemory, setBotMemory } from "./actions";
 
 type Kind = NonNullable<BotMemoryEntry["kind"]> | "";
@@ -18,6 +19,7 @@ export function MemoryInspector({ c, conv, running, rev = 0, onChanged }: { c: C
   const [editing, setEditing] = useState<string | undefined>();
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState<string | undefined>();
   const [note, setNote] = useState<{ ok: boolean; text: string } | undefined>();
   useEffect(() => {
     let on = true;
@@ -61,7 +63,7 @@ export function MemoryInspector({ c, conv, running, rev = 0, onChanged }: { c: C
                 {e.kind && <span class="bs-badge">{KINDS.find((x) => x.value === e.kind)?.label ?? e.kind}</span>}
                 <span class="muted bsx-mem-when">{when(e.updatedAt)}</span>
                 <IconButton icon="edit" label={`Edit memory key: ${k}`} disabled={lock} title={why} onClick={() => { setEditing(k); setDraft(show(e.value)); setNote(undefined); }} />
-                <IconButton icon="trash" label={`Delete memory key: ${k}`} disabled={lock} title={why} onClick={() => void act(() => deleteBotMemory(c, conv.id, k), `Deleted “${k}”.`, () => { if (editing === k) setEditing(undefined); })} />
+                <IconButton icon="trash" label={`Delete memory key: ${k}`} disabled={lock} title={why} onClick={() => setAsking(k)} />
               </div>
               {editing === k ? (
                 <div class="bsx-mem-edit">
@@ -86,6 +88,19 @@ export function MemoryInspector({ c, conv, running, rev = 0, onChanged }: { c: C
         <textarea class="inp bs-payload" rows={2} spellcheck={false} aria-label="Memory value" value={value} placeholder={'Text, a number, or JSON such as ["pr-7", "pr-9"]'} onInput={(e) => setValue(e.currentTarget.value)} />
         <div class="bs-row"><Button size="sm" icon="plus" disabled={lock} title={why} onClick={add}>Add key</Button></div>
       </fieldset>
+      {asking !== undefined && (
+        <Confirm
+          title={`Delete the key "${asking}"?`}
+          body={`${conv.title} will forget it. This cannot be undone.`}
+          confirmLabel="Delete key"
+          onCancel={() => setAsking(undefined)}
+          onConfirm={async () => {
+            const k = asking;
+            setAsking(undefined);
+            await act(() => deleteBotMemory(c, conv.id, k), `Deleted “${k}”.`, () => { if (editing === k) setEditing(undefined); });
+          }}
+        />
+      )}
       {note && <div class={note.ok ? "bs-ok" : "bs-error"} role={note.ok ? "status" : "alert"}>{note.text}</div>}
     </section>
   );

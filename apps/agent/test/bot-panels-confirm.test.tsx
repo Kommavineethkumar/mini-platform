@@ -1,0 +1,131 @@
+// @vitest-environment happy-dom
+// Deleting a memory key or a test case asks first, naming the thing, with Cancel (not the dangerous button) in focus;
+// Escape and Cancel change nothing. A test case that failed to save keeps the name typed, and a result badge does not
+// outlive the case it described.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { BotTestCase, BotTestOutput, Conversation } from "../src/core/types";
+import type { Controller, UiState } from "../src/ui/controller";
+import * as actions from "../src/ui/bots/actions";
+import { MemoryInspector } from "../src/ui/bots/Memory";
+import { TestBench } from "../src/ui/bots/TestBench";
+
+vi.mock("../src/ui/bots/actions", async (orig) => ({
+  ...(await orig<typeof import("../src/ui/bots/actions")>()),
+  readBotMemory: vi.fn(),
+  deleteBotMemory: vi.fn(),
+  setBotMemory: vi.fn(),
+  saveBotTestCases: vi.fn(),
+  runSandbox: vi.fn(),
+}));
+
+const mocked = vi.mocked(actions);
+const C = {} as unknown as Controller;
+const S = { sessions: {}, runs: {} } as unknown as UiState;
+const tick = () => act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+const mount = (node: preact.VNode) => { const root = document.createElement("div"); document.body.appendChild(root); act(() => render(node, root)); return root; };
+const byText = (t: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === t);
+const byLabel = (t: string) => document.querySelector<HTMLElement>(`[aria-label="${t}"]`);
+const dialog = () => document.querySelector('[role="alertdialog"]');
+const type = (el: HTMLElement, value: string) => act(() => { (el as HTMLInputElement).value = value; el.dispatchEvent(new Event("input", { bubbles: true })); });
+const click = (el: Element | undefined | null) => act(() => { (el as HTMLElement).click(); });
+
+const memDoc = { v: 2 as const, keys: { x: { value: "1", updatedAt: 1 } }, updatedAt: 1 };
+const conv = (cases: BotTestCase[]) => ({ id: "b1", title: "Scout", bot: true, botTestCases: cases } as unknown as Conversation);
+
+beforeEach(() => { vi.clearAllMocks(); mocked.readBotMemory.mockResolvedValue(memDoc); });
+afterEach(() => { document.body.innerHTML = ""; });
+
+describe("deleting a memory key", () => {
+  const open = async () => {
+    mount(<MemoryInspector c={C} conv={conv([])} running={false} />);
+    await tick();
+    await click(byLabel("Delete memory key: x"));
+    await tick();
+  };
+
+  it("asks first, naming the key, with Cancel in focus and nothing deleted", async () => {
+    await open();
+    expect(dialog()?.textContent).toContain('Delete the key "x"?');
+    expect(mocked.deleteBotMemory).not.toHaveBeenCalled();
+    expect(document.activeElement?.textContent?.trim()).toBe("Cancel");
+  });
+
+  it("leaves everything as it was on Cancel and on Escape", async () => {
+    await open();
+    await click(byText("Cancel"));
+    expect(dialog()).toBeNull();
+    await click(byLabel("Delete memory key: x"));
+    await tick();
+    await act(() => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(dialog()).toBeNull();
+    expect(mocked.deleteBotMemory).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("x");
+  });
+
+  it("deletes only after the dangerous button is pressed", async () => {
+    mocked.deleteBotMemory.mockResolvedValue({ v: 2, keys: {}, updatedAt: 2 });
+    await open();
+    await click(byText("Delete key"));
+    await tick();
+    expect(mocked.deleteBotMemory).toHaveBeenCalledWith(C, "b1", "x");
+    expect(dialog()).toBeNull();
+  });
+});
+
+describe("deleting a test case", () => {
+  const kase: BotTestCase = { id: "case1", label: "Quick check", event: "a" };
+  const open = async () => {
+    mount(<TestBench c={C} s={S} conv={conv([kase])} />);
+    await click(byLabel("Delete test case: Quick check"));
+    await tick();
+  };
+
+  it("asks first, naming the test, with Cancel in focus and nothing deleted", async () => {
+    await open();
+    expect(dialog()?.textContent).toContain('Delete the test "Quick check"?');
+    expect(mocked.saveBotTestCases).not.toHaveBeenCalled();
+    expect(document.activeElement?.textContent?.trim()).toBe("Cancel");
+    await click(byText("Cancel"));
+    expect(dialog()).toBeNull();
+    expect(mocked.saveBotTestCases).not.toHaveBeenCalled();
+  });
+
+  it("removes the case only after the dangerous button is pressed", async () => {
+    mocked.saveBotTestCases.mockResolvedValue([]);
+    await open();
+    await click(byText("Delete test"));
+    await tick();
+    expect(mocked.saveBotTestCases).toHaveBeenCalledWith(C, "b1", []);
+  });
+});
+
+describe("saving a test case", () => {
+  it("keeps the name the person typed when the save fails, and says why", async () => {
+    mocked.saveBotTestCases.mockRejectedValue(new Error("The host said no."));
+    mount(<TestBench c={C} s={S} conv={conv([])} />);
+    await type(byLabel("Test event topic") as HTMLElement, "deploy.finished");
+    await type(byLabel("Test case name") as HTMLElement, "Deploy check");
+    await click(byText("Save test case"));
+    await tick();
+    expect((byLabel("Test case name") as HTMLInputElement).value).toBe("Deploy check");
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("The host said no.");
+  });
+
+  it("stops showing a pass or fail once the case it described is changed", async () => {
+    const kase: BotTestCase = { id: "case1", label: "Quick check", event: "a" };
+    const out = { status: "ok", triggerMatched: true, assertions: { passed: true, checks: [] }, metrics: { durationMs: 1, steps: 1, tokens: { inputTokens: 1, outputTokens: 1 } }, proposedMutations: [], stateDiff: { changedKeys: [], before: {}, after: {} }, handoffPreview: [], trace: [] } as unknown as BotTestOutput;
+    mocked.runSandbox.mockResolvedValue(out);
+    mocked.saveBotTestCases.mockResolvedValue([]);
+    mount(<TestBench c={C} s={S} conv={conv([kase])} />);
+    await click(byLabel("Run test case: Quick check"));
+    await tick();
+    expect(document.querySelector('[data-case="case1"]')?.textContent).toContain("Passed");
+    await type(byLabel("Test event topic") as HTMLElement, "b");
+    await type(byLabel("Test case name") as HTMLElement, "Quick check");
+    await click(byText("Save test case"));
+    await tick();
+    expect(document.querySelector('[data-case="case1"]')?.textContent).not.toContain("Passed");
+  });
+});

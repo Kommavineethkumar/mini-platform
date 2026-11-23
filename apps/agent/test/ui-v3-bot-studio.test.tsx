@@ -271,6 +271,7 @@ describe("Bot Studio 2.0: sandbox Test Bench", () => {
     expect(asserts.querySelectorAll("li.bad").length).toBeGreaterThan(0);
     expect(root.querySelector(".bsx-case .bs-badge.danger")!.textContent).toBe("Failed");
     await click("Delete test case: Opened PR", root, 120);
+    await click("Delete test", document.body, 120);
     expect(stored(data, id).botTestCases).toBeUndefined();
   });
 });
@@ -290,6 +291,7 @@ describe("Bot Studio 2.0: working memory inspector", () => {
     await click("Save value", box());
     expect(mem(data, id).keys.seenPrs.value).toBe("plain words");
     await click("Delete memory key: seenPrs", box());
+    await click("Delete key", document.body);
     expect(mem(data, id)?.keys?.seenPrs).toBeUndefined();
     expect(box().querySelector('[data-key="seenPrs"]')).toBeNull();
     // Refused while the bot runs.
@@ -333,6 +335,8 @@ describe("Bot Studio 2.0: workflow", () => {
     await type(byLabel("Handoff result JSON matches"), "verdict=REQUEST_CHANGES");
     await type(byLabel<HTMLTextAreaElement>("Handoff prompt template"), "Look at {{output}} from {{bot.title}}");
     await click("Add handoff", root, 120);
+    expect(stored(data, id).botHandoffs).toBeUndefined();
+    await click("Save automation", root, 120);
     expect(stored(data, id).botHandoffs).toEqual([expect.objectContaining({ targetBotId: relay, on: "always", whenContains: ["needs-review", "failing"], whenJson: { verdict: "REQUEST_CHANGES" }, template: "Look at {{output}} from {{bot.title}}" })]);
     await settle();
     const row = root.querySelector(".bs-handoff-row")!.textContent!;

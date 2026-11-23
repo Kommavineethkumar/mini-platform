@@ -8,6 +8,7 @@ import { MAX_BOT_TEST_CASES } from "../../core/bot-pack";
 import type { BotTestCase, BotTestInput, BotTestOutput, Conversation } from "../../core/types";
 import { dur, kTokens } from "../common";
 import type { Controller, UiState } from "../controller";
+import { Confirm } from "./Confirm";
 import { errText, runSandbox, saveBotTestCases, testCaseOf } from "./actions";
 import { parseList } from "./Workflow";
 
@@ -124,6 +125,7 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
   const [lacks, setLacks] = useState("");
   const [maxSteps, setMaxSteps] = useState("");
   const [noWrites, setNoWrites] = useState(false);
+  const [asking, setAsking] = useState<BotTestCase | undefined>();
   const [results, setResults] = useState<Record<string, boolean>>({});
   const abort = useRef<AbortController | undefined>(undefined);
   useEffect(() => () => abort.current?.abort(), []);
@@ -190,16 +192,24 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
     }
     setNote(failed ? `${failed} of ${cases.length} test cases failed.` : `All ${cases.length} test cases passed.`);
   };
-  const store = async (next: BotTestCase[], done: string) => {
+  const store = async (next: BotTestCase[], done: string): Promise<boolean> => {
     setBusy(true);
     setError("");
     try {
       await saveBotTestCases(c, conv.id, next);
+      // A result describes the case as it was when it ran: once a case is changed or gone, its result goes too.
+      setResults((r) => Object.fromEntries(Object.entries(r).filter(([id]) => {
+        const was = cases.find((t) => t.id === id);
+        const now = next.find((t) => t.id === id);
+        return !!was && !!now && JSON.stringify(was) === JSON.stringify(now);
+      })));
       setNote(done);
       onChanged?.();
+      return true;
     } catch (e) {
       const m = errText(e);
       setError(/active or interrupted run/i.test(m) ? `${conv.title} is busy right now. Save again when it is idle.` : m);
+      return false;
     } finally {
       setBusy(false);
     }
@@ -218,7 +228,7 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
     const made = testCaseOf(name, formInput(), expect, cases);
     const replaces = cases.some((t) => t.id === made.id);
     if (!replaces && cases.length >= MAX_BOT_TEST_CASES) { setError(`A bot keeps at most ${MAX_BOT_TEST_CASES} test cases.`); return; }
-    void store(replaces ? cases.map((t) => (t.id === made.id ? made : t)) : [...cases, made], `Saved test case “${made.label}”.`).then(() => setName(""));
+    void store(replaces ? cases.map((t) => (t.id === made.id ? made : t)) : [...cases, made], `Saved test case “${made.label}”.`).then((saved) => { if (saved) setName(""); });
   };
   const picked = triggers.find((t) => t.id === triggerId);
   return (
@@ -270,12 +280,25 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
                 </span>
                 {t.id in results && <span class={`bs-badge ${results[t.id] ? "ok" : "danger"}`}>{results[t.id] ? "Passed" : "Failed"}</span>}
                 <Button size="sm" icon="play" label={`Run test case: ${t.label}`} disabled={busy} onClick={() => void runCase(t)}>Run case</Button>
-                <IconButton icon="trash" label={`Delete test case: ${t.label}`} disabled={busy} onClick={() => void store(cases.filter((x) => x.id !== t.id), `Deleted “${t.label}”.`)} />
+                <IconButton icon="trash" label={`Delete test case: ${t.label}`} disabled={busy} onClick={() => setAsking(t)} />
               </li>
             ))}
           </ul>
         ) : <div class="muted">No test cases yet. Run a test, then save it to check {conv.title} the same way after every change.</div>}
       </section>
+      {asking && (
+        <Confirm
+          title={`Delete the test "${asking.label}"?`}
+          body="It will no longer be checked after changes. This cannot be undone."
+          confirmLabel="Delete test"
+          onCancel={() => setAsking(undefined)}
+          onConfirm={async () => {
+            const t = asking;
+            setAsking(undefined);
+            await store(cases.filter((x) => x.id !== t.id), `Deleted “${t.label}”.`);
+          }}
+        />
+      )}
       <section class="bs-card bsx-bench-out" aria-label="Sandbox result" aria-live="polite">
         <div class="bs-card-title">Sandbox result{ran ? <span class="muted">{ran}</span> : null}</div>
         {out ? <BenchOutput out={out} /> : <div class="muted">{busy ? "Running in the sandbox…" : s.sessions[conv.id]?.running ? `${conv.title} is running for real right now; a sandbox test does not disturb it.` : "Run a test to see the trigger match, the prompt, simulated writes, memory changes and handoffs."}</div>}
