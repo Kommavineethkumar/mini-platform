@@ -42,8 +42,8 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .page { position: absolute; background: var(--page-bg); box-shadow: 0 0 0 .5px var(--rule), 0 6px 20px -10px rgba(0,0,0,.3); }
 .page-error { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 12px; text-align: center; color: var(--ink-soft); font-size: 13px; }
 .page-error p { margin: 0; }
-/* The canvas takes the page box's size from the layout, so a kept picture fills a new box (stretched) until its redraw. */
-.page canvas { display: block; width: 100%; height: 100%; }
+/* The canvas's size is set by PageView: the current picture's own size, or the page box's (stretched) for a kept one. */
+.page canvas { display: block; }
 .page:not(.drawn) canvas { visibility: hidden; }
 .textLayer { position: absolute; inset: 0; overflow: clip; line-height: 1; text-size-adjust: none; forced-color-adjust: none; transform-origin: 0 0; caret-color: CanvasText; z-index: 1; --total-scale-factor: var(--scale-factor); }
 /* pdf.js sizes the layer unrotated and names the drawn rotation; these turn it to lie over the rotated canvas. */

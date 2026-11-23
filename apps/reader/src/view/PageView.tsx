@@ -1,5 +1,5 @@
-// One PDF page: a canvas with a selectable text layer on top, drawn through the shared render queue. The canvas is left
-// untouched by CSS in Light mode; Dark, Sepia and HDR are CSS filters on the already drawn canvas (no re-render). A page that
+// One PDF page: a canvas with a selectable text layer on top, drawn through the shared render queue. No filter touches the
+// canvas in Light mode; Dark, Sepia and HDR are CSS filters on the already drawn canvas (no re-render). A page that
 // stops being live gives its canvas back (`width = 0`), so a 300-page book never holds 300 canvases.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
@@ -28,8 +28,9 @@ export function boxStyle(box: PageBox): Record<string, string | number> {
 
 const isCancellation = (e: unknown): boolean => (e as { name?: string } | null)?.name === "RenderingCancelledException";
 
-/** What the visible canvas holds: a picture of which page, document and rotation, drawn at which scale, and its shape. */
-interface Picture { doc: PdfDocument; gen: number; page: number; rotation: Rotation; scale: number; aspect: number }
+/** What the visible canvas holds: a picture of which page, document and rotation, drawn at which scale, its shape, and
+ *  its size in CSS pixels (the bitmap's size over the output scale it was drawn with). */
+interface Picture { doc: PdfDocument; gen: number; page: number; rotation: Rotation; scale: number; aspect: number; css: Size }
 
 /** How far a box's aspect ratio may stray from its picture's and still show it stretched. Both sides are unrounded
  *  (the viewport's size and the layout's box), so this only has to absorb float error, not the canvas's whole pixels. */
@@ -54,10 +55,16 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
   const hold = (p: Picture | null) => { pictureRef.current = p; setPicture(p); };
   const boxRef = useRef(box);
   boxRef.current = box;
-  // Shown when the canvas holds this page at this rotation, and either it is the current picture (no redraw is due) or
-  // the redraw keeps it meanwhile, stretched to the new box: only while its shape still fits. Derived from the layout,
-  // so a rotation or a new shape hides the old picture in the very render that changes the box.
-  const drawn = isOf(picture, doc, gen, n, rotation) && (picture.scale === scale || fitsShape(picture, box));
+  // Shown when the canvas holds this page at this rotation and the picture's shape fits the box, at any scale: the
+  // current picture, or one a redraw keeps meanwhile. The same test the job uses to keep a picture, so a page is never
+  // hidden over a picture the job would keep. Derived from the layout, so a rotation or a new shape hides the picture in
+  // the very render that changes the box; a stand-in box of another shape shows it once the page's own size lands.
+  const drawn = isOf(picture, doc, gen, n, rotation) && fitsShape(picture, box);
+  // The current picture is shown at the size it was drawn for, so at an uncapped output scale each bitmap pixel lands on
+  // one device pixel (the box may be up to a pixel wider: page background); a kept picture is stretched to fill the box.
+  const canvasStyle = drawn && picture.scale === scale
+    ? { width: `${picture.css.w}px`, height: `${picture.css.h}px` }
+    : { width: "100%", height: "100%" };
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   /** The job this page has asked for and that has not started yet, so a priority change can move it in the queue. */
@@ -144,7 +151,10 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
           ctx.drawImage(off, 0, 0);
           release();
           pictured = true;
-          hold({ doc, gen, page: n, rotation, scale, aspect: viewport.width / viewport.height });
+          hold({
+            doc, gen, page: n, rotation, scale, aspect: viewport.width / viewport.height,
+            css: { w: canvas.width / out, h: canvas.height / out },
+          });
           // Cleared only now, long after any cancelled layer could still be appending to it.
           text.replaceChildren();
           const { TextLayer } = await loadPdfEngine(); // already loaded: a page exists only once the engine opened its document
@@ -189,7 +199,7 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
 
   return (
     <div class={`page${drawn ? " drawn" : ""}`} data-page={n} role="group" aria-label={`Page ${label}`} style={boxStyle(box) as never}>
-      <canvas ref={canvasRef} role="img" aria-label={`Page ${label} of the PDF as an image. Switch to the reading view for text.`} />
+      <canvas ref={canvasRef} style={canvasStyle} role="img" aria-label={`Page ${label} of the PDF as an image. Switch to the reading view for text.`} />
       <div class="textLayer" ref={textRef} />
       {failed && (
         <div class="page-error">
