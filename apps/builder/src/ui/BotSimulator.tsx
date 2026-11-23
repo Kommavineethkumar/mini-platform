@@ -1,6 +1,7 @@
 import { useState } from "preact/hooks";
 import type { Draft } from "../core/types";
-import { parseBotPack } from "../core/bot";
+import { BotAvatar } from "@mini/kit";
+import { handoffCheck, parseBotPack } from "../core/bot";
 import { visualOf } from "../core/visual";
 export function BotSimulator({ draft }: { draft: Draft }) {
   const bot = parseBotPack(draft.files.bot).bots[0];
@@ -14,19 +15,18 @@ export function BotSimulator({ draft }: { draft: Draft }) {
     const input = text.trim();
     setText("");
     const steps: string[] = [];
-    let handoff = false;
+    let target: string | undefined;
     for (const block of visual.blocks) {
       if (block.kind === "Condition") {
         const passes = input.toLowerCase().includes(block.text.toLowerCase());
         steps.push(`${block.text}: ${passes ? "matched" : "not matched"}`);
         if (!passes) break;
       } else if (block.kind === "Handoff") {
-        handoff = /human|person|help|escalat/i.test(input);
-        steps.push(
-          handoff
-            ? `Hand off: ${block.text}`
-            : "Handoff available if escalation is needed",
-        );
+        const rules = (bot?.handoffs ?? []).map((rule) => ({ rule, ...handoffCheck(rule, input) }));
+        for (const { why } of rules) steps.push(why);
+        if (!rules.length) steps.push("The pack has no handoff rules.");
+        target = rules.find((r) => r.fires)?.rule.target;
+        if (target) steps.push(`Hand off: ${block.text}`);
       } else steps.push(`${block.kind}: ${block.text}`);
     }
     setTurns((items) => [
@@ -34,8 +34,8 @@ export function BotSimulator({ draft }: { draft: Draft }) {
       { who: "You", text: input, steps: [] },
       {
         who: bot?.title ?? "Your bot",
-        text: handoff
-          ? `I would hand this to ${bot?.handoffs[0]?.target ?? "a person"}.`
+        text: target
+          ? `I would hand this to ${target}.`
           : `I would follow this persona: ${bot?.instructions ?? visual.persona}\nAvailable skills: ${bot?.skills.join(", ") || visual.tools || "none connected"}\nInput received: ${input}`,
         steps,
       },
@@ -43,6 +43,13 @@ export function BotSimulator({ draft }: { draft: Draft }) {
   };
   return (
     <div class="stage pad">
+      {bot && (
+        <header>
+          <BotAvatar seed={bot.identity?.look?.seed || bot.id || bot.title} hue={bot.identity?.look?.hue} glyph={bot.identity?.look?.glyph} size="lg" label={bot.title} />
+          <b>{bot.title}</b>
+          {bot.identity?.tagline && <p class="muted">{bot.identity.tagline}</p>}
+        </header>
+      )}
       <p class="muted">
         Local flow simulation. It walks your conditions and handoffs without
         contacting a model or running real actions.
@@ -84,7 +91,7 @@ export function BotSimulator({ draft }: { draft: Draft }) {
             placeholder="Ask a question, or request human help"
           />
         </label>
-        <button class="btn primary" disabled={!text.trim()}>
+        <button type="submit" class="btn primary" disabled={!text.trim()}>
           Simulate conversation
         </button>
         <button type="button" class="btn" onClick={() => setTurns([])}>
