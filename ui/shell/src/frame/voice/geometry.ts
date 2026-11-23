@@ -2,11 +2,17 @@
 //   sidebar: left 0, width `sbw`   ·   top band: left `sbw` .. right 0, height 48   ·   panes below the band.
 // bar   = the top band (after the sidebar), full width to the window's right edge.
 // stage = everything right of the sidebar, from the window's top to its bottom: the bar is the stage's top strip.
+// Under Liquid Glass the shell's panels float (liquid.css), so both are drawn `float.gap` inside their box with round corners: the
+// bar as a capsule the height of the band's own, the stage with the panels' radius. The boxes do not move, only what is seen of them.
 import { BAND_H, TRAFFIC_LIGHTS_W } from "../../state/island";
 
 export interface Rect { x: number; y: number; w: number; h: number }
+/** How far a floating panel sits from its neighbours, and its corner radius (px). `gap` 0: nothing floats (Classic). */
+export interface Float { gap: number; radius: number }
+/** Liquid Glass's values: `--lg-gap` and `--lg-r` in liquid.css (liquid.ui.test.ts holds the two together). */
+export const LIQUID_FLOAT: Float = { gap: 8, radius: 18 };
 /** `keep` is the width at the band's left edge that stays the shell's while Voice is up (the sidebar button and the title), so the window stays usable. */
-export interface Geometry { bar: Rect; stage: Rect; safeLeft: number; keep: number }
+export interface Geometry { bar: Rect; stage: Rect; safeLeft: number; keep: number; float: Float }
 
 export interface GeometryInput {
   winW: number;
@@ -19,6 +25,8 @@ export interface GeometryInput {
   sidebarFull: boolean;
   /** Width kept at the band's left for the shell's own controls (0: none). Clamped to a third of the band. */
   keep?: number;
+  /** The look's floating panels (absent: Classic, edge to edge). The gap is clamped so the bar never closes up. */
+  float?: Float;
 }
 
 export function geometry(i: GeometryInput): Geometry {
@@ -26,7 +34,10 @@ export function geometry(i: GeometryInput): Geometry {
   const w = Math.max(0, i.winW - x);
   const keep = Math.max(0, Math.min(Math.round(i.keep ?? 0), Math.floor(w / 3)));
   const lights = i.desktop && !i.sidebarFull ? TRAFFIC_LIGHTS_W : 14;
+  const finite = (n: number | undefined) => (typeof n === "number" && Number.isFinite(n) ? Math.max(0, n) : 0);
+  const gap = Math.min(finite(i.float?.gap), BAND_H / 4);
   return {
+    float: { gap, radius: gap > 0 ? finite(i.float?.radius) : 0 },
     bar: { x, y: 0, w, h: BAND_H },
     stage: { x, y: 0, w, h: Math.max(BAND_H, i.winH) },
     // The app lays its bar out from `safeLeft`: past the traffic lights, and past the corner the shell keeps (the bar's clip hides
@@ -36,22 +47,37 @@ export function geometry(i: GeometryInput): Geometry {
   };
 }
 
-/** Insets (px) of the visible part of the stage's box. `s` = 1 shows the whole stage, 0 only the bar strip. */
+/** Insets (px) of the visible part of the stage's box. `s` = 1 shows the whole stage, 0 only the bar strip; a floating look keeps its gap all round at both. */
 export function clipInsets(s: number, g: Geometry): { top: number; right: number; bottom: number; left: number } {
   const k = Math.max(0, Math.min(1, s));
+  const gap = g.float.gap;
   const strip = { top: g.bar.y - g.stage.y, left: g.bar.x - g.stage.x + g.keep, right: g.stage.x + g.stage.w - (g.bar.x + g.bar.w), bottom: g.stage.y + g.stage.h - (g.bar.y + g.bar.h) };
-  return { top: strip.top * (1 - k), left: strip.left * (1 - k), right: strip.right * (1 - k), bottom: strip.bottom * (1 - k) };
+  return { top: strip.top * (1 - k) + gap, left: strip.left * (1 - k) + gap, right: strip.right * (1 - k) + gap, bottom: strip.bottom * (1 - k) + gap };
+}
+
+/** The floating bar is a capsule: half of what the gap leaves of the band's height. 0 when nothing floats. */
+export const barRadius = (g: Geometry): number => (g.float.gap > 0 ? Math.max(0, (g.bar.h - 2 * g.float.gap) / 2) : 0);
+/** Corner radius (px) of the visible part at stage amount `s`: the bar's capsule at 0, the panels' radius at 1. */
+export function clipRadius(s: number, g: Geometry): number {
+  const k = Math.max(0, Math.min(1, s));
+  const r = barRadius(g);
+  return r + (g.float.radius - r) * k;
 }
 
 const px = (n: number) => `${Math.round(n * 100) / 100}px`;
-/** CSS `clip-path` for the stage amount `s`. */
-export function clipPath(s: number, g: Geometry): string {
-  const c = clipInsets(s, g);
-  return `inset(${px(c.top)} ${px(c.right)} ${px(c.bottom)} ${px(c.left)})`;
-}
+const inset = (c: { top: number; right: number; bottom: number; left: number }, radius: number) =>
+  `inset(${px(c.top)} ${px(c.right)} ${px(c.bottom)} ${px(c.left)}${radius > 0 ? ` round ${px(radius)}` : ""})`;
+/** CSS `clip-path` for the stage amount `s`. Always a shape, so two of them can be animated between. */
+export const clipPath = (s: number, g: Geometry): string => inset(clipInsets(s, g), clipRadius(s, g));
 
-/** CSS `clip-path` for the settled bar: its whole box minus the corner the shell keeps. */
-export const barClip = (g: Geometry): string => (g.keep > 0 ? `inset(0px 0px 0px ${px(g.keep)})` : "");
+/** CSS `clip-path` for the stage settled at `s`: none once all of an edge-to-edge stage shows (a floating one keeps its gap and corners). */
+export const stageClip = (s: number, g: Geometry): string => (s >= 1 && g.float.gap <= 0 ? "" : clipPath(s, g));
+
+/** CSS `clip-path` for the settled bar: its whole box minus the corner the shell keeps, and minus the gap when it floats. */
+export function barClip(g: Geometry): string {
+  const gap = g.float.gap;
+  return g.keep > 0 || gap > 0 ? inset({ top: gap, right: gap, bottom: gap, left: gap + g.keep }, barRadius(g)) : "";
+}
 
 export const sameRect = (a: Rect, b: Rect) => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
 

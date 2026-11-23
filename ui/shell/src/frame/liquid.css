@@ -69,6 +69,12 @@
 :root[data-material="liquid"][data-contrast="more"] .shell { --lg-edge: 0 0 0 1px rgba(0,0,0,.6); }
 :root[data-material="liquid"][data-contrast="more"].dark .shell { --lg-edge: 0 0 0 1px rgba(255,255,255,.6); }
 :root[data-material="liquid"] .shell [data-glass] { box-shadow: var(--lg-edge); }
+/* A Voice session's bar is not glass: the app paints its own dark surface, in both themes. It floats as one capsule across the
+   band (the clip in voice/geometry.ts, same gap, same height as the capsules it replaces), and gets the dark panels' edge so it
+   does not melt into a dark wallpaper. Inside the capsule, because the clip cuts anything outside it. */
+:root[data-material="liquid"] .vi-host[data-box="band"]::after { content: ""; position: absolute; inset: var(--lg-gap); border-radius: 999px; pointer-events: none; box-shadow: inset 0 0 0 .5px rgba(255,255,255,.3); }
+@media (prefers-contrast: more) { :root[data-material="liquid"] .vi-host[data-box="band"]::after { box-shadow: inset 0 0 0 1px rgba(255,255,255,.6); } }
+:root[data-material="liquid"][data-contrast="more"] .vi-host[data-box="band"]::after { box-shadow: inset 0 0 0 1px rgba(255,255,255,.6); }
 
 /* The stage: inset on its three free sides (the band's capsules keep the gap above it), rounded all round. */
 :root[data-material="liquid"] .shell:not([data-stage="full-skin"]) .main {
