@@ -9,6 +9,7 @@ Build, pack and test helpers for Mini apps. Everything here is plain Node (ESM, 
 | `dev-host/` | A stand-in host plus a fake shell page, for developing and testing apps without the Rust host |
 | `terminal-bench.mjs` | Terminal throughput and frame-time benchmark against the real `mini` binary (see below) |
 | `e2e/` | Headless-Chrome checks of Notes, Terminal, Editor and Reader against the dev host (also take screenshots) |
+| `gate.sh` | The merge gate: runs every check (case, typecheck, lint, tests, clippy, builds, deny) and exits non-zero if any step failed or could not run |
 
 `fflate` (the zip library) is a devDependency of `@mini/sdk` and is resolved from there, so no root dependency is needed. The same goes for `ws` (dev host). `playwright-core` (root) drives Chrome for `e2e/`.
 
@@ -113,6 +114,17 @@ node tools/e2e/decisions.e2e.mjs --binary target/debug/mini --out /tmp/decisions
 ```
 
 Checks decision records (docs/PORTAL_API.md § Decision records) against a real, disposable `mini portal`: five people registered through real invites, one fixture decision that two tasks are reviewed under before it is superseded, suggestion versus approval, two concurrent suggestions, read-only and non-member access, a cited snapshot revoked after the fact, and the delete guard. Writes `checks.json` and a scrubbed `portal.log` to `--out`; credentials are never printed or written. Exit 0 all ok, 1 a check failed.
+
+## Merge gate
+
+```sh
+tools/gate.sh --fast               # check-case, typecheck, lint, JS tests, clippy, cargo test
+tools/gate.sh                      # --fast plus pnpm build, cargo build, cargo deny check
+tools/gate.sh --e2e --binary PATH  # also run tools/e2e/gate-list.txt (binary exported as MINI_E2E_BINARY)
+bash tools/gate.test.sh            # tests for the gate itself
+```
+
+Every step runs even after a failure. One line per step (`PASS|FAIL|MISSING <step> <seconds>s`), then a summary naming every failed and missing step. A step whose tool, script or list file is absent is `MISSING` and fails the gate. Step logs go to the directory printed first (`GATE_LOG_DIR` to choose it); the last 20 lines of a failed step are shown. Paths the run itself changed in the tree are listed under `DIRTIED`. `CARGO_TARGET_DIR` is respected, never set.
 
 ## Tests
 
