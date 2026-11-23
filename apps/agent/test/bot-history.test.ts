@@ -1,0 +1,196 @@
+// A bot's history: every save keeps the settings as they were, the last ten of them, under a key that goes with the
+// bot. These tests pin what a version holds, what the list says changed, how it stays small, and what Restore writes.
+import { describe, expect, it } from "vitest";
+import {
+  BOT_HISTORY_MAX,
+  BOT_HISTORY_MAX_BYTES,
+  type BotVersion,
+  appendBotVersion,
+  botVersionOf,
+  readBotHistory,
+  recordBotVersion,
+  restorePatch,
+  versionChanges,
+  versionChangesLine,
+} from "../src/core/bot-history";
+import { K, MemoryKv, convKeys } from "../src/core/store";
+import type { Conversation } from "../src/core/types";
+
+const bot = (extra: Partial<Conversation> = {}): Conversation => ({
+  id: "b1",
+  title: "Scout",
+  createdAt: 1,
+  updatedAt: 1,
+  history: [],
+  items: [],
+  bot: true,
+  botRole: "Researcher",
+  botInstructions: "Be brief.",
+  botMode: "ask",
+  ...extra,
+} as Conversation);
+
+const version = (at: number, extra: Partial<Conversation> = {}): BotVersion => botVersionOf(bot(extra), at);
+
+describe("what a version holds", () => {
+  it("keeps the name, who the bot is and how it behaves, as they were", () => {
+    const v = version(50, { botIdentity: { tagline: "Finds things out", starters: ["What changed?"] }, botMaxSteps: 0, botSkills: ["notes"] });
+    expect(v).toMatchObject({ at: 50, title: "Scout", settings: { botRole: "Researcher", botInstructions: "Be brief.", botMode: "ask", botMaxSteps: 0, botSkills: ["notes"], botIdentity: { tagline: "Finds things out", starters: ["What changed?"] } } });
+  });
+
+  it("does not keep the picture, schedules, triggers, handoffs or anything a run wrote", () => {
+    const v = version(50, {
+      botIdentity: { tagline: "T", look: { seed: "s", hue: 10, picture: true } },
+      botTriggers: [{ id: "t1", kind: "event", label: "Deploys", enabled: true }],
+      botHandoffs: [{ id: "h1", targetBotId: "b2", targetBotTitle: "Relay", on: "always" }],
+      botHealth: { totalRuns: 3 },
+    } as Partial<Conversation>);
+    expect(v.settings.botIdentity?.look).toEqual({ seed: "s", hue: 10 });
+    expect(Object.keys(v.settings)).not.toContain("botTriggers");
+    expect(Object.keys(v.settings)).not.toContain("botHandoffs");
+    expect(Object.keys(v.settings)).not.toContain("botHealth");
+    expect(JSON.stringify(v)).not.toContain("picture");
+  });
+
+  it("is a copy: changing the bot afterwards does not change the version", () => {
+    const c = bot({ botSkills: ["notes"] });
+    const v = botVersionOf(c, 5);
+    c.botSkills?.push("mail");
+    expect(v.settings.botSkills).toEqual(["notes"]);
+  });
+});
+
+describe("what the list says changed", () => {
+  it("names each part in a person's words", () => {
+    const older = version(1, { botIdentity: { tagline: "A" } });
+    const newer = version(2, { title: "Scout 2", botInstructions: "Be thorough.", botPersona: "friendly", botIdentity: { tagline: "B", greeting: "Hello" }, botMaxSteps: 5, botAllowedActions: ["notes.create.v1"] });
+    expect(versionChanges(older, newer)).toEqual(["name", "tagline", "first words", "instructions", "tone", "limits", "apps it may use"]);
+  });
+
+  it("says avatar for a change to the look, and one word for several limits", () => {
+    const older = version(1, { botIdentity: { look: { seed: "a" } } });
+    const newer = version(2, { botIdentity: { look: { seed: "a", hue: 200 } }, botMaxSteps: 3, botTokenBudget: 1000, botMaxRunsPerHour: 2, botCircuitThreshold: 4 });
+    expect(versionChanges(older, newer)).toEqual(["avatar", "limits"]);
+  });
+
+  it("reads as one plain sentence", () => {
+    expect(versionChangesLine(["name"])).toBe("Changed the name");
+    expect(versionChangesLine(["name", "tone"])).toBe("Changed the name and tone");
+    expect(versionChangesLine(["name", "tone", "limits"])).toBe("Changed the name, tone and limits");
+    expect(versionChangesLine([])).toBe("Nothing changed");
+  });
+
+  it("has nothing to compare the oldest kept version with", () => {
+    expect(versionChanges(undefined, version(1))).toEqual([]);
+  });
+});
+
+describe("keeping the list small", () => {
+  it("keeps the newest ten, newest first", () => {
+    let list: BotVersion[] = [];
+    for (let i = 1; i <= BOT_HISTORY_MAX + 3; i++) list = appendBotVersion(list, version(i, { botRole: `Role ${i}` }));
+    expect(list).toHaveLength(BOT_HISTORY_MAX);
+    expect(list[0]?.at).toBe(BOT_HISTORY_MAX + 3);
+    expect(list.at(-1)?.at).toBe(4);
+  });
+
+  it("does not add a version that is the same as the newest one", () => {
+    const list = appendBotVersion([version(1)], version(2));
+    expect(list.map((v) => v.at)).toEqual([1]);
+  });
+
+  it("drops the oldest versions before it grows past the size cap", () => {
+    const big = "x".repeat(20_000);
+    let list: BotVersion[] = [];
+    for (let i = 1; i <= BOT_HISTORY_MAX; i++) list = appendBotVersion(list, version(i, { botInstructions: `${i}${big}`, botIdentity: { about: `${i}`, greeting: `${i}${big}` } }), 100_000);
+    expect(new TextEncoder().encode(JSON.stringify(list)).length).toBeLessThanOrEqual(100_000);
+    expect(list.length).toBeGreaterThan(0);
+    expect(list.length).toBeLessThan(BOT_HISTORY_MAX);
+    expect(list[0]?.at).toBe(BOT_HISTORY_MAX);
+  });
+
+  it("keeps nothing rather than write one version that is over the cap by itself", () => {
+    expect(appendBotVersion([version(1)], version(2, { botInstructions: "y".repeat(5000) }), 2000)).toEqual([]);
+  });
+
+  it("has a cap well under the host's one mebibyte limit for a value", () => {
+    expect(BOT_HISTORY_MAX_BYTES).toBeLessThanOrEqual(400_000);
+  });
+});
+
+describe("recording a save", () => {
+  it("starts history with the bot as it was, then the bot as saved", async () => {
+    const kv = new MemoryKv();
+    const before = bot({ updatedAt: 40 });
+    const after = bot({ botInstructions: "Be thorough." });
+    const list = await recordBotVersion(kv, "b1", before, after, 100);
+    expect(list.map((v) => [v.at, v.settings.botInstructions])).toEqual([[100, "Be thorough."], [40, "Be brief."]]);
+    expect(await readBotHistory(kv, "b1")).toEqual(list);
+    expect(await kv.get(K.botHistory("b1"))).toEqual(list);
+  });
+
+  it("adds one version for the next save", async () => {
+    const kv = new MemoryKv();
+    await recordBotVersion(kv, "b1", bot({ updatedAt: 40 }), bot({ botRole: "Writer" }), 100);
+    const list = await recordBotVersion(kv, "b1", bot({ botRole: "Writer" }), bot({ botRole: "Editor" }), 200);
+    expect(list.map((v) => v.settings.botRole)).toEqual(["Editor", "Writer", "Researcher"]);
+  });
+
+  it("first keeps a change made somewhere history was not looking, so nothing is lost", async () => {
+    const kv = new MemoryKv();
+    await recordBotVersion(kv, "b1", bot({ updatedAt: 40 }), bot({ botRole: "Writer" }), 100);
+    // The role became "Imported" by another route (a pack import, an older window), then a person saved again.
+    const list = await recordBotVersion(kv, "b1", bot({ botRole: "Imported", updatedAt: 150 }), bot({ botRole: "Editor" }), 200);
+    expect(list.map((v) => v.settings.botRole)).toEqual(["Editor", "Imported", "Writer", "Researcher"]);
+  });
+
+  it("adds nothing for a save that changed nothing history keeps", async () => {
+    const kv = new MemoryKv();
+    const first = await recordBotVersion(kv, "b1", bot({ updatedAt: 40 }), bot({ botRole: "Writer" }), 100);
+    const again = await recordBotVersion(kv, "b1", bot({ botRole: "Writer" }), bot({ botRole: "Writer", botScheduleHint: "Every day at 09:00" }), 200);
+    expect(again).toEqual(first);
+  });
+
+  it("marks a version that was made by restoring an older one", async () => {
+    const kv = new MemoryKv();
+    await recordBotVersion(kv, "b1", bot({ updatedAt: 40 }), bot({ botRole: "Writer" }), 100);
+    const list = await recordBotVersion(kv, "b1", bot({ botRole: "Writer" }), bot(), 200, 40);
+    expect(list[0]).toMatchObject({ at: 200, restoredFrom: 40 });
+    expect(list[1]?.restoredFrom).toBeUndefined();
+  });
+
+  it("reads a damaged or foreign value as no history, never as a crash", async () => {
+    const kv = new MemoryKv();
+    await kv.set(K.botHistory("b1"), { not: "a list" });
+    expect(await readBotHistory(kv, "b1")).toEqual([]);
+    await kv.set(K.botHistory("b1"), [{ at: "soon" }, null, version(7)]);
+    expect((await readBotHistory(kv, "b1")).map((v) => v.at)).toEqual([7]);
+  });
+
+  it("is deleted with the bot", () => {
+    expect(convKeys("b1")).toContain(K.botHistory("b1"));
+  });
+});
+
+describe("what Restore writes", () => {
+  it("puts back every part the version holds and clears what it did not have", () => {
+    const v = version(1, { botIdentity: { tagline: "Old" }, botPersona: "concise" });
+    const patch = restorePatch(v, false);
+    expect(patch).toMatchObject({ title: "Scout", titleSet: true, botRole: "Researcher", botInstructions: "Be brief.", botMode: "ask", botPersona: "concise", botIdentity: { tagline: "Old" } });
+    // Named with no value, so the store clears them: the bot had no fallback model or step limit then.
+    for (const k of ["botFallbackModel", "botMaxSteps", "botSkills", "botThinking"]) {
+      expect(k in patch).toBe(true);
+      expect((patch as Record<string, unknown>)[k]).toBeUndefined();
+    }
+    expect("botTriggers" in patch).toBe(false);
+    expect("botHandoffs" in patch).toBe(false);
+  });
+
+  it("leaves the picture as the bot has it now", () => {
+    const v = version(1, { botIdentity: { tagline: "Old", look: { seed: "s" } } });
+    expect(restorePatch(v, true).botIdentity).toEqual({ tagline: "Old", look: { seed: "s", picture: true } });
+    expect(restorePatch(v, false).botIdentity).toEqual({ tagline: "Old", look: { seed: "s" } });
+    // A version with no identity at all still keeps the fact that the bot has a picture.
+    expect(restorePatch(version(1), true).botIdentity).toEqual({ look: { picture: true } });
+  });
+});
