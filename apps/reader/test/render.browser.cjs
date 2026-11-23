@@ -92,7 +92,12 @@ const { join } = require('node:path');
   await page.waitForFunction(() => document.querySelector('article h3.rh')?.innerText === 'Structured Reflow Fixture'); // first frame: content-visibility sections lay out lazily
   assert.equal(await page.locator('article h3.rh').count(), 1, 'a level-2 heading is an h3 under the title');
   assert.match(await page.locator('article pre code').innerText(), /def add\(a, b\):\n {2}return a \+ b/);
-  assert.equal(await page.locator('article [role=region][aria-label=Table] table tr:first-child td').count(), 3, 'a table keeps its three columns (this fixture has no bold header row)');
+  const table = page.locator('article [role=region][aria-label=Table] table');
+  assert.equal(await table.locator('tr:first-child > *').count(), 3, 'a table keeps its three columns');
+  assert.equal(await table.locator('tr:first-child th[scope=col]').count(), 3, 'the bold (Helvetica-Bold) first row is a header row');
+  assert.equal(await table.locator('tr:first-child td').count(), 0, 'no body cells in the header row');
+  assert.deepEqual(await table.locator('tr:first-child th').allInnerTexts(), ['Feature', 'Status', 'Notes']);
+  assert.equal(await table.locator('tr:nth-child(2) td').count(), 3, 'body rows keep their three columns');
   assert.equal(await page.locator('article ul li, article ol li').count() > 0, true);
   assert.equal(await page.locator('article section[aria-label="Page 1"]').count(), 1);
   await shot('02-reflow-light');

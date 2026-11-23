@@ -23,7 +23,14 @@ export interface PdfPage {
   getTextContent(): Promise<PdfTextContent>;
   streamTextContent(): ReadableStream;
   render(o: { canvasContext: CanvasRenderingContext2D; viewport: PdfViewport; transform?: number[] }): PdfRenderTask;
-  commonObjs: { has(id: string): boolean; get(id: string): { name?: string } };
+  /** Parses the page's drawing operators without drawing; this is what loads its fonts into `commonObjs`. */
+  getOperatorList(): Promise<unknown>;
+  /** Document-wide objects (fonts) by id. `get(id, callback)` waits for the object and calls back once it is resolved. */
+  commonObjs: {
+    has(id: string): boolean;
+    get(id: string): { name?: string };
+    get(id: string, callback: (data: { name?: string } | string | null) => void): null;
+  };
   cleanup(): void;
 }
 export interface PdfOutlineEntry { title: string; dest: string | unknown[] | null; items?: PdfOutlineEntry[] }

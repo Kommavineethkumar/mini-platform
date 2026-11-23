@@ -3,10 +3,55 @@ import type { PdfDocument, PdfPage, PdfTextContent } from "../pdf";
 import { buildModel, type ModelPage, type PageInput, type ReadingModel, type TextRun } from "./model";
 import type { PdfOutlineNode } from "./queries";
 
+/** How long a page waits for fonts pdf.js has not handed over yet once its operator list is in. Fonts normally arrive
+ *  within milliseconds (the main thread binds the font face after the worker sends it); this only caps a font that never
+ *  comes, which is then remembered, so a document pays it at most once per such font. */
+export const FONT_WAIT_MS = 1000;
+
+/** Per document: font ids still unresolved after their page's operator list was loaded. Weak, so it goes with the document. */
+const unresolvable = new WeakMap<PdfDocument, Set<string>>();
+
+const hasFont = (page: PdfPage, id: string): boolean => { try { return page.commonObjs.has(id); } catch { return false; } };
+
+/** Resolves once every id is in `commonObjs`, or after `FONT_WAIT_MS`, whichever comes first. */
+function waitForFonts(page: PdfPage, ids: string[]): Promise<void> {
+  return new Promise<void>((resolve) => {
+    let left = ids.length;
+    const timer = setTimeout(resolve, FONT_WAIT_MS);
+    const one = () => { if (--left === 0) { clearTimeout(timer); resolve(); } };
+    for (const id of ids) {
+      try { page.commonObjs.get(id, one); } catch { /* cannot wait for this one: the timer ends the wait */ }
+    }
+  });
+}
+
+/**
+ * Make the fonts the text uses available in `commonObjs`, so their names do not depend on whether the page was drawn
+ * (drawing is the other thing that loads them). Fonts are shared across a document's pages, so only a page that
+ * introduces a font loads its operator list; the operator list cache is separate from drawing's, so a draw of the same
+ * page is neither cancelled nor restarted.
+ */
+async function loadFonts(doc: PdfDocument, page: PdfPage, ids: Set<string>): Promise<void> {
+  let known = unresolvable.get(doc);
+  const missing = [...ids].filter((id) => !hasFont(page, id) && !known?.has(id));
+  if (!missing.length) return;
+  try { await page.getOperatorList(); } catch { return; } // the CSS family stands in for this page; a later page may load them
+  const still = missing.filter((id) => !hasFont(page, id));
+  if (still.length) await waitForFonts(page, still);
+  for (const id of still) {
+    if (hasFont(page, id)) continue;
+    if (!known) unresolvable.set(doc, (known = new Set()));
+    known.add(id);
+  }
+}
+
 /** Real font names, which are what bold/italic/mono detection reads (the item's own `fontName` is an opaque id like "g_d0_f1"). */
-function resolveFontNames(page: PdfPage, tc: PdfTextContent): Map<string, string> {
+async function resolveFontNames(doc: PdfDocument, page: PdfPage, tc: PdfTextContent): Promise<Map<string, string>> {
   const out = new Map<string, string>();
-  for (const id of new Set(tc.items.map((i) => i.fontName).filter((n): n is string => !!n))) {
+  const ids = new Set(tc.items.map((i) => i.fontName).filter((n): n is string => !!n));
+  if (!ids.size) return out;
+  await loadFonts(doc, page, ids);
+  for (const id of ids) {
     let name = "";
     try { if (page.commonObjs.has(id)) name = page.commonObjs.get(id).name ?? ""; } catch { /* font not loaded: fall back to the CSS family */ }
     const family = tc.styles?.[id]?.fontFamily ?? "";
@@ -20,7 +65,7 @@ export async function extractPage(doc: PdfDocument, n: number, labels: string[] 
   try {
     const tc = await page.getTextContent();
     const viewport = page.getViewport({ scale: 1 });
-    const names = resolveFontNames(page, tc);
+    const names = await resolveFontNames(doc, page, tc);
     const items: TextRun[] = [];
     for (const it of tc.items) {
       if (typeof it.str !== "string" || !it.transform) continue;
