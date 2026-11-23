@@ -1,7 +1,7 @@
 // Frame lifecycle check: switching between mini apps must never reload their iframes.
 //
 //   node tools/frames-check.mjs [path/to/mini] [--ui DIR] [--rounds N] [--measure-only]
-//   env: CHROME=/usr/bin/google-chrome  OUT=/tmp/frames-check.json
+//   env: OUT=/tmp/frames-check.json  CHROME=<path> (default: see tools/chrome-path.mjs)
 //
 // Starts `mini serve --dev` on a fresh profile, installs Notes, Terminal, Editor, Browser and Agent through the
 // host API, then drives the real shell in headless Chrome like a person would: clicking app icons, splitting into
@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
+import { chromePath } from "./chrome-path.mjs";
 import { treeRss } from "./frames-rss.mjs";
 import { correlateFocusPolicy, instrumentFocusForTest, parseFocusDiagnostic } from "./focus-policy.mjs";
 
@@ -29,7 +30,7 @@ const PACKAGES = opt("--packages-dir", "");
 const ROUNDS = Number(opt("--rounds", "4"));
 const MEASURE_ONLY = flag("--measure-only");
 const BIN = resolve(argv[0] ?? join(root, "target/debug/mini"));
-const CHROME = process.env.CHROME ?? "/usr/bin/google-chrome";
+const CHROME = chromePath();
 const OUT = process.env.OUT ?? "/tmp/frames-check.json";
 
 const freePort = () => new Promise((ok) => { const s = createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => ok(p)); }); });

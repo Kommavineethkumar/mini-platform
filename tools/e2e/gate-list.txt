@@ -7,7 +7,8 @@
 # Source: docs/release/baseline-2026-11-23.md. Each entry passed there with every check passing, except
 # app-release: it exits 0 with 56/56 checks passing and 3 known gaps it prints as GAP (see
 # docs/release/open-items.md).
-# Environment the gate run honours: MINI_E2E_BINARY (set by --binary), CHROME (system Chrome path),
+# Environment the gate run honours: MINI_E2E_BINARY (set by --binary), CHROME (the browser; unset, the gate
+# fills it from tools/chrome-path.mjs),
 # MINI_SHOTS (screenshot and output directory; set it to keep output out of /tmp).
 
 app-release.e2e.mjs

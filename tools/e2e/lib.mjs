@@ -6,11 +6,12 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
+import { chromePath } from "../chrome-path.mjs";
 import { startDevHost } from "../dev-host/server.mjs";
 
 export const shots = process.env.MINI_SHOTS ?? "/tmp/mini-sdk-shots";
 mkdirSync(shots, { recursive: true });
-const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
+const CHROME = chromePath();
 
 const here = dirname(fileURLToPath(import.meta.url));
 const argBinary = () => { const i = process.argv.indexOf("--binary"); return i > 0 ? process.argv[i + 1] : process.env.MINI_E2E_BINARY; };

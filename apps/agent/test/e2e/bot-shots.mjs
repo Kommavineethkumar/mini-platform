@@ -7,17 +7,18 @@
 // back, or the control that has the keyboard shows neither an outline nor a shadow. With REDUCE=1 it also fails on
 // anything still looping or moving across the screen.
 //
-//   MINI_HOST_BIN=/path/to/headless/mini CHROME=/path/to/chrome node apps/agent/test/e2e/bot-shots.mjs
+//   MINI_HOST_BIN=/path/to/headless/mini node apps/agent/test/e2e/bot-shots.mjs
 //   env: SHOTS=/tmp/mini-bot-shots (where the pictures go)   REDUCE=1 (ask for reduced motion)
-//        SIZE=wide|narrow (one window size only)
+//        SIZE=wide|narrow (one window size only)   CHROME=<path> (default: see tools/chrome-path.mjs)
 //
 // Needs the built Agent (`pnpm build`, an earlier gate step). Each picture is `<step>-<wide|narrow>-<light|dark>.png`.
 //
-// Why the walk is cut into short sessions: the Chrome this was written against (158, under Playwright 1.65) quits
-// by itself about thirty seconds after launch, even on a blank page, so no browser here is kept longer than a few
-// screens. Each window size gets its own host and profile, and each session is a fresh browser on that host, picking
-// the journey up from what the host has stored. A window is also never resized once it is open: after a resize,
-// clicks stopped reaching the framed app.
+// Why the walk is cut into short sessions: the installed Chrome this was written against (158, under Playwright
+// 1.65, on a managed Mac) quits by itself about thirty seconds after launch, even on a blank page.
+// tools/chrome-path.mjs says why and now picks a browser that stays up, but the sessions stay short so the walk
+// also runs where the installed Chrome is the only one. Each window size gets its own host and profile, and each
+// session is a fresh browser on that host, picking the journey up from what the host has stored. A window is also
+// never resized once it is open: after a resize, clicks stopped reaching the framed app.
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
@@ -26,6 +27,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { chromePath } from "../../../../tools/chrome-path.mjs";
 import { startMockModel } from "./mock-model.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
@@ -33,7 +35,7 @@ const agentVersion = JSON.parse(readFileSync(resolve(root, "apps/agent/dist/mani
 const { chromium } = createRequire(`${root}/package.json`)("playwright-core");
 const base = process.env.TMPDIR || resolve(homedir(), ".hermes/cache/scratch");
 const bin = process.env.MINI_HOST_BIN || process.env.MINI_E2E_BINARY || resolve(root, "target/debug/mini");
-const chrome = process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const chrome = chromePath();
 const SHOTS = process.env.SHOTS || "/tmp/mini-bot-shots";
 mkdirSync(SHOTS, { recursive: true });
 const SIZES = { wide: { width: 1280, height: 860 }, narrow: { width: 400, height: 820 } };
