@@ -290,6 +290,22 @@ const { join } = require('node:path');
   await frames(10); await page.waitForTimeout(300);
   assert.equal(await topPage(), 3, 'also after growing back');
 
+  // in an ordinary window, a small scroll after a jump keeps the page that is still the one being read
+  await page.setViewportSize({ width: 700, height: 1400 });
+  await frames(10);
+  await goto(3);
+  await topOf(3);
+  await frames(10); await page.waitForTimeout(300);
+  assert.equal((await readerInfo()).page, 3, 'a jump to page 3 reports page 3 with more than one page in view');
+  for (let i = 0; i < 4; i++) {
+    await page.evaluate(() => { document.querySelector('.stage').scrollTop += 3; });
+    await frames(3);
+  }
+  await page.waitForTimeout(300);
+  assert.equal((await readerInfo()).page, 3, 'scrolling down a few pixels after the jump still reports page 3');
+  await page.setViewportSize({ width: 1000, height: 760 });
+  await frames(10); await page.waitForTimeout(300);
+
   // pages reporting their real sizes keep the reading position (page 2 is landscape, 3 is the one being read)
   await openDoc('docs/viewer.pdf', 3);
   await topOf(3);
@@ -325,31 +341,42 @@ const { join } = require('node:path');
   await page.setViewportSize({ width: 640, height: 16000 });
   await openDoc('docs/long.pdf', 150);
   await topOf(150);
-  // the live window follows the page the reader reports (the one at the pane centre, about ten pages below the jump
-  // target in this window), not the jump target: wait for that page to be drawn, whichever it settles on
-  const settled = async () => {
-    const until = Date.now() + 20000; let n = null;
+  // the reported page is the jump target (fully visible, so it is kept); the live window follows the page box under the
+  // middle of the pane, measured from the DOM, which in this window is about ten pages further down
+  const centreOf = () => page.evaluate(() => {
+    const r = document.querySelector('.stage').getBoundingClientRect(), y = r.top + r.height / 2;
+    let best = null, bestD = Infinity;
+    for (const p of document.querySelectorAll('.page[data-page]')) {
+      const b = p.getBoundingClientRect(), d = Math.max(b.top - y, 0, y - b.bottom);
+      if (d < bestD) { best = Number(p.dataset.page); bestD = d; }
+    }
+    return best;
+  });
+  const centreDrawn = async () => {
+    const until = Date.now() + 20000;
     while (Date.now() < until) {
-      n = (await readerInfo()).page;
-      if (await page.locator(`.page[data-page="${n}"].drawn`).count() === 1) break;
+      if (await page.locator(`.page[data-page="${await centreOf()}"].drawn`).count() === 1) break;
       await frames(3);
     }
     await frames(20); await page.waitForTimeout(800);
-    return (await readerInfo()).page;
+    return centreOf();
   };
-  const tallPage = await settled();
-  assert.ok(await page.locator(`.page[data-page="${tallPage}"].drawn`).count() === 1, `the reported page ${tallPage} keeps a picture`);
+  const tallCentre = await centreDrawn();
+  assert.ok(tallCentre > 150, `the pane centre is below the jump target (${tallCentre})`);
+  assert.equal((await readerInfo()).page, 150, 'a jump to page 150 in a tall window reports page 150');
+  assert.ok(await page.locator(`.page[data-page="${tallCentre}"].drawn`).count() === 1, `the centre page ${tallCentre} keeps a picture`);
   const tall = await pictures();
   assert.ok((await mounted()) > LIVE_PAGES + 6, `the tall window mounts more pages than are live (${await mounted()})`);
   assert.ok(tall.canvases <= LIVE_PAGES && tall.drawn <= LIVE_PAGES, `only the live pages keep a picture (${JSON.stringify(tall)})`);
+  assert.deepEqual(await pagesOutside(tallCentre - LIVE_PAGES, tallCentre + LIVE_PAGES), [], 'no page far from the centre holds a picture');
   // jump on quickly: the old window's pages lose their picture; none that was given up paints late
   await goto(165); await goto(180);
   await topOf(180);
-  const movedPage = await settled();
-  assert.ok(Math.abs(movedPage - 180) <= 12, `the reader settles near the jump target (${movedPage})`);
+  const movedCentre = await centreDrawn();
+  assert.equal((await readerInfo()).page, 180, 'after quick jumps the reader reports the last target, page 180');
   const moved = await pictures();
   assert.ok(moved.canvases <= LIVE_PAGES && moved.drawn <= LIVE_PAGES, `after a quick jump only the live pages keep a picture (${JSON.stringify(moved)})`);
-  assert.deepEqual(await pagesOutside(movedPage - LIVE_PAGES, movedPage + LIVE_PAGES), [], 'pages given up hold no picture');
+  assert.deepEqual(await pagesOutside(movedCentre - LIVE_PAGES, movedCentre + LIVE_PAGES), [], 'pages given up hold no picture');
   await page.setViewportSize({ width: 1000, height: 760 });
   await frames(10);
 
