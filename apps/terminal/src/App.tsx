@@ -206,6 +206,13 @@ export function App() {
       const list = await mini.pty.list();
       if (asked < refreshApplied.current) return sessionsRef.current;
       refreshApplied.current = asked;
+      // The host keeps a session this view hung up listed until its process has exited (so it still counts as live);
+      // once it shows as ended, close it again so the host forgets it. One the host no longer lists cannot come back.
+      for (const id of [...closedIds.current]) {
+        const s = (list as PtySession[]).find((x) => x.id === id);
+        if (!s) closedIds.current.delete(id);
+        else if (s.status !== "running") void mini.pty.kill(id).catch(() => {});
+      }
       const ordered = orderSessions((list as PtySession[]).filter((s) => !closedIds.current.has(s.id)));
       setSessions((cur) => (cur && sameSessions(cur, ordered) ? cur : ordered));
       sessionsRef.current = ordered;
