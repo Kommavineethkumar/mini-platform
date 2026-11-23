@@ -2,6 +2,7 @@
 // context meter, the queue, the token-budget question and the model's checklist above it. A new chat shows it as the
 // hero card: smoked glass over the backdrop, its tools above it and the skills to run below it.
 import { Button, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, type EffortLevel, type ModelOption } from "@mini/kit";
+import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { expandSlashTemplate, slashMatches, slashSuggestions, usable, type SlashSuggestion } from "../core/skills";
@@ -264,12 +265,12 @@ export function mentionItems(s: UiState, text: string, m: AtMention, sources: At
   return out.slice(0, 8);
 }
 
-function MentionMenu({ items, active, onPick }: { items: MentionItem[]; active: number; onPick: (it: MentionItem) => void }) {
+export function MentionMenu({ s, items, active, onPick }: { s: UiState; items: MentionItem[]; active: number; onPick: (it: MentionItem) => void }) {
   return (
     <div class="slash ag-mention-menu" role="listbox" aria-label="Mentions" style={{ maxHeight: 260, overflowY: "auto" }}>
       {items.map((it, i) => (
         <button type="button" role="option" aria-selected={i === active} class="mrow" onMouseDown={(e) => { e.preventDefault(); onPick(it); }}>
-          <span class="l"><Icon name={it.icon} size={12} />@{it.label}</span>
+          <span class="l"><BotFaceOf s={s} id={it.kind === "bot" ? it.id : undefined} otherwise={<Icon name={it.icon} size={12} />} />@{it.label}</span>
           {it.sub && <span class="s">{it.sub}</span>}
         </button>
       ))}
@@ -916,7 +917,7 @@ export function Composer({ c, s, compact, placeholder, onTasks, hero }: { c: Con
             </div>
           )}
           {slash.length > 0 && <SlashMenu items={slash} active={active} onPick={pick} />}
-          {mentions.length > 0 && <MentionMenu items={mentions} active={active} onPick={pickMention} />}
+          {mentions.length > 0 && <MentionMenu s={s} items={mentions} active={active} onPick={pickMention} />}
           {unknown && (
             <div class="ag-slash-unknown" role="status">
               <Icon name="warn" size={12} color="var(--warn-ink)" />

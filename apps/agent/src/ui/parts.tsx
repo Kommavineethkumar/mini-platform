@@ -3,6 +3,7 @@ import { costLabel } from "../core/pricing";
 // lives in Composer.tsx, the question and request cards in AskCard.tsx, the small helpers in common.tsx; all are
 // re-exported here so older imports keep working.
 import { Button, Empty, ErrorNote, Icon, IconButton, IconSwapButton, Pill, Spinner } from "@mini/kit";
+import { BotFaceOf } from "./BotFace";
 import type { JSX } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import type { FanoutChild, Mode, Run, Source, Step } from "../core/types";
@@ -260,7 +261,7 @@ const SUB_STATUS: Record<Step["status"], string> = { running: "running", waiting
 const SUB_SHOWN = 3;
 
 /** A sub-agent (or the bot a task was handed to): who it is, how it is going, its last steps, and a way to its trace. */
-function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?: Controller; all?: boolean }) {
+export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?: Controller; all?: boolean }) {
   const steps = (sub?.steps ?? []).filter((x) => x.kind === "tool");
   const shown = all ? steps : steps.slice(-SUB_SHOWN);
   const status = sub?.status ?? SUB_STATUS[step.status] ?? "stopped";
@@ -270,7 +271,9 @@ function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?: Contro
     <div class="sub-card" role="group" aria-label={`${step.virtual === "handoff" ? "Handed to" : "Sub-task"}: ${step.subBotTitle ?? name}`}
       style={{ margin: "2px 0 6px 26px", padding: "8px 10px", borderRadius: 10, border: "1px solid var(--agent-line)", background: "var(--raised)", display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
       <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6, minWidth: 0, fontSize: "var(--fs-meta)" }}>
-        <Icon name={step.virtual === "handoff" ? "agent" : "users"} size={13} color="var(--agent)" />
+        {step.virtual === "handoff" && c
+          ? <BotFaceOf s={c.state} id={step.subBotId} otherwise={<Icon name="agent" size={13} color="var(--agent)" />} />
+          : <Icon name={step.virtual === "handoff" ? "agent" : "users"} size={13} color="var(--agent)" />}
         {step.subRole && <Pill kind="agent">{step.subRole}</Pill>}
         {step.subBotTitle && <b style={{ fontWeight: 600 }}>{step.subBotTitle}</b>}
         <StatusPill status={status} />

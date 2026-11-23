@@ -2,6 +2,7 @@
 // WorkRulesEditor), and the Work page listing each bot's tasks on the team's boards with where their work is, and Start, Post
 // or Turn down for what waits for the owner.
 import { Button, Empty, Icon, Pill, Skeleton, ago } from "@mini/kit";
+import { BotFaceOf } from "./BotFace";
 import { useEffect, useState } from "preact/hooks";
 import { ACCEPTS_FROM, REMOTE_SOURCES, RESULTS_RULES, START_RULES, WORK_SOURCES, appIdOf, resolveRules, type AcceptsFrom, type ResolvedRules, type ResultsRule, type StartRule, type WorkRule, type WorkSourceId, type WorkTask } from "../core/work";
 import { MAX_REPORT, workLine } from "../core/work-run";
@@ -265,7 +266,7 @@ export function WorkView({ c, s }: { c: Controller; s: UiState }) {
           return (
             <section class="ag-mail-bot" key={b.id} aria-label={`${b.title}: work`}>
               <header>
-                <h3><Icon name="kanban" size={14} /> {b.title}</h3>
+                <h3><BotFaceOf s={s} id={b.id} size="sm" otherwise={<Icon name="kanban" size={14} />} /> {b.title}</h3>
                 {b.registered ? <Pill kind="ok">Takes work</Pill> : <Pill kind="neutral">Does not take work</Pill>}
                 {waiting > 0 && <Pill kind="agent">{waiting} waiting for you</Pill>}
               </header>

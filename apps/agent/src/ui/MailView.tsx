@@ -2,6 +2,7 @@
 // what each bot was mailed, who sent it, whether the bot answered, and the mail that waits for its owner to start it.
 import type { Address } from "@mini/types";
 import { Button, Empty, Icon, Pill, Skeleton, ago } from "@mini/kit";
+import { BotFaceOf } from "./BotFace";
 import { useEffect, useState } from "preact/hooks";
 import { MAIL_OFF_TEXT, mailRecordLine, parseMailAllow, type BotMailRecord } from "../core/mail";
 import type { Controller, UiState } from "./controller";
@@ -103,7 +104,7 @@ export function MailView({ c, s }: { c: Controller; s: UiState }) {
           return (
             <section class="ag-mail-bot" key={b.id} aria-label={`${b.title}: mail`}>
               <header>
-                <h3><Icon name="mail" size={14} /> {b.title}</h3>
+                <h3><BotFaceOf s={s} id={b.id} size="sm" otherwise={<Icon name="mail" size={14} />} /> {b.title}</h3>
                 {b.address ? <code class="muted">{b.address}</code> : null}
                 {waiting > 0 && <Pill kind="agent">{waiting} waiting for you</Pill>}
                 {b.unread > 0 && <Pill kind="neutral">{b.unread} unread</Pill>}
