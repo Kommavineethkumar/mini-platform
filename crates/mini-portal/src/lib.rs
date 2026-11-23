@@ -186,6 +186,15 @@ pub async fn serve(cfg: PortalConfig) -> anyhow::Result<RunningPortal> {
     }
     let (stop, mut stop_rx) = watch::channel(false);
 
+    // Knowledge repositories: re-read every connected one each few minutes. A portal with none starts no timer; the
+    // first `PUT .../knowledge/repo` starts it, through the stop signal handed over here.
+    let jobs = state.inner.knowledge.clone();
+    jobs.set_stop(stop.subscribe());
+    let connected = state.store.read(|tx| tx.kn_connected_orgs()).await.map_err(|e| anyhow::anyhow!("knowledge repositories: {}", e.message))?;
+    if !connected.is_empty() {
+        jobs.ensure_timer(state.store.clone(), stop.subscribe(), Duration::from_secs(knowledge::FETCH_INTERVAL_SECS));
+    }
+
     // offboarding sweeper
     let sweep_state = state.clone();
     let mut sweep_stop = stop.subscribe();

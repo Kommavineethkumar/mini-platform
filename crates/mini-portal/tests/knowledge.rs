@@ -1191,3 +1191,43 @@ fn a_first_sync_larger_than_one_chunk_is_written_in_chunks() {
     assert_eq!(s["lastError"], Value::Null, "{s}");
     assert_eq!(entry_paths(&p, &w.org), paths);
 }
+
+#[test]
+fn members_hear_that_knowledge_changed() {
+    let p = start();
+    let c = crew(&p);
+    let repo = fixture(&p, &c.w.org, "notes", &standard_files());
+    connect(&p, &c.w, "notes");
+    let stream = p.sse(&format!("/orgs/{}/events", c.w.org), &c.rahul, None);
+    assert_eq!(stream.next_event(WAIT).expect("ready").event, "ready");
+
+    commit(&repo, &[("org/news.md", Some("# News\nSomething new.\n"))]);
+    let done = sync(&p, &c.w);
+    let got = stream
+        .collect_until("knowledge.updated", WAIT)
+        .expect("a knowledge.updated frame");
+    let event = got.last().unwrap().json();
+    assert_eq!(event["data"]["commit"], done["indexedCommit"], "{event}");
+    assert_eq!(event["scope"], json!({"kind": "org"}));
+    let keys: Vec<&String> = event["data"].as_object().unwrap().keys().collect();
+    assert_eq!(keys, ["commit"], "{event}");
+}
+
+#[test]
+fn a_portal_without_a_repository_has_no_knowledge_rows() {
+    let p = start();
+    let w = world(&p);
+    std::thread::sleep(Duration::from_millis(200));
+    let audit = p.ok(p.get(&format!("/orgs/{}/audit", w.org), &w.op));
+    let actions: Vec<&str> = audit["audit"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["action"].as_str().unwrap())
+        .collect();
+    assert!(
+        actions.iter().all(|a| !a.starts_with("knowledge.")),
+        "{actions:?}"
+    );
+    assert!(!data_dir(&p).join("knowledge").exists());
+}

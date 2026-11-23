@@ -7,7 +7,7 @@ use super::access::{self, AccessFile};
 use super::git::{self, GitError, TreeItem};
 use super::indexer::{self, OrgShape};
 use super::layout::{self, FileKind, Manifest};
-use super::{CHUNK_BYTES, CHUNK_ENTRIES, MAX_ACCESS_BYTES, MAX_ENTRY_BYTES, MIN_GIT};
+use super::{CHUNK_BYTES, CHUNK_ENTRIES, FETCH_INTERVAL_SECS, MAX_ACCESS_BYTES, MAX_ENTRY_BYTES, MIN_GIT};
 use crate::service::{audit, knowledge as svc};
 use crate::store::knowledge::{KnEntry, KnEntryHead, KnFolder, KnRepo};
 use crate::store::{Store, Tx};
@@ -15,8 +15,10 @@ use mini_contract::{now_ms, MiniResult};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use tokio::sync::OnceCell;
+use std::time::Duration;
+use tokio::sync::{watch, OnceCell};
 
 /// Where the bare clones sit, under the knowledge folder.
 const CLONES_DIR: &str = "clones";
@@ -33,6 +35,10 @@ pub struct Jobs {
     locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// The organisations a started job is running for.
     running: Mutex<HashSet<String>>,
+    /// The portal's stop signal, once `lib.rs` has handed it over; `start` needs it to begin the timer.
+    stop: Mutex<Option<watch::Receiver<bool>>>,
+    /// Set by the call that starts the timer loop.
+    timer_started: AtomicBool,
 }
 
 /// Takes the organisation out of the running set when the job ends, however it ends.
@@ -140,6 +146,64 @@ impl Jobs {
             git_ok: OnceCell::new(),
             locks: Mutex::new(HashMap::new()),
             running: Mutex::new(HashSet::new()),
+            stop: Mutex::new(None),
+            timer_started: AtomicBool::new(false),
+        }
+    }
+
+    /// Hands the portal's stop signal to the jobs, so that the first connected repository can start the timer.
+    pub fn set_stop(&self, stop: watch::Receiver<bool>) {
+        *self.stop.lock().unwrap_or_else(|e| e.into_inner()) = Some(stop);
+    }
+
+    /// Starts the loop that re-reads every connected repository each `every`, until `stop` turns true. At most one
+    /// loop runs per portal: `true` only for the call that started it.
+    pub fn ensure_timer(self: &Arc<Self>, store: Store, stop: watch::Receiver<bool>, every: Duration) -> bool {
+        if self.timer_started.swap(true, Ordering::SeqCst) {
+            return false;
+        }
+        tokio::spawn(self.clone().timer(store, stop, every));
+        true
+    }
+
+    /// Waits `every` after each round, so a slow round is not followed by a burst to catch up.
+    async fn timer(self: Arc<Self>, store: Store, mut stop: watch::Receiver<bool>, every: Duration) {
+        loop {
+            tokio::select! {
+                _ = tokio::time::sleep(every) => {}
+                _ = async { let _ = stop.wait_for(|s| *s).await; } => return,
+            }
+            self.round(&store, &stop).await;
+            if *stop.borrow() {
+                return;
+            }
+        }
+    }
+
+    /// One pass over the connected organisations, one after the other. An organisation that is already running is
+    /// passed over (its own run is reading the repository); one that fails is logged and the pass goes on.
+    async fn round(self: &Arc<Self>, store: &Store, stop: &watch::Receiver<bool>) {
+        let orgs = match store.read(|tx| tx.kn_connected_orgs()).await {
+            Ok(orgs) => orgs,
+            Err(e) => {
+                tracing::warn!("knowledge timer could not list the connected organisations: {}", e.message);
+                return;
+            }
+        };
+        for org_id in orgs {
+            if *stop.borrow() {
+                return;
+            }
+            if !self.running_set().insert(org_id.clone()) {
+                continue;
+            }
+            let guard = Running {
+                jobs: self.clone(),
+                org_id,
+            };
+            if let Err(e) = self.run(store, &guard.org_id).await {
+                tracing::warn!(org = %guard.org_id, "knowledge sync failed: {}", e.message);
+            }
         }
     }
 
@@ -177,6 +241,11 @@ impl Jobs {
     /// Starts a sync of the organisation in the background. `false` when one is already running; that run starts
     /// over by itself if the connection changed under it.
     pub fn start(self: &Arc<Self>, store: Store, org_id: String) -> bool {
+        // The first connected repository starts the timer, once the portal has handed over its stop signal.
+        let stop = self.stop.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(stop) = stop {
+            self.ensure_timer(store.clone(), stop, Duration::from_secs(FETCH_INTERVAL_SECS));
+        }
         if !self.running_set().insert(org_id.clone()) {
             return false;
         }
@@ -991,5 +1060,168 @@ mod tests {
         assert_eq!(open.fault, None);
         assert_eq!(open.rules_from, "org/open");
         assert_eq!(skipped, (vec![], 0));
+    }
+
+    /// `<root>/local/<org>/notes` as a repository on `main` with one note; returns its path.
+    fn notes_repo(root: &Path, org: &str) -> PathBuf {
+        let repo = root.join("local").join(org).join("notes");
+        std::fs::create_dir_all(repo.join("org")).unwrap();
+        std::fs::write(repo.join("org/first.md"), "# First\nOne.\n").unwrap();
+        git(&repo, &["init", "-q", "-b", "main"]);
+        git(&repo, &["add", "-A"]);
+        git(&repo, &["commit", "-q", "-m", "first"]);
+        repo
+    }
+
+    /// Commits one more note and returns the new commit.
+    fn commit_note(repo: &Path, name: &str) -> String {
+        std::fs::write(repo.join("org").join(name), "# More\nTwo.\n").unwrap();
+        git(repo, &["add", "-A"]);
+        git(repo, &["commit", "-q", "-m", name]);
+        git(repo, &["rev-parse", "HEAD"])
+    }
+
+    async fn indexed_commit(store: &Store, org: &str) -> Option<String> {
+        let org = org.to_string();
+        store
+            .read(move |tx| tx.kn_repo(&org))
+            .await
+            .unwrap()
+            .and_then(|r| r.indexed_commit)
+    }
+
+    /// Waits (at most 5 s) until the organisation's indexed commit is `want`.
+    async fn reaches(store: &Store, org: &str, want: &str) -> bool {
+        let until = std::time::Instant::now() + Duration::from_secs(5);
+        while std::time::Instant::now() < until {
+            if indexed_commit(store, org).await.as_deref() == Some(want) {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        false
+    }
+
+    /// True when the organisation's indexed commit is still not `not_want` after 300 ms.
+    async fn stays_off(store: &Store, org: &str, not_want: &str) -> bool {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        indexed_commit(store, org).await.as_deref() != Some(not_want)
+    }
+
+    const TICK: Duration = Duration::from_millis(50);
+
+    #[tokio::test]
+    async fn the_timer_picks_up_a_commit_without_sync_now() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("knowledge");
+        let repo = notes_repo(&root, "a");
+        let store = store_with(dir.path(), seeded(None)).await;
+        let jobs = Arc::new(Jobs::new(root));
+        jobs.run(&store, "a").await.unwrap();
+        assert!(indexed_commit(&store, "a").await.is_some());
+
+        let (stop, stop_rx) = watch::channel(false);
+        assert!(jobs.ensure_timer(store.clone(), stop_rx, TICK));
+        let newer = commit_note(&repo, "second.md");
+        assert!(reaches(&store, "a", &newer).await, "the timer never indexed {newer}");
+        let _ = stop.send(true);
+    }
+
+    #[tokio::test]
+    async fn ensure_timer_starts_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_with(dir.path(), seeded(None)).await;
+        let jobs = Arc::new(Jobs::new(dir.path().join("knowledge")));
+        let (stop, stop_rx) = watch::channel(false);
+        assert!(jobs.ensure_timer(store.clone(), stop_rx.clone(), TICK));
+        assert!(!jobs.ensure_timer(store.clone(), stop_rx, TICK));
+        let _ = stop.send(true);
+    }
+
+    #[tokio::test]
+    async fn the_timer_stops_when_the_portal_stops() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("knowledge");
+        let repo = notes_repo(&root, "a");
+        let store = store_with(dir.path(), seeded(None)).await;
+        let jobs = Arc::new(Jobs::new(root));
+        jobs.run(&store, "a").await.unwrap();
+        let (stop, stop_rx) = watch::channel(false);
+        assert!(jobs.ensure_timer(store.clone(), stop_rx, TICK));
+        stop.send(true).unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        // From here on a live timer would have fetched this commit many times over.
+        let newer = commit_note(&repo, "late.md");
+        assert!(stays_off(&store, "a", &newer).await, "the timer ran after stop");
+    }
+
+    #[tokio::test]
+    async fn the_timer_passes_over_an_organisation_that_is_already_running() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("knowledge");
+        let repo = notes_repo(&root, "a");
+        let store = store_with(dir.path(), seeded(None)).await;
+        let jobs = Arc::new(Jobs::new(root));
+        jobs.run(&store, "a").await.unwrap();
+        let newer = commit_note(&repo, "second.md");
+
+        jobs.running_set().insert("a".to_string());
+        let (stop, stop_rx) = watch::channel(false);
+        assert!(jobs.ensure_timer(store.clone(), stop_rx, TICK));
+        assert!(stays_off(&store, "a", &newer).await, "the timer ran an organisation that was running");
+        assert!(jobs.is_syncing("a"), "the timer released a run that was not its own");
+        // Once the other run is over, the next round takes it, and the timer leaves it released.
+        jobs.running_set().remove("a");
+        assert!(reaches(&store, "a", &newer).await);
+        let _ = stop.send(true);
+    }
+
+    #[tokio::test]
+    async fn one_failing_organisation_does_not_stop_the_round() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("knowledge");
+        let repo = notes_repo(&root, "a");
+        let store = store_with(dir.path(), seeded(None)).await;
+        // An organisation whose connection cannot be fetched, and which comes first in any order.
+        rusqlite::Connection::open(dir.path().join("portal.db"))
+            .unwrap()
+            .execute_batch("INSERT INTO orgs(id,slug,name,created_at,created_by) VALUES('0bad','bad','Bad',1,'usr_u');")
+            .unwrap();
+        let bad = KnRepo {
+            org_id: "0bad".into(),
+            config: json!({"url": "local:missing", "branch": "main"}),
+            ..seeded(None)
+        };
+        store.write(move |tx| tx.kn_put_repo(&bad)).await.unwrap();
+        let jobs = Arc::new(Jobs::new(root));
+
+        let (stop, stop_rx) = watch::channel(false);
+        assert!(jobs.ensure_timer(store.clone(), stop_rx, TICK));
+        let head = git(&repo, &["rev-parse", "HEAD"]);
+        assert!(reaches(&store, "a", &head).await, "the good organisation was never reached");
+        let _ = stop.send(true);
+    }
+
+    #[tokio::test]
+    async fn start_begins_the_timer_only_when_it_has_the_stop_signal() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("knowledge");
+        notes_repo(&root, "a");
+        let store = store_with(dir.path(), seeded(None)).await;
+        let (stop, stop_rx) = watch::channel(false);
+
+        // Without the signal, a job starts and no timer does.
+        let jobs = Arc::new(Jobs::new(root.clone()));
+        assert!(jobs.start(store.clone(), "a".into()));
+        assert!(jobs.ensure_timer(store.clone(), stop_rx.clone(), TICK));
+        let _ = stop.send(true);
+
+        // With it, the job starts the timer.
+        let (stop, stop_rx) = watch::channel(false);
+        let jobs = Arc::new(Jobs::new(root));
+        jobs.set_stop(stop_rx.clone());
+        assert!(jobs.start(store.clone(), "a".into()));
+        assert!(!jobs.ensure_timer(store.clone(), stop_rx, TICK));
+        let _ = stop.send(true);
     }
 }
