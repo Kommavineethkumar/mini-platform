@@ -2,6 +2,11 @@
 // narrow, light and dark. It asserts nothing about looks; it fails only when a screen cannot be reached, the page
 // throws, or something runs off the side of a screen. A scripted model answers, so no key is needed.
 //
+// It then walks the same journey with the keyboard alone (Tab to a thing, Enter to use it, Escape to leave) and
+// fails when Tab never reaches a control, a dialog opens without taking the keyboard or closes without giving it
+// back, or the control that has the keyboard shows neither an outline nor a shadow. With REDUCE=1 it also fails on
+// anything still looping or moving across the screen.
+//
 //   MINI_HOST_BIN=/path/to/headless/mini CHROME=/path/to/chrome node apps/agent/test/e2e/bot-shots.mjs
 //   env: SHOTS=/tmp/mini-bot-shots (where the pictures go)   REDUCE=1 (ask for reduced motion)
 //        SIZE=wide|narrow (one window size only)
@@ -110,6 +115,33 @@ async function startHost() {
   }
 }
 
+/** Runs in the Agent's page: what is still looping, or sliding and growing, when the person asked for less motion. */
+function moving() {
+  const out = [];
+  for (const a of document.getAnimations()) {
+    if (a.playState !== "running") continue;
+    const timing = a.effect?.getComputedTiming?.() ?? {};
+    const props = new Set((a.effect?.getKeyframes?.() ?? []).flatMap((k) => Object.keys(k)));
+    const travels = ["transform", "translate", "scale", "rotate", "top", "left", "width", "height"].some((k) => props.has(k));
+    if (timing.iterations !== Infinity && !(travels && Number(timing.duration) > 0)) continue;
+    const el = a.effect?.target;
+    out.push(`${el?.tagName?.toLowerCase() ?? "?"}.${String(el?.className ?? "").split(/\s+/).slice(0, 2).join(".")} ${a.animationName ?? a.transitionProperty ?? "animation"}`);
+  }
+  return [...new Set(out)].slice(0, 5);
+}
+
+/** Runs in the Agent's page: what has the keyboard, as its user would know it (its name, whether it shows, where it sits). */
+function focused() {
+  const el = document.activeElement;
+  if (!el || el === document.body) return { name: "", ring: false, inDialog: false, selected: null };
+  const text = (ids) => (ids ?? "").split(/\s+/).filter(Boolean).map((i) => document.getElementById(i)?.textContent ?? "").join(" ");
+  const labelled = el.id ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`)?.textContent : "";
+  const name = (el.getAttribute("aria-label") || text(el.getAttribute("aria-labelledby")) || labelled || el.textContent || "").replace(/\s+/g, " ").trim();
+  const cs = getComputedStyle(el);
+  const ring = (cs.outlineStyle !== "none" && cs.outlineWidth !== "0px") || cs.boxShadow !== "none";
+  return { name, ring, inDialog: !!el.closest("[role=dialog], [role=alertdialog]"), selected: el.getAttribute("aria-selected") };
+}
+
 /** One short-lived browser on the host's page at one window size; `go` gets the tools to walk and to take pictures. */
 async function session(url, size, name, go) {
   const started = Date.now();
@@ -132,6 +164,7 @@ async function session(url, size, name, go) {
         await page.screenshot({ path: join(SHOTS, `${step}-${size}-${theme}.png`) });
       }
       for (const sig of await frame().evaluate(overflowing)) problems.push(`${step} (${size}): runs off the side: ${sig}`);
+      if (process.env.REDUCE) for (const sig of await frame().evaluate(moving)) problems.push(`${step} (${size}): still moving under Reduce Motion: ${sig}`);
       await frame().evaluate(() => document.documentElement.classList.remove("dark"));
       await sleep(150);
       console.log("shot", step, size);
@@ -145,7 +178,7 @@ async function session(url, size, name, go) {
     };
     const button = (label) => f.getByRole("button", { name: label, exact: true }).first();
     const tab = (label) => f.getByRole("tab", { name: new RegExp(`^${label}`) }).first();
-    await go({ page, f, shot, reach, button, tab });
+    await go({ page, f, frame, size, shot, reach, button, tab });
   } catch (e) {
     if (gone) throw Error(`${name} (${size}): the browser closed itself ${Date.now() - started} ms after launch; give this session fewer screens`);
     throw e;
@@ -275,7 +308,89 @@ async function studioWork(t) {
   await shot("18-bots-home");
 }
 
-const JOURNEY = [["meeting", meeting], ["creating", creating], ["talking", talking], ["studio settings", studioSettings], ["studio work", studioWork]];
+/** The journey again with the keyboard alone, once a bot exists: the Bots page, the create flow and out of it, the bot's chat. */
+async function keysToChat(t) {
+  const { page, f, size, reach, button } = t;
+  const { at, tabTo } = keys(t);
+  await reach("the Bots page by keyboard", async () => {
+    if (!(await button("Bots").isVisible())) { await tabTo(/^Show chats$/); await page.keyboard.press("Enter"); await sleep(300); }
+    await tabTo(/^Bots$/);
+    await page.keyboard.press("Enter");
+    await f.getByRole("list", { name: "Your bots" }).waitFor({ timeout: 8000 });
+  });
+  await reach("the create flow by keyboard, and back out of it", async () => {
+    await tabTo(/^New bot$/);
+    await page.keyboard.press("Enter");
+    await f.getByLabel("Describe your bot").waitFor({ timeout: 8000 });
+    await sleep(300);
+    if (!(await at()).inDialog) problems.push(`keyboard (${size}): the create flow opened without taking the keyboard`);
+    await page.keyboard.press("Escape");
+    await f.getByLabel("Describe your bot").waitFor({ state: "hidden", timeout: 8000 });
+    await sleep(300);
+    const back = (await at()).name;
+    if (back !== "New bot") problems.push(`keyboard (${size}): leaving the create flow put the keyboard on "${back || "nothing"}", not back on New bot`);
+  });
+  await reach("the bot's chat by keyboard", async () => {
+    await tabTo(/^(?!More for).*Scout/);
+    await page.keyboard.press("Enter");
+    await f.locator(".bot-presence").waitFor({ timeout: 8000 });
+  });
+}
+
+/** Bot Studio with the keyboard alone: the bot's menu by arrow keys, the Studio's tabs by arrow keys, Escape to leave. */
+async function keysToStudio(t) {
+  const { page, f, size, shot, reach, tab } = t;
+  const { at, tabTo } = keys(t);
+  await openScout(t);
+  await reach("the bot's menu by keyboard", async () => {
+    await tabTo(/^More for Scout$/);
+    await page.keyboard.press("Enter");
+    await f.getByText("Open Bot Studio").waitFor({ timeout: 8000 });
+    // The menu takes the keyboard a moment after it is drawn; a person is never faster than that, a script is.
+    for (let i = 0; i < 40 && (await at()).name === "More for Scout"; i++) await sleep(50);
+    if ((await at()).name === "More for Scout") throw Error("the bot's menu opened without taking the keyboard");
+    for (let i = 0; i < 8 && (await at()).name !== "Open Bot Studio"; i++) await page.keyboard.press("ArrowDown");
+    if ((await at()).name !== "Open Bot Studio") throw Error(`the arrow keys never reached Open Bot Studio; the keyboard is on "${(await at()).name}"`);
+  });
+  await reach("Bot Studio by keyboard", async () => {
+    await page.keyboard.press("Enter");
+    await tab("Profile").waitFor({ timeout: 8000 });
+    await sleep(400);
+    if (!(await at()).inDialog) problems.push(`keyboard (${size}): Bot Studio opened without taking the keyboard`);
+  });
+  await reach("Bot Studio's next tab by keyboard", async () => {
+    await tabTo(/^Profile/, (here) => here.selected === "true");
+    await page.keyboard.press("ArrowRight");
+    await sleep(300);
+    const here = await at();
+    if (!/^Behaviour/.test(here.name) || here.selected !== "true") throw Error(`Right arrow on the Profile tab put the keyboard on "${here.name}", selected ${here.selected}`);
+  });
+  await shot("19-keyboard-studio-tab");
+  await reach("the way out of Bot Studio by keyboard", async () => {
+    await page.keyboard.press("Escape");
+    await tab("Profile").waitFor({ state: "hidden", timeout: 8000 });
+    await sleep(300);
+    if (!(await at()).name) problems.push(`keyboard (${size}): leaving Bot Studio left the keyboard on nothing`);
+  });
+}
+
+/** Tab until the keyboard is on the thing wanted, the way a person would; says so when what it lands on does not show it. */
+function keys({ page, frame, size }) {
+  const at = () => frame().evaluate(focused);
+  const tabTo = async (want, also = () => true) => {
+    for (let i = 0; i < 240; i++) {
+      await page.keyboard.press("Tab");
+      const here = await at();
+      if (!want.test(here.name) || !also(here)) continue;
+      if (!here.ring) problems.push(`keyboard (${size}): "${here.name}" has the keyboard and shows neither an outline nor a shadow`);
+      return here;
+    }
+    throw Error(`Tab never reached ${want}`);
+  };
+  return { at, tabTo };
+}
+
+const JOURNEY = [["meeting", meeting], ["creating", creating], ["talking", talking], ["studio settings", studioSettings], ["studio work", studioWork], ["keyboard to the chat", keysToChat], ["keyboard in the Studio", keysToStudio]];
 
 try {
   for (const size of Object.keys(SIZES).filter((s) => !process.env.SIZE || s === process.env.SIZE)) {
