@@ -1049,6 +1049,10 @@ pub fn uninstall(state: &HostState, id: &str, scope: &Scope, purge: bool) -> Min
     state.store.grants_delete_for_app(id, Some(scope))?;
     if last_install {
         state.store.grants_delete_for_app(id, None)?;
+        // A request that was already authenticated when the first stop ran can still open a terminal or a
+        // call before the rows went. Sweep once more now they are gone, before any file is removed.
+        // (Closing that window for good needs a check in the creation paths, which are in dispatch.rs.)
+        stop_owned_work(state, id, &app.manifest.name)?;
     }
     if purge {
         state.store.kv_delete_namespace_prefix(&format!("app:{id}:"))?;
@@ -1100,11 +1104,39 @@ pub fn stop_app(state: &HostState, id: &str) -> MiniResult<Value> {
     stop_owned_work(state, id, &app.manifest.name)
 }
 
+/// A hang-up is only a request: a shell that ignores SIGHUP is killed about 1.5 s later. Wait (bounded, a
+/// little above that) until the app's terminals have really exited; if one has not, say so.
+fn wait_for_terminals_to_exit(id: &str, name: &str) -> MiniResult<()> {
+    let pty = mini_caps::pty::PtyManager::global();
+    let alive = || {
+        pty.list_with_owner()
+            .iter()
+            .filter(|(owner, _)| owner.as_deref() == Some(id))
+            .filter_map(|(_, info)| info["id"].as_str().map(str::to_string))
+            .filter(|sid| pty.exit_status(sid).is_none())
+            .count()
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(2500);
+    while alive() > 0 {
+        if std::time::Instant::now() >= deadline {
+            return Err(MiniError::new(
+                ErrorCode::Conflict,
+                format!("A terminal of {name} did not close. Nothing was removed; try again."),
+            ));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    Ok(())
+}
+
 /// The work an app started, ended: worker calls, terminals, waiting UI calls, tokens, sessions, questions, island.
 /// Shared by Stop and by Uninstall (the last install), so a removed app cannot leave a shell running.
 fn stop_owned_work(state: &HostState, id: &str, name: &str) -> MiniResult<Value> {
     let worker_calls = state.worker.as_ref().map(|w| w.stop(id)).unwrap_or(0);
     let terminals = state.pty.as_ref().map(|p| p.kill_owned(id)).unwrap_or(0);
+    if terminals > 0 {
+        wait_for_terminals_to_exit(id, name)?;
+    }
     let mut ui_invocations = 0;
     {
         let mut pending = state.ui_pending.lock().unwrap();

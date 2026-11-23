@@ -253,7 +253,7 @@ async function main() {
   check("owned-work", "pilot app spawns a second PTY process", w2.body?.pid && alive(w2.body.pid));
   const un = await host("DELETE", `/apps/${APP}`);
   check("uninstall", "uninstall (keep data)", un.status === 200 && un.body.purged === false);
-  await sleep(500);
+  // No sleep: uninstall returns only once the terminal has exited (a shell that ignores hang-up is killed first).
   check("owned-work", "uninstall ends the PTY the pilot spawned", w2.body?.pid && !alive(w2.body.pid), "uninstall runs the same stop as Stop before removing anything");
   check("neighbour", "uninstall of the pilot did not touch the Terminal session", alive(nbPid));
   const gone = mini(["call", "notes.list.v1", "{}", "--no-wait"]);

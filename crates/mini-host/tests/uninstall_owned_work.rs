@@ -11,6 +11,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 const GONE: &str = "dev.test.gone";
+// The terminal registry is shared by every test in this file, so each test owns its own app ids.
+const HUP_APP: &str = "dev.test.hup";
+const SCOPED_APP: &str = "dev.test.scoped";
 const KEPT: &str = "dev.test.kept";
 
 /// Worker stub: every action parks until `stop` is called for the app it belongs to.
@@ -178,5 +181,121 @@ async fn uninstall_stops_terminal_sessions_and_worker_calls() {
     let (_, apps) = call("GET", url("/api/v1/apps"), shell.clone(), json!({})).await;
     let ids: Vec<&str> = apps.as_array().unwrap().iter().filter_map(|a| a["id"].as_str()).collect();
     assert!(!ids.contains(&GONE) && ids.contains(&KEPT), "{ids:?}");
+    host.stop().await.unwrap();
+}
+
+async fn start_host(dir: &Path) -> (mini_host::RunningHost, String, String) {
+    let host = HostBuilder::new(dir.join("profile"))
+        .memory_keystore()
+        .port(0)
+        .capabilities(mini_host::default_capabilities())
+        .worker(Arc::new(HangWorker::default()))
+        .ui_dir(None)
+        .build()
+        .unwrap()
+        .serve()
+        .await
+        .unwrap();
+    let (base, shell) = (host.url(), host.shell_token.clone());
+    (host, base, shell)
+}
+
+async fn install(base: &str, shell: &str, dir: &Path, id: &str, scope: Value) {
+    let pkg = app_pkg(dir, id);
+    let (st, r) = call("POST", format!("{base}/api/v1/apps/install"), shell.into(), json!({ "source": { "kind": "file", "path": pkg }, "scope": scope })).await;
+    assert_eq!(st, 200, "{r}");
+    if r["status"] == "review" {
+        let (st, r) = call("POST", format!("{base}/api/v1/apps/install/confirm"), shell.into(), json!({ "reviewId": r["review"]["id"], "grants": ["host.pty"] })).await;
+        assert_eq!(st, 200, "{r}");
+    }
+}
+
+async fn spawn_in(base: &str, shell: &str, id: &str, args: Option<Vec<&str>>) -> String {
+    let (_, r) = call("POST", format!("{base}/api/v1/apps/{id}/token"), shell.into(), json!({ "instance": "i1" })).await;
+    let tk = r["token"].as_str().unwrap().to_string();
+    let mut body = json!({ "shell": "/bin/sh", "cols": 80, "rows": 24 });
+    if let Some(a) = args {
+        body["args"] = json!(a);
+    }
+    let (st, r) = call("POST", format!("{base}/api/v1/cap/host.pty/spawn"), tk, body).await;
+    assert_eq!(st, 200, "{r}");
+    r["id"].as_str().unwrap().to_string()
+}
+
+async fn running_ids(base: &str, shell: &str) -> Vec<String> {
+    let (_, r) = call("GET", format!("{base}/api/v1/sessions"), shell.into(), json!({})).await;
+    r.as_array().unwrap().iter().filter(|s| s["status"] == "running").filter_map(|s| s["id"].as_str().map(String::from)).collect()
+}
+
+fn alive(pid: &str) -> bool {
+    std::process::Command::new("kill").args(["-0", pid]).stderr(std::process::Stdio::null()).status().unwrap().success()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn uninstall_waits_for_a_shell_that_ignores_hangup() {
+    let dir = tempfile::tempdir().unwrap();
+    let (host, base, shell) = start_host(dir.path()).await;
+    let pkgs = dir.path().join("pkgs");
+    std::fs::create_dir_all(&pkgs).unwrap();
+    install(&base, &shell, &pkgs, HUP_APP, json!({"kind": "user"})).await;
+    let pidfile = dir.path().join("pid");
+    let script = format!("trap '' HUP; echo $$ > {}; while :; do sleep 1; done", pidfile.display());
+    let _sid = spawn_in(&base, &shell, HUP_APP, Some(vec!["-c", &script])).await;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let pid = loop {
+        if let Ok(p) = std::fs::read_to_string(&pidfile) {
+            if !p.trim().is_empty() {
+                break p.trim().to_string();
+            }
+        }
+        assert!(tokio::time::Instant::now() < deadline, "the shell never started");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    assert!(alive(&pid));
+    let (st, r) = call("DELETE", format!("{base}/api/v1/apps/{HUP_APP}"), shell.clone(), json!({})).await;
+    assert_eq!(st, 200, "{r}");
+    // No sleep: the call only returns once the process has really exited (it needed SIGKILL).
+    assert!(!alive(&pid), "a shell that ignores hang-up was still running when uninstall returned");
+    host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn uninstall_of_one_scope_keeps_terminals_until_the_last_install_goes() {
+    let dir = tempfile::tempdir().unwrap();
+    let (host, base, shell) = start_host(dir.path()).await;
+    let pkgs = dir.path().join("pkgs");
+    std::fs::create_dir_all(&pkgs).unwrap();
+    let (st, ws) = call("POST", format!("{base}/api/v1/local/workspaces"), shell.clone(), json!({ "name": "Side" })).await;
+    assert_eq!(st, 200, "{ws}");
+    let ws = ws["id"].as_str().unwrap().to_string();
+    install(&base, &shell, &pkgs, SCOPED_APP, json!({"kind": "user"})).await;
+    install(&base, &shell, &pkgs, SCOPED_APP, json!({"kind": "workspace", "id": ws})).await;
+    let sid = spawn_in(&base, &shell, SCOPED_APP, None).await;
+    // Removing one scope's install: the other install still owns the terminal, so it keeps running.
+    let (st, r) = call("DELETE", format!("{base}/api/v1/apps/{SCOPED_APP}?scope=workspace:{ws}"), shell.clone(), json!({})).await;
+    assert_eq!(st, 200, "{r}");
+    assert!(running_ids(&base, &shell).await.contains(&sid), "the terminal ended while another install remained");
+    // Removing the last install ends it.
+    let (st, r) = call("DELETE", format!("{base}/api/v1/apps/{SCOPED_APP}"), shell.clone(), json!({})).await;
+    assert_eq!(st, 200, "{r}");
+    assert!(!running_ids(&base, &shell).await.contains(&sid), "the terminal outlived the last install");
+    host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn uninstall_does_not_touch_an_app_whose_id_starts_the_same() {
+    let dir = tempfile::tempdir().unwrap();
+    let (host, base, shell) = start_host(dir.path()).await;
+    let pkgs = dir.path().join("pkgs");
+    std::fs::create_dir_all(&pkgs).unwrap();
+    let (short, long) = ("dev.test.app", "dev.test.app2");
+    install(&base, &shell, &pkgs, short, json!({"kind": "user"})).await;
+    install(&base, &shell, &pkgs, long, json!({"kind": "user"})).await;
+    let a = spawn_in(&base, &shell, short, None).await;
+    let b = spawn_in(&base, &shell, long, None).await;
+    let (st, r) = call("DELETE", format!("{base}/api/v1/apps/{short}"), shell.clone(), json!({})).await;
+    assert_eq!(st, 200, "{r}");
+    let running = running_ids(&base, &shell).await;
+    assert!(!running.contains(&a) && running.contains(&b), "{running:?}");
     host.stop().await.unwrap();
 }
