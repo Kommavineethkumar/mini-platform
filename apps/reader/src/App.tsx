@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { mini } from "@mini/sdk";
 import { Button, Icon, inShell, Spinner } from "@mini/kit";
 import { api, explain } from "./api";
-import { Appearance, Bar, Sidebar } from "./Chrome";
+import { Appearance, Bar, Menu, Sidebar } from "./Chrome";
 import { cleanPrefs, DEFAULT_PREFS, effectiveMode, effectiveView, FONT_STEP, nextLineHeight, ZOOM_MAX, ZOOM_MIN, type DocRecord, type Prefs } from "./core";
 import { makeHandlers } from "./handlers";
 import { isPdfPath, openTarget } from "./policy";
@@ -452,16 +452,14 @@ export function App() {
       )}
       {ready && popover === "appearance" && <Appearance prefs={prefs} view={view} onChange={change} onClose={() => setPopover("")} />}
       {ready && popover === "more" && (
-        <div class="lg pop more" role="menu" aria-label="More"><span class="lg-filter" aria-hidden="true" /><span class="lg-overlay" aria-hidden="true" /><span class="lg-specular" aria-hidden="true" />
-          <div class="lg-body col">
-            <button type="button" role="menuitem" onClick={() => { setPopover(""); fileInput.current?.click(); }}><Icon name="folder" size={14} />Open file…</button>
-            <button type="button" role="menuitem" disabled={!model} onClick={() => void sendToAgent()}><Icon name="agent" size={14} />Ask the Agent about this {selectionText().trim() ? "selection" : "page"}</button>
-            <button type="button" role="menuitem" disabled={!model} onClick={() => void sendToNotes()}><Icon name="note" size={14} />Save {selectionText().trim() ? "selection" : "page"} to Notes</button>
-            <button type="button" role="menuitem" disabled={!model} onClick={() => void copyCitation()}><Icon name="copy" size={14} />Copy citation</button>
-            <button type="button" role="menuitem" onClick={() => { setPopover(""); setReviewOpen(true); }}><Icon name="send" size={14} />{activeReview ? "Review comments" : "Share for review…"}</button>
-            <button type="button" role="menuitem" onClick={() => { setPopover(""); setReview(null); session.close(); }}><Icon name="x" size={14} />Close PDF</button>
-          </div>
-        </div>
+        <Menu name="more" label="More">
+          <button type="button" role="menuitem" onClick={() => { setPopover(""); fileInput.current?.click(); }}><Icon name="folder" size={14} />Open file…</button>
+          <button type="button" role="menuitem" disabled={!model} onClick={() => void sendToAgent()}><Icon name="agent" size={14} />Ask the Agent about this {selectionText().trim() ? "selection" : "page"}</button>
+          <button type="button" role="menuitem" disabled={!model} onClick={() => void sendToNotes()}><Icon name="note" size={14} />Save {selectionText().trim() ? "selection" : "page"} to Notes</button>
+          <button type="button" role="menuitem" disabled={!model} onClick={() => void copyCitation()}><Icon name="copy" size={14} />Copy citation</button>
+          <button type="button" role="menuitem" onClick={() => { setPopover(""); setReviewOpen(true); }}><Icon name="send" size={14} />{activeReview ? "Review comments" : "Share for review…"}</button>
+          <button type="button" role="menuitem" onClick={() => { setPopover(""); setReview(null); session.close(); }}><Icon name="x" size={14} />Close PDF</button>
+        </Menu>
       )}
       {ready && sidebar && (
         <Sidebar tab={tab} onTab={setTab} outline={s.outline} chapter={chapter} hits={found.hits} totalHits={found.total} query={query} textReady={!!model || s.textless} progress={progress || "Reading the text…"}

@@ -74,15 +74,41 @@ function Tick({ on }: { on: boolean }) {
   return on ? <span class="tick" aria-hidden="true"><Icon name="check" size={13} /></span> : null;
 }
 
+/** A menu's stops for the arrow keys and for focus on open: every `menuitem`, `menuitemradio` and `menuitemcheckbox` that
+ *  is not disabled, in document order (items inside its groups included; labels and separators are never stops). */
+const menuItems = (menu: Element | null) =>
+  [...(menu?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? [])].filter((el) => !el.matches(":disabled") && el.getAttribute("aria-disabled") !== "true");
+
+/** Arrow Down / Up to the next / previous item, wrapping; Home / End to the ends. The keys it moves on go no further, so
+ *  the window's key handler never turns a page on them; every other key (Enter, Space, Tab, Escape, letters) passes. */
+function onMenuKey(e: KeyboardEvent) {
+  if (e.altKey || e.ctrlKey || e.metaKey || !["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const items = menuItems(e.currentTarget as Element);
+  if (!items.length) return;
+  const at = items.indexOf(document.activeElement as HTMLElement);
+  const to = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1
+    : e.key === "ArrowDown" ? (at + 1) % items.length : ((at < 0 ? 0 : at) - 1 + items.length) % items.length;
+  items[to].focus();
+}
+
 /** A menu that drops from the bar. Opening it moves focus to its checked item, or else its first; with `focusFirst`, always
- *  its first (a menu of actions with settings below them opens on the actions). */
-function Menu({ name, label, focusFirst = false, children }: { name: string; label: string; focusFirst?: boolean; children: ComponentChildren }) {
+ *  its first (a menu of actions with settings below them opens on the actions). Closing it while focus is inside (Escape,
+ *  or a pick that closes it) hands focus back to what had it at open, the bar button; focus put elsewhere stays there.
+ *  The return runs in the effect's cleanup, which Preact calls on unmount before it removes the menu's DOM, so the picked
+ *  item is still in the menu and still focused at that point. */
+export function Menu({ name, label, focusFirst = false, children }: { name: string; label: string; focusFirst?: boolean; children: ComponentChildren }) {
   useEffect(() => {
     const menu = document.querySelector(`.pop.${name}`);
-    const checked = focusFirst ? null : menu?.querySelector<HTMLElement>("[aria-checked='true']");
-    (checked ?? menu?.querySelector<HTMLElement>("button"))?.focus();
+    const opener = document.activeElement instanceof HTMLElement && !menu?.contains(document.activeElement) ? document.activeElement : null;
+    const items = menuItems(menu);
+    const checked = focusFirst ? undefined : items.find((el) => el.getAttribute("aria-checked") === "true");
+    (checked ?? items[0])?.focus();
+    return () => { if (menu?.contains(document.activeElement)) opener?.focus(); };
   }, [name, focusFirst]);
-  return <Glass class={`pop more ${name}`} role="menu" aria-label={label}>{children}</Glass>;
+  // The More menu is named `more`, the class every bar menu already carries for its look; no second copy of it.
+  return <Glass class={name === "more" ? "pop more" : `pop more ${name}`} role="menu" aria-label={label} onKeyDown={onMenuKey}>{children}</Glass>;
 }
 
 export function Bar(p: BarProps) {
