@@ -29,8 +29,8 @@ Writing of any kind (proposals, the portal creating a repository with no remote,
 
 ## Calls this plan makes (the spec left them open)
 
-1. **Remote forms.** `https://host/path` (no user, password, query or fragment), `ssh://[user@]host[:port]/path`, the short form `user@host:path` (stored as `ssh://user@host/path`), and `local:<name>` meaning `<data>/knowledge/local/<name>` where `<name>` matches `[a-z0-9][a-z0-9._-]{0,63}`. Nothing else. `local:` exists so a portal operator can serve a repository from the portal's own disk, and so tests need no network.
-2. **SSH key.** `sshKey` is a file name, not a path: the file must sit in `<data>/knowledge/keys/`. An org owner on a shared portal must not be able to point at any file on the machine.
+1. **Remote forms.** `https://host/path` (no user, password, query or fragment), `ssh://[user@]host[:port]/path`, the short form `user@host:path` (stored as `ssh://user@host/path`), and `local:<name>` meaning `<data>/knowledge/local/<org id>/<name>` where `<name>` matches `[a-z0-9][a-z0-9._-]{0,63}`. Nothing else. `local:` exists so a portal operator can serve a repository from the portal's own disk, and so tests need no network. (Amended during Task 5: the organisation's id is part of the path, so one organisation's owner cannot connect a repository placed there for another.)
+2. **SSH key.** `sshKey` is a file name, not a path: the file must sit in `<data>/knowledge/keys/`. An org owner on a shared portal must not be able to point at any file on the machine. (Amended during Task 5: an ssh address is refused without `sshKey`, and the git runner never lets ssh read the portal user's own keys, agent or `~/.ssh/config`. A changed url or branch also deletes the organisation's index rows in the same transaction, so an empty `indexed_commit` always means an empty index.)
 3. **Org owners read everything.** Whoever holds the repository credential can read the repository anyway, so access files cannot shut out an org owner or a portal operator.
 4. **Guests.** A guest matches `workspace:`, `project:`, their email and `role:guest`, but not `org` and not the default for `org/`. Fail closed for people outside the company.
 5. **Files outside the layout.** Only `*.md` under `org/` and `workspaces/` are entries. Everything else is listed as skipped with a reason.
@@ -391,7 +391,7 @@ pub fn remote_of(config: &Value, knowledge_root: &Path) -> MiniResult<(git::Remo
 
 - [ ] **Step 1: Confirm how provider keys are stored (spec, "Decided by you", 1).** Run a portal with `--seed-demo`, save a provider key `sk-plain-check-12345678` through `PUT /orgs/{org}/gateway`, stop it, then run `strings <data>/portal.db | grep -c sk-plain-check-12345678`. A count above 0 confirms plain text. Write one dated line with the result under "Decided by you" in the spec. The token in this task is stored the same way whichever the answer is; encrypting both stays separate work.
 
-- [ ] **Step 2: Write the failing tests** in `tests/knowledge.rs` (`mod common; use common::*;`). A helper `fixture(p: &TestPortal, name: &str, files: &[(&str, &str)]) -> PathBuf` creates `<data>/knowledge/local/<name>` (the data folder is `p._dir.as_ref().unwrap().path()`), runs `git init -b main`, writes the files and commits them as author `Fixture`. A helper `commit(repo: &Path, files: &[(&str, Option<&str>)])` writes or deletes files and commits.
+- [ ] **Step 2: Write the failing tests** in `tests/knowledge.rs` (`mod common; use common::*;`). A helper `fixture(p: &TestPortal, name: &str, files: &[(&str, &str)]) -> PathBuf` creates `<data>/knowledge/local/<org id>/<name>` (the data folder is `p._dir.as_ref().unwrap().path()`), runs `git init -b main`, writes the files and commits them as author `Fixture`. A helper `commit(repo: &Path, files: &[(&str, Option<&str>)])` writes or deletes files and commits.
 
 ```rust
 // an_owner_connects_and_the_token_never_comes_back: PUT {"url":"https://git.acme.test/acme/k.git","token":"ghp_abcdefgh1234"} as w.op -> ok;
@@ -677,7 +677,7 @@ What the section shows:
 - [ ] **Step 2: Run** `pnpm -C apps/portal test perms` — expected: fails.
 - [ ] **Step 3: Implement** the section and the two registrations.
 - [ ] **Step 4: Run** `pnpm -C apps/portal typecheck && pnpm -C apps/portal test && pnpm -C apps/portal build`, then `tools/gate.sh --fast` — expected: all pass, every gate step `PASS`.
-- [ ] **Step 5: Try it by hand.** Start `mini portal --data /tmp/kn-demo --seed-demo`, create `/tmp/kn-demo/knowledge/local/demo` with the Task 8 fixture files, connect `local:demo` as the admin, and check: the tree, a search, an entry a member may not read (as that member), a broken `ACCESS` file, and "Sync now" after a new commit. Note anything that differs from this plan in the task's report.
+- [ ] **Step 5: Try it by hand.** Start `mini portal --data /tmp/kn-demo --seed-demo`, create `/tmp/kn-demo/knowledge/local/<org id>/demo` (the id is in the answer of `GET /orgs`) with the Task 8 fixture files, connect `local:demo` as the admin, and check: the tree, a search, an entry a member may not read (as that member), a broken `ACCESS` file, and "Sync now" after a new commit. Note anything that differs from this plan in the task's report.
 - [ ] **Step 6: Commit** — `git commit -m "Portal app: Knowledge section (browse, search, read, connect and sync)"`
 
 ---
