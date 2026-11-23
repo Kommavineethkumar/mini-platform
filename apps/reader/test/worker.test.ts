@@ -110,4 +110,9 @@ describe("preferences", () => {
     expect(r.prefs).toMatchObject({ mode: "sepia", hdr: true, fontPx: 40, lineHeight: 1.2 });
     expect((await worker["reader.prefs.get.v1"](undefined, ctx)).prefs).toEqual(r.prefs);
   });
+  it("saves and returns the page-layout prefs", async () => {
+    const { ctx } = fakeCtx();
+    await worker["reader.prefs.save.v1"]({ fit: "page", spread: "cover" }, ctx);
+    expect((await worker["reader.prefs.get.v1"](undefined, ctx)).prefs).toMatchObject({ fit: "page", spread: "cover" });
+  });
 });
