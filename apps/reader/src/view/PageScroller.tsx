@@ -8,8 +8,9 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { ZOOM_MAX, ZOOM_MIN } from "../core";
 import type { PdfDocument } from "../pdf";
 import {
-  anchorAt, CSS_PER_PT, layoutPages, PAD, reportedPage, sameShown, scrollTopFor, shownAt, type Anchor, type Layout, type PageBox, type Shown, type Size,
+  anchorAt, CSS_PER_PT, layoutPages, PAD, reportedPage, sameShown, scrollTopFor, shownAt, stepPage, type Anchor, type Layout, type PageBox, type Shown, type Size,
 } from "./layout";
+import { panMove, panStart, shouldPan, type PanState } from "./pan";
 import { boxStyle, PageView } from "./PageView";
 import { LIVE_PAGES, type RenderQueue } from "./renderQueue";
 import type { ViewState } from "./viewState";
@@ -49,6 +50,9 @@ const atSpot = (el: HTMLElement, spot: { top: number; left: number } | null): bo
 const zoomStep = (z: number): number => Math.round(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z)) * 100) / 100;
 /** How long a zoom gesture must rest before the pages are laid out and drawn sharp at the new size. */
 const ZOOM_SETTLE_MS = 150;
+/** After the wheel turns a row in one-page mode, how long it must rest before it can turn another: one swipe's stream of
+ *  events (and a trackpad's momentum) turns one row, not every row it lasts for. */
+const TURN_REST_MS = 400;
 
 /** A point a zoom gesture keeps under the pointer: on `page` as fractions of its box (outside 0..1 in a gap or margin),
  *  at (`vx`, `vy`) in the pane's client box. */
@@ -132,6 +136,8 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
   const onPageRef = useRef(onPage); onPageRef.current = onPage;
   /** The page the reader reports. */
   const pageRef = useRef(view.page); pageRef.current = view.page;
+  /** The view as of the last render, for event handlers set up once: the page count, spread and tool. */
+  const viewRef = useRef(view); viewRef.current = view;
   /** A `scrollToPage` waiting for a layout that has the page. */
   const pending = useRef<{ page: number; pos?: { x?: number; y?: number } } | null>(null);
   /** Where the last jump or restore left the pane: at that spot the reported page stands, whatever a fresh measure says. */
@@ -374,13 +380,32 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
   // Ctrl/⌘+wheel, which is also how browsers report a trackpad pinch, zooms around the pointer. The pages scale at once by a
   // CSS transform about the point under the pointer, which so stays put; once the wheel has rested for ZOOM_SETTLE_MS the
   // zoom goes to `onZoom`, and the layout at that zoom drops the transform and places what is then under the pointer back
-  // under it. Not passive, so it can keep the browser from zooming the whole app; a wheel without the modifier is left alone
-  // and scrolls.
+  // under it. Not passive, so it can keep the browser from zooming the whole app. A wheel without the modifier scrolls; in
+  // one-page mode, pushed on past the end of the row shown, it turns to the neighbouring row instead.
   useEffect(() => {
     const el = scrollPane();
     if (!el) return;
+    /** When the wheel last turned a row or moved while resting after one; 0 when it is free to turn. */
+    let turned = 0;
+    const turnRow = (e: WheelEvent) => {
+      const v = viewRef.current;
+      if (modeRef.current !== "page" || e.deltaY === 0) return;
+      if (turned && e.timeStamp - turned < TURN_REST_MS) { turned = e.timeStamp; e.preventDefault(); return; }
+      turned = 0;
+      const dir = e.deltaY > 0 ? 1 : -1;
+      const atEnd = dir > 0 ? el.scrollTop + el.clientHeight >= el.scrollHeight - 1 : el.scrollTop <= 1;
+      const to = stepPage(pageRef.current, dir, v.pages, "page", v.spread);
+      if (!atEnd || to === pageRef.current) return;
+      e.preventDefault();
+      turned = e.timeStamp;
+      // As a jump: the row arrives through the reported page, and its layout places it, top first going on and bottom first
+      // going back, so the wheel reads on from where it was.
+      heldReport.current = false;
+      pending.current = { page: to, pos: dir > 0 ? undefined : { y: 1 } };
+      onPageRef.current(to);
+    };
     const onWheel = (e: WheelEvent) => {
-      if (!e.ctrlKey && !e.metaKey) return;
+      if (!e.ctrlKey && !e.metaKey) { turnRow(e); return; }
       e.preventDefault();
       const l = layoutRef.current;
       if (!l || l.boxes.length === 0) return;
@@ -405,6 +430,57 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => { el.removeEventListener("wheel", onWheel); dropGesture(); };
   }, [setPreview, dropGesture, focusAt, settleGesture]);
+
+  // Drag to pan: the hand tool with the primary button, or the middle button with either tool (`shouldPan`). The pointer is
+  // captured only once the press has gone past `DRAG_SLOP`, so a press that stays within it is an ordinary click: it reaches
+  // links and the page as it would without the tool. The pan only scrolls the pane, so the scroll listener notes the
+  // reading position and reports the page as for any scroll.
+  useEffect(() => {
+    const el = scrollPane();
+    if (!el) return;
+    let s: PanState | null = null, id = -1, swallow = false;
+    const down = (e: PointerEvent) => {
+      if (s || !shouldPan(viewRef.current.tool, e)) return;
+      s = panStart(e, { left: el.scrollLeft, top: el.scrollTop });
+      id = e.pointerId;
+      // Keeps the middle button's autoscroll and the hand tool's text selection from starting under the pan.
+      e.preventDefault();
+    };
+    const move = (e: PointerEvent) => {
+      if (!s || e.pointerId !== id) return;
+      const r = panMove(s, e);
+      if (r.state.dragging && !s.dragging) { el.setPointerCapture(id); el.classList.add("panning"); }
+      s = r.state;
+      if (!s.dragging) return;
+      el.scrollLeft = r.left;
+      el.scrollTop = r.top;
+    };
+    const end = (e: PointerEvent) => {
+      if (!s || e.pointerId !== id) return;
+      const dragged = s.dragging;
+      s = null;
+      el.classList.remove("panning");
+      if (el.hasPointerCapture(id)) el.releasePointerCapture(id);
+      // A drag is not a click: the click the release may fire in this task is dropped, and nothing after it.
+      if (dragged) { swallow = true; setTimeout(() => { swallow = false; }, 0); }
+    };
+    const click = (e: MouseEvent) => { if (swallow) { swallow = false; e.preventDefault(); e.stopPropagation(); } };
+    el.addEventListener("pointerdown", down);
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", end);
+    el.addEventListener("pointercancel", end);
+    el.addEventListener("click", click, true);
+    el.addEventListener("auxclick", click, true);
+    return () => {
+      el.removeEventListener("pointerdown", down);
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerup", end);
+      el.removeEventListener("pointercancel", end);
+      el.removeEventListener("click", click, true);
+      el.removeEventListener("auxclick", click, true);
+      el.classList.remove("panning");
+    };
+  }, []);
 
   // A new document generation: forget the old sizes and position and start at the top, unless a jump is already waiting.
   const firstGen = useRef(gen);
@@ -488,7 +564,7 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
   );
 
   return (
-    <div class="pages" ref={hostRef} data-mini-region="off"
+    <div class="pages" ref={hostRef} data-mini-region="off" data-tool={view.tool}
       style={{ width: `${layout.width}px`, height: `${layout.height}px`, margin: `${p.top}px ${p.right}px ${p.bottom}px ${p.left}px` }}>
       {layout.boxes.map((b) => near.has(b.page)
         ? <PageView key={b.page} doc={doc} box={b} rotation={view.rotation} live={live.has(b.page)} label={labelOf(b.page)}

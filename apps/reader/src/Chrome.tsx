@@ -4,7 +4,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
-import { FONT_MAX, FONT_MIN, FONT_STEP, LINE_STEPS, ZOOM_MAX, ZOOM_MIN, type Fit, type Prefs, type ReadingMode } from "./core";
+import { FONT_MAX, FONT_MIN, FONT_STEP, LINE_STEPS, ZOOM_MAX, ZOOM_MIN, type Fit, type Prefs, type ReadingMode, type ScrollMode, type SpreadMode } from "./core";
 import { ariaKeys, type CommandId } from "./keys";
 import type { OutlineItem, SearchHit } from "./reading/queries";
 
@@ -66,13 +66,17 @@ export interface BarProps {
 
 const FITS: { fit: Fit; label: string }[] = [{ fit: "width", label: "Fit width" }, { fit: "page", label: "Fit page" }, { fit: "actual", label: "Actual size" }];
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
+const SCROLLS: { scroll: ScrollMode; label: string }[] = [{ scroll: "vertical", label: "Vertical" }, { scroll: "horizontal", label: "Horizontal" }, { scroll: "page", label: "One page" }];
+const SPREADS: { spread: SpreadMode; label: string }[] = [{ spread: "none", label: "Off" }, { spread: "two", label: "Two pages" }, { spread: "cover", label: "Two pages, cover alone" }];
 
-/** A menu that drops from the bar. Opening it moves focus to its checked item, or else its first. */
-function Menu({ name, label, children }: { name: string; label: string; children: ComponentChildren }) {
+/** A menu that drops from the bar. Opening it moves focus to its checked item, or else its first; with `focusFirst`, always
+ *  its first (a menu of actions with settings below them opens on the actions). */
+function Menu({ name, label, focusFirst = false, children }: { name: string; label: string; focusFirst?: boolean; children: ComponentChildren }) {
   useEffect(() => {
     const menu = document.querySelector(`.pop.${name}`);
-    (menu?.querySelector<HTMLElement>("[aria-checked='true']") ?? menu?.querySelector<HTMLElement>("button"))?.focus();
-  }, [name]);
+    const checked = focusFirst ? null : menu?.querySelector<HTMLElement>("[aria-checked='true']");
+    (checked ?? menu?.querySelector<HTMLElement>("button"))?.focus();
+  }, [name, focusFirst]);
   return <Glass class={`pop more ${name}`} role="menu" aria-label={label}>{children}</Glass>;
 }
 
@@ -84,6 +88,7 @@ export function Bar(p: BarProps) {
   const pageOnly = p.view === "page";
   const percent = p.shownZoom == null ? "—" : `${Math.round(p.shownZoom * 100)}%`;
   const pickZoom = (patch: Partial<Prefs>) => { p.onChange?.(patch); p.onZoomMenu?.(); };
+  const pickView = (patch: Partial<Prefs>) => { p.onChange?.(patch); p.onViewMenu?.(); };
   const stepTo = (dir: 1 | -1): number => p.stepTo?.(dir) ?? Math.max(1, Math.min(p.pages, p.page + dir));
   // Asked again on click, not taken from this render: the step reads the page as it is when pressed, as the keys do.
   const step = (dir: 1 | -1) => () => p.onPage(stepTo(dir));
@@ -128,10 +133,27 @@ export function Bar(p: BarProps) {
       </Menu>
     )}
     {pageOnly && p.viewOpen && (
-      <Menu name="view-menu" label="View">
+      <Menu name="view-menu" label="View" focusFirst>
         {/* The kit has no rotate icons yet (docs/CHANGE_REQUESTS.md RV9-1): text only until it does. */}
         <button type="button" role="menuitem" onClick={() => p.onRotate?.(-1)}>Rotate left</button>
         <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("rotateRight")} onClick={() => p.onRotate?.(1)}>Rotate right</button>
+        {/* Settings below the actions, as the zoom menu's fit items: a pick saves the pref and closes the menu. */}
+        <div role="separator" />
+        <div class="menu-group" role="group" aria-label="Scroll">
+          <span class="menu-label" aria-hidden="true">Scroll</span>
+          {SCROLLS.map(({ scroll, label }) => (
+            <button type="button" role="menuitemradio" key={scroll} aria-checked={p.prefs.scroll === scroll} onClick={() => pickView({ scroll })}>{label}</button>
+          ))}
+        </div>
+        <div role="separator" />
+        <div class="menu-group" role="group" aria-label="Spreads">
+          <span class="menu-label" aria-hidden="true">Spreads</span>
+          {SPREADS.map(({ spread, label }) => (
+            <button type="button" role="menuitemradio" key={spread} aria-checked={p.prefs.spread === spread} onClick={() => pickView({ spread })}>{label}</button>
+          ))}
+        </div>
+        <div role="separator" />
+        <button type="button" role="menuitemcheckbox" aria-checked={p.prefs.tool === "hand"} onClick={() => pickView({ tool: p.prefs.tool === "hand" ? "select" : "hand" })}>Hand tool</button>
       </Menu>
     )}
     </>
