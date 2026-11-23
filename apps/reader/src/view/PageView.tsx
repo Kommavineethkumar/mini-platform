@@ -28,12 +28,36 @@ export function boxStyle(box: PageBox): Record<string, string | number> {
 
 const isCancellation = (e: unknown): boolean => (e as { name?: string } | null)?.name === "RenderingCancelledException";
 
+/** What the visible canvas holds: a picture of which page, document and rotation, drawn at which scale, and its shape. */
+interface Picture { doc: PdfDocument; gen: number; page: number; rotation: Rotation; scale: number; aspect: number }
+
+/** How far a box's aspect ratio may stray from its picture's and still show it stretched. Both sides are unrounded
+ *  (the viewport's size and the layout's box), so this only has to absorb float error, not the canvas's whole pixels. */
+const ASPECT_TOLERANCE = 0.01;
+
+/** The picture is of this page, of this document, at this rotation (at any scale). */
+const isOf = (p: Picture | null, doc: PdfDocument, gen: number, page: number, rotation: Rotation): p is Picture =>
+  !!p && p.doc === doc && p.gen === gen && p.page === page && p.rotation === rotation;
+
+/** Stretched to fill `box`, the picture keeps its shape within ASPECT_TOLERANCE. */
+const fitsShape = (p: Picture, box: PageBox): boolean =>
+  box.w > 0 && box.h > 0 && Math.abs(box.w / box.h / p.aspect - 1) <= ASPECT_TOLERANCE;
+
 export function PageView({ doc, box, rotation, live, label, queue, gen, priority, onSize }: PageViewProps) {
   const n = box.page;
   const scale = box.scale;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
-  const [drawn, setDrawn] = useState(false);
+  /** What the visible canvas holds; the ref is the same value for the render job, which must read it as it is now. */
+  const [picture, setPicture] = useState<Picture | null>(null);
+  const pictureRef = useRef<Picture | null>(null);
+  const hold = (p: Picture | null) => { pictureRef.current = p; setPicture(p); };
+  const boxRef = useRef(box);
+  boxRef.current = box;
+  // Shown when the canvas holds this page at this rotation, and either it is the current picture (no redraw is due) or
+  // the redraw keeps it meanwhile, stretched to the new box: only while its shape still fits. Derived from the layout,
+  // so a rotation or a new shape hides the old picture in the very render that changes the box.
+  const drawn = isOf(picture, doc, gen, n, rotation) && (picture.scale === scale || fitsShape(picture, box));
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   /** The job this page has asked for and that has not started yet, so a priority change can move it in the queue. */
@@ -59,20 +83,29 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
     const canvas = canvasRef.current, text = textRef.current;
     if (!canvas || !text) return;
     const key = `page:${n}`;
+    /** Give the visible canvas up: no picture, no memory. */
+    const clear = () => { canvas.width = 0; canvas.height = 0; hold(null); };
     if (!live) {
-      canvas.width = 0; canvas.height = 0;
+      clear();
       text.replaceChildren();
-      setDrawn(false);
       setFailed(false);
       return;
     }
     let cancelled = false;
     let task: PdfRenderTask | undefined;
     let layer: { cancel(): void } | undefined;
+    /** The canvas this job draws on, off screen, until its picture is copied to the visible one. */
+    let detached: HTMLCanvasElement | undefined;
+    const release = () => {
+      if (!detached) return;
+      detached.width = 0; detached.height = 0;
+      detached = undefined;
+    };
     const stop = () => {
       cancelled = true;
       task?.cancel();
       layer?.cancel();
+      release();
     };
     const job: RenderJob = {
       key,
@@ -88,19 +121,30 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
           if (cancelled) return;
           const viewport = page.getViewport({ scale, rotation: (page.rotate + rotation) % 360 });
           const out = outputScale(viewport.width, viewport.height, window.devicePixelRatio || 1);
-          const ctx = canvas.getContext("2d");
-          if (!ctx) throw new Error("no 2d canvas context");
-          // Sizing the canvas wipes the picture an earlier job drew, so the page is not drawn again until this job paints.
-          setDrawn(false);
-          canvas.width = Math.floor(viewport.width * out);
-          canvas.height = Math.floor(viewport.height * out);
-          canvas.style.width = `${Math.floor(viewport.width)}px`;
-          canvas.style.height = `${Math.floor(viewport.height)}px`;
-          task = page.render({ canvasContext: ctx, viewport, ...(out !== 1 ? { transform: [out, 0, 0, out, 0, 0] } : {}) });
+          // A picture of this page at this rotation whose shape fits the new box stays on screen, stretched by CSS, until
+          // this draw replaces it; any other (none yet, other rotation or shape, earlier document) is given up now.
+          const kept = pictureRef.current;
+          if (!isOf(kept, doc, gen, n, rotation) || !fitsShape(kept, boxRef.current)) clear();
+          // One path for a first draw and a redraw: paint off screen, then show. pdf.js no longer paints progressively
+          // onto the visible canvas, which was hidden until done anyway.
+          const off = document.createElement("canvas");
+          detached = off;
+          off.width = Math.floor(viewport.width * out);
+          off.height = Math.floor(viewport.height * out);
+          const offCtx = off.getContext("2d");
+          if (!offCtx) throw new Error("no 2d canvas context");
+          task = page.render({ canvasContext: offCtx, viewport, ...(out !== 1 ? { transform: [out, 0, 0, out, 0, 0] } : {}) });
           await task.promise;
           if (cancelled) return;
+          // In one synchronous turn, so no frame shows the visible canvas between being wiped by its sizing and refilled.
+          const ctx = canvas.getContext("2d");
+          if (!ctx) throw new Error("no 2d canvas context");
+          canvas.width = off.width;
+          canvas.height = off.height;
+          ctx.drawImage(off, 0, 0);
+          release();
           pictured = true;
-          setDrawn(true);
+          hold({ doc, gen, page: n, rotation, scale, aspect: viewport.width / viewport.height });
           // Cleared only now, long after any cancelled layer could still be appending to it.
           text.replaceChildren();
           const { TextLayer } = await loadPdfEngine(); // already loaded: a page exists only once the engine opened its document
@@ -111,8 +155,11 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
         } catch (e) {
           if (cancelled || isCancellation(e)) return;
           console.warn(`reader: page ${n} failed`, e);
-          // A lost text layer leaves the drawn picture readable; only a page that could not be drawn shows the error.
-          if (!pictured) { setDrawn(false); setFailed(true); }
+          // A lost text layer leaves the drawn picture readable; only a page that could not be drawn shows the error, over
+          // an empty page: no stale picture under it and no memory held.
+          if (!pictured) { clear(); setFailed(true); }
+        } finally {
+          release(); // every exit: shown, cancelled (also released by `stop` at once), failed
         }
       },
     };
