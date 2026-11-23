@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const { run } = require('./browser-kit.cjs');
 
-run('menus', async ({ page, openDoc, goto, topOf, until, reports, pinPageView }) => {
+run('menus', async ({ page, openDoc, goto, topOf, until, reports, pinPageView, viewMenu }) => {
   const START = 5;
   const VIEW = ['Rotate left', 'Rotate right', 'Vertical', 'Horizontal', 'One page', 'Off', 'Two pages', 'Two pages, cover alone', 'Hand tool'];
   const ZOOM = ['Fit width', 'Fit page', 'Actual size', '50%', '75%', '100%', '125%', '150%', '200%', '300%', '400%'];
@@ -123,16 +123,18 @@ run('menus', async ({ page, openDoc, goto, topOf, until, reports, pinPageView })
   try {
     await page.click(OPENER.View);
     await until('D5: the View menu to open with focus inside it', () => !!document.querySelector('[role="menu"][aria-label="View"]')?.contains(document.activeElement));
-    await page.click('[role="menu"][aria-label="View"] [role="menuitemradio"]:text-is("Vertical")');
-    await until('D5: the View menu to close after "Vertical"', () => !document.querySelector('[role="menu"][aria-label="View"]'));
+    await page.click('[role="menu"][aria-label="View"] [role="menuitemradio"]:text-is("Horizontal")');
+    await until('D5: the View menu to close after "Horizontal"', () => !document.querySelector('[role="menu"][aria-label="View"]'));
     assert.equal(await focused(), 'View', 'D5: after a pick by a click that moves no focus, focus is on the View button');
   } finally {
     await page.evaluate(() => document.removeEventListener('mousedown', window.__noFocus, true));
   }
+  await until(`D5: page ${START} to lead the horizontal layout`, (k) => window.__v.lead('x') === k && window.__v.sharp(k), START);
   await page.keyboard.press('n');
   await reports('D5: N after the pick', START + 1);
   await page.keyboard.press('p');
   await reports('D5: P after the pick', START);
+  await viewMenu('Vertical'); // back to the mode the later cases expect
 
   // ---- D6. a narrow window: the arrows skip the disabled Spreads items -------------------------------------
   await pinPageView();
