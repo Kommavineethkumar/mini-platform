@@ -24,6 +24,7 @@
 # Test-only seams (used by tools/gate.test.sh):
 #   GATE_ROOT          run against this directory (a scratch git repo) instead of the repo
 #   GATE_E2E_LIST      path of the e2e list (default tools/e2e/gate-list.txt under the root)
+#   Each is announced as `gate: TEST OVERRIDE ...` and a pass is never reported as a clean gate.
 #   GATE_STEPS_OVERRIDE still appends the --e2e entries, so the list can be tested with stubs.
 
 set -u
@@ -40,7 +41,7 @@ while [ $# -gt 0 ]; do
       if [ $# -lt 2 ]; then echo "gate: --binary needs a path" >&2; exit 2; fi
       case "$2" in /*) binary="$2" ;; *) binary="$PWD/$2" ;; esac
       shift ;;
-    -h|--help) sed -n '2,28p' "$self"; exit 0 ;;
+    -h|--help) sed -n '2,29p' "$self"; exit 0 ;;
     *) echo "gate: unknown argument: $1" >&2; exit 2 ;;
   esac
   shift
@@ -58,6 +59,14 @@ nl="
 log_dir="${GATE_LOG_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/mini-gate.XXXXXX")}"
 mkdir -p "$log_dir"
 echo "gate: logs in $log_dir"
+
+override=0
+if [ -n "${GATE_ROOT:-}" ]; then echo "gate: TEST OVERRIDE GATE_ROOT=$GATE_ROOT"; override=1; fi
+if [ -n "${GATE_E2E_LIST:-}" ]; then echo "gate: TEST OVERRIDE GATE_E2E_LIST=$GATE_E2E_LIST"; override=1; fi
+if [ -n "${GATE_STEPS_OVERRIDE:-}" ]; then
+  n="$(printf '%s\n' "$GATE_STEPS_OVERRIDE" | grep -c '[^[:space:]]')"
+  echo "gate: TEST OVERRIDE GATE_STEPS_OVERRIDE=$n steps"; override=1
+fi
 
 steps=""
 add() { steps="${steps}$1${tab}$2${nl}"; }
@@ -163,7 +172,11 @@ dirtied="$(printf '%s\n' "$after" | grep -vxF -f <(printf '%s\n' "$before") | cu
 echo
 echo "SUMMARY"
 if [ "$rc" -eq 0 ]; then
-  echo "all steps passed"
+  if [ "$override" -eq 1 ]; then
+    echo "gate: steps passed under TEST OVERRIDE; this run is not a merge gate"
+  else
+    echo "all steps passed"
+  fi
 else
   [ -n "$failed" ] && echo "failed:$failed"
   [ -n "$missing" ] && echo "missing:$missing"

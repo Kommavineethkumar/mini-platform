@@ -82,6 +82,11 @@ real${tab}node tools/ok.mjs
 check "case 5: missing script non-zero" rc_nonzero
 check "case 5: MISSING with path" has '^MISSING nope ' "$work/c5.out"
 check "case 5: existing script passes" has '^PASS real ' "$work/c5.out"
+printf 'absent.e2e.mjs\n' > "$work/absent-entry.txt"
+GATE_E2E_LIST="$work/absent-entry.txt" GATE_STEPS_OVERRIDE="base${tab}true
+" rgate "$work/c5b.out" --e2e
+check "case 5: absent e2e entry MISSING" has '^MISSING e2e:absent.e2e.mjs ' "$work/c5b.out"
+check "case 5: absent e2e entry non-zero" rc_nonzero
 
 # Case 6: argument errors
 rgate "$work/c6.out" --bogus
@@ -123,6 +128,19 @@ git -C "$repo" checkout -q tracked.txt
 GATE_STEPS_OVERRIDE="noop${tab}true
 " rgate "$work/c9b.out"
 check "case 9: untouched run has no DIRTIED" sh -c "! grep -q DIRTIED '$work/c9b.out'"
+
+# Case 11: overrides are announced and never read as a clean pass
+GATE_STEPS_OVERRIDE="a${tab}true
+b${tab}true
+" rgate "$work/c11.out"
+check "case 11: exit 0" rc_is 0
+check "case 11: steps override announced with count" has '^gate: TEST OVERRIDE GATE_STEPS_OVERRIDE=2 steps' "$work/c11.out"
+check "case 11: GATE_ROOT announced" has "^gate: TEST OVERRIDE GATE_ROOT=$repo" "$work/c11.out"
+check "case 11: not a merge gate wording" has 'not a merge gate' "$work/c11.out"
+check "case 11: no plain all-passed wording" sh -c "! grep -q '^all steps passed' '$work/c11.out'"
+GATE_E2E_LIST="$work/empty.txt" GATE_STEPS_OVERRIDE="base${tab}true
+" rgate "$work/c11b.out" --e2e
+check "case 11: GATE_E2E_LIST announced" has "^gate: TEST OVERRIDE GATE_E2E_LIST=$work/empty.txt" "$work/c11b.out"
 
 # Case 10: -h works via a relative path from another directory
 (cd "$here/.." && bash tools/gate.sh -h > "$work/c10.out" 2>&1); rc=$?
