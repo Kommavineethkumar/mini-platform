@@ -182,7 +182,7 @@ What makes glass read as real rather than imitated. Each item has one owner so n
 |---|---|---|
 | Refraction, lensing at edges | native (`NSGlassEffectView`) | never approximated in CSS |
 | Borders | native rim overlay (section 6) | liquid CSS sets `border: 0` on glass elements; no CSS hairline on top of the native edge |
-| Shadows | native, under each panel | liquid CSS sets `box-shadow: none` on glass elements; depth 0/1/2 maps to three shadow strengths |
+| Shadows | native, under each panel | liquid CSS sets `box-shadow: none` on glass elements; depth 0/1/2 maps to three shadow strengths. The window's own system shadow is off while glass is on (AppKit traces it around the panels' soft shadows as a jagged line) and comes back with Classic |
 | Reflections | native overlays (section 6) | one light angle for the whole window |
 | Corner radii | page reports, native draws | nested panels are concentric: inner radius = outer radius − inset; one radius scale in the kit |
 | Pixel alignment | native | frames snap to device pixels so edges never blur or shimmer while moving |
