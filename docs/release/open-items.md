@@ -11,12 +11,11 @@ What Phase 3 must fix or decide. Each row says what was observed, where, and the
 | `crates/mini-host/tests/engines.rs` `history_reports_navigation_and_noop` | failed once: panicked at engines.rs:400:5, `{"error":{"code":"upstream_error","message":"The engine refused Page.navigateToHistoryEntry: Not attached to an active page"}}`, left `Null`. Passed 3 of 3 isolated re-runs | gate `--fast` run, `cargo-test` step (gate6/logs/cargo-test.log), 2026-11-23; passed in the baseline cargo test and in logs/gate-fast/cargo-test.log | unclassified (failed once, passed on re-run) | decide whether it is flaky and why; do not quarantine without a recorded reason |
 | `apps/recipes` `test/zones-focus-bots.test.ts` "holds a run during a Focus session and registers one retry" | failed once: `AssertionError: expected undefined to be defined` at zones-focus-bots.test.ts:122 (`expect(sched.get(\`${id}:retry\`)).toBeDefined()`). Passed 2 of 2 isolated re-runs | gate `--fast` run, `test` step (gate6/logs/test.log), 2026-11-23 | unclassified (failed once, passed on re-run) | as above |
 | `apps/agent` `test/bot-work.test.ts` "renews its claim…" | failed once: `expected 2 to be greater than 2`. Passed 3 of 3 isolated re-runs | gate `--fast` run during the final fix wave, `test` step, 2026-11-23 | unclassified (failed once, passed on re-run) | as above |
+| `crates/mini-portal` `tests/federation.rs` `a_portal_that_does_not_answer_holds_up_no_one_else` | failed once: panicked at federation.rs:888:5, `assertion left == right failed: Pass { delivered: 0, retried: 5, refused: 0, failed: 0, deferred: 1 }`, left `(5, 1)`, right `(2, 1)`. Passed 10 of 10 isolated re-runs, plus 2 of 2 full `cargo test --workspace --locked` runs after it | `cargo test --workspace --locked`, first run of Task 2 (`url` update), 2026-11-23 | unclassified (failed once) | find the race (retried 5 where 2 was expected: looks timing-dependent) |
 
 ## Dependencies
 
-| Item | What was observed | Where seen | Provisional class | Phase 3 must |
-|---|---|---|---|---|
-| RUSTSEC-2026-0594 in `cookie 0.18.2` (Cargo.lock line 598) | `cargo deny check advisories` FAILED after the `url` fix: "Private cookie nonces can repeat in processes that fork"; the advisory says upgrade to >=0.18.3 (`cargo update -p cookie`). Not in the baseline; seen on 2026-11-23 while doing Task 2. Whether Mini uses private (encrypted) cookies, or forks, is not checked | `cargo deny check advisories` run during Task 2 (RUSTSEC-2026-0592 itself is fixed: `url` 2.5.9, see task-2-report.md) | unclassified (not investigated) | upgrade `cookie` or record an accepted exception; the release workflow blocks on advisories |
+None open. The two advisories `cargo deny check` reported (RUSTSEC-2026-0592 in `url`, RUSTSEC-2026-0594 in `cookie`) were fixed in Task 2 by moving to `url` 2.5.9 and `cookie` 0.18.3; see task-2-report.md.
 
 ## End-to-end scripts outside the gate
 
