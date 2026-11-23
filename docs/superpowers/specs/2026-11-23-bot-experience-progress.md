@@ -538,3 +538,27 @@ showed), `b49c03f1` (pictures).
   target folder.
 - Not checked: no picture was taken of a widget row with a face, so the 16px size against the 15px icon is reasoned from
   the row's 30px minimum height, not seen. Nothing was run in a live host.
+
+### 6e. A kit listbox, and the three bot pickers on it (done)
+
+- `ui/kit` has a new `Listbox`: a field that opens a list whose rows can carry a face and a second line, which a native
+  select cannot do. It opens in the same overlay as every menu, so closing, focus return and the "one pop-up at a time"
+  rule are the menu's own. Keyboard: arrows, Home, End, type a name, Enter or Space to choose, Escape to leave.
+- Recipes, Team board and Voice now use it for picking a bot, so every bot row in the list shows its face (and its own
+  picture when it has one), not only the chosen one beside the closed field.
+- Written test-first in the kit (14 tests), then three sub-agents moved one picker each, each changing its app's tests
+  first. I reviewed each diff and removed one export the Recipes change left unused.
+- Pictures: 16 in `/tmp/mini-bot-shots/kit-listbox` (closed and open, 360 and 1100 wide, light and dark, plain and
+  Liquid), taken from a throwaway page that is removed again. I looked at them. The field is 30px high, the same as a
+  plain select beside it; at 360 wide the open list stays inside the window and long names are cut short.
+  My first dark pictures showed white fields. That was the throwaway page (it put `mini` on an inner element, which
+  resets the light colours under a dark root; real apps put both on one element), not the control. Re-taken.
+- One real fault found on the way: the menu row's hover rule turned everything in a row white, including a face's own
+  mark. It now leaves a row's leading face alone. An existing kit test caught it.
+- Ran and passed: `pnpm build` (catalog repacked), `pnpm typecheck`, `pnpm lint` (the ratchet fell by three and the
+  baseline is updated: `noNonNullAssertion` 7556 to 7554, `useTemplate` 508 to 507). Full suites: kit 332, Recipes 145,
+  Team board 283, Voice 108, shell 2332 (8 skipped), Agent 2596 (5 skipped), Dashboard 278, Builder 271, Portal 445.
+- Not checked: the three pickers inside their own apps in a browser or a running host. Only the kit control was
+  photographed; the apps use it without styles of their own.
+- Changed for people using a screen reader: Voice's control was named "Voice target" and is now named by its visible
+  caption, "Target". Team board's Assignee keeps the name "Assignee".
