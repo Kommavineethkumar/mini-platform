@@ -462,3 +462,8 @@ showed), `b49c03f1` (pictures).
   passed, with the Agent installed from the repacked catalog.
 - Not checked: nothing was run in a live host, so the pictures have not been seen on screen in the four places. No host
   limit on the size of an action's answer was found, but that search was not exhaustive.
+- A slip against the brief: the host's `bot_work` run for 6a was started without `CARGO_TARGET_DIR`, so cargo used the
+  shared folder that the `.cargo/config.toml` above the worktrees points at, the main checkout's `target`. It wrote 514
+  files under `target/debug/deps`. It did not rewrite `target/debug/mini` (still stamped 01:18:37 on 24 November, before
+  the run). Nothing there was deleted or rebuilt afterwards. Every later cargo run in this pass sets `CARGO_TARGET_DIR`
+  to the scratch folder's `target`, as items 1 to 5 did.
