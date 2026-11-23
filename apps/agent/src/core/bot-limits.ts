@@ -3,6 +3,9 @@
 // tighter). Editing a bot made anywhere else must never drop one of its scopes or cut its role.
 import type { BotHandoffRule, BotIdentity, BotLook, BotPersonaPreset, BotTrigger, BotTriggerKind } from "./types";
 
+/** How long a bot's name may be. */
+export const BOT_NAME_MAX = 80;
+
 export const BOT_LIMITS = {
   role: 500,
   instructions: 20_000,

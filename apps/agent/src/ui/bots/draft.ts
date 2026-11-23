@@ -1,7 +1,7 @@
 // The create flow's draft: one form state that a template, the person's typing and a drafted description all write
 // to. Pure: what the draft shows as a bot before it exists, and what it turns into when "Create" is chosen.
 import { BOT_ARCHETYPES } from "../../core/bot-pack";
-import { BOT_LIMITS, firstGrapheme } from "../../core/bot-limits";
+import { BOT_LIMITS, BOT_NAME_MAX, firstGrapheme } from "../../core/bot-limits";
 import type { BotIdentity, BotLook, BotPackBotSpec, BotPersonaPreset, Conversation, Mode } from "../../core/types";
 import { ALL_BLUEPRINTS, type BotExtrasInput } from "../bot";
 
@@ -9,7 +9,7 @@ export const BLANK_TEMPLATE = "custom";
 /** The id the draft is shown under before it has one of its own (a picture chosen for it is kept under this id). */
 export const DRAFT_BOT_ID = "draft:new-bot";
 const ARCHETYPE = "archetype:";
-const MAX_NAME = 80;
+const MAX_NAME = BOT_NAME_MAX;
 
 /** What a template sets. Every one of them can be typed over. */
 interface TemplateValues {

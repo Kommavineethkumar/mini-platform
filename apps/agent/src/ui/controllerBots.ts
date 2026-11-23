@@ -3,7 +3,9 @@ import { nextRun, scheduleExpression } from "../core/scheduler";
 // (Recipes routines) and schedule suggestion, their working state, and Save as recipe. The controller owns the chat and
 // run state these share and exposes each action under the same name (controller.ts).
 import type { Mini } from "@mini/sdk";
-import { BOT_LIMITS, isValidTimeZone, portableBotIdentity } from "../core/bot-limits";
+import { type Drafted, type DraftedBot, type DraftModel, draftBotWith, draftInstructionsWith } from "../core/bot-drafting";
+import { BOT_LIMITS, BOT_NAME_MAX, isValidTimeZone, portableBotIdentity } from "../core/bot-limits";
+import { parseModelKey } from "../platform/common";
 import { clearBotState, readBotState } from "../core/bot-state";
 import {
   admitDeadLetterRetry, claimDeadLetterRetry, countLegacyDeadLetters, discardDeadLetter, getDeadLetter, importLegacyDeadLetters, listDeadLetters, listPendingTriggerIdempotency, parseTriggerPayload, reconcileDeadLetterRetry,
@@ -53,6 +55,8 @@ export interface BotHost {
   patchConv(id: string, patch: Parameters<AgentStore["updateConversation"]>[1]): Promise<void>;
   /** Run one turn in a bot's chat with the view's run options (and `extra` over them), outside the chat's session. */
   runBotTurn(convId: string, text: string, extra: Partial<RunOptions>, onRun?: (run: Run) => void, signal?: AbortSignal): Promise<TurnResult>;
+  /** The app's one-off model call (no run, no tools, nothing saved): what a draft is asked through. */
+  complete: DraftModel["complete"];
 }
 
 /** Minutes a time zone is ahead of UTC right now. The device's own offset when the zone cannot be read. */
@@ -93,7 +97,7 @@ export class BotActions {
   async createBot(name: string, role = "Assistant", instructions = "", extras: BotExtras & { suggest?: { when: string; prompt: string } } = {}) {
     const { h } = this;
     const title = name.trim();
-    if (!title || title.length > 80) throw new Error("Enter a name of up to 80 characters.");
+    if (!title || title.length > BOT_NAME_MAX) throw new Error(`Enter a name of up to ${BOT_NAME_MAX} characters.`);
     if (role.length > BOT_LIMITS.role || instructions.length > BOT_LIMITS.instructions) throw new Error("Role or instructions are too long.");
     const now = Date.now();
     const conv: Conversation = { id: `conv_${crypto.randomUUID()}`, bot: true, botRole: role.trim(), botInstructions: instructions.trim(), title, titleSet: true, createdAt: now, updatedAt: now, items: [], history: [], ...botExtras(extras) };
@@ -173,6 +177,22 @@ export class BotActions {
     if (!(id in this.h.state.botPictures)) return;
     const { [id]: _gone, ...rest } = this.h.state.botPictures;
     this.h.set({ botPictures: rest });
+  }
+
+  /** The model a draft is asked of: the one named (a bot's own), else the composer's. None when no model is set up. */
+  private draftModel(key: string | undefined): DraftModel | undefined {
+    const k = key?.trim() || this.h.state.model;
+    return k ? { ...parseModelKey(k), complete: this.h.complete } : undefined;
+  }
+
+  /** "Describe your bot": the create form's fields from a sentence or two. One model call; nothing is saved. */
+  draftBot(description: string, o: { model?: string; signal?: AbortSignal } = {}): Promise<Drafted<DraftedBot>> {
+    return draftBotWith(this.draftModel(o.model), description, o.signal);
+  }
+
+  /** "Write the instructions for me": full instructions from a role or a goal. One model call; nothing is saved. */
+  draftInstructions(about: Parameters<typeof draftInstructionsWith>[1], o: { model?: string; signal?: AbortSignal } = {}): Promise<Drafted<string>> {
+    return draftInstructionsWith(this.draftModel(o.model), about, o.signal);
   }
 
   /**

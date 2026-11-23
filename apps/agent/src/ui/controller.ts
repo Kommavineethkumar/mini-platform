@@ -309,6 +309,7 @@ export class Controller {
       announce: () => this.announce(),
       schedulesChanged: async () => { await this.refreshSchedules(); await this.scheduler?.tick(); },
       patchConv: (id, patch) => this.patchConv(id, patch),
+      complete: (req, signal) => this.platform.complete(req, signal),
       runBotTurn: (convId, text, extra, onRun, signal) => runTurn(this.platform, {
         text, conversationId: convId, mustExist: true,
         options: { ...this.runOptions(convId), ...extra },
@@ -1068,6 +1069,8 @@ export class Controller {
   updateBot(...a: Parameters<BotActions["updateBot"]>) { return this.bots.updateBot(...a); }
   setBotPicture(...a: Parameters<BotActions["setBotPicture"]>) { return this.bots.setBotPicture(...a); }
   loadBotStarted() { return this.bots.loadBotStarted(); }
+  draftBot(...a: Parameters<BotActions["draftBot"]>) { return this.bots.draftBot(...a); }
+  draftInstructions(...a: Parameters<BotActions["draftInstructions"]>) { return this.bots.draftInstructions(...a); }
   clearBotPicture(...a: Parameters<BotActions["clearBotPicture"]>) { return this.bots.clearBotPicture(...a); }
   copyBotPicture(...a: Parameters<BotActions["copyBotPicture"]>) { return this.bots.copyBotPicture(...a); }
   scheduleSuggestion(...a: Parameters<BotActions["scheduleSuggestion"]>) { return this.bots.scheduleSuggestion(...a); }
