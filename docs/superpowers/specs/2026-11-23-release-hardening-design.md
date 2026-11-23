@@ -72,6 +72,8 @@ One script, `tools/gate.sh`, run locally and by CI. A change merges only when al
 | Developer | create-app, SDK, dev host, testing, pack, publish, install from catalog |
 | Release | install, upgrade, rollback, uninstall, signing, notices, SBOM |
 
+Rows use four statuses, `verified`, `fixed`, `blocked` and `hidden`, plus a working status, `unproven`, for a feature with no passing script or test yet. `unproven` must be empty before the release cut; `hidden` is only for a feature actually removed from the user's reach, and the row names the policy or catalog entry that hides it.
+
 Rows come from three sources: the handoff briefs, `docs/PUNCHLIST.md`, and what the running app actually exposes. A feature with no row is a finding.
 
 ### What counts as proof, and what counts as a blocker
