@@ -40,6 +40,8 @@ export const KEY = {
   chat: (id: string) => `mem2.c.${id.slice(0, 120)}`,
   index: "mem2.index",
   migrated: "mem2.migrated",
+  /** Never written: reading it asks whether the person's store answers at all, without fetching their notes. */
+  probe: "mem2.probe",
   hist: "mem2.hist",
   projectHist: (id: string) => `mem2.h.${id.slice(0, 120)}`,
 };
@@ -56,6 +58,14 @@ export interface Loc {
 const locKey = (l: Loc) => (l.scope === "person" ? KEY.person : l.scope === "workspace" ? KEY.ws : l.scope === "project" ? KEY.project(l.id ?? "") : KEY.chat(l.id ?? ""));
 /** Where a scope's commit history is kept, in the same store as its notes. A chat's own notes have none: they die with the chat. */
 const histKey = (l: Loc): string | undefined => (l.scope === "person" || l.scope === "workspace" ? KEY.hist : l.scope === "project" ? KEY.projectHist(l.id ?? "") : undefined);
+
+/** A shard as read, with where it came from. */
+interface Held {
+  loc: Loc;
+  shard: Shard;
+}
+
+const recallLimit = (n: number | undefined) => Math.max(1, Math.min(50, Math.floor(n ?? 10)));
 
 export interface EngineDeps {
   kv: KvStore;
@@ -143,7 +153,7 @@ export class MemoryEngine {
   private async probe(): Promise<void> {
     if (!this.person || !this.cfg.personWide || this.personOk !== undefined) return;
     try {
-      await this.person.get(KEY.person);
+      await this.person.get(KEY.probe);
       this.personOk = true;
     } catch {
       this.personOk = false;
@@ -359,14 +369,9 @@ export class MemoryEngine {
   /** Move `memory.md` and the task records into items, once per workspace. */
   migrate(): Promise<void> {
     return (this.migration ??= this.serial(async () => {
-      await this.probe();
-      let done: unknown;
-      try {
-        done = await this.kv.get(KEY.migrated);
-      } catch {
-        return;
-      }
-      if (done) return;
+      // Two small reads that do not depend on each other: one wait, not two.
+      const [, flag] = await Promise.all([this.probe(), this.kv.get(KEY.migrated).then((v) => ({ v }), () => undefined)]);
+      if (!flag || flag.v) return;
       const md = await this.kv.get<string>("memory.md").catch(() => undefined);
       const tasks = await this.kv.get<LegacyTask[]>("memory.tasks").catch(() => undefined);
       const hasMd = typeof md === "string" && md.trim().length > 0;
@@ -422,27 +427,66 @@ export class MemoryEngine {
 
   // ---------------------------------------------------------------- reading
 
+  /**
+   * One read of every shard the chat in `ctx` can see (swept, most general first). The shards are asked for together:
+   * each is a round trip to the host, and a call that needs several views of the same notes (the run's prompt, the
+   * sheet) builds them all from this one read instead of reading the shards again for each.
+   */
+  private async view(ctx: MemoryContext): Promise<Held[]> {
+    await this.migrate();
+    const locs = this.visibleLocs(ctx);
+    const shards = await Promise.all(locs.map((l) => this.loadSwept(l)));
+    return locs.map((loc, k) => ({ loc, shard: shards[k] }));
+  }
+
+  private itemsOf(view: readonly Held[], ctx: MemoryContext, all?: boolean): MemoryItem[] {
+    const out: MemoryItem[] = [];
+    for (const { shard } of view) for (const i of shard.items) if (this.visible(i, ctx) && (all || i.status === "active")) out.push(i);
+    return out;
+  }
+
+  private pagesOf(view: readonly Held[]): ScopedPage[] {
+    return view.flatMap(({ loc, shard }) => (loc.scope !== "chat" && shard.page ? [{ scope: loc.scope, page: shard.page }] : []));
+  }
+
+  /** The other projects of this workspace, which the sheet may show too. */
+  private async otherProjects(ctx: MemoryContext): Promise<Held[]> {
+    const locs: Loc[] = (await this.projects()).filter((p) => p !== ctx.project).map((id) => ({ scope: "project", id }));
+    const shards = await Promise.all(locs.map((l) => this.load(l)));
+    return locs.map((loc, k) => ({ loc, shard: shards[k] }));
+  }
+
+  /** The commits of `locs`, newest first, cut to the lines about notes `ctx` can see now. `have` are shards already read. */
+  private async commitsOf(locs: readonly Loc[], ctx: MemoryContext, have: readonly Held[] = []): Promise<Commit[]> {
+    const read = new Map(have.map((h) => [locKey(h.loc), h.shard]));
+    const hists = await Promise.all(locs.filter((l) => histKey(l)).map(async (loc): Promise<History | undefined> => {
+      const hist = await this.loadHist(loc);
+      if (!hist?.commits.length) return undefined;
+      const shard = read.get(locKey(loc)) ?? (await this.load(loc));
+      const seen = new Set(shard.items.filter((i) => this.visible(i, ctx)).map((i) => i.id));
+      return { head: {}, commits: hist.commits.map((c) => withChanges(c, c.changes.filter((x) => seen.has(x.itemId)))).filter((c) => c.changes.length) };
+    }));
+    return mergeLogs(hists.filter((h): h is History => !!h));
+  }
+
   /** Every item the chat in `ctx` can see, oldest scope first. `all` includes proposals, dormant and superseded ones (the sheet). */
   async items(ctx: MemoryContext, o: { all?: boolean } = {}): Promise<MemoryItem[]> {
-    await this.migrate();
-    const out: MemoryItem[] = [];
-    for (const l of this.visibleLocs(ctx)) {
-      const s = await this.loadSwept(l);
-      for (const i of s.items) if (this.visible(i, ctx) && (o.all || i.status === "active")) out.push(i);
-    }
-    return out;
+    return this.itemsOf(await this.view(ctx), ctx, o.all);
   }
 
   /** The one-pagers a Dream pass wrote for the scopes this chat can see. Whether one may still be shown is `pageValid`'s call. */
   async pages(ctx: MemoryContext): Promise<ScopedPage[]> {
-    await this.migrate();
-    const out: ScopedPage[] = [];
-    for (const l of this.visibleLocs(ctx)) {
-      if (l.scope === "chat") continue;
-      const s = await this.load(l);
-      if (s.page) out.push({ scope: l.scope, page: s.page });
-    }
-    return out;
+    return this.pagesOf(await this.view(ctx));
+  }
+
+  /**
+   * What a run's prompt is built from, in one read: the active notes, the ones `query` recalls (ranked, at most
+   * `limit`), and the written one-pagers when `pages` asks for them.
+   */
+  async select(query: string, ctx: MemoryContext, o: { limit?: number; pages?: boolean } = {}): Promise<{ items: MemoryItem[]; hits: Hit[]; pages: ScopedPage[] }> {
+    const view = await this.view(ctx);
+    const items = this.itemsOf(view, ctx);
+    return { items, hits: this.rank(query, items, {}, recallLimit(o.limit)), pages: o.pages === false ? [] : this.pagesOf(view) };
   }
 
   /**
@@ -450,8 +494,9 @@ export class MemoryEngine {
    * nothing is kept on disk. `all` adds the workspace's other projects, as the sheet shows them.
    */
   async files(ctx: MemoryContext, o: { names?: TreeNames; all?: boolean } = {}): Promise<MemoryFile[]> {
-    const mine = await this.items(ctx, { all: true });
-    const pages = (await this.pages(ctx)).filter((p) => pageValid(p.page, mine));
+    const view = await this.view(ctx);
+    const mine = this.itemsOf(view, ctx, true);
+    const pages = this.pagesOf(view).filter((p) => pageValid(p.page, mine));
     const items = o.all ? [...mine, ...(await this.allProjects(ctx))] : mine;
     return renderTree(items, { now: this.now(), tz: this.tz, names: o.names, pages });
   }
@@ -462,36 +507,35 @@ export class MemoryEngine {
    */
   async history(ctx: MemoryContext, o: { all?: boolean } = {}): Promise<Commit[]> {
     await this.migrate();
-    const locs = this.visibleLocs(ctx).filter((l) => histKey(l));
+    const locs = this.visibleLocs(ctx);
     if (o.all) for (const p of await this.projects()) if (p !== ctx.project) locs.push({ scope: "project", id: p });
-    const hists: History[] = [];
-    for (const loc of locs) {
-      const hist = await this.loadHist(loc);
-      if (!hist?.commits.length) continue;
-      const shard = await this.load(loc);
-      const seen = new Set(shard.items.filter((i) => this.visible(i, ctx)).map((i) => i.id));
-      const commits = hist.commits.map((c) => withChanges(c, c.changes.filter((x) => seen.has(x.itemId)))).filter((c) => c.changes.length);
-      hists.push({ head: {}, commits });
-    }
-    return mergeLogs(hists);
+    return this.commitsOf(locs, ctx);
   }
 
   /** Items of the other scopes in this workspace the sheet may show too: every project's. */
   async allProjects(ctx: MemoryContext): Promise<MemoryItem[]> {
-    const out: MemoryItem[] = [];
-    for (const p of await this.projects()) {
-      if (p === ctx.project) continue;
-      const s = await this.load({ scope: "project", id: p });
-      out.push(...s.items.filter((i) => this.visible(i, ctx)));
-    }
-    return out;
+    return (await this.otherProjects(ctx)).flatMap(({ shard }) => shard.items.filter((i) => this.visible(i, ctx)));
+  }
+
+  /**
+   * Everything the Memory sheet shows, from one read of each shard: this chat's notes (`all` of them), the other
+   * projects' notes, both as files, and the history of all of it. The same as `items`, `allProjects`, `files` and
+   * `history` asked one after another, without reading every shard once for each.
+   */
+  async sheet(ctx: MemoryContext, o: { names?: TreeNames } = {}): Promise<{ items: MemoryItem[]; others: MemoryItem[]; files: MemoryFile[]; commits: Commit[] }> {
+    const [view, rest] = await Promise.all([this.view(ctx), this.otherProjects(ctx)]);
+    const items = this.itemsOf(view, ctx, true);
+    const others = rest.flatMap(({ shard }) => shard.items.filter((i) => this.visible(i, ctx)));
+    const pages = this.pagesOf(view).filter((p) => pageValid(p.page, items));
+    const files = renderTree([...items, ...others], { now: this.now(), tz: this.tz, names: o.names, pages });
+    const held = [...view, ...rest];
+    return { items, others, files, commits: await this.commitsOf(held.map((h) => h.loc), ctx, held) };
   }
 
   /** Ranked recall: BM25 on the words, nudged by recency, importance and how specific the scope is. */
   async recall(query: string, ctx: MemoryContext, o: RecallOptions = {}): Promise<Hit[]> {
-    const limit = Math.max(1, Math.min(50, Math.floor(o.limit ?? 10)));
     const pool = (await this.items(ctx, { all: o.includeDormant })).filter((i) => i.status === "active" || (o.includeDormant && i.status === "dormant"));
-    return this.rank(query, pool, o, limit);
+    return this.rank(query, pool, o, recallLimit(o.limit));
   }
 
   rank(query: string, pool: MemoryItem[], o: RecallOptions, limit: number): Hit[] {
@@ -728,12 +772,9 @@ export class MemoryEngine {
 
   /** Saves of this run in the other shards of the chat (a run may save to several scopes). */
   private async countOther(here: Loc, ctx: MemoryContext, runId: string): Promise<number> {
-    let n = 0;
-    for (const l of this.visibleLocs(ctx)) {
-      if (l.scope === here.scope && l.id === here.id) continue;
-      n += this.countRun(await this.load(l), runId);
-    }
-    return n;
+    const others = this.visibleLocs(ctx).filter((l) => l.scope !== here.scope || l.id !== here.id);
+    const shards = await Promise.all(others.map((l) => this.load(l)));
+    return shards.reduce((n, s) => n + this.countRun(s, runId), 0);
   }
 
   /** A finished task as an episode (30 days, 90 when kept). A run the guard flagged only proposes it. */
@@ -973,12 +1014,8 @@ export class MemoryEngine {
   /** The active notes a pass may read. */
   async dreamPool(ctx: MemoryContext): Promise<MemoryItem[]> {
     await this.migrate();
-    const out: MemoryItem[] = [];
-    for (const loc of this.dreamLocs(ctx)) {
-      const s = await this.load(loc);
-      out.push(...s.items.filter((i) => i.status === "active" && !i.digest && this.visible(i, ctx)));
-    }
-    return out;
+    const shards = await Promise.all(this.dreamLocs(ctx).map((loc) => this.load(loc)));
+    return shards.flatMap((s) => s.items.filter((i) => i.status === "active" && !i.digest && this.visible(i, ctx)));
   }
 
   /**
@@ -1274,9 +1311,11 @@ export class MemoryEngine {
     await this.migrate();
     await this.serial(async () => {
       const now = this.now();
-      for (const loc of this.visibleLocs(ctx)) {
-        if (loc.scope === "person" && ctx.org) continue; // an organization's chat does not write into the person's own store
-        const shard = await this.load(loc);
+      // an organization's chat does not write into the person's own store
+      const locs = this.visibleLocs(ctx).filter((loc) => loc.scope !== "person" || !ctx.org);
+      const shards = await Promise.all(locs.map((loc) => this.load(loc)));
+      for (const [k, loc] of locs.entries()) {
+        const shard = shards[k];
         let changed = false;
         for (const i of shard.items) {
           if (!want.has(i.id)) continue;
