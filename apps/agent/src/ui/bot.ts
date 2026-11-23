@@ -1,7 +1,7 @@
 // Bot Studio, the UI side: the blueprints a new bot can start from, the routines ("responsibilities") that keep it busy,
 // the schedules a blueprint or the bot suggests, and when its recovery banner shows. Pure, so it is tested without a DOM.
-import { BOT_LIMITS, clampBotBound, isBotPersona, isBotScope, keepTriggerMakers, parseBotHandoffs, parseBotSkills, parseBotTriggers, type BotBound } from "../core/bot-limits";
-import type { ActionInfo, BotHandoffRule, BotPersonaPreset, BotTrigger, Conversation, ConversationSummary, Mode, Thinking } from "../core/types";
+import { BOT_LIMITS, clampBotBound, clampBotIdentity, isBotPersona, isBotScope, keepTriggerMakers, parseBotHandoffs, parseBotIdentity, parseBotSkills, parseBotTriggers, type BotBound } from "../core/bot-limits";
+import type { ActionInfo, BotHandoffRule, BotIdentity, BotPersonaPreset, BotTrigger, Conversation, ConversationSummary, Mode, Thinking } from "../core/types";
 import type { ClaimReconcile, ReconcileLogEntry } from "../core/store";
 import type { UiState } from "./uiState";
 
@@ -30,12 +30,14 @@ export interface BotConfig {
   skills?: string[];
   triggers?: BotTrigger[];
   handoffs?: BotHandoffRule[];
+  /** Who the bot is to the person meeting it: tagline, about, greeting, starters and look. Saved whole, never in parts. */
+  identity?: BotIdentity;
 }
 
 /** The parts of a config `botExtras` turns into stored bot fields. */
 export type BotExtrasInput = Partial<Omit<BotConfig, "role" | "instructions">>;
 
-type BotFields = Pick<Conversation, "botMode" | "botModel" | "botTriageModel" | "botAllowedActions" | "botPersona" | "botFallbackModel" | "botThinking" | "botMaxSteps" | "botTokenBudget" | "botMaxRunsPerHour" | "botCircuitThreshold" | "botSkills" | "botTriggers" | "botHandoffs">;
+type BotFields = Pick<Conversation, "botMode" | "botModel" | "botTriageModel" | "botAllowedActions" | "botPersona" | "botFallbackModel" | "botThinking" | "botMaxSteps" | "botTokenBudget" | "botMaxRunsPerHour" | "botCircuitThreshold" | "botSkills" | "botTriggers" | "botHandoffs" | "botIdentity">;
 
 const newPartId = (prefix: string) => `${prefix}_${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
 const BOUNDED: readonly [keyof BotExtrasInput & BotBound, "botMaxSteps" | "botTokenBudget" | "botMaxRunsPerHour" | "botCircuitThreshold"][] = [["maxSteps", "botMaxSteps"], ["tokenBudget", "botTokenBudget"], ["maxRunsPerHour", "botMaxRunsPerHour"], ["circuitThreshold", "botCircuitThreshold"]];
@@ -101,6 +103,12 @@ export function botExtras(x: BotExtrasInput, clear = false, priorTriggers?: read
     const r = parseBotHandoffs(x.handoffs ?? [], newPartId);
     if (!r.ok) throw new Error(r.error);
     if (r.value.length || clear) out.botHandoffs = r.value.length ? r.value : undefined;
+  }
+  if ("identity" in x) {
+    // one object, replaced whole: a part that is not in it is cleared, and an empty one clears the identity
+    const r = parseBotIdentity(x.identity);
+    if (!r.ok) throw new Error(r.error);
+    if (r.value || clear) out.botIdentity = r.value;
   }
   return out;
 }
@@ -278,7 +286,14 @@ export function configOf(c: Conversation | undefined): BotConfig {
     ...(c?.botSkills?.length ? { skills: [...c.botSkills] } : {}),
     ...(c?.botTriggers?.length ? { triggers: c.botTriggers.map((t) => ({ ...t })) } : {}),
     ...(c?.botHandoffs?.length ? { handoffs: c.botHandoffs.map((r) => ({ ...r })) } : {}),
+    ...identityPart(c?.botIdentity),
   };
+}
+
+/** A stored identity as the Studio edits it: what is too long is cut and what is the wrong shape is dropped, never thrown on. */
+function identityPart(stored: unknown): Pick<BotConfig, "identity"> {
+  const identity = clampBotIdentity(stored);
+  return identity ? { identity } : {};
 }
 
 /** Plain words for what a bot may do. */

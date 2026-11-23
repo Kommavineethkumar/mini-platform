@@ -383,8 +383,9 @@ function OverviewTab({ c, s, conv }: { c: Controller; s: UiState; conv: Conversa
 }
 
 function BuilderTab({ c, s, conv, onSaved }: { c: Controller; s: UiState; conv: Conversation; onSaved: () => void }) {
-  // Triggers and handoffs have their own tab and save at once: the Builder never writes its older copy of them back.
-  const [cfg, setCfg] = useState<BotConfig>(() => { const { triggers: _t, handoffs: _h, ...rest } = configOf(conv); return rest; });
+  // Triggers and handoffs have their own tab and save at once, and the identity is not edited here: the Builder never
+  // writes its older copy of them back.
+  const [cfg, setCfg] = useState<BotConfig>(() => { const { triggers: _t, handoffs: _h, identity: _i, ...rest } = configOf(conv); return rest; });
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);

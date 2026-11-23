@@ -2,6 +2,7 @@
 import { KEY as MEM_KEY } from "./memory/engine";
 import { clearBotRunLedger } from "./bot-ledger";
 import { BOT_CLEARABLE_FIELDS, type BotField } from "./bot-fields";
+import { clampBotIdentity } from "./bot-limits";
 import { ensureDeadLetter, fenceDeletedBotDeadLetters, noteTriggerFired, recordTriggerIdempotency, settleRetryingDeadLetter, updateBotHealthAfterRun } from "./bot-engine";
 import { botMemoryKey, botStateKey } from "./bot-state";
 import { deleteRefs, snapshotRefs } from "./snapshots";
@@ -641,7 +642,15 @@ export function convSummary(c: Conversation): ConversationSummary {
     ...(c.botPersona ? { botPersona: c.botPersona } : {}),
     ...(c.botHealth ? { botHealth: withoutCountedRuns(c.botHealth) } : {}),
     ...(triggers ? { botTriggersCount: triggers } : {}),
+    ...listIdentity(c.botIdentity),
   };
+}
+
+/** The parts of a bot's identity its row in the chat list draws, read as leniently as the Studio reads them. */
+function listIdentity(stored: unknown): Pick<ConversationSummary, "botIdentity"> {
+  const identity = clampBotIdentity(stored);
+  if (!identity?.tagline && !identity?.look) return {};
+  return { botIdentity: { ...(identity.tagline ? { tagline: identity.tagline } : {}), ...(identity.look ? { look: { ...identity.look } } : {}) } };
 }
 
 /** The names the v2 contracts use for the two summaries. */

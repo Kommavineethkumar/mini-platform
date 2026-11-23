@@ -550,7 +550,8 @@ export interface ConversationSummary {
   botPersona?: BotPersonaPreset;
   botHealth?: BotHealth;
   botTriggersCount?: number;
-  botIdentity?: BotIdentity;
+  /** What a row draws of the bot's identity. The about, greeting and starters stay with the bot, out of the list. */
+  botIdentity?: Pick<BotIdentity, "tagline" | "look">;
 }
 
 export interface RunSummary {

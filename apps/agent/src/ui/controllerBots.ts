@@ -23,7 +23,7 @@ import type { RoutinesState, SavedRecipe, UiState } from "./uiState";
 export type RecoverBotOptions = { holderStopped?: boolean; resolvedRequests?: readonly string[]; reconciled?: boolean };
 
 type BotExtras = BotExtrasInput;
-const V2_KEYS = ["persona", "fallbackModel", "thinking", "maxSteps", "tokenBudget", "maxRunsPerHour", "circuitThreshold", "skills", "triggers", "handoffs"] as const satisfies readonly (keyof BotConfig)[];
+const V2_KEYS = ["persona", "fallbackModel", "thinking", "maxSteps", "tokenBudget", "maxRunsPerHour", "circuitThreshold", "skills", "triggers", "handoffs", "identity"] as const satisfies readonly (keyof BotConfig)[];
 
 /** The Recipes id of a run's recipe: its title as a slug and a short tag of the run, so saving the run again updates it. */
 export function recipeIdFor(runId: string, title: string): string {

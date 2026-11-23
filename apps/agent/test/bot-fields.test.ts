@@ -13,6 +13,8 @@ describe("the lists read off the bot field table", () => {
       "botRole", "botInstructions", "botMode", "botModel", "botTriageModel", "botScheduleHint", "botAllowedActions", "botMailAllow",
       "botWorkRules", "botPersona", "botFallbackModel", "botThinking", "botMaxSteps", "botTokenBudget", "botMaxRunsPerHour",
       "botCircuitThreshold", "botSkills", "botTriggers", "botHandoffs",
+      // added with the table: who the bot is to the person meeting it
+      "botIdentity",
     ]));
   });
 
@@ -37,6 +39,7 @@ describe("the lists read off the bot field table", () => {
     expect(sorted(BOT_CLEARABLE_FIELDS)).toEqual(sorted([
       "botPersona", "botFallbackModel", "botThinking", "botMaxSteps", "botTokenBudget", "botMaxRunsPerHour", "botCircuitThreshold",
       "botSkills", "botTriggers", "botHandoffs", "botHealth", "botOutputSchema", "botTestCases",
+      "botIdentity",
     ]));
   });
 
@@ -59,6 +62,7 @@ describe("a bot's row in the chat list", () => {
       botAllowedActions: ["notes.create.v1"],
       botScheduleHint: "every weekday at 09:00",
       botHealth: { consecutiveFailures: 0, circuitOpen: false, totalRuns: 3, successRuns: 3, failedRuns: 0 },
+      botIdentity: { tagline: "Reads your pull requests", look: { hue: 210 } },
     };
     const summary = convSummary({ id: "b", bot: true, title: "Bot", createdAt: 1, updatedAt: 1, history: [], items: [], ...listed });
     expect(Object.keys(BOT_FIELDS)).toEqual(expect.arrayContaining([...BOT_LIST_FIELDS]));

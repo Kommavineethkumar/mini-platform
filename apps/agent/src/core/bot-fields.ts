@@ -58,7 +58,8 @@ export const BOT_FIELDS = {
   botMayAssign: { task: on },
   // Written by the engine after each run, never by a person.
   botHealth: { clears: on, list: on },
-  botIdentity: {},
+  // Who the bot is to the person meeting it. A thread or a task reads it from its bot, so there is one copy to edit.
+  botIdentity: { studio: on, clears: on, list: on },
 } as const satisfies Record<BotField, BotFieldUse>;
 
 type BotFieldWith<U extends keyof BotFieldUse> = {
