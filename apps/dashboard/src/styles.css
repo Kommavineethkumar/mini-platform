@@ -394,4 +394,8 @@ button.li-main:hover { background: var(--hover); }
 .ew-check { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
 .ew-set { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; border-top: .5px solid var(--hair); }
 .ew-row { display: flex; align-items: center; gap: 6px; }
-@media (max-width: 860px) { .cat { width: 250px; } }
+@media (max-width: 700px) {
+  .dash-body { flex-direction: column; }
+  .cat { width: 100%; max-height: 45%; overflow-y: auto; border-right: 0; border-bottom: .5px solid var(--hair); }
+  .cat-list { flex: none; overflow: visible; }
+}
