@@ -107,6 +107,10 @@ describe("Bot Studio: blueprints", () => {
     expect(root.querySelector(".mini-sheet")).toBeNull();
     const saved = data.get(`conv:${c.state.conv!.id}`) as any;
     expect(saved).toMatchObject({ bot: true, title: "Daybreak", botRole: "Daily briefing writer", botMode: "read", botModel: "test::deep", botAllowedActions: ["notes.*", "teamboard.*"] });
+    // the blueprint's tagline, first words and starters are the new bot's own
+    const identity = BLUEPRINTS.find((b) => b.id === "morning")?.identity;
+    expect(identity?.greeting).toBeTruthy();
+    expect(saved.botIdentity).toEqual(identity);
     // the blueprint's first responsibility is suggested (not created behind the person's back)
     expect(root.querySelector(".bot-duties")!.textContent).toContain("Weekdays at 08:30");
     await act(() => { btn("Not now")!.click(); });

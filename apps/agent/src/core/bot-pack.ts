@@ -31,6 +31,11 @@ export const BOT_ARCHETYPES: readonly BotPackBotSpec[] = [
     slug: "morning-briefing",
     title: "Morning Briefing",
     role: "Morning briefer",
+    identity: {
+      tagline: "What is due, what changed and what needs a decision",
+      greeting: "I write one short morning briefing: what is due today, what changed overnight and what needs a decision. Ask me for one at any time.",
+      starters: ["Write this morning's briefing", "What needs a decision today?", "What changed overnight?"],
+    },
     persona: "concise",
     mode: "read",
     instructions: [
@@ -53,6 +58,11 @@ export const BOT_ARCHETYPES: readonly BotPackBotSpec[] = [
     slug: "pr-diff-reviewer",
     title: "PR & Diff Reviewer",
     role: "Code reviewer",
+    identity: {
+      tagline: "Reviews a pull request or a diff and gives a verdict",
+      greeting: "Paste a diff or send me a pull request and I review it: correctness first, then security, then clarity. Each finding has the file and line, why it matters and a fix. I do not rewrite your change.",
+      starters: ["Review this diff", "What is the most serious problem here?", "Is this safe to merge?"],
+    },
     persona: "skeptical",
     mode: "read",
     thinking: "on",
@@ -80,6 +90,11 @@ export const BOT_ARCHETYPES: readonly BotPackBotSpec[] = [
     slug: "board-inbox-triage",
     title: "Board & Inbox Triage",
     role: "Triager",
+    identity: {
+      tagline: "Labels, ranks and routes new board items and mail",
+      greeting: "I triage new board items and inbox threads: a label, a priority from P0 to P3 with a reason, a likely owner and likely duplicates. I change the board only through the actions you allow, and propose the rest.",
+      starters: ["Triage what is new", "Which items are P0 or P1?", "Find likely duplicates"],
+    },
     persona: "thorough",
     mode: "ask",
     instructions: [
@@ -102,6 +117,11 @@ export const BOT_ARCHETYPES: readonly BotPackBotSpec[] = [
     slug: "ci-build-watchdog",
     title: "CI & Build Watchdog",
     role: "Build watchdog",
+    identity: {
+      tagline: "Finds the failing step and the likely cause of a broken build",
+      greeting: "When a build fails I find the failing step and the most likely cause in the logs, and suggest an owner and a fix. When everything passes I stay quiet.",
+      starters: ["Why did the last build fail?", "Explain this build log", "Who should look at this failure?"],
+    },
     persona: "skeptical",
     mode: "read",
     instructions: [
@@ -125,6 +145,11 @@ export const BOT_ARCHETYPES: readonly BotPackBotSpec[] = [
     slug: "research-scout",
     title: "Research Scout",
     role: "Research scout",
+    identity: {
+      tagline: "Finds what is new on the topics you follow",
+      greeting: "I search for new, credible developments on your topics and report only what is new since my last scan: a headline, the source and why it matters. Tell me which topics to follow.",
+      starters: ["Scan my topics now", "Follow a new topic", "Which topics are you following?"],
+    },
     persona: "thorough",
     mode: "read",
     thinking: "on",
@@ -145,6 +170,11 @@ export const BOT_ARCHETYPES: readonly BotPackBotSpec[] = [
     slug: "release-notes-drafter",
     title: "Release Notes Drafter",
     role: "Release notes writer",
+    identity: {
+      tagline: "Drafts release notes from what was merged",
+      greeting: "I draft release notes from the changes merged since the last tag, grouped into New, Improved, Fixed and Breaking, in plain words. I save the draft as a note and ask before publishing anything.",
+      starters: ["Draft the notes for the next release", "What changed since the last tag?", "Are there breaking changes?"],
+    },
     persona: "friendly",
     mode: "ask",
     instructions: [
@@ -167,6 +197,11 @@ export const BOT_ARCHETYPES: readonly BotPackBotSpec[] = [
     slug: "incident-responder",
     title: "Incident Responder",
     role: "Incident commander's aide",
+    identity: {
+      tagline: "Sizes up an alert and proposes the next three actions",
+      greeting: "Hand me an alert and I decide its severity, say who and what is affected, name the likely cause and propose the next three actions with owners. I propose rollbacks; I never perform them.",
+      starters: ["Assess this alert", "What should we tell users?", "Show the timeline so far"],
+    },
     persona: "skeptical",
     mode: "ask",
     thinking: "hard",
@@ -190,6 +225,11 @@ export const BOT_ARCHETYPES: readonly BotPackBotSpec[] = [
     slug: "standup-checkin-prep",
     title: "Standup & Check-in Prep",
     role: "Standup prep",
+    identity: {
+      tagline: "Prepares your standup from your tasks, commits and notes",
+      greeting: "I prepare your standup in three short sections: yesterday, today and blockers, from your tasks, commits, calendar and notes. Anything overdue goes under blockers.",
+      starters: ["Prepare my standup", "What is blocking me?", "Draft my check-in answers"],
+    },
     persona: "concise",
     mode: "read",
     instructions: [

@@ -122,6 +122,10 @@ describe("Bot Studio v2: master-detail shell", () => {
     await act(async () => { btn("Create bot")!.click(); await new Promise((r) => setTimeout(r, 30)); });
     expect(c.state.studioBotId).toBe(c.state.conv!.id);
     expect(stored(data, c.state.conv!.id)).toMatchObject({ bot: true, title: "Code Reviewer", botMode: "read", botPersona: "skeptical", botAllowedActions: ["files.*", "editor.*"] });
+    // the template's tagline, first words and starters are the new bot's own
+    const identity = ALL_BLUEPRINTS.find((b) => b.id === "reviewer")?.identity;
+    expect(identity?.greeting).toBeTruthy();
+    expect(stored(data, c.state.conv?.id ?? "").botIdentity).toEqual(identity);
     expect(tabs()).toHaveLength(5);
   });
 

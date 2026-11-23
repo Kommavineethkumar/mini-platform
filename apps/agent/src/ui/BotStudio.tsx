@@ -152,7 +152,7 @@ export function NewBotSheet({ c, s, onClose }: { c: Controller; s: UiState; onCl
     setError("");
     try {
       const chosen = blueprintById(bp);
-      await c.createBot(name, cfg.role || "Assistant", cfg.instructions, { mode: cfg.mode, model: cfg.model, triageModel: cfg.triageModel, scopes: cfg.scopes, suggest: chosen.checkIn });
+      await c.createBot(name, cfg.role || "Assistant", cfg.instructions, { mode: cfg.mode, model: cfg.model, triageModel: cfg.triageModel, scopes: cfg.scopes, ...(chosen.identity ? { identity: chosen.identity } : {}), suggest: chosen.checkIn });
       onClose();
     } catch (err) {
       setError(errText(err));
@@ -1016,7 +1016,7 @@ function NewBotPane({ c, s, blueprint, onCreated }: { c: Controller; s: UiState;
     setBusy(true);
     setError("");
     try {
-      await c.createBot(name, cfg.role || "Assistant", cfg.instructions, { mode: cfg.mode, model: cfg.model, triageModel: cfg.triageModel, scopes: cfg.scopes, ...(bp.persona ? { persona: bp.persona } : {}), suggest: bp.checkIn });
+      await c.createBot(name, cfg.role || "Assistant", cfg.instructions, { mode: cfg.mode, model: cfg.model, triageModel: cfg.triageModel, scopes: cfg.scopes, ...(bp.persona ? { persona: bp.persona } : {}), ...(bp.identity ? { identity: bp.identity } : {}), suggest: bp.checkIn });
       onCreated(c.state.conv?.bot ? c.state.conv.id : undefined);
     } catch (err) {
       setError(errText(err));

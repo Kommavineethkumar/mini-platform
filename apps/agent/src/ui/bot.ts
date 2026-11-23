@@ -198,6 +198,8 @@ export interface BotBlueprint {
   /** A first responsibility to suggest once the bot exists. */
   checkIn?: { when: string; prompt: string };
   persona?: BotPersonaPreset;
+  /** The tagline, first words and starters a bot made from this begins with. Never a look: that comes from the bot's own id. */
+  identity?: BotIdentity;
 }
 
 export const BLUEPRINTS: readonly BotBlueprint[] = [
@@ -207,6 +209,11 @@ export const BLUEPRINTS: readonly BotBlueprint[] = [
     role: "Daily briefing writer",
     instructions: "Each morning, read what changed since the last briefing in my tasks, notes and the Team Board. Write a short briefing: what is due today, what changed, what needs me. Lead with anything urgent. If nothing changed, say so in one line.",
     checkIn: { when: "Weekdays at 08:30", prompt: "Write this morning's briefing." },
+    identity: {
+      tagline: "Your day in one short briefing",
+      greeting: "I read your tasks, notes and the Team Board and tell you what is due today, what changed and what needs you. I only read; I never change anything.",
+      starters: ["Write this morning's briefing", "What is due today?", "What changed since the last briefing?"],
+    },
   },
   {
     id: "triage", name: "Board Triage", title: "Board Triage", icon: "kanban", mode: "ask", scopes: ["teamboard.*"],
@@ -214,6 +221,11 @@ export const BLUEPRINTS: readonly BotBlueprint[] = [
     role: "Team Board triager",
     instructions: "Review Team Board cards that have no owner or no priority. For each, suggest an owner and a priority with a one-line reason. Ask before changing any card. Group the suggestions by urgency.",
     checkIn: { when: "Every 2 hours", prompt: "Triage new unassigned Team Board cards." },
+    identity: {
+      tagline: "Suggests an owner and a priority for each new card",
+      greeting: "I look at Team Board cards that have no owner or no priority and suggest both, with a one-line reason. I ask before I change any card.",
+      starters: ["Triage the unassigned cards", "Which cards have no priority?", "What is most urgent on the board?"],
+    },
   },
   {
     id: "watcher", name: "Repo & Build Watcher", title: "Repo & Build Watcher", icon: "term", mode: "read", scopes: ["files.*"],
@@ -221,6 +233,11 @@ export const BLUEPRINTS: readonly BotBlueprint[] = [
     role: "Workspace watcher",
     instructions: "Check what changed in the workspace files, the last terminal output and the status of connected MCP servers. Report failures, new errors and anything that stopped working, with where to look. Stay quiet when everything is fine.",
     checkIn: { when: "Every hour", prompt: "Check the workspace, the terminal and MCP status." },
+    identity: {
+      tagline: "Tells you when something in the workspace stops working",
+      greeting: "I check what changed in the workspace files, the last terminal output and your MCP servers, and report failures and new errors with where to look. When everything is fine I stay quiet.",
+      starters: ["Check the workspace now", "What changed since the last check?", "Are the MCP servers connected?"],
+    },
   },
   {
     id: "research", name: "Research Digest", title: "Research Digest", icon: "book", mode: "read", scopes: ["browser.*", "notes.*"],
@@ -228,6 +245,11 @@ export const BLUEPRINTS: readonly BotBlueprint[] = [
     role: "Research analyst",
     instructions: "Track the topics I give you. For each, find what is new, read the sources and write a structured brief: summary, key points, sources with links, open questions. Keep briefs in my notes and say what changed since the last one.",
     checkIn: { when: "Daily at 17:00", prompt: "Write today's digest for my topics." },
+    identity: {
+      tagline: "Follows your topics and writes short briefs",
+      greeting: "Give me a topic and I find what is new, read the sources and write a brief: a summary, the key points, links and open questions. I keep the briefs in your notes.",
+      starters: ["Write today's digest", "Follow a new topic", "What is new on my topics?"],
+    },
   },
   {
     id: "custom", name: "", title: "Custom Bot", icon: "agent", mode: "ask", scopes: [],
@@ -245,6 +267,11 @@ export const EXTRA_BLUEPRINTS: readonly BotBlueprint[] = [
     role: "Code reviewer",
     instructions: "Review the files that changed since your last review. For each finding, say the file and line, how serious it is, why it matters and how to fix it. Lead with bugs and security problems, then risks, then suggestions. Never change a file. If nothing needs attention, say so in one line.",
     checkIn: { when: "Weekdays at 16:00", prompt: "Review today's changes." },
+    identity: {
+      tagline: "Finds bugs, risks and missing tests in what changed",
+      greeting: "I read the files that changed and report what I find: the file and line, how serious it is, why it matters and how to fix it. I never change a file.",
+      starters: ["Review today's changes", "Review the file I have open", "Which change is the riskiest?"],
+    },
   },
   {
     id: "watchdog", name: "PR & Test Watchdog", title: "PR & Test Watchdog", icon: "term", mode: "read", scopes: ["files.*", "terminal.*"], persona: "concise",
@@ -252,6 +279,11 @@ export const EXTRA_BLUEPRINTS: readonly BotBlueprint[] = [
     role: "Test and change watchdog",
     instructions: "Check the latest test and build output in the terminal and the files that changed since your last check. Report each new failure with the test or command, the error and the change most likely behind it. Never change a file or run a command that changes anything. Stay quiet when everything passes.",
     checkIn: { when: "Every 30 minutes", prompt: "Check the tests and what changed." },
+    identity: {
+      tagline: "Reports what broke in the tests, and which change did it",
+      greeting: "I read the latest test and build output and the files that changed, and report each new failure with the change most likely behind it. I never change a file. When everything passes I stay quiet.",
+      starters: ["Check the tests and what changed", "What failed in the last run?", "Which change most likely broke the build?"],
+    },
   },
   {
     id: "docs", name: "Docs Maintainer", title: "Docs Maintainer", icon: "note", mode: "ask", scopes: ["files.*", "notes.*"], persona: "thorough",
@@ -259,6 +291,11 @@ export const EXTRA_BLUEPRINTS: readonly BotBlueprint[] = [
     role: "Documentation maintainer",
     instructions: "Compare the docs and notes with the files that changed since your last pass. List what is out of date, missing or wrong, and propose the exact edit for each. Ask before changing any file or note. Keep the wording and structure the docs already use.",
     checkIn: { when: "Daily at 18:00", prompt: "Check the docs against today's changes." },
+    identity: {
+      tagline: "Keeps your docs and notes in step with the code",
+      greeting: "I compare your docs and notes with the files that changed, list what is out of date, missing or wrong, and propose the exact edit for each. I ask before I change a file or a note.",
+      starters: ["Check the docs against today's changes", "Which docs are out of date?", "Propose an edit for the README"],
+    },
   },
 ];
 
