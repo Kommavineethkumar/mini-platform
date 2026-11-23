@@ -10,6 +10,7 @@ Build, pack and test helpers for Mini apps. Everything here is plain Node (ESM, 
 | `terminal-bench.mjs` | Terminal throughput and frame-time benchmark against the real `mini` binary (see below) |
 | `e2e/` | Headless-Chrome checks of Notes, Terminal, Editor and Reader against the dev host (also take screenshots) |
 | `gate.sh` | The merge gate: runs every check (case, typecheck, lint ratchet for Biome and clippy, tests, builds, deny) and exits non-zero if any step failed or could not run |
+| `lint-ratchet.mjs` | `pnpm lint`: Biome and clippy counts per rule may fall but never rise (`tools/lint-baseline.json`; `--update` records drops). Clippy is compared per lint on macOS only, since the baseline is recorded there; other platforms still run clippy and fail on errors but skip the comparison |
 
 `fflate` (the zip library) is a devDependency of `@mini/sdk` and is resolved from there, so no root dependency is needed. The same goes for `ws` (dev host). `playwright-core` (root) drives Chrome for `e2e/`.
 

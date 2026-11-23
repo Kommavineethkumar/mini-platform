@@ -8,6 +8,11 @@
 // non-zero on any rise or new rule. With --update: record the counts. The baseline
 // is created if absent; otherwise it is rewritten only if nothing rose.
 //
+// Platform rule: clippy findings differ by OS (platform-gated Rust code) and the baseline
+// is recorded on macOS. Off macOS clippy still runs and must exit 0 with a real build
+// stream, but its per-lint comparison is skipped and --update leaves the clippy section
+// alone. The Biome comparison runs everywhere.
+//
 // CARGO_TARGET_DIR is respected from the environment and never set here.
 
 import fs from 'node:fs';
@@ -82,6 +87,27 @@ export function countBiome(report) {
   return sortedObject(counts);
 }
 
+function repoRelative(file) {
+  if (typeof file !== 'string' || !path.isAbsolute(file)) return file;
+  const rel = path.relative(root, file);
+  return rel.startsWith('..') ? file : rel.split(path.sep).join('/');
+}
+
+/** Throws when Biome's report says no files were checked (a config matching nothing). */
+export function assertBiomeChecked(report) {
+  const s = report.summary ?? {};
+  const checked = (s.changed ?? 0) + (s.unchanged ?? 0);
+  if (!(checked > 0)) throw new Error('biome checked zero files; refusing to treat an empty run as an improvement');
+}
+
+/** Throws when clippy's JSON stream has no build messages at all (empty or truncated output). */
+export function assertClippyStream(stdout) {
+  for (const line of stdout.split('\n')) {
+    if (line.includes('"compiler-artifact"') || line.includes('"build-finished"')) return;
+  }
+  throw new Error('cargo clippy printed no build messages; refusing to treat empty output as zero warnings');
+}
+
 /** `cargo clippy --message-format json` stdout -> counts per lint, each distinct diagnostic once. */
 export function countClippy(stdout) {
   const seen = new Set();
@@ -100,7 +126,7 @@ export function countClippy(stdout) {
     if (!code || (m.level !== 'warning' && m.level !== 'error')) continue;
     if (/^E\d{4}$/.test(code)) continue; // rustc error codes are not lints
     const span = (m.spans ?? []).find((s) => s.is_primary) ?? m.spans?.[0];
-    const key = [code, span?.file_name, span?.line_start, span?.column_start].join('\0');
+    const key = [code, repoRelative(span?.file_name), span?.line_start, span?.column_start].join('\0');
     if (seen.has(key)) continue;
     seen.add(key);
     counts[code] = (counts[code] ?? 0) + 1;
@@ -127,6 +153,7 @@ function runBiome() {
   if (report.summary?.diagnosticsNotPrinted) {
     throw new Error(`biome truncated ${report.summary.diagnosticsNotPrinted} diagnostics`);
   }
+  assertBiomeChecked(report);
   return countBiome(report);
 }
 
@@ -139,6 +166,7 @@ function runClippy() {
   if (r.status !== 0) {
     throw new Error(`cargo clippy exited ${r.status} (compile error?):\n${(r.stderr ?? '').slice(-3000)}`);
   }
+  assertClippyStream(r.stdout);
   return countClippy(r.stdout);
 }
 
@@ -148,59 +176,82 @@ function hasCommand(name) {
 
 const total = (o) => Object.values(o).reduce((a, b) => a + b, 0);
 
-function main(argv) {
+/**
+ * CLI entry. Everything external is injectable so tests need no tools: returns the exit code.
+ * Options: argv, baselinePath, collectBiome(), collectClippy(), platform, out{log,error}.
+ */
+export function main({
+  argv = [],
+  baselinePath = BASELINE_PATH,
+  collectBiome = runBiome,
+  collectClippy = runClippy,
+  platform = process.platform,
+  out = { log: console.log, error: console.error },
+} = {}) {
   const update = argv.includes('--update');
   const unknown = argv.filter((a) => a !== '--update');
   if (unknown.length > 0) {
-    console.error(`lint-ratchet: unknown argument: ${unknown[0]}`);
+    out.error(`lint-ratchet: unknown argument: ${unknown[0]}`);
     return 2;
   }
-  if (!update && !fs.existsSync(BASELINE_PATH)) {
-    console.error('lint-ratchet: tools/lint-baseline.json is missing; run `node tools/lint-ratchet.mjs --update` to create it');
+  const exists = fs.existsSync(baselinePath);
+  if (!update && !exists) {
+    out.error('lint-ratchet: tools/lint-baseline.json is missing; run `node tools/lint-ratchet.mjs --update` to create it');
     return 1;
   }
-  let current;
+  const compareClippy = platform === 'darwin';
+  if (update && !exists && !compareClippy) {
+    out.error('lint-ratchet: the baseline must be created on macOS (the clippy section is recorded there)');
+    return 1;
+  }
+  let biome;
+  let clippy;
   try {
-    current = { biome: runBiome(), clippy: runClippy() };
+    biome = collectBiome();
+    clippy = collectClippy();
   } catch (e) {
-    console.error(`lint-ratchet: ${e.message}`);
+    out.error(`lint-ratchet: ${e.message}`);
     return 1;
   }
-  console.log(
-    `lint-ratchet: biome ${total(current.biome)} diagnostics in ${Object.keys(current.biome).length} rules; ` +
-      `clippy ${total(current.clippy)} in ${Object.keys(current.clippy).length} lints`,
+  const baseline = exists ? JSON.parse(fs.readFileSync(baselinePath, 'utf8')) : { biome: {}, clippy: {} };
+  const current = { biome, clippy: compareClippy ? clippy : (baseline.clippy ?? {}) };
+  out.log(
+    `lint-ratchet: biome ${total(biome)} diagnostics in ${Object.keys(biome).length} rules; ` +
+      `clippy ${total(clippy)} in ${Object.keys(clippy).length} lints`,
   );
+  if (!compareClippy) {
+    out.log(`lint-ratchet: clippy comparison skipped on ${platform}: the baseline is recorded on macOS`);
+  }
 
   if (update) {
-    const r = applyUpdate(BASELINE_PATH, current);
+    const r = applyUpdate(baselinePath, current);
     if (!r.ok) {
-      console.error('lint-ratchet: refusing to raise counts; baseline unchanged. Worse:');
-      for (const w of r.worse) console.error(`  ${w}`);
+      out.error('lint-ratchet: refusing to raise counts; baseline unchanged. Worse:');
+      for (const w of r.worse) out.error(`  ${w}`);
       return 1;
     }
-    console.log(r.created ? 'lint-ratchet: baseline created' : 'lint-ratchet: baseline updated');
+    out.log(r.created ? 'lint-ratchet: baseline created' : 'lint-ratchet: baseline updated');
     return 0;
   }
 
-  const baseline = JSON.parse(fs.readFileSync(BASELINE_PATH, 'utf8'));
   const { worse, better } = compareAll(baseline, current);
   if (better.length > 0) {
-    console.log('lint-ratchet: improved (run `node tools/lint-ratchet.mjs --update` to lock it in):');
-    for (const b of better) console.log(`  ${b}`);
+    out.log('lint-ratchet: improved (run `node tools/lint-ratchet.mjs --update` to lock it in):');
+    for (const b of better) out.log(`  ${b}`);
   }
   if (worse.length > 0) {
-    console.error('lint-ratchet: FAIL, counts rose or new rules appeared:');
+    out.error('lint-ratchet: FAIL, counts rose or new rules appeared:');
     for (const w of worse) {
-      const [s, ...rest] = w.split(':');
+      const [sec, ...rest] = w.split(':');
       const rule = rest.join(':');
-      console.error(`  ${w}: baseline ${baseline[s]?.[rule] ?? 0}, now ${current[s][rule]}`);
+      out.error(`  ${w}: baseline ${baseline[sec]?.[rule] ?? 0}, now ${current[sec][rule]}`);
     }
     return 1;
   }
-  console.log('lint-ratchet: ok');
+  out.log('lint-ratchet: ok');
   return 0;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  process.exit(main(process.argv.slice(2)));
+  process.exit(main({ argv: process.argv.slice(2) }));
 }
