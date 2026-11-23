@@ -13,15 +13,111 @@ pub const MAX_ROLE: usize = 120;
 pub const MAX_INSTRUCTIONS: usize = 8_000;
 pub const MAX_ACTIONS: usize = 50;
 pub const MODES: &[&str] = &["read", "ask"];
+// A bot's identity. These match `apps/agent/src/core/bot-limits.ts` (`IDENTITY_LIMITS`): a bot keeps the same tagline and look
+// wherever it is made, so change them together. A glyph is one character as a person sees it (see `one_character`).
+pub const MAX_TAGLINE: usize = 80;
+pub const MAX_LOOK_SEED: usize = 64;
+/// Hues are whole degrees, `0..HUES`.
+pub const HUES: i64 = 360;
 
 fn view(tx: &mut dyn Tx, b: &BotRow) -> MiniResult<Value> {
-    Ok(json!({
+    let mut v = json!({
         "id": b.id, "orgId": b.org_id, "workspaceId": b.workspace_id, "name": b.name, "role": b.role,
         "instructions": b.instructions, "defaultMode": b.default_mode, "recommendedModel": b.recommended_model,
         "scheduleHint": b.schedule_hint, "allowedActions": b.allowed_actions,
         "createdBy": b.created_by, "createdByUser": user_brief(tx, &b.created_by)?,
         "createdAt": b.created_at, "updatedAt": b.updated_at,
-    }))
+        "tagline": b.tagline,
+    });
+    // No look means the client draws the bot from its id.
+    if let Some(look) = stored_look(b) {
+        v["look"] = look;
+    }
+    Ok(v)
+}
+
+/// The text the bot's tagline is stored as: empty when none, one line, at most [`MAX_TAGLINE`] characters.
+fn tagline(v: &Value) -> MiniResult<String> {
+    let t = match v {
+        Value::Null => return Ok(String::new()),
+        Value::String(s) => s.trim(),
+        _ => return Err(MiniError::invalid("The tagline must be text.")),
+    };
+    if t.chars().any(char::is_control) {
+        return Err(MiniError::invalid("The tagline must be one line."));
+    }
+    if t.chars().count() > MAX_TAGLINE {
+        return Err(MiniError::invalid(format!("The tagline is at most {MAX_TAGLINE} characters.")));
+    }
+    Ok(t.to_string())
+}
+
+/// `look` as it is stored, or why it cannot be. Known fields only; `hue` and `glyph` are left out when not given.
+fn look(v: &Value) -> Result<Value, &'static str> {
+    let obj = v.as_object().ok_or("The look must be an object with a seed.")?;
+    let seed = obj.get("seed").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty() && s.chars().count() <= MAX_LOOK_SEED);
+    let mut out = serde_json::Map::new();
+    out.insert("seed".into(), json!(seed.ok_or("The look needs a seed of 1 to 64 characters.")?));
+    match obj.get("hue") {
+        None | Some(Value::Null) => {}
+        Some(h) => {
+            // A whole number, which JSON may write as `200` or `200.0`.
+            let whole = h.as_i64().or_else(|| h.as_f64().filter(|f| f.fract() == 0.0 && f.abs() < 1e9).map(|f| f as i64));
+            match whole.filter(|n| (0..HUES).contains(n)) {
+                Some(n) => out.insert("hue".into(), json!(n)),
+                None => return Err("The look's hue must be a whole number from 0 to 359."),
+            };
+        }
+    }
+    match obj.get("glyph") {
+        None | Some(Value::Null) => {}
+        Some(g) => match g.as_str().map(str::trim) {
+            Some("") => {}
+            Some(g) if one_character(g) => {
+                out.insert("glyph".into(), json!(g));
+            }
+            _ => return Err("The look's glyph must be one character or emoji."),
+        },
+    }
+    Ok(Value::Object(out))
+}
+
+/// The look stored on a bot, or `None` when it has none or the stored text is not a look within the limits (a bad record
+/// must never stop the list from loading).
+pub fn stored_look(b: &BotRow) -> Option<Value> {
+    let v: Value = serde_json::from_str(b.look_json.as_deref()?).ok()?;
+    look(&v).ok()
+}
+
+/// Whether `s` is one character as a person sees it: one code point plus whatever sticks to it (variation selectors,
+/// skin tones, combining marks, keycap, tags), joined emoji (`ZWJ`) and a pair of flag letters. The Agent asks
+/// `Intl.Segmenter` for the same; Rust has no segmenter in this crate, so this covers what a bot's mark can be, not every
+/// script's grapheme rules.
+fn one_character(s: &str) -> bool {
+    fn sticks(c: char) -> bool {
+        matches!(c as u32, 0x0300..=0x036F | 0x200C | 0x20D0..=0x20FF | 0xFE00..=0xFE0F | 0x1F3FB..=0x1F3FF | 0xE0020..=0xE007F)
+    }
+    let mut it = s.chars().peekable();
+    let Some(first) = it.next() else { return false };
+    if first.is_control() || first == '\u{200D}' || sticks(first) {
+        return false;
+    }
+    let flag = |c: char| (0x1F1E6..=0x1F1FF).contains(&(c as u32));
+    if flag(first) && it.peek().is_some_and(|c| flag(*c)) {
+        it.next();
+    }
+    while let Some(c) = it.next() {
+        if c == '\u{200D}' {
+            // Joins the next character on, so something has to follow.
+            match it.next() {
+                Some(n) if !n.is_control() && n != '\u{200D}' => {}
+                _ => return false,
+            }
+        } else if !sticks(c) {
+            return false;
+        }
+    }
+    true
 }
 
 fn text(v: &Value, key: &str, max: usize, what: &str) -> MiniResult<Option<String>> {
@@ -123,6 +219,11 @@ pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> MiniR
             None | Some(Value::Null) => Vec::new(),
             Some(a) => actions(a)?,
         },
+        tagline: tagline(body.get("tagline").unwrap_or(&Value::Null))?,
+        look_json: match body.get("look") {
+            None | Some(Value::Null) => None,
+            Some(l) => Some(look(l).map_err(MiniError::invalid)?.to_string()),
+        },
         created_by: user.id.clone(),
         created_at: now,
         updated_at: now,
@@ -185,6 +286,14 @@ pub fn patch(tx: &mut dyn Tx, user: &User, org_key: &str, bot_id: &str, body: Va
     if let Some(a) = obj.get("allowedActions") {
         bot.allowed_actions = if a.is_null() { Vec::new() } else { actions(a)? };
         changed.push("allowedActions");
+    }
+    if let Some(t) = obj.get("tagline") {
+        bot.tagline = tagline(t)?;
+        changed.push("tagline");
+    }
+    if let Some(l) = obj.get("look") {
+        bot.look_json = if l.is_null() { None } else { Some(look(l).map_err(MiniError::invalid)?.to_string()) };
+        changed.push("look");
     }
     if let Some(w) = obj.get("workspaceId") {
         bot.workspace_id = match w.as_str().filter(|s| !s.is_empty()) {

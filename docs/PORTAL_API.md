@@ -836,8 +836,12 @@ A **lead bot** creates subtasks as itself: `POST …/tasks` with `as: <its addre
 
 Reusable bot blueprints published across an organisation or scoped to one workspace, which members can install locally via `agent.bot.create.v1`.
 
-* `GET /orgs/{o}/bots` → `{bots, canPublish}`: org-wide bots plus workspace-scoped bots visible to the caller, each carrying `canEdit`.
+* `GET /orgs/{o}/bots` → `{bots, canPublish}`: org-wide bots plus workspace-scoped bots visible to the caller, each carrying `canEdit`, `tagline` (always; `""` when none) and `look` (only when the bot has one).
 * `POST /orgs/{o}/bots` `{name, role, instructions, defaultMode?: "read"|"ask", recommendedModel?, scheduleHint?, allowedActions?, workspaceId?}` → `{bot}` (org owner, admin, or developer).
+* **Identity (additive).** A team bot has a `tagline` and a `look`, the same two things a bot has in the Agent app; a client that ignores them keeps working. `POST` and `PATCH` take both as optional.
+  * `tagline`: text, at most 80 characters after trimming, one line (no control characters). Always in the bot JSON, `""` when there is none. `""` or `null` on `PATCH` clears it.
+  * `look`: `{seed, hue?, glyph?}`, in the bot JSON only when the bot has one. `seed` 1 to 64 characters; `hue` a whole number 0 to 359; `glyph` exactly one character (an emoji made of several parts counts as one). A picture is not part of it. No `look` means draw the avatar from the bot's `id`, which is what every bot made before this has. `"look": null` on `PATCH` clears it; leaving `look` or `tagline` out of a `PATCH` leaves it as it is.
+  * A value outside these limits is refused with `400` and a plain message, and nothing is cut to fit: `The tagline is at most 80 characters.`, `The tagline must be one line.`, `The tagline must be text.`, `The look must be an object with a seed.`, `The look needs a seed of 1 to 64 characters.`, `The look's hue must be a whole number from 0 to 359.`, `The look's glyph must be one character or emoji.` The limits are those of `apps/agent/src/core/bot-limits.ts`. `PATCH` lists `tagline` and `look` in the audit entry's `changed`.
 * `PATCH /orgs/{o}/bots/{id}` / `DELETE /orgs/{o}/bots/{id}` → `{bot}` / `{ok: true}` (bot creator or org owner/admin).
 * Audit `bot.publish|update|delete`; org events `bot.published|updated|deleted` (workspace-scoped bot events are delivered only to members who can read that workspace).
 

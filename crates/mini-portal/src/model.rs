@@ -941,6 +941,11 @@ pub struct BotRow {
     pub recommended_model: Option<String>,
     pub schedule_hint: Option<String>,
     pub allowed_actions: Vec<String>,
+    /// One line, `""` when the bot has none.
+    pub tagline: String,
+    /// The look as JSON text (`{"seed", "hue"?, "glyph"?}`), `None` when the bot has none. Read it through
+    /// `service::bots::stored_look`, which treats text that is not a look within the limits as no look.
+    pub look_json: Option<String>,
     pub created_by: String,
     pub created_at: i64,
     pub updated_at: i64,

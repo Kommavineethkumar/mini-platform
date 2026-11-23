@@ -1,11 +1,11 @@
-import { useState } from "preact/hooks";
-import { BotAvatar, Button, Card, Field, IconButton, Pill, Segmented, Select, Sheet, TextArea } from "@mini/kit";
+import { useId, useState } from "preact/hooks";
+import { BotAvatar, Button, Card, Field, IconButton, Pill, Segmented, Select, Sheet, TextArea, botLook } from "@mini/kit";
 import * as api from "../portal";
 import { mini } from "../host";
 import { Async, EmptyState, Note, Page, SearchBox, confirmDialog, copyText, run, toast, useBusy, useResource, PageHead } from "../kitx";
 import { useSession } from "../session";
 import { bare, fmtTime } from "../util";
-import { LIMITS, MODES, addToMyAgent, blankBot, botSeed, botInput, filterBots, formFromBot, modeLabel, openInAgent, validateBot, type BotForm } from "../bots";
+import { LIMITS, MODES, TEAM_BOT_IDENTITY, addToMyAgent, blankBot, botFace, botInput, filterBots, formFromBot, modeLabel, newLookSeed, oneLine, openInAgent, validateBot, type BotForm, type FormLook } from "../bots";
 import type { TeamBot, Workspace } from "../types";
 
 const MAX_CHIPS = 5;
@@ -71,12 +71,13 @@ export function BotCard({ bot, scope, onAdd, onEdit, onDelete }: { bot: TeamBot;
   const [open, setOpen] = useState(false);
   const extra = bot.allowedActions.length - MAX_CHIPS;
   return (
-    <Card style={{ display: "flex", flexDirection: "column", gap: 10, height: "100%" }}>
+    <Card style={{ display: "flex", flexDirection: "column", gap: 10, height: "100%", boxSizing: "border-box" }}>
       <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
-        <BotAvatar seed={botSeed(bot)} size="lg" />
+        <BotAvatar {...botFace(bot)} size="lg" />
         <div style={{ flex: 1, minWidth: 0 }}>
           <h3 style={{ margin: 0, fontSize: 14.5, fontWeight: 650, overflowWrap: "anywhere" }}>{bot.name}</h3>
           <div class="muted" style={{ fontSize: 12.5 }}>{bot.role}</div>
+          {bot.tagline && <div class="portal-tagline" style={{ fontSize: 12.5, overflowWrap: "anywhere" }}>{bot.tagline}</div>}
         </div>
         {bot.canEdit && <>
           <IconButton icon="edit" label={`Edit ${bot.name}`} onClick={onEdit} />
@@ -113,7 +114,7 @@ export function BotCard({ bot, scope, onAdd, onEdit, onDelete }: { bot: TeamBot;
   );
 }
 
-function BotSheet({ org, bot, workspaces, onClose, onSaved }: { org: string; bot: TeamBot | null; workspaces: Workspace[]; onClose: () => void; onSaved: () => Promise<void> }) {
+export function BotSheet({ org, bot, workspaces, onClose, onSaved }: { org: string; bot: TeamBot | null; workspaces: Workspace[]; onClose: () => void; onSaved: () => Promise<void> }) {
   const [f, setF] = useState<BotForm>(() => (bot ? formFromBot(bot) : blankBot()));
   const [show, setShow] = useState(false);
   const [busy, wrap] = useBusy();
@@ -126,7 +127,7 @@ function BotSheet({ org, bot, workspaces, onClose, onSaved }: { org: string; bot
     setShow(true);
     if (Object.keys(errors).length) return;
     return wrap(async () => {
-      const ok = await run({ done: bot ? "Bot saved" : "Bot published" }, () => (bot ? api.patchBot(org, bot.id, botInput(f)) : api.createBot(org, botInput(f))));
+      const ok = await run({ done: bot ? "Bot saved" : "Bot published" }, () => (bot ? api.patchBot(org, bot.id, botInput(f, bot)) : api.createBot(org, botInput(f))));
       if (ok) await onSaved();
     });
   };
@@ -137,6 +138,8 @@ function BotSheet({ org, bot, workspaces, onClose, onSaved }: { org: string; bot
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
         <Field label="Name" value={f.name} autoFocus onInput={(v) => set("name", v)} error={e("name")} hint={hint("name", "Shown on the card and as the bot's title in the agent.")} />
         <Field label="Role" value={f.role} placeholder="Release manager" onInput={(v) => set("role", v)} error={e("role")} hint={hint("role", "One line on what it is for.")} />
+        <Field label="Tagline" value={f.tagline} placeholder="One line under the name" onInput={(v) => set("tagline", oneLine(v).slice(0, TEAM_BOT_IDENTITY.tagline))} error={e("tagline")} hint={`${f.tagline.length} / ${TEAM_BOT_IDENTITY.tagline}`} />
+        <LookControl look={f.look} fallbackSeed={bot?.id ?? "new"} onChange={(l) => set("look", l)} error={e("glyph")} />
         <div>
           <TextArea label="Instructions" rows={7} value={f.instructions} onInput={(v) => set("instructions", v)} placeholder="Every morning, read the Engineering board and post a summary of what moved…" />
           <div class="hint" style={{ color: e("instructions") ? "var(--danger-ink)" : undefined }} role={e("instructions") ? "alert" : undefined}>{e("instructions") ?? `${f.instructions.trim().length} / ${LIMITS.instructions}`}</div>
@@ -154,5 +157,35 @@ function BotSheet({ org, bot, workspaces, onClose, onSaved }: { org: string; bot
         <Select label="Available to" value={f.workspaceId} options={[{ value: "", label: "Whole organisation" }, ...workspaces.map((w) => ({ value: w.id, label: w.name }))]} onChange={(v) => set("workspaceId", v)} hint="A workspace bot is shown only to people who can see that workspace." />
       </div>
     </Sheet>
+  );
+}
+
+/** Picks a team bot's face: a live preview, a new seed, a colour, one mark, or back to the default face. */
+function LookControl({ look, fallbackSeed, onChange, error }: { look: FormLook; fallbackSeed: string; onChange: (l: FormLook) => void; error?: string | undefined }) {
+  const id = useId();
+  const seed = look?.seed ?? fallbackSeed;
+  const hue = look?.hue ?? botLook(seed).hue;
+  const change = (patch: Partial<NonNullable<FormLook>>) => onChange({ seed, ...look, ...patch });
+  const row = { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" } as const;
+  return (
+    <fieldset style={{ border: 0, margin: 0, padding: 0, minWidth: 0, display: "flex", flexDirection: "column", gap: 8 }}>
+      <legend class="lbl" style={{ padding: 0 }}>Face</legend>
+      <div style={row}>
+        <BotAvatar seed={seed} {...(look?.hue !== undefined ? { hue: look.hue } : {})} {...(look?.glyph ? { glyph: look.glyph } : {})} size="lg" />
+        <Button size="sm" icon="refresh" onClick={() => onChange({ seed: newLookSeed(), ...(look?.glyph ? { glyph: look.glyph } : {}) })}>Shuffle</Button>
+        <Button size="sm" disabled={!look} onClick={() => onChange(null)}>Use the default face</Button>
+      </div>
+      <div style={row}>
+        <label class="lbl" for={`${id}-hue`}>Colour</label>
+        <input id={`${id}-hue`} type="range" min={0} max={359} step={1} value={hue} style={{ flex: 1, minWidth: 120 }} onInput={(ev) => change({ hue: Number(ev.currentTarget.value) })} />
+      </div>
+      <div style={row}>
+        <label class="lbl" for={`${id}-glyph`}>Mark</label>
+        <input id={`${id}-glyph`} class="inp" style={{ width: 90 }} value={look?.glyph ?? ""} placeholder="A letter or emoji" aria-invalid={error ? true : undefined}
+          onInput={(ev) => { const g = ev.currentTarget.value; if (g.trim()) change({ glyph: g }); else onChange(look ? { seed: look.seed, ...(look.hue !== undefined ? { hue: look.hue } : {}) } : null); }} />
+      </div>
+      {error && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div>}
+      {!look && <div class="hint">Drawn from the bot itself until you pick a face.</div>}
+    </fieldset>
   );
 }

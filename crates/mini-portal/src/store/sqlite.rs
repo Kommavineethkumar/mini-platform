@@ -735,6 +735,9 @@ CREATE INDEX IF NOT EXISTS run_handoffs_expiry ON run_handoffs(expires_at) WHERE
 
     // Prompt 32: reviewing a versioned PDF together (reviews, revisions pointing at `document` snapshots, revision-tied comments).
     Migration { name: "p32_document_reviews", hooks: &[], sql: p32_doc_review::SCHEMA },
+    // A team bot's tagline and look (`org_bots.tagline`, `org_bots.look_json`; null look: draw it from the bot's id, which is
+    // what every bot made before this has). Added by the hook, not in the table's `CREATE`, as `orgs.shared_bots` was.
+    Migration { name: "bot_identity", hooks: &[bot_identity], sql: "SELECT 1;" },
 ];
 
 /// One step of the schema, known by a name that never changes. A database records the names it applied
@@ -866,6 +869,16 @@ fn bot_work_rules(c: &Connection) -> MiniResult<()> {
 
 fn bot_sharing(c: &Connection) -> MiniResult<()> {
     ensure_columns(c, &[("orgs", "shared_bots", "ALTER TABLE orgs ADD COLUMN shared_bots INTEGER NULL")])
+}
+
+fn bot_identity(c: &Connection) -> MiniResult<()> {
+    ensure_columns(
+        c,
+        &[
+            ("org_bots", "tagline", "ALTER TABLE org_bots ADD COLUMN tagline TEXT NOT NULL DEFAULT ''"),
+            ("org_bots", "look_json", "ALTER TABLE org_bots ADD COLUMN look_json TEXT NULL"),
+        ],
+    )
 }
 
 fn task_assigned_via(c: &Connection) -> MiniResult<()> {
@@ -1858,7 +1871,7 @@ fn bot_member_row(r: &Row) -> rusqlite::Result<BotMember> {
         colleagues: parse_col(r, 9, StartRule::parse)?,
     })
 }
-const BOT_COLS: &str = "id, org_id, workspace_id, name, role, instructions, default_mode, recommended_model, schedule_hint, allowed_actions_json, created_by, created_at, updated_at";
+const BOT_COLS: &str = "id, org_id, workspace_id, name, role, instructions, default_mode, recommended_model, schedule_hint, allowed_actions_json, created_by, created_at, updated_at, tagline, look_json";
 fn bot_row(r: &Row) -> rusqlite::Result<BotRow> {
     let actions: Vec<String> = serde_json::from_value(json_col(r, 9)?).unwrap_or_default();
     Ok(BotRow {
@@ -1875,6 +1888,8 @@ fn bot_row(r: &Row) -> rusqlite::Result<BotRow> {
         created_by: r.get(10)?,
         created_at: r.get(11)?,
         updated_at: r.get(12)?,
+        tagline: r.get(13)?,
+        look_json: r.get(14)?,
     })
 }
 fn access_row(r: &Row) -> rusqlite::Result<OrgAccessRow> {
@@ -3758,16 +3773,16 @@ impl Tx for SqliteTx<'_> {
     }
     fn insert_bot(&mut self, b: &BotRow) -> MiniResult<()> {
         self.exec(
-            &format!("INSERT INTO org_bots({BOT_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)"),
-            params![b.id, b.org_id, b.workspace_id, b.name, b.role, b.instructions, b.default_mode, b.recommended_model, b.schedule_hint, js(&b.allowed_actions), b.created_by, b.created_at, b.updated_at],
+            &format!("INSERT INTO org_bots({BOT_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)"),
+            params![b.id, b.org_id, b.workspace_id, b.name, b.role, b.instructions, b.default_mode, b.recommended_model, b.schedule_hint, js(&b.allowed_actions), b.created_by, b.created_at, b.updated_at, b.tagline, b.look_json],
         )?;
         Ok(())
     }
     fn update_bot(&mut self, b: &BotRow) -> MiniResult<()> {
         self.exec(
             "UPDATE org_bots SET workspace_id = ?2, name = ?3, role = ?4, instructions = ?5, default_mode = ?6, recommended_model = ?7, \
-             schedule_hint = ?8, allowed_actions_json = ?9, updated_at = ?10 WHERE id = ?1",
-            params![b.id, b.workspace_id, b.name, b.role, b.instructions, b.default_mode, b.recommended_model, b.schedule_hint, js(&b.allowed_actions), b.updated_at],
+             schedule_hint = ?8, allowed_actions_json = ?9, updated_at = ?10, tagline = ?11, look_json = ?12 WHERE id = ?1",
+            params![b.id, b.workspace_id, b.name, b.role, b.instructions, b.default_mode, b.recommended_model, b.schedule_hint, js(&b.allowed_actions), b.updated_at, b.tagline, b.look_json],
         )?;
         Ok(())
     }

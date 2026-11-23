@@ -1,5 +1,5 @@
 // Shapes returned by the portal API (docs/PORTAL_API.md). Field names are camelCase as on the wire.
-import type { TaskAssignee } from "@mini/types";
+import type { BotLookInfo, TaskAssignee } from "@mini/types";
 import type { OrgRole } from "./perms";
 
 export interface User { id: string; email: string; name: string; isOperator?: boolean }
@@ -216,8 +216,14 @@ export interface TeamBot {
   id: string; orgId: string; workspaceId: string | null; name: string; role: string; instructions: string; defaultMode: BotMode;
   recommendedModel: string | null; scheduleHint: string | null; allowedActions: string[];
   createdBy: string; createdByUser?: Brief | null; createdAt: number; updatedAt: number; canEdit?: boolean;
+  /** One line under the name; "" when none. A server that predates it sends none. */
+  tagline: string;
+  /** The face the bot chose; absent means "draw it from the id". */
+  look?: BotLookInfo;
 }
-export interface BotInput { name: string; role: string; instructions: string; defaultMode: BotMode; recommendedModel: string | null; scheduleHint: string | null; allowedActions: string[]; workspaceId: string | null }
+export interface BotInput { name: string; role: string; instructions: string; defaultMode: BotMode; recommendedModel: string | null; scheduleHint: string | null; allowedActions: string[]; workspaceId: string | null;
+  /** Left out when not set (create) or not changed (update); "" clears the tagline and `look: null` clears the look. */
+  tagline?: string; look?: { seed: string; hue?: number; glyph?: string } | null }
 
 export type JoinMode = "invite_only" | "domain_auto_join" | "domain_request";
 export interface SsoProvider { kind: "oidc" | "saml"; issuerUrl: string; clientId: string; enforceSso: boolean }
