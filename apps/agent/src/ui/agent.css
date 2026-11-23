@@ -261,14 +261,6 @@ button.bot-working-open:hover { background: var(--wash); }
 .bot-studio { display: flex; flex-direction: column; gap: 14px; font-size: 12.5px; }
 .bot-studio .inp { width: 100%; box-sizing: border-box; }
 .bot-studio textarea.inp { height: auto; min-height: 96px; padding: 8px 10px; resize: vertical; line-height: 1.45; }
-.bs-blueprints { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: -8px; }
-.bs-bp { display: flex; align-items: flex-start; gap: 9px; min-height: 58px; padding: 9px 10px; border: 0; border-radius: 10px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); text-align: left; color: var(--ink); transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
-.bs-bp:hover { background: var(--hover); }
-.bs-bp[aria-checked="true"] { background: var(--agent-wash); box-shadow: inset 0 0 0 1.5px var(--agent-line); }
-.bs-bp:last-child { grid-column: 1 / -1; min-height: 44px; }
-.bs-bp-text { display: grid; gap: 1px; min-width: 0; }
-.bs-bp-text b { font-size: 12.5px; font-weight: 650; }
-.bs-bp-text span { font-size: 11.5px; color: var(--muted); line-height: 1.35; }
 .bs-group { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .bs-group legend { padding: 0; margin-bottom: 2px; }
 .bs-scopes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
@@ -277,7 +269,7 @@ button.bot-working-open:hover { background: var(--wash); }
 .bs-note { font-size: 11.5px; line-height: 1.45; }
 .bs-error { color: var(--danger-ink); background: var(--danger-wash); border-radius: 8px; padding: 7px 10px; }
 .bs-ok { color: var(--ok-ink); background: var(--ok-wash); border-radius: 8px; padding: 7px 10px; }
-@media (max-width: 560px) { .bs-blueprints, .bs-scopes { grid-template-columns: 1fr; } }
+@media (max-width: 560px) { .bs-scopes { grid-template-columns: 1fr; } }
 
 /* ---------------------------------------------------------------- recovery: only when something is stuck, in plain words */
 .bot-recovery { margin: 8px 14px 0; padding: 10px 12px; border-radius: 12px; background: var(--warn-wash); display: flex; flex-direction: column; gap: 10px; font-size: 12.5px; }
@@ -403,8 +395,8 @@ button.bot-working-open:hover { background: var(--wash); }
   .msg-user-edit textarea { font-size: 16px; }
 }
 @media (forced-colors: active) {
-  .bot-recovery, .bot-duties, .quiet-pill, .ensemble-badge, .bs-bp, .bot-preview, .ask-choice, .run-limit, .bs-state-json { border: 1px solid CanvasText; }
-  .bs-bp[aria-checked="true"], .pick[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .bot-recovery, .bot-duties, .quiet-pill, .ensemble-badge, .bot-preview, .ask-choice, .run-limit, .bs-state-json { border: 1px solid CanvasText; }
+  .pick[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   .composer.drag, .drop-hint { outline: 2px dashed Highlight; }
 }
 :root[data-motion="reduced"] .msg-user-acts { transition: none; }

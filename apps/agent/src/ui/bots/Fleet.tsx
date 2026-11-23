@@ -6,7 +6,8 @@ import type { BotPackV2 } from "../../core/types";
 import { scopeLabel } from "../bot";
 import type { Controller, UiState } from "../controller";
 import { copyText } from "../copy";
-import { BotImportError, MAX_PACK_BYTES, applyBotImport, createBotFromArchetype, downloadPack, errText, exportBots, loadFleet, packFileName, previewBotImport, type BotImportResult, type BotRuntimeState } from "./actions";
+import { BotImportError, MAX_PACK_BYTES, applyBotImport, downloadPack, errText, exportBots, loadFleet, packFileName, previewBotImport, type BotImportResult, type BotRuntimeState } from "./actions";
+import { archetypeTemplate } from "./draft";
 
 const CIRCUIT: Record<string, { tone: string; label: string }> = { open: { tone: "danger", label: "Circuit open" }, half_open: { tone: "warn", label: "Recovering" }, closed: { tone: "ok", label: "Healthy" } };
 const fleetTone = (b: BotRuntimeState) => (b.circuitState === "open" ? CIRCUIT.open! : b.deadLetterCount ? { tone: "danger", label: "Needs attention" } : b.circuitState === "half_open" ? CIRCUIT.half_open! : b.paused && b.triggerCount === 0 ? { tone: "", label: "On demand" } : CIRCUIT.closed!);
@@ -124,10 +125,9 @@ export function PackImport({ c, onImported }: { c: Controller; onImported?: (ids
   );
 }
 
-export function FleetHome({ c, s, onSelect }: { c: Controller; s: UiState; onSelect: (id: string) => void }) {
+/** The fleet at a glance. `onStart` opens the create flow on a template: a ready-made bot is made there, not on a click here. */
+export function FleetHome({ c, s, onSelect, onStart }: { c: Controller; s: UiState; onSelect: (id: string) => void; onStart: (template: string) => void }) {
   const [fleet, setFleet] = useState<BotRuntimeState[] | undefined>();
-  const [busy, setBusy] = useState("");
-  const [note, setNote] = useState<{ ok: boolean; text: string } | undefined>();
   const [rev, setRev] = useState(0);
   const stampOf = s.convs.filter((x) => x.bot).map((x) => `${x.id}:${x.updatedAt}`).join(",");
   useEffect(() => {
@@ -135,20 +135,6 @@ export function FleetHome({ c, s, onSelect }: { c: Controller; s: UiState; onSel
     void loadFleet(c).then((f) => { if (on) setFleet(f); }, () => { if (on) setFleet([]); });
     return () => { on = false; };
   }, [stampOf, rev, s.deadLetters.length]);
-  const create = async (slug: string, title: string) => {
-    setBusy(slug);
-    setNote(undefined);
-    try {
-      const made = await createBotFromArchetype(c, slug);
-      setNote({ ok: true, text: made.action === "create" ? `${title} is ready, with its triggers, test cases and starter memory.` : `${title} already existed, so it took the archetype's settings.` });
-      setRev((n) => n + 1);
-      onSelect(made.id);
-    } catch (e) {
-      setNote({ ok: false, text: errText(e) });
-    } finally {
-      setBusy("");
-    }
-  };
   const list = fleet ?? [];
   const count = (f: (b: BotRuntimeState) => boolean) => list.filter(f).length;
   const stats: [string, number, string?][] = [
@@ -183,7 +169,7 @@ export function FleetHome({ c, s, onSelect }: { c: Controller; s: UiState; onSel
         ) : <div class="muted">No bots yet. Start with a ready-made one below.</div>}
       </section>
       <section class="bs-card" aria-label="Ready-made bots">
-        <div class="bs-card-title">Ready-made bots<span class="muted">One click: triggers, test cases and starter memory included</span></div>
+        <div class="bs-card-title">Ready-made bots<span class="muted">Triggers, test cases and starter memory included</span></div>
         <ul class="bsx-archetypes">
           {BOT_ARCHETYPES.map((a) => (
             <li class="bsx-archetype" key={a.slug} data-archetype={a.slug}>
@@ -191,11 +177,10 @@ export function FleetHome({ c, s, onSelect }: { c: Controller; s: UiState; onSel
                 <span class="bd-t">{a.title}</span>
                 <span class="bd-s">{[a.role, `${a.triggers?.length ?? 0} trigger${a.triggers?.length === 1 ? "" : "s"}`, `${a.testCases?.length ?? 0} test${a.testCases?.length === 1 ? "" : "s"}`, a.mode === "full" ? "full access" : a.mode === "ask" ? "asks before acting" : "read only"].filter(Boolean).join(" · ")}</span>
               </div>
-              <Button size="sm" icon="plus" label={`Add ${a.title}`} disabled={!!busy} onClick={() => void create(a.slug, a.title)}>{busy === a.slug ? "Adding…" : "Add"}</Button>
+              <Button size="sm" icon="plus" label={`Add ${a.title}`} onClick={() => onStart(archetypeTemplate(a.slug))}>Add</Button>
             </li>
           ))}
         </ul>
-        {note && <div class={note.ok ? "bs-ok" : "bs-error"} role={note.ok ? "status" : "alert"}>{note.text}</div>}
       </section>
       <section class="bs-card" aria-label="Bot packs">
         <div class="bs-card-title">Bot packs<span class="muted">Portable .bot.json</span></div>

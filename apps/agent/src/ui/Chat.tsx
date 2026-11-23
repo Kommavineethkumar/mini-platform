@@ -6,7 +6,8 @@ import type { Conversation, ConversationSummary, ConvItem, RunCheckpoint } from 
 import { MAIN_BRANCH_ID } from "../core/branch";
 import type { ChatFilter, Controller, RestoreFilesResult, UiState } from "./controller";
 import { BotFace } from "./BotFace";
-import { BotSettingsSheet, BotStudioModal, NewBotSheet, QuietChecks, RecoveryBanner, Responsibilities } from "./BotStudio";
+import { BotSettingsSheet, BotStudioModal, QuietChecks, RecoveryBanner, Responsibilities } from "./BotStudio";
+import { BotCreateSheet } from "./bots/Create";
 import { BotHeader } from "./bots/Header";
 import { BotWorking } from "./bots/Working";
 import { BotTurn, BotWelcome, botActor, botName } from "./bots/Thread";
@@ -625,7 +626,7 @@ export function Chat({ c }: { c: Controller }) {
       {v2 && page === "chat" && <Inspector c={c} s={s} sheet={!roomy} />}
       {v2 && <CommandPalette c={c} s={s} onTasks={() => setPage("tasks")} />}
       {v2 && <BotStudioModal c={c} s={s} />}
-      {studio === "new" && <NewBotSheet c={c} s={s} onClose={() => setStudio(null)} />}
+      {studio === "new" && <BotCreateSheet c={c} s={s} onClose={() => setStudio(null)} />}
       {worktreeOpen && <WorktreeDialog c={c} onClose={() => setWorktreeOpen(false)} />}
       {studio === "settings" && conv?.bot && <BotSettingsSheet key={conv.id} c={c} s={s} conv={conv} onClose={() => setStudio(null)} />}
     </div>

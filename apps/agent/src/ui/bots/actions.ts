@@ -5,7 +5,7 @@ import { readBotRuntime, type BotRuntimeState } from "../../core/bot-engine";
 import { findBotRunEntry, listBotRunLedger, readBotRunPayload, rollupBotHealth } from "../../core/bot-ledger";
 import { BotImportError, writeBotImport } from "../../core/bot-import";
 import { BOT_LIMITS } from "../../core/bot-limits";
-import { BOT_IMPORT_FIELDS, MAX_BOT_TEST_CASES, archetypePack, duplicateBotPack, exportBotPack, importBotPack, type BotImportPlanEntry, type BotImportResult } from "../../core/bot-pack";
+import { BOT_IMPORT_FIELDS, BOT_PACK_SCHEMA, MAX_BOT_TEST_CASES, duplicateBotPack, exportBotPack, importBotPack, slugifyBotTitle, type BotImportPlanEntry, type BotImportResult } from "../../core/bot-pack";
 import { deleteBotMemoryEntry, patchBotMemoryObject, readBotMemoryDoc, setBotMemoryEntry } from "../../core/bot-state";
 import { runBotSandboxTest } from "../../core/bot-test";
 import { stricterMode } from "../../core/guard";
@@ -15,6 +15,7 @@ import type { AgentPlatform, BotHealth, BotMemoryDoc, BotMemoryEntry, BotPackV2,
 import { windowFor } from "../../platform/common";
 import { createUiPlatform } from "../../platform/ui";
 import type { Controller } from "../controller";
+import { type BotDraft, archetypeSpec, draftCreate, freeTitle } from "./draft";
 
 export type { BotImportPlanEntry, BotImportResult, BotRuntimeState };
 export { BotImportError };
@@ -112,15 +113,44 @@ export async function applyBotImport(c: Controller, result: Extract<BotImportRes
   return out;
 }
 
-/** One click: a ready-to-run bot from an archetype, with its triggers, test cases and starter memory. Returns its id. */
-export async function createBotFromArchetype(c: Controller, slug: string): Promise<{ id: string; action: "create" | "update" }> {
-  const pack = archetypePack(slug);
-  if (!pack) throw new Error("That archetype does not exist.");
-  const result = await previewBotImport(c, pack);
-  if (!result.ok) throw new Error(result.errors.join(" "));
-  await applyBotImport(c, result);
-  const entry = result.plan[0]!;
-  return { id: entry.botId, action: entry.action };
+/** A ready-made bot could not be made because a bot already has its name; the person chooses what happens next. */
+export class BotNameTaken extends Error {
+  constructor(readonly title: string, readonly botId: string) {
+    super(`A bot named "${title}" already exists.`);
+    this.name = "BotNameTaken";
+  }
+}
+
+/**
+ * Make the bot a create-flow draft describes, open its chat and return its id. A draft from a ready-made bot goes in
+ * as a one-bot pack, so its triggers, test cases and starter memory come with it; it is matched by the name the
+ * person sees, never by the template it started from. When another bot has that name nothing is changed and
+ * `BotNameTaken` is thrown, unless `taken` says what to do: "replace" gives that bot the draft's settings, "both"
+ * makes a new bot under the first free name.
+ */
+export async function createBotFromDraft(c: Controller, d: BotDraft, taken?: "replace" | "both"): Promise<string> {
+  const spec = archetypeSpec(d);
+  if (!spec) {
+    const x = draftCreate(d);
+    return c.createBot(x.name, x.role, x.instructions, x.extras);
+  }
+  const plan = async (title: string) => {
+    const result = await previewBotImport(c, { schema: BOT_PACK_SCHEMA, exportedAt: Date.now(), bots: [{ ...spec, title, slug: slugifyBotTitle(title) }] });
+    if (!result.ok) throw new Error(result.errors.join(" "));
+    const entry = result.plan[0];
+    if (!entry) throw new Error("That template could not be read.");
+    return { result, entry };
+  };
+  let next = await plan(spec.title);
+  if (next.entry.action === "update" && taken !== "replace") {
+    const bots = await allBots(c);
+    if (taken !== "both") throw new BotNameTaken(bots.find((b) => b.id === next.entry.botId)?.title ?? spec.title, next.entry.botId);
+    next = await plan(freeTitle(spec.title, bots.map((b) => b.title)));
+    if (next.entry.action !== "create") throw new Error("Could not find a free name. Rename the bot and try again.");
+  }
+  await applyBotImport(c, next.result);
+  await c.open(next.entry.botId);
+  return next.entry.botId;
 }
 
 /**

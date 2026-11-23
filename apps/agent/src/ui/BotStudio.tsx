@@ -1,17 +1,16 @@
-// Bot Studio: making a bot from a blueprint, its settings, the responsibilities that keep it busy, the quiet checks that
+// Bot Studio: a bot's settings, the responsibilities that keep it busy, the quiet checks that
 // found nothing, and the calm banner that shows only when something is stuck. Kit sheets, plain words, safe defaults.
 // The Studio itself is a master-detail view: every bot on the left, the picked bot's Overview, Builder, Triggers &
 // Handoffs, Playground and Runs & Health on the right.
-import { BotAvatar, Button, Checkbox, Icon, IconButton, Radio, Segmented, Select, Sheet, Spinner, Tabs, Tile, Toggle, useFieldId } from "@mini/kit";
+import { Button, Checkbox, Icon, IconButton, Radio, Segmented, Select, Sheet, Spinner, Tabs, Tile, Toggle, useFieldId } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BOT_BOUNDS, BOT_LIMITS, DEFAULT_CIRCUIT_THRESHOLD, type BotBound } from "../core/bot-limits";
 import { personaPrompt } from "../core/prompt";
 import { BotFace } from "./BotFace";
 import type { IdempotencyEntry, IdempotencyRecovery } from "../core/bot-engine";
 import type { ReconcileLogEntry } from "../core/store";
-import type { BotHandoffRule, BotPersonaPreset, BotTrigger, BotTriggerKind, Conversation, ConversationSummary, DeadLetterEntry, Mode, RunSummary, Thinking } from "../core/types";
-import { modelKey } from "../platform/common";
-import { ALL_BLUEPRINTS, BLUEPRINTS, MODE_CHOICES, accessLine, blueprintById, configOf, newBotSeed, lockChecks, quietLine, reconcileLine, recoveryView, scheduleFromDraft, whenText, type BotConfig, type ScheduleDraft } from "./bot";
+import type { BotHandoffRule, BotTrigger, BotTriggerKind, Conversation, ConversationSummary, DeadLetterEntry, Mode, RunSummary, Thinking } from "../core/types";
+import { ALL_BLUEPRINTS, MODE_CHOICES, accessLine, configOf, lockChecks, quietLine, reconcileLine, recoveryView, scheduleFromDraft, whenText, type BotConfig, type ScheduleDraft } from "./bot";
 import { dur, kTokens, openRun, openView } from "./common";
 import type { Controller, UiState } from "./controller";
 import { RunBody, StatusPill } from "./parts";
@@ -19,10 +18,13 @@ import type { BotStudioTab } from "./uiState";
 import { BotMailAddress } from "./MailView";
 import { BotWorkSettings, WorkRulesEditor } from "./WorkView";
 import "./bots/bot-studio.css";
+import { BotCreate } from "./bots/Create";
+import { BLANK_TEMPLATE } from "./bots/draft";
 import { FleetHome, PackExport } from "./bots/Fleet";
 import { RunLedger } from "./bots/Ledger";
 import { MemoryInspector } from "./bots/Memory";
 import { ScopePicker } from "./bots/ScopePicker";
+import { PERSONAS, TRIAGE_HINT, botModelOptions, personaLabel } from "./bots/options";
 import { TestBench, type BenchSeed } from "./bots/TestBench";
 import { EMPTY_CONDITIONS, HandoffConditions, NextRuns, TimeZoneSelect, TriggerSnippet, conditionsOf, handoffConditionWords, type HandoffConditionDraft } from "./bots/Workflow";
 
@@ -34,11 +36,6 @@ const saveError = (e: unknown, name: string) => {
   return /active or interrupted run/i.test(m) ? `${name} is busy right now. Save again when it is idle (or release its hold below).` : m;
 };
 
-function modelOptions(s: UiState, none = "Same as the composer") {
-  return [{ value: "", label: none }, ...s.models.map((m) => ({ value: modelKey(m), label: m.name ?? m.id }))];
-}
-
-export const TRIAGE_HINT = "Fast model for scheduled check-ins; automatically escalates to the primary model when something needs attention.";
 
 /** A config edit. A v2 field set to `undefined` is cleared when the bot is saved. */
 type BotPatch = { [K in keyof BotConfig]?: BotConfig[K] | undefined };
@@ -82,8 +79,8 @@ function ModeField({ cfg, onChange, idPrefix, allowFull }: FieldProps & { allowF
 }
 
 function ModelFields({ s, cfg, onChange }: FieldProps) {
-  const models = modelOptions(s);
-  const triage = modelOptions(s, "Same as the bot's model");
+  const models = botModelOptions(s);
+  const triage = botModelOptions(s, "Same as the bot's model");
   return (
     <>
       <Select label="Model" value={models.some((o) => o.value === cfg.model) ? cfg.model : ""} options={models} onChange={(v) => onChange({ model: v })}
@@ -96,93 +93,6 @@ function ModelFields({ s, cfg, onChange }: FieldProps) {
 
 function ScopeFields({ s, cfg, onChange }: FieldProps) {
   return <ScopePicker actions={s.actions} scopes={cfg.scopes} onChange={(scopes) => onChange({ scopes })} />;
-}
-
-/** Role, instructions, mode, model, check-in model and scopes: the fields a new bot starts with. */
-function BotFields(p: FieldProps) {
-  return (
-    <>
-      <IdentityFields {...p} />
-      <ModeField {...p} />
-      <ModelFields {...p} />
-      <ScopeFields {...p} />
-    </>
-  );
-}
-
-/** "New bot": a blueprint to start from, then the bot's name, role, instructions and limits. */
-export function NewBotSheet({ c, s, onClose }: { c: Controller; s: UiState; onClose: () => void }) {
-  const [bp, setBp] = useState("custom");
-  const [name, setName] = useState("");
-  const seed = useRef(newBotSeed()).current;
-  const [cfg, setCfg] = useState<BotConfig>({ role: "Assistant", instructions: "", mode: "ask", model: "", triageModel: "", scopes: [] });
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const nameId = useFieldId("bs-name");
-  const formId = useFieldId("bs-form");
-  const grid = useRef<HTMLDivElement>(null);
-  // Open on the name: the quickest path. The blueprints are one Shift+Tab away (a single tab stop, arrows inside).
-  useEffect(() => { document.getElementById(nameId)?.focus({ preventScroll: true }); }, []);
-  const pick = (id: string) => {
-    const prev = blueprintById(bp);
-    const next = blueprintById(id);
-    setBp(id);
-    // A name the person typed stays; a blueprint's own name follows the blueprint.
-    if (!name.trim() || name === prev.name) setName(next.name);
-    setCfg((x) => ({ ...x, role: next.role, instructions: next.instructions, mode: next.mode, scopes: [...next.scopes] }));
-    setError("");
-  };
-  const onGridKey = (e: KeyboardEvent) => {
-    const i = BLUEPRINTS.findIndex((b) => b.id === bp);
-    const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
-    if (!step) return;
-    e.preventDefault();
-    const n = BLUEPRINTS[(i + step + BLUEPRINTS.length) % BLUEPRINTS.length]!;
-    pick(n.id);
-    requestAnimationFrame(() => grid.current?.querySelector<HTMLElement>(`[data-bp="${n.id}"]`)?.focus());
-  };
-  const create = async (e?: Event) => {
-    e?.preventDefault();
-    if (busy) return;
-    if (!name.trim()) { setError("Give your bot a name."); return; }
-    setBusy(true);
-    setError("");
-    try {
-      const chosen = blueprintById(bp);
-      await c.createBot(name, cfg.role || "Assistant", cfg.instructions, { mode: cfg.mode, model: cfg.model, triageModel: cfg.triageModel, scopes: cfg.scopes, identity: { ...chosen.identity, look: { seed } }, suggest: chosen.checkIn });
-      onClose();
-    } catch (err) {
-      setError(errText(err));
-      setBusy(false);
-    }
-  };
-  return (
-    <Sheet title="New bot" sub="A teammate that keeps one job: start from a blueprint or from scratch." label="New bot" width={500} onClose={onClose} scrim
-      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" onClick={() => void create()} disabled={busy}>{busy ? "Creating…" : "Create bot"}</Button></>}>
-      <form id={formId} class="bot-studio" onSubmit={(e) => void create(e)}>
-        <div class="lbl" id={`${formId}-bp`}>Start from</div>
-        <div ref={grid} class="bs-blueprints" role="radiogroup" aria-labelledby={`${formId}-bp`} onKeyDown={onGridKey}>
-          {BLUEPRINTS.map((b) => (
-            <button type="button" role="radio" aria-checked={bp === b.id} tabIndex={bp === b.id ? 0 : -1} data-bp={b.id} class="bs-bp" onClick={() => pick(b.id)}>
-              <Tile icon={b.icon} size={28} radius={8} color={b.id === "custom" ? "var(--muted)" : "var(--agent)"} />
-              <span class="bs-bp-text"><b>{b.title}</b><span>{b.blurb}</span></span>
-            </button>
-          ))}
-        </div>
-        <div class="bot-preview">
-          <BotAvatar seed={seed} size="lg" />
-          <div class="bot-preview-info"><b>{name.trim() || "Your bot"}</b><div class="muted">{cfg.role.trim() || "Assistant"}</div><div class="muted bs-access">{accessLine(cfg)}</div></div>
-        </div>
-        <div>
-          <label class="lbl" for={nameId}>Name</label>
-          <input id={nameId} class="inp" aria-label="Bot name" value={name} maxLength={80} placeholder="Scout" onInput={(e) => { setName(e.currentTarget.value); setError(""); }} onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing) void create(e); }} />
-        </div>
-        <BotFields s={s} cfg={cfg} onChange={(p) => setCfg((x) => merge(x, p))} idPrefix="new" />
-        <div class="muted bs-note">Uses Agent permissions and workspace memory. Add responsibilities after creating it; they run while Mini is open.</div>
-        {error && <div role="alert" class="bs-error">{error}</div>}
-      </form>
-    </Sheet>
-  );
 }
 
 const stateWords = (v: unknown) => {
@@ -261,14 +171,6 @@ const STUDIO_TABS: { value: BotStudioTab; label: string }[] = [
   { value: "runs", label: "Runs & Health" },
 ];
 
-const PERSONAS: { value: BotPersonaPreset; label: string }[] = [
-  { value: "concise", label: "Concise" },
-  { value: "thorough", label: "Thorough" },
-  { value: "friendly", label: "Friendly" },
-  { value: "skeptical", label: "Skeptical" },
-  { value: "custom", label: "Custom" },
-];
-const personaLabel = (p: BotPersonaPreset | undefined) => PERSONAS.find((x) => x.value === p)?.label;
 const CUSTOM_PERSONA_SNIPPET = "Tone: (describe how this bot should sound).";
 
 const TRIGGER_KIND: Record<BotTriggerKind, string> = { schedule: "Schedule", event: "App event", webhook: "Webhook", heartbeat: "Heartbeat", mention: "@mention" };
@@ -408,7 +310,7 @@ function BuilderTab({ c, s, conv, onSaved }: { c: Controller; s: UiState; conv: 
   const snippet = cfg.persona === "custom" ? CUSTOM_PERSONA_SNIPPET : personaPrompt(cfg.persona);
   const hasSnippet = !!snippet && cfg.instructions.includes(snippet);
   const insert = () => onChange({ instructions: `${cfg.instructions.trimEnd()}${cfg.instructions.trim() ? "\n\n" : ""}${snippet}`.slice(0, BOT_LIMITS.instructions) });
-  const fallback = modelOptions(s, "The Agent's fallback (Settings)");
+  const fallback = botModelOptions(s, "The Agent's fallback (Settings)");
   const thinking: { value: "" | Thinking; label: string }[] = [{ value: "", label: "Same as the composer" }, { value: "off", label: "Off" }, { value: "on", label: "On" }, { value: "hard", label: "Hard" }];
   const picked = cfg.skills ?? [];
   const skills = [...s.skills.filter((k) => !k.shadowed).map((k) => ({ name: k.name, sub: k.description })), ...picked.filter((n) => !s.skills.some((k) => k.name === n)).map((n) => ({ name: n, sub: "Not installed right now" }))];
@@ -998,47 +900,6 @@ function RunsTab({ c, s, conv, onLoad }: { c: Controller; s: UiState; conv: Conv
   );
 }
 
-/** A new bot, made inside the Studio from any of its templates. */
-function NewBotPane({ c, s, blueprint, onCreated }: { c: Controller; s: UiState; blueprint: string; onCreated: (id: string | undefined) => void }) {
-  const bp = blueprintById(blueprint);
-  const [name, setName] = useState(bp.name);
-  const seed = useRef(newBotSeed()).current;
-  const [cfg, setCfg] = useState<BotConfig>({ role: bp.role, instructions: bp.instructions, mode: bp.mode, model: "", triageModel: "", scopes: [...bp.scopes] });
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const nameId = useFieldId("bs-new");
-  const create = async (e?: Event) => {
-    e?.preventDefault();
-    if (busy) return;
-    if (!name.trim()) { setError("Give your bot a name."); return; }
-    setBusy(true);
-    setError("");
-    try {
-      await c.createBot(name, cfg.role || "Assistant", cfg.instructions, { mode: cfg.mode, model: cfg.model, triageModel: cfg.triageModel, scopes: cfg.scopes, ...(bp.persona ? { persona: bp.persona } : {}), identity: { ...bp.identity, look: { seed } }, suggest: bp.checkIn });
-      onCreated(c.state.conv?.bot ? c.state.conv.id : undefined);
-    } catch (err) {
-      setError(errText(err));
-      setBusy(false);
-    }
-  };
-  return (
-    <form class="bot-studio bs-panel" aria-label="New bot from a template" onSubmit={(e) => void create(e)}>
-      <div class="bot-preview">
-        <BotAvatar seed={seed} size="lg" />
-        <div class="bot-preview-info"><b>{name.trim() || "Your bot"}</b><div class="muted">{bp.title} · {cfg.role.trim() || "Assistant"}</div><div class="muted bs-access">{accessLine(cfg)}</div></div>
-      </div>
-      <div class="muted">{bp.blurb}{bp.checkIn ? ` Suggested schedule: ${bp.checkIn.when}.` : ""}</div>
-      <div>
-        <label class="lbl" for={nameId}>Name</label>
-        <input id={nameId} class="inp" aria-label="Bot name" value={name} maxLength={80} placeholder="Scout" onInput={(e) => { setName(e.currentTarget.value); setError(""); }} />
-      </div>
-      <BotFields s={s} cfg={cfg} onChange={(p) => setCfg((x) => merge(x, p))} idPrefix="studio-new" />
-      {error && <div role="alert" class="bs-error">{error}</div>}
-      <div class="bs-savebar"><Button kind="primary" type="submit" disabled={busy}>{busy ? "Creating…" : "Create bot"}</Button></div>
-    </form>
-  );
-}
-
 function StudioPanels({ c, s, conv, tab, onTab, reload }: { c: Controller; s: UiState; conv: Conversation; tab: BotStudioTab; onTab: (t: BotStudioTab) => void; reload: () => void }) {
   // Overview and Builder are always there; the heavier tabs mount when first opened and keep what was typed in them.
   const [seen, setSeen] = useState<BotStudioTab[]>([tab]);
@@ -1066,8 +927,8 @@ function StudioPanels({ c, s, conv, tab, onTab, reload }: { c: Controller; s: Ui
 function BotStudioShell({ c, s, botId, tab, given, onSelect, onTab }: { c: Controller; s: UiState; botId: string | undefined; tab: BotStudioTab; given?: Conversation; onSelect: (id: string | undefined) => void; onTab: (t: BotStudioTab) => void }) {
   const bots = s.convs.filter((x) => x.bot);
   const { conv, missing, reload } = useStudioBot(c, s, botId, given);
-  const [bp, setBp] = useState("custom");
-  // Without a bot picked the Studio opens on the fleet; a template or "New bot" swaps it for the new bot's form.
+  const [bp, setBp] = useState(BLANK_TEMPLATE);
+  // Without a bot picked the Studio opens on the fleet; a template, a ready-made bot or "New bot" swaps it for the create flow.
   const [home, setHome] = useState(true);
   const startNew = (id: string) => { setBp(id); setHome(false); onSelect(undefined); };
   const goHome = () => { setHome(true); onSelect(undefined); };
@@ -1075,7 +936,7 @@ function BotStudioShell({ c, s, botId, tab, given, onSelect, onTab }: { c: Contr
     <div class="bs-studio">
       <nav class="bs-sidebar" aria-label="Bots and templates">
         <button type="button" class="bsx-home" aria-pressed={!botId && home} onClick={goHome}><Icon name="grid" size={14} /><span>Fleet home</span></button>
-        <div class="bs-side-head"><span class="lbl">Bots</span><Button size="sm" icon="plus" onClick={() => startNew("custom")}>New bot</Button></div>
+        <div class="bs-side-head"><span class="lbl">Bots</span><Button size="sm" icon="plus" onClick={() => startNew(BLANK_TEMPLATE)}>New bot</Button></div>
         {bots.length ? (
           <ul class="bs-bots">
             {bots.map((b) => {
@@ -1103,7 +964,7 @@ function BotStudioShell({ c, s, botId, tab, given, onSelect, onTab }: { c: Contr
         </div>
       </nav>
       <div class="bs-main">
-        {!botId ? (home ? <FleetHome c={c} s={s} onSelect={onSelect} /> : <NewBotPane key={bp} c={c} s={s} blueprint={bp} onCreated={onSelect} />)
+        {!botId ? (home ? <FleetHome c={c} s={s} onSelect={onSelect} onStart={startNew} /> : <div class="bs-panel"><BotCreate c={c} s={s} template={bp} onTemplate={setBp} onCreated={onSelect} onCancel={goHome} /></div>)
           : conv ? <StudioPanels key={conv.id} c={c} s={s} conv={conv} tab={tab} onTab={onTab} reload={reload} />
             : missing ? <div class="muted bs-panel" role="status">This bot no longer exists. Pick another, or start a new one.</div>
               : <div class="muted bs-panel" role="status"><Spinner size={12} /> Loading…</div>}

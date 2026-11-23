@@ -490,8 +490,6 @@ export const EXTRA_BLUEPRINTS: readonly BotBlueprint[] = [
 /** Every blueprint Bot Studio v2 offers: the five, then the new ones, Custom last. */
 export const ALL_BLUEPRINTS: readonly BotBlueprint[] = [...BLUEPRINTS.filter((b) => b.id !== "custom"), ...EXTRA_BLUEPRINTS, ...BLUEPRINTS.filter((b) => b.id === "custom")];
 
-export const blueprintById = (id: string): BotBlueprint => ALL_BLUEPRINTS.find((b) => b.id === id) ?? BLUEPRINTS[BLUEPRINTS.length - 1]!;
-
 /** A bot's saved settings as the Studio edits them. */
 export function configOf(c: Conversation | undefined): BotConfig {
   return {

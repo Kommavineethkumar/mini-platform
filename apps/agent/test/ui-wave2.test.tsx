@@ -14,7 +14,7 @@ import { ANSWER_TIMEOUT_MS } from "../src/ui/askBridge";
 import { bindViewLifecycle } from "../src/ui/lifecycle";
 import { looksLikeSecret } from "../src/ui/AskCard";
 import { BLUEPRINTS, DEFAULT_CHECKIN_PROMPT, accessLine, availableBotScopes, botActivity, botExtras, scheduleArgsFromHint, scheduleSuggestion } from "../src/ui/bot";
-import { TRIAGE_HINT } from "../src/ui/BotStudio";
+import { TRIAGE_HINT } from "../src/ui/bots/options";
 import { Chat } from "../src/ui/Chat";
 import { displayModelName } from "../src/ui/Composer";
 import { Controller, recipeIdFor } from "../src/ui/controller";
@@ -862,13 +862,16 @@ describe("7 · Check-in model, app scopes and the bot's working state", () => {
     const { c, data } = await setup({ actions: [action("terminal.read.v1", "none", "terminal")] });
     await show(c);
     await act(() => { btn("New bot")!.click(); });
-    expect(document.querySelector(".mini-sheet")!.textContent).toContain(TRIAGE_HINT);
-    await type(byLabel<HTMLInputElement>("Bot name")!, "Scout");
+    const step = async (name: string) => { await act(() => { [...document.querySelectorAll<HTMLButtonElement>('[role="tablist"][aria-label="Steps"] [role="tab"]')].find((b) => b.textContent?.trim() === name)!.click(); }); };
     const pick = (label: string) => {
       const l = [...document.querySelectorAll<HTMLLabelElement>(".mini-sheet label.lbl")].find((x) => x.textContent === label)!;
       return document.getElementById(l.htmlFor) as HTMLSelectElement;
     };
-    await act(() => { const s = pick("Check-in model (optional)"); s.value = "test::fake"; s.dispatchEvent(new Event("change", { bubbles: true })); });
+    await step("Behaviour");
+    expect(document.querySelector(".mini-sheet")!.textContent).toContain(TRIAGE_HINT);
+    await act(() => { const s = pick("Check-in model"); s.value = "test::fake"; s.dispatchEvent(new Event("change", { bubbles: true })); });
+    await step("Identity");
+    await type(byLabel<HTMLInputElement>("Bot name")!, "Scout");
     await act(async () => { btn("Create bot")!.click(); await new Promise((r) => setTimeout(r, 20)); });
     const id = c.state.conv!.id;
     expect(data.get(`conv:${id}`)).toMatchObject({ bot: true, title: "Scout", botTriageModel: "test::fake" });

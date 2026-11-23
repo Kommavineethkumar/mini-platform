@@ -5,6 +5,7 @@ import { expect, it } from "vitest";
 import { Chat } from "../src/ui/Chat";
 import { parseLaunch } from "../src/core/launch";
 import { Controller } from "../src/ui/controller";
+import { BOT_TEMPLATES } from "../src/ui/bots/draft";
 
 it("creates and chats with a bot through the rendered interface", async () => {
   const data = new Map<string, unknown>();
@@ -31,16 +32,20 @@ it("creates and chats with a bot through the rendered interface", async () => {
   const root = document.createElement("div"); document.body.append(root);
   await act(() => render(<Chat c={c} />, root));
   await act(() => { [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "New bot")!.click(); });
-  // Bot Studio: making a bot is a modal kit sheet with blueprints, not a cramped form in the chat list.
+  // Making a bot is a guided flow in a modal kit sheet, starting from a template, not a cramped form in the chat list.
   const sheet = root.querySelector<HTMLElement>(".mini-sheet")!;
   expect(sheet.getAttribute("role")).toBe("dialog");
-  expect(sheet.querySelectorAll('[role="radiogroup"] [role="radio"]')).toHaveLength(5);
+  expect(sheet.querySelectorAll('[role="radiogroup"] [role="radio"]')).toHaveLength(BOT_TEMPLATES.length);
   expect(root.querySelector(".ag-list .bot-create, .ag-list form")).toBeNull();
+  await act(() => { [...sheet.querySelectorAll<HTMLButtonElement>('[role="tablist"][aria-label="Steps"] [role="tab"]')].find((b) => b.textContent?.trim() === "Identity")!.click(); });
   const name = root.querySelector<HTMLInputElement>('[aria-label="Bot name"]')!;
   await act(() => { name.value = "Orion"; name.dispatchEvent(new Event("input", { bubbles: true })); });
-  expect(root.querySelector(".bot-preview")?.textContent).toContain("Orion");
-  expect(root.querySelector(".bot-preview .mini-bot")?.getAttribute("data-state")).toBe("idle");
+  // the bot as its chat will show it, before it exists
+  expect(root.querySelector('[aria-label="Preview"]')?.textContent).toContain("Orion");
+  expect(root.querySelector('[aria-label="Preview"] .mini-bot')?.getAttribute("data-state")).toBe("idle");
   expect(root.querySelector(".bot-presence")?.textContent).toContain("No runs yet");
+  // Cancel is on the first step; later steps offer Back
+  await act(() => { [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Back")!.click(); });
   await act(() => { [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Cancel")!.click(); });
   expect(root.querySelector(".mini-sheet")).toBeNull();
   // A healthy bot: everything behind one menu button, no recovery banner, no raw details.

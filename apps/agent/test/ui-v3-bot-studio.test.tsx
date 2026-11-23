@@ -121,11 +121,16 @@ describe("Bot Studio 2.0: Fleet Home", () => {
     expect(c.state.studioBotId).toBe(id);
   });
 
-  it("adds a ready-made bot in one click, with its triggers, test cases and starter memory", async () => {
+  it("adds a ready-made bot through the create flow, with its triggers, test cases and starter memory", async () => {
     const { c, data } = await setup();
     await open(c, undefined);
     const a = BOT_ARCHETYPES[0]!;
-    await click(`Add ${a.title}`, root, 120);
+    await click(`Add ${a.title}`, root, 60);
+    // Add opens the flow on that ready-made bot; nothing exists until Create
+    expect(root.querySelector('[role="radio"][aria-checked="true"]')?.getAttribute("data-template")).toBe(`archetype:${a.slug}`);
+    expect(c.state.studioBotId).toBeFalsy();
+    await act(() => { [...root.querySelectorAll<HTMLButtonElement>('[role="tablist"][aria-label="Steps"] [role="tab"]')].find((b) => b.textContent?.trim() === "Identity")!.click(); });
+    await click("Create bot", root, 120);
     const botId = c.state.studioBotId!;
     expect(botId).toBeTruthy();
     const conv = stored(data, botId);

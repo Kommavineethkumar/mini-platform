@@ -10,6 +10,7 @@ import { botLook } from "@mini/kit";
 import { Chat } from "../src/ui/Chat";
 import { Composer, ensembleText } from "../src/ui/parts";
 import { Controller, REMOTE_PROMPT_EVENT } from "../src/ui/controller";
+import { BOT_TEMPLATES } from "../src/ui/bots/draft";
 import { BLUEPRINTS, LOCK_QUIET_MS, accessLine, configOf, quietLine, recoveryView, routinesFor, whenText } from "../src/ui/bot";
 import { LIVE_POLL_MAX_MS, LIVE_POLL_MS, WAKE_DEBOUNCE_MS, needsLivePoll, nextPollDelay, viewVisible } from "../src/ui/livesync";
 
@@ -72,8 +73,24 @@ const byLabel = <T extends Element = HTMLElement>(label: string) => root.querySe
 const type = async (el: HTMLInputElement | HTMLTextAreaElement, v: string) => { await act(() => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); }); };
 const settle = async (ms = 0) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
 
+/** A control by its accessible name: an aria-label, or the label that points at it. */
+const field = <T extends HTMLElement = HTMLInputElement>(name: string): T => {
+  const direct = document.querySelector<T>(`[aria-label="${name}"]`);
+  if (direct) return direct;
+  const label = [...document.querySelectorAll<HTMLLabelElement>("label")].find((l) => l.textContent?.trim() === name);
+  const el = label?.htmlFor ? (document.getElementById(label.htmlFor) as T | null) : null;
+  if (!el) throw new Error(`No control named ${name}`);
+  return el;
+};
+/** One step of the create flow, by the name on its tab. */
+const step = async (name: string) => {
+  const tab = [...document.querySelectorAll<HTMLButtonElement>('[role="tablist"][aria-label="Steps"] [role="tab"]')].find((b) => b.textContent?.trim() === name);
+  if (!tab) throw new Error(`No step named ${name}`);
+  await act(() => { tab.click(); });
+};
+
 describe("Bot Studio: blueprints", () => {
-  it("New bot opens a modal sheet; a blueprint fills role, instructions, mode and scopes; the bot is saved with them", async () => {
+  it("New bot opens a modal sheet; a template fills role, instructions, mode and scopes; the bot is saved with them", async () => {
     const { c, data } = await setup();
     await show(c);
     await act(() => { btn("New bot")!.click(); });
@@ -81,41 +98,50 @@ describe("Bot Studio: blueprints", () => {
     expect(sheet.getAttribute("role")).toBe("dialog");
     expect(sheet.getAttribute("aria-modal")).toBe("true");
     expect(sheet.getAttribute("aria-label")).toBe("New bot");
-    expect(document.activeElement?.getAttribute("aria-label")).toBe("Bot name"); // opens on the quickest field
-    const cards = [...sheet.querySelectorAll<HTMLElement>('[role="radiogroup"] [role="radio"]')];
-    expect(cards.map((b) => b.querySelector("b")?.textContent)).toEqual(["Morning Briefing", "Board Triage", "Repo & Build Watcher", "Research Digest", "Custom Bot"]);
-    expect(cards.find((b) => b.getAttribute("aria-checked") === "true")?.textContent).toContain("Custom Bot");
-    await act(() => { cards[0]!.click(); });
-    expect(byLabel<HTMLInputElement>("Bot name")!.value).toBe("Morning Briefing");
-    expect(byLabel<HTMLInputElement>("Bot role")!.value).toBe("Daily briefing writer");
-    expect(byLabel<HTMLTextAreaElement>("Bot instructions")!.value).toContain("briefing");
+    const cards = () => [...sheet.querySelectorAll<HTMLElement>('[role="radiogroup"] [role="radio"]')];
+    const card = (id: string) => sheet.querySelector<HTMLElement>(`[role="radio"][data-template="${id}"]`)!;
+    expect(cards().map((b) => b.querySelector("b")?.textContent)).toEqual(BOT_TEMPLATES.map((t) => t.title));
+    expect(cards().slice(0, 5).map((b) => b.querySelector("b")?.textContent)).toEqual(["Blank", "Morning Briefing", "Board Triage", "Repo & Build Watcher", "Research Digest"]);
+    expect(cards().find((b) => b.getAttribute("aria-checked") === "true")?.textContent).toContain("Blank");
+    await act(() => { card("morning").click(); });
+    await step("Identity");
+    expect(field("Bot name").value).toBe("Morning Briefing");
+    await step("Behaviour");
+    expect(field("Role").value).toBe("Daily briefing writer");
+    expect(field<HTMLTextAreaElement>("Instructions").value).toContain("briefing");
     const radios = [...sheet.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
     expect(radios.find((r) => r.checked)!.closest("label")!.textContent).toContain("Read only");
     const checked = [...sheet.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].filter((x) => x.checked).map((x) => x.closest("label")!.textContent);
     expect(checked.join(" ")).toContain("notes.*");
     expect(checked.join(" ")).toContain("teamboard.*");
-    // arrow keys move through the blueprints like a radio group
-    await act(() => { cards[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); });
-    expect(byLabel<HTMLInputElement>("Bot role")!.value).toBe("Team Board triager");
-    await act(() => { cards[0]!.click(); });
+    // arrow keys move through the templates like a radio group
+    await step("Start");
+    await act(() => { card("morning").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); });
+    expect(cards().find((b) => b.getAttribute("aria-checked") === "true")?.textContent).toContain("Board Triage");
+    await step("Behaviour");
+    expect(field("Role").value).toBe("Team Board triager");
+    await step("Start");
+    await act(() => { card("morning").click(); });
     // a model just for this bot
-    const model = [...sheet.querySelectorAll<HTMLSelectElement>("select")].find((x) => [...x.options].some((o) => o.textContent === "Deep"))!;
+    await step("Behaviour");
+    const model = field<HTMLSelectElement>("Model");
     await act(() => { model.value = "test::deep"; model.dispatchEvent(new Event("change", { bubbles: true })); });
-    await type(byLabel<HTMLInputElement>("Bot name")!, "Daybreak");
-    expect(root.querySelector(".bot-preview")!.textContent).toContain("Daybreak");
-    expect(root.querySelector(".bot-preview")!.textContent).toContain("Read only · Notes, Team Board");
-    const previewHue = root.querySelector<HTMLElement>(".bot-preview .mini-bot")?.style.getPropertyValue("--bot-h");
+    await step("Identity");
+    await type(field("Bot name"), "Daybreak");
+    const preview = root.querySelector<HTMLElement>('[aria-label="Preview"]')!;
+    expect(preview.textContent).toContain("Daybreak");
+    const previewHue = preview.querySelector<HTMLElement>(".mini-bot")?.style.getPropertyValue("--bot-h");
     await act(async () => { btn("Create bot")!.click(); await new Promise((r) => setTimeout(r, 20)); });
     expect(root.querySelector(".mini-sheet")).toBeNull();
     const saved = data.get(`conv:${c.state.conv!.id}`) as any;
     expect(saved).toMatchObject({ bot: true, title: "Daybreak", botRole: "Daily briefing writer", botMode: "read", botModel: "test::deep", botAllowedActions: ["notes.*", "teamboard.*"] });
-    // the blueprint's tagline, first words and starters are the new bot's own
+    // the template's tagline, first words and starters are the new bot's own
     const identity = BLUEPRINTS.find((b) => b.id === "morning")?.identity;
     expect(identity?.greeting).toBeTruthy();
     expect(saved.botIdentity).toEqual({ ...identity, look: { seed: expect.any(String) } });
     // the face in the preview is the one the bot is saved with
     expect(previewHue).toBe(String(botLook(saved.botIdentity.look.seed).hue));
-    // the blueprint's first responsibility is suggested (not created behind the person's back)
+    // the template's first responsibility is suggested (not created behind the person's back)
     expect(root.querySelector(".bot-duties")!.textContent).toContain("Weekdays at 08:30");
     await act(() => { btn("Not now")!.click(); });
     expect(root.querySelector(".bot-duties")!.textContent).not.toContain("Weekdays at 08:30");
@@ -125,6 +151,7 @@ describe("Bot Studio: blueprints", () => {
     const { c } = await setup();
     await show(c);
     await act(() => { btn("New bot")!.click(); });
+    await step("Identity");
     await act(async () => { btn("Create bot")!.click(); await Promise.resolve(); });
     expect(root.querySelector('.mini-sheet [role="alert"]')!.textContent).toBe("Give your bot a name.");
     await act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });

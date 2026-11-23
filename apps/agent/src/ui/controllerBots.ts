@@ -92,7 +92,7 @@ export class BotActions {
   /**
    * A bot is a named persistent conversation, using the same permissions and agent runtime as chat. `extras` sets how much
    * it may do (never more than the person's agent mode allows), the model it runs with (and the fast one for scheduled
-   * check-ins) and the actions it may use.
+   * check-ins) and the actions it may use. Opens the new bot's chat and returns its id.
    */
   async createBot(name: string, role = "Assistant", instructions = "", extras: BotExtras & { suggest?: { when: string; prompt: string } } = {}) {
     const { h } = this;
@@ -110,6 +110,7 @@ export class BotActions {
     h.set({ convs: await h.store.listConversations(), ...(extras.suggest ? { botSuggestion: { convId: conv.id, ...extras.suggest } } : {}) });
     await h.open(conv.id);
     h.announce();
+    return conv.id;
   }
 
   async configureBot(id: string, role: string, instructions: string, extras?: BotExtras) {

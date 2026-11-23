@@ -119,9 +119,13 @@ describe("Bot Studio v2: master-detail shell", () => {
     await act(() => { c.openBotStudio(); });
     await show(c);
     await act(() => { root.querySelector<HTMLButtonElement>('.bs-tpl[data-tpl="reviewer"]')!.click(); });
+    const step = async (name: string) => { await act(() => { [...root.querySelectorAll<HTMLButtonElement>('[role="tablist"][aria-label="Steps"] [role="tab"]')].find((b) => b.textContent?.trim() === name)!.click(); }); };
+    expect(root.querySelector('[role="radio"][aria-checked="true"]')?.getAttribute("data-template")).toBe("reviewer");
+    await step("Behaviour");
+    expect(field("Role").value).toBe("Code reviewer");
+    await step("Identity");
     expect(byLabel<HTMLInputElement>("Bot name")!.value).toBe("Code Reviewer");
-    expect(byLabel<HTMLInputElement>("Bot role")!.value).toBe("Code reviewer");
-    const previewHue = root.querySelector<HTMLElement>(".bot-preview .mini-bot")?.style.getPropertyValue("--bot-h");
+    const previewHue = root.querySelector<HTMLElement>('[aria-label="Preview"] .mini-bot')?.style.getPropertyValue("--bot-h");
     await act(async () => { btn("Create bot")!.click(); await new Promise((r) => setTimeout(r, 30)); });
     expect(c.state.studioBotId).toBe(c.state.conv!.id);
     expect(stored(data, c.state.conv!.id)).toMatchObject({ bot: true, title: "Code Reviewer", botMode: "read", botPersona: "skeptical", botAllowedActions: ["files.*", "editor.*"] });

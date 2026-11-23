@@ -9,6 +9,8 @@ export const BLANK_TEMPLATE = "custom";
 /** The id the draft is shown under before it has one of its own (a picture chosen for it is kept under this id). */
 export const DRAFT_BOT_ID = "draft:new-bot";
 const ARCHETYPE = "archetype:";
+/** The template a ready-made bot is offered as. */
+export const archetypeTemplate = (slug: string) => `${ARCHETYPE}${slug}`;
 const MAX_NAME = BOT_NAME_MAX;
 
 /** What a template sets. Every one of them can be typed over. */
@@ -73,7 +75,7 @@ export const BOT_TEMPLATES: readonly BotTemplate[] = [
   ...BOT_ARCHETYPES.map((a): BotTemplate => {
     const extra = brings(a);
     return {
-      id: `${ARCHETYPE}${a.slug}`, kind: "archetype", title: a.title, tagline: cut(a.identity?.tagline || a.role || "Ready to run", BOT_LIMITS.tagline),
+      id: archetypeTemplate(a.slug), kind: "archetype", title: a.title, tagline: cut(a.identity?.tagline || a.role || "Ready to run", BOT_LIMITS.tagline),
       values: values({ ...a, name: a.title, scopes: a.allowedActions ?? [] }), ...(extra ? { brings: extra } : {}),
     };
   }),
