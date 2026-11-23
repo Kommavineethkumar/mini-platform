@@ -451,6 +451,27 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
   };
   /** Set by a `portal.resync` that says the portal was restored; cleared once `recover` ran. */
   let restorePending = false;
+  /**
+   * The host's signal is a live event with no backlog, so a room that was closed when it went out never hears it. Each
+   * full load therefore carries the host's `restoreEpoch` (the portal epoch it last saw), and the room remembers the one
+   * it last synced under in its own kv key. Only a different value means a restore happened while the room was closed:
+   * then the kept writes are checked and the missing ones re-sent. The same value, or none remembered yet (first open,
+   * a profile from before this), is an ordinary open and re-sends nothing: a room deleted on purpose has no rows or
+   * tombstones left, so a re-send there would bring it back.
+   */
+  const epochKey = `${prefix}/epoch`;
+  const rememberEpoch = (epoch: number) => { void host.kv.set(epochKey, epoch, ctx.workspace).catch(() => {}); };
+  /** A changed epoch whose re-send is under way: remembered once that re-send ran, so a failed one is checked again on the next open. */
+  let epochAfterResend: number | null = null;
+  async function checkEpoch(now: number, doc: Record<string, unknown>) {
+    const was = await host.kv.get(epochKey, ctx.workspace);
+    if (was === now || closed || restorePending) return;
+    if (!num(was) || !missingWrites(await loadSent(), doc).length) { rememberEpoch(now); return; }
+    if (closed || restorePending) return;
+    epochAfterResend = now;
+    restorePending = true;
+    void resynced();
+  }
   /** Best-effort cache write of numbered ops. */
   const cache = (ops: WireOp[]) => {
     const scratch = emptyDoc(room);
@@ -547,12 +568,22 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
    * The portal was restored from a backup: send this room's own kept writes it no longer holds again, with their own
    * ids, and fold the answer in like a flush (a write someone made since comes back as a `conflict` for the user to
    * redo). Same ids make it safe to repeat: a write the portal already holds is not sent.
+   *
+   * The live signal re-sends whatever epoch the room remembers, unlike a plain open (`checkEpoch`). A host that never
+   * learned the pre-restore epoch (its event feed was in back-off for that portal's whole life) sees a real restore
+   * exactly like a first sign-in, and its room remembers nothing either: gating here on a remembered epoch lost the
+   * write in 4 of 17 rollout-rehearsal runs. Losing a write after a restore is silent and on the path every real
+   * restore takes; the cost of re-sending on a false signal (crates/mini-host/src/portal.rs `epoch_changed`: a first
+   * sign-in, a re-added account) is that a room deleted within the kept window can come back, and only if it is open
+   * here with kept writes (docs/release/open-items.md). The epoch the room is now synced under is still remembered once
+   * the re-send ran, so the next open does not run it again.
    */
   async function recover() {
     await saving;
     const list = await loadSent();
     if (!list.length) return;
     const r = await request<Record<string, unknown>>("GET", `${base}${qs()}`);
+    if (num(r?.restoreEpoch)) epochAfterResend = r.restoreEpoch;
     const lost = missingWrites(list, isRecord(r?.doc) ? r.doc : isRecord(r) ? r : {});
     for (let i = 0; i < lost.length && !closed; i += COLLAB_LIMITS.opsPerRequest) {
       const part = lost.slice(i, i + COLLAB_LIMITS.opsPerRequest);
@@ -572,7 +603,11 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
   async function resynced() {
     if (restorePending && !recoverTimer) {
       restorePending = false;
-      try { await recover(); recoverRefusals = 0; } catch (e) {
+      try {
+        await recover();
+        recoverRefusals = 0;
+        if (epochAfterResend !== null) { rememberEpoch(epochAfterResend); epochAfterResend = null; }
+      } catch (e) {
         if (isOffline(e)) { restorePending = true; goOffline(); return; }
         if (isTransient(e) && !closed) {
           // The restored portal is there but cannot answer yet (a 5xx, its rate limit): the lost writes go again later,
@@ -673,13 +708,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
         online = true; retries = 0;
         if (timer) { clearTimeout(timer); timer = null; }
         if (q.length) setTimeout(() => void sync(), 0);
-        // The host's restore signal is a live event with no backlog: a room that was closed when it went out never
-        // hears it. So a full load checks the kept writes against what the portal holds, and when some are missing
-        // runs the same re-send a signal would (compare-and-set; the reload it asks for finds nothing missing).
-        if (raw && !since && !restorePending) {
-          const pending = loadSent().then((list) => missingWrites(list, raw).length > 0);
-          void pending.then((lost) => { if (lost && !closed && !restorePending) { restorePending = true; void resynced(); } }, () => {});
-        }
+        if (raw && !since && num(r?.restoreEpoch)) void checkEpoch(r.restoreEpoch, raw).catch(() => {});
         return { ...(doc ? { doc } : {}), ...(ops ? { ops } : {}), head, ...(q.length ? { queued: [...q] } : {}) };
       } catch (e) {
         if (!isOffline(e)) throw e;

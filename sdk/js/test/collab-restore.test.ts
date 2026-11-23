@@ -176,3 +176,123 @@ describe("resend after a restore", () => {
     room.close();
   });
 });
+
+// Opening a room never re-sends by itself. Kept writes go out again only on the host's restore signal: the room cannot
+// tell a room that was deleted on purpose from one restored to a backup, so a re-send on open would bring deleted rooms back.
+describe("opening a room re-sends nothing", () => {
+  const settle = async () => { for (let i = 0; i < 20; i++) await tick(); };
+
+  it("does not bring back a room that was deleted while it was closed", async () => {
+    const portal = fakePortal();
+    const h = fakeCollabHost(teamScope("member"), { request: portal.request });
+    const first = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await first.update("card", { title: "mine" });
+    await vi.waitFor(() => expect(portal.entries.card).toBeDefined());
+    first.close();
+    portal.drop(); // the room is deleted: the portal holds no rows for it, tombstones included
+    const posted = portal.opsPosted().length;
+
+    const again = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await settle();
+    expect(portal.opsPosted()).toHaveLength(posted);
+    expect(portal.entries.card).toBeUndefined();
+    again.close();
+  });
+
+  it("sends nothing on an ordinary open when nothing was deleted or restored", async () => {
+    const portal = fakePortal();
+    const h = fakeCollabHost(teamScope("member"), { request: portal.request });
+    const first = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await first.update("card", { title: "mine" });
+    await vi.waitFor(() => expect(portal.entries.card).toBeDefined());
+    first.close();
+    const posted = portal.opsPosted().length;
+    const gets = portal.calls.filter((c) => c.method === "GET").length;
+
+    const again = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await settle();
+    expect(portal.opsPosted()).toHaveLength(posted);
+    // One read for the open itself, none for a kept-writes check.
+    expect(portal.calls.filter((c) => c.method === "GET")).toHaveLength(gets + 1);
+    again.close();
+  });
+
+  it("does not bring back a row another member deleted, on open or on a restore signal", async () => {
+    const portal = fakePortal();
+    const h = fakeCollabHost(teamScope("member"), { request: portal.request });
+    const first = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await first.update("card", { title: "mine" });
+    await vi.waitFor(() => expect(portal.entries.card).toBeDefined());
+    first.close();
+    // Another member deletes the row while this one is away: a tombstone written after this member's write.
+    portal.entries.card = { tomb: true, seq: ++portal.head, by: "usr_other", at: ++portal.clock };
+    const posted = portal.opsPosted().length;
+
+    const again = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await settle();
+    h.hostEmit("portal.resync", { orgId: "org_1", restored: true });
+    await settle();
+    expect(portal.opsPosted()).toHaveLength(posted);
+    expect(portal.entries.card.tomb).toBe(true);
+    again.close();
+  });
+
+  it("on the first open after the update (no remembered value) re-sends nothing and records it; a later restore re-sends", async () => {
+    const kv = fakeKv(teamScope("member").workspaceId);
+    const portal = fakePortal();
+    const h = fakeCollabHost(teamScope("member"), { kv, request: portal.request });
+    const first = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await first.update("before", { title: "in the backup" });
+    const backup = portal.backup();
+    await first.update("after", { title: "made after the backup" });
+    await vi.waitFor(() => expect(portal.entries.after).toBeDefined());
+    first.close();
+    // A profile from before the update: kept writes, but no remembered value.
+    for (const k of [...kv.store.keys()]) if (k.endsWith("/epoch")) kv.store.delete(k);
+    expect([...kv.store.keys()].some((k) => k.endsWith("/sent"))).toBe(true);
+    portal.drop();
+    const posted = portal.opsPosted().length;
+
+    const second = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await settle();
+    expect(portal.opsPosted()).toHaveLength(posted);
+    expect(portal.entries.after).toBeUndefined();
+    await vi.waitFor(() => expect([...kv.store.keys()].some((k) => k.endsWith("/epoch"))).toBe(true));
+    second.close();
+
+    // Now a genuine restore while the app is closed: the next open sees a new value and re-sends the kept writes.
+    portal.restore(backup);
+    const third = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await vi.waitFor(() => expect(portal.entries.after?.value).toEqual({ title: "made after the backup" }));
+    third.close();
+  });
+
+  it("re-sends a kept write on the live restore signal when the room remembers no epoch (a host that never saw the old one)", async () => {
+    // The failing rollout-rehearsal runs: the host's event feed never reached the pre-restore portal, so it had no epoch
+    // to hand the room, and the restored portal's epoch is the first it sees. The live signal must re-send anyway.
+    const portal = fakePortal();
+    let hostKnowsEpoch = false;
+    const request = async (method: string, path: string, body?: unknown) => {
+      const r = await portal.request(method, path, body);
+      if (!hostKnowsEpoch && r && typeof r === "object") delete (r as Record<string, unknown>).restoreEpoch;
+      return r;
+    };
+    const kv = fakeKv(teamScope("member").workspaceId);
+    const h = fakeCollabHost(teamScope("member"), { kv, request });
+    const room = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await room.update("before", { title: "in the backup" });
+    const backup = portal.backup();
+    await room.update("after", { title: "made after the backup" });
+    await vi.waitFor(() => expect(portal.entries.after).toBeDefined());
+    await settle();
+    expect([...kv.store.keys()].some((k) => k.endsWith("/epoch"))).toBe(false);
+
+    portal.restore(backup);
+    hostKnowsEpoch = true;
+    h.hostEmit("portal.resync", { orgId: "org_1", restored: true });
+    await vi.waitFor(() => expect(portal.entries.after?.value).toEqual({ title: "made after the backup" }));
+    // The epoch it is now synced under is remembered, so the next open does not run the re-send again.
+    await vi.waitFor(() => expect([...kv.store.keys()].some((k) => k.endsWith("/epoch"))).toBe(true));
+    room.close();
+  });
+});
