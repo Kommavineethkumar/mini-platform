@@ -39,6 +39,9 @@ pub struct Jobs {
     stop: Mutex<Option<watch::Receiver<bool>>>,
     /// Set by the call that starts the timer loop.
     timer_started: AtomicBool,
+    /// Organisations whose run panics, for the tests of what the timer does about it.
+    #[cfg(test)]
+    panic_on: Mutex<HashSet<String>>,
 }
 
 /// Takes the organisation out of the running set when the job ends, however it ends.
@@ -148,6 +151,8 @@ impl Jobs {
             running: Mutex::new(HashSet::new()),
             stop: Mutex::new(None),
             timer_started: AtomicBool::new(false),
+            #[cfg(test)]
+            panic_on: Mutex::new(HashSet::new()),
         }
     }
 
@@ -174,15 +179,18 @@ impl Jobs {
                 _ = async { let _ = stop.wait_for(|s| *s).await; } => return,
             }
             self.round(&store, &stop).await;
-            if *stop.borrow() {
-                return;
-            }
         }
     }
 
-    /// One pass over the connected organisations, one after the other. An organisation that is already running is
-    /// passed over (its own run is reading the repository); one that fails is logged and the pass goes on.
+    /// One pass over the connected organisations, one after the other, each run in a task of its own. An
+    /// organisation that is already running is passed over (its own run is reading the repository); one that fails
+    /// or panics is logged and the pass goes on. Nothing happens while the machine has no `git` new enough, the rule
+    /// connect and sync-now keep as well.
     async fn round(self: &Arc<Self>, store: &Store, stop: &watch::Receiver<bool>) {
+        if !self.git_ok().await {
+            tracing::warn!("knowledge timer skipped: git is missing or older than the minimum");
+            return;
+        }
         let orgs = match store.read(|tx| tx.kn_connected_orgs()).await {
             Ok(orgs) => orgs,
             Err(e) => {
@@ -194,15 +202,11 @@ impl Jobs {
             if *stop.borrow() {
                 return;
             }
-            if !self.running_set().insert(org_id.clone()) {
+            let Some(job) = self.spawn_run(store.clone(), org_id.clone()) else {
                 continue;
-            }
-            let guard = Running {
-                jobs: self.clone(),
-                org_id,
             };
-            if let Err(e) = self.run(store, &guard.org_id).await {
-                tracing::warn!(org = %guard.org_id, "knowledge sync failed: {}", e.message);
+            if let Err(e) = job.await {
+                tracing::warn!(org = %org_id, "knowledge sync stopped: {e}");
             }
         }
     }
@@ -239,32 +243,40 @@ impl Jobs {
     }
 
     /// Starts a sync of the organisation in the background. `false` when one is already running; that run starts
-    /// over by itself if the connection changed under it.
+    /// over by itself if the connection changes under it. A timer run of the organisation counts: a sync-now is
+    /// refused while one is in flight, even if it fetched before the newest push (the next press or the next round
+    /// picks that up).
     pub fn start(self: &Arc<Self>, store: Store, org_id: String) -> bool {
         // The first connected repository starts the timer, once the portal has handed over its stop signal.
         let stop = self.stop.lock().unwrap_or_else(|e| e.into_inner()).clone();
         if let Some(stop) = stop {
             self.ensure_timer(store.clone(), stop, Duration::from_secs(FETCH_INTERVAL_SECS));
         }
+        self.spawn_run(store, org_id).is_some()
+    }
+
+    /// Marks the organisation as running and runs one sync of it in a task of its own. `None` when it is already
+    /// running. The mark goes when the task ends, however it ends (it returns, fails or panics).
+    fn spawn_run(self: &Arc<Self>, store: Store, org_id: String) -> Option<tokio::task::JoinHandle<()>> {
         if !self.running_set().insert(org_id.clone()) {
-            return false;
+            return None;
         }
         let guard = Running {
             jobs: self.clone(),
             org_id,
         };
-        tokio::spawn(async move {
+        Some(tokio::spawn(async move {
             if let Err(e) = guard.jobs.run(&store, &guard.org_id).await {
                 tracing::warn!(org = %guard.org_id, "knowledge sync failed: {}", e.message);
             }
-            drop(guard);
-        });
-        true
+        }))
     }
 
     /// One sync of the organisation, holding its lock. Starts over (at most [`MAX_ATTEMPTS`] times in all) when the
     /// connection changes while it runs; after the last attempt it leaves the stale row to the next run.
     pub async fn run(&self, store: &Store, org_id: &str) -> MiniResult<()> {
+        #[cfg(test)]
+        assert!(!self.panic_on.lock().unwrap().contains(org_id), "a run made to panic");
         let lock = self.lock_of(org_id);
         let _held = lock.lock().await;
         for _ in 0..MAX_ATTEMPTS {
@@ -1170,9 +1182,63 @@ mod tests {
         assert!(jobs.ensure_timer(store.clone(), stop_rx, TICK));
         assert!(stays_off(&store, "a", &newer).await, "the timer ran an organisation that was running");
         assert!(jobs.is_syncing("a"), "the timer released a run that was not its own");
-        // Once the other run is over, the next round takes it, and the timer leaves it released.
+        // Once the other run is over, the next round indexes the new commit.
         jobs.running_set().remove("a");
         assert!(reaches(&store, "a", &newer).await);
+        let _ = stop.send(true);
+    }
+
+    /// Adds an organisation connected to `url`.
+    async fn add_org(store: &Store, dir: &Path, id: &str, url: &str) {
+        rusqlite::Connection::open(dir.join("portal.db"))
+            .unwrap()
+            .execute_batch(&format!(
+                "INSERT INTO orgs(id,slug,name,created_at,created_by) VALUES('{id}','{id}','{id}',1,'usr_u');"
+            ))
+            .unwrap();
+        let repo = KnRepo {
+            org_id: id.into(),
+            config: json!({"url": url, "branch": "main"}),
+            ..seeded(None)
+        };
+        store.write(move |tx| tx.kn_put_repo(&repo)).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_run_that_panics_stops_neither_its_round_nor_the_timer() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("knowledge");
+        let repo = notes_repo(&root, "a");
+        let store = store_with(dir.path(), seeded(None)).await;
+        // Sorts before "a", so the panic comes first in every round.
+        add_org(&store, dir.path(), "0bad", "local:notes").await;
+        let jobs = Arc::new(Jobs::new(root));
+        jobs.panic_on.lock().unwrap().insert("0bad".to_string());
+
+        let (stop, stop_rx) = watch::channel(false);
+        assert!(jobs.ensure_timer(store.clone(), stop_rx, TICK));
+        // The same round goes on to the next organisation.
+        let first = git(&repo, &["rev-parse", "HEAD"]);
+        assert!(reaches(&store, "a", &first).await, "the round stopped at the panic");
+        assert!(!jobs.running_set().contains("0bad"), "the panicked run is still marked running");
+        // A later round still runs.
+        let newer = commit_note(&repo, "second.md");
+        assert!(reaches(&store, "a", &newer).await, "the timer ended at the panic");
+        let _ = stop.send(true);
+    }
+
+    #[tokio::test]
+    async fn the_timer_does_nothing_while_git_is_not_usable() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("knowledge");
+        notes_repo(&root, "a");
+        let store = store_with(dir.path(), seeded(None)).await;
+        let jobs = Arc::new(Jobs::new(root));
+        jobs.git_ok.set(false).unwrap();
+        let (stop, stop_rx) = watch::channel(false);
+        assert!(jobs.ensure_timer(store.clone(), stop_rx, TICK));
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(indexed_commit(&store, "a").await, None);
         let _ = stop.send(true);
     }
 
@@ -1183,16 +1249,7 @@ mod tests {
         let repo = notes_repo(&root, "a");
         let store = store_with(dir.path(), seeded(None)).await;
         // An organisation whose connection cannot be fetched, and which comes first in any order.
-        rusqlite::Connection::open(dir.path().join("portal.db"))
-            .unwrap()
-            .execute_batch("INSERT INTO orgs(id,slug,name,created_at,created_by) VALUES('0bad','bad','Bad',1,'usr_u');")
-            .unwrap();
-        let bad = KnRepo {
-            org_id: "0bad".into(),
-            config: json!({"url": "local:missing", "branch": "main"}),
-            ..seeded(None)
-        };
-        store.write(move |tx| tx.kn_put_repo(&bad)).await.unwrap();
+        add_org(&store, dir.path(), "0bad", "local:missing").await;
         let jobs = Arc::new(Jobs::new(root));
 
         let (stop, stop_rx) = watch::channel(false);
@@ -1206,13 +1263,14 @@ mod tests {
     async fn start_begins_the_timer_only_when_it_has_the_stop_signal() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("knowledge");
-        notes_repo(&root, "a");
         let store = store_with(dir.path(), seeded(None)).await;
         let (stop, stop_rx) = watch::channel(false);
+        // An organisation with no repository: its job starts and ends without touching git or a clone.
+        let org = "nobody";
 
         // Without the signal, a job starts and no timer does.
         let jobs = Arc::new(Jobs::new(root.clone()));
-        assert!(jobs.start(store.clone(), "a".into()));
+        assert!(jobs.start(store.clone(), org.into()));
         assert!(jobs.ensure_timer(store.clone(), stop_rx.clone(), TICK));
         let _ = stop.send(true);
 
@@ -1220,7 +1278,7 @@ mod tests {
         let (stop, stop_rx) = watch::channel(false);
         let jobs = Arc::new(Jobs::new(root));
         jobs.set_stop(stop_rx.clone());
-        assert!(jobs.start(store.clone(), "a".into()));
+        assert!(jobs.start(store.clone(), org.into()));
         assert!(!jobs.ensure_timer(store.clone(), stop_rx, TICK));
         let _ = stop.send(true);
     }
