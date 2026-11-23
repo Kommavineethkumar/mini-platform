@@ -561,7 +561,11 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       emit({ k: "flushed", ops: part, result: res });
     }
   }
-  /** Set while a re-send after a restore waits out a transient refusal; `resynced` runs again when it fires. */
+  /**
+   * Set while a re-send after a restore waits out a transient refusal; `resynced` runs again when it fires. Meanwhile
+   * each sync that ends (the `restorePending` check after a flush) calls `resynced`, which skips the re-send while this
+   * timer is set but still emits `resync`, so the room reloads; retries go on while the room is open (back-off capped at 60 s).
+   */
   let recoverTimer: ReturnType<typeof setTimeout> | null = null;
   let recoverRefusals = 0;
   /** After a resync: re-send what a restore lost (when it was one), then ask the room to reload. */

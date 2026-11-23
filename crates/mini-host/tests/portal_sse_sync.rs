@@ -267,9 +267,11 @@ async fn changed_portal_epoch_refreshes_the_me_tree_and_invalidates_every_scope(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_epoch_the_host_never_saw_is_checked_as_a_restore() {
+    // This asserts the host's `restored` flag only, not that a lost write arrives: the re-send is the SDK's job
+    // (sdk/js/test/collab-restore.test.ts) and the whole path is checked end to end by tools/e2e/collab.e2e.mjs rollout-rehearsal.
     // Writes are acknowledged by the ops call, not the feed: a host whose feed missed the pre-restore portal entirely (it was in
     // back-off) first meets the restored portal's epoch. Only a `restored` check finds its acknowledged writes missing
-    // (collab.e2e.mjs rollout-rehearsal, 2 of 20 runs before this).
+    // (collab.e2e.mjs rollout-rehearsal failed 7 of 39 runs before this).
     let mut rig = Rig::start(false, false, false).await;
     let resync = rig.wait_for(|e| e["type"] == "portal.resync", Duration::from_secs(5)).await;
     assert_eq!(resync["restored"], true, "{resync}");

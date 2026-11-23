@@ -1238,7 +1238,10 @@ async fn open_event_stream(state: &S, acct: &AccountRow, org: &str, cursor: Opti
 /// An epoch this host has never saved counts as one: writes are acknowledged by the portal's ops call, not by the event feed,
 /// so a host whose feed was in back-off for the whole life of the pre-restore portal had writes acknowledged by an epoch it
 /// never saw, and only the `restored` check finds them missing. The check re-sends by id, so on a host with nothing to
-/// re-send (a first sign-in) it costs one read per kept room and changes nothing.
+/// re-send (a first sign-in) it costs one read per kept room and changes nothing. So every first sign-in, re-added account
+/// or cursor saved without an epoch emits `restored: true` and refreshes every app; harmless, because the apps' re-send is
+/// compare-and-set and applying a write twice is idempotent (sdk/js/src/collab.ts `missingWrites`). The host only emits the
+/// signal: whether a write actually comes back is checked in the SDK's tests and end-to-end by collab.e2e.mjs.
 fn epoch_changed(state: &S, account: &str, org: &str, epoch: Option<i64>) -> bool {
     epoch.is_some_and(|new| event_epoch(state, account, org) != Some(new))
 }
