@@ -132,6 +132,8 @@ pub enum Who {
     Workspace(String),
     Project(String),
     Email(String),
+    /// The caller's effective role (`collab_role`) in the workspace or project the folder belongs to, so the caller
+    /// must be able to see that workspace or project; in `org/` it is their org role.
     Role(String),
 }
 
@@ -334,7 +336,15 @@ fn matches(c: &Caller, f: &Folder, here: &Roles, act: Act, who: &Who) -> bool {
             Perm::ViewProject,
         ),
         Who::Email(e) => c.email.to_lowercase() == e.to_lowercase(),
-        Who::Role(r) => collab_role(here) == r,
+        Who::Role(r) => {
+            let inside = match f.scope {
+                ScopeKind::Org => true,
+                ScopeKind::Workspace => allowed(here, Perm::ViewWorkspace),
+                ScopeKind::Project => allowed(here, Perm::ViewProject),
+                ScopeKind::None => false,
+            };
+            inside && collab_role(here) == r
+        }
     }
 }
 
@@ -656,5 +666,54 @@ mod tests {
         assert!(can(&c, &f, Act::Approve));
         f.rules.approve = vec![Who::Role("admin".into())];
         assert!(!can(&c, &f, Act::Approve));
+    }
+
+    #[test]
+    fn role_rule_needs_the_caller_inside_the_workspace() {
+        let w2 = folder(ScopeKind::Workspace, Some("w2"), None);
+        let mut f = w2.clone();
+        f.rules.read = vec![Who::Role("member".into())];
+        let mut c = caller(Some(OrgRole::Member));
+        assert!(!can(&c, &f, Act::Read));
+        c.ws.insert("w2".into(), WsRole::Member);
+        assert!(can(&c, &f, Act::Read));
+
+        f.rules.read = vec![Who::Role("guest".into())];
+        let mut g = caller(Some(OrgRole::Guest));
+        assert!(!can(&g, &f, Act::Read));
+        g.ws.insert("w2".into(), WsRole::Member);
+        assert!(
+            can(&g, &f, Act::Read),
+            "a guest inside a workspace reports guest"
+        );
+    }
+
+    #[test]
+    fn role_rule_needs_the_caller_inside_the_project() {
+        let mut f = folder(ScopeKind::Project, Some("w2"), Some("p2"));
+        f.rules.read = vec![Who::Role("member".into())];
+        let mut c = caller(Some(OrgRole::Member));
+        assert!(!can(&c, &f, Act::Read));
+        c.project.insert("p2".into(), ProjectRole::Member);
+        assert!(can(&c, &f, Act::Read));
+
+        f.rules.read = vec![Who::Role("guest".into())];
+        let mut g = caller(Some(OrgRole::Guest));
+        assert!(!can(&g, &f, Act::Read));
+        g.project.insert("p2".into(), ProjectRole::Member);
+        assert!(can(&g, &f, Act::Read));
+    }
+
+    #[test]
+    fn role_rule_still_serves_admins_and_operators() {
+        let mut f = folder(ScopeKind::Workspace, Some("w2"), None);
+        f.rules.read = vec![Who::Role("admin".into())];
+        assert!(can(&caller(Some(OrgRole::Admin)), &f, Act::Read));
+        let mut p = folder(ScopeKind::Project, Some("w2"), Some("p2"));
+        p.rules.read = vec![Who::Role("admin".into())];
+        assert!(can(&caller(Some(OrgRole::Admin)), &p, Act::Read));
+        let mut op = caller(None);
+        op.is_operator = true;
+        assert!(can(&op, &f, Act::Read));
     }
 }
