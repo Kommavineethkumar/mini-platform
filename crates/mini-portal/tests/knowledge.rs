@@ -949,25 +949,38 @@ fn only_owners_and_admins_start_a_sync() {
     assert_eq!(p.ok(p.post(&path, &c.w.op, json!({})))["connected"], true);
 }
 
+/// An `ACCESS` file of exactly `size` bytes that, if it were read, would parse as rules looser than the defaults:
+/// readable by the whole organisation and shared with clients. The rest is a comment.
+fn loose_access(size: usize) -> String {
+    let head = "read org\nshare client\n#";
+    let text = format!("{head}{}\n", "x".repeat(size - head.len() - 1));
+    assert_eq!(text.len(), size);
+    text
+}
+
 #[test]
-fn an_oversized_access_file_fails_closed() {
+fn an_access_file_one_byte_over_the_limit_fails_closed() {
     let p = start();
     let w = world(&p);
-    // Over `MAX_ACCESS_BYTES` (16 KB): if it were skipped, the folder would fall back to the org's default rules.
-    let big = format!("read owner\n{}", "# padding\n".repeat(1700));
+    // `MAX_ACCESS_BYTES` is 16 KB: one byte over is a fault of its folder, never a skipped file whose folder falls
+    // back to looser rules; exactly at the limit it is read.
+    let over = loose_access(16 * 1024 + 1);
+    let at = loose_access(16 * 1024);
     fixture(
         &p,
         &w.org,
         "notes",
         &[
-            ("workspaces/engineering/secret.md", "# Secret\n"),
-            ("workspaces/engineering/ACCESS", big.as_str()),
+            ("org/secret/plan.md", "# Plan\n"),
+            ("org/secret/ACCESS", over.as_str()),
+            ("org/open/hello.md", "# Hello\n"),
+            ("org/open/ACCESS", at.as_str()),
         ],
     );
     let s = connect(&p, &w, "notes");
     let faults = s["faults"].as_array().unwrap();
     assert_eq!(faults.len(), 1, "{s}");
-    assert_eq!(faults[0]["folder"], "workspaces/engineering");
+    assert_eq!(faults[0]["folder"], "org/secret", "{s}");
     assert!(
         faults[0]["message"].as_str().unwrap().contains("too large"),
         "{s}"
@@ -976,6 +989,47 @@ fn an_oversized_access_file_fails_closed() {
         !skipped(&s).iter().any(|(path, _)| path.ends_with("ACCESS")),
         "{s}"
     );
+    // The entry under the faulted folder is still indexed; the fault is what keeps it closed.
+    assert_eq!(s["counts"]["entries"], 2, "{s}");
+    assert_eq!(
+        entry_paths(&p, &w.org),
+        ["org/open/hello.md", "org/secret/plan.md"]
+    );
+}
+
+#[test]
+fn the_same_local_name_in_another_organisation_never_reads_the_first_ones_repository() {
+    let p = start();
+    let w = world(&p);
+    fixture(&p, &w.org, "notes", &standard_files());
+    assert_eq!(connect(&p, &w, "notes")["counts"]["entries"], 4);
+    let other = p.ok(p.post("/orgs", &w.op, json!({"name": "Globex", "slug": "globex"})))["org"]
+        ["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(!data_dir(&p)
+        .join("knowledge")
+        .join("local")
+        .join(&other)
+        .join("notes")
+        .exists());
+    // The connection is accepted: the address is well formed, and whether the folder exists is the sync's business.
+    let put = p.ok(p.put(&repo_path(&other), &w.op, json!({"url": "local:notes"})));
+    assert_eq!(put["connected"], true, "{put}");
+    let b = settle(&p, &w.op, &other);
+    // git cannot open `<data>/knowledge/local/<B>/notes`, and `git.rs` classifies that as unreachable.
+    let message = b["lastError"]["message"].as_str().unwrap_or_default();
+    assert!(!message.is_empty(), "{b}");
+    assert!(!message.contains(w.org.as_str()), "{b}");
+    assert!(b["unreachableSince"].is_number(), "{b}");
+    assert_eq!(b["counts"]["entries"], 0, "{b}");
+    assert_eq!(b["indexedCommit"], Value::Null, "{b}");
+    assert!(entry_paths(&p, &other).is_empty());
+
+    let a = p.ok(p.get(&repo_path(&w.org), &w.op));
+    assert_eq!(a["counts"]["entries"], 4, "{a}");
+    assert_eq!(a["lastError"], Value::Null, "{a}");
 }
 
 #[test]

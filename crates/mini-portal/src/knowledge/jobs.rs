@@ -934,4 +934,62 @@ mod tests {
             "nothing else on the row changes"
         );
     }
+
+    /// An `ACCESS` text of exactly `size` bytes that would parse as rules looser than the defaults.
+    fn loose_access(size: usize) -> String {
+        let head = "read org\nshare client\n#";
+        let text = format!("{head}{}\n", "x".repeat(size - head.len() - 1));
+        assert_eq!(text.len(), size);
+        text
+    }
+
+    #[tokio::test]
+    async fn an_access_file_over_the_limit_is_a_fault_of_its_folder_and_not_skipped() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("knowledge");
+        let repo = root.join("local").join("a").join("notes");
+        for (path, text) in [
+            ("org/secret/plan.md", "# Plan\n".to_string()),
+            ("org/secret/ACCESS", loose_access(MAX_ACCESS_BYTES + 1)),
+            ("org/open/hello.md", "# Hello\n".to_string()),
+            ("org/open/ACCESS", loose_access(MAX_ACCESS_BYTES)),
+        ] {
+            std::fs::create_dir_all(repo.join(path).parent().unwrap()).unwrap();
+            std::fs::write(repo.join(path), text).unwrap();
+        }
+        git(&repo, &["init", "-q", "-b", "main"]);
+        git(&repo, &["add", "-A"]);
+        git(&repo, &["commit", "-q", "-m", "fixture"]);
+        let store = store_with(dir.path(), seeded(None)).await;
+
+        Jobs::new(root).run(&store, "a").await.unwrap();
+
+        let (folders, skipped, repo) = store
+            .read(|tx| {
+                Ok((
+                    tx.kn_folders("a")?,
+                    tx.kn_skipped("a", 10)?,
+                    tx.kn_repo("a")?.unwrap(),
+                ))
+            })
+            .await
+            .unwrap();
+        assert_eq!(repo.last_error, None);
+        let row = |path: &str| {
+            folders
+                .iter()
+                .find(|f| f.path == path)
+                .unwrap_or_else(|| panic!("no row for {path}"))
+                .clone()
+        };
+        let secret = row("org/secret");
+        assert_eq!(
+            secret.fault.as_deref(),
+            Some("The ACCESS file is too large.")
+        );
+        let open = row("org/open");
+        assert_eq!(open.fault, None);
+        assert_eq!(open.rules_from, "org/open");
+        assert_eq!(skipped, (vec![], 0));
+    }
 }
