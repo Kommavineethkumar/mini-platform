@@ -45,8 +45,8 @@ function aboutOf(v: unknown): About | undefined {
   const o = v as { kind?: unknown; name?: unknown };
   const kind = typeof v === "object" ? oneOf(o.kind, ABOUT_KINDS) : undefined;
   const name = str(o.name)?.trim();
-  if (!kind || !name) bad(`about must be { kind: one of ${ABOUT_KINDS.join(", ")}, name }`);
-  return { kind: kind!, name: name! };
+  if (!kind || !name) return bad(`about must be { kind: one of ${ABOUT_KINDS.join(", ")}, name }`);
+  return { kind, name };
 }
 
 function aliasesOf(v: unknown): string[] | undefined {
@@ -57,12 +57,12 @@ function aliasesOf(v: unknown): string[] | undefined {
 
 export async function remember(engine: MemoryEngine, input: RememberInput | undefined, c: Caller) {
   const text = str(input?.text);
-  if (!text || !text.trim()) bad("text is required");
+  if (!text || !text.trim()) return bad("text is required");
   if (input?.type !== undefined && !oneOf(input.type, MEMORY_TYPES)) bad(`type must be one of ${MEMORY_TYPES.join(", ")}`);
   if (input?.scope !== undefined && !oneOf(input.scope, SCOPE_KINDS)) bad(`scope must be one of ${SCOPE_KINDS.join(", ")}`);
   const task = input?.kind === "task";
   const req: SaveRequest = {
-    text: text!,
+    text,
     detail: str(input?.detail),
     type: task ? "episode" : (oneOf(input?.type, MEMORY_TYPES) as MemoryType | undefined) ?? (input?.kind === "episode" ? "episode" : undefined),
     scope: oneOf(input?.scope, SCOPE_KINDS) as ScopeKind | undefined,
@@ -74,8 +74,8 @@ export async function remember(engine: MemoryEngine, input: RememberInput | unde
     about: aboutOf(input?.about),
   };
   const r = await engine.save(req, c.ctx, c.who);
-  if (r.status === "refused") bad(r.reason ?? "That was not saved.", { reason: r.code });
-  const item = r.item!;
+  if (r.status === "refused" || !r.item) return bad(r.reason ?? "That was not saved.", { reason: r.code });
+  const item = r.item;
   const replaced = (r.superseded ?? []).map((i) => i.text);
   const conflicts = (r.conflicts ?? []).map((i) => i.text);
   const remembered = r.status === "duplicate" ? "already known" : task ? "task" : r.status === "proposed" ? "suggestion" : "note";
@@ -106,8 +106,8 @@ export async function remember(engine: MemoryEngine, input: RememberInput | unde
 
 export async function forget(engine: MemoryEngine, input: { text?: string; id?: string } | undefined, c: Caller) {
   const ref = str(input?.id) || str(input?.text);
-  if (!ref || !ref.trim()) bad("text is required");
-  const r = await engine.forget(ref!, c.ctx);
+  if (!ref || !ref.trim()) return bad("text is required");
+  const r = await engine.forget(ref, c.ctx);
   return { removed: r.removed.map((i) => i.text), ...(r.candidates ? { candidates: r.candidates } : {}) };
 }
 
@@ -121,8 +121,8 @@ export interface RecallInput {
 
 export async function recall(engine: MemoryEngine, input: RecallInput | undefined, c: Caller) {
   const limit = Math.max(1, Math.min(50, typeof input?.limit === "number" && Number.isFinite(input.limit) ? Math.floor(input.limit) : 10));
-  const types = Array.isArray(input?.types) ? (input!.types.filter((t) => oneOf(t, MEMORY_TYPES)) as MemoryType[]) : undefined;
-  const scopes = Array.isArray(input?.scopes) ? (input!.scopes.filter((t) => oneOf(t, SCOPE_KINDS)) as ScopeKind[]) : undefined;
+  const types = Array.isArray(input?.types) ? (input.types.filter((t) => oneOf(t, MEMORY_TYPES)) as MemoryType[]) : undefined;
+  const scopes = Array.isArray(input?.scopes) ? (input.scopes.filter((t) => oneOf(t, SCOPE_KINDS)) as ScopeKind[]) : undefined;
   const query = typeof input?.query === "string" ? input.query : "";
   let hits = await engine.recall(query, c.ctx, { limit: query.trim() ? limit : 50, types, scopes, includeDormant: input?.includeDormant === true });
   if (!query.trim()) hits = [...hits].sort((a, b) => b.item.updatedAt - a.item.updatedAt).slice(0, limit); // no query: the newest

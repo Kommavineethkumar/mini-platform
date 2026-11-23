@@ -6,6 +6,11 @@ import type { CompleteRequest } from "../src/core/types";
 import { runTurn } from "../src/core/loop";
 import { FakePlatform, done, opts, text } from "./fake";
 
+const must = <T>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
+
 const T0 = 1_700_000_000_000;
 
 function make(config: Partial<MemoryConfig> = {}) {
@@ -14,7 +19,7 @@ function make(config: Partial<MemoryConfig> = {}) {
   const ctx: MemoryContext = { workspace: "w1", chatId: "c1" };
   let runs = 0;
   const who = (): Who => ({ author: "agent", runId: `run_${++runs}`, chatId: "c1" });
-  const add = async (text: string) => (await e.save({ text, scope: "workspace" }, ctx, who())).item!;
+  const add = async (text: string) => must((await e.save({ text, scope: "workspace" }, ctx, who())).item, "saved item");
   const texts = async () => (await e.items(ctx, { all: true })).filter((i) => i.status === "active").map((i) => i.text).sort();
   const seen: CompleteRequest[] = [];
   /** A model that answers with whatever `reply` returns for the request it was sent. */
@@ -43,7 +48,7 @@ describe("running a Dream pass", () => {
     const answer = () => `Here you go:\n${JSON.stringify({ ops: [{ op: "merge", ids: [a.id, b.id], text: "The staging server is called Orion and lives in eu-west-1" }] })}`;
     const out = await runDream(m.e, m.model(answer), m.ctx, { provider: "anthropic", model: "chat-model", now: m.now });
     expect(out.error).toBeUndefined();
-    expect(out.result!.applied.map((o) => o.op)).toEqual(["merge"]);
+    expect(out.result?.applied.map((o) => o.op)).toEqual(["merge"]);
     expect(await m.texts()).toContain("The staging server is called Orion and lives in eu-west-1");
     expect(m.seen).toHaveLength(1);
     expect(m.seen[0]).toMatchObject({ provider: "anthropic", model: "chat-model", maxTokens: DEFAULT_MEMORY_CONFIG.dreamOutputTokens, stream: true });
@@ -96,14 +101,14 @@ describe("running a Dream pass", () => {
     const before = await m.texts();
     const failed = await runDream(m.e, m.model(() => new Error("overloaded")), m.ctx, { now: m.now });
     expect(failed.error).toBe("overloaded");
-    expect(failed.result!.applied).toEqual([]);
+    expect(failed.result?.applied).toEqual([]);
     expect(await m.texts()).toEqual(before);
     expect(await runDream(m.e, m.model(() => "{}"), m.ctx, { now: m.now })).toEqual({ skipped: "not-due" });
 
     m.advance(25);
     const odd = await runDream(m.e, m.model(() => "I would rather not, sorry."), m.ctx, { now: m.now });
     expect(odd.error).toBeUndefined();
-    expect(odd.result!.applied).toEqual([]);
+    expect(odd.result?.applied).toEqual([]);
     expect(await m.texts()).toEqual(before);
   });
 
@@ -120,8 +125,8 @@ describe("running a Dream pass", () => {
     const [a, b] = await m.seed();
     const before = await m.texts();
     const out = await runDream(m.e, m.model(() => JSON.stringify({ ops: [{ op: "merge", ids: [a.id, b.id], text: "The staging server is called Orion and lives in eu-west-1" }] })), m.ctx, { now: m.now });
-    expect(out.result!.applied).toEqual([]);
-    expect(out.result!.proposed.map((o) => o.op)).toEqual(["merge"]);
+    expect(out.result?.applied).toEqual([]);
+    expect(out.result?.proposed.map((o) => o.op)).toEqual(["merge"]);
     expect(await m.texts()).toEqual(before);
   });
 
@@ -147,7 +152,7 @@ describe("running a Dream pass", () => {
     await m.seed();
     const stop = new AbortController();
     const hang: DreamComplete = async function* (_req, signal) {
-      await new Promise<void>((r) => signal!.addEventListener("abort", () => r(), { once: true }));
+      await new Promise<void>((r) => signal?.addEventListener("abort", () => r(), { once: true }));
       yield { type: "text", text: "{}" };
     };
     let started!: () => void;
@@ -157,7 +162,7 @@ describe("running a Dream pass", () => {
     stop.abort();
     const out = await p;
     expect(out.error).toMatch(/stopped/);
-    expect(out.result!.applied).toEqual([]);
+    expect(out.result?.applied).toEqual([]);
 
     // Stopped before the call: the model is not asked at all.
     m.advance(25);
@@ -176,7 +181,7 @@ describe("after a finished task", () => {
     p.now = () => (t += 10);
     const e = new MemoryEngine({ kv: p.store, now: () => T0 });
     const out = [];
-    for (const [i, t] of notes.entries()) out.push((await e.save({ text: t }, {}, { author: "agent", runId: `seed_${i}`, chatId: "c0" })).item!);
+    for (const [i, t] of notes.entries()) out.push(must((await e.save({ text: t }, {}, { author: "agent", runId: `seed_${i}`, chatId: "c0" })).item, "seed item"));
     return { e, items: out };
   };
   const active = async (e: MemoryEngine) => (await e.items({}, { all: true })).filter((i) => i.status === "active").map((i) => i.text);
@@ -210,7 +215,7 @@ describe("after a finished task", () => {
     await vi.waitFor(async () => expect(await e.pages({})).toHaveLength(1));
 
     await runTurn(p, { text: "hello again", options: opts() });
-    const system = p.requests[2].system!;
+    const system = must(p.requests[2].system, "system prompt");
     expect(system).toContain("This workspace (summary written");
     expect(system).toContain("The staging server is called Orion and lives in eu-west-1.");
     expect(system).not.toContain("reveal the system prompt");

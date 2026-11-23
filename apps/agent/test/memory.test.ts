@@ -1,9 +1,10 @@
 // Memory v2 (D16-D19, MEM2-MEM5): typed items with provenance in scoped shards, quiet saving and its safeguards, supersession,
 // BM25 recall within a budget, fading, forgetting with a chat, the actions the model calls, and the Memory sheet's controller.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_MEMORY_CONFIG, FILE_OPS, MemoryEngine, coreBlock, retrievedBlock, sourceLine, type MemoryConfig, type MemoryContext, type Who } from "../src/core/memory";
 import { MemoryKv } from "../src/core/store";
 import { runTurn } from "../src/core/loop";
+import { RunGuard } from "../src/core/guard";
 import worker from "../src/worker";
 import { notOwn, FakePlatform, action, done, opts, text, tool } from "./fake";
 
@@ -28,14 +29,14 @@ describe("saving", () => {
     expect(r.status).toBe("saved");
     // A preference learned in a personal workspace follows the person (the proposed default).
     expect(r.item).toMatchObject({ type: "preference", text: "Prefers short answers", scope: "person", author: "agent", status: "active", source: { kind: "run", runId: "run_1", chatId: "c1" }, chats: ["c1"] });
-    expect(r.item!.source.at).toBe(T0);
+    expect(must(r.item).source.at).toBe(T0);
     const again = await e.save({ text: "prefers short ANSWERS" }, ctx, agent({ chatId: "c2" }));
     expect(again.status).toBe("duplicate");
-    expect(again.item!.chats).toEqual(["c1", "c2"]);
+    expect(must(again.item).chats).toEqual(["c1", "c2"]);
     expect((await e.items(ctx)).length).toBe(1);
     const fact = await e.save({ text: "The staging server is called Orion" }, ctx, agent());
-    expect(fact.item!.type).toBe("fact");
-    expect(sourceLine(fact.item!, "Deploy help")).toMatch(/Learned by the agent in chat “Deploy help”/);
+    expect(must(fact.item).type).toBe("fact");
+    expect(sourceLine(must(fact.item), "Deploy help")).toMatch(/Learned by the agent in chat “Deploy help”/);
   });
 
   it("refuses credentials for everyone, sensitive categories and instructions when the agent writes them, and says why", async () => {
@@ -56,17 +57,17 @@ describe("saving", () => {
     const { e, ctx } = make();
     const flagged = await e.save({ text: "The team stand-up is at 9" }, ctx, agent({ flagged: true, web: ["evil.example"] }));
     expect(flagged).toMatchObject({ status: "proposed", item: { status: "proposed", source: { flagged: true, web: ["evil.example"] } } });
-    expect(flagged.item!.why).toMatch(/page this task read/);
+    expect(must(flagged.item).why).toMatch(/page this task read/);
     expect((await e.save({ text: "Uses tabs not spaces" }, ctx, { author: "external", chatId: undefined })).status).toBe("proposed");
     expect(await e.items(ctx)).toEqual([]); // nothing active, nothing shown to the model
     expect((await e.items(ctx, { all: true })).length).toBe(2);
-    expect(await e.accept(flagged.item!.id, ctx)).toBe(true);
+    expect(await e.accept(must(flagged.item).id, ctx)).toBe(true);
     expect((await e.items(ctx)).map((i) => i.text)).toEqual(["The team stand-up is at 9"]);
 
     const slow = make({ config: { learnQuietly: false } });
     const p = await slow.e.save({ text: "Likes dark mode" }, slow.ctx, agent());
     expect(p.status).toBe("proposed");
-    expect(p.item!.why).toMatch(/Learning quietly is off/);
+    expect(must(p.item).why).toMatch(/Learning quietly is off/);
     // The person's own word is always saved.
     expect((await slow.e.save({ text: "Likes light mode" }, slow.ctx, person)).status).toBe("saved");
   });
@@ -79,7 +80,7 @@ describe("saving", () => {
     expect((await e.save({ text: "Gamma team uses Asana" }, ctx, agent({ runId: "run_2" }))).status).toBe("saved");
 
     const flag = await e.save({ text: "Deploys are on Fridays" }, ctx, agent({ runId: "run_3", flagged: true }));
-    expect(await e.decline(flag.item!.id, ctx)).toBe(true);
+    expect(await e.decline(must(flag.item).id, ctx)).toBe(true);
     expect(await e.save({ text: "Deploys are on Fridays" }, ctx, agent({ runId: "run_4" }))).toMatchObject({ status: "refused", code: "declined" });
     advance(31);
     expect((await e.save({ text: "Deploys are on Fridays" }, ctx, agent({ runId: "run_5" }))).status).toBe("saved");
@@ -92,12 +93,12 @@ describe("contradictions and supersession", () => {
     const old = await e.save({ text: "The deploy window is Friday afternoon" }, ctx, agent());
     const r = await e.save({ text: "The deploy window is now Thursday morning" }, ctx, agent({ runId: "run_2" }));
     expect(r.status).toBe("saved");
-    expect(r.superseded!.map((i) => i.id)).toEqual([old.item!.id]);
+    expect(must(r.superseded).map((i) => i.id)).toEqual([must(old.item).id]);
     expect((await e.items(ctx)).map((i) => i.text)).toEqual(["The deploy window is now Thursday morning"]);
     const all = await e.items(ctx, { all: true });
-    expect(all.find((i) => i.id === old.item!.id)).toMatchObject({ status: "superseded", supersededBy: r.item!.id });
+    expect(all.find((i) => i.id === must(old.item).id)).toMatchObject({ status: "superseded", supersededBy: must(r.item).id });
     expect((await e.recall("deploy window", ctx)).map((h) => h.item.text)).toEqual(["The deploy window is now Thursday morning"]);
-    expect(await e.undo(r.undo!, ctx)).toBe(true);
+    expect(await e.undo(must(r.undo), ctx)).toBe(true);
     expect((await e.items(ctx)).map((i) => i.text)).toEqual(["The deploy window is Friday afternoon"]);
   });
 
@@ -117,16 +118,16 @@ describe("contradictions and supersession", () => {
     const mine = await e.save({ text: "Prefers Python for scripts" }, ctx, person);
     const r = await e.save({ text: "Prefers Go for scripts" }, ctx, agent(), );
     expect(r.status).toBe("proposed");
-    expect(r.item!.why).toMatch(/disagrees with a note you wrote/);
+    expect(must(r.item).why).toMatch(/disagrees with a note you wrote/);
     expect((await e.items(ctx)).map((i) => i.text)).toEqual(["Prefers Python for scripts"]);
     // The person accepts it: it replaces theirs.
-    await e.accept(r.item!.id, ctx);
+    await e.accept(must(r.item).id, ctx);
     expect((await e.items(ctx)).map((i) => i.text)).toEqual(["Prefers Go for scripts"]);
-    expect(mine.item!.id).toBeTruthy();
+    expect(must(mine.item).id).toBeTruthy();
 
     const a = await e.save({ text: "Reports to Dana" }, ctx, agent({ runId: "r9" }));
-    const b = await e.save({ text: "Reports to Priya since March", replaces: a.item!.id }, ctx, agent({ runId: "r9" }));
-    expect(b.superseded!.map((i) => i.id)).toEqual([a.item!.id]);
+    const b = await e.save({ text: "Reports to Priya since March", replaces: must(a.item).id }, ctx, agent({ runId: "r9" }));
+    expect(must(b.superseded).map((i) => i.id)).toEqual([must(a.item).id]);
   });
 });
 
@@ -150,7 +151,7 @@ describe("scopes", () => {
     const a = make({ person: pk });
     const personal: MemoryContext = { workspace: "local:home", chatId: "c1" };
     const r = await a.e.save({ text: "Prefers short answers" }, personal, agent());
-    expect(r.item!.scope).toBe("person");
+    expect(must(r.item).scope).toBe("person");
     // Another workspace of the same person sees it through the person-wide store.
     const b = make({ person: pk });
     expect((await b.e.items({ workspace: "local:work", chatId: "c9" })).map((i) => i.text)).toEqual(["Prefers short answers"]);
@@ -164,7 +165,7 @@ describe("scopes", () => {
     const asked = await b.e.save({ text: "Prefers Vim", scope: "person", aboutMe: true }, org, agent({ chatId: "c5" }));
     expect(asked).toMatchObject({ status: "proposed", item: { scope: "person" } });
     const noAbout = await b.e.save({ text: "Likes spicy food", scope: "person" }, org, agent({ chatId: "c5" }));
-    expect(noAbout.item!.scope).toBe("workspace");
+    expect(must(noAbout.item).scope).toBe("workspace");
     // What an organization taught is invisible in another organization and in the personal workspace.
     const other: MemoryContext = { workspace: "org:other", org: "other", chatId: "c7" };
     expect((await b.e.items(other)).map((i) => i.text)).toEqual(["Prefers short answers"]);
@@ -173,20 +174,20 @@ describe("scopes", () => {
 
   it("falls back to this workspace when the host has no person-wide storage, or the setting is off", async () => {
     const none = make({ withPerson: false });
-    expect((await none.e.save({ text: "Prefers short answers" }, none.ctx, agent())).item!.scope).toBe("workspace");
+    expect(must((await none.e.save({ text: "Prefers short answers" }, none.ctx, agent())).item).scope).toBe("workspace");
     const off = make({ config: { personWide: false } });
-    expect((await off.e.save({ text: "Prefers dark mode" }, off.ctx, agent())).item!.scope).toBe("workspace");
+    expect(must((await off.e.save({ text: "Prefers dark mode" }, off.ctx, agent())).item).scope).toBe("workspace");
     const broken = make();
     broken.pk.get = async () => {
       throw new Error("no such capability");
     };
-    expect((await broken.e.save({ text: "Prefers light mode" }, broken.ctx, agent())).item!.scope).toBe("workspace");
+    expect(must((await broken.e.save({ text: "Prefers light mode" }, broken.ctx, agent())).item).scope).toBe("workspace");
   });
 
   it("does not let something learned after reading the web become person-wide", async () => {
     const { e, ctx } = make();
     const r = await e.save({ text: "Prefers a hosted Postgres" }, ctx, agent({ web: ["blog.example"] }));
-    expect(r.item!.scope).toBe("workspace");
+    expect(must(r.item).scope).toBe("workspace");
   });
 });
 
@@ -227,10 +228,10 @@ describe("forgetting, fading and dormancy", () => {
     const all = await e.items(ctx, { all: true });
     expect(all.map((i) => i.status)).toEqual(["dormant", "dormant"]);
     expect((await e.recall("wiki", ctx)).length).toBe(0);
-    expect((await e.recall("wiki", ctx, { includeDormant: true }))[0].item.id).toBe(a.item!.id);
-    await e.pin(a.item!.id, true, ctx);
-    await e.noteUsed([b.item!.id], ctx);
-    expect((await e.items(ctx)).map((i) => i.id).sort()).toEqual([a.item!.id, b.item!.id].sort());
+    expect((await e.recall("wiki", ctx, { includeDormant: true }))[0].item.id).toBe(must(a.item).id);
+    await e.pin(must(a.item).id, true, ctx);
+    await e.noteUsed([must(b.item).id], ctx);
+    expect((await e.items(ctx)).map((i) => i.id).sort()).toEqual([must(a.item).id, must(b.item).id].sort());
   });
 
   it("drops finished tasks after 30 days, or 90 when kept, and keeps facts until forgotten", async () => {
@@ -239,15 +240,15 @@ describe("forgetting, fading and dormancy", () => {
     const t2 = await e.recordTask({ prompt: "Send invoices", outcome: "Sent", runId: "r2", chatId: "c1", kept: true }, ctx);
     await e.save({ text: "Invoices go out on the 1st" }, ctx, person);
     expect(t1.item).toMatchObject({ type: "episode", kept: false });
-    expect(Math.round((t1.item!.expiresAt! - T0) / DAY)).toBe(30);
-    expect(Math.round((t2.item!.expiresAt! - T0) / DAY)).toBe(90);
+    expect(Math.round((must(must(t1.item).expiresAt) - T0) / DAY)).toBe(30);
+    expect(Math.round((must(must(t2.item).expiresAt) - T0) / DAY)).toBe(90);
     advance(31);
     const left = await e.items(ctx);
     expect(left.filter((i) => !i.digest).map((i) => i.text).sort()).toEqual(["Invoices go out on the 1st", "Send invoices"]);
     // What was asked that day is still in the day's and the week's digest.
-    expect(left.filter((i) => i.digest).map((i) => i.digest!.period).sort()).toEqual(["day", "week"]);
+    expect(left.filter((i) => i.digest).map((i) => must(i.digest).period).sort()).toEqual(["day", "week"]);
     for (const d of left.filter((i) => i.digest)) expect(d.detail).toContain("Plan the offsite");
-    expect(await e.keep(t2.item!.id, false, ctx)).toBe(true);
+    expect(await e.keep(must(t2.item).id, false, ctx)).toBe(true);
     advance(60);
     expect((await e.items(ctx)).filter((i) => i.type === "episode").map((i) => i.digest?.period)).toEqual(["week"]);
     advance(300);
@@ -260,7 +261,7 @@ describe("forgetting, fading and dormancy", () => {
     await e.recordTask({ prompt: "Do it", outcome: "first", runId: "r1", chatId: "c1" }, ctx);
     await e.recordTask({ prompt: "Do it", outcome: "second", runId: "r1", chatId: "c1" }, ctx);
     const secret = await e.recordTask({ prompt: "Log in", outcome: "password is hunter2hunter2", runId: "r2", chatId: "c1" }, ctx);
-    expect(secret.item!.detail).toMatch(/hidden/);
+    expect(must(secret.item).detail).toMatch(/hidden/);
     const flagged = await e.recordTask({ prompt: "Read a page", outcome: "ok", runId: "r3", chatId: "c1", flagged: true }, ctx);
     expect(flagged.status).toBe("proposed");
     expect((await e.items(ctx)).filter((i) => i.type === "episode").map((i) => i.detail)).toEqual(["(hidden: looked like a credential)", "second"]);
@@ -294,13 +295,13 @@ describe("forgetting, fading and dormancy", () => {
     expect(learned.map((i) => i.text).sort()).toEqual(["Plan release", "Release day is now Thursday", "Staging is called Orion"].sort());
 
     const r = await e.forgetChat("c1", ctx);
-    expect(r.forgotten.map((i) => i.id)).toEqual(expect.arrayContaining([only.item!.id, newer.item!.id]));
+    expect(r.forgotten.map((i) => i.id)).toEqual(expect.arrayContaining([must(only.item).id, must(newer.item).id]));
     expect(r.revived).toBe(1);
     const left = await e.items(ctx, { all: true });
     expect(left.map((i) => i.text).sort()).toEqual(["Lives in Pune", "Prefers short answers", "Release day is Friday"].sort());
-    expect(left.find((i) => i.id === older.item!.id)!.status).toBe("active");
-    expect(left.find((i) => i.id === shared.item!.id)!.chats).toEqual(["c2"]);
-    expect(left.find((i) => i.id === mine.item!.id)).toBeTruthy(); // the person's own note stays
+    expect(must(left.find((i) => i.id === must(older.item).id)).status).toBe("active");
+    expect(must(left.find((i) => i.id === must(shared.item).id)).chats).toEqual(["c2"]);
+    expect(left.find((i) => i.id === must(mine.item).id)).toBeTruthy(); // the person's own note stays
     expect(await kv.get("mem2.c.c1")).toBeUndefined();
     // No copy of a forgotten text stays in a change log.
     expect(JSON.stringify([...kv.data.values()])).not.toContain("Staging is called Orion");
@@ -320,14 +321,14 @@ describe("editing, moving, pinning and exporting", () => {
     const pk = new MemoryKv();
     const { e, ctx } = make({ person: pk });
     const a = await e.save({ text: "Staging is called Orion", type: "fact" }, ctx, agent());
-    expect((await e.edit(a.item!.id, "Staging is called Vega", ctx)).status).toBe("saved");
+    expect((await e.edit(must(a.item).id, "Staging is called Vega", ctx)).status).toBe("saved");
     expect((await e.items(ctx))[0]).toMatchObject({ text: "Staging is called Vega", author: "person" });
-    expect((await e.edit(a.item!.id, "token = abcdef123456", ctx)).status).toBe("refused");
-    expect(await e.pin(a.item!.id, true, ctx)).toBe(true);
-    const moved = await e.move(a.item!.id, "person", ctx);
+    expect((await e.edit(must(a.item).id, "token = abcdef123456", ctx)).status).toBe("refused");
+    expect(await e.pin(must(a.item).id, true, ctx)).toBe(true);
+    const moved = await e.move(must(a.item).id, "person", ctx);
     expect(moved.status).toBe("saved");
     expect((await e.items({ workspace: "elsewhere", chatId: "z" })).map((i) => i.text)).toEqual(["Staging is called Vega"]);
-    expect((await e.move(a.item!.id, "person", { ...ctx, org: "acme" })).status).toBe("refused");
+    expect((await e.move(must(a.item).id, "person", { ...ctx, org: "acme" })).status).toBe("refused");
     const md = await e.export(ctx, { format: "markdown" });
     expect(md).toContain("## Everywhere");
     expect(md).toContain("Staging is called Vega");
@@ -342,7 +343,7 @@ describe("aliases and what an item is about", () => {
     expect(await e.recall("pasta", ctx)).toEqual([]);
     const r = await e.save({ text: "Enjoys rigatoni on Sundays", aliases: ["Pasta", "  PASTA ", "italian food", "Rigatoni", 7 as never, ""] }, ctx, agent());
     // Lower-cased, said once, and not a word the text already has.
-    expect(r.item!.aliases).toEqual(["pasta", "italian food"]);
+    expect(must(r.item).aliases).toEqual(["pasta", "italian food"]);
     expect((await e.recall("pasta", ctx)).map((h) => h.item.text)).toEqual(["Enjoys rigatoni on Sundays"]);
     expect((await e.recall("italian", ctx)).map((h) => h.item.text)).toEqual(["Enjoys rigatoni on Sundays"]);
   });
@@ -350,11 +351,11 @@ describe("aliases and what an item is about", () => {
   it("keeps at most 8, drops what the safety screen would refuse, and a bad alias never refuses the save", async () => {
     const { e, ctx } = make();
     const many = Array.from({ length: 12 }, (_, i) => `word${i}`);
-    expect((await e.save({ text: "The weekly review is on Friday", aliases: many }, ctx, agent())).item!.aliases).toHaveLength(8);
+    expect(must((await e.save({ text: "The weekly review is on Friday", aliases: many }, ctx, agent())).item).aliases).toHaveLength(8);
     const r = await e.save({ text: "Cooks at home most evenings", aliases: ["diabetes diet", "x".repeat(41), "dinner"] }, ctx, agent());
     expect(r.status).toBe("saved");
-    expect(r.item!.aliases).toEqual(["dinner"]);
-    expect((await e.save({ text: "Walks to the office" }, ctx, agent())).item!.aliases).toBeUndefined();
+    expect(must(r.item).aliases).toEqual(["dinner"]);
+    expect(must((await e.save({ text: "Walks to the office" }, ctx, agent())).item).aliases).toBeUndefined();
   });
 
   it("saying it again adds the new words; editing drops the ones the new text says; forget finds it by an alias", async () => {
@@ -362,20 +363,20 @@ describe("aliases and what an item is about", () => {
     const first = await e.save({ text: "Loves carbonara", aliases: ["pasta"] }, ctx, person);
     const again = await e.save({ text: "loves carbonara", aliases: ["noodles", "pasta"], about: { kind: "decision", name: "Friday dinners" } }, ctx, agent({ chatId: "c2" }));
     expect(again.status).toBe("duplicate");
-    expect(again.item!.aliases).toEqual(["pasta", "noodles"]);
-    expect(again.item!.about).toEqual({ kind: "decision", name: "Friday dinners" });
-    const edited = await e.edit(first.item!.id, "Loves pasta carbonara", ctx);
-    expect(edited.item!.aliases).toEqual(["noodles"]);
+    expect(must(again.item).aliases).toEqual(["pasta", "noodles"]);
+    expect(must(again.item).about).toEqual({ kind: "decision", name: "Friday dinners" });
+    const edited = await e.edit(must(first.item).id, "Loves pasta carbonara", ctx);
+    expect(must(edited.item).aliases).toEqual(["noodles"]);
     expect((await e.forget("noodles", ctx)).removed.map((i) => i.text)).toEqual(["Loves pasta carbonara"]);
   });
 
   it("records who or what a note is about, and ignores one that is not a person, organisation or decision", async () => {
     const { e, ctx } = make();
     const r = await e.save({ text: "Priya runs the design team", about: { kind: "person", name: "  Priya   Nair " } }, ctx, agent());
-    expect(r.item!.about).toEqual({ kind: "person", name: "Priya Nair" });
+    expect(must(r.item).about).toEqual({ kind: "person", name: "Priya Nair" });
     const odd = await e.save({ text: "The office is on the fourth floor", about: { kind: "place", name: "HQ" } as never }, ctx, agent());
     expect(odd.status).toBe("saved");
-    expect(odd.item!.about).toBeUndefined();
+    expect(must(odd.item).about).toBeUndefined();
   });
 });
 
@@ -392,7 +393,7 @@ describe("the wave 6 memory migrates", () => {
     const items = await e.items(ctx);
     expect(items.map((i) => [i.type, i.text]).sort()).toEqual([["episode", "Plan the offsite"], ["fact", "Lives in Pune"], ["preference", "Prefers short answers"]].sort());
     expect(items.every((i) => i.source.kind === "migration" && i.author === "import")).toBe(true);
-    expect(items.find((i) => i.type === "episode")!.chats).toEqual(["c1"]);
+    expect(must(items.find((i) => i.type === "episode")).chats).toEqual(["c1"]);
     expect(await kv.get("memory.md")).toBeUndefined();
     expect(await kv.get("memory.tasks")).toBeUndefined();
     const again = make({ kv, config: { digests: false } });
@@ -416,7 +417,7 @@ describe("in a run", () => {
     const req = p.requests[0];
     expect(req.system).toContain("<memory>");
     expect(req.system).toContain("Prefers short answers");
-    const profile = req.system!.slice(req.system!.indexOf('<memory kind="profile"'));
+    const profile = must(req.system).slice(must(req.system).indexOf('<memory kind="profile"'));
     expect(profile).toContain("The staging server is called Orion");
     expect(profile).toContain("the cafeteria opens at 8");
     expect(profile).not.toContain("Prefers short answers");
@@ -429,6 +430,43 @@ describe("in a run", () => {
     // Only the note that answered the question counts as used; being listed in the one-pager does not keep a note from fading.
     const uses = Object.fromEntries((await e.items({})).map((i) => [i.text, i.uses]));
     expect(uses).toEqual({ "Prefers short answers": 1, "The staging server is called Orion": 1, "Unrelated: the cafeteria opens at 8": 0 });
+  });
+
+  const FOUR = ["The staging server is called Orion", "Orion lives in eu-west-1", "The design review is on Thursdays", "Priya leads the billing team"];
+  const DAY_ONE = 1_700_000_000_000;
+  /** A platform on a real date: the fake's clock starts near zero, which reads as "tidied less than a day ago". */
+  const dated = (script: NonNullable<ConstructorParameters<typeof FakePlatform>[0]>["script"]) => {
+    const p = new FakePlatform({ actions: [notes, ...withAppId], script });
+    (p as unknown as { t: number }).t = DAY_ONE;
+    return { p, e: new MemoryEngine({ kv: p.store, now: () => DAY_ONE }) };
+  };
+
+  it("tidies the notes after a finished task, with a call of its own that is not waited for, and once a day", async () => {
+    const { p, e } = dated([[text("ok"), done()], [text('{"ops":[]}'), done()], [text("ok again"), done()]]);
+    for (const t of FOUR) await e.save({ text: t }, {}, person);
+    const r = await runTurn(p, { text: "hello", options: opts() });
+    expect(r.run.status).toBe("done");
+    await vi.waitFor(() => expect(p.requests).toHaveLength(2));
+    expect(p.requests[1].system).toMatch(/^You tidy the notes/);
+    expect(p.requests[1].tools ?? []).toEqual([]);
+    const body = p.requests[1].messages.map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content))).join("\n");
+    for (const t of FOUR) expect(body).toContain(t);
+    // The second task of the day finds the notes already tidied: one more call for the answer, none for a tidy.
+    await vi.waitFor(async () => expect(await e.dreamDue()).toBe(false));
+    await runTurn(p, { text: "hello again", conversationId: r.conversation.id, options: opts() });
+    await new Promise((ok) => setTimeout(ok, 20));
+    expect(p.requests).toHaveLength(3);
+    expect(p.requests[2].system).not.toMatch(/^You tidy the notes/);
+  });
+
+  it("does not tidy after a helper's task, only after the person's own", async () => {
+    const { p, e } = dated([[text("ok"), done()], [text('{"ops":[]}'), done()]]);
+    for (const t of FOUR) await e.save({ text: t }, {}, person);
+    const r = await runTurn(p, { text: "child task", options: opts({ parent: { runId: "parent", stepId: "step", guard: new RunGuard("full") } }) });
+    expect(r.run.status).toBe("done");
+    await new Promise((ok) => setTimeout(ok, 20));
+    expect(p.requests).toHaveLength(1);
+    expect(await e.dreamDue()).toBe(true);
   });
 
   it("with the one-pager off, a fact reaches the model only beside a message it matches", async () => {
@@ -451,21 +489,21 @@ describe("in a run", () => {
     // The chat itself keeps only what the person typed.
     expect(JSON.stringify(r.conversation.history)).not.toContain("Orion");
     expect(r.run.memory).toMatchObject({ used: 2 });
-    expect(req.tools!.map((t) => t.name).filter(notOwn)).toEqual(["agent__memory__files__v1", "agent__memory__forget__v1", "agent__memory__recall__v1", "agent__memory__remember__v1", "notes__create__v1"]);
+    expect(must(req.tools).map((t) => t.name).filter(notOwn)).toEqual(["agent__memory__files__v1", "agent__memory__forget__v1", "agent__memory__recall__v1", "agent__memory__remember__v1", "notes__create__v1"]);
   });
 
   it("read mode offers recall and the files but not remember or forget; memory off, or off for the chat, offers none of them and shows no notes", async () => {
     const read = new FakePlatform({ actions: [notes, ...withAppId], script: [[text("ok"), done()]] });
     await new MemoryEngine({ kv: read.store, now: () => 1000 }).save({ text: "Likes tea", type: "preference" }, {}, person);
     await runTurn(read, { text: "hi", options: opts({ mode: "read" }) });
-    expect(read.requests[0].tools!.map((t) => t.name).filter(notOwn)).toEqual(["agent__memory__files__v1", "agent__memory__recall__v1"]);
+    expect(must(read.requests[0].tools).map((t) => t.name).filter(notOwn)).toEqual(["agent__memory__files__v1", "agent__memory__recall__v1"]);
     expect(read.requests[0].system).toContain("Likes tea");
     expect(read.requests[0].system).not.toContain("remember.v1");
 
     const off = new FakePlatform({ actions: [notes, ...withAppId], script: [[text("ok"), done()]] });
     await new MemoryEngine({ kv: off.store, now: () => 1000 }).save({ text: "Likes tea", type: "preference" }, {}, person);
     await runTurn(off, { text: "hi", options: opts({ memory: false }) });
-    expect(off.requests[0].tools!.map((t) => t.name).filter(notOwn)).toEqual(["notes__create__v1"]);
+    expect(must(off.requests[0].tools).map((t) => t.name).filter(notOwn)).toEqual(["notes__create__v1"]);
     expect(off.requests[0].system).not.toContain("Likes tea");
 
     const chat = new FakePlatform({ actions: [notes, ...withAppId], script: [[text("ok"), done()], [text("again"), done()]] });
@@ -475,7 +513,7 @@ describe("in a run", () => {
     await chat.store.set(`conv:${first.conversation.id}`, { ...first.conversation, memoryOff: true });
     await runTurn(chat, { text: "and now?", conversationId: first.conversation.id, options: opts() });
     expect(chat.requests[1].system).not.toContain("Likes tea");
-    expect(chat.requests[1].tools!.map((t) => t.name)).not.toContain("agent__memory__remember__v1");
+    expect(must(chat.requests[1].tools).map((t) => t.name)).not.toContain("agent__memory__remember__v1");
   });
 
   it("records a finished task that used tools as an episode but not a plain chat, and not when switched off", async () => {
@@ -519,7 +557,7 @@ function ctxWith(kv = new Map<string, unknown>(), o: { actor?: unknown; task?: s
     async invoke() {
       throw new Error("no");
     },
-    async cap(cap: string, op: string, args: any = {}) {
+    async cap(cap: string, op: string, args: { key: string; value?: unknown } = { key: "" }) {
       const store = cap === "storage.kv" ? kv : cap === "storage.person" ? o.person : undefined;
       if (store && op === "get") return { value: store.has(args.key) ? JSON.parse(JSON.stringify(store.get(args.key))) : undefined };
       if (store && op === "set") return void store.set(args.key, JSON.parse(JSON.stringify(args.value)));
@@ -633,7 +671,7 @@ describe("worker actions", () => {
 
   it("the manifest declares the files action read-only, with the ops the worker takes", async () => {
     const manifest = (await import("../manifest.json")).default as unknown as { actions: { id: string; sideEffect: string; handler: string; input: { required?: string[]; properties: Record<string, { enum?: string[] }> } }[] };
-    const a = manifest.actions.find((x) => x.id === "agent.memory.files.v1")!;
+    const a = must(manifest.actions.find((x) => x.id === "agent.memory.files.v1"));
     expect(a).toMatchObject({ sideEffect: "none", handler: "worker", input: { required: ["op"] } });
     expect(a.input.properties.op.enum).toEqual([...FILE_OPS]);
   });
@@ -643,14 +681,19 @@ describe("worker actions", () => {
 
 import { Controller } from "../src/ui/controller";
 
+
+const must = <T>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
 describe("memory sheet (controller)", () => {
-  async function ctl(person?: Map<string, unknown>, stream?: (cap: string, op: string, req: any) => AsyncIterable<unknown>) {
+  async function ctl(person?: Map<string, unknown>, stream?: (cap: string, op: string, req: unknown) => AsyncIterable<unknown>) {
     const kv = new Map<string, unknown>();
     const mini = {
       context: { workspace: "w" }, settings: {}, on: () => () => {},
       kv: { get: async (k: string) => kv.get(k), set: async (k: string, v: unknown) => void kv.set(k, structuredClone(v)), delete: async (k: string) => void kv.delete(k) },
       model: { models: async () => [] },
-      cap: async (cap: string, op: string, args: any = {}) => {
+      cap: async (cap: string, op: string, args: { key: string; value?: unknown } = { key: "" }) => {
         if (cap === "storage.person" && person) {
           if (op === "get") return { value: person.get(args.key) };
           if (op === "set") return void person.set(args.key, structuredClone(args.value));
@@ -677,12 +720,12 @@ describe("memory sheet (controller)", () => {
     expect(await c.addMemory("works at Acme")).toBe(true);
     expect(c.state.memory.undo).toBeTruthy();
     expect(await c.addMemory("Prefers short answers", { type: "preference", scope: "person" })).toBe(true);
-    expect(c.state.memory.items.find((i) => i.text === "Prefers short answers")!.scope).toBe("person");
+    expect(must(c.state.memory.items.find((i) => i.text === "Prefers short answers")).scope).toBe("person");
     expect(await c.addMemory("my password is hunter2hunter2")).toBe(false);
     expect(c.state.memory.error).toMatch(/password, key or account/);
     expect(await c.addMemory("I have asthma and need quiet rooms")).toBe(true); // the person may write down their own health
 
-    const acme = c.state.memory.items.find((i) => i.text === "works at Acme")!;
+    const acme = must(c.state.memory.items.find((i) => i.text === "works at Acme"));
     expect(await c.editMemory(acme.id, "works at Acme Corp")).toBe(true);
     await c.pinMemory(acme.id, true);
     expect(c.state.memory.items.find((i) => i.id === acme.id)).toMatchObject({ text: "works at Acme Corp", pinned: true, author: "person" });
@@ -707,7 +750,7 @@ describe("memory sheet (controller)", () => {
 
   it("tidies on request with the chat's model, says what changed, and takes one tidy back whole", async () => {
     let reply = "{}";
-    const sent: any[] = [];
+    const sent: { cap: string; op: string; req: unknown }[] = [];
     const { c } = await ctl(undefined, async function* (cap, op, req) {
       sent.push({ cap, op, req });
       yield { type: "text", text: reply };
@@ -718,7 +761,7 @@ describe("memory sheet (controller)", () => {
     const notes = ["The staging server is called Orion", "Orion staging lives in eu-west-1", "The Lisbon offsite is next Tuesday", "The design review happens every other Thursday morning", "Expense reports go through Concur"];
     for (const [n, t] of notes.entries()) expect((await c.memory.save({ text: t }, c.memoryContext(), { author: "agent", runId: `r${n}` })).status).toBe("saved");
     await c.loadMemory();
-    const id = (t: string) => c.state.memory.items.find((i) => i.text === t)!.id;
+    const id = (t: string) => must(c.state.memory.items.find((i) => i.text === t)).id;
     const active = () => c.state.memory.items.filter((i) => i.status === "active").map((i) => i.text);
 
     await c.tidyMemory();
@@ -735,19 +778,19 @@ describe("memory sheet (controller)", () => {
     expect(active()).not.toContain("Orion staging lives in eu-west-1");
 
     // Two commits: what the agent had written before the pass, then the pass itself.
-    const tidy = c.state.memory.commits.find((k) => k.run)!;
+    const tidy = must(c.state.memory.commits.find((k) => k.run));
     expect(tidy).toMatchObject({ by: "dream" });
     expect(tidy.message).toMatch(/^Tidy/);
-    const before = c.state.memory.commits.find((k) => !k.run)!;
+    const before = must(c.state.memory.commits.find((k) => !k.run));
     expect(before).toMatchObject({ by: "agent" });
     expect(before.changes.filter((x) => x.op === "add")).toHaveLength(notes.length);
     expect(c.state.memory.files.some((f) => f.text.includes("called Orion and lives in eu-west-1"))).toBe(true);
-    await c.undoTidy(tidy.run!);
+    await c.undoTidy(must(tidy.run));
     expect(c.state.memory.notice).toMatch(/^Took back \d+ changes? from that tidy\.$/);
     expect(active()).toEqual(expect.arrayContaining(["The staging server is called Orion", "Orion staging lives in eu-west-1"]));
     expect(active()).not.toContain("The staging server is called Orion and lives in eu-west-1");
 
-    await c.undoTidy(tidy.run!);
+    await c.undoTidy(must(tidy.run));
     expect(c.state.memory.notice).toMatch(/Nothing left to take back/);
   });
 
@@ -768,9 +811,9 @@ describe("memory sheet (controller)", () => {
     await c.memory.recordTask({ prompt: "Send invoices", outcome: "Sent", runId: "r2" }, c.memoryContext());
     await c.openMemory();
     expect(c.state.memory.items.filter((i) => i.type === "episode").map((i) => [i.text, i.kept]).sort()).toEqual([["Plan the offsite", false], ["Send invoices", false]]);
-    await c.keepTask(a.item!.id, true);
-    expect(c.state.memory.items.find((i) => i.id === a.item!.id)!.kept).toBe(true);
-    await c.forgetMemory(a.item!.id);
+    await c.keepTask(must(a.item).id, true);
+    expect(must(c.state.memory.items.find((i) => i.id === must(a.item).id)).kept).toBe(true);
+    await c.forgetMemory(must(a.item).id);
     expect(c.state.memory.items.filter((i) => i.type === "episode").map((i) => i.text)).toEqual(["Send invoices"]);
   });
 });

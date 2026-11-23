@@ -71,15 +71,14 @@ export function slug(s: string, max = 48): string {
 function mark(s: string): string {
   let h = 0x811c9dc5;
   for (const ch of s.normalize("NFKC").toLowerCase().trim()) {
-    h ^= ch.codePointAt(0)!;
+    h ^= ch.codePointAt(0) ?? 0;
     h = Math.imul(h, 0x01000193) >>> 0;
   }
   return h.toString(36).padStart(7, "0");
 }
 
 /** A name's file: the same for "Priya Nair" and "priya nair", different for two names a slug would flatten. */
-// eslint-disable-next-line no-control-regex
-const named = (name: string): string => (/[^\x00-\x7f]/.test(name) ? `${slug(name, 40)}-${mark(name)}` : slug(name));
+const named = (name: string): string => (/\P{ASCII}/u.test(name) ? `${slug(name, 40)}-${mark(name)}` : slug(name));
 
 const tail = (id: string): string => id.replace(/[^a-z0-9]/gi, "").slice(-6).toLowerCase() || "x";
 

@@ -82,7 +82,7 @@ export function commitTree(hist: History, entries: readonly TreeEntry[], meta: {
   const commit: Commit = { id: meta.id, at: meta.at, by: meta.by, message: meta.message ? `${meta.message} (${summarise(changes)})` : summarise(changes), ...(meta.run ? { run: meta.run } : {}), changes };
   hist.commits.push(commit);
   hist.head = Object.fromEntries(entries.map((e) => [e.id, { path: e.path, text: e.text }]));
-  fit(hist);
+  trimHistory(hist);
   return commit;
 }
 
@@ -108,7 +108,7 @@ export function prune(hist: History, held: ReadonlySet<string>): boolean {
 }
 
 /** Keeps the newest commits that fit the count and the room given; the oldest go first. */
-export function fit(hist: History, bytes = HIST_BYTES): void {
+export function trimHistory(hist: History, bytes = HIST_BYTES): void {
   if (hist.commits.length > HIST_COMMITS) hist.commits = hist.commits.slice(-HIST_COMMITS);
   let size = JSON.stringify(hist).length;
   while (size > bytes && hist.commits.length) {

@@ -247,11 +247,13 @@ export class MemoryEngine {
 
   /** Records a stored shard as a commit, when its tree differs from the last one. History is a record, never a reason to fail. */
   private async record(l: Loc, shard: Shard, ctx: MemoryContext, meta: { id: string; at: number; by: string; message?: string; run?: string }): Promise<void> {
-    const hist = await this.loadHist(l);
-    if (!hist) return;
+    const store = this.storeOf(l);
+    const key = histKey(l);
+    const hist = store && key ? await this.loadHist(l) : undefined;
+    if (!store || !key || !hist) return;
     prune(hist, new Set(shard.items.map((i) => i.id)));
     if (!commitTree(hist, this.tree(shard, meta.at, ctx), meta)) return;
-    await this.storeOf(l)!.set(histKey(l)!, hist).catch(() => undefined);
+    await store.set(key, hist).catch(() => undefined);
   }
 
   private async indexProject(id: string): Promise<void> {
@@ -593,15 +595,19 @@ export class MemoryEngine {
       // Status: who may save quietly (D17).
       let status: MemoryItem["status"] = "active";
       let why = place.why;
-      if (who.author === "external") (status = "proposed"), (why ??= "Suggested by another tool through the CLI or MCP.");
+      const ask = (reason: string): void => {
+        status = "proposed";
+        why ??= reason;
+      };
+      if (who.author === "external") ask("Suggested by another tool through the CLI or MCP.");
       else if (who.author === "agent" || who.author === "dream") {
-        if (who.hold) (status = "proposed"), (why ??= who.hold);
-        else if (who.flagged) (status = "proposed"), (why ??= "A page this task read tried to give the agent instructions, so nothing was saved on its own.");
-        else if (!cfg.learnQuietly) (status = "proposed"), (why ??= "Learning quietly is off, so the agent asks first.");
+        if (who.hold) ask(who.hold);
+        else if (who.flagged) ask("A page this task read tried to give the agent instructions, so nothing was saved on its own.");
+        else if (!cfg.learnQuietly) ask("Learning quietly is off, so the agent asks first.");
         else if (place.why) status = "proposed";
         if (status === "active" && who.web?.length) {
           const risk = webRisk(text);
-          if (risk) (status = "proposed"), (why ??= `Learned after reading ${who.web.slice(0, 2).join(", ")}, and ${risk}, so it waits for your OK.`);
+          if (risk) ask(`Learned after reading ${who.web.slice(0, 2).join(", ")}, and ${risk}, so it waits for your OK.`);
         }
         if (who.runId) {
           const mine = this.countRun(shard, who.runId) + (await this.countOther(loc, ctx, who.runId));
@@ -1011,7 +1017,7 @@ export class MemoryEngine {
       for (const i of visible) pool.set(i.id, structuredClone(i));
       const vetted = vetDream(plan, visible, this.cfg, o.shown);
       res.dropped.push(...vetted.dropped);
-      const home = (id: string) => shards.find((s) => s.shard.items.some((i) => i.id === id))!;
+      const home = (id: string) => shards.find((s) => s.shard.items.some((i) => i.id === id));
       const log = (s: Shard, op: LogEntry["op"], item: MemoryItem, before?: MemoryItem) =>
         s.log.push({ id: this.newId(), at: now, op, itemId: item.id, by: "dream", run: o.run, ...(before ? { before } : {}) });
       const source = (src: MemoryItem[]): Source => {
@@ -1040,11 +1046,17 @@ export class MemoryEngine {
           later.push(op);
           continue;
         }
-        const h = home(op.op === "merge" ? op.ids[0] : op.id);
-        const at = (id: string) => h.shard.items.find((i) => i.id === id)!;
+        // Every id was vetted against these same shards; a miss would mean a note went while the pass ran.
+        const ids = op.op === "merge" ? op.ids : [op.id];
+        const h = home(ids[0]);
+        const notes = ids.flatMap((id) => h?.shard.items.find((i) => i.id === id) ?? []);
+        if (!h || notes.length !== ids.length) {
+          res.dropped.push({ op, why: "the note is no longer there" });
+          continue;
+        }
         switch (op.op) {
           case "merge": {
-            const src = op.ids.map(at);
+            const src = notes;
             const aliases = mergeAliases(cleanAliases(src.flatMap((i) => i.aliases ?? []), op.text), op.aliases ?? []);
             if (mode === "propose") {
               propose(h, op, src, op.text, aliases, `Tidying up: one note in place of ${said(src)}.`);
@@ -1075,7 +1087,7 @@ export class MemoryEngine {
             break;
           }
           case "rewrite": {
-            const item = at(op.id);
+            const item = notes[0];
             if (mode === "propose") {
               propose(h, op, [item], op.text, mergeAliases(cleanAliases(item.aliases ?? [], op.text), op.aliases ?? []), `Tidying up: a shorter way to say ${said([item])}.`);
               break;
@@ -1091,7 +1103,7 @@ export class MemoryEngine {
             break;
           }
           case "alias": {
-            const item = at(op.id);
+            const item = notes[0];
             log(h.shard, "alias", item, structuredClone(item));
             item.aliases = mergeAliases(item.aliases, op.aliases);
             h.changed = true;
@@ -1099,7 +1111,7 @@ export class MemoryEngine {
             break;
           }
           case "about": {
-            const item = at(op.id);
+            const item = notes[0];
             log(h.shard, "alias", item, structuredClone(item));
             item.about = op.about;
             h.changed = true;
@@ -1111,7 +1123,7 @@ export class MemoryEngine {
               res.dropped.push({ op, why: "nothing is retired while the tidy only proposes" });
               break;
             }
-            const item = at(op.id);
+            const item = notes[0];
             log(h.shard, "retire", item, structuredClone(item));
             item.status = "dormant";
             item.dormantAt = now;

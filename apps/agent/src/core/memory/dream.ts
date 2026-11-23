@@ -203,7 +203,7 @@ export function vetDream(plan: DreamPlan, items: MemoryItem[], cfg: MemoryConfig
           no("the merged text says things the notes do not");
           break;
         }
-        src.forEach((i) => taken.add(i.id));
+        for (const i of src) taken.add(i.id);
         const aliases = cleanAliases(op.aliases, t);
         ops.push({ op: "merge", ids: src.map((i) => i.id), text: t, ...(aliases.length ? { aliases } : {}) });
         break;

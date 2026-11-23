@@ -1,8 +1,13 @@
 // The tree's history (design 6.6): what a commit records, and that nothing said about a note outlives the note.
 import { describe, expect, it } from "vitest";
-import { DEFAULT_MEMORY_CONFIG, HIST_COMMITS, MemoryEngine, commitTree, diffHead, emptyHistory, fit, mergeLogs, prune, readHistory, showCommit, summarise, type DreamOp, type MemoryContext, type MemoryItem, type TreeEntry, type Who } from "../src/core/memory";
+import { DEFAULT_MEMORY_CONFIG, HIST_COMMITS, MemoryEngine, commitTree, diffHead, emptyHistory, mergeLogs, prune, readHistory, trimHistory, showCommit, summarise, type DreamOp, type MemoryContext, type MemoryItem, type TreeEntry, type Who } from "../src/core/memory";
 import { MemoryKv } from "../src/core/store";
 
+
+const must = <T>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
 const T0 = 1_700_000_000_000;
 const e = (id: string, text: string, path = `knowledge/facts/${id}.md`): TreeEntry => ({ id, path, text });
 const day = (t: number) => new Date(t).toISOString().slice(0, 10);
@@ -10,10 +15,10 @@ const day = (t: number) => new Date(t).toISOString().slice(0, 10);
 describe("a commit", () => {
   it("records what was added, changed, moved and removed since the last one", () => {
     const h = emptyHistory();
-    const first = commitTree(h, [e("a", "Orion is staging"), e("b", "Deploys on Thursdays"), e("c", "Atlas ships in March", "workstreams/active/p.md")], { id: "k1", at: T0, by: "agent" })!;
+    const first = must(commitTree(h, [e("a", "Orion is staging"), e("b", "Deploys on Thursdays"), e("c", "Atlas ships in March", "workstreams/active/p.md")], { id: "k1", at: T0, by: "agent" }));
     expect(first.changes.map((c) => [c.op, c.itemId])).toEqual([["add", "a"], ["add", "b"], ["add", "c"]]);
     expect(first.message).toBe("3 added");
-    const second = commitTree(h, [e("a", "Orion is the staging server"), e("c", "Atlas ships in March", "workstreams/completed/p.md"), e("d", "Prefers short answers")], { id: "k2", at: T0 + 1, by: "dream", run: "d1", message: "Tidy" })!;
+    const second = must(commitTree(h, [e("a", "Orion is the staging server"), e("c", "Atlas ships in March", "workstreams/completed/p.md"), e("d", "Prefers short answers")], { id: "k2", at: T0 + 1, by: "dream", run: "d1", message: "Tidy" }));
     expect(second).toMatchObject({ id: "k2", by: "dream", run: "d1", message: "Tidy (1 added, 1 changed, 1 moved, 1 removed)" });
     expect(second.changes).toEqual([
       { itemId: "a", path: "knowledge/facts/a.md", op: "edit", before: "Orion is staging", after: "Orion is the staging server" },
@@ -45,7 +50,7 @@ describe("a commit", () => {
   it("reads as a diff", () => {
     const h = emptyHistory();
     commitTree(h, [e("a", "Orion is staging"), e("c", "Atlas ships in March", "workstreams/active/p.md")], { id: "k1", at: T0, by: "person, agent" });
-    const c = commitTree(h, [e("a", "Orion is the staging server"), e("c", "Atlas ships in March", "workstreams/completed/p.md")], { id: "k2", at: T0, by: "dream", message: "Tidy" })!;
+    const c = must(commitTree(h, [e("a", "Orion is the staging server"), e("c", "Atlas ships in March", "workstreams/completed/p.md")], { id: "k2", at: T0, by: "dream", message: "Tidy" }));
     expect(showCommit(c, day)).toBe([
       "commit k2", "By: dream", "Date: 2023-11-14", "", "    Tidy (1 changed, 1 moved)", "",
       "changed in knowledge/facts/a.md ^a", "- Orion is staging", "+ Orion is the staging server",
@@ -73,12 +78,12 @@ describe("what a history keeps", () => {
     const h = emptyHistory();
     for (let k = 0; k < HIST_COMMITS + 20; k++) commitTree(h, [e("a", `version ${k}`)], { id: `k${k}`, at: T0 + k, by: "agent" });
     expect(h.commits).toHaveLength(HIST_COMMITS);
-    expect(h.commits.at(-1)!.id).toBe(`k${HIST_COMMITS + 19}`);
+    expect(must(h.commits.at(-1)).id).toBe(`k${HIST_COMMITS + 19}`);
     expect(h.commits[0].id).toBe("k20");
-    fit(h, 2_000);
+    trimHistory(h, 2_000);
     expect(JSON.stringify(h).length).toBeLessThanOrEqual(2_000);
-    expect(h.commits.at(-1)!.id).toBe(`k${HIST_COMMITS + 19}`);
-    fit(h, 10);
+    expect(must(h.commits.at(-1)).id).toBe(`k${HIST_COMMITS + 19}`);
+    trimHistory(h, 10);
     expect(h.commits).toEqual([]);
     expect(h.head.a.text).toBe(`version ${HIST_COMMITS + 19}`);
   });
@@ -116,7 +121,7 @@ function make(o: { ctx?: Partial<MemoryContext> } = {}) {
   const ctx: MemoryContext = { workspace: "w1", chatId: "c1", ...o.ctx };
   let runs = 0;
   /** Each note comes from its own task, so the per-task save limit does not get in the way. */
-  const add = async (text: string, who: Who = { author: "agent", runId: `run_${++runs}`, chatId: "c1" }, extra: { scope?: MemoryItem["scope"]; type?: MemoryItem["type"] } = {}) => (await e.save({ text, scope: "workspace", ...extra }, ctx, who)).item!;
+  const add = async (text: string, who: Who = { author: "agent", runId: `run_${++runs}`, chatId: "c1" }, extra: { scope?: MemoryItem["scope"]; type?: MemoryItem["type"] } = {}) => must((await e.save({ text, scope: "workspace", ...extra }, ctx, who)).item);
   /** Everything the history keys hold, as stored. */
   const stored = () => JSON.stringify([...kv.data.entries(), ...pk.data.entries()].filter(([k]) => k === "mem2.hist" || k.startsWith("mem2.h.")));
   return { e, kv, pk, ctx, add, stored, advance: (hours: number) => (t += hours * 3_600_000) };
@@ -247,7 +252,7 @@ describe("history in the engine", () => {
     const food = await add("Loves carbonara");
     await e.dreamApply(plan({ op: "retire", id: trip.id, why: "the offsite has passed" }, { op: "alias", id: food.id, aliases: ["pasta"] }), ctx, { run: "d1" });
 
-    const tidy = (await e.history(ctx)).find((c) => c.run === "d1")!;
+    const tidy = must((await e.history(ctx)).find((c) => c.run === "d1"));
     expect(tidy).toMatchObject({ by: "dream", message: "Tidy (2 changed)" });
     expect(tidy.changes.find((c) => c.itemId === trip.id)).toMatchObject({ op: "edit", before: "The Lisbon offsite is next Tuesday", after: "The Lisbon offsite is next Tuesday (faded)" });
     expect(tidy.changes.find((c) => c.itemId === food.id)).toMatchObject({ op: "edit", before: "Loves carbonara", after: "Loves carbonara (also found by: pasta)" });
@@ -267,7 +272,7 @@ describe("history in the engine", () => {
     expect(r.applied).toHaveLength(1);
     const log = await e.history(ctx);
     expect(log.map((c) => c.id)).toContain("d1");
-    const tidy = log.find((c) => c.id === "d1")!;
+    const tidy = must(log.find((c) => c.id === "d1"));
     expect(tidy).toMatchObject({ by: "dream", run: "d1" });
     expect(tidy.changes.map((c) => c.after)).toContain("Likes Italian pasta dishes");
   });
@@ -322,12 +327,12 @@ describe("the notes as files, from the engine", () => {
     expect(paths.some((p) => /^knowledge\/facts\/the-staging-server-is-called-orion/.test(p))).toBe(true);
     expect(paths.some((p) => p.startsWith("workstreams/"))).toBe(false);
     expect(files[1].text).toContain("Staging is Orion.");
-    expect(files.find((f) => f.path.startsWith("knowledge/facts/"))!.text).toContain("The staging server is called Orion");
+    expect(must(files.find((f) => f.path.startsWith("knowledge/facts/"))).text).toContain("The staging server is called Orion");
     // The summary names the notes it was written from, so a search by id finds it too.
     expect(files[1].ids).toContain(a.id);
 
     const all = await e.files(ctx, { all: true, names: { projects: { p_borealis: "Borealis launch" } } });
-    const stream = all.find((f) => f.path.startsWith("workstreams/active/"))!;
+    const stream = must(all.find((f) => f.path.startsWith("workstreams/active/")));
     expect(stream.text).toContain("Borealis ships in June");
     expect(stream.title).toBe("Borealis launch");
 

@@ -1360,10 +1360,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       }
       // What the model was shown and the run finished with is reinforced; what nobody used fades (MEM4).
       if (status === "done") await memory.noteUsed(memoryShown.usedIds, memCtx).catch(() => undefined);
-      // The day's tidy of memory (the Dream pass) rides on a finished task of the person's own chat. It starts once the
-      // answer is out and is not waited for; it runs at most once a day, stays within this run's cost limit, and
-      // `runDream` never rejects.
-      if (status === "done" && !isSub) void runDream(memory, (req, s) => pricedPlatform.complete(req, s), memCtx, { provider: activeProvider, model: activeModel, now });
+      // The day's tidy of memory (the Dream pass) rides on a finished task of the person's own chat (memory is never
+      // active in a helper's run). It starts once the answer is out and is not waited for; it runs at most once a day,
+      // stays within this run's cost limit, and `runDream` never rejects.
+      if (status === "done") void runDream(memory, (req, s) => pricedPlatform.complete(req, s), memCtx, { provider: activeProvider, model: activeModel, now });
     }
     island("done", status === "done" ? `${run.title} · done` : status === "stopped" ? `${run.title} · stopped` : `${run.title} · failed`);
     return { run: structuredCopy(run), conversation: structuredCopy(conv!), text };

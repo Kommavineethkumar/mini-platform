@@ -1,7 +1,7 @@
 // Daily and weekly digests (design 6.5), the pure half: which days and weeks are rolled, what a digest says, how a
 // task leaves it again, and when recall prefers the tasks themselves.
 import { describe, expect, it } from "vitest";
-import { DAY_PARTS, DEFAULT_MEMORY_CONFIG, MemoryEngine, WEEK_PARTS, dayLabel, dayStart, dropParts, renderDigest, rollDigests, shadowed, weekStart, type MemoryConfig, type MemoryContext, type MemoryItem, type Shard, type Who } from "../src/core/memory";
+import { DAY_PARTS, DEFAULT_MEMORY_CONFIG, MemoryEngine, WEEK_PARTS, dayLabel, dayStart, dropParts, renderDigest, readMemoryConfig, rollDigests, shadowed, weekStart, type MemoryConfig, type MemoryContext, type MemoryItem, type Shard, type Who } from "../src/core/memory";
 import { searchText } from "../src/core/memory/helpers";
 import { MemoryKv } from "../src/core/store";
 
@@ -11,8 +11,15 @@ const HOUR = 3_600_000;
 const TUE = Date.UTC(2023, 10, 14);
 const MON = TUE - DAY;
 const cfg = DEFAULT_MEMORY_CONFIG;
+const must = <T>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
 let n = 0;
-const newId = () => `d_${(n += 1)}`;
+const newId = () => {
+  n += 1;
+  return `d_${n}`;
+};
 
 function ep(text: string, at: number, extra: Partial<MemoryItem> = {}): MemoryItem {
   n += 1;
@@ -102,7 +109,7 @@ describe("rolling a finished day", () => {
       { ...ep("The staging server is called Orion", TUE + 4 * HOUR), type: "fact" },
     );
     const [d] = rollDigests(s, cfg, TUE + DAY + HOUR, newId);
-    expect(d.digest!.parts.map((p) => p.text)).toEqual(["A real task"]);
+    expect(d.digest?.parts.map((p) => p.text)).toEqual(["A real task"]);
     const again = shardOf(ep("Only proposed", TUE + HOUR, { status: "proposed" }));
     expect(rollDigests(again, cfg, TUE + DAY + HOUR, newId)).toEqual([]);
   });
@@ -110,17 +117,17 @@ describe("rolling a finished day", () => {
   it("keeps a day's digest apart for each workspace and organisation the tasks came from", () => {
     const s = shardOf(ep("Mine", TUE + HOUR, { scope: "person", origin: { workspace: "W1" } }), ep("Work", TUE + 2 * HOUR, { scope: "person", origin: { workspace: "W2", org: "o1" } }));
     const made = rollDigests(s, cfg, TUE + DAY + HOUR, newId);
-    expect(made.map((i) => [i.origin, i.digest!.parts.map((p) => p.text)])).toEqual([[{ workspace: "W1" }, ["Mine"]], [{ workspace: "W2", org: "o1" }, ["Work"]]]);
+    expect(made.map((i) => [i.origin, i.digest?.parts.map((p) => p.text)])).toEqual([[{ workspace: "W1" }, ["Mine"]], [{ workspace: "W2", org: "o1" }, ["Work"]]]);
   });
 
   it("lists a bounded number of tasks, kept ones first, in short lines that fit an item", () => {
     const many = Array.from({ length: 20 }, (_, i) => ep(`Task number ${i + 1} ${"with a long request ".repeat(10)}`, TUE + (i + 1) * 60_000, { kept: i === 19 }));
     const s = shardOf(...many);
     const [d] = rollDigests(s, cfg, TUE + DAY + HOUR, newId);
-    expect(d.digest!.parts).toHaveLength(DAY_PARTS);
-    expect(d.digest!.parts.at(-1)!.id).toBe(many[19].id);
-    expect(d.digest!.parts.every((p) => p.text.length <= 100)).toBe(true);
-    expect(d.detail!.length).toBeLessThanOrEqual(400);
+    expect(d.digest?.parts).toHaveLength(DAY_PARTS);
+    expect(d.digest?.parts.at(-1)?.id).toBe(many[19].id);
+    expect(d.digest?.parts.every((p) => p.text.length <= 100)).toBe(true);
+    expect(d.detail?.length).toBeLessThanOrEqual(400);
     expect(d.detail).toMatch(/\+\d+ more$/);
     expect(d.kept).toBeUndefined();
   });
@@ -143,16 +150,16 @@ describe("rolling a finished week", () => {
   it("rolls the days and the week together when nothing ran in between", () => {
     const s = week();
     const made = rollDigests(s, cfg, MON + 9 * DAY, newId);
-    expect(made.map((i) => i.digest!.period)).toEqual(["day", "day", "day", "week"]);
+    expect(made.map((i) => i.digest?.period)).toEqual(["day", "day", "day", "week"]);
     expect(s.rolled).toEqual({ day: MON + 9 * DAY, week: MON + 7 * DAY });
   });
 
   it("holds a bounded number of tasks however busy the week was", () => {
     const s = shardOf(...Array.from({ length: 5 }, (_, d) => Array.from({ length: 10 }, (_, i) => ep(`Day ${d} task ${i}`, MON + d * DAY + (i + 1) * 60_000))).flat());
     const made = rollDigests(s, cfg, MON + 7 * DAY + HOUR, newId);
-    const w = made.at(-1)!;
-    expect(w.digest!.parts).toHaveLength(WEEK_PARTS);
-    expect(w.digest!.parts.slice(0, 5).map((p) => p.text)).toEqual(["Day 0 task 0", "Day 1 task 0", "Day 2 task 0", "Day 3 task 0", "Day 4 task 0"]);
+    const w = must(made.at(-1), "last digest");
+    expect(w.digest?.parts).toHaveLength(WEEK_PARTS);
+    expect(w.digest?.parts.slice(0, 5).map((p) => p.text)).toEqual(["Day 0 task 0", "Day 1 task 0", "Day 2 task 0", "Day 3 task 0", "Day 4 task 0"]);
   });
 });
 
@@ -173,7 +180,7 @@ describe("taking a task back out", () => {
     const texts = s.items.filter((i) => i.digest).map((i) => `${i.text}: ${i.detail}`);
     expect(texts).toEqual(["Tasks in the week of 2023-11-13: Plan the offsite; Check the staging deploy", "Tasks on 2023-11-14: Plan the offsite", "Tasks on 2023-11-13: Check the staging deploy"]);
     expect(JSON.stringify(s.items.filter((i) => i.digest))).not.toContain("release notes");
-    expect(digests(s, "day").find((i) => i.digest!.from === MON)!.chats).toEqual(["c2"]);
+    expect(digests(s, "day").find((i) => i.digest?.from === MON)?.chats).toEqual(["c2"]);
     expect(dropParts(s, { ids: new Set(["nothing"]) })).toBe(false);
   });
 
@@ -191,7 +198,7 @@ describe("taking a task back out", () => {
     const w = digests(s, "week")[0];
     expect(w.detail).toBe("Draft the release notes; Plan the offsite");
     expect(w.chats).toEqual(["c1"]);
-    expect(w.digest!.parts.map((p) => p.chats)).toEqual([["c1"], ["c1"]]);
+    expect(w.digest?.parts.map((p) => p.chats)).toEqual([["c1"], ["c1"]]);
   });
 
   it("only detaches the chat when notes are kept on deleting it, and never empties a pinned digest", () => {
@@ -202,11 +209,11 @@ describe("taking a task back out", () => {
     const pinned = rolled();
     digests(pinned.s, "week")[0].pinned = true;
     dropParts(pinned.s, { chat: "c2" });
-    expect(digests(pinned.s, "week")[0].digest!.parts).toHaveLength(3);
-    expect(digests(pinned.s, "day").find((i) => i.digest!.from === MON)!.detail).toBe("Draft the release notes");
+    expect(digests(pinned.s, "week")[0].digest?.parts).toHaveLength(3);
+    expect(digests(pinned.s, "day").find((i) => i.digest?.from === MON)?.detail).toBe("Draft the release notes");
     // Naming the task itself always works, pinned or not.
     dropParts(pinned.s, { ids: new Set([pinned.b.id]) });
-    expect(digests(pinned.s, "week")[0].digest!.parts).toHaveLength(2);
+    expect(digests(pinned.s, "week")[0].digest?.parts).toHaveLength(2);
   });
 });
 
@@ -245,7 +252,7 @@ function make(o: { config?: Partial<MemoryConfig>; tz?: number; start?: number }
   const task = (prompt: string, runId: string, chatId = "c1") => e.recordTask({ prompt, outcome: "Done", runId, chatId }, ctx);
   const rolled = async (period?: "day" | "week") => (await e.items(ctx)).filter((i) => i.digest && (!period || i.digest.period === period));
   const found = async (q: string) => (await e.recall(q, ctx)).map((h) => h.item.text);
-  return { e, kv, ctx, task, rolled, found, advance: (days: number) => void (t += days * DAY) };
+  return { e, kv, ctx, task, rolled, found, advance: (days: number) => { t += days * DAY; } };
 }
 
 describe("digests in the engine", () => {
@@ -271,7 +278,7 @@ describe("digests in the engine", () => {
     m.advance(31);
     expect(await m.found("release notes")).toEqual(["Tasks on 2023-11-14"]);
     m.advance(60);
-    expect((await m.rolled()).map((i) => i.digest!.period)).toEqual(["week"]);
+    expect((await m.rolled()).map((i) => i.digest?.period)).toEqual(["week"]);
     expect(await m.found("release notes")).toEqual(["Tasks in the week of 2023-11-13"]);
     m.advance(300);
     expect(await m.found("release notes")).toEqual([]);
@@ -290,11 +297,11 @@ describe("digests in the engine", () => {
     const b = await m.task("Check the staging deploy", "r2");
     await m.task("Plan the offsite in Lisbon", "r3");
     m.advance(7);
-    expect((await m.rolled()).map((i) => i.digest!.parts.length)).toEqual([3, 3]);
-    await m.e.remove(a.item!.id, m.ctx);
+    expect((await m.rolled()).map((i) => i.digest?.parts.length)).toEqual([3, 3]);
+    await m.e.remove(must(a.item, "item").id, m.ctx);
     expect((await m.rolled()).map((i) => i.detail)).toEqual(["Check the staging deploy; Plan the offsite in Lisbon", "Check the staging deploy; Plan the offsite in Lisbon"]);
     expect((await m.e.forget("Plan the offsite in Lisbon", m.ctx)).removed).toHaveLength(1);
-    expect(await m.e.undo(b.undo!, m.ctx)).toBe(true);
+    expect(await m.e.undo(must(b.undo, "undo token"), m.ctx)).toBe(true);
     expect(await m.rolled()).toEqual([]);
     expect(JSON.stringify(await m.kv.get("mem2.ws"))).not.toMatch(/release notes|staging deploy|Lisbon/);
   });
@@ -305,13 +312,13 @@ describe("digests in the engine", () => {
     const pinned = await m.task("Check the staging deploy", "r2", "c2");
     await m.task("Plan the offsite in Lisbon", "r3", "c2");
     m.advance(1);
-    await m.e.pin(pinned.item!.id, true, m.ctx);
+    await m.e.pin(must(pinned.item, "item").id, true, m.ctx);
     const res = await m.e.forgetChat("c2", m.ctx);
     expect(res.forgotten.map((i) => i.text)).toEqual(["Plan the offsite in Lisbon"]);
     expect((await m.rolled()).map((i) => [i.detail, i.chats])).toEqual([["Draft the release notes for Orion; Check the staging deploy", ["c1"]]]);
     expect((await m.e.learnedFrom("c1", m.ctx)).map((i) => i.text)).toEqual(["Draft the release notes for Orion"]);
     await m.e.forgetChat("c1", m.ctx, { forget: false });
-    expect((await m.rolled())[0].digest!.parts).toHaveLength(2);
+    expect((await m.rolled())[0].digest?.parts).toHaveLength(2);
     expect((await m.rolled())[0].chats).toEqual([]);
   });
 
@@ -345,7 +352,7 @@ describe("digests in the engine", () => {
     expect(await m.e.keep(d.id, true, m.ctx)).toBe(false);
     expect(await m.e.move(d.id, "chat", m.ctx)).toMatchObject({ status: "refused", code: "invalid" });
     // Moving a task somewhere narrower takes its line with it.
-    expect(await m.e.move(a.item!.id, "chat", m.ctx)).toMatchObject({ status: "saved" });
+    expect(await m.e.move(must(a.item, "item").id, "chat", m.ctx)).toMatchObject({ status: "saved" });
     expect((await m.rolled()).map((i) => [i.scope, i.detail]).sort()).toEqual([["chat", "Draft the release notes for Orion"], ["workspace", "Check the staging deploy"]]);
     await m.e.remove(d.id, m.ctx);
     m.advance(0.5);
@@ -369,5 +376,13 @@ describe("digests in the engine", () => {
     expect(await off.rolled()).toEqual([]);
     off.advance(30);
     expect(await off.e.items(off.ctx, { all: true })).toEqual([]);
+  });
+
+  it("reads the two digest settings, and keeps a weekly digest at least a week and at most ten years", () => {
+    expect(readMemoryConfig({})).toMatchObject({ digests: true, digestWeeklyDays: DEFAULT_MEMORY_CONFIG.digestWeeklyDays });
+    expect(readMemoryConfig({ memoryDigests: false, memoryDigestWeeklyDays: 30 })).toMatchObject({ digests: false, digestWeeklyDays: 30 });
+    expect(readMemoryConfig({ memoryDigestWeeklyDays: 1 }).digestWeeklyDays).toBe(7);
+    expect(readMemoryConfig({ memoryDigestWeeklyDays: 99_999 }).digestWeeklyDays).toBe(3650);
+    expect(readMemoryConfig({ memoryDigests: "no", memoryDigestWeeklyDays: "long" })).toMatchObject({ digests: true, digestWeeklyDays: DEFAULT_MEMORY_CONFIG.digestWeeklyDays });
   });
 });

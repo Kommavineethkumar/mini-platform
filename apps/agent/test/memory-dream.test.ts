@@ -4,6 +4,11 @@ import { DEFAULT_MEMORY_CONFIG, MemoryEngine, readMemoryConfig, type DreamOp, ty
 import { dreamPrompt, parseDream, vetDream } from "../src/core/memory/dream";
 import { MemoryKv } from "../src/core/store";
 
+const must = <T>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
+
 const T0 = 1_700_000_000_000;
 const DAY = 86_400_000;
 const cfg = DEFAULT_MEMORY_CONFIG;
@@ -170,7 +175,7 @@ function make(o: { config?: Partial<MemoryConfig>; ctx?: Partial<MemoryContext> 
   const ctx: MemoryContext = { workspace: "w1", chatId: "c1", ...o.ctx };
   let runs = 0;
   /** Each note comes from its own task, so the per-task save limit does not get in the way. */
-  const add = async (text: string, who: Who = agent({ runId: `run_${++runs}` }), extra: { scope?: MemoryItem["scope"]; type?: MemoryItem["type"] } = {}) => (await e.save({ text, scope: "workspace", ...extra }, ctx, who)).item!;
+  const add = async (text: string, who: Who = agent({ runId: `run_${++runs}` }), extra: { scope?: MemoryItem["scope"]; type?: MemoryItem["type"] } = {}) => must((await e.save({ text, scope: "workspace", ...extra }, ctx, who)).item, "saved item");
   const texts = async (status: MemoryItem["status"] = "active") => (await e.items(ctx, { all: true })).filter((i) => i.status === status).map((i) => i.text).sort();
   return { e, kv, pk, ctx, add, texts, advance: (hours: number) => (t += hours * 3_600_000) };
 }
@@ -201,7 +206,7 @@ describe("applying a pass", () => {
     expect(await texts("superseded")).toEqual(["Orion staging lives in eu-west-1", "The staging server is called Orion"]);
     expect(await texts("dormant")).toEqual(["The Lisbon offsite is next Tuesday"]);
     const all = await e.items(ctx, { all: true });
-    const merged = all.find((i) => i.text.includes("and lives in"))!;
+    const merged = must(all.find((i) => i.text.includes("and lives in")), "item");
     expect(merged).toMatchObject({ author: "dream", type: "fact", scope: "workspace", aliases: ["pre-prod"], chats: ["c1"], source: { kind: "run", runId: "d1" }, origin: a.origin });
     expect(all.find((i) => i.id === who.id)).toMatchObject({ aliases: ["design lead", "head of design"], about: { kind: "person", name: "Priya Nair" }, author: "agent" });
     // What was retired or merged away is still found by asking for it, and the merged note by its new word.
@@ -245,7 +250,7 @@ describe("applying a pass", () => {
     const x = await f.add("Uses the Atlas billing portal", agent({ web: ["evil.example"] }));
     const y = await f.add("Pays invoices through Atlas each month");
     // (a flagged run only ever proposes, so the source here is one the person accepted)
-    const fl = (await f.e.save({ text: "Checks Atlas for late payments", scope: "workspace" }, f.ctx, agent({ flagged: true, web: ["evil.example"] }))).item!;
+    const fl = must((await f.e.save({ text: "Checks Atlas for late payments", scope: "workspace" }, f.ctx, agent({ flagged: true, web: ["evil.example"] }))).item, "item");
     await f.e.accept(fl.id, f.ctx);
     const g = await f.e.dreamApply(plan({ op: "generalise", from: [x.id, y.id, fl.id], text: "Relies on the Atlas portal for billing", type: "fact" }), f.ctx, { run: "d1" });
     expect(g.proposed).toHaveLength(1);
@@ -282,7 +287,7 @@ describe("a pass that only proposes", () => {
     expect(r.applied.map((o) => o.op)).toEqual(["alias"]);
     expect(r.dropped.map((d) => d.why)).toEqual([expect.stringMatching(/only proposes/)]);
     expect(await texts()).toEqual(["Orion staging lives in eu-west-1", "The Lisbon offsite is next Tuesday", "The staging server is called Orion"]);
-    const prop = (await e.items(ctx, { all: true })).find((i) => i.status === "proposed")!;
+    const prop = must((await e.items(ctx, { all: true })).find((i) => i.status === "proposed"), "item");
     expect(prop.why).toBe("Tidying up: one note in place of “The staging server is called Orion”, “Orion staging lives in eu-west-1”.");
     expect((await e.dreamApply(plan(ops[0]), ctx, { run: "d2", mode: "propose" })).dropped[0].why).toMatch(/already waiting/);
 
@@ -294,7 +299,7 @@ describe("a pass that only proposes", () => {
     const x = await n.add("Expense reports are submitted through Concur by the fifth working day of each month, as agreed");
     const rw: DreamOp = { op: "rewrite", id: x.id, text: "Expense reports are submitted through Concur by the fifth working day" };
     await n.e.dreamApply(plan(rw), n.ctx, { run: "d1", mode: "propose" });
-    const p2 = (await n.e.items(n.ctx, { all: true })).find((i) => i.status === "proposed")!;
+    const p2 = must((await n.e.items(n.ctx, { all: true })).find((i) => i.status === "proposed"), "item");
     await n.e.decline(p2.id, n.ctx);
     expect((await n.e.dreamApply(plan(rw), n.ctx, { run: "d2", mode: "propose" })).dropped[0].why).toMatch(/declined that earlier/);
     expect(await n.texts()).toEqual([x.text]);
@@ -340,7 +345,7 @@ describe("taking a pass back", () => {
       { op: "rewrite", id: c.id, text: "The cafeteria closes at three on Fridays, apparently" },
       { op: "retire", id: d.id },
     ), ctx, { run: "d1" });
-    const merged = (await e.items(ctx, { all: true })).find((i) => i.text.includes("and lives in"))!;
+    const merged = must((await e.items(ctx, { all: true })).find((i) => i.text.includes("and lives in")), "item");
     // The person forgets the merged note, edits one reworded note and pins the other.
     await e.forget(merged.id, ctx);
     await e.edit(long.id, "Expenses go through Concur by the 5th", ctx);
@@ -372,14 +377,14 @@ describe("the one-pager a pass writes", () => {
     );
     expect(r.pages.sort()).toEqual(["person", "workspace"]);
     const pages = await e.pages(ctx);
-    const ws = pages.find((p) => p.scope === "workspace")!.page;
+    const ws = must(pages.find((p) => p.scope === "workspace"), "workspace page").page;
     expect(ws.text).toBe("Staging is the Orion server in eu-west-1.\nDeploys happen on Thursday mornings.");
     expect(ws).toMatchObject({ by: "dream", run: "d1" });
     // It stands on the merged note, not on the two it replaced.
-    const merged = (await e.items(ctx)).find((i) => /eu-west-1/.test(i.text) && i.status === "active")!;
+    const merged = must((await e.items(ctx)).find((i) => /eu-west-1/.test(i.text) && i.status === "active"), "item");
     expect(Object.keys(ws.basis)).toContain(merged.id);
     expect(Object.keys(ws.basis)).not.toContain(a.id);
-    expect(pages.find((p) => p.scope === "person")!.page.basis).toEqual({ [mine.id]: mine.updatedAt });
+    expect(pages.find((p) => p.scope === "person")?.page.basis).toEqual({ [mine.id]: mine.updatedAt });
     expect(await stored(kv)).toContain("Staging is the Orion server");
   });
 

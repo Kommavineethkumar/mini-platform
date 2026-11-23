@@ -87,7 +87,7 @@ ops `"alias" | "retire" | "digest"`. `Shard` gains `dreamedAt?: number` and
 - `engine.ts`: `make` and `save` carry aliases; a "same" duplicate merges new aliases into the existing item;
   `rank` indexes `text + detail + aliases`; `locate` also matches an exact alias.
 - `actions.ts` + manifest `agent.memory.remember.v1`: optional `aliases` and `about`.
-- Eval: new fixtures and metric `recall.aliasR3` (floor 0.9) with a baseline entry in the same commit.
+- Eval: new fixtures and metrics `alias.r3` (floor 0.9) and `alias.hardR3` (floor 0.8, the synonym questions keyword search alone misses) with baseline entries in the same commit.
 
 ### 6.3 Dream pass (phase 2)
 

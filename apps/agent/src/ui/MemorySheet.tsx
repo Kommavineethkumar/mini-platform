@@ -103,7 +103,7 @@ function Files({ files, open, onOpen }: { files: MemoryFile[]; open?: string; on
           <Button size="sm" kind="ghost" icon="left" onClick={() => onOpen(undefined)}>All files</Button>
           <span class="muted mem-path">{f.path}</span>
         </div>
-        <pre class="mem-file" tabIndex={0} aria-label={f.path}>{f.text}</pre>
+        <pre class="mem-file">{f.text}</pre>
       </div>
     );
   if (!files.length) return <Empty icon="file" title="No files yet" sub="What the agent remembers is also laid out as a folder of files it can list, read and search. They appear once something is remembered." />;
@@ -147,7 +147,7 @@ function History({ c, commits, tidying, why, open, onOpen }: { c: Controller; co
                 </button>
                 {k.run && <Button size="sm" kind="ghost" onClick={() => void c.undoTidy(k.run!)}>Undo this tidy</Button>}
               </div>
-              {open === k.id && <pre class="mem-file" tabIndex={0} aria-label={`Changes: ${k.message}`}>{showCommit(k, fullDay)}</pre>}
+              {open === k.id && <pre class="mem-file">{showCommit(k, fullDay)}</pre>}
             </li>
           ))}
         </ul>

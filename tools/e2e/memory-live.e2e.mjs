@@ -77,7 +77,7 @@ async function startCodexBridge() {
     const send = (o) => res.write(`data: ${JSON.stringify({ id, object: "chat.completion.chunk", model: body.model, ...o })}\n\n`);
     send({ choices: [{ index: 0, delta: { role: "assistant" } }] });
     if (turn.text) send({ choices: [{ index: 0, delta: { content: turn.text } }] });
-    turn.calls.forEach((c, index) => send({ choices: [{ index: 0, delta: { tool_calls: [{ index, id: `call_${id}_${index}`, type: "function", function: { name: c.name, arguments: JSON.stringify(c.input ?? {}) } }] } }] }));
+    for (const [index, c] of turn.calls.entries()) send({ choices: [{ index: 0, delta: { tool_calls: [{ index, id: `call_${id}_${index}`, type: "function", function: { name: c.name, arguments: JSON.stringify(c.input ?? {}) } }] } }] });
     send({ choices: [{ index: 0, delta: {}, finish_reason: turn.calls.length ? "tool_calls" : "stop" }] });
     // The CLI reports one total that includes its own overhead (kept as `codexTokens`); the host is told the size of
     // what it sent and got back, estimated at four characters a token, so its budgets see this chat and not the CLI.
@@ -139,7 +139,7 @@ const say = async (f, text, ms = 300000) => {
     return mine().find((t) => t.done && !t.calls.length);
   }, ms).catch(async (e) => {
     // What the chat shows when a run stalls says why (a card waiting for an answer, an error), which a timeout does not.
-    const shown = (await f.locator("#app").innerText().catch((x) => `(unreadable: ${x.message})`)).replace(/\s+/g, " ").slice(-700);
+    const shown = ((await f.locator("#app").textContent().catch((x) => `(unreadable: ${x.message})`)) ?? "").replace(/\s+/g, " ").slice(-700);
     const waiting = await call("GET", "/api/v1/requests?status=pending").catch((x) => `(unreadable: ${x.message})`);
     throw new Error(`${e.message}; the chat shows: ${shown}; waiting in Requests: ${short(waiting, 900)}; model calls so far: ${short(mine().map((t) => t.calls), 600)}`);
   });
@@ -290,7 +290,7 @@ await pause(200);
 const turns = model.seen.turns;
 console.log(`\nWhat the real model (${MODEL}, through the Codex CLI) did: ${turns.length} calls, ${turns.filter((t) => t.tidy).length} of them tidy passes, ${turns.reduce((n, t) => n + t.codexTokens, 0)} tokens as the CLI counts them\n  ${report.join("\n  ")}`);
 const unexpected = refusals.filter((r) => !r.expected);
-if (unexpected.length) console.log("unexpected failed requests:\n  " + unexpected.map((r) => `${r.status} ${r.url} ${r.body}`).join("\n  "));
+if (unexpected.length) console.log(`unexpected failed requests:\n  ${unexpected.map((r) => `${r.status} ${r.url} ${r.body}`).join("\n  ")}`);
 const refused = refusals.filter((r) => r.expected);
 if (refused.length) console.log(`  note: ${refused.length} tool call(s) by the model were refused as invalid input: ${short(refused.map((r) => r.body), 500)}`);
 done(unexpected.length ? errors : errors.filter((e) => !/Failed to load resource: the server responded with a status of 400/.test(e)));

@@ -117,15 +117,17 @@ export function rollDigests(shard: Shard, cfg: MemoryConfig, now: number, newId:
     made.push(digestItem(d, picked, d.to + cfg.keptDays * DAY, newId(), now, tz));
   }
 
+  /** When a daily digest's day began; 0 for an item that is not a digest (none reaches the weekly roll-up). */
+  const dayOf = (i: MemoryItem): number => i.digest?.from ?? 0;
   const daily = [...shard.items, ...made].filter((i) => i.digest?.period === "day" && i.status === "active" && i.digest.from >= doneWeek && weekStart(i.digest.from, tz) < thisWeek);
-  const weeks = [...group(daily, (i) => weekStart(i.digest!.from, tz)).values()].sort((a, b) => a.from - b.from);
+  const weeks = [...group(daily, (i) => weekStart(dayOf(i), tz)).values()].sort((a, b) => a.from - b.from);
   for (const g of weeks) {
-    const byDay = [...g.items].sort((a, b) => a.digest!.from - b.digest!.from);
+    const byDay = [...g.items].sort((a, b) => dayOf(a) - dayOf(b));
     // One task from each day in turn, so a busy Monday does not push the rest of the week out.
     const parts: DigestPart[] = [];
-    for (let n = 0; parts.length < WEEK_PARTS && byDay.some((i) => i.digest!.parts.length > n); n++) {
+    for (let n = 0; parts.length < WEEK_PARTS && byDay.some((i) => (i.digest?.parts.length ?? 0) > n); n++) {
       for (const i of byDay) {
-        const p = i.digest!.parts[n];
+        const p = i.digest?.parts[n];
         if (p && parts.length < WEEK_PARTS) parts.push({ id: p.id, chats: [...p.chats], text: p.text });
       }
     }

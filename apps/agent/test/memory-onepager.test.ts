@@ -4,6 +4,11 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_MEMORY_CONFIG, MemoryEngine, cleanPage, pageBlock, pageCandidates, pageValid, readMemoryConfig, writePage, type MemoryContext, type MemoryItem, type Page, type Who } from "../src/core/memory";
 import { MemoryKv } from "../src/core/store";
 
+const must = <T>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
+
 const T0 = 1_700_000_000_000;
 const DAY = 86_400_000;
 const cfg = DEFAULT_MEMORY_CONFIG;
@@ -79,7 +84,7 @@ describe("a page ready to store", () => {
     const b = item("Deploys happen on Thursday mornings");
     const c = item("Expenses go through Concur");
     const faded = item("Orion was once called Vega", { status: "dormant" });
-    const p = writePage("- Staging is Orion.\n- Deploys happen on Thursdays.", [a, b, c, faded], T0 + DAY, "d1")!;
+    const p = must(writePage("- Staging is Orion.\n- Deploys happen on Thursdays.", [a, b, c, faded], T0 + DAY, "d1"), "page");
     expect(p).toMatchObject({ text: "Staging is Orion.\nDeploys happen on Thursdays.", at: T0 + DAY, by: "dream", run: "d1" });
     expect(Object.keys(p.basis).sort()).toEqual([a.id, b.id].sort());
     expect(pageValid(p, [a, b, c])).toBe(true);
@@ -99,7 +104,7 @@ describe("the profile block", () => {
   it("still lists a note a written page stands on but does not say", () => {
     const a = item("The staging server is called Orion");
     const b = item("The production server is called Atlas and lives in Frankfurt");
-    const p = writePage("The staging server is called Orion.", [a, b], T0 + DAY)!;
+    const p = must(writePage("The staging server is called Orion.", [a, b], T0 + DAY), "page");
     expect(Object.keys(p.basis).sort()).toEqual([a.id, b.id].sort());
     const blk = pageBlock([{ scope: "workspace", page: p }], [a, b], cfg);
     expect(blk.ids).toEqual([b.id]);

@@ -145,7 +145,7 @@ const say = async (f, script) => {
   await f.locator("#ag-input").press("Enter");
   const run = await waitFor(`the run of "${directive.slice(0, 60)}"`, () => model.seen.runs.find((r) => r.directive === directive && r.done), 40000).catch(async (e) => {
     // What the chat shows when a run stalls says why (a card waiting for an answer, an error), which a timeout does not.
-    const shown = (await f.locator("#app").innerText().catch((x) => `(unreadable: ${x.message})`)).replace(/\s+/g, " ").slice(-700);
+    const shown = ((await f.locator("#app").textContent().catch((x) => `(unreadable: ${x.message})`)) ?? "").replace(/\s+/g, " ").slice(-700);
     const waiting = await call("GET", "/api/v1/requests?status=pending").catch((x) => `(unreadable: ${x.message})`);
     throw new Error(`${e.message}; the chat shows: ${shown}; waiting in Requests: ${JSON.stringify(waiting).slice(0, 900)}; allowed so far: ${approved.length}`);
   });
@@ -311,6 +311,6 @@ try {
 }
 await pause(200);
 const unexpected = refusals.filter((r) => !r.expected);
-if (unexpected.length) console.log("unexpected failed requests:\n  " + unexpected.map((r) => `${r.status} ${r.url} ${r.body}`).join("\n  "));
+if (unexpected.length) console.log(`unexpected failed requests:\n  ${unexpected.map((r) => `${r.status} ${r.url} ${r.body}`).join("\n  ")}`);
 if (storeAsks.length) console.log(`  note: the host asked ${storeAsks.length} more time(s) for the person's own store (${[...new Set(storeAsks)].join(", ")})`);
 done(unexpected.length ? errors : errors.filter((e) => !/Failed to load resource: the server responded with a status of 400/.test(e)));

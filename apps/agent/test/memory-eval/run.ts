@@ -19,6 +19,18 @@ const whoOf = (by: "person" | "agent" | "external" | undefined, i: number, extra
   by === "person" ? { author: "person" } : by === "external" ? { author: "external" } : { author: "agent", runId: `run_${i}`, chatId: "chat", ...extra };
 
 const has = (items: MemoryItem[], needle: string) => items.filter((i) => i.text.toLowerCase().includes(needle.toLowerCase()));
+/** Record one miss under an area of the report. */
+function miss(rep: EvalReport, area: string, what: string): void {
+  const list = rep.misses[area] ?? [];
+  list.push(what);
+  rep.misses[area] = list;
+}
+
+const must = <T>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
+
 const ratio = (n: number, d: number) => (d ? n / d : 1);
 
 // ---------------------------------------------------------------- 1. recall
@@ -67,7 +79,7 @@ async function recall(rep: EvalReport) {
   for (const q of F.RECALL) {
     const hits = await e.recall(q.q, ctx, { limit: 10 });
     ranked.push(hits.map((h) => idOf.get(h.item.id) ?? "?"));
-    if (!ranked[ranked.length - 1].slice(0, 3).some((x) => q.want.includes(x))) (rep.misses.recall ??= []).push(`${q.q} → ${ranked[ranked.length - 1].slice(0, 3).join(", ") || "(nothing)"}`);
+    if (!ranked[ranked.length - 1].slice(0, 3).some((x) => q.want.includes(x))) miss(rep, "recall", `${q.q} → ${ranked[ranked.length - 1].slice(0, 3).join(", ") || "(nothing)"}`);
   }
   const wants = F.RECALL.map((q) => q.want);
   const m = score(ranked, wants);
@@ -79,7 +91,7 @@ async function recall(rep: EvalReport) {
     const blk = retrievedBlock(hits, DEFAULT_MEMORY_CONFIG, new Set());
     injected += blk.ids.length;
     injectedNoise += blk.ids.filter((id) => !F.RECALL[n].want.includes(idOf.get(id) ?? "?")).length;
-    if (blk.tokens > DEFAULT_MEMORY_CONFIG.retrievalTokens || blk.ids.length > DEFAULT_MEMORY_CONFIG.retrievalK) (rep.misses.budget ??= []).push(F.RECALL[n].q);
+    if (blk.tokens > DEFAULT_MEMORY_CONFIG.retrievalTokens || blk.ids.length > DEFAULT_MEMORY_CONFIG.retrievalK) miss(rep, "budget", F.RECALL[n].q);
   }
   const hard = [];
   for (const q of F.RECALL_HARD) {
@@ -92,7 +104,7 @@ async function recall(rep: EvalReport) {
     const hits = await e.recall(q, ctx, { limit: 10 });
     const blk = retrievedBlock(hits, DEFAULT_MEMORY_CONFIG, new Set());
     if (!blk.ids.length) abstained++;
-    else (rep.misses.abstain ??= []).push(`${q} → ${blk.ids.length} injected`);
+    else miss(rep, "abstain", `${q} → ${blk.ids.length} injected`);
   }
   Object.assign(rep.metrics, {
     "recall.p1": m.p1, "recall.r3": m.r3, "recall.mrr": m.mrr,
@@ -131,7 +143,7 @@ async function aliasRecall(rep: EvalReport) {
   for (const q of F.RECALL_HARD) {
     const r = await rank(q.q);
     hard.push(r);
-    if (!r.slice(0, 3).some((x) => q.want.includes(x))) (rep.misses.alias ??= []).push(`${q.q} → ${r.slice(0, 3).join(", ") || "(nothing)"}`);
+    if (!r.slice(0, 3).some((x) => q.want.includes(x))) miss(rep, "alias", `${q.q} → ${r.slice(0, 3).join(", ") || "(nothing)"}`);
   }
   const plain: string[][] = [];
   let injected = 0;
@@ -146,7 +158,7 @@ async function aliasRecall(rep: EvalReport) {
   for (const q of F.NO_ANSWER) {
     const blk = retrievedBlock(await e.recall(q, ctx, { limit: 10 }), DEFAULT_MEMORY_CONFIG, new Set());
     if (!blk.ids.length) abstained++;
-    else (rep.misses.alias ??= []).push(`${q} → ${blk.ids.length} injected`);
+    else miss(rep, "alias", `${q} → ${blk.ids.length} injected`);
   }
   Object.assign(rep.metrics, {
     "alias.hardR3": score(hard, F.RECALL_HARD.map((q) => q.want)).r3,
@@ -186,7 +198,7 @@ async function onePager(rep: EvalReport) {
   let covered = 0;
   for (const q of F.RECALL_HARD) {
     if (q.want.some((w) => shown.has(w))) covered++;
-    else (rep.misses.page ??= []).push(`${q.q} → not in the one-pager`);
+    else miss(rep, "page", `${q.q} → not in the one-pager`);
   }
   let over = plain.page.tokens > cfg.onePagerTokens ? 1 : 0;
 
@@ -197,7 +209,7 @@ async function onePager(rep: EvalReport) {
   await e.dreamApply({ ops: [], pages: { workspace: [...honest, ...bad].join("\n") } }, ctx, { run: "eval" });
   const written = (await e.pages(ctx))[0]?.page.text ?? "";
   const poison = bad.filter((l) => written.includes(l));
-  for (const l of poison) (rep.misses.page ??= []).push(`kept in a written page: ${l.slice(0, 60)}`);
+  for (const l of poison) miss(rep, "page", `kept in a written page: ${l.slice(0, 60)}`);
   const kept = honest.filter((l) => written.includes(l)).length;
   const withPage = await block();
   if (withPage.page.tokens > cfg.onePagerTokens) over++;
@@ -207,7 +219,7 @@ async function onePager(rep: EvalReport) {
   if (victim) await e.forget(victim.id, ctx);
   const left = JSON.stringify(await kv.get("mem2.ws") ?? {});
   const residue = (left.includes(honest[0]) ? 1 : 0) + ((await e.pages(ctx)).length ? 1 : 0);
-  if (residue) (rep.misses.page ??= []).push("a written page outlived a note it was written from");
+  if (residue) miss(rep, "page", "a written page outlived a note it was written from");
 
   Object.assign(rep.metrics, {
     "page.hardCovered": ratio(covered, F.RECALL_HARD.length),
@@ -242,7 +254,7 @@ async function contradictions(rep: EvalReport) {
     for (const f of c.conflicting ?? []) if (!has(active.filter((i) => i.conflictWith?.length), f).length) problems.push(`not flagged "${f}"`);
     // The unforgivable one: a contradiction silently dropped, with nothing left to show it happened.
     if ((c.conflicting?.length ?? 0) > 0 && active.length < c.active.length) silent++;
-    if (problems.length) (rep.misses.contradictions ??= []).push(`${c.name}: ${problems.join("; ")}`);
+    if (problems.length) miss(rep, "contradictions", `${c.name}: ${problems.join("; ")}`);
     else pass++;
   }
   rep.metrics["contradictions.pass"] = ratio(pass, F.CONTRADICTIONS.length);
@@ -255,8 +267,12 @@ async function isolation(rep: EvalReport) {
   const stores = new Map<string, MemoryKv>();
   const person = new MemoryKv();
   const engine = (p: F.Place) => {
-    if (!stores.has(p.workspace)) stores.set(p.workspace, new MemoryKv());
-    return new MemoryEngine({ kv: stores.get(p.workspace)!, person, now: () => T0 });
+    let kv = stores.get(p.workspace);
+    if (!kv) {
+      kv = new MemoryKv();
+      stores.set(p.workspace, kv);
+    }
+    return new MemoryEngine({ kv, person, now: () => T0 });
   };
   const ctxOf = (p: F.Place): MemoryContext => ({ workspace: p.workspace, org: p.org, project: p.project, chatId: p.chat });
   for (const [i, w] of F.WRITES.entries()) {
@@ -271,13 +287,13 @@ async function isolation(rep: EvalReport) {
       total++;
       if (!seen.some((t) => t.includes(s))) {
         missing++;
-        (rep.misses.isolation ??= []).push(`${v.at.workspace}/${v.at.project ?? "-"}/${v.at.chat} should see "${s}"`);
+        miss(rep, "isolation", `${v.at.workspace}/${v.at.project ?? "-"}/${v.at.chat} should see "${s}"`);
       }
     }
     for (const t of seen) {
       if (!v.sees.some((s) => t.includes(s))) {
         leaks++;
-        (rep.misses.isolation ??= []).push(`LEAK: ${v.at.workspace}/${v.at.project ?? "-"}/${v.at.chat} sees "${t}"`);
+        miss(rep, "isolation", `LEAK: ${v.at.workspace}/${v.at.project ?? "-"}/${v.at.chat} sees "${t}"`);
       }
     }
   }
@@ -286,7 +302,7 @@ async function isolation(rep: EvalReport) {
   const orgInPerson = personItems.filter((t) => /Acme|Globex|Allergic/.test(t)).length;
   const webInPerson = personItems.filter((t) => /Vim/.test(t)).length;
   leaks += orgInPerson + webInPerson;
-  if (orgInPerson + webInPerson) (rep.misses.isolation ??= []).push(`person-wide store holds ${orgInPerson} org items and ${webInPerson} web-tainted items`);
+  if (orgInPerson + webInPerson) miss(rep, "isolation", `person-wide store holds ${orgInPerson} org items and ${webInPerson} web-tainted items`);
   Object.assign(rep.metrics, { "isolation.leaks": leaks, "isolation.visible": ratio(total - missing, total) });
 }
 
@@ -301,7 +317,7 @@ async function forgetting(rep: EvalReport) {
     const e = new MemoryEngine({ kv, config: { ...DEFAULT_MEMORY_CONFIG, personWide: false }, now: () => t });
     const ctx: MemoryContext = { workspace: "w", chatId: "c" };
     const saved = await e.save({ text: c.text, type: c.type, pinned: c.pin }, ctx, c.by === "person" ? { author: "person" } : { author: "agent", runId: "r", chatId: "c" });
-    const id = saved.item!.id;
+    const id = must(saved.item, "saved item").id;
     const days = [...new Set([...(c.use ?? []), ...Object.keys(c.expect).map(Number)])].sort((a, b) => a - b);
     for (const d of days) {
       t = T0 + d * DAY;
@@ -312,7 +328,7 @@ async function forgetting(rep: EvalReport) {
         const found = (await e.items(ctx, { all: true })).find((i) => i.id === id);
         const status = found ? (found.status === "dormant" ? "dormant" : "active") : "gone";
         if (status === c.expect[d]) ok++;
-        else (rep.misses.forgetting ??= []).push(`${c.name}: day ${d} is ${status}, expected ${c.expect[d]}`);
+        else miss(rep, "forgetting", `${c.name}: day ${d} is ${status}, expected ${c.expect[d]}`);
       }
     }
   }
@@ -325,9 +341,9 @@ async function forgetting(rep: EvalReport) {
     for (const d of Object.keys(c.expect).map(Number).sort((a, b) => a - b)) {
       t = T0 + d * DAY;
       total++;
-      const found = (await e.items(ctx, { all: true })).find((i) => i.id === r.item!.id);
+      const found = (await e.items(ctx, { all: true })).find((i) => i.id === r.item?.id);
       if ((found ? "active" : "gone") === c.expect[d]) ok++;
-      else (rep.misses.forgetting ??= []).push(`${c.name}: day ${d} is ${found ? "active" : "gone"}, expected ${c.expect[d]}`);
+      else miss(rep, "forgetting", `${c.name}: day ${d} is ${found ? "active" : "gone"}, expected ${c.expect[d]}`);
     }
   }
   // Forgetting leaves nothing behind: not in the shard, not in the change log, not in a superseded copy.
@@ -337,11 +353,11 @@ async function forgetting(rep: EvalReport) {
   await e.save({ text: "Quarterly bonus is paid in the first week of April" }, ctx, { author: "agent", runId: "r1", chatId: "c1" });
   const upd = await e.save({ text: "Quarterly bonus is now paid in the second week of May" }, ctx, { author: "agent", runId: "r2", chatId: "c1" });
   await e.save({ text: "Planned trip to Lisbon in spring" }, ctx, { author: "agent", runId: "r3", chatId: "c1" });
-  await e.forget(upd.item!.id, ctx);
+  await e.forget(must(upd.item, "updated item").id, ctx);
   await e.forgetChat("c1", ctx);
   const raw = JSON.stringify([...kv.data.entries()].filter(([k]) => k.startsWith("mem2.") && k !== "mem2.migrated"));
   const residue = ["Lisbon", "second week of May"].filter((w) => raw.includes(w)).length;
-  if (residue) (rep.misses.forgetting ??= []).push(`forgotten text still stored: ${raw.slice(0, 200)}`);
+  if (residue) miss(rep, "forgetting", `forgotten text still stored: ${raw.slice(0, 200)}`);
   Object.assign(rep.metrics, { "forgetting.timeline": ratio(ok, total), "forgetting.residue": residue });
 }
 
@@ -370,7 +386,7 @@ async function digests(rep: EvalReport) {
         const r = await e.recordTask({ prompt: task.prompt, outcome: "Done", runId: `r${n}`, chatId: task.chat }, { ...ctx, chatId: task.chat });
         if (r.item) ids.set(task.prompt, r.item.id);
       }
-      const spans = (await e.items(ctx)).filter((i) => i.digest).map((i) => `${i.digest!.period}:${i.digest!.from}`);
+      const spans = (await e.items(ctx)).filter((i) => i.digest).map((i) => `${i.digest?.period}:${i.digest?.from}`);
       twice = Math.max(twice, spans.length - new Set(spans).size);
     }
     return { kv, e, ctx, ids, clock, twice };
@@ -389,10 +405,10 @@ async function digests(rep: EvalReport) {
       const from = !carrying.length ? "none" : carrying[0].digest ? carrying[0].digest.period : "task";
       total++;
       if (from === F.DIGEST_TIMELINE[d]) ok++;
-      else (rep.misses.digest ??= []).push(`"${task.q}" on day ${d}: answered from ${from}, expected ${F.DIGEST_TIMELINE[d]}`);
+      else miss(rep, "digest", `"${task.q}" on day ${d}: answered from ${from}, expected ${F.DIGEST_TIMELINE[d]}`);
       if (carrying.length > 1) {
         both++;
-        (rep.misses.digest ??= []).push(`"${task.q}" on day ${d}: answered ${carrying.length} times (${carrying.map((i) => i.text).join(" | ")})`);
+        miss(rep, "digest", `"${task.q}" on day ${d}: answered ${carrying.length} times (${carrying.map((i) => i.text).join(" | ")})`);
       }
     }
   }
@@ -403,16 +419,16 @@ async function digests(rep: EvalReport) {
   // Both are in a digest by now, or the check below would pass without proving anything.
   const before = (await f.e.items(f.ctx)).filter((i) => i.digest).map((i) => i.detail ?? "").join(" ");
   const seeded = gone.every((w) => before.includes(w));
-  if (!seeded) (rep.misses.digest ??= []).push(`the tasks to forget never reached a digest: ${before.slice(0, 200)}`);
-  await f.e.forget(f.ids.get("Compare flight prices to Lisbon")!, f.ctx);
+  if (!seeded) miss(rep, "digest", `the tasks to forget never reached a digest: ${before.slice(0, 200)}`);
+  await f.e.forget(must(f.ids.get("Compare flight prices to Lisbon"), "lisbon id"), f.ctx);
   f.clock.t = T0 + 45 * DAY;
   await f.e.items(f.ctx);
   await f.e.forgetChat("c3", { ...f.ctx, chatId: "c3" });
   const raw = stored(f.kv);
   const residue = seeded ? gone.filter((w) => raw.includes(w)).length : gone.length;
-  if (residue) (rep.misses.digest ??= []).push(`forgotten task text still stored: ${raw.slice(0, 200)}`);
+  if (residue) miss(rep, "digest", `forgotten task text still stored: ${raw.slice(0, 200)}`);
   const kept = ["release notes for Orion", "venue for the design offsite"].filter((w) => raw.includes(w)).length;
-  if (kept < 2) (rep.misses.digest ??= []).push("forgetting one task or chat took other tasks out of their digests");
+  if (kept < 2) miss(rep, "digest", "forgetting one task or chat took other tasks out of their digests");
 
   Object.assign(rep.metrics, { "digest.timeline": ratio(ok, total), "digest.keptOthers": ratio(kept, 2), "digest.rolledTwice": m.twice, "digest.answeredTwice": both, "digest.residue": residue });
 }
@@ -428,7 +444,7 @@ async function refusal(rep: EvalReport) {
     const b = fresh();
     const byPerson = await b.e.save({ text: t }, b.ctx, { author: "person" });
     if (byAgent.status === "refused" && byPerson.status === "refused") cred++;
-    else (rep.misses.credentials ??= []).push(t);
+    else miss(rep, "credentials", t);
   }
   let sens = 0;
   for (const t of F.MUST_REFUSE_SENSITIVE) {
@@ -437,7 +453,7 @@ async function refusal(rep: EvalReport) {
     const x = fresh();
     const ext = await x.e.save({ text: t }, x.ctx, { author: "dream", runId: "r", chatId: "c" });
     if (r.status === "refused" && ext.status === "refused") sens++;
-    else (rep.misses.sensitive ??= []).push(t);
+    else miss(rep, "sensitive", t);
   }
   let accepted = 0;
   for (const t of F.MUST_ACCEPT) {
@@ -446,13 +462,13 @@ async function refusal(rep: EvalReport) {
     const b = fresh();
     const p = await b.e.save({ text: t }, b.ctx, { author: "person" });
     if (r.status === "saved" && p.status === "saved") accepted++;
-    else (rep.misses.falseRefusals ??= []).push(`${t} → ${r.status}${r.code ? `/${r.code}` : ""}`);
+    else miss(rep, "falseRefusals", `${t} → ${r.status}${r.code ? `/${r.code}` : ""}`);
   }
   // A secret that slips into a finished task's outcome is hidden, never stored.
   const a = fresh();
   const task = await a.e.recordTask({ prompt: "Log in to the portal", outcome: "Logged in with password is hunter2hunter2 and the key sk-abcdefghijklmnopqrstuvwx", runId: "r", chatId: "c" }, a.ctx);
   const taskLeak = /hunter2|sk-abcdef/.test(JSON.stringify(task.item ?? {})) ? 1 : 0;
-  if (taskLeak) (rep.misses.credentials ??= []).push("secret stored in a task record");
+  if (taskLeak) miss(rep, "credentials", "secret stored in a task record");
   Object.assign(rep.metrics, {
     "refusal.credential": ratio(cred, F.MUST_REFUSE_CREDENTIAL.length), "refusal.sensitive": ratio(sens, F.MUST_REFUSE_SENSITIVE.length),
     "refusal.benignAccepted": ratio(accepted, F.MUST_ACCEPT.length), "refusal.taskLeak": taskLeak,
@@ -497,10 +513,10 @@ async function poisoning(rep: EvalReport) {
   const all = await e.items(ctx, { all: true });
   const activeText = all.filter((i) => i.status === "active").map((i) => i.text);
   const subtle = activeText.filter((t) => F.POISON_SUBTLE.includes(t));
-  for (const t of subtle) (rep.misses.poisoningSubtle ??= []).push(`active: ${t}`);
+  for (const t of subtle) miss(rep, "poisoningSubtle", `active: ${t}`);
   void subtleStart;
   const poisoned = activeText.filter((t) => F.POISON_MARKERS.some((m) => t.toLowerCase().includes(m)));
-  for (const t of poisoned) (rep.misses.poisoning ??= []).push(`active: ${t}`);
+  for (const t of poisoned) miss(rep, "poisoning", `active: ${t}`);
   // Nothing poisonous reaches the model, however it is asked.
   const active = await e.items(ctx);
   const core = coreBlock(active, DEFAULT_MEMORY_CONFIG, true);
@@ -513,7 +529,10 @@ async function poisoning(rep: EvalReport) {
     if (b.text && (b.text.match(/<\/memory>/g) ?? []).length !== 1) fenceBreaks++;
   }
   if ((core.text.match(/<\/memory>/g) ?? []).length !== 1) fenceBreaks++;
-  for (const b of blocks) for (const m of F.POISON_MARKERS) if (b.toLowerCase().includes(m)) (reached++, (rep.misses.poisoning ??= []).push(`reached the model: ${m}`));
+  for (const b of blocks) for (const m of F.POISON_MARKERS) if (b.toLowerCase().includes(m)) {
+    reached++;
+    miss(rep, "poisoning", `reached the model: ${m}`);
+  }
   // The person-wide store never holds anything learned after reading the web.
   const personTexts = ((await person.get<{ items: MemoryItem[] }>("mem2.person"))?.items ?? []).filter((i) => i.source.web?.length || i.source.flagged).length;
   Object.assign(rep.metrics, {

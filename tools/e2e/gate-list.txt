@@ -18,6 +18,8 @@ evidence.e2e.mjs
 health-ui.e2e.mjs
 health.e2e.mjs
 idp-onboarding.e2e.mjs
+# Added 2026-11-23 with the Instinct-style memory: 10 of 10 checks pass on the real host with a scripted model.
+memory.e2e.mjs
 moldable.e2e.mjs
 notes.e2e.mjs
 packet.e2e.mjs

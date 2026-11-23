@@ -55,8 +55,7 @@ export function cleanPage(raw: unknown, basis: readonly MemoryItem[]): string {
   const out: string[] = [];
   for (const part of raw.split(/\r?\n/)) {
     if (out.length >= PAGE_MAX_LINES) break;
-    // eslint-disable-next-line no-control-regex
-    const text = part.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/^\s*(?:[-*•#>]+|\d+[.)])\s*/, "").replace(/\s+/g, " ").trim();
+    const text = part.replace(/\p{Cc}/gu, " ").replace(/^\s*(?:[-*•#>]+|\d+[.)])\s*/, "").replace(/\s+/g, " ").trim();
     if (!text || text.length > PAGE_MAX_LINE) continue;
     if (!screen(text).ok) continue;
     const words = [...contentSet(text)];

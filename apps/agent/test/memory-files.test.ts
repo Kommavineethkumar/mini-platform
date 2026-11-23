@@ -4,6 +4,11 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_MEMORY_CONFIG, ENTRY_TEXT, FILE_READ, MemoryEngine, files, findFile, grepFiles, listFiles, renderTree, slug, treeEntries, weekLabel, type Caller, type MemoryContext, type MemoryItem } from "../src/core/memory";
 import { MemoryKv } from "../src/core/store";
 
+
+const must = <T>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
 const T0 = 1_700_000_000_000; // Tuesday 2023-11-14
 const DAY = 86_400_000;
 const MON = Date.UTC(2023, 10, 13);
@@ -17,7 +22,7 @@ function item(text: string, extra: Partial<MemoryItem> = {}): MemoryItem {
   } as MemoryItem;
 }
 const paths = (items: MemoryItem[], now = T0) => renderTree(items, { now }).map((f) => f.path);
-const file = (items: MemoryItem[], path: string, o: Partial<Parameters<typeof renderTree>[1]> = {}) => renderTree(items, { now: T0, ...o }).find((f) => f.path === path)!;
+const file = (items: MemoryItem[], path: string, o: Partial<Parameters<typeof renderTree>[1]> = {}) => must(renderTree(items, { now: T0, ...o }).find((f) => f.path === path));
 
 describe("where a note is filed", () => {
   it("puts facts, preferences and how-tos in their own folders, one file each, named from the note's words", () => {
@@ -39,7 +44,7 @@ describe("where a note is filed", () => {
     const d = item("We chose Postgres over Mongo", { about: { kind: "decision", name: "Database choice" } });
     const tree = renderTree([a, b, c, d], { now: T0 });
     expect(tree.map((f) => f.path).slice(2)).toEqual(["entities/orgs/acme-corp.md", "entities/people/priya-nair.md", "knowledge/decisions/database-choice.md"]);
-    expect(tree.find((f) => f.path === "entities/people/priya-nair.md")!.ids).toEqual([a.id, b.id]);
+    expect(must(tree.find((f) => f.path === "entities/people/priya-nair.md")).ids).toEqual([a.id, b.id]);
   });
 
   it("keeps two names apart when their letters are not ones a path can carry", () => {
@@ -82,7 +87,7 @@ describe("where a note is filed", () => {
     expect(all).not.toContain("Maybe likes tea");
     expect(all).not.toContain("Vega");
     expect(all).toContain("Old wiki address");
-    expect(all).toMatch(/Old wiki address[^]*faded/);
+    expect(all).toMatch(/Old wiki address[\s\S]*faded/);
   });
 
   it("never lets a note's words steer a path", () => {
@@ -91,7 +96,7 @@ describe("where a note is filed", () => {
     const task = item("y", { type: "episode", source: { kind: "run", at: T0, chatId: "/abs/../chat" }, chats: [] });
     for (const p of paths([bad, worse, task])) expect(p).toMatch(/^[a-z0-9-]+(\/[a-z0-9-]+)*\.md$|^README\.md$/i);
     expect(slug("")).toBe("note");
-    expect(slug("  Ünïcödé & Symbols!!  ")).toBe("unicode-symbols");
+    expect(slug("  Ünïcödé & Symbols!  ")).toBe("unicode-symbols");
     expect(slug("a".repeat(200)).length).toBe(48);
   });
 });
@@ -99,7 +104,7 @@ describe("where a note is filed", () => {
 describe("what a file says", () => {
   it("opens with the header a search can match (aliases), then one line per note with its id", () => {
     const a = item("Loves carbonara", { type: "preference", aliases: ["pasta", "italian food"], pinned: true, author: "person" });
-    const f = renderTree([a], { now: T0 }).at(-1)!;
+    const f = must(renderTree([a], { now: T0 }).at(-1));
     expect(f.title).toBe("Loves carbonara");
     expect(f.text.split("\n").slice(0, 7)).toEqual([
       "---", `id: ${f.path.replace(".md", "")}`, "type: preference", "scope: workspace", 'aliases: ["pasta", "italian food"]', "updated: 2023-11-14", "---",
@@ -114,14 +119,14 @@ describe("what a file says", () => {
     const task = item("Draft the release notes", { type: "episode", detail: "Sent to Priya" });
     const daily = item("Tasks on 2023-11-14", { type: "episode", digest: { period: "day", from: MON + DAY, to: MON + 2 * DAY, parts: [{ id: task.id, chats: ["c1"], text: "Draft the release notes" }, { id: "lapsed", chats: ["c1"], text: "Plan the offsite" }] } });
     const tree = renderTree([a, b, task, daily], { now: T0 });
-    const fb = tree.find((f) => f.ids.includes(b.id))!;
+    const fb = must(tree.find((f) => f.ids.includes(b.id)));
     expect(fb.text).toContain(`links: ["${a.id}"]`);
     expect(fb.text).toContain(`may disagree with [[${a.id}]]`);
     expect(fb.text).not.toContain("gone");
-    const fd = tree.find((f) => f.path === "timeline/daily/2023-11-14.md")!;
+    const fd = must(tree.find((f) => f.path === "timeline/daily/2023-11-14.md"));
     expect(fd.text).toContain(`  - Draft the release notes [[${task.id}]]`);
     expect(fd.text).toContain("  - Plan the offsite\n");
-    expect(tree.find((f) => f.path === "comms/chats/c1.md")!.text).toContain("  Sent to Priya\n  (finished task, learned by the agent, 2023-11-14)");
+    expect(must(tree.find((f) => f.path === "comms/chats/c1.md")).text).toContain("  Sent to Priya\n  (finished task, learned by the agent, 2023-11-14)");
   });
 
   it("uses the names the caller knows for headings only, and points a project at notes filed elsewhere", () => {
@@ -161,8 +166,8 @@ describe("what a file says", () => {
     const daily = item("Tasks on 2023-11-14", { type: "episode", detail: "Draft the release notes", digest: { period: "day", from: MON + DAY, to: MON + 2 * DAY, parts: [{ id: "t", chats: [], text: "Draft the release notes" }] } });
     const entries = treeEntries([a, long, daily, item("Maybe", { status: "proposed" })], { now: T0 });
     expect(entries.map((e) => e.id).sort()).toEqual([a.id, long.id, daily.id].sort());
-    expect(entries.find((e) => e.id === a.id)!.text).toBe("The staging server is called Orion — eu-west-1");
-    expect(entries.find((e) => e.id === long.id)!.text).toHaveLength(ENTRY_TEXT);
+    expect(must(entries.find((e) => e.id === a.id)).text).toBe("The staging server is called Orion — eu-west-1");
+    expect(must(entries.find((e) => e.id === long.id)).text).toHaveLength(ENTRY_TEXT);
     expect(entries.find((e) => e.id === daily.id)).toMatchObject({ path: "timeline/daily/2023-11-14.md", text: "" });
   });
 
@@ -193,11 +198,11 @@ describe("reading the tree", () => {
   });
 
   it("opens a file by path, with or without .md, or by a note's id or link", () => {
-    expect(findFile(tree, "entities/people/priya-nair.md")!.ids).toEqual([c.id]);
-    expect(findFile(tree, "entities/people/priya-nair")!.ids).toEqual([c.id]);
-    expect(findFile(tree, c.id)!.path).toBe("entities/people/priya-nair.md");
-    expect(findFile(tree, `[[${c.id}]]`)!.path).toBe("entities/people/priya-nair.md");
-    expect(findFile(tree, "/README.md")!.path).toBe("README.md");
+    expect(must(findFile(tree, "entities/people/priya-nair.md")).ids).toEqual([c.id]);
+    expect(must(findFile(tree, "entities/people/priya-nair")).ids).toEqual([c.id]);
+    expect(must(findFile(tree, c.id)).path).toBe("entities/people/priya-nair.md");
+    expect(must(findFile(tree, `[[${c.id}]]`)).path).toBe("entities/people/priya-nair.md");
+    expect(must(findFile(tree, "/README.md")).path).toBe("README.md");
     for (const bad of ["", "../../etc/passwd", "entities/people/../../README.md", "/etc/hosts", "nope"]) expect(findFile(tree, bad)).toBeUndefined();
   });
 
@@ -228,7 +233,7 @@ async function seeded() {
   const ctx: MemoryContext = { workspace: "w1", chatId: "c1", project: "p_atlas", projectName: "Atlas launch" };
   const c: Caller = { who: { author: "agent", runId: "r0", chatId: "c1" }, ctx };
   let n = 0;
-  const add = async (text: string, extra: Record<string, unknown> = {}) => (await e.save({ text, scope: "workspace", ...extra }, ctx, { author: "agent", runId: `r${++n}`, chatId: "c1" })).item!;
+  const add = async (text: string, extra: Record<string, unknown> = {}) => must((await e.save({ text, scope: "workspace", ...extra }, ctx, { author: "agent", runId: `r${++n}`, chatId: "c1" })).item);
   const orion = await add("The staging server is called Orion", { aliases: ["pre-prod"] });
   const pasta = await add("Loves carbonara", { type: "preference", aliases: ["pasta", "italian food"] });
   const atlas = await add("Atlas ships in March", { scope: "project" });
