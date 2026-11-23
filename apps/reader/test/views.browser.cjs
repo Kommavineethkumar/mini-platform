@@ -20,14 +20,8 @@ run('views', async ({ page, openDoc, goto, readerInfo, frames, topPage, topOf, u
   await page.keyboard.press('r');
   await page.waitForSelector('article.reflow', { timeout: 10000 });
   assert.equal(await view(), 'reflow', 'r opens the reading view');
-  try {
-    await until(`the reading view's first page block in view to be page ${DEEP}`, async (k) =>
-      window.__v.readingTop().page === k && (await window.__handlers['reader.info.v1']({})).page === k, DEEP);
-  } catch (e) {
-    // Before ed54c96e this once showed page 166 while reporting 150, cause unproven: log the numbers rather than hide a drift
-    console.log('drift', JSON.stringify({ ...(await readingTop()), reported: (await readerInfo()).page, targetTop: await sectionTop(DEEP) }));
-    throw e;
-  }
+  await until(`the reading view's first page block in view to be page ${DEEP}`, async (k) =>
+    window.__v.readingTop().page === k && (await window.__handlers['reader.info.v1']({})).page === k, DEEP);
   await frames(10);
   assert.equal((await readerInfo()).page, DEEP, `the reading view keeps reporting page ${DEEP}`);
   const rt = await readingTop();
@@ -120,4 +114,75 @@ run('views', async ({ page, openDoc, goto, readerInfo, frames, topPage, topOf, u
   assert.equal(await percent(), '25%', 'twelve notches out reach the smallest zoom');
   assert.equal(z7.before?.page, P, `the pointer starts on page ${P} ${JSON.stringify(z7)}`);
   assert.equal(z7.after?.page, P, `zoomed out to 25%, page ${P} is still under the pointer ${JSON.stringify(z7)}`);
+
+  await goto(DEEP);
+  await topOf(DEEP);
+  await until(`page ${DEEP} to show its picture`, (k) => window.__v.sharp(k), DEEP);
+  await page.evaluate(() => document.activeElement?.blur());
+
+  // (V8, V9) page view -> reading view on page 150 with Preact's after-paint effects flushed at once (the order that
+  // let the reading view show page 166 while reporting 150), in a 760 px and a 500 px tall pane: the sections above
+  // the target shrink to their real size when Chrome first lays them out, after both of the old placements had run
+  const preactUrl = await page.evaluate(() => performance.getEntriesByType('resource').map((e) => e.name).find((n) => /\/deps\/preact\.js(\?|$)/.test(n)));
+  assert.ok(preactUrl, 'the app loads Preact from the dev server');
+  const switchInForcedOrder = async (height) => {
+    const size = page.viewportSize();
+    if (height) await page.setViewportSize({ width: size.width, height });
+    try {
+      await frames(10);
+      assert.equal(await topPage(), DEEP, `before the switch, page ${DEEP} is under the top of the pane`);
+      await page.evaluate(async (url) => { const { options } = await import(url); window.__raf = options.requestAnimationFrame; options.requestAnimationFrame = (cb) => cb(); }, preactUrl);
+      try {
+        await page.keyboard.press('r');
+        await page.waitForSelector('article.reflow', { timeout: 10000 });
+        // A fixed wait, not `until`: a check that polls can pass on the frame before the shrink
+        await frames(30);
+      } finally {
+        await page.evaluate(async (url) => { const { options } = await import(url); options.requestAnimationFrame = window.__raf; delete window.__raf; }, preactUrl);
+      }
+      const rt = await readingTop(), info = { ...rt, height: height ?? size.height, targetTop: await sectionTop(DEEP) };
+      assert.equal(rt.page, DEEP, `the reading view shows page ${DEEP} at the top of the pane ${JSON.stringify(info)}`);
+      assert.ok(Math.abs(rt.at - 84) <= 2, `page ${DEEP} starts 84 px below the top of the pane ${JSON.stringify(info)}`);
+      assert.equal((await readerInfo()).page, DEEP, `the reading view reports page ${DEEP}`);
+      await page.keyboard.press('r');
+      await page.waitForSelector('article.reflow', { state: 'detached', timeout: 10000 });
+      await topOf(DEEP);
+    } finally {
+      if (height) await page.setViewportSize(size);
+    }
+  };
+  await switchInForcedOrder();
+  await switchInForcedOrder(500);
+  await frames(10);
+
+  // (V10) the hold lets go when the person scrolls: jump in the reading view to a page whose neighbours were never laid
+  // out, wheel down at once, and the pane stays where the wheel left it; the reported page follows the scrolling
+  await page.keyboard.press('r');
+  await page.waitForSelector('article.reflow', { timeout: 10000 });
+  await until(`the reading view to report page ${DEEP}`, async (k) => (await window.__handlers['reader.info.v1']({})).page === k, DEEP);
+  await frames(10);
+  const box = await page.locator('main.stage').boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  const far = 230;
+  await goto(far);
+  await page.mouse.wheel(0, 1500);
+  await frames(30);
+  const left = await page.evaluate(() => document.querySelector('main.stage').scrollTop);
+  await frames(30);
+  const after = await readingTop();
+  assert.equal(after.scrollTop, left, `nothing pulls the pane back after the wheel ${JSON.stringify({ left, after })}`);
+  assert.ok(after.page > far + 2, `the wheel moved the pane past page ${far} ${JSON.stringify(after)}`);
+  // Sections the wheel uncovered may still shrink after the hold let go, and that moves no scroll position, so nothing
+  // reports it: the page is reported from scroll events, as the person's next scroll shows
+  await page.mouse.wheel(0, 100);
+  await frames(30);
+  const atLine = await page.evaluate(() => {
+    const s = document.querySelector('main.stage'), line = s.getBoundingClientRect().top + Math.min(120, s.clientHeight * 0.25);
+    let p = 0;
+    for (const r of s.querySelectorAll('.rpage')) { if (r.getBoundingClientRect().top > line) break; p = Number(r.dataset.page); }
+    return p;
+  });
+  assert.equal((await readerInfo()).page, atLine, `the reported page follows the scroll ${JSON.stringify(after)}`);
+  await page.keyboard.press('r');
+  await page.waitForSelector('article.reflow', { state: 'detached', timeout: 10000 });
 });
