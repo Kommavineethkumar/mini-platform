@@ -131,3 +131,33 @@ Also committed in this phase: the two addenda (`f7f48057` parity, `61d9cc89` Ope
 - Not looked at in a real browser yet: every check in this phase is a DOM test. Screens are checked in Phase 8.
 - Item F's gaps that need an engine edit are not built and nothing fakes them (they are listed in the finding with the exact change each needs): a sub-task has no saved conversation of its own, so it opens as a run trace, not a chat; a background helper has no title or starter recorded, so it is named "Background helper"; a task assigned to another bot leaves no link back; work a bot's trigger started in the worker is seen only once its run is saved.
 - "Edit profile" in the header menu opens Bot settings for now; the profile sheet is Phase 4.
+
+## Phase 4: Creating a bot and the profile (done)
+
+| Sub-phase | Commit | What |
+| --- | --- | --- |
+| 4a | `8cf71154` | The draft behind the create flow: one form state that a template, the person's typing and a drafted description all write to. What the person typed survives a template change. It gives the bot as it will look before it exists, and what creating it writes. |
+| 4b | `4963bd4b` | Drafting: one model call turns a description into the form's fields, and a role or goal into instructions. The reply is read as data and held to the same limits as typed input. Every failure is one sentence, with nothing changed. |
+| 4c | `3d3d15af`, `b4f13489` | The create flow: one guided way to make a bot (Start, Identity, Behaviour, First words) with the bot's real empty chat beside it as the preview. Only the name is required. A ready-made bot whose name is taken asks first (Replace it, Keep both, Cancel). The chat list, the Studio and the Fleet all open this one flow. `NewBotSheet`, `NewBotPane`, their CSS and the blueprint helpers only they used are gone; nothing references them. |
+| 4d | `d8a35808`, `359336b0`, `b3219f2f` | The profile: who a bot is, what it may do, what makes it run and how it is doing, each as plain lines read from the bot's own records. A sheet the controller opens on any bot, with Chat, Edit and Open Bot Studio. The avatar and name in the header, in an empty chat's introduction and beside the bot's turns are one button that opens it. |
+
+**Decisions the design left open**
+- A second "Draft it" keeps what the person typed and fills only the rest; "Replace what I typed too" is a separate, explicit choice. Proposed instructions are shown first and change the field only on Keep.
+- A picture chosen while creating is written after the bot exists. If it cannot be kept, the bot is still made with its drawn face and a message says the picture was not kept.
+- "Keep both" names the new bot by counting up from the template's title ("Scout 2", "Scout 3"), cut to fit the title limit.
+- The profile lists routines only for the bot whose chat is open, because that is the only bot Recipes lists them for. A profile opened on another bot shows its triggers alone rather than borrow the open chat's routines.
+- A trigger and a routine that read the same are said once.
+- Edit, from a profile, opens that bot's settings in that bot's own chat (the chat is opened first when it is another bot). If the bot is gone by then, nothing opens and nothing is left waiting to open later.
+- Where a bot does not exist yet (the create flow's preview) its avatar and name are not a button: there is no profile to open.
+
+**Verified**
+- Typecheck: Agent pass. Tests: Agent 139 files pass, 2 skipped; 2252 tests pass, 5 skipped. Each new test was run and seen to fail before the code that makes it pass was written. Lint ratchet: ok (biome 12355, clippy 98); the baseline fell by nine in this phase.
+- The kit was not touched in this phase, so its tests were not re-run and `docs/CHANGE_REQUESTS.md` has no new entry.
+- New test files: `bot-draft`, `bot-drafting`, `bot-draft-call`, `bot-create`, `bot-profile`, `bot-profile-sheet`, `bot-profile-open`. Older tests that asserted the old New-bot sheet (`ui-polish`, `ui-wave2`, `ui-v2-bot-studio`, `ui-v3-bot-studio`, `bot-ui`) now go through the create flow.
+- One unrelated test failed once: `admission-fencing.test.ts`, "an evicted dead letter whose eviction fence was moved out still reads as landed", took 5.3 seconds in one whole-suite run (the limit is 5). It passed alone and in the next whole-suite run. It is not in code this branch changed; it is noted here, not fixed.
+
+**Not done, and why**
+- Not looked at in a real browser: keyboard-only creation and the preview matching the chat are checked by DOM tests (arrow keys across templates, the step tabs, the same `BotWelcome` component in both places), not by hand. Phase 8.
+- The profile opens from the header, the empty chat and the bot's turns. It does not open from rows that already do something else when chosen (the chat list, the Studio's bot list, the Fleet, the command palette, a "Working on" piece): a button inside a button is not valid, and each row keeps its own action. The design says "anywhere"; whether those rows should gain a separate way in is the owner's call.
+- A bot's "about" paragraph is shown on the profile when it has one, but nothing in the app sets it yet. It arrives with the Profile tab in Phase 6.
+- "Edit profile" (header menu) and the profile's Edit still open Bot settings. The Profile tab with a live preview is Phase 6.
