@@ -1630,6 +1630,8 @@ export interface BotRuntimeState {
   role: string;
   /** The one line under its name, when it has one. */
   tagline?: string;
+  /** What to draw its avatar from, for every app that lists bots: its own look, or its id as the seed. `picture` only says one exists; its bytes stay in the Agent. */
+  look?: { seed: string; hue?: number; glyph?: string; picture?: true };
   /** The mode its turns run in (a bot without one reads only). */
   mode: Mode;
   /** Not archived. */
@@ -1665,12 +1667,21 @@ export function botRuntimeOf(c: BotRuntimeSource, deadLetterCount = 0): BotRunti
   const triggers = Array.isArray(c.botTriggers) ? c.botTriggers : [];
   const triggerCount = triggers.filter((t) => t?.enabled).length;
   const circuitState = botCircuitState(c.botHealth);
-  const tagline = clampBotIdentity(c.botIdentity)?.tagline;
+  const identity = clampBotIdentity(c.botIdentity);
+  const tagline = identity?.tagline;
+  const own = identity?.look;
+  const look: NonNullable<BotRuntimeState["look"]> = {
+    seed: own?.seed ?? c.id,
+    ...(own?.hue !== undefined ? { hue: own.hue } : {}),
+    ...(own?.glyph ? { glyph: own.glyph } : {}),
+    ...(own?.picture ? { picture: true as const } : {}),
+  };
   return {
     id: c.id,
     title: c.title,
     role: c.botRole ?? "",
     ...(tagline ? { tagline } : {}),
+    look,
     mode: c.botMode ?? "read",
     enabled: !c.archived,
     paused: circuitState === "open" || (triggers.length > 0 && triggerCount === 0),

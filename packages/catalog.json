@@ -2633,6 +2633,34 @@
                     "role": {
                       "type": "string"
                     },
+                    "tagline": {
+                      "type": "string",
+                      "description": "The one line under the bot's name, when it has one."
+                    },
+                    "look": {
+                      "type": "object",
+                      "description": "What to draw the bot's avatar from. Always has a seed (the bot's id when it has none of its own); a picture is only marked, never sent.",
+                      "properties": {
+                        "seed": {
+                          "type": "string"
+                        },
+                        "hue": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 359
+                        },
+                        "glyph": {
+                          "type": "string"
+                        },
+                        "picture": {
+                          "type": "boolean",
+                          "description": "True when the bot has a picture of its own; the bytes stay in the Agent."
+                        }
+                      },
+                      "required": [
+                        "seed"
+                      ]
+                    },
                     "mode": {
                       "type": "string",
                       "enum": [

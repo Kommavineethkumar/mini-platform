@@ -540,6 +540,24 @@ describe("a bot's identity through the worker's actions", () => {
     // the first words and the starters are not searched: they say what to ask, not what the bot is
     expect((await worker["agent.bots.list.v1"]({ q: "diff" }, ctx as never)).bots).toEqual([]);
   });
+
+  it("agent.bots.list.v1 gives each bot a look to draw: its own, or one from its id, and never the picture", async () => {
+    const { ctx, kv } = fakeCtx([]);
+    seedChats(kv, [
+      chat("b_rev", "Reviewer", 300, [], { bot: true, botIdentity: identity }),
+      chat("b_plain", "Helper", 200, [], { bot: true }),
+      chat("b_pic", "Painter", 100, [], { bot: true, botIdentity: { tagline: "Has a face", look: { hue: 40, picture: true } } }),
+    ]);
+    kv.set("bot-picture:b_pic", "data:image/png;base64,SECRETBYTES");
+    const { bots } = await worker["agent.bots.list.v1"]({}, ctx as never);
+    expect(bots.map((b) => [b.id, b.look])).toEqual([
+      ["b_rev", { seed: "s1", hue: 210, glyph: "R" }],
+      ["b_plain", { seed: "b_plain" }],
+      ["b_pic", { seed: "b_pic", hue: 40, picture: true }],
+    ]);
+    expect(JSON.stringify(bots)).not.toContain("SECRETBYTES");
+    expect(JSON.stringify(bots)).not.toContain("data:image");
+  });
 });
 
 describe("agent.bots.list.v1", () => {
@@ -566,7 +584,7 @@ describe("agent.bots.list.v1", () => {
     expect(bots.map((b) => b.id)).toEqual(["b_triage", "b_flaky", "b_brief"]);
     expect(bots[0]).toEqual({
       id: "b_triage", title: "Inbox triage", role: "Sorts incoming mail", mode: "ask", enabled: true, paused: true,
-      circuitState: "open", consecutiveFailures: 3, deadLetterCount: 2, triggerCount: 1, lastStatus: "error", updatedAt: 300,
+      circuitState: "open", consecutiveFailures: 3, deadLetterCount: 2, triggerCount: 1, lastStatus: "error", updatedAt: 300, look: { seed: "b_triage" },
     });
     expect(bots[1]).toMatchObject({ id: "b_flaky", mode: "full", circuitState: "half_open", consecutiveFailures: 1, paused: true, triggerCount: 0, deadLetterCount: 0 });
     expect(bots[2]).toMatchObject({ id: "b_brief", role: "Researcher", mode: "read", circuitState: "closed", paused: false, enabled: true, triggerCount: 1, deadLetterCount: 0, lastStatus: "done" });
