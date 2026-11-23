@@ -8,6 +8,8 @@ import type { ActionInfo, ErrorClass, Run, RunAttempt, RunSkill, SkillInfo } fro
 import { runSkillStatus, sortedRunSkills, type RunSkillStatus } from "../core/skillUse";
 import { sourceLabel } from "../core/skills";
 import { reviewRequest } from "./askBridge";
+import { BotFace } from "./BotFace";
+import { runStartedBy, type RunStarterContext } from "./bot";
 import type { Controller, SavedRecipe } from "./controller";
 import { copyText, replyText } from "./copy";
 import { ChangeSetCard } from "./ChangeSetCard";
@@ -163,7 +165,9 @@ function RunSkills({ c, run }: { c: Controller; run: Run }) {
 export function RunView({ c, runId }: { c: Controller; runId?: string }) {
   const s = useCtl(c);
   const [run, setRun] = useState<Run | null | undefined>(undefined);
-  const [activity, setActivity] = useState<ActivityEvent[] | null>(null);
+  // What was loaded is kept with the run (or chat) it was loaded for, so one run's page never shows another's.
+  const [activity, setActivity] = useState<{ of: string; events: ActivityEvent[] } | null>(null);
+  const [triggers, setTriggers] = useState<{ of: string; list: RunStarterContext["triggers"] } | null>(null);
 
   useEffect(() => {
     if (!runId) return;
@@ -210,15 +214,32 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
 
   useEffect(() => {
     if (!runId) return;
+    let alive = true;
     c.mini.activity
       .list({ actor: `agent:${runId}`, limit: 100 })
-      .then((evs) => setActivity(evs.filter((e) => !e.task || e.task === runId)))
-      .catch(() => setActivity(null));
+      .then((evs) => { if (alive) setActivity({ of: runId, events: evs.filter((e) => !e.task || e.task === runId) }); })
+      .catch(() => { if (alive) setActivity(null); });
+    return () => { alive = false; };
   }, [runId, run?.status, run?.steps.length]);
+  const events = activity && activity.of === runId ? activity.events : [];
+
+  // A run that one of the bot's triggers started names that trigger, so the bot's triggers are read (only then).
+  const triggersOf = run?.triggerSource?.startsWith("trigger:") ? run.conversationId : undefined;
+  useEffect(() => {
+    if (!triggersOf) return;
+    let alive = true;
+    c.store.getConversation(triggersOf)
+      .then((conv) => { if (alive) setTriggers({ of: triggersOf, list: conv?.botTriggers }); })
+      .catch(() => { if (alive) setTriggers(null); });
+    return () => { alive = false; };
+  }, [triggersOf]);
 
   if (!runId) return <Empty icon="list" title="No run selected" sub="Open a run from a chat to inspect it." />;
   if (run === undefined) return <div style={{ padding: 24, display: "flex", flexDirection: "column", gap: 10 }}><Skeleton width="50%" height={18} /><Skeleton /><Skeleton width="70%" /></div>;
   if (run === null) return <Empty icon="list" title="This run is gone" sub="It may have been deleted with its chat." />;
+  // Whose run this is (when its chat is a bot this view lists) and who started it, in words.
+  const bot = s.convs.find((x) => x.id === run.conversationId && x.bot);
+  const startedBy = runStartedBy(run, { triggers: triggers?.of === run.conversationId ? triggers.list : undefined, convs: s.convs });
 
   const tools = run.steps.filter((x) => x.kind === "tool");
   const done = tools.filter((x) => x.status === "ok" || x.status === "denied" || x.status === "error").length;
@@ -235,12 +256,12 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
     <div class="run">
       <div class="run-main" data-mini-region="run" data-mini-region-label="Run details">
         <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
-          <Tile icon="agent" size={36} radius={10} color="var(--agent)" />
+          {bot ? <BotFace s={s} bot={bot} size="lg" /> : <Tile icon="agent" size={36} radius={10} color="var(--agent)" />}
           <div style={{ flex: 1, minWidth: 0 }}>
             <span class="muted num">{costLabel(run.cost, run.costBudgetUsd)}</span>
             <h1 style={{ margin: 0, fontSize: 20, fontWeight: 650, letterSpacing: "-.01em" }}>{run.title}</h1>
             <div class="muted" style={{ fontSize: 12.5, marginTop: 3 }}>
-              {run.origin === "worker" ? "Asked through agent.ask" : "Asked by you"} · {run.mode[0].toUpperCase() + run.mode.slice(1)} mode{run.model ? ` · ${run.model}` : ""} · started {fmtTime(run.startedAt)}{run.triggerSource ? ` · triggered by ${run.triggerSource}` : ""}
+              {bot && <><b class="run-bot">{bot.title.trim() || "This bot"}</b> · </>}<span class="run-started">{startedBy}</span> · {run.mode[0].toUpperCase() + run.mode.slice(1)} mode{run.model ? ` · ${run.model}` : ""} · started {fmtTime(run.startedAt)}
             </div>
           </div>
           {live && (run.takenOver
@@ -337,9 +358,9 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
             ? "When it finishes, this page is the run's receipt: steps, what it was allowed, and cost. Mini's Activity has the same record."
             : `${tools.length} action${tools.length === 1 ? "" : "s"} in ${dur(elapsed)}, ${kTokens(run.tokens.inputTokens + run.tokens.outputTokens)} tokens${run.grantsUsed.length ? `, ${run.grantsUsed.length} allowed for this task` : ""}.`}
         </div>
-        {activity && activity.length > 0 && (
+        {events.length > 0 && (
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            {activity.slice(0, 8).map((e) => (
+            {events.slice(0, 8).map((e) => (
               <div style={{ display: "flex", gap: 8, fontSize: 12 }}>
                 <span class="muted num" style={{ flex: "none" }}>{fmtTime(e.at)}</span>
                 <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={e.summary}>{e.summary}</span>
