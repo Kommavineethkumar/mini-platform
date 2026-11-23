@@ -61,7 +61,8 @@ export interface EngineDeps {
   kv: KvStore;
   /** storage.person; absent when the host has none (an older Mini) or the app was not granted it. */
   person?: KvStore;
-  config?: MemoryConfig;
+  /** The settings, or where to read them: a long-lived engine (the Memory sheet's) passes a function so a changed setting applies at once. */
+  config?: MemoryConfig | (() => MemoryConfig);
   now?: () => number;
   newId?: () => string;
   /** The person's time zone in minutes east of UTC: where a day ends for the daily digests. UTC when absent. */
@@ -105,7 +106,7 @@ export interface ChatForget {
 }
 
 export class MemoryEngine {
-  readonly cfg: MemoryConfig;
+  private config: () => MemoryConfig;
   private kv: KvStore;
   private person?: KvStore;
   private now: () => number;
@@ -120,10 +121,16 @@ export class MemoryEngine {
   constructor(d: EngineDeps) {
     this.kv = d.kv;
     this.person = d.person;
-    this.cfg = d.config ?? DEFAULT_MEMORY_CONFIG;
+    const config = d.config ?? DEFAULT_MEMORY_CONFIG;
+    this.config = typeof config === "function" ? config : () => config;
     this.now = d.now ?? (() => Date.now());
     this.newId = d.newId ?? (() => newItemId(this.now()));
     this.tz = typeof d.tz === "number" && Number.isFinite(d.tz) ? Math.max(-840, Math.min(840, Math.round(d.tz))) : 0;
+  }
+
+  /** The settings as they are now. */
+  get cfg(): MemoryConfig {
+    return this.config();
   }
 
   private personOk: boolean | undefined;

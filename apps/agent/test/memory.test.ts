@@ -644,7 +644,7 @@ describe("worker actions", () => {
 import { Controller } from "../src/ui/controller";
 
 describe("memory sheet (controller)", () => {
-  async function ctl(person?: Map<string, unknown>) {
+  async function ctl(person?: Map<string, unknown>, stream?: (cap: string, op: string, req: any) => AsyncIterable<unknown>) {
     const kv = new Map<string, unknown>();
     const mini = {
       context: { workspace: "w" }, settings: {}, on: () => () => {},
@@ -659,7 +659,7 @@ describe("memory sheet (controller)", () => {
         if (cap === "storage.person") throw Object.assign(new Error("not available"), { code: "not_found" });
         return {};
       },
-      capStream: async function* () {},
+      capStream: stream ?? (async function* () {}),
       actions: { list: async () => [] }, ui: { setTitle() {}, island() {}, openView() {} }, invoke: async () => ({ status: "ok", output: {} }),
     };
     const c = new Controller(mini as never, { settings: {}, token: "t", hostUrl: "h", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "w" }, theme: "light" } as never);
@@ -692,6 +692,63 @@ describe("memory sheet (controller)", () => {
     expect(JSON.parse(await c.exportMemory("json")).items.length).toBe(4);
     c.closeMemory();
     expect(c.state.memory.open).toBe(false);
+  });
+
+  it("shows the same notes as files; history starts with the first tidy", async () => {
+    const { c } = await ctl();
+    await c.openMemory();
+    expect(c.state.memory).toMatchObject({ files: expect.any(Array), commits: [] });
+    expect(await c.addMemory("The staging server is called Orion")).toBe(true);
+    const holds = c.state.memory.files.filter((f) => f.text.includes("called Orion"));
+    expect(holds.length).toBeGreaterThan(0);
+    expect(c.state.memory.files.map((f) => f.path)).toContain("README.md");
+    expect(c.state.memory.commits).toEqual([]); // a commit is written when the notes are tidied, not on every save
+  });
+
+  it("tidies on request with the chat's model, says what changed, and takes one tidy back whole", async () => {
+    let reply = "{}";
+    const sent: any[] = [];
+    const { c } = await ctl(undefined, async function* (cap, op, req) {
+      sent.push({ cap, op, req });
+      yield { type: "text", text: reply };
+      yield { type: "done" };
+    });
+    await c.openMemory();
+    // The agent's own notes: a tidy never rewords what the person typed.
+    const notes = ["The staging server is called Orion", "Orion staging lives in eu-west-1", "The Lisbon offsite is next Tuesday", "The design review happens every other Thursday morning", "Expense reports go through Concur"];
+    for (const [n, t] of notes.entries()) expect((await c.memory.save({ text: t }, c.memoryContext(), { author: "agent", runId: `r${n}` })).status).toBe("saved");
+    await c.loadMemory();
+    const id = (t: string) => c.state.memory.items.find((i) => i.text === t)!.id;
+    const active = () => c.state.memory.items.filter((i) => i.status === "active").map((i) => i.text);
+
+    await c.tidyMemory();
+    expect(c.state.memory.error).toMatch(/Add a model/);
+    expect(sent).toHaveLength(0);
+
+    c.setModel("test::fake");
+    reply = JSON.stringify({ ops: [{ op: "merge", ids: [id("The staging server is called Orion"), id("Orion staging lives in eu-west-1")], text: "The staging server is called Orion and lives in eu-west-1" }] });
+    await c.tidyMemory();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ cap: "model", op: "complete", req: { provider: "test", model: "fake" } });
+    expect(c.state.memory).toMatchObject({ tidying: false, error: undefined, notice: "Tidied: 1 change made." });
+    expect(active()).toContain("The staging server is called Orion and lives in eu-west-1");
+    expect(active()).not.toContain("Orion staging lives in eu-west-1");
+
+    // Two commits: what the agent had written before the pass, then the pass itself.
+    const tidy = c.state.memory.commits.find((k) => k.run)!;
+    expect(tidy).toMatchObject({ by: "dream" });
+    expect(tidy.message).toMatch(/^Tidy/);
+    const before = c.state.memory.commits.find((k) => !k.run)!;
+    expect(before).toMatchObject({ by: "agent" });
+    expect(before.changes.filter((x) => x.op === "add")).toHaveLength(notes.length);
+    expect(c.state.memory.files.some((f) => f.text.includes("called Orion and lives in eu-west-1"))).toBe(true);
+    await c.undoTidy(tidy.run!);
+    expect(c.state.memory.notice).toMatch(/^Took back \d+ changes? from that tidy\.$/);
+    expect(active()).toEqual(expect.arrayContaining(["The staging server is called Orion", "Orion staging lives in eu-west-1"]));
+    expect(active()).not.toContain("The staging server is called Orion and lives in eu-west-1");
+
+    await c.undoTidy(tidy.run!);
+    expect(c.state.memory.notice).toMatch(/Nothing left to take back/);
   });
 
   it("shows proposals, which the person accepts or declines", async () => {
