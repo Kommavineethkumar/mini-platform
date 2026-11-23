@@ -414,11 +414,12 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
           )
         ) : (
           <>
-            {s.convs.length === 0 && <div class="muted" style={{ fontSize: 12.5, padding: "6px 14px" }}>No chats yet.</div>}
-            {s.convs.length > 0 && filter !== "all" && active.length + archived.length === 0 && (
-              <div class="muted" role="status" style={{ fontSize: 12.5, padding: "6px 14px" }}>
+            {s.convs.length === 0 && filter !== "bots" && <div class="muted ag-list-empty">No chats yet.</div>}
+            {filter !== "all" && active.length + archived.length === 0 && (s.convs.length > 0 || filter === "bots") && (
+              <div class="muted ag-list-empty" role="status">
                 {filter === "bots" ? "No bots yet." : filter === "running" ? "Nothing is running." : "Nothing unread."}{" "}
-                <button type="button" class="lnk" onClick={() => c.setChatFilter("all")}>Show all chats</button>
+                {filter === "bots" && onNewBot && <><button type="button" class="lnk" aria-haspopup="dialog" onClick={onNewBot}>New bot</button>{" "}</>}
+                {s.convs.length > 0 && <button type="button" class="lnk" onClick={() => c.setChatFilter("all")}>Show all chats</button>}
               </div>
             )}
             {section("Pinned", pinned)}
@@ -515,7 +516,6 @@ export function Chat({ c }: { c: Controller }) {
   // frame around the conversation, its text on smoked-glass cushions (`.ag-art-thread` in agent.css).
   const hero = page === "chat" && s.ready && !conv && !noModels;
   const title = page === "tasks" ? "Tasks" : page === "mail" ? "Mail" : conv?.title || "New chat";
-  const hasBots = s.convs.some((x) => x.bot);
   useEffect(() => {
     // The shell's top band shows this next to the app's name, for every view and not only a chat that was just opened.
     if (!s.ready) return;
@@ -582,8 +582,8 @@ export function Chat({ c }: { c: Controller }) {
           {!listOpen && <IconButton icon="list" label="Tasks" active={page === "tasks"} pressed={page === "tasks"} color={onArt} onClick={() => setPage(page === "tasks" ? "chat" : "tasks")} />}
           <IconButton icon="book" label="Playbooks" active={page === "playbooks"} pressed={page === "playbooks"} color={onArt} onClick={() => setPage(page === "playbooks" ? "chat" : "playbooks")} />
           <IconButton icon="agent" label="Bots" active={page === "bots"} pressed={page === "bots"} color={onArt} onClick={() => setPage(page === "bots" ? "chat" : "bots")} />
-          {hasBots && <IconButton icon="mail" label="Bot mail" active={page === "mail"} pressed={page === "mail"} color={onArt} onClick={() => setPage(page === "mail" ? "chat" : "mail")} />}
-          {hasBots && <IconButton icon="kanban" label="Bot work" active={page === "work"} pressed={page === "work"} color={onArt} onClick={() => setPage(page === "work" ? "chat" : "work")} />}
+          <IconButton icon="mail" label="Bot mail" active={page === "mail"} pressed={page === "mail"} color={onArt} onClick={() => setPage(page === "mail" ? "chat" : "mail")} />
+          <IconButton icon="kanban" label="Bot work" active={page === "work"} pressed={page === "work"} color={onArt} onClick={() => setPage(page === "work" ? "chat" : "work")} />
           {page === "chat" && s.session.running && <Button size="sm" icon="stop" onClick={() => c.stop()}>Stop</Button>}
           {v2 && <IconButton icon="search" label="Command palette" haspopup="dialog" expanded={!!s.paletteOpen} color={onArt} onClick={() => c.togglePalette()} />}
           {currentRun && <IconButton icon="history" label="Open run inspector" onClick={() => openRun(c, currentRun.id)} />}
@@ -591,7 +591,7 @@ export function Chat({ c }: { c: Controller }) {
           <IconButton icon="note" label="Memory" color={onArt} onClick={() => void c.openMemory()} active={s.memory.open} pressed={s.memory.open} />
           {!hero && <IconButton icon="edit" label="New chat" onClick={() => { c.newChat(); setPage("chat"); }} />}
         </header>
-        {page === "tasks" ? <Tasks c={c} onOpenChat={() => setPage("chat")} /> : page === "playbooks" ? <PlaybooksPage c={c} onOpenChat={() => setPage("chat")} /> : page === "mail" ? <MailView c={c} s={s} /> : page === "work" ? <WorkView c={c} s={s} />
+        {page === "tasks" ? <Tasks c={c} onOpenChat={() => setPage("chat")} /> : page === "playbooks" ? <PlaybooksPage c={c} onOpenChat={() => setPage("chat")} /> : page === "mail" ? <MailView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} /> : page === "work" ? <WorkView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} />
           : page === "bots" ? <BotsHome c={c} s={s} onOpen={(id) => { setPage("chat"); if (id !== convId) void c.open(id).catch(fail); }} onNew={(template) => setStudio({ make: template })} /> : <>
         {conv && <BranchBar c={c} s={s} conv={conv} />}
         {conv?.bot && <BotHeader c={c} s={s} conv={conv} onEdit={() => editBot(conv.id)} />}

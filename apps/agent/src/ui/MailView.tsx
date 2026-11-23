@@ -93,11 +93,11 @@ function WaitingActions({ c, botId, r }: { c: Controller; botId: string; r: BotM
 }
 
 /** The Mail page: each bot's mail, newest first. */
-export function MailView({ c, s }: { c: Controller; s: UiState }) {
+export function MailView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewBot?: () => void }) {
   useEffect(() => { void c.loadMail().catch(() => undefined); }, [s.convs.filter((x) => x.bot).length]);
   const mail = s.mail;
   if (!mail || (mail.loading && !mail.bots.length)) return <div class="ag-scroll"><div class="ag-thread"><Skeleton width="60%" /><Skeleton width="80%" /></div></div>;
-  if (!mail.bots.length) return <div class="ag-scroll"><Empty icon="mail" title="No bots yet" sub="Make a bot in Bot Studio. In a team workspace it gets a mail address people and other bots can write to." /></div>;
+  if (!mail.bots.length) return <div class="ag-scroll"><Empty icon="mail" title="No bots yet" sub="This is where each bot's mail shows. In a team workspace a bot gets a mail address people and other bots can write to." action={onNewBot && <Button kind="primary" icon="plus" haspopup="dialog" onClick={onNewBot}>New bot</Button>} /></div>;
   return (
     <div class="ag-scroll">
       <div class="ag-mail">

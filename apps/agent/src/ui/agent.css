@@ -302,6 +302,8 @@ button.bot-working-open:hover { background: var(--wash); }
   .bot-create-templates, .bots-template-grid, .bots-roster { grid-template-columns: minmax(0, 1fr); }
 }
 
+.ag-list-empty { padding: 6px 14px; font-size: var(--fs-sm); }
+
 /* ---------------------------------------------------------------- the Bots page: a card per bot, then the templates */
 .bots-home { max-width: 760px; margin: 0 auto; padding: 22px 24px 28px; display: flex; flex-direction: column; gap: 18px; }
 .bots-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
