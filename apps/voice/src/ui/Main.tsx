@@ -33,7 +33,7 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
   const v = useVoice();
   const [cfg, setCfg] = useState<VoiceSettings>(settings.current);
   const [section, setSection] = useState<"live" | "settings" | "debrief">("live");
-  const { bots, target, setTarget } = useBots(host.platform, shellShown);
+  const { bots, target, setTarget, pictures } = useBots(host.platform, shellShown);
   const [agentOk, setAgentOk] = useState<boolean | null>(null);
   const [saveErr, setSaveErr] = useState<string | null>(null);
   const saved = useRef(cfg);
@@ -92,7 +92,7 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
         </nav>
       )}
       {section === "debrief" ? <Debrief platform={debriefPlatform} /> : section === "live"
-        ? <Live v={v} cfg={cfg} platform={platform} agentOk={agentOk} bots={bots} target={target} onTarget={(id) => { setTarget(id); void mini.kv.set("voice.target", id).catch(() => mini.ui.toast("Could not save the voice target.")); }} onSettings={() => setSection("settings")} />
+        ? <Live v={v} cfg={cfg} platform={platform} agentOk={agentOk} bots={bots} pictures={pictures} target={target} onTarget={(id) => { setTarget(id); void mini.kv.set("voice.target", id).catch(() => mini.ui.toast("Could not save the voice target.")); }} onSettings={() => setSection("settings")} />
         : <SettingsView v={v} host={host} cfg={cfg} save={save} err={saveErr} onDone={() => setSection("live")} />}
     </div>
   );
@@ -144,12 +144,12 @@ function SetupCard() {
   );
 }
 
-export function TargetSelector({ bots, target, onTarget }: { bots: BotTarget[]; target: string; onTarget: (id: string) => void }) {
+export function TargetSelector({ bots, target, onTarget, pictures }: { bots: BotTarget[]; target: string; onTarget: (id: string) => void; pictures?: Record<string, string> }) {
   const pinned = bots.find((b) => b.id === target);
-  return <label>Target {pinned && <BotAvatar seed={pinned.look?.seed ?? pinned.id} hue={pinned.look?.hue} glyph={pinned.look?.glyph} size="sm" />} <select aria-label="Voice target" value={target} onChange={(e) => onTarget((e.currentTarget as HTMLSelectElement).value)}><option value="">Default Agent</option>{bots.map((b) => <option key={b.id} value={b.id}>{b.title}</option>)}</select></label>;
+  return <label>Target {pinned && <BotAvatar seed={pinned.look?.seed ?? pinned.id} hue={pinned.look?.hue} glyph={pinned.look?.glyph} src={pictures?.[pinned.id]} size="sm" />} <select aria-label="Voice target" value={target} onChange={(e) => onTarget((e.currentTarget as HTMLSelectElement).value)}><option value="">Default Agent</option>{bots.map((b) => <option key={b.id} value={b.id}>{b.title}</option>)}</select></label>;
 }
 
-function Live({ v, cfg, platform, agentOk, bots, target, onTarget, onSettings }: { v: VoiceView; cfg: VoiceSettings; platform: ReturnType<typeof detectPlatform>; agentOk: boolean | null; bots: BotTarget[]; target: string; onTarget: (id: string) => void; onSettings: () => void }) {
+function Live({ v, cfg, platform, agentOk, bots, pictures, target, onTarget, onSettings }: { v: VoiceView; cfg: VoiceSettings; platform: ReturnType<typeof detectPlatform>; agentOk: boolean | null; bots: BotTarget[]; pictures: Record<string, string>; target: string; onTarget: (id: string) => void; onSettings: () => void }) {
   const s = v.state;
   const label = shortcutLabel(cfg.shortcut, platform);
   const down = v.status.state === "down";
@@ -175,7 +175,7 @@ function Live({ v, cfg, platform, agentOk, bots, target, onTarget, onSettings }:
         <IconButton icon="gear" label="Voice settings" onClick={onSettings} />
       </div>
 
-      <TargetSelector bots={bots} target={target} onTarget={onTarget} />
+      <TargetSelector bots={bots} pictures={pictures} target={target} onTarget={onTarget} />
       {setup && <SetupCard />}
 
       {idle && !setup && (

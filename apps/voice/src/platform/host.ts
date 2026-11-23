@@ -1,7 +1,8 @@
 // Glue between the controller's Platform and the real thing: the Mini SDK, the browser's audio and speech APIs.
 import type { Mini } from "@mini/sdk";
+import { BOT_PICTURE_ACTION, botLookOf, readBotPictures } from "@mini/types";
 import type { Platform } from "../controller";
-import { botTargetLook, type BotTarget, type RunInfo } from "../core/handoff";
+import type { BotTarget, RunInfo } from "../core/handoff";
 import { speechProviders, type ModelEntry } from "../core/providers";
 import type { VoiceSettings } from "../core/types";
 import { canRecord, startMeterOnly, startRecording } from "./mic";
@@ -62,8 +63,8 @@ export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
       if (Array.isArray(rows)) {
         return rows.flatMap((b: { id?: unknown; title?: unknown; look?: unknown }) => {
           if (typeof b?.id !== "string" || typeof b.title !== "string") return [];
-          const look = botTargetLook(b.look);
-          return [{ id: b.id, title: b.title, ...(look ? { look } : {}) }];
+          // An Agent from before looks sends none: that bot stays without one.
+          return [{ id: b.id, title: b.title, ...(typeof b.look === "object" && b.look !== null ? { look: botLookOf(b.look, b.id) } : {}) }];
         });
       }
       // An Agent from before the bot list: its chats that are bots, drawn from their ids.
@@ -72,6 +73,8 @@ export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
       const result = response.output as { conversations?: (BotTarget & { bot?: boolean; archived?: boolean })[] };
       return (result.conversations ?? []).filter((c) => c.bot === true && !c.archived).map(({ id, title }) => ({ id, title }));
     },
+    // After the list is on screen: a bot with its own picture is drawn with it. Never rejects, a failure leaves that bot's face as it was.
+    botPictures: (bots, have) => readBotPictures(bots, (id) => mini.invoke(BOT_PICTURE_ACTION, { botId: id }).then((r) => (r.status === "ok" ? r.output : undefined)), { have }),
     async target() { return (await mini.kv.get<string>("voice.target")) ?? ""; },
     async ask(prompt, conversationId, mustExist) {
       void mini.kv.set("voice.lastConversation", conversationId).catch(() => {});

@@ -35,3 +35,15 @@ it("draws the pinned bot's avatar from its look, a different face for another bo
   expect(await draw("")).toBeNull();
   await act(() => render(null, root)); root.remove();
 });
+
+it("draws the pinned bot's own picture when one was read, and the generated face when not", async () => {
+  const PNG = "data:image/png;base64,iVBORw0KGgo=";
+  const bots = [{ id: "scout", title: "Scout", look: { seed: "s1", hue: 210, picture: true as const } }];
+  const root = document.createElement("div"); document.body.append(root);
+  await act(() => render(<TargetSelector bots={bots} target="scout" onTarget={() => {}} pictures={{ scout: PNG }} />, root));
+  expect(root.querySelector<HTMLImageElement>("img.mini-bot-pic")?.getAttribute("src")).toBe(PNG);
+  await act(() => render(<TargetSelector bots={bots} target="scout" onTarget={() => {}} pictures={{}} />, root));
+  expect(root.querySelector("img.mini-bot-pic")).toBeNull();
+  expect(root.querySelector<HTMLElement>(".mini-bot")?.style.getPropertyValue("--bot-h")).toBe("210");
+  await act(() => render(null, root)); root.remove();
+});

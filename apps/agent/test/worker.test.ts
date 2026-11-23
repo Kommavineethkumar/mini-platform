@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { BOT_PICTURE_ACTION, BOT_PICTURE_MAX_BYTES } from "@mini/types";
 import worker from "../src/worker";
 import { accessFor } from "../src/core/access";
 import { notOwn, action } from "./fake";
-import { AgentStore, convSummary } from "../src/core/store";
+import { AgentStore, K, convSummary } from "../src/core/store";
 import { createWorkerPlatform } from "../src/platform/worker";
 import { ChildJobs } from "../src/core/child-jobs";
 import type { Conversation, DeadLetterEntry, Run, ContentBlock } from "../src/core/types";
@@ -557,6 +559,64 @@ describe("a bot's identity through the worker's actions", () => {
     ]);
     expect(JSON.stringify(bots)).not.toContain("SECRETBYTES");
     expect(JSON.stringify(bots)).not.toContain("data:image");
+  });
+});
+
+describe("agent.bot.picture.v1", () => {
+  const PNG = `data:image/png;base64,${Buffer.alloc(300, 5).toString("base64")}`;
+  const painter = () => chat("b_pic", "Painter", 100, [], { bot: true, botIdentity: { look: { hue: 40, picture: true } } });
+
+  it("gives the picture of a bot that has one, for another app to draw", async () => {
+    const { ctx, kv } = fakeCtx([]);
+    seedChats(kv, [painter()]);
+    kv.set(K.botPicture("b_pic"), PNG);
+    expect(await worker["agent.bot.picture.v1"]({ botId: "b_pic" }, ctx as never)).toEqual({ picture: PNG });
+    expect(await worker["agent.bot.picture.v1"]({ conversationId: "b_pic" }, ctx as never)).toEqual({ picture: PNG });
+  });
+
+  it("answers with no picture for a bot that has none, without reading what is under its picture key", async () => {
+    const { ctx, kv, calls } = fakeCtx([]);
+    seedChats(kv, [chat("b_plain", "Helper", 200, [], { bot: true }), chat("b_glyph", "Mark", 100, [], { bot: true, botIdentity: { look: { glyph: "M" } } })]);
+    // Left behind by a picture that was since removed from the look: not shown.
+    kv.set(K.botPicture("b_glyph"), PNG);
+    expect(await worker["agent.bot.picture.v1"]({ botId: "b_plain" }, ctx as never)).toEqual({});
+    expect(await worker["agent.bot.picture.v1"]({ botId: "b_glyph" }, ctx as never)).toEqual({});
+    expect(calls.some((c) => c.cap === "storage.kv" && c.args?.key === K.botPicture("b_glyph"))).toBe(false);
+  });
+
+  it("answers with no picture when what is stored is not a picture, or is heavier than one may be", async () => {
+    const { ctx, kv } = fakeCtx([]);
+    seedChats(kv, [painter()]);
+    for (const stored of [
+      undefined, 7, { src: PNG }, "https://example.com/face.png", "data:image/svg+xml;base64,PHN2Zy8+",
+      `data:image/png;base64,${Buffer.alloc(64 * 1024 + 1, 5).toString("base64")}`,
+    ]) {
+      if (stored === undefined) kv.delete(K.botPicture("b_pic")); else kv.set(K.botPicture("b_pic"), stored);
+      expect(await worker["agent.bot.picture.v1"]({ botId: "b_pic" }, ctx as never), String(stored).slice(0, 30)).toEqual({});
+    }
+  });
+
+  it("refuses a chat that is not a bot, a bot that does not exist, and a missing id", async () => {
+    const { ctx, kv } = fakeCtx([]);
+    seedChats(kv, [chat("c_1", "Just a chat", 100, ["hello"])]);
+    kv.set(K.botPicture("c_1"), PNG);
+    await expect(worker["agent.bot.picture.v1"]({ botId: "c_1" }, ctx as never)).rejects.toMatchObject({ code: "not_found" });
+    await expect(worker["agent.bot.picture.v1"]({ botId: "nope" }, ctx as never)).rejects.toMatchObject({ code: "not_found" });
+    await expect(worker["agent.bot.picture.v1"]({}, ctx as never)).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(worker["agent.bot.picture.v1"]({ botId: 4 } as never, ctx as never)).rejects.toMatchObject({ code: "invalid_input" });
+  });
+
+  it("is declared in the manifest as a read with no side effect, and answers what the manifest says", async () => {
+    const manifest = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8")) as { actions: { id: string; sideEffect: string; handler: string; input: { required?: string[]; properties: Record<string, unknown> }; output: { properties: Record<string, { maxLength?: number }> } }[] };
+    const declared = manifest.actions.find((a) => a.id === BOT_PICTURE_ACTION);
+    expect(declared).toMatchObject({ sideEffect: "none", handler: "worker" });
+    expect(Object.keys(declared?.input.properties ?? {}).sort()).toEqual(["botId", "conversationId"]);
+    expect(Object.keys(declared?.output.properties ?? {})).toEqual(["picture"]);
+    // Room for the heaviest picture as base64 with its prefix, and nothing much larger.
+    const longest = `data:image/jpeg;base64,${Buffer.alloc(BOT_PICTURE_MAX_BYTES, 5).toString("base64")}`.length;
+    const room = declared?.output.properties.picture?.maxLength ?? 0;
+    expect(room).toBeGreaterThanOrEqual(longest);
+    expect(room).toBeLessThan(longest + 64);
   });
 });
 

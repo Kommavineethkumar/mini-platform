@@ -3,7 +3,7 @@
 // Portal or Recipes shows up without reopening Voice.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import type { BotTarget } from "../src/core/handoff";
 import { TargetSelector } from "../src/ui/Main";
 import { useBots } from "../src/ui/useBots";
@@ -46,5 +46,40 @@ it("refreshes the bots and the pinned target on focus, on visibility and when th
   expect(selected()).toBe("");
   await act(() => render(null, root));
   expect(offShown).toBe(1);
+  root.remove();
+});
+
+it("shows the list at once and the pictures after, passing the ones already read back and never failing on them", async () => {
+  const PNG = "data:image/png;base64,iVBORw0KGgo=";
+  const rows: BotTarget[] = [{ id: "scout", title: "Scout", look: { seed: "s1", picture: true } }];
+  let release: (v: Record<string, string>) => void = () => {};
+  const botPictures = vi.fn().mockImplementationOnce(() => new Promise<Record<string, string>>((r) => { release = r; }));
+  const platform = { bots: async () => rows, target: async () => "scout", botPictures };
+  function Picker() {
+    const { bots, target, setTarget, pictures } = useBots(platform);
+    return <TargetSelector bots={bots} target={target} onTarget={setTarget} pictures={pictures} />;
+  }
+  const root = document.createElement("div"); document.body.append(root);
+  const tick = () => act(async () => { for (let i = 0; i < 4; i++) await Promise.resolve(); });
+  await act(() => render(<Picker />, root));
+  await tick();
+  // The picture read is still pending, and the list is already there.
+  expect([...root.querySelectorAll("option")].map((o) => o.textContent)).toEqual(["Default Agent", "Scout"]);
+  expect(root.querySelector("img.mini-bot-pic")).toBeNull();
+  release({ scout: PNG });
+  await tick();
+  expect(root.querySelector("img.mini-bot-pic")?.getAttribute("src")).toBe(PNG);
+  // A refresh hands the read pictures back.
+  botPictures.mockImplementationOnce(async (_b: BotTarget[], have: Record<string, string>) => have);
+  await act(() => { window.dispatchEvent(new Event("focus")); });
+  await tick();
+  expect(botPictures).toHaveBeenLastCalledWith(rows, { scout: PNG });
+  expect(root.querySelector("img.mini-bot-pic")?.getAttribute("src")).toBe(PNG);
+  // A read that fails leaves the list and the faces alone.
+  botPictures.mockRejectedValueOnce(new Error("down"));
+  await act(() => { window.dispatchEvent(new Event("focus")); });
+  await tick();
+  expect([...root.querySelectorAll("option")].map((o) => o.textContent)).toEqual(["Default Agent", "Scout"]);
+  await act(() => render(null, root));
   root.remove();
 });

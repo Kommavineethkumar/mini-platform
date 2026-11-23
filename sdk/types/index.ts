@@ -33,6 +33,8 @@ export * from "./messages";
 export * from "./tasks";
 // Quoting someone else's words inside a prompt (bot work, Team board's hand-off).
 export * from "./untrusted";
+// What every app that shows a bot agrees on: a listed look, a bot's picture (docs/CHANGE_REQUESTS.md, the bot experience).
+export * from "./bot";
 import type { CollabRole, CollabScope, WireLocal } from "./collab";
 import type { LayoutEditFromApp, LayoutEditToApp, SiteLayoutFromBrowser, SiteLayoutToBrowser } from "./layoutEdit";
 export * as layoutEdit from "./layoutEdit"; // the layout editor's model (docs/design/layout-editor/DESIGN.md); a namespace because the names are generic

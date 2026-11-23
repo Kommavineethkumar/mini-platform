@@ -1,3 +1,5 @@
+import type { BotLookInfo } from "@mini/types";
+
 // What Voice Island sends to the Agent, and how it reads the Agent's progress back.
 // The params follow apps/agent/src/core/launch.ts: `prompt` fills the composer, `send: true` sends it, `source` is bounded to 32 chars.
 
@@ -39,23 +41,8 @@ export const SAY = {
   unconfirmed: "I sent it, but the agent has not started yet.",
 };
 
-/** What a bot's avatar is drawn from. The picture stays in the Agent, so a bot with one is drawn from its seed here. */
-export interface BotTargetLook { seed: string; hue?: number; glyph?: string }
-
-/** `look` comes from `agent.bots.list.v1`; a bot without it (an older Agent) is drawn from its id. */
-export interface BotTarget { id: string; title: string; look?: BotTargetLook }
-
-/** The look in a listed bot, read defensively; `undefined` when there is none to read. */
-export function botTargetLook(raw: unknown): BotTargetLook | undefined {
-  if (typeof raw !== "object" || raw === null) return undefined;
-  const { seed, hue, glyph } = raw as { seed?: unknown; hue?: unknown; glyph?: unknown };
-  if (typeof seed !== "string" || !seed) return undefined;
-  return {
-    seed,
-    ...(typeof hue === "number" && Number.isFinite(hue) ? { hue } : {}),
-    ...(typeof glyph === "string" && glyph ? { glyph } : {}),
-  };
-}
+/** `look` comes from `agent.bots.list.v1`; a bot without it (an older Agent) is drawn from its id. `picture: true` says it has its own picture. */
+export interface BotTarget { id: string; title: string; look?: BotLookInfo }
 
 /** Extract an explicit bot address, preferring the longest matching name. */
 export function matchBotTarget(utterance: string, bots: BotTarget[]): { bot: BotTarget; prompt: string } | undefined {

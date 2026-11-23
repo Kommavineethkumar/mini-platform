@@ -32,8 +32,10 @@ const sdk = vi.hoisted(() => {
 vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<object>()), mini: sdk.mini }));
 
 import { botLook } from "@mini/kit";
-import { botLabel, botUnavailable, loadBots, resolveBot, runPersonalTask } from "../src/bots";
+import { botLabel, botUnavailable, loadBotPictures, loadBots, resolveBot, runPersonalTask } from "../src/bots";
 import type { BotInfo } from "../src/bots";
+
+const PIC = "data:image/png;base64,iVBORw0KGgo=";
 import { applyDecisionTemplate, applyKind, isDecision, parseReviewDate, reviewOverdue, withDecisionLabel } from "../src/decisions";
 
 const bot = (id: string, title: string, p: Partial<BotInfo> = {}): BotInfo => ({ id, title, role: "triage", mode: "ask", enabled: true, paused: false, circuitState: "closed", ...p });
@@ -53,6 +55,27 @@ describe("bot listing", () => {
     sdk.mini.call.mockResolvedValueOnce({ bots: [bot("b1", "Scout")] });
     expect(await loadBots()).toEqual([bot("b1", "Scout")]);
     expect(sdk.mini.call).toHaveBeenCalledWith("agent.bots.list.v1", { limit: 100 });
+  });
+  it("keeps picture: true in a listed look, and reads the rest as the shared reader does", async () => {
+    sdk.mini.call.mockResolvedValueOnce({ bots: [bot("b1", "Scout", { look: { seed: "s", hue: 400.7, picture: true } }), bot("b2", "Rex", { look: { seed: "", glyph: " R " } })] });
+    const bots = await loadBots();
+    expect(bots[0]?.look).toEqual({ seed: "s", hue: 40, picture: true });
+    expect(bots[1]?.look).toEqual({ seed: "b2", glyph: "R" });
+  });
+  it("asks for a picture only for bots that have one, with { botId }", async () => {
+    sdk.mini.call.mockImplementation(async () => ({ picture: PIC }));
+    const got = await loadBotPictures([bot("b1", "Scout", { look: { seed: "s", picture: true } }), bot("b2", "Rex", { look: { seed: "r" } }), bot("b3", "Old")]);
+    expect(sdk.mini.call.mock.calls).toEqual([["agent.bot.picture.v1", { botId: "b1" }]]);
+    expect(got).toEqual({ b1: PIC });
+  });
+  it("leaves a bot out when its picture cannot be read or is not a picture", async () => {
+    sdk.mini.call.mockImplementation(async (_a: string, p?: unknown) => {
+      const id = (p as { botId: string }).botId;
+      if (id === "b1") throw new Error("boom");
+      return { picture: id === "b2" ? "https://x.test/p.png" : PIC };
+    });
+    const look = { seed: "s", picture: true as const };
+    expect(await loadBotPictures([bot("b1", "A", { look }), bot("b2", "B", { look }), bot("b3", "C", { look })])).toEqual({ b3: PIC });
   });
   it("falls back to conversations marked bot when the action is unknown", async () => {
     sdk.mini.call.mockImplementation(async (a: string) => {

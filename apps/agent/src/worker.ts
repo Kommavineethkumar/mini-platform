@@ -82,7 +82,7 @@ import { asModels, parseModelKey, windowFor } from "./platform/common";
 import { isolatedChildPlatform } from "./core/child-worktree";
 import { createWorkerPlatform } from "./platform/worker";
 import { botsWidget, needsYouWidget, runsWidget } from "./core/widgets";
-import { botAddress, type Address, type BotAddress } from "@mini/types";
+import { botAddress, botPictureSrc, type Address, type BotAddress } from "@mini/types";
 import { mailThreadChat, mailThreadId, syncThreadSettings, updateBotMail } from "./core/mail";
 import { claimScheduledWindow, claimWindowMark, declinedRuns, dropQueuedFiring, heartbeatMarkKey, markWindowDone, queuedFiring, queueScheduledRun, recordDeclinedRun, scheduledRuns, takeScheduledRun, type ScheduledRun } from "./core/schedule-queue";
 import { botScheduleId, syncBotSchedules, type ScheduleCap } from "./core/bot-schedules";
@@ -2408,6 +2408,23 @@ export default {
     const bots = await readBotRuntime(createWorkerPlatform(ctx).store, { includeDisabled: input?.includeDisabled === true });
     const matching = words.length ? bots.filter((b) => words.every((w) => `${b.title}\n${b.role}\n${b.tagline ?? ""}`.toLowerCase().includes(w))) : bots;
     return { bots: matching.slice(0, clampInt(input?.limit, 1, 200, 50)) };
+  },
+
+  /**
+   * One bot's own picture, for another app to draw in place of the generated face (the list only says a bot has one).
+   * A bot without a picture answers with none, and so does one whose stored picture is damaged or heavier than a picture
+   * may be: the app that asked then draws the bot from its seed. The picture is checked here and again by whoever draws it.
+   */
+  async "agent.bot.picture.v1"(input: { botId?: string; conversationId?: string }, ctx: WorkerCtx): Promise<{ picture?: string }> {
+    const botId = trimmed(input?.botId ?? input?.conversationId, 200);
+    if (!botId) throw invalid("botId is required");
+    const kv = createWorkerPlatform(ctx).store;
+    const conv = await new AgentStore(kv).getConversation(botId);
+    if (!conv?.bot) throw notFound("That bot does not exist.", { conversation: botId });
+    // The look says whether there is a picture; a value left under the key by a picture since removed is not one.
+    if (!conv.botIdentity?.look?.picture) return {};
+    const picture = botPictureSrc(await kv.get<unknown>(K.botPicture(botId)));
+    return picture ? { picture } : {};
   },
 };
 

@@ -94,6 +94,45 @@ describe("an organisation board's bot task", () => {
   });
 });
 
+describe("a personal board's bot picture", () => {
+  const PIC = "data:image/png;base64,iVBORw0KGgo=";
+  const listed = { bots: [{ id: "b1", title: "Scout", role: "triage", mode: "ask", enabled: true, paused: false, circuitState: "closed", look: { seed: "s1", picture: true } }] };
+  const open = async (picture: () => Promise<unknown>) => {
+    sdk.mini.call.mockImplementation(async (a: string) => (a === "agent.bots.list.v1" ? listed : a === "agent.bot.picture.v1" ? picture() : {}));
+    const t = task({ assignee: "bot:alice/b1", assigneeLabel: "Scout" });
+    const d = data(t);
+    d.board = { ...d.board, personal: true };
+    const api = { comments: vi.fn(async () => []), updateTask: vi.fn() };
+    await act(async () => {
+      render(h(TaskSheet, { task: t, data: d, meId: "alice", api: api as never, today: "2026-11-18", agents: [], onClose: () => {}, onSaved: () => {}, onCommented: () => {}, onDeleted: () => {} }), host);
+    });
+    await flush();
+  };
+  const pic = () => document.querySelector(".who-pick img.mini-bot-pic") as HTMLImageElement | null;
+
+  it("draws the bot's own picture once it has been read, asking with { botId }", async () => {
+    await open(async () => ({ picture: PIC }));
+    expect(sdk.mini.call).toHaveBeenCalledWith("agent.bot.picture.v1", { botId: "b1" });
+    expect(pic()?.getAttribute("src")).toBe(PIC);
+  });
+  it("keeps the generated face when the picture cannot be read or is not a picture", async () => {
+    await open(async () => { throw new Error("boom"); });
+    expect(document.querySelector(".who-pick .mini-bot")).not.toBeNull();
+    expect(pic()).toBeNull();
+    render(null, host);
+    await open(async () => ({ picture: "https://x.test/p.png" }));
+    expect(document.querySelector(".who-pick .mini-bot")).not.toBeNull();
+    expect(pic()).toBeNull();
+  });
+  it("shows the bot at once from its seed while the picture is still being read", async () => {
+    await open(() => new Promise(() => {}));
+    const sel = document.querySelector("#ts-who") as HTMLSelectElement;
+    expect([...sel.options].map((o) => o.value)).toContain("bot:alice/b1");
+    expect(document.querySelector(".who-pick .mini-bot")).not.toBeNull();
+    expect(pic()).toBeNull();
+  });
+});
+
 describe("a personal board's queue", () => {
   function store(): KvStore & { data: Map<string, unknown> } {
     const data = new Map<string, unknown>();

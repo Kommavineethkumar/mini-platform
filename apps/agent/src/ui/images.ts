@@ -1,5 +1,6 @@
 // Images the person attaches to a message (paste, drop, the file picker, a Browser screenshot): checked, made small enough
 // to send and to keep with the chat, and turned into `image` attachments (raw base64 and its media type).
+import { BOT_PICTURE_MAX_BYTES, botPictureSrc as sharedBotPictureSrc } from "@mini/types";
 import type { ContextAttachment } from "../core/types";
 
 export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"] as const;
@@ -19,8 +20,11 @@ export const COMPACT_IMAGE_BYTES = 300 * 1024;
 export const MAX_IMAGES = 6;
 /** A bot's picture is a square this many pixels a side: its largest avatar (96 px) on a screen with two pixels to the point. */
 export const BOT_PICTURE_SIDE = 192;
-/** The most a bot's picture may weigh. It is one storage value of its own, read whenever the bot is listed. */
-export const MAX_BOT_PICTURE_BYTES = 64 * 1024;
+/**
+ * The most a bot's picture may weigh. It is one storage value of its own, read whenever the bot is listed. The number is
+ * the platform's (`@mini/types`), so what is stored here is what every other app is willing to draw.
+ */
+export const MAX_BOT_PICTURE_BYTES = BOT_PICTURE_MAX_BYTES;
 
 const B64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
 const DATA_URL_RE = /^data:(image\/(?:png|jpe?g|webp|gif));base64,/i;
@@ -284,8 +288,7 @@ export async function readBotPicture(file: Blob): Promise<string> {
  * under the key (written by another version, or damaged) is not shown.
  */
 export function botPictureSrc(stored: unknown): string | undefined {
-  const img = parseDataUrl(stored, true);
-  return img && base64Bytes(img.data) <= MAX_BOT_PICTURE_BYTES ? `data:${img.mediaType};base64,${img.data}` : undefined;
+  return sharedBotPictureSrc(stored);
 }
 
 /** The label a file gets: its name, or "Pasted image" for the anonymous ones a clipboard makes. */

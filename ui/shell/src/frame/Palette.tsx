@@ -19,6 +19,7 @@ import { paletteCommands, runCommand } from "./commands";
 import { focusFrontView, focusOrigin, returnFocus } from "./focusReturn";
 import { calculate, type CalcResult } from "../state/calc";
 import { matchQuicklinks, parseQuicklinks, QUICKLINKS_KEY, type Quicklink, type QuicklinkMatch } from "../state/quicklinks";
+import { botPictures, clearBotPictures, loadBotPictures } from "../state/botPictures";
 import { CROSS_MIN_CHARS, botTriggerInput, checkHit, currentHits, failureNotice, hitTarget, matches, searchWorkspace, type CrossHit, type CrossKind, type CrossResult } from "../state/crossSearch";
 import { openUrl } from "../state/openUrl";
 import { readSetting } from "../state/store";
@@ -189,7 +190,8 @@ function FieldInput({ f, value, error, onChange, onEnter, inputRef }: { f: Field
 function ItemMark({ it, size, radius = 8 }: { it: PaletteItem; size: number; radius?: number }) {
   const hit = it.kind === "bot" ? (it.data as CrossHit | undefined) : undefined;
   // The name is on the row beside it, so the avatar carries no label of its own.
-  if (hit?.look) return <BotAvatar seed={hit.look.seed} hue={hit.look.hue} glyph={hit.look.glyph} state={hit.state} size={size} />;
+  // The picture is read after the rows are up (`loadBotPictures`); until it comes, and when it cannot be read, the face is drawn from the look.
+  if (hit?.look) return <BotAvatar seed={hit.look.seed} hue={hit.look.hue} glyph={hit.look.glyph} src={hit.ref ? botPictures.value[hit.ref] : undefined} state={hit.state} size={size} />;
   return <Tile icon={it.icon ?? (it.kind === "app" ? "box" : "doc")} size={size} radius={radius} />;
 }
 
@@ -284,6 +286,13 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const t = setTimeout(() => { void searchWorkspace(query, actions, api.invoke, contexts.value?.active).then((r) => { if (live && r.workspace === activeWorkspaceId.value) setCross({ ...r, q: query }); }); }, 180);
     return () => { live = false; clearTimeout(t); };
   }, [q, scope, actions, locked, ws]);
+  // Bots' own pictures, once their rows are shown. They are kept while the palette is open (a picture is asked for once, not
+  // per keystroke) and forgotten when it closes or the workspace changes.
+  useEffect(() => {
+    if (cross.workspace !== ws) return;
+    void loadBotPictures(cross.hits, actions, api.invoke, contexts.value?.active);
+  }, [cross, actions, ws]);
+  useEffect(() => { clearBotPictures(); return clearBotPictures; }, [ws]);
   const notice = !locked && scope === "all" && cross.q === q.trim() && cross.workspace === ws ? failureNotice(cross.failed) : null;
 
   // Focus before the first paint so keys typed right after ⌘K / ⇧⌘K are not lost. What had focus first gets it back when

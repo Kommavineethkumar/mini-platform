@@ -2339,6 +2339,40 @@
       "handler": "worker"
     },
     {
+      "id": "agent.bot.picture.v1",
+      "title": "Bot picture",
+      "description": "One bot's own picture, for an app that lists bots to draw in place of the generated face. The bot list marks which bots have one (look.picture). A bot without a picture answers with none.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "botId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "The bot's id, as the bot list gives it."
+          },
+          "conversationId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Alias for botId."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "picture": {
+            "type": "string",
+            "maxLength": 87407,
+            "description": "A PNG, JPEG, WebP or GIF data URL of at most 64 KiB decoded. Absent when the bot has no picture."
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "agent.memory.remember.v1",
       "title": "Remember something",
       "description": "Saves one short item to the agent's memory: a fact, a preference, a procedure (how the person likes something done) or an episode. It goes to this workspace, this project or this chat, or follows the person when it is a preference learned in a personal workspace. Pass `replaces` when it corrects an older item. Never for secrets or private details. It can be refused or turned into a suggestion for the person to confirm (for example after a page tried to instruct the agent). With kind \"task\" it keeps a finished task for 90 days.",

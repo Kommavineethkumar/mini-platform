@@ -9,13 +9,18 @@ import { BotPicker } from "../src/ui/BotPicker";
 
 const row = (id: string, more: Record<string, unknown> = {}) => ({ id, title: id, role: "Helper", mode: "ask", enabled: true, paused: false, circuitState: "closed", ...more });
 
-async function pick(bots: unknown[], value: string): Promise<{ root: HTMLElement; face: () => HTMLElement | null }> {
-  vi.spyOn(mini, "call").mockResolvedValue({ bots });
+type Spy = { mock: { calls: unknown[][] } };
+const PNG = "data:image/png;base64,AAAA";
+
+/** The Agent's answers: the list, and a picture per bot id (a function may reject or answer anything). */
+async function pick(bots: unknown[], value: string, pictures: Record<string, () => Promise<unknown>> = {}): Promise<{ root: HTMLElement; face: () => HTMLElement | null; calls: Spy }> {
+  const calls = vi.spyOn(mini, "call").mockImplementation(((id: string, input: { botId?: string }) =>
+    id === "agent.bot.picture.v1" ? (pictures[input.botId ?? ""]?.() ?? Promise.resolve({})) : Promise.resolve({ bots })) as never);
   const root = document.createElement("div");
   document.body.append(root);
   await act(() => render(<BotPicker label="Bot" value={value} onChange={() => {}} />, root));
-  await act(async () => { await Promise.resolve(); });
-  return { root, face: () => root.querySelector<HTMLElement>(".mini-bot") };
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  return { root, face: () => root.querySelector<HTMLElement>(".mini-bot"), calls };
 }
 const hueOf = (el: HTMLElement | null) => el?.style.getPropertyValue("--bot-h");
 
@@ -24,7 +29,7 @@ afterEach(() => { document.body.innerHTML = ""; vi.restoreAllMocks(); });
 it("keeps a bot's look and tagline from the list, and reads an older list without them", () => {
   const [a, b] = botsFromList({ bots: [row("a", { tagline: "Reads mail", look: { seed: "s1", hue: 210, glyph: "R", picture: true } }), row("b")] });
   expect(a).toMatchObject({ tagline: "Reads mail", look: { seed: "s1", hue: 210, glyph: "R" } });
-  expect(a?.look).not.toHaveProperty("picture");
+  expect(a?.look).toEqual({ seed: "s1", hue: 210, glyph: "R", picture: true });
   expect(b?.look).toEqual({ seed: "b" });
   expect(b).not.toHaveProperty("tagline");
 });
@@ -53,4 +58,35 @@ it("draws a bot the Agent listed without a look from its id", async () => {
 it("draws no avatar while no bot is chosen", async () => {
   const { face } = await pick([row("a")], "");
   expect(face()).toBeNull();
+});
+
+const pictureCalls = (calls: Spy) => calls.mock.calls.filter((c) => c[0] === "agent.bot.picture.v1").map((c) => c[1]);
+
+it("asks for pictures only of bots that have one, with their botId", async () => {
+  const { calls } = await pick([row("a", { look: { seed: "s1", picture: true } }), row("b", { look: { seed: "s2" } })], "a", { a: async () => ({ picture: PNG }) });
+  expect(pictureCalls(calls)).toEqual([{ botId: "a" }]);
+});
+
+it("draws the chosen bot's picture as an image when one was read", async () => {
+  const { root } = await pick([row("a", { look: { seed: "s1", picture: true } })], "a", { a: async () => ({ picture: PNG }) });
+  expect(root.querySelector("img.mini-bot-pic")?.getAttribute("src")).toBe(PNG);
+});
+
+it("keeps the generated face when the picture read fails", async () => {
+  const { root, face } = await pick([row("a", { look: { seed: "s1", hue: 210, picture: true } })], "a", { a: async () => { throw new Error("gone"); } });
+  expect(root.querySelector("img")).toBeNull();
+  expect(hueOf(face())).toBe("210");
+});
+
+it("keeps the generated face when the answer is not a picture", async () => {
+  const { root, face } = await pick([row("a", { look: { seed: "s1", hue: 210, picture: true } })], "a", { a: async () => ({ picture: "https://example.com/x.png" }) });
+  expect(root.querySelector("img")).toBeNull();
+  expect(hueOf(face())).toBe("210");
+});
+
+it("shows the list at once from seeds, without waiting for a slow picture", async () => {
+  const { root, face } = await pick([row("a", { look: { seed: "s1", hue: 210, picture: true } })], "a", { a: () => new Promise(() => {}) });
+  expect(root.querySelector("select option[value=a]")).not.toBeNull();
+  expect(hueOf(face())).toBe("210");
+  expect(root.textContent).not.toContain("Loading Bots");
 });

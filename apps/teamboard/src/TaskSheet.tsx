@@ -2,12 +2,12 @@ import { Fragment } from "preact";
 import { mini, type CollabRoom } from "@mini/sdk";
 import { viewClient } from "./api";
 import { buildTaskPrompt } from "./handoff";
-import { botLabel, botLookOf, loadBots, myBotAddress } from "./bots";
+import { botLabel, loadBotPictures, loadBots, myBotAddress } from "./bots";
 import { applyDecisionTemplate, isDecision, parseReviewDate, reviewOverdue, withDecisionLabel } from "./decisions";
 import type { BotInfo } from "./bots";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabAvatarStack, CollabFieldLock, useCollabRoom, Avatar, BotAvatar, Button, Dialog, ErrorNote, Icon, Pill, Sheet, Skeleton, ago } from "@mini/kit";
-import { userAddress } from "@mini/types";
+import { botLookOf, userAddress } from "@mini/types";
 import { assignedUserId, assigneeFromValue, assigneeInValue, assigneeKind, assigneeName, assigneeValue, canForce, explain, fieldsPatch, labelKind, memberLabel, parseLabels, unofferedBotLabel, visibleFields, workLabel, workTone } from "./core";
 import type { AssigneeIn, BlockedBy, BoardData, BotMember, Comment, FieldValues, Milestone, Risk, Task } from "./core";
 import type { BoardApi, TaskPatch } from "./portal";
@@ -53,6 +53,7 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
   const [column, setColumn] = useState(task.column);
   const [assignee, setAssignee] = useState(assigneeValue(task));
   const [bots, setBots] = useState<BotInfo[]>([]);
+  const [pictures, setPictures] = useState<Record<string, string>>({});
   const [members, setMembers] = useState<BotMember[]>([]);
   // a personal board's report that waits for my yes, as it will be posted (I may edit it)
   const [heldText, setHeldText] = useState<string | undefined>(undefined);
@@ -87,7 +88,12 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
   useEffect(() => {
     let live = true;
     // An organisation board offers the bots registered to take work (the portal's list); a personal board, this device's.
-    if (data.board.personal) void loadBots().then((list) => { if (live) setBots(list); }).catch(() => {});
+    if (data.board.personal) void loadBots().then((list) => {
+      if (!live) return;
+      setBots(list);
+      // The list shows from the seeds first; the pictures arrive after it and a failed read leaves the face as it is.
+      void loadBotPictures(list).then((p) => { if (live) setPictures(p); }).catch(() => {});
+    }).catch(() => {});
     else void api.botMembers().then((list) => { if (live) setMembers(list); }).catch(() => {});
     return () => { live = false; };
   }, []);
@@ -266,7 +272,7 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
             <label for="ts-who">Assignee</label>
             <div class="stack">
               <div class="who-pick">
-                {chosenBot && <BotAvatar {...botLookOf(chosenBot)} size="md" />}
+                {chosenBot && <BotAvatar {...botLookOf(chosenBot.look, chosenBot.id)} src={pictures[chosenBot.id]} size="md" />}
                 <select id="ts-who" class="inp" value={assignee} disabled={!canEdit} onChange={(e) => setAssignee((e.target as HTMLSelectElement).value)}>
                   {assigneeOptions.map((o) => <option value={o.value}>{o.label}</option>)}
                 </select>

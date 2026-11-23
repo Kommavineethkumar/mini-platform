@@ -27,9 +27,15 @@ export function BotPicker({ label, value, savedTitle, optional, onChange }: {
   onChange: (botId: string, botTitle: string) => void;
 }) {
   const [state, setState] = useState<State>({ kind: "loading" });
+  const [pictures, setPictures] = useState<Record<string, string>>({});
   useEffect(() => {
     let live = true;
-    api.bots().then((bots) => live && setState({ kind: "ready", bots }), () => live && setState({ kind: "unavailable" }));
+    api.bots().then((bots) => {
+      if (!live) return;
+      setState({ kind: "ready", bots });
+      // The list is up from its seeds; pictures arrive after and only redraw the faces.
+      void api.botPictures(bots).then((p) => live && setPictures(p));
+    }, () => live && setState({ kind: "unavailable" }));
     return () => { live = false; };
   }, []);
 
@@ -44,7 +50,7 @@ export function BotPicker({ label, value, savedTitle, optional, onChange }: {
     <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
       <label>{label}
         <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
-        {chosen && <BotAvatar seed={chosen.look.seed} hue={chosen.look.hue} glyph={chosen.look.glyph} size="md" />}
+        {chosen && <BotAvatar seed={chosen.look.seed} hue={chosen.look.hue} glyph={chosen.look.glyph} src={pictures[chosen.id]} size="md" />}
         <select aria-label={label} value={value} disabled={state.kind === "loading"} onChange={(e) => choose((e.target as HTMLSelectElement).value)}>
           {(optional || !value) && <option value="">{optional ? "No Bot" : "Select a Bot"}</option>}
           {bots.map((b) => <option key={b.id} value={b.id} disabled={!!botUnavailable(b) && b.id !== value}>{botOptionLabel(b)}</option>)}

@@ -3,6 +3,7 @@
 // A recipe is a reusable task: typed inputs, optional deterministic steps (app actions with templated input),
 // and an optional prompt for Mini's agent. A routine is a recipe with saved inputs on a schedule; the host's
 // `schedule` capability fires `recipes.routine.fire.v1`, which runs the steps headless and keeps a history.
+import { type BotLookInfo, botLookOf } from "@mini/types";
 
 export type InputType = "text" | "url" | "choice" | "path";
 export type Mode = "ask" | "full" | "read";
@@ -1056,21 +1057,7 @@ export function runFailed(rec: Pick<RunRecord, "status" | "steps" | "error">): b
 
 // ---------------------------------------------------------------- Bots (agent.bots.list.v1, agent.bot.trigger.v1)
 
-/** What an avatar is drawn from. A bot's own picture stays in the Agent, so a bot with one is drawn from its seed here. */
-export interface BotLookInfo { seed: string; hue?: number; glyph?: string }
-
 export interface BotInfo { id: string; title: string; role: string; mode: string; enabled: boolean; paused: boolean; circuitState: string; tagline?: string; look: BotLookInfo }
-
-/** A listed bot's look, read defensively; an older Agent sends none, and then the bot's id is the seed. */
-function botLookOf(raw: unknown, id: string): BotLookInfo {
-  const l = isRecord(raw) ? raw : {};
-  const hue = typeof l.hue === "number" && Number.isFinite(l.hue) ? ((Math.floor(l.hue) % 360) + 360) % 360 : undefined;
-  return {
-    seed: typeof l.seed === "string" && l.seed ? l.seed : id,
-    ...(hue !== undefined ? { hue } : {}),
-    ...(typeof l.glyph === "string" && l.glyph ? { glyph: l.glyph } : {}),
-  };
-}
 
 /** Why a Bot cannot be triggered right now, or null. */
 export function botUnavailable(b: Pick<BotInfo, "enabled" | "paused" | "circuitState">): string | null {
