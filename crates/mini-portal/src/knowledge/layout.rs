@@ -9,7 +9,7 @@ const MAX_PATH_BYTES: usize = 512;
 /// The closing `---` of front matter must be among the first this many lines.
 const FRONT_MATTER_MAX_LINES: usize = 40;
 const MAX_TITLE_CHARS: usize = 200;
-const MAX_URL_BYTES: usize = 2048;
+const MAX_URL_CHARS: usize = 2048;
 const KINDS: [&str; 5] = ["note", "link", "runbook", "decision", "handover"];
 const MANIFEST_PATH: &str = "mini-knowledge.json";
 const ACCESS_NAME: &str = "ACCESS";
@@ -187,8 +187,12 @@ fn title_from_file_name(path: &str) -> String {
     if title.trim().is_empty() { "untitled".to_string() } else { title }
 }
 
-/// Reads an entry. `Err("not_text")` for bytes that are not UTF-8 or contain a NUL.
+/// Reads an entry. Checked first, `Err("bad_path")` for a `path` that [`safe_path`] refuses (the path is never used to
+/// build a title); then `Err("not_text")` for bytes that are not UTF-8 or contain a NUL.
 pub fn parse_entry(path: &str, bytes: &[u8]) -> Result<EntryDoc, &'static str> {
+    if !safe_path(path) {
+        return Err("bad_path");
+    }
     let text = std::str::from_utf8(bytes).map_err(|_| "not_text")?;
     if text.contains('\0') {
         return Err("not_text");
@@ -207,7 +211,7 @@ pub fn parse_entry(path: &str, bytes: &[u8]) -> Result<EntryDoc, &'static str> {
             "pin" => pin = (value == "onboarding").then_some("onboarding"),
             "url" => {
                 let ok = (value.starts_with("http://") || value.starts_with("https://"))
-                    && value.len() <= MAX_URL_BYTES
+                    && value.chars().count() <= MAX_URL_CHARS
                     && !value.chars().any(|c| c.is_whitespace() || c.is_control());
                 url = ok.then_some(value);
             }
@@ -335,6 +339,32 @@ mod tests {
         assert_eq!(e.url, None);
         let long = format!("---\nurl: https://a.test/{}\n---\n", "x".repeat(2048));
         assert_eq!(parse_entry("org/a.md", long.as_bytes()).unwrap().url, None);
+    }
+
+    #[test]
+    fn parse_entry_url_limit_counts_characters() {
+        let prefix = "https://a.test/";
+        let url_of = |tail: String| format!("---\nurl: {prefix}{tail}\n---\n");
+        let fill = 2048 - prefix.chars().count();
+        // Exactly 2,048 characters, but more than 2,048 bytes: kept.
+        let exact = format!("{prefix}{}", "é".repeat(fill));
+        assert_eq!(exact.chars().count(), 2048);
+        assert!(exact.len() > 2048);
+        let e = parse_entry("org/a.md", url_of("é".repeat(fill)).as_bytes()).unwrap();
+        assert_eq!(e.url.as_deref(), Some(exact.as_str()));
+        // 2,049 characters: dropped.
+        assert_eq!(parse_entry("org/a.md", url_of("é".repeat(fill + 1)).as_bytes()).unwrap().url, None);
+        assert_eq!(parse_entry("org/a.md", url_of("x".repeat(fill + 1)).as_bytes()).unwrap().url, None);
+    }
+
+    #[test]
+    fn parse_entry_refuses_unsafe_paths_before_anything_else() {
+        assert_eq!(parse_entry("org/a\nb.md", b""), Err("bad_path"));
+        assert_eq!(parse_entry("../../x.md", b"# T"), Err("bad_path"));
+        assert_eq!(parse_entry("", b"# T"), Err("bad_path"));
+        // The path is checked before the bytes.
+        assert_eq!(parse_entry("../x.md", &[0xff]), Err("bad_path"));
+        assert_eq!(parse_entry("org/a.md", &[0xff]), Err("not_text"));
     }
 
     #[test]
