@@ -725,38 +725,19 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
    sits on, where that is not the ground (it colours the badge's backing). */
 .mini-bot { position: relative; display: inline-flex; flex: none; width: var(--bot-size, 28px); height: var(--bot-size, 28px); border-radius: 50%; vertical-align: middle; user-select: none; }
 .mini-bot-art { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; border-radius: 50%; background: oklch(var(--bot-l) var(--bot-c) var(--bot-h, 250)); transition: transform var(--dur-base) var(--ease), opacity var(--dur-base) var(--ease); }
-.mini-bot:not([data-plain]) .mini-bot-art {
-  background:
-    radial-gradient(circle at var(--b3x) var(--b3y), oklch(var(--bot-lite-l) var(--bot-art-c) calc(var(--bot-h) + var(--b3h))), transparent var(--b3r)),
-    radial-gradient(circle at var(--b2x) var(--b2y), oklch(var(--bot-lite-l) var(--bot-art-c) calc(var(--bot-h) + var(--b2h))), transparent var(--b2r)),
-    radial-gradient(circle at var(--b1x) var(--b1y), oklch(var(--bot-deep-l) var(--bot-art-c) calc(var(--bot-h) + var(--b1h))), transparent var(--b1r)),
-    oklch(var(--bot-mid-l) var(--bot-art-c) var(--bot-h));
-}
 /* The glyph is a mark fitted to its disc, like an icon: it follows the avatar's size (always set by the component), not the text scale. */
 .mini-bot-glyph { font-size: calc(var(--bot-size) * .5); font-weight: 600; line-height: 1; color: oklch(var(--bot-ink-l) var(--bot-ink-c) var(--bot-h, 250)); }
 .mini-bot-pic { display: block; width: 100%; height: 100%; object-fit: cover; }
-/* The ring: the artwork steps back to make room for it. */
 .mini-bot-ring { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; color: oklch(var(--bot-ring-l) var(--bot-art-c) var(--bot-h, 250)); }
 .mini-bot-ring circle { fill: none; stroke: currentColor; stroke-width: 6; }
-.mini-bot[data-ring] .mini-bot-art { transform: scale(.8); }
-.mini-bot[data-ring="dots"] .mini-bot-ring circle { stroke-dasharray: 0 6.25; stroke-linecap: round; }
-.mini-bot[data-ring="arc"] .mini-bot-ring circle { stroke-dasharray: 30 70; stroke-linecap: round; }
-.mini-bot[data-ring="solid"] .mini-bot-ring { color: var(--agent); }
-.mini-bot[data-ring="notched"] .mini-bot-ring { color: var(--danger); }
-.mini-bot[data-ring="notched"] .mini-bot-ring circle { stroke-dasharray: 19 6; }
-.mini-bot[data-state="paused"] .mini-bot-art { opacity: .45; filter: saturate(.4); }
 /* The badge: a dot (needs you), a diamond (a problem), two bars (paused); on a flat disc also a hollow circle (thinking)
    and an arc (working), since a flat disc has no ring. */
 .mini-bot-badge { position: absolute; right: -4%; bottom: -4%; width: 38%; height: 38%; min-width: 10px; min-height: 10px; display: grid; place-items: center; border-radius: 50%; background: var(--bot-ground, var(--ground-solid)); color: oklch(var(--bot-ring-l) var(--bot-art-c) var(--bot-h, 250)); }
-.mini-bot[data-flat] .mini-bot-badge { right: -18%; bottom: -18%; width: 56%; height: 56%; min-width: 9px; min-height: 9px; }
 .mini-bot-badge svg { display: block; width: 78%; height: 78%; overflow: visible; }
 .mini-bot-badge .fill { fill: currentColor; }
 .mini-bot-badge .line { fill: none; stroke: currentColor; stroke-width: 2.4; }
 .mini-bot-badge .arc { stroke-dasharray: 34 66; stroke-linecap: round; }
 .mini-bot-badge .cut { fill: none; stroke: var(--bot-ground, var(--ground-solid)); stroke-width: 1.6; stroke-linecap: round; }
-.mini-bot[data-badge="dot"] .mini-bot-badge { color: var(--agent); }
-.mini-bot[data-badge="alert"] .mini-bot-badge { color: var(--danger); }
-.mini-bot[data-badge="pause"] .mini-bot-badge { color: var(--muted); }
 /* Motion: the working ring sweeps, a thinking bot pulses softly, and an idle bot breathes only at the hero size.
    Each loop names its state inside :where(), which counts for nothing, so the three stop rules below outrank every
    loop by their own weight and need no override. A new loop must be written the same way. */
@@ -765,6 +746,26 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 .mini-bot:where([data-badge="work"]) .mini-bot-badge :where(svg) { animation: mini-bot-sweep 1.1s var(--ease-linear) infinite; }
 .mini-bot:where([data-badge="think"]) .mini-bot-badge :where(svg) { animation: mini-bot-pulse 1.8s var(--ease) infinite; }
 .mini-bot:where([data-hero][data-state="idle"]) .mini-bot-art { animation: mini-bot-breathe 4.8s var(--ease) infinite; }
+/* The artwork: three soft shapes over the bot's hue, unless a glyph or a picture takes its place. */
+.mini-bot:not([data-plain]) .mini-bot-art {
+  background:
+    radial-gradient(circle at var(--b3x) var(--b3y), oklch(var(--bot-lite-l) var(--bot-art-c) calc(var(--bot-h) + var(--b3h))), transparent var(--b3r)),
+    radial-gradient(circle at var(--b2x) var(--b2y), oklch(var(--bot-lite-l) var(--bot-art-c) calc(var(--bot-h) + var(--b2h))), transparent var(--b2r)),
+    radial-gradient(circle at var(--b1x) var(--b1y), oklch(var(--bot-deep-l) var(--bot-art-c) calc(var(--bot-h) + var(--b1h))), transparent var(--b1r)),
+    oklch(var(--bot-mid-l) var(--bot-art-c) var(--bot-h));
+}
+/* The ring: the artwork steps back to make room for it. */
+.mini-bot[data-ring] .mini-bot-art { transform: scale(.8); }
+.mini-bot[data-ring="dots"] .mini-bot-ring circle { stroke-dasharray: 0 6.25; stroke-linecap: round; }
+.mini-bot[data-ring="arc"] .mini-bot-ring circle { stroke-dasharray: 30 70; stroke-linecap: round; }
+.mini-bot[data-ring="solid"] .mini-bot-ring { color: var(--agent); }
+.mini-bot[data-ring="notched"] .mini-bot-ring { color: var(--danger); }
+.mini-bot[data-ring="notched"] .mini-bot-ring circle { stroke-dasharray: 19 6; }
+.mini-bot[data-state="paused"] .mini-bot-art { opacity: .45; filter: saturate(.4); }
+.mini-bot[data-flat] .mini-bot-badge { right: -18%; bottom: -18%; width: 56%; height: 56%; min-width: 9px; min-height: 9px; }
+.mini-bot[data-badge="dot"] .mini-bot-badge { color: var(--agent); }
+.mini-bot[data-badge="alert"] .mini-bot-badge { color: var(--danger); }
+.mini-bot[data-badge="pause"] .mini-bot-badge { color: var(--muted); }
 @keyframes mini-bot-sweep { to { transform: rotate(360deg); } }
 @keyframes mini-bot-pulse { 50% { opacity: .55; } }
 @keyframes mini-bot-breathe { 50% { transform: scale(1.035); } }
