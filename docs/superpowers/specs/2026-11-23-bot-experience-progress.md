@@ -195,6 +195,55 @@ Also committed in this phase: the two addenda (`f7f48057` parity, `61d9cc89` Ope
 - The Bots page does not refresh while it is open and nothing changes in the chat list: a bot's "Next run" time is worked out when the page is drawn, so a page left open past that time shows it until something else redraws the page.
 - Parity addendum item E (many chats per bot) is an assessment, not a build; it is written in Phase 8 with the final report.
 
+## Phase 6: Bot Studio (done)
+
+Written after Phase 7 because the two ran side by side; the commits are in order in `git log`.
+
+| Sub-phase | Commit | What |
+|---|---|---|
+| 6a | `111d3847` | Five tabs named for what a person is looking for: Profile, Behaviour, Automation, Test, Activity. Activity puts runs first, then health, undelivered runs and what the bot keeps between runs, with an alert above them for a bot that stopped itself. |
+| 6a | `ade133ba` | A new bot's draft and an existing bot's profile share one shape, one set of limits and one way to become a record. The controller saves a bot's name and identity in one write. |
+| 6a | `9a27b0cd` | The identity fields (name, tagline, about, avatar) and first words (greeting, starters) are one pair of stateless field groups. The create flow draws them and gains the About text. |
+| 6a | `ac4a9257` | The Profile tab: those same fields with the bot's empty chat beside them, following every keystroke. Nothing is written until Save. |
+| 6b | `cb3f0ea4` | Plain words and one "Advanced" disclosure. Fallback model, check-in model, thinking, the four limits and the apps a bot may use sit behind it on Behaviour; event, webhook, check-in and mention triggers and handoffs sit behind it on Automation. It opens by itself when something inside is set and says so when closed. |
+| 6c | `4427675f` | One saving model on Profile, Behaviour and Automation: changes are held until Save, Discard puts them back, a mark on the tab says which tabs hold unsaved changes, and Save reads the bot again first so a setting changed elsewhere is kept (defects S6 and S9). |
+| 6d | `682016df` | S1: a retry that fails again says so with the reason instead of "Retried". S2: a schedule waiting for approval says so instead of "Schedule created". S4: a time zone Mini does not know is refused at the field. |
+| 6d | `32ce9da9` | S3: undelivered runs, saved state and held keys say "could not load" with the reason and a Retry when the read fails. |
+| 6d | `f1071cb6` | S5: discarding an undelivered run and clearing what a bot keeps ask first, naming the thing. S7: a fallback or check-in model that is no longer in the list is shown, labelled and marked instead of hidden. S8: "Release hold" says which boxes are still unticked. |
+| 6e | `7cb55bfb` | P1: deleting a memory key or a test case asks first. P4: a test case that fails to save keeps its name and says why. P5: a pass or fail badge goes away when the case is edited. |
+| 6e | `abbdb296` | P2: a panel that cannot read its data says so with a Retry instead of "No bots yet" or "keeps nothing". P3: an unreadable pack file is reported on the panel. P8: scheduled-run and "may assign work" failures are shown. The accessibility items: labels match what is visible, placeholders are no longer the only label, a disabled button's reason is readable. |
+| Parity C | `f25251a6` | The record: a bot's last ten saved versions of who it is and how it behaves, newest first, under a key of its own that is deleted with the bot and size-capped. |
+| Parity C | `ccae7dfe` | History on the Profile tab: each kept version with what changed in plain words and a Restore button. |
+| (tidy) | `2fd04e5f` | Test assertions rewritten so the lint ratchet counts did not rise. |
+| (log) | `04210ada` | Change request for the kit `Select`'s new `invalid` flag. |
+
+**Decisions the design left open**
+
+- One "Advanced" component (`bots/Advanced.tsx`, a native `details`) is used by the Studio and the create flow. It starts open only when something inside differs from the default, and then keeps the person's own open or close for as long as the tab is on screen.
+- The saving model is two small hooks (`bots/useDraft.ts`, `bots/listDraft.ts`) and one bar (`bots/SaveBar.tsx`). A draft is a patch laid over the bot as it is now, so a field nobody touched is always saved as the bot has it, never as an older copy.
+- On Automation the trigger and handoff lists are saved as a whole, so the draft keeps what the person added, changed and removed by item id and applies only that to the freshly read list.
+- "Create schedule" and Run / Pause / Resume / Test on a schedule stay immediate. They are actions on Mini's host, not settings, and each already says what happened.
+- A version is kept when Save changes who a bot is or how it behaves. A save that changes nothing adds nothing. The first save also keeps the bot as it was before, so there is something to go back to.
+- A version holds the name, the identity without the picture, and the behaviour settings. It does not hold the picture, schedules, triggers, handoffs, mail or work rules. Restore says so on the tab.
+- Restore is itself a new version that names the one it restored, so it can be undone from the same list.
+- Words: "undelivered runs" for dead letters, "stopped after repeated failures" for an open circuit, "what it keeps between runs" for working state, "Tone" for persona, "check-in" for heartbeat, "handoffs in a row" for hops, "usage limit" for token budget. `test/bot-studio-words.test.tsx` walks all five tabs and fails on an engine word.
+
+**Verified**
+
+- Typecheck: Agent clean.
+- Tests: Agent 154 files passed, 2 skipped; 2471 tests passed, 5 skipped. Each new test was run and seen to fail for the right reason before the code that makes it pass was written.
+- Lint ratchet: ok (biome 12348, clippy 98). The baseline fell from 12352 over this phase and was locked in at each step.
+- Every defect in the audit's Studio and panel tables (S1 to S9, P1 to P5, P8) was reproduced by a failing test before its fix.
+- New test files: `bot-studio-tabs`, `bot-studio-profile`, `bot-studio-words`, `bot-studio-saving`, `bot-studio-truth`, `bot-panels-confirm`, `bot-panels-truth`, `bot-history`, `bot-history-studio`.
+
+**Not done, and why**
+
+- Not looked at in a real browser. The confirm dialogs, the "Release hold" line, the History list and the tab mark are checked by DOM tests only. Phase 8.
+- Leaving with unsaved changes is not guarded. Picking another bot or closing the Studio drops them without asking. The tab mark is the only warning.
+- History lists ten versions with no way to see a full version before restoring it; the line says what changed, not the old value.
+- A version is kept only by the Studio's Save and by Restore. A change made another way (a pack import, for example) adds nothing by itself. The next Studio save keeps the bot as it stood first, so nothing is lost, but the list does not say where that change came from.
+- The History list is read once when a bot's Profile tab is drawn and then follows saves made in this window. A save made in another window shows the next time the Studio is opened on that bot.
+
 ## Phase 7: Other apps (done)
 
 | Sub-phase | Commit | What |
