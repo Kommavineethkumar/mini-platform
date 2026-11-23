@@ -194,3 +194,38 @@ Also committed in this phase: the two addenda (`f7f48057` parity, `61d9cc89` Ope
 - The create flow was committed in Phase 4 without styles and the Phase 4 entry above did not say so, because it was not known then. No DOM test could have caught it: the test environment does not apply stylesheets.
 - The Bots page does not refresh while it is open and nothing changes in the chat list: a bot's "Next run" time is worked out when the page is drawn, so a page left open past that time shows it until something else redraws the page.
 - Parity addendum item E (many chats per bot) is an assessment, not a build; it is written in Phase 8 with the final report.
+
+## Phase 7: Other apps (done)
+
+| Sub-phase | Commit | What |
+|---|---|---|
+| 7a | `85579f91` | `agent.bots.list.v1` gives every app what it needs to draw a bot: each bot comes back with its tagline and its look (`look: { seed, hue?, glyph?, picture? }`). The seed is always there (the bot's own, or its id), so two apps can never draw one bot two ways. `picture: true` only says a picture exists; its bytes stay in the Agent. Manifest and catalog entry updated to match. |
+| 7a | `9f9d94a7` | Recipes: the bot picker shows the chosen bot's avatar and its tagline. A bot listed by an older Agent, without a look, is drawn from its id. |
+| 7a | `7d5bbf31` | Teamboard: the assignee picker shows the chosen bot's avatar on a personal board. Organisation boards list portal members, not this list, so they are in 7b. |
+| 7a | `ffdde9f2` | Voice: bots are read from the Agent's bot list (it was the first 100 conversations, filtered afterwards, so an older bot could go missing: audit item X1), with the conversation list as the fallback for an older Agent. The pinned bot's avatar sits beside the target picker. |
+| 7b | `93d09cc6` | Portal: team bots and network bots wear the shared avatar in the Team bots section, the Network canvas and the Network side panel. One helper decides the seed (a team bot's id, a network bot's address), so one bot has one face on every Portal screen. A bot that is working shows the working state; nothing else is claimed. |
+| 7c | `2e2974a8` | Builder: a bot pack carries the bot's identity (tagline, look, greeting, starters), the template and the visual editor write it, and the parser reads it back and reports what is wrong with it. The parser keeps a valid `mode` and reports a missing or unknown `schema` (audit item X3). The simulator shows the bot's avatar and tagline, and follows each handoff's rule instead of always handing off (audit item X2). |
+| 7d | `4e959329`, `2fd04e5f` | Shell: a bot in the search palette is drawn with its own avatar, in the list and in its detail, in the state the list reports (paused, stopped after repeated failures, otherwise idle). The search also matches a bot's tagline. Two words on a bot row now match the Agent's: "Stopped after repeated failures" and "N undelivered". |
+| (log) | `9a2dcf9d`, `3c3521eb` | Change requests for the Builder work and for the Dashboard widget item. |
+
+**Decisions the design left open**
+
+- The list returns a look and never a picture. A bot's own picture is stored by the Agent and no other app can read it, so every other app draws the generated face from the seed. Showing the picture elsewhere needs a way to fetch it across apps, which is a host or contract change. It is written up as an open item in `docs/CHANGE_REQUESTS.md`.
+- The pickers stay native selects with the chosen bot's avatar beside them. The design asks for a kit listbox with an avatar on every row if the kit has one. It does not, and building one inside three apps would be three copies of a kit component. A kit listbox is noted as a follow-up.
+- Portal team bots have no stored identity (no tagline, no look), so their face comes from their id alone. Giving them one needs new columns on the team-bots table and a `docs/PORTAL_API.md` change, which is the integrator's. Filed as an open item.
+- The Builder cannot import from the Agent, so the identity limits (tagline 80, about 400, greeting 600, four starters of 120, seed 64, hue 0 to 359, a one-character glyph) are written a second time in `apps/builder/src/core/bot.ts`. Filed as an open item: a shared limits module would remove the copy.
+- The Builder's simulator makes no model call, so a keyword rule is checked against the test message rather than a reply. The simulator says which rule fired and why.
+
+**Verified** (run again on 2026-11-24, after all of Phase 7)
+
+- Typecheck clean in every package touched: Recipes, Teamboard, Voice, Portal, Builder, the shell and the kit.
+- Tests: Recipes 138 passed, Teamboard 277 passed, Voice 104 passed, Portal 421 passed, Builder 263 passed, shell 2310 passed and 8 skipped, kit 309 passed.
+- Each new behaviour had a test that failed first for the right reason (the list's look and tagline, each picker's avatar, the older-Agent fallback, the Portal seed rule, the pack identity round trip, the simulator's handoff rules, the palette's avatar and state).
+- Lint ratchet: ok.
+
+**Not done, and why**
+
+- Dashboard widgets do not show a bot's avatar (audit item X4). A widget row carries one named icon and the row type belongs to `sdk/types`. Filed as an open item with the one optional field that would do it.
+- A bot's own picture outside the Agent, a kit listbox, and stored identity for Portal team bots: see the decisions above. All three are filed.
+- Voice's fallback path (an Agent too old to have the bot list) still reads the first 100 conversations. It is only reached on an older Agent.
+- None of the screens in this phase has been looked at in a real browser yet. That is Phase 8.
