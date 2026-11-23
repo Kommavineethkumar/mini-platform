@@ -227,6 +227,12 @@ async function sdkRoom(h, room, { bareWorkspaceId = false, count, trace, options
     }
     if (trace) {
       const sentKey = typeof body?.key === "string" && body.key.endsWith("/sent");
+      const epochKey = typeof body?.key === "string" && body.key.endsWith("/epoch");
+      if (epochKey) {
+        // The room's remembered portal epoch (the open-time re-send gate): what it read or wrote, as sent.
+        const peek = await res.clone().json().catch(() => null);
+        note({ call: `${method} ${path.split("/").pop()} epoch`, status: res.status, epoch: body?.value !== undefined ? body.value : peek?.value ?? null });
+      }
       if (path.startsWith("/api/v1/collab/") || sentKey) {
         const peek = await res.clone().json().catch(() => null);
         // A read's rows and a kept write as `id seq@at` / `id op@at`: missingWrites decides on exactly these.
@@ -234,7 +240,7 @@ async function sdkRoom(h, room, { bareWorkspaceId = false, count, trace, options
         const kept = Array.isArray(body?.value) ? body.value : Array.isArray(peek?.value) ? peek.value : [];
         note({ call: `${method} ${path.split("?")[0].split("/").slice(-2).join("/")}${/[?&]since=/.test(path) ? " since" : ""}`, status: res.status,
           ...(body?.ops ? { sent: body.ops.map((o) => `${o.id}@${o.op}${o.ifSeq !== undefined ? ` if${o.ifSeq}` : ""}`) } : {}),
-          ...(sentKey ? { kv: path.split("/").pop(), kept: kept.map((w) => `${w.op?.id ?? w.op?.key} ${w.op?.op}@${w.at}`) } : { rows: rows(peek), ...(peek?.applied ? { applied: peek.applied.length ?? peek.applied } : {}), ...(peek?.code ? { code: peek.code } : {}) }) });
+          ...(sentKey ? { kv: path.split("/").pop(), kept: kept.map((w) => `${w.op?.id ?? w.op?.key} ${w.op?.op}@${w.at}`) } : { rows: rows(peek), ...(peek?.restoreEpoch !== undefined ? { restoreEpoch: peek.restoreEpoch } : {}), ...(peek?.applied ? { applied: peek.applied.length ?? peek.applied } : {}), ...(peek?.code ? { code: peek.code } : {}) }) });
       }
     }
     return sdk.readJson(res);
