@@ -41,6 +41,21 @@ describe("the Memory sheet's Files and History tabs", () => {
   const button = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === name);
   const tab = (name: string) => [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((b) => b.textContent?.trim() === name);
 
+  it("marks a note the tidy pass wrote as Tidied, and no other", async () => {
+    const note = (id: string, text: string, author: string) => ({
+      id, text, type: "fact", scope: "workspace", status: "active", author, importance: 0.5, uses: 0,
+      createdAt: T0, updatedAt: T0, source: { kind: author === "dream" ? "dream" : "run" }, origin: {},
+    });
+    const items = [note("m_1", "The staging server is called Orion", "dream"), note("m_2", "Prefers short answers", "agent")];
+    const { ui } = make({}, { items } as unknown as Partial<UiState["memory"]>);
+    await show(ui);
+    const rows = [...document.querySelectorAll(".mem-item")];
+    expect(rows).toHaveLength(2);
+    const tidied = rows.filter((r) => [...r.querySelectorAll(".mem-chips > *")].some((p) => p.textContent?.trim() === "Tidied"));
+    expect(tidied).toHaveLength(1);
+    expect(tidied[0].textContent).toContain("called Orion");
+  });
+
   it("lists the files the agent reads, opens one as plain text, and goes back", async () => {
     const { ui } = make();
     await show(ui);

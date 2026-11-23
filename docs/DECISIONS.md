@@ -2,6 +2,15 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-11-23: Instinct-style memory (see `docs/superpowers/specs/2026-11-23-instinct-memory-design.md`)
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D40 | Dream applies its changes (replaces D18) | Owner: the tidy pass **applies** what it finds instead of only proposing. It merges repeats, rewords, adds other words a note is found by, files a note under what it is about, retires what is stale, and writes the one-pager. It never rewords a note the person typed, and a broader note still goes through the normal save checks. | Setting `memoryDream`: `apply` (default), `propose` (D18's behaviour, changes wait under Suggested) or `off`; `memoryDreamModel` picks a smaller model. One pass per workspace per 24 h after a finished task, at most 25 changes, 12,000 tokens in and 3,000 out, inside the run's cost limit. Every pass is one entry in the history, and "Undo this tidy" takes the whole pass back. |
+| D41 | Memory as files with history | Owner: copy the file-tree shape too. The same notes are laid out as markdown files (a profile, an index, entities, knowledge, chats, a timeline, workstreams) with a commit history of what changed, when and by whom. | The files are a **view** built from the typed items, not a second store and not a git repository on disk: scopes, the safety screen and D19 isolation stay in one place. History is kept beside the person's, the workspace's and each project's notes (150 commits or 250 KB, oldest dropped first). The model reads it through `agent.memory.files.v1` (list, read, grep, log, show; read-only); the person sees it in the Memory sheet under Files and History. |
+
+Also built under the same plan, with no new decision needed: other words a note is found by (aliases) and what a note is about; a one-pager per scope in the system prompt (`memoryOnePagerTokens`, default 1,200); daily and weekly digests of finished tasks (`memoryDigests`, `memoryDigestWeeklyDays`).
+
 ## 2026-11-20: App CDN provider (see `docs/design/app-distribution.md` § 4.7)
 
 | # | Topic | Decision | Consequence |
@@ -69,7 +78,7 @@ Decisions the owner made that shape the plan. Newest first. Each points to where
 | --- | --- | --- | --- |
 | D16 | Memory design | Option B: typed, scored memory (facts, preferences, episodes, procedures) with provenance, relevance and fading, supersession of contradicted facts, per-scope retention. | Plan MEM1–MEM12; MEM1 (evaluation harness) first; MEM1–MEM5 already give option A. Replaces D11's "not decided". |
 | D17 | Saving | The agent saves memories quietly while it works; the person reviews, edits and forgets them later. | Safeguards kept: nothing is saved quietly from a run the injection guard flagged (it becomes a proposal), credential-like and sensitive-category text is refused, every item shows where it came from. |
-| D18 | Dream | Proposals only: runs when idle or on a schedule with a cheaper model and a monthly token cap, and suggests merges, contradiction fixes, episode summaries and skills for the person to accept. | Dream inbox in the Memory sheet. |
+| D18 | Dream | **Replaced by D40 (2026-11-23): the pass now applies its changes, and proposing is a setting.** Was: Proposals only: runs when idle or on a schedule with a cheaper model and a monthly token cap, and suggests merges, contradiction fixes, episode summaries and skills for the person to accept. | Dream inbox in the Memory sheet. |
 | D19 | Org privacy | Org admins cannot read a member's private memory; anything for the team goes through an explicit "share to team memory" step. | Team memory is a separate, admin-visible store fed only by explicit shares. |
 
 Proposed defaults for the remaining questions (Q3, Q6–Q8), to be confirmed by the owner: person-wide memory yes, limited to what was learned in personal workspaces or marked "about me"; episodes 30 days (90 if kept), facts until forgotten, fading to dormant before deletion, and deleting a chat forgets what only that chat taught; team memory in the portal once explicit sharing exists (self-hosted portals included); keyword (BM25) recall first, an optional local multilingual embedding pack later.

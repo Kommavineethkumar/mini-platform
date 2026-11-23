@@ -8,7 +8,7 @@ export const MEMORY_TYPES: MemoryType[] = ["fact", "preference", "episode", "pro
 export type ScopeKind = "person" | "workspace" | "project" | "chat";
 export const SCOPE_KINDS: ScopeKind[] = ["person", "workspace", "project", "chat"];
 
-/** `person`: typed in the sheet. `agent`: written by the model while it worked. `external`: another agent through the CLI or MCP. `dream`: reserved for the Dream pass (D18). `import`: wave 6 memory.md and task records. */
+/** `person`: typed in the sheet. `agent`: written by the model while it worked. `external`: another agent through the CLI or MCP. `dream`: written by the tidy pass (D40). `import`: wave 6 memory.md and task records. */
 export type Author = "person" | "agent" | "dream" | "external" | "import";
 
 /** `proposed` items wait for the person; `dormant` ones faded and are found only by an explicit recall; `superseded` ones were replaced and are never injected. */

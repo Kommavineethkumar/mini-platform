@@ -53,6 +53,7 @@ function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
           <Pill>{it.digest ? (it.digest.period === "week" ? "Weekly digest" : "Daily digest") : typeWords(it.type)}</Pill>
           <Pill icon={it.scope === "person" ? "user" : it.scope === "project" ? "folder" : "note"}>{scopeWords(it.scope)}</Pill>
           {it.pinned && <Pill icon="pin">Pinned</Pill>}
+          {it.author === "dream" && <Pill kind="neutral">Tidied</Pill>}
           {it.status === "dormant" && <Pill kind="neutral" icon="clock">Faded</Pill>}
           {it.status === "superseded" && <Pill kind="neutral">Replaced</Pill>}
           {it.conflictWith?.length ? <Pill kind="warn" icon="alert">May disagree with another note</Pill> : null}
