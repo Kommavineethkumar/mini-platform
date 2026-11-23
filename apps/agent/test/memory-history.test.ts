@@ -123,6 +123,24 @@ function make(o: { ctx?: Partial<MemoryContext> } = {}) {
 }
 const plan = (...ops: DreamOp[]) => ({ ops, pages: {} });
 
+describe("a commit's message", () => {
+  it("counts the changes the commit has now: after a note is forgotten, and when stores are read as one", () => {
+    const h = emptyHistory();
+    commitTree(h, [e("a", "Orion is staging"), e("b", "Deploys on Thursdays"), e("c", "Trip to Lisbon")], { id: "k1", at: T0, by: "agent" });
+    commitTree(h, [e("a", "Orion is the staging server"), e("b", "Deploys on Thursday mornings")], { id: "d1", at: T0 + 1, by: "dream", message: "Tidy", run: "d1" });
+    expect(h.commits.map((c) => c.message)).toEqual(["3 added", "Tidy (2 changed, 1 removed)"]);
+    prune(h, new Set(["a", "b"]));
+    expect(h.commits.map((c) => c.message)).toEqual(["2 added", "Tidy (2 changed)"]);
+
+    const other = emptyHistory();
+    commitTree(other, [e("p", "Lives in Chennai")], { id: "k1", at: T0, by: "person" });
+    const [tidy, first] = mergeLogs([h, other]);
+    expect(first).toMatchObject({ id: "k1", by: "agent, person", message: "3 added" });
+    expect(first.changes).toHaveLength(3);
+    expect(tidy).toMatchObject({ id: "d1", by: "dream", message: "Tidy (2 changed)" });
+  });
+});
+
 describe("history in the engine", () => {
   it("a tidy leaves two commits: what happened since the last one, by whoever did it, then the pass itself", async () => {
     const { e, ctx, add } = make();
@@ -252,6 +270,8 @@ describe("history in the engine", () => {
     expect(await e.history(atlas)).toHaveLength(1);
     expect((await e.history(atlas))[0].changes).toHaveLength(3);
     const outside: MemoryContext = { workspace: "w1", chatId: "c2" };
+    expect((await e.history(atlas))[0]).toMatchObject({ by: "agent, person", message: "3 added" });
+    expect((await e.history(outside))[0]).toMatchObject({ by: "agent, person", message: "2 added" });
     expect((await e.history(outside))[0].changes).toHaveLength(2);
     expect((await e.history(outside, { all: true }))[0].changes).toHaveLength(3);
   });

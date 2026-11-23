@@ -16,7 +16,7 @@ import { vetDream, type Dropped } from "./dream";
 import { BM25_MIN, BM25_REL_MIN, MAX_DETAIL, MAX_TEXT, cleanAbout, cleanAliases, cleanText, guessType, mergeAliases, newItemId, normalize, retentionScore, scopeBoost, scopeLabel, searchText } from "./helpers";
 import { DEFAULT_MEMORY_CONFIG, DAY, type MemoryConfig } from "./config";
 import { renderTree, treeEntries, type MemoryFile, type TreeNames } from "./files";
-import { commitTree, diffHead, mergeLogs, prune, readHistory, type Commit, type History } from "./history";
+import { commitTree, diffHead, mergeLogs, prune, readHistory, withChanges, type Commit, type History } from "./history";
 import { pageValid, writePage, type ScopedPage } from "./onepager";
 import { screen, webRisk } from "./safety";
 import { findReplaced, relate } from "./slots";
@@ -461,7 +461,7 @@ export class MemoryEngine {
       if (!hist?.commits.length) continue;
       const shard = await this.load(loc);
       const seen = new Set(shard.items.filter((i) => this.visible(i, ctx)).map((i) => i.id));
-      const commits = hist.commits.map((c) => ({ ...c, changes: c.changes.filter((x) => seen.has(x.itemId)) })).filter((c) => c.changes.length);
+      const commits = hist.commits.map((c) => withChanges(c, c.changes.filter((x) => seen.has(x.itemId)))).filter((c) => c.changes.length);
       hists.push({ head: {}, commits });
     }
     return mergeLogs(hists);

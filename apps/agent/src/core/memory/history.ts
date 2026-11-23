@@ -62,6 +62,17 @@ export function summarise(changes: readonly Change[]): string {
 }
 
 /**
+ * A commit with some of its changes taken out, or more put in: its message counts the changes it has now, so a
+ * commit never says "3 added" over two lines.
+ */
+export function withChanges(c: Commit, changes: Change[]): Commit {
+  const was = summarise(c.changes);
+  const now = summarise(changes);
+  const message = c.message === was ? now : c.message.endsWith(` (${was})`) ? `${c.message.slice(0, -was.length - 3)} (${now})` : c.message;
+  return { ...c, changes, message };
+}
+
+/**
  * Records the tree as a commit when it differs from the last one. Returns the commit made, or nothing when the
  * tree is as it was (no empty commits). `hist` is changed in place.
  */
@@ -90,7 +101,7 @@ export function prune(hist: History, held: ReadonlySet<string>): boolean {
   for (const c of hist.commits) {
     const kept = c.changes.filter((x) => held.has(x.itemId));
     if (kept.length !== c.changes.length) changed = true;
-    if (kept.length) commits.push(kept.length === c.changes.length ? c : { ...c, changes: kept });
+    if (kept.length) commits.push(kept.length === c.changes.length ? c : withChanges(c, kept));
   }
   hist.commits = commits;
   return changed;
@@ -120,13 +131,14 @@ export function readHistory(raw: unknown): History {
   return { head, commits };
 }
 
-/** Several stores' commits as one log, newest first. One pass over several stores is one commit. */
+/** Several stores' commits as one log, newest first. One pass over several stores is one commit, by everyone any of them names. */
 export function mergeLogs(hists: readonly History[]): Commit[] {
   const byId = new Map<string, Commit>();
   for (const h of hists) {
     for (const c of h.commits) {
       const seen = byId.get(c.id);
-      byId.set(c.id, seen ? { ...seen, at: Math.max(seen.at, c.at), changes: [...seen.changes, ...c.changes] } : { ...c, changes: [...c.changes] });
+      if (!seen) byId.set(c.id, { ...c, changes: [...c.changes] });
+      else byId.set(c.id, { ...withChanges(seen, [...seen.changes, ...c.changes]), at: Math.max(seen.at, c.at), by: [...new Set([...seen.by.split(", "), ...c.by.split(", ")])].sort().join(", ") });
     }
   }
   return [...byId.values()].sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1));

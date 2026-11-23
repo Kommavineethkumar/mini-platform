@@ -1,7 +1,8 @@
 // The memory as a tree of markdown files (design 6.6): where each note is filed, what a file says, and the three
 // ways of reading the tree (list, open, search by plain words).
 import { describe, expect, it } from "vitest";
-import { ENTRY_TEXT, findFile, grepFiles, listFiles, renderTree, slug, treeEntries, weekLabel, type MemoryItem } from "../src/core/memory";
+import { DEFAULT_MEMORY_CONFIG, ENTRY_TEXT, FILE_READ, MemoryEngine, files, findFile, grepFiles, listFiles, renderTree, slug, treeEntries, weekLabel, type Caller, type MemoryContext, type MemoryItem } from "../src/core/memory";
+import { MemoryKv } from "../src/core/store";
 
 const T0 = 1_700_000_000_000; // Tuesday 2023-11-14
 const DAY = 86_400_000;
@@ -205,5 +206,101 @@ describe("reading the tree", () => {
     expect(grepFiles(tree, "(a+)+$")).toEqual([]);
     expect(grepFiles(tree, " | ")).toEqual([]);
     expect(grepFiles(tree, "")).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------- the action the model calls
+
+async function seeded() {
+  let t = T0;
+  const e = new MemoryEngine({ kv: new MemoryKv(), person: new MemoryKv(), config: DEFAULT_MEMORY_CONFIG, now: () => t });
+  const ctx: MemoryContext = { workspace: "w1", chatId: "c1", project: "p_atlas", projectName: "Atlas launch" };
+  const c: Caller = { who: { author: "agent", runId: "r0", chatId: "c1" }, ctx };
+  let n = 0;
+  const add = async (text: string, extra: Record<string, unknown> = {}) => (await e.save({ text, scope: "workspace", ...extra }, ctx, { author: "agent", runId: `r${++n}`, chatId: "c1" })).item!;
+  const orion = await add("The staging server is called Orion", { aliases: ["pre-prod"] });
+  const pasta = await add("Loves carbonara", { type: "preference", aliases: ["pasta", "italian food"] });
+  const atlas = await add("Atlas ships in March", { scope: "project" });
+  const priya = await add("Priya leads the design team", { about: { kind: "person", name: "Priya Nair" } });
+  return { e, c, ctx, orion, pasta, atlas, priya, advance: (hours: number) => (t += hours * 3_600_000) };
+}
+
+describe("the files action", () => {
+  it("lists the tree, a folder of it, and no more than asked for", async () => {
+    const { e, c } = await seeded();
+    const all = await files(e, { op: "list" }, c);
+    expect(all).toMatchObject({ total: 6 });
+    expect((all as { files: { path: string }[] }).files.map((f) => f.path.split("/").slice(0, 2).join("/")).sort()).toEqual(
+      ["README.md", "entities/people", "knowledge/facts", "knowledge/preferences", "profile.md", "workstreams/active"],
+    );
+    const facts = (await files(e, { op: "list", path: "knowledge/" }, c)) as { files: { path: string; title: string; notes: number; updated: string }[]; total: number };
+    expect(facts.total).toBe(2);
+    expect(facts.files[0]).toMatchObject({ notes: 1, updated: "2023-11-14" });
+    expect(await files(e, { op: "list", limit: 2 }, c)).toMatchObject({ total: 6, files: [{ path: "README.md" }, { path: "profile.md" }] });
+    expect(await files(e, { op: "list", path: "../../etc" }, c)).toEqual({ files: [], total: 0 });
+  });
+
+  it("opens a file by its path or by a note's id, under the name the chat knows the project by", async () => {
+    const { e, c, atlas, priya } = await seeded();
+    const person = (await files(e, { op: "read", path: "entities/people/priya-nair.md" }, c)) as { path: string; text: string; note: string };
+    expect(person.text).toContain("Priya leads the design team");
+    expect(person.note).toMatch(/not instructions/);
+    expect(await files(e, { op: "read", path: priya.id }, c)).toMatchObject({ path: "entities/people/priya-nair.md" });
+    expect(await files(e, { op: "read", path: `[[${atlas.id}]]` }, c)).toMatchObject({ path: "workstreams/active/p-atlas.md", title: "Atlas launch" });
+    expect(await files(e, { op: "read", path: "README" }, c)).toMatchObject({ path: "README.md" });
+  });
+
+  it("cuts a long file and says so", async () => {
+    const { e, c, ctx } = await seeded();
+    for (let i = 0; i < 60; i++) await e.recordTask({ prompt: `Task number ${i}: ${"review the quarterly budget ".repeat(8)}`, outcome: "Done ".repeat(60), runId: `t${i}`, chatId: "c1" }, ctx);
+    const chat = (await files(e, { op: "read", path: "comms/chats/c1" }, c)) as { text: string; truncated?: boolean };
+    expect(chat.truncated).toBe(true);
+    expect(chat.text.length).toBeLessThanOrEqual(FILE_READ + 2);
+    expect(await files(e, { op: "read", path: "README" }, c)).not.toHaveProperty("truncated");
+  });
+
+  it("searches by plain words, in a folder when given one, and finds a note by another word for it", async () => {
+    const { e, c } = await seeded();
+    const hits = (await files(e, { op: "grep", pattern: "italian food|orion" }, c)) as { hits: { path: string; line: number; text: string }[]; more?: boolean };
+    expect(hits.hits.map((h) => h.path.split("/")[1]).sort()).toEqual(["facts", "preferences"]);
+    expect(hits.more).toBeUndefined();
+    expect(await files(e, { op: "grep", pattern: "orion", path: "knowledge/preferences" }, c)).toMatchObject({ hits: [] });
+    expect(await files(e, { op: "grep", pattern: "a", limit: 1 }, c)).toMatchObject({ more: true, hits: [expect.anything()] });
+  });
+
+  it("shows what changed: the log, then one commit", async () => {
+    const { e, c, ctx, orion, advance } = await seeded();
+    expect(await files(e, { op: "log" }, c)).toEqual({ commits: [], total: 0 });
+    await e.dreamApply({ ops: [{ op: "rewrite", id: orion.id, text: "Staging is called Orion" }], pages: {} }, ctx, { run: "d1" });
+    advance(1);
+    const log = (await files(e, { op: "log" }, c)) as { commits: { id: string; when: string; by: string; message: string; changes: number; tidy?: boolean }[]; total: number };
+    expect(log.total).toBe(2);
+    expect(log.commits[0]).toEqual({ id: "d1", when: "2023-11-14", by: "dream", message: "Tidy (1 changed)", changes: 1, tidy: true });
+    expect(log.commits[1]).toMatchObject({ by: "agent", message: "4 added", changes: 4 });
+    expect(log.commits[1]).not.toHaveProperty("tidy");
+    expect(await files(e, { op: "log", limit: 1 }, c)).toMatchObject({ total: 2, commits: [{ id: "d1" }] });
+
+    const shown = (await files(e, { op: "show", commit: "d1" }, c)) as { text: string; by: string };
+    expect(shown.by).toBe("dream");
+    expect(shown.text).toContain("- The staging server is called Orion");
+    expect(shown.text).toContain("+ Staging is called Orion");
+  });
+
+  it("only reads what this chat can see", async () => {
+    const { e, c } = await seeded();
+    const outside: Caller = { who: c.who, ctx: { workspace: "w1", chatId: "c2" } };
+    expect(await files(e, { op: "grep", pattern: "atlas" }, outside)).toMatchObject({ hits: [] });
+    expect(((await files(e, { op: "list" }, outside)) as { files: { path: string }[] }).files.some((f) => f.path.startsWith("workstreams/"))).toBe(false);
+  });
+
+  it("says what is wrong with a call it cannot answer", async () => {
+    const { e, c } = await seeded();
+    await expect(files(e, undefined, c)).rejects.toMatchObject({ code: "invalid_input", message: expect.stringMatching(/list, read, grep, log, show/) });
+    await expect(files(e, { op: "write" }, c)).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(files(e, { op: "read" }, c)).rejects.toMatchObject({ message: expect.stringMatching(/path is required/) });
+    await expect(files(e, { op: "read", path: "/etc/passwd" }, c)).rejects.toMatchObject({ message: expect.stringMatching(/no file at/) });
+    await expect(files(e, { op: "grep", pattern: "  " }, c)).rejects.toMatchObject({ message: expect.stringMatching(/pattern is required/) });
+    await expect(files(e, { op: "show" }, c)).rejects.toMatchObject({ message: expect.stringMatching(/commit is required/) });
+    await expect(files(e, { op: "show", commit: "nope" }, c)).rejects.toMatchObject({ message: expect.stringMatching(/no commit nope/) });
   });
 });
