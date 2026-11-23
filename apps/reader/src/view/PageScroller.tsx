@@ -143,11 +143,14 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
   const onShownZoomRef = useRef(onShownZoom); onShownZoomRef.current = onShownZoom;
   /** The fit and zoom the view has now, for a gesture to tell whether its result changes anything. */
   const fitZoom = useRef({ fit: view.fit, zoom: view.zoom }); fitZoom.current = { fit: view.fit, zoom: view.zoom };
-  /** A ctrl-wheel / pinch zoom under way: the point it holds still, that point in layout coordinates, the zoom it started
-   *  from (the size on screen) and the zoom it has reached, and the timer that settles it. */
-  const gesture = useRef<{ focus: Focus; x: number; y: number; base: number; zoom: number; timer?: ReturnType<typeof setTimeout> } | null>(null);
-  /** A settled gesture's point, waiting for the layout at its zoom: that layout places it back under the pointer. */
-  const zoomFocus = useRef<Focus | null>(null);
+  /** A ctrl-wheel / pinch zoom under way: the pointer (viewport pixel from the pane's border box), the layout point the
+   *  preview scales about, the zoom it started from (the size on screen) and the zoom it has reached, and the settle timer. */
+  const gesture = useRef<{ vx: number; vy: number; x: number; y: number; base: number; zoom: number; timer?: ReturnType<typeof setTimeout> } | null>(null);
+  /** A settled gesture's pointer, waiting for the layout at its zoom. Whatever is under it when that layout lands (the
+   *  reader may have scrolled the preview since) is placed back under it. */
+  const zoomFocus = useRef<{ vx: number; vy: number } | null>(null);
+  /** A page report held back while a preview is on, to be made once the pages are drawn as laid out. */
+  const heldReport = useRef(false);
   /** The preview transform on `.pages` (scale `s` about layout point `x`, `y`) from a gesture until its layout lands. */
   const preview = useRef<{ x: number; y: number; s: number } | null>(null);
 
@@ -172,8 +175,22 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
     host.style.transformOrigin = t ? `${t.x}px ${t.y}px` : "";
     host.style.transform = t ? `scale(${t.s})` : "";
   }, []);
-  const layoutTop = useCallback((el: HTMLElement): number => el.scrollTop - origin().y, [origin]);
-  const layoutLeft = useCallback((el: HTMLElement): number => el.scrollLeft - origin().x, [origin]);
+  /** The layout point drawn at `seen`, a coordinate of `.pages` as on screen: under a preview scale they differ. */
+  const unscaled = (seen: number, axis: "x" | "y"): number => {
+    const t = preview.current;
+    return t ? t[axis] + (seen - t[axis]) / t.s : seen;
+  };
+  // The layout point at the pane's top-left (inside its insets): what a reading, a report or the live window is measured from.
+  const layoutTop = useCallback((el: HTMLElement): number => unscaled(el.scrollTop - origin().y, "y"), [origin]);
+  const layoutLeft = useCallback((el: HTMLElement): number => unscaled(el.scrollLeft - origin().x, "x"), [origin]);
+  /** The page point under viewport pixel (`vx`, `vy`) (from the pane's border box) on the layout and preview on screen. */
+  const focusAt = useCallback((el: HTMLElement, l: Layout, vx: number, vy: number): Focus | null => {
+    const p = paneRef.current, o = origin();
+    if (!p || l.boxes.length === 0) return null;
+    const x = unscaled(el.scrollLeft - o.x - p.left + vx, "x"), y = unscaled(el.scrollTop - o.y - p.top + vy, "y");
+    const box = boxAt(l, x, y);
+    return { page: box.page, fx: (x - box.x) / box.w, fy: (y - box.y) / box.h, vx, vy };
+  }, [origin]);
 
   /** The reading position against the layout on screen. */
   const capture = useCallback((): Reading | null => {
@@ -244,9 +261,10 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
     const box = l.boxes.find((b) => b.page === r.a.page);
     // Page mode now showing another page: the jump that changed the page places the pane.
     if (!box) return;
-    const o = origin();
-    if (modeRef.current === "horizontal") el.scrollLeft = (r.axis === "x" ? scrollLeftFor(l, r.a) + r.d : box.x - PAD) + o.x;
-    else el.scrollTop = (r.axis === "y" ? scrollTopFor(l, r.a) + r.d : box.y - PAD) + o.y;
+    // Under a gesture's preview (a relayout while it is under way) the pane scrolls to where the point is drawn.
+    const o = origin(), t = preview.current, drawn = (v: number, c: number) => (t ? c + (v - c) * t.s : v);
+    if (modeRef.current === "horizontal") el.scrollLeft = drawn(r.axis === "x" ? scrollLeftFor(l, r.a) + r.d : box.x - PAD, t?.x ?? 0) + o.x;
+    else el.scrollTop = drawn(r.axis === "y" ? scrollTopFor(l, r.a) + r.d : box.y - PAD, t?.y ?? 0) + o.y;
     keepPage(el, l);
   }, [origin, keepPage]);
 
@@ -275,7 +293,25 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
     return () => ro.disconnect();
   }, []);
 
-  // Scrolling: note the reading position, report the current page and keep the mounted pages near the viewport.
+  /** Report the page the pane shows now, unpinned: the reader has moved. */
+  const report = useCallback((el: HTMLElement) => {
+    const l = layoutRef.current, p = paneRef.current;
+    if (!l || !p) return;
+    pin.current = null;
+    onPageRef.current(reportedPage(l, layoutTop(el), layoutLeft(el), inner(p), pageRef.current));
+  }, [layoutTop, layoutLeft]);
+
+  /** Make a report held back by a preview, now that the pages are drawn as laid out. */
+  const releaseReport = useCallback(() => {
+    const el = scrollPane();
+    if (!heldReport.current || !el) return;
+    heldReport.current = false;
+    report(el);
+  }, [report]);
+
+  // Scrolling: note the reading position, report the current page and keep the mounted pages near the viewport. Under a
+  // preview the reading is measured through its scale, but the report waits for the sharp layout: the page that counts
+  // is the one the reader is left looking at.
   useEffect(() => {
     const el = scrollPane();
     if (!el) return;
@@ -289,55 +325,61 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
       raf = requestAnimationFrame(() => {
         raf = 0;
         reportDue.current = false;
-        const l = layoutRef.current, p = paneRef.current;
-        if (!l || !p) return;
         refresh();
         if (atSpot(el, pin.current)) return;
-        pin.current = null;
-        onPageRef.current(reportedPage(l, layoutTop(el), layoutLeft(el), inner(p), pageRef.current));
+        if (preview.current) heldReport.current = true;
+        else report(el);
       });
     };
     el.addEventListener("scroll", onScroll, { passive: true });
     return () => { el.removeEventListener("scroll", onScroll); cancelAnimationFrame(raf); reportDue.current = false; };
-  }, [refresh, capture, layoutTop, layoutLeft]);
+  }, [refresh, capture, report]);
 
   /** Drop a zoom gesture, whether under way or settled and waiting for its layout, and its preview transform. */
   const dropGesture = useCallback(() => {
     clearTimeout(gesture.current?.timer);
     gesture.current = null;
     zoomFocus.current = null;
+    heldReport.current = false;
     setPreview(null);
   }, [setPreview]);
 
+  /** Settle a zoom gesture now: its zoom goes to `onZoom`. With `follow`, the layout at that zoom puts what is under the
+   *  pointer then back under it. Without (a jump has taken over the position), the gesture, settled or not, gives up its
+   *  point and preview at once and its layout keeps the reading position like any other. */
+  const settleGesture = useCallback((follow: boolean) => {
+    const g = gesture.current;
+    clearTimeout(g?.timer);
+    gesture.current = null;
+    const zoom = g ? zoomStep(g.zoom) : null, now = fitZoom.current;
+    // At the view's size already no layout will come (the preview is within rounding of it), so nothing waits for one.
+    const relayout = zoom !== null && !(now.fit === "actual" && now.zoom === zoom);
+    if (g && follow && relayout) zoomFocus.current = { vx: g.vx, vy: g.vy };
+    else { zoomFocus.current = null; setPreview(null); releaseReport(); }
+    if (zoom !== null && relayout) onZoomRef.current(zoom);
+  }, [setPreview, releaseReport]);
+
   // Ctrl/⌘+wheel, which is also how browsers report a trackpad pinch, zooms around the pointer. The pages scale at once by a
   // CSS transform about the point under the pointer, which so stays put; once the wheel has rested for ZOOM_SETTLE_MS the
-  // zoom goes to `onZoom`, and the layout at that zoom drops the transform and places the point back under the pointer. Not
-  // passive, so it can keep the browser from zooming the whole app; a wheel without the modifier is left alone and scrolls.
+  // zoom goes to `onZoom`, and the layout at that zoom drops the transform and places what is then under the pointer back
+  // under it. Not passive, so it can keep the browser from zooming the whole app; a wheel without the modifier is left alone
+  // and scrolls.
   useEffect(() => {
     const el = scrollPane();
     if (!el) return;
-    const settle = () => {
-      const g = gesture.current;
-      if (!g) return;
-      gesture.current = null;
-      const zoom = zoomStep(g.zoom), now = fitZoom.current;
-      // The view is at this size already, so no layout will come: drop the preview here (it is within rounding of it).
-      if (now.fit === "actual" && now.zoom === zoom) { setPreview(null); return; }
-      zoomFocus.current = g.focus;
-      onZoomRef.current(zoom);
-    };
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
-      const host = hostRef.current, l = layoutRef.current;
-      if (!host || !l || l.boxes.length === 0) return;
+      const l = layoutRef.current;
+      if (!l || l.boxes.length === 0) return;
       let g = gesture.current;
       if (!g) {
+        const er = el.getBoundingClientRect(), vx = e.clientX - er.left - el.clientLeft, vy = e.clientY - er.top - el.clientTop;
+        const f = focusAt(el, l, vx, vy), box = f && l.boxes.find((b) => b.page === f.page);
+        if (!f || !box) return;
         // The base is the size on screen, whatever fit made it: the page under the pointer's, as that is what is seen to scale.
-        const hr = host.getBoundingClientRect(), er = el.getBoundingClientRect();
-        const x = e.clientX - hr.left, y = e.clientY - hr.top, box = boxAt(l, x, y), shown = box.scale / CSS_PER_PT;
-        const focus = { page: box.page, fx: (x - box.x) / box.w, fy: (y - box.y) / box.h, vx: e.clientX - er.left - el.clientLeft, vy: e.clientY - er.top - el.clientTop };
-        g = gesture.current = { focus, x, y, base: shown, zoom: shown };
+        const shown = box.scale / CSS_PER_PT;
+        g = gesture.current = { vx, vy, x: box.x + f.fx * box.w, y: box.y + f.fy * box.h, base: shown, zoom: shown };
       }
       // A line or page step (Firefox) counts as its height in pixels, so one notch scales about as much as a pixel wheel's.
       const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientHeight : 1);
@@ -346,11 +388,11 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
       setPreview({ x: g.x, y: g.y, s: zoom / g.base });
       onShownZoomRef.current(zoom);
       clearTimeout(g.timer);
-      g.timer = setTimeout(settle, ZOOM_SETTLE_MS);
+      g.timer = setTimeout(() => settleGesture(true), ZOOM_SETTLE_MS);
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => { el.removeEventListener("wheel", onWheel); dropGesture(); };
-  }, [setPreview, dropGesture]);
+  }, [setPreview, dropGesture, focusAt, settleGesture]);
 
   // A new document generation: forget the old sizes and position and start at the top, unless a jump is already waiting.
   const firstGen = useRef(gen);
@@ -374,16 +416,20 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
     const el = scrollPane();
     if (!el || !layout || !pane) return;
     const changed = layoutRef.current !== null && layoutRef.current !== layout;
+    // A settled gesture's point is what is under its pointer now, on the layout and preview still on screen: the reader
+    // may have scrolled the preview since the gesture began.
+    const settled = zoomFocus.current;
+    const focus = settled && layoutRef.current ? focusAt(el, layoutRef.current, settled.vx, settled.vy) : null;
     layoutRef.current = layout;
     paneRef.current = pane;
     modeRef.current = view.scroll;
     // The sharp layout replaces the gesture's preview in this same frame, before anything measures `.pages` again.
-    const focus = zoomFocus.current;
-    if (focus) { zoomFocus.current = null; setPreview(null); }
+    if (settled) { zoomFocus.current = null; setPreview(null); }
     if (!applyPending() && changed && !(focus && placeFocus(el, layout, focus)) && reading.current) restore(el, layout, reading.current);
     reading.current = capture();
+    if (settled) releaseReport();
     refresh();
-  }, [layout, pane, view.scroll, applyPending, restore, placeFocus, setPreview, capture, refresh]);
+  }, [layout, pane, view.scroll, applyPending, restore, placeFocus, focusAt, setPreview, releaseReport, capture, refresh]);
 
   // The bar's percent: the reported page's size against actual size, after every layout or page change. A gesture under
   // way reports its own as it goes.
@@ -404,12 +450,16 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
   useLayoutEffect(() => {
     handle({
       scrollToPage(page, pos) {
+        // A jump wins over a zoom gesture: the zoom reached so far is kept, but not its point, and the pages are drawn as
+        // laid out again before the jump measures them. Its layout, when it lands, keeps the jump's page like any relayout.
+        heldReport.current = false;
+        settleGesture(false);
         pending.current = { page, pos };
         applyPending();
       },
     });
     return () => handle(null);
-  }, [handle, applyPending]);
+  }, [handle, applyPending, settleGesture]);
 
   const p = pane;
   if (!layout || !p) return <div class="pages" ref={hostRef} data-mini-region="off" />;

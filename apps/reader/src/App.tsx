@@ -55,8 +55,9 @@ export function App() {
   const [findOpen, setFindOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [popover, setPopover] = useState<"" | "appearance" | "more" | "zoom" | "view">("");
-  // The bar's percent as PageScroller last measured it (box.scale / CSS_PER_PT). Display only: the zoom itself lives in prefs.
-  const [shownZoom, setShownZoom] = useState<number | null>(null);
+  // The bar's percent as PageScroller last measured it (box.scale / CSS_PER_PT), tagged with the document generation it was
+  // measured in. Display only: the zoom itself lives in prefs.
+  const [measuredZoom, setMeasuredZoom] = useState<{ gen: number; zoom: number } | null>(null);
   const [recent, setRecent] = useState<DocRecord[]>([]);
   const [notice, setNotice] = useState("");
   const [announce, setAnnounce] = useState("");
@@ -193,6 +194,13 @@ export function App() {
   const observePage = useCallback((n: number) => { if (session.state.status === "ready") session.observe(n); }, []);
   // A settled zoom gesture: its zoom is against actual size, whatever fit it started from.
   const zoomTo = useCallback((zoom: number) => change({ fit: "actual", zoom }), [change]);
+  const showZoom = useCallback((zoom: number) => {
+    const gen = session.state.generation;
+    // The same measure again keeps the state as it is, so it re-renders nothing.
+    setMeasuredZoom((prev) => (prev?.gen === gen && prev.zoom === zoom ? prev : { gen, zoom }));
+  }, []);
+  // No percent ("—") unless the pages are on screen and have measured the document open now.
+  const shownZoom = view === "page" && measuredZoom?.gen === s.generation ? measuredZoom.zoom : null;
 
   const go = useCallback((n: number) => session.goto(n), []);
 
@@ -366,7 +374,7 @@ export function App() {
     }
     if (s.status !== "ready" || !session.doc) return null;
     const pageView = viewOf(prefs, { page: s.page, pages: s.pages, rotation: s.rotation }, { w: width, h: height }, false);
-    return <PageScroller doc={session.doc} view={pageView} labels={null} gen={s.generation} queue={queue} onPage={observePage} onZoom={zoomTo} onShownZoom={setShownZoom} handle={setPagesHandle} />;
+    return <PageScroller doc={session.doc} view={pageView} labels={null} gen={s.generation} queue={queue} onPage={observePage} onZoom={zoomTo} onShownZoom={showZoom} handle={setPagesHandle} />;
   };
 
   return (
