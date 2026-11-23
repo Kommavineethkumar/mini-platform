@@ -3,7 +3,7 @@ import { chromium } from 'playwright-core';
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true });
 try {
-  for (const width of [375, 621, 1100]) {
+  for (const width of [280, 375, 621, 1100]) {
     const page = await browser.newPage({ viewport: { width, height: 700 } });
     await page.route('**/*', (route) => new URL(route.request().url()).origin === process.env.TEST_BASE_URL ? route.continue() : route.abort());
     await page.routeWebSocket('**/*', (ws) => ws.close());
@@ -15,7 +15,7 @@ try {
       const grid = body.querySelector('.grid').getBoundingClientRect();
       return { direction: getComputedStyle(body).flexDirection, catalogWidth: cat.width, gridWidth: grid.width };
     });
-    assert.ok(sizes.gridWidth >= (width <= 621 ? 300 : 500), JSON.stringify(sizes));
+    assert.ok(sizes.gridWidth >= (width <= 621 ? width - 40 : 500), JSON.stringify(sizes));
     assert.equal(sizes.direction, width <= 621 ? 'column' : 'row');
     const previewFits = await page.locator('.cat-card').first().evaluate((card) => {
       const preview = card.querySelector('.cat-pv').getBoundingClientRect(), bounds = card.getBoundingClientRect();
