@@ -209,8 +209,9 @@ export function App() {
   }, []);
   // Sections not yet laid out stand in at 900 px and take their real size when Chrome first lays them out, often frames
   // after the last scroll event: the content under the pane moves with no scroll. Each size change of the article reports
-  // again, through the same function. Started after the placement effect above (a later hook in the same flush), so the
-  // delivery `ResizeObserver` makes on observing comes after it; any later delivery passes the same guard. A report
+  // again, through the same function. Its deliveries and the hold's (`useReflowScroll` makes a new observer per jump) come
+  // in no set order, and need none: a delivery here only schedules a frame, and that frame reports only if it passes the
+  // guard above, so it reads the pane after the placement, or not at all while a jump waits for its first one. A report
   // re-renders the app but never resizes the article, so it cannot feed itself. Follows a new article for a new model.
   useEffect(() => {
     const article = reflowOn ? scroller.current?.querySelector(".reflow") : null;

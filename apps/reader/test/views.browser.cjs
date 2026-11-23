@@ -12,16 +12,34 @@ run('views', async ({ page, openDoc, goto, readerInfo, frames, topPage, topOf, u
   const sectionTop = (n) => page.evaluate((k) => document.querySelector(`article.reflow .rpage[data-page="${k}"]`)?.offsetTop ?? null, n);
   /** The reading view's page on screen: the section holding the reading line, 120 px (or a quarter of the pane, if less)
    *  below the top of the pane, which is where `reflowPageAt` (src/Reflow.tsx) reads. `readingTop` names the first section
-   *  starting below the top, one page earlier when the next section also starts above the line. */
-  const lineAt = () => page.evaluate(() => {
-    const s = document.querySelector('main.stage'), r = s.getBoundingClientRect(), line = r.top + Math.min(120, s.clientHeight * 0.25);
-    const hit = [...document.querySelectorAll('article.reflow .rpage')].find((x) => { const b = x.getBoundingClientRect(); return b.top <= line && b.bottom > line; });
-    return Number(hit?.dataset.page);
-  });
-  /** The reported page is the reading view's page on screen. */
+   *  starting below the top, one page earlier when the next section also starts above the line. Page-side as
+   *  `window.__lineAt` (now and on every later load), so a condition polled in the page can read it too. */
+  const defineLineAt = () => {
+    window.__lineAt = () => {
+      const s = document.querySelector('main.stage'), r = s.getBoundingClientRect(), line = r.top + Math.min(120, s.clientHeight * 0.25);
+      const hit = [...document.querySelectorAll('article.reflow .rpage')].find((x) => { const b = x.getBoundingClientRect(); return b.top <= line && b.bottom > line; });
+      return Number(hit?.dataset.page);
+    };
+  };
+  await page.addInitScript(defineLineAt);
+  await page.evaluate(defineLineAt);
+  const lineAt = () => page.evaluate(() => window.__lineAt());
+  /** The reported page becomes the reading view's page on screen. Called after a fixed wait with no input; the report
+   *  then has until `until`'s timeout to catch up, and a timeout names both pages. The polled condition reads the page
+   *  from the shell subtitle the app sets on each change: it must be synchronous (`waitForFunction` takes a promise as a
+   *  truthy result), and `reader.info` answers through a promise; that answer is checked once the subtitle agrees. */
   const reportsShown = async (what) => {
-    const shown = await lineAt(), rt = await readingTop(), reported = (await readerInfo()).page;
-    assert.equal(reported, shown, `${what}, the reading view reports the page on screen ${JSON.stringify({ reported, shown, readingTop: rt })}`);
+    const fail = async (message) => {
+      const shown = await lineAt(), rt = await readingTop(), reported = (await readerInfo()).page;
+      assert.fail(`${message}; the reading view reports page ${reported}, shows page ${shown} ${JSON.stringify({ reported, shown, readingTop: rt })}`);
+    };
+    try {
+      await until(`${what}, the reported page to equal the page on screen`, () =>
+        Number(/Page (\d+)/.exec(window.__title.at(-1)?.[1] ?? '')?.[1]) === window.__lineAt());
+    } catch (e) {
+      await fail(e.message);
+    }
+    if ((await readerInfo()).page !== await lineAt()) await fail(`${what}, reader.info disagrees with the subtitle`);
   };
   await openDoc('docs/long.pdf', DEEP);
   await goto(DEEP);
