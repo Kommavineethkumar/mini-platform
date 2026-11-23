@@ -44,6 +44,9 @@ export interface BarProps {
   viewOpen?: boolean;
   /** The current page's size against actual size (`box.scale / CSS_PER_PT`) as the page view lays it out; null before it has. */
   shownZoom?: number | null;
+  /** Whether the saved spread can show now (`spreadsAllowed` in view/viewState.ts). When false the View menu's Spreads
+   *  items are disabled, keep their tick on the saved choice, and the group says it needs a wider window. Absent: allowed. */
+  spreadsAllowed?: boolean;
   canReflow: boolean;
   onPage: (n: number) => void;
   /** The page Previous (`-1`) or Next (`1`) goes to from the page now, as the keys go: App's one rule, by the rows on
@@ -120,6 +123,8 @@ export function Bar(p: BarProps) {
   const percent = p.shownZoom == null ? "—" : `${Math.round(p.shownZoom * 100)}%`;
   const pickZoom = (patch: Partial<Prefs>) => { p.onChange?.(patch); p.onZoomMenu?.(); };
   const pickView = (patch: Partial<Prefs>) => { p.onChange?.(patch); p.onViewMenu?.(); };
+  const spreadsOn = p.spreadsAllowed !== false;
+  const spreadsLabel = spreadsOn ? "Spreads" : "Spreads (needs a wider window)";
   // Asked again on click, not taken from this render: the step reads the page as it is when pressed, as the keys do.
   const step = (dir: 1 | -1) => () => p.onPage(p.stepTo(dir));
   return (
@@ -176,10 +181,10 @@ export function Bar(p: BarProps) {
           ))}
         </div>
         <div role="separator" />
-        <div class="menu-group" role="group" aria-label="Spreads">
-          <span class="menu-label" aria-hidden="true">Spreads</span>
+        <div class="menu-group" role="group" aria-label={spreadsLabel}>
+          <span class="menu-label" aria-hidden="true">{spreadsLabel}</span>
           {SPREADS.map(({ spread, label }) => (
-            <button type="button" role="menuitemradio" key={spread} aria-checked={p.prefs.spread === spread} onClick={() => pickView({ spread })}>{label}<Tick on={p.prefs.spread === spread} /></button>
+            <button type="button" role="menuitemradio" key={spread} aria-checked={p.prefs.spread === spread} disabled={!spreadsOn} onClick={() => pickView({ spread })}>{label}<Tick on={p.prefs.spread === spread} /></button>
           ))}
         </div>
         <div role="separator" />

@@ -238,3 +238,47 @@ describe("arrow keys in the bar's menus", () => {
     expect(document.activeElement).toBe(find);
   });
 });
+
+describe("Spreads in a window too narrow for them", () => {
+  // The View menu's second group, after Scroll.
+  const group = () => host.querySelectorAll<HTMLElement>('.view-menu [role="group"]')[1]!;
+  const spreadItems = () => [...group().querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')];
+  const focused = () => document.activeElement?.textContent ?? "";
+  const press = async (k: string) => { await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); };
+  const narrow = (over: Partial<BarProps> = {}) => mountBar({ viewOpen: true, prefs: { ...DEFAULT_PREFS, spread: "two" }, spreadsAllowed: false, ...over });
+
+  it("offers the Spreads items as today when the flag is absent", async () => {
+    await mountBar({ viewOpen: true, prefs: { ...DEFAULT_PREFS, spread: "two" } });
+    expect(group().getAttribute("aria-label")).toBe("Spreads");
+    expect(group().querySelector(".menu-label")?.textContent).toBe("Spreads");
+    expect(spreadItems().map((b) => b.disabled)).toEqual([false, false, false]);
+  });
+
+  it("disables the three items, keeps the tick on the saved choice and says why", async () => {
+    await narrow();
+    expect(spreadItems().map((b) => b.textContent)).toEqual(["Off", "Two pages", "Two pages, cover alone"]);
+    expect(spreadItems().map((b) => b.disabled)).toEqual([true, true, true]);
+    expect(spreadItems().map((b) => b.getAttribute("aria-checked"))).toEqual(["false", "true", "false"]);
+    expect(spreadItems()[1].querySelector(".tick")).toBeTruthy();
+    expect(group().getAttribute("aria-label")).toBe("Spreads (needs a wider window)");
+    expect(group().querySelector(".menu-label")?.textContent).toBe("Spreads (needs a wider window)");
+  });
+
+  it("the arrow keys skip the unavailable Spreads items", async () => {
+    await narrow();
+    await press("End");
+    expect(focused()).toBe("Hand tool");
+    await press("ArrowUp");
+    expect(focused()).toBe("One page");
+    await press("ArrowDown");
+    expect(focused()).toBe("Hand tool");
+  });
+
+  it("a click on an unavailable item saves nothing and keeps the menu open", async () => {
+    const onChange = vi.fn(), onViewMenu = vi.fn();
+    await narrow({ onChange, onViewMenu });
+    for (const b of spreadItems()) await click(b);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(onViewMenu).not.toHaveBeenCalled();
+  });
+});

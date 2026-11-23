@@ -15,7 +15,7 @@ import { explainReview, fetchRevision, locate, pageTexts, ReviewClient, reviewTa
 import { PageScroller, type PageScrollerHandle } from "./view/PageScroller";
 import { stepPage } from "./view/layout";
 import { RenderQueue } from "./view/renderQueue";
-import { rotated, viewOf } from "./view/viewState";
+import { rotated, spreadsAllowed, viewOf } from "./view/viewState";
 
 const session = new ReaderSession();
 
@@ -433,7 +433,7 @@ export function App() {
       {ready && <div class="reveal" onPointerEnter={() => reveal()} aria-hidden="true" />}
       {ready && (
         <Bar hidden={barHidden} page={s.page} pages={s.pages} view={view} prefs={prefs} effective={reading} sidebar={sidebar} findOpen={findOpen} appearanceOpen={popover === "appearance"} moreOpen={popover === "more"}
-          zoomOpen={popover === "zoom"} viewOpen={popover === "view"} shownZoom={shownZoom} onZoomMenu={() => setPopover(popover === "zoom" ? "" : "zoom")}
+          zoomOpen={popover === "zoom"} viewOpen={popover === "view"} shownZoom={shownZoom} spreadsAllowed={spreadsAllowed({ w: width, h: height }, false)} onZoomMenu={() => setPopover(popover === "zoom" ? "" : "zoom")}
           onViewMenu={() => setPopover(popover === "view" ? "" : "view")} onChange={change} onRotate={rotate} canReflow={!s.textless} onPage={go} stepTo={stepTo} onSidebar={() => setSidebar((v) => !v)} onFind={() => (findOpen ? (setFindOpen(false), setFindText("")) : ui.current.focusFind())}
           onAppearance={() => setPopover(popover === "appearance" ? "" : "appearance")} onMore={() => setPopover(popover === "more" ? "" : "more")} onView={toggleView}
           onSizeStep={sizeStep} onHdr={() => change((p) => ({ hdr: !p.hdr }))} onOpen={() => fileInput.current?.click()} pageInput={pageInput} />
