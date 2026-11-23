@@ -34,7 +34,16 @@ try {
     } else {
       await frame.locator('.pill.idle').waitFor();
       await page.evaluate(() => document.querySelector('iframe').contentWindow.postMessage({ mini: 1, type: 'island.state', v: 1, now: Date.now(), items: [{ key: 'test/a', id: 'a', appId: 'test', appName: 'Test', kind: 'progress', title: 'Downloading file', subtitle: 'Two of five', progress: .4, priority: 'normal', stale: false, seq: 1, actions: [{ id: 'pause', label: 'Pause' }] }], reduceMotion: false }, '*'));
+      await page.evaluate(() => { document.querySelector('iframe').style.width = '140px'; });
       await frame.getByRole('button', { name: /Open activity/ }).click();
+      await page.waitForFunction(() => window.messages.some((m) => m.type === 'island.dock' && m.w >= 420 && m.h > 48));
+      await page.evaluate(() => { document.querySelector('iframe').style.width = '359px'; });
+      const horizontal = await frame.locator('.card').evaluate((card) => {
+        const frameWidth = innerWidth;
+        const box = card.getBoundingClientRect();
+        return box.left >= 0 && box.right <= frameWidth && [...card.querySelectorAll('.act, .x')].every((button) => { const r = button.getBoundingClientRect(); return r.left >= 0 && r.right <= frameWidth; });
+      });
+      assert.ok(horizontal, 'expanded activity controls fit when the shell clamps the frame to a narrow window');
       const dimensions = await frame.locator('.card').evaluate((card) => {
         const c = card.getBoundingClientRect();
         const a = card.querySelector('.act').getBoundingClientRect();
@@ -43,6 +52,11 @@ try {
       assert.ok(dimensions.actionBottom <= dimensions.cardBottom, 'action must fit inside the expanded card');
       await frame.getByRole('button', { name: 'Pause' }).click();
       await page.waitForFunction(() => window.messages.some((m) => m.type === 'island.act' && m.op === 'action' && m.action === 'pause'));
+      await page.waitForFunction(() => { const reports = window.messages.filter((m) => m.type === 'island.dock'); return reports.at(-1)?.h <= 48 && reports.at(-1)?.w < 420; });
+      await page.evaluate(() => document.querySelector('iframe').contentWindow.postMessage({ mini: 1, type: 'island.state', v: 1, now: Date.now(), items: [{ key: 'test/long', id: 'long', appId: 'test', appName: 'Test', kind: 'progress', title: 'Long activity title '.repeat(30), priority: 'normal', stale: false, seq: 2 }], reduceMotion: false }, '*'));
+      await frame.getByRole('button', { name: /Open activity/ }).click();
+      await frame.getByRole('button', { name: /Close activity/ }).click();
+      await page.waitForFunction(() => { const reports = window.messages.filter((m) => m.type === 'island.dock'); return reports.at(-1)?.h <= 48 && reports.at(-1)?.w > 359; });
     }
   }
   console.log('Island browser regressions passed');
