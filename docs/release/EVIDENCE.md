@@ -11,7 +11,7 @@ Built from three sources: the apps/ directories and manifests, the per-prompt cl
 - **verified**: a tools/e2e script drove the real binary through the feature, or a Rust or vitest test drove the real code path (spec line 81), and it passed in the baseline. Not from reading source, a test against a stub of the thing being proven, or an app id mentioned in a script. Check the Kind column for which.
 - **blocked**: the script failed and open-items.md gives the failure a blocker class (line cited).
 - **unproven**: no passing script or test drives the feature in the baseline. It is a working status that must be empty before the release cut: each unproven row is fixed, proven or hidden by then.
-- **hidden**: the feature has actually been removed from the user's reach through the policy or catalog mechanism (spec line 91), and the row names the entry that hides it. No row is hidden yet; the retired Voice Island is the one to check.
+- **hidden**: the feature has actually been removed from the user's reach through the policy or catalog mechanism (spec line 91), and the row names the entry that hides it. One row is hidden so far: AH-54, Release readiness in Portal, by a named constant in Portal's section list; the retired Voice Island is the one to check next.
 - **Kind**: `e2e` is a tools/e2e script driving the real binary; `test` is a Rust integration test or vitest test that drives the real code path (spec line 81), with its file and test names in the Script column; `none` is no proof. The release rehearsal weighs the two differently.
 - **fixed**: unused. Nothing has been fixed in this phase.
 - Rows credited to a collab.e2e.mjs scenario rely on a script that exits 1 and is not in the gate; the scenario's own ok line passed. Scenario meaning is from its name and comments, not the full body.
@@ -357,7 +357,7 @@ Built from three sources: the apps/ directories and manifests, the per-prompt cl
 | AH-51 | Agent policy impact preview: Portal UI (P57) | none | not run | none | unproven | No script. UI present (apps/portal/src/sections/PolicyImpact.tsx); not driven. |
 | AH-52 | Joint Agent runs: Portal UI for approval and reconcile (P58) | none | not run | none | unproven | No script. UI present (apps/portal/src/sections/JointRuns.tsx); not driven. |
 | AH-53 | Blocked cross-team job escalation: Portal UI (P59) | none | not run | none | unproven | No script. UI present (apps/portal/src/sections/BlockedEscalation.tsx); not driven. |
-| AH-54 | Release readiness decision records: Portal UI (P60) | none | not run | none | unproven | No script. UI present (apps/portal/src/sections/Releases.tsx); not driven. |
+| AH-54 | Release readiness decision records: Portal UI (P60) | none | not run | none | hidden | Hidden by `RELEASE_READINESS_ENABLED = false` in apps/portal/src/perms.ts: the section is left out of `SECTIONS`, so no role's nav lists it and its route is refused (deep link and `portal.open.v1` fall back to Home; Portal has no not-found page). Checked by apps/portal/src/release-readiness-hidden.test.ts (a unit test of the nav list and route guard; no script drove the Portal UI). The section's code (apps/portal/src/sections/Releases.tsx) and the server routes in AH-34 stay. |
 
 ## Cross-app
 
@@ -426,7 +426,7 @@ Built from three sources: the apps/ directories and manifests, the per-prompt cl
 Counted by script from the tables above, after the last edit.
 
 - Total rows: 362
-- By status: blocked 4, unproven 236, verified 122
+- By status: blocked 4, hidden 1, unproven 235, verified 122
 - By kind of proof: e2e 120, none 224, test 18
 
 - Rows with no e2e script (script column is `none` or a Rust/vitest test), by area:
@@ -452,7 +452,7 @@ Counted by script from the tables above, after the last edit.
   - Apps: 138
   - Portal: 5
   - Collaboration: 10
-  - Agent harness: 26
+  - Agent harness: 25
   - Cross-app: 3
   - Developer: 9
   - Release: 13
