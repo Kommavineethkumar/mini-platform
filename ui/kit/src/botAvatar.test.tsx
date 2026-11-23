@@ -246,6 +246,17 @@ describe("BotAvatar: the stylesheet", () => {
     for (const r of loops) for (const part of r.selector.split(",")) expect(part.trim(), r.selector).toMatch(/^\.mini-bot\S*\s+\.mini-bot-/);
   });
 
+  it("gives a loop less weight than the rules that stop it, so no rule needs an override", () => {
+    // Classes, attributes and pseudo-classes outside :where(), which is all these selectors are made of.
+    const weight = (selector: string) => (selector.replace(/:where\([^)]*\)/g, "").match(/\.[\w-]+|\[[^\]]*\]|:(?!:)[\w-]+/g) ?? []).length;
+    const stops = botRules.filter((r) => /animation\s*:\s*none/.test(r.body));
+    expect(stops).toHaveLength(3);
+    const lightest = Math.min(...stops.flatMap((r) => r.selector.split(",").map((part) => weight(part))));
+    const loops = botRules.filter((r) => /animation\s*:[^;]*infinite/.test(r.body));
+    for (const r of loops) for (const part of r.selector.split(",")) expect(weight(part), part).toBeLessThan(lightest);
+    for (const r of botRules) expect(r.body, r.selector).not.toContain("!important");
+  });
+
   it("stops every loop under Reduce Motion, set in the app or in the system", () => {
     const stop = (prefix: string) => botRules.find((r) => r.selector.includes(`${prefix} .mini-bot *`) && r.selector.includes(`${prefix} .mini-bot *::after`));
     expect(stop(':root[data-motion="reduced"]')?.body).toMatch(/animation\s*:\s*none/);

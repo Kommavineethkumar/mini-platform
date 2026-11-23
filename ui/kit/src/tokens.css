@@ -757,19 +757,21 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 .mini-bot[data-badge="dot"] .mini-bot-badge { color: var(--agent); }
 .mini-bot[data-badge="alert"] .mini-bot-badge { color: var(--danger); }
 .mini-bot[data-badge="pause"] .mini-bot-badge { color: var(--muted); }
-/* Motion: the working ring sweeps, a thinking bot pulses softly, and an idle bot breathes only at the hero size. */
-.mini-bot[data-ring="arc"] .mini-bot-ring { animation: mini-bot-sweep 1.1s var(--ease-linear) infinite; }
-.mini-bot[data-ring="dots"] .mini-bot-art { animation: mini-bot-pulse 1.8s var(--ease) infinite; }
-.mini-bot[data-badge="work"] .mini-bot-badge svg { animation: mini-bot-sweep 1.1s var(--ease-linear) infinite; }
-.mini-bot[data-badge="think"] .mini-bot-badge svg { animation: mini-bot-pulse 1.8s var(--ease) infinite; }
-.mini-bot[data-hero][data-state="idle"] .mini-bot-art { animation: mini-bot-breathe 4.8s var(--ease) infinite; }
+/* Motion: the working ring sweeps, a thinking bot pulses softly, and an idle bot breathes only at the hero size.
+   Each loop names its state inside :where(), which counts for nothing, so the three stop rules below outrank every
+   loop by their own weight and need no override. A new loop must be written the same way. */
+.mini-bot:where([data-ring="arc"]) .mini-bot-ring { animation: mini-bot-sweep 1.1s var(--ease-linear) infinite; }
+.mini-bot:where([data-ring="dots"]) .mini-bot-art { animation: mini-bot-pulse 1.8s var(--ease) infinite; }
+.mini-bot:where([data-badge="work"]) .mini-bot-badge :where(svg) { animation: mini-bot-sweep 1.1s var(--ease-linear) infinite; }
+.mini-bot:where([data-badge="think"]) .mini-bot-badge :where(svg) { animation: mini-bot-pulse 1.8s var(--ease) infinite; }
+.mini-bot:where([data-hero][data-state="idle"]) .mini-bot-art { animation: mini-bot-breathe 4.8s var(--ease) infinite; }
 @keyframes mini-bot-sweep { to { transform: rotate(360deg); } }
 @keyframes mini-bot-pulse { 50% { opacity: .55; } }
 @keyframes mini-bot-breathe { 50% { transform: scale(1.035); } }
-:root[data-motion="reduced"] .mini-bot *, :root[data-motion="reduced"] .mini-bot *::after { animation: none !important; }
-:root[data-frame="hidden"] .mini-bot *, :root[data-frame="hidden"] .mini-bot *::after { animation: none !important; }
+:root[data-motion="reduced"] .mini-bot *, :root[data-motion="reduced"] .mini-bot *::after { animation: none; }
+:root[data-frame="hidden"] .mini-bot *, :root[data-frame="hidden"] .mini-bot *::after { animation: none; }
 @media (prefers-reduced-motion: reduce) {
-  :root:not([data-motion="full"]) .mini-bot *, :root:not([data-motion="full"]) .mini-bot *::after { animation: none !important; }
+  :root:not([data-motion="full"]) .mini-bot *, :root:not([data-motion="full"]) .mini-bot *::after { animation: none; }
 }
 @media (forced-colors: active) {
   .mini-bot-art { outline: 1px solid CanvasText; outline-offset: -1px; }
