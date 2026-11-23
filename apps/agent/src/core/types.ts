@@ -514,6 +514,8 @@ export interface Conversation {
   botOutputSchema?: Record<string, unknown>;
   /** Saved Test Bench cases & assertions for regression-testing this bot in Bot Studio. */
   botTestCases?: BotTestCase[];
+  /** Tagline, about, greeting, starters and look (absent: the look comes from the bot's id). */
+  botIdentity?: BotIdentity;
 }
 
 export interface ConversationSummary {
@@ -548,6 +550,7 @@ export interface ConversationSummary {
   botPersona?: BotPersonaPreset;
   botHealth?: BotHealth;
   botTriggersCount?: number;
+  botIdentity?: BotIdentity;
 }
 
 export interface RunSummary {
@@ -779,6 +782,34 @@ export interface BranchInfo {
 
 export type BotPersonaPreset = "concise" | "thorough" | "friendly" | "skeptical" | "custom";
 export type BotTriggerKind = "schedule" | "event" | "webhook" | "heartbeat" | "mention";
+
+/** How a bot's avatar is drawn. Every part is optional: a bot with none gets its look from its id. */
+export interface BotLook {
+  /** What the generated artwork is drawn from; the bot's id when absent. "Shuffle" writes a new one. */
+  seed?: string;
+  /** 0-359; taken from the seed when absent. */
+  hue?: number;
+  /** One character or emoji drawn in place of the generated artwork. */
+  glyph?: string;
+  /** A picture is stored under the bot's picture key (never inline, and never in a pack). */
+  picture?: boolean;
+}
+
+/**
+ * Who a bot is to the person meeting it: replaced whole on save (core/bot-limits.ts `parseBotIdentity`). Display only:
+ * none of it is shown to the model.
+ */
+export interface BotIdentity {
+  /** One line under the name; the bot's role stands in when absent. */
+  tagline?: string;
+  /** A short paragraph for the profile. */
+  about?: string;
+  /** The bot's first words in an empty chat. */
+  greeting?: string;
+  /** Suggested first messages. */
+  starters?: string[];
+  look?: BotLook;
+}
 
 export interface BotTrigger {
   id: string;
@@ -1463,6 +1494,8 @@ export interface BotPackBotSpec {
   starterState?: Record<string, unknown>;
   samplePayload?: Record<string, unknown>;
   testCases?: BotTestCase[];
+  /** Absent in packs made before bots had one. The picture never travels: `look.picture` is not exported or imported. */
+  identity?: BotIdentity;
 }
 
 export interface BotPackV2 {
