@@ -75,12 +75,18 @@ try {
   await click("Terminal");
   const term = await until("Terminal frame", () => page.frames().find(f => f.url().includes("/apps/dev.mini.terminal/")));
   await term.waitForSelector(".xterm");
-  const { frameTree } = await cdp.send("Page.getFrameTree");
   const walk = t => [t.frame, ...(t.childFrames ?? []).flatMap(walk)];
-  const id = walk(frameTree).find(f => f.url.includes("/apps/dev.mini.terminal/")).id;
-  const contextId = [...contexts.values()].find(c => c.auxData?.isDefault && c.auxData.frameId === id).id;
   // Playwright frame.evaluate activates the child. CDP reads here explicitly preserve expired activation.
-  const inspect = async () => (await cdp.send("Runtime.evaluate", { contextId, userGesture: false, returnByValue: true, expression: "({active:navigator.userActivation.isActive,focused:document.hasFocus(),textarea:document.activeElement?.classList.contains('xterm-helper-textarea'),find:document.activeElement?.classList.contains('findq')})" })).result.value;
+  const expression = "({active:navigator.userActivation.isActive,focused:document.hasFocus(),textarea:document.activeElement?.classList.contains('xterm-helper-textarea'),find:document.activeElement?.classList.contains('findq')})";
+  // Where the Terminal frame's document can be read without activating it. App frames are sandboxed (opaque origin:
+  // ui/shell/src/frame/AppFrame.tsx); Chrome may run one in its own process (then it is not in the page's frame tree and is
+  // read through the frame's own CDP session) or in the page's (then through the page session and the frame's default context).
+  const { frameTree } = await cdp.send("Page.getFrameTree");
+  const inPage = walk(frameTree).find(f => f.url.includes("/apps/dev.mini.terminal/"));
+  const reader = inPage
+    ? { session: cdp, contextId: [...contexts.values()].find(c => c.auxData?.isDefault && c.auxData.frameId === inPage.id).id }
+    : { session: await page.context().newCDPSession(term), contextId: undefined };
+  const inspect = async () => (await reader.session.send("Runtime.evaluate", { contextId: reader.contextId, userGesture: false, returnByValue: true, expression })).result.value;
   const output = async () => {
     results.lastOutput = await api("POST", "/api/v1/actions/invoke", { action: "terminal.output.v1", input: { lines: 1000 } });
     return String(results.lastOutput.output?.text ?? "");

@@ -160,9 +160,15 @@ export function App() {
   const newLive = useCallback((scheme?: SchemeId, cwd?: string): LiveSession =>
     new LiveSession(screen.current!, { dark: mini.theme === "dark", settings: settingsRef.current, os: OS, hooks: hooks(), ...(scheme ? { scheme } : {}), ...(cwd ? { cwd } : {}) }), [hooks]);
   const link = (id: string) => new PtyLink(mini.wsUrl(`/api/v1/ws/pty/${encodeURIComponent(id)}`));
+  /** Sessions this view closed. The host forgets them, but a list fetched before the close can still name one: never bring it back. */
+  const closedIds = useRef(new Set<string>());
+  /** The newest `refresh` asked, and the newest whose answer was applied. */
+  const refreshAsked = useRef(0);
+  const refreshApplied = useRef(0);
 
   /** Attach (or reattach) to a host session: the host replays its scrollback on connect. */
   const attach = useCallback((id: string) => {
+    if (closedIds.current.has(id)) return undefined;
     if (live.current.has(id) || !screen.current) return live.current.get(id);
     const s = newLive(schemes.current[id], sessionsRef.current.find((x) => x.id === id)?.cwd);
     s.bind(id, link(id));
@@ -177,7 +183,9 @@ export function App() {
     const focus = t?.focus ?? null;
     activeRef.current = focus;
     setActiveId(focus);
-    for (const id of where.keys()) attach(id);
+    // Not before the first session list: restored tabs can name sessions that ended or were closed while this view was away
+    // (by another view, or a host restart), and the first refresh drops those before anything connects (boot arranges again then).
+    if (refreshApplied.current > 0) for (const id of where.keys()) attach(id);
     for (const [id, s] of live.current) {
       const r = where.get(id);
       if (!r) { s.hide(); continue; }
@@ -191,9 +199,14 @@ export function App() {
   useEffect(() => { arrange(); }, [tabs, activeTab, arrange]);
 
   const refresh = useCallback(async () => {
+    // Refreshes overlap (events, the poll, actions), and their answers can arrive out of order: one asked before a session
+    // went away must not be applied after one asked since, or it brings the gone session back as a tab and attaches to it.
+    const asked = ++refreshAsked.current;
     try {
       const list = await mini.pty.list();
-      const ordered = orderSessions(list as PtySession[]);
+      if (asked < refreshApplied.current) return sessionsRef.current;
+      refreshApplied.current = asked;
+      const ordered = orderSessions((list as PtySession[]).filter((s) => !closedIds.current.has(s.id)));
       setSessions((cur) => (cur && sameSessions(cur, ordered) ? cur : ordered));
       sessionsRef.current = ordered;
       const ids = ordered.map((s) => s.id);
@@ -256,6 +269,7 @@ export function App() {
 
   const close = useCallback(async (id: string) => {
     try { await mini.pty.kill(id); } catch (e) { setError(explain(e)); return false; }
+    closedIds.current.add(id);
     live.current.get(id)?.dispose(); live.current.delete(id);
     delete schemes.current[id];
     const tabsBefore = tabsRef.current;
@@ -483,6 +497,7 @@ export function App() {
         const list = await refresh();
         if (dead || !list) return;
         initialized = true;
+        arrange(); // the restored tabs, now that the list has dropped panes whose session is gone (arrange waited for it)
         // Sessions do not survive a host restart (docs/PARITY.md § 3.4). Say so once, so a fresh shell is never mistaken for the old one.
         const gone = goneSince(saved, list.map((session) => session.id));
         if (gone) mini.ui.toast(`${gone === 1 ? "A terminal session" : `${gone} terminal sessions`} ended while Terminal was closed. Nothing was restarted.`);

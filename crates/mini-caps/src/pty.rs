@@ -477,6 +477,17 @@ impl PtyManager {
         Ok(())
     }
 
+    /// Close a session for good: hang it up if it is still running and take it off the list, so the session (running or
+    /// ended) is gone from `list`, `info` and attach. This is the app-facing `host.pty` `kill` (the dev host's meaning):
+    /// the Terminal's close button calls it, and an ended session that only `kill` were applied to would stay listed
+    /// (kill is a no-op once a session has exited) and come straight back as a row and a tab. The reader and kill
+    /// threads hold their own handle, so the exit is still recorded and the `pty.exit` event still sent.
+    pub fn close(&self, id: &str) -> MiniResult<()> {
+        self.kill(id)?;
+        lock(&self.reg).sessions.remove(id);
+        Ok(())
+    }
+
     /// Kill every running session (host shutdown).
     pub fn kill_all(&self) {
         let ids: Vec<String> = lock(&self.reg).sessions.keys().cloned().collect();
@@ -943,7 +954,7 @@ impl Capability for PtyCap {
                 "kill" => {
                     let id = id_arg(&call.args)?;
                     check_owner(mgr, &call, id)?;
-                    mgr.kill(id)?;
+                    mgr.close(id)?;
                     json(json!({ "ok": true }))
                 }
                 "list" => {

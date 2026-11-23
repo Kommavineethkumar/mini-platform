@@ -304,6 +304,36 @@ async fn capability_confines_cwd_and_isolates_apps() {
             .unwrap();
     }
     assert!(env.wait_event("pty.exit", Duration::from_secs(5)).is_some());
+    // the app's kill is a close: the session leaves the list (the Terminal's close button relies on it), and an
+    // ended session closed this way is gone too rather than kept as a finished record
+    let l = call("dev.term", "list", json!({}), cons.clone())
+        .await
+        .unwrap();
+    assert!(l["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|s| s["id"] != id.as_str() && s["id"] != b["id"]));
+    assert!(PtyManager::global().info(&id).is_none());
+    let ended = call(
+        "dev.term",
+        "spawn",
+        json!({"shell": "/bin/sh", "args": ["-c", "exit 3"]}),
+        cons.clone(),
+    )
+    .await
+    .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    wait_exited(PtyManager::global(), &ended);
+    call("dev.term", "kill", json!({"id": ended}), cons.clone())
+        .await
+        .unwrap();
+    assert!(
+        PtyManager::global().info(&ended).is_none(),
+        "closing an ended session removes it"
+    );
 
     // without roots the cwd is unconfined but must exist
     let c = call(

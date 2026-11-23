@@ -40,6 +40,7 @@ export interface PtyConnection {
 export interface PtyApi {
   spawn(opts?: PtySpawnOptions): Promise<PtySession>;
   list(): Promise<PtySession[]>;
+  /** End the session (hang it up if still running) and remove it from the host's list; an ended one is just removed. */
   kill(id: string): Promise<void>;
   resize(id: string, cols: number, rows: number): Promise<void>;
   write(id: string, data: string): Promise<void>;

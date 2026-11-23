@@ -44,7 +44,7 @@
     "lint/correctness/noUnusedVariables": 79,
     "lint/correctness/useYield": 2,
     "lint/performance/noAccumulatingSpread": 2,
-    "lint/performance/useDomNodeTextContent": 86,
+    "lint/performance/useDomNodeTextContent": 85,
     "lint/security/noGlobalEval": 3,
     "lint/style/noDescendingSpecificity": 250,
     "lint/style/noNonNullAssertion": 7644,
