@@ -23,9 +23,9 @@ decisions.e2e.mjs
 editor.e2e.mjs
 evidence.e2e.mjs
 # Added in Phase 3 Task 8 (baseline: 2 of 3 failed, the first on getByText('Add a custom preset')). The feature worked;
-# 324c9f61 redesigned the setup card (duration toggle plus a "Start Nm focus" button, a new completion line) and the
-# script follows it. The 2nd failure and a 500 in the 3rd came from the 1st leaving a block running. 3 of 3 on two
-# real-binary runs.
+# 324c9f61 redesigned the setup card (duration toggle plus a "Start Nm focus" button) and merge ab015410 changed the
+# completion line; the script follows both. The 2nd failure was independent: its own stale button name,
+# getByRole('button', {name: '25m · Deep block'}). The 3rd check passed. 3 of 3 on two real-binary runs.
 focus.e2e.mjs
 health-ui.e2e.mjs
 health.e2e.mjs
