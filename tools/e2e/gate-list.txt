@@ -11,6 +11,10 @@
 # MINI_SHOTS (screenshot and output directory; set it to keep output out of /tmp).
 
 app-release.e2e.mjs
+# Added in Phase 3 Task 8 (baseline: 1 of 5 failed, getByText('1 closed hours') timed out). The feature worked; 324c9f61
+# reworded the weekly sentence into a "Closed hours" KPI and the script now waits for that KPI to read 1. 5 of 5 on two
+# real-binary runs.
+capital.e2e.mjs
 change-set.e2e.mjs
 creative.e2e.mjs
 decisions.e2e.mjs
@@ -18,6 +22,11 @@ decisions.e2e.mjs
 # line, the 400 for the host's designed refusal of a UTF-8 read of logo.bin, and prints when it does.
 editor.e2e.mjs
 evidence.e2e.mjs
+# Added in Phase 3 Task 8 (baseline: 2 of 3 failed, the first on getByText('Add a custom preset')). The feature worked;
+# 324c9f61 redesigned the setup card (duration toggle plus a "Start Nm focus" button, a new completion line) and the
+# script follows it. The 2nd failure and a 500 in the 3rd came from the 1st leaving a block running. 3 of 3 on two
+# real-binary runs.
+focus.e2e.mjs
 health-ui.e2e.mjs
 health.e2e.mjs
 idp-onboarding.e2e.mjs
@@ -44,8 +53,6 @@ skill-versions.e2e.mjs
 terminal.e2e.mjs
 
 # Not in the gate yet
-# capital.e2e.mjs       baseline: 1 of 5 fails; weekly patterns text (getByText('1 closed hours')) timed out.
-# focus.e2e.mjs         baseline: 2 of 3 fail; getByText('Add a custom preset') timed out.
 # shell-focus.e2e.mjs   baseline: script TypeError on a missing dev.mini.terminal frame; no check ran. Task 6: runs now (the
 #                       frame is read through its own CDP session); 6 of 7 probes pass, then the system Chrome exits ~30 s
 #                       after launch, logging "Handling shutdown for signal 15". Cause unknown (the sender was not traced);
