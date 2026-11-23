@@ -1,0 +1,234 @@
+// Shared by the Reader's browser tests (`*.browser.cjs`): real Chrome, real pdf.js and the real Reader UI, with only the
+// Mini shell (@mini/sdk) mocked. Each test file calls `run` once, which launches its own Chrome; the runner
+// (apps/editor/test/run-browser.mjs) runs the files one after another against one server.
+// Run from the app directory with `pnpm test:browser` (set CHROME_PATH if needed). SHOTS=<dir> also saves screenshots.
+const { chromium } = require('playwright-core');
+const assert = require('node:assert/strict');
+const { readFileSync, mkdirSync } = require('node:fs');
+const { join } = require('node:path');
+
+/** Launch Chrome on the Reader with the mocked shell, run `body` with the page and the shared helpers, then check that
+ *  nothing logged an error and print the file's elapsed time. Any failure exits the process with status 1. */
+function run(name, body) {
+  const t0 = Date.now();
+  (async () => {
+    if (!process.env.TEST_BASE_URL) throw new Error('Run via pnpm test:browser');
+    const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true });
+    const page = await browser.newPage({ viewport: { width: 1000, height: 760 } });
+    const shots = process.env.SHOTS; if (shots) mkdirSync(shots, { recursive: true });
+    const shot = async (name) => { if (shots) await page.screenshot({ path: join(shots, `${name}.png`) }); };
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => { if (m.type() === 'error' && !m.text().startsWith('[vite]')) errors.push(m.text()); }); // the dev server's HMR socket is blocked on purpose
+    await page.route('**/*', (route) => {
+      const url = new URL(route.request().url());
+      if (url.origin === process.env.TEST_BASE_URL) return route.continue();
+      return route.abort();
+    });
+    await page.routeWebSocket('**/*', (ws) => ws.close());
+    const fixtures = { 'docs/structured.pdf': 'structured-fixture.pdf', 'docs/columns.pdf': 'two-column-fixture.pdf', 'docs/viewer.pdf': 'viewer-fixture.pdf', 'docs/long.pdf': 'long-fixture.pdf' };
+    await page.exposeFunction('__fixture', (path) => readFileSync(join(__dirname, 'fixtures', fixtures[path] ?? 'missing')).toString('base64'));
+    await page.addInitScript(() => { window.__workers = 0; const W = window.Worker; window.Worker = function (...a) { window.__workers++; return new W(...a); }; });
+    await page.route('**/sdk/js/src/index.ts', (r) => r.fulfill({ contentType: 'text/javascript', body: `
+      const events = {}; window.__handlers = {}; window.__sent = []; window.__saved = []; window.__title = [];
+      window.__emit = (name, v) => (events[name] || []).forEach((f) => f(v));
+      let prefs = { mode: 'auto', hdr: false, view: 'auto', fontPx: 19, lineHeight: 1.7, zoom: 1 };
+      const clean = (p) => { prefs = { ...prefs, ...p }; return prefs; };
+      export const mini = {
+        theme: 'light', view: { params: {}, slot: 'full-page' }, ready: async () => {},
+        on: (n, f) => { (events[n] ||= []).push(f); return () => { events[n] = events[n].filter((x) => x !== f); }; },
+        handle: (id, f) => { window.__handlers[id] = f; return () => { delete window.__handlers[id]; }; },
+        ui: { setTitle: (t, s) => window.__title.push([t, s]), toast: (t) => window.__sent.push(['toast', t]) },
+        intents: { initial: () => null, send: async (r) => { window.__sent.push([r.intent, r.data]); return { ok: true, handler: 'x' }; } },
+        fs: {
+          stat: async (p) => ({ kind: 'file', size: (await window.__fixture(p.replace('\${workspace}/', ''))).length * 3 / 4 | 0, mtime: 1 }),
+          read: async (p) => window.__fixture(p.replace('\${workspace}/', '')),
+        },
+        typed: () => ({ call: async (name, a) => {
+          // Empty unless a test fills window.__library (from what was saved), so no other test resumes a document
+          if (name === 'reader.library.list.v1') return { documents: window.__library ?? [] };
+          if (name === 'reader.prefs.get.v1') return { prefs };
+          if (name === 'reader.prefs.save.v1') return { prefs: clean(a) };
+          if (name === 'reader.progress.save.v1') { window.__saved.push(a); return { saved: a }; }
+          throw new Error('unexpected ' + name);
+        } }),
+      };` }));
+
+    await page.goto(`${process.env.TEST_BASE_URL}/`);
+    await page.getByRole('heading', { name: 'Reader' }).waitFor();
+
+    // Read from the source this suite runs against (plain CommonJS cannot import the TypeScript), so the two cannot drift.
+    const LIVE_PAGES = Number(/^export const LIVE_PAGES = (\d+);$/m.exec(readFileSync(join(__dirname, '../src/view/renderQueue.ts'), 'utf8'))?.[1]);
+    assert.ok(LIVE_PAGES > 0, 'LIVE_PAGES is read from src/view/renderQueue.ts');
+    // The pages `nearestPages` (PageScroller.tsx) keeps live around `centre`: it takes centre - d before centre + d, so with
+    // an even count one more page below than above (12: centre - 6 .. centre + 5), shifted inwards at either end of the
+    // document so the window keeps its size.
+    const liveWindow = (centre, pages) => {
+      const lo = Math.max(1, Math.min(centre - Math.ceil((LIVE_PAGES - 1) / 2), pages - LIVE_PAGES + 1));
+      return [lo, Math.min(pages, lo + LIVE_PAGES - 1)];
+    };
+    const openDoc = (path, pg) => page.evaluate(([p, n]) => window.__handlers['reader.open.v1']({ path: p, ...(n ? { page: n } : {}) }), [path, pg]);
+    const goto = (pg) => page.evaluate((n) => window.__handlers['reader.goto.v1']({ page: n }), pg);
+    const readerInfo = () => page.evaluate(() => window.__handlers['reader.info.v1']({}));
+    const frames = (n) => page.evaluate((k) => new Promise((done) => { let i = 0; const f = () => (++i >= k ? done() : requestAnimationFrame(f)); f(); }), n);
+    const scrollTop = () => page.evaluate(() => document.querySelector('.stage').scrollTop);
+    // The page under the top of the pane (below its chrome inset): the first page whose box ends below that line.
+    const topPage = () => page.evaluate(() => {
+      const s = document.querySelector('.stage');
+      const y = s.getBoundingClientRect().top + (parseFloat(getComputedStyle(s).scrollPaddingTop) || 0) + 2;
+      const hit = [...document.querySelectorAll('.page[data-page]')].find((p) => p.getBoundingClientRect().bottom > y);
+      return hit ? Number(hit.dataset.page) : null;
+    });
+    const rectOf = (n) => page.evaluate((k) => { const r = document.querySelector(`.page[data-page="${k}"]`)?.getBoundingClientRect(); return r ? { w: r.width, h: r.height, x: r.x, y: r.y } : null; }, n);
+    const inkOf = (n) => page.evaluate((k) => {
+      const c = document.querySelector(`.page[data-page="${k}"] canvas`);
+      if (!c || !c.width) return 0;
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let ink = 0;
+      for (let i = 0; i < d.length; i += 4) if (d[i] < 128) ink++;
+      return ink;
+    }, n);
+    const mounted = () => page.evaluate(() => [...document.querySelectorAll('.page[data-page]')].filter((p) => p.childElementCount > 0).length);
+    const pictures = () => page.evaluate(() => ({
+      canvases: [...document.querySelectorAll('.page canvas')].filter((c) => c.width > 0).length,
+      drawn: document.querySelectorAll('.page.drawn').length,
+      maxPage: Math.max(0, ...[...document.querySelectorAll('.page[data-page]')].map((p) => Number(p.dataset.page))),
+    }));
+    const topOf = (pgNo) => page.waitForFunction(async (n) => {
+      const s = document.querySelector('.stage');
+      if (!s) return false;
+      const y = s.getBoundingClientRect().top + (parseFloat(getComputedStyle(s).scrollPaddingTop) || 0) + 2;
+      const hit = [...document.querySelectorAll('.page[data-page]')].find((p) => p.getBoundingClientRect().bottom > y);
+      return !!hit && Number(hit.dataset.page) === n;
+    }, pgNo, { timeout: 20000 });
+    // Read from the source like LIVE_PAGES, so the sizes expected below cannot drift from the layout's.
+    const layoutSrc = readFileSync(join(__dirname, '../src/view/layout.ts'), 'utf8');
+    const layoutConst = (name) => {
+      const m = new RegExp(`^export const ${name} = ([\\d. /]+);$`, 'm').exec(layoutSrc);
+      const v = m ? m[1].split('/').map(Number).reduce((a, b) => a / b) : NaN;
+      assert.ok(Number.isFinite(v) && v > 0, `${name} is read from src/view/layout.ts`);
+      return v;
+    };
+    const K = { PAD: layoutConst('PAD'), MIN_FIT: layoutConst('MIN_FIT'), MAX_FIT: layoutConst('MAX_FIT'), CSS_PER_PT: layoutConst('CSS_PER_PT') };
+    const LETTER = { w: 612, h: 792 }; // every page of long-fixture.pdf, in points
+    /** Wait for an in-page condition; a timeout says what was waited for. */
+    const until = async (what, fn, arg) => {
+      // Shorter than the other waits: the runner kills the whole file at 90 s, which would swallow this message.
+      try { return await page.waitForFunction(fn, arg, { timeout: 10000 }); } catch (e) { throw new Error(`timed out waiting for ${what}: ${String(e.message).split('\n')[0]}`); }
+    };
+    // window.__v: page-side probes. Installed now and on every later load, so a test that reloads the Reader keeps them.
+    const installProbes = () => {
+      const stage = () => document.querySelector('.stage');
+      const pageEl = (n) => document.querySelector(`.page[data-page="${n}"]`);
+      const px = (s) => parseFloat(s) || 0;
+      /** The pane's visible area in viewport coordinates: its client box less the strips its chrome covers (scroll-padding). */
+      const view = () => {
+        const s = stage(), cs = getComputedStyle(s), r = s.getBoundingClientRect(), left = r.left + s.clientLeft, top = r.top + s.clientTop;
+        return { left: left + px(cs.scrollPaddingLeft), right: left + s.clientWidth - px(cs.scrollPaddingRight), top: top + px(cs.scrollPaddingTop), bottom: top + s.clientHeight - px(cs.scrollPaddingBottom) };
+      };
+      const inView = (el) => { const b = el.getBoundingClientRect(), v = view(); return b.width > 0 && b.bottom > v.top && b.top < v.bottom && b.right > v.left && b.left < v.right; };
+      const mountedPages = () => [...document.querySelectorAll('.page[data-page]')].filter((p) => p.childElementCount > 0);
+      const v = window.__v = {
+        pageEl, view, inView,
+        frame: () => new Promise((r) => requestAnimationFrame(r)),
+        /** A ctrl+wheel (also what browsers send for a trackpad pinch) at viewport point x, y. */
+        wheel(x, y, dy) {
+          document.elementFromPoint(x, y).dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, ctrlKey: true, deltaY: dy, deltaMode: 0, clientX: x, clientY: y }));
+        },
+        /** Elements in the pane carrying an inline transform, leaving out pdf.js's text-layer spans, which carry their own. */
+        transformed: () => [...stage().querySelectorAll('*')].filter((e) => e.style?.transform && !e.closest('.textLayer')).map((e) => `${e.className}: ${e.style.transform}`),
+        /** The page under viewport point x, y, and where on it as a fraction of its box as seen (a preview's scale included). */
+        point(x, y) {
+          const p = [...document.querySelectorAll('.page[data-page]')].find((e) => { const b = e.getBoundingClientRect(); return x >= b.left && x < b.right && y >= b.top && y < b.bottom; });
+          if (!p) return null;
+          const b = p.getBoundingClientRect();
+          return { page: Number(p.dataset.page), fx: (x - b.left) / b.width, fy: (y - b.top) / b.height };
+        },
+        percent: () => document.querySelector('button[aria-label^="Zoom "] .tool-text')?.textContent ?? null,
+        width: (n) => px(pageEl(n)?.style.width),
+        /** Page n shows its current picture: drawn, its canvas sized for this box rather than a kept picture stretched to it. */
+        sharp(n) {
+          const p = pageEl(n), c = p?.querySelector('canvas');
+          if (!p || !c || !p.classList.contains('drawn') || !c.style.width.endsWith('px')) return false;
+          return Math.abs(px(c.style.width) - px(p.style.width)) <= 1 && Math.abs(px(c.style.height) - px(p.style.height)) <= 1;
+        },
+        /** Every mounted page in view shows its current picture, or its error. */
+        allSharp: () => mountedPages().filter(inView).every((p) => p.querySelector('.page-error') || v.sharp(Number(p.dataset.page))),
+        /** The page scale a fit mode and zoom imply for the pane as it is now, for a page of `size` points (layoutPages). */
+        expect(fit, zoom, k, size) {
+          const s = stage(), cs = getComputedStyle(s);
+          const w = s.clientWidth - px(cs.scrollPaddingLeft) - px(cs.scrollPaddingRight), h = s.clientHeight - px(cs.scrollPaddingTop) - px(cs.scrollPaddingBottom);
+          const avail = Math.min(k.MAX_FIT, Math.max(k.MIN_FIT, w - 2 * k.PAD)), heightLimit = Math.max(h - 2 * k.PAD, k.MIN_FIT);
+          return (fit === 'actual' ? k.CSS_PER_PT : fit === 'page' ? Math.min(avail / size.w, heightLimit / size.h) : avail / size.w) * zoom;
+        },
+      };
+    };
+    await page.evaluate(installProbes);
+    await page.addInitScript(installProbes);
+    const widthOf = (n) => page.evaluate((k) => window.__v.width(k), n);
+    /** Open a toolbar popover (unless open) and click one of its items, as a click on them does. */
+    const choose = (opener, pop, item) => page.evaluate(async ([o, p, i]) => {
+      if (!document.querySelector(p)) document.querySelector(o).click();
+      let it;
+      for (let k = 0; k < 120 && !(it = [...document.querySelectorAll(`${p} [role^="menuitem"]`)].find((e) => e.textContent.trim() === i)); k++) await window.__v.frame();
+      if (!it) throw new Error(`no "${i}" in ${p}`);
+      it.click();
+    }, [opener, pop, item]);
+    const zoomMenu = async (item) => {
+      await choose('button[aria-label^="Zoom "]', '.pop.zoom', item);
+      await until('the zoom menu to close', () => !document.querySelector('.pop.zoom'));
+    };
+    /** Rotate from the View popover, then close it. */
+    const rotateMenu = async (item) => {
+      await choose('button[aria-label="View"]', '.pop.view-menu', item);
+      await page.evaluate(() => document.querySelector('button[aria-label="View"]').click());
+      await until('the View popover to close', () => !document.querySelector('.pop.view-menu'));
+    };
+    /** Page n laid out for a fit mode and zoom (expected from the pane, `size` in points) and showing its current picture. */
+    const fitted = (what, n, fit, zoom, size = LETTER) => until(what, ([k, f, z, c, s]) =>
+      Math.abs(window.__v.width(k) - window.__v.expect(f, z, c, s) * s.w) < 0.05 && window.__v.sharp(k) && window.__v.allSharp(), [n, fit, zoom, K, size]);
+    const DEEP = 150; // well inside long.pdf, where a stale scroll position would land somewhere else
+    const readingButton = page.getByRole('button', { name: 'Reading view (reflow)' });
+    /** Page n's box, its text layer's insets from that box, and the middle of its "Page n" line as fractions of the box. */
+    const turned = (n) => page.evaluate((k) => {
+      const p = window.__v.pageEl(k), b = p.getBoundingClientRect(), t = p.querySelector('.textLayer')?.getBoundingClientRect();
+      const s = [...p.querySelectorAll('.textLayer span')].find((e) => e.textContent.trim() === `Page ${k}`)?.getBoundingClientRect();
+      return {
+        w: b.width, h: b.height,
+        layer: t ? Math.max(Math.abs(t.left - b.left), Math.abs(t.top - b.top), Math.abs(t.right - b.right), Math.abs(t.bottom - b.bottom)) : null,
+        line: s ? { x: (s.left + s.width / 2 - b.left) / b.width, y: (s.top + s.height / 2 - b.top) / b.height } : null,
+      };
+    }, n);
+    /** After a rotation (or none): page n is redrawn with its box's sides `swapped` or not against `before`, and its text layer is in. */
+    const afterTurn = async (what, n, before, swapped) => {
+      await until(what, ([k, w, h]) => {
+        const p = window.__v.pageEl(k), b = p?.getBoundingClientRect();
+        return !!b && Math.abs(b.width / b.height - w / h) < 0.005 && window.__v.sharp(k)
+          && [...p.querySelectorAll('.textLayer span')].some((e) => e.textContent.trim() === `Page ${k}`);
+      }, swapped ? [n, before.h, before.w] : [n, before.w, before.h]);
+      return turned(n);
+    };
+    // The page box under the middle of the pane's visible area (inside its scroll padding, as the scroller measures it),
+    // or the nearest box when the middle is in a gap: what the live window and the draw order follow.
+    const centreOf = () => page.evaluate(() => {
+      const s = document.querySelector('.stage'), cs = getComputedStyle(s), r = s.getBoundingClientRect();
+      const pt = parseFloat(cs.scrollPaddingTop) || 0, pb = parseFloat(cs.scrollPaddingBottom) || 0;
+      const y = r.top + s.clientTop + pt + Math.max(0, s.clientHeight - pt - pb) / 2;
+      let best = null, bestD = Infinity;
+      for (const p of document.querySelectorAll('.page[data-page]')) {
+        const b = p.getBoundingClientRect(), d = Math.max(b.top - y, 0, y - b.bottom);
+        if (d < bestD) { best = Number(p.dataset.page); bestD = d; }
+      }
+      return best;
+    });
+    /** The gesture has settled: no preview, and page n redrawn at a width other than `w`. */
+    const settledFrom = (n, w) => until(`the gesture to settle and page ${n} to be redrawn at its new size`, ([k, old]) =>
+      window.__v.transformed().length === 0 && window.__v.sharp(k) && Math.abs(window.__v.width(k) - old) > 1, [n, w]);
+
+    await body({ page, shot, LIVE_PAGES, liveWindow, openDoc, goto, readerInfo, frames, scrollTop, topPage, rectOf, inkOf, mounted, pictures, topOf, K, LETTER, until, widthOf, zoomMenu, rotateMenu, fitted, DEEP, readingButton, turned, afterTurn, centreOf, settledFrom });
+    assert.deepEqual(errors, [], 'no console or page errors');
+    console.log(`${name}: passed in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+    await browser.close();
+  })().catch((e) => { console.error(e); process.exit(1); });
+}
+
+module.exports = { run };
