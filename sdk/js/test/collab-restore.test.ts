@@ -428,3 +428,151 @@ describe("a re-send cut short", () => {
     room.close();
   });
 });
+
+describe("the unfinished re-send mark and refused re-sends", () => {
+  const settle = async () => { for (let i = 0; i < 40; i++) await tick(); };
+  /** The unfinished mark: its own key. An epoch of 0 (how round 4 stored it) counts too, so a fake epoch fails these tests. */
+  const owedOf = (kv: ReturnType<typeof fakeKv>) => [...kv.store.entries()].some(([k, v]) => k.endsWith("/resend-owed") || (k.endsWith("/epoch") && v === 0));
+  /** A member's room on `portal`; `hideEpoch()` makes the host leave `restoreEpoch` out of reads (a host that has seen no epoch). */
+  function member(portal: ReturnType<typeof fakePortal>, kv = fakeKv(teamScope("member").workspaceId), opts: { hideEpoch?: () => boolean; refuse?: () => boolean } = {}) {
+    const request = async (method: string, path: string, body?: unknown) => {
+      if (method === "POST" && opts.refuse?.()) throw new MiniApiError("forbidden", "No write access.", 403);
+      const r = await portal.request(method, path, body);
+      if (opts.hideEpoch?.() && method === "GET" && r && typeof r === "object") delete (r as Record<string, unknown>).restoreEpoch;
+      return r;
+    };
+    return { kv, h: fakeCollabHost(teamScope("member"), { kv, request }) };
+  }
+
+  it("does not bring back a room deleted after a false restore signal that found nothing missing on a host with no epoch", async () => {
+    const portal = fakePortal();
+    let hidden = false;
+    const { kv, h } = member(portal, undefined, { hideEpoch: () => hidden });
+    const room = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await room.update("mine", { title: "kept" });
+    await vi.waitFor(() => expect(portal.entries.mine).toBeDefined());
+    await settle();
+    hidden = true; // the host has no epoch at the signal (a first sign-in: nothing was lost), and learns one later
+    h.hostEmit("portal.resync", { orgId: "org_1", restored: true });
+    await settle();
+    room.close();
+    hidden = false;
+    portal.drop(); // the owner deletes the room
+    const posted = portal.opsPosted().length;
+    const again = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await settle();
+    again.close();
+    expect(owedOf(kv)).toBe(false);
+    expect(portal.opsPosted()).toHaveLength(posted);
+    expect(portal.entries.mine).toBeUndefined();
+  });
+
+  it("leaves no unfinished mark when a signal finds nothing missing, with and without a host epoch", async () => {
+    for (const hidden of [false, true]) {
+      const portal = fakePortal();
+      const { kv, h } = member(portal, undefined, { hideEpoch: () => hidden });
+      const room = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+      await room.update("mine", { title: "kept" });
+      await vi.waitFor(() => expect(portal.entries.mine).toBeDefined());
+      await settle();
+      h.hostEmit("portal.resync", { orgId: "org_1", restored: true });
+      await settle();
+      expect(owedOf(kv)).toBe(false);
+      room.close();
+    }
+  });
+
+  it("finishes a real restore on a host with no epoch, clears the mark, and a later ordinary open sends nothing", async () => {
+    const portal = fakePortal();
+    let hidden = true; // no epoch until after the re-send; the host learns one before the later open
+    const { kv, h } = member(portal, undefined, { hideEpoch: () => hidden });
+    const room = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await settle();
+    const backup = portal.backup();
+    await room.update("after", { title: "made after the backup" });
+    await vi.waitFor(() => expect(portal.entries.after).toBeDefined());
+    await settle();
+    portal.restore(backup);
+    h.hostEmit("portal.resync", { orgId: "org_1", restored: true });
+    await vi.waitFor(() => expect(portal.entries.after?.value).toEqual({ title: "made after the backup" }));
+    await settle();
+    expect(owedOf(kv)).toBe(false);
+    room.close();
+    hidden = false;
+    portal.drop(); // deleted later, on purpose
+    const posted = portal.opsPosted().length;
+    const again = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await settle();
+    again.close();
+    expect(portal.opsPosted()).toHaveLength(posted);
+    expect(portal.entries.after).toBeUndefined();
+  });
+
+  it("tries a permanently refused re-send once, sends the rest, finishes, and a reopen does not retry it", async () => {
+    // A member whose write access went with the restore: the portal refuses the first part (403) and takes the second.
+    const portal = fakePortal();
+    let refuse = false, posts = 0, gets = 0;
+    const { kv, h } = member(portal, undefined, {
+      refuse: () => { if (!refuse) return false; posts++; return posts === 1; },
+    });
+    const room = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await settle();
+    const backup = portal.backup();
+    for (let i = 0; i < 60; i++) await room.update(`k${i}`, { title: `after ${i}` });
+    await vi.waitFor(() => expect(portal.entries.k59).toBeDefined());
+    await settle();
+    portal.restore(backup);
+    const getsAt = portal.calls.filter((c) => c.method === "GET").length;
+    const errs = vi.spyOn(console, "error").mockImplementation(() => {});
+    const conflicts: unknown[] = [];
+    room.subscribe("conflict", (e) => conflicts.push(e));
+    refuse = true;
+    h.hostEmit("portal.resync", { orgId: "org_1", restored: true });
+    await new Promise((r) => setTimeout(r, 200));
+    gets = portal.calls.filter((c) => c.method === "GET").length - getsAt;
+    const errors = errs.mock.calls.length;
+    errs.mockRestore();
+    expect(posts).toBe(2); // one refused, one taken; before the fix this looped (1000 POSTs in 200 ms)
+    expect(gets).toBeLessThanOrEqual(3); // the re-send's read and the reload after it
+    expect(errors).toBe(1);
+    expect(conflicts).toHaveLength(50); // each refused write reaches the app as a refused change
+    expect(Object.keys(portal.entries).filter((k) => /^k\d+$/.test(k))).toHaveLength(10);
+    expect(owedOf(kv)).toBe(false);
+    room.close();
+    const again = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await new Promise((r) => setTimeout(r, 100));
+    again.close();
+    expect(posts).toBe(2);
+  });
+
+  it("accepted risk: an app that quits mid re-send leaves the mark, so a room deleted before the next open comes back (open-items)", async () => {
+    const portal = fakePortal();
+    let quit = false;
+    const kv = fakeKv(teamScope("member").workspaceId);
+    const h = fakeCollabHost(teamScope("member"), {
+      kv,
+      request: async (method: string, path: string, body?: unknown) => {
+        if (quit && method === "POST") return new Promise(() => {});
+        return portal.request(method, path, body);
+      },
+    });
+    const room = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await settle();
+    const backup = portal.backup();
+    await room.update("after", { title: "made after the backup" });
+    await vi.waitFor(() => expect(portal.entries.after).toBeDefined());
+    await settle();
+    portal.restore(backup);
+    quit = true; // the app quits with the re-send in flight
+    h.hostEmit("portal.resync", { orgId: "org_1", restored: true });
+    await settle();
+    expect(owedOf(kv)).toBe(true);
+    portal.drop(); // the room is deleted before this member opens it again
+    const next = fakeCollabHost(teamScope("member"), { kv, request: portal.request });
+    const again = await createCollabRoom<Card, string[]>(next.host, "board", { presenceMs: 0 });
+    await vi.waitFor(() => expect(portal.entries.after).toBeDefined());
+    await settle();
+    again.close();
+    expect(owedOf(kv)).toBe(false);
+  });
+});

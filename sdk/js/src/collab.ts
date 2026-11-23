@@ -462,13 +462,27 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
   const epochKey = `${prefix}/epoch`;
   const rememberEpoch = (epoch: number) => host.kv.set(epochKey, epoch, ctx.workspace).catch(() => {});
   /**
-   * Written in place of the epoch before a re-send's first write goes out, and replaced by the real epoch only once every
-   * missing write was acknowledged. A re-send cut short (the room closed, the app quit, offline, a refusal being retried)
-   * leaves it, and no portal epoch is 0, so the next open sees a different epoch and re-sends what is left.
+   * "A re-send is unfinished": its own key, never an epoch. Set after the re-send's read, only when at least one kept
+   * write is missing; cleared when every missing write was answered (applied, a compare-and-set conflict, or a permanent
+   * refusal), whether or not the host supplied an epoch. A re-send cut short (closed, app quit, offline, a refusal being
+   * retried) leaves it, and the next open finishes the re-send. A re-send that finds nothing missing never writes it.
    */
-  const RESEND_OWED = 0;
+  const owedKey = `${prefix}/resend-owed`;
   /** A changed epoch whose re-send is under way: remembered once that re-send ran, so a failed one is checked again on the next open. */
   let epochAfterResend: number | null = null;
+  const setOwed = () => host.kv.set(owedKey, true, ctx.workspace).catch(() => {});
+  const clearOwed = () => host.kv.delete(owedKey, ctx.workspace).catch(() => {});
+  /** On a full load: finish an unfinished re-send; otherwise the epoch rule (only when the host supplied an epoch). */
+  async function checkOpen(now: number | undefined, doc: Record<string, unknown>) {
+    if (closed || restorePending) return;
+    if ((await host.kv.get(owedKey, ctx.workspace).catch(() => undefined)) === true) {
+      if (closed || restorePending) return;
+      restorePending = true;
+      void resynced();
+      return;
+    }
+    if (num(now)) await checkEpoch(now, doc);
+  }
   async function checkEpoch(now: number, doc: Record<string, unknown>) {
     const was = await host.kv.get(epochKey, ctx.workspace);
     if (was === now || closed || restorePending) return;
@@ -581,29 +595,41 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
    * write in 4 of 17 rollout-rehearsal runs. Losing a write after a restore is silent and on the path every real
    * restore takes; the cost of re-sending on a false signal (crates/mini-host/src/portal.rs `epoch_changed`: a first
    * sign-in, a re-added account) is that a room deleted within the kept window can come back, and only if it is open
-   * here with kept writes (docs/release/open-items.md). The epoch the room is now synced under is remembered only once
-   * every missing write was acknowledged (`RESEND_OWED` until then), so the next open re-sends whatever is left and
-   * does not run a finished re-send again.
+   * here with kept writes (docs/release/open-items.md).
+   *
+   * After the read, and only when a kept write is missing, the room marks the re-send unfinished (`owedKey`); the mark
+   * is cleared once every missing write was answered, so a re-send cut short (closed, app quit, offline, a retried
+   * refusal) is finished on the next open and a finished one is not run again. A part the portal refuses for good
+   * (neither offline nor transient: 400, 403, 409, 413, 422) counts as answered: it is folded in like a refused flush
+   * (the app gets a `conflict` per write), logged once and not retried, so a refusal cannot loop reload and re-send.
    *
    * Returns true when the re-send finished (nothing kept, nothing missing, or every part answered), false when the room
-   * closed first. A throw (offline, a refusal) also leaves it unfinished.
+   * closed first. A throw (offline, a temporary refusal) leaves it unfinished.
    */
   async function recover(): Promise<boolean> {
     await saving;
     const list = await loadSent();
-    if (!list.length) return true;
-    await host.kv.set(epochKey, RESEND_OWED, ctx.workspace).catch(() => {});
+    if (!list.length) { await clearOwed(); return true; }
     const r = await request<Record<string, unknown>>("GET", `${base}${qs()}`);
     if (num(r?.restoreEpoch)) epochAfterResend = r.restoreEpoch;
     const lost = missingWrites(list, isRecord(r?.doc) ? r.doc : isRecord(r) ? r : {});
+    if (!lost.length) { await clearOwed(); return true; }
+    await setOwed();
     for (let i = 0; i < lost.length; i += COLLAB_LIMITS.opsPerRequest) {
       if (closed) return false;
       const part = lost.slice(i, i + COLLAB_LIMITS.opsPerRequest);
-      const res = await post(part);
+      let res: CollabSendResult;
+      try { res = await post(part); } catch (e) {
+        if (isOffline(e) || isTransient(e)) throw e;
+        console.error("[mini] collab re-send after a portal restore was refused", e);
+        const code = e instanceof MiniApiError && e.status === 403 ? "forbidden" : e instanceof MiniApiError && e.status === 413 ? "too_large" : "invalid";
+        res = { head, applied: [], rejected: part.map((_, j) => ({ i: j, code })) };
+      }
       // Only an answered part counts: `accepted` keeps what the portal applied, a compare-and-set conflict is resolved.
       accepted(part, res);
       emit({ k: "flushed", ops: part, result: res });
     }
+    await clearOwed();
     return true;
   }
   /** A re-send in progress: a signal that arrives meanwhile makes it run once more instead of starting a second one. */
@@ -730,7 +756,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
         online = true; retries = 0;
         if (timer) { clearTimeout(timer); timer = null; }
         if (q.length) setTimeout(() => void sync(), 0);
-        if (raw && !since && num(r?.restoreEpoch)) void checkEpoch(r.restoreEpoch, raw).catch(() => {});
+        if (raw && !since) void checkOpen(num(r?.restoreEpoch) ? r.restoreEpoch : undefined, raw).catch(() => {});
         return { ...(doc ? { doc } : {}), ...(ops ? { ops } : {}), head, ...(q.length ? { queued: [...q] } : {}) };
       } catch (e) {
         if (!isOffline(e)) throw e;
