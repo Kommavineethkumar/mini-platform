@@ -39,7 +39,7 @@ it("creates and chats with a bot through the rendered interface", async () => {
   const name = root.querySelector<HTMLInputElement>('[aria-label="Bot name"]')!;
   await act(() => { name.value = "Orion"; name.dispatchEvent(new Event("input", { bubbles: true })); });
   expect(root.querySelector(".bot-preview")?.textContent).toContain("Orion");
-  expect(root.querySelector(".bot-preview .bot-avatar")?.textContent).toBe("O");
+  expect(root.querySelector(".bot-preview .mini-bot")?.getAttribute("data-state")).toBe("idle");
   expect(root.querySelector(".bot-presence")?.textContent).toContain("No runs yet");
   await act(() => { [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Cancel")!.click(); });
   expect(root.querySelector(".mini-sheet")).toBeNull();

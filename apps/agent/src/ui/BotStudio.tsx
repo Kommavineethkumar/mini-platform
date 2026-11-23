@@ -2,15 +2,16 @@
 // found nothing, and the calm banner that shows only when something is stuck. Kit sheets, plain words, safe defaults.
 // The Studio itself is a master-detail view: every bot on the left, the picked bot's Overview, Builder, Triggers &
 // Handoffs, Playground and Runs & Health on the right.
-import { Button, Checkbox, Icon, IconButton, Radio, Segmented, Select, Sheet, Spinner, Tabs, Tile, Toggle, useFieldId } from "@mini/kit";
+import { BotAvatar, Button, Checkbox, Icon, IconButton, Radio, Segmented, Select, Sheet, Spinner, Tabs, Tile, Toggle, useFieldId } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BOT_BOUNDS, BOT_LIMITS, DEFAULT_CIRCUIT_THRESHOLD, type BotBound } from "../core/bot-limits";
 import { personaPrompt } from "../core/prompt";
+import { BotFace } from "./BotFace";
 import type { IdempotencyEntry, IdempotencyRecovery } from "../core/bot-engine";
 import type { ReconcileLogEntry } from "../core/store";
 import type { BotHandoffRule, BotPersonaPreset, BotTrigger, BotTriggerKind, Conversation, ConversationSummary, DeadLetterEntry, Mode, RunSummary, Thinking } from "../core/types";
 import { modelKey } from "../platform/common";
-import { ALL_BLUEPRINTS, BLUEPRINTS, MODE_CHOICES, accessLine, blueprintById, botWorking, configOf, lockChecks, quietLine, reconcileLine, recoveryView, scheduleFromDraft, whenText, type BotConfig, type ScheduleDraft } from "./bot";
+import { ALL_BLUEPRINTS, BLUEPRINTS, MODE_CHOICES, accessLine, blueprintById, configOf, newBotSeed, lockChecks, quietLine, reconcileLine, recoveryView, scheduleFromDraft, whenText, type BotConfig, type ScheduleDraft } from "./bot";
 import { dur, kTokens, openRun, openView } from "./common";
 import type { Controller, UiState } from "./controller";
 import { RunBody, StatusPill } from "./parts";
@@ -24,11 +25,6 @@ import { MemoryInspector } from "./bots/Memory";
 import { ScopePicker } from "./bots/ScopePicker";
 import { TestBench, type BenchSeed } from "./bots/TestBench";
 import { EMPTY_CONDITIONS, HandoffConditions, NextRuns, TimeZoneSelect, TriggerSnippet, conditionsOf, handoffConditionWords, type HandoffConditionDraft } from "./bots/Workflow";
-
-export function BotAvatar({ name, working = false }: { name: string; working?: boolean }) {
-  const initial = Array.from(name.trim())[0]?.toLocaleUpperCase() ?? "✦";
-  return <span class={`bot-avatar${working ? " bot-avatar-working" : ""}`} aria-hidden="true"><span>{initial}</span></span>;
-}
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/^Error:\s*/, "");
 
@@ -118,6 +114,7 @@ function BotFields(p: FieldProps) {
 export function NewBotSheet({ c, s, onClose }: { c: Controller; s: UiState; onClose: () => void }) {
   const [bp, setBp] = useState("custom");
   const [name, setName] = useState("");
+  const seed = useRef(newBotSeed()).current;
   const [cfg, setCfg] = useState<BotConfig>({ role: "Assistant", instructions: "", mode: "ask", model: "", triageModel: "", scopes: [] });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -152,7 +149,7 @@ export function NewBotSheet({ c, s, onClose }: { c: Controller; s: UiState; onCl
     setError("");
     try {
       const chosen = blueprintById(bp);
-      await c.createBot(name, cfg.role || "Assistant", cfg.instructions, { mode: cfg.mode, model: cfg.model, triageModel: cfg.triageModel, scopes: cfg.scopes, ...(chosen.identity ? { identity: chosen.identity } : {}), suggest: chosen.checkIn });
+      await c.createBot(name, cfg.role || "Assistant", cfg.instructions, { mode: cfg.mode, model: cfg.model, triageModel: cfg.triageModel, scopes: cfg.scopes, identity: { ...chosen.identity, look: { seed } }, suggest: chosen.checkIn });
       onClose();
     } catch (err) {
       setError(errText(err));
@@ -173,7 +170,7 @@ export function NewBotSheet({ c, s, onClose }: { c: Controller; s: UiState; onCl
           ))}
         </div>
         <div class="bot-preview">
-          <BotAvatar name={name} />
+          <BotAvatar seed={seed} size="lg" />
           <div class="bot-preview-info"><b>{name.trim() || "Your bot"}</b><div class="muted">{cfg.role.trim() || "Assistant"}</div><div class="muted bs-access">{accessLine(cfg)}</div></div>
         </div>
         <div>
@@ -340,7 +337,7 @@ function OverviewTab({ c, s, conv }: { c: Controller; s: UiState; conv: Conversa
   return (
     <div class="bs-grid">
       <section class="bs-card bs-identity" aria-label="Identity">
-        <BotAvatar name={conv.title} working={botWorking(s, conv)} />
+        <BotFace s={s} bot={conv} size="lg" />
         <div class="bot-preview-info">
           <b>{conv.title}</b>
           <div class="muted">{cfg.role.trim() || "Assistant"}</div>
@@ -419,7 +416,7 @@ function BuilderTab({ c, s, conv, onSaved }: { c: Controller; s: UiState; conv: 
   return (
     <div class="bot-studio">
       <div class="bot-preview">
-        <BotAvatar name={conv.title} />
+        <BotFace s={s} bot={conv} size="lg" />
         <div class="bot-preview-info"><b>{conv.title}</b><div class="muted">{cfg.role.trim() || "Assistant"}</div><div class="muted bs-access">{accessLine(cfg)}</div></div>
       </div>
       <div class="bs-grid">
@@ -1005,6 +1002,7 @@ function RunsTab({ c, s, conv, onLoad }: { c: Controller; s: UiState; conv: Conv
 function NewBotPane({ c, s, blueprint, onCreated }: { c: Controller; s: UiState; blueprint: string; onCreated: (id: string | undefined) => void }) {
   const bp = blueprintById(blueprint);
   const [name, setName] = useState(bp.name);
+  const seed = useRef(newBotSeed()).current;
   const [cfg, setCfg] = useState<BotConfig>({ role: bp.role, instructions: bp.instructions, mode: bp.mode, model: "", triageModel: "", scopes: [...bp.scopes] });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -1016,7 +1014,7 @@ function NewBotPane({ c, s, blueprint, onCreated }: { c: Controller; s: UiState;
     setBusy(true);
     setError("");
     try {
-      await c.createBot(name, cfg.role || "Assistant", cfg.instructions, { mode: cfg.mode, model: cfg.model, triageModel: cfg.triageModel, scopes: cfg.scopes, ...(bp.persona ? { persona: bp.persona } : {}), ...(bp.identity ? { identity: bp.identity } : {}), suggest: bp.checkIn });
+      await c.createBot(name, cfg.role || "Assistant", cfg.instructions, { mode: cfg.mode, model: cfg.model, triageModel: cfg.triageModel, scopes: cfg.scopes, ...(bp.persona ? { persona: bp.persona } : {}), identity: { ...bp.identity, look: { seed } }, suggest: bp.checkIn });
       onCreated(c.state.conv?.bot ? c.state.conv.id : undefined);
     } catch (err) {
       setError(errText(err));
@@ -1026,7 +1024,7 @@ function NewBotPane({ c, s, blueprint, onCreated }: { c: Controller; s: UiState;
   return (
     <form class="bot-studio bs-panel" aria-label="New bot from a template" onSubmit={(e) => void create(e)}>
       <div class="bot-preview">
-        <BotAvatar name={name} />
+        <BotAvatar seed={seed} size="lg" />
         <div class="bot-preview-info"><b>{name.trim() || "Your bot"}</b><div class="muted">{bp.title} · {cfg.role.trim() || "Assistant"}</div><div class="muted bs-access">{accessLine(cfg)}</div></div>
       </div>
       <div class="muted">{bp.blurb}{bp.checkIn ? ` Suggested schedule: ${bp.checkIn.when}.` : ""}</div>
@@ -1085,7 +1083,7 @@ function BotStudioShell({ c, s, botId, tab, given, onSelect, onTab }: { c: Contr
               return (
                 <li key={b.id}>
                   <button type="button" class="bs-bot" aria-current={b.id === botId ? "true" : undefined} onClick={() => onSelect(b.id)}>
-                    <BotAvatar name={b.title} working={botWorking(s, b)} />
+                    <BotFace s={s} bot={b} size="md" />
                     <span class="bs-bot-text"><b>{b.title}</b><span>{b.botRole || "Assistant"}</span></span>
                     <span class={`bs-dot ${t.tone}`} role="img" aria-label={t.label} title={t.label} />
                   </button>
@@ -1394,13 +1392,12 @@ export function QuietChecks({ conv }: { conv: Conversation }) {
 export function BotPresence({ c, s, conv, onTasks, onSettings }: { c: Controller; s: UiState; conv: Conversation; onTasks: () => void; onSettings: () => void }) {
   const sess = s.sessions[conv.id];
   const liveRun = sess?.running ? s.runs[sess.runId ?? ""] : undefined;
-  const working = botWorking(s, conv);
   const LAST: Record<string, string> = { waiting: "Needs you", running: "Working", done: "Done", stopped: "Stopped", error: "Failed" };
   const state = sess?.waiting ? "Queued" : sess?.running ? (liveRun?.paused ? "Paused" : liveRun?.status === "waiting" ? "Needs you" : "Working") : conv.lastStatus ? `Last reported: ${LAST[conv.lastStatus] ?? conv.lastStatus}` : "No runs yet";
   const cfg = configOf(conv);
   return (
     <div class="bot-presence">
-      <BotAvatar name={conv.title} working={working} />
+      <BotFace s={s} bot={conv} size="lg" />
       <div class="bot-presence-info"><b>{conv.title}</b><span class="muted">{conv.botRole || "Assistant"} · {state}</span><span class="muted bs-access">{accessLine(cfg)}</span></div>
       <Button size="sm" onClick={onTasks}>Task controls</Button>
       <Button size="sm" icon="wand" haspopup="dialog" onClick={() => c.openBotStudio(conv.id)}>Open Bot Studio</Button>

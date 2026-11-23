@@ -6,6 +6,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { botLook } from "@mini/kit";
 import type { DeadLetterEntry } from "../src/core/types";
 import { ALL_BLUEPRINTS } from "../src/ui/bot";
 import { BotPresence, BotStudioModal, botHealthTone } from "../src/ui/BotStudio";
@@ -119,13 +120,17 @@ describe("Bot Studio v2: master-detail shell", () => {
     await act(() => { root.querySelector<HTMLButtonElement>('.bs-tpl[data-tpl="reviewer"]')!.click(); });
     expect(byLabel<HTMLInputElement>("Bot name")!.value).toBe("Code Reviewer");
     expect(byLabel<HTMLInputElement>("Bot role")!.value).toBe("Code reviewer");
+    const previewHue = root.querySelector<HTMLElement>(".bot-preview .mini-bot")?.style.getPropertyValue("--bot-h");
     await act(async () => { btn("Create bot")!.click(); await new Promise((r) => setTimeout(r, 30)); });
     expect(c.state.studioBotId).toBe(c.state.conv!.id);
     expect(stored(data, c.state.conv!.id)).toMatchObject({ bot: true, title: "Code Reviewer", botMode: "read", botPersona: "skeptical", botAllowedActions: ["files.*", "editor.*"] });
     // the template's tagline, first words and starters are the new bot's own
     const identity = ALL_BLUEPRINTS.find((b) => b.id === "reviewer")?.identity;
     expect(identity?.greeting).toBeTruthy();
-    expect(stored(data, c.state.conv?.id ?? "").botIdentity).toEqual(identity);
+    const made = stored(data, c.state.conv?.id ?? "").botIdentity;
+    expect(made).toEqual({ ...identity, look: { seed: expect.any(String) } });
+    // the face in the preview is the one the bot is saved with
+    expect(previewHue).toBe(String(botLook(made?.look?.seed ?? "").hue));
     expect(tabs()).toHaveLength(5);
   });
 

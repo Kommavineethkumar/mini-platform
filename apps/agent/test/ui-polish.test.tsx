@@ -6,6 +6,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { botLook } from "@mini/kit";
 import { Chat } from "../src/ui/Chat";
 import { Composer, ensembleText } from "../src/ui/parts";
 import { Controller, REMOTE_PROMPT_EVENT } from "../src/ui/controller";
@@ -103,6 +104,7 @@ describe("Bot Studio: blueprints", () => {
     await type(byLabel<HTMLInputElement>("Bot name")!, "Daybreak");
     expect(root.querySelector(".bot-preview")!.textContent).toContain("Daybreak");
     expect(root.querySelector(".bot-preview")!.textContent).toContain("Read only · Notes, Team Board");
+    const previewHue = root.querySelector<HTMLElement>(".bot-preview .mini-bot")?.style.getPropertyValue("--bot-h");
     await act(async () => { btn("Create bot")!.click(); await new Promise((r) => setTimeout(r, 20)); });
     expect(root.querySelector(".mini-sheet")).toBeNull();
     const saved = data.get(`conv:${c.state.conv!.id}`) as any;
@@ -110,7 +112,9 @@ describe("Bot Studio: blueprints", () => {
     // the blueprint's tagline, first words and starters are the new bot's own
     const identity = BLUEPRINTS.find((b) => b.id === "morning")?.identity;
     expect(identity?.greeting).toBeTruthy();
-    expect(saved.botIdentity).toEqual(identity);
+    expect(saved.botIdentity).toEqual({ ...identity, look: { seed: expect.any(String) } });
+    // the face in the preview is the one the bot is saved with
+    expect(previewHue).toBe(String(botLook(saved.botIdentity.look.seed).hue));
     // the blueprint's first responsibility is suggested (not created behind the person's back)
     expect(root.querySelector(".bot-duties")!.textContent).toContain("Weekdays at 08:30");
     await act(() => { btn("Not now")!.click(); });

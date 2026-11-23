@@ -5,6 +5,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { botLook } from "@mini/kit";
 import { AgentStore, convSummary, runSummary } from "../src/core/store";
 import { ExecutionCheckpoint } from "../src/core/resume";
 import type { Queued } from "../src/core/loop";
@@ -12,7 +13,7 @@ import type { Conversation, ConvItem, ModelMessage, Run } from "../src/core/type
 import { ANSWER_TIMEOUT_MS } from "../src/ui/askBridge";
 import { bindViewLifecycle } from "../src/ui/lifecycle";
 import { looksLikeSecret } from "../src/ui/AskCard";
-import { BLUEPRINTS, DEFAULT_CHECKIN_PROMPT, accessLine, availableBotScopes, botExtras, botWorking, scheduleArgsFromHint, scheduleSuggestion } from "../src/ui/bot";
+import { BLUEPRINTS, DEFAULT_CHECKIN_PROMPT, accessLine, availableBotScopes, botActivity, botExtras, scheduleArgsFromHint, scheduleSuggestion } from "../src/ui/bot";
 import { TRIAGE_HINT } from "../src/ui/BotStudio";
 import { Chat } from "../src/ui/Chat";
 import { displayModelName } from "../src/ui/Composer";
@@ -989,14 +990,15 @@ describe("7b · Bots made elsewhere (Portal, Recipes, other apps) keep what they
     expect(data.get("conv:conv_portal")).toMatchObject({ botRole: role, botAllowedActions: portalScopes });
   });
 
-  it("botWorking: a run here that is not queued, paused or waiting, or a run elsewhere the chat says is going", () => {
+  it("botActivity: a run here that is not queued, paused or waiting is going, and so is a run elsewhere the chat says is going", () => {
     const s = (sessions: Record<string, unknown>, runs: Record<string, Partial<Run>> = {}) => ({ sessions, runs } as never);
-    expect(botWorking(s({}), { id: "b", lastStatus: "running" })).toBe(true); // a routine or the CLI runs it
-    expect(botWorking(s({}), { id: "b", lastStatus: "done" })).toBe(false);
-    expect(botWorking(s({ b: { running: true, runId: "r", queue: [] } }, { r: { status: "running" } }), { id: "b" })).toBe(true);
-    expect(botWorking(s({ b: { running: true, waiting: true, queue: [] } }), { id: "b", lastStatus: "running" })).toBe(false);
-    expect(botWorking(s({ b: { running: true, runId: "r", queue: [] } }, { r: { status: "waiting" } }), { id: "b", lastStatus: "running" })).toBe(false);
-    expect(botWorking(s({ b: { running: true, runId: "r", queue: [] } }, { r: { status: "running", paused: true } }), { id: "b" })).toBe(false);
+    expect(botActivity(s({}), { id: "b", lastStatus: "running" })).toBe("working"); // a routine or the CLI runs it
+    expect(botActivity(s({}), { id: "b", lastStatus: "done" })).toBe("idle");
+    // a run whose record carries no steps yet is still a run that is going
+    expect(botActivity(s({ b: { running: true, runId: "r", queue: [] } }, { r: { status: "running" } }), { id: "b" })).toBe("thinking");
+    expect(botActivity(s({ b: { running: true, waiting: true, queue: [] } }), { id: "b", lastStatus: "running" })).toBe("idle");
+    expect(botActivity(s({ b: { running: true, runId: "r", queue: [] } }, { r: { status: "waiting" } }), { id: "b", lastStatus: "running" })).toBe("needs-you");
+    expect(botActivity(s({ b: { running: true, runId: "r", queue: [] } }, { r: { status: "running", paused: true } }), { id: "b" })).toBe("needs-you");
   });
 
   it("a bot made by another app shows up when it is opened, when a hand-off names it, and when the view comes back", async () => {
@@ -1088,19 +1090,23 @@ describe("8 · Side panel: switch between bots and chats", () => {
     const opened = vi.spyOn(c, "open");
     await act(() => render(<Panel c={c} />, root));
     const trigger = root.querySelector<HTMLButtonElement>(".ag-switch-btn")!;
-    expect(trigger.querySelector(".bot-avatar")!.textContent).toBe("A"); // talking to Atlas
+    const hueOf = (title: string) => String(botLook(c.state.convs.find((x) => x.title === title)?.id ?? "").hue);
+    const drawn = (el: Element | undefined) => el?.querySelector<HTMLElement>(".mini-bot")?.style.getPropertyValue("--bot-h");
+    expect(hueOf("Atlas")).not.toBe(hueOf("Orion"));
+    expect(drawn(trigger)).toBe(hueOf("Atlas")); // talking to Atlas
+    expect(trigger.querySelector(".mini-bot")?.getAttribute("data-state")).toBe("idle");
     expect(trigger.getAttribute("aria-label")).toContain("bot Atlas");
     await act(() => { trigger.click(); });
     const menu = root.querySelector<HTMLElement>('[role="menu"][aria-label="Chats and bots"]')!;
     expect([...menu.querySelectorAll(".menu-head")].map((h) => h.textContent)).toEqual(["Bots", "Recent chats"]);
     const rows = [...menu.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')];
     expect(rows.map((r) => r.querySelector(".t")!.textContent)).toEqual(["Orion", "Atlas", "Plan the launch"]);
-    expect(rows[0]!.querySelector(".bot-avatar")!.textContent).toBe("O");
+    expect(drawn(rows[0])).toBe(hueOf("Orion"));
     expect(rows[1]!.getAttribute("aria-checked")).toBe("true");
     await act(async () => { rows[2]!.click(); await new Promise((r) => setTimeout(r, 10)); });
     expect(opened).toHaveBeenCalledWith("conv_plain");
     expect(c.state.conv?.id).toBe("conv_plain");
-    expect(root.querySelector(".ag-switch-btn .bot-avatar")).toBeNull();
+    expect(root.querySelector(".ag-switch-btn .mini-bot")).toBeNull();
     expect(root.querySelector(".ag-switch-btn")!.textContent).toContain("Plan the launch");
     await act(() => { root.querySelector<HTMLButtonElement>(".ag-switch-btn")!.click(); });
     expect(root.querySelector('[role="menu"][aria-label="Chats and bots"]')).not.toBeNull();

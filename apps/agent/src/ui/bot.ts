@@ -40,6 +40,9 @@ export type BotExtrasInput = Partial<Omit<BotConfig, "role" | "instructions">>;
 
 type BotFields = Pick<Conversation, "botMode" | "botModel" | "botTriageModel" | "botAllowedActions" | "botPersona" | "botFallbackModel" | "botThinking" | "botMaxSteps" | "botTokenBudget" | "botMaxRunsPerHour" | "botCircuitThreshold" | "botSkills" | "botTriggers" | "botHandoffs" | "botIdentity">;
 
+/** What a new bot's artwork is drawn from: made when the sheet that creates the bot opens, so the preview shows the face the bot keeps. */
+export const newBotSeed = (): string => globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+
 const newPartId = (prefix: string) => `${prefix}_${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
 const BOUNDED: readonly [keyof BotExtrasInput & BotBound, "botMaxSteps" | "botTokenBudget" | "botMaxRunsPerHour" | "botCircuitThreshold"][] = [["maxSteps", "botMaxSteps"], ["tokenBudget", "botTokenBudget"], ["maxRunsPerHour", "botMaxRunsPerHour"], ["circuitThreshold", "botCircuitThreshold"]];
 
@@ -151,12 +154,6 @@ export function botActivity(s: BotActivityView, conv: BotActivitySource): BotAva
   const triggersOff = conv.botTriggersOff || (!!conv.botTriggers?.length && conv.botTriggers.every((t) => !t.enabled));
   if (conv.archived || triggersOff) return "paused";
   return "idle";
-}
-
-/** Is a run of this bot going right now (thinking or working)? */
-export function botWorking(s: BotActivityView, conv: BotActivitySource): boolean {
-  const state = botActivity(s, conv);
-  return state === "working" || state === "thinking";
 }
 
 /** What a bot's avatar is drawn from. The picture, when the bot has one, is read from storage where it is shown. */

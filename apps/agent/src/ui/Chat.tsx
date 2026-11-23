@@ -6,8 +6,8 @@ import type { Conversation, ConversationSummary, ConvItem, RunCheckpoint } from 
 import { readSettings } from "../core/settings";
 import { MAIN_BRANCH_ID } from "../core/branch";
 import type { ChatFilter, Controller, DeletePreview, RestoreFilesResult, UiState } from "./controller";
-import { botWorking } from "./bot";
-import { BotAvatar, BotPresence, BotSettingsSheet, BotStudioModal, NewBotSheet, QuietChecks, RecoveryBanner, Responsibilities } from "./BotStudio";
+import { BotFace } from "./BotFace";
+import { BotPresence, BotSettingsSheet, BotStudioModal, NewBotSheet, QuietChecks, RecoveryBanner, Responsibilities } from "./BotStudio";
 import { CommandPalette } from "./CommandPalette";
 import { inShell } from "./common";
 import { IMODE_INFO, type HeroStarter } from "./Composer";
@@ -352,7 +352,7 @@ function ConvRow({ c, s, cv, onPicked }: { c: Controller; s: UiState; cv: Conver
         </form>
       ) : (
         <button type="button" class="conv-open" onClick={() => { void c.open(cv.id); onPicked?.(); }} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, border: 0, background: "transparent", padding: "0 0 0 8px", textAlign: "left" }}>
-          {cv.bot ? <BotAvatar name={cv.title} working={botWorking(s, cv)} /> : cv.pinned ? <Icon name="pin" size={12} color="var(--muted)" /> : <Icon name="agent" size={13} color="var(--agent)" />}
+          {cv.bot ? <BotFace s={s} bot={cv} /> : cv.pinned ? <Icon name="pin" size={12} color="var(--muted)" /> : <Icon name="agent" size={13} color="var(--agent)" />}
           <span class="t">{cv.title}</span>
           {cv.forkOf && <span class="ag-fork-badge" role="img" aria-label={`Forked from ${cv.forkOf.title}${cv.worktree ? " · shares worktree" : ""}`} title={`Forked from ${cv.forkOf.title}${cv.worktree ? " · shares worktree" : ""}`}><Icon name="split" size={10} /></span>}
           {branchCount > 1 && <span class="ag-fork-badge" role="img" aria-label={`${branchCount} branches`} title={`${branchCount} branches`}><Icon name="branch" size={10} />{branchCount}</span>}
