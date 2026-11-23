@@ -265,7 +265,7 @@ const jsonBytes = (v: unknown) => {
 const clone = <T>(v: T): T => (v === undefined ? v : (JSON.parse(JSON.stringify(v)) as T));
 
 function triggerSpec(t: BotTrigger): NonNullable<BotPackBotSpec["triggers"]>[number] {
-  const { lastFiredAt: _a, lastStatus: _b, fireCount: _c, ...rest } = t;
+  const { lastFiredAt: _a, lastStatus: _b, fireCount: _c, lastFireId: _d, ...rest } = t;
   return clone(rest);
 }
 
@@ -328,6 +328,44 @@ export function exportBotPack(convs: Conversation[], opts: { states?: Record<str
         ...(opts.includeTests !== false && c.botTestCases?.length ? { testCases: clone(c.botTestCases) } : {}),
       };
     }),
+  };
+}
+
+/** The longest name a bot is given when it is made (the create form's limit). */
+const MAX_COPY_TITLE = 80;
+
+/** A name for a copy of `title` that no bot in `taken` has: "X copy", then "X copy 2", "X copy 3". */
+function copyTitle(title: string, taken: readonly string[]): string {
+  const used = new Set(taken.map((t) => t.trim().toLowerCase()));
+  for (let n = 1; ; n++) {
+    const tail = n === 1 ? " copy" : ` copy ${n}`;
+    const name = `${title.trim().slice(0, MAX_COPY_TITLE - tail.length).trimEnd()}${tail}`;
+    if (!used.has(name.toLowerCase())) return name;
+  }
+}
+
+/**
+ * A pack that makes a second bot like `conv`: its settings, test cases and face under a name no bot in `taken` has.
+ * Its triggers are switched off under ids of their own (`newId`), so nothing fires twice until someone turns them
+ * on. A bot that never chose a face is drawn from its id, so the copy is given that id as its seed and looks the
+ * same. No chat, memory, health or picture: a pack has none of them.
+ */
+export function duplicateBotPack(conv: Conversation, taken: readonly string[], newId: (prefix: string) => string, now = Date.now()): BotPackV2 {
+  if (!conv.bot) throw new Error("Only a bot can be duplicated.");
+  const [spec] = exportBotPack([conv], { now }).bots;
+  if (!spec) throw new Error("Only a bot can be duplicated.");
+  const title = copyTitle(conv.title, taken);
+  const identity: BotIdentity = { ...spec.identity, look: { ...spec.identity?.look, seed: spec.identity?.look?.seed || conv.id } };
+  return {
+    schema: BOT_PACK_SCHEMA,
+    exportedAt: now,
+    bots: [{
+      ...spec,
+      slug: slugifyBotTitle(title),
+      title,
+      identity,
+      ...(spec.triggers ? { triggers: spec.triggers.map((t) => ({ ...t, id: newId("trg"), enabled: false })) } : {}),
+    }],
   };
 }
 

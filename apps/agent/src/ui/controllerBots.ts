@@ -118,10 +118,26 @@ export class BotActions {
    * and nothing is half done.
    */
   async setBotPicture(id: string, file: Blob): Promise<void> {
+    if (!(await this.h.store.getConversation(id))?.bot) throw new Error("Only a bot can be given a picture.");
+    await this.keepBotPicture(id, await readBotPicture(file));
+  }
+
+  /**
+   * Give bot `to` a copy of bot `from`'s picture, under `to`'s own key, so each bot's picture is deleted with that bot
+   * alone. False, and nothing is changed, when `from` has no picture that can be shown.
+   */
+  async copyBotPicture(from: string, to: string): Promise<boolean> {
+    const src = botPictureSrc(await this.h.kv.get<unknown>(K.botPicture(from)));
+    if (!src) return false;
+    await this.keepBotPicture(to, src);
+    return true;
+  }
+
+  /** Store `src` as a bot's picture and have its record say so; the key is put back as it was if the record refuses. */
+  private async keepBotPicture(id: string, src: string): Promise<void> {
     const { h } = this;
     const conv = await h.store.getConversation(id);
     if (!conv?.bot) throw new Error("Only a bot can be given a picture.");
-    const src = await readBotPicture(file);
     const key = K.botPicture(id);
     const before = await h.kv.get<unknown>(key);
     await h.kv.set(key, src);

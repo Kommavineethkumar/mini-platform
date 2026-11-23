@@ -5,7 +5,7 @@ import { readBotRuntime, type BotRuntimeState } from "../../core/bot-engine";
 import { findBotRunEntry, listBotRunLedger, readBotRunPayload, rollupBotHealth } from "../../core/bot-ledger";
 import { BotImportError, writeBotImport } from "../../core/bot-import";
 import { BOT_LIMITS } from "../../core/bot-limits";
-import { BOT_IMPORT_FIELDS, MAX_BOT_TEST_CASES, archetypePack, exportBotPack, importBotPack, type BotImportPlanEntry, type BotImportResult } from "../../core/bot-pack";
+import { BOT_IMPORT_FIELDS, MAX_BOT_TEST_CASES, archetypePack, duplicateBotPack, exportBotPack, importBotPack, type BotImportPlanEntry, type BotImportResult } from "../../core/bot-pack";
 import { deleteBotMemoryEntry, patchBotMemoryObject, readBotMemoryDoc, setBotMemoryEntry } from "../../core/bot-state";
 import { runBotSandboxTest } from "../../core/bot-test";
 import { stricterMode } from "../../core/guard";
@@ -121,6 +121,23 @@ export async function createBotFromArchetype(c: Controller, slug: string): Promi
   await applyBotImport(c, result);
   const entry = result.plan[0]!;
   return { id: entry.botId, action: entry.action };
+}
+
+/**
+ * A second bot like this one, under a name of its own: the same settings, test cases and face (its picture too), an
+ * empty chat and no memory. Its triggers come switched off, so nothing fires twice. Returns the new bot's id.
+ */
+export async function duplicateBot(c: Controller, id: string): Promise<string> {
+  const conv = await c.store.getConversation(id).catch(() => undefined);
+  if (!conv?.bot) throw new Error("Only a bot can be duplicated.");
+  const result = await previewBotImport(c, duplicateBotPack(conv, (await allBots(c)).map((b) => b.title), packId));
+  if (!result.ok) throw new Error(result.errors.join(" "));
+  const entry = result.plan[0];
+  if (entry?.action !== "create") throw new Error("Could not name the copy. Rename the bot and try again.");
+  await applyBotImport(c, result);
+  // The copy is made; a picture that cannot be copied leaves it with the same artwork instead.
+  if (conv.botIdentity?.look?.picture) await c.copyBotPicture(id, entry.botId).catch(() => false);
+  return entry.botId;
 }
 
 /** Bots as a portable `mini.bot-pack/v2` pack. `includeState` adds each bot's working memory as its starter state. */
