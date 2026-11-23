@@ -69,6 +69,26 @@ const { join } = require('node:path');
     return { layers: ['.lg-filter', '.lg-overlay', '.lg-specular'].every((s) => bar.querySelector(s)), blur: cs.backdropFilter || cs.webkitBackdropFilter, top: bar.getBoundingClientRect().top, ctl: [...bar.querySelectorAll('button')].every((b) => b.getAttribute('aria-label')) };
   });
   assert.ok(glass.layers && /blur\(7px\)/.test(glass.blur) && glass.top > 0 && glass.ctl, JSON.stringify(glass));
+  await page.evaluate(() => { document.documentElement.dataset.material = 'liquid'; document.documentElement.dataset.contrast = 'more'; });
+  const accessibleGlass = await page.evaluate(() => {
+    const overlay = getComputedStyle(document.querySelector('.lg-overlay'));
+    const ctx = document.createElement('canvas').getContext('2d');
+    ctx.fillStyle = overlay.backgroundColor; ctx.fillRect(0, 0, 1, 1);
+    return { filter: getComputedStyle(document.querySelector('.lg-filter')).display, alpha: ctx.getImageData(0, 0, 1, 1).data[3], opacity: overlay.opacity };
+  });
+  assert.equal(accessibleGlass.filter, 'none', 'increased contrast disables the toolbar blur');
+  assert.equal(accessibleGlass.alpha, 255, 'increased contrast uses an opaque reading surface');
+  assert.equal(accessibleGlass.opacity, '1');
+  await page.evaluate(() => { document.querySelector('.lg-overlay').style.forcedColorAdjust = 'none'; });
+  await page.emulateMedia({ forcedColors: 'active' });
+  const forcedGlass = await page.evaluate(() => {
+    const probe = document.createElement('div'); probe.style.background = 'Canvas'; document.body.appendChild(probe);
+    const result = [getComputedStyle(document.querySelector('.lg-overlay')).backgroundColor, getComputedStyle(probe).backgroundColor];
+    probe.remove(); return result;
+  });
+  assert.equal(forcedGlass[0], forcedGlass[1], 'forced colors override the increased-contrast tint');
+  await page.emulateMedia({ forcedColors: 'none' });
+  await page.evaluate(() => { delete document.documentElement.dataset.contrast; });
 
   // ---- the agent's actions run against the real parsed PDF ----------------------------------------------
   const text = await page.evaluate(() => window.__handlers['reader.text.v1']({}));
