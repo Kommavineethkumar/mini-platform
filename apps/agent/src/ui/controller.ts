@@ -29,7 +29,7 @@ import { splitFiles } from "../core/files";
 import { MemoryEngine, runDream, type ChatForget, type MemoryContext, type MemoryType, type SaveResult, type ScopeKind } from "../core/memory";
 import { readSettings } from "../core/settings";
 import { parseSlash, skillAttachment } from "../core/skills";
-import { AgentStore, K, convSummary, titleFrom } from "../core/store";
+import { AgentStore, K, QUEUED_FRESH_MS, convSummary, titleFrom } from "../core/store";
 import { parseGoalCommand } from "../core/templates";
 import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunOptions, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo } from "../core/types";
 import { asActions, asModels, asProviderGroups, modelKey, parseModelKey, windowFor } from "../platform/common";
@@ -57,8 +57,6 @@ export * from "./uiState";
 export { recipeIdFor } from "./controllerBots";
 
 const STOP_KEY = K.stop;
-/** A waiting start older than this is from a view that is gone. */
-const QUEUED_FRESH_MS = 20_000;
 /** While the Tasks view is open, a burst of run events refreshes it once, this long after the last one. */
 const TASKS_REFRESH_MS = 300;
 /** Said when a kept message was admitted into a run that may have taken it: only the person can say what happened. */
@@ -189,6 +187,7 @@ export class Controller {
   /** The attachment chips of chats that are not open (`undefined` is the new chat): they belong to that chat's draft. */
   private chipsOf = new Map<string | undefined, ContextAttachment[]>();
   private lastQueued = "";
+  private queuedWrite: Promise<void> = Promise.resolve();
   async refreshBackgroundTasks(run: Run, killId?: string) {
     if (killId) await this.platform.bgKill?.(killId);
     for (const task of run.bgTasks ?? []) if (task.state === "running") await refreshBg(this.platform, task);
@@ -3972,8 +3971,17 @@ export class Controller {
     return this.tasksLoading;
   }
 
-  /** Publish this view's runs that wait for a slot so the Tasks view in any pane lists them. */
-  private async publishQueued() {
+  /**
+   * Publish this view's runs that wait for a slot so the Tasks view in any pane lists them. One write at a time, each
+   * reading the sessions when its turn comes: every run waits for a moment, and two overlapping writes landing out of
+   * order would put a finished run's entry back with nothing left to take it away.
+   */
+  private publishQueued(): Promise<void> {
+    this.queuedWrite = this.queuedWrite.then(() => this.writeQueued());
+    return this.queuedWrite;
+  }
+
+  private async writeQueued() {
     const mine: QueuedTask[] = [];
     for (const sess of this.allSessions()) {
       const st = sess.snapshot;
