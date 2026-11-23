@@ -164,8 +164,9 @@ input[role="switch"]:focus-visible { outline: 2px solid var(--focus-ring); outli
 }
 
 /* ------------------------------------------------------------------ reflow */
-.reflow { box-sizing: border-box; max-width: 42rem; margin: 0 auto; padding: calc(74px + env(safe-area-inset-top)) max(20px, env(safe-area-inset-left)) calc(72px + env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-right)); background: var(--page-bg); color: var(--ink-read); font-family: "Iowan Old Style", "Charter", "Georgia", "Noto Serif", serif; hyphens: auto; overflow-wrap: break-word; min-height: 100%; }
-/* A size container, so the last page can be as tall as the pane less the reading line (`cqh`, see `Reflow` in
+/* --reflow-end: the reading article's bottom padding; the last page's minimum height (`LAST_PAGE` in Reflow.tsx) subtracts it. */
+.reflow { --reflow-end: calc(72px + env(safe-area-inset-bottom)); box-sizing: border-box; max-width: 42rem; margin: 0 auto; padding: calc(74px + env(safe-area-inset-top)) max(20px, env(safe-area-inset-left)) var(--reflow-end) max(20px, env(safe-area-inset-right)); background: var(--page-bg); color: var(--ink-read); font-family: "Iowan Old Style", "Charter", "Georgia", "Noto Serif", serif; hyphens: auto; overflow-wrap: break-word; min-height: 100%; }
+/* A size container, so the last page can be as tall as the pane less the reading line and `--reflow-end` (`cqh`, see `Reflow` in
    Reflow.tsx). The pane's size comes from the flex column, never from what it holds, so the containment changes nothing else. */
 .reader[data-view="reflow"] .stage { background: var(--page-bg); container-type: size; }
 .reflow .rtitle { font-family: var(--font-display); font-size: 1.6em; line-height: 1.2; margin: 0 0 1.2em; letter-spacing: -.01em; }

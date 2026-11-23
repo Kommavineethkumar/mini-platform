@@ -148,8 +148,8 @@ function run(name, body) {
           return { page: Number(p.dataset.page), fx: (x - b.left) / b.width, fy: (y - b.top) / b.height };
         },
         percent: () => document.querySelector('button[aria-label^="Zoom "] .tool-text')?.textContent ?? null,
-        /** The reading view's first page block that starts in the visible area. A jump puts its page 84 px below the top
-         *  (`scrollWithin` in Reflow.tsx), so the tail of the page before may show above it. */
+        /** The reading view's first page block that starts in the visible area. A jump puts its page on the reading line
+         *  (`READING_LINE`, `scrollWithin` in Reflow.tsx), so the tail of the page before may show above it. */
         readingTop() {
           const s = stage(), top = s.getBoundingClientRect().top + s.clientTop;
           const section = [...document.querySelectorAll('article.reflow .rpage')].find((b) => b.getBoundingClientRect().top >= top - 1);

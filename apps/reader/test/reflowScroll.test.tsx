@@ -266,6 +266,11 @@ describe("reflowPageAt after a placement", () => {
         place("b150", height, nudge);
         expect(reflowPageAt(scroller)).toBe(150);
       });
+      it(`names a placed block's page when the block's top is 2 px above its section's end (pane ${height} px, ${nudge} px off)`, () => {
+        at.b150 = at[151]! - 2;
+        place("b150", height, nudge);
+        expect(reflowPageAt(scroller)).toBe(150);
+      });
     }
   }
 

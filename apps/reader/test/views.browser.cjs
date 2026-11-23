@@ -284,31 +284,46 @@ run('views', async ({ page, openDoc, goto, readerInfo, frames, topPage, topOf, u
     await page.setViewportSize(size);
   }
 
-  // (V16) the end of the document: a jump to the last page reports it; so does wheeling to the very end from 5 pages back
+  // (V16) the end of the document: a jump to the last page reports it; so does wheeling to the very end from 5 pages
+  // back, which leaves the last page's top on the reading line (not above it) and its text under the floating toolbar's
+  // foot, in the default pane and in a 300 px one (where the last pages are furthest from the line)
   await goto(last);
   await reports(`after a jump to page ${last}, the last`, last);
   assert.equal(await lineAt(), last, `after a jump to page ${last}, it holds the reading line ${JSON.stringify(await readingTop())}`);
-  await goto(last - 5);
-  await until(`page ${last - 5} to hold the reading line`, (k) => window.__lineAt() === k, last - 5);
-  await reports(`after a jump to page ${last - 5}`, last - 5);
-  const pane = await page.locator('main.stage').boundingBox();
-  await page.mouse.move(pane.x + pane.width / 2, pane.y + pane.height / 2);
-  await page.mouse.wheel(0, 5000);
-  await until('the wheel to scroll the reading view to its end', () => {
-    const s = document.querySelector('main.stage');
-    return s.scrollTop >= s.scrollHeight - s.clientHeight - 1;
-  });
-  await reports(`scrolled to the very end from page ${last - 5}`, last);
-  const tail = await page.evaluate((k) => {
-    const r = document.querySelector('main.stage').getBoundingClientRect(), b = document.querySelector(`article.reflow .rpage[data-page="${k}"] [data-block-id]`).getBoundingClientRect();
-    return { top: b.top - r.top, bottom: b.bottom - r.top, pane: r.height };
-  }, last);
-  assert.ok(tail.top >= 0 && tail.bottom <= tail.pane, `at the very end, page ${last}'s text is in view ${JSON.stringify(tail)}`);
+  const toTheEnd = async (label) => {
+    await goto(last - 5);
+    await until(`${label}, page ${last - 5} to hold the reading line`, (k) => window.__lineAt() === k, last - 5);
+    await reports(`${label}, after a jump to page ${last - 5}`, last - 5);
+    const pane = await page.locator('main.stage').boundingBox();
+    await page.mouse.move(pane.x + pane.width / 2, pane.y + pane.height / 2);
+    await page.mouse.wheel(0, 5000);
+    await until(`${label}, the wheel to scroll the reading view to its end`, () => {
+      const s = document.querySelector('main.stage');
+      return s.scrollTop >= s.scrollHeight - s.clientHeight - 1;
+    });
+    await reports(`${label}, scrolled to the very end from page ${last - 5}`, last);
+    const end = await page.evaluate((k) => {
+      const s = document.querySelector('main.stage'), r = s.getBoundingClientRect();
+      const section = document.querySelector(`article.reflow .rpage[data-page="${k}"]`).getBoundingClientRect();
+      const text = document.querySelector(`article.reflow .rpage[data-page="${k}"] [data-block-id]`).getBoundingClientRect();
+      const bar = document.querySelector('[role="toolbar"]').getBoundingClientRect();
+      return { sectionTop: section.top - r.top, textTop: text.top, textBottom: text.bottom, barFoot: bar.bottom, paneBottom: r.bottom, line: window.__reading.READING_LINE };
+    }, last);
+    assert.ok(Math.abs(end.sectionTop - end.line) <= 0.5, `${label}, at the very end page ${last}'s top is on the reading line ${JSON.stringify(end)}`);
+    assert.ok(end.textTop >= end.barFoot && end.textBottom <= end.paneBottom, `${label}, at the very end page ${last}'s text starts below the toolbar and is in view ${JSON.stringify(end)}`);
+  };
+  await toTheEnd('in the default pane');
+  await page.setViewportSize({ width: size.width, height: 300 });
+  try {
+    await toTheEnd('in a 300 px pane');
+  } finally {
+    await page.setViewportSize(size);
+  }
 
   // (V17) a block jump to the last block of a page, through the `reader.goto` agent call with a block id, reports the
   // block's page, and `r` then opens the page view on it. Smaller text (14 px, line spacing 1.45) brings a page's last
   // block within 36 px of its section's end, which put the next page's top above the line the page used to be read from
-  // (120 px down, 36 px under the line the block is placed on). Last in this file: the text size steps by 2 from 19 and
+  // before that line and the placement line were made one (`READING_LINE` in Reflow.tsx). Last in this file: the text size steps by 2 from 19 and
   // cannot be put back by keys.
   await goto(DEEP);
   await until(`page ${DEEP} to hold the reading line`, (k) => window.__lineAt() === k, DEEP);

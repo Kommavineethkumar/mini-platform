@@ -100,9 +100,10 @@ const LINE_SLACK = 1;
 export function readingLine(pane: HTMLElement): number {
   return pane.getBoundingClientRect().top + READING_LINE + LINE_SLACK;
 }
-/** The last page is at least the pane less the reading line tall (`cqh` of the reading pane, a size container), so a
- *  jump can bring it up to the line and the very end of the scroll leaves it holding the line, its text in view. */
-const LAST_PAGE = { minHeight: `calc(100cqh - ${READING_LINE}px)` };
+/** The last page is at least the pane (`cqh` of the reading pane, a size container) less the reading line and the
+ *  article's bottom padding (`--reflow-end`, styles.css) tall, so the very end of the scroll leaves its top exactly on
+ *  the line: a jump can bring it there, its label clears the toolbar, and no more space follows its text than that. */
+const LAST_PAGE = { minHeight: `calc(100cqh - ${READING_LINE}px - var(--reflow-end))` };
 
 /** Scroll position -> page number for a scroller that holds `.rpage[data-page]` sections: the section holding the
  *  reading line. */
