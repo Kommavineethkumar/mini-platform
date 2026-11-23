@@ -91,13 +91,27 @@ const UNREACHABLE_MARKERS: [&str; 6] = [
     "Could not read from remote repository",
 ];
 
+/// Lines git adds after the line that says what failed: a start to ignore, and one whole line to ignore.
+const HINT_LINES: (&[&str], &str) =
+    (&["Please make sure you have the correct access rights", "hint:"], "and the repository exists.");
+
+fn is_hint(line: &str) -> bool {
+    HINT_LINES.0.iter().any(|start| line.starts_with(start)) || line == HINT_LINES.1
+}
+
 fn error(message: &str, unreachable: bool) -> GitError {
     GitError { message: message.chars().take(MESSAGE_CHARS).collect(), unreachable }
 }
 
-/// The last non-empty stderr line, without any `Authorization:` value, cut to 300 characters.
+/// The last non-empty stderr line that is not git's closing hint (see `HINT_LINES`), without any
+/// `Authorization:` value, cut to 300 characters; `git failed` when no such line exists.
 fn safe_message(stderr: &str) -> String {
-    let line = stderr.lines().rev().map(str::trim).find(|l| !l.is_empty()).unwrap_or("git failed");
+    let line = stderr
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|l| !l.is_empty() && !is_hint(l))
+        .unwrap_or("git failed");
     let line = match line.to_ascii_lowercase().find("authorization:") {
         Some(at) => &line[..at + "authorization:".len()],
         None => line,
@@ -456,6 +470,43 @@ mod tests {
         let remote = Remote::Local { path: work.path().join("does-not-exist") };
         let err = fetch(&work.path().join("clone"), &remote, "main").await.unwrap_err();
         assert!(err.unreachable, "{}", err.message);
+        assert_ne!(err.message, "and the repository exists.");
+        let missing = work.path().join("does-not-exist");
+        assert!(!err.message.contains(missing.to_str().unwrap()), "{}", err.message);
+    }
+
+    #[test]
+    fn git_closing_hint_is_skipped_for_the_line_that_says_what_failed() {
+        let stderr = "fatal: '/data/knowledge/local/org/notes' does not appear to be a git repository\n\
+            fatal: Could not read from remote repository.\n\
+            \n\
+            Please make sure you have the correct access rights\n\
+            and the repository exists.\n";
+        assert_eq!(safe_message(stderr), "fatal: Could not read from remote repository.");
+    }
+
+    #[test]
+    fn output_of_only_hint_lines_is_git_failed() {
+        let stderr = "\nPlease make sure you have the correct access rights\n\nand the repository exists.\n\n";
+        assert_eq!(safe_message(stderr), "git failed");
+        assert_eq!(safe_message(""), "git failed");
+    }
+
+    #[test]
+    fn a_single_fatal_line_is_returned_unchanged() {
+        let stderr = "fatal: couldn't find remote ref refs/heads/nope\n";
+        assert_eq!(safe_message(stderr), "fatal: couldn't find remote ref refs/heads/nope");
+    }
+
+    #[test]
+    fn an_authorization_value_is_removed_from_the_message() {
+        let stderr = "fatal: x\nsent header Authorization: Basic abc123\n";
+        assert_eq!(safe_message(stderr), "sent header Authorization:");
+    }
+
+    #[test]
+    fn a_hint_line_after_the_fatal_line_is_skipped() {
+        assert_eq!(safe_message("fatal: x\nhint: something\n"), "fatal: x");
     }
 
     #[test]

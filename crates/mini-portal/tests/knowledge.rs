@@ -1022,6 +1022,8 @@ fn the_same_local_name_in_another_organisation_never_reads_the_first_ones_reposi
     let message = b["lastError"]["message"].as_str().unwrap_or_default();
     assert!(!message.is_empty(), "{b}");
     assert!(!message.contains(w.org.as_str()), "{b}");
+    assert_ne!(message, "and the repository exists.", "{b}");
+    assert!(!message.contains(data_dir(&p).to_str().unwrap()), "{b}");
     assert!(b["unreachableSince"].is_number(), "{b}");
     assert_eq!(b["counts"]["entries"], 0, "{b}");
     assert_eq!(b["indexedCommit"], Value::Null, "{b}");
