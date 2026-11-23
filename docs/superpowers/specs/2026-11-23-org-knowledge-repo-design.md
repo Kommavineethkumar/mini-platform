@@ -1,6 +1,6 @@
 # Organisation knowledge in a git repository — design
 
-Date: 2026-11-23. Branch: `org-knowledge-repo`. Status: design, waiting for approval.
+Date: 2026-11-23. Branch: `org-knowledge-repo`. Status: design approved 2026-11-23; not built.
 
 ## Intent
 
@@ -228,7 +228,7 @@ credential.
 - **Connecting.** An org owner gives a URL, a branch, and either an access
   token or the path of an SSH key on the portal machine. The portal keeps
   the token the way it keeps model provider keys today: in the org's
-  configuration, masked whenever it is read back (see "Open for you", 1).
+  configuration, masked whenever it is read back (see "Decided by you", 1).
 - **No remote.** If nothing is connected, the portal creates the repository
   on its own disk the first time someone writes an entry. Connecting a
   remote later pushes what is there.
@@ -505,17 +505,20 @@ the first one that changes the host and the Agent app.
 13. An archived project's folder is read-only and its open proposals close.
     A member who has left keeps their open proposals.
 
-## Open for you
+## Decided by you
 
-1. **How the repository token is kept.** The portal keeps model provider
-   keys in the org's configuration and masks them when read back. I found no
-   encryption code in the portal source, although
-   `docs/design/portal-realtime-and-gateway.md` describes those keys as
-   encrypted. I have not traced every path, so treat that as a finding to
-   confirm, not a verdict. The choice: keep the repository token the same
-   way and fix both together as separate work, or accept only an SSH key
-   file that the person running the portal places on the machine, so the
-   portal's database never holds a repository secret.
+1. **How the repository token is kept: the same way as model provider
+   keys.** In the org's configuration, never returned to a client, masked
+   whenever it is read back. An SSH key path on the portal machine is also
+   accepted, for owners who prefer it.
+
+   A finding that goes with this decision: I found no encryption code in the
+   portal source, although `docs/design/portal-realtime-and-gateway.md`
+   describes provider keys as encrypted. I have not traced every path, so it
+   is a finding to confirm, not a verdict. If it holds, the repository token
+   is stored in plain text in the database like the provider keys, and
+   encrypting both is separate work outside this design. The plan's first
+   task confirms or corrects this before any token is stored.
 
 ## Left to the builder
 
