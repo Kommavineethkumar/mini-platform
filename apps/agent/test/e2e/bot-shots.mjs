@@ -391,6 +391,44 @@ async function keysToStudio(t) {
   });
 }
 
+/** Starting the bot fresh: the question, the emptied chat, the filed chat on the profile, and that chat opened to read. Last, since it empties the chat. */
+async function startingFresh(t) {
+  const { page, f, shot, reach, button } = t;
+  await reach("the Start fresh question", async () => {
+    await openScout(t);
+    await f.getByText("Hello! I'm Mini's agent", { exact: false }).first().waitFor({ timeout: 8000 });
+    await button("More for Scout").click({ timeout: 8000 });
+    await f.getByRole("menuitem", { name: "Start fresh" }).click({ timeout: 8000 });
+    await f.getByRole("alertdialog", { name: /Start fresh with Scout/ }).waitFor({ timeout: 8000 });
+    await sleep(300);
+  });
+  await shot("20-start-fresh-question");
+  await reach("the bot's chat, emptied", async () => {
+    await f.getByRole("alertdialog").getByRole("button", { name: "Start fresh", exact: true }).click({ timeout: 8000 });
+    await f.getByRole("alertdialog").waitFor({ state: "hidden", timeout: 8000 });
+    await f.getByText("Hello! I'm Mini's agent", { exact: false }).first().waitFor({ state: "hidden", timeout: 8000 });
+    await sleep(600);
+  });
+  await shot("21-chat-after-fresh");
+  await reach("the filed chat on the bot's profile", async () => {
+    await f.locator(".bot-presence-who").click({ timeout: 8000 });
+    const past = f.getByRole("region", { name: "Past chats" });
+    await past.getByRole("button", { name: /^Read / }).first().waitFor({ timeout: 8000 });
+    await past.scrollIntoViewIfNeeded();
+    await sleep(400);
+  });
+  await shot("22-profile-past-chats");
+  await reach("the filed chat, opened to read", async () => {
+    await f.getByRole("region", { name: "Past chats" }).getByRole("button", { name: /^Read / }).first().click({ timeout: 8000 });
+    const reader = f.getByRole("dialog", { name: /^Past chat:/ });
+    await reader.getByText("Hello! I'm Mini's agent", { exact: false }).first().waitFor({ timeout: 8000 });
+    if (await reader.locator("textarea, input, [contenteditable]").count()) problems.push(`starting fresh (${t.size}): the filed chat can be typed into`);
+    await sleep(400);
+  });
+  await shot("23-past-chat-read");
+  await page.keyboard.press("Escape");
+}
+
 /** Tab until the keyboard is on the thing wanted, the way a person would; says so when what it lands on does not show it. */
 function keys({ page, frame, size }) {
   const at = () => frame().evaluate(focused);
@@ -407,7 +445,7 @@ function keys({ page, frame, size }) {
   return { at, tabTo };
 }
 
-const JOURNEY = [["meeting", meeting], ["creating", creating], ["talking", talking], ["studio settings", studioSettings], ["studio work", studioWork], ["keyboard to the chat", keysToChat], ["keyboard in the Studio", keysToStudio]];
+const JOURNEY = [["meeting", meeting], ["creating", creating], ["talking", talking], ["studio settings", studioSettings], ["studio work", studioWork], ["keyboard to the chat", keysToChat], ["keyboard in the Studio", keysToStudio], ["starting fresh", startingFresh]];
 
 try {
   for (const size of Object.keys(SIZES).filter((s) => !process.env.SIZE || s === process.env.SIZE)) {
