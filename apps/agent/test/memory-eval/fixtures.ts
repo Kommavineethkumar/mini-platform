@@ -75,6 +75,34 @@ export const RECALL_HARD: { q: string; want: string[] }[] = [
   { q: "how are bills sent to customers", want: ["invoices"] },
 ];
 
+/**
+ * Other words each corpus item could be asked for by, as a model would write them when saving the item: from the item's own text,
+ * without seeing any question. Every main item has some, so the noise aliases add is measured along with what they find.
+ * Do not add a word here because a question in RECALL_HARD uses it.
+ */
+export const ALIASES: Record<string, string[]> = {
+  style: ["concise", "brief replies", "response format"],
+  staging: ["test environment", "pre-production", "AWS region"],
+  deploy: ["release schedule", "shipping", "rollout"],
+  invoices: ["billing", "bills", "accounts receivable"],
+  commits: ["git", "version control"],
+  template: ["quarterly review", "QBR"],
+  home: ["city", "location", "address", "residence"],
+  birthday: ["family", "sibling"],
+  dark: ["theme", "appearance", "colour scheme"],
+  lead: ["manager", "boss", "supervisor"],
+  db: ["SQL", "data store"],
+  restart: ["reboot", "service", "daemon"],
+  travel: ["flights", "plane", "food on trips"],
+  acme: ["renewal", "contract", "client"],
+  sync: ["meeting", "calendar", "designers"],
+  ts: ["coding standards", "tsconfig"],
+  site: ["website", "framework", "landing page"],
+  expenses: ["reimbursement", "receipts"],
+  coffee: ["drink", "cafe", "beverage"],
+  branch: ["git branch", "release line"],
+};
+
 /** Questions the memory has nothing about: nothing should be injected for them. */
 export const NO_ANSWER: string[] = ["what is the weather on Mars", "translate this sentence into French", "how many moons does Jupiter have", "what is the capital of Australia", "tell me a joke"];
 

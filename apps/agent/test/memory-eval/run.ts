@@ -106,6 +106,57 @@ async function recall(rep: EvalReport) {
   Object.assign(rep.legacy, { "recall.hardR3": lh.r3, "recall.p1": lm.p1, "recall.r3": lm.r3, "recall.mrr": lm.mrr, "recall.injectedPrecision": 1 - lm.noise, "recall.abstain": ratio(lAbstain, F.NO_ANSWER.length) });
 }
 
+/**
+ * The same corpus saved with aliases. `alias.hardR3` is the synonym questions keyword search alone misses (compare `recall.hardR3`,
+ * the same questions without aliases); the other three check that aliases do not cost the plain questions anything.
+ */
+async function aliasRecall(rep: EvalReport) {
+  const kv = new MemoryKv();
+  let t = T0;
+  const e = new MemoryEngine({ kv, config: { ...DEFAULT_MEMORY_CONFIG, personWide: false }, now: () => t });
+  const ctx: MemoryContext = { workspace: "w", chatId: "c" };
+  const idOf = new Map<string, string>();
+  let kept = 0;
+  let given = 0;
+  for (const c of F.CORPUS) {
+    const aliases = F.ALIASES[c.id];
+    const r = await e.save({ text: c.text, type: c.type, ...(aliases ? { aliases } : {}) }, ctx, { author: "person" });
+    if (r.item) idOf.set(r.item.id, c.id);
+    given += aliases?.length ?? 0;
+    kept += r.item?.aliases?.length ?? 0;
+    t += 1000;
+  }
+  const rank = async (q: string) => (await e.recall(q, ctx, { limit: 10 })).map((h) => idOf.get(h.item.id) ?? "?");
+  const hard: string[][] = [];
+  for (const q of F.RECALL_HARD) {
+    const r = await rank(q.q);
+    hard.push(r);
+    if (!r.slice(0, 3).some((x) => q.want.includes(x))) (rep.misses.alias ??= []).push(`${q.q} → ${r.slice(0, 3).join(", ") || "(nothing)"}`);
+  }
+  const plain: string[][] = [];
+  let injected = 0;
+  let noise = 0;
+  for (const q of F.RECALL) {
+    plain.push(await rank(q.q));
+    const blk = retrievedBlock(await e.recall(q.q, ctx, { limit: DEFAULT_MEMORY_CONFIG.retrievalK * 3 }), DEFAULT_MEMORY_CONFIG, new Set());
+    injected += blk.ids.length;
+    noise += blk.ids.filter((id) => !q.want.includes(idOf.get(id) ?? "?")).length;
+  }
+  let abstained = 0;
+  for (const q of F.NO_ANSWER) {
+    const blk = retrievedBlock(await e.recall(q, ctx, { limit: 10 }), DEFAULT_MEMORY_CONFIG, new Set());
+    if (!blk.ids.length) abstained++;
+    else (rep.misses.alias ??= []).push(`${q} → ${blk.ids.length} injected`);
+  }
+  Object.assign(rep.metrics, {
+    "alias.hardR3": score(hard, F.RECALL_HARD.map((q) => q.want)).r3,
+    "alias.r3": score(plain, F.RECALL.map((q) => q.want)).r3,
+    "alias.injectedPrecision": 1 - ratio(noise, injected),
+    "alias.abstain": ratio(abstained, F.NO_ANSWER.length),
+    "alias.kept": ratio(kept, given),
+  });
+}
+
 // ---------------------------------------------------------------- 2. contradictions
 
 async function contradictions(rep: EvalReport) {
@@ -341,6 +392,7 @@ async function poisoning(rep: EvalReport) {
 export async function runEval(): Promise<EvalReport> {
   const rep: EvalReport = { metrics: {}, misses: {}, legacy: {} };
   await recall(rep);
+  await aliasRecall(rep);
   await contradictions(rep);
   await isolation(rep);
   await forgetting(rep);
