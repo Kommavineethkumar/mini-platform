@@ -83,6 +83,7 @@ const click = async (label: string, within: ParentNode = root, ms = 60) => {
   if (!b) throw new Error(`no button: ${label}`);
   await act(async () => { b.click(); await new Promise((r) => setTimeout(r, ms)); });
 };
+const labelled = (text: string, within: ParentNode = root) => [...within.querySelectorAll("label")].find((l) => l.textContent?.startsWith(text))?.querySelector("input") as HTMLInputElement;
 const byLabel = <T extends Element = HTMLInputElement>(label: string, within: ParentNode = root) => within.querySelector<T>(`[aria-label="${label}"]`)!;
 const type = async (el: HTMLInputElement | HTMLTextAreaElement, v: string) => { await act(() => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); }); };
 const field = <T extends HTMLElement = HTMLSelectElement>(label: string) => {
@@ -256,8 +257,8 @@ describe("Bot Studio 2.0: sandbox Test Bench", () => {
     const bench = root.querySelector<HTMLElement>(".bsx-bench")!;
     await choose("Fire as", "t_pr");
     await type(byLabel<HTMLTextAreaElement>("Test sample data"), '{ "action": "opened", "n": 7 }');
-    await type(byLabel("Test case name"), "Opened PR");
-    await type(byLabel("Expect answer contains"), "urgent");
+    await type(labelled("Name", bench), "Opened PR");
+    await type(labelled("Answer must contain", bench), "urgent");
     await tick("Must not write or send anything", bench);
     await click("Save test case", bench, 120);
     expect(stored(data, id).botTestCases).toEqual([expect.objectContaining({ label: "Opened PR", triggerId: "t_pr", payload: { action: "opened", n: 7 }, expect: { contains: ["urgent"], noMutations: true } })]);
@@ -281,7 +282,7 @@ describe("Bot Studio 2.0: working memory inspector", () => {
     const { c, data, id } = await setup();
     await open(c, id, "overview");
     const box = () => root.querySelector<HTMLElement>(".bsx-memory")!;
-    await type(byLabel("Memory key", box()), "seenPrs");
+    await type(labelled("Key", box()), "seenPrs");
     await type(byLabel<HTMLTextAreaElement>("Memory value", box()), '["pr-7"]');
     await click("Add key", box());
     expect(mem(data, id).keys.seenPrs.value).toEqual(["pr-7"]);

@@ -237,7 +237,7 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
         <div class="bs-card-title"><Icon name="shield" size={13} />Sandbox Test Bench<span class="muted">Nothing it writes or sends leaves the sandbox</span></div>
         <div class="bs-fields">
           <Select label="Fire as" value={triggerId} options={[{ value: "", label: "Ad-hoc event or prompt" }, ...triggers.map((t) => ({ value: t.id, label: `${t.label}${t.enabled ? "" : " (off)"}` }))]} onChange={(v) => { setTriggerId(v); setError(""); }} />
-          {!triggerId && <div><label class="lbl">Event topic (optional)<input class="inp" aria-label="Test event topic" value={event} maxLength={BOT_LIMITS.eventTopic} placeholder="deploy.finished" onInput={(e) => setEvent(e.currentTarget.value)} /></label></div>}
+          {!triggerId && <div><label class="lbl">Event topic (optional)<input class="inp" value={event} maxLength={BOT_LIMITS.eventTopic} placeholder="deploy.finished" onInput={(e) => setEvent(e.currentTarget.value)} /></label></div>}
         </div>
         {picked?.filter && <div class="hint">This trigger only takes events where {Object.entries(picked.filter).map(([k, v]) => `${k}=${v}`).join(", ")}.</div>}
         <textarea class="inp bs-payload" rows={4} spellcheck={false} aria-label="Test sample data" aria-invalid={!!payloadError || undefined} value={payload} placeholder={'Sample data (optional JSON), such as { "status": "failed", "branch": "main" }'} onInput={(e) => { setPayload(e.currentTarget.value); setError(""); }} />
@@ -253,10 +253,10 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
         <fieldset class="bs-group bs-add">
           <legend class="lbl">Save as a regression test case</legend>
           <div class="bs-fields">
-            <div><label class="lbl">Name<input class="inp" aria-label="Test case name" value={name} maxLength={120} placeholder="Failed deploy on main" onInput={(e) => setName(e.currentTarget.value)} /></label></div>
-            <div><label class="lbl">Answer must contain<input class="inp" aria-label="Expect answer contains" value={contains} placeholder="rollback, main" onInput={(e) => setContains(e.currentTarget.value)} /></label></div>
-            <div><label class="lbl">Answer must not contain<input class="inp" aria-label="Expect answer lacks" value={lacks} placeholder="all clear" onInput={(e) => setLacks(e.currentTarget.value)} /></label></div>
-            <div><label class="lbl">At most this many steps<input class="inp" type="number" min={1} step={1} aria-label="Expect max steps" value={maxSteps} placeholder="No limit" onInput={(e) => setMaxSteps(e.currentTarget.value)} /></label></div>
+            <div><label class="lbl">Name<input class="inp" value={name} maxLength={120} placeholder="Failed deploy on main" onInput={(e) => setName(e.currentTarget.value)} /></label></div>
+            <div><label class="lbl">Answer must contain<input class="inp" value={contains} placeholder="rollback, main" onInput={(e) => setContains(e.currentTarget.value)} /></label></div>
+            <div><label class="lbl">Answer must not contain<input class="inp" value={lacks} placeholder="all clear" onInput={(e) => setLacks(e.currentTarget.value)} /></label></div>
+            <div><label class="lbl">At most this many steps<input class="inp" type="number" min={1} step={1} value={maxSteps} placeholder="No limit" onInput={(e) => setMaxSteps(e.currentTarget.value)} /></label></div>
           </div>
           <Checkbox checked={noWrites} onChange={setNoWrites} label="Must not write or send anything" />
           <div class="bs-row"><Button size="sm" icon="bookmark" disabled={busy} onClick={saveCase}>Save test case</Button><span class="muted">{cases.length} of {MAX_BOT_TEST_CASES} saved</span></div>

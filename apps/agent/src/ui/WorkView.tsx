@@ -121,6 +121,7 @@ export function BotWorkSettings({ c, conv }: { c: Controller; conv: Conversation
   const [accepts, setAccepts] = useState<AcceptsFrom>(conv.botAcceptsFrom ?? "owner");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
+  const [assignError, setAssignError] = useState("");
   useEffect(() => { setAccepts(conv.botAcceptsFrom ?? "owner"); }, [conv.botAcceptsFrom]);
   const save = async (on: boolean, from: AcceptsFrom) => {
     setBusy(true);
@@ -130,6 +131,16 @@ export function BotWorkSettings({ c, conv }: { c: Controller; conv: Conversation
       setNote(on ? "Registered: tasks can be assigned to it on the team's boards." : "Off: nobody can give it new tasks.");
     } catch (e) {
       setNote(`Not saved: ${e instanceof Error ? e.message : String(e)}`);
+    } finally { setBusy(false); }
+  };
+  // The switch shows what is saved: a failed save is said next to it and the box goes back to the saved state.
+  const assign = async (want: boolean) => {
+    setBusy(true);
+    setAssignError("");
+    try {
+      await c.setBotMayAssign(conv.id, want);
+    } catch (e) {
+      setAssignError(`Not saved: ${e instanceof Error ? e.message : String(e)}`);
     } finally { setBusy(false); }
   };
   const on = !!conv.botTakesWork;
@@ -149,10 +160,11 @@ export function BotWorkSettings({ c, conv }: { c: Controller; conv: Conversation
             {ACCEPTS_FROM.map((a) => <option value={a} key={a}>{ACCEPTS_TEXT[a]}</option>)}
           </select>
           <label class="bs-row">
-            <input type="checkbox" checked={!!conv.botMayAssign} disabled={busy} onChange={(e) => void c.setBotMayAssign(conv.id, (e.target as HTMLInputElement).checked)} />
+            <input type="checkbox" checked={!!conv.botMayAssign} disabled={busy} onChange={(e) => void assign((e.target as HTMLInputElement).checked)} />
             <span>May assign work</span>
           </label>
           <div class="hint">A lead bot: it may split a task it is given into subtasks for your other bots that take work, at most three levels deep.</div>
+          {assignError && <div class="bs-error" role="alert">{assignError}</div>}
           {note && <div class="muted" role="status">{note}</div>}
         </>
       )}
@@ -219,12 +231,18 @@ function TaskActions({ c, t, held }: { c: Controller; t: WorkTask; held?: string
 export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) {
   const [runs, setRuns] = useState<ScheduledRun[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ id: string; text: string } | undefined>();
   const load = () => c.scheduledRuns().then(setRuns, () => setRuns([]));
   useEffect(() => { void load(); }, [bots]);
   if (!runs.length) return null;
   const act = async (r: ScheduledRun, start: boolean) => {
     setBusy(r.id);
-    try { await (start ? c.startScheduledRun(r.botId, r.id) : c.dismissScheduledRun(r.botId, r.id)); } finally { setBusy(null); void load(); }
+    setFailure(undefined);
+    try {
+      await (start ? c.startScheduledRun(r.botId, r.id) : c.dismissScheduledRun(r.botId, r.id));
+    } catch (e) {
+      setFailure({ id: r.id, text: `${start ? "Could not start" : "Could not dismiss"} “${r.label}”: ${e instanceof Error ? e.message : String(e)}` });
+    } finally { setBusy(null); void load(); }
   };
   return (
     <section class="ag-mail-bot" aria-label="Scheduled runs waiting for you">
@@ -238,6 +256,7 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) 
             <span class="muted">due {ago(r.scheduledAt)}</span>
             <Button size="sm" kind="primary" disabled={busy === r.id} onClick={() => void act(r, true)}>Start</Button>
             <Button size="sm" kind="ghost" disabled={busy === r.id} onClick={() => void act(r, false)}>Dismiss</Button>
+            {failure?.id === r.id && <span class="bs-error" role="alert">{failure.text}</span>}
           </li>
         ))}
       </ul>

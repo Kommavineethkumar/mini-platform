@@ -27,6 +27,7 @@ const tick = () => act(async () => { await new Promise((r) => setTimeout(r, 30))
 const mount = (node: preact.VNode) => { const root = document.createElement("div"); document.body.appendChild(root); act(() => render(node, root)); return root; };
 const byText = (t: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === t);
 const byLabel = (t: string) => document.querySelector<HTMLElement>(`[aria-label="${t}"]`);
+const field = (text: string) => [...document.querySelectorAll("label")].find((l) => l.textContent?.startsWith(text))?.querySelector("input") as HTMLInputElement;
 const dialog = () => document.querySelector('[role="alertdialog"]');
 const type = (el: HTMLElement, value: string) => act(() => { (el as HTMLInputElement).value = value; el.dispatchEvent(new Event("input", { bubbles: true })); });
 const click = (el: Element | undefined | null) => act(() => { (el as HTMLElement).click(); });
@@ -105,11 +106,11 @@ describe("saving a test case", () => {
   it("keeps the name the person typed when the save fails, and says why", async () => {
     mocked.saveBotTestCases.mockRejectedValue(new Error("The host said no."));
     mount(<TestBench c={C} s={S} conv={conv([])} />);
-    await type(byLabel("Test event topic") as HTMLElement, "deploy.finished");
-    await type(byLabel("Test case name") as HTMLElement, "Deploy check");
+    await type(field("Event topic"), "deploy.finished");
+    await type(field("Name"), "Deploy check");
     await click(byText("Save test case"));
     await tick();
-    expect((byLabel("Test case name") as HTMLInputElement).value).toBe("Deploy check");
+    expect(field("Name").value).toBe("Deploy check");
     expect(document.querySelector('[role="alert"]')?.textContent).toContain("The host said no.");
   });
 
@@ -122,8 +123,8 @@ describe("saving a test case", () => {
     await click(byLabel("Run test case: Quick check"));
     await tick();
     expect(document.querySelector('[data-case="case1"]')?.textContent).toContain("Passed");
-    await type(byLabel("Test event topic") as HTMLElement, "b");
-    await type(byLabel("Test case name") as HTMLElement, "Quick check");
+    await type(field("Event topic"), "b");
+    await type(field("Name"), "Quick check");
     await click(byText("Save test case"));
     await tick();
     expect(document.querySelector('[data-case="case1"]')?.textContent).not.toContain("Passed");

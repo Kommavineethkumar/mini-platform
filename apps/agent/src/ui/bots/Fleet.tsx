@@ -8,6 +8,7 @@ import type { Controller, UiState } from "../controller";
 import { copyText } from "../copy";
 import { BotImportError, MAX_PACK_BYTES, applyBotImport, downloadPack, errText, exportBots, loadFleet, packFileName, previewBotImport, type BotImportResult, type BotRuntimeState } from "./actions";
 import { archetypeTemplate } from "./draft";
+import { LoadFailed } from "./LoadFailed";
 
 /** A bot's one-word state in the fleet, and the colour it is said in. */
 export interface FleetTone { tone: string; label: string }
@@ -99,7 +100,13 @@ export function PackImport({ c, onImported }: { c: Controller; onImported?: (ids
   const pick = async (f: File | undefined) => {
     if (!f) return;
     if (f.size > MAX_PACK_BYTES) { setResult({ ok: false, errors: [`The pack must be at most ${MAX_PACK_BYTES / 1024} KB.`] }); return; }
-    const raw = await f.text();
+    let raw: string;
+    try {
+      raw = await f.text();
+    } catch (e) {
+      setNote({ ok: false, text: errText(e) });
+      return;
+    }
     setText(raw);
     await preview(raw);
   };
@@ -157,11 +164,12 @@ export function PackImport({ c, onImported }: { c: Controller; onImported?: (ids
 /** The fleet at a glance. `onStart` opens the create flow on a template: a ready-made bot is made there, not on a click here. */
 export function FleetHome({ c, s, onSelect, onStart }: { c: Controller; s: UiState; onSelect: (id: string) => void; onStart: (template: string) => void }) {
   const [fleet, setFleet] = useState<BotRuntimeState[] | undefined>();
+  const [failed, setFailed] = useState<string | undefined>();
   const [rev, setRev] = useState(0);
   const stampOf = s.convs.filter((x) => x.bot).map((x) => `${x.id}:${x.updatedAt}`).join(",");
   useEffect(() => {
     let on = true;
-    void loadFleet(c).then((f) => { if (on) setFleet(f); }, () => { if (on) setFleet([]); });
+    void loadFleet(c).then((f) => { if (on) { setFailed(undefined); setFleet(f); } }, (e) => { if (on) setFailed(errText(e)); });
     return () => { on = false; };
   }, [stampOf, rev, s.deadLetters.length]);
   const list = fleet ?? [];
@@ -170,10 +178,12 @@ export function FleetHome({ c, s, onSelect, onStart }: { c: Controller; s: UiSta
     <div class="bsx-fleet">
       <section class="bs-card" aria-label="Fleet health">
         <div class="bs-card-title">Fleet home<Button size="sm" kind="ghost" icon="refresh" label="Refresh fleet" onClick={() => setRev((n) => n + 1)}>Refresh</Button></div>
-        <dl class="bsx-fleet-strip">
-          {stats.map(([k, v, t]) => <div class={`bs-stat${t ? ` ${t}` : ""}`} key={k} data-stat={k}><dt>{k}</dt><dd>{v}</dd></div>)}
-        </dl>
-        {!fleet ? <div class="muted" role="status"><Spinner size={10} /> Loading the fleet…</div> : list.length ? (
+        {failed === undefined && (
+          <dl class="bsx-fleet-strip">
+            {stats.map(([k, v, t]) => <div class={`bs-stat${t ? ` ${t}` : ""}`} key={k} data-stat={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+          </dl>
+        )}
+        {failed !== undefined ? <LoadFailed what="your bots" reason={failed} onRetry={() => setRev((n) => n + 1)} /> : !fleet ? <div class="muted" role="status"><Spinner size={10} /> Loading the fleet…</div> : list.length ? (
           <ul class="bsx-list bsx-fleet-list">
             {list.map((b) => {
               const t = fleetTone(b);

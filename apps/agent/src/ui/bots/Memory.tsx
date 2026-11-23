@@ -4,6 +4,7 @@ import { useEffect, useState } from "preact/hooks";
 import type { BotMemoryDoc, BotMemoryEntry, Conversation } from "../../core/types";
 import type { Controller } from "../controller";
 import { Confirm } from "./Confirm";
+import { LoadFailed } from "./LoadFailed";
 import { deleteBotMemory, errText, parseMemoryValue, readBotMemory, setBotMemory } from "./actions";
 
 type Kind = NonNullable<BotMemoryEntry["kind"]> | "";
@@ -19,13 +20,15 @@ export function MemoryInspector({ c, conv, running, rev = 0, onChanged }: { c: C
   const [editing, setEditing] = useState<string | undefined>();
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | undefined>();
+  const [retry, setRetry] = useState(0);
   const [asking, setAsking] = useState<string | undefined>();
   const [note, setNote] = useState<{ ok: boolean; text: string } | undefined>();
   useEffect(() => {
     let on = true;
-    void readBotMemory(c, conv.id).then((d) => { if (on) setDoc(d); }, () => { if (on) setDoc({ v: 2, keys: {}, updatedAt: 0 }); });
+    void readBotMemory(c, conv.id).then((d) => { if (on) { setFailed(undefined); setDoc(d); } }, (e) => { if (on) setFailed(errText(e)); });
     return () => { on = false; };
-  }, [conv.id, rev]);
+  }, [conv.id, rev, retry]);
   const act = async (fn: () => Promise<BotMemoryDoc>, done: string, after?: () => void) => {
     setBusy(true);
     setNote(undefined);
@@ -51,10 +54,13 @@ export function MemoryInspector({ c, conv, running, rev = 0, onChanged }: { c: C
   const seen = Object.entries(doc?.seen ?? {});
   const lock = busy || running;
   const why = running ? "Wait for the current run to finish" : undefined;
+  const whyId = `mem-why-${conv.id}`;
+  // An icon button has no room for the reason, so its name carries it.
+  const named = (name: string) => (why ? `${name} (${why.toLowerCase()})` : name);
   return (
     <section class="bsx-memory" aria-label="Working memory inspector">
       <div class="bs-card-title">Working memory{entries.length ? <span class="muted">{entries.length} key{entries.length === 1 ? "" : "s"}</span> : null}</div>
-      {!doc ? <div class="muted" role="status">Loading…</div> : entries.length ? (
+      {failed !== undefined ? <LoadFailed what={`what ${conv.title} keeps`} reason={failed} onRetry={() => setRetry((n) => n + 1)} /> : !doc ? <div class="muted" role="status">Loading…</div> : entries.length ? (
         <ul class="bsx-mem-list">
           {entries.map(([k, e]) => (
             <li class="bsx-mem-row" key={k} data-key={k}>
@@ -62,8 +68,8 @@ export function MemoryInspector({ c, conv, running, rev = 0, onChanged }: { c: C
                 <code class="bsx-mem-key">{k}</code>
                 {e.kind && <span class="bs-badge">{KINDS.find((x) => x.value === e.kind)?.label ?? e.kind}</span>}
                 <span class="muted bsx-mem-when">{when(e.updatedAt)}</span>
-                <IconButton icon="edit" label={`Edit memory key: ${k}`} disabled={lock} title={why} onClick={() => { setEditing(k); setDraft(show(e.value)); setNote(undefined); }} />
-                <IconButton icon="trash" label={`Delete memory key: ${k}`} disabled={lock} title={why} onClick={() => setAsking(k)} />
+                <IconButton icon="edit" label={named(`Edit memory key: ${k}`)} disabled={lock} onClick={() => { setEditing(k); setDraft(show(e.value)); setNote(undefined); }} />
+                <IconButton icon="trash" label={named(`Delete memory key: ${k}`)} disabled={lock} onClick={() => setAsking(k)} />
               </div>
               {editing === k ? (
                 <div class="bsx-mem-edit">
@@ -79,14 +85,15 @@ export function MemoryInspector({ c, conv, running, rev = 0, onChanged }: { c: C
         </ul>
       ) : <div class="muted">{conv.title} keeps nothing yet. Add a key to give it a starting point.</div>}
       {seen.length > 0 && <div class="hint">Already-seen lists: {seen.map(([n, items]) => `${n} (${items.length})`).join(", ")}.</div>}
+      {why && <div class="hint" id={whyId} role="status">{why}.</div>}
       <fieldset class="bs-group bs-add">
         <legend class="lbl">Add or replace a key</legend>
         <div class="bs-fields">
-          <div><label class="lbl">Key<input class="inp" aria-label="Memory key" value={key} maxLength={120} placeholder="lastCheckedAt" onInput={(e) => setKey(e.currentTarget.value)} /></label></div>
+          <div><label class="lbl">Key<input class="inp" value={key} maxLength={120} placeholder="lastCheckedAt" onInput={(e) => setKey(e.currentTarget.value)} /></label></div>
           <Select label="Kind" value={kind} options={KINDS} onChange={setKind} />
         </div>
         <textarea class="inp bs-payload" rows={2} spellcheck={false} aria-label="Memory value" value={value} placeholder={'Text, a number, or JSON such as ["pr-7", "pr-9"]'} onInput={(e) => setValue(e.currentTarget.value)} />
-        <div class="bs-row"><Button size="sm" icon="plus" disabled={lock} title={why} onClick={add}>Add key</Button></div>
+        <div class="bs-row"><Button size="sm" icon="plus" disabled={lock} describedBy={why ? whyId : undefined} onClick={add}>Add key</Button></div>
       </fieldset>
       {asking !== undefined && (
         <Confirm

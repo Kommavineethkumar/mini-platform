@@ -1,0 +1,123 @@
+// @vitest-environment happy-dom
+// The supporting panels tell the truth: a read that failed says so (and offers Retry) instead of showing the empty-state
+// words; a file that cannot be read shows why; a scheduled-run action or the "May assign work" switch that fails says so
+// next to the control and the control shows what is really saved.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Conversation } from "../src/core/types";
+import type { ScheduledRun } from "../src/core/schedule-queue";
+import type { Controller, UiState } from "../src/ui/controller";
+import * as actions from "../src/ui/bots/actions";
+import { FleetHome, PackImport } from "../src/ui/bots/Fleet";
+import { RunLedger } from "../src/ui/bots/Ledger";
+import { MemoryInspector } from "../src/ui/bots/Memory";
+import { BotWorkSettings, ScheduledRunsList } from "../src/ui/WorkView";
+
+vi.mock("../src/ui/bots/actions", async (orig) => ({
+  ...(await orig<typeof import("../src/ui/bots/actions")>()),
+  loadFleet: vi.fn(),
+  loadBotLedger: vi.fn(),
+  readBotMemory: vi.fn(),
+}));
+
+const mocked = vi.mocked(actions);
+const C = {} as unknown as Controller;
+const S = { convs: [], sessions: {}, runs: {}, deadLetters: [], tasks: { runs: [] } } as unknown as UiState;
+const tick = () => act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+const mount = (node: preact.VNode) => { const root = document.createElement("div"); document.body.appendChild(root); act(() => render(node, root)); return root; };
+const byText = (t: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === t);
+const click = (el: Element | undefined | null) => act(() => { (el as HTMLElement).click(); });
+const alertText = () => document.querySelector('[role="alert"]')?.textContent ?? "";
+const bot = { id: "b1", title: "Scout", bot: true } as unknown as Conversation;
+
+beforeEach(() => { vi.clearAllMocks(); });
+afterEach(() => { document.body.innerHTML = ""; });
+
+describe("a read that failed", () => {
+  it("in the fleet says it could not load, with Retry, and not 'No bots yet'", async () => {
+    mocked.loadFleet.mockRejectedValueOnce(new Error("The store is unreachable."));
+    mount(<FleetHome c={C} s={S} onSelect={() => {}} onStart={() => {}} />);
+    await tick();
+    expect(alertText()).toContain("Could not load");
+    expect(alertText()).toContain("The store is unreachable.");
+    expect(document.body.textContent).not.toContain("No bots yet");
+    mocked.loadFleet.mockResolvedValueOnce([]);
+    await click(byText("Retry"));
+    await tick();
+    expect(document.body.textContent).toContain("No bots yet");
+    expect(alertText()).toBe("");
+  });
+
+  it("in the run ledger says it could not load, with Retry, and not 'no ledger entries'", async () => {
+    mocked.loadBotLedger.mockRejectedValueOnce(new Error("The ledger is unreachable."));
+    mount(<RunLedger c={C} s={S} conv={bot} onLoad={() => {}} />);
+    await tick();
+    expect(alertText()).toContain("Could not load");
+    expect(alertText()).toContain("The ledger is unreachable.");
+    expect(document.body.textContent).not.toContain("no ledger entries");
+    expect(byText("Retry")).toBeTruthy();
+  });
+
+  it("in what a bot keeps says it could not load, with Retry, and not 'keeps nothing'", async () => {
+    mocked.readBotMemory.mockRejectedValueOnce(new Error("Memory is unreachable."));
+    mount(<MemoryInspector c={C} conv={bot} running={false} />);
+    await tick();
+    expect(alertText()).toContain("Could not load");
+    expect(alertText()).toContain("Memory is unreachable.");
+    expect(document.body.textContent).not.toContain("keeps nothing");
+    mocked.readBotMemory.mockResolvedValueOnce({ v: 2, keys: {}, updatedAt: 0 });
+    await click(byText("Retry"));
+    await tick();
+    expect(document.body.textContent).toContain("keeps nothing");
+  });
+});
+
+describe("choosing a pack file that cannot be read", () => {
+  it("shows why instead of an unhandled rejection", async () => {
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    mount(<PackImport c={C} />);
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]') as HTMLInputElement;
+    const bad = { size: 10, text: () => Promise.reject(new Error("The file could not be read.")) } as unknown as File;
+    Object.defineProperty(input, "files", { value: [bad] });
+    await act(() => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+    await tick();
+    process.off("unhandledRejection", unhandled);
+    expect(alertText()).toContain("The file could not be read.");
+    expect(unhandled).not.toHaveBeenCalled();
+  });
+});
+
+describe("Work", () => {
+  const run: ScheduledRun = { id: "r1", botId: "b1", label: "Morning check", source: "schedule", scheduledAt: Date.now() - 1000 } as unknown as ScheduledRun;
+
+  it("a scheduled run that fails to start says so next to it", async () => {
+    const c = { scheduledRuns: async () => [run], startScheduledRun: vi.fn().mockRejectedValue(new Error("Scout is busy.")), dismissScheduledRun: vi.fn(), state: { convs: [bot] } } as unknown as Controller;
+    mount(<ScheduledRunsList c={c} bots={1} />);
+    await tick();
+    await click(byText("Start"));
+    await tick();
+    expect(alertText()).toContain("Scout is busy.");
+    expect(byText("Start")?.disabled).toBe(false);
+  });
+
+  it("a scheduled run that fails to be dismissed says so next to it", async () => {
+    const c = { scheduledRuns: async () => [run], startScheduledRun: vi.fn(), dismissScheduledRun: vi.fn().mockRejectedValue(new Error("Could not drop it.")), state: { convs: [bot] } } as unknown as Controller;
+    mount(<ScheduledRunsList c={c} bots={1} />);
+    await tick();
+    await click(byText("Dismiss"));
+    await tick();
+    expect(alertText()).toContain("Could not drop it.");
+  });
+
+  it("'May assign work' that fails to save says so and shows what is really saved", async () => {
+    const c = { workTeam: () => true, setBotMayAssign: vi.fn().mockRejectedValue(new Error("Not allowed.")), setBotTakesWork: vi.fn() } as unknown as Controller;
+    mount(<BotWorkSettings c={c} conv={{ ...bot, botTakesWork: true, botMayAssign: false } as Conversation} />);
+    const box = [...document.querySelectorAll("label")].find((l) => l.textContent?.includes("May assign work"))?.querySelector("input") as HTMLInputElement;
+    await click(box);
+    await tick();
+    expect(alertText()).toContain("Not allowed.");
+    expect(box.checked).toBe(false);
+  });
+});
