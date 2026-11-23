@@ -20,7 +20,7 @@ use tokio::sync::{broadcast, mpsc};
 
 pub const SCROLLBACK_BYTES: usize = 256 * 1024;
 pub const MAX_FINISHED: usize = 8;
-const MAX_RUNNING: usize = 32;
+pub(crate) const MAX_RUNNING: usize = 32;
 const MAX_WRITE: usize = 1024 * 1024;
 
 /// What a client sends to a session.
@@ -477,15 +477,18 @@ impl PtyManager {
         Ok(())
     }
 
-    /// Close a session for good: hang it up if it is still running and take it off the list, so the session (running or
-    /// ended) is gone from `list`, `info` and attach. This is the app-facing `host.pty` `kill` (the dev host's meaning):
-    /// the Terminal's close button calls it, and an ended session that only `kill` were applied to would stay listed
-    /// (kill is a no-op once a session has exited) and come straight back as a row and a tab. The reader and kill
-    /// threads hold their own handle, so the exit is still recorded and the `pty.exit` event still sent.
+    /// The app-facing `host.pty` `kill`. A running session is hung up (see [`Self::kill`]) and stays listed until its
+    /// process has exited, so it still counts against `MAX_RUNNING` and for an uninstall's sweep of an app's live
+    /// terminals, and its exit status can be read afterwards. A session that has already ended is removed at once:
+    /// `kill` alone is a no-op then, and the Terminal's close button would leave it listed, coming straight back as a
+    /// row and a tab (the Terminal closes a session it hung up again once it has ended).
     pub fn close(&self, id: &str) -> MiniResult<()> {
-        self.kill(id)?;
-        lock(&self.reg).sessions.remove(id);
-        Ok(())
+        let s = self.get(id)?;
+        if s.exited.load(Ordering::SeqCst) {
+            lock(&self.reg).sessions.remove(id);
+            return Ok(());
+        }
+        self.kill(id)
     }
 
     /// Kill every running session (host shutdown).
