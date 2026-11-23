@@ -1,6 +1,7 @@
 //! The organisation knowledge repository: the portal clones a git repository per organisation, indexes it and serves
 //! it. `git` is the only program this module runs, and only through [`git`].
 
+pub mod access;
 pub mod git;
 pub mod layout;
 

@@ -13,6 +13,10 @@ pub enum Perm {
     ManageMembers,
     /// Org settings (name, logo, colour) and deleting workspaces.
     ManageOrg,
+    /// See the organisation knowledge repository at all. Any active member (what a folder shows is decided by its `ACCESS` file).
+    ReadKnowledge,
+    /// Connect, disconnect and sync the organisation knowledge repository. Org owners and admins.
+    ManageKnowledge,
     CreateWorkspace,
     ViewWorkspace,
     /// Rename a workspace, replace its members.
@@ -139,9 +143,10 @@ pub fn allowed(r: &Roles, perm: Perm) -> bool {
     let t = r.target;
     match perm {
         Perm::Operate => op,
-        Perm::ReadOrg => org_member,
+        Perm::ReadOrg | Perm::ReadKnowledge => org_member,
         Perm::ManageMembers
         | Perm::ManageOrg
+        | Perm::ManageKnowledge
         | Perm::CreateWorkspace
         | Perm::EditTemplates
         | Perm::EditPolicies => org_admin,
@@ -396,6 +401,16 @@ mod tests {
             &roles(TargetKind::Org, None, None, None),
             Perm::ReadOrg
         ));
+    }
+
+    #[test]
+    fn knowledge_permissions_follow_org_read_and_manage() {
+        let member = roles(TargetKind::Org, Some(OrgRole::Member), None, None);
+        let admin = roles(TargetKind::Org, Some(OrgRole::Admin), None, None);
+        assert!(allowed(&member, Perm::ReadKnowledge));
+        assert!(!allowed(&member, Perm::ManageKnowledge));
+        assert!(allowed(&admin, Perm::ManageKnowledge));
+        assert!(!allowed(&roles(TargetKind::Org, None, None, None), Perm::ReadKnowledge));
     }
 
     #[test]
