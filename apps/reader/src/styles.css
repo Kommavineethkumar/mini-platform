@@ -100,8 +100,8 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .pop.more button { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 9px; border: 0; border-radius: 7px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .pop.more button:hover:not(:disabled) { background: var(--lg-hover); }
 .pop.more button:disabled { opacity: .4; }
-/* A menu's checked items (the zoom menu's fit, the View menu's settings) carry a check at the end of the row. */
-.pop.more [aria-checked="true"]::after { content: "✓"; margin-left: auto; font-weight: 600; }
+/* A menu's checked items (the zoom menu's fit, the View menu's settings) carry the kit's check icon at the end of the row. */
+.pop.more .tick { display: inline-flex; margin-left: auto; }
 /* Settings grouped inside a menu: a small heading over the items, separators between the groups. */
 .pop.more .menu-group { display: flex; flex-direction: column; gap: 1px; }
 .pop.more .menu-label { padding: 4px 9px 2px; color: var(--muted); font-size: 12px; font-weight: 500; }

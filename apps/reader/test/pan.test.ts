@@ -1,5 +1,52 @@
 import { describe, expect, it } from "vitest";
-import { DRAG_SLOP, panMove, panStart, shouldPan } from "../src/view/pan";
+import { DRAG_SLOP, panMove, panStart, shouldPan, TURN_REST_MS, wheelTurn, type WheelTurn } from "../src/view/pan";
+
+/** Feeds `wheelTurn` a run of events and returns what each one did. */
+function run(events: { time: number; dir: 1 | -1; atLimit: boolean }[], start: WheelTurn | null = null) {
+  let s = start;
+  const acts: string[] = [];
+  for (const e of events) { const r = wheelTurn(s, e); s = r.state; acts.push(r.act); }
+  return { acts, state: s };
+}
+/** `n` events of one swipe, 16 ms apart from `t0`; `limitFrom` is the event index from which the row is at its limit. */
+const swipe = (t0: number, n: number, dir: 1 | -1, limitFrom: number) =>
+  Array.from({ length: n }, (_, i) => ({ time: t0 + i * 16, dir, atLimit: i >= limitFrom }));
+
+describe("wheelTurn", () => {
+  it("a swipe that starts at the limit turns one row, however long it goes on", () => {
+    const { acts } = run(swipe(0, 60, 1, 0)); // ~1 s of events, far past the rest window
+    expect(acts[0]).toBe("turn");
+    expect(acts.slice(1).every((a) => a === "hold")).toBe(true);
+  });
+  it("a swipe that starts mid-row scrolls natively and never turns, even once it reaches the end", () => {
+    const { acts } = run(swipe(0, 40, 1, 10));
+    expect(acts.every((a) => a === "pass")).toBe(true);
+  });
+  it("after a rest of TURN_REST_MS, a new swipe at the limit turns again", () => {
+    const first = run(swipe(0, 10, 1, 5));
+    expect(first.acts.includes("turn")).toBe(false);
+    const t = 9 * 16 + TURN_REST_MS;
+    const second = run(swipe(t, 10, 1, 0), first.state);
+    expect(second.acts[0]).toBe("turn");
+    expect(second.acts.slice(1).every((a) => a === "hold")).toBe(true);
+  });
+  it("an event just inside the rest window is still the same swipe", () => {
+    const first = run(swipe(0, 3, 1, 3)); // mid-row
+    const r = wheelTurn(first.state, { time: 2 * 16 + TURN_REST_MS - 1, dir: 1, atLimit: true });
+    expect(r.act).toBe("pass");
+  });
+  it("a row shorter than the pane is at its limit both ways, so a swipe either way turns at once", () => {
+    expect(run(swipe(0, 5, 1, 0)).acts[0]).toBe("turn");
+    expect(run(swipe(0, 5, -1, 0)).acts[0]).toBe("turn");
+  });
+  it("a reversal is a new swipe: back at the limit it turns, from mid-row it scrolls", () => {
+    const fwd = run(swipe(0, 5, 1, 0)); // turned on, the new row placed top first
+    const back = run(swipe(5 * 16, 5, -1, 0), fwd.state);
+    expect(back.acts).toEqual(["turn", "hold", "hold", "hold", "hold"]);
+    const fromMid = run(swipe(5 * 16, 5, -1, 99), fwd.state);
+    expect(fromMid.acts.every((a) => a === "pass")).toBe(true);
+  });
+});
 
 describe("panStart / panMove", () => {
   it("a 3 px move is not a drag and keeps the starting scroll", () => {

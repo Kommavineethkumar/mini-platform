@@ -69,6 +69,11 @@ const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
 const SCROLLS: { scroll: ScrollMode; label: string }[] = [{ scroll: "vertical", label: "Vertical" }, { scroll: "horizontal", label: "Horizontal" }, { scroll: "page", label: "One page" }];
 const SPREADS: { spread: SpreadMode; label: string }[] = [{ spread: "none", label: "Off" }, { spread: "two", label: "Two pages" }, { spread: "cover", label: "Two pages, cover alone" }];
 
+/** A checked menu item's mark, the kit's check icon as its `MenuItem` draws one. Decorative: `aria-checked` carries the state. */
+function Tick({ on }: { on: boolean }) {
+  return on ? <span class="tick" aria-hidden="true"><Icon name="check" size={13} /></span> : null;
+}
+
 /** A menu that drops from the bar. Opening it moves focus to its checked item, or else its first; with `focusFirst`, always
  *  its first (a menu of actions with settings below them opens on the actions). */
 function Menu({ name, label, focusFirst = false, children }: { name: string; label: string; focusFirst?: boolean; children: ComponentChildren }) {
@@ -123,7 +128,7 @@ export function Bar(p: BarProps) {
     {pageOnly && p.zoomOpen && (
       <Menu name="zoom" label="Zoom">
         {FITS.map(({ fit, label }) => (
-          <button type="button" role="menuitemradio" key={fit} aria-checked={p.prefs.fit === fit && p.prefs.zoom === 1} onClick={() => pickZoom({ fit, zoom: 1 })}>{label}</button>
+          <button type="button" role="menuitemradio" key={fit} aria-checked={p.prefs.fit === fit && p.prefs.zoom === 1} onClick={() => pickZoom({ fit, zoom: 1 })}>{label}<Tick on={p.prefs.fit === fit && p.prefs.zoom === 1} /></button>
         ))}
         {ZOOM_STEPS.map((zoom) => (
           // Plain items, not radios: 100% is the same state as "Actual size", and a radio group holds one checked item.
@@ -141,18 +146,18 @@ export function Bar(p: BarProps) {
         <div class="menu-group" role="group" aria-label="Scroll">
           <span class="menu-label" aria-hidden="true">Scroll</span>
           {SCROLLS.map(({ scroll, label }) => (
-            <button type="button" role="menuitemradio" key={scroll} aria-checked={p.prefs.scroll === scroll} onClick={() => pickView({ scroll })}>{label}</button>
+            <button type="button" role="menuitemradio" key={scroll} aria-checked={p.prefs.scroll === scroll} onClick={() => pickView({ scroll })}>{label}<Tick on={p.prefs.scroll === scroll} /></button>
           ))}
         </div>
         <div role="separator" />
         <div class="menu-group" role="group" aria-label="Spreads">
           <span class="menu-label" aria-hidden="true">Spreads</span>
           {SPREADS.map(({ spread, label }) => (
-            <button type="button" role="menuitemradio" key={spread} aria-checked={p.prefs.spread === spread} onClick={() => pickView({ spread })}>{label}</button>
+            <button type="button" role="menuitemradio" key={spread} aria-checked={p.prefs.spread === spread} onClick={() => pickView({ spread })}>{label}<Tick on={p.prefs.spread === spread} /></button>
           ))}
         </div>
         <div role="separator" />
-        <button type="button" role="menuitemcheckbox" aria-checked={p.prefs.tool === "hand"} onClick={() => pickView({ tool: p.prefs.tool === "hand" ? "select" : "hand" })}>Hand tool</button>
+        <button type="button" role="menuitemcheckbox" aria-checked={p.prefs.tool === "hand"} onClick={() => pickView({ tool: p.prefs.tool === "hand" ? "select" : "hand" })}>Hand tool<Tick on={p.prefs.tool === "hand"} /></button>
       </Menu>
     )}
     </>

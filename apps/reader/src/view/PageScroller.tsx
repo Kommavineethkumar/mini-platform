@@ -10,7 +10,7 @@ import type { PdfDocument } from "../pdf";
 import {
   anchorAt, CSS_PER_PT, layoutPages, PAD, reportedPage, sameShown, scrollTopFor, shownAt, stepPage, type Anchor, type Layout, type PageBox, type Shown, type Size,
 } from "./layout";
-import { panMove, panStart, shouldPan, type PanState } from "./pan";
+import { panMove, panStart, shouldPan, wheelTurn, type PanState, type WheelTurn } from "./pan";
 import { boxStyle, PageView } from "./PageView";
 import { LIVE_PAGES, type RenderQueue } from "./renderQueue";
 import type { ViewState } from "./viewState";
@@ -50,9 +50,6 @@ const atSpot = (el: HTMLElement, spot: { top: number; left: number } | null): bo
 const zoomStep = (z: number): number => Math.round(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z)) * 100) / 100;
 /** How long a zoom gesture must rest before the pages are laid out and drawn sharp at the new size. */
 const ZOOM_SETTLE_MS = 150;
-/** After the wheel turns a row in one-page mode, how long it must rest before it can turn another: one swipe's stream of
- *  events (and a trackpad's momentum) turns one row, not every row it lasts for. */
-const TURN_REST_MS = 400;
 
 /** A point a zoom gesture keeps under the pointer: on `page` as fractions of its box (outside 0..1 in a gap or margin),
  *  at (`vx`, `vy`) in the pane's client box. */
@@ -377,6 +374,17 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
     if (zoom !== null && relayout) onZoomRef.current(zoom);
   }, [setPreview, releaseReport]);
 
+  /** Jump to `page` (at `pos` on it, or its top): the one path for `scrollToPage` and the one-page wheel turn. A jump wins
+   *  over a zoom gesture: the zoom reached so far is kept, but not its point, and the pages are drawn as laid out again
+   *  before the jump measures them. It lands now if the layout has the page, else when the layout that has it comes, and
+   *  that layout keeps the jump's page like any relayout. */
+  const jump = useCallback((page: number, pos?: { x?: number; y?: number }) => {
+    heldReport.current = false;
+    settleGesture(false);
+    pending.current = { page, pos };
+    applyPending();
+  }, [settleGesture, applyPending]);
+
   // Ctrl/⌘+wheel, which is also how browsers report a trackpad pinch, zooms around the pointer. The pages scale at once by a
   // CSS transform about the point under the pointer, which so stays put; once the wheel has rested for ZOOM_SETTLE_MS the
   // zoom goes to `onZoom`, and the layout at that zoom drops the transform and places what is then under the pointer back
@@ -385,26 +393,27 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
   useEffect(() => {
     const el = scrollPane();
     if (!el) return;
-    /** When the wheel last turned a row or moved while resting after one; 0 when it is free to turn. */
-    let turned = 0;
+    /** The swipe under way, for `wheelTurn`. */
+    let swipe: WheelTurn | null = null;
     const turnRow = (e: WheelEvent) => {
       const v = viewRef.current;
       if (modeRef.current !== "page" || e.deltaY === 0) return;
-      if (turned && e.timeStamp - turned < TURN_REST_MS) { turned = e.timeStamp; e.preventDefault(); return; }
-      turned = 0;
       const dir = e.deltaY > 0 ? 1 : -1;
-      const atEnd = dir > 0 ? el.scrollTop + el.clientHeight >= el.scrollHeight - 1 : el.scrollTop <= 1;
       const to = stepPage(pageRef.current, dir, v.pages, "page", v.spread);
-      if (!atEnd || to === pageRef.current) return;
+      // The first or last row has no neighbour that way: never at the limit, so the wheel only scrolls there.
+      const atLimit = to !== pageRef.current && (dir > 0 ? el.scrollTop + el.clientHeight >= el.scrollHeight - 1 : el.scrollTop <= 1);
+      const r = wheelTurn(swipe, { time: e.timeStamp, dir, atLimit });
+      swipe = r.state;
+      if (r.act === "pass") return;
       e.preventDefault();
-      turned = e.timeStamp;
-      // As a jump: the row arrives through the reported page, and its layout places it, top first going on and bottom first
-      // going back, so the wheel reads on from where it was.
-      heldReport.current = false;
-      pending.current = { page: to, pos: dir > 0 ? undefined : { y: 1 } };
+      if (r.act === "hold") return;
+      // A jump, as `scrollToPage` makes, reported as the page now: the new row's layout places it top first going on and
+      // bottom first going back, so the wheel reads on from where it was.
+      jump(to, dir > 0 ? undefined : { y: 1 });
       onPageRef.current(to);
     };
     const onWheel = (e: WheelEvent) => {
+      // Only a plain wheel can turn a row: a ctrl/⌘+wheel returns into the zoom path below and never reaches `turnRow`.
       if (!e.ctrlKey && !e.metaKey) { turnRow(e); return; }
       e.preventDefault();
       const l = layoutRef.current;
@@ -429,25 +438,41 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => { el.removeEventListener("wheel", onWheel); dropGesture(); };
-  }, [setPreview, dropGesture, focusAt, settleGesture]);
+  }, [setPreview, dropGesture, focusAt, settleGesture, jump]);
 
   // Drag to pan: the hand tool with the primary button, or the middle button with either tool (`shouldPan`). The pointer is
   // captured only once the press has gone past `DRAG_SLOP`, so a press that stays within it is an ordinary click: it reaches
   // links and the page as it would without the tool. The pan only scrolls the pane, so the scroll listener notes the
   // reading position and reports the page as for any scroll.
+  // Every press ends: the release is heard on the window, not the pane, because a press still within the slop holds no
+  // capture, and released outside the pane it would never reach it. A move with no button down (a release the page missed,
+  // say over a frame or outside the browser) and a lost capture end it too, so no later hover pans and no later press is
+  // turned away.
   useEffect(() => {
     const el = scrollPane();
     if (!el) return;
     let s: PanState | null = null, id = -1, swallow = false;
+    const finish = (dragged: boolean) => {
+      s = null;
+      window.removeEventListener("pointerup", end, true);
+      window.removeEventListener("pointercancel", end, true);
+      el.classList.remove("panning");
+      if (el.hasPointerCapture(id)) el.releasePointerCapture(id);
+      // A drag is not a click: the click the release may fire in this task is dropped, and nothing after it.
+      if (dragged) { swallow = true; setTimeout(() => { swallow = false; }, 0); }
+    };
+    const end = (e: PointerEvent) => { if (s && e.pointerId === id) finish(s.dragging); };
+    const lost = (e: PointerEvent) => { if (s?.dragging && e.pointerId === id) finish(true); };
     const down = (e: PointerEvent) => {
       if (s || !shouldPan(viewRef.current.tool, e)) return;
       s = panStart(e, { left: el.scrollLeft, top: el.scrollTop });
       id = e.pointerId;
-      // Keeps the middle button's autoscroll and the hand tool's text selection from starting under the pan.
-      e.preventDefault();
+      window.addEventListener("pointerup", end, true);
+      window.addEventListener("pointercancel", end, true);
     };
     const move = (e: PointerEvent) => {
       if (!s || e.pointerId !== id) return;
+      if (e.buttons === 0) { finish(s.dragging); return; }
       const r = panMove(s, e);
       if (r.state.dragging && !s.dragging) { el.setPointerCapture(id); el.classList.add("panning"); }
       s = r.state;
@@ -455,30 +480,28 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
       el.scrollLeft = r.left;
       el.scrollTop = r.top;
     };
-    const end = (e: PointerEvent) => {
-      if (!s || e.pointerId !== id) return;
-      const dragged = s.dragging;
-      s = null;
-      el.classList.remove("panning");
-      if (el.hasPointerCapture(id)) el.releasePointerCapture(id);
-      // A drag is not a click: the click the release may fire in this task is dropped, and nothing after it.
-      if (dragged) { swallow = true; setTimeout(() => { swallow = false; }, 0); }
-    };
+    // Cancelling `pointerdown` does not reliably stop the middle button's autoscroll; cancelling its `mousedown` does. The
+    // primary button's press is left alone (a click must stay a click); the hand tool's CSS keeps text from selecting.
+    const middle = (e: MouseEvent) => { if (e.button === 1) e.preventDefault(); };
+    // A link or picture pressed under a pan would start a native drag-and-drop once the press moves; the pan has it instead.
+    const dragStart = (e: DragEvent) => { if (s) e.preventDefault(); };
     const click = (e: MouseEvent) => { if (swallow) { swallow = false; e.preventDefault(); e.stopPropagation(); } };
     el.addEventListener("pointerdown", down);
     el.addEventListener("pointermove", move);
-    el.addEventListener("pointerup", end);
-    el.addEventListener("pointercancel", end);
+    el.addEventListener("lostpointercapture", lost);
+    el.addEventListener("mousedown", middle);
+    el.addEventListener("dragstart", dragStart);
     el.addEventListener("click", click, true);
     el.addEventListener("auxclick", click, true);
     return () => {
+      if (s) finish(false);
       el.removeEventListener("pointerdown", down);
       el.removeEventListener("pointermove", move);
-      el.removeEventListener("pointerup", end);
-      el.removeEventListener("pointercancel", end);
+      el.removeEventListener("lostpointercapture", lost);
+      el.removeEventListener("mousedown", middle);
+      el.removeEventListener("dragstart", dragStart);
       el.removeEventListener("click", click, true);
       el.removeEventListener("auxclick", click, true);
-      el.classList.remove("panning");
     };
   }, []);
 
@@ -536,18 +559,9 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
   }, []);
 
   useLayoutEffect(() => {
-    handle({
-      scrollToPage(page, pos) {
-        // A jump wins over a zoom gesture: the zoom reached so far is kept, but not its point, and the pages are drawn as
-        // laid out again before the jump measures them. Its layout, when it lands, keeps the jump's page like any relayout.
-        heldReport.current = false;
-        settleGesture(false);
-        pending.current = { page, pos };
-        applyPending();
-      },
-    });
+    handle({ scrollToPage: jump });
     return () => handle(null);
-  }, [handle, applyPending, settleGesture]);
+  }, [handle, jump]);
 
   const p = pane;
   if (!layout || !p) return <div class="pages" ref={hostRef} data-mini-region="off" />;
