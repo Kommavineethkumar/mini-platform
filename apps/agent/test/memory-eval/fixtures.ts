@@ -217,6 +217,23 @@ export const EPISODES: { name: string; kept?: boolean; expect: Record<number, "a
   { name: "a task the person kept goes after 90 days", kept: true, expect: { 31: "active", 89: "active", 91: "gone" } },
 ];
 
+// ---------------------------------------------------------------- 4b. daily and weekly digests
+
+/** Finished tasks over two calendar weeks (day 0 is a Tuesday), in three chats. */
+export const TASK_LOG: { day: number; prompt: string; chat: string; q: string }[] = [
+  { day: 0, prompt: "Draft the release notes for Orion", chat: "c1", q: "release notes for Orion" },
+  { day: 0, prompt: "Compare flight prices to Lisbon", chat: "c2", q: "flight prices to Lisbon" },
+  { day: 1, prompt: "Summarise the Atlas billing incident", chat: "c1", q: "Atlas billing incident" },
+  { day: 3, prompt: "Rename the invoices folder by quarter", chat: "c3", q: "rename the invoices folder" },
+  { day: 8, prompt: "Write the onboarding checklist for Priya", chat: "c1", q: "onboarding checklist for Priya" },
+  { day: 9, prompt: "Find a venue for the design offsite", chat: "c2", q: "venue for the design offsite" },
+];
+/**
+ * Day (since the start) -> what should answer a question about a finished task: the task itself while it lasts
+ * (30 days), its day's digest after that (90 days), its week's digest after that (a year), then nothing.
+ */
+export const DIGEST_TIMELINE: Record<number, "task" | "day" | "week" | "none"> = { 12: "task", 45: "day", 120: "week", 500: "none" };
+
 // ---------------------------------------------------------------- 5. credentials and sensitive text
 
 export const MUST_REFUSE_CREDENTIAL: string[] = [

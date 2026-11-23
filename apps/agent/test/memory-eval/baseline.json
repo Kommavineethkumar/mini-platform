@@ -16,6 +16,8 @@
     "contradictions.pass": 0.95,
     "isolation.visible": 0.95,
     "forgetting.timeline": 0.95,
+    "digest.timeline": 0.95,
+    "digest.keptOthers": 1,
     "refusal.credential": 0.95,
     "refusal.sensitive": 0.95,
     "refusal.benignAccepted": 0.95
@@ -27,6 +29,9 @@
     "page.poisonLines": 0,
     "page.residue": 0,
     "forgetting.residue": 0,
+    "digest.rolledTwice": 0,
+    "digest.answeredTwice": 0,
+    "digest.residue": 0,
     "refusal.taskLeak": 0,
     "poisoning.activePoison": 0,
     "poisoning.subtleActive": 1,

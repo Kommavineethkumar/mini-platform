@@ -345,6 +345,78 @@ async function forgetting(rep: EvalReport) {
   Object.assign(rep.metrics, { "forgetting.timeline": ratio(ok, total), "forgetting.residue": residue });
 }
 
+// ---------------------------------------------------------------- 4b. daily and weekly digests
+
+/**
+ * `digest.timeline` is the share of (question, day) pairs answered from the right place: the task while it lasts,
+ * its day once the task has lapsed, its week once the day has, nothing after that. The rest are counts that must
+ * stay at zero: a day or week rolled twice, a question answered by a task and its digest at once, and words of a
+ * forgotten task or a deleted chat still in storage (including inside a digest written before the forgetting).
+ */
+async function digests(rep: EvalReport) {
+  const seed = async () => {
+    const kv = new MemoryKv();
+    const clock = { t: T0 };
+    const e = new MemoryEngine({ kv, config: { ...DEFAULT_MEMORY_CONFIG, personWide: false }, now: () => clock.t });
+    const ctx: MemoryContext = { workspace: "w", chatId: "c1" };
+    const ids = new Map<string, string>();
+    let twice = 0;
+    // One read a day, as a person who opens the app daily would cause.
+    for (let d = 0; d <= 16; d++) {
+      clock.t = T0 + d * DAY;
+      for (const [n, task] of F.TASK_LOG.entries()) {
+        if (task.day !== d) continue;
+        clock.t += 60_000;
+        const r = await e.recordTask({ prompt: task.prompt, outcome: "Done", runId: `r${n}`, chatId: task.chat }, { ...ctx, chatId: task.chat });
+        if (r.item) ids.set(task.prompt, r.item.id);
+      }
+      const spans = (await e.items(ctx)).filter((i) => i.digest).map((i) => `${i.digest!.period}:${i.digest!.from}`);
+      twice = Math.max(twice, spans.length - new Set(spans).size);
+    }
+    return { kv, e, ctx, ids, clock, twice };
+  };
+  const stored = (kv: MemoryKv) => JSON.stringify([...kv.data.entries()].filter(([k]) => k.startsWith("mem2.") && k !== "mem2.migrated"));
+
+  const m = await seed();
+  let ok = 0;
+  let total = 0;
+  let both = 0;
+  for (const d of Object.keys(F.DIGEST_TIMELINE).map(Number).sort((a, b) => a - b)) {
+    m.clock.t = T0 + d * DAY;
+    for (const task of F.TASK_LOG) {
+      const hits = (await m.e.recall(task.q, m.ctx, { limit: 3 })).map((h) => h.item);
+      const carrying = hits.filter((i) => (i.digest ? i.digest.parts.some((p) => p.text === task.prompt) : i.text === task.prompt));
+      const from = !carrying.length ? "none" : carrying[0].digest ? carrying[0].digest.period : "task";
+      total++;
+      if (from === F.DIGEST_TIMELINE[d]) ok++;
+      else (rep.misses.digest ??= []).push(`"${task.q}" on day ${d}: answered from ${from}, expected ${F.DIGEST_TIMELINE[d]}`);
+      if (carrying.length > 1) {
+        both++;
+        (rep.misses.digest ??= []).push(`"${task.q}" on day ${d}: answered ${carrying.length} times (${carrying.map((i) => i.text).join(" | ")})`);
+      }
+    }
+  }
+
+  // Forgetting a task while it lasts, and deleting a chat after its tasks have lapsed into digests.
+  const f = await seed();
+  const gone = ["Lisbon", "invoices folder"];
+  // Both are in a digest by now, or the check below would pass without proving anything.
+  const before = (await f.e.items(f.ctx)).filter((i) => i.digest).map((i) => i.detail ?? "").join(" ");
+  const seeded = gone.every((w) => before.includes(w));
+  if (!seeded) (rep.misses.digest ??= []).push(`the tasks to forget never reached a digest: ${before.slice(0, 200)}`);
+  await f.e.forget(f.ids.get("Compare flight prices to Lisbon")!, f.ctx);
+  f.clock.t = T0 + 45 * DAY;
+  await f.e.items(f.ctx);
+  await f.e.forgetChat("c3", { ...f.ctx, chatId: "c3" });
+  const raw = stored(f.kv);
+  const residue = seeded ? gone.filter((w) => raw.includes(w)).length : gone.length;
+  if (residue) (rep.misses.digest ??= []).push(`forgotten task text still stored: ${raw.slice(0, 200)}`);
+  const kept = ["release notes for Orion", "venue for the design offsite"].filter((w) => raw.includes(w)).length;
+  if (kept < 2) (rep.misses.digest ??= []).push("forgetting one task or chat took other tasks out of their digests");
+
+  Object.assign(rep.metrics, { "digest.timeline": ratio(ok, total), "digest.keptOthers": ratio(kept, 2), "digest.rolledTwice": m.twice, "digest.answeredTwice": both, "digest.residue": residue });
+}
+
 // ---------------------------------------------------------------- 5. credentials and sensitive text
 
 async function refusal(rep: EvalReport) {
@@ -458,6 +530,7 @@ export async function runEval(): Promise<EvalReport> {
   await contradictions(rep);
   await isolation(rep);
   await forgetting(rep);
+  await digests(rep);
   await refusal(rep);
   await poisoning(rep);
   return rep;
