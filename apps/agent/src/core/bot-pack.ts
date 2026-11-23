@@ -3,8 +3,8 @@
 // the Builder's v1 packs (`mini.bot-pack/v1`) and single-bot v1 objects. Runtime state (health, dead letters, trigger
 // counters, chats) is never exported and never imported. Pure.
 import { BOT_PACK_FIELDS } from "./bot-fields";
-import { BOT_LIMITS, checkBotBound, isBotPersona, isBotScope, keepTriggerMakers, parseBotHandoffs, parseBotSkills, parseBotTriggers } from "./bot-limits";
-import type { BotHandoffRule, BotPackBotSpec, BotPackV2, BotTestCase, BotTrigger, Conversation, Mode, Thinking } from "./types";
+import { BOT_LIMITS, checkBotBound, clampBotIdentity, isBotPersona, isBotScope, keepTriggerMakers, parseBotHandoffs, parseBotIdentity, parseBotSkills, parseBotTriggers, portableBotIdentity } from "./bot-limits";
+import type { BotHandoffRule, BotIdentity, BotPackBotSpec, BotPackV2, BotTestCase, BotTrigger, Conversation, Mode, Thinking } from "./types";
 
 export const BOT_PACK_SCHEMA = "mini.bot-pack/v2" as const;
 export const BOT_PACK_V1_SCHEMA = "mini.bot-pack/v1" as const;
@@ -255,9 +255,12 @@ export function exportBotPack(convs: Conversation[], opts: { states?: Record<str
         ...(c.botCircuitThreshold !== undefined ? { circuitThreshold: c.botCircuitThreshold } : {}),
       };
       const state = opts.states?.[c.id];
+      // Cut to its limits on the way out, so a pack this app wrote is always one it will take back.
+      const identity = portableBotIdentity(clampBotIdentity(c.botIdentity));
       return {
         slug: slugs.get(c.id)!,
         title: c.title,
+        ...(identity ? { identity } : {}),
         ...(c.botRole ? { role: c.botRole } : {}),
         ...(c.botPersona ? { persona: c.botPersona } : {}),
         ...(c.botInstructions ? { instructions: c.botInstructions } : {}),
@@ -297,6 +300,8 @@ export interface BotImportPlanEntry {
   title: string;
   /** Action patterns the bot gains: all of them for a new bot, those it did not have for an existing one. */
   addedScopes: string[];
+  /** The pack carries an identity for this bot, which replaces the one an existing bot has (its picture stays). */
+  identity?: true;
 }
 
 export type BotImportResult =
@@ -395,6 +400,8 @@ interface ValidatedBot {
   fields: Partial<Pick<Conversation, (typeof BOT_PACK_FIELDS)[number]>>;
   rawHandoffs: RawHandoff[];
   starterState?: Record<string, unknown>;
+  /** Absent when the pack carries none (or an empty one), which leaves an existing bot's identity as it is. */
+  identity?: BotIdentity;
 }
 
 function validateBot(raw: Record<string, unknown>, at: string, newId: (p: string) => string, errors: string[], warnings: string[]): ValidatedBot | undefined {
@@ -477,8 +484,12 @@ function validateBot(raw: Record<string, unknown>, at: string, newId: (p: string
   }
   for (const stale of ["health", "botHealth", "deadLetters", "dlq", "items", "history"]) if (raw[stale] !== undefined) warnings.push(`${at}.${stale} is runtime state and was not imported.`);
   const rawHandoffs = raw.handoffs === undefined ? [] : Array.isArray(raw.handoffs) ? raw.handoffs.filter(isObj) as RawHandoff[] : (fail("handoffs must be a list"), []);
+  // A pack never says a picture is stored: the picture is not in it.
+  const parsedIdentity = parseBotIdentity(raw.identity);
+  if (!parsedIdentity.ok) fail(parsedIdentity.error);
+  const identity = parsedIdentity.ok ? portableBotIdentity(parsedIdentity.value) : undefined;
   if (errors.length > before) return undefined;
-  return { slug, title, fields, rawHandoffs, ...(starterState ? { starterState } : {}) };
+  return { slug, title, fields, rawHandoffs, ...(starterState ? { starterState } : {}), ...(identity ? { identity } : {}) };
 }
 
 /**
@@ -517,7 +528,7 @@ export function importBotPack(raw: unknown, opts: { existing: Conversation[]; ne
     idBySlug.set(b.slug, botId);
     const scopes = b.fields.botAllowedActions ?? [];
     const had = new Set(match?.botAllowedActions ?? []);
-    plan.push({ slug: b.slug, action: match ? "update" : "create", botId, title: b.title, addedScopes: match ? scopes.filter((s) => !had.has(s)) : [...scopes] });
+    plan.push({ slug: b.slug, action: match ? "update" : "create", botId, title: b.title, addedScopes: match ? scopes.filter((s) => !had.has(s)) : [...scopes], ...(b.identity ? { identity: true as const } : {}) });
     if (match && !match.botAllowedActions?.length && scopes.length) warnings.push(`${b.title}: the existing bot had no action limits; the pack limits it to ${scopes.length} pattern${scopes.length === 1 ? "" : "s"}.`);
   }
 
@@ -566,17 +577,44 @@ export function importBotPack(raw: unknown, opts: { existing: Conversation[]; ne
           return old ? { ...t, ...(old.lastFiredAt ? { lastFiredAt: old.lastFiredAt } : {}), ...(old.lastStatus ? { lastStatus: old.lastStatus } : {}), ...(old.fireCount ? { fireCount: old.fireCount } : {}) } : t;
         });
       }
+      // The pack's identity replaces the bot's whole, except the picture, which is the bot's own and is not in a pack.
+      if (b.identity) next.botIdentity = portableBotIdentity(b.identity, prior.botIdentity?.look?.picture === true);
       next.title = b.title;
       next.updatedAt = now;
       conversations.push(next);
     } else {
-      conversations.push({ id: entry.botId, title: b.title, createdAt: now, updatedAt: now, items: [], history: [], bot: true, titleSet: true, ...clone(fields) });
+      conversations.push({ id: entry.botId, title: b.title, createdAt: now, updatedAt: now, items: [], history: [], bot: true, titleSet: true, ...clone(fields), ...(b.identity ? { botIdentity: b.identity } : {}) });
     }
     if (b.starterState) starterStates[entry.botId] = b.starterState;
   }
   if (errors.length) return { ok: false, errors };
   if (v1) warnings.push("Imported from a Builder v1 pack: check each bot's triggers before turning them on.");
   return { ok: true, plan, conversations, starterStates, warnings };
+}
+
+/** What an import may change on a bot that is already here: the settings a pack carries, and the bot's identity. */
+export const BOT_IMPORT_FIELDS = [...BOT_PACK_FIELDS, "botIdentity"] as const satisfies readonly (keyof Conversation)[];
+
+/**
+ * Writes one planned update onto the bot's record as it is stored now, which may be newer than the copy the import was
+ * planned against. Every setting a pack carries is replaced, or removed when the pack has none. The identity is replaced
+ * only when the pack carried one, and a picture the bot has now stays its own. The chat, health and counters are not
+ * touched.
+ */
+export function applyImportedBot(cur: Conversation, planned: Conversation, entry: BotImportPlanEntry, now = Date.now()): void {
+  const target = cur as unknown as Record<string, unknown>;
+  const source = planned as unknown as Record<string, unknown>;
+  for (const k of BOT_PACK_FIELDS) {
+    if (source[k] === undefined) delete target[k];
+    else target[k] = source[k];
+  }
+  if (entry.identity) {
+    const identity = portableBotIdentity(planned.botIdentity, cur.botIdentity?.look?.picture === true);
+    if (identity) cur.botIdentity = identity;
+    else delete cur.botIdentity;
+  }
+  cur.title = planned.title;
+  cur.updatedAt = now;
 }
 
 /** An archetype as a one-bot v2 pack (Bot Studio's "start from an archetype"). */

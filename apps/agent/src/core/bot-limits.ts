@@ -411,3 +411,17 @@ export function clampBotIdentity(v: unknown): BotIdentity | undefined {
   }
   return tidyIdentity(out);
 }
+
+/**
+ * `identity` as it leaves one bot for another (in a pack): a copy that does not say a picture is stored, because the
+ * picture stays with the bot it was given to. `picture` puts that back for a bot that has a picture of its own.
+ */
+export function portableBotIdentity(identity: BotIdentity | undefined, picture = false): BotIdentity | undefined {
+  if (!identity) return undefined;
+  const { picture: _stays, ...look } = identity.look ?? {};
+  return tidyIdentity({
+    ...identity,
+    ...(identity.starters ? { starters: [...identity.starters] } : {}),
+    look: { ...look, ...(picture ? { picture: true } : {}) },
+  });
+}

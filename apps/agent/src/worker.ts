@@ -35,7 +35,7 @@ import {
   updateBotHealthAfterRun,
 } from "./core/bot-engine";
 import { appendBotRunLedger, findBotRunEntry, ledgerEntryFromRun, listBotRunLedger, readBotRunPayload, rollupBotHealth } from "./core/bot-ledger";
-import { BOT_PACK_FIELDS, exportBotPack, importBotPack } from "./core/bot-pack";
+import { applyImportedBot, exportBotPack, importBotPack } from "./core/bot-pack";
 import { botMemoryKey, deleteBotMemoryEntry, flattenBotMemory, markBotSeenIds, patchBotMemoryObject, readBotMemoryDoc, setBotMemoryEntry, writeBotMemoryDoc } from "./core/bot-state";
 import { runBotSandboxTest } from "./core/bot-test";
 import { BOT_LIMITS, checkBotBound, isBotPersona, isBotScope, isBotTriggerKind, markTriggerMaker, parseBotHandoffs, parseBotSkills, parseBotTriggers } from "./core/bot-limits";
@@ -2170,16 +2170,7 @@ export default {
       const entry = result.plan[i]!;
       if (entry.action === "create") await store.saveConversation(conv);
       else {
-        await updateBotRecord(store, conv.id, (c) => {
-          const target = c as unknown as Record<string, unknown>;
-          const source = conv as unknown as Record<string, unknown>;
-          for (const k of BOT_PACK_FIELDS) {
-            if (source[k] === undefined) delete target[k];
-            else target[k] = source[k];
-          }
-          c.title = conv.title;
-          c.updatedAt = Date.now();
-        });
+        await updateBotRecord(store, conv.id, (c) => applyImportedBot(c, conv, entry));
       }
     }
     const seeded: string[] = [];

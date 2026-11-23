@@ -1680,6 +1680,10 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "identity": {
+                  "type": "boolean",
+                  "description": "Present and true when the pack carries an identity for this bot (tagline, about, greeting, starters, look). It replaces the one an existing bot has; a picture the bot has stays."
                 }
               },
               "required": [

@@ -4,7 +4,7 @@
 import { readBotRuntime, type BotRuntimeState } from "../../core/bot-engine";
 import { findBotRunEntry, listBotRunLedger, readBotRunPayload, rollupBotHealth } from "../../core/bot-ledger";
 import { BOT_LIMITS } from "../../core/bot-limits";
-import { BOT_PACK_FIELDS, MAX_BOT_TEST_CASES, archetypePack, exportBotPack, importBotPack, type BotImportPlanEntry, type BotImportResult } from "../../core/bot-pack";
+import { BOT_IMPORT_FIELDS, MAX_BOT_TEST_CASES, applyImportedBot, archetypePack, exportBotPack, importBotPack, type BotImportPlanEntry, type BotImportResult } from "../../core/bot-pack";
 import { deleteBotMemoryEntry, patchBotMemoryObject, readBotMemoryDoc, setBotMemoryEntry } from "../../core/bot-state";
 import { runBotSandboxTest } from "../../core/bot-test";
 import { stricterMode } from "../../core/guard";
@@ -91,19 +91,12 @@ export async function applyBotImport(c: Controller, result: Extract<BotImportRes
     } else {
       await c.store.withBotLock(conv.id, () => c.store.modifyConversation(conv.id, (cur) => {
         if (!cur.bot) return false;
-        const target = cur as unknown as Record<string, unknown>;
-        const source = conv as unknown as Record<string, unknown>;
-        for (const k of BOT_PACK_FIELDS) {
-          if (source[k] === undefined) delete target[k];
-          else target[k] = source[k];
-        }
-        cur.title = conv.title;
-        cur.updatedAt = Date.now();
+        applyImportedBot(cur, conv, entry);
       }), true);
       out.updated.push(conv.id);
       if (c.state.conv?.id === conv.id) {
         const stored = await c.store.getConversation(conv.id).catch(() => undefined);
-        if (stored) c.set({ conv: { ...c.state.conv, ...Object.fromEntries(BOT_PACK_FIELDS.map((k) => [k, (stored as unknown as Record<string, unknown>)[k]])), title: stored.title } as Conversation });
+        if (stored) c.set({ conv: { ...c.state.conv, ...Object.fromEntries(BOT_IMPORT_FIELDS.map((k) => [k, stored[k]])), title: stored.title } as Conversation });
       }
     }
     out.imported++;
