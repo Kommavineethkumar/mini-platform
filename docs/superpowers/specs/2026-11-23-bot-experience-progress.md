@@ -278,3 +278,54 @@ Written after Phase 7 because the two ran side by side; the commits are in order
 - A bot's own picture outside the Agent, a kit listbox, and stored identity for Portal team bots: see the decisions above. All three are filed.
 - Voice's fallback path (an Agent too old to have the bot list) still reads the first 100 conversations. It is only reached on an older Agent.
 - None of the screens in this phase has been looked at in a real browser yet. That is Phase 8.
+
+## Phase 8: Prove it (done, with three tools that could not finish on this machine)
+
+| Sub-phase | Commit | What |
+| --- | --- | --- |
+| 8a | `acbcb5ef` | The bot end-to-end script passes on the real host and is in the gate list (audit item X5). It walks the four create steps, waits for a reopened chat before handing it an attachment, and follows the recovery flow as the app now words it. |
+| 8b | `9fe7c1ac` | `apps/agent/test/e2e/bot-shots.mjs`: a script that walks meeting a bot, creating one, talking to it and every Bot Studio tab on the real host, and takes a picture of each of 19 screens wide and narrow, light and dark (76 pictures). It fails when a screen cannot be reached, the page throws, or something runs off the side. Three faults the pictures showed are fixed in the same commit: the top bar ran past a narrow window once Bots joined it, a narrow Bots page kept two half-width cards, and fields showed beneath the Studio's save bar. |
+| 8c | `431bda5d` | The same script walks the Bots page, the create flow, a bot's menu and Bot Studio by keyboard alone, and fails if focus is lost, lands outside an open dialog or has no visible outline. With Reduce Motion on it fails if anything still loops. |
+
+**The full gate** (`tools/gate.sh --e2e --binary <built host>`, run on 2026-11-24)
+
+| Step | Result |
+| --- | --- |
+| check-case, typecheck, lint | pass |
+| cargo test, whole workspace | pass |
+| test | 27 packages pass, 2 fail: `apps/sysmon` and `apps/vault`. Both are manifest tests that do not expect the `menubar` placement their manifests have had since `d33bb7c4` (21 November, on `main`). This branch changes nothing under `apps/sysmon`, `apps/vault` or `sdk`. Phase 0's baseline ran only the kit and Agent suites, so they were not seen then. Not fixed here: they are other apps' tests. |
+| End-to-end, 26 scripts | 24 pass in the gate, the bot script among them. The other two pass when run as below. |
+
+- `app-release.e2e.mjs` failed in the gate with 52 of 56: Terminal could not be installed from the bundled catalog. The checksums in the committed `packages/catalog.json` do not match packages built from this branch, for all 25 apps, because the kit changes are bundled into every app. After `pnpm build:apps` and a rebuild of the host it passes: 56 of 56, with its 3 known gaps. The repacked catalog is not committed (it rewrites every entry and would collide with `main`'s). **After the merge, run `pnpm build` once so the catalog and the packages agree again.**
+- `phone-review.e2e.mjs` was inconclusive in the gate: it looked for its Portal fixture under this worktree's `target`, and the fixture was built in the shared target folder. Pointed at it, 17 of 17.
+
+**Verified**
+
+- Agent: typecheck clean, 2471 tests passed and 5 skipped. Lint ratchet ok (biome 12348, clippy 98; the baseline fell from 12352 over the branch and never rose).
+- The bot end-to-end script: three passes in a row on the real host before it joined the gate, and one more inside the gate.
+- The screenshot script: four passes (wide and narrow, with and without Reduce Motion). I looked at about a dozen of the 76 pictures, at both sizes and in both themes, which is how the three faults above were found. With motion left on, the Reduce Motion check does catch the avatar's breathing on 8 screens, so it is a real check.
+- Every defect fixed on this branch had a test that failed first for the right reason; the ones that did not reproduce are named in their phase's entry.
+
+**Could not be verified, and why**
+
+- `tools/shell-shots.mjs`, `tools/ui-audit.mjs` and `tools/frames-check.mjs` did not run to the end. Headless Chrome 158 on this machine closes itself about 30 seconds after launch, even on a blank page, and these tools keep one browser open for longer. Before the cut: shell-shots passed 39 checks and took 20 pictures in each theme, frames-check passed 45 checks, ui-audit had not started measuring. No check failed in any of them. The bot screenshot script works here only because it opens a new browser for every few screens. They need a run on a machine where Chrome stays open.
+- The screens were photographed in a page that frames the Agent the way the shell does, not inside the desktop window. The shell's own palette change (a bot's avatar on a search result) has DOM tests and no picture.
+- No screen reader was run. Names, roles and announcements are checked in DOM tests only.
+- The liquid look was not photographed; only the default look, light and dark.
+
+**Many chats per bot (parity addendum item E): assessment, nothing built**
+
+Today a bot is one conversation. The conversation's id is the bot's id, and everything hangs off it: the transcript, the composer draft and unsent messages, what the bot keeps between runs, its memory, its run ledger, undelivered runs and held keys, its rate counters, its picture and its version history (16 keys, listed in `convKeys` in `apps/agent/src/core/store.ts`). Its schedules carry that id as their chat. Its mail address, handoffs from other bots, the pins in Recipes, Teamboard and Voice, `agent.bots.list.v1` and the trigger action all name a bot by that same id.
+
+- **Smallest honest version: "Start fresh".** Move the current transcript to a kept, read-only list under one new key per kept chat (a transcript can reach 750,000 bytes and the host stores at most 1 MiB per value, so they cannot share a key), cap the list, and empty the chat. The id does not change, so schedules, triggers, mail, handoffs, memory, history and other apps' pins keep working untouched. It is one store function, one controller action, a menu item and a "Past chats" list on the profile. No host or contract change.
+- **The full version** (several live chats with one bot at once) means splitting the bot from the conversation: a new bot id, every key above re-keyed, a migration of what is stored, and a decision on what the ids other apps already hold now mean. `agent.bots.list.v1` and the trigger action would change meaning, which is a contract change.
+- **Recommendation:** build "Start fresh" as a follow-up, and leave the full version until someone needs two live chats with one bot. This one is the owner's call.
+
+**Open items for the owner or the integrator** (each is written up in `docs/CHANGE_REQUESTS.md`)
+
+- A bot's own picture in other apps: it lives only in the Agent's storage, so Recipes, Teamboard, Voice, the Portal and the palette draw the generated face.
+- Portal team bots have no stored identity; giving them one needs columns and a `docs/PORTAL_API.md` change.
+- The Builder repeats the Agent's identity limits; a shared module would remove the copy.
+- A bot's avatar on Dashboard widget rows needs one optional field on the widget item in `sdk/types`.
+- A kit listbox, so the three bot pickers can show an avatar on every row instead of beside a native select.
+- The stale `apps/sysmon` and `apps/vault` manifest tests, and the three tools above on a machine where Chrome stays open.
