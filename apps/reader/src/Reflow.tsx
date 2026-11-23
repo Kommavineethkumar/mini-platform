@@ -110,15 +110,22 @@ export function scrollWithin(el: HTMLElement, target: HTMLElement, offset = 84) 
  *  60 Hz). Counted in frames, not time: a busy main thread delays frames and layout alike, so a shrink still pending
  *  cannot be outlasted by the count, while a timer could fire before the frame that shrinks. */
 const QUIET_FRAMES = 10;
+/** Frames from the jump after which the hold ends whatever the quiet count, so a view that keeps resizing cannot hold
+ *  the pane (and pull back a reader using an input not listened for) for ever. */
+const HOLD_MAX_FRAMES = 60;
 /** Keys that scroll the reading pane themselves; a key that jumps starts a new `seq` instead. */
 const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
 
 /** Hold a jump's block (or else its page) 84 px below the top of the pane while the layout settles. Sections not yet
  *  drawn stand in at their `contain-intrinsic-size` and shrink or grow when Chrome first lays them out, which can be
  *  frames after the jump, so the placement is re-applied on every size change of the reading view (a `ResizeObserver`
- *  delivers it after layout, before paint). The hold ends for good when the person scrolls, a new jump starts, the view
- *  goes away, or the size has been quiet for `QUIET_FRAMES` frames. `blockRef` names the jump's block and is cleared
- *  when the hold ends, unless a newer jump has written it meanwhile. */
+ *  delivers it after layout, before paint). The hold ends for good when the person scrolls (input on the pane, a key
+ *  that scrolls it, or focus moving into the article), a new jump starts, the view goes away, the size has been quiet
+ *  for `QUIET_FRAMES` frames, or `HOLD_MAX_FRAMES` frames have passed since the jump.
+ *
+ *  `blockRef` names the block a jump should land on. Each jump reads it once and empties it at once, so a block is
+ *  never carried to a later jump; the hold keeps its own copy. A block counts only if it sits in the section of the
+ *  jump's page: a block left from a jump the hook did not see (made while disabled) cannot pull a jump elsewhere. */
 export function useReflowScroll(scroller: { current: HTMLElement | null }, enabled: boolean, seq: number, page: number, blockRef: { current: string | null }) {
   const last = useRef(-1);
   // `page` is read when the jump starts, not tracked: the pane reports pages while it is held, and a re-run would end
@@ -128,34 +135,38 @@ export function useReflowScroll(scroller: { current: HTMLElement | null }, enabl
   useEffect(() => {
     if (!enabled || seq === last.current) return;
     last.current = seq;
+    const block = blockRef.current, target = pageRef.current;
+    blockRef.current = null;
     const el = scroller.current;
     if (!el) return;
-    const block = blockRef.current, target = pageRef.current;
-    const find = () => (block && el.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(block)}"]`)) || el.querySelector<HTMLElement>(`.rpage[data-page="${target}"]`);
-    let held = true, quiet = 0, raf = 0;
+    const section = `.rpage[data-page="${target}"]`;
+    // Looked up on every write: the block may be rendered only once the reading model arrives, during the hold.
+    const onPage = (b: HTMLElement | null) => (b?.closest(".rpage[data-page]")?.matches(section) ? b : null);
+    const find = () => (block && onPage(el.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(block)}"]`))) || el.querySelector<HTMLElement>(section);
+    let held = true, quiet = 0, age = 0, raf = 0;
     const go = () => { const t = find(); if (held && t) scrollWithin(el, t); };
     const observer = new ResizeObserver(() => { quiet = 0; go(); });
-    const tick = () => { if (++quiet >= QUIET_FRAMES) release(); else raf = requestAnimationFrame(tick); };
+    const tick = () => { if (++quiet >= QUIET_FRAMES || ++age >= HOLD_MAX_FRAMES) release(); else raf = requestAnimationFrame(tick); };
     const onKey = (e: KeyboardEvent) => { if (SCROLL_KEYS.has(e.key)) release(); };
+    // Focus moving into the article (Tab, a screen reader) scrolls the pane to it. Focus on the pane itself does not.
+    const onFocus = (e: FocusEvent) => { if (e.target instanceof Element && e.target !== el && e.target.closest(".reflow")) release(); };
     const inputs = ["wheel", "touchstart", "pointerdown"] as const;
-    // Ends the hold, once. The block is cleared only if it is still this jump's: a newer jump may have written its own.
+    // Ends the hold, once: a new jump, the view switching away or unmounting, or any of the reasons above.
     function release() {
       if (!held) return;
       held = false;
       observer.disconnect();
       cancelAnimationFrame(raf);
       for (const t of inputs) el!.removeEventListener(t, release);
+      el!.removeEventListener("focusin", onFocus);
       window.removeEventListener("keydown", onKey, true);
-      if (blockRef.current === block) blockRef.current = null;
     }
     for (const t of inputs) el.addEventListener(t, release, { passive: true });
+    el.addEventListener("focusin", onFocus);
     window.addEventListener("keydown", onKey, true);
     go();
     observer.observe(el.querySelector(".reflow") ?? el);
     raf = requestAnimationFrame(tick);
-    // A new jump, the view switching away or unmounting. Clearing an unchanged block here means a later page jump never
-    // goes to this jump's block; the cost is that a repeat jump to the same block, made before this one settled, lands
-    // on the block's page rather than the block.
     return release;
   }, [enabled, seq]);
 }
