@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { anchorAt, centrePage, layoutPages, reportedPage, rowsOf, scrollTopFor, sizeOf, type Layout, type LayoutInput } from "../src/view/layout";
+import {
+  anchorAt, centrePage, layoutPages, nearPages, reportedPage, rowsOf, sameShown, scrollTopFor, shownAt, sizeOf, type Layout, type LayoutInput,
+} from "../src/view/layout";
 
 const base: LayoutInput = { pages: 2, sizes: new Map([[1, { w: 612, h: 792 }], [2, { w: 792, h: 612 }]]), rotation: 0, fit: "width", zoom: 1,
   scroll: "vertical", spread: "none", pane: { w: 824, h: 600 }, current: 1 };
@@ -160,6 +162,41 @@ describe("centrePage", () => {
     // centre in the gap between boxes → nearest box
     const gapCentre = l.boxes[0].y + l.boxes[0].h + 2;
     expect(centrePage(l, gapCentre - 300, 0, pane)).toBe(1);
+  });
+});
+
+describe("nearPages / shownAt", () => {
+  // A 300-page letter document in an 824 x 600 pane: one page is about 1035px tall at fit width.
+  const long = (zoom: number) => layoutPages({ ...base, pages: 300, sizes: new Map(), zoom });
+  const pane = { w: 824, h: 600 };
+  const page = (l: Layout, n: number) => l.boxes.find((b) => b.page === n)!;
+
+  it("near pages lie within one pane of the visible area", () => {
+    const l = long(1);
+    const top = page(l, 250).y;
+    expect(nearPages(l, top, 0, pane)).toEqual([249, 250, 251]);
+    expect(nearPages(l, 0, 0, pane)).toEqual([1, 2]);
+    expect(nearPages({ boxes: [], width: 0, height: 0 }, 0, 0, pane)).toEqual([]);
+  });
+  it("names what a position shows in page numbers: the near pages and the centre page", () => {
+    const l = long(1);
+    expect(shownAt(l, page(l, 250).y, 0, pane)).toEqual({ near: [249, 250, 251], centre: 250 });
+  });
+  it("page numbers hold across a relayout where a position does not", () => {
+    // A small zoom step: the reader's place on the new layout shows the very pages it showed before …
+    const l1 = long(1), l2 = long(1.1);
+    const top = page(l1, 250).y;
+    const moved = scrollTopFor(l2, anchorAt(l1, top));
+    expect(shownAt(l2, moved, 0, pane)).toEqual({ near: [249, 250, 251], centre: 250 });
+    expect(sameShown(shownAt(l2, moved, 0, pane), shownAt(l1, top, 0, pane))).toBe(true);
+    // … while the old layout's position read against the new one is pages away from 250.
+    expect(shownAt(l2, top, 0, pane).near).not.toContain(250);
+  });
+  it("two shown sets are the same only with the same pages and centre", () => {
+    expect(sameShown({ near: [3, 4, 5], centre: 4 }, { near: [3, 4, 5], centre: 4 })).toBe(true);
+    expect(sameShown({ near: [3, 4, 5], centre: 4 }, { near: [3, 4, 5], centre: 5 })).toBe(false);
+    expect(sameShown({ near: [3, 4, 5], centre: 4 }, { near: [3, 4], centre: 4 })).toBe(false);
+    expect(sameShown({ near: [3, 4, 5], centre: 4 }, { near: [3, 4, 6], centre: 4 })).toBe(false);
   });
 });
 

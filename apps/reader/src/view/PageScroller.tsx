@@ -7,7 +7,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ZOOM_MAX, ZOOM_MIN } from "../core";
 import type { PdfDocument } from "../pdf";
-import { anchorAt, centrePage, CSS_PER_PT, layoutPages, PAD, reportedPage, scrollTopFor, type Anchor, type Layout, type PageBox, type Size } from "./layout";
+import {
+  anchorAt, CSS_PER_PT, layoutPages, PAD, reportedPage, sameShown, scrollTopFor, shownAt, type Anchor, type Layout, type PageBox, type Shown, type Size,
+} from "./layout";
 import { boxStyle, PageView } from "./PageView";
 import { LIVE_PAGES, type RenderQueue } from "./renderQueue";
 import type { ViewState } from "./viewState";
@@ -66,12 +68,6 @@ function measure(el: HTMLElement): Pane {
 /** The part of the pane the layout lays pages out in. */
 const inner = (p: Pane): Size => ({ w: Math.max(0, p.w - p.left - p.right), h: Math.max(0, p.h - p.top - p.bottom) });
 
-/** Pages whose box lies within one pane of the visible area (`top`/`left` in layout coordinates). */
-function nearPages(l: Layout, top: number, left: number, view: Size): number[] {
-  const y0 = top - view.h, y1 = top + 2 * view.h, x0 = left - view.w, x1 = left + 2 * view.w;
-  return l.boxes.filter((b) => b.y < y1 && b.y + b.h > y0 && b.x < x1 && b.x + b.w > x0).map((b) => b.page);
-}
-
 /** The `count` pages nearest `centre` by page number (ties: the lower page). */
 function nearestPages(centre: number, pages: number, count: number): Set<number> {
   const out = new Set<number>();
@@ -108,8 +104,14 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
   const [sizes, setSizes] = useState<ReadonlyMap<number, Size>>(() => new Map());
   /** The newest sizes, including reports not rendered yet: the one place a reported size is compared with the stored one. */
   const sizesRef = useRef(sizes);
-  /** The visible area's origin in layout coordinates, kept only as often as the mounted pages or the centre page change. */
-  const [at, setAt] = useState({ top: 0, left: 0 });
+  /** What is mounted, as page numbers (`Shown`), and the document generation they were read in; kept only as often as
+   *  the near pages or the centre page change. Page numbers, not a position: a position means something only on the
+   *  layout it was measured on, page numbers on every layout, so the first render on a new layout keeps the pages the
+   *  reader is on, and `refresh` corrects the set once the layout effect has placed the scroll. */
+  const [shown, setShown] = useState<Shown & { gen: number }>(() => ({ gen, near: [], centre: 1 }));
+  /** The newest `shown`, including one not rendered yet: what `refresh` compares with. */
+  const shownRef = useRef(shown);
+  const genRef = useRef(gen); genRef.current = gen;
 
   // `layoutPages` reads `current` only in page mode (to pick the one row it lays out); elsewhere it is ignored, so a
   // constant keeps the layout (and the effects keyed on it) from being rebuilt each time the reading page changes.
@@ -138,7 +140,6 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
   const reading = useRef<Reading | null>(null);
   /** A scroll event has arrived and its page report has not run yet. */
   const reportDue = useRef(false);
-  const mountedKey = useRef("");
   const onZoomRef = useRef(onZoom); onZoomRef.current = onZoom;
   const onShownZoomRef = useRef(onShownZoom); onShownZoomRef.current = onShownZoom;
   /** The fit and zoom the view has now, for a gesture to tell whether its result changes anything. */
@@ -208,13 +209,15 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
   // has already happened by now and may have clamped the scroll, so it keeps the position noted at the last scroll or placement.
   if (layout && layout !== layoutRef.current && pane === paneRef.current) reading.current = capture() ?? reading.current;
 
-  /** Re-derive the mounted pages and the centre page (live window, draw order) from where the pane is scrolled. */
+  /** Re-derive the mounted pages and the centre page (live window, draw order) from where the pane is scrolled, on the
+   *  layout on screen; re-render only when they change. */
   const refresh = useCallback(() => {
     const el = scrollPane(), l = layoutRef.current, p = paneRef.current;
     if (!el || !l || !p) return;
-    const top = layoutTop(el), left = layoutLeft(el), v = inner(p);
-    const key = `${nearPages(l, top, left, v).join(",")}|${centrePage(l, top, left, v)}`;
-    if (key !== mountedKey.current) { mountedKey.current = key; setAt({ top, left }); }
+    const next = { gen: genRef.current, ...shownAt(l, layoutTop(el), layoutLeft(el), inner(p)) };
+    if (next.gen === shownRef.current.gen && sameShown(next, shownRef.current)) return;
+    shownRef.current = next;
+    setShown(next);
   }, [layoutTop, layoutLeft]);
 
   /** Apply a waiting jump if the current layout has its page. */
@@ -464,9 +467,11 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
   const p = pane;
   if (!layout || !p) return <div class="pages" ref={hostRef} data-mini-region="off" />;
 
-  const near = new Set(nearPages(layout, at.top, at.left, inner(p)));
+  // Page numbers, so they hold on this render's layout whichever one they were read on; nothing of another document's.
+  const ours = shown.gen === gen ? shown : null;
+  const near = new Set(ours?.near);
   // Drawing follows what is on screen, not the reported page: in a window showing many pages they can be far apart.
-  const centre = centrePage(layout, at.top, at.left, inner(p));
+  const centre = ours?.centre ?? 1;
   const live = nearestPages(centre, view.pages, LIVE_PAGES);
   const labelOf = (n: number): string => labels?.[n - 1] || String(n);
   const empty = (b: PageBox) => (

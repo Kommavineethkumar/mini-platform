@@ -206,3 +206,24 @@ export function centrePage(l: Layout, scrollTop: number, scrollLeft: number, pan
   }
   return best.page;
 }
+
+/** Pages whose box lies within one pane of the visible area (`top`/`left` in layout coordinates), in layout order. */
+export function nearPages(l: Layout, top: number, left: number, pane: Size): number[] {
+  const y0 = top - pane.h, y1 = top + 2 * pane.h, x0 = left - pane.w, x1 = left + 2 * pane.w;
+  return l.boxes.filter((b) => b.y < y1 && b.y + b.h > y0 && b.x < x1 && b.x + b.w > x0).map((b) => b.page);
+}
+
+/**
+ * What a scroll position shows, in page numbers alone: the pages near the visible area (the mounted ones) and the page
+ * nearest the pane centre (where drawing starts). A position means something only on the layout it was measured on;
+ * page numbers mean the same on every layout of the document, so a relayout that keeps the reader's place keeps these.
+ */
+export interface Shown { near: readonly number[]; centre: number }
+
+export function shownAt(l: Layout, top: number, left: number, pane: Size): Shown {
+  return { near: nearPages(l, top, left, pane), centre: centrePage(l, top, left, pane) };
+}
+
+export function sameShown(a: Shown, b: Shown): boolean {
+  return a.centre === b.centre && a.near.length === b.near.length && a.near.every((p, i) => p === b.near[i]);
+}
