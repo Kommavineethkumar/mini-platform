@@ -3,14 +3,13 @@
 import { Button, Spinner } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import type { BotRunEntry, Conversation } from "../../core/types";
+import { stampText } from "../bot";
 import { dur, kTokens, openRun } from "../common";
 import type { Controller, UiState } from "../controller";
 import { StatusPill } from "../parts";
 import { errText, ledgerTestInput, loadBotLedger, replayBotRun, type BotLedger } from "./actions";
 import { LoadFailed } from "./LoadFailed";
 import type { BenchSeed } from "./TestBench";
-
-const stamp = (ms: number) => new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
 export function RunLedger({ c, s, conv, onLoad }: { c: Controller; s: UiState; conv: Conversation; onLoad: (seed: Omit<BenchSeed, "n">) => void }) {
   const [ledger, setLedger] = useState<BotLedger | undefined>();
@@ -38,7 +37,7 @@ export function RunLedger({ c, s, conv, onLoad }: { c: Controller; s: UiState; c
   };
   const load = (e: BotRunEntry) => act(e, "load", async () => {
     const { input, exact } = await ledgerTestInput(c, conv, e.runId);
-    const text = exact ? `Loaded the run from ${stamp(e.at)}.` : `Loaded the run from ${stamp(e.at)}. Its payload is no longer kept, so only a preview could be shown.`;
+    const text = exact ? `Loaded the run from ${stampText(e.at)}.` : `Loaded the run from ${stampText(e.at)}. Its payload is no longer kept, so only a preview could be shown.`;
     onLoad({ input, note: text });
     return text;
   });
@@ -66,16 +65,16 @@ export function RunLedger({ c, s, conv, onLoad }: { c: Controller; s: UiState; c
                 {e.dryRun && <span class="bs-badge">Dry run</span>}
                 {e.escalated && <span class="bs-badge warn">Escalated</span>}
                 {e.deadLetterId && <span class="bs-badge danger">Undelivered</span>}
-                <span class="muted">{[stamp(e.at), e.durationMs !== undefined ? dur(e.durationMs) : "", `${e.steps} step${e.steps === 1 ? "" : "s"}`, `${kTokens(e.tokens.inputTokens + e.tokens.outputTokens)} tokens`, e.model ?? ""].filter(Boolean).join(" · ")}</span>
+                <span class="muted">{[stampText(e.at), e.durationMs !== undefined ? dur(e.durationMs) : "", `${e.steps} step${e.steps === 1 ? "" : "s"}`, `${kTokens(e.tokens.inputTokens + e.tokens.outputTokens)} tokens`, e.model ?? ""].filter(Boolean).join(" · ")}</span>
               </div>
               {(e.error || e.summary) && <div class={e.error ? "bs-dlq-err" : "muted"}>{(e.error ?? e.summary)!.slice(0, 240)}</div>}
               {e.payloadPreview && <code class="bsx-preview">{e.payloadPreview}</code>}
               {e.handoffs?.length ? <div class="hint">Handed off to {e.handoffs.map((x) => `${x.targetBotTitle ?? "a bot"} (${x.status})`).join(", ")}.</div> : null}
               <div class="bs-row">
-                <Button size="sm" icon="play" label={`Replay as dry run: ${e.source} ${stamp(e.at)}`} disabled={!!busy} onClick={() => void act(e, "dry", () => replayBotRun(c, conv.id, e.runId, true))}>{busy === `dry:${e.runId}` ? "Replaying…" : "Replay as dry run"}</Button>
-                <Button size="sm" kind="ghost" label={`Replay live: ${e.source} ${stamp(e.at)}`} disabled={!!busy || running} describedBy={`${conv.id}-ledger-live`} onClick={() => void act(e, "live", () => replayBotRun(c, conv.id, e.runId, false))}>Replay live</Button>
-                <Button size="sm" kind="ghost" icon="shield" label={`Load into Test Bench: ${e.source} ${stamp(e.at)}`} disabled={!!busy} onClick={() => void load(e)}>Load into Test Bench</Button>
-                <Button size="sm" kind="ghost" label={`Open trace: ${e.source} ${stamp(e.at)}`} onClick={() => openRun(c, e.runId)}>Open trace</Button>
+                <Button size="sm" icon="play" label={`Replay as dry run: ${e.source} ${stampText(e.at)}`} disabled={!!busy} onClick={() => void act(e, "dry", () => replayBotRun(c, conv.id, e.runId, true))}>{busy === `dry:${e.runId}` ? "Replaying…" : "Replay as dry run"}</Button>
+                <Button size="sm" kind="ghost" label={`Replay live: ${e.source} ${stampText(e.at)}`} disabled={!!busy || running} describedBy={`${conv.id}-ledger-live`} onClick={() => void act(e, "live", () => replayBotRun(c, conv.id, e.runId, false))}>Replay live</Button>
+                <Button size="sm" kind="ghost" icon="shield" label={`Load into Test Bench: ${e.source} ${stampText(e.at)}`} disabled={!!busy} onClick={() => void load(e)}>Load into Test Bench</Button>
+                <Button size="sm" kind="ghost" label={`Open trace: ${e.source} ${stampText(e.at)}`} onClick={() => openRun(c, e.runId)}>Open trace</Button>
               </div>
             </li>
           ))}

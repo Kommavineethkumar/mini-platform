@@ -639,6 +639,8 @@ button.bot-working-open:hover { background: var(--wash); }
 .bs-kv-row dt { color: var(--muted); font-family: ui-monospace, "SF Mono", Menlo, monospace; overflow-wrap: anywhere; }
 .bs-kv-row dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
 .bs-stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+/* A bot's kept versions (Profile tab): the Studio's rows, as a list. */
+.bs-history { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; min-width: 0; }
 .bs-profile { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .bs-tab-mark { margin-left: 4px; }
 .bs-unsaved { align-self: center; margin-right: auto; font-size: var(--fs-meta); }

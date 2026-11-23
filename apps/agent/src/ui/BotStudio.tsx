@@ -11,7 +11,7 @@ import { BotFace } from "./BotFace";
 import type { IdempotencyEntry, IdempotencyRecovery } from "../core/bot-engine";
 import type { ReconcileLogEntry } from "../core/store";
 import type { BotHandoffRule, BotTrigger, BotTriggerKind, Conversation, ConversationSummary, DeadLetterEntry, Mode, RunSummary, Thinking } from "../core/types";
-import { ALL_BLUEPRINTS, MODE_CHOICES, accessLine, configOf, lockChecks, quietLine, reconcileLine, recoveryView, scheduleFromDraft, whenText, type BotConfig, type ScheduleDraft } from "./bot";
+import { ALL_BLUEPRINTS, MODE_CHOICES, accessLine, configOf, lockChecks, quietLine, reconcileLine, recoveryView, scheduleFromDraft, stampText, whenText, type BotConfig, type ScheduleDraft } from "./bot";
 import { dur, kTokens, openRun, openView } from "./common";
 import type { Controller, UiState } from "./controller";
 import type { RetryOutcome } from "./controllerBots";
@@ -45,7 +45,6 @@ type FieldProps = { s: UiState; cfg: BotConfig; onChange: (patch: BotPatch) => v
 
 const merge = (x: BotConfig, p: BotPatch) => ({ ...x, ...p }) as BotConfig;
 const newId = (prefix: string) => `${prefix}_${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
-const stamp = (ms: number) => new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
 function IdentityFields({ cfg, onChange, idPrefix, editing }: FieldProps & { editing?: boolean }) {
   const roleId = useFieldId(`${idPrefix}-role`);
@@ -239,7 +238,7 @@ function CircuitAlert({ c, s, conv }: { c: Controller; s: UiState; conv: Convers
   return (
     <div class="bs-circuit bs-wide" role="alert">
       <div class="br-title"><Icon name="warn" size={14} />{conv.title} stopped running by itself</div>
-      <div class="br-body">{h.circuitReason || `It failed ${fails} time${fails === 1 ? "" : "s"} in a row.`}{h.circuitOpenedAt ? ` Paused ${stamp(h.circuitOpenedAt)}.` : ""} Schedules and triggers are skipped until you reset it; you can still message it.</div>
+      <div class="br-body">{h.circuitReason || `It failed ${fails} time${fails === 1 ? "" : "s"} in a row.`}{h.circuitOpenedAt ? ` Paused ${stampText(h.circuitOpenedAt)}.` : ""} Schedules and triggers are skipped until you reset it; you can still message it.</div>
       <div class="br-acts"><Button size="sm" kind="primary" icon="refresh" disabled={busy || running} title={running ? "Wait for the current run to finish" : undefined} onClick={() => void reset()}>{busy ? "Resetting…" : "Let it run again"}</Button></div>
       {note && <div class="muted" role="status">{note}</div>}
     </div>
@@ -264,7 +263,7 @@ function HealthCard({ conv }: { conv: Conversation }) {
       <dl class="bs-health-strip">
         {stats.map(([k, v, t]) => <div class={`bs-stat${t ? ` ${t}` : ""}`} key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
       </dl>
-      {h?.lastRunAt ? <div class="hint">Last run {stamp(h.lastRunAt)}{h.lastError && !h.circuitOpen ? ` · last error: ${h.lastError.slice(0, 160)}` : ""}</div> : <div class="hint">No runs yet.</div>}
+      {h?.lastRunAt ? <div class="hint">Last run {stampText(h.lastRunAt)}{h.lastError && !h.circuitOpen ? ` · last error: ${h.lastError.slice(0, 160)}` : ""}</div> : <div class="hint">No runs yet.</div>}
       {quiet && <div class="bs-quiet"><Icon name="check" size={12} />{quiet}</div>}
     </section>
   );
@@ -764,7 +763,7 @@ function DeadLetters({ c, s, conv }: { c: Controller; s: UiState; conv: Conversa
           <span class="bd-text">
             <span class="bd-t">{d.prompt.replace(/\s+/g, " ").slice(0, 140)}{d.legacy && <span class="bs-badge">Older version</span>}</span>
             <span class="bs-dlq-err">{d.error}</span>
-            <span class="bd-s">{[d.source, `${d.attempts} attempt${d.attempts === 1 ? "" : "s"}`, `failed ${stamp(d.failedAt)}`, d.outcomeUnknown ? "retry outcome unknown" : d.status === "retrying" ? "retrying…" : ""].filter(Boolean).join(" · ")}</span>
+            <span class="bd-s">{[d.source, `${d.attempts} attempt${d.attempts === 1 ? "" : "s"}`, `failed ${stampText(d.failedAt)}`, d.outcomeUnknown ? "retry outcome unknown" : d.status === "retrying" ? "retrying…" : ""].filter(Boolean).join(" · ")}</span>
             {d.outcomeUnknown && <span class="bs-dlq-err">{d.outcomeUnknown.error} Check what the run did before deciding.</span>}
             {d.legacy && <span class="bd-s">Read only: an older version of the agent still owns it and may retry or change it. Import it below once every older version has stopped.</span>}
           </span>
@@ -962,7 +961,7 @@ function RunsTab({ c, s, conv, onLoad }: { c: Controller; s: UiState; conv: Conv
                   <tr key={r.id}>
                     <td><StatusPill status={r.status} /></td>
                     <td>{runSource(r)}{r.dryRun && <span class="bs-badge">Dry run</span>}</td>
-                    <td>{stamp(r.startedAt)}</td>
+                    <td>{stampText(r.startedAt)}</td>
                     <td>{r.endedAt ? dur(r.endedAt - r.startedAt) : "—"}</td>
                     <td>{r.steps}</td>
                     <td>{kTokens(r.tokens.inputTokens + r.tokens.outputTokens)}</td>

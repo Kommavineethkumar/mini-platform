@@ -4,6 +4,7 @@ import { nextRun, scheduleExpression } from "../core/scheduler";
 // run state these share and exposes each action under the same name (controller.ts).
 import type { Mini } from "@mini/sdk";
 import { type Drafted, type DraftedBot, type DraftModel, draftBotWith, draftInstructionsWith } from "../core/bot-drafting";
+import { type BotVersion, readBotHistory, recordBotVersion, restorePatch } from "../core/bot-history";
 import { BOT_LIMITS, BOT_NAME_MAX, isValidTimeZone, portableBotIdentity } from "../core/bot-limits";
 import { parseModelKey } from "../platform/common";
 import { clearBotState, readBotState } from "../core/bot-state";
@@ -121,8 +122,46 @@ export class BotActions {
 
   async configureBot(id: string, role: string, instructions: string, extras?: BotExtras) {
     if (role.length > BOT_LIMITS.role || instructions.length > BOT_LIMITS.instructions) throw new Error("Role or instructions are too long.");
-    const prior = extras && "triggers" in extras ? (await this.h.store.getConversation(id))?.botTriggers : undefined;
-    await this.h.patchConv(id, { botRole: role.trim(), botInstructions: instructions.trim(), ...(extras ? botExtras(extras, true, prior) : {}) });
+    const was = await this.h.store.getConversation(id);
+    const prior = extras && "triggers" in extras ? was?.botTriggers : undefined;
+    await this.saveKept(id, was, { botRole: role.trim(), botInstructions: instructions.trim(), ...(extras ? botExtras(extras, true, prior) : {}) });
+    this.h.announce();
+  }
+
+  /**
+   * Write a change to who a bot is or how it behaves, then keep the version (core/bot-history.ts). `was` is the bot as
+   * read just before. The save is what the person asked for, so history failing never fails it: the next save finds
+   * the bot ahead of the list and puts this one in then.
+   */
+  private async saveKept(id: string, was: Conversation | undefined, patch: Parameters<BotHost["patchConv"]>[1], restoredFrom?: number): Promise<void> {
+    await this.h.patchConv(id, patch);
+    if (!was?.bot) return;
+    try {
+      const now = await this.h.store.getConversation(id);
+      if (now) this.showHistory(id, await recordBotVersion(this.h.kv, id, was, now, Date.now(), restoredFrom));
+    } catch { /* the save stands; see above */ }
+  }
+
+  /** Put a bot's kept versions in the view, so every screen that lists them follows a save made anywhere. */
+  private showHistory(id: string, list: readonly BotVersion[]): void {
+    this.h.set({ botHistory: { ...this.h.state.botHistory, [id]: list } });
+  }
+
+  /** Read a bot's kept versions into the view, newest first. Throws when they cannot be read, so the list can say so. */
+  async loadBotHistory(id: string): Promise<void> {
+    this.showHistory(id, await readBotHistory(this.h.kv, id));
+  }
+
+  /**
+   * Put a kept version back: its name and every setting a version holds, in one write. The restore is itself a new
+   * version, so it can be undone. The picture, schedules, triggers and handoffs stay as they are now.
+   */
+  async restoreBotVersion(id: string, at: number): Promise<void> {
+    const was = await this.h.store.getConversation(id);
+    if (!was?.bot) throw new Error("Only a bot has a history.");
+    const version = (await readBotHistory(this.h.kv, id)).find((v) => v.at === at);
+    if (!version) throw new Error("That version is no longer kept. Nothing was changed.");
+    await this.saveKept(id, was, restorePatch(version, !!was.botIdentity?.look?.picture), version.at);
     this.h.announce();
   }
 
@@ -137,7 +176,7 @@ export class BotActions {
     const conv = await this.h.store.getConversation(id);
     if (!conv?.bot) throw new Error("Only a bot has a profile.");
     const kept = portableBotIdentity(identity, !!conv.botIdentity?.look?.picture) ?? {};
-    await this.h.patchConv(id, { title, titleSet: true, ...botExtras({ identity: kept }, true) });
+    await this.saveKept(id, conv, { title, titleSet: true, ...botExtras({ identity: kept }, true) });
     this.h.announce();
   }
 

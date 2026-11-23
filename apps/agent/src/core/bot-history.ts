@@ -54,11 +54,26 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 const bytes = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).length;
 
+/**
+ * An identity as a version keeps it: without its picture, and without a seed that is only the bot's own id. A bot with
+ * no look is drawn from its id, and a profile save writes that id down as the seed; the face is the same either way,
+ * so history must not see a change there. Restoring such a version leaves the seed out and the bot is drawn from its
+ * id again.
+ */
+function versionIdentity(conv: Conversation): BotIdentity | undefined {
+  const identity = portableBotIdentity(conv.botIdentity);
+  if (identity?.look?.seed !== conv.id) return identity;
+  const { seed: _own, ...look } = identity.look;
+  const { look: _look, ...rest } = identity;
+  const next: BotIdentity = Object.keys(look).length ? { ...rest, look } : rest;
+  return Object.keys(next).length ? next : undefined;
+}
+
 /** The bot as it is, as a version. A copy: later changes to `conv` do not reach it. */
 export function botVersionOf(conv: Conversation, at: number): BotVersion {
   const settings: Record<string, unknown> = {};
   for (const k of BOT_VERSION_FIELDS) {
-    const v = k === "botIdentity" ? portableBotIdentity(conv.botIdentity) : conv[k];
+    const v = k === "botIdentity" ? versionIdentity(conv) : conv[k];
     if (v !== undefined) settings[k] = copy(v);
   }
   return { at, title: conv.title, settings: settings as BotVersionSettings };
@@ -117,11 +132,16 @@ export const sameBotVersion = (a: BotVersion, b: BotVersion) => JSON.stringify(p
  * `list` (newest first) with `v` put on top, unless it is the same bot as the newest one. Cut to the newest ten, then
  * from the old end until the whole list is within `maxBytes`. A version too big to keep by itself leaves nothing: an
  * empty history is true, a write the host refuses is not.
+ *
+ * A version's moment is also its name (Restore picks one by it), so one that would not be later than the newest kept
+ * is put a millisecond after it: two saves in the same millisecond, or a clock that stepped back, still give a list
+ * in which every moment is its own and the newest is first.
  */
 export function appendBotVersion(list: readonly BotVersion[], v: BotVersion, maxBytes = BOT_HISTORY_MAX_BYTES): BotVersion[] {
   const newest = list[0];
   if (newest && sameBotVersion(newest, v)) return [...list];
-  const next = [v, ...list].slice(0, BOT_HISTORY_MAX);
+  const top = newest && v.at <= newest.at ? { ...v, at: newest.at + 1 } : v;
+  const next = [top, ...list].slice(0, BOT_HISTORY_MAX);
   while (next.length && bytes(next) > maxBytes) next.pop();
   return next;
 }

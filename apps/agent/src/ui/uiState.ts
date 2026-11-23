@@ -1,6 +1,7 @@
 // The Agent view's state, as the controller keeps it and the views read it: chats, runs, sessions, the Tasks view, the
 // memory sheet, the open bot's responsibilities. Types and pure helpers only (the controller re-exports them).
 import type { FollowUp, Queued, SessionState } from "../core/loop";
+import type { BotVersion } from "../core/bot-history";
 import type { BotMailRecord, MailOffReason } from "../core/mail";
 import type { AcceptsFrom, WorkTask } from "../core/work";
 import type { Commit, MemoryContext, MemoryFile, MemoryItem } from "../core/memory";
@@ -327,6 +328,8 @@ export interface UiState {
   deadLettersError?: string;
   /** The pictures of the listed bots that have one, by bot id, as read from each bot's picture key. */
   botPictures: Record<string, BotPicture>;
+  /** The kept versions of each bot whose history has been read or written here, newest first, by bot id. */
+  botHistory: Record<string, readonly BotVersion[]>;
   /** The runs each bot handed to another bot, by the id of the bot that handed them over, as last loaded. */
   botStarted: Record<string, readonly StartedRun[]>;
   /** The Mail view, once opened: each bot's address (or why it has none) and the mail it was given. */

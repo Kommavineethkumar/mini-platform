@@ -372,6 +372,7 @@ export class Controller {
       templates: [],
       deadLetters: [],
       botPictures: {},
+      botHistory: {},
       botStarted: {},
       followRemote: readFollowRemote(),
     };
@@ -1068,6 +1069,8 @@ export class Controller {
   configureBot(...a: Parameters<BotActions["configureBot"]>) { return this.bots.configureBot(...a); }
   updateBot(...a: Parameters<BotActions["updateBot"]>) { return this.bots.updateBot(...a); }
   saveBotProfile(...a: Parameters<BotActions["saveBotProfile"]>) { return this.bots.saveBotProfile(...a); }
+  loadBotHistory(...a: Parameters<BotActions["loadBotHistory"]>) { return this.bots.loadBotHistory(...a); }
+  restoreBotVersion(...a: Parameters<BotActions["restoreBotVersion"]>) { return this.bots.restoreBotVersion(...a); }
   setBotPicture(...a: Parameters<BotActions["setBotPicture"]>) { return this.bots.setBotPicture(...a); }
   loadBotStarted() { return this.bots.loadBotStarted(); }
   draftBot(...a: Parameters<BotActions["draftBot"]>) { return this.bots.draftBot(...a); }

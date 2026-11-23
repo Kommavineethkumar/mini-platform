@@ -73,6 +73,15 @@ describe("what the list says changed", () => {
     expect(versionChanges(older, newer)).toEqual(["avatar", "limits"]);
   });
 
+  it("does not call it a new avatar when a save only writes down the look the bot already had", () => {
+    // A bot with no look is drawn from its own id; the first profile save stores that id as the seed.
+    const plain = botVersionOf(bot(), 1);
+    const written = botVersionOf(bot({ botIdentity: { look: { seed: "b1" } } }), 2);
+    expect(versionChanges(plain, written)).toEqual([]);
+    expect(versionChanges(written, botVersionOf(bot({ botIdentity: { look: { seed: "b1", hue: 40 } } }), 3))).toEqual(["avatar"]);
+    expect(versionChanges(written, botVersionOf(bot({ botIdentity: { look: { seed: "other" } } }), 3))).toEqual(["avatar"]);
+  });
+
   it("reads as one plain sentence", () => {
     expect(versionChangesLine(["name"])).toBe("Changed the name");
     expect(versionChangesLine(["name", "tone"])).toBe("Changed the name and tone");
@@ -134,6 +143,15 @@ describe("recording a save", () => {
     await recordBotVersion(kv, "b1", bot({ updatedAt: 40 }), bot({ botRole: "Writer" }), 100);
     const list = await recordBotVersion(kv, "b1", bot({ botRole: "Writer" }), bot({ botRole: "Editor" }), 200);
     expect(list.map((v) => v.settings.botRole)).toEqual(["Editor", "Writer", "Researcher"]);
+  });
+
+  it("gives every version a moment of its own, so one can be picked out even when saves land in the same millisecond", async () => {
+    const kv = new MemoryKv();
+    await recordBotVersion(kv, "b1", bot({ updatedAt: 100 }), bot({ botRole: "Writer" }), 100);
+    const list = await recordBotVersion(kv, "b1", bot({ botRole: "Writer" }), bot({ botRole: "Editor" }), 100);
+    expect(list.map((v) => v.settings.botRole)).toEqual(["Editor", "Writer", "Researcher"]);
+    expect(new Set(list.map((v) => v.at)).size).toBe(3);
+    expect(list.map((v) => v.at)).toEqual([...list.map((v) => v.at)].sort((a, b) => b - a));
   });
 
   it("first keeps a change made somewhere history was not looking, so nothing is lost", async () => {

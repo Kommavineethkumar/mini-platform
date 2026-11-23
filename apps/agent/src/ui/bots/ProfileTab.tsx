@@ -8,6 +8,7 @@ import type { Conversation } from "../../core/types";
 import type { Controller, UiState } from "../controller";
 import { readBotPicture } from "../images";
 import { PackExport } from "./Fleet";
+import { BotHistory } from "./History";
 import { BotFirstWordsFields, BotWhoFields } from "./IdentityFields";
 import { SaveBar } from "./SaveBar";
 import { BotWelcome } from "./Thread";
@@ -80,6 +81,7 @@ export function ProfileTab({ c, s, conv, onDirty }: { c: Controller; s: UiState;
             <div class="lbl">Its chat, before the first message</div>
             <BotWelcome s={view} conv={profileBot(conv, d)} locked onSend={() => undefined} />
           </section>
+          <BotHistory c={c} conv={conv} versions={s.botHistory[conv.id]} running={running} />
           <section class="bs-card" aria-label="Export this bot">
             <div class="bs-card-title">Export as .bot.json</div>
             <PackExport c={c} ids={[conv.id]} />

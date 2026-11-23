@@ -23,7 +23,7 @@ describe("Bot Studio's Profile tab", () => {
     const { c, data, scout } = await h.setup();
     await h.patchBot(c, data, scout, { botIdentity: { tagline: "Finds things out", about: "Reads the release notes.", greeting: "Hello.", starters: ["One", "Two"] } });
     await h.open(c, scout);
-    expect(h.sections("overview")).toEqual(["Identity", "First words", "Preview", "Export this bot"]);
+    expect(h.sections("overview")).toEqual(["Identity", "First words", "Preview", "History", "Export this bot"]);
     expect(named("Name").value).toBe("Scout");
     expect(named("Tagline").value).toBe("Finds things out");
     expect(named<HTMLTextAreaElement>("About").value).toBe("Reads the release notes.");

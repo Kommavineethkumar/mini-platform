@@ -27,7 +27,7 @@ describe("Bot Studio's tabs", () => {
   it("Profile is who the bot is and a way to take it elsewhere, with no run numbers", async () => {
     const { c, scout } = await h.setup();
     await h.open(c, scout);
-    expect(h.sections("overview")).toEqual(["Identity", "First words", "Preview", "Export this bot"]);
+    expect(h.sections("overview")).toEqual(["Identity", "First words", "Preview", "History", "Export this bot"]);
     expect(h.panel("overview").querySelector(".bs-health-strip")).toBeNull();
   });
 
