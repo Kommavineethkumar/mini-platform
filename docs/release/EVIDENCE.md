@@ -75,10 +75,10 @@ Built from three sources: the apps/ directories and manifests, the per-prompt cl
 | AP-14 | Canvas: core task (draw and move shapes with a collaborator watching) | collab.e2e.mjs › canvas-ui-live; canvas-feedback | pass | e2e | verified | Baseline detail: pass (canvas run); inconclusive (notes run). same caveats as the row above Check-level credit; script failed overall. |
 | AP-15 | Canvas: persistence across restart | none | not run | none | unproven | No script restarts the host and reopens the app, so persistence across restart is unproven. |
 | AP-16 | Canvas: move 300 shapes at once stays in step for a collaborator | collab.e2e.mjs › canvas-big-move | fail | e2e | unproven | Baseline detail: pass in canvas run, fail in notes run ("B got 14 of 13 commits inline and refetched 0 times") and pass in re-run; 1 of 3 runs failed. docs/release/open-items.md line 32: unclassified, possible duplicated data; an intermittent pass does not clear it |
-| AP-17 | Capital: open | capital.e2e.mjs › plans and closes an hour | pass | e2e | verified | Open is implied by the first check driving the view. Check-level credit; script failed overall. |
-| AP-18 | Capital: core task (plan and close an hour) | capital.e2e.mjs › plans and closes an hour | pass | e2e | verified | Check-level credit; script failed overall. |
-| AP-19 | Capital: backlog filter, import and export of a v1 backup | capital.e2e.mjs › filters backlog; imports and exports v1 backup | pass | e2e | verified | Check-level credit; script failed overall. |
-| AP-20 | Capital: weekly patterns | capital.e2e.mjs › renders weekly patterns | fail | e2e | blocked | docs/release/open-items.md line 29 (core flow a user cannot complete, provisional): getByText('1 closed hours') timed out. May be a selector problem rather than an app defect; not investigated. |
+| AP-17 | Capital: open | capital.e2e.mjs › plans and closes an hour | pass | e2e | verified | Open is implied by the first check driving the view. Passed in the baseline, where the script failed overall (4 of 5). Since Task 8 the script passes 5 of 5 on the real binary, and it is in the gate. |
+| AP-18 | Capital: core task (plan and close an hour) | capital.e2e.mjs › plans and closes an hour | pass | e2e | verified | Passed in the baseline, where the script failed overall. Since Task 8 the script passes 5 of 5 on the real binary, and it is in the gate. |
+| AP-19 | Capital: backlog filter, import and export of a v1 backup | capital.e2e.mjs › filters backlog; imports and exports v1 backup | pass | e2e | verified | Passed in the baseline, where the script failed overall. Since Task 8 the script passes 5 of 5 on the real binary, and it is in the gate. |
+| AP-20 | Capital: weekly patterns | capital.e2e.mjs › renders weekly patterns | fail | e2e | verified | Baseline failure was the script, not the app: 324c9f61 (2026-11-15) turned the "1 closed hours · ..." sentence in apps/capital/src/PatternsView.tsx into a KPI list, and the real app showed "Closed hours 1". The check now waits for that KPI to read exactly 1; passes 5 of 5 on two real-binary runs in Task 8, in the gate. |
 | AP-21 | Capital: persistence across restart | none | not run | none | unproven | No script restarts the host and reopens the app, so persistence across restart is unproven. |
 | AP-22 | Check-ins: open | none | not run | none | unproven | No script exists for the app. |
 | AP-23 | Check-ins: core task (project check-in and readiness review) | none | not run | none | unproven | No script. |
@@ -104,9 +104,9 @@ Built from three sources: the apps/ directories and manifests, the per-prompt cl
 | AP-43 | Files: open | none | not run | none | unproven | No script exists for the app. |
 | AP-44 | Files: core task (browse, search, checkpoints, rewind) | none | not run | none | unproven | No script. |
 | AP-45 | Files: persistence across restart | none | not run | none | unproven | No script restarts the host and reopens the app, so persistence across restart is unproven. |
-| AP-46 | Focus: open | focus.e2e.mjs › saves and selects a custom preset | fail | e2e | unproven | the first check failed (getByText('Add a custom preset') timed out), so the script does not show that the app opened as expected; docs/release/open-items.md line 30 |
-| AP-47 | Focus: core task (start, pause, resume, finish a block) | focus.e2e.mjs › starts, pauses, resumes and finishes a block | fail | e2e | blocked | docs/release/open-items.md line 30 (core flow, provisional) |
-| AP-48 | Focus: save and select a custom preset | focus.e2e.mjs › saves and selects a custom preset | fail | e2e | blocked | docs/release/open-items.md line 30 (core flow, provisional) |
+| AP-46 | Focus: open | focus.e2e.mjs › saves and selects a custom preset | fail | e2e | verified | Open is implied by the first check driving the view. The baseline failure was the script (see AP-48); since Task 8 the script passes 3 of 3 on the real binary, and it is in the gate. |
+| AP-47 | Focus: core task (start, pause, resume, finish a block) | focus.e2e.mjs › starts, pauses, resumes and finishes a block | fail | e2e | verified | Baseline failure cascaded from the first check, which left a block running so the setup card never came back. The check now follows the 324c9f61 redesign (choose the 25m Deep block duration, then "Start 25m focus") and waits for the completion line 'Focused N min on "Quiet work" Take a breath.'; passes on two real-binary runs in Task 8, in the gate. |
+| AP-48 | Focus: save and select a custom preset | focus.e2e.mjs › saves and selects a custom preset | fail | e2e | verified | Baseline failure was the script, not the app: 324c9f61 (2026-11-15) redesigned apps/focus/src/App.tsx's setup card ("Custom preset", "Name", "Save"; a duration toggle plus "Start Nm focus" instead of a "35m · Writing" button that started at once). The check now saves the preset, selects its 35m toggle (title "Writing") and starts it; passes on two real-binary runs in Task 8, in the gate. |
 | AP-49 | Focus: persistence across restart (sessions, presets) | none | not run | none | unproven | No script restarts the host and reopens the app, so persistence across restart is unproven. |
 | AP-50 | Island: open | none | not run | none | unproven | No script exists for the app. |
 | AP-51 | Island: core task (show runs, timers, downloads at the top bar) | none | not run | none | unproven | No script. |
@@ -363,7 +363,7 @@ Built from three sources: the apps/ directories and manifests, the per-prompt cl
 
 | ID | Feature | Script › check | Baseline | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| XA-01 | Focus timer expires and hands the hour to Capital, which opens on it, on first and repeated opens (P3) | focus.e2e.mjs › expires a linked timer and hands off to Capital; capital.e2e.mjs › selects the handed-off hour on initial and repeated opens | pass | e2e | verified | Both checks passed although other checks in each script failed. Check-level credit; script failed overall. |
+| XA-01 | Focus timer expires and hands the hour to Capital, which opens on it, on first and repeated opens (P3) | focus.e2e.mjs › expires a linked timer and hands off to Capital; capital.e2e.mjs › selects the handed-off hour on initial and repeated opens | pass | e2e | verified | Both checks passed in the baseline although other checks in each script failed. Since Task 8 both scripts pass every check on the real binary, and both are in the gate. |
 | XA-02 | Agent proposal opens in the Editor | change-set.e2e.mjs › the run view's card ... sends the whole proposal to the Editor | pass | e2e | verified |  |
 | XA-03 | Schedule offers Join in Mini on a live event and opens the Creative session | schedule.e2e.mjs › offers Join in Mini on a live event...; creative.e2e.mjs › opens the session another app sends it to | pass | e2e | verified |  |
 | XA-04 | Reader opens a PDF handed to it (open.file) and an Agent can read the open PDF | reader.e2e.mjs › the open.file hand-off opens the PDF; the agent reads the open PDF through the dispatcher; an agent can name another PDF | pass | e2e | verified |  |
@@ -426,7 +426,7 @@ Built from three sources: the apps/ directories and manifests, the per-prompt cl
 Counted by script from the tables above, after the last edit.
 
 - Total rows: 362
-- By status: blocked 4, hidden 1, unproven 235, verified 122
+- By status: blocked 1, hidden 1, unproven 234, verified 126
 - By kind of proof: e2e 120, none 224, test 18
 
 - Rows with no e2e script (script column is `none` or a Rust/vitest test), by area:
@@ -449,7 +449,7 @@ Counted by script from the tables above, after the last edit.
   - Release: 11
 - Unproven rows by area:
   - Shell and host: 32
-  - Apps: 138
+  - Apps: 137
   - Portal: 5
   - Collaboration: 10
   - Agent harness: 25
