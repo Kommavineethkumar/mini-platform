@@ -4,12 +4,9 @@
 const assert = require('node:assert/strict');
 const { run } = require('./browser-kit.cjs');
 
-run('modes', async ({ page, openDoc, goto, frames, topOf, until, widthOf, zoomMenu, rotateMenu, DEEP, K, turned, afterTurn, settledFrom, percent, mounted, srcConst, viewMenu, reports, edgeOf, leadPage }) => {
-  const TURN_REST_MS = srcConst('view/pan.ts', 'TURN_REST_MS');
+run('modes', async ({ page, openDoc, goto, frames, topOf, until, widthOf, zoomMenu, rotateMenu, DEEP, K, turned, afterTurn, settledFrom, percent, mounted, srcConst, viewMenu, reports, edgeOf, leadPage, TURN_REST_MS, swipeRest, middle, row }) => {
   const GAP = srcConst('view/layout.ts', 'GAP');
   const LAST = 300;
-  /** The pane's visible area's middle, where the pointer rests for the plain wheel. */
-  const middle = () => page.evaluate(() => { const v = window.__v.view(); return { x: Math.round((v.left + v.right) / 2), y: Math.round((v.top + v.bottom) / 2) }; });
   /** How far the pane's leading edge is into page n along x, as a fraction of its width. */
   const fracX = async (n) => { const e = await edgeOf(n); return -e.x / e.w; };
   /** Page n is the page at the leading edge along `axis` and shows its current picture. */
@@ -20,8 +17,6 @@ run('modes', async ({ page, openDoc, goto, frames, topOf, until, widthOf, zoomMe
     const v = window.__v.view(), r = window.__v.pageEl(k)?.getBoundingClientRect();
     return !!r && Math.abs(r.left - v.left - pad) <= 1 && window.__v.sharp(k);
   }, [n, K.PAD]);
-  /** The one-page row shown: the page numbers laid out. */
-  const row = () => page.evaluate(() => [...document.querySelectorAll('.page[data-page]')].map((p) => Number(p.dataset.page)));
   const wheelDown = (dy = 100) => page.mouse.wheel(0, dy);
 
   await openDoc('docs/long.pdf', 1);
@@ -143,16 +138,16 @@ run('modes', async ({ page, openDoc, goto, frames, topOf, until, widthOf, zoomMe
   assert.equal(await mounted(), 1, 'A4: one page mode mounts one page');
   const short = await page.evaluate(() => { const s = document.querySelector('.stage'); return { scrollHeight: s.scrollHeight, clientHeight: s.clientHeight }; });
   assert.ok(short.scrollHeight <= short.clientHeight, `A4: at "Fit page" the row is no taller than the pane ${JSON.stringify(short)}`);
-  await page.waitForTimeout(TURN_REST_MS); // the rest between two swipes
+  await swipeRest();
   await wheelDown();
   await reports('A4: one wheel event down on a short page', 11);
   await leads('A4: one wheel event down', 11, 'y');
-  await page.waitForTimeout(TURN_REST_MS); // the rest between two swipes
+  await swipeRest();
   await page.mouse.wheel(0, -100);
   await reports('A4: after a rest, one wheel event up', 10);
   await leads('A4: one wheel event up', 10, 'y');
   // a burst with no rest turns one row
-  await page.waitForTimeout(TURN_REST_MS); // the rest between two swipes
+  await swipeRest();
   for (let i = 0; i < 8; i++) await wheelDown(60);
   await reports('A4: a burst of 8 wheel events down', 11);
   await page.waitForTimeout(TURN_REST_MS); // shows nothing more happens
@@ -162,16 +157,16 @@ run('modes', async ({ page, openDoc, goto, frames, topOf, until, widthOf, zoomMe
   w = await widthOf(11);
   await zoomMenu('Fit width');
   await settledFrom(11, w);
-  await page.waitForTimeout(TURN_REST_MS); // the rest between two swipes
+  await swipeRest();
   await wheelDown(200);
   await until('A4: the first swipe to scroll the tall row from its top', () => document.querySelector('.stage').scrollTop > 100);
   const midTop = await page.evaluate(() => { const s = document.querySelector('.stage'); return { top: s.scrollTop, end: s.scrollHeight - s.clientHeight }; });
   assert.ok(midTop.top < midTop.end - 100, `A4: the swipe left the pane in the middle of the row ${JSON.stringify(midTop)}`);
   await reports('A4: a swipe inside a tall row', 11);
-  await page.waitForTimeout(TURN_REST_MS); // the rest between two swipes
+  await swipeRest();
   for (let i = 0; i < 12; i++) await wheelDown(100);
   await until('A4: a swipe from the middle to scroll to the bottom of the row', () => { const s = document.querySelector('.stage'); return s.scrollTop + s.clientHeight >= s.scrollHeight - 1; });
-  await page.waitForTimeout(TURN_REST_MS); // shows nothing more happens, and is the rest before the next swipe
+  await swipeRest(); // shows nothing more happens, and is the rest before the next swipe
   assert.deepEqual(await row(), [11], 'A4: a swipe that starts in the middle of a tall row does not turn it, however many events it has');
   await reports('A4: after a swipe from the middle of a tall row', 11);
   await wheelDown();
@@ -183,7 +178,7 @@ run('modes', async ({ page, openDoc, goto, frames, topOf, until, widthOf, zoomMe
   await settledFrom(12, w);
   await goto(1);
   await leads('A4: after a jump to page 1', 1, 'y');
-  await page.waitForTimeout(TURN_REST_MS); // the rest between two swipes
+  await swipeRest();
   await page.mouse.wheel(0, -100);
   await page.waitForTimeout(TURN_REST_MS); // shows nothing happens
   assert.deepEqual(await row(), [1], 'A4: wheel up on page 1 turns nothing');
@@ -197,7 +192,7 @@ run('modes', async ({ page, openDoc, goto, frames, topOf, until, widthOf, zoomMe
   // a ctrl+wheel never turns a row
   await goto(10);
   await leads('A4: after a jump to page 10', 10, 'y');
-  await page.waitForTimeout(TURN_REST_MS); // the rest between two swipes
+  await swipeRest();
   w = await widthOf(10);
   await page.evaluate(({ x, y }) => window.__v.wheel(x, y, 40), mid);
   await settledFrom(10, w);

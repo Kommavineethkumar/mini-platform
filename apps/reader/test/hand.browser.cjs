@@ -4,13 +4,13 @@
 const assert = require('node:assert/strict');
 const { run } = require('./browser-kit.cjs');
 
-run('hand', async ({ page, openDoc, goto, topOf, until, widthOf, zoomMenu, settledFrom, percent, srcConst, viewMenu, reports }) => {
+run('hand', async ({ page, openDoc, goto, topOf, until, widthOf, zoomMenu, settledFrom, percent, srcConst, viewMenu, reports, middle: paneMiddle }) => {
   const DRAG_SLOP = srcConst('view/pan.ts', 'DRAG_SLOP');
   const pos = () => page.evaluate(() => { const s = document.querySelector('.stage'); return { top: s.scrollTop, left: s.scrollLeft }; });
   const selected = () => page.evaluate(() => window.getSelection().toString());
   const unselect = () => page.evaluate(() => window.getSelection().removeAllRanges());
   const panning = () => page.evaluate(() => document.querySelector('.stage').classList.contains('panning'));
-  const middle = await page.evaluate(() => { const v = window.__v.view(); return { x: Math.round((v.left + v.right) / 2), y: Math.round((v.top + v.bottom) / 2) }; });
+  const middle = await paneMiddle();
   /** Press at `from`, move to `to` in steps, release; `during` runs while the button is still down. */
   const drag = async (from, to, { button = 'left', during } = {}) => {
     await page.mouse.move(from.x, from.y);
@@ -19,7 +19,7 @@ run('hand', async ({ page, openDoc, goto, topOf, until, widthOf, zoomMenu, settl
     if (during) await during();
     await page.mouse.up({ button });
   };
-  /** The pane moved by `d` (CSS px, within 1) from `p0` along `axis`, and stays there. */
+  /** Waits until the pane has moved by `d` (CSS px, within 1) from `p0` along `axis`; it does not check that it stays. */
   const movedBy = async (what, p0, d, axis = 'top') => {
     await until(`${what}, the pane to scroll ${d} px along ${axis} from ${p0[axis]}`, ([a, want]) =>
       Math.abs(document.querySelector('.stage')[a === 'top' ? 'scrollTop' : 'scrollLeft'] - want) <= 1, [axis, p0[axis] + d]);
@@ -98,6 +98,31 @@ run('hand', async ({ page, openDoc, goto, topOf, until, widthOf, zoomMenu, settl
   await drag({ x: middle.x, y: middle.y + 150 }, { x: middle.x, y: middle.y + 50 });
   await movedBy('C3: a new press starts a new drag of 100 px up', p1, 100);
   assert.equal(await panning(), false, 'C3: the new drag ends on its release');
+
+  // ---- C3b. a drag whose pointer capture is lost ends there ------------------------------------------------
+  // The page takes the capture back from the stage, so Chrome fires a real `lostpointercapture`; the pointer id is the one
+  // the press carried, heard by a listener added before it.
+  await goto(3);
+  await topOf(3);
+  await page.evaluate(() => { window.addEventListener('pointerdown', (e) => { window.__pressId = e.pointerId; }, { capture: true, once: true }); });
+  p0 = await pos();
+  await page.mouse.move(middle.x, middle.y);
+  await page.mouse.down();
+  await page.mouse.move(middle.x, middle.y - 100, { steps: 10 });
+  await movedBy('C3b: the drag before its capture is lost', p0, 100);
+  const held = await page.evaluate(() => document.querySelector('.stage').hasPointerCapture(window.__pressId));
+  assert.equal(held, true, 'C3b: the stage holds the capture of the press it heard once the drag is past the slop');
+  const p2 = await pos();
+  await page.evaluate(() => document.querySelector('.stage').releasePointerCapture(window.__pressId));
+  // Chrome fires the lost capture when it handles the next pointer event, before dispatching that event.
+  await page.mouse.move(middle.x, middle.y - 200, { steps: 10 });
+  await until('C3b: the lost capture to end the drag (the class "panning" gone)', () => !document.querySelector('.stage').classList.contains('panning'));
+  await page.waitForTimeout(200); // shows nothing happens: the button is still down, but the drag has ended
+  assert.deepEqual(await pos(), p2, 'C3b: moving on with the button still down after the capture is lost does not scroll');
+  await page.mouse.up();
+  await drag({ x: middle.x, y: middle.y + 150 }, { x: middle.x, y: middle.y + 50 });
+  await movedBy('C3b: a fresh press drags normally, 100 px up', p2, 100);
+  assert.equal(await panning(), false, 'C3b: the fresh drag ends on its release');
 
   // ---- C4. the select tool selects instead -------------------------------------------------------------
   await hand(false);

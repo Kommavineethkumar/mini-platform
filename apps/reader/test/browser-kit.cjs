@@ -104,15 +104,24 @@ function run(name, body) {
         }, pgNo, { timeout: 20000 });
       } catch (e) { throw new Error(`timed out waiting for page ${pgNo} under the top of the pane: ${String(e.message).split('\n')[0]}`); }
     };
-    // Read from the source like LIVE_PAGES, so the sizes expected below cannot drift from the layout's.
-    const layoutSrc = readFileSync(join(__dirname, '../src/view/layout.ts'), 'utf8');
-    const layoutConst = (name) => {
-      const m = new RegExp(`^export const ${name} = ([\\d. /]+);$`, 'm').exec(layoutSrc);
+    /** A number the app's source declares as `const NAME = <number>;` or `<number> / <number>` (exported or not) in
+     *  `src/<file>`, read like LIVE_PAGES so a test follows the app's own value. */
+    const srcConst = (file, name) => {
+      const m = new RegExp(`^(?:export )?const ${name} = ([\\d. /]+);$`, 'm').exec(readFileSync(join(__dirname, '../src', file), 'utf8'));
       const v = m ? m[1].split('/').map(Number).reduce((a, b) => a / b) : NaN;
-      assert.ok(Number.isFinite(v) && v > 0, `${name} is read from src/view/layout.ts`);
+      assert.ok(Number.isFinite(v) && v > 0, `${name} is read from src/${file}`);
       return v;
     };
+    // Read from the source, so the sizes expected below cannot drift from the layout's.
+    const layoutConst = (name) => srcConst('view/layout.ts', name);
     const K = { PAD: layoutConst('PAD'), MIN_FIT: layoutConst('MIN_FIT'), MAX_FIT: layoutConst('MAX_FIT'), CSS_PER_PT: layoutConst('CSS_PER_PT') };
+    const TURN_REST_MS = srcConst('view/pan.ts', 'TURN_REST_MS');
+    /** The rest between two wheel swipes: a little over `TURN_REST_MS`, so the next swipe is certainly a new one. */
+    const swipeRest = () => page.waitForTimeout(TURN_REST_MS + 100);
+    /** The middle of the pane's visible area, in whole viewport px. */
+    const middle = () => page.evaluate(() => { const v = window.__v.view(); return { x: Math.round((v.left + v.right) / 2), y: Math.round((v.top + v.bottom) / 2) }; });
+    /** The pages laid out, in page order of the DOM. */
+    const row = () => page.evaluate(() => [...document.querySelectorAll('.page[data-page]')].map((p) => Number(p.dataset.page)));
     const LETTER = { w: 612, h: 792 }; // every page of long-fixture.pdf, in points
     /** Wait for an in-page condition; a timeout says what was waited for. */
     const until = async (what, fn, arg) => {
@@ -253,13 +262,6 @@ function run(name, body) {
     /** The gesture has settled: no preview, and page n redrawn at a width other than `w`. */
     const settledFrom = (n, w) => until(`the gesture to settle and page ${n} to be redrawn at its new size`, ([k, old]) =>
       window.__v.transformed().length === 0 && window.__v.sharp(k) && Math.abs(window.__v.width(k) - old) > 1, [n, w]);
-    /** A number the app's source declares as `const NAME = <number>;` (exported or not) in `src/<file>`, read like
-     *  LIVE_PAGES so a test follows the app's own value. */
-    const srcConst = (file, name) => {
-      const v = Number(new RegExp(`^(?:export )?const ${name} = ([\\d.]+);$`, 'm').exec(readFileSync(join(__dirname, '../src', file), 'utf8'))?.[1]);
-      assert.ok(Number.isFinite(v) && v > 0, `${name} is read from src/${file}`);
-      return v;
-    };
     /** Pick an item of the bar's View menu, which closes it. */
     const viewMenu = async (item) => {
       await choose('button[aria-label="View"]', '.pop.view-menu', item);
@@ -290,7 +292,7 @@ function run(name, body) {
       await page.waitForSelector('article.reflow', { state: 'detached', timeout: 10000 });
     };
 
-    await body({ page, shot, LIVE_PAGES, liveWindow, openDoc, goto, readerInfo, frames, scrollTop, topPage, rectOf, inkOf, mounted, pictures, topOf, K, LETTER, until, widthOf, zoomMenu, rotateMenu, fitted, DEEP, readingButton, turned, afterTurn, centreOf, settledFrom, percent, readingTop, allDrawn, srcConst, viewMenu, reports, edgeOf, leadPage, pinPageView });
+    await body({ page, shot, LIVE_PAGES, liveWindow, openDoc, goto, readerInfo, frames, scrollTop, topPage, rectOf, inkOf, mounted, pictures, topOf, K, LETTER, until, widthOf, zoomMenu, rotateMenu, fitted, DEEP, readingButton, turned, afterTurn, centreOf, settledFrom, percent, readingTop, allDrawn, srcConst, viewMenu, reports, edgeOf, leadPage, pinPageView, TURN_REST_MS, swipeRest, middle, row });
     assert.deepEqual(errors, [], 'no console or page errors');
     console.log(`${name}: passed in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
     await browser.close();

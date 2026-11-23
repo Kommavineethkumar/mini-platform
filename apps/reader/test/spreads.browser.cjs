@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const { run } = require('./browser-kit.cjs');
 
-run('spreads', async ({ page, openDoc, goto, topOf, until, widthOf, zoomMenu, settledFrom, srcConst, viewMenu, reports, edgeOf, leadPage, DEEP, pinPageView }) => {
+run('spreads', async ({ page, openDoc, goto, topOf, until, widthOf, zoomMenu, settledFrom, srcConst, viewMenu, reports, edgeOf, leadPage, DEEP, pinPageView, swipeRest, middle, row }) => {
   const GAP = srcConst('view/layout.ts', 'GAP');
   const LAST = 300;
   const WIDE = { width: 1300, height: 760 }, NARROW = { width: 600, height: 760 };
@@ -26,7 +26,6 @@ run('spreads', async ({ page, openDoc, goto, topOf, until, widthOf, zoomMenu, se
     return g;
   };
   const shows = (what, n) => until(`${what}, page ${n} to be shown and drawn`, (k) => !!window.__v.pageEl(k) && window.__v.sharp(k), n);
-  const row = () => page.evaluate(() => [...document.querySelectorAll('.page[data-page]')].map((p) => Number(p.dataset.page)));
   const button = (label) => page.evaluate((l) => document.querySelector(`button[aria-label="${l}"]`).disabled, label);
 
   await openDoc('docs/long.pdf', 1);
@@ -86,14 +85,13 @@ run('spreads', async ({ page, openDoc, goto, topOf, until, widthOf, zoomMenu, se
     let w = await widthOf(1);
     await zoomMenu('Fit page');
     await settledFrom(1, w);
-    const TURN_REST_MS = srcConst('view/pan.ts', 'TURN_REST_MS');
     /** From page 1, each way of stepping forward shows page `to`, then Home goes back. */
     const steps = async (where, to) => {
-      const mid = await page.evaluate(() => { const v = window.__v.view(); return { x: Math.round((v.left + v.right) / 2), y: Math.round((v.top + v.bottom) / 2) }; });
+      const mid = await middle();
       const ways = [
         ['N', () => page.keyboard.press('n')],
         ['the bar\'s Next button', () => page.click('button[aria-label="Next page"]')],
-        ['a wheel swipe down', async () => { await page.mouse.move(mid.x, mid.y); await page.waitForTimeout(TURN_REST_MS); /* the rest between two swipes */ await page.mouse.wheel(0, 100); }],
+        ['a wheel swipe down', async () => { await page.mouse.move(mid.x, mid.y); await swipeRest(); await page.mouse.wheel(0, 100); }],
       ];
       for (const [how, act] of ways) {
         await page.evaluate(() => document.activeElement?.blur());
@@ -181,7 +179,7 @@ run('spreads', async ({ page, openDoc, goto, topOf, until, widthOf, zoomMenu, se
     // From page 150 at the leading edge, a wheel that cuts both pages of the row reports the lower one, 149 (a tie). The
     // last reading the scroll noted was taken before that report arrived; the resize that follows, with no scroll in
     // between, must still keep 149, not the 150 reported when the scroll began.
-    const mid = await page.evaluate(() => { const v = window.__v.view(); return { x: (v.left + v.right) / 2, y: (v.top + v.bottom) / 2 }; });
+    const mid = await middle();
     await page.mouse.move(mid.x, mid.y);
     await page.mouse.wheel(0, 60);
     await reports('B7: after a wheel into the row', DEEP - 1);
