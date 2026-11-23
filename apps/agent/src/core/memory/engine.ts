@@ -6,13 +6,17 @@
 //   workspace mem2.ws              in storage.kv of the workspace
 //   project   mem2.p.<project>     in storage.kv
 //   chat      mem2.c.<chat>        in storage.kv, dies with the chat
-// Each shard also keeps a short change log (for Undo) that never holds the text of a forgotten item. Everything is
+// Each shard also keeps a short change log (for Undo) that never holds the text of a forgotten item. The person's,
+// the workspace's and each project's notes also have a commit history beside them (design 6.6: mem2.hist, and
+// mem2.h.<project>), which loses every line about a note in the same write that drops the note. Everything is
 // written through kv, so the sealing of kv values (data protection DP3) covers it without a change here.
 import type { KvStore } from "../types";
 import { dropParts, rollDigests, shadowed } from "./digest";
 import { vetDream, type Dropped } from "./dream";
 import { BM25_MIN, BM25_REL_MIN, MAX_DETAIL, MAX_TEXT, cleanAbout, cleanAliases, cleanText, guessType, mergeAliases, newItemId, normalize, retentionScore, scopeBoost, scopeLabel, searchText } from "./helpers";
 import { DEFAULT_MEMORY_CONFIG, DAY, type MemoryConfig } from "./config";
+import { renderTree, treeEntries, type MemoryFile, type TreeNames } from "./files";
+import { commitTree, diffHead, mergeLogs, prune, readHistory, type Commit, type History } from "./history";
 import { pageValid, writePage, type ScopedPage } from "./onepager";
 import { screen, webRisk } from "./safety";
 import { findReplaced, relate } from "./slots";
@@ -36,6 +40,8 @@ export const KEY = {
   chat: (id: string) => `mem2.c.${id.slice(0, 120)}`,
   index: "mem2.index",
   migrated: "mem2.migrated",
+  hist: "mem2.hist",
+  projectHist: (id: string) => `mem2.h.${id.slice(0, 120)}`,
 };
 
 const MAX_LOG = 100;
@@ -48,6 +54,8 @@ export interface Loc {
   id?: string;
 }
 const locKey = (l: Loc) => (l.scope === "person" ? KEY.person : l.scope === "workspace" ? KEY.ws : l.scope === "project" ? KEY.project(l.id ?? "") : KEY.chat(l.id ?? ""));
+/** Where a scope's commit history is kept, in the same store as its notes. A chat's own notes have none: they die with the chat. */
+const histKey = (l: Loc): string | undefined => (l.scope === "person" || l.scope === "workspace" ? KEY.hist : l.scope === "project" ? KEY.projectHist(l.id ?? "") : undefined);
 
 export interface EngineDeps {
   kv: KvStore;
@@ -103,6 +111,8 @@ export class MemoryEngine {
   private now: () => number;
   private newId: () => string;
   private chain: Promise<unknown> = Promise.resolve();
+  /** The notes a shard held when it was read, so a write can tell that one has left it (see `scrub`). */
+  private held = new WeakMap<Shard, ReadonlySet<string>>();
   private migration: Promise<void> | undefined;
 
   private tz: number;
@@ -157,18 +167,25 @@ export class MemoryEngine {
       // person-wide storage that the host refuses behaves like an empty store
       return empty;
     }
-    if (!raw || typeof raw !== "object") return empty;
+    if (!raw || typeof raw !== "object") {
+      if (raw === undefined || raw === null) this.held.set(empty, new Set());
+      return empty;
+    }
     const s = raw as Partial<Shard>;
     const items = Array.isArray(s.items) ? s.items.filter((i): i is MemoryItem => !!i && typeof i.id === "string" && typeof i.text === "string") : [];
-    return {
+    const shard: Shard = {
       v: 2, items, log: Array.isArray(s.log) ? s.log : [], sweptAt: s.sweptAt, declined: Array.isArray(s.declined) ? s.declined : [],
       ...(typeof s.dreamedAt === "number" ? { dreamedAt: s.dreamedAt } : {}),
       ...(s.rolled && typeof s.rolled.day === "number" && typeof s.rolled.week === "number" ? { rolled: { day: s.rolled.day, week: s.rolled.week } } : {}),
       ...(s.page && typeof s.page === "object" && typeof s.page.text === "string" ? { page: s.page } : {}),
     };
+    this.held.set(shard, new Set(items.map((i) => i.id)));
+    return shard;
   }
 
-  private async store(l: Loc, shard: Shard, o: { aboutMe?: boolean } = {}): Promise<void> {
+  /** `hist` is this shard's history, already read and added to by the caller: it is written with the shard instead of read again. */
+  private async store(l: Loc, shard: Shard, o: { aboutMe?: boolean; hist?: History } = {}): Promise<void> {
+    const { hist, ...flags } = o;
     const store = this.storeOf(l);
     if (!store) throw new MemoryError("Person-wide memory is not available here.", "unavailable");
     shard.log = shard.log.slice(-MAX_LOG);
@@ -176,8 +193,58 @@ export class MemoryEngine {
     if (shard.page && !pageValid(shard.page, shard.items)) delete shard.page;
     const size = JSON.stringify(shard).length;
     if (size > MAX_SHARD_BYTES) throw new MemoryError("This memory is full; forget some notes first.", "limit");
-    await store.set(locKey(l), shard, l.scope === "person" ? o : undefined);
+    await store.set(locKey(l), shard, l.scope === "person" ? flags : undefined);
     if (l.scope === "project" && l.id) await this.indexProject(l.id);
+    await this.scrub(l, shard, flags, hist);
+  }
+
+  /** A scope's commit history, or nothing when it has none or cannot be read just now (it is then left as it is). */
+  private async loadHist(l: Loc): Promise<History | undefined> {
+    const key = histKey(l);
+    const store = this.storeOf(l);
+    if (!key || !store) return undefined;
+    try {
+      return readHistory(await store.get(key));
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * A history never outlives a note. Whatever left the shard in this write (forgotten, lapsed, taken back, moved
+   * away) loses its lines in every commit, so the words of a forgotten note are not kept as "what it used to say".
+   * A write that drops nothing reads no history.
+   */
+  private async scrub(l: Loc, shard: Shard, flags: { aboutMe?: boolean }, hist?: History): Promise<void> {
+    const key = histKey(l);
+    const store = this.storeOf(l);
+    if (!key || !store) return;
+    const now = new Set(shard.items.map((i) => i.id));
+    const was = this.held.get(shard);
+    this.held.set(shard, now);
+    // A shard this engine did not read (or could not) may have lost anything.
+    const lost = !was || [...was].some((id) => !now.has(id));
+    if (!hist && !lost) return;
+    const h = hist ?? readHistory(await store.get(key));
+    const changed = prune(h, now);
+    if (hist || changed) await store.set(key, h, l.scope === "person" ? flags : undefined);
+  }
+
+  /**
+   * The tree a commit compares: where each of a shard's notes sits now, and what it says. Only the notes `ctx` can
+   * see: a pass in one workspace does not write down what an organisation taught the person elsewhere.
+   */
+  private tree(shard: Shard, now: number, ctx: MemoryContext) {
+    return treeEntries(shard.items.filter((i) => this.visible(i, ctx)), { now, tz: this.tz });
+  }
+
+  /** Records a stored shard as a commit, when its tree differs from the last one. History is a record, never a reason to fail. */
+  private async record(l: Loc, shard: Shard, ctx: MemoryContext, meta: { id: string; at: number; by: string; message?: string; run?: string }): Promise<void> {
+    const hist = await this.loadHist(l);
+    if (!hist) return;
+    prune(hist, new Set(shard.items.map((i) => i.id)));
+    if (!commitTree(hist, this.tree(shard, meta.at, ctx), meta)) return;
+    await this.storeOf(l)!.set(histKey(l)!, hist).catch(() => undefined);
   }
 
   private async indexProject(id: string): Promise<void> {
@@ -367,6 +434,37 @@ export class MemoryEngine {
       if (s.page) out.push({ scope: l.scope, page: s.page });
     }
     return out;
+  }
+
+  /**
+   * The notes this chat can see as a tree of markdown files (design 6.6): rendered from the notes on every call,
+   * nothing is kept on disk. `all` adds the workspace's other projects, as the sheet shows them.
+   */
+  async files(ctx: MemoryContext, o: { names?: TreeNames; all?: boolean } = {}): Promise<MemoryFile[]> {
+    const mine = await this.items(ctx, { all: true });
+    const pages = (await this.pages(ctx)).filter((p) => pageValid(p.page, mine));
+    const items = o.all ? [...mine, ...(await this.allProjects(ctx))] : mine;
+    return renderTree(items, { now: this.now(), tz: this.tz, names: o.names, pages });
+  }
+
+  /**
+   * What changed and when, newest first: the commits of every scope this chat can see, a pass over several of them
+   * as one. Only the lines about notes this chat can see now are returned.
+   */
+  async history(ctx: MemoryContext, o: { all?: boolean } = {}): Promise<Commit[]> {
+    await this.migrate();
+    const locs = this.visibleLocs(ctx).filter((l) => histKey(l));
+    if (o.all) for (const p of await this.projects()) if (p !== ctx.project) locs.push({ scope: "project", id: p });
+    const hists: History[] = [];
+    for (const loc of locs) {
+      const hist = await this.loadHist(loc);
+      if (!hist?.commits.length) continue;
+      const shard = await this.load(loc);
+      const seen = new Set(shard.items.filter((i) => this.visible(i, ctx)).map((i) => i.id));
+      const commits = hist.commits.map((c) => ({ ...c, changes: c.changes.filter((x) => seen.has(x.itemId)) })).filter((c) => c.changes.length);
+      hists.push({ head: {}, commits });
+    }
+    return mergeLogs(hists);
   }
 
   /** Items of the other scopes in this workspace the sheet may show too: every project's. */
@@ -887,6 +985,21 @@ export class MemoryEngine {
       const now = this.now();
       const shards: { loc: Loc; shard: Shard; changed: boolean }[] = [];
       for (const loc of this.dreamLocs(ctx)) shards.push({ loc, shard: await this.load(loc), changed: false });
+      // History (design 6.6). First a checkpoint: whatever changed since the last commit, under the names of whoever
+      // changed it, dated just before the pass so the pass's own commit reads as the later one.
+      const hists = new Map<Shard, { hist: History; dirty: boolean }>();
+      const checkpoint = this.newId();
+      for (const s of shards) {
+        const hist = await this.loadHist(s.loc);
+        if (!hist) continue;
+        const entries = this.tree(s.shard, now, ctx);
+        const moved = new Set(diffHead(hist.head, entries).map((c) => c.itemId));
+        const since = Math.max(s.shard.dreamedAt ?? 0, hist.commits.length ? hist.commits[hist.commits.length - 1].at : 0);
+        // The change log names who touched the notes that differ (a change in the same instant as the last pass
+        // counts: it differs from what that pass recorded); fading and lapsing have no author but the agent.
+        const by = [...new Set(s.shard.log.filter((e) => e.at >= since && e.by !== "dream" && moved.has(e.itemId)).map((e) => e.by))].sort().join(", ") || "agent";
+        hists.set(s.shard, { hist, dirty: !!commitTree(hist, entries, { id: checkpoint, at: now - 1, by }) });
+      }
       const visible = shards.flatMap((s) => s.shard.items.filter((i) => this.visible(i, ctx)));
       for (const i of visible) pool.set(i.id, structuredClone(i));
       const vetted = vetDream(plan, visible, this.cfg, o.shown);
@@ -1019,8 +1132,11 @@ export class MemoryEngine {
       for (const s of shards) {
         // Stamped even when nothing changed, so a quiet memory is not tidied again within the day.
         s.shard.dreamedAt = now;
+        const h = hists.get(s.shard);
+        // The pass's own commit carries its run, which is what "Undo this tidy" takes back.
+        const made = h && commitTree(h.hist, this.tree(s.shard, now, ctx), { id: o.run, at: now, by: "dream", message: "Tidy", run: o.run });
         try {
-          await this.store(s.loc, s.shard);
+          await this.store(s.loc, s.shard, h && (h.dirty || made) ? { hist: h.hist } : {});
           const scope = wrote.get(s.shard);
           if (scope && s.shard.page) res.pages.push(scope);
         } catch (e) {
@@ -1048,6 +1164,13 @@ export class MemoryEngine {
       if (r.status === "saved") res.applied.push(op);
       else if (r.status === "proposed") res.proposed.push(op);
       else res.dropped.push({ op, why: r.status === "duplicate" ? "there is already a note that says so" : r.reason ?? "it was refused" });
+    }
+    // Broader notes were saved after the pass's commit: they join it (same id, so the log shows one commit).
+    if (later.some((op) => res.applied.includes(op))) {
+      await this.serial(async () => {
+        const now = this.now();
+        for (const loc of this.dreamLocs(ctx)) await this.record(loc, await this.load(loc), ctx, { id: o.run, at: now, by: "dream", message: "Tidy", run: o.run });
+      });
     }
     return res;
   }
@@ -1078,6 +1201,7 @@ export class MemoryEngine {
     await this.migrate();
     return this.serial(async () => {
       let undone = 0;
+      const back = this.newId();
       for (const loc of this.dreamLocs(ctx)) {
         const shard = await this.load(loc);
         const mine = shard.log.filter((e) => e.run === run && e.by === "dream");
@@ -1113,7 +1237,12 @@ export class MemoryEngine {
         }
         const done = new Set(mine.filter((e) => !(e.op === "add" && kept.has(e.itemId))).map((e) => e.id));
         shard.log = shard.log.filter((e) => !done.has(e.id));
-        await this.store(loc, shard).catch(() => undefined);
+        try {
+          await this.store(loc, shard);
+          await this.record(loc, shard, ctx, { id: back, at: this.now(), by: "person", message: "Took back a tidy" });
+        } catch {
+          // a store that refuses the write keeps the pass as it was
+        }
       }
       return undone;
     });
