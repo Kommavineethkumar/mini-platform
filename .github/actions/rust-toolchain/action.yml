@@ -1,0 +1,33 @@
+name: Rust toolchain from rust-toolchain.toml
+description: >
+  Installs the channel and components pinned in rust-toolchain.toml (the one source of truth for the Rust
+  version, locally and in CI) with the runner's preinstalled rustup, plus any extra targets a job asks for.
+inputs:
+  targets:
+    description: Extra targets to add, separated by spaces or commas (optional).
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Install the pinned Rust toolchain
+      shell: bash
+      env:
+        EXTRA_TARGETS: ${{ inputs.targets }}
+      run: |
+        set -euo pipefail
+        file=rust-toolchain.toml
+        channel=$(sed -n 's/^channel *= *"\([^"]*\)".*/\1/p' "$file")
+        components=$(sed -n 's/^components *= *\[\(.*\)\].*/\1/p' "$file" | tr -d '" ' | tr ',' ' ')
+        if [ -z "$channel" ]; then
+          echo "::error file=$file::no channel found in $file"
+          exit 1
+        fi
+        args=(--profile minimal)
+        for c in $components; do args+=(--component "$c"); done
+        for t in $(echo "$EXTRA_TARGETS" | tr ',' ' '); do args+=(--target "$t"); done
+        rustup toolchain install "$channel" "${args[@]}"
+        # rust-toolchain.toml makes this the active toolchain in the checkout; show that it is.
+        rustup show active-toolchain
+        rustc --version
+        cargo --version
