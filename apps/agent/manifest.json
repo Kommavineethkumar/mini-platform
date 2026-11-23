@@ -3076,6 +3076,21 @@
       "title": "Deleting a chat forgets what only it taught",
       "description": "When you delete a chat, notes that only that chat taught are forgotten too.",
       "default": true
+    },
+    {
+      "key": "memoryDream",
+      "type": "enum",
+      "title": "Tidy memory each day",
+      "description": "After a finished task, at most once a day, the agent merges repeated notes, shortens long ones and retires ones whose time has passed. Apply: it makes the changes and you can undo a whole pass. Propose: each change waits for your yes. It never changes notes you typed or pinned, and never deletes.",
+      "options": ["apply", "propose", "off"],
+      "default": "apply"
+    },
+    {
+      "key": "memoryDreamModel",
+      "type": "string",
+      "title": "Model for tidying",
+      "description": "Leave empty to use the chat's model. A smaller model costs less.",
+      "default": ""
     }
   ],
   "roles": [
