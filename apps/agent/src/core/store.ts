@@ -642,6 +642,7 @@ export function convSummary(c: Conversation): ConversationSummary {
     ...(c.botPersona ? { botPersona: c.botPersona } : {}),
     ...(c.botHealth ? { botHealth: withoutCountedRuns(c.botHealth) } : {}),
     ...(triggers ? { botTriggersCount: triggers } : {}),
+    ...(c.botTriggers?.length && !triggers ? { botTriggersOff: true } : {}),
     ...listIdentity(c.botIdentity),
   };
 }

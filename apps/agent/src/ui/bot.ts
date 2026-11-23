@@ -1,7 +1,8 @@
 // Bot Studio, the UI side: the blueprints a new bot can start from, the routines ("responsibilities") that keep it busy,
 // the schedules a blueprint or the bot suggests, and when its recovery banner shows. Pure, so it is tested without a DOM.
 import { BOT_LIMITS, clampBotBound, clampBotIdentity, isBotPersona, isBotScope, keepTriggerMakers, parseBotHandoffs, parseBotIdentity, parseBotSkills, parseBotTriggers, type BotBound } from "../core/bot-limits";
-import type { ActionInfo, BotHandoffRule, BotIdentity, BotPersonaPreset, BotTrigger, Conversation, ConversationSummary, Mode, Thinking } from "../core/types";
+import type { BotAvatarState } from "@mini/kit";
+import type { ActionInfo, BotHandoffRule, BotIdentity, BotPersonaPreset, BotTrigger, Conversation, ConversationSummary, DeadLetterEntry, Mode, Run, Thinking } from "../core/types";
 import type { ClaimReconcile, ReconcileLogEntry } from "../core/store";
 import type { UiState } from "./uiState";
 
@@ -113,15 +114,63 @@ export function botExtras(x: BotExtrasInput, clear = false, priorTriggers?: read
   return out;
 }
 
+/** What this view knows of the bots' runs. `deadLetters` is the view's loaded list: it is capped and may be one bot's. */
+export type BotActivityView = Pick<UiState, "sessions" | "runs"> & { deadLetters?: readonly Pick<DeadLetterEntry, "conversationId" | "status">[] };
+
+/** What a bot's state is read from: its row in the chat list, or its own record. */
+export type BotActivitySource = Pick<ConversationSummary, "id" | "lastStatus" | "lastRunId" | "archived" | "botHealth" | "botTriggersOff"> & {
+  botTriggers?: readonly Pick<BotTrigger, "enabled">[];
+};
+
+/** A going run is at work while a tool or a step of it runs, and thinking otherwise: what a run does next is ask the model. */
+function runPhase(run: Partial<Pick<Run, "steps">> | undefined): "thinking" | "working" {
+  return run?.steps?.some((st) => st.status === "running" && st.kind !== "model") ? "working" : "thinking";
+}
+
 /**
- * Is this bot working right now? A run of it in this view counts unless it is queued, paused or waiting for you; a run
- * somewhere else (a routine, the CLI, another window) counts while its chat says it is running.
+ * What a bot is doing right now, as the one state its avatar draws. What is happening comes before what happened: a run
+ * that waits on the person (an approval, a question, a budget, or held by them) needs you; a run that is going is
+ * thinking or working; then trouble (the last run failed, the circuit is open, or failed runs wait for a retry), then
+ * switched off (put away, or every trigger it has turned off), then idle. A run still queued for a free slot has not
+ * started, so the bot shows what it was before. A run going somewhere else (a routine, the CLI, another window) is
+ * known by its chat saying it is running, and is working unless this view has that run's steps.
  */
-export function botWorking(s: Pick<UiState, "sessions" | "runs">, conv: Pick<ConversationSummary, "id" | "lastStatus">): boolean {
+export function botActivity(s: BotActivityView, conv: BotActivitySource): BotAvatarState {
   const sess = s.sessions[conv.id];
-  if (!sess?.running) return conv.lastStatus === "running";
-  const run = s.runs[sess.runId ?? ""];
-  return !sess.waiting && run?.status !== "waiting" && !run?.paused;
+  if (sess?.running) {
+    const run = s.runs[sess.runId ?? ""];
+    if (run?.status === "waiting" || run?.pause || run?.paused) return "needs-you";
+    if (!sess.waiting) return runPhase(run);
+  } else if (conv.lastStatus === "running") {
+    const run = s.runs[conv.lastRunId ?? ""];
+    if (run?.status === "waiting") return "needs-you";
+    return run?.status === "running" ? runPhase(run) : "working";
+  } else if (conv.lastStatus === "waiting") return "needs-you";
+  const failedWaiting = s.deadLetters?.some((d) => d.conversationId === conv.id && (d.status === "pending" || d.status === "retrying"));
+  if (conv.lastStatus === "error" || conv.botHealth?.circuitOpen || failedWaiting) return "trouble";
+  const triggersOff = conv.botTriggersOff || (!!conv.botTriggers?.length && conv.botTriggers.every((t) => !t.enabled));
+  if (conv.archived || triggersOff) return "paused";
+  return "idle";
+}
+
+/** Is a run of this bot going right now (thinking or working)? */
+export function botWorking(s: BotActivityView, conv: BotActivitySource): boolean {
+  const state = botActivity(s, conv);
+  return state === "working" || state === "thinking";
+}
+
+/** What a bot's avatar is drawn from. The picture, when the bot has one, is read from storage where it is shown. */
+export interface BotAvatarLook { seed: string; hue?: number; glyph?: string; state: BotAvatarState }
+
+/** A bot as its avatar draws it: its own seed, hue and glyph (the bot's id when it was given none) and its state now. */
+export function botAvatarOf(s: BotActivityView, conv: BotActivitySource & Pick<ConversationSummary, "botIdentity">): BotAvatarLook {
+  const look = conv.botIdentity?.look;
+  return {
+    seed: look?.seed || conv.id,
+    ...(look?.hue !== undefined ? { hue: look.hue } : {}),
+    ...(look?.glyph ? { glyph: look.glyph } : {}),
+    state: botActivity(s, conv),
+  };
 }
 
 export interface BotScope { id: string; label: string; sub: string; icon: string }

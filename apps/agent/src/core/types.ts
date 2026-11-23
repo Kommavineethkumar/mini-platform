@@ -550,6 +550,8 @@ export interface ConversationSummary {
   botPersona?: BotPersonaPreset;
   botHealth?: BotHealth;
   botTriggersCount?: number;
+  /** The bot has triggers and every one is turned off, so nothing starts it by itself: it is drawn as switched off. */
+  botTriggersOff?: boolean;
   /** What a row draws of the bot's identity. The about, greeting and starters stay with the bot, out of the list. */
   botIdentity?: Pick<BotIdentity, "tagline" | "look">;
 }
