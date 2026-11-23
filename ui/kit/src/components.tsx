@@ -561,19 +561,24 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, lab
   const subId = useFieldId("dlg");
   useFocusScope(ref, { onEscape: onClose, trap: true, first: OVERLAY_FIRST });
   useOverlayHold("dialog");
+  // The role is written out in each branch, so what each one supports can be checked where it is set.
+  const frame = { ref, tabIndex: -1, "aria-modal": "true" as const, "aria-label": label ?? (typeof title === "string" ? title : "Dialog"), "aria-describedby": title && sub ? subId : undefined, class: "mini-dialog", style: { width } };
+  const inner = (
+    <>
+      {title && (
+        <div class="dh">
+          <div style={{ flex: 1, minWidth: 0, paddingTop: 1 }}><div class="tt">{title}</div>{sub && <div class="st" id={subId}>{sub}</div>}</div>
+          {onClose && <IconButton icon="x" label="Close" onClick={onClose} />}
+        </div>
+      )}
+      <div class="db">{children}</div>
+      {footer && <div class="df">{footer}</div>}
+    </>
+  );
   return (
     <>
       <Scrim dark onClick={onClose} />
-      <div ref={ref} tabIndex={-1} role={alert ? "alertdialog" : "dialog"} aria-modal="true" aria-label={label ?? (typeof title === "string" ? title : "Dialog")} aria-describedby={title && sub ? subId : undefined} class="mini-dialog" style={{ width }}>
-        {title && (
-          <div class="dh">
-            <div style={{ flex: 1, minWidth: 0, paddingTop: 1 }}><div class="tt">{title}</div>{sub && <div class="st" id={subId}>{sub}</div>}</div>
-            {onClose && <IconButton icon="x" label="Close" onClick={onClose} />}
-          </div>
-        )}
-        <div class="db">{children}</div>
-        {footer && <div class="df">{footer}</div>}
-      </div>
+      {alert ? <div role="alertdialog" {...frame}>{inner}</div> : <div role="dialog" {...frame}>{inner}</div>}
     </>
   );
 }
