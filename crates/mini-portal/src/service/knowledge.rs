@@ -224,10 +224,25 @@ fn key_name(input: &str) -> MiniResult<String> {
     Ok(name.to_string())
 }
 
-/// The key file for `name`, which must be a regular file that really sits inside the keys folder.
-fn existing_key(knowledge_root: &Path, name: &str) -> MiniResult<PathBuf> {
+/// An organisation id is a folder name under `local/` and `keys/`; anything else is refused.
+fn check_org_folder(org_id: &str) -> MiniResult<()> {
+    if org_id.is_empty()
+        || !org_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    {
+        return invalid("The organisation id cannot name a folder.");
+    }
+    Ok(())
+}
+
+/// The key file for `name`, which must be a regular file that really sits inside the organisation's own keys folder
+/// (`keys/<org id>/`). The id comes from the store, never from the request.
+fn existing_key(knowledge_root: &Path, org_id: &str, name: &str) -> MiniResult<PathBuf> {
     let missing = || MiniError::invalid("That SSH key is not in the portal's keys folder.");
-    let keys = std::fs::canonicalize(knowledge_root.join(KEYS_DIR)).map_err(|_| missing())?;
+    check_org_folder(org_id)?;
+    let keys = std::fs::canonicalize(knowledge_root.join(KEYS_DIR).join(org_id))
+        .map_err(|_| missing())?;
     let file = std::fs::canonicalize(keys.join(name)).map_err(|_| missing())?;
     if file.starts_with(&keys) && file.is_file() {
         Ok(file)
@@ -272,19 +287,13 @@ pub fn remote_of(
             };
             Remote::Ssh {
                 url,
-                key: Some(knowledge_root.join(KEYS_DIR).join(key_name(name)?)),
+                key: Some(existing_key(knowledge_root, org_id, &key_name(name)?)?),
                 known_hosts: knowledge_root.join(KNOWN_HOSTS_FILE),
             }
         }
         Address::Local => {
             // A local repository belongs to one organisation: `local/<org id>/<name>`. The id comes from the store.
-            if org_id.is_empty()
-                || !org_id
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-            {
-                return invalid("The organisation id cannot name a folder.");
-            }
+            check_org_folder(org_id)?;
             let name = url.strip_prefix("local:").unwrap_or_default();
             Remote::Local {
                 path: knowledge_root.join(LOCAL_DIR).join(org_id).join(name),
@@ -459,7 +468,7 @@ pub fn put_repo(
         None
     };
     if let Some(name) = &ssh_key {
-        existing_key(knowledge_root, name)?;
+        existing_key(knowledge_root, &org.id, name)?;
     }
     let token = match (&address, change) {
         (Address::Https { .. }, TokenChange::Set(t)) => Some(t),
@@ -592,7 +601,10 @@ mod tests {
 
     #[test]
     fn a_stored_ssh_connection_without_a_key_is_refused() {
-        let root = Path::new("/data/knowledge");
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("keys/org_a")).unwrap();
+        std::fs::write(root.join("keys/org_a/k"), "k").unwrap();
         let config = json!({"url": "ssh://git@h.example.test/r.git", "branch": "main"});
         assert!(remote_of(&config, root, "org_a").is_err());
         let keyed =
@@ -635,20 +647,9 @@ mod tests {
         .unwrap()
     }
 
-    #[tokio::test]
-    async fn a_new_repository_or_branch_empties_the_index_and_a_new_credential_keeps_it() {
+    /// Pretend a sync indexed organisation `a`: a commit, a folder, an entry, a skipped file and an error.
+    async fn seed_index(store: &crate::store::Store) {
         use crate::store::knowledge::{KnEntry, KnEntryHead, KnFolder};
-        let dir = tempfile::tempdir().unwrap();
-        let (store, user) = store(dir.path());
-        let root = dir.path().to_path_buf();
-        let put = |body: Value| {
-            let (user, root) = (user.clone(), root.clone());
-            store.write(move |tx| put_repo(tx, &user, "acme", &body, &root))
-        };
-        put(json!({"url": "https://git.acme.test/k.git", "token": "ghp_abcdefgh1234"}))
-            .await
-            .unwrap();
-        // Pretend a sync indexed it: a commit, a folder, an entry, a skipped file and an error.
         store
             .write(|tx| {
                 let mut repo = tx.kn_repo("a")?.unwrap();
@@ -690,6 +691,21 @@ mod tests {
             })
             .await
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_new_repository_or_branch_empties_the_index_and_a_new_credential_keeps_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, user) = store(dir.path());
+        let root = dir.path().to_path_buf();
+        let put = |body: Value| {
+            let (user, root) = (user.clone(), root.clone());
+            store.write(move |tx| put_repo(tx, &user, "acme", &body, &root))
+        };
+        put(json!({"url": "https://git.acme.test/k.git", "token": "ghp_abcdefgh1234"}))
+            .await
+            .unwrap();
+        seed_index(&store).await;
         // Only the token changes: the index stays, and the old error goes.
         put(json!({"url": "https://git.acme.test/k.git", "token": "ghp_newtoken5678"}))
             .await
@@ -706,5 +722,73 @@ mod tests {
         let (repo, folders, entry, skipped) = rows(&store).await;
         assert!(repo.indexed_commit.is_none() && repo.last_error.is_none());
         assert_eq!((folders, entry, skipped), (0, false, 0));
+    }
+
+    #[tokio::test]
+    async fn a_new_url_empties_the_index() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, user) = store(dir.path());
+        let root = dir.path().to_path_buf();
+        let put = |body: Value| {
+            let (user, root) = (user.clone(), root.clone());
+            store.write(move |tx| put_repo(tx, &user, "acme", &body, &root))
+        };
+        put(json!({"url": "https://git.acme.test/k.git", "token": "ghp_abcdefgh1234"}))
+            .await
+            .unwrap();
+        seed_index(&store).await;
+        let (repo, folders, entry, skipped) = rows(&store).await;
+        assert!(repo.indexed_commit.is_some() && repo.last_error.is_some());
+        assert_eq!((folders, entry, skipped), (1, true, 1));
+        // Only the url changes; the branch stays `main`.
+        put(json!({"url": "https://git.acme.test/other.git", "token": "ghp_abcdefgh1234"}))
+            .await
+            .unwrap();
+        let (repo, folders, entry, skipped) = rows(&store).await;
+        assert_eq!(repo.config["branch"], "main");
+        assert!(repo.indexed_commit.is_none() && repo.last_error.is_none());
+        assert!(repo.unreachable_since.is_none());
+        assert_eq!((folders, entry, skipped), (0, false, 0));
+    }
+
+    #[test]
+    fn a_stored_ssh_key_resolves_inside_the_organisations_own_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let keys = |org: &str| root.join("keys").join(org);
+        std::fs::create_dir_all(keys("org_a")).unwrap();
+        std::fs::write(keys("org_a").join("deploy_key"), "k").unwrap();
+        let config = json!({"url": "ssh://git@h.example.test/r.git", "sshKey": "deploy_key"});
+        match remote_of(&config, root, "org_a").unwrap().0 {
+            Remote::Ssh { key, .. } => assert_eq!(
+                key.unwrap(),
+                std::fs::canonicalize(keys("org_a").join("deploy_key")).unwrap()
+            ),
+            other => panic!("{other:?}"),
+        }
+        // The key exists only under another organisation's id: refused, as is a missing folder.
+        assert!(remote_of(&config, root, "org_b").is_err());
+        std::fs::create_dir_all(keys("org_b")).unwrap();
+        assert!(remote_of(&config, root, "org_b").is_err());
+        assert!(remote_of(&config, root, "../org_a").is_err());
+        // A key directly in `keys/` is nobody's.
+        std::fs::write(root.join("keys").join("shared"), "k").unwrap();
+        let shared = json!({"url": "ssh://git@h.example.test/r.git", "sshKey": "shared"});
+        assert!(remote_of(&shared, root, "org_a").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_key_link_into_another_organisations_folder_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let (a, b) = (root.join("keys/org_a"), root.join("keys/org_b"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        std::fs::write(a.join("deploy_key"), "k").unwrap();
+        std::os::unix::fs::symlink(a.join("deploy_key"), b.join("deploy_key")).unwrap();
+        let config = json!({"url": "ssh://git@h.example.test/r.git", "sshKey": "deploy_key"});
+        assert!(remote_of(&config, root, "org_a").is_ok());
+        assert!(remote_of(&config, root, "org_b").is_err());
     }
 }

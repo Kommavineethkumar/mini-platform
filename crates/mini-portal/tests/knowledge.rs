@@ -68,9 +68,9 @@ fn fixture(p: &TestPortal, org: &str, name: &str, files: &[(&str, &str)]) -> Pat
     repo
 }
 
-/// Puts a file in the keys folder, as the operator would.
-fn add_key(p: &TestPortal, name: &str) {
-    let keys = data_dir(p).join("knowledge").join("keys");
+/// Puts a file in the organisation's own keys folder, as the operator would.
+fn add_key(p: &TestPortal, org: &str, name: &str) {
+    let keys = data_dir(p).join("knowledge").join("keys").join(org);
     std::fs::create_dir_all(&keys).unwrap();
     std::fs::write(keys.join(name), "not a real key").unwrap();
 }
@@ -265,7 +265,7 @@ fn urls_are_checked() {
         let v = p.ok(p.put(&repo_path(&w.org), &w.op, json!({"url": url})));
         assert_eq!(v["repo"]["url"], url);
     }
-    add_key(&p, "k");
+    add_key(&p, &w.org, "k");
     let v = p.ok(p.put(
         &repo_path(&w.org),
         &w.op,
@@ -278,7 +278,7 @@ fn urls_are_checked() {
 fn the_short_ssh_form_is_stored_as_ssh() {
     let p = start();
     let w = world(&p);
-    add_key(&p, "k");
+    add_key(&p, &w.org, "k");
     let put = p.ok(p.put(
         &repo_path(&w.org),
         &w.op,
@@ -315,7 +315,7 @@ fn ssh_keys_are_names_not_paths() {
         &w.org,
         json!({"url": url, "sshKey": "deploy_key"}),
     );
-    let keys = data_dir(&p).join("knowledge").join("keys");
+    let keys = data_dir(&p).join("knowledge").join("keys").join(&w.org);
     std::fs::create_dir_all(&keys).unwrap();
     std::fs::write(keys.join("deploy_key"), "not a real key").unwrap();
     let v = p.ok(p.put(
@@ -496,7 +496,7 @@ fn an_ssh_address_needs_a_key() {
     assert_eq!(p.ok(p.get(&repo_path(&w.org), &w.op))["connected"], false);
 
     // A kept key survives a put that leaves it out; removing it is refused and keeps the connection.
-    add_key(&p, "k");
+    add_key(&p, &w.org, "k");
     p.ok(p.put(
         &repo_path(&w.org),
         &w.op,
@@ -531,4 +531,38 @@ fn a_local_repository_belongs_to_one_organisation() {
     p.ok(p.put(&repo_path(&other), &w.op, json!({"url": "local:notes"})));
     let b = data_dir(&p).join("knowledge").join("local").join(&other);
     assert!(!b.join("notes").exists());
+}
+
+#[test]
+fn ssh_key_files_are_per_organisation() {
+    let p = start();
+    let w = world(&p);
+    let other = p.ok(p.post("/orgs", &w.op, json!({"name": "Globex", "slug": "globex"})))["org"]
+        ["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let url = "ssh://git@git.acme.test/acme/k.git";
+    let body = json!({"url": url, "sshKey": "deploy_key"});
+    add_key(&p, &w.org, "deploy_key");
+    // B names the file the operator placed for A: refused, and nothing is connected.
+    let (status, v) = p.put(&repo_path(&other), &w.op, body.clone());
+    assert_eq!(status, 400, "{v}");
+    assert!(
+        v["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("not in the portal's keys folder"),
+        "{v}"
+    );
+    assert_eq!(p.ok(p.get(&repo_path(&other), &w.op))["connected"], false);
+    // A is accepted.
+    let v = p.ok(p.put(&repo_path(&w.org), &w.op, body.clone()));
+    assert_eq!(v["repo"]["url"], url);
+    // A file directly in `keys/` (the old shared place) is accepted for neither.
+    let shared = data_dir(&p).join("knowledge").join("keys");
+    std::fs::write(shared.join("shared_key"), "not a real key").unwrap();
+    for org in [&w.org, &other] {
+        refused(&p, &w.op, org, json!({"url": url, "sshKey": "shared_key"}));
+    }
 }
