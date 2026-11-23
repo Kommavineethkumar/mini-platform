@@ -212,11 +212,15 @@ fn build_fetch(remote: &Remote, branch: &str) -> (Vec<OsString>, Vec<(String, St
         Remote::Ssh { url, key, known_hosts } => {
             args.extend(os(&["-c", "protocol.ssh.allow=always"]));
             let mut ssh = format!(
-                "ssh -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile={}",
+                "ssh -F {} -o IdentityAgent=none -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile={}",
+                null_device(),
                 sh_quote(&known_hosts.to_string_lossy())
             );
-            if let Some(key) = key {
-                ssh.push_str(&format!(" -i {}", sh_quote(&key.to_string_lossy())));
+            // No ssh config file and no agent, and without a key no identity file at all: ssh must never fall back to
+            // the default keys of the user the portal runs as.
+            match key {
+                Some(key) => ssh.push_str(&format!(" -i {}", sh_quote(&key.to_string_lossy()))),
+                None => ssh.push_str(" -o IdentityFile=none"),
             }
             env.push(("GIT_SSH_COMMAND".into(), ssh));
             url.into()
@@ -530,9 +534,32 @@ mod tests {
         let ssh = env.iter().find(|(k, _)| k == "GIT_SSH_COMMAND").map(|(_, v)| v.as_str()).unwrap();
         assert_eq!(
             ssh,
-            "ssh -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new \
-             -o UserKnownHostsFile='/data/App Support/known_hosts' -i '/data/App Support/it'\\''s; $(x).key'"
+            format!(
+                "ssh -F {} -o IdentityAgent=none -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new \
+                 -o UserKnownHostsFile='/data/App Support/known_hosts' -i '/data/App Support/it'\\''s; $(x).key'",
+                null_device()
+            )
         );
+    }
+
+    #[test]
+    fn an_ssh_remote_without_a_key_uses_no_identity_at_all() {
+        let remote = Remote::Ssh {
+            url: "git@h.example.test:r.git".into(),
+            key: None,
+            known_hosts: PathBuf::from("/data/known_hosts"),
+        };
+        let (_, env) = build_fetch(&remote, "main");
+        let ssh = env.iter().find(|(k, _)| k == "GIT_SSH_COMMAND").map(|(_, v)| v.as_str()).unwrap();
+        assert_eq!(
+            ssh,
+            format!(
+                "ssh -F {} -o IdentityAgent=none -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new \
+                 -o UserKnownHostsFile='/data/known_hosts' -o IdentityFile=none",
+                null_device()
+            )
+        );
+        assert!(!ssh.contains(" -i "));
     }
 
     #[tokio::test]

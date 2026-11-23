@@ -52,8 +52,12 @@ fn commit(repo: &Path, files: &[(&str, Option<&str>)]) {
 }
 
 /// Creates `<data>/knowledge/local/<name>` as a repository on `main` holding `files`.
-fn fixture(p: &TestPortal, name: &str, files: &[(&str, &str)]) -> PathBuf {
-    let repo = data_dir(p).join("knowledge").join("local").join(name);
+fn fixture(p: &TestPortal, org: &str, name: &str, files: &[(&str, &str)]) -> PathBuf {
+    let repo = data_dir(p)
+        .join("knowledge")
+        .join("local")
+        .join(org)
+        .join(name);
     std::fs::create_dir_all(&repo).unwrap();
     git(&repo, &["init", "-b", "main"]);
     let files: Vec<(&str, Option<&str>)> = files
@@ -62,6 +66,13 @@ fn fixture(p: &TestPortal, name: &str, files: &[(&str, &str)]) -> PathBuf {
         .collect();
     commit(&repo, &files);
     repo
+}
+
+/// Puts a file in the keys folder, as the operator would.
+fn add_key(p: &TestPortal, name: &str) {
+    let keys = data_dir(p).join("knowledge").join("keys");
+    std::fs::create_dir_all(&keys).unwrap();
+    std::fs::write(keys.join(name), "not a real key").unwrap();
 }
 
 fn repo_path(org: &str) -> String {
@@ -248,23 +259,30 @@ fn urls_are_checked() {
 
     for url in [
         "https://git.acme.test:8443/x.git",
-        "ssh://git@git.acme.test:2222/x.git",
         "local:notes",
         "local:a0._-9",
     ] {
         let v = p.ok(p.put(&repo_path(&w.org), &w.op, json!({"url": url})));
         assert_eq!(v["repo"]["url"], url);
     }
+    add_key(&p, "k");
+    let v = p.ok(p.put(
+        &repo_path(&w.org),
+        &w.op,
+        json!({"url": "ssh://git@git.acme.test:2222/x.git", "sshKey": "k"}),
+    ));
+    assert_eq!(v["repo"]["url"], "ssh://git@git.acme.test:2222/x.git");
 }
 
 #[test]
 fn the_short_ssh_form_is_stored_as_ssh() {
     let p = start();
     let w = world(&p);
+    add_key(&p, "k");
     let put = p.ok(p.put(
         &repo_path(&w.org),
         &w.op,
-        json!({"url": "git@github.com:acme/k.git"}),
+        json!({"url": "git@github.com:acme/k.git", "sshKey": "k"}),
     ));
     assert_eq!(put["repo"]["url"], "ssh://git@github.com/acme/k.git");
     let got = p.ok(p.get(&repo_path(&w.org), &w.op));
@@ -385,7 +403,7 @@ fn disconnect_removes_the_connection() {
     assert!(!none.contains("knowledge.repo.disconnect"), "{none}");
 
     // A repository on the portal's own disk, committed to before and after it is connected.
-    let repo = fixture(&p, "notes", &[("org/hello.md", "# Hello\n")]);
+    let repo = fixture(&p, &w.org, "notes", &[("org/hello.md", "# Hello\n")]);
     p.ok(p.put(
         &path,
         &w.op,
@@ -452,4 +470,65 @@ fn disconnecting_one_organisation_leaves_another_alone() {
         .0,
         404
     );
+}
+
+#[test]
+fn an_ssh_address_needs_a_key() {
+    let p = start();
+    let w = world(&p);
+    let url = "ssh://git@git.acme.test/acme/k.git";
+    for body in [
+        json!({"url": url}),
+        json!({"url": url, "sshKey": null}),
+        json!({"url": url, "sshKey": ""}),
+        json!({"url": "git@git.acme.test:acme/k.git"}),
+    ] {
+        let (status, v) = p.put(&repo_path(&w.org), &w.op, body.clone());
+        assert_eq!(status, 400, "{body}: {v}");
+        assert!(
+            v["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("needs an SSH key"),
+            "{v}"
+        );
+    }
+    assert_eq!(p.ok(p.get(&repo_path(&w.org), &w.op))["connected"], false);
+
+    // A kept key survives a put that leaves it out; removing it is refused and keeps the connection.
+    add_key(&p, "k");
+    p.ok(p.put(
+        &repo_path(&w.org),
+        &w.op,
+        json!({"url": url, "sshKey": "k"}),
+    ));
+    let again = p.ok(p.put(
+        &repo_path(&w.org),
+        &w.op,
+        json!({"url": url, "branch": "dev"}),
+    ));
+    assert_eq!(again["repo"]["sshKey"], "k");
+    refused(&p, &w.op, &w.org, json!({"url": url, "sshKey": null}));
+    refused(&p, &w.op, &w.org, json!({"url": url, "sshKey": ""}));
+    assert_eq!(
+        p.ok(p.get(&repo_path(&w.org), &w.op))["repo"]["sshKey"],
+        "k"
+    );
+}
+
+#[test]
+fn a_local_repository_belongs_to_one_organisation() {
+    let p = start();
+    let w = world(&p);
+    let other = p.ok(p.post("/orgs", &w.op, json!({"name": "Globex", "slug": "globex"})))["org"]
+        ["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // A's repository sits in A's folder. B can name `local:notes` (the name is all the connect checks), but it resolves
+    // to B's own, missing, folder - see `remote_of` in the service unit tests - so A's files are never reached.
+    fixture(&p, &w.org, "notes", &[("org/hello.md", "# Hello\n")]);
+    p.ok(p.put(&repo_path(&other), &w.op, json!({"url": "local:notes"})));
+    let b = data_dir(&p).join("knowledge").join("local").join(&other);
+    assert!(!b.join("notes").exists());
 }

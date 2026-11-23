@@ -18,6 +18,8 @@ use std::path::{Path, PathBuf};
 
 /// What a client is told when `git` is missing or too old.
 pub const GIT_MISSING_REASON: &str = "git 2.31 or newer was not found on the portal machine.";
+/// What a client is told when an ssh address comes without a key.
+const SSH_NEEDS_KEY: &str = "An SSH address needs an SSH key. Put the key file in the portal's knowledge/keys folder and give its name.";
 const MAX_URL_CHARS: usize = 2048;
 const MAX_BRANCH_CHARS: usize = 200;
 const MAX_USERNAME_CHARS: usize = 100;
@@ -251,7 +253,11 @@ fn auth_of(config: &Value) -> &'static str {
 
 /// The remote git is to fetch from and the branch, built from a stored config. The checks of `put_repo` run again, so
 /// a config edited in the database still cannot name a file outside the keys folder or a path outside `local/`.
-pub fn remote_of(config: &Value, knowledge_root: &Path) -> MiniResult<(Remote, String)> {
+pub fn remote_of(
+    config: &Value,
+    knowledge_root: &Path,
+    org_id: &str,
+) -> MiniResult<(Remote, String)> {
     let (url, address) = parse_url(text(config, "url").unwrap_or_default())?;
     let branch = parse_branch(text(config, "branch").unwrap_or(DEFAULT_BRANCH))?;
     let remote = match address {
@@ -260,17 +266,28 @@ pub fn remote_of(config: &Value, knowledge_root: &Path) -> MiniResult<(Remote, S
             username: parse_username(text(config, "username").unwrap_or(DEFAULT_USERNAME))?,
             token: text(config, "token").map(String::from),
         },
-        Address::Ssh => Remote::Ssh {
-            url,
-            key: text(config, "sshKey")
-                .map(|name| key_name(name).map(|n| knowledge_root.join(KEYS_DIR).join(n)))
-                .transpose()?,
-            known_hosts: knowledge_root.join(KNOWN_HOSTS_FILE),
-        },
+        Address::Ssh => {
+            let Some(name) = text(config, "sshKey") else {
+                return invalid(SSH_NEEDS_KEY);
+            };
+            Remote::Ssh {
+                url,
+                key: Some(knowledge_root.join(KEYS_DIR).join(key_name(name)?)),
+                known_hosts: knowledge_root.join(KNOWN_HOSTS_FILE),
+            }
+        }
         Address::Local => {
+            // A local repository belongs to one organisation: `local/<org id>/<name>`. The id comes from the store.
+            if org_id.is_empty()
+                || !org_id
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+            {
+                return invalid("The organisation id cannot name a folder.");
+            }
             let name = url.strip_prefix("local:").unwrap_or_default();
             Remote::Local {
-                path: knowledge_root.join(LOCAL_DIR).join(name),
+                path: knowledge_root.join(LOCAL_DIR).join(org_id).join(name),
             }
         }
     };
@@ -423,11 +440,27 @@ pub fn put_repo(
     if matches!(change, TokenChange::Set(_)) && !matches!(address, Address::Https { .. }) {
         return invalid("A token goes with an https:// address.");
     }
+    let prev = tx.kn_repo(&org.id)?;
+    // An ssh address always signs in with a key from the keys folder, never with whatever the portal's own user has.
+    // Leaving `sshKey` out keeps the stored one; null or "" (removing it) leaves none, which is refused.
+    let ssh_key = if address == Address::Ssh {
+        let kept = if obj.contains_key("sshKey") {
+            None
+        } else {
+            prev.as_ref()
+                .and_then(|r| text(&r.config, "sshKey"))
+                .map(String::from)
+        };
+        match ssh_key.or(kept) {
+            Some(name) => Some(name),
+            None => return invalid(SSH_NEEDS_KEY),
+        }
+    } else {
+        None
+    };
     if let Some(name) = &ssh_key {
         existing_key(knowledge_root, name)?;
     }
-
-    let prev = tx.kn_repo(&org.id)?;
     let token = match (&address, change) {
         (Address::Https { .. }, TokenChange::Set(t)) => Some(t),
         (_, TokenChange::Set(_) | TokenChange::Remove)
@@ -467,13 +500,18 @@ pub fn put_repo(
     }
     let config = Value::Object(config);
     // The stored config has to be one the sync job can use.
-    remote_of(&config, knowledge_root)?;
+    remote_of(&config, knowledge_root, &org.id)?;
 
     let same_source = prev.as_ref().is_some_and(|r| {
         text(&r.config, "url") == text(&config, "url")
             && text(&r.config, "branch") == text(&config, "branch")
     });
     let same_config = prev.as_ref().is_some_and(|r| r.config == config);
+    if prev.is_some() && !same_source {
+        // A different repository or branch: the old index rows go with it, so an empty `indexed_commit` always means
+        // an empty index.
+        tx.kn_delete_repo(&org.id)?;
+    }
     let row = match prev {
         // Same repository and branch: the index still describes it. A new credential only makes the old error stale.
         Some(old) if same_source => KnRepo {
@@ -532,4 +570,141 @@ pub fn delete_repo(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<St
         )?;
     }
     Ok(org.id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_local_remote_resolves_inside_the_organisations_own_folder() {
+        let root = Path::new("/data/knowledge");
+        let config = json!({"url": "local:notes", "branch": "main"});
+        let path_of = |org: &str| match remote_of(&config, root, org).unwrap().0 {
+            Remote::Local { path } => path,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(path_of("org_a"), root.join("local/org_a/notes"));
+        assert_eq!(path_of("org_b"), root.join("local/org_b/notes"));
+        assert!(remote_of(&config, root, "../x").is_err());
+        assert!(remote_of(&config, root, "").is_err());
+    }
+
+    #[test]
+    fn a_stored_ssh_connection_without_a_key_is_refused() {
+        let root = Path::new("/data/knowledge");
+        let config = json!({"url": "ssh://git@h.example.test/r.git", "branch": "main"});
+        assert!(remote_of(&config, root, "org_a").is_err());
+        let keyed =
+            json!({"url": "ssh://git@h.example.test/r.git", "branch": "main", "sshKey": "k"});
+        assert!(remote_of(&keyed, root, "org_a").is_ok());
+    }
+
+    /// A store with one organisation `acme` (id `a`) and an operator, which may manage its repository.
+    fn store(dir: &Path) -> (crate::store::Store, User) {
+        use crate::store::sqlite::SqliteBackend;
+        let path = dir.join("portal.db");
+        let backend = SqliteBackend::open(&path, 1).unwrap();
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "INSERT INTO users(id,email,name,password_hash,is_operator,created_at) VALUES('usr_u','u@b.c','U','x',1,1);
+                 INSERT INTO orgs(id,slug,name,created_at,created_by) VALUES('a','acme','Acme',1,'usr_u');",
+            )
+            .unwrap();
+        let user = User {
+            id: "usr_u".into(),
+            email: "u@b.c".into(),
+            name: "U".into(),
+            is_operator: true,
+            created_at: 1,
+        };
+        (crate::store::Store::new(std::sync::Arc::new(backend)), user)
+    }
+
+    async fn rows(s: &crate::store::Store) -> (crate::store::knowledge::KnRepo, usize, bool, i64) {
+        s.write(|tx| {
+            Ok((
+                tx.kn_repo("a")?.unwrap(),
+                tx.kn_folders("a")?.len(),
+                tx.kn_entry("a", "org/a.md")?.is_some(),
+                tx.kn_skipped("a", 10)?.1,
+            ))
+        })
+        .await
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_new_repository_or_branch_empties_the_index_and_a_new_credential_keeps_it() {
+        use crate::store::knowledge::{KnEntry, KnEntryHead, KnFolder};
+        let dir = tempfile::tempdir().unwrap();
+        let (store, user) = store(dir.path());
+        let root = dir.path().to_path_buf();
+        let put = |body: Value| {
+            let (user, root) = (user.clone(), root.clone());
+            store.write(move |tx| put_repo(tx, &user, "acme", &body, &root))
+        };
+        put(json!({"url": "https://git.acme.test/k.git", "token": "ghp_abcdefgh1234"}))
+            .await
+            .unwrap();
+        // Pretend a sync indexed it: a commit, a folder, an entry, a skipped file and an error.
+        store
+            .write(|tx| {
+                let mut repo = tx.kn_repo("a")?.unwrap();
+                repo.indexed_commit = Some("c1".into());
+                repo.last_error = Some("boom".into());
+                repo.last_error_at = Some(3);
+                tx.kn_put_repo(&repo)?;
+                tx.kn_replace_folders(
+                    "a",
+                    &[KnFolder {
+                        org_id: "a".into(),
+                        path: "org".into(),
+                        scope_kind: "org".into(),
+                        scope_id: None,
+                        ws_id: None,
+                        rules: json!({}),
+                        rules_from: "default".into(),
+                        fault: None,
+                        commit_id: "c1".into(),
+                    }],
+                )?;
+                tx.kn_upsert_entry(&KnEntry {
+                    org_id: "a".into(),
+                    head: KnEntryHead {
+                        path: "org/a.md".into(),
+                        folder: "org".into(),
+                        title: "A".into(),
+                        kind: "note".into(),
+                        share: None,
+                        pin: None,
+                        url: None,
+                        commit_id: "c1".into(),
+                        author: "x".into(),
+                        updated_at: 1,
+                    },
+                    body: "text".into(),
+                })?;
+                tx.kn_set_skipped("a", "big.md", Some("too large"))
+            })
+            .await
+            .unwrap();
+        // Only the token changes: the index stays, and the old error goes.
+        put(json!({"url": "https://git.acme.test/k.git", "token": "ghp_newtoken5678"}))
+            .await
+            .unwrap();
+        let (repo, folders, entry, skipped) = rows(&store).await;
+        assert_eq!(repo.indexed_commit.as_deref(), Some("c1"));
+        assert!(repo.last_error.is_none());
+        assert_eq!((folders, entry, skipped), (1, true, 1));
+
+        // A different branch: everything of the old repository goes, down to the entries.
+        put(json!({"url": "https://git.acme.test/k.git", "branch": "dev"}))
+            .await
+            .unwrap();
+        let (repo, folders, entry, skipped) = rows(&store).await;
+        assert!(repo.indexed_commit.is_none() && repo.last_error.is_none());
+        assert_eq!((folders, entry, skipped), (0, false, 0));
+    }
 }
