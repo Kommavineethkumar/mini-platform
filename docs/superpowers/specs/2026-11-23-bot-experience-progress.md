@@ -496,3 +496,20 @@ showed), `b49c03f1` (pictures).
   the gate does not run it, so nothing was reformatted.
 - Left as it was: the limits are now written in three places (Agent, Portal server, Portal app), each naming the Agent's
   file as the source. Item 6c is the shared module for the TypeScript side.
+
+### 6c. One set of identity limits (done)
+
+- `sdk/types/bot.ts` now holds the identity numbers once (`BOT_IDENTITY_LIMITS`) and the rule for a look's mark
+  (`firstGrapheme`, `isOneGrapheme`). The Agent, the Builder and the Portal app read them; none keeps its own numbers.
+- Went one step past the brief's wording ("numbers"): the one-character rule for the mark was written three times, each a
+  little differently, and the Builder's version would have thrown in a runtime without a segmenter. It is one function
+  now. The Agent still exports `firstGrapheme` under its old name, so its forms and tests did not change.
+- No number or message changed. The 6b entry's sentence about three copies is corrected in the change request.
+- Two copies remain and are stated there: the Portal server's three Rust constants, which a new Portal test reads from
+  the Rust file and compares (I changed 80 to 81 by hand, saw the test fail, and put it back), and the kit's hue wrap,
+  because the kit does not depend on `@mini/types`.
+- The Rust check first sat in the Portal's screen test file, where reading a file by URL fails (that file runs with a
+  browser stand-in whose `URL` is not Node's). It is in its own plain test file, `botlimits.test.ts`.
+- Ran and passed: `pnpm build` (catalog repacked), `pnpm typecheck`, `pnpm lint` (ratchet unchanged). Full suites: SDK
+  1091, Agent 2590 (5 skipped), Builder 264, Portal app 445. `cargo test -p mini-portal --test bot_identity`, 5 passed
+  (the Rust change is a comment). Not run: the rest of the Rust tests, and nothing in a live host.
