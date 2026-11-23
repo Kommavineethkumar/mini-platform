@@ -56,7 +56,8 @@ function patchOpen(c: Controller, id: string, patch: Partial<Conversation>): voi
   if (c.state.conv?.id === id) c.set({ conv: { ...c.state.conv, ...patch } });
 }
 
-const allBots = async (c: Controller): Promise<Conversation[]> => {
+/** Every bot's stored record (a bot's mail and task chats included: they are bots' chats too). */
+export const loadBots = async (c: Controller): Promise<Conversation[]> => {
   const list = (await c.store.listConversations()).filter((x) => x.bot);
   return (await Promise.all(list.map((x) => c.store.getConversation(x.id).catch(() => undefined)))).filter((x): x is Conversation => !!x?.bot);
 };
@@ -74,7 +75,7 @@ export function loadFleet(c: Controller): Promise<BotRuntimeState[]> {
 export async function previewBotImport(c: Controller, pack: unknown): Promise<BotImportResult> {
   if (pack === undefined || pack === null || (typeof pack === "string" && !pack.trim())) return { ok: false, errors: ["Paste a .bot.json pack, or choose a file."] };
   if (bytes(pack) > MAX_PACK_BYTES) return { ok: false, errors: [`The pack must be at most ${MAX_PACK_BYTES / 1024} KB.`] };
-  return importBotPack(pack, { existing: await allBots(c), newId: packId });
+  return importBotPack(pack, { existing: await loadBots(c), newId: packId });
 }
 
 export interface AppliedImport { imported: number; created: string[]; updated: string[]; seeded: string[]; warnings: string[] }
@@ -143,7 +144,7 @@ export async function createBotFromDraft(c: Controller, d: BotDraft, taken?: "re
   };
   let next = await plan(spec.title);
   if (next.entry.action === "update" && taken !== "replace") {
-    const bots = await allBots(c);
+    const bots = await loadBots(c);
     if (taken !== "both") throw new BotNameTaken(bots.find((b) => b.id === next.entry.botId)?.title ?? spec.title, next.entry.botId);
     next = await plan(freeTitle(spec.title, bots.map((b) => b.title)));
     if (next.entry.action !== "create") throw new Error("Could not find a free name. Rename the bot and try again.");
@@ -160,7 +161,7 @@ export async function createBotFromDraft(c: Controller, d: BotDraft, taken?: "re
 export async function duplicateBot(c: Controller, id: string): Promise<string> {
   const conv = await c.store.getConversation(id).catch(() => undefined);
   if (!conv?.bot) throw new Error("Only a bot can be duplicated.");
-  const result = await previewBotImport(c, duplicateBotPack(conv, (await allBots(c)).map((b) => b.title), packId));
+  const result = await previewBotImport(c, duplicateBotPack(conv, (await loadBots(c)).map((b) => b.title), packId));
   if (!result.ok) throw new Error(result.errors.join(" "));
   const entry = result.plan[0];
   if (entry?.action !== "create") throw new Error("Could not name the copy. Rename the bot and try again.");

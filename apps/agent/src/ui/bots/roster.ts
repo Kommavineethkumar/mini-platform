@@ -32,8 +32,7 @@ export interface RosterBot {
  */
 export function lastSaid(conv: Pick<Conversation, "history">): string {
   const history = conv.history ?? [];
-  for (let i = history.length - 1; i >= 0; i--) {
-    const m = history[i]!;
+  for (const m of [...history].reverse()) {
     if (m.role !== "assistant") continue;
     const parts = typeof m.content === "string" ? [m.content] : m.content.map((b) => (b.type === "text" ? b.text : ""));
     const text = parts.join(" ").replace(/\s+/g, " ").trim();

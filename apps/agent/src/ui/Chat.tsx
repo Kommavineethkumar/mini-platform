@@ -8,6 +8,7 @@ import type { ChatFilter, Controller, RestoreFilesResult, UiState } from "./cont
 import { BotFace } from "./BotFace";
 import { BotSettingsSheet, BotStudioModal, QuietChecks, RecoveryBanner, Responsibilities } from "./BotStudio";
 import { BotCreateSheet } from "./bots/Create";
+import { BotsHome } from "./bots/Home";
 import { BotHeader } from "./bots/Header";
 import { BotProfileModal } from "./bots/ProfileSheet";
 import { BotWorking } from "./bots/Working";
@@ -490,10 +491,11 @@ export function Chat({ c }: { c: Controller }) {
   const roomy = useWide(1080);
   const [showList, setShowList] = useState<boolean | null>(null);
   const listOpen = showList ?? (hosted ? false : wide);
-  const [page, setPage] = useState<"chat" | "tasks" | "mail" | "work" | "playbooks">("chat");
-  // The one bot sheet the chat owns: making a bot, or the settings of one bot, shown while that bot's chat is open.
-  const [studio, setStudio] = useState<"new" | { settings: string } | null>(null);
-  const settingsOf = studio && studio !== "new" ? studio.settings : undefined;
+  const [page, setPage] = useState<"chat" | "tasks" | "mail" | "work" | "playbooks" | "bots">("chat");
+  // The one bot sheet the chat owns: making a bot (blank, or from a template), or the settings of one bot, shown while
+  // that bot's chat is open.
+  const [studio, setStudio] = useState<{ make: string | undefined } | { settings: string } | null>(null);
+  const settingsOf = studio && "settings" in studio ? studio.settings : undefined;
   const [worktreeOpen, setWorktreeOpen] = useState(false);
   // The palette and ⌘⇧W ask for this dialog through the controller.
   useEffect(() => { if (s.worktreeDialog) { setWorktreeOpen(true); c.set({ worktreeDialog: false }); } }, [s.worktreeDialog]);
@@ -530,7 +532,7 @@ export function Chat({ c }: { c: Controller }) {
   const editBot = (id: string) => {
     setStudio({ settings: id });
     if (id === convId) return;
-    const drop = () => setStudio((cur) => (cur && cur !== "new" && cur.settings === id ? null : cur));
+    const drop = () => setStudio((cur) => (cur && "settings" in cur && cur.settings === id ? null : cur));
     void c.open(id).then((found) => { if (!found) drop(); }, (e) => { drop(); fail(e); });
   };
   // A bot's turns are shown as its own: its avatar and name before them, its state on the working row.
@@ -542,7 +544,7 @@ export function Chat({ c }: { c: Controller }) {
 
   return (
     <div class={`ag-shell ag-workspace${drawer ? " list-drawer" : ""}`}>
-      {listOpen && <ConvList c={c} s={s} onTasks={() => { setPage(page === "tasks" ? "chat" : "tasks"); closeDrawer(); }} tasksOpen={page === "tasks"} onNewBot={() => { setStudio("new"); closeDrawer(); }} onPicked={closeDrawer} onNewWorktree={() => { setWorktreeOpen(true); closeDrawer(); }} />}
+      {listOpen && <ConvList c={c} s={s} onTasks={() => { setPage(page === "tasks" ? "chat" : "tasks"); closeDrawer(); }} tasksOpen={page === "tasks"} onNewBot={() => { setStudio({ make: undefined }); closeDrawer(); }} onPicked={closeDrawer} onNewWorktree={() => { setWorktreeOpen(true); closeDrawer(); }} />}
       {drawer && <div class="ag-list-scrim" aria-hidden="true" onClick={() => setShowList(false)} />}
       <main class={`ag-main${hero ? " ag-hero" : page === "chat" ? " ag-art-thread" : ""}`} data-mini-region="main" data-mini-region-label="Chat area">
         {page === "chat" && <DitherBackdrop key={hero ? "hero" : "thread"} variant={hero ? "hero" : "thread"} />}
@@ -579,6 +581,7 @@ export function Chat({ c }: { c: Controller }) {
           )}
           {!listOpen && <IconButton icon="list" label="Tasks" active={page === "tasks"} pressed={page === "tasks"} color={onArt} onClick={() => setPage(page === "tasks" ? "chat" : "tasks")} />}
           <IconButton icon="book" label="Playbooks" active={page === "playbooks"} pressed={page === "playbooks"} color={onArt} onClick={() => setPage(page === "playbooks" ? "chat" : "playbooks")} />
+          <IconButton icon="agent" label="Bots" active={page === "bots"} pressed={page === "bots"} color={onArt} onClick={() => setPage(page === "bots" ? "chat" : "bots")} />
           {hasBots && <IconButton icon="mail" label="Bot mail" active={page === "mail"} pressed={page === "mail"} color={onArt} onClick={() => setPage(page === "mail" ? "chat" : "mail")} />}
           {hasBots && <IconButton icon="kanban" label="Bot work" active={page === "work"} pressed={page === "work"} color={onArt} onClick={() => setPage(page === "work" ? "chat" : "work")} />}
           {page === "chat" && s.session.running && <Button size="sm" icon="stop" onClick={() => c.stop()}>Stop</Button>}
@@ -588,7 +591,8 @@ export function Chat({ c }: { c: Controller }) {
           <IconButton icon="note" label="Memory" color={onArt} onClick={() => void c.openMemory()} active={s.memory.open} pressed={s.memory.open} />
           {!hero && <IconButton icon="edit" label="New chat" onClick={() => { c.newChat(); setPage("chat"); }} />}
         </header>
-        {page === "tasks" ? <Tasks c={c} onOpenChat={() => setPage("chat")} /> : page === "playbooks" ? <PlaybooksPage c={c} onOpenChat={() => setPage("chat")} /> : page === "mail" ? <MailView c={c} s={s} /> : page === "work" ? <WorkView c={c} s={s} /> : <>
+        {page === "tasks" ? <Tasks c={c} onOpenChat={() => setPage("chat")} /> : page === "playbooks" ? <PlaybooksPage c={c} onOpenChat={() => setPage("chat")} /> : page === "mail" ? <MailView c={c} s={s} /> : page === "work" ? <WorkView c={c} s={s} />
+          : page === "bots" ? <BotsHome c={c} s={s} onOpen={(id) => { setPage("chat"); if (id !== convId) void c.open(id).catch(fail); }} onNew={(template) => setStudio({ make: template })} /> : <>
         {conv && <BranchBar c={c} s={s} conv={conv} />}
         {conv?.bot && <BotHeader c={c} s={s} conv={conv} onEdit={() => editBot(conv.id)} />}
         {conv?.bot && <BotWorking key={`work-${conv.id}`} c={c} s={s} conv={conv} />}
@@ -635,7 +639,7 @@ export function Chat({ c }: { c: Controller }) {
       {v2 && page === "chat" && <Inspector c={c} s={s} sheet={!roomy} />}
       {v2 && <CommandPalette c={c} s={s} onTasks={() => setPage("tasks")} />}
       {v2 && <BotStudioModal c={c} s={s} />}
-      {studio === "new" && <BotCreateSheet c={c} s={s} onClose={() => setStudio(null)} />}
+      {studio && "make" in studio && <BotCreateSheet c={c} s={s} template={studio.make} onClose={() => setStudio(null)} onCreated={() => setPage("chat")} />}
       {worktreeOpen && <WorktreeDialog c={c} onClose={() => setWorktreeOpen(false)} />}
       {conv?.bot && settingsOf === conv.id && <BotSettingsSheet key={conv.id} c={c} s={s} conv={conv} onClose={() => setStudio(null)} />}
       <BotProfileModal c={c} s={s} onEdit={editBot} />

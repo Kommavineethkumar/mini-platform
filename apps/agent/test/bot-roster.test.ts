@@ -15,7 +15,11 @@ const bot = (id: string, extra: Partial<Conversation> = {}): Conversation =>
   ({ id, title: id, bot: true, botRole: "Release researcher", createdAt: 1, updatedAt: 1, items: [], history: [], lastStatus: "done", ...extra }) as Conversation;
 const trigger = (extra: Partial<BotTrigger> = {}): BotTrigger => ({ id: "t1", kind: "schedule", label: "Daily", enabled: true, ...extra });
 const said = (text: string): Conversation["history"][number] => ({ role: "assistant", content: [{ type: "text", text }] });
-const card = (extra: Partial<Conversation> = {}, v: View = view()) => botRoster(v, [bot("b", extra)], NOW)[0]!;
+const card = (extra: Partial<Conversation> = {}, v: View = view()) => {
+  const [only] = botRoster(v, [bot("b", extra)], NOW);
+  if (!only) throw new Error("the bot has no card");
+  return only;
+};
 
 describe("lastSaid", () => {
   it("is the bot's last words, on one line", () => {

@@ -287,7 +287,7 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
                 {modes.map((m) => <Radio key={m.value} name={`${id}-mode`} checked={d.mode === m.value} onChange={() => edit({ mode: m.value })} label={m.label} sub={m.sub} />)}
               </fieldset>
               <details class="bot-create-advanced">
-                <summary>Advanced</summary>
+                <summary class="bot-create-summary">Advanced</summary>
                 <div class="bot-create-step">
                   <Select label="Fallback model" value={models.some((o) => o.value === d.fallbackModel) ? d.fallbackModel : ""} options={botModelOptions(s, "The Agent's fallback (Settings)")} onChange={(fallbackModel) => edit({ fallbackModel })}
                     hint="Used when the bot's own model keeps failing." />
@@ -341,10 +341,10 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
 }
 
 /** The create flow as a sheet over the chat. It closes once the bot exists, and its chat is the one left open. */
-export function BotCreateSheet({ c, s, template, onClose }: { c: Controller; s: UiState; template?: string | undefined; onClose: () => void }) {
+export function BotCreateSheet({ c, s, template, onClose, onCreated }: { c: Controller; s: UiState; template?: string | undefined; onClose: () => void; onCreated?: () => void }) {
   return (
     <Sheet title="New bot" sub="Describe it, start from a template, or fill it in yourself. Only the name is needed." label="New bot" width={880} onClose={onClose} scrim>
-      <BotCreate c={c} s={s} template={template} onCreated={onClose} onCancel={onClose} />
+      <BotCreate c={c} s={s} template={template} onCreated={() => { onClose(); onCreated?.(); }} onCancel={onClose} />
     </Sheet>
   );
 }
