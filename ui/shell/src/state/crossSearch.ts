@@ -8,6 +8,7 @@
 // open there (`editor.files.recent.v1`). A source that fails is named in `failed` (the palette shows a small notice). An
 // answer that lands after a workspace switch is dropped (`currentHits`), and a tab, open file or chat is checked again
 // just before it opens (`checkHit`): one that is gone fails with a clear message instead of opening something else.
+import type { BotAvatarState } from "@mini/kit";
 import type { ActionInfo, Context, InvokeRequest, InvokeResponse } from "@mini/types";
 
 export type CrossKind = "tab" | "bookmark" | "history" | "chat" | "note" | "file" | "recent" | "task" | "recipe" | "bot";
@@ -19,9 +20,14 @@ export interface CrossHit {
   line?: number;
   /** Text the app matched that is not on the row (a note's body, a task's notes), so a stale answer can still be filtered. */
   hay?: string;
-  /** A bot that cannot be run now (switched off, paused, or its circuit is open). */
+  /** A bot that cannot be run now (switched off, paused, or stopped after repeated failures). */
   blocked?: boolean;
+  /** A bot: what its avatar is drawn from. A bot's own picture stays in the Agent, so there is never one here. */
+  look?: BotHitLook;
+  /** A bot: the state its avatar shows, from what the list says of it. */
+  state?: BotAvatarState;
 }
+export interface BotHitLook { seed: string; hue?: number; glyph?: string }
 
 export const NOTES_APP = "dev.mini.notes";
 export const FILES_APP = "dev.mini.files";
@@ -117,15 +123,27 @@ export function hitsFromRecipes(out: unknown, q: string, appId: string): CrossHi
   }));
 }
 
-/** `agent.bots.list.v1` → `{ bots: [{ id, title, role, mode, enabled, paused, circuitState, deadLetterCount }] }`. */
+/** What a listed bot's avatar is drawn from. An Agent that sends no look, or a malformed one, leaves the bot's id as the seed. */
+function botHitLook(b: Record<string, unknown>): BotHitLook {
+  const own = b.look && typeof b.look === "object" ? (b.look as Record<string, unknown>) : {};
+  const hue = typeof own.hue === "number" && Number.isFinite(own.hue) ? own.hue : undefined;
+  const glyph = str(own.glyph).trim();
+  return { seed: str(own.seed) || str(b.id), ...(hue !== undefined ? { hue } : {}), ...(glyph ? { glyph } : {}) };
+}
+
+/** `agent.bots.list.v1` → `{ bots: [{ id, title, role, tagline, look, mode, enabled, paused, circuitState, deadLetterCount }] }`. */
 export function hitsFromBots(out: unknown, q: string, appId: string): CrossHit[] {
-  return arr((out as { bots?: unknown })?.bots).filter((b) => str(b.id) && matches(q, b.title, b.role, b.mode)).slice(0, PER_KIND).map((b) => {
+  return arr((out as { bots?: unknown })?.bots).filter((b) => str(b.id) && matches(q, b.title, b.tagline, b.role, b.mode)).slice(0, PER_KIND).map((b) => {
     const dead = typeof b.deadLetterCount === "number" && b.deadLetterCount > 0 ? b.deadLetterCount : 0;
-    const open = str(b.circuitState) === "open";
-    const state = b.enabled === false ? "Off" : b.paused === true ? "Paused" : open ? "Circuit open" : "";
+    const stopped = str(b.circuitState) === "open";
+    const off = b.enabled === false || b.paused === true;
+    const state = b.enabled === false ? "Off" : b.paused === true ? "Paused" : stopped ? "Stopped after repeated failures" : "";
+    const avatar: BotAvatarState = off ? "paused" : stopped ? "trouble" : "idle";
     return {
       id: `bot:${appId}:${str(b.id)}`, kind: "bot" as const, title: str(b.title) || "Untitled bot",
-      sub: [str(b.role), str(b.mode), state, dead ? `${dead} failed` : ""].filter(Boolean).join(" · ") || "Bot", appId, ref: str(b.id), ...(state ? { blocked: true } : {}),
+      // Its tagline is what a person knows it by; the role stands in for a bot that has none.
+      sub: [clip(str(b.tagline)) || str(b.role), str(b.mode), state, dead ? `${dead} undelivered` : ""].filter(Boolean).join(" · ") || "Bot", appId, ref: str(b.id), ...(state ? { blocked: true } : {}),
+      look: botHitLook(b), state: avatar,
     };
   });
 }

@@ -51,9 +51,27 @@ describe("providers", () => {
     expect(hits.map((h) => h.ref)).toEqual(["b1", "b2"]);
     expect(hits[0]).toMatchObject({ kind: "bot", title: "Roadmap bot", sub: "researcher · auto" });
     expect(hits[0]).not.toHaveProperty("blocked");
-    expect(hits[1]).toMatchObject({ sub: "pm · ask · Paused · 2 failed", blocked: true });
+    expect(hits[1]).toMatchObject({ sub: "pm · ask · Paused · 2 undelivered", blocked: true });
     expect(hitsFromBots({ bots: [{ id: "x", title: "Roadmap", enabled: false }] }, "roadmap", "a")[0]).toMatchObject({ sub: "Off", blocked: true });
-    expect(hitsFromBots({ bots: [{ id: "x", title: "Roadmap", circuitState: "open" }] }, "roadmap", "a")[0]).toMatchObject({ sub: "Circuit open", blocked: true });
+    expect(hitsFromBots({ bots: [{ id: "x", title: "Roadmap", circuitState: "open" }] }, "roadmap", "a")[0]).toMatchObject({ sub: "Stopped after repeated failures", blocked: true });
+  });
+  it("carry what a bot's avatar is drawn from and the state it is in, and say its tagline", () => {
+    const hits = hitsFromBots({ bots: [
+      { id: "b1", title: "Roadmap bot", tagline: "Keeps the roadmap honest", role: "researcher", mode: "auto", look: { seed: "s1", hue: 210, glyph: "R", picture: true } },
+      { id: "b2", title: "Roadmap old", role: "pm" },
+      { id: "b3", title: "Roadmap off", enabled: false },
+      { id: "b4", title: "Roadmap stuck", circuitState: "open", look: { seed: 7, hue: "red", glyph: 3 } },
+      { id: "b5", title: "Quiet one", tagline: "Reads the roadmap aloud" },
+    ] }, "roadmap", "a");
+    expect(hits.map((h) => h.ref)).toEqual(["b1", "b2", "b3", "b4", "b5"]);
+    expect(hits[0]).toMatchObject({ look: { seed: "s1", hue: 210, glyph: "R" }, state: "idle", sub: "Keeps the roadmap honest · auto" });
+    // The picture's bytes never leave the Agent, so the palette draws the generated face and carries no promise of a picture.
+    expect(hits[0]!.look).not.toHaveProperty("picture");
+    // An older Agent sends no look: the bot's id is the seed, as it is everywhere else.
+    expect(hits[1]).toMatchObject({ look: { seed: "b2" }, state: "idle", sub: "pm" });
+    expect(hits[2]!.state).toBe("paused");
+    expect(hits[3]).toMatchObject({ look: { seed: "b4" }, state: "trouble" });
+    expect(hits[3]!.look).toEqual({ seed: "b4" });
   });
 });
 

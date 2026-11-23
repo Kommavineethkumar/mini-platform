@@ -24,7 +24,7 @@ const OUT: Record<string, unknown> = {
   "files.search.v1": { results: [{ path: "docs/roadmap.md", kind: "file", match: "text", line: 12 }] },
   "teamboard.tasks.list.v1": { tasks: [{ id: "T-1", title: "Write the roadmap", column: "Doing" }] },
   "recipes.list.v1": { recipes: [{ id: "r1", title: "Roadmap digest", description: "Weekly", category: "productivity" }, { id: "r2", title: "Backup", description: "Copy", category: "ops" }] },
-  "agent.bots.list.v1": { bots: [{ id: "b1", title: "Roadmap bot", role: "researcher", mode: "auto", enabled: true }, { id: "b2", title: "Roadmap nagger", role: "pm", mode: "ask", enabled: true, paused: true }] },
+  "agent.bots.list.v1": { bots: [{ id: "b1", title: "Roadmap bot", role: "researcher", mode: "auto", enabled: true, look: { seed: "b1", glyph: "R" } }, { id: "b2", title: "Roadmap nagger", role: "pm", mode: "ask", enabled: true, paused: true }] },
 };
 const invoke = vi.fn(async (r: { action: string; input?: unknown }) => ({ status: "ok", invocation: "i", output: OUT[r.action] ?? {} }));
 let usage: unknown = { enabled: true, proactive: true, windowDays: 30, apps: [] };
@@ -147,6 +147,20 @@ describe("omni-search in the palette", () => {
     hover(option("Roadmap nagger"));
     expect([...root.querySelectorAll(".pal-detail button")].some((b) => b.textContent?.includes("Run now"))).toBe(false);
     expect(root.querySelector(".pal-detail")!.textContent).toContain("cannot run now");
+  });
+
+  it("draws a bot's own avatar beside it, in the list and in its detail, and keeps the tile for everything else", async () => {
+    await open("roadmap");
+    const mark = option("Roadmap bot").querySelector<HTMLElement>(".mini-bot")!;
+    expect(mark).toBeTruthy();
+    // The name is beside it, so the avatar says nothing of its own.
+    expect(mark.getAttribute("aria-hidden")).toBe("true");
+    expect(mark.querySelector(".mini-bot-glyph")?.textContent).toBe("R");
+    expect(mark.getAttribute("data-state")).toBe("idle");
+    expect(option("Roadmap nagger").querySelector(".mini-bot")?.getAttribute("data-state")).toBe("paused");
+    expect(option("Roadmap digest").querySelector(".mini-bot")).toBeNull();
+    hover(option("Roadmap bot"));
+    expect(root.querySelector(".pal-detail .mini-bot .mini-bot-glyph")?.textContent).toBe("R");
   });
 
   it("says Return opens these rows", async () => {
