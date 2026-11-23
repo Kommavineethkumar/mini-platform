@@ -815,8 +815,8 @@ async fn uninstall(State(s): State<S>, c: Caller, Path(id): Path<String>, Query(
     let scope = install_scope_param(&s, &id, &q)?.ok_or_else(|| err(ErrorCode::NotFound, "That app is not installed."))?;
     let purge = matches!(q.get("purge").map(String::as_str), Some("1" | "true"))
         || matches!(q.get("keepData").map(String::as_str), Some("0" | "false"));
-    apps::uninstall(&s, &id, &scope, purge)?;
-    ok(json!({ "removed": id, "scope": scope, "purged": purge }))
+    let still_running = apps::uninstall(&s, &id, &scope, purge)?;
+    ok(json!({ "removed": id, "scope": scope, "purged": purge, "stillRunning": still_running }))
 }
 
 async fn enable_app(State(s): State<S>, c: Caller, Path(id): Path<String>, Query(q): Q) -> ApiResult<Json<Value>> {
