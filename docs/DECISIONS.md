@@ -2,6 +2,23 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-11-23: Organisation knowledge in a git repository (see `docs/superpowers/specs/2026-11-23-org-knowledge-repo-design.md`)
+
+Git is the store: the organisation connects one repository of Markdown files, and the portal clones it, indexes it and serves it. Phase 1 is read-only. These are the calls the phase 1 plan made where the design left them open, as built. The routes are in `docs/PORTAL_API.md` § Organisation knowledge (repository).
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D40 | Remote forms | `https://host/path` (no user, password, query or fragment), `ssh://[user@]host[:port]/path`, the short `user@host:path` (stored as `ssh://user@host/path`) and `local:<name>`. Nothing else. | `local:<name>` is `<data>/knowledge/local/<org id>/<name>`, so an operator can serve a repository from the portal's own disk and tests need no network. A host that serves repositories from the home folder needs the full `ssh://` address. |
+| D41 | SSH key | `sshKey` is a file name, never a path. The file sits in `<data>/knowledge/keys/<org id>/`, one folder per organisation. An `ssh://` address is refused without one, and the git runner never lets ssh read the portal user's own keys, agent or `~/.ssh/config`. | An owner on a shared portal cannot point at any file on the machine, and one organisation cannot use a key placed for another. A changed address or branch also removes the organisation's index in the same transaction, so an empty `indexed_commit` always means an empty index. |
+| D42 | Org owners read everything | Access files cannot shut out an org owner or a portal operator. | Whoever holds the repository credential can read the repository anyway. |
+| D43 | Guests | A guest matches `workspace:`, `project:`, their email and `role:guest`, but not `org` and not the default for `org/`. | Fail closed for people outside the company. |
+| D44 | Files outside the layout | Only `*.md` under `org/` and `workspaces/` are entries. Everything else is listed as skipped with a reason. | The status shows what was left out. |
+| D45 | Folder scope | It lives on the folder row, not on each entry. | Attaching a folder to another workspace or project rewrites one row. |
+| D46 | An entry's own `share` | Stored as written, or empty. The effective value is worked out when the entry is read. | Changing a folder's default needs no entry rewrite. |
+| D47 | A broken `ACCESS` file | A valid deeper `ACCESS` file replaces a broken one above it, the same as it replaces a valid one. A broken file is a fault on its folder, which is closed to everyone but organisation owners, and the status lists it. | An organisation owner sees the fault in the status and fixes the file. |
+| D48 | `knowledge.updated` | It carries only the commit, never paths. | It goes to every member of the organisation. |
+| D49 | No live push to the Portal app in phase 1 | The portal sends `knowledge.updated`, but the host turns portal events into `portal.invalidate` only for the areas it knows, and phase 1 does not change the host. | The Knowledge page reads again when the app becomes visible, after a sync it was watching, and on a Refresh button. The host mapping comes in phase 2. |
+
 ## 2026-11-20: App CDN provider (see `docs/design/app-distribution.md` § 4.7)
 
 | # | Topic | Decision | Consequence |

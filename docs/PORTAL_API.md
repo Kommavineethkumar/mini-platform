@@ -970,3 +970,76 @@ A supervisor pauses *new dispatch* for one work order (a root task and its subta
 - `POST /tasks/{id}/control/resume {revision, reviewed}`: `reviewed` must be true (`400` otherwise); the caller's permissions are checked at resume, not at pause.
 
 While paused, a claim (including taking a stale claim back) and a lead bot's subtask split return `409 dispatch_paused`. A host that already holds a run may still report on it. Pausing never undoes, stops or rolls back anything already claimed, running or finished; a run whose host stopped confirming is `unknown`, not failed. Pause and resume are audited as `task.dispatch_paused` and `task.dispatch_resumed`.
+
+
+## Organisation knowledge (repository)
+
+An organisation can connect one git repository of Markdown files. The portal clones it, indexes it into `portal.db`, and serves a status, a folder tree, single entries and a search. Who may read a folder is set by the `ACCESS` files in the repository; see `docs/superpowers/specs/2026-11-23-org-knowledge-repo-design.md`. Phase 1 is read-only: there is no proposing, approving or capture yet. Code: `http/knowledge.rs`, `service/knowledge.rs`, `service/knowledge_read.rs`, `knowledge/`; tests: `crates/mini-portal/tests/knowledge.rs`.
+
+| Route | What |
+| --- | --- |
+| `GET /orgs/{org}/knowledge/repo` | the status. `ManageKnowledge` |
+| `PUT /orgs/{org}/knowledge/repo` `{url, branch?, username?, token?, sshKey?}` | connect, or change the connection, then start a sync. `ManageKnowledge`. → `{connected: true, repo}`. Audited `knowledge.repo.connect` (the address, the branch and how it signs in, never the token) |
+| `DELETE /orgs/{org}/knowledge/repo` | remove the connection, the index and the clone. `ManageKnowledge`. → `{connected: false}`; harmless when nothing is connected. Audited `knowledge.repo.disconnect` |
+| `POST /orgs/{org}/knowledge/repo/sync` | start a sync unless one is running. `ManageKnowledge`. → the status, so `syncing` is `true`. `400` when no repository is connected |
+| `GET /orgs/{org}/knowledge/tree?path=` | the folders below `path` and the entries in it that the caller may see. `ReadKnowledge` |
+| `GET /orgs/{org}/knowledge/entries/{path}` | one entry with its text. `ReadKnowledge` |
+| `GET /orgs/{org}/knowledge/search?q=&limit=` | full-text search over the folders the caller may read. `ReadKnowledge` |
+
+`{org}` is the organisation's id or slug. The two capabilities are `ReadKnowledge` (any active member of the organisation) and `ManageKnowledge` (org owners and admins, and portal operators). Without the capability the call is `403`. An unknown organisation is `404`.
+
+### Connecting
+
+`url` is required and is one of `https://host/path`, `ssh://user@host/path` (a port is allowed), `user@host:path` or `local:<name>`. The short ssh form is stored as `ssh://user@host/path`; a host that serves repositories from the home folder needs the full `ssh://` address. An address may hold no spaces or control characters and is at most 2048 characters. Anything else is `400`.
+
+| Field | Rule |
+| --- | --- |
+| `branch` | default `main`; 1 to 200 characters, no spaces or `..`, not starting with `-` |
+| `username` | default `x-access-token`; 1 to 100 characters, no spaces or colons. Used with a token |
+| `token` | 8 to 512 characters without spaces; only with an `https://` address |
+| `sshKey` | the name of a file in `<data>/knowledge/keys/<org id>/`, never a path. An `ssh://` address needs one |
+
+* `local:<name>` is the folder `<data>/knowledge/local/<org id>/<name>` on the portal machine. `<name>` is lower-case letters, digits, dots, dashes and underscores, at most 64 characters. Each organisation has its own folder, so one organisation cannot connect a repository placed for another. `sshKey` and `local:<name>` are names, never paths.
+* An `ssh://` address always signs in with the named key file, never with the keys of the user the portal runs as. A name that is not a file in the organisation's key folder is `400`.
+* A token and an SSH key together are refused.
+* The token is never sent back. The status carries only `tokenSet` and `tokenHint` (`…` and the last four characters).
+* Leaving `token` out of a `PUT` keeps the stored one. `null` (or an empty string) removes it. A kept token is refused when the address moves to another host: send the token again, or remove it. Leaving `sshKey` out keeps the stored key.
+* A new `url` or `branch` removes the index of the old one; the same address and branch keep it.
+* `400` when `git` 2.31 or newer is not on the portal machine (`PUT` and `POST /sync`).
+
+### Status
+
+`GET /repo` answers, with nothing connected, `{available, reason?, connected: false}`. `available` is `false` when `git` is missing or too old, and `reason` then says so. With a repository connected:
+
+```json
+{"available": true, "connected": true, "syncing": false,
+ "repo": {"url": "https://git.acme.test/acme/knowledge.git", "branch": "main", "username": "x-access-token",
+          "auth": "token", "tokenSet": true, "tokenHint": "…1234", "sshKey": null},
+ "indexedCommit": "…", "lastSyncAt": 1700000000000,
+ "lastError": {"at": 1700000000000, "message": "…"}, "unreachableSince": null,
+ "counts": {"entries": 12, "folders": 5},
+ "skipped": [{"path": "…", "reason": "…"}], "skippedTotal": 0,
+ "faults": [{"folder": "…", "message": "…"}], "unattached": ["workspaces/eng"]}
+```
+
+* `auth` is `token`, `ssh` or `none`. `lastError` and `unreachableSince` are `null` when the last sync worked; times are milliseconds. `indexedCommit` and `lastSyncAt` are `null` until the first sync ends.
+* `lastError.message` is the last line of git's own error output that is not one of git's closing hints, with any `Authorization:` value removed, at most 300 characters.
+* `skipped` lists at most 200 files that were not indexed, each with a reason; `skippedTotal` counts them all. `reason` is `outside_layout` (not under `org/` or `workspaces/`), `not_markdown`, `too_large` (an entry over 256 KiB) or `bad_path`.
+* `faults` lists each folder with a broken `ACCESS` file once. An `ACCESS` file over 16 KiB, or one that cannot be parsed, is a fault on its folder, which is closed to everyone but organisation owners. A broken or oversized `mini-knowledge.json` is a fault on the root (`folder: ""`), and no workspace or project folder is matched while it is broken.
+* `unattached` lists the workspace and project folders that matched no workspace or project of the organisation.
+
+The portal fetches every connected repository every five minutes (a git run is killed after 120 seconds). `POST /sync` does it now. A run that is already going is not started twice.
+
+### Reading
+
+All three answers carry `stamp` = `{commit, syncedAt}`, the commit the answer was read from.
+
+* **Tree.** `GET /tree?path=` (default the root) answers `{path, folders, entries, stamp}`. A folder is `{path, label, scope, canPropose, canApprove, fault}`; `scope` is `{kind: "org"|"workspace"|"project", id, name}` or `null`. A folder shows only when the caller may read it or something under it. `entries` are the entry heads of `path` itself, empty when the caller may not read it. A path that is not there, not a safe path, or holds nothing the caller may see answers with empty lists. With no repository connected the answer is exactly `{"connected": false}`, with no `path`, `folders`, `entries` or `stamp`.
+* **Entry.** `GET /entries/{path}` answers `{entry, stamp}`. The entry is the head plus `text` and `commit`. An entry the caller may not read and an entry that does not exist both give `404 "Entry not found."`; so does a path that cannot be an entry (`..`, an absolute path, an `ACCESS` file, the manifest). Reading an entry whose `share` is `portal` writes an audit row `knowledge.entry.read` with the path (never the text). If that row cannot be written the request fails and no text is returned.
+* **Search.** `GET /search?q=&limit=` answers `{query, results, stamp}`; each result is an entry head plus `snippet`. The text is trimmed, at most 200 characters (`400` above that, and `400` when it is empty). Only the first eight words count. They match as plain words, and the last one as a prefix; no search syntax is read. `limit` defaults to 20 and is held between 1 and 50. Only folders the caller may read are searched. With no repository connected the answer is exactly `{"connected": false}`.
+
+An entry head is `{path, title, kind, share, state, pin, url, author, updatedAt}`. `state` is `reviewed`, or `captured` for a file under `_captured`. `share` is the entry's own, else its folder's, and is `portal` for a captured one.
+
+### Event
+
+`knowledge.updated` goes to every member of the organisation and carries only `{"commit": …}`, never a path. The portal sends it when a sync indexes a new commit or changes the folders. It is not a live push to the Portal app in phase 1: the app reads again when it becomes visible, after a sync it was watching, and on its Refresh button.

@@ -1,6 +1,6 @@
 # Organisation knowledge in a git repository — design
 
-Date: 2026-11-23. Branch: `org-knowledge-repo`. Status: design approved 2026-11-23; not built.
+Date: 2026-11-23. Branch: `org-knowledge-repo`. Status: design approved 2026-11-23; phase 1 built (read only).
 
 ## Intent
 
@@ -542,15 +542,22 @@ the first one that changes the host and the Agent app.
 - Whether writes to the bare clone use a temporary index or a temporary
   working tree.
 - The exact table columns and the names of the new `Tx` methods.
+  Settled in phase 1: `store/knowledge.rs`.
 - The exact grammar of the `ACCESS` file beyond the four keywords and five
   kinds of name above, and its error messages.
+  Settled in phase 1: `knowledge/access.rs`.
 - How the per-member list of readable folders is cached and invalidated.
+  Settled in phase 1: it is not cached. Each read works the list out from the
+  caller's standing and the stored folder rules.
 - Whether approvals are shown through the Portal app's existing Approvals
   section or a list inside the Knowledge section.
 - The prompt the Agent uses to draft an entry.
 - Request and response bodies, error codes and the form of the sync cursor,
   following the conventions already in `docs/PORTAL_API.md`. The cursor is
   opaque to the client.
+  Settled in phase 1 for the read side: "Organisation knowledge (repository)"
+  in `docs/PORTAL_API.md`. The bodies for proposing and approving, and the
+  cursor, are still open.
 
 ## Settled by the builder check (2026-11-23)
 
