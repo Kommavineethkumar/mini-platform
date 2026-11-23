@@ -2,10 +2,11 @@
 // useReflowScroll holds a jump's target in place while the layout settles. happy-dom has no layout, no
 // content-visibility and no real ResizeObserver, so the target's position, the size notifications and the frames are
 // driven by hand: the test moves the target the way a section shrinking above it would, then delivers what Chrome would.
+// reflowPageAt reads the page from the same positions, after a placement: one line places a jump and names its page.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { useReflowScroll } from "../src/Reflow";
+import { READING_LINE, reflowPageAt, scrollWithin, useReflowScroll } from "../src/Reflow";
 
 const host = document.createElement("div");
 document.body.append(host);
@@ -82,37 +83,37 @@ afterEach(() => {
 describe("useReflowScroll", () => {
   it("re-places the target on a size change that comes after the frames the old placement waited", () => {
     show({ seq: 1, page: 150 });
-    expect(offsetOf("150")).toBe(84);
+    expect(offsetOf("150")).toBe(READING_LINE);
     frames(3);
     at[150] -= 13 * 799; // the sections above shrink to their real size, later than any fixed number of frames
-    expect(offsetOf("150")).not.toBe(84);
+    expect(offsetOf("150")).not.toBe(READING_LINE);
     resize();
-    expect(offsetOf("150")).toBe(84);
+    expect(offsetOf("150")).toBe(READING_LINE);
   });
 
   it("honours the jump's block for the whole settle, then stops following size changes", () => {
     blockRef.current = "b151";
     show({ seq: 1, page: 151 });
-    expect(offsetOf("b151")).toBe(84);
+    expect(offsetOf("b151")).toBe(READING_LINE);
     frames(5);
     shift(-2000);
     resize();
-    expect(offsetOf("b151")).toBe(84);
+    expect(offsetOf("b151")).toBe(READING_LINE);
     frames(20);
     expect(watching()).toBe(false);
     expect(frameQueue.size).toBe(0);
     shift(-500);
     resize();
-    expect(offsetOf("b151")).toBe(84 - 500); // settled: a later size change is no longer chased
+    expect(offsetOf("b151")).toBe(READING_LINE - 500); // settled: a later size change is no longer chased
   });
 
   it("reads the block once: blockRef is null as soon as the jump starts, and a later page jump goes to the page", () => {
     blockRef.current = "b150";
     show({ seq: 1, page: 150 });
     expect(blockRef.current).toBe(null);
-    expect(offsetOf("b150")).toBe(84);
+    expect(offsetOf("b150")).toBe(READING_LINE);
     show({ seq: 2, page: 230 });
-    expect(offsetOf("230")).toBe(84);
+    expect(offsetOf("230")).toBe(READING_LINE);
   });
 
   it("lands a repeat jump to the same block on the block, even before the first hold settles", () => {
@@ -121,10 +122,10 @@ describe("useReflowScroll", () => {
     frames(3);
     blockRef.current = "b151";
     show({ seq: 2, page: 151 });
-    expect(offsetOf("b151")).toBe(84);
+    expect(offsetOf("b151")).toBe(READING_LINE);
     shift(-700);
     resize();
-    expect(offsetOf("b151")).toBe(84);
+    expect(offsetOf("b151")).toBe(READING_LINE);
   });
 
   it("drops a block set while disabled when the next jump is to another page", () => {
@@ -132,10 +133,10 @@ describe("useReflowScroll", () => {
     blockRef.current = "b230"; // a search hit taken in the page view
     show({ enabled: true, seq: 2, page: 150 }); // the view switch jumps to the page on screen
     expect(blockRef.current).toBe(null);
-    expect(offsetOf("150")).toBe(84);
+    expect(offsetOf("150")).toBe(READING_LINE);
     shift(-300);
     resize();
-    expect(offsetOf("150")).toBe(84);
+    expect(offsetOf("150")).toBe(READING_LINE);
   });
 
   it("honours a block set while disabled when the next jump is to the block's own page", () => {
@@ -143,16 +144,16 @@ describe("useReflowScroll", () => {
     blockRef.current = "b151";
     show({ enabled: true, seq: 2, page: 151 });
     expect(blockRef.current).toBe(null);
-    expect(offsetOf("b151")).toBe(84);
+    expect(offsetOf("b151")).toBe(READING_LINE);
   });
 
   it("goes to the page until the block is rendered, then to the block", () => {
     blockRef.current = "b151";
     show({ seq: 1, page: 151, missing: "b151" });
-    expect(offsetOf("151")).toBe(84);
+    expect(offsetOf("151")).toBe(READING_LINE);
     show({ seq: 1, page: 151 }); // the reading model arrives during the hold
     resize();
-    expect(offsetOf("b151")).toBe(84);
+    expect(offsetOf("b151")).toBe(READING_LINE);
   });
 
   it.each(["wheel", "touchstart", "pointerdown"])("lets go for good once the person scrolls (%s)", (type) => {
@@ -170,7 +171,7 @@ describe("useReflowScroll", () => {
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "t" }));
     at[150] -= 100;
     resize();
-    expect(offsetOf("150")).toBe(84);
+    expect(offsetOf("150")).toBe(READING_LINE);
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "PageDown" }));
     at[150] -= 100;
     resize();
@@ -182,7 +183,7 @@ describe("useReflowScroll", () => {
     scroller.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
     at[150] -= 100;
     resize();
-    expect(offsetOf("150")).toBe(84);
+    expect(offsetOf("150")).toBe(READING_LINE);
     scroller.querySelector('[data-block-id="b230"]')!.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
     at[150] -= 100;
     resize();
@@ -193,7 +194,7 @@ describe("useReflowScroll", () => {
     show({ seq: 1, page: 150 });
     for (let i = 0; i < 59; i++) { at[150] -= 1; resize(); frame(); }
     expect(watching()).toBe(true);
-    expect(offsetOf("150")).toBe(84);
+    expect(offsetOf("150")).toBe(READING_LINE);
     at[150] -= 1;
     resize();
     frame(); // the 60th frame from the jump
@@ -209,13 +210,13 @@ describe("useReflowScroll", () => {
     show({ seq: 1, page: 166 }); // the pane reported another page mid-settle
     at[150] -= 400;
     resize();
-    expect(offsetOf("150")).toBe(84);
+    expect(offsetOf("150")).toBe(READING_LINE);
     blockRef.current = "b230"; // the next jump names its block before it starts
     show({ seq: 2, page: 230 });
-    expect(offsetOf("b230")).toBe(84);
+    expect(offsetOf("b230")).toBe(READING_LINE);
     at[150] -= 400;
     resize();
-    expect(offsetOf("b230")).toBe(84); // only the new jump is held
+    expect(offsetOf("b230")).toBe(READING_LINE); // only the new jump is held
   });
 
   it("releases everything and writes nothing once the view goes away or unmounts", () => {
@@ -238,8 +239,41 @@ describe("useReflowScroll", () => {
     show({ enabled: false, seq: 1, page: 150 });
     released();
     show({ enabled: true, seq: 2, page: 150 });
-    expect(offsetOf("150")).toBe(84);
+    expect(offsetOf("150")).toBe(READING_LINE);
     act(() => { render(null, host); });
     released();
+  });
+});
+
+describe("reflowPageAt after a placement", () => {
+  /** A pane `height` px tall; `scrollTop` then moved by `nudge`, as the browser rounding the written position would. */
+  const place = (key: string, height: number, nudge = 0) => {
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => height);
+    show({ enabled: false, seq: 0, page: 150 });
+    const target = scroller.querySelector<HTMLElement>(/^b/.test(key) ? `[data-block-id="${key}"]` : `.rpage[data-page="${key}"]`)!;
+    scrollWithin(scroller, target);
+    scroller.scrollTop += nudge;
+  };
+
+  for (const height of [200, 300, 336, 480, 760]) {
+    for (const nudge of [0, -0.5, 0.5]) {
+      it(`names the placed page in a pane ${height} px tall, scrolled ${nudge} px off`, () => {
+        place("151", height, nudge);
+        expect(reflowPageAt(scroller)).toBe(151);
+      });
+      it(`names a placed block's page when the block's top is 10 px above its section's end (pane ${height} px, ${nudge} px off)`, () => {
+        at.b150 = at[151]! - 10;
+        place("b150", height, nudge);
+        expect(reflowPageAt(scroller)).toBe(150);
+      });
+    }
+  }
+
+  it("names the page of a block the hold placed near the end of its section", () => {
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => 760);
+    at.b150 = at[151]! - 10;
+    blockRef.current = "b150";
+    show({ seq: 1, page: 150 });
+    expect(reflowPageAt(scroller)).toBe(150);
   });
 });

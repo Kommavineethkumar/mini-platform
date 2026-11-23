@@ -77,8 +77,8 @@ export function Reflow({ model, title, query, fontPx, lineHeight }: ReflowProps)
   return (
     <article class="reflow" aria-label={`${title}, reading view`} style={{ fontSize: `${fontPx}px`, lineHeight }}>
       <h1 class="rtitle">{title}</h1>
-      {model.pages.map((page) => (
-        <section class="rpage" data-page={page.pageNumber} aria-label={`Page ${page.label}`} key={page.pageNumber}>
+      {model.pages.map((page, i) => (
+        <section class="rpage" data-page={page.pageNumber} aria-label={`Page ${page.label}`} key={page.pageNumber} style={i === model.pages.length - 1 ? LAST_PAGE : undefined}>
           <div class="pagemark" aria-hidden="true">Page {page.label}</div>
           {page.pending ? <p class="small pending">Reading this page…</p> : page.blocks.map((b) => <BlockView key={b.id} block={b} query={query} />)}
         </section>
@@ -87,11 +87,29 @@ export function Reflow({ model, title, query, fontPx, lineHeight }: ReflowProps)
   );
 }
 
-/** Scroll position -> page number for a scroller that holds `.rpage[data-page]` sections. */
+/** The reading line, this many px below the top of the pane: a jump places its target (a page, or a block in it) here,
+ *  and the page reported is the section holding it, so a placed target is the page reported in a pane of any height
+ *  (from 200 px up nothing depends on the height). It clears the floating toolbar (10 px down, its foot at 48 px) with
+ *  room for the eye; the find bar under it ends at 90 px, so a placed search hit's first few px sit under that bar. */
+export const READING_LINE = 84;
+/** How far below the line a section's top may be and still hold it. `scrollTop` rounds the position a jump writes by up
+ *  to half a pixel either way, so a target placed on the line can land 0.5 px under it; 1 px covers that and fractional
+ *  layout positions, and is far less than any block, so the section after a placed block never takes the line. */
+const LINE_SLACK = 1;
+/** The reading line of `pane` in client coordinates, slack included: a section whose top is at or above it holds it. */
+export function readingLine(pane: HTMLElement): number {
+  return pane.getBoundingClientRect().top + READING_LINE + LINE_SLACK;
+}
+/** The last page is at least the pane less the reading line tall (`cqh` of the reading pane, a size container), so a
+ *  jump can bring it up to the line and the very end of the scroll leaves it holding the line, its text in view. */
+const LAST_PAGE = { minHeight: `calc(100cqh - ${READING_LINE}px)` };
+
+/** Scroll position -> page number for a scroller that holds `.rpage[data-page]` sections: the section holding the
+ *  reading line. */
 export function reflowPageAt(scroller: HTMLElement): number {
   const sections = scroller.querySelectorAll<HTMLElement>(".rpage");
   if (!sections.length) return 1;
-  const line = scroller.getBoundingClientRect().top + Math.min(120, scroller.clientHeight * 0.25);
+  const line = readingLine(scroller);
   let page = Number(sections[0]!.dataset.page) || 1;
   for (const s of sections) {
     if (s.getBoundingClientRect().top > line) break;
@@ -100,10 +118,10 @@ export function reflowPageAt(scroller: HTMLElement): number {
   return page;
 }
 
-/** Scroll `el` so `target` sits `offset` px below its top. Never `scrollIntoView`: it also scrolls the document root (even
+/** Scroll `el` so `target`'s top sits on the reading line. Never `scrollIntoView`: it also scrolls the document root (even
  *  with overflow hidden), which shifts the whole app inside its Mini frame. */
-export function scrollWithin(el: HTMLElement, target: HTMLElement, offset = 84) {
-  el.scrollTop = target.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - offset;
+export function scrollWithin(el: HTMLElement, target: HTMLElement) {
+  el.scrollTop = target.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - READING_LINE;
 }
 
 /** Frames without a size change of the reading view after which a jump's layout counts as settled (about 170 ms at
@@ -116,7 +134,7 @@ const HOLD_MAX_FRAMES = 60;
 /** Keys that scroll the reading pane themselves; a key that jumps starts a new `seq` instead. */
 const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
 
-/** Hold a jump's block (or else its page) 84 px below the top of the pane while the layout settles. Sections not yet
+/** Hold a jump's block (or else its page) on the reading line while the layout settles. Sections not yet
  *  drawn stand in at their `contain-intrinsic-size` and shrink or grow when Chrome first lays them out, which can be
  *  frames after the jump, so the placement is re-applied on every size change of the reading view (a `ResizeObserver`
  *  delivers it after layout, before paint). The hold ends for good when the person scrolls (input on the pane, a key

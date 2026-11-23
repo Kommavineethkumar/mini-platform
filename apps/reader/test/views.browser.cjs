@@ -10,16 +10,20 @@ run('views', async ({ page, openDoc, goto, readerInfo, frames, topPage, topOf, u
     for (const key of list) document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
   }, ks);
   const sectionTop = (n) => page.evaluate((k) => document.querySelector(`article.reflow .rpage[data-page="${k}"]`)?.offsetTop ?? null, n);
-  /** The reading view's page on screen: the section holding the reading line, 120 px (or a quarter of the pane, if less)
-   *  below the top of the pane, which is where `reflowPageAt` (src/Reflow.tsx) reads. `readingTop` names the first section
-   *  starting below the top, one page earlier when the next section also starts above the line. Page-side as
-   *  `window.__lineAt` (now and on every later load), so a condition polled in the page can read it too. */
+  /** The reading view's page on screen: the section holding the reading line, where a jump places its target and
+   *  `reflowPageAt` reads. The line is `readingLine` from src/Reflow.tsx, loaded from the dev server as
+   *  `window.__reading`, so this check and the app share one rule; the section is found here, from the DOM. `readingTop`
+   *  names the first section starting below the top, one page earlier when the next section also starts above the line.
+   *  Page-side as `window.__lineAt` (now and on every later load), so a condition polled in the page can read it too, with
+   *  `window.__reported`: the page the app last showed in the shell subtitle (set on each change, read synchronously). */
   const defineLineAt = () => {
+    if (location.protocol === 'http:') import('/src/Reflow.tsx').then((m) => { window.__reading = m; }, () => {});
     window.__lineAt = () => {
-      const s = document.querySelector('main.stage'), r = s.getBoundingClientRect(), line = r.top + Math.min(120, s.clientHeight * 0.25);
+      const line = window.__reading?.readingLine(document.querySelector('main.stage'));
       const hit = [...document.querySelectorAll('article.reflow .rpage')].find((x) => { const b = x.getBoundingClientRect(); return b.top <= line && b.bottom > line; });
       return Number(hit?.dataset.page);
     };
+    window.__reported = () => Number(/Page (\d+)/.exec(window.__title?.at(-1)?.[1] ?? '')?.[1]);
   };
   await page.addInitScript(defineLineAt);
   await page.evaluate(defineLineAt);
@@ -34,8 +38,7 @@ run('views', async ({ page, openDoc, goto, readerInfo, frames, topPage, topOf, u
       assert.fail(`${message}; the reading view reports page ${reported}, shows page ${shown} ${JSON.stringify({ reported, shown, readingTop: rt })}`);
     };
     try {
-      await until(`${what}, the reported page to equal the page on screen`, () =>
-        Number(/Page (\d+)/.exec(window.__title.at(-1)?.[1] ?? '')?.[1]) === window.__lineAt());
+      await until(`${what}, the reported page to equal the page on screen`, () => window.__reported() === window.__lineAt());
     } catch (e) {
       await fail(e.message);
     }
@@ -173,7 +176,8 @@ run('views', async ({ page, openDoc, goto, readerInfo, frames, topPage, topOf, u
       }
       const rt = await readingTop(), info = { ...rt, height: height ?? size.height, targetTop: await sectionTop(DEEP) };
       assert.equal(rt.page, DEEP, `the reading view shows page ${DEEP} at the top of the pane ${JSON.stringify(info)}`);
-      assert.ok(Math.abs(rt.at - 84) <= 2, `page ${DEEP} starts 84 px below the top of the pane ${JSON.stringify(info)}`);
+      const lineOffset = await page.evaluate(() => window.__reading.READING_LINE);
+      assert.ok(Math.abs(rt.at - lineOffset) <= 2, `page ${DEEP} starts on the reading line, ${lineOffset} px below the top of the pane ${JSON.stringify(info)}`);
       assert.equal((await readerInfo()).page, DEEP, `the reading view reports page ${DEEP}`);
       await page.keyboard.press('r');
       await page.waitForSelector('article.reflow', { state: 'detached', timeout: 10000 });
@@ -242,8 +246,7 @@ run('views', async ({ page, openDoc, goto, readerInfo, frames, topPage, topOf, u
   try {
     await goto(late);
     await page.evaluate(() => {
-      const s = document.querySelector('main.stage'), line = s.getBoundingClientRect().top + Math.min(120, s.clientHeight * 0.25);
-      const hit = [...document.querySelectorAll('article.reflow .rpage')].find((x) => x.getBoundingClientRect().bottom > line);
+      const hit = document.querySelector(`article.reflow .rpage[data-page="${window.__lineAt()}"]`);
       hit.dataset.grown = '';
       hit.style.paddingBottom = '300px';
     });
@@ -257,4 +260,83 @@ run('views', async ({ page, openDoc, goto, readerInfo, frames, topPage, topOf, u
   assert.equal(await lineAt(), late, `the reading view shows page ${late} after a jump whose placement ran late ${JSON.stringify(await readingTop())}`);
   assert.equal((await readerInfo()).page, late, `the reading view reports page ${late} after a jump whose placement ran late`);
   await page.evaluate(() => { const g = document.querySelector('article.reflow [data-grown]'); g.style.paddingBottom = ''; delete g.dataset.grown; });
+
+  /** Waits for the page the app shows (the shell subtitle) to be `k`; a timeout names what it shows instead. */
+  const reports = async (what, k) => {
+    try {
+      await until(`${what}, the reported page to be ${k}`, (n) => window.__reported() === n, k);
+    } catch (e) {
+      assert.fail(`${e.message}; the reading view reports page ${(await readerInfo()).page}, shows page ${await lineAt()} ${JSON.stringify(await readingTop())}`);
+    }
+    assert.equal((await readerInfo()).page, k, `${what}, reader.info reports page ${k}`);
+  };
+
+  // (V15) a short pane: at 300 px tall, a jump to page 150 places it on the reading line and reports it (the line a jump
+  // is placed on and the line the page is read from are one, whatever the pane's height)
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: size.width, height: 300 });
+  try {
+    await goto(DEEP);
+    await until(`in a 300 px pane, page ${DEEP} to hold the reading line`, (k) => window.__lineAt() === k, DEEP);
+    await reports(`after a jump to page ${DEEP} in a 300 px pane`, DEEP);
+    assert.equal(await lineAt(), DEEP, `in a 300 px pane, page ${DEEP} still holds the reading line`);
+  } finally {
+    await page.setViewportSize(size);
+  }
+
+  // (V16) the end of the document: a jump to the last page reports it; so does wheeling to the very end from 5 pages back
+  await goto(last);
+  await reports(`after a jump to page ${last}, the last`, last);
+  assert.equal(await lineAt(), last, `after a jump to page ${last}, it holds the reading line ${JSON.stringify(await readingTop())}`);
+  await goto(last - 5);
+  await until(`page ${last - 5} to hold the reading line`, (k) => window.__lineAt() === k, last - 5);
+  await reports(`after a jump to page ${last - 5}`, last - 5);
+  const pane = await page.locator('main.stage').boundingBox();
+  await page.mouse.move(pane.x + pane.width / 2, pane.y + pane.height / 2);
+  await page.mouse.wheel(0, 5000);
+  await until('the wheel to scroll the reading view to its end', () => {
+    const s = document.querySelector('main.stage');
+    return s.scrollTop >= s.scrollHeight - s.clientHeight - 1;
+  });
+  await reports(`scrolled to the very end from page ${last - 5}`, last);
+  const tail = await page.evaluate((k) => {
+    const r = document.querySelector('main.stage').getBoundingClientRect(), b = document.querySelector(`article.reflow .rpage[data-page="${k}"] [data-block-id]`).getBoundingClientRect();
+    return { top: b.top - r.top, bottom: b.bottom - r.top, pane: r.height };
+  }, last);
+  assert.ok(tail.top >= 0 && tail.bottom <= tail.pane, `at the very end, page ${last}'s text is in view ${JSON.stringify(tail)}`);
+
+  // (V17) a block jump to the last block of a page, through the `reader.goto` agent call with a block id, reports the
+  // block's page, and `r` then opens the page view on it. Smaller text (14 px, line spacing 1.45) brings a page's last
+  // block within 36 px of its section's end, which put the next page's top above the line the page used to be read from
+  // (120 px down, 36 px under the line the block is placed on). Last in this file: the text size steps by 2 from 19 and
+  // cannot be put back by keys.
+  await goto(DEEP);
+  await until(`page ${DEEP} to hold the reading line`, (k) => window.__lineAt() === k, DEEP);
+  await page.evaluate(() => document.activeElement?.blur());
+  await keys('-', '-', '-', 'l', 'l');
+  await until('the reading view at 14 px, line spacing 1.45', () => {
+    const a = document.querySelector('article.reflow');
+    return a.style.fontSize === '14px' && a.style.lineHeight === '1.45';
+  });
+  const blockPage = DEEP + 2;
+  const id = await page.evaluate((k) => [...document.querySelectorAll(`article.reflow .rpage[data-page="${k}"] [data-block-id]`)].at(-1).dataset.blockId, blockPage);
+  await page.evaluate((blockId) => window.__handlers['reader.goto.v1']({ blockId }), id);
+  await until(`block ${id} to sit on the reading line`, (b) => {
+    const r = document.querySelector('main.stage').getBoundingClientRect(), t = document.querySelector(`[data-block-id="${b}"]`).getBoundingClientRect().top;
+    return Math.abs(t - r.top - window.__reading.READING_LINE) <= 1;
+  }, id);
+  // Measured once placed: the text size change lays the sections out again over the frames after it
+  const gap = await page.evaluate(([b, k]) => document.querySelector(`article.reflow .rpage[data-page="${k}"]`).getBoundingClientRect().bottom
+    - document.querySelector(`[data-block-id="${b}"]`).getBoundingClientRect().top, [id, blockPage]);
+  assert.ok(gap < 36, `page ${blockPage}'s last block, ${id}, starts within 36 px of its section's end (${gap} px)`);
+  await reports(`after a jump to block ${id} (${gap.toFixed(1)} px above its section's end)`, blockPage);
+  // A fixed wait, not `until`: a report of the next page after the first right one is what this rules out
+  await frames(30);
+  assert.equal(await page.evaluate(() => window.__reported()), blockPage, `after a jump to block ${id}, the reading view still reports page ${blockPage}`);
+  assert.equal(await lineAt(), blockPage, `after a jump to block ${id}, page ${blockPage} holds the reading line`);
+  await page.keyboard.press('r');
+  await page.waitForSelector('article.reflow', { state: 'detached', timeout: 10000 });
+  await topOf(blockPage);
+  assert.equal((await readerInfo()).page, blockPage, `r after the block jump opens the page view on page ${blockPage}`);
+  assert.equal(await topPage(), blockPage, `r after the block jump puts page ${blockPage} under the top of the pane`);
 });
