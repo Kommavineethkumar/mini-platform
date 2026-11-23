@@ -136,7 +136,7 @@ Built from three sources: the apps/ directories and manifests, the per-prompt cl
 | AP-75 | Schedule: core task (create, edit, delete with confirmation, repeat a series) | schedule.e2e.mjs › creates an event from the dialog; edits an event and keeps the change; deletes an event only after confirming; repeats an event on every day of the week | pass | e2e | verified |  |
 | AP-76 | Schedule: overlap layout, keyboard move, search, agenda and day views, https-only join links | schedule.e2e.mjs › lays overlapping events side by side; moves an event a quarter of an hour; search narrows; lists the same events in the agenda and a single day; refuses a join link that is not https | pass | e2e | verified |  |
 | AP-77 | Schedule: persistence across restart | none | not run | none | unproven | No script restarts the host and reopens the app, so persistence across restart is unproven. |
-| AP-78 | System Monitor: open | none | not run | none | unproven | No script exists for the app. Its unit test failed: docs/release/open-items.md line 9 (unexpected menubar placement); a unit test is not evidence either way. |
+| AP-78 | System Monitor: open | none | not run | none | unproven | No script exists for the app. Its manifest unit test was stale (menubar placement added on purpose in d33bb7c4) and is fixed; a unit test is not evidence either way. |
 | AP-79 | System Monitor: core task (CPU, memory, processes, Mini's own usage) | none | not run | none | unproven | No script. |
 | AP-80 | System Monitor: persistence across restart | none | not run | none | unproven | No script restarts the host and reopens the app, so persistence across restart is unproven. |
 | AP-81 | Team board: open | none | not run | none | unproven | baseline Not-covered table: collab references it only. No script drives it. |
@@ -146,7 +146,7 @@ Built from three sources: the apps/ directories and manifests, the per-prompt cl
 | AP-85 | Terminal: core task (type and run commands in a real shell) | terminal.e2e.mjs › typing runs commands in a real shell | fail | e2e | blocked | docs/release/open-items.md line 27 |
 | AP-86 | Terminal: resize, second session, background sessions, reattach, ending sessions, dock tab strip, headless session actions | terminal.e2e.mjs › checks 3 to 10 | fail | e2e | blocked | docs/release/open-items.md line 27: all 10 fail, same on re-run. Whether checks 3 to 10 fail independently or cascade was not investigated. |
 | AP-87 | Terminal: persistence across restart (sessions) | none | not run | none | unproven | No script restarts the host and reopens the app, so persistence across restart is unproven. |
-| AP-88 | Vault: open | none | not run | none | unproven | No script exists for the app. Its unit test failed: docs/release/open-items.md line 10 (possible privacy leak, to be investigated); a unit test is not evidence either way. |
+| AP-88 | Vault: open | none | not run | none | unproven | No script exists for the app. Its widget unit test was stale (menubar placement added on purpose in d33bb7c4; read from code, the menu bar shows glance text only, so no leak) and is fixed; a unit test is not evidence either way. |
 | AP-89 | Vault: core task (store and fill credentials, glance-only widget) | none | not run | none | unproven | No script. |
 | AP-90 | Vault: persistence across restart | none | not run | none | unproven | No script restarts the host and reopens the app, so persistence across restart is unproven. |
 | AP-91 | Voice: open | none | not run | none | unproven | No script exists for the app. |

@@ -28,7 +28,7 @@ describe("manifest", () => {
       expect(a.handler).toBe("worker");
     }
     expect(manifest.widgets.map((w) => w.id)).toEqual(["summary", "groups"]);
-    expect(manifest.widgets[0]).toMatchObject({ placements: ["sidebar", "topbar", "dashboard"], needs: ["host.metrics"] });
+    expect(manifest.widgets[0]).toMatchObject({ placements: ["sidebar", "topbar", "menubar", "dashboard"], needs: ["host.metrics"] });
     expect(manifest.widgets[1]!.needs).toEqual(["host.metrics"]);
   });
   it("side effects match what each action does", () => {
