@@ -411,7 +411,13 @@ impl OnTheWay {
     /// `None` when `host` already has rows on their way.
     pub(crate) fn start(state: crate::http::PortalState, host: Peer) -> Option<OnTheWay> {
         let new = state.federation().on_the_way.lock().unwrap_or_else(|e| e.into_inner()).insert(host.clone());
-        new.then_some(OnTheWay { state, host })
+        // Only build the guard when the claim is ours: `new.then_some(OnTheWay { .. })` built one either way, and dropping
+        // the unused one took `host` out of the set, freeing the claim of the pass still sending to that portal.
+        if new {
+            Some(OnTheWay { state, host })
+        } else {
+            None
+        }
     }
 }
 
@@ -609,6 +615,26 @@ pub struct OutboxRow {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A pass that finds a portal already being sent to leaves that claim alone. It used to free it (the guard it did not
+    /// get was built and dropped anyway), so the next pass sent to the same portal at once and wrote over the outbox rows
+    /// of the first (tests/federation.rs `a_portal_that_does_not_answer_holds_up_no_one_else` saw `(5, 1)`).
+    #[test]
+    fn a_portal_already_being_sent_to_cannot_be_claimed_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::open_state(dir.path(), None, Some(false)).unwrap();
+        let host = Peer::parse("busy.test").unwrap();
+        let on_the_way = |s: &crate::http::PortalState| s.federation().on_the_way.lock().unwrap().contains(&host);
+
+        let first = OnTheWay::start(state.clone(), host.clone()).expect("the first pass claims the portal");
+        assert!(OnTheWay::start(state.clone(), host.clone()).is_none(), "a second pass is turned away");
+        assert!(on_the_way(&state), "turning it away leaves the first pass's claim in place");
+        assert!(OnTheWay::start(state.clone(), host.clone()).is_none(), "so a third pass is turned away too");
+
+        drop(first);
+        assert!(!on_the_way(&state));
+        assert!(OnTheWay::start(state.clone(), host.clone()).is_some(), "once the first is done, the portal can be claimed");
+    }
 
     #[test]
     fn hosts_under_one_registrable_name_share_one_domain() {
