@@ -115,6 +115,8 @@ const pcall = async (method, path, token, body) => {
 // ---- hosts
 async function startHost(label) {
   const dir = join(tmpRoot, `host-${label}`), profile = join(dir, "profile");
+  // Every startHost is a new install: a label used twice would reopen the other host's profile (its account and data).
+  if (existsSync(dir)) throw new Error(`host label ${label} is already in use in this run: pick another`);
   mkdirSync(profile, { recursive: true });
   const port = await freePort();
   const args = ["serve", "--dev", "--port", String(port), "--profile", profile];
@@ -2167,7 +2169,7 @@ async function botScheduleCatchup() {
   const pkg = resolve(root, "packages", `${AGENT}.minipkg`);
   if (!existsSync(pkg)) throw new Inconclusive(`packages/${AGENT}.minipkg is missing: pack the Agent (node tools/pack-apps.mjs --apps agent)`);
   const m = (metrics.scenarios["bot-schedule-catchup"] = {});
-  const S = await startHost("S");
+  const S = await startHost("SC"); // not "S": rollout-rehearsal's Sam has that profile, joined to the portal
   const model = await startWorkModel();
   try {
     const { json: inst } = await S.call("POST", "/api/v1/apps/install", { source: { kind: "file", path: pkg } });
