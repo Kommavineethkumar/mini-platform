@@ -11,11 +11,14 @@
 // `startPdf()`/`openPdf()` and never at startup. Only types and small helpers are in the startup bundle.
 import { MIB, type RangeSource } from "./ranged";
 
-export interface PdfViewport { width: number; height: number; scale: number }
+/** `rotation`: the total rotation drawn, in degrees (the page's own /Rotate plus whatever was asked for). */
+export interface PdfViewport { width: number; height: number; scale: number; rotation: number }
 export interface PdfTextContent { items: ({ str?: string; transform?: number[]; width?: number; dir?: string; fontName?: string })[]; styles: Record<string, { fontFamily?: string }> }
 export interface PdfRenderTask { promise: Promise<void>; cancel(): void }
 export interface PdfPage {
   pageNumber: number;
+  /** The page's own /Rotate in degrees (0, 90, 180 or 270); `getViewport` applies it when no rotation is passed. */
+  readonly rotate: number;
   getViewport(o: { scale: number; rotation?: number }): PdfViewport;
   getTextContent(): Promise<PdfTextContent>;
   streamTextContent(): ReadableStream;
