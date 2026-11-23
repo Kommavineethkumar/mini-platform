@@ -150,6 +150,8 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
   /** A settled gesture's pointer, waiting for the layout at its zoom. Whatever is under it when that layout lands (the
    *  reader may have scrolled the preview since) is placed back under it. */
   const zoomFocus = useRef<{ vx: number; vy: number } | null>(null);
+  /** That pointer's page point, noted when its layout is rendered: the layout effect places it. */
+  const zoomPoint = useRef<Focus | null>(null);
   /** A page report held back while a preview is on, to be made once the pages are drawn as laid out. */
   const heldReport = useRef(false);
   /** The preview transform on `.pages` (scale `s` about layout point `x`, `y`) from a gesture until its layout lands. */
@@ -208,6 +210,13 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
   // The layout is about to change: note the reading position exactly, against the layout still on screen. A pane resize
   // has already happened by now and may have clamped the scroll, so it keeps the position noted at the last scroll or placement.
   if (layout && layout !== layoutRef.current && pane === paneRef.current) reading.current = capture() ?? reading.current;
+  // Note a settled gesture's point here too: what is under its pointer now, on the layout and preview still on screen (the reader
+  // may have scrolled the preview since the gesture began). Once the new layout is committed it is too late: under the
+  // preview's scale a shorter layout can end above the scroll position, and the browser clamps it before anything reads it.
+  if (layout && layout !== layoutRef.current) {
+    const el = scrollPane(), l = layoutRef.current, z = zoomFocus.current;
+    zoomPoint.current = el && l && z ? focusAt(el, l, z.vx, z.vy) : null;
+  }
 
   /** Re-derive the mounted pages and the centre page (live window, draw order) from where the pane is scrolled, on the
    *  layout on screen; re-render only when they change. */
@@ -419,10 +428,10 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
     const el = scrollPane();
     if (!el || !layout || !pane) return;
     const changed = layoutRef.current !== null && layoutRef.current !== layout;
-    // A settled gesture's point is what is under its pointer now, on the layout and preview still on screen: the reader
-    // may have scrolled the preview since the gesture began.
-    const settled = zoomFocus.current;
-    const focus = settled && layoutRef.current ? focusAt(el, layoutRef.current, settled.vx, settled.vy) : null;
+    // A settled gesture's point, as noted while this layout was rendered: from here on `.pages` has the new layout's size
+    // under the old preview's scale, and the scroll position may already have been clamped to it.
+    const settled = zoomFocus.current, focus = settled ? zoomPoint.current : null;
+    zoomPoint.current = null;
     layoutRef.current = layout;
     paneRef.current = pane;
     modeRef.current = view.scroll;
@@ -432,7 +441,7 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
     reading.current = capture();
     if (settled) releaseReport();
     refresh();
-  }, [layout, pane, view.scroll, applyPending, restore, placeFocus, focusAt, setPreview, releaseReport, capture, refresh]);
+  }, [layout, pane, view.scroll, applyPending, restore, placeFocus, setPreview, releaseReport, capture, refresh]);
 
   // The bar's percent: the reported page's size against actual size, after every layout or page change. A gesture under
   // way reports its own as it goes.
