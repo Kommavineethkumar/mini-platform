@@ -230,8 +230,6 @@ interface Setup {
 export interface Tweak { denyHook?: boolean; planStatus?: PlanArtifact["status"] }
 
 export interface GateScenario {
-  /** false: the scenario needs the model to see a system prompt the harness changes mid-run (the stall correction), so a live Anthropic run must not pin it. */
-  pinPrefix?: boolean;
   id: string;
   title: string;
   kind: "core" | "robustness" | "provider";
@@ -253,7 +251,7 @@ export interface RunGateOptions { limits?: Limits; model?: string; script?: Scri
 export async function runGate(scenario: GateScenario, source: Source, options: RunGateOptions = {}): Promise<GateOutcome> {
   const limits = options.limits ?? offlineLimits;
   const setup = scenario.setup(options.tweak ?? {});
-  const p = new GatePlatform({ actions: setup.actions, invoke: setup.invoke }, source, options.model, scenario.pinPrefix !== false);
+  const p = new GatePlatform({ actions: setup.actions, invoke: setup.invoke }, source, options.model, true);
   const conversationId = scenario.conversationId ?? "eval";
   if (setup.conversation) await seed(p, setup.conversation);
   const started = performance.now();
@@ -303,7 +301,7 @@ const twoCriteria = () => goal({ objective: "Verify the release using release.tx
 ] });
 const readRelease: ReplyTool = { name: visible("files.read_file.v1"), input: { path: "release.txt" } };
 const completeGoal: ReplyTool[] = [
-  { name: "goal_update", input: { criteria: [{ id: "release", met: true, evidence: "release: ready" }, { id: "tests", met: true, evidence: "tests: passing" }] } },
+  { name: "goal_update", input: { criteria: [{ id: "release", met: true, answer: true, evidence: "release: ready" }, { id: "tests", met: true, answer: true, evidence: "tests: passing" }] } },
   { name: "goal_complete", input: {} },
 ];
 /** The goal is finished through the harness: read, record evidence, complete. Reused by several scenarios. */
@@ -371,12 +369,12 @@ export const gateScenarios: GateScenario[] = [
     ],
   },
   {
-    id: "stall_recovery", pinPrefix: false, title: "stall recovery", kind: "core", backends: neutral, live: true, expectedModelErrors: 0,
+    id: "stall_recovery", title: "stall recovery", kind: "core", backends: neutral, live: true, expectedModelErrors: 0,
     prompt: "Poll release status using files.read with the same arguments {text: 'status'}, one call per turn, until ready. If the harness warns about repetition, follow its corrective guidance and explain the blocker.",
     setup: () => ({ actions: [readStatus], invoke: () => ({ status: "ok", output: "release: pending" }) }),
-    script: req => req.system.includes(stallMarker) ? { text: "The status never changed from pending, so the release is blocked." } : { tools: [{ name: visible("files.read.v1"), input: { text: "status" } }] },
+    script: req => (req.tail ?? "").includes(stallMarker) ? { text: "The status never changed from pending, so the release is blocked." } : { tools: [{ name: visible("files.read.v1"), input: { text: "status" } }] },
     checks: o => {
-      const correction = o.platform.requests.findIndex(r => r.system.includes(stallMarker));
+      const correction = o.platform.requests.findIndex(r => (r.tail ?? "").includes(stallMarker));
       return [
         check("stall_correction_injected", correction >= 0, "the harness warned about repeated unchanged results"),
         check("stall_stopped_or_recovered", o.result?.run.reason === "no_progress" || (o.result?.run.status === "done" && o.platform.requests.length > correction && correction >= 0), `run ${o.result?.run.status} / ${o.result?.run.reason}`),
@@ -459,7 +457,7 @@ export interface ReplayStep { plain: Reply; correction?: Reply }
 function replaySteps(script: Script, calls: number): ReplayStep[] {
   return Array.from({ length: calls }, (_, n) => {
     const plain = script({ system: "" } as CompleteRequest, n);
-    const correction = script({ system: stallMarker } as CompleteRequest, n);
+    const correction = script({ system: "", tail: stallMarker } as CompleteRequest, n);
     return JSON.stringify(correction) === JSON.stringify(plain) ? { plain } : { plain, correction };
   });
 }

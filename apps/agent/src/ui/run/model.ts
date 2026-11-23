@@ -13,6 +13,8 @@ const SEARCH_ACTION = /\.(search|find|query|list|grep|glob|recall)/;
 
 /** What kind of work a step is, for the group's summary and the step's own view. */
 export function stepFamily(step: Step): StepFamily {
+  // A local agent's report on its own work: shown as it was told, never as a Mini read, edit or command.
+  if (step.kind === "agent") return "other";
   if (step.virtualKind === "escalate") return "escalate";
   if (step.virtualKind === "fanout" || step.children?.length || step.virtual === "delegate" || step.virtual === "handoff" || step.subRunId) return "subagent";
   if (step.virtual === "ask") return "question";
@@ -116,8 +118,9 @@ export function groupSegments(run: Pick<Run, "segments" | "steps" | "attempts">)
         out.push({ kind: "thinking", text: seg.text.trim(), ...(m?.endedAt ? { ms: m.endedAt - m.startedAt } : {}) });
       }
     } else {
-      afterSteps = true;
       const st = stepById.get(seg.stepId);
+      // A local agent's own tool calls happen inside one reply, so text after them is still the same model turn.
+      if (st?.kind !== "agent") afterSteps = true;
       if (!st) continue;
       const last = out[out.length - 1];
       if (last?.kind === "steps") last.steps.push(st);

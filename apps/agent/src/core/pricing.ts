@@ -85,7 +85,7 @@ export function costPlatform(p: AgentPlatform, run: Run, opts: RunOptions, goal?
     const { price } = priceOf(req.model, table);
     // An upper bound, not an estimate: byte-level tokenizers never produce more tokens than UTF-8 bytes, plus a fixed
     // allowance for provider-added prompt overhead. Reserved at the more expensive input rate; actual usage settles it.
-    const input = utf8Bytes(JSON.stringify({ system: req.system, messages: req.messages, tools: req.tools })) + PROMPT_OVERHEAD_TOKENS;
+    const input = utf8Bytes(JSON.stringify({ system: req.system, messages: req.messages, tail: req.tail, tools: req.tools })) + PROMPT_OVERHEAD_TOKENS;
     const left = ledger.limit - ledger.spent - ledger.reserved;
     if (left <= 0) throw new CostLimit(ledger.reason);
     // Reserved as if every input token were a cache write on Claude (the most it can cost).
