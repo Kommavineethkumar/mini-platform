@@ -21,10 +21,13 @@ pub(super) fn routes() -> Router<PortalState> {
 async fn status(s: &PortalState, user: crate::model::User, org: String) -> ApiResult {
     let jobs = s.inner.knowledge.clone();
     let git_ok = jobs.git_ok().await;
+    // Taken before the read begins: the read sees the database as of its first query, so a `false` here means the
+    // job's last write is already in it; a stale `true` only costs the client one more poll.
+    let running = jobs.running_now();
     // The permission check is the first thing the service does, so the answer to a member is the same whatever the state.
     Ok(Json(
         s.store
-            .read(move |tx| svc::repo_view(tx, &user, &org, git_ok, |id| jobs.is_syncing(id)))
+            .read(move |tx| svc::repo_view(tx, &user, &org, git_ok, |id| running.contains(id)))
             .await?,
     ))
 }

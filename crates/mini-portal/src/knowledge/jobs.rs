@@ -228,8 +228,9 @@ impl Jobs {
         self.running.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    pub fn is_syncing(&self, org_id: &str) -> bool {
-        self.running_set().contains(org_id)
+    /// The organisations a job is running for right now: a copy, taken at one moment.
+    pub fn running_now(&self) -> HashSet<String> {
+        self.running_set().clone()
     }
 
     fn lock_of(&self, org_id: &str) -> Arc<tokio::sync::Mutex<()>> {
@@ -1139,6 +1140,18 @@ mod tests {
         let _ = stop.send(true);
     }
 
+    #[test]
+    fn running_now_is_a_copy_of_the_organisations_marked_running() {
+        let jobs = Jobs::new(PathBuf::from("unused"));
+        assert!(jobs.running_now().is_empty());
+        jobs.running_set().insert("a".to_string());
+        let before = jobs.running_now();
+        jobs.running_set().insert("b".to_string());
+        jobs.running_set().remove("a");
+        assert_eq!(before, HashSet::from(["a".to_string()]));
+        assert_eq!(jobs.running_now(), HashSet::from(["b".to_string()]));
+    }
+
     #[tokio::test]
     async fn ensure_timer_starts_once() {
         let dir = tempfile::tempdir().unwrap();
@@ -1181,7 +1194,7 @@ mod tests {
         let (stop, stop_rx) = watch::channel(false);
         assert!(jobs.ensure_timer(store.clone(), stop_rx, TICK));
         assert!(stays_off(&store, "a", &newer).await, "the timer ran an organisation that was running");
-        assert!(jobs.is_syncing("a"), "the timer released a run that was not its own");
+        assert!(jobs.running_now().contains("a"), "the timer released a run that was not its own");
         // Once the other run is over, the next round indexes the new commit.
         jobs.running_set().remove("a");
         assert!(reaches(&store, "a", &newer).await);
