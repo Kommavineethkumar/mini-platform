@@ -576,7 +576,7 @@ export function Chat({ c }: { c: Controller }) {
               pressed={s.followRemote !== false}
               title={s.followRemote !== false ? "Following: a prompt from Remote opens its chat here. Click to stay on this chat" : "Not following: prompts from Remote stay in their own chats. Click to follow them"}
               onClick={() => c.toggleFollowRemote()}>
-              {s.followRemote !== false ? "Following" : "Follow"}
+              <span class="ag-follow-word">{s.followRemote !== false ? "Following" : "Follow"}</span>
             </Button>
           )}
           {!listOpen && <IconButton icon="list" label="Tasks" active={page === "tasks"} pressed={page === "tasks"} color={onArt} onClick={() => setPage(page === "tasks" ? "chat" : "tasks")} />}

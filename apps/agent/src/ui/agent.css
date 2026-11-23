@@ -300,7 +300,7 @@ button.bot-working-open:hover { background: var(--wash); }
 @media (max-width: 720px) {
   .bot-create { grid-template-columns: minmax(0, 1fr); }
   .bot-create-preview { position: static; }
-  .bot-create-templates, .bots-template-grid, .bots-roster { grid-template-columns: minmax(0, 1fr); }
+  .bot-create-templates, .bots-template-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 .ag-list-empty { padding: 6px 14px; font-size: var(--fs-sm); }
@@ -310,6 +310,8 @@ button.bot-working-open:hover { background: var(--wash); }
 .bots-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .bots-title { margin: 0; font-size: var(--fs-lead); font-weight: 650; color: var(--ink); }
 .bots-roster { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+/* After the rule it narrows: written before it, this lost to it and a narrow page kept two half-width cards. */
+@media (max-width: 720px) { .bots-roster { grid-template-columns: minmax(0, 1fr); } }
 .bots-card { display: flex; min-width: 0; }
 .bots-card-open { flex: 1; display: flex; align-items: flex-start; gap: 12px; min-width: 0; padding: 12px; border: 0; border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-shadow); color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .bots-card-open:hover { background: var(--hover); }
@@ -644,7 +646,9 @@ button.bot-working-open:hover { background: var(--wash); }
 .bs-profile { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .bs-tab-mark { margin-left: 4px; }
 .bs-unsaved { align-self: center; margin-right: auto; font-size: var(--fs-meta); }
-.bs-savebar { position: sticky; bottom: 0; display: flex; justify-content: flex-end; gap: 8px; padding: 8px 0; background: var(--raised); border-top: 1px solid var(--hair); }
+/* The bar sits in the sheet body's bottom gutter (the kit's 14px), at rest and while stuck: stuck at 0 it stopped
+   short of the sheet's footer and the fields scrolling past showed in the strip beneath it. */
+.bs-savebar { position: sticky; bottom: -14px; margin-bottom: -14px; display: flex; justify-content: flex-end; gap: 8px; padding: 8px 0; background: var(--raised); border-top: 1px solid var(--hair); }
 .bs-n { width: 84px; }
 .bs-time { width: 130px; }
 .bs-days { display: inline-flex; gap: 4px; flex-wrap: wrap; }
@@ -705,6 +709,11 @@ button.bot-working-open:hover { background: var(--wash); }
   .ag-inspector { position: absolute; top: 0; right: 0; bottom: 0; z-index: 30; width: min(340px, 100%); box-shadow: var(--pop-shadow); }
   .ag-palette-backdrop { padding-top: 16px; }
   .ag-topbar-badges { display: none; }
+  /* Bots, Bot mail and Bot work are always in the bar, so at this width its buttons sit closer
+     together and Following is its icon alone (the word stays its spoken name, and its tooltip
+     still explains it): at the wide spacing the last buttons ran past the edge of a 400px pane. */
+  .ag-topbar { gap: 4px; }
+  .ag-follow-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
 @media (hover: none), (pointer: coarse) { .ag-turn-actions { opacity: 1; } }
 @media (pointer: coarse) {
