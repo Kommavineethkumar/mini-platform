@@ -1,5 +1,5 @@
 // Pictures of the bot screens on the real host, for looking at: every screen a person meets a bot on, wide and
-// narrow, light and dark. It asserts nothing about looks; it fails only when a screen cannot be reached, the page
+// narrow, light and dark, in the Classic look or (LOOK=liquid) Liquid Glass. It asserts nothing about looks; it fails only when a screen cannot be reached, the page
 // throws, or something runs off the side of a screen. A scripted model answers, so no key is needed.
 //
 // It then walks the same journey with the keyboard alone (Tab to a thing, Enter to use it, Escape to leave) and
@@ -10,8 +10,15 @@
 //   MINI_HOST_BIN=/path/to/headless/mini node apps/agent/test/e2e/bot-shots.mjs
 //   env: SHOTS=/tmp/mini-bot-shots (where the pictures go)   REDUCE=1 (ask for reduced motion)
 //        SIZE=wide|narrow (one window size only)   CHROME=<path> (default: see tools/chrome-path.mjs)
+//        LOOK=classic|liquid (default classic)
 //
-// Needs the built Agent (`pnpm build`, an earlier gate step). Each picture is `<step>-<wide|narrow>-<light|dark>.png`.
+// Needs the built Agent (`pnpm build`, an earlier gate step). Each picture is `<step>-<wide|narrow>-<light|dark>.png`,
+// with `-liquid` before the extension under LOOK=liquid.
+//
+// Liquid Glass in a browser: the desktop window draws real glass under the page and the app paints no ground of its
+// own. A browser has no glass, so the framing page stands in for it: a wallpaper of strong colours under the theme's
+// content floor (ui/shell glassBridge.ts TINT_FLOOR, the least tint the shell ever lets through), which is the
+// hardest case the shell allows for reading text. The app itself is told the look the way the shell tells it.
 //
 // Why the walk is cut into short sessions: the installed Chrome this was written against (158, under Playwright
 // 1.65, on a managed Mac) quits by itself about thirty seconds after launch, even on a blank page.
@@ -38,6 +45,10 @@ const bin = process.env.MINI_HOST_BIN || process.env.MINI_E2E_BINARY || resolve(
 const chrome = chromePath();
 const SHOTS = process.env.SHOTS || "/tmp/mini-bot-shots";
 mkdirSync(SHOTS, { recursive: true });
+const LIQUID = process.env.LOOK === "liquid";
+/** What stands in for the window's glass: the theme's ground at the content floor, over the wallpaper. */
+const GLASS_FLOOR = { light: "rgba(250,250,251,.74)", dark: "rgba(12,12,14,.78)" };
+const WALLPAPER = "linear-gradient(125deg,#ff5e3a 0%,#ffd23f 22%,#2bd4a4 45%,#2f7df6 68%,#8a3ffc 86%,#111 100%)";
 const SIZES = { wide: { width: 1280, height: 860 }, narrow: { width: 400, height: 820 } };
 /** A session that runs longer than this is too close to the browser's own end to trust; it is reported. */
 const SESSION_BUDGET_MS = 24_000;
@@ -104,10 +115,11 @@ async function startHost() {
     // what the shell would say (where the host is, the instance's token, the workspace, the theme).
     const workspace = (await api("GET", "/contexts")).active.workspace;
     const appToken = (await api("POST", "/apps/dev.mini.agent/token", { instance: "test" })).token;
-    const init = { mini: 1, type: "init", hostUrl: host, token: appToken, app: { id: "dev.mini.agent", version: agentVersion }, view: { id: "main", instance: "test", slot: "pane" }, context: { workspace }, theme: "light", settings: {} };
+    const init = { mini: 1, type: "init", hostUrl: host, token: appToken, app: { id: "dev.mini.agent", version: agentVersion }, view: { id: "main", instance: "test", slot: "pane" }, context: { workspace }, theme: "light", ...(LIQUID ? { material: "liquid" } : {}), settings: {} };
     server = createServer((_req, res) => {
       res.writeHead(200, { "content-type": "text/html" });
-      res.end(`<!doctype html><body style="margin:0"><iframe id="f" style="display:block;border:0;width:100vw;height:100vh" sandbox="allow-scripts allow-forms allow-modals" src="${host}/apps/dev.mini.agent/${agentVersion}/ui/index.html?view=main&instance=test"></iframe><script>addEventListener("message",(e)=>{const m=e.data;if(m?.mini===1&&m.type==="hello")e.source.postMessage({...${JSON.stringify(init)},re:m.id},"*")})</script>`);
+      const glass = LIQUID ? `<div style="position:fixed;inset:0;background:${WALLPAPER}"></div><div id="floor" style="position:fixed;inset:0;background:${GLASS_FLOOR.light}"></div>` : "";
+      res.end(`<!doctype html><body style="margin:0">${glass}<iframe id="f" style="position:relative;display:block;border:0;width:100vw;height:100vh" sandbox="allow-scripts allow-forms allow-modals" src="${host}/apps/dev.mini.agent/${agentVersion}/ui/index.html?view=main&instance=test"></iframe><script>addEventListener("message",(e)=>{const m=e.data;if(m?.mini===1&&m.type==="hello")e.source.postMessage({...${JSON.stringify(init)},re:m.id},"*")})</script>`);
     });
     await new Promise((r) => server.listen(0, "127.0.0.1", r));
     return { url: `http://127.0.0.1:${server.address().port}`, stop };
@@ -162,12 +174,15 @@ async function session(url, size, name, go) {
     const shot = async (step) => {
       for (const theme of ["light", "dark"]) {
         await frame().evaluate((dark) => document.documentElement.classList.toggle("dark", dark), theme === "dark");
+        // A frame whose colour scheme differs from its page's is given an opaque ground, so the page follows the theme.
+        if (LIQUID) await page.evaluate(([scheme, floor]) => { document.documentElement.style.colorScheme = scheme; document.getElementById("floor").style.background = floor; }, [theme, GLASS_FLOOR[theme]]);
         await sleep(200);
-        await page.screenshot({ path: join(SHOTS, `${step}-${size}-${theme}.png`) });
+        await page.screenshot({ path: join(SHOTS, `${step}-${size}-${theme}${LIQUID ? "-liquid" : ""}.png`) });
       }
       for (const sig of await frame().evaluate(overflowing)) problems.push(`${step} (${size}): runs off the side: ${sig}`);
       if (process.env.REDUCE) for (const sig of await frame().evaluate(moving)) problems.push(`${step} (${size}): still moving under Reduce Motion: ${sig}`);
       await frame().evaluate(() => document.documentElement.classList.remove("dark"));
+      if (LIQUID) await page.evaluate((floor) => { document.documentElement.style.colorScheme = "light"; document.getElementById("floor").style.background = floor; }, GLASS_FLOOR.light);
       await sleep(150);
       console.log("shot", step, size);
     };
