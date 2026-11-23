@@ -15,6 +15,12 @@ export function sharingOf(org: Org | undefined): BotSharingState | undefined {
 export const sharingChoiceText = (s: BotSharingState): string =>
   `${s.on ? "Shared with colleagues" : "Each person's own"}${s.choice === null ? " (the portal's default)" : ""}`;
 
+/**
+ * What a bot's avatar is drawn from. The server stores no look for a team bot or a network bot, so the face comes from the
+ * bot's own permanent id (a team bot) or address (a bot on the network): one bot, one face on every screen.
+ */
+export const botSeed = (bot: { id: string } | { address: string }): string => ("address" in bot ? bot.address : bot.id);
+
 export const MODES: { value: BotMode; label: string; sub: string }[] = [
   { value: "read", label: "Read only", sub: "Looks and reports; never changes anything." },
   { value: "ask", label: "Ask first", sub: "Can act, but asks the member before each change." },

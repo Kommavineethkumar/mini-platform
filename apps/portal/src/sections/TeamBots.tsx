@@ -1,11 +1,11 @@
 import { useState } from "preact/hooks";
-import { Button, Card, Field, IconButton, Pill, Segmented, Select, Sheet, TextArea } from "@mini/kit";
+import { BotAvatar, Button, Card, Field, IconButton, Pill, Segmented, Select, Sheet, TextArea } from "@mini/kit";
 import * as api from "../portal";
 import { mini } from "../host";
 import { Async, EmptyState, Note, Page, SearchBox, confirmDialog, copyText, run, toast, useBusy, useResource, PageHead } from "../kitx";
 import { useSession } from "../session";
 import { bare, fmtTime } from "../util";
-import { LIMITS, MODES, addToMyAgent, blankBot, botInput, filterBots, formFromBot, modeLabel, openInAgent, validateBot, type BotForm } from "../bots";
+import { LIMITS, MODES, addToMyAgent, blankBot, botSeed, botInput, filterBots, formFromBot, modeLabel, openInAgent, validateBot, type BotForm } from "../bots";
 import type { TeamBot, Workspace } from "../types";
 
 const MAX_CHIPS = 5;
@@ -64,7 +64,7 @@ export function TeamBots() {
   );
 }
 
-function BotCard({ bot, scope, onAdd, onEdit, onDelete }: { bot: TeamBot; scope: string; onAdd: () => Promise<{ conversationId?: string } | undefined>; onEdit: () => void; onDelete: () => void }) {
+export function BotCard({ bot, scope, onAdd, onEdit, onDelete }: { bot: TeamBot; scope: string; onAdd: () => Promise<{ conversationId?: string } | undefined>; onEdit: () => void; onDelete: () => void }) {
   const [busy, wrap] = useBusy();
   // Set once this card's bot was added to the member's agent: the chat to open (`''` when the agent did not say which).
   const [added, setAdded] = useState<string | null>(null);
@@ -73,6 +73,7 @@ function BotCard({ bot, scope, onAdd, onEdit, onDelete }: { bot: TeamBot; scope:
   return (
     <Card style={{ display: "flex", flexDirection: "column", gap: 10, height: "100%" }}>
       <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+        <BotAvatar seed={botSeed(bot)} size="lg" />
         <div style={{ flex: 1, minWidth: 0 }}>
           <h3 style={{ margin: 0, fontSize: 14.5, fontWeight: 650, overflowWrap: "anywhere" }}>{bot.name}</h3>
           <div class="muted" style={{ fontSize: 12.5 }}>{bot.role}</div>

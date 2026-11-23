@@ -405,7 +405,6 @@
 .net-node.dragging { z-index: 3; opacity: 1; }
 .net-orb { display: block; width: 36px; height: 36px; border-radius: 50%; flex: none; box-shadow: 0 0 0 2px var(--raised), 0 1px 3px rgba(0,0,0,.12); transition: box-shadow 120ms var(--ease), transform 120ms var(--ease); }
 .net-tile-wrap { position: relative; display: block; width: 36px; height: 36px; flex: none; }
-.net-tile { display: block; width: 36px; height: 36px; border-radius: 11px; box-shadow: 0 0 0 2px var(--raised), 0 1px 3px rgba(0,0,0,.12); }
 .net-tier { position: absolute; top: -2px; right: -2px; width: 9px; height: 9px; border-radius: 50%; box-shadow: 0 0 0 2px var(--raised); }
 .net-lv { position: absolute; left: 50%; bottom: -7px; transform: translateX(-50%); padding: 0 6px; border-radius: 99px; background: var(--raised); color: var(--agent-ink, var(--ink)); font-size: 9.5px; font-weight: 700; line-height: 15px; box-shadow: 0 0 0 1px var(--hair2), 0 1px 2px rgba(0,0,0,.08); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .net-name {
@@ -419,7 +418,7 @@
 .net-hub-n { opacity: .65; font-variant-numeric: tabular-nums; }
 .net-node:hover .net-name, .net-node.sel .net-name { color: var(--ink); }
 .net-node.sel .net-name { font-weight: 600; }
-.net-node.sel .net-orb, .net-node.sel .net-tile { box-shadow: 0 0 0 2px var(--raised), 0 0 0 3.5px var(--ink); }
+.net-node.sel .net-orb, .net-node.sel .net-tile-wrap .mini-bot { box-shadow: 0 0 0 2px var(--raised), 0 0 0 3.5px var(--ink); }
 .net-node.dragging .net-orb { transform: scale(1.12); box-shadow: var(--pop-shadow); }
 .net-node.target .net-orb { box-shadow: 0 0 0 2px var(--raised), 0 0 0 4px var(--link); }
 
