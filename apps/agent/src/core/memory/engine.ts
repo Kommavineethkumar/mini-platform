@@ -12,6 +12,7 @@ import type { KvStore } from "../types";
 import { vetDream, type Dropped } from "./dream";
 import { BM25_MIN, BM25_REL_MIN, MAX_DETAIL, MAX_TEXT, cleanAbout, cleanAliases, cleanText, guessType, mergeAliases, newItemId, normalize, retentionScore, scopeBoost, scopeLabel, searchText } from "./helpers";
 import { DEFAULT_MEMORY_CONFIG, DAY, type MemoryConfig } from "./config";
+import type { ScopedPage } from "./onepager";
 import { screen, webRisk } from "./safety";
 import { findReplaced, relate } from "./slots";
 import { Bm25, contentSet, tokenEstimate, tokens } from "./text";
@@ -332,6 +333,18 @@ export class MemoryEngine {
     for (const l of this.visibleLocs(ctx)) {
       const s = await this.loadSwept(l);
       for (const i of s.items) if (this.visible(i, ctx) && (o.all || i.status === "active")) out.push(i);
+    }
+    return out;
+  }
+
+  /** The one-pagers a Dream pass wrote for the scopes this chat can see. Whether one may still be shown is `pageValid`'s call. */
+  async pages(ctx: MemoryContext): Promise<ScopedPage[]> {
+    await this.migrate();
+    const out: ScopedPage[] = [];
+    for (const l of this.visibleLocs(ctx)) {
+      if (l.scope === "chat") continue;
+      const s = await this.load(l);
+      if (s.page) out.push({ scope: l.scope, page: s.page });
     }
     return out;
   }

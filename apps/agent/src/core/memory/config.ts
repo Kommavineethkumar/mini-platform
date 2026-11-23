@@ -47,6 +47,8 @@ export interface MemoryConfig {
   dreamInputTokens: number;
   dreamOutputTokens: number;
   dreamMaxOps: number;
+  /** Tokens for the one-pager every run reads beside the core block (what is known, what was worked on lately). 0 turns it off. */
+  onePagerTokens: number;
 }
 
 export type DreamMode = "apply" | "propose" | "off";
@@ -76,6 +78,7 @@ export const DEFAULT_MEMORY_CONFIG: MemoryConfig = {
   dreamInputTokens: 12_000,
   dreamOutputTokens: 2_000,
   dreamMaxOps: 25,
+  onePagerTokens: 1_200,
 };
 
 const num = (v: unknown, dflt: number, lo: number, hi: number) => {
@@ -99,6 +102,7 @@ export function readMemoryConfig(raw: Record<string, unknown> | undefined | null
     forgetWithChat: bool(s.memoryForgetWithChat, d.forgetWithChat),
     dream: DREAM_MODES.includes(s.memoryDream as DreamMode) ? (s.memoryDream as DreamMode) : d.dream,
     dreamModel: typeof s.memoryDreamModel === "string" ? s.memoryDreamModel.trim().slice(0, 120) : d.dreamModel,
+    onePagerTokens: num(s.memoryOnePagerTokens, d.onePagerTokens, 0, 8_000),
   };
 }
 
