@@ -4,7 +4,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
-import { FONT_MAX, FONT_MIN, FONT_STEP, LINE_STEPS, ZOOM_MAX, ZOOM_MIN, type Prefs, type ReadingMode } from "./core";
+import { FONT_MAX, FONT_MIN, FONT_STEP, LINE_STEPS, ZOOM_MAX, ZOOM_MIN, type Fit, type Prefs, type ReadingMode } from "./core";
 import { ariaKeys, type CommandId } from "./keys";
 import type { OutlineItem, SearchHit } from "./reading/queries";
 
@@ -38,24 +38,51 @@ export interface BarProps {
   findOpen: boolean;
   appearanceOpen: boolean;
   moreOpen: boolean;
+  // The page view's zoom and View controls (zoomOpen … onRotate) are optional: the existing chrome fixture in
+  // test/ui.test.tsx predates them and was outside this change. Absent means closed, no percent yet, and no-op handlers.
+  zoomOpen?: boolean;
+  viewOpen?: boolean;
+  /** The current page's size against actual size (`box.scale / CSS_PER_PT`) as the page view lays it out; null before it has. */
+  shownZoom?: number | null;
   canReflow: boolean;
   onPage: (n: number) => void;
   onSidebar: () => void;
   onFind: () => void;
   onAppearance: () => void;
   onMore: () => void;
+  onZoomMenu?: () => void;
+  onViewMenu?: () => void;
   onView: () => void;
   onSizeStep: (dir: 1 | -1) => void;
   onHdr: () => void;
+  onChange?: (patch: Partial<Prefs>) => void;
+  onRotate?: (dir: 1 | -1) => void;
   onOpen: () => void;
   pageInput: { current: HTMLInputElement | null };
+}
+
+const FITS: { fit: Fit; label: string }[] = [{ fit: "width", label: "Fit width" }, { fit: "page", label: "Fit page" }, { fit: "actual", label: "Actual size" }];
+const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
+
+/** A menu that drops from the bar. Opening it moves focus to its checked item, or else its first. */
+function Menu({ name, label, children }: { name: string; label: string; children: ComponentChildren }) {
+  useEffect(() => {
+    const menu = document.querySelector(`.pop.${name}`);
+    (menu?.querySelector<HTMLElement>("[aria-checked='true']") ?? menu?.querySelector<HTMLElement>("button"))?.focus();
+  }, [name]);
+  return <Glass class={`pop more ${name}`} role="menu" aria-label={label}>{children}</Glass>;
 }
 
 export function Bar(p: BarProps) {
   const [draft, setDraft] = useState<string | null>(null);
   const commit = () => { const n = Number(draft); setDraft(null); if (Number.isFinite(n) && n >= 1) p.onPage(Math.min(p.pages, Math.floor(n))); };
   const sizeLabel = p.view === "reflow" ? "text size" : "zoom";
+  // Fit, zoom and rotation belong to the page view: their controls are off in the reading view, and their menus closed.
+  const pageOnly = p.view === "page";
+  const percent = p.shownZoom == null ? "—" : `${Math.round(p.shownZoom * 100)}%`;
+  const pickZoom = (patch: Partial<Prefs>) => { p.onChange?.(patch); p.onZoomMenu?.(); };
   return (
+    <>
     <Glass hidden={p.hidden} role="toolbar" aria-label="Reader controls" data-mini-region="toolbar" data-mini-region-label="Toolbar">
       <div class="grp">
         <Tool icon="sidebar" label="Contents and search results" pressed={p.sidebar} onClick={p.onSidebar} command="toggleSidebar" />
@@ -74,13 +101,34 @@ export function Bar(p: BarProps) {
       </div>
       <div class="grp">
         <Tool icon="minus" label={`Smaller ${sizeLabel}`} onClick={() => p.onSizeStep(-1)} command="sizeDown" disabled={p.view === "reflow" ? p.prefs.fontPx <= FONT_MIN : p.prefs.zoom <= ZOOM_MIN} text={p.view === "reflow" ? "A" : undefined} />
+        <Tool label={`Zoom ${percent}`} text={percent} pressed={pageOnly && p.zoomOpen} onClick={p.onZoomMenu} disabled={!pageOnly} />
         <Tool icon="plus" label={`Larger ${sizeLabel}`} onClick={() => p.onSizeStep(1)} command="sizeUp" disabled={p.view === "reflow" ? p.prefs.fontPx >= FONT_MAX : p.prefs.zoom >= ZOOM_MAX} text={p.view === "reflow" ? "A" : undefined} />
+        <Tool label="View" text="View" pressed={pageOnly && p.viewOpen} onClick={p.onViewMenu} disabled={!pageOnly} />
         <Tool icon="reader" label="Reading view (reflow)" pressed={p.view === "reflow"} onClick={p.onView} disabled={!p.canReflow && p.view !== "reflow"} command="toggleView" />
         <Tool icon="eye" label="Appearance" pressed={p.appearanceOpen} onClick={p.onAppearance} command="cycleMode" />
         <Tool icon="zap" label="HDR contrast" pressed={p.prefs.hdr} onClick={p.onHdr} command="toggleHdr" />
         <Tool icon="more" label="More" pressed={p.moreOpen} onClick={p.onMore} />
       </div>
     </Glass>
+    {pageOnly && p.zoomOpen && (
+      <Menu name="zoom" label="Zoom">
+        {FITS.map(({ fit, label }) => (
+          <button type="button" role="menuitemradio" key={fit} aria-checked={p.prefs.fit === fit && p.prefs.zoom === 1} onClick={() => pickZoom({ fit, zoom: 1 })}>{label}</button>
+        ))}
+        {ZOOM_STEPS.map((zoom) => (
+          // Plain items, not radios: 100% is the same state as "Actual size", and a radio group holds one checked item.
+          <button type="button" role="menuitem" key={zoom} onClick={() => pickZoom({ fit: "actual", zoom })}>{`${zoom * 100}%`}</button>
+        ))}
+      </Menu>
+    )}
+    {pageOnly && p.viewOpen && (
+      <Menu name="view-menu" label="View">
+        {/* The kit has no rotate icons yet (docs/CHANGE_REQUESTS.md RV9-1): text only until it does. */}
+        <button type="button" role="menuitem" onClick={() => p.onRotate?.(-1)}>Rotate left</button>
+        <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("rotateRight")} onClick={() => p.onRotate?.(1)}>Rotate right</button>
+      </Menu>
+    )}
+    </>
   );
 }
 

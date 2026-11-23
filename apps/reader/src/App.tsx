@@ -14,7 +14,7 @@ import { ReviewPanel, type ActiveReview, type ProjectChoice } from "./ReviewPane
 import { explainReview, fetchRevision, locate, pageTexts, ReviewClient, reviewTarget, type Note, type ReviewRef, type ReviewView } from "./review";
 import { PageScroller, type PageScrollerHandle } from "./view/PageScroller";
 import { RenderQueue } from "./view/renderQueue";
-import { viewOf } from "./view/viewState";
+import { rotated, viewOf } from "./view/viewState";
 
 const session = new ReaderSession();
 
@@ -54,7 +54,9 @@ export function App() {
   const [tab, setTab] = useState<"outline" | "results">("outline");
   const [findOpen, setFindOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [popover, setPopover] = useState<"" | "appearance" | "more">("");
+  const [popover, setPopover] = useState<"" | "appearance" | "more" | "zoom" | "view">("");
+  // The bar's percent as PageScroller last measured it (box.scale / CSS_PER_PT). Display only: the zoom itself lives in prefs.
+  const [shownZoom, setShownZoom] = useState<number | null>(null);
   const [recent, setRecent] = useState<DocRecord[]>([]);
   const [notice, setNotice] = useState("");
   const [announce, setAnnounce] = useState("");
@@ -189,7 +191,8 @@ export function App() {
     };
   }, []);
   const observePage = useCallback((n: number) => { if (session.state.status === "ready") session.observe(n); }, []);
-  const zoomTo = useCallback((zoom: number) => change({ zoom }), [change]);
+  // A settled zoom gesture: its zoom is against actual size, whatever fit it started from.
+  const zoomTo = useCallback((zoom: number) => change({ fit: "actual", zoom }), [change]);
 
   const go = useCallback((n: number) => session.goto(n), []);
 
@@ -267,7 +270,14 @@ export function App() {
     if (view === "reflow") { change((p) => ({ fontPx: p.fontPx + dir * FONT_STEP })); say(`Text size ${prefsRef.current.fontPx}`); }
     else { change((p) => ({ zoom: Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, p.zoom * (dir > 0 ? 1.15 : 1 / 1.15))) })); say(`Zoom ${Math.round(prefsRef.current.zoom * 100)} percent`); }
   };
-  const toggleView = () => { change({ view: view === "reflow" ? "page" : "reflow" }); say(view === "reflow" ? "Page view" : "Reading view"); };
+  const toggleView = () => {
+    change({ view: view === "reflow" ? "page" : "reflow" });
+    // The zoom and View menus belong to the page view; leaving it closes them rather than keeping the bar up with nothing open.
+    if (popover === "zoom" || popover === "view") setPopover("");
+    say(view === "reflow" ? "Page view" : "Reading view");
+  };
+  // Rotation is per document, so it lives in the session (saved with the reading position), not in prefs.
+  const rotate = (dir: 1 | -1) => { const r = rotated(session.state.rotation, dir); session.setRotation(r); say(`Rotated to ${r} degrees`); };
   const cycleMode = () => { const order = ["auto", "light", "dark", "sepia"] as const; change((p) => ({ mode: order[(order.indexOf(p.mode) + 1) % order.length]! })); say(`${prefsRef.current.mode} mode`); };
 
   const openFromInput = async (file?: File | null) => {
@@ -313,6 +323,9 @@ export function App() {
       toggleHdr: () => { change((p) => ({ hdr: !p.hdr })); say(prefsRef.current.hdr ? "HDR on" : "HDR off"); },
       sizeUp: () => sizeStep(1),
       sizeDown: () => sizeStep(-1),
+      zoomReset: () => { change({ zoom: 1 }); say("Zoom reset"); },
+      rotateRight: () => rotate(1),
+      rotateLeft: () => rotate(-1),
       lineHeight: () => change((p) => ({ lineHeight: nextLineHeight(p.lineHeight) })),
       toggleSidebar: () => setSidebar((v) => !v),
       find: () => { ui.current.focusFind(); setFindOpen(true); },
@@ -353,7 +366,7 @@ export function App() {
     }
     if (s.status !== "ready" || !session.doc) return null;
     const pageView = viewOf(prefs, { page: s.page, pages: s.pages, rotation: s.rotation }, { w: width, h: height }, false);
-    return <PageScroller doc={session.doc} view={pageView} labels={null} gen={s.generation} queue={queue} onPage={observePage} onZoom={zoomTo} handle={setPagesHandle} />;
+    return <PageScroller doc={session.doc} view={pageView} labels={null} gen={s.generation} queue={queue} onPage={observePage} onZoom={zoomTo} onShownZoom={setShownZoom} handle={setPagesHandle} />;
   };
 
   return (
@@ -364,7 +377,8 @@ export function App() {
       {ready && <div class="reveal" onPointerEnter={() => reveal()} aria-hidden="true" />}
       {ready && (
         <Bar hidden={barHidden} page={s.page} pages={s.pages} view={view} prefs={prefs} effective={reading} sidebar={sidebar} findOpen={findOpen} appearanceOpen={popover === "appearance"} moreOpen={popover === "more"}
-          canReflow={!s.textless} onPage={go} onSidebar={() => setSidebar((v) => !v)} onFind={() => (findOpen ? (setFindOpen(false), setFindText("")) : ui.current.focusFind())}
+          zoomOpen={popover === "zoom"} viewOpen={popover === "view"} shownZoom={shownZoom} onZoomMenu={() => setPopover(popover === "zoom" ? "" : "zoom")}
+          onViewMenu={() => setPopover(popover === "view" ? "" : "view")} onChange={change} onRotate={rotate} canReflow={!s.textless} onPage={go} onSidebar={() => setSidebar((v) => !v)} onFind={() => (findOpen ? (setFindOpen(false), setFindText("")) : ui.current.focusFind())}
           onAppearance={() => setPopover(popover === "appearance" ? "" : "appearance")} onMore={() => setPopover(popover === "more" ? "" : "more")} onView={toggleView}
           onSizeStep={sizeStep} onHdr={() => change((p) => ({ hdr: !p.hdr }))} onOpen={() => fileInput.current?.click()} pageInput={pageInput} />
       )}

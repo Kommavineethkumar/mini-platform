@@ -4,7 +4,7 @@
 
 export type CommandId =
   | "next" | "prev" | "first" | "last" | "gotoPage" | "toggleView" | "cycleMode" | "toggleHdr"
-  | "sizeUp" | "sizeDown" | "lineHeight" | "toggleSidebar" | "find" | "escape";
+  | "sizeUp" | "sizeDown" | "zoomReset" | "rotateRight" | "rotateLeft" | "lineHeight" | "toggleSidebar" | "find" | "escape";
 export type KeyGroup = "Navigate" | "View" | "Find" | "Tools";
 export interface KeyBinding { id: CommandId; keys: string[]; label: string; group: KeyGroup; view?: "page" | "reflow" }
 export interface KeyContext { ready: boolean; typing: boolean; view: "page" | "reflow"; presenting: boolean }
@@ -21,6 +21,10 @@ export const BINDINGS: readonly KeyBinding[] = [
   { id: "toggleHdr", keys: ["h"], label: "HDR contrast", group: "View" },
   { id: "sizeUp", keys: ["+", "="], label: "Larger", group: "View" },
   { id: "sizeDown", keys: ["-", "_"], label: "Smaller", group: "View" },
+  { id: "zoomReset", keys: ["0"], label: "Reset zoom", group: "View", view: "page" },
+  // Plain R is the reading view, so rotating takes Shift.
+  { id: "rotateRight", keys: ["Shift+R"], label: "Rotate right", group: "View", view: "page" },
+  { id: "rotateLeft", keys: [], label: "Rotate left", group: "View", view: "page" },
   { id: "lineHeight", keys: ["l"], label: "Line spacing", group: "View" },
   { id: "toggleSidebar", keys: ["s"], label: "Contents and search results", group: "Tools" },
   { id: "find", keys: ["Mod+f"], label: "Find in PDF", group: "Find" },
