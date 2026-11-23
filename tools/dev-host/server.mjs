@@ -71,7 +71,7 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
 
   const err = (res, status, code, message, detail) => json(res, status, { error: { code, message, ...(detail ? { detail } : {}) } });
   const json = (res, status, body) => { res.writeHead(status, { "content-type": "application/json", ...cors }); res.end(JSON.stringify(body)); };
-  const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type, range", "access-control-allow-methods": "GET, HEAD, POST, PUT, DELETE, OPTIONS", "access-control-expose-headers": "accept-ranges, content-range, content-length, etag" };
+  const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type, accept, range, x-mini-as-agent, x-mini-instance, last-event-id", "access-control-allow-methods": "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS", "access-control-expose-headers": "accept-ranges, content-range, content-length, etag, retry-after" }; // same lists as the real host's CorsLayer (crates/mini-host/src/lib.rs)
   const readBody = (req) => new Promise((ok) => { const c = []; req.on("data", (d) => c.push(d)); req.on("end", () => { const t = Buffer.concat(c).toString(); try { ok(t ? JSON.parse(t) : {}); } catch { ok(null); } }); });
   const broadcast = (e) => { const m = JSON.stringify({ at: Date.now(), ...e }); sockets.forEach((s) => s.readyState === 1 && s.send(m)); };
 

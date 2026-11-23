@@ -44,18 +44,18 @@ try {
 
   await check("editing marks the tab dirty; ⌘S/Ctrl+S saves to disk", async () => {
     await frame.click(".cm-content");
-    await page.keyboard.press("Control+End");
+    await page.keyboard.press("ControlOrMeta+End");
     await page.keyboard.type("\n// edited by test");
     await frame.waitForSelector('.tab[aria-selected="true"] .dirty');
     await frame.waitForSelector("text=Unsaved");
-    await page.keyboard.press("Control+s");
+    await page.keyboard.press("ControlOrMeta+s");
     await frame.waitForSelector('text="Saved"');
     assert.equal(await frame.locator('.tab[aria-selected="true"] .dirty').count(), 0);
     assert.match(readFileSync(join(ws, "src/lib.rs"), "utf8"), /\/\/ edited by test$/);
   });
 
   await check("quick open (Ctrl+P) finds files by fuzzy name", async () => {
-    await page.keyboard.press("Control+p");
+    await page.keyboard.press("ControlOrMeta+p");
     await frame.waitForSelector(".qo input");
     await frame.fill(".qo input", "manif");
     await frame.waitForFunction(() => document.querySelectorAll(".qo .res").length === 2);
@@ -73,7 +73,7 @@ try {
   await check("go to line (Ctrl+G)", async () => {
     await frame.click('.tab button.name:has-text("lib.rs")');
     await frame.click(".cm-content");
-    await page.keyboard.press("Control+g");
+    await page.keyboard.press("ControlOrMeta+g");
     await frame.waitForSelector(".cm-gotoLine input, .cm-panel input");
     await page.keyboard.type("7");
     await page.keyboard.press("Enter");
@@ -82,7 +82,7 @@ try {
 
   await check("find in file (Ctrl+F) opens the search panel and highlights matches", async () => {
     await frame.click(".cm-content");
-    await page.keyboard.press("Control+f");
+    await page.keyboard.press("ControlOrMeta+f");
     await frame.waitForSelector(".cm-search");
     await page.keyboard.type("Slot");
     await frame.waitForFunction(() => document.querySelectorAll(".cm-searchMatch").length >= 3);
