@@ -94,7 +94,7 @@ impl PortalState {
 
     pub fn new(store: Store, blobs: PathBuf, public_url: Option<String>, self_serve: bool) -> Self {
         // The knowledge folder sits next to the blob folder in the data folder.
-        let knowledge_root = blobs.parent().map(|data| data.join("knowledge")).unwrap_or_else(|| PathBuf::from("knowledge"));
+        let knowledge_root = blobs.parent().map_or_else(|| blobs.join("knowledge"), |data| data.join("knowledge"));
         let inner = Inner {
             dummy_hash: Default::default(),
             limiter: Default::default(),

@@ -151,6 +151,20 @@ fn sync_failing(p: &TestPortal, c: &World) -> Value {
     })
 }
 
+/// The paths of the organisation's entries, in path order, read straight from the database.
+fn entry_paths(p: &TestPortal, org: &str) -> Vec<String> {
+    let db = rusqlite::Connection::open(data_dir(p).join("portal.db")).unwrap();
+    let mut q = db
+        .prepare("SELECT path FROM knowledge_entries WHERE org_id = ?1 ORDER BY path")
+        .unwrap();
+    let paths = q
+        .query_map([org], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<Vec<String>, _>>()
+        .unwrap();
+    paths
+}
+
 /// The `(path, reason)` pairs of `status.skipped`.
 fn skipped(status: &Value) -> Vec<(String, String)> {
     status["skipped"]
@@ -213,6 +227,7 @@ fn an_owner_connects_and_the_token_never_comes_back() {
     assert_eq!(got["counts"], json!({"entries": 0, "folders": 0}));
     assert_eq!(got["indexedCommit"], Value::Null);
     assert_eq!(got["skippedTotal"], 0);
+    assert!(got["lastError"]["message"].is_string(), "{got}");
     // The whole body, including the failed fetch's `lastError.message`, never contains the token.
     assert!(
         !got.to_string().contains("ghp_abcdefgh"),
@@ -932,4 +947,191 @@ fn only_owners_and_admins_start_a_sync() {
         assert_eq!(status, 403, "{v}");
     }
     assert_eq!(p.ok(p.post(&path, &c.w.op, json!({})))["connected"], true);
+}
+
+#[test]
+fn an_oversized_access_file_fails_closed() {
+    let p = start();
+    let w = world(&p);
+    // Over `MAX_ACCESS_BYTES` (16 KB): if it were skipped, the folder would fall back to the org's default rules.
+    let big = format!("read owner\n{}", "# padding\n".repeat(1700));
+    fixture(
+        &p,
+        &w.org,
+        "notes",
+        &[
+            ("workspaces/engineering/secret.md", "# Secret\n"),
+            ("workspaces/engineering/ACCESS", big.as_str()),
+        ],
+    );
+    let s = connect(&p, &w, "notes");
+    let faults = s["faults"].as_array().unwrap();
+    assert_eq!(faults.len(), 1, "{s}");
+    assert_eq!(faults[0]["folder"], "workspaces/engineering");
+    assert!(
+        faults[0]["message"].as_str().unwrap().contains("too large"),
+        "{s}"
+    );
+    assert!(
+        !skipped(&s).iter().any(|(path, _)| path.ends_with("ACCESS")),
+        "{s}"
+    );
+}
+
+#[test]
+fn a_lost_clone_is_cloned_again_and_everything_is_reread() {
+    let p = start();
+    let w = world(&p);
+    let repo = fixture(&p, &w.org, "notes", &standard_files());
+    connect(&p, &w, "notes");
+    std::fs::remove_dir_all(
+        data_dir(&p)
+            .join("knowledge")
+            .join("clones")
+            .join(format!("{}.git", w.org)),
+    )
+    .unwrap();
+    // The old commit is not in the new history either, so the fresh clone cannot diff against it: the whole commit
+    // is read. One entry removed (start-here), one changed (vpn), one added (new); the rest as before.
+    git(&repo, &["checkout", "--orphan", "fresh"]);
+    git(&repo, &["rm", "-rf", "--quiet", "."]);
+    let mut files: Vec<(&str, Option<&str>)> = standard_files()
+        .into_iter()
+        .filter(|(path, _)| *path != "org/start-here.md")
+        .map(|(path, text)| (path, Some(text)))
+        .collect();
+    let vpn = VPN.replace("Ask IT", "Ask the help desk");
+    files.retain(|(path, _)| *path != "org/links/vpn.md");
+    files.push(("org/links/vpn.md", Some(vpn.as_str())));
+    files.push(("org/new.md", Some("# New\n")));
+    commit(&repo, &files);
+    git(&repo, &["branch", "-M", "main"]);
+
+    let s = sync(&p, &w);
+    assert_eq!(s["lastError"], Value::Null, "{s}");
+    assert_eq!(s["skippedTotal"], 2, "{s}");
+    assert_eq!(
+        entry_paths(&p, &w.org),
+        [
+            "org/links/vpn.md",
+            "org/new.md",
+            "workspaces/engineering/how-we-release.md",
+            "workspaces/engineering/projects/mini-1-4/runbook.md",
+        ]
+    );
+}
+
+#[test]
+fn an_unreachable_remote_of_one_organisation_leaves_another_alone() {
+    let p = start();
+    let w = world(&p);
+    fixture(&p, &w.org, "notes", &standard_files());
+    connect(&p, &w, "notes");
+    let other = p.ok(p.post("/orgs", &w.op, json!({"name": "Globex", "slug": "globex"})))["org"]
+        ["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    p.ok(p.put(
+        &repo_path(&other),
+        &w.op,
+        json!({"url": "https://git.globex.test/g/k.git"}),
+    ));
+    let b = settle(&p, &w.op, &other);
+    assert!(b["unreachableSince"].is_number(), "{b}");
+    assert!(!b["lastError"]["message"].as_str().unwrap().is_empty(), "{b}");
+    assert_eq!(b["counts"]["entries"], 0, "{b}");
+
+    let a = p.ok(p.get(&repo_path(&w.org), &w.op));
+    assert_eq!(a["counts"]["entries"], 4, "{a}");
+    assert_eq!(a["lastError"], Value::Null, "{a}");
+    assert_eq!(a["unreachableSince"], Value::Null, "{a}");
+}
+
+#[test]
+fn a_manifest_that_is_not_json_is_a_root_fault() {
+    let p = start();
+    let w = world(&p);
+    fixture(
+        &p,
+        &w.org,
+        "notes",
+        &[
+            ("mini-knowledge.json", "{ not json"),
+            ("workspaces/engineering/how-we-release.md", "# How we release\n"),
+        ],
+    );
+    let s = connect(&p, &w, "notes");
+    let faults = s["faults"].as_array().unwrap();
+    assert_eq!(faults.len(), 1, "{s}");
+    assert_eq!(faults[0]["folder"], "", "{s}");
+    assert!(
+        faults[0]["message"].as_str().unwrap().contains("mini-knowledge.json"),
+        "{s}"
+    );
+    assert!(
+        !skipped(&s).iter().any(|(path, _)| path == "mini-knowledge.json"),
+        "{s}"
+    );
+    // While the manifest is broken, not even the slug matches the folder to the Engineering workspace.
+    assert_eq!(s["unattached"], json!(["workspaces/engineering"]), "{s}");
+}
+
+#[test]
+fn a_deleted_ssh_key_is_an_error() {
+    let p = start();
+    let w = world(&p);
+    add_key(&p, &w.org, "deploy");
+    p.ok(p.put(
+        &repo_path(&w.org),
+        &w.op,
+        json!({"url": "ssh://git@git.acme.test/acme/k.git", "sshKey": "deploy"}),
+    ));
+    settle(&p, &w.op, &w.org);
+    std::fs::remove_file(
+        data_dir(&p)
+            .join("knowledge")
+            .join("keys")
+            .join(&w.org)
+            .join("deploy"),
+    )
+    .unwrap();
+    let s = sync_failing(&p, &w);
+    assert_eq!(s["syncing"], false, "{s}");
+    assert!(
+        s["lastError"]["message"].as_str().unwrap().contains("SSH key"),
+        "{s}"
+    );
+}
+
+#[test]
+fn a_changed_address_indexes_only_the_new_repository() {
+    let p = start();
+    let w = world(&p);
+    fixture(&p, &w.org, "notes", &standard_files());
+    let first = connect(&p, &w, "notes");
+    fixture(&p, &w.org, "other", &[("org/only.md", "# Only\n")]);
+    p.ok(p.put(&repo_path(&w.org), &w.op, json!({"url": "local:other"})));
+    let s = poll(&p, &w.op, &w.org, "the second repository's index", |s| {
+        s["syncing"] == false
+            && s["indexedCommit"].is_string()
+            && s["indexedCommit"] != first["indexedCommit"]
+    });
+    assert_eq!(s["counts"]["entries"], 1, "{s}");
+    assert_eq!(entry_paths(&p, &w.org), ["org/only.md"]);
+}
+
+#[test]
+fn a_first_sync_larger_than_one_chunk_is_written_in_chunks() {
+    let p = start();
+    let w = world(&p);
+    // More than `CHUNK_ENTRIES` (200) entries: the run opens, writes chunk by chunk, and closes.
+    let paths: Vec<String> = (0..205).map(|i| format!("org/notes/n{i:03}.md")).collect();
+    let files: Vec<(&str, &str)> = paths.iter().map(|path| (path.as_str(), "# A note\n")).collect();
+    fixture(&p, &w.org, "notes", &files);
+    let s = connect(&p, &w, "notes");
+    assert_eq!(s["counts"]["entries"], 205, "{s}");
+    assert!(s["indexedCommit"].is_string(), "{s}");
+    assert_eq!(s["lastError"], Value::Null, "{s}");
+    assert_eq!(entry_paths(&p, &w.org), paths);
 }

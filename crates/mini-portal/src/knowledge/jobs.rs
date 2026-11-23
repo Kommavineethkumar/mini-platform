@@ -6,14 +6,14 @@
 use super::access::{self, AccessFile};
 use super::git::{self, GitError, TreeItem};
 use super::indexer::{self, OrgShape};
-use super::layout::{self, FileKind};
+use super::layout::{self, FileKind, Manifest};
 use super::{CHUNK_BYTES, CHUNK_ENTRIES, MAX_ACCESS_BYTES, MAX_ENTRY_BYTES, MIN_GIT};
 use crate::service::{audit, knowledge as svc};
-use crate::store::knowledge::{KnEntry, KnEntryHead, KnRepo};
+use crate::store::knowledge::{KnEntry, KnEntryHead, KnFolder, KnRepo};
 use crate::store::{Store, Tx};
 use mini_contract::{now_ms, MiniResult};
 use serde_json::json;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tokio::sync::OnceCell;
@@ -24,8 +24,6 @@ const CLONES_DIR: &str = "clones";
 const MANIFEST_PATH: &str = "mini-knowledge.json";
 /// How many times one run starts over when the connection changes under it.
 const MAX_ATTEMPTS: usize = 3;
-/// The skipped reason recorded for a manifest the portal cannot read.
-const BAD_MANIFEST: &str = "bad_manifest";
 
 /// The sync jobs of the portal.
 pub struct Jobs {
@@ -89,13 +87,6 @@ enum Op {
 }
 
 impl Op {
-    fn bytes(&self) -> usize {
-        match self {
-            Op::Upsert(e) => e.body.len(),
-            Op::Remove { .. } => 0,
-        }
-    }
-
     fn apply(&self, tx: &mut dyn Tx, org_id: &str) -> MiniResult<()> {
         match self {
             Op::Upsert(e) => {
@@ -121,23 +112,24 @@ fn with_error(mut row: KnRepo, message: &str, unreachable: bool, now: i64) -> Kn
     row
 }
 
-/// Splits `ops` into transactions of at most [`CHUNK_ENTRIES`] changes or [`CHUNK_BYTES`] of text. The last chunk may
-/// be empty.
-fn chunks(mut ops: Vec<Op>) -> Vec<Vec<Op>> {
+/// Splits `items` into transactions of at most [`CHUNK_ENTRIES`] items or [`CHUNK_BYTES`] of text, as `bytes`
+/// counts it. An item larger than [`CHUNK_BYTES`] goes alone.
+fn chunks<T>(items: Vec<T>, bytes: impl Fn(&T) -> usize) -> Vec<Vec<T>> {
     let mut out = vec![];
     let mut current = vec![];
-    let mut bytes = 0;
-    for op in ops.drain(..) {
-        if !current.is_empty()
-            && (current.len() >= CHUNK_ENTRIES || bytes + op.bytes() > CHUNK_BYTES)
-        {
+    let mut total = 0;
+    for item in items {
+        let size = bytes(&item);
+        if !current.is_empty() && (current.len() >= CHUNK_ENTRIES || total + size > CHUNK_BYTES) {
             out.push(std::mem::take(&mut current));
-            bytes = 0;
+            total = 0;
         }
-        bytes += op.bytes();
-        current.push(op);
+        total += size;
+        current.push(item);
     }
-    out.push(current);
+    if !current.is_empty() {
+        out.push(current);
+    }
     out
 }
 
@@ -309,19 +301,22 @@ impl Jobs {
         let tree = git::ls_tree(clone, commit).await?;
         let by_path: BTreeMap<&str, &TreeItem> =
             tree.iter().map(|t| (t.path.as_str(), t)).collect();
-        let (manifest, manifest_ok) = match by_path.get(MANIFEST_PATH) {
-            None => (None, true),
+        // A manifest that is too large or does not parse is a fault of the root folder, never a skipped file.
+        let manifest: Result<Option<Manifest>, String> = match by_path.get(MANIFEST_PATH) {
+            None => Ok(None),
             Some(item) => match git::read_blob(clone, &item.oid, MAX_ENTRY_BYTES).await? {
-                Some(bytes) => match layout::parse_manifest(&bytes) {
-                    Ok(m) => (Some(m), true),
-                    Err(_) => (None, false),
-                },
-                None => (None, false),
+                None => Err(format!(
+                    "{MANIFEST_PATH} is larger than {} KB.",
+                    MAX_ENTRY_BYTES / 1024
+                )),
+                Some(bytes) => layout::parse_manifest(&bytes)
+                    .map(Some)
+                    .map_err(|e| format!("{MANIFEST_PATH}: {e}.")),
             },
         };
         let mut access_files: HashMap<String, Result<AccessFile, String>> = HashMap::new();
         for item in &tree {
-            if layout::classify(&item.path, item.size) != FileKind::Access {
+            if kind_of(item) != FileKind::Access {
                 continue;
             }
             let dir = item
@@ -344,13 +339,17 @@ impl Jobs {
             &org_id,
             commit,
             &tree,
-            manifest.as_ref(),
+            manifest
+                .as_ref()
+                .map(Option::as_ref)
+                .map_err(String::as_str),
             &access_files,
             &shape,
         );
         let digest = indexer::digest(&rows);
 
-        // 4. The files to index: everything, or only what changed since the indexed commit.
+        // 4. The work list: every path of a full read, or only what changed since the indexed commit. No body is
+        // read yet.
         let paths: Vec<String> = match repo.indexed_commit.as_deref() {
             Some(old) if old == commit => vec![],
             Some(old) => match git::changed(clone, old, commit).await? {
@@ -360,38 +359,80 @@ impl Jobs {
             None => self.everything(store, &org_id, &tree).await?,
         };
         let changed = paths.len();
-        let mut ops = Vec::with_capacity(paths.len());
-        for path in paths {
-            // A deleted path is simply absent from the tree.
-            let op = match by_path.get(path.as_str()) {
-                None => Op::Remove {
+        let work: Vec<Work> = paths
+            .into_iter()
+            .map(|path| match by_path.get(path.as_str()) {
+                // A deleted path is simply absent from the tree.
+                None => Work::Remove {
                     path,
                     skipped: None,
                 },
-                Some(item) => self.read_entry(&org_id, clone, commit, item).await?,
-            };
-            ops.push(op);
-        }
-        // The manifest is read on every run, so whether it is usable is recorded on every run (after any `Remove` of
-        // the same path above).
-        if by_path.contains_key(MANIFEST_PATH) {
-            ops.push(Op::Remove {
-                path: MANIFEST_PATH.into(),
-                skipped: (!manifest_ok).then_some(BAD_MANIFEST),
-            });
+                Some(item) => match kind_of(item) {
+                    FileKind::Entry => Work::Read(item),
+                    FileKind::Skipped(reason) => Work::Remove {
+                        path,
+                        skipped: Some(reason),
+                    },
+                    FileKind::Access | FileKind::Manifest => Work::Remove {
+                        path,
+                        skipped: None,
+                    },
+                },
+            })
+            .collect();
+
+        // 5. Write. A run that fits one transaction reads every body first and writes it all at once.
+        let total: usize = work.iter().map(Work::bytes).sum();
+        if work.len() <= CHUNK_ENTRIES && total <= CHUNK_BYTES {
+            let mut ops = Vec::with_capacity(work.len());
+            for w in work {
+                ops.push(self.read(&org_id, clone, commit, w).await?);
+            }
+            let (stamp, commit) = (stamp.clone(), commit.to_string());
+            return Ok(store
+                .write(move |tx| {
+                    finish(
+                        tx,
+                        &org_id,
+                        &stamp,
+                        &ops,
+                        Some(&rows),
+                        &commit,
+                        digest,
+                        changed,
+                    )
+                })
+                .await?);
         }
 
-        // 5. Write.
-        let mut chunks = chunks(ops);
-        let last = chunks.pop().unwrap_or_default();
-        for chunk in chunks {
-            let (id, stamp) = (org_id.clone(), stamp.clone());
+        // Otherwise: first an opening transaction, so that no reader ever sees new entries under the old folder rules,
+        // or a half-written index that claims to be at a commit.
+        let (id, st, list) = (
+            org_id.clone(),
+            stamp.clone(),
+            work.iter()
+                .map(|w| w.path().to_string())
+                .collect::<Vec<_>>(),
+        );
+        if !store
+            .write(move |tx| open_large(tx, &id, &st, &list, &rows))
+            .await?
+        {
+            return Ok(Attempt::Stale);
+        }
+        // Then chunk by chunk: the bodies of one chunk are read outside any transaction, written, and dropped.
+        for group in chunks(work, Work::bytes) {
+            let mut ops = Vec::with_capacity(group.len());
+            for w in group {
+                ops.push(self.read(&org_id, clone, commit, w).await?);
+            }
+            let (id, st) = (org_id.clone(), stamp.clone());
             let wrote = store
                 .write(move |tx| {
-                    if !stamp.matches(tx.kn_repo(&id)?.as_ref()) {
+                    if !st.matches(tx.kn_repo(&id)?.as_ref()) {
                         return Ok(false);
                     }
-                    chunk.iter().try_for_each(|op| op.apply(tx, &id))?;
+                    ops.iter().try_for_each(|op| op.apply(tx, &id))?;
                     Ok(true)
                 })
                 .await?;
@@ -400,43 +441,13 @@ impl Jobs {
             }
         }
         let (stamp, commit) = (stamp.clone(), commit.to_string());
-        let attempt = store
-            .write(move |tx| {
-                let Some(mut row) = tx.kn_repo(&org_id)?.filter(|r| stamp.matches(Some(r))) else {
-                    return Ok(Attempt::Stale);
-                };
-                last.iter().try_for_each(|op| op.apply(tx, &org_id))?;
-                let new_commit = row.indexed_commit.as_deref() != Some(commit.as_str());
-                let new_folders = row.folders_digest.as_deref() != Some(digest.as_str());
-                if new_folders {
-                    tx.kn_replace_folders(&org_id, &rows)?;
-                }
-                row.indexed_commit = Some(commit.clone());
-                row.folders_digest = Some(digest);
-                row.last_sync_at = Some(now_ms());
-                row.last_error = None;
-                row.last_error_at = None;
-                row.unreachable_since = None;
-                tx.kn_put_repo(&row)?;
-                if new_commit || new_folders {
-                    audit(
-                        tx,
-                        Some(&org_id),
-                        None,
-                        "knowledge.update",
-                        "knowledge",
-                        &org_id,
-                        json!({"commit": commit, "changed": changed}),
-                    )?;
-                }
-                Ok(Attempt::Done)
-            })
-            .await?;
-        Ok(attempt)
+        Ok(store
+            .write(move |tx| finish(tx, &org_id, &stamp, &[], None, &commit, digest, changed))
+            .await?)
     }
 
-    /// Every path to look at when the whole commit is read: each file in the tree, and each path the index holds
-    /// that the tree no longer has (so a rewritten history leaves nothing behind).
+    /// The work list of a full read: every path in the tree, and every path the index holds (as an entry or as a
+    /// skipped file) that the tree does not, so a rewritten history leaves nothing behind.
     async fn everything(
         &self,
         store: &Store,
@@ -446,88 +457,180 @@ impl Jobs {
         let id = org_id.to_string();
         let held = store
             .read(move |tx| {
-                let mut paths: Vec<String> = Vec::new();
-                for folder in tx.kn_folders(&id)? {
-                    paths.extend(
-                        tx.kn_entries_in(&id, &folder.path)?
-                            .into_iter()
-                            .map(|e| e.path),
-                    );
-                }
+                let mut paths = tx.kn_entry_paths(&id)?;
                 let (skipped, _) = tx.kn_skipped(&id, i64::MAX)?;
                 paths.extend(skipped.into_iter().map(|(p, _)| p));
                 Ok(paths)
             })
             .await?;
         let in_tree: HashSet<&str> = tree.iter().map(|t| t.path.as_str()).collect();
-        let mut paths: Vec<String> = tree.iter().map(|t| t.path.clone()).collect();
-        let gone: HashSet<String> = held
+        let gone: BTreeSet<String> = held
             .into_iter()
             .filter(|p| !in_tree.contains(p.as_str()))
             .collect();
+        let mut paths: Vec<String> = tree.iter().map(|t| t.path.clone()).collect();
         paths.extend(gone);
         Ok(paths)
     }
 
-    /// What indexing one file of the tree comes to.
-    async fn read_entry(
+    /// What one path of the work list comes to; only an entry's body is read.
+    async fn read(
         &self,
         org_id: &str,
         clone: &Path,
         commit: &str,
-        item: &TreeItem,
+        work: Work<'_>,
     ) -> Result<Op, GitError> {
+        let item = match work {
+            Work::Remove { path, skipped } => return Ok(Op::Remove { path, skipped }),
+            Work::Read(item) => item,
+        };
         let path = item.path.clone();
-        match layout::classify(&item.path, item.size) {
-            FileKind::Skipped(reason) => Ok(Op::Remove {
+        let Some(bytes) = git::read_blob(clone, &item.oid, MAX_ENTRY_BYTES).await? else {
+            return Ok(Op::Remove {
                 path,
-                skipped: Some(reason),
-            }),
-            FileKind::Access | FileKind::Manifest => Ok(Op::Remove {
-                path,
-                skipped: None,
-            }),
-            FileKind::Entry => {
-                let Some(bytes) = git::read_blob(clone, &item.oid, MAX_ENTRY_BYTES).await? else {
-                    return Ok(Op::Remove {
-                        path,
-                        skipped: Some("too_large"),
-                    });
-                };
-                let doc = match layout::parse_entry(&item.path, &bytes) {
-                    Ok(doc) => doc,
-                    Err(reason) => {
-                        return Ok(Op::Remove {
-                            path,
-                            skipped: Some(reason),
-                        })
-                    }
-                };
-                let last = git::last_change(clone, commit, &item.path).await?;
-                let folder = item
-                    .path
-                    .rsplit_once('/')
-                    .map_or("", |(d, _)| d)
-                    .to_string();
-                Ok(Op::Upsert(Box::new(KnEntry {
-                    org_id: org_id.to_string(),
-                    head: KnEntryHead {
-                        path,
-                        folder,
-                        title: doc.title,
-                        kind: doc.kind,
-                        share: doc.share,
-                        pin: doc.pin,
-                        url: doc.url,
-                        commit_id: last.commit,
-                        author: last.author,
-                        updated_at: last.at_ms,
-                    },
-                    body: doc.body,
-                })))
+                skipped: Some("too_large"),
+            });
+        };
+        let doc = match layout::parse_entry(&item.path, &bytes) {
+            Ok(doc) => doc,
+            Err(reason) => {
+                return Ok(Op::Remove {
+                    path,
+                    skipped: Some(reason),
+                })
             }
+        };
+        let last = git::last_change(clone, commit, &item.path).await?;
+        let folder = item
+            .path
+            .rsplit_once('/')
+            .map_or("", |(d, _)| d)
+            .to_string();
+        Ok(Op::Upsert(Box::new(KnEntry {
+            org_id: org_id.to_string(),
+            head: KnEntryHead {
+                path,
+                folder,
+                title: doc.title,
+                kind: doc.kind,
+                share: doc.share,
+                pin: doc.pin,
+                url: doc.url,
+                commit_id: last.commit,
+                author: last.author,
+                updated_at: last.at_ms,
+            },
+            body: doc.body,
+        })))
+    }
+}
+
+/// What a file of the tree is. `ACCESS` files and the manifest are picked by name and place alone: one over its size
+/// limit fails closed as a fault of its folder, and is never a skipped file whose folder falls back to looser rules.
+fn kind_of(item: &TreeItem) -> FileKind {
+    match layout::classify(&item.path, 0) {
+        kind @ (FileKind::Access | FileKind::Manifest) => kind,
+        _ => layout::classify(&item.path, item.size),
+    }
+}
+
+/// One path of the work list, before any body is read.
+enum Work<'a> {
+    /// An entry; its body is read when its chunk is written.
+    Read(&'a TreeItem),
+    /// Not an entry; `Some` records why it was skipped.
+    Remove {
+        path: String,
+        skipped: Option<&'static str>,
+    },
+}
+
+impl Work<'_> {
+    fn path(&self) -> &str {
+        match self {
+            Work::Read(item) => &item.path,
+            Work::Remove { path, .. } => path,
         }
     }
+
+    /// The most text the path can add to the index: its size in the tree, for an entry.
+    fn bytes(&self) -> usize {
+        match self {
+            Work::Read(item) => usize::try_from(item.size).unwrap_or(usize::MAX),
+            Work::Remove { .. } => 0,
+        }
+    }
+}
+
+/// The opening transaction of a run too large for one transaction: the index stops claiming a commit, every path of
+/// the work list leaves the entries and the skipped list, and the new folder rows go in. Whatever happens after this,
+/// nothing readable sits under old rules, and the next run reads everything. False, writing nothing, when the run is
+/// stale.
+fn open_large(
+    tx: &mut dyn Tx,
+    org_id: &str,
+    stamp: &Stamp,
+    paths: &[String],
+    rows: &[KnFolder],
+) -> MiniResult<bool> {
+    let Some(mut row) = tx.kn_repo(org_id)?.filter(|r| stamp.matches(Some(r))) else {
+        return Ok(false);
+    };
+    row.indexed_commit = None;
+    tx.kn_put_repo(&row)?;
+    for path in paths {
+        tx.kn_delete_entry(org_id, path)?;
+        tx.kn_set_skipped(org_id, path, None)?;
+    }
+    tx.kn_replace_folders(org_id, rows)?;
+    Ok(true)
+}
+
+/// The closing transaction of a run: the last changes, the folder rows when they changed (`rows` is `None` once the
+/// opening transaction wrote them), the repo row, and the audit row when the commit or the folders changed. An index
+/// that claims no commit may hold folder rows from a run that did not finish, so they are always rewritten then.
+#[allow(clippy::too_many_arguments)]
+fn finish(
+    tx: &mut dyn Tx,
+    org_id: &str,
+    stamp: &Stamp,
+    ops: &[Op],
+    rows: Option<&[KnFolder]>,
+    commit: &str,
+    digest: String,
+    changed: usize,
+) -> MiniResult<Attempt> {
+    let Some(mut row) = tx.kn_repo(org_id)?.filter(|r| stamp.matches(Some(r))) else {
+        return Ok(Attempt::Stale);
+    };
+    ops.iter().try_for_each(|op| op.apply(tx, org_id))?;
+    let new_commit = row.indexed_commit.as_deref() != Some(commit);
+    let new_folders = row.folders_digest.as_deref() != Some(digest.as_str());
+    if let Some(rows) = rows {
+        if new_folders || row.indexed_commit.is_none() {
+            tx.kn_replace_folders(org_id, rows)?;
+        }
+    }
+    row.indexed_commit = Some(commit.to_string());
+    row.folders_digest = Some(digest);
+    row.last_sync_at = Some(now_ms());
+    row.last_error = None;
+    row.last_error_at = None;
+    row.unreachable_since = None;
+    tx.kn_put_repo(&row)?;
+    if new_commit || new_folders {
+        audit(
+            tx,
+            Some(org_id),
+            None,
+            "knowledge.update",
+            "knowledge",
+            org_id,
+            json!({"commit": commit, "changed": changed}),
+        )?;
+    }
+    Ok(Attempt::Done)
 }
 
 /// Why indexing a fetched commit stopped.
@@ -627,34 +730,208 @@ mod tests {
 
     #[test]
     fn writes_are_chunked_by_count_and_by_bytes() {
-        let remove = |i: usize| Op::Remove {
-            path: format!("org/{i}.md"),
-            skipped: None,
-        };
-        let sizes = |c: &Vec<Vec<Op>>| c.iter().map(Vec::len).collect::<Vec<_>>();
-        assert_eq!(sizes(&chunks(vec![])), [0]);
+        let lens = |c: Vec<Vec<usize>>| c.iter().map(Vec::len).collect::<Vec<_>>();
+        let size = |b: &usize| *b;
+        assert!(chunks(Vec::<usize>::new(), size).is_empty());
         assert_eq!(
-            sizes(&chunks((0..CHUNK_ENTRIES + 1).map(remove).collect())),
+            lens(chunks(vec![0; CHUNK_ENTRIES + 1], size)),
             [CHUNK_ENTRIES, 1]
         );
-        let big = |i: usize| {
-            Op::Upsert(Box::new(KnEntry {
-                org_id: "o".into(),
-                head: KnEntryHead {
-                    path: format!("org/{i}.md"),
-                    folder: "org".into(),
-                    title: "t".into(),
-                    kind: "note".into(),
-                    share: None,
-                    pin: None,
-                    url: None,
-                    commit_id: "c".into(),
-                    author: "a".into(),
-                    updated_at: 0,
-                },
-                body: "x".repeat(CHUNK_BYTES / 2),
-            }))
-        };
-        assert_eq!(sizes(&chunks((0..3).map(big).collect())), [2, 1]);
+        assert_eq!(lens(chunks(vec![CHUNK_BYTES / 2; 3], size)), [2, 1]);
+        assert_eq!(lens(chunks(vec![CHUNK_BYTES + 1, 1], size)), [1, 1]);
+    }
+
+    /// A migrated store with org `a` (and its owner `usr_u`), and the connection `local:notes` as `repo` has it.
+    async fn store_with(dir: &Path, repo: KnRepo) -> Store {
+        let path = dir.join("portal.db");
+        let backend = crate::store::sqlite::SqliteBackend::open(&path, 1).unwrap();
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "INSERT INTO users(id,email,name,password_hash,is_operator,created_at) VALUES('usr_u','u@b.c','U','x',0,1);
+                 INSERT INTO orgs(id,slug,name,created_at,created_by) VALUES('a','acme','Acme',1,'usr_u');",
+            )
+            .unwrap();
+        let store = Store::new(Arc::new(backend));
+        store.write(move |tx| tx.kn_put_repo(&repo)).await.unwrap();
+        store
+    }
+
+    fn seeded(indexed_commit: Option<&str>) -> KnRepo {
+        KnRepo {
+            org_id: "a".into(),
+            config: json!({"url": "local:notes", "branch": "main"}),
+            indexed_commit: indexed_commit.map(Into::into),
+            folders_digest: Some("old".into()),
+            updated_by: "usr_u".into(),
+            ..row()
+        }
+    }
+
+    fn entry(path: &str, body: &str) -> KnEntry {
+        KnEntry {
+            org_id: "a".into(),
+            head: KnEntryHead {
+                path: path.into(),
+                folder: "org".into(),
+                title: "T".into(),
+                kind: "note".into(),
+                share: None,
+                pin: None,
+                url: None,
+                commit_id: "c0".into(),
+                author: "A".into(),
+                updated_at: 1,
+            },
+            body: body.into(),
+        }
+    }
+
+    fn folder(path: &str, commit: &str) -> KnFolder {
+        KnFolder {
+            org_id: "a".into(),
+            path: path.into(),
+            scope_kind: "org".into(),
+            scope_id: None,
+            ws_id: None,
+            rules: json!({}),
+            rules_from: "default".into(),
+            fault: None,
+            commit_id: commit.into(),
+        }
+    }
+
+    /// Runs `git` in `dir` with a fixed author and none of the developer's own configuration.
+    fn git(dir: &Path, args: &[&str]) -> String {
+        let out = std::process::Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("HOME", dir)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_AUTHOR_NAME", "Fixture")
+            .env("GIT_AUTHOR_EMAIL", "fixture@acme.test")
+            .env("GIT_COMMITTER_NAME", "Fixture")
+            .env("GIT_COMMITTER_EMAIL", "fixture@acme.test")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap().trim().to_string()
+    }
+
+    #[tokio::test]
+    async fn a_run_after_an_interrupted_one_converges() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("knowledge");
+        let repo = root.join("local").join("a").join("notes");
+        std::fs::create_dir_all(repo.join("org")).unwrap();
+        std::fs::write(repo.join("org/keep.md"), "# Keep\nThe new body.\n").unwrap();
+        git(&repo, &["init", "-q", "-b", "main"]);
+        git(&repo, &["add", "-A"]);
+        git(&repo, &["commit", "-q", "-m", "fixture"]);
+        let commit = git(&repo, &["rev-parse", "HEAD"]);
+
+        // What an interrupted large run leaves: no indexed commit, and rows the new tree does not explain.
+        let store = store_with(dir.path(), seeded(None)).await;
+        store
+            .write(|tx| {
+                tx.kn_upsert_entry(&entry("org/gone.md", "orphan"))?;
+                tx.kn_upsert_entry(&entry("org/keep.md", "stale"))?;
+                tx.kn_set_skipped("a", "org/old.png", Some("not_markdown"))
+            })
+            .await
+            .unwrap();
+
+        Jobs::new(root).run(&store, "a").await.unwrap();
+
+        let (gone, keep, skipped, repo) = store
+            .read(|tx| {
+                Ok((
+                    tx.kn_entry("a", "org/gone.md")?,
+                    tx.kn_entry("a", "org/keep.md")?,
+                    tx.kn_skipped("a", 10)?,
+                    tx.kn_repo("a")?.unwrap(),
+                ))
+            })
+            .await
+            .unwrap();
+        assert_eq!(repo.last_error, None);
+        assert!(gone.is_none());
+        assert!(keep.unwrap().body.contains("The new body."));
+        assert_eq!(skipped, (vec![], 0));
+        assert_eq!(repo.indexed_commit.as_deref(), Some(commit.as_str()));
+    }
+
+    #[tokio::test]
+    async fn the_opening_transaction_leaves_nothing_under_old_rules() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_with(dir.path(), seeded(Some("c1"))).await;
+        store
+            .write(|tx| {
+                tx.kn_replace_folders("a", &[folder("", "c1"), folder("org", "c1")])?;
+                tx.kn_upsert_entry(&entry("org/a.md", "a"))?;
+                tx.kn_upsert_entry(&entry("org/b.md", "b"))?;
+                tx.kn_set_skipped("a", "org/c.png", Some("not_markdown"))
+            })
+            .await
+            .unwrap();
+        let before = store.read(|tx| tx.kn_repo("a")).await.unwrap().unwrap();
+        let stamp = Stamp::of(&before);
+        let paths: Vec<String> = vec!["org/a.md".into(), "org/c.png".into()];
+        let rows = vec![folder("", "c2")];
+
+        // A stale run writes nothing.
+        let (p, r, stale) = (
+            paths.clone(),
+            rows.clone(),
+            Stamp {
+                updated_at: 1,
+                ..stamp.clone()
+            },
+        );
+        let wrote = store
+            .write(move |tx| open_large(tx, "a", &stale, &p, &r))
+            .await
+            .unwrap();
+        assert!(!wrote);
+        assert_eq!(store.read(|tx| tx.kn_folders("a")).await.unwrap().len(), 2);
+
+        let r = rows.clone();
+        let wrote = store
+            .write(move |tx| open_large(tx, "a", &stamp, &paths, &r))
+            .await
+            .unwrap();
+        assert!(wrote);
+        let (a, b, skipped, folders, after) = store
+            .read(|tx| {
+                Ok((
+                    tx.kn_entry("a", "org/a.md")?,
+                    tx.kn_entry("a", "org/b.md")?,
+                    tx.kn_skipped("a", 10)?,
+                    tx.kn_folders("a")?,
+                    tx.kn_repo("a")?.unwrap(),
+                ))
+            })
+            .await
+            .unwrap();
+        assert!(a.is_none());
+        assert!(b.is_some(), "a path outside the work list stays");
+        assert_eq!(skipped, (vec![], 0));
+        assert_eq!(folders, rows);
+        assert_eq!(after.indexed_commit, None);
+        assert_eq!(
+            after,
+            KnRepo {
+                indexed_commit: None,
+                ..before
+            },
+            "nothing else on the row changes"
+        );
     }
 }

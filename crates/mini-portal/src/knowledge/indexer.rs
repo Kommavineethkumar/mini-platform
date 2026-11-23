@@ -29,14 +29,19 @@ pub struct OrgShape {
 }
 
 /// Matches folder names to the organisation's workspaces and projects: the manifest's id when it exists here, else the
-/// slug, else the name without regard to case.
+/// slug, else the name without regard to case. While the manifest is broken nothing matches: it may have meant a
+/// different workspace than the name suggests.
 struct Matcher<'a> {
     shape: &'a OrgShape,
     manifest: Option<&'a Manifest>,
+    broken: bool,
 }
 
 impl Matcher<'_> {
     fn workspace(&self, folder: &str) -> Option<String> {
+        if self.broken {
+            return None;
+        }
         let ws = &self.shape.workspaces;
         let by_manifest = self
             .manifest
@@ -180,12 +185,14 @@ fn closed_rules() -> Rules {
 }
 
 /// The folder rows of one commit: the root, every folder inside the layout that holds a file, and every `org`,
-/// workspace and project folder. `access` holds each `ACCESS` file by its folder, parsed or with the parse error.
+/// workspace and project folder. `manifest` is `Ok(None)` when the repository has none and `Err` with the fault when
+/// it has one that cannot be used; that fault goes on the root row. `access` holds each `ACCESS` file by its folder,
+/// parsed or with the parse error.
 pub fn folders(
     org_id: &str,
     commit: &str,
     tree: &[TreeItem],
-    manifest: Option<&Manifest>,
+    manifest: Result<Option<&Manifest>, &str>,
     access: &HashMap<String, Result<AccessFile, String>>,
     shape: &OrgShape,
 ) -> Vec<KnFolder> {
@@ -211,7 +218,12 @@ pub fn folders(
         }
     }
 
-    let matcher = Matcher { shape, manifest };
+    let matcher = Matcher {
+        shape,
+        manifest: manifest.unwrap_or(None),
+        broken: manifest.is_err(),
+    };
+    let manifest_fault = manifest.err();
     let ids = matcher.ids(&tree_ws, &tree_projects);
     // Each `ACCESS` file resolved once, against the place of its own folder.
     let mut resolved: HashMap<&str, Result<Rules, String>> = HashMap::new();
@@ -242,6 +254,11 @@ pub fn folders(
             if layout::is_captured(&path) {
                 rules.share = "portal".into();
             }
+            // A broken manifest is a fault of the root, ahead of any fault of the root's own `ACCESS` file.
+            let fault = match manifest_fault.filter(|_| path.is_empty()) {
+                None => fault,
+                Some(m) => Some(fault.map_or_else(|| m.to_string(), |f| format!("{m} {f}"))),
+            };
             let (scope_kind, scope_id, ws_id) = matcher.scope(&path);
             KnFolder {
                 org_id: org_id.to_string(),
@@ -328,7 +345,7 @@ mod tests {
             "org/links/vpn.md",
             "workspaces/engineering/projects/mini-1-4/notes/run.md",
         ]);
-        let rows = folders("o", "c1", &t, None, &HashMap::new(), &shape());
+        let rows = folders("o", "c1", &t, Ok(None), &HashMap::new(), &shape());
         let paths: Vec<&str> = rows.iter().map(|f| f.path.as_str()).collect();
         assert_eq!(
             paths,
@@ -395,7 +412,7 @@ mod tests {
             "workspaces/customer support/a.md",
             "workspaces/legal/a.md",
         ]);
-        let rows = folders("o", "c", &t, Some(&manifest), &HashMap::new(), &shape());
+        let rows = folders("o", "c", &t, Ok(Some(&manifest)), &HashMap::new(), &shape());
         assert_eq!(
             by_path(&rows, "workspaces/eng").scope_id.as_deref(),
             Some("w-eng")
@@ -420,7 +437,7 @@ mod tests {
     #[test]
     fn everything_under_an_unmatched_workspace_is_unattached() {
         let t = tree(&["workspaces/legal/projects/mini-1-4/a.md"]);
-        let rows = folders("o", "c", &t, None, &HashMap::new(), &shape());
+        let rows = folders("o", "c", &t, Ok(None), &HashMap::new(), &shape());
         assert_eq!(by_path(&rows, "workspaces/legal").scope_kind, "none");
         assert_eq!(
             by_path(&rows, "workspaces/legal/projects/mini-1-4").scope_kind,
@@ -449,7 +466,7 @@ mod tests {
             "workspaces/engineering/x/ok".to_string(),
             access::parse("read workspace:engineering\nshare client\n"),
         );
-        let rows = folders("o", "c", &t, None, &access, &shape());
+        let rows = folders("o", "c", &t, Ok(None), &access, &shape());
 
         let org = by_path(&rows, "org");
         assert_eq!(
@@ -483,7 +500,7 @@ mod tests {
     fn an_access_that_names_an_unknown_folder_is_a_fault() {
         let t = tree(&["org/ACCESS", "org/a.md"]);
         let access = HashMap::from([("org".to_string(), access::parse("read workspace:legal\n"))]);
-        let rows = folders("o", "c", &t, None, &access, &shape());
+        let rows = folders("o", "c", &t, Ok(None), &access, &shape());
         assert_eq!(
             by_path(&rows, "org").fault.as_deref(),
             Some("unknown workspace folder")
@@ -495,23 +512,67 @@ mod tests {
     fn captured_folders_share_portal_whatever_the_rules_say() {
         let t = tree(&["org/_captured/a.md", "org/a.md"]);
         let access = HashMap::from([("org".to_string(), access::parse("share client\n"))]);
-        let rows = folders("o", "c", &t, None, &access, &shape());
+        let rows = folders("o", "c", &t, Ok(None), &access, &shape());
         assert_eq!(rules(by_path(&rows, "org")).share, "client");
         assert_eq!(rules(by_path(&rows, "org/_captured")).share, "portal");
     }
 
     #[test]
+    fn a_broken_manifest_is_a_root_fault_and_matches_nothing() {
+        let t = tree(&[
+            "org/a.md",
+            "workspaces/engineering/a.md",
+            "workspaces/engineering/projects/mini-1-4/a.md",
+        ]);
+        let access = HashMap::from([("".to_string(), access::parse("share bogus\n"))]);
+        let rows = folders(
+            "o",
+            "c",
+            &t,
+            Err("mini-knowledge.json: broken."),
+            &HashMap::new(),
+            &shape(),
+        );
+        assert_eq!(
+            by_path(&rows, "").fault.as_deref(),
+            Some("mini-knowledge.json: broken.")
+        );
+        // Not even the slug matches while the manifest is broken; `org/` is unaffected.
+        for path in [
+            "workspaces/engineering",
+            "workspaces/engineering/projects/mini-1-4",
+        ] {
+            let row = by_path(&rows, path);
+            assert_eq!(
+                (row.scope_kind.as_str(), &row.scope_id, &row.fault),
+                ("none", &None, &None)
+            );
+        }
+        assert_eq!(by_path(&rows, "org").scope_kind, "org");
+        // A fault of the root's own `ACCESS` file is kept after the manifest's.
+        let both = folders("o", "c", &t, Err("Manifest broken."), &access, &shape());
+        let fault = by_path(&both, "").fault.clone().unwrap();
+        assert!(
+            fault.starts_with("Manifest broken. ") && fault.len() > "Manifest broken. ".len(),
+            "{fault}"
+        );
+        // A manifest that is fixed again changes the rows, so the digest moves.
+        let fixed = folders("o", "c", &t, Ok(None), &HashMap::new(), &shape());
+        assert_ne!(digest(&rows), digest(&fixed));
+    }
+
+    #[test]
     fn the_digest_ignores_the_commit_but_not_the_rows() {
         let t = tree(&["org/a.md", "workspaces/legal/a.md"]);
-        let a = folders("o", "c1", &t, None, &HashMap::new(), &shape());
-        let b = folders("o", "c2", &t, None, &HashMap::new(), &shape());
+        let a = folders("o", "c1", &t, Ok(None), &HashMap::new(), &shape());
+        let b = folders("o", "c2", &t, Ok(None), &HashMap::new(), &shape());
         assert_eq!(digest(&a), digest(&b));
         assert_eq!(digest(&a).len(), 64);
         let mut with_legal = shape();
         with_legal
             .workspaces
             .push(("w-legal".into(), "legal".into(), "Legal".into()));
-        let c = folders("o", "c1", &t, None, &HashMap::new(), &with_legal);
+        let c = folders("o", "c1", &t, Ok(None), &HashMap::new(), &with_legal);
         assert_ne!(digest(&a), digest(&c));
     }
 }

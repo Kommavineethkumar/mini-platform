@@ -411,10 +411,11 @@ pub fn repo_view(
     let (entries, folders) = tx.kn_counts(&org.id)?;
     let (skipped, skipped_total) = tx.kn_skipped(&org.id, MAX_SKIPPED_SHOWN)?;
     let rows = tx.kn_folders(&org.id)?;
-    // A broken `ACCESS` file is listed once, at its own folder; the folders below carry the same fault.
+    // A broken `ACCESS` file is listed once, at its own folder; the folders below carry the same fault. The root is
+    // always listed: a broken manifest is a fault of the root alone, whatever its rules come from.
     let faults: Vec<Value> = rows
         .iter()
-        .filter(|f| f.rules_from == f.path)
+        .filter(|f| f.path.is_empty() || f.rules_from == f.path)
         .filter_map(|f| {
             f.fault
                 .as_ref()

@@ -209,6 +209,9 @@ impl KnowledgeTx for SqliteTx<'_> {
             head_row,
         )
     }
+    fn kn_entry_paths(&mut self, org_id: &str) -> MiniResult<Vec<String>> {
+        self.many("SELECT path FROM knowledge_entries WHERE org_id = ?1 ORDER BY path", [org_id], |r| r.get(0))
+    }
     fn kn_search(&mut self, org_id: &str, folders: &[String], fts: &str, limit: i64) -> MiniResult<Vec<KnHit>> {
         if folders.is_empty() || limit <= 0 {
             return Ok(Vec::new());
@@ -607,6 +610,27 @@ mod tests {
             assert_eq!(tx.kn_skipped("a", 10)?.1, 3, "a second record for a path replaces the first");
             tx.kn_set_skipped("a", "org/a.md", None)?;
             assert_eq!(tx.kn_skipped("a", 10)?.1, 2);
+            Ok(())
+        })
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn entry_paths_lists_every_folder_of_one_org_in_path_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = open(dir.path());
+        s.write(|tx| {
+            for p in ["workspaces/eng/z.md", "org/b.md", "README.md", "org/a.md"] {
+                tx.kn_upsert_entry(&entry("a", p, "T", "x"))?;
+            }
+            tx.kn_upsert_entry(&entry("b", "org/other.md", "T", "x"))?;
+            assert_eq!(
+                tx.kn_entry_paths("a")?,
+                ["README.md", "org/a.md", "org/b.md", "workspaces/eng/z.md"]
+            );
+            assert_eq!(tx.kn_entry_paths("b")?, ["org/other.md"]);
+            assert!(tx.kn_entry_paths("nobody")?.is_empty());
             Ok(())
         })
         .await

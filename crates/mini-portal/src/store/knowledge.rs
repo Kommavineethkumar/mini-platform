@@ -80,6 +80,8 @@ pub trait KnowledgeTx {
     fn kn_entry(&mut self, org_id: &str, path: &str) -> MiniResult<Option<KnEntry>>;
     /// The entries directly in `folder`, in title order.
     fn kn_entries_in(&mut self, org_id: &str, folder: &str) -> MiniResult<Vec<KnEntryHead>>;
+    /// The path of every entry of the org, in path order, whatever folder it is in.
+    fn kn_entry_paths(&mut self, org_id: &str) -> MiniResult<Vec<String>>;
     /// Full-text search over the entries in `folders` (exact folder paths). `fts` is an FTS5 query the caller built;
     /// text that is not a valid query is refused as invalid input.
     fn kn_search(&mut self, org_id: &str, folders: &[String], fts: &str, limit: i64) -> MiniResult<Vec<KnHit>>;
