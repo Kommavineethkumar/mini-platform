@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 // Lint ratchet: Biome and clippy diagnostic counts per rule may fall, never rise,
-// and no new rule may appear.
+// and no new rule may appear. A fall is locked in at once, so freed room cannot be refilled.
 //
-//   node tools/lint-ratchet.mjs [--update]
+//   node tools/lint-ratchet.mjs [--update]      (pnpm lint [--update])
 //
 // Without --update: run both tools, compare with tools/lint-baseline.json, exit
-// non-zero on any rise or new rule. With --update: record the counts. The baseline
-// is created if absent; otherwise it is rewritten only if nothing rose.
+// non-zero on any difference. A rise or new rule is a failure to fix; a fall (or a rule
+// gone) fails until `pnpm lint --update` re-records the baseline and it is committed.
+// With --update: record the counts. The baseline is created if absent; otherwise it is
+// rewritten only if nothing rose. An unreadable or malformed baseline is reported in one
+// line and never rewritten.
 //
 // Platform rule: clippy findings differ by OS (platform-gated Rust code) and the baseline
 // is recorded on macOS. Off macOS clippy still runs and must exit 0 with a real build
@@ -64,13 +67,42 @@ function serialize(doc) {
   return JSON.stringify(out, null, 2) + '\n';
 }
 
+/**
+ * Reads and checks a baseline file: an object whose `biome` and `clippy` sections (each optional)
+ * map rule names to whole counts. Throws an Error with a one-line message otherwise.
+ */
+export function readBaseline(file) {
+  const fail = (why) => {
+    throw new Error(
+      `cannot use ${file}: ${why}. Regenerate it on macOS by deleting it and running \`pnpm lint --update\`, ` +
+        'or restore it with `git checkout -- tools/lint-baseline.json`',
+    );
+  };
+  let doc;
+  try {
+    doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (e) {
+    fail(String(e.message ?? e).split('\n')[0]);
+  }
+  const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+  if (!isMap(doc)) fail('expected a JSON object with "biome" and "clippy" sections');
+  for (const s of SECTIONS) {
+    if (doc[s] === undefined) continue;
+    if (!isMap(doc[s])) fail(`section "${s}" is not an object`);
+    for (const [rule, n] of Object.entries(doc[s])) {
+      if (!Number.isInteger(n) || n < 0) fail(`"${s}" count for ${rule} is not a whole number`);
+    }
+  }
+  return doc;
+}
+
 /** Writes `file` unless a count rose. Creates it when absent (the only time counts may "rise"). */
 export function applyUpdate(file, current) {
   if (!fs.existsSync(file)) {
     fs.writeFileSync(file, serialize(current));
     return { ok: true, created: true, worse: [], better: [] };
   }
-  const baseline = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const baseline = readBaseline(file);
   const { worse, better } = compareAll(baseline, current);
   if (worse.length > 0) return { ok: false, created: false, worse, better };
   fs.writeFileSync(file, serialize(current));
@@ -196,13 +228,22 @@ export function main({
   }
   const exists = fs.existsSync(baselinePath);
   if (!update && !exists) {
-    out.error('lint-ratchet: tools/lint-baseline.json is missing; run `node tools/lint-ratchet.mjs --update` to create it');
+    out.error('lint-ratchet: tools/lint-baseline.json is missing; run `pnpm lint --update` on macOS to create it');
     return 1;
   }
   const compareClippy = platform === 'darwin';
   if (update && !exists && !compareClippy) {
     out.error('lint-ratchet: the baseline must be created on macOS (the clippy section is recorded there)');
     return 1;
+  }
+  let baseline = { biome: {}, clippy: {} };
+  if (exists) {
+    try {
+      baseline = readBaseline(baselinePath);
+    } catch (e) {
+      out.error(`lint-ratchet: ${e.message}`);
+      return 1;
+    }
   }
   let biome;
   let clippy;
@@ -213,7 +254,6 @@ export function main({
     out.error(`lint-ratchet: ${e.message}`);
     return 1;
   }
-  const baseline = exists ? JSON.parse(fs.readFileSync(baselinePath, 'utf8')) : { biome: {}, clippy: {} };
   const current = { biome, clippy: compareClippy ? clippy : (baseline.clippy ?? {}) };
   out.log(
     `lint-ratchet: biome ${total(biome)} diagnostics in ${Object.keys(biome).length} rules; ` +
@@ -235,19 +275,23 @@ export function main({
   }
 
   const { worse, better } = compareAll(baseline, current);
-  if (better.length > 0) {
-    out.log('lint-ratchet: improved (run `node tools/lint-ratchet.mjs --update` to lock it in):');
-    for (const b of better) out.log(`  ${b}`);
-  }
+  const detail = (key) => {
+    const [sec, ...rest] = key.split(':');
+    const rule = rest.join(':');
+    return `  ${key}: baseline ${baseline[sec]?.[rule] ?? 0}, now ${current[sec]?.[rule] ?? 0}`;
+  };
   if (worse.length > 0) {
     out.error('lint-ratchet: FAIL, counts rose or new rules appeared:');
-    for (const w of worse) {
-      const [sec, ...rest] = w.split(':');
-      const rule = rest.join(':');
-      out.error(`  ${w}: baseline ${baseline[sec]?.[rule] ?? 0}, now ${current[sec][rule]}`);
-    }
-    return 1;
+    for (const w of worse) out.error(detail(w));
   }
+  if (better.length > 0) {
+    out.error(
+      'lint-ratchet: FAIL, counts fell below the baseline; lock the improvement in: ' +
+        'run `pnpm lint --update` and commit tools/lint-baseline.json:',
+    );
+    for (const b of better) out.error(detail(b));
+  }
+  if (worse.length > 0 || better.length > 0) return 1;
   out.log('lint-ratchet: ok');
   return 0;
 }
