@@ -9,7 +9,7 @@ Build, pack and test helpers for Mini apps. Everything here is plain Node (ESM, 
 | `dev-host/` | A stand-in host plus a fake shell page, for developing and testing apps without the Rust host |
 | `terminal-bench.mjs` | Terminal throughput and frame-time benchmark against the real `mini` binary (see below) |
 | `e2e/` | Headless-Chrome checks of Notes, Terminal, Editor and Reader against the dev host (also take screenshots) |
-| `gate.sh` | The merge gate: runs every check (case, typecheck, lint, tests, clippy, builds, deny) and exits non-zero if any step failed or could not run |
+| `gate.sh` | The merge gate: runs every check (case, typecheck, lint ratchet for Biome and clippy, tests, builds, deny) and exits non-zero if any step failed or could not run |
 
 `fflate` (the zip library) is a devDependency of `@mini/sdk` and is resolved from there, so no root dependency is needed. The same goes for `ws` (dev host). `playwright-core` (root) drives Chrome for `e2e/`.
 
@@ -118,7 +118,7 @@ Checks decision records (docs/PORTAL_API.md § Decision records) against a real,
 ## Merge gate
 
 ```sh
-tools/gate.sh --fast               # check-case, typecheck, lint, JS tests, clippy, cargo test
+tools/gate.sh --fast               # check-case, typecheck, lint (Biome + clippy ratchet), JS tests, cargo test
 tools/gate.sh                      # --fast plus pnpm build, cargo build, cargo deny check
 tools/gate.sh --e2e --binary PATH  # also run tools/e2e/gate-list.txt (binary exported as MINI_E2E_BINARY)
 bash tools/gate.test.sh            # tests for the gate itself

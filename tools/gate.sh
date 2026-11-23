@@ -3,7 +3,7 @@
 #
 #   tools/gate.sh [--fast] [--e2e] [--binary <path>]
 #
-#   --fast           check-case, typecheck, lint, JS tests, clippy, cargo test
+#   --fast           check-case, typecheck, lint (Biome + clippy ratchet), JS tests, cargo test
 #   (default)        --fast plus pnpm build, cargo build, cargo deny check
 #   --e2e            also run each line of tools/e2e/gate-list.txt as
 #                    `node tools/e2e/<line>` (blank lines and # comments skipped)
@@ -61,7 +61,6 @@ else
   add typecheck "pnpm typecheck"
   add lint "pnpm lint"
   add test "pnpm -r --no-bail test"
-  add clippy "cargo clippy --workspace --all-targets --locked"
   add cargo-test "cargo test --workspace --locked"
   if [ "$fast" -eq 0 ]; then
     add build "pnpm build"
