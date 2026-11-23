@@ -5,6 +5,7 @@ import { act } from "preact/test-utils";
 import { Appearance, Bar, Sidebar } from "../src/Chrome";
 import { Reflow, Spans } from "../src/Reflow";
 import { DEFAULT_PREFS } from "../src/core";
+import { stepPage } from "../src/view/layout";
 import { fixtureModel } from "./pdf-node";
 
 const host = document.createElement("div");
@@ -42,7 +43,7 @@ describe("reflow article", async () => {
 
 describe("chrome", () => {
   const noop = () => {};
-  const bar = { hidden: false, page: 3, pages: 10, view: "reflow" as const, prefs: DEFAULT_PREFS, effective: "light" as const, sidebar: false, findOpen: false, appearanceOpen: false, moreOpen: false, canReflow: true, onPage: noop, onSidebar: noop, onFind: noop, onAppearance: noop, onMore: noop, onView: noop, onSizeStep: noop, onHdr: noop, onOpen: noop, pageInput: { current: null } };
+  const bar = { hidden: false, page: 3, pages: 10, view: "reflow" as const, prefs: DEFAULT_PREFS, effective: "light" as const, sidebar: false, findOpen: false, appearanceOpen: false, moreOpen: false, canReflow: true, onPage: noop, onSidebar: noop, onFind: noop, onAppearance: noop, onMore: noop, onView: noop, onSizeStep: noop, onHdr: noop, onOpen: noop, pageInput: { current: null }, stepTo: (d: 1 | -1) => stepPage(3, d, 10, "vertical", "none") };
 
   it("the toolbar is a labelled toolbar of labelled buttons with the three glass layers", async () => {
     await act(async () => { render(<Bar {...bar} />, host); });
@@ -57,7 +58,7 @@ describe("chrome", () => {
 
   it("page controls go to the neighbours and the first/last page disables them", async () => {
     const onPage = vi.fn();
-    await act(async () => { render(<Bar {...bar} page={1} onPage={onPage} />, host); });
+    await act(async () => { render(<Bar {...bar} page={1} stepTo={(d) => stepPage(1, d, 10, "vertical", "none")} onPage={onPage} />, host); });
     expect((host.querySelector("[aria-label='Previous page']") as HTMLButtonElement).disabled).toBe(true);
     await act(async () => { (host.querySelector("[aria-label='Next page']") as HTMLButtonElement).click(); });
     expect(onPage).toHaveBeenCalledWith(2);

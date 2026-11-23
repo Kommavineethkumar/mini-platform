@@ -6,6 +6,7 @@ import { Empty, readerTitle } from "../src/App";
 import { Bar, type BarProps } from "../src/Chrome";
 import { DEFAULT_PREFS } from "../src/core";
 import { ariaKeys, type CommandId } from "../src/keys";
+import { stepPage } from "../src/view/layout";
 
 const host = document.createElement("div");
 document.body.append(host);
@@ -41,12 +42,16 @@ describe("Reader chrome in and out of Mini's shell", () => {
 });
 
 const noop = vi.fn();
-const barProps = (over: Partial<BarProps> = {}): BarProps => ({
-  hidden: false, page: 2, pages: 5, view: "page", prefs: DEFAULT_PREFS, effective: "light", sidebar: false, findOpen: false,
-  appearanceOpen: false, moreOpen: false, zoomOpen: false, viewOpen: false, shownZoom: 1, canReflow: true, onPage: noop, onSidebar: noop,
-  onFind: noop, onAppearance: noop, onMore: noop, onZoomMenu: noop, onViewMenu: noop, onView: noop, onSizeStep: noop, onHdr: noop,
-  onChange: noop, onRotate: noop, onOpen: noop, pageInput: { current: null }, ...over,
-});
+const barProps = (over: Partial<BarProps> = {}): BarProps => {
+  const page = over.page ?? 2, pages = over.pages ?? 5;
+  return {
+    hidden: false, page, pages, view: "page", prefs: DEFAULT_PREFS, effective: "light", sidebar: false, findOpen: false,
+    appearanceOpen: false, moreOpen: false, zoomOpen: false, viewOpen: false, shownZoom: 1, canReflow: true, onPage: noop, onSidebar: noop,
+    onFind: noop, onAppearance: noop, onMore: noop, onZoomMenu: noop, onViewMenu: noop, onView: noop, onSizeStep: noop, onHdr: noop,
+    onChange: noop, onRotate: noop, onOpen: noop, pageInput: { current: null },
+    stepTo: (d) => stepPage(page, d, pages, DEFAULT_PREFS.scroll, DEFAULT_PREFS.spread), ...over,
+  };
+};
 const mountBar = async (over?: Partial<BarProps>) => { await act(async () => { render(<Bar {...barProps(over)} />, host); }); };
 const tool = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
 const click = async (el: HTMLElement) => { await act(async () => { el.click(); }); };

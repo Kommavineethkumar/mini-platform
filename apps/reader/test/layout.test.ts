@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   anchorAt, centrePage, layoutPages, nearPages, reportedPage, rowsOf, sameShown, scrollTopFor, shownAt, sizeOf, stepPage, type Layout, type LayoutInput,
 } from "../src/view/layout";
+import { DEFAULT_PREFS, NARROW_PX } from "../src/core";
+import { viewOf } from "../src/view/viewState";
 
 const base: LayoutInput = { pages: 2, sizes: new Map([[1, { w: 612, h: 792 }], [2, { w: 792, h: 612 }]]), rotation: 0, fit: "width", zoom: 1,
   scroll: "vertical", spread: "none", pane: { w: 824, h: 600 }, current: 1 };
@@ -117,6 +119,28 @@ describe("stepPage", () => {
     expect(stepPage(3, 1, 10, "page", "cover")).toBe(4);
     expect(stepPage(4, -1, 10, "page", "cover")).toBe(2);
     expect(stepPage(2, -1, 10, "page", "cover")).toBe(1);
+    // The ends: the lone last page and the lone cover stay put going outwards; back from the last row is the row before.
+    expect(stepPage(10, 1, 10, "page", "cover")).toBe(10);
+    expect(stepPage(10, -1, 10, "page", "cover")).toBe(8);
+    expect(stepPage(1, -1, 10, "page", "cover")).toBe(1);
+  });
+  it("steps by the rows on screen: the effective view's spread, not the saved one", () => {
+    // What App's `stepTo` hands `stepPage`: `viewOf` on the live prefs, the session and the pane width, as the page view
+    // is given. A pane under NARROW_PX shows one page a row, so "Two pages" saved steps 1 -> 2, not 1 -> 3.
+    const saved = { ...DEFAULT_PREFS, scroll: "page", spread: "two" } as const;
+    const doc = { page: 1, pages: 10, rotation: 0 } as const;
+    const narrow = viewOf(saved, doc, { w: NARROW_PX - 1, h: 800 }, false);
+    expect(stepPage(narrow.page, 1, narrow.pages, narrow.scroll, narrow.spread)).toBe(2);
+    const wide = viewOf(saved, doc, { w: NARROW_PX, h: 800 }, false);
+    expect(stepPage(wide.page, 1, wide.pages, wide.scroll, wide.spread)).toBe(3);
+    // Presenting shows one page a row in one-page mode, whatever was saved.
+    const presenting = viewOf({ ...saved, scroll: "vertical" }, doc, { w: 1200, h: 800 }, true);
+    expect(stepPage(presenting.page, 1, presenting.pages, presenting.scroll, presenting.spread)).toBe(2);
+    // The reading view steps one page whatever is saved: App hands `stepPage` "vertical" there, never the saved "page",
+    // so even a wide pane with "Two pages" in one-page mode moves 1 -> 2 and 3 -> 2.
+    expect(stepPage(wide.page, 1, wide.pages, "vertical", wide.spread)).toBe(2);
+    expect(stepPage(3, -1, wide.pages, "vertical", wide.spread)).toBe(2);
+    expect(stepPage(wide.pages, 1, wide.pages, "vertical", "cover")).toBe(wide.pages);
   });
   it("one-page mode without spreads steps one page, clamped", () => {
     expect(stepPage(4, 1, 10, "page", "none")).toBe(5);

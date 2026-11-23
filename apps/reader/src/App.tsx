@@ -152,6 +152,7 @@ export function App() {
     mode: () => effectiveMode(prefsRef.current.mode, miniThemeRef.current),
   });
   const widthRef = useRef(width); widthRef.current = width;
+  const heightRef = useRef(height); heightRef.current = height;
   const miniThemeRef = useRef(miniTheme); miniThemeRef.current = miniTheme;
   useEffect(() => {
     const handlers = makeHandlers(session, ui.current);
@@ -298,11 +299,14 @@ export function App() {
   };
   // Rotation is per document, so it lives in the session (saved with the reading position), not in prefs.
   const rotate = (dir: 1 | -1) => { const r = rotated(session.state.rotation, dir); session.setRotation(r); say(`Rotated to ${r} degrees`); };
-  /** Where next (`1`) or previous (`-1`) goes from the page now: by row in the page view's one-page mode (`stepPage`), one
-   *  page otherwise. The keys and the bar's buttons both ask this, so they never disagree. */
+  /** Where next (`1`) or previous (`-1`) goes from the page now: by the rows on screen in the page view's one-page mode,
+   *  one page otherwise (`stepPage`). The rows are the effective view's, derived as the page view's are (`viewOf`: a
+   *  narrow pane shows one page a row whatever spread is saved), from the live prefs, session and pane size, so a press
+   *  between renders steps from where the previous one left. The keys and the bar's buttons both ask this. */
   const stepTo = (dir: 1 | -1): number => {
-    const { page, pages } = session.state, p = prefsRef.current;
-    return ui.current.view() === "page" ? stepPage(page, dir, pages, p.scroll, p.spread) : Math.max(1, Math.min(pages, page + dir));
+    const v = viewOf(prefsRef.current, session.state, { w: widthRef.current, h: heightRef.current }, false);
+    // The reading view scrolls continuously, so it steps as a scrolling mode does.
+    return stepPage(v.page, dir, v.pages, ui.current.view() === "page" ? v.scroll : "vertical", v.spread);
   };
   const cycleMode = () => { const order = ["auto", "light", "dark", "sepia"] as const; change((p) => ({ mode: order[(order.indexOf(p.mode) + 1) % order.length]! })); say(`${prefsRef.current.mode} mode`); };
 
