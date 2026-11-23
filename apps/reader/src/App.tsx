@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, Icon, inShell, Spinner } from "@mini/kit";
 import { api, explain } from "./api";
 import { Appearance, Bar, Sidebar } from "./Chrome";
 import { cleanPrefs, DEFAULT_PREFS, effectiveMode, effectiveView, FONT_STEP, nextLineHeight, ZOOM_MAX, ZOOM_MIN, type DocRecord, type Prefs } from "./core";
 import { makeHandlers } from "./handlers";
-import { PageList, pageAt } from "./PageList";
 import { isPdfPath, openTarget } from "./policy";
 import { chapterAt, citation, searchModel, type SearchHit } from "./reading/queries";
 import { Reflow, reflowPageAt, useReflowScroll } from "./Reflow";
@@ -13,6 +12,9 @@ import { matchKey, type CommandId } from "./keys";
 import { ReaderSession } from "./session";
 import { ReviewPanel, type ActiveReview, type ProjectChoice } from "./ReviewPanel";
 import { explainReview, fetchRevision, locate, pageTexts, ReviewClient, reviewTarget, type Note, type ReviewRef, type ReviewView } from "./review";
+import { PageScroller, type PageScrollerHandle } from "./view/PageScroller";
+import { RenderQueue } from "./view/renderQueue";
+import { viewOf } from "./view/viewState";
 
 const session = new ReaderSession();
 
@@ -46,6 +48,7 @@ export function App() {
   const [prefs, setPrefs] = useState<Prefs>(DEFAULT_PREFS);
   const [miniTheme, setMiniTheme] = useState<"light" | "dark">(mini.theme === "dark" ? "dark" : "light");
   const [width, setWidth] = useState(0);
+  const [height, setHeight] = useState(0);
   const [chrome, setChrome] = useState(true);
   const [sidebar, setSidebar] = useState(false);
   const [tab, setTab] = useState<"outline" | "results">("outline");
@@ -63,6 +66,11 @@ export function App() {
   const [picked, setPicked] = useState("");
   const rootRef = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLElement | null>(null);
+  /** The page view's scroller, while it is mounted. */
+  const pagesHandle = useRef<PageScrollerHandle | null>(null);
+  const setPagesHandle = useCallback((h: PageScrollerHandle | null) => { pagesHandle.current = h; }, []);
+  /** One render queue for the app's lifetime: the page view now, thumbnails and print later. */
+  const [queue] = useState(() => new RenderQueue());
   const findRef = useRef<HTMLInputElement>(null);
   const pageInput = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -107,7 +115,7 @@ export function App() {
     void api.prefs().then((r) => setPrefs(r.prefs)).catch(() => {});
     void api.library().then((r) => setRecent(r.documents)).catch(() => {});
     const offTheme = mini.on("theme", (t) => setMiniTheme(t === "dark" ? "dark" : "light"));
-    const ro = new ResizeObserver(([e]) => setWidth(Math.round(e?.contentRect.width ?? 0)));
+    const ro = new ResizeObserver(([e]) => { setWidth(Math.round(e?.contentRect.width ?? 0)); setHeight(Math.round(e?.contentRect.height ?? 0)); });
     if (rootRef.current) ro.observe(rootRef.current);
     const openParams = (p: unknown) => {
       const ref = reviewTarget(p);
@@ -151,17 +159,23 @@ export function App() {
   // ---- going to a page (the view scrolls; scrolling reports the page back) -----------------------------------
   const seq = session.gotoSeq;
   const lastSeq = useRef(-1);
+  const lastGen = useRef(-1);
+  // A newly opened document counts as a jump too, so it opens at its remembered page (the scroller holds the jump until it
+  // has a layout).
   useEffect(() => {
-    if (!ready || view !== "page" || seq === lastSeq.current) return;
+    if (!ready || view !== "page" || (seq === lastSeq.current && s.generation === lastGen.current)) return;
     lastSeq.current = seq;
-    const el = scroller.current?.querySelector<HTMLElement>(`.page[data-page="${s.page}"]`);
-    if (el && scroller.current) scroller.current.scrollTop = el.offsetTop - 12;
-  }, [ready, view, seq, s.page, s.generation, model]);
+    lastGen.current = s.generation;
+    pagesHandle.current?.scrollToPage(s.page);
+  }, [ready, view, seq, s.page, s.generation]);
+  // A new document's jobs never wait behind the last one's. A layout effect, so it runs before the new pages ask for theirs.
+  useLayoutEffect(() => { queue.reset(); }, [queue, s.generation]);
   useReflowScroll(scroller, ready && view === "reflow" && !!reflowModel, seq, s.page, blockTarget);
 
   // After a layout switch, land on the same page in the new view.
   useEffect(() => { if (ready) session.goto(session.state.page); }, [view]);
 
+  // The reading view's scroll position; the page view reports its own through `PageScroller`'s `onPage`.
   const onScroll = useMemo(() => {
     let raf = 0;
     return () => {
@@ -169,11 +183,13 @@ export function App() {
       raf = requestAnimationFrame(() => {
         raf = 0;
         const el = scroller.current;
-        if (!el || session.state.status !== "ready") return;
-        session.observe(el.querySelector(".reflow") ? reflowPageAt(el) : pageAt(el));
+        if (!el || session.state.status !== "ready" || !el.querySelector(".reflow")) return;
+        session.observe(reflowPageAt(el));
       });
     };
   }, []);
+  const observePage = useCallback((n: number) => { if (session.state.status === "ready") session.observe(n); }, []);
+  const zoomTo = useCallback((zoom: number) => change({ zoom }), [change]);
 
   const go = useCallback((n: number) => session.goto(n), []);
 
@@ -324,7 +340,6 @@ export function App() {
   const chapter = chapterAt(s.outline, s.page);
   const progress = s.extracted < s.pages ? `Reading the text… ${s.extracted} of ${s.pages} pages` : "";
   const barHidden = !chrome && ready && !popover && !sidebar && !findOpen;
-  const fitWidth = Math.max(240, Math.min(width - (sidebar && width > 760 ? 300 : 0) - 24, 1100));
 
   const stageBody = () => {
     if (s.status === "idle") return <Empty recent={recent} notice={notice} onPick={() => fileInput.current?.click()} onOpen={openByPath} />;
@@ -336,7 +351,9 @@ export function App() {
       if (s.textless) return <div class="center"><Icon name="doc" size={22} /><p><b>No selectable text.</b> This PDF looks like a scan, and the Reader does not run OCR, so there is nothing to reflow.</p><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>;
       return <div class="center" role="status"><Spinner size={18} /><p>{progress || "Preparing readable text…"}</p></div>;
     }
-    return s.status === "ready" && session.doc ? <PageList doc={session.doc} pages={s.pages} fitWidth={fitWidth} zoom={prefs.zoom} scroller={scroller} /> : null;
+    if (s.status !== "ready" || !session.doc) return null;
+    const pageView = viewOf(prefs, { page: s.page, pages: s.pages, rotation: s.rotation }, { w: width, h: height }, false);
+    return <PageScroller doc={session.doc} view={pageView} labels={null} gen={s.generation} queue={queue} onPage={observePage} onZoom={zoomTo} handle={setPagesHandle} />;
   };
 
   return (

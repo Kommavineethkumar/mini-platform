@@ -35,11 +35,20 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 /* ------------------------------------------------------------------ stage */
 .stage { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; background: var(--stage); outline: 2px solid transparent; -webkit-overflow-scrolling: touch; scroll-behavior: auto; padding-bottom: env(safe-area-inset-bottom); }
 .stage:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ring); }
-.pages { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 60px 12px 24px; min-width: min-content; }
-.page { position: relative; flex: none; background: var(--page-bg); box-shadow: 0 0 0 .5px var(--rule), 0 6px 20px -10px rgba(0,0,0,.3); }
+/* The page view's scroll-padding is the strip its chrome covers: PageScroller lays pages out in the rest and offsets .pages by
+   it, so page 1 clears the floating toolbar at the top (48 + the layout's 12 px pad = the 60 px it always had). */
+.reader[data-view="page"] .stage { scroll-padding: 48px 0 12px; }
+.pages { position: relative; }
+.page { position: absolute; background: var(--page-bg); box-shadow: 0 0 0 .5px var(--rule), 0 6px 20px -10px rgba(0,0,0,.3); }
+.page-error { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 12px; text-align: center; color: var(--ink-soft); font-size: 13px; }
+.page-error p { margin: 0; }
 .page canvas { display: block; }
 .page:not(.drawn) canvas { visibility: hidden; }
 .textLayer { position: absolute; inset: 0; overflow: clip; line-height: 1; text-size-adjust: none; forced-color-adjust: none; transform-origin: 0 0; caret-color: CanvasText; z-index: 1; --total-scale-factor: var(--scale-factor); }
+/* pdf.js sizes the layer unrotated and names the drawn rotation; these turn it to lie over the rotated canvas. */
+.textLayer[data-main-rotation="90"] { transform: rotate(90deg) translateY(-100%); }
+.textLayer[data-main-rotation="180"] { transform: rotate(180deg) translate(-100%, -100%); }
+.textLayer[data-main-rotation="270"] { transform: rotate(270deg) translateX(-100%); }
 .textLayer :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; }
 .textLayer span.markedContent { top: 0; height: 0; }
 .textLayer ::selection { background: color-mix(in srgb, AccentColor, transparent 70%); }
@@ -136,6 +145,8 @@ input[role="switch"]:focus-visible { outline: 2px solid var(--focus-ring); outli
 .results .more { color: var(--faint); padding: 8px; font-size: 12px; }
 @media (min-width: 761px) {
   .reader:has(.side) .stage { margin-left: 280px; }
+  /* Beside a panel, pages keep 22 px from each edge of the stage rather than 12 (the 20 px the old 300 px allowance gave). */
+  .reader[data-view="page"]:has(.side) .stage { scroll-padding-inline: 10px; }
   .reader:has(.side) > .lg:not(.pop):not(.findbar) { left: calc(50% + 140px); }
   .reader:has(.side) .findbar { left: calc(50% + 140px); }
 }
