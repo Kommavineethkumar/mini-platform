@@ -6,6 +6,7 @@ import { Button, Checkbox, Icon, IconButton, Radio, Segmented, Select, Sheet, Sp
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BOT_BOUNDS, BOT_LIMITS, DEFAULT_CIRCUIT_THRESHOLD, type BotBound } from "../core/bot-limits";
 import { personaPrompt } from "../core/prompt";
+import { parseModelKey } from "../core/tools";
 import { BotFace } from "./BotFace";
 import type { IdempotencyEntry, IdempotencyRecovery } from "../core/bot-engine";
 import type { ReconcileLogEntry } from "../core/store";
@@ -22,6 +23,7 @@ import "./bots/bot-studio.css";
 import { Advanced } from "./bots/Advanced";
 import { BotCreate } from "./bots/Create";
 import { errText } from "./bots/actions";
+import { Confirm } from "./bots/Confirm";
 import { LoadFailed } from "./bots/LoadFailed";
 import { BLANK_TEMPLATE } from "./bots/draft";
 import { FleetHome } from "./bots/Fleet";
@@ -78,20 +80,29 @@ function ModeField({ cfg, onChange, idPrefix, allowFull }: FieldProps & { allowF
   );
 }
 
-function ModelField({ s, cfg, onChange }: FieldProps) {
-  const models = botModelOptions(s);
+/**
+ * A model choice whose saved value may have left the list (the model was removed in Settings). The saved value stays
+ * selected, labelled as no longer available, and the field says what happens until another is chosen. Nothing is saved
+ * by showing it: choosing another or "None" replaces it.
+ */
+function ModelSelect({ label, saved, options, hint, onChange }: { label: string; saved: string | undefined; options: { value: string; label: string }[]; hint: string; onChange: (v: string) => void }) {
+  const gone = !!saved && !options.some((o) => o.value === saved);
+  const shown = gone ? [...options, { value: saved, label: `${parseModelKey(saved).model ?? saved} (no longer available)` }] : options;
   return (
-    <Select label="Model" value={models.some((o) => o.value === cfg.model) ? cfg.model : ""} options={models} onChange={(v) => onChange({ model: v })}
+    <Select label={label} value={saved ?? ""} options={shown} onChange={onChange} invalid={gone}
+      hint={gone ? "No longer available: the bot will fall back to the default until you choose another." : hint} />
+  );
+}
+
+function ModelField({ s, cfg, onChange }: FieldProps) {
+  return (
+    <ModelSelect label="Model" saved={cfg.model} options={botModelOptions(s)} onChange={(v) => onChange({ model: v })}
       hint={s.models.length ? "A model for this bot only; chats keep the composer's." : "No models yet: add one in Settings › Models."} />
   );
 }
 
 function TriageField({ s, cfg, onChange }: FieldProps) {
-  const triage = botModelOptions(s, "Same as the bot's model");
-  return (
-    <Select label="Check-in model (optional)" value={triage.some((o) => o.value === cfg.triageModel) ? cfg.triageModel ?? "" : ""} options={triage} onChange={(v) => onChange({ triageModel: v })}
-      hint={TRIAGE_HINT} />
-  );
+  return <ModelSelect label="Check-in model (optional)" saved={cfg.triageModel} options={botModelOptions(s, "Same as the bot's model")} onChange={(v) => onChange({ triageModel: v })} hint={TRIAGE_HINT} />;
 }
 
 function ScopeFields({ s, cfg, onChange }: FieldProps) {
@@ -112,7 +123,7 @@ function BotState({ c, conv, running }: { c: Controller; conv: Conversation; run
   const [failed, setFailed] = useState<string | undefined>();
   const [reads, setReads] = useState(0);
   const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
   const [raw, setRaw] = useState(true);
   useEffect(() => {
     let live = true;
@@ -121,19 +132,18 @@ function BotState({ c, conv, running }: { c: Controller; conv: Conversation; run
     void c.getBotState(conv.id).then((v) => { if (live) setState(v); }, (e) => { if (live) setFailed(errText(e)); });
     return () => { live = false; };
   }, [conv.id, reads]);
+  /** Runs inside the dialog: a failure throws so the dialog shows it and stays open. */
   const clear = async () => {
-    setBusy(true);
     setNote("");
     try {
       await c.clearBotState(conv.id);
-      setState(undefined);
-      setNote(`Cleared. ${conv.title}'s next check-in starts fresh.`);
     } catch (e) {
       const m = errText(e);
-      setNote(/active or interrupted run|finish its run/i.test(m) ? `${conv.title} is busy right now. Clear its state when it is idle.` : m);
-    } finally {
-      setBusy(false);
+      throw new Error(/active or interrupted run|finish its run/i.test(m) ? `${conv.title} is busy right now. Clear its state when it is idle.` : m);
     }
+    setAsking(false);
+    setState(undefined);
+    setNote(`Cleared. ${conv.title}'s next check-in starts fresh.`);
   };
   return (
     <section class="bs-state" aria-label="What it keeps between runs">
@@ -147,10 +157,19 @@ function BotState({ c, conv, running }: { c: Controller; conv: Conversation; run
           <div class="hint">What {conv.title} remembers between check-ins. Clear it if it is stuck or keeps skipping something it should report.</div>
           <div class="bs-row">
             <Button size="sm" kind="ghost" icon="code" pressed={raw} onClick={() => setRaw(!raw)}>{raw ? "Hide raw JSON" : "Show raw JSON"}</Button>
-            <Button size="sm" kind="ghost" icon="trash" disabled={busy || running} title={running ? "Wait for the current run to finish" : undefined} onClick={() => void clear()}>{busy ? "Clearing…" : "Clear state"}</Button>
+            <Button size="sm" kind="ghost" icon="trash" disabled={running} title={running ? "Wait for the current run to finish" : undefined} onClick={() => setAsking(true)}>Clear state</Button>
           </div>
         </>
       ) : <div class="muted">No saved check-in state yet.</div>}
+      {asking && (
+        <Confirm
+          title={`Clear what ${conv.title} keeps between runs?`}
+          body={`${conv.title} forgets where it got to and what it already reported. This cannot be undone.`}
+          confirmLabel="Clear what it keeps"
+          onCancel={() => setAsking(false)}
+          onConfirm={clear}
+        />
+      )}
       {note && <div role="status" class="muted">{note}</div>}
     </section>
   );
@@ -327,7 +346,7 @@ function BuilderTab({ c, s, conv, onSaved, onDirty }: { c: Controller; s: UiStat
             <section class="bs-card" aria-label="Models and thinking">
               <div class="bs-card-title">Models &amp; thinking</div>
               <TriageField {...fields} />
-              <Select label="Fallback model (optional)" value={fallback.some((o) => o.value === cfg.fallbackModel) ? cfg.fallbackModel ?? "" : ""} options={fallback} onChange={(v) => onChange({ fallbackModel: v })}
+              <ModelSelect label="Fallback model (optional)" saved={cfg.fallbackModel} options={fallback} onChange={(v) => onChange({ fallbackModel: v })}
                 hint="What a run switches to when the bot's model keeps failing." />
               <Select label="Thinking" value={cfg.thinking ?? ""} options={thinking} onChange={(v) => onChange({ thinking: v || undefined })} hint="How much the bot reasons before it answers." />
             </section>
@@ -723,6 +742,7 @@ const retryWords = (r: RetryOutcome) =>
 function DeadLetters({ c, s, conv }: { c: Controller; s: UiState; conv: Conversation }) {
   const [busy, setBusy] = useState("");
   const [note, setNote] = useState("");
+  const [asking, setAsking] = useState<DeadLetterEntry | undefined>();
   const list = s.deadLetters.filter((d) => d.conversationId === conv.id && (d.status === "pending" || d.status === "retrying"));
   /** Run one action on a run and say what came of it: `fn` answers with the words to show. */
   const act = async (d: DeadLetterEntry, fn: () => Promise<string>) => {
@@ -762,9 +782,22 @@ function DeadLetters({ c, s, conv }: { c: Controller; s: UiState; conv: Conversa
           ) : (
             <Button size="sm" kind="primary" label={`Retry now: ${d.prompt.slice(0, 60)}`} disabled={!!busy} onClick={() => void act(d, async () => retryWords(await c.retryDeadLetter(d.id)))}>{busy === d.id ? "Working…" : "Retry now"}</Button>
           )}
-          {!d.legacy && <Button size="sm" kind="ghost" label={`Discard: ${d.prompt.slice(0, 60)}`} disabled={!!busy} onClick={() => void act(d, () => c.discardDeadLetter(d.id).then(() => "Discarded."))}>Discard</Button>}
+          {!d.legacy && <Button size="sm" kind="ghost" label={`Discard: ${d.prompt.slice(0, 60)}`} disabled={!!busy} onClick={() => setAsking(d)}>Discard</Button>}
         </div>
       )) : <div class="muted">Nothing waiting. Automated runs that fail for good are kept here to retry or discard.</div>}
+      {asking && (
+        <Confirm
+          title={`Discard the run "${asking.prompt.replace(/\s+/g, " ").slice(0, 60)}"?`}
+          body="Mini drops this run and its saved details for good. It will not be retried. This cannot be undone."
+          confirmLabel="Discard run"
+          onCancel={() => setAsking(undefined)}
+          onConfirm={async () => {
+            await c.discardDeadLetter(asking.id);
+            setAsking(undefined);
+            setNote("Discarded.");
+          }}
+        />
+      )}
       {note && <div class="muted" role="status">{note}</div>}
       {/* Workspace-wide and counted on its own: the list above is this bot's, capped, with older entries last. */}
       {(s.legacyDeadLetters ?? 0) > 0 && <LegacyImport c={c} count={s.legacyDeadLetters!} onDone={setNote} />}
@@ -1102,6 +1135,15 @@ export function RecoveryBanner({ c, s, conv }: { c: Controller; s: UiState; conv
   const { sealed, requests, reconcile } = lockChecks(s.botStatus?.locked);
   const needsHandRepair = !!reconcile && !reconcile.repair;
   const ready = checked && requests.every((r) => resolved.includes(r)) && (!needsHandRepair || reconciled);
+  // What is still unticked, said beside the button: one box left points at it, several are named.
+  const openRequests = requests.filter((r) => !resolved.includes(r)).length;
+  const left = [
+    ...(checked ? [] : ["what it already changed"]),
+    ...(openRequests ? [`${openRequests} approval request${openRequests === 1 ? "" : "s"}`] : []),
+    ...(needsHandRepair && !reconciled ? ["the follow-up records"] : []),
+  ];
+  const leftCount = (checked ? 0 : 1) + openRequests + (needsHandRepair && !reconciled ? 1 : 0);
+  const missingId = `br-missing-${conv.id}`;
   const toggleRequest = (id: string, on: boolean) => setResolved((cur) => (on ? [...cur.filter((r) => r !== id), id] : cur.filter((r) => r !== id)));
   const release = () => act(async () => {
     const ok = await c.recoverBot(conv.id, s.botStatus?.locked, {
@@ -1182,7 +1224,8 @@ export function RecoveryBanner({ c, s, conv }: { c: Controller; s: UiState; conv
             </div>
           )}
           <div class="br-acts">
-            <Button size="sm" kind="primary" disabled={!ready || busy} onClick={() => void release()}>Release hold</Button>
+            <Button size="sm" kind="primary" disabled={!ready || busy} describedBy={ready ? undefined : missingId} onClick={() => void release()}>Release hold</Button>
+            {!ready && <span id={missingId} class="br-hint">{leftCount === 1 ? "Tick the box above first." : `Still to tick: ${left.join(", ")}.`}</span>}
             <Button size="sm" kind="ghost" disabled={busy} onClick={() => void act(async () => { await c.refreshBotStatus(conv.id); setNote(""); })}>Check again</Button>
           </div>
         </div>

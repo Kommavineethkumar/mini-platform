@@ -893,6 +893,9 @@ describe("7 · Check-in model, app scopes and the bot's working state", () => {
     expect(sheet.querySelector(".bs-state")!.textContent).toContain("What it keeps between runs");
     expect(sheet.querySelector(".bs-state-json")!.textContent).toContain('"cursor": "2026-11-10"');
     await act(async () => { btn("Clear state")!.click(); await new Promise((r) => setTimeout(r, 20)); });
+    // It asks first: nothing is cleared until the dialog's own button is pressed.
+    expect(data.has(`bot-state:${id}`)).toBe(true);
+    await act(async () => { btn("Clear what it keeps")?.click(); await new Promise((r) => setTimeout(r, 20)); });
     expect(data.has(`bot-state:${id}`)).toBe(false);
     expect(sheet.querySelector(".bs-state")!.textContent).toContain("No saved check-in state yet");
     expect(sheet.querySelector(".bs-state")!.textContent).toContain("starts fresh");

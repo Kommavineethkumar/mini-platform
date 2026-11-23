@@ -389,6 +389,9 @@ describe("Bot Studio v2: health, runs and dead letters", () => {
     expect(rows()[0]!.textContent).toContain("2 attempts");
     const discard = vi.spyOn(c, "discardDeadLetter");
     await act(async () => { btn("Discard", rows()[1]!)!.click(); await new Promise((r) => setTimeout(r, 30)); });
+    // It asks first: nothing is discarded until the dialog's own button is pressed.
+    expect(discard).not.toHaveBeenCalled();
+    await act(async () => { btn("Discard run")?.click(); await new Promise((r) => setTimeout(r, 30)); });
     expect(discard).toHaveBeenCalledWith("dlq_beta");
     expect(rows().map((r) => r.querySelector(".bd-t")!.textContent)).toEqual(["Check alpha"]);
     expect((data.get("bot-dlq:v2") as DeadLetterEntry[]).find((e) => e.id === "dlq_beta")!.status).toBe("discarded");

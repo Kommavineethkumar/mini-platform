@@ -2,7 +2,8 @@
 // The Bot Studio only says what happened: a retry that failed again is not "Retried", a schedule waiting for approval
 // is not "created", and a time zone Mini does not know is refused before anything is made.
 import { render } from "preact";
-import { describe, expect, it } from "vitest";
+import { act } from "preact/test-utils";
+import { describe, expect, it, vi } from "vitest";
 import type { DeadLetterEntry } from "../src/core/types";
 import { TimeZoneSelect } from "../src/ui/bots/Workflow";
 import { studioHarness } from "./studioHarness";
@@ -12,6 +13,13 @@ const h = studioHarness();
 const runs = () => h.panel("runs");
 const automation = () => h.panel("triggers");
 const text = (el: Element) => el.textContent ?? "";
+/** The question being asked, which must be an alert dialog. */
+const dialog = () => {
+  const el = document.querySelector<HTMLElement>('[role="alertdialog"]');
+  if (!el) throw new Error("No alert dialog is open");
+  return el;
+};
+const noDialog = () => document.querySelector('[role="alertdialog"]') === null;
 
 /** A failed run of one bot, waiting to be retried. */
 const failedRun = (conversationId: string, n = 1): DeadLetterEntry => ({
@@ -163,5 +171,202 @@ describe("a read that fails is not an empty list", () => {
     await h.click(h.button("Retry", block as Element));
     expect(failedBlock(held, "held trigger keys")).toBeUndefined();
     expect(text(held)).toContain("No keyed firing is waiting");
+  });
+});
+
+describe("asking before something that cannot be undone", () => {
+  const rows = () => [...runs().querySelectorAll(".bs-dlq-row")];
+  const keeps = () => h.section("runs", "What it keeps between runs") as HTMLElement;
+  const seedKept = (data: Map<string, unknown>, scout: string) => data.set(`bot-state:${scout}`, JSON.stringify({ cursor: 7 }));
+
+  it("discarding a run asks first, naming the run, and discards nothing until the dialog's button is pressed", async () => {
+    const { c, data, scout } = await h.setup();
+    data.set("bot-dlq:v2", [failedRun(scout)]);
+    const discard = vi.spyOn(c, "discardDeadLetter");
+    await h.open(c, scout, "runs");
+    await h.click(h.button("Discard", runs()));
+    expect(discard).not.toHaveBeenCalled();
+    expect(text(dialog())).toContain('Discard the run "Check 1"?');
+    expect(text(dialog())).toContain("cannot be undone");
+    await h.click(h.button("Discard run", dialog()));
+    expect(discard).toHaveBeenCalledWith("dlq_1");
+    expect(noDialog()).toBe(true);
+    expect(rows()).toHaveLength(0);
+    expect(text(runs())).toContain("Discarded.");
+  });
+
+  it("cancelling the discard calls nothing and leaves the run listed", async () => {
+    const { c, data, scout } = await h.setup();
+    data.set("bot-dlq:v2", [failedRun(scout)]);
+    const discard = vi.spyOn(c, "discardDeadLetter");
+    await h.open(c, scout, "runs");
+    await h.click(h.button("Discard", runs()));
+    await h.click(h.button("Cancel", dialog()));
+    expect(noDialog()).toBe(true);
+    expect(discard).not.toHaveBeenCalled();
+    expect(rows()).toHaveLength(1);
+  });
+
+  it("a discard that fails says why inside the dialog and keeps it open", async () => {
+    const { c, data, scout } = await h.setup();
+    data.set("bot-dlq:v2", [failedRun(scout)]);
+    vi.spyOn(c, "discardDeadLetter").mockRejectedValue(new Error("A retry is already running."));
+    await h.open(c, scout, "runs");
+    await h.click(h.button("Discard", runs()));
+    await h.click(h.button("Discard run", dialog()));
+    expect(text(dialog())).toContain("A retry is already running.");
+    expect(rows()).toHaveLength(1);
+  });
+
+  it("clearing what it keeps asks first, naming the bot, and clears nothing until the dialog's button is pressed", async () => {
+    const { c, data, scout } = await h.setup();
+    seedKept(data, scout);
+    const clear = vi.spyOn(c, "clearBotState");
+    await h.open(c, scout, "runs");
+    await h.click(h.button("Clear state", keeps()));
+    expect(clear).not.toHaveBeenCalled();
+    expect(text(dialog())).toContain("Clear what Scout keeps between runs?");
+    expect(text(dialog())).toContain("cannot be undone");
+    await h.click(h.button("Clear what it keeps", dialog()));
+    expect(clear).toHaveBeenCalledWith(scout);
+    expect(noDialog()).toBe(true);
+    expect(text(keeps())).toContain("starts fresh");
+  });
+
+  it("cancelling the clear calls nothing and keeps what it holds", async () => {
+    const { c, data, scout } = await h.setup();
+    seedKept(data, scout);
+    const clear = vi.spyOn(c, "clearBotState");
+    await h.open(c, scout, "runs");
+    await h.click(h.button("Clear state", keeps()));
+    await h.click(h.button("Cancel", dialog()));
+    expect(noDialog()).toBe(true);
+    expect(clear).not.toHaveBeenCalled();
+    expect(text(keeps())).toContain("cursor");
+  });
+
+  it("a clear that fails says why inside the dialog and keeps it open", async () => {
+    const { c, data, scout } = await h.setup();
+    seedKept(data, scout);
+    vi.spyOn(c, "clearBotState").mockRejectedValue(new Error("The storage is not answering."));
+    await h.open(c, scout, "runs");
+    await h.click(h.button("Clear state", keeps()));
+    await h.click(h.button("Clear what it keeps", dialog()));
+    expect(text(dialog())).toContain("The storage is not answering.");
+    expect(text(keeps())).toContain("cursor");
+  });
+});
+
+describe("a model that is no longer in the list", () => {
+  const builder = () => h.panel("builder");
+  const selectOf = (label: string) => h.field<HTMLSelectElement>(label, builder());
+  const shownOption = (sel: HTMLSelectElement) => sel.selectedOptions[0]?.textContent ?? "";
+  const hint = (sel: HTMLSelectElement) => {
+    const id = sel.getAttribute("aria-describedby");
+    return (id && document.getElementById(id)?.textContent) || "";
+  };
+  const gone = { botFallbackModel: "test::retired", botTriageModel: "test::retired-check", botModel: "test::retired-main" };
+
+  it("the fallback select shows it selected, says it is no longer available, and is marked invalid", async () => {
+    const { c, data, scout } = await h.setup();
+    await h.patchBot(c, data, scout, gone);
+    await h.open(c, scout, "builder");
+    const sel = selectOf("Fallback model (optional)");
+    expect(sel.value).toBe("test::retired");
+    expect(shownOption(sel)).toBe("retired (no longer available)");
+    expect(sel.getAttribute("aria-invalid")).toBe("true");
+    expect(hint(sel)).toContain("fall back to the default");
+  });
+
+  it("the check-in and main model selects do the same", async () => {
+    const { c, data, scout } = await h.setup();
+    await h.patchBot(c, data, scout, gone);
+    await h.open(c, scout, "builder");
+    for (const [label, key, name] of [["Check-in model (optional)", "test::retired-check", "retired-check"], ["Model", "test::retired-main", "retired-main"]] as const) {
+      const sel = selectOf(label);
+      expect(sel.value).toBe(key);
+      expect(shownOption(sel)).toBe(`${name} (no longer available)`);
+      expect(sel.getAttribute("aria-invalid")).toBe("true");
+    }
+  });
+
+  it("a model that is in the list is not marked", async () => {
+    const { c, data, scout } = await h.setup();
+    await h.patchBot(c, data, scout, { botFallbackModel: "test::deep" });
+    await h.open(c, scout, "builder");
+    const sel = selectOf("Fallback model (optional)");
+    expect(sel.value).toBe("test::deep");
+    expect(sel.getAttribute("aria-invalid")).toBeNull();
+    expect([...sel.options].some((o) => /no longer available/.test(o.textContent ?? ""))).toBe(false);
+  });
+
+  it("saving without touching it keeps the value", async () => {
+    const { c, data, scout } = await h.setup();
+    await h.patchBot(c, data, scout, gone);
+    await h.open(c, scout, "builder");
+    await h.type(h.field<HTMLInputElement>("Role", builder()), "Field researcher");
+    await h.click(h.button("Save bot settings"));
+    expect(h.stored(data, scout)).toMatchObject({ botRole: "Field researcher", botFallbackModel: "test::retired" });
+  });
+
+  it("choosing None then saving clears it, and the missing option goes away", async () => {
+    const { c, data, scout } = await h.setup();
+    await h.patchBot(c, data, scout, gone);
+    await h.open(c, scout, "builder");
+    await h.choose(selectOf("Fallback model (optional)"), "");
+    const sel = selectOf("Fallback model (optional)");
+    expect(sel.getAttribute("aria-invalid")).toBeNull();
+    await h.click(h.button("Save bot settings"));
+    expect(h.stored(data, scout)?.botFallbackModel).toBeUndefined();
+  });
+});
+
+describe("Release hold says what is still to tick", () => {
+  const LOCK = { id: "run_stopped", at: 1, sealed: { at: 2, reason: "run_unfinished" } };
+  const banner = () => {
+    const el = document.querySelector<HTMLElement>(".bot-recovery");
+    if (!el) throw new Error("No recovery banner");
+    return el;
+  };
+  const release = () => {
+    const b = h.button("Release hold", banner());
+    if (!b) throw new Error("No Release hold button");
+    return b;
+  };
+  const why = () => {
+    const id = release().getAttribute("aria-describedby");
+    return id ? document.getElementById(id) : null;
+  };
+  const boxes = () => [...banner().querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+  const hold = async (lock: object) => {
+    const ctx = await h.setup();
+    ctx.data.set(`conv-lock:${ctx.scout}`, lock);
+    await h.open(ctx.c, ctx.scout, "runs");
+    await act(async () => { await ctx.c.refreshBotStatus(ctx.scout); });
+    return ctx;
+  };
+
+  it("with the one box unticked: disabled, described by a line that says to tick it, gone once ticked", async () => {
+    await hold(LOCK);
+    expect(release().disabled).toBe(true);
+    expect(why()?.textContent).toBe("Tick the box above first.");
+    expect(release().hasAttribute("title")).toBe(false);
+    await h.click(boxes()[0]);
+    expect(release().disabled).toBe(false);
+    expect(release().hasAttribute("aria-describedby")).toBe(false);
+    expect(text(banner())).not.toContain("Tick the box above first.");
+  });
+
+  it("with several left: names each of them, and the line shrinks as they are ticked", async () => {
+    await hold({ ...LOCK, unresolvedRequests: ["req_1", "req_2"] });
+    expect(release().disabled).toBe(true);
+    expect(why()?.textContent).toBe("Still to tick: what it already changed, 2 approval requests.");
+    await h.click(boxes()[0]);
+    expect(why()?.textContent).toBe("Still to tick: 2 approval requests.");
+    await h.click(boxes()[1]);
+    expect(why()?.textContent).toBe("Tick the box above first.");
+    await h.click(boxes()[2]);
+    expect(release().disabled).toBe(false);
+    expect(why()).toBeNull();
   });
 });
