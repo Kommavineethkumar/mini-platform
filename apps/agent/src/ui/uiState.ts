@@ -5,7 +5,7 @@ import type { BotVersion } from "../core/bot-history";
 import type { BotMailRecord, MailOffReason } from "../core/mail";
 import type { AcceptsFrom, WorkTask } from "../core/work";
 import type { Commit, MemoryContext, MemoryFile, MemoryItem } from "../core/memory";
-import type { ActionInfo, BudgetQuestion, ContextAttachment, ContextBreakdown, Conversation, ConversationSummary, DeadLetterEntry, InteractionMode, Mode, ModelInfo, PromptTemplate, ProviderGroup, QueuedMessage, Run, RunSummary, SkillInfo, Thinking } from "../core/types";
+import type { ActionInfo, BotPastChatSummary, BudgetQuestion, ContextAttachment, ContextBreakdown, Conversation, ConversationSummary, DeadLetterEntry, InteractionMode, Mode, ModelInfo, PromptTemplate, ProviderGroup, QueuedMessage, Run, RunSummary, SkillInfo, Thinking } from "../core/types";
 import type { EffortLevel } from "@mini/kit";
 import type { TaskGraph } from "../core/task-graph";
 import type { BotRoutine, BotStatus } from "./bot";
@@ -330,6 +330,8 @@ export interface UiState {
   botPictures: Record<string, BotPicture>;
   /** The kept versions of each bot whose history has been read or written here, newest first, by bot id. */
   botHistory: Record<string, readonly BotVersion[]>;
+  /** The chats each bot has filed ("Start fresh"), newest first, by bot id, as last read or changed here. */
+  botPast: Record<string, readonly BotPastChatSummary[]>;
   /** The runs each bot handed to another bot, by the id of the bot that handed them over, as last loaded. */
   botStarted: Record<string, readonly StartedRun[]>;
   /** The Mail view, once opened: each bot's address (or why it has none) and the mail it was given. */

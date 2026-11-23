@@ -15,8 +15,9 @@ import {
 } from "../core/bot-engine";
 import { errMessage, type TurnResult } from "../core/loop";
 import { type AgentStore, K, convSummary, titleFrom } from "../core/store";
-import type { BotHandoffRule, BotIdentity, BotTrigger, Conversation, DeadLetterEntry, KvStore, Recipe, Run, RunOptions, RunSummary } from "../core/types";
+import type { BotHandoffRule, BotIdentity, BotPastChat, BotPastChatSummary, BotTrigger, Conversation, DeadLetterEntry, KvStore, Recipe, Run, RunOptions, RunSummary } from "../core/types";
 import { DEFAULT_CHECKIN_PROMPT, LOCK_QUIET_MS, MAX_SHOWN_RECONCILE, botExtras, lockAt, routinesFor, scheduleSuggestion, scheduleArgsFromHint, type BotConfig, type BotExtrasInput, type BotStatus } from "./bot";
+import { freshRefusalText } from "./bots/pastChatWords";
 import { HANDOFF_SOURCE } from "./bots/startedWork";
 import { toast } from "./common";
 import { botPictureSrc, readBotPicture } from "./images";
@@ -162,6 +163,59 @@ export class BotActions {
     const version = (await readBotHistory(this.h.kv, id)).find((v) => v.at === at);
     if (!version) throw new Error("That version is no longer kept. Nothing was changed.");
     await this.saveKept(id, was, restorePatch(version, !!was.botIdentity?.look?.picture), version.at);
+    this.h.announce();
+  }
+
+  // ---------------------------------------------------------------- a bot's past chats ("Start fresh")
+
+  /** Put a bot's filed chats in the view, so the profile's list follows a fresh start made from the header. */
+  private showPast(id: string, list: readonly BotPastChatSummary[]): void {
+    this.h.set({ botPast: { ...this.h.state.botPast, [id]: list } });
+  }
+
+  /** Read a bot's filed chats into the view, newest first. Throws when they cannot be read, so the list can say so. */
+  async loadBotPastChats(id: string): Promise<void> {
+    this.showPast(id, await this.h.store.listBotPastChats(id));
+  }
+
+  /**
+   * File a bot's chat and leave it an empty one (`AgentStore.startBotFresh`). The bot stays the bot it was: one id, its
+   * settings, identity, memory, schedules and mail. Throws with the reason in words when the bot cannot be started
+   * fresh now (a run of its own here counts, before storage is asked); nothing is changed then.
+   */
+  async startBotFresh(id: string): Promise<BotPastChatSummary> {
+    const { h } = this;
+    const name = h.state.convs.find((x) => x.id === id)?.title.trim() || "This bot";
+    if (h.state.sessions[id]?.running) throw new Error(freshRefusalText("running", name));
+    const r = await h.store.startBotFresh(id);
+    if (!r.ok) throw new Error(freshRefusalText(r.reason, name));
+    h.set({ convs: await h.store.listConversations() });
+    // The chat is filed whether or not its list can be read back now; the profile reads it again when it opens.
+    await this.loadBotPastChats(id).catch(() => undefined);
+    if (h.state.conv?.id === id) await h.open(id);
+    h.announce();
+    return r.past;
+  }
+
+  /** One filed chat in full, with the runs its thread names, for reading. Undefined when it is no longer kept. */
+  async readBotPastChat(id: string, pastId: string): Promise<{ chat: BotPastChat; runs: Record<string, Run> } | undefined> {
+    const chat = await this.h.store.getBotPastChat(id, pastId);
+    if (!chat) return undefined;
+    const ids = chat.items.flatMap((it) => (it.kind === "run" ? [it.runId] : []));
+    const runs: Record<string, Run> = {};
+    for (let i = 0; i < ids.length; i += 8) {
+      await Promise.all(ids.slice(i, i + 8).map(async (runId) => {
+        const run = await this.h.store.getRun(runId);
+        if (run) runs[runId] = run;
+      }));
+    }
+    return { chat, runs };
+  }
+
+  /** Delete one filed chat with its runs and file copies. One that is already gone only leaves the list. */
+  async deleteBotPastChat(id: string, pastId: string): Promise<void> {
+    await this.h.store.deleteBotPastChat(id, pastId);
+    await this.loadBotPastChats(id);
     this.h.announce();
   }
 

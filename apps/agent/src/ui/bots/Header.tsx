@@ -1,6 +1,6 @@
 // The bot's header over its chat: who it is (its avatar in its live state, its name and tagline) and what it is doing
-// in words, which together open its profile, and one menu for everything else (edit its profile, open Bot Studio,
-// duplicate, export, delete).
+// in words, which together open its profile, and one menu for everything else (start its chat fresh, edit its profile,
+// open Bot Studio, duplicate, export, delete).
 import { Dialog, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { useState } from "preact/hooks";
 import type { Conversation } from "../../core/types";
@@ -10,6 +10,7 @@ import { DeleteConfirm, deleteWords } from "../DeleteConfirm";
 import { botStanding, botStateLine } from "../bot";
 import { toast } from "../common";
 import type { Controller, UiState } from "../controller";
+import { Confirm } from "./Confirm";
 import { PackExport } from "./Fleet";
 import { BotWho, botName } from "./Thread";
 import { duplicateBot, errText } from "./actions";
@@ -22,7 +23,7 @@ const MENU_WIDTH = 220;
  */
 export function BotHeader({ c, s, conv, onEdit }: { c: Controller; s: UiState; conv: Conversation; onEdit: () => void }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const [ask, setAsk] = useState<"export" | "delete" | null>(null);
+  const [ask, setAsk] = useState<"fresh" | "export" | "delete" | null>(null);
   const [copying, setCopying] = useState(false);
   const name = conv.title.trim() || "this bot";
   const pick = (fn: () => void) => () => {
@@ -38,6 +39,12 @@ export function BotHeader({ c, s, conv, onEdit }: { c: Controller; s: UiState; c
     } finally {
       setCopying(false);
     }
+  };
+  /** Refused with the reason in words (a run going, work queued...), which the question then shows; see `Confirm`. */
+  const startFresh = async () => {
+    await c.startBotFresh(conv.id);
+    setAsk(null);
+    toast(c, `Started fresh. The earlier chat is under Past chats on ${name}'s profile.`);
   };
   const words = deleteWords(conv);
   return (
@@ -57,6 +64,8 @@ export function BotHeader({ c, s, conv, onEdit }: { c: Controller; s: UiState; c
         }} />
       {menu && (
         <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label={`More for ${name}`} onClose={() => setMenu(null)}>
+          <MenuItem icon="refresh" disabled={!conv.items.length} onClick={pick(() => setAsk("fresh"))}>Start fresh</MenuItem>
+          <MenuSep />
           <MenuItem icon="edit" onClick={pick(onEdit)}>Edit profile</MenuItem>
           <MenuItem icon="wand" onClick={pick(() => c.openBotStudio(conv.id))}>Open Bot Studio</MenuItem>
           <MenuItem icon="copy" disabled={copying} onClick={pick(() => void duplicate())}>Duplicate</MenuItem>
@@ -64,6 +73,11 @@ export function BotHeader({ c, s, conv, onEdit }: { c: Controller; s: UiState; c
           <MenuSep />
           <MenuItem icon="trash" danger onClick={pick(() => setAsk("delete"))}>Delete</MenuItem>
         </Popover>
+      )}
+      {ask === "fresh" && (
+        <Confirm kind="primary" title={`Start fresh with ${name}?`} confirmLabel="Start fresh"
+          body={`The chat so far is filed under Past chats on ${name}'s profile, where you can read it or delete it. ${name} keeps its settings, memory, schedules and mail, and its chat starts empty.`}
+          onConfirm={startFresh} onCancel={() => setAsk(null)} />
       )}
       {ask === "export" && (
         <Dialog title={`Export ${name}`} sub="Its settings as a pack you can import again. Its picture and its chat stay here." width={520} onClose={() => setAsk(null)}>

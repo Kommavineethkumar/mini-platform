@@ -6,13 +6,15 @@ import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { errText } from "./actions";
 
-export function Confirm({ title, body, confirmLabel, busy = false, error, onConfirm, onCancel }: {
+export function Confirm({ title, body, confirmLabel, kind = "danger", busy = false, error, onConfirm, onCancel }: {
   /** The question, naming the thing: `Delete the key "x"?`. */
   title: string;
   /** What will happen and whether it can be undone. */
   body?: ComponentChildren;
   /** The dangerous button's words, e.g. "Delete key". */
   confirmLabel: string;
+  /** How the confirming button is drawn: as a danger (something is lost), or plainly when nothing is. */
+  kind?: "danger" | "primary";
   /** The caller's own busy state; the dialog also shows busy while `onConfirm` is pending. */
   busy?: boolean;
   /** A failure the caller already knows about; a throw from `onConfirm` is shown the same way. */
@@ -44,7 +46,7 @@ export function Confirm({ title, body, confirmLabel, busy = false, error, onConf
       footer={(
         <>
           <Button size="sm" onClick={onCancel} disabled={working}>Cancel</Button>
-          <Button size="sm" kind="danger" onClick={() => void go()} disabled={working}>{working ? "Working…" : confirmLabel}</Button>
+          <Button size="sm" kind={kind} onClick={() => void go()} disabled={working}>{working ? "Working…" : confirmLabel}</Button>
         </>
       )}
     >

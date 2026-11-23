@@ -47,15 +47,22 @@ async function seeded(over: Partial<Conversation> = {}) {
   return { kv, store, tick: (ms: number) => (now += ms) };
 }
 
+/** The stored chat, which every test here has just written. */
+const stored = async (store: AgentStore, id: string): Promise<Conversation> => {
+  const c = await store.getConversation(id);
+  if (!c) throw new Error(`${id} is not stored`);
+  return c;
+};
+
 const SETTINGS = ["bot", "title", "botRole", "botInstructions", "botModel", "botSkills", "botTriggers", "botHandoffs", "botIdentity", "botHealth", "mailOf", "pinned", "createdAt"] as const;
 
 describe("starting a bot fresh", () => {
   it("empties the chat and keeps the bot as it was", async () => {
     const { store } = await seeded();
-    const before = (await store.getConversation("b1"))!;
+    const before = await stored(store, "b1");
     const r = await store.startBotFresh("b1");
     expect(r.ok).toBe(true);
-    const after = (await store.getConversation("b1"))!;
+    const after = await stored(store, "b1");
     expect(after.id).toBe("b1");
     expect(after.items).toEqual([]);
     expect(after.history).toEqual([]);

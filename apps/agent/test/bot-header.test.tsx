@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
-// The bot's header in a real DOM: who it is (avatar, name, tagline), what it is doing in words, and its one menu (Edit
-// profile, Open Bot Studio, Duplicate, Export, Delete). Deleting names the bot, from the header and from the chat list.
+// The bot's header in a real DOM: who it is (avatar, name, tagline), what it is doing in words, and its one menu (Start
+// fresh, Edit profile, Open Bot Studio, Duplicate, Export, Delete). Deleting names the bot, from the header and from the
+// chat list. Start fresh itself is in bot-past-chats.test.tsx.
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -123,11 +124,11 @@ describe("The bot's header: one menu", () => {
     expect(button("Open Bot Studio")).toBeUndefined();
   });
 
-  it("lists Edit profile, Open Bot Studio, Duplicate, Export and Delete, in that order", async () => {
+  it("lists Start fresh, Edit profile, Open Bot Studio, Duplicate, Export and Delete, in that order", async () => {
     const { c } = await setup();
     await header(c);
     await openMenu();
-    expect(items().map((b) => b.textContent?.trim())).toEqual(["Edit profile", "Open Bot Studio", "Duplicate", "Export", "Delete"]);
+    expect(items().map((b) => b.textContent?.trim())).toEqual(["Start fresh", "Edit profile", "Open Bot Studio", "Duplicate", "Export", "Delete"]);
     expect(root.querySelector('button[aria-label="More for Scout"]')?.getAttribute("aria-expanded")).toBe("true");
   });
 

@@ -373,6 +373,7 @@ export class Controller {
       deadLetters: [],
       botPictures: {},
       botHistory: {},
+      botPast: {},
       botStarted: {},
       followRemote: readFollowRemote(),
     };
@@ -1071,6 +1072,10 @@ export class Controller {
   saveBotProfile(...a: Parameters<BotActions["saveBotProfile"]>) { return this.bots.saveBotProfile(...a); }
   loadBotHistory(...a: Parameters<BotActions["loadBotHistory"]>) { return this.bots.loadBotHistory(...a); }
   restoreBotVersion(...a: Parameters<BotActions["restoreBotVersion"]>) { return this.bots.restoreBotVersion(...a); }
+  startBotFresh(...a: Parameters<BotActions["startBotFresh"]>) { return this.bots.startBotFresh(...a); }
+  loadBotPastChats(...a: Parameters<BotActions["loadBotPastChats"]>) { return this.bots.loadBotPastChats(...a); }
+  readBotPastChat(...a: Parameters<BotActions["readBotPastChat"]>) { return this.bots.readBotPastChat(...a); }
+  deleteBotPastChat(...a: Parameters<BotActions["deleteBotPastChat"]>) { return this.bots.deleteBotPastChat(...a); }
   setBotPicture(...a: Parameters<BotActions["setBotPicture"]>) { return this.bots.setBotPicture(...a); }
   loadBotStarted() { return this.bots.loadBotStarted(); }
   draftBot(...a: Parameters<BotActions["draftBot"]>) { return this.bots.draftBot(...a); }

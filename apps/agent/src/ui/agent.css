@@ -1098,3 +1098,16 @@ button.todo-strip:hover { background: var(--hover); }
   .ag-mail-list li { grid-template-columns: minmax(0, 1fr) auto; }
   .ag-mail-subject { grid-column: 1 / -1; grid-row: 2; }
 }
+
+/* A bot's past chats: the list on its profile (a title over one quiet line, then Read and Delete) and the read-only
+   thread a filed chat opens as. */
+.bot-past-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.bot-past-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.bot-past-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.bot-past-title { font-size: var(--fs-sm); font-weight: 550; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bot-past-line { font-size: var(--fs-micro); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bot-past-thread { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.bot-past-files, .bot-past-ended { font-size: var(--fs-meta); }
+.bot-past-files { margin-top: 6px; }
+.bot-past-branch { display: flex; align-items: center; gap: 8px; }
+.bot-past-branch .inp { flex: 1; min-width: 0; }
