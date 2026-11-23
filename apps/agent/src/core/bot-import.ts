@@ -9,8 +9,8 @@ import type { Conversation } from "./types";
 export interface BotImportWriter {
   /** Save a bot the pack adds. */
   create(conv: Conversation): Promise<unknown>;
-  /** Edit a bot's record as it is stored now. Resolves with nothing when the bot is not here (or `fn` left it). */
-  update(id: string, fn: (cur: Conversation) => void | false): Promise<Conversation | undefined>;
+  /** Edit a bot's record as it is stored now (`fn` returns false to leave it). Resolves with nothing when the bot is not here or was left. */
+  update(id: string, fn: (cur: Conversation) => boolean): Promise<Conversation | undefined>;
   /** Remove a bot this import made a moment ago. */
   remove(id: string): Promise<unknown>;
 }
@@ -69,6 +69,7 @@ export async function writeBotImport(w: BotImportWriter, result: Extract<BotImpo
         if (!cur.bot) return false;
         before = snapshot(cur);
         applyImportedBot(cur, conv, entry, now);
+        return true;
       });
       if (!stored || !before) throw new Error("it is no longer here. Preview the pack again");
       done.push({ conv, before });
@@ -76,7 +77,7 @@ export async function writeBotImport(w: BotImportWriter, result: Extract<BotImpo
       const left: string[] = [];
       for (const d of done.reverse()) {
         const before = d.before;
-        const undone = before ? w.update(d.conv.id, (cur) => restore(cur, before)) : w.remove(d.conv.id);
+        const undone = before ? w.update(d.conv.id, (cur) => { restore(cur, before); return true; }) : w.remove(d.conv.id);
         await undone.catch(() => left.push(d.conv.title));
       }
       left.reverse();

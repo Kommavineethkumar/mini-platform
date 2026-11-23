@@ -2175,7 +2175,7 @@ export default {
     // every bot of the pack or none (`BotImportError`, a conflict, names the bot that stopped it)
     await writeBotImport({
       create: (conv) => store.saveConversation(conv),
-      update: (id, fn) => updateBotRecord(store, id, fn),
+      update: (id, fn) => updateBotRecord(store, id, (c) => (fn(c) ? undefined : false)),
       remove: (id) => store.deleteConversation(id),
     }, result);
     const seeded: string[] = [];

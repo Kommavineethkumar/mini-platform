@@ -190,15 +190,14 @@ describe("Bot Studio 2.0: packs", () => {
     // Scout starts a run after the preview: its claim is held
     data.set(`conv-lock:${id}`, { id: "run_live", at: 1 });
     await click("Apply import (2)", root, 120);
-    const alert = root.querySelector(".bsx-pack-import .bs-error")!;
-    expect(alert.textContent).toBe("Scout is busy right now, so nothing was imported. Import again when it is idle.");
+    expect(root.querySelector(".bsx-pack-import .bs-error")?.textContent).toBe("Scout is busy right now, so nothing was imported. Import again when it is idle.");
     expect(stored(data, id).botRole).toBe("Researcher");
     expect(c.state.convs.filter((x) => x.bot)).toHaveLength(bots);
     expect([...data.keys()].filter((k) => k.startsWith("conv:") && (data.get(k) as { title?: string }).title === "Night Owl")).toEqual([]);
     // the plan is still on screen, and applying it again works once Scout is idle
     data.delete(`conv-lock:${id}`);
     await click("Apply import (2)", root, 120);
-    expect(root.querySelector(".bsx-pack-import .bs-ok")!.textContent).toContain("1 new, 1 updated");
+    expect(root.querySelector(".bsx-pack-import .bs-ok")?.textContent).toContain("1 new, 1 updated");
     expect(stored(data, id).botRole).toBe("Lead researcher");
     expect(c.state.convs.filter((x) => x.title === "Night Owl")).toHaveLength(1);
   });

@@ -88,7 +88,7 @@ export async function applyBotImport(c: Controller, result: Extract<BotImportRes
   // every bot of the pack or none: a bot that cannot be written (it is running, storage refused) undoes the ones before it
   const written = await writeBotImport({
     create: (conv) => c.store.saveConversation(conv),
-    update: (id, fn) => c.store.withBotLock(id, () => c.store.modifyConversation(id, fn), true),
+    update: (id, fn) => c.store.withBotLock(id, () => c.store.modifyConversation(id, (cur) => (fn(cur) ? undefined : false)), true),
     remove: (id) => c.store.deleteConversation(id),
   }, result).catch(async (e: unknown) => {
     // bots the undo could not put back are in storage: the list shows them

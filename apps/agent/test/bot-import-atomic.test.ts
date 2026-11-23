@@ -86,7 +86,8 @@ describe("writing a pack import", () => {
     writer.update = async (id, fn) => {
       const r = await base(id, fn);
       // a run finishes on Alpha right after the import changed it
-      if (id === "b_a" && kv.get("b_a")?.botRole === "Alpha from the pack") kv.set("b_a", { ...kv.get("b_a")!, lastStatus: "done", botHealth: { consecutiveFailures: 0, totalRuns: 1, successRuns: 1, failedRuns: 0 } });
+      const changed = kv.get("b_a");
+      if (id === "b_a" && changed?.botRole === "Alpha from the pack") kv.set("b_a", { ...changed, lastStatus: "done", botHealth: { consecutiveFailures: 0, totalRuns: 1, successRuns: 1, failedRuns: 0 } });
       return r;
     };
     await expect(writeBotImport(writer, planned(["Alpha", "Beta"], here))).rejects.toBeInstanceOf(BotImportError);
@@ -94,12 +95,12 @@ describe("writing a pack import", () => {
   });
 
   it("stops when a bot the plan would change is no longer here, and changes nothing", async () => {
-    const here = [bot("b_a", "Alpha", { botRole: "Old role" }), bot("b_b", "Beta")];
-    const plan = planned(["Alpha", "Beta"], here);
-    const { kv, writer } = memory([here[0]!]);
+    const alpha = bot("b_a", "Alpha", { botRole: "Old role" });
+    const plan = planned(["Alpha", "Beta"], [alpha, bot("b_b", "Beta")]);
+    const { kv, writer } = memory([alpha]);
     const failure = await writeBotImport(writer, plan).catch((e: unknown) => e);
     expect((failure as Error).message).toBe("Nothing was imported. Beta could not be written: it is no longer here. Preview the pack again.");
-    expect(kv.get("b_a")).toEqual(here[0]);
+    expect(kv.get("b_a")).toEqual(alpha);
   });
 
   it("names the bots it could not put back, instead of saying nothing was imported", async () => {
