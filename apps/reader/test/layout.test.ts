@@ -110,6 +110,46 @@ describe("anchors", () => {
   it("scrollTopFor is 0 for a page without a box", () => expect(scrollTopFor(layoutPages(base), { page: 9, fy: 0.5 })).toBe(0));
 });
 
+describe("unequal rows and edge cases", () => {
+  // page 1 landscape (short), page 2 portrait (tall): each gets 600px of a 1236px pane
+  const mixed: LayoutInput = { ...base, pages: 2, spread: "two", pane: { w: 1236, h: 600 },
+    sizes: new Map([[1, { w: 792, h: 612 }], [2, { w: 612, h: 792 }]]) };
+
+  it("anchors on the row's first page even when only the taller partner is still below scrollTop", () => {
+    const l = layoutPages(mixed);
+    const [a, b] = l.boxes;
+    expect(a.h).toBeLessThan(b.h);
+    const t = a.y + a.h + 8; // past the short page's bottom, inside the row
+    expect(t).toBeLessThan(b.y + b.h);
+    expect(anchorAt(l, t).page).toBe(1);
+    const inside = a.y + a.h / 2;
+    expect(Math.abs(scrollTopFor(l, anchorAt(l, inside)) - inside)).toBeLessThan(1);
+  });
+  it("centres the shorter page vertically in its row", () => {
+    const [a, b] = layoutPages(mixed).boxes;
+    expect(a.y).toBeCloseTo(b.y + (b.h - a.h) / 2, 5);
+  });
+  it("fit page on a short pane limits height by MIN_FIT", () => {
+    const b = layoutPages({ ...base, fit: "page", pane: { w: 824, h: 100 } }).boxes[0];
+    expect(b.h).toBeCloseTo(240, 5);
+  });
+  it("one-page mode clamps current to the first and last row", () => {
+    const four = { ...base, pages: 4, scroll: "page" } as const;
+    expect(layoutPages({ ...four, current: 0 }).boxes.map((b) => b.page)).toEqual([1]);
+    expect(layoutPages({ ...four, current: 9 }).boxes.map((b) => b.page)).toEqual([4]);
+  });
+  it("vertical height is the last row's bottom plus PAD", () => {
+    const l = layoutPages(base);
+    const last = l.boxes[l.boxes.length - 1];
+    expect(l.height).toBeCloseTo(last.y + last.h + 12, 5);
+  });
+  it("a lone last page is as wide as a page in a full row", () => {
+    const sizes = new Map([[1, { w: 612, h: 792 }]]);
+    const b = layoutPages({ ...base, pages: 3, sizes, spread: "two", pane: { w: 1236, h: 600 } }).boxes;
+    expect(b[2].w).toBe(b[0].w);
+  });
+});
+
 describe("pageAt", () => {
   it("returns the page under the pane centre, or the nearest box", () => {
     const l = layoutPages(base);

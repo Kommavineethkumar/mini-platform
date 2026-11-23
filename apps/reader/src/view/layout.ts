@@ -144,8 +144,12 @@ export function layoutPages(i: LayoutInput): Layout {
 export function anchorAt(l: Layout, scrollTop: number): Anchor {
   if (l.boxes.length === 0) return { page: 1, fy: 0 };
   const top = finite(scrollTop, 0);
-  const box = l.boxes.find((b) => b.y + b.h > top);
-  if (!box) return { page: l.boxes[l.boxes.length - 1].page, fy: 1 };
+  // First row whose bottom edge (its tallest box) is below scrollTop; anchor on that row's first page.
+  const bottoms = new Map<number, number>();
+  for (const b of l.boxes) bottoms.set(b.row, Math.max(bottoms.get(b.row) ?? -Infinity, b.y + b.h));
+  const row = l.boxes.find((b) => (bottoms.get(b.row) ?? -Infinity) > top)?.row;
+  if (row === undefined) return { page: l.boxes[l.boxes.length - 1].page, fy: 1 };
+  const box = l.boxes.filter((b) => b.row === row).reduce((a, b) => (b.page < a.page ? b : a));
   return { page: box.page, fy: clamp((top - box.y) / box.h, 0, 1) };
 }
 
