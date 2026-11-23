@@ -161,3 +161,36 @@ Also committed in this phase: the two addenda (`f7f48057` parity, `61d9cc89` Ope
 - The profile opens from the header, the empty chat and the bot's turns. It does not open from rows that already do something else when chosen (the chat list, the Studio's bot list, the Fleet, the command palette, a "Working on" piece): a button inside a button is not valid, and each row keeps its own action. The design says "anywhere"; whether those rows should gain a separate way in is the owner's call.
 - A bot's "about" paragraph is shown on the profile when it has one, but nothing in the app sets it yet. It arrives with the Profile tab in Phase 6.
 - "Edit profile" (header menu) and the profile's Edit still open Bot settings. The Profile tab with a live preview is Phase 6.
+
+## Phase 5: Bots home (done)
+
+| Sub-phase | Commit | What |
+|---|---|---|
+| 5a | `b8cbcd4e` | The roster in words, with no screen: one card per bot (the state its avatar draws, a status line, the last thing it said, when it was last active) and the order the cards come in. |
+| (fix) | `75410768` | Found while building 5b: the 24 classes the create flow (4c) names had no rule in any stylesheet, so the flow drew as bare, unstyled controls. They now have rules made of kit tokens, and a test holds every class a bot screen names to a rule. |
+| 5b | `722c89b3` | The Bots page. A header button that is there before any bot exists. With no bot: what a bot is in one sentence, New bot, and the templates. With bots: a card each (avatar in its live state, name, line, what it is doing, the last thing it said), the ones that need the person first; a card opens that bot's chat. Templates stay under the cards. |
+| 5c | `b73bd045` | Mail and Work are in the header before a bot exists, and their empty pages say what they are for and offer New bot. The chat list's empty Bots filter offers New bot beside the way back to all chats. |
+| 5d | `6db0ab75` | Audit P6: in the Fleet, a bot whose triggers are all switched off reads Paused, not Healthy. A bot with no trigger is On demand and is no longer counted as running by itself. |
+| 5e | `ea8995af` | Parity addendum item D: "Your bots" on the screen with no chat open. Each bot's avatar in its live state with its name, the most recently active first; choosing one opens its chat. |
+
+**Decisions the design left open**
+- A card's status line says one thing, in this order: what the bot needs from the person, what it is working on, what is wrong, then "Next run ..." when a schedule that is switched on has a next time, then "Last active ...", then "No runs yet".
+- "Last active" is the later of the bot's last run and the last message in its chat. Editing a bot's settings does not count as activity.
+- The last thing a bot said is its own last words only (not the person's message, not a tool's output), on one line, cut to 140 characters.
+- The roster's order: needs the person, working, in trouble, the rest, bots put away last; within a group the most recently active first, and a bot nothing has happened to after those, newest made first.
+- The Bots page reads every bot's stored record again when a bot is made, changed or removed. If that read fails the page says so and offers Try again; it never shows "No bots yet" for a list it could not read. If a later read fails, the cards already shown stay, under a line saying they may be out of date.
+- The row on the empty chat screen shows six bots, then one more chip, "All N bots", which opens the Bots page. Bots put away are left out of the row (they are still on the Bots page). The row uses a different order from the Bots page on purpose: the addendum asks for most recently active first there.
+- If the list of bots cannot be read, the empty chat screen shows no row and no error. The Bots page is where that failure is said.
+- The Fleet's counts now have On demand as its own count, so every bot is in exactly one of Running by themselves, On demand and Paused.
+
+**Verified**
+- Typecheck: Agent pass. Tests: Agent 145 files pass, 2 skipped; 2316 tests pass, 5 skipped. Each new test was run and seen to fail before the code that makes it pass was written. Lint ratchet: ok (biome 12352, clippy 98); the baseline fell by three in this phase.
+- The plan's "done when" for this phase (tests cover ordering, each status line, and the empty state): ordering and every status line in `bot-roster`; the empty state, the cards and opening a chat in `bot-home`.
+- The kit was not touched in this phase, so its tests were not re-run and `docs/CHANGE_REQUESTS.md` has no new entry.
+- New test files: `bot-roster`, `bot-styles`, `bot-home`, `bot-entry`, `bot-fleet`, `bot-hero`.
+
+**Not done, and why**
+- Not looked at in a real browser. The create flow's layout fix (`75410768`) in particular is checked only by a test that every class has a rule made of tokens; whether the form and its preview look right side by side has not been seen. Phase 8.
+- The create flow was committed in Phase 4 without styles and the Phase 4 entry above did not say so, because it was not known then. No DOM test could have caught it: the test environment does not apply stylesheets.
+- The Bots page does not refresh while it is open and nothing changes in the chat list: a bot's "Next run" time is worked out when the page is drawn, so a page left open past that time shows it until something else redraws the page.
+- Parity addendum item E (many chats per bot) is an assessment, not a build; it is written in Phase 8 with the final report.
