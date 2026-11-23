@@ -58,7 +58,7 @@
     {
       "id": "agent.bot.create.v1",
       "title": "Create an agent bot",
-      "description": "Creates a persistent bot conversation with optional role instructions, mode, models, allowed action patterns, a schedule hint, a persona, run limits, skills, triggers and handoffs to other bots.",
+      "description": "Creates a persistent bot conversation with optional role instructions, mode, models, allowed action patterns, a schedule hint, a persona, run limits, skills, triggers, handoffs to other bots, and an identity (tagline, about, greeting, starters and a look).",
       "input": {
         "type": "object",
         "properties": {
@@ -121,6 +121,25 @@
                 "maxHops": { "type": "integer", "minimum": 1, "maximum": 3, "description": "Most handoffs in a row this rule may extend a chain to (at most 3)." }
               },
               "required": ["targetBotId"]
+            }
+          },
+          "identity": {
+            "type": "object",
+            "description": "Who the bot is to the person meeting it. Shown to people only; it is not part of what the model is told.",
+            "properties": {
+              "tagline": { "type": "string", "maxLength": 80, "description": "One line under the bot's name." },
+              "about": { "type": "string", "maxLength": 400, "description": "A short paragraph for the bot's profile." },
+              "greeting": { "type": "string", "maxLength": 600, "description": "The bot's first words in an empty chat." },
+              "starters": { "type": "array", "maxItems": 4, "items": { "type": "string", "minLength": 1, "maxLength": 120 }, "description": "Suggested first messages." },
+              "look": {
+                "type": "object",
+                "description": "How the bot's generated avatar is drawn. A picture cannot be set through this action.",
+                "properties": {
+                  "seed": { "type": "string", "maxLength": 64, "description": "What the artwork is drawn from. Defaults to the bot's id." },
+                  "hue": { "type": "integer", "minimum": 0, "maximum": 359 },
+                  "glyph": { "type": "string", "description": "One character or emoji drawn in place of the artwork." }
+                }
+              }
             }
           }
         },
@@ -2186,7 +2205,7 @@
           "q": {
             "type": "string",
             "maxLength": 500,
-            "description": "Words that must all appear in the bot's name or role."
+            "description": "Words that must all appear in the bot's name, role or tagline."
           },
           "query": {
             "type": "string",
@@ -2222,6 +2241,10 @@
                 },
                 "role": {
                   "type": "string"
+                },
+                "tagline": {
+                  "type": "string",
+                  "description": "The one line under the bot's name, when it has one."
                 },
                 "mode": {
                   "type": "string",

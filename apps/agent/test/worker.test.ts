@@ -500,6 +500,48 @@ describe("agent.conversations.search.v1", () => {
   });
 });
 
+describe("a bot's identity through the worker's actions", () => {
+  const identity = { tagline: "Reads your pull requests", about: "Careful and blunt.", greeting: "Paste a diff.", starters: ["Review my last commit"], look: { seed: "s1", hue: 210, glyph: "R" } };
+
+  it("agent.bot.create.v1 saves a tagline, an about, first words, starters and a look", async () => {
+    const { ctx, kv } = fakeCtx([]);
+    const made = await worker["agent.bot.create.v1"]({ title: "Reviewer", role: "Code reviewer", identity }, ctx as never);
+    expect(kv.get(`conv:${made.conversationId}`)).toMatchObject({ bot: true, botIdentity: identity });
+    const plain = await worker["agent.bot.create.v1"]({ title: "Plain" }, ctx as never);
+    expect("botIdentity" in (kv.get(`conv:${plain.conversationId}`) as object)).toBe(false);
+    const empty = await worker["agent.bot.create.v1"]({ title: "Empty", identity: { tagline: "  ", starters: [] } }, ctx as never);
+    expect("botIdentity" in (kv.get(`conv:${empty.conversationId}`) as object)).toBe(false);
+  });
+
+  it("agent.bot.create.v1 never says a picture is stored: an action cannot store one", async () => {
+    const { ctx, kv } = fakeCtx([]);
+    const made = await worker["agent.bot.create.v1"]({ title: "Pictured", identity: { tagline: "Has a face", look: { hue: 12, picture: true } } }, ctx as never);
+    expect((kv.get(`conv:${made.conversationId}`) as Conversation).botIdentity).toEqual({ tagline: "Has a face", look: { hue: 12 } });
+  });
+
+  it("agent.bot.create.v1 refuses an identity over its limits or of the wrong shape, and makes no bot", async () => {
+    const { ctx, kv } = fakeCtx([]);
+    for (const bad of [{ tagline: "x".repeat(81) }, { starters: ["a", "b", "c", "d", "e"] }, { look: { hue: 360 } }, "a tagline", ["a"]]) {
+      await expect(worker["agent.bot.create.v1"]({ title: "Bad", identity: bad } as never, ctx as never)).rejects.toMatchObject({ code: "invalid_input" });
+    }
+    expect([...kv.keys()].filter((k) => k.startsWith("conv:"))).toEqual([]);
+  });
+
+  it("agent.bots.list.v1 gives each bot's tagline and finds a bot by it", async () => {
+    const { ctx, kv } = fakeCtx([]);
+    seedChats(kv, [
+      chat("b_rev", "Reviewer", 300, [], { bot: true, botRole: "Code reviewer", botIdentity: identity }),
+      chat("b_plain", "Helper", 200, [], { bot: true, botRole: "Helps" }),
+    ]);
+    const { bots } = await worker["agent.bots.list.v1"]({}, ctx as never);
+    expect(bots.map((b) => [b.id, b.tagline])).toEqual([["b_rev", "Reads your pull requests"], ["b_plain", undefined]]);
+    expect("tagline" in (bots[1] ?? {})).toBe(false);
+    expect((await worker["agent.bots.list.v1"]({ q: "pull requests" }, ctx as never)).bots.map((b) => b.id)).toEqual(["b_rev"]);
+    // the first words and the starters are not searched: they say what to ask, not what the bot is
+    expect((await worker["agent.bots.list.v1"]({ q: "diff" }, ctx as never)).bots).toEqual([]);
+  });
+});
+
 describe("agent.bots.list.v1", () => {
   const dead = (id: string, conversationId: string, status: DeadLetterEntry["status"]): DeadLetterEntry => ({ id, conversationId, source: "webhook", prompt: "p", error: "e", failedAt: 1, attempts: 1, status });
   const seed = (kv: Map<string, unknown>) => {

@@ -1,7 +1,7 @@
 // What runs a bot by itself, apart from the loop: starter templates and personas, which trigger a firing selects and
 // what prompt it renders, the idempotency and runs-per-hour ledgers, health and the circuit breaker, the dead-letter
 // queue of runs that failed for good, and handoffs to other bots after a run. Pure apart from the KvStore it is given.
-import { BOT_BOUNDS, DEFAULT_CIRCUIT_THRESHOLD, MAX_HANDOFF_HOPS, clampBotBound } from "./bot-limits";
+import { BOT_BOUNDS, DEFAULT_CIRCUIT_THRESHOLD, MAX_HANDOFF_HOPS, clampBotBound, clampBotIdentity } from "./bot-limits";
 import { AgentStore, K, updateKvAtomic } from "./store";
 import type { BotHandoffRule, BotHealth, BotPersonaPreset, BotTestOutput, BotTrigger, BotTriggerInput, BotTriggerOutput, Conversation, DeadLetterEntry, KvStore, Mode, Run, RunStatus, Thinking } from "./types";
 
@@ -1628,6 +1628,8 @@ export interface BotRuntimeState {
   id: string;
   title: string;
   role: string;
+  /** The one line under its name, when it has one. */
+  tagline?: string;
   /** The mode its turns run in (a bot without one reads only). */
   mode: Mode;
   /** Not archived. */
@@ -1644,7 +1646,7 @@ export interface BotRuntimeState {
   updatedAt: number;
 }
 
-export type BotRuntimeSource = Pick<Conversation, "id" | "title" | "updatedAt" | "botRole" | "botMode" | "archived" | "botHealth" | "botTriggers" | "lastStatus">;
+export type BotRuntimeSource = Pick<Conversation, "id" | "title" | "updatedAt" | "botRole" | "botMode" | "archived" | "botHealth" | "botTriggers" | "lastStatus" | "botIdentity">;
 
 /** Open dead letters (pending or retrying) per bot. */
 export function openDeadLettersByBot(list: readonly DeadLetterEntry[]): Map<string, number> {
@@ -1663,10 +1665,12 @@ export function botRuntimeOf(c: BotRuntimeSource, deadLetterCount = 0): BotRunti
   const triggers = Array.isArray(c.botTriggers) ? c.botTriggers : [];
   const triggerCount = triggers.filter((t) => t?.enabled).length;
   const circuitState = botCircuitState(c.botHealth);
+  const tagline = clampBotIdentity(c.botIdentity)?.tagline;
   return {
     id: c.id,
     title: c.title,
     role: c.botRole ?? "",
+    ...(tagline ? { tagline } : {}),
     mode: c.botMode ?? "read",
     enabled: !c.archived,
     paused: circuitState === "open" || (triggers.length > 0 && triggerCount === 0),

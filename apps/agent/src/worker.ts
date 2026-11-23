@@ -38,7 +38,7 @@ import { appendBotRunLedger, findBotRunEntry, ledgerEntryFromRun, listBotRunLedg
 import { applyImportedBot, exportBotPack, importBotPack } from "./core/bot-pack";
 import { botMemoryKey, deleteBotMemoryEntry, flattenBotMemory, markBotSeenIds, patchBotMemoryObject, readBotMemoryDoc, setBotMemoryEntry, writeBotMemoryDoc } from "./core/bot-state";
 import { runBotSandboxTest } from "./core/bot-test";
-import { BOT_LIMITS, checkBotBound, isBotPersona, isBotScope, isBotTriggerKind, markTriggerMaker, parseBotHandoffs, parseBotSkills, parseBotTriggers } from "./core/bot-limits";
+import { BOT_LIMITS, checkBotBound, isBotPersona, isBotScope, isBotTriggerKind, markTriggerMaker, parseBotHandoffs, parseBotIdentity, parseBotSkills, parseBotTriggers, portableBotIdentity } from "./core/bot-limits";
 import { HeadlessControl, remoteSteers, withRemoteSteer, withoutRemoteSteers, type RemoteCommand } from "./core/control";
 import { RunGuard, stricterMode } from "./core/guard";
 import { botStateKey, clearBotState, errMessage, keptClaimOf, readBotState, runTurn, type BotClaimThrown, type TurnResult } from "./core/loop";
@@ -1671,7 +1671,7 @@ export default {
     title?: string; role?: string; instructions?: string; mode?: Mode; model?: string; allowedActions?: string[]; triageModel?: string; scheduleHint?: string;
     botRole?: string; botInstructions?: string; botMode?: Mode; botModel?: string; botAllowedActions?: string[];
     persona?: BotPersonaPreset; fallbackModel?: string; thinking?: Thinking; maxSteps?: number; tokenBudget?: number; maxRunsPerHour?: number; circuitThreshold?: number;
-    skills?: string[]; triggers?: unknown[]; handoffs?: unknown[]; mayAssign?: boolean;
+    skills?: string[]; triggers?: unknown[]; handoffs?: unknown[]; mayAssign?: boolean; identity?: unknown;
   }, ctx: WorkerCtx) {
     const title = typeof input?.title === "string" ? input.title.trim().slice(0, 120) : "";
     if (input?.mayAssign !== undefined && typeof input.mayAssign !== "boolean") throw invalid("mayAssign must be true or false");
@@ -1705,6 +1705,10 @@ export default {
     if (triggers && !triggers.ok) throw invalid(triggers.error);
     const handoffs = input.handoffs === undefined ? undefined : parseBotHandoffs(input.handoffs, newId);
     if (handoffs && !handoffs.ok) throw invalid(handoffs.error);
+    const parsedIdentity = parseBotIdentity(input.identity);
+    if (!parsedIdentity.ok) throw invalid(parsedIdentity.error);
+    // An action carries no picture, so the new bot never says it has one stored.
+    const identity = portableBotIdentity(parsedIdentity.value);
     const platform = createWorkerPlatform(ctx);
     const now = Date.now();
     const fallbackModel = trimmed(input.fallbackModel, BOT_LIMITS.model);
@@ -1733,6 +1737,7 @@ export default {
       ...(triggers?.ok && triggers.value.length ? { botTriggers: markTriggerMaker(triggers.value, notOwner(ctx)) } : {}),
       ...(handoffs?.ok && handoffs.value.length ? { botHandoffs: handoffs.value } : {}),
       ...(input.mayAssign ? { botMayAssign: true } : {}),
+      ...(identity ? { botIdentity: identity } : {}),
     };
     // The bot is saved once. An index entry that fails after the save is reported here, not retried as a second save:
     // the chat was marked before its save, so the next list brings it in (`AgentStore.reconcileIndex`).
@@ -2401,7 +2406,7 @@ export default {
     const words = searchWords(searchQuery(input));
     if (input?.includeDisabled !== undefined && typeof input.includeDisabled !== "boolean") throw invalid("includeDisabled must be true or false");
     const bots = await readBotRuntime(createWorkerPlatform(ctx).store, { includeDisabled: input?.includeDisabled === true });
-    const matching = words.length ? bots.filter((b) => words.every((w) => `${b.title}\n${b.role}`.toLowerCase().includes(w))) : bots;
+    const matching = words.length ? bots.filter((b) => words.every((w) => `${b.title}\n${b.role}\n${b.tagline ?? ""}`.toLowerCase().includes(w))) : bots;
     return { bots: matching.slice(0, clampInt(input?.limit, 1, 200, 50)) };
   },
 };
