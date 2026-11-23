@@ -71,3 +71,32 @@ No test fails at the baseline.
 **Not done, and why**
 - `packages/catalog.json` is not updated: it is rewritten by `pnpm build` for every package and the committed copy was already behind before this work. The Agent's manifest did change (the create input and the import plan), so the catalog needs a rebuild at merge. Follow-up.
 - The "compile error when a field is missing from the table" is enforced by the type, not by a test that tries to compile a broken file. I checked it by hand while adding `botIdentity` (the typecheck failed until the table had the entry).
+
+## Phase 2: The avatar (done)
+
+| Sub-phase | Commit | What |
+| --- | --- | --- |
+| 2a | `89700a55`, `de35ec41`, `fa6dc430` | Kit: `botLook(seed, hue?)` (pure, same seed gives the same orb) and `BotAvatar` (seed, hue, glyph, picture, state, size, label). Six states told apart by shape as well as colour: idle, thinking, working, needs-you, trouble, paused. Sizes from 16 px to 96 px; at 24 px and under it draws flat. Loops stop under Reduce Motion and in a hidden frame. |
+| 2b | `75d50bbf` | Agent: `botActivity(view, bot)` gives one of the six states from the bot's runs, health and triggers, and `botAvatarOf(view, bot)` is the one resolver from a bot to what its avatar draws. The boolean `botWorking` is gone. |
+| 2c | `b00a2b9a`, `76ff516a`, `83986d15` | The avatar at every place the Agent app names a bot: chat list, header, panel switcher, Bot Studio, the new-bot preview, command palette, @ mention menu, Mail, Work, hand-off cards, the Inspector's Bot tab. The letter tile and its CSS are removed. A new bot is saved with the face its preview showed. |
+| 2d | `5b4bd974` | A bot's own picture: cut to the middle square and made small in the browser (192 px, at most 64 KiB, WebP then JPEG), kept under its own key `bot-pic:<id>` which is in `convKeys`, so it is deleted with the bot. The record only carries `look.picture: true`. |
+
+**Decisions the design left open**
+- The picture is 192 px a side (the largest avatar, 96 px, at two pixels to the point) and at most 64 KiB. If the first encoding is heavier, it steps down (JPEG, then 128 px, then 96 px) and refuses the file only when the last step is still too heavy.
+- Saving order is: write the picture, then mark the record. If the record cannot be marked (the bot is in the middle of a run, or was deleted), the key is put back as it was. Clearing is the other way round: unmark, then delete.
+- A view reads a picture only for a listed bot whose record says it has one, once, and again when the view comes back into sight (for a picture changed in another view). A stored value that is not a small image data URL is not drawn.
+- Setting a picture while the bot is running fails with the same message as any other Bot Studio edit made during a run.
+- The avatar's loops are written inside `:where()` so the Reduce Motion and hidden-frame stops win by weight; no new `!important` was added.
+
+**Verified**
+- Typecheck: Agent pass, kit pass.
+- Tests, Agent: 124 files pass, 2 skipped; 2032 tests pass, 5 skipped. New files: `bot-activity` (22), `bot-face-sites` (7), `bot-picture` (18); changed cases in `bot-ui`, `ui-wave2`, `work-view`, `ui-polish`.
+- Tests, kit: 19 files, 308 tests pass, of which `botAvatar.test.tsx` is 30.
+- Each new test was run and seen to fail before the code that makes it pass was written.
+- Lint ratchet: ok (biome 12368, clippy 98). The baseline fell by three when the letter tile went and was updated.
+- Seen in a real Chrome (not only in tests): the six states at every size in light and dark (`shots/2a-avatar-sheet.png`), and that the loops stop under Reduce Motion and when the frame is hidden.
+
+**Not done, and why**
+- There is no button yet that sets or clears a picture. `setBotPicture` and `clearBotPicture` exist on the controller and are tested; the control arrives with the profile editor (Phases 4 and 6).
+- The picture path was tested with a stubbed `createImageBitmap` and `OffscreenCanvas` (happy-dom has neither). Real decoding and encoding in a browser is not yet checked; it is on the Phase 8 list.
+- Other apps still draw bots their old way; that is Phase 7.
