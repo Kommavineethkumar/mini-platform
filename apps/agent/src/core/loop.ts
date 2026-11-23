@@ -18,7 +18,7 @@ import { capText, computeUnifiedDiff } from "./diff";
 import { addFile, fileRecord, writePath } from "./files";
 import { RunGuard, inspectResult, isBlockedByDialog, stricterMode, withoutEnvelope, wrapUntrusted } from "./guard";
 import { completeGoal, shouldContinue, updateGoal } from "./goal";
-import { DEFAULT_MEMORY_CONFIG, MemoryEngine, type MemoryContext } from "./memory";
+import { DEFAULT_MEMORY_CONFIG, MemoryEngine, runDream, type MemoryContext } from "./memory";
 import { simulateDryRunTool } from "./permissions";
 import { OUTPUT_REF, readOutputForModel, readStepOutput, spillOutput } from "./output-spill";
 import { isProjectInstructionPath, loadProjectInstructions, projectTokens } from "./project-context";
@@ -1357,6 +1357,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
       }
       // What the model was shown and the run finished with is reinforced; what nobody used fades (MEM4).
       if (status === "done") await memory.noteUsed([...core.ids, ...recalled.ids], memCtx).catch(() => undefined);
+      // The day's tidy of memory (the Dream pass) rides on a finished task of the person's own chat. It starts once the
+      // answer is out and is not waited for; it runs at most once a day, stays within this run's cost limit, and
+      // `runDream` never rejects.
+      if (status === "done" && !isSub) void runDream(memory, (req, s) => pricedPlatform.complete(req, s), memCtx, { provider: activeProvider, model: activeModel, now });
     }
     island("done", status === "done" ? `${run.title} · done` : status === "stopped" ? `${run.title} · stopped` : `${run.title} · failed`);
     return { run: structuredCopy(run), conversation: structuredCopy(conv!), text };
