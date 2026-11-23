@@ -76,6 +76,12 @@ const settle = async (ms = 30) => { await act(async () => { await new Promise((r
 const sheet = () => root.querySelector<HTMLElement>('.mini-sheet[aria-label="Bot Studio"]')!;
 const btn = (text: string, within: ParentNode = root) => [...within.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 const byLabel = <T extends Element = HTMLElement>(label: string) => root.querySelector<T>(`[aria-label="${label}"]`);
+/** Save on the Automation tab: what was added, removed or switched there is written only now. */
+const saveAutomation = async () => {
+  const save = btn("Save automation");
+  if (!save) throw new Error("No Save button on the Automation tab");
+  await act(async () => { save.click(); await new Promise((r) => setTimeout(r, 30)); });
+};
 const type = async (el: HTMLInputElement | HTMLTextAreaElement, v: string) => { await act(() => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); }); };
 /** The control a visible `<label class="lbl" for>` names. */
 const field = <T extends HTMLElement = HTMLInputElement>(label: string) => {
@@ -252,6 +258,9 @@ describe("Bot Studio v2: Triggers & Handoffs", () => {
     await choose("If a firing was missed", "run_once");
     await choose("If over the run limit", "skip");
     await act(async () => { btn("Add trigger")!.click(); await new Promise((r) => setTimeout(r, 30)); });
+    // nothing is written until Save
+    expect(stored(data, id).botTriggers).toBeUndefined();
+    await saveAutomation();
     expect(stored(data, id).botTriggers).toEqual([expect.objectContaining({ kind: "webhook", label: "Deploys", enabled: true, eventTopic: "deploy.finished", filter: { status: "failed", branch: "main" }, stopCondition: "the deploy is green again", missedPolicy: "run_once", limitPolicy: "skip" })]);
     // an event trigger needs its topic, and a filter must be key=value
     await choose("Trigger kind", "event");
@@ -263,12 +272,18 @@ describe("Bot Studio v2: Triggers & Handoffs", () => {
     expect(panel("triggers").querySelector('[role="alert"]')!.textContent).toContain("not key=value");
     await type(byLabel<HTMLInputElement>("Only when it contains")!, "");
     await act(async () => { btn("Add trigger")!.click(); await new Promise((r) => setTimeout(r, 30)); });
-    expect(stored(data, id).botTriggers.map((t: any) => t.kind)).toEqual(["webhook", "event"]);
+    expect(stored(data, id).botTriggers).toHaveLength(1);
+    await saveAutomation();
+    expect(stored(data, id).botTriggers.map((t: { kind: string }) => t.kind)).toEqual(["webhook", "event"]);
     expect(root.querySelectorAll(".bs-trigger-card")).toHaveLength(2);
     await act(async () => { byLabel<HTMLButtonElement>("Disable trigger: Deploys")!.click(); await new Promise((r) => setTimeout(r, 30)); });
+    expect(stored(data, id).botTriggers[0].enabled).toBe(true);
+    await saveAutomation();
     expect(stored(data, id).botTriggers[0].enabled).toBe(false);
     await act(async () => { byLabel<HTMLButtonElement>("Delete trigger: Deploys")!.click(); await new Promise((r) => setTimeout(r, 30)); });
-    expect(stored(data, id).botTriggers.map((t: any) => t.kind)).toEqual(["event"]);
+    expect(stored(data, id).botTriggers.map((t: { kind: string }) => t.kind)).toEqual(["webhook", "event"]);
+    await saveAutomation();
+    expect(stored(data, id).botTriggers.map((t: { kind: string }) => t.kind)).toEqual(["event"]);
   });
 
   it("adds a bot-to-bot handoff with a keyword, an instruction and a hop limit", async () => {
@@ -284,9 +299,13 @@ describe("Bot Studio v2: Triggers & Handoffs", () => {
     await choose("Loop guard", "2");
     expect([...field<HTMLSelectElement>("Loop guard").options].map((o) => o.value)).toEqual(["1", "2", "3"]);
     await act(async () => { btn("Add handoff")!.click(); await new Promise((r) => setTimeout(r, 30)); });
+    expect(spy).not.toHaveBeenCalled();
+    await saveAutomation();
     expect(stored(data, id).botHandoffs).toEqual([expect.objectContaining({ targetBotId: relay, targetBotTitle: "Relay", on: "keyword", keyword: "needs-review", instruction: "Review what Scout found", maxHops: 2 })]);
     expect(root.querySelector(".bs-handoff-row")!.textContent).toContain("On keyword “needs-review” → hand off to Relay");
     await act(async () => { byLabel<HTMLButtonElement>("Delete handoff to Relay")!.click(); await new Promise((r) => setTimeout(r, 30)); });
+    expect(stored(data, id).botHandoffs).toHaveLength(1);
+    await saveAutomation();
     expect(stored(data, id).botHandoffs).toBeUndefined();
   });
 });

@@ -102,8 +102,12 @@ export function studioHarness() {
     return el;
   };
   const tabs = () => [...root.querySelectorAll<HTMLButtonElement>('.bs-tabs [role="tablist"] [role="tab"]')];
+  /** A tab's own name: what it is called, without the mark that says it holds unsaved changes. */
+  const tabName = (t: Element) => (t.textContent ?? "").replace(/•, unsaved changes$/, "").trim();
+  /** The names of the tabs that are marked as holding unsaved changes, in the order they are drawn. */
+  const unsavedTabs = () => tabs().filter((t) => t.querySelector(".bs-tab-mark")).map(tabName);
   const goTab = async (label: string) => {
-    const t = tabs().find((x) => x.textContent?.trim() === label);
+    const t = tabs().find((x) => tabName(x) === label);
     if (!t) throw new Error(`No tab named ${label}`);
     await act(async () => { t.click(); });
     await settle();
@@ -132,5 +136,5 @@ export function studioHarness() {
   };
   const stored = (data: Map<string, unknown>, id: string) => data.get(`conv:${id}`) as Record<string, unknown> | undefined;
 
-  return { root: () => root, settle, setup, patchBot, open, panel, tabs, goTab, sections, section, button, click, field, type, choose, stored };
+  return { root: () => root, settle, setup, patchBot, open, panel, tabs, unsavedTabs, goTab, sections, section, button, click, field, type, choose, stored };
 }

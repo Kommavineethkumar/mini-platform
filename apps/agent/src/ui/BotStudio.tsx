@@ -20,16 +20,19 @@ import { BotWorkSettings, WorkRulesEditor } from "./WorkView";
 import "./bots/bot-studio.css";
 import { Advanced } from "./bots/Advanced";
 import { BotCreate } from "./bots/Create";
-import { errText, saveErrorText } from "./bots/actions";
+import { errText } from "./bots/actions";
 import { BLANK_TEMPLATE } from "./bots/draft";
 import { FleetHome } from "./bots/Fleet";
 import { RunLedger } from "./bots/Ledger";
 import { MemoryInspector } from "./bots/Memory";
 import { ProfileTab } from "./bots/ProfileTab";
+import { SaveBar } from "./bots/SaveBar";
 import { ScopePicker } from "./bots/ScopePicker";
 import { PERSONAS, TRIAGE_HINT, botModelOptions } from "./bots/options";
 import { TestBench, type BenchSeed } from "./bots/TestBench";
 import { useBot } from "./bots/useBot";
+import { useDraft, useUnsavedMark } from "./bots/useDraft";
+import { type ListEdit, editList, listChanged, listToWrite, shownList } from "./bots/listDraft";
 import { EMPTY_CONDITIONS, HandoffConditions, NextRuns, TimeZoneSelect, TriggerSnippet, conditionsOf, handoffConditionWords, type HandoffConditionDraft } from "./bots/Workflow";
 
 /** A config edit. A v2 field set to `undefined` is cleared when the bot is saved. */
@@ -247,30 +250,32 @@ function HealthCard({ conv }: { conv: Conversation }) {
 const advancedInUse = (cfg: BotConfig) =>
   !!(cfg.fallbackModel || cfg.triageModel || cfg.thinking || cfg.scopes?.length || cfg.maxSteps !== undefined || cfg.tokenBudget || cfg.maxRunsPerHour || cfg.circuitThreshold !== undefined);
 
-function BuilderTab({ c, s, conv, onSaved }: { c: Controller; s: UiState; conv: Conversation; onSaved: () => void }) {
-  // Triggers and handoffs have their own tab and save at once, and the identity is not edited here: Behaviour never
-  // writes its older copy of them back.
-  const [cfg, setCfg] = useState<BotConfig>(() => { const { triggers: _t, handoffs: _h, identity: _i, ...rest } = configOf(conv); return rest; });
-  const [status, setStatus] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+const NO_EDITS: BotPatch = {};
+/** What Behaviour edits: the bot's own settings. Its triggers, handoffs and identity have their own tabs and are never written back from here. */
+const behaviourOf = (conv: Conversation): BotConfig => { const { triggers: _t, handoffs: _h, identity: _i, ...rest } = configOf(conv); return rest; };
+/** Whether the edits hold anything that differs from the bot (a setting typed back to what it was is not a change). */
+const editsChange = (cfg: BotConfig, edits: BotPatch) => (Object.keys(edits) as (keyof BotConfig)[]).some((k) => JSON.stringify(edits[k]) !== JSON.stringify(cfg[k]));
+
+function BuilderTab({ c, s, conv, onSaved, onDirty }: { c: Controller; s: UiState; conv: Conversation; onSaved: () => void; onDirty: (unsaved: boolean) => void }) {
+  // Nothing is written until Save. What is held is only what was changed here, laid over the bot as it is now; Save
+  // reads the bot again, so a setting changed elsewhere meanwhile (the chat's settings, another window) is kept.
+  const { draft: edits, waiting, change, discard, save: write, busy, error, saved } = useDraft<BotPatch>(conv, NO_EDITS);
+  const stored = behaviourOf(conv);
+  const cfg = merge(stored, edits);
+  const dirty = waiting && editsChange(stored, edits);
+  useUnsavedMark(dirty, onDirty);
   const running = !!s.sessions[conv.id]?.running;
   const idPrefix = `set-${conv.id}`;
-  const onChange = (p: BotPatch) => { setCfg((x) => merge(x, p)); setStatus(""); };
+  const onChange = (p: BotPatch) => change((x) => ({ ...x, ...p }));
   const fields = { s, cfg, onChange, idPrefix };
   const save = async () => {
-    setBusy(true);
-    setStatus("");
-    setError("");
-    try {
-      await c.updateBot(conv.id, cfg);
-      setStatus("Saved. The next run uses these settings.");
+    if (busy || !dirty || running) return;
+    await write(async (changes) => {
+      const fresh = await c.store.getConversation(conv.id);
+      if (!fresh?.bot) throw new Error("This bot no longer exists.");
+      await c.updateBot(conv.id, merge(behaviourOf(fresh), changes));
       onSaved();
-    } catch (e) {
-      setError(saveErrorText(e, conv.title));
-    } finally {
-      setBusy(false);
-    }
+    });
   };
   const persona = cfg.persona ?? "custom";
   const snippet = cfg.persona === "custom" ? CUSTOM_PERSONA_SNIPPET : personaPrompt(cfg.persona);
@@ -337,10 +342,7 @@ function BuilderTab({ c, s, conv, onSaved }: { c: Controller; s: UiState; conv: 
         <div class="bs-card"><MemoryInspector c={c} conv={conv} running={running} /></div>
       </div>
       <div class="muted bs-note">Bots share Agent permissions and workspace memory. Responsibilities run only while Mini is open.</div>
-      {running && <div class="muted bs-note" role="status">{conv.title} is working. Save when the run is done.</div>}
-      {error && <div role="alert" class="bs-error">{error}</div>}
-      {status && <div role="status" class="bs-ok">{status}</div>}
-      <div class="bs-savebar"><Button kind="primary" onClick={() => void save()} disabled={busy || running} title={running ? "Wait for the current run to finish" : undefined}>{busy ? "Saving…" : "Save bot settings"}</Button></div>
+      <SaveBar title={conv.title} label="Save bot settings" waiting={dirty} busy={busy} running={running} saved={saved ? "Saved. The next run uses these settings." : undefined} error={error} onSave={() => void save()} onDiscard={discard} />
     </div>
   );
 }
@@ -422,27 +424,12 @@ type NewTriggerKind = Exclude<BotTriggerKind, "schedule">;
 const NEW_TRIGGER_KINDS: { value: NewTriggerKind; label: string }[] = [{ value: "event", label: TRIGGER_KIND.event }, { value: "webhook", label: TRIGGER_KIND.webhook }, { value: "heartbeat", label: TRIGGER_KIND.heartbeat }, { value: "mention", label: TRIGGER_KIND.mention }];
 
 /** Saving the bot's whole trigger list, with the busy flag and error a card shows while it does. */
-function useTriggerSave(c: Controller, conv: Conversation, onChanged: () => void) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const save = async (next: BotTrigger[], after?: () => void) => {
-    setBusy(true);
-    setError("");
-    try {
-      await c.saveBotTriggers(conv.id, next);
-      after?.();
-      onChanged();
-    } catch (e) {
-      setError(saveErrorText(e, conv.title));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return { busy, error, setError, save };
-}
+/** How a card changes the triggers or the handoffs a person is editing: it is given the list as they see it and returns the list they want. */
+type EditTriggers = (change: (list: BotTrigger[]) => BotTrigger[]) => void;
+type EditHandoffs = (change: (list: BotHandoffRule[]) => BotHandoffRule[]) => void;
 
 /** One trigger: what it is, when it fires, and the switches to turn it off or take it away. */
-function TriggerRow({ t, conv, list, busy, save }: { t: BotTrigger; conv: Conversation; list: BotTrigger[]; busy: boolean; save: (next: BotTrigger[]) => Promise<void> }) {
+function TriggerRow({ t, conv, busy, edit }: { t: BotTrigger; conv: Conversation; busy: boolean; edit: EditTriggers }) {
   return (
     <div class="bsx-trigger">
       <div class={`bs-trigger-card${t.enabled ? "" : " off"}`}>
@@ -457,8 +444,8 @@ function TriggerRow({ t, conv, list, busy, save }: { t: BotTrigger; conv: Conver
             t.fireCount ? `fired ${t.fireCount}×` : "",
           ].filter(Boolean).join(" · ")}</span>
         </span>
-        <Toggle on={t.enabled} label={`${t.enabled ? "Disable" : "Enable"} trigger: ${t.label}`} disabled={busy} onChange={(on) => void save(list.map((x) => (x.id === t.id ? { ...x, enabled: on } : x)))} />
-        <IconButton icon="trash" label={`Delete trigger: ${t.label}`} disabled={busy} onClick={() => void save(list.filter((x) => x.id !== t.id))} />
+        <Toggle on={t.enabled} label={`${t.enabled ? "Disable" : "Enable"} trigger: ${t.label}`} disabled={busy} onChange={(on) => edit((list) => list.map((x) => (x.id === t.id ? { ...x, enabled: on } : x)))} />
+        <IconButton icon="trash" label={`Delete trigger: ${t.label}`} disabled={busy} onClick={() => edit((list) => list.filter((x) => x.id !== t.id))} />
       </div>
       {t.kind === "schedule" && <NextRuns hint={t.scheduleHint} timeZone={t.timeZone} />}
       <TriggerSnippet botId={conv.id} trigger={t} />
@@ -466,8 +453,7 @@ function TriggerRow({ t, conv, list, busy, save }: { t: BotTrigger; conv: Conver
   );
 }
 
-function TriggersCard({ c, conv, onChanged }: { c: Controller; conv: Conversation; onChanged: () => void }) {
-  const list = conv.botTriggers ?? [];
+function TriggersCard({ conv, list, busy, edit }: { conv: Conversation; list: BotTrigger[]; busy: boolean; edit: EditTriggers }) {
   const others = list.filter((t) => t.kind !== "schedule");
   const [kind, setKind] = useState<NewTriggerKind>("event");
   const [label, setLabel] = useState("");
@@ -477,9 +463,10 @@ function TriggersCard({ c, conv, onChanged }: { c: Controller; conv: Conversatio
   const [stop, setStop] = useState("");
   const [missed, setMissed] = useState<"skip" | "run_once" | "each">("run_once");
   const [limit, setLimit] = useState<"wait" | "skip">("wait");
-  const { busy, error, setError, save } = useTriggerSave(c, conv, onChanged);
+  const [error, setError] = useState("");
   const usesTopic = kind === "event" || kind === "webhook";
   const add = () => {
+    setError("");
     const f = parseFilter(filter);
     if (!f.ok) { setError(f.error); return; }
     if (kind === "event" && !topic.trim()) { setError("Enter the event topic this trigger listens for."); return; }
@@ -490,13 +477,14 @@ function TriggersCard({ c, conv, onChanged }: { c: Controller; conv: Conversatio
       ...(prompt.trim() ? { prompt: prompt.trim() } : {}),
       ...(stop.trim() ? { stopCondition: stop.trim() } : {}),
     };
-    void save([...list, t], () => { setLabel(""); setTopic(""); setFilter(""); setPrompt(""); setStop(""); });
+    edit((now) => [...now, t]);
+    setLabel(""); setTopic(""); setFilter(""); setPrompt(""); setStop("");
   };
   return (
     <section class="bs-card" aria-label="Triggers">
       <div class="bs-card-title">Event, webhook, check-in &amp; @mention triggers</div>
       {others.length ? others.map((t) => (
-        <TriggerRow key={t.id} t={t} conv={conv} list={list} busy={busy} save={save} />
+        <TriggerRow key={t.id} t={t} conv={conv} busy={busy} edit={edit} />
       )) : <div class="muted">No triggers yet. Add one so {conv.title} reacts to events, webhooks, a regular check-in or an @mention.</div>}
       <fieldset class="bs-group bs-add">
         <legend class="lbl">Add a trigger</legend>
@@ -518,25 +506,21 @@ function TriggersCard({ c, conv, onChanged }: { c: Controller; conv: Conversatio
 }
 
 /** The schedules a bot keeps (the builder above adds them): when each next runs, and the switch and the way to take it away. */
-function SchedulesCard({ c, conv, onChanged }: { c: Controller; conv: Conversation; onChanged: () => void }) {
-  const list = conv.botTriggers ?? [];
+function SchedulesCard({ conv, list, busy, edit }: { conv: Conversation; list: BotTrigger[]; busy: boolean; edit: EditTriggers }) {
   const schedules = list.filter((t) => t.kind === "schedule");
-  const { busy, error, save } = useTriggerSave(c, conv, onChanged);
   return (
     <section class="bs-card" aria-label="Schedules">
       <div class="bs-card-title">Schedules</div>
       {schedules.length
-        ? schedules.map((t) => <TriggerRow key={t.id} t={t} conv={conv} list={list} busy={busy} save={save} />)
+        ? schedules.map((t) => <TriggerRow key={t.id} t={t} conv={conv} busy={busy} edit={edit} />)
         : <div class="muted">No schedules yet. Add one above so {conv.title} checks in on its own.</div>}
-      {error && <div role="alert" class="bs-error">{error}</div>}
     </section>
   );
 }
 
 const HOPS = [1, 2, 3].filter((x) => x >= BOT_BOUNDS.maxHops.min && x <= BOT_BOUNDS.maxHops.max).map((x) => ({ value: String(x), label: `${x} handoff${x === 1 ? "" : "s"} in a row` }));
 
-function HandoffsCard({ c, s, conv, onChanged }: { c: Controller; s: UiState; conv: Conversation; onChanged: () => void }) {
-  const list = conv.botHandoffs ?? [];
+function HandoffsCard({ s, conv, list, busy, edit }: { s: UiState; conv: Conversation; list: BotHandoffRule[]; busy: boolean; edit: EditHandoffs }) {
   const others = s.convs.filter((x) => x.bot && x.id !== conv.id);
   const [on, setOn] = useState<BotHandoffRule["on"]>("always");
   const [target, setTarget] = useState("");
@@ -544,24 +528,11 @@ function HandoffsCard({ c, s, conv, onChanged }: { c: Controller; s: UiState; co
   const [instruction, setInstruction] = useState("");
   const [hops, setHops] = useState("1");
   const [cond, setCond] = useState<HandoffConditionDraft>(EMPTY_CONDITIONS);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const to = others.find((x) => x.id === target) ?? others[0];
-  const save = async (next: BotHandoffRule[], after?: () => void) => {
-    setBusy(true);
-    setError("");
-    try {
-      await c.saveBotHandoffs(conv.id, next);
-      after?.();
-      onChanged();
-    } catch (e) {
-      setError(saveErrorText(e, conv.title));
-    } finally {
-      setBusy(false);
-    }
-  };
   const add = () => {
     if (!to) return;
+    setError("");
     if (on === "keyword" && !keyword.trim()) { setError("Enter the keyword that hands the work off."); return; }
     const extra = conditionsOf(cond, on);
     if (!extra.ok) { setError(extra.error); return; }
@@ -571,7 +542,8 @@ function HandoffsCard({ c, s, conv, onChanged }: { c: Controller; s: UiState; co
       ...(instruction.trim() ? { instruction: instruction.trim() } : {}),
       ...extra.value,
     };
-    void save([...list, rule], () => { setKeyword(""); setInstruction(""); setCond(EMPTY_CONDITIONS); });
+    edit((now) => [...now, rule]);
+    setKeyword(""); setInstruction(""); setCond(EMPTY_CONDITIONS);
   };
   const nameOf = (r: BotHandoffRule) => s.convs.find((x) => x.id === r.targetBotId)?.title ?? r.targetBotTitle ?? "a bot that is gone";
   return (
@@ -584,7 +556,7 @@ function HandoffsCard({ c, s, conv, onChanged }: { c: Controller; s: UiState; co
             <span class="bd-t">{HANDOFF_ON[r.on]}{r.on === "keyword" && r.keyword ? ` “${r.keyword}”` : ""} → hand off to {nameOf(r)}</span>
             <span class="bd-s">{[r.instruction ?? "", ...handoffConditionWords(r), `at most ${r.maxHops ?? BOT_BOUNDS.maxHops.max} in a row`].filter(Boolean).join(" · ")}</span>
           </span>
-          <IconButton icon="trash" label={`Delete handoff to ${nameOf(r)}`} disabled={busy} onClick={() => void save(list.filter((x) => x.id !== r.id))} />
+          <IconButton icon="trash" label={`Delete handoff to ${nameOf(r)}`} disabled={busy} onClick={() => edit((now) => now.filter((x) => x.id !== r.id))} />
         </div>
       )) : <div class="muted">No handoffs yet. {conv.title} keeps its work to itself.</div>}
       {others.length ? (
@@ -606,28 +578,59 @@ function HandoffsCard({ c, s, conv, onChanged }: { c: Controller; s: UiState; co
   );
 }
 
-function TriggersTab({ c, s, conv, onChanged }: { c: Controller; s: UiState; conv: Conversation; onChanged: () => void }) {
+/** What a person has changed on Automation and not saved: each list as they started it and as they have made it. */
+type AutomationEdit = { triggers?: ListEdit<BotTrigger>; handoffs?: ListEdit<BotHandoffRule> };
+const NO_AUTOMATION: AutomationEdit = {};
+
+function TriggersTab({ c, s, conv, onChanged, onDirty }: { c: Controller; s: UiState; conv: Conversation; onChanged: () => void; onDirty: (unsaved: boolean) => void }) {
   const open = s.conv?.id === conv.id;
+  // Adding, removing or switching a trigger, a schedule or a handoff changes a draft; one Save writes the lists that
+  // changed, each laid over the list as it is when Save is pressed. "Create schedule" and Run, Pause and Resume are
+  // acts, not settings: they happen at once, and a schedule made while a draft waits is still there after its Save.
+  const { draft, waiting, change, discard, save: write, busy, error, saved } = useDraft<AutomationEdit>(conv, NO_AUTOMATION);
+  const nowTriggers = conv.botTriggers ?? [];
+  const nowHandoffs = conv.botHandoffs ?? [];
+  const dirty = waiting && (listChanged(draft.triggers, nowTriggers) || listChanged(draft.handoffs, nowHandoffs));
+  useUnsavedMark(dirty, onDirty);
+  const editTriggers: EditTriggers = (next) => change((d) => ({ ...d, triggers: editList(d.triggers, nowTriggers, next) }));
+  const editHandoffs: EditHandoffs = (next) => change((d) => ({ ...d, handoffs: editList(d.handoffs, nowHandoffs, next) }));
+  const save = () => {
+    if (busy || !dirty) return;
+    void write(async (edits) => {
+      const fresh = await c.store.getConversation(conv.id);
+      if (!fresh?.bot) throw new Error("This bot no longer exists.");
+      const triggers = listToWrite(edits.triggers, fresh.botTriggers ?? [], BOT_LIMITS.triggers, "triggers");
+      const handoffs = listToWrite(edits.handoffs, fresh.botHandoffs ?? [], BOT_LIMITS.handoffs, "handoffs");
+      if (triggers) await c.saveBotTriggers(conv.id, triggers);
+      if (handoffs) await c.saveBotHandoffs(conv.id, handoffs);
+      onChanged();
+    });
+  };
+  const triggers = shownList(draft.triggers, nowTriggers);
+  const handoffs = shownList(draft.handoffs, nowHandoffs);
   return (
-    <div class="bs-grid">
-      <ScheduleBuilder c={c} conv={conv} onChanged={onChanged} />
-      <SchedulesCard c={c} conv={conv} onChanged={onChanged} />
-      {open ? <Responsibilities c={c} s={s} conv={conv} /> : (
-        <section class="bs-card" aria-label="Responsibilities">
-          <div class="bs-card-title">Responsibilities</div>
-          <div class="muted">Open {conv.title}'s chat to run, pause or resume its schedules.</div>
-          <div class="bs-row"><Button size="sm" onClick={() => void c.open(conv.id)}>Open chat</Button></div>
-        </section>
-      )}
-      <BotMailAddress c={c} botId={conv.id} title={conv.title} allow={conv.botMailAllow} />
-      <BotWorkSettings c={c} conv={conv} />
-      <WorkRulesEditor c={c} conv={conv} />
-      <Advanced inUse={(conv.botTriggers ?? []).some((t) => t.kind !== "schedule") || !!conv.botHandoffs?.length} wide>
-        <div class="bs-grid">
-          <TriggersCard c={c} conv={conv} onChanged={onChanged} />
-          <HandoffsCard c={c} s={s} conv={conv} onChanged={onChanged} />
-        </div>
-      </Advanced>
+    <div class="bot-studio">
+      <div class="bs-grid">
+        <ScheduleBuilder c={c} conv={conv} onChanged={onChanged} />
+        <SchedulesCard conv={conv} list={triggers} busy={busy} edit={editTriggers} />
+        {open ? <Responsibilities c={c} s={s} conv={conv} /> : (
+          <section class="bs-card" aria-label="Responsibilities">
+            <div class="bs-card-title">Responsibilities</div>
+            <div class="muted">Open {conv.title}'s chat to run, pause or resume its schedules.</div>
+            <div class="bs-row"><Button size="sm" onClick={() => void c.open(conv.id)}>Open chat</Button></div>
+          </section>
+        )}
+        <BotMailAddress c={c} botId={conv.id} title={conv.title} allow={conv.botMailAllow} />
+        <BotWorkSettings c={c} conv={conv} />
+        <WorkRulesEditor c={c} conv={conv} />
+        <Advanced inUse={triggers.some((t) => t.kind !== "schedule") || !!handoffs.length} wide>
+          <div class="bs-grid">
+            <TriggersCard conv={conv} list={triggers} busy={busy} edit={editTriggers} />
+            <HandoffsCard s={s} conv={conv} list={handoffs} busy={busy} edit={editHandoffs} />
+          </div>
+        </Advanced>
+      </div>
+      <SaveBar title={conv.title} label="Save automation" waiting={dirty} busy={busy} running={false} saved={saved ? "Saved." : undefined} error={error} onSave={save} onDiscard={discard} />
     </div>
   );
 }
@@ -928,13 +931,17 @@ function StudioPanels({ c, s, conv, tab, onTab, reload }: { c: Controller; s: Ui
   // A ledger run put on the Test Bench: the bench takes it, and its tab opens.
   const [seed, setSeed] = useState<BenchSeed | undefined>();
   const loadSeed = (x: Omit<BenchSeed, "n">) => { setSeed((p) => ({ ...x, n: (p?.n ?? 0) + 1 })); onTab("playground"); };
+  // Which tabs hold changes that are not saved yet, so the strip can say so from any tab; the changes stay in their tabs.
+  const [unsaved, setUnsaved] = useState<Partial<Record<BotStudioTab, boolean>>>({});
+  const mark = (t: BotStudioTab) => (on: boolean) => setUnsaved((u) => (!!u[t] === on ? u : { ...u, [t]: on }));
+  const items = STUDIO_TABS.map((t) => ({ value: t.value, label: unsaved[t.value] ? <>{t.label}<span class="bs-tab-mark" aria-hidden="true">•</span><span class="visually-hidden">, unsaved changes</span></> : t.label }));
   const panel = (t: BotStudioTab) => ({ role: "tabpanel" as const, class: "bs-panel", "aria-label": STUDIO_TABS.find((x) => x.value === t)!.label, hidden: tab !== t, "data-tab": t });
   return (
     <>
-      <div class="bs-tabs"><Tabs label={`${conv.title}: Bot Studio sections`} items={STUDIO_TABS} value={tab} onChange={onTab} /></div>
-      <div {...panel("overview")}><ProfileTab c={c} s={s} conv={conv} /></div>
-      <div {...panel("builder")}><BuilderTab c={c} s={s} conv={conv} onSaved={reload} /></div>
-      <div {...panel("triggers")}>{has("triggers") && <TriggersTab c={c} s={s} conv={conv} onChanged={reload} />}</div>
+      <div class="bs-tabs"><Tabs label={`${conv.title}: Bot Studio sections`} items={items} value={tab} onChange={onTab} /></div>
+      <div {...panel("overview")}><ProfileTab c={c} s={s} conv={conv} onDirty={mark("overview")} /></div>
+      <div {...panel("builder")}><BuilderTab c={c} s={s} conv={conv} onSaved={reload} onDirty={mark("builder")} /></div>
+      <div {...panel("triggers")}>{has("triggers") && <TriggersTab c={c} s={s} conv={conv} onChanged={reload} onDirty={mark("triggers")} />}</div>
       <div {...panel("playground")}>{has("playground") && <PlaygroundTab c={c} s={s} conv={conv} seed={seed} onChanged={reload} />}</div>
       <div {...panel("runs")}>{has("runs") && <RunsTab c={c} s={s} conv={conv} onLoad={loadSeed} />}</div>
     </>
