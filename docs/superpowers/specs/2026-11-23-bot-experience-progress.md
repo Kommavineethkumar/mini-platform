@@ -553,8 +553,10 @@ showed), `b49c03f1` (pictures).
   plain select beside it; at 360 wide the open list stays inside the window and long names are cut short.
   My first dark pictures showed white fields. That was the throwaway page (it put `mini` on an inner element, which
   resets the light colours under a dark root; real apps put both on one element), not the control. Re-taken.
-- One real fault found on the way: the menu row's hover rule turned everything in a row white, including a face's own
-  mark. It now leaves a row's leading face alone. An existing kit test caught it.
+- One thing fixed on the way: the menu row's hover rule turns everything in a row white, which would have repainted a
+  face's own mark. The rule now leaves a row's leading face alone. My first attempt added a second override on the mark
+  instead, and an existing kit test (no rule on the bot face may need an override) refused it, so I narrowed the hover
+  rule itself.
 - Ran and passed: `pnpm build` (catalog repacked), `pnpm typecheck`, `pnpm lint` (the ratchet fell by three and the
   baseline is updated: `noNonNullAssertion` 7556 to 7554, `useTemplate` 508 to 507). Full suites: kit 332, Recipes 145,
   Team board 283, Voice 108, shell 2332 (8 skipped), Agent 2596 (5 skipped), Dashboard 278, Builder 271, Portal 445.
