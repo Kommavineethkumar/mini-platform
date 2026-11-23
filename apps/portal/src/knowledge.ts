@@ -1,0 +1,192 @@
+// Knowledge repository in the Portal app: the server's JSON turned into typed values, plus the small pure helpers the page needs.
+// The server may omit fields or send values this client does not know, so every norm* takes `unknown` and never throws.
+import { fmtTime, plural } from "./util";
+
+export type Share = "client" | "portal";
+export type EntryKind = "note" | "link" | "runbook" | "decision" | "handover";
+export interface Stamp { commit: string | null; syncedAt: number | null }
+export interface EntryHead { path: string; title: string; kind: EntryKind; share: Share; state: "reviewed" | "captured"; pin: "onboarding" | null; url: string | null; author: string; updatedAt: number }
+export interface Entry extends EntryHead { text: string; commit: string }
+export interface FolderNode { path: string; label: string; scope: { kind: "org" | "workspace" | "project"; id: string | null; name: string | null } | null; canPropose: boolean; canApprove: boolean; fault: boolean }
+export interface Tree { connected: boolean; path: string; folders: FolderNode[]; entries: EntryHead[]; stamp: Stamp }
+export interface SearchHit extends EntryHead { snippet: string }
+export interface RepoStatus {
+  available: boolean;
+  reason: string | null;
+  connected: boolean;
+  syncing: boolean;
+  repo: { url: string; branch: string; username: string; auth: "token" | "sshKey" | "none"; tokenSet: boolean; tokenHint: string | null; sshKey: string | null } | null;
+  indexedCommit: string | null;
+  lastSyncAt: number | null;
+  lastError: { at: number; message: string } | null;
+  unreachableSince: number | null;
+  counts: { entries: number; folders: number };
+  skipped: { path: string; reason: string }[];
+  skippedTotal: number;
+  faults: { folder: string; message: string }[];
+  unattached: string[];
+}
+
+/** Three missed fetches (the server fetches every five minutes). */
+export const STALE_AFTER_MS = 15 * 60_000;
+
+export const SKIP_REASON: Record<string, string> = {
+  too_large: "Over 256 KB",
+  not_markdown: "Not a Markdown file",
+  not_text: "Not readable as text",
+  outside_layout: "Outside org/ and workspaces/",
+  bad_path: "Unsafe file name",
+};
+
+const KINDS: readonly EntryKind[] = ["note", "link", "runbook", "decision", "handover"];
+const SCOPE_KINDS = ["org", "workspace", "project"] as const;
+const AUTHS = ["token", "sshKey", "none"] as const;
+
+const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+const str = (v: unknown, d = ""): string => (typeof v === "string" ? v : d);
+const strOrNull = (v: unknown): string | null => (typeof v === "string" ? v : null);
+const num = (v: unknown, d = 0): number => (typeof v === "number" && Number.isFinite(v) ? v : d);
+const numOrNull = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+const lastSegment = (path: string): string => path.split("/").filter(Boolean).pop() ?? path;
+
+export function normStamp(raw: unknown): Stamp {
+  const r = obj(raw);
+  return { commit: strOrNull(r.commit), syncedAt: numOrNull(r.syncedAt) };
+}
+
+function normHead(raw: unknown): EntryHead | null {
+  const r = obj(raw);
+  const path = str(r.path);
+  if (!path) return null;
+  return {
+    path,
+    title: str(r.title) || lastSegment(path),
+    kind: KINDS.includes(r.kind as EntryKind) ? (r.kind as EntryKind) : "note",
+    share: r.share === "client" ? "client" : "portal",
+    state: r.state === "reviewed" ? "reviewed" : "captured",
+    pin: r.pin === "onboarding" ? "onboarding" : null,
+    url: strOrNull(r.url),
+    author: str(r.author),
+    updatedAt: num(r.updatedAt),
+  };
+}
+
+function normFolder(raw: unknown): FolderNode | null {
+  const r = obj(raw);
+  const path = str(r.path);
+  if (!path) return null;
+  const s = obj(r.scope);
+  const known = SCOPE_KINDS.find((k) => k === s.kind);
+  return {
+    path,
+    label: str(r.label) || lastSegment(path),
+    scope: known ? { kind: known, id: strOrNull(s.id), name: strOrNull(s.name) } : null,
+    canPropose: r.canPropose === true,
+    canApprove: r.canApprove === true,
+    fault: r.fault === true,
+  };
+}
+
+export function normTree(raw: unknown): Tree {
+  const r = obj(raw);
+  return {
+    connected: r.connected === true,
+    path: str(r.path),
+    folders: arr(r.folders).map(normFolder).filter((f): f is FolderNode => f !== null),
+    entries: arr(r.entries).map(normHead).filter((e): e is EntryHead => e !== null),
+    stamp: normStamp(r.stamp),
+  };
+}
+
+/** Takes the whole entry response body and reads `entry` from it. */
+export function normEntry(raw: unknown): Entry | null {
+  const e = obj(obj(raw).entry);
+  const head = normHead(e);
+  if (!head || typeof e.text !== "string") return null;
+  return { ...head, text: e.text, commit: str(e.commit) };
+}
+
+export function normHits(raw: unknown): { query: string; results: SearchHit[]; stamp: Stamp } {
+  const r = obj(raw);
+  const results: SearchHit[] = [];
+  for (const item of arr(r.results)) {
+    const head = normHead(item);
+    if (head) results.push({ ...head, snippet: str(obj(item).snippet) });
+  }
+  return { query: str(r.query), results, stamp: normStamp(r.stamp) };
+}
+
+export function normStatus(raw: unknown): RepoStatus {
+  const r = obj(raw);
+  const repo = r.repo && typeof r.repo === "object" ? obj(r.repo) : null;
+  const err = r.lastError && typeof r.lastError === "object" ? obj(r.lastError) : null;
+  const counts = obj(r.counts);
+  return {
+    available: r.available === true,
+    reason: strOrNull(r.reason),
+    connected: r.connected === true,
+    syncing: r.syncing === true,
+    repo: repo
+      ? {
+          url: str(repo.url),
+          branch: str(repo.branch),
+          username: str(repo.username),
+          auth: AUTHS.find((a) => a === repo.auth) ?? "none",
+          tokenSet: repo.tokenSet === true,
+          tokenHint: strOrNull(repo.tokenHint),
+          sshKey: strOrNull(repo.sshKey),
+        }
+      : null,
+    indexedCommit: strOrNull(r.indexedCommit),
+    lastSyncAt: numOrNull(r.lastSyncAt),
+    lastError: err ? { at: num(err.at), message: str(err.message) } : null,
+    unreachableSince: numOrNull(r.unreachableSince),
+    counts: { entries: num(counts.entries), folders: num(counts.folders) },
+    skipped: arr(r.skipped).map((s) => ({ path: str(obj(s).path), reason: str(obj(s).reason) })),
+    skippedTotal: num(r.skippedTotal),
+    faults: arr(r.faults).map((f) => ({ folder: str(obj(f).folder), message: str(obj(f).message) })),
+    unattached: arr(r.unattached).filter((u): u is string => typeof u === "string"),
+  };
+}
+
+const capitalise = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** The trail above a folder: "Knowledge" first, then one crumb per segment, named from `labels` (keyed by full path) or the segment itself. */
+export function crumbs(path: string, labels: Record<string, string>): { path: string; label: string }[] {
+  const out = [{ path: "", label: "Knowledge" }];
+  let at = "";
+  for (const seg of path.split("/").filter(Boolean)) {
+    at = at ? `${at}/${seg}` : seg;
+    out.push({ path: at, label: labels[at] ?? capitalise(seg) });
+  }
+  return out;
+}
+
+export function freshness(stamp: Stamp, now: number): "current" | "stale" | "never" {
+  if (stamp.syncedAt === null) return "never";
+  return now - stamp.syncedAt > STALE_AFTER_MS ? "stale" : "current";
+}
+
+export function statusLine(s: RepoStatus, _now: number): { text: string; kind: "ok" | "neutral" | "warn" | "danger" } {
+  if (!s.available) return { text: s.reason ?? "The knowledge repository is not available.", kind: "danger" };
+  if (!s.connected) return { text: "No repository connected.", kind: "neutral" };
+  if (s.syncing) return { text: "Syncing…", kind: "neutral" };
+  if (s.unreachableSince !== null) return { text: `The repository has been unreachable since ${fmtTime(s.unreachableSince)}. Showing what was last fetched.`, kind: "warn" };
+  if (s.lastError && (s.lastSyncAt === null || s.lastError.at > s.lastSyncAt)) return { text: s.lastError.message, kind: "danger" };
+  const look = s.faults.length + s.unattached.length;
+  if (look > 0) return { text: `Synced, with ${plural(look, "thing")} to look at.`, kind: "warn" };
+  return { text: `Up to date as of ${fmtTime(s.lastSyncAt)}.`, kind: "ok" };
+}
+
+/** The body for saving a repository. An empty token field is left out (a stored token stays); a token that no longer applies is cleared with null; a token and an SSH key are never sent together. `_had` is part of the agreed signature. */
+export function repoBody(
+  form: { url: string; branch: string; username: string; auth: "token" | "sshKey" | "none"; token: string; sshKey: string },
+  _had: RepoStatus["repo"],
+): Record<string, unknown> {
+  const body: Record<string, unknown> = { url: form.url.trim(), branch: form.branch.trim(), username: form.username.trim(), auth: form.auth };
+  if (form.auth !== "token") body.token = null;
+  else if (form.token !== "") body.token = form.token;
+  if (form.auth === "sshKey" && form.sshKey !== "") body.sshKey = form.sshKey;
+  return body;
+}
