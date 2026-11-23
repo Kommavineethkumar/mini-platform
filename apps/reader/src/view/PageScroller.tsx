@@ -8,7 +8,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { ZOOM_MAX, ZOOM_MIN } from "../core";
 import type { PdfDocument } from "../pdf";
 import {
-  anchorAt, CSS_PER_PT, layoutPages, PAD, reportedPage, sameShown, scrollTopFor, shownAt, stepPage, type Anchor, type Layout, type PageBox, type Shown, type Size,
+  CSS_PER_PT, layoutPages, PAD, readingAt, reportedPage, sameShown, scrollTopFor, shownAt, spotFor, stepPage, type Anchor, type Layout, type PageBox, type Shown,
+  type Size, type Spot, type AltSpot,
 } from "./layout";
 import { panMove, panStart, shouldPan, wheelTurn, type PanState, type WheelTurn } from "./pan";
 import { boxStyle, PageView } from "./PageView";
@@ -79,8 +80,10 @@ function nearestPages(centre: number, pages: number, count: number): Set<number>
 }
 
 /** A reading position: the page at the pane's leading edge (its top; its left when scrolling horizontally), how far into
- *  that page the edge is (`fy`, a fraction along the axis), and `d`, the remainder when the edge is in a gap or margin. */
-interface Reading { axis: "x" | "y"; a: Anchor; d: number }
+ *  that page the edge is (`fy`, a fraction along the axis), and `d`, the remainder when the edge is in a gap or margin.
+ *  Along y, `alt` is the same edge measured on the reported page when that page is in the leading row but is not the
+ *  anchor's (`readingAt`); `restore` uses it only on a layout that regroups that page's row (`spotFor`). */
+interface Reading extends Spot { axis: "x" | "y"; alt?: AltSpot }
 
 /** `anchorAt` along x, for horizontal scrolling: the first column whose right edge is past `left`. */
 function anchorAtX(l: Layout, left: number): Anchor {
@@ -206,8 +209,7 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
       const left = layoutLeft(el), a = anchorAtX(l, left);
       return { axis: "x", a, d: left - scrollLeftFor(l, a) };
     }
-    const top = layoutTop(el), a = anchorAt(l, top);
-    return { axis: "y", a, d: top - scrollTopFor(l, a) };
+    return { axis: "y", ...readingAt(l, layoutTop(el), pageRef.current) };
   }, [layoutTop, layoutLeft]);
 
   // The layout is about to change: note the reading position exactly, against the layout still on screen. A pane resize
@@ -273,13 +275,13 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
 
   /** Put the reading position back after a layout change, keeping the reported page. */
   const restore = useCallback((el: HTMLElement, l: Layout, r: Reading) => {
-    const box = l.boxes.find((b) => b.page === r.a.page);
+    const s = spotFor(l, r, r.alt), box = l.boxes.find((b) => b.page === s.a.page);
     // Page mode now showing another page: the jump that changed the page places the pane.
     if (!box) return;
     // Under a gesture's preview (a relayout while it is under way) the pane scrolls to where the point is drawn.
     const o = origin(), t = preview.current, drawn = (v: number, c: number) => (t ? c + (v - c) * t.s : v);
-    if (modeRef.current === "horizontal") el.scrollLeft = drawn(r.axis === "x" ? scrollLeftFor(l, r.a) + r.d : box.x - PAD, t?.x ?? 0) + o.x;
-    else el.scrollTop = drawn(r.axis === "y" ? scrollTopFor(l, r.a) + r.d : box.y - PAD, t?.y ?? 0) + o.y;
+    if (modeRef.current === "horizontal") el.scrollLeft = drawn(r.axis === "x" ? scrollLeftFor(l, s.a) + s.d : box.x - PAD, t?.x ?? 0) + o.x;
+    else el.scrollTop = drawn(r.axis === "y" ? scrollTopFor(l, s.a) + s.d : box.y - PAD, t?.y ?? 0) + o.y;
     keepPage(el, l);
   }, [origin, keepPage]);
 

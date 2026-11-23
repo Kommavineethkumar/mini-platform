@@ -112,10 +112,7 @@ run('menus', async ({ page, openDoc, goto, topOf, until, reports, pinPageView })
   await page.keyboard.press('Escape');
   await until('D4: the zoom menu to close on Escape with focus outside it', () => !document.querySelector('[role="menu"][aria-label="Zoom"]'));
   assert.equal(await focused(), 'More', 'D4: Escape with focus outside the menu leaves focus where it was');
-  // "Two pages" and back to "Off" need not keep page 5 at the top (the drift left out as B5 in spreads.browser.cjs).
-  await goto(START);
-  await topOf(START);
-  await reports('D4: after the picks and Escapes, and a jump back', START);
+  await reports('D4: "Two pages" and back to "Off", then the picks and Escapes, keep the reported page', START);
 
   // ---- D5. a click that gives the button no focus, as a webview's does -------------------------------------
   await page.evaluate(() => {

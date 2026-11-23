@@ -1,9 +1,9 @@
 // Spreads on the 300-page document (section B): pages paired in rows, the cover alone, the choice shown as unavailable
-// in a narrow window, and the steps of one page mode by row and its ends.
+// in a narrow window, the steps of one page mode by row and its ends, and the reported page kept through a regroup.
 const assert = require('node:assert/strict');
 const { run } = require('./browser-kit.cjs');
 
-run('spreads', async ({ page, openDoc, goto, topOf, until, widthOf, zoomMenu, settledFrom, srcConst, viewMenu, reports, edgeOf, pinPageView }) => {
+run('spreads', async ({ page, openDoc, goto, topOf, until, widthOf, zoomMenu, settledFrom, srcConst, viewMenu, reports, edgeOf, leadPage, DEEP, pinPageView }) => {
   const GAP = srcConst('view/layout.ts', 'GAP');
   const LAST = 300;
   const WIDE = { width: 1300, height: 760 }, NARROW = { width: 600, height: 760 };
@@ -137,7 +137,60 @@ run('spreads', async ({ page, openDoc, goto, topOf, until, widthOf, zoomMenu, se
       const tops = [...document.querySelectorAll('.page[data-page]')].map((p) => Math.round(p.getBoundingClientRect().top));
       return tops.length > 1 && new Set(tops).size === tops.length && window.__v.allSharp();
     });
-    // B5 (a change of spread keeps page 150 in the row at the pane's leading edge) is left out: the app drifts to 147.
+
+    // ---- B5. a change of spread keeps the reported page in the row at the leading edge -------------------
+    /** The pages level with the page at the pane's leading edge: the row there. */
+    const leadRow = () => page.evaluate(() => {
+      const top = window.__v.pageEl(window.__v.lead('y'))?.getBoundingClientRect().top;
+      return [...document.querySelectorAll('.page[data-page]')]
+        .filter((p) => Math.abs(p.getBoundingClientRect().top - top) <= 1).map((p) => Number(p.dataset.page));
+    });
+    /** After `what`, page n is drawn, on screen in the row at the pane's leading edge, and reported. */
+    const keeps = async (what, n) => {
+      await until(`${what}, page ${n} to be on screen in the row at the pane's leading edge and drawn`, (k) => {
+        const lead = window.__v.pageEl(window.__v.lead('y'))?.getBoundingClientRect(), p = window.__v.pageEl(k), r = p?.getBoundingClientRect();
+        return !!lead && !!r && Math.abs(r.top - lead.top) <= 1 && window.__v.inView(p) && window.__v.sharp(k);
+      }, n).catch(async (e) => { throw new Error(`${e.message}: the row there holds ${JSON.stringify(await leadRow())}`); });
+      await reports(what, n);
+    };
+    await goto(DEEP);
+    await topOf(DEEP);
+    await reports(`B5: after a jump to page ${DEEP}`, DEEP);
+    for (const item of ['Off', 'Two pages', 'Two pages, cover alone', 'Off']) {
+      await viewMenu(item);
+      await keeps(`B5: after "${item}"`, DEEP);
+    }
+    assert.equal(await leadPage('y'), DEEP, `B5: with spreads off, page ${DEEP} is at the pane's leading edge`);
+    // Horizontal scrolling is left out: its reading position (`anchorAtX`, PageScroller.tsx) still anchors on a row's first
+    // page, so after "Two pages, cover alone" then "Off" page 150 is reported but sits 480 px in from the leading edge.
+
+    // ---- B6. a resize across the narrow width keeps the second page of a row ------------------------------
+    await viewMenu('Two pages');
+    await goto(DEEP);
+    await keeps(`B6: "Two pages", after a jump to page ${DEEP}`, DEEP);
+    assert.deepEqual(await leadRow(), [DEEP - 1, DEEP], `B6: page ${DEEP} is the second page of the row at the leading edge`);
+    try {
+      await page.setViewportSize(NARROW);
+      await keeps('B6: resized to 600 px', DEEP);
+    } finally {
+      await page.setViewportSize(WIDE);
+    }
+    await keeps('B6: back at 1300 px', DEEP);
+
+    // ---- B7. the page a scroll reports is the one a later resize keeps ----------------------------------
+    // From page 150 at the leading edge, a wheel that cuts both pages of the row reports the lower one, 149 (a tie). The
+    // last reading the scroll noted was taken before that report arrived; the resize that follows, with no scroll in
+    // between, must still keep 149, not the 150 reported when the scroll began.
+    const mid = await page.evaluate(() => { const v = window.__v.view(); return { x: (v.left + v.right) / 2, y: (v.top + v.bottom) / 2 }; });
+    await page.mouse.move(mid.x, mid.y);
+    await page.mouse.wheel(0, 60);
+    await reports('B7: after a wheel into the row', DEEP - 1);
+    try {
+      await page.setViewportSize(NARROW);
+      await keeps('B7: resized to 600 px after the wheel', DEEP - 1);
+    } finally {
+      await page.setViewportSize(WIDE);
+    }
   } finally {
     await page.setViewportSize(size);
   }

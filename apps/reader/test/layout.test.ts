@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  anchorAt, centrePage, layoutPages, nearPages, reportedPage, rowsOf, sameShown, scrollTopFor, shownAt, sizeOf, stepPage, type Layout, type LayoutInput,
+  anchorAt, centrePage, layoutPages, nearPages, readingAt, reportedPage, rowsOf, sameShown, scrollTopFor, shownAt, sizeOf, spotFor, stepPage,
+  type AltSpot, type Layout, type LayoutInput, type Spot,
 } from "../src/view/layout";
 import { DEFAULT_PREFS, NARROW_PX } from "../src/core";
 import { viewOf } from "../src/view/viewState";
@@ -334,5 +335,86 @@ describe("reportedPage", () => {
   });
   it("an empty layout reports page 1", () => {
     expect(reportedPage({ boxes: [], width: 0, height: 0 }, 0, 0, pane, 4)).toBe(1);
+  });
+});
+
+describe("the reported page through a relayout that regroups rows", () => {
+  // The 300-page letter document in a 1300 x 700 pane, as the browser cases B5 and B6 see it.
+  const long = (spread: LayoutInput["spread"]) => layoutPages({ ...base, pages: 300, sizes: new Map(), spread, pane: { w: 1300, h: 700 } });
+  const page = (l: Layout, n: number) => l.boxes.find((b) => b.page === n)!;
+  /** Where `restore` (PageScroller.tsx) puts the pane's top on `l` for a reading noted on another layout. */
+  const restoredTop = (l: Layout, r: Spot & { alt?: AltSpot }): number => { const s = spotFor(l, r, r.alt); return scrollTopFor(l, s.a) + s.d; };
+
+  it("readingAt keeps today's anchor and notes the reported page beside it only when it is the leading row's other page", () => {
+    const two = long("two");
+    const top = page(two, 150).y + 40; // inside the row [149, 150]
+    const today = anchorAt(two, top);
+    expect(today.page).toBe(149);
+    const r = readingAt(two, top, 150);
+    expect(r.a).toEqual(today);
+    expect(r.d).toBe(top - scrollTopFor(two, today));
+    expect(r.alt).toEqual({ a: { page: 150, fy: 40 / page(two, 150).h }, d: 0, row: [149, 150] });
+    for (const reported of [149, 7, 151]) expect(readingAt(two, top, reported)).toEqual({ a: today, d: top - scrollTopFor(two, today) });
+  });
+
+  it("readingAt finds the leading row with sub-pixel slack, where a scroll rounded down leaves the edge in the row above", () => {
+    const two = long("two");
+    const top = page(two, 150).y - 12 - 0.4; // PAD above the row [149, 150], less a rounding: 0.4 px inside [147, 148]
+    expect(anchorAt(two, top).page).toBe(147);
+    const r = readingAt(two, top, 150);
+    expect(r.a.page).toBe(147);
+    expect(r.alt).toEqual({ a: { page: 150, fy: 0 }, d: top - page(two, 150).y, row: [149, 150] });
+    expect(readingAt(two, page(two, 150).y - 12 - 1.5, 150).alt).toBeUndefined(); // past the slack: [147, 148] leads
+    // The same with the reported page first in its row: the anchor is still in the row above.
+    const cover = long("cover"), cTop = page(cover, 150).y - 12 - 0.4;
+    expect(anchorAt(cover, cTop).page).toBe(148);
+    expect(readingAt(cover, cTop, 150).alt).toEqual({ a: { page: 150, fy: 0 }, d: cTop - page(cover, 150).y, row: [150, 151] });
+  });
+
+  it("spotFor takes the second anchor only when the new layout puts the reported page with other pages", () => {
+    const at: Spot = { a: { page: 147, fy: 1 }, d: 0 }, alt: AltSpot = { a: { page: 150, fy: 0 }, d: -12, row: [149, 150] };
+    expect(spotFor(long("two"), at, alt)).toBe(at);
+    expect(spotFor(layoutPages({ ...base, pages: 300, sizes: new Map(), spread: "two", pane: { w: 1300, h: 700 }, zoom: 2 }), at, alt)).toBe(at);
+    expect(spotFor(long("cover"), at, alt)).toBe(alt);
+    expect(spotFor(long("none"), at, alt)).toBe(alt);
+    expect(spotFor(long("none"), at)).toBe(at);
+    // One page mode lays out one row: without the reported page it has nothing to put it with.
+    const one = (current: number) => layoutPages({ ...base, pages: 300, sizes: new Map(), spread: "cover", scroll: "page", pane: { w: 1300, h: 700 }, current });
+    expect(spotFor(one(140), at, alt)).toBe(at);
+    expect(spotFor(one(150), at, alt)).toBe(alt);
+  });
+
+  it("Two pages, then cover alone, then Off keeps page 150 at the leading edge each time", () => {
+    const two = long("two"), cover = long("cover"), off = long("none");
+    const top = page(two, 150).y - 12; // where a jump to 150 puts the pane: its row's top less PAD
+    const r1 = readingAt(two, top, 150);
+    const t2 = restoredTop(cover, r1);
+    expect(t2).toBeCloseTo(page(cover, 150).y - 12, 9);
+    expect(anchorAt(cover, t2).page).toBe(150);
+    // today's anchor alone would have put 149, now in the row [148, 149], there instead
+    expect(anchorAt(cover, restoredTop(cover, { a: r1.a, d: r1.d })).page).toBe(148);
+    const r2 = readingAt(cover, t2, 150);
+    const t3 = restoredTop(off, r2);
+    expect(t3).toBeCloseTo(page(off, 150).y - 12, 9);
+    expect(anchorAt(off, t3).page).toBe(150);
+  });
+
+  it("a relayout that keeps the rows restores exactly as today, on a row of a tall and a short page", () => {
+    // viewer-fixture.pdf's first row: page 1 portrait (tall), page 2 landscape (short, 164 px lower).
+    const mixed: LayoutInput = { ...base, pages: 4, spread: "two", pane: { w: 1276, h: 700 },
+      sizes: new Map([[1, { w: 612, h: 792 }], [2, { w: 792, h: 612 }], [3, { w: 792, h: 612 }], [4, { w: 612, h: 792 }]]) };
+    const l1 = layoutPages(mixed);
+    const top = page(l1, 1).y + 50; // in page 1, above page 2: page 2 is the reported page and wholly in view
+    const r = readingAt(l1, top, 2);
+    expect(r.alt?.a.page).toBe(2);
+    expect(page(l1, 2).y - page(l1, 1).y).toBeGreaterThan(50); // the edge is above page 2, in the row's margin
+    expect(r.alt).toEqual({ a: { page: 2, fy: 0 }, d: top - page(l1, 2).y, row: [1, 2] });
+    const f1 = (top - page(l1, 1).y) / page(l1, 1).h;
+    for (const change of [{ zoom: 1.25 }, { zoom: 2 }, { zoom: 0.5 }, { rotation: 90 as const }, { pane: { w: 1100, h: 640 } }]) {
+      const l2 = layoutPages({ ...mixed, ...change });
+      const t = restoredTop(l2, r);
+      expect(t).toBe(scrollTopFor(l2, r.a) + r.d);
+      expect((t - page(l2, 1).y) / page(l2, 1).h).toBeCloseTo(f1, 9);
+    }
   });
 });

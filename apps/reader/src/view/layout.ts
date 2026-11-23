@@ -154,21 +154,60 @@ export function layoutPages(i: LayoutInput): Layout {
   return { boxes, width, height: y - GAP + PAD };
 }
 
-export function anchorAt(l: Layout, scrollTop: number): Anchor {
-  if (l.boxes.length === 0) return { page: 1, fy: 0 };
-  const top = finite(scrollTop, 0);
-  // First row whose bottom edge (its tallest box) is below scrollTop; anchor on that row's first page.
+/** The boxes of the first row whose bottom edge (its tallest box) is below `top`; none when every row ends above it. */
+function leadingRow(l: Layout, top: number): PageBox[] {
   const bottoms = new Map<number, number>();
   for (const b of l.boxes) bottoms.set(b.row, Math.max(bottoms.get(b.row) ?? -Infinity, b.y + b.h));
   const row = l.boxes.find((b) => (bottoms.get(b.row) ?? -Infinity) > top)?.row;
-  if (row === undefined) return { page: l.boxes[l.boxes.length - 1].page, fy: 1 };
-  const box = l.boxes.filter((b) => b.row === row).reduce((a, b) => (b.page < a.page ? b : a));
+  return row === undefined ? [] : l.boxes.filter((b) => b.row === row);
+}
+
+const firstOf = (row: PageBox[]): PageBox => row.reduce((a, b) => (b.page < a.page ? b : a));
+
+/** The page at the pane's top edge, how far into it the edge is: the first page of the row there. */
+export function anchorAt(l: Layout, scrollTop: number): Anchor {
+  if (l.boxes.length === 0) return { page: 1, fy: 0 };
+  const top = finite(scrollTop, 0), row = leadingRow(l, top);
+  if (row.length === 0) return { page: l.boxes[l.boxes.length - 1].page, fy: 1 };
+  const box = firstOf(row);
   return { page: box.page, fy: clamp((top - box.y) / box.h, 0, 1) };
 }
 
 export function scrollTopFor(l: Layout, a: Anchor): number {
   const box = l.boxes.find((b) => b.page === a.page);
   return box ? box.y + clamp(a.fy, 0, 1) * box.h : 0;
+}
+
+/** A position along the scroll axis: an anchor and `d`, the remainder in px when the edge is in a gap or margin. */
+export interface Spot { a: Anchor; d: number }
+
+/** The top edge measured on the reported page, and `row`, the pages of its row when noted, in page order. */
+export interface AltSpot extends Spot { row: number[] }
+
+/**
+ * The reading position at `scrollTop`: `anchorAt`'s anchor, and, beside it, `alt`: the same edge measured on the reported
+ * page, noted when that page is in the leading row and is not the anchor's page. The leading row here allows
+ * `VISIBLE_TOLERANCE_PX`: a jump puts a row's top `PAD` below the edge, and as `PAD` equals `GAP` a scroll rounded down
+ * leaves the edge a fraction of a pixel inside the row above, which is where `anchorAt` then anchors.
+ */
+export function readingAt(l: Layout, scrollTop: number, reported: number): Spot & { alt?: AltSpot } {
+  const top = finite(scrollTop, 0), a = anchorAt(l, top), at = { a, d: top - scrollTopFor(l, a) };
+  const row = leadingRow(l, top + VISIBLE_TOLERANCE_PX), box = row.find((b) => b.page === reported);
+  if (!box || reported === a.page) return at;
+  const b = { page: box.page, fy: clamp((top - box.y) / box.h, 0, 1) };
+  return { ...at, alt: { a: b, d: top - scrollTopFor(l, b), row: row.map((x) => x.page).sort((x, y) => x - y) } };
+}
+
+/**
+ * The spot to restore on layout `l`: `alt` (the reported page) only when `l` regroups that page's row, putting it with
+ * other pages than when noted, as a change of spread or a resize across the narrow width does; otherwise `at`, so a
+ * relayout that keeps the rows (zoom, rotation, any other resize) restores exactly as before.
+ */
+export function spotFor(l: Layout, at: Spot, alt?: AltSpot): Spot {
+  const box = alt && l.boxes.find((b) => b.page === alt.a.page);
+  if (!alt || !box) return at;
+  const now = l.boxes.filter((b) => b.row === box.row).map((b) => b.page).sort((x, y) => x - y);
+  return now.length !== alt.row.length || now.some((p, i) => p !== alt.row[i]) ? alt : at;
 }
 
 /**
