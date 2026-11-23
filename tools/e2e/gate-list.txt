@@ -61,7 +61,11 @@ terminal.e2e.mjs
 #                       Task 9: bot-schedule-catchup fixed (script reused a profile); rollout-rehearsal restore-then-resend
 #                       fixed in the SDK and host. Two full runs each with --app dev.mini.notes and --app dev.mini.canvas: no FAIL lines.
 #                       Still out: every run has INCONCLUSIVE lines for scenarios the chosen --app skips (Notes UI, Canvas UI,
-#                       Browser UI, Messages), and browser-walkthrough is skipped under every --app flag.
+#                       Browser UI, Messages). browser-walkthrough runs only with --app dev.mini.browser AND
+#                       MINI_ENGINE_LOCAL_DEV_MINI_ENGINE_CHROMIUM set to a Chromium binary (else inconclusive). Run so
+#                       once (Task 9, Google Chrome): FAIL "timed out after 60000 ms waiting for Bob's 'presenter is away'
+#                       banner", cause not investigated. Gating needs flags: a list entry is a bare script name, so
+#                       one entry per --app flag would need the list format to accept arguments.
 # canvas-perf.mjs       a benchmark that writes a summary, not a pass/fail test.
 # relay-efficiency.e2e.mjs  opens a real Cloudflare quick tunnel; needs a public network service.
 # lib.mjs               helper used by the scripts, not a script.
