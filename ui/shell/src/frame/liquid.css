@@ -43,6 +43,18 @@
 :root[data-material="liquid"] .tb-right:empty { display: none; }
 :root[data-material="liquid"] .island-wrap[data-glass],
 :root[data-material="liquid"] .island.rest[data-glass] { background: transparent; }
+/* The pill's words are the smallest text on glass and the capsule is the smallest panel, so at rest they take the full
+   ink at the title's weight instead of Classic's quieter secondary ink: Mini, Voice and the resting pill read at a
+   glance over any picture. Hover has nothing left to brighten, so it shows as the kit's hover wash. */
+:root[data-material="liquid"] .island-wrap[data-glass] .island,
+:root[data-material="liquid"] .island-wrap[data-glass] .voice,
+:root[data-material="liquid"] .island.rest[data-glass] { color: var(--ink); }
+:root[data-material="liquid"] .island-wrap[data-glass] .island .isl-idle-t,
+:root[data-material="liquid"] .island-wrap[data-glass] .voice { font-weight: 600; }
+:root[data-material="liquid"] .island-wrap[data-glass] .island:hover,
+:root[data-material="liquid"] .island-wrap[data-glass] .voice:hover,
+:root[data-material="liquid"] .island.rest[data-glass]:hover { background: var(--hover); }
+:root[data-material="liquid"] .island-wrap[data-glass] .island:not(:only-child) { border-radius: 999px 0 0 999px; }
 
 /* The edge: every glass panel of the shell is outlined by the same hairline, drawn here because the glass's own edge
    light is white only and so vanishes where a light panel meets a bright wallpaper (and a dark one a dark wallpaper).

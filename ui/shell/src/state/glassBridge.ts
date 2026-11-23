@@ -314,11 +314,22 @@ export function measureShell(doc: Document, zoom: number): Measured[] {
   return out;
 }
 
-/** Every app frame's panels, placed in the window. */
-function measureFrames(zoom: number): Measured[] {
+/**
+ * False for an element that is laid out but draws nothing: hidden, or under an ancestor at opacity 0. The Island app's
+ * frame is laid out that way while it measures itself (IslandHost's probe box), and glass under it would be a panel
+ * with nothing on it.
+ */
+function painted(el: Element): boolean {
+  if (getComputedStyle(el).visibility === "hidden") return false;
+  for (let n: Element | null = el; n; n = n.parentElement) if (getComputedStyle(n).opacity === "0") return false;
+  return true;
+}
+
+/** Every app frame's panels, placed in the window. A frame that is hidden, detached or not painted contributes none. */
+export function measureFrames(zoom: number): Measured[] {
   const out: Measured[] = [];
   for (const f of frames.values()) {
-    if (!f.panels.length || !f.visible() || !f.el.isConnected) continue;
+    if (!f.panels.length || !f.visible() || !f.el.isConnected || !painted(f.el)) continue;
     const rect = toWindowRect(f.el.getBoundingClientRect(), zoom);
     if (rect.w > 0 && rect.h > 0) out.push(...placeFramePanels(f.panels, rect, zoom, f.prefix));
   }

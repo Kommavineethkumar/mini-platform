@@ -3,8 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import { parseAppMessage, parseGlassPanels, GLASS_FRAME_MAX } from "./bridgeMsg";
 import { GLASS_DEFAULTS, glassSupported, setGlassSupported } from "./glass";
 import {
-  buildPanels, clip, configMessage, depthOf, floorAlpha, floorTint, glassNativeEnabled, increaseContrast, isPanelId, MAX_PANELS, MAX_TINT_ALPHA, measureShell, parseCssRgb, parseGlassState,
-  placeFramePanels, receiveGlassState, TINT_FLOOR, TINT_FLOOR_CONTRAST, TINT_FLOOR_DENSE, tintRgba, wallpaperPath, type Measured, type PanelLook,
+  buildPanels, clip, configMessage, depthOf, floorAlpha, floorTint, glassNativeEnabled, increaseContrast, isPanelId, MAX_PANELS, MAX_TINT_ALPHA, measureFrames, measureShell, parseCssRgb,
+  parseGlassState, placeFramePanels, receiveGlassState, registerGlassFrame, TINT_FLOOR, TINT_FLOOR_CONTRAST, TINT_FLOOR_DENSE, tintRgba, wallpaperPath, type Measured, type PanelLook,
 } from "./glassBridge";
 
 vi.mock("../api/client", async (orig) => {
@@ -111,6 +111,42 @@ describe("the shell's own glass elements", () => {
     const [a, b] = measureShell(document, 1);
     expect(a.content).toBe(true);
     expect("content" in b).toBe(false);
+  });
+});
+
+describe("an app frame's glass", () => {
+  // A stand-in for the iframe (the bridge only measures the element): happy-dom would try to load a real one's page.
+  const mount = (hostStyle: string, frameStyle = "") => {
+    const host = document.createElement("div");
+    host.setAttribute("style", hostStyle);
+    const el = document.createElement("div");
+    el.setAttribute("style", frameStyle);
+    host.append(el);
+    document.body.replaceChildren(host);
+    el.getBoundingClientRect = () => ({ left: 100, top: 8, right: 300, bottom: 38 }) as DOMRect;
+    return el;
+  };
+  const pill = [{ id: "pill", x: 0, y: 0, w: 120, h: 30, radius: 15, depth: 1 }];
+
+  it("places a shown frame's panels in the window", () => {
+    const frame = registerGlassFrame(mount(""), () => true);
+    frame.report(pill);
+    expect(measureFrames(1).map((p) => p.rect)).toEqual([{ x: 100, y: 8, w: 120, h: 30 }]);
+    frame.dispose();
+    expect(measureFrames(1)).toEqual([]);
+  });
+
+  it("draws nothing under a frame that is laid out but not painted (the Island app's probe box), hidden, or reported hidden", () => {
+    for (const [host, own] of [["opacity: 0", ""], ["", "visibility: hidden"], ["visibility: hidden", ""]]) {
+      const frame = registerGlassFrame(mount(host, own), () => true);
+      frame.report(pill);
+      expect(measureFrames(1), `${host}|${own}`).toEqual([]);
+      frame.dispose();
+    }
+    const frame = registerGlassFrame(mount(""), () => false);
+    frame.report(pill);
+    expect(measureFrames(1)).toEqual([]);
+    frame.dispose();
   });
 });
 

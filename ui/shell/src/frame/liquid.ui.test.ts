@@ -115,6 +115,19 @@ it("scopes every Liquid Glass rule under the attribute, so Classic cannot change
   expect([...styles.matchAll(/(^|[\s,}])\.tb-lead\b[^{]*\{([^}]*)\}/g)].map((m) => m[2]!.trim())).toEqual(["display: contents;"]);
 });
 
+it("writes the pill's words in the full ink on glass: Mini, Voice and the resting pill", () => {
+  const css = readFileSync(join(here, "liquid.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ selectors: (m[1] ?? "").split(",").map((s) => s.trim()), body: (m[2] ?? "").trim() }));
+  const bodyOf = (selector: string) => rules.filter((r) => r.selectors.includes(`:root[data-material="liquid"] ${selector}`)).map((r) => r.body);
+  for (const sel of [".island-wrap[data-glass] .island", ".island-wrap[data-glass] .voice", ".island.rest[data-glass]"]) {
+    expect(bodyOf(sel), sel).toContain("color: var(--ink);");
+    expect(bodyOf(`${sel}:hover`), sel).toEqual(["background: var(--hover);"]);
+  }
+  for (const sel of [".island-wrap[data-glass] .island .isl-idle-t", ".island-wrap[data-glass] .voice"]) expect(bodyOf(sel), sel).toContain("font-weight: 600;");
+  // The quieter inks are Classic's: no Liquid Glass rule puts the pill's words back in them.
+  for (const r of rules) if (r.selectors.some((s) => /\.island|\.voice/.test(s))) expect(r.body).not.toMatch(/color: var\(--(ink2|muted|faint)\)/);
+});
+
 it("lets app frames show the stage's glass: their iframes take the shell's colour scheme, so no opaque backdrop is painted", () => {
   const css = readFileSync(join(here, "liquid.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   expect(css).toMatch(/:root\[data-material="liquid"\] body iframe \{ color-scheme: inherit; \}/);
