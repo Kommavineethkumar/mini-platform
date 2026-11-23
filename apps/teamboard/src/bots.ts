@@ -7,7 +7,21 @@ import type { Task } from "./core";
 import { notifyBotRun } from "./parts";
 import type { PersonalRun } from "./personal";
 
-export interface BotInfo { id: string; title: string; role: string; mode: string; enabled: boolean; paused: boolean; circuitState: string }
+/** What an avatar is drawn from. A bot's own picture stays in the Agent, so a bot with one is drawn from its seed here. */
+export interface BotLook { seed: string; hue?: number; glyph?: string }
+
+/** `look` and `tagline` come from `agent.bots.list.v1`; an older Agent sends neither, and then the bot's id is the seed. */
+export interface BotInfo { id: string; title: string; role: string; mode: string; enabled: boolean; paused: boolean; circuitState: string; tagline?: string; look?: Partial<BotLook> }
+
+/** What to draw a bot's avatar from, whatever the Agent sent. */
+export function botLookOf(b: Pick<BotInfo, "id" | "look">): BotLook {
+  const l = b.look;
+  return {
+    seed: typeof l?.seed === "string" && l.seed ? l.seed : b.id,
+    ...(typeof l?.hue === "number" && Number.isFinite(l.hue) ? { hue: l.hue } : {}),
+    ...(typeof l?.glyph === "string" && l.glyph ? { glyph: l.glyph } : {}),
+  };
+}
 
 export function botsFromConversations(list: unknown): BotInfo[] {
   if (!Array.isArray(list)) return [];

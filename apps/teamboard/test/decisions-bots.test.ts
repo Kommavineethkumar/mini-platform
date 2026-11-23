@@ -31,6 +31,7 @@ const sdk = vi.hoisted(() => {
 });
 vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<object>()), mini: sdk.mini }));
 
+import { botLook } from "@mini/kit";
 import { botLabel, botUnavailable, loadBots, resolveBot, runPersonalTask } from "../src/bots";
 import type { BotInfo } from "../src/bots";
 import { applyDecisionTemplate, applyKind, isDecision, parseReviewDate, reviewOverdue, withDecisionLabel } from "../src/decisions";
@@ -218,6 +219,30 @@ describe("board", () => {
 
   /** The personal board's stored state, as the sheet and the board write it. */
   const boardState = () => sdk.kv.get([...sdk.kv.keys()].find((k) => k.startsWith("personal:board:"))!) as { tasks: any[]; comments: any[] };
+
+  it("draws the chosen bot's avatar from the look the Agent returned, a different face for another bot, and one from its id when there is no look", async () => {
+    sdk.mini.call.mockImplementation(async (a: string) => (a === "agent.bots.list.v1"
+      ? { bots: [{ ...bot("id_one", "Scout"), look: { seed: "s1", hue: 210 } }, { ...bot("id_two", "Relay"), look: { seed: "s2", hue: 40 } }, bot("id_old", "Old")] }
+      : {}));
+    await mount();
+    await click(host.querySelector("[data-task]"));
+    await flush(3);
+    const sel = document.querySelector("#ts-who") as HTMLSelectElement;
+    const faceOf = async (address: string) => {
+      sel.value = address;
+      await act(async () => { sel.dispatchEvent(new Event("change", { bubbles: true })); });
+      return document.querySelector<HTMLElement>(".who-pick .mini-bot");
+    };
+    const one = await faceOf("bot:me/id_one");
+    expect(one?.style.getPropertyValue("--bot-h")).toBe("210");
+    const oneStyle = one?.getAttribute("style");
+    const two = await faceOf("bot:me/id_two");
+    expect(two?.style.getPropertyValue("--bot-h")).toBe("40");
+    expect(two?.getAttribute("style")).not.toBe(oneStyle);
+    const old = await faceOf("bot:me/id_old");
+    expect(old?.style.getPropertyValue("--bot-h")).toBe(String(botLook("id_old").hue));
+    expect(await faceOf("user:me")).toBeNull();
+  });
 
   it("ignores a bot kept on this device before bot assignees were addresses: the portal's register moves those tasks", async () => {
     sdk.mini.call.mockImplementation(async (a: string) => (a === "agent.bots.list.v1" ? { bots: [bot("id_one", "Scout")] } : {}));

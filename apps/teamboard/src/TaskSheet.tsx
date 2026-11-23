@@ -2,11 +2,11 @@ import { Fragment } from "preact";
 import { mini, type CollabRoom } from "@mini/sdk";
 import { viewClient } from "./api";
 import { buildTaskPrompt } from "./handoff";
-import { botLabel, loadBots, myBotAddress } from "./bots";
+import { botLabel, botLookOf, loadBots, myBotAddress } from "./bots";
 import { applyDecisionTemplate, isDecision, parseReviewDate, reviewOverdue, withDecisionLabel } from "./decisions";
 import type { BotInfo } from "./bots";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { CollabAvatarStack, CollabFieldLock, useCollabRoom, Avatar, Button, Dialog, ErrorNote, Icon, Pill, Sheet, Skeleton, ago } from "@mini/kit";
+import { CollabAvatarStack, CollabFieldLock, useCollabRoom, Avatar, BotAvatar, Button, Dialog, ErrorNote, Icon, Pill, Sheet, Skeleton, ago } from "@mini/kit";
 import { userAddress } from "@mini/types";
 import { assignedUserId, assigneeFromValue, assigneeInValue, assigneeKind, assigneeName, assigneeValue, canForce, explain, fieldsPatch, labelKind, memberLabel, parseLabels, unofferedBotLabel, visibleFields, workLabel, workTone } from "./core";
 import type { AssigneeIn, BlockedBy, BoardData, BotMember, Comment, FieldValues, Milestone, Risk, Task } from "./core";
@@ -265,9 +265,12 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
             </select>
             <label for="ts-who">Assignee</label>
             <div class="stack">
-              <select id="ts-who" class="inp" value={assignee} disabled={!canEdit} onChange={(e) => setAssignee((e.target as HTMLSelectElement).value)}>
-                {assigneeOptions.map((o) => <option value={o.value}>{o.label}</option>)}
-              </select>
+              <div class="who-pick">
+                {chosenBot && <BotAvatar {...botLookOf(chosenBot)} size="md" />}
+                <select id="ts-who" class="inp" value={assignee} disabled={!canEdit} onChange={(e) => setAssignee((e.target as HTMLSelectElement).value)}>
+                  {assigneeOptions.map((o) => <option value={o.value}>{o.label}</option>)}
+                </select>
+              </div>
               {assignee === NEW_AGENT && <input class="inp" aria-label="Agent name" placeholder="Agent name, e.g. Release agent" value={agentName} maxLength={60} ref={focusOnMount} onInput={(e) => setAgentName((e.target as HTMLInputElement).value)} />}
             </div>
             {task.work && (
