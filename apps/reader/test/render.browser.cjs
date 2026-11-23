@@ -325,18 +325,31 @@ const { join } = require('node:path');
   await page.setViewportSize({ width: 640, height: 16000 });
   await openDoc('docs/long.pdf', 150);
   await topOf(150);
-  await page.waitForSelector('.page[data-page="150"].drawn', { timeout: 20000 });
-  await frames(20); await page.waitForTimeout(800);
+  // the live window follows the page the reader reports (the one at the pane centre, about ten pages below the jump
+  // target in this window), not the jump target: wait for that page to be drawn, whichever it settles on
+  const settled = async () => {
+    const until = Date.now() + 20000; let n = null;
+    while (Date.now() < until) {
+      n = (await readerInfo()).page;
+      if (await page.locator(`.page[data-page="${n}"].drawn`).count() === 1) break;
+      await frames(3);
+    }
+    await frames(20); await page.waitForTimeout(800);
+    return (await readerInfo()).page;
+  };
+  const tallPage = await settled();
+  assert.ok(await page.locator(`.page[data-page="${tallPage}"].drawn`).count() === 1, `the reported page ${tallPage} keeps a picture`);
   const tall = await pictures();
   assert.ok((await mounted()) > LIVE_PAGES + 6, `the tall window mounts more pages than are live (${await mounted()})`);
   assert.ok(tall.canvases <= LIVE_PAGES && tall.drawn <= LIVE_PAGES, `only the live pages keep a picture (${JSON.stringify(tall)})`);
   // jump on quickly: the old window's pages lose their picture; none that was given up paints late
   await goto(165); await goto(180);
   await topOf(180);
-  await frames(20); await page.waitForTimeout(1200);
+  const movedPage = await settled();
+  assert.ok(Math.abs(movedPage - 180) <= 12, `the reader settles near the jump target (${movedPage})`);
   const moved = await pictures();
   assert.ok(moved.canvases <= LIVE_PAGES && moved.drawn <= LIVE_PAGES, `after a quick jump only the live pages keep a picture (${JSON.stringify(moved)})`);
-  assert.deepEqual(await pagesOutside(180 - LIVE_PAGES, 180 + LIVE_PAGES), [], 'pages given up hold no picture');
+  assert.deepEqual(await pagesOutside(movedPage - LIVE_PAGES, movedPage + LIVE_PAGES), [], 'pages given up hold no picture');
   await page.setViewportSize({ width: 1000, height: 760 });
   await frames(10);
 
