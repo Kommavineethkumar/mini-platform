@@ -35,7 +35,8 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - uses: dtolnay/rust-toolchain@stable
+      # The Rust version is pinned once, in rust-toolchain.toml; this local action installs exactly that.
+      - uses: ./.github/actions/rust-toolchain
       - name: JavaScript dependencies
         run: pnpm install --frozen-lockfile
       - name: Crate sources for the three release targets
@@ -61,6 +62,11 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     continue-on-error: ${{ matrix.continue-on-error }}
+    # The installer-test outcomes for the roll-up. Matrix legs share one set of job outputs, so each key is written
+    # by one leg only (Linux writes install_linux, Windows install_windows) and no leg overwrites another's.
+    outputs:
+      install_linux: ${{ steps.result.outputs.install_linux }}
+      install_windows: ${{ steps.result.outputs.install_windows }}
     strategy:
       fail-fast: false
       matrix:
@@ -106,7 +112,8 @@ jobs:
           node-version: 22
           cache: pnpm
 
-      - uses: dtolnay/rust-toolchain@stable
+      # The Rust version pinned in rust-toolchain.toml (one source of truth).
+      - uses: ./.github/actions/rust-toolchain
 
       - uses: Swatinem/rust-cache@v2
 
@@ -208,6 +215,7 @@ jobs:
         run: ./tools/test-install.ps1
 
       - name: Result table
+        id: result
         if: always()
         env:
           PLATFORM: ${{ matrix.name }}
@@ -225,6 +233,12 @@ jobs:
               echo "| $PLATFORM | installer test, tools/test-install.ps1 (recorded, not enforced) | $INSTALL_WINDOWS |"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+          # Hand the outcome to the roll-up job (see the job's outputs); "not run" if the step never started.
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            echo "install_linux=${INSTALL_LINUX:-not run}" >> "$GITHUB_OUTPUT"
+          elif [ "$RUNNER_OS" = "Windows" ]; then
+            echo "install_windows=${INSTALL_WINDOWS:-not run}" >> "$GITHUB_OUTPUT"
+          fi
 
   # The merge gate (tools/gate.sh) on macOS: every check plus the end-to-end scripts listed in tools/e2e/gate-list.txt.
   # The e2e scripts drive the system Chrome through playwright-core (a root devDependency), so no browser download
@@ -248,13 +262,13 @@ jobs:
           node-version: 22
           cache: pnpm
 
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
+      # The Rust version pinned in rust-toolchain.toml, with its clippy (the lint baseline was recorded with it).
+      - uses: ./.github/actions/rust-toolchain
 
       - uses: Swatinem/rust-cache@v2
 
-      # gate.sh runs `cargo deny check`; without cargo-deny that step is MISSING and fails the gate.
+      # gate.sh runs `cargo deny check bans licenses sources` (advisories are the licences job's separate,
+      # non-blocking step); without cargo-deny that step is MISSING and fails the gate.
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-deny
@@ -304,9 +318,9 @@ jobs:
             echo "| macOS (arm64) | merge gate with end-to-end (enforced) | $JOB_STATUS |"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # Roll-up of every job's result for the run's summary page. It fails when the gate or a build leg failed (the
-  # build job already fails the workflow on any leg; the Linux and Windows installer tests are recorded in the
-  # per-leg tables and never fail anything).
+  # Roll-up of every job's result for the run's summary page. It fails when the licence check, the gate or a build
+  # leg did not succeed. The Linux and Windows installer tests are shown as recorded rows (from the build job's
+  # outputs) and never fail anything.
   summary:
     name: Results
     runs-on: ubuntu-24.04
@@ -318,18 +332,20 @@ jobs:
           LICENCES: ${{ needs.licences.result }}
           BUILD: ${{ needs.build.result }}
           GATE: ${{ needs.gate.result }}
+          INSTALL_LINUX: ${{ needs.build.outputs.install_linux }}
+          INSTALL_WINDOWS: ${{ needs.build.outputs.install_windows }}
         run: |
           {
             echo "## Build results"
             echo "| Job | Result |"
             echo "| --- | --- |"
-            echo "| Licences | $LICENCES |"
-            echo "| Build, all platforms (macOS, Linux, Windows) | $BUILD |"
-            echo "| Gate (macOS) | $GATE |"
-            echo
-            echo "Installer tests on Linux and Windows are recorded in each build leg's own table and do not block."
+            echo "| Licences (enforced) | $LICENCES |"
+            echo "| Build, all platforms (macOS, Linux, Windows) (enforced) | $BUILD |"
+            echo "| Gate (macOS) (enforced) | $GATE |"
+            echo "| Installer test, Linux (recorded, not enforced) | ${INSTALL_LINUX:-not reported} |"
+            echo "| Installer test, Windows (recorded, not enforced) | ${INSTALL_WINDOWS:-not reported} |"
           } >> "$GITHUB_STEP_SUMMARY"
-          if [ "$GATE" != "success" ] || [ "$BUILD" != "success" ]; then
-            echo "::error::gate=$GATE build=$BUILD"
+          if [ "$LICENCES" != "success" ] || [ "$GATE" != "success" ] || [ "$BUILD" != "success" ]; then
+            echo "::error::licences=$LICENCES gate=$GATE build=$BUILD"
             exit 1
           fi
