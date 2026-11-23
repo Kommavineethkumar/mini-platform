@@ -37,7 +37,28 @@ export interface MemoryConfig {
   maxItemsPerScope: number;
   /** Team memory: reserved for the explicit "share to team memory" step (MEM10); nothing reads it yet. */
   teamShare: boolean;
+  /**
+   * Roll each finished day's tasks into a daily digest (kept `keptDays`) and each finished week's into a weekly one
+   * (kept `digestWeeklyDays`). Off: a task's request is gone when the task lapses.
+   */
+  digests: boolean;
+  digestWeeklyDays: number;
+  /** The nightly tidy (Dream pass). `apply`: changes land and can be undone as one pass. `propose`: each change waits in the sheet. */
+  dream: DreamMode;
+  /** Model for the Dream pass; empty means the chat's own model. */
+  dreamModel: string;
+  /** A scope is tidied at most once in this many hours unless the person asks. */
+  dreamEveryHours: number;
+  /** Token budgets for the one model call a pass makes, and the most changes one pass may make. */
+  dreamInputTokens: number;
+  dreamOutputTokens: number;
+  dreamMaxOps: number;
+  /** Tokens for the one-pager every run reads beside the core block (what is known, what was worked on lately). 0 turns it off. */
+  onePagerTokens: number;
 }
+
+export type DreamMode = "apply" | "propose" | "off";
+export const DREAM_MODES: readonly DreamMode[] = ["apply", "propose", "off"];
 
 export const DEFAULT_MEMORY_CONFIG: MemoryConfig = {
   personWide: true,
@@ -57,6 +78,15 @@ export const DEFAULT_MEMORY_CONFIG: MemoryConfig = {
   retrievalK: 8,
   maxItemsPerScope: 400,
   teamShare: false,
+  dream: "apply",
+  dreamModel: "",
+  dreamEveryHours: 24,
+  dreamInputTokens: 12_000,
+  dreamOutputTokens: 3_000,
+  dreamMaxOps: 25,
+  onePagerTokens: 1_200,
+  digests: true,
+  digestWeeklyDays: 365,
 };
 
 const num = (v: unknown, dflt: number, lo: number, hi: number) => {
@@ -78,6 +108,11 @@ export function readMemoryConfig(raw: Record<string, unknown> | undefined | null
     factDays: num(s.memoryFactDays, d.factDays, 0, 36500),
     fading: bool(s.memoryFading, d.fading),
     forgetWithChat: bool(s.memoryForgetWithChat, d.forgetWithChat),
+    dream: DREAM_MODES.includes(s.memoryDream as DreamMode) ? (s.memoryDream as DreamMode) : d.dream,
+    dreamModel: typeof s.memoryDreamModel === "string" ? s.memoryDreamModel.trim().slice(0, 120) : d.dreamModel,
+    onePagerTokens: num(s.memoryOnePagerTokens, d.onePagerTokens, 0, 8_000),
+    digests: bool(s.memoryDigests, d.digests),
+    digestWeeklyDays: num(s.memoryDigestWeeklyDays, d.digestWeeklyDays, 7, 3650),
   };
 }
 

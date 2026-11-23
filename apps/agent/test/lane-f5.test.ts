@@ -93,7 +93,8 @@ describe("a chat scoped to a real project", () => {
     await e.save({ text: "Borealis deploys with trunk", scope: "project" }, { project: "p_other" }, { author: "person" });
     const r = await runTurn(p, { text: "How does Atlas deploy?", conversationId: "c1", options: opts({ context: { workspace: "ws_1", project: "p_view" } }) });
     expect(p.contexts[0]).toEqual({ workspace: "ws_2", project: "p_atlas" });
-    const sent = JSON.stringify(p.requests[0].messages);
+    // A project's facts are in the one-pager (system prompt); what matches the message beyond it rides with the message.
+    const sent = JSON.stringify([p.requests[0].system, p.requests[0].messages]);
     expect(sent).toContain("release-9");
     expect(sent).not.toContain("trunk");
     // What this run learns about the project is saved in the project.

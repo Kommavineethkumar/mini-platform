@@ -188,7 +188,7 @@ Built from three sources: the apps/ directories and manifests, the per-prompt cl
 | AP-127 | System Monitor: clear the caches | none | not run | none | unproven | sysmon.cache.open.v1 and sysmon.cache.clear.v1 declared. Baseline vitest: sysmon manifest and worker tests were among the 2 failures. No script. |
 | AP-128 | System Monitor: snapshot and report | none | not run | none | unproven | sysmon.snapshot.v1 and sysmon.report.v1 declared. No script. |
 | AP-129 | Agent: widgets (Agent runs, Needs you, Bot fleet) | none | not run | none | unproven | Declared in the manifest, placements ['dashboard', 'sidebar']. No script drives them (the Reader widget's privacy is AP-67). |
-| AP-130 | Agent: settings (26 declared) | none | not run | none | unproven | Manifest declares: Command files, Agent files, Hooks, Default mode, Default model, Fallback model.... No script changes or reads them. |
+| AP-130 | Agent: settings (31 declared) | none | not run | none | unproven | Manifest declares: Command files, Agent files, Hooks, Default mode, Default model, Fallback model.... No script changes or reads them. |
 | AP-131 | Agent: open-in and hand-off intents (Ask the Agent, Ask the Agent about it) | none | not run | none | unproven | Declared in the manifest. No script drives them. |
 | AP-132 | Agent: top-bar actions and activities | none | not run | none | unproven | Manifest declares topbar: actions. No script. |
 | AP-133 | Browser: widgets (Open tabs, Recent pages) | none | not run | none | unproven | Declared in the manifest, placements ['dashboard', 'sidebar']. No script drives them (the Reader widget's privacy is AP-67). |
@@ -358,6 +358,7 @@ Built from three sources: the apps/ directories and manifests, the per-prompt cl
 | AH-52 | Joint Agent runs: Portal UI for approval and reconcile (P58) | none | not run | none | unproven | No script. UI present (apps/portal/src/sections/JointRuns.tsx); not driven. |
 | AH-53 | Blocked cross-team job escalation: Portal UI (P59) | none | not run | none | unproven | No script. UI present (apps/portal/src/sections/BlockedEscalation.tsx); not driven. |
 | AH-54 | Release readiness decision records: Portal UI (P60) | none | not run | none | unproven | No script. UI present (apps/portal/src/sections/Releases.tsx); not driven. |
+| AH-55 | Agent memory: a chat saves notes, the day's tidy runs after a finished task, the Memory sheet shows the notes as files with a history, Tidy now and Undo this tidy, and a new chat recalls them (D40, D41) | memory.e2e.mjs › a chat's remember calls save notes, and each answer says so (first of 10 checks) | not run | e2e | unproven | Added after the baseline, so not measured in it. The script is in tools/e2e/gate-list.txt and passed 10 of 10 on the real host with a scripted model on 2026-11-23; credit it at the next baseline. memory-live.e2e.mjs repeats the flow with a real model and is not in the gate (it spends tokens). |
 
 ## Cross-app
 
@@ -425,9 +426,9 @@ Built from three sources: the apps/ directories and manifests, the per-prompt cl
 
 Counted by script from the tables above, after the last edit.
 
-- Total rows: 362
-- By status: blocked 10, unproven 239, verified 113
-- By kind of proof: e2e 120, none 224, test 18
+- Total rows: 363
+- By status: blocked 10, unproven 240, verified 113
+- By kind of proof: e2e 121, none 224, test 18
 
 - Rows with no e2e script (script column is `none` or a Rust/vitest test), by area:
   - Shell and host: 29
@@ -452,7 +453,7 @@ Counted by script from the tables above, after the last edit.
   - Apps: 140
   - Portal: 5
   - Collaboration: 10
-  - Agent harness: 26
+  - Agent harness: 27
   - Cross-app: 3
   - Developer: 9
   - Release: 14

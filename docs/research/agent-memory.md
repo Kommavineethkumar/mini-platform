@@ -147,6 +147,8 @@ Rules. (1) A turn reads, in order, org instructions, person, workspace, project,
 
 ### 5.4 Dreaming
 
+> **What was built (2026-11-23, decisions D40 and D41).** The owner chose a pass that applies its changes, so the table below is the original proposal and differs in three places. *When*: after a finished task, once per workspace per 24 h and only with at least 4 notes, or on "Tidy now" in the sheet; there is no idle schedule yet. *Approval*: changes are applied by default (`memoryDream: apply`); `propose` keeps the inbox behaviour and `off` stops the pass. One "Undo this tidy" takes a whole pass back. *Output*: merge, reword, file under what a note is about, retire, a broader note through the normal save, and a one-pager per scope; no `skill` or `promote` changes. Budgets are 12,000 tokens in, 3,000 out and 25 changes. Details: `docs/superpowers/specs/2026-11-23-instinct-memory-design.md` § 6.
+
 | Question | Design |
 | --- | --- |
 | When | (a) Person taps **Tidy memory** in the sheet; (b) idle schedule through the host `schedule` capability (the Agent must declare it): at most once per scope per 24 h, and only after at least 5 finished runs or 15 changes since the last Dream (gates modelled on Letta's N-step trigger and the reported Auto Dream gates); (c) optionally on compaction (Letta). Never while a run is active in that workspace; never on battery saver. Off by default for a new install until the person has seen one manual run. |

@@ -42,7 +42,7 @@ import { BOT_LIMITS, checkBotBound, isBotPersona, isBotScope, isBotTriggerKind, 
 import { HeadlessControl, remoteSteers, withRemoteSteer, withoutRemoteSteers, type RemoteCommand } from "./core/control";
 import { RunGuard, stricterMode } from "./core/guard";
 import { botStateKey, clearBotState, errMessage, keptClaimOf, readBotState, runTurn, type BotClaimThrown, type TurnResult } from "./core/loop";
-import { MemoryEngine, forget, recall, remember, type Caller, type MemoryContext, type RecallInput, type RememberInput, type Who } from "./core/memory";
+import { MemoryEngine, files as memoryFiles, forget, recall, remember, type Caller, type FilesInput, type MemoryContext, type RecallInput, type RememberInput, type Who } from "./core/memory";
 import { resolveRole, roleFromBot } from "./core/roles";
 import { MODES, readSettings } from "./core/settings";
 import {
@@ -411,7 +411,10 @@ async function caller(ctx: WorkerCtx): Promise<{ engine: MemoryEngine; c: Caller
   };
   if (conv?.memoryOff) throw invalid("Memory is off for this chat.");
   const mctx: MemoryContext = { workspace: ctx.context?.workspace, org: ctx.context?.org, project: conv?.projectId ?? ctx.context?.project, chatId: run?.conversationId, projectName: conv?.project };
-  return { engine: new MemoryEngine({ kv: platform.store, person: platform.personStore, config: cfg.memoryConfig }), c: { who, ctx: mctx } };
+  // Where the person's day ends, for the daily digests: the zone their device last reported, else this runtime's.
+  const deviceTz = await store.kv.get<number>(DEVICE_TZ_KEY).catch(() => undefined);
+  const tz = typeof deviceTz === "number" ? deviceTz : -new Date().getTimezoneOffset();
+  return { engine: new MemoryEngine({ kv: platform.store, person: platform.personStore, config: cfg.memoryConfig, tz }), c: { who, ctx: mctx } };
 }
 
 function hostOf(url: string): string {
@@ -1642,6 +1645,12 @@ export default {
   async "agent.memory.recall.v1"(input: RecallInput, ctx: WorkerCtx) {
     const { engine, c } = await caller(ctx);
     return recall(engine, input, c);
+  },
+
+  /** The same notes read as a folder of files, with what changed and when. Read-only. */
+  async "agent.memory.files.v1"(input: FilesInput, ctx: WorkerCtx) {
+    const { engine, c } = await caller(ctx);
+    return memoryFiles(engine, input, c);
   },
 
   // ---- skills (PAR6)
