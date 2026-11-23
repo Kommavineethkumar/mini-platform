@@ -163,7 +163,7 @@ export function scrollTopFor(l: Layout, a: Anchor): number {
  * stay well under one pixel, so a box cut by less than this still counts as whole and fractions closer than one
  * pixel's worth of the box count as equal.
  */
-export const VISIBLE_TOLERANCE_PX = 1;
+const VISIBLE_TOLERANCE_PX = 1;
 
 /**
  * The page the reader reports (indicator, `onPage`). Keeps `current` while it is fully visible; otherwise the page

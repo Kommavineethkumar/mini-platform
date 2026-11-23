@@ -35,6 +35,9 @@ const px = (v: string): number => { const n = parseFloat(v); return Number.isFin
 const samePane = (a: Pane | null, b: Pane): boolean =>
   !!a && a.w === b.w && a.h === b.h && a.top === b.top && a.right === b.right && a.bottom === b.bottom && a.left === b.left;
 const clamp01 = (v: number): number => Math.min(1, Math.max(0, Number.isFinite(v) ? v : 0));
+/** The pane sits (within a pixel) where a jump or restore left it. */
+const atSpot = (el: HTMLElement, spot: { top: number; left: number } | null): boolean =>
+  !!spot && Math.abs(el.scrollTop - spot.top) < 1 && Math.abs(el.scrollLeft - spot.left) < 1;
 
 function measure(el: HTMLElement): Pane {
   const cs = getComputedStyle(el);
@@ -169,6 +172,8 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, handle }: 
     if (want.pos?.x !== undefined) el.scrollLeft = box.x + clamp01(want.pos.x) * box.w + o.x;
     else if (modeRef.current === "horizontal") el.scrollLeft = box.x - PAD + o.x;
     pin.current = { top: el.scrollTop, left: el.scrollLeft };
+    // The jump supersedes any scroll not yet reported; its own scroll event lands on the pin and leaves this false.
+    reportDue.current = false;
     reading.current = capture();
     return true;
   }, [origin, capture]);
@@ -217,7 +222,8 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, handle }: 
     const onScroll = () => {
       // Noted at once, not in the frame callback: a layout change before then must restore from where the pane is now.
       reading.current = capture() ?? reading.current;
-      reportDue.current = true;
+      // The scroll a jump or restore causes lands on the pin; only a move away from it is the reader's to report.
+      if (!atSpot(el, pin.current)) reportDue.current = true;
       if (raf) return;
       raf = requestAnimationFrame(() => {
         raf = 0;
@@ -225,8 +231,7 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, handle }: 
         const l = layoutRef.current, p = paneRef.current;
         if (!l || !p) return;
         refresh();
-        const kept = pin.current;
-        if (kept && Math.abs(el.scrollTop - kept.top) < 1 && Math.abs(el.scrollLeft - kept.left) < 1) return;
+        if (atSpot(el, pin.current)) return;
         pin.current = null;
         onPageRef.current(reportedPage(l, layoutTop(el), layoutLeft(el), inner(p), pageRef.current));
       });
