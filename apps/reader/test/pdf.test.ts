@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import vm from "node:vm";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { workerScript } from "../src/pdf";
+import { synthPdf } from "./synth-pdf";
 import type { RangeSource } from "../src/ranged";
 
 const vendored = readFileSync(resolve(import.meta.dirname, "../vendor/pdfjs/pdf.worker.min.mjs"), "utf8");
@@ -151,5 +153,86 @@ describe("lazy pdf.js engine", () => {
     expect(FakeWorker.made).toHaveLength(0);
     expect(await pdf.openPdf(new Uint8Array([1]))).toBe(doc);
     expect(state.engineLoads).toBe(2);
+  });
+});
+
+describe("synthPdf page specs, read back by the real pdf.js", () => {
+  interface Annotation { subtype: string; url?: string; unsafeUrl?: string; dest?: unknown; rect: number[] }
+  interface RawPage { rotate: number; getViewport(o: { scale: number }): { width: number; height: number; rotation: number }; getAnnotations(): Promise<Annotation[]>; getTextContent(): Promise<{ items: { str: string }[] }> }
+  interface RawDoc { numPages: number; getPage(n: number): Promise<RawPage>; destroy(): Promise<void> }
+  const opened: RawDoc[] = [];
+  async function open(bytes: Uint8Array): Promise<RawDoc> {
+    const pdfjs = (await import("../vendor/pdfjs/pdf.min.mjs")) as unknown as { getDocument(o: Record<string, unknown>): { promise: Promise<RawDoc> }; GlobalWorkerOptions: { workerSrc: string } };
+    pdfjs.GlobalWorkerOptions.workerSrc = pathToFileURL(resolve(import.meta.dirname, "../vendor/pdfjs/pdf.worker.min.mjs")).href;
+    const doc = await pdfjs.getDocument({ data: bytes.slice(), isEvalSupported: false, useSystemFonts: false, verbosity: 0, useWorkerFetch: false, disableFontFace: true }).promise;
+    opened.push(doc);
+    return doc;
+  }
+  afterEach(async () => { await Promise.all(opened.splice(0).map((d) => d.destroy())); });
+
+  it("keeps a number argument working: that many default pages", async () => {
+    const doc = await open(synthPdf(3));
+    expect(doc.numPages).toBe(3);
+    const page = await doc.getPage(2);
+    expect(page.getViewport({ scale: 1 })).toMatchObject({ width: 612, height: 792, rotation: 0 });
+    expect((await page.getTextContent()).items[0].str).toBe("Page 2 of 3");
+  });
+
+  it("reads back each page's size, rotation and text", async () => {
+    const doc = await open(synthPdf([{ size: [300, 400], lines: ["small"] }, { size: [792, 612], rotate: 270, lines: ["turned"] }, { rotate: 90 }]));
+    const [a, b, c] = await Promise.all([1, 2, 3].map((n) => doc.getPage(n)));
+    expect(a.getViewport({ scale: 1 })).toMatchObject({ width: 300, height: 400, rotation: 0 });
+    expect(a.rotate).toBe(0);
+    expect(b.getViewport({ scale: 1 })).toMatchObject({ width: 612, height: 792, rotation: 270 }); // /Rotate swaps the box
+    expect(b.rotate).toBe(270);
+    expect(c.getViewport({ scale: 1 })).toMatchObject({ width: 792, height: 612, rotation: 90 });
+    expect((await b.getTextContent()).items.map((i) => i.str)).toEqual(["turned"]);
+  });
+
+  it("reads back link annotations: external, internal and JavaScript", async () => {
+    const doc = await open(synthPdf([
+      { links: [{ rect: [72, 600, 200, 620], uri: "https://example.com/a" }, { rect: [72, 560, 200, 580], destPage: 2 }, { rect: [72, 520, 200, 540], js: "app.alert(1)" }] },
+      {},
+    ]));
+    const annots = await (await doc.getPage(1)).getAnnotations();
+    expect(annots.map((a) => a.subtype)).toEqual(["Link", "Link", "Link"]);
+    expect(annots.map((a) => a.rect)).toEqual([[72, 600, 200, 620], [72, 560, 200, 580], [72, 520, 200, 540]]);
+    expect(annots[0]).toMatchObject({ url: "https://example.com/a", unsafeUrl: "https://example.com/a" });
+    expect(annots[1].url).toBeUndefined();
+    expect(annots[1].dest).toEqual([{ num: 6, gen: 0 }, { name: "Fit" }]); // page 2 is object 6
+    expect(annots[2].url).toBeUndefined(); // a JavaScript action carries no target: there is nothing a reader could follow
+    expect(annots[2].dest).toBeUndefined();
+    expect(await (await doc.getPage(2)).getAnnotations()).toEqual([]);
+  });
+
+  it("makes a broken page fail alone: pdf.js cannot open it and still reads the pages around it", async () => {
+    const doc = await open(synthPdf([{ lines: ["before"] }, { broken: true }, { lines: ["after"] }]));
+    expect(doc.numPages).toBe(3);
+    await expect(doc.getPage(2)).rejects.toThrow(/circular reference/);
+    expect((await (await doc.getPage(3)).getTextContent()).items.map((i) => i.str)).toEqual(["after"]);
+    expect((await (await doc.getPage(1)).getTextContent()).items.map((i) => i.str)).toEqual(["before"]);
+  });
+
+  it("is what the committed fixtures say: viewer-fixture.pdf mixes sizes, a rotation, links and a broken page", async () => {
+    const doc = await open(new Uint8Array(readFileSync(resolve(import.meta.dirname, "fixtures/viewer-fixture.pdf"))));
+    expect(doc.numPages).toBe(5);
+    const sizes: string[] = [];
+    for (const n of [1, 2, 3, 5]) { const v = (await doc.getPage(n)).getViewport({ scale: 1 }); sizes.push(`${n}:${v.width}x${v.height}@${v.rotation}`); }
+    expect(sizes).toEqual(["1:612x792@0", "2:792x612@0", "3:792x612@90", "5:612x792@0"]);
+    await expect(doc.getPage(4)).rejects.toThrow();
+    const texts = await Promise.all([1, 2, 3].map(async (n) => (await (await doc.getPage(n)).getTextContent()).items.map((i) => i.str).join(" ")));
+    expect(texts).toEqual(["Alpha needle one", "needle two", "needle three"]);
+    const annots = await (await doc.getPage(1)).getAnnotations();
+    expect(annots.map((a) => a.subtype)).toEqual(["Link", "Link", "Link"]);
+    expect(annots[0].url).toBe("https://example.com/a");
+    expect(annots[1].dest).toEqual([{ num: 8, gen: 0 }, { name: "Fit" }]); // page 3 is object 8
+    expect(annots[2].url).toBeUndefined(); // the javascript: link has no target to follow
+    expect(annots[2].dest).toBeUndefined();
+  });
+
+  it("is what the committed fixtures say: long-fixture.pdf has 300 pages, each with its number as text", async () => {
+    const doc = await open(new Uint8Array(readFileSync(resolve(import.meta.dirname, "fixtures/long-fixture.pdf"))));
+    expect(doc.numPages).toBe(300);
+    for (const n of [1, 250, 300]) expect((await (await doc.getPage(n)).getTextContent()).items.map((i) => i.str)).toEqual([`Page ${n}`]);
   });
 });

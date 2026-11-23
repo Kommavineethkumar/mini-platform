@@ -20,7 +20,7 @@ const { join } = require('node:path');
     return route.abort();
   });
   await page.routeWebSocket('**/*', (ws) => ws.close());
-  const fixtures = { 'docs/structured.pdf': 'structured-fixture.pdf', 'docs/columns.pdf': 'two-column-fixture.pdf' };
+  const fixtures = { 'docs/structured.pdf': 'structured-fixture.pdf', 'docs/columns.pdf': 'two-column-fixture.pdf', 'docs/viewer.pdf': 'viewer-fixture.pdf', 'docs/long.pdf': 'long-fixture.pdf' };
   await page.exposeFunction('__fixture', (path) => readFileSync(join(__dirname, 'fixtures', fixtures[path] ?? 'missing')).toString('base64'));
   await page.addInitScript(() => { window.__workers = 0; const W = window.Worker; window.Worker = function (...a) { window.__workers++; return new W(...a); }; });
   await page.route('**/sdk/js/src/index.ts', (r) => r.fulfill({ contentType: 'text/javascript', body: `
@@ -184,6 +184,203 @@ const { join } = require('node:path');
   assert.equal(sent.find(([i]) => i === 'ask.agent')[1].attachments[0].text.includes('Left column sentence 1'), true);
   assert.match(sent.find(([i]) => i === 'create.note')[1].text, /^\[Generic Two Column Reading Order Fixture With A Spanning Title, p\. 1\]/);
   assert.ok((await page.evaluate(() => window.__saved)).some((s) => s.path === 'docs/columns.pdf' && s.page === 1 && s.pages === 1), 'reading position is saved');
+
+  // ---- page geometry: mixed sizes, a rotated page, a broken page and a long document -----------------------
+  const LIVE_PAGES = 12; // src/view/renderQueue.ts
+  const openDoc = (path, pg) => page.evaluate(([p, n]) => window.__handlers['reader.open.v1']({ path: p, ...(n ? { page: n } : {}) }), [path, pg]);
+  const goto = (pg) => page.evaluate((n) => window.__handlers['reader.goto.v1']({ page: n }), pg);
+  const readerInfo = () => page.evaluate(() => window.__handlers['reader.info.v1']({}));
+  const frames = (n) => page.evaluate((k) => new Promise((done) => { let i = 0; const f = () => (++i >= k ? done() : requestAnimationFrame(f)); f(); }), n);
+  const scrollTop = () => page.evaluate(() => document.querySelector('.stage').scrollTop);
+  const paneHeight = () => page.evaluate(() => document.querySelector('.stage').clientHeight);
+  // The page under the top of the pane (below its chrome inset): the first page whose box ends below that line.
+  const topPage = () => page.evaluate(() => {
+    const s = document.querySelector('.stage');
+    const y = s.getBoundingClientRect().top + (parseFloat(getComputedStyle(s).scrollPaddingTop) || 0) + 2;
+    const hit = [...document.querySelectorAll('.page[data-page]')].find((p) => p.getBoundingClientRect().bottom > y);
+    return hit ? Number(hit.dataset.page) : null;
+  });
+  const rectOf = (n) => page.evaluate((k) => { const r = document.querySelector(`.page[data-page="${k}"]`)?.getBoundingClientRect(); return r ? { w: r.width, h: r.height, x: r.x, y: r.y } : null; }, n);
+  const inkOf = (n) => page.evaluate((k) => {
+    const c = document.querySelector(`.page[data-page="${k}"] canvas`);
+    if (!c || !c.width) return 0;
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let ink = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i] < 128) ink++;
+    return ink;
+  }, n);
+  const mounted = () => page.evaluate(() => [...document.querySelectorAll('.page[data-page]')].filter((p) => p.childElementCount > 0).length);
+  const pictures = () => page.evaluate(() => ({
+    canvases: [...document.querySelectorAll('.page canvas')].filter((c) => c.width > 0).length,
+    drawn: document.querySelectorAll('.page.drawn').length,
+    maxPage: Math.max(0, ...[...document.querySelectorAll('.page[data-page]')].map((p) => Number(p.dataset.page))),
+  }));
+  const pagesOutside = (lo, hi) => page.evaluate(([a, b]) => [...document.querySelectorAll('.page[data-page]')].filter((p) => Number(p.dataset.page) < a || Number(p.dataset.page) > b).filter((p) => (p.querySelector('canvas')?.width ?? 0) > 0 || p.classList.contains('drawn')).map((p) => p.dataset.page), [lo, hi]);
+  const topOf = (pgNo) => page.waitForFunction(async (n) => {
+    const s = document.querySelector('.stage');
+    if (!s) return false;
+    const y = s.getBoundingClientRect().top + (parseFloat(getComputedStyle(s).scrollPaddingTop) || 0) + 2;
+    const hit = [...document.querySelectorAll('.page[data-page]')].find((p) => p.getBoundingClientRect().bottom > y);
+    return !!hit && Number(hit.dataset.page) === n;
+  }, pgNo, { timeout: 20000 });
+
+  // mixed sizes: equal width, different heights; a rotated page is laid out landscape
+  await openDoc('docs/viewer.pdf');
+  await page.waitForSelector('.page[data-page="1"].drawn', { timeout: 20000 });
+  assert.equal(await page.locator('.page[data-page]').count(), 5, 'the viewer fixture has five page boxes');
+  await page.waitForFunction(() => { const a = document.querySelector('.page[data-page="1"]').getBoundingClientRect(), b = document.querySelector('.page[data-page="2"]').getBoundingClientRect(); return b.height < a.height - 20; }, null, { timeout: 20000 });
+  const [r1, r2, r3] = [await rectOf(1), await rectOf(2), await rectOf(3)];
+  assert.ok(Math.abs(r1.w - r2.w) < 1.5, `p1 and p2 have equal CSS width (${r1.w} vs ${r2.w})`);
+  assert.ok(r1.h > r2.h + 20, `p1 (portrait) is taller than p2 (landscape): ${r1.h} vs ${r2.h}`);
+  assert.ok(Math.abs(r3.w - r2.w) < 1.5 && Math.abs(r3.h - r2.h) < 1.5, `the /Rotate 90 page is laid out like the landscape one (${r3.w}x${r3.h} vs ${r2.w}x${r2.h})`);
+
+  // the rotated page: its text layer lines up with its canvas
+  await goto(3);
+  await page.waitForSelector('.page[data-page="3"].drawn', { timeout: 20000 });
+  await page.waitForFunction(() => [...document.querySelectorAll('.page[data-page="3"] .textLayer span')].some((s) => /needle three/.test(s.textContent)), null, { timeout: 20000 });
+  const rot = await page.evaluate(() => {
+    const box = document.querySelector('.page[data-page="3"]').getBoundingClientRect();
+    const c = document.querySelector('.page[data-page="3"] canvas'), cr = c.getBoundingClientRect();
+    const span = [...document.querySelectorAll('.page[data-page="3"] .textLayer span')].find((s) => /needle three/.test(s.textContent)).getBoundingClientRect();
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1;
+    for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (d[(y * c.width + x) * 4] < 128) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    const k = cr.width / c.width;
+    return { box: { l: box.left, t: box.top, r: box.right, b: box.bottom }, span: { l: span.left, t: span.top, r: span.right, b: span.bottom, w: span.width, h: span.height },
+      ink: x1 < 0 ? null : { l: cr.left + x0 * k, t: cr.top + y0 * k, r: cr.left + (x1 + 1) * k, b: cr.top + (y1 + 1) * k } };
+  });
+  assert.ok(rot.span.l >= rot.box.l - 1 && rot.span.r <= rot.box.r + 1 && rot.span.t >= rot.box.t - 1 && rot.span.b <= rot.box.b + 1, `"needle three" lies inside the page box ${JSON.stringify(rot)}`);
+  assert.ok(rot.span.h > rot.span.w * 3, `its long side runs down the page, along the rotated direction (${rot.span.w}x${rot.span.h})`);
+  assert.ok(rot.ink, 'the rotated page is drawn');
+  const cx = (b) => (b.l + b.r) / 2, cy = (b) => (b.t + b.b) / 2;
+  assert.ok(Math.abs(cx(rot.span) - cx(rot.ink)) < 12 && Math.abs(cy(rot.span) - cy(rot.ink)) < 24, `the text layer sits on the drawn text ${JSON.stringify(rot)}`);
+
+  // a broken page shows the error with a Retry; the page after it still draws
+  const warned = []; page.on('console', (m) => { if (m.type() === 'warning' && /page 4 failed/.test(m.text())) warned.push(m.text()); });
+  await goto(4);
+  await page.waitForSelector('.page[data-page="4"] .page-error', { timeout: 20000 });
+  assert.match(await page.locator('.page[data-page="4"] .page-error').innerText(), /This page could not be shown/);
+  assert.equal(await page.locator('.page[data-page="4"].drawn').count(), 0, 'the broken page is not drawn');
+  await goto(5);
+  await page.waitForSelector('.page[data-page="5"].drawn', { timeout: 20000 });
+  assert.ok((await inkOf(5)) > 50, 'the page after the broken one has a painted canvas');
+  assert.equal(await page.locator('.page[data-page="4"] .page-error').count(), 1, 'the broken page keeps its error');
+
+  // Retry clears the error before the new attempt, which fails again for the same reason
+  await goto(4);
+  await page.waitForSelector('.page[data-page="4"] .page-error');
+  const before = warned.length;
+  await page.evaluate(() => {
+    window.__errorStates = [];
+    const root = document.querySelector('.pages');
+    new MutationObserver(() => window.__errorStates.push(!!document.querySelector('.page[data-page="4"] .page-error'))).observe(root, { childList: true, subtree: true });
+  });
+  await page.locator('.page[data-page="4"] .page-error').getByRole('button', { name: 'Retry' }).click();
+  await page.waitForFunction(() => window.__errorStates.includes(false) && window.__errorStates.at(-1) === true, null, { timeout: 20000 });
+  assert.ok(warned.length > before, 'Retry made a new attempt');
+  assert.ok((await page.evaluate(() => window.__errorStates)).includes(false), 'the error was cleared while retrying');
+
+  // after a resize the current page is unchanged
+  await goto(3);
+  await topOf(3);
+  await page.setViewportSize({ width: 700, height: 600 });
+  await frames(10); await page.waitForTimeout(300);
+  assert.equal((await readerInfo()).page, 3, 'the current page survives a resize');
+  assert.equal(await topPage(), 3, 'and so is the page under the top of the pane');
+  await page.setViewportSize({ width: 1000, height: 760 });
+  await frames(10); await page.waitForTimeout(300);
+  assert.equal(await topPage(), 3, 'also after growing back');
+
+  // pages reporting their real sizes keep the reading position (page 2 is landscape, 3 is the one being read)
+  await openDoc('docs/viewer.pdf', 3);
+  await topOf(3);
+  const seen = await page.evaluate(() => new Promise((done) => {
+    const seen = new Set(); const until = performance.now() + 1500;
+    const s = document.querySelector('.stage');
+    const f = () => {
+      const y = s.getBoundingClientRect().top + (parseFloat(getComputedStyle(s).scrollPaddingTop) || 0) + 2;
+      const hit = [...document.querySelectorAll('.page[data-page]')].find((p) => p.getBoundingClientRect().bottom > y);
+      seen.add(hit ? Number(hit.dataset.page) : null);
+      if (performance.now() < until) requestAnimationFrame(f); else done([...seen]);
+    };
+    f();
+  }));
+  assert.deepEqual(seen, [3], 'the page under the top of the pane stays the same as the neighbours report their sizes');
+
+  // long document: a jump to a page the layout does not have yet lands on it
+  await openDoc('docs/long.pdf', 250);
+  await topOf(250);
+  await page.waitForSelector('.page[data-page="250"].drawn', { timeout: 20000 });
+  await frames(30); await page.waitForTimeout(500);
+  assert.equal(await topPage(), 250, 'opening at page 250 lands on page 250');
+  assert.equal((await readerInfo()).page, 250);
+  assert.ok((await inkOf(250)) > 50, 'page 250 is drawn');
+  const live = await pictures();
+  assert.ok(live.canvases <= LIVE_PAGES, `at most ${LIVE_PAGES} canvases hold a picture (${live.canvases})`);
+  assert.ok((await mounted()) < 30, `fewer than 30 mounted pages (${await mounted()})`);
+  assert.equal(await page.locator('.page[data-page]').count(), 300, 'every page keeps its box');
+  assert.deepEqual(await pagesOutside(250 - LIVE_PAGES, 250 + LIVE_PAGES), [], 'no page far from page 250 holds a picture');
+
+  // a page that stops being live releases its canvas and loses its drawn state, also when it stays mounted:
+  // a very tall window (the page view needs at least 640 px of width) mounts far more pages than are live
+  await page.setViewportSize({ width: 640, height: 16000 });
+  await openDoc('docs/long.pdf', 150);
+  await topOf(150);
+  await page.waitForSelector('.page[data-page="150"].drawn', { timeout: 20000 });
+  await frames(20); await page.waitForTimeout(800);
+  const tall = await pictures();
+  assert.ok((await mounted()) > LIVE_PAGES + 6, `the tall window mounts more pages than are live (${await mounted()})`);
+  assert.ok(tall.canvases <= LIVE_PAGES && tall.drawn <= LIVE_PAGES, `only the live pages keep a picture (${JSON.stringify(tall)})`);
+  // jump on quickly: the old window's pages lose their picture; none that was given up paints late
+  await goto(165); await goto(180);
+  await topOf(180);
+  await frames(20); await page.waitForTimeout(1200);
+  const moved = await pictures();
+  assert.ok(moved.canvases <= LIVE_PAGES && moved.drawn <= LIVE_PAGES, `after a quick jump only the live pages keep a picture (${JSON.stringify(moved)})`);
+  assert.deepEqual(await pagesOutside(180 - LIVE_PAGES, 180 + LIVE_PAGES), [], 'pages given up hold no picture');
+  await page.setViewportSize({ width: 1000, height: 760 });
+  await frames(10);
+
+  // scrolling up through a long document moves up on every step (it once jumped back every other step)
+  await openDoc('docs/long.pdf', 1);
+  await topOf(1);
+  await page.waitForSelector('.page[data-page="1"].drawn', { timeout: 20000 });
+  const pane = await paneHeight();
+  await page.evaluate((h) => { document.querySelector('.stage').scrollTop = h * 10; }, pane);
+  await frames(10); await page.waitForTimeout(500);
+  let last = await scrollTop();
+  assert.ok(last >= pane * 8, `scrolled down by at least 8 panes (${last} / ${pane})`);
+  const stepsUp = [];
+  for (let i = 0; i < 40 && last > 0; i++) {
+    await page.evaluate((d) => { const s = document.querySelector('.stage'); s.scrollTop = Math.max(0, s.scrollTop - d); }, Math.round(pane / 3));
+    await frames(2);
+    const now = await scrollTop();
+    stepsUp.push(now);
+    assert.ok(now < last, `scrolling up moved up at step ${i + 1}: ${last} -> ${now} (steps: ${stepsUp.join(', ')})`);
+    last = now;
+  }
+  assert.ok(stepsUp.length >= 20 && last === 0, `reached the top in ${stepsUp.length} steps (at ${last})`);
+
+  // opening another document returns the pane to the top and leaves nothing of the old one
+  await page.evaluate((h) => { document.querySelector('.stage').scrollTop = h * 40; }, pane);
+  await frames(10); await page.waitForTimeout(500);
+  assert.ok((await scrollTop()) > pane * 30, 'the long document is scrolled far down');
+  await openDoc('docs/viewer.pdf');
+  await page.waitForSelector('.page[data-page="1"].drawn', { timeout: 20000 });
+  await frames(10); await page.waitForTimeout(500);
+  assert.ok((await scrollTop()) <= 1, `another document starts at the top (${await scrollTop()})`);
+  assert.equal(await topPage(), 1);
+  assert.equal((await pictures()).maxPage, 5, 'no page of the old document remains');
+
+  // opening one document straight after starting another leaves only the second one's pages
+  await page.evaluate(() => {
+    window.__handlers['reader.open.v1']({ path: 'docs/long.pdf', page: 250 }).catch(() => {});
+    return window.__handlers['reader.open.v1']({ path: 'docs/viewer.pdf' });
+  });
+  await page.waitForSelector('.page[data-page="1"].drawn', { timeout: 20000 });
+  await frames(10); await page.waitForTimeout(1000);
+  assert.equal((await pictures()).maxPage, 5, 'no page element above 5 after switching straight back');
+  assert.equal(await page.locator('.page[data-page]').count(), 5);
+  assert.ok((await scrollTop()) <= 1, 'back at the top');
 
   // ---- a bad path and a non-PDF are explained, not thrown into the void ------------------------------------
   const bad = await page.evaluate(() => window.__handlers['reader.text.v1']({ path: '../x.pdf' }).catch((e) => e.message));
