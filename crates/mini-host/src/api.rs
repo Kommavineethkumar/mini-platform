@@ -815,7 +815,9 @@ async fn uninstall(State(s): State<S>, c: Caller, Path(id): Path<String>, Query(
     let scope = install_scope_param(&s, &id, &q)?.ok_or_else(|| err(ErrorCode::NotFound, "That app is not installed."))?;
     let purge = matches!(q.get("purge").map(String::as_str), Some("1" | "true"))
         || matches!(q.get("keepData").map(String::as_str), Some("0" | "false"));
-    let still_running = apps::uninstall(&s, &id, &scope, purge)?;
+    // Off the async runtime: uninstall can wait seconds for the app's terminals to exit.
+    let (s2, id2, scope2) = (s.clone(), id.clone(), scope.clone());
+    let still_running = blocking(move || apps::uninstall(&s2, &id2, &scope2, purge)).await?;
     ok(json!({ "removed": id, "scope": scope, "purged": purge, "stillRunning": still_running }))
 }
 
@@ -835,7 +837,8 @@ async fn disable_app(State(s): State<S>, c: Caller, Path(id): Path<String>, Quer
 
 async fn stop_app(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    ok(apps::stop_app(&s, &id)?)
+    // Off the async runtime: stopping can wait seconds for the app's terminals to exit.
+    ok(blocking(move || apps::stop_app(&s, &id)).await?)
 }
 
 fn settings_target(s: &S, c: &Caller, id: &str) -> Result<mini_contract::InstalledApp, ApiError> {

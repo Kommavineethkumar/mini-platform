@@ -1141,6 +1141,19 @@ fn settle_terminals(mut alive: impl FnMut() -> usize, bound: std::time::Duration
     }
 }
 
+/// A store step of a sweep. The first stop returns its error (nothing has been removed yet); the sweep after
+/// the rows are deleted logs it and counts 0, so the removal still finishes.
+fn sweep_step(result: MiniResult<usize>, mode: Sweep, id: &str, what: &str) -> MiniResult<usize> {
+    match (result, mode) {
+        (Ok(n), _) => Ok(n),
+        (Err(e), Sweep::Fail) => Err(e),
+        (Err(e), Sweep::Report) => {
+            tracing::warn!(app = id, error = %e.message, "the final sweep could not {what}");
+            Ok(0)
+        }
+    }
+}
+
 fn owned_terminals_alive(id: &str) -> usize {
     let pty = mini_caps::pty::PtyManager::global();
     pty.list_with_owner()
@@ -1172,7 +1185,7 @@ fn stop_owned_work(state: &HostState, id: &str, name: &str, mode: Sweep) -> Mini
             }
         }
     }
-    let tokens = state.store.tokens_delete_for_app(id)?;
+    let tokens = sweep_step(state.store.tokens_delete_for_app(id), mode, id, "delete the app's tokens")?;
     forget_sessions(state, id);
     // Questions its runs asked can no longer be answered into a run that is gone.
     crate::dispatch::expire_questions(state, None, Some(id));
@@ -1449,6 +1462,14 @@ mod sweep_tests {
         // The second sweep must not abort the uninstall: it returns the count instead.
         assert_eq!(settle_terminals(|| 2, Duration::from_millis(60), Sweep::Report, "T").unwrap(), 2);
         assert_eq!(settle_terminals(|| 0, Duration::from_millis(60), Sweep::Report, "T").unwrap(), 0);
+    }
+
+    #[test]
+    fn a_store_error_fails_the_first_stop_and_is_only_logged_by_the_second_sweep() {
+        let broken = || Err(MiniError::new(ErrorCode::Internal, "disk I/O error"));
+        assert_eq!(sweep_step(broken(), Sweep::Fail, "a", "x").unwrap_err().code, ErrorCode::Internal);
+        assert_eq!(sweep_step(broken(), Sweep::Report, "a", "x").unwrap(), 0);
+        assert_eq!(sweep_step(Ok(3), Sweep::Report, "a", "x").unwrap(), 3);
     }
 }
 #[cfg(test)]

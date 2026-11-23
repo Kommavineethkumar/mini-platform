@@ -14,6 +14,7 @@ const GONE: &str = "dev.test.gone";
 // The terminal registry is shared by every test in this file, so each test owns its own app ids.
 const HUP_APP: &str = "dev.test.hup";
 const SCOPED_APP: &str = "dev.test.scoped";
+const SLOW_APP: &str = "dev.test.slow";
 const KEPT: &str = "dev.test.kept";
 
 /// Worker stub: every action parks until `stop` is called for the app it belongs to.
@@ -231,6 +232,30 @@ fn alive(pid: &str) -> bool {
     std::process::Command::new("kill").args(["-0", pid]).stderr(std::process::Stdio::null()).status().unwrap().success()
 }
 
+/// Waits until `path` holds a non-empty line (a shell writing it may not have run yet) and returns it.
+async fn read_when_written(path: &Path, what: &str) -> String {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Ok(p) = std::fs::read_to_string(path) {
+            if !p.trim().is_empty() {
+                return p.trim().to_string();
+            }
+        }
+        assert!(tokio::time::Instant::now() < deadline, "{what} never appeared");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// Starts a terminal for `id` whose shell runs `prelude`, writes its pid to `pidfile` and waits. Returns the
+/// session id and the pid, so a test can ask the OS (not only the sessions listing) whether it is running.
+async fn spawn_with_pid(base: &str, shell: &str, id: &str, pidfile: &Path, prelude: &str) -> (String, String) {
+    let script = format!("{prelude}echo $$ > {}; while :; do sleep 1; done", pidfile.display());
+    let sid = spawn_in(base, shell, id, Some(vec!["-c", &script])).await;
+    let pid = read_when_written(pidfile, "the shell's pid").await;
+    assert!(alive(&pid), "the shell of {id} is not running");
+    (sid, pid)
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn uninstall_waits_for_a_shell_that_ignores_hangup() {
     let dir = tempfile::tempdir().unwrap();
@@ -238,20 +263,7 @@ async fn uninstall_waits_for_a_shell_that_ignores_hangup() {
     let pkgs = dir.path().join("pkgs");
     std::fs::create_dir_all(&pkgs).unwrap();
     install(&base, &shell, &pkgs, HUP_APP, json!({"kind": "user"})).await;
-    let pidfile = dir.path().join("pid");
-    let script = format!("trap '' HUP; echo $$ > {}; while :; do sleep 1; done", pidfile.display());
-    let _sid = spawn_in(&base, &shell, HUP_APP, Some(vec!["-c", &script])).await;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-    let pid = loop {
-        if let Ok(p) = std::fs::read_to_string(&pidfile) {
-            if !p.trim().is_empty() {
-                break p.trim().to_string();
-            }
-        }
-        assert!(tokio::time::Instant::now() < deadline, "the shell never started");
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    };
-    assert!(alive(&pid));
+    let (_sid, pid) = spawn_with_pid(&base, &shell, HUP_APP, &dir.path().join("pid"), "trap '' HUP; ").await;
     let (st, r) = call("DELETE", format!("{base}/api/v1/apps/{HUP_APP}"), shell.clone(), json!({})).await;
     assert_eq!(st, 200, "{r}");
     // No sleep: the call only returns once the process has really exited (it needed SIGKILL).
@@ -270,15 +282,17 @@ async fn uninstall_of_one_scope_keeps_terminals_until_the_last_install_goes() {
     let ws = ws["id"].as_str().unwrap().to_string();
     install(&base, &shell, &pkgs, SCOPED_APP, json!({"kind": "user"})).await;
     install(&base, &shell, &pkgs, SCOPED_APP, json!({"kind": "workspace", "id": ws})).await;
-    let sid = spawn_in(&base, &shell, SCOPED_APP, None).await;
+    let (sid, pid) = spawn_with_pid(&base, &shell, SCOPED_APP, &dir.path().join("pid"), "").await;
     // Removing one scope's install: the other install still owns the terminal, so it keeps running.
     let (st, r) = call("DELETE", format!("{base}/api/v1/apps/{SCOPED_APP}?scope=workspace:{ws}"), shell.clone(), json!({})).await;
     assert_eq!(st, 200, "{r}");
     assert!(running_ids(&base, &shell).await.contains(&sid), "the terminal ended while another install remained");
+    assert!(alive(&pid), "the shell ended while another install remained");
     // Removing the last install ends it.
     let (st, r) = call("DELETE", format!("{base}/api/v1/apps/{SCOPED_APP}"), shell.clone(), json!({})).await;
     assert_eq!(st, 200, "{r}");
     assert!(!running_ids(&base, &shell).await.contains(&sid), "the terminal outlived the last install");
+    assert!(!alive(&pid), "the shell outlived the last install");
     host.stop().await.unwrap();
 }
 
@@ -291,11 +305,37 @@ async fn uninstall_does_not_touch_an_app_whose_id_starts_the_same() {
     let (short, long) = ("dev.test.app", "dev.test.app2");
     install(&base, &shell, &pkgs, short, json!({"kind": "user"})).await;
     install(&base, &shell, &pkgs, long, json!({"kind": "user"})).await;
-    let a = spawn_in(&base, &shell, short, None).await;
-    let b = spawn_in(&base, &shell, long, None).await;
+    let (a, a_pid) = spawn_with_pid(&base, &shell, short, &dir.path().join("pid-a"), "").await;
+    let (b, b_pid) = spawn_with_pid(&base, &shell, long, &dir.path().join("pid-b"), "").await;
     let (st, r) = call("DELETE", format!("{base}/api/v1/apps/{short}"), shell.clone(), json!({})).await;
     assert_eq!(st, 200, "{r}");
     let running = running_ids(&base, &shell).await;
     assert!(!running.contains(&a) && running.contains(&b), "{running:?}");
+    assert!(!alive(&a_pid), "the removed app's shell is still running");
+    assert!(alive(&b_pid), "the shell of {long} ended when {short} was removed");
+    host.stop().await.unwrap();
+}
+
+/// One runtime thread on purpose: if uninstall waited for a terminal on it, no other request could be served
+/// until it returned. The shell notes the hang-up and keeps running until it is killed about 1.5 s later; a
+/// request made in that window must be answered while the shell is still alive.
+#[tokio::test(flavor = "current_thread")]
+async fn uninstall_waiting_for_a_terminal_does_not_hold_up_other_requests() {
+    let dir = tempfile::tempdir().unwrap();
+    let (host, base, shell) = start_host(dir.path()).await;
+    let pkgs = dir.path().join("pkgs");
+    std::fs::create_dir_all(&pkgs).unwrap();
+    install(&base, &shell, &pkgs, SLOW_APP, json!({"kind": "user"})).await;
+    let hupfile = dir.path().join("hup");
+    let trap = format!("trap 'echo hup > {}' HUP; ", hupfile.display());
+    let (_sid, pid) = spawn_with_pid(&base, &shell, SLOW_APP, &dir.path().join("pid"), &trap).await;
+    let removal = tokio::spawn(call("DELETE", format!("{base}/api/v1/apps/{SLOW_APP}"), shell.clone(), json!({})));
+    read_when_written(&hupfile, "the hang-up").await;
+    let (st, r) = call("GET", format!("{base}/api/v1/sessions"), shell.clone(), json!({})).await;
+    assert_eq!(st, 200, "{r}");
+    assert!(alive(&pid), "another request was only answered after uninstall had finished waiting for the shell");
+    let (st, r) = removal.await.unwrap();
+    assert_eq!(st, 200, "{r}");
+    assert!(!alive(&pid), "the shell was still running when uninstall returned");
     host.stop().await.unwrap();
 }
