@@ -329,3 +329,80 @@ Today a bot is one conversation. The conversation's id is the bot's id, and ever
 - A bot's avatar on Dashboard widget rows needs one optional field on the widget item in `sdk/types`.
 - A kit listbox, so the three bot pickers can show an avatar on every row instead of beside a native select.
 - The stale `apps/sysmon` and `apps/vault` manifest tests, and the three tools above on a machine where Chrome stays open.
+
+## Finishing pass (24 November)
+
+The owner asked for everything still pending to be checked and done. This section closes the items the Phase 8 entry
+left open, in the order they were worked. Where an entry above says "could not be verified", "assessment, nothing
+built" or "open", the line here is the current state.
+
+### 1. Up to date with `main` (done)
+
+- `main` (7f22f38b, 13 commits past the base) merged into the branch in `3c41d611`. It brought the Liquid Glass contrast
+  work, external agent sessions and the Agent harness reliability work.
+- `pnpm build` after the merge, and the repacked `packages/catalog.json` committed in `62778979` (25 packages). The
+  earlier reason for leaving it out, a collision with `main`, no longer applied.
+- `tools/gate.sh --fast` after the merge: check-case, typecheck, lint and cargo-test passed. The test step failed on one
+  test out of 29 packages: `apps/agent/test/bot-work.test.ts`, "renews its claim while the run goes on". The test is
+  `main`'s own and unchanged by this branch. It let a run last 40 ms and expected more than two 5 ms renewals, and under
+  the gate's parallel load only one timer fired. Fixed in `1d4238d2`: the run now lasts until three renewals have
+  landed. Run three times (38 tests each), and seen to fail by timing out when renewal is switched off in
+  `work-run.ts`.
+
+### 2. The System Monitor and Vault manifest tests (done)
+
+The tests were the stale side. The contract and both manifests have listed the `menubar` placement since `d33bb7c4`;
+only the two tests that pin the placements were left behind. Fixed in `a097163e` (sysmon 62 tests, vault 19 tests).
+
+### 3. The three browser tools that could not finish (done)
+
+- **Cause.** Not a Playwright timeout. This Mac is company-managed, and the installed Google Chrome reads the managed
+  `com.google.Chrome` policy, which force-installs security extensions (CrowdStrike Falcon, ManageEngine Browser
+  Security Plus). In a headless launch with a fresh profile the extension's native connector cannot reach its agent and
+  is restarted about once a second, and about thirty seconds after launch the browser receives SIGTERM from outside
+  Chrome. It happens with no page open, and inside and outside the command sandbox.
+- **Fix.** Chrome for Testing has its own bundle id, reads no managed policy and stays up. `tools/chrome-path.mjs`
+  (with `tools/chrome-path.test.mjs`, 8 tests) picks the browser for every tool: `CHROME` when set, then on macOS a
+  Chrome for Testing already on disk (the Mini engine's download, then the Puppeteer and Playwright caches), then the
+  installed Chrome. Nothing is downloaded. `tools/shell-shots.mjs`, `tools/ui-audit.mjs`, `tools/frames-check.mjs`,
+  `tools/e2e/lib.mjs`, `apps/agent/test/e2e/bot-shots.mjs` and the gate's end-to-end step all use it (`0af70d36`).
+  `docs/dev/SETUP.md` and `docs/dev/TESTING.md` say so.
+- **Two faults the longer runs exposed in `frames-check`**, both fixed at the source. Its memory measure matched
+  process names of the installed Chrome only, so on Chrome for Testing it stopped with "No Chrome processes found"
+  (`7b62212f`, frames-rss 12 tests). And when the browser gives the sandboxed Terminal frame a process of its own, the
+  frame is outside the page's session, so the check stopped at "Terminal execution context missing"; it now opens a
+  session on the frame (`13d1115a`).
+- **Results, each tool in one browser session** on Chrome for Testing 157.0.8103.38, against a host built from this
+  branch into a private target folder:
+  - `ui-audit`: exit 0, no findings, 42 s.
+  - `shell-shots`: classic light, classic dark, liquid light, liquid dark: all checks passed in each, 52 files each,
+    about 89 s each.
+  - `frames-check`: all checks passed.
+  - `bot-shots` with Reduce Motion: 76 pictures, passed.
+- The short sessions in `bot-shots.mjs` are kept. They cost nothing and let the script also run where the installed
+  Chrome is the only browser.
+
+### 4. Every picture looked at, and the Liquid look photographed (done)
+
+- `bot-shots.mjs` takes `LOOK=liquid`: the same walk under Liquid Glass, over a stand-in wallpaper at the shell's
+  content tint floor (the least tint the shell ever lets through, so the hardest case for text). File names carry
+  `-liquid` (`c2611c88`).
+- 152 pictures: 19 steps, wide and narrow, light and dark, Classic and Liquid Glass. All 152 were looked at, by four
+  reviewers in parallel with a fifth pass for the narrow Liquid pictures one reviewer could not open, and I opened the
+  pictures behind every reported fault before changing anything.
+- Faults confirmed and fixed:
+  - A small avatar with no mark and no picture was a pale blank disc (the reply chip, at 24 px and below). It is now
+    painted in the bot's own colour (`7f640562`, kit 310 tests).
+  - In Bot Studio the tab strip and the save bar let scrolled fields show through and collide with them, worst under
+    Liquid Glass. They are opaque and cover the sheet's gutter.
+  - Text areas in the Studio collapsed to one line and cut their placeholder; they keep their rows.
+  - The Mark field cut its placeholder ("A letter or e…"); it is wide enough for it.
+  - The picture picker was the browser's unstyled "Choose File"; it is dressed as a kit button.
+  - At narrow width with a bot open, the header, fleet list and template gallery took half the window. The gallery
+    steps aside while a bot is open (`217a32da`, Agent 2537 tests passed and 5 skipped).
+- Retaken after the fixes: 152 pictures, no script failures, and the fixed spots checked enlarged. The final set is in
+  `/tmp/mini-bot-shots`.
+- Reported and left as it is: disabled primary buttons are pale with white text. That is the kit's disabled style
+  across the platform, not the Studio's, and changing it is a kit decision outside this branch.
+- Still true: the bot screens are photographed in a page that frames the Agent the way the shell does, not inside the
+  desktop window. The shell itself is photographed by `shell-shots` in both looks. No screen reader was run.
