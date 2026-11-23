@@ -1,0 +1,40 @@
+# Open items for Phase 3
+
+What Phase 3 must fix or decide. Each row says what was observed, where, and the class it was provisionally given; none of these has been investigated, and no cause is claimed. Classes come from [baseline-2026-11-23.md](baseline-2026-11-23.md) ("Failures found so far") unless the row says otherwise. Gate logs named `gate6` are from a `tools/gate.sh --fast` run on this branch on 2026-11-23, kept in that session's scratchpad (not in the repository).
+
+## Failing or unstable tests
+
+| Item | What was observed | Where seen | Provisional class | Phase 3 must |
+|---|---|---|---|---|
+| `apps/sysmon` `test/manifest.test.ts` "widgets run none-side-effect worker actions" | `AssertionError: expected { id: 'summary', …(9) } to match object { …(2) }`; the doc reads it as an unexpected menubar placement. Fails on every run seen | baseline `pnpm test` and `pnpm -r --no-bail test` (logs/test.log, logs/test-nobail.log); every gate `--fast` `test` step since | not a blocker (provisional, not investigated) | fix the test or the manifest, or record why the placement is intended |
+| `apps/vault` `test/widgets.test.ts` "the manifest is valid; the widget is secret, glance-only and needs just the vault" | `AssertionError: expected [ 'status', 'secret', …(2) ] to deeply equal [ 'status', 'secret', …(2) ]`; the doc reads it as an extra placement received. Fails on every run seen | baseline `pnpm -r --no-bail test` (logs/test-nobail.log); every gate `--fast` `test` step since | **unclassified, investigate first: possible privacy leak** (the widget is meant to be secret) | confirm whether any secret content is exposed before classifying |
+| `crates/mini-host/tests/engines.rs` `history_reports_navigation_and_noop` | failed once: panicked at engines.rs:400:5, `{"error":{"code":"upstream_error","message":"The engine refused Page.navigateToHistoryEntry: Not attached to an active page"}}`, left `Null`. Passed 3 of 3 isolated re-runs | gate `--fast` run, `cargo-test` step (gate6/logs/cargo-test.log), 2026-11-23; passed in the baseline cargo test and in logs/gate-fast/cargo-test.log | unclassified (failed once, passed on re-run) | decide whether it is flaky and why; do not quarantine without a recorded reason |
+| `apps/recipes` `test/zones-focus-bots.test.ts` "holds a run during a Focus session and registers one retry" | failed once: `AssertionError: expected undefined to be defined` at zones-focus-bots.test.ts:122 (`expect(sched.get(\`${id}:retry\`)).toBeDefined()`). Passed 2 of 2 isolated re-runs | gate `--fast` run, `test` step (gate6/logs/test.log), 2026-11-23 | unclassified (failed once, passed on re-run) | as above |
+
+## Dependencies
+
+| Item | What was observed | Where seen | Provisional class | Phase 3 must |
+|---|---|---|---|---|
+| RUSTSEC-2026-0592 in `url 2.5.8` (reached through `reqwest` and `wry`) | `cargo deny check` advisories FAILED; the advisory says `Url::origin()` overflows the stack on nested blob: URLs. Whether Mini reaches it is unknown | baseline `cargo deny check` (logs/cargo-deny.log); CI's licences job reports it in its non-blocking advisories step; the gate no longer checks advisories (it runs `cargo deny check bans licenses sources`) | crash or hang (provisional, not investigated) | upgrade `url` or record an accepted exception; the release workflow blocks on advisories |
+
+## End-to-end scripts outside the gate
+
+Listed under "Not in the gate yet" in `tools/e2e/gate-list.txt`. Failure text is from the baseline logs (logs/e2e/, logs/e2e-rerun/).
+
+| Script | Recorded failure | Where seen | Provisional class | Phase 3 must |
+|---|---|---|---|---|
+| terminal.e2e.mjs | 10 of 10 checks fail; first: "auto-starts a first session": `.pane-term:not(.hidden) .xterm-rows` timed out (`locator.innerText: Timeout 8000ms exceeded`). Same on re-run | baseline run and re-run | core flow a user cannot complete | fix, then add to the gate |
+| editor.e2e.mjs | 8 of 14 checks fail; first: "editing marks tab dirty; Ctrl+S saves": saved text lacked `// edited by test`. The log ends "9 failed" with 8 FAIL lines. Same on re-run | baseline run and re-run | data loss | fix, then add to the gate |
+| capital.e2e.mjs | 1 of 5 fails: "renders weekly patterns": `getByText('1 closed hours')` timed out | baseline run | core flow a user cannot complete | fix the app or the selector, then add |
+| focus.e2e.mjs | 2 of 3 fail; first: "saves and selects a custom preset": `getByText('Add a custom preset')` timed out | baseline run | core flow a user cannot complete | fix, then add |
+| shell-focus.e2e.mjs | no check ran: TypeError at line 80, `dev.mini.terminal` frame not found (an earlier attempt failed on a missing Playwright headless shell) | baseline run | not a blocker (gives no evidence either way) | make the script run, then judge |
+| collab.e2e.mjs | bot-schedule-catchup fails in all 3 runs: "the host has a portal account". canvas-big-move failed 1 of 3 runs: "B got 14 of 13 commits inline and refetched 0 times" | baseline notes run, canvas run and re-run | bot-schedule-catchup: core flow a user cannot complete; canvas-big-move: **unclassified, investigate first: possible duplicated data** | fix both; an intermittent pass does not clear canvas-big-move |
+
+Not failures, also outside the gate: canvas-perf.mjs (a benchmark: exit 0, writes a summary), relay-efficiency.e2e.mjs (not run: opens a real Cloudflare quick tunnel and hardcodes `/tmp/mini-relay-efficiency`), lib.mjs and relay-meter.mjs (helpers).
+
+## Build and release
+
+| Item | What was observed | Where seen | Provisional class | Phase 3 must |
+|---|---|---|---|---|
+| `pnpm build` rewrites `packages/catalog.json` | the tracked file is modified after every build | baseline "Dirtied by the build"; every gate run with the `build` step | not classified | decide whether the file is generated (untrack it) or must be stable (make the build deterministic) |
+| app-release.e2e.mjs passes with 3 known gaps | exits 0, 56/56 checks pass, and prints 3 GAP lines: `[compat]` manifest has no maxHost/API range (a maxHost key is ignored); `[owned-work]` a PTY the pilot spawned is still running after uninstall; `[migration]` no host-run data migration on upgrade or rollback | baseline run (logs/e2e/app-release.log); it is in the gate as an exception to "every check passing" | not classified | decide for each gap: fix before release, or accept and document |

@@ -1,0 +1,747 @@
+{
+  "baseline": "docs/release/baseline-2026-11-23.md",
+  "commit": "5ddc72ff61b835dc4a1f4e0be793b0d3f8c43c76",
+  "measured": "2026-11-23",
+  "logs": "log paths below are relative to the run's scratchpad directory named in the baseline document header; it is not in the repository",
+  "fields": {
+    "exit": "process exit code of the command (null: not run, or a helper)",
+    "counts": "counts parsed from the log; e2e counts are its ok / FAIL / INCONCLUSIVE / GAP lines",
+    "source": "\"log\": read from the run's log; \"doc\": taken from the baseline document (no log exists)"
+  },
+  "static": [
+    {
+      "step": "check-case",
+      "command": "node tools/check-case.mjs",
+      "exit": 0,
+      "seconds": 0,
+      "counts": {},
+      "source": "log",
+      "log": "logs/check-case.log"
+    },
+    {
+      "step": "install",
+      "command": "pnpm install --frozen-lockfile",
+      "exit": 0,
+      "seconds": 0,
+      "counts": {},
+      "source": "log",
+      "log": "logs/install.log"
+    },
+    {
+      "step": "typecheck",
+      "command": "pnpm typecheck",
+      "exit": 0,
+      "seconds": 18,
+      "counts": {},
+      "source": "log",
+      "log": "logs/typecheck.log"
+    },
+    {
+      "step": "build",
+      "command": "pnpm build",
+      "exit": 0,
+      "seconds": 10,
+      "counts": {
+        "dirtied": [
+          "packages/catalog.json"
+        ]
+      },
+      "source": "log",
+      "log": "logs/build.log"
+    },
+    {
+      "step": "test",
+      "command": "pnpm test",
+      "exit": 1,
+      "seconds": 30,
+      "counts": {
+        "passed": 4644,
+        "failed": 1,
+        "skipped": 0
+      },
+      "source": "log",
+      "log": "logs/test.log",
+      "note": "partial: summed over the packages pnpm ran before it stopped at the first failing one (apps/sysmon); the doc gives the sysmon package alone: 1 failed, 61 passed (62)"
+    },
+    {
+      "step": "test-nobail",
+      "command": "pnpm -r --no-bail test",
+      "exit": 1,
+      "seconds": null,
+      "counts": {
+        "passed": 9332,
+        "failed": 2,
+        "skipped": 13
+      },
+      "source": "log",
+      "log": "logs/test-nobail.log",
+      "note": "the log has no command header; exit is from its closing \"Exit status\" line; supplementary, not in exits.txt"
+    },
+    {
+      "step": "cargo-build",
+      "command": "cargo build --workspace --locked",
+      "exit": 0,
+      "seconds": 82,
+      "counts": {
+        "warnings": 1
+      },
+      "source": "log",
+      "log": "logs/cargo-build.log"
+    },
+    {
+      "step": "cargo-test",
+      "command": "cargo test --workspace --locked",
+      "exit": 0,
+      "seconds": 208,
+      "counts": {
+        "passed": 1973,
+        "failed": 0,
+        "ignored": 10,
+        "binaries": 124
+      },
+      "source": "log",
+      "log": "logs/cargo-test.log"
+    },
+    {
+      "step": "clippy",
+      "command": "cargo clippy --workspace --all-targets --locked --message-format json",
+      "exit": 0,
+      "seconds": 24,
+      "counts": {
+        "warning_messages": 157,
+        "errors": 0,
+        "unique_by_lint_location_message": 95,
+        "unique_by_lint_file_line_column": 98
+      },
+      "source": "log",
+      "log": "logs/clippy-json.log",
+      "note": "the doc reports 95 (de-duplicated by lint, location and message, no column); tools/lint-ratchet.mjs counts 98 (lint, file, line and column)"
+    },
+    {
+      "step": "cargo-deny",
+      "command": "cargo deny check",
+      "exit": 1,
+      "seconds": 1,
+      "counts": {
+        "advisories": "FAILED",
+        "bans": "ok",
+        "licenses": "ok",
+        "sources": "ok",
+        "advisory_ids": [
+          "RUSTSEC-2026-0592"
+        ]
+      },
+      "source": "log",
+      "log": "logs/cargo-deny.log",
+      "note": "run as `cargo deny check` (all four checks); the gate now runs `cargo deny check bans licenses sources`"
+    }
+  ],
+  "e2e": [
+    {
+      "script": "app-release",
+      "command": "node tools/e2e/app-release.e2e.mjs",
+      "kind": "checks",
+      "exit": 0,
+      "seconds": 3,
+      "counts": {
+        "ok": 56,
+        "fail": 0,
+        "inconclusive": 0,
+        "gap": 3
+      },
+      "source": "log",
+      "log": "logs/e2e/app-release.log"
+    },
+    {
+      "script": "canvas-perf",
+      "command": "node tools/e2e/canvas-perf.mjs",
+      "kind": "benchmark",
+      "exit": 0,
+      "seconds": 129,
+      "counts": {
+        "ok": 0,
+        "fail": 0,
+        "inconclusive": 0,
+        "gap": 0
+      },
+      "source": "log",
+      "log": "logs/e2e/canvas-perf.log"
+    },
+    {
+      "script": "capital",
+      "command": "node tools/e2e/capital.e2e.mjs",
+      "kind": "checks",
+      "exit": 1,
+      "seconds": 10,
+      "counts": {
+        "ok": 4,
+        "fail": 1,
+        "inconclusive": 0,
+        "gap": 0
+      },
+      "source": "log",
+      "log": "logs/e2e/capital.log"
+    },
+    {
+      "script": "change-set",
+      "command": "node tools/e2e/change-set.e2e.mjs",
+      "kind": "checks",
+      "exit": 0,
+      "seconds": 6,
+      "counts": {
+        "ok": 5,
+        "fail": 0,
+        "inconclusive": 0,
+        "gap": 0
+      },
+      "source": "log",
+      "log": "logs/e2e/change-set.log"
+    },
+    {
+      "script": "collab (notes run)",
+      "command": "node tools/e2e/collab.e2e.mjs --app dev.mini.notes",
+      "kind": "checks",
+      "exit": 1,
+      "seconds": 224,
+      "counts": {
+        "ok": 34,
+        "fail": 2,
+        "inconclusive": 7,
+        "gap": 0
+      },
+      "source": "log",
+      "log": "logs/e2e/collab.log",
+      "note": "counted from the last line starting \"binary \" (the log repeats its results in a closing summary)"
+    },
+    {
+      "script": "collab (canvas run)",
+      "command": "node tools/e2e/collab.e2e.mjs --app dev.mini.canvas",
+      "kind": "checks",
+      "exit": 1,
+      "seconds": 195,
+      "counts": {
+        "ok": 39,
+        "fail": 1,
+        "inconclusive": 3,
+        "gap": 0
+      },
+      "source": "log",
+      "log": "logs/e2e/collab-canvas.log",
+      "note": "counted from the last line starting \"binary \" (the log repeats its results in a closing summary)"
+    },
+    {
+      "script": "creative",
+      "command": "node tools/e2e/creative.e2e.mjs",
+      "kind": "checks",
+      "exit": 0,
+      "seconds": 11,
+      "counts": {
+        "ok": 9,
+        "fail": 0,
+        "inconclusive": 0,
+        "gap": 0
+      },
+      "source": "log",
+      "log": "logs/e2e/creative.log"
+    },
+    {
+      "script": "decisions",
+      "command": "node tools/e2e/decisions.e2e.mjs",
+      "kind": "checks",
+      "exit": 0,
+      "seconds": 0,
+      "counts": {
+        "ok": 8,
+        "fail": 0,
+        "inconclusive": 0,
+        "gap": 0
+      },
+      "source": "log",
+      "log": "logs/e2e/decisions.log"
+    },
+    {
+      "script": "editor",
+      "command": "node tools/e2e/editor.e2e.mjs",
+      "kind": "checks",
+      "exit": 1,
+      "seconds": 32,
+      "counts": {
+        "ok": 6,
+        "fail": 8,
+        "inconclusive": 0,
+        "gap": 0
+      },
+      "source": "log",
+      "log": "logs/e2e/editor.log"
+    },
+    {
+      "script": "evidence",
+      "command": "node tools/e2e/evidence.e2e.mjs",
+      "kind": "checks",
+      "exit": 0,
+      "seconds": 1,
+      "counts": {
+        "ok": 10,
+        "fail": 0,
+        "inconclusive": 0,
+        "gap": 0
+      },
+      "source": "log",
+      "log": "logs/e2e/evidence.log"
+    },
+    {
+      "script": "focus",
+      "command": "node tools/e2e/focus.e2e.mjs",
+      "kind": "checks",
+      "exit": 1,
+      "seconds": 17,
+      "counts": {
+        "ok": 1,
+        "fail": 2,
+        "inconclusive": 0,
+        "gap": 0
+      },
+      "source": "log",
+      "log": "logs/e2e/focus.log"
+    },
+    {
+      "script": "health-ui",
+      "command": "node tools/e2e/health-ui.e2e.mjs",
+      "kind": "checks",
+      "exit": 0,
+      "seconds": 5,
+      "counts": {
+        "ok": 2,
+        "fail": 0,
+        "inconclusive": 0,
+        "gap": 0
+      },
+      "source": "log",
+      "log": "logs/e2e/health-ui.log"
+    },
+    {
+      "script": "health",
+      "command": "node tools/e2e/health.e2e.mjs",
+      "kind": "checks",
+      "exit": 0,
+      "seconds": 0,
+      "counts": {
+        "ok": 6,
+        "fail": 0,
+        "inconclusive": 0,
+        "gap": 0
+      },
+      "source": "log",
+      "log": "logs/e2e/health.log"
+    },
+    {
+      "script": "idp-onboarding",
+      "command": "node tools/e2e/idp-onboarding.e2e.mjs",
+      "kind": "checks",
+      "exit": 0,
+      "seconds": 1,
+      "counts": {
+        "ok": 8,
+        "fail": 0,
+        "inconclusive": 0,
+        "gap": 0
+      },
+      "source": "log",
+      "log": "logs/e2e/idp-onboarding.log"
+    },
+    {
+      "script": "lib",
+      "command": "node tools/e2e/lib.mjs",
+      "kind": "helper",
+      "exit": null,
+      "counts": null,
+      "source": "doc",
+      "note": "helper module, not run on its own"
+    },
+    {
+      "script": "moldable",
+      "command": "node tools/e2e/moldable.e2e.mjs",
+      "kind": "checks",
+      "exit": 0,
+      "seconds": 5,
+      "counts": {
+        "ok": 7,
+        "fail": 0,
+        "inconclusive": 0,
+        "gap": 0
+      },
+      "source": "log",
+      "log": "logs/e2e/moldable.log"
+    },
+    {
+      "script": "notes",
+      "command": "node tools/e2e/notes.e2e.mjs",
+      "kind": "checks",
+      "exit": 0,
+      "seconds": 9,
+      "counts": {
+        "ok": 10,
+        "fail": 0,
+        "inconclusive": 0,
+        "gap": 0
+      },
+      "source": "log",
+      "log": "logs/e2e/notes.log"
+    },
+    {
+      "script": "packet",
+      "command": "node tools/e2e/packet.e2e.mjs",
+      "kind": "checks",
+      "exit": 0,
+      "seconds": 1,
+      "counts": {
+        "ok": 7,
+        "fail": 0,
+        "inconclusive": 0,
+        "gap": 0
+      },
+      "source": "log",
+      "log": "logs/e2e/packet.log"
+    },
+    {
+      "script": "partner-review",
+      "command": "node tools/e2e/partner-review.e2e.mjs",
+      "kind": "checks",
+      "exit": 0,
+      "seconds": 15,
+      "counts": {
+        "ok": 9,
+        "fail": 0,
+        "inconclusive": 0,
+        "gap": 0
+      },
+      "source": "log",
+      "log": "logs/e2e/partner-review.log"
+    },
+    {
+      "script": "phone-review",
+      "command": "node tools/e2e/phone-review.e2e.mjs",
+      "kind": "checks",
+      "exit": 0,
+      "seconds": 5,
+      "counts": {
+        "ok": 17,
+        "fail": 0,
+        "inconclusive": 0,
+        "gap": 0
+      },
+      "source": "log",
+      "log": "logs/e2e/phone-review.log"
+    },
+    {
+      "script": "portfolio",
+      "command": "node tools/e2e/portfolio.e2e.mjs",
+      "kind": "checks",
+      "exit": 0,
+      "seconds": 0,
+      "counts": {
+        "ok": 7,
+        "fail": 0,
+        "inconclusive": 0,
+        "gap": 0
+      },
+      "source": "log",
+      "log": "logs/e2e/portfolio.log"
+    },
+    {
+      "script": "private-catalog",
+      "command": "node tools/e2e/private-catalog.e2e.mjs",
+      "kind": "checks",
+      "exit": 0,
+      "seconds": 5,
+      "counts": {
+        "ok": 10,
+        "fail": 0,
+        "inconclusive": 0,
+        "gap": 0
+      },
+      "source": "log",
+      "log": "logs/e2e/private-catalog.log"
+    },
+    {
+      "script": "project-move",
+      "command": "node tools/e2e/project-move.e2e.mjs",
+      "kind": "checks",
+      "exit": 0,
+      "seconds": 1,
+      "counts": {
+        "ok": 12,
+        "fail": 0,
+        "inconclusive": 0,
+        "gap": 0
+      },
+      "source": "log",
+      "log": "logs/e2e/project-move.log"
+    },
+    {
+      "script": "project-search",
+      "command": "node tools/e2e/project-search.e2e.mjs",
+      "kind": "checks",
+      "exit": 0,
+      "seconds": 0,
+      "counts": {
+        "ok": 6,
+        "fail": 0,
+        "inconclusive": 0,
+        "gap": 0
+      },
+      "source": "log",
+      "log": "logs/e2e/project-search.log"
+    },
+    {
+      "script": "projecthome",
+      "command": "node tools/e2e/projecthome.e2e.mjs",
+      "kind": "checks",
+      "exit": 0,
+      "seconds": 1,
+      "counts": {
+        "ok": 8,
+        "fail": 0,
+        "inconclusive": 0,
+        "gap": 0
+      },
+      "source": "log",
+      "log": "logs/e2e/projecthome.log"
+    },
+    {
+      "script": "reader",
+      "command": "node tools/e2e/reader.e2e.mjs",
+      "kind": "checks",
+      "exit": 0,
+      "seconds": 7,
+      "counts": {
+        "ok": 13,
+        "fail": 0,
+        "inconclusive": 0,
+        "gap": 0
+      },
+      "source": "log",
+      "log": "logs/e2e/reader.log"
+    },
+    {
+      "script": "relay-efficiency",
+      "command": "node tools/e2e/relay-efficiency.e2e.mjs",
+      "kind": "not run",
+      "exit": null,
+      "counts": null,
+      "source": "doc",
+      "note": "not run: opens a real Cloudflare quick tunnel and hardcodes /tmp/mini-relay-efficiency"
+    },
+    {
+      "script": "relay-meter",
+      "command": "node tools/e2e/relay-meter.mjs",
+      "kind": "helper",
+      "exit": null,
+      "counts": null,
+      "source": "doc",
+      "note": "helper module, not run on its own"
+    },
+    {
+      "script": "schedule",
+      "command": "node tools/e2e/schedule.e2e.mjs",
+      "kind": "checks",
+      "exit": 0,
+      "seconds": 18,
+      "counts": {
+        "ok": 11,
+        "fail": 0,
+        "inconclusive": 0,
+        "gap": 0
+      },
+      "source": "log",
+      "log": "logs/e2e/schedule.log"
+    },
+    {
+      "script": "share-review",
+      "command": "node tools/e2e/share-review.e2e.mjs",
+      "kind": "checks",
+      "exit": 0,
+      "seconds": 1,
+      "counts": {
+        "ok": 8,
+        "fail": 0,
+        "inconclusive": 0,
+        "gap": 0
+      },
+      "source": "log",
+      "log": "logs/e2e/share-review.log"
+    },
+    {
+      "script": "shell-focus",
+      "command": "node tools/e2e/shell-focus.e2e.mjs",
+      "kind": "checks",
+      "exit": 1,
+      "seconds": 2,
+      "counts": {
+        "ok": 0,
+        "fail": 0,
+        "inconclusive": 0,
+        "gap": 0
+      },
+      "source": "log",
+      "log": "logs/e2e/shell-focus.log",
+      "note": "script error before any check: dev.mini.terminal frame not found (TypeError); an earlier attempt is in shell-focus.attempt1.log"
+    },
+    {
+      "script": "skill-versions",
+      "command": "node tools/e2e/skill-versions.e2e.mjs",
+      "kind": "checks",
+      "exit": 0,
+      "seconds": 0,
+      "counts": {
+        "ok": 6,
+        "fail": 0,
+        "inconclusive": 0,
+        "gap": 0
+      },
+      "source": "log",
+      "log": "logs/e2e/skill-versions.log"
+    },
+    {
+      "script": "terminal",
+      "command": "node tools/e2e/terminal.e2e.mjs",
+      "kind": "checks",
+      "exit": 1,
+      "seconds": 91,
+      "counts": {
+        "ok": 0,
+        "fail": 10,
+        "inconclusive": 0,
+        "gap": 0
+      },
+      "source": "log",
+      "log": "logs/e2e/terminal.log"
+    }
+  ],
+  "e2e_reruns": [
+    {
+      "script": "terminal",
+      "exit": 1,
+      "seconds": 93,
+      "counts": {
+        "ok": 0,
+        "fail": 10,
+        "inconclusive": 0,
+        "gap": 0
+      },
+      "source": "log",
+      "log": "logs/e2e-rerun/terminal.log"
+    },
+    {
+      "script": "editor",
+      "exit": 1,
+      "seconds": 32,
+      "counts": {
+        "ok": 6,
+        "fail": 8,
+        "inconclusive": 0,
+        "gap": 0
+      },
+      "source": "log",
+      "log": "logs/e2e-rerun/editor.log"
+    },
+    {
+      "script": "collab (notes run)",
+      "exit": 1,
+      "seconds": 214,
+      "counts": {
+        "ok": 35,
+        "fail": 1,
+        "inconclusive": 7,
+        "gap": 0
+      },
+      "source": "log",
+      "log": "logs/e2e-rerun/collab.log"
+    },
+    {
+      "script": "notes",
+      "exit": 0,
+      "seconds": 9,
+      "counts": {
+        "ok": 10,
+        "fail": 0,
+        "inconclusive": 0,
+        "gap": 0
+      },
+      "source": "log",
+      "log": "logs/e2e-rerun/notes.log"
+    },
+    {
+      "script": "schedule",
+      "exit": 0,
+      "seconds": 18,
+      "counts": {
+        "ok": 11,
+        "fail": 0,
+        "inconclusive": 0,
+        "gap": 0
+      },
+      "source": "log",
+      "log": "logs/e2e-rerun/schedule.log"
+    },
+    {
+      "script": "project-move",
+      "exit": 0,
+      "seconds": 1,
+      "counts": {
+        "ok": 12,
+        "fail": 0,
+        "inconclusive": 0,
+        "gap": 0
+      },
+      "source": "log",
+      "log": "logs/e2e-rerun/project-move.log"
+    }
+  ],
+  "disagreements": [
+    {
+      "script": "collab (notes run)",
+      "log": {
+        "ok": 34,
+        "fail": 2,
+        "inconclusive": 7
+      },
+      "doc": {
+        "ok": 33,
+        "fail": 2
+      },
+      "note": "the doc counts one ok fewer than the log's ok lines; cause not investigated"
+    },
+    {
+      "script": "collab (canvas run)",
+      "log": {
+        "ok": 39,
+        "fail": 1,
+        "inconclusive": 3
+      },
+      "doc": {
+        "ok": 38,
+        "fail": 1
+      },
+      "note": "the doc counts one ok fewer than the log's ok lines; cause not investigated"
+    },
+    {
+      "rerun": "collab (notes run)",
+      "log": {
+        "ok": 35,
+        "fail": 1,
+        "inconclusive": 7
+      },
+      "doc": {
+        "ok": 34,
+        "fail": 1
+      },
+      "note": "the doc counts one ok fewer than the log's ok lines; cause not investigated"
+    },
+    {
+      "topic": "processes after each run",
+      "log": "driver.out lists processes matching the mini binary, Google Chrome or chrome-headless right after: skill-versions (8 pids), health-ui (9 pids), focus (9 pids), canvas-perf (9 pids)",
+      "doc": "no script left a mini host, Chrome or fixture process behind (checked by pgrep after each run)"
+    }
+  ]
+}
