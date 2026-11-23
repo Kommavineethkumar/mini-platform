@@ -3,23 +3,34 @@ import { check, done, setup } from "./lib.mjs";
 const t = await setup();
 try {
  const {page,frame} = await t.open("dev.mini.focus",{w:280});
+ // 324c9f61 redesigned the setup card: "Add a custom preset"/"Preset name"/"Save preset" became "Custom preset"/"Name"/"Save";
+ // a preset button ("35m · Writing") that started a block at once became a duration toggle ("35m", the preset's name in its
+ // title) plus a "Start 35m focus" button; and the completion line became the digest summary ('Focused N min on "<title>"')
+ // followed by "Take a breath." (apps/focus/test/ui.test.tsx in that commit asserts the new "Start 50m focus" button).
+ // In the shell the same commit also mirrors the session title into an sr-only <h1>, so a running block's heading is read
+ // from the timer itself (the "Focus timer" region), where the old script's single heading was.
+ const duration = (minutes, title) => frame.getByRole("button",{name:`${minutes}m`,exact:true}).and(frame.locator(`[title="${title}"]`));
+ const timerHeading = (name) => frame.getByRole("region",{name:"Focus timer"}).getByRole("heading",{name});
  await check("saves and selects a custom preset",async()=>{
-  await frame.getByText("Add a custom preset").click();
-  await frame.getByLabel("Preset name").fill("Writing");
+  await frame.getByText("Custom preset",{exact:true}).click();
+  await frame.getByLabel("Name",{exact:true}).fill("Writing");
   await frame.getByLabel("Minutes",{exact:true}).fill("35");
-  await frame.getByRole("button",{name:"Save preset"}).click();
-  await frame.getByRole("button",{name:"35m · Writing"}).click();
-  await frame.getByRole("heading",{name:"Writing"}).waitFor();
+  await frame.getByRole("button",{name:"Save",exact:true}).click();
+  await duration(35,"Writing").click();
+  assert.equal(await duration(35,"Writing").getAttribute("aria-pressed"),"true");
+  await frame.getByRole("button",{name:"Start 35m focus"}).click();
+  await timerHeading("Writing").waitFor();
   await frame.getByRole("button",{name:"Cancel"}).click();
  });
  await check("starts, pauses, resumes and finishes a block",async()=>{
   await frame.getByLabel("Intention (optional)").fill("Quiet work");
-  await frame.getByRole("button",{name:"25m · Deep block"}).click();
-  await frame.getByRole("heading",{name:"Quiet work"}).waitFor();
+  await duration(25,"Deep block").click();
+  await frame.getByRole("button",{name:"Start 25m focus"}).click();
+  await timerHeading("Quiet work").waitFor();
   await frame.getByRole("button",{name:"Pause"}).click();
   await frame.getByRole("button",{name:"Resume"}).click();
   await frame.getByRole("button",{name:"Finish early"}).click();
-  await frame.getByText("Block complete. Take a breath.").waitFor();
+  await frame.getByRole("status").filter({hasText:/^Focused \d+ min on "Quiet work" Take a breath\.$/}).waitFor();
  });
  await check("expires a linked timer and hands off to Capital",async()=>{
   const shellToken = (await (await fetch(`${t.host.url}/api/v1/dev/shell-token`)).json()).token;
