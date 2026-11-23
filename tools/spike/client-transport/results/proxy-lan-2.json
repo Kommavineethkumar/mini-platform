@@ -1,0 +1,165 @@
+{
+  "meta": {
+    "transport": "proxy",
+    "link": "lan",
+    "linkShape": {
+      "rttMs": 5,
+      "mbit": 0,
+      "lossPct": 0
+    },
+    "idleMs": 20000,
+    "startedAt": "2026-11-23T16:47:45.374Z",
+    "node": "v24.16.0"
+  },
+  "phases": {
+    "coldShell": {
+      "ms": 694,
+      "upBytes": 4379,
+      "downBytes": 567679,
+      "newConns": 0
+    },
+    "open:dev.mini.notes": {
+      "ms": 135,
+      "upBytes": 3584,
+      "downBytes": 530977,
+      "newConns": 0
+    },
+    "open:dev.mini.files": {
+      "ms": 91,
+      "upBytes": 4234,
+      "downBytes": 63865,
+      "newConns": 0
+    },
+    "open:dev.mini.terminal": {
+      "ms": 275,
+      "upBytes": 13506,
+      "downBytes": 199409,
+      "newConns": 0
+    },
+    "open:dev.mini.agent": {
+      "ms": 40,
+      "upBytes": 1548,
+      "downBytes": 824,
+      "newConns": 0
+    },
+    "terminalKeys": {
+      "ms": 3661,
+      "upBytes": 10346,
+      "downBytes": 10473,
+      "newConns": 0,
+      "echoMs": {
+        "n": 25,
+        "min": 18,
+        "median": 20,
+        "p95": 25,
+        "max": 29
+      }
+    },
+    "terminalBurst": {
+      "ms": 84,
+      "upBytes": 1645,
+      "downBytes": 8078,
+      "newConns": 0
+    },
+    "agentReply": {
+      "ms": 2542,
+      "upBytes": 70343,
+      "downBytes": 15887,
+      "newConns": 0,
+      "firstTextMs": 625,
+      "lastTextMs": 2495
+    },
+    "settle": {
+      "ms": 5002,
+      "upBytes": 63054,
+      "downBytes": 9774,
+      "newConns": 0
+    },
+    "idle": {
+      "ms": 20003,
+      "upBytes": 771,
+      "downBytes": 417,
+      "newConns": 0,
+      "idleMs": 20000
+    },
+    "dropRestore": {
+      "ms": 15619,
+      "upBytes": 11847,
+      "downBytes": 354495,
+      "newConns": 1,
+      "cutMs": 5000,
+      "reachableMs": 126,
+      "terminalSelfRecovered": false,
+      "terminalAfterReloadMs": 345
+    },
+    "warmShell": {
+      "ms": 98,
+      "upBytes": 3196,
+      "downBytes": 2263,
+      "newConns": 0
+    }
+  },
+  "errors": [],
+  "total": {
+    "upBytes": 190099,
+    "downBytes": 1767127,
+    "conns": 2,
+    "peakOpen": 1
+  },
+  "proxy": {
+    "connects": 2,
+    "streams": 177,
+    "cacheHits": 0,
+    "cacheBytes": 0,
+    "wireUp": 167521,
+    "wireDown": 1733919
+  },
+  "model": [
+    {
+      "firstChunkAfterMs": 0,
+      "doneAfterMs": 1898
+    }
+  ],
+  "problems": [
+    "navigated to / at +23 ms",
+    "navigated to / at +26 ms",
+    "http 404 GET /_relay/font/sans.woff2 at +45 ms",
+    "console: Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "requestfailed: GET /_relay/font/sans.woff2 net::ERR_ABORTED",
+    "http 404 GET /_relay/font/mono.woff2 at +45 ms",
+    "console: Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "requestfailed: GET /_relay/font/mono.woff2 net::ERR_ABORTED",
+    "console: Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "navigated to / at +602 ms",
+    "ws open /_relay/rpc at +646 ms",
+    "ws open /api/v1/events at +686 ms",
+    "http 403 GET /api/v1/relay at +726 ms",
+    "console: Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "ws open /api/v1/events at +784 ms",
+    "ws open /_relay/rpc at +826 ms",
+    "http 403 POST /api/v1/actions/invoke at +928 ms",
+    "console: Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "console: Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "ws open /_relay/rpc at +1009 ms",
+    "ws open /api/v1/ws/pty/pty_01a2094e7c817253a3f80891b812afeb at +1071 ms",
+    "http 403 POST /api/v1/actions/invoke at +1225 ms",
+    "console: Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "http 403 POST /api/v1/actions/invoke at +5112 ms",
+    "console: Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "requestfailed: POST /api/v1/cap/model/complete net::ERR_ABORTED",
+    "ws close /api/v1/events at +37591 ms",
+    "ws close /_relay/rpc at +37591 ms",
+    "ws close /_relay/rpc at +37591 ms",
+    "ws close /api/v1/events at +37592 ms",
+    "ws close /_relay/rpc at +37592 ms",
+    "ws close /api/v1/ws/pty/pty_01a2094e7c817253a3f80891b812afeb at +37592 ms",
+    "ws open /api/v1/events at +37994 ms",
+    "ws open /api/v1/events at +38193 ms",
+    "requestfailed: GET / net::ERR_ABORTED",
+    "ws open /_relay/rpc at +41011 ms",
+    "navigated to / at +47820 ms",
+    "ws open /_relay/rpc at +47844 ms",
+    "ws open /api/v1/events at +47878 ms",
+    "http 403 GET /api/v1/relay at +47911 ms"
+  ]
+}
