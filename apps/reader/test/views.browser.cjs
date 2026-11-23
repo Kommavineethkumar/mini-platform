@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const { run } = require('./browser-kit.cjs');
 
-run('views', async ({ page, openDoc, goto, readerInfo, frames, topPage, topOf, until, widthOf, settledFrom, DEEP, percent, readingTop }) => {
+run('views', async ({ page, openDoc, goto, readerInfo, frames, topPage, topOf, until, widthOf, settledFrom, DEEP, percent, readingTop, srcConst }) => {
   const view = () => page.evaluate(() => document.querySelector('.reader').dataset.view);
   /** Key presses dispatched in one task, so no frame or render runs between them. */
   const keys = (...ks) => page.evaluate((list) => {
@@ -286,7 +286,10 @@ run('views', async ({ page, openDoc, goto, readerInfo, frames, topPage, topOf, u
 
   // (V16) the end of the document: a jump to the last page reports it; so does wheeling to the very end from 5 pages
   // back, which leaves the last page's top on the reading line (not above it) and its text under the floating toolbar's
-  // foot, in the default pane and in a 300 px one (where the last pages are furthest from the line)
+  // foot, in the default pane and in a 300 px one (where the last pages are furthest from the line). The top may sit up to
+  // LINE_SLACK (src/Reflow.tsx) off the line: the reading line is drawn that far below READING_LINE to absorb scrollTop's
+  // rounding.
+  const LINE_SLACK = srcConst('Reflow.tsx', 'LINE_SLACK');
   await goto(last);
   await reports(`after a jump to page ${last}, the last`, last);
   assert.equal(await lineAt(), last, `after a jump to page ${last}, it holds the reading line ${JSON.stringify(await readingTop())}`);
@@ -307,9 +310,10 @@ run('views', async ({ page, openDoc, goto, readerInfo, frames, topPage, topOf, u
       const section = document.querySelector(`article.reflow .rpage[data-page="${k}"]`).getBoundingClientRect();
       const text = document.querySelector(`article.reflow .rpage[data-page="${k}"] [data-block-id]`).getBoundingClientRect();
       const bar = document.querySelector('[role="toolbar"]').getBoundingClientRect();
-      return { sectionTop: section.top - r.top, textTop: text.top, textBottom: text.bottom, barFoot: bar.bottom, paneBottom: r.bottom, line: window.__reading.READING_LINE };
+      return { sectionTop: section.top - r.top, textTop: text.top, textBottom: text.bottom, barFoot: bar.bottom, paneBottom: r.bottom, paneHeight: r.height, line: window.__reading.READING_LINE };
     }, last);
-    assert.ok(Math.abs(end.sectionTop - end.line) <= 0.5, `${label}, at the very end page ${last}'s top is on the reading line ${JSON.stringify(end)}`);
+    assert.ok(Math.abs(end.sectionTop - end.line) <= LINE_SLACK,
+      `${label}, at the very end page ${last}'s top (${end.sectionTop} px below the pane's top) is on the reading line (${end.line} px, within LINE_SLACK ${LINE_SLACK}) in a ${end.paneHeight} px pane`);
     assert.ok(end.textTop >= end.barFoot && end.textBottom <= end.paneBottom, `${label}, at the very end page ${last}'s text starts below the toolbar and is in view ${JSON.stringify(end)}`);
   };
   await toTheEnd('in the default pane');
