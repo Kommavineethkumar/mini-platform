@@ -513,3 +513,28 @@ showed), `b49c03f1` (pictures).
 - Ran and passed: `pnpm build` (catalog repacked), `pnpm typecheck`, `pnpm lint` (ratchet unchanged). Full suites: SDK
   1091, Agent 2590 (5 skipped), Builder 264, Portal app 445. `cargo test -p mini-portal --test bot_identity`, 5 passed
   (the Rust change is a comment). Not run: the rest of the Rust tests, and nothing in a live host.
+
+### 6d. A bot's face on Dashboard widget rows (done)
+
+- A widget row may carry `avatar: { seed, hue?, glyph? }`. The contract type, the contract document and the host's check
+  were done first; then four sub-agents worked at once on the host check's tests, the kit and Dashboard, the Builder,
+  and the Agent's three widgets. The shell needed no change.
+- What a person sees: on the Agent's Bots, Runs and Needs-you widgets, a row that belongs to a bot shows that bot's face
+  where the icon was. A row from an ordinary chat still shows the icon. A sub-task's row shows the face of the bot whose
+  chat started it.
+- A row marked private loses its face when the widget is redacted, as it loses its icon. That is one new case in the
+  shared cases file, so the Rust and TypeScript redaction tests both hold it.
+- No picture: a row carries the seed, colour and mark only, never the uploaded image.
+- Three things I changed after reading the sub-agents' work: the kit drew a mark of several code points whole where the
+  rule is one character as a person sees it (it now cuts to the first); the Dashboard counted a seed's length in UTF-16
+  units where the host counts characters (a seed of 64 emoji was dropped; it is kept now); and the Agent's new tests used
+  non-null assertions and `any` casts, which the lint ratchet refused (rewritten without them).
+- The lint baseline went down by one (`noNonNullAssertion` 7557 to 7556) because a sub-agent removed an older assertion
+  on a line it edited. The ratchet fails on an unrecorded improvement too, so `tools/lint-baseline.json` is updated as
+  it asks.
+- Ran and passed: `pnpm build` (catalog repacked), `pnpm typecheck`, `pnpm lint` (ratchet ok after the baseline update).
+  Full suites: SDK 1092, Agent 2596 (5 skipped), Dashboard 278, Builder 271, kit 317, shell 2332 (8 skipped).
+  `cargo test -p mini-contract` (78 and 3 passed, 1 ignored) and the host's `bot_work` (5 passed), both with the scratch
+  target folder.
+- Not checked: no picture was taken of a widget row with a face, so the 16px size against the 15px icon is reasoned from
+  the row's 30px minimum height, not seen. Nothing was run in a live host.
