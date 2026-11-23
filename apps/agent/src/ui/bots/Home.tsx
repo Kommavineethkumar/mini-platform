@@ -8,7 +8,7 @@ import { BotFace } from "../BotFace";
 import type { Controller, UiState } from "../controller";
 import { errText, loadBots } from "./actions";
 import { BOT_TEMPLATES, templateSeed } from "./draft";
-import { botRoster } from "./roster";
+import { botRoster, recentBots } from "./roster";
 
 /** What a bot is, in one sentence, for someone who has none. */
 const WHAT_A_BOT_IS = "A bot is an assistant with its own name, instructions and limits that you can chat with, and that can also work on a schedule or when something happens.";
@@ -98,5 +98,36 @@ export function BotsHome({ c, s, onOpen, onNew }: { c: Controller; s: UiState; o
         </section>
       </div>
     </div>
+  );
+}
+
+/** How many bots the screen with no chat open offers before it points at the Bots page for the rest. */
+export const HERO_BOTS_MAX = 6;
+
+/**
+ * "Your bots" on the screen with no chat open: each bot's avatar in the state it is in now with its name, the most
+ * recently active first; choosing one opens its chat. Nothing is drawn until there is a bot to offer, and a list that
+ * could not be read is left to the Bots page to say.
+ */
+export function HeroBots({ c, s, onOpen, onAll }: { c: Controller; s: UiState; onOpen: (id: string) => void; onAll: () => void }) {
+  const { bots } = useBots(c, s);
+  const recent = bots ? recentBots(s, bots) : [];
+  if (!recent.length) return null;
+  return (
+    <section class="hero-skills hero-bots" aria-label="Your bots">
+      <div class="hero-skills-h">Your bots</div>
+      <ul class="hero-bots-row">
+        {recent.slice(0, HERO_BOTS_MAX).map((b) => (
+          <li key={b.id}>
+            <button type="button" class="hero-chip hero-bot" data-bot={b.id} title={b.status} onClick={() => onOpen(b.id)}>
+              <BotFace s={s} bot={b.conv} size="xs" />
+              <span class="hero-bot-name">{b.name}</span>
+              <span class="visually-hidden">, {b.status}</span>
+            </button>
+          </li>
+        ))}
+        {recent.length > HERO_BOTS_MAX && <li><button type="button" class="hero-chip" onClick={onAll}>All {recent.length} bots</button></li>}
+      </ul>
+    </section>
   );
 }

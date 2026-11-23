@@ -2,7 +2,7 @@
 // needs, when it runs next, or when it was last active), the last thing it said, and the order the cards come in.
 import { describe, expect, it } from "vitest";
 import type { BotTrigger, Conversation, Run } from "../src/core/types";
-import { ROSTER_SAID_MAX, botRoster, lastActiveAt, lastSaid, nextRunAt } from "../src/ui/bots/roster";
+import { ROSTER_SAID_MAX, botRoster, lastActiveAt, lastSaid, nextRunAt, recentBots } from "../src/ui/bots/roster";
 
 type View = Parameters<typeof botRoster>[0];
 
@@ -163,5 +163,28 @@ describe("the roster's order", () => {
 
   it("is empty without bots", () => {
     expect(botRoster(view(), [], NOW)).toEqual([]);
+  });
+});
+
+describe("the bots to pick from, by how recently each was active", () => {
+  const ids = (bots: Conversation[], v: View = view()) => recentBots(v, bots, NOW).map((b) => b.id);
+  const active = (ms: number) => ({ botHealth: { lastRunAt: NOW - ms } as Conversation["botHealth"] });
+
+  it("puts the most recently active first, whatever state each is in", () => {
+    const bots = [bot("asking", { lastStatus: "waiting", ...active(4 * HOUR) }), bot("resting", active(MIN)), bot("failed", { lastStatus: "error", ...active(HOUR) })];
+    expect(ids(bots)).toEqual(["resting", "failed", "asking"]);
+  });
+
+  it("puts a bot nothing has happened to last, newest made first", () => {
+    expect(ids([bot("made-first", { createdAt: 10 }), bot("made-last", { createdAt: 20 }), bot("ran", active(9 * HOUR))])).toEqual(["ran", "made-last", "made-first"]);
+  });
+
+  it("leaves out bots that were put away, and chats that are a bot's mail or tasks", () => {
+    expect(ids([bot("away", { archived: true, ...active(MIN) }), bot("here", active(HOUR)), bot("mail", { mailOf: "here" }), bot("task", { workOf: "here" })])).toEqual(["here"]);
+  });
+
+  it("carries the same card the Bots page shows", () => {
+    const b = bot("b", active(MIN));
+    expect(recentBots(view(), [b], NOW)).toEqual(botRoster(view(), [b], NOW));
   });
 });

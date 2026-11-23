@@ -8,7 +8,7 @@ import type { ChatFilter, Controller, RestoreFilesResult, UiState } from "./cont
 import { BotFace } from "./BotFace";
 import { BotSettingsSheet, BotStudioModal, QuietChecks, RecoveryBanner, Responsibilities } from "./BotStudio";
 import { BotCreateSheet } from "./bots/Create";
-import { BotsHome } from "./bots/Home";
+import { BotsHome, HeroBots } from "./bots/Home";
 import { BotHeader } from "./bots/Header";
 import { BotProfileModal } from "./bots/ProfileSheet";
 import { BotWorking } from "./bots/Working";
@@ -632,7 +632,7 @@ export function Chat({ c }: { c: Controller }) {
           )}
         </div>
         {conv?.bot && <QuietChecks conv={conv} />}
-        <Composer key={convId ?? `new-${s.newChatKey}`} c={c} s={s} to={conv?.bot ? botName(conv) : undefined} onTasks={() => setPage("tasks")} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s) } : undefined} />
+        <Composer key={convId ?? `new-${s.newChatKey}`} c={c} s={s} to={conv?.bot ? botName(conv) : undefined} onTasks={() => setPage("tasks")} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s), below: <HeroBots c={c} s={s} onOpen={(id) => void c.open(id).catch(fail)} onAll={() => setPage("bots")} /> } : undefined} />
         </>}
         <MemorySheet c={c} s={s} />
       </main>

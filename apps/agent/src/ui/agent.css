@@ -924,6 +924,12 @@ button.todo-strip:hover { background: var(--hover); }
 .hero-chip { height: 31px; max-width: 100%; padding: 0 12px 0 10px; border: 0; border-radius: 9px; display: inline-flex; align-items: center; gap: 7px; font-size: 13.5px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--hero-chip); -webkit-backdrop-filter: var(--hero-glass-filter); backdrop-filter: var(--hero-glass-filter); box-shadow: inset 0 0 0 1px var(--hero-rim); transition: box-shadow var(--dur-fast) var(--ease); }
 .hero-chip svg { color: var(--muted); flex: none; }
 .hero-chip:hover { box-shadow: inset 0 0 0 1px var(--hair3); }
+/* "Your bots" under the skills: the same chips, each led by the bot's avatar in the state it is in now */
+.hero-bots { padding-top: 22px; }
+.hero-bots-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.hero-bots-row li { display: flex; min-width: 0; max-width: 100%; }
+.hero-bot { padding-left: 6px; }
+.hero-bot-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 @media (max-width: 719px) {
   .composer-wrap.hero { padding: 16px 12px calc(16px + var(--safe-bottom)); }

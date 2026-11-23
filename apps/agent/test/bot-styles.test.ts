@@ -11,6 +11,7 @@ const css = read("../src/ui/agent.css");
 const SCREENS: readonly { file: string; prefix: string }[] = [
   { file: "../src/ui/bots/Create.tsx", prefix: "bot-create" },
   { file: "../src/ui/bots/Home.tsx", prefix: "bots-" },
+  { file: "../src/ui/bots/Home.tsx", prefix: "hero-bot" },
 ];
 
 /** Every class with `prefix` that the file's markup names. */

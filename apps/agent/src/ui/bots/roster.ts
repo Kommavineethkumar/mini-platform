@@ -80,19 +80,29 @@ function rank(b: RosterBot): number {
   return b.conv.archived ? 4 : 3;
 }
 
-/**
- * The roster: every bot among `convs` (a bot's mail threads and task chats are its work, not bots of their own), the
- * ones that need the person first, then the ones working, then the ones in trouble, then the rest, with bots put away
- * last. Within a group the most recently active comes first, and a bot nothing has happened to comes after those,
- * newest made first.
- */
-export function botRoster(s: BotActivityView, convs: readonly Conversation[], now = Date.now()): RosterBot[] {
-  const cards = convs
+/** One card per bot among `convs`; a bot's mail threads and task chats are its work, not bots of their own. */
+function cards(s: BotActivityView, convs: readonly Conversation[], now: number): RosterBot[] {
+  return convs
     .filter((c) => c.bot && !c.mailOf && !c.workOf)
     .map((conv): RosterBot => {
       const st = botStanding(s, conv, now);
       const activeAt = lastActiveAt(conv);
       return { id: conv.id, name: botName(conv), byline: botByline(conv), state: st.state, status: statusLine(st, conv, activeAt, now), said: lastSaid(conv), ...(activeAt !== undefined ? { activeAt } : {}), conv };
     });
-  return cards.sort((a, b) => rank(a) - rank(b) || (b.activeAt ?? 0) - (a.activeAt ?? 0) || b.conv.createdAt - a.conv.createdAt || a.name.localeCompare(b.name));
+}
+
+/** The most recently active first; a bot nothing has happened to comes after those, newest made first. */
+const byRecent = (a: RosterBot, b: RosterBot) => (b.activeAt ?? 0) - (a.activeAt ?? 0) || b.conv.createdAt - a.conv.createdAt || a.name.localeCompare(b.name);
+
+/**
+ * The roster: every bot among `convs`, the ones that need the person first, then the ones working, then the ones in
+ * trouble, then the rest, with bots put away last. Within a group the most recently active comes first.
+ */
+export function botRoster(s: BotActivityView, convs: readonly Conversation[], now = Date.now()): RosterBot[] {
+  return cards(s, convs, now).sort((a, b) => rank(a) - rank(b) || byRecent(a, b));
+}
+
+/** The bots a person can pick to talk to, the most recently active first whatever state each is in; a bot put away is left out. */
+export function recentBots(s: BotActivityView, convs: readonly Conversation[], now = Date.now()): RosterBot[] {
+  return cards(s, convs, now).filter((b) => !b.conv.archived).sort(byRecent);
 }

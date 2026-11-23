@@ -522,7 +522,8 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
 /** A prompt offered under the hero card, shown as `/slug`. One that ends in a space goes into the composer to be finished; any other is sent as it is. */
 export interface HeroStarter { slug: string; prompt: string }
 /** What the hero card of a new chat says about the agent, and the prompts offered under it. */
-export interface ComposerHero { tagline: string; starters: HeroStarter[] }
+/** What the screen with no chat open adds to the composer: its line, its starters, and anything it offers under them. */
+export interface ComposerHero { tagline: string; starters: HeroStarter[]; below?: ComponentChildren }
 /** How many chips fit under the hero card: skills first, then starters, then the built-in commands. */
 const HERO_CHIPS = 8;
 
@@ -1011,6 +1012,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             </div>
           </div>
         )}
+        {hero?.below}
       </div>
     </div>
   );
