@@ -1,7 +1,7 @@
 // Glue between the controller's Platform and the real thing: the Mini SDK, the browser's audio and speech APIs.
 import type { Mini } from "@mini/sdk";
 import type { Platform } from "../controller";
-import type { BotTarget, RunInfo } from "../core/handoff";
+import { botTargetLook, type BotTarget, type RunInfo } from "../core/handoff";
 import { speechProviders, type ModelEntry } from "../core/providers";
 import type { VoiceSettings } from "../core/types";
 import { canRecord, startMeterOnly, startRecording } from "./mic";
@@ -57,6 +57,16 @@ export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
       // No Agent installed: the host would answer 404 (and the browser logs it), so ask the action list instead of the Agent.
       if (agent !== true) await refreshAgent();
       if (agent === false) throw new Error("The Agent app is not installed.");
+      const listed = await mini.invoke("agent.bots.list.v1", { limit: 100 }).catch(() => undefined);
+      const rows = listed?.status === "ok" ? (listed.output as { bots?: unknown }).bots : undefined;
+      if (Array.isArray(rows)) {
+        return rows.flatMap((b: { id?: unknown; title?: unknown; look?: unknown }) => {
+          if (typeof b?.id !== "string" || typeof b.title !== "string") return [];
+          const look = botTargetLook(b.look);
+          return [{ id: b.id, title: b.title, ...(look ? { look } : {}) }];
+        });
+      }
+      // An Agent from before the bot list: its chats that are bots, drawn from their ids.
       const response = await mini.invoke("agent.conversations.list.v1", { limit: 100 });
       if (response.status !== "ok") throw new Error("The Agent bot list is unavailable.");
       const result = response.output as { conversations?: (BotTarget & { bot?: boolean; archived?: boolean })[] };

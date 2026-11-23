@@ -15,8 +15,23 @@ it("stops a run by its id only (without one the Agent would stop whichever run i
   await expect(host.platform.cancelRun!("run_8")).rejects.toThrow("could not be stopped");
 });
 
-it("discovers only active bot conversations", async () => {
-  const invoke = vi.fn().mockResolvedValue({ status: "ok", output: { conversations: [
+it("lists bots with the look the Agent gives each, and reads an older list without one", async () => {
+  const invoke = vi.fn().mockResolvedValue({ status: "ok", output: { bots: [
+    { id: "a", title: "Scout", tagline: "Reads mail", look: { seed: "s1", hue: 210, glyph: "S", picture: true } },
+    { id: "b", title: "Old" },
+  ] } });
+  const host = createHost({ invoke } as unknown as Mini, () => DEFAULTS);
+  expect(await host.platform.bots?.()).toEqual([
+    { id: "a", title: "Scout", look: { seed: "s1", hue: 210, glyph: "S" } },
+    { id: "b", title: "Old" },
+  ]);
+  expect(invoke).toHaveBeenCalledWith("agent.bots.list.v1", { limit: 100 });
+});
+
+it("discovers only active bot conversations from an Agent without the bot list", async () => {
+  const invoke = vi.fn().mockImplementation(async (action: string) => action === "agent.bots.list.v1"
+    ? { status: "error", error: { code: "not_found", message: "no" } }
+    : { status: "ok", output: { conversations: [
     { id: "active", title: "Scout", bot: true },
     { id: "archived", title: "Old", bot: true, archived: true },
     { id: "chat", title: "Chat", bot: false },

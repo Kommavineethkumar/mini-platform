@@ -2,7 +2,7 @@
 // lives in the `session` view, reached through `voice.session`.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Empty, Icon, IconButton, Kbd, Pill, Select, SettingRow, Spinner, Toggle, ago, inShell } from "@mini/kit";
+import { BotAvatar, Button, Empty, Icon, IconButton, Kbd, Pill, Select, SettingRow, Spinner, Toggle, ago, inShell } from "@mini/kit";
 import { detectPlatform, isDown, isUp, shortcutLabel } from "@mini/sdk/shortcut";
 import type { VoiceSessionState } from "@mini/sdk/voice-session";
 import { LANGUAGES, RATES, readSettings } from "../core/settings";
@@ -145,7 +145,8 @@ function SetupCard() {
 }
 
 export function TargetSelector({ bots, target, onTarget }: { bots: BotTarget[]; target: string; onTarget: (id: string) => void }) {
-  return <label>Target <select aria-label="Voice target" value={target} onChange={(e) => onTarget((e.currentTarget as HTMLSelectElement).value)}><option value="">Default Agent</option>{bots.map((b) => <option key={b.id} value={b.id}>{b.title}</option>)}</select></label>;
+  const pinned = bots.find((b) => b.id === target);
+  return <label>Target {pinned && <BotAvatar seed={pinned.look?.seed ?? pinned.id} hue={pinned.look?.hue} glyph={pinned.look?.glyph} size="sm" />} <select aria-label="Voice target" value={target} onChange={(e) => onTarget((e.currentTarget as HTMLSelectElement).value)}><option value="">Default Agent</option>{bots.map((b) => <option key={b.id} value={b.id}>{b.title}</option>)}</select></label>;
 }
 
 function Live({ v, cfg, platform, agentOk, bots, target, onTarget, onSettings }: { v: VoiceView; cfg: VoiceSettings; platform: ReturnType<typeof detectPlatform>; agentOk: boolean | null; bots: BotTarget[]; target: string; onTarget: (id: string) => void; onSettings: () => void }) {

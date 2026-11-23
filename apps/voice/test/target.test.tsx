@@ -2,6 +2,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
+import { botLook } from "@mini/kit";
 import { TargetSelector } from "../src/ui/Main";
 
 it("lets the user pin a bot or return to the default agent", async () => {
@@ -15,5 +16,22 @@ it("lets the user pin a bot or return to the default agent", async () => {
   await act(() => render(<TargetSelector bots={[{ id: "scout", title: "Scout" }]} target="scout" onTarget={onTarget} />, root));
   await act(() => { selector.value = ""; selector.dispatchEvent(new Event("change", { bubbles: true })); });
   expect(onTarget).toHaveBeenLastCalledWith("");
+  await act(() => render(null, root)); root.remove();
+});
+
+const face = (root: HTMLElement) => root.querySelector<HTMLElement>(".mini-bot");
+
+it("draws the pinned bot's avatar from its look, a different face for another bot, and one from its id without a look", async () => {
+  const bots = [{ id: "scout", title: "Scout", look: { seed: "s1", hue: 210 } }, { id: "relay", title: "Relay", look: { seed: "s2", hue: 40 } }, { id: "old", title: "Old" }];
+  const root = document.createElement("div"); document.body.append(root);
+  const draw = async (target: string) => { await act(() => render(<TargetSelector bots={bots} target={target} onTarget={() => {}} />, root)); return face(root); };
+  const scout = await draw("scout");
+  expect(scout?.style.getPropertyValue("--bot-h")).toBe("210");
+  const scoutStyle = scout?.getAttribute("style");
+  const relay = await draw("relay");
+  expect(relay?.style.getPropertyValue("--bot-h")).toBe("40");
+  expect(relay?.getAttribute("style")).not.toBe(scoutStyle);
+  expect((await draw("old"))?.style.getPropertyValue("--bot-h")).toBe(String(botLook("old").hue));
+  expect(await draw("")).toBeNull();
   await act(() => render(null, root)); root.remove();
 });
