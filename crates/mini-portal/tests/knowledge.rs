@@ -1231,3 +1231,494 @@ fn a_portal_without_a_repository_has_no_knowledge_rows() {
     );
     assert!(!data_dir(&p).join("knowledge").exists());
 }
+
+// Browsing, reading and searching: every answer is checked against the caller's standing at the time of the call.
+
+const SALARIES: &str = "workspaces/engineering/private/salaries.md";
+const RELEASE: &str = "workspaces/engineering/how-we-release.md";
+const CAPTURED: &str = "workspaces/engineering/_captured/2026-11-23.md";
+
+/// The repository of the read tests: Engineering open to its members with priya approving, a folder below it only
+/// priya may read, a captured note that asks to be shared with clients, and a Support workspace with no rules.
+fn read_files() -> Vec<(&'static str, &'static str)> {
+    vec![
+        ("org/start-here.md", "# Start here\nWelcome.\n"),
+        ("org/links/vpn.md", VPN),
+        (
+            "workspaces/engineering/ACCESS",
+            "read workspace:engineering\napprove priya@acme.test\n",
+        ),
+        (RELEASE, "# How we release\nWe ship on the release train.\n"),
+        (
+            "workspaces/engineering/private/ACCESS",
+            "read priya@acme.test\n",
+        ),
+        (
+            SALARIES,
+            "# Salaries\nThe release bonus is paid in March.\n",
+        ),
+        (
+            CAPTURED,
+            "---\ntitle: Standup notes\nshare: client\n---\nNotes from the standup.\n",
+        ),
+        (
+            "workspaces/support/macros.md",
+            "# Macros\nCanned replies.\n",
+        ),
+    ]
+}
+
+/// The crew, with the organisation connected to `read_files` and indexed.
+fn read_crew(p: &TestPortal) -> Crew {
+    let c = crew(p);
+    fixture(p, &c.w.org, "notes", &read_files());
+    connect(p, &c.w, "notes");
+    c
+}
+
+/// Percent-encodes everything but unreserved characters, for a query string.
+fn encode(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+fn kn_get(p: &TestPortal, token: &str, org: &str, rest: &str) -> Resp {
+    p.get(&format!("/orgs/{org}/knowledge/{rest}"), token)
+}
+
+fn tree(p: &TestPortal, token: &str, org: &str, path: &str) -> Value {
+    p.ok(kn_get(
+        p,
+        token,
+        org,
+        &format!("tree?path={}", encode(path)),
+    ))
+}
+
+fn entry(p: &TestPortal, token: &str, org: &str, path: &str) -> Resp {
+    kn_get(p, token, org, &format!("entries/{path}"))
+}
+
+fn search(p: &TestPortal, token: &str, org: &str, q: &str) -> Resp {
+    kn_get(p, token, org, &format!("search?q={}", encode(q)))
+}
+
+/// The `path` of each item of `v[key]`, in the order given.
+fn paths(v: &Value, key: &str) -> Vec<String> {
+    v[key]
+        .as_array()
+        .unwrap_or_else(|| panic!("{key} in {v}"))
+        .iter()
+        .map(|i| i["path"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// The paths of the search results for `q`, sorted.
+fn found(p: &TestPortal, token: &str, org: &str, q: &str) -> Vec<String> {
+    let mut got = paths(&p.ok(search(p, token, org, q)), "results");
+    got.sort();
+    got
+}
+
+fn folder<'a>(v: &'a Value, path: &str) -> &'a Value {
+    v["folders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["path"] == path)
+        .unwrap_or_else(|| panic!("no folder {path} in {v}"))
+}
+
+/// What an entry that does not exist answers; every refused read must answer exactly this.
+fn missing(p: &TestPortal, c: &Crew) -> Resp {
+    let r = entry(p, &c.w.op, &c.w.org, "org/no-such-entry.md");
+    assert_eq!(r.0, 404, "{}", r.1);
+    r
+}
+
+/// The `knowledge.entry.read` rows of the audit log.
+fn read_rows(p: &TestPortal, c: &Crew) -> Vec<Value> {
+    let audit = p.ok(p.get(
+        &format!(
+            "/orgs/{}/audit?action=knowledge.entry.read&limit=500",
+            c.w.org
+        ),
+        &c.w.op,
+    ));
+    audit["audit"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|a| a["action"] == "knowledge.entry.read")
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn a_member_browses_what_they_may_see() {
+    let p = start();
+    let c = read_crew(&p);
+    let root = tree(&p, &c.rahul, &c.w.org, "");
+    assert_eq!(paths(&root, "folders"), ["org", "workspaces"], "{root}");
+    assert_eq!(folder(&root, "org")["label"], "Organisation");
+    assert_eq!(folder(&root, "workspaces")["label"], "Workspaces");
+    assert_eq!(root["path"], "");
+
+    let ws = tree(&p, &c.rahul, &c.w.org, "workspaces");
+    assert_eq!(paths(&ws, "folders"), ["workspaces/engineering"], "{ws}");
+    let eng = folder(&ws, "workspaces/engineering");
+    assert_eq!(eng["label"], "Engineering");
+    assert_eq!(
+        eng["scope"],
+        json!({"kind": "workspace", "id": c.w.eng, "name": "Engineering"})
+    );
+    assert_eq!(eng["fault"], false);
+
+    let here = tree(&p, &c.rahul, &c.w.org, "workspaces/engineering");
+    assert_eq!(paths(&here, "entries"), [RELEASE], "{here}");
+    assert_eq!(
+        paths(&here, "folders"),
+        ["workspaces/engineering/_captured"],
+        "{here}"
+    );
+    let head = &here["entries"][0];
+    assert_eq!(head["title"], "How we release");
+    assert_eq!(head["state"], "reviewed");
+    assert_eq!(head["share"], "portal");
+    assert!(head.get("text").is_none(), "{head}");
+
+    // A path that is not there, or that climbs, is empty rather than an error.
+    for path in ["workspaces/nowhere", "workspaces/../org", "/org"] {
+        let v = tree(&p, &c.rahul, &c.w.org, path);
+        assert_eq!(v["folders"], json!([]), "{path}: {v}");
+        assert_eq!(v["entries"], json!([]), "{path}: {v}");
+    }
+}
+
+#[test]
+fn someone_outside_the_workspace_sees_none_of_it() {
+    let p = start();
+    let c = read_crew(&p);
+    let ws = tree(&p, &c.outsider, &c.w.org, "workspaces");
+    assert_eq!(paths(&ws, "folders"), ["workspaces/support"], "{ws}");
+    let eng = tree(&p, &c.outsider, &c.w.org, "workspaces/engineering");
+    assert_eq!(eng["folders"], json!([]), "{eng}");
+    assert_eq!(eng["entries"], json!([]), "{eng}");
+    assert_eq!(entry(&p, &c.outsider, &c.w.org, RELEASE), missing(&p, &c));
+}
+
+#[test]
+fn a_deeper_access_file_replaces_the_one_above() {
+    let p = start();
+    let c = read_crew(&p);
+    assert_eq!(entry(&p, &c.rahul, &c.w.org, SALARIES), missing(&p, &c));
+    let tree_rahul = tree(&p, &c.rahul, &c.w.org, "workspaces/engineering/private");
+    assert_eq!(tree_rahul["entries"], json!([]), "{tree_rahul}");
+    let read = p.ok(entry(&p, &c.priya, &c.w.org, SALARIES));
+    assert_eq!(read["entry"]["path"], SALARIES);
+    assert!(
+        read["entry"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("release bonus"),
+        "{read}"
+    );
+    assert!(read["entry"]["commit"].is_string(), "{read}");
+}
+
+#[test]
+fn search_never_leaks_through_results_or_snippets() {
+    let p = start();
+    let c = read_crew(&p);
+    assert_eq!(found(&p, &c.rahul, &c.w.org, "release"), [RELEASE]);
+    assert_eq!(
+        found(&p, &c.priya, &c.w.org, "release"),
+        [RELEASE, SALARIES]
+    );
+    assert!(found(&p, &c.outsider, &c.w.org, "release").is_empty());
+    assert!(found(&p, &c.rahul, &c.w.org, "bonus").is_empty());
+    let v = p.ok(search(&p, &c.rahul, &c.w.org, "release"));
+    assert_eq!(v["query"], "release");
+    for hit in v["results"].as_array().unwrap() {
+        assert!(!hit["snippet"].as_str().unwrap().contains("bonus"), "{hit}");
+    }
+    assert!(!v.to_string().contains("bonus"), "{v}");
+}
+
+#[test]
+fn an_owner_reads_everything() {
+    let p = start();
+    let c = read_crew(&p);
+    p.ok(entry(&p, &c.w.op, &c.w.org, SALARIES));
+    let private = tree(&p, &c.w.op, &c.w.org, "workspaces/engineering/private");
+    assert_eq!(paths(&private, "entries"), [SALARIES]);
+}
+
+#[test]
+fn a_guest_reads_their_workspace_but_not_org() {
+    let p = start();
+    let c = read_crew(&p);
+    p.ok(entry(&p, &c.lena, &c.w.org, RELEASE));
+    assert_eq!(
+        entry(&p, &c.lena, &c.w.org, "org/start-here.md"),
+        missing(&p, &c)
+    );
+}
+
+#[test]
+fn can_flags_follow_the_rules() {
+    let p = start();
+    let c = read_crew(&p);
+    let ws = tree(&p, &c.priya, &c.w.org, "workspaces");
+    assert_eq!(
+        folder(&ws, "workspaces/engineering")["canApprove"],
+        true,
+        "{ws}"
+    );
+    let ws = tree(&p, &c.rahul, &c.w.org, "workspaces");
+    let eng = folder(&ws, "workspaces/engineering");
+    assert_eq!(eng["canApprove"], false, "{ws}");
+    assert_eq!(eng["canPropose"], true, "{ws}");
+}
+
+#[test]
+fn reading_a_confidential_entry_is_audited_without_its_text() {
+    let p = start();
+    let c = read_crew(&p);
+    assert!(read_rows(&p, &c).is_empty());
+    p.ok(entry(&p, &c.priya, &c.w.org, SALARIES));
+    let rows = read_rows(&p, &c);
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0]["targetKind"], "knowledge", "{}", rows[0]);
+    assert_eq!(rows[0]["targetId"], SALARIES, "{}", rows[0]);
+    assert_eq!(rows[0]["detail"]["path"], SALARIES, "{}", rows[0]);
+    assert!(!rows[0].to_string().contains("bonus"), "{}", rows[0]);
+
+    let vpn = p.ok(entry(&p, &c.priya, &c.w.org, "org/links/vpn.md"));
+    assert_eq!(vpn["entry"]["share"], "client");
+    assert_eq!(read_rows(&p, &c).len(), 1);
+    // A refused read is not a read.
+    entry(&p, &c.rahul, &c.w.org, SALARIES);
+    assert_eq!(read_rows(&p, &c).len(), 1);
+}
+
+#[test]
+fn a_confidential_read_fails_when_its_audit_row_cannot_be_written() {
+    let p = start();
+    let c = read_crew(&p);
+    let db = rusqlite::Connection::open(data_dir(&p).join("portal.db")).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER no_read_rows BEFORE INSERT ON audit \
+         WHEN NEW.action = 'knowledge.entry.read' BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+    )
+    .unwrap();
+    let (status, body) = entry(&p, &c.priya, &c.w.org, SALARIES);
+    assert_ne!(status, 200, "{body}");
+    assert!(body["error"].is_object(), "{body}");
+    assert!(!body.to_string().contains("bonus"), "{body}");
+    // An entry shared beyond the portal needs no row and is still read.
+    p.ok(entry(&p, &c.priya, &c.w.org, "org/links/vpn.md"));
+}
+
+#[test]
+fn captured_entries_are_marked_and_stay_on_the_portal() {
+    let p = start();
+    let c = read_crew(&p);
+    let here = tree(&p, &c.rahul, &c.w.org, "workspaces/engineering/_captured");
+    assert_eq!(paths(&here, "entries"), [CAPTURED], "{here}");
+    assert_eq!(here["entries"][0]["state"], "captured");
+    assert_eq!(here["entries"][0]["share"], "portal");
+    let read = p.ok(entry(&p, &c.rahul, &c.w.org, CAPTURED));
+    assert_eq!(read["entry"]["state"], "captured");
+    assert_eq!(read["entry"]["share"], "portal");
+    let rows = read_rows(&p, &c);
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0]["targetId"], CAPTURED);
+}
+
+#[test]
+fn answers_carry_the_commit_and_sync_time() {
+    let p = start();
+    let c = read_crew(&p);
+    let status = p.ok(p.get(&repo_path(&c.w.org), &c.w.op));
+    let want = json!({"commit": status["indexedCommit"], "syncedAt": status["lastSyncAt"]});
+    assert!(
+        want["commit"].is_string() && want["syncedAt"].is_number(),
+        "{status}"
+    );
+    assert_eq!(tree(&p, &c.rahul, &c.w.org, "")["stamp"], want);
+    assert_eq!(p.ok(entry(&p, &c.rahul, &c.w.org, RELEASE))["stamp"], want);
+    assert_eq!(
+        p.ok(search(&p, &c.rahul, &c.w.org, "release"))["stamp"],
+        want
+    );
+}
+
+#[test]
+fn reads_work_while_the_remote_is_down() {
+    let p = start();
+    let c = crew(&p);
+    let repo = fixture(&p, &c.w.org, "notes", &read_files());
+    connect(&p, &c.w, "notes");
+    std::fs::rename(&repo, repo.with_file_name("notes-away")).unwrap();
+    sync_failing(&p, &c.w);
+    let here = tree(&p, &c.rahul, &c.w.org, "workspaces/engineering");
+    assert_eq!(paths(&here, "entries"), [RELEASE]);
+    p.ok(entry(&p, &c.rahul, &c.w.org, RELEASE));
+    assert_eq!(found(&p, &c.rahul, &c.w.org, "release"), [RELEASE]);
+}
+
+#[test]
+fn search_input_is_plain_words() {
+    let p = start();
+    let c = read_crew(&p);
+    for q in [
+        "\"",
+        "*",
+        "a OR b",
+        "NEAR(a b)",
+        "-",
+        "title:x",
+        "a AND",
+        "^release",
+        "(release)",
+        "release -train",
+        "body:bonus",
+        "\"release",
+    ] {
+        let (status, v) = search(&p, &c.rahul, &c.w.org, q);
+        assert_eq!(status, 200, "{q}: {v}");
+        assert!(!v["results"].to_string().contains("bonus"), "{q}: {v}");
+    }
+    // Words are words: an operator is looked for, not obeyed.
+    assert!(found(&p, &c.priya, &c.w.org, "release OR welcome").is_empty());
+    // The last word is a prefix.
+    assert_eq!(found(&p, &c.rahul, &c.w.org, "rele"), [RELEASE]);
+
+    for q in ["", "   ", &"x".repeat(201)] {
+        let (status, v) = search(&p, &c.rahul, &c.w.org, q);
+        assert_eq!(status, 400, "{q:?}: {v}");
+        assert_eq!(v["error"]["code"], "invalid_input", "{v}");
+    }
+    p.ok(search(&p, &c.rahul, &c.w.org, &"x".repeat(200)));
+
+    let one = p.ok(kn_get(&p, &c.priya, &c.w.org, "search?q=release&limit=0"));
+    assert_eq!(one["results"].as_array().unwrap().len(), 1, "{one}");
+    let all = p.ok(kn_get(&p, &c.priya, &c.w.org, "search?q=release&limit=999"));
+    assert_eq!(all["results"].as_array().unwrap().len(), 2, "{all}");
+}
+
+/// Whatever a removed member is told, it holds nothing from the repository.
+fn refused_everything(p: &TestPortal, c: &Crew) {
+    for (status, v) in [
+        kn_get(p, &c.rahul, &c.w.org, "tree?path=workspaces%2Fengineering"),
+        entry(p, &c.rahul, &c.w.org, RELEASE),
+        search(p, &c.rahul, &c.w.org, "release"),
+    ] {
+        assert!(status == 401 || status == 404, "{status}: {v}");
+        assert!(!v.to_string().contains("release"), "{v}");
+    }
+}
+
+#[test]
+fn a_removed_member_reads_nothing() {
+    let p = start();
+    let c = read_crew(&p);
+    p.ok(entry(&p, &c.rahul, &c.w.org, RELEASE));
+    p.ok(p.post(
+        &format!("/orgs/{}/members/{}/offboard", c.w.org, c.rahul_id),
+        &c.w.op,
+        json!({}),
+    ));
+    refused_everything(&p, &c);
+}
+
+#[test]
+fn a_member_being_offboarded_reads_nothing_while_their_token_still_works() {
+    let p = start();
+    let c = read_crew(&p);
+    p.ok(entry(&p, &c.rahul, &c.w.org, RELEASE));
+    let later = mini_portal::mini_contract::now_ms() + 3_600_000;
+    let r = p.ok(p.post(
+        &format!("/orgs/{}/members/{}/offboard", c.w.org, c.rahul_id),
+        &c.w.op,
+        json!({"at": later}),
+    ));
+    assert_eq!(r["member"]["status"], "offboarding");
+    p.ok(p.get("/me", &c.rahul));
+    refused_everything(&p, &c);
+}
+
+#[test]
+fn leaving_the_workspace_closes_it_on_the_next_call() {
+    let p = start();
+    let c = read_crew(&p);
+    p.ok(entry(&p, &c.rahul, &c.w.org, RELEASE));
+    p.ok(p.delete(
+        &format!("/workspaces/{}/members/{}", c.w.eng, c.rahul_id),
+        &c.w.op,
+    ));
+    assert_eq!(entry(&p, &c.rahul, &c.w.org, RELEASE), missing(&p, &c));
+    assert!(found(&p, &c.rahul, &c.w.org, "release").is_empty());
+    let ws = tree(&p, &c.rahul, &c.w.org, "workspaces");
+    assert!(paths(&ws, "folders").is_empty(), "{ws}");
+}
+
+#[test]
+fn a_path_with_dots_is_not_found() {
+    let p = start();
+    let c = read_crew(&p);
+    let missing = missing(&p, &c);
+    // The owner may read everything, so only the path itself can refuse these.
+    p.ok(entry(&p, &c.w.op, &c.w.org, "org/start-here.md"));
+    for path in [
+        "org/../ACCESS",
+        "ACCESS",
+        "workspaces/engineering/ACCESS",
+        "mini-knowledge.json",
+        "org/../org/start-here.md",
+        "org/%2E%2E/org/start-here.md",
+        "org/./start-here.md",
+        "%2Forg/start-here.md",
+    ] {
+        assert_eq!(entry(&p, &c.w.op, &c.w.org, path), missing, "{path}");
+    }
+}
+
+#[test]
+fn a_folder_with_a_broken_access_file_is_open_to_owners_only() {
+    let p = start();
+    let c = crew(&p);
+    let mut files = read_files();
+    files.push(("workspaces/support/ACCESS", "write everyone\n"));
+    fixture(&p, &c.w.org, "notes", &files);
+    connect(&p, &c.w, "notes");
+    let ws = tree(&p, &c.outsider, &c.w.org, "workspaces");
+    assert!(paths(&ws, "folders").is_empty(), "{ws}");
+    assert_eq!(
+        entry(&p, &c.outsider, &c.w.org, "workspaces/support/macros.md"),
+        missing(&p, &c)
+    );
+    assert!(found(&p, &c.outsider, &c.w.org, "macros").is_empty());
+    let ws = tree(&p, &c.w.op, &c.w.org, "workspaces");
+    assert_eq!(folder(&ws, "workspaces/support")["fault"], true, "{ws}");
+    p.ok(entry(&p, &c.w.op, &c.w.org, "workspaces/support/macros.md"));
+}
+
+#[test]
+fn without_a_repository_there_is_nothing_to_browse() {
+    let p = start();
+    let c = crew(&p);
+    let v = tree(&p, &c.rahul, &c.w.org, "");
+    assert_eq!(v, json!({"connected": false}));
+    assert_eq!(
+        entry(&p, &c.rahul, &c.w.org, "org/start-here.md"),
+        missing(&p, &c)
+    );
+}

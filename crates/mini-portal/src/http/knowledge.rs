@@ -1,11 +1,14 @@
-//! Routes to connect, view, sync and disconnect an organisation's knowledge repository; see `service::knowledge` for
-//! the checks and shapes, and `knowledge::jobs` for the sync job.
+//! Routes to connect, view, sync and disconnect an organisation's knowledge repository, and for members to browse,
+//! read and search it; see `service::knowledge` and `service::knowledge_read` for the checks and shapes, and
+//! `knowledge::jobs` for the sync job.
 
-use super::{ApiResult, Auth, JsonIn, PortalState};
+use super::{ApiResult, Auth, JsonIn, PortalState, Q};
 use crate::service::knowledge as svc;
+use crate::service::knowledge_read as read;
 use axum::extract::{Path, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use serde::Deserialize;
 use serde_json::{json, Value};
 
 pub(super) fn routes() -> Router<PortalState> {
@@ -15,6 +18,9 @@ pub(super) fn routes() -> Router<PortalState> {
             get(view).put(connect).delete(disconnect),
         )
         .route("/orgs/{org}/knowledge/repo/sync", post(sync))
+        .route("/orgs/{org}/knowledge/tree", get(tree))
+        .route("/orgs/{org}/knowledge/entries/{*path}", get(entry))
+        .route("/orgs/{org}/knowledge/search", get(search))
 }
 
 /// The repository's status, as `GET /repo` answers it.
@@ -85,4 +91,66 @@ async fn disconnect(
         .await?;
     s.inner.knowledge.forget(&org_id).await;
     Ok(Json(json!({"connected": false})))
+}
+
+#[derive(Deserialize)]
+struct TreeQuery {
+    #[serde(default)]
+    path: String,
+}
+
+async fn tree(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(org): Path<String>,
+    Q(q): Q<TreeQuery>,
+) -> ApiResult {
+    let user = c.user.clone();
+    Ok(Json(
+        s.store
+            .read(move |tx| read::tree(tx, &user, &org, &q.path))
+            .await?,
+    ))
+}
+
+/// Reads the entry, and when its effective share is `portal` records the read before the text is handed over: if the
+/// record cannot be written, the request fails.
+async fn entry(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, path)): Path<(String, String)>,
+) -> ApiResult {
+    let user = c.user.clone();
+    let (reader, key, at) = (user.clone(), org.clone(), path.clone());
+    let out = s
+        .store
+        .read(move |tx| read::entry(tx, &reader, &key, &at))
+        .await?;
+    if out["entry"]["share"] == "portal" {
+        s.store
+            .write(move |tx| read::record_read(tx, &user, &org, &path))
+            .await?;
+    }
+    Ok(Json(out))
+}
+
+#[derive(Deserialize)]
+struct SearchQuery {
+    #[serde(default)]
+    q: String,
+    limit: Option<i64>,
+}
+
+async fn search(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(org): Path<String>,
+    Q(q): Q<SearchQuery>,
+) -> ApiResult {
+    let user = c.user.clone();
+    Ok(Json(
+        s.store
+            .read(move |tx| read::search(tx, &user, &org, &q.q, q.limit))
+            .await?,
+    ))
 }
