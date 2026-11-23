@@ -3,14 +3,15 @@ import { Button, Checkbox, Icon, IconButton, Pill, Popover, Skeleton, ago } from
 import { createPortal } from "preact/compat";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Conversation, ConversationSummary, ConvItem, RunCheckpoint } from "../core/types";
-import { readSettings } from "../core/settings";
 import { MAIN_BRANCH_ID } from "../core/branch";
-import type { ChatFilter, Controller, DeletePreview, RestoreFilesResult, UiState } from "./controller";
+import type { ChatFilter, Controller, RestoreFilesResult, UiState } from "./controller";
 import { BotFace } from "./BotFace";
-import { BotPresence, BotSettingsSheet, BotStudioModal, NewBotSheet, QuietChecks, RecoveryBanner, Responsibilities } from "./BotStudio";
+import { BotSettingsSheet, BotStudioModal, NewBotSheet, QuietChecks, RecoveryBanner, Responsibilities } from "./BotStudio";
+import { BotHeader } from "./bots/Header";
 import { CommandPalette } from "./CommandPalette";
 import { inShell } from "./common";
 import { IMODE_INFO, type HeroStarter } from "./Composer";
+import { DeleteConfirm } from "./DeleteConfirm";
 import { DitherBackdrop } from "./DitherBackdrop";
 import { Inspector } from "./Inspector";
 import { imageSrc } from "./images";
@@ -217,9 +218,8 @@ type RowMenuState = { id: string; kind: "menu" | "project" | "delete" } | undefi
 
 function RowMenu({ c, s, cv, kind, onKind, onClose, running, anchor }: { c: Controller; s: UiState; cv: ConversationSummary; kind: "menu" | "project" | "delete"; onKind: (k: "menu" | "project" | "delete") => void; onClose: () => void; running: boolean; anchor: HTMLDivElement | null }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [preview, setPreview] = useState<DeletePreview | undefined>();
-  const [forgetMemory, setForgetMemory] = useState(readSettings(c.mini.settings).memoryConfig.forgetWithChat);
-  const [deleteFiles, setDeleteFiles] = useState(false);
+  // Counts the delete confirmation's loads: what it lists changes its height, so the menu is placed again.
+  const [loaded, setLoaded] = useState(0);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el || !anchor) return;
@@ -227,7 +227,7 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, running, anchor }: { c: Cont
     const box = el.getBoundingClientRect();
     el.style.left = `${Math.max(4, Math.min(window.innerWidth - box.width - 4, a.right - box.width))}px`;
     el.style.top = `${Math.max(4, Math.min(window.innerHeight - box.height - 4, a.bottom))}px`;
-  }, [anchor, kind, preview, s.contexts]);
+  }, [anchor, kind, loaded, s.contexts]);
   useEffect(() => {
     (ref.current?.querySelector("button, input") as HTMLElement | null)?.focus();
     const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -236,28 +236,10 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, running, anchor }: { c: Cont
   }, [kind]);
   useEffect(() => {
     if (kind === "project" && s.contexts === null) void c.loadContexts();
-    if (kind === "delete") void c.deletePreview(cv.id).then(setPreview).catch(() => setPreview({ learned: [], removable: [], kept: [] }));
   }, [kind]);
   const done = (fn: () => unknown) => () => {
     void fn();
     onClose();
-  };
-  const del = async () => {
-    onClose();
-    let r: Awaited<ReturnType<Controller["remove"]>>;
-    try { r = await c.remove(cv.id, { forgetMemory, deleteFiles }); }
-    catch (e) {
-      c.mini.ui.toast(`Could not delete chat: ${e instanceof Error ? e.message : String(e)}. Retry deletion if cleanup started.`);
-      return;
-    }
-    const bits = [r.forgotten ? `forgot ${r.forgotten} note${r.forgotten === 1 ? "" : "s"}` : "", r.filesDeleted ? `deleted ${r.filesDeleted} file${r.filesDeleted === 1 ? "" : "s"}` : "", r.filesAsked ? `${r.filesAsked} file deletion${r.filesAsked === 1 ? " needs" : "s need"} your OK in Requests` : ""].filter(Boolean);
-    if (bits.length) {
-      try {
-        c.mini.ui.toast(`Chat deleted: ${bits.join(", ")}.`);
-      } catch {
-        // outside the shell
-      }
-    }
   };
   const choices = s.contexts ?? [];
   return createPortal(
@@ -293,32 +275,7 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, running, anchor }: { c: Cont
             {cv.project && <button type="button" role="menuitem" class="mrow" onClick={done(() => c.setProject(cv.id, null))}><span class="l">No project</span></button>}
           </div>
         )}
-        {kind === "delete" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: 8 }} role="alertdialog" aria-label="Delete chat">
-            <div style={{ fontWeight: 650, fontSize: 13 }}>Delete this chat?</div>
-            <div class="muted" style={{ fontSize: 12 }}>
-              This deletes its messages, attachments, run traces, usage counts, unsent draft and finished-task records. {running ? "The run going in it stops first." : ""}
-            </div>
-            {preview && preview.learned.length > 0 && (
-              <label class="muted" style={{ fontSize: 12, display: "flex", gap: 6, alignItems: "flex-start" }}>
-                <input type="checkbox" checked={forgetMemory} onChange={(e) => setForgetMemory((e.target as HTMLInputElement).checked)} />
-                <span>Forget the {preview.learned.length} thing{preview.learned.length === 1 ? "" : "s"} only this chat taught the agent</span>
-              </label>
-            )}
-            {preview && preview.removable.length > 0 && cv.bot && <div class="muted" style={{ fontSize: 12 }}>Bot-created files are kept; delete them separately if needed.</div>}
-            {preview && preview.removable.length > 0 && !cv.bot && (
-              <label class="muted" style={{ fontSize: 12, display: "flex", gap: 6, alignItems: "flex-start" }}>
-                <input type="checkbox" checked={deleteFiles} onChange={(e) => setDeleteFiles((e.target as HTMLInputElement).checked)} />
-                <span>Also delete the {preview.removable.length} file{preview.removable.length === 1 ? "" : "s"} the agent made ({preview.removable.slice(0, 3).map((f) => f.title).join(", ")}{preview.removable.length > 3 ? ", …" : ""})</span>
-              </label>
-            )}
-            {preview && preview.kept.length > 0 && <div class="muted" style={{ fontSize: 12 }}>{preview.kept.length} file{preview.kept.length === 1 ? "" : "s"} the agent wrote stay where {preview.kept.length === 1 ? "it is" : "they are"}: they replaced something or can't be removed from here.</div>}
-            <div style={{ display: "flex", gap: 6 }}>
-              <Button size="sm" kind="danger" onClick={() => void del()}>Delete chat</Button>
-              <Button size="sm" onClick={onClose}>Cancel</Button>
-            </div>
-          </div>
-        )}
+        {kind === "delete" && <DeleteConfirm c={c} cv={cv} running={running} onClose={onClose} onLoaded={() => setLoaded((n) => n + 1)} />}
       </div>
     </>, document.body
   );
@@ -619,7 +576,7 @@ export function Chat({ c }: { c: Controller }) {
         </header>
         {page === "tasks" ? <Tasks c={c} onOpenChat={() => setPage("chat")} /> : page === "playbooks" ? <PlaybooksPage c={c} onOpenChat={() => setPage("chat")} /> : page === "mail" ? <MailView c={c} s={s} /> : page === "work" ? <WorkView c={c} s={s} /> : <>
         {conv && <BranchBar c={c} s={s} conv={conv} />}
-        {conv?.bot && <BotPresence c={c} s={s} conv={conv} onTasks={() => setPage("tasks")} onSettings={() => setStudio("settings")} />}
+        {conv?.bot && <BotHeader c={c} s={s} conv={conv} onEdit={() => setStudio("settings")} />}
         {conv?.bot && <RecoveryBanner key={`rec-${conv.id}`} c={c} s={s} conv={conv} />}
         {conv?.bot && <Responsibilities c={c} s={s} conv={conv} />}
         {s.session.error && <div role="alert" class="ag-session-error" data-mini-region="session-error" data-mini-region-label="Run error">{s.session.error} Check the run before resending: {s.session.text}</div>}

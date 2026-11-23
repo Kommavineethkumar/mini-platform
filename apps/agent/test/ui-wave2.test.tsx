@@ -873,7 +873,8 @@ describe("7 · Check-in model, app scopes and the bot's working state", () => {
     const id = c.state.conv!.id;
     expect(data.get(`conv:${id}`)).toMatchObject({ bot: true, title: "Scout", botTriageModel: "test::fake" });
     data.set(`bot-state:${id}`, { cursor: "2026-11-10", seen: ["card_1"] });
-    await act(() => { byLabel<HTMLButtonElement>("Bot settings")!.click(); });
+    await act(() => { document.querySelector<HTMLButtonElement>('.bot-presence button[aria-haspopup="menu"]')?.click(); });
+    await act(() => { [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.trim() === "Edit profile")?.click(); });
     const sheet = document.querySelector<HTMLElement>('.mini-sheet[aria-label="Bot settings"]')!;
     await settle(5);
     expect(pick("Check-in model (optional)").value).toBe("test::fake");
@@ -983,7 +984,8 @@ describe("7b · Bots made elsewhere (Portal, Recipes, other apps) keep what they
     const role = "Release manager. ".repeat(17).trim(); // 288 characters: more than the Portal's old 120
     await seed(c, chat([], [], { id: "conv_portal", title: "Release bot", bot: true, botRole: role, botInstructions: "Check the board.", botMode: "ask", botAllowedActions: portalScopes }));
     await show(c);
-    await act(() => { byLabel<HTMLButtonElement>("Bot settings")!.click(); });
+    await act(() => { document.querySelector<HTMLButtonElement>('.bot-presence button[aria-haspopup="menu"]')?.click(); });
+    await act(() => { [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.trim() === "Edit profile")?.click(); });
     await settle(5);
     expect((document.querySelector<HTMLInputElement>('input[aria-label="Edit bot role"]'))!.value).toBe(role);
     await act(async () => { btn("Save bot settings")!.click(); await new Promise((r) => setTimeout(r, 20)); });

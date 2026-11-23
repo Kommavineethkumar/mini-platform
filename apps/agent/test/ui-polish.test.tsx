@@ -139,7 +139,8 @@ describe("Bot Studio: settings and recovery", () => {
     await show(c);
     expect(root.querySelector("details")).toBeNull();
     expect(root.textContent).not.toContain("Bot settings and recovery");
-    await act(() => { byLabel<HTMLButtonElement>("Bot settings")!.click(); });
+    await act(() => { document.querySelector<HTMLButtonElement>('.bot-presence button[aria-haspopup="menu"]')?.click(); });
+    await act(() => { [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.trim() === "Edit profile")?.click(); });
     const sheet = root.querySelector<HTMLElement>('.mini-sheet[aria-label="Bot settings"]')!;
     expect(sheet.getAttribute("aria-modal")).toBe("true");
     await type(byLabel<HTMLInputElement>("Edit bot role")!, "Field researcher");

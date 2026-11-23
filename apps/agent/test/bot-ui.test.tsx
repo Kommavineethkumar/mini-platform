@@ -43,11 +43,11 @@ it("creates and chats with a bot through the rendered interface", async () => {
   expect(root.querySelector(".bot-presence")?.textContent).toContain("No runs yet");
   await act(() => { [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Cancel")!.click(); });
   expect(root.querySelector(".mini-sheet")).toBeNull();
-  // A healthy bot: settings behind one button, no recovery banner, no raw details.
-  expect(root.querySelector('button[aria-label="Bot settings"]')).not.toBeNull();
+  // A healthy bot: everything behind one menu button, no recovery banner, no raw details.
+  expect(root.querySelector('.bot-presence button[aria-label="More for Scout"]')).not.toBeNull();
   expect(root.querySelector(".bot-recovery")).toBeNull();
   expect(root.querySelector("details")).toBeNull();
-  await act(() => { [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Task controls")!.click(); });
+  await act(() => { root.querySelector<HTMLButtonElement>('button[aria-label="Tasks"]')!.click(); });
   await act(async () => { await c.loadTasks(); });
   expect(root.textContent).toContain("Last 7 days");
   await act(() => { root.querySelector<HTMLButtonElement>('button[aria-label="Tasks"]')!.click(); });
@@ -75,7 +75,7 @@ it("creates and chats with a bot through the rendered interface", async () => {
   mini.cap = originalCap;
   await act(async () => { await c.send("Hello"); await c.session.idle(); });
   expect(root.textContent).toContain("Hello from fake model");
-  expect(root.querySelector(".bot-presence")?.textContent).toContain("Last reported: Done");
+  expect(root.querySelector(".bot-presence-state")?.textContent).toBe("Ready");
   await act(() => { [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Add responsibility")?.click(); });
   expect(views).toContainEqual(expect.objectContaining({ app: "dev.mini.recipes", params: expect.objectContaining({ conversationId: c.state.conv?.id, bot: true }) }));
   await act(() => render(null, root)); root.remove(); c.dispose();

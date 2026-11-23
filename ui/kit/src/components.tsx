@@ -555,7 +555,8 @@ export function Scrim({ dark, onClick }: { dark?: boolean; onClick?: () => void 
  */
 const OVERLAY_FIRST = ['.db [autofocus], .db input:not([disabled]), .db textarea, .db select, .db button:not([disabled]), .db [tabindex="0"]', ".df .btn.primary:not([disabled])", ".df button:not([disabled])"] as const;
 
-export function Dialog({ title, sub, children, footer, width = 560, onClose, label }: { title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; label?: string }) {
+/** `alert` is for a question asked before something that cannot be undone: screen readers announce it as an alert. */
+export function Dialog({ title, sub, children, footer, width = 560, onClose, label, alert }: { title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; label?: string; alert?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const subId = useFieldId("dlg");
   useFocusScope(ref, { onEscape: onClose, trap: true, first: OVERLAY_FIRST });
@@ -563,7 +564,7 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, lab
   return (
     <>
       <Scrim dark onClick={onClose} />
-      <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={label ?? (typeof title === "string" ? title : "Dialog")} aria-describedby={title && sub ? subId : undefined} class="mini-dialog" style={{ width }}>
+      <div ref={ref} tabIndex={-1} role={alert ? "alertdialog" : "dialog"} aria-modal="true" aria-label={label ?? (typeof title === "string" ? title : "Dialog")} aria-describedby={title && sub ? subId : undefined} class="mini-dialog" style={{ width }}>
         {title && (
           <div class="dh">
             <div style={{ flex: 1, minWidth: 0, paddingTop: 1 }}><div class="tt">{title}</div>{sub && <div class="st" id={subId}>{sub}</div>}</div>

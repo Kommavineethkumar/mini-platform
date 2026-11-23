@@ -9,7 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { botLook } from "@mini/kit";
 import type { DeadLetterEntry } from "../src/core/types";
 import { ALL_BLUEPRINTS } from "../src/ui/bot";
-import { BotPresence, BotStudioModal, botHealthTone } from "../src/ui/BotStudio";
+import { BotStudioModal, botHealthTone } from "../src/ui/BotStudio";
+import { BotHeader } from "../src/ui/bots/Header";
 import { Chat } from "../src/ui/Chat";
 import { useCtl } from "../src/ui/common";
 import { Controller } from "../src/ui/controller";
@@ -134,18 +135,19 @@ describe("Bot Studio v2: master-detail shell", () => {
     expect(tabs()).toHaveLength(5);
   });
 
-  it("The bot's header has Open Bot Studio; Bot settings opens the same Studio on the Builder", async () => {
+  it("The bot's header opens Bot Studio from its menu; Edit profile opens the same Studio on the Builder", async () => {
     const { c, id } = await setup();
-    const Head = () => { const s = useCtl(c); return <BotPresence c={c} s={s} conv={s.conv!} onTasks={() => {}} onSettings={() => {}} />; };
+    const Head = () => { const s = useCtl(c); return s.conv ? <BotHeader c={c} s={s} conv={s.conv} onEdit={() => {}} /> : null; };
     await act(() => render(<Head />, root));
-    expect(root.querySelector('button[aria-label="Bot settings"]')).not.toBeNull();
-    await act(() => { btn("Open Bot Studio")!.click(); });
+    await act(() => { document.querySelector<HTMLButtonElement>('.bot-presence button[aria-haspopup="menu"]')?.click(); });
+    await act(() => { [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.trim() === "Open Bot Studio")?.click(); });
     expect(c.state).toMatchObject({ studioOpen: true, studioBotId: id, studioTab: "overview" });
     expect(sheet().querySelector(".bs-studio")).not.toBeNull();
     await act(() => render(null, root));
     await act(() => { c.closeBotStudio(); });
     await act(() => render(<Chat c={c} />, root));
-    await act(() => { byLabel<HTMLButtonElement>("Bot settings")!.click(); });
+    await act(() => { document.querySelector<HTMLButtonElement>('.bot-presence button[aria-haspopup="menu"]')?.click(); });
+    await act(() => { [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.trim() === "Edit profile")?.click(); });
     const settings = root.querySelector<HTMLElement>('.mini-sheet[aria-label="Bot settings"]')!;
     expect(settings.querySelector(".bs-studio")).not.toBeNull();
     expect(panel("builder").hidden).toBe(false);

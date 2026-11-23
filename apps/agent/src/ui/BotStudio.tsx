@@ -1385,24 +1385,3 @@ export function QuietChecks({ conv }: { conv: Conversation }) {
   return <div class="quiet-pill" role="status"><Icon name="check" size={12} />{line}</div>;
 }
 
-/**
- * The bot's header: who it is, what it is doing, its settings, and the way into Bot Studio. "Open Bot Studio" opens the
- * Studio itself (`openBotStudio`), which shows while `studioOpen`; "Bot settings" opens the same Studio on this bot.
- */
-export function BotPresence({ c, s, conv, onTasks, onSettings }: { c: Controller; s: UiState; conv: Conversation; onTasks: () => void; onSettings: () => void }) {
-  const sess = s.sessions[conv.id];
-  const liveRun = sess?.running ? s.runs[sess.runId ?? ""] : undefined;
-  const LAST: Record<string, string> = { waiting: "Needs you", running: "Working", done: "Done", stopped: "Stopped", error: "Failed" };
-  const state = sess?.waiting ? "Queued" : sess?.running ? (liveRun?.paused ? "Paused" : liveRun?.status === "waiting" ? "Needs you" : "Working") : conv.lastStatus ? `Last reported: ${LAST[conv.lastStatus] ?? conv.lastStatus}` : "No runs yet";
-  const cfg = configOf(conv);
-  return (
-    <div class="bot-presence">
-      <BotFace s={s} bot={conv} size="lg" />
-      <div class="bot-presence-info"><b>{conv.title}</b><span class="muted">{conv.botRole || "Assistant"} · {state}</span><span class="muted bs-access">{accessLine(cfg)}</span></div>
-      <Button size="sm" onClick={onTasks}>Task controls</Button>
-      <Button size="sm" icon="wand" haspopup="dialog" onClick={() => c.openBotStudio(conv.id)}>Open Bot Studio</Button>
-      <IconButton icon="gear" label="Bot settings" haspopup="dialog" onClick={onSettings} />
-      <BotStudioModal c={c} s={s} />
-    </div>
-  );
-}
