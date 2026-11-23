@@ -30,7 +30,7 @@ export function ScopePicker({ actions, scopes, onChange }: { actions: readonly A
   const full = scopes.length >= BOT_LIMITS.scopes;
   return (
     <fieldset class="bs-group">
-      <legend class="lbl">Allowed actions</legend>
+      <legend class="lbl">Apps it may use</legend>
       <div class="bsx-scope-search">
         <Icon name="search" size={13} />
         <input class="inp" type="search" aria-label="Search apps and actions" value={q} placeholder="Search apps and actions" onInput={(e) => setQ(e.currentTarget.value)} />

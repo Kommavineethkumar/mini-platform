@@ -177,17 +177,17 @@ describe("Bot Studio v2: Builder", () => {
     await show(c);
     const b = panel("builder");
     expect(b.querySelector(".bs-count")!.textContent).toBe("10 / 500");
-    const persona = b.querySelector<HTMLElement>('[role="tablist"][aria-label="Persona preset"]')!;
+    const persona = b.querySelector<HTMLElement>('[role="tablist"][aria-label="Tone preset"]')!;
     expect([...persona.querySelectorAll("button")].map((x) => x.textContent)).toEqual(["Concise", "Thorough", "Friendly", "Skeptical", "Custom"]);
     await act(() => { btn("Skeptical", persona)!.click(); });
-    await act(() => { btn("Insert persona snippet", b)!.click(); });
+    await act(() => { btn("Insert tone snippet", b)!.click(); });
     expect(byLabel<HTMLTextAreaElement>("Edit bot instructions")!.value).toContain("Tone: skeptical.");
     await choose("Fallback model (optional)", "test::deep");
     await choose("Thinking", "hard");
     await type(field("Max steps"), "12");
-    await type(field("Token budget per run"), "50000");
+    await type(field("Usage limit per run (tokens)"), "50000");
     await type(field("Max runs per hour"), "4");
-    await type(field("Circuit threshold"), "5");
+    await type(field("Failures in a row before it stops"), "5");
     const skill = [...b.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((x) => x.closest("label")!.textContent!.includes("/review"))!;
     await act(() => { skill.click(); });
     const full = [...b.querySelectorAll<HTMLInputElement>('input[type="radio"]')].find((r) => r.closest("label")!.textContent!.includes("Full access"))!;
@@ -247,7 +247,7 @@ describe("Bot Studio v2: Triggers & Handoffs", () => {
     await choose("Trigger kind", "webhook");
     await type(byLabel<HTMLInputElement>("Trigger label")!, "Deploys");
     await type(byLabel<HTMLInputElement>("Event topic")!, "deploy.finished");
-    await type(byLabel<HTMLInputElement>("Payload filter")!, "status=failed, branch=main");
+    await type(byLabel<HTMLInputElement>("Only when it contains")!, "status=failed, branch=main");
     await type(byLabel<HTMLInputElement>("Stop condition")!, "the deploy is green again");
     await choose("If a firing was missed", "run_once");
     await choose("If over the run limit", "skip");
@@ -258,10 +258,10 @@ describe("Bot Studio v2: Triggers & Handoffs", () => {
     await act(async () => { btn("Add trigger")!.click(); await new Promise((r) => setTimeout(r, 10)); });
     expect(panel("triggers").querySelector('[role="alert"]')!.textContent).toContain("event topic");
     await type(byLabel<HTMLInputElement>("Event topic")!, "teamboard.card.created");
-    await type(byLabel<HTMLInputElement>("Payload filter")!, "nonsense");
+    await type(byLabel<HTMLInputElement>("Only when it contains")!, "nonsense");
     await act(async () => { btn("Add trigger")!.click(); await new Promise((r) => setTimeout(r, 10)); });
     expect(panel("triggers").querySelector('[role="alert"]')!.textContent).toContain("not key=value");
-    await type(byLabel<HTMLInputElement>("Payload filter")!, "");
+    await type(byLabel<HTMLInputElement>("Only when it contains")!, "");
     await act(async () => { btn("Add trigger")!.click(); await new Promise((r) => setTimeout(r, 30)); });
     expect(stored(data, id).botTriggers.map((t: any) => t.kind)).toEqual(["webhook", "event"]);
     expect(root.querySelectorAll(".bs-trigger-card")).toHaveLength(2);
@@ -303,10 +303,10 @@ describe("Bot Studio v2: Playground", () => {
     expect(btn("Run test")!.disabled).toBe(true);
     expect(btn("Stop")!.disabled).toBe(true);
     await type(field<HTMLTextAreaElement>("Test prompt"), "Check the build");
-    await type(field<HTMLTextAreaElement>("Sample event or webhook payload (optional JSON)"), "{ nope");
+    await type(field<HTMLTextAreaElement>("Sample event or webhook data (optional JSON)"), "{ nope");
     expect(p.querySelector('[role="alert"]')!.textContent).toContain("not valid JSON");
     expect(btn("Run test")!.disabled).toBe(true);
-    await type(field<HTMLTextAreaElement>("Sample event or webhook payload (optional JSON)"), '{"status":"failed"}');
+    await type(field<HTMLTextAreaElement>("Sample event or webhook data (optional JSON)"), '{"status":"failed"}');
     const spy = vi.spyOn(c, "runBotPlayground");
     await act(async () => { btn("Run test")!.click(); await new Promise((r) => setTimeout(r, 80)); });
     expect(spy).toHaveBeenCalledWith(id, "Check the build", { payloadJson: '{"status":"failed"}', dryRun: true });
@@ -348,7 +348,7 @@ describe("Bot Studio v2: health, runs and dead letters", () => {
     expect(o.querySelector('.bs-circuit[role="alert"]')!.textContent).toContain("3 failures in a row.");
     expect(root.querySelector('.bs-bot[aria-current="true"] .bs-dot.danger')).not.toBeNull();
     const spy = vi.spyOn(c, "resetBotCircuitBreaker");
-    await act(async () => { btn("Reset circuit breaker")!.click(); await new Promise((r) => setTimeout(r, 30)); });
+    await act(async () => { btn("Let it run again")!.click(); await new Promise((r) => setTimeout(r, 30)); });
     expect(spy).toHaveBeenCalledWith(id);
     expect(o.querySelector(".bs-circuit")).toBeNull();
     expect(stored(data, id).botHealth).toMatchObject({ consecutiveFailures: 0, totalRuns: 4 });
@@ -403,7 +403,7 @@ describe("Bot Studio v2: health, runs and dead letters", () => {
     expect(c.state.deadLetters).toHaveLength(200);
     expect(c.state.deadLetters.some((d) => d.legacy)).toBe(false);
     expect(c.state.legacyDeadLetters).toBe(1);
-    const legacy = () => byLabel("Import older dead letters");
+    const legacy = () => byLabel("Import older undelivered runs");
     expect(legacy()?.textContent).toContain("Failed runs kept by an older version: 1");
 
     // Another bot's older entry is offered too: the import is workspace-wide, whatever bot is open.
@@ -414,7 +414,7 @@ describe("Bot Studio v2: health, runs and dead letters", () => {
     expect(legacy()).not.toBeNull();
 
     await act(() => { legacy()!.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click(); });
-    await act(async () => { btn("Import older dead letters", legacy()!)!.click(); await new Promise((r) => setTimeout(r, 30)); });
+    await act(async () => { btn("Import older undelivered runs", legacy()!)!.click(); await new Promise((r) => setTimeout(r, 30)); });
     expect((data.get("bot-dlq:v2") as DeadLetterEntry[]).map((e) => e.id)).toEqual(["dlq_relay_old"]);
     expect(c.state.legacyDeadLetters).toBe(0);
     expect(legacy()).toBeNull();

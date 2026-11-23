@@ -6,7 +6,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { botLook } from "@mini/kit";
-import { AgentStore, convSummary, runSummary } from "../src/core/store";
+import { AgentStore, convSummary } from "../src/core/store";
 import { ExecutionCheckpoint } from "../src/core/resume";
 import type { Queued } from "../src/core/loop";
 import type { Conversation, ConvItem, ModelMessage, Run } from "../src/core/types";
@@ -890,7 +890,7 @@ describe("7 · Check-in model, app scopes and the bot's working state", () => {
     // <bot_state>: what it keeps between check-ins, shown and cleared in one click, under Activity.
     await act(() => { [...sheet.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent?.trim() === "Activity")?.click(); });
     await settle(5);
-    expect(sheet.querySelector(".bs-state")!.textContent).toContain("Working state (<bot_state>)");
+    expect(sheet.querySelector(".bs-state")!.textContent).toContain("What it keeps between runs");
     expect(sheet.querySelector(".bs-state-json")!.textContent).toContain('"cursor": "2026-11-10"');
     await act(async () => { btn("Clear state")!.click(); await new Promise((r) => setTimeout(r, 20)); });
     expect(data.has(`bot-state:${id}`)).toBe(false);

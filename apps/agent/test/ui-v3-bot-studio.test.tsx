@@ -226,14 +226,14 @@ describe("Bot Studio 2.0: sandbox Test Bench", () => {
     const { c, data, caps, id } = await prepare(round());
     const bench = root.querySelector<HTMLElement>(".bsx-bench")!;
     await choose("Fire as", "t_pr");
-    await type(byLabel<HTMLTextAreaElement>("Test payload"), '{ "action": "closed" }');
+    await type(byLabel<HTMLTextAreaElement>("Test sample data"), '{ "action": "closed" }');
     await click("Run sandbox test", bench, 150);
     const verdict = () => bench.querySelector<HTMLElement>(".bsx-verdict")!;
     expect(verdict().dataset.matched).toBe("false");
     expect(verdict().textContent).toContain("filtered");
 
     const before = JSON.stringify(mem(data, id));
-    await type(byLabel<HTMLTextAreaElement>("Test payload"), '{ "action": "opened", "n": 7 }');
+    await type(byLabel<HTMLTextAreaElement>("Test sample data"), '{ "action": "opened", "n": 7 }');
     await click("Run sandbox test", bench, 250);
     expect(bench.querySelector(".bs-error")).toBeNull();
     expect(verdict().dataset.matched).toBe("true");
@@ -255,7 +255,7 @@ describe("Bot Studio 2.0: sandbox Test Bench", () => {
     const { data, id } = await prepare(round());
     const bench = root.querySelector<HTMLElement>(".bsx-bench")!;
     await choose("Fire as", "t_pr");
-    await type(byLabel<HTMLTextAreaElement>("Test payload"), '{ "action": "opened", "n": 7 }');
+    await type(byLabel<HTMLTextAreaElement>("Test sample data"), '{ "action": "opened", "n": 7 }');
     await type(byLabel("Test case name"), "Opened PR");
     await type(byLabel("Expect answer contains"), "urgent");
     await tick("Must not write or send anything", bench);
@@ -376,7 +376,7 @@ describe("Bot Studio 2.0: workflow", () => {
     await click("Load into Test Bench", root.querySelector<HTMLElement>('.bsx-ledger-row[data-run="run_1"]')!, 120);
     expect(c.state.studioTab).toBe("playground");
     expect(panel("playground").hidden).toBe(false);
-    expect(JSON.parse(byLabel<HTMLTextAreaElement>("Test payload").value)).toEqual({ action: "opened", n: 7 });
+    expect(JSON.parse(byLabel<HTMLTextAreaElement>("Test sample data").value)).toEqual({ action: "opened", n: 7 });
     expect(field("Fire as").value).toBe("t_pr");
   });
 });

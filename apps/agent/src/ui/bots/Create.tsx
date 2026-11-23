@@ -12,6 +12,7 @@ import { MODE_CHOICES, newBotSeed } from "../bot";
 import { toast } from "../common";
 import type { Controller, UiState } from "../controller";
 import { readBotPicture } from "../images";
+import { Advanced } from "./Advanced";
 import { BotFirstWordsFields, BotWhoFields } from "./IdentityFields";
 import { ScopePicker } from "./ScopePicker";
 import { BotWelcome } from "./Thread";
@@ -240,7 +241,7 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
               </div>
               <div class="bot-create-field">
                 <div class="lbl">Tone</div>
-                <Segmented label="Persona" items={TONES} value={TONES.some((t) => t.value === d.persona) ? d.persona : ""} onChange={(persona) => edit({ persona })} />
+                <Segmented label="Tone" items={TONES} value={TONES.some((t) => t.value === d.persona) ? d.persona : ""} onChange={(persona) => edit({ persona })} />
               </div>
               <Select label="Model" value={models.some((o) => o.value === d.model) ? d.model : ""} options={models} onChange={(model) => edit({ model })}
                 hint={s.models.length ? "A model for this bot only; chats keep the composer's." : "No models yet: add one in Settings › Models."} />
@@ -248,8 +249,7 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
                 <legend class="lbl">How much it may do</legend>
                 {modes.map((m) => <Radio key={m.value} name={`${id}-mode`} checked={d.mode === m.value} onChange={() => edit({ mode: m.value })} label={m.label} sub={m.sub} />)}
               </fieldset>
-              <details class="bot-create-advanced">
-                <summary class="bot-create-summary">Advanced</summary>
+              <Advanced>
                 <div class="bot-create-step">
                   <Select label="Fallback model" value={models.some((o) => o.value === d.fallbackModel) ? d.fallbackModel : ""} options={botModelOptions(s, "The Agent's fallback (Settings)")} onChange={(fallbackModel) => edit({ fallbackModel })}
                     hint="Used when the bot's own model keeps failing." />
@@ -257,7 +257,7 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
                     hint={TRIAGE_HINT} />
                   <ScopePicker actions={s.actions} scopes={d.scopes} onChange={(scopes) => edit({ scopes })} />
                 </div>
-              </details>
+              </Advanced>
             </>
           )}
 

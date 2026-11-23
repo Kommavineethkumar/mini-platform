@@ -62,7 +62,7 @@ export function RunLedger({ c, s, conv, onLoad }: { c: Controller; s: UiState; c
                 <b>{e.source}</b>
                 {e.dryRun && <span class="bs-badge">Dry run</span>}
                 {e.escalated && <span class="bs-badge warn">Escalated</span>}
-                {e.deadLetterId && <span class="bs-badge danger">Dead letter</span>}
+                {e.deadLetterId && <span class="bs-badge danger">Undelivered</span>}
                 <span class="muted">{[stamp(e.at), e.durationMs !== undefined ? dur(e.durationMs) : "", `${e.steps} step${e.steps === 1 ? "" : "s"}`, `${kTokens(e.tokens.inputTokens + e.tokens.outputTokens)} tokens`, e.model ?? ""].filter(Boolean).join(" · ")}</span>
               </div>
               {(e.error || e.summary) && <div class={e.error ? "bs-dlq-err" : "muted"}>{(e.error ?? e.summary)!.slice(0, 240)}</div>}

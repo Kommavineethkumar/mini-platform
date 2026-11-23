@@ -142,9 +142,9 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
   if (payload.trim()) {
     try {
       const v: unknown = JSON.parse(payload);
-      if (!v || typeof v !== "object" || Array.isArray(v)) payloadError = "The payload must be a JSON object.";
+      if (!v || typeof v !== "object" || Array.isArray(v)) payloadError = "The sample must be a JSON object.";
     } catch {
-      payloadError = "The payload is not valid JSON.";
+      payloadError = "The sample is not valid JSON.";
     }
   }
   const formInput = (): Omit<BotTestInput, "botId"> => ({
@@ -229,8 +229,8 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
           <Select label="Fire as" value={triggerId} options={[{ value: "", label: "Ad-hoc event or prompt" }, ...triggers.map((t) => ({ value: t.id, label: `${t.label}${t.enabled ? "" : " (off)"}` }))]} onChange={(v) => { setTriggerId(v); setError(""); }} />
           {!triggerId && <div><label class="lbl">Event topic (optional)<input class="inp" aria-label="Test event topic" value={event} maxLength={BOT_LIMITS.eventTopic} placeholder="deploy.finished" onInput={(e) => setEvent(e.currentTarget.value)} /></label></div>}
         </div>
-        {picked?.filter && <div class="hint">This trigger only takes payloads where {Object.entries(picked.filter).map(([k, v]) => `${k}=${v}`).join(", ")}.</div>}
-        <textarea class="inp bs-payload" rows={4} spellcheck={false} aria-label="Test payload" aria-invalid={!!payloadError || undefined} value={payload} placeholder={'Payload (optional JSON), such as { "status": "failed", "branch": "main" }'} onInput={(e) => { setPayload(e.currentTarget.value); setError(""); }} />
+        {picked?.filter && <div class="hint">This trigger only takes events where {Object.entries(picked.filter).map(([k, v]) => `${k}=${v}`).join(", ")}.</div>}
+        <textarea class="inp bs-payload" rows={4} spellcheck={false} aria-label="Test sample data" aria-invalid={!!payloadError || undefined} value={payload} placeholder={'Sample data (optional JSON), such as { "status": "failed", "branch": "main" }'} onInput={(e) => { setPayload(e.currentTarget.value); setError(""); }} />
         {payloadError && <div class="bs-error" role="alert">{payloadError}</div>}
         <textarea class="inp" rows={2} aria-label="Test prompt override" value={prompt} maxLength={BOT_LIMITS.triggerPrompt} placeholder={triggerId ? "Prompt override (optional). Given, it runs even when the trigger's filter would skip." : "What to tell the bot (needed without an event topic)"} onInput={(e) => { setPrompt(e.currentTarget.value); setError(""); }} />
         <div class="bs-row">

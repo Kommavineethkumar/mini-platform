@@ -34,7 +34,7 @@ describe("Bot Studio's tabs", () => {
   it("Behaviour holds how it acts and what it remembers", async () => {
     const { c, scout } = await h.setup();
     await h.open(c, scout, "builder");
-    expect(h.sections("builder")).toEqual(["Identity and persona", "Models and reasoning", "Skills and scopes", "Safety guardrails and budgets", "Working memory inspector"]);
+    expect(h.sections("builder")).toEqual(["Role and instructions", "Model and access", "Skills", "Models and thinking", "Limits", "Apps it may use", "Working memory inspector"]);
   });
 
   it("Automation holds everything that makes the bot run without being asked: schedules, triggers, handoffs, mail and team work", async () => {
@@ -42,7 +42,7 @@ describe("Bot Studio's tabs", () => {
     await h.open(c, scout, "triggers");
     const names = h.sections("triggers");
     for (const name of ["Mail address", "Work", "Work rules"]) expect(names).toContain(name);
-    expect(names.indexOf("Mail address")).toBeGreaterThan(names.indexOf("Handoffs"));
+    expect(names.indexOf("Schedule builder")).toBeLessThan(names.indexOf("Triggers"));
     await h.goTab("Profile");
     expect(h.section("overview", "Mail address")).toBeNull();
   });
@@ -53,7 +53,7 @@ describe("Bot Studio's tabs", () => {
     const names = h.sections("runs");
     expect(names[0]).toBe("Runs");
     expect(names.indexOf("Health and metrics")).toBeGreaterThan(0);
-    expect(names).toContain("Working state");
+    expect(names).toContain("What it keeps between runs");
     expect(h.section("runs", "Health and metrics")?.querySelector(".bs-health-strip")?.textContent).toContain("Total runs");
   });
 
@@ -66,6 +66,6 @@ describe("Bot Studio's tabs", () => {
     const runs = h.section("runs", "Runs");
     if (!alert || !runs) throw new Error("No alert or no runs");
     expect(alert.compareDocumentPosition(runs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(h.button("Reset circuit breaker", h.panel("runs"))).toBeDefined();
+    expect(h.button("Let it run again", h.panel("runs"))).toBeDefined();
   });
 });

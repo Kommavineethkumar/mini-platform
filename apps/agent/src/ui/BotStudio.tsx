@@ -18,6 +18,7 @@ import type { BotStudioTab } from "./uiState";
 import { BotMailAddress } from "./MailView";
 import { BotWorkSettings, WorkRulesEditor } from "./WorkView";
 import "./bots/bot-studio.css";
+import { Advanced } from "./bots/Advanced";
 import { BotCreate } from "./bots/Create";
 import { errText, saveErrorText } from "./bots/actions";
 import { BLANK_TEMPLATE } from "./bots/draft";
@@ -65,23 +66,26 @@ function ModeField({ cfg, onChange, idPrefix, allowFull }: FieldProps & { allowF
   const modes = cfg.mode === "full" || allowFull ? [...MODE_CHOICES, full] : MODE_CHOICES;
   return (
     <fieldset class="bs-group">
-      <legend class="lbl">Default mode</legend>
+      <legend class="lbl">How much it may do</legend>
       {modes.map((m) => <Radio name={`${idPrefix}-mode`} checked={cfg.mode === m.value} onChange={() => onChange({ mode: m.value })} label={m.label} sub={m.sub} />)}
       {cfg.mode === "full" && <div class="bs-badge warn" role="status"><Icon name="warn" size={12} />Full access: this bot changes things without asking you first.</div>}
     </fieldset>
   );
 }
 
-function ModelFields({ s, cfg, onChange }: FieldProps) {
+function ModelField({ s, cfg, onChange }: FieldProps) {
   const models = botModelOptions(s);
+  return (
+    <Select label="Model" value={models.some((o) => o.value === cfg.model) ? cfg.model : ""} options={models} onChange={(v) => onChange({ model: v })}
+      hint={s.models.length ? "A model for this bot only; chats keep the composer's." : "No models yet: add one in Settings › Models."} />
+  );
+}
+
+function TriageField({ s, cfg, onChange }: FieldProps) {
   const triage = botModelOptions(s, "Same as the bot's model");
   return (
-    <>
-      <Select label="Model" value={models.some((o) => o.value === cfg.model) ? cfg.model : ""} options={models} onChange={(v) => onChange({ model: v })}
-        hint={s.models.length ? "A model for this bot only; chats keep the composer's." : "No models yet: add one in Settings › Models."} />
-      <Select label="Check-in model (optional)" value={triage.some((o) => o.value === cfg.triageModel) ? cfg.triageModel ?? "" : ""} options={triage} onChange={(v) => onChange({ triageModel: v })}
-        hint={TRIAGE_HINT} />
-    </>
+    <Select label="Check-in model (optional)" value={triage.some((o) => o.value === cfg.triageModel) ? cfg.triageModel ?? "" : ""} options={triage} onChange={(v) => onChange({ triageModel: v })}
+      hint={TRIAGE_HINT} />
   );
 }
 
@@ -123,8 +127,8 @@ function BotState({ c, conv, running }: { c: Controller; conv: Conversation; run
     }
   };
   return (
-    <section class="bs-state" aria-label="Working state">
-      <div class="lbl">Working state (<code>&lt;bot_state&gt;</code>)</div>
+    <section class="bs-state" aria-label="What it keeps between runs">
+      <div class="lbl">What it keeps between runs</div>
       {state === null ? <div class="muted">Loading…</div> : state ? (
         <>
           <dl class="bs-kv">
@@ -167,7 +171,7 @@ const STUDIO_TABS: { value: BotStudioTab; label: string }[] = [
 
 const CUSTOM_PERSONA_SNIPPET = "Tone: (describe how this bot should sound).";
 
-const TRIGGER_KIND: Record<BotTriggerKind, string> = { schedule: "Schedule", event: "App event", webhook: "Webhook", heartbeat: "Heartbeat", mention: "@mention" };
+const TRIGGER_KIND: Record<BotTriggerKind, string> = { schedule: "Schedule", event: "App event", webhook: "Webhook", heartbeat: "Regular check-in", mention: "@mention" };
 const HANDOFF_ON: Record<BotHandoffRule["on"], string> = { always: "On finish", escalation: "On escalation", keyword: "On keyword", explicit: "When the bot decides" };
 
 function NumField({ label, value, bound, hint, placeholder, onChange }: { label: string; value: number | undefined; bound: BotBound; hint?: string; placeholder?: string; onChange: (v: number | undefined) => void }) {
@@ -208,7 +212,7 @@ function CircuitAlert({ c, s, conv }: { c: Controller; s: UiState; conv: Convers
     <div class="bs-circuit bs-wide" role="alert">
       <div class="br-title"><Icon name="warn" size={14} />{conv.title} stopped running by itself</div>
       <div class="br-body">{h.circuitReason || `It failed ${fails} time${fails === 1 ? "" : "s"} in a row.`}{h.circuitOpenedAt ? ` Paused ${stamp(h.circuitOpenedAt)}.` : ""} Schedules and triggers are skipped until you reset it; you can still message it.</div>
-      <div class="br-acts"><Button size="sm" kind="primary" icon="refresh" disabled={busy || running} title={running ? "Wait for the current run to finish" : undefined} onClick={() => void reset()}>{busy ? "Resetting…" : "Reset circuit breaker"}</Button></div>
+      <div class="br-acts"><Button size="sm" kind="primary" icon="refresh" disabled={busy || running} title={running ? "Wait for the current run to finish" : undefined} onClick={() => void reset()}>{busy ? "Resetting…" : "Let it run again"}</Button></div>
       {note && <div class="muted" role="status">{note}</div>}
     </div>
   );
@@ -239,6 +243,10 @@ function HealthCard({ conv }: { conv: Conversation }) {
 }
 
 /** Who the bot is, and a way to take it elsewhere. */
+/** Whether anything the Advanced fold holds on Behaviour is set to something other than its default. */
+const advancedInUse = (cfg: BotConfig) =>
+  !!(cfg.fallbackModel || cfg.triageModel || cfg.thinking || cfg.scopes?.length || cfg.maxSteps !== undefined || cfg.tokenBudget || cfg.maxRunsPerHour || cfg.circuitThreshold !== undefined);
+
 function BuilderTab({ c, s, conv, onSaved }: { c: Controller; s: UiState; conv: Conversation; onSaved: () => void }) {
   // Triggers and handoffs have their own tab and save at once, and the identity is not edited here: Behaviour never
   // writes its older copy of them back.
@@ -280,26 +288,22 @@ function BuilderTab({ c, s, conv, onSaved }: { c: Controller; s: UiState; conv: 
         <div class="bot-preview-info"><b>{conv.title}</b><div class="muted">{cfg.role.trim() || "Assistant"}</div><div class="muted bs-access">{accessLine(cfg)}</div></div>
       </div>
       <div class="bs-grid">
-        <section class="bs-card" aria-label="Identity and persona">
-          <div class="bs-card-title">Identity &amp; persona</div>
+        <section class="bs-card" aria-label="Role and instructions">
+          <div class="bs-card-title">Role &amp; instructions</div>
           <IdentityFields {...fields} editing />
           <div>
-            <div class="lbl">Persona preset</div>
-            <Segmented label="Persona preset" items={PERSONAS} value={persona} onChange={(v) => onChange({ persona: v })} />
+            <div class="lbl">Tone preset</div>
+            <Segmented label="Tone preset" items={PERSONAS} value={persona} onChange={(v) => onChange({ persona: v })} />
             <div class="hint">{cfg.persona === "custom" || !cfg.persona ? "Custom: the tone lives in the instructions above." : personaPrompt(cfg.persona)}</div>
-            {cfg.persona && <div class="bs-row"><Button size="sm" kind="ghost" icon="plus" disabled={hasSnippet || !snippet} onClick={insert}>{hasSnippet ? "Tone is in the instructions" : "Insert persona snippet"}</Button></div>}
+            {cfg.persona && <div class="bs-row"><Button size="sm" kind="ghost" icon="plus" disabled={hasSnippet || !snippet} onClick={insert}>{hasSnippet ? "Tone is in the instructions" : "Insert tone snippet"}</Button></div>}
           </div>
         </section>
-        <section class="bs-card" aria-label="Models and reasoning">
-          <div class="bs-card-title">Models &amp; reasoning</div>
-          <ModelFields {...fields} />
-          <Select label="Fallback model (optional)" value={fallback.some((o) => o.value === cfg.fallbackModel) ? cfg.fallbackModel ?? "" : ""} options={fallback} onChange={(v) => onChange({ fallbackModel: v })}
-            hint="What a run switches to when the bot's model keeps failing." />
-          <Select label="Thinking" value={cfg.thinking ?? ""} options={thinking} onChange={(v) => onChange({ thinking: v || undefined })} hint="How much the bot reasons before it answers." />
+        <section class="bs-card" aria-label="Model and access">
+          <div class="bs-card-title">Model &amp; access</div>
+          <ModelField {...fields} />
+          <ModeField {...fields} allowFull />
         </section>
-        <section class="bs-card" aria-label="Skills and scopes">
-          <div class="bs-card-title">Skills &amp; scopes</div>
-          <ScopeFields {...fields} />
+        <section class="bs-card" aria-label="Skills">
           <fieldset class="bs-group">
             <legend class="lbl">Skills</legend>
             {skills.length ? <div class="bs-scopes">{skills.map((k) => <Checkbox key={k.name} checked={picked.includes(k.name)} onChange={(on) => toggleSkill(k.name, on)} label={<span class="bs-scope"><Icon name="puzzle" size={13} /><code>/{k.name}</code></span>} sub={k.sub} />)}</div>
@@ -307,16 +311,29 @@ function BuilderTab({ c, s, conv, onSaved }: { c: Controller; s: UiState; conv: 
             <div class="hint">{picked.length ? "The bot loads only these skills." : "None ticked: every skill the Agent has."}</div>
           </fieldset>
         </section>
-        <section class="bs-card" aria-label="Safety guardrails and budgets">
-          <div class="bs-card-title">Safety guardrails &amp; budgets</div>
-          <ModeField {...fields} allowFull />
-          <div class="bs-fields">
-            <NumField label="Max steps" bound="maxSteps" value={cfg.maxSteps} placeholder="Default" onChange={(v) => onChange({ maxSteps: v })} hint="Steps one run may take." />
-            <NumField label="Token budget per run" bound="tokenBudget" value={cfg.tokenBudget} placeholder="No limit" onChange={(v) => onChange({ tokenBudget: v })} hint="0 or empty: no limit." />
-            <NumField label="Max runs per hour" bound="maxRunsPerHour" value={cfg.maxRunsPerHour} placeholder="No limit" onChange={(v) => onChange({ maxRunsPerHour: v })} hint="0 or empty: no limit." />
-            <NumField label="Circuit threshold" bound="circuitThreshold" value={cfg.circuitThreshold} placeholder={String(DEFAULT_CIRCUIT_THRESHOLD)} onChange={(v) => onChange({ circuitThreshold: v })} hint="Pause the bot after this many failures in a row." />
+        <Advanced inUse={advancedInUse(cfg)} wide>
+          <div class="bs-grid">
+            <section class="bs-card" aria-label="Models and thinking">
+              <div class="bs-card-title">Models &amp; thinking</div>
+              <TriageField {...fields} />
+              <Select label="Fallback model (optional)" value={fallback.some((o) => o.value === cfg.fallbackModel) ? cfg.fallbackModel ?? "" : ""} options={fallback} onChange={(v) => onChange({ fallbackModel: v })}
+                hint="What a run switches to when the bot's model keeps failing." />
+              <Select label="Thinking" value={cfg.thinking ?? ""} options={thinking} onChange={(v) => onChange({ thinking: v || undefined })} hint="How much the bot reasons before it answers." />
+            </section>
+            <section class="bs-card" aria-label="Limits">
+              <div class="bs-card-title">Limits</div>
+              <div class="bs-fields">
+                <NumField label="Max steps" bound="maxSteps" value={cfg.maxSteps} placeholder="Default" onChange={(v) => onChange({ maxSteps: v })} hint="Steps one run may take." />
+                <NumField label="Usage limit per run (tokens)" bound="tokenBudget" value={cfg.tokenBudget} placeholder="No limit" onChange={(v) => onChange({ tokenBudget: v })} hint="0 or empty: no limit." />
+                <NumField label="Max runs per hour" bound="maxRunsPerHour" value={cfg.maxRunsPerHour} placeholder="No limit" onChange={(v) => onChange({ maxRunsPerHour: v })} hint="0 or empty: no limit." />
+                <NumField label="Failures in a row before it stops" bound="circuitThreshold" value={cfg.circuitThreshold} placeholder={String(DEFAULT_CIRCUIT_THRESHOLD)} onChange={(v) => onChange({ circuitThreshold: v })} hint="Stop the bot after this many failures in a row." />
+              </div>
+            </section>
+            <section class="bs-card" aria-label="Apps it may use">
+              <ScopeFields {...fields} />
+            </section>
           </div>
-        </section>
+        </Advanced>
         <div class="bs-card"><MemoryInspector c={c} conv={conv} running={running} /></div>
       </div>
       <div class="muted bs-note">Bots share Agent permissions and workspace memory. Responsibilities run only while Mini is open.</div>
@@ -404,19 +421,10 @@ function parseFilter(text: string): { ok: true; value?: Record<string, string> }
 type NewTriggerKind = Exclude<BotTriggerKind, "schedule">;
 const NEW_TRIGGER_KINDS: { value: NewTriggerKind; label: string }[] = [{ value: "event", label: TRIGGER_KIND.event }, { value: "webhook", label: TRIGGER_KIND.webhook }, { value: "heartbeat", label: TRIGGER_KIND.heartbeat }, { value: "mention", label: TRIGGER_KIND.mention }];
 
-function TriggersCard({ c, conv, onChanged }: { c: Controller; conv: Conversation; onChanged: () => void }) {
-  const list = conv.botTriggers ?? [];
-  const [kind, setKind] = useState<NewTriggerKind>("event");
-  const [label, setLabel] = useState("");
-  const [topic, setTopic] = useState("");
-  const [filter, setFilter] = useState("");
-  const [prompt, setPrompt] = useState("");
-  const [stop, setStop] = useState("");
-  const [missed, setMissed] = useState<"skip" | "run_once" | "each">("run_once");
-  const [limit, setLimit] = useState<"wait" | "skip">("wait");
+/** Saving the bot's whole trigger list, with the busy flag and error a card shows while it does. */
+function useTriggerSave(c: Controller, conv: Conversation, onChanged: () => void) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const usesTopic = kind === "event" || kind === "webhook";
   const save = async (next: BotTrigger[], after?: () => void) => {
     setBusy(true);
     setError("");
@@ -430,6 +438,47 @@ function TriggersCard({ c, conv, onChanged }: { c: Controller; conv: Conversatio
       setBusy(false);
     }
   };
+  return { busy, error, setError, save };
+}
+
+/** One trigger: what it is, when it fires, and the switches to turn it off or take it away. */
+function TriggerRow({ t, conv, list, busy, save }: { t: BotTrigger; conv: Conversation; list: BotTrigger[]; busy: boolean; save: (next: BotTrigger[]) => Promise<void> }) {
+  return (
+    <div class="bsx-trigger">
+      <div class={`bs-trigger-card${t.enabled ? "" : " off"}`}>
+        <span class="bs-badge">{TRIGGER_KIND[t.kind]}</span>
+        <span class="bd-text">
+          <span class="bd-t">{t.label}</span>
+          <span class="bd-s">{[
+            t.eventTopic ? `topic ${t.eventTopic}` : "", t.scheduleHint ?? "", t.timeZone ?? "",
+            t.filter ? `when ${Object.entries(t.filter).map(([k, v]) => `${k}=${v}`).join(", ")}` : "",
+            t.stopCondition ? `stops when: ${t.stopCondition}` : "",
+            `missed: ${t.missedPolicy === "skip" ? "skip" : t.missedPolicy === "each" ? `run each (up to ${t.missedCap ?? 10})` : "run once"}`, `over limit: ${t.limitPolicy === "skip" ? "skip" : "wait"}`,
+            t.fireCount ? `fired ${t.fireCount}×` : "",
+          ].filter(Boolean).join(" · ")}</span>
+        </span>
+        <Toggle on={t.enabled} label={`${t.enabled ? "Disable" : "Enable"} trigger: ${t.label}`} disabled={busy} onChange={(on) => void save(list.map((x) => (x.id === t.id ? { ...x, enabled: on } : x)))} />
+        <IconButton icon="trash" label={`Delete trigger: ${t.label}`} disabled={busy} onClick={() => void save(list.filter((x) => x.id !== t.id))} />
+      </div>
+      {t.kind === "schedule" && <NextRuns hint={t.scheduleHint} timeZone={t.timeZone} />}
+      <TriggerSnippet botId={conv.id} trigger={t} />
+    </div>
+  );
+}
+
+function TriggersCard({ c, conv, onChanged }: { c: Controller; conv: Conversation; onChanged: () => void }) {
+  const list = conv.botTriggers ?? [];
+  const others = list.filter((t) => t.kind !== "schedule");
+  const [kind, setKind] = useState<NewTriggerKind>("event");
+  const [label, setLabel] = useState("");
+  const [topic, setTopic] = useState("");
+  const [filter, setFilter] = useState("");
+  const [prompt, setPrompt] = useState("");
+  const [stop, setStop] = useState("");
+  const [missed, setMissed] = useState<"skip" | "run_once" | "each">("run_once");
+  const [limit, setLimit] = useState<"wait" | "skip">("wait");
+  const { busy, error, setError, save } = useTriggerSave(c, conv, onChanged);
+  const usesTopic = kind === "event" || kind === "webhook";
   const add = () => {
     const f = parseFilter(filter);
     if (!f.ok) { setError(f.error); return; }
@@ -445,35 +494,17 @@ function TriggersCard({ c, conv, onChanged }: { c: Controller; conv: Conversatio
   };
   return (
     <section class="bs-card" aria-label="Triggers">
-      <div class="bs-card-title">Event, webhook, heartbeat &amp; @mention triggers</div>
-      {list.length ? list.map((t) => (
-        <div class="bsx-trigger" key={t.id}>
-        <div class={`bs-trigger-card${t.enabled ? "" : " off"}`}>
-          <span class="bs-badge">{TRIGGER_KIND[t.kind]}</span>
-          <span class="bd-text">
-            <span class="bd-t">{t.label}</span>
-            <span class="bd-s">{[
-              t.eventTopic ? `topic ${t.eventTopic}` : "", t.scheduleHint ?? "", t.timeZone ?? "",
-              t.filter ? `when ${Object.entries(t.filter).map(([k, v]) => `${k}=${v}`).join(", ")}` : "",
-              t.stopCondition ? `stops when: ${t.stopCondition}` : "",
-              `missed: ${t.missedPolicy === "skip" ? "skip" : t.missedPolicy === "each" ? `run each (up to ${t.missedCap ?? 10})` : "run once"}`, `over limit: ${t.limitPolicy === "skip" ? "skip" : "wait"}`,
-              t.fireCount ? `fired ${t.fireCount}×` : "",
-            ].filter(Boolean).join(" · ")}</span>
-          </span>
-          <Toggle on={t.enabled} label={`${t.enabled ? "Disable" : "Enable"} trigger: ${t.label}`} disabled={busy} onChange={(on) => void save(list.map((x) => (x.id === t.id ? { ...x, enabled: on } : x)))} />
-          <IconButton icon="trash" label={`Delete trigger: ${t.label}`} disabled={busy} onClick={() => void save(list.filter((x) => x.id !== t.id))} />
-        </div>
-        {t.kind === "schedule" && <NextRuns hint={t.scheduleHint} timeZone={t.timeZone} />}
-        <TriggerSnippet botId={conv.id} trigger={t} />
-        </div>
-      )) : <div class="muted">No triggers yet. Add one so {conv.title} reacts to events, webhooks, a heartbeat or an @mention.</div>}
+      <div class="bs-card-title">Event, webhook, check-in &amp; @mention triggers</div>
+      {others.length ? others.map((t) => (
+        <TriggerRow key={t.id} t={t} conv={conv} list={list} busy={busy} save={save} />
+      )) : <div class="muted">No triggers yet. Add one so {conv.title} reacts to events, webhooks, a regular check-in or an @mention.</div>}
       <fieldset class="bs-group bs-add">
         <legend class="lbl">Add a trigger</legend>
         <div class="bs-fields">
           <Select label="Trigger kind" value={kind} options={NEW_TRIGGER_KINDS} onChange={setKind} />
           <div><label class="lbl">Label<input class="inp" aria-label="Trigger label" value={label} maxLength={BOT_LIMITS.triggerLabel} placeholder={`${TRIGGER_KIND[kind]} trigger`} onInput={(e) => setLabel(e.currentTarget.value)} /></label></div>
           {usesTopic && <div><label class="lbl">Event topic<input class="inp" aria-label="Event topic" value={topic} maxLength={BOT_LIMITS.eventTopic} placeholder={kind === "webhook" ? "deploy.finished (optional)" : "teamboard.card.created"} onInput={(e) => setTopic(e.currentTarget.value)} /></label></div>}
-          {usesTopic && <div><label class="lbl">Payload filter<input class="inp" aria-label="Payload filter" value={filter} placeholder="status=failed, branch=main" onInput={(e) => setFilter(e.currentTarget.value)} /></label></div>}
+          {usesTopic && <div><label class="lbl">Only when it contains<input class="inp" aria-label="Only when it contains" value={filter} placeholder="status=failed, branch=main" onInput={(e) => setFilter(e.currentTarget.value)} /></label></div>}
           <Select label="If a firing was missed" value={missed} options={[{ value: "skip", label: "Skip it" }, { value: "run_once", label: "Run the newest once" }, { value: "each", label: "Run each (up to 10)" }]} onChange={setMissed} />
           <Select label="If over the run limit" value={limit} options={[{ value: "wait", label: "Wait for a slot" }, { value: "skip", label: "Skip it" }]} onChange={setLimit} />
         </div>
@@ -486,7 +517,23 @@ function TriggersCard({ c, conv, onChanged }: { c: Controller; conv: Conversatio
   );
 }
 
-const HOPS = [1, 2, 3].filter((x) => x >= BOT_BOUNDS.maxHops.min && x <= BOT_BOUNDS.maxHops.max).map((x) => ({ value: String(x), label: `${x} hop${x === 1 ? "" : "s"}` }));
+/** The schedules a bot keeps (the builder above adds them): when each next runs, and the switch and the way to take it away. */
+function SchedulesCard({ c, conv, onChanged }: { c: Controller; conv: Conversation; onChanged: () => void }) {
+  const list = conv.botTriggers ?? [];
+  const schedules = list.filter((t) => t.kind === "schedule");
+  const { busy, error, save } = useTriggerSave(c, conv, onChanged);
+  return (
+    <section class="bs-card" aria-label="Schedules">
+      <div class="bs-card-title">Schedules</div>
+      {schedules.length
+        ? schedules.map((t) => <TriggerRow key={t.id} t={t} conv={conv} list={list} busy={busy} save={save} />)
+        : <div class="muted">No schedules yet. Add one above so {conv.title} checks in on its own.</div>}
+      {error && <div role="alert" class="bs-error">{error}</div>}
+    </section>
+  );
+}
+
+const HOPS = [1, 2, 3].filter((x) => x >= BOT_BOUNDS.maxHops.min && x <= BOT_BOUNDS.maxHops.max).map((x) => ({ value: String(x), label: `${x} handoff${x === 1 ? "" : "s"} in a row` }));
 
 function HandoffsCard({ c, s, conv, onChanged }: { c: Controller; s: UiState; conv: Conversation; onChanged: () => void }) {
   const list = conv.botHandoffs ?? [];
@@ -535,7 +582,7 @@ function HandoffsCard({ c, s, conv, onChanged }: { c: Controller; s: UiState; co
           <Icon name="right" size={13} />
           <span class="bd-text">
             <span class="bd-t">{HANDOFF_ON[r.on]}{r.on === "keyword" && r.keyword ? ` “${r.keyword}”` : ""} → hand off to {nameOf(r)}</span>
-            <span class="bd-s">{[r.instruction ?? "", ...handoffConditionWords(r), `at most ${r.maxHops ?? BOT_BOUNDS.maxHops.max} hop${(r.maxHops ?? BOT_BOUNDS.maxHops.max) === 1 ? "" : "s"}`].filter(Boolean).join(" · ")}</span>
+            <span class="bd-s">{[r.instruction ?? "", ...handoffConditionWords(r), `at most ${r.maxHops ?? BOT_BOUNDS.maxHops.max} in a row`].filter(Boolean).join(" · ")}</span>
           </span>
           <IconButton icon="trash" label={`Delete handoff to ${nameOf(r)}`} disabled={busy} onClick={() => void save(list.filter((x) => x.id !== r.id))} />
         </div>
@@ -564,6 +611,7 @@ function TriggersTab({ c, s, conv, onChanged }: { c: Controller; s: UiState; con
   return (
     <div class="bs-grid">
       <ScheduleBuilder c={c} conv={conv} onChanged={onChanged} />
+      <SchedulesCard c={c} conv={conv} onChanged={onChanged} />
       {open ? <Responsibilities c={c} s={s} conv={conv} /> : (
         <section class="bs-card" aria-label="Responsibilities">
           <div class="bs-card-title">Responsibilities</div>
@@ -571,11 +619,15 @@ function TriggersTab({ c, s, conv, onChanged }: { c: Controller; s: UiState; con
           <div class="bs-row"><Button size="sm" onClick={() => void c.open(conv.id)}>Open chat</Button></div>
         </section>
       )}
-      <TriggersCard c={c} conv={conv} onChanged={onChanged} />
-      <HandoffsCard c={c} s={s} conv={conv} onChanged={onChanged} />
       <BotMailAddress c={c} botId={conv.id} title={conv.title} allow={conv.botMailAllow} />
       <BotWorkSettings c={c} conv={conv} />
       <WorkRulesEditor c={c} conv={conv} />
+      <Advanced inUse={(conv.botTriggers ?? []).some((t) => t.kind !== "schedule") || !!conv.botHandoffs?.length} wide>
+        <div class="bs-grid">
+          <TriggersCard c={c} conv={conv} onChanged={onChanged} />
+          <HandoffsCard c={c} s={s} conv={conv} onChanged={onChanged} />
+        </div>
+      </Advanced>
     </div>
   );
 }
@@ -598,9 +650,9 @@ function PlaygroundTab({ c, s, conv, seed, onChanged }: { c: Controller; s: UiSt
   if (payload.trim()) {
     try {
       const v: unknown = JSON.parse(payload);
-      if (!v || typeof v !== "object" || Array.isArray(v)) payloadError = "The payload must be a JSON object.";
+      if (!v || typeof v !== "object" || Array.isArray(v)) payloadError = "The sample must be a JSON object.";
     } catch {
-      payloadError = "The payload is not valid JSON.";
+      payloadError = "The sample is not valid JSON.";
     }
   }
   const start = async () => {
@@ -618,11 +670,11 @@ function PlaygroundTab({ c, s, conv, seed, onChanged }: { c: Controller; s: UiSt
           <textarea id={promptId} class="inp" rows={3} value={prompt} placeholder="What would a schedule, an event or a teammate say to this bot?" onInput={(e) => { setPrompt(e.currentTarget.value); setError(""); }} />
         </div>
         <div>
-          <label class="lbl" for={payloadId}>Sample event or webhook payload (optional JSON)</label>
+          <label class="lbl" for={payloadId}>Sample event or webhook data (optional JSON)</label>
           <textarea id={payloadId} class="inp bs-payload" rows={4} spellcheck={false} value={payload} aria-invalid={!!payloadError || undefined} placeholder={'{ "status": "failed", "branch": "main" }'} onInput={(e) => { setPayload(e.currentTarget.value); setError(""); }} />
           {payloadError && <div class="bs-error" role="alert">{payloadError}</div>}
         </div>
-        <Checkbox checked={dry} onChange={setDry} label="Dry run (read-only, no writes)" sub="Writes and sends are simulated; the bot's working state and memory stay as they were." />
+        <Checkbox checked={dry} onChange={setDry} label="Dry run (read-only, no writes)" sub="Writes and sends are simulated; what the bot keeps between runs and its memory stay as they were." />
         {!dry && <div class="bs-badge warn" role="status"><Icon name="warn" size={12} />Live test: the bot really acts, within its mode and scopes.</div>}
         <div class="bs-row">
           <Button kind="primary" icon="play" disabled={going || !prompt.trim() || !!payloadError} onClick={() => void start()}>{going ? "Running…" : "Run test"}</Button>
@@ -662,8 +714,8 @@ function DeadLetters({ c, s, conv }: { c: Controller; s: UiState; conv: Conversa
     }
   };
   return (
-    <section class="bs-card" aria-label="Dead-letter queue">
-      <div class="bs-card-title">Dead-letter queue{list.length ? <span class="bs-badge danger">{list.length}</span> : null}</div>
+    <section class="bs-card" aria-label="Undelivered runs">
+      <div class="bs-card-title">Undelivered runs{list.length ? <span class="bs-badge danger">{list.length}</span> : null}</div>
       {list.length ? list.map((d) => (
         <div class="bs-dlq-row" key={d.id} data-legacy={d.legacy ? "true" : undefined}>
           <span class="bd-text">
@@ -722,15 +774,15 @@ function LegacyImport({ c, count, onDone }: { c: Controller; count: number; onDo
     }
   };
   return (
-    <div class="bs-dlq-legacy" role="group" aria-label="Import older dead letters">
+    <div class="bs-dlq-legacy" role="group" aria-label="Import older undelivered runs">
       <div class="bd-t">Failed runs kept by an older version: {count}</div>
       <div class="muted">
-        Until they are imported they cannot be retried or discarded here. Importing moves every older dead letter in this workspace, for every bot.
+        Until they are imported they cannot be retried or discarded here. Importing moves every older undelivered run in this workspace, for every bot.
         Only import once every older version of the agent has stopped (other windows, workers or devices still running an earlier release):
         one still running may retry or change its copy afterwards, and the event could run twice.
       </div>
       <label class="br-check"><input type="checkbox" checked={stopped} disabled={busy} onChange={(e) => setStopped(e.currentTarget.checked)} /> Every older version of the agent has stopped.</label>
-      <Button size="sm" kind="primary" disabled={!stopped || busy} onClick={() => void run()}>{busy ? "Importing…" : "Import older dead letters"}</Button>
+      <Button size="sm" kind="primary" disabled={!stopped || busy} onClick={() => void run()}>{busy ? "Importing…" : "Import older undelivered runs"}</Button>
       {note && <div class="muted" role="status">{note}</div>}
     </div>
   );
@@ -819,7 +871,7 @@ function HeldKeys({ c, conv }: { c: Controller; conv: Conversation }) {
             )}
           </div>
         );
-      }) : <div class="muted">No keyed firing is waiting. A firing whose run or hold could not settle its idempotency key shows here to recover.</div>}
+      }) : <div class="muted">No keyed firing is waiting. A firing whose run or hold could not settle its duplicate-protection key shows here to recover.</div>}
       {note && <div class="muted" role="status">{note}</div>}
     </section>
   );
@@ -1088,7 +1140,7 @@ export function RecoveryBanner({ c, s, conv }: { c: Controller; s: UiState; conv
             <div class="br-reconcile" role="group" aria-label="Follow-up writes left undone">
               <div class="br-body">
                 Its run left {reconcileLine(reconcile)}.{" "}
-                {reconcile.repair ? "Releasing saves them first, once; if that fails, the hold stays." : "Mini can't save these by itself: settle them by hand (check the dead letters and the event's key) before releasing, or the event may run twice."}
+                {reconcile.repair ? "Releasing saves them first, once; if that fails, the hold stays." : "Mini can't save these by itself: settle them by hand (check the undelivered runs and the event's key) before releasing, or the event may run twice."}
               </div>
               {needsHandRepair && <label class="br-check"><input type="checkbox" checked={reconciled} onChange={(e) => setReconciled(e.currentTarget.checked)} /> I settled these follow-up records by hand.</label>}
             </div>
