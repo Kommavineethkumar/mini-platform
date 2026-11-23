@@ -200,6 +200,6 @@ export interface Shard {
   /** When a Dream pass last tidied this shard. */
   dreamedAt?: number;
   page?: Page;
-  /** The last day and week (their start times) already rolled into digests, so each is rolled once. */
+  /** Tasks before `day` and daily digests before `week` have been rolled into digests, so each is rolled once. */
   rolled?: { day: number; week: number };
 }

@@ -242,9 +242,15 @@ describe("forgetting, fading and dormancy", () => {
     expect(Math.round((t1.item!.expiresAt! - T0) / DAY)).toBe(30);
     expect(Math.round((t2.item!.expiresAt! - T0) / DAY)).toBe(90);
     advance(31);
-    expect((await e.items(ctx)).map((i) => i.text).sort()).toEqual(["Invoices go out on the 1st", "Send invoices"]);
+    const left = await e.items(ctx);
+    expect(left.filter((i) => !i.digest).map((i) => i.text).sort()).toEqual(["Invoices go out on the 1st", "Send invoices"]);
+    // What was asked that day is still in the day's and the week's digest.
+    expect(left.filter((i) => i.digest).map((i) => i.digest!.period).sort()).toEqual(["day", "week"]);
+    for (const d of left.filter((i) => i.digest)) expect(d.detail).toContain("Plan the offsite");
     expect(await e.keep(t2.item!.id, false, ctx)).toBe(true);
     advance(60);
+    expect((await e.items(ctx)).filter((i) => i.type === "episode").map((i) => i.digest?.period)).toEqual(["week"]);
+    advance(300);
     expect((await e.items(ctx)).map((i) => i.type)).not.toContain("episode");
     expect((await e.items(ctx, { all: true })).some((i) => i.text === "Invoices go out on the 1st")).toBe(true);
   });
@@ -382,14 +388,14 @@ describe("the wave 6 memory migrates", () => {
       { id: "tk_1", at: T0 - DAY, prompt: "Plan the offsite", outcome: "Done", runId: "r1", kept: false, expiresAt: T0 + 29 * DAY },
       { id: "tk_2", at: T0 - 40 * DAY, prompt: "Old task", outcome: "x", kept: false, expiresAt: T0 - 10 * DAY },
     ]);
-    const { e, ctx } = make({ kv });
+    const { e, ctx } = make({ kv, config: { digests: false } });
     const items = await e.items(ctx);
     expect(items.map((i) => [i.type, i.text]).sort()).toEqual([["episode", "Plan the offsite"], ["fact", "Lives in Pune"], ["preference", "Prefers short answers"]].sort());
     expect(items.every((i) => i.source.kind === "migration" && i.author === "import")).toBe(true);
     expect(items.find((i) => i.type === "episode")!.chats).toEqual(["c1"]);
     expect(await kv.get("memory.md")).toBeUndefined();
     expect(await kv.get("memory.tasks")).toBeUndefined();
-    const again = make({ kv });
+    const again = make({ kv, config: { digests: false } });
     expect((await again.e.items(ctx)).length).toBe(3);
   });
 });

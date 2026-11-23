@@ -1,8 +1,9 @@
 // Daily and weekly digests (design 6.5), the pure half: which days and weeks are rolled, what a digest says, how a
 // task leaves it again, and when recall prefers the tasks themselves.
 import { describe, expect, it } from "vitest";
-import { DAY_PARTS, DEFAULT_MEMORY_CONFIG, WEEK_PARTS, dayLabel, dayStart, dropParts, renderDigest, rollDigests, shadowed, weekStart, type MemoryItem, type Shard } from "../src/core/memory";
+import { DAY_PARTS, DEFAULT_MEMORY_CONFIG, MemoryEngine, WEEK_PARTS, dayLabel, dayStart, dropParts, renderDigest, rollDigests, shadowed, weekStart, type MemoryConfig, type MemoryContext, type MemoryItem, type Shard, type Who } from "../src/core/memory";
 import { searchText } from "../src/core/memory/helpers";
+import { MemoryKv } from "../src/core/store";
 
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
@@ -55,7 +56,7 @@ describe("rolling a finished day", () => {
       chats: ["c1", "c2"], origin: { workspace: "W1" }, expiresAt: TUE + DAY + cfg.keptDays * DAY,
       digest: { period: "day", from: TUE, to: TUE + DAY, parts: [{ id: a.id, chats: ["c1"], text: "Draft the release notes" }, { id: b.id, chats: ["c2"], text: "Check the staging deploy" }] },
     });
-    expect(s.rolled).toEqual({ day: TUE, week: MON - 7 * DAY });
+    expect(s.rolled).toEqual({ day: TUE + DAY, week: MON });
   });
 
   it("rolls each day once: nothing on the next sweep, and a digest the person forgot is not rebuilt", () => {
@@ -79,6 +80,18 @@ describe("rolling a finished day", () => {
     const s = shardOf(ep("Late evening task", TUE + 20 * HOUR));
     const made = rollDigests(s, cfg, TUE + DAY + 20 * HOUR, newId, 330);
     expect(made.map((i) => i.text)).toEqual(["Tasks on 2023-11-15"]);
+  });
+
+  it("never rolls a task twice when the time zone differs between two sweeps", () => {
+    // The app's page knows the person's zone (+05:30); its worker may not, and rolls in UTC.
+    const s = shardOf(ep("Evening task", TUE + 20 * HOUR), ep("Morning task", TUE + 3 * HOUR));
+    const page = rollDigests(s, cfg, TUE + 19 * HOUR, newId, 330);
+    expect(page.map((i) => [i.text, i.detail])).toEqual([["Tasks on 2023-11-14", "Morning task"]]);
+    const worker = rollDigests(s, cfg, TUE + DAY + HOUR, newId, 0);
+    expect(worker.map((i) => [i.text, i.detail])).toEqual([["Tasks on 2023-11-14", "Evening task"]]);
+    expect(rollDigests(s, cfg, TUE + DAY + 20 * HOUR, newId, 330)).toEqual([]);
+    const parts = s.items.flatMap((i) => i.digest?.parts ?? []).map((p) => p.text);
+    expect(parts.sort()).toEqual(["Evening task", "Morning task"]);
   });
 
   it("leaves out tasks that only wait for a yes, tasks whose request was hidden, and other digests", () => {
@@ -131,7 +144,7 @@ describe("rolling a finished week", () => {
     const s = week();
     const made = rollDigests(s, cfg, MON + 9 * DAY, newId);
     expect(made.map((i) => i.digest!.period)).toEqual(["day", "day", "day", "week"]);
-    expect(s.rolled).toEqual({ day: MON + 8 * DAY, week: MON });
+    expect(s.rolled).toEqual({ day: MON + 9 * DAY, week: MON + 7 * DAY });
   });
 
   it("holds a bounded number of tasks however busy the week was", () => {
@@ -217,5 +230,144 @@ describe("what recall reads", () => {
     expect(ids(shadowed(lapsed))).toEqual(["Tasks in the week of 2023-11-13", "Tasks on 2023-11-14"]);
     // The daily digests lapse too: the week is all that is left.
     expect(ids(shadowed(lapsed.filter((i) => i.digest?.period !== "day" && i !== b)))).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------- in the engine
+
+const person: Who = { author: "person" };
+
+function make(o: { config?: Partial<MemoryConfig>; tz?: number; start?: number } = {}) {
+  const kv = new MemoryKv();
+  let t = o.start ?? TUE + 10 * HOUR;
+  const e = new MemoryEngine({ kv, person: new MemoryKv(), config: { ...DEFAULT_MEMORY_CONFIG, ...o.config }, now: () => t, tz: o.tz });
+  const ctx: MemoryContext = { workspace: "W1", chatId: "c1" };
+  const task = (prompt: string, runId: string, chatId = "c1") => e.recordTask({ prompt, outcome: "Done", runId, chatId }, ctx);
+  const rolled = async (period?: "day" | "week") => (await e.items(ctx)).filter((i) => i.digest && (!period || i.digest.period === period));
+  const found = async (q: string) => (await e.recall(q, ctx)).map((h) => h.item.text);
+  return { e, kv, ctx, task, rolled, found, advance: (days: number) => void (t += days * DAY) };
+}
+
+describe("digests in the engine", () => {
+  it("rolls yesterday's tasks the next day, once, and writes it in the change log", async () => {
+    const m = make();
+    await m.task("Draft the release notes for Orion", "r1");
+    await m.task("Check the staging deploy", "r2", "c2");
+    expect(await m.rolled()).toEqual([]);
+    m.advance(1);
+    expect((await m.rolled()).map((i) => [i.text, i.detail, i.chats])).toEqual([["Tasks on 2023-11-14", "Draft the release notes for Orion; Check the staging deploy", ["c1", "c2"]]]);
+    const stored = (await m.kv.get("mem2.ws")) as Shard;
+    expect(stored.rolled).toEqual({ day: TUE + DAY, week: MON });
+    expect(stored.log.filter((x) => x.op === "digest").map((x) => x.itemId)).toEqual((await m.rolled()).map((i) => i.id));
+    m.advance(0.5);
+    expect(await m.rolled()).toHaveLength(1);
+  });
+
+  it("answers from the task while it lasts, from the day once it has lapsed, and from the week after that", async () => {
+    const m = make();
+    await m.task("Draft the release notes for Orion", "r1");
+    m.advance(1);
+    expect(await m.found("release notes")).toEqual(["Draft the release notes for Orion"]);
+    m.advance(31);
+    expect(await m.found("release notes")).toEqual(["Tasks on 2023-11-14"]);
+    m.advance(60);
+    expect((await m.rolled()).map((i) => i.digest!.period)).toEqual(["week"]);
+    expect(await m.found("release notes")).toEqual(["Tasks in the week of 2023-11-13"]);
+    m.advance(300);
+    expect(await m.found("release notes")).toEqual([]);
+  });
+
+  it("ends the day where the person's clock does", async () => {
+    const m = make({ tz: 330, start: TUE + 20 * HOUR });
+    await m.task("Late evening task", "r1");
+    m.advance(1);
+    expect((await m.rolled()).map((i) => i.text)).toEqual(["Tasks on 2023-11-15"]);
+  });
+
+  it("forgetting a task takes it out of every digest, by id, by its words, or by undoing it", async () => {
+    const m = make();
+    const a = await m.task("Draft the release notes for Orion", "r1");
+    const b = await m.task("Check the staging deploy", "r2");
+    await m.task("Plan the offsite in Lisbon", "r3");
+    m.advance(7);
+    expect((await m.rolled()).map((i) => i.digest!.parts.length)).toEqual([3, 3]);
+    await m.e.remove(a.item!.id, m.ctx);
+    expect((await m.rolled()).map((i) => i.detail)).toEqual(["Check the staging deploy; Plan the offsite in Lisbon", "Check the staging deploy; Plan the offsite in Lisbon"]);
+    expect((await m.e.forget("Plan the offsite in Lisbon", m.ctx)).removed).toHaveLength(1);
+    expect(await m.e.undo(b.undo!, m.ctx)).toBe(true);
+    expect(await m.rolled()).toEqual([]);
+    expect(JSON.stringify(await m.kv.get("mem2.ws"))).not.toMatch(/release notes|staging deploy|Lisbon/);
+  });
+
+  it("deleting a chat takes what only it did out of the digests, and keeps a task the person pinned", async () => {
+    const m = make();
+    await m.task("Draft the release notes for Orion", "r1", "c1");
+    const pinned = await m.task("Check the staging deploy", "r2", "c2");
+    await m.task("Plan the offsite in Lisbon", "r3", "c2");
+    m.advance(1);
+    await m.e.pin(pinned.item!.id, true, m.ctx);
+    const res = await m.e.forgetChat("c2", m.ctx);
+    expect(res.forgotten.map((i) => i.text)).toEqual(["Plan the offsite in Lisbon"]);
+    expect((await m.rolled()).map((i) => [i.detail, i.chats])).toEqual([["Draft the release notes for Orion; Check the staging deploy", ["c1"]]]);
+    expect((await m.e.learnedFrom("c1", m.ctx)).map((i) => i.text)).toEqual(["Draft the release notes for Orion"]);
+    await m.e.forgetChat("c1", m.ctx, { forget: false });
+    expect((await m.rolled())[0].digest!.parts).toHaveLength(2);
+    expect((await m.rolled())[0].chats).toEqual([]);
+  });
+
+  it("deletes a digest when the chat behind all of it is deleted", async () => {
+    const m = make();
+    await m.task("Draft the release notes for Orion", "r1", "c9");
+    m.advance(8);
+    expect(await m.rolled()).toHaveLength(2);
+    await m.e.forgetChat("c9", m.ctx);
+    expect(await m.e.items(m.ctx, { all: true })).toEqual([]);
+  });
+
+  it("a run that finishes again the next day moves to that day's digest", async () => {
+    const m = make();
+    await m.task("Draft the release notes for Orion", "r1");
+    m.advance(1);
+    expect(await m.rolled()).toHaveLength(1);
+    await m.task("Draft the release notes for Orion, second pass", "r1");
+    expect(await m.rolled()).toEqual([]);
+    m.advance(1);
+    expect((await m.rolled()).map((i) => [i.text, i.detail])).toEqual([["Tasks on 2023-11-15", "Draft the release notes for Orion, second pass"]]);
+  });
+
+  it("a digest cannot be edited, kept longer or moved, and one the person forgets stays forgotten", async () => {
+    const m = make();
+    const a = await m.task("Draft the release notes for Orion", "r1");
+    await m.task("Check the staging deploy", "r2");
+    m.advance(1);
+    const [d] = await m.rolled();
+    expect(await m.e.edit(d.id, "Something else entirely", m.ctx)).toMatchObject({ status: "refused", code: "invalid" });
+    expect(await m.e.keep(d.id, true, m.ctx)).toBe(false);
+    expect(await m.e.move(d.id, "chat", m.ctx)).toMatchObject({ status: "refused", code: "invalid" });
+    // Moving a task somewhere narrower takes its line with it.
+    expect(await m.e.move(a.item!.id, "chat", m.ctx)).toMatchObject({ status: "saved" });
+    expect((await m.rolled()).map((i) => [i.scope, i.detail]).sort()).toEqual([["chat", "Draft the release notes for Orion"], ["workspace", "Check the staging deploy"]]);
+    await m.e.remove(d.id, m.ctx);
+    m.advance(0.5);
+    expect((await m.rolled()).map((i) => i.scope)).toEqual(["chat"]);
+    expect((await m.e.items(m.ctx)).filter((i) => !i.digest).map((i) => i.text).sort()).toEqual(["Check the staging deploy", "Draft the release notes for Orion"]);
+  });
+
+  it("does not take room from notes, and is not made at all when the setting is off", async () => {
+    const m = make({ config: { maxItemsPerScope: 2 } });
+    await m.task("Draft the release notes for Orion", "r1");
+    await m.task("Check the staging deploy", "r2");
+    m.advance(31);
+    expect((await m.e.items(m.ctx)).map((i) => i.digest?.period).sort()).toEqual(["day", "week"]);
+    expect((await m.e.save({ text: "The staging server is called Orion", scope: "workspace" }, m.ctx, person)).status).toBe("saved");
+    expect((await m.e.save({ text: "Deploys happen on Thursday mornings", scope: "workspace" }, m.ctx, person)).status).toBe("saved");
+    expect(await m.e.save({ text: "The cafeteria closes at three on Fridays", scope: "workspace" }, m.ctx, person)).toMatchObject({ status: "refused", code: "limit" });
+
+    const off = make({ config: { digests: false } });
+    await off.task("Draft the release notes for Orion", "r1");
+    off.advance(8);
+    expect(await off.rolled()).toEqual([]);
+    off.advance(30);
+    expect(await off.e.items(off.ctx, { all: true })).toEqual([]);
   });
 });

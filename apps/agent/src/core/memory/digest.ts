@@ -93,8 +93,10 @@ function digestItem(d: Digest, src: MemoryItem[], expiresAt: number, id: string,
 
 /**
  * Roll every finished day that has tasks into a daily digest, and every finished week that has daily digests into a
- * weekly one. Each day and week is rolled once: `shard.rolled` remembers how far, so a digest the person forgot is
- * not rebuilt from tasks that are still around. Returns the digests added (already placed at the front of the shard).
+ * weekly one. Each day and week is rolled once: `shard.rolled` holds the time up to which that has been done, so a
+ * digest the person forgot is not rebuilt from tasks that are still around, and two engines that disagree about the
+ * time zone (the app's page and its worker) never roll the same task twice. Returns the digests added (already placed
+ * at the front of the shard).
  */
 export function rollDigests(shard: Shard, cfg: MemoryConfig, now: number, newId: () => string, tz = 0): MemoryItem[] {
   const made: MemoryItem[] = [];
@@ -103,16 +105,19 @@ export function rollDigests(shard: Shard, cfg: MemoryConfig, now: number, newId:
   const doneDay = shard.rolled?.day ?? -Infinity;
   const doneWeek = shard.rolled?.week ?? -Infinity;
 
-  const tasks = shard.items.filter((i) => usable(i) && dayStart(i.createdAt, tz) < today && dayStart(i.createdAt, tz) > doneDay);
+  // A shard holds its newest item first, which settles the order of tasks recorded in the same instant.
+  const place = new Map(shard.items.map((i, n) => [i.id, n]));
+  const earlier = (a: MemoryItem, b: MemoryItem) => a.createdAt - b.createdAt || (place.get(b.id) ?? 0) - (place.get(a.id) ?? 0);
+  const tasks = shard.items.filter((i) => usable(i) && i.createdAt >= doneDay && dayStart(i.createdAt, tz) < today);
   const days = [...group(tasks, (i) => dayStart(i.createdAt, tz)).values()].sort((a, b) => a.from - b.from);
   for (const g of days) {
-    const picked = [...g.items].sort((a, b) => Number(!!b.kept) - Number(!!a.kept) || a.createdAt - b.createdAt).slice(0, DAY_PARTS).sort((a, b) => a.createdAt - b.createdAt);
+    const picked = [...g.items].sort((a, b) => Number(!!b.kept) - Number(!!a.kept) || earlier(a, b)).slice(0, DAY_PARTS).sort(earlier);
     const parts = picked.map((i): DigestPart => ({ id: i.id, chats: [...i.chats], text: clip(i.text) }));
     const d: Digest = { period: "day", from: g.from, to: g.from + DAY, parts };
     made.push(digestItem(d, picked, d.to + cfg.keptDays * DAY, newId(), now, tz));
   }
 
-  const daily = [...shard.items, ...made].filter((i) => i.digest?.period === "day" && i.status === "active" && weekStart(i.digest.from, tz) < thisWeek && weekStart(i.digest.from, tz) > doneWeek);
+  const daily = [...shard.items, ...made].filter((i) => i.digest?.period === "day" && i.status === "active" && i.digest.from >= doneWeek && weekStart(i.digest.from, tz) < thisWeek);
   const weeks = [...group(daily, (i) => weekStart(i.digest!.from, tz)).values()].sort((a, b) => a.from - b.from);
   for (const g of weeks) {
     const byDay = [...g.items].sort((a, b) => a.digest!.from - b.digest!.from);
@@ -129,18 +134,19 @@ export function rollDigests(shard: Shard, cfg: MemoryConfig, now: number, newId:
     made.push(digestItem(d, byDay, d.to + cfg.digestWeeklyDays * DAY, newId(), now, tz));
   }
 
-  shard.rolled = { day: Math.max(doneDay, today - DAY), week: Math.max(doneWeek, thisWeek - WEEK) };
+  shard.rolled = { day: Math.max(doneDay, today), week: Math.max(doneWeek, thisWeek) };
   if (made.length) shard.items.unshift(...[...made].reverse());
   return made;
 }
 
 /**
  * Take tasks out of every digest in the shard: the ones named in `ids`, and (when `chat` is given) the ones only that
- * chat produced. Other chats' share of a part stays, minus the chat's id. `forget: false` only detaches the chat. A
+ * chat produced. Other chats' share of a part stays, minus the chat's id, and so do the tasks in `keep` (ones the
+ * engine is keeping, such as a pinned task). `forget: false` only detaches the chat. A
  * digest the person pinned keeps its lines when a chat goes, like any pinned note. A digest left with no parts is
  * deleted, with its change log entries. Returns true when the shard changed.
  */
-export function dropParts(shard: Shard, o: { ids?: ReadonlySet<string>; chat?: string; forget?: boolean }, tz = 0): boolean {
+export function dropParts(shard: Shard, o: { ids?: ReadonlySet<string>; chat?: string; forget?: boolean; keep?: ReadonlySet<string> }, tz = 0): boolean {
   let changed = false;
   const gone = new Set<string>();
   for (const i of shard.items) {
@@ -156,7 +162,7 @@ export function dropParts(shard: Shard, o: { ids?: ReadonlySet<string>; chat?: s
       }
       if (o.chat !== undefined && p.chats.includes(o.chat)) {
         touched = true;
-        if (forget && p.chats.every((c) => c === o.chat)) continue;
+        if (forget && !o.keep?.has(p.id) && p.chats.every((c) => c === o.chat)) continue;
         parts.push({ ...p, chats: p.chats.filter((c) => c !== o.chat) });
         continue;
       }

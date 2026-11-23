@@ -1085,7 +1085,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     workspaceName: opts.context?.workspaceName,
     projectName: conv.project ?? opts.context?.projectName,
   };
-  const memory = new MemoryEngine({ kv: p.store, person: p.personStore, config: memCfg, now });
+  const memory = new MemoryEngine({ kv: p.store, person: p.personStore, config: memCfg, now, tz: opts.tzOffsetMinutes });
   const canRemember = offered.some((a) => a.id === "agent.memory.remember.v1");
   let memorySel: MemorySelection = NO_MEMORY;
   if (memoryActive) {

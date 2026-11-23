@@ -9,6 +9,7 @@
 // Each shard also keeps a short change log (for Undo) that never holds the text of a forgotten item. Everything is
 // written through kv, so the sealing of kv values (data protection DP3) covers it without a change here.
 import type { KvStore } from "../types";
+import { dropParts, rollDigests, shadowed } from "./digest";
 import { vetDream, type Dropped } from "./dream";
 import { BM25_MIN, BM25_REL_MIN, MAX_DETAIL, MAX_TEXT, cleanAbout, cleanAliases, cleanText, guessType, mergeAliases, newItemId, normalize, retentionScore, scopeBoost, scopeLabel, searchText } from "./helpers";
 import { DEFAULT_MEMORY_CONFIG, DAY, type MemoryConfig } from "./config";
@@ -55,6 +56,8 @@ export interface EngineDeps {
   config?: MemoryConfig;
   now?: () => number;
   newId?: () => string;
+  /** The person's time zone in minutes east of UTC: where a day ends for the daily digests. UTC when absent. */
+  tz?: number;
 }
 
 /** What one Dream pass did. */
@@ -102,12 +105,15 @@ export class MemoryEngine {
   private chain: Promise<unknown> = Promise.resolve();
   private migration: Promise<void> | undefined;
 
+  private tz: number;
+
   constructor(d: EngineDeps) {
     this.kv = d.kv;
     this.person = d.person;
     this.cfg = d.config ?? DEFAULT_MEMORY_CONFIG;
     this.now = d.now ?? (() => Date.now());
     this.newId = d.newId ?? (() => newItemId(this.now()));
+    this.tz = typeof d.tz === "number" && Number.isFinite(d.tz) ? Math.max(-840, Math.min(840, Math.round(d.tz))) : 0;
   }
 
   private personOk: boolean | undefined;
@@ -157,6 +163,7 @@ export class MemoryEngine {
     return {
       v: 2, items, log: Array.isArray(s.log) ? s.log : [], sweptAt: s.sweptAt, declined: Array.isArray(s.declined) ? s.declined : [],
       ...(typeof s.dreamedAt === "number" ? { dreamedAt: s.dreamedAt } : {}),
+      ...(s.rolled && typeof s.rolled.day === "number" && typeof s.rolled.week === "number" ? { rolled: { day: s.rolled.day, week: s.rolled.week } } : {}),
       ...(s.page && typeof s.page === "object" && typeof s.page.text === "string" ? { page: s.page } : {}),
     };
   }
@@ -206,6 +213,13 @@ export class MemoryEngine {
   private sweep(shard: Shard, now: number): boolean {
     const cfg = this.cfg;
     let changed = false;
+    // Finished days and weeks are rolled up before their tasks can lapse below.
+    if (cfg.digests) {
+      for (const d of rollDigests(shard, cfg, now, this.newId, this.tz)) {
+        shard.log.push({ id: this.newId(), at: now, op: "digest", itemId: d.id, by: "agent" });
+        changed = true;
+      }
+    }
     const keep: MemoryItem[] = [];
     for (const i of shard.items) {
       if (i.type === "episode" && !i.pinned && i.expiresAt && i.expiresAt <= now) {
@@ -375,7 +389,9 @@ export class MemoryEngine {
 
   rank(query: string, pool: MemoryItem[], o: RecallOptions, limit: number): Hit[] {
     const now = this.now();
-    let cand = pool;
+    // A digest stays out while the tasks in it still answer for themselves.
+    const hidden = shadowed(pool);
+    let cand = hidden.size ? pool.filter((i) => !hidden.has(i.id)) : pool;
     if (o.types?.length) cand = cand.filter((i) => o.types!.includes(i.type));
     if (o.scopes?.length) cand = cand.filter((i) => o.scopes!.includes(i.scope));
     if (o.since) cand = cand.filter((i) => i.updatedAt >= o.since!);
@@ -540,9 +556,11 @@ export class MemoryEngine {
         status = "proposed";
         why = "This disagrees with a note you wrote, so it was not applied.";
       }
-      if (shard.items.length >= cfg.maxItemsPerScope) {
+      // Digests are bounded by the calendar, so they do not take room from notes.
+      const full = () => shard.items.reduce((n, i) => n + (i.digest ? 0 : 1), 0) >= cfg.maxItemsPerScope;
+      if (full()) {
         shard.items = shard.items.filter((i) => i.status !== "superseded");
-        if (shard.items.length >= cfg.maxItemsPerScope) {
+        if (full()) {
           const drop = [...shard.items].filter((i) => i.status === "dormant" && !i.pinned).sort((a, b) => (a.lastUsedAt ?? a.updatedAt) - (b.lastUsedAt ?? b.updatedAt))[0];
           if (drop) shard.items = shard.items.filter((i) => i !== drop);
           else return { status: "refused", code: "limit", reason: `Memory holds ${cfg.maxItemsPerScope} items in this scope; forget some first.` };
@@ -559,7 +577,14 @@ export class MemoryEngine {
       if (type === "episode") {
         item.kept = req.kept === true;
         item.expiresAt = now + (item.kept ? cfg.keptDays : cfg.episodeDays) * DAY;
-        if (who.runId) shard.items = shard.items.filter((i) => !(i.type === "episode" && i.source.runId === who.runId));
+        if (who.runId) {
+          // A run that finishes again replaces its earlier record, in the digests too.
+          const again = new Set(shard.items.filter((i) => i.type === "episode" && !i.digest && i.source.runId === who.runId).map((i) => i.id));
+          if (again.size) {
+            shard.items = shard.items.filter((i) => !again.has(i.id));
+            dropParts(shard, { ids: again }, this.tz);
+          }
+        }
       }
       if (status === "active") {
         for (const old of replaceTargets) {
@@ -634,6 +659,7 @@ export class MemoryEngine {
 
   /** Edit the text of an item (same checks as a new one; a person editing is allowed sensitive words, never credentials). */
   async edit(id: string, text: string, ctx: MemoryContext): Promise<SaveResult> {
+    if ((await this.locate(id, ctx)).some((x) => x.item.id === id && x.item.digest)) return { status: "refused", code: "invalid", reason: "A digest is rebuilt from its tasks. Forget a task to take it out." };
     let t: string;
     try {
       t = cleanText(text, MAX_TEXT);
@@ -671,7 +697,7 @@ export class MemoryEngine {
   /** Keep a finished task 90 days (or let it lapse at 30 again). */
   async keep(id: string, kept: boolean, ctx: MemoryContext): Promise<boolean> {
     return !!(await this.mutate(id, ctx, (_s, item) => {
-      if (item.type !== "episode") return false;
+      if (item.type !== "episode" || item.digest) return false;
       item.kept = kept;
       item.expiresAt = item.createdAt + (kept ? this.cfg.keptDays : this.cfg.episodeDays) * DAY;
       return true;
@@ -718,6 +744,7 @@ export class MemoryEngine {
     const hit = found.find((x) => x.item.id === id);
     if (!hit) return { status: "refused", code: "invalid", reason: "That note is gone." };
     const it = hit.item;
+    if (it.digest) return { status: "refused", code: "invalid", reason: "A digest stays with the tasks it sums up." };
     if (to === "person" && (ctx.org || it.origin.org)) return { status: "refused", code: "invalid", reason: "What an organization's workspace taught stays in that workspace." };
     if (to === "person" && !this.hasPerson) return { status: "refused", code: "unavailable", reason: "Person-wide memory is off or not available here." };
     if (to === "project" && !ctx.project) return { status: "refused", code: "invalid", reason: "There is no project here." };
@@ -729,6 +756,7 @@ export class MemoryEngine {
       const idx = from.items.findIndex((i) => i.id === id);
       if (idx < 0) return { status: "refused" as const, code: "invalid" as const, reason: "That note is gone." };
       const [moved] = from.items.splice(idx, 1);
+      if (moved.type === "episode") dropParts(from, { ids: new Set([id]) }, this.tz);
       moved.scope = dest.scope;
       moved.scopeId = dest.id;
       moved.updatedAt = this.now();
@@ -760,6 +788,7 @@ export class MemoryEngine {
       const gone = new Set([id, ...(item.author === "dream" ? shard.items.filter((i) => i.status === "superseded" && i.supersededBy === id).map((i) => i.id) : [])]);
       shard.items = shard.items.filter((i) => !gone.has(i.id));
       shard.log = shard.log.filter((e) => !gone.has(e.itemId));
+      dropParts(shard, { ids: gone }, this.tz);
       for (const i of shard.items) if (i.conflictWith?.includes(id)) i.conflictWith = i.conflictWith.filter((x) => x !== id);
       shard.log.push({ id: this.newId(), at: this.now(), op: "forget", itemId: id, by: "person" });
       return item;
@@ -792,6 +821,7 @@ export class MemoryEngine {
         if (!e) continue;
         if (e.op === "add") {
           shard.items = shard.items.filter((i) => i.id !== e.itemId);
+          dropParts(shard, { ids: new Set([e.itemId]) }, this.tz);
           for (const i of shard.items) {
             if (i.supersededBy === e.itemId) (i.status = "active"), (i.supersededBy = undefined), (i.supersededAt = undefined);
             if (i.conflictWith?.includes(e.itemId)) i.conflictWith = i.conflictWith.filter((x) => x !== e.itemId);
@@ -835,7 +865,7 @@ export class MemoryEngine {
     const out: MemoryItem[] = [];
     for (const loc of this.dreamLocs(ctx)) {
       const s = await this.load(loc);
-      out.push(...s.items.filter((i) => i.status === "active" && this.visible(i, ctx)));
+      out.push(...s.items.filter((i) => i.status === "active" && !i.digest && this.visible(i, ctx)));
     }
     return out;
   }
@@ -1120,7 +1150,7 @@ export class MemoryEngine {
     const out: MemoryItem[] = [];
     for (const loc of await this.chatLocs(ctx)) {
       const s = await this.load(loc);
-      out.push(...s.items.filter((i) => this.onlyFrom(i, chatId)));
+      out.push(...s.items.filter((i) => !i.digest && this.onlyFrom(i, chatId)));
     }
     const chatShard = await this.load({ scope: "chat", id: chatId });
     out.push(...chatShard.items);
@@ -1153,17 +1183,21 @@ export class MemoryEngine {
       for (const loc of await this.chatLocs(ctx, o.strict)) {
         const shard = await this.load(loc, o.strict);
         const gone = new Set<string>();
+        const stay = new Set<string>();
         for (const i of shard.items) {
-          if (!i.chats.includes(chatId)) continue;
+          if (i.digest || !i.chats.includes(chatId)) continue;
           if (forget && this.onlyFrom(i, chatId)) {
             gone.add(i.id);
             res.forgotten.push(i);
           } else {
+            stay.add(i.id);
             i.chats = i.chats.filter((c) => c !== chatId);
             res.detached++;
           }
         }
-        if (!gone.size && !res.detached) continue;
+        // Digests are rebuilt without what only this chat did; a task that stays keeps its line.
+        const rerolled = dropParts(shard, { ids: gone, chat: chatId, forget, keep: stay }, this.tz);
+        if (!gone.size && !res.detached && !rerolled) continue;
         shard.items = shard.items.filter((i) => !gone.has(i.id));
         for (const i of shard.items) {
           if (i.supersededBy && gone.has(i.supersededBy)) {

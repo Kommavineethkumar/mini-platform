@@ -320,7 +320,7 @@ export class Controller {
       mode: () => this.state.mode,
     });
     const cfg = readSettings(init.settings);
-    this.memory = new MemoryEngine({ kv: platform.store, person: platform.personStore, config: cfg.memoryConfig });
+    this.memory = new MemoryEngine({ kv: platform.store, person: platform.personStore, config: cfg.memoryConfig, tz: -new Date().getTimezoneOffset() });
     this.slots = new RunSlots(() => readSettings(this.mini.settings).maxRuns);
     this.unsent = new UnsentStore(platform.store, {
       owned: () => this.ownedUnsent(),

@@ -107,6 +107,8 @@ export interface PublicItem {
   aliases?: string[];
   /** The person, organization or decision it is about. */
   about?: { kind: string; name: string };
+  /** Set on a daily or weekly digest: the days it covers. */
+  digest?: { period: "day" | "week"; from: string; to: string };
 }
 
 /** An item as an action returns it: no origin, chat links or internals. */
@@ -117,6 +119,7 @@ export function publicItem(i: MemoryItem, ctx?: MemoryContext): PublicItem {
     source: { kind: i.source.kind, ...(i.source.runId ? { runId: i.source.runId } : {}), ...(i.source.chatId ? { chatId: i.source.chatId } : {}), ...(i.source.web?.length ? { sites: i.source.web } : {}) },
     ...(i.why ? { why: i.why } : {}), ...(i.conflictWith?.length ? { conflictsWith: i.conflictWith } : {}), ...(i.type === "episode" && i.expiresAt ? { keptUntil: day(i.expiresAt) } : {}),
     ...(i.aliases?.length ? { aliases: i.aliases } : {}), ...(i.about ? { about: { kind: i.about.kind, name: i.about.name } } : {}),
+    ...(i.digest ? { digest: { period: i.digest.period, from: day(i.digest.from), to: day(i.digest.to - 1) } } : {}),
   };
 }
 

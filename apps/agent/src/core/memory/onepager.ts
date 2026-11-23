@@ -98,7 +98,7 @@ export function pageCandidates(items: readonly MemoryItem[], skip: ReadonlySet<s
   const live = items.filter((i) => i.status === "active" && !skip.has(i.id));
   return {
     facts: live.filter((i) => i.type === "fact").sort(byWeight),
-    tasks: live.filter((i) => i.type === "episode").sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? -1 : 1)).slice(0, PAGE_TASKS),
+    tasks: live.filter((i) => i.type === "episode" && !i.digest).sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? -1 : 1)).slice(0, PAGE_TASKS),
   };
 }
 

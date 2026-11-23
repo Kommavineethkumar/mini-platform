@@ -42,13 +42,13 @@ function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
     <li class={`mem-item ${it.status}`}>
       <div style={{ flex: 1, minWidth: 0 }}>
         {edit === undefined ? (
-          <div class="mem-text">{it.type === "episode" ? it.text : it.text}</div>
+          <div class="mem-text">{it.text}</div>
         ) : (
           <Field value={edit} onInput={setEdit} autoFocus onEnter={() => void c.editMemory(it.id, edit).then((ok) => ok && setEdit(undefined))} trailing={<><Button size="sm" kind="primary" onClick={() => void c.editMemory(it.id, edit).then((ok) => ok && setEdit(undefined))}>Save</Button><Button size="sm" onClick={() => setEdit(undefined)}>Cancel</Button></>} />
         )}
         {it.type === "episode" && it.detail && <div class="mem-sub">{it.detail.slice(0, 160)}</div>}
         <div class="mem-chips">
-          <Pill>{typeWords(it.type)}</Pill>
+          <Pill>{it.digest ? (it.digest.period === "week" ? "Weekly digest" : "Daily digest") : typeWords(it.type)}</Pill>
           <Pill icon={it.scope === "person" ? "user" : it.scope === "project" ? "folder" : "note"}>{scopeWords(it.scope)}</Pill>
           {it.pinned && <Pill icon="pin">Pinned</Pill>}
           {it.status === "dormant" && <Pill kind="neutral" icon="clock">Faded</Pill>}
@@ -68,7 +68,7 @@ function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
           </>
         ) : (
           <>
-            {it.type === "episode" ? (
+            {it.digest ? null : it.type === "episode" ? (
               <button type="button" class="pick" aria-pressed={it.kept} title={it.kept ? "Kept longer" : "Keep longer than the usual 30 days"} onClick={() => void c.keepTask(it.id, !it.kept)}>
                 <Icon name="pin" size={11} />{it.kept ? "Kept" : "Keep"}
               </button>

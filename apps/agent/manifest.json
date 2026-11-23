@@ -3098,6 +3098,20 @@
       "title": "Memory summary size (tokens)",
       "description": "How much of each task's prompt may go to the summary of what the agent knows and has worked on lately. 0 turns the summary off; notes are then shown only when they match your message.",
       "default": 1200
+    },
+    {
+      "key": "memoryDigests",
+      "type": "boolean",
+      "title": "Daily and weekly digests",
+      "description": "Each finished day's tasks are rolled into one line per task, and each finished week into one note, so the agent can still say what was done after the tasks themselves have lapsed.",
+      "default": true
+    },
+    {
+      "key": "memoryDigestWeeklyDays",
+      "type": "number",
+      "title": "Keep weekly digests (days)",
+      "description": "How long a weekly digest stays in memory. Daily digests are kept as long as a task you chose to keep.",
+      "default": 365
     }
   ],
   "roles": [

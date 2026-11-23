@@ -411,7 +411,10 @@ async function caller(ctx: WorkerCtx): Promise<{ engine: MemoryEngine; c: Caller
   };
   if (conv?.memoryOff) throw invalid("Memory is off for this chat.");
   const mctx: MemoryContext = { workspace: ctx.context?.workspace, org: ctx.context?.org, project: conv?.projectId ?? ctx.context?.project, chatId: run?.conversationId, projectName: conv?.project };
-  return { engine: new MemoryEngine({ kv: platform.store, person: platform.personStore, config: cfg.memoryConfig }), c: { who, ctx: mctx } };
+  // Where the person's day ends, for the daily digests: the zone their device last reported, else this runtime's.
+  const deviceTz = await store.kv.get<number>(DEVICE_TZ_KEY).catch(() => undefined);
+  const tz = typeof deviceTz === "number" ? deviceTz : -new Date().getTimezoneOffset();
+  return { engine: new MemoryEngine({ kv: platform.store, person: platform.personStore, config: cfg.memoryConfig, tz }), c: { who, ctx: mctx } };
 }
 
 function hostOf(url: string): string {

@@ -49,7 +49,7 @@ export async function previewContext(p: AgentPlatform, input: PreviewInput): Pro
       workspaceName: opts.context?.workspaceName,
       projectName: conv.project ?? opts.context?.projectName,
     };
-    const engine = new MemoryEngine({ kv: p.store, person: p.personStore, config: cfg, now: () => (p.now ? p.now() : Date.now()) });
+    const engine = new MemoryEngine({ kv: p.store, person: p.personStore, config: cfg, now: () => (p.now ? p.now() : Date.now()), tz: opts.tzOffsetMinutes });
     try { memory = await selectMemory(engine, ctx, input.text, cfg, false); } catch { /* memory never stops a run, nor its preview */ }
   }
   // Read in the chat's own workspace and project, as the run reads them.
