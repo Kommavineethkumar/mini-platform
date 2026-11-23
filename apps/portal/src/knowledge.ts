@@ -92,7 +92,8 @@ function normFolder(raw: unknown): FolderNode | null {
 export function normTree(raw: unknown): Tree {
   const r = obj(raw);
   return {
-    connected: r.connected === true,
+    // The server leaves the key out when a repository is connected and sends `connected: false` when there is none.
+    connected: isObj(raw) && r.connected !== false,
     path: str(r.path),
     folders: arr(r.folders).map(normFolder).filter((f): f is FolderNode => f !== null),
     entries: arr(r.entries).map(normHead).filter((e): e is EntryHead => e !== null),

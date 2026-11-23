@@ -28,14 +28,25 @@ describe("normTree", () => {
     expect(t.stamp).toEqual({ commit: "abc", syncedAt: 5 });
   });
 
-  it("answers not connected for a bare body, null and a string", () => {
-    for (const raw of [{ connected: false }, null, "oops"]) {
+  it("reads the server's connected answer, which has no connected key, as connected", () => {
+    const t = normTree({
+      path: "",
+      folders: [{ path: "org", label: "Organisation", scope: { kind: "org", id: "o_1", name: "Acme" }, canPropose: false, canApprove: false, fault: false }],
+      entries: [],
+      stamp: { commit: "abc", syncedAt: 5 },
+    });
+    expect(t.connected).toBe(true);
+    expect(t.folders.map((f) => f.path)).toEqual(["org"]);
+  });
+
+  it("answers not connected when told so, and for null, a string, a number and an array", () => {
+    for (const raw of [{ connected: false }, null, "oops", 7, []]) {
       expect(normTree(raw)).toMatchObject({ connected: false, folders: [], entries: [] });
     }
   });
 
   it("treats an unknown folder scope kind as no scope", () => {
-    const t = normTree({ connected: true, folders: [{ path: "x", label: "X", scope: { kind: "galaxy", id: "1", name: "n" } }, { path: "workspaces/e", label: "E", scope: { kind: "workspace", id: "w", name: "Eng" }, canPropose: true }] });
+    const t = normTree({ folders: [{ path: "x", label: "X", scope: { kind: "galaxy", id: "1", name: "n" } }, { path: "workspaces/e", label: "E", scope: { kind: "workspace", id: "w", name: "Eng" }, canPropose: true }] });
     expect(t.folders[0]?.scope).toBeNull();
     expect(t.folders[1]).toMatchObject({ scope: { kind: "workspace", id: "w", name: "Eng" }, canPropose: true, canApprove: false, fault: false });
   });
@@ -43,14 +54,14 @@ describe("normTree", () => {
 
 describe("normTree folders", () => {
   it("keeps every field of a full folder", () => {
-    const t = normTree({ connected: true, folders: [{ path: "workspaces/eng/projects/api", label: "Billing API", scope: { kind: "project", id: "p_1", name: "Billing" }, canPropose: true, canApprove: true, fault: true }] });
+    const t = normTree({ folders: [{ path: "workspaces/eng/projects/api", label: "Billing API", scope: { kind: "project", id: "p_1", name: "Billing" }, canPropose: true, canApprove: true, fault: true }] });
     expect(t.folders).toEqual([{ path: "workspaces/eng/projects/api", label: "Billing API", scope: { kind: "project", id: "p_1", name: "Billing" }, canPropose: true, canApprove: true, fault: true }]);
   });
   it("labels a folder with no label by its last path segment", () => {
-    expect(normTree({ connected: true, folders: [{ path: "workspaces/eng" }, { path: "org", label: "" }] }).folders.map((f) => f.label)).toEqual(["eng", "org"]);
+    expect(normTree({ folders: [{ path: "workspaces/eng" }, { path: "org", label: "" }] }).folders.map((f) => f.label)).toEqual(["eng", "org"]);
   });
   it("drops a folder with no path", () => {
-    expect(normTree({ connected: true, folders: [{ label: "Orphan" }, { path: "org" }, "junk", null] }).folders.map((f) => f.path)).toEqual(["org"]);
+    expect(normTree({ folders: [{ label: "Orphan" }, { path: "org" }, "junk", null] }).folders.map((f) => f.path)).toEqual(["org"]);
   });
 });
 
