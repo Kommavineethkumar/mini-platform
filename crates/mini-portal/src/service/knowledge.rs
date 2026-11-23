@@ -7,13 +7,15 @@
 
 use super::{audit, find_org};
 use crate::knowledge::git::Remote;
+use crate::knowledge::indexer::SCOPE_NONE;
 use crate::knowledge::MAX_SKIPPED_SHOWN;
 use crate::model::{Org, User};
 use crate::perm::{self, Perm, Target};
-use crate::store::knowledge::KnRepo;
+use crate::store::knowledge::{KnFolder, KnRepo};
 use crate::store::Tx;
 use mini_contract::{now_ms, MiniError, MiniResult};
 use serde_json::{json, Map, Value};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 /// What a client is told when `git` is missing or too old.
@@ -224,8 +226,8 @@ fn key_name(input: &str) -> MiniResult<String> {
     Ok(name.to_string())
 }
 
-/// An organisation id is a folder name under `local/` and `keys/`; anything else is refused.
-fn check_org_folder(org_id: &str) -> MiniResult<()> {
+/// An organisation id is a folder name under `local/`, `keys/` and `clones/`; anything else is refused.
+pub(crate) fn check_org_folder(org_id: &str) -> MiniResult<()> {
     if org_id.is_empty()
         || !org_id
             .chars()
@@ -241,8 +243,8 @@ fn check_org_folder(org_id: &str) -> MiniResult<()> {
 fn existing_key(knowledge_root: &Path, org_id: &str, name: &str) -> MiniResult<PathBuf> {
     let missing = || MiniError::invalid("That SSH key is not in the portal's keys folder.");
     check_org_folder(org_id)?;
-    let keys = std::fs::canonicalize(knowledge_root.join(KEYS_DIR).join(org_id))
-        .map_err(|_| missing())?;
+    let keys =
+        std::fs::canonicalize(knowledge_root.join(KEYS_DIR).join(org_id)).map_err(|_| missing())?;
     let file = std::fs::canonicalize(keys.join(name)).map_err(|_| missing())?;
     if file.starts_with(&keys) && file.is_file() {
         Ok(file)
@@ -334,23 +336,67 @@ fn manage_org(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Org> {
     Ok(org)
 }
 
-/// The checks `PUT` needs before git is looked for, so that a member who may not manage the repository is refused
-/// before anything else is said, and one who may is told when git is missing.
-pub fn require_manage(tx: &mut dyn Tx, user: &User, org_key: &str, git_ok: bool) -> MiniResult<()> {
-    manage_org(tx, user, org_key)?;
+/// The checks `PUT` and `POST /sync` need before git is looked for, so that a member who may not manage the
+/// repository is refused before anything else is said, and one who may is told when git is missing. Returns the
+/// organisation id.
+pub fn require_manage(
+    tx: &mut dyn Tx,
+    user: &User,
+    org_key: &str,
+    git_ok: bool,
+) -> MiniResult<String> {
+    let org = manage_org(tx, user, org_key)?;
     if !git_ok {
         return invalid(GIT_MISSING_REASON);
     }
-    Ok(())
+    Ok(org.id)
 }
 
-/// `GET /orgs/{org}/knowledge/repo`.
+/// `POST /orgs/{org}/knowledge/repo/sync`: the checks of [`require_manage`], and a repository must be connected.
+/// Returns the organisation id.
+pub fn sync_target(
+    tx: &mut dyn Tx,
+    user: &User,
+    org_key: &str,
+    git_ok: bool,
+) -> MiniResult<String> {
+    let org_id = require_manage(tx, user, org_key, git_ok)?;
+    if tx.kn_repo(&org_id)?.is_none() {
+        return invalid("No knowledge repository is connected.");
+    }
+    Ok(org_id)
+}
+
+/// The folders to list as unattached: each workspace or project folder that matched nothing, but not a project
+/// folder inside a workspace folder that is already listed. Sorted.
+fn unattached(folders: &[KnFolder]) -> Vec<String> {
+    let none: BTreeSet<&str> = folders
+        .iter()
+        .filter(|f| f.scope_kind == SCOPE_NONE)
+        .map(|f| f.path.as_str())
+        .collect();
+    none.iter()
+        .filter(|p| {
+            let parts: Vec<&str> = p.split('/').collect();
+            match parts.as_slice() {
+                ["workspaces", _] => true,
+                ["workspaces", ws, "projects", _] => {
+                    !none.contains(format!("workspaces/{ws}").as_str())
+                }
+                _ => false,
+            }
+        })
+        .map(|p| p.to_string())
+        .collect()
+}
+
+/// `GET /orgs/{org}/knowledge/repo`. `syncing` says whether a sync of the organisation (by id) is running.
 pub fn repo_view(
     tx: &mut dyn Tx,
     user: &User,
     org_key: &str,
     git_ok: bool,
-    syncing: bool,
+    syncing: impl Fn(&str) -> bool,
 ) -> MiniResult<Value> {
     let org = manage_org(tx, user, org_key)?;
     let mut out = Map::new();
@@ -364,24 +410,34 @@ pub fn repo_view(
     };
     let (entries, folders) = tx.kn_counts(&org.id)?;
     let (skipped, skipped_total) = tx.kn_skipped(&org.id, MAX_SKIPPED_SHOWN)?;
-    let faults: Vec<Value> = tx
-        .kn_folders(&org.id)?
-        .into_iter()
-        .filter_map(|f| f.fault.map(|fault| json!({"path": f.path, "fault": fault})))
+    let rows = tx.kn_folders(&org.id)?;
+    // A broken `ACCESS` file is listed once, at its own folder; the folders below carry the same fault.
+    let faults: Vec<Value> = rows
+        .iter()
+        .filter(|f| f.rules_from == f.path)
+        .filter_map(|f| {
+            f.fault
+                .as_ref()
+                .map(|fault| json!({"folder": f.path, "message": fault}))
+        })
         .collect();
+    let last_error = repo
+        .last_error
+        .as_ref()
+        .map(|message| json!({"at": repo.last_error_at, "message": message}));
     let rest = json!({
         "connected": true,
-        "syncing": syncing,
+        "syncing": syncing(&org.id),
         "repo": repo_json(&repo.config),
         "indexedCommit": repo.indexed_commit,
         "lastSyncAt": repo.last_sync_at,
-        "lastError": repo.last_error,
+        "lastError": last_error,
         "unreachableSince": repo.unreachable_since,
         "counts": {"entries": entries, "folders": folders},
         "skipped": skipped.into_iter().map(|(path, reason)| json!({"path": path, "reason": reason})).collect::<Vec<_>>(),
         "skippedTotal": skipped_total,
         "faults": faults,
-        "unattached": [],
+        "unattached": unattached(&rows),
     });
     if let Value::Object(rest) = rest {
         out.extend(rest);

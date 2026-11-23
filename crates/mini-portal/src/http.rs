@@ -39,7 +39,6 @@ pub struct PortalState {
     pub(crate) inner: Arc<Inner>,
 }
 
-#[derive(Default)]
 pub(crate) struct Inner {
     /// PHC hash used to keep login timing uniform for unknown emails.
     pub dummy_hash: std::sync::OnceLock<String>,
@@ -51,6 +50,8 @@ pub(crate) struct Inner {
     pub federation: crate::federation::Federation,
     /// Where linked external reviews are read from (Prompt 39): a local simulator or nothing.
     pub review_provider: std::sync::RwLock<Option<Arc<dyn crate::service::external_review::ReviewProvider>>>,
+    /// The organisation knowledge repositories: one sync job per organisation at a time.
+    pub knowledge: Arc<crate::knowledge::jobs::Jobs>,
 }
 
 impl PortalState {
@@ -92,12 +93,22 @@ impl PortalState {
     }
 
     pub fn new(store: Store, blobs: PathBuf, public_url: Option<String>, self_serve: bool) -> Self {
+        // The knowledge folder sits next to the blob folder in the data folder.
+        let knowledge_root = blobs.parent().map(|data| data.join("knowledge")).unwrap_or_else(|| PathBuf::from("knowledge"));
+        let inner = Inner {
+            dummy_hash: Default::default(),
+            limiter: Default::default(),
+            relay: Default::default(),
+            federation: Default::default(),
+            review_provider: Default::default(),
+            knowledge: Arc::new(crate::knowledge::jobs::Jobs::new(knowledge_root)),
+        };
         Self {
             store,
             blobs,
             public_url,
             self_serve,
-            inner: Arc::new(Inner::default()),
+            inner: Arc::new(inner),
         }
     }
 }

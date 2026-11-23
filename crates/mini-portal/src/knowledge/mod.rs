@@ -3,6 +3,8 @@
 
 pub mod access;
 pub mod git;
+pub mod indexer;
+pub mod jobs;
 pub mod layout;
 
 /// The most bytes one entry may have to be indexed and shown.

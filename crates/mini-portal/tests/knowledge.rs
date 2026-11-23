@@ -1,11 +1,12 @@
 //! The organisation knowledge repository: connecting, viewing and disconnecting it, with the token masked the same
-//! way model provider keys are. Nothing is cloned or indexed here.
+//! way model provider keys are, and the sync job that clones and indexes a real repository on the portal's disk.
 
 mod common;
 use common::*;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 fn data_dir(p: &TestPortal) -> PathBuf {
     p._dir.as_ref().unwrap().path().to_path_buf()
@@ -85,6 +86,106 @@ fn refused(p: &TestPortal, token: &str, org: &str, body: Value) {
     assert_eq!(v["error"]["code"], "invalid_input", "{body}: {v}");
 }
 
+/// Polls `GET /repo` every 50 ms, for up to 10 s, until `done` holds; returns that status.
+fn poll(
+    p: &TestPortal,
+    token: &str,
+    org: &str,
+    what: &str,
+    done: impl Fn(&Value) -> bool,
+) -> Value {
+    let until = Instant::now() + Duration::from_secs(10);
+    loop {
+        let status = p.ok(p.get(&repo_path(org), token));
+        if done(&status) {
+            return status;
+        }
+        assert!(
+            Instant::now() < until,
+            "gave up waiting for {what}: {status}"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Waits until no sync of the organisation is running.
+fn settle(p: &TestPortal, token: &str, org: &str) -> Value {
+    poll(p, token, org, "the sync to end", |s| s["syncing"] == false)
+}
+
+/// Connects the organisation to `local:<name>` and waits for the first index.
+fn connect(p: &TestPortal, c: &World, name: &str) -> Value {
+    connect_branch(p, c, name, "main")
+}
+
+fn connect_branch(p: &TestPortal, c: &World, name: &str, branch: &str) -> Value {
+    p.ok(p.put(
+        &repo_path(&c.org),
+        &c.op,
+        json!({"url": format!("local:{name}"), "branch": branch}),
+    ));
+    poll(p, &c.op, &c.org, "the first index", |s| {
+        s["syncing"] == false && s["indexedCommit"].is_string()
+    })
+}
+
+/// `POST /repo/sync`, then waits until the sync has ended and `lastSyncAt` has moved.
+fn sync(p: &TestPortal, c: &World) -> Value {
+    let before = p.ok(p.get(&repo_path(&c.org), &c.op))["lastSyncAt"].clone();
+    // Sync times are in milliseconds; make sure the next one can differ.
+    std::thread::sleep(Duration::from_millis(5));
+    let started = p.ok(p.post(&format!("{}/sync", repo_path(&c.org)), &c.op, json!({})));
+    assert_eq!(started["connected"], true, "{started}");
+    poll(p, &c.op, &c.org, "lastSyncAt to move", |s| {
+        s["syncing"] == false && s["lastSyncAt"] != before
+    })
+}
+
+/// `POST /repo/sync` for a sync that is expected to fail: waits until the sync has ended and `lastError.at` moved.
+fn sync_failing(p: &TestPortal, c: &World) -> Value {
+    let before = p.ok(p.get(&repo_path(&c.org), &c.op))["lastError"]["at"].clone();
+    std::thread::sleep(Duration::from_millis(5));
+    p.ok(p.post(&format!("{}/sync", repo_path(&c.org)), &c.op, json!({})));
+    poll(p, &c.op, &c.org, "lastError to move", |s| {
+        s["syncing"] == false && s["lastError"]["at"].is_number() && s["lastError"]["at"] != before
+    })
+}
+
+/// The `(path, reason)` pairs of `status.skipped`.
+fn skipped(status: &Value) -> Vec<(String, String)> {
+    status["skipped"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| {
+            (
+                s["path"].as_str().unwrap().to_string(),
+                s["reason"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect()
+}
+
+const VPN: &str = "---\ntitle: Connecting to the VPN\nkind: link\nurl: https://vpn.acme.test\nshare: client\npin: onboarding\n---\nAsk IT for a profile.\n";
+
+/// The repository of `a_connected_repository_is_indexed`: four entries, a file outside the layout and an image.
+fn standard_files() -> Vec<(&'static str, &'static str)> {
+    vec![
+        ("org/start-here.md", "# Start here\nWelcome.\n"),
+        ("org/links/vpn.md", VPN),
+        (
+            "workspaces/engineering/how-we-release.md",
+            "# How we release\nTag, then ship.\n",
+        ),
+        (
+            "workspaces/engineering/projects/mini-1-4/runbook.md",
+            "# Runbook\nRestart it.\n",
+        ),
+        ("README.md", "# Acme knowledge\n"),
+        ("org/logo.png", "not really a png"),
+    ]
+}
+
 #[test]
 fn an_owner_connects_and_the_token_never_comes_back() {
     let p = start();
@@ -97,7 +198,8 @@ fn an_owner_connects_and_the_token_never_comes_back() {
     ));
     assert!(!put.to_string().contains("ghp_abcdefgh"), "PUT body: {put}");
 
-    let got = p.ok(p.get(&path, &w.op));
+    // Saving starts a sync, which fails because the host does not exist; wait for it to end.
+    let got = settle(&p, &w.op, &w.org);
     assert_eq!(got["available"], true);
     assert_eq!(got["connected"], true);
     assert_eq!(got["syncing"], false);
@@ -111,7 +213,11 @@ fn an_owner_connects_and_the_token_never_comes_back() {
     assert_eq!(got["counts"], json!({"entries": 0, "folders": 0}));
     assert_eq!(got["indexedCommit"], Value::Null);
     assert_eq!(got["skippedTotal"], 0);
-    assert!(!got.to_string().contains("ghp_abcdefgh"), "GET body: {got}");
+    // The whole body, including the failed fetch's `lastError.message`, never contains the token.
+    assert!(
+        !got.to_string().contains("ghp_abcdefgh"),
+        "the token reached GET /repo"
+    );
 
     let audit = p
         .ok(p.get(
@@ -565,4 +671,265 @@ fn ssh_key_files_are_per_organisation() {
     for org in [&w.org, &other] {
         refused(&p, &w.op, org, json!({"url": url, "sshKey": "shared_key"}));
     }
+}
+
+// ---------------------------------------------------------------- the sync job
+
+/// The `knowledge.update` audit rows of the organisation.
+fn updates(p: &TestPortal, w: &World) -> Vec<Value> {
+    let a = p.ok(p.get(
+        &format!("/orgs/{}/audit?action=knowledge.update", w.org),
+        &w.op,
+    ));
+    a["audit"].as_array().unwrap().clone()
+}
+
+#[test]
+fn a_connected_repository_is_indexed() {
+    let p = start();
+    let w = world(&p);
+    fixture(&p, &w.org, "notes", &standard_files());
+    let s = connect(&p, &w, "notes");
+    assert_eq!(s["counts"]["entries"], 4, "{s}");
+    let skipped = skipped(&s);
+    assert!(
+        skipped.contains(&("README.md".into(), "outside_layout".into())),
+        "{s}"
+    );
+    assert!(
+        skipped.contains(&("org/logo.png".into(), "not_markdown".into())),
+        "{s}"
+    );
+    assert_eq!(s["skippedTotal"], 2);
+    // "engineering" matched the workspace "Engineering" by slug, "mini-1-4" the project "Mini 1.4".
+    assert_eq!(s["unattached"], json!([]), "{s}");
+    assert_eq!(s["faults"], json!([]));
+    assert_eq!(s["lastError"], Value::Null);
+    assert_eq!(s["unreachableSince"], Value::Null);
+    assert!(s["lastSyncAt"].is_number());
+    let updates = updates(&p, &w);
+    assert_eq!(updates.len(), 1, "{updates:?}");
+    assert_eq!(updates[0]["detail"]["commit"], s["indexedCommit"]);
+}
+
+#[test]
+fn only_changed_files_are_reindexed() {
+    let p = start();
+    let w = world(&p);
+    let repo = fixture(&p, &w.org, "notes", &standard_files());
+    let first = connect(&p, &w, "notes");
+    commit(
+        &repo,
+        &[
+            (
+                "org/links/vpn.md",
+                Some(&VPN.replace("Ask IT", "Ask the help desk")),
+            ),
+            ("org/start-here.md", None),
+            ("org/new.md", Some("# New\n")),
+        ],
+    );
+    let s = sync(&p, &w);
+    assert_eq!(s["counts"]["entries"], 4, "{s}");
+    assert_ne!(s["indexedCommit"], first["indexedCommit"]);
+    let update = updates(&p, &w)
+        .into_iter()
+        .find(|u| u["detail"]["commit"] == s["indexedCommit"])
+        .expect("an update row for the new commit");
+    assert_eq!(update["detail"]["changed"], 3, "{update}");
+}
+
+#[test]
+fn an_oversized_entry_is_listed_not_indexed() {
+    let p = start();
+    let w = world(&p);
+    let repo = fixture(&p, &w.org, "notes", &standard_files());
+    connect(&p, &w, "notes");
+    let big = "a".repeat(262_145);
+    commit(&repo, &[("org/big.md", Some(&big))]);
+    let s = sync(&p, &w);
+    assert!(
+        skipped(&s).contains(&("org/big.md".into(), "too_large".into())),
+        "{s}"
+    );
+    assert_eq!(s["counts"]["entries"], 4);
+}
+
+#[test]
+fn an_unknown_workspace_folder_is_unattached() {
+    let p = start();
+    let w = world(&p);
+    fixture(&p, &w.org, "notes", &[("workspaces/legal/x.md", "# X\n")]);
+    let s = connect(&p, &w, "notes");
+    assert_eq!(s["unattached"], json!(["workspaces/legal"]), "{s}");
+    // A workspace created since the last sync attaches its folder, with no new commit.
+    p.ok(p.post(
+        &format!("/orgs/{}/workspaces", w.org),
+        &w.op,
+        json!({"name": "Legal"}),
+    ));
+    let s = sync(&p, &w);
+    assert_eq!(s["unattached"], json!([]), "{s}");
+}
+
+#[test]
+fn a_broken_access_file_is_a_fault() {
+    let p = start();
+    let w = world(&p);
+    fixture(
+        &p,
+        &w.org,
+        "notes",
+        &[
+            (
+                "workspaces/engineering/how-we-release.md",
+                "# How we release\n",
+            ),
+            ("workspaces/engineering/ACCESS", "write everyone\n"),
+        ],
+    );
+    let s = connect(&p, &w, "notes");
+    let faults = s["faults"].as_array().unwrap();
+    assert_eq!(faults.len(), 1, "{s}");
+    assert_eq!(faults[0]["folder"], "workspaces/engineering");
+    assert!(
+        faults[0]["message"].as_str().unwrap().contains("line 1"),
+        "{s}"
+    );
+}
+
+#[test]
+fn an_unreachable_remote_keeps_the_index() {
+    let p = start();
+    let w = world(&p);
+    let repo = fixture(&p, &w.org, "notes", &standard_files());
+    connect(&p, &w, "notes");
+    let away = repo.with_file_name("notes-away");
+    std::fs::rename(&repo, &away).unwrap();
+    let s = sync_failing(&p, &w);
+    assert!(s["unreachableSince"].is_number(), "{s}");
+    assert!(
+        !s["lastError"]["message"].as_str().unwrap().is_empty(),
+        "{s}"
+    );
+    assert_eq!(s["counts"]["entries"], 4);
+
+    std::fs::rename(&away, &repo).unwrap();
+    let s = sync(&p, &w);
+    assert_eq!(s["unreachableSince"], Value::Null, "{s}");
+    assert_eq!(s["lastError"], Value::Null, "{s}");
+    assert_eq!(s["counts"]["entries"], 4);
+}
+
+#[test]
+fn a_deleted_branch_is_an_error_not_a_wipe() {
+    let p = start();
+    let w = world(&p);
+    let repo = fixture(&p, &w.org, "notes", &standard_files());
+    connect_branch(&p, &w, "notes", "main");
+    git(&repo, &["branch", "-m", "main", "trunk"]);
+    let s = sync_failing(&p, &w);
+    assert!(
+        !s["lastError"]["message"].as_str().unwrap().is_empty(),
+        "{s}"
+    );
+    // The remote was reached; only the branch is missing.
+    assert_eq!(s["unreachableSince"], Value::Null, "{s}");
+    assert_eq!(s["counts"]["entries"], 4);
+}
+
+#[test]
+fn a_rewritten_history_is_indexed_from_scratch() {
+    let p = start();
+    let w = world(&p);
+    let repo = fixture(&p, &w.org, "notes", &standard_files());
+    connect(&p, &w, "notes");
+    git(&repo, &["checkout", "--orphan", "fresh"]);
+    git(&repo, &["rm", "-rf", "--quiet", "."]);
+    commit(&repo, &[("org/only.md", Some("# Only\n"))]);
+    git(&repo, &["branch", "-M", "main"]);
+    let s = sync(&p, &w);
+    assert_eq!(s["counts"]["entries"], 1, "{s}");
+    assert_eq!(s["skippedTotal"], 0, "{s}");
+}
+
+#[test]
+fn sync_now_while_running_starts_nothing_twice() {
+    let p = start();
+    let w = world(&p);
+    fixture(&p, &w.org, "notes", &standard_files());
+    let before = connect(&p, &w, "notes")["lastSyncAt"].clone();
+    let path = format!("{}/sync", repo_path(&w.org));
+    let first = p.ok(p.post(&path, &w.op, json!({})));
+    let second = p.ok(p.post(&path, &w.op, json!({})));
+    assert_eq!(first["syncing"], true, "{first}");
+    assert_eq!(second["syncing"], true, "{second}");
+    let settled = poll(&p, &w.op, &w.org, "lastSyncAt to move", |s| {
+        s["syncing"] == false && s["lastSyncAt"] != before
+    });
+    // Nothing was queued behind the running sync.
+    std::thread::sleep(Duration::from_millis(300));
+    let later = p.ok(p.get(&repo_path(&w.org), &w.op));
+    assert_eq!(later["syncing"], false);
+    assert_eq!(later["lastSyncAt"], settled["lastSyncAt"]);
+}
+
+#[test]
+fn disconnect_removes_the_clone_and_the_index() {
+    let p = start();
+    let w = world(&p);
+    fixture(&p, &w.org, "notes", &standard_files());
+    connect(&p, &w, "notes");
+    let clone = data_dir(&p)
+        .join("knowledge")
+        .join("clones")
+        .join(format!("{}.git", w.org));
+    assert!(clone.is_dir(), "the clone is at {}", clone.display());
+    p.ok(p.delete(&repo_path(&w.org), &w.op));
+    assert!(!clone.exists());
+    assert_eq!(p.ok(p.get(&repo_path(&w.org), &w.op))["connected"], false);
+    let s = connect(&p, &w, "notes");
+    assert_eq!(s["counts"]["entries"], 4, "{s}");
+}
+
+#[test]
+fn the_manifest_id_wins_over_the_name() {
+    let p = start();
+    let w = world(&p);
+    let manifest = json!({
+        "version": 1,
+        "name": "Acme",
+        "workspaces": [{"folder": "eng", "id": w.eng, "name": "Engineering"}],
+    })
+    .to_string();
+    fixture(
+        &p,
+        &w.org,
+        "notes",
+        &[
+            ("mini-knowledge.json", &manifest),
+            ("workspaces/eng/release.md", "# Release\n"),
+        ],
+    );
+    let s = connect(&p, &w, "notes");
+    assert_eq!(s["unattached"], json!([]), "{s}");
+    assert_eq!(s["counts"]["entries"], 1);
+    assert_eq!(s["skippedTotal"], 0, "{s}");
+}
+
+#[test]
+fn only_owners_and_admins_start_a_sync() {
+    let p = start();
+    let c = crew(&p);
+    let path = format!("{}/sync", repo_path(&c.w.org));
+    // Nothing connected yet.
+    let (status, v) = p.post(&path, &c.w.op, json!({}));
+    assert_eq!(status, 400, "{v}");
+    fixture(&p, &c.w.org, "notes", &standard_files());
+    connect(&p, &c.w, "notes");
+    for member in [&c.rahul, &c.priya, &c.lena, &c.outsider] {
+        let (status, v) = p.post(&path, member, json!({}));
+        assert_eq!(status, 403, "{v}");
+    }
+    assert_eq!(p.ok(p.post(&path, &c.w.op, json!({})))["connected"], true);
 }
