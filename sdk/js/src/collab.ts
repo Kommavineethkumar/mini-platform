@@ -669,6 +669,13 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
         online = true; retries = 0;
         if (timer) { clearTimeout(timer); timer = null; }
         if (q.length) setTimeout(() => void sync(), 0);
+        // The host's restore signal is a live event with no backlog: a room that was closed when it went out never
+        // hears it. So a full load checks the kept writes against what the portal holds, and when some are missing
+        // runs the same re-send a signal would (compare-and-set; the reload it asks for finds nothing missing).
+        if (raw && !since && !restorePending) {
+          const pending = loadSent().then((list) => missingWrites(list, raw).length > 0);
+          void pending.then((lost) => { if (lost && !closed && !restorePending) { restorePending = true; void resynced(); } }, () => {});
+        }
         return { ...(doc ? { doc } : {}), ...(ops ? { ops } : {}), head, ...(q.length ? { queued: [...q] } : {}) };
       } catch (e) {
         if (!isOffline(e)) throw e;

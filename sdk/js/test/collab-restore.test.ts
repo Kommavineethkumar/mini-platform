@@ -83,6 +83,28 @@ describe("resend after a restore", () => {
     room.close();
   });
 
+  it("re-sends a kept write when the room was closed while the restore signal went out, and opens after it", async () => {
+    const portal = fakePortal();
+    const h = fakeCollabHost(teamScope("member"), { request: portal.request });
+    const first = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await first.update("before", { title: "in the backup" });
+    const backup = portal.backup();
+    await first.update("after", { title: "made after the backup" });
+    await tick();
+    first.close();
+
+    // The app is closed: the host's `portal.resync` (a live event, no backlog) reaches no room.
+    portal.restore(backup);
+    h.hostEmit("portal.resync", { orgId: "org_1", restored: true });
+    await tick();
+    expect(portal.entries.after).toBeUndefined();
+
+    // The person opens the app again on the same host (same kv, so the kept write is still there).
+    const again = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await vi.waitFor(() => expect(portal.entries.after?.value).toEqual({ title: "made after the backup" }));
+    again.close();
+  });
+
   it("still re-sends a lost write when the first re-send after a restore fails for a non-offline reason", async () => {
     const portal = fakePortal();
     let failGets = 0;
