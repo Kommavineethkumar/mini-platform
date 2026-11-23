@@ -4,7 +4,7 @@ import { costLabel } from "../core/pricing";
 // re-exported here so older imports keep working.
 import { Button, Empty, ErrorNote, Icon, IconButton, IconSwapButton, Pill, Spinner } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
-import type { JSX } from "preact";
+import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import type { FanoutChild, Mode, Run, Source, Step } from "../core/types";
 import { AskCard, RequestCard, RiskPill } from "./AskCard";
@@ -555,8 +555,14 @@ function RunFooter({ run, c, onForkFromRun }: { run: Run; c: Controller; onForkF
   );
 }
 
-/** One run as it appears in the thread: steps blocks, request card, streamed text, sources, and Retry / Continue when it ended. */
-export function RunBody({ run, c, compact, onApprovePlan, onRevisePlan, onApplyFix, onForkFromRun }: { run: Run; c: Controller; compact?: boolean } & RunHooks) {
+/** Who a run is shown as coming from when it is a bot's: its name, its avatar as it is now, and its state in words. */
+export interface RunActor { name: string; face: ComponentChildren; line: string }
+
+/**
+ * One run as it appears in the thread: steps blocks, request card, streamed text, sources, and Retry / Continue when it
+ * ended. With `by` (a bot's run) the working row is the bot's avatar and what it is doing, and a failure names it.
+ */
+export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onApplyFix, onForkFromRun }: { run: Run; c: Controller; compact?: boolean; by?: RunActor } & RunHooks) {
   const groups = groupSegments(run);
   const live = isLiveRun(run);
   const lastIsText = groups.length > 0 && groups[groups.length - 1].kind === "text";
@@ -587,7 +593,7 @@ export function RunBody({ run, c, compact, onApprovePlan, onRevisePlan, onApplyF
       )}
       {!compact && run.review && <ReviewCard review={run.review} busy={live} onApplyFix={onApplyFix && ((prompt) => onApplyFix(run, prompt))} />}
       {run.status === "running" && !lastIsText && (
-        <div style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--muted)", fontSize: 13 }}><Spinner /> {groups.length ? "Working…" : "Thinking…"}{!compact && <RunClock run={run} />}</div>
+        <div class="run-working" role="status">{by ? by.face : <Spinner />} {by ? `${by.line}…` : groups.length ? "Working…" : "Thinking…"}{!compact && <RunClock run={run} />}</div>
       )}
       {!compact && run.status === "waiting" && <div class="run-waiting muted" role="status" style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "var(--fs-meta)" }}><Icon name="clock" size={12} />Waiting for you<RunClock run={run} /></div>}
       {run.status === "interrupted" && (
@@ -607,7 +613,7 @@ export function RunBody({ run, c, compact, onApprovePlan, onRevisePlan, onApplyF
       )}
       {run.status === "error" && (
         <div class="run-failed">
-          <ErrorNote error={`The run failed: ${run.error ?? "unknown error"}`} />
+          <ErrorNote error={`${by ? `${by.name}'s run` : "The run"} failed: ${run.error ?? "unknown error"}`} />
           {acts.can && <Button size="sm" icon="refresh" onClick={retry}>Retry</Button>}
         </div>
       )}

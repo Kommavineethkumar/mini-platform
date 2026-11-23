@@ -6,10 +6,11 @@ import type { UiState } from "./uiState";
 
 /**
  * A bot's avatar. Beside the bot's visible name it is decoration and says nothing to a screen reader; pass `label`
- * (the bot's name) where it stands alone, and it is announced with its state ("Scout, working").
+ * (the bot's name) where it stands alone, and it is announced with its state ("Scout, working"). `still` draws it at
+ * rest whatever the bot is doing now: beside something it said earlier, where its state today is not the point.
  */
-export function BotFace({ s, bot, size = "sm", label }: { s: Parameters<typeof botAvatarOf>[0]; bot: Parameters<typeof botAvatarOf>[1]; size?: BotAvatarSize; label?: string }) {
-  return <BotAvatar {...botAvatarOf(s, bot)} size={size} {...(label ? { label } : {})} />;
+export function BotFace({ s, bot, size = "sm", label, still }: { s: Parameters<typeof botAvatarOf>[0]; bot: Parameters<typeof botAvatarOf>[1]; size?: BotAvatarSize; label?: string; still?: boolean }) {
+  return <BotAvatar {...botAvatarOf(s, bot)} {...(still ? { state: "idle" as const } : {})} size={size} {...(label ? { label } : {})} />;
 }
 
 /**

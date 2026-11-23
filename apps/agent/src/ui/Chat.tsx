@@ -8,6 +8,7 @@ import type { ChatFilter, Controller, RestoreFilesResult, UiState } from "./cont
 import { BotFace } from "./BotFace";
 import { BotSettingsSheet, BotStudioModal, NewBotSheet, QuietChecks, RecoveryBanner, Responsibilities } from "./BotStudio";
 import { BotHeader } from "./bots/Header";
+import { BotTurn, BotWelcome, botActor, botName } from "./bots/Thread";
 import { CommandPalette } from "./CommandPalette";
 import { inShell } from "./common";
 import { IMODE_INFO, type HeroStarter } from "./Composer";
@@ -521,6 +522,8 @@ export function Chat({ c }: { c: Controller }) {
   // Over the artwork the header is only its buttons, in the ink that reads on it.
   const onArt = hero ? "var(--on-art-2)" : undefined;
   const fail = (e: unknown) => c.set({ error: e instanceof Error ? e.message : String(e) });
+  // A bot's turns are shown as its own: its avatar and name before them, its state on the working row.
+  const actor = conv?.bot ? botActor(s, conv) : undefined;
   const imode = s.interactionMode ?? "act";
   const branchCount = conv?.branches?.length ?? 0;
   const activeBranch = branchCount > 1 ? conv!.branches!.find((b) => b.id === (conv!.activeBranchId ?? MAIN_BRANCH_ID)) : undefined;
@@ -587,13 +590,16 @@ export function Chat({ c }: { c: Controller }) {
             <NoModels c={c} />
           ) : !conv ? null : (
             <div class="ag-thread" aria-live="polite">
+              {conv.bot && !conv.items.length && <BotWelcome s={s} conv={conv} locked={noModels || !!s.failedSend} onSend={(text) => void c.send(text).catch(fail)} />}
               {conv.items.map((it, i) =>
                 it.kind === "user" ? (
                   <div key={it.id} data-item={it.id} style={{ display: "contents" }}><UserMessage c={c} it={it} canEdit={editable(c, s, conv)} versions={v2 ? turnBranches(conv, it.id, i) : undefined} busy={!!s.sessions[conv.id]?.running} /></div>
                 ) : it.kind === "note" ? (
                   <div class="note-line" key={it.id} data-item={it.id} role="status"><span>{it.text}</span></div>
                 ) : s.runs[it.runId] ? (
-                  <div key={it.id} data-item={it.id} style={{ display: "contents" }}><RunBody run={s.runs[it.runId]} c={c}
+                  <div key={it.id} data-item={it.id} style={{ display: "contents" }}>
+                    {actor && conv.items[i - 1]?.kind !== "run" && <BotTurn s={s} conv={conv} />}
+                    <RunBody run={s.runs[it.runId]} c={c} by={actor}
                     {...(v2 && it.runId === conv.lastRunId && !s.session.running ? {
                       onApprovePlan: (_r, mode) => void c.approvePlan(mode).catch(fail),
                       onRevisePlan: (_r, feedback) => void c.revisePlan(feedback).catch(fail),
@@ -610,7 +616,7 @@ export function Chat({ c }: { c: Controller }) {
           )}
         </div>
         {conv?.bot && <QuietChecks conv={conv} />}
-        <Composer key={convId ?? `new-${s.newChatKey}`} c={c} s={s} onTasks={() => setPage("tasks")} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s) } : undefined} />
+        <Composer key={convId ?? `new-${s.newChatKey}`} c={c} s={s} to={conv?.bot ? botName(conv) : undefined} onTasks={() => setPage("tasks")} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s) } : undefined} />
         </>}
         <MemorySheet c={c} s={s} />
       </main>

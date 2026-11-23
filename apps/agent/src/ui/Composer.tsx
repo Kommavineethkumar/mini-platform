@@ -542,7 +542,8 @@ export function unknownSlash(text: string, skills: SkillInfo[] = [], templates: 
   return name;
 }
 
-export function Composer({ c, s, compact, placeholder, onTasks, hero }: { c: Controller; s: UiState; compact?: boolean; placeholder?: string; onTasks?: () => void; hero?: ComposerHero }) {
+/** `to` is the bot this composer writes to, by name: the box is labelled and, while nothing is running, hinted with it. */
+export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c: Controller; s: UiState; compact?: boolean; placeholder?: string; to?: string; onTasks?: () => void; hero?: ComposerHero }) {
   const [text, setText] = useState("");
   const [caret, setCaret] = useState(0);
   const [sel, setSel] = useState(0);
@@ -924,14 +925,14 @@ export function Composer({ c, s, compact, placeholder, onTasks, hero }: { c: Con
               <span>There is no command, template or skill called <b>/{unknown}</b>. Type <kbd>/</kbd> to see the list.</span>
             </div>
           )}
-          <label class="visually-hidden" for="ag-input">Message the agent</label>
+          <label class="visually-hidden" for="ag-input">{to ? `Message ${to}` : "Message the agent"}</label>
           <textarea
             id="ag-input"
             ref={ta}
             rows={1}
             value={text}
             disabled={noModels}
-            placeholder={noModels ? "Add a model in Settings › Models to start" : placeholder ?? (running ? (followUp === "steer" ? "Steer the run: it stops what it is saying and takes this in (Alt+Enter queues instead)" : "Reply, or ask something else (sent when this run is done; Alt+Enter steers instead)") : IMODE_INFO[imode].placeholder)}
+            placeholder={noModels ? "Add a model in Settings › Models to start" : placeholder ?? (running ? (followUp === "steer" ? "Steer the run: it stops what it is saying and takes this in (Alt+Enter queues instead)" : "Reply, or ask something else (sent when this run is done; Alt+Enter steers instead)") : to ? `Message ${to}` : IMODE_INFO[imode].placeholder)}
             aria-expanded={menuLen > 0}
             onInput={(e) => {
               const el = e.target as HTMLTextAreaElement;
