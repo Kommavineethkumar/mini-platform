@@ -11,6 +11,10 @@
 # MINI_SHOTS (screenshot and output directory; set it to keep output out of /tmp).
 
 app-release.e2e.mjs
+# Added 2026-11-24 with the bot experience: the Agent's own script (apps/agent/test/e2e/bot.e2e.mjs), run from here.
+# Passed three runs in a row on the real host with a scripted model. Needs the built Agent, Recipes and Notes
+# (`pnpm build`, an earlier gate step).
+bot.e2e.mjs
 change-set.e2e.mjs
 creative.e2e.mjs
 decisions.e2e.mjs
