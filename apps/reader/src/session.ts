@@ -2,6 +2,7 @@
 // view subscribes to it and the agent's action handlers (handlers.ts) read the same state without going through the UI tree.
 import { mini } from "@mini/sdk";
 import { api, explain } from "./api";
+import { cleanRotation, type Rotation } from "./core";
 import { openPdf, PdfPasswordError, type PdfDocument } from "./pdf";
 import { openWorkspaceBytes, type RangeSource } from "./ranged";
 import { extractModel, loadInfo, loadOutline } from "./reading/extract";
@@ -19,6 +20,8 @@ export interface DocState {
   author: string;
   pages: number;
   page: number;
+  /** Page rotation in degrees, remembered per document. */
+  rotation: Rotation;
   /** Reading model: null while it is being built, or when there is no selectable text (`textless`). */
   model: ReadingModel | null;
   /** While a long book is still being read: the pages near the reader, for the reading view only (`model.partial`). */
@@ -37,7 +40,7 @@ export interface DocState {
 /** Most progress updates the view gets while one book is read (a notification re-renders the whole view, page list included). */
 const PROGRESS_STEPS = 50;
 
-const EMPTY: DocState = { status: "idle", path: "", name: "", title: "", author: "", pages: 0, page: 1, model: null, preview: null, transfer: "whole", extracted: 0, textless: false, outline: [], error: "", passwordRetry: false, generation: 0 };
+const EMPTY: DocState = { status: "idle", path: "", name: "", title: "", author: "", pages: 0, page: 1, rotation: 0, model: null, preview: null, transfer: "whole", extracted: 0, textless: false, outline: [], error: "", passwordRetry: false, generation: 0 };
 
 export class ReaderSession {
   state: DocState = EMPTY;
@@ -48,6 +51,8 @@ export class ReaderSession {
   private modelWaiters: ((m: ReadingModel | null) => void)[] = [];
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
   private pdfOutline: PdfOutlineNode[] = [];
+  /** True once this document's saved rotation was read, or the person set one: only then does a save carry `rotation`. */
+  private rotationKnown = false;
 
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
   private set(patch: Partial<DocState>) { this.state = { ...this.state, ...patch }; for (const fn of this.listeners) fn(); }
@@ -122,10 +127,17 @@ export class ReaderSession {
     if (stale()) return this.state;
     // Resume where the person stopped, unless the caller asked for a page.
     let start = page && page >= 1 ? page : 1;
-    if (!page && this.state.path) {
-      try { const rec = (await api.library(30)).documents.find((d) => d.path === this.state.path); if (rec && rec.pages === doc.numPages) start = rec.page; } catch { /* no library: start at 1 */ }
+    let rotation: Rotation = 0;
+    this.rotationKnown = false;
+    if (this.state.path) {
+      try {
+        const rec = (await api.library(30)).documents.find((d) => d.path === this.state.path);
+        if (stale()) return this.state;
+        this.rotationKnown = true;
+        if (rec && rec.pages === doc.numPages) { if (!page) start = rec.page; rotation = cleanRotation(rec.rotation); }
+      } catch { /* no library: start at 1, and leave any stored rotation alone */ }
     }
-    this.set({ status: "ready", pages: doc.numPages, page: Math.min(Math.max(1, start), doc.numPages), title: usableTitle(info.title) || this.state.title, author: info.author, passwordRetry: false });
+    this.set({ status: "ready", pages: doc.numPages, page: Math.min(Math.max(1, start), doc.numPages), rotation, title: usableTitle(info.title) || this.state.title, author: info.author, passwordRetry: false });
     if (this.state.path) this.scheduleSave(0);
     void this.extract(doc, generation, this.state.page);
     return this.state;
@@ -172,6 +184,14 @@ export class ReaderSession {
     this.bumpGoto();
     if (this.state.path) this.scheduleSave();
   }
+  /** Turn the pages; saved with the position, so it comes back with the document. */
+  setRotation(r: Rotation) {
+    const rotation = cleanRotation(r);
+    if (rotation === this.state.rotation) return;
+    this.rotationKnown = true;
+    this.set({ rotation });
+    if (this.state.path) this.scheduleSave();
+  }
   /** Where the view is scrolled to now (does not ask the view to scroll). */
   observe(page: number) {
     if (page === this.state.page || page < 1 || page > this.state.pages) return;
@@ -186,7 +206,7 @@ export class ReaderSession {
     clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => {
       const s = this.state;
-      if (s.status === "ready" && s.path) void api.saveProgress(s.path, s.page, s.pages, s.title).catch(() => {});
+      if (s.status === "ready" && s.path) void api.saveProgress(s.path, s.page, s.pages, s.title, this.rotationKnown ? s.rotation : undefined).catch(() => {});
     }, wait);
   }
 

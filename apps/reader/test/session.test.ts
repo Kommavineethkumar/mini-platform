@@ -6,7 +6,8 @@ import { openFixture } from "./pdf-node";
 const h = vi.hoisted(() => ({
   files: new Map<string, string>(),
   saved: [] as unknown[],
-  library: [] as { path: string; page: number; pages: number }[],
+  library: [] as { path: string; page: number; pages: number; rotation?: number }[],
+  libraryFails: false,
   openPdf: vi.fn(),
   cap: vi.fn(),
   stat: undefined as number | undefined,
@@ -15,7 +16,7 @@ vi.mock("@mini/sdk", () => ({ mini: { cap: (...a: unknown[]) => h.cap(...a), fs:
   stat: async (p: string) => ({ kind: "file", size: h.stat ?? Math.floor((h.files.get(p)?.length ?? 0) * 0.75), mtime: 1 }),
   read: async (p: string) => { if (!h.files.has(p)) throw Object.assign(new Error("file not found"), { code: "not_found" }); return h.files.get(p)!; },
 }, typed: () => ({ call: async (name: string, a: unknown) => {
-  if (name === "reader.library.list.v1") return { documents: h.library };
+  if (name === "reader.library.list.v1") { if (h.libraryFails) throw new Error("library down"); return { documents: h.library }; }
   if (name === "reader.progress.save.v1") { h.saved.push(a); return { saved: a }; }
   throw new Error(name);
 } }) } }));
@@ -29,7 +30,7 @@ import { PdfPasswordError } from "../src/pdf";
 const fixture = (name: string) => readFileSync(resolve(import.meta.dirname, "fixtures", name)).toString("base64");
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-beforeEach(() => { h.cap.mockReset(); h.stat = undefined; h.files.clear(); h.saved.length = 0; h.library.length = 0; h.openPdf.mockReset(); });
+beforeEach(() => { h.cap.mockReset(); h.stat = undefined; h.files.clear(); h.saved.length = 0; h.library.length = 0; h.libraryFails = false; h.openPdf.mockReset(); });
 
 describe("ReaderSession", () => {
   it("opens a workspace PDF, builds the reading model in the background and saves the position", async () => {
@@ -153,5 +154,37 @@ describe("ReaderSession", () => {
     expect(s.state).toMatchObject({ status: "ready", path: "", name: "local.pdf" });
     // (timers of earlier sessions in this file may still fire: look only for this document)
     expect((h.saved as { path: string }[]).filter((x) => x.path === "" || x.path === "local.pdf")).toEqual([]);
+  }, 10_000);
+
+  it("remembers a rotation per document: restored on open, saved after the delay, reset by a different document", async () => {
+    h.files.set("${workspace}/a.pdf", fixture("structured-fixture.pdf"));
+    h.files.set("${workspace}/b.pdf", fixture("two-column-fixture.pdf"));
+    h.openPdf.mockImplementationOnce(() => openFixture("structured-fixture.pdf")).mockImplementationOnce(() => openFixture("two-column-fixture.pdf"));
+    h.library.push({ path: "a.pdf", page: 1, pages: 1, rotation: 90 });
+    const s = new ReaderSession();
+    await s.openPath("a.pdf");
+    expect(s.state.rotation).toBe(90);
+    h.saved.length = 0;
+    s.setRotation(180);
+    expect(s.state.rotation).toBe(180);
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(h.saved.at(-1)).toMatchObject({ path: "a.pdf", rotation: 180 });
+    await s.openPath("b.pdf"); // b has its own (absent) rotation
+    expect(s.state.rotation).toBe(0);
+  }, 10_000);
+
+  it("does not send a rotation it does not know: a failed library lookup leaves the stored one alone until the person rotates", async () => {
+    h.files.set("${workspace}/a.pdf", fixture("two-column-fixture.pdf"));
+    h.openPdf.mockImplementation(() => openFixture("two-column-fixture.pdf"));
+    h.libraryFails = true;
+    const s = new ReaderSession();
+    await s.openPath("a.pdf");
+    await new Promise((r) => setTimeout(r, 20)); // the first save after opening
+    expect(h.saved.at(-1)).toBeDefined();
+    expect(h.saved.at(-1)).not.toHaveProperty("rotation");
+    h.saved.length = 0;
+    s.setRotation(90);
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(h.saved.at(-1)).toMatchObject({ path: "a.pdf", rotation: 90 });
   }, 10_000);
 });

@@ -6,7 +6,7 @@ import { fixtureModel } from "./pdf-node";
 import type { ReadingModel } from "../src/reading/model";
 
 function fake(model: ReadingModel | null, over: Partial<DocState> = {}) {
-  const state: DocState = { status: "ready", path: "papers/x.pdf", name: "x.pdf", title: "X Paper", author: "A. Author", pages: model?.pages.length ?? 1, page: 1, model, preview: null, transfer: "whole", extracted: 1, textless: !model, outline: buildOutline(model), error: "", passwordRetry: false, generation: 1, ...over };
+  const state: DocState = { status: "ready", path: "papers/x.pdf", name: "x.pdf", title: "X Paper", author: "A. Author", pages: model?.pages.length ?? 1, page: 1, rotation: 0, model, preview: null, transfer: "whole", extracted: 1, textless: !model, outline: buildOutline(model), error: "", passwordRetry: false, generation: 1, ...over };
   const calls: unknown[] = [];
   const session: SessionLike = {
     state, gotoSeq: 0,
