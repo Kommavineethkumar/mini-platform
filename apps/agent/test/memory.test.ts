@@ -400,7 +400,7 @@ const notes = action("notes.create.v1", "local", "notes");
 const withAppId = [{ ...action("agent.memory.remember.v1", "local", "agent"), appId: "dev.mini.agent" }, { ...action("agent.memory.forget.v1", "local", "agent"), appId: "dev.mini.agent" }, { ...action("agent.memory.recall.v1", "none", "agent"), appId: "dev.mini.agent" }];
 
 describe("in a run", () => {
-  it("puts pinned items and preferences in the system prompt, and what matches the message in the model's copy of it, never in the chat", async () => {
+  it("puts pinned items, preferences and the one-pager in the system prompt, without repeating its notes beside the message, never in the chat", async () => {
     const p = new FakePlatform({ actions: [notes, ...withAppId], script: [[text("ok"), done()]] });
     const e = new MemoryEngine({ kv: p.store, now: () => 1000 });
     await e.save({ text: "Prefers short answers", type: "preference" }, {}, person);
@@ -410,7 +410,33 @@ describe("in a run", () => {
     const req = p.requests[0];
     expect(req.system).toContain("<memory>");
     expect(req.system).toContain("Prefers short answers");
+    const profile = req.system!.slice(req.system!.indexOf('<memory kind="profile"'));
+    expect(profile).toContain("The staging server is called Orion");
+    expect(profile).toContain("the cafeteria opens at 8");
+    expect(profile).not.toContain("Prefers short answers");
+    const first = req.messages[0];
+    const body = typeof first.content === "string" ? first.content : first.content.map((b) => ("text" in b ? b.text : "")).join("\n");
+    expect(body).not.toContain("Orion");
+    expect(body).toContain("Which staging server should I use?");
+    expect(JSON.stringify(r.conversation.history)).not.toContain("Orion");
+    expect(r.run.memory).toMatchObject({ used: 3 });
+    // Only the note that answered the question counts as used; being listed in the one-pager does not keep a note from fading.
+    const uses = Object.fromEntries((await e.items({})).map((i) => [i.text, i.uses]));
+    expect(uses).toEqual({ "Prefers short answers": 1, "The staging server is called Orion": 1, "Unrelated: the cafeteria opens at 8": 0 });
+  });
+
+  it("with the one-pager off, a fact reaches the model only beside a message it matches", async () => {
+    const p = new FakePlatform({ actions: [notes, ...withAppId], script: [[text("ok"), done()]] });
+    const e = new MemoryEngine({ kv: p.store, now: () => 1000 });
+    await e.save({ text: "Prefers short answers", type: "preference" }, {}, person);
+    await e.save({ text: "The staging server is called Orion" }, {}, person);
+    await e.save({ text: "Unrelated: the cafeteria opens at 8" }, {}, person);
+    const r = await runTurn(p, { text: "Which staging server should I use?", options: opts({ memoryConfig: { ...DEFAULT_MEMORY_CONFIG, onePagerTokens: 0 } }) });
+    const req = p.requests[0];
+    expect(req.system).toContain("<memory>");
+    expect(req.system).toContain("Prefers short answers");
     expect(req.system).not.toContain("Orion");
+    expect(req.system).not.toContain('kind="profile"');
     const first = req.messages[0];
     const body = typeof first.content === "string" ? first.content : first.content.map((b) => ("text" in b ? b.text : "")).join("\n");
     expect(body).toContain("The staging server is called Orion");

@@ -84,7 +84,14 @@ export function pageCandidates(items: readonly MemoryItem[], skip: ReadonlySet<s
  * page then adds the notes no written page was based on. `skip` is what the core block already lists. `ids` are the
  * notes listed one by one (the plain page's), `pages` the written pages that were used.
  */
-export function pageBlock(pages: readonly ScopedPage[], items: readonly MemoryItem[], cfg: MemoryConfig, skip: ReadonlySet<string> = new Set()): Injected & { pages: ScopedPage[] } {
+export function pageBlock(
+  pages: readonly ScopedPage[],
+  items: readonly MemoryItem[],
+  cfg: MemoryConfig,
+  skip: ReadonlySet<string> = new Set(),
+  /** Replaces the validity check, for a caller that already made it against a fuller set of notes than `items`. */
+  ok: (p: Page) => boolean = (p) => pageValid(p, items),
+): Injected & { pages: ScopedPage[] } {
   const budget = cfg.onePagerTokens;
   if (budget <= 0) return { ...NONE, pages: [] };
   const lines: string[] = [];
@@ -97,7 +104,7 @@ export function pageBlock(pages: readonly ScopedPage[], items: readonly MemoryIt
 
   for (const scope of PAGE_ORDER) {
     const p = pages.find((x) => x.scope === scope);
-    if (!p || !pageValid(p.page, items)) continue;
+    if (!p || !ok(p.page)) continue;
     const text = `${SCOPE_TITLE[scope]} (summary written ${day(p.page.at)}):\n${fence(p.page.text)}`;
     const cost = tokenEstimate(text);
     if (spent + cost > budget) { omitted++; continue; }

@@ -68,6 +68,8 @@ export async function previewContext(p: AgentPlatform, input: PreviewInput): Pro
     project,
     memoryCore: memory.coreItems,
     memoryRecalled: memory.recalledItems,
+    memoryProfile: memory.profileItems,
+    memoryPages: memory.profilePages,
     skills,
   };
   return {

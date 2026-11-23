@@ -1096,6 +1096,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     }
   }
   let { core, recalled } = memorySel;
+  /** What the model is shown of memory, after any review: the source of the run's count and of what a finished run reinforces. */
+  let memoryShown = memorySel;
   const fileAgents = !isSub ? await loadFileAgents(p, { mode: guard.mode, rules: opts.permissionRules ?? conv.permissionRules, task: runId, scope: runContext, signal }) : { roles: [], warnings: [] };
   for (const text of fileAgents.warnings) run.segments.push({ type: "notice", kind: "info", text: `Agent files: ${text}` });
   let skills: SkillInfo[] = [];
@@ -1121,7 +1123,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   let projectInfo = loadedProjectInfo;
   let pinnedSent = pinnedSource;
   if (review) {
-    const sources = { scope: reviewScope, attachments: input.attachments, pinned: pinnedSource, project: loadedProjectInfo, memoryCore: memorySel.coreItems, memoryRecalled: memorySel.recalledItems, skills: botSkills };
+    const sources = { scope: reviewScope, attachments: input.attachments, pinned: pinnedSource, project: loadedProjectInfo, memoryCore: memorySel.coreItems, memoryRecalled: memorySel.recalledItems, memoryProfile: memorySel.profileItems, memoryPages: memorySel.profilePages, skills: botSkills };
     const destination = { provider: opts.provider, model: opts.model, fallbackModel: opts.fallbackModel };
     const gate = gateContext(review, await contextItems(sources), { scope: reviewScope, destination, denied: deniedItems(sources), now: now() });
     run.consumedContext = gate.consumed;
@@ -1129,7 +1131,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     projectInfo = sendableProject(loadedProjectInfo, reviewScope, gate.allowed);
     pinnedSent = sendablePinned(pinnedSource, reviewScope, gate.allowed);
     botSkills = sendableSkills(botSkills, reviewScope, gate.allowed);
-    ({ core, recalled } = reviewedMemory(memorySel, reviewScope, gate.allowed, memCfg, canRemember));
+    memoryShown = reviewedMemory(memorySel, reviewScope, gate.allowed, memCfg, canRemember);
+    ({ core, recalled } = memoryShown);
   }
   // A bot skill counts as read once it is going into the prompt: a reviewed run only records the skills it kept.
   for (const s of botSkills) if (s.skill) noteSkill(run, s.skill, "read");
@@ -1144,7 +1147,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     conv!.context = { ...(conv!.context ?? { used: 0, estimated: true, at: now() }), ...extras };
   };
   applyContextExtras();
-  run.memory = { used: core.ids.length + recalled.ids.length, saved: 0, proposed: 0 };
+  run.memory = { used: core.ids.length + recalled.ids.length + memoryShown.profileItems.length, saved: 0, proposed: 0 };
   // The loop's own tools: the checklist, questions to the person, and (outside a sub-agent) delegation.
   let activeModel = opts.model;
   let activeProvider = opts.provider;
@@ -1356,7 +1359,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
         await memory.recordTask({ prompt: input.text, outcome: text, runId, chatId: conv!.id, flagged: !!run.guard?.flagged, web }, memCtx).catch(() => undefined);
       }
       // What the model was shown and the run finished with is reinforced; what nobody used fades (MEM4).
-      if (status === "done") await memory.noteUsed([...core.ids, ...recalled.ids], memCtx).catch(() => undefined);
+      if (status === "done") await memory.noteUsed(memoryShown.usedIds, memCtx).catch(() => undefined);
       // The day's tidy of memory (the Dream pass) rides on a finished task of the person's own chat. It starts once the
       // answer is out and is not waited for; it runs at most once a day, stays within this run's cost limit, and
       // `runDream` never rejects.
