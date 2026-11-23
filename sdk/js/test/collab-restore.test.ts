@@ -575,4 +575,51 @@ describe("the unfinished re-send mark and refused re-sends", () => {
     again.close();
     expect(owedOf(kv)).toBe(false);
   });
+
+  it("clears a left-over mark when the open finds nothing missing, so a room deleted later stays deleted", async () => {
+    // A re-send cut short after its writes had already landed: the mark stays, but the portal holds every kept write.
+    // A mark that is never cleared makes every open re-send again; the GET cap stops that loop so the test fails instead of hanging.
+    const portal = fakePortal();
+    const kv = fakeKv(teamScope("member").workspaceId);
+    let gets = 0;
+    const request = (method: string, path: string, body?: unknown) =>
+      method === "GET" && ++gets > 30 ? new Promise<never>(() => {}) : portal.request(method, path, body);
+    const h = fakeCollabHost(teamScope("member"), { kv, request });
+    const room = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await room.update("mine", { title: "kept" });
+    await vi.waitFor(() => expect(portal.entries.mine).toBeDefined());
+    await settle();
+    room.close();
+    const sentKey = [...kv.store.keys()].find((k) => k.endsWith("/sent"));
+    expect(sentKey).toBeDefined();
+    kv.store.set(String(sentKey).replace(/\/sent$/, "/resend-owed"), true);
+    const posted = portal.opsPosted().length;
+
+    const again = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await settle();
+    again.close();
+    expect(owedOf(kv)).toBe(false);
+    expect(portal.opsPosted()).toHaveLength(posted);
+
+    portal.drop(); // deleted, no epoch change
+    const third = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await settle();
+    third.close();
+    expect(gets).toBeLessThanOrEqual(30);
+    expect(Object.keys(portal.entries)).toHaveLength(0);
+    expect(portal.opsPosted()).toHaveLength(posted);
+  });
+
+  it("never writes the mark when the re-send's read finds every kept write present", async () => {
+    const portal = fakePortal();
+    const { kv, h } = member(portal);
+    const room = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await room.update("mine", { title: "kept" });
+    await vi.waitFor(() => expect(portal.entries.mine).toBeDefined());
+    await settle();
+    h.hostEmit("portal.resync", { orgId: "org_1", restored: true });
+    await settle();
+    room.close();
+    expect(kv.calls.some((c) => c.op === "set" && c.key.endsWith("/resend-owed"))).toBe(false);
+  });
 });
