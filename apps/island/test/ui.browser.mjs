@@ -33,6 +33,19 @@ try {
       assert.equal(await page.evaluate(() => window.messages.filter((m) => m.type === 'link.hello' && m.role === 'consumer').length), 1);
     } else {
       await frame.locator('.pill.idle').waitFor();
+      // The pill is a glass capsule under Liquid Glass: nothing is reported in Classic, then one 32 px capsule with a drop shadow.
+      assert.equal(await page.evaluate(() => window.messages.filter((m) => m.type === 'glass.panels').length), 0);
+      const send = (material) => page.evaluate((material) => document.querySelector('iframe').contentWindow.postMessage({ mini: 1, type: 'theme', theme: 'light', ...(material ? { material } : {}) }, '*'), material);
+      await send('liquid');
+      await page.waitForFunction(() => window.messages.some((m) => m.type === 'glass.panels' && m.panels.length === 1));
+      const [capsule] = await page.evaluate(() => window.messages.filter((m) => m.type === 'glass.panels' && m.panels.length === 1).at(-1).panels);
+      assert.deepEqual({ id: capsule.id, h: capsule.h, radius: capsule.radius, depth: capsule.depth }, { id: 'pill', h: 32, radius: 16, depth: 1 });
+      const idle = await frame.locator('.pill.idle').evaluate((el) => ({ color: getComputedStyle(el).color, ink: getComputedStyle(document.documentElement).getPropertyValue('--ink').trim(), bg: getComputedStyle(el.parentElement).backgroundColor }));
+      assert.equal(idle.bg, 'rgba(0, 0, 0, 0)', 'the glass is the capsule surface');
+      const probe = await frame.locator('.pill.idle').evaluate((el, ink) => { const p = document.createElement('i'); p.style.color = ink; el.append(p); const c = getComputedStyle(p).color; p.remove(); return c; }, idle.ink);
+      assert.equal(idle.color, probe, 'the resting label is written in the full ink');
+      await send();
+      await page.waitForFunction(() => window.messages.filter((m) => m.type === 'glass.panels').at(-1).panels.length === 0);
       await page.evaluate(() => document.querySelector('iframe').contentWindow.postMessage({ mini: 1, type: 'island.state', v: 1, now: Date.now(), items: [{ key: 'test/a', id: 'a', appId: 'test', appName: 'Test', kind: 'progress', title: 'Downloading file', subtitle: 'Two of five', progress: .4, priority: 'normal', stale: false, seq: 1, actions: [{ id: 'pause', label: 'Pause' }] }], reduceMotion: false }, '*'));
       await frame.getByRole('button', { name: /Open activity/ }).click();
       const dimensions = await frame.locator('.card').evaluate((card) => {

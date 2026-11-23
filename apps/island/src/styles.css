@@ -113,6 +113,21 @@ button.pill:hover { background: var(--hover); }
 .vbtn { position: relative; height: 28px; border: 0; background: transparent; display: flex; align-items: center; gap: 5px; padding: 0 12px 0 10px; color: var(--ink2); font: inherit; font-size: 12px; font-weight: 500; border-radius: 0 14px 14px 0; flex: none; cursor: pointer; }
 .vbtn::before { content: ""; position: absolute; left: 0; top: 7px; bottom: 7px; width: 1px; background: var(--hair); }
 .vbtn:hover { background: var(--hover); color: var(--ink); }
+/* Under Liquid Glass the pill is one of the band's glass capsules (data-glass, Dock.tsx): as tall as they are, with
+   their hairline edge in the theme's ink (solid under Increase Contrast), no surface or shadow of its own (the glass
+   draws both), and its resting words in the full ink at the title's weight, as the shell writes its own pill. */
+:root[data-material="liquid"] .pill-wrap { height: 32px; border-radius: 16px; background: transparent; border: .5px solid rgba(0,0,0,.28); box-shadow: none; }
+:root[data-material="liquid"].dark .pill-wrap { border-color: rgba(255,255,255,.3); }
+:root[data-material="liquid"][data-contrast="more"] .pill-wrap { border: 1px solid rgba(0,0,0,.6); }
+:root[data-material="liquid"][data-contrast="more"].dark .pill-wrap { border-color: rgba(255,255,255,.6); }
+@media (prefers-contrast: more) {
+  :root[data-material="liquid"] .pill-wrap { border: 1px solid rgba(0,0,0,.6); }
+  :root[data-material="liquid"].dark .pill-wrap { border-color: rgba(255,255,255,.6); }
+}
+:root[data-material="liquid"] .pill.idle,
+:root[data-material="liquid"] .vbtn { color: var(--ink); }
+:root[data-material="liquid"] .pill.idle .d-title,
+:root[data-material="liquid"] .vbtn { font-weight: 600; }
 
 .card {
   margin-top: 8px;
