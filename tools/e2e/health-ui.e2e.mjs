@@ -6,7 +6,7 @@
 //
 //   node tools/pack-apps.mjs --apps portal --out /tmp/p49-pkgs      (the app must be built: pnpm --filter ./apps/portal build)
 //   node tools/e2e/health-ui.e2e.mjs --binary target/debug/mini [--pkg /tmp/p49-pkgs/dev.mini.portal.minipkg]
-// Inconclusive (exit 0, says so) when Chrome or the packed Portal app is missing. No real services, localhost only.
+// Inconclusive (exit 2, says so) when Chrome or the packed Portal app is missing. No real services, localhost only.
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -23,8 +23,8 @@ const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applicat
 const PW = "correct horse 12";
 const log = (m) => console.log(`[health-ui ${new Date().toTimeString().slice(0, 8)}] ${m}`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-if (!existsSync(CHROME)) { log(`INCONCLUSIVE: Chrome not found at ${CHROME} (set CHROME=)`); process.exit(0); }
-if (!existsSync(pkg)) { log(`INCONCLUSIVE: ${pkg} is missing (pack Portal first, see the header)`); process.exit(0); }
+if (!existsSync(CHROME)) { log(`INCONCLUSIVE: Chrome not found at ${CHROME} (set CHROME=)`); process.exit(2); }
+if (!existsSync(pkg)) { log(`INCONCLUSIVE: ${pkg} is missing (pack Portal first, see the header)`); process.exit(2); }
 
 const freePort = () => new Promise((ok, no) => { const s = createServer(); s.once("error", no); s.listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => ok(port)); }); });
 const cleanups = [];
