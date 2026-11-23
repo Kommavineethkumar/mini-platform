@@ -437,3 +437,28 @@ showed), `b49c03f1` (pictures).
   a bot reads "Ready".
 - Ran and passed: Agent typecheck, 2583 tests (5 skipped), build, lint ratchet. The screenshot walk in both looks, 184
   pictures (92 per look, 23 steps), no failures; the three new steps looked at in both looks.
+
+### 6a. A bot's own picture in the other apps (done)
+
+- The Agent answers a new read-only action, `agent.bot.picture.v1`: `{ botId }` in, `{ picture? }` out. The picture is a
+  PNG, JPEG, WebP or GIF data URL of at most 64 KB, and is absent when the bot has none. The manifest declares it with no
+  side effect. `agent.bots.list.v1` already marks which bots have a picture, so an app asks only for those.
+- One shared module reads it, `sdk/types/bot.ts`, exported from `@mini/types`: `botLookOf` for a listed look,
+  `botPictureSrc` to accept only a whole image data URL inside the limit, and `readBotPictures` to ask once per bot (24
+  at most in one go) without ever rejecting. The Agent's own picture rule in `src/ui/images.ts` now uses the same check
+  and the same limit, so there is one definition of what counts as a bot picture.
+- Recipes, Team board, Voice and the shell's search palette each dropped their own copy of the look reader and now pass
+  the picture to `BotAvatar`. Each draws its list from the seeds first and fills pictures in afterwards. A read that
+  fails, or answers something that is not a picture, leaves the generated face; a bot that stops saying it has a picture
+  loses the one that was kept. The palette asks once per bot however much is typed and forgets its pictures when it
+  closes or the workspace changes.
+- Decided: a failed read is not retried until the list is next loaded (in the palette, until it is next opened). No
+  host or contract change was needed; the change request is marked done.
+- Two faults the full gate showed that the per-package runs had not: the SDK build type-checks its tests more strictly
+  than `vitest` does and refused two lines of the new test, and the lint ratchet counted ten new non-null assertions in
+  the new tests. Both are fixed in the tests themselves; the ratchet baseline is unchanged.
+- Ran and passed: `pnpm build` (catalog repacked, 25 packages), `pnpm typecheck`, `pnpm lint`. Full suites: SDK 1087,
+  Agent 2588 (5 skipped), Recipes 143, Team board 283, Voice 108, shell 2332 (8 skipped). The host's `bot_work` tests, 5
+  passed, with the Agent installed from the repacked catalog.
+- Not checked: nothing was run in a live host, so the pictures have not been seen on screen in the four places. No host
+  limit on the size of an action's answer was found, but that search was not exhaustive.
