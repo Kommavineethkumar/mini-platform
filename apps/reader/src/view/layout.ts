@@ -154,23 +154,38 @@ export function layoutPages(i: LayoutInput): Layout {
   return { boxes, width, height: y - GAP + PAD };
 }
 
-/** The boxes of the first row whose bottom edge (its tallest box) is below `top`; none when every row ends above it. */
-function leadingRow(l: Layout, top: number): PageBox[] {
-  const bottoms = new Map<number, number>();
-  for (const b of l.boxes) bottoms.set(b.row, Math.max(bottoms.get(b.row) ?? -Infinity, b.y + b.h));
-  const row = l.boxes.find((b) => (bottoms.get(b.row) ?? -Infinity) > top)?.row;
+/**
+ * Slack, in CSS px, for "fully visible" and for ties between visible fractions: sub-pixel scroll and layout rounding
+ * stay well under one pixel, so a box cut by less than this still counts as whole and fractions closer than one
+ * pixel's worth of the box count as equal. A row with no more than this showing at the leading edge does not lead.
+ */
+export const VISIBLE_TOLERANCE_PX = 1;
+
+/**
+ * The leading row at `edge` along `axis` (the scroll position: a top, or a left when scrolling horizontally): the
+ * boxes of the first row that reaches more than `VISIBLE_TOLERANCE_PX` past the edge (by its tallest box, or widest
+ * along x); none when every row ends before that. A jump puts a row's top `PAD` below the edge, and as `PAD` equals
+ * `GAP` a scroll rounded down leaves a fraction of a pixel of the row above showing, which does not make it lead.
+ */
+function leadingRow(l: Layout, edge: number, axis: "x" | "y" = "y"): PageBox[] {
+  const ends = new Map<number, number>();
+  for (const b of l.boxes) ends.set(b.row, Math.max(ends.get(b.row) ?? -Infinity, axis === "y" ? b.y + b.h : b.x + b.w));
+  const row = l.boxes.find((b) => (ends.get(b.row) ?? -Infinity) > edge + VISIBLE_TOLERANCE_PX)?.row;
   return row === undefined ? [] : l.boxes.filter((b) => b.row === row);
 }
 
 const firstOf = (row: PageBox[]): PageBox => row.reduce((a, b) => (b.page < a.page ? b : a));
 
-/** The page at the pane's top edge, how far into it the edge is: the first page of the row there. */
-export function anchorAt(l: Layout, scrollTop: number): Anchor {
+/**
+ * The page at the pane's leading edge (`at`, its top; its left along x), how far into it the edge is: the first page of
+ * the leading row. When the edge is above that page (in the gap before it) `fy` is 0 and the caller keeps the remainder.
+ */
+export function anchorAt(l: Layout, at: number, axis: "x" | "y" = "y"): Anchor {
   if (l.boxes.length === 0) return { page: 1, fy: 0 };
-  const top = finite(scrollTop, 0), row = leadingRow(l, top);
+  const edge = finite(at, 0), row = leadingRow(l, edge, axis);
   if (row.length === 0) return { page: l.boxes[l.boxes.length - 1].page, fy: 1 };
   const box = firstOf(row);
-  return { page: box.page, fy: clamp((top - box.y) / box.h, 0, 1) };
+  return { page: box.page, fy: clamp(axis === "y" ? (edge - box.y) / box.h : (edge - box.x) / box.w, 0, 1) };
 }
 
 export function scrollTopFor(l: Layout, a: Anchor): number {
@@ -186,13 +201,11 @@ export interface AltSpot extends Spot { row: number[] }
 
 /**
  * The reading position at `scrollTop`: `anchorAt`'s anchor, and, beside it, `alt`: the same edge measured on the reported
- * page, noted when that page is in the leading row and is not the anchor's page. The leading row here allows
- * `VISIBLE_TOLERANCE_PX`: a jump puts a row's top `PAD` below the edge, and as `PAD` equals `GAP` a scroll rounded down
- * leaves the edge a fraction of a pixel inside the row above, which is where `anchorAt` then anchors.
+ * page, noted when that page is in the leading row (the same row the anchor comes from) and is not the anchor's page.
  */
 export function readingAt(l: Layout, scrollTop: number, reported: number): Spot & { alt?: AltSpot } {
   const top = finite(scrollTop, 0), a = anchorAt(l, top), at = { a, d: top - scrollTopFor(l, a) };
-  const row = leadingRow(l, top + VISIBLE_TOLERANCE_PX), box = row.find((b) => b.page === reported);
+  const row = leadingRow(l, top), box = row.find((b) => b.page === reported);
   if (!box || reported === a.page) return at;
   const b = { page: box.page, fy: clamp((top - box.y) / box.h, 0, 1) };
   return { ...at, alt: { a: b, d: top - scrollTopFor(l, b), row: row.map((x) => x.page).sort((x, y) => x - y) } };
@@ -209,13 +222,6 @@ export function spotFor(l: Layout, at: Spot, alt?: AltSpot): Spot {
   const now = l.boxes.filter((b) => b.row === box.row).map((b) => b.page).sort((x, y) => x - y);
   return now.length !== alt.row.length || now.some((p, i) => p !== alt.row[i]) ? alt : at;
 }
-
-/**
- * Slack, in CSS px, for "fully visible" and for ties between visible fractions: sub-pixel scroll and layout rounding
- * stay well under one pixel, so a box cut by less than this still counts as whole and fractions closer than one
- * pixel's worth of the box count as equal.
- */
-const VISIBLE_TOLERANCE_PX = 1;
 
 /**
  * The page the reader reports (indicator, `onPage`). Keeps `current` while it is fully visible; otherwise the page

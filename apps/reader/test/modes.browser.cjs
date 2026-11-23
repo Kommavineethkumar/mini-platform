@@ -232,4 +232,40 @@ run('modes', async ({ page, openDoc, goto, frames, topOf, until, widthOf, zoomMe
   await settledFrom(DEEP, w);
   await viewMenu('Vertical');
   await leads('A5: back in vertical mode', DEEP, 'y');
+
+  // ---- A6. a change of axis puts the reported page at the leading edge ------------------------------------------
+  const SLACK = srcConst('view/layout.ts', 'VISIBLE_TOLERANCE_PX');
+  const bottomOf = async (n) => { const e = await edgeOf(n); return e && e.y + e.h; };
+  try {
+    await page.setViewportSize({ width: 1000, height: 760 });
+    await until('A6: the 1000 × 760 window to be laid out', () => document.querySelector('.stage').clientWidth <= 1000);
+    await goto(5);
+    await topOf(5);
+    await reports('A6: after a jump to page 5', 5);
+    // A jump leaves a sliver of page 4 at the top, under the slack: page 4 must not lead, page 5 must.
+    const sliver = await bottomOf(4);
+    assert.ok(sliver > 0 && sliver <= SLACK, `A6 needs page 4's bottom 0 to ${SLACK} px below the pane's top after a jump to 5; it is ${sliver}`);
+    for (const [item, axis] of [['Horizontal', 'x'], ['Vertical', 'y']]) {
+      await viewMenu(item);
+      await leads(`A6: after a jump to 5, then "${item}"`, 5, axis);
+      await reports(`A6: after a jump to 5, then "${item}"`, 5);
+    }
+    // Mid-page, each way: the wheel brings page 4 well into view (at least 200 px) while page 5 still shows more of
+    // itself and is reported, then the axis changes.
+    const endOf = async (n, axis) => { const e = await edgeOf(n); return e && (axis === 'y' ? e.y + e.h : e.x + e.w); };
+    for (const [item, axis, from] of [['Horizontal', 'x', 'y'], ['Vertical', 'y', 'x']]) {
+      for (let i = 0; i < 40 && (await endOf(4, from)) < 200; i++) {
+        await page.mouse.wheel(from === 'x' ? -40 : 0, from === 'y' ? -40 : 0);
+        await page.waitForTimeout(TURN_REST_MS);
+      }
+      await reports(`A6: after the wheel brings page 4 into view along ${from}`, 5);
+      const shown4 = await endOf(4, from);
+      assert.ok(shown4 >= 200, `A6 needs page 4 well in view along ${from} (at least 200 px) with page 5 reported; it shows ${shown4} px`);
+      await viewMenu(item);
+      await leads(`A6: mid-page, then "${item}"`, 5, axis);
+      await reports(`A6: mid-page, then "${item}"`, 5);
+    }
+  } finally {
+    await page.setViewportSize(size);
+  }
 });

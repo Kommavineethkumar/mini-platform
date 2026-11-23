@@ -357,18 +357,52 @@ describe("the reported page through a relayout that regroups rows", () => {
     for (const reported of [149, 7, 151]) expect(readingAt(two, top, reported)).toEqual({ a: today, d: top - scrollTopFor(two, today) });
   });
 
-  it("readingAt finds the leading row with sub-pixel slack, where a scroll rounded down leaves the edge in the row above", () => {
+  it("the anchor and the reported page agree inside the slack, where a scroll rounded down leaves the edge in the row above", () => {
     const two = long("two");
     const top = page(two, 150).y - 12 - 0.4; // PAD above the row [149, 150], less a rounding: 0.4 px inside [147, 148]
-    expect(anchorAt(two, top).page).toBe(147);
+    expect(anchorAt(two, top)).toEqual({ page: 149, fy: 0 });
     const r = readingAt(two, top, 150);
-    expect(r.a.page).toBe(147);
+    expect(r.a).toEqual({ page: 149, fy: 0 });
+    expect(scrollTopFor(two, r.a) + r.d).toBeCloseTo(top, 9);
     expect(r.alt).toEqual({ a: { page: 150, fy: 0 }, d: top - page(two, 150).y, row: [149, 150] });
     expect(readingAt(two, page(two, 150).y - 12 - 1.5, 150).alt).toBeUndefined(); // past the slack: [147, 148] leads
-    // The same with the reported page first in its row: the anchor is still in the row above.
+    // The same with the reported page first in its row: it is the anchor's page, so there is no second anchor.
     const cover = long("cover"), cTop = page(cover, 150).y - 12 - 0.4;
-    expect(anchorAt(cover, cTop).page).toBe(148);
-    expect(readingAt(cover, cTop, 150).alt).toEqual({ a: { page: 150, fy: 0 }, d: cTop - page(cover, 150).y, row: [150, 151] });
+    expect(anchorAt(cover, cTop).page).toBe(150);
+    expect(readingAt(cover, cTop, 150).alt).toBeUndefined();
+  });
+
+  it("anchors past a row with no more than VISIBLE_TOLERANCE_PX showing, as the reported page's leading row does", () => {
+    const two = long("two"), row = page(two, 149).y, above = page(two, 147);
+    const bottom = above.y + above.h; // the row [147, 148] ends here, GAP above [149, 150]
+    for (const over of [0.23, 1]) {
+      const top = bottom - over;
+      expect(anchorAt(two, top)).toEqual({ page: 149, fy: 0 });
+      const r = readingAt(two, top, 149);
+      expect(r.d).toBeCloseTo(top - row, 9);
+      expect(scrollTopFor(two, r.a) + r.d).toBeCloseTo(top, 9); // restores the same scroll position
+      expect(reportedPage(two, top, 0, { w: 1300, h: 700 }, 149)).toBe(149);
+    }
+    const top = bottom - 1.5; // just over: the row above still leads, as it does for the report
+    expect(anchorAt(two, top)).toEqual({ page: 147, fy: (top - above.y) / above.h });
+    // along x, a column with no more than VISIBLE_TOLERANCE_PX showing is passed over the same way
+    const h = layoutPages({ ...base, pages: 300, sizes: new Map(), spread: "none", scroll: "horizontal", pane: { w: 1300, h: 700 } });
+    const c1 = page(h, 1), c2 = page(h, 2);
+    expect(anchorAt(h, c1.x + c1.w - 0.23, "x")).toEqual({ page: 2, fy: 0 });
+    expect(anchorAt(h, c1.x + c1.w - 1.5, "x").page).toBe(1);
+    expect(c2.x).toBeGreaterThan(c1.x + c1.w);
+  });
+
+  it("zoom and rotation from an edge 0.23 px before a row's bottom restore within 1 px of where today's anchor puts it", () => {
+    const input: LayoutInput = { ...base, pages: 300, sizes: new Map(), spread: "two", pane: { w: 1300, h: 700 } };
+    const l1 = layoutPages(input), above = page(l1, 147), top = above.y + above.h - 0.23;
+    const r = readingAt(l1, top, 149);
+    expect(r.a).toEqual({ page: 149, fy: 0 }); // the new anchor, with the gap left in `d`
+    const today = { page: 147, fy: (top - above.y) / above.h }; // what the anchor was before: the row above, near its bottom
+    for (const change of [{ zoom: 2 }, { rotation: 90 as const }]) {
+      const l2 = layoutPages({ ...input, ...change });
+      expect(Math.abs(restoredTop(l2, r) - scrollTopFor(l2, today))).toBeLessThan(1);
+    }
   });
 
   it("spotFor takes the second anchor only when the new layout puts the reported page with other pages", () => {
