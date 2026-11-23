@@ -16,6 +16,7 @@ import { activityDays, bare } from "./util";
 import { impactApi } from "./policyImpact";
 import type { LinkData, LinkListing } from "./portfolioLinks";
 import { cleanQuery, normSearch, type ProjectSearch } from "./projectsearch";
+import { entryUrlPath, normEntry, normHits, normStamp, normStatus, normTree, type Entry, type RepoStatus, type SearchHit, type Stamp, type Tree } from "./knowledge";
 
 let account = "";
 export const setAccount = (id: string) => { account = id; };
@@ -689,6 +690,20 @@ export const idpMappings = async (o: string): Promise<IdpMapping[] | null> => { 
 export const putIdpMappings = (o: string, mappings: IdpMapping[]) => req<any>("PUT", `/orgs/${enc(o)}/idp/mappings`, { mappings }).then((r) => (Array.isArray(r?.mappings) ? r.mappings as IdpMapping[] : []));
 export const idpPreview = (o: string, groups: Record<string, string[]>) => req<IdpPlan>("POST", `/orgs/${enc(o)}/idp/preview`, { groups });
 export const idpApply = (o: string, eventId: string, groups: Record<string, string[]>) => req<IdpPlan>("POST", `/orgs/${enc(o)}/idp/apply`, { eventId, groups });
+
+// ---- knowledge repository ---------------------------------------------------------------------------------------
+export const knowledgeRepo = async (org: string): Promise<RepoStatus> => normStatus(await req("GET", `/orgs/${enc(org)}/knowledge/repo`));
+/** The answer (`{connected, repo}`) is not a status; callers re-read the status after saving. */
+export const saveKnowledgeRepo = async (org: string, body: Record<string, unknown>): Promise<void> => { await req("PUT", `/orgs/${enc(org)}/knowledge/repo`, body); };
+export const disconnectKnowledge = (org: string) => req<void>("DELETE", `/orgs/${enc(org)}/knowledge/repo`);
+export const syncKnowledge = async (org: string): Promise<RepoStatus> => normStatus(await req("POST", `/orgs/${enc(org)}/knowledge/repo/sync`));
+export const knowledgeTree = async (org: string, path: string): Promise<Tree> => normTree(await req("GET", `/orgs/${enc(org)}/knowledge/tree${qs({ path })}`));
+/** Each segment of the entry path is encoded on its own, so `/` stays a separator. */
+export const knowledgeEntry = async (org: string, path: string): Promise<{ entry: Entry | null; stamp: Stamp }> => {
+  const raw = await req("GET", `/orgs/${enc(org)}/knowledge/entries/${entryUrlPath(path)}`);
+  return { entry: normEntry(raw), stamp: normStamp((raw as { stamp?: unknown } | null)?.stamp) };
+};
+export const knowledgeSearch = async (org: string, q: string): Promise<{ query: string; results: SearchHit[]; stamp: Stamp }> => normHits(await req("GET", `/orgs/${enc(org)}/knowledge/search${qs({ q })}`));
 
 // ---- document reviews (Prompt 32) ---------------------------------------------------------------------------------
 export const documentReviews = async (projectId: string) => asList<import("./docReview").ReviewListing>(await req("GET", `/projects/${enc(projectId)}/document-reviews`), "reviews");
