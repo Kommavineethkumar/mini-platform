@@ -1731,3 +1731,35 @@ export interface Run { consumedContext?: import("./context-review").ConsumedCont
 
 /** Changes a finished run tried and that did not happen (`Send mail (denied)`), so its reply cannot pass them off as done. */
 export interface Run { unresolved?: string[] }
+
+/**
+ * A bot's earlier chat, filed by "Start fresh" (`AgentStore.startBotFresh`): what its list shows. A filed chat is
+ * read-only, is stored under the bot's id beside its record (never in it), and is deleted with the bot.
+ */
+export interface BotPastChatSummary {
+  id: string;
+  /** The first thing the person wrote, cut short; empty when the chat had no message of theirs. */
+  title: string;
+  filedAt: number;
+  /** When its first and last items were written. */
+  startedAt: number;
+  endedAt: number;
+  /** The person's messages and the bot's turns on the thread that was open. */
+  messages: number;
+  runs: number;
+}
+
+/** A filed chat in full: the thread, its kept branches (their items only), and the checkpoints whose file copies it now holds. */
+export interface BotPastChat extends BotPastChatSummary {
+  items: ConvItem[];
+  branches?: { id: string; label: string; items: ConvItem[] }[];
+  checkpoints?: RunCheckpoint[];
+}
+
+/**
+ * Why a bot was not started fresh: it has a run that is going, waiting or interrupted (`running`), messages saved to send
+ * (`unsent`), work queued for it (`queued`), a deletion begun (`deleting`), as many past chats as it may keep (`full`),
+ * or nothing in its chat (`empty`).
+ */
+export type StartFreshRefusal = "not_found" | "not_a_bot" | "empty" | "running" | "unsent" | "queued" | "deleting" | "full";
+export type StartFreshResult = { ok: true; past: BotPastChatSummary; conversation: Conversation } | { ok: false; reason: StartFreshRefusal };

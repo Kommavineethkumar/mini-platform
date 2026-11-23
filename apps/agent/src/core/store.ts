@@ -7,7 +7,7 @@ import { ensureDeadLetter, fenceDeletedBotDeadLetters, noteTriggerFired, recordT
 import { botMemoryKey, botStateKey } from "./bot-state";
 import { deleteRefs, snapshotRefs } from "./snapshots";
 import { PRUNED_IMAGE } from "./vision";
-import type { BotRunAdmission, BotTriggerOutput, BranchInfo, Conversation, ConversationSummary, ConvItem, DeadLetterEntry, FileRecord, KvStore, ModelMessage, Recipe, Run, RunCheckpoint, RunStatus, RunSummary } from "./types";
+import type { BotPastChat, BotPastChatSummary, BotRunAdmission, BotTriggerOutput, BranchInfo, Conversation, ConversationSummary, ConvItem, DeadLetterEntry, FileRecord, KvStore, ModelMessage, Recipe, Run, RunCheckpoint, RunStatus, RunSummary, StartFreshRefusal, StartFreshResult } from "./types";
 
 const MEM_CHAT_KEY = MEM_KEY.chat;
 
@@ -300,6 +300,13 @@ export const K = {
    * its own so the bot's record stays small; deleted with the bot. Never in a pack.
    */
   botHistory: (convId: string) => `bot-history:${convId}`,
+  /**
+   * A bot's past chats, filed by "Start fresh" (`AgentStore.startBotFresh`): the list (summaries, newest first) and one
+   * key per filed chat, so no filed chat adds to the bot's record or to another's value. Deleted with the bot. Never in
+   * a pack.
+   */
+  botPast: (convId: string) => `bot-past:${convId}`,
+  botPastChat: (convId: string, pastId: string) => `bot-past:${convId}:${pastId}`,
 };
 
 /** Shards of the tombstone catalog (one hex digit of the digest), and entries per page: 4096 × ~67 bytes ≈ 275 KB, well under 1 MiB. */
@@ -429,7 +436,7 @@ export const unsupportedAtomic = (e: unknown) => {
 /** Keys of one chat's stored data, for deleting it (DC3). */
 export const convKeys = (convId: string) => [
   K.conv(convId), K.draft(convId), K.contextDraft(convId), K.failedSend(convId), K.outbox(convId), K.botState(convId), K.botMem(convId), K.botRuns(convId), MEM_CHAT_KEY(convId), K.botIdem(convId), K.botRate(convId), K.botReconcile(convId),
-  K.botMail(convId), K.botMailRate(convId), K.playbookRun(convId), K.botPicture(convId), K.botHistory(convId),
+  K.botMail(convId), K.botMailRate(convId), K.playbookRun(convId), K.botPicture(convId), K.botHistory(convId), K.botPast(convId),
 ];
 
 /** Out-of-band keys a run's steps hold (`out:<runId>:<stepId>` spilled outputs). */
@@ -443,6 +450,38 @@ export function checkpointRefs(checkpoints: readonly RunCheckpoint[] | undefined
 }
 
 const MAX_INDEX = 500;
+
+/** The most past chats a bot keeps (`AgentStore.startBotFresh`); at the limit a fresh start is refused, never an old chat dropped. */
+export const BOT_PAST_MAX = 20;
+const PAST_TITLE_MAX = 80;
+
+/** Chat `c`'s transcript as the record "Start fresh" files: the thread, the branches' items, and the checkpoints. */
+function pastChatOf(c: Conversation, now: number): BotPastChat {
+  const all = [...c.items, ...(c.branches ?? []).flatMap((b) => b.items)];
+  const first = c.items[0] ?? all[0];
+  const said = c.items.find((it) => it.kind === "user");
+  const at = all.map((it) => it.at).filter((n) => Number.isFinite(n));
+  // The same transcript files under the same id, so a fresh start that stopped part way is finished by the next one
+  // instead of filing a second copy. The first item's time is part of it: item ids alone may repeat between chats.
+  const id = `${(first?.at ?? c.updatedAt).toString(36)}-${(first?.id ?? "x").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40)}`;
+  return {
+    id,
+    title: (said?.kind === "user" ? said.text : "").replace(/\s+/g, " ").trim().slice(0, PAST_TITLE_MAX),
+    filedAt: now,
+    startedAt: at.length ? Math.min(...at) : c.createdAt,
+    endedAt: at.length ? Math.max(...at) : c.updatedAt,
+    messages: c.items.filter((it) => it.kind === "user").length,
+    runs: c.items.filter((it) => it.kind === "run").length,
+    items: c.items,
+    ...(c.branches?.length ? { branches: c.branches.map((b) => ({ id: b.id, label: b.label, items: b.items })) } : {}),
+    ...(c.checkpoints?.length ? { checkpoints: c.checkpoints } : {}),
+  };
+}
+
+const pastSummary = ({ items: _items, branches: _branches, checkpoints: _checkpoints, ...rest }: BotPastChat): BotPastChatSummary => rest;
+
+/** What a fresh start takes out of a bot's record: the transcript and everything that describes it. The bot itself stays. */
+const FRESH_CLEARS = ["context", "compactions", "lastRunId", "lastStatus", "doneAt", "seenAt", "todo", "goal", "goalRevision", "activePlan", "activeGraphId", "forkOf", "branches", "activeBranchId", "checkpoints"] as const satisfies readonly (keyof Conversation)[];
 const TERMINAL: ReadonlySet<RunStatus> = new Set(["done", "stopped", "error"]);
 /** A saved chat is one storage value and the host takes at most 1 MiB: older images give way well below that. */
 export const MAX_CONVERSATION_BYTES = 750_000;
@@ -682,7 +721,7 @@ function childRunIds(run: Pick<Run, "steps"> | undefined): string[] {
 }
 
 /** Run ids a chat's thread lists, on its active branch and on every kept branch. */
-function threadRunIds(c: Conversation | undefined): Set<string> {
+function threadRunIds(c: { items?: readonly ConvItem[]; branches?: readonly { items: readonly ConvItem[] }[] } | undefined): Set<string> {
   const ids = new Set<string>();
   for (const it of c?.items ?? []) if (it.kind === "run") ids.add(it.runId);
   for (const b of c?.branches ?? []) for (const it of b.items) if (it.kind === "run") ids.add(it.runId);
@@ -1623,6 +1662,8 @@ export class AgentStore {
    */
   private async ownedRuns(id: string, c: Conversation | undefined): Promise<{ runIds: Set<string>; runs: Run[] }> {
     const roots = threadRunIds(c);
+    // A bot's filed chats list runs its transcript no longer does; they are still its runs, and go with it.
+    if (c?.bot) for (const p of await this.pastChatRecords(id)) for (const rid of threadRunIds(p)) roots.add(rid);
     // Runs of this chat that the transcript no longer lists (a crashed start, an older version) are in the index.
     for (const r of await this.rawRuns()) if (r.conversationId === id) roots.add(r.id);
     const runIds = new Set<string>();
@@ -1827,7 +1868,7 @@ export class AgentStore {
   }
 
   /** The files the runs `runs` and the chat's checkpoints keep (snapshots, images) go, before the run records that name them do. */
-  private async deleteRunRefs(c: Conversation | undefined, runs: Set<string>): Promise<void> {
+  private async deleteRunRefs(c: Pick<Conversation, "checkpoints"> | undefined, runs: Set<string>): Promise<void> {
     const recs: Run[] = [];
     for (const rid of runs) { const r = await this.getRun(rid); if (r) recs.push(r); }
     await deleteRefs(this.kv, [...recs.flatMap(runRefs), ...checkpointRefs(c?.checkpoints)]);
@@ -1925,6 +1966,8 @@ export class AgentStore {
 
   /** Chat `id`'s keys other than its record go; its outbox stays only while it holds a bot's deletion claim. */
   private async dropChatKeys(id: string): Promise<void> {
+    // A bot's filed chats first, while their list still names them: the list is one of `convKeys` and goes below.
+    await this.dropPastChats(id);
     for (const k of convKeys(id)) {
       if (k === K.conv(id)) continue;
       if (k === K.outbox(id) && isDeletionClaim(await this.kv.get<unknown>(k))) continue;
@@ -2022,6 +2065,129 @@ export class AgentStore {
     await this.settleMarkersOf(id);
     await this.updateIndex<ConversationSummary>(K.convIndex, (list) => list.filter((x) => x.id !== id));
     await this.completeDeletion(id);
+  }
+
+  // ---------------------------------------------------------------- a bot's past chats ("Start fresh")
+
+  /** Bot `id`'s filed chats, newest first. */
+  async listBotPastChats(id: string): Promise<BotPastChatSummary[]> {
+    const v = await this.kv.get<unknown>(K.botPast(id));
+    return Array.isArray(v) ? v.filter((p): p is BotPastChatSummary => !!p && typeof p === "object" && typeof (p as { id?: unknown }).id === "string") : [];
+  }
+
+  /** One filed chat in full; undefined when it is not kept. */
+  async getBotPastChat(id: string, pastId: string): Promise<BotPastChat | undefined> {
+    const v = await this.kv.get<BotPastChat>(K.botPastChat(id, pastId));
+    return v && typeof v === "object" && Array.isArray(v.items) ? v : undefined;
+  }
+
+  /** Every filed chat of bot `id` that can be read. */
+  private async pastChatRecords(id: string): Promise<BotPastChat[]> {
+    const out: BotPastChat[] = [];
+    for (const p of await this.listBotPastChats(id)) { const rec = await this.getBotPastChat(id, p.id); if (rec) out.push(rec); }
+    return out;
+  }
+
+  /** Why bot `c` cannot be started fresh now; undefined when it can. */
+  private async freshRefusal(c: Conversation, o: { claimed?: boolean } = {}): Promise<StartFreshRefusal | undefined> {
+    if (!c.bot) return "not_a_bot";
+    const outbox = await this.kv.get<unknown>(K.outbox(c.id));
+    if (isDeletionClaim(outbox)) return "deleting";
+    if (!c.items.length && !c.branches?.some((b) => b.items.length)) return "empty";
+    if (c.executionOwner || (c.lastStatus && !TERMINAL.has(c.lastStatus))) return "running";
+    // A turn in any window holds the bot's claim; so does an interrupted one, until a person has looked at it.
+    if (!o.claimed && (await this.kv.get<unknown>(K.lock(c.id))) !== undefined) return "running";
+    if ((Array.isArray(outbox) && outbox.length) || (await this.kv.get<unknown>(K.failedSend(c.id))) !== undefined) return "unsent";
+    const queued = await this.kv.get<{ conversationId?: string }[]>(K.queued);
+    if (Array.isArray(queued) && queued.some((q) => q?.conversationId === c.id)) return "queued";
+    const kept = await this.listBotPastChats(c.id);
+    if (kept.length >= BOT_PAST_MAX && !kept.some((p) => p.id === pastChatOf(c, 0).id)) return "full";
+    return undefined;
+  }
+
+  /**
+   * Start bot `id` fresh: its transcript is filed as a past chat and its chat is emptied, so it opens with the greeting
+   * and starters again. Everything else of the bot stays as it is: its id, settings, identity, triggers, schedules,
+   * health, mail, and every key stored beside it (memory, state, picture, saved versions, the unsent draft).
+   *
+   * Refused, with nothing changed, while a run is going, waiting or interrupted, while messages are saved to send or
+   * work is queued for it, and once it keeps `BOT_PAST_MAX` past chats (`StartFreshRefusal`). Nothing is stopped or
+   * dropped to make room for a fresh start.
+   *
+   * The filed chat holds the thread, the branches' items and the checkpoints (whose file copies become its own), in a
+   * key of its own: it adds nothing to the bot's record, its list summary or its context. Its runs stay the bot's runs.
+   * The list entry is written first, then the chat, then the emptied record, all under the bot's claim: a stop at any
+   * point leaves the transcript in the chat, and starting fresh again files it under the same id.
+   */
+  async startBotFresh(id: string): Promise<StartFreshResult> {
+    const seen = await this.getConversation(id);
+    if (!seen) return { ok: false, reason: "not_found" };
+    const early = await this.freshRefusal(seen);
+    if (early) return { ok: false, reason: early };
+    return this.withBotLock(id, async (): Promise<StartFreshResult> => {
+      const c = await this.getConversation(id);
+      if (!c) return { ok: false, reason: "not_found" };
+      const why = await this.freshRefusal(c, { claimed: true });
+      if (why) return { ok: false, reason: why };
+      const past = pastChatOf(c, this.now());
+      const summary = pastSummary(past);
+      await this.updateIndex<BotPastChatSummary>(K.botPast(id), (list) => [summary, ...list.filter((p) => p.id !== summary.id)]);
+      await this.kv.set(K.botPastChat(id, past.id), past);
+      const conversation = await this.modifyConversation(id, (cur) => {
+        cur.items = [];
+        cur.history = [];
+        for (const k of FRESH_CLEARS) delete cur[k];
+        cur.updatedAt = this.now();
+      });
+      if (!conversation) throw new Error("The bot was removed while its chat was being filed.");
+      return { ok: true, past: summary, conversation };
+    }, true);
+  }
+
+  /**
+   * Delete one filed chat of bot `id`: the file copies its checkpoints and runs keep, its runs (sub-agent runs with
+   * them; never one the live chat lists, nor one that is another chat's), their run list entries, the chat itself, and
+   * last its list entry, so a deletion that stops part way stays listed and deleting it again finishes it. False when
+   * there is no such chat.
+   */
+  async deleteBotPastChat(id: string, pastId: string): Promise<boolean> {
+    // One deletion of this chat at a time in this view. A queue of its own: `updateIndex` queues on the list's key.
+    return this.serial(`${K.botPastChat(id, pastId)}#delete`, async () => {
+      const rec = await this.getBotPastChat(id, pastId);
+      if (!rec && !(await this.listBotPastChats(id)).some((p) => p.id === pastId)) return false;
+      if (rec) {
+        const live = threadRunIds(await this.getConversation(id));
+        const runs = new Set<string>();
+        const visit = async (rid: string, root: boolean): Promise<void> => {
+          if (runs.has(rid) || live.has(rid)) return;
+          const run = await this.getRun(rid);
+          if (root && ownedElsewhere(run, id)) return;
+          runs.add(rid);
+          for (const sub of childRunIds(run)) await visit(sub, false);
+        };
+        for (const rid of threadRunIds(rec)) await visit(rid, true);
+        await this.deleteRunRefs(rec, runs);
+        for (const rid of [...runs].reverse()) {
+          await this.fenceRun(rid);
+          await this.deleteKey(K.stop(rid));
+          await this.deleteKey(K.ctl(rid));
+        }
+        if ((await this.rawRuns()).some((r) => runs.has(r.id))) await this.updateIndex<RunSummary>(K.runIndex, (list) => list.filter((r) => !runs.has(r.id)));
+        await this.unregisterRuns(id, runs);
+        await this.deleteKey(K.botPastChat(id, pastId));
+      }
+      await this.updateIndex<BotPastChatSummary>(K.botPast(id), (list) => list.filter((p) => p.id !== pastId));
+      return true;
+    });
+  }
+
+  /** Every filed chat of `id` goes, with the file copies its checkpoints keep (its runs are in the deletion's manifest). */
+  private async dropPastChats(id: string): Promise<void> {
+    for (const p of await this.listBotPastChats(id)) {
+      const rec = await this.getBotPastChat(id, p.id);
+      if (rec) await deleteRefs(this.kv, checkpointRefs(rec.checkpoints));
+      await this.deleteKey(K.botPastChat(id, p.id));
+    }
   }
 
   /**
