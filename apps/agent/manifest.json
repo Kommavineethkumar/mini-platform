@@ -2345,6 +2345,39 @@
           "aboutMe": {
             "type": "boolean",
             "description": "It is about the person, not about this organization's work. Asks the person to confirm before it goes person-wide from an organization's workspace."
+          },
+          "aliases": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40
+            },
+            "description": "Other words someone might search this by later that are not in the text, such as \"pasta\" for a note about carbonara. Up to 8 short words or phrases."
+          },
+          "about": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "person",
+                  "org",
+                  "decision"
+                ]
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              }
+            },
+            "required": [
+              "kind",
+              "name"
+            ],
+            "description": "The person, organization or decision this item is about, so items about the same one are kept together."
           }
         },
         "required": [

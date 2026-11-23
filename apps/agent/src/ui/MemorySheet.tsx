@@ -57,6 +57,8 @@ function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
         </div>
         <div class="mem-sub">{sourceLine(it, chat)}{it.type === "episode" ? ` · ${daysLeft(it)}` : ""}</div>
         {it.why && <div class="mem-sub">{it.why}</div>}
+        {it.about && <div class="mem-sub">About {it.about.name}</div>}
+        {it.aliases?.length ? <div class="mem-sub">Also found by: {it.aliases.join(", ")}</div> : null}
       </div>
       <div class="mem-acts">
         {it.status === "proposed" ? (
