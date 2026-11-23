@@ -181,13 +181,20 @@ export function App() {
     lastGen.current = s.generation;
     pagesHandle.current?.scrollToPage(s.page);
   }, [ready, view, seq, s.page, s.generation]);
-  useReflowScroll(scroller, ready && view === "reflow" && !!reflowModel, seq, s.page, blockTarget);
+  const reflowOn = ready && view === "reflow" && !!reflowModel;
+  useReflowScroll(scroller, reflowOn, seq, s.page, blockTarget);
+  // The last jump the reading view has placed. Declared after `useReflowScroll`, so in each flush this runs after the hook
+  // has written the jump's first placement: while `session.gotoSeq` is ahead of it, a jump is still waiting to be placed.
+  const placedSeq = useRef(-1);
+  useEffect(() => { if (reflowOn) placedSeq.current = seq; }, [reflowOn, seq]);
 
   // After a layout switch, land on the same page in the new view. In the same commit as the switch, before the new view
   // can report where the pane happens to be: the page read here is still the one the old view showed.
   useLayoutEffect(() => { if (ready) session.goto(session.state.page); }, [view]);
 
-  // The reading view's scroll position; the page view reports its own through `PageScroller`'s `onPage`.
+  // The reading view's page, reported from its scroll events and from its content moving (below); the page view reports
+  // its own through `PageScroller`'s `onPage`. Never while a jump waits for its first placement: the pane still sits where
+  // the last view or position left it, and that report would replace the page the jump is about to place.
   const onScroll = useMemo(() => {
     let raf = 0;
     return () => {
@@ -195,11 +202,23 @@ export function App() {
       raf = requestAnimationFrame(() => {
         raf = 0;
         const el = scroller.current;
-        if (!el || session.state.status !== "ready" || !el.querySelector(".reflow")) return;
+        if (!el || session.state.status !== "ready" || session.gotoSeq !== placedSeq.current || !el.querySelector(".reflow")) return;
         session.observe(reflowPageAt(el));
       });
     };
   }, []);
+  // Sections not yet laid out stand in at 900 px and take their real size when Chrome first lays them out, often frames
+  // after the last scroll event: the content under the pane moves with no scroll. Each size change of the article reports
+  // again, through the same function. Started after the placement effect above (a later hook in the same flush), so the
+  // delivery `ResizeObserver` makes on observing comes after it; any later delivery passes the same guard. A report
+  // re-renders the app but never resizes the article, so it cannot feed itself. Follows a new article for a new model.
+  useEffect(() => {
+    const article = reflowOn ? scroller.current?.querySelector(".reflow") : null;
+    if (!article) return;
+    const observer = new ResizeObserver(onScroll);
+    observer.observe(article);
+    return () => observer.disconnect();
+  }, [reflowOn, reflowModel, onScroll]);
   const observePage = useCallback((n: number) => { if (session.state.status === "ready") session.observe(n); }, []);
   // A settled zoom gesture: its zoom is against actual size, whatever fit it started from.
   const zoomTo = useCallback((zoom: number) => change({ fit: "actual", zoom }), [change]);

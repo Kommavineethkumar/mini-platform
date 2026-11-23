@@ -1,5 +1,5 @@
-// Switching views and key presses on a page deep in the document, reopening at the remembered page, and ctrl+wheel
-// zoom-out where the scroll position clamps.
+// Switching views and key presses on a page deep in the document, reopening at the remembered page, ctrl+wheel
+// zoom-out where the scroll position clamps, and the reading view's page while its content settles after a jump.
 const assert = require('node:assert/strict');
 const { run } = require('./browser-kit.cjs');
 
@@ -10,6 +10,19 @@ run('views', async ({ page, openDoc, goto, readerInfo, frames, topPage, topOf, u
     for (const key of list) document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
   }, ks);
   const sectionTop = (n) => page.evaluate((k) => document.querySelector(`article.reflow .rpage[data-page="${k}"]`)?.offsetTop ?? null, n);
+  /** The reading view's page on screen: the section holding the reading line, 120 px (or a quarter of the pane, if less)
+   *  below the top of the pane, which is where `reflowPageAt` (src/Reflow.tsx) reads. `readingTop` names the first section
+   *  starting below the top, one page earlier when the next section also starts above the line. */
+  const lineAt = () => page.evaluate(() => {
+    const s = document.querySelector('main.stage'), r = s.getBoundingClientRect(), line = r.top + Math.min(120, s.clientHeight * 0.25);
+    const hit = [...document.querySelectorAll('article.reflow .rpage')].find((x) => { const b = x.getBoundingClientRect(); return b.top <= line && b.bottom > line; });
+    return Number(hit?.dataset.page);
+  });
+  /** The reported page is the reading view's page on screen. */
+  const reportsShown = async (what) => {
+    const shown = await lineAt(), rt = await readingTop(), reported = (await readerInfo()).page;
+    assert.equal(reported, shown, `${what}, the reading view reports the page on screen ${JSON.stringify({ reported, shown, readingTop: rt })}`);
+  };
   await openDoc('docs/long.pdf', DEEP);
   await goto(DEEP);
   await topOf(DEEP);
@@ -167,12 +180,63 @@ run('views', async ({ page, openDoc, goto, readerInfo, frames, topPage, topOf, u
   await goto(far);
   await page.mouse.wheel(0, 1500);
   await frames(30);
+  // (V11) the sections the wheel passed shrink to their real size frames after its last scroll event, moving the content
+  // under the pane with no scroll: 30 frames on (a fixed wait, the report must catch up with no input), the reported page
+  // is the page on screen
+  await reportsShown(`after a jump to page ${far} and a 1500 px wheel`);
   const left = await page.evaluate(() => document.querySelector('main.stage').scrollTop);
   await frames(30);
   const after = await readingTop();
   assert.equal(after.scrollTop, left, `nothing pulls the pane back after the wheel ${JSON.stringify({ left, after })}`);
   assert.ok(after.page > far + 2, `the wheel moved the pane past page ${far} ${JSON.stringify(after)}`);
-  // Agreement of the reported page with the page on screen after a scroll is covered by Task 10e.
+  // (V12) r after such a scroll: the page view opens on the page the reading view was showing, and reports it
+  const shown = await lineAt();
   await page.keyboard.press('r');
   await page.waitForSelector('article.reflow', { state: 'detached', timeout: 10000 });
+  await until('the page view to draw the page it reports', async () => window.__v.sharp((await window.__handlers['reader.info.v1']({})).page));
+  await frames(10);
+  assert.equal(await topPage(), shown, `the page view opens on page ${shown}, shown by the reading view`);
+  assert.equal((await readerInfo()).page, shown, `the page view reports page ${shown}, shown by the reading view`);
+
+  // (V13) the same with small wheel steps (100 px, an ordinary trackpad move) that stop while the sections they passed
+  // are still taking their real size
+  await page.keyboard.press('r');
+  await page.waitForSelector('article.reflow', { timeout: 10000 });
+  await until(`the reading view to report page ${shown}`, async (k) => (await window.__handlers['reader.info.v1']({})).page === k, shown);
+  await frames(10);
+  const near = 100;
+  await goto(near);
+  for (let i = 0; i < 3; i++) { await page.mouse.wheel(0, 100); await frames(2); }
+  await frames(30);
+  await reportsShown(`after a jump to page ${near} and three 100 px wheel steps`);
+
+  // (V14) no report lands before a jump's first placement, even when Preact's after-paint effects (which place it) run
+  // late: with them held back 10 frames, jump in the reading view and grow the section on screen at once, as Chrome
+  // laying it out would (no render of the app, which would flush the effects). Every page the app shows from the jump on
+  // (the subtitle it sets on each change) is the jump's page, never the page the pane sat on before it was placed.
+  const late = 280;
+  const titles = await page.evaluate(() => window.__title.length);
+  await page.evaluate(async (url) => {
+    const { options } = await import(url);
+    window.__raf = options.requestAnimationFrame;
+    options.requestAnimationFrame = (cb) => { let i = 0; const f = () => (++i >= 10 ? cb() : requestAnimationFrame(f)); requestAnimationFrame(f); };
+  }, preactUrl);
+  try {
+    await goto(late);
+    await page.evaluate(() => {
+      const s = document.querySelector('main.stage'), line = s.getBoundingClientRect().top + Math.min(120, s.clientHeight * 0.25);
+      const hit = [...document.querySelectorAll('article.reflow .rpage')].find((x) => x.getBoundingClientRect().bottom > line);
+      hit.dataset.grown = '';
+      hit.style.paddingBottom = '300px';
+    });
+    // A fixed wait, not `until`: the held-back placement must have run, and a check that polls can pass before it
+    await frames(30);
+  } finally {
+    await page.evaluate(async (url) => { const { options } = await import(url); options.requestAnimationFrame = window.__raf; delete window.__raf; }, preactUrl);
+  }
+  const shownPages = await page.evaluate((n) => window.__title.slice(n).map(([, sub]) => Number(/Page (\d+)/.exec(sub ?? '')?.[1])), titles);
+  assert.ok(shownPages.length > 0 && shownPages.every((p) => p === late), `from a jump to page ${late} whose placement ran late, the app shows only page ${late} ${JSON.stringify(shownPages)}`);
+  assert.equal(await lineAt(), late, `the reading view shows page ${late} after a jump whose placement ran late ${JSON.stringify(await readingTop())}`);
+  assert.equal((await readerInfo()).page, late, `the reading view reports page ${late} after a jump whose placement ran late`);
+  await page.evaluate(() => { const g = document.querySelector('article.reflow [data-grown]'); g.style.paddingBottom = ''; delete g.dataset.grown; });
 });
