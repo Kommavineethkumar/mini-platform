@@ -564,3 +564,35 @@ showed), `b49c03f1` (pictures).
   photographed; the apps use it without styles of their own.
 - Changed for people using a screen reader: Voice's control was named "Voice target" and is now named by its visible
   caption, "Target". Team board's Assignee keeps the name "Assignee".
+
+### 7. Second merge of `main`, and the final gate (done)
+
+- `main` had moved to `9ab55ace` (the knowledge repository: a Knowledge section in the Portal app, new Portal routes
+  and storage). Merged into the branch at `7801f7c4`. One conflict, in `crates/mini-portal/src/store/sqlite.rs`: both
+  sides had appended a migration to the same list. Kept `main`'s `knowledge_index` in its place and put this branch's
+  `bot_identity` after it. Migrations are applied by name, so a database that already ran either one runs only the
+  other. No count or version number needed changing by hand (`SCHEMA_VERSION` is the list's length).
+- The three files that merged by themselves were read against both sides: `apps/portal/src/portal.ts` (both sides'
+  additions present, none twice), `docs/PORTAL_API.md` (same), `tools/e2e/gate-list.txt` (25 scripts, no duplicate).
+- Upgrade path tested, not only a fresh database (`9057947a`): `tests/fixtures/migrate-from/main-knowledge.sql` is a
+  database made by `main`'s own code at `9ab55ace` (built from an extract of that commit in the scratch folder), with an
+  org, a team bot, and knowledge rows including the full-text index. `tests/migrate_from_main.rs` opens it with the
+  merged code and checks: exactly one migration is applied (`bot_identity`), the schema equals a fresh store's, the bot
+  and the knowledge rows are kept, full-text search still answers, and opening it again changes nothing. With the
+  `bot_identity` migration taken out the test fails, and passes again with it back.
+- `pnpm build` repacked the catalog (`99890eb8`).
+- Final gate, on `99890eb8`, which contains `main` at `9ab55ace`:
+  - `tools/gate.sh --fast`: check-case, typecheck, lint, test, cargo-test all pass; tree clean afterwards.
+  - Host built from the same commit (`cargo build -p mini-host --locked`), then `tools/gate.sh --e2e --binary <that
+    host>`: check-case, typecheck, lint, test, cargo-test, build, cargo-build, cargo-deny pass, and all 25 end-to-end
+    scripts pass; tree clean afterwards. An earlier fast gate on `6fd7f90e` was stopped part-way when `main` moved, so
+    it gives no result.
+  - Every cargo step of these runs wrote to the scratch target folder (`CARGO_TARGET_DIR`), checked afterwards: no file
+    in the main checkout's `target` is newer than 04:21:06.
+- A second slip against the brief, found while checking that: during 6d, three `pnpm lint` runs (04:20 to 04:21 on 24
+  November) were started without `CARGO_TARGET_DIR`. The lint ratchet runs clippy, and clippy wrote 804 check files
+  into the main checkout's `target/debug` (`.fingerprint`, `deps`, `build`, `examples`). No binary was rebuilt:
+  `target/debug/mini` is still stamped 01:18:37. Nothing there was deleted or reverted, because that folder is not
+  mine to change. The lint baseline written by that `--update` was checked again later with the scratch target and
+  passes unchanged.
+- After the gate `main` was checked again: still `9ab55ace`, contained in the branch, and a trial merge is clean.
