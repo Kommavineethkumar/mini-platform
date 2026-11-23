@@ -272,8 +272,11 @@ try {
   const walk = (tree) => [tree.frame, ...(tree.childFrames ?? []).flatMap(walk)];
   const terminalId = walk(frameTree).find((f) => f.url.includes("/apps/dev.mini.terminal/"))?.id;
   const contextId = [...contexts.values()].find((c) => c.auxData?.isDefault && c.auxData?.frameId === terminalId)?.id;
-  if (!contextId) throw Error("Terminal execution context missing");
-  const inspectTerminal = async () => (await cdp.send("Runtime.evaluate", { contextId, userGesture: false, returnByValue: true,
+  // A browser that gives the sandboxed frame a process of its own keeps it out of the page's session (no frame
+  // in the tree, no context); the frame then has a session of its own, whose default context is the Terminal's.
+  const terminalCdp = contextId ? cdp : await page.context().newCDPSession(term).catch(() => null);
+  if (!terminalCdp) throw Error("Terminal execution context missing");
+  const inspectTerminal = async () => (await terminalCdp.send("Runtime.evaluate", { ...(contextId ? { contextId } : {}), userGesture: false, returnByValue: true,
     expression: "({active:navigator.userActivation.isActive,focused:document.hasFocus(),textarea:document.activeElement?.classList.contains('xterm-helper-textarea'),find:document.activeElement?.classList.contains('findq')})" })).result.value;
   const waitTerminalFocus = async (field) => {
     for (let i = 0; i < 200; i++) { if ((await inspectTerminal())[field]) return true; await sleep(10); }
