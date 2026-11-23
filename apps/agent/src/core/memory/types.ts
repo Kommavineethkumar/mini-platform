@@ -165,6 +165,8 @@ export interface Page {
   at: number;
   by: "dream";
   basis: Record<string, number>;
+  /** The pass that wrote it, so taking the pass back takes the page with it. */
+  run?: string;
 }
 
 /** One change a Dream pass asks for. Every one is checked by `vetDream` before the engine applies it. */

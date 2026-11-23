@@ -12,11 +12,13 @@ import type { KvStore } from "../types";
 import { vetDream, type Dropped } from "./dream";
 import { BM25_MIN, BM25_REL_MIN, MAX_DETAIL, MAX_TEXT, cleanAbout, cleanAliases, cleanText, guessType, mergeAliases, newItemId, normalize, retentionScore, scopeBoost, scopeLabel, searchText } from "./helpers";
 import { DEFAULT_MEMORY_CONFIG, DAY, type MemoryConfig } from "./config";
-import type { ScopedPage } from "./onepager";
+import { pageValid, writePage, type ScopedPage } from "./onepager";
 import { screen, webRisk } from "./safety";
 import { findReplaced, relate } from "./slots";
 import { Bm25, contentSet, tokenEstimate, tokens } from "./text";
-import { MEMORY_TYPES, type About, type DreamOp, type DreamPlan, type LogEntry, type MemoryContext, type MemoryItem, type MemoryType, type SaveRequest, type SaveResult, type ScopeKind, type Shard, type Source, type Who } from "./types";
+import { MEMORY_TYPES, type About, type DreamOp, type DreamPlan, type LogEntry, type MemoryContext, type MemoryItem, type MemoryType, type PageScope, type SaveRequest, type SaveResult, type ScopeKind, type Shard, type Source, type Who } from "./types";
+
+const PAGE_SCOPES: readonly PageScope[] = ["person", "workspace", "project"];
 
 export class MemoryError extends Error {
   code: string;
@@ -61,6 +63,8 @@ export interface DreamResult {
   applied: DreamOp[];
   proposed: DreamOp[];
   dropped: Dropped[];
+  /** The scopes whose one-pager the pass wrote. */
+  pages: PageScope[];
 }
 
 export interface DreamRun {
@@ -161,6 +165,8 @@ export class MemoryEngine {
     const store = this.storeOf(l);
     if (!store) throw new MemoryError("Person-wide memory is not available here.", "unavailable");
     shard.log = shard.log.slice(-MAX_LOG);
+    // A page goes with the first change to a note behind it, so storage never keeps a summary of something forgotten.
+    if (shard.page && !pageValid(shard.page, shard.items)) delete shard.page;
     const size = JSON.stringify(shard).length;
     if (size > MAX_SHARD_BYTES) throw new MemoryError("This memory is full; forget some notes first.", "limit");
     await store.set(locKey(l), shard, l.scope === "person" ? o : undefined);
@@ -843,7 +849,7 @@ export class MemoryEngine {
   async dreamApply(plan: DreamPlan, ctx: MemoryContext, o: { run: string; shown?: string[]; mode?: "apply" | "propose" }): Promise<DreamResult> {
     await this.migrate();
     const mode = o.mode ?? "apply";
-    const res: DreamResult = { run: o.run, applied: [], proposed: [], dropped: [] };
+    const res: DreamResult = { run: o.run, applied: [], proposed: [], dropped: [], pages: [] };
     const later: Extract<DreamOp, { op: "generalise" }>[] = [];
     const pool = new Map<string, MemoryItem>();
 
@@ -966,11 +972,27 @@ export class MemoryEngine {
         }
       }
 
+      // The one-pager (design 6.4), from the notes as the pass left them. Only when the pass applies: a summary nobody
+      // said yes to does not reach a prompt, and the plain page is used meanwhile.
+      const wrote = new Map<Shard, PageScope>();
+      if (mode === "apply") {
+        for (const s of shards) {
+          const scope = PAGE_SCOPES.find((x) => x === s.loc.scope);
+          if (!scope || plan.pages[scope] === undefined) continue;
+          const page = writePage(plan.pages[scope], s.shard.items.filter((i) => this.visible(i, ctx)), now, o.run);
+          if (!page) continue;
+          s.shard.page = page;
+          wrote.set(s.shard, scope);
+        }
+      }
+
       for (const s of shards) {
         // Stamped even when nothing changed, so a quiet memory is not tidied again within the day.
         s.shard.dreamedAt = now;
         try {
           await this.store(s.loc, s.shard);
+          const scope = wrote.get(s.shard);
+          if (scope && s.shard.page) res.pages.push(scope);
         } catch (e) {
           // A shard that cannot be written (the person's store refused, or it is full) loses this pass's changes, not the pass.
           if (s.changed) {
@@ -1029,7 +1051,9 @@ export class MemoryEngine {
       for (const loc of this.dreamLocs(ctx)) {
         const shard = await this.load(loc);
         const mine = shard.log.filter((e) => e.run === run && e.by === "dream");
-        if (!mine.length) continue;
+        const wrote = shard.page?.run === run;
+        if (!mine.length && !wrote) continue;
+        if (wrote) delete shard.page;
         const find = (id: string) => shard.items.find((i) => i.id === id);
         /** Has anything outside this pass changed the note since? The log only grows at its end, so order tells. */
         const touched = (e: LogEntry) => shard.log.slice(shard.log.indexOf(e) + 1).some((x) => x.itemId === e.itemId && x.run !== run && (x.op === "edit" || x.op === "pin" || x.op === "accept" || x.op === "supersede"));

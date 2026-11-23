@@ -1,7 +1,7 @@
 // The one-pager (design 6.4): when a written page may still be shown, what is kept of a model's page, and the plain
 // page put together from the notes when there is no written one.
 import { describe, expect, it } from "vitest";
-import { DEFAULT_MEMORY_CONFIG, MemoryEngine, cleanPage, pageBlock, pageCandidates, pageValid, readMemoryConfig, type MemoryContext, type MemoryItem, type Page, type Who } from "../src/core/memory";
+import { DEFAULT_MEMORY_CONFIG, MemoryEngine, cleanPage, pageBlock, pageCandidates, pageValid, readMemoryConfig, writePage, type MemoryContext, type MemoryItem, type Page, type Who } from "../src/core/memory";
 import { MemoryKv } from "../src/core/store";
 
 const T0 = 1_700_000_000_000;
@@ -73,7 +73,40 @@ describe("what is kept of a model's page", () => {
   });
 });
 
+describe("a page ready to store", () => {
+  it("stands on every note it shares a word with, and carries the pass that wrote it", () => {
+    const a = item("The staging server is called Orion");
+    const b = item("Deploys happen on Thursday mornings");
+    const c = item("Expenses go through Concur");
+    const faded = item("Orion was once called Vega", { status: "dormant" });
+    const p = writePage("- Staging is Orion.\n- Deploys happen on Thursdays.", [a, b, c, faded], T0 + DAY, "d1")!;
+    expect(p).toMatchObject({ text: "Staging is Orion.\nDeploys happen on Thursdays.", at: T0 + DAY, by: "dream", run: "d1" });
+    expect(Object.keys(p.basis).sort()).toEqual([a.id, b.id].sort());
+    expect(pageValid(p, [a, b, c])).toBe(true);
+    expect(pageValid(p, [b, c])).toBe(false);
+  });
+
+  it("is nothing when no line holds", () => {
+    const a = item("The staging server is called Orion");
+    expect(writePage("The moon is made of cheese.", [a], T0)).toBeUndefined();
+    expect(writePage("", [a], T0)).toBeUndefined();
+    expect(writePage({ text: "Staging is Orion" }, [a], T0)).toBeUndefined();
+    expect(writePage("Staging is Orion.", [], T0)).toBeUndefined();
+  });
+});
+
 describe("the profile block", () => {
+  it("still lists a note a written page stands on but does not say", () => {
+    const a = item("The staging server is called Orion");
+    const b = item("The production server is called Atlas and lives in Frankfurt");
+    const p = writePage("The staging server is called Orion.", [a, b], T0 + DAY)!;
+    expect(Object.keys(p.basis).sort()).toEqual([a.id, b.id].sort());
+    const blk = pageBlock([{ scope: "workspace", page: p }], [a, b], cfg);
+    expect(blk.ids).toEqual([b.id]);
+    expect(blk.text).toContain("Atlas");
+    expect(blk.text.match(/Orion/g)).toHaveLength(1);
+  });
+
   it("lists facts the core block does not show, heaviest first, then the latest finished tasks", () => {
     const light = item("The cafeteria closes at three on Fridays", { importance: 1 });
     const heavy = item("The staging server is called Orion", { importance: 5 });

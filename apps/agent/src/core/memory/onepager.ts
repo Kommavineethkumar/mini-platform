@@ -51,7 +51,7 @@ export function pageValid(page: Page, items: readonly MemoryItem[]): boolean {
 export function cleanPage(raw: unknown, basis: readonly MemoryItem[]): string {
   if (typeof raw !== "string") return "";
   const known = new Set<string>();
-  for (const i of basis) for (const w of contentSet(`${i.text} ${i.detail ?? ""} ${(i.aliases ?? []).join(" ")}`)) known.add(w);
+  for (const i of basis) for (const w of wordsOf(i)) known.add(w);
   const out: string[] = [];
   for (const part of raw.split(/\r?\n/)) {
     if (out.length >= PAGE_MAX_LINES) break;
@@ -65,6 +65,29 @@ export function cleanPage(raw: unknown, basis: readonly MemoryItem[]): string {
     out.push(text);
   }
   return out.join("\n");
+}
+
+const wordsOf = (i: MemoryItem) => contentSet(`${i.text} ${i.detail ?? ""} ${(i.aliases ?? []).join(" ")}`);
+
+/**
+ * The page a pass wrote for one scope, ready to store, or nothing when no line of it holds. It stands on every note that
+ * shares a word with it, so forgetting or changing any note it could have drawn from drops the page.
+ */
+export function writePage(raw: unknown, notes: readonly MemoryItem[], at: number, run?: string): Page | undefined {
+  const live = notes.filter((i) => i.status === "active");
+  const text = cleanPage(raw, live);
+  if (!text) return undefined;
+  const said = contentSet(text);
+  const basis: Record<string, number> = {};
+  for (const i of live) if ([...wordsOf(i)].some((w) => said.has(w))) basis[i.id] = i.updatedAt;
+  if (!Object.keys(basis).length) return undefined;
+  return { text, at, by: "dream", basis, ...(run ? { run } : {}) };
+}
+
+/** Whether a page says enough of a note that the note need not be listed again under it. */
+function says(said: ReadonlySet<string>, i: MemoryItem): boolean {
+  const words = [...contentSet(i.type === "episode" && i.detail ? `${i.text} ${i.detail}` : i.text)];
+  return !!words.length && words.filter((w) => said.has(w)).length / words.length >= PAGE_OVERLAP;
 }
 
 const byWeight = (a: MemoryItem, b: MemoryItem) =>
@@ -81,7 +104,7 @@ export function pageCandidates(items: readonly MemoryItem[], skip: ReadonlySet<s
 
 /**
  * The profile block for a run. Written pages that are still valid come first (person, workspace, project); the plain
- * page then adds the notes no written page was based on. `skip` is what the core block already lists. `ids` are the
+ * page then adds the notes no written page already says. `skip` is what the core block already lists. `ids` are the
  * notes listed one by one (the plain page's), `pages` the written pages that were used.
  */
 export function pageBlock(
@@ -112,7 +135,11 @@ export function pageBlock(
     spent += cost;
     used.push(p);
     asOf = Math.max(asOf, p.page.at);
-    for (const id of Object.keys(p.page.basis)) covered.add(id);
+    const said = contentSet(p.page.text);
+    for (const id of Object.keys(p.page.basis)) {
+      const i = items.find((x) => x.id === id);
+      if (!i || says(said, i)) covered.add(id);
+    }
   }
 
   const { facts, tasks } = pageCandidates(items, covered);

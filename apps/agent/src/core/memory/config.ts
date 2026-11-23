@@ -76,7 +76,7 @@ export const DEFAULT_MEMORY_CONFIG: MemoryConfig = {
   dreamModel: "",
   dreamEveryHours: 24,
   dreamInputTokens: 12_000,
-  dreamOutputTokens: 2_000,
+  dreamOutputTokens: 3_000,
   dreamMaxOps: 25,
   onePagerTokens: 1_200,
 };
