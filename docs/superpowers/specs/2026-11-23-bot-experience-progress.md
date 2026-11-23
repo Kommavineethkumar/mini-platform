@@ -100,3 +100,34 @@ No test fails at the baseline.
 - There is no button yet that sets or clears a picture. `setBotPicture` and `clearBotPicture` exist on the controller and are tested; the control arrives with the profile editor (Phases 4 and 6).
 - The picture path was tested with a stubbed `createImageBitmap` and `OffscreenCanvas` (happy-dom has neither). Real decoding and encoding in a browser is not yet checked; it is on the Phase 8 list.
 - Other apps still draw bots their old way; that is Phase 7.
+
+## Phase 3: The bot's chat (done)
+
+| Sub-phase | Commit | What |
+| --- | --- | --- |
+| 3a | `2019aaed` | Words for a bot: `botStanding(view, bot)` gives the state with its reason (the avatar's state now reads from it, so the two cannot disagree), `botStateLine` turns it into a line ("Working: Search the web", "Needs your answer", "Paused: its triggers are off", "Stopped after repeated failures"), and `runStartedBy(run, ctx)` says who started a run. |
+| 3b | `93da528e` | Duplicate a bot: a second bot with the same settings and face (picture too) under a name of its own ("Scout copy", "Scout copy 2"), with an empty chat, no memory, triggers switched off under new ids. An exported pack no longer carries a trigger's last fire id. |
+| 3c | `ca3e4aae`, `8dfc4fa8`, `a4c89eb4` | The header: avatar in its live state, name, tagline (or role), the state line, and one menu (Edit profile, Open Bot Studio, Duplicate, Export, Delete). The three old header buttons are gone. Delete asks about the bot by name and lists what goes with it; the chat list's Delete uses the same confirmation. Kit `Dialog` gained `alert` (logged in `docs/CHANGE_REQUESTS.md`). |
+| 3d | `b95b9cce` | The thread: an empty bot chat opens with a large avatar, name, tagline, the greeting as a bubble and the starters as buttons that send; the bot's turns carry its avatar and name; the working row is the avatar in its live state with what it is doing; a failed run names the bot; the composer says "Message {name}". A plain chat is unchanged, with tests that say so. |
+| 3e | `13b7d540` | The run page says who started the run (you, another app, a trigger by its name, a hand-off by the bot's name) and shows the bot it belongs to. P10: the activity list no longer shows another run's events when an answer arrives late. P9: the Mail address Copy button goes back to rest, and says so when copying failed. |
+| 3f | `ecfb9fcd`, `8a61cde1`, `e93a87af` | Second addendum, item F. A read-only finding on what a bot's run can start elsewhere (`2026-11-23-bot-experience-started-work-finding.md`), then the build: a "Working on" strip under the header listing each piece (what, who, state in words, how long) that opens its run; ended pieces fold into a count; the bot reads as working, with "N tasks running", while handed-over work is going; a sub-task card says Lost, not Working, once the run that started it is gone; an opened piece leads back to the bot (or run) that began it, and its Open chat opens the chat the work belongs to. |
+
+Also committed in this phase: the two addenda (`f7f48057` parity, `61d9cc89` OpenBot), copied beside the design.
+
+**Decisions the design left open**
+- A copy's name counts up from "{name} copy"; the name is cut to fit the title limit before the suffix is added.
+- Deleting from the header and from the chat list is one component (`DeleteConfirm`); a bot is always asked about, a plain chat keeps its two checkboxes.
+- The greeting and starters come from the bot's identity. With neither, the empty chat still shows the avatar, name and tagline, and nothing else is invented.
+- A run's starter is read from `triggerSource` and `origin` only. A source the app does not know is shown as it is ("Started by something-new") and is never called the person's.
+- A piece of started work is called running only when the records prove it: the step that began it is open and the run that started it is live (a chat of this view is running it, or its owner reported within the 30 second owner timeout). Otherwise it is "Lost", in those words. The engine never corrects a dead child's record, so the record alone is not believed.
+- Work handed to other bots is read from the run list when a bot's chat opens and every five seconds while a piece is going; nothing polls while everything is at rest.
+- The strip shows the newest eight ended pieces and counts the rest.
+
+**Verified**
+- Typecheck: Agent pass, kit pass. Tests: Agent 132 files pass, 2 skipped; 2136 tests pass, 5 skipped. Kit 19 files, 309 tests pass. Each new test was run and seen to fail before the code that makes it pass was written. Lint ratchet: ok (biome 12364, clippy 98); the baseline fell by four in this phase.
+- New test files: `bot-chat-words`, `bot-duplicate`, `bot-header`, `bot-thread`, `bot-run-header`, `bot-started`, `bot-started-load`, `bot-working`.
+
+**Not done, and why**
+- Not looked at in a real browser yet: every check in this phase is a DOM test. Screens are checked in Phase 8.
+- Item F's gaps that need an engine edit are not built and nothing fakes them (they are listed in the finding with the exact change each needs): a sub-task has no saved conversation of its own, so it opens as a run trace, not a chat; a background helper has no title or starter recorded, so it is named "Background helper"; a task assigned to another bot leaves no link back; work a bot's trigger started in the worker is seen only once its run is saved.
+- "Edit profile" in the header menu opens Bot settings for now; the profile sheet is Phase 4.
