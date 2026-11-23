@@ -45,8 +45,11 @@ pub mod agent_detect; // coding-agent CLIs installed here and whether they look 
 mod acp_registry;
 mod provider_login;
 mod provider_quota;
+mod acp_session; // ACP agents kept between the turns of a conversation
 mod acp_turn;
 mod claude_runtime;
+mod codex_runtime;
+mod pi_runtime;
 pub mod model_discovery;
 pub mod local_portal;
 pub mod orgdata;
@@ -319,6 +322,7 @@ impl HostBuilder {
             ended_tasks: Mutex::new(Default::default()),
             app_sessions: Mutex::new(Default::default()),
             task_owners: Mutex::new(Default::default()),
+            acp_sessions: Default::default(),
             shell_token,
             cli_token,
             ui_dir: self.ui_dir.clone(),

@@ -83,11 +83,14 @@ existing window messages in `ipc.rs`. Only the shell origin may send it; apps ne
 - `state/glass.ts`: settings signals persisted under `appearance.glass.*`
   (`enabled`, `wallpaper`, `style`, `tint`, `tintStrength`, `clarity`, `motion`), plus `supported` from the host.
 - `state/glassBridge.ts`: every panel gets a tint floor in the theme's ground colour. `clarity` (0–100,
-  default 50) sets it: at 0 the floor keeps every ink 4.5:1 over the worst wallpaper (`TINT_FLOOR`); at
-  100 Clear glass is almost untinted (`TINT_FLOOR_SHEER`) and Regular glass keeps only its own frost. In
-  between the floor moves in even steps of optical density, −ln(1 − alpha), so each step lets the same
-  share more of the wallpaper through. Regular is credited for its frost (`REGULAR_FROST`), so at the same
-  clarity it draws less tint than Clear. Increase Contrast keeps the full floor (`TINT_FLOOR_CONTRAST`).
+  default 100) sets it: at 100 the floor is the thinnest that keeps every ink 4.5:1 over the worst
+  wallpaper (`TINT_FLOOR`, about a quarter of the wallpaper showing); at 0 the glass is frosted
+  (`TINT_FLOOR_DENSE`, about a tenth). No clarity goes below `TINT_FLOOR`, so text is readable at every
+  setting (revised 2026-11-23: clarity used to thin the floor to almost nothing, which left text at 1.1:1
+  at clarity 100 and 2.3:1 at the old default of 50). In between the floor moves in even steps of optical
+  density, −ln(1 − alpha), so each step lets the same share more of the wallpaper through. Regular and
+  Clear get the same floor: Regular's frost adapts to what is behind it, so it is not credited. Increase
+  Contrast raises the floor to `TINT_FLOOR_CONTRAST` where clarity leaves it thinner.
 - A collector merges rects from two sources into window coordinates and posts one `glass sync` per
   animation frame, only when something changed:
   - shell-owned elements marked `data-glass` (sidebar, later top bar);
@@ -179,7 +182,7 @@ What makes glass read as real rather than imitated. Each item has one owner so n
 |---|---|---|
 | Refraction, lensing at edges | native (`NSGlassEffectView`) | never approximated in CSS |
 | Borders | native rim overlay (section 6) | liquid CSS sets `border: 0` on glass elements; no CSS hairline on top of the native edge |
-| Shadows | native, under each panel | liquid CSS sets `box-shadow: none` on glass elements; depth 0/1/2 maps to three shadow strengths |
+| Shadows | native, under each panel | liquid CSS sets `box-shadow: none` on glass elements; depth 0/1/2 maps to three shadow strengths. The window's own system shadow is off while glass is on (AppKit traces it around the panels' soft shadows as a jagged line) and comes back with Classic |
 | Reflections | native overlays (section 6) | one light angle for the whole window |
 | Corner radii | page reports, native draws | nested panels are concentric: inner radius = outer radius − inset; one radius scale in the kit |
 | Pixel alignment | native | frames snap to device pixels so edges never blur or shimmer while moving |

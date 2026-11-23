@@ -1,13 +1,100 @@
 //! One turn in an explicitly enabled local agent. The agent owns its tools and credentials.
-use crate::acp_registration::{rpc, Registration};
+//! An agent's own tool calls and plan are passed on as `agent_tool` and `agent_plan` chunks, so the run
+//! shows what the agent did. They are reports to display, never calls for Mini to make.
+//! When an agent asks before making a tool call, the person is asked and their answer is sent back.
+//! An agent is kept between the turns of a conversation (see `acp_session`), whichever of the four
+//! protocols it speaks. This module holds what they share and ACP itself; the other three are in
+//! `claude_runtime`, `codex_runtime` and `pi_runtime`.
+use crate::acp_registration::{rpc, Protocol, Registration};
+use crate::acp_session::{Place, Sessions};
+use mini_contract::{BoxFuture, LocalTurn};
 use serde_json::{json, Value};
-use std::{path::Path, time::Duration};
+use std::{collections::HashMap, future::Future, path::Path, sync::Arc, time::Duration};
+use tempfile::TempDir;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, Take};
-use tokio::process::{ChildStdin, ChildStdout};
-use tokio::sync::mpsc;
+use tokio::process::{Child, ChildStdin, ChildStdout};
+use tokio::sync::{mpsc, watch};
+use tokio::time::Instant;
 
-type Output = Take<BufReader<ChildStdout>>;
+pub(crate) type Output = Take<BufReader<ChildStdout>>;
 type TurnResult = Result<Value, &'static str>;
+
+/// How long a turn may take, not counting the time it waits for the person.
+const TURN_LIMIT: Duration = Duration::from_secs(180);
+/// The most choices of an agent's permission request that the person is shown.
+const PERMISSION_CHOICES: usize = 8;
+/// How long a stopped ACP agent gets to stop its own work before its process is ended.
+const STOP_GRACE: Duration = Duration::from_secs(2);
+/// The request id of an ACP session's first `session/prompt`, after the ids that open the session.
+const FIRST_PROMPT: u64 = 4;
+/// The most a runtime may write in one turn.
+const OUTPUT_LIMIT: u64 = 16 * 1024 * 1024;
+/// What a turn comes to when the person stopped it.
+const STOPPED: &str = "The turn was cancelled.";
+
+/// A tool call an ACP agent will not make until the person allows it, in the agent's own words.
+pub(crate) struct PermissionAsk {
+    /// What the agent says the call does. Empty when the agent gave no title.
+    pub title: String,
+    /// The agent's tool kind (`read`, `edit`, `execute`, ...). Empty when the agent gave none.
+    pub kind: String,
+    /// The names of the choices the agent offered.
+    pub offered: Vec<String>,
+}
+
+/// The person's answer to a [`PermissionAsk`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Permission {
+    /// Allow this one call.
+    Once,
+    /// Allow this call and later ones like it, for as long as the agent keeps the choice.
+    Lasting,
+    Refused,
+    /// Nobody answered: the request expired or could not be shown.
+    Unanswered,
+}
+
+/// Asks the person about a tool call the agent wants to make.
+pub(crate) type Permit = Arc<dyn Fn(PermissionAsk) -> BoxFuture<'static, Permission> + Send + Sync>;
+
+/// The clock of one turn. It stops while the turn waits for the person, so a slow answer is not
+/// mistaken for a stuck agent.
+struct TurnLimit(watch::Sender<Option<Instant>>);
+
+impl TurnLimit {
+    fn new(budget: Duration) -> Self {
+        Self(watch::channel(Some(Instant::now() + budget)).0)
+    }
+
+    /// Completes once the budget is spent.
+    async fn spent(&self) {
+        let mut deadline = self.0.subscribe();
+        loop {
+            let at = *deadline.borrow_and_update();
+            match at {
+                Some(at) => tokio::select! {
+                    _ = tokio::time::sleep_until(at) => return,
+                    _ = deadline.changed() => {}
+                },
+                // Stopped. The sender is `self`, so `changed` returns only when the clock restarts.
+                None => {
+                    let _ = deadline.changed().await;
+                }
+            }
+        }
+    }
+
+    /// Runs `wait` with the clock stopped, then restarts it with the time that was left.
+    async fn paused<T>(&self, wait: impl Future<Output = T>) -> T {
+        let left = self
+            .0
+            .send_replace(None)
+            .map(|at| at.saturating_duration_since(Instant::now()));
+        let out = wait.await;
+        self.0.send_replace(left.map(|left| Instant::now() + left));
+        out
+    }
+}
 
 pub(crate) async fn send(input: &mut ChildStdin, frame: Value) -> Result<(), &'static str> {
     input
@@ -16,7 +103,8 @@ pub(crate) async fn send(input: &mut ChildStdin, frame: Value) -> Result<(), &'s
         .map_err(|_| "The runtime stopped accepting requests.")
 }
 
-async fn read(output: &mut Output) -> TurnResult {
+/// The next line of runtime output. Fails once the runtime has closed or gone over the output limit.
+async fn next_line(output: &mut Output) -> Result<String, &'static str> {
     let mut line = String::new();
     if output
         .read_line(&mut line)
@@ -26,7 +114,11 @@ async fn read(output: &mut Output) -> TurnResult {
     {
         return Err("The runtime closed or exceeded the output limit before completing the turn.");
     }
-    serde_json::from_str(&line).map_err(|_| "The runtime sent invalid JSON.")
+    Ok(line)
+}
+
+pub(crate) async fn read(output: &mut Output) -> TurnResult {
+    serde_json::from_str(&next_line(output).await?).map_err(|_| "The runtime sent invalid JSON.")
 }
 
 pub(crate) async fn delta(
@@ -37,20 +129,92 @@ pub(crate) async fn delta(
     if let Some(text) = value.as_str().filter(|text| !text.is_empty()) {
         tx.send(json!({"type":kind,"text":text}))
             .await
-            .map_err(|_| "The turn was cancelled.")?;
+            .map_err(|_| STOPPED)?;
     }
     Ok(())
 }
 
-async fn reject_request(input: &mut ChildStdin, frame: &Value) -> Result<(), &'static str> {
+/// The longest tool title, plan line or id the run keeps from an agent's own report.
+pub(crate) const ACTIVITY_LABEL_CHARS: usize = 200;
+/// The most of a tool's output the run keeps: enough to show what happened, not a copy of it.
+pub(crate) const ACTIVITY_TEXT_CHARS: usize = 2000;
+pub(crate) const PLAN_ENTRIES: usize = 50;
+
+pub(crate) fn clip(text: &str, max: usize) -> String {
+    text.chars().take(max).collect()
+}
+
+/// What the agent says about one of its own tool calls (`tool_call`, `tool_call_update`), cut to what the
+/// run shows. The agent ran the tool with its own access; Mini did not run it and cannot check the report.
+/// An update carries only the fields that changed, so only those are passed on.
+fn tool_activity(update: &Value) -> Option<Value> {
+    let id = update["toolCallId"].as_str().filter(|id| !id.is_empty())?;
+    let mut chunk = json!({"type":"agent_tool","id":clip(id, ACTIVITY_LABEL_CHARS)});
+    for key in ["title", "kind", "status"] {
+        if let Some(value) = update[key].as_str().filter(|value| !value.is_empty()) {
+            chunk[key] = json!(clip(value, ACTIVITY_LABEL_CHARS));
+        }
+    }
+    let mut text = String::new();
+    for part in update["content"].as_array().into_iter().flatten() {
+        let line = match part["type"].as_str() {
+            Some("content") if part["content"]["type"] == "text" => {
+                part["content"]["text"].as_str().map(str::to_owned)
+            }
+            Some("diff") => part["path"].as_str().map(|path| format!("Changed {path}")),
+            _ => None,
+        };
+        if let Some(line) = line.filter(|line| !line.is_empty()) {
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            text.push_str(&line);
+        }
+    }
+    if !text.is_empty() {
+        chunk["text"] = json!(clip(&text, ACTIVITY_TEXT_CHARS));
+    }
+    Some(chunk)
+}
+
+/// The agent's plan for the turn. Each `plan` update replaces the one before it.
+fn plan_activity(update: &Value) -> Option<Value> {
+    let entries: Vec<Value> = update["entries"]
+        .as_array()?
+        .iter()
+        .filter_map(|entry| {
+            let text = entry["content"].as_str().filter(|text| !text.is_empty())?;
+            let status = entry["status"].as_str().unwrap_or("pending");
+            Some(json!({
+                "text":clip(text, ACTIVITY_LABEL_CHARS),
+                "status":clip(status, ACTIVITY_LABEL_CHARS),
+            }))
+        })
+        .take(PLAN_ENTRIES)
+        .collect();
+    Some(json!({"type":"agent_plan","entries":entries}))
+}
+
+pub(crate) async fn activity(
+    tx: &mpsc::Sender<Value>,
+    chunk: Option<Value>,
+) -> Result<(), &'static str> {
+    if let Some(chunk) = chunk {
+        tx.send(chunk).await.map_err(|_| STOPPED)?;
+    }
+    Ok(())
+}
+
+pub(crate) async fn reject_request(
+    input: &mut ChildStdin,
+    frame: &Value,
+) -> Result<(), &'static str> {
     let method = frame["method"].as_str();
     let id = &frame["id"];
     if id.is_null() || method.is_none() {
         return Ok(());
     }
-    let reply = if method == Some("session/request_permission") {
-        json!({"jsonrpc":"2.0","id":id,"result":{"outcome":{"outcome":"cancelled"}}})
-    } else if method.is_some_and(|name| name.ends_with("/requestApproval")) {
+    let reply = if method.is_some_and(|name| name.ends_with("/requestApproval")) {
         json!({"id":id,"result":{"decision":"decline"}})
     } else {
         json!({"jsonrpc":"2.0","id":id,"error":{"code":-32601,"message":"Mini does not provide this host method."}})
@@ -58,69 +222,229 @@ async fn reject_request(input: &mut ChildStdin, frame: &Value) -> Result<(), &'s
     send(input, reply).await
 }
 
+/// Runs `turn` in the registered agent `account`. An ACP agent is kept in `kept` for the next turn of
+/// the same conversation.
 pub(crate) async fn run(
+    kept: &Sessions,
+    account: &str,
     registration: Registration,
-    cwd: &Path,
     model: &str,
-    prompt: &str,
+    turn: &LocalTurn,
     tx: &mpsc::Sender<Value>,
+    permit: Option<Permit>,
 ) -> TurnResult {
     registration.validate()?;
-    let result = tokio::time::timeout(
-        Duration::from_secs(180),
-        run_inner(registration, cwd, model, prompt, tx),
-    )
-    .await;
-    result.map_err(|_| "The runtime did not complete the turn within three minutes.")?
+    let limit = TurnLimit::new(TURN_LIMIT);
+    let asker = Asker {
+        limit: &limit,
+        permit: permit.as_ref(),
+        tx,
+    };
+    tokio::select! {
+        result = kept_turn(kept, account, &registration, model, turn, tx, &asker) => result,
+        _ = limit.spent() => Err("The runtime did not complete the turn within three minutes."),
+    }
 }
 
-async fn run_inner(
-    registration: Registration,
+/// Puts an agent's permission request in front of the person, with the turn's clock stopped meanwhile.
+pub(crate) struct Asker<'a> {
+    limit: &'a TurnLimit,
+    /// `None` when the turn has nobody to ask: every request then goes unanswered.
+    permit: Option<&'a Permit>,
+    /// Where the turn's output goes. Once it is closed the turn was stopped and nobody waits for an answer.
+    tx: &'a mpsc::Sender<Value>,
+}
+
+impl Asker<'_> {
+    pub(crate) async fn ask(&self, ask: PermissionAsk) -> Permission {
+        let Some(permit) = self.permit else {
+            return Permission::Unanswered;
+        };
+        let answered = async {
+            tokio::select! {
+                answer = permit(ask) => answer,
+                _ = self.tx.closed() => Permission::Unanswered,
+            }
+        };
+        self.limit.paused(answered).await
+    }
+}
+
+/// The title and kind an agent gave each of its tool calls this turn, by call id. A permission request
+/// may name only the id, so this is where the person's question gets its wording.
+pub(crate) type ToolLabels = HashMap<String, (String, String)>;
+
+pub(crate) fn remember_tool(labels: &mut ToolLabels, chunk: &Value) {
+    let Some(id) = chunk["id"].as_str() else {
+        return;
+    };
+    let label = labels.entry(id.to_string()).or_default();
+    if let Some(title) = chunk["title"].as_str() {
+        label.0 = title.to_string();
+    }
+    if let Some(kind) = chunk["kind"].as_str() {
+        label.1 = kind.to_string();
+    }
+}
+
+fn permission_ask(params: &Value, labels: &ToolLabels) -> PermissionAsk {
+    let call = &params["toolCall"];
+    let known = call["toolCallId"].as_str().and_then(|id| labels.get(id));
+    let said = |key: &str| {
+        call[key]
+            .as_str()
+            .filter(|text| !text.is_empty())
+            .map(|text| clip(text, ACTIVITY_LABEL_CHARS))
+    };
+    PermissionAsk {
+        title: said("title")
+            .or_else(|| known.map(|label| label.0.clone()))
+            .unwrap_or_default(),
+        kind: said("kind")
+            .or_else(|| known.map(|label| label.1.clone()))
+            .unwrap_or_default(),
+        offered: params["options"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|option| option["name"].as_str())
+            .take(PERMISSION_CHOICES)
+            .map(|name| clip(name, ACTIVITY_LABEL_CHARS))
+            .collect(),
+    }
+}
+
+/// The agent's option that carries the person's answer. It never allows more than they chose: with
+/// no matching option the request is answered `cancelled`, which an agent takes as "do not run it".
+fn chosen_option(options: &Value, answer: Permission) -> Option<&str> {
+    let kinds: &[&str] = match answer {
+        Permission::Once => &["allow_once"],
+        Permission::Lasting => &["allow_always", "allow_once"],
+        Permission::Refused => &["reject_once"],
+        Permission::Unanswered => &[],
+    };
+    let options = options.as_array()?;
+    kinds
+        .iter()
+        .find_map(|kind| options.iter().find(|option| option["kind"] == *kind))
+        .and_then(|option| option["optionId"].as_str())
+}
+
+/// Answers a request the agent made of Mini. A permission request goes to the person; every other
+/// host method is refused, because Mini lends the agent no files or terminals.
+async fn answer_request(
+    input: &mut ChildStdin,
+    frame: &Value,
+    asker: &Asker<'_>,
+    labels: &ToolLabels,
+) -> Result<(), &'static str> {
+    if frame["method"] != "session/request_permission" || frame["id"].is_null() {
+        return reject_request(input, frame).await;
+    }
+    let params = &frame["params"];
+    let options = &params["options"];
+    // With no option that allows the call, no answer could let it run, so the person is not asked.
+    let answer = if chosen_option(options, Permission::Lasting).is_some() {
+        asker.ask(permission_ask(params, labels)).await
+    } else {
+        Permission::Refused
+    };
+    let outcome = match chosen_option(options, answer) {
+        Some(id) => json!({"outcome":"selected","optionId":id}),
+        None => json!({"outcome":"cancelled"}),
+    };
+    send(input, permission_reply(frame, outcome)).await
+}
+
+fn permission_reply(request: &Value, outcome: Value) -> Value {
+    json!({"jsonrpc":"2.0","id":request["id"],"result":{"outcome":outcome}})
+}
+
+fn workdir() -> Result<TempDir, &'static str> {
+    tempfile::Builder::new()
+        .prefix("mini-model-")
+        .tempdir()
+        .map_err(|_| "Could not create the runtime working directory.")
+}
+
+/// Starts the registered runtime in `cwd`.
+fn start(
+    registration: &Registration,
+    protocol: Protocol,
     cwd: &Path,
     model: &str,
-    prompt: &str,
-    tx: &mpsc::Sender<Value>,
-) -> TurnResult {
+) -> Result<(Child, ChildStdin, Output), &'static str> {
     let mut command = registration.command();
     command.current_dir(cwd);
-    if registration.is_pi() {
-        command.args(["--no-tools", "--no-extensions", "--no-session"]);
-    }
-    if registration.is_claude() {
-        crate::claude_runtime::configure(&mut command);
-        if model != "default" {
-            command.arg("--model").arg(model);
+    match protocol {
+        Protocol::Pi => crate::pi_runtime::configure(&mut command),
+        Protocol::Claude => {
+            crate::claude_runtime::configure_turn(&mut command);
+            if model != "default" {
+                command.arg("--model").arg(model);
+            }
         }
+        Protocol::Codex | Protocol::Acp => {}
     }
     let mut child = command
         .spawn()
         .map_err(|_| "Could not start the registered runtime. Check its executable and profile.")?;
-    let mut input = child.stdin.take().ok_or("Could not open runtime input.")?;
+    let input = child.stdin.take().ok_or("Could not open runtime input.")?;
     let stdout = child
         .stdout
         .take()
         .ok_or("Could not open runtime output.")?;
-    let mut output = BufReader::new(stdout).take(16 * 1024 * 1024);
-    if registration.is_claude() {
-        return crate::claude_runtime::turn(&mut input, &mut output, prompt, tx).await;
-    }
-    if registration.is_pi() {
-        return pi_turn(&mut input, &mut output, model, prompt, tx).await;
-    }
-    if registration.is_codex() {
-        return codex_turn(&mut input, &mut output, cwd, model, prompt, tx).await;
-    }
-    acp_turn(&mut input, &mut output, cwd, model, prompt, tx).await
+    Ok((child, input, BufReader::new(stdout).take(OUTPUT_LIMIT)))
 }
 
-async fn acp_turn(
+/// A started agent with one open conversation. Its process and working directory end with it.
+pub(crate) struct Session {
+    child: Child,
+    input: ChildStdin,
+    output: Output,
+    _workdir: TempDir,
+    protocol: Protocol,
+    /// The ACP session or Codex thread the turns belong to. Empty for Claude Code and Pi, which hold
+    /// one conversation per process.
+    id: String,
+    /// The request id of the newest prompt. For ACP the reply that carries it ends the turn.
+    prompt: u64,
+    /// What Codex had counted when the turn began: it counts tokens for the whole thread.
+    counted: Value,
+}
+
+/// What a turn has heard from its agent so far.
+#[derive(Default)]
+pub(crate) struct Heard {
+    /// What the agent called each of its tool calls, for a question it asks about one later.
+    pub(crate) labels: ToolLabels,
+    /// The agent's reply so far.
+    pub(crate) said: String,
+    /// The newest usage the agent reported, for the ones that report it before the turn ends.
+    pub(crate) tokens: Value,
+    /// Whether the newest reply ended in an error, which the agent may still put right by itself.
+    pub(crate) failed: bool,
+}
+
+impl Heard {
+    /// Passes on a piece of the reply and keeps it.
+    pub(crate) async fn say(
+        &mut self,
+        tx: &mpsc::Sender<Value>,
+        text: &Value,
+    ) -> Result<(), &'static str> {
+        self.said.push_str(text.as_str().unwrap_or_default());
+        delta(tx, "text", text).await
+    }
+}
+
+/// Opens an ACP session on `model` and returns its id.
+async fn acp_open(
     input: &mut ChildStdin,
     output: &mut Output,
     cwd: &Path,
     model: &str,
-    prompt: &str,
-    tx: &mpsc::Sender<Value>,
-) -> TurnResult {
+) -> Result<String, &'static str> {
     let initial = rpc(
         input,
         output,
@@ -140,16 +464,17 @@ async fn acp_turn(
         json!({"cwd":cwd,"mcpServers":[]}),
     )
     .await?;
-    let session_id = session["sessionId"]
+    let id = session["sessionId"]
         .as_str()
-        .ok_or("The agent did not return a session ID.")?;
+        .ok_or("The agent did not return a session ID.")?
+        .to_owned();
     if model != "default" {
         if let Some(option) = session["configOptions"]
             .as_array()
             .and_then(|options| options.iter().find(|option| option["category"] == "model"))
         {
             if option["currentValue"] != model {
-                let id = option["id"]
+                let config = option["id"]
                     .as_str()
                     .ok_or("The ACP model selector has no ID.")?;
                 rpc(
@@ -157,7 +482,7 @@ async fn acp_turn(
                     output,
                     3,
                     "session/set_config_option",
-                    json!({"sessionId":session_id,"configId":id,"value":model}),
+                    json!({"sessionId":id,"configId":config,"value":model}),
                 )
                 .await?;
             }
@@ -167,166 +492,239 @@ async fn acp_turn(
                 output,
                 3,
                 "session/set_model",
-                json!({"sessionId":session_id,"modelId":model}),
+                json!({"sessionId":id,"modelId":model}),
             )
             .await?;
         }
     }
-    send(
-        input,
-        json!({"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{
-            "sessionId":session_id,"prompt":[{"type":"text","text":prompt}]
-        }}),
-    )
-    .await?;
-    loop {
-        let frame = read(output).await?;
-        if frame["id"] == 4 && frame.get("method").is_none() {
+    Ok(id)
+}
+
+impl Session {
+    /// Starts the agent and opens its conversation on `model`.
+    async fn open(registration: &Registration, model: &str) -> Result<Self, &'static str> {
+        let protocol = registration.protocol();
+        let workdir = workdir()?;
+        let cwd = workdir.path();
+        let (child, mut input, mut output) = start(registration, protocol, cwd, model)?;
+        let id = match protocol {
+            Protocol::Acp => acp_open(&mut input, &mut output, cwd, model).await?,
+            Protocol::Codex => {
+                crate::codex_runtime::open(&mut input, &mut output, cwd, model).await?
+            }
+            Protocol::Claude => {
+                crate::claude_runtime::open(&mut input, &mut output).await?;
+                String::new()
+            }
+            Protocol::Pi => {
+                crate::pi_runtime::open(&mut input, &mut output, model).await?;
+                String::new()
+            }
+        };
+        Ok(Self {
+            child,
+            input,
+            output,
+            _workdir: workdir,
+            protocol,
+            id,
+            prompt: FIRST_PROMPT - 1,
+            counted: Value::Null,
+        })
+    }
+
+    /// Whether the agent's process is still there.
+    pub(crate) fn running(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
+    }
+
+    /// Sends the agent `text` as the conversation's next prompt.
+    async fn ask(&mut self, text: &str) -> Result<(), &'static str> {
+        self.prompt += 1;
+        // The limit is for one turn, and a kept agent has more than one.
+        self.output.set_limit(OUTPUT_LIMIT);
+        let prompt = match self.protocol {
+            Protocol::Acp => {
+                json!({"jsonrpc":"2.0","id":self.prompt,"method":"session/prompt","params":{
+                    "sessionId":self.id,"prompt":[{"type":"text","text":text}]
+                }})
+            }
+            Protocol::Claude => crate::claude_runtime::prompt(text),
+            Protocol::Codex => crate::codex_runtime::prompt(self.prompt, &self.id, text),
+            Protocol::Pi => crate::pi_runtime::prompt(text),
+        };
+        send(&mut self.input, prompt).await
+    }
+
+    /// Passes on what the agent does until it answers the prompt. `Ok` is the finished turn and the
+    /// agent's reply.
+    async fn hear(
+        &mut self,
+        tx: &mpsc::Sender<Value>,
+        asker: &Asker<'_>,
+    ) -> Result<(Value, String), &'static str> {
+        let mut heard = Heard::default();
+        loop {
+            let frame = tokio::select! {
+                frame = read(&mut self.output) => frame?,
+                _ = tx.closed() => return Err(self.wind_down().await),
+            };
+            match self.frame(&frame, tx, asker, &mut heard).await {
+                Ok(Some(done)) => return Ok((done, heard.said)),
+                // Whatever the frame came to, a stopped turn has nobody left to pass it on to.
+                _ if tx.is_closed() => return Err(self.wind_down().await),
+                Ok(None) => {}
+                Err(error) => return Err(error),
+            }
+        }
+    }
+
+    /// Handles one frame of the running prompt. `Some` is the finished turn.
+    async fn frame(
+        &mut self,
+        frame: &Value,
+        tx: &mpsc::Sender<Value>,
+        asker: &Asker<'_>,
+        heard: &mut Heard,
+    ) -> Result<Option<Value>, &'static str> {
+        let input = &mut self.input;
+        match self.protocol {
+            Protocol::Acp => self.acp_frame(frame, tx, asker, heard).await,
+            Protocol::Claude => crate::claude_runtime::frame(input, frame, tx, asker, heard).await,
+            Protocol::Codex => {
+                let counted = &mut self.counted;
+                crate::codex_runtime::frame(input, frame, self.prompt, counted, tx, asker, heard)
+                    .await
+            }
+            Protocol::Pi => crate::pi_runtime::frame(frame, tx, heard).await,
+        }
+    }
+
+    /// Handles one frame of an ACP prompt.
+    async fn acp_frame(
+        &mut self,
+        frame: &Value,
+        tx: &mpsc::Sender<Value>,
+        asker: &Asker<'_>,
+        heard: &mut Heard,
+    ) -> Result<Option<Value>, &'static str> {
+        if frame["id"] == self.prompt && frame.get("method").is_none() {
             let stop = frame["result"]["stopReason"]
                 .as_str()
                 .ok_or("The agent rejected the prompt. Check sign-in and model access.")?;
             if stop == "cancelled" || stop == "refusal" {
                 return Err("The agent cancelled or refused the prompt.");
             }
-            return Ok(done(stop, usage(&frame["result"]["usage"])));
+            return Ok(Some(done(stop, usage(&frame["result"]["usage"]))));
         }
-        if frame["method"] == "session/update" && frame["params"]["sessionId"] == session_id {
-            let update = &frame["params"]["update"];
-            let content = &update["content"];
-            if content["type"] == "text" {
-                match update["sessionUpdate"].as_str() {
-                    Some("agent_message_chunk") => delta(tx, "text", &content["text"]).await?,
-                    Some("agent_thought_chunk") => delta(tx, "thinking", &content["text"]).await?,
-                    _ => {}
+        if frame["method"] != "session/update" || frame["params"]["sessionId"] != self.id.as_str() {
+            answer_request(&mut self.input, frame, asker, &heard.labels).await?;
+            return Ok(None);
+        }
+        let update = &frame["params"]["update"];
+        let content = &update["content"];
+        let said = (content["type"] == "text").then(|| &content["text"]);
+        match (update["sessionUpdate"].as_str(), said) {
+            (Some("agent_message_chunk"), Some(text)) => {
+                heard.said.push_str(text.as_str().unwrap_or_default());
+                delta(tx, "text", text).await?
+            }
+            (Some("agent_thought_chunk"), Some(text)) => delta(tx, "thinking", text).await?,
+            (Some("tool_call" | "tool_call_update"), _) => {
+                let chunk = tool_activity(update);
+                if let Some(chunk) = &chunk {
+                    remember_tool(&mut heard.labels, chunk);
                 }
+                activity(tx, chunk).await?
             }
-        } else {
-            reject_request(input, &frame).await?;
-        }
-    }
-}
-
-async fn codex_turn(
-    input: &mut ChildStdin,
-    output: &mut Output,
-    cwd: &Path,
-    model: &str,
-    prompt: &str,
-    tx: &mpsc::Sender<Value>,
-) -> TurnResult {
-    rpc(
-        input,
-        output,
-        1,
-        "initialize",
-        json!({"clientInfo":{"name":"mini","version":env!("CARGO_PKG_VERSION")}}),
-    )
-    .await?;
-    send(input, json!({"method":"initialized"})).await?;
-    let thread = rpc(
-        input,
-        output,
-        2,
-        "thread/start",
-        json!({
-            "model":model,"cwd":cwd,"sandbox":"read-only","approvalPolicy":"never","ephemeral":true
-        }),
-    )
-    .await?;
-    let thread_id = thread["thread"]["id"]
-        .as_str()
-        .ok_or("Codex did not start a thread.")?;
-    send(
-        input,
-        json!({"id":3,"method":"turn/start","params":{
-            "threadId":thread_id,"input":[{"type":"text","text":prompt,"textElements":[]}]
-        }}),
-    )
-    .await?;
-    let mut tokens = Value::Null;
-    loop {
-        let frame = read(output).await?;
-        if frame["id"] == 3 && frame.get("error").is_some() {
-            return Err("Codex rejected the prompt. Check sign-in and model access.");
-        }
-        let params = &frame["params"];
-        match frame["method"].as_str() {
-            Some("item/agentMessage/delta") => delta(tx, "text", &params["delta"]).await?,
-            Some("thread/tokenUsage/updated") => tokens = usage(&params["tokenUsage"]["total"]),
-            Some("turn/completed") => {
-                if params["turn"]["status"] != "completed" {
-                    return Err("The Codex turn failed or was interrupted. Check the account and try again.");
-                }
-                return Ok(done("end_turn", tokens));
-            }
-            _ => reject_request(input, &frame).await?,
-        }
-    }
-}
-
-async fn pi_request(input: &mut ChildStdin, output: &mut Output, frame: Value) -> TurnResult {
-    let command = frame["type"].clone();
-    send(input, frame).await?;
-    loop {
-        let reply = read(output).await?;
-        if reply["type"] == "response" && reply["command"] == command {
-            if reply["success"] != true {
-                return Err("Pi rejected the request. Check sign-in and model access.");
-            }
-            return Ok(reply["data"].clone());
-        }
-    }
-}
-
-async fn pi_turn(
-    input: &mut ChildStdin,
-    output: &mut Output,
-    model: &str,
-    prompt: &str,
-    tx: &mpsc::Sender<Value>,
-) -> TurnResult {
-    let (provider, model) = model
-        .split_once('/')
-        .ok_or("Pi models need a provider and model ID.")?;
-    pi_request(
-        input,
-        output,
-        json!({"type":"set_model","provider":provider,"modelId":model}),
-    )
-    .await?;
-    send(input, json!({"type":"prompt","message":prompt})).await?;
-    let mut tokens = Value::Null;
-    let mut failed = false;
-    loop {
-        let frame = read(output).await?;
-        match frame["type"].as_str() {
-            Some("response") if frame["command"] == "prompt" && frame["success"] != true => {
-                return Err("Pi rejected the prompt. Check sign-in and model access.");
-            }
-            Some("message_update") => {
-                let event = &frame["assistantMessageEvent"];
-                match event["type"].as_str() {
-                    Some("text_delta") => delta(tx, "text", &event["delta"]).await?,
-                    Some("thinking_delta") => delta(tx, "thinking", &event["delta"]).await?,
-                    _ => {}
-                }
-            }
-            Some("message_end") if frame["message"]["role"] == "assistant" => {
-                let message = &frame["message"];
-                failed = matches!(message["stopReason"].as_str(), Some("error" | "aborted"));
-                tokens = usage(&message["usage"]);
-            }
-            Some("agent_settled" | "agent_end") => {
-                if failed {
-                    return Err(
-                        "The Pi turn failed or was interrupted. Check the account and try again.",
-                    );
-                }
-                return Ok(done("end_turn", tokens));
-            }
+            (Some("plan"), _) => activity(tx, plan_activity(update)).await?,
             _ => {}
         }
+        Ok(None)
     }
+
+    /// Tells an ACP agent its turn was stopped and gives it a moment to stop its own work. A question
+    /// it still asks in that time is answered `cancelled`. A stopped agent is not kept, so its process
+    /// ends when the turn is dropped. For the other three protocols that is the whole stop.
+    async fn wind_down(&mut self) -> &'static str {
+        if self.protocol != Protocol::Acp {
+            return STOPPED;
+        }
+        let cancel =
+            json!({"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":self.id}});
+        if send(&mut self.input, cancel).await.is_ok() {
+            let stopped = async {
+                while let Ok(line) = next_line(&mut self.output).await {
+                    // The stop may have cut a read short, so the first line here can be the rest of a frame.
+                    let Ok(frame) = serde_json::from_str::<Value>(&line) else {
+                        continue;
+                    };
+                    if frame["id"] == self.prompt && frame.get("method").is_none() {
+                        break;
+                    }
+                    let asks = frame["method"] == "session/request_permission";
+                    let reply = if asks && !frame["id"].is_null() {
+                        let cancelled = permission_reply(&frame, json!({"outcome":"cancelled"}));
+                        send(&mut self.input, cancelled).await
+                    } else {
+                        reject_request(&mut self.input, &frame).await
+                    };
+                    if reply.is_err() {
+                        break;
+                    }
+                }
+            };
+            let _ = tokio::time::timeout(STOP_GRACE, stopped).await;
+        }
+        STOPPED
+    }
+}
+
+/// One turn in an agent. With a named conversation the agent is kept for the next turn, and an agent
+/// kept from the last one is sent only what is new: it already has the rest, with what it read and did
+/// then. So a later turn starts no process, and the agent's own provider cache still holds.
+async fn kept_turn(
+    kept: &Sessions,
+    account: &str,
+    registration: &Registration,
+    model: &str,
+    turn: &LocalTurn,
+    tx: &mpsc::Sender<Value>,
+    asker: &Asker<'_>,
+) -> TurnResult {
+    let thread = turn
+        .conversation
+        .as_ref()
+        .map(|name| (account.to_owned(), name.clone()));
+    let started = json!({"model":model,"as":registration}).to_string();
+    let mut resumed = None;
+    if let Some(thread) = &thread {
+        if let Some((mut session, news)) = kept.resume(thread, &started, &turn.messages) {
+            // A kept agent that no longer takes input is replaced by a new one.
+            if session.ask(&news).await.is_ok() {
+                resumed = Some(session);
+            }
+        }
+    }
+    let mut session = match resumed {
+        Some(session) => session,
+        None => {
+            let mut session = Session::open(registration, model).await?;
+            session.ask(&turn.prompt).await?;
+            session
+        }
+    };
+    // A turn that fails or is stopped drops the session here, which ends the agent.
+    let (done, reply) = session.hear(tx, asker).await?;
+    if let Some(thread) = thread {
+        kept.keep(
+            thread,
+            session,
+            started,
+            Place::after(&turn.messages, &reply),
+        );
+    }
+    Ok(done)
 }
 
 pub(crate) fn usage(raw: &Value) -> Value {
@@ -372,4 +770,113 @@ pub(crate) fn usage(raw: &Value) -> Value {
 
 pub(crate) fn done(stop: &str, usage: Value) -> Value {
     json!({"type":"done","stopReason": stop,"usage": usage})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn offered(kinds: &[&str]) -> Value {
+        Value::Array(
+            kinds
+                .iter()
+                .map(|kind| json!({"optionId": format!("id-{kind}"), "kind": kind}))
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn the_agents_option_never_allows_more_than_the_person_chose() {
+        let all = offered(&["allow_always", "allow_once", "reject_always", "reject_once"]);
+        assert_eq!(chosen_option(&all, Permission::Once), Some("id-allow_once"));
+        assert_eq!(
+            chosen_option(&all, Permission::Lasting),
+            Some("id-allow_always")
+        );
+        assert_eq!(
+            chosen_option(&all, Permission::Refused),
+            Some("id-reject_once")
+        );
+        assert_eq!(chosen_option(&all, Permission::Unanswered), None);
+
+        // "Once" is never widened to the agent's lasting option; a lasting answer may be narrowed.
+        assert_eq!(
+            chosen_option(&offered(&["allow_always", "reject_once"]), Permission::Once),
+            None
+        );
+        assert_eq!(
+            chosen_option(&offered(&["allow_once"]), Permission::Lasting),
+            Some("id-allow_once")
+        );
+        // One refusal is never turned into the agent's standing refusal.
+        assert_eq!(
+            chosen_option(
+                &offered(&["allow_once", "reject_always"]),
+                Permission::Refused
+            ),
+            None
+        );
+        assert_eq!(chosen_option(&Value::Null, Permission::Once), None);
+    }
+
+    #[test]
+    fn a_permission_request_is_worded_from_the_call_it_names() {
+        let mut labels = ToolLabels::new();
+        remember_tool(
+            &mut labels,
+            &json!({"type":"agent_tool","id":"c1","title":"Run tests","kind":"execute"}),
+        );
+        remember_tool(
+            &mut labels,
+            &json!({"type":"agent_tool","id":"c1","status":"in_progress"}),
+        );
+
+        let by_id = permission_ask(
+            &json!({"toolCall":{"toolCallId":"c1"},"options":[{"name":"Yes"},{"name":"No"}]}),
+            &labels,
+        );
+        assert_eq!(
+            (by_id.title.as_str(), by_id.kind.as_str()),
+            ("Run tests", "execute")
+        );
+        assert_eq!(by_id.offered, ["Yes", "No"]);
+
+        let restated = permission_ask(
+            &json!({"toolCall":{"toolCallId":"c1","title":"Run cargo test","kind":""}}),
+            &labels,
+        );
+        assert_eq!(
+            (restated.title.as_str(), restated.kind.as_str()),
+            ("Run cargo test", "execute")
+        );
+
+        let unknown = permission_ask(&json!({"toolCall":{"toolCallId":"c7"}}), &labels);
+        assert!(unknown.title.is_empty() && unknown.kind.is_empty() && unknown.offered.is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_turn_clock_stops_while_the_person_decides() {
+        let nap = |ms| tokio::time::sleep(Duration::from_millis(ms));
+
+        // The wait is longer than the whole budget, and the turn still finishes.
+        let limit = TurnLimit::new(Duration::from_millis(80));
+        let turn = async {
+            limit.paused(nap(250)).await;
+            "finished"
+        };
+        let outcome =
+            tokio::select! { outcome = turn => outcome, _ = limit.spent() => "out of time" };
+        assert_eq!(outcome, "finished");
+
+        // Once the person has answered, only what was left of the budget remains.
+        let limit = TurnLimit::new(Duration::from_millis(80));
+        let turn = async {
+            limit.paused(nap(120)).await;
+            nap(2_000).await;
+            "finished"
+        };
+        let outcome =
+            tokio::select! { outcome = turn => outcome, _ = limit.spent() => "out of time" };
+        assert_eq!(outcome, "out of time");
+    }
 }

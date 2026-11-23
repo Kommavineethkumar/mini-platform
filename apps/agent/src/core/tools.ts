@@ -3,6 +3,7 @@
 import { AGENT_APP_ID, type ActionInfo, type Mode, type ModelMessage, type ToolSpec } from "./types";
 
 const MAX_NAME = 64;
+const MAX_DESCRIPTION = 1024;
 
 /** "provider::model" so the same model id from two providers stays distinct. */
 export const modelKey = (m: { provider?: string; id: string }) => (m.provider ? `${m.provider}::${m.id}` : m.id);
@@ -169,8 +170,9 @@ export function buildTools(actions: ActionInfo[], f: ToolFilter): ToolMap {
     byName.set(name, a);
     nameOf.set(a.id, name);
     const app = a.appName ? `${a.appName}: ` : "";
-    const desc = [`${app}${a.title}.`, a.description ?? "", `[${a.id}] ${EFFECT_NOTE[a.sideEffect] ?? ""}`].filter(Boolean).join(" ");
-    specs.push({ name, description: desc.slice(0, 1024), inputSchema: toObjectSchema(a.input) });
+    const note = `[${a.id}] ${EFFECT_NOTE[a.sideEffect] ?? ""}`.trim();
+    const head = [`${app}${a.title}.`, a.description ?? ""].filter(Boolean).join(" ").slice(0, Math.max(0, MAX_DESCRIPTION - note.length - 1));
+    specs.push({ name, description: [head, note].filter(Boolean).join(" "), inputSchema: toObjectSchema(a.input) });
   }
   specs.sort((a, b) => a.name.localeCompare(b.name));
   return { specs, byName, nameOf };

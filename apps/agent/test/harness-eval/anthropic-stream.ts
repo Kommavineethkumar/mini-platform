@@ -24,15 +24,24 @@ function contentBlock(block: ContentBlock): unknown {
   }
 }
 
+function withTail<M extends { role: string; content: string | unknown[] }>(messages: M[], tail: string | undefined): (M | { role: "user"; content: string | unknown[] })[] {
+  if (!tail) return messages;
+  const block = { type: "text", text: tail };
+  const last = messages.at(-1);
+  if (last?.role === "user") return [...messages.slice(0, -1), { ...last, content: [...(typeof last.content === "string" ? [{ type: "text", text: last.content }] : last.content), block] }];
+  return [...messages, { role: "user", content: [block] }];
+}
+
 export function toAnthropicRequest(req: CompleteRequest) {
   return {
     model: req.model ?? "claude-sonnet-5-5",
     max_tokens: req.maxTokens ?? 4096,
     system: req.system,
-    messages: req.messages.map(message => ({
+    // The tail goes after the history: a text block at the end of the last user message, or a message of its own.
+    messages: withTail(req.messages.map(message => ({
       role: message.role,
       content: typeof message.content === "string" ? message.content : message.content.map(contentBlock),
-    })),
+    })), req.tail),
     ...(req.tools?.length ? { tools: req.tools.map(tool => ({ name: tool.name, description: tool.description, input_schema: tool.inputSchema })) } : {}),
     stream: true,
   };

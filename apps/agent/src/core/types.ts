@@ -47,6 +47,8 @@ export interface CompleteRequest {
   model?: string;
   system: string;
   messages: ModelMessage[];
+  /** Text that changes every turn (goal state, corrections). Sent after the history and its cache breakpoint. */
+  tail?: string;
   tools?: ToolSpec[];
   maxTokens?: number;
   /** Reasoning effort; the host picks the provider's way (adaptive, budget, `reasoning_effort`). */
@@ -78,6 +80,10 @@ export type ModelChunk =
   | { type: "tool_use_delta"; id?: string; index?: number; partialJson?: string; inputJson?: string }
   | { type: "done"; stopReason?: string; usage?: Partial<Usage> & Record<string, unknown> }
   | { type: "error"; error?: MiniError | string; message?: string }
+  /** A local agent's report on one of its own tool calls. A later report with the same id carries only what changed. */
+  | { type: "agent_tool"; id: string; title?: string; kind?: string; status?: string; text?: string }
+  /** A local agent's plan for the turn. Each one replaces the one before it. */
+  | { type: "agent_plan"; entries: { text: string; status: string }[] }
   | { type: string; [k: string]: unknown };
 
 export interface ModelInfo {
@@ -112,8 +118,10 @@ export interface Source {
 
 export interface Step {
   id: string;
-  kind: "tool" | "model";
-  /** Action id (`notes.create.v1`) for tools; model id for model turns. */
+  /** `agent` is a local agent's report on its own tool call or plan. The agent did that work with its own access:
+   * Mini did not run it and cannot check, count, undo or replay it, so it is never a `tool` step. */
+  kind: "tool" | "model" | "agent";
+  /** Action id (`notes.create.v1`) for tools; model id for model turns; `local_agent.<kind>` for an agent's report. */
   action?: string;
   toolUseId?: string;
   title: string;
@@ -150,6 +158,8 @@ export interface Step {
   simulated?: boolean;
   /** The Browser did nothing because a page dialog is open (`blocked_by_dialog`); it does not count against the step limit. */
   blocked?: boolean;
+  /** The action answered `settled: false` or `outcome: "unknown"`: it was started, and whether it took effect is not known. */
+  unsettled?: boolean;
   /** For an ask step: what it waits for (sign-in, MFA, captcha) and the question. `questions` carries several at once. */
   ask?: { prompt: string; choices?: { id: string; label: string }[]; allowText?: boolean; waitFor?: WaitFor; questions?: AskQuestionPart[] };
   /** How risky the call is, as classified before it ran. */
@@ -213,7 +223,14 @@ export interface GoalCriterion {
   id: string;
   text: string;
   met: boolean;
+  /** Written note. Goals stored before steps were tied to criteria hold only this. */
   evidence?: string;
+  /** The step of this run the harness found for the tool the model named when it marked the criterion met. */
+  evidenceStep?: string;
+  /** Action id of that step. */
+  evidenceAction?: string;
+  /** Declared on a criterion that only a written reply can show; it is met by `evidence` alone. */
+  answer?: boolean;
 }
 
 export interface Goal {
@@ -1711,3 +1728,6 @@ export interface AgentPlatform { work?: WorkAssignPort }
 
 /** Prompt 35: what a run that went through a context review actually sent, left out, or why it did not start. */
 export interface Run { consumedContext?: import("./context-review").ConsumedContext }
+
+/** Changes a finished run tried and that did not happen (`Send mail (denied)`), so its reply cannot pass them off as done. */
+export interface Run { unresolved?: string[] }

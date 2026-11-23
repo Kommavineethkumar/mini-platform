@@ -1,8 +1,11 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { criticallyDamped as sdkCurve } from "../../../../../sdk/js/src/island";
 import { MIC_CHIP } from "../../state/island";
 import { criticallyDamped, sampleCurve } from "./curve";
-import { barClip, clipInsets, clipPath, dockRect, geometry } from "./geometry";
+import { barClip, barRadius, clipInsets, clipPath, clipRadius, dockRect, geometry, LIQUID_FLOAT, stageClip } from "./geometry";
 import { ModeController, type Box, type ModeEnv } from "./modeController";
 import { globalShortcut, markRegistered, shortcut, watchShortcut } from "./hostState";
 import { DEFAULT_SHORTCUT } from "./shortcut";
@@ -47,6 +50,47 @@ describe("geometry", () => {
     const g = geometry({ winW: 300, winH: 20, sbw: 400, desktop: false, sidebarFull: false });
     expect(g.bar.w).toBe(0);
     expect(g.stage.h).toBeGreaterThanOrEqual(48);
+  });
+  it("leaves the stage unclipped once all of it shows, and nothing floats, in Classic", () => {
+    expect(full.float).toEqual({ gap: 0, radius: 0 });
+    expect(stageClip(1, full)).toBe("");
+    expect(stageClip(0.5, full)).toBe(clipPath(0.5, full));
+    expect(barRadius(full)).toBe(0);
+  });
+});
+
+describe("geometry under Liquid Glass", () => {
+  const g = geometry({ winW: 1440, winH: 900, sbw: 252, desktop: true, sidebarFull: true, float: LIQUID_FLOAT });
+  it("takes its gap and radius from liquid.css", () => {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "liquid.css"), "utf8");
+    expect(css).toContain(`--lg-gap: ${LIQUID_FLOAT.gap}px; --lg-r: ${LIQUID_FLOAT.radius}px;`);
+  });
+  it("draws the bar as a capsule the height of the band's own (32 px in the 48 px band), a gap in from every side", () => {
+    expect(g.bar).toEqual({ x: 252, y: 0, w: 1188, h: 48 }); // the box itself does not move: the app still lays out a 48 px bar
+    expect(barRadius(g)).toBe(16);
+    expect(barClip(g)).toBe("inset(8px 8px 8px 8px round 16px)");
+    expect(clipPath(0, g)).toBe("inset(8px 8px 860px 8px round 16px)");
+  });
+  it("keeps the gap all round the open stage, with the panels' corners, and stays clipped there", () => {
+    expect(clipInsets(1, g)).toEqual({ top: 8, right: 8, bottom: 8, left: 8 });
+    expect(clipRadius(1, g)).toBe(18);
+    expect(stageClip(1, g)).toBe("inset(8px 8px 8px 8px round 18px)");
+  });
+  it("moves the corner from the capsule to the panel as the stage opens", () => {
+    expect(clipRadius(0.5, g)).toBe(17);
+    expect(clipRadius(-1, g)).toBe(16);
+    expect(clipRadius(2, g)).toBe(18);
+  });
+  it("adds the kept corner to the gap on the left", () => {
+    const k = geometry({ winW: 1440, winH: 900, sbw: 252, desktop: true, sidebarFull: true, keep: 120, float: LIQUID_FLOAT });
+    expect(barClip(k)).toBe("inset(8px 8px 8px 128px round 16px)");
+  });
+  it("ignores a gap that is not a number and never lets one close the bar up", () => {
+    const at = (gap: number) => geometry({ winW: 1440, winH: 900, sbw: 252, desktop: true, sidebarFull: true, float: { gap, radius: 18 } });
+    expect(at(Number.NaN).float).toEqual({ gap: 0, radius: 0 });
+    expect(at(-4).float).toEqual({ gap: 0, radius: 0 });
+    expect(at(400).float.gap).toBe(12);
+    expect(barRadius(at(400))).toBe(12);
   });
 });
 

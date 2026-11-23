@@ -206,6 +206,11 @@ pub fn scrub_request(req: &mut Request) -> usize {
         *sys = t;
         hits += n;
     }
+    if let Some(t) = req.tail.as_mut() {
+        let (x, n) = scrub(t);
+        *t = x;
+        hits += n;
+    }
     for m in &mut req.messages {
         for b in &mut m.blocks {
             match b {
