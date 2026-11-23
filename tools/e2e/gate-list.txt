@@ -37,16 +37,19 @@ reader.e2e.mjs
 schedule.e2e.mjs
 share-review.e2e.mjs
 skill-versions.e2e.mjs
-# Added in Phase 3 Task 6 (not from the baseline): 10 of 10 and exit 0 on five real-binary runs. It opens every view with
-# the user setting Renderer = dom, because its checks read the DOM renderer's .xterm-rows (see the note at its top).
+# Added in Phase 3 Task 6 (not from the baseline): 11 of 11 and exit 0 on three real-binary runs (round 0's 10-check
+# version: six runs). Its first check opens Terminal with default settings (WebGL here) and reads the prompt and a
+# command's output from xterm's buffer, plus a not-blank canvas; the rest open views with Renderer = dom and read the DOM
+# renderer's .xterm-rows (see the note at its top).
 terminal.e2e.mjs
 
 # Not in the gate yet
 # capital.e2e.mjs       baseline: 1 of 5 fails; weekly patterns text (getByText('1 closed hours')) timed out.
 # focus.e2e.mjs         baseline: 2 of 3 fail; getByText('Add a custom preset') timed out.
 # shell-focus.e2e.mjs   baseline: script TypeError on a missing dev.mini.terminal frame; no check ran. Task 6: runs now (the
-#                       frame is read through its own CDP session); 6 of 7 probes pass, then the system Chrome is ended by a
-#                       SIGTERM from outside ~30 s after launch on the dev Mac (a bare Playwright Chrome dies the same way).
+#                       frame is read through its own CDP session); 6 of 7 probes pass, then the system Chrome exits ~30 s
+#                       after launch, logging "Handling shutdown for signal 15". Cause unknown (the sender was not traced);
+#                       a bare Playwright Chrome with no Mini host ended the same way on the dev Mac.
 # collab.e2e.mjs        baseline: fails in every run (bot-schedule-catchup fails every time; canvas-big-move is intermittent).
 # canvas-perf.mjs       a benchmark that writes a summary, not a pass/fail test.
 # relay-efficiency.e2e.mjs  opens a real Cloudflare quick tunnel; needs a public network service.

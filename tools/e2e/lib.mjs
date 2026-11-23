@@ -60,9 +60,16 @@ export async function startRealHost(binary) {
  *  `settings`: the app's saved settings the shell hands the app in `init`, as Mini's shell does (the fake shell otherwise sends `{}`). */
 function shellPage(context, workspaceId, settings) {
   let html = readFileSync(join(here, "../dev-host/shell.html"), "utf8");
-  if (settings) html = html.replace("settings: {} })", `settings: ${JSON.stringify(settings)} })`);
-  if (context) return html.replace('context: { workspace: "local:dev" }', `context: ${JSON.stringify(context)}`);
-  return html.replace('workspace: "local:dev"', `workspace: ${JSON.stringify(workspaceId)}`);
+  // Each swap must find its marker exactly once: a shell.html edit that moves one must fail here, not run the app unpointed.
+  const swap = (marker, value) => {
+    const n = html.split(marker).length - 1;
+    if (n !== 1) throw new Error(`tools/dev-host/shell.html: expected the marker ${JSON.stringify(marker)} once, found it ${n} times`);
+    html = html.replace(marker, value);
+  };
+  if (settings) swap("settings: {} })", `settings: ${JSON.stringify(settings)} })`);
+  if (context) swap('context: { workspace: "local:dev" }', `context: ${JSON.stringify(context)}`);
+  else swap('workspace: "local:dev"', `workspace: ${JSON.stringify(workspaceId)}`);
+  return html;
 }
 
 export async function setup() {
