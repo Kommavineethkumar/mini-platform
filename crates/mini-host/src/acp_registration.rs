@@ -5,6 +5,20 @@ use std::{process::Stdio, time::Duration};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 
+/// The protocol a registered runtime speaks on its standard input and output.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Protocol {
+    /// Agent Client Protocol. Every runtime speaks this unless it is one of the three below, and it is
+    /// the only one that keeps its session, reports its tool calls and asks before acting.
+    Acp,
+    /// Claude Code's stream-json, when `claude` is registered with no arguments.
+    Claude,
+    /// Pi's RPC mode (`--mode rpc`).
+    Pi,
+    /// Codex's app server (`app-server`).
+    Codex,
+}
+
 #[derive(Deserialize, Serialize)]
 pub struct Registration {
     pub name: String,
@@ -93,8 +107,17 @@ impl Registration {
         Some(name.strip_suffix(".exe").unwrap_or(name))
     }
 
-    pub(crate) fn is_claude(&self) -> bool {
-        self.executable_name() == Some("claude") && self.args.is_empty()
+    /// Which protocol this runtime speaks, decided here and nowhere else, from how it is started.
+    pub(crate) fn protocol(&self) -> Protocol {
+        if self.executable_name() == Some("claude") && self.args.is_empty() {
+            Protocol::Claude
+        } else if self.args.windows(2).any(|args| args == ["--mode", "rpc"]) {
+            Protocol::Pi
+        } else if self.args.first().is_some_and(|arg| arg == "app-server") {
+            Protocol::Codex
+        } else {
+            Protocol::Acp
+        }
     }
 
     pub(crate) fn configured_command(&self) -> Command {
@@ -163,19 +186,14 @@ impl Registration {
         Vec::new()
     }
 
-    pub(crate) fn is_pi(&self) -> bool {
-        self.args.windows(2).any(|args| args == ["--mode", "rpc"])
-    }
-
-    pub(crate) fn is_codex(&self) -> bool {
-        self.args.first().is_some_and(|arg| arg == "app-server")
-    }
-
     async fn inspect(&self) -> Result<Status, &'static str> {
+        let protocol = self.protocol();
         let mut command = self.command();
         command.current_dir(std::env::temp_dir());
-        if self.is_claude() {
-            crate::claude_runtime::configure(&mut command);
+        match protocol {
+            Protocol::Claude => crate::claude_runtime::configure(&mut command),
+            Protocol::Pi => crate::pi_runtime::configure(&mut command),
+            Protocol::Codex | Protocol::Acp => {}
         }
         let mut child = command.spawn().map_err(|_| {
             "Could not start the ACP executable. Check that it is installed and on the host's PATH."
@@ -183,10 +201,10 @@ impl Registration {
         let mut input = child.stdin.take().ok_or("Could not open ACP input.")?;
         let stdout = child.stdout.take().ok_or("Could not open ACP output.")?;
         let mut output = BufReader::new(stdout).take(4 * 1024 * 1024);
-        if self.is_claude() {
+        if protocol == Protocol::Claude {
             return crate::claude_runtime::inspect(&mut input, &mut output).await;
         }
-        if self.is_pi() {
+        if protocol == Protocol::Pi {
             input
                 .write_all(b"{\"id\":1,\"type\":\"get_available_models\"}\n")
                 .await
@@ -230,7 +248,7 @@ impl Registration {
             }
         }
         let cwd = std::env::temp_dir();
-        if self.is_codex() {
+        if protocol == Protocol::Codex {
             rpc(
                 &mut input,
                 &mut output,
@@ -463,6 +481,34 @@ pub(crate) fn parse_timestamp(raw: &Value) -> Option<u64> {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_protocol_is_decided_by_how_the_runtime_is_started() {
+        let started = |command: &str, args: &[&str]| {
+            Registration {
+                name: "Example account".into(),
+                profile: None,
+                allow_turns: false,
+                command: command.into(),
+                args: args.iter().map(|arg| arg.to_string()).collect(),
+            }
+            .protocol()
+        };
+        assert_eq!(started("claude", &[]), Protocol::Claude);
+        assert_eq!(started("/usr/local/bin/claude", &[]), Protocol::Claude);
+        assert_eq!(started("pi", &["--mode", "rpc"]), Protocol::Pi);
+        assert_eq!(started("codex", &["app-server"]), Protocol::Codex);
+        // Anything else is an ACP agent, and so is Claude Code started through an ACP adapter.
+        assert_eq!(started("claude", &["--acp"]), Protocol::Acp);
+        assert_eq!(started("gemini", &["--experimental-acp"]), Protocol::Acp);
+        assert_eq!(started("my-harness", &[]), Protocol::Acp);
+        // The words have to be where the runtime reads them, not merely present.
+        assert_eq!(started("pi", &["rpc", "--mode"]), Protocol::Acp);
+        assert_eq!(
+            started("codex", &["--verbose", "app-server"]),
+            Protocol::Acp
+        );
+    }
 
     #[tokio::test]
     async fn negotiates_acp_and_reports_offered_authentication() {

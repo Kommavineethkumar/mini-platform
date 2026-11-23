@@ -81,6 +81,8 @@ pub struct HostState {
     pub app_sessions: Mutex<HashMap<String, Vec<Value>>>,
     /// Task id → owner (`app:<id>` or `external:<agentId>`), first agentic user wins (CR: endTask).
     pub task_owners: Mutex<HashMap<String, String>>,
+    /// ACP agents kept for the next turn of their conversations (acp_session.rs).
+    pub(crate) acp_sessions: crate::acp_session::Sessions,
     pub shell_token: String,
     pub cli_token: String,
     pub ui_dir: Option<PathBuf>,

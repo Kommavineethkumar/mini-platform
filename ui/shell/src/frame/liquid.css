@@ -42,7 +42,39 @@
 :root[data-material="liquid"] .tb-lead .tb-title { padding-right: 8px; }
 :root[data-material="liquid"] .tb-right:empty { display: none; }
 :root[data-material="liquid"] .island-wrap[data-glass],
-:root[data-material="liquid"] .island.rest[data-glass] { background: transparent; box-shadow: none; }
+:root[data-material="liquid"] .island.rest[data-glass] { background: transparent; }
+/* The pill's words are the smallest text on glass and the capsule is the smallest panel, so at rest they take the full
+   ink at the title's weight instead of Classic's quieter secondary ink: Mini, Voice and the resting pill read at a
+   glance over any picture. Hover has nothing left to brighten, so it shows as the kit's hover wash. */
+:root[data-material="liquid"] .island-wrap[data-glass] .island,
+:root[data-material="liquid"] .island-wrap[data-glass] .voice,
+:root[data-material="liquid"] .island.rest[data-glass] { color: var(--ink); }
+:root[data-material="liquid"] .island-wrap[data-glass] .island .isl-idle-t,
+:root[data-material="liquid"] .island-wrap[data-glass] .voice { font-weight: 600; }
+:root[data-material="liquid"] .island-wrap[data-glass] .island:hover,
+:root[data-material="liquid"] .island-wrap[data-glass] .voice:hover,
+:root[data-material="liquid"] .island.rest[data-glass]:hover { background: var(--hover); }
+:root[data-material="liquid"] .island-wrap[data-glass] .island:not(:only-child) { border-radius: 999px 0 0 999px; }
+
+/* The edge: every glass panel of the shell is outlined by the same hairline, drawn here because the glass's own edge
+   light is white only and so vanishes where a light panel meets a bright wallpaper (and a dark one a dark wallpaper).
+   It is a ring just outside the panel, so nothing the panel holds can cover it, in the theme's ink so it is the one
+   colour that always differs from the panel's floor. Increase Contrast makes it a solid line. */
+:root[data-material="liquid"] .shell { --lg-edge: 0 0 0 .5px rgba(0,0,0,.28); }
+:root[data-material="liquid"].dark .shell { --lg-edge: 0 0 0 .5px rgba(255,255,255,.3); }
+@media (prefers-contrast: more) {
+  :root[data-material="liquid"] .shell { --lg-edge: 0 0 0 1px rgba(0,0,0,.6); }
+  :root[data-material="liquid"].dark .shell { --lg-edge: 0 0 0 1px rgba(255,255,255,.6); }
+}
+:root[data-material="liquid"][data-contrast="more"] .shell { --lg-edge: 0 0 0 1px rgba(0,0,0,.6); }
+:root[data-material="liquid"][data-contrast="more"].dark .shell { --lg-edge: 0 0 0 1px rgba(255,255,255,.6); }
+:root[data-material="liquid"] .shell [data-glass] { box-shadow: var(--lg-edge); }
+/* A Voice session's bar is not glass: the app paints its own dark surface, in both themes. It floats as one capsule across the
+   band (the clip in voice/geometry.ts, same gap, same height as the capsules it replaces), and gets the dark panels' edge so it
+   does not melt into a dark wallpaper. Inside the capsule, because the clip cuts anything outside it. */
+:root[data-material="liquid"] .vi-host[data-box="band"]::after { content: ""; position: absolute; inset: var(--lg-gap); border-radius: 999px; pointer-events: none; box-shadow: inset 0 0 0 .5px rgba(255,255,255,.3); }
+@media (prefers-contrast: more) { :root[data-material="liquid"] .vi-host[data-box="band"]::after { box-shadow: inset 0 0 0 1px rgba(255,255,255,.6); } }
+:root[data-material="liquid"][data-contrast="more"] .vi-host[data-box="band"]::after { box-shadow: inset 0 0 0 1px rgba(255,255,255,.6); }
 
 /* The stage: inset on its three free sides (the band's capsules keep the gap above it), rounded all round. */
 :root[data-material="liquid"] .shell:not([data-stage="full-skin"]) .main {

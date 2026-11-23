@@ -113,13 +113,10 @@ export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 export interface NoProgressOptions {
   /** Identical failing tool calls in a row that count as stuck (default 4). */
   maxRepeatedFailures?: number;
-  /** Identical tool-less replies in a row that count as stuck (default 3). */
-  maxRepeatedReplies?: number;
 }
 
-const normalizeReply = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase().slice(0, 2_000);
-
-function stableKey(action: string, input: unknown): string {
+/** One key per action and input: the same call made twice has the same key. */
+export function stableKey(action: string, input: unknown): string {
   try {
     return `${action}\u0000${JSON.stringify(input ?? null)}`;
   } catch {
@@ -128,9 +125,11 @@ function stableKey(action: string, input: unknown): string {
 }
 
 /**
- * Notices a run that is going in circles: the same failing tool call over and over, or the same reply without any tool
- * use. A success or a different call resets the failure count. Successful outcomes also feed the stall detector;
- * checkStall gives one correction before stopping. `stuck` stays set once reached, with the reason in words.
+ * Notices a run that is going in circles: the same failing tool call over and over. A success or a different call
+ * resets the failure count. Successful outcomes also feed the stall detector; checkStall gives one correction before
+ * stopping. `stuck` stays set once reached, with the reason in words. Replies without tool use need no check here:
+ * every path that asks the model to go on after one is bounded (one verify nudge, the stop hook's retry limit, and a
+ * goal that stops as `stalled` when the same final reply comes back).
  */
 export class NoProgressDetector {
   readonly stall = new StallDetector();
@@ -138,16 +137,12 @@ export class NoProgressDetector {
   /** `stall.stateChanges` when the note was given: progress after it ends that episode. */
   private noteAt = 0;
   private readonly maxFailures: number;
-  private readonly maxReplies: number;
   private failKey: string | undefined;
   private failCount = 0;
-  private replyKey: string | undefined;
-  private replyCount = 0;
   reason: string | undefined;
 
   constructor(o: NoProgressOptions = {}) {
     this.maxFailures = Math.max(2, Math.floor(o.maxRepeatedFailures ?? 4));
-    this.maxReplies = Math.max(2, Math.floor(o.maxRepeatedReplies ?? 3));
   }
 
   get stuck(): boolean {
@@ -160,8 +155,6 @@ export class NoProgressDetector {
 
   /** Record a tool call's outcome. Returns true once the run is stuck. */
   noteToolCall(action: string, input: unknown, isError: boolean, outcome?: { result: unknown; info?: Pick<ActionInfo, "sideEffect"> }): boolean {
-    this.replyKey = undefined;
-    this.replyCount = 0;
     if (!isError) {
       if (outcome) this.stall.noteToolCall(action, input, outcome.result, outcome.info);
       this.failKey = undefined;
@@ -192,30 +185,11 @@ export class NoProgressDetector {
     }
   }
 
-  /** Record an assistant reply. Replies with tool use reset the repeat count. Returns true once the run is stuck. */
-  noteReply(text: string, hadTools: boolean): boolean {
-    if (hadTools) {
-      this.replyKey = undefined;
-      this.replyCount = 0;
-      return this.stuck;
-    }
-    const key = normalizeReply(text);
-    if (key && key === this.replyKey) this.replyCount++;
-    else {
-      this.replyKey = key || undefined;
-      this.replyCount = key ? 1 : 0;
-    }
-    if (this.replyCount >= this.maxReplies && !this.reason) this.reason = `The agent gave the same reply ${this.replyCount} times without doing anything.`;
-    return this.stuck;
-  }
-
   reset(): void {
     this.stall.reset();
     this.correctiveNote = undefined;
     this.failKey = undefined;
     this.failCount = 0;
-    this.replyKey = undefined;
-    this.replyCount = 0;
     this.reason = undefined;
   }
 }

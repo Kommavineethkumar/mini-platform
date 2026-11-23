@@ -3,7 +3,7 @@
 //  - HARNESS_FAKE_MODE=deny refuses them (proves the live suite stays offline unless fully approved);
 //  - HARNESS_FAKE_MODE=scripted serves HARNESS_FAKE_SCRIPT, a JSON map of scenario prompt -> per-call replies that
 //    the test pre-encoded as Anthropic SSE ({ plain, correction? }; `correction` is served once the harness has
-//    appended its stall-correction text to the system prompt).
+//    put its stall-correction text at the end of the request).
 // It also fails a call that replays thinking blocks after the system prompt or tools changed, because signed
 // thinking is bound to them.
 const childProcess = require("node:child_process");
@@ -22,7 +22,7 @@ const script = process.env.HARNESS_FAKE_SCRIPT ? JSON.parse(readFileSync(process
 const firstUserText = messages => {
   const first = messages.find(m => m.role === "user");
   if (!first) return "";
-  return typeof first.content === "string" ? first.content : first.content.filter(b => b.type === "text").map(b => b.text).join("");
+  return typeof first.content === "string" ? first.content : (first.content.find(b => b.type === "text")?.text ?? ""); // the per-turn tail is a later block
 };
 
 globalThis.fetch = async (_url, init) => {
@@ -39,7 +39,6 @@ globalThis.fetch = async (_url, init) => {
   const n = calls.get(key) ?? 0;
   calls.set(key, n + 1);
   const reply = replies[Math.min(n, replies.length - 1)];
-  const system = typeof request.system === "string" ? request.system : JSON.stringify(request.system);
-  const body = reply.correction && system.includes(reply.marker) ? reply.correction : reply.plain;
+  const body = reply.correction && JSON.stringify(request.messages.at(-1) ?? "").includes(reply.marker) ? reply.correction : reply.plain;
   return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
 };

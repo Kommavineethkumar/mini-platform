@@ -25,7 +25,7 @@ import { playbookRunOptions } from "../core/playbook-run";
 import type { PreparedPlaybookRun } from "../core/playbooks";
 import { hasLaunch, mergeAttachments, parseLaunch, stricterMode, type Launch } from "../core/launch";
 import { splitFiles } from "../core/files";
-import { MemoryEngine, type ChatForget, type MemoryContext, type MemoryType, type SaveResult, type ScopeKind } from "../core/memory";
+import { MemoryEngine, runDream, type ChatForget, type MemoryContext, type MemoryType, type SaveResult, type ScopeKind } from "../core/memory";
 import { readSettings } from "../core/settings";
 import { parseSlash, skillAttachment } from "../core/skills";
 import { AgentStore, K, convSummary, titleFrom } from "../core/store";
@@ -70,6 +70,8 @@ const SLOT_SAVE_MS = 400;
 /** A new chat that became a chat is read again after these delays if its saved copy cannot be read. */
 const BIND_RETRY_MS = [300, 1_000, 3_000];
 const idleSession = (): SessionState => ({ running: false, queue: [] });
+/** "1 change", "3 changes". */
+export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 /** A session whose messages may still go out on their own: a turn going (or waiting for a slot), or a steer admitted. */
 const busySession = (st: SessionState) => st.running || !!st.steered?.length;
 /** How long a cancel of a queued bot message waits before asking for the bot's claim again (`cancelBotQueued`). */
@@ -320,7 +322,8 @@ export class Controller {
       mode: () => this.state.mode,
     });
     const cfg = readSettings(init.settings);
-    this.memory = new MemoryEngine({ kv: platform.store, person: platform.personStore, config: cfg.memoryConfig });
+    // Read on use: a setting changed while the app is open (who may tidy, what follows the person) applies to the sheet at once.
+    this.memory = new MemoryEngine({ kv: platform.store, person: platform.personStore, config: () => readSettings(this.mini.settings).memoryConfig, tz: -new Date().getTimezoneOffset() });
     this.slots = new RunSlots(() => readSettings(this.mini.settings).maxRuns);
     this.unsent = new UnsentStore(platform.store, {
       owned: () => this.ownedUnsent(),
@@ -352,7 +355,7 @@ export class Controller {
       effort: effortFor(cfg.thinking),
       skills: [],
       compacting: false,
-      memory: { open: false, loading: false, items: [], personWide: false, ctx: {} },
+      memory: { open: false, loading: false, items: [], files: [], commits: [], personWide: false, ctx: {} },
       contexts: null,
       ensemble: false,
       interactionMode: cfg.interactionMode,
@@ -2334,11 +2337,59 @@ export class Controller {
 
   async loadMemory() {
     const ctx = this.memoryContext();
+    // The names the notes do not hold: a chat's title and a project's name head their files.
+    const names = {
+      chats: Object.fromEntries(this.state.convs.map((c) => [c.id, c.title])),
+      // The host's list when it has one; otherwise the name each chat carries for its project.
+      projects: Object.fromEntries([
+        ...this.state.convs.flatMap((c) => (c.projectId && c.project ? [[c.projectId, c.project] as const] : [])),
+        ...(this.state.contexts ?? []).flatMap((w) => w.projects.map((p) => [p.id, p.name] as const)),
+      ]),
+    };
     try {
-      const [mine, others] = await Promise.all([this.memory.items(ctx, { all: true }), this.memory.allProjects(ctx)]);
-      this.set({ memory: { ...this.state.memory, loading: false, items: [...mine, ...others], personWide: this.memory.hasPerson, ctx, error: undefined } });
+      const { items: mine, others, files, commits } = await this.memory.sheet(ctx, { names });
+      this.set({ memory: { ...this.state.memory, loading: false, items: [...mine, ...others], files, commits, personWide: this.memory.hasPerson, ctx, error: undefined } });
     } catch (e) {
       this.set({ memory: { ...this.state.memory, loading: false, error: errMessage(e) } });
+    }
+  }
+
+  /**
+   * "Tidy now": one Dream pass over what this chat can see, whether or not one ran today. It follows the setting:
+   * it changes notes when tidying is set to apply, and only suggests when it is set to ask first.
+   */
+  async tidyMemory(): Promise<void> {
+    if (this.state.memory.tidying) return;
+    const cfg = readSettings(this.mini.settings);
+    const say = (error: string | undefined, notice?: string) => this.set({ memory: { ...this.state.memory, tidying: false, error, notice, undo: undefined } });
+    if (!cfg.memory) return say("Memory is off in the Agent's settings.");
+    if (cfg.memoryConfig.dream === "off") return say("Tidying is off in the Agent's settings.");
+    if (!this.state.model) return say("Add a model in Settings › Models first.");
+    // The chat's provider; `memoryDreamModel`, when set, replaces the model inside the pass.
+    const pm = parseModelKey(this.state.model);
+    this.set({ memory: { ...this.state.memory, tidying: true, error: undefined, notice: undefined } });
+    const out = await runDream(this.memory, (req, signal) => this.platform.complete(req, signal), this.memoryContext(), { provider: pm.provider, model: pm.model, force: true });
+    await this.loadMemory();
+    if (out.error) return say(`The tidy pass did not finish: ${out.error}`);
+    if (out.skipped === "busy") return say(undefined, "A tidy pass is already running.");
+    if (out.skipped || !out.result) return say(undefined, "Nothing to tidy yet.");
+    const { applied, proposed, pages } = out.result;
+    const parts = [
+      applied.length ? `${plural(applied.length, "change")} made` : "",
+      proposed.length ? `${plural(proposed.length, "suggestion")} waiting under Suggested` : "",
+      pages.length ? "the summary was rewritten" : "",
+    ].filter(Boolean);
+    say(undefined, parts.length ? `Tidied: ${parts.join(", ")}.` : "Tidied. Nothing needed changing.");
+  }
+
+  /** Take back one whole tidy pass. What the person changed since stays as they made it. */
+  async undoTidy(run: string): Promise<void> {
+    try {
+      const n = await this.memory.undoRun(run, this.memoryContext());
+      await this.loadMemory();
+      this.set({ memory: { ...this.state.memory, error: undefined, undo: undefined, notice: n ? `Took back ${plural(n, "change")} from that tidy.` : "Nothing left to take back: those notes were changed since." } });
+    } catch (e) {
+      this.set({ memory: { ...this.state.memory, error: errMessage(e) } });
     }
   }
 

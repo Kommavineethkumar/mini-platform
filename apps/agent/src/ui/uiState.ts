@@ -3,7 +3,7 @@
 import type { FollowUp, Queued, SessionState } from "../core/loop";
 import type { BotMailRecord, MailOffReason } from "../core/mail";
 import type { AcceptsFrom, WorkTask } from "../core/work";
-import type { MemoryContext, MemoryItem } from "../core/memory";
+import type { Commit, MemoryContext, MemoryFile, MemoryItem } from "../core/memory";
 import type { ActionInfo, BudgetQuestion, ContextAttachment, ContextBreakdown, Conversation, ConversationSummary, DeadLetterEntry, InteractionMode, Mode, ModelInfo, PromptTemplate, ProviderGroup, QueuedMessage, Run, RunSummary, SkillInfo, Thinking } from "../core/types";
 import type { EffortLevel } from "@mini/kit";
 import type { TaskGraph } from "../core/task-graph";
@@ -106,6 +106,12 @@ export interface MemorySheetState {
   notice?: string;
   /** The last change that can be undone. */
   undo?: { id: string; text: string };
+  /** The same notes as a folder of files, as the agent reads them. */
+  files: MemoryFile[];
+  /** What changed and when, newest first. */
+  commits: Commit[];
+  /** A tidy pass asked for from the sheet is running. */
+  tidying?: boolean;
 }
 
 /** The open bot's responsibilities: Recipes routines that send it a message on a schedule. */

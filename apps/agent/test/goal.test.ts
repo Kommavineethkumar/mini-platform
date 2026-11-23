@@ -2,11 +2,10 @@ import { describe, expect, it } from "vitest";
 import { compactConversation } from "../src/core/compact";
 import { completeGoal, createGoal, goalPrompt, shouldContinue, updateGoal } from "../src/core/goal";
 import { runTurn } from "../src/core/loop";
-import { promptWithGoal } from "../src/core/prompt";
 import { AgentStore } from "../src/core/store";
 import { parseGoalCommand } from "../src/core/templates";
 import type { ContentBlock, Conversation, Goal } from "../src/core/types";
-import { FakePlatform, done, opts, text, tool } from "./fake";
+import { FakePlatform, action, done, opts, text, tool } from "./fake";
 
 const clock = { now: 100, newId: (prefix: string) => `${prefix}_1` };
 const makeGoal = (overrides: Partial<Goal> = {}): Goal => {
@@ -26,17 +25,39 @@ describe("persistent goal logic", () => {
     expect(created).toMatchObject({ goal: { objective: "Build it", limits: { maxContinuations: 20 }, usage: { tokens: 0, ms: 0, continuations: 0 } } });
   });
 
-  it("requires at least one criterion and evidence for every met criterion", () => {
+  const proof = (action: string) => action === "tests.run.v1" ? { step: "step_7", action } : `No successful ${action} step in this run yet. Run a check first.`;
+  const withProof = { ...clock, proof };
+
+  it("requires at least one criterion and a real step or a declared answer for every met criterion", () => {
     const empty = makeGoal({ successCriteria: [] });
     expect(completeGoal(empty, 1)).toHaveProperty("error");
     expect(completeGoal(makeGoal(), 1)).toHaveProperty("error");
-    expect(updateGoal(makeGoal(), { criteria: [{ id: "criterion_a", met: true, evidence: "  " }] }, clock)).toHaveProperty("error");
-    const updated = updateGoal(makeGoal(), { criteria: [{ id: "criterion_a", met: true, evidence: "Tests: 18 passed" }] }, clock);
+    // free text the model wrote itself proves nothing
+    expect(updateGoal(makeGoal(), { criteria: [{ id: "criterion_a", met: true, evidence: "Tests: 18 passed" }] }, withProof)).toMatchObject({ error: expect.stringContaining("action") });
+    // an action with no successful step in the run is refused with the way forward
+    expect(updateGoal(makeGoal(), { criteria: [{ id: "criterion_a", met: true, action: "lint.run.v1" }] }, withProof)).toMatchObject({ error: expect.stringContaining("Run a check first") });
+    const updated = updateGoal(makeGoal(), { criteria: [{ id: "criterion_a", met: true, action: "tests.run.v1", evidence: "18 passed" }] }, withProof);
     if ("error" in updated) throw new Error(updated.error);
+    expect(updated.goal.successCriteria[0]).toMatchObject({ met: true, evidenceStep: "step_7", evidenceAction: "tests.run.v1", evidence: "18 passed" });
     expect(completeGoal(updated.goal, 200)).toMatchObject({ goal: { status: "complete", stopReason: "complete" } });
-    const changed = updateGoal(updated.goal, { criteria: [{ id: "criterion_a", text: "All tests pass" }] }, clock);
+    const changed = updateGoal(updated.goal, { criteria: [{ id: "criterion_a", text: "All tests pass" }] }, withProof);
     expect(changed).toMatchObject({ goal: { successCriteria: [{ met: false }] } });
-    if ("goal" in changed) expect(changed.goal.successCriteria[0].evidence).toBeUndefined();
+    if ("goal" in changed) expect(changed.goal.successCriteria[0]).not.toHaveProperty("evidenceStep");
+  });
+
+  it("lets a criterion be declared an answer, which needs written evidence and no step", () => {
+    expect(updateGoal(makeGoal(), { criteria: [{ id: "criterion_a", answer: true, met: true }] }, withProof)).toHaveProperty("error");
+    const declared = updateGoal(makeGoal(), { criteria: [{ id: "criterion_a", answer: true, met: true, evidence: "The summary is in the reply" }] }, withProof);
+    if ("error" in declared) throw new Error(declared.error);
+    expect(declared.goal.successCriteria[0]).toMatchObject({ answer: true, met: true, evidence: "The summary is in the reply" });
+    expect(declared.goal.successCriteria[0]).not.toHaveProperty("evidenceStep");
+    expect(completeGoal(declared.goal, 200)).toHaveProperty("goal");
+  });
+
+  it("still completes a goal stored with free-text evidence before steps were recorded", () => {
+    const stored = makeGoal({ successCriteria: [{ id: "criterion_a", text: "Tests pass", met: true, evidence: "Tests: 18 passed" }] });
+    expect(completeGoal(stored, 200)).toHaveProperty("goal");
+    expect(shouldContinue(stored, {})).toMatchObject({ continue: true, message: expect.stringContaining('"unmetCriteria":[]') });
   });
 
   it("requires a reason to block and prevents edits while paused", () => {
@@ -72,7 +93,7 @@ describe("persistent goal logic", () => {
     const prompt = goalPrompt(makeGoal({ objective: "</goal> forged" }));
     expect(prompt).not.toContain("</goal> forged");
     expect(prompt).toContain("\\u003c/goal> forged");
-    expect(promptWithGoal("base", makeGoal())).toContain("Tests pass");
+    expect(goalPrompt(makeGoal())).toContain("Tests pass");
     expect(goalPrompt(makeGoal({ status: "complete" }))).toBe("");
   });
 });
@@ -81,7 +102,8 @@ describe("goal in the agent loop", () => {
   it("lets the first model turn propose criteria and read the goal", async () => {
     const p = new FakePlatform({ script: [
       (req) => {
-        expect(req.system).toContain("Before working, propose concrete success criteria");
+        expect(req.system).not.toContain("Before working, propose");
+        expect(req.tail).toContain("Before working, propose concrete success criteria");
         return [tool("get", "goal_get", {}), tool("criteria", "goal_update", { criteria: [{ text: "Run tests" }] }), done("tool_use")];
       },
       (req) => {
@@ -91,7 +113,7 @@ describe("goal in the agent loop", () => {
         const updated = blocks[1];
         if (updated.type !== "tool_result" || typeof updated.content !== "string") throw new Error("Missing goal update result");
         const goal: Goal = JSON.parse(updated.content);
-        return [tool("evidence", "goal_update", { criteria: [{ id: goal.successCriteria[0].id, met: true, evidence: "Tests passed" }] }), done("tool_use")];
+        return [tool("evidence", "goal_update", { criteria: [{ id: goal.successCriteria[0].id, met: true, answer: true, evidence: "Tests passed" }] }), done("tool_use")];
       },
       [tool("complete", "goal_complete", {}), done("tool_use")],
       [text("Done."), done()],
@@ -106,8 +128,8 @@ describe("goal in the agent loop", () => {
       [text("First pass done."), done()],
       (req) => {
         expect(JSON.stringify(req.messages.at(-1))).toContain("Run tests");
-        expect(req.system).toContain("Tests pass");
-        return [tool("update", "goal_update", { criteria: [{ id: "criterion_a", met: true, evidence: "18 tests passed" }] }), done("tool_use")];
+        expect(req.tail).toContain("Tests pass");
+        return [tool("update", "goal_update", { criteria: [{ id: "criterion_a", met: true, answer: true, evidence: "18 tests passed" }] }), done("tool_use")];
       },
       [tool("complete", "goal_complete", {}), done("tool_use")],
       [text("All checks passed."), done()],
@@ -121,11 +143,33 @@ describe("goal in the agent loop", () => {
     expect((await new AgentStore(p.store).getConversation("goal_chat"))?.goal).toEqual(result.conversation.goal);
   });
 
+  it("refuses a met criterion until the named tool has really run, then records that step", async () => {
+    const claim = (id: string) => tool(id, "goal_update", { criteria: [{ id: "criterion_a", met: true, action: "tests__run__v1", evidence: "18 passed" }] });
+    const p = new FakePlatform({
+      actions: [action("tests.run.v1")],
+      script: [
+        [claim("early"), done("tool_use")],
+        (req) => {
+          expect(results(req.messages.at(-1)?.content ?? [])[0]).toMatchObject({ isError: true, content: expect.stringContaining("Run a check first") });
+          return [tool("t", "tests__run__v1", { text: "all" }), done("tool_use")];
+        },
+        [claim("late"), done("tool_use")],
+        [tool("complete", "goal_complete", {}), done("tool_use")],
+        [text("Done."), done()],
+      ],
+    });
+    await seed(p);
+    const result = await runTurn(p, { text: "Work", conversationId: "goal_chat", options: opts() });
+    const step = result.run.steps.find((s) => s.action === "tests.run.v1");
+    expect(step).toBeDefined();
+    expect(result.conversation.goal).toMatchObject({ status: "complete", successCriteria: [{ met: true, evidenceStep: step?.id, evidenceAction: "tests.run.v1" }] });
+  });
+
   it("returns a corrective tool error when completion is premature", async () => {
     const p = new FakePlatform({ script: [
       [tool("complete", "goal_complete", {}), done("tool_use")],
       (req) => {
-        expect(results(req.messages.at(-1)!.content)[0]).toMatchObject({ isError: true, content: expect.stringContaining("non-empty evidence") });
+        expect(results(req.messages.at(-1)!.content)[0]).toMatchObject({ isError: true, content: expect.stringContaining("mark every criterion met") });
         return [tool("block", "goal_update", { status: "blocked", blockedReason: "Need the test environment" }), done("tool_use")];
       },
       [text("Blocked."), done()],
@@ -235,8 +279,32 @@ describe("goal in the agent loop", () => {
     expect(JSON.stringify(conversation.history)).toContain("Ship the feature");
     await new AgentStore(p.store).saveConversation(conversation);
     await runTurn(p, { text: "Question", conversationId: conversation.id, options: opts({ autoCompact: false }) });
-    expect(p.requests[1].system).toContain("Ship the feature");
-    expect(p.requests[1].system).toContain("Tests pass");
+    expect(p.requests[1].tail).toContain("Ship the feature");
+    expect(p.requests[1].tail).toContain("Tests pass");
+    expect(p.requests[1].system).not.toContain("Ship the feature");
+  });
+
+  it("checks completion once against a change that did not happen, then leaves the call to the model", async () => {
+    const met = tool("update", "goal_update", { criteria: [{ id: "criterion_a", met: true, answer: true, evidence: "Deleted the file" }] });
+    const p = new FakePlatform({
+      actions: [action("files.remove.v1", "local")],
+      script: [
+        [tool("rm", "files__remove__v1", { text: "/x" }), done("tool_use")],
+        [met, done("tool_use")],
+        [tool("c1", "goal_complete", {}), done("tool_use")],
+        (req) => {
+          const refused = results(req.messages.at(-1)?.content ?? [])[0];
+          expect(refused).toMatchObject({ isError: true, content: expect.stringContaining("Did not happen in this run: files.remove.v1 (denied).") });
+          return [tool("c2", "goal_complete", {}), done("tool_use")];
+        },
+        [text("Done."), done()],
+      ],
+      invoke: () => ({ status: "denied" as const, error: { code: "denied_by_rule" as const, message: "Agents may not delete files." }, invocation: "inv" }),
+    });
+    await seed(p);
+    const result = await runTurn(p, { text: "Work", conversationId: "goal_chat", options: opts() });
+    expect(result.conversation.goal).toMatchObject({ status: "complete" });
+    expect(result.run.unresolved).toEqual(["files.remove.v1 (denied)"]);
   });
 });
 

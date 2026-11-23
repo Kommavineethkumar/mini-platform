@@ -1,0 +1,160 @@
+// @vitest-environment happy-dom
+// The Memory sheet's Files and History tabs in a real DOM (design 6.7): the notes as the files the agent reads, what
+// changed and when, "Tidy now", and "Undo this tidy" on a tidy's own commit only.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Commit, MemoryFile } from "../src/core/memory";
+import type { Controller, UiState } from "../src/ui/controller";
+import { MemorySheet } from "../src/ui/MemorySheet";
+
+
+const must = <T,>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
+const T0 = 1_700_000_000_000;
+
+const files: MemoryFile[] = [
+  { path: "README.md", title: "Memory", text: "# Memory\n\nHow these files are laid out.", ids: [], updated: T0 },
+  { path: "knowledge/staging.md", title: "Staging", text: "# Staging\n\n- The staging server is called Orion and lives in eu-west-1 ^m_1", ids: ["m_1"], updated: T0 },
+];
+const commits: Commit[] = [
+  { id: "dream_1", at: T0, by: "dream", message: "Tidy (1 changed)", run: "dream_1", changes: [{ itemId: "m_1", path: "knowledge/staging.md", op: "edit", before: "The staging server is called Orion", after: "The staging server is called Orion and lives in eu-west-1" }] },
+  { id: "c_0", at: T0 - 1, by: "agent, person", message: "1 added", changes: [{ itemId: "m_1", path: "knowledge/staging.md", op: "add", after: "The staging server is called Orion" }] },
+];
+
+function make(settings: Record<string, unknown> = {}, memory: Partial<UiState["memory"]> = {}) {
+  const c = { mini: { settings }, closeMemory: vi.fn(), tidyMemory: vi.fn(async () => {}), undoTidy: vi.fn(async () => {}) };
+  const s = { memory: { open: true, loading: false, items: [], files, commits, personWide: false, ctx: {}, ...memory }, convs: [] };
+  return { c, ui: <MemorySheet c={c as unknown as Controller} s={s as unknown as UiState} /> };
+}
+
+describe("the Memory sheet's Files and History tabs", () => {
+  let root: HTMLElement;
+  beforeEach(() => {
+    root = document.createElement("div");
+    document.body.appendChild(root);
+  });
+  afterEach(() => {
+    render(null, root);
+    root.remove();
+  });
+
+  const show = (ui: preact.ComponentChild) => act(() => render(ui, root));
+  const click = (el: Element | null | undefined) => act(() => (el as HTMLElement).click());
+  const button = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === name);
+  const tab = (name: string) => [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((b) => b.textContent?.trim() === name);
+
+  it("marks a note the tidy pass wrote as Tidied, and no other", async () => {
+    const note = (id: string, text: string, author: string) => ({
+      id, text, type: "fact", scope: "workspace", status: "active", author, importance: 0.5, uses: 0,
+      createdAt: T0, updatedAt: T0, source: { kind: author === "dream" ? "dream" : "run" }, origin: {},
+    });
+    const items = [note("m_1", "The staging server is called Orion", "dream"), note("m_2", "Prefers short answers", "agent")];
+    const { ui } = make({}, { items } as unknown as Partial<UiState["memory"]>);
+    await show(ui);
+    const rows = [...document.querySelectorAll(".mem-item")];
+    expect(rows).toHaveLength(2);
+    const tidied = rows.filter((r) => [...r.querySelectorAll(".mem-chips > *")].some((p) => p.textContent?.trim() === "Tidied"));
+    expect(tidied).toHaveLength(1);
+    expect(tidied[0].textContent).toContain("called Orion");
+  });
+
+  it("says who or what a note is about and the other words it is found by, and neither on a note without them", async () => {
+    const base = { type: "fact", scope: "workspace", status: "active", author: "agent", importance: 0.5, uses: 0, createdAt: T0, updatedAt: T0, source: { kind: "run" }, origin: {} };
+    const items = [
+      { ...base, id: "m_1", text: "Priya leads the billing team", about: { kind: "person", name: "Priya Nair" }, aliases: ["billing lead", "invoices"] },
+      { ...base, id: "m_2", text: "Prefers short answers" },
+    ];
+    const { ui } = make({}, { items } as unknown as Partial<UiState["memory"]>);
+    await show(ui);
+    const rows = [...document.querySelectorAll(".mem-item")];
+    expect(rows).toHaveLength(2);
+    expect(rows[0].textContent).toContain("About Priya Nair");
+    expect(rows[0].textContent).toContain("Also found by: billing lead, invoices");
+    expect(rows[1].textContent).not.toMatch(/About |Also found by/);
+  });
+
+  it("lists the files the agent reads, opens one as plain text, and goes back", async () => {
+    const { ui } = make();
+    await show(ui);
+    await click(tab("Files"));
+    const rows = [...document.querySelectorAll('[aria-label="Memory files"] li')];
+    expect(rows.map((r) => must(r.querySelector(".mem-path")).textContent)).toEqual(["README.md", "knowledge/staging.md"]);
+    expect(rows[0].textContent).not.toMatch(/note/);
+    expect(rows[1].textContent).toContain("1 note");
+
+    await click(rows[1].querySelector("button"));
+    expect(must(document.querySelector("pre.mem-file")).textContent).toBe(files[1].text);
+    expect(document.querySelector('[aria-label="Memory files"]')).toBeNull();
+    await click(button("All files"));
+    expect(document.querySelector("pre.mem-file")).toBeNull();
+    expect(document.querySelectorAll('[aria-label="Memory files"] li')).toHaveLength(2);
+  });
+
+  it("shows what changed and who changed it, opens a commit, and offers undo only on a tidy", async () => {
+    const { c, ui } = make();
+    await show(ui);
+    await click(tab("History"));
+    const rows = [...document.querySelectorAll('[aria-label="Memory history"] li')];
+    expect(rows).toHaveLength(2);
+    expect(rows[0].textContent).toContain("Tidy (1 changed)");
+    expect(rows[0].textContent).toContain("A tidy");
+    expect(rows[1].textContent).toContain("The agent and you");
+
+    const undo = [...document.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.textContent?.trim() === "Undo this tidy");
+    expect(undo).toHaveLength(1);
+    expect(rows[0].contains(undo[0])).toBe(true);
+    await click(undo[0]);
+    expect(c.undoTidy).toHaveBeenCalledWith("dream_1");
+
+    const open = must(rows[1].querySelector<HTMLButtonElement>("button.mem-filerow"));
+    expect(open.getAttribute("aria-expanded")).toBe("false");
+    await click(open);
+    expect(open.getAttribute("aria-expanded")).toBe("true");
+    const text = must(must(document.querySelector("pre.mem-file")).textContent);
+    expect(text).toContain("commit c_0");
+    expect(text).toContain("added to knowledge/staging.md ^m_1");
+    expect(text).toContain("+ The staging server is called Orion");
+    await click(open);
+    expect(document.querySelector("pre.mem-file")).toBeNull();
+  });
+
+  it("Tidy now runs a pass, waits while one runs, and is unavailable when tidying or memory is off", async () => {
+    const on = make();
+    await show(on.ui);
+    await click(tab("History"));
+    expect(document.body.textContent).toContain("Each tidy can be undone.");
+    await click(button("Tidy now"));
+    expect(on.c.tidyMemory).toHaveBeenCalledTimes(1);
+
+    const running = make({}, { tidying: true });
+    await show(running.ui);
+    expect(must(button("Tidying…")).disabled).toBe(true);
+
+    const asks = make({ memoryDream: "propose" });
+    await show(asks.ui);
+    expect(document.body.textContent).toContain("waits for your yes under Suggested");
+    expect(must(button("Tidy now")).disabled).toBe(false);
+
+    const off = make({ memoryDream: "off" });
+    await show(off.ui);
+    expect(document.body.textContent).toContain("Tidying is off in the Agent's settings.");
+    expect(must(button("Tidy now")).disabled).toBe(true);
+
+    const none = make({ memory: false });
+    await show(none.ui);
+    expect(must(button("Tidy now")).disabled).toBe(true);
+  });
+
+  it("says when there is nothing to show yet", async () => {
+    const { ui } = make({}, { files: [], commits: [] });
+    await show(ui);
+    await click(tab("Files"));
+    expect(document.body.textContent).toContain("No files yet");
+    await click(tab("History"));
+    expect(document.body.textContent).toContain("No history yet");
+    expect(button("Tidy now")).toBeDefined();
+  });
+});

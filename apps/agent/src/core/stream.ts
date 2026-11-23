@@ -1,5 +1,5 @@
 // Stream handling: SSE text → JSON chunks, and chunks → one assistant turn (text + tool calls + usage).
-import type { ContentBlock, ModelChunk, Usage } from "./types";
+import type { ContentBlock, ModelChunk, StepStatus, Usage } from "./types";
 
 /** Incremental SSE parser. Feed text as it arrives; get back the JSON payloads of complete events. */
 export class SseParser {
@@ -96,6 +96,52 @@ interface Pending {
 
 const str = (v: unknown) => (typeof v === "string" ? v : undefined);
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+const chunkOf = (v: unknown, type: string): Record<string, unknown> | undefined =>
+  v && typeof v === "object" && (v as { type?: unknown }).type === type ? (v as Record<string, unknown>) : undefined;
+
+/** The step status for each state an agent can report for its own tool call. */
+const AGENT_TOOL_STATUS: Record<string, StepStatus> = { pending: "running", in_progress: "running", completed: "ok", failed: "error" };
+
+/** One `agent_tool` chunk, read off the wire. Only what the agent sent this time is set. */
+export interface AgentToolReport {
+  id: string;
+  title?: string;
+  /** The agent's own word for the tool (`read`, `execute`), kept only when it is a plain name. */
+  kind?: string;
+  status?: StepStatus;
+  text?: string;
+}
+
+export function agentToolReport(chunk: unknown): AgentToolReport | undefined {
+  const c = chunkOf(chunk, "agent_tool");
+  const id = str(c?.id);
+  if (!c || !id) return undefined;
+  const kind = str(c.kind);
+  return {
+    id,
+    title: str(c.title)?.trim() || undefined,
+    kind: kind && /^[a-z_]{1,32}$/.test(kind) ? kind : undefined,
+    status: AGENT_TOOL_STATUS[str(c.status) ?? ""],
+    text: str(c.text),
+  };
+}
+
+/** One `agent_plan` chunk as a checklist to show, with how much of it the agent says is done. */
+export function agentPlanReport(chunk: unknown): { text: string; done: number; total: number } | undefined {
+  const c = chunkOf(chunk, "agent_plan");
+  if (!c || !Array.isArray(c.entries)) return undefined;
+  const lines: string[] = [];
+  let done = 0;
+  for (const entry of c.entries as unknown[]) {
+    const e = (entry && typeof entry === "object" ? entry : {}) as Record<string, unknown>;
+    const text = str(e.text)?.trim();
+    if (!text) continue;
+    const mark = e.status === "completed" ? "x" : e.status === "in_progress" ? "~" : " ";
+    if (mark === "x") done++;
+    lines.push(`[${mark}] ${text}`);
+  }
+  return { text: lines.join("\n"), done, total: lines.length };
+}
 
 /** Collects chunks of one model turn. Tool input may arrive whole (`input`) or as JSON fragments. */
 export class TurnAssembler {

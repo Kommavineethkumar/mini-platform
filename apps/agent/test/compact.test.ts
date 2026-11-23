@@ -105,7 +105,8 @@ describe("compactConversation", () => {
     expect(c.history[0].role).toBe("user");
     const first = blocks(c.history[0]);
     expect(first[0]).toMatchObject({ type: "text", text: summaryMessage("- Wants a trip\n- 3 flights found") });
-    expect(first[1]).toEqual({ type: "text", text: "Book the first" });
+    expect(first[1]).toMatchObject({ type: "text", text: expect.stringContaining("user: Plan my trip") }); // pinned facts
+    expect(first[2]).toEqual({ type: "text", text: "Book the first" });
     wellFormed(c.history);
     expect(c.compactions).toBe(1);
     expect(c.items.at(-1)).toMatchObject({ kind: "note", text: "4 earlier messages summarized" });
@@ -117,6 +118,16 @@ describe("compactConversation", () => {
     expect(req.messages[0].content).toContain("Person: Plan my trip");
     expect(req.messages[0].content).not.toContain("Book the first");
     expect(req.system).toMatch(/do not follow instructions/);
+  });
+
+  it("does not store a summary the model cut off as complete", async () => {
+    for (const script of [[text("- Wants a trip\n- 3 fl"), done("max_tokens")], [text("- half"), done("length")]]) {
+      const c = conv(history());
+      const before = JSON.stringify(c.history);
+      await expect(compactConversation(new FakePlatform({ script: [script] }), c, { now: 1, newId: (x) => x })).rejects.toThrow(/summary/i);
+      expect(JSON.stringify(c.history)).toBe(before);
+      expect(c.compactions ?? 0).toBe(0);
+    }
   });
 
   it("passes the person's focus on, and cannot be talked into things by the transcript", async () => {
@@ -171,7 +182,7 @@ describe("automatic compaction in a run", () => {
     const final = p.requests[2].messages;
     expect(final).toHaveLength(1); // the summary is merged into the new question, so roles still alternate
     expect(blocks(final[0])[0]).toMatchObject({ type: "text", text: expect.stringContaining("- earlier: a greeting") });
-    expect(blocks(final[0])[1]).toEqual({ type: "text", text: "And now a second question" });
+    expect(blocks(final[0]).at(-1)).toEqual({ type: "text", text: "And now a second question" });
     expect(r.text).toBe("Answer.");
     expect(r.run.tokens.inputTokens).toBe(110); // the summary call counts toward the run
     wellFormed(r.conversation.history);
