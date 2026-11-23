@@ -99,16 +99,18 @@ describe("Bot Studio v2: master-detail shell", () => {
     expect(root.querySelectorAll(".bs-bot .bs-dot.ok")).toHaveLength(2);
     expect([...root.querySelectorAll(".bs-tpl")].map((b) => b.getAttribute("data-tpl"))).toEqual(ALL_BLUEPRINTS.map((b) => b.id));
     expect([...root.querySelectorAll(".bs-tpl")].map((b) => b.textContent)).toEqual(["Morning Briefing", "Board Triage", "Repo & Build Watcher", "Research Digest", "Code Reviewer", "PR & Test Watchdog", "Docs Maintainer", "Custom Bot"]);
-    expect(tabs().map((t) => t.textContent)).toEqual(["Overview", "Builder", "Triggers & Handoffs", "Playground", "Runs & Health"]);
+    expect(tabs().map((t) => t.textContent)).toEqual(["Profile", "Behaviour", "Automation", "Test", "Activity"]);
     expect(tabs()[0]!.getAttribute("aria-selected")).toBe("true");
     expect(panel("overview").hidden).toBe(false);
-    expect(panel("overview").querySelector(".bs-health-strip")!.textContent).toContain("Total runs");
+    // Profile is who the bot is; its numbers are under Activity.
+    expect(panel("overview").querySelector(".bs-health-strip")).toBeNull();
     for (const [i, t] of (["builder", "triggers", "playground", "runs"] as const).entries()) {
       await act(() => { tabs()[i + 1]!.click(); });
       expect(c.state.studioTab).toBe(t);
       expect(panel(t).hidden).toBe(false);
       expect(panel("overview").hidden).toBe(true);
     }
+    expect(panel("runs").querySelector(".bs-health-strip")!.textContent).toContain("Total runs");
     await act(() => { btn("Close", sheet())!.click(); });
     expect(c.state.studioOpen).toBe(false);
     expect(root.querySelector(".mini-sheet")).toBeNull();
@@ -338,9 +340,9 @@ describe("Bot Studio v2: health, runs and dead letters", () => {
     const { c, data, id } = await setup();
     const botHealth = { consecutiveFailures: 3, circuitOpen: true, circuitOpenedAt: Date.now(), circuitReason: "3 failures in a row.", totalRuns: 4, successRuns: 1, failedRuns: 3, totalTokens: 12_000 };
     data.set(`conv:${id}`, { ...stored(data, id), botHealth });
-    await act(() => { c.set({ conv: { ...c.state.conv!, botHealth }, convs: c.state.convs.map((x) => (x.id === id ? { ...x, botHealth } : x)) }); c.openBotStudio(id); });
+    await act(() => { c.set({ conv: { ...c.state.conv!, botHealth }, convs: c.state.convs.map((x) => (x.id === id ? { ...x, botHealth } : x)) }); c.openBotStudio(id, "runs"); });
     await show(c);
-    const o = panel("overview");
+    const o = panel("runs");
     expect(o.querySelector(".bs-health-strip")!.textContent).toContain("Success rate25%");
     expect(o.querySelector(".bs-health-strip")!.textContent).toContain("Consecutive failures3");
     expect(o.querySelector('.bs-circuit[role="alert"]')!.textContent).toContain("3 failures in a row.");

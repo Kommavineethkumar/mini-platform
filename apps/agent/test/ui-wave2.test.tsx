@@ -887,7 +887,9 @@ describe("7 · Check-in model, app scopes and the bot's working state", () => {
     await act(() => { const s = pick("Check-in model (optional)"); s.value = "test::deep"; s.dispatchEvent(new Event("change", { bubbles: true })); });
     await act(async () => { btn("Save bot settings")!.click(); await new Promise((r) => setTimeout(r, 20)); });
     expect(data.get(`conv:${id}`)).toMatchObject({ botTriageModel: "test::deep", botAllowedActions: ["terminal.*"] });
-    // <bot_state>: what it keeps between check-ins, shown and cleared in one click.
+    // <bot_state>: what it keeps between check-ins, shown and cleared in one click, under Activity.
+    await act(() => { [...sheet.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent?.trim() === "Activity")?.click(); });
+    await settle(5);
     expect(sheet.querySelector(".bs-state")!.textContent).toContain("Working state (<bot_state>)");
     expect(sheet.querySelector(".bs-state-json")!.textContent).toContain('"cursor": "2026-11-10"');
     await act(async () => { btn("Clear state")!.click(); await new Promise((r) => setTimeout(r, 20)); });

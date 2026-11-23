@@ -1,7 +1,7 @@
 // Bot Studio: a bot's settings, the responsibilities that keep it busy, the quiet checks that
 // found nothing, and the calm banner that shows only when something is stuck. Kit sheets, plain words, safe defaults.
-// The Studio itself is a master-detail view: every bot on the left, the picked bot's Overview, Builder, Triggers &
-// Handoffs, Playground and Runs & Health on the right.
+// The Studio itself is a master-detail view: every bot on the left, the picked bot's Profile, Behaviour, Automation,
+// Test and Activity on the right.
 import { Button, Checkbox, Icon, IconButton, Radio, Segmented, Select, Sheet, Spinner, Tabs, Tile, Toggle, useFieldId } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BOT_BOUNDS, BOT_LIMITS, DEFAULT_CIRCUIT_THRESHOLD, type BotBound } from "../core/bot-limits";
@@ -66,7 +66,7 @@ function IdentityFields({ cfg, onChange, idPrefix, editing }: FieldProps & { edi
   );
 }
 
-/** How much the bot may do. Full access is offered in the Builder (with a warning), and always shown on a bot that has it. */
+/** How much the bot may do. Full access is offered under Behaviour (with a warning), and always shown on a bot that has it. */
 function ModeField({ cfg, onChange, idPrefix, allowFull }: FieldProps & { allowFull?: boolean }) {
   const full = { value: "full" as Mode, label: "Full access", sub: allowFull ? "Acts without asking first. Mini still asks before anything external or destructive." : "Set outside the Studio. Pick another to make it stricter." };
   const modes = cfg.mode === "full" || allowFull ? [...MODE_CHOICES, full] : MODE_CHOICES;
@@ -165,11 +165,11 @@ export function botHealthTone(s: Pick<UiState, "sessions" | "runs">, b: Pick<Con
 }
 
 const STUDIO_TABS: { value: BotStudioTab; label: string }[] = [
-  { value: "overview", label: "Overview" },
-  { value: "builder", label: "Builder" },
-  { value: "triggers", label: "Triggers & Handoffs" },
-  { value: "playground", label: "Playground" },
-  { value: "runs", label: "Runs & Health" },
+  { value: "overview", label: "Profile" },
+  { value: "builder", label: "Behaviour" },
+  { value: "triggers", label: "Automation" },
+  { value: "playground", label: "Test" },
+  { value: "runs", label: "Activity" },
 ];
 
 const CUSTOM_PERSONA_SNIPPET = "Tone: (describe how this bot should sound).";
@@ -191,15 +191,13 @@ function NumField({ label, value, bound, hint, placeholder, onChange }: { label:
   );
 }
 
-function OverviewTab({ c, s, conv }: { c: Controller; s: UiState; conv: Conversation }) {
+/** A bot that stopped running by itself, said as an alert with the way to let it run again. Nothing when it has not. */
+function CircuitAlert({ c, s, conv }: { c: Controller; s: UiState; conv: Conversation }) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
-  const cfg = configOf(conv);
   const h = conv.botHealth;
   const running = !!s.sessions[conv.id]?.running;
-  const rate = h && h.totalRuns > 0 ? `${Math.round((h.successRuns / h.totalRuns) * 100)}%` : "—";
   const fails = h?.consecutiveFailures ?? 0;
-  const tone = botHealthTone(s, conv);
   const reset = async () => {
     setBusy(true);
     setNote("");
@@ -212,12 +210,45 @@ function OverviewTab({ c, s, conv }: { c: Controller; s: UiState; conv: Conversa
       setBusy(false);
     }
   };
+  if (!h?.circuitOpen) return note ? <div class="muted bs-wide" role="status">{note}</div> : null;
+  return (
+    <div class="bs-circuit bs-wide" role="alert">
+      <div class="br-title"><Icon name="warn" size={14} />{conv.title} stopped running by itself</div>
+      <div class="br-body">{h.circuitReason || `It failed ${fails} time${fails === 1 ? "" : "s"} in a row.`}{h.circuitOpenedAt ? ` Paused ${stamp(h.circuitOpenedAt)}.` : ""} Schedules and triggers are skipped until you reset it; you can still message it.</div>
+      <div class="br-acts"><Button size="sm" kind="primary" icon="refresh" disabled={busy || running} title={running ? "Wait for the current run to finish" : undefined} onClick={() => void reset()}>{busy ? "Resetting…" : "Reset circuit breaker"}</Button></div>
+      {note && <div class="muted" role="status">{note}</div>}
+    </div>
+  );
+}
+
+/** How a bot's runs have gone: the counts, when it last ran, and the checks that found nothing to report. */
+function HealthCard({ conv }: { conv: Conversation }) {
+  const h = conv.botHealth;
+  const rate = h && h.totalRuns > 0 ? `${Math.round((h.successRuns / h.totalRuns) * 100)}%` : "—";
+  const fails = h?.consecutiveFailures ?? 0;
+  const quiet = quietLine(conv.quietChecks);
   const stats: [string, string, Tone?][] = [
     ["Total runs", String(h?.totalRuns ?? 0)],
     ["Success rate", rate],
     ["Total tokens", kTokens(h?.totalTokens ?? 0)],
     ["Consecutive failures", String(fails), fails > 0 ? (h?.circuitOpen ? "danger" : "warn") : undefined],
   ];
+  return (
+    <section class="bs-card" aria-label="Health and metrics">
+      <div class="lbl">Health &amp; metrics</div>
+      <dl class="bs-health-strip">
+        {stats.map(([k, v, t]) => <div class={`bs-stat${t ? ` ${t}` : ""}`} key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+      </dl>
+      {h?.lastRunAt ? <div class="hint">Last run {stamp(h.lastRunAt)}{h.lastError && !h.circuitOpen ? ` · last error: ${h.lastError.slice(0, 160)}` : ""}</div> : <div class="hint">No runs yet.</div>}
+      {quiet && <div class="bs-quiet"><Icon name="check" size={12} />{quiet}</div>}
+    </section>
+  );
+}
+
+/** Who the bot is, and a way to take it elsewhere. */
+function ProfileTab({ c, s, conv }: { c: Controller; s: UiState; conv: Conversation }) {
+  const cfg = configOf(conv);
+  const tone = botHealthTone(s, conv);
   return (
     <div class="bs-grid">
       <section class="bs-card bs-identity" aria-label="Identity">
@@ -233,28 +264,6 @@ function OverviewTab({ c, s, conv }: { c: Controller; s: UiState; conv: Conversa
           </div>
         </div>
       </section>
-      <section class="bs-card" aria-label="Health and metrics">
-        <div class="lbl">Health &amp; metrics</div>
-        <dl class="bs-health-strip">
-          {stats.map(([k, v, t]) => <div class={`bs-stat${t ? ` ${t}` : ""}`} key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
-        </dl>
-        {h?.lastRunAt ? <div class="hint">Last run {stamp(h.lastRunAt)}{h.lastError && !h.circuitOpen ? ` · last error: ${h.lastError.slice(0, 160)}` : ""}</div> : <div class="hint">No runs yet.</div>}
-        {h?.circuitOpen && (
-          <div class="bs-circuit" role="alert">
-            <div class="br-title"><Icon name="warn" size={14} />{conv.title} stopped running by itself</div>
-            <div class="br-body">{h.circuitReason || `It failed ${fails} time${fails === 1 ? "" : "s"} in a row.`}{h.circuitOpenedAt ? ` Paused ${stamp(h.circuitOpenedAt)}.` : ""} Schedules and triggers are skipped until you reset it; you can still message it.</div>
-            <div class="br-acts"><Button size="sm" kind="primary" icon="refresh" disabled={busy || running} title={running ? "Wait for the current run to finish" : undefined} onClick={() => void reset()}>{busy ? "Resetting…" : "Reset circuit breaker"}</Button></div>
-          </div>
-        )}
-        {note && <div class="muted" role="status">{note}</div>}
-        {quietLine(conv.quietChecks) && <div class="bs-quiet"><Icon name="check" size={12} />{quietLine(conv.quietChecks)}</div>}
-      </section>
-      {s.conv?.id === conv.id && <RecoveryBanner c={c} s={s} conv={conv} />}
-      <BotMailAddress c={c} botId={conv.id} title={conv.title} allow={conv.botMailAllow} />
-      <BotWorkSettings c={c} conv={conv} />
-      <WorkRulesEditor c={c} conv={conv} />
-      <div class="bs-card"><BotState c={c} conv={conv} running={running} /></div>
-      <div class="bs-card"><MemoryInspector c={c} conv={conv} running={running} /></div>
       <section class="bs-card" aria-label="Export this bot">
         <div class="bs-card-title">Export as .bot.json</div>
         <PackExport c={c} ids={[conv.id]} />
@@ -264,7 +273,7 @@ function OverviewTab({ c, s, conv }: { c: Controller; s: UiState; conv: Conversa
 }
 
 function BuilderTab({ c, s, conv, onSaved }: { c: Controller; s: UiState; conv: Conversation; onSaved: () => void }) {
-  // Triggers and handoffs have their own tab and save at once, and the identity is not edited here: the Builder never
+  // Triggers and handoffs have their own tab and save at once, and the identity is not edited here: Behaviour never
   // writes its older copy of them back.
   const [cfg, setCfg] = useState<BotConfig>(() => { const { triggers: _t, handoffs: _h, identity: _i, ...rest } = configOf(conv); return rest; });
   const [status, setStatus] = useState("");
@@ -341,6 +350,7 @@ function BuilderTab({ c, s, conv, onSaved }: { c: Controller; s: UiState; conv: 
             <NumField label="Circuit threshold" bound="circuitThreshold" value={cfg.circuitThreshold} placeholder={String(DEFAULT_CIRCUIT_THRESHOLD)} onChange={(v) => onChange({ circuitThreshold: v })} hint="Pause the bot after this many failures in a row." />
           </div>
         </section>
+        <div class="bs-card"><MemoryInspector c={c} conv={conv} running={running} /></div>
       </div>
       <div class="muted bs-note">Bots share Agent permissions and workspace memory. Responsibilities run only while Mini is open.</div>
       {running && <div class="muted bs-note" role="status">{conv.title} is working. Save when the run is done.</div>}
@@ -596,6 +606,9 @@ function TriggersTab({ c, s, conv, onChanged }: { c: Controller; s: UiState; con
       )}
       <TriggersCard c={c} conv={conv} onChanged={onChanged} />
       <HandoffsCard c={c} s={s} conv={conv} onChanged={onChanged} />
+      <BotMailAddress c={c} botId={conv.id} title={conv.title} allow={conv.botMailAllow} />
+      <BotWorkSettings c={c} conv={conv} />
+      <WorkRulesEditor c={c} conv={conv} />
     </div>
   );
 }
@@ -851,6 +864,8 @@ function RunsTab({ c, s, conv, onLoad }: { c: Controller; s: UiState; conv: Conv
   const runs = all.filter((r) => (filter === "ok" ? r.status === "done" : filter === "failed" ? r.status === "error" : filter === "dry" ? !!r.dryRun : true));
   return (
     <div class="bs-grid">
+      <CircuitAlert c={c} s={s} conv={conv} />
+      {s.conv?.id === conv.id && <RecoveryBanner c={c} s={s} conv={conv} />}
       <section class="bs-card bs-wide" aria-label="Runs">
         <div class="bs-card-title">Runs<span class="muted">{all.length ? `${runs.length} of ${all.length}` : ""}</span></div>
         <Segmented label="Filter runs" items={RUN_FILTERS} value={filter} onChange={setFilter} />
@@ -876,14 +891,16 @@ function RunsTab({ c, s, conv, onLoad }: { c: Controller; s: UiState; conv: Conv
         ) : <div class="muted">{all.length ? "No runs match this filter." : `${conv.title} has not run yet.`}</div>}
       </section>
       <RunLedger c={c} s={s} conv={conv} onLoad={onLoad} />
+      <HealthCard conv={conv} />
       <DeadLetters c={c} s={s} conv={conv} />
       <HeldKeys c={c} conv={conv} />
+      <div class="bs-card"><BotState c={c} conv={conv} running={!!s.sessions[conv.id]?.running} /></div>
     </div>
   );
 }
 
 function StudioPanels({ c, s, conv, tab, onTab, reload }: { c: Controller; s: UiState; conv: Conversation; tab: BotStudioTab; onTab: (t: BotStudioTab) => void; reload: () => void }) {
-  // Overview and Builder are always there; the heavier tabs mount when first opened and keep what was typed in them.
+  // Profile and Behaviour are always there; the heavier tabs mount when first opened and keep what was typed in them.
   const [seen, setSeen] = useState<BotStudioTab[]>([tab]);
   useEffect(() => { setSeen((v) => (v.includes(tab) ? v : [...v, tab])); }, [tab]);
   useEffect(() => { void c.loadDeadLetters(conv.id).catch(() => undefined); }, [conv.id]);
@@ -896,7 +913,7 @@ function StudioPanels({ c, s, conv, tab, onTab, reload }: { c: Controller; s: Ui
   return (
     <>
       <div class="bs-tabs"><Tabs label={`${conv.title}: Bot Studio sections`} items={STUDIO_TABS} value={tab} onChange={onTab} /></div>
-      <div {...panel("overview")}><OverviewTab c={c} s={s} conv={conv} /></div>
+      <div {...panel("overview")}><ProfileTab c={c} s={s} conv={conv} /></div>
       <div {...panel("builder")}><BuilderTab c={c} s={s} conv={conv} onSaved={reload} /></div>
       <div {...panel("triggers")}>{has("triggers") && <TriggersTab c={c} s={s} conv={conv} onChanged={reload} />}</div>
       <div {...panel("playground")}>{has("playground") && <PlaygroundTab c={c} s={s} conv={conv} seed={seed} onChanged={reload} />}</div>
@@ -957,7 +974,7 @@ function BotStudioShell({ c, s, botId, tab, given, onSelect, onTab }: { c: Contr
 
 const STUDIO_WIDTH = 1040;
 
-/** "Bot settings": the Studio, opened on the chat's bot and its Builder. */
+/** "Bot settings": the Studio, opened on the chat's bot and its Behaviour tab. */
 export function BotSettingsSheet({ c, s, conv, onClose }: { c: Controller; s: UiState; conv: Conversation; onClose: () => void }) {
   const [botId, setBotId] = useState<string | undefined>(conv.id);
   const [tab, setTab] = useState<BotStudioTab>("builder");
