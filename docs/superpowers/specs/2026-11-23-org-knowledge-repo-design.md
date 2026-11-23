@@ -520,6 +520,8 @@ the first one that changes the host and the Agent app.
    encrypting both is separate work outside this design. The plan's first
    task confirms or corrects this before any token is stored.
 
+   Confirmed 2026-11-23: a provider key saved through `PUT /orgs/{org}/gateway` appears in plain text in `portal.db` (`strings portal.db | grep -c sk-plain-check-12345678` printed 1), so the repository token is stored the same way. Checked with a throwaway test portal on a temporary data directory (the `mini` binary does not build on this branch: `mini-caps` fails to compile, not from this work).
+
 ## Left to the builder
 
 - Whether writes to the bare clone use a temporary index or a temporary
