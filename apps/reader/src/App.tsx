@@ -138,7 +138,12 @@ export function App() {
   const ui = useRef({
     pickFile: () => fileInput.current?.click(),
     // The results panel opens beside the text only when there is room; on a phone it would cover what is being searched.
-    focusFind: () => { setFindOpen(true); if (widthRef.current >= 760) { setTab("results"); setSidebar(true); } setTimeout(() => { findRef.current?.focus(); findRef.current?.select(); }, 0); },
+    focusFind: () => {
+      const L = layers.current;
+      L.findOpen = true; setFindOpen(true);
+      if (widthRef.current >= 760) { setTab("results"); L.sidebar = true; setSidebar(true); }
+      setTimeout(() => { findRef.current?.focus(); findRef.current?.select(); }, 0);
+    },
     toggleReflow: () => change({ view: effectiveView(prefsRef.current.view, widthRef.current) === "reflow" ? "page" : "reflow" }),
     selectionText,
     gotoBlock: (id: string) => { blockTarget.current = id; return true; },
@@ -163,20 +168,22 @@ export function App() {
   const seq = session.gotoSeq;
   const lastSeq = useRef(-1);
   const lastGen = useRef(-1);
+  // A new document's jobs never wait behind the last one's. A layout effect, so it runs before the new pages ask for theirs.
+  useLayoutEffect(() => { queue.reset(); }, [queue, s.generation]);
   // A newly opened document counts as a jump too, so it opens at its remembered page (the scroller holds the jump until it
-  // has a layout).
-  useEffect(() => {
+  // has a layout). A layout effect: the page view shares the pane with the reading view, so it mounts on whatever scroll
+  // position that left, and its first frame reports that page unless a jump is already waiting.
+  useLayoutEffect(() => {
     if (!ready || view !== "page" || (seq === lastSeq.current && s.generation === lastGen.current)) return;
     lastSeq.current = seq;
     lastGen.current = s.generation;
     pagesHandle.current?.scrollToPage(s.page);
   }, [ready, view, seq, s.page, s.generation]);
-  // A new document's jobs never wait behind the last one's. A layout effect, so it runs before the new pages ask for theirs.
-  useLayoutEffect(() => { queue.reset(); }, [queue, s.generation]);
   useReflowScroll(scroller, ready && view === "reflow" && !!reflowModel, seq, s.page, blockTarget);
 
-  // After a layout switch, land on the same page in the new view.
-  useEffect(() => { if (ready) session.goto(session.state.page); }, [view]);
+  // After a layout switch, land on the same page in the new view. In the same commit as the switch, before the new view
+  // can report where the pane happens to be: the page read here is still the one the old view showed.
+  useLayoutEffect(() => { if (ready) session.goto(session.state.page); }, [view]);
 
   // The reading view's scroll position; the page view reports its own through `PageScroller`'s `onPage`.
   const onScroll = useMemo(() => {
@@ -274,15 +281,19 @@ export function App() {
   };
 
   // ---- actions -----------------------------------------------------------------------------------------------
+  // Keys run these, and two presses can arrive before the next render: they read the view, prefs and what is open as
+  // they are now (`ui.current.view()`, `prefsRef`, `layers`), never this render's values.
   const sizeStep = (dir: 1 | -1) => {
-    if (view === "reflow") { change((p) => ({ fontPx: p.fontPx + dir * FONT_STEP })); say(`Text size ${prefsRef.current.fontPx}`); }
+    if (ui.current.view() === "reflow") { change((p) => ({ fontPx: p.fontPx + dir * FONT_STEP })); say(`Text size ${prefsRef.current.fontPx}`); }
     else { change((p) => ({ zoom: Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, p.zoom * (dir > 0 ? 1.15 : 1 / 1.15))) })); say(`Zoom ${Math.round(prefsRef.current.zoom * 100)} percent`); }
   };
   const toggleView = () => {
-    change({ view: view === "reflow" ? "page" : "reflow" });
+    const to = ui.current.view() === "reflow" ? "page" : "reflow";
+    change({ view: to });
     // The zoom and View menus belong to the page view; leaving it closes them rather than keeping the bar up with nothing open.
-    if (popover === "zoom" || popover === "view") setPopover("");
-    say(view === "reflow" ? "Page view" : "Reading view");
+    const L = layers.current;
+    if (L.popover === "zoom" || L.popover === "view") { L.popover = ""; setPopover(""); }
+    say(to === "page" ? "Page view" : "Reading view");
   };
   // Rotation is per document, so it lives in the session (saved with the reading position), not in prefs.
   const rotate = (dir: 1 | -1) => { const r = rotated(session.state.rotation, dir); session.setRotation(r); say(`Rotated to ${r} degrees`); };
@@ -319,43 +330,49 @@ export function App() {
   };
 
   // ---- keyboard ----------------------------------------------------------------------------------------------
+  // A key acts on the state the previous key left, whether or not a render came between them, so nothing here reads this
+  // render's values: the page and status are the session's, the view and prefs `prefsRef`'s, what is open `layers`'.
+  // Each is up to date the moment it changes.
+  const commands: Record<CommandId, () => void> = {
+    next: () => go(session.state.page + 1),
+    prev: () => go(session.state.page - 1),
+    first: () => go(1),
+    last: () => go(session.state.pages),
+    gotoPage: () => { reveal(true); pageInput.current?.focus(); },
+    toggleView,
+    cycleMode,
+    toggleHdr: () => { change((p) => ({ hdr: !p.hdr })); say(prefsRef.current.hdr ? "HDR on" : "HDR off"); },
+    sizeUp: () => sizeStep(1),
+    sizeDown: () => sizeStep(-1),
+    zoomReset: () => { change({ zoom: 1 }); say("Zoom reset"); },
+    rotateRight: () => rotate(1),
+    rotateLeft: () => rotate(-1),
+    lineHeight: () => change((p) => ({ lineHeight: nextLineHeight(p.lineHeight) })),
+    toggleSidebar: () => { const L = layers.current; L.sidebar = !L.sidebar; setSidebar(L.sidebar); },
+    find: () => ui.current.focusFind(),
+    escape: () => {
+      const L = layers.current;
+      if (L.popover) { L.popover = ""; setPopover(""); } else if (L.findOpen) { L.findOpen = false; setFindOpen(false); setFindText(""); } else if (L.sidebar) { L.sidebar = false; setSidebar(false); }
+    },
+  };
+  const keyCommands = useRef(commands);
+  keyCommands.current = commands;
   useEffect(() => {
-    const commands: Record<CommandId, () => void> = {
-      next: () => go(s.page + 1),
-      prev: () => go(s.page - 1),
-      first: () => go(1),
-      last: () => go(s.pages),
-      gotoPage: () => { reveal(true); pageInput.current?.focus(); },
-      toggleView,
-      cycleMode,
-      toggleHdr: () => { change((p) => ({ hdr: !p.hdr })); say(prefsRef.current.hdr ? "HDR on" : "HDR off"); },
-      sizeUp: () => sizeStep(1),
-      sizeDown: () => sizeStep(-1),
-      zoomReset: () => { change({ zoom: 1 }); say("Zoom reset"); },
-      rotateRight: () => rotate(1),
-      rotateLeft: () => rotate(-1),
-      lineHeight: () => change((p) => ({ lineHeight: nextLineHeight(p.lineHeight) })),
-      toggleSidebar: () => setSidebar((v) => !v),
-      find: () => { ui.current.focusFind(); setFindOpen(true); },
-      escape: () => {
-        const L = layers.current;
-        if (L.popover) { L.popover = ""; setPopover(""); } else if (L.findOpen) { L.findOpen = false; setFindOpen(false); setFindText(""); } else if (L.sidebar) { L.sidebar = false; setSidebar(false); }
-      },
-    };
     const onKey = (e: KeyboardEvent) => {
-      const id = matchKey(e, { ready, typing: isTyping(e.target), view, presenting: false });
+      const id = matchKey(e, { ready: session.state.status === "ready", typing: isTyping(e.target), view: ui.current.view(), presenting: false });
       if (!id) return;
       if (id !== "escape") e.preventDefault();
-      commands[id]();
+      keyCommands.current[id]();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  });
+  }, []);
 
   // ---- drag a PDF in --------------------------------------------------------------------------------------
   const onDrop = (e: DragEvent) => { e.preventDefault(); setDragging(false); void openFromInput(e.dataTransfer?.files?.[0]); };
 
-  // What Escape closes, innermost first. Mutated as it closes, so two quick presses close two layers.
+  // What is open, innermost first (the order Escape closes it in). Mutated as a key opens or closes a layer, so the next
+  // key sees it before the render does: two quick Escapes close two layers, and Escape right after S closes the sidebar.
   const layers = useRef({ popover: "", findOpen: false, sidebar: false });
   layers.current = { popover, findOpen, sidebar };
   const chapter = chapterAt(s.outline, s.page);
