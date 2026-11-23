@@ -13,6 +13,7 @@ import type { BotHandoffRule, BotTrigger, BotTriggerKind, Conversation, Conversa
 import { ALL_BLUEPRINTS, MODE_CHOICES, accessLine, configOf, lockChecks, quietLine, reconcileLine, recoveryView, scheduleFromDraft, whenText, type BotConfig, type ScheduleDraft } from "./bot";
 import { dur, kTokens, openRun, openView } from "./common";
 import type { Controller, UiState } from "./controller";
+import type { RetryOutcome } from "./controllerBots";
 import { RunBody, StatusPill } from "./parts";
 import type { BotStudioTab } from "./uiState";
 import { BotMailAddress } from "./MailView";
@@ -361,16 +362,24 @@ function ScheduleBuilder({ c, conv, onChanged }: { c: Controller; conv: Conversa
   const [tz, setTz] = useState("");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | undefined>();
+  const [tzError, setTzError] = useState<string | undefined>();
   const draft: ScheduleDraft = kind === "every" ? { kind, n: Number(n), unit } : kind === "days" ? { kind, at, days } : { kind, at };
   const made = scheduleFromDraft(draft);
   const create = async () => {
     if (!made || busy) return;
     setBusy(true);
     setNote(undefined);
+    setTzError(undefined);
     try {
-      const ok = tz ? await c.createCustomSchedule(conv.id, { ...made.args }, made.when, prompt, tz) : await c.createCustomSchedule(conv.id, { ...made.args }, made.when, prompt);
-      setNote(ok ? { ok: true, text: `Schedule created: ${made.when}.` } : { ok: false, text: c.state.routines?.error ?? "The schedule could not be created." });
-      if (ok) { setPrompt(""); onChanged(); }
+      const r = tz ? await c.createCustomSchedule(conv.id, { ...made.args }, made.when, prompt, tz) : await c.createCustomSchedule(conv.id, { ...made.args }, made.when, prompt);
+      if (r.status === "failed") {
+        if (r.field === "timeZone") setTzError(r.message);
+        else setNote({ ok: false, text: r.message });
+      } else {
+        setNote({ ok: true, text: r.status === "waiting" ? `Waiting for approval: ${made.when}. It turns on once you approve it in Requests.` : `Schedule created: ${made.when}.` });
+        setPrompt("");
+        onChanged();
+      }
     } catch (e) {
       setNote({ ok: false, text: errText(e) });
     } finally {
@@ -399,7 +408,7 @@ function ScheduleBuilder({ c, conv, onChanged }: { c: Controller; conv: Conversa
         <Icon name="clock" size={13} />
         <span>{made ? <><b>{made.when}</b>{prompt.trim() ? ` — “${prompt.trim()}”` : ""}</> : kind === "days" && !days.length ? "Pick at least one day." : "Enter a valid time or interval."}</span>
       </div>
-      <TimeZoneSelect value={tz} onChange={setTz} />
+      <TimeZoneSelect value={tz} onChange={(v) => { setTz(v); setTzError(undefined); }} error={tzError} />
       {made && <NextRuns hint={made.when} timeZone={tz || undefined} />}
       <div class="bs-row"><Button size="sm" kind="primary" icon="clock" disabled={!made || busy} onClick={() => void create()}>{busy ? "Creating…" : "Create schedule"}</Button></div>
       {note && <div class={note.ok ? "bs-ok" : "bs-error"} role={note.ok ? "status" : "alert"}>{note.text}</div>}
@@ -700,16 +709,22 @@ type RunFilter = "all" | "ok" | "failed" | "dry";
 const RUN_FILTERS: { value: RunFilter; label: string }[] = [{ value: "all", label: "All" }, { value: "ok", label: "Succeeded" }, { value: "failed", label: "Failed" }, { value: "dry", label: "Dry runs" }];
 const runSource = (r: RunSummary) => r.triggerSource ?? (r.origin === "worker" ? "automation" : "chat");
 
+/** What a retry came to, in words: it went through, it failed again (and why), or what it did is not known. */
+const retryWords = (r: RetryOutcome) =>
+  r.status === "delivered" ? "Delivered: the run went through this time."
+    : r.status === "failed" ? `Tried again and it failed again: ${r.reason}`
+      : `Tried again, but what the run did is not known: ${r.reason} Check what it did before deciding.`;
+
 function DeadLetters({ c, s, conv }: { c: Controller; s: UiState; conv: Conversation }) {
   const [busy, setBusy] = useState("");
   const [note, setNote] = useState("");
   const list = s.deadLetters.filter((d) => d.conversationId === conv.id && (d.status === "pending" || d.status === "retrying"));
-  const act = async (d: DeadLetterEntry, fn: () => Promise<void>, done: string) => {
+  /** Run one action on a run and say what came of it: `fn` answers with the words to show. */
+  const act = async (d: DeadLetterEntry, fn: () => Promise<string>) => {
     setBusy(d.id);
     setNote("");
     try {
-      await fn();
-      setNote(done);
+      setNote(await fn());
     } catch (e) {
       setNote(errText(e));
     } finally {
@@ -730,18 +745,19 @@ function DeadLetters({ c, s, conv }: { c: Controller; s: UiState; conv: Conversa
           </span>
           {d.legacy ? null : d.outcomeUnknown ? (
             <>
-              <Button size="sm" kind="primary" label={`It did the work: ${d.prompt.slice(0, 60)}`} disabled={!!busy} onClick={() => void act(d, () => c.reconcileDeadLetter(d.id, "resolved").then(() => undefined), "Marked done.")}>It did the work</Button>
-              <Button size="sm" kind="ghost" label={`Retry later: ${d.prompt.slice(0, 60)}`} disabled={!!busy} onClick={() => void act(d, () => c.reconcileDeadLetter(d.id, "pending").then(() => undefined), "Waiting to retry.")}>Retry later</Button>
+              <Button size="sm" kind="primary" label={`It did the work: ${d.prompt.slice(0, 60)}`} disabled={!!busy} onClick={() => void act(d, () => c.reconcileDeadLetter(d.id, "resolved").then(() => "Marked done."))}>It did the work</Button>
+              <Button size="sm" kind="ghost" label={`Retry later: ${d.prompt.slice(0, 60)}`} disabled={!!busy} onClick={() => void act(d, () => c.reconcileDeadLetter(d.id, "pending").then(() => "Waiting to retry."))}>Retry later</Button>
             </>
           ) : d.status === "retrying" ? (
             <Button size="sm" kind="ghost" label={`Check retry: ${d.prompt.slice(0, 60)}`} disabled={!!busy} onClick={() => void act(d, async () => {
               const how = await c.reconcileDeadLetter(d.id);
               if (how === "unknown") throw new Error("Its run ended without recording what it did. Check it, then choose.");
-            }, "Given back to retry.")}>Check retry</Button>
+              return "Given back to retry.";
+            })}>Check retry</Button>
           ) : (
-            <Button size="sm" kind="primary" label={`Retry now: ${d.prompt.slice(0, 60)}`} disabled={!!busy} onClick={() => void act(d, () => c.retryDeadLetter(d.id), "Retried.")}>{busy === d.id ? "Working…" : "Retry now"}</Button>
+            <Button size="sm" kind="primary" label={`Retry now: ${d.prompt.slice(0, 60)}`} disabled={!!busy} onClick={() => void act(d, async () => retryWords(await c.retryDeadLetter(d.id)))}>{busy === d.id ? "Working…" : "Retry now"}</Button>
           )}
-          {!d.legacy && <Button size="sm" kind="ghost" label={`Discard: ${d.prompt.slice(0, 60)}`} disabled={!!busy} onClick={() => void act(d, () => c.discardDeadLetter(d.id), "Discarded.")}>Discard</Button>}
+          {!d.legacy && <Button size="sm" kind="ghost" label={`Discard: ${d.prompt.slice(0, 60)}`} disabled={!!busy} onClick={() => void act(d, () => c.discardDeadLetter(d.id).then(() => "Discarded."))}>Discard</Button>}
         </div>
       )) : <div class="muted">Nothing waiting. Automated runs that fail for good are kept here to retry or discard.</div>}
       {note && <div class="muted" role="status">{note}</div>}

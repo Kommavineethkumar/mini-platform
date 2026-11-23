@@ -24,6 +24,12 @@ import { zoneOffsetMinutes as zoneOffset } from "../core/bot-schedules";
 import type { BotPicture, RoutinesState, SavedRecipe, StartedRun, UiState } from "./uiState";
 
 /** The person's words a release may need (see `AgentStore.recoverBotLock`). */
+/** What a retry of an undelivered run came to: the run went through, it failed again, or what it did is not known. */
+export type RetryOutcome = { status: "delivered" } | { status: "failed" | "unknown"; reason: string };
+
+/** What making a schedule came to. `field` names the input at fault when the failure is about one of them. */
+export type ScheduleOutcome = { status: "created" | "waiting"; message: string } | { status: "failed"; message: string; field?: "timeZone" };
+
 export type RecoverBotOptions = { holderStopped?: boolean; resolvedRequests?: readonly string[]; reconciled?: boolean };
 
 type BotExtras = BotExtrasInput;
@@ -504,19 +510,23 @@ export class BotActions {
 
   /**
    * Give a bot a schedule made in Bot Studio (`scheduleFromDraft`): a Recipes routine that messages it. Without Recipes
-   * the schedule is kept on the bot as a trigger and runs through the in-app scheduler. False (with the reason in the
-   * responsibilities' error when the bot is open) when neither worked.
+   * the schedule is kept on the bot as a trigger and runs through the in-app scheduler. It answers with what happened
+   * (`ScheduleOutcome`): made, waiting for the host's approval, or failed with the reason (also in the responsibilities'
+   * error when the bot is open).
    */
-  async createCustomSchedule(convId: string, args: Record<string, unknown>, whenLabel: string, prompt: string, timeZone?: string): Promise<boolean> {
+  async createCustomSchedule(convId: string, args: Record<string, unknown>, whenLabel: string, prompt: string, timeZone?: string): Promise<ScheduleOutcome> {
     const { h } = this;
     // A schedule read in a named zone: Recipes takes that zone's offset now, and the trigger keeps the zone's name.
-    const tz = timeZone?.trim() && isValidTimeZone(timeZone) ? timeZone.trim() : undefined;
+    // A zone Mini does not know is refused here, before anything is made, never swapped for this device's zone.
+    const askedZone = timeZone?.trim();
+    if (askedZone && !isValidTimeZone(askedZone)) return { status: "failed", message: `Mini does not know the time zone "${askedZone}". Pick one from the list, or use this device's time zone.`, field: "timeZone" };
+    const tz = askedZone || undefined;
     const tzOffsetMinutes = tz ? zoneOffsetMinutes(tz) : -new Date().getTimezoneOffset();
     const open = h.state.conv;
     const conv = open?.id === convId ? open : await h.store.getConversation(convId).catch(() => undefined);
-    if (!conv?.bot) return false;
+    if (!conv?.bot) return { status: "failed", message: "That bot is no longer here." };
     const mine = () => (h.state.routines?.convId === convId ? h.state.routines : undefined);
-    if (mine()?.busy) return false;
+    if (mine()?.busy) return { status: "failed", message: "Wait for the other change to this bot's schedules to finish." };
     const when = whenLabel.replace(/\s+/g, " ").trim().slice(0, 80) || "Custom schedule";
     const text = prompt.trim() || DEFAULT_CHECKIN_PROMPT;
     const base: RoutinesState = mine() ?? { convId, loading: false, available: true, list: [] };
@@ -527,11 +537,14 @@ export class BotActions {
     let notice: string | undefined;
     let error: string | undefined;
     let noRecipes = false;
+    let waiting = false;
     try {
       const res = await h.mini.invoke("recipes.routine.create.v1", { label: conv.title, conversationId: conv.id, prompt: text, mode: conv.botMode ?? "ask", tzOffsetMinutes, ...(tz ? { timeZone: tz } : {}), ...args });
       if (res.status === "ok") notice = `Schedule on: ${when}. ${conv.title} checks in on its own while Mini is open.`;
-      else if (res.status === "pending") notice = "Waiting for your OK in Requests to turn on the schedule.";
-      else if (res.error?.code === "not_found") noRecipes = true;
+      else if (res.status === "pending") {
+        waiting = true;
+        notice = "Waiting for your OK in Requests to turn on the schedule.";
+      } else if (res.error?.code === "not_found") noRecipes = true;
       else error = res.error?.message ?? "Recipes did not allow that.";
     } catch (e) {
       if ((e as { code?: string })?.code === "not_found") noRecipes = true;
@@ -553,7 +566,8 @@ export class BotActions {
     say({ busy: undefined, notice, error });
     if (!noRecipes) await this.loadRoutines(convId);
     if (notice) toast(h, notice);
-    return !error;
+    if (error) return { status: "failed", message: error };
+    return { status: waiting ? "waiting" : "created", message: notice ?? "" };
   }
 
   // ---------------------------------------------------------------- playground, circuit breaker, dead letters
@@ -672,9 +686,10 @@ export class BotActions {
    * Send a failed bot run's message to its bot again, once: the entry is claimed for this retry atomically (another view
    * or worker retrying it at the same time is refused), fenced to the run under the bot's claim, and settled only while
    * this retry still owns it (a discard meanwhile stands). Resolved only when the run ended well; a stopped or failed
-   * run waits again; a run whose outcome is unknown stays `retrying` for the person to reconcile.
+   * run waits again; a run whose outcome is unknown stays `retrying` for the person to reconcile. It says which of
+   * those happened (`RetryOutcome`), so a retry that failed again is never reported as delivered.
    */
-  async retryDeadLetter(id: string): Promise<void> {
+  async retryDeadLetter(id: string): Promise<RetryOutcome> {
     const { h } = this;
     const entry = await getDeadLetter(h.kv, id);
     if (!entry) throw new Error("That failed run is no longer kept.");
@@ -695,6 +710,7 @@ export class BotActions {
     };
     let result: TurnResult | undefined;
     let failure: unknown;
+    let outcome: RetryOutcome = { status: "failed", reason: "The run did not start." };
     try {
       result = await h.runBotTurn(entry.conversationId, entry.prompt, { triggerSource: `deadletter:${entry.id}`, admission });
     } catch (e) {
@@ -709,6 +725,7 @@ export class BotActions {
         const unknown = result?.botOutcomeUnknown === true || (failure as { botAmbiguous?: boolean } | undefined)?.botAmbiguous === true;
         const reason = failure ? errMessage(failure) : run?.status === "stopped" ? "The retry was stopped before it finished." : run?.error ?? `The run ended as ${run?.status ?? "failed"}.`;
         const runInfo = run ? { lastRunId: run.id } : {};
+        outcome = unknown ? { status: "unknown", reason } : !failure && run?.status === "done" ? { status: "delivered" } : { status: "failed", reason };
         await settleRetryingDeadLetter(h.kv, id, unknown
           ? { attempts: entry.attempts + 1, ...runInfo, outcomeUnknown: { at: Date.now(), ...(run ? { runId: run.id } : {}), error: reason.slice(0, 2000) } }
           : !failure && run?.status === "done"
@@ -720,6 +737,7 @@ export class BotActions {
       h.announce();
     }
     if (failure) throw failure;
+    return outcome;
   }
 
   async discardDeadLetter(id: string): Promise<void> {
