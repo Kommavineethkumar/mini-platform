@@ -112,7 +112,7 @@ export function App() {
 
   // ---- boot: preferences, library, theme, size, params -------------------------------------------------------
   useEffect(() => {
-    void api.prefs().then((r) => setPrefs(r.prefs)).catch(() => {});
+    void api.prefs().then((r) => setPrefs(cleanPrefs(r.prefs))).catch(() => {});
     void api.library().then((r) => setRecent(r.documents)).catch(() => {});
     const offTheme = mini.on("theme", (t) => setMiniTheme(t === "dark" ? "dark" : "light"));
     const ro = new ResizeObserver(([e]) => { setWidth(Math.round(e?.contentRect.width ?? 0)); setHeight(Math.round(e?.contentRect.height ?? 0)); });
