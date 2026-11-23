@@ -51,10 +51,30 @@ it("marks the docked sidebar, the band's capsules and the stage as glass", () =>
   expect(root.querySelector(".tb-lead > button.ib[aria-label$=\"sidebar\"]")).not.toBeNull();
 });
 
+it("lifts the chrome off the desktop with a shadow and leaves the stage flat", () => {
+  act(() => render(h(Frame, {}), root));
+  const depth = (selector: string) => root.querySelector<HTMLElement>(selector)?.dataset.glassDepth;
+  for (const chrome of [".shell > .sidebar:not(.sheet)", ".topband > .tb-lead", ".topband .tb-right", ".island-wrap[data-presenter=\"builtin\"]"]) expect(depth(chrome), chrome).toBe("1");
+  expect(root.querySelector("main.main[data-glass]")).not.toBeNull();
+  expect(depth("main.main")).toBeUndefined();
+});
+
+it("outlines every glass panel of the shell with one edge, stronger under Increase Contrast", () => {
+  const css = readFileSync(join(here, "liquid.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  expect(css).toMatch(/:root\[data-material="liquid"\] \.shell \[data-glass\] \{ box-shadow: var\(--lg-edge\); \}/);
+  // No panel opts out of the edge: only the launcher strip's sidebar, which is not a floating panel, drops its shadow.
+  const none = [...css.matchAll(/([^{}]+)\{[^}]*box-shadow: none[^}]*\}/g)].map((m) => m[1].trim()).filter((sel) => sel.includes("[data-glass]"));
+  expect(none).toEqual([]);
+  const edges = [...css.matchAll(/--lg-edge: 0 0 0 ([\d.]+)px rgba\((\d+),\d+,\d+,(\.\d+)\)/g)].map((m) => ({ width: Number(m[1]), ink: Number(m[2]), alpha: Number(m[3]) }));
+  // Light and dark, then both again for the system's Increase Contrast and for Mini's own setting.
+  expect(edges.map((e) => e.ink)).toEqual([0, 255, 0, 255, 0, 255]);
+  for (const e of edges.slice(2)) { expect(e.width).toBeGreaterThan(edges[0].width); expect(e.alpha).toBeGreaterThan(edges[0].alpha); }
+});
+
 it("marks the first-run page and its Skip button as glass, so setup text is never on the bare wallpaper", () => {
   act(() => render(h(Gate, {}), root));
   expect(glassOf("main.setup-main")).toEqual({ glass: "", id: "stage" });
-  expect(root.querySelector<HTMLElement>("main.setup-main")!.dataset.glassTint).toBe("content");
+  expect(root.querySelector<HTMLElement>("main.setup-main")?.dataset.glassTint).toBe("content");
   expect(glassOf(".setup-band > .tb-right")).toEqual({ glass: "", id: "band-right" });
   expect(root.querySelector(".setup-band > .tb-right > button")?.textContent).toBe("Skip for now");
   expect(glassOf(".shell.setup > .sidebar:not(.sheet)")).toEqual({ glass: "", id: "sidebar" });

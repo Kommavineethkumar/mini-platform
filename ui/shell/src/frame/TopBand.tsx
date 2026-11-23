@@ -223,7 +223,7 @@ export function TopBand() {
     <>
     <header ref={headerRef} class="topband" data-mini-region="shell.topband" data-mini-region-label="Top bar" onMouseDown={windowDrag} aria-label="Window" data-voice={voiceUp ? "up" : undefined} aria-hidden={covered || voiceUp ? "true" : undefined} {...({ inert: covered || voiceUp } as object)}>
       {/* No box under Classic (display: contents); Liquid Glass makes it the band's leading capsule (liquid.css). */}
-      <div class="tb-lead" data-glass="" data-glass-id="band-lead">
+      <div class="tb-lead" data-glass="" data-glass-id="band-lead" data-glass-depth="1">
         <IconButton icon="sidebar" label={sidebarMode.value === "full" ? "Hide sidebar" : "Show sidebar"} onClick={toggleSidebar} />
         {bv ? (
           <BandLeft key={bv.itemId} view={bv} fit={bandFit} hidden={voiceUp} />
@@ -238,7 +238,7 @@ export function TopBand() {
       </div>
       <div class={`tb-center nodrag${islandIdle ? " idle" : ""}`} data-mini-region="shell.topband.centre" data-mini-region-label="Island"><IslandView /></div>
       <span class="window-drag-space" style={{ flex: 1 }} />
-      <div ref={rightRef} class="tb-right" data-glass="" data-glass-id="band-right" data-mini-region="shell.topband.right" data-mini-region-label="Top-bar controls">
+      <div ref={rightRef} class="tb-right" data-glass="" data-glass-id="band-right" data-glass-depth="1" data-mini-region="shell.topband.right" data-mini-region-label="Top-bar controls">
       {bv && <BandRight key={bv.itemId} view={bv} fit={bandFit} hidden={voiceUp} pane={solo && solo.id === bv.itemId ? solo : null} />}
       {solo && !bv && <PaneBandActions item={solo} />}
       {connection.value === "reconnecting" && <span class="conn" role="status">Reconnecting…</span>}

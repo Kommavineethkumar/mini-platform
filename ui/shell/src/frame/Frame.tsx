@@ -348,7 +348,7 @@ export function Gate() {
       <div class="setup-drag" aria-hidden="true" onMouseDown={windowDrag} />
       <header class="topband setup-band" aria-label="Window" onMouseDown={windowDrag}>
         <span class="grow" />
-        <div class="tb-right" data-glass="" data-glass-id="band-right">
+        <div class="tb-right" data-glass="" data-glass-id="band-right" data-glass-depth="1">
           <Button kind="ghost" size="sm" onClick={finishOnboarding}>Skip for now</Button>
         </div>
         <WindowCaption />
