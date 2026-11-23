@@ -9,8 +9,37 @@ import { copyText } from "../copy";
 import { BotImportError, MAX_PACK_BYTES, applyBotImport, downloadPack, errText, exportBots, loadFleet, packFileName, previewBotImport, type BotImportResult, type BotRuntimeState } from "./actions";
 import { archetypeTemplate } from "./draft";
 
-const CIRCUIT: Record<string, { tone: string; label: string }> = { open: { tone: "danger", label: "Circuit open" }, half_open: { tone: "warn", label: "Recovering" }, closed: { tone: "ok", label: "Healthy" } };
-const fleetTone = (b: BotRuntimeState) => (b.circuitState === "open" ? CIRCUIT.open! : b.deadLetterCount ? { tone: "danger", label: "Needs attention" } : b.circuitState === "half_open" ? CIRCUIT.half_open! : b.paused && b.triggerCount === 0 ? { tone: "", label: "On demand" } : CIRCUIT.closed!);
+/** A bot's one-word state in the fleet, and the colour it is said in. */
+export interface FleetTone { tone: string; label: string }
+
+/**
+ * What is wrong comes first (an open circuit, dead letters, failures it is recovering from); then whether it runs by
+ * itself at all: every trigger it has switched off is Paused, no trigger is On demand, and only then Healthy.
+ */
+export function fleetTone(b: BotRuntimeState): FleetTone {
+  if (b.circuitState === "open") return { tone: "danger", label: "Circuit open" };
+  if (b.deadLetterCount) return { tone: "danger", label: "Needs attention" };
+  if (b.circuitState === "half_open") return { tone: "warn", label: "Recovering" };
+  if (b.paused) return { tone: "warn", label: "Paused" };
+  if (b.triggerCount === 0) return { tone: "", label: "On demand" };
+  return { tone: "ok", label: "Healthy" };
+}
+
+/** The fleet's counts, each with the colour it is shown in when it is not zero. A bot is in one of the first three. */
+export function fleetStats(list: readonly BotRuntimeState[]): [label: string, count: number, tone?: string][] {
+  const count = (f: (b: BotRuntimeState) => boolean) => list.filter(f).length;
+  const paused = count((b) => b.paused);
+  const open = count((b) => b.circuitState === "open");
+  const dead = list.reduce((n, b) => n + b.deadLetterCount, 0);
+  return [
+    ["Bots", list.length],
+    ["Running by themselves", count((b) => !b.paused && b.triggerCount > 0)],
+    ["On demand", count((b) => !b.paused && b.triggerCount === 0)],
+    ["Paused", paused, paused ? "warn" : undefined],
+    ["Circuits open", open, open ? "danger" : undefined],
+    ["Dead letters", dead, dead ? "danger" : undefined],
+  ];
+}
 
 /** Bots out as a pack: copy it, or save it as a file. */
 export function PackExport({ c, ids, label = "Export pack" }: { c: Controller; ids: readonly string[]; label?: string }) {
@@ -136,14 +165,7 @@ export function FleetHome({ c, s, onSelect, onStart }: { c: Controller; s: UiSta
     return () => { on = false; };
   }, [stampOf, rev, s.deadLetters.length]);
   const list = fleet ?? [];
-  const count = (f: (b: BotRuntimeState) => boolean) => list.filter(f).length;
-  const stats: [string, number, string?][] = [
-    ["Bots", list.length],
-    ["Running by themselves", count((b) => !b.paused)],
-    ["Paused", count((b) => b.paused), count((b) => b.paused) ? "warn" : undefined],
-    ["Circuits open", count((b) => b.circuitState === "open"), count((b) => b.circuitState === "open") ? "danger" : undefined],
-    ["Dead letters", list.reduce((n, b) => n + b.deadLetterCount, 0), list.some((b) => b.deadLetterCount) ? "danger" : undefined],
-  ];
+  const stats = fleetStats(list);
   return (
     <div class="bsx-fleet">
       <section class="bs-card" aria-label="Fleet health">
