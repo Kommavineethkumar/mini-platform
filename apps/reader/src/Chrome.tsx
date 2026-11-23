@@ -1,16 +1,17 @@
 // The floating chrome: the Liquid Glass toolbar and its Appearance popover, plus the outline / results sidebar.
 // Glass = three stacked layers behind the controls, like the original viewer: `.lg-filter` frosts the live page behind the
 // bar (backdrop-filter), `.lg-overlay` tints it, `.lg-specular` draws the lit rim. The controls sit above at z-index 3.
-import type { ComponentChildren } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import type { ComponentChildren, Ref } from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
 import { FONT_MAX, FONT_MIN, FONT_STEP, LINE_STEPS, ZOOM_MAX, ZOOM_MIN, type Fit, type Prefs, type ReadingMode, type ScrollMode, type SpreadMode } from "./core";
 import { ariaKeys, type CommandId } from "./keys";
 import type { OutlineItem, SearchHit } from "./reading/queries";
 
-export function Glass({ children, hidden, class: cls = "", ...rest }: { children: ComponentChildren; hidden?: boolean; class?: string; [k: string]: unknown }) {
+// `root` reaches the outer element (Preact keeps `ref` itself from a function component); callers without it render as before.
+export function Glass({ children, hidden, class: cls = "", root, ...rest }: { children: ComponentChildren; hidden?: boolean; class?: string; root?: Ref<HTMLDivElement>; [k: string]: unknown }) {
   return (
-    <div class={`lg ${cls}${hidden ? " away" : ""}`} {...(rest as object)}>
+    <div ref={root} class={`lg ${cls}${hidden ? " away" : ""}`} {...(rest as object)}>
       <span class="lg-filter" aria-hidden="true" /><span class="lg-overlay" aria-hidden="true" /><span class="lg-specular" aria-hidden="true" />
       <div class="lg-body">{children}</div>
     </div>
@@ -96,22 +97,29 @@ function onMenuKey(e: KeyboardEvent) {
   items[to].focus();
 }
 
+/** The bar button that opens a menu, found in the bar at the moment it is needed: null once the bar is gone (Close PDF)
+ *  or when the button is disabled (the reading view), so focus is never sent to either. */
+const barButton = (selector: string) => document.querySelector<HTMLButtonElement>(`[role="toolbar"] ${selector}`);
+const usable = (el: HTMLButtonElement | null) => (el && !el.disabled ? el : null);
+
 /** A menu that drops from the bar. Opening it moves focus to its checked item, or else its first; with `focusFirst`, always
  *  its first (a menu of actions with settings below them opens on the actions). Closing it while focus is inside (Escape,
- *  or a pick that closes it) hands focus back to what had it at open, the bar button; focus put elsewhere stays there.
+ *  or a pick that closes it) hands focus to its own bar button, named by `opener`; focus put elsewhere stays there. The
+ *  opener is named rather than taken from whatever had focus at open: a click in WKWebView does not focus the button, so
+ *  that would be `<body>` or an unrelated element. It is looked up at close, when the bar's state is the one that counts.
  *  The return runs in the effect's cleanup, which Preact calls on unmount before it removes the menu's DOM, so the picked
  *  item is still in the menu and still focused at that point. */
-export function Menu({ name, label, focusFirst = false, children }: { name: string; label: string; focusFirst?: boolean; children: ComponentChildren }) {
+export function Menu({ name, label, opener, focusFirst = false, children }: { name: string; label: string; opener: string; focusFirst?: boolean; children: ComponentChildren }) {
+  const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const menu = document.querySelector(`.pop.${name}`);
-    const opener = document.activeElement instanceof HTMLElement && !menu?.contains(document.activeElement) ? document.activeElement : null;
+    const menu = root.current;
     const items = menuItems(menu);
     const checked = focusFirst ? undefined : items.find((el) => el.getAttribute("aria-checked") === "true");
     (checked ?? items[0])?.focus();
-    return () => { if (menu?.contains(document.activeElement)) opener?.focus(); };
-  }, [name, focusFirst]);
+    return () => { if (menu?.contains(document.activeElement)) usable(barButton(opener))?.focus(); };
+  }, [opener, focusFirst]);
   // The More menu is named `more`, the class every bar menu already carries for its look; no second copy of it.
-  return <Glass class={name === "more" ? "pop more" : `pop more ${name}`} role="menu" aria-label={label} onKeyDown={onMenuKey}>{children}</Glass>;
+  return <Glass root={root} class={name === "more" ? "pop more" : `pop more ${name}`} role="menu" aria-label={label} onKeyDown={onMenuKey}>{children}</Glass>;
 }
 
 export function Bar(p: BarProps) {
@@ -157,7 +165,7 @@ export function Bar(p: BarProps) {
       </div>
     </Glass>
     {pageOnly && p.zoomOpen && (
-      <Menu name="zoom" label="Zoom">
+      <Menu name="zoom" label="Zoom" opener='button[aria-label^="Zoom "]'>
         {FITS.map(({ fit, label }) => (
           <button type="button" role="menuitemradio" key={fit} aria-checked={p.prefs.fit === fit && p.prefs.zoom === 1} onClick={() => pickZoom({ fit, zoom: 1 })}>{label}<Tick on={p.prefs.fit === fit && p.prefs.zoom === 1} /></button>
         ))}
@@ -168,7 +176,7 @@ export function Bar(p: BarProps) {
       </Menu>
     )}
     {pageOnly && p.viewOpen && (
-      <Menu name="view-menu" label="View" focusFirst>
+      <Menu name="view-menu" label="View" opener='button[aria-label="View"]' focusFirst>
         {/* The kit has no rotate icons yet (docs/CHANGE_REQUESTS.md RV9-1): text only until it does. */}
         <button type="button" role="menuitem" onClick={() => p.onRotate?.(-1)}>Rotate left</button>
         <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("rotateRight")} onClick={() => p.onRotate?.(1)}>Rotate right</button>

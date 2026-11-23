@@ -167,10 +167,15 @@ describe("arrow keys in the bar's menus", () => {
     expect(focused()).toBe("Fit width");
   });
 
+  it("opens the zoom menu on its checked item when that is not the first", async () => {
+    await mountBar({ zoomOpen: true, prefs: { ...DEFAULT_PREFS, fit: "page", zoom: 1 } });
+    expect(focused()).toBe("Fit page");
+  });
+
   it("skips disabled and aria-disabled items, and opens on the first enabled one", async () => {
     await act(async () => {
       render(
-        <Menu name="probe" label="Probe">
+        <Menu name="probe" label="Probe" opener='button[aria-label="More"]'>
           <button type="button" role="menuitem" disabled>Gone</button>
           <button type="button" role="menuitem">A</button>
           <button type="button" role="menuitem" aria-disabled="true">Muted</button>
@@ -209,12 +214,64 @@ describe("arrow keys in the bar's menus", () => {
     } finally { window.removeEventListener("keydown", seen); }
   });
 
-  // A Bar whose zoom menu opens and closes as App's does, so a pick that closes it unmounts the menu.
+  // A Bar whose menus open and close as App's do, so a pick that closes one unmounts it; the More menu stands in for App's.
   function Live({ onChange }: { onChange?: () => void }) {
-    const [open, setOpen] = useState(false);
-    return <Bar {...barProps({ zoomOpen: open, onZoomMenu: () => setOpen((o) => !o), onChange })} />;
+    const [open, setOpen] = useState("");
+    const toggle = (name: string) => () => setOpen((o) => (o === name ? "" : name));
+    return (
+      <>
+        <Bar {...barProps({ zoomOpen: open === "zoom", onZoomMenu: toggle("zoom"), viewOpen: open === "view", onViewMenu: toggle("view"), moreOpen: open === "more", onMore: toggle("more"), onChange })} />
+        {open === "more" && (
+          <Menu name="more" label="More" opener='button[aria-label="More"]'>
+            <button type="button" role="menuitem" onClick={() => setOpen("")}>Open file…</button>
+          </Menu>
+        )}
+      </>
+    );
   }
   const zoomTool = () => host.querySelector<HTMLButtonElement>('button[aria-label^="Zoom "]')!;
+  // A webview where a click does not focus the button: focus stays on what had it before, here `<body>` or a text input.
+  const pickFrom = async (opener: HTMLButtonElement, pick: string, before: HTMLElement | null) => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    before?.focus();
+    await click(opener);
+    const item = [...host.querySelectorAll<HTMLButtonElement>('[role="menu"] [role^="menuitem"]')].find((b) => b.textContent === pick)!;
+    item.focus();
+    await click(item);
+    expect(host.querySelector('[role="menu"]')).toBeNull();
+  };
+
+  for (const [name, pick, opener] of [["zoom", "Fit page", () => zoomTool()], ["View", "Horizontal", () => tool("View")], ["More", "Open file…", () => tool("More")]] as const) {
+    it(`a pick returns focus to the ${name} button though focus was on <body> when it opened`, async () => {
+      await act(async () => { render(<Live />, host); });
+      await pickFrom(opener(), pick, null);
+      expect(document.activeElement).toBe(opener());
+    });
+
+    it(`a pick returns focus to the ${name} button though focus was in a text input when it opened`, async () => {
+      const input = document.createElement("input");
+      document.body.append(input);
+      try {
+        await act(async () => { render(<Live />, host); });
+        await pickFrom(opener(), pick, input);
+        expect(document.activeElement).toBe(opener());
+      } finally { input.remove(); }
+    });
+  }
+
+  it("the zoom button is found by its prefix whatever percent it shows", async () => {
+    for (const shownZoom of [1.234, 4, null]) {
+      await mountBar({ shownZoom });
+      expect(host.querySelectorAll('[role="toolbar"] button[aria-label^="Zoom "]').length).toBe(1);
+    }
+  });
+
+  it("a More menu mounted after another menu finds and focuses its own items", async () => {
+    await act(async () => {
+      render(<><Bar {...barProps({ zoomOpen: true })} /><Menu name="more" label="More" opener='button[aria-label="More"]'><button type="button" role="menuitem">Open file…</button></Menu></>, host);
+    });
+    expect(focused()).toBe("Open file…");
+  });
 
   it("a pick that closes the menu returns focus to the button that opened it", async () => {
     await act(async () => { render(<Live />, host); });
