@@ -20,6 +20,7 @@ has_both() { has "$1" "$3" && has "$2" "$3"; }
 lacks_status() { ! grep -q '^\(FAIL\|MISSING\) ' "$1"; }
 summary_has() { sed -n '/^SUMMARY/,$p' "$2" | grep -q -- "$1"; }
 has() { grep -q -- "$1" "$2"; }
+lacks_step() { ! grep -q "^\(PASS\|FAIL\|MISSING\) $1 " "$2"; }
 no_process_with() { ! pgrep -f -- "$1" >/dev/null; }
 
 run_gate() { # outfile, steps...; sets rc
@@ -215,6 +216,31 @@ GATE_STEPS_OVERRIDE="inconclusive${tab}echo INCONCLUSIVE; exit 2
 " rgate "$work/c16c.out"
 check "case 16: exit 2 step is FAIL" has '^FAIL inconclusive ' "$work/c16c.out"
 check "case 16: exit 2 step fails the gate" rc_nonzero
+
+# Case 17: the browser-suite step needs Chrome; without it the step is MISSING, never a pass
+printf '{"name":"r","private":true,"scripts":{"test:browser":"node tools/ok.mjs"}}\n' > "$repo/package.json"
+CHROME_PATH="$work/no-chrome" CHROME="" GATE_STEPS_OVERRIDE="browser-test${tab}pnpm test:browser
+" rgate "$work/c17.out"
+check "case 17: no Chrome is MISSING" has '^MISSING browser-test ' "$work/c17.out"
+check "case 17: the reason names Chrome" has '| Chrome not found at ' "$work/c17.out"
+check "case 17: no Chrome fails the gate" rc_nonzero
+CHROME_PATH="$stub" GATE_STEPS_OVERRIDE="browser-test${tab}pnpm test:browser
+" rgate "$work/c17b.out"
+check "case 17: with Chrome at CHROME_PATH the step runs" has '^PASS browser-test ' "$work/c17b.out"
+CHROME_PATH="" CHROME="$stub" GATE_STEPS_OVERRIDE="browser-test${tab}pnpm test:browser
+" rgate "$work/c17c.out"
+check "case 17: CHROME (the e2e variable) also names the browser" has '^PASS browser-test ' "$work/c17c.out"
+printf '{"name":"r","private":true,"scripts":{}}\n' > "$repo/package.json"
+CHROME_PATH="$stub" GATE_STEPS_OVERRIDE="browser-test${tab}pnpm test:browser
+" rgate "$work/c17d.out"
+check "case 17: no test:browser script is MISSING" has '^MISSING browser-test ' "$work/c17d.out"
+check "case 17: the reason names the script" has '| no test:browser script in package.json' "$work/c17d.out"
+# The real step list (no override): the step is in the default set, not in --fast.
+CHROME_PATH="$work/no-chrome" CHROME="" rgate "$work/c17e.out"
+check "case 17: the default set lists browser-test" has '^MISSING browser-test ' "$work/c17e.out"
+CHROME_PATH="$work/no-chrome" CHROME="" rgate "$work/c17f.out" --fast
+check "case 17: --fast does not" lacks_step browser-test "$work/c17f.out"
+rm -f "$repo/package.json"
 
 if [ "$fails" -ne 0 ]; then echo "$fails check(s) failed"; exit 1; fi
 echo "all gate tests passed"
