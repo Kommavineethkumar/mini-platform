@@ -211,6 +211,9 @@ export interface ContextReviewState {
   error?: string;
 }
 
+/** A bot's own picture as this view holds it: a small image data URL. */
+export interface BotPicture { src: string }
+
 export interface UiState {
   /** The open context review, if any (Prompt 35). */
   contextReview?: ContextReviewState;
@@ -312,6 +315,8 @@ export interface UiState {
   templates: PromptTemplate[];
   /** Failed bot runs kept for a retry, as last loaded (one bot's, or all). */
   deadLetters: DeadLetterEntry[];
+  /** The pictures of the listed bots that have one, by bot id, as read from each bot's picture key. */
+  botPictures: Record<string, BotPicture>;
   /** The Mail view, once opened: each bot's address (or why it has none) and the mail it was given. */
   mail?: MailViewState;
   /** The Work page, once opened: each bot's tasks and where their work is. */

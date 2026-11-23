@@ -3,7 +3,7 @@ import { nextRun, scheduleExpression } from "../core/scheduler";
 // (Recipes routines) and schedule suggestion, their working state, and Save as recipe. The controller owns the chat and
 // run state these share and exposes each action under the same name (controller.ts).
 import type { Mini } from "@mini/sdk";
-import { BOT_LIMITS, isValidTimeZone } from "../core/bot-limits";
+import { BOT_LIMITS, isValidTimeZone, portableBotIdentity } from "../core/bot-limits";
 import { clearBotState, readBotState } from "../core/bot-state";
 import {
   admitDeadLetterRetry, claimDeadLetterRetry, countLegacyDeadLetters, discardDeadLetter, getDeadLetter, importLegacyDeadLetters, listDeadLetters, listPendingTriggerIdempotency, parseTriggerPayload, reconcileDeadLetterRetry,
@@ -15,9 +15,10 @@ import { type AgentStore, K, convSummary, titleFrom } from "../core/store";
 import type { BotHandoffRule, BotTrigger, Conversation, DeadLetterEntry, KvStore, Recipe, Run, RunOptions } from "../core/types";
 import { DEFAULT_CHECKIN_PROMPT, LOCK_QUIET_MS, MAX_SHOWN_RECONCILE, botExtras, lockAt, routinesFor, scheduleSuggestion, scheduleArgsFromHint, type BotConfig, type BotExtrasInput, type BotStatus } from "./bot";
 import { toast } from "./common";
+import { botPictureSrc, readBotPicture } from "./images";
 import { registerBotSchedules } from "./controllerSchedules";
 import { zoneOffsetMinutes as zoneOffset } from "../core/bot-schedules";
-import type { RoutinesState, SavedRecipe, UiState } from "./uiState";
+import type { BotPicture, RoutinesState, SavedRecipe, UiState } from "./uiState";
 
 /** The person's words a release may need (see `AgentStore.recoverBotLock`). */
 export type RecoverBotOptions = { holderStopped?: boolean; resolvedRequests?: readonly string[]; reconciled?: boolean };
@@ -60,6 +61,8 @@ export class BotActions {
   private playAbort: AbortController | undefined;
   /** The bot whose dead letters were loaded last (undefined: every bot's). */
   private deadLetterScope: string | undefined;
+  /** Bots whose picture is being read right now, so a list that changes twice does not read it twice. */
+  private picturesLoading = new Set<string>();
 
   constructor(private readonly h: BotHost) {}
 
@@ -104,6 +107,83 @@ export class BotActions {
     const prior = extras && "triggers" in extras ? (await this.h.store.getConversation(id))?.botTriggers : undefined;
     await this.h.patchConv(id, { botRole: role.trim(), botInstructions: instructions.trim(), ...(extras ? botExtras(extras, true, prior) : {}) });
     this.h.announce();
+  }
+
+  // ---------------------------------------------------------------- a bot's own picture
+
+  /**
+   * Give a bot a picture of its own, drawn in place of its artwork. The file is cut square and made small here
+   * (`readBotPicture`), kept under the bot's picture key, and the bot's record only says it has one. The record is
+   * changed like any other Studio edit, so a bot in the middle of a run refuses; then the key is put back as it was
+   * and nothing is half done.
+   */
+  async setBotPicture(id: string, file: Blob): Promise<void> {
+    const { h } = this;
+    const conv = await h.store.getConversation(id);
+    if (!conv?.bot) throw new Error("Only a bot can be given a picture.");
+    const src = await readBotPicture(file);
+    const key = K.botPicture(id);
+    const before = await h.kv.get<unknown>(key);
+    await h.kv.set(key, src);
+    try {
+      if (!conv.botIdentity?.look?.picture) await h.patchConv(id, { botIdentity: portableBotIdentity(conv.botIdentity ?? {}, true) });
+      if (!(await h.store.getConversation(id))?.botIdentity?.look?.picture) throw new Error("That bot is no longer here.");
+    } catch (e) {
+      await (before === undefined ? h.kv.delete?.(key) : h.kv.set(key, before))?.catch(() => undefined);
+      throw e;
+    }
+    h.set({ botPictures: { ...h.state.botPictures, [id]: { src } } });
+    h.announce();
+  }
+
+  /** Take a bot's picture away: its record stops saying it has one, then the picture is deleted. Its artwork is drawn again. */
+  async clearBotPicture(id: string): Promise<void> {
+    const { h } = this;
+    const conv = await h.store.getConversation(id);
+    if (conv?.botIdentity?.look?.picture) await h.patchConv(id, { botIdentity: portableBotIdentity(conv.botIdentity) });
+    await h.kv.delete?.(K.botPicture(id));
+    this.forgetBotPicture(id);
+    h.announce();
+  }
+
+  /** A bot left this view (deleted): its picture goes with it. */
+  forgetBotPicture(id: string): void {
+    if (!(id in this.h.state.botPictures)) return;
+    const { [id]: _gone, ...rest } = this.h.state.botPictures;
+    this.h.set({ botPictures: rest });
+  }
+
+  /**
+   * Read the pictures of the listed bots whose record says they have one and this view has not read yet (`again`: read
+   * them all once more, for a picture changed in another view), and drop those of bots that no longer have one. A
+   * picture that cannot be read right now keeps what the view had.
+   */
+  async loadBotPictures(again = false): Promise<void> {
+    const { h } = this;
+    const marked = () => new Set(h.state.convs.filter((c) => c.bot && c.botIdentity?.look?.picture).map((c) => c.id));
+    const wanted = [...marked()].filter((id) => !this.picturesLoading.has(id) && (again || !(id in h.state.botPictures)));
+    for (const id of wanted) this.picturesLoading.add(id);
+    const read = await Promise.all(wanted.map(async (id) => {
+      try {
+        return { id, src: botPictureSrc(await h.kv.get<unknown>(K.botPicture(id))) };
+      } catch {
+        return { id, failed: true };
+      } finally {
+        this.picturesLoading.delete(id);
+      }
+    }));
+    if (this.disposed) return;
+    const still = marked();
+    const next: Record<string, BotPicture> = {};
+    for (const [id, pic] of Object.entries(h.state.botPictures)) if (still.has(id)) next[id] = pic;
+    for (const r of read) {
+      if (!still.has(r.id) || r.failed) continue;
+      if (r.src) next[r.id] = { src: r.src };
+      else delete next[r.id];
+    }
+    const had = h.state.botPictures;
+    const same = Object.keys(next).length === Object.keys(had).length && Object.entries(next).every(([id, pic]) => had[id]?.src === pic.src);
+    if (!same) h.set({ botPictures: next });
   }
 
   /**

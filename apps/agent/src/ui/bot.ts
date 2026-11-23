@@ -117,8 +117,14 @@ export function botExtras(x: BotExtrasInput, clear = false, priorTriggers?: read
   return out;
 }
 
-/** What this view knows of the bots' runs. `deadLetters` is the view's loaded list: it is capped and may be one bot's. */
-export type BotActivityView = Pick<UiState, "sessions" | "runs"> & { deadLetters?: readonly Pick<DeadLetterEntry, "conversationId" | "status">[] };
+/**
+ * What this view knows of the bots' runs. `deadLetters` is the view's loaded list: it is capped and may be one bot's.
+ * `botPictures` are the bots' own pictures this view has read.
+ */
+export type BotActivityView = Pick<UiState, "sessions" | "runs"> & {
+  deadLetters?: readonly Pick<DeadLetterEntry, "conversationId" | "status">[];
+  botPictures?: UiState["botPictures"];
+};
 
 /** What a bot's state is read from: its row in the chat list, or its own record. */
 export type BotActivitySource = Pick<ConversationSummary, "id" | "lastStatus" | "lastRunId" | "archived" | "botHealth" | "botTriggersOff"> & {
@@ -156,16 +162,21 @@ export function botActivity(s: BotActivityView, conv: BotActivitySource): BotAva
   return "idle";
 }
 
-/** What a bot's avatar is drawn from. The picture, when the bot has one, is read from storage where it is shown. */
-export interface BotAvatarLook { seed: string; hue?: number; glyph?: string; state: BotAvatarState }
+/** What a bot's avatar is drawn from. `src` is the bot's own picture, drawn in place of the artwork. */
+export interface BotAvatarLook { seed: string; hue?: number; glyph?: string; src?: string; state: BotAvatarState }
 
-/** A bot as its avatar draws it: its own seed, hue and glyph (the bot's id when it was given none) and its state now. */
+/**
+ * A bot as its avatar draws it: its own seed, hue and glyph (the bot's id when it was given none), its picture when its
+ * record says it has one and this view has read it, and its state now.
+ */
 export function botAvatarOf(s: BotActivityView, conv: BotActivitySource & Pick<ConversationSummary, "botIdentity">): BotAvatarLook {
   const look = conv.botIdentity?.look;
+  const src = s.botPictures?.[conv.id]?.src;
   return {
     seed: look?.seed || conv.id,
     ...(look?.hue !== undefined ? { hue: look.hue } : {}),
     ...(look?.glyph ? { glyph: look.glyph } : {}),
+    ...(look?.picture && src ? { src } : {}),
     state: botActivity(s, conv),
   };
 }

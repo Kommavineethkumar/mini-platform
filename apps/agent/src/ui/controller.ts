@@ -370,6 +370,7 @@ export class Controller {
       queuedMessages: {},
       templates: [],
       deadLetters: [],
+      botPictures: {},
       followRemote: readFollowRemote(),
     };
     this.slots.onChange(() => {
@@ -553,6 +554,8 @@ export class Controller {
     const loss = this.imageLoss.size ? this.imageLoss.get(this.shownRec() ?? "") : undefined;
     if (loss !== this.state.imageLoss) this.state = { ...this.state, imageLoss: loss };
     for (const l of this.listeners) l();
+    // The list changed: a bot in it may have a picture this view has not read yet (nothing is read when none has).
+    if ("convs" in patch && !this.disposed) void this.bots.loadBotPictures();
     // The chips on screen belong to an unsent draft: its saved copy follows them.
     if (chips && !this.disposed) void this.unsent.schedule(0);
   }
@@ -1062,6 +1065,8 @@ export class Controller {
   createBot(...a: Parameters<BotActions["createBot"]>) { return this.bots.createBot(...a); }
   configureBot(...a: Parameters<BotActions["configureBot"]>) { return this.bots.configureBot(...a); }
   updateBot(...a: Parameters<BotActions["updateBot"]>) { return this.bots.updateBot(...a); }
+  setBotPicture(...a: Parameters<BotActions["setBotPicture"]>) { return this.bots.setBotPicture(...a); }
+  clearBotPicture(...a: Parameters<BotActions["clearBotPicture"]>) { return this.bots.clearBotPicture(...a); }
   scheduleSuggestion(...a: Parameters<BotActions["scheduleSuggestion"]>) { return this.bots.scheduleSuggestion(...a); }
   dismissSuggestion(...a: Parameters<BotActions["dismissSuggestion"]>) { this.bots.dismissSuggestion(...a); }
   botLock(id: string) { return this.bots.botLock(id); }
@@ -1304,6 +1309,7 @@ export class Controller {
     const sessions = { ...this.state.sessions };
     delete sessions[id];
     this.set({ convs: this.state.convs.filter((c) => c.id !== id), runs, sessions });
+    this.bots.forgetBotPicture(id);
     if (this.state.conv?.id === id) this.newChat();
     this.forgetChatUnsent(id);
   }
@@ -4233,6 +4239,7 @@ export class Controller {
       if (!viewVisible(this.shellVisible)) return;
       this.wake();
       void this.refreshList();
+      void this.bots.loadBotPictures(true); // a picture changed in another view while this one was away
     };
     if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
       const onVisibility = () => (viewVisible(this.shellVisible) ? seen() : this.stopPoll());
