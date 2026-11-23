@@ -165,6 +165,17 @@ describe("what a file says", () => {
     expect(entries.find((e) => e.id === long.id)!.text).toHaveLength(ENTRY_TEXT);
     expect(entries.find((e) => e.id === daily.id)).toMatchObject({ path: "timeline/daily/2023-11-14.md", text: "" });
   });
+
+  it("gives a commit a note's fading and its other words, so retiring or adding aliases is a change", () => {
+    const plain = item("The Lisbon offsite is next Tuesday");
+    const text = (i: MemoryItem) => treeEntries([i], { now: T0 })[0].text;
+    expect(text(plain)).toBe("The Lisbon offsite is next Tuesday");
+    expect(text({ ...plain, status: "dormant" })).toBe("The Lisbon offsite is next Tuesday (faded)");
+    expect(text({ ...plain, aliases: ["trip", "Portugal"] })).toBe("The Lisbon offsite is next Tuesday (also found by: trip, Portugal)");
+    expect(text({ ...plain, status: "dormant", aliases: ["trip"] })).toBe("The Lisbon offsite is next Tuesday (faded; also found by: trip)");
+    // The marks are added after the cut, so a long note still shows that it faded.
+    expect(text({ ...item("x".repeat(500)), status: "dormant" })).toMatch(/…\s\(faded\)$/);
+  });
 });
 
 describe("reading the tree", () => {

@@ -241,6 +241,24 @@ describe("history in the engine", () => {
     expect(stored()).toContain("The staging server is called Orion");
   });
 
+  it("a tidy that only retires a note, or only adds words to find one by, still leaves a commit to take back", async () => {
+    const { e, ctx, add, advance } = make();
+    const trip = await add("The Lisbon offsite is next Tuesday");
+    const food = await add("Loves carbonara");
+    await e.dreamApply(plan({ op: "retire", id: trip.id, why: "the offsite has passed" }, { op: "alias", id: food.id, aliases: ["pasta"] }), ctx, { run: "d1" });
+
+    const tidy = (await e.history(ctx)).find((c) => c.run === "d1")!;
+    expect(tidy).toMatchObject({ by: "dream", message: "Tidy (2 changed)" });
+    expect(tidy.changes.find((c) => c.itemId === trip.id)).toMatchObject({ op: "edit", before: "The Lisbon offsite is next Tuesday", after: "The Lisbon offsite is next Tuesday (faded)" });
+    expect(tidy.changes.find((c) => c.itemId === food.id)).toMatchObject({ op: "edit", before: "Loves carbonara", after: "Loves carbonara (also found by: pasta)" });
+
+    advance(1);
+    expect(await e.undoRun("d1", ctx)).toBe(2);
+    const back = (await e.history(ctx))[0];
+    expect(back).toMatchObject({ by: "person", message: "Took back a tidy (2 changed)" });
+    expect(back.changes.map((c) => c.after).sort()).toEqual(["Loves carbonara", "The Lisbon offsite is next Tuesday"]);
+  });
+
   it("a broader note joins the commit of the pass that drew it", async () => {
     const { e, ctx, add } = make();
     const a = await add("Enjoys rigatoni on Sundays", undefined, { type: "preference" });

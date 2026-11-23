@@ -234,11 +234,21 @@ export function renderTree(items: readonly MemoryItem[], o: TreeOptions): Memory
 const clip = (s: string): string => (s.length > ENTRY_TEXT ? `${s.slice(0, ENTRY_TEXT - 1)}…` : s);
 
 /**
+ * What a commit compares for one note: its words, and the two things a file says about it that change without the
+ * words changing: that it has faded, and the other words it is found by. Without them a tidy that only retires a
+ * note or only adds aliases would leave no commit, and so nothing in History to take back.
+ */
+function entryText(i: MemoryItem): string {
+  const marks = [i.status === "dormant" ? "faded" : "", i.aliases?.length ? `also found by: ${i.aliases.join(", ")}` : ""].filter(Boolean);
+  return clip(lineOf(i)) + (marks.length ? ` (${marks.join("; ")})` : "");
+}
+
+/**
  * Where each note sits and what it says, for a commit to compare. A digest carries no words here: its lines are
  * other tasks' requests, and those must go when a task is forgotten.
  */
 export function treeEntries(items: readonly MemoryItem[], o: { now: number; tz?: number }): TreeEntry[] {
-  return place(items, o.now, o.tz ?? 0).flatMap((g) => g.items.map((i) => ({ id: i.id, path: g.path, text: i.digest ? "" : clip(lineOf(i)) })));
+  return place(items, o.now, o.tz ?? 0).flatMap((g) => g.items.map((i) => ({ id: i.id, path: g.path, text: i.digest ? "" : entryText(i) })));
 }
 
 // ---------------------------------------------------------------- reading the tree
