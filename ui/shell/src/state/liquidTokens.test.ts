@@ -1,9 +1,10 @@
 // The kit's Liquid Glass tokens (ui/kit/src/tokens.css, `[data-material="liquid"]`) measured where they really sit: on
-// glass whose full legibility floor (glassBridge.ts floorTint at clarity 0) lies over the worst wallpaper for the theme
-// (white behind dark theme, black behind light), with the glass itself assumed to add nothing. Every ink used for text (ink, ink2, muted,
+// glass whose legibility floor (glassBridge.ts floorTint) lies over the worst wallpaper for the theme (white behind dark
+// theme, black behind light), with the glass itself assumed to add nothing. Every ink used for text (ink, ink2, muted,
 // faint, link, the status inks) must keep the kit's 4.5:1 there: on chrome (the sidebar, band capsules, island), bare
-// and under a selected or hovered row, and on the stage, bare and under every translucent kit surface. Plain and under
-// Increase Contrast. The person's Tint lies under the floor, so it cannot make any of this worse (glassBridge.test.ts).
+// and under a selected or hovered row, and on the stage, bare and under every translucent kit surface. At every
+// clarity the person can set, plain and under Increase Contrast. The person's Tint lies under the floor, so it cannot
+// make any of this worse (glassBridge.test.ts).
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -42,8 +43,11 @@ const LAYERS: Record<PanelKind, readonly string[]> = {
   content: ["--raised", "--raised2", "--wash", "--field", "--pill", "--hover", "--sel"],
 };
 
-function glass(theme: Theme, kind: PanelKind, contrast: boolean): Rgb {
-  const [r, g, b, a] = floorTint(null, kind, { contrast, dark: theme === "dark", clarity: 0, style: "clear" });
+/** Every fifth step of the Clarity slider. 100 is the thinnest glass, so the hardest case. */
+const CLARITIES = Array.from({ length: 21 }, (_, i) => i * 5);
+/** The glass over the worst wallpaper: at clarity 100 unless a test says otherwise. */
+function glass(theme: Theme, kind: PanelKind, contrast: boolean, clarity = 100): Rgb {
+  const [r, g, b, a] = floorTint(null, kind, { contrast, dark: theme === "dark", clarity });
   return blendOver([r, g, b], a, WORST[theme]);
 }
 function on(theme: Theme, ground: Rgb, layer: string): Rgb {
@@ -56,11 +60,13 @@ describe("Liquid Glass ink on glass over the worst wallpaper", () => {
   for (const theme of ["light", "dark"] as const) {
     for (const kind of ["chrome", "content"] as const) {
       for (const contrast of [false, true]) {
-        it(`keeps every text ink at 4.5:1 on ${kind} in the ${theme} theme${contrast ? " under Increase Contrast" : ""}`, () => {
-          const ground = glass(theme, kind, contrast);
-          const grounds: [string, Rgb][] = [["glass", ground], ...LAYERS[kind].map((s): [string, Rgb] => [s, on(theme, ground, s)])];
-          for (const [what, bg] of grounds) {
-            for (const ink of INKS) expect(contrastRatio(token(theme, ink), bg), `${ink} on ${what}`).toBeGreaterThanOrEqual(4.5);
+        it(`keeps every text ink at 4.5:1 on ${kind} in the ${theme} theme at every clarity${contrast ? " under Increase Contrast" : ""}`, () => {
+          for (const clarity of CLARITIES) {
+            const ground = glass(theme, kind, contrast, clarity);
+            const grounds: [string, Rgb][] = [["glass", ground], ...LAYERS[kind].map((s): [string, Rgb] => [s, on(theme, ground, s)])];
+            for (const [what, bg] of grounds) {
+              for (const ink of INKS) expect(contrastRatio(token(theme, ink), bg), `${ink} on ${what} at clarity ${clarity}`).toBeGreaterThanOrEqual(4.5);
+            }
           }
         });
       }

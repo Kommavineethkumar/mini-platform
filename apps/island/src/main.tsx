@@ -72,8 +72,12 @@ function Bar({ settings }: { settings: { current: Record<string, unknown> } }) {
 mini.ready().then(
   () => {
     const settings = { current: (mini.settings ?? {}) as Record<string, unknown> };
-    if (mini.view.id === "bar") { document.documentElement.classList.add("island"); render(<Bar settings={settings} />, root); }
-    else render(<Home settings={settings} />, root);
+    if (mini.view.id === "bar") {
+      document.documentElement.classList.add("island");
+      render(<Bar settings={settings} />, root);
+      // The pill sits on the desktop picture, so under Liquid Glass it asks for glass behind it (nothing is sent in Classic).
+      mini.glass.track();
+    } else render(<Home settings={settings} />, root);
   },
   (e) => {
     root.innerHTML = "";

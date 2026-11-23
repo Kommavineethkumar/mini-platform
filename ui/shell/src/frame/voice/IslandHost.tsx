@@ -16,9 +16,10 @@ import { ISLAND_ID, VOICE_ID, VOICE_ISLAND_ID, takeoverApp, voiceCommandApp, voi
 import { occlude, postDesktop, whenOcclusionReady } from "../../state/occlusion";
 import { activityNow, activityState, buildPresented, routeAct } from "../../state/islandActivities";
 import { audienceContext } from "../../state/audience";
+import { effectiveLook } from "../../state/glass";
 import { presenter, wireIsland } from "../../state/islandWire";
 import { criticallyDamped, sampleCurve } from "./curve";
-import { barClip, clipPath, dockRect, geometry, type Geometry } from "./geometry";
+import { barClip, clipPath, dockRect, geometry, LIQUID_FLOAT, stageClip, type Geometry } from "./geometry";
 import { ModeController, type Box, type ModeEnv, type PlayHandle } from "./modeController";
 import { isDown, isUp, nativeAccelerator, readShortcut, shortcutLabel } from "./shortcut";
 import { dock, globalShortcut, ISLAND_ITEM_ID, markRegistered, pillW, SESSION_ITEM_ID, shortcut, takeover, watchShortcut } from "./hostState";
@@ -40,8 +41,9 @@ const frames = (n: number) => new Promise<void>((resolve) => {
 export function currentGeometry(): Geometry {
   const m = sidebarMode.value;
   const sbw = m === "full" ? sidebarWidth.value : m === "rail" ? 68 : 0;
-  // Voice takes over the full top band across from the sidebar (never clipped on the left by `keep`).
-  return geometry({ winW: winW.value, winH: winH.value, sbw, desktop, sidebarFull: m === "full", keep: 0 });
+  // Voice takes over the full top band across from the sidebar (never clipped on the left by `keep`). Under Liquid Glass it floats
+  // like the panels around it instead of running edge to edge against them.
+  return geometry({ winW: winW.value, winH: winH.value, sbw, desktop, sidebarFull: m === "full", keep: 0, float: effectiveLook.value === "liquid" ? LIQUID_FLOAT : undefined });
 }
 
 /** The DOM half of the mode change: place the wrapper, run the animation, report where it got to. */
@@ -61,7 +63,7 @@ function domEnv(wrap: () => HTMLDivElement | null, post: (msg: Record<string, un
       if (box === "none") { w.style.clipPath = ""; atRest(); return; }
       const r = box === "stage" ? g.stage : g.bar;
       w.style.left = `${r.x}px`; w.style.top = `${r.y}px`; w.style.width = `${r.w}px`; w.style.height = `${r.h}px`;
-      w.style.clipPath = box === "stage" && amount < 1 ? clipPath(amount, g) : box === "band" ? barClip(g) : "";
+      w.style.clipPath = box === "stage" ? stageClip(amount, g) : box === "band" ? barClip(g) : "";
     },
     play({ plan, from, to }, done): PlayHandle {
       const w = wrap();
@@ -73,15 +75,15 @@ function domEnv(wrap: () => HTMLDivElement | null, post: (msg: Record<string, un
       if (plan.kind === "fold" || plan.kind === "unfold") {
         if (reduce) {
           // Reduce Motion: no travelling edge. The app cross-fades its layers; the shell just reveals / folds at the end of it.
-          if (plan.kind === "unfold") w.style.clipPath = "";
+          if (plan.kind === "unfold") w.style.clipPath = stageClip(1, g);
           timer = setTimeout(done, dur);
           return { cancel: () => { clearTimeout(timer); return plan.kind === "unfold" ? 1 : from; } };
         }
         const kf = sampleCurve().map(({ offset, value }) => ({ offset, clipPath: clipPath(from + (to - from) * value, g) }));
         const a = w.animate(kf, { duration: dur, easing: "linear", fill: "forwards" });
         running = a;
-        a.onfinish = () => { running = null; a.cancel(); w.style.clipPath = to >= 1 ? "" : clipPath(to, g); done(); };
-        return { cancel: () => { const t = Math.min(1, Math.max(0, Number(a.currentTime ?? 0) / dur)); const s = from + (to - from) * criticallyDamped(t); a.onfinish = null; a.cancel(); running = null; w.style.clipPath = s >= 1 ? "" : clipPath(s, g); return s; } };
+        a.onfinish = () => { running = null; a.cancel(); w.style.clipPath = stageClip(to, g); done(); };
+        return { cancel: () => { const t = Math.min(1, Math.max(0, Number(a.currentTime ?? 0) / dur)); const s = from + (to - from) * criticallyDamped(t); a.onfinish = null; a.cancel(); running = null; w.style.clipPath = stageClip(s, g); return s; } };
       }
       // enter / leave: the wrapper rises into place and fades (fade only under Reduce Motion)
       const enter = plan.kind === "enter";
@@ -186,7 +188,7 @@ export function IslandHost() {
 
     // ---- layout changes: keep the wrapper on the band / stage / dock slot
     const stopLayout = effect(() => {
-      void [winW.value, winH.value, sidebarMode.value, sidebarWidth.value];
+      void [winW.value, winH.value, sidebarMode.value, sidebarWidth.value, effectiveLook.value];
       ctrl.relayout();
       if (!ctrl.busy && ctrl.settled !== "rest") ctrl.sync();
     });

@@ -301,6 +301,8 @@ mod mac {
         mtm: MainThreadMarker,
         /// The window's vibrancy view ([`crate::macos::vibrancy_view`]), hidden while glass is on.
         vibrancy: Option<Retained<NSView>>,
+        /// Whether the window had its system shadow, which is off while glass is on (see [`system_shadow`]).
+        system_shadow: bool,
         wallpaper: Retained<NSView>,
         host: Retained<NSView>,
         /// The drop shadows: the host's bottom subview, so under every panel, masked by `cutout` to outside them all.
@@ -496,8 +498,9 @@ mod mac {
             if let Some(view) = &vibrancy {
                 show_vibrancy(view, false);
             }
+            let system_shadow = system_shadow(&host, false);
             let (panels, groups, shines) = (HashMap::new(), HashMap::new(), HashMap::new());
-            let layer = GlassLayer { mtm, vibrancy, wallpaper, host, shadows, cutout, overlays, panels, groups, shines, reflection: Reflection::default(), contrast: increase_contrast(), pointer: None, shown: Default::default() };
+            let layer = GlassLayer { mtm, vibrancy, system_shadow, wallpaper, host, shadows, cutout, overlays, panels, groups, shines, reflection: Reflection::default(), contrast: increase_contrast(), pointer: None, shown: Default::default() };
             layer.set_active(wk_view.window().is_some_and(|w| w.isKeyWindow()));
             Some(layer)
         }
@@ -701,6 +704,10 @@ mod mac {
 
     impl Drop for GlassLayer {
         fn drop(&mut self) {
+            // While the host is still in the window; the vibrancy view coming back below has the shadow traced again.
+            if self.system_shadow {
+                system_shadow(&self.host, true);
+            }
             self.overlays.removeFromSuperview();
             self.host.removeFromSuperview();
             self.wallpaper.removeFromSuperview();
@@ -717,6 +724,18 @@ mod mac {
         if let Some(window) = view.window() {
             window.invalidateShadow();
         }
+    }
+
+    /// Turn the system shadow of `view`'s window on or off, and say whether it was on. AppKit traces that shadow from
+    /// what a window that is not opaque draws. The full-window vibrancy view gives it a clean outline, but glass panels
+    /// with soft drop shadows of their own give it a ragged one: a jagged dark line a few points outside every panel.
+    /// So a window goes without it while it has glass, and its panels are lifted by their own ([`Shadow::for_depth`]).
+    fn system_shadow(view: &NSView, on: bool) -> bool {
+        let Some(window) = view.window() else { return false };
+        let was = window.hasShadow();
+        window.setHasShadow(on);
+        window.invalidateShadow();
+        was
     }
 }
 
