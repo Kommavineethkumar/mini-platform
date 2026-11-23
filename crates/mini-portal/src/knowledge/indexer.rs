@@ -497,6 +497,57 @@ mod tests {
     }
 
     #[test]
+    fn access_files_at_workspaces_and_at_projects_apply_to_the_folders_below() {
+        let t = tree(&[
+            "workspaces/ACCESS",
+            "workspaces/support/a.md",
+            "workspaces/engineering/a.md",
+            "workspaces/engineering/projects/ACCESS",
+            "workspaces/engineering/projects/mini-1-4/a.md",
+        ]);
+        let access = HashMap::from([
+            ("workspaces".to_string(), access::parse("read workspace:engineering\n")),
+            // Resolved with no workspace of its own, so a bare project name is a fault.
+            ("workspaces/engineering/projects".to_string(), access::parse("read project:mini-1-4\n")),
+        ]);
+        let rows = folders("o", "c", &t, Ok(None), &access, &shape());
+
+        for open in ["workspaces/support", "workspaces/engineering"] {
+            let f = by_path(&rows, open);
+            assert_eq!((f.rules_from.as_str(), &f.fault), ("workspaces", &None), "{open}");
+            assert_eq!(rules(f).read, vec![Who::Workspace("w-eng".into())], "{open}");
+        }
+        let p = by_path(&rows, "workspaces/engineering/projects/mini-1-4");
+        assert_eq!(p.rules_from, "workspaces/engineering/projects");
+        assert_eq!(p.fault.as_deref(), Some("a project name needs its workspace here"));
+        assert!(rules(p).read.is_empty() && rules(p).approve.is_empty(), "closed");
+        assert_eq!(by_path(&rows, "").rules_from, RULES_FROM_DEFAULT);
+    }
+
+    #[test]
+    fn a_broken_access_at_workspaces_closes_the_workspaces_without_a_deeper_one() {
+        let t = tree(&[
+            "workspaces/ACCESS",
+            "workspaces/support/a.md",
+            "workspaces/engineering/ACCESS",
+            "workspaces/engineering/a.md",
+        ]);
+        let access = HashMap::from([
+            ("workspaces".to_string(), access::parse("bogus\n")),
+            ("workspaces/engineering".to_string(), access::parse("read org\n")),
+        ]);
+        let rows = folders("o", "c", &t, Ok(None), &access, &shape());
+
+        let sup = by_path(&rows, "workspaces/support");
+        assert_eq!(sup.rules_from, "workspaces");
+        assert!(sup.fault.as_deref().is_some_and(|m| m.contains("line 1")), "{:?}", sup.fault);
+        assert!(rules(sup).read.is_empty() && rules(sup).approve.is_empty(), "closed");
+        let eng = by_path(&rows, "workspaces/engineering");
+        assert_eq!((eng.rules_from.as_str(), &eng.fault), ("workspaces/engineering", &None));
+        assert_eq!(rules(eng).read, vec![Who::Org]);
+    }
+
+    #[test]
     fn an_access_that_names_an_unknown_folder_is_a_fault() {
         let t = tree(&["org/ACCESS", "org/a.md"]);
         let access = HashMap::from([("org".to_string(), access::parse("read workspace:legal\n"))]);

@@ -693,7 +693,8 @@ export const idpApply = (o: string, eventId: string, groups: Record<string, stri
 
 // ---- knowledge repository ---------------------------------------------------------------------------------------
 export const knowledgeRepo = async (org: string): Promise<RepoStatus> => normStatus(await req("GET", `/orgs/${enc(org)}/knowledge/repo`));
-export const saveKnowledgeRepo = async (org: string, body: Record<string, unknown>): Promise<RepoStatus> => normStatus(await req("PUT", `/orgs/${enc(org)}/knowledge/repo`, body));
+/** The answer (`{connected, repo}`) is not a status; callers re-read the status after saving. */
+export const saveKnowledgeRepo = async (org: string, body: Record<string, unknown>): Promise<void> => { await req("PUT", `/orgs/${enc(org)}/knowledge/repo`, body); };
 export const disconnectKnowledge = (org: string) => req<void>("DELETE", `/orgs/${enc(org)}/knowledge/repo`);
 export const syncKnowledge = async (org: string): Promise<RepoStatus> => normStatus(await req("POST", `/orgs/${enc(org)}/knowledge/repo/sync`));
 export const knowledgeTree = async (org: string, path: string): Promise<Tree> => normTree(await req("GET", `/orgs/${enc(org)}/knowledge/tree${qs({ path })}`));

@@ -102,7 +102,7 @@ describe("normStatus", () => {
       reason: "r",
       connected: true,
       syncing: true,
-      repo: { url: "https://h/r.git", branch: "dev", username: "bob", auth: "sshKey", tokenSet: true, tokenHint: "…9f", sshKey: "ssh-ed25519 AAA" },
+      repo: { url: "https://h/r.git", branch: "dev", username: "bob", auth: "ssh", tokenSet: true, tokenHint: "…9f", sshKey: "ssh-ed25519 AAA" },
       indexedCommit: "c0ffee",
       lastSyncAt: 1111,
       lastError: { at: 2222, message: "denied" },
@@ -130,8 +130,10 @@ describe("normStatus", () => {
       unattached: ["workspaces/y", "workspaces/z"],
     });
   });
-  it("reads each auth value and turns an unknown one into none", () => {
-    for (const auth of ["token", "sshKey", "none"] as const) expect(normStatus({ repo: { auth } }).repo?.auth).toBe(auth);
+  it("reads each auth value the server sends, ssh as the form's sshKey, and turns an unknown one into none", () => {
+    expect(normStatus({ repo: { auth: "token" } }).repo?.auth).toBe("token");
+    expect(normStatus({ repo: { auth: "ssh" } }).repo?.auth).toBe("sshKey");
+    expect(normStatus({ repo: { auth: "none" } }).repo?.auth).toBe("none");
     expect(normStatus({ repo: { auth: "kerberos" } }).repo?.auth).toBe("none");
   });
   it("treats an array as no repo and no error", () => {
@@ -208,41 +210,43 @@ describe("statusLine", () => {
 
 describe("repoBody", () => {
   const form = { url: "https://x/y.git", branch: "main", username: "u", auth: "token" as const, token: "", sshKey: "" };
-  const had = (over: Partial<NonNullable<RepoStatus["repo"]>> = {}) => ({ url: "https://x/y.git", branch: "main", username: "u", auth: "token" as const, tokenSet: true, tokenHint: "…1234", sshKey: null, ...over });
 
   it("leaves the token out when empty and one is already set", () => {
-    const b = repoBody(form, had());
+    const b = repoBody(form);
     expect("token" in b).toBe(false);
     expect("sshKey" in b).toBe(false);
-    expect(repoBody({ ...form, token: "ghp_new" }, had()).token).toBe("ghp_new");
+    expect(repoBody({ ...form, token: "ghp_new" }).token).toBe("ghp_new");
   });
   it("clears the token when switching to an SSH key, and sends only the key", () => {
-    const b = repoBody({ ...form, auth: "sshKey", token: "stale", sshKey: "KEY" }, had());
+    const b = repoBody({ ...form, auth: "sshKey", token: "stale", sshKey: "KEY" });
     expect(b.token).toBeNull();
     expect(b.sshKey).toBe("KEY");
   });
   it("sends no key and a null token for auth none", () => {
-    const b = repoBody({ ...form, auth: "none", token: "stale", sshKey: "stale" }, had());
+    const b = repoBody({ ...form, auth: "none", token: "stale", sshKey: "stale" });
     expect(b.token).toBeNull();
     expect("sshKey" in b).toBe(false);
   });
   it("leaves the key out and clears the token for auth sshKey with an empty key field", () => {
-    const b = repoBody({ ...form, auth: "sshKey", sshKey: "" }, had({ auth: "sshKey" }));
+    const b = repoBody({ ...form, auth: "sshKey", sshKey: "" });
     expect("sshKey" in b).toBe(false);
     expect(b.token).toBeNull();
   });
   it("leaves a blank branch or username out so the server can default them", () => {
     for (const blank of ["", "   "]) {
-      const b = repoBody({ ...form, branch: blank, username: blank }, null);
+      const b = repoBody({ ...form, branch: blank, username: blank });
       expect("branch" in b).toBe(false);
       expect("username" in b).toBe(false);
     }
   });
   it("trims url, branch and username", () => {
-    expect(repoBody({ ...form, url: "  https://x/y.git ", branch: " dev ", username: " bob " }, null)).toMatchObject({ url: "https://x/y.git", branch: "dev", username: "bob", auth: "token" });
+    expect(repoBody({ ...form, url: "  https://x/y.git ", branch: " dev ", username: " bob " })).toMatchObject({ url: "https://x/y.git", branch: "dev", username: "bob" });
+  });
+  it("never sends the sign-in kind: the server works it out", () => {
+    for (const auth of ["token", "sshKey", "none"] as const) expect("auth" in repoBody({ ...form, auth, sshKey: "k" })).toBe(false);
   });
   it("never sends both a token and an SSH key", () => {
-    const b = repoBody({ ...form, token: "t", sshKey: "k" }, null);
+    const b = repoBody({ ...form, token: "t", sshKey: "k" });
     expect("sshKey" in b).toBe(false);
     expect(b.token).toBe("t");
   });

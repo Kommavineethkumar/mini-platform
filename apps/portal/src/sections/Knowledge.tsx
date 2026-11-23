@@ -116,7 +116,7 @@ export function Knowledge() {
                               <span class="ell" style={{ display: "block", fontWeight: 600 }}>{f.label}</span>
                               {f.fault && <span class="muted" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{FAULT_TEXT}</span>}
                             </span>
-                            {f.fault && <Pill kind="warn" icon="lock">No access</Pill>}
+                            {f.fault && <Pill kind="warn" icon="lock">Access file error</Pill>}
                           </button>
                         </li>
                       ))}
@@ -237,7 +237,7 @@ function RepoPanel({ org, status, now, onChanged, onReset }: { org: string; stat
   };
   const save = async () => {
     const otherRepo = stored !== null && stored.url !== form.url.trim();
-    if (!(await act(() => api.saveKnowledgeRepo(org, repoBody(form, stored)), "Repository saved"))) return;
+    if (!(await act(() => api.saveKnowledgeRepo(org, repoBody(form)), "Repository saved"))) return;
     set("token", ""); // a typed token is never kept after it was sent
     if (otherRepo) onReset();
   };

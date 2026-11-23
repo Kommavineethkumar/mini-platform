@@ -22,11 +22,14 @@ fn safe_segment(s: &str) -> bool {
 
 /// True for a relative, `/`-separated path that cannot climb out of the repository or name git's own files. Every
 /// other function here treats a path this rejects as unusable.
+///
+/// U+FFFD is refused too: git's tree listing is read lossily, so that character stands for a name that was not
+/// UTF-8, and the path as written here does not exist in the repository.
 pub fn safe_path(p: &str) -> bool {
     if p.is_empty() || p.len() > MAX_PATH_BYTES || p.starts_with('/') {
         return false;
     }
-    if p.chars().any(|c| c.is_control() || c == '\\') {
+    if p.chars().any(|c| c.is_control() || c == '\\' || c == char::REPLACEMENT_CHARACTER) {
         return false;
     }
     p.split('/').all(safe_segment)
@@ -76,7 +79,7 @@ pub fn classify(path: &str, size: u64) -> FileKind {
         return FileKind::Manifest;
     }
     let (dir, name) = path.rsplit_once('/').unwrap_or(("", path));
-    if name == ACCESS_NAME && (dir.is_empty() || place_of(dir).is_some()) {
+    if name == ACCESS_NAME && access_dir(dir) {
         return if size > MAX_ACCESS_BYTES as u64 { FileKind::Skipped("too_large") } else { FileKind::Access };
     }
     if place_of(dir).is_none() {
@@ -90,6 +93,15 @@ pub fn classify(path: &str, size: u64) -> FileKind {
         return FileKind::Skipped("too_large");
     }
     FileKind::Entry
+}
+
+/// True for a folder whose `ACCESS` file sets rules: the root, any folder with a place, and the two layout folders
+/// that hold places without being one (`workspaces` and `workspaces/<w>/projects`).
+fn access_dir(dir: &str) -> bool {
+    if dir.is_empty() || dir == "workspaces" || place_of(dir).is_some() {
+        return true;
+    }
+    matches!(dir.split('/').collect::<Vec<_>>().as_slice(), ["workspaces", ws, "projects"] if safe_segment(ws))
 }
 
 /// True when any segment of the path is `_captured`.
@@ -279,6 +291,22 @@ mod tests {
         assert_eq!(classify("org/../a.md", 10), FileKind::Skipped("bad_path"));
         assert_eq!(classify("org/ACCESS", 16_385), FileKind::Skipped("too_large"));
         assert_eq!(classify("docs/ACCESS", 10), FileKind::Skipped("outside_layout"));
+        // `workspaces/` and `workspaces/<w>/projects/` are no place of their own, but an `ACCESS` file there counts.
+        assert_eq!(classify("workspaces/ACCESS", 10), FileKind::Access);
+        assert_eq!(classify("workspaces/eng/projects/ACCESS", 10), FileKind::Access);
+        assert_eq!(classify("workspaces/ACCESS", 16_385), FileKind::Skipped("too_large"));
+        assert_eq!(classify("workspaces/eng/projects/ACCESS", 16_385), FileKind::Skipped("too_large"));
+        assert_eq!(classify("workspaces/x.md", 10), FileKind::Skipped("outside_layout"));
+        assert_eq!(classify("workspaces/eng/projects/x.md", 10), FileKind::Skipped("outside_layout"));
+    }
+
+    #[test]
+    fn a_name_that_was_not_utf8_is_a_bad_path() {
+        // `git ls-tree` output is read lossily: a byte that is not UTF-8 arrives as U+FFFD, and that path does not exist.
+        assert!(!safe_path("org/b\u{FFFD}d.md"));
+        assert_eq!(classify("org/b\u{FFFD}d.md", 10), FileKind::Skipped("bad_path"));
+        assert_eq!(classify("org/b\u{FFFD}d/x.md", 10), FileKind::Skipped("bad_path"));
+        assert_eq!(classify("org/b\u{FFFD}d/ACCESS", 10), FileKind::Skipped("bad_path"));
     }
 
     #[test]

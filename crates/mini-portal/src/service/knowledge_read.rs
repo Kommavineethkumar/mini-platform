@@ -269,7 +269,8 @@ pub fn tree(tx: &mut dyn Tx, user: &User, org_key: &str, path: &str) -> MiniResu
                 "scope": scope,
                 "canPropose": view.can(&child, Act::Propose),
                 "canApprove": view.can(&child, Act::Approve),
-                "fault": view.folders.get(&child).is_some_and(|(_, f)| f.fault),
+                // Only someone who may read the folder hears that its rules are broken.
+                "fault": view.can(&child, Act::Read) && view.folders.get(&child).is_some_and(|(_, f)| f.fault),
             }));
         }
         if view.can(path, Act::Read) {

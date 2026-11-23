@@ -14,8 +14,14 @@ fn data_dir(p: &TestPortal) -> PathBuf {
 
 /// Runs `git` in `dir` with a fixed author and committer and none of the developer's own git configuration.
 fn git(dir: &Path, args: &[&str]) {
+    git_in(dir, args, b"");
+}
+
+/// [`git`] with `input` on stdin; returns stdout without its trailing newline.
+fn git_in(dir: &Path, args: &[&str], input: &[u8]) -> String {
+    use std::io::Write;
     let path = std::env::var_os("PATH").unwrap_or_default();
-    let out = Command::new("git")
+    let mut child = Command::new("git")
         .args(args)
         .current_dir(dir)
         .env_clear()
@@ -27,13 +33,19 @@ fn git(dir: &Path, args: &[&str]) {
         .env("GIT_AUTHOR_EMAIL", "fixture@acme.test")
         .env("GIT_COMMITTER_NAME", "Fixture")
         .env("GIT_COMMITTER_EMAIL", "fixture@acme.test")
-        .output()
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
         .expect("git runs");
+    child.stdin.take().unwrap().write_all(input).unwrap();
+    let out = child.wait_with_output().expect("git runs");
     assert!(
         out.status.success(),
         "git {args:?}: {}",
         String::from_utf8_lossy(&out.stderr)
     );
+    String::from_utf8(out.stdout).unwrap().trim_end().to_string()
 }
 
 /// Writes (`Some`) or deletes (`None`) files in `repo` and commits the change.
@@ -768,6 +780,42 @@ fn an_oversized_entry_is_listed_not_indexed() {
         "{s}"
     );
     assert_eq!(s["counts"]["entries"], 4);
+}
+
+/// Commits, on top of `main`, an `org` folder holding exactly `files` (name bytes, text). Built with git's plumbing,
+/// so a name that is not valid UTF-8 (which macOS will not put on disk) can be in it.
+fn commit_raw(repo: &Path, files: &[(&[u8], &str)]) {
+    let mut org = Vec::new();
+    for (name, text) in files {
+        let blob = git_in(repo, &["hash-object", "-w", "--stdin"], text.as_bytes());
+        org.extend_from_slice(format!("100644 blob {blob}\t").as_bytes());
+        org.extend_from_slice(name);
+        org.push(b'\n');
+    }
+    let org = git_in(repo, &["mktree"], &org);
+    let root = git_in(repo, &["mktree"], format!("040000 tree {org}\torg\n").as_bytes());
+    let commit = git_in(repo, &["commit-tree", root.as_str(), "-p", "main", "-m", "raw fixture commit"], b"");
+    git(repo, &["update-ref", "refs/heads/main", commit.as_str()]);
+}
+
+#[test]
+fn a_file_name_that_is_not_utf8_is_skipped_and_the_sync_goes_on() {
+    let p = start();
+    let w = world(&p);
+    let repo = fixture(&p, &w.org, "notes", &[("org/start-here.md", "# Start here\n")]);
+    let bad: &[u8] = b"b\xffd.md";
+    commit_raw(&repo, &[(b"start-here.md", "# Start here\n"), (bad, "# Bad\n")]);
+    // The first index reads the whole tree.
+    let s = connect(&p, &w, "notes");
+    assert_eq!(s["lastError"], Value::Null, "{s}");
+    assert_eq!(entry_paths(&p, &w.org), vec!["org/start-here.md".to_string()]);
+    assert_eq!(skipped(&s), vec![("org/b\u{FFFD}d.md".to_string(), "bad_path".to_string())], "{s}");
+    // A later sync reads only what changed, and still skips the name.
+    commit_raw(&repo, &[(b"start-here.md", "# Start here\n"), (bad, "# Bad, edited\n"), (b"new.md", "# New\n")]);
+    let s = sync(&p, &w);
+    assert_eq!(s["lastError"], Value::Null, "{s}");
+    assert_eq!(entry_paths(&p, &w.org), vec!["org/new.md".to_string(), "org/start-here.md".to_string()]);
+    assert_eq!(skipped(&s), vec![("org/b\u{FFFD}d.md".to_string(), "bad_path".to_string())], "{s}");
 }
 
 #[test]
@@ -1709,6 +1757,23 @@ fn a_folder_with_a_broken_access_file_is_open_to_owners_only() {
     let ws = tree(&p, &c.w.op, &c.w.org, "workspaces");
     assert_eq!(folder(&ws, "workspaces/support")["fault"], true, "{ws}");
     p.ok(entry(&p, &c.w.op, &c.w.org, "workspaces/support/macros.md"));
+}
+
+#[test]
+fn a_fault_is_shown_only_to_those_who_may_read_the_folder() {
+    let p = start();
+    let c = crew(&p);
+    let mut files = read_files();
+    files.push(("workspaces/support/ACCESS", "write everyone\n"));
+    files.push(("workspaces/support/open/ACCESS", "read org\n"));
+    files.push(("workspaces/support/open/faq.md", "# FAQ\n"));
+    fixture(&p, &c.w.org, "notes", &files);
+    connect(&p, &c.w, "notes");
+    // Rahul sees the faulted folder only as the way to a readable folder below it.
+    let ws = tree(&p, &c.rahul, &c.w.org, "workspaces");
+    assert_eq!(folder(&ws, "workspaces/support")["fault"], false, "{ws}");
+    let ws = tree(&p, &c.w.op, &c.w.org, "workspaces");
+    assert_eq!(folder(&ws, "workspaces/support")["fault"], true, "{ws}");
 }
 
 #[test]

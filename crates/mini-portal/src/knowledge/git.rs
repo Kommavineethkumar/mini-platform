@@ -214,7 +214,8 @@ fn build_fetch(remote: &Remote, branch: &str) -> (Vec<OsString>, Vec<(String, St
     let mut env: Vec<(String, String)> = Vec::new();
     let url: OsString = match remote {
         Remote::Https { url, username, token } => {
-            args.extend(os(&["-c", "protocol.https.allow=always"]));
+            // Never follow a redirect: the token header would go with it to whatever host the answer names.
+            args.extend(os(&["-c", "protocol.https.allow=always", "-c", "http.followRedirects=false"]));
             if let Some(token) = token {
                 let basic = base64::engine::general_purpose::STANDARD.encode(format!("{username}:{token}"));
                 env.push(("GIT_CONFIG_COUNT".into(), "1".into()));
@@ -526,6 +527,7 @@ mod tests {
         let value = get("GIT_CONFIG_VALUE_0").unwrap();
         assert!(value.starts_with("Authorization: Basic "));
         assert!(!value.contains("s3cr3t"), "the header carries the encoded token only");
+        assert!(refuses_redirects(&args), "the token must not follow a redirect to another host: {args:?}");
     }
 
     #[tokio::test]
@@ -539,6 +541,11 @@ mod tests {
         assert_eq!(items[0].path, "--upload-pack=x.md");
         let change = last_change(&clone, &head, "--upload-pack=x.md").await.unwrap();
         assert_eq!(change.commit, head);
+    }
+
+    /// Whether `args` hold `-c http.followRedirects=false` as one pair.
+    fn refuses_redirects(args: &[OsString]) -> bool {
+        args.windows(2).any(|w| w[0] == "-c" && w[1] == "http.followRedirects=false")
     }
 
     /// The `-c protocol.<name>.allow=always` allowances among `args`, in order.
@@ -555,13 +562,15 @@ mod tests {
         let ssh = Remote::Ssh { url: "git@h.example.test:r.git".into(), key: None, known_hosts: "/k/known_hosts".into() };
         let local = Remote::Local { path: "/srv/repo".into() };
         let cases = [
-            (https, "protocol.https.allow=always"),
-            (ssh, "protocol.ssh.allow=always"),
-            (local, "protocol.file.allow=always"),
+            (https, "protocol.https.allow=always", true),
+            (ssh, "protocol.ssh.allow=always", false),
+            (local, "protocol.file.allow=always", false),
         ];
-        for (remote, own) in cases {
+        for (remote, own, https_only) in cases {
             let (args, _) = build_fetch(&remote, "main");
             assert_eq!(allowances(&args), vec![own.to_string()], "{remote:?}");
+            // Redirects are an http setting: an https fetch refuses them with or without a token, the others do not carry it.
+            assert_eq!(refuses_redirects(&args), https_only, "{remote:?}");
         }
     }
 

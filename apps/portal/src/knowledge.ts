@@ -40,7 +40,8 @@ export const SKIP_REASON: Record<string, string> = {
 
 const KINDS: readonly EntryKind[] = ["note", "link", "runbook", "decision", "handover"];
 const SCOPE_KINDS = ["org", "workspace", "project"] as const;
-const AUTHS = ["token", "sshKey", "none"] as const;
+/** The server's sign-in kinds, keyed to the form's names: the server says `ssh`, the form says `sshKey`. */
+const AUTHS = new Map<string, RepoForm["auth"]>([["token", "token"], ["ssh", "sshKey"], ["none", "none"]]);
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const obj = (v: unknown): Record<string, unknown> => (isObj(v) ? v : {});
@@ -134,7 +135,7 @@ export function normStatus(raw: unknown): RepoStatus {
           url: str(repo.url),
           branch: str(repo.branch),
           username: str(repo.username),
-          auth: AUTHS.find((a) => a === repo.auth) ?? "none",
+          auth: AUTHS.get(str(repo.auth)) ?? "none",
           tokenSet: repo.tokenSet === true,
           tokenHint: strOrNull(repo.tokenHint),
           sshKey: strOrNull(repo.sshKey),
@@ -184,13 +185,10 @@ export function statusLine(s: RepoStatus, _now: number): { text: string; kind: "
 
 export interface RepoForm { url: string; branch: string; username: string; auth: "token" | "sshKey" | "none"; token: string; sshKey: string }
 
-/** The body for saving a repository. An empty token field is left out (a stored token stays); a token that no longer applies is cleared with null; a token and an SSH key are never sent together. `_had` is part of the agreed signature. */
-export function repoBody(
-  form: RepoForm,
-  _had: RepoStatus["repo"], // unused but kept: the signature is fixed for the page that calls it
-): Record<string, unknown> {
+/** The body for saving a repository. An empty token field is left out (a stored token stays); a token that no longer applies is cleared with null; a token and an SSH key are never sent together. The sign-in kind itself is not sent: the server works it out from the token and the key. */
+export function repoBody(form: RepoForm): Record<string, unknown> {
   // The server fills in a branch and a username only when the key is absent; it refuses an empty one.
-  const body: Record<string, unknown> = { url: form.url.trim(), auth: form.auth };
+  const body: Record<string, unknown> = { url: form.url.trim() };
   if (form.branch.trim() !== "") body.branch = form.branch.trim();
   if (form.username.trim() !== "") body.username = form.username.trim();
   if (form.auth !== "token") body.token = null;
