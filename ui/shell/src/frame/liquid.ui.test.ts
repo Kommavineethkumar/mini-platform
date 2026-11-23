@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { Frame } from "./Frame";
+import { Frame, Gate } from "./Frame";
 import { Sidebar } from "./Sidebar";
 import { sidebarCollapsed, sidebarTransparency, winW } from "../state/store";
 import { lookPref, reduceTransparency, setGlassSupported } from "../state/glass";
@@ -49,6 +49,15 @@ it("marks the docked sidebar, the band's capsules and the stage as glass", () =>
   expect(root.querySelector<HTMLElement>(".shell > .sidebar:not(.sheet)")!.dataset.glassTint).toBeUndefined();
   // The leading capsule groups the sidebar button with the title; under Classic it has no box (styles.css).
   expect(root.querySelector(".tb-lead > button.ib[aria-label$=\"sidebar\"]")).not.toBeNull();
+});
+
+it("marks the first-run page and its Skip button as glass, so setup text is never on the bare wallpaper", () => {
+  act(() => render(h(Gate, {}), root));
+  expect(glassOf("main.setup-main")).toEqual({ glass: "", id: "stage" });
+  expect(root.querySelector<HTMLElement>("main.setup-main")!.dataset.glassTint).toBe("content");
+  expect(glassOf(".setup-band > .tb-right")).toEqual({ glass: "", id: "band-right" });
+  expect(root.querySelector(".setup-band > .tb-right > button")?.textContent).toBe("Skip for now");
+  expect(glassOf(".shell.setup > .sidebar:not(.sheet)")).toEqual({ glass: "", id: "sidebar" });
 });
 
 it("leaves the slide-over sheet out: it floats over app frames, which sit above the native glass", () => {
