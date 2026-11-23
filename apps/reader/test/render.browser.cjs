@@ -186,7 +186,16 @@ const { join } = require('node:path');
   assert.ok((await page.evaluate(() => window.__saved)).some((s) => s.path === 'docs/columns.pdf' && s.page === 1 && s.pages === 1), 'reading position is saved');
 
   // ---- page geometry: mixed sizes, a rotated page, a broken page and a long document -----------------------
-  const LIVE_PAGES = 12; // src/view/renderQueue.ts
+  // Read from the source this suite runs against (plain CommonJS cannot import the TypeScript), so the two cannot drift.
+  const LIVE_PAGES = Number(/^export const LIVE_PAGES = (\d+);$/m.exec(readFileSync(join(__dirname, '../src/view/renderQueue.ts'), 'utf8'))?.[1]);
+  assert.ok(LIVE_PAGES > 0, 'LIVE_PAGES is read from src/view/renderQueue.ts');
+  // The pages `nearestPages` (PageScroller.tsx) keeps live around `centre`: it takes centre - d before centre + d, so with
+  // an even count one more page below than above (12: centre - 6 .. centre + 5), shifted inwards at either end of the
+  // document so the window keeps its size.
+  const liveWindow = (centre, pages) => {
+    const lo = Math.max(1, Math.min(centre - Math.ceil((LIVE_PAGES - 1) / 2), pages - LIVE_PAGES + 1));
+    return [lo, Math.min(pages, lo + LIVE_PAGES - 1)];
+  };
   const openDoc = (path, pg) => page.evaluate(([p, n]) => window.__handlers['reader.open.v1']({ path: p, ...(n ? { page: n } : {}) }), [path, pg]);
   const goto = (pg) => page.evaluate((n) => window.__handlers['reader.goto.v1']({ page: n }), pg);
   const readerInfo = () => page.evaluate(() => window.__handlers['reader.info.v1']({}));
@@ -290,19 +299,71 @@ const { join } = require('node:path');
   await frames(10); await page.waitForTimeout(300);
   assert.equal(await topPage(), 3, 'also after growing back');
 
-  // in an ordinary window, a small scroll after a jump keeps the page that is still the one being read
-  await page.setViewportSize({ width: 700, height: 1400 });
-  await frames(10);
+  // in an ordinary window the reported page follows the reader's rule, one check per part of it: long.pdf at 700 x 2000
+  // fits two whole pages in the pane, never three
+  await page.setViewportSize({ width: 700, height: 2000 });
+  await openDoc('docs/long.pdf', 1);
+  await topOf(1);
+  await frames(10); await page.waitForTimeout(300);
+  assert.equal((await readerInfo()).page, 1, 'the long document opens on page 1');
+  // The pages wholly inside the pane's visible area (within a pixel), from the DOM.
+  const wholePages = () => page.evaluate(() => {
+    const s = document.querySelector('.stage'), cs = getComputedStyle(s), r = s.getBoundingClientRect();
+    const top = r.top + s.clientTop + (parseFloat(cs.scrollPaddingTop) || 0);
+    const bottom = r.top + s.clientTop + s.clientHeight - (parseFloat(cs.scrollPaddingBottom) || 0);
+    return [...document.querySelectorAll('.page[data-page]')].filter((p) => { const b = p.getBoundingClientRect(); return b.height > 0 && b.top >= top - 1 && b.bottom <= bottom + 1; }).map((p) => Number(p.dataset.page));
+  });
+  // A user scroll, in steps of at most 40 px, that leaves page `n`'s top `dy` px below the top of the visible area.
+  const placeTop = async (n, dy) => {
+    for (let i = 0; i < 100; i++) {
+      const left = await page.evaluate(([k, d]) => {
+        const s = document.querySelector('.stage');
+        const y = s.getBoundingClientRect().top + s.clientTop + (parseFloat(getComputedStyle(s).scrollPaddingTop) || 0) + d;
+        const off = Math.round(document.querySelector(`.page[data-page="${k}"]`).getBoundingClientRect().top - y);
+        s.scrollTop += Math.max(-40, Math.min(40, off));
+        return off;
+      }, [n, dy]);
+      await frames(2);
+      if (Math.abs(left) <= 40) break;
+    }
+    await frames(10); await page.waitForTimeout(300);
+  };
+  // (a) a jump moves the reported page: from page 1 to page 3, with page 4 also whole
   await goto(3);
   await topOf(3);
   await frames(10); await page.waitForTimeout(300);
-  assert.equal((await readerInfo()).page, 3, 'a jump to page 3 reports page 3 with more than one page in view');
+  assert.equal((await readerInfo()).page, 3, 'a jump from page 1 to page 3 reports page 3 with more than one page in view');
   for (let i = 0; i < 4; i++) {
     await page.evaluate(() => { document.querySelector('.stage').scrollTop += 3; });
     await frames(3);
   }
   await page.waitForTimeout(300);
   assert.equal((await readerInfo()).page, 3, 'scrolling down a few pixels after the jump still reports page 3');
+  // (b) pins "most visible": page 3 is cut, so it cannot be kept, and page 4 is the only whole page
+  await placeTop(3, -100);
+  assert.deepEqual(await wholePages(), [4], 'with page 3 cut only page 4 is whole');
+  assert.equal((await readerInfo()).page, 4, 'once page 3 is cut the reader reports the most visible page, 4');
+  // (c) pins "keep the current page while it is fully visible": pages 3 and 4 are both whole, and the tie rule alone would
+  // report the lower one, 3; the reader keeps 4
+  await placeTop(3, 4);
+  assert.deepEqual(await wholePages(), [3, 4], 'pages 3 and 4 are both whole');
+  assert.equal((await readerInfo()).page, 4, 'the current page 4 is kept while it is fully visible, though page 3 is whole too');
+
+  // the last pages: a target that cannot reach the top of the pane is still the page reported, also after the pages
+  // around it have reported their sizes
+  for (const last of [300, 299]) {
+    await goto(last);
+    await page.waitForSelector(`.page[data-page="${last}"].drawn`, { timeout: 20000 });
+    await page.waitForFunction(() => { const s = document.querySelector('.stage'); return s.scrollTop >= s.scrollHeight - s.clientHeight - 1; }, null, { timeout: 20000 });
+    await frames(10);
+    assert.deepEqual(await wholePages(), [299, 300], `at the end of the document pages 299 and 300 are both whole (going to ${last})`);
+    assert.equal(await topPage(), 298, `page ${last} cannot reach the top of the pane`);
+    assert.equal((await readerInfo()).page, last, `a jump to page ${last} at the end of the document reports page ${last}`);
+    await page.waitForSelector('.page[data-page="299"].drawn', { timeout: 20000 });
+    await page.waitForSelector('.page[data-page="300"].drawn', { timeout: 20000 });
+    await frames(20); await page.waitForTimeout(500);
+    assert.equal((await readerInfo()).page, last, `page ${last} is still reported once the pages around it are drawn`);
+  }
   await page.setViewportSize({ width: 1000, height: 760 });
   await frames(10); await page.waitForTimeout(300);
 
@@ -322,6 +383,32 @@ const { join } = require('node:path');
   }));
   assert.deepEqual(seen, [3], 'the page under the top of the pane stays the same as the neighbours report their sizes');
 
+  // The page box under the middle of the pane's visible area (inside its scroll padding, as the scroller measures it),
+  // or the nearest box when the middle is in a gap: what the live window and the draw order follow.
+  const centreOf = () => page.evaluate(() => {
+    const s = document.querySelector('.stage'), cs = getComputedStyle(s), r = s.getBoundingClientRect();
+    const pt = parseFloat(cs.scrollPaddingTop) || 0, pb = parseFloat(cs.scrollPaddingBottom) || 0;
+    const y = r.top + s.clientTop + pt + Math.max(0, s.clientHeight - pt - pb) / 2;
+    let best = null, bestD = Infinity;
+    for (const p of document.querySelectorAll('.page[data-page]')) {
+      const b = p.getBoundingClientRect(), d = Math.max(b.top - y, 0, y - b.bottom);
+      if (d < bestD) { best = Number(p.dataset.page); bestD = d; }
+    }
+    return best;
+  });
+  // Waits (bounded) until the centre page is drawn and the pictures have settled; returns that page.
+  const centreDrawn = async () => {
+    const until = Date.now() + 20000;
+    let centre = await centreOf();
+    while ((await page.locator(`.page[data-page="${centre}"].drawn`).count()) !== 1) {
+      if (Date.now() > until) throw new Error(`the centre page ${centre} was not drawn within 20 s`);
+      await frames(3);
+      centre = await centreOf();
+    }
+    await frames(20); await page.waitForTimeout(800);
+    return centreOf();
+  };
+
   // long document: a jump to a page the layout does not have yet lands on it
   await openDoc('docs/long.pdf', 250);
   await topOf(250);
@@ -334,7 +421,8 @@ const { join } = require('node:path');
   assert.ok(live.canvases <= LIVE_PAGES, `at most ${LIVE_PAGES} canvases hold a picture (${live.canvases})`);
   assert.ok((await mounted()) < 30, `fewer than 30 mounted pages (${await mounted()})`);
   assert.equal(await page.locator('.page[data-page]').count(), 300, 'every page keeps its box');
-  assert.deepEqual(await pagesOutside(250 - LIVE_PAGES, 250 + LIVE_PAGES), [], 'no page far from page 250 holds a picture');
+  const near250 = liveWindow(await centreOf(), 300);
+  assert.deepEqual(await pagesOutside(...near250), [], `no page outside the live window ${near250.join('..')} holds a picture`);
 
   // a page that stops being live releases its canvas and loses its drawn state, also when it stays mounted:
   // a very tall window (the page view needs at least 640 px of width) mounts far more pages than are live
@@ -343,24 +431,6 @@ const { join } = require('node:path');
   await topOf(150);
   // the reported page is the jump target (fully visible, so it is kept); the live window follows the page box under the
   // middle of the pane, measured from the DOM, which in this window is about ten pages further down
-  const centreOf = () => page.evaluate(() => {
-    const r = document.querySelector('.stage').getBoundingClientRect(), y = r.top + r.height / 2;
-    let best = null, bestD = Infinity;
-    for (const p of document.querySelectorAll('.page[data-page]')) {
-      const b = p.getBoundingClientRect(), d = Math.max(b.top - y, 0, y - b.bottom);
-      if (d < bestD) { best = Number(p.dataset.page); bestD = d; }
-    }
-    return best;
-  });
-  const centreDrawn = async () => {
-    const until = Date.now() + 20000;
-    while (Date.now() < until) {
-      if (await page.locator(`.page[data-page="${await centreOf()}"].drawn`).count() === 1) break;
-      await frames(3);
-    }
-    await frames(20); await page.waitForTimeout(800);
-    return centreOf();
-  };
   const tallCentre = await centreDrawn();
   assert.ok(tallCentre > 150, `the pane centre is below the jump target (${tallCentre})`);
   assert.equal((await readerInfo()).page, 150, 'a jump to page 150 in a tall window reports page 150');
@@ -368,15 +438,19 @@ const { join } = require('node:path');
   const tall = await pictures();
   assert.ok((await mounted()) > LIVE_PAGES + 6, `the tall window mounts more pages than are live (${await mounted()})`);
   assert.ok(tall.canvases <= LIVE_PAGES && tall.drawn <= LIVE_PAGES, `only the live pages keep a picture (${JSON.stringify(tall)})`);
-  assert.deepEqual(await pagesOutside(tallCentre - LIVE_PAGES, tallCentre + LIVE_PAGES), [], 'no page far from the centre holds a picture');
+  const tallLive = liveWindow(tallCentre, 300);
+  assert.deepEqual(await pagesOutside(...tallLive), [], `no page outside the live window ${tallLive.join('..')} holds a picture`);
   // jump on quickly: the old window's pages lose their picture; none that was given up paints late
   await goto(165); await goto(180);
   await topOf(180);
   const movedCentre = await centreDrawn();
+  assert.ok(movedCentre > 180, `the pane centre is below the new target (${movedCentre})`);
+  assert.equal(await page.locator(`.page[data-page="${movedCentre}"].drawn`).count(), 1, `the new centre page ${movedCentre} is drawn`);
   assert.equal((await readerInfo()).page, 180, 'after quick jumps the reader reports the last target, page 180');
   const moved = await pictures();
   assert.ok(moved.canvases <= LIVE_PAGES && moved.drawn <= LIVE_PAGES, `after a quick jump only the live pages keep a picture (${JSON.stringify(moved)})`);
-  assert.deepEqual(await pagesOutside(movedCentre - LIVE_PAGES, movedCentre + LIVE_PAGES), [], 'pages given up hold no picture');
+  const movedLive = liveWindow(movedCentre, 300);
+  assert.deepEqual(await pagesOutside(...movedLive), [], `pages given up (outside ${movedLive.join('..')}) hold no picture`);
   await page.setViewportSize({ width: 1000, height: 760 });
   await frames(10);
 

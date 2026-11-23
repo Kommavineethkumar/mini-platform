@@ -190,10 +190,14 @@ describe("synthPdf page specs, read back by the real pdf.js", () => {
   });
 
   it("reads back link annotations: external, internal and JavaScript", async () => {
-    const doc = await open(synthPdf([
+    const bytes = synthPdf([
       { links: [{ rect: [72, 600, 200, 620], uri: "https://example.com/a" }, { rect: [72, 560, 200, 580], destPage: 2 }, { rect: [72, 520, 200, 540], js: "app.alert(1)" }] },
       {},
-    ]));
+    ]);
+    // The third link really carries a JavaScript action: pdf.js 4.5.136 reports no field for one whose script is not a URL
+    // (`recoverJsURL` finds none), so the file is the only place to see it, and a link with no action would fail here.
+    expect(new TextDecoder().decode(bytes)).toContain(String.raw`/Rect [72 520 200 540] /Border [0 0 0] /A << /S /JavaScript /JS (app.alert\(1\)) >>`);
+    const doc = await open(bytes);
     const annots = await (await doc.getPage(1)).getAnnotations();
     expect(annots.map((a) => a.subtype)).toEqual(["Link", "Link", "Link"]);
     expect(annots.map((a) => a.rect)).toEqual([[72, 600, 200, 620], [72, 560, 200, 580], [72, 520, 200, 540]]);
@@ -226,7 +230,9 @@ describe("synthPdf page specs, read back by the real pdf.js", () => {
     expect(annots.map((a) => a.subtype)).toEqual(["Link", "Link", "Link"]);
     expect(annots[0].url).toBe("https://example.com/a");
     expect(annots[1].dest).toEqual([{ num: 8, gen: 0 }, { name: "Fit" }]); // page 3 is object 8
-    expect(annots[2].url).toBeUndefined(); // the javascript: link has no target to follow
+    // the javascript: link: pdf.js keeps the raw target as `unsafeUrl` and gives no `url` a reader could follow
+    expect(annots[2].unsafeUrl).toBe("javascript:alert(1)");
+    expect(annots[2].url).toBeUndefined();
     expect(annots[2].dest).toBeUndefined();
   });
 
