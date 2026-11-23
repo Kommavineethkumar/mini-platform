@@ -5,9 +5,10 @@ try {
  const {page,frame} = await t.open("dev.mini.focus",{w:280});
  // 324c9f61 redesigned the setup card: "Add a custom preset"/"Preset name"/"Save preset" became "Custom preset"/"Name"/"Save";
  // a preset button ("35m · Writing") that started a block at once became a duration toggle ("35m", the preset's name in its
- // title) plus a "Start 35m focus" button; and the completion line became the digest summary ('Focused N min on "<title>"')
- // followed by "Take a breath." (apps/focus/test/ui.test.tsx in that commit asserts the new "Start 50m focus" button).
- // In the shell the same commit also mirrors the session title into an sr-only <h1>, so a running block's heading is read
+ // title) plus a "Start 35m focus" button (apps/focus/test/ui.test.tsx in that commit asserts the new "Start 50m focus"
+ // button). Later, merge ab015410 (2026-11-16) changed the completion line from 324c9f61's "Block complete." to the digest
+ // summary ('Focused N min on "<title>"', from the worker since d2d025f8) followed by "Take a breath.".
+ // In the shell, 324c9f61 also mirrors the session title into an sr-only <h1>, so a running block's heading is read
  // from the timer itself (the "Focus timer" region), where the old script's single heading was.
  const duration = (minutes, title) => frame.getByRole("button",{name:`${minutes}m`,exact:true}).and(frame.locator(`[title="${title}"]`));
  const timerHeading = (name) => frame.getByRole("region",{name:"Focus timer"}).getByRole("heading",{name});
