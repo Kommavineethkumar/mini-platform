@@ -5,6 +5,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { BOT_LIMITS } from "../src/core/bot-limits";
 import { BOT_ARCHETYPES } from "../src/core/bot-pack";
 import { K } from "../src/core/store";
 import type { CompleteRequest, ModelChunk } from "../src/core/types";
@@ -168,6 +169,17 @@ describe("the create flow", () => {
     const bot = await c.store.getConversation(made[0]);
     expect(bot).toMatchObject({ bot: true, title: "Scout", botRole: "Assistant", botMode: "ask" });
     expect(c.state.conv?.id).toBe(made[0]); // you land in its chat
+  });
+
+  it("takes a short about text for the bot's profile, within its limit", async () => {
+    const { c, made } = await flow();
+    await step("Identity");
+    await type("Bot name", "Scout");
+    expect(ctl<HTMLTextAreaElement>("About").maxLength).toBe(BOT_LIMITS.about);
+    await type("About", "Reads the release notes every morning.");
+    await click(button("Create bot"));
+    await settle(60);
+    expect((await c.store.getConversation(made[0]))?.botIdentity?.about).toBe("Reads the release notes every morning.");
   });
 
   it("saves the face the preview showed", async () => {

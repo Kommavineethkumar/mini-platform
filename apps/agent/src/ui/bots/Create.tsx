@@ -3,15 +3,16 @@
 // the person's typing and a drafted description all write to one form state (`draft.ts`); nothing is saved until
 // "Create bot". A description can draft the fields and the instructions can be written with one model call each; a
 // call that fails says so in one sentence and leaves the form as it was.
-import { BotAvatar, Button, Dialog, Radio, Segmented, Select, Sheet, Tabs, botLook, useFieldId } from "@mini/kit";
+import { BotAvatar, Button, Dialog, Radio, Segmented, Select, Sheet, Tabs, useFieldId } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { DESCRIPTION_MAX, type DraftedBot } from "../../core/bot-drafting";
-import { BOT_LIMITS, BOT_NAME_MAX } from "../../core/bot-limits";
+import { BOT_LIMITS } from "../../core/bot-limits";
 import type { BotPersonaPreset, Mode } from "../../core/types";
 import { MODE_CHOICES, newBotSeed } from "../bot";
 import { toast } from "../common";
 import type { Controller, UiState } from "../controller";
 import { readBotPicture } from "../images";
+import { BotFirstWordsFields, BotWhoFields } from "./IdentityFields";
 import { ScopePicker } from "./ScopePicker";
 import { BotWelcome } from "./Thread";
 import { BotNameTaken, createBotFromDraft, errText } from "./actions";
@@ -31,7 +32,6 @@ const FIELD_WORDS: Record<DraftField, string> = { name: "name", tagline: "taglin
 const DRAFTED: readonly (keyof DraftedBot)[] = ["name", "tagline", "role", "instructions", "greeting", "starters"];
 const TONES: { value: BotPersonaPreset | ""; label: string }[] = [{ value: "", label: "Default" }, ...PERSONAS.filter((p) => p.value !== "custom")];
 const FULL_ACCESS = { value: "full" as Mode, label: "Full access", sub: "Acts without asking first. Mini still asks before anything external or destructive." };
-const STARTER_SLOTS = Array.from({ length: BOT_LIMITS.starters }, (_, i) => i);
 
 /** "a, b and c". */
 const listed = (words: readonly string[]) => (words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`);
@@ -119,10 +119,7 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
   const ownRole = d.template !== BLANK_TEMPLATE || d.edited.includes("role") ? d.role : "";
   const writeIt = () => ask(setWriting, (signal) => c.draftInstructions({ name: d.name, role: ownRole, goal, current: d.instructions }, { ...(d.model ? { model: d.model } : {}), signal }), (value) => setProposal(value));
 
-  const choosePicture = async (input: HTMLInputElement) => {
-    const file = input.files?.[0];
-    input.value = "";
-    if (!file) return;
+  const choosePicture = async (file: Blob) => {
     setError("");
     try {
       const src = await readBotPicture(file);
@@ -167,12 +164,6 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
   const view = picture ? { ...s, botPictures: { ...s.botPictures, [DRAFT_BOT_ID]: { src: picture.src } } } : s;
   const models = botModelOptions(s);
   const modes = d.mode === "full" ? [...MODE_CHOICES, FULL_ACCESS] : MODE_CHOICES;
-  const hue = d.hue ?? botLook(d.seed).hue;
-  const setStarter = (i: number, value: string) => {
-    const next = STARTER_SLOTS.map((j) => (j === i ? value : d.starters[j] ?? ""));
-    while (next.length && !next[next.length - 1]?.trim()) next.pop();
-    edit({ starters: next });
-  };
 
   return (
     <div class="bot-create">
@@ -218,36 +209,7 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
             </>
           )}
 
-          {step === "identity" && (
-            <>
-              <div class="bot-create-field">
-                <label class="lbl" for={`${id}-name`}>Name</label>
-                <input id={`${id}-name`} class="inp" aria-label="Bot name" aria-required="true" value={d.name} maxLength={BOT_NAME_MAX} placeholder="Scout" onInput={(e) => edit({ name: e.currentTarget.value })} />
-              </div>
-              <div class="bot-create-field">
-                <label class="lbl" for={`${id}-tagline`}>Tagline</label>
-                <input id={`${id}-tagline`} class="inp" value={d.tagline} maxLength={BOT_LIMITS.tagline} placeholder="One line on what it does" onInput={(e) => edit({ tagline: e.currentTarget.value })} />
-              </div>
-              <fieldset class="bot-create-group">
-                <legend class="lbl">Avatar</legend>
-                <div class="bot-create-row">
-                  <Button size="sm" icon="refresh" onClick={() => edit({ seed: newBotSeed(), hue: undefined })}>Shuffle</Button>
-                  <label class="bot-create-inline" for={`${id}-hue`}>Colour</label>
-                  <input id={`${id}-hue`} class="bot-create-hue" type="range" aria-label="Avatar colour" min={0} max={359} step={1} value={hue} onInput={(e) => edit({ hue: Number(e.currentTarget.value) })} />
-                </div>
-                <div class="bot-create-row">
-                  <label class="bot-create-inline" for={`${id}-glyph`}>Mark</label>
-                  <input id={`${id}-glyph`} class="inp bot-create-glyph" aria-label="Avatar mark" value={d.glyph} placeholder="A letter or emoji" onInput={(e) => edit({ glyph: e.currentTarget.value })} />
-                </div>
-                <div class="bot-create-row">
-                  <label class="bot-create-inline" for={`${id}-picture`}>Picture</label>
-                  <input id={`${id}-picture`} class="bot-create-file" type="file" accept="image/*" aria-label="Avatar picture" onChange={(e) => void choosePicture(e.currentTarget)} />
-                  {picture && <Button size="sm" onClick={removePicture}>Remove picture</Button>}
-                </div>
-                <div class="muted bot-create-hint">{picture ? "The picture is shown in place of the drawn face." : "A picture of your own replaces the drawn face. It is cut square and kept small."}</div>
-              </fieldset>
-            </>
-          )}
+          {step === "identity" && <BotWhoFields id={id} d={d} onEdit={edit} onPicture={(file) => void choosePicture(file)} onRemovePicture={removePicture} />}
 
           {step === "behaviour" && (
             <>
@@ -299,21 +261,7 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
             </>
           )}
 
-          {step === "first" && (
-            <>
-              <div class="bot-create-field">
-                <label class="lbl" for={`${id}-greeting`}>Greeting</label>
-                <textarea id={`${id}-greeting`} class="inp" rows={3} value={d.greeting} maxLength={BOT_LIMITS.greeting} placeholder="What it says in an empty chat." onInput={(e) => edit({ greeting: e.currentTarget.value })} />
-              </div>
-              <fieldset class="bot-create-group">
-                <legend class="lbl">Starters</legend>
-                <div class="muted bot-create-hint">Things to ask it, offered as buttons in an empty chat.</div>
-                {STARTER_SLOTS.map((i) => (
-                  <input key={i} class="inp" aria-label={`Starter ${i + 1}`} value={d.starters[i] ?? ""} maxLength={BOT_LIMITS.starter} placeholder={i === 0 ? "Summarize what changed today" : ""} onInput={(e) => setStarter(i, e.currentTarget.value)} />
-                ))}
-              </fieldset>
-            </>
-          )}
+          {step === "first" && <BotFirstWordsFields id={id} d={d} onEdit={edit} />}
         </div>
 
         {error && <div role="alert" class="bs-error">{error}</div>}
