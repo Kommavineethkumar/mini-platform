@@ -21,8 +21,28 @@ writeFileSync(join(ws, "logo.bin"), Buffer.from([0, 1, 2, 0, 255, 0, 9]));
 const api = async (action, input) => (await fetch(`${t.host.url}/api/v1/actions/invoke`, { method: "POST", headers: { Authorization: `Bearer ${t.host.shellToken}`, "content-type": "application/json" }, body: JSON.stringify({ action, input }) })).json();
 const text = (frame) => frame.locator(".cm-content").innerText();
 
+// The one console line this script allows: the browser's "Failed to load resource ... 400" for the Editor's text read
+// of logo.bin, which the host refuses by design (not UTF-8); the Editor cannot know a file is binary without asking.
+// The read is a POST to the shared host.fs/read route, so the console message's location names only the route; the
+// file is named by the body of the request that got the 400. Allowed at most once and only inside the binary-file
+// check: any other 400, a second one, any other console error or warning, or a pageerror still fails the run.
+const EXPECTED_400 = "[dev.mini.editor] error: Failed to load resource: the server responded with a status of 400 (Bad Request)";
+let inBinaryCheck = false;
+const seen400 = { console: [], responses: [] };
+const watch400 = (page) => {
+  page.on("console", (m) => { if (m.type() === "error" && m.text().includes("status of 400")) seen400.console.push({ url: m.location().url, inBinaryCheck }); });
+  page.on("response", (r) => { if (r.status() === 400) seen400.responses.push({ url: r.url(), body: r.request().postData() ?? "", inBinaryCheck }); });
+};
+const readPath = (body) => { try { return JSON.parse(body).path ?? ""; } catch { return ""; } };
+const isExpected400 = () => {
+  if (seen400.console.length !== 1 || seen400.responses.length !== 1) return false;
+  const [c] = seen400.console;
+  const [r] = seen400.responses;
+  return c.inBinaryCheck && r.inBinaryCheck && /\/api\/v1\/cap\/host\.fs\/read$/.test(r.url) && c.url === r.url && readPath(r.body).endsWith("/logo.bin");
+};
+
 try {
-  const { page, frame } = await t.open("dev.mini.editor", { w: 1100, h: 620 });
+  const { page, frame } = await t.open("dev.mini.editor", { w: 1100, h: 620, onPage: watch400 });
   await check("tree lists the workspace (hides .git, shows node_modules lazily)", async () => {
     await frame.waitForSelector('.trow:has-text("src")');
     const names = await frame.locator(".trow .t").allTextContents();
@@ -140,8 +160,13 @@ try {
 
   await check("binary files show a message instead of garbage; creating a file works", async () => {
     await frame.click('button[aria-label="Refresh files"]');
-    await frame.click('.trow:has-text("logo.bin")');
-    await frame.waitForSelector("text=binary file");
+    inBinaryCheck = true;
+    try {
+      await frame.click('.trow:has-text("logo.bin")');
+      await frame.waitForSelector("text=binary file");
+    } finally {
+      inBinaryCheck = false;
+    }
     await frame.click('button[aria-label="New file"]');
     await frame.fill('[role="dialog"] input', "fresh.md");
     await frame.click('[role="dialog"] button:has-text("Create")');
@@ -157,7 +182,7 @@ try {
   });
 
   await check("narrow pane hides the tree behind a toggle", async () => {
-    const n = await t.open("dev.mini.editor", { slot: "pane", w: 520, h: 520, params: { path: "src/main.rs" } });
+    const n = await t.open("dev.mini.editor", { slot: "pane", w: 520, h: 520, params: { path: "src/main.rs" }, onPage: watch400 });
     await n.frame.waitForSelector(".cm-content");
     assert.equal(await n.frame.locator(".tree-col").count(), 0);
     await n.frame.click('button[aria-label="Show files"]');
@@ -180,5 +205,12 @@ try {
   });
 } finally {
   await t.close();
+}
+if (isExpected400()) {
+  const i = t.errors.indexOf(EXPECTED_400);
+  if (i >= 0) {
+    t.errors.splice(i, 1);
+    console.log(`  allowed expected console line (host refuses a UTF-8 read of logo.bin, POST ${seen400.responses[0].url}): ${EXPECTED_400}`);
+  }
 }
 done(t.errors);

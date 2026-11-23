@@ -14,6 +14,9 @@ app-release.e2e.mjs
 change-set.e2e.mjs
 creative.e2e.mjs
 decisions.e2e.mjs
+# Added in Phase 3 Task 5 (not from the baseline): 14 of 14 on two real-binary runs. It allows exactly one console
+# line, the 400 for the host's designed refusal of a UTF-8 read of logo.bin, and prints when it does.
+editor.e2e.mjs
 evidence.e2e.mjs
 health-ui.e2e.mjs
 health.e2e.mjs
@@ -37,7 +40,6 @@ skill-versions.e2e.mjs
 
 # Not in the gate yet
 # terminal.e2e.mjs      baseline: 10 of 10 checks fail; the first session shows no prompt (.pane-term:not(.hidden) .xterm-rows timed out).
-# editor.e2e.mjs        14 of 14 checks pass, exits 1 ("1 failed"): console "Failed to load resource: ... 400 (Bad Request)" from the host refusing a UTF-8 read of logo.bin.
 # capital.e2e.mjs       baseline: 1 of 5 fails; weekly patterns text (getByText('1 closed hours')) timed out.
 # focus.e2e.mjs         baseline: 2 of 3 fail; getByText('Add a custom preset') timed out.
 # shell-focus.e2e.mjs   baseline: script TypeError on a missing dev.mini.terminal frame; no check ran.
