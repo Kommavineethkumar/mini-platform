@@ -19,8 +19,17 @@ try {
   let blocked = new Promise((resolve) => { releaseA = resolve; });
   let failA = false;
   const writes = [];
+  const session = new Map();
+  const unexpectedStorageOps = [];
   await page.route("http://127.0.0.1:9999/**", async (route) => {
     const op = route.request().url().split("/").pop();
+    if (route.request().url().includes('/cap/storage.kv/')) {
+      const { key, value } = route.request().postDataJSON();
+      if (op === "setGuarded") session.set(key, value);
+      else if (op === "deleteGuarded") session.delete(key);
+      else if (op !== "getGuarded") unexpectedStorageOps.push(op);
+      await route.fulfill({ status: unexpectedStorageOps.includes(op) ? 400 : 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ value: session.get(key) ?? null }) }); return;
+    }
     const { path: raw, content } = route.request().postDataJSON();
     const path = raw.replace("${workspace}", "").replace(/^\//, "");
     let body = {};
@@ -76,6 +85,7 @@ try {
   await frame.getByText("Saved", { exact: true }).waitFor();
   assert.equal(files["a.txt"], "a!12", "queued newer snapshot must save even after a failure");
   assert.deepEqual(writes.filter(([path]) => path === "a.txt").map(([, content]) => content), ["a!", "a!1", "a!12"]);
+  assert.deepEqual(unexpectedStorageOps, [], "unexpected storage operation");
   console.log("Concurrent saves across files and ordered retry after failure: passed");
 } finally {
   await browser.close();

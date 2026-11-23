@@ -972,15 +972,17 @@ export function App() {
                 <span class="grow">{!shell && draftTitle}</span>
                 {peerEditing && <span class="peer-editing">Editing: {peerEditing.name}</span>}
                 <Segmented items={MODES} value={mode} onChange={setMode} label="Editor mode" />
-                <IconButton icon="pin" label={current?.pinned ? "Unpin note" : "Pin note"} title={readOnly ? "View only: you can't pin notes here" : undefined} active={!!current?.pinned} color={current?.pinned ? "var(--ink)" : undefined} onClick={togglePin} disabled={!current || readOnly || (deleting === current.id && deletingRef.current?.ws === workspace.current)} />
-                <button type="button" class={`btn sm ghost hist-toggle${historyOpen ? " on" : ""}`} aria-pressed={historyOpen} aria-controls="note-history" onClick={() => void toggleHistory()} disabled={!current || !!room} title={room ? "History is kept for notes in a personal workspace" : undefined}>
-                  <Icon name="history" size={13} />History
-                </button>
-                <IconSwapButton icon="copy" activeIcon="check" label="Copy note Markdown" activeLabel="Copied note Markdown" onClick={copy} disabled={!draft} />
-                {team && personalCopy && current && (
-                  <Button size="sm" kind="ghost" haspopup="dialog" disabled={!draft.trim()} onClick={() => { setBriefShare({ title: draftTitle || "Untitled", text: draft }); setBriefOpen(true); }}>Share as project brief…</Button>
-                )}
-                {!readOnly && <IconButton icon="trash" label="Delete note" onClick={() => setConfirmDelete(true)} disabled={!current || deleting !== null} />}
+                <div class="editor-actions">
+                  <IconButton icon="pin" label={current?.pinned ? "Unpin note" : "Pin note"} title={readOnly ? "View only: you can't pin notes here" : undefined} active={!!current?.pinned} color={current?.pinned ? "var(--ink)" : undefined} onClick={togglePin} disabled={!current || readOnly || (deleting === current.id && deletingRef.current?.ws === workspace.current)} />
+                  <button type="button" class={`btn sm ghost hist-toggle${historyOpen ? " on" : ""}`} aria-label="History" aria-pressed={historyOpen} aria-controls="note-history" onClick={() => void toggleHistory()} disabled={!current || !!room} title={room ? "History is kept for notes in a personal workspace" : "History"}>
+                    <Icon name="history" size={13} /><span class="hist-label">History</span>
+                  </button>
+                  <IconSwapButton icon="copy" activeIcon="check" label="Copy note Markdown" activeLabel="Copied note Markdown" onClick={copy} disabled={!draft} />
+                  {team && personalCopy && current && (
+                    <Button size="sm" kind="ghost" haspopup="dialog" disabled={!draft.trim()} onClick={() => { setBriefShare({ title: draftTitle || "Untitled", text: draft }); setBriefOpen(true); }}>Share as project brief…</Button>
+                  )}
+                  {!readOnly && <IconButton icon="trash" label="Delete note" onClick={() => setConfirmDelete(true)} disabled={!current || deleting !== null} />}
+                </div>
               </div>
               {(actionItems.length > 0 || ctx?.account) && (
                 <div class="collaboration" data-mini-region="editor/collaboration" data-mini-region-label="Hand-off bar">

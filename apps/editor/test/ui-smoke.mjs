@@ -16,8 +16,17 @@ try {
   page.on("pageerror", (e) => errors.push(e.message));
   const files = { "a.txt": "hello", "b.txt": "world" };
   let failWrite = true, failList = true, oldHost = false;
+  const session = new Map();
+  const unexpectedStorageOps = [];
   await page.route("http://127.0.0.1:9999/**", async (route) => {
     const op = route.request().url().split("/").pop();
+    if (route.request().url().includes('/cap/storage.kv/')) {
+      const { key, value } = route.request().postDataJSON();
+      if (op === "setGuarded") session.set(key, value);
+      else if (op === "deleteGuarded") session.delete(key);
+      else if (op !== "getGuarded") unexpectedStorageOps.push(op);
+      await route.fulfill({ status: unexpectedStorageOps.includes(op) ? 400 : 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ value: session.get(key) ?? null }) }); return;
+    }
     const { path: raw, content } = route.request().postDataJSON();
     const path = raw.replace("${workspace}", "").replace(/^\//, "");
     let status = 200, body = {};
@@ -87,6 +96,7 @@ try {
   await frame.getByRole("treeitem", { name: "a.txt" }).click();
   await frame.getByRole("tab", { name: "a.txt" }).waitFor();
   assert.deepEqual(errors, []);
+  assert.deepEqual(unexpectedStorageOps, [], "unexpected storage operation");
   console.log("Editor mock-host UI smoke: passed (load recovery, save failure/success, create collision, quick open, dark, compact)");
 } finally {
   await browser.close();
