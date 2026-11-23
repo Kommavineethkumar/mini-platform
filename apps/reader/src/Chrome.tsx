@@ -5,6 +5,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
 import { FONT_MAX, FONT_MIN, FONT_STEP, LINE_STEPS, ZOOM_MAX, ZOOM_MIN, type Prefs, type ReadingMode } from "./core";
+import { ariaKeys, type CommandId } from "./keys";
 import type { OutlineItem, SearchHit } from "./reading/queries";
 
 export function Glass({ children, hidden, class: cls = "", ...rest }: { children: ComponentChildren; hidden?: boolean; class?: string; [k: string]: unknown }) {
@@ -16,9 +17,11 @@ export function Glass({ children, hidden, class: cls = "", ...rest }: { children
   );
 }
 
-export function Tool({ icon, label, onClick, pressed, disabled, keys, text }: { icon?: string; label: string; onClick?: () => void; pressed?: boolean; disabled?: boolean; keys?: string; text?: string }) {
+// `command` names the shortcut's command in the key table; the hint shown in the tooltip is that command's first key.
+export function Tool({ icon, label, onClick, pressed, disabled, command, text }: { icon?: string; label: string; onClick?: () => void; pressed?: boolean; disabled?: boolean; command?: CommandId; text?: string }) {
+  const keys = command ? ariaKeys(command) : "";
   return (
-    <button type="button" class={`tool${pressed ? " on" : ""}`} aria-label={label} aria-pressed={pressed === undefined ? undefined : pressed} aria-keyshortcuts={keys} title={keys ? `${label} (${keys})` : label} onClick={onClick} disabled={disabled}>
+    <button type="button" class={`tool${pressed ? " on" : ""}`} aria-label={label} aria-pressed={pressed === undefined ? undefined : pressed} aria-keyshortcuts={keys || undefined} title={keys ? `${label} (${keys.split(" ")[0]})` : label} onClick={onClick} disabled={disabled}>
       {icon && <Icon name={icon} size={16} />}{text && <span class="tool-text">{text}</span>}
     </button>
   );
@@ -55,11 +58,11 @@ export function Bar(p: BarProps) {
   return (
     <Glass hidden={p.hidden} role="toolbar" aria-label="Reader controls" data-mini-region="toolbar" data-mini-region-label="Toolbar">
       <div class="grp">
-        <Tool icon="sidebar" label="Contents and search results" pressed={p.sidebar} onClick={p.onSidebar} keys="S" />
-        <Tool icon="search" label="Find in PDF" pressed={p.findOpen} onClick={p.onFind} keys="Control+F" />
+        <Tool icon="sidebar" label="Contents and search results" pressed={p.sidebar} onClick={p.onSidebar} command="toggleSidebar" />
+        <Tool icon="search" label="Find in PDF" pressed={p.findOpen} onClick={p.onFind} command="find" />
       </div>
       <div class="grp nav">
-        <Tool icon="up" label="Previous page" onClick={() => p.onPage(p.page - 1)} disabled={p.page <= 1} keys="P" />
+        <Tool icon="up" label="Previous page" onClick={() => p.onPage(p.page - 1)} disabled={p.page <= 1} command="prev" />
         <label class="pageno">
           <span class="sr">Page number</span>
           <input ref={p.pageInput} inputMode="numeric" value={draft ?? String(p.page)} aria-label={`Page, of ${p.pages}`}
@@ -67,14 +70,14 @@ export function Bar(p: BarProps) {
             onBlur={() => setDraft(null)} onKeyDown={(e) => { if (e.key === "Enter") { commit(); (e.currentTarget as HTMLInputElement).blur(); } else if (e.key === "Escape") { setDraft(null); (e.currentTarget as HTMLInputElement).blur(); } e.stopPropagation(); }} />
           <span class="of" aria-hidden="true">/ {p.pages}</span>
         </label>
-        <Tool icon="down" label="Next page" onClick={() => p.onPage(p.page + 1)} disabled={p.page >= p.pages} keys="N" />
+        <Tool icon="down" label="Next page" onClick={() => p.onPage(p.page + 1)} disabled={p.page >= p.pages} command="next" />
       </div>
       <div class="grp">
-        <Tool icon="minus" label={`Smaller ${sizeLabel}`} onClick={() => p.onSizeStep(-1)} keys="-" disabled={p.view === "reflow" ? p.prefs.fontPx <= FONT_MIN : p.prefs.zoom <= ZOOM_MIN} text={p.view === "reflow" ? "A" : undefined} />
-        <Tool icon="plus" label={`Larger ${sizeLabel}`} onClick={() => p.onSizeStep(1)} keys="+" disabled={p.view === "reflow" ? p.prefs.fontPx >= FONT_MAX : p.prefs.zoom >= ZOOM_MAX} text={p.view === "reflow" ? "A" : undefined} />
-        <Tool icon="reader" label="Reading view (reflow)" pressed={p.view === "reflow"} onClick={p.onView} disabled={!p.canReflow && p.view !== "reflow"} keys="R" />
-        <Tool icon="eye" label="Appearance" pressed={p.appearanceOpen} onClick={p.onAppearance} keys="T" />
-        <Tool icon="zap" label="HDR contrast" pressed={p.prefs.hdr} onClick={p.onHdr} keys="H" />
+        <Tool icon="minus" label={`Smaller ${sizeLabel}`} onClick={() => p.onSizeStep(-1)} command="sizeDown" disabled={p.view === "reflow" ? p.prefs.fontPx <= FONT_MIN : p.prefs.zoom <= ZOOM_MIN} text={p.view === "reflow" ? "A" : undefined} />
+        <Tool icon="plus" label={`Larger ${sizeLabel}`} onClick={() => p.onSizeStep(1)} command="sizeUp" disabled={p.view === "reflow" ? p.prefs.fontPx >= FONT_MAX : p.prefs.zoom >= ZOOM_MAX} text={p.view === "reflow" ? "A" : undefined} />
+        <Tool icon="reader" label="Reading view (reflow)" pressed={p.view === "reflow"} onClick={p.onView} disabled={!p.canReflow && p.view !== "reflow"} command="toggleView" />
+        <Tool icon="eye" label="Appearance" pressed={p.appearanceOpen} onClick={p.onAppearance} command="cycleMode" />
+        <Tool icon="zap" label="HDR contrast" pressed={p.prefs.hdr} onClick={p.onHdr} command="toggleHdr" />
         <Tool icon="more" label="More" pressed={p.moreOpen} onClick={p.onMore} />
       </div>
     </Glass>

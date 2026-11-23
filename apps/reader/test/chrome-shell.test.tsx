@@ -3,6 +3,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { Empty, readerTitle } from "../src/App";
+import { Bar } from "../src/Chrome";
+import { DEFAULT_PREFS } from "../src/core";
+import { ariaKeys, type CommandId } from "../src/keys";
 
 const host = document.createElement("div");
 document.body.append(host);
@@ -34,5 +37,41 @@ describe("Reader chrome in and out of Mini's shell", () => {
     expect(h1.classList.contains("sr")).toBe(true);
     expect(host.querySelector('[aria-label="Workspace PDF path"]')).toBeTruthy();
     expect(host.textContent).toContain("Open a PDF…");
+  });
+});
+
+describe("toolbar shortcut hints come from the key table", () => {
+  const noop = vi.fn();
+  const mountBar = async () => {
+    await act(async () => {
+      render(<Bar hidden={false} page={2} pages={5} view="page" prefs={DEFAULT_PREFS} effective="light" sidebar={false} findOpen={false}
+        appearanceOpen={false} moreOpen={false} canReflow onPage={noop} onSidebar={noop} onFind={noop} onAppearance={noop} onMore={noop}
+        onView={noop} onSizeStep={noop} onHdr={noop} onOpen={noop} pageInput={{ current: null }} />, host);
+    });
+  };
+  const tool = (label: string) => host.querySelector<HTMLElement>(`button[aria-label="${label}"]`)!;
+  const cases: [string, CommandId, string][] = [
+    ["Contents and search results", "toggleSidebar", "Contents and search results (S)"],
+    ["Find in PDF", "find", "Find in PDF (Control+F)"],
+    ["Previous page", "prev", "Previous page (P)"],
+    ["Next page", "next", "Next page (N)"],
+    ["Smaller zoom", "sizeDown", "Smaller zoom (-)"],
+    ["Larger zoom", "sizeUp", "Larger zoom (+)"],
+    ["Reading view (reflow)", "toggleView", "Reading view (reflow) (R)"],
+    ["Appearance", "cycleMode", "Appearance (T)"],
+    ["HDR contrast", "toggleHdr", "HDR contrast (H)"],
+  ];
+
+  it("sets aria-keyshortcuts to ariaKeys(command) and keeps today's tooltip text", async () => {
+    await mountBar();
+    for (const [label, id, title] of cases) {
+      expect(tool(label).getAttribute("aria-keyshortcuts"), label).toBe(ariaKeys(id));
+      expect(tool(label).title, label).toBe(title);
+    }
+  });
+
+  it("leaves tools without a shortcut without the attribute", async () => {
+    await mountBar();
+    expect(tool("More").hasAttribute("aria-keyshortcuts")).toBe(false);
   });
 });
