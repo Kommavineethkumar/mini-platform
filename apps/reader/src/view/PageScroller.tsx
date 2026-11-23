@@ -59,6 +59,27 @@ function nearestPages(current: number, pages: number, count: number): Set<number
   return out;
 }
 
+/** A reading position: the page at the pane's leading edge (its top; its left when scrolling horizontally), how far into
+ *  that page the edge is (`fy`, a fraction along the axis), and `d`, the remainder when the edge is in a gap or margin. */
+interface Reading { axis: "x" | "y"; a: Anchor; d: number }
+
+/** `anchorAt` along x, for horizontal scrolling: the first column whose right edge is past `left`. */
+function anchorAtX(l: Layout, left: number): Anchor {
+  if (l.boxes.length === 0) return { page: 1, fy: 0 };
+  const rights = new Map<number, number>();
+  for (const b of l.boxes) rights.set(b.row, Math.max(rights.get(b.row) ?? -Infinity, b.x + b.w));
+  const row = l.boxes.find((b) => (rights.get(b.row) ?? -Infinity) > left)?.row;
+  if (row === undefined) return { page: l.boxes[l.boxes.length - 1].page, fy: 1 };
+  const box = l.boxes.filter((b) => b.row === row).reduce((a, b) => (b.page < a.page ? b : a));
+  return { page: box.page, fy: clamp01((left - box.x) / box.w) };
+}
+
+/** `scrollTopFor` along x. */
+const scrollLeftFor = (l: Layout, a: Anchor): number => {
+  const box = l.boxes.find((b) => b.page === a.page);
+  return box ? box.x + clamp01(a.fy) * box.w : 0;
+};
+
 export function PageScroller({ doc, view, labels, gen, queue, onPage, handle }: PageScrollerProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [pane, setPane] = useState<Pane | null>(null);
@@ -79,17 +100,22 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, handle }: 
     });
   }, [pane, sizes, view.pages, view.rotation, view.fit, view.zoom, view.scroll, view.spread, current]);
 
-  // Latest values for the scroll listener and the handle, which outlive a render.
-  const layoutRef = useRef(layout); layoutRef.current = layout;
-  const paneRef = useRef(pane); paneRef.current = pane;
+  // What is on screen (the committed layout, pane and scroll mode) for the scroll listener and the handle, which outlive
+  // a render. They are set when a layout is committed, so during a render they still describe the old one.
+  const layoutRef = useRef<Layout | null>(null);
+  const paneRef = useRef<Pane | null>(null);
+  const modeRef = useRef(view.scroll);
   const onPageRef = useRef(onPage); onPageRef.current = onPage;
-  const scrollModeRef = useRef(view.scroll); scrollModeRef.current = view.scroll;
+  /** The page the reader reports. */
+  const pageRef = useRef(view.page); pageRef.current = view.page;
   /** A `scrollToPage` waiting for a layout that has the page. */
   const pending = useRef<{ page: number; pos?: { x?: number; y?: number } } | null>(null);
-  /** Where the last jump left the pane: at that spot the jump's page is current, whatever the centre says. */
-  const jumped = useRef<{ top: number; page: number } | null>(null);
-  /** The reading position before page sizes changed, restored once the new layout is on screen. */
-  const anchor = useRef<{ a: Anchor; dy: number } | null>(null);
+  /** Where the last jump or restore left the pane: at that spot the reported page stands, whatever the centre says. */
+  const pin = useRef<{ top: number; left: number } | null>(null);
+  /** The reading position on screen, kept by every scroll and every placement; put back whenever the layout changes. */
+  const reading = useRef<Reading | null>(null);
+  /** A scroll event has arrived and its page report has not run yet. */
+  const reportDue = useRef(false);
   const mountedKey = useRef("");
 
   const scrollPane = (): HTMLElement | null => hostRef.current?.parentElement ?? null;
@@ -104,6 +130,22 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, handle }: 
   }, []);
   const layoutTop = useCallback((el: HTMLElement): number => el.scrollTop - origin().y, [origin]);
   const layoutLeft = useCallback((el: HTMLElement): number => el.scrollLeft - origin().x, [origin]);
+
+  /** The reading position against the layout on screen. */
+  const capture = useCallback((): Reading | null => {
+    const el = scrollPane(), l = layoutRef.current;
+    if (!el || !l || l.boxes.length === 0) return null;
+    if (modeRef.current === "horizontal") {
+      const left = layoutLeft(el), a = anchorAtX(l, left);
+      return { axis: "x", a, d: left - scrollLeftFor(l, a) };
+    }
+    const top = layoutTop(el), a = anchorAt(l, top);
+    return { axis: "y", a, d: top - scrollTopFor(l, a) };
+  }, [layoutTop, layoutLeft]);
+
+  // The layout is about to change: note the reading position exactly, against the layout still on screen. A pane resize
+  // has already happened by now and may have clamped the scroll, so it keeps the position noted at the last scroll or placement.
+  if (layout && layout !== layoutRef.current && pane === paneRef.current) reading.current = capture() ?? reading.current;
 
   /** Re-derive the mounted pages from where the pane is scrolled. */
   const refresh = useCallback(() => {
@@ -121,15 +163,40 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, handle }: 
     const box = l.boxes.find((b) => b.page === want.page);
     if (!box) return false;
     pending.current = null;
-    anchor.current = null;
     const o = origin();
     const y = want.pos?.y !== undefined ? box.y + clamp01(want.pos.y) * box.h : box.y - PAD;
     el.scrollTop = y + o.y;
     if (want.pos?.x !== undefined) el.scrollLeft = box.x + clamp01(want.pos.x) * box.w + o.x;
-    else if (scrollModeRef.current === "horizontal") el.scrollLeft = box.x - PAD + o.x;
-    jumped.current = { top: el.scrollTop, page: want.page };
+    else if (modeRef.current === "horizontal") el.scrollLeft = box.x - PAD + o.x;
+    pin.current = { top: el.scrollTop, left: el.scrollLeft };
+    reading.current = capture();
     return true;
-  }, [origin]);
+  }, [origin, capture]);
+
+  /** Put the reading position back after a layout change, keeping the reported page. */
+  const restore = useCallback((el: HTMLElement, l: Layout, r: Reading) => {
+    const box = l.boxes.find((b) => b.page === r.a.page);
+    // Page mode now showing another page: the jump that changed the page places the pane.
+    if (!box) return;
+    const o = origin();
+    if (modeRef.current === "horizontal") el.scrollLeft = (r.axis === "x" ? scrollLeftFor(l, r.a) + r.d : box.x - PAD) + o.x;
+    else el.scrollTop = (r.axis === "y" ? scrollTopFor(l, r.a) + r.d : box.y - PAD) + o.y;
+    const p = paneRef.current;
+    if (!p) return;
+    const top = layoutTop(el), left = layoutLeft(el), v = inner(p);
+    const b = l.boxes.find((x) => x.page === pageRef.current);
+    const onScreen = !!b && b.y < top + v.h && b.y + b.h > top && b.x < left + v.w && b.x + b.w > left;
+    if (!onScreen) {
+      // Reporting a page that is not on screen is worse than changing it.
+      pin.current = null;
+      onPageRef.current(pageAt(l, top, left, v));
+    } else if (reportDue.current) {
+      // A user scroll is still to be reported; it may change the page, measured from the restored position.
+      pin.current = null;
+    } else {
+      pin.current = { top: el.scrollTop, left: el.scrollLeft };
+    }
+  }, [origin, layoutTop, layoutLeft]);
 
   // The pane: its size and chrome insets, now and whenever it resizes.
   useLayoutEffect(() => {
@@ -142,71 +209,68 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, handle }: 
     return () => ro.disconnect();
   }, []);
 
-  // Scrolling: report the current page and keep the mounted pages near the viewport.
+  // Scrolling: note the reading position, report the current page and keep the mounted pages near the viewport.
   useEffect(() => {
     const el = scrollPane();
     if (!el) return;
     let raf = 0;
     const onScroll = () => {
+      // Noted at once, not in the frame callback: a layout change before then must restore from where the pane is now.
+      reading.current = capture() ?? reading.current;
+      reportDue.current = true;
       if (raf) return;
       raf = requestAnimationFrame(() => {
         raf = 0;
+        reportDue.current = false;
         const l = layoutRef.current, p = paneRef.current;
         if (!l || !p) return;
         refresh();
-        const j = jumped.current;
-        if (j && Math.abs(el.scrollTop - j.top) < 1) return;
-        jumped.current = null;
+        const kept = pin.current;
+        if (kept && Math.abs(el.scrollTop - kept.top) < 1 && Math.abs(el.scrollLeft - kept.left) < 1) return;
+        pin.current = null;
         onPageRef.current(pageAt(l, layoutTop(el), layoutLeft(el), inner(p)));
       });
     };
     el.addEventListener("scroll", onScroll, { passive: true });
-    return () => { el.removeEventListener("scroll", onScroll); cancelAnimationFrame(raf); };
-  }, [refresh, layoutTop, layoutLeft]);
+    return () => { el.removeEventListener("scroll", onScroll); cancelAnimationFrame(raf); reportDue.current = false; };
+  }, [refresh, capture, layoutTop, layoutLeft]);
 
-  // A new document generation: forget the old sizes and start at the top, unless a jump is already waiting.
+  // A new document generation: forget the old sizes and position and start at the top, unless a jump is already waiting.
   const firstGen = useRef(gen);
   useLayoutEffect(() => {
     if (gen === firstGen.current) return;
     firstGen.current = gen;
-    anchor.current = null;
-    jumped.current = null;
+    reading.current = null;
+    pin.current = null;
     sizesRef.current = new Map();
     setSizes(sizesRef.current);
     const el = scrollPane();
     if (el && !pending.current) { el.scrollTop = 0; el.scrollLeft = 0; }
   }, [gen]);
 
-  // After every layout: restore the anchor if sizes moved things, else apply a waiting jump; then re-derive what is mounted.
+  // After every layout: make it the one on screen, then apply a waiting jump or else put the reading position back (a
+  // relayout from sizes, pane, zoom, fit, rotation, spread or scroll mode never moves the reader); then note the position
+  // and re-derive what is mounted.
   useLayoutEffect(() => {
     const el = scrollPane();
-    if (!el || !layout) return;
-    const kept = anchor.current;
-    anchor.current = null;
-    if (!applyPending() && kept) {
-      const wasAtJump = jumped.current && Math.abs(el.scrollTop - jumped.current.top) < 1;
-      el.scrollTop = scrollTopFor(layout, kept.a) + kept.dy + origin().y;
-      if (wasAtJump && jumped.current) jumped.current.top = el.scrollTop;
-    }
+    if (!el || !layout || !pane) return;
+    const changed = layoutRef.current !== null && layoutRef.current !== layout;
+    layoutRef.current = layout;
+    paneRef.current = pane;
+    modeRef.current = view.scroll;
+    if (!applyPending() && changed && reading.current) restore(el, layout, reading.current);
+    reading.current = capture();
     refresh();
-  }, [layout, applyPending, refresh, origin]);
+  }, [layout, pane, view.scroll, applyPending, restore, capture, refresh]);
 
   const onSize = useCallback((page: number, s: Size) => {
-    // A page mounting again reports the size it had: no change, so no anchor either. An anchor with no new layout
-    // after it would never be consumed, and the next unrelated layout would snap the pane back to it.
+    // A page mounting again reports the size it had: nothing changes. A new size changes the layout, and every layout
+    // change keeps the reading position.
     const prev = sizesRef.current.get(page);
     if (prev && Math.abs(prev.w - s.w) < 0.5 && Math.abs(prev.h - s.h) < 0.5) return;
-    const l = layoutRef.current, el = scrollPane();
-    // Keep what is being read in place: note the position against the layout on screen before the sizes change.
-    if (l && el && !anchor.current && !pending.current && scrollModeRef.current !== "horizontal") {
-      const top = layoutTop(el);
-      const a = anchorAt(l, top);
-      anchor.current = { a, dy: top - scrollTopFor(l, a) };
-    }
-    // Always a new map, so a layout (and the effect that consumes the anchor) follows.
     sizesRef.current = new Map(sizesRef.current).set(page, s);
     setSizes(sizesRef.current);
-  }, [layoutTop]);
+  }, []);
 
   useLayoutEffect(() => {
     handle({
