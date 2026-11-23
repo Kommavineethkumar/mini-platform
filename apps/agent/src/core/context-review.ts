@@ -292,10 +292,9 @@ export interface MemorySelection {
 
 export const NO_MEMORY: MemorySelection = { core: NONE, recalled: NONE, coreItems: [], recalledItems: [], profileItems: [], profilePages: [], usedIds: [], items: [], hits: [], pages: [] };
 
-export async function selectMemory(memory: Pick<MemoryEngine, "items" | "recall" | "pages">, ctx: MemoryContext, text: string, cfg: MemoryConfig, canWrite: boolean): Promise<MemorySelection> {
-  const items = await memory.items(ctx);
-  const hits = await memory.recall(text, ctx, { limit: cfg.retrievalK * 3 });
-  const pages = cfg.onePagerTokens > 0 ? await memory.pages(ctx) : [];
+export async function selectMemory(memory: Pick<MemoryEngine, "select">, ctx: MemoryContext, text: string, cfg: MemoryConfig, canWrite: boolean): Promise<MemorySelection> {
+  // One read of the notes for the list, the recall and the one-pagers: each shard is a round trip to the host.
+  const { items, hits, pages } = await memory.select(text, ctx, { limit: cfg.retrievalK * 3, pages: cfg.onePagerTokens > 0 });
   return memoryBlocks(items, hits, cfg, canWrite, pages);
 }
 

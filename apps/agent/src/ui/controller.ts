@@ -2347,12 +2347,7 @@ export class Controller {
       ]),
     };
     try {
-      const [mine, others, files, commits] = await Promise.all([
-        this.memory.items(ctx, { all: true }),
-        this.memory.allProjects(ctx),
-        this.memory.files(ctx, { names, all: true }),
-        this.memory.history(ctx, { all: true }),
-      ]);
+      const { items: mine, others, files, commits } = await this.memory.sheet(ctx, { names });
       this.set({ memory: { ...this.state.memory, loading: false, items: [...mine, ...others], files, commits, personWide: this.memory.hasPerson, ctx, error: undefined } });
     } catch (e) {
       this.set({ memory: { ...this.state.memory, loading: false, error: errMessage(e) } });
