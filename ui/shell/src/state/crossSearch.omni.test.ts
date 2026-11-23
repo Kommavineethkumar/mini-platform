@@ -66,12 +66,12 @@ describe("providers", () => {
     expect(hits.map((h) => h.ref)).toEqual(["b1", "b2", "b3", "b4", "b5"]);
     expect(hits[0]).toMatchObject({ look: { seed: "s1", hue: 210, glyph: "R" }, state: "idle", sub: "Keeps the roadmap honest · auto" });
     // The picture's bytes never leave the Agent, so the palette draws the generated face and carries no promise of a picture.
-    expect(hits[0]!.look).not.toHaveProperty("picture");
+    expect(hits[0]?.look).not.toHaveProperty("picture");
     // An older Agent sends no look: the bot's id is the seed, as it is everywhere else.
     expect(hits[1]).toMatchObject({ look: { seed: "b2" }, state: "idle", sub: "pm" });
-    expect(hits[2]!.state).toBe("paused");
+    expect(hits[2]?.state).toBe("paused");
     expect(hits[3]).toMatchObject({ look: { seed: "b4" }, state: "trouble" });
-    expect(hits[3]!.look).toEqual({ seed: "b4" });
+    expect(hits[3]?.look).toEqual({ seed: "b4" });
   });
 });
 

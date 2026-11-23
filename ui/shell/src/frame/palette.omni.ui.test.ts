@@ -151,8 +151,8 @@ describe("omni-search in the palette", () => {
 
   it("draws a bot's own avatar beside it, in the list and in its detail, and keeps the tile for everything else", async () => {
     await open("roadmap");
-    const mark = option("Roadmap bot").querySelector<HTMLElement>(".mini-bot")!;
-    expect(mark).toBeTruthy();
+    const mark = option("Roadmap bot").querySelector<HTMLElement>(".mini-bot");
+    if (!mark) throw new Error("No avatar beside the bot's result");
     // The name is beside it, so the avatar says nothing of its own.
     expect(mark.getAttribute("aria-hidden")).toBe("true");
     expect(mark.querySelector(".mini-bot-glyph")?.textContent).toBe("R");
