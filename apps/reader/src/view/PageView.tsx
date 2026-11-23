@@ -90,6 +90,8 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
           const out = outputScale(viewport.width, viewport.height, window.devicePixelRatio || 1);
           const ctx = canvas.getContext("2d");
           if (!ctx) throw new Error("no 2d canvas context");
+          // Sizing the canvas wipes the picture an earlier job drew, so the page is not drawn again until this job paints.
+          setDrawn(false);
           canvas.width = Math.floor(viewport.width * out);
           canvas.height = Math.floor(viewport.height * out);
           canvas.style.width = `${Math.floor(viewport.width)}px`;
