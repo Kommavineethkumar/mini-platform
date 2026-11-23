@@ -37,7 +37,20 @@ export interface MemoryConfig {
   maxItemsPerScope: number;
   /** Team memory: reserved for the explicit "share to team memory" step (MEM10); nothing reads it yet. */
   teamShare: boolean;
+  /** The nightly tidy (Dream pass). `apply`: changes land and can be undone as one pass. `propose`: each change waits in the sheet. */
+  dream: DreamMode;
+  /** Model for the Dream pass; empty means the chat's own model. */
+  dreamModel: string;
+  /** A scope is tidied at most once in this many hours unless the person asks. */
+  dreamEveryHours: number;
+  /** Token budgets for the one model call a pass makes, and the most changes one pass may make. */
+  dreamInputTokens: number;
+  dreamOutputTokens: number;
+  dreamMaxOps: number;
 }
+
+export type DreamMode = "apply" | "propose" | "off";
+export const DREAM_MODES: readonly DreamMode[] = ["apply", "propose", "off"];
 
 export const DEFAULT_MEMORY_CONFIG: MemoryConfig = {
   personWide: true,
@@ -57,6 +70,12 @@ export const DEFAULT_MEMORY_CONFIG: MemoryConfig = {
   retrievalK: 8,
   maxItemsPerScope: 400,
   teamShare: false,
+  dream: "apply",
+  dreamModel: "",
+  dreamEveryHours: 24,
+  dreamInputTokens: 12_000,
+  dreamOutputTokens: 2_000,
+  dreamMaxOps: 25,
 };
 
 const num = (v: unknown, dflt: number, lo: number, hi: number) => {
@@ -78,6 +97,8 @@ export function readMemoryConfig(raw: Record<string, unknown> | undefined | null
     factDays: num(s.memoryFactDays, d.factDays, 0, 36500),
     fading: bool(s.memoryFading, d.fading),
     forgetWithChat: bool(s.memoryForgetWithChat, d.forgetWithChat),
+    dream: DREAM_MODES.includes(s.memoryDream as DreamMode) ? (s.memoryDream as DreamMode) : d.dream,
+    dreamModel: typeof s.memoryDreamModel === "string" ? s.memoryDreamModel.trim().slice(0, 120) : d.dreamModel,
   };
 }
 

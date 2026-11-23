@@ -165,6 +165,26 @@ export interface Page {
   basis: Record<string, number>;
 }
 
+/** One change a Dream pass asks for. Every one is checked by `vetDream` before the engine applies it. */
+export type DreamOp =
+  /** Several notes that say one thing become one note; the old ones are kept as history. */
+  | { op: "merge"; ids: string[]; text: string; aliases?: string[] }
+  /** The same note, said shorter or cleaner. */
+  | { op: "rewrite"; id: string; text: string; aliases?: string[]; why?: string }
+  /** A broader note drawn from several; the sources stay. Saved like anything the agent learns (D17). */
+  | { op: "generalise"; from: string[]; text: string; type: "preference" | "fact" | "procedure"; aliases?: string[] }
+  | { op: "alias"; id: string; aliases: string[] }
+  | { op: "about"; id: string; about: About }
+  /** No longer worth showing: fades to dormant, still found by an explicit recall. */
+  | { op: "retire"; id: string; why?: string };
+
+export type PageScope = "person" | "workspace" | "project";
+
+export interface DreamPlan {
+  ops: DreamOp[];
+  pages: Partial<Record<PageScope, string>>;
+}
+
 export interface Shard {
   v: 2;
   items: MemoryItem[];
