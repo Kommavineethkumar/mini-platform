@@ -1056,7 +1056,21 @@ export function runFailed(rec: Pick<RunRecord, "status" | "steps" | "error">): b
 
 // ---------------------------------------------------------------- Bots (agent.bots.list.v1, agent.bot.trigger.v1)
 
-export interface BotInfo { id: string; title: string; role: string; mode: string; enabled: boolean; paused: boolean; circuitState: string }
+/** What an avatar is drawn from. A bot's own picture stays in the Agent, so a bot with one is drawn from its seed here. */
+export interface BotLookInfo { seed: string; hue?: number; glyph?: string }
+
+export interface BotInfo { id: string; title: string; role: string; mode: string; enabled: boolean; paused: boolean; circuitState: string; tagline?: string; look: BotLookInfo }
+
+/** A listed bot's look, read defensively; an older Agent sends none, and then the bot's id is the seed. */
+function botLookOf(raw: unknown, id: string): BotLookInfo {
+  const l = isRecord(raw) ? raw : {};
+  const hue = typeof l.hue === "number" && Number.isFinite(l.hue) ? ((Math.floor(l.hue) % 360) + 360) % 360 : undefined;
+  return {
+    seed: typeof l.seed === "string" && l.seed ? l.seed : id,
+    ...(hue !== undefined ? { hue } : {}),
+    ...(typeof l.glyph === "string" && l.glyph ? { glyph: l.glyph } : {}),
+  };
+}
 
 /** Why a Bot cannot be triggered right now, or null. */
 export function botUnavailable(b: Pick<BotInfo, "enabled" | "paused" | "circuitState">): string | null {
@@ -1072,7 +1086,7 @@ export function botsFromList(raw: unknown): BotInfo[] {
   const out: BotInfo[] = [];
   for (const r of rows) {
     if (!isRecord(r) || typeof r.id !== "string" || !r.id) continue;
-    out.push({ id: r.id, title: typeof r.title === "string" && r.title ? r.title : r.id, role: typeof r.role === "string" ? r.role : "", mode: typeof r.mode === "string" ? r.mode : "ask", enabled: r.enabled !== false, paused: r.paused === true, circuitState: typeof r.circuitState === "string" ? r.circuitState : "closed" });
+    out.push({ id: r.id, title: typeof r.title === "string" && r.title ? r.title : r.id, role: typeof r.role === "string" ? r.role : "", mode: typeof r.mode === "string" ? r.mode : "ask", enabled: r.enabled !== false, paused: r.paused === true, circuitState: typeof r.circuitState === "string" ? r.circuitState : "closed", ...(typeof r.tagline === "string" && r.tagline ? { tagline: r.tagline } : {}), look: botLookOf(r.look, r.id) });
   }
   return out;
 }
