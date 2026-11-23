@@ -406,7 +406,7 @@ Built from three sources: the apps/ directories and manifests, the per-prompt cl
 | RL-08 | An app's maxHost or API range is enforced | app-release.e2e.mjs › [compat] GAP | inconclusive | e2e | unproven | the script itself prints GAP: a maxHost key is ignored and the app installs; docs/release/open-items.md line 41, unclassified |
 | RL-09 | Stop ends the processes an app started and leaves neighbours alone | app-release.e2e.mjs › [owned-work] Stop ends the pilot's PTY process; [neighbour] Stop of the pilot did not touch the Terminal session | pass | e2e | verified |  |
 | RL-10 | Uninstall keeps or purges data; actions and token are gone; reinstall finds kept data | app-release.e2e.mjs › [uninstall] x6 | pass | e2e | verified |  |
-| RL-11 | Uninstall stops processes the app started | app-release.e2e.mjs › [owned-work] GAP | inconclusive | e2e | unproven | the script prints GAP: the PTY the pilot spawned is still running after uninstall; docs/release/open-items.md line 41, unclassified. Possible leaked process. |
+| RL-11 | Uninstall stops processes the app started | tools/e2e/app-release.e2e.mjs › [owned-work] uninstall ends the PTY the pilot spawned, [neighbour] Terminal session survives | pass | e2e | verified | Real binary: the PTY ends and the neighbour survives (commit 46cc79c2). Worker-call and UI-call endings are proven by the Rust test crates/mini-host/tests/uninstall_owned_work.rs, not by the script. |
 | RL-12 | Host-run data migration on app upgrade or rollback | app-release.e2e.mjs › [migration] GAP | inconclusive | e2e | unproven | the script prints GAP: no host-run migration exists (data is app-owned, forward only); docs/release/open-items.md line 41, unclassified. Feature absent, not failing. |
 | RL-13 | Upgrade the Mini host app itself (new version over old, data kept) | none | not run | none | unproven | app-release upgrades apps, and asserts the host never restarted. No script upgrades the host. |
 | RL-14 | Roll back or downgrade the Mini host app | none | not run | none | unproven | No script. |
@@ -426,7 +426,7 @@ Built from three sources: the apps/ directories and manifests, the per-prompt cl
 Counted by script from the tables above, after the last edit.
 
 - Total rows: 362
-- By status: blocked 10, unproven 239, verified 113
+- By status: blocked 10, unproven 238, verified 114
 - By kind of proof: e2e 120, none 224, test 18
 
 - Rows with no e2e script (script column is `none` or a Rust/vitest test), by area:
@@ -455,6 +455,6 @@ Counted by script from the tables above, after the last edit.
   - Agent harness: 26
   - Cross-app: 3
   - Developer: 9
-  - Release: 14
+  - Release: 13
 
 - Apps with no e2e script at all (13 of 26): Chromium engine, Builder, Check-ins, Dashboard, Files, Island, Recipes, Remote, System Monitor, Team board, Vault, Voice, Voice Island (retired). Retired Voice Island is listed because it has no script, not because a credit was withheld.
