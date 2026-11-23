@@ -14,7 +14,7 @@ import {
 } from "../core/bot-engine";
 import { errMessage, type TurnResult } from "../core/loop";
 import { type AgentStore, K, convSummary, titleFrom } from "../core/store";
-import type { BotHandoffRule, BotTrigger, Conversation, DeadLetterEntry, KvStore, Recipe, Run, RunOptions, RunSummary } from "../core/types";
+import type { BotHandoffRule, BotIdentity, BotTrigger, Conversation, DeadLetterEntry, KvStore, Recipe, Run, RunOptions, RunSummary } from "../core/types";
 import { DEFAULT_CHECKIN_PROMPT, LOCK_QUIET_MS, MAX_SHOWN_RECONCILE, botExtras, lockAt, routinesFor, scheduleSuggestion, scheduleArgsFromHint, type BotConfig, type BotExtrasInput, type BotStatus } from "./bot";
 import { HANDOFF_SOURCE } from "./bots/startedWork";
 import { toast } from "./common";
@@ -117,6 +117,21 @@ export class BotActions {
     if (role.length > BOT_LIMITS.role || instructions.length > BOT_LIMITS.instructions) throw new Error("Role or instructions are too long.");
     const prior = extras && "triggers" in extras ? (await this.h.store.getConversation(id))?.botTriggers : undefined;
     await this.h.patchConv(id, { botRole: role.trim(), botInstructions: instructions.trim(), ...(extras ? botExtras(extras, true, prior) : {}) });
+    this.h.announce();
+  }
+
+  /**
+   * Save a bot's profile: its name and its identity (tagline, about, first words, look) in one write, so a refusal
+   * leaves both as they were. The identity is replaced whole, except for whether the bot has a picture: that stays as
+   * its record says, because the picture has its own actions.
+   */
+  async saveBotProfile(id: string, name: string, identity: BotIdentity): Promise<void> {
+    const title = name.replace(/\s+/g, " ").trim();
+    if (!title || title.length > BOT_NAME_MAX) throw new Error(`Enter a name of up to ${BOT_NAME_MAX} characters.`);
+    const conv = await this.h.store.getConversation(id);
+    if (!conv?.bot) throw new Error("Only a bot has a profile.");
+    const kept = portableBotIdentity(identity, !!conv.botIdentity?.look?.picture) ?? {};
+    await this.h.patchConv(id, { title, titleSet: true, ...botExtras({ identity: kept }, true) });
     this.h.announce();
   }
 

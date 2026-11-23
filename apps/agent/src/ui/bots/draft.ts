@@ -90,6 +90,8 @@ export const templateSeed = (id: string): string => `tpl:${id}`;
 
 export interface BotDraft extends TemplateValues {
   template: string;
+  /** A short paragraph for its profile. No template writes one. */
+  about: string;
   /** What the avatar is drawn from; "Shuffle" writes a new one. */
   seed: string;
   hue?: number;
@@ -106,13 +108,20 @@ export interface BotDraft extends TemplateValues {
 export type DraftField = keyof TemplateValues;
 export type DraftPatch = Partial<Omit<BotDraft, "template" | "edited" | "hue">> & { hue?: number | undefined };
 
+/**
+ * The part of a bot a person meets: its name, its lines, its first words and its face. A new bot's draft has one, and
+ * an existing bot's profile is one while it is being edited.
+ */
+export type IdentityDraft = Pick<BotDraft, "name" | "tagline" | "about" | "greeting" | "starters" | "seed" | "hue" | "glyph" | "picture">;
+export type IdentityPatch = Partial<Omit<IdentityDraft, "hue">> & { hue?: number | undefined };
+
 const TEMPLATE_FIELDS = ["name", "tagline", "role", "instructions", "persona", "mode", "scopes", "greeting", "starters"] as const satisfies readonly DraftField[];
 const same = (a: unknown, b: unknown) => (Array.isArray(a) && Array.isArray(b) ? a.length === b.length && a.every((x, i) => x === b[i]) : a === b);
 const copy = <T,>(v: T): T => (Array.isArray(v) ? ([...v] as T) : v);
 const put = <K extends DraftField>(to: BotDraft, key: K, value: BotDraft[K]) => { to[key] = copy(value); };
 
 export function newDraft(seed: string): BotDraft {
-  return { template: BLANK.id, seed, glyph: "", picture: false, model: "", triageModel: "", fallbackModel: "", edited: [], ...BLANK.values, scopes: [...BLANK.values.scopes], starters: [...BLANK.values.starters] };
+  return { template: BLANK.id, about: "", seed, glyph: "", picture: false, model: "", triageModel: "", fallbackModel: "", edited: [], ...BLANK.values, scopes: [...BLANK.values.scopes], starters: [...BLANK.values.starters] };
 }
 
 /** Start from another template: what the person typed stays, the rest follows the template. */
@@ -152,14 +161,13 @@ export function fillDraft(d: BotDraft, patch: Partial<TemplateValues>, over = fa
 
 const tooLong = (what: string, max: number) => `${what} can be up to ${max.toLocaleString()} characters.`;
 
-/** Why the draft cannot be created yet, in words; undefined when it can. Only the name is required. */
-export function draftProblem(d: BotDraft): string | undefined {
+/** Why an identity cannot be saved, in words; undefined when it can. Only the name is required. */
+export function identityProblem(d: IdentityDraft): string | undefined {
   const name = d.name.trim();
   if (!name) return "Give your bot a name.";
   if (name.length > MAX_NAME) return tooLong("The name", MAX_NAME);
-  if (d.role.length > BOT_LIMITS.role) return tooLong("The role", BOT_LIMITS.role);
-  if (d.instructions.length > BOT_LIMITS.instructions) return tooLong("The instructions", BOT_LIMITS.instructions);
   if (d.tagline.trim().length > BOT_LIMITS.tagline) return tooLong("The tagline", BOT_LIMITS.tagline);
+  if (d.about.trim().length > BOT_LIMITS.about) return tooLong("The about text", BOT_LIMITS.about);
   if (d.greeting.trim().length > BOT_LIMITS.greeting) return tooLong("The greeting", BOT_LIMITS.greeting);
   const starters = d.starters.map((t) => t.trim()).filter(Boolean);
   if (starters.length > BOT_LIMITS.starters) return `A bot can have up to ${BOT_LIMITS.starters} starters.`;
@@ -169,22 +177,65 @@ export function draftProblem(d: BotDraft): string | undefined {
   return undefined;
 }
 
-function draftIdentity(d: BotDraft, picture: boolean): BotIdentity {
+/** Why the draft cannot be created yet, in words; undefined when it can. Only the name is required. */
+export function draftProblem(d: BotDraft): string | undefined {
+  const name = d.name.trim();
+  if (!name || name.length > MAX_NAME) return identityProblem(d);
+  if (d.role.length > BOT_LIMITS.role) return tooLong("The role", BOT_LIMITS.role);
+  if (d.instructions.length > BOT_LIMITS.instructions) return tooLong("The instructions", BOT_LIMITS.instructions);
+  return identityProblem(d);
+}
+
+/** The identity as a bot's record holds it: trimmed, nothing empty kept. `picture` says whether to carry the picture's mark. */
+function identityOf(d: IdentityDraft, picture: boolean): BotIdentity {
   const starters = d.starters.map((t) => t.trim()).filter(Boolean);
   const look: BotLook = { seed: d.seed, ...(d.hue !== undefined ? { hue: d.hue } : {}), ...(d.glyph.trim() ? { glyph: d.glyph.trim() } : {}), ...(picture && d.picture ? { picture: true } : {}) };
   return {
     ...(d.tagline.trim() ? { tagline: d.tagline.trim() } : {}),
+    ...(d.about.trim() ? { about: d.about.trim() } : {}),
     ...(d.greeting.trim() ? { greeting: d.greeting.trim() } : {}),
     ...(starters.length ? { starters } : {}),
     look,
   };
 }
 
+/** A person's change to an identity. A colour set to nothing goes back to the seed's own. */
+export function editIdentity(d: IdentityDraft, patch: IdentityPatch): IdentityDraft {
+  const next: IdentityDraft = { ...d, ...(patch as Partial<IdentityDraft>) };
+  if (patch.hue === undefined && "hue" in patch) delete next.hue;
+  return next;
+}
+
+/** A bot's identity as its profile edits it. A bot that was given no look is drawn from its id, as its avatar is. */
+export function profileDraft(bot: Pick<Conversation, "id" | "title" | "botIdentity">): IdentityDraft {
+  const identity = bot.botIdentity ?? {};
+  const look = identity.look ?? {};
+  return {
+    name: bot.title, tagline: identity.tagline ?? "", about: identity.about ?? "", greeting: identity.greeting ?? "", starters: [...(identity.starters ?? [])],
+    seed: look.seed || bot.id, ...(look.hue !== undefined ? { hue: look.hue } : {}), glyph: look.glyph ?? "", picture: !!look.picture,
+  };
+}
+
+/** Whether two identities would read and look the same once saved. */
+export function sameIdentity(a: IdentityDraft, b: IdentityDraft): boolean {
+  return a.name.trim() === b.name.trim() && JSON.stringify(identityOf(a, true)) === JSON.stringify(identityOf(b, true));
+}
+
+/** The bot as it would be with an edited profile, before that is saved. */
+export function profileBot(bot: Conversation, d: IdentityDraft): Conversation {
+  return { ...bot, title: d.name.trim(), botIdentity: identityOf(d, true) };
+}
+
+/** What saving a profile writes. The picture has its own action, so its mark is not set here. */
+export function profileSave(d: IdentityDraft): { name: string; identity: BotIdentity } {
+  return { name: d.name.trim(), identity: identityOf(d, false) };
+}
+
 /** The draft as the bot its chat will show, before it exists. */
 export function draftBot(d: BotDraft): Conversation {
   return {
     id: DRAFT_BOT_ID, bot: true, title: d.name.trim(), titleSet: true, createdAt: 0, updatedAt: 0, items: [], history: [],
-    botRole: d.role.trim() || "Assistant", botInstructions: d.instructions, botMode: d.mode, botIdentity: draftIdentity(d, true),
+    botRole: d.role.trim() || "Assistant", botInstructions: d.instructions, botMode: d.mode, botIdentity: identityOf(d, true),
   };
 }
 
@@ -199,7 +250,7 @@ export function draftCreate(d: BotDraft): { name: string; role: string; instruct
       mode: d.mode, model: d.model, triageModel: d.triageModel, scopes: [...d.scopes],
       ...(d.persona ? { persona: d.persona } : {}),
       ...(d.fallbackModel.trim() ? { fallbackModel: d.fallbackModel } : {}),
-      identity: draftIdentity(d, false),
+      identity: identityOf(d, false),
       ...(t.checkIn ? { suggest: t.checkIn } : {}),
     },
   };
@@ -222,7 +273,7 @@ export function archetypeSpec(d: BotDraft): BotPackBotSpec | undefined {
     ...(d.model.trim() ? { model: d.model.trim() } : {}),
     ...(d.triageModel.trim() ? { triageModel: d.triageModel.trim() } : {}),
     ...(d.fallbackModel.trim() ? { fallbackModel: d.fallbackModel.trim() } : {}),
-    identity: draftIdentity(d, false),
+    identity: identityOf(d, false),
   };
 }
 

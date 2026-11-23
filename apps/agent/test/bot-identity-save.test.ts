@@ -194,3 +194,54 @@ describe("a bot's identity through the controller", () => {
     expect("botIdentity" in row(c, id)).toBe(false);
   });
 });
+
+describe("a bot's profile, saved from Bot Studio", () => {
+  async function scout() {
+    const made = await controller();
+    await made.c.createBot("Scout", "Reviewer", "Review code.", { identity: IDENTITY, mode: "ask", persona: "skeptical" });
+    return { ...made, id: openChat(made.c).id };
+  }
+  const NEXT: BotIdentity = { tagline: "Reads every diff", greeting: "Show me.", look: { seed: "s2" } };
+
+  it("writes the name and the identity together, and nothing else about the bot", async () => {
+    const { c, s, id } = await scout();
+    await c.saveBotProfile(id, "  Hawk  ", NEXT);
+    expect(openChat(c)).toMatchObject({ title: "Hawk", titleSet: true, botRole: "Reviewer", botInstructions: "Review code.", botMode: "ask", botPersona: "skeptical" });
+    // a part that was left out is gone (the about text, the starters, the colour and the mark)
+    expect(openChat(c).botIdentity).toEqual(NEXT);
+    expect(row(c, id)).toMatchObject({ title: "Hawk", botIdentity: { tagline: NEXT.tagline, look: NEXT.look } });
+
+    const other = (await controller(s)).c;
+    await other.open(id);
+    expect(openChat(other)).toMatchObject({ title: "Hawk", botIdentity: NEXT });
+  });
+
+  it("keeps whether the bot has a picture as its record says, whatever the edit carried", async () => {
+    const { c, s, id } = await scout();
+    await c.saveBotProfile(id, "Scout", { ...NEXT, look: { seed: "s2", picture: true } });
+    expect(openChat(c).botIdentity?.look).toEqual({ seed: "s2" });
+
+    // the record says it has one (as the picture's own action leaves it): an edit that does not mention it keeps it
+    const stored = s.kv.get(`conv:${id}`) as Conversation;
+    s.kv.set(`conv:${id}`, { ...stored, botIdentity: { ...stored.botIdentity, look: { seed: "s2", picture: true } } });
+    await c.saveBotProfile(id, "Scout", { tagline: "Still here", look: { seed: "s3" } });
+    expect(openChat(c).botIdentity).toEqual({ tagline: "Still here", look: { seed: "s3", picture: true } });
+  });
+
+  it("refuses a name that is empty or too long, and an identity over its limits, and changes nothing", async () => {
+    const { c, id } = await scout();
+    await expect(c.saveBotProfile(id, "   ", NEXT)).rejects.toThrow(/name/i);
+    await expect(c.saveBotProfile(id, "x".repeat(81), NEXT)).rejects.toThrow(/name/i);
+    await expect(c.saveBotProfile(id, "Hawk", { tagline: "x".repeat(BOT_LIMITS.tagline + 1) })).rejects.toThrow(/tagline/i);
+    expect(openChat(c)).toMatchObject({ title: "Scout", botIdentity: IDENTITY });
+  });
+
+  it("is only for a bot", async () => {
+    const { c } = await controller();
+    const plain: Conversation = { id: "conv_plain", title: "Plain", createdAt: 1, updatedAt: 1, items: [], history: [] };
+    await c.store.saveConversation(plain);
+    await expect(c.saveBotProfile(plain.id, "Hawk", NEXT)).rejects.toThrow(/bot/i);
+    await expect(c.saveBotProfile("conv_gone", "Hawk", NEXT)).rejects.toThrow(/bot/i);
+    expect(await c.store.getConversation(plain.id)).toEqual(plain);
+  });
+});

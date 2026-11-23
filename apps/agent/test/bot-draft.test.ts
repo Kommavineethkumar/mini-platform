@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 import { BOT_ARCHETYPES } from "../src/core/bot-pack";
 import { BOT_LIMITS } from "../src/core/bot-limits";
 import { ALL_BLUEPRINTS } from "../src/ui/bot";
-import { BLANK_TEMPLATE, BOT_TEMPLATES, DRAFT_BOT_ID, archetypeSpec, draftBot, draftCreate, draftProblem, editDraft, fillDraft, freeTitle, newDraft, pickTemplate, templateById } from "../src/ui/bots/draft";
+import type { Conversation } from "../src/core/types";
+import { BLANK_TEMPLATE, BOT_TEMPLATES, DRAFT_BOT_ID, archetypeSpec, draftBot, draftCreate, draftProblem, editDraft, editIdentity, fillDraft, freeTitle, identityProblem, newDraft, pickTemplate, profileBot, profileDraft, profileSave, sameIdentity, templateById } from "../src/ui/bots/draft";
 
 const fresh = () => newDraft("seed1");
 
@@ -181,5 +182,78 @@ describe("freeTitle", () => {
     const out = freeTitle(long, [long]);
     expect(out.length).toBeLessThanOrEqual(80);
     expect(out.endsWith(" 2")).toBe(true);
+  });
+});
+
+describe("about", () => {
+  it("is empty on a new draft, and no template writes one", () => {
+    expect(fresh().about).toBe("");
+    expect(pickTemplate(editDraft(fresh(), { about: "Reads the notes." }), "reviewer").about).toBe("Reads the notes.");
+  });
+
+  it("is part of the bot the draft shows and of the bot it makes, trimmed", () => {
+    const d = editDraft(fresh(), { name: "Scout", about: "  Reads the release notes every morning.  " });
+    expect(draftBot(d).botIdentity?.about).toBe("Reads the release notes every morning.");
+    expect(draftCreate(d).extras.identity?.about).toBe("Reads the release notes every morning.");
+    expect(draftCreate(editDraft(fresh(), { name: "Scout" })).extras.identity).not.toHaveProperty("about");
+  });
+
+  it("has a limit, said in words", () => {
+    expect(draftProblem(editDraft(fresh(), { name: "Scout", about: "x".repeat(BOT_LIMITS.about + 1) }))).toMatch(/about/i);
+    expect(draftProblem(editDraft(fresh(), { name: "Scout", about: "x".repeat(BOT_LIMITS.about) }))).toBeUndefined();
+  });
+});
+
+describe("a bot's profile, edited", () => {
+  const bot = (extra: Partial<Conversation> = {}): Conversation => ({ id: "b1", bot: true, title: "Scout", titleSet: true, createdAt: 1, updatedAt: 1, items: [], history: [], botRole: "Researcher", ...extra });
+  const full = bot({ botIdentity: { tagline: "Finds things out", about: "Reads the notes.", greeting: "Hello.", starters: ["One", "Two"], look: { seed: "s9", hue: 200, glyph: "S", picture: true } } });
+
+  it("starts as the bot is: its name, its lines, its first words and its face", () => {
+    expect(profileDraft(full)).toEqual({ name: "Scout", tagline: "Finds things out", about: "Reads the notes.", greeting: "Hello.", starters: ["One", "Two"], seed: "s9", hue: 200, glyph: "S", picture: true });
+  });
+
+  it("draws a bot that was given no look from its id, as its avatar does, with nothing else filled in", () => {
+    expect(profileDraft(bot())).toEqual({ name: "Scout", tagline: "", about: "", greeting: "", starters: [], seed: "b1", glyph: "", picture: false });
+  });
+
+  it("does not share its starters with the bot's record", () => {
+    const d = profileDraft(full);
+    d.starters.push("Three");
+    expect(full.botIdentity?.starters).toEqual(["One", "Two"]);
+  });
+
+  it("is unchanged until something a person would see differs", () => {
+    const d = profileDraft(full);
+    expect(sameIdentity(d, profileDraft(full))).toBe(true);
+    expect(sameIdentity(editIdentity(d, { tagline: "Finds things out  " }), d)).toBe(true);
+    expect(sameIdentity(editIdentity(d, { starters: ["One", "Two", " "] }), d)).toBe(true);
+    for (const patch of [{ name: "Hawk" }, { tagline: "Other" }, { about: "" }, { greeting: "Hi" }, { starters: ["One"] }, { seed: "s10" }, { hue: 10 }, { hue: undefined }, { glyph: "" }, { picture: false }]) {
+      expect(sameIdentity(editIdentity(d, patch), d), JSON.stringify(patch)).toBe(false);
+    }
+  });
+
+  it("drops the colour when it is set back to the seed's own", () => {
+    expect(editIdentity(profileDraft(full), { hue: undefined })).not.toHaveProperty("hue");
+    expect(editIdentity(profileDraft(full), { hue: 10 }).hue).toBe(10);
+  });
+
+  it("shows the bot as it would be, everything else about it kept", () => {
+    const shown = profileBot(full, editIdentity(profileDraft(full), { name: " Hawk ", tagline: "Watches", glyph: "" }));
+    expect(shown).toMatchObject({ id: "b1", bot: true, title: "Hawk", botRole: "Researcher" });
+    expect(shown.botIdentity).toEqual({ tagline: "Watches", about: "Reads the notes.", greeting: "Hello.", starters: ["One", "Two"], look: { seed: "s9", hue: 200, picture: true } });
+  });
+
+  it("saves the name and the identity, and leaves whether there is a picture to the picture's own action", () => {
+    const save = profileSave(editIdentity(profileDraft(full), { name: "  Hawk  ", about: " ", starters: ["One", "", " Two "], picture: false }));
+    expect(save).toEqual({ name: "Hawk", identity: { tagline: "Finds things out", greeting: "Hello.", starters: ["One", "Two"], look: { seed: "s9", hue: 200, glyph: "S" } } });
+  });
+
+  it("has the create flow's limits, in the same words", () => {
+    const d = profileDraft(full);
+    expect(identityProblem(d)).toBeUndefined();
+    expect(identityProblem(editIdentity(d, { name: " " }))).toBe("Give your bot a name.");
+    expect(identityProblem(editIdentity(d, { tagline: "x".repeat(BOT_LIMITS.tagline + 1) }))).toBe(draftProblem(editDraft(fresh(), { name: "Scout", tagline: "x".repeat(BOT_LIMITS.tagline + 1) })));
+    expect(identityProblem(editIdentity(d, { glyph: "ab" }))).toMatch(/one character/);
+    expect(identityProblem(editIdentity(d, { starters: ["a", "b", "c", "d", "e", "f", "g"].slice(0, BOT_LIMITS.starters + 1) }))).toMatch(/starters/);
   });
 });

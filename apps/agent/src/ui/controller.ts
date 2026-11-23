@@ -1067,6 +1067,7 @@ export class Controller {
   createBot(...a: Parameters<BotActions["createBot"]>) { return this.bots.createBot(...a); }
   configureBot(...a: Parameters<BotActions["configureBot"]>) { return this.bots.configureBot(...a); }
   updateBot(...a: Parameters<BotActions["updateBot"]>) { return this.bots.updateBot(...a); }
+  saveBotProfile(...a: Parameters<BotActions["saveBotProfile"]>) { return this.bots.saveBotProfile(...a); }
   setBotPicture(...a: Parameters<BotActions["setBotPicture"]>) { return this.bots.setBotPicture(...a); }
   loadBotStarted() { return this.bots.loadBotStarted(); }
   draftBot(...a: Parameters<BotActions["draftBot"]>) { return this.bots.draftBot(...a); }
