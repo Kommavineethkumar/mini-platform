@@ -8,6 +8,7 @@ import type { ChatFilter, Controller, RestoreFilesResult, UiState } from "./cont
 import { BotFace } from "./BotFace";
 import { BotSettingsSheet, BotStudioModal, NewBotSheet, QuietChecks, RecoveryBanner, Responsibilities } from "./BotStudio";
 import { BotHeader } from "./bots/Header";
+import { BotWorking } from "./bots/Working";
 import { BotTurn, BotWelcome, botActor, botName } from "./bots/Thread";
 import { CommandPalette } from "./CommandPalette";
 import { inShell } from "./common";
@@ -580,6 +581,7 @@ export function Chat({ c }: { c: Controller }) {
         {page === "tasks" ? <Tasks c={c} onOpenChat={() => setPage("chat")} /> : page === "playbooks" ? <PlaybooksPage c={c} onOpenChat={() => setPage("chat")} /> : page === "mail" ? <MailView c={c} s={s} /> : page === "work" ? <WorkView c={c} s={s} /> : <>
         {conv && <BranchBar c={c} s={s} conv={conv} />}
         {conv?.bot && <BotHeader c={c} s={s} conv={conv} onEdit={() => setStudio("settings")} />}
+        {conv?.bot && <BotWorking key={`work-${conv.id}`} c={c} s={s} conv={conv} />}
         {conv?.bot && <RecoveryBanner key={`rec-${conv.id}`} c={c} s={s} conv={conv} />}
         {conv?.bot && <Responsibilities c={c} s={s} conv={conv} />}
         {s.session.error && <div role="alert" class="ag-session-error" data-mini-region="session-error" data-mini-region-label="Run error">{s.session.error} Check the run before resending: {s.session.text}</div>}

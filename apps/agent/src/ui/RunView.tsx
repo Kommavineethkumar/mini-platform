@@ -8,8 +8,9 @@ import type { ActionInfo, ErrorClass, Run, RunAttempt, RunSkill, SkillInfo } fro
 import { runSkillStatus, sortedRunSkills, type RunSkillStatus } from "../core/skillUse";
 import { sourceLabel } from "../core/skills";
 import { reviewRequest } from "./askBridge";
-import { BotFace } from "./BotFace";
+import { BotFace, BotFaceOf } from "./BotFace";
 import { runStartedBy, type RunStarterContext } from "./bot";
+import { runCameFrom } from "./bots/startedWork";
 import type { Controller, SavedRecipe } from "./controller";
 import { copyText, replyText } from "./copy";
 import { ChangeSetCard } from "./ChangeSetCard";
@@ -240,6 +241,14 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
   // Whose run this is (when its chat is a bot this view lists) and who started it, in words.
   const bot = s.convs.find((x) => x.id === run.conversationId && x.bot);
   const startedBy = runStartedBy(run, { triggers: triggers?.of === run.conversationId ? triggers.list : undefined, convs: s.convs });
+  // A piece of another run's work leads back to what began it, and its chat is the one that work belongs to (a
+  // sub-task's own conversation is never saved).
+  const from = runCameFrom(run, s.convs);
+  const chatId = run.parentRunId ? run.rootConversationId ?? run.conversationId : run.conversationId;
+  const goBack = () => {
+    if (from?.botId) openView(c, { view: "main", slot: "full-page", params: { conversationId: from.botId } });
+    else if (from?.runId) openView(c, { view: "run", params: { runId: from.runId }, slot: "pane" });
+  };
 
   const tools = run.steps.filter((x) => x.kind === "tool");
   const done = tools.filter((x) => x.status === "ok" || x.status === "denied" || x.status === "error").length;
@@ -261,7 +270,9 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
             <span class="muted num">{costLabel(run.cost, run.costBudgetUsd)}</span>
             <h1 style={{ margin: 0, fontSize: 20, fontWeight: 650, letterSpacing: "-.01em" }}>{run.title}</h1>
             <div class="muted" style={{ fontSize: 12.5, marginTop: 3 }}>
-              {bot && <><b class="run-bot">{bot.title.trim() || "This bot"}</b> · </>}<span class="run-started">{startedBy}</span> · {run.mode[0].toUpperCase() + run.mode.slice(1)} mode{run.model ? ` · ${run.model}` : ""} · started {fmtTime(run.startedAt)}
+              {bot && <><b class="run-bot">{bot.title.trim() || "This bot"}</b> · </>}{from
+                ? <button type="button" class="lnk run-started" onClick={goBack}>{from.botId && <BotFaceOf s={s} id={from.botId} otherwise={null} />}{from.words}</button>
+                : <span class="run-started">{startedBy}</span>} · {run.mode[0].toUpperCase() + run.mode.slice(1)} mode{run.model ? ` · ${run.model}` : ""} · started {fmtTime(run.startedAt)}
             </div>
           </div>
           {live && (run.takenOver
@@ -272,7 +283,7 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
           {live && <Button icon="stop" onClick={() => void c.requestStop(run.id)}>Stop</Button>}
           {run.status === "interrupted" && <><Button icon="play" kind="primary" onClick={() => void c.resumeInterrupted(run.id)}>Resume</Button><Button onClick={() => void c.discardInterrupted(run.id)}>Discard</Button></>}
           {reply && <IconSwapButton icon="copy" activeIcon="check" label="Copy reply" activeLabel="Copied" size={14} onClick={() => copyText(reply)}>Copy reply</IconSwapButton>}
-          <Button onClick={() => openView(c, { view: "main", slot: "full-page", params: { conversationId: run.conversationId } })}>Open chat</Button>
+          <Button onClick={() => openView(c, { view: "main", slot: "full-page", params: { conversationId: chatId } })}>Open chat</Button>
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: 16 }}>

@@ -14,6 +14,7 @@ import { errMessage, type TurnResult } from "../core/loop";
 import { type AgentStore, K, convSummary, titleFrom } from "../core/store";
 import type { BotHandoffRule, BotTrigger, Conversation, DeadLetterEntry, KvStore, Recipe, Run, RunOptions, RunSummary } from "../core/types";
 import { DEFAULT_CHECKIN_PROMPT, LOCK_QUIET_MS, MAX_SHOWN_RECONCILE, botExtras, lockAt, routinesFor, scheduleSuggestion, scheduleArgsFromHint, type BotConfig, type BotExtrasInput, type BotStatus } from "./bot";
+import { HANDOFF_SOURCE } from "./bots/startedWork";
 import { toast } from "./common";
 import { botPictureSrc, readBotPicture } from "./images";
 import { registerBotSchedules } from "./controllerSchedules";
@@ -35,7 +36,6 @@ export function recipeIdFor(runId: string, title: string): string {
 }
 
 /** How a run names the bot that handed it over: this prefix, then that bot's id. */
-const HANDOFF_SOURCE = "handoff:";
 
 /** What the bot actions use of the view's controller. */
 export interface BotHost {

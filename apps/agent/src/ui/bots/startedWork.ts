@@ -74,6 +74,42 @@ export function handedState(run: StartedRun, now: number): StartedState {
   return run.beatAt !== undefined && now - run.beatAt > OWNER_TIMEOUT_MS ? "lost" : run.status;
 }
 
+/**
+ * Whether a run is still being driven: a chat of this view is running it, or its record says it is going and its owner
+ * reported within the owner timeout. A record that only says "running" proves nothing (it is never corrected when its
+ * process dies).
+ */
+export function starterLive(view: Pick<UiState, "sessions">, run: Pick<Run, "id" | "conversationId" | "status" | "resume"> | undefined, now: number): boolean {
+  if (!run || !open(run.status)) return false;
+  const sess = view.sessions[run.conversationId];
+  if (sess?.running && sess.runId === run.id) return true;
+  const beat = run.resume?.heartbeatAt;
+  return beat !== undefined && now - beat <= OWNER_TIMEOUT_MS;
+}
+
+/** The prefix of a run's source when another bot handed it the work; the rest is that bot's id. */
+export const HANDOFF_SOURCE = "handoff:";
+
+/** Where an opened run came from, when that is somewhere a person can go back to: a bot's chat, or the run that began it. */
+export interface CameFrom { words: string; botId?: string; runId?: string }
+
+/**
+ * The way back from a run to what started it. Work handed over by a bot, or begun by a bot's run, leads to that bot's
+ * chat; a piece begun by a plain chat's run leads to that run. A run a person or a trigger started has nowhere to lead.
+ */
+export function runCameFrom(run: Pick<Run, "triggerSource" | "parentRunId" | "rootConversationId">, convs: readonly Pick<ConversationSummary, "id" | "title" | "bot">[]): CameFrom | undefined {
+  const botOf = (id: string | undefined) => (id ? convs.find((x) => x.bot && x.id === id) : undefined);
+  const name = (bot: Pick<ConversationSummary, "title">) => bot.title.trim() || "another bot";
+  if (run.parentRunId) {
+    const bot = botOf(run.rootConversationId);
+    return bot ? { words: `Started by ${name(bot)}`, botId: bot.id } : { words: "Started by another run", runId: run.parentRunId };
+  }
+  const source = run.triggerSource?.trim() ?? "";
+  if (!source.startsWith(HANDOFF_SOURCE)) return undefined;
+  const bot = botOf(source.slice(HANDOFF_SOURCE.length));
+  return bot ? { words: `Handed over by ${name(bot)}`, botId: bot.id } : undefined;
+}
+
 /** How many pieces of handed-over work are going for this bot right now. */
 export function handedGoing(view: Pick<StartedView, "botStarted">, botId: string, now: number): number {
   return (view.botStarted?.[botId] ?? []).filter((run) => open(handedState(run, now))).length;

@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import type { ChildJob, FanoutChild, Run, Step } from "../src/core/types";
 import { botStanding, botStateLine } from "../src/ui/bot";
-import { pieceState, type StartedRun, startedLine, startedWork } from "../src/ui/bots/startedWork";
+import { pieceState, runCameFrom, type StartedRun, startedLine, starterLive, startedWork } from "../src/ui/bots/startedWork";
 
 const NOW = 1_000_000;
 const step = (extra: Partial<Step>): Step => ({ id: "st1", kind: "tool", title: "Look into the logs", status: "running", startedAt: NOW - 5000, ...extra }) as Step;
@@ -125,5 +125,52 @@ describe("a bot with work running elsewhere", () => {
   it("still says trouble first", () => {
     const st = botStanding(view([], { started: [handed({})] }), { ...bot, botHealth: { circuitOpen: true } as never }, NOW);
     expect(st.state).toBe("trouble");
+  });
+});
+
+describe("starterLive", () => {
+  const view = (sessions: Record<string, unknown> = {}) => ({ sessions }) as unknown as Parameters<typeof starterLive>[0];
+  const starter = (o: Partial<Run> = {}) => ({ id: "r1", conversationId: "bot1", status: "running", ...o }) as Run;
+
+  it("is live while a chat of this view is running it", () => {
+    expect(starterLive(view({ bot1: { running: true, runId: "r1" } }), starter(), NOW)).toBe(true);
+    expect(starterLive(view({ bot1: { running: true, runId: "other" } }), starter(), NOW)).toBe(false);
+  });
+
+  it("is live on its owner's recent report, and not once the report is older than the owner timeout", () => {
+    expect(starterLive(view(), starter({ resume: { heartbeatAt: NOW - 1000 } as Run["resume"] }), NOW)).toBe(true);
+    expect(starterLive(view(), starter({ resume: { heartbeatAt: NOW - 31_000 } as Run["resume"] }), NOW)).toBe(false);
+  });
+
+  it("is not live on a record that only says running, on one that ended, or with no record", () => {
+    expect(starterLive(view(), starter(), NOW)).toBe(false);
+    expect(starterLive(view({ bot1: { running: true, runId: "r1" } }), starter({ status: "done" }), NOW)).toBe(false);
+    expect(starterLive(view(), undefined, NOW)).toBe(false);
+  });
+});
+
+describe("runCameFrom", () => {
+  const convs = [{ id: "bot1", title: "Scout", bot: true }, { id: "plain", title: "Notes" }, { id: "bot2", title: "  ", bot: true }];
+
+  it("leads a handed-over run back to the bot that handed it over", () => {
+    expect(runCameFrom({ triggerSource: "handoff:bot1" }, convs)).toEqual({ words: "Handed over by Scout", botId: "bot1" });
+    expect(runCameFrom({ triggerSource: "handoff:bot2" }, convs)).toEqual({ words: "Handed over by another bot", botId: "bot2" });
+  });
+
+  it("offers no way back when the bot that handed it over is not one this view lists", () => {
+    expect(runCameFrom({ triggerSource: "handoff:gone" }, convs)).toBeUndefined();
+    expect(runCameFrom({ triggerSource: "handoff:plain" }, convs)).toBeUndefined();
+  });
+
+  it("leads a piece of a bot's run to that bot, and a piece of any other run to the run", () => {
+    expect(runCameFrom({ parentRunId: "r1", rootConversationId: "bot1" }, convs)).toEqual({ words: "Started by Scout", botId: "bot1" });
+    expect(runCameFrom({ parentRunId: "r1", rootConversationId: "plain" }, convs)).toEqual({ words: "Started by another run", runId: "r1" });
+    expect(runCameFrom({ parentRunId: "r1" }, convs)).toEqual({ words: "Started by another run", runId: "r1" });
+  });
+
+  it("has nowhere to lead for a run a person, a trigger or another app started", () => {
+    expect(runCameFrom({}, convs)).toBeUndefined();
+    expect(runCameFrom({ triggerSource: "trigger:t1" }, convs)).toBeUndefined();
+    expect(runCameFrom({ triggerSource: "schedule" }, convs)).toBeUndefined();
   });
 });

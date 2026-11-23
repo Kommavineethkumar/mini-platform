@@ -223,6 +223,20 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 .bot-presence-info { flex: 1; min-width: 0; display: grid; gap: 1px; font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .bot-presence-name { font-size: var(--fs-title); }
 .bot-presence-state { color: var(--ink2); }
+/* Work a bot started elsewhere: a strip under its header, one row per piece. */
+.bot-working { display: flex; flex-direction: column; gap: 4px; padding: 6px 14px 8px; border-bottom: 1px solid var(--hair); font-size: var(--fs-meta); min-width: 0; }
+.bot-working-head { color: var(--ink2); font-weight: 600; }
+.bot-working-list { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.bot-working-open { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 4px 6px; border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; text-align: left; }
+button.bot-working-open { cursor: pointer; }
+button.bot-working-open:hover { background: var(--wash); }
+.bot-working-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.bot-working-who, .bot-working-time, .bot-working-earlier { color: var(--ink2); white-space: nowrap; }
+.bot-working-state { margin-left: auto; white-space: nowrap; }
+.bot-working-item[data-state="failed"] .bot-working-state, .bot-working-item[data-state="lost"] .bot-working-state { color: var(--danger-ink); }
+.bot-working-more { align-self: flex-start; }
+.bot-working-earlier { padding: 2px 6px; }
+.run-started.lnk { display: inline-flex; align-items: center; gap: 4px; vertical-align: bottom; }
 /* Asking before a chat or a bot is deleted: in the chat list's menu, or bare inside a dialog. */
 .delete-confirm { display: flex; flex-direction: column; gap: 8px; padding: 8px; font-size: var(--fs-sm); }
 .delete-confirm.bare { padding: 0; gap: 10px; }
