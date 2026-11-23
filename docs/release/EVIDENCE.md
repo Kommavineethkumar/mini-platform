@@ -92,14 +92,14 @@ Built from three sources: the apps/ directories and manifests, the per-prompt cl
 | AP-31 | Dashboard: core task (start page, inline approvals, org-enforced layout) | none | not run | none | unproven | No script. PL-51 says policy keys exist and team layouts in Portal were absent when written. |
 | AP-32 | Dashboard: persistence across restart | none | not run | none | unproven | No script restarts the host and reopens the app, so persistence across restart is unproven. |
 | AP-33 | Editor: open and browse the file tree | editor.e2e.mjs › tree lists the workspace (hides .git, shows node_modules lazily) | pass | e2e | verified | The script fails overall (8 of 14); this check passed. Check-level credit; script failed overall. |
-| AP-34 | Editor: core task, edit a file and save it to disk | editor.e2e.mjs › editing marks the tab dirty; Ctrl+S saves to disk | fail | e2e | blocked | docs/release/open-items.md line 28 (data loss, provisional): saved text lacked the edit; same on re-run. |
+| AP-34 | Editor: core task, edit a file and save it to disk | editor.e2e.mjs › editing marks the tab dirty; Ctrl+S saves to disk | fail | e2e | verified | Baseline failure was the script (Ctrl+S is not ⌘S on macOS), not data loss; passes in Task 5 runs 3 and 4 with the edit on disk. Check-level credit; script exits 1 on one console line (open-items.md line 27). |
 | AP-35 | Editor: open a file with syntax highlighting; go to line | editor.e2e.mjs › opens a file from the tree with syntax highlighting; go to line (Ctrl+G) | pass | e2e | verified | Check-level credit; script failed overall. |
 | AP-36 | Editor: files changed outside are picked up; a dirty tab shows a banner instead of overwriting | editor.e2e.mjs › files changed outside the editor are picked up; a dirty tab whose file changed on disk shows a banner | pass | e2e | verified | Check-level credit; script failed overall. |
 | AP-37 | Editor: headless actions (read, write, open in view) | editor.e2e.mjs › headless actions: read, write, and open-in-view | pass | e2e | verified | Check-level credit; script failed overall. |
-| AP-38 | Editor: closing a dirty tab asks first and Don't save leaves the disk alone | editor.e2e.mjs › closing a dirty tab asks first | fail | e2e | blocked | docs/release/open-items.md line 28: failed in baseline and re-run. Whole script classed data loss. |
-| AP-39 | Editor: binary files show a message; creating a file works | editor.e2e.mjs › binary files show a message instead of garbage; creating a file works | fail | e2e | blocked | docs/release/open-items.md line 28: failed in baseline and re-run. Whole script classed data loss; whether this check alone is a blocker is not determined. |
-| AP-40 | Editor: quick open (Ctrl+P) and find in file (Ctrl+F) | editor.e2e.mjs › quick open (Ctrl+P) finds files by fuzzy name; find in file (Ctrl+F) | fail | e2e | unproven | docs/release/open-items.md line 28 lists the script, not these checks. May cascade from the failed save check; not investigated. |
-| AP-41 | Editor: dark theme, narrow pane hides the tree, no-workspace explanation | editor.e2e.mjs › dark theme; narrow pane hides the tree behind a toggle; no workspace folder | fail | e2e | unproven | docs/release/open-items.md line 28 lists the script, not these checks. May cascade; not investigated. |
+| AP-38 | Editor: closing a dirty tab asks first and Don't save leaves the disk alone | editor.e2e.mjs › closing a dirty tab asks first | fail | e2e | verified | Cascaded from the script's Ctrl+S; passes in Task 5 runs 3 and 4. Check-level credit; script exits 1 on one console line (open-items.md line 27). |
+| AP-39 | Editor: binary files show a message; creating a file works | editor.e2e.mjs › binary files show a message instead of garbage; creating a file works | fail | e2e | verified | The host refuses a UTF-8 read of a non-UTF-8 file (400); the Editor showed that as an error, now as a binary note (apps/editor/test/save.test.tsx). Passes in Task 5 runs 3 and 4. Check-level credit; script exits 1 on that 400 console line (open-items.md line 27). |
+| AP-40 | Editor: quick open (Ctrl+P) and find in file (Ctrl+F) | editor.e2e.mjs › quick open (Ctrl+P) finds files by fuzzy name; find in file (Ctrl+F) | fail | e2e | verified | Failed because the script sent Control, not ⌘, on macOS; passes in Task 5 runs 3 and 4. Check-level credit; script exits 1 on one console line (open-items.md line 27). |
+| AP-41 | Editor: dark theme, narrow pane hides the tree, no-workspace explanation | editor.e2e.mjs › dark theme; narrow pane hides the tree behind a toggle; no workspace folder | fail | e2e | verified | Dark theme and narrow pane cascaded from the Ctrl+S failure; no-workspace failed on the dev host's CORS allow-list (missing x-mini-instance), now matching the real host. All pass in Task 5 runs 3 and 4. Check-level credit; script exits 1 on one console line (open-items.md line 27). |
 | AP-42 | Editor: persistence across restart | none | not run | none | unproven | No script restarts the host and reopens the app, so persistence across restart is unproven. |
 | AP-43 | Files: open | none | not run | none | unproven | No script exists for the app. |
 | AP-44 | Files: core task (browse, search, checkpoints, rewind) | none | not run | none | unproven | No script. |
@@ -426,7 +426,7 @@ Built from three sources: the apps/ directories and manifests, the per-prompt cl
 Counted by script from the tables above, after the last edit.
 
 - Total rows: 362
-- By status: blocked 10, unproven 238, verified 114
+- By status: blocked 7, unproven 236, verified 119
 - By kind of proof: e2e 120, none 224, test 18
 
 - Rows with no e2e script (script column is `none` or a Rust/vitest test), by area:
@@ -449,7 +449,7 @@ Counted by script from the tables above, after the last edit.
   - Release: 11
 - Unproven rows by area:
   - Shell and host: 32
-  - Apps: 140
+  - Apps: 138
   - Portal: 5
   - Collaboration: 10
   - Agent harness: 26
