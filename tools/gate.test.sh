@@ -51,5 +51,82 @@ check "case 3: MISSING line" has '^MISSING ghost ' "$work/c3.out"
 check "case 3: later step ran" has '^PASS fine ' "$work/c3.out"
 check "case 3: summary names missing step" summary_has 'ghost' "$work/c3.out"
 
+
+# Case 4: zero steps fails
+GATE_STEPS_OVERRIDE=$'\n' GATE_LOG_DIR="$work/logs" bash "$gate" >"$work/c4.out" 2>&1; rc=$?
+check "case 4: zero steps non-zero exit" rc_nonzero
+check "case 4: MISSING steps" has '^MISSING steps ' "$work/c4.out"
+
+# Scratch repo used as GATE_ROOT for the remaining cases
+repo="$work/repo"
+mkdir -p "$repo/tools/e2e"
+git -C "$repo" init -q
+git -C "$repo" config user.email t@example.com
+git -C "$repo" config user.name t
+printf 'a\n' > "$repo/tracked.txt"
+printf 'p\n' > "$repo/pre.txt"
+printf 'console.log("x")\n' > "$repo/tools/ok.mjs"
+git -C "$repo" add -A
+git -C "$repo" commit -q -m init
+printf 'changed before\n' >> "$repo/pre.txt"
+rgate() { # outfile, extra env via caller; args are gate args
+  local out="$1"; shift
+  GATE_ROOT="$repo" GATE_LOG_DIR="$work/logs" bash "$gate" "$@" >"$out" 2>&1
+  rc=$?
+}
+
+# Case 5: missing script file
+GATE_STEPS_OVERRIDE="nope${tab}node tools/nope.mjs
+real${tab}node tools/ok.mjs
+" rgate "$work/c5.out"
+check "case 5: missing script non-zero" rc_nonzero
+check "case 5: MISSING with path" has '^MISSING nope ' "$work/c5.out"
+check "case 5: existing script passes" has '^PASS real ' "$work/c5.out"
+
+# Case 6: argument errors
+rgate "$work/c6.out" --bogus
+check "case 6: unknown flag exits 2" rc_is 2
+rgate "$work/c6b.out" --binary
+check "case 6: --binary without value exits 2" rc_is 2
+
+# Case 7: --binary reaches e2e steps; list tolerates CRLF, indentation, blanks, comments
+cat > "$repo/tools/e2e/env.e2e.mjs" <<'JS'
+import { appendFileSync } from "node:fs";
+appendFileSync(process.env.OUT_FILE, `${process.argv.slice(2).join(",")}|${process.env.MINI_E2E_BINARY}\n`);
+JS
+printf 'env.e2e.mjs one\r\n\r\n   \r\n  # indented comment\r\n\t env.e2e.mjs two  \r\n# top comment\r\nenv.e2e.mjs three' > "$work/list.txt"
+: > "$work/env.out"
+(cd "$work" && GATE_E2E_LIST="$work/list.txt" OUT_FILE="$work/env.out" GATE_STEPS_OVERRIDE="base${tab}true
+" GATE_ROOT="$repo" GATE_LOG_DIR="$work/logs" bash "$gate" --e2e --binary rel/bin >"$work/c7.out" 2>&1); rc=$?
+check "case 7: exit 0" rc_is 0
+check "case 7: exactly three e2e steps" test "$(grep -c '^PASS e2e:' "$work/c7.out")" -eq 3
+check "case 7: args clean, binary absolute" test "$(tr '\n' ' ' < "$work/env.out")" = "one|$work/rel/bin two|$work/rel/bin three|$work/rel/bin "
+
+# Case 8: comment-only list, and absent list
+printf '# nothing\n\n  \n' > "$work/empty.txt"
+GATE_E2E_LIST="$work/empty.txt" GATE_STEPS_OVERRIDE="base${tab}true
+" rgate "$work/c8.out" --e2e
+check "case 8: comment-only list non-zero" rc_nonzero
+check "case 8: MISSING e2e-list (empty)" has '^MISSING e2e-list ' "$work/c8.out"
+check "case 8: detail says empty" has 'empty' "$work/c8.out"
+GATE_E2E_LIST="$work/absent.txt" GATE_STEPS_OVERRIDE="base${tab}true
+" rgate "$work/c8b.out" --e2e
+check "case 8: absent list MISSING" has '^MISSING e2e-list ' "$work/c8b.out"
+
+# Case 9: DIRTIED lists what the step changed, not pre-existing changes
+GATE_STEPS_OVERRIDE="touch${tab}echo more >> tracked.txt
+" rgate "$work/c9.out"
+check "case 9: step passes" has '^PASS touch ' "$work/c9.out"
+check "case 9: DIRTIED lists tracked.txt" sh -c "sed -n '/^DIRTIED/,\$p' '$work/c9.out' | grep -q 'tracked.txt'"
+check "case 9: pre-existing change not listed" sh -c "! sed -n '/^DIRTIED/,\$p' '$work/c9.out' | grep -q 'pre.txt'"
+git -C "$repo" checkout -q tracked.txt
+GATE_STEPS_OVERRIDE="noop${tab}true
+" rgate "$work/c9b.out"
+check "case 9: untouched run has no DIRTIED" sh -c "! grep -q DIRTIED '$work/c9b.out'"
+
+# Case 10: -h works via a relative path from another directory
+(cd "$here/.." && bash tools/gate.sh -h > "$work/c10.out" 2>&1); rc=$?
+check "case 10: -h exits 0 with usage" sh -c "[ $rc -eq 0 ] && grep -q 'Mini merge gate' '$work/c10.out'"
+
 if [ "$fails" -ne 0 ]; then echo "$fails check(s) failed"; exit 1; fi
 echo "all gate tests passed"

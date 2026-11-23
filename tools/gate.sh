@@ -18,12 +18,18 @@
 #
 # GATE_STEPS_OVERRIDE (for tests only): replaces the step list. One step per line,
 # `name<TAB>command`. The command runs under `bash -c` from the repo root; it is
-# MISSING if its first word is not an available command.
+# MISSING if its first word is not an available command, or if it is `node <file>` /
+# `bash <file>` and that file does not exist. A run with no steps is `MISSING steps`.
+#
+# Test-only seams (used by tools/gate.test.sh):
+#   GATE_ROOT          run against this directory (a scratch git repo) instead of the repo
+#   GATE_E2E_LIST      path of the e2e list (default tools/e2e/gate-list.txt under the root)
+#   GATE_STEPS_OVERRIDE still appends the --e2e entries, so the list can be tested with stubs.
 
 set -u
 
-root="$(cd "$(dirname "$0")/.." && pwd)"
-cd "$root" || exit 2
+self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+root="${GATE_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 
 fast=0; e2e=0; binary=""
 while [ $# -gt 0 ]; do
@@ -32,13 +38,15 @@ while [ $# -gt 0 ]; do
     --e2e) e2e=1 ;;
     --binary)
       if [ $# -lt 2 ]; then echo "gate: --binary needs a path" >&2; exit 2; fi
-      binary="$2"; shift ;;
-    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+      case "$2" in /*) binary="$2" ;; *) binary="$PWD/$2" ;; esac
+      shift ;;
+    -h|--help) sed -n '2,28p' "$self"; exit 0 ;;
     *) echo "gate: unknown argument: $1" >&2; exit 2 ;;
   esac
   shift
 done
 [ -n "$binary" ] && export MINI_E2E_BINARY="$binary"
+cd "$root" || exit 2
 
 if ! command -v cargo >/dev/null 2>&1 && [ -d "$HOME/.cargo/bin" ]; then
   PATH="$HOME/.cargo/bin:$PATH"; export PATH
@@ -81,6 +89,15 @@ missing_reason() {
   if [ "$first" = "cargo" ] && [ "$second" = "deny" ] && ! command -v cargo-deny >/dev/null 2>&1; then
     echo "cargo-deny not found"; return
   fi
+  case "$first" in
+    node|bash)
+      if [ "$second" != "$cmd" ]; then
+        case "$second" in
+          -*) ;;
+          *) if [ ! -f "$second" ]; then echo "$second not found"; return; fi ;;
+        esac
+      fi ;;
+  esac
   if [ "$cmd" = "pnpm lint" ]; then
     if ! node -e 'process.exit(((require("./package.json").scripts||{}).lint)?0:1)' >/dev/null 2>&1; then
       echo "no lint script in package.json"; return
@@ -89,16 +106,24 @@ missing_reason() {
 }
 
 # e2e steps
-if [ "$e2e" -eq 1 ] && [ -z "${GATE_STEPS_OVERRIDE:-}" ]; then
-  list="tools/e2e/gate-list.txt"
+if [ "$e2e" -eq 1 ]; then
+  list="${GATE_E2E_LIST:-tools/e2e/gate-list.txt}"
   if [ ! -f "$list" ]; then
     add e2e-list "__missing__ $list absent"
   else
+    entries=0
     while IFS= read -r line || [ -n "$line" ]; do
+      line="$(printf '%s' "$line" | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
       case "$line" in ''|'#'*) continue ;; esac
       add "e2e:${line%% *}" "node tools/e2e/$line"
+      entries=$((entries + 1))
     done < "$list"
+    if [ "$entries" -eq 0 ]; then add e2e-list "__missing__ $list empty (no entries)"; fi
   fi
+fi
+
+if [ -z "$(printf '%s' "$steps" | tr -d '[:space:]')" ]; then
+  add steps "__missing__ no steps to run"
 fi
 
 snapshot() {
