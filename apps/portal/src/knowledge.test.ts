@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { crumbs, entryUrlPath, freshness, normEntry, normHits, normStatus, normTree, repoBody, statusLine, type RepoStatus } from "./knowledge";
+import {
+  canSave, crumbs, entryTags, entryUrlPath, freshness, mergeLabels, normEntry, normHits, normStatus, normTree, parentPath, repoBody, repoForm, safeLink, searchTerm, staleNote, statusLine,
+  type RepoStatus,
+} from "./knowledge";
 import { fmtTime } from "./util";
 
 const MIN = 60_000;
@@ -290,5 +293,88 @@ describe("requests", () => {
     expect(calls.at(-1)).toBe(`${BASE}/search?q=a%2Fb%20c%26d%25`);
     await P.knowledgeSearch("o", "");
     expect(calls.at(-1)).toBe(`${BASE}/search`);
+  });
+});
+
+describe("parentPath", () => {
+  it("drops the last segment and answers the root for a top-level name", () => {
+    expect(parentPath("workspaces/acme/runbook.md")).toBe("workspaces/acme");
+    expect(parentPath("org/a.md")).toBe("org");
+    expect(parentPath("org")).toBe("");
+    expect(parentPath("")).toBe("");
+    expect(parentPath("/org/a.md/")).toBe("org");
+  });
+});
+
+describe("safeLink", () => {
+  it("links only web addresses", () => {
+    expect(safeLink("https://example.com/a?b=1")).toBe("https://example.com/a?b=1");
+    expect(safeLink("  http://example.com ")).toBe("http://example.com");
+    expect(safeLink("HTTPS://example.com")).toBe("HTTPS://example.com");
+  });
+  it("refuses everything else, including script and data addresses", () => {
+    for (const u of ["javascript:alert(1)", "data:text/html,hi", "//example.com", "ftp://example.com", "example.com", "https://", "", "https://a b", " javascript:https://x"]) expect(safeLink(u)).toBeNull();
+    expect(safeLink(null)).toBeNull();
+  });
+});
+
+describe("searchTerm", () => {
+  it("trims, and gives nothing to search for when empty or too long", () => {
+    expect(searchTerm("  runbook ")).toBe("runbook");
+    expect(searchTerm("   ")).toBeNull();
+    expect(searchTerm("")).toBeNull();
+    expect(searchTerm("a".repeat(200))).toBe("a".repeat(200));
+    expect(searchTerm("a".repeat(201))).toBeNull();
+  });
+});
+
+describe("mergeLabels", () => {
+  it("adds the folders seen, keeps the earlier ones and does not change its input", () => {
+    const before = { org: "Organisation" };
+    const after = mergeLabels(before, [{ path: "workspaces/acme", label: "Acme" }, { path: "workspaces", label: "Workspaces" }]);
+    expect(after).toEqual({ org: "Organisation", "workspaces/acme": "Acme", workspaces: "Workspaces" });
+    expect(before).toEqual({ org: "Organisation" });
+  });
+  it("lets a later label win", () => {
+    expect(mergeLabels({ org: "Old" }, [{ path: "org", label: "New" }])).toEqual({ org: "New" });
+  });
+});
+
+describe("staleNote", () => {
+  it("speaks only when the last fetch is stale", () => {
+    const at = NOW - 20 * MIN;
+    expect(staleNote({ commit: "c", syncedAt: at }, NOW)).toBe(`Last fetched ${fmtTime(at)}. This may be out of date.`);
+    expect(staleNote({ commit: "c", syncedAt: NOW - 5 * MIN }, NOW)).toBeNull();
+    expect(staleNote({ commit: null, syncedAt: null }, NOW)).toBeNull();
+  });
+});
+
+describe("entryTags", () => {
+  const head = { share: "client", state: "reviewed" } as const;
+  it("names what a reader should know about an entry", () => {
+    expect(entryTags(head)).toEqual([]);
+    expect(entryTags({ ...head, share: "portal" })).toEqual(["Stays on the portal"]);
+    expect(entryTags({ ...head, state: "captured" })).toEqual(["Captured, not reviewed"]);
+    expect(entryTags({ share: "portal", state: "captured" })).toEqual(["Stays on the portal", "Captured, not reviewed"]);
+  });
+});
+
+describe("repoForm", () => {
+  it("starts empty with no stored repository", () => {
+    expect(repoForm(null)).toEqual({ url: "", branch: "", username: "", auth: "token", token: "", sshKey: "" });
+  });
+  it("starts from the stored repository and never holds a token", () => {
+    const repo = { url: "https://git.example/x.git", branch: "main", username: "bot", auth: "sshKey", tokenSet: true, tokenHint: "…abcd", sshKey: "id_ed25519" } as const;
+    expect(repoForm(repo)).toEqual({ url: repo.url, branch: "main", username: "bot", auth: "sshKey", token: "", sshKey: "id_ed25519" });
+    expect(repoForm({ ...repo, auth: "none", sshKey: null }).sshKey).toBe("");
+  });
+});
+
+describe("canSave", () => {
+  const form = { url: "https://git.example/x.git", branch: "", username: "", auth: "token", token: "", sshKey: "" } as const;
+  it("needs an address and a portal that can reach git", () => {
+    expect(canSave(form, true)).toBe(true);
+    expect(canSave({ ...form, url: "   " }, true)).toBe(false);
+    expect(canSave(form, false)).toBe(false);
   });
 });

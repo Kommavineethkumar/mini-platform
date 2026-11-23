@@ -204,3 +204,54 @@ export function entryUrlPath(path: string): string {
     .map(encodeURIComponent)
     .join("/");
 }
+
+/** The folder an entry or folder sits in: the path without its last segment ("" is the top). */
+export function parentPath(path: string): string {
+  return path.split("/").filter(Boolean).slice(0, -1).join("/");
+}
+
+/** The address as it may be shown as a link: only `http://` and `https://` addresses, else null (the page then shows it as plain text). */
+export function safeLink(url: string | null): string | null {
+  const u = (url ?? "").trim();
+  return /^https?:\/\/[^\s]+$/i.test(u) ? u : null;
+}
+
+export const SEARCH_MAX = 200;
+
+/** What to send to the search, or null when there is nothing to ask (empty after trimming, or over 200 characters). */
+export function searchTerm(raw: string): string | null {
+  const q = raw.trim();
+  return q.length >= 1 && q.length <= SEARCH_MAX ? q : null;
+}
+
+/** Folder names by full path, so the trail above an open folder can name folders seen on the way down. Returns a new map. */
+export function mergeLabels(labels: Record<string, string>, folders: { path: string; label: string }[]): Record<string, string> {
+  const out = { ...labels };
+  for (const f of folders) out[f.path] = f.label;
+  return out;
+}
+
+/** The line above an entry or folder when the last fetch is old; null when there is nothing to say. */
+export function staleNote(stamp: Stamp, now: number): string | null {
+  return freshness(stamp, now) === "stale" && stamp.syncedAt !== null ? `Last fetched ${fmtTime(stamp.syncedAt)}. This may be out of date.` : null;
+}
+
+/** The tags shown beside an entry, in order. */
+export function entryTags(h: Pick<EntryHead, "share" | "state">): string[] {
+  const tags: string[] = [];
+  if (h.share === "portal") tags.push("Stays on the portal");
+  if (h.state === "captured") tags.push("Captured, not reviewed");
+  return tags;
+}
+
+export interface RepoForm { url: string; branch: string; username: string; auth: "token" | "sshKey" | "none"; token: string; sshKey: string }
+
+/** The connection form's starting values. The token is never filled in: an empty field keeps the stored one. */
+export function repoForm(repo: RepoStatus["repo"]): RepoForm {
+  return { url: repo?.url ?? "", branch: repo?.branch ?? "", username: repo?.username ?? "", auth: repo?.auth ?? "token", token: "", sshKey: repo?.sshKey ?? "" };
+}
+
+/** Save needs an address and a portal that can run git. */
+export function canSave(form: RepoForm, available: boolean): boolean {
+  return available && form.url.trim() !== "";
+}

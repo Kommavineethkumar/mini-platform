@@ -1,0 +1,274 @@
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Button, Card, Field, Icon, Pill, Section, Segmented, ago } from "@mini/kit";
+import * as api from "../portal";
+import { mini } from "../host";
+import { Async, EmptyState, LoadingRows, Note, Page, PageHead, SearchBox, confirmDialog, run, useDebounced, useNow, useResource, type Resource } from "../kitx";
+import {
+  SEARCH_MAX, SKIP_REASON, canSave, crumbs, entryTags, mergeLabels, parentPath, repoBody, repoForm, safeLink, searchTerm, staleNote, statusLine,
+  type EntryHead, type RepoForm, type RepoStatus,
+} from "../knowledge";
+import { isAdminRole } from "../perms";
+import { useSession } from "../session";
+import { bare, plural } from "../util";
+
+const FAULT_TEXT = "This folder's access file could not be read. Only organisation owners can open it.";
+const NOT_CONNECTED = "Your organisation has not connected a knowledge repository yet.";
+
+export function Knowledge() {
+  const s = useSession();
+  const org = bare(s.org.id);
+  const manage = isAdminRole(s.role) || s.isOperator;
+  const now = useNow();
+  const [path, setPath] = useState("");
+  const [entryPath, setEntryPath] = useState<string | null>(null);
+  const [q, setQ] = useState("");
+  const [tick, setTick] = useState(0);
+  const [labels, setLabels] = useState<Record<string, string>>({});
+  const typed = useDebounced(q);
+  const term = q.trim() === "" ? null : searchTerm(typed);
+
+  const tree = useResource(() => api.knowledgeTree(org, path), [org, path]);
+  // Only the owners and admins may read the repository status; the server refuses everyone else.
+  const status = useResource(() => api.knowledgeRepo(org), [org], !manage);
+  const syncing = status.data?.syncing === true;
+  const wasSyncing = useRef(false);
+
+  const refresh = () => { setTick((n) => n + 1); void tree.reload(); if (manage) void status.reload(); };
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
+
+  useEffect(() => { if (tree.data) setLabels((l) => mergeLabels(l, tree.data?.folders ?? [])); }, [tree.data]);
+
+  // While a sync runs, read the status every two seconds; read the folder once when it ends.
+  useEffect(() => {
+    if (!syncing) return;
+    const t = setInterval(() => void status.reload(), 2000);
+    return () => clearInterval(t);
+  }, [syncing, org]);
+  useEffect(() => {
+    if (wasSyncing.current && !syncing) void tree.reload();
+    wasSyncing.current = syncing;
+  }, [syncing]);
+
+  // Read again when the app becomes visible.
+  useEffect(() => {
+    const onVis = () => { if (document.visibilityState !== "hidden") refreshRef.current(); };
+    document.addEventListener("visibilitychange", onVis);
+    const offs: (() => void)[] = [];
+    try { offs.push(mini.on("visibility", (v) => { if (v) refreshRef.current(); })); } catch { /* not ready */ }
+    return () => { document.removeEventListener("visibilitychange", onVis); for (const f of offs) f(); };
+  }, []);
+
+  const onChanged = async () => { setTick((n) => n + 1); await tree.reload(); if (manage) await status.reload(); };
+  const openFolder = (p: string) => { setQ(""); setEntryPath(null); setPath(p); };
+  const connected = tree.data ? tree.data.connected : true;
+
+  const body = () => {
+    if (entryPath !== null) return <EntryView key={entryPath} org={org} path={entryPath} tick={tick} now={now} onBack={() => setEntryPath(null)} onFolder={() => openFolder(parentPath(entryPath))} />;
+    if (term !== null) return <Results key={term} org={org} term={term} tick={tick} onOpen={setEntryPath} />;
+    return (
+      <Async res={tree}>
+        {(t) => {
+          if (!t.connected) return manage ? null : <EmptyState icon="book" title={NOT_CONNECTED} />;
+          if (t.path !== path) return <LoadingRows />;
+          const note = staleNote(t.stamp, now);
+          return (
+            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <nav aria-label="Folder" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 4 }}>
+                {crumbs(path, labels).map((c, i, all) => (
+                  <span key={c.path} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                    {i === all.length - 1 ? <b style={{ fontWeight: 600 }}>{c.label}</b> : <Button size="sm" kind="ghost" onClick={() => openFolder(c.path)}>{c.label}</Button>}
+                    {i < all.length - 1 && <span class="muted" aria-hidden="true">/</span>}
+                  </span>
+                ))}
+              </nav>
+              {note && <Note icon="clock">{note}</Note>}
+              {t.folders.length === 0 && t.entries.length === 0 ? <EmptyState icon="folder" title="This folder is empty." /> : (
+                <>
+                  {t.folders.length > 0 && (
+                    <ul class="portal-list" aria-label="Folders">
+                      {t.folders.map((f) => (
+                        <li key={f.path} class="portal-row">
+                          <button type="button" class="portal-rowbtn" onClick={() => openFolder(f.path)}>
+                            <Icon name="folder" size={16} color="var(--muted)" />
+                            <span style={{ flex: 1, minWidth: 0 }}>
+                              <span class="ell" style={{ display: "block", fontWeight: 600 }}>{f.label}</span>
+                              {f.fault && <span class="muted" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{FAULT_TEXT}</span>}
+                            </span>
+                            {f.fault && <Pill kind="warn" icon="lock">No access</Pill>}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {t.entries.length > 0 && <EntryList entries={t.entries} onOpen={setEntryPath} label="Entries" />}
+                </>
+              )}
+            </div>
+          );
+        }}
+      </Async>
+    );
+  };
+
+  return (
+    <Page>
+      <PageHead title="Knowledge" sub={s.org.name} />
+      {connected && (
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <SearchBox value={q} onInput={(v) => { setEntryPath(null); setQ(v.slice(0, SEARCH_MAX)); }} placeholder="Search knowledge" />
+          <Button icon="refresh" onClick={refresh}>Refresh</Button>
+        </div>
+      )}
+      {body()}
+      {manage && <RepoPanel org={org} status={status} onChanged={onChanged} onDisconnected={() => openFolder("")} />}
+    </Page>
+  );
+}
+
+function EntryList({ entries, onOpen, label }: { entries: (EntryHead & { snippet?: string })[]; onOpen: (path: string) => void; label: string }) {
+  return (
+    <ul class="portal-list" aria-label={label}>
+      {entries.map((e) => (
+        <li key={e.path} class="portal-row">
+          <button type="button" class="portal-rowbtn" onClick={() => onOpen(e.path)}>
+            <Icon name={e.kind === "link" ? "link" : "doc"} size={16} color="var(--muted)" />
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <span class="ell" style={{ display: "block", fontWeight: 600 }}>{e.title}</span>
+              <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>
+                {e.snippet === undefined ? `${e.kind}${e.author ? ` · ${e.author}` : ""} · updated ${ago(e.updatedAt)}` : parentPath(e.path) || "Knowledge"}
+              </span>
+              {e.snippet !== undefined && e.snippet !== "" && <span style={{ display: "block", fontSize: "var(--fs-meta)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{e.snippet}</span>}
+            </span>
+            {entryTags(e).map((t) => <Pill key={t} kind="neutral">{t}</Pill>)}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Results({ org, term, tick, onOpen }: { org: string; term: string; tick: number; onOpen: (path: string) => void }) {
+  const res = useResource(() => api.knowledgeSearch(org, term), [org, term, tick]);
+  return (
+    <Async res={res} isEmpty={(r) => r.results.length === 0} empty={<EmptyState icon="search" title="No results" sub="Try other words." />}>
+      {(r) => <EntryList entries={r.results} onOpen={onOpen} label="Search results" />}
+    </Async>
+  );
+}
+
+function EntryView({ org, path, tick, now, onBack, onFolder }: { org: string; path: string; tick: number; now: number; onBack: () => void; onFolder: () => void }) {
+  const res = useResource(() => api.knowledgeEntry(org, path), [org, path, tick]);
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <div><Button icon="left" size="sm" kind="ghost" onClick={onBack}>Back</Button></div>
+      <Async res={res}>
+        {({ entry, stamp }) => {
+          if (entry === null) return <EmptyState icon="doc" title="This entry is not available." action={<Button onClick={onFolder}>Back to its folder</Button>} />;
+          const note = staleNote(stamp, now);
+          const link = safeLink(entry.url);
+          return (
+            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              {note && <Note icon="clock">{note}</Note>}
+              <div>
+                <h2 style={{ margin: 0, fontSize: "var(--fs-title)", fontWeight: 650 }}>{entry.title}</h2>
+                <div class="muted" style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", fontSize: "var(--fs-meta)", marginTop: 4 }}>
+                  <Pill kind="neutral">{entry.kind}</Pill>
+                  {entry.author && <span>{entry.author}</span>}
+                  <span>Updated {ago(entry.updatedAt)}</span>
+                  {entryTags(entry).map((t) => <Pill key={t} kind="neutral">{t}</Pill>)}
+                </div>
+              </div>
+              {entry.kind === "link" && entry.url && (
+                <div style={{ overflowWrap: "anywhere" }}>
+                  {link ? <a href={link} target="_blank" rel="noopener noreferrer">{link}</a> : <span class="mono">{entry.url}</span>}
+                </div>
+              )}
+              <Card style={{ padding: 14 }}>
+                <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", userSelect: "text" }}>{entry.text}</div>
+              </Card>
+            </div>
+          );
+        }}
+      </Async>
+    </div>
+  );
+}
+
+function RepoPanel({ org, status, onChanged, onDisconnected }: { org: string; status: Resource<RepoStatus>; onChanged: () => Promise<void>; onDisconnected: () => void }) {
+  const st = status.data;
+  const stored = st?.repo ?? null;
+  const [form, setForm] = useState<RepoForm>(() => repoForm(stored));
+  const [busy, setBusy] = useState(false);
+  const storedKey = stored ? [stored.url, stored.branch, stored.username, stored.auth, stored.sshKey].join("|") : "";
+  // Fill the form again only when the stored values change, so a poll during a sync does not wipe what is being typed.
+  useEffect(() => { setForm(repoForm(stored)); }, [storedKey]);
+  const set = <K extends keyof RepoForm>(k: K, v: RepoForm[K]) => setForm((f) => ({ ...f, [k]: v }));
+
+  const act = async (fn: () => Promise<unknown>, done: string) => {
+    setBusy(true);
+    try { return await run({ done }, fn, onChanged); } finally { setBusy(false); }
+  };
+  const save = () => act(() => api.saveKnowledgeRepo(org, repoBody(form, stored)), "Repository saved");
+  const sync = () => act(() => api.syncKnowledge(org), "Sync started");
+  const disconnect = async () => {
+    const ok = await confirmDialog({ title: "Disconnect the repository?", body: "People will no longer see its entries here. The repository itself is not changed.", confirmLabel: "Disconnect", danger: true });
+    if (ok && (await act(() => api.disconnectKnowledge(org), "Repository disconnected"))) onDisconnected();
+  };
+
+  return (
+    <Section title="Repository" sub="Owners and admins only">
+      <Async res={status}>
+        {(d) => {
+          const line = statusLine(d, Date.now());
+          const icon = line.kind === "ok" ? "check" : line.kind === "neutral" ? "info" : "warn";
+          const usable = d.available;
+          return (
+            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <Note icon={icon}>{line.text}</Note>
+              {d.connected && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>{plural(d.counts.entries, "entry", "entries")} in {plural(d.counts.folders, "folder")}</div>}
+              <Card style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
+                <Field label="Repository address" value={form.url} onInput={(v) => set("url", v)} placeholder="https://example.com/team/knowledge.git" disabled={!usable} />
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                  <Field label="Branch" value={form.branch} onInput={(v) => set("branch", v)} placeholder="Default branch" disabled={!usable} />
+                  <Field label="User name" value={form.username} onInput={(v) => set("username", v)} placeholder="Optional" disabled={!usable} />
+                </div>
+                <div style={{ fontSize: 12.5, fontWeight: 600 }}>Sign-in</div>
+                <Segmented<RepoForm["auth"]> label="Sign-in" value={form.auth} onChange={(v) => set("auth", v)}
+                  items={[{ value: "token", label: "Token" }, { value: "sshKey", label: "SSH key" }, { value: "none", label: "None" }]} />
+                {form.auth === "token" && <Field label="Token" type="password" value={form.token} onInput={(v) => set("token", v)} placeholder={stored?.tokenSet ? (stored.tokenHint ?? "Saved") : "Access token"} hint={stored?.tokenSet ? "Leave empty to keep the saved token." : undefined} disabled={!usable} />}
+                {form.auth === "sshKey" && <Field label="SSH key file name" mono value={form.sshKey} onInput={(v) => set("sshKey", v)} disabled={!usable} />}
+                {stored?.tokenSet && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>Choosing None removes the saved token.</div>}
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <Button kind="primary" disabled={busy || !canSave(form, usable)} onClick={save}>Save</Button>
+                  <Button disabled={busy || !usable || !d.connected || d.syncing} onClick={sync}>Sync now</Button>
+                  {d.connected && <Button kind="danger" disabled={busy} onClick={disconnect}>Disconnect</Button>}
+                </div>
+              </Card>
+              {d.faults.length > 0 && (
+                <div>
+                  <b style={{ fontSize: 13 }}>Folders with a problem</b>
+                  <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>{d.faults.map((f) => <li key={f.folder}><span class="mono">{f.folder}</span>: {f.message}</li>)}</ul>
+                </div>
+              )}
+              {d.unattached.length > 0 && (
+                <div>
+                  <b style={{ fontSize: 13 }}>Folders without a home</b>
+                  <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>No workspace or project matches this folder. Rename the folder to the workspace's short name.</div>
+                  <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>{d.unattached.map((u) => <li key={u}><span class="mono">{u}</span></li>)}</ul>
+                </div>
+              )}
+              {d.skipped.length > 0 && (
+                <div>
+                  <b style={{ fontSize: 13 }}>Files left out</b>
+                  <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>{d.skipped.map((k) => <li key={k.path}><span class="mono">{k.path}</span>: {SKIP_REASON[k.reason] ?? k.reason}</li>)}</ul>
+                  {d.skippedTotal > d.skipped.length && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>and {d.skippedTotal - d.skipped.length} more</div>}
+                </div>
+              )}
+            </div>
+          );
+        }}
+      </Async>
+    </Section>
+  );
+}
