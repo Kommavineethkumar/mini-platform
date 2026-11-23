@@ -44,7 +44,7 @@ export interface ToolMap {
  * The Agent's own actions the model may call: its memory and skills. Everything else the Agent app exposes
  * (ask, cancel, lists, widgets) is for other callers and stays out of the model's tools.
  */
-export const OWN_TOOLS = new Set(["agent.memory.remember.v1", "agent.memory.forget.v1", "agent.memory.recall.v1", "agent.skill.read.v1"]);
+export const OWN_TOOLS = new Set(["agent.memory.remember.v1", "agent.memory.forget.v1", "agent.memory.recall.v1", "agent.memory.files.v1", "agent.skill.read.v1"]);
 export const PROGRESSIVE_TOOL_THRESHOLD = 48;
 
 export interface ToolFilter {

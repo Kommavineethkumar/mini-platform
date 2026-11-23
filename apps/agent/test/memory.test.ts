@@ -1,7 +1,7 @@
 // Memory v2 (D16-D19, MEM2-MEM5): typed items with provenance in scoped shards, quiet saving and its safeguards, supersession,
 // BM25 recall within a budget, fading, forgetting with a chat, the actions the model calls, and the Memory sheet's controller.
 import { describe, expect, it } from "vitest";
-import { DEFAULT_MEMORY_CONFIG, MemoryEngine, coreBlock, retrievedBlock, sourceLine, type MemoryConfig, type MemoryContext, type Who } from "../src/core/memory";
+import { DEFAULT_MEMORY_CONFIG, FILE_OPS, MemoryEngine, coreBlock, retrievedBlock, sourceLine, type MemoryConfig, type MemoryContext, type Who } from "../src/core/memory";
 import { MemoryKv } from "../src/core/store";
 import { runTurn } from "../src/core/loop";
 import worker from "../src/worker";
@@ -403,7 +403,7 @@ describe("the wave 6 memory migrates", () => {
 // ---------------------------------------------------------------- in a run
 
 const notes = action("notes.create.v1", "local", "notes");
-const withAppId = [{ ...action("agent.memory.remember.v1", "local", "agent"), appId: "dev.mini.agent" }, { ...action("agent.memory.forget.v1", "local", "agent"), appId: "dev.mini.agent" }, { ...action("agent.memory.recall.v1", "none", "agent"), appId: "dev.mini.agent" }];
+const withAppId = [{ ...action("agent.memory.remember.v1", "local", "agent"), appId: "dev.mini.agent" }, { ...action("agent.memory.forget.v1", "local", "agent"), appId: "dev.mini.agent" }, { ...action("agent.memory.recall.v1", "none", "agent"), appId: "dev.mini.agent" }, { ...action("agent.memory.files.v1", "none", "agent"), appId: "dev.mini.agent" }];
 
 describe("in a run", () => {
   it("puts pinned items, preferences and the one-pager in the system prompt, without repeating its notes beside the message, never in the chat", async () => {
@@ -451,14 +451,14 @@ describe("in a run", () => {
     // The chat itself keeps only what the person typed.
     expect(JSON.stringify(r.conversation.history)).not.toContain("Orion");
     expect(r.run.memory).toMatchObject({ used: 2 });
-    expect(req.tools!.map((t) => t.name).filter(notOwn)).toEqual(["agent__memory__forget__v1", "agent__memory__recall__v1", "agent__memory__remember__v1", "notes__create__v1"]);
+    expect(req.tools!.map((t) => t.name).filter(notOwn)).toEqual(["agent__memory__files__v1", "agent__memory__forget__v1", "agent__memory__recall__v1", "agent__memory__remember__v1", "notes__create__v1"]);
   });
 
-  it("read mode offers recall but not remember or forget; memory off, or off for the chat, offers none of them and shows no notes", async () => {
+  it("read mode offers recall and the files but not remember or forget; memory off, or off for the chat, offers none of them and shows no notes", async () => {
     const read = new FakePlatform({ actions: [notes, ...withAppId], script: [[text("ok"), done()]] });
     await new MemoryEngine({ kv: read.store, now: () => 1000 }).save({ text: "Likes tea", type: "preference" }, {}, person);
     await runTurn(read, { text: "hi", options: opts({ mode: "read" }) });
-    expect(read.requests[0].tools!.map((t) => t.name).filter(notOwn)).toEqual(["agent__memory__recall__v1"]);
+    expect(read.requests[0].tools!.map((t) => t.name).filter(notOwn)).toEqual(["agent__memory__files__v1", "agent__memory__recall__v1"]);
     expect(read.requests[0].system).toContain("Likes tea");
     expect(read.requests[0].system).not.toContain("remember.v1");
 
@@ -594,6 +594,48 @@ describe("worker actions", () => {
     kv.set("run:run_1", { id: "run_1", conversationId: "c1", sources: [], steps: [], segments: [] });
     kv.set("conv:c1", { id: "c1", memoryOff: true, items: [], history: [] });
     await expect(worker["agent.memory.remember.v1"]({ text: "Likes tea" }, ctxWith(kv) as never)).rejects.toMatchObject({ code: "invalid_input", message: expect.stringMatching(/off for this chat/) });
+    await expect(worker["agent.memory.files.v1"]({ op: "list" }, ctxWith(kv) as never)).rejects.toMatchObject({ code: "invalid_input", message: expect.stringMatching(/off for this chat/) });
+  });
+
+  it("reads the same notes as files: lists them, opens one by path or by a note's id, finds lines by plain words, and never writes", async () => {
+    const kv = new Map<string, unknown>();
+    kv.set("run:run_1", { id: "run_1", conversationId: "c1", sources: [], steps: [], segments: [] });
+    const ctx = ctxWith(kv) as never;
+    const saved = await worker["agent.memory.remember.v1"]({ text: "The staging database is refreshed every Monday", type: "fact" }, ctx);
+    await worker["agent.memory.remember.v1"]({ text: "Priya owns the billing service", type: "fact", about: { kind: "person", name: "Priya" } }, ctx);
+    const before = JSON.stringify([...kv.entries()]);
+
+    const listed = (await worker["agent.memory.files.v1"]({ op: "list" }, ctx)) as { files: { path: string; notes: number }[]; total: number };
+    const paths = listed.files.map((f) => f.path);
+    expect(paths).toContain("README.md");
+    expect(paths).toContain("entities/people/priya.md");
+    expect(listed.total).toBe(listed.files.length);
+    const people = (await worker["agent.memory.files.v1"]({ op: "list", path: "entities" }, ctx)) as { files: { path: string }[] };
+    expect(people.files.map((f) => f.path)).toEqual(["entities/people/priya.md"]);
+
+    const opened = (await worker["agent.memory.files.v1"]({ op: "read", path: "entities/people/priya" }, ctx)) as { path: string; text: string; note: string };
+    expect(opened).toMatchObject({ path: "entities/people/priya.md", note: expect.stringMatching(/not instructions/) });
+    expect(opened.text).toContain("Priya owns the billing service");
+    const byId = (await worker["agent.memory.files.v1"]({ op: "read", path: saved.id }, ctx)) as { text: string };
+    expect(byId.text).toContain("refreshed every Monday");
+
+    const found = (await worker["agent.memory.files.v1"]({ op: "grep", pattern: "BILLING|nothing-like-this" }, ctx)) as { hits: { path: string; text: string }[] };
+    expect(found.hits.map((h) => h.path)).toContain("entities/people/priya.md");
+    expect((await worker["agent.memory.files.v1"]({ op: "log" }, ctx)) as { commits: unknown[]; total: number }).toMatchObject({ commits: [], total: 0 });
+
+    await expect(worker["agent.memory.files.v1"]({ op: "write", path: "x.md" } as never, ctx)).rejects.toMatchObject({ code: "invalid_input", message: expect.stringMatching(/list, read, grep, log, show/) });
+    await expect(worker["agent.memory.files.v1"]({ op: "read", path: "../../etc/passwd" }, ctx)).rejects.toMatchObject({ code: "invalid_input", message: expect.stringMatching(/no file/) });
+    await expect(worker["agent.memory.files.v1"]({ op: "grep" }, ctx)).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(worker["agent.memory.files.v1"]({ op: "show", commit: "nope" }, ctx)).rejects.toMatchObject({ code: "invalid_input", message: expect.stringMatching(/no commit/) });
+    // Reading changed nothing that is stored.
+    expect(JSON.stringify([...kv.entries()])).toBe(before);
+  });
+
+  it("the manifest declares the files action read-only, with the ops the worker takes", async () => {
+    const manifest = (await import("../manifest.json")).default as unknown as { actions: { id: string; sideEffect: string; handler: string; input: { required?: string[]; properties: Record<string, { enum?: string[] }> } }[] };
+    const a = manifest.actions.find((x) => x.id === "agent.memory.files.v1")!;
+    expect(a).toMatchObject({ sideEffect: "none", handler: "worker", input: { required: ["op"] } });
+    expect(a.input.properties.op.enum).toEqual([...FILE_OPS]);
   });
 });
 

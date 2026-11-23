@@ -42,7 +42,7 @@ import { BOT_LIMITS, checkBotBound, isBotPersona, isBotScope, isBotTriggerKind, 
 import { HeadlessControl, remoteSteers, withRemoteSteer, withoutRemoteSteers, type RemoteCommand } from "./core/control";
 import { RunGuard, stricterMode } from "./core/guard";
 import { botStateKey, clearBotState, errMessage, keptClaimOf, readBotState, runTurn, type BotClaimThrown, type TurnResult } from "./core/loop";
-import { MemoryEngine, forget, recall, remember, type Caller, type MemoryContext, type RecallInput, type RememberInput, type Who } from "./core/memory";
+import { MemoryEngine, files as memoryFiles, forget, recall, remember, type Caller, type FilesInput, type MemoryContext, type RecallInput, type RememberInput, type Who } from "./core/memory";
 import { resolveRole, roleFromBot } from "./core/roles";
 import { MODES, readSettings } from "./core/settings";
 import {
@@ -1645,6 +1645,12 @@ export default {
   async "agent.memory.recall.v1"(input: RecallInput, ctx: WorkerCtx) {
     const { engine, c } = await caller(ctx);
     return recall(engine, input, c);
+  },
+
+  /** The same notes read as a folder of files, with what changed and when. Read-only. */
+  async "agent.memory.files.v1"(input: FilesInput, ctx: WorkerCtx) {
+    const { engine, c } = await caller(ctx);
+    return memoryFiles(engine, input, c);
   },
 
   // ---- skills (PAR6)
