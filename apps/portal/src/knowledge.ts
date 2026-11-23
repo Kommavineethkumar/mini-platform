@@ -181,9 +181,11 @@ export function statusLine(s: RepoStatus, _now: number): { text: string; kind: "
   return { text: s.lastSyncAt === null ? "Up to date." : `Up to date as of ${fmtTime(s.lastSyncAt)}.`, kind: "ok" };
 }
 
+export interface RepoForm { url: string; branch: string; username: string; auth: "token" | "sshKey" | "none"; token: string; sshKey: string }
+
 /** The body for saving a repository. An empty token field is left out (a stored token stays); a token that no longer applies is cleared with null; a token and an SSH key are never sent together. `_had` is part of the agreed signature. */
 export function repoBody(
-  form: { url: string; branch: string; username: string; auth: "token" | "sshKey" | "none"; token: string; sshKey: string },
+  form: RepoForm,
   _had: RepoStatus["repo"], // unused but kept: the signature is fixed for the page that calls it
 ): Record<string, unknown> {
   // The server fills in a branch and a username only when the key is absent; it refuses an empty one.
@@ -244,14 +246,24 @@ export function entryTags(h: Pick<EntryHead, "share" | "state">): string[] {
   return tags;
 }
 
-export interface RepoForm { url: string; branch: string; username: string; auth: "token" | "sshKey" | "none"; token: string; sshKey: string }
 
 /** The connection form's starting values. The token is never filled in: an empty field keeps the stored one. */
 export function repoForm(repo: RepoStatus["repo"]): RepoForm {
   return { url: repo?.url ?? "", branch: repo?.branch ?? "", username: repo?.username ?? "", auth: repo?.auth ?? "token", token: "", sshKey: repo?.sshKey ?? "" };
 }
 
-/** Save needs an address and a portal that can run git. */
+/** Save needs an address, a portal that can run git, and (with an SSH key) a key file name. */
 export function canSave(form: RepoForm, available: boolean): boolean {
-  return available && form.url.trim() !== "";
+  return available && form.url.trim() !== "" && (form.auth !== "sshKey" || form.sshKey.trim() !== "");
+}
+
+/** Whether the page keeps reading the repository status while a sync runs. */
+export function shouldPoll(c: { manage: boolean; syncing: boolean; failed: boolean; visible: boolean }): boolean {
+  return c.manage && c.syncing && !c.failed && c.visible;
+}
+
+/** What to call the folder an entry sits in: its label when known, else its path, else "Knowledge" for the top. */
+export function entryFolderLabel(entryPath: string, labels: Record<string, string>): string {
+  const folder = parentPath(entryPath);
+  return folder === "" ? "Knowledge" : (labels[folder] ?? folder);
 }

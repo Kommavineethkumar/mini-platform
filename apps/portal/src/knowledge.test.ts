@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  canSave, crumbs, entryTags, entryUrlPath, freshness, mergeLabels, normEntry, normHits, normStatus, normTree, parentPath, repoBody, repoForm, safeLink, searchTerm, staleNote, statusLine,
+  canSave, crumbs, entryFolderLabel, shouldPoll, entryTags, entryUrlPath, freshness, mergeLabels, normEntry, normHits, normStatus, normTree, parentPath, repoBody, repoForm, safeLink, searchTerm, staleNote, statusLine,
   type RepoStatus,
 } from "./knowledge";
 import { fmtTime } from "./util";
@@ -376,5 +376,30 @@ describe("canSave", () => {
     expect(canSave(form, true)).toBe(true);
     expect(canSave({ ...form, url: "   " }, true)).toBe(false);
     expect(canSave(form, false)).toBe(false);
+  });
+  it("needs a key file name when the sign-in is an SSH key", () => {
+    expect(canSave({ ...form, auth: "sshKey", sshKey: "" }, true)).toBe(false);
+    expect(canSave({ ...form, auth: "sshKey", sshKey: "  " }, true)).toBe(false);
+    expect(canSave({ ...form, auth: "sshKey", sshKey: "id_ed25519" }, true)).toBe(true);
+    expect(canSave({ ...form, auth: "none", sshKey: "" }, true)).toBe(true);
+  });
+});
+
+describe("shouldPoll", () => {
+  const on = { manage: true, syncing: true, failed: false, visible: true };
+  it("polls only while all four conditions hold", () => {
+    expect(shouldPoll(on)).toBe(true);
+    expect(shouldPoll({ ...on, manage: false })).toBe(false);
+    expect(shouldPoll({ ...on, syncing: false })).toBe(false);
+    expect(shouldPoll({ ...on, failed: true })).toBe(false);
+    expect(shouldPoll({ ...on, visible: false })).toBe(false);
+  });
+});
+
+describe("entryFolderLabel", () => {
+  it("names the folder of an entry from the labels, else by its path, else Knowledge", () => {
+    expect(entryFolderLabel("workspaces/acme/a.md", { "workspaces/acme": "Acme" })).toBe("Acme");
+    expect(entryFolderLabel("workspaces/acme/a.md", {})).toBe("workspaces/acme");
+    expect(entryFolderLabel("a.md", {})).toBe("Knowledge");
   });
 });
