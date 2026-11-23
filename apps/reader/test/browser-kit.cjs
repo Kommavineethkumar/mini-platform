@@ -134,6 +134,13 @@ function run(name, body) {
       const v = window.__v = {
         pageEl, view, inView,
         frame: () => new Promise((r) => requestAnimationFrame(r)),
+        /** The page at the visible area's leading edge along `axis` ('y': its top, 'x': its left): the first page, in layout
+         *  order, whose box ends past that edge (with spreads, the first page of the row there). */
+        lead(axis) {
+          const b = view();
+          const hit = [...document.querySelectorAll('.page[data-page]')].find((p) => { const r = p.getBoundingClientRect(); return axis === 'x' ? r.right > b.left + 2 : r.bottom > b.top + 2; });
+          return hit ? Number(hit.dataset.page) : null;
+        },
         /** A ctrl+wheel (also what browsers send for a trackpad pinch) at viewport point x, y. */
         wheel(x, y, dy) {
           document.elementFromPoint(x, y).dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, ctrlKey: true, deltaY: dy, deltaMode: 0, clientX: x, clientY: y }));
@@ -246,8 +253,44 @@ function run(name, body) {
     /** The gesture has settled: no preview, and page n redrawn at a width other than `w`. */
     const settledFrom = (n, w) => until(`the gesture to settle and page ${n} to be redrawn at its new size`, ([k, old]) =>
       window.__v.transformed().length === 0 && window.__v.sharp(k) && Math.abs(window.__v.width(k) - old) > 1, [n, w]);
+    /** A number the app's source declares as `const NAME = <number>;` (exported or not) in `src/<file>`, read like
+     *  LIVE_PAGES so a test follows the app's own value. */
+    const srcConst = (file, name) => {
+      const v = Number(new RegExp(`^(?:export )?const ${name} = ([\\d.]+);$`, 'm').exec(readFileSync(join(__dirname, '../src', file), 'utf8'))?.[1]);
+      assert.ok(Number.isFinite(v) && v > 0, `${name} is read from src/${file}`);
+      return v;
+    };
+    /** Pick an item of the bar's View menu, which closes it. */
+    const viewMenu = async (item) => {
+      await choose('button[aria-label="View"]', '.pop.view-menu', item);
+      await until(`the View menu to close after "${item}"`, () => !document.querySelector('.pop.view-menu'));
+    };
+    /** Wait for the app to report page n (the shell subtitle it sets on each change), then check reader.info agrees. */
+    const reports = async (what, n) => {
+      const shown = () => page.evaluate(() => Number(/Page (\d+)/.exec(window.__title?.at(-1)?.[1] ?? '')?.[1]));
+      try {
+        await until(`${what}, the reported page to be ${n}`, (k) => Number(/Page (\d+)/.exec(window.__title?.at(-1)?.[1] ?? '')?.[1]) === k, n);
+      } catch (e) { throw new Error(`${e.message} (it reports page ${await shown()})`); }
+      assert.equal((await readerInfo()).page, n, `${what}, reader.info reports page ${n}`);
+    };
+    /** Page n's box against the pane's visible area: its left and top edges' offsets from the area's (CSS px), its size. */
+    const edgeOf = (n) => page.evaluate((k) => {
+      const v = window.__v.view(), r = window.__v.pageEl(k)?.getBoundingClientRect();
+      return r ? { x: r.left - v.left, y: r.top - v.top, w: r.width, h: r.height } : null;
+    }, n);
+    /** The page at the pane's leading edge along `axis` (`window.__v.lead`). */
+    const leadPage = (axis = 'y') => page.evaluate((a) => window.__v.lead(a), axis);
+    /** Pin the page view as the person's choice (`r` twice: the reading view and back), so a narrow window, where the
+     *  automatic view is the reading view, keeps showing pages. */
+    const pinPageView = async () => {
+      await page.evaluate(() => document.activeElement?.blur());
+      await page.keyboard.press('r');
+      await page.waitForSelector('article.reflow', { timeout: 10000 });
+      await page.keyboard.press('r');
+      await page.waitForSelector('article.reflow', { state: 'detached', timeout: 10000 });
+    };
 
-    await body({ page, shot, LIVE_PAGES, liveWindow, openDoc, goto, readerInfo, frames, scrollTop, topPage, rectOf, inkOf, mounted, pictures, topOf, K, LETTER, until, widthOf, zoomMenu, rotateMenu, fitted, DEEP, readingButton, turned, afterTurn, centreOf, settledFrom, percent, readingTop, allDrawn });
+    await body({ page, shot, LIVE_PAGES, liveWindow, openDoc, goto, readerInfo, frames, scrollTop, topPage, rectOf, inkOf, mounted, pictures, topOf, K, LETTER, until, widthOf, zoomMenu, rotateMenu, fitted, DEEP, readingButton, turned, afterTurn, centreOf, settledFrom, percent, readingTop, allDrawn, srcConst, viewMenu, reports, edgeOf, leadPage, pinPageView });
     assert.deepEqual(errors, [], 'no console or page errors');
     console.log(`${name}: passed in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
     await browser.close();
