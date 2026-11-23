@@ -42,7 +42,8 @@ const KINDS: readonly EntryKind[] = ["note", "link", "runbook", "decision", "han
 const SCOPE_KINDS = ["org", "workspace", "project"] as const;
 const AUTHS = ["token", "sshKey", "none"] as const;
 
-const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const obj = (v: unknown): Record<string, unknown> => (isObj(v) ? v : {});
 const str = (v: unknown, d = ""): string => (typeof v === "string" ? v : d);
 const strOrNull = (v: unknown): string | null => (typeof v === "string" ? v : null);
 const num = (v: unknown, d = 0): number => (typeof v === "number" && Number.isFinite(v) ? v : d);
@@ -119,8 +120,8 @@ export function normHits(raw: unknown): { query: string; results: SearchHit[]; s
 
 export function normStatus(raw: unknown): RepoStatus {
   const r = obj(raw);
-  const repo = r.repo && typeof r.repo === "object" ? obj(r.repo) : null;
-  const err = r.lastError && typeof r.lastError === "object" ? obj(r.lastError) : null;
+  const repo = isObj(r.repo) ? r.repo : null;
+  const err = isObj(r.lastError) ? r.lastError : null;
   const counts = obj(r.counts);
   return {
     available: r.available === true,
@@ -168,25 +169,38 @@ export function freshness(stamp: Stamp, now: number): "current" | "stale" | "nev
   return now - stamp.syncedAt > STALE_AFTER_MS ? "stale" : "current";
 }
 
+/** `_now` is unused but kept: the signature is fixed for the page that calls it. */
 export function statusLine(s: RepoStatus, _now: number): { text: string; kind: "ok" | "neutral" | "warn" | "danger" } {
   if (!s.available) return { text: s.reason ?? "The knowledge repository is not available.", kind: "danger" };
   if (!s.connected) return { text: "No repository connected.", kind: "neutral" };
   if (s.syncing) return { text: "Syncing…", kind: "neutral" };
   if (s.unreachableSince !== null) return { text: `The repository has been unreachable since ${fmtTime(s.unreachableSince)}. Showing what was last fetched.`, kind: "warn" };
-  if (s.lastError && (s.lastSyncAt === null || s.lastError.at > s.lastSyncAt)) return { text: s.lastError.message, kind: "danger" };
+  if (s.lastError && (s.lastSyncAt === null || s.lastError.at > s.lastSyncAt)) return { text: s.lastError.message.trim() === "" ? "The last sync failed." : s.lastError.message, kind: "danger" };
   const look = s.faults.length + s.unattached.length;
   if (look > 0) return { text: `Synced, with ${plural(look, "thing")} to look at.`, kind: "warn" };
-  return { text: `Up to date as of ${fmtTime(s.lastSyncAt)}.`, kind: "ok" };
+  return { text: s.lastSyncAt === null ? "Up to date." : `Up to date as of ${fmtTime(s.lastSyncAt)}.`, kind: "ok" };
 }
 
 /** The body for saving a repository. An empty token field is left out (a stored token stays); a token that no longer applies is cleared with null; a token and an SSH key are never sent together. `_had` is part of the agreed signature. */
 export function repoBody(
   form: { url: string; branch: string; username: string; auth: "token" | "sshKey" | "none"; token: string; sshKey: string },
-  _had: RepoStatus["repo"],
+  _had: RepoStatus["repo"], // unused but kept: the signature is fixed for the page that calls it
 ): Record<string, unknown> {
-  const body: Record<string, unknown> = { url: form.url.trim(), branch: form.branch.trim(), username: form.username.trim(), auth: form.auth };
+  // The server fills in a branch and a username only when the key is absent; it refuses an empty one.
+  const body: Record<string, unknown> = { url: form.url.trim(), auth: form.auth };
+  if (form.branch.trim() !== "") body.branch = form.branch.trim();
+  if (form.username.trim() !== "") body.username = form.username.trim();
   if (form.auth !== "token") body.token = null;
   else if (form.token !== "") body.token = form.token;
   if (form.auth === "sshKey" && form.sshKey !== "") body.sshKey = form.sshKey;
   return body;
+}
+
+/** The entry path as it goes into the request URL: empty, `.` and `..` segments dropped, the rest encoded one by one, `/` kept as the separator. */
+export function entryUrlPath(path: string): string {
+  return path
+    .split("/")
+    .filter((seg) => seg !== "" && seg !== "." && seg !== "..")
+    .map(encodeURIComponent)
+    .join("/");
 }

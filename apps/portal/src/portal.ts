@@ -16,7 +16,7 @@ import { activityDays, bare } from "./util";
 import { impactApi } from "./policyImpact";
 import type { LinkData, LinkListing } from "./portfolioLinks";
 import { cleanQuery, normSearch, type ProjectSearch } from "./projectsearch";
-import { normEntry, normHits, normStamp, normStatus, normTree, type Entry, type RepoStatus, type SearchHit, type Stamp, type Tree } from "./knowledge";
+import { entryUrlPath, normEntry, normHits, normStamp, normStatus, normTree, type Entry, type RepoStatus, type SearchHit, type Stamp, type Tree } from "./knowledge";
 
 let account = "";
 export const setAccount = (id: string) => { account = id; };
@@ -699,7 +699,7 @@ export const syncKnowledge = async (org: string): Promise<RepoStatus> => normSta
 export const knowledgeTree = async (org: string, path: string): Promise<Tree> => normTree(await req("GET", `/orgs/${enc(org)}/knowledge/tree${qs({ path })}`));
 /** Each segment of the entry path is encoded on its own, so `/` stays a separator. */
 export const knowledgeEntry = async (org: string, path: string): Promise<{ entry: Entry | null; stamp: Stamp }> => {
-  const raw = await req("GET", `/orgs/${enc(org)}/knowledge/entries/${path.split("/").map(enc).join("/")}`);
+  const raw = await req("GET", `/orgs/${enc(org)}/knowledge/entries/${entryUrlPath(path)}`);
   return { entry: normEntry(raw), stamp: normStamp((raw as { stamp?: unknown } | null)?.stamp) };
 };
 export const knowledgeSearch = async (org: string, q: string): Promise<{ query: string; results: SearchHit[]; stamp: Stamp }> => normHits(await req("GET", `/orgs/${enc(org)}/knowledge/search${qs({ q })}`));

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { crumbs, freshness, normEntry, normHits, normStatus, normTree, repoBody, statusLine, type RepoStatus } from "./knowledge";
+import { crumbs, entryUrlPath, freshness, normEntry, normHits, normStatus, normTree, repoBody, statusLine, type RepoStatus } from "./knowledge";
 import { fmtTime } from "./util";
 
 const MIN = 60_000;
@@ -38,6 +38,19 @@ describe("normTree", () => {
   });
 });
 
+describe("normTree folders", () => {
+  it("keeps every field of a full folder", () => {
+    const t = normTree({ connected: true, folders: [{ path: "workspaces/eng/projects/api", label: "Billing API", scope: { kind: "project", id: "p_1", name: "Billing" }, canPropose: true, canApprove: true, fault: true }] });
+    expect(t.folders).toEqual([{ path: "workspaces/eng/projects/api", label: "Billing API", scope: { kind: "project", id: "p_1", name: "Billing" }, canPropose: true, canApprove: true, fault: true }]);
+  });
+  it("labels a folder with no label by its last path segment", () => {
+    expect(normTree({ connected: true, folders: [{ path: "workspaces/eng" }, { path: "org", label: "" }] }).folders.map((f) => f.label)).toEqual(["eng", "org"]);
+  });
+  it("drops a folder with no path", () => {
+    expect(normTree({ connected: true, folders: [{ label: "Orphan" }, { path: "org" }, "junk", null] }).folders.map((f) => f.path)).toEqual(["org"]);
+  });
+});
+
 describe("normEntry", () => {
   it("reads the entry from the body, and is null without text or path", () => {
     const e = normEntry({ entry: { path: "org/a.md", title: "A", text: "# A", commit: "c1" }, stamp: {} });
@@ -68,6 +81,48 @@ describe("normStatus", () => {
     });
     expect(normStatus("x").available).toBe(false);
   });
+
+  it("reads every field of a full answer", () => {
+    const s = normStatus({
+      available: true,
+      reason: "r",
+      connected: true,
+      syncing: true,
+      repo: { url: "https://h/r.git", branch: "dev", username: "bob", auth: "sshKey", tokenSet: true, tokenHint: "…9f", sshKey: "ssh-ed25519 AAA" },
+      indexedCommit: "c0ffee",
+      lastSyncAt: 1111,
+      lastError: { at: 2222, message: "denied" },
+      unreachableSince: 3333,
+      counts: { entries: 7, folders: 4 },
+      skipped: [{ path: "big.md", reason: "too_large" }],
+      skippedTotal: 9,
+      faults: [{ folder: "workspaces/x", message: "two owners" }],
+      unattached: ["workspaces/y", "workspaces/z"],
+    });
+    expect(s).toEqual({
+      available: true,
+      reason: "r",
+      connected: true,
+      syncing: true,
+      repo: { url: "https://h/r.git", branch: "dev", username: "bob", auth: "sshKey", tokenSet: true, tokenHint: "…9f", sshKey: "ssh-ed25519 AAA" },
+      indexedCommit: "c0ffee",
+      lastSyncAt: 1111,
+      lastError: { at: 2222, message: "denied" },
+      unreachableSince: 3333,
+      counts: { entries: 7, folders: 4 },
+      skipped: [{ path: "big.md", reason: "too_large" }],
+      skippedTotal: 9,
+      faults: [{ folder: "workspaces/x", message: "two owners" }],
+      unattached: ["workspaces/y", "workspaces/z"],
+    });
+  });
+  it("reads each auth value and turns an unknown one into none", () => {
+    for (const auth of ["token", "sshKey", "none"] as const) expect(normStatus({ repo: { auth } }).repo?.auth).toBe(auth);
+    expect(normStatus({ repo: { auth: "kerberos" } }).repo?.auth).toBe("none");
+  });
+  it("treats an array as no repo and no error", () => {
+    expect(normStatus({ repo: [], lastError: [] })).toMatchObject({ repo: null, lastError: null });
+  });
 });
 
 describe("crumbs", () => {
@@ -89,34 +144,51 @@ describe("freshness", () => {
 });
 
 describe("statusLine", () => {
+  // Each fixture also satisfies every later branch, so moving a branch down changes the result.
+  const all = {
+    available: true, connected: true, syncing: true, unreachableSince: NOW - MIN, lastSyncAt: NOW - 2 * MIN,
+    lastError: { at: NOW, message: "boom" }, faults: [{ folder: "a", message: "m" }], unattached: ["b"],
+  };
   it("shows the server's reason when the feature is not available", () => {
-    expect(statusLine(status({ available: false, reason: "Not enabled here." }), NOW)).toEqual({ text: "Not enabled here.", kind: "danger" });
+    expect(statusLine(status({ ...all, available: false, connected: false, reason: "Not enabled here." }), NOW)).toEqual({ text: "Not enabled here.", kind: "danger" });
   });
   it("says so when nothing is connected", () => {
-    expect(statusLine(status({ connected: false }), NOW)).toEqual({ text: "No repository connected.", kind: "neutral" });
+    expect(statusLine(status({ ...all, connected: false }), NOW)).toEqual({ text: "No repository connected.", kind: "neutral" });
   });
-  it("says syncing before anything else that follows", () => {
-    expect(statusLine(status({ syncing: true, lastError: { at: NOW, message: "boom" } }), NOW)).toEqual({ text: "Syncing…", kind: "neutral" });
+  it("says syncing before the unreachable, error and fault lines", () => {
+    expect(statusLine(status(all), NOW)).toEqual({ text: "Syncing…", kind: "neutral" });
   });
-  it("warns when the repository is unreachable, with the time", () => {
-    const l = statusLine(status({ unreachableSince: NOW - MIN, lastError: { at: NOW, message: "boom" } }), NOW);
+  it("warns when the repository is unreachable, with the time, before the error line", () => {
+    const l = statusLine(status({ ...all, syncing: false }), NOW);
     expect(l.kind).toBe("warn");
     expect(l.text).toBe(`The repository has been unreachable since ${fmtTime(NOW - MIN)}. Showing what was last fetched.`);
   });
-  it("shows an error newer than the last sync, or any error with no sync", () => {
-    expect(statusLine(status({ lastSyncAt: NOW - 2 * MIN, lastError: { at: NOW - MIN, message: "bad credentials" } }), NOW)).toEqual({ text: "bad credentials", kind: "danger" });
-    expect(statusLine(status({ lastSyncAt: null, lastError: { at: NOW, message: "no sync yet" } }), NOW)).toEqual({ text: "no sync yet", kind: "danger" });
+  it("shows an error newer than the last sync before the fault count", () => {
+    expect(statusLine(status({ ...all, syncing: false, unreachableSince: null }), NOW)).toEqual({ text: "boom", kind: "danger" });
+  });
+  it("shows an error when there has been no sync at all", () => {
+    expect(statusLine(status({ ...all, syncing: false, unreachableSince: null, lastSyncAt: null }), NOW)).toEqual({ text: "boom", kind: "danger" });
   });
   it("ignores an error older than the last sync", () => {
-    expect(statusLine(status({ lastSyncAt: NOW, lastError: { at: NOW - MIN, message: "old" } }), NOW).kind).toBe("ok");
+    const l = statusLine(status({ ...all, syncing: false, unreachableSince: null, lastSyncAt: NOW + MIN, faults: [], unattached: [] }), NOW);
+    expect(l).toEqual({ text: `Up to date as of ${fmtTime(NOW + MIN)}.`, kind: "ok" });
+  });
+  it("says the sync failed when the error has no message", () => {
+    for (const message of ["", "   "]) {
+      expect(statusLine(status({ ...all, syncing: false, unreachableSince: null, lastError: { at: NOW, message } }), NOW)).toEqual({ text: "The last sync failed.", kind: "danger" });
+    }
   });
   it("counts faults and unattached folders together", () => {
     const l = statusLine(status({ lastSyncAt: NOW, faults: [{ folder: "a", message: "m" }], unattached: ["b", "c"] }), NOW);
     expect(l).toEqual({ text: "Synced, with 3 things to look at.", kind: "warn" });
     expect(statusLine(status({ lastSyncAt: NOW, unattached: ["b"] }), NOW).text).toBe("Synced, with 1 thing to look at.");
+    expect(statusLine(status({ lastSyncAt: NOW, faults: [{ folder: "a", message: "m" }] }), NOW).text).toBe("Synced, with 1 thing to look at.");
   });
   it("otherwise says up to date, with the time", () => {
     expect(statusLine(status({ lastSyncAt: NOW }), NOW)).toEqual({ text: `Up to date as of ${fmtTime(NOW)}.`, kind: "ok" });
+  });
+  it("says just up to date when there is no sync time", () => {
+    expect(statusLine(status({ lastSyncAt: null }), NOW)).toEqual({ text: "Up to date.", kind: "ok" });
   });
 });
 
@@ -140,6 +212,21 @@ describe("repoBody", () => {
     expect(b.token).toBeNull();
     expect("sshKey" in b).toBe(false);
   });
+  it("leaves the key out and clears the token for auth sshKey with an empty key field", () => {
+    const b = repoBody({ ...form, auth: "sshKey", sshKey: "" }, had({ auth: "sshKey" }));
+    expect("sshKey" in b).toBe(false);
+    expect(b.token).toBeNull();
+  });
+  it("leaves a blank branch or username out so the server can default them", () => {
+    for (const blank of ["", "   "]) {
+      const b = repoBody({ ...form, branch: blank, username: blank }, null);
+      expect("branch" in b).toBe(false);
+      expect("username" in b).toBe(false);
+    }
+  });
+  it("trims url, branch and username", () => {
+    expect(repoBody({ ...form, url: "  https://x/y.git ", branch: " dev ", username: " bob " }, null)).toMatchObject({ url: "https://x/y.git", branch: "dev", username: "bob", auth: "token" });
+  });
   it("never sends both a token and an SSH key", () => {
     const b = repoBody({ ...form, token: "t", sshKey: "k" }, null);
     expect("sshKey" in b).toBe(false);
@@ -147,9 +234,19 @@ describe("repoBody", () => {
   });
 });
 
-describe("entry paths", () => {
+describe("entryUrlPath", () => {
+  it("drops empty, dot and dot-dot segments", () => {
+    for (const p of ["/a//b/", "a/./b", "a/../b"]) expect(entryUrlPath(p)).toBe("a/b");
+  });
+  it("encodes each segment and keeps the slash", () => {
+    expect(entryUrlPath("org/a b/c%d&e#f.md")).toBe("org/a%20b/c%25d%26e%23f.md");
+  });
+});
+
+describe("requests", () => {
   afterEach(() => vi.unstubAllGlobals());
-  it("encodes each segment on its own and keeps the slashes", async () => {
+  const BASE = "http://127.0.0.1:7410/api/v1/portal/acme/orgs/o/knowledge";
+  async function boot(): Promise<{ P: typeof import("./portal"); calls: string[] }> {
     const calls: string[] = [];
     vi.resetModules();
     const win: Record<string, unknown> = { addEventListener() {}, removeEventListener() {} };
@@ -165,7 +262,33 @@ describe("entry paths", () => {
     await H.boot();
     const P = await import("./portal");
     P.setAccount("acme");
+    return { P, calls };
+  }
+
+  it("encodes each entry path segment on its own and keeps the slashes", async () => {
+    const { P, calls } = await boot();
     await P.knowledgeEntry("o", "org/a b/c#d.md");
-    expect(calls.at(-1)).toMatch(/\/orgs\/o\/knowledge\/entries\/org\/a%20b\/c%23d\.md$/);
+    expect(calls.at(-1)).toBe(`${BASE}/entries/org/a%20b/c%23d.md`);
+  });
+  it("cannot be steered to another route by a dot or empty segment", async () => {
+    const { P, calls } = await boot();
+    await P.knowledgeEntry("o", "a/../b");
+    expect(calls.at(-1)).toBe(`${BASE}/entries/a/b`);
+    await P.knowledgeEntry("o", "/a//b/");
+    expect(calls.at(-1)).toBe(`${BASE}/entries/a/b`);
+  });
+  it("sends the tree path as one encoded query value, and none when empty", async () => {
+    const { P, calls } = await boot();
+    await P.knowledgeTree("o", "org/a b&c%d");
+    expect(calls.at(-1)).toBe(`${BASE}/tree?path=org%2Fa%20b%26c%25d`);
+    await P.knowledgeTree("o", "");
+    expect(calls.at(-1)).toBe(`${BASE}/tree`);
+  });
+  it("sends the search text as one encoded query value, and none when empty", async () => {
+    const { P, calls } = await boot();
+    await P.knowledgeSearch("o", "a/b c&d%");
+    expect(calls.at(-1)).toBe(`${BASE}/search?q=a%2Fb%20c%26d%25`);
+    await P.knowledgeSearch("o", "");
+    expect(calls.at(-1)).toBe(`${BASE}/search`);
   });
 });
