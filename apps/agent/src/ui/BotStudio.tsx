@@ -103,7 +103,7 @@ function ScopeFields({ s, cfg, onChange }: FieldProps) {
 }
 
 /** Role, instructions, mode, model, check-in model and scopes: the fields a new bot starts with. */
-function BotFields(p: FieldProps & { editing?: boolean }) {
+function BotFields(p: FieldProps) {
   return (
     <>
       <IdentityFields {...p} />
@@ -718,7 +718,7 @@ function TriggersTab({ c, s, conv, onChanged }: { c: Controller; s: UiState; con
   );
 }
 
-function PlaygroundTab({ c, s, conv, seed, onChanged }: { c: Controller; s: UiState; conv: Conversation; seed?: BenchSeed; onChanged?: () => void }) {
+function PlaygroundTab({ c, s, conv, seed, onChanged }: { c: Controller; s: UiState; conv: Conversation; seed?: BenchSeed; onChanged: () => void }) {
   const [prompt, setPrompt] = useState("");
   const [payload, setPayload] = useState("");
   const [dry, setDry] = useState(true);
@@ -1064,7 +1064,7 @@ function StudioPanels({ c, s, conv, tab, onTab, reload }: { c: Controller; s: Ui
 }
 
 /** The master-detail Studio: every bot and the templates on the left, the picked bot (or a new one) on the right. */
-export function BotStudioShell({ c, s, botId, tab, given, onSelect, onTab }: { c: Controller; s: UiState; botId: string | undefined; tab: BotStudioTab; given?: Conversation; onSelect: (id: string | undefined) => void; onTab: (t: BotStudioTab) => void }) {
+function BotStudioShell({ c, s, botId, tab, given, onSelect, onTab }: { c: Controller; s: UiState; botId: string | undefined; tab: BotStudioTab; given?: Conversation; onSelect: (id: string | undefined) => void; onTab: (t: BotStudioTab) => void }) {
   const bots = s.convs.filter((x) => x.bot);
   const { conv, missing, reload } = useStudioBot(c, s, botId, given);
   const [bp, setBp] = useState("custom");
@@ -1131,7 +1131,7 @@ let studioOwner: object | undefined;
 const studioWaiting = new Set<() => void>();
 
 /** Bot Studio as the controller opens it (`openBotStudio`): on a bot, or on a new one. Only one shows at a time. */
-export function BotStudioModal({ c, s, onClose }: { c: Controller; s: UiState; onClose?: () => void }) {
+export function BotStudioModal({ c, s }: { c: Controller; s: UiState }) {
   // Two places may mount it (the bot's header, the chat view): one owns it, and the next takes over when that one unmounts.
   const token = useRef({}).current;
   const [, bump] = useState(0);
@@ -1145,7 +1145,7 @@ export function BotStudioModal({ c, s, onClose }: { c: Controller; s: UiState; o
     };
   }, []);
   if (studioOwner !== token || !s.studioOpen) return null;
-  const close = () => { c.closeBotStudio(); onClose?.(); };
+  const close = () => c.closeBotStudio();
   const title = s.convs.find((x) => x.id === s.studioBotId)?.title;
   return (
     <Sheet title="Bot Studio" sub={title ?? "A new bot"} label="Bot Studio" width={STUDIO_WIDTH} onClose={close} scrim footer={<Button onClick={close}>Close</Button>}>
@@ -1387,11 +1387,10 @@ export function QuietChecks({ conv }: { conv: Conversation }) {
 }
 
 /**
- * The bot's header: who it is, what it is doing, its settings, and the way into Bot Studio. With the controller it opens
- * the Studio itself (`openBotStudio`) and shows it while `studioOpen`; without one, "Open Bot Studio" opens the settings
- * sheet, which is the same Studio on this bot.
+ * The bot's header: who it is, what it is doing, its settings, and the way into Bot Studio. "Open Bot Studio" opens the
+ * Studio itself (`openBotStudio`), which shows while `studioOpen`; "Bot settings" opens the same Studio on this bot.
  */
-export function BotPresence({ c, s, conv, onTasks, onSettings }: { c?: Controller; s: UiState; conv: Conversation; onTasks: () => void; onSettings: () => void }) {
+export function BotPresence({ c, s, conv, onTasks, onSettings }: { c: Controller; s: UiState; conv: Conversation; onTasks: () => void; onSettings: () => void }) {
   const sess = s.sessions[conv.id];
   const liveRun = sess?.running ? s.runs[sess.runId ?? ""] : undefined;
   const working = botWorking(s, conv);
@@ -1403,14 +1402,9 @@ export function BotPresence({ c, s, conv, onTasks, onSettings }: { c?: Controlle
       <BotAvatar name={conv.title} working={working} />
       <div class="bot-presence-info"><b>{conv.title}</b><span class="muted">{conv.botRole || "Assistant"} · {state}</span><span class="muted bs-access">{accessLine(cfg)}</span></div>
       <Button size="sm" onClick={onTasks}>Task controls</Button>
-      <Button size="sm" icon="wand" haspopup="dialog" onClick={() => (c ? c.openBotStudio(conv.id) : onSettings())}>Open Bot Studio</Button>
+      <Button size="sm" icon="wand" haspopup="dialog" onClick={() => c.openBotStudio(conv.id)}>Open Bot Studio</Button>
       <IconButton icon="gear" label="Bot settings" haspopup="dialog" onClick={onSettings} />
-      {c && <BotStudioModal c={c} s={s} />}
+      <BotStudioModal c={c} s={s} />
     </div>
   );
-}
-
-/** The bot's header with the controller: "Open Bot Studio" opens the Studio, which shows while `studioOpen`. */
-export function BotHeader(p: { c: Controller; s: UiState; conv: Conversation; onTasks: () => void; onSettings: () => void }) {
-  return <BotPresence {...p} />;
 }

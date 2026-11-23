@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeadLetterEntry } from "../src/core/types";
 import { ALL_BLUEPRINTS } from "../src/ui/bot";
-import { BotHeader, BotStudioModal, botHealthTone } from "../src/ui/BotStudio";
+import { BotPresence, BotStudioModal, botHealthTone } from "../src/ui/BotStudio";
 import { Chat } from "../src/ui/Chat";
 import { useCtl } from "../src/ui/common";
 import { Controller } from "../src/ui/controller";
@@ -125,9 +125,9 @@ describe("Bot Studio v2: master-detail shell", () => {
     expect(tabs()).toHaveLength(5);
   });
 
-  it("BotHeader has Open Bot Studio; Bot settings opens the same Studio on the Builder", async () => {
+  it("The bot's header has Open Bot Studio; Bot settings opens the same Studio on the Builder", async () => {
     const { c, id } = await setup();
-    const Head = () => { const s = useCtl(c); return <BotHeader c={c} s={s} conv={s.conv!} onTasks={() => {}} onSettings={() => {}} />; };
+    const Head = () => { const s = useCtl(c); return <BotPresence c={c} s={s} conv={s.conv!} onTasks={() => {}} onSettings={() => {}} />; };
     await act(() => render(<Head />, root));
     expect(root.querySelector('button[aria-label="Bot settings"]')).not.toBeNull();
     await act(() => { btn("Open Bot Studio")!.click(); });
