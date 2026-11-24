@@ -29,6 +29,8 @@ describe("searchSettings", () => {
     expect(searchSettings(SECTIONS, "theme")[0]).toMatchObject({ row: "theme" });
     expect(searchSettings(SECTIONS, "dark mode")[0]).toMatchObject({ value: "appearance", row: "theme" });
     expect(searchSettings(SECTIONS, "accent color")[0]).toMatchObject({ value: "appearance", row: "accent" });
+    expect(searchSettings(SECTIONS, "theme pack")[0]).toMatchObject({ value: "appearance", row: "theme-pack" });
+    expect(searchSettings(SECTIONS, "colour theme")[0]).toMatchObject({ value: "appearance", row: "theme-pack" });
     expect(searchSettings(SECTIONS, "density")[0]).toMatchObject({ value: "appearance", row: "density" });
     expect(searchSettings(SECTIONS, "reduce transparency")[0]).toMatchObject({ value: "appearance", row: "transparency" });
     expect(searchSettings(SECTIONS, "increase contrast")[0]).toMatchObject({ value: "appearance", row: "contrast" });
