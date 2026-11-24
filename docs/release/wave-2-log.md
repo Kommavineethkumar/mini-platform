@@ -350,6 +350,22 @@ Fresh cargo target (`CARGO_INCREMENTAL=0`), `cargo build --locked -p mini && pnp
 | `editor.e2e.mjs` / `terminal.e2e.mjs` / `notes.e2e.mjs` | 14/14, 11/11, 10/10, twice each |
 | `bash tools/gate.sh --fast` | exit 0 |
 
+## Task 9 fix round 2: the two reopen.e2e.mjs failures (2026-11-24, on b0c56422)
+
+Fresh cargo target (`CARGO_INCREMENTAL=0`, `cargo build --locked -p mini`, `pnpm build`). Failures now capture both workspaces' host layouts before and after, the Editor's saved tabs from kv, the console with frame events, and the load average (`reopen-report.json` `failureSnapshot`/`console`).
+
+1. **Reproduce.** 20 runs alone: 19 passed, 1 failed (`FAIL setup: locator.click: Timeout 30000ms exceeded` on the "beta" menu item, at load average 2-4). 10 runs beside a `pnpm test` loop: 6 passed, 4 failed with the same setup failure (load average 17-31). The Editor failure ("the Editor reopens alpha.ts") did not come back in any of the 30 runs.
+2. **The shared view id.** In all 113 layouts captured (passing runs included), both workspaces hold the same Editor view id. That is by design: the shell reuses a parked frame of the same app view (`ui/shell/src/state/frameLru.ts` `reusable`). The Editor keeps its open tabs per workspace (`apps/editor/src/session.ts` open-tabs key includes the workspace; kv is a guarded call with `expectedWorkspace`) and restores on a context change, so the shared instance does not overwrite another workspace's file. It is not the cause. Fix round 1's Editor failure: **cause not established** (not reproduced in 50 runs).
+3. **The menu failure.** A probe (`menuprobe.mjs`, scratchpad, not committed) showed the menu opens, then closes or re-renders on its own while the workspace's apps start. The browser refuses the Editor's focus call ("focus-without-user-activation"), so a focus steal is not proven. The shell closes menus on blur, Escape, outside press and navigation (`ui/kit/src/popup.ts`). Which of these fires was not established. It is product behaviour (a person's menu would close too), recorded in open-items.
+4. **Change** (`18b63632`): `switchTo` waits for the menu item; if the menu is gone, it opens the menu again, at most twice, logs a note and counts `menuClosedByApp` in the report. No fixed sleep. No product code changed. The temporary diagnostics in the Editor, `popup.ts` and `Sidebar.tsx` were reverted, and the packages were rebuilt.
+5. **Proof.** 30 of 30 passed: 20 alone (13-14 s each, load average 2.3-6.4), then 10 beside a `pnpm test` loop (13-27 s, load average 5-28; the slowest run took 27 s). The menu was opened again in 3 of the 10 loaded runs, 0 of the 20 alone.
+
+| Script | Result |
+|---|---|
+| `reopen.e2e.mjs`, before | 30 runs: 25 passed, 5 setup failures (menu) |
+| `reopen.e2e.mjs`, after | 30 runs: 30 passed (3 with the menu opened again) |
+| `bash tools/gate.sh --fast` | exit 0 (check-case, typecheck, lint, test, cargo-test) |
+
 ## Task 8 fix round 1: the four unscripted screens, Projects' `extra`, the refresh-cost burst (2026-11-24, on c519af9a)
 
 Fresh cargo target (`CARGO_INCREMENTAL=0`, full build), then `pnpm build`.
