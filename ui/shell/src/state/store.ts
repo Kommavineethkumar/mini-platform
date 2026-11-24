@@ -5,6 +5,7 @@ import { getMotion, onMotion, setMotion, type MotionPref } from "@mini/kit";
 import { api, bootstrap, explain, hostUrl, shellToken, type SessionInfo } from "../api/client";
 import { broadcast, callFrame, frameById, post, type FrameCtx } from "../frame/bridge";
 import { createEventClient, eventsUrl } from "./events";
+import { mini } from "./mini";
 import { recordOpen } from "./usage";
 import { applyIsland, pickIsland, pruneIsland, requestEntry, sortEntries, sweepIsland, type IslandEntry, type IslandMap } from "./island";
 import {
@@ -57,8 +58,21 @@ export const relaySessionId = computed<string | null>(() => {
 export const relayFollowHostApps = signal<boolean>(false);
 export function setRelayFollowHostApps(sid: string, enabled: boolean) {
   relayFollowHostApps.value = enabled;
-  ls.set(`mini.relay.follow.${sid}`, enabled);
+  ls.set(`mini.relay.follow.${deviceScope(sid)}`, enabled);
 }
+/**
+ * The key the device-local layout and follow-host-apps choice live under. A remote-environment window is a shell over a
+ * Relay session that changes on every launch, so it uses the stable environment id; a browser over Relay keeps the session id.
+ */
+function deviceScope(sid: string): string {
+  const env = mini()?.environment;
+  return env?.kind === "remote" && env.id ? env.id : sid;
+}
+/** The device-local scope of this window's layout (null when it is not over Relay: the host keeps the layout then). */
+const layoutScope = (): string | null => {
+  const sid = relaySessionId.value;
+  return sid ? deviceScope(sid) : null;
+};
 const relayLayoutKey = (sid: string, ws: string) => `mini.relay.layout.${sid}.${ws}`;
 export const contexts = signal<ContextsTree | null>(null);
 export const apps = signal<InstalledApp[]>([]);
@@ -370,7 +384,7 @@ export function flushSave() {
   // A runtime window keeps its layout on this device (state/runtimeStore.ts): the main window's is never overwritten.
   if (isRuntimeWindow) { if (!windowClosing) saveRuntimeLayout(runtime.peek().id, layout.value); return; }
   if (!saveWs || saveWs !== activeWorkspaceId.value) return;
-  const rsid = relaySessionId.value;
+  const rsid = layoutScope();
   if (rsid) {
     ls.set(relayLayoutKey(rsid, saveWs), toLayout(layout.value));
     return;
@@ -964,7 +978,7 @@ function forwardOpen(req: OpenRequest) {
 
 /** Store `l` as another workspace's layout (it shows when that workspace is switched to). The open one is not touched. */
 export async function writeWorkspaceLayout(workspace: string, l: ShellLayout) {
-  const rsid = relaySessionId.value;
+  const rsid = layoutScope();
   if (rsid) ls.set(relayLayoutKey(rsid, workspace), toLayout(l));
   else await api.saveLayout(workspace, toLayout(l));
 }
@@ -973,7 +987,7 @@ export async function moveToWorkspace(id: string, targetWorkspace: string, name:
   const it = findItem(layout.value, id);
   if (!it) return;
   try {
-    const rsid = relaySessionId.value;
+    const rsid = layoutScope();
     const rawTarget = rsid
       ? ls.get<any>(relayLayoutKey(rsid, targetWorkspace), null) ?? (await api.layout(targetWorkspace).catch(() => null))
       : await api.layout(targetWorkspace).catch(() => null);
@@ -1055,7 +1069,7 @@ export async function loadContext(onlyIfChanged = false) {
     pendingRequests.value = reqs;
     titles.value = {};
     hiddenFrames.value = [];
-    const rsid = relaySessionId.value;
+    const rsid = layoutScope();
     const localRelayLayout = rsid && ws ? ls.get<any>(relayLayoutKey(rsid, ws), null) : null;
     const chosenRawLayout = rsid ? (localRelayLayout ?? rawLayout) : rawLayout;
     // A runtime window keeps what it shows (first load: its stored layout, else the view it was opened with).
@@ -1381,7 +1395,7 @@ export async function init() {
     const [st, settings] = await Promise.all([api.status(), api.coreSettings().catch(() => null)]);
     status.value = st;
     if (typeof st.relaySession === "string" && st.relaySession.length > 0) {
-      relayFollowHostApps.value = ls.get<boolean>(`mini.relay.follow.${st.relaySession}`, false);
+      relayFollowHostApps.value = ls.get<boolean>(`mini.relay.follow.${deviceScope(st.relaySession)}`, false);
     } else {
       relayFollowHostApps.value = false;
     }

@@ -1,0 +1,85 @@
+// A remote-environment window keeps its device-local layout and follow-host-apps choice under the stable environment id,
+// not under the Relay session id (which changes on every launch). A browser over Relay keeps the session id.
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+const calls: string[] = [];
+let responses: Record<string, unknown> = {};
+const mem = new Map<string, string>();
+const win: Record<string, unknown> = { innerWidth: 1400, innerHeight: 900, matchMedia: undefined, addEventListener() {}, location: { search: "" } };
+
+beforeAll(() => {
+  vi.stubGlobal("localStorage", { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) });
+  vi.stubGlobal("location", { search: "", origin: "http://127.0.0.1:7410" });
+  vi.stubGlobal("window", win);
+  vi.stubGlobal("document", { documentElement: { classList: { toggle() {} }, style: {}, dataset: {} }, addEventListener() {}, visibilityState: "visible" });
+});
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.resetModules();
+  calls.length = 0;
+  mem.clear();
+  responses = {};
+  delete win.__MINI__;
+  vi.stubGlobal("fetch", async (url: string, init?: { method?: string }) => {
+    const path = String(url).replace(/^https?:\/\/[^/]+/, "");
+    calls.push(`${init?.method ?? "GET"} ${path}`);
+    const body = responses[path.split("?")[0]!] ?? [];
+    return { ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify(body) };
+  });
+});
+afterEach(() => { vi.useRealTimers(); });
+
+const status = (relaySession: string | null) =>
+  ({ version: "1.0.0", role: "desktop", profile: "default", uptimeMs: 1, relaySession, portals: [] }) as never;
+const layoutOf = (appId: string) => ({ mode: 1, items: [{ id: "v_1", appId, viewId: "main", slot: "pane" }] });
+const remoteWindow = () => { win.__MINI__ = { token: "t", hostUrl: "http://x", environment: { id: "env_abc", name: "Studio", kind: "remote" } }; };
+
+async function loadedStore(session: string) {
+  const s = await import("./store");
+  s.status.value = status(session);
+  s.contexts.value = { active: { workspace: "ws_1" }, local: [{ id: "ws_1", name: "Main" }], accounts: [] } as never;
+  return s;
+}
+
+describe("device-local layout scope", () => {
+  it("a remote window writes its layout and follow choice under the environment id, not the session id", async () => {
+    remoteWindow();
+    const s = await loadedStore("mrs_1");
+    await s.writeWorkspaceLayout("ws_2", layoutOf("dev.mini.notes") as never);
+    expect(mem.get("mini.relay.layout.env_abc.ws_2")).toContain("dev.mini.notes");
+    expect(mem.has("mini.relay.layout.mrs_1.ws_2")).toBe(false);
+    s.setRelayFollowHostApps("mrs_1", true);
+    expect(mem.get("mini.relay.follow.env_abc")).toBe("true");
+    expect(mem.has("mini.relay.follow.mrs_1")).toBe(false);
+    expect(calls.some((c) => c.startsWith("PUT /api/v1/layout"))).toBe(false);
+  });
+
+  it("a relaunch (a new session id) restores the layout and the follow choice saved before", async () => {
+    remoteWindow();
+    mem.set("mini.relay.layout.env_abc.ws_1", JSON.stringify(layoutOf("dev.mini.notes")));
+    mem.set("mini.relay.follow.env_abc", "true");
+    responses["/api/v1/contexts"] = { active: { workspace: "ws_1" }, local: [{ id: "ws_1", name: "Main" }], accounts: [] };
+    responses["/api/v1/status"] = status("mrs_2");
+    const s = await import("./store");
+    await s.init().catch(() => undefined);
+    expect(s.status.value?.relaySession).toBe("mrs_2");
+    expect(s.relayFollowHostApps.value).toBe(true);
+  });
+
+  it("a browser over Relay still uses the session id", async () => {
+    const s = await loadedStore("mrs_1");
+    await s.writeWorkspaceLayout("ws_2", layoutOf("dev.mini.notes") as never);
+    expect(mem.get("mini.relay.layout.mrs_1.ws_2")).toContain("dev.mini.notes");
+    s.setRelayFollowHostApps("mrs_1", true);
+    expect(mem.get("mini.relay.follow.mrs_1")).toBe("true");
+  });
+
+  it("a local window (no relay session) still saves to the host", async () => {
+    const s = await import("./store");
+    s.status.value = status(null);
+    await s.writeWorkspaceLayout("ws_2", layoutOf("dev.mini.notes") as never);
+    expect(calls).toContain("PUT /api/v1/layout?workspace=ws_2");
+    expect([...mem.keys()].some((k) => k.startsWith("mini.relay.layout"))).toBe(false);
+  });
+});
