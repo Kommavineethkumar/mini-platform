@@ -419,3 +419,26 @@ Fresh cargo target (`CARGO_INCREMENTAL=0`, full build), then `pnpm build`. Rulin
 | `portal-live.e2e.mjs`, two runs | 18/18 ok each; People 531/450 ms, blocked decisions 421/421 ms, decision on its own 417/415 ms, badge 536/526 ms, island 516/423 ms |
 | `portal-refresh-cost.e2e.mjs` | 8/8 ok; one change 4, 4, 4; ten changes 13, 13, 16 (unchanged) |
 | `bash tools/gate.sh --fast` | all steps passed |
+
+## Task 9b: The workspace menu closes on its own while apps start (2026-11-25, on aad565ba)
+
+Fresh cargo target (`CARGO_INCREMENTAL=0`, full build), then `pnpm build`. Code commit 776e2fc6.
+
+**Cause, captured.** I added temporary logging of each close (the `PopupReason`, `document.activeElement`, `document.hasFocus()` and the event target in `ui/kit/src/popup.ts`; navigation keys in `ui/shell/src/state/menusCore.ts`) and ran `reopen.e2e.mjs` 10 times beside a `pnpm test` loop. The menu closed on its own in 3 runs, each time with reason `blur`. The focused element was `IFRAME[title=Editor]` or `IFRAME[title=Terminal]`, `hasFocus` was false, and there was no pointer or key: an app frame focused itself while it started. A person would see the same thing, so the shell was fixed. The logging is removed (`grep` finds no `popup-*-dbg` and no `popupDbg`).
+
+**Fix.** `createPopupManager` (`ui/kit/src/popup.ts`) treats focus moving into an app frame as the person's only when the frame matches `:hover` (a click or tap) or a Tab in the shell came within `TAB_MOVE_MS` (1000 ms). Otherwise the menu stays and focus goes back to its last item or its opener. This covers both the `focusin` path and the window `blur` path. Escape, an outside press, a click into a frame, the page hiding, resizing and navigation still close menus.
+
+**Tests.** `popup.test.ts`: 3 new tests failed on the old code (closed with `blur`); 31 of 31 pass. `reopen.e2e.mjs`: (1) with the pointer away from every frame, focus is moved into the Editor frame (`.cm-content` focus): the menu stays, focus is in the menu or on its opener, and the Editor shows no focused cursor. (2) A click inside an app frame closes the menu. (3) Escape closes it, and focus goes back to the opener. On the binary built from the old `popup.ts`, check 1 fails (the menu closed) and checks 2-3 pass. On the new one all pass. `switchTo` no longer reopens the menu: a menu that closes on its own fails the run and names the focused element. Small script fixes: `api` and `editorKvActive` fetches have a 15 s timeout, and the failure capture also runs on page errors.
+
+**Touch and focus questions.** I checked these with a throwaway probe on the real binary in Chrome, deleted afterwards. A touch tap (CDP `Input.dispatchTouchEvent` with touch emulation) into the Terminal frame closed the menu: Chrome gives the tapped frame `:hover`, so the tap counts as the person's. Pen input was not tested separately. While the menu is kept, focus is on the menu's item (`BUTTON[menuitem]`), and the script asserts the Editor shows no focused cursor. When the menu closes normally on a click into a frame, focus is in that frame.
+
+**Runs after the fix** (proof, 30 runs):
+
+| Set | Result |
+|---|---|
+| 20 alone | 19 exit 0. Run 9 failed "e2e: the Editor reopens alpha.ts" (timed out, stored state correct). This is the separate Editor item, now its own open-items row. |
+| 10 beside a `pnpm test` loop (load 22-42) | 10 exit 0 |
+| Forced menu checks | 3/3 in all 30 runs |
+| Menu closed on its own | 0 of 30 (the natural race did not occur in these runs) |
+| `pnpm typecheck` / `pnpm lint` | exit 0 / exit 0 (first lint run: one unused test variable, fixed) |
+| `bash tools/gate.sh --fast` | exit 0, all steps passed |
