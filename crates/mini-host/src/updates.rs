@@ -713,7 +713,10 @@ pub fn start_check(app: &InstalledApp) -> Result<(), String> {
 }
 
 /// Put the previous version back (files, record and grants). Used when the new version fails to start.
+/// Blocks while it waits for the failed version's terminals to exit: call it off the async runtime.
 pub fn rollback(state: &HostState, app_id: &str, scope: &Scope, reason: &str) -> MiniResult<InstalledApp> {
+    let lock = apps::app_lock(app_id);
+    let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
     let key = probation_key(app_id, scope);
     let rec = state.store.kv_get(PROBATION_NS, &key)?.ok_or_else(|| MiniError::new(ErrorCode::Conflict, "There is no earlier version to go back to.").with_detail(json!({ "reason": "no_probation" })))?;
     let prev: InstalledApp = serde_json::from_value(rec["previous"].clone()).map_err(|e| MiniError::internal(format!("The earlier version could not be read: {e}")))?;
@@ -723,6 +726,10 @@ pub fn rollback(state: &HostState, app_id: &str, scope: &Scope, reason: &str) ->
     }
     let failed = state.store.app_get(app_id, scope)?;
     let to = rec["to"].as_str().unwrap_or_default().to_string();
+    // The failed version's code is about to be replaced: end the work it started first. If a terminal will not
+    // close, nothing changes and the probation stays, so the rollback can be asked for again.
+    let name = failed.as_ref().map(|f| f.manifest.name.as_str()).unwrap_or(prev.manifest.name.as_str());
+    apps::stop_owned_work(state, app_id, name, apps::Sweep::Fail)?;
     state.store.app_upsert(&prev)?;
     state.store.grants_delete_for_app(app_id, Some(scope))?;
     for g in serde_json::from_value::<Vec<Grant>>(rec["grants"].clone()).unwrap_or_default() {

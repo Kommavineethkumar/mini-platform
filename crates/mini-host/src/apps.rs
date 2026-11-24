@@ -923,6 +923,8 @@ fn finish_install_with(
 ) -> MiniResult<InstalledApp> {
     // The one door every install, confirmed review and update goes through: the namespace rule holds here whatever the caller did.
     check_namespace_in(state, &pkg.manifest, source, update.is_some())?;
+    let lock = app_lock(&pkg.manifest.id);
+    let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
     let dir = unpack(state, &pkg)?;
     let previous = state.store.app_get(&pkg.manifest.id, &scope)?;
     let old_grants: Vec<Grant> = state.store.grant_list(Some(&pkg.manifest.id))?.into_iter().filter(|g| g.scope == scope).collect();
@@ -984,20 +986,33 @@ fn finish_install_with(
             })?;
         }
     }
+    // Grants were replaced above; on a refusal below, put them back and drop the unpacked files of the new version.
+    let undo = |prev: &InstalledApp| -> MiniResult<()> {
+        state.store.grants_delete_for_app(&app.id, Some(&scope))?;
+        for g in &old_grants {
+            state.store.grant_insert(g)?;
+        }
+        if prev.dir != app.dir {
+            remove_dir_if_unused(state, &app.dir);
+        }
+        Ok(())
+    };
     // A start check before the new version goes live: if it cannot start, the old one stays exactly as it was.
     if let (Some(prev), Some(_)) = (&previous, &update) {
         if let Err(why) = crate::updates::start_check(&app) {
-            // Grants were replaced above; put them back and drop the unpacked files of the new version.
-            state.store.grants_delete_for_app(&app.id, Some(&scope))?;
-            for g in &old_grants {
-                state.store.grant_insert(g)?;
-            }
-            if prev.dir != app.dir {
-                remove_dir_if_unused(state, &app.dir);
-            }
+            undo(prev)?;
             let msg = format!("{} {} could not start ({why}), so {} stays.", app.manifest.name, app.version, prev.version);
             crate::updates::record_failure(state, &app.id, &app.version, &msg, &prev.version);
             return Err(MiniError::new(ErrorCode::Conflict, msg).with_detail(json!({ "reason": "update_failed", "version": app.version, "kept": prev.version })));
+        }
+    }
+    // The installed code is about to be replaced: end the work the old code started (its terminals, worker
+    // calls and waiting UI calls) so none of it keeps running under the new version. If a terminal will not
+    // close, the old version stays exactly as it was.
+    if let Some(prev) = &previous {
+        if let Err(e) = stop_owned_work(state, &app.id, &prev.manifest.name, Sweep::Fail) {
+            undo(prev)?;
+            return Err(e);
         }
     }
     state.store.app_upsert(&app)?;
@@ -1037,7 +1052,11 @@ fn remove_dir_if_unused(state: &HostState, dir: &Path) {
 }
 
 /// Returns how many of the app's terminals were still running after the final sweep (0 normally).
+/// Blocks while it waits for the app's terminals to exit: call it off the async runtime.
 pub fn uninstall(state: &HostState, id: &str, scope: &Scope, purge: bool) -> MiniResult<usize> {
+    // A second uninstall of the same app waits here, then finds it gone.
+    let lock = app_lock(id);
+    let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
     let app = state.store.app_get(id, scope)?.ok_or_else(|| MiniError::not_found("That app is not installed there."))?;
     // Stop first. If stopping fails nothing has been removed: the app stays installed and listed, and
     // the person can try again. Work is only ended when this is the app's last install, because terminals
@@ -1084,7 +1103,10 @@ pub fn uninstall(state: &HostState, id: &str, scope: &Scope, purge: bool) -> Min
     Ok(still_running)
 }
 
+/// Turning an app off ends its work first, which can wait for its terminals to exit: call it off the async runtime.
 pub fn set_enabled(state: &HostState, id: &str, scope: Option<&Scope>, enabled: bool) -> MiniResult<()> {
+    let lock = app_lock(id);
+    let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
     let targets: Vec<InstalledApp> = match scope {
         Some(s) => state.store.app_get(id, s)?.into_iter().collect(),
         None => find_app(state, id)?.into_iter().collect(),
@@ -1094,11 +1116,19 @@ pub fn set_enabled(state: &HostState, id: &str, scope: Option<&Scope>, enabled: 
         return Err(MiniError::forbidden(format!("{} cannot be turned on: it uses a name reserved for apps that come with Mini. Remove it instead.", app.manifest.name))
             .with_detail(json!({ "reason": "reserved_namespace", "appId": app.id, "source": app.source })));
     }
-    state.store.app_set_enabled(id, &app.scope, enabled)?;
+    // Off: its terminals, worker calls, waiting UI calls, tokens and sessions end before the switch. If a
+    // terminal will not close, the app stays on. Work belongs to the app id, not to one scope, so it is only
+    // ended when no other install of the app stays on (as uninstall does for the last install).
     if !enabled {
-        state.store.tokens_delete_for_app(id)?;
-        forget_sessions(state, id);
+        if state.store.apps_by_id(id)?.iter().all(|a| a.scope == app.scope || !a.enabled) {
+            stop_owned_work(state, id, &app.manifest.name, Sweep::Fail)?;
+        } else {
+            // As before: open views fetch new tokens, and the app's sessions are forgotten.
+            state.store.tokens_delete_for_app(id)?;
+            forget_sessions(state, id);
+        }
     }
+    state.store.app_set_enabled(id, &app.scope, enabled)?;
     state.emit(Event::new("apps.changed", json!({ "appId": id, "change": if enabled { "enabled" } else { "disabled" } })));
     Ok(())
 }
@@ -1114,7 +1144,7 @@ pub fn stop_app(state: &HostState, id: &str) -> MiniResult<Value> {
 /// What to do when a terminal outlives the wait: the first stop fails (nothing has been removed yet);
 /// the sweep after the rows are deleted reports it and lets the removal finish.
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Sweep {
+pub(crate) enum Sweep {
     Fail,
     Report,
 }
@@ -1132,7 +1162,7 @@ fn settle_terminals(mut alive: impl FnMut() -> usize, bound: std::time::Duration
             return match mode {
                 Sweep::Fail => Err(MiniError::new(
                     ErrorCode::Conflict,
-                    format!("A terminal of {name} did not close. Nothing was removed; try again."),
+                    format!("A terminal of {name} did not close. Nothing was changed; try again."),
                 )),
                 Sweep::Report => Ok(n),
             };
@@ -1165,8 +1195,9 @@ fn owned_terminals_alive(id: &str) -> usize {
 }
 
 /// The work an app started, ended: worker calls, terminals, waiting UI calls, tokens, sessions, questions, island.
-/// Shared by Stop and by Uninstall (the last install), so a removed app cannot leave a shell running.
-fn stop_owned_work(state: &HostState, id: &str, name: &str, mode: Sweep) -> MiniResult<Value> {
+/// Shared by Stop, Uninstall (the last install), Disable, and Upgrade and Rollback (before the code is replaced),
+/// so an app whose code is removed, replaced or switched off cannot leave a shell or a call running.
+pub(crate) fn stop_owned_work(state: &HostState, id: &str, name: &str, mode: Sweep) -> MiniResult<Value> {
     let worker_calls = state.worker.as_ref().map(|w| w.stop(id)).unwrap_or(0);
     let terminals = state.pty.as_ref().map(|p| p.kill_owned(id)).unwrap_or(0);
     let still_running = if terminals > 0 {
@@ -1203,6 +1234,14 @@ fn stop_owned_work(state: &HostState, id: &str, name: &str, mode: Sweep) -> Mini
         None,
     );
     Ok(json!({ "id": id, "stillRunning": still_running, "stopped": { "workerCalls": worker_calls, "terminals": terminals, "uiInvocations": ui_invocations, "tokens": tokens } }))
+}
+
+/// One lock per app id: uninstall, upgrade, rollback and disable of one app run one after the other, so two
+/// uninstalls cannot both remove it. Held while the app's work is being stopped, so take it off the async runtime.
+pub(crate) fn app_lock(id: &str) -> std::sync::Arc<std::sync::Mutex<()>> {
+    static LOCKS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<std::sync::Mutex<()>>>>> = std::sync::OnceLock::new();
+    let mut locks = LOCKS.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+    locks.entry(id.to_string()).or_default().clone()
 }
 
 /// An app that stopped or is gone has no sessions any more.

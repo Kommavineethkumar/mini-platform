@@ -413,8 +413,21 @@ pub async fn disconnect(state: &S, id: &str) -> MiniResult<()> {
         .into_iter()
         .filter(|a| a.source == format!("portal:{id}") || a.scope.id.as_deref().map(|s| s.starts_with(&format!("{id}/"))).unwrap_or(false))
         .collect();
-    for app in removed {
-        let _ = apps::uninstall(state, &app.id, &app.scope, false);
+    // Off the async runtime: each uninstall can wait seconds for the app's terminals to exit. An app that could
+    // not be removed keeps the account, so the person can try again (a second try skips what already went).
+    let s2 = state.clone();
+    let failed: Vec<(String, MiniError)> = tokio::task::spawn_blocking(move || {
+        removed.into_iter().filter_map(|app| apps::uninstall(&s2, &app.id, &app.scope, false).err().map(|e| (app.id, e))).collect()
+    })
+    .await
+    .map_err(|e| MiniError::internal(e.to_string()))?;
+    if !failed.is_empty() {
+        for (app, e) in &failed {
+            tracing::warn!(account = id, app = %app, error = %e.message, "disconnect could not remove an app of the account");
+        }
+        let which = failed.iter().map(|(app, e)| format!("{app} ({})", e.message)).collect::<Vec<_>>().join("; ");
+        return Err(MiniError::new(ErrorCode::Conflict, format!("Some apps from this account could not be removed: {which}. The account was not removed; try again."))
+            .with_detail(json!({ "reason": "apps_not_removed", "apps": failed.iter().map(|(app, _)| app.as_str()).collect::<Vec<_>>() })));
     }
     state.store.account_delete(id)?;
     crate::orgdata::forget_account(state, id);

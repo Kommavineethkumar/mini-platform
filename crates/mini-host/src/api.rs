@@ -344,12 +344,18 @@ async fn delete_workspace(State(s): State<S>, c: Caller, Path(id): Path<String>)
     if list.len() <= 1 && s.store.account_list()?.is_empty() {
         return Err(err(ErrorCode::Conflict, "You need at least one workspace."));
     }
-    // Workspace-scoped installs go with it (package data is kept).
-    for app in s.store.app_list()? {
-        if app.scope.kind == ScopeKind::Workspace && app.scope.id.as_deref() == Some(id.as_str()) {
-            apps::uninstall(&s, &app.id, &app.scope, false)?;
+    // Workspace-scoped installs go with it (package data is kept). Off the async runtime: each uninstall can
+    // wait seconds for the app's terminals to exit.
+    let (s2, id2) = (s.clone(), id.clone());
+    blocking(move || {
+        for app in s2.store.app_list()? {
+            if app.scope.kind == ScopeKind::Workspace && app.scope.id.as_deref() == Some(id2.as_str()) {
+                apps::uninstall(&s2, &app.id, &app.scope, false)?;
+            }
         }
-    }
+        Ok(())
+    })
+    .await?;
     s.store.workspace_delete(&id)?;
     s.store.layout_delete(&id)?;
     let active = s.current_context()?;
@@ -840,14 +846,18 @@ async fn uninstall(State(s): State<S>, c: Caller, Path(id): Path<String>, Query(
 async fn enable_app(State(s): State<S>, c: Caller, Path(id): Path<String>, Query(q): Q) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     let scope = install_scope_param(&s, &id, &q)?;
-    apps::set_enabled(&s, &id, scope.as_ref(), true)?;
+    // Off the async runtime: it waits for the app's lock, which an uninstall or a disable can hold for seconds.
+    let (s2, id2) = (s.clone(), id.clone());
+    blocking(move || apps::set_enabled(&s2, &id2, scope.as_ref(), true)).await?;
     ok(json!({ "id": id, "enabled": true }))
 }
 
 async fn disable_app(State(s): State<S>, c: Caller, Path(id): Path<String>, Query(q): Q) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     let scope = install_scope_param(&s, &id, &q)?;
-    apps::set_enabled(&s, &id, scope.as_ref(), false)?;
+    // Off the async runtime: turning an app off can wait seconds for its terminals to exit.
+    let (s2, id2) = (s.clone(), id.clone());
+    blocking(move || apps::set_enabled(&s2, &id2, scope.as_ref(), false)).await?;
     ok(json!({ "id": id, "enabled": false }))
 }
 
@@ -1038,7 +1048,9 @@ async fn app_started(State(s): State<S>, c: Caller, Path(id): Path<String>, Json
         None => None,
     };
     let msg = b.error.as_deref().map(|e| e.chars().take(200).collect::<String>());
-    ok(updates::report_started(&s, &id, scope.as_ref(), b.ok, msg.as_deref())?)
+    // Off the async runtime: a rollback can wait seconds for the failed version's terminals to exit.
+    let s2 = s.clone();
+    ok(blocking(move || updates::report_started(&s2, &id, scope.as_ref(), b.ok, msg.as_deref())).await?)
 }
 
 async fn publish(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
