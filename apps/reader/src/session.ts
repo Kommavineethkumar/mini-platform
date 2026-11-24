@@ -9,6 +9,7 @@ import { extractModel, loadInfo, loadOutline } from "./reading/extract";
 import type { ReadingModel } from "./reading/model";
 import { buildOutline, guessTitle, usableTitle, type OutlineItem, type PdfOutlineNode } from "./reading/queries";
 import { basename, hostPath, requirePdfPath } from "./policy";
+import { docProperties, type DocProperties } from "./view/docinfo";
 import { findInItems, type FindOptions } from "./view/find";
 
 export type Status = "idle" | "loading" | "password" | "ready" | "error";
@@ -106,6 +107,39 @@ export class ReaderSession {
 
   /** The open document's bytes when it was read whole (what sharing for review sends); null for a big file read in slices. */
   wholeBytes(): Uint8Array | null { return this.bytes; }
+
+  /** The open file's size in bytes, or null when no document is open. */
+  size(): number | null {
+    return this.doc ? (this.source?.length ?? this.bytes?.length ?? null) : null;
+  }
+
+  /** The open document's properties; all-empty when the file has none or they cannot be read. Rejects when no document is open. */
+  async properties(): Promise<DocProperties> {
+    const doc = this.doc;
+    if (!doc) throw new Error("No document is open.");
+    const ask = this.askedOf();
+    let info: unknown = null;
+    try { info = (await doc.getMetadata()).info; } catch { /* unreadable metadata: all-empty, not an error */ }
+    ask.check();
+    return docProperties(info);
+  }
+
+  /** Page `n`'s size in points as the PDF defines it (its own /Rotate applied, the reader's turn not). Null when the page cannot be read. */
+  async pageSize(n: number): Promise<{ w: number; h: number } | null> {
+    const doc = this.doc;
+    if (!doc) return null;
+    const ask = this.askedOf();
+    let size: { w: number; h: number } | null = null;
+    try { const v = (await doc.getPage(n)).getViewport({ scale: 1 }); size = { w: v.width, h: v.height }; } catch { /* an unreadable page has no size */ }
+    ask.check();
+    return size;
+  }
+
+  /** Ties an answer to the document open when it was asked for: `check` throws an AbortError once another one opened or the PDF closed. */
+  private askedOf() {
+    const generation = this.state.generation;
+    return { check: () => { if (this.state.generation !== generation) throw Object.assign(new Error("Another document was opened."), { name: "AbortError" }); } };
+  }
 
   async submitPassword(password: string): Promise<DocState> {
     if (!this.bytes && !this.source) return this.state;

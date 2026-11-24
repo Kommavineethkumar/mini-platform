@@ -419,3 +419,94 @@ describe("ReaderSession.findInPages", () => {
     expect(r.hits[0]!.snippet).toContain("second");
   });
 });
+
+/** A promise the test settles. */
+function deferred<T>() {
+  let resolve!: (v: T) => void, reject!: (e: unknown) => void;
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
+/** A fake document whose metadata and pages answer as the test says; `textDoc`'s otherwise. */
+function propsDoc(over: { getMetadata?: () => Promise<{ info?: Record<string, unknown> }>; getPage?: (n: number) => Promise<unknown> } = {}) {
+  const { doc } = textDoc([["one"], ["two"]]);
+  return { ...doc, ...over };
+}
+const rejection = async (p: Promise<unknown>) => { try { await p; } catch (e) { return e; } throw new Error("expected a rejection"); };
+
+describe("ReaderSession: what the Properties sheet reads", () => {
+  it("size() is the whole file's length, a ranged file's length, and null with no document open", async () => {
+    const s = await openDoc(textDoc([["one"]]).doc);
+    expect(s.size()).toBe(8);
+    s.close();
+    expect(s.size()).toBeNull();
+    expect(new ReaderSession().size()).toBeNull();
+
+    const MIB = 1024 * 1024;
+    h.stat = 28 * MIB;
+    h.cap.mockImplementation(async (_c: string, _op: string, a: { length: number }) => ({ content: Buffer.alloc(a.length, 1).toString("base64") }));
+    h.openPdf.mockImplementation(() => openFixture("structured-fixture.pdf"));
+    const r = new ReaderSession();
+    await r.openPath("books/big.pdf");
+    expect(r.state.transfer).toBe("ranged");
+    expect(r.size()).toBe(28 * MIB);
+  });
+
+  it("properties() reads the info dictionary", async () => {
+    const s = await openDoc(propsDoc({ getMetadata: async () => ({ info: { Title: "  On\u0000Reading ", Author: "Ann", PDFFormatVersion: "1.7", CreationDate: "D:2024" } }) }));
+    expect(await s.properties()).toEqual({ title: "On Reading", author: "Ann", subject: "", keywords: "", creator: "", producer: "", created: new Date(Date.UTC(2024, 0, 1)), modified: null, pdfVersion: "1.7" });
+  });
+
+  it("properties() is all-empty when the metadata cannot be read", async () => {
+    const s = await openDoc(propsDoc({ getMetadata: async () => { throw new Error("broken trailer"); } }));
+    expect(s.state.status).toBe("ready");
+    expect(await s.properties()).toEqual({ title: "", author: "", subject: "", keywords: "", creator: "", producer: "", created: null, modified: null, pdfVersion: "" });
+  });
+
+  it("properties() rejects with an AbortError when another document opened before the answer, and rejects with none open", async () => {
+    const late = deferred<{ info?: Record<string, unknown> }>();
+    let calls = 0;
+    const s = await openDoc(propsDoc({ getMetadata: () => (++calls === 1 ? Promise.resolve({ info: {} }) : late.promise) })); // the first call is the title read at open
+    const asked = s.properties();
+    h.openPdf.mockImplementationOnce(async () => propsDoc());
+    await s.openFile({ name: "two.pdf", arrayBuffer: async () => new ArrayBuffer(8) } as unknown as File);
+    late.resolve({ info: { Title: "the first document's" } });
+    expect(await rejection(asked)).toMatchObject({ name: "AbortError" });
+
+    const closed = deferred<{ info?: Record<string, unknown> }>();
+    calls = 0;
+    const t = await openDoc(propsDoc({ getMetadata: () => (++calls === 1 ? Promise.resolve({ info: {} }) : closed.promise) }));
+    const asked2 = t.properties();
+    t.close();
+    closed.resolve({ info: {} });
+    expect(await rejection(asked2)).toMatchObject({ name: "AbortError" });
+
+    expect(await rejection(new ReaderSession().properties())).toBeInstanceOf(Error);
+  });
+
+  it("pageSize() is the page's size in points with its own /Rotate applied", async () => {
+    h.openPdf.mockImplementationOnce(() => openFixture("viewer-fixture.pdf"));
+    const s = new ReaderSession();
+    await s.openFile({ name: "viewer.pdf", arrayBuffer: async () => new ArrayBuffer(8) } as unknown as File);
+    expect(await s.pageSize(1)).toEqual({ w: 612, h: 792 });
+    expect(await s.pageSize(2)).toEqual({ w: 792, h: 612 });
+    expect(await s.pageSize(3)).toEqual({ w: 792, h: 612 }); // a 612 × 792 page with /Rotate 90
+    s.setRotation(90); // the reader's turn is a view setting, not the page's size
+    expect(await s.pageSize(1)).toEqual({ w: 612, h: 792 });
+  });
+
+  it("pageSize() is null for a page that cannot be read, and with no document open", async () => {
+    const s = await openDoc(propsDoc({ getPage: async () => { throw new Error("bad page"); } }));
+    expect(await s.pageSize(1)).toBeNull();
+    expect(await new ReaderSession().pageSize(1)).toBeNull();
+  });
+
+  it("pageSize() rejects with an AbortError when another document opened before the answer", async () => {
+    const late = deferred<unknown>();
+    const s = await openDoc(propsDoc({ getPage: () => late.promise }));
+    const asked = s.pageSize(1);
+    h.openPdf.mockImplementationOnce(async () => propsDoc());
+    await s.openFile({ name: "two.pdf", arrayBuffer: async () => new ArrayBuffer(8) } as unknown as File);
+    late.resolve(await propsDoc().getPage(1)); // a whole page, so the first document's background read can finish too
+    expect(await rejection(asked)).toMatchObject({ name: "AbortError" });
+  });
+});
