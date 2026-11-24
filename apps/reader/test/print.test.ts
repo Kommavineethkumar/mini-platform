@@ -2,6 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Rotation } from "../src/core";
 import type { PdfDocument } from "../src/pdf";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { clearPrint, pagesFor, parseRange, PRINT_CHECK_MS, PRINT_DPI, printPages } from "../src/view/print";
 
 describe("parseRange", () => {
@@ -59,6 +61,7 @@ const HUGE: Size = [2000, 2000];
 
 let drawn: Drawn[];
 let getPageCalls: number[];
+let cleanups: number[];
 let renderFail: ((n: number) => unknown) | null;
 /** Images load as soon as they are given a source, unless this says otherwise: "hold" waits for `release`, "fail" errors. */
 let imageMode: (index: number) => "load" | "hold" | "fail";
@@ -83,6 +86,7 @@ function fakeDoc(sizes: Size[], opts: { onGetPage?(n: number): void; gate?: () =
       return {
         pageNumber: n,
         rotate,
+        cleanup: () => { cleanups.push(n); },
         getViewport: ({ scale, rotation = 0 }: { scale: number; rotation?: number }) => {
           const turned = (rotation / 90) % 2 === 1;
           return { width: (turned ? h : w) * scale, height: (turned ? w : h) * scale, scale, rotation };
@@ -113,7 +117,7 @@ const bothEvents = () => { fire("beforeprint"); fire("afterprint"); };
 
 beforeEach(() => {
   vi.useFakeTimers();
-  drawn = []; getPageCalls = []; renderFail = null; imageMode = () => "load"; held = []; blobNull = false;
+  drawn = []; getPageCalls = []; cleanups = []; renderFail = null; imageMode = () => "load"; held = []; blobNull = false;
   created = []; revoked = []; printCalls = 0; onPrint = bothEvents; adds = []; removes = [];
   let imageIndex = 0;
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (this: HTMLCanvasElement) { return { canvas: this } as never; });
@@ -221,13 +225,16 @@ describe("printPages: the page rule", () => {
   it("adds no size when the pages differ", async () => {
     await run(fakeDoc([[612, 792], [792, 612]]), [1, 2]);
     expect(root()).not.toBeNull();
-    expect(rule()).toBe("");
+    expect(rule()).toMatch(/@page\s*\{\s*margin:\s*0;?\s*\}/);
+    expect(rule()).not.toContain("size");
     clearPrint();
     await run(fakeDoc([[612, 792], [613, 792]]), [1, 2]);
-    expect(rule()).toBe("");
+    expect(rule()).toMatch(/@page\s*\{\s*margin:\s*0;?\s*\}/);
+    expect(rule()).not.toContain("size");
     clearPrint();
     await run(fakeDoc([[612, 792], [612, 900]]), [1, 2]);
-    expect(rule()).toBe("");
+    expect(rule()).toMatch(/@page\s*\{\s*margin:\s*0;?\s*\}/);
+    expect(rule()).not.toContain("size");
   });
 });
 
@@ -447,5 +454,110 @@ describe("printPages: cancel and failure", () => {
     expect(hasTrace()).toBe(false);
     expect(printCalls).toBe(0);
     expect(allIn()).toEqual(calm);
+  });
+});
+
+describe("fix round 1", () => {
+  const pageRules = () => [...document.querySelectorAll("style")].filter((e) => /@page/.test(e.textContent ?? ""));
+  it("S1: the page margin lives only in the job's own style, and is gone after cleanup", async () => {
+    onPrint = () => fire("beforeprint");
+    await run(fakeDoc([LETTER, [792, 612]]), [1, 2]);
+    expect(pageRules()).toHaveLength(1);
+    expect(root()?.contains(pageRules()[0]!)).toBe(true);
+    fire("afterprint");
+    expect(pageRules()).toHaveLength(0);
+  });
+  it("S1: styles.css has no @page rule of its own", () => {
+    const css = readFileSync(join(__dirname, "../src/styles.css"), "utf8");
+    expect(css).not.toMatch(/@page/);
+  });
+  it("S2: a cancel that comes once beforeprint has been seen is ignored; the pages stay until afterprint", async () => {
+    let cancel = false;
+    onPrint = () => {};
+    const state = asked(run(fakeDoc([LETTER]), [1], 0, { cancelled: () => cancel }));
+    await vi.advanceTimersByTimeAsync(PRINT_CHECK_MS - 500);
+    cancel = true;
+    fire("beforeprint");
+    await settle();
+    expect(state()).toBe("printed");
+    expect(imgs()).toHaveLength(1);
+    fire("afterprint");
+    expect(hasTrace()).toBe(false);
+    expect(allIn()).toEqual(calm);
+  });
+  it("S2: clearPrint() during the wait still cancels, even after beforeprint", async () => {
+    onPrint = () => {};
+    const state = asked(run(fakeDoc([LETTER]), [1]));
+    await vi.advanceTimersByTimeAsync(PRINT_CHECK_MS - 500);
+    fire("beforeprint");
+    clearPrint();
+    await settle();
+    expect(state()).toBe("cancelled");
+    expect(hasTrace()).toBe(false);
+    expect(allIn()).toEqual(calm);
+  });
+  it("S2: cancelled() with no beforeprint still gives cancelled", async () => {
+    let cancel = false;
+    onPrint = () => {};
+    const state = asked(run(fakeDoc([LETTER]), [1], 0, { cancelled: () => cancel }));
+    await vi.advanceTimersByTimeAsync(PRINT_CHECK_MS - 500);
+    cancel = true;
+    await vi.advanceTimersByTimeAsync(PRINT_CHECK_MS);
+    expect(state()).toBe("cancelled");
+    expect(hasTrace()).toBe(false);
+    expect(allIn()).toEqual(calm);
+  });
+  it("S3: an afterprint before this job's beforeprint is ignored", async () => {
+    onPrint = () => { fire("afterprint"); };
+    const state = asked(run(fakeDoc([LETTER]), [1]));
+    await vi.advanceTimersByTimeAsync(PRINT_CHECK_MS - 500);
+    expect(root()).not.toBeNull();
+    fire("beforeprint");
+    await settle();
+    expect(state()).toBe("printed");
+    expect(root()).not.toBeNull();
+    fire("afterprint");
+    expect(hasTrace()).toBe(false);
+  });
+  it("S4: an onProgress that clears the print on its last call stops before window.print", async () => {
+    const state = asked(run(fakeDoc([LETTER, LETTER]), [1, 2], 0, { onProgress: (d, t) => { if (d === t) clearPrint(); } }));
+    await settle();
+    expect(state()).toBe("cancelled");
+    expect(printCalls).toBe(0);
+    expect(hasTrace()).toBe(false);
+    expect(allIn()).toEqual(calm);
+  });
+  it("S4: an onProgress that starts a second job on its last call leaves the second job intact", async () => {
+    onPrint = () => fire("beforeprint");
+    let second: Promise<unknown> | null = null;
+    const state = asked(run(fakeDoc([LETTER]), [1], 0, { onProgress: (d, t) => { if (d === t && !second) second = run(fakeDoc([LETTER]), [1]); } }));
+    await settle();
+    expect(state()).toBe("cancelled");
+    expect(printCalls).toBe(1);
+    expect(root()).not.toBeNull();
+    expect(imgs()).toHaveLength(1);
+    clearPrint();
+    expect(hasTrace()).toBe(false);
+    expect(await second).toBe("printed");
+  });
+  it("S5: page.cleanup() is called once per page, and for the page being drawn when the job fails or is cancelled", async () => {
+    onPrint = bothEvents;
+    await run(fakeDoc([LETTER, LETTER, LETTER]), [1, 2, 3]);
+    expect(cleanups).toEqual([1, 2, 3]);
+    cleanups = [];
+    renderFail = (n) => (n === 2 ? new Error("boom") : undefined);
+    await expect(run(fakeDoc([LETTER, LETTER, LETTER]), [1, 2, 3])).rejects.toThrow("boom");
+    expect(cleanups).toEqual([1, 2]);
+    cleanups = []; renderFail = null;
+    let cancel = false;
+    const base = created.length;
+    imageMode = (i) => (i === base + 1 ? "hold" : "load");
+    const state = asked(run(fakeDoc([LETTER, LETTER, LETTER]), [1, 2, 3], 0, { cancelled: () => cancel }));
+    await settle();
+    cancel = true;
+    held.forEach((f) => f());
+    await settle();
+    expect(state()).toBe("cancelled");
+    expect(cleanups).toEqual([1, 2]);
   });
 });

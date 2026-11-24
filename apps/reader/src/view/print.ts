@@ -129,20 +129,22 @@ export async function printPages(doc: PdfDocument, pages: number[], rotation: Ro
       } finally {
         canvas.width = 0;
         canvas.height = 0;
+        try { page.cleanup(); } catch { /* the page is gone, or still shared */ }
       }
       o.onProgress(i + 1, pages.length);
     }
 
     const [w0, h0] = sizes[0]!;
-    if (sizes.every(([w, h]) => Math.abs(w - w0) <= 0.5 && Math.abs(h - h0) <= 0.5)) {
-      const style = document.createElement("style");
-      style.textContent = `@page { size: ${Math.round(w0 * 100) / 100}pt ${Math.round(h0 * 100) / 100}pt; margin: 0 }`;
-      container.prepend(style);
-    }
+    const alike = sizes.every(([w, h]) => Math.abs(w - w0) <= 0.5 && Math.abs(h - h0) <= 0.5);
+    const style = document.createElement("style");
+    style.textContent = `@page { ${alike ? `size: ${Math.round(w0 * 100) / 100}pt ${Math.round(h0 * 100) / 100}pt; ` : ""}margin: 0 }`;
+    container.prepend(style);
+
+    check();
 
     let before = false, after = false, wake: (() => void) | null = null;
     const onBefore = () => { before = true; wake?.(); };
-    const onAfter = () => { after = true; if (waiting === job) job.clean(); };
+    const onAfter = () => { if (!before) return; after = true; if (waiting === job) job.clean(); };
     window.addEventListener("beforeprint", onBefore);
     window.addEventListener("afterprint", onAfter);
     undo.push(() => { window.removeEventListener("beforeprint", onBefore); window.removeEventListener("afterprint", onAfter); });
@@ -152,11 +154,13 @@ export async function printPages(doc: PdfDocument, pages: number[], rotation: Ro
     if (!before) {
       await wait(new Promise<void>((res) => { wake = res; timer = setTimeout(res, PRINT_CHECK_MS); }));
       clearTimeout(timer);
-      check();
+      // Once the dialog is reading the pages, only being stopped from outside ends the job.
+      if (before) { if (job.stopped) throw CANCEL; } else check();
     }
     if (!before) { job.clean(); return "unavailable"; }
     if (after) { job.clean(); return "printed"; }
     // The dialog may still be reading the pages: they stay until `afterprint`, `clearPrint()` or the next job.
+    if (job.stopped) throw CANCEL;
     preparing = null;
     waiting = job;
     return "printed";
