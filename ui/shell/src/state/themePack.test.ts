@@ -178,6 +178,26 @@ describe("putting a pack on the page", () => {
     expect(attrs.has("data-pack-switcher")).toBe(false);
   });
 
+  it("marks the root for a strip or fan switcher and for lists as a card or shelf, and refuses other words", () => {
+    const { doc, attrs } = fakeDoc();
+    const withLayout = (layout: Record<string, unknown>) => {
+      const r = parseThemePack(changed((f) => { f.theme.layout = layout; }));
+      if (!r.ok) throw new Error(r.errors.join("; "));
+      return r.pack;
+    };
+    applyThemePack(withLayout({ sidebar: "rail", switcher: "strip", lists: "shelf" }), doc);
+    expect([attrs.get("data-pack-switcher"), attrs.get("data-pack-lists")]).toEqual(["strip", "shelf"]);
+    applyThemePack(withLayout({ sidebar: "rail", switcher: "fan", lists: "card" }), doc);
+    expect([attrs.get("data-pack-switcher"), attrs.get("data-pack-lists")]).toEqual(["fan", "card"]);
+    applyThemePack(withLayout({ sidebar: "rail", lists: "drawer" }), doc);
+    expect([attrs.has("data-pack-switcher"), attrs.has("data-pack-lists")]).toEqual([false, false]);
+    applyThemePack(withLayout({ lists: "card" }), doc);
+    applyThemePack(null, doc);
+    expect(attrs.has("data-pack-lists")).toBe(false);
+    const bad = parseThemePack(changed((f) => { f.theme.layout = { switcher: "wheel", lists: "sidebar" }; }));
+    expect(bad.ok ? [] : bad.errors).toEqual(["layout.switcher must be one of side, dock, island, strip, fan", "layout.lists must be one of drawer, card, shelf"]);
+  });
+
   it("marks the root with a pack's working signal and narrow rule, and leaves Mini's own values unmarked", () => {
     const { doc, attrs } = fakeDoc();
     const withLayout = (layout: Record<string, unknown>) => {
@@ -206,6 +226,7 @@ describe("putting a pack on the page", () => {
   });
 
   it("Pearl places the field at the bottom, and the other packs leave each app its own place for it", () => {
+    expect(BUILTIN_PACKS.filter((p) => p.layout.lists !== undefined).map((p) => [p.id, p.layout.switcher, p.layout.lists])).toEqual([["pearl", "island", "shelf"], ["dial", "fan", "card"]]);
     expect(BUILTIN_PACKS.filter((p) => p.layout.field !== undefined).map((p) => [p.id, p.layout.field])).toEqual([["pearl", "bottom"]]);
   });
   it("the chosen pack's place for the field is known to the shell, and is nothing with no pack or a pack that does not say", () => {

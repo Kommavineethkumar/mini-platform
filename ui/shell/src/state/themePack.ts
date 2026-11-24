@@ -33,7 +33,7 @@ export interface PackPalette {
  * Tier 2, first part: where the shell's own pieces sit, said in the choices Settings already offers. A pack names only the
  * ones it cares about. They are applied once, when a person chooses the pack (state/packLayout.ts), and stay theirs to change.
  */
-export interface PackLayout { sidebar?: PackSidebar; density?: PackDensity; switcher?: PackSwitcher; field?: PackField; working?: PackWorking; narrow?: PackNarrow }
+export interface PackLayout { sidebar?: PackSidebar; density?: PackDensity; switcher?: PackSwitcher; field?: PackField; working?: PackWorking; narrow?: PackNarrow; lists?: PackLists }
 export const PACK_SIDEBARS = ["full", "rail", "hidden"] as const;
 export type PackSidebar = (typeof PACK_SIDEBARS)[number];
 /**
@@ -41,7 +41,7 @@ export type PackSidebar = (typeof PACK_SIDEBARS)[number];
  * has no setting of its own, so it holds for as long as the pack is on, and only while the sidebar is a rail: the full
  * sidebar and the hidden one are drawn as ever, and the person's own choice of those still wins.
  */
-export const PACK_SWITCHERS = ["side", "dock", "island"] as const;
+export const PACK_SWITCHERS = ["side", "dock", "island", "strip", "fan"] as const;
 export type PackSwitcher = (typeof PACK_SWITCHERS)[number];
 /**
  * Where an app puts its main field (the Browser's address bar, the Agent's message box). The shell draws neither, so it
@@ -62,6 +62,13 @@ export type PackWorking = (typeof PACK_WORKINGS)[number];
  * `sheet` hides it the same way and brings it up from the bottom edge. `strip` keeps the rail on screen (with a dock or
  * island switcher that is a bar along the bottom). A person's own "hide the sidebar" still wins over all three.
  */
+/** How the lists (tabs, chats, bookmarks, everything in the sidebar) open over the page from a rail, dock, island,
+ *  strip or fan. `drawer` is Mini's own: the full sidebar slides in from the side. `card` is a floating card in the
+ *  bottom corner, `shelf` a wide low panel along the bottom edge. It is the same sheet with the same scrim, Escape
+ *  and focus handling, drawn in sidebar.css. */
+export const PACK_LISTS = ["drawer", "card", "shelf"] as const;
+export type PackLists = (typeof PACK_LISTS)[number];
+
 export const PACK_NARROWS = ["drawer", "sheet", "strip"] as const;
 export type PackNarrow = (typeof PACK_NARROWS)[number];
 export const PACK_DENSITIES = ["comfortable", "compact"] as const;
@@ -183,6 +190,7 @@ function readLayout(raw: unknown, errors: string[]): PackLayout {
     else if (k === "switcher") { if ((PACK_SWITCHERS as readonly unknown[]).includes(v)) out.switcher = v as PackSwitcher; else errors.push(`layout.switcher must be one of ${PACK_SWITCHERS.join(", ")}`); }
     else if (k === "working") { if ((PACK_WORKINGS as readonly unknown[]).includes(v)) out.working = v as PackWorking; else errors.push(`layout.working must be one of ${PACK_WORKINGS.join(", ")}`); }
     else if (k === "narrow") { if ((PACK_NARROWS as readonly unknown[]).includes(v)) out.narrow = v as PackNarrow; else errors.push(`layout.narrow must be one of ${PACK_NARROWS.join(", ")}`); }
+    else if (k === "lists") { if ((PACK_LISTS as readonly unknown[]).includes(v)) out.lists = v as PackLists; else errors.push(`layout.lists must be one of ${PACK_LISTS.join(", ")}`); }
     else if (k === "field") { if ((PACK_FIELDS as readonly unknown[]).includes(v)) out.field = v as PackField; else errors.push(`layout.field must be one of ${PACK_FIELDS.join(", ")}`); }
     else errors.push(`layout.${k} is not a part a pack can place`);
   }
@@ -252,7 +260,7 @@ export function applyThemePack(pack: ThemePack | null, doc: Document | undefined
   const root = doc?.documentElement;
   if (!doc || !root || typeof root.setAttribute !== "function" || typeof doc.getElementById !== "function") return; // a stubbed DOM (node tests, workers): nothing to mark
   let style = doc.getElementById(PACK_STYLE_ID);
-  if (!pack) { style?.remove(); for (const a of ["data-theme-pack", "data-pack-switcher", "data-pack-working", "data-pack-narrow"]) root.removeAttribute(a); return; }
+  if (!pack) { style?.remove(); for (const a of ["data-theme-pack", "data-pack-switcher", "data-pack-working", "data-pack-narrow", "data-pack-lists"]) root.removeAttribute(a); return; }
   if (!style) { style = doc.createElement("style"); style.id = PACK_STYLE_ID; doc.head.appendChild(style); }
   style.textContent = themePackCss(pack);
   root.setAttribute("data-theme-pack", pack.id);
@@ -264,6 +272,8 @@ export function applyThemePack(pack: ThemePack | null, doc: Document | undefined
   else root.removeAttribute("data-pack-working");
   if (pack.layout.narrow && pack.layout.narrow !== "drawer") root.setAttribute("data-pack-narrow", pack.layout.narrow);
   else root.removeAttribute("data-pack-narrow");
+  if (pack.layout.lists && pack.layout.lists !== "drawer") root.setAttribute("data-pack-lists", pack.layout.lists);
+  else root.removeAttribute("data-pack-lists");
 }
 
 function builtin(raw: unknown, file: string): ThemePack {

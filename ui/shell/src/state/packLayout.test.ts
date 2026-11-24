@@ -39,8 +39,9 @@ describe("a pack's layout", () => {
     const errs = (layout: unknown) => { const r = withLayout(layout); return r.ok ? [] : r.errors; };
     expect(errs({ sidebar: "bottom" })).toEqual(["layout.sidebar must be one of full, rail, hidden"]);
     expect(errs({ density: "tiny" })).toEqual(["layout.density must be one of comfortable, compact"]);
-    expect(errs({ switcher: "top" })).toEqual(["layout.switcher must be one of side, dock, island"]);
-    expect(errs({ lists: "card" })).toEqual(["layout.lists is not a part a pack can place"]);
+    expect(errs({ switcher: "top" })).toEqual(["layout.switcher must be one of side, dock, island, strip, fan"]);
+    expect(errs({ lists: "sidebar" })).toEqual(["layout.lists must be one of drawer, card, shelf"]);
+    expect(errs({ tabs: "card" })).toEqual(["layout.tabs is not a part a pack can place"]);
     expect(errs("rail")).toEqual(["theme.layout must be an object"]);
   });
 
@@ -62,7 +63,7 @@ describe("a pack's layout", () => {
 
   it("is given by every built-in pack", () => {
     expect(Object.fromEntries(BUILTIN_PACKS.map((p) => [p.id, p.layout.sidebar]))).toEqual({
-      night: "rail", shapes: "full", spine: "rail", pearl: "rail", dial: "hidden", pencil: "full", poster: "full",
+      night: "rail", shapes: "full", spine: "rail", pearl: "rail", dial: "rail", pencil: "full", poster: "full",
     });
   });
 });

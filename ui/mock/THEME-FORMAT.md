@@ -138,14 +138,14 @@ The stylesheet dialect:
 
 The stylesheet lives inside `theme.json` as text, not as a second file, so a person's own pack stays one file.
 
-Not built: two of the placeable parts of tier 2 (app switcher as strip or fan; lists as card, shelf or drawer). See the sections added below for what has since
-been built.
+Every placeable part of tier 2 is now built. The sections added below say how each one is drawn and where it differs
+from the proposal above.
 
 ### Added: `layout.switcher`
 
 | Field | What it does | Applied |
 |---|---|---|
-| `layout.switcher` | `side`, `dock` or `island`. `dock` lays the sidebar's rail along the bottom edge; `island` draws that dock as one floating capsule, as wide as what it holds. | For as long as the pack is on, and only while the sidebar is a rail. The full and hidden sidebars are drawn as ever. Liquid Glass keeps its own sidebar. |
+| `layout.switcher` | `side`, `dock` or `island` (`strip` and `fan` are described below). `dock` lays the sidebar's rail along the bottom edge; `island` draws that dock as one floating capsule, as wide as what it holds. | For as long as the pack is on, and only while the sidebar is a rail. The full and hidden sidebars are drawn as ever. Liquid Glass keeps its own sidebar. |
 
 Pearl uses it (`sidebar: rail`, `switcher: island`). It is the same sidebar with the same controls, so the guard that the
 switcher, palette and settings can never be hidden still holds.
@@ -161,6 +161,29 @@ proposal is not built. Pearl sets `field: bottom`, as its design draws the bar u
 leave it out, so each app keeps its own place for the field: their designs draw one bar on top for both the address
 and the message, and `top` would move the Agent's message box above the conversation for all of them. An app that
 does not read the attribute keeps its own layout.
+
+### Added: the `strip` and `fan` switchers, and `layout.lists`
+
+| Field | What it does | Applied |
+|---|---|---|
+| `layout.switcher: "strip"` | The rail laid in one row under the top band. | As `dock`: only while the sidebar is a rail, never with Liquid Glass. |
+| `layout.switcher: "fan"` | One round control in the bottom-left corner, over the page. At rest it shows Search. Under the pointer, or with keyboard focus inside it, it opens upwards into the whole rail. | As `dock`. The page keeps the full window. |
+| `layout.lists` | `drawer`, `card` or `shelf`: how the lists (the full sidebar) open over the page from "Show sidebar" or the hover reveal. `drawer` is Mini's own slide-over. `card` is a floating card in the bottom-left corner. `shelf` is a wide low panel along the bottom edge. | `data-pack-lists` on the root, from 800 px wide. Narrower than that, `layout.narrow` decides. |
+
+Dial sets `sidebar: rail`, `switcher: fan` and `lists: card` (it used to hide the sidebar). Pearl adds `lists: shelf` to
+its island. No built-in pack uses `strip`.
+
+Where these differ from the proposal:
+
+- The fan opens as a straight column, not on Dial's quarter-circle arc, and its controls read bottom to top while the Tab
+  key still walks them in markup order.
+- The fan sits over the bottom-left corner of the page with no scrim, as in the Dial design.
+- On a touch screen the fan does not open by hover: its one control opens Search, and "Show sidebar" is reached from
+  the top band.
+- `lists` has three values, not five. The proposal's `sidebar` is `layout.sidebar: "full"`, and its `strip` is the
+  Browser's own tab strip, which the shell does not place.
+- The lists are the whole sidebar in a different frame. They are not filtered to the focused app (`shows:
+  "focused-app"` in the example above is not read).
 
 ### Added: `layout.working` and `layout.narrow`
 

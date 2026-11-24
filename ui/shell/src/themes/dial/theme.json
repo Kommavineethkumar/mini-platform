@@ -6,7 +6,9 @@
     "material": "solid",
     "radius": 0.85,
     "layout": {
-      "sidebar": "hidden"
+      "sidebar": "rail",
+      "switcher": "fan",
+      "lists": "card"
     },
     "tokens": {
       "light": {
