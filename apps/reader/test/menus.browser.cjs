@@ -290,7 +290,7 @@ run('menus', async ({ page, openDoc, goto, topOf, until, reports, pinPageView, v
     await page.keyboard.press('?');
     await toShortcuts('D11, ?');
     const findKeys = await page.evaluate((s) => [...document.querySelectorAll(`${s} .shortcuts dl > div`)]
-      .find((row) => row.querySelector('dt')?.textContent.trim() === 'Find in PDF')?.querySelector('dd')?.textContent.trim(), SHORTCUTS);
+      .find((row) => row.querySelector('dt')?.textContent.trim() === 'Find in PDF')?.querySelector('dd .kbd')?.textContent.trim(), SHORTCUTS);
     const apple = await page.evaluate(() => /mac|iphone|ipad|ipod|darwin/i.test(navigator.userAgentData?.platform || navigator.platform));
     assert.equal(findKeys, apple ? '⌘F' : 'Ctrl+F', `D11: the Find in PDF row's key on this platform (${apple ? 'Apple' : 'not Apple'})`);
 
@@ -383,6 +383,62 @@ run('menus', async ({ page, openDoc, goto, topOf, until, reports, pinPageView, v
     } finally {
       await page.setViewportSize(size);
     }
+  }
+
+  // ---- D12. One sheet at a time: opening either sheet by mouse closes the other (Task 17c, ruling 17c-l) -----------------
+  // The sheets have no scrim. At 1920 × 1080 the open sheet leaves both the More button and its menu clear (measured; at
+  // 1600 px and below the sheet covers More), so a mouse can reach the other sheet's menu item while one sheet is open.
+  {
+    const dialogs = () => page.evaluate(() => [...document.querySelectorAll('[role="dialog"]')].map((d) => d.getAttribute('aria-label')));
+    const onlyDialog = (what, title) => until(`${what}: exactly one sheet open, titled ${title}`,
+      (t) => { const d = document.querySelectorAll('[role="dialog"]'); return d.length === 1 && d[0].getAttribute('aria-label') === t; }, title)
+      .catch(async (e) => { throw new Error(`${e.message} (open: ${JSON.stringify(await dialogs())})`); });
+    const moreItem = async (label) => {
+      await page.click(OPENER.More);
+      await page.click(`[role="menu"][aria-label="More"] [role="menuitem"]:text-is("${label}")`);
+    };
+    // The fitted zoom follows the window ("Zoom 135%" at 1920 px) and refits a moment after a resize. D8 measures the bar
+    // right after its own resize, and a stale wide label overflows the 340 px bar, so D12 leaves only once the zoom settles.
+    const zoomLabel = () => page.evaluate(() => document.querySelector('[aria-label^="Zoom "]')?.getAttribute('aria-label'));
+    const size = page.viewportSize();
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    let wideZoom;
+    try {
+      await goto(1);
+      await reports('D12: a jump to page 1', 1);
+      wideZoom = await zoomLabel();
+      await page.evaluate(() => document.activeElement?.blur());
+      await page.keyboard.press('?');
+      await toShortcuts('D12, by ?');
+      await moreItem('Properties');
+      await onlyDialog('D12: More → Properties over Keyboard shortcuts', 'Properties');
+      assert.deepEqual(await dialogs(), ['Properties'], 'D12: Properties replaced the shortcuts sheet');
+      await until('D12: focus inside Properties', (s) => !!document.querySelector(s)?.contains(document.activeElement), SHEET);
+      await moreItem('Keyboard shortcuts');
+      await onlyDialog('D12: More → Keyboard shortcuts over Properties', 'Keyboard shortcuts');
+      assert.deepEqual(await dialogs(), ['Keyboard shortcuts'], 'D12: the shortcuts sheet replaced Properties');
+      await toShortcuts('D12, from More over Properties');
+      await page.keyboard.press('Escape');
+      await until('D12: one Escape closes the last sheet', () => !document.querySelector('[role="dialog"]'));
+      const landed = await page.evaluate(() => {
+        const a = document.activeElement;
+        return { connected: !!a && a.isConnected, body: a === document.body, what: a?.outerHTML.slice(0, 80) };
+      });
+      assert.ok(landed.connected && !landed.body, `D12: focus lands on a connected element that is not body ${JSON.stringify(landed)}`);
+      await page.keyboard.press('ArrowRight');
+      await reports('D12: ArrowRight turns the page after the sheets', 2);
+      await goto(1);
+      await reports('D12: back to page 1, where D8 expects the reader', 1);
+    } finally {
+      await page.setViewportSize(size);
+    }
+    // Wait for the zoom to refit: off the wide window's value, then unchanged across 400 ms of frames.
+    await until('D12: the zoom to refit to the restored window', (wide) => {
+      const z = document.querySelector('[aria-label^="Zoom "]')?.getAttribute('aria-label');
+      const w = window;
+      if (z === wide || z !== w.__d12z) { w.__d12z = z; w.__d12t = performance.now(); return false; }
+      return performance.now() - w.__d12t >= 400;
+    }, wideZoom);
   }
 
   // ---- D8. A 360 px window: every bar control lies inside it and nothing scrolls sideways (ruling 17a-j) ----------------

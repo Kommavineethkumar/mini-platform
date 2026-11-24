@@ -126,13 +126,16 @@ export function App() {
       (e: unknown) => { if (live && (e as Error | null)?.name !== "AbortError") setReadSize({ gen, page, value: null }); });
     return () => { live = false; };
   }, [propertiesOpen, s.generation, s.page]);
-  const openProperties = () => { setPopover(""); layers.current.properties = true; setPropertiesFor(session.state.generation); };
   const closeProperties = useCallback(() => { layers.current.properties = false; setPropertiesFor(null); }, []);
 
   // ---- the Keyboard shortcuts sheet --------------------------------------------------------------------------
   // Modal as Properties is, and open with or without a document: opening or closing one leaves it open.
-  const openShortcuts = () => { setPopover(""); layers.current.shortcuts = true; setShortcutsOpen(true); };
   const closeShortcuts = useCallback(() => { layers.current.shortcuts = false; setShortcutsOpen(false); }, []);
+
+  // One sheet at a time (ruling 17c-l): the sheets have no scrim, so a mouse can reach the other sheet's menu item while one
+  // is open. Opening either closes the other first, so there is never more than one aria-modal dialog or Escape target.
+  const openProperties = () => { setPopover(""); closeShortcuts(); layers.current.properties = true; setPropertiesFor(session.state.generation); };
+  const openShortcuts = () => { setPopover(""); closeProperties(); layers.current.shortcuts = true; setShortcutsOpen(true); };
 
   // ---- Save a copy ------------------------------------------------------------------------------------------
   const copy = useSaveCopy({
