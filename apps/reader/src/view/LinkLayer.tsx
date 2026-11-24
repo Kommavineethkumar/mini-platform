@@ -24,11 +24,13 @@ export function LinkLayer({ links, toBox, onLink }: LinkLayerProps): JSX.Element
         <a key={i} role="link" tabIndex={0} title={l.title} aria-label={l.title} style={boxStyle(toBox(l.rect))}
           onClick={(e) => { e.preventDefault(); onLink(l.target); }}
           onKeyDown={(e) => {
-            if (e.key !== "Enter") return;
-            // Enter is the link's alone: it must not also reach the Reader's window-level shortcuts.
+            // Enter with Ctrl, Meta or Alt belongs to whoever binds that chord, not to the link.
+            if (e.key !== "Enter" || e.ctrlKey || e.metaKey || e.altKey) return;
+            // Enter (or Shift+Enter) is the link's alone: it must not also reach the Reader's window-level shortcuts.
             e.preventDefault();
             e.stopPropagation();
-            onLink(l.target);
+            // A held Enter follows the link once, on the first press only.
+            if (!e.repeat) onLink(l.target);
           }} />
       ))}
     </div>

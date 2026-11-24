@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import type { PdfAnnotation } from "../src/pdf";
-import { GO_TO_PAGE, MAX_URL, linksOf, safeUrl, type LinkTarget, type PageLink } from "../src/view/links";
+import { FIRST_PAGE, GO_TO_PAGE, LAST_PAGE, MAX_URL, NEXT_PAGE, PREVIOUS_PAGE, linksOf, safeUrl, type LinkTarget, type PageLink } from "../src/view/links";
 import { LinkLayer } from "../src/view/LinkLayer";
 
 const BASE = "https://example.com/"; // 20 characters, unchanged by normalising
@@ -47,6 +47,29 @@ describe("safeUrl", () => {
   it("mailto becomes an address", () => expect(safeUrl("mailto:a@b.co?subject=x")).toEqual({ kind: "mail", address: "a@b.co" }));
   it("accepts a plain mailto", () => expect(safeUrl("mailto:a@b.co")).toEqual({ kind: "mail", address: "a@b.co" }));
 
+  it.each([
+    ["a hidden bcc", "mailto:alice@corp.com%3Fbcc%3Dleak@evil.com"],
+    ["a right-to-left override", "mailto:%E2%80%AEmoc.live@x"],
+    ["a zero-width space", "mailto:a@b%E2%80%8B"],
+  ])("rejects a mailto carrying %s", (_, u) => expect(safeUrl(u)).toBeNull());
+
+  it.each(["foo", "@", "%25", "a@", "@b.com", "a@@b.com", "a@b@c.com", "a%26b@host.com", "a%23b@host.com", "a@-b.com", "a@b..com",
+    "a@b.com.", `${"a".repeat(65)}@b.com`, "%C3%A9@b.com", "a@b-.com", `a@${"b".repeat(64)}.com`, `a@${"b.".repeat(126)}co`])
+    ("rejects the mail address %s", (addr) => expect(safeUrl(`mailto:${addr}`)).toBeNull());
+
+  it.each([
+    ["mailto:Alice.Smith+tag@Example.com", "Alice.Smith+tag@Example.com"],
+    ["mailto:a@localhost", "a@localhost"],
+    ["mailto:a@b.com?subject=x", "a@b.com"],
+    ["mailto:a@b.com#x", "a@b.com"],
+    [`mailto:${"a".repeat(64)}@b.com`, `${"a".repeat(64)}@b.com`],
+    ["mailto:!$'*+-._=^`{|}~@b-c.d0", "!$'*+-._=^`{|}~@b-c.d0"],
+  ])("keeps the plain address in %s as written", (u, address) => expect(safeUrl(u)).toEqual({ kind: "mail", address }));
+
+  it("rejects a URL led by a no-break space", () => expect(safeUrl(" https://example.com/")).toBeNull());
+  it("keeps a URL with leading and trailing ASCII spaces", () =>
+    expect(safeUrl("   https://example.com/   ")).toEqual({ kind: "url", url: "https://example.com/" }));
+
   it.each(["mailto:", "mailto:?to=a@b.co", "mailto:a@b.co,c@d.co", "mailto:a@b.co%2Cc@d.co", "mailto:a@b.co;c@d.co",
     "mailto:a@b.co%0Abcc:x@y.z", "mailto:a@b.co%0D%0Abcc:x@y.z", "mailto:a%20b@c.co", "mailto:a%ZZ@b.co"])
     ("rejects a mailto that is not one clean address: %s", (u) => expect(safeUrl(u)).toBeNull());
@@ -64,7 +87,7 @@ const link = (o: Partial<PdfAnnotation> & Record<string, unknown>): PdfAnnotatio
 describe("linksOf", () => {
   it("linksOf keeps only usable links", () => {
     const out = linksOf([
-      { subtype: "Link", rect: [10, 10, 60, 30], unsafeUrl: "https://example.com/a" },
+      { subtype: "Link", rect: [10, 10, 60, 30], url: "https://example.com/a" },
       { subtype: "Link", rect: [10, 40, 60, 60], dest: [{ num: 5, gen: 0 }, { name: "XYZ" }, 0, 700, null] },
       { subtype: "Link", rect: [10, 70, 60, 90], action: "NextPage" },
       { subtype: "Link", rect: [10, 100, 60, 120], unsafeUrl: "javascript:alert(1)" },
@@ -73,12 +96,31 @@ describe("linksOf", () => {
     expect(out.map((l) => l.target.kind)).toEqual(["url", "dest", "action"]);
   });
 
-  it("uses url when unsafeUrl is absent, and unsafeUrl when both are present", () => {
+  it("uses pdf.js's url, never the raw unsafeUrl, when both are present", () => {
     expect(linksOf([link({ url: "https://example.com/u" })])[0]!.target).toEqual({ kind: "url", url: "https://example.com/u" });
     expect(linksOf([link({ unsafeUrl: "https://example.com/unsafe", url: "https://example.com/u" })])[0]!.target)
-      .toEqual({ kind: "url", url: "https://example.com/unsafe" });
-    expect(linksOf([link({ unsafeUrl: "javascript:alert(1)", url: "https://example.com/u" })])).toEqual([]);
+      .toEqual({ kind: "url", url: "https://example.com/u" });
+    expect(linksOf([link({ unsafeUrl: "javascript:alert(1)", url: "https://example.com/u" })])[0]!.target)
+      .toEqual({ kind: "url", url: "https://example.com/u" });
   });
+
+  it("keeps the URL pdf.js repaired", () =>
+    expect(linksOf([link({ unsafeUrl: "www.example.com", url: "http://www.example.com/" })])[0]!.target)
+      .toEqual({ kind: "url", url: "http://www.example.com/" }));
+
+  it("drops a link whose unsafeUrl pdf.js refused, with or without a dest or action", () => {
+    expect(linksOf([link({ unsafeUrl: "https://example.com/a" })])).toEqual([]);
+    expect(linksOf([link({ unsafeUrl: "javascript:alert(1)", dest: "chapter" })])).toEqual([]);
+    expect(linksOf([link({ unsafeUrl: "javascript:alert(1)", action: "NextPage" })])).toEqual([]);
+  });
+
+  it("still checks pdf.js's url like any other", () => {
+    expect(linksOf([link({ unsafeUrl: "https://ok.example/", url: "javascript:alert(1)" })])).toEqual([]);
+    expect(linksOf([link({ url: "https://user:pw@host/" })])).toEqual([]);
+  });
+
+  it("drops a Widget even when it carries a url", () =>
+    expect(linksOf([{ subtype: "Widget", rect: [10, 10, 60, 30], url: "https://example.com/" }])).toEqual([]));
 
   it("takes the URL before the action, and the action before the dest", () => {
     expect(linksOf([link({ url: "https://example.com/", action: "NextPage", dest: "d" })])[0]!.target.kind).toBe("url");
@@ -107,9 +149,15 @@ describe("linksOf", () => {
   it("titles a URL by itself, a mail link by its address and the rest as going to a page", () => {
     const out = linksOf([link({ url: "  HTTPS://Example.com/a b" }), link({ url: "mailto:a@b.co?subject=x" }), link({ dest: "d" }),
       link({ action: "LastPage" })]);
-    expect(out.map((l) => l.title)).toEqual(["https://example.com/a%20b", "a@b.co", GO_TO_PAGE, GO_TO_PAGE]);
+    expect(out.map((l) => l.title)).toEqual(["https://example.com/a%20b", "a@b.co", GO_TO_PAGE, LAST_PAGE]);
     expect(GO_TO_PAGE).toBe("Go to page");
   });
+
+  it.each([["NextPage", "Next page"], ["PrevPage", "Previous page"], ["FirstPage", "First page"], ["LastPage", "Last page"]])
+    ("titles the %s action %j", (action, title) => {
+      expect(linksOf([link({ action })])[0]!.title).toBe(title);
+      expect({ NextPage: NEXT_PAGE, PrevPage: PREVIOUS_PAGE, FirstPage: FIRST_PAGE, LastPage: LAST_PAGE }[action]).toBe(title);
+    });
 
   it("keeps a rect only when its four numbers are finite and it has width and height, with its corners ordered", () => {
     expect(linksOf([link({ dest: "d", rect: [60, 30, 10, 10] })])[0]!.rect).toEqual([10, 10, 60, 30]);
@@ -144,8 +192,8 @@ describe("LinkLayer", () => {
     render(h(LinkLayer, { links: ls, toBox, onLink }), host);
     return { onLink, anchors: [...host.querySelectorAll<HTMLAnchorElement>(".linkLayer a")] };
   };
-  const key = (el: Element, k: string) => {
-    const e = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true });
+  const key = (el: Element, k: string, init: KeyboardEventInit = {}) => {
+    const e = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...init });
     el.dispatchEvent(e);
     return e;
   };
@@ -188,6 +236,41 @@ describe("LinkLayer", () => {
       expect(onLink).toHaveBeenCalledWith(links[0]!.target);
       expect(e.defaultPrevented).toBe(true);
       expect(reader).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("keydown", reader);
+    }
+  });
+
+  it("follows once on Shift+Enter too", () => {
+    const { anchors, onLink } = mount();
+    const e = key(anchors[0]!, "Enter", { shiftKey: true });
+    expect(onLink).toHaveBeenCalledTimes(1);
+    expect(e.defaultPrevented).toBe(true);
+  });
+
+  it("does not follow a held Enter, but still keeps it from the Reader", () => {
+    const { anchors, onLink } = mount();
+    const reader = vi.fn();
+    window.addEventListener("keydown", reader);
+    try {
+      const e = key(anchors[0]!, "Enter", { repeat: true });
+      expect(onLink).toHaveBeenCalledTimes(0);
+      expect(e.defaultPrevented).toBe(true);
+      expect(reader).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("keydown", reader);
+    }
+  });
+
+  it.each(["ctrlKey", "metaKey", "altKey"] as const)("leaves Enter with %s alone", (mod) => {
+    const { anchors, onLink } = mount();
+    const reader = vi.fn();
+    window.addEventListener("keydown", reader);
+    try {
+      const e = key(anchors[0]!, "Enter", { [mod]: true });
+      expect(onLink).toHaveBeenCalledTimes(0);
+      expect(e.defaultPrevented).toBe(false);
+      expect(reader).toHaveBeenCalledTimes(1);
     } finally {
       window.removeEventListener("keydown", reader);
     }

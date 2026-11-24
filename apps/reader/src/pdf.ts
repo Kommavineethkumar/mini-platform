@@ -39,9 +39,11 @@ export interface PdfPage {
   };
   cleanup(): void;
 }
-/** One of a page's annotations as pdf.js gives it (only what links read). `unsafeUrl` is the raw URI, `url` the one pdf.js
- *  accepted; `action` is a named action (`NextPage`...); `dest` an explicit destination array or a named one. */
-export interface PdfAnnotation { subtype: string; rect: [number, number, number, number]; url?: string; unsafeUrl?: string; dest?: unknown; action?: string }
+/** One of a page's annotations as pdf.js gives it (only what links read). It comes from the PDF, so nothing in it is
+ *  promised: every field is `unknown` and the reader checks each one. pdf.js means `subtype` (`"Link"`...), `rect` (four
+ *  numbers), `unsafeUrl` (the raw URI), `url` (the URI pdf.js accepted and repaired), `action` (a named action such as
+ *  `NextPage`) and `dest` (an explicit destination array or a named one). */
+export interface PdfAnnotation { subtype: unknown; rect: unknown; url?: unknown; unsafeUrl?: unknown; dest?: unknown; action?: unknown }
 export interface PdfOutlineEntry { title: string; dest: string | unknown[] | null; items?: PdfOutlineEntry[] }
 export interface PdfDocument {
   numPages: number;
