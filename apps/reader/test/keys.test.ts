@@ -73,7 +73,7 @@ describe("key table", () => {
 const EVERY_COMMAND: Record<CommandId, true> = {
   next: true, prev: true, first: true, last: true, gotoPage: true, toggleView: true, cycleMode: true, toggleHdr: true,
   sizeUp: true, sizeDown: true, zoomReset: true, rotateRight: true, rotateLeft: true, toggleHand: true, present: true, lineHeight: true,
-  toggleSidebar: true, find: true, escape: true, properties: true, saveCopy: true, shortcuts: true,
+  toggleSidebar: true, find: true, escape: true, properties: true, print: true, saveCopy: true, shortcuts: true,
 };
 
 describe("presenting key (Task 18)", () => {
@@ -186,5 +186,36 @@ describe("spokenKeys (17c-k)", () => {
     } finally {
       table.splice(table.indexOf(probe), 1);
     }
+  });
+});
+
+describe("Print: Mod+P (19b-f)", () => {
+  it("matches with Ctrl and with Meta, in the page view and the reading view, upper or lower case", () => {
+    for (const view of ["page", "reflow"] as const) {
+      expect(matchKey(k("p", { ctrlKey: true }), { ...ctx, view })).toBe("print");
+      expect(matchKey(k("p", { metaKey: true }), { ...ctx, view })).toBe("print");
+    }
+    expect(matchKey(k("P", { ctrlKey: true }), ctx)).toBe("print");
+  });
+  it("stays live while typing", () => {
+    expect(matchKey(k("p", { ctrlKey: true }), { ...ctx, typing: true })).toBe("print");
+    expect(matchKey(k("p", { metaKey: true }), { ...ctx, typing: true })).toBe("print");
+  });
+  it("does not match with Shift or Alt", () => {
+    expect(matchKey(k("P", { ctrlKey: true, shiftKey: true }), ctx)).toBeNull();
+    expect(matchKey(k("p", { metaKey: true, altKey: true }), ctx)).toBeNull();
+  });
+  it("needs a document, and is dead while presenting", () => {
+    expect(matchKey(k("p", { ctrlKey: true }), { ...ctx, ready: false })).toBeNull();
+    expect(matchKey(k("p", { metaKey: true }), { ...ctx, presenting: true })).toBeNull();
+  });
+  it("leaves plain P as the previous page", () => {
+    expect(matchKey(k("p"), ctx)).toBe("prev");
+  });
+  it("is drawn from the table: aria keys, the Tools group and a spoken form", () => {
+    expect(ariaKeys("print")).toBe("Control+P Meta+P");
+    expect(BINDINGS.find((b) => b.id === "print")).toMatchObject({ label: "Print", group: "Tools" });
+    expect(spokenKeys("print", "mac")).toEqual(["Command P"]);
+    expect(spokenKeys("print", "windows")).toEqual(["Control P"]);
   });
 });
