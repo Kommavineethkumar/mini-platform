@@ -99,21 +99,49 @@ pub struct Ticket {
 pub enum Settle {
     /// It is still the window's latest request: apply it.
     Apply,
-    /// The window closed, or a newer request took over: change nothing (no rebuild, nothing remembered). `answer`
-    /// is the reply still owed to a shell that asked.
-    Drop { answer: Option<SwitchReply> },
+    /// The window closed, or a newer request took over: change nothing (no rebuild, nothing remembered) and
+    /// answer nobody.
+    Drop,
 }
 
 /// Whether the outcome of `ticket` applies to its window, `latest` being the window's generation now (`None`: the
 /// window closed).
 pub fn settle(latest: Option<Generation>, ticket: Ticket) -> Settle {
     match latest {
-        None => Settle::Drop { answer: None },
         Some(latest) if latest == ticket.generation => Settle::Apply,
-        // A superseded switch is still answered, with `failed`, so the request does not hang. The shell has sent a
-        // newer request since, and that one's reply is the one it acts on. A restore asked nobody.
-        Some(_) => Settle::Drop { answer: matches!(ticket.why, OpenFor::Switch).then_some(SwitchReply::Failed) },
+        // A closed window has nobody to answer, and a restore asked nobody. A superseded switch gets no reply
+        // either: replies carry no request id, so the page cannot tell which request one belongs to, and a late
+        // `failed` would be taken for the newer request's answer (or land in the newer request's fresh shell). The
+        // newer request's reply is the one the page acts on; resolving the older pending call when that reply
+        // arrives is the shell's side (Task 12).
+        _ => Settle::Drop,
     }
+}
+
+/// One step of rebuilding a window's shell for another environment, in the order they run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RebindStep {
+    /// Answer the switch in the OLD shell (the page that asked), while it is still the window's shell.
+    Reply(SwitchReply),
+    /// Close the window's pages: they belong to the shell being left.
+    ClosePages,
+    /// Install the new shell and drop the old one (on Linux its overlay goes too).
+    ReplaceShell,
+}
+
+/// What rebuilding a shell does once the new shell's build is known: `built` whether it succeeded, `asked`
+/// whether a shell asked (an explicit switch) rather than a launch restore. Every reply comes before
+/// [`RebindStep::ReplaceShell`], so none is ever evaluated in the newly built webview (which is still loading).
+/// A failed build changes nothing: the old shell keeps its pages, binding, nonce and origin.
+pub fn rebind_steps(built: bool, asked: bool) -> Vec<RebindStep> {
+    let mut steps = Vec::with_capacity(3);
+    if asked {
+        steps.push(RebindStep::Reply(if built { SwitchReply::Ok } else { SwitchReply::Failed }));
+    }
+    if built {
+        steps.extend([RebindStep::ClosePages, RebindStep::ReplaceShell]);
+    }
+    steps
 }
 
 /// Whether a launch restore that succeeded switches its window, `pages` being the page views the window has now.
@@ -270,27 +298,26 @@ mod tests {
     #[test]
     fn only_the_latest_request_of_a_window_applies() {
         let studio = env("env_0123456789ab");
-        let failed = Settle::Drop { answer: Some(SwitchReply::Failed) };
-        // X, then local: local takes effect at once, and X arriving later changes nothing but is still answered.
+        // X, then local: local takes effect at once, and X arriving later changes nothing and is not answered.
         let mut g = Generation::default();
         let x = g.advance();
         let _local = g.advance();
-        assert_eq!(settle(Some(g), ticket(OpenFor::Switch, x)), failed);
-        // A, then B, A arriving last: B applies, A is dropped (and answered), in either order of arrival.
+        assert_eq!(settle(Some(g), ticket(OpenFor::Switch, x)), Settle::Drop);
+        // A, then B, A arriving last: B applies, A is dropped (and not answered), in either order of arrival.
         let mut g = Generation::default();
         let (a, b) = (g.advance(), g.advance());
         assert_eq!(settle(Some(g), ticket(OpenFor::Switch, b)), Settle::Apply);
-        assert_eq!(settle(Some(g), ticket(OpenFor::Switch, a)), failed);
+        assert_eq!(settle(Some(g), ticket(OpenFor::Switch, a)), Settle::Drop);
         // A launch restore, then an explicit switch: the person's choice wins and the restore answers nobody.
         let mut g = Generation::default();
         let restore = g.advance();
         assert_eq!(settle(Some(g), ticket(OpenFor::Restore(studio), restore)), Settle::Apply);
         let switch = g.advance();
-        assert_eq!(settle(Some(g), ticket(OpenFor::Restore(studio), restore)), Settle::Drop { answer: None });
+        assert_eq!(settle(Some(g), ticket(OpenFor::Restore(studio), restore)), Settle::Drop);
         assert_eq!(settle(Some(g), ticket(OpenFor::Switch, switch)), Settle::Apply);
         // A window that closed in the meantime: nothing to apply and nobody to answer.
-        assert_eq!(settle(None, ticket(OpenFor::Switch, switch)), Settle::Drop { answer: None });
-        assert_eq!(settle(None, ticket(OpenFor::Restore(studio), restore)), Settle::Drop { answer: None });
+        assert_eq!(settle(None, ticket(OpenFor::Switch, switch)), Settle::Drop);
+        assert_eq!(settle(None, ticket(OpenFor::Restore(studio), restore)), Settle::Drop);
     }
 
     #[test]
@@ -298,6 +325,47 @@ mod tests {
         assert!(restore_may_switch(0));
         assert!(!restore_may_switch(1));
         assert!(!restore_may_switch(12));
+    }
+
+    /// How many replies the shell gets for one outcome: an applied switch is answered once, a dropped one never.
+    fn replies(s: &Settle) -> usize {
+        match s {
+            Settle::Apply => 1,
+            Settle::Drop => 0,
+        }
+    }
+
+    #[test]
+    fn a_then_b_gets_exactly_one_reply_whichever_finishes_first() {
+        // `settle` only looks at the window's generation now, so the order the two outcomes arrive in cannot
+        // change their fate: B applies (one reply), A is dropped (none).
+        let mut g = Generation::default();
+        let (a, b) = (g.advance(), g.advance());
+        let a_first = replies(&settle(Some(g), ticket(OpenFor::Switch, a))) + replies(&settle(Some(g), ticket(OpenFor::Switch, b)));
+        let b_first = replies(&settle(Some(g), ticket(OpenFor::Switch, b))) + replies(&settle(Some(g), ticket(OpenFor::Switch, a)));
+        assert_eq!((a_first, b_first), (1, 1));
+        // X, then local (answered at once, no open): X's late outcome adds no reply.
+        let mut g = Generation::default();
+        let x = g.advance();
+        let _local = g.advance();
+        assert_eq!(replies(&settle(Some(g), ticket(OpenFor::Switch, x))), 0);
+    }
+
+    #[test]
+    fn the_reply_goes_to_the_old_shell_before_it_is_replaced() {
+        // An explicit switch: answered in the shell that asked, before its pages close and it is replaced.
+        assert_eq!(rebind_steps(true, true), [RebindStep::Reply(SwitchReply::Ok), RebindStep::ClosePages, RebindStep::ReplaceShell]);
+        // The build failed: only the old shell hears about it; nothing closes or changes.
+        assert_eq!(rebind_steps(false, true), [RebindStep::Reply(SwitchReply::Failed)]);
+        // A launch restore asked nobody, so nothing is answered either way.
+        assert_eq!(rebind_steps(true, false), [RebindStep::ClosePages, RebindStep::ReplaceShell]);
+        assert!(rebind_steps(false, false).is_empty());
+        // Nothing is ever said after the shell is replaced, i.e. in the new webview.
+        for (built, asked) in [(true, true), (true, false), (false, true), (false, false)] {
+            let steps = rebind_steps(built, asked);
+            let replaced = steps.iter().position(|s| *s == RebindStep::ReplaceShell).unwrap_or(steps.len());
+            assert!(steps[replaced..].iter().all(|s| !matches!(s, RebindStep::Reply(_))));
+        }
     }
 
     #[test]
