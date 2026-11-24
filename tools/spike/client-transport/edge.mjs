@@ -77,7 +77,7 @@ export async function startEdge({ target: { host = "127.0.0.1", port }, key, cer
       up.setNoDelay(true);
       let raw = `${req.method} ${req.url} HTTP/1.1\r\n`;
       for (let i = 0; i < req.rawHeaders.length; i += 2) raw += `${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}\r\n`;
-      up.write(raw + "\r\n"); if (head?.length) up.write(head);
+      up.write(`${raw}\r\n`); if (head?.length) up.write(head);
       socket.pipe(up); up.pipe(socket);
     });
   });

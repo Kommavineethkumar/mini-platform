@@ -45,7 +45,7 @@ class Conn {
       if (this.rb.length < 9 + len) break;
       const t = this.rb[0], id = this.rb.readUInt32BE(1), p = this.rb.subarray(9, 9 + len);
       this.rb = this.rb.subarray(9 + len);
-      if (t === T.PING) this.ctl.push(frame(T.PONG, 0)), this.#kick();
+      if (t === T.PING) { this.ctl.push(frame(T.PONG, 0)); this.#kick(); }
       else if (t !== T.PONG) { try { this.onFrame(this, t, id, p); } catch { if (t === T.REQ) this.rst(id); /* one bad stream must not kill the link */ } }
     }
   }
@@ -150,7 +150,7 @@ function rawStream(c, id, host, port, m, path, rh) {
   sock.setNoDelay(true);
   let head = `${m} ${path} HTTP/1.1\r\n`;
   for (let i = 0; i < rh.length; i += 2) head += `${rh[i]}: ${rh[i + 1]}\r\n`;
-  sock.write(head + "\r\n");
+  sock.write(`${head}\r\n`);
   bridge(c, id, s);
 }
 
@@ -220,7 +220,7 @@ export async function startMuxClient({ remote: { host = "127.0.0.1", port }, key
   };
   const cachePut = (key, e) => {
     while (cacheBytes + e.size > 64 * 1024 * 1024 && store.size) { const [k, v] = store.entries().next().value; store.delete(k); cacheBytes -= v.size; }
-    store.get(key) && (cacheBytes -= store.get(key).size);
+    if (store.get(key)) cacheBytes -= store.get(key).size;
     store.set(key, e); cacheBytes += e.size;
   };
 
@@ -275,7 +275,7 @@ export async function startMuxClient({ remote: { host = "127.0.0.1", port }, key
     let c;
     try { c = await ready(); } catch { if (!res.destroyed) { res.statusCode = 503; res.end("mux unavailable"); } return; }
     if (res.destroyed || req.destroyed) return;
-    const id = (nextId += 2); st.streams++;
+    nextId += 2; const id = nextId; st.streams++;
     c.streams.set(id, { res, key });
     res.on("close", () => { if (c.streams.delete(id)) c.rst(id); }); // browser went away before the response finished
     c.head(T.REQ, id, { m: req.method, p: req.url, h: strip(req.headers, ["expect"]) });
@@ -290,7 +290,7 @@ export async function startMuxClient({ remote: { host = "127.0.0.1", port }, key
     let c;
     try { c = await ready(); } catch { if (!sock.destroyed) sock.end("HTTP/1.1 503 Service Unavailable\r\nconnection: close\r\ncontent-length: 0\r\n\r\n"); return; }
     if (sock.destroyed) return;
-    const id = (nextId += 2); st.streams++;
+    nextId += 2; const id = nextId; st.streams++;
     const s = { sock, sentEnd: false, gotEnd: false };
     c.streams.set(id, s);
     c.head(T.REQ, id, { m: req.method, p: req.url, rh: req.rawHeaders, raw: 1 });

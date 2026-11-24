@@ -98,7 +98,7 @@ export async function startLink({ target: { host = "127.0.0.1", port }, rttMs = 
   });
   await new Promise((ok, no) => { server.once("error", no); server.listen(0, "127.0.0.1", ok); });
 
-  const wipe = () => { for (const d of Object.values(dirs)) { d.pipes = []; clearTimeout(d.timer); d.timer = null; } for (const c of conns) c.pipes.forEach((p) => p.reset()); };
+  const wipe = () => { for (const d of Object.values(dirs)) { d.pipes = []; clearTimeout(d.timer); d.timer = null; } for (const c of conns) { for (const p of c.pipes) p.reset(); } };
   return {
     port: server.address().port,
     stats: () => ({ ...st }),

@@ -31,7 +31,7 @@ async function openApp(page, name) {
 const TERM_ROWS = ".pane-term:not(.hidden) .xterm-rows";
 /** Resolves once the visible terminal contains `text`. Polls on animation frames inside the page. */
 const termShows = (frame, text, ms = 20000) =>
-  frame.waitForFunction(([sel, t]) => (document.querySelector(sel)?.innerText ?? "").replace(/\s+/g, "").includes(t), [TERM_ROWS, text.replace(/\s+/g, "")], { timeout: ms });
+  frame.waitForFunction(([sel, t]) => (document.querySelector(sel)?.textContent ?? "").replace(/\s+/g, "").includes(t), [TERM_ROWS, text.replace(/\s+/g, "")], { timeout: ms });
 
 const stat = (xs) => {
   if (!xs.length) return null;
@@ -73,7 +73,8 @@ export async function runSession({ page, enter, link, apps, idleMs = 30000, cutM
   for (const app of apps) {
     await phase(`open:${app.id}`, async () => {
       await openApp(page, app.name);
-      const f = frames[app.id] = await appFrame(page, app.id);
+      const f = await appFrame(page, app.id);
+      frames[app.id] = f;
       await f.waitForSelector(app.ready, { timeout: 30000 });
     });
   }
@@ -90,13 +91,13 @@ export async function runSession({ page, enter, link, apps, idleMs = 30000, cutM
     frames: page.frames().filter((f) => f.url().includes("/apps/dev.mini.terminal/")).length,
     rows: await term.evaluate((sel) => {
       const n = document.querySelector(sel);
-      return n ? n.innerText.trim().slice(-160) : `no ${sel}; xterm children: ${[...(document.querySelector(".xterm")?.children ?? [])].map((c) => c.className).join(",")}`;
+      return n ? n.textContent.trim().slice(-160) : `no ${sel}; xterm children: ${[...(document.querySelector(".xterm")?.children ?? [])].map((c) => c.className).join(",")}`;
     }, TERM_ROWS).catch((e) => `eval failed: ${e.message.slice(0, 120)}`),
     focus: await page.evaluate(() => document.activeElement?.tagName).catch(() => "?"),
   });
   await phase("terminalKeys", async () => {
     await focusTerm();
-    await term.waitForFunction((sel) => /[#$%>]\s*$/.test(document.querySelector(sel)?.innerText ?? ""), TERM_ROWS, { timeout: 20000 })
+    await term.waitForFunction((sel) => /[#$%>]\s*$/.test(document.querySelector(sel)?.textContent ?? ""), TERM_ROWS, { timeout: 20000 })
       .catch(async () => { throw new Error(`no prompt: ${await termDiag()}`); });
     await page.keyboard.type("echo zq");
     await termShows(term, "echozq", 8000).catch(async () => { throw new Error(`typing not echoed: ${await termDiag()}`); });

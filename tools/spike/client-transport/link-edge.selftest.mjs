@@ -27,7 +27,7 @@ const origin = http.createServer((req, res) => {
   else { res.writeHead(404); res.end(); }
 });
 origin.on("upgrade", (req, socket) => {
-  const accept = createHash("sha1").update(req.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
+  const accept = createHash("sha1").update(`${req.headers["sec-websocket-key"]}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest("base64");
   socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
   let buf = Buffer.alloc(0);
   socket.on("data", (d) => {
@@ -109,7 +109,7 @@ await check("link stats (conns, open, peakOpen, up/down)", async () => {
     const got = new Promise((ok) => socks[1].once("data", ok));
     socks[1].write("GET /small HTTP/1.1\r\nHost: x\r\n\r\n"); await got;
     s = link.stats(); assert(s.up > 20 && s.down > 20, `byte counts: ${JSON.stringify(s)}`);
-  } finally { socks.forEach((x) => x.destroy()); await link.close(); }
+  } finally { for (const x of socks) x.destroy(); await link.close(); }
 });
 
 await check("link cut/restore (request hangs while cut; old conn closed after restore; new request works)", async () => {
@@ -173,7 +173,7 @@ await check("edge WebSocket (http/1.1 upgrade, masked frame echoed)", async () =
   });
   const end = await waitFor(() => { const i = buf.indexOf("\r\n\r\n"); return i < 0 ? 0 : i + 4; }, "101");
   const head = buf.subarray(0, end).toString(); buf = buf.subarray(end);
-  const want = createHash("sha1").update(key64 + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
+  const want = createHash("sha1").update(`${key64}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest("base64");
   assert(/^HTTP\/1.1 101/.test(head) && head.includes(want), `handshake: ${head.split("\r\n")[0]}`);
   sock.write(frame("hello edge"));
   await waitFor(() => buf.length >= 2 && buf.length >= 2 + buf[1], "echo frame");
