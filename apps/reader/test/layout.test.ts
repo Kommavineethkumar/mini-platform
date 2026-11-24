@@ -84,6 +84,7 @@ describe("layoutPages", () => {
     expect(scrollTopFor(l, { page: 1, fy: 0 })).toBe(0);
     expect(centrePage(l, 0, 0, base.pane)).toBe(1);
     expect(reportedPage(l, 0, 0, base.pane, 3)).toBe(1);
+    expect(spotAt(l, 0)).toEqual({ a: { page: 1, fy: 0 }, d: 0 });
   });
 });
 
@@ -474,26 +475,26 @@ describe("the gap before a row through a zoom or rotation", () => {
   const box = (l: Layout, n: number) => l.boxes.find((b) => b.page === n)!;
   const rowOf = (l: Layout, n: number) => l.boxes.filter((b) => b.row === box(l, n).row);
   /** Where page `n`'s row starts along y: the top of its tallest box. */
-  const startOf = (l: Layout, n: number, _axis: "y") => Math.min(...rowOf(l, n).map((b) => b.y));
+  const startOf = (l: Layout, n: number) => Math.min(...rowOf(l, n).map((b) => b.y));
   /** The edge restored on `l2` from a reading noted at `edge` on `l1`, as the scroller does with no regroup. */
   const restored = (l1: Layout, edge: number, l2: Layout, axis: "x" | "y") => restoredEdge(l2, spotAt(l1, edge, axis), undefined, 0, axis).edge;
 
   it("restores the edge the same pixels before a row whose first page is the shorter one", () => {
-    const l1 = layoutPages(mixed), start = startOf(l1, 3, "y"), gap = start - Math.max(...rowOf(l1, 1).map((b) => b.y + b.h));
+    const l1 = layoutPages(mixed), start = startOf(l1, 3), gap = start - Math.max(...rowOf(l1, 1).map((b) => b.y + b.h));
     expect(gap).toBe(12);
     expect(box(l1, 3).y - start).toBeGreaterThan(80); // page 3 sits lower in its row than page 4
     for (const edge of [start - gap - 0.23, start - gap / 2, start]) {
       expect(anchorAt(l1, edge)).toEqual({ page: 3, fy: 0 });
       for (const change of [{ zoom: 2 }, { rotation: 90 as const }]) {
         const l2 = layoutPages({ ...mixed, ...change });
-        expect(Math.abs(restored(l1, edge, l2, "y") - startOf(l2, 3, "y") - (edge - start))).toBeLessThan(1);
+        expect(Math.abs(restored(l1, edge, l2, "y") - startOf(l2, 3) - (edge - start))).toBeLessThan(1);
       }
     }
   });
 
   it("keeps a page's top where it was when the edge is inside its row, above that shorter first page", () => {
     const l1 = layoutPages(mixed), edge = box(l1, 3).y - 12;
-    expect(edge).toBeGreaterThan(startOf(l1, 3, "y")); // inside the row: page 4, the taller, starts above the edge
+    expect(edge).toBeGreaterThan(startOf(l1, 3)); // inside the row: page 4, the taller, starts above the edge
     expect(anchorAt(l1, edge)).toEqual({ page: 3, fy: 0 });
     for (const change of [{ zoom: 2 }, { rotation: 90 as const }]) {
       const l2 = layoutPages({ ...mixed, ...change });
@@ -526,7 +527,7 @@ describe("the gap before a row through a zoom or rotation", () => {
   });
 
   it("restores from the anchor page when the row it was noted in is regrouped", () => {
-    const l1 = layoutPages(mixed), edge = startOf(l1, 3, "y") - 6, below = box(l1, 3).y - edge;
+    const l1 = layoutPages(mixed), edge = startOf(l1, 3) - 6, below = box(l1, 3).y - edge;
     expect(below).toBeCloseTo(167.63, 1); // 6 px of gap plus page 3's 161.63 px inside its row
     const l2 = layoutPages({ ...mixed, spread: "none" });
     expect(rowOf(l2, 3).map((b) => b.page)).toEqual([3]);

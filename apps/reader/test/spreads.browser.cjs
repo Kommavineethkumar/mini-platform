@@ -167,11 +167,12 @@ run('spreads', async ({ page, openDoc, goto, topOf, until, widthOf, zoomMenu, se
       await reports(`B5: horizontal, after a jump to page ${DEEP}`, DEEP);
       for (const item of ['Two pages', 'Two pages, cover alone', 'Off']) {
         await viewMenu(item);
-        await until(`B5: horizontal, after "${item}", page ${DEEP} to be on screen and drawn`,
-          (k) => window.__v.inView(window.__v.pageEl(k)) && window.__v.sharp(k), DEEP);
+        await until(`B5: horizontal, after "${item}", page ${DEEP} to be at the pane's leading edge along x and drawn`,
+          (k) => window.__v.lead('x') === k && window.__v.inView(window.__v.pageEl(k)) && window.__v.sharp(k), DEEP)
+          .catch(async (e) => { throw new Error(`${e.message}: page ${await leadPage('x')} leads along x`); });
         await reports(`B5: horizontal, after "${item}"`, DEEP);
+        assert.equal(await leadPage('x'), DEEP, `B5: horizontal, after "${item}", page ${DEEP} is at the pane's leading edge`);
       }
-      assert.equal(await leadPage('x'), DEEP, `B5: horizontal, with spreads off, page ${DEEP} is at the pane's leading edge`);
     } finally {
       await viewMenu('Vertical');
     }
@@ -202,23 +203,29 @@ run('spreads', async ({ page, openDoc, goto, topOf, until, widthOf, zoomMenu, se
       const a = window.__v.pageEl(k - 1)?.getBoundingClientRect(), b = window.__v.pageEl(k)?.getBoundingClientRect();
       return window.__v.lead('y') === k - 1 && !!a && !!b && Math.abs(a.top - b.top) <= 1 && a.right <= b.left;
     }, DEEP);
-    const step = await page.evaluate(() => {
+    await page.evaluate(() => {
       const el = document.querySelector('.stage');
       window.__steps = 0;
       window.__step = () => { window.__steps++; };
       el.addEventListener('scroll', window.__step, { passive: true });
-      el.scrollTop += 60;
-      return el.scrollTop;
     });
-    await reports('B7: after a one-step scroll into the row', DEEP - 1);
-    const after = await page.evaluate(() => ({ top: document.querySelector('.stage').scrollTop, steps: window.__steps }));
-    assert.deepEqual(after, { top: step, steps: 1 }, `B7: the scroll was one step and did not move again before the report ${JSON.stringify(after)}`);
     try {
+      const step = await page.evaluate(() => {
+        const el = document.querySelector('.stage');
+        el.scrollTop += 60;
+        return el.scrollTop;
+      });
+      await reports('B7: after a one-step scroll into the row', DEEP - 1);
+      const after = await page.evaluate(() => ({ top: document.querySelector('.stage').scrollTop, steps: window.__steps }));
+      assert.deepEqual(after, { top: step, steps: 1 }, `B7: the scroll was one step and did not move again before the report ${JSON.stringify(after)}`);
       await page.setViewportSize(NARROW);
       await keeps('B7: resized to 600 px after the scroll', DEEP - 1);
     } finally {
       await page.setViewportSize(WIDE);
-      await page.evaluate(() => { document.querySelector('.stage').removeEventListener('scroll', window.__step); });
+      await page.evaluate(() => {
+        document.querySelector('.stage').removeEventListener('scroll', window.__step);
+        delete window.__step;
+      });
     }
   } finally {
     await page.setViewportSize(size);

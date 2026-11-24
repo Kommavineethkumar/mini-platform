@@ -213,6 +213,9 @@ const pagesOf = (row: PageBox[]): number[] => row.map((b) => b.page).sort((x, y)
 
 const samePages = (a: number[], b: number[]): boolean => a.length === b.length && a.every((p, i) => p === b[i]);
 
+/** The top of `row`: the top of its tallest box. */
+const topOf = (row: PageBox[]): number => Math.min(...row.map((b) => b.y));
+
 /**
  * A position along the scroll axis: an anchor and `d`, the remainder in px from the anchor's page when the edge is
  * outside it. Along y, when the edge is at or before the start of the anchor's row (the top of its tallest box: in the gap
@@ -233,8 +236,8 @@ export interface AltSpot extends Spot { row: number[] }
 export function spotAt(l: Layout, edge: number, axis: "x" | "y" = "y"): Spot {
   const at = finite(edge, 0), a = anchorAt(l, at, axis), d = at - along(l, a, axis);
   if (axis !== "y" || a.fy !== 0) return { a, d };
-  const row = rowWith(l, a.page), top = Math.min(...row.map((b) => b.y));
-  return at <= top ? { a, d, start: { row: pagesOf(row), d: at - top } } : { a, d };
+  const row = rowWith(l, a.page);
+  return row.length > 0 && at <= topOf(row) ? { a, d, start: { row: pagesOf(row), d: at - topOf(row) } } : { a, d };
 }
 
 /**
@@ -243,7 +246,7 @@ export function spotAt(l: Layout, edge: number, axis: "x" | "y" = "y"): Spot {
  */
 export function edgeOf(l: Layout, s: Spot, axis: "x" | "y" = "y"): number {
   const row = s.start && axis === "y" ? rowWith(l, s.a.page) : [];
-  if (s.start && row.length > 0 && samePages(pagesOf(row), s.start.row)) return Math.min(...row.map((b) => b.y)) + s.start.d;
+  if (s.start && row.length > 0 && samePages(pagesOf(row), s.start.row)) return topOf(row) + s.start.d;
   return along(l, s.a, axis) + s.d;
 }
 
@@ -268,8 +271,8 @@ export type Chosen = { kind: "at"; s: Spot } | { kind: "alt"; s: AltSpot };
  * relayout that keeps the rows (zoom, rotation, any other resize) restores exactly as before. The test is whether the
  * reported page's row has new members; with at most two pages in a row that is the same as "the anchor and the reported
  * page are now in different rows". `alt` counts only if it was noted for `reported`, the page reported now: one noted
- * for another page (the report moved on after the note) is ignored, and `at` is used as before `alt` existed. `kind`
- * says which of the two it is.
+ * for another page (the report moved on after the note) is ignored, and `at` is used. `kind` says which of the two it
+ * is.
  */
 export function spotFor(l: Layout, at: Spot, alt: AltSpot | undefined, reported: number): Chosen {
   const row = alt && alt.a.page === reported ? rowWith(l, alt.a.page) : [];

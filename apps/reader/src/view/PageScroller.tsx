@@ -80,10 +80,11 @@ function nearestPages(centre: number, pages: number, count: number): Set<number>
 }
 
 /** A reading position: the page at the pane's leading edge (its top; its left when scrolling horizontally), how far into
- *  that page the edge is (`fy`, a fraction along the axis), and `d`, the remainder when the edge is in a gap or margin
- *  (along y, also from the row's start when the edge is before it: `Spot`). Along y, `alt` is the same edge measured on
- *  the reported page when that page is in the leading row but is not the anchor's (`readingAt`); `restore` uses it only
- *  on a layout that regroups that page's row, and only while that page is still the one reported (`spotFor`). */
+ *  that page the edge is (`fy`, a fraction along the axis), and `d`, the remainder in px when the edge is outside that
+ *  page: in a gap or margin, or inside its row above a shorter first page (along y, also from the row's start when the
+ *  edge is at or before it: `Spot`). Along y, `alt` is the same edge measured on the reported page when that page is in
+ *  the leading row but is not the anchor's (`readingAt`); `restore` uses it only on a layout that regroups that page's
+ *  row, and only while that page is still the one reported (`spotFor`). */
 interface Reading extends Spot { axis: "x" | "y"; alt?: AltSpot }
 
 export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, onShownZoom, handle }: PageScrollerProps) {
