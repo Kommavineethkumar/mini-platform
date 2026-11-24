@@ -139,7 +139,8 @@ The stylesheet dialect:
 The stylesheet lives inside `theme.json` as text, not as a second file, so a person's own pack stays one file.
 
 Not built: the rest of the placeable parts of tier 2 (app switcher as strip or fan; lists as card, shelf or drawer;
-field position; working signal; narrow-window rule), the `working` state, and `extends`.
+field position; where the working signal sits; narrow-window rule). See the sections added below for what has since
+been built.
 
 ### Added: `layout.switcher`
 
@@ -149,3 +150,26 @@ field position; working signal; narrow-window rule), the `working` state, and `e
 
 Pearl uses it (`sidebar: rail`, `switcher: island`). It is the same sidebar with the same controls, so the guard that the
 switcher, palette and settings can never be hidden still holds.
+
+### Added: the `working` state
+
+`[data-state~="working"]` on `app` and `pane`. It is on while the app reports that it is busy, in focus or not. The
+shell marks the app's sidebar button and its pane with `data-working`. Night uses it for a brighter lamp.
+
+### Added: `extends`, for a mod
+
+A file can say `"extends": "night"` and give only what it changes:
+
+```json
+{ "kind": "pack", "theme": { "extends": "night", "id": "night-amber", "name": "Night, amber",
+  "tokens": { "dark": { "x-lamp": "#ffb454" } } } }
+```
+
+- It can name a pack that ships with Mini or one the person has already added. It needs its own `id`.
+- `tokens.light`, `tokens.dark` and `layout` are laid over name by name. Every other field replaces the first pack's.
+- The mod is stored as a whole theme file with no `extends`. It passes every check, and a later change to the pack it
+  came from does not reach it.
+- Surfaces the first pack left Mini to work out are fixed values by then. A mod that moves `ground` should give the
+  other surfaces too.
+- `extends` is read only when a file is added (`addUserPack` in `state/themePack.ts`). The packs that ship with Mini
+  are written out in full.

@@ -301,10 +301,34 @@ function saveUserPacks(next: readonly ThemePack[]): void {
 }
 
 /**
+ * A mod: a theme file that says `"extends": "night"` and gives only what it changes. The pack it names (one that ships
+ * with Mini, or one already added) is written out as a file and the mod's fields are laid over it: `tokens.light`,
+ * `tokens.dark` and `layout` name by name, every other field whole. What comes out is an ordinary theme file with no
+ * `extends`, so it goes through every check, and a later change to the pack it came from does not reach it. The
+ * surfaces the first pack left Mini to work out are fixed values by then: a mod that moves `ground` gives the others too.
+ */
+export function extendPack(raw: unknown): { ok: true; file: unknown } | { ok: false; errors: string[] } {
+  if (!isObj(raw) || !isObj(raw.theme) || raw.theme.extends === undefined) return { ok: true, file: raw };
+  const { extends: from, ...given } = raw.theme;
+  const base = typeof from === "string" ? packById(from) : null;
+  if (!base) return { ok: false, errors: [`theme.extends must name a pack you have: ${allPacks.value.map((p) => p.id).join(", ")}`] };
+  if (given.id === base.id) return { ok: false, errors: [`theme.id must differ from the pack it extends ("${base.id}")`] };
+  const b = packFile(base).theme;
+  const over = (a: unknown, c: unknown): unknown => (c === undefined ? a : isObj(a) && isObj(c) ? { ...a, ...c } : c);
+  const bt = isObj(b.tokens) ? b.tokens : {};
+  const gt = given.tokens;
+  const tokens = gt === undefined ? bt : isObj(gt) ? { ...gt, light: over(bt.light, gt.light), dark: over(bt.dark, gt.dark) } : gt;
+  return { ok: true, file: { kind: raw.kind, theme: { ...b, ...given, layout: over(b.layout, given.layout), tokens } } };
+}
+
+/**
  * Add a person's own pack from a theme file. It passes the same checks as a built-in. A file with the id of a pack already
  * added replaces that pack; the id of a built-in is refused, so a mod is always its own entry.
  */
-export function addUserPack(raw: unknown): PackResult {
+export function addUserPack(file: unknown): PackResult {
+  const ext = extendPack(file);
+  if (!ext.ok) return ext;
+  const raw = ext.file;
   const r = parseThemePack(raw);
   if (!r.ok) return r;
   if (BUILTIN_PACKS.some((p) => p.id === r.pack.id)) return { ok: false, errors: [`theme.id "${r.pack.id}" is a pack that ships with Mini; give your pack another id`] };

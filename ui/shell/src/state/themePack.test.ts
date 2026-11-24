@@ -210,3 +210,43 @@ describe("putting a pack on the page", () => {
     expect(themePackPref.value).toBeNull();
   });
 });
+
+describe("a mod of another pack", () => {
+  const mod = (theme: Record<string, unknown>): unknown => ({ kind: "pack", theme });
+
+  it("gives only what it changes and keeps the rest", () => {
+    const r = addUserPack(mod({ extends: "night", id: "night-amber", name: "Night, amber", tokens: { dark: { "x-lamp": "#ffb454" } } }));
+    if (!r.ok) throw new Error(r.errors.join("; "));
+    const night = packById("night");
+    expect(r.pack.dark.x["x-lamp"]).toBe("#ffb454");
+    expect(r.pack.dark.ground).toBe(night?.dark.ground);
+    expect(r.pack.light).toEqual(night?.light);
+    expect(r.pack.layout).toEqual(night?.layout);
+    expect(r.pack.style).toBe(night?.style);
+    // What is kept is a whole theme file: `extends` is gone, so the mod no longer depends on Night.
+    expect(packFile(r.pack).theme).not.toHaveProperty("extends");
+    expect(dropUserPack("night-amber")).toBe(true);
+  });
+  it("lays layout over name by name", () => {
+    const r = addUserPack(mod({ extends: "pearl", id: "pearl-dock", name: "Pearl, docked", layout: { switcher: "dock" } }));
+    if (!r.ok) throw new Error(r.errors.join("; "));
+    expect(r.pack.layout).toEqual({ ...packById("pearl")?.layout, switcher: "dock" });
+    expect(dropUserPack("pearl-dock")).toBe(true);
+  });
+  it("still passes every check", () => {
+    const r = addUserPack(mod({ extends: "night", id: "night-dim", name: "Night, dim", tokens: { dark: { ink: "#0a0a0a" } } }));
+    expect(r.ok).toBe(false);
+  });
+  it("must name a pack that exists, and take its own id", () => {
+    const none = addUserPack(mod({ extends: "sepia", id: "mine", name: "Mine" }));
+    expect(none.ok ? [] : none.errors).toEqual([expect.stringContaining("theme.extends must name a pack you have: night")]);
+    const same = addUserPack(mod({ extends: "night", name: "Night again" }));
+    expect(same.ok).toBe(false);
+    const own = addUserPack(mod({ extends: "night", id: "night", name: "Night again" }));
+    expect(own.ok ? [] : own.errors).toEqual(['theme.id must differ from the pack it extends ("night")']);
+  });
+  it("is not part of a file read on its own", () => {
+    const r = parseThemePack(mod({ ...(packFile(BUILTIN_PACKS[0] as ThemePack).theme), extends: "night" }));
+    expect(r.ok ? [] : r.errors).toEqual(["theme.extends is not part of a theme file"]);
+  });
+});
