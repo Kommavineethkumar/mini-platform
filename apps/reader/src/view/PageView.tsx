@@ -2,7 +2,7 @@
 // canvas in Light mode; Dark, Sepia and HDR are CSS filters on the already drawn canvas (no re-render). A page that
 // stops being live gives its canvas back (`width = 0`), so a 300-page book never holds 300 canvases. Find hits are marked
 // over the picture from the same text items the text layer was built from.
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import type { Rotation } from "../core";
 import { loadPdfEngine, pageItemsOf, type PageItems, type PdfDocument, type PdfPage, type PdfRenderTask } from "../pdf";
@@ -125,10 +125,14 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
   const matches = useMemo(() => (textNow && findOn ? findInItems(textNow.items, query, { matchCase, wholeWord }) : null),
     [textNow, findOn, query, matchCase, wholeWord]);
   const [marks, setMarks] = useState<MarkRect[]>(NO_MARKS);
-  useEffect(() => {
+  // Measured before the paint, so no frame shows marks for text that has gone (a redraw clearing the text layer, a new
+  // generation) or for an earlier `current`: once painted, the marks are those of the props.
+  useLayoutEffect(() => {
     const el = pageRef.current;
     setMarks(matches && matches.length > 0 && textNow && el ? marksFor(textNow.divs, matches, current, el) : NO_MARKS);
   }, [matches, textNow, current]);
+  // Only over the picture they were measured on: a turn, or a picture given up for a redraw, takes them off with it.
+  const shownMarks = live && !failed && drawn ? marks : NO_MARKS;
 
   // The page's size at scale 1 (its own /Rotate applied, the person's rotation not), whether or not it is drawn.
   useEffect(() => {
@@ -278,7 +282,7 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
     <div ref={pageRef} class={`page${drawn ? " drawn" : ""}`} data-page={n} role="group" aria-label={`Page ${label}`} style={boxStyle(box) as never}>
       <canvas ref={canvasRef} style={canvasStyle} role="img" aria-label={`Page ${label} of the PDF as an image. Switch to the reading view for text.`} />
       {/* Under the text layer, so selection and links stay on top; only while the page shows its picture and text. */}
-      {live && !failed && marks.length > 0 && <MarksLayer rects={marks} />}
+      {shownMarks.length > 0 && <MarksLayer rects={shownMarks} />}
       <div class="textLayer" ref={textRef} />
       {/* Only while live and not failed: a page that is not live has given up its canvas and text, and a failed page
           shows an error box, so its anchors would be click and Tab targets over nothing the reader can see. The links

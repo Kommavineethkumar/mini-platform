@@ -762,6 +762,54 @@ describe("PageView find marks", () => {
     expect(s.el().querySelectorAll(".textLayer span")).toHaveLength(2);
   });
 
+  it("takes the marks off a page as it turns or changes generation, and marks the new text layer once it is in", async () => {
+    const s = await drawn(lines("needle"));
+    expect(rows()).toEqual([0]);
+    await at(s, 1, find("needle"), { rotation: 90 });
+    expect(s.el().querySelector(".marksLayer")).toBeNull();
+    await flush();
+    expect(s.el().querySelector(".marksLayer")).toBeNull();
+    s.draws[1]!.finish();
+    await flush();
+    expect(rows()).toEqual([0]);
+    await at(s, 1, find("needle"), { rotation: 90, gen: 2 });
+    expect(s.el().querySelector(".marksLayer")).toBeNull();
+    await flush();
+    s.draws[2]!.finish();
+    await flush();
+    expect(rows()).toEqual([0]);
+  });
+
+  it("never paints a frame with marks over a page whose picture or text layer is gone", async () => {
+    const s = await drawn(lines("needle"));
+    const seen: string[] = [];
+    const look = (where: string) => {
+      const el = s.el();
+      if (el.querySelector(".marksLayer") && (!el.classList.contains("drawn") || !el.querySelector(".textLayer span"))) seen.push(where);
+    };
+    // Effects run after a paint: look at the page as it was painted, just before they run.
+    options.requestAnimationFrame = (cb) => { setTimeout(() => { look("frame"); cb(); }, 0); };
+    // A new generation: the page as rendered, before any effect.
+    await act(() => { s.at(1, { find: find("needle"), gen: 2 }); look("new generation"); });
+    await flush();
+    s.draws[1]!.finish();
+    await flush();
+    expect(rows()).toEqual([0]);
+    // A zoom keeps the picture up, and its redraw clears the text layer and reads the text again (held here).
+    let release!: (c: PdfTextContent) => void;
+    s.getTextContent.mockImplementationOnce(() => new Promise<PdfTextContent>((r) => { release = r; }));
+    await at(s, 2, find("needle"), { gen: 2 });
+    await flush();
+    s.draws[2]!.finish();
+    await flush();
+    expect(s.drawn()).toBe(true);
+    expect(s.el().querySelector(".marksLayer")).toBeNull();
+    release(lines("needle"));
+    await flush();
+    expect(rows()).toEqual([0]);
+    expect(seen).toEqual([]);
+  });
+
   it("builds no text layer for a draw cancelled while the text is being read", async () => {
     const s = setup();
     let release!: (c: PdfTextContent) => void;
