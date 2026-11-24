@@ -269,7 +269,7 @@ Built from three sources: the apps/ directories and manifests, the per-prompt cl
 | PO-24 | Project access: the Portal admin UI for the access explanation and preview/apply (P30) | none | not run | none | unproven | No script. Portal UI exists (apps/portal/src/sections/ProjectAccess.tsx); not driven. |
 | PO-25 | Device policy: the Portal admin form for device approval and policy | none | not run | none | unproven | No script. Form exists (apps/portal/src/sections/Devices.tsx); not driven. |
 | PO-26 | Hosting: the shipped CLI and a real deployment as a closed server and as shared hosting | none | not run | none | unproven | No script. PL-55 names hosting.rs, a Rust test of the in-process flag only. |
-| PO-27 | Live refresh: an open Portal screen updates when the server announces a change, without a reload | partner-review.e2e.mjs › a server-side change appears on Alice's open Portal Home without a reload, and no 'Illegal invocation' console error | not run | e2e | fixed | Row added in Task 11c; no check existed at baseline. Before the fix (commit 93ce7379) no open Portal screen refreshed in a browser: the coalescer called setTimeout as a method and Chrome threw "Illegal invocation" (WKWebView threw too, seen with a Swift probe, not in the Mini app). The check fails on the Portal package without the fix and passed 10 of 10 runs with it. Seen on Home with a new task only; other sections share the same coalescer but are not driven. |
+| PO-27 | Live refresh: the Portal's open Home screen shows a task created on the server, without a reload (other screens and scopes not driven) | partner-review.e2e.mjs › a server-side change appears on Alice's open Portal Home without a reload, and no 'Illegal invocation' console error | not run | e2e | fixed | Row added in Task 11c; no check existed at baseline. Before the fix (commit 93ce7379) no Portal screen that relies on the coalescer refreshed in a browser (Portal Messages has its own timer and did, which is how CO-18 passed): the coalescer called setTimeout as a method and Chrome threw "Illegal invocation" (WKWebView threw too, seen with a Swift probe, not in the Mini app). The check fails on the Portal package without the fix and passed 10 of 10 runs with it. Seen on Home with a new task only; other sections share the same coalescer but are not driven: Projects, ProjectSheet, Roadmap, Shared, ProjectHome, CollaborationInbox, BlockedEscalation, People, session reloads, the Island, refresh after the screen was hidden, resync, and the Mini desktop app's WKWebView (open-items.md). Existing rows checked in the Task 11c review: PO-19, PO-21, CO-02, CO-13, CO-20, CO-21 are proven by scripts that reload or navigate before asserting, so their status did not depend on this fault. |
 
 ## Collaboration
 
@@ -427,9 +427,9 @@ Built from three sources: the apps/ directories and manifests, the per-prompt cl
 
 Counted by script from the tables above, after the last edit.
 
-- Total rows: 362
-- By status: blocked 0, fixed 6, hidden 1, unproven 236, verified 119 (`fixed` counts with `verified` for the release cut)
-- By kind of proof: e2e 120, none 224, test 18
+- Total rows: 363
+- By status: blocked 0, fixed 7, hidden 1, unproven 236, verified 119 (`fixed` counts with `verified` for the release cut)
+- By kind of proof: e2e 121, none 224, test 18
 
 - Rows with no e2e script (script column is `none` or a Rust/vitest test), by area:
   - Shell and host: 29
