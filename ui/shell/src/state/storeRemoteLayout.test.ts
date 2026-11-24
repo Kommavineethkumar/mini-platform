@@ -24,7 +24,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", async (url: string, init?: { method?: string }) => {
     const path = String(url).replace(/^https?:\/\/[^/]+/, "");
     calls.push(`${init?.method ?? "GET"} ${path}`);
-    const body = responses[path.split("?")[0]!] ?? [];
+    const body = responses[path.split("?")[0] ?? ""] ?? [];
     return { ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify(body) };
   });
 });
@@ -65,6 +65,42 @@ describe("device-local layout scope", () => {
     await s.init().catch(() => undefined);
     expect(s.status.value?.relaySession).toBe("mrs_2");
     expect(s.relayFollowHostApps.value).toBe(true);
+  });
+
+  it("an environment id with other characters falls back to the session id", async () => {
+    for (const id of ["env.abc", "env/abc", ""]) {
+      mem.clear();
+      vi.resetModules();
+      win.__MINI__ = { token: "t", hostUrl: "http://x", environment: { id, name: "Studio", kind: "remote" } };
+      const s = await loadedStore("mrs_1");
+      await s.writeWorkspaceLayout("ws_2", layoutOf("dev.mini.notes") as never);
+      expect(mem.get("mini.relay.layout.mrs_1.ws_2")).toContain("dev.mini.notes");
+      s.setRelayFollowHostApps("mrs_1", true);
+      expect(mem.get("mini.relay.follow.mrs_1")).toBe("true");
+    }
+  });
+
+  it("writing another workspace's layout in a remote window uses the environment's key", async () => {
+    remoteWindow();
+    const s = await loadedStore("mrs_1");
+    calls.length = 0;
+    await s.writeWorkspaceLayout("ws_other", layoutOf("dev.mini.editor") as never);
+    expect(mem.get("mini.relay.layout.env_abc.ws_other")).toContain("dev.mini.editor");
+    expect(calls.some((c) => c.startsWith("PUT /api/v1/layout"))).toBe(false);
+  });
+
+  it("moving a view to another workspace reads the target from the environment's key", async () => {
+    remoteWindow();
+    mem.set("mini.relay.layout.env_abc.ws_2", JSON.stringify({ mode: "1", panes: [{ id: "v_ed", appId: "dev.mini.editor", viewId: "main", slot: "pane" }], dock: null, sidebarPanel: null }));
+    const s = await loadedStore("mrs_1");
+    s.layout.value = { mode: 1, items: [{ id: "v_notes", appId: "dev.mini.notes", viewId: "main", slot: "pane" }] };
+    calls.length = 0;
+    await s.moveToWorkspace("v_notes", "ws_2", "Second");
+    const saved = mem.get("mini.relay.layout.env_abc.ws_2") ?? "";
+    expect(saved).toContain("dev.mini.editor");
+    expect(saved).toContain("dev.mini.notes");
+    expect(calls.some((c) => c.startsWith("GET /api/v1/layout"))).toBe(false);
+    expect(calls.some((c) => c.startsWith("PUT /api/v1/layout"))).toBe(false);
   });
 
   it("a browser over Relay still uses the session id", async () => {

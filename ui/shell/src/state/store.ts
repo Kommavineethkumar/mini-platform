@@ -66,7 +66,7 @@ export function setRelayFollowHostApps(sid: string, enabled: boolean) {
  */
 function deviceScope(sid: string): string {
   const env = mini()?.environment;
-  return env?.kind === "remote" && env.id ? env.id : sid;
+  return env?.kind === "remote" && /^[A-Za-z0-9_-]+$/.test(env.id) ? env.id : sid;
 }
 /** The device-local scope of this window's layout (null when it is not over Relay: the host keeps the layout then). */
 const layoutScope = (): string | null => {
