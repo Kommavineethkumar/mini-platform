@@ -187,6 +187,15 @@ describe("PrintDialog: preparing", () => {
     expect(document.activeElement).not.toBe(dialog());
   });
 
+  it.each(["unavailable", "failed"] as const)("keeps focus inside the dialog when preparing ends as %s", async (phase) => {
+    await show(preparing(0));
+    await act(async () => { button("Cancel")!.focus(); });
+    expect(document.activeElement).toBe(button("Cancel"));
+    await show({ state: { phase } });
+    expect(dialog().contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).not.toBe(dialog());
+  });
+
   it("has only Cancel in the footer", async () => {
     await show(preparing(0));
     expect(buttons().map((b) => b.textContent?.trim())).toEqual(["Cancel"]);

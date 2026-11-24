@@ -235,6 +235,8 @@ run('print', async ({ page, openDoc, until, goto, reports, readerInfo, percent }
     await chooseRadio('Current page');
     await printButton().click();
     await until('P7: the unavailable message', (s) => /isn't available/.test(document.querySelector(`${s} [role="alert"]`)?.textContent ?? ''), DIALOG);
+    // The dialog moves focus in an effect after the phase changes: wait on the state, not a sleep.
+    await until('P7: focus inside the dialog, not on the page body', (s) => document.activeElement !== document.body && document.querySelector(s).contains(document.activeElement), DIALOG);
     assert.ok(await prints() >= 1, 'P7: the engine did ask the browser to print');
     const [download] = await Promise.all([page.waitForEvent('download'), page.click(`${DIALOG} button:text-is("Save a copy")`)]);
     assert.equal(download.suggestedFilename(), 'long.pdf', 'P7: Save a copy offers the document');
