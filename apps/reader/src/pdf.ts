@@ -48,7 +48,6 @@ export interface PdfPage {
   readonly rotate: number;
   getViewport(o: { scale: number; rotation?: number }): PdfViewport;
   getTextContent(): Promise<PdfTextContent>;
-  streamTextContent(): ReadableStream;
   /** The page's annotations; untrusted, so read only through `linksOf`. */
   getAnnotations(): Promise<PdfAnnotation[]>;
   render(o: { canvasContext: CanvasRenderingContext2D; viewport: PdfViewport; transform?: number[] }): PdfRenderTask;

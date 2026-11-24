@@ -99,7 +99,6 @@ function slowDoc(rotate = 0) {
         convertToViewportRectangle: ([x1, y1, x2, y2]) => [...point(x1, y1), ...point(x2, y2)],
       };
     },
-    streamTextContent: () => ({}) as ReadableStream,
     getTextContent,
     getAnnotations,
     render: ({ canvasContext, viewport }: { canvasContext: { canvas: HTMLCanvasElement }; viewport: PdfViewport }) => {
