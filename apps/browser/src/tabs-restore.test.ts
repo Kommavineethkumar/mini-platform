@@ -4,6 +4,7 @@
 // `browser.tabs`. A saved value that is corrupt or larger than storage.kv keeps must not throw: the Browser starts with no
 // tabs (the Start page) and the next change saves a good value over it.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MAX_SAVED_TABS_BYTES, restoreTabs } from "./core/tabs";
 import { KV } from "./core/types";
 
 type State = typeof import("./state");
@@ -40,6 +41,27 @@ describe("tabs come back after a restart", () => {
     expect(shown(after.S)).toEqual(want);
     expect(after.S.tabs.value.activeId).toBe("b");
     expect(after.S.activeTab.value?.title).toBe("Beta");
+  });
+});
+
+describe("per-project profiles", () => {
+  it("come back after a restart: the profile list, the profile new tabs use, and each tab's own profile", async () => {
+    const before = await start();
+    const P = await import("./profiles");
+    const acme = await P.ensureProfile({ id: "proj-acme", name: "Acme", orgName: "Org" });
+    await P.chooseNewTabIdentity({ kind: "project", key: acme.key });
+    await P.openIn("https://acme.example/", { kind: "project", key: acme.key });
+    await P.openIn("https://me.example/", { kind: "personal" });
+    // A tab stores its profile as `project-<key>` (core/identity.ts profileField); a personal tab has none.
+    expect(before.S.tabs.value.tabs.map((t) => [t.url, t.profile ?? null])).toEqual([["https://acme.example/", `project-${acme.key}`], ["https://me.example/", null]]);
+
+    const after = await start();
+    const P2 = await import("./profiles");
+    const PS = await import("./profileState");
+    await P2.loadProfiles();
+    expect(PS.profiles.value.map((p) => [p.key, p.projectId, p.name])).toEqual([[acme.key, "proj-acme", "Acme"]]);
+    expect(PS.newTabIdentity.value).toEqual({ kind: "project", key: acme.key });
+    expect(after.S.tabs.value.tabs.map((t) => [t.url, t.profile ?? null])).toEqual([["https://acme.example/", `project-${acme.key}`], ["https://me.example/", null]]);
   });
 });
 
@@ -115,6 +137,21 @@ describe("a corrupt or oversized saved value", () => {
     expect(after.S.tabs.value.activeId).toBeNull();
     await after.S.dispatch({ type: "open", id: "fresh", url: "https://fresh.example/", now: 5 });
     expect(after.S.tabs.value.tabs.map((t) => t.id)).toEqual(["fresh"]);
+  });
+
+  it("a tab whose group is missing (or was dropped as malformed) comes back ungrouped; a tab in a kept group stays in it", () => {
+    const r = restoreTabs({ tabs: [{ ...good, id: "a", group: "g" }, { ...good, id: "b", group: "bad" }, { ...good, id: "c", group: "gone" }], groups: [{ id: "g", name: "G" }, { id: 7, name: "bad" }, { id: "" }], activeId: "a", rev: 1 }, "shared");
+    expect(r.tabs.map((t) => [t.id, t.group ?? null])).toEqual([["a", "g"], ["b", null], ["c", null]]);
+    expect(r.groups.map((g) => g.id)).toEqual(["g"]);
+  });
+
+  it("measures the 1 MB limit in UTF-8 bytes, as the host does, not in characters", () => {
+    // 400,000 three-byte characters: 400 K characters (under the limit) but 1.2 MB (over it).
+    const wide = { tabs: [{ ...good, title: "世".repeat(400_000) }], groups: [], activeId: "ok", rev: 1 };
+    expect(JSON.stringify(wide).length).toBeLessThan(MAX_SAVED_TABS_BYTES);
+    expect(restoreTabs(wide, "shared").tabs).toEqual([]);
+    const fits = { tabs: [{ ...good, title: "世".repeat(300_000) }], groups: [], activeId: "ok", rev: 1 };
+    expect(restoreTabs(fits, "shared").tabs.map((t) => t.title.length)).toEqual([300_000]);
   });
 
   it("a corrupt private list does not stop a second Browser view from starting", async () => {

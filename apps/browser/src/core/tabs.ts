@@ -36,15 +36,17 @@ function restoreTab(raw: unknown): Tab | null {
 const restoreGroup = (raw: unknown): Group | null =>
   isObj(raw) && str(raw.id) && raw.id ? { id: raw.id, name: str(raw.name) ? raw.name : "", color: str(raw.color) ? raw.color : GROUP_COLORS[0], collapsed: raw.collapsed === true } : null;
 
+/** The saved value's size as the host measures it: the bytes of its UTF-8 JSON (kv.rs `serde_json::to_vec`), not its UTF-16 length. */
 function savedSize(raw: unknown): number {
-  try { return JSON.stringify(raw)?.length ?? 0; } catch { return Infinity; }
+  try { return new TextEncoder().encode(JSON.stringify(raw) ?? "").length; } catch { return Infinity; }
 }
 
 /**
  * A saved tab list read back from storage.kv, checked, never throwing. `kind` picks the list: `"shared"` (`browser.tabs`) never
  * gives back a private tab, `"private"` (`browser.private`) only private ones. A value that is not a saved tab list, or is larger
  * than storage.kv keeps, gives no tabs (the Browser shows its Start page). Entries that are not tabs, and later tabs that repeat
- * an id, are dropped; the rest keep their order. `activeId` is kept only when it names a restored tab.
+ * an id, are dropped; the rest keep their order. A tab whose group was not restored is ungrouped. `activeId` is kept only when it
+ * names a restored tab.
  */
 export function restoreTabs(raw: unknown, kind: "shared" | "private"): TabsState {
   if (!isObj(raw) || !Array.isArray(raw.tabs) || savedSize(raw) > MAX_SAVED_TABS_BYTES) return emptyTabs();
@@ -56,7 +58,13 @@ export function restoreTabs(raw: unknown, kind: "shared" | "private"): TabsState
     tabs.push(t);
   }
   const groupIds = new Set<string>();
-  const groups = (Array.isArray(raw.groups) ? raw.groups : []).map(restoreGroup).filter((g): g is Group => !!g && !groupIds.has(g.id) && !!groupIds.add(g.id));
+  const groups: Group[] = [];
+  for (const g of (Array.isArray(raw.groups) ? raw.groups : []).map(restoreGroup)) {
+    if (!g || groupIds.has(g.id)) continue;
+    groupIds.add(g.id);
+    groups.push(g);
+  }
+  for (const t of tabs) if (t.group != null && !groupIds.has(t.group)) t.group = null;
   const activeId = str(raw.activeId) && seen.has(raw.activeId) ? raw.activeId : null;
   return { tabs, groups, activeId, rev: num(raw.rev) && raw.rev >= 0 ? raw.rev : 0 };
 }
