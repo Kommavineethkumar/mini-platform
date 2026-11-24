@@ -21,6 +21,8 @@ if (typeof window !== "undefined") {
     if (ev.key === "Escape") {
       if (!leaveForm) return;
       ev.stopImmediatePropagation();
+      // An Escape that ends an IME composition belongs to the input method: the form and the menu both stay.
+      if (ev.isComposing) return;
       ev.preventDefault();
       leaveForm();
     } else if (FORM_KEYS.has(ev.key)) {
@@ -36,7 +38,7 @@ const messageOf = (e: unknown, fallback: string): string => {
   return typeof m === "string" && m ? m : fallback;
 };
 
-function AddForm({ onDone }: { onDone: () => void }) {
+function AddForm({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
   const [name, setName] = useState("");
   const [link, setLink] = useState("");
   const [nameError, setNameError] = useState("");
@@ -80,7 +82,7 @@ function AddForm({ onDone }: { onDone: () => void }) {
       <Field label="Pairing link" value={link} mono disabled={busy} error={linkError} onInput={setLink} onEnter={() => void submit()} />
       <div class="env-actions">
         <Button type="submit" kind="primary" size="sm" disabled={busy}>Add</Button>
-        <Button kind="ghost" size="sm" onClick={onDone}>Cancel</Button>
+        <Button kind="ghost" size="sm" onClick={onCancel}>Cancel</Button>
       </div>
     </form>
   );
@@ -110,10 +112,21 @@ export function EnvironmentList({ onClose }: { onClose: () => void }) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [rowMenu, setRowMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const group = useRef<HTMLFieldSetElement>(null);
+  // Escape or Cancel leaves the form for the list: focus goes back to "+ Add environment…", not to `body`.
+  const refocusAdd = useRef(false);
+  const leave = () => { refocusAdd.current = true; setAdding(false); };
 
   useLayoutEffect(() => {
-    if (!adding) return;
-    leaveForm = () => setAdding(false);
+    if (!adding) {
+      if (refocusAdd.current) {
+        refocusAdd.current = false;
+        const items = group.current?.querySelectorAll<HTMLElement>(':scope > [role="menuitem"]');
+        items?.[items.length - 1]?.focus();
+      }
+      return;
+    }
+    leaveForm = leave;
     return () => { leaveForm = null; };
   }, [adding]);
 
@@ -160,9 +173,9 @@ export function EnvironmentList({ onClose }: { onClose: () => void }) {
 
   return (
     <>
-      <fieldset aria-label="Environment" class="env-group">
+      <fieldset ref={group} aria-label="Environment" class="env-group">
         <div class="sb-mh">Environment</div>
-        {adding ? <AddForm onDone={() => setAdding(false)} /> : (
+        {adding ? <AddForm onDone={() => setAdding(false)} onCancel={leave} /> : (
           <>
             {rows.map((env) => (
               <EnvRow key={env.id} env={env} error={errors[env.id]} busy={busyId === env.id} onChoose={() => void choose(env)}

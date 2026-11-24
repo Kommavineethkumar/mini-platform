@@ -272,6 +272,24 @@ describe("the add form inside the real menu Popover", () => {
     expect(document.querySelector("form")).toBeNull();
     expect(byText("+ Add environment", document)).toBeTruthy();
     expect(onClose).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(byText("+ Add environment", document));
+  });
+
+  test("Escape that ends an IME composition keeps the form, its text and the menu", async () => {
+    const onClose = await openForm();
+    const name = field("Name", document);
+    await type(name, "にほ");
+    act(() => { name.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", isComposing: true, bubbles: true, cancelable: true })); });
+    expect(document.querySelector("form")).toBeTruthy();
+    expect(field("Name", document).value).toBe("にほ");
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  test("Cancel returns to the list with focus on + Add environment…", async () => {
+    await openForm();
+    await click(byText("Cancel", document));
+    expect(document.querySelector("form")).toBeNull();
+    expect(document.activeElement).toBe(byText("+ Add environment", document));
   });
 
   test("two submits in the same tick add once", async () => {

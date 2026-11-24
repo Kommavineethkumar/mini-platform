@@ -69,8 +69,12 @@ let pending: ((r: SwitchResult) => void) | undefined;
  * may never settle.
  */
 export function switchEnvironment(id: string): Promise<SwitchResult> {
-  if (id === current.value.id) return Promise.resolve({ ok: true });
-  if (!isDesktop()) return Promise.resolve({ ok: false, code: "failed", message: "Switching needs the Mini desktop app." });
+  if (!isDesktop()) {
+    if (id === current.value.id) return Promise.resolve({ ok: true });
+    return Promise.resolve({ ok: false, code: "failed", message: "Switching needs the Mini desktop app." });
+  }
+  // Posted even for the environment this page shows: the desktop may be restoring this window to another one (or
+  // failed to), and only the desktop knows; it answers a switch to what the window already shows at once.
   pending?.({ ok: false, code: "superseded", message: "" });
   return new Promise<SwitchResult>((resolve) => {
     pending = resolve;

@@ -77,9 +77,19 @@ test("switchEnvironment posts environment.switch and resolves with the desktop's
   await expect(next).resolves.toEqual({ ok: true });
 });
 
-test("switchEnvironment to the current environment posts nothing", async () => {
+test("switchEnvironment to the current environment still reaches the desktop", async () => {
+  // The window may be mid-restore to another environment (or its restore failed): only the desktop knows.
   const m = await load();
+  const result = m.switchEnvironment("local");
+  expect(post).toHaveBeenCalledWith(JSON.stringify({ type: "environment.switch", id: "local" }));
+  w.__MINI_SHELL__?.environmentResult?.({ ok: true });
+  await expect(result).resolves.toEqual({ ok: true });
+});
+
+test("outside the desktop, the current environment is ok and another fails, posting nothing", async () => {
+  const m = await load({ desktop: false });
   await expect(m.switchEnvironment("local")).resolves.toEqual({ ok: true });
+  await expect(m.switchEnvironment("env_1")).resolves.toMatchObject({ ok: false, code: "failed" });
   expect(post).not.toHaveBeenCalled();
 });
 
