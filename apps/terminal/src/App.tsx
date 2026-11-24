@@ -160,12 +160,14 @@ export function App() {
   const newLive = useCallback((scheme?: SchemeId, cwd?: string): LiveSession =>
     new LiveSession(screen.current!, { dark: mini.theme === "dark", settings: settingsRef.current, os: OS, hooks: hooks(), ...(scheme ? { scheme } : {}), ...(cwd ? { cwd } : {}) }), [hooks]);
   const link = (id: string) => new PtyLink(mini.wsUrl(`/api/v1/ws/pty/${encodeURIComponent(id)}`));
+  /** A lost socket is reopened to the same id; the host's session list tells "gone" from "host unreachable". */
+  const recover = (id: string) => ({ open: () => link(id), exists: async () => (await mini.pty.list()).some((p) => String(p.id) === id) });
 
   /** Attach (or reattach) to a host session: the host replays its scrollback on connect. */
   const attach = useCallback((id: string) => {
     if (live.current.has(id) || !screen.current) return live.current.get(id);
     const s = newLive(schemes.current[id], sessionsRef.current.find((x) => x.id === id)?.cwd);
-    s.bind(id, link(id));
+    s.bind(id, link(id), recover(id));
     live.current.set(id, s);
     return s;
   }, [newLive]);
@@ -221,7 +223,7 @@ export function App() {
       s.safeFit();
       const created = await mini.pty.spawn(spawnArgs(prof, { cwd: opts.cwd, cols: s.term.cols, rows: s.term.rows, name: opts.name }));
       const id = String(created.id);
-      s.bind(id, link(id));
+      s.bind(id, link(id), recover(id));
       live.current.set(id, s);
       if (prof.scheme) schemes.current[id] = prof.scheme;
       let next = closePane(tabsRef.current, id);

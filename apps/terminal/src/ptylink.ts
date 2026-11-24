@@ -27,12 +27,15 @@ export const ACK_STEP = 32 * 1024;
 /** ... and the remainder after this much quiet. */
 export const IDLE_ACK_MS = 100;
 
+/** Why a link closed: `exit` when the host had said the shell ended, `lost` when the connection went away on its own. */
+export type CloseReason = "exit" | "lost";
+
 export class PtyLink {
   readonly ready: Promise<void>;
   private ws: LinkSocket;
   private dataCbs = new Set<(d: Uint8Array) => void>();
   private exitCbs = new Set<(c: number | null) => void>();
-  private closeCbs = new Set<() => void>();
+  private closeCbs = new Set<(reason: CloseReason) => void>();
   private backlog: Uint8Array[] = [];
   private exited: { code: number | null } | null = null;
   private flow = false;
@@ -42,6 +45,8 @@ export class PtyLink {
   /** Bytes received / acknowledged so far (diagnostics and tests). */
   received = 0;
   acked = 0;
+  /** Frames of any kind received so far (a reattach that gets none has not really come back). */
+  messages = 0;
 
   constructor(url: string, open: (url: string) => LinkSocket = (u) => new WebSocket(u) as unknown as LinkSocket) {
     const ws = (this.ws = open(url));
@@ -51,8 +56,8 @@ export class PtyLink {
     this.ready.catch(() => {});
     ws.onopen = () => opened();
     ws.onerror = () => failed(new Error("Could not open the terminal connection."));
-    ws.onclose = () => { failed(new Error("The terminal connection closed.")); this.closeCbs.forEach((cb) => cb()); };
-    ws.onmessage = (m) => this.message(m.data);
+    ws.onclose = () => { failed(new Error("The terminal connection closed.")); this.closeCbs.forEach((cb) => cb(this.closeReason())); };
+    ws.onmessage = (m) => { this.messages++; this.message(m.data); };
   }
 
   private message(d: unknown): void {
@@ -85,7 +90,8 @@ export class PtyLink {
     return () => { this.dataCbs.delete(cb); };
   }
   onExit(cb: (code: number | null) => void): () => void { this.exitCbs.add(cb); if (this.exited) cb(this.exited.code); return () => { this.exitCbs.delete(cb); }; }
-  onClose(cb: () => void): () => void { this.closeCbs.add(cb); return () => { this.closeCbs.delete(cb); }; }
+  private closeReason(): CloseReason { return this.exited ? "exit" : "lost"; }
+  onClose(cb: (reason: CloseReason) => void): () => void { this.closeCbs.add(cb); return () => { this.closeCbs.delete(cb); }; }
 
   send(data: string | Uint8Array): void { this.raw(typeof data === "string" ? this.enc.encode(data) : data); }
   resize(cols: number, rows: number): void { this.raw(JSON.stringify({ type: "resize", cols, rows })); }
@@ -112,7 +118,7 @@ export class PtyLink {
 
   close(): void {
     if (this.idle !== null) { clearTimeout(this.idle); this.idle = null; }
-    this.ws.onclose = () => this.closeCbs.forEach((cb) => cb());
+    this.ws.onclose = () => this.closeCbs.forEach((cb) => cb(this.closeReason()));
     try { this.ws.close(); } catch { /* ignore */ }
   }
 }
