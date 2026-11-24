@@ -686,7 +686,7 @@ export function App() {
           onClose={closeProperties} />
       )}
       {shortcutsOpen && <Shortcuts onClose={closeShortcuts} />}
-      {printOpen && <PrintDialog page={s.page} pages={s.pages} state={print.state} onPrint={print.start} onCancel={print.cancel} onClose={closePrint} onSaveCopy={() => { closePrint(); copy.start(); }} onRetry={print.reset} />}
+      {printOpen && <PrintDialog page={s.page} pages={s.pages} state={print.state} onPrint={print.start} onCancel={closePrint} onClose={closePrint} onSaveCopy={() => { closePrint(); copy.start(); }} onRetry={print.reset} />}
       <main class="stage" data-mini-region="document" data-mini-region-label="Document" ref={scroller as never} tabIndex={0} aria-label={ready ? `${s.title}, ${view === "reflow" ? "reading view" : "pages"}` : "Reader"} onScroll={onScroll}
         onClick={(e) => { if (ready && !(e.target as HTMLElement).closest("a,button,input")) { if (barHidden) reveal(); else if ((e.target as HTMLElement).closest(".reflow, .pages") && width < 700) reveal(); } }}>
         {ready && view === "page" && !s.textless && <button type="button" class="sr skip" onClick={() => change({ view: "reflow" })}>Switch to the reading view, which works with screen readers</button>}

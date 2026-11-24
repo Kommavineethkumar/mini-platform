@@ -5,12 +5,11 @@
 const assert = require('node:assert/strict');
 const { run } = require('./browser-kit.cjs');
 
-run('print', async ({ page, openDoc, until, goto, reports }) => {
+run('print', async ({ page, openDoc, until, goto, reports, readerInfo, percent }) => {
   const MORE = 'button[aria-label="More"]';
   const MENU = '[role="menu"][aria-label="More"]';
   const DIALOG = '[role="dialog"][aria-label="Print"]';
   const ROOT = '.print-root';
-  const PRINT_CHECK_MS = 1500;
 
   /** window.print becomes a function that counts and dispatches beforeprint, or (quiet) one that does nothing. */
   const stubPrint = (quiet) => page.evaluate((q) => {
@@ -44,9 +43,6 @@ run('print', async ({ page, openDoc, until, goto, reports }) => {
     await page.fill(`${DIALOG} input[aria-label="Page range"]`, text);
     await printButton().click();
     await until(`the engine to call window.print for ${text}`, () => window.__prints > 0);
-  };
-  const reset = async () => {
-    await page.evaluate(() => { document.querySelector('.print-root')?.remove(); document.body.removeAttribute('data-printing'); });
   };
 
   await until('the start screen', () => !!document.querySelector('.empty-state'));
@@ -103,6 +99,15 @@ run('print', async ({ page, openDoc, until, goto, reports }) => {
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     const after = await snap();
     assert.deepEqual(after, before, 'P2: S, R and the arrow keys do nothing under the dialog (dialogs, address, sidebar unchanged)');
+    // Typing in the range field: the digits, "-", "+" and a space are text there, not reader keys.
+    await chooseRadio('Pages');
+    await page.click(`${DIALOG} input[aria-label="Page range"]`);
+    const zoom0 = await percent();
+    const page0 = (await readerInfo()).page;
+    await page.keyboard.type('3-7 +-');
+    assert.equal(await page.inputValue(`${DIALOG} input[aria-label="Page range"]`), '3-7 +-', 'P2: the keys went into the range field');
+    assert.equal(await percent(), zoom0, 'P2: typing in the range field leaves the zoom alone');
+    assert.equal((await readerInfo()).page, page0, 'P2: typing in the range field leaves the page alone');
     await page.keyboard.press('Escape');
     await closed('P2, end');
     await page.keyboard.press('Escape');
@@ -228,20 +233,62 @@ run('print', async ({ page, openDoc, until, goto, reports }) => {
     await download.delete();
     await closed('P7, after Save a copy');
     await rootGone('P7');
-    void PRINT_CHECK_MS;
   }
 
   // ---- P8. Cancel while preparing stops the job; a document change or Close PDF drops the dialog -------------------------
   {
+    // The job is held from the test: the engine turns each page into an image with canvas.toBlob, and while the test
+    // holds that call the job is certainly still preparing (no page done, window.print not called). Range 1-3 is
+    // enough because even one page cannot finish while the hold is on. The hold is always released in a finally.
+    const hold = () => page.evaluate(() => {
+      const orig = HTMLCanvasElement.prototype.toBlob;
+      let open;
+      const gate = new Promise((r) => { open = r; });
+      window.__release = () => { HTMLCanvasElement.prototype.toBlob = orig; open(); };
+      HTMLCanvasElement.prototype.toBlob = function (...a) { gate.then(() => orig.apply(this, a)); };
+    });
+    const release = () => page.evaluate(() => window.__release && window.__release());
+    const cancelWhilePreparing = async (how, act) => {
+      const what = `P8, ${how} while preparing`;
+      await stubPrint();
+      await blur();
+      await page.click(MORE);
+      await until(`${what}: the More menu to open`, (m) => !!document.querySelector(m), MENU);
+      await page.click(`${MENU} [role="menuitem"]:text-is("Print")`);
+      await onlyPrint(what);
+      await hold();
+      try {
+        await chooseRadio('Pages');
+        await page.fill(`${DIALOG} input[aria-label="Page range"]`, '1-3');
+        await printButton().click();
+        await until(`${what}: the preparing line`, (s) => !!document.querySelector(`${s} [role="status"]`), DIALOG);
+        // The dialog moves focus in an effect after the phase changes, so this is a wait on the state, not a sleep.
+        await until(`${what}: focus inside the dialog`, (s) => document.querySelector(s).contains(document.activeElement), DIALOG);
+        await act();
+        await closed(what);
+        assert.equal(await prints(), 0, `${what}: nothing was printed`);
+        assert.equal(await page.evaluate((s) => document.activeElement === document.querySelector(s), MORE), true, `${what}: focus is back on the More button`);
+      } finally {
+        await release();
+      }
+      // The held job now wakes up, sees it was stopped and removes its container; the page is never printed.
+      await rootGone(what);
+      assert.equal(await prints(), 0, `${what}: the stopped job never printed`);
+    };
+    await cancelWhilePreparing('Cancel', () => page.click(`${DIALOG} button:text-is("Cancel")`));
+    await cancelWhilePreparing('Escape', () => page.keyboard.press('Escape'));
+    await cancelWhilePreparing('a click on the scrim', () => page.mouse.click(4, 4));
+    await cancelWhilePreparing('the close button', () => page.click(`${DIALOG} button[aria-label="Close"]`));
+
+    // a job that finished preparing: window.print was called, the dialog stays until afterprint
     await stubPrint();
     await blur();
     await page.keyboard.press('Control+p');
-    await onlyPrint('P8');
-    await printRange('1-30').catch(() => {});
-    await reset();
+    await onlyPrint('P8, once printed');
+    await printRange('1-3');
     await afterPrint();
-    await closed('P8, once printed').catch(() => {});
-    await rootGone('P8').catch(async () => { await reset(); });
+    await closed('P8, once printed');
+    await rootGone('P8, once printed');
 
     // another document replaces the one the dialog was opened for
     await stubPrint();
