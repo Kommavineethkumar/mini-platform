@@ -93,6 +93,14 @@ run('print', async ({ page, openDoc, until, goto, reports, readerInfo, percent }
     await page.keyboard.press('Control+p');
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     await onlyPrint('P2, after a second Ctrl+P');
+    // The page takes the chord itself: the browser's own print dialog must not open under ours.
+    const prevented = await page.evaluate(() => {
+      const e = new KeyboardEvent('keydown', { key: 'p', ctrlKey: true, bubbles: true, cancelable: true });
+      document.activeElement.dispatchEvent(e);
+      return e.defaultPrevented;
+    });
+    assert.equal(prevented, true, 'P2: a second Ctrl+P while the dialog is open is preventDefault-ed');
+    await onlyPrint('P2, after the dispatched Ctrl+P');
     const snap = () => page.evaluate(() => ({ url: location.href, count: document.querySelectorAll('[role="dialog"]').length, side: !!document.querySelector('aside.side[aria-label="Document navigation"]') }));
     const before = await snap();
     for (const k of ['s', 'r', 'ArrowRight', 'ArrowDown']) { await page.keyboard.press(k); }
