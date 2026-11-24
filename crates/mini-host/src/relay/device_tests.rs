@@ -13,6 +13,21 @@ pub(crate) fn pair(host: &crate::RunningHost, scope: Scope, remember: bool) -> S
     grant["token"].as_str().unwrap().to_owned()
 }
 
+/// The relay gateway's app over `host` (the guard, `/_relay/rpc`, `/_relay/link`), as the tunnel reaches it.
+/// `gateway_port` is where the caller serves it: socket streams on a link dial back into that port.
+pub(crate) fn gateway_app(host: &crate::RunningHost, gateway_port: u16) -> axum::Router {
+    *host.state.relay.gateway_port_override.lock().unwrap() = Some(gateway_port);
+    let router = host.state.relay.router.lock().unwrap().clone().expect("the host is serving");
+    rpc::router(host.state.clone(), router)
+}
+
+/// Revokes the relay session `token` belongs to, which also forgets the device it came from.
+pub(crate) fn revoke_session(host: &crate::RunningHost, token: &str) {
+    let mut sessions = host.state.relay.sessions.lock().unwrap();
+    let id = sessions.get(&host.state, token).expect("a live session").metadata.id;
+    assert!(sessions.revoke(&host.state, &id).unwrap());
+}
+
 #[tokio::test]
 async fn a_code_without_remember_never_issues_a_device() {
     let (_dir, host) = host().await;
