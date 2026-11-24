@@ -547,6 +547,20 @@ Fresh cargo target (`CARGO_INCREMENTAL=0`, full build), then `pnpm build`. Code 
 
 **What is left.** Nothing for this fault. A paste into a box before its create lands in a team room was already kept (portal merge) and is unchanged.
 
+## Task 10b fix round 1 (2026-11-25, on 8adbc638)
+
+**Commits.** `c20c2678` (fix and tests); the release-docs commit that adds this entry.
+
+**Cause.** `room.update()` set `ifSeq: o?.ifSeq ?? liveSeq(...)` (`sdk/js/src/collab.ts:1404` on 8adbc638), and `patch()` passed `current.seq` (a pending placeholder, head + 0.5). That `ifSeq` was read before my own write of the entry was stored. The round-0 move-on in `rebase` only ran for batch sets with `base` and no `ifSeq` (the merging branch, collab.ts:1290), so `update()` and `patch()` were refused as a conflict with myself.
+
+**Fix.** `update()` and `patch()` go through one `write()`. When the caller gives no `ifSeq`, the room reads it and marks the op (`roomRead`). `prepare` links such an op, and every merging set, to my unstored write of the same entry (`readOver`). `settle` records that write's `fate`: the seq it was stored at as sent (0 for a remove), `{}` when merged, or the refusal code. A send that throws records `not_stored`. Just before sending, `rebase` acts on the fate. Stored as sent: compare against its seq. Merged: the old `ifSeq` stays, so the portal merges or refuses. Refused or not stored: the write is refused here, never sent, and in a team room it is kept as unsent (`sendPart`, `keepUnsent`). An `ifSeq` the caller gives is never changed. `acked` no longer carries `seq`.
+
+**Tests** (`sdk/js/test/collab-canvas.test.ts`, "my own writes in a row", 18 tests). Before the fix: 10 failed, 8 passed. After: 18 passed. The full SDK suite has 1115 tests, all passing.
+
+**Commands.** On the real binary, `persistence.e2e.mjs --app canvas`: 10 of 10 ok alone (10 to 15 s), and 10 of 10 ok beside a `pnpm test` loop (14 to 29 s, load 38 to 53). `pnpm typecheck` exit 0. `pnpm lint` exit 0 after removing 3 non-null assertions. `bash tools/gate.sh --fast` exit 0.
+
+**Rows.** AP-15 and open-items line 89 are unchanged: the real-binary case drives `batch`, which round 0 already credited. The `update`/`patch` path is proven in unit tests only.
+
 ## Task 10 fix round 1 (2026-11-25, on 6e221bd0)
 
 Review findings 1–6, all fixed:
