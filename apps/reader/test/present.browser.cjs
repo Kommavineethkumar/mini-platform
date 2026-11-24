@@ -247,6 +247,12 @@ run('present', async ({ page, openDoc, until, zoomMenu, viewMenu, rectOf, goto, 
   await page.evaluate(() => window.__v.frame());
   await page.evaluate(() => window.__v.frame());
   assert.equal(await presenting(), false, '4b: Shift+P does nothing in the reading view');
+  // The reading view draws no frame, so the check above cannot see a stray presenting state; the keys can: while presenting,
+  // every key but Escape is skipped.
+  await page.keyboard.press('s');
+  await until('4b: the keys still work after Shift+P in the reading view', (s) => !!document.querySelector(s), SIDEBAR);
+  await page.keyboard.press('s');
+  await until('4b: the sidebar closes again in the reading view', (s) => !document.querySelector(s), SIDEBAR);
   // ...and leaves nothing waiting: back in the page view no presentation starts by itself.
   await page.keyboard.press('r');
   await viewIs('page');

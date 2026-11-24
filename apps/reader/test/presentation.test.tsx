@@ -172,6 +172,17 @@ describe("the fade", () => {
     }
   });
 
+  it("restarts the wait when poked while the controls are still shown", async () => {
+    await mount();
+    await tick(FADE_MS - 100);
+    expect(faded()).toBe(false);
+    fire(root(), "pointermove");
+    await tick(FADE_MS - 50);
+    expect(faded()).toBe(false);
+    await tick(50);
+    expect(faded()).toBe(true);
+  });
+
   it("stays while the pointer is over the controls or focus is in them, then goes", async () => {
     await mount();
     fire(controls(), "pointerenter");
@@ -287,6 +298,16 @@ describe("fullscreen", () => {
     expect(exit).toHaveBeenCalledOnce();
     await vi.advanceTimersByTimeAsync(0);
     expect(unhandled).not.toHaveBeenCalled();
+  });
+
+  it("does not exit fullscreen on unmount when something else is the fullscreen element", async () => {
+    stub(true, () => Promise.resolve());
+    const exit = vi.fn(() => Promise.resolve());
+    Object.defineProperty(document, "exitFullscreen", { value: exit, configurable: true, writable: true });
+    await mount();
+    current(document.body);
+    act(() => { render(null, host); });
+    expect(exit).not.toHaveBeenCalled();
   });
 
   it("calls nothing when not enabled, and survives a missing method", async () => {
