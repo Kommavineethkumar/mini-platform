@@ -398,3 +398,24 @@ The 16s are always the first burst of a run. Both have the same paths: `notifica
 | `portal-live.e2e.mjs`, two runs | 18/18 ok, exit 0 each; live in 416-525 ms |
 | `partner-review.e2e.mjs` | 10/10 ok, exit 0 |
 | `bash tools/gate.sh --fast` | all steps passed (first try failed lint: an unused parameter in the new script, fixed) |
+
+## Task 8b: Portal feed events for member, escalation, decision and share changes (2026-11-25, on fd13d29c)
+
+Fresh cargo target (`CARGO_INCREMENTAL=0`, full build), then `pnpm build`. Ruling 20 is the specification. Code commit 93699762.
+
+**What changed.**
+- `crates/mini-portal/src/events.rs`: member, invite, workspace and project membership, escalation, decision, partner-share and federation-policy actions become events. Each uses an existing audience kind (who may read the list by reloading it) and carries only its kind and the scope's ids. No new audience kind and no wire-format change.
+- The services that write those audit rows now record the scope ids the audience needs (`service/orgs.rs`, `service/blocked_escalation.rs`, `federation/share.rs`); `perm.rs` has a test for the invite list's readers.
+- `crates/mini-host/src/portal.rs` `effects_of`: escalation and decision events refresh `tasks`, partner shares `snapshots`, federation policy `policy`, agent requests `members`.
+- `apps/portal`: People declares `members` and `tree` on its two lists (the duplicate `useLive` reload is gone); Approvals declares `members`.
+- Tests: every new kind has a test that someone outside its audience does not receive it. Older event tests that read from sequence 0 now start after the crew's joins (which are events now). A removed member gets 401, not 403: removal revokes the person's tokens.
+- `tools/e2e/portal-live.e2e.mjs`: People and Approvals (blocked decisions) are `live`. The blocked-decision, badge and island checks now use the change itself as the trigger and assert `shownBeforeTrigger` is false.
+
+**Runs.**
+
+| Script | Result |
+|---|---|
+| `cargo test -p mini-portal -p mini-host --locked` | all pass |
+| `portal-live.e2e.mjs`, two runs | 18/18 ok each; People 531/450 ms, blocked decisions 421/421 ms, decision on its own 417/415 ms, badge 536/526 ms, island 516/423 ms |
+| `portal-refresh-cost.e2e.mjs` | 8/8 ok; one change 4, 4, 4; ten changes 13, 13, 16 (unchanged) |
+| `bash tools/gate.sh --fast` | all steps passed |
