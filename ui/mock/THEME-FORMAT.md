@@ -110,3 +110,33 @@ theme be a small difference from another one.
 - Unanswered: whether the shell can list browser tabs and Agent chats at all (see `GAPS.md`, A2).
   If it cannot, the "lists" row above shrinks to what the shell owns.
 - Tier 3 is the expensive tier to build and to keep safe. Tiers 1 and 2 can ship without it.
+
+## What is built (ui/shell)
+
+This section records the format as the shell reads it today. Where it differs from the proposal above, this section is right.
+
+One file, `theme.json`: `{ "kind": "pack", "theme": { id, name, material, radius, layout, style, tokens } }`.
+Anything else in the file is an error, and every error is listed.
+
+| Field | Tier | What it does | Code |
+|---|---|---|---|
+| `tokens.light`, `tokens.dark` | 1 | Seven surfaces, three inks, an optional accent pair, and up to 24 own `x-…` colours. Checked for contrast. | `state/themePack.ts` |
+| `radius` | 1 | One number from 0 to 1.5 that scales the kit's six radii. | `state/themePack.ts` |
+| `material` | 1 | `solid` keeps the pack's surfaces under Liquid Glass; `any` gives way to it. | `state/themePack.ts` |
+| `layout.sidebar` | 2 | `full`, `rail` or `hidden`. Applied once when the pack is chosen. | `state/packLayout.ts` |
+| `layout.density` | 2 | `comfortable` or `compact`. Applied once when the pack is chosen. | `state/packLayout.ts` |
+| `style` | 3 | A stylesheet in the closed dialect below, as text. | `state/packStyle.ts` |
+
+The stylesheet dialect:
+
+- Parts: `sidebar`, `app`, `item`, `topbar`, `pane`, `pane-head`, `palette`, `palette-item`, written `[data-part="pane"]`.
+- State: `[data-state~="current"]` on `app`, `item`, `pane` and `palette-item`. Also `:hover`, `:active`, `:focus-visible`.
+- Properties: colour, background, borders, radius, shadow, type, padding, gap and transition.
+- Not allowed: at-rules, `url()`, backslashes, `!important`, any other selector, and any property that hides, moves or
+  resizes a part or removes a focus ring.
+- Limits: 8 KB, 60 rules, 24 declarations a rule.
+
+The stylesheet lives inside `theme.json` as text, not as a second file, so a person's own pack stays one file.
+
+Not built: the placeable parts of tier 2 (app switcher as strip, dock, fan or island; lists as card, shelf or drawer;
+field position; working signal; narrow-window rule), the `working` state, and `extends`.

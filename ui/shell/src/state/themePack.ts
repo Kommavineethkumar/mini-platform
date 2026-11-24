@@ -11,6 +11,7 @@
 // Leaf module: it imports no store, so the store can import it.
 import { computed, signal } from "@preact/signals";
 import { blendOver, contrastRatio, parseColor, relativeLuminance, type Rgb } from "@mini/kit";
+import { sanitizePackStyle } from "./packStyle";
 import dial from "../themes/dial/theme.json";
 import night from "../themes/night/theme.json";
 import pearl from "../themes/pearl/theme.json";
@@ -37,7 +38,7 @@ export const PACK_SIDEBARS = ["full", "rail", "hidden"] as const;
 export type PackSidebar = (typeof PACK_SIDEBARS)[number];
 export const PACK_DENSITIES = ["comfortable", "compact"] as const;
 export type PackDensity = (typeof PACK_DENSITIES)[number];
-export interface ThemePack { id: string; name: string; material: PackMaterial; radius: number; layout: PackLayout; light: PackPalette; dark: PackPalette }
+export interface ThemePack { id: string; name: string; material: PackMaterial; radius: number; layout: PackLayout; /** The pack’s own stylesheet as written (tier 3), already checked; "" for none. */ style: string; light: PackPalette; dark: PackPalette }
 export type PackResult = { ok: true; pack: ThemePack } | { ok: false; errors: string[] };
 
 export const PACK_ID = /^[a-z][a-z0-9-]{1,30}$/;
@@ -122,9 +123,11 @@ export function parseThemePack(raw: unknown): PackResult {
   const errors: string[] = [];
   if (!isObj(raw) || raw.kind !== "pack" || !isObj(raw.theme)) return { ok: false, errors: ['a theme file is { "kind": "pack", "theme": { … } }'] };
   const t = raw.theme;
-  for (const k of Object.keys(t)) if (!["id", "name", "material", "radius", "layout", "tokens"].includes(k)) errors.push(`theme.${k} is not part of a theme file`);
+  for (const k of Object.keys(t)) if (!["id", "name", "material", "radius", "layout", "style", "tokens"].includes(k)) errors.push(`theme.${k} is not part of a theme file`);
   const layout = readLayout(t.layout, errors);
   const id = typeof t.id === "string" && PACK_ID.test(t.id) ? t.id : null;
+  const style = t.style === undefined ? "" : t.style;
+  if (style !== "") { const r = sanitizePackStyle(style, styleScope(id ?? "x")); if (!r.ok) errors.push(...r.errors.map((e) => `style: ${e}`)); }
   if (!id) errors.push("theme.id must be lower-case letters, digits and hyphens, starting with a letter");
   const name = typeof t.name === "string" ? t.name.trim() : "";
   if (!name || name.length > PACK_NAME_MAX) errors.push(`theme.name must be 1 to ${PACK_NAME_MAX} characters`);
@@ -139,7 +142,7 @@ export function parseThemePack(raw: unknown): PackResult {
   if (light) checkContrast(light, "light", errors);
   if (dark) checkContrast(dark, "dark", errors);
   if (errors.length || !id || !light || !dark) return { ok: false, errors };
-  return { ok: true, pack: { id, name, material: material as PackMaterial, radius: radius as number, layout, light, dark } };
+  return { ok: true, pack: { id, name, material: material as PackMaterial, radius: radius as number, layout, style: style as string, light, dark } };
 }
 
 function readLayout(raw: unknown, errors: string[]): PackLayout {
@@ -153,6 +156,9 @@ function readLayout(raw: unknown, errors: string[]): PackLayout {
   }
   return out;
 }
+
+/** True only while this pack is on: the scope its own stylesheet is rebuilt under. */
+const styleScope = (id: string) => `:root[data-theme-pack="${id}"]`;
 
 const decl = (o: Record<string, string>) => Object.entries(o).map(([k, v]) => `--${k}:${v}`).join(";");
 
@@ -200,6 +206,10 @@ export function themePackCss(pack: ThemePack): string {
     rules.push(`${root}:not([data-contrast="more"]){${decl({ muted: p.muted, faint: p.faint })}}`);
     if (p.accent && p.onAccent) rules.push(`${root}:not([data-accent]){${decl({ "sys-accent": p.accent, "on-accent": p.onAccent })}}`);
   }
+  // The pack’s own rules last, rebuilt from part names (state/packStyle.ts). Checked when the pack was read; a pack whose
+  // text no longer passes (the dialect narrowed since it was saved) keeps its colours and loses its rules.
+  const own = pack.style ? sanitizePackStyle(pack.style, styleScope(pack.id)) : null;
+  if (own?.ok) rules.push(own.css);
   return rules.join("\n");
 }
 
@@ -240,7 +250,7 @@ export function packFile(pack: ThemePack): { kind: "pack"; theme: Record<string,
     ...(p.accent && p.onAccent ? { accent: p.accent, "on-accent": p.onAccent } : {}),
     ...p.x,
   });
-  return { kind: "pack", theme: { id: pack.id, name: pack.name, material: pack.material, radius: pack.radius, ...(Object.keys(pack.layout).length ? { layout: pack.layout } : {}), tokens: { light: mode(pack.light), dark: mode(pack.dark) } } };
+  return { kind: "pack", theme: { id: pack.id, name: pack.name, material: pack.material, radius: pack.radius, ...(Object.keys(pack.layout).length ? { layout: pack.layout } : {}), ...(pack.style ? { style: pack.style } : {}), tokens: { light: mode(pack.light), dark: mode(pack.dark) } } };
 }
 
 /** Kept on this device only for now: the host has no core setting for it yet. */

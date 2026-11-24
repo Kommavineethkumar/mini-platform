@@ -81,7 +81,7 @@ describe("refusing a pack", () => {
   it("refuses names it does not know rather than ignoring them", () => {
     expect(errors(changed((f) => { f.theme.tokens.dark.hair = "#222222"; }))).toEqual(["tokens.dark.hair is not a token a pack can set"]);
     expect(errors(changed((f) => { f.theme.tokens.dark["x-Lamp"] = "#222222"; }))).toHaveLength(1);
-    expect(errors(changed((f) => { f.theme.style = "night.css"; }))).toEqual(["theme.style is not part of a theme file"]);
+    expect(errors(changed((f) => { f.theme.script = "night.js"; }))).toEqual(["theme.script is not part of a theme file"]);
     expect(errors(changed((f) => { f.theme.tokens.sepia = {}; }))).toEqual(["tokens.sepia is not a mode; give light and dark"]);
   });
 
