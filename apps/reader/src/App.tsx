@@ -21,6 +21,8 @@ import type { LinkTarget } from "./view/links";
 import { PageScroller, type PageScrollerHandle, type ScrollerFind } from "./view/PageScroller";
 import { usePageFind } from "./view/usePageFind";
 import { useSaveCopy } from "./view/useSaveCopy";
+import { usePrint } from "./view/usePrint";
+import { PrintDialog } from "./view/PrintDialog";
 import type { DocProperties } from "./view/docinfo";
 import { stepPage } from "./view/layout";
 import { RenderQueue } from "./view/renderQueue";
@@ -79,6 +81,7 @@ export function App() {
   const [reviewOpen, setReviewOpen] = useState(false);
   /** The document generation the Properties sheet was opened for: another document, or closing the PDF, closes it. */
   const [propertiesFor, setPropertiesFor] = useState<number | null>(null);
+  const [printFor, setPrintFor] = useState<number | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   /** What the sheet has read, tagged with the document (and page) it was read for, so an earlier one's never shows. */
   const [readProps, setReadProps] = useState<{ gen: number; value: DocProperties | null } | null>(null);
@@ -131,6 +134,11 @@ export function App() {
       (e: unknown) => { if (live && (e as Error | null)?.name !== "AbortError") setReadSize({ gen, page, value: null }); });
     return () => { live = false; };
   }, [propertiesOpen, s.generation, s.page]);
+  // ---- the Print dialog --------------------------------------------------------------------------------------
+  // Modal like the sheets; one at a time. Closing it stops any job in flight and clears the job's state.
+  const printOpen = ready && printFor === s.generation;
+  const print = usePrint({ doc: session.doc, generation: s.generation, rotation: s.rotation, onDone: () => { layers.current.print = false; setPrintFor(null); } });
+  const closePrint = useCallback(() => { layers.current.print = false; setPrintFor(null); print.cancel(); print.reset(); }, [print.cancel, print.reset]);
   const closeProperties = useCallback(() => { layers.current.properties = false; setPropertiesFor(null); }, []);
 
   // ---- the Keyboard shortcuts sheet --------------------------------------------------------------------------
@@ -139,8 +147,14 @@ export function App() {
 
   // One sheet at a time (ruling 17c-l): the sheets have no scrim, so a mouse can reach the other sheet's menu item while one
   // is open. Opening either closes the other first, so there is never more than one aria-modal dialog or Escape target.
-  const openProperties = () => { setPopover(""); closeShortcuts(); layers.current.properties = true; setPropertiesFor(session.state.generation); };
-  const openShortcuts = () => { setPopover(""); closeProperties(); layers.current.shortcuts = true; setShortcutsOpen(true); };
+  const openProperties = () => { setPopover(""); closeShortcuts(); closePrint(); layers.current.properties = true; setPropertiesFor(session.state.generation); };
+  const openShortcuts = () => { setPopover(""); closeProperties(); closePrint(); layers.current.shortcuts = true; setShortcutsOpen(true); };
+
+  const openPrint = () => {
+    if (session.state.status !== "ready" || layers.current.print) return;
+    setPopover(""); closeProperties(); closeShortcuts();
+    layers.current.print = true; setPrintFor(session.state.generation);
+  };
 
   // ---- Presentation ----------------------------------------------------------------------------------------
   // Entering closes the menus and the find bar; the sidebar keeps its state and is simply not drawn. On leaving, focus goes
@@ -499,6 +513,7 @@ export function App() {
     toggleSidebar: () => { const L = layers.current; L.sidebar = !L.sidebar; setSidebar(L.sidebar); },
     find: () => ui.current.focusFind(),
     present: () => present("key"),
+    print: openPrint,
     properties: openProperties,
     saveCopy: saveACopy,
     shortcuts: openShortcuts,
@@ -514,6 +529,11 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       // The Properties and Keyboard shortcuts sheets are modal: the reader's keys do nothing under them. A sheet's own focus
       // scope takes Escape (and stops it before it gets here), so one press closes the sheet and nothing under it.
+      if (layers.current.print) {
+        // The dialog is modal: its own Escape closes it; the browser's own print dialog never opens under it.
+        if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "p") e.preventDefault();
+        return;
+      }
       if (layers.current.properties || layers.current.shortcuts) return;
       const id = matchKey(e, { ready: session.state.status === "ready", typing: isTyping(e.target), view: ui.current.view(), presenting: layers.current.presenting });
       if (!id) return;
@@ -559,8 +579,8 @@ export function App() {
 
   // What is open, innermost first (the order Escape closes it in). Mutated as a key opens or closes a layer, so the next
   // key sees it before the render does: two quick Escapes close two layers, and Escape right after S closes the sidebar.
-  const layers = useRef({ popover: "", findOpen: false, sidebar: false, properties: false, shortcuts: false, presenting: false });
-  layers.current = { popover, findOpen, sidebar, properties: propertiesOpen, shortcuts: shortcutsOpen, presenting: layers.current.presenting };
+  const layers = useRef({ popover: "", findOpen: false, sidebar: false, properties: false, shortcuts: false, print: false, presenting: false });
+  layers.current = { popover, findOpen, sidebar, properties: propertiesOpen, shortcuts: shortcutsOpen, print: printOpen, presenting: layers.current.presenting };
   const chapter = chapterAt(s.outline, s.page);
   const progress = s.extracted < s.pages ? `Reading the text… ${s.extracted} of ${s.pages} pages` : "";
   const narrowClose = () => { if (width < 700) setSidebar(false); };
@@ -638,6 +658,7 @@ export function App() {
           {view === "page" && <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("present")} onClick={() => present("more")}><Icon name="play" size={14} />Present</button>}
           <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("properties")} onClick={openProperties}><Icon name="info" size={14} />Properties</button>
           <button type="button" role="menuitem" disabled={copy.preparing !== null} onClick={saveACopy}><Icon name="download" size={14} />{copy.preparing !== null ? "Preparing copy…" : "Save a copy"}</button>
+          <button type="button" role="menuitem" disabled={!ready} aria-keyshortcuts={ariaKeys("print")} onClick={openPrint}><Icon name="file" size={14} />Print…</button>
           <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("shortcuts")} onClick={openShortcuts}><Icon name="keyboard" size={14} />Keyboard shortcuts</button>
           <button type="button" role="menuitem" onClick={() => { setPopover(""); setReviewOpen(true); }}><Icon name="send" size={14} />{activeReview ? "Review comments" : "Share for review…"}</button>
           <button type="button" role="menuitem" onClick={() => { setPopover(""); setReview(null); session.close(); }}><Icon name="x" size={14} />Close PDF</button>
@@ -665,6 +686,7 @@ export function App() {
           onClose={closeProperties} />
       )}
       {shortcutsOpen && <Shortcuts onClose={closeShortcuts} />}
+      {printOpen && <PrintDialog page={s.page} pages={s.pages} state={print.state} onPrint={print.start} onCancel={print.cancel} onClose={closePrint} onSaveCopy={() => { closePrint(); copy.start(); }} onRetry={print.reset} />}
       <main class="stage" data-mini-region="document" data-mini-region-label="Document" ref={scroller as never} tabIndex={0} aria-label={ready ? `${s.title}, ${view === "reflow" ? "reading view" : "pages"}` : "Reader"} onScroll={onScroll}
         onClick={(e) => { if (ready && !(e.target as HTMLElement).closest("a,button,input")) { if (barHidden) reveal(); else if ((e.target as HTMLElement).closest(".reflow, .pages") && width < 700) reveal(); } }}>
         {ready && view === "page" && !s.textless && <button type="button" class="sr skip" onClick={() => change({ view: "reflow" })}>Switch to the reading view, which works with screen readers</button>}
