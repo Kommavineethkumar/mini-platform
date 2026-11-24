@@ -11,8 +11,8 @@ export function startTabDrag(event: DragEvent, tab: Tab) {
   const payload: DragTab = { appId: mini.app.id, tabId: tab.id, url: tab.url, title: pageTitle(tab), sourceInstance: instanceId() };
   event.dataTransfer.effectAllowed = "move";
   event.dataTransfer.setData(TAB_MIME, JSON.stringify(payload));
-  event.dataTransfer.setData("text/plain", tab.url);
-  event.dataTransfer.setData("text/uri-list", tab.url);
+  // A private tab's address stays out of the drag data other apps can read.
+  if (!tab.private) { event.dataTransfer.setData("text/plain", tab.url); event.dataTransfer.setData("text/uri-list", tab.url); }
   setTabDrag({ active: true, tab: payload });
 }
 export const endTabDrag = () => setTabDrag({ active: false });

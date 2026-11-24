@@ -3,12 +3,23 @@ import { isEvidenceKind, type EvidenceKind } from "./evidence";
 import { hostOf, isWebUrl } from "./url";
 
 /** "Share page…": the `share.url` data for a tab, or null for pages that are not on the web (start page, history …). */
-export function shareData(tab: { url: string; title?: string } | null | undefined, excerpt?: string): { url: string; title?: string; excerpt?: string } | null {
-  if (!tab || !isWebUrl(tab.url)) return null;
+export function shareData(tab: { url: string; title?: string; private?: boolean } | null | undefined, excerpt?: string): { url: string; title?: string; excerpt?: string } | null {
+  // A private tab's page never leaves the Browser: no address, title or text goes to another app.
+  if (!tab || tab.private || !isWebUrl(tab.url)) return null;
   // Always a title: handlers such as "Add as a task" need one. The page's own, else its site.
   const title = (tab.title ?? "").trim() || hostOf(tab.url) || tab.url;
   const ex = (excerpt ?? "").replace(/\s+/g, " ").trim();
   return { url: tab.url, title: title.slice(0, 300), ...(ex ? { excerpt: ex.slice(0, 600) } : {}) };
+}
+
+/**
+ * The params that open the Agent's panel with a question, and with the Reader's article when one goes along. Null for a
+ * private tab's article: its address, title and text never go to another app.
+ */
+export function askParams(q: string, article?: { url: string; title: string; text?: string }, tab?: { private?: boolean } | null): { prompt: string; page?: { url: string; title: string; text?: string } } | null {
+  if (!article) return { prompt: q };
+  if (tab?.private) return null;
+  return { prompt: q, page: { url: article.url, title: article.title, text: article.text } };
 }
 
 /** The URL an `open.url` intent asks the Browser to open, when it is one the Browser shows (http, https). */
