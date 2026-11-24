@@ -85,3 +85,35 @@ describe("createCoalescer", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 });
+
+// Browsers (Chrome: "Illegal invocation"; WebKit: "Can only call Window.setTimeout on instances of Window") reject a
+// timer builtin called with `this` set to anything but the window, e.g. `{ set: setTimeout }.set(fn, ms)`. Node does
+// not check, and fake timers do not either, so this block puts a browser-strict pair in place of the globals.
+describe("createCoalescer with the real (default) timers", () => {
+  const realSet = globalThis.setTimeout;
+  const realClear = globalThis.clearTimeout;
+  const strict = <A extends unknown[], R>(name: string, real: (...a: A) => R) =>
+    function (this: unknown, ...a: A): R {
+      if (this !== undefined && this !== globalThis) throw new TypeError(`Illegal invocation (${name} called on an object)`);
+      return real(...a);
+    };
+  beforeEach(() => {
+    globalThis.setTimeout = strict("setTimeout", realSet) as unknown as typeof setTimeout;
+    globalThis.clearTimeout = strict("clearTimeout", realClear) as unknown as typeof clearTimeout;
+  });
+  afterEach(() => { globalThis.setTimeout = realSet; globalThis.clearTimeout = realClear; });
+
+  it("arms, flushes, cancels and disposes without calling a timer builtin as a method", async () => {
+    const flushes: string[][] = [];
+    const c = createCoalescer((s) => flushes.push([...s].sort()), 5);
+    expect(() => c.add(["tasks", "tree"])).not.toThrow();
+    await new Promise((r) => realSet(r, 40));
+    expect(flushes).toEqual([["tasks", "tree"]]);
+    c.add(["members"]);
+    expect(() => c.setVisible(false)).not.toThrow();
+    expect(() => c.setVisible(true)).not.toThrow();
+    expect(() => c.dispose()).not.toThrow();
+    await new Promise((r) => realSet(r, 40));
+    expect(flushes).toEqual([["tasks", "tree"]]);
+  });
+});

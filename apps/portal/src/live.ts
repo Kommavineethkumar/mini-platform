@@ -31,13 +31,23 @@ export const touches = (got: ReadonlySet<LiveScope>, wanted: readonly LiveScope[
 
 export interface Coalescer { add(scopes: Iterable<LiveScope>): void; setVisible(v: boolean): void; dispose(): void; readonly pending: ReadonlySet<LiveScope> }
 
+type Timer = ReturnType<typeof setTimeout>;
+export interface CoalescerTimers { set(fn: () => void, ms: number): Timer; clear(t: Timer): void }
+
+/**
+ * The real timers, wrapped. `{ set: setTimeout }.set(fn, ms)` calls setTimeout with `this` = that object, which
+ * browsers reject (Chrome: "Illegal invocation"; WebKit: "Can only call Window.setTimeout on instances of Window").
+ * Node and fake timers accept it, so only the browser saw this; live.test.ts checks for it with a browser-strict stub.
+ */
+const realTimers: CoalescerTimers = { set: (fn, ms) => setTimeout(fn, ms), clear: (t) => clearTimeout(t) };
+
 /**
  * Merges scopes that arrive within `delay` ms into one flush, so a burst of task moves is one refetch. While hidden
  * nothing flushes and no timer runs; becoming visible flushes what piled up.
  */
-export function createCoalescer(flush: (scopes: ReadonlySet<LiveScope>) => void, delay = 400, timers: { set: typeof setTimeout; clear: typeof clearTimeout } = { set: setTimeout, clear: clearTimeout }): Coalescer {
+export function createCoalescer(flush: (scopes: ReadonlySet<LiveScope>) => void, delay = 400, timers: CoalescerTimers = realTimers): Coalescer {
   let pending = new Set<LiveScope>();
-  let timer: ReturnType<typeof setTimeout> | null = null;
+  let timer: Timer | null = null;
   let visible = true;
   let dead = false;
   const fire = () => {
