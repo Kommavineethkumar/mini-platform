@@ -223,8 +223,10 @@ export interface CollabEvents<T, A> {
   status: { status: CollabRoom<T, A>["status"] };
   conflict: { id: string; mine: T; theirs: CollabEntry<T> };
   /** A re-send after a portal restore was refused (conflict, forbidden, too_large, invalid): `writes` is the whole kept list,
-   *  `message` a sentence the app can show. Kept writes survive a reopen and are never re-sent on their own. */
-  unsent: { writes: CollabUnsentWrite[]; message: string };
+   *  `message` a sentence the app can show. Kept writes survive a reopen and are never re-sent on their own. The event fires
+   *  after the list is saved; `stored` is false when the device copy could not be written (lost if the app closes), and
+   *  `message` says so. A refusal during load is merged with the list saved earlier, never written over it. */
+  unsent: { writes: CollabUnsentWrite[]; message: string; stored: boolean };
 }
 export interface CollabUnsentWrite { id: string; op: "set" | "del" | "arr"; value?: unknown; code: string; at: number }
 ```

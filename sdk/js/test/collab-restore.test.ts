@@ -593,6 +593,78 @@ describe("the unfinished re-send mark and refused re-sends", () => {
     third.close();
   });
 
+  it("merges a refusal that arrives while the room is loading with the unsent writes kept earlier, losing neither", async () => {
+    const portal = fakePortal();
+    let refuse = false, refusals = 0;
+    const kv = fakeKv(teamScope("member").workspaceId);
+    const { h } = member(portal, kv, { refuse: () => { if (refuse) refusals++; return refuse; }, status: 409 });
+    const errs = vi.spyOn(console, "error").mockImplementation(() => {});
+    // Session 1: "new" is written after the backup. An earlier refusal left "old" in the saved unsent list.
+    const room = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await settle();
+    const backup = portal.backup();
+    await room.update("new", { title: "made after the backup" });
+    await vi.waitFor(() => expect(portal.entries.new).toBeDefined());
+    await settle();
+    room.close();
+    const unsentKey = ([...kv.store.keys()].find((k) => k.endsWith("/sent")) ?? "").replace("collab/v1/t/", "collab/v1/u/").replace(/\/sent$/, "");
+    kv.store.set(unsentKey, [{ id: "old", op: "set", value: { title: "kept earlier" }, code: "conflict", at: 1 }]);
+    // Session 2: the saved unsent list is slow to read, and the refused re-send lands before it is read.
+    portal.restore(backup);
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    const get = kv.get;
+    kv.get = async (key: string, ws?: string) => { if (key.startsWith("collab/v1/u/")) await held; return get(key, ws); };
+    refuse = true;
+    const gets = portal.calls.length, refusedBefore = refusals;
+    const opening = createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    // The room's portal read is done; only the saved unsent list is still being read when "new" is refused.
+    await vi.waitFor(() => expect(portal.calls.length).toBeGreaterThan(gets));
+    await settle();
+    h.hostEmit("portal.resync", { orgId: "org_1", restored: true });
+    await vi.waitFor(() => expect(refusals).toBeGreaterThan(refusedBefore));
+    await settle();
+    release();
+    const again = await opening;
+    await vi.waitFor(() => expect(again.unsent().map((w) => w.id).sort()).toEqual(["new", "old"]));
+    await settle();
+    errs.mockRestore();
+    // Both are on the device, not only in memory.
+    expect((kv.store.get(unsentKey) as { id: string }[]).map((w) => w.id).sort()).toEqual(["new", "old"]);
+    again.close();
+  });
+
+  it("says when the unsent writes could not be stored on this device", async () => {
+    const portal = fakePortal();
+    let refuse = false;
+    const kv = fakeKv(teamScope("member").workspaceId);
+    const set = kv.set;
+    kv.set = async (key: string, value: unknown, ws?: string) => {
+      if (key.startsWith("collab/v1/u/")) throw new Error("disk full");
+      return set(key, value, ws);
+    };
+    const { h } = member(portal, kv, { refuse: () => refuse, status: 409 });
+    const room = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await settle();
+    const backup = portal.backup();
+    await room.update("lost", { title: "made after the backup" });
+    await vi.waitFor(() => expect(portal.entries.lost).toBeDefined());
+    await settle();
+    portal.restore(backup);
+    const errs = vi.spyOn(console, "error").mockImplementation(() => {});
+    const told: { writes: { id: string }[]; message: string; stored: boolean }[] = [];
+    room.subscribe("unsent", (e) => told.push(e));
+    refuse = true;
+    h.hostEmit("portal.resync", { orgId: "org_1", restored: true });
+    await vi.waitFor(() => expect(told).toHaveLength(1));
+    errs.mockRestore();
+    // Still in memory and still reported, but the app is told the copy on this device is not there.
+    expect(told[0].writes.map((w) => w.id)).toEqual(["lost"]);
+    expect(told[0].stored).toBe(false);
+    expect(told[0].message).toMatch(/could not be stored on this device/);
+    room.close();
+  });
+
   it("accepted risk: an app that quits mid re-send leaves the mark, so a room deleted before the next open comes back (open-items)", async () => {
     const portal = fakePortal();
     let quit = false;

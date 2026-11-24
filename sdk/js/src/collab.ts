@@ -56,7 +56,8 @@ export interface CollabEvents<T, A> {
    * the change is too large). They are kept on this device, never re-sent on their own, until the app or the person sends
    * them again as ordinary writes or calls `discardUnsent`. `writes` is the whole kept list; `message` can be shown as it is.
    */
-  unsent: { writes: CollabUnsentWrite[]; message: string };
+  /** `stored` is false when the copy on this device could not be written: the writes are then lost if the app closes. */
+  unsent: { writes: CollabUnsentWrite[]; message: string; stored: boolean };
 }
 
 /** A write the portal refused when it was re-sent after a restore. `code` is why: conflict, forbidden, too_large, invalid. */
@@ -919,21 +920,46 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
   // ---- writes a re-send after a restore could not save: kept on this device, one per entry id or arrangement key
   const unsentKey = `collab/v1/u/${scope.key}/${name}`;
   let unsentList: CollabUnsentWrite[] = [];
-  /** kv writes of the list, one after another, so the last one stored is the latest list. */
-  let unsentSaving: Promise<unknown> = Promise.resolve();
+  const validUnsent = (w: unknown): w is CollabUnsentWrite =>
+    isRecord(w) && typeof w.id === "string" && (w.op === "set" || w.op === "del" || w.op === "arr") && typeof w.code === "string" && num(w.at);
+  const unsentId = (w: CollabUnsentWrite) => `${w.op === "arr" ? "a" : "e"}:${w.id}`;
+  /**
+   * The saved list, read once and merged under the one in memory (a write refused since wins over its saved copy by
+   * entry id or arrangement key). Every save waits for it: a refusal that lands while the room is still loading must
+   * not overwrite writes kept in an earlier session. Resolves false when the saved list could not be read; nothing
+   * is written then, so what is on the device stays there.
+   */
+  let unsentRead: Promise<boolean> | null = null;
+  const readUnsent = () => unsentRead ??= scope.kind === "personal" ? Promise.resolve(true) :
+    host.kv.get(unsentKey, workspace).then((saved) => {
+      if (!Array.isArray(saved)) return true;
+      const merged = new Map(saved.filter(validUnsent).map((w) => [unsentId(w), w]));
+      for (const w of unsentList) merged.set(unsentId(w), w);
+      unsentList = [...merged.values()];
+      return true;
+    }, (e) => { console.error("[mini] collab could not read the unsent writes kept on this device", e); return false; });
+  /** kv writes of the list, one after another, so the last one stored is the latest list. True once it is stored. */
+  let unsentSaving: Promise<boolean> = Promise.resolve(true);
   const saveUnsent = () => {
-    const list = unsentList.map((w) => ({ ...w }));
-    unsentSaving = unsentSaving.then(() => list.length ? host.kv.set(unsentKey, list, workspace) : host.kv.delete(unsentKey, workspace))
-      .catch((e) => console.error("[mini] collab could not store the unsent writes", e));
+    unsentSaving = unsentSaving.then(readUnsent).then(async (read) => {
+      if (!read) return false;
+      const list = unsentList.map((w) => ({ ...w }));
+      await (list.length ? host.kv.set(unsentKey, list, workspace) : host.kv.delete(unsentKey, workspace));
+      return true;
+    }).catch((e) => { console.error("[mini] collab could not store the unsent writes", e); return false; });
     return unsentSaving;
   };
-  const unsentMessage = (n: number) => !n ? "" :
-    `${n} change${n === 1 ? "" : "s"} made before the portal was restored could not be saved. ${n === 1 ? "It is" : "They are"} kept on this device until ${n === 1 ? "it is" : "they are"} sent again or discarded.`;
-  /** Keep what the portal refused in a re-send after a restore, and tell the app. */
+  const unsentMessage = (n: number, stored: boolean) => !n ? "" :
+    `${n} change${n === 1 ? "" : "s"} made before the portal was restored could not be saved. ${stored
+      ? `${n === 1 ? "It is" : "They are"} kept on this device until ${n === 1 ? "it is" : "they are"} sent again or discarded.`
+      : `${n === 1 ? "It" : "They"} could not be stored on this device either, and ${n === 1 ? "is" : "are"} lost if the app closes.`}`;
+  const emitUnsent = (stored: boolean) =>
+    emit("unsent", { writes: unsentList.map((w) => ({ ...w })), message: unsentMessage(unsentList.length, stored), stored });
+  /** Keep what the portal refused in a re-send after a restore, store it, and tell the app whether it is stored. */
   function keepUnsent(ops: WireOp[], res: CollabSendResult) {
     if (scope.kind === "personal" || !res.rejected.length) return;
     const at = Date.now();
-    const kept = new Map(unsentList.map((w) => [`${w.op === "arr" ? "a" : "e"}:${w.id}`, w]));
+    const kept = new Map(unsentList.map((w) => [unsentId(w), w]));
     for (const r of res.rejected) {
       const op = ops[r.i];
       if (!op) continue;
@@ -942,11 +968,8 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
       kept.set(opKey(op), w);
     }
     unsentList = [...kept.values()];
-    void saveUnsent();
-    emit("unsent", { writes: unsentList.map((w) => ({ ...w })), message: unsentMessage(unsentList.length) });
+    void saveUnsent().then(emitUnsent);
   }
-  const validUnsent = (w: unknown): w is CollabUnsentWrite =>
-    isRecord(w) && typeof w.id === "string" && (w.op === "set" || w.op === "del" || w.op === "arr") && typeof w.code === "string" && num(w.at);
 
   // ---- reads
   const entryOf = (id: string): CollabEntry<T> | undefined => {
@@ -1413,8 +1436,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
       const next = drop ? unsentList.filter((w) => !drop.has(w.id)) : [];
       if (next.length === unsentList.length) return;
       unsentList = next;
-      await saveUnsent();
-      emit("unsent", { writes: unsentList.map((w) => ({ ...w })), message: unsentMessage(unsentList.length) });
+      emitUnsent(await saveUnsent());
     },
     diffFromOrigin() {
       const o = origin;
@@ -1487,11 +1509,8 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
   });
 
   try {
-    const [loaded, overlayKeys, kept] = await Promise.all([
-      driver.load(0), host.kv.list(`${overlayPrefix}/`, workspace),
-      scope.kind === "personal" ? undefined : host.kv.get(unsentKey, workspace).catch(() => undefined),
-    ]);
-    if (Array.isArray(kept) && !unsentList.length) unsentList = kept.filter(validUnsent);
+    // The saved unsent list is merged with any refusal that landed meanwhile (`readUnsent`), never replaced by it.
+    const [loaded, overlayKeys] = await Promise.all([driver.load(0), host.kv.list(`${overlayPrefix}/`, workspace), readUnsent()]);
     await Promise.all(overlayKeys.map(async (k) => {
       const rest = k.slice(overlayPrefix.length + 1);
       const v = await host.kv.get(k, workspace);
