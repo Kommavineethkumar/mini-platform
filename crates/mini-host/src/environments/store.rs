@@ -4,7 +4,7 @@ use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use zeroize::Zeroizing;
 
@@ -85,30 +85,56 @@ pub struct Store {
     profile: PathBuf,
     keys: Arc<dyn OsKeyStore>,
     records: Mutex<Vec<Environment>>,
-    http: reqwest::Client,
+    /// Set when `environments.json` was malformed and could not be moved aside: nothing may overwrite it.
+    write_blocked: Option<String>,
 }
 
 impl Store {
-    /// Reads `<profile>/environments.json`; a missing or unreadable file is an empty list.
+    /// Reads `<profile>/environments.json`. A missing file is an empty list. A file that cannot be read or parsed is
+    /// renamed to `environments.json.bad` (replacing an older one), logged, and the store starts empty; if even the
+    /// rename fails, the store refuses every write so the bad file is never overwritten.
     pub fn load(profile: &Path, keys: Arc<dyn OsKeyStore>) -> Store {
-        let records = std::fs::read(profile.join(FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        let http = reqwest::Client::builder().timeout(TIMEOUT).build().expect("http client");
-        Store { profile: profile.to_path_buf(), keys, records: Mutex::new(records), http }
+        let path = profile.join(FILE);
+        let mut write_blocked = None;
+        let records = match std::fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|e| {
+                write_blocked = set_aside(&path, &e.to_string());
+                Vec::new()
+            }),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(e) => {
+                write_blocked = set_aside(&path, &e.to_string());
+                Vec::new()
+            }
+        };
+        Store { profile: profile.to_path_buf(), keys, records: Mutex::new(records), write_blocked }
+    }
+
+    fn records(&self) -> MutexGuard<'_, Vec<Environment>> {
+        self.records.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn client() -> Result<reqwest::Client, AddError> {
+        reqwest::Client::builder().timeout(TIMEOUT).build().map_err(|e| AddError::Unreachable(e.to_string()))
     }
 
     pub fn list(&self) -> Vec<Environment> {
-        self.records.lock().unwrap().clone()
+        self.records().clone()
     }
 
     pub async fn add(&self, input: &str, name: &str) -> Result<Environment, AddError> {
         let (address, code) = parse_pair_link(input)?;
-        let reply = self.redeem(&address, &code).await?;
+        if let Some(why) = &self.write_blocked {
+            return Err(AddError::Keystore(why.clone()));
+        }
+        let http = Self::client()?;
+        let reply = self.redeem(&http, &address, &code).await?;
         let secret = reply["device"]["secret"].as_str().ok_or(AddError::NotRemembered)?.to_owned();
         let session = reply["token"].as_str().ok_or_else(|| AddError::Unreachable("the reply had no session".into()))?;
-        let scope = self.scope_of(&address, session).await?;
+        let scope = self.scope_of(&http, &address, session).await?;
 
         let id = new_id();
-        self.free_port(&self.records.lock().unwrap()).ok_or(AddError::NoFreePort)?;
+        self.free_port(&self.records()).ok_or(AddError::NoFreePort)?;
         let (keys, account, value) = (self.keys.clone(), keystore_account(&id), Zeroizing::new(secret));
         tokio::task::spawn_blocking(move || keys.create(&account, value.as_bytes()))
             .await
@@ -116,7 +142,7 @@ impl Store {
             .map_err(|e| AddError::Keystore(e.to_string()))?;
 
         let saved = {
-            let mut records = self.records.lock().unwrap();
+            let mut records = self.records();
             // Another add may have taken the port while the keystore was busy.
             match self.free_port(&records) {
                 None => Err(AddError::NoFreePort),
@@ -142,7 +168,7 @@ impl Store {
     /// Deletes the record, the keystore entry and `<profile>/remote/<id>/`. False when there was no such record.
     pub fn remove(&self, id: &str) -> anyhow::Result<bool> {
         {
-            let mut records = self.records.lock().unwrap();
+            let mut records = self.records();
             let Some(at) = records.iter().position(|e| e.id == id) else { return Ok(false) };
             let gone = records.remove(at);
             if let Err(e) = self.save(&records) {
@@ -159,22 +185,21 @@ impl Store {
 
     /// The device credential, read from the OS keystore. Blocking: it may show a system prompt.
     pub fn secret(&self, id: &str) -> anyhow::Result<Zeroizing<String>> {
-        anyhow::ensure!(self.records.lock().unwrap().iter().any(|e| e.id == id), "no such environment");
+        anyhow::ensure!(self.records().iter().any(|e| e.id == id), "no such environment");
         let bytes = self.keys.read(&keystore_account(id)).map_err(|e| anyhow::anyhow!("could not read the credential: {e}"))?;
         Ok(Zeroizing::new(String::from_utf8(bytes.to_vec())?))
     }
 
     pub fn touch(&self, id: &str, now_ms: i64) {
-        let mut records = self.records.lock().unwrap();
+        let mut records = self.records();
         if let Some(env) = records.iter_mut().find(|e| e.id == id) {
             env.last_connected_at = Some(now_ms);
             let _ = self.save(&records);
         }
     }
 
-    async fn redeem(&self, address: &str, code: &str) -> Result<Value, AddError> {
-        let response = self
-            .http
+    async fn redeem(&self, http: &reqwest::Client, address: &str, code: &str) -> Result<Value, AddError> {
+        let response = http
             .post(format!("{address}/_relay/session"))
             .json(&json!({"token": code, "deviceName": host_name()}))
             .send()
@@ -193,9 +218,8 @@ impl Store {
         }
     }
 
-    async fn scope_of(&self, address: &str, session: &str) -> Result<Scope, AddError> {
-        let response = self
-            .http
+    async fn scope_of(&self, http: &reqwest::Client, address: &str, session: &str) -> Result<Scope, AddError> {
+        let response = http
             .get(format!("{address}/api/v1/status"))
             .bearer_auth(session)
             .send()
@@ -214,12 +238,28 @@ impl Store {
 
     /// Temp file then rename, so a crash never leaves half a file. Holds no secret.
     fn save(&self, records: &[Environment]) -> anyhow::Result<()> {
+        if let Some(why) = &self.write_blocked {
+            anyhow::bail!("{why}");
+        }
         let path = self.profile.join(FILE);
         let tmp = path.with_extension("json.tmp");
         std::fs::create_dir_all(&self.profile)?;
         std::fs::write(&tmp, serde_json::to_vec_pretty(records)?)?;
         std::fs::rename(&tmp, &path)?;
         Ok(())
+    }
+}
+
+/// Moves a records file that cannot be used to `<file>.bad`. None when that worked; otherwise why writing is unsafe.
+fn set_aside(path: &Path, error: &str) -> Option<String> {
+    let bad = path.with_extension("json.bad");
+    tracing::warn!(path = %path.display(), error, "the environments file is unreadable; keeping it aside as {}", bad.display());
+    match std::fs::rename(path, &bad) {
+        Ok(()) => None,
+        Err(e) => {
+            tracing::warn!(path = %path.display(), error = %e, "could not set the environments file aside; refusing to write it");
+            Some(format!("{} is unreadable and could not be set aside ({e}); not overwriting it", path.display()))
+        }
     }
 }
 
@@ -410,5 +450,96 @@ mod tests {
     fn a_profile_without_the_file_lists_nothing() {
         let dir = tempfile::tempdir().unwrap();
         assert!(Store::load(dir.path(), keys()).list().is_empty());
+        assert!(!dir.path().join("environments.json.bad").exists(), "a missing file is not a malformed one");
+    }
+
+    #[tokio::test]
+    async fn a_malformed_environments_file_is_kept_aside_and_not_overwritten() {
+        let (_host_dir, host) = host().await;
+        let port = serve(&host).await;
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(FILE), b"{ not json").unwrap();
+        std::fs::write(dir.path().join("environments.json.bad"), b"older").unwrap();
+        let store = Store::load(dir.path(), keys());
+        assert!(store.list().is_empty());
+        let bad = dir.path().join("environments.json.bad");
+        assert_eq!(std::fs::read(&bad).unwrap(), b"{ not json");
+        assert!(!dir.path().join(FILE).exists());
+        store.add(&link(port, &host, Scope::Full, true), "Studio").await.unwrap();
+        assert_eq!(std::fs::read(&bad).unwrap(), b"{ not json");
+        assert_eq!(Store::load(dir.path(), keys()).list().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_bad_file_that_cannot_be_set_aside_blocks_every_write() {
+        let (_host_dir, host) = host().await;
+        let port = serve(&host).await;
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(FILE), b"garbage").unwrap();
+        // A directory in the way makes the rename onto `.bad` fail.
+        std::fs::create_dir_all(dir.path().join("environments.json.bad").join("keep")).unwrap();
+        let store = Store::load(dir.path(), keys());
+        assert!(matches!(store.add(&link(port, &host, Scope::Full, true), "Studio").await, Err(AddError::Keystore(_))));
+        assert_eq!(store.remove("env_000000000000").ok(), Some(false));
+        store.touch("env_000000000000", 1);
+        assert_eq!(std::fs::read(dir.path().join(FILE)).unwrap(), b"garbage");
+        assert_eq!(host.state.store.setting_get("relay.devices").unwrap().and_then(|v| v.as_array().map(Vec::len)).unwrap_or(0), 0, "refused before contacting the server");
+    }
+
+    /// Fails `create` (or not), and remembers which accounts exist.
+    struct Flaky {
+        inner: MemoryKeyStore,
+        fail_create: bool,
+    }
+
+    impl OsKeyStore for Flaky {
+        fn backend(&self) -> &'static str {
+            self.inner.backend()
+        }
+        fn level(&self) -> mini_seal::ProtectionLevel {
+            self.inner.level()
+        }
+        fn availability(&self) -> mini_seal::osstore::Availability {
+            self.inner.availability()
+        }
+        fn create(&self, account: &str, secret: &[u8]) -> Result<(), mini_seal::osstore::OsStoreError> {
+            if self.fail_create {
+                return Err(mini_seal::osstore::OsStoreError::Denied);
+            }
+            self.inner.create(account, secret)
+        }
+        fn read(&self, account: &str) -> Result<Zeroizing<Vec<u8>>, mini_seal::osstore::OsStoreError> {
+            self.inner.read(account)
+        }
+        fn delete(&self, account: &str) -> Result<(), mini_seal::osstore::OsStoreError> {
+            self.inner.delete(account)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failure_after_pairing_leaves_no_record_and_no_keystore_entry() {
+        let (_host_dir, host) = host().await;
+        let port = serve(&host).await;
+        let devices = || host.state.store.setting_get("relay.devices").unwrap().and_then(|v| v.as_array().map(Vec::len)).unwrap_or(0);
+
+        // The keystore refuses the credential after the server issued the device.
+        let dir = tempfile::tempdir().unwrap();
+        let keys = Arc::new(Flaky { inner: MemoryKeyStore::new(), fail_create: true });
+        let store = Store::load(dir.path(), keys.clone());
+        let result = store.add(&link(port, &host, Scope::Full, true), "Studio").await;
+        assert!(matches!(result, Err(AddError::Keystore(_))), "{result:?}");
+        assert!(store.list().is_empty() && !dir.path().join(FILE).exists());
+        assert_eq!(devices(), 1, "the server keeps the device it issued");
+
+        // The keystore accepts it but the records file cannot be written: the entry is taken back.
+        let dir = tempfile::tempdir().unwrap();
+        let keys = Arc::new(Flaky { inner: MemoryKeyStore::new(), fail_create: false });
+        let store = Store::load(dir.path(), keys.clone());
+        std::fs::create_dir(dir.path().join("environments.json.tmp")).unwrap();
+        let result = store.add(&link(port, &host, Scope::Full, true), "Studio").await;
+        assert!(matches!(result, Err(AddError::Keystore(_))), "{result:?}");
+        assert!(store.list().is_empty() && !dir.path().join(FILE).exists());
+        assert!(keys.inner.is_empty(), "no relay-env.* entry is left");
+        assert_eq!(devices(), 2);
     }
 }
