@@ -20,24 +20,32 @@ const freePort = () => new Promise((ok, no) => { const s = createServer(); s.onc
  * The real Rust host: `mini serve --dev` on a temporary profile and workspace folder (both removed on close). Same shape as
  * startDevHost ({ url, shellToken, workspace, workspaceId, close, install }), so a check runs unchanged against either.
  * Packages from packages/*.minipkg are installed on first use, with every non-automatic capability granted.
+ * `stop()` ends the host and keeps the profile; `restart()` starts it again on the same profile and port (as quitting and reopening
+ * Mini does), and updates `shellToken` on this object. `close()` ends whichever run is current and removes both folders.
  */
 export async function startRealHost(binary) {
   const dir = mkdtempSync(join(tmpdir(), "mini-real-"));
   const workspace = join(dir, "workspace"), profile = join(dir, "profile");
   mkdirSync(workspace, { recursive: true }); mkdirSync(profile, { recursive: true });
   const port = await freePort();
-  const proc = spawn(binary, ["serve", "--dev", "--port", String(port), "--profile", profile], { stdio: ["ignore", "pipe", "pipe"] });
-  let out = ""; proc.stdout.on("data", (d) => { out += d; }); proc.stderr.on("data", (d) => { out += d; });
   const url = `http://127.0.0.1:${port}`;
-  const deadline = Date.now() + 20000;
-  for (;;) {
-    if (/Mini host running/.test(out)) break;
-    if (proc.exitCode !== null || Date.now() > deadline) { proc.kill(); throw new Error(`mini serve did not start:\n${out}`); }
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  const shellToken = (await (await fetch(`${url}/api/v1/dev/shell-token`)).json()).token;
+  let proc, out = "";
+  const launch = async () => {
+    const at = out.length;
+    proc = spawn(binary, ["serve", "--dev", "--port", String(port), "--profile", profile], { stdio: ["ignore", "pipe", "pipe"] });
+    proc.stdout.on("data", (d) => { out += d; }); proc.stderr.on("data", (d) => { out += d; });
+    const deadline = Date.now() + 20000;
+    for (;;) {
+      if (/Mini host running/.test(out.slice(at))) break;
+      if (proc.exitCode !== null || Date.now() > deadline) { proc.kill(); throw new Error(`mini serve did not start:\n${out.slice(at)}`); }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return (await (await fetch(`${url}/api/v1/dev/shell-token`)).json()).token;
+  };
+  const end = () => new Promise((r) => { if (proc.exitCode !== null || proc.signalCode !== null) return r(); proc.once("exit", r); proc.kill("SIGTERM"); setTimeout(r, 3000); });
+  let token = await launch();
   const call = async (method, path, body) => {
-    const r = await fetch(url + path, { method, headers: { Authorization: `Bearer ${shellToken}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+    const r = await fetch(url + path, { method, headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
     const text = await r.text(); let json; try { json = JSON.parse(text); } catch { json = text; }
     if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${text.slice(0, 300)}`);
     return json;
@@ -50,10 +58,13 @@ export async function startRealHost(binary) {
     const r = await call("POST", "/api/v1/apps/install", { source: { kind: "file", path: resolve(here, "../../packages", `${appId}.minipkg`) } });
     if (r.status === "review") await call("POST", "/api/v1/apps/install/confirm", { reviewId: r.review.id, grants: r.review.capabilities.filter((c) => !c.autoGranted).map((c) => c.id) });
   };
-  return {
-    url, shellToken, workspace, workspaceId: ws.id, install, binary, log: () => out,
+  const host = {
+    url, shellToken: token, workspace, workspaceId: ws.id, install, binary, log: () => out,
     close: async () => { proc.kill("SIGTERM"); await new Promise((r) => { proc.once("exit", r); setTimeout(r, 3000); }); rmSync(dir, { recursive: true, force: true }); },
+    stop: end,
+    restart: async () => { await end(); token = await launch(); host.shellToken = token; return host; },
   };
+  return host;
 }
 
 /** The dev host's shell page, pointed at the real workspace, or given a whole `context` (account, org, workspace) when one is passed.
