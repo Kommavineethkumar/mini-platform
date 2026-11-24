@@ -522,3 +522,27 @@ Fresh cargo target (`CARGO_INCREMENTAL=0`, full build), then `pnpm build`. Code 
 **Runs.** Two full runs on the real binary: 20 passed, 1 blocked, 0 failed, in 69 s and 70 s (load average 2.8 at start, 7.6 at the end of the first). The script is in the gate list.
 
 **Checks.** `pnpm typecheck` exit 0. `pnpm lint` exit 0, after the ratchet flagged the new Check-ins test's `any` and comma operator and two `innerText` reads in the script (`7ee2862a`). `bash tools/gate.sh --fast` exit 0, all steps passed.
+
+## Task 10b: Canvas loses text pasted right after placing a text box (2026-11-25, on fc836bb4)
+
+**Commits.** `6fa7c8fd` (fix and tests); the release-docs commit that adds this entry.
+
+**Files changed.** `sdk/js/src/collab.ts` (the fix), `sdk/js/test/collab-canvas.test.ts` (unit tests), `tools/e2e/persistence.e2e.mjs` (Canvas case pastes into a new box), `docs/release/open-items.md`, `docs/release/EVIDENCE.md`, `docs/release/wave-2-log.md`. Six files: the three release docs are named by the brief, and the fix needed one source and one unit-test file.
+
+**Cause, with evidence.** Not in Canvas. Temporary `console.warn` tracing of each send and its result in `collab.ts` `commit` (removed before the commit), on the real binary, paste right after placing, 5 runs, 4 lost. In every lost run the create of the box (`set a:N`, `ifSeq: 0`) and the text update were sent as separate batches. The update was prepared while the create was still in flight, so it carried `ifSeq: 0` (the entry had no seq yet) and `base` = the create. When the create landed, `rebase` moved the update's `base` on to it but left `ifSeq` at 0. A portal room merges an `ifSeq` mismatch against `base`, so a team room keeps the text; the personal room's driver (`personalDriver`, `collab.ts` around line 371) has no merge and refused the update as `conflict`. The room then emitted `conflict` with "theirs" = the person's own create, and Canvas (`apps/canvas/src/App.tsx` conflict subscription, ~line 435) showed "Someone changed this shape at the same time. Their change was kept." Key-by-key typing survived because each keystroke's update was prepared after the create landed. In the one kept run, the update was prepared after the create's ack.
+
+**Fix.** `acked` now also records the seq my own write was stored at, but only when the portal stored it as sent (no merged value). `rebase` then sets the waiting update's `ifSeq` to that seq along with `base`. Someone else's write after mine moves the entry past that seq, so a real conflict is still caught (and still merged by a portal). No change in Canvas.
+
+**Tests.** `collab-canvas.test.ts`: "one author's update sent before their own create is acknowledged is kept, with no conflict (personal room)" failed on the old code with the same refusal ("a:1 was changed by …") and passes now. Two guard tests pass on both versions: a write from someone else that lands between my create and my update is still a conflict (personal room), and is still merged (team room). `persistence.e2e.mjs` dev.mini.canvas keeps its key-by-key text and adds a second box filled by a real clipboard paste (`navigator.clipboard.writeText`, then ControlOrMeta+V) at once. It asserts no "Someone changed" text after 1.5 s, that both texts reach a second view of the app, and that both are there after the restart.
+
+**Commands and results.**
+- Real binary, scratch script (paste / fill / key-by-key, no wait), before the fix: paste kept 1 of 5. After: paste 5 of 5, fill 5 of 5, typing 5 of 5, all stored.
+- `npx vitest run` in sdk/js: 55 files, 1097 tests passed. `tsc --noEmit` clean.
+- `persistence.e2e.mjs --app canvas` with the fix reverted: FAIL 2 of 2, "pasting into a new text box showed a conflict". Fix restored: ok 2 of 2. The assertion then moved from `innerText` to `textContent` for the lint ratchet. Re-run: reverted FAIL 2 of 2, restored full script twice: 20 passed, 1 blocked, 0 failed (77 s, 70 s). Earlier full runs with the `innerText` form: the same, twice (70 s, 70 s).
+- `pnpm typecheck` exit 0. `pnpm lint`: first exit 1 (ratchet +1 non-null assertion, +1 explicit any in the new tests, +1 innerText in the script), fixed, exit 0.
+- `bash tools/gate.sh --fast`: first run failed on lint only (above); second run exit 0 (check-case, typecheck, lint, test, cargo-test all PASS).
+- No processes of mine left (`pgrep -fl "mini serve|chrom|vite|mini-portal"`: only the owner's own apps and another task's `task16` server).
+
+**Rows changed.** AP-15: verified → verified (the case now covers the paste; the note that the paste was not credited is replaced). open-items line 89: open → struck, FIXED (`6fa7c8fd`).
+
+**What is left.** Nothing for this fault. A paste into a box before its create lands in a team room was already kept (portal merge) and is unchanged.
