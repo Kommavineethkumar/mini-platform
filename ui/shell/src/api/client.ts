@@ -348,6 +348,28 @@ export function normalizeDetected(raw: unknown): DetectedView {
 /** `GET /portal/local`: the portal Mini runs for a team on this computer. */
 export interface LocalPortalStatus { running: boolean; listenUrl?: string | null; dataDir: string; pid?: number | null; lastError?: string | null; setupCode?: string | null }
 
+const HTTP_ONLY: RequestInit = { cache: "no-store" };
+
+/** What the link to an environment is doing (the host's `LinkState`, tagged by `state`). */
+export type LinkState =
+  | { state: "connecting" | "connected" | "offline" | "revoked" }
+  | { state: "mismatch"; message: string }
+  | { state: "port-in-use"; port: number };
+
+/** An environment as the host lists it: `local` first, then each paired remote (`address`, `scope`, `url` only on remotes). */
+export type EnvironmentView = {
+  id: string;
+  name: string;
+  kind: "local" | "remote";
+  address?: string;
+  scope?: "full" | "read-only";
+  port?: number;
+  lastConnectedAt?: number | null;
+  /** The remote endpoint's origin, never its window token. */
+  url?: string | null;
+  link: LinkState;
+};
+
 export const api = {
   status: () => req<{ version: string; role: string; profile: string; uptimeMs: number; relaySession?: string | null; portals: { id: string; url: string; status: string }[] }>("GET", "/api/v1/status"),
 
@@ -363,6 +385,11 @@ export const api = {
   accounts: () => req<any[]>("GET", "/api/v1/accounts"),
   connectAccount: (b: { portalUrl: string; email: string; password: string; inviteToken?: string; name?: string; register?: boolean; setupCode?: string }) => req<any>("POST", "/api/v1/accounts", b),
   removeAccount: (id: string) => req("DELETE", `/api/v1/accounts/${id}`),
+  // Environments are client-local: plain HTTP to this host, never through the relay (an `init` with anything beyond `signal`
+  // makes `RelayRpc.request` hand the call to HTTP). Failures reject with a `HostError` (`code`, `message`).
+  environments: () => req<{ environments: EnvironmentView[] }>("GET", "/api/v1/environments", undefined, HTTP_ONLY),
+  addEnvironment: (link: string, name: string) => req<EnvironmentView>("POST", "/api/v1/environments", { link, name }, HTTP_ONLY),
+  removeEnvironment: (id: string) => req<void>("DELETE", `/api/v1/environments/${encodeURIComponent(id)}`, undefined, HTTP_ONLY),
   /** The portal Mini manages on this computer (`mini portal` in the background). */
   localPortal: () => req<LocalPortalStatus>("GET", "/api/v1/portal/local"),
   /** Start it and wait until it is healthy. */
