@@ -727,7 +727,8 @@ pub fn rollback(state: &HostState, app_id: &str, scope: &Scope, reason: &str) ->
     let failed = state.store.app_get(app_id, scope)?;
     let to = rec["to"].as_str().unwrap_or_default().to_string();
     // The failed version's code is about to be replaced: end the work it started first. If a terminal will not
-    // close, nothing changes and the probation stays, so the rollback can be asked for again.
+    // close, the failed version stays installed and the probation stays, so the rollback can be asked for again;
+    // its worker calls have been stopped and its terminals asked to close all the same.
     let name = failed.as_ref().map(|f| f.manifest.name.as_str()).unwrap_or(prev.manifest.name.as_str());
     apps::stop_owned_work(state, app_id, name, apps::Sweep::Fail)?;
     state.store.app_upsert(&prev)?;

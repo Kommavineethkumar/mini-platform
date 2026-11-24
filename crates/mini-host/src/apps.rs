@@ -1008,7 +1008,8 @@ fn finish_install_with(
     }
     // The installed code is about to be replaced: end the work the old code started (its terminals, worker
     // calls and waiting UI calls) so none of it keeps running under the new version. If a terminal will not
-    // close, the old version stays exactly as it was.
+    // close, the old version stays installed (its record, its grants put back, the new files dropped), but
+    // its worker calls have already been stopped and its terminals asked to close; that work is not restarted.
     if let Some(prev) = &previous {
         if let Err(e) = stop_owned_work(state, &app.id, &prev.manifest.name, Sweep::Fail) {
             undo(prev)?;
@@ -1058,8 +1059,8 @@ pub fn uninstall(state: &HostState, id: &str, scope: &Scope, purge: bool) -> Min
     let lock = app_lock(id);
     let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
     let app = state.store.app_get(id, scope)?.ok_or_else(|| MiniError::not_found("That app is not installed there."))?;
-    // Stop first. If stopping fails nothing has been removed: the app stays installed and listed, and
-    // the person can try again. Work is only ended when this is the app's last install, because terminals
+    // Stop first. If stopping fails nothing has been removed: the app stays installed and listed (its worker
+    // calls are stopped all the same), and the person can try again. Work is only ended when this is the app's last install, because terminals
     // and worker calls belong to the app id, not to one scope.
     let last_install = state.store.apps_by_id(id)?.iter().all(|a| &a.scope == scope);
     let mut still_running = 0;
@@ -1117,7 +1118,7 @@ pub fn set_enabled(state: &HostState, id: &str, scope: Option<&Scope>, enabled: 
             .with_detail(json!({ "reason": "reserved_namespace", "appId": app.id, "source": app.source })));
     }
     // Off: its terminals, worker calls, waiting UI calls, tokens and sessions end before the switch. If a
-    // terminal will not close, the app stays on. Work belongs to the app id, not to one scope, so it is only
+    // terminal will not close, the app stays on (its worker calls are stopped all the same). Work belongs to the app id, not to one scope, so it is only
     // ended when no other install of the app stays on (as uninstall does for the last install).
     if !enabled {
         if state.store.apps_by_id(id)?.iter().all(|a| a.scope == app.scope || !a.enabled) {
@@ -1162,7 +1163,7 @@ fn settle_terminals(mut alive: impl FnMut() -> usize, bound: std::time::Duration
             return match mode {
                 Sweep::Fail => Err(MiniError::new(
                     ErrorCode::Conflict,
-                    format!("A terminal of {name} did not close. Nothing was changed; try again."),
+                    format!("A terminal of {name} did not close, so the change was not made. Its worker calls were stopped and its terminals were asked to close; try again."),
                 )),
                 Sweep::Report => Ok(n),
             };
@@ -1171,7 +1172,8 @@ fn settle_terminals(mut alive: impl FnMut() -> usize, bound: std::time::Duration
     }
 }
 
-/// A store step of a sweep. The first stop returns its error (nothing has been removed yet); the sweep after
+/// A store step of a sweep. The first stop returns its error (nothing has been removed yet, though the worker calls
+/// were stopped and the terminals asked to close); the sweep after
 /// the rows are deleted logs it and counts 0, so the removal still finishes.
 fn sweep_step(result: MiniResult<usize>, mode: Sweep, id: &str, what: &str) -> MiniResult<usize> {
     match (result, mode) {
@@ -1197,6 +1199,8 @@ fn owned_terminals_alive(id: &str) -> usize {
 /// The work an app started, ended: worker calls, terminals, waiting UI calls, tokens, sessions, questions, island.
 /// Shared by Stop, Uninstall (the last install), Disable, and Upgrade and Rollback (before the code is replaced),
 /// so an app whose code is removed, replaced or switched off cannot leave a shell or a call running.
+/// With [`Sweep::Fail`], a terminal that will not close refuses the caller's change after the worker calls have
+/// been stopped and the terminals asked to close; waiting UI calls, tokens and sessions are left as they were.
 pub(crate) fn stop_owned_work(state: &HostState, id: &str, name: &str, mode: Sweep) -> MiniResult<Value> {
     let worker_calls = state.worker.as_ref().map(|w| w.stop(id)).unwrap_or(0);
     let terminals = state.pty.as_ref().map(|p| p.kill_owned(id)).unwrap_or(0);

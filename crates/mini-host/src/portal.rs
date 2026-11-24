@@ -400,13 +400,7 @@ pub fn raw_workspace(ctx: &Context) -> Option<String> {
 
 pub async fn disconnect(state: &S, id: &str) -> MiniResult<()> {
     let acct = account(state, id)?;
-    if let Ok(tok) = token(state, &acct) {
-        let _ = request("POST", api(&acct.portal_url, "auth/logout"), Some(tok), json_body(&json!({}))).await;
-    }
-    if let (Some(item), Some(v)) = (&acct.token_item, state.vault.as_ref()) {
-        let _ = v.delete(item);
-    }
-    // Remove org-scoped installs from this account.
+    // Remove org-scoped installs from this account first: if one cannot be removed, the account stays signed in.
     let removed: Vec<_> = state
         .store
         .app_list()?
@@ -428,6 +422,13 @@ pub async fn disconnect(state: &S, id: &str) -> MiniResult<()> {
         let which = failed.iter().map(|(app, e)| format!("{app} ({})", e.message)).collect::<Vec<_>>().join("; ");
         return Err(MiniError::new(ErrorCode::Conflict, format!("Some apps from this account could not be removed: {which}. The account was not removed; try again."))
             .with_detail(json!({ "reason": "apps_not_removed", "apps": failed.iter().map(|(app, _)| app.as_str()).collect::<Vec<_>>() })));
+    }
+    // Every app is gone: sign out at the Portal and delete the token.
+    if let Ok(tok) = token(state, &acct) {
+        let _ = request("POST", api(&acct.portal_url, "auth/logout"), Some(tok), json_body(&json!({}))).await;
+    }
+    if let (Some(item), Some(v)) = (&acct.token_item, state.vault.as_ref()) {
+        let _ = v.delete(item);
     }
     state.store.account_delete(id)?;
     crate::orgdata::forget_account(state, id);

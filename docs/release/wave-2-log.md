@@ -43,15 +43,16 @@
 - Two uninstalls of one app at the same time both answered 200 and both removed it.
 
 **Fix:**
-- `stop_owned_work(.., Sweep::Fail)` before the upsert in `finish_install_with` and `rollback`; a terminal that will not close keeps the old version (grants restored, new files dropped; probation kept). The Fail message now reads "Nothing was changed; try again."
+- `stop_owned_work(.., Sweep::Fail)` before the upsert in `finish_install_with` and `rollback`; a terminal that will not close keeps the old version (grants restored, new files dropped; probation kept), though its worker calls were already stopped and its terminals asked to close (that work is not restarted). The Fail message reads "A terminal of {name} did not close, so the change was not made. Its worker calls were stopped and its terminals were asked to close; try again." (fix round 1)
 - `set_enabled(false)` ends the app's work before the switch when no other install of the id stays on; otherwise it keeps the old token and session clean-up.
 - `apps::app_lock(id)`: one lock per app id over uninstall, install/update, rollback and enable/disable.
-- `disconnect` runs the uninstalls on `spawn_blocking` and returns 409 `apps_not_removed` (account kept) if any fails; `delete_workspace`, `enable`, `disable` and `app_started` go through `blocking()`.
+- `disconnect` runs the uninstalls on `spawn_blocking` and returns 409 `apps_not_removed` (account kept) if any fails; since fix round 1 it signs out at the Portal and deletes the vault token only after every app is gone, so a refused disconnect leaves the account signed in; `delete_workspace`, `enable`, `disable` and `app_started` go through `blocking()`.
 
 **Commands and results:**
 - `cargo test -p mini-host --locked --test uninstall_owned_work`: 5 new tests failed before the fix; after it, 11 of 11 pass, and 20 of 20 runs in a row pass.
 - `cargo test -p mini-host --locked`: exit 0. `pnpm lint`: exit 0 (lint-ratchet ok).
 - `bash tools/gate.sh --fast`: all steps passed (check-case, typecheck, lint, test 82s, cargo-test 221s).
+- Fix round 1: four refusal tests (`a_refused_upgrade_keeps_the_old_version_grants_and_files`, `a_refused_disable_leaves_the_app_on`, `a_refused_rollback_keeps_the_probation`, `a_refused_disconnect_keeps_the_account_and_its_token`) drive a terminal that will not close through a test terminal backend that ignores the hang-up. Before the fix 4 failed (old message; token gone after the 409); after it 15 of 15 pass, 20 of 20 runs. `cargo test -p mini-host --locked`: 675 passed. `bash tools/gate.sh --fast`: all steps passed on the second run (the first failed once in `schedule_durable`, untouched; it passed 5 of 5 alone).
 
 **Rows changed:** EVIDENCE.md has no row for upgrade, rollback or disable stopping an app's work, so none changed. open-items.md: lines 52 (rollback), 53 (upgrade), 54 (disable), 58 (disconnect) and 60 (workspace delete, concurrent uninstalls): open → FIXED (Task 2, d202e6b8).
 

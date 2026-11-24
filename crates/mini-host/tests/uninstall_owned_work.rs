@@ -451,6 +451,42 @@ async fn fake_portal(state: Arc<PortalState>) -> (String, tokio::sync::oneshot::
     (format!("http://{addr}"), tx)
 }
 
+/// The host's terminal backend, except that the hang-up of an app in the set is ignored: its terminals keep
+/// running, as a shell that outlives SIGKILL would (one stuck in the kernel), so the refusal paths can be driven.
+#[derive(Clone, Default)]
+struct StuckPty(Arc<Mutex<std::collections::HashSet<String>>>);
+
+impl StuckPty {
+    fn stick(&self, app: &str, stuck: bool) {
+        let mut set = self.0.lock().unwrap();
+        if stuck {
+            set.insert(app.to_string());
+        } else {
+            set.remove(app);
+        }
+    }
+}
+
+impl mini_host::PtyApi for StuckPty {
+    fn attach(&self, _id: &str) -> Option<mini_host::PtyAttachment> {
+        None
+    }
+    fn exit_status(&self, id: &str) -> Option<Option<i32>> {
+        mini_host::caps_crate::pty::PtyManager::global().exit_status(id)
+    }
+    fn sessions(&self) -> Vec<(Option<String>, Value)> {
+        mini_host::caps_crate::pty::PtyManager::global().list_with_owner()
+    }
+    fn kill_owned(&self, app_id: &str) -> usize {
+        let pty = mini_host::caps_crate::pty::PtyManager::global();
+        if self.0.lock().unwrap().contains(app_id) {
+            // Nothing is signalled; report the running ones, as a real hang-up does.
+            return pty.list_with_owner().iter().filter(|(o, i)| o.as_deref() == Some(app_id) && i["status"] == "running").count();
+        }
+        pty.kill_owned_by(app_id)
+    }
+}
+
 /// A host with the per-app worker, connected to a fake portal that offers app `a`. App `b` is installed from a
 /// file. Each test owns its own ids because the terminal registry is shared by every test in this file.
 struct Lifecycle {
@@ -459,6 +495,7 @@ struct Lifecycle {
     base: String,
     shell: String,
     worker: PerAppWorker,
+    pty: StuckPty,
     portal: Arc<PortalState>,
     acct: String,
     a: &'static str,
@@ -476,11 +513,13 @@ impl Lifecycle {
     async fn start(a: &'static str, b: &'static str) -> Lifecycle {
         let dir = tempfile::tempdir().unwrap();
         let worker = PerAppWorker::default();
+        let pty = StuckPty::default();
         let host = HostBuilder::new(dir.path().join("profile"))
             .memory_keystore()
             .port(0)
             .capabilities(mini_host::default_capabilities())
             .worker(Arc::new(worker.clone()))
+            .pty(Arc::new(pty.clone()))
             .ui_dir(None)
             .build()
             .unwrap()
@@ -493,7 +532,7 @@ impl Lifecycle {
         let (st, acct) = call("POST", format!("{base}/api/v1/accounts"), shell.clone(), json!({"portalUrl": url, "email": "ada@acme.test", "password": "right"})).await;
         assert_eq!(st, 200, "{acct}");
         let acct = acct["id"].as_str().unwrap().to_string();
-        let t = Lifecycle { dir, host, base, shell, worker, portal, acct, a, b, _stop: stop };
+        let t = Lifecycle { dir, host, base, shell, worker, pty, portal, acct, a, b, _stop: stop };
         let pkgs = t.dir.path().join("pkgs");
         std::fs::create_dir_all(&pkgs).unwrap();
         install(&t.base, &t.shell, &pkgs, b, json!({"kind": "user"})).await;
@@ -676,4 +715,147 @@ async fn two_concurrent_uninstalls_remove_the_app_once() {
     let removed = log.as_array().unwrap().iter().filter(|row| row.as_object().unwrap().values().any(|v| v == "app.uninstalled")).count();
     assert_eq!(removed, 1, "the app was removed {removed} times: {log}");
     host.stop().await.unwrap();
+}
+
+// ---------------------------------------------------------------- refusals: a terminal that will not close
+
+impl Lifecycle {
+    async fn app(&self) -> Value {
+        let (st, r) = call("GET", format!("{}/api/v1/apps/{}", self.base, self.a), self.shell.clone(), json!({})).await;
+        assert_eq!(st, 200, "{r}");
+        r
+    }
+
+    fn version_dir(&self, version: &str) -> PathBuf {
+        self.dir.path().join("profile").join("packages").join(self.a).join(version)
+    }
+
+    /// The operation was refused because `a`'s terminal did not close, and the message says what did happen:
+    /// `a`'s worker call was stopped (it ends with the app stopped as the reason) and its terminal still runs.
+    async fn assert_refused(&self, st: u16, r: &Value, a: &mut Work, what: &str) {
+        assert_eq!(st, 409, "{what}: {r}");
+        let msg = r["error"]["message"].as_str().unwrap_or_default();
+        assert!(msg.contains("did not close, so the change was not made") && msg.contains("worker calls were stopped"), "{what}: {msg}");
+        let (st, res) = tokio::time::timeout(Duration::from_secs(10), &mut a.call).await.unwrap_or_else(|_| panic!("{what}: the worker call is still waiting")).unwrap();
+        assert_eq!(st, 409, "{what}: the worker call was not stopped: {res}");
+        assert!(alive(&a.pid), "{what}: the stuck terminal is gone");
+    }
+
+    /// The terminal can close again; the second try goes through and ends it.
+    async fn assert_closed_after_retry(&self, a: &Work, what: &str) {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        while alive(&a.pid) {
+            assert!(tokio::time::Instant::now() < deadline, "{what}: the terminal of {} is still running after the second try", self.a);
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+}
+
+fn grant_ids(app: &Value) -> Vec<String> {
+    let mut ids: Vec<String> = app["grants"].as_array().unwrap().iter().filter_map(|g| g["id"].as_str().map(String::from)).collect();
+    ids.sort();
+    ids
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_refused_upgrade_keeps_the_old_version_grants_and_files() {
+    let t = Lifecycle::start("dev.test.upstuck", "dev.test.upstuckkeep").await;
+    t.publish("1.0.0");
+    t.install_from_portal("1.0.0").await;
+    let before = t.app().await;
+    assert!(!grant_ids(&before).is_empty(), "{before}");
+    let (mut a, b) = (t.start_work(t.a).await, t.start_work(t.b).await);
+    t.pty.stick(t.a, true);
+    t.publish("1.0.1");
+    let (st, r) = call("POST", format!("{}/api/v1/apps/{}/update", t.base, t.a), t.shell.clone(), json!({})).await;
+    t.assert_refused(st, &r, &mut a, "upgrade").await;
+    let after = t.app().await;
+    assert_eq!(after["version"], "1.0.0", "{after}");
+    assert_eq!(grant_ids(&after), grant_ids(&before), "the old grants were not put back: {after}");
+    assert!(t.version_dir("1.0.0").is_dir(), "the old version's files are gone");
+    assert!(!t.version_dir("1.0.1").exists(), "the new version's files were left behind");
+    assert!(alive(&b.pid) && t.worker.running(t.b) == 1, "the other app's work must stay");
+    t.pty.stick(t.a, false);
+    let (st, r) = call("POST", format!("{}/api/v1/apps/{}/update", t.base, t.a), t.shell.clone(), json!({})).await;
+    assert_eq!((st, r["status"].as_str()), (200, Some("updated")), "{r}");
+    t.assert_closed_after_retry(&a, "upgrade").await;
+    t.finish(b).await;
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_refused_disable_leaves_the_app_on() {
+    let t = Lifecycle::start("dev.test.offstuck", "dev.test.offstuckkeep").await;
+    install(&t.base, &t.shell, &t.dir.path().join("pkgs"), t.a, json!({"kind": "user"})).await;
+    let (mut a, b) = (t.start_work(t.a).await, t.start_work(t.b).await);
+    t.pty.stick(t.a, true);
+    let (st, r) = call("POST", format!("{}/api/v1/apps/{}/disable", t.base, t.a), t.shell.clone(), json!({})).await;
+    t.assert_refused(st, &r, &mut a, "disable").await;
+    let app = t.app().await;
+    assert_eq!(app["enabled"], true, "{app}");
+    assert!(alive(&b.pid) && t.worker.running(t.b) == 1, "the other app's work must stay");
+    t.pty.stick(t.a, false);
+    let (st, r) = call("POST", format!("{}/api/v1/apps/{}/disable", t.base, t.a), t.shell.clone(), json!({})).await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(t.app().await["enabled"], false);
+    t.assert_closed_after_retry(&a, "disable").await;
+    t.finish(b).await;
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_refused_rollback_keeps_the_probation() {
+    let t = Lifecycle::start("dev.test.rbstuck", "dev.test.rbstuckkeep").await;
+    t.publish("1.0.0");
+    t.install_from_portal("1.0.0").await;
+    t.publish("1.0.1");
+    let (st, r) = call("POST", format!("{}/api/v1/apps/{}/update", t.base, t.a), t.shell.clone(), json!({})).await;
+    assert_eq!((st, r["status"].as_str()), (200, Some("updated")), "{r}");
+    let (mut a, b) = (t.start_work(t.a).await, t.start_work(t.b).await);
+    t.pty.stick(t.a, true);
+    let failed = json!({"ok": false, "error": "The screen stayed blank"});
+    let (st, r) = call("POST", format!("{}/api/v1/apps/{}/started", t.base, t.a), t.shell.clone(), failed.clone()).await;
+    t.assert_refused(st, &r, &mut a, "rollback").await;
+    assert_eq!(t.app().await["version"], "1.0.1");
+    let (st, u) = call("GET", format!("{}/api/v1/updates", t.base), t.shell.clone(), json!({})).await;
+    assert_eq!(st, 200, "{u}");
+    let on_probation = u["probation"].as_array().unwrap().iter().any(|p| p["appId"] == t.a && p["version"] == "1.0.1");
+    assert!(on_probation, "the probation record is gone: {u}");
+    assert!(t.version_dir("1.0.0").is_dir() && t.version_dir("1.0.1").is_dir(), "both versions' files must stay");
+    assert!(alive(&b.pid) && t.worker.running(t.b) == 1, "the other app's work must stay");
+    t.pty.stick(t.a, false);
+    let (st, r) = call("POST", format!("{}/api/v1/apps/{}/started", t.base, t.a), t.shell.clone(), failed).await;
+    assert_eq!((st, r["rolledBack"].clone(), r["version"].clone()), (200, json!(true), json!("1.0.0")), "{r}");
+    t.assert_closed_after_retry(&a, "rollback").await;
+    t.finish(b).await;
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_refused_disconnect_keeps_the_account_and_its_token() {
+    let t = Lifecycle::start("dev.test.orgstuck", "dev.test.orgstuckkeep").await;
+    t.publish("1.0.0");
+    t.install_from_portal("1.0.0").await;
+    let (mut a, b) = (t.start_work(t.a).await, t.start_work(t.b).await);
+    t.pty.stick(t.a, true);
+    let (st, r) = call("DELETE", format!("{}/api/v1/accounts/{}", t.base, t.acct), t.shell.clone(), json!({})).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (409, Some("apps_not_removed")), "{r}");
+    assert_eq!(r["error"]["detail"]["apps"], json!([t.a]), "{r}");
+    let (st, call_r) = tokio::time::timeout(Duration::from_secs(10), &mut a.call).await.expect("the worker call is still waiting").unwrap();
+    assert_eq!(st, 409, "the worker call was not stopped: {call_r}");
+    assert!(alive(&a.pid), "the stuck terminal is gone");
+    let (_, accounts) = call("GET", format!("{}/api/v1/accounts", t.base), t.shell.clone(), json!({})).await;
+    assert!(accounts.as_array().unwrap().iter().any(|x| x["id"] == t.acct.as_str()), "the account was removed: {accounts}");
+    // The token is still in the vault: a refresh signs in to the portal with it.
+    let (st, me) = call("POST", format!("{}/api/v1/accounts/{}/refresh", t.base, t.acct), t.shell.clone(), json!({})).await;
+    assert_eq!(st, 200, "the account's token is gone after the refusal: {me}");
+    assert!(alive(&b.pid) && t.worker.running(t.b) == 1, "the other app's work must stay");
+    t.pty.stick(t.a, false);
+    let (st, r) = call("DELETE", format!("{}/api/v1/accounts/{}", t.base, t.acct), t.shell.clone(), json!({})).await;
+    assert_eq!(st, 200, "{r}");
+    t.assert_closed_after_retry(&a, "disconnect").await;
+    let (_, accounts) = call("GET", format!("{}/api/v1/accounts", t.base), t.shell.clone(), json!({})).await;
+    assert!(!accounts.as_array().unwrap().iter().any(|x| x["id"] == t.acct.as_str()), "{accounts}");
+    t.finish(b).await;
 }
