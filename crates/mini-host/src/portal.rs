@@ -292,6 +292,7 @@ pub async fn connect(state: &S, body: &Value) -> MiniResult<Value> {
         created_at: existing.as_ref().map(|a| a.created_at).unwrap_or(now),
         updated_at: now,
     };
+    let _signing_in = SigningIn::enter(&acct.id);
     state.store.account_upsert(&acct)?;
     if let Ok(me) = refresh_me(state, &acct.id).await {
         acct.me = me;
@@ -301,6 +302,7 @@ pub async fn connect(state: &S, body: &Value) -> MiniResult<Value> {
     acct.status = status.clone();
     state.emit(Event::new("portal.status", json!({ "account": acct.id, "portalUrl": acct.portal_url, "status": status })));
     state.log(&mini_contract::Actor::User, None, "account.connected", None, format!("Connected to {}", acct.portal_url), "ok", json!({ "account": acct.id }), None, None);
+    record_signin_epochs(state, &acct).await;
     spawn_event_sync(state);
     Ok(account_json(&acct))
 }
@@ -1140,6 +1142,32 @@ fn set_event_epoch(state: &S, account: &str, org: &str, epoch: i64, cursor: u64)
     }
 }
 
+/// Save each org's portal epoch at sign-in, so the first poll can tell a restore from a first sign-in (`epoch_changed`).
+/// It asks the ordinary feed with `since` omitted ("start from now", docs/PORTAL_API.md § Org events): no wire change.
+/// Only the epoch is saved, not a cursor, so the first poll still starts from the head as a baseline. A sign-in whose
+/// feed read fails saves nothing, and that host's first poll still counts as a restore: the safe side, a re-send.
+async fn record_signin_epochs(state: &S, acct: &AccountRow) {
+    let orgs: Vec<String> = acct.me["orgs"].as_array().into_iter().flatten().filter_map(|o| o["id"].as_str().map(String::from)).collect();
+    for org in orgs {
+        if event_epoch(state, &acct.id, &org).is_some() {
+            continue;
+        }
+        let epoch = match call(state, acct, "GET", &format!("orgs/{}/events?limit=1", enc(&org)), None).await {
+            Ok(r) if r.status < 300 => r.into_result().ok().and_then(|b| b["epoch"].as_i64()),
+            _ => None,
+        };
+        let Some(epoch) = epoch else { continue };
+        // A cursor saved by an older host (no epoch) keeps its `since`, so the feed still resumes where it stopped.
+        let key = cursor_key(&acct.id, &org);
+        let mut value = state.store.kv_get(CURSOR_NS, &key).ok().flatten().filter(Value::is_object).unwrap_or_else(|| json!({}));
+        value["epoch"] = json!(epoch);
+        value["at"] = json!(now_ms());
+        if let Err(e) = state.store.kv_set(CURSOR_NS, &key, &value) {
+            tracing::warn!(account = %acct.id, org, error = %e.message, "could not save the portal epoch at sign-in");
+        }
+    }
+}
+
 /// Forget the cursors and timers of a removed account.
 pub fn forget_event_sync(state: &S, account: &str) {
     let prefix = format!("{account}/");
@@ -1166,6 +1194,29 @@ type Key = (String, String);
 fn rt() -> &'static Mutex<HashMap<Key, Timing>> {
     static RT: OnceLock<Mutex<HashMap<Key, Timing>>> = OnceLock::new();
     RT.get_or_init(Default::default)
+}
+
+/// Accounts whose sign-in has not saved their portal epochs yet; the event sync leaves them alone until it has, or the
+/// first poll would meet an unsaved epoch and signal a restore that is only a sign-in.
+fn signing_in() -> &'static Mutex<BTreeSet<String>> {
+    static SIGNING_IN: OnceLock<Mutex<BTreeSet<String>>> = OnceLock::new();
+    SIGNING_IN.get_or_init(Default::default)
+}
+
+/// Holds an account in [`signing_in`] until dropped, so a failed sign-in never leaves it out of the event sync.
+struct SigningIn(String);
+
+impl SigningIn {
+    fn enter(account: &str) -> Self {
+        signing_in().lock().unwrap().insert(account.to_string());
+        SigningIn(account.to_string())
+    }
+}
+
+impl Drop for SigningIn {
+    fn drop(&mut self) {
+        signing_in().lock().unwrap().remove(&self.0);
+    }
 }
 
 fn with_timing<R>(key: &Key, f: impl FnOnce(&mut Timing) -> R) -> R {
@@ -1240,17 +1291,12 @@ async fn open_event_stream(state: &S, acct: &AccountRow, org: &str, cursor: Opti
 
 /// Whether the portal's event epoch differs from the one this host saved: the portal lost its feed, which after a cold
 /// restore means it may also lack writes it once acknowledged. A portal that sends no epoch (older portals) is never a change.
-/// An epoch this host has never saved counts as one: writes are acknowledged by the portal's ops call, not by the event feed,
-/// so a host whose feed was in back-off for the whole life of the pre-restore portal had writes acknowledged by an epoch it
-/// never saw, and only the `restored` check finds them missing.
-///
-/// So a first sign-in, a re-added account (`forget_event_sync` deletes the saved epoch) and a cursor saved without an
-/// epoch also emit `restored: true`. This is kept on purpose: a host that failed to reach the pre-restore portal has no
-/// cursor and no epoch either (every successful poll or `ready` frame saves the epoch), so from this host's state a real
-/// restore and a first sign-in are the same, and narrowing here would lose the write. The cost is not nil: an open room
-/// with kept writes re-sends them on that signal (compare-and-set, sdk/js/src/collab.ts `recover`), which can bring back
-/// a room another member deleted within the kept window (docs/release/open-items.md). The host only emits the signal:
-/// whether a write actually comes back is checked in the SDK's tests and end-to-end by collab.e2e.mjs.
+/// Writes are acknowledged by the portal's ops call, not by the event feed, so a host whose feed was in back-off for the
+/// whole life of the pre-restore portal had writes acknowledged by an epoch its feed never saw. Sign-in saves the epoch
+/// (`record_signin_epochs`), so that host still finds the change, while a first sign-in and a re-added account to a
+/// portal whose epoch has not changed emit `restored: false`. An epoch this host has never saved (the sign-in read
+/// failed, or a cursor saved before epochs) still counts as a change: from this host's state a restore cannot be told
+/// apart there, and the safe side is a compare-and-set re-send (sdk/js/src/collab.ts `recover`), never a lost write.
 fn epoch_changed(state: &S, account: &str, org: &str, epoch: Option<i64>) -> bool {
     epoch.is_some_and(|new| event_epoch(state, account, org) != Some(new))
 }
@@ -1662,6 +1708,7 @@ pub fn spawn_event_sync(state: &S) -> bool {
             if let Ok(accounts) = s.store.account_list() {
                 for acct in accounts {
                     if matches!(acct.status.as_str(), "signed_out" | STATUS_PENDING) || acct.token_item.is_none() { continue; }
+                    if signing_in().lock().unwrap().contains(&acct.id) { continue; }
                     for org in acct.me["orgs"].as_array().into_iter().flatten().filter_map(|o| o["id"].as_str()) {
                         let key = (acct.id.clone(), org.to_string());
                         if !s.watching_orgs.lock().unwrap().insert(key.clone()) { continue; }

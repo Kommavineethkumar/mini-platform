@@ -161,6 +161,8 @@ describe("resend after a restore", () => {
     await vi.waitFor(() => expect(conflicts).toHaveLength(1));
     expect(conflicts[0]).toMatchObject({ id: "c2", mine: { title: "mine" } });
     expect(portal.entries.c2.value).toEqual({ title: "raced in" });
+    // Theirs holds, and mine is not lost: it stays on this device as not sent until the person decides.
+    expect(room.unsent()).toEqual([expect.objectContaining({ id: "c2", value: { title: "mine" }, code: "conflict" })]);
     room.close();
   });
 
@@ -434,9 +436,12 @@ describe("the unfinished re-send mark and refused re-sends", () => {
   /** The unfinished mark: its own key. An epoch of 0 (how round 4 stored it) counts too, so a fake epoch fails these tests. */
   const owedOf = (kv: ReturnType<typeof fakeKv>) => [...kv.store.entries()].some(([k, v]) => k.endsWith("/resend-owed") || (k.endsWith("/epoch") && v === 0));
   /** A member's room on `portal`; `hideEpoch()` makes the host leave `restoreEpoch` out of reads (a host that has seen no epoch). */
-  function member(portal: ReturnType<typeof fakePortal>, kv = fakeKv(teamScope("member").workspaceId), opts: { hideEpoch?: () => boolean; refuse?: () => boolean } = {}) {
+  function member(portal: ReturnType<typeof fakePortal>, kv = fakeKv(teamScope("member").workspaceId), opts: { hideEpoch?: () => boolean; refuse?: () => boolean; status?: number } = {}) {
     const request = async (method: string, path: string, body?: unknown) => {
-      if (method === "POST" && opts.refuse?.()) throw new MiniApiError("forbidden", "No write access.", 403);
+      if (method === "POST" && opts.refuse?.()) {
+        if (opts.status === 409) throw new MiniApiError("conflict", "The room changed.", 409);
+        throw new MiniApiError("forbidden", "No write access.", 403);
+      }
       const r = await portal.request(method, path, body);
       if (opts.hideEpoch?.() && method === "GET" && r && typeof r === "object") delete (r as Record<string, unknown>).restoreEpoch;
       return r;
@@ -543,6 +548,49 @@ describe("the unfinished re-send mark and refused re-sends", () => {
     await new Promise((r) => setTimeout(r, 100));
     again.close();
     expect(posts).toBe(2);
+  });
+
+  it("keeps a re-send the portal refuses with 409 as not sent, tells the app in words, and keeps it across a reopen", async () => {
+    const portal = fakePortal();
+    let refuse = false;
+    const { kv, h } = member(portal, undefined, { refuse: () => refuse, status: 409 });
+    const room = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await settle();
+    const backup = portal.backup();
+    await room.update("lost", { title: "made after the backup" });
+    await vi.waitFor(() => expect(portal.entries.lost).toBeDefined());
+    await settle();
+    portal.restore(backup);
+    const errs = vi.spyOn(console, "error").mockImplementation(() => {});
+    const told: { writes: { id: string; value?: unknown; code: string }[]; message: string }[] = [];
+    room.subscribe("unsent", (e) => told.push(e));
+    refuse = true;
+    h.hostEmit("portal.resync", { orgId: "org_1", restored: true });
+    await vi.waitFor(() => expect(told).toHaveLength(1));
+    errs.mockRestore();
+    // Typed and user-visible: the edit itself, why it was refused, and a sentence the app can show as it is.
+    expect(told[0].writes).toEqual([expect.objectContaining({ id: "lost", value: { title: "made after the backup" }, code: "conflict" })]);
+    expect(told[0].message).toMatch(/1 change .*could not be saved/);
+    expect(room.unsent()).toEqual(told[0].writes);
+    expect(portal.entries.lost).toBeUndefined();
+    expect(owedOf(kv)).toBe(false);
+    room.close();
+    // Never dropped: a reopen (the app restarted) still has it, and sends nothing on its own.
+    refuse = false;
+    const posted = portal.opsPosted().length;
+    const again = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await settle();
+    expect(again.unsent()).toEqual([expect.objectContaining({ id: "lost", value: { title: "made after the backup" }, code: "conflict" })]);
+    expect(portal.opsPosted()).toHaveLength(posted);
+    // The person decides: send it again as an ordinary write, then let it go.
+    await again.update("lost", again.unsent()[0].value as Card);
+    await again.discardUnsent(["lost"]);
+    expect(again.unsent()).toEqual([]);
+    expect(portal.entries.lost).toBeDefined();
+    again.close();
+    const third = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    expect(third.unsent()).toEqual([]);
+    third.close();
   });
 
   it("accepted risk: an app that quits mid re-send leaves the mark, so a room deleted before the next open comes back (open-items)", async () => {

@@ -187,6 +187,10 @@ export interface CollabRoom<T, A> {
   };
   fork(name?: string): Promise<CollabRoom<T, A>>;
   adopt(entries: { id: string; value: T }[]): Promise<void>;
+  /** Writes the portal refused when they were re-sent after a portal restore, kept on this device. */
+  unsent(): CollabUnsentWrite[];
+  /** Let kept unsent writes go (those ids, or all). Nothing is sent. */
+  discardUnsent(ids?: string[]): Promise<void>;
 
   // presence
   presence(): CollabPeer[];
@@ -218,7 +222,11 @@ export interface CollabEvents<T, A> {
   access: { capabilities: CollabCapabilities; role: CollabRole; readOnly: boolean };
   status: { status: CollabRoom<T, A>["status"] };
   conflict: { id: string; mine: T; theirs: CollabEntry<T> };
+  /** A re-send after a portal restore was refused (conflict, forbidden, too_large, invalid): `writes` is the whole kept list,
+   *  `message` a sentence the app can show. Kept writes survive a reopen and are never re-sent on their own. */
+  unsent: { writes: CollabUnsentWrite[]; message: string };
 }
+export interface CollabUnsentWrite { id: string; op: "set" | "del" | "arr"; value?: unknown; code: string; at: number }
 ```
 
 ### 3.3 Errors

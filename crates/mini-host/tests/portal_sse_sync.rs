@@ -28,6 +28,9 @@ struct Mock {
     epoch: i64,
     epoch_on_reconnect: Option<i64>,
     resync_head_on_reconnect: Option<u64>,
+    /// The epoch the portal answers from its second JSON read on: a restore between the sign-in read and the first poll.
+    epoch_after_first_json: Option<i64>,
+    json_reads: usize,
 }
 
 impl Mock {
@@ -61,6 +64,8 @@ async fn events(State(mock): State<Shared>, AxPath(_org): AxPath<String>, header
             (m.sse, if m.replay_from_start_after_reconnect && connection > 1 { 0 } else { cursor }, m.drop_first_sse && connection == 1, m.epoch, resync_head)
         } else {
             let since = query_since;
+            m.json_reads += 1;
+            if m.json_reads == 2 { if let Some(epoch) = m.epoch_after_first_json.take() { m.epoch = epoch; } }
             m.calls.push(format!("json:since={}", since.map(|n| n.to_string()).unwrap_or_else(|| "head".into())));
             let events = since.map(|n| m.log.iter().filter(|e| e["seq"].as_u64().unwrap() > n).cloned().collect::<Vec<_>>()).unwrap_or_default();
             let cursor = events.last().and_then(|e| e["seq"].as_u64()).unwrap_or(m.head);
@@ -129,6 +134,7 @@ async fn http(method: &'static str, url: String, token: String, body: Option<Val
         let auth = format!("Bearer {token}");
         let response = match method {
             "GET" => agent.get(&url).header("Authorization", &auth).call().unwrap(),
+            "DELETE" => agent.delete(&url).header("Authorization", &auth).call().unwrap(),
             "POST" => agent.post(&url).header("Authorization", &auth).header("Content-Type", "application/json").send(body.unwrap_or(json!({})).to_string()).unwrap(),
             _ => panic!("unsupported test method"),
         };
@@ -138,13 +144,19 @@ async fn http(method: &'static str, url: String, token: String, body: Option<Val
     }).await.unwrap()
 }
 
-struct Rig { host: RunningHost, mock: Shared, ws: WsStream, seen: Vec<Value>, account: String, stop_portal: Option<tokio::sync::oneshot::Sender<()>>, _dir: tempfile::TempDir }
+struct Rig { host: RunningHost, mock: Shared, ws: WsStream, seen: Vec<Value>, account: String, portal: String, stop_portal: Option<tokio::sync::oneshot::Sender<()>>, _dir: tempfile::TempDir }
 
 impl Rig {
     async fn start(sse: bool, drop_first_sse: bool, replay: bool) -> Self {
+        Self::start_with(sse, drop_first_sse, replay, |_| {}).await
+    }
+
+    async fn start_with(sse: bool, drop_first_sse: bool, replay: bool, setup: impl FnOnce(&mut Mock)) -> Self {
         std::env::set_var("MINI_PORTAL_EVENTS_POLL_MS", "100");
         let dir = tempfile::tempdir().unwrap();
-        let mock = Arc::new(Mutex::new(Mock { sse, drop_first_sse, replay_from_start_after_reconnect: replay, epoch: 42, ..Default::default() }));
+        let mut m = Mock { sse, drop_first_sse, replay_from_start_after_reconnect: replay, epoch: 42, ..Default::default() };
+        setup(&mut m);
+        let mock = Arc::new(Mutex::new(m));
         let (portal, stop_portal) = fake_portal(mock.clone()).await;
         let host = HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap().serve().await.unwrap();
         let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{}/api/v1/events?token={}", host.addr, host.shell_token)).await.unwrap();
@@ -152,7 +164,7 @@ impl Rig {
         assert!(hello.to_string().contains("hello"));
         let (status, account) = http("POST", format!("{}/api/v1/accounts", host.url()), host.shell_token.clone(), Some(json!({"portalUrl":portal,"email":"ada@acme.test","password":"x"}))).await;
         assert_eq!(status, 200, "{account}");
-        Self { host, mock, ws, seen: Vec::new(), account: account["id"].as_str().unwrap().into(), stop_portal: Some(stop_portal), _dir: dir }
+        Self { host, mock, ws, seen: Vec::new(), account: account["id"].as_str().unwrap().into(), portal, stop_portal: Some(stop_portal), _dir: dir }
     }
 
     async fn wait_for(&mut self, predicate: impl Fn(&Value) -> bool, timeout: Duration) -> Value {
@@ -165,14 +177,6 @@ impl Rig {
                 self.seen.push(value);
             }
         }
-    }
-
-    /// The first meeting with the portal's epoch is checked as a restore (`an_epoch_the_host_never_saw_is_checked_as_a_restore`);
-    /// tests about a later epoch change take that one out first, so their `portal.resync` is the later one.
-    async fn take_first_contact_check(&mut self) {
-        let first = self.wait_for(|e| e["type"] == "portal.resync", Duration::from_secs(3)).await;
-        assert_eq!(first["restored"], true, "{first}");
-        self.seen.retain(|e| e["type"] != "portal.resync");
     }
 
     async fn wait_call(&self, call: &str) {
@@ -251,7 +255,6 @@ async fn json_only_portal_automatically_uses_the_poll_fallback() {
 async fn changed_portal_epoch_refreshes_the_me_tree_and_invalidates_every_scope() {
     let mut rig = Rig::start(true, true, false).await;
     rig.wait_call("sse:since=0").await;
-    rig.take_first_contact_check().await;
     rig.mock.lock().unwrap().epoch_on_reconnect = Some(43);
     rig.mutate().await;
     rig.wait_for(|e| e["type"] == "portal.event" && e["seq"] == 1, Duration::from_secs(3)).await;
@@ -266,13 +269,45 @@ async fn changed_portal_epoch_refreshes_the_me_tree_and_invalidates_every_scope(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn an_epoch_the_host_never_saw_is_checked_as_a_restore() {
-    // This asserts the host's `restored` flag only, not that a lost write arrives: the re-send is the SDK's job
-    // (sdk/js/test/collab-restore.test.ts) and the whole path is checked end to end by tools/e2e/collab.e2e.mjs rollout-rehearsal.
-    // Writes are acknowledged by the ops call, not the feed: a host whose feed missed the pre-restore portal entirely (it was in
-    // back-off) first meets the restored portal's epoch. Only a `restored` check finds its acknowledged writes missing
-    // (collab.e2e.mjs rollout-rehearsal failed 7 of 39 runs before this).
+async fn a_first_sign_in_is_not_a_restore() {
+    // Sign-in saves the portal's epoch, so the first poll meets an epoch it knows: no `restored` signal, so no room
+    // re-sends (a false signal could bring back a room another member deleted; docs/release/open-items.md).
     let mut rig = Rig::start(false, false, false).await;
+    rig.wait_call("json:since=0").await;
+    rig.mutate().await;
+    rig.wait_for(|e| e["type"] == "portal.event" && e["seq"] == 1, Duration::from_secs(3)).await;
+    assert!(rig.seen.iter().all(|e| e["type"] != "portal.resync"), "{:?}", rig.seen);
+    rig.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_account_added_back_to_an_unchanged_portal_is_not_a_restore() {
+    let mut rig = Rig::start(false, false, false).await;
+    rig.wait_call("json:since=0").await;
+    let url = format!("{}/api/v1/accounts/{}", rig.host.url(), rig.account);
+    let (status, body) = http("DELETE", url, rig.host.shell_token.clone(), None).await;
+    assert_eq!(status, 200, "{body}");
+    let portal = rig.portal.clone();
+    let (status, account) = http("POST", format!("{}/api/v1/accounts", rig.host.url()), rig.host.shell_token.clone(), Some(json!({"portalUrl":portal,"email":"ada@acme.test","password":"x"}))).await;
+    assert_eq!(status, 200, "{account}");
+    rig.account = account["id"].as_str().unwrap().into();
+    // Wait for the re-added account's first poll past its baseline, so the write below is an event it reads.
+    let since_zero = |m: &Shared| m.lock().unwrap().calls.iter().filter(|c| c.ends_with(":since=0")).count();
+    let before = since_zero(&rig.mock);
+    tokio::time::timeout(Duration::from_secs(3), async { while since_zero(&rig.mock) == before { tokio::time::sleep(Duration::from_millis(5)).await; } }).await.expect("the re-added account polled");
+    rig.mutate().await;
+    rig.wait_for(|e| e["type"] == "portal.event" && e["seq"] == 1, Duration::from_secs(3)).await;
+    assert!(rig.seen.iter().all(|e| e["type"] != "portal.resync"), "{:?}", rig.seen);
+    rig.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_portal_restored_before_the_first_poll_is_still_a_restore() {
+    // Writes are acknowledged by the ops call, not the feed: a host whose feed missed the pre-restore portal entirely (it was
+    // in back-off) first polls the restored portal. The epoch saved at sign-in is what tells it the acknowledged writes may
+    // be missing (collab.e2e.mjs rollout-rehearsal failed 7 of 39 runs before the check). The re-send itself is the SDK's
+    // job (sdk/js/test/collab-restore.test.ts).
+    let mut rig = Rig::start_with(false, false, false, |m| m.epoch_after_first_json = Some(43)).await;
     let resync = rig.wait_for(|e| e["type"] == "portal.resync", Duration::from_secs(5)).await;
     assert_eq!(resync["restored"], true, "{resync}");
     assert_eq!(resync["orgId"], "org_1");
@@ -288,7 +323,6 @@ async fn a_restored_portal_already_past_our_cursor_is_still_a_restore() {
     // A restored portal keeps writing; once its head passes our old cursor it answers an ordinary page, no `resync`.
     let mut rig = Rig::start(false, false, false).await;
     rig.wait_call("json:since=0").await;
-    rig.take_first_contact_check().await;
     rig.mutate().await;
     rig.wait_for(|e| e["type"] == "portal.event" && e["seq"] == 1, Duration::from_secs(3)).await;
     {

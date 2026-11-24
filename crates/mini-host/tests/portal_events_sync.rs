@@ -28,7 +28,7 @@ struct Mock {
     limited: u32,
     /// Workspaces `GET /me` reports.
     workspaces: Vec<(String, String)>,
-    /// Every events/me request in order: `events:head`, `events:since=N`, `events:429`, `events:resync`, `me`.
+    /// Every events/me request in order: `events:probe` (sign-in), `events:head`, `events:since=N`, `events:429`, `events:resync`, `me`.
     calls: Vec<String>,
 }
 
@@ -63,6 +63,12 @@ async fn events(State(m): State<Shared>, AxPath(org): AxPath<String>, h: HeaderM
     let since: Option<u64> = param("since").and_then(|v| v.parse().ok());
     let limit: usize = param("limit").and_then(|v| v.parse().ok()).unwrap_or(100);
     let mut m = m.lock().unwrap();
+    // The sign-in probe (`limit=1`, no `since`): the host asks for the epoch to remember it, so a later poll can tell a
+    // restore from a first sign-in. It is not the poll's baseline, so it is logged apart and leaves the 429 budget alone.
+    if since.is_none() && limit == 1 {
+        m.calls.push("events:probe".into());
+        return Json(json!({"events": [], "nextSeq": m.head, "resync": false})).into_response();
+    }
     if m.limited > 0 {
         m.limited -= 1;
         m.calls.push("events:429".into());

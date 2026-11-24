@@ -51,6 +51,24 @@ export interface CollabEvents<T, A> {
   access: { capabilities: CollabCapabilities; role: CollabRole; readOnly: boolean };
   status: { status: CollabStatus };
   conflict: { id: string; mine: T; theirs: CollabEntry<T> };
+  /**
+   * Writes re-sent after a portal restore that the portal refused (someone changed the row since, access was taken away,
+   * the change is too large). They are kept on this device, never re-sent on their own, until the app or the person sends
+   * them again as ordinary writes or calls `discardUnsent`. `writes` is the whole kept list; `message` can be shown as it is.
+   */
+  unsent: { writes: CollabUnsentWrite[]; message: string };
+}
+
+/** A write the portal refused when it was re-sent after a restore. `code` is why: conflict, forbidden, too_large, invalid. */
+export interface CollabUnsentWrite {
+  /** The entry id, or the arrangement key when `op` is "arr". */
+  id: string;
+  op: "set" | "del" | "arr";
+  /** The value I wrote (a set, or an arrangement); absent for a delete. */
+  value?: unknown;
+  code: string;
+  /** When it was refused (ms). */
+  at: number;
 }
 
 export interface CollabRoom<T, A> {
@@ -96,6 +114,11 @@ export interface CollabRoom<T, A> {
   diffFromOrigin(): { id: string; value: T }[];
   /** Bring entries (from a fork) into this room: an ordinary guarded write. */
   adopt(entries: { id: string; value: T }[]): Promise<void>;
+
+  /** Writes the portal refused when they were re-sent after a restore, kept on this device (see the `unsent` event). */
+  unsent(): CollabUnsentWrite[];
+  /** Let kept unsent writes go: those ids, or all of them. Nothing is sent. */
+  discardUnsent(ids?: string[]): Promise<void>;
 
   presence(): CollabPeer[];
   /** `live` is ephemeral (an in-flight drag): it rides the heartbeat, is never stored, and `null` clears it. */
@@ -199,7 +222,7 @@ export type CollabDriverEvent =
   | (WireLocal & { origin?: "remote" | "window" })
   | { k: "status"; status: "live" | "offline" }
   | { k: "resync" }
-  | { k: "flushed"; ops: WireOp[]; result: CollabSendResult };
+  | { k: "flushed"; ops: WireOp[]; result: CollabSendResult; /** A re-send after a portal restore: what it refused is kept as unsent. */ resend?: true };
 
 export interface CollabDriver {
   load(since?: number): Promise<CollabLoadResult>;
@@ -622,12 +645,14 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       try { res = await post(part); } catch (e) {
         if (isOffline(e) || isTransient(e)) throw e;
         console.error("[mini] collab re-send after a portal restore was refused", e);
-        const code = e instanceof MiniApiError && e.status === 403 ? "forbidden" : e instanceof MiniApiError && e.status === 413 ? "too_large" : "invalid";
+        const status = e instanceof MiniApiError ? e.status : 0;
+        const code = status === 403 ? "forbidden" : status === 409 ? "conflict" : status === 413 ? "too_large" : "invalid";
         res = { head, applied: [], rejected: part.map((_, j) => ({ i: j, code })) };
       }
       // Only an answered part counts: `accepted` keeps what the portal applied, a compare-and-set conflict is resolved.
+      // What the portal refused is not dropped: the room keeps it as unsent and tells the app (`resend`).
       accepted(part, res);
-      emit({ k: "flushed", ops: part, result: res });
+      emit({ k: "flushed", ops: part, result: res, resend: true });
     }
     await clearOwed();
     return true;
@@ -891,6 +916,38 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
     subs.get(type)?.forEach((cb) => { try { cb(e); } catch (err) { console.error("[mini] collab listener failed", err); } });
   };
 
+  // ---- writes a re-send after a restore could not save: kept on this device, one per entry id or arrangement key
+  const unsentKey = `collab/v1/u/${scope.key}/${name}`;
+  let unsentList: CollabUnsentWrite[] = [];
+  /** kv writes of the list, one after another, so the last one stored is the latest list. */
+  let unsentSaving: Promise<unknown> = Promise.resolve();
+  const saveUnsent = () => {
+    const list = unsentList.map((w) => ({ ...w }));
+    unsentSaving = unsentSaving.then(() => list.length ? host.kv.set(unsentKey, list, workspace) : host.kv.delete(unsentKey, workspace))
+      .catch((e) => console.error("[mini] collab could not store the unsent writes", e));
+    return unsentSaving;
+  };
+  const unsentMessage = (n: number) => !n ? "" :
+    `${n} change${n === 1 ? "" : "s"} made before the portal was restored could not be saved. ${n === 1 ? "It is" : "They are"} kept on this device until ${n === 1 ? "it is" : "they are"} sent again or discarded.`;
+  /** Keep what the portal refused in a re-send after a restore, and tell the app. */
+  function keepUnsent(ops: WireOp[], res: CollabSendResult) {
+    if (scope.kind === "personal" || !res.rejected.length) return;
+    const at = Date.now();
+    const kept = new Map(unsentList.map((w) => [`${w.op === "arr" ? "a" : "e"}:${w.id}`, w]));
+    for (const r of res.rejected) {
+      const op = ops[r.i];
+      if (!op) continue;
+      const w: CollabUnsentWrite = op.op === "arr" ? { id: op.key, op: "arr", value: op.value, code: r.code, at }
+        : op.op === "set" ? { id: op.id, op: "set", value: op.value, code: r.code, at } : { id: op.id, op: "del", code: r.code, at };
+      kept.set(opKey(op), w);
+    }
+    unsentList = [...kept.values()];
+    void saveUnsent();
+    emit("unsent", { writes: unsentList.map((w) => ({ ...w })), message: unsentMessage(unsentList.length) });
+  }
+  const validUnsent = (w: unknown): w is CollabUnsentWrite =>
+    isRecord(w) && typeof w.id === "string" && (w.op === "set" || w.op === "del" || w.op === "arr") && typeof w.code === "string" && num(w.at);
+
   // ---- reads
   const entryOf = (id: string): CollabEntry<T> | undefined => {
     const p = pending.get(`e:${id}`);
@@ -1064,7 +1121,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
       case "bye": peerGone(m.session); break;
       case "status": setStatus(m.status); break;
       case "resync": void reload(); break;
-      case "flushed": settle(m.ops, m.result); break;
+      case "flushed": settle(m.ops, m.result); if (m.resend) keepUnsent(m.ops, m.result); break;
     }
   }
 
@@ -1350,6 +1407,15 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
       } catch (e) { fork.close(); throw e; }
       return fork;
     },
+    unsent() { return unsentList.map((w) => ({ ...w })); },
+    async discardUnsent(ids) {
+      const drop = ids ? new Set(ids) : null;
+      const next = drop ? unsentList.filter((w) => !drop.has(w.id)) : [];
+      if (next.length === unsentList.length) return;
+      unsentList = next;
+      await saveUnsent();
+      emit("unsent", { writes: unsentList.map((w) => ({ ...w })), message: unsentMessage(unsentList.length) });
+    },
     diffFromOrigin() {
       const o = origin;
       return o ? allEntries().filter((e) => e.seq > o.base).map((e) => ({ id: e.id, value: e.value })) : [];
@@ -1421,7 +1487,11 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
   });
 
   try {
-    const [loaded, overlayKeys] = await Promise.all([driver.load(0), host.kv.list(`${overlayPrefix}/`, workspace)]);
+    const [loaded, overlayKeys, kept] = await Promise.all([
+      driver.load(0), host.kv.list(`${overlayPrefix}/`, workspace),
+      scope.kind === "personal" ? undefined : host.kv.get(unsentKey, workspace).catch(() => undefined),
+    ]);
+    if (Array.isArray(kept) && !unsentList.length) unsentList = kept.filter(validUnsent);
     await Promise.all(overlayKeys.map(async (k) => {
       const rest = k.slice(overlayPrefix.length + 1);
       const v = await host.kv.get(k, workspace);
