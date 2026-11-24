@@ -11,8 +11,7 @@ run('thumbs', async ({ page, openDoc, goto, until, rotateMenu, readerInfo }) => 
       await page.locator('button[aria-label="Contents and search results"]').click();
       await until('the sidebar to open', () => !!document.querySelector('.side'));
     }
-    // From the keyboard: the top-edge `.reveal` strip (z-index 19) lies over the sidebar's head (z-index 15), so a pointer
-    // click there lands on the strip. That predates this task and holds for every tab; see the task report.
+    // From the keyboard, so the tab's keys stay covered; the pointer reaching the tabs has its own case below.
     await page.getByRole('tab', { name: 'Pages' }).focus();
     await page.keyboard.press('Enter');
     await until('the Pages list', () => !!document.querySelector('.side .thumbs[role="listbox"]'));
@@ -100,6 +99,49 @@ run('thumbs', async ({ page, openDoc, goto, until, rotateMenu, readerInfo }) => 
   await until('the sidebar to close on Escape', () => !document.querySelector('.side'));
   await openPages();
 
+  // ---- the pointer reaches the sidebar's tabs and close button, above the top-edge strip ------------------------
+  /** A real pointer click at the centre of `sel`, after checking that the element there is `sel` or inside it. */
+  const pointerClick = async (sel, what) => {
+    const at = await page.evaluate((s) => {
+      const t = document.querySelector(s);
+      const r = t.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      const hit = document.elementFromPoint(x, y);
+      const name = hit ? `${hit.tagName.toLowerCase()}${hit.className ? `.${String(hit.className).trim().replace(/\s+/g, '.')}` : ''}` : 'nothing';
+      return { x, y, ok: !!hit && t.contains(hit), name };
+    }, sel);
+    assert.ok(at.ok, `${what}: the pointer at (${at.x.toFixed(0)}, ${at.y.toFixed(0)}) lands on ${at.name}, not the target`);
+    await page.mouse.click(at.x, at.y);
+  };
+  const tabSel = (i) => `.side [role="tab"]:nth-child(${i})`;
+  await pointerClick(tabSel(1), 'the Contents tab');
+  await until('Contents selected by the pointer', () => document.querySelector('.side [role="tab"]:nth-child(1)').getAttribute('aria-selected') === 'true');
+  await pointerClick(tabSel(2), 'the Pages tab');
+  await until('Pages selected by the pointer', () => document.querySelector('.side [role="tab"]:nth-child(2)').getAttribute('aria-selected') === 'true'
+    && !!document.querySelector('.side .thumbs'));
+  await pointerClick(tabSel(1), 'the Contents tab again');
+  await until('Contents selected again by the pointer', () => document.querySelector('.side [role="tab"]:nth-child(1)').getAttribute('aria-selected') === 'true');
+  await pointerClick('.side button[aria-label="Close sidebar"]', 'the sidebar close button');
+  await until('the sidebar to close by the pointer', () => !document.querySelector('.side'));
+
+  // ---- with the sidebar open, the pointer near the top right of it still enters the strip -------------------------
+  // The toolbar never hides while the sidebar is open (App's `barHidden` needs `!sidebar`), so the brief's fallback:
+  // the same top-edge move over the page area, right of the sidebar and above the toolbar, still lands on `.reveal`.
+  await openPages();
+  const edge = await page.evaluate(() => {
+    const s = document.querySelector('.side').getBoundingClientRect();
+    // y 4: above the toolbar, which starts 10 px down and with the sidebar open reaches the right edge.
+    const x = window.innerWidth - 4, y = 4;
+    const hit = document.elementFromPoint(x, y);
+    window.__entered = false;
+    document.querySelector('.reveal').addEventListener('pointerenter', () => { window.__entered = true; }, { once: true });
+    return { x, y, right: x > s.right, onStrip: !!hit?.classList.contains('reveal'), name: hit ? `${hit.tagName.toLowerCase()}.${hit.className}` : 'nothing' };
+  });
+  assert.ok(edge.right, 'the probe point lies right of the sidebar');
+  assert.ok(edge.onStrip, `at (${edge.x}, ${edge.y}) over the page area the pointer lands on ${edge.name}, not .reveal`);
+  await page.mouse.move(edge.x - 300, 400);
+  await page.mouse.move(edge.x, edge.y);
+  await until('the pointer to enter the top-edge strip', () => window.__entered === true);
+
   // ---- dark and sepia: the thumbnail filter is the page's ------------------------------------------------------
   for (const mode of ['Dark', 'Sepia', 'Light']) {
     await page.getByRole('button', { name: 'Appearance' }).click();
@@ -175,6 +217,18 @@ run('thumbs', async ({ page, openDoc, goto, until, rotateMenu, readerInfo }) => 
     return a.top >= b.top - 0.5 && a.bottom <= b.bottom + 0.5;
   });
   assert.deepEqual(await selected(), [150], 'only thumbnail 150 is selected');
+  // Opening the tab at page 150 centres its item in the list's visible box (150 of 300 is far from both ends).
+  await page.locator('button[aria-label="Contents and search results"]').click();
+  await until('the sidebar to close', () => !document.querySelector('.side'));
+  await openPages();
+  await until('thumbnail 150 to be laid out', () => !!document.querySelector('.thumb[data-page="150"]'));
+  const off = await page.evaluate(() => {
+    const a = document.querySelector('.thumb[data-page="150"]').getBoundingClientRect();
+    const l = document.querySelector('.thumbs'), b = l.getBoundingClientRect();
+    const top = b.top + l.clientTop;
+    return (a.top + a.height / 2) - (top + l.clientHeight / 2);
+  });
+  assert.ok(Math.abs(off) <= 4, `opening the Pages tab at page 150 centres its item in the list (${off.toFixed(1)} px off)`);
 
   // ---- 360 px wide: the list fits the sidebar sideways ---------------------------------------------------------
   await page.setViewportSize({ width: 360, height: 700 });

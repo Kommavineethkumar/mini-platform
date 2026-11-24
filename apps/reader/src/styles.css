@@ -98,7 +98,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 
 .reader > .lg:not(.pop):not(.findbar) { top: calc(10px + env(safe-area-inset-top)); left: 50%; width: min(calc(100% - 20px), 760px); transform: translateX(-50%); transition: transform 180ms ease, opacity 160ms ease; }
 .reader > .lg.away { transform: translate(-50%, calc(-100% - 24px)); opacity: 0; pointer-events: none; }
-.reveal { position: absolute; z-index: 19; top: 0; left: 0; right: 0; height: calc(34px + env(safe-area-inset-top)); }
+.reveal { position: absolute; z-index: 14; top: 0; left: 0; right: 0; height: calc(34px + env(safe-area-inset-top)); }
 .lg-body .grp { display: flex; align-items: center; gap: 2px; }
 .lg-body .grp:nth-child(2) { margin: 0 auto; }
 .lg-body .grp:last-child { margin-left: auto; }
