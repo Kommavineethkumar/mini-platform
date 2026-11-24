@@ -198,3 +198,41 @@ No batch failed. The only failure seen during Task 6 is the viewHandoff one in t
 **Checks:** `cargo test -p mini-host --test schedule --locked`: 3 passed. `pnpm typecheck` in `apps/browser`: exit 0. `pnpm lint` in `apps/browser` did not run: it needs JDK 17 and this machine has 11. The gate's own lint step is what counts here. `cargo clippy -p mini-host --tests -- -D warnings` fails in `mini-contract` (8 errors, such as `too_many_arguments`), a crate this task did not touch; that is not the project's check.
 
 **Rows changed:** open-items.md line 69 (viewHandoff fixed; worktrees a bounded known issue), line 75 (fixed, cause confirmed by forcing the zone), line 76 (bounded known issue). Logs: the scratchpad's `t6logs/` (`*.summary`, `*.runs`, `*.cur.log`, `gatelogs.*`).
+
+## Task 7: What a Portal live refresh costs in requests (2026-11-24)
+
+**Where the code really is** (at adbb5cc8; the brief's lines had drifted):
+- The window event: `apps/portal/src/session.tsx:136` sends `mini:portal.invalidate` once per coalesced flush. The coalescer is `createCoalescer` in `apps/portal/src/live.ts:48` (400 ms).
+- The reload on every flush: `apps/portal/src/kitx.tsx:82-84`. Every mounted `useResource` adds a window listener that reloads it on any `mini:portal.invalidate`, whatever the scopes are.
+- The second reload: `useLive` (`session.tsx:43`) lets a section reload a resource on a scope. Home does this at `sections/Home.tsx:55-58`, and `BlockedEscalation` does it at `sections/BlockedEscalation.tsx:21-22`. A resource with both is fetched twice in one flush.
+
+**How it was measured:** `tools/e2e/portal-refresh-cost.e2e.mjs` runs against the real binary (debug `mini` built from this tree) and a disposable Portal on loopback. Alice has an org and a workspace. `mini serve --dev` runs with Portal installed, and system Chrome (playwright-core) shows Portal's Home screen in the host's shell. Every GET to the host is recorded with `page.on("request")`, along with the frame that sent it.
+
+How a GET is tied to a flush: each run starts a new Chrome and opens Home. It then waits for 2000 ms with no GET at all. Next it makes the change through Alice's own Portal API token, not the host. It counts the Portal API GETs (`/api/v1/portal/...`) sent within 3000 ms of the change; for the burst, that is from the first change to 3000 ms after the last. The script then checks that the next 2000 ms have no Portal API GET; every run passed that check. The change is one task assigned to Alice; the burst is 10 such tasks, one every 200 ms (spread 1804-1807 ms). A new Chrome each run is needed because system Chrome on this Mac is sent SIGTERM about 30 s after it launches (EVIDENCE.md SH-28): an earlier version that used one Chrome for all six runs lost its page during burst run 3.
+
+**Before (adbb5cc8), 3 runs each:**
+
+| Scenario | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| one change: Portal API GETs | 14 | 14 | 14 |
+| 10 changes in 2 s: Portal API GETs | 53 | 53 | 53 |
+
+One flush, by path. Every GET was sent 407-410 ms after the change, so they all belong to one flush:
+
+| Path (`/api/v1/portal/{account}` prefix) | GETs | Why |
+|---|---|---|
+| `/orgs/{org}/tasks?assignee=me` | 2 | Home `tasks`: window listener plus `useLive(["tasks"])` |
+| `/orgs/{org}/blocked-decisions?routedToMe=true` | 2 | `BlockedEscalation`: window listener plus `useLive(["tasks"])` |
+| `/orgs/{org}/notifications` | 2 | one from Portal's `CollaborationInbox` (`useLive(["tasks"])`), one from the host shell's top-bar inbox (frame `/`, `ui/shell/src/state/inbox.ts:46`) |
+| `/orgs/{org}/audit?limit=60` | 1 | Home announcements: window listener, scope not touched |
+| `/orgs/{org}/policy` | 1 | window listener, scope not touched |
+| `/orgs/{org}/skills` | 1 | window listener, scope not touched |
+| `/orgs/{org}/snapshots?limit=5` | 1 | window listener, scope not touched |
+| `/orgs/{org}/templates/effective?workspace={ws}` | 1 | window listener, scope not touched |
+| `/catalog?org={org}&workspace={ws}` | 1 | window listener, scope not touched |
+| `/me/access-notices` | 1 | `AccessNotices`: window listener, scope not touched |
+| `/me/federation` | 1 | `FederationSettings`: window listener, scope not touched |
+
+Of the 14, 13 come from the Portal frame and 1 from the shell. The burst count is 53 in every run: four Portal flushes of 13 GETs each, plus one shell inbox GET. With the GETs grouped by time from the first change, run 1 had flushes at +400, +1000, +1400 and +2000 ms; run 2 at +400, +800, +1400 and +2000 ms; run 3 at +400, +1000, +1600 and +2200 ms. The coalescer (`live.ts:48`) starts its 400 ms timer on the first change after a flush, so with a change every 200 ms the flushes come 400-600 ms apart.
+
+So the cost is real. A change to tasks reloads 8 resources that do not depend on tasks, and 2 resources are fetched twice. The shell's inbox GET belongs to the host shell, not to Portal, and Task 7 does not change it.
