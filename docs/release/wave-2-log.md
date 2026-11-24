@@ -29,3 +29,33 @@
 - A cursor that an older host saved without an epoch still signals a restore on its first poll after an upgrade. The same happens when the sign-in feed read fails.
 - No shipped app listens for `unsent` yet (canvas, teamboard and portal rooms). The edit is kept and the SDK tells the app, but a person sees it only once the app shows it.
 - The other two Task 9 residual rows (the room deleted before the backup, and quitting mid re-send) are not covered by this task's tests and stay open.
+
+## Task 2: Upgrade, rollback and disable stop the app's owned work; uninstall leaves the async runtime
+
+**Commits:** d202e6b8 (code and tests); the docs commit that follows it (this entry, open-items).
+
+**Files changed:** `crates/mini-host/src/apps.rs`, `crates/mini-host/src/updates.rs`, `crates/mini-host/src/api.rs`, `crates/mini-host/src/portal.rs` (the `disconnect` call site only), `crates/mini-host/tests/uninstall_owned_work.rs`, `docs/release/open-items.md`.
+
+**Causes found, with evidence:**
+- `updates::rollback` (updates.rs:717) and `apps::finish_install_with` (apps.rs:915) replaced the installed copy with `app_upsert` and never called `stop_owned_work`, so the old code's terminals, worker calls and UI calls kept running. The new tests failed before the fix with "the worker call of dev.test.up/dev.test.rb is still waiting".
+- `apps::set_enabled` (apps.rs:1107) deleted tokens and sessions but stopped nothing ("the worker call of dev.test.off is still waiting").
+- `portal::disconnect`, `delete_workspace` (api.rs) and `enable`/`disable` called blocking code on the async runtime; on a one-thread runtime the shell's hang-up never arrived ("disable: the hang-up never appeared"). `disconnect` also discarded uninstall errors (`let _ =`).
+- Two uninstalls of one app at the same time both answered 200 and both removed it.
+
+**Fix:**
+- `stop_owned_work(.., Sweep::Fail)` before the upsert in `finish_install_with` and `rollback`; a terminal that will not close keeps the old version (grants restored, new files dropped; probation kept). The Fail message now reads "Nothing was changed; try again."
+- `set_enabled(false)` ends the app's work before the switch when no other install of the id stays on; otherwise it keeps the old token and session clean-up.
+- `apps::app_lock(id)`: one lock per app id over uninstall, install/update, rollback and enable/disable.
+- `disconnect` runs the uninstalls on `spawn_blocking` and returns 409 `apps_not_removed` (account kept) if any fails; `delete_workspace`, `enable`, `disable` and `app_started` go through `blocking()`.
+
+**Commands and results:**
+- `cargo test -p mini-host --locked --test uninstall_owned_work`: 5 new tests failed before the fix; after it, 11 of 11 pass, and 20 of 20 runs in a row pass.
+- `cargo test -p mini-host --locked`: exit 0. `pnpm lint`: exit 0 (lint-ratchet ok).
+- `bash tools/gate.sh --fast`: all steps passed (check-case, typecheck, lint, test 82s, cargo-test 221s).
+
+**Rows changed:** EVIDENCE.md has no row for upgrade, rollback or disable stopping an app's work, so none changed. open-items.md: lines 52 (rollback), 53 (upgrade), 54 (disable), 58 (disconnect) and 60 (workspace delete, concurrent uninstalls): open → FIXED (Task 2, d202e6b8).
+
+**What is left:**
+- Lines 55-57 (a request in flight when stop runs, tokens left by a failed `app_delete`, per-scope work) are outside this task and stay open.
+- Disabling one scope while another install of the same id stays on does not stop the work, since work belongs to the id, not the scope (the same rule as uninstall).
+- No e2e script drives upgrade, rollback or disable against owned work; the proof is the Rust tests above.
