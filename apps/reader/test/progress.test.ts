@@ -5,9 +5,10 @@ import { PREVIEW_PAGES } from "../src/reading/extract";
 
 const h = vi.hoisted(() => ({ openPdf: vi.fn() }));
 vi.mock("@mini/sdk", () => ({ mini: { cap: vi.fn(), fs: { stat: async () => ({ kind: "file", size: 1, mtime: 1 }), read: async () => "" }, typed: () => ({ call: async () => ({ documents: [], saved: {} }) }) } }));
-vi.mock("../src/pdf", () => {
+vi.mock("../src/pdf", async (importOriginal) => {
+  const { pageItemsOf } = await importOriginal<typeof import("../src/pdf")>();
   class PdfPasswordError extends Error { constructor(readonly retry: boolean) { super("password"); } }
-  return { openPdf: h.openPdf, PdfPasswordError, decodeBase64: (b: string) => Uint8Array.from(Buffer.from(b, "base64")) };
+  return { openPdf: h.openPdf, PdfPasswordError, decodeBase64: (b: string) => Uint8Array.from(Buffer.from(b, "base64")), pageItemsOf };
 });
 import { ReaderSession } from "../src/session";
 

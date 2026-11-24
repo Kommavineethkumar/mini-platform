@@ -1,6 +1,6 @@
 // pdf.js document -> PageInput[] for the reading model, plus the PDF's own outline resolved to page numbers.
 import { pageOfDest } from "../dest";
-import type { PdfDocument, PdfPage, PdfTextContent } from "../pdf";
+import { pageItemsOf, type PageItems, type PdfDocument, type PdfPage, type PdfTextContent } from "../pdf";
 import { buildModel, type ModelPage, type PageInput, type ReadingModel, type TextRun } from "./model";
 import type { PdfOutlineNode } from "./queries";
 
@@ -62,9 +62,15 @@ async function resolveFontNames(doc: PdfDocument, page: PdfPage, tc: PdfTextCont
 }
 
 export async function extractPage(doc: PdfDocument, n: number, labels: string[] | null): Promise<PageInput> {
+  return (await readPage(doc, n, labels)).input;
+}
+
+/** One page read once: what the reading model takes, and the same text content as find's items. */
+async function readPage(doc: PdfDocument, n: number, labels: string[] | null): Promise<{ input: PageInput; items: PageItems }> {
   const page = await doc.getPage(n);
   try {
     const tc = await page.getTextContent();
+    const pageItems = pageItemsOf(tc);
     const viewport = page.getViewport({ scale: 1 });
     const names = await resolveFontNames(doc, page, tc);
     const items: TextRun[] = [];
@@ -72,12 +78,14 @@ export async function extractPage(doc: PdfDocument, n: number, labels: string[] 
       if (typeof it.str !== "string" || !it.transform) continue;
       items.push({ str: it.str, transform: it.transform, width: it.width ?? 0, ...(it.dir ? { dir: it.dir } : {}), ...(it.fontName ? { fontName: names.get(it.fontName) ?? it.fontName } : {}) });
     }
-    return { pageNumber: n, label: labels?.[n - 1] || String(n), width: viewport.width, height: viewport.height, items };
+    return { input: { pageNumber: n, label: labels?.[n - 1] || String(n), width: viewport.width, height: viewport.height, items }, items: pageItems };
   } finally { page.cleanup(); }
 }
 
 export interface ExtractOptions {
   onProgress?: (done: number, total: number) => void;
+  /** Called with each page's text items as that page is read (pages come in reading order, not 1..n), before its `onProgress`. */
+  onItems?: (page: number, items: PageItems) => void;
   isCancelled?: () => boolean;
   /** 1-based page the person is on: its neighbourhood is read first. */
   startPage?: number;
@@ -114,7 +122,9 @@ export async function extractModel(doc: PdfDocument, opts: ExtractOptions = {}):
   const preview = !!opts.onPreview && doc.numPages >= PREVIEW_MIN_PAGES;
   for (let i = 0; i < order.length; i++) {
     if (opts.isCancelled?.()) return null;
-    have.set(order[i]!, await extractPage(doc, order[i]!, labels));
+    const read = await readPage(doc, order[i]!, labels);
+    have.set(order[i]!, read.input);
+    opts.onItems?.(order[i]!, read.items);
     opts.onProgress?.(i + 1, doc.numPages);
     if (preview && i + 1 === PREVIEW_PAGES) opts.onPreview!(previewModel(have, doc.numPages, labels));
     if ((i + 1) % 4 === 0) await new Promise((r) => setTimeout(r, 0));

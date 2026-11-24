@@ -3,12 +3,13 @@
 import { mini } from "@mini/sdk";
 import { api, explain } from "./api";
 import { cleanRotation, type Rotation } from "./core";
-import { openPdf, PdfPasswordError, type PdfDocument } from "./pdf";
+import { openPdf, PdfPasswordError, type PageItems, type PdfDocument } from "./pdf";
 import { openWorkspaceBytes, type RangeSource } from "./ranged";
 import { extractModel, loadInfo, loadOutline } from "./reading/extract";
 import type { ReadingModel } from "./reading/model";
 import { buildOutline, guessTitle, usableTitle, type OutlineItem, type PdfOutlineNode } from "./reading/queries";
 import { basename, hostPath, requirePdfPath } from "./policy";
+import { findInItems, type FindOptions } from "./view/find";
 
 export type Status = "idle" | "loading" | "password" | "ready" | "error";
 export interface DocState {
@@ -40,6 +41,17 @@ export interface DocState {
 /** Most progress updates the view gets while one book is read (a notification re-renders the whole view, page list included). */
 const PROGRESS_STEPS = 50;
 
+/** One find match in the document: its page, its place among that page's matches, and a line to list it by. */
+export interface PageHit { page: number; ordinal: number; snippet: string }
+/** Most hits `findInPages` returns; beyond it the answer only says it was cut short. */
+export const MAX_PAGE_HITS = 500;
+
+/** A scanned page's part of a find: how many matches it has, and those of them that could still be returned. */
+interface PageScan { count: number; hits: PageHit[] }
+const NO_MATCHES: PageScan = { count: 0, hits: [] };
+/** What earlier calls with the same question already know, so a page is scanned once per document, query and options. */
+interface FindMemo { generation: number; query: string; matchCase: boolean; wholeWord: boolean; pages: Map<number, PageScan> }
+
 const EMPTY: DocState = { status: "idle", path: "", name: "", title: "", author: "", pages: 0, page: 1, rotation: 0, model: null, preview: null, transfer: "whole", extracted: 0, textless: false, outline: [], error: "", passwordRetry: false, generation: 0 };
 
 export class ReaderSession {
@@ -53,6 +65,9 @@ export class ReaderSession {
   private pdfOutline: PdfOutlineNode[] = [];
   /** True once this document's saved rotation was read, or the person set one: only then does a save carry `rotation`. */
   private rotationKnown = false;
+  /** The open document's text items per page, recorded as extraction reads them (in reading order, not 1..n). */
+  private pageItems = new Map<number, PageItems>();
+  private findMemo: FindMemo | null = null;
 
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
   private set(patch: Partial<DocState>) { this.state = { ...this.state, ...patch }; for (const fn of this.listeners) fn(); }
@@ -101,6 +116,7 @@ export class ReaderSession {
   private begin(path: string, name: string) {
     void this.doc?.destroy();
     this.doc = null; this.bytes = null; this.source = null; this.pdfOutline = [];
+    this.pageItems = new Map(); this.findMemo = null;
     this.flushModelWaiters(null);
     this.set({ ...EMPTY, status: "loading", path, name, title: name.replace(/\.pdf$/i, ""), generation: this.state.generation + 1 });
   }
@@ -156,7 +172,7 @@ export class ReaderSession {
     };
     try {
       this.pdfOutline = await loadOutline(doc);
-      const model = await extractModel(doc, { isCancelled: stale, startPage, onPreview: (preview) => { if (!stale()) this.set({ preview }); }, onProgress });
+      const model = await extractModel(doc, { isCancelled: stale, startPage, onPreview: (preview) => { if (!stale()) this.set({ preview }); }, onItems: (page, items) => { if (!stale()) this.pageItems.set(page, items); }, onProgress });
       if (stale() || !model) return;
       const textless = model.textLength < 20;
       // Metadata gave no usable title (it is still the file name): use the first heading.
@@ -175,6 +191,51 @@ export class ReaderSession {
     if (this.state.status !== "ready" || this.state.textless) return Promise.resolve(null);
     return new Promise((resolve) => this.modelWaiters.push(resolve));
   }
+  /**
+   * Find `query` in the pages read so far. `hits` are in page order, then in each page's order, at most
+   * `MAX_PAGE_HITS`; `truncated` is true exactly when the recorded pages hold more matches than that. `searched` is how
+   * many pages have their text recorded and `total` how many the document has (0 with none open). The query is the
+   * reader's typing and the pages come from the PDF: this never throws.
+   *
+   * Asked again with the same query and options (as find is while pages keep arriving), a page already scanned is not
+   * scanned again; only newly recorded pages are, and their hits take their place in page order. The scan stops once
+   * `MAX_PAGE_HITS + 1` matches are known, and what is kept between calls stops there too, each page holding no more
+   * hits than could ever be returned from it.
+   */
+  findInPages(query: string, opts: FindOptions): { hits: PageHit[]; searched: number; total: number; truncated: boolean } {
+    const out = { hits: [] as PageHit[], searched: this.pageItems.size, total: this.state.pages, truncated: false };
+    try {
+      if (typeof query !== "string" || !query.trim()) return out;
+      const matchCase = opts?.matchCase === true, wholeWord = opts?.wholeWord === true;
+      const generation = this.state.generation;
+      let memo = this.findMemo;
+      if (!memo || memo.generation !== generation || memo.query !== query || memo.matchCase !== matchCase || memo.wholeWord !== wholeWord) {
+        memo = this.findMemo = { generation, query, matchCase, wholeWord, pages: new Map() };
+      }
+      const kept = new Map<number, PageScan>();
+      let count = 0;
+      for (const page of [...this.pageItems.keys()].sort((a, b) => a - b)) {
+        const room = MAX_PAGE_HITS - count;
+        let scan = memo.pages.get(page);
+        if (!scan) {
+          const matches = findInItems(this.pageItems.get(page)!, query, { matchCase, wholeWord });
+          scan = matches.length ? { count: matches.length, hits: matches.slice(0, room).map((m) => ({ page, ordinal: m.ordinal, snippet: m.snippet })) } : NO_MATCHES;
+        } else if (scan.hits.length > room) {
+          scan = { count: scan.count, hits: scan.hits.slice(0, room) }; // pages before it gained matches: it can return fewer now
+        }
+        kept.set(page, scan);
+        out.hits.push(...scan.hits);
+        count += scan.count;
+        if (count > MAX_PAGE_HITS) { out.truncated = true; break; }
+      }
+      memo.pages = kept;
+      return out;
+    } catch {
+      this.findMemo = null;
+      return { ...out, hits: [], truncated: false };
+    }
+  }
+
   private flushModelWaiters(m: ReadingModel | null) { const w = this.modelWaiters; this.modelWaiters = []; for (const fn of w) fn(m); }
 
   goto(page: number) {

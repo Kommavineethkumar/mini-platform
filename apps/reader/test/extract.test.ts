@@ -1,9 +1,9 @@
 // Font names must not depend on whether a page was drawn first: bold/italic/mono detection reads them, and a draw is what
 // used to load the fonts. These run the real pdf.js in Node, which never draws.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { extractPage, FONT_WAIT_MS } from "../src/reading/extract";
+import { extractionOrder, extractModel, extractPage, FONT_WAIT_MS } from "../src/reading/extract";
 import { styleFromFontName } from "../src/reading/model";
-import type { PdfDocument, PdfPage, PdfTextContent } from "../src/pdf";
+import { pageItemsOf, type PdfDocument, type PdfPage, type PdfTextContent } from "../src/pdf";
 import { fixtureModel, openFixture } from "./pdf-node";
 
 const fontNames = async (doc: PdfDocument, n: number) => (await extractPage(doc, n, null)).items.map((i) => `${i.str}=${i.fontName}`);
@@ -73,5 +73,44 @@ describe("a font that never resolves", () => {
     const { doc, opList } = fakeDoc({ items: [] });
     expect((await extractPage(doc, 1, null)).items).toEqual([]);
     expect(opList).not.toHaveBeenCalled();
+  });
+});
+
+describe("page text items handed out while extracting", () => {
+  it("gives each page's items once, in reading order, before that page's progress, from the one text read of the page", async () => {
+    const reads: number[] = [];
+    const items = [{ str: "one", transform: [12, 0, 0, 12, 72, 700], width: 30, fontName: "f1", hasEOL: true }, { str: "two", transform: [12, 0, 0, 12, 72, 680], width: 30, fontName: "f1" }];
+    const { doc } = fakeDoc({ items });
+    const getPage = doc.getPage.bind(doc);
+    doc.getPage = async (n: number) => { const p = await getPage(n); const tc = p.getTextContent.bind(p); p.getTextContent = async () => { reads.push(n); return tc(); }; return p; };
+    const log: string[] = [];
+    const model = await extractModel(doc, {
+      startPage: 2,
+      onItems: (page, got) => { log.push(`items ${page}`); expect(got).toEqual({ strs: ["one", "two"], eol: [true, false] }); },
+      onProgress: (done) => log.push(`progress ${done}`),
+    });
+    expect(model?.pages).toHaveLength(3);
+    const order = extractionOrder(3, 2);
+    expect(order).not.toEqual([1, 2, 3]);
+    expect(log).toEqual(order.flatMap((p, i) => [`items ${p}`, `progress ${i + 1}`]));
+    expect(reads).toEqual(order); // the model and find share one getTextContent per page
+  });
+
+  it("matches what pageItemsOf reads from the real engine for the same page", async () => {
+    const doc = await openFixture("structured-fixture.pdf");
+    const got: unknown[] = [];
+    await extractModel(doc, { onItems: (page, items) => got.push([page, items]) });
+    const fresh = await openFixture("structured-fixture.pdf");
+    expect(got).toEqual([[1, pageItemsOf(await (await fresh.getPage(1)).getTextContent())]]);
+    expect((got[0] as [number, { strs: string[] }])[1].strs.length).toBeGreaterThan(0);
+    await doc.destroy(); await fresh.destroy();
+  });
+
+  it("gives no items for a page after extraction was cancelled", async () => {
+    const { doc } = fakeDoc();
+    const pages: number[] = [];
+    let cancel = false;
+    await extractModel(doc, { isCancelled: () => cancel, onItems: (page) => { pages.push(page); cancel = true; } });
+    expect(pages).toEqual([1]);
   });
 });

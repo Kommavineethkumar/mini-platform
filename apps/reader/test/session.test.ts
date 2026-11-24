@@ -20,12 +20,19 @@ vi.mock("@mini/sdk", () => ({ mini: { cap: (...a: unknown[]) => h.cap(...a), fs:
   if (name === "reader.progress.save.v1") { h.saved.push(a); return { saved: a }; }
   throw new Error(name);
 } }) } }));
-vi.mock("../src/pdf", () => {
+vi.mock("../src/pdf", async (importOriginal) => {
+  const { pageItemsOf } = await importOriginal<typeof import("../src/pdf")>();
   class PdfPasswordError extends Error { constructor(readonly retry: boolean) { super("password"); } }
-  return { openPdf: h.openPdf, PdfPasswordError, decodeBase64: (b: string) => Uint8Array.from(Buffer.from(b, "base64")) };
+  return { openPdf: h.openPdf, PdfPasswordError, decodeBase64: (b: string) => Uint8Array.from(Buffer.from(b, "base64")), pageItemsOf };
 });
-import { ReaderSession } from "../src/session";
+// The real find, wrapped so a test can count how many page scans a search costs.
+vi.mock("../src/view/find", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../src/view/find")>();
+  return { ...real, findInItems: vi.fn(real.findInItems) };
+});
+import { MAX_PAGE_HITS, ReaderSession } from "../src/session";
 import { PdfPasswordError } from "../src/pdf";
+import { findInItems } from "../src/view/find";
 
 const fixture = (name: string) => readFileSync(resolve(import.meta.dirname, "fixtures", name)).toString("base64");
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -187,4 +194,208 @@ describe("ReaderSession", () => {
     await new Promise((r) => setTimeout(r, 1500));
     expect(h.saved.at(-1)).toMatchObject({ path: "a.pdf", rotation: 90 });
   }, 10_000);
+});
+
+/**
+ * A fake document whose page n has the lines `pages[n - 1]`. Until `release(n)` is called, page n's text read waits,
+ * so a test decides how far extraction has got. Every page is let through from the start unless `held`.
+ */
+function textDoc(pages: string[][], opts: { held?: boolean } = {}) {
+  const open = new Set<number>(opts.held ? [] : pages.map((_, i) => i + 1));
+  const waiting = new Map<number, () => void>();
+  const reads: number[] = [];
+  const page = (n: number) => ({
+    pageNumber: n, rotate: 0,
+    commonObjs: { has: () => false, get: () => ({}) },
+    getViewport: () => ({ width: 612, height: 792, scale: 1, rotation: 0 }),
+    getTextContent: async () => {
+      if (!open.has(n)) await new Promise<void>((r) => waiting.set(n, r));
+      reads.push(n);
+      return { items: pages[n - 1]!.map((str, i) => ({ str, transform: [12, 0, 0, 12, 72, 700 - 14 * i], width: 6 * str.length, fontName: "f", hasEOL: true })), styles: {} };
+    },
+    cleanup: () => {},
+  });
+  const doc = { numPages: pages.length, getPage: async (n: number) => page(n), getPageLabels: async () => null, getOutline: async () => null, getMetadata: async () => ({ info: {} }), destroy: async () => {} };
+  const release = (...ns: number[]) => { for (const n of ns) { open.add(n); waiting.get(n)?.(); waiting.delete(n); } };
+  return { doc, reads, release };
+}
+const any: { matchCase: boolean; wholeWord: boolean } = { matchCase: false, wholeWord: false };
+const openDoc = async (doc: unknown, name = "doc.pdf") => {
+  h.openPdf.mockImplementationOnce(async () => doc);
+  const s = new ReaderSession();
+  await s.openFile({ name, arrayBuffer: async () => new ArrayBuffer(8) } as unknown as File);
+  return s;
+};
+/** Waits (bounded) until `n` pages have their text recorded; the empty query reads `searched` without scanning. */
+const untilSearched = async (s: ReaderSession, n: number) => {
+  for (let i = 0; i < 200 && s.findInPages("", any).searched < n; i++) await tick();
+  expect(s.findInPages("", any).searched).toBe(n);
+};
+/** `count` pages of `per` matches of "needle" each: one line per match, so a page's matches are its lines. */
+const needlePages = (count: number, per: number) => Array.from({ length: count }, (_, p) => Array.from({ length: per }, (_, i) => `needle ${p + 1}.${i}`));
+const scans = () => vi.mocked(findInItems).mock.calls.length;
+
+describe("ReaderSession.findInPages", () => {
+  beforeEach(() => vi.mocked(findInItems).mockClear());
+
+  it("finds a query in the pages read, in page order then match order, and says how many pages were searched", async () => {
+    const { doc } = textDoc([["Alpha needle one"], ["nothing here"], ["needle two", "and a Needle again"]]);
+    const s = await openDoc(doc);
+    await s.ensureModel();
+    const r = s.findInPages("needle", any);
+    expect(r).toMatchObject({ searched: 3, total: 3, truncated: false });
+    expect(r.hits.map((x) => [x.page, x.ordinal])).toEqual([[1, 0], [3, 0], [3, 1]]);
+    expect(r.hits[0]!.snippet).toContain("needle");
+  });
+
+  it("passes match case and whole word on to the page search", async () => {
+    const { doc } = textDoc([["needles and a Needle"]]);
+    const s = await openDoc(doc);
+    await s.ensureModel();
+    expect(s.findInPages("needle", any).hits).toHaveLength(2);
+    expect(s.findInPages("needle", { matchCase: true, wholeWord: false }).hits).toHaveLength(1);
+    expect(s.findInPages("needle", { matchCase: false, wholeWord: true }).hits).toHaveLength(1);
+    expect(s.findInPages("Needle", { matchCase: true, wholeWord: true }).hits.map((x) => x.ordinal)).toEqual([0]);
+  });
+
+  it("answers with nothing when no document is open, and nothing once the document is closed", async () => {
+    expect(new ReaderSession().findInPages("needle", any)).toEqual({ hits: [], searched: 0, total: 0, truncated: false });
+    const { doc } = textDoc([["needle"]]);
+    const s = await openDoc(doc);
+    await s.ensureModel();
+    expect(s.findInPages("needle", any).hits).toHaveLength(1);
+    s.close();
+    expect(s.findInPages("needle", any)).toEqual({ hits: [], searched: 0, total: 0, truncated: false });
+  });
+
+  it("reports the pages searched while the book is still being read", async () => {
+    const { doc, release } = textDoc([["needle"], ["needle"], ["needle"]], { held: true });
+    const s = await openDoc(doc);
+    release(1);
+    await untilSearched(s, 1);
+    expect(s.findInPages("needle", any)).toMatchObject({ searched: 1, total: 3, hits: [{ page: 1, ordinal: 0 }] });
+    release(2, 3);
+    await s.ensureModel();
+    expect(s.findInPages("needle", any).hits.map((x) => x.page)).toEqual([1, 2, 3]);
+  });
+
+  it("returns 500 hits untruncated for 500 matches, and 500 truncated for 501", async () => {
+    expect(MAX_PAGE_HITS).toBe(500);
+    const exact = await openDoc(textDoc(needlePages(5, 100)).doc);
+    await exact.ensureModel();
+    const r500 = exact.findInPages("needle", any);
+    expect(r500.hits).toHaveLength(500);
+    expect(r500.truncated).toBe(false);
+    const over = await openDoc(textDoc([...needlePages(5, 100), ["needle"]]).doc);
+    await over.ensureModel();
+    const r501 = over.findInPages("needle", any);
+    expect(r501.hits).toHaveLength(500);
+    expect(r501.truncated).toBe(true);
+    expect(r501.hits.at(-1)).toMatchObject({ page: 5, ordinal: 99 });
+  });
+
+  it("finds nothing for an empty or all-space query but still says how far reading got, and never throws", async () => {
+    const s = await openDoc(textDoc([["needle"], ["needle"]]).doc);
+    await s.ensureModel();
+    for (const q of ["", " ", "\t\n  "]) expect(s.findInPages(q, any)).toEqual({ hits: [], searched: 2, total: 2, truncated: false });
+    expect(scans()).toBe(0);
+    for (const [q, o] of [[null, any], [undefined, any], [42, any], ["needle", null], ["needle", undefined], ["needle", { matchCase: "yes" }]] as const) {
+      expect(() => s.findInPages(q as unknown as string, o as unknown as typeof any)).not.toThrow();
+    }
+    expect(s.findInPages("needle", null as unknown as typeof any).hits).toHaveLength(2);
+  });
+
+  it("gives hits in page order when pages are read out of order", async () => {
+    // Saved at page 4 of 5, so extraction does not read 1..5 (it starts at 4).
+    h.files.set("${workspace}/b.pdf", Buffer.from("%PDF-").toString("base64"));
+    h.library.push({ path: "b.pdf", page: 4, pages: 5 });
+    const { doc, reads } = textDoc(needlePages(5, 2));
+    h.openPdf.mockImplementationOnce(async () => doc);
+    const s = new ReaderSession();
+    await s.openPath("b.pdf");
+    await s.ensureModel();
+    expect(reads).not.toEqual([1, 2, 3, 4, 5]);
+    expect(s.findInPages("needle", any).hits.map((x) => `${x.page}.${x.ordinal}`)).toEqual(["1.0", "1.1", "2.0", "2.1", "3.0", "3.1", "4.0", "4.1", "5.0", "5.1"]);
+  });
+
+  it("asked again with the same query, scans only the pages recorded since, and their hits take their place in page order", async () => {
+    h.files.set("${workspace}/c.pdf", Buffer.from("%PDF-").toString("base64"));
+    h.library.push({ path: "c.pdf", page: 3, pages: 4 }); // reads 3, 2, 4, 1
+    const { doc, release } = textDoc(needlePages(4, 1), { held: true });
+    h.openPdf.mockImplementationOnce(async () => doc);
+    const s = new ReaderSession();
+    await s.openPath("c.pdf");
+    release(3, 2);
+    await untilSearched(s, 2);
+    expect(s.findInPages("needle", any).hits.map((x) => x.page)).toEqual([2, 3]);
+    expect(scans()).toBe(2);
+    expect(s.findInPages("needle", any).hits.map((x) => x.page)).toEqual([2, 3]);
+    expect(scans()).toBe(2); // nothing new: nothing scanned
+    release(4, 1);
+    await s.ensureModel();
+    expect(s.findInPages("needle", any).hits.map((x) => x.page)).toEqual([1, 2, 3, 4]);
+    expect(scans()).toBe(4); // only pages 4 and 1
+  });
+
+  it("starts again for a different query or different options", async () => {
+    const s = await openDoc(textDoc(needlePages(3, 1)).doc);
+    await s.ensureModel();
+    s.findInPages("needle", any);
+    expect(scans()).toBe(3);
+    s.findInPages("needle", { matchCase: true, wholeWord: false });
+    expect(scans()).toBe(6);
+    s.findInPages("needle", { matchCase: true, wholeWord: true });
+    expect(scans()).toBe(9);
+    s.findInPages("needl", { matchCase: true, wholeWord: true });
+    expect(scans()).toBe(12);
+    s.findInPages("needl", { matchCase: true, wholeWord: true });
+    expect(scans()).toBe(12);
+  });
+
+  it("stops scanning once the cap is passed, and keeps only what could still be returned", async () => {
+    // 10 pages of 100 matches: 600 matches are known after page 6, so pages 7 to 10 are never scanned.
+    const s = await openDoc(textDoc(needlePages(10, 100)).doc);
+    await s.ensureModel();
+    const r = s.findInPages("needle", any);
+    expect(r).toMatchObject({ searched: 10, total: 10, truncated: true });
+    expect(r.hits).toHaveLength(500);
+    expect(scans()).toBe(6);
+    expect(s.findInPages("needle", any).hits).toEqual(r.hits);
+    expect(scans()).toBe(6);
+    const kept = (s as unknown as { findMemo: { pages: Map<number, { count: number; hits: unknown[] }> } }).findMemo.pages;
+    expect([...kept.keys()]).toEqual([1, 2, 3, 4, 5, 6]);
+    expect([...kept.values()].reduce((n, p) => n + p.hits.length, 0)).toBe(500);
+    expect(kept.get(6)!.hits).toHaveLength(0);
+  });
+
+  it("does not hold every match of a one-letter query on a long book", async () => {
+    // Pages of 600 lines "needle p.i": "e" matches 3 times a line, 1 800 times a page, so page 1 alone passes the cap.
+    const s = await openDoc(textDoc(needlePages(3, 600)).doc);
+    await s.ensureModel();
+    const r = s.findInPages("e", any);
+    expect(r.truncated).toBe(true);
+    expect(r.hits).toHaveLength(500);
+    const kept = (s as unknown as { findMemo: { pages: Map<number, { hits: unknown[] }> } }).findMemo.pages;
+    expect([...kept.values()].reduce((n, p) => n + p.hits.length, 0)).toBe(500);
+    expect(scans()).toBe(1);
+  });
+
+  it("never shows a first document's hits for a second one, even while the first is still being read", async () => {
+    const first = textDoc([["needle from the first"], ["alpha needle from the first"]], { held: true });
+    const second = textDoc([["needle from the second"]]);
+    h.openPdf.mockImplementationOnce(async () => first.doc).mockImplementationOnce(async () => second.doc);
+    const s = new ReaderSession();
+    await s.openFile({ name: "one.pdf", arrayBuffer: async () => new ArrayBuffer(8) } as unknown as File);
+    first.release(1);
+    await untilSearched(s, 1);
+    expect(s.findInPages("needle", any).hits[0]!.snippet).toContain("first");
+    await s.openFile({ name: "two.pdf", arrayBuffer: async () => new ArrayBuffer(8) } as unknown as File);
+    first.release(2); // the first document's extraction resumes after the second opened
+    await s.ensureModel();
+    for (let i = 0; i < 5; i++) await tick();
+    expect(s.findInPages("alpha", any)).toEqual({ hits: [], searched: 1, total: 1, truncated: false });
+    const r = s.findInPages("needle", any);
+    expect(r.hits).toHaveLength(1);
+    expect(r.hits[0]!.snippet).toContain("second");
+  });
 });
