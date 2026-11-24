@@ -343,7 +343,7 @@ describe("the reported page through a relayout that regroups rows", () => {
   const long = (spread: LayoutInput["spread"]) => layoutPages({ ...base, pages: 300, sizes: new Map(), spread, pane: { w: 1300, h: 700 } });
   const page = (l: Layout, n: number) => l.boxes.find((b) => b.page === n)!;
   /** Where `restore` (PageScroller.tsx) puts the pane's top on `l` for a reading noted on another layout. */
-  const restoredTop = (l: Layout, r: Spot & { alt?: AltSpot }): number => { const s = spotFor(l, r, r.alt); return scrollTopFor(l, s.a) + s.d; };
+  const restoredTop = (l: Layout, r: Spot & { alt?: AltSpot }, reported: number): number => { const s = spotFor(l, r, r.alt, reported); return scrollTopFor(l, s.a) + s.d; };
 
   it("readingAt keeps today's anchor and notes the reported page beside it only when it is the leading row's other page", () => {
     const two = long("two");
@@ -401,34 +401,48 @@ describe("the reported page through a relayout that regroups rows", () => {
     const today = { page: 147, fy: (top - above.y) / above.h }; // what the anchor was before: the row above, near its bottom
     for (const change of [{ zoom: 2 }, { rotation: 90 as const }]) {
       const l2 = layoutPages({ ...input, ...change });
-      expect(Math.abs(restoredTop(l2, r) - scrollTopFor(l2, today))).toBeLessThan(1);
+      expect(Math.abs(restoredTop(l2, r, 149) - scrollTopFor(l2, today))).toBeLessThan(1);
     }
   });
 
   it("spotFor takes the second anchor only when the new layout puts the reported page with other pages", () => {
     const at: Spot = { a: { page: 147, fy: 1 }, d: 0 }, alt: AltSpot = { a: { page: 150, fy: 0 }, d: -12, row: [149, 150] };
-    expect(spotFor(long("two"), at, alt)).toBe(at);
-    expect(spotFor(layoutPages({ ...base, pages: 300, sizes: new Map(), spread: "two", pane: { w: 1300, h: 700 }, zoom: 2 }), at, alt)).toBe(at);
-    expect(spotFor(long("cover"), at, alt)).toBe(alt);
-    expect(spotFor(long("none"), at, alt)).toBe(alt);
-    expect(spotFor(long("none"), at)).toBe(at);
+    expect(spotFor(long("two"), at, alt, 150)).toBe(at);
+    expect(spotFor(layoutPages({ ...base, pages: 300, sizes: new Map(), spread: "two", pane: { w: 1300, h: 700 }, zoom: 2 }), at, alt, 150)).toBe(at);
+    expect(spotFor(long("cover"), at, alt, 150)).toBe(alt);
+    expect(spotFor(long("none"), at, alt, 150)).toBe(alt);
+    expect(spotFor(long("none"), at, undefined, 150)).toBe(at);
     // One page mode lays out one row: without the reported page it has nothing to put it with.
     const one = (current: number) => layoutPages({ ...base, pages: 300, sizes: new Map(), spread: "cover", scroll: "page", pane: { w: 1300, h: 700 }, current });
-    expect(spotFor(one(140), at, alt)).toBe(at);
-    expect(spotFor(one(150), at, alt)).toBe(alt);
+    expect(spotFor(one(140), at, alt, 150)).toBe(at);
+    expect(spotFor(one(150), at, alt, 150)).toBe(alt);
+  });
+
+  it("a second anchor noted for another page than the one reported now is ignored", () => {
+    // Noted with 150 reported (a jump to 150 at the top of [149, 150]); a scroll then reports 149 before the regroup.
+    const two = long("two"), cover = long("cover");
+    const r = readingAt(two, page(two, 150).y - 12, 150);
+    expect(r.alt?.a.page).toBe(150);
+    const lead = (l: Layout, t: number) => l.boxes.filter((b) => b.row === page(l, anchorAt(l, t).page).row).map((b) => b.page);
+    const t149 = restoredTop(cover, r, 149);
+    expect(t149).toBe(scrollTopFor(cover, r.a) + r.d); // the first-page anchor, as before the second anchor existed
+    expect(lead(cover, t149)).toEqual([148, 149]); // 149's row at the leading edge, not 150's
+    const t150 = restoredTop(cover, r, 150); // the mirror: reported now is the page it was noted for
+    expect(t150).toBeCloseTo(page(cover, 150).y - 12, 9);
+    expect(lead(cover, t150)).toEqual([150, 151]);
   });
 
   it("Two pages, then cover alone, then Off keeps page 150 at the leading edge each time", () => {
     const two = long("two"), cover = long("cover"), off = long("none");
     const top = page(two, 150).y - 12; // where a jump to 150 puts the pane: its row's top less PAD
     const r1 = readingAt(two, top, 150);
-    const t2 = restoredTop(cover, r1);
+    const t2 = restoredTop(cover, r1, 150);
     expect(t2).toBeCloseTo(page(cover, 150).y - 12, 9);
     expect(anchorAt(cover, t2).page).toBe(150);
     // today's anchor alone would have put 149, now in the row [148, 149], there instead
-    expect(anchorAt(cover, restoredTop(cover, { a: r1.a, d: r1.d })).page).toBe(148);
+    expect(anchorAt(cover, restoredTop(cover, { a: r1.a, d: r1.d }, 150)).page).toBe(148);
     const r2 = readingAt(cover, t2, 150);
-    const t3 = restoredTop(off, r2);
+    const t3 = restoredTop(off, r2, 150);
     expect(t3).toBeCloseTo(page(off, 150).y - 12, 9);
     expect(anchorAt(off, t3).page).toBe(150);
   });
@@ -446,7 +460,7 @@ describe("the reported page through a relayout that regroups rows", () => {
     const f1 = (top - page(l1, 1).y) / page(l1, 1).h;
     for (const change of [{ zoom: 1.25 }, { zoom: 2 }, { zoom: 0.5 }, { rotation: 90 as const }, { pane: { w: 1100, h: 640 } }]) {
       const l2 = layoutPages({ ...mixed, ...change });
-      const t = restoredTop(l2, r);
+      const t = restoredTop(l2, r, 2);
       expect(t).toBe(scrollTopFor(l2, r.a) + r.d);
       expect((t - page(l2, 1).y) / page(l2, 1).h).toBeCloseTo(f1, 9);
     }

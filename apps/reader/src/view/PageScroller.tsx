@@ -82,9 +82,9 @@ function nearestPages(centre: number, pages: number, count: number): Set<number>
 /** A reading position: the page at the pane's leading edge (its top; its left when scrolling horizontally), how far into
  *  that page the edge is (`fy`, a fraction along the axis), and `d`, the remainder when the edge is in a gap or margin.
  *  Along y, `alt` is the same edge measured on the reported page when that page is in the leading row but is not the
- *  anchor's (`readingAt`); `restore` uses it only on a layout that regroups that page's row (`spotFor`). `page` is the
- *  page reported when the reading was noted: a change of axis puts it at the leading edge. */
-interface Reading extends Spot { axis: "x" | "y"; page: number; alt?: AltSpot }
+ *  anchor's (`readingAt`); `restore` uses it only on a layout that regroups that page's row, and only while that page is
+ *  still the one reported (`spotFor`). */
+interface Reading extends Spot { axis: "x" | "y"; alt?: AltSpot }
 
 /** `scrollTopFor` along x. */
 const scrollLeftFor = (l: Layout, a: Anchor): number => {
@@ -197,9 +197,9 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
     if (!el || !l || l.boxes.length === 0) return null;
     if (modeRef.current === "horizontal") {
       const left = layoutLeft(el), a = anchorAt(l, left, "x");
-      return { axis: "x", page: pageRef.current, a, d: left - scrollLeftFor(l, a) };
+      return { axis: "x", a, d: left - scrollLeftFor(l, a) };
     }
-    return { axis: "y", page: pageRef.current, ...readingAt(l, layoutTop(el), pageRef.current) };
+    return { axis: "y", ...readingAt(l, layoutTop(el), pageRef.current) };
   }, [layoutTop, layoutLeft]);
 
   // The layout is about to change: note the reading position exactly, against the layout still on screen. A pane resize
@@ -265,11 +265,11 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
 
   /** Put the reading position back after a layout change, keeping the reported page. */
   const restore = useCallback((el: HTMLElement, l: Layout, r: Reading) => {
-    const s = spotFor(l, r, r.alt), axis = modeRef.current === "horizontal" ? "x" : "y";
-    // A fraction along one axis means nothing along the other: a change of axis puts the page reported when the reading
-    // was noted at the leading edge, or, when the new layout lacks it, the anchor's page.
+    const s = spotFor(l, r, r.alt, pageRef.current), axis = modeRef.current === "horizontal" ? "x" : "y";
+    // A fraction along one axis means nothing along the other: a change of axis puts the page reported now at the
+    // leading edge, or, when the new layout lacks it, the anchor's page.
     const at = (n: number) => l.boxes.find((b) => b.page === n);
-    const box = (r.axis !== axis ? at(r.page) : undefined) ?? at(s.a.page);
+    const box = (r.axis !== axis ? at(pageRef.current) : undefined) ?? at(s.a.page);
     // Page mode now showing another page: the jump that changed the page places the pane.
     if (!box) return;
     // Under a gesture's preview (a relayout while it is under way) the pane scrolls to where the point is drawn.

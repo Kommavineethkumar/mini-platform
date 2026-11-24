@@ -178,14 +178,29 @@ run('spreads', async ({ page, openDoc, goto, topOf, until, widthOf, zoomMenu, se
     // ---- B7. the page a scroll reports is the one a later resize keeps ----------------------------------
     // From page 150 at the leading edge, a wheel that cuts both pages of the row reports the lower one, 149 (a tie). The
     // last reading the scroll noted was taken before that report arrived; the resize that follows, with no scroll in
-    // between, must still keep 149, not the 150 reported when the scroll began.
-    const mid = await middle();
-    await page.mouse.move(mid.x, mid.y);
-    await page.mouse.wheel(0, 60);
-    await reports('B7: after a wheel into the row', DEEP - 1);
+    // between, must still keep 149, not the 150 reported when the scroll began. The scroll is one step, so one scroll
+    // event: nothing after the report notes the reading again. It starts once the 1300 px layout is on screen (the row
+    // at the edge is a pair again), so no relayout lands between the step and the report. What it guards is the order
+    // in Chrome: the regroup (spreads off under 640 px) reaches the scroller as its own layout before the pane changes,
+    // so the reading is noted afresh then. It passes with or without `spotFor` ignoring a second anchor noted for
+    // another page, which covers the other order (test/layout.test.ts).
+    await until(`B7: the row at the leading edge to be [${DEEP - 1},${DEEP}] at 1300 px`, (k) => {
+      const a = window.__v.pageEl(k - 1)?.getBoundingClientRect(), b = window.__v.pageEl(k)?.getBoundingClientRect();
+      return window.__v.lead('y') === k - 1 && !!a && !!b && Math.abs(a.top - b.top) <= 1 && a.right <= b.left;
+    }, DEEP);
+    const step = await page.evaluate(() => {
+      const el = document.querySelector('.stage');
+      window.__steps = 0;
+      el.addEventListener('scroll', () => { window.__steps++; }, { passive: true });
+      el.scrollTop += 60;
+      return el.scrollTop;
+    });
+    await reports('B7: after a one-step scroll into the row', DEEP - 1);
+    const after = await page.evaluate(() => ({ top: document.querySelector('.stage').scrollTop, steps: window.__steps }));
+    assert.deepEqual(after, { top: step, steps: 1 }, `B7: the scroll was one step and did not move again before the report ${JSON.stringify(after)}`);
     try {
       await page.setViewportSize(NARROW);
-      await keeps('B7: resized to 600 px after the wheel', DEEP - 1);
+      await keeps('B7: resized to 600 px after the scroll', DEEP - 1);
     } finally {
       await page.setViewportSize(WIDE);
     }

@@ -214,10 +214,13 @@ export function readingAt(l: Layout, scrollTop: number, reported: number): Spot 
 /**
  * The spot to restore on layout `l`: `alt` (the reported page) only when `l` regroups that page's row, putting it with
  * other pages than when noted, as a change of spread or a resize across the narrow width does; otherwise `at`, so a
- * relayout that keeps the rows (zoom, rotation, any other resize) restores exactly as before.
+ * relayout that keeps the rows (zoom, rotation, any other resize) restores exactly as before. The test is whether the
+ * reported page's row has new members; with at most two pages in a row that is the same as "the anchor and the reported
+ * page are now in different rows". `alt` counts only if it was noted for `reported`, the page reported now: one noted
+ * for another page (the report moved on after the note) is ignored, and `at` is used as before `alt` existed.
  */
-export function spotFor(l: Layout, at: Spot, alt?: AltSpot): Spot {
-  const box = alt && l.boxes.find((b) => b.page === alt.a.page);
+export function spotFor(l: Layout, at: Spot, alt: AltSpot | undefined, reported: number): Spot {
+  const box = alt && alt.a.page === reported ? l.boxes.find((b) => b.page === alt.a.page) : undefined;
   if (!alt || !box) return at;
   const now = l.boxes.filter((b) => b.row === box.row).map((b) => b.page).sort((x, y) => x - y);
   return now.length !== alt.row.length || now.some((p, i) => p !== alt.row[i]) ? alt : at;
