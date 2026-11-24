@@ -1,8 +1,13 @@
-// Where a link inside the document lands. A destination comes from the PDF, so it is untrusted: a named one is looked up,
-// an explicit one must start with a 0-based page number or a page ref, and the page must be one the document has.
-// Anything else resolves to nothing rather than to a guess. No DOM here: the caller moves the view.
+// Following a link. A destination comes from the PDF, so it is untrusted: a named one is looked up, an explicit one must
+// start with a 0-based page number or a page ref, and the page must be one the document has. Anything else resolves to
+// nothing rather than to a guess. No DOM and no `mini` here: every side effect is one of the caller's `FollowDeps`.
 import type { Rotation } from "../core";
 import type { PdfDocument, PdfPage } from "../pdf";
+import type { LinkTarget } from "./links";
+
+export const MISSING_TARGET = "That link's target is missing";
+export const LINK_COPIED = "Link copied";
+export const ADDRESS_COPIED = "Address copied";
 
 /** The longest destination name looked up; a longer one is refused without asking the engine. */
 export const MAX_DEST_NAME = 2048;
@@ -90,4 +95,61 @@ export async function resolveDest(doc: PdfDocument, dest: unknown, rotation: Rot
     const pos = posOn(await doc.getPage(page), point, rotation);
     return pos ? { page, pos } : { page };
   } catch { return { page }; }
+}
+
+/** What sending an intent gives back, as far as following a link reads it (the SDK's `IntentResult`). */
+export interface SendResult { ok: boolean; status?: string }
+
+/** Everything following a link may do to the world, given by the caller. */
+export interface FollowDeps {
+  doc: PdfDocument;
+  /** The reader's rotation now, which places a destination's point on the page as shown. */
+  rotation: Rotation;
+  goto(page: number, pos?: PagePos): void;
+  run(action: Extract<LinkTarget, { kind: "action" }>["action"]): void;
+  /** Sends `open.url`; the shell lets the person choose where it opens. */
+  openUrl(url: string): Promise<SendResult>;
+  copy(text: string): Promise<void>;
+  toast(text: string): void;
+  /** The notice line, for text that could be neither opened nor copied, so the person can still read it. */
+  notice(text: string): void;
+}
+
+/** A web link's send is in flight: a second follow now (a double click) is dropped rather than opening a second chooser. */
+let sending = false;
+
+/** Copies `text` and toasts `done`; if the clipboard refuses, shows the text in the notice instead. */
+async function copyOr(deps: FollowDeps, text: string, done: string): Promise<void> {
+  try { await deps.copy(text); } catch { deps.notice(text); return; }
+  deps.toast(done);
+}
+
+/** Follows a link: a destination moves the view (or toasts that it is missing), a named action runs its command, a web
+ *  link goes to the shell (copied instead when nothing opens it), a mail address is copied. */
+export async function followLink(target: LinkTarget, deps: FollowDeps): Promise<void> {
+  if (sending) return;
+  switch (target.kind) {
+    case "dest": {
+      const at = await resolveDest(deps.doc, target.dest, deps.rotation);
+      if (at) deps.goto(at.page, at.pos);
+      else deps.toast(MISSING_TARGET);
+      return;
+    }
+    case "action":
+      deps.run(target.action);
+      return;
+    case "url": {
+      sending = true;
+      try {
+        let r: SendResult | null;
+        try { r = await deps.openUrl(target.url); } catch { r = null; }
+        // Opened, or the person closed the chooser: either way they decided. Anything else gets the link to them by hand.
+        if (r?.ok === true || r?.status === "cancelled") return;
+        await copyOr(deps, target.url, LINK_COPIED);
+      } finally { sending = false; }
+      return;
+    }
+    case "mail":
+      await copyOr(deps, target.address, ADDRESS_COPIED);
+  }
 }

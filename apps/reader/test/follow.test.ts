@@ -2,7 +2,7 @@
 // the document does not have, resolves to nothing. A good one lands on the point it names, as a fraction of the page box
 // as shown. The fake viewport applies pdf.js's own PageViewport transform; the expected fractions are worked out by hand.
 import { describe, expect, it, vi } from "vitest";
-import { pageOfDest, resolveDest } from "../src/view/follow";
+import { ADDRESS_COPIED, followLink, LINK_COPIED, MISSING_TARGET, pageOfDest, resolveDest, type FollowDeps, type SendResult } from "../src/view/follow";
 import type { PdfDocument, PdfPage, PdfViewport } from "../src/pdf";
 
 type Box = [number, number, number, number];
@@ -181,5 +181,150 @@ describe("resolveDest", () => {
   it("resolves a named destination to its point", async () => {
     expect(await at("chap2", 0, { names: { chap2: [REF, name("XYZ"), 100, 700, null] } }))
       .toEqual({ page: 3, pos: { x: 100 / 612, y: 92 / 792 } });
+  });
+});
+
+describe("followLink", () => {
+  /** Fake side effects, each recorded. `send` decides what the intent gives back; `copyFails` makes the clipboard reject. */
+  function deps(o: { send?: () => Promise<SendResult>; copyFails?: boolean; f?: Fake } = {}) {
+    const d = {
+      doc: fakeDoc(o.f).doc,
+      rotation: 0 as const,
+      goto: vi.fn(),
+      run: vi.fn(),
+      openUrl: vi.fn(o.send ?? (async (): Promise<SendResult> => ({ ok: true, status: "opened" }))),
+      copy: vi.fn(async () => { if (o.copyFails) throw new Error("denied"); }),
+      toast: vi.fn(),
+      notice: vi.fn(),
+    } satisfies FollowDeps;
+    return d;
+  }
+  const URL_ = "https://example.com/a";
+  const quiet = (d: ReturnType<typeof deps>, except: (keyof ReturnType<typeof deps>)[] = []) => {
+    for (const k of ["goto", "run", "openUrl", "copy", "toast", "notice"] as const) {
+      if (!except.includes(k)) expect(d[k], k).not.toHaveBeenCalled();
+    }
+  };
+
+  it("goes to a destination's page and point", async () => {
+    const d = deps();
+    await followLink({ kind: "dest", dest: [REF, name("XYZ"), 100, 700, null] }, d);
+    expect(d.goto).toHaveBeenCalledExactlyOnceWith(3, { x: 100 / 612, y: 92 / 792 });
+    quiet(d, ["goto"]);
+  });
+
+  it("goes to a destination with no point with no pos", async () => {
+    const d = deps();
+    await followLink({ kind: "dest", dest: [1, name("Fit")] }, d);
+    expect(d.goto).toHaveBeenCalledExactlyOnceWith(2, undefined);
+  });
+
+  it("uses the reader's rotation for the point", async () => {
+    const d = { ...deps(), rotation: 90 as const };
+    await followLink({ kind: "dest", dest: [0, name("XYZ"), 100, 700, null] }, d);
+    expect(d.goto).toHaveBeenCalledExactlyOnceWith(1, { x: 700 / 792, y: 100 / 612 });
+  });
+
+  it("toasts and does not move for a destination that cannot be resolved", async () => {
+    for (const dest of [[99], "missing", { evil: true }, [-1]]) {
+      const d = deps();
+      await followLink({ kind: "dest", dest }, d);
+      expect(d.toast).toHaveBeenCalledExactlyOnceWith(MISSING_TARGET);
+      quiet(d, ["toast"]);
+    }
+    expect(MISSING_TARGET).toBe("That link's target is missing");
+  });
+
+  it("runs a named action's command", async () => {
+    for (const action of ["next", "prev", "first", "last"] as const) {
+      const d = deps();
+      await followLink({ kind: "action", action }, d);
+      expect(d.run).toHaveBeenCalledExactlyOnceWith(action);
+      quiet(d, ["run"]);
+    }
+  });
+
+  it("sends open.url for a web link and does nothing more when it opens", async () => {
+    const d = deps({ send: async () => ({ ok: true }) });
+    await followLink({ kind: "url", url: URL_ }, d);
+    expect(d.openUrl).toHaveBeenCalledExactlyOnceWith(URL_);
+    quiet(d, ["openUrl"]);
+  });
+
+  it("does nothing more when the person closed the chooser", async () => {
+    const d = deps({ send: async () => ({ ok: false, status: "cancelled" }) });
+    await followLink({ kind: "url", url: URL_ }, d);
+    quiet(d, ["openUrl"]);
+  });
+
+  it("copies the link and says so when the send fails in any other way", async () => {
+    const fails: [string, () => Promise<SendResult>][] = [
+      ["none", async () => ({ ok: false, status: "none" })],
+      ["error", async () => ({ ok: false, status: "error" })],
+      ["denied", async () => ({ ok: false, status: "denied" })],
+      ["no status", async () => ({ ok: false })],
+      ["a rejection", () => Promise.reject(new Error("no shell"))],
+    ];
+    for (const [why, send] of fails) {
+      const d = deps({ send });
+      await followLink({ kind: "url", url: URL_ }, d);
+      expect(d.copy, why).toHaveBeenCalledExactlyOnceWith(URL_);
+      expect(d.toast, why).toHaveBeenCalledExactlyOnceWith(LINK_COPIED);
+      quiet(d, ["openUrl", "copy", "toast"]);
+    }
+    expect(LINK_COPIED).toBe("Link copied");
+  });
+
+  it("shows the link in the notice when the copy fails too", async () => {
+    const d = deps({ send: async () => ({ ok: false, status: "none" }), copyFails: true });
+    await followLink({ kind: "url", url: URL_ }, d);
+    expect(d.notice).toHaveBeenCalledExactlyOnceWith(URL_);
+    quiet(d, ["openUrl", "copy", "notice"]);
+  });
+
+  it("copies a mail address and says so, or shows it when the copy fails", async () => {
+    const d = deps();
+    await followLink({ kind: "mail", address: "a@example.com" }, d);
+    expect(d.copy).toHaveBeenCalledExactlyOnceWith("a@example.com");
+    expect(d.toast).toHaveBeenCalledExactlyOnceWith(ADDRESS_COPIED);
+    quiet(d, ["copy", "toast"]);
+    expect(ADDRESS_COPIED).toBe("Address copied");
+    const e = deps({ copyFails: true });
+    await followLink({ kind: "mail", address: "a@example.com" }, e);
+    expect(e.notice).toHaveBeenCalledExactlyOnceWith("a@example.com");
+    quiet(e, ["copy", "notice"]);
+  });
+
+  it("drops a second follow while a web link's send is pending, and takes one after it settles", async () => {
+    let answer!: (r: SendResult) => void;
+    const d = deps({ send: () => new Promise<SendResult>((r) => { answer = r; }) });
+    const first = followLink({ kind: "url", url: URL_ }, d);
+    const second = followLink({ kind: "url", url: URL_ }, d); // not awaited: unguarded, it would wait on its own send
+    await followLink({ kind: "action", action: "next" }, d);
+    await followLink({ kind: "dest", dest: [0] }, d);
+    expect(d.openUrl).toHaveBeenCalledTimes(1);
+    quiet(d, ["openUrl"]);
+    answer({ ok: true });
+    await first; await second;
+    const e = deps();
+    await followLink({ kind: "url", url: URL_ }, e);
+    expect(e.openUrl).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes a follow after a send that rejected", async () => {
+    const d = deps({ send: () => Promise.reject(new Error("no")) });
+    await followLink({ kind: "url", url: URL_ }, d);
+    const e = deps();
+    await followLink({ kind: "url", url: URL_ }, e);
+    expect(e.openUrl).toHaveBeenCalledTimes(1);
+  });
+
+  it("never sends an intent for a mail, destination or action target", async () => {
+    const d = deps();
+    await followLink({ kind: "mail", address: "a@example.com" }, d);
+    await followLink({ kind: "dest", dest: [0, name("Fit")] }, d);
+    await followLink({ kind: "dest", dest: [99] }, d);
+    await followLink({ kind: "action", action: "last" }, d);
+    expect(d.openUrl).not.toHaveBeenCalled();
   });
 });

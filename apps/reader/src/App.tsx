@@ -12,6 +12,8 @@ import { matchKey, type CommandId } from "./keys";
 import { ReaderSession } from "./session";
 import { ReviewPanel, type ActiveReview, type ProjectChoice } from "./ReviewPanel";
 import { explainReview, fetchRevision, locate, pageTexts, ReviewClient, reviewTarget, type Note, type ReviewRef, type ReviewView } from "./review";
+import { followLink } from "./view/follow";
+import type { LinkTarget } from "./view/links";
 import { PageScroller, type PageScrollerHandle } from "./view/PageScroller";
 import { stepPage } from "./view/layout";
 import { RenderQueue } from "./view/renderQueue";
@@ -401,6 +403,24 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // ---- links on a page ---------------------------------------------------------------------------------------
+  // `followLink` decides; this only gives it the Reader's side effects. A destination still being resolved when another
+  // document opens does not move the new one.
+  const onLink = (t: LinkTarget) => {
+    const doc = session.doc;
+    if (!doc) return;
+    void followLink(t, {
+      doc,
+      rotation: session.state.rotation,
+      goto: (page, pos) => { if (session.doc === doc) pagesHandle.current?.scrollToPage(page, pos); },
+      run: (action) => keyCommands.current[action](),
+      openUrl: (url) => mini.intents.send({ intent: "open.url", data: { url } }),
+      copy: (text) => navigator.clipboard.writeText(text),
+      toast: (text) => mini.ui.toast(text),
+      notice: setNotice,
+    });
+  };
+
   // ---- drag a PDF in --------------------------------------------------------------------------------------
   const onDrop = (e: DragEvent) => { e.preventDefault(); setDragging(false); void openFromInput(e.dataTransfer?.files?.[0]); };
 
@@ -424,7 +444,7 @@ export function App() {
     }
     if (s.status !== "ready" || !session.doc) return null;
     const pageView = viewOf(prefs, { page: s.page, pages: s.pages, rotation: s.rotation }, { w: width, h: height }, false);
-    return <PageScroller doc={session.doc} view={pageView} labels={null} gen={s.generation} queue={queue} onPage={observePage} onZoom={zoomTo} onShownZoom={showZoom} handle={setPagesHandle} />;
+    return <PageScroller doc={session.doc} view={pageView} labels={null} gen={s.generation} queue={queue} onPage={observePage} onZoom={zoomTo} onShownZoom={showZoom} onLink={onLink} handle={setPagesHandle} />;
   };
 
   return (

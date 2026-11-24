@@ -12,6 +12,7 @@ import {
   type Shown, type Size, type Spot, type AltSpot,
 } from "./layout";
 import { panMove, panStart, shouldPan, wheelTurn, type PanState, type WheelTurn } from "./pan";
+import type { LinkTarget } from "./links";
 import { boxStyle, PageView } from "./PageView";
 import { LIVE_PAGES, type RenderQueue } from "./renderQueue";
 import type { ViewState } from "./viewState";
@@ -34,6 +35,8 @@ export interface PageScrollerProps {
   /** The reported page's size against actual size (`box.scale / CSS_PER_PT`): after every layout or page change, and live
    *  while a zoom gesture runs. */
   onShownZoom(zoom: number): void;
+  /** A link on a page was followed (clicked, or Enter on it). */
+  onLink(t: LinkTarget): void;
   handle(h: PageScrollerHandle | null): void;
 }
 
@@ -87,7 +90,7 @@ function nearestPages(centre: number, pages: number, count: number): Set<number>
  *  row, and only while that page is still the one reported (`spotFor`). */
 interface Reading extends Spot { axis: "x" | "y"; alt?: AltSpot }
 
-export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, onShownZoom, handle }: PageScrollerProps) {
+export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, onShownZoom, onLink, handle }: PageScrollerProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [pane, setPane] = useState<Pane | null>(null);
   const [sizes, setSizes] = useState<ReadonlyMap<number, Size>>(() => new Map());
@@ -133,6 +136,9 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
   const reportDue = useRef(false);
   const onZoomRef = useRef(onZoom); onZoomRef.current = onZoom;
   const onShownZoomRef = useRef(onShownZoom); onShownZoomRef.current = onShownZoom;
+  const onLinkRef = useRef(onLink); onLinkRef.current = onLink;
+  /** One function for every page's links, so a new `onLink` from the parent does not re-render the pages. */
+  const follow = useCallback((t: LinkTarget) => onLinkRef.current(t), []);
   /** The fit and zoom the view has now, for a gesture to tell whether its result changes anything. */
   const fitZoom = useRef({ fit: view.fit, zoom: view.zoom }); fitZoom.current = { fit: view.fit, zoom: view.zoom };
   /** A ctrl-wheel / pinch zoom under way: the pointer (viewport pixel from the pane's border box), the layout point the
@@ -570,7 +576,7 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
       style={{ width: `${layout.width}px`, height: `${layout.height}px`, margin: `${p.top}px ${p.right}px ${p.bottom}px ${p.left}px` }}>
       {layout.boxes.map((b) => near.has(b.page)
         ? <PageView key={b.page} doc={doc} box={b} rotation={view.rotation} live={live.has(b.page)} label={labelOf(b.page)}
-            queue={queue} gen={gen} priority={Math.abs(b.page - centre)} onSize={onSize} />
+            queue={queue} gen={gen} priority={Math.abs(b.page - centre)} onSize={onSize} onLink={follow} />
         : empty(b))}
     </div>
   );
