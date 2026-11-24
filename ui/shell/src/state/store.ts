@@ -27,7 +27,7 @@ import { viewParamsCommand } from "./viewParams";
 import { PopHandoff, reloadedNavigation, sessionHandoffStore, urlPopParams, type FrameHandoff } from "./popHandoff";
 import { createMotionSync } from "./motion";
 import { syncAppearance } from "./appearance";
-import { applyThemePack, packById, packNarrowRule, themePackPref } from "./themePack";
+import { applyThemePack, packById, packNarrowRule, setInstalledPacks, themePackPref } from "./themePack";
 import { narrowHides } from "./packLayout";
 import { startAppLookBridge } from "./appLooks";
 import { CLAIM_GRACE_MS, ReviewTracker, type PendingReview } from "./installReviews";
@@ -995,6 +995,7 @@ export async function refreshApps() {
   const list = await api.apps();
   batch(() => {
     apps.value = list;
+    setInstalledPacks(list);
     const pruned = prune(layout.value, available);
     if (pruned !== layout.value) commit(pruned);
     islands.value = pruneIsland(islands.value, (id) => id.startsWith("core") || list.some((a) => a.id === id && a.enabled));

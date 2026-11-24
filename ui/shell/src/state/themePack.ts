@@ -313,8 +313,43 @@ function readUserPacks(): ThemePack[] {
 }
 /** The packs a person has added on this device. */
 export const userPacks = signal<readonly ThemePack[]>(readUserPacks());
-/** Every pack the picker lists: the built-ins, then the person's own. */
-export const allPacks = computed<readonly ThemePack[]>(() => [...BUILTIN_PACKS, ...userPacks.value]);
+/** What the shell needs of an installed app to read a theme pack out of it. */
+export interface PackSource { id: string; enabled?: boolean; manifest: { pack?: { type?: string; theme?: unknown } } }
+/**
+ * The theme packs among the installed apps: a package of kind pack whose `pack.type` is `theme` carries the theme
+ * block in its manifest (`pack.theme`, data only), so it is read with the same checks as a file. A package that is
+ * switched off, fails a check, or reuses the id of a built-in or of an earlier package is left out.
+ */
+export function readInstalledPacks(apps: readonly PackSource[]): ThemePack[] {
+  const out: ThemePack[] = [];
+  for (const a of apps) {
+    if (a.enabled === false || a.manifest.pack?.type !== "theme") continue;
+    const r = parseThemePack({ kind: "pack", theme: a.manifest.pack.theme });
+    if (r.ok && !BUILTIN_PACKS.some((p) => p.id === r.pack.id) && !out.some((p) => p.id === r.pack.id)) out.push(r.pack);
+  }
+  return out;
+}
+/** Kept on this device so the chosen pack is drawn at start, before the host has answered with the installed apps. */
+export const INSTALLED_PACKS_LS = "mini.themePacks.installed";
+function readInstalledCache(): ThemePack[] {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(INSTALLED_PACKS_LS) ?? "[]");
+    return Array.isArray(v) ? readInstalledPacks(v.map((theme, i) => ({ id: String(i), manifest: { pack: { type: "theme", theme: (theme as { theme?: unknown })?.theme } } }))) : [];
+  } catch { return []; }
+}
+/** The packs that came as installed packages (Library, kind Pack). Set by the store each time the installed apps are read. */
+export const installedPacks = signal<readonly ThemePack[]>(readInstalledCache());
+export function setInstalledPacks(apps: readonly PackSource[]): void {
+  const next = readInstalledPacks(apps);
+  installedPacks.value = next;
+  try { localStorage.setItem(INSTALLED_PACKS_LS, JSON.stringify(next.map(packFile))); } catch { /* private mode: read again at the next start */ }
+}
+/** Every pack the picker lists: the built-ins, the installed packages, then the person's own (which win an id they share). */
+export const allPacks = computed<readonly ThemePack[]>(() => [
+  ...BUILTIN_PACKS,
+  ...installedPacks.value.filter((p) => !userPacks.value.some((u) => u.id === p.id)),
+  ...userPacks.value,
+]);
 export const packById = (id: string | null): ThemePack | null => allPacks.value.find((p) => p.id === id) ?? null;
 export const isUserPack = (id: string | null): boolean => userPacks.value.some((p) => p.id === id);
 
@@ -386,7 +421,7 @@ export function dropUserPack(id: string): boolean {
 }
 
 /** For tests: read the person's packs and the choice from storage again. */
-export function reloadThemePacksForTests(): void { userPacks.value = readUserPacks(); themePackPref.value = readChoice(); }
+export function reloadThemePacksForTests(): void { userPacks.value = readUserPacks(); installedPacks.value = readInstalledCache(); themePackPref.value = readChoice(); }
 
 /** Choose a pack, or `null` for none. An id that is not a pack changes nothing. */
 export function setThemePack(id: string | null): boolean {

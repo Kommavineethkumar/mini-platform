@@ -4,9 +4,9 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { contrastRatio } from "@mini/kit";
-import { BUILTIN_PACKS, PACK_RADIUS_MAX, PACK_STYLE_ID, addUserPack, applyThemePack, dropUserPack, isUserPack, packById, packFile, parseThemePack, setThemePack, packFieldPlace, themePackCss, themePackPref, userPacks, type ThemePack } from "./themePack";
+import { BUILTIN_PACKS, PACK_RADIUS_MAX, PACK_STYLE_ID, addUserPack, allPacks, applyThemePack, dropUserPack, installedPacks, isUserPack, packById, readInstalledPacks, reloadThemePacksForTests, setInstalledPacks, packFile, parseThemePack, setThemePack, packFieldPlace, themePackCss, themePackPref, userPacks, type ThemePack } from "./themePack";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const nightFile = (): { kind: string; theme: Record<string, unknown> & { tokens: Record<"light" | "dark", Record<string, string>> & Record<string, Record<string, string>> } } =>
@@ -257,6 +257,48 @@ describe("putting a pack on the page", () => {
     expect(themePackPref.value).toBe("night");
     expect(setThemePack(null)).toBe(true);
     expect(themePackPref.value).toBeNull();
+  });
+});
+
+describe("packs that came as installed packages", () => {
+  const themeOf = (id: string, name: string) => changed((f) => { f.theme.id = id; f.theme.name = name; }).theme;
+  const pkg = (id: string, theme: unknown, more: Record<string, unknown> = {}) => ({ id, manifest: { pack: { type: "theme", theme } }, ...more });
+
+  it("reads the theme block of each theme pack, with the same checks as a file", () => {
+    const got = readInstalledPacks([
+      pkg("com.example.dusk", themeOf("dusk", "Dusk")),
+      { id: "dev.mini.notes", manifest: {} },
+      { id: "com.example.engine", manifest: { pack: { type: "engine" } } },
+      pkg("com.example.old", { accent: "#3b82f6", radius: "8px" }),
+      pkg("com.example.off", themeOf("off", "Off"), { enabled: false }),
+      pkg("com.example.night", themeOf("night", "Not Night")),
+      pkg("com.example.dusk2", themeOf("dusk", "Dusk again")),
+    ]);
+    expect(got.map((p) => [p.id, p.name])).toEqual([["dusk", "Dusk"]]);
+  });
+
+  it("lists them after the built-ins, can be chosen, and are gone when the package is", () => {
+    setInstalledPacks([pkg("com.example.dusk", themeOf("dusk", "Dusk"))]);
+    expect(allPacks.value.map((p) => p.id)).toEqual([...BUILTIN_PACKS.map((p) => p.id), "dusk"]);
+    expect(setThemePack("dusk")).toBe(true);
+    expect(packById(themePackPref.value)?.name).toBe("Dusk");
+    setInstalledPacks([]);
+    expect(packById(themePackPref.value)).toBeNull();
+    setThemePack(null);
+  });
+
+  it("keeps them on the device, so the pack is there at the next start before the host answers", () => {
+    const mem = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) });
+    setInstalledPacks([pkg("com.example.dusk", themeOf("dusk", "Dusk"))]);
+    installedPacks.value = [];
+    reloadThemePacksForTests();
+    expect(installedPacks.value.map((p) => p.id)).toEqual(["dusk"]);
+    setInstalledPacks([]);
+    reloadThemePacksForTests();
+    expect(installedPacks.value).toEqual([]);
+    vi.unstubAllGlobals();
+    reloadThemePacksForTests();
   });
 });
 
