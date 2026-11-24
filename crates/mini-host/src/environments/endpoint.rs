@@ -223,13 +223,82 @@ async fn handle(State(inner): State<Arc<Inner>>, request: Request) -> Response {
 async fn route(inner: Arc<Inner>, request: Request) -> Response {
     // Before anything else: a page elsewhere may not use this endpoint, nor may a name rebound
     // to 127.0.0.1.
-    if !inner.own_request(request.headers()) {
+    let Some(origin) = inner.own_request(request.headers()) else {
         return (
             StatusCode::FORBIDDEN,
             "This endpoint answers its own window only.",
         )
             .into_response();
+    };
+    match origin {
+        RequestOrigin::Own => answer(inner, request, false).await,
+        // A sandboxed frame of the window (an app's page) gets what its token entitles it to,
+        // readable by it as the local host's CORS layer makes it.
+        RequestOrigin::Sandboxed if request.method() == Method::OPTIONS => sandboxed_preflight(),
+        RequestOrigin::Sandboxed => {
+            let mut response = answer(inner, request, true).await;
+            readable_by_sandboxed(response.headers_mut());
+            response
+        }
     }
+}
+
+/// Where a request the endpoint accepts comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RequestOrigin {
+    /// The window itself: no `Origin`, or this endpoint's.
+    Own,
+    /// A sandboxed frame (`Origin: null`): an app's page, but just as well any `file:` or
+    /// `data:` page on this computer, so it is trusted with nothing beyond its token.
+    Sandboxed,
+}
+
+/// The methods and request headers an app's call may use, as the local host allows them.
+const SANDBOXED_METHODS: &str = "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS";
+const SANDBOXED_HEADERS: &str =
+    "authorization, content-type, accept, range, x-mini-as-agent, x-mini-instance, last-event-id";
+const SANDBOXED_EXPOSED: &str = "accept-ranges, content-range, content-length, etag, retry-after";
+
+/// The local host's answer to a sandboxed frame's preflight. It carries no credential and reaches
+/// nothing: the call it clears still has to bring its token.
+fn sandboxed_preflight() -> Response {
+    let mut response = StatusCode::NO_CONTENT.into_response();
+    let headers = response.headers_mut();
+    readable_by_sandboxed(headers);
+    headers.insert(
+        header::ACCESS_CONTROL_ALLOW_METHODS,
+        HeaderValue::from_static(SANDBOXED_METHODS),
+    );
+    headers.insert(
+        header::ACCESS_CONTROL_ALLOW_HEADERS,
+        HeaderValue::from_static(SANDBOXED_HEADERS),
+    );
+    headers.insert(
+        header::ACCESS_CONTROL_MAX_AGE,
+        HeaderValue::from_static("600"),
+    );
+    response
+}
+
+/// Lets a sandboxed frame read a reply: `null` itself, never `*` and never with credentials.
+fn readable_by_sandboxed(headers: &mut HeaderMap) {
+    headers.remove(header::ACCESS_CONTROL_ALLOW_CREDENTIALS);
+    headers.insert(
+        header::ACCESS_CONTROL_ALLOW_ORIGIN,
+        HeaderValue::from_static(NULL_ORIGIN),
+    );
+    headers.insert(
+        header::ACCESS_CONTROL_EXPOSE_HEADERS,
+        HeaderValue::from_static(SANDBOXED_EXPOSED),
+    );
+    headers.append(header::VARY, HeaderValue::from_static("origin"));
+}
+
+/// The `Origin` a sandboxed frame sends.
+const NULL_ORIGIN: &str = "null";
+
+/// Answers a request from the window (`sandboxed` false) or one of its sandboxed frames.
+async fn answer(inner: Arc<Inner>, request: Request, sandboxed: bool) -> Response {
     let path = request.uri().path();
     if under(path, DEV_PREFIX) {
         return (StatusCode::NOT_FOUND, DEV_REFUSED).into_response();
@@ -246,7 +315,12 @@ async fn route(inner: Arc<Inner>, request: Request) -> Response {
             Err(never) => match never {},
         };
     }
-    if !websocket && matches!(*request.method(), Method::GET | Method::HEAD) && is_file(path) {
+    // A sandboxed frame loads an app's files and nothing of the shell's: those are the window's.
+    let local = !websocket
+        && matches!(*request.method(), Method::GET | Method::HEAD)
+        && is_file(path)
+        && (!sandboxed || under(path, "/apps"));
+    if local {
         if let Some(response) = inner.files.get(path).await {
             return local_file(&inner, response);
         }
@@ -345,22 +419,25 @@ fn html_escape(text: &str) -> String {
 }
 
 impl Inner {
-    /// Exactly one `Host`, naming this endpoint, and at most one `Origin`, this endpoint's.
-    fn own_request(&self, headers: &HeaderMap) -> bool {
-        let Some(host) = single(headers, header::HOST) else {
-            return false;
-        };
+    /// Exactly one `Host`, naming this endpoint, and at most one `Origin`: this endpoint's, or a
+    /// sandboxed frame's `null`. `None` for any other request.
+    fn own_request(&self, headers: &HeaderMap) -> Option<RequestOrigin> {
+        let host = single(headers, header::HOST)?;
         let own = [
             format!("127.0.0.1:{}", self.port),
             format!("localhost:{}", self.port),
         ];
         if !own.iter().any(|own| own == host) {
-            return false;
+            return None;
         }
         match headers.get_all(header::ORIGIN).iter().count() {
-            0 => true,
-            1 => single(headers, header::ORIGIN) == Some(format!("http://{host}").as_str()),
-            _ => false,
+            0 => Some(RequestOrigin::Own),
+            1 => match single(headers, header::ORIGIN)? {
+                origin if origin == format!("http://{host}") => Some(RequestOrigin::Own),
+                NULL_ORIGIN => Some(RequestOrigin::Sandboxed),
+                _ => None,
+            },
+            _ => None,
         }
     }
 
@@ -1432,7 +1509,8 @@ mod tests {
             (Some("127.0.0.1:1".to_owned()), None),
             (Some("127.0.0.1".to_owned()), None),
             (None, Some("http://evil.test")),
-            (None, Some("null")),
+            // A rebound host with a sandboxed frame's origin is refused all the same.
+            (Some(format!("evil.test:{port}")), Some("null")),
             (None, Some("https://127.0.0.1")),
             (None, Some(other)),
         ] {
@@ -1934,5 +2012,235 @@ mod tests {
             assert_eq!(response.status(), 401, "{path}");
             assert_eq!(text(response).await, LOCAL_401, "{path}");
         }
+    }
+
+    /// A sandboxed frame's `Origin`: an app's page, and any `file:` or `data:` page.
+    const NULL: &str = "null";
+
+    /// `GET path` from a sandboxed frame, with `token` as a bearer if given.
+    async fn get_from_null(w: &Window, path: &str, token: Option<&str>) -> reqwest::Response {
+        let mut request = w.http.get(w.url(path)).header("origin", NULL);
+        if let Some(token) = token {
+            request = request.bearer_auth(token);
+        }
+        bounded("a response", request.send()).await.unwrap()
+    }
+
+    /// The cross-origin answer the local host's CORS layer gives a `null` origin: that origin
+    /// itself, never with credentials.
+    fn assert_null_may_read(response: &reqwest::Response) {
+        let headers = response.headers();
+        assert_eq!(
+            headers
+                .get("access-control-allow-origin")
+                .and_then(|value| value.to_str().ok()),
+            Some(NULL)
+        );
+        assert!(headers.get("access-control-allow-credentials").is_none());
+    }
+
+    #[tokio::test]
+    async fn an_apps_script_requested_from_a_sandboxed_frame_is_served() {
+        let files = Arc::new(AllFiles::default());
+        let w = window_with(files.clone()).await;
+        let path = "/apps/notes/1.0.0/main.js";
+        let response = get_from_null(&w, path, None).await;
+        assert_eq!(response.status(), 200);
+        assert_null_may_read(&response);
+        assert_eq!(text(response).await, format!("file {path}"));
+        let head = w.http.head(w.url(path)).header("origin", NULL).send();
+        assert_eq!(bounded("HEAD", head).await.unwrap().status(), 200);
+        assert_eq!(*files.asked.lock().unwrap(), [path, path]);
+        // The window's own replies gain no cross-origin header.
+        let own = w.get(path, None).await;
+        assert!(own.headers().get("access-control-allow-origin").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_null_origin_without_a_token_reaches_no_api() {
+        let files = Arc::new(AllFiles::default());
+        let w = window_with(files.clone()).await;
+        for path in [
+            "/api/v1/test-hold",
+            "/api/v1/environments",
+            "/",
+            "/index.html",
+            "/assets/index-abc.js",
+            "/apps/notes",
+        ] {
+            let response = get_from_null(&w, path, None).await;
+            assert_eq!(response.status(), 401, "{path}");
+            assert_eq!(text(response).await, LOCAL_401, "{path}");
+        }
+        let post = w
+            .http
+            .post(w.url("/api/v1/test-hold"))
+            .header("origin", NULL)
+            .send();
+        assert_eq!(bounded("POST", post).await.unwrap().status(), 401);
+        let upgrade = w
+            .http
+            .get(w.url("/api/v1/ws/pty/test"))
+            .header("origin", NULL)
+            .header("connection", "upgrade")
+            .header("upgrade", "websocket")
+            .header("sec-websocket-version", "13")
+            .header("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ==");
+        assert_eq!(
+            bounded("upgrade", upgrade.send()).await.unwrap().status(),
+            401
+        );
+        assert_eq!(w.s.signals.holds.load(Ordering::SeqCst), 0);
+        assert!(files.asked.lock().unwrap().is_empty(), "no shell file");
+        // The window's own origin, token-less, with the link up: still the 401.
+        let own = format!("http://127.0.0.1:{}", w.port());
+        let response = w.http.get(w.url("/api/v1/status")).header("origin", own);
+        let response = bounded("a response", response.send()).await.unwrap();
+        assert_eq!(response.status(), 401);
+        assert_eq!(text(response).await, LOCAL_401);
+    }
+
+    #[tokio::test]
+    async fn a_null_origin_with_the_apps_token_is_forwarded() {
+        let w = window().await;
+        // A token the server issued, which the endpoint carries as it is: an app's token is one.
+        let token = w.link.session_token().expect("a session");
+        let response = get_from_null(&w, "/api/v1/status", Some(&token)).await;
+        assert_eq!(response.status(), 200);
+        assert_null_may_read(&response);
+        let body: serde_json::Value = serde_json::from_str(&text(response).await).unwrap();
+        assert_eq!(body["shellBuild"], crate::assets::shell_build_id());
+        // A token the server refuses: the server's 401, not the endpoint's.
+        let response = get_from_null(&w, "/api/v1/status", Some("mini_nope")).await;
+        assert_eq!(response.status(), 401);
+        assert_ne!(text(response).await, LOCAL_401);
+    }
+
+    #[tokio::test]
+    async fn a_preflight_from_a_sandboxed_frame_is_answered() {
+        let w = window().await;
+        let preflight = w
+            .http
+            .request(reqwest::Method::OPTIONS, w.url("/api/v1/test-hold"))
+            .header("origin", NULL)
+            .header("access-control-request-method", "POST")
+            .header(
+                "access-control-request-headers",
+                "authorization,content-type",
+            );
+        let response = bounded("a preflight", preflight.send()).await.unwrap();
+        assert!(response.status().is_success(), "{}", response.status());
+        assert_null_may_read(&response);
+        let listed = |name: &str| {
+            response
+                .headers()
+                .get(name)
+                .and_then(|value| value.to_str().ok())
+                .unwrap_or_default()
+                .to_ascii_lowercase()
+        };
+        assert!(listed("access-control-allow-methods").contains("post"));
+        let allowed = listed("access-control-allow-headers");
+        assert!(allowed.contains("authorization") && allowed.contains("content-type"));
+        assert_eq!(w.s.signals.holds.load(Ordering::SeqCst), 0);
+        // From the window's own origin a preflight is not answered: it never needs one.
+        let own = format!("http://127.0.0.1:{}", w.port());
+        let preflight = w
+            .http
+            .request(reqwest::Method::OPTIONS, w.url("/api/v1/test-hold"))
+            .header("origin", own)
+            .header("access-control-request-method", "POST");
+        let response = bounded("a preflight", preflight.send()).await.unwrap();
+        assert_eq!(response.status(), 401);
+        assert!(response
+            .headers()
+            .get("access-control-allow-origin")
+            .is_none());
+    }
+
+    #[tokio::test]
+    async fn a_foreign_origin_is_still_refused() {
+        let w = window().await;
+        let token = w.endpoint.window_token().to_owned();
+        let other_port = format!("http://127.0.0.1:{}", w.port() ^ 1);
+        for origin in ["https://evil.example", other_port.as_str(), "nulls", "Null"] {
+            for path in ["/api/v1/status", "/apps/notes/1.0.0/main.js"] {
+                let request = w
+                    .http
+                    .get(w.url(path))
+                    .bearer_auth(&token)
+                    .header("origin", origin);
+                let response = bounded("a response", request.send()).await.unwrap();
+                assert_eq!(response.status(), 403, "{origin} {path}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_second_origin_header_is_still_refused() {
+        let w = window().await;
+        let token = w.endpoint.window_token().to_owned();
+        let own = format!("http://127.0.0.1:{}", w.port());
+        for (first, second) in [(NULL, NULL), (NULL, own.as_str()), (own.as_str(), NULL)] {
+            let request = w
+                .http
+                .get(w.url("/apps/notes/1.0.0/main.js"))
+                .bearer_auth(&token)
+                .header("origin", first)
+                .header("origin", second);
+            let response = bounded("a response", request.send()).await.unwrap();
+            assert_eq!(response.status(), 403, "{first} {second}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_rebound_host_is_still_refused() {
+        let w = window().await;
+        let token = w.endpoint.window_token().to_owned();
+        let port = w.port();
+        for host in [
+            "evil.test".to_owned(),
+            format!("evil.test:{port}"),
+            "127.0.0.1:1".to_owned(),
+        ] {
+            for origin in [None, Some(NULL)] {
+                let mut request = w
+                    .http
+                    .get(w.url("/apps/notes/1.0.0/main.js"))
+                    .bearer_auth(&token)
+                    .header("host", host.as_str());
+                if let Some(origin) = origin {
+                    request = request.header("origin", origin);
+                }
+                let response = bounded("a response", request.send()).await.unwrap();
+                assert_eq!(response.status(), 403, "{host} {origin:?}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_null_origin_does_not_wait_for_the_link() {
+        let (w, files) = window_before_hello(NAME, OPEN_WAIT).await;
+        assert!(w.link.server().is_none(), "the link has had no hello yet");
+        for path in ["/", "/index.html", "/assets/index-abc.js"] {
+            let request = w
+                .http
+                .get(w.url(path))
+                .header("origin", NULL)
+                .header(header::ACCEPT, "text/html")
+                .send();
+            let response = timeout(OPEN_WAIT / 2, request)
+                .await
+                .expect("an answer without waiting for the link")
+                .unwrap();
+            assert_eq!(response.status(), 401, "{path}");
+            assert_eq!(text(response).await, LOCAL_401, "{path}");
+        }
+        assert!(
+            timeout(Duration::ZERO, files.asked.notified())
+                .await
+                .is_err(),
+            "no shell file was asked for"
+        );
     }
 }
