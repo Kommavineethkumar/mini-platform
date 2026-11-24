@@ -7,7 +7,7 @@ import { formatShortcut, isApplePlatform, platformKind, type PlatformKind } from
 export type CommandId =
   | "next" | "prev" | "first" | "last" | "gotoPage" | "toggleView" | "cycleMode" | "toggleHdr"
   | "sizeUp" | "sizeDown" | "zoomReset" | "rotateRight" | "rotateLeft" | "toggleHand" | "lineHeight" | "toggleSidebar" | "find" | "escape"
-  | "properties" | "saveCopy" | "shortcuts";
+  | "present" | "properties" | "saveCopy" | "shortcuts";
 export type KeyGroup = "Navigate" | "View" | "Find" | "Tools";
 export interface KeyBinding {
   id: CommandId;
@@ -38,6 +38,8 @@ export const BINDINGS: readonly KeyBinding[] = [
   { id: "rotateLeft", keys: [], label: "Rotate left", group: "View", view: "page" },
   // Plain H is HDR contrast, so the hand tool takes Shift.
   { id: "toggleHand", keys: ["Shift+H"], label: "Hand tool", group: "View", view: "page" },
+  // Shift+P: plain P is the previous page.
+  { id: "present", keys: ["Shift+P"], label: "Present", group: "View", view: "page" },
   { id: "lineHeight", keys: ["l"], label: "Line spacing", group: "View" },
   { id: "toggleSidebar", keys: ["s"], label: "Contents and search results", group: "Tools" },
   { id: "find", keys: ["Mod+f"], label: "Find in PDF", group: "Find", noDocument: true },

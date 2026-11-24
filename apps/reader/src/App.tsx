@@ -3,6 +3,7 @@ import { mini } from "@mini/sdk";
 import { Button, Icon, inShell, Kbd, Spinner, Toggle } from "@mini/kit";
 import { api, explain } from "./api";
 import { Appearance, Bar, Menu, Sidebar } from "./Chrome";
+import { Presentation } from "./view/Presentation";
 import { cleanPrefs, DEFAULT_PREFS, effectiveMode, effectiveView, FONT_STEP, nextLineHeight, ZOOM_MAX, ZOOM_MIN, type DocRecord, type Prefs } from "./core";
 import { makeHandlers } from "./handlers";
 import { isPdfPath, openTarget } from "./policy";
@@ -63,6 +64,9 @@ export function App() {
   const [sidebar, setSidebar] = useState(false);
   const [tab, setTab] = useState<"outline" | "pages" | "results">("outline");
   const [findOpen, setFindOpen] = useState(false);
+  // Presentation (Task 18): the generation of the document being presented, or null. It is the document's own, so a closed
+  // or replaced document ends the presentation without a second state to keep in step.
+  const [presentGen, setPresentGen] = useState<number | null>(null);
   const [query, setQuery] = useState("");
   const [popover, setPopover] = useState<"" | "appearance" | "more" | "zoom" | "view">("");
   // The bar's percent as PageScroller last measured it (box.scale / CSS_PER_PT), tagged with the document generation it was
@@ -105,6 +109,7 @@ export function App() {
   /** The reading view may show a preview while a long book is still being read; search and the agent wait for the full model. */
   const reflowModel = model ?? s.preview;
   const ready = s.status === "ready";
+  const presenting = ready && presentGen === s.generation && view === "page";
 
   // ---- the Properties sheet ------------------------------------------------------------------------------------
   const propertiesOpen = ready && propertiesFor === s.generation;
@@ -136,6 +141,33 @@ export function App() {
   // is open. Opening either closes the other first, so there is never more than one aria-modal dialog or Escape target.
   const openProperties = () => { setPopover(""); closeShortcuts(); layers.current.properties = true; setPropertiesFor(session.state.generation); };
   const openShortcuts = () => { setPopover(""); closeProperties(); layers.current.shortcuts = true; setShortcutsOpen(true); };
+
+  // ---- Presentation ----------------------------------------------------------------------------------------
+  // Entering closes the menus and the find bar; the sidebar keeps its state and is simply not drawn. On leaving, focus goes
+  // back to the More button if the presentation was opened from it, otherwise to the stage, where the reader keeps it.
+  const presentFrom = useRef<"more" | "key">("key");
+  const present = (from: "more" | "key") => {
+    const L = layers.current;
+    if (session.state.status !== "ready" || ui.current.view() !== "page" || L.properties || L.shortcuts) return;
+    L.popover = ""; setPopover("");
+    L.findOpen = false; setFindOpen(false); setFindText("");
+    L.presenting = true; presentFrom.current = from;
+    setPresentGen(session.state.generation);
+  };
+  const leavePresenting = () => { layers.current.presenting = false; setPresentGen(null); };
+  useEffect(() => {
+    layers.current.presenting = presenting;
+    // The document closed, another opened, or the view changed under the presentation.
+    if (!presenting && presentGen !== null) setPresentGen(null);
+  }, [presenting, presentGen]);
+  const wasPresenting = useRef(false);
+  useEffect(() => {
+    const was = wasPresenting.current;
+    wasPresenting.current = presenting;
+    if (!was || presenting) return;
+    const more = presentFrom.current === "more" ? document.querySelector<HTMLElement>('button[aria-label="More"]') : null;
+    (more ?? scroller.current)?.focus();
+  }, [presenting]);
 
   // ---- Save a copy ------------------------------------------------------------------------------------------
   const copy = useSaveCopy({
@@ -275,7 +307,8 @@ export function App() {
   }, [reflowOn, reflowModel, onScroll]);
   const observePage = useCallback((n: number) => { if (session.state.status === "ready") session.observe(n); }, []);
   // A settled zoom gesture: its zoom is against actual size, whatever fit it started from.
-  const zoomTo = useCallback((zoom: number) => change({ fit: "actual", zoom }), [change]);
+  // A presentation shows the page as fitted and writes no preference, so a zoom the scroller reports under it is dropped.
+  const zoomTo = useCallback((zoom: number) => { if (!layers.current.presenting) change({ fit: "actual", zoom }); }, [change]);
   const showZoom = useCallback((zoom: number) => {
     const gen = session.state.generation;
     // The same measure again keeps the state as it is, so it re-renders nothing.
@@ -462,12 +495,14 @@ export function App() {
     lineHeight: () => change((p) => ({ lineHeight: nextLineHeight(p.lineHeight) })),
     toggleSidebar: () => { const L = layers.current; L.sidebar = !L.sidebar; setSidebar(L.sidebar); },
     find: () => ui.current.focusFind(),
+    present: () => present("key"),
     properties: openProperties,
     saveCopy: saveACopy,
     shortcuts: openShortcuts,
     escape: () => {
       const L = layers.current;
-      if (L.popover) { L.popover = ""; setPopover(""); } else if (L.findOpen) { L.findOpen = false; setFindOpen(false); setFindText(""); } else if (L.sidebar) { L.sidebar = false; setSidebar(false); }
+      if (L.presenting) leavePresenting();
+      else if (L.popover) { L.popover = ""; setPopover(""); } else if (L.findOpen) { L.findOpen = false; setFindOpen(false); setFindText(""); } else if (L.sidebar) { L.sidebar = false; setSidebar(false); }
     },
   };
   const keyCommands = useRef(commands);
@@ -477,7 +512,7 @@ export function App() {
       // The Properties and Keyboard shortcuts sheets are modal: the reader's keys do nothing under them. A sheet's own focus
       // scope takes Escape (and stops it before it gets here), so one press closes the sheet and nothing under it.
       if (layers.current.properties || layers.current.shortcuts) return;
-      const id = matchKey(e, { ready: session.state.status === "ready", typing: isTyping(e.target), view: ui.current.view(), presenting: false });
+      const id = matchKey(e, { ready: session.state.status === "ready", typing: isTyping(e.target), view: ui.current.view(), presenting: layers.current.presenting });
       if (!id) return;
       if (id !== "escape") e.preventDefault();
       keyCommands.current[id]();
@@ -521,8 +556,8 @@ export function App() {
 
   // What is open, innermost first (the order Escape closes it in). Mutated as a key opens or closes a layer, so the next
   // key sees it before the render does: two quick Escapes close two layers, and Escape right after S closes the sidebar.
-  const layers = useRef({ popover: "", findOpen: false, sidebar: false, properties: false, shortcuts: false });
-  layers.current = { popover, findOpen, sidebar, properties: propertiesOpen, shortcuts: shortcutsOpen };
+  const layers = useRef({ popover: "", findOpen: false, sidebar: false, properties: false, shortcuts: false, presenting: false });
+  layers.current = { popover, findOpen, sidebar, properties: propertiesOpen, shortcuts: shortcutsOpen, presenting: layers.current.presenting };
   const chapter = chapterAt(s.outline, s.page);
   const progress = s.extracted < s.pages ? `Reading the text… ${s.extracted} of ${s.pages} pages` : "";
   const narrowClose = () => { if (width < 700) setSidebar(false); };
@@ -548,8 +583,11 @@ export function App() {
       return <div class="center" role="status"><Spinner size={18} /><p>{progress || "Preparing readable text…"}</p></div>;
     }
     if (s.status !== "ready" || !session.doc) return null;
-    const pageView = viewOf(prefs, { page: s.page, pages: s.pages, rotation: s.rotation }, { w: width, h: height }, false);
-    return <PageScroller doc={session.doc} view={pageView} labels={null} gen={s.generation} queue={queue} onPage={observePage} onZoom={zoomTo} onShownZoom={showZoom} onLink={onLink} find={scrollerFind} handle={setPagesHandle} />;
+    const pageView = viewOf(prefs, { page: s.page, pages: s.pages, rotation: s.rotation }, { w: width, h: height }, presenting);
+    const scrollerEl = <PageScroller doc={session.doc} view={pageView} labels={null} gen={s.generation} queue={queue} onPage={observePage} onZoom={zoomTo} onShownZoom={showZoom} onLink={onLink} find={scrollerFind} handle={setPagesHandle} />;
+    return presenting
+      ? <Presentation page={s.page} pages={s.pages} onGo={go} onExit={leavePresenting}>{scrollerEl}</Presentation>
+      : scrollerEl;
   };
 
   return (
@@ -557,15 +595,15 @@ export function App() {
       onPointerMove={(e) => { if (ready && e.clientY - (rootRef.current?.getBoundingClientRect().top ?? 0) < 90) reveal(); }}
       onDragOver={(e) => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={onDrop}>
       <input ref={fileInput} type="file" accept="application/pdf,.pdf" class="sr" tabIndex={-1} aria-hidden="true" onChange={(e) => { const i = e.currentTarget as HTMLInputElement; void openFromInput(i.files?.[0]); i.value = ""; }} />
-      {ready && <div class="reveal" onPointerEnter={() => reveal()} aria-hidden="true" />}
-      {ready && (
+      {ready && !presenting && <div class="reveal" onPointerEnter={() => reveal()} aria-hidden="true" />}
+      {ready && !presenting && (
         <Bar hidden={barHidden} page={s.page} pages={s.pages} view={view} prefs={prefs} effective={reading} sidebar={sidebar} findOpen={findOpen} appearanceOpen={popover === "appearance"} moreOpen={popover === "more"}
           zoomOpen={popover === "zoom"} viewOpen={popover === "view"} shownZoom={shownZoom} spreadsAllowed={spreadsAllowed({ w: width, h: height }, false)} onZoomMenu={() => setPopover(popover === "zoom" ? "" : "zoom")}
           onViewMenu={() => setPopover(popover === "view" ? "" : "view")} onChange={change} onRotate={rotate} canReflow={!s.textless} onPage={go} stepTo={stepTo} onSidebar={() => setSidebar((v) => !v)} onFind={() => (findOpen ? (setFindOpen(false), setFindText("")) : ui.current.focusFind())}
           onAppearance={() => setPopover(popover === "appearance" ? "" : "appearance")} onMore={() => setPopover(popover === "more" ? "" : "more")} onView={toggleView}
           onSizeStep={sizeStep} onHdr={() => change((p) => ({ hdr: !p.hdr }))} onOpen={() => fileInput.current?.click()} pageInput={pageInput} />
       )}
-      {ready && findOpen && (
+      {ready && !presenting && findOpen && (
         <div class="lg findbar" role="search" data-mini-region="find-bar" data-mini-region-label="Find bar"><span class="lg-filter" aria-hidden="true" /><span class="lg-overlay" aria-hidden="true" /><span class="lg-specular" aria-hidden="true" />
           <div class="lg-body">
             <Icon name="search" size={14} />
@@ -587,13 +625,14 @@ export function App() {
           </div>
         </div>
       )}
-      {ready && popover === "appearance" && <Appearance prefs={prefs} view={view} onChange={change} onClose={() => setPopover("")} />}
-      {ready && popover === "more" && (
+      {ready && !presenting && popover === "appearance" && <Appearance prefs={prefs} view={view} onChange={change} onClose={() => setPopover("")} />}
+      {ready && !presenting && popover === "more" && (
         <Menu name="more" label="More" opener='button[aria-label="More"]'>
           <button type="button" role="menuitem" onClick={() => { setPopover(""); fileInput.current?.click(); }}><Icon name="folder" size={14} />Open file…</button>
           <button type="button" role="menuitem" disabled={!model} onClick={() => void sendToAgent()}><Icon name="agent" size={14} />Ask the Agent about this {selectionText().trim() ? "selection" : "page"}</button>
           <button type="button" role="menuitem" disabled={!model} onClick={() => void sendToNotes()}><Icon name="note" size={14} />Save {selectionText().trim() ? "selection" : "page"} to Notes</button>
           <button type="button" role="menuitem" disabled={!model} onClick={() => void copyCitation()}><Icon name="copy" size={14} />Copy citation</button>
+          {view === "page" && <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("present")} onClick={() => present("more")}><Icon name="play" size={14} />Present</button>}
           <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("properties")} onClick={openProperties}><Icon name="info" size={14} />Properties</button>
           <button type="button" role="menuitem" disabled={copy.preparing !== null} onClick={saveACopy}><Icon name="download" size={14} />{copy.preparing !== null ? "Preparing copy…" : "Save a copy"}</button>
           <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("shortcuts")} onClick={openShortcuts}><Icon name="keyboard" size={14} />Keyboard shortcuts</button>
@@ -601,7 +640,7 @@ export function App() {
           <button type="button" role="menuitem" onClick={() => { setPopover(""); setReview(null); session.close(); }}><Icon name="x" size={14} />Close PDF</button>
         </Menu>
       )}
-      {ready && sidebar && (
+      {ready && !presenting && sidebar && (
         view === "page"
           // Page hits come in as pages are read: the list shows them, and how far the search has got, from the start.
           ? <Sidebar {...side} textReady={tab === "results" || side.textReady} hits={pageHits} totalHits={pageHits.length} atLeast={pf.truncated} searching={pf.searching}

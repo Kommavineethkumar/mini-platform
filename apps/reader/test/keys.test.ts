@@ -72,9 +72,30 @@ describe("key table", () => {
 // Every command, named here so a new one cannot be left out of the table: the type check fails until it is listed.
 const EVERY_COMMAND: Record<CommandId, true> = {
   next: true, prev: true, first: true, last: true, gotoPage: true, toggleView: true, cycleMode: true, toggleHdr: true,
-  sizeUp: true, sizeDown: true, zoomReset: true, rotateRight: true, rotateLeft: true, toggleHand: true, lineHeight: true,
+  sizeUp: true, sizeDown: true, zoomReset: true, rotateRight: true, rotateLeft: true, toggleHand: true, present: true, lineHeight: true,
   toggleSidebar: true, find: true, escape: true, properties: true, saveCopy: true, shortcuts: true,
 };
+
+describe("presenting key (Task 18)", () => {
+  const P = (m: Partial<KeyLike> = {}) => k("P", { shiftKey: true, ...m });
+  it("Shift+P is present in the page view only", () => {
+    expect(matchKey(P(), ctx)).toBe("present");
+    expect(matchKey(P(), { ...ctx, view: "reflow" })).toBeNull();
+  });
+  it("is not live while typing, with Ctrl, Meta or Alt, or before a document is ready", () => {
+    expect(matchKey(P(), { ...ctx, typing: true })).toBeNull();
+    for (const m of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }]) expect(matchKey(P(m), ctx), JSON.stringify(m)).toBeNull();
+    expect(matchKey(P(), { ...ctx, ready: false })).toBeNull();
+  });
+  it("is not handled again while presenting, and plain p is still prev", () => {
+    expect(matchKey(P(), { ...ctx, presenting: true })).toBeNull();
+    expect(matchKey(k("p"), ctx)).toBe("prev");
+  });
+  it("is written for a screen reader and the toolbar", () => {
+    expect(ariaKeys("present")).toBe("Shift+P");
+    expect(BINDINGS.find((b) => b.id === "present")).toMatchObject({ label: "Present", group: "View", view: "page" });
+  });
+});
 
 describe("key table, every key named (17c)", () => {
   it("matches each key added since the first table", () => {
