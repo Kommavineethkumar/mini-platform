@@ -210,8 +210,22 @@ run('spreads', async ({ page, openDoc, goto, topOf, until, widthOf, zoomMenu, se
       el.addEventListener('scroll', window.__step, { passive: true });
     });
     try {
+      // A placement just before (the jump, the restore after "Two pages") can leave its own scroll event still to
+      // fire; wait until three frames in a row pass with no scroll event and the same `scrollTop`, then count from 0.
+      await until('B7: three frames in a row with no scroll event and the same scrollTop before the step', () => new Promise((done) => {
+        const el = document.querySelector('.stage');
+        let still = 0, last = el.scrollTop, seen = window.__steps;
+        const f = () => {
+          const quiet = window.__steps === seen && el.scrollTop === last;
+          still = quiet ? still + 1 : 0;
+          seen = window.__steps; last = el.scrollTop;
+          if (still >= 3) done(true); else requestAnimationFrame(f);
+        };
+        requestAnimationFrame(f);
+      }));
       const step = await page.evaluate(() => {
         const el = document.querySelector('.stage');
+        window.__steps = 0;
         el.scrollTop += 60;
         return el.scrollTop;
       });
