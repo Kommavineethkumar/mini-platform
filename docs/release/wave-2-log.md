@@ -88,3 +88,44 @@
 **What is left:**
 - Line 55 (a request in flight during removal can still start work) waits for the main checkout's `dispatch.rs`/`mini-caps` edits to land.
 - Other apps that throw plain `Error`s for designed refusals still surface as 500; only Focus was in scope.
+
+## Task 4: the browser engine loses no profile data when it is force-killed after an idle stop
+
+**Commits:** `f92254e9` (test), then the docs commit that adds this entry.
+
+**Files changed:** `crates/mini-host/tests/engines.rs` (new test and a log capture), `docs/release/open-items.md` (line 67), `docs/release/wave-2-log.md`. No product code changed.
+
+**Where the code really is:** `launchcheck::reap_orphan` is at `crates/mini-host/src/engines/launchcheck.rs:358` (macOS; the Linux version is at 389) and is called at `chromium.rs:534`. `STOP_GRACE` (3 s) is at `chromium.rs:45`. The replacement browser's `STOP_GRACE × 3` wait is at `chromium.rs:93` (`exited`, awaited at 410). The idle stop's close → SIGTERM → SIGKILL steps are at `chromium.rs:671-680`.
+
+**The test:** `an_idle_stop_followed_at_once_by_a_new_start_keeps_the_profile`. It reuses the file's `start`/`install`/`wv`/`wait_loaded` setup and `MINI_ENGINE_IDLE_MS=1500`. A page writes a cookie, `localStorage` `t4` and a generated 2,000,000-character value, then closes. When the browser leaves the running list (the idle stop begins), a new page on the same profile is opened at once. A thread polls the old pid every 10 ms for its exit time. The reap is detected from the host's own log line (`stopped a browser from an earlier run...` with that pid), captured through a tracing writer. The test asserts that the reap did not fire and that the data matches exactly. The existing checks (`a_browser_left_running_by_an_earlier_run_is_stopped_before_the_next_start`, the project-profile test) cover other paths, so nothing is duplicated.
+
+**The cause found:** none, because there is no loss. The old Chrome exits on `Browser.close` within 73 ms, so the 9 s wait and the reap are never reached.
+
+**The 10 runs** (`cargo test --locked -p mini-host --test engines an_idle_stop_followed -- --nocapture`; load average 1/5/15 min read just before each run):
+
+| Run | Load | Exit ms | Ended by | < 9 s | Reap | Cookie | Small | 2 MB |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 6.50 9.57 15.73 | 73 | close | yes | no | ok | ok | ok |
+| 2 | 6.50 9.57 15.73 | 72 | close | yes | no | ok | ok | ok |
+| 3 | 6.22 9.47 15.66 | 25 | close | yes | no | ok | ok | ok |
+| 4 | 5.96 9.36 15.58 | 0 | close | yes | no | ok | ok | ok |
+| 5 | 5.96 9.36 15.58 | 24 | close | yes | no | ok | ok | ok |
+| 6 | 5.96 9.30 15.53 | 25 | close | yes | no | ok | ok | ok |
+| 7 | 5.96 9.30 15.53 | 48 | close | yes | no | ok | ok | ok |
+| 8 | 6.13 9.28 15.48 | 60 | close | yes | no | ok | ok | ok |
+| 9 | 6.20 9.24 15.43 | 12 | close | yes | no | ok | ok | ok |
+| 10 | 6.20 9.24 15.43 | 12 | close | yes | no | ok | ok | ok |
+
+An earlier single run at load 7.00 gave 12 ms, close, no reap, all ok. In runs 1-10 the new page opened 328-504 ms after the stop began. "Exit 0 ms" means the pid was already gone at the first poll. **Load caveat:** the load was about 6, not the 23 seen earlier. These times say nothing about a machine at load 23. A slow exit under heavy load was not observed, and it was not ruled out.
+
+**Commands and results:**
+- `pnpm lint`: exit 0 (lint-ratchet ok: biome 12466, clippy 98).
+- `cargo test -p mini-host --locked`: exit 0, 48 test binaries, 676 passed, 0 failed, 7 ignored (engines 13 of 13).
+- `bash tools/gate.sh --fast`, run 1 (load 10.12): exit 1. Only `test` failed (79 s), in `apps/browser` vitest, which this task did not touch; the gate's output does not name the failing test. `npx vitest run` in `apps/browser` straight after: 69 files, 1065 of 1065 passed. Unexplained; recorded here, and no test changed.
+- `bash tools/gate.sh --fast`, run 2 (load 8.13 at start, 17.34 at end): exit 0, all steps passed (check-case, typecheck 22 s, lint 3 s, test 77 s, cargo-test 183 s).
+- No e2e script was added or changed.
+- `pgrep -fl "mini serve|chrom|vite|mini-portal"`: none of mine.
+
+**Rows changed:** open-items.md line 67 went from "open: possible data loss in a rare path, not observed" to a bounded known issue (rate 0 of 11, trigger, effect, why it is not a blocker). EVIDENCE.md: no row covers this path. AP-08 (the Chromium core task) needs a download e2e that this test does not give, so no row changed.
+
+**What is left:** a slow exit at high load was not reproduced. The test prints a `T4RUN` line on every run, so a run at load 20+ would add that evidence. The `apps/browser` vitest failure in gate run 1 is unexplained.
