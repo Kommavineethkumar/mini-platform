@@ -172,6 +172,26 @@ impl Sessions {
         Ok(true)
     }
 
+    /// Forgetting a remembered device also signs out every session it opened, exactly as revoking each one would.
+    /// False (and nobody signed out) when the device is not remembered.
+    pub fn forget_device(&mut self, state: &S, device: &str) -> anyhow::Result<bool> {
+        // The device goes first, so it cannot redeem a new session while its old ones are ended. The caller holds the
+        // sessions lock throughout, which keeps a concurrent redeem out as well.
+        if !devices::revoke(state, device)? {
+            return Ok(false);
+        }
+        let ids: Vec<String> =
+            self.sessions.values().filter(|s| s.device.as_deref() == Some(device)).map(|s| s.metadata.id.clone()).collect();
+        // Try every session even if one fails, so a storage error cannot leave the others signed in.
+        let mut failed = None;
+        for id in ids {
+            if let Err(e) = self.revoke(state, &id) {
+                failed.get_or_insert(e);
+            }
+        }
+        failed.map_or(Ok(true), Err)
+    }
+
     pub fn count(&self) -> usize {
         self.sessions.values().filter(|s| s.metadata.expires_at > now_ms()).count()
     }

@@ -613,7 +613,9 @@ async fn list_devices(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
 
 async fn forget_device(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     c.need_sc()?;
-    if !devices::revoke(&s, &id).map_err(failure)? {
+    // Also signs out the sessions it opened, so a link it is holding open closes now rather than at its next redeem.
+    let forgotten = s.relay.sessions.lock().unwrap().forget_device(&s, &id).map_err(failure)?;
+    if !forgotten {
         return Err(err(ErrorCode::NotFound, "Remembered device not found."));
     }
     Ok(Json(json!({"forgotten": true})))

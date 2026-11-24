@@ -223,3 +223,90 @@ async fn gateway_serves_the_pair_page_and_issues_then_redeems_a_device() {
     assert!(devices::revoke(&host.state, &id).unwrap());
     assert_eq!(session(json!({"device": secret})).send().await.unwrap().status(), 401);
 }
+
+/// Forgets a remembered device the way Relay > Remembered devices > Forget does.
+async fn forget(host: &crate::RunningHost, id: &str) -> reqwest::Response {
+    reqwest::Client::new()
+        .delete(format!("{}/api/v1/relay/devices/{id}", host.url()))
+        .bearer_auth(&host.shell_token)
+        .send()
+        .await
+        .unwrap()
+}
+
+/// A session refused exactly as after a session revoke: gone from the list, its token and what it derived dead.
+fn assert_signed_out(host: &crate::RunningHost, session: &sessions::Session) {
+    assert!(host.state.relay.sessions.lock().unwrap().get(&host.state, &session.token).is_none());
+    assert!(crate::auth::resolve(&host.state, &session.token).is_err());
+    assert!(!host.state.relay.sessions.lock().unwrap().list(&host.state).iter().any(|s| s.id == session.metadata.id));
+}
+
+fn assert_signed_in(host: &crate::RunningHost, session: &sessions::Session) {
+    assert!(host.state.relay.sessions.lock().unwrap().get(&host.state, &session.token).is_some());
+    assert!(crate::auth::resolve(&host.state, &session.token).is_ok());
+}
+
+#[tokio::test]
+async fn forgetting_a_device_revokes_the_sessions_redeemed_from_it() {
+    let (_dir, host) = host().await;
+    let code = pair(&host, Scope::Full, true);
+    let (paired, issued) = host.state.relay.sessions.lock().unwrap().exchange_remembering(&host.state, &code, None, None).unwrap();
+    let issued = issued.unwrap();
+    let redeemed = host.state.relay.sessions.lock().unwrap().exchange_device(&host.state, &issued.secret).unwrap();
+    let child = host.state.mint_token(mini_store::TokenKind::App, Some("dev.test.session"), None,
+        json!({"parentToken":crate::state::hash_token(&redeemed.token)}), Some(60_000)).unwrap().0;
+    assert_signed_in(&host, &redeemed);
+
+    let response = forget(&host, &issued.id).await;
+    assert_eq!(response.status(), 200);
+    assert_eq!(response.json::<Value>().await.unwrap(), json!({"forgotten": true}));
+    for session in [&paired, &redeemed] {
+        assert_signed_out(&host, session);
+    }
+    assert!(crate::auth::resolve(&host.state, &child).is_err());
+    assert!(host.state.relay.sessions.lock().unwrap().list(&host.state).is_empty());
+    // Forgetting it again answers as for any unknown device.
+    assert_eq!(forget(&host, &issued.id).await.status(), 404);
+    host.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn forgetting_a_device_leaves_other_sessions_alone() {
+    let (_dir, host) = host().await;
+    let mut remembered = Vec::new();
+    for _ in 0..2 {
+        let code = pair(&host, Scope::Full, true);
+        let (_, issued) = host.state.relay.sessions.lock().unwrap().exchange_remembering(&host.state, &code, None, None).unwrap();
+        let issued = issued.unwrap();
+        let session = host.state.relay.sessions.lock().unwrap().exchange_device(&host.state, &issued.secret).unwrap();
+        remembered.push((issued, session));
+    }
+    let code = pair(&host, Scope::Full, false);
+    let plain = host.state.relay.sessions.lock().unwrap().exchange(&host.state, &code, Some("Phone"), None).unwrap();
+    assert!(plain.device.is_none());
+
+    assert_eq!(forget(&host, &remembered[0].0.id).await.status(), 200);
+    assert_signed_out(&host, &remembered[0].1);
+    assert_signed_in(&host, &remembered[1].1);
+    assert_signed_in(&host, &plain);
+    // The other device still reconnects without a code.
+    assert!(host.state.relay.sessions.lock().unwrap().exchange_device(&host.state, &remembered[1].0.secret).is_ok());
+    // An unknown device answers as before and signs nobody out.
+    assert_eq!(forget(&host, "mdi_unknown").await.status(), 404);
+    assert_signed_in(&host, &remembered[1].1);
+    assert_signed_in(&host, &plain);
+    host.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_forgotten_device_cannot_redeem_again() {
+    let (_dir, host) = host().await;
+    let code = pair(&host, Scope::Full, true);
+    let (_, issued) = host.state.relay.sessions.lock().unwrap().exchange_remembering(&host.state, &code, None, None).unwrap();
+    let issued = issued.unwrap();
+    assert_eq!(forget(&host, &issued.id).await.status(), 200);
+    let refused = host.state.relay.sessions.lock().unwrap().exchange_device(&host.state, &issued.secret).err().unwrap();
+    assert!(refused.to_string().contains("no longer remembered"));
+    assert!(devices::list(&host.state).unwrap().is_empty());
+    host.stop().await.unwrap();
+}
