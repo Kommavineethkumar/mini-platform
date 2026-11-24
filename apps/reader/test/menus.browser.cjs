@@ -1,6 +1,8 @@
 // The bar's menus by keyboard (section D): the arrow keys, Home and End move across a menu's items and stop there, other
 // keys reach the app, a pick or Escape hands focus back to the menu's own bar button, and disabled items are skipped.
 const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
 const { run } = require('./browser-kit.cjs');
 
 run('menus', async ({ page, openDoc, goto, topOf, until, reports, pinPageView, viewMenu }) => {
@@ -200,6 +202,22 @@ run('menus', async ({ page, openDoc, goto, topOf, until, reports, pinPageView, v
   await until('D7: the Properties sheet to close on Escape (page 3)', (s) => !document.querySelector(s), SHEET);
   await page.keyboard.press('Escape');
   await until('D7: the sidebar to close on a second Escape', () => !document.querySelector('aside.side[aria-label="Document navigation"]'));
+
+  // ---- D9. More → Save a copy (Task 17b): viewer.pdf is read whole, so the download starts at once ---------------------
+  {
+    await page.click(OPENER.More);
+    const item = '[role="menu"][aria-label="More"] [role="menuitem"]:text-is("Save a copy")';
+    const items = await page.evaluate(() => [...document.querySelectorAll('[role="menu"][aria-label="More"] [role="menuitem"]')].map((e) => e.textContent.trim()));
+    assert.equal(items[items.indexOf('Properties') + 1], 'Save a copy', `D9: "Save a copy" sits right after "Properties" ${JSON.stringify(items)}`);
+    const [download] = await Promise.all([page.waitForEvent('download'), page.click(item)]);
+    assert.equal(await isOpen('More'), false, 'D9: picking Save a copy closes the More menu');
+    assert.equal(download.suggestedFilename(), 'viewer.pdf', 'D9: the copy is offered under the document\'s file name');
+    const saved = readFileSync(await download.path());
+    assert.ok(saved.equals(readFileSync(join(__dirname, 'fixtures', 'viewer-fixture.pdf'))), `D9: the copy's ${saved.length} bytes equal the fixture file's`);
+    await until('D9: "Download started" to be toasted', () => window.__sent.some(([k, t]) => k === 'toast' && t === 'Download started: viewer.pdf'));
+    assert.equal(await page.evaluate(() => document.querySelector('.notice')), null, 'D9: no strip and no alert for a file read whole');
+    await download.delete();
+  }
 
   // ---- D8. A 360 px window: every bar control lies inside it and nothing scrolls sideways (ruling 17a-j) ----------------
   const HDR = '[role="toolbar"][aria-label="Reader controls"] button[aria-label="HDR contrast"]';

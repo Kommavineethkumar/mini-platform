@@ -18,6 +18,7 @@ import { makeFollower, type Follow, type FollowDeps } from "./view/follow";
 import type { LinkTarget } from "./view/links";
 import { PageScroller, type PageScrollerHandle, type ScrollerFind } from "./view/PageScroller";
 import { usePageFind } from "./view/usePageFind";
+import { useSaveCopy } from "./view/useSaveCopy";
 import type { DocProperties } from "./view/docinfo";
 import { stepPage } from "./view/layout";
 import { RenderQueue } from "./view/renderQueue";
@@ -125,6 +126,13 @@ export function App() {
   }, [propertiesOpen, s.generation, s.page]);
   const openProperties = () => { setPopover(""); layers.current.properties = true; setPropertiesFor(session.state.generation); };
   const closeProperties = useCallback(() => { layers.current.properties = false; setPropertiesFor(null); }, []);
+
+  // ---- Save a copy ------------------------------------------------------------------------------------------
+  const copy = useSaveCopy({
+    read: (opts) => session.bytes(opts), name: s.name, ranged: s.transfer === "ranged", generation: s.generation,
+    onStarted: (name) => mini.ui.toast(`Download started: ${name}`), onFailed: () => setNotice("Could not save a copy."),
+  });
+  const saveACopy = () => { setPopover(""); copy.start(); };
 
   // ---- preferences ------------------------------------------------------------------------------------------
   /** Changes compose against the latest value (not the last render), so a held key or a fast double press never drops a step. */
@@ -574,6 +582,7 @@ export function App() {
           <button type="button" role="menuitem" disabled={!model} onClick={() => void sendToNotes()}><Icon name="note" size={14} />Save {selectionText().trim() ? "selection" : "page"} to Notes</button>
           <button type="button" role="menuitem" disabled={!model} onClick={() => void copyCitation()}><Icon name="copy" size={14} />Copy citation</button>
           <button type="button" role="menuitem" onClick={openProperties}><Icon name="info" size={14} />Properties</button>
+          <button type="button" role="menuitem" disabled={copy.preparing !== null} onClick={saveACopy}><Icon name="download" size={14} />{copy.preparing !== null ? "Preparing copy…" : "Save a copy"}</button>
           <button type="button" role="menuitem" onClick={() => { setPopover(""); setReviewOpen(true); }}><Icon name="send" size={14} />{activeReview ? "Review comments" : "Share for review…"}</button>
           <button type="button" role="menuitem" onClick={() => { setPopover(""); setReview(null); session.close(); }}><Icon name="x" size={14} />Close PDF</button>
         </Menu>
@@ -605,6 +614,11 @@ export function App() {
         {stageBody()}
       </main>
       {ready && progress && view === "page" && <div class="extract" role="status" data-mini-region="progress-note" data-mini-region-label="Progress note"><Spinner size={10} />{progress}</div>}
+      {/* The strip yields to an alert in the same place, and comes back (the read going on meanwhile) when it is dismissed. */}
+      {ready && copy.preparing !== null && !notice && (
+        <div class="notice copying" role="status">Preparing copy…<span class="pct" aria-hidden="true">{copy.preparing}%</span>
+          <Button kind="ghost" size="sm" onClick={copy.cancel}>Cancel</Button></div>
+      )}
       {notice && s.status !== "idle" && <div class="notice" role="alert">{notice}<button type="button" class="tool plain" aria-label="Dismiss" onClick={() => setNotice("")}><Icon name="x" size={12} /></button></div>}
       {dragging && <div class="drop" aria-hidden="true">Drop a PDF to open it</div>}
       <div class="sr" role="status" aria-live="polite">{announce}</div>
