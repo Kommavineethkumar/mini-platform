@@ -1,6 +1,6 @@
 // Find on one page: locate a query in the page's text items and say where each match sits inside the items.
 // The text comes from the PDF and the query from the reader's typing; both are untrusted, and nothing here throws.
-import { fold, stripAccents } from "../reading/queries";
+import { fold, isAccentMark, stripAccents } from "../reading/queries";
 
 export interface FindOptions { matchCase: boolean; wholeWord: boolean }
 /** One page's pdf.js text items in order (items whose `str` is undefined left out), and whether a line ends after each. */
@@ -17,8 +17,6 @@ const SNIPPET_MAX_MATCH = 200;
 
 const SPACE = /\s/;
 const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
-/** The combining marks `fold` strips from a decomposed character. */
-const isMark = (cp: number) => cp >= 0x300 && cp <= 0x36f;
 
 /**
  * The page as the search sees it. Each "char" is one code point of an item, or one run of white space
@@ -49,7 +47,7 @@ interface PageText {
  * follows a character (not white space, not the start) has no form, so that it belongs to that character.
  */
 function searchForm(ch: string, cp: number, followsChar: boolean, matchCase: boolean): string {
-  if (isMark(cp) && followsChar) return "";
+  if (isAccentMark(cp) && followsChar) return "";
   return matchCase ? stripAccents(ch) : fold(ch);
 }
 
@@ -95,7 +93,7 @@ function readPage(items: PageItems, matchCase: boolean): PageText {
       const cp = ch.codePointAt(0) ?? 0;
       const last = page.item.length - 1;
       // A mark is part of a word when the char before it is, so the whole-word test is one lookup per side.
-      const word = isMark(cp) && last >= 0 ? page.word[last] : LETTER_OR_DIGIT.test(ch);
+      const word = isAccentMark(cp) && last >= 0 ? page.word[last] : LETTER_OR_DIGIT.test(ch);
       add(i, start, at, word, searchForm(ch, cp, last >= 0 && page.item[last] >= 0, matchCase), ch);
     }
     if (ends[i] === true && page.item.length > 0) pendingSpace = true;
@@ -135,8 +133,8 @@ function rangesOf(page: PageText, first: number, last: number): ItemRange[] {
 /** Whether a cut at `i` would fall between the two halves of a surrogate pair. */
 const insideSurrogatePair = (s: string, i: number) =>
   i > 0 && i < s.length && (s.charCodeAt(i) & 0xfc00) === 0xdc00 && (s.charCodeAt(i - 1) & 0xfc00) === 0xd800;
-/** Whether a cut at `i` would fall before a combining mark, separating it from the character it follows. */
-const beforeMark = (s: string, i: number) => i > 0 && i < s.length && isMark(s.charCodeAt(i));
+/** Whether `s` has a combining mark at `i`, past the start of the text. */
+const beforeMark = (s: string, i: number) => i > 0 && i < s.length && isAccentMark(s.charCodeAt(i));
 
 /** A cut before kept text, moved forward (never past `limit`) so it splits neither a surrogate pair nor a letter from its marks. */
 function cutBefore(s: string, cut: number, limit: number): number {
@@ -154,7 +152,7 @@ function cutAfter(s: string, cut: number, floor: number): number {
   if (insideSurrogatePair(s, cut)) cut--;
   if (!beforeMark(s, cut)) return cut;
   let base = cut - 1;
-  while (base > floor && isMark(s.charCodeAt(base))) base--;
+  while (base > floor && isAccentMark(s.charCodeAt(base))) base--;
   if (insideSurrogatePair(s, base)) base--;
   return base > floor ? base : cut;
 }
@@ -172,9 +170,10 @@ function snippetOf(page: PageText, first: number, last: number): string {
 
 /**
  * Every match of `query` on the page, in text order and not overlapping. Items are joined with nothing between them
- * and one space after an item that ends a line; any white space run matches one space. Accents are
- * ignored on both sides; `matchCase` decides only whether letter case counts. With `wholeWord`, the chars just outside the match must each be
- * off the page or neither a letter nor a digit. Matching is literal: the query never becomes a pattern.
+ * and one space after an item that ends a line; any white space run matches one space. Accents are ignored on both
+ * sides; `matchCase` decides only whether letter case counts. With `wholeWord`, the chars just outside the match must
+ * each be off the page or not part of a word: a word is letters and digits, with any marks that follow them.
+ * Matching is literal: the query never becomes a pattern.
  */
 export function findInItems(items: PageItems, query: string, opts: FindOptions): PageMatch[] {
   const matchCase = opts?.matchCase === true, wholeWord = opts?.wholeWord === true;

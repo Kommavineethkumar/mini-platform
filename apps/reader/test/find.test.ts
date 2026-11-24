@@ -57,6 +57,18 @@ describe("findInItems: combining marks", () => {
     expect(findInItems(one("a ́b"), "́", ANY).map(m => m.ranges)).toEqual([[{ item: 0, start: 2, end: 3 }]]);
     expect(findInItems(one("a ́b"), "a b", ANY)).toEqual([]);
   });
+  it("joins the last mark of the accent range to its letter", () =>
+    expect(findInItems(one("e\u036f"), "e", ANY)[0].ranges).toEqual([{ item: 0, start: 0, end: 2 }]));
+  it("joins a mark to punctuation it follows", () =>
+    expect(findInItems(one(".\u0301"), ".", ANY)[0].ranges).toEqual([{ item: 0, start: 0, end: 2 }]));
+  it("keeps a mark after punctuation out of words", () =>
+    expect(findInItems(one(".\u0301y"), "y", WORD).map(m => m.ranges)).toEqual([[{ item: 0, start: 2, end: 3 }]]));
+  it("leaves a mark after white space in the query on its own", () =>
+    expect(findInItems(one("a b"), "a \u0301", ANY)).toEqual([]));
+  it("finds an accent-only query only where the accent stands on its own", () => {
+    expect(findInItems(one("e\u0301 \u0301x"), "\u0301", ANY).map(m => m.ranges)).toEqual([[{ item: 0, start: 3, end: 4 }]]);
+    expect(findInItems(one("e\u0301 \u0301x"), "\u0301", CASE).map(m => m.ranges)).toEqual([[{ item: 0, start: 3, end: 4 }]]);
+  });
 });
 
 describe("findInItems: white space", () => {
@@ -163,8 +175,20 @@ describe("findInItems: cost", () => {
     const items: PageItems = { strs: Array.from({ length: 2000 }, () => "a".repeat(100)), eol: Array.from({ length: 2000 }, () => false) };
     expect(findInItems(items, "a", ANY)).toHaveLength(200_000);
   });
-  it("checks whole words on 200 000 accents after one letter without walking back, matching case", () =>
-    expect(findInItems(one("a" + "́".repeat(200_000)), "́", { matchCase: true, wholeWord: true })).toEqual([]));
-  it("checks whole words on 200 000 accents after one letter without walking back, ignoring case", () =>
-    expect(findInItems(one("a" + "́".repeat(200_000)), "́", WORD)).toEqual([]));
+});
+
+describe("findInItems: long runs of accents", () => {
+  const marks = "\u0301".repeat(200_000);
+  for (const [mode, opts] of [["matching case", { matchCase: true, wholeWord: true }], ["ignoring case", WORD]] as const) {
+    it(`treats a letter's 200 000 accents as part of its word, ${mode}`, () =>
+      expect(findInItems(one("a" + marks + "b"), "b", opts)).toEqual([]));
+    it(`ends a letter's word at the space after its 200 000 accents, ${mode}`, () =>
+      expect(findInItems(one("a" + marks + " b"), "b", opts).map(m => m.ranges)).toEqual([
+        [{ item: 0, start: 200_002, end: 200_003 }],
+      ]));
+    it(`takes a letter's 200 000 accents into a whole-word match, ${mode}`, () =>
+      expect(findInItems(one("a" + marks), "a", opts).map(m => m.ranges)).toEqual([
+        [{ item: 0, start: 0, end: 200_001 }],
+      ]));
+  }
 });

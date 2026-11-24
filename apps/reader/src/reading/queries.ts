@@ -89,7 +89,10 @@ export function searchModel(model: ReadingModel, query: string, limit = 50): { h
 }
 
 /** The combining marks (U+0300–U+036F) that accents decompose into. */
-const ACCENT_MARKS = /[̀-ͯ]/g;
+const ACCENT_MARKS = /[\u0300-\u036f]/g;
+
+/** Whether code point `cp` is one of the combining marks that accents decompose into. */
+export const isAccentMark = (cp: number): boolean => cp >= 0x300 && cp <= 0x36f;
 
 /**
  * Strip accents, keeping letter case. Works per character: a character whose stripped form has a different length
