@@ -240,9 +240,10 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
     <div class={`page${drawn ? " drawn" : ""}`} data-page={n} role="group" aria-label={`Page ${label}`} style={boxStyle(box) as never}>
       <canvas ref={canvasRef} style={canvasStyle} role="img" aria-label={`Page ${label} of the PDF as an image. Switch to the reading view for text.`} />
       <div class="textLayer" ref={textRef} />
-      {/* Only while live: a page that is not live has given up its canvas and text, so its anchors must not stay
-          reachable by Tab. The links stay held for the generation and come back without a second read. */}
-      {wantsLinks && live && toBox && linksNow!.links.length > 0 && <LinkLayer links={linksNow!.links} toBox={toBox} onLink={follow} />}
+      {/* Only while live and not failed: a page that is not live has given up its canvas and text, and a failed page
+          shows an error box, so its anchors would be click and Tab targets over nothing the reader can see. The links
+          stay held for the generation and come back without a second read. */}
+      {wantsLinks && live && !failed && toBox && linksNow!.links.length > 0 && <LinkLayer links={linksNow!.links} toBox={toBox} onLink={follow} />}
       {failed && (
         <div class="page-error">
           <p>This page could not be shown</p>

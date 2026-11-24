@@ -66,6 +66,17 @@ describe("safeUrl", () => {
     ["mailto:!$'*+-._=^`{|}~@b-c.d0", "!$'*+-._=^`{|}~@b-c.d0"],
   ])("keeps the plain address in %s as written", (u, address) => expect(safeUrl(u)).toEqual({ kind: "mail", address }));
 
+  it("holds the mail limits at their exact edges", () => {
+    const labels = `${"b".repeat(63)}.`.repeat(3); // 192 characters
+    const mail = (address: string) => safeUrl(`mailto:${address}`);
+    expect(mail(`a@${labels}${"c".repeat(61)}`)).toEqual({ kind: "mail", address: `a@${labels}${"c".repeat(61)}` }); // domain 253
+    expect(mail(`a@${labels}${"c".repeat(62)}`)).toBeNull(); // domain 254
+    expect(mail(`a@${"b".repeat(63)}.com`)).toEqual({ kind: "mail", address: `a@${"b".repeat(63)}.com` }); // label 63
+    expect(mail(`a@${"b".repeat(64)}.com`)).toBeNull(); // label 64
+    expect(mail(`${"a".repeat(64)}@b.com`)).toEqual({ kind: "mail", address: `${"a".repeat(64)}@b.com` }); // local 64
+    expect(mail(`${"a".repeat(65)}@b.com`)).toBeNull(); // local 65
+  });
+
   it("rejects a URL led by a no-break space", () => expect(safeUrl(" https://example.com/")).toBeNull());
   it("keeps a URL with leading and trailing ASCII spaces", () =>
     expect(safeUrl("   https://example.com/   ")).toEqual({ kind: "url", url: "https://example.com/" }));

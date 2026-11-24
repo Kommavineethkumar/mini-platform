@@ -485,6 +485,32 @@ describe("PageView links", () => {
     expect(getAnnotations).toHaveBeenCalledTimes(1);
   });
 
+  it("hides the links while a failed page shows its error, and brings them back after a Retry paints", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { at, el, draws, drawn, getAnnotations } = setup();
+    const onLink = vi.fn();
+    await act(async () => { at(1, { onLink }); });
+    await flush();
+    draws[0]!.finish();
+    await flush();
+    expect(anchors()).toHaveLength(1);
+
+    await act(async () => { at(2, { onLink }); });
+    await flush();
+    draws[1]!.fail(new Error("broken page"));
+    await flush();
+    expect(el().querySelector(".page-error")).not.toBeNull();
+    expect(host.querySelector(".linkLayer")).toBeNull();
+
+    await act(async () => { el().querySelector<HTMLButtonElement>(".page-error button")!.click(); });
+    await flush();
+    draws[2]!.finish();
+    await flush();
+    expect(drawn()).toBe(true);
+    expect(anchors()).toHaveLength(1);
+    expect(getAnnotations).toHaveBeenCalledTimes(1);
+  });
+
   it("does not read annotations while the page is not live", async () => {
     const { at, getAnnotations } = setup();
     const onLink = vi.fn();
@@ -554,5 +580,8 @@ describe("PageView links", () => {
     await act(async () => { second.resolve([{ subtype: "Link", rect: [0, 0, 10, 10], url: "https://stale.example/" }]); });
     await flush();
     expect(anchors().map((a) => a.title)).toEqual(["https://example.com/"]);
+    // first, again, second (gen 2) and gen 3's own read. Kept, gen 2's late result would replace gen 3's links; `linksNow`
+    // hides it, but the page would then read a fifth time.
+    expect(getAnnotations).toHaveBeenCalledTimes(4);
   });
 });
