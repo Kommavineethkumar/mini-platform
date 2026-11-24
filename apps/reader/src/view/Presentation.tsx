@@ -47,7 +47,7 @@ export function Presentation({ page, pages, onGo, onExit, children }: Presentati
   const arm = () => {
     clearTimeout(timer.current);
     timer.current = setTimeout(() => {
-      if (over.current || reducedMotion() || controls.current?.contains(document.activeElement)) return;
+      if (over.current || reducedMotion() || controls.current?.contains(root.current?.ownerDocument.activeElement ?? null)) return;
       setShown(false);
     }, FADE_MS);
   };

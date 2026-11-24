@@ -115,6 +115,7 @@ run('present', async ({ page, openDoc, until, zoomMenu, viewMenu, rectOf, goto, 
   await page.keyboard.down('Control');
   await page.mouse.wheel(0, -400);
   await page.keyboard.up('Control');
+  // Outlasts ZOOM_SETTLE_MS (150 ms) in PageScroller.tsx: the wait is to see that no zoom is written.
   await clock('2: the zoom gesture has had time to settle', 1500);
   await until('2: the page still fitted inside the presentation', (s) => {
     const b = document.querySelector(s).getBoundingClientRect(), p = document.querySelector('.present .page[data-page]')?.getBoundingClientRect();
@@ -201,6 +202,7 @@ run('present', async ({ page, openDoc, until, zoomMenu, viewMenu, rectOf, goto, 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await enter('8, reduced motion');
   await page.mouse.move(away.x, away.y);
+  // Outlasts the 2.5 s controls fade (FADE_MS in Presentation.tsx), three times over.
   await clock('8: three fade periods pass', 3000 + 2500);
   assert.equal(await opacity(), '1', '8: under reduced motion the controls never fade');
   await leave('8, reduced motion');
@@ -242,11 +244,13 @@ run('present', async ({ page, openDoc, until, zoomMenu, viewMenu, rectOf, goto, 
   await page.keyboard.press('r');
   await page.waitForSelector('article.reflow', { timeout: 10000 });
   await page.keyboard.press('Shift+P');
-  await clock('4b: the key has had its frames', 300);
+  await page.evaluate(() => window.__v.frame());
+  await page.evaluate(() => window.__v.frame());
   assert.equal(await presenting(), false, '4b: Shift+P does nothing in the reading view');
   // ...and leaves nothing waiting: back in the page view no presentation starts by itself.
   await page.keyboard.press('r');
   await viewIs('page');
-  await clock('4b: the page view has had its frames', 300);
+  await page.evaluate(() => window.__v.frame());
+  await page.evaluate(() => window.__v.frame());
   assert.equal(await presenting(), false, '4b: no presentation starts when the page view returns');
 });
