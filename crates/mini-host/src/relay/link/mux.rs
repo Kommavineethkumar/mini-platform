@@ -36,8 +36,24 @@
 //! ## Streams
 //! The [`Role::Client`] opens odd ids from 1 upwards; the [`Role::Server`] never opens. A request
 //! at a client, with an even id, or with an id not above the last the peer opened is answered
-//! with `Rst` and otherwise ignored. Frames for unknown or finished streams are ignored. Dropping
-//! a [`LinkStream`] that has not both ended its side and seen the peer's `End` resets it.
+//! with `Rst` and otherwise ignored. Frames for unknown or finished streams are ignored.
+//!
+//! ## Dropping and resetting
+//! 1. Dropping a [`LinkStream`] before `end` (or calling `reset`) aborts it: queued data is
+//!    discarded, the peer gets `Rst` and its `recv` yields `Err(Reset(_))`.
+//! 2. Dropping it after `end` but before the peer's `End` delivers everything accepted: queued
+//!    `Data`, any `Res` and the `End` are still written, in order and subject to credit as usual.
+//!    Once the `End` is written an `Rst` ("stream dropped") tells the peer nobody reads its half
+//!    any more. Data arriving after the drop is discarded, not buffered, and earns no credit.
+//! 3. An `Rst` received after the peer's `End` leaves its half intact: buffered data is kept and
+//!    `recv` hands it out, then yields `None`. Only our sending half is void: queued data is
+//!    discarded and `send`/`respond` fail with `Reset`. If we had ended too, the stream is just
+//!    finished.
+//! 4. An `Rst` received before the peer's `End` aborts the stream as in 1: buffered data is
+//!    discarded and `recv` yields `Err(Reset(reason))`.
+//! 5. A stream dropped after `end` leaves the table once its queue, its `End` and any `Rst` it
+//!    owes are written; it does not keep the task alive past that, and waiting for credit it
+//!    blocks no other stream.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
@@ -152,6 +168,8 @@ where
         writer: Notify::new(),
         close: Notify::new(),
         closed: watch::channel(None).0,
+        #[cfg(test)]
+        table_len: std::sync::atomic::AtomicUsize::new(0),
     });
     let (commands, command_rx) = mpsc::channel(COMMAND_DEPTH);
     let (accept, accept_rx) = mpsc::channel(ACCEPT_BACKLOG);
@@ -209,6 +227,14 @@ impl MuxHandle {
             .await
             .map_err(|_| LinkError::Closed)?;
         answer.await.map_err(|_| LinkError::Closed)?
+    }
+
+    /// How many streams the task's table held after its last reap.
+    #[cfg(test)]
+    fn table_len(&self) -> usize {
+        self.link
+            .table_len
+            .load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// Waits for the link to close and says why.
@@ -429,6 +455,9 @@ struct Link {
     writer: Notify,
     close: Notify,
     closed: watch::Sender<Option<CloseReason>>,
+    /// The size of the stream table after the task's last reap.
+    #[cfg(test)]
+    table_len: std::sync::atomic::AtomicUsize,
 }
 
 enum Command {
@@ -496,8 +525,13 @@ struct State {
     /// Credit the task returns in its next message.
     window_owed: u32,
     remote_end: bool,
-    /// Why the stream was reset, by either side.
+    /// Why the whole stream was reset, by either side: both halves are void.
     reset: Option<String>,
+    /// Why the peer, after its own `End`, stopped reading: only our sending half is void, and
+    /// what it sent stays readable.
+    peer_stopped: Option<String>,
+    /// Dropped after `end`, this side wrote its `End` and then `Rst` to stop the peer sending.
+    stop_sent: bool,
     link_closed: bool,
 }
 
@@ -511,17 +545,20 @@ impl State {
         self.reset = Some(reason);
     }
 
-    /// Both sides ended, or one reset, and every frame owed is written.
+    /// Nothing more will be sent or received, and every frame owed is written.
     fn finished(&self) -> bool {
         self.out.is_empty()
             && self.rst_out.is_none()
-            && (self.reset.is_some() || (self.local_end && self.remote_end))
+            && (self.reset.is_some()
+                || self.peer_stopped.is_some()
+                || self.stop_sent
+                || (self.local_end && self.remote_end))
     }
 }
 
-/// Why the stream can no longer be used, if it cannot.
+/// Why the stream can no longer send, if it cannot.
 fn failure(state: &State) -> Option<LinkError> {
-    if let Some(reason) = &state.reset {
+    if let Some(reason) = state.reset.as_ref().or(state.peer_stopped.as_ref()) {
         return Some(LinkError::Reset(reason.clone()));
     }
     state.link_closed.then_some(LinkError::Closed)
@@ -616,6 +653,9 @@ impl Mux {
                 }
             }
             self.reap();
+            #[cfg(test)]
+            link.table_len
+                .store(self.streams.len(), std::sync::atomic::Ordering::SeqCst);
             if handles_gone && self.accept.is_closed() && self.streams.is_empty() && !writing {
                 break CloseReason::Local;
             }
@@ -692,15 +732,22 @@ impl Mux {
                 }
             }),
             Frame::End { stream } => self.update(stream, |_, state| state.remote_end = true),
-            // A stream both sides have finished is over; a late `Rst` changes nothing.
+            // A stream both sides have finished is over; a late `Rst` changes nothing. After the
+            // peer's `End`, an `Rst` only stops our sending: what the peer sent is complete and
+            // stays readable. Before it, the whole stream is void.
             Frame::Rst { stream, reason } => self.update(stream, |_, state| {
                 if state.finished() {
                     return;
                 }
                 state.out.clear();
                 state.out_bytes = 0;
-                state.inbound.clear();
-                state.reset = Some(reason);
+                if state.remote_end {
+                    state.rst_out = None;
+                    state.peer_stopped = Some(reason);
+                } else {
+                    state.inbound.clear();
+                    state.reset = Some(reason);
+                }
             }),
             Frame::Window { stream, credit } => self.update(stream, |_, state| {
                 match state.send_credit.checked_add(credit) {
@@ -802,8 +849,19 @@ impl Mux {
         frames.extend(self.resets.drain(..));
         for (&id, entry) in &mut self.streams {
             let mut state = entry.cell.lock();
-            if state.dropped && state.reset.is_none() && !(state.local_end && state.remote_end) {
-                state.reset_with("stream dropped".into());
+            if state.dropped && !state.finished() && failure(&state).is_none() {
+                if !state.local_end {
+                    // Dropped mid-send: the stream is abandoned.
+                    state.reset_with("stream dropped".into());
+                } else if !state.remote_end {
+                    // Dropped after `end`: what was sent still goes out, and once the `End` is
+                    // written an `Rst` tells the peer nobody reads its half any more.
+                    state.inbound.clear();
+                    if state.out.is_empty() && !state.stop_sent {
+                        state.rst_out = Some("stream dropped".into());
+                        state.stop_sent = true;
+                    }
+                }
             }
             let owed = mem::take(&mut state.window_owed);
             if owed > 0 && state.reset.is_none() && !state.remote_end {
@@ -1433,6 +1491,83 @@ mod tests {
             server_stream.recv().await,
             Some(Err(LinkError::Reset(_)))
         ));
+    }
+
+    fn body_of(len: usize) -> Vec<u8> {
+        (0..len).map(|i| (i % 251) as u8).collect()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stream_dropped_after_end_still_delivers_its_body() {
+        let ((client, _client_incoming), (_server, mut incoming)) = linked();
+        let mut stream = client.open(req("/a")).await.expect("open");
+        let (_, mut server_stream) = incoming.accept().await.expect("accept");
+        let body = body_of(100 * 1024);
+        server_stream.respond(ok()).await.expect("respond");
+        server_stream
+            .send(Bytes::from(body.clone()))
+            .await
+            .expect("send");
+        server_stream.end();
+        drop(server_stream);
+
+        assert_eq!(stream.response().await, Ok(ok()));
+        assert_eq!(read_all(&mut stream).await, body);
+        // The server's `Rst` follows its `End`: it is no longer reading.
+        time::sleep(Duration::from_secs(1)).await;
+        assert!(matches!(
+            stream.send(Bytes::from_static(b"x")).await,
+            Err(LinkError::Reset(_))
+        ));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stream_dropped_after_end_delivers_a_body_larger_than_the_window() {
+        let ((client, _client_incoming), (_server, mut incoming)) = linked();
+        let mut stream = client.open(req("/big")).await.expect("open");
+        let (_, mut server_stream) = incoming.accept().await.expect("accept");
+        let body = body_of(2 * INITIAL_WINDOW as usize);
+        let sent = body.clone();
+        let sender = tokio::spawn(async move {
+            server_stream.respond(ok()).await.expect("respond");
+            server_stream.send(Bytes::from(sent)).await.expect("send");
+            server_stream.end();
+        });
+
+        assert_eq!(stream.response().await, Ok(ok()));
+        assert_eq!(read_all(&mut stream).await, body);
+        sender.await.expect("the sender finishes");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn many_finished_streams_leave_the_table_empty() {
+        let ((client, _client_incoming), (server, mut incoming)) = linked();
+        for i in 0..200 {
+            let mut stream = client.open(req("/n")).await.expect("open");
+            let (_, mut server_stream) = incoming.accept().await.expect("accept");
+            server_stream.respond(ok()).await.expect("respond");
+            server_stream
+                .send(Bytes::from_static(b"body"))
+                .await
+                .expect("send");
+            server_stream.end();
+            let server_stream = if i % 2 == 0 {
+                drop(server_stream);
+                None
+            } else {
+                Some(server_stream)
+            };
+            assert_eq!(stream.response().await, Ok(ok()));
+            assert_eq!(read_all(&mut stream).await, b"body");
+            stream.end();
+            drop(stream);
+            if let Some(mut server_stream) = server_stream {
+                assert_eq!(server_stream.recv().await, None);
+            }
+        }
+        time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(client.table_len(), 0);
+        assert_eq!(server.table_len(), 0);
     }
 
     #[tokio::test(start_paused = true)]
