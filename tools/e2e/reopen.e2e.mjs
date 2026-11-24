@@ -7,8 +7,9 @@
 // and two local workspaces arranged through the shell's own controls in Chrome (playwright-core):
 //   e2e    2 panes: Editor with src/alpha.ts | Terminal split in two
 //   beta   3 panes: Terminal (the shell opens it in an empty workspace) | Notes | Editor with notes/beta.md
-// Then Mini quits (the window closes, the host stops) and starts again on the same profile (`restart()`), and a new window
-// is opened. For each workspace the checks are: the same layout comes back (mode, apps, pane order), every app's frame is
+// Then "Mini quits": the Chrome window closes and `mini serve --dev` is sent SIGTERM (`stop()` waits for it to exit); it
+// starts again on the same profile (`restart()`) and a fresh Chrome window is opened. This is not the desktop app's own quit
+// path (crates/mini-desktop is not exercised). Before any click the host must have no Terminal sessions (nothing restarted). For each workspace the checks are: the same layout comes back (mode, apps, pane order), every app's frame is
 // on screen, the Editor shows the same file, and each Terminal pane whose session ended with the old host says "Session
 // ended" in its place and offers "New session"; in e2e, "New session" there starts a working shell in that pane.
 // System Chrome is sent SIGTERM about 30 s after launch on this Mac (EVIDENCE.md SH-28), so each phase opens its own
@@ -208,6 +209,19 @@ try {
   await switchTo(page, A.name);
   const { termId } = await verify(page, A);
   await shot(page, "4-e2e-after");
+  // Terminal's PTY sessions on the host, read with Terminal's own app token (host.pty list is scoped to the calling app).
+  const ptySessions = async () => {
+    const t = (await api("POST", `/api/v1/apps/${TERMINAL}/token`)).token;
+    const r = await fetch(`${host.url}/api/v1/cap/host.pty/list`, { method: "POST", headers: { Authorization: `Bearer ${t}`, "content-type": "application/json" }, body: "{}" });
+    if (!r.ok) throw new Error(`host.pty list: ${r.status} ${(await r.text()).slice(0, 300)}`);
+    const j = await r.json();
+    return Array.isArray(j) ? j : j?.sessions ?? [];
+  };
+  await check("nothing restarted on its own: after reopening both workspaces, the host has no Terminal sessions", async () => {
+    const list = await ptySessions();
+    report.sessionsBeforeClick = list.length;
+    must(list.length === 0, `the host already has ${list.length} Terminal session(s) before any "New session" click: ${JSON.stringify(list).slice(0, 300)}`);
+  });
   await check("e2e: \"New session\" in an ended pane starts a working shell in that pane", async () => {
     const ended = await endedPanes(page, termId);
     const f = await paneFrame(page, termId);
@@ -224,6 +238,9 @@ try {
     // xterm draws on a canvas: read what the shell printed through Terminal's own action (as shell-focus.e2e.mjs does).
     const printed = async () => String((await api("POST", "/api/v1/actions/invoke", { action: "terminal.output.v1", input: { lines: 200 } })).output?.text ?? "");
     await until("the shell answers", async () => (await printed()).split(/\r?\n/).some((l) => l.trim() === mark), 30000);
+    const after = await ptySessions();
+    report.sessionsAfterClick = after.length;
+    must(after.length === 1, `after one "New session" click the host has ${after.length} Terminal sessions, wanted 1`);
     await shot(page, "5-e2e-new-session");
   });
 } catch (e) { failed++; log(`FAIL setup: ${String(e?.stack ?? e).slice(0, 900)}`); report.setupError = String(e?.message ?? e); }
