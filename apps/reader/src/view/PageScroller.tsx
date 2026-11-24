@@ -13,7 +13,8 @@ import {
 } from "./layout";
 import { panMove, panStart, shouldPan, wheelTurn, type PanState, type WheelTurn } from "./pan";
 import type { LinkTarget } from "./links";
-import { boxStyle, PageView } from "./PageView";
+import type { FindOptions } from "./find";
+import { boxStyle, PageView, type PageFind } from "./PageView";
 import { LIVE_PAGES, type RenderQueue } from "./renderQueue";
 import type { ViewState } from "./viewState";
 
@@ -21,7 +22,17 @@ export interface PageScrollerHandle {
   /** Bring `page` into view. `pos` is a point on the page as fractions of its box (0..1 from the left and from the top);
    *  without it the page's top edge lands where page 1's does at the top of the document. Remembered until there is a layout. */
   scrollToPage(page: number, pos?: PagePos): void;
+  /** Bring the current find mark on `page` to the centre of the view, or as near as the scroll range allows. With the
+   *  mark drawn this is one jump; otherwise the page comes into view first and the mark is centred once it is drawn.
+   *  The scroller always gives it; it is optional only so a stand-in handle need not. */
+  showMark?(page: number): void;
 }
+
+/** What find marks on the pages: the query and options, and the current hit, marked apart on its page. */
+export interface ScrollerFind { query: string; opts: FindOptions; hit: { page: number; ordinal: number } | null }
+
+/** How long a `showMark` waits for its mark to be drawn before giving up. */
+const MARK_WAIT_MS = 3000;
 
 export interface PageScrollerProps {
   doc: PdfDocument;
@@ -37,6 +48,8 @@ export interface PageScrollerProps {
   onShownZoom(zoom: number): void;
   /** A link on a page was followed (clicked, or Enter on it). */
   onLink(t: LinkTarget): void;
+  /** Find's marks, or null for none. */
+  find?: ScrollerFind | null;
   handle(h: PageScrollerHandle | null): void;
 }
 
@@ -89,7 +102,7 @@ function nearestPages(centre: number, pages: number, count: number): Set<number>
  *  row, and only while that page is still the one reported (`spotFor`). */
 interface Reading extends Spot { axis: "x" | "y"; alt?: AltSpot }
 
-export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, onShownZoom, onLink, handle }: PageScrollerProps) {
+export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, onShownZoom, onLink, find, handle }: PageScrollerProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [pane, setPane] = useState<Pane | null>(null);
   const [sizes, setSizes] = useState<ReadonlyMap<number, Size>>(() => new Map());
@@ -126,7 +139,7 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
   /** The view as of the last render, for event handlers set up once: the page count, spread and tool. */
   const viewRef = useRef(view); viewRef.current = view;
   /** A `scrollToPage` waiting for a layout that has the page. */
-  const pending = useRef<{ page: number; pos?: PagePos } | null>(null);
+  const pending = useRef<{ page: number; pos?: PagePos; centre?: boolean } | null>(null);
   /** Where the last jump or restore left the pane: at that spot the reported page stands, whatever a fresh measure says. */
   const pin = useRef<{ top: number; left: number } | null>(null);
   /** The reading position on screen, kept by every scroll and every placement; put back whenever the layout changes. */
@@ -229,7 +242,8 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
     if (!box) return false;
     pending.current = null;
     const o = origin();
-    const to = jumpOffsets(box, want.pos, modeRef.current);
+    const p = paneRef.current;
+    const to = jumpOffsets(box, want.pos, modeRef.current, want.centre && p ? inner(p) : undefined);
     el.scrollTop = to.top + o.y;
     if (to.left !== undefined) el.scrollLeft = to.left + o.x;
     pin.current = { top: el.scrollTop, left: el.scrollLeft };
@@ -370,12 +384,40 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
    *  over a zoom gesture: the zoom reached so far is kept, but not its point, and the pages are drawn as laid out again
    *  before the jump measures them. It lands now if the layout has the page, else when the layout that has it comes, and
    *  that layout keeps the jump's page like any relayout. */
-  const jump = useCallback((page: number, pos?: PagePos) => {
+  const jump = useCallback((page: number, pos?: PagePos, centre?: boolean) => {
+    stopMarkWatch();
     heldReport.current = false;
     settleGesture(false);
-    pending.current = { page, pos };
+    pending.current = { page, pos, centre };
     applyPending();
   }, [settleGesture, applyPending]);
+
+  /** Where the current find mark on `page` is, as fractions of the page's box, or null while none is drawn. */
+  const markAt = (page: number): PagePos | null => {
+    const el = hostRef.current?.querySelector(`.page[data-page="${page}"]`), mark = el?.querySelector(".mark.current");
+    if (!el || !mark) return null;
+    const pr = el.getBoundingClientRect(), mr = mark.getBoundingClientRect();
+    if (!(pr.width > 0 && pr.height > 0)) return null;
+    return { x: (mr.left + mr.width / 2 - pr.left) / pr.width, y: (mr.top + mr.height / 2 - pr.top) / pr.height };
+  };
+  // A `showMark` whose page had no mark drawn yet: it watches the pages until the mark is in, for a while.
+  const markWatch = useRef<{ stop(): void } | null>(null);
+  const stopMarkWatch = () => { markWatch.current?.stop(); markWatch.current = null; };
+  const showMark = useCallback((page: number) => {
+    const at = markAt(page);
+    if (at) { jump(page, at, true); return; }
+    jump(page);
+    const host = hostRef.current;
+    if (!host || typeof MutationObserver === "undefined") return;
+    const watch = new MutationObserver(() => {
+      const now = markAt(page);
+      if (now) jump(page, now, true); // which stops the watch
+    });
+    const timer = setTimeout(stopMarkWatch, MARK_WAIT_MS);
+    watch.observe(host, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+    markWatch.current = { stop: () => { watch.disconnect(); clearTimeout(timer); } };
+  }, [jump]);
+  useEffect(() => stopMarkWatch, []);
 
   // Ctrl/⌘+wheel, which is also how browsers report a trackpad pinch, zooms around the pointer. The pages scale at once by a
   // CSS transform about the point under the pointer, which so stays put; once the wheel has rested for ZOOM_SETTLE_MS the
@@ -551,9 +593,14 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
   }, []);
 
   useLayoutEffect(() => {
-    handle({ scrollToPage: jump });
+    handle({ scrollToPage: (page, pos) => jump(page, pos), showMark });
     return () => handle(null);
-  }, [handle, jump]);
+  }, [handle, jump, showMark]);
+
+  // Every page gets the same find object, so a step re-marks only the pages whose current hit changes.
+  const fq = find?.query ?? "", fOpts = find?.opts, hitPage = find?.hit?.page ?? 0, hitOrdinal = find?.hit?.ordinal ?? -1;
+  const pageFind = useMemo<PageFind | null>(() => (fq && fOpts ? { query: fq, opts: fOpts, current: null } : null), [fq, fOpts]);
+  const hitFind = useMemo<PageFind | null>(() => (fq && fOpts && hitOrdinal >= 0 ? { query: fq, opts: fOpts, current: hitOrdinal } : null), [fq, fOpts, hitOrdinal]);
 
   const p = pane;
   if (!layout || !p) return <div class="pages" ref={hostRef} data-mini-region="off" />;
@@ -574,7 +621,8 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
       style={{ width: `${layout.width}px`, height: `${layout.height}px`, margin: `${p.top}px ${p.right}px ${p.bottom}px ${p.left}px` }}>
       {layout.boxes.map((b) => near.has(b.page)
         ? <PageView key={b.page} doc={doc} box={b} rotation={view.rotation} live={live.has(b.page)} label={labelOf(b.page)}
-            queue={queue} gen={gen} priority={Math.abs(b.page - centre)} onSize={onSize} onLink={follow} />
+            queue={queue} gen={gen} priority={Math.abs(b.page - centre)} onSize={onSize} onLink={follow}
+            find={b.page === hitPage ? hitFind : pageFind} />
         : empty(b))}
     </div>
   );

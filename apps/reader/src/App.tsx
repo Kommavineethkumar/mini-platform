@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Icon, inShell, Spinner } from "@mini/kit";
+import { Button, Icon, inShell, Spinner, Toggle } from "@mini/kit";
 import { api, explain } from "./api";
 import { Appearance, Bar, Menu, Sidebar } from "./Chrome";
 import { cleanPrefs, DEFAULT_PREFS, effectiveMode, effectiveView, FONT_STEP, nextLineHeight, ZOOM_MAX, ZOOM_MIN, type DocRecord, type Prefs } from "./core";
@@ -15,7 +15,8 @@ import { explainReview, fetchRevision, locate, pageTexts, ReviewClient, reviewTa
 import type { PdfDocument } from "./pdf";
 import { makeFollower, type Follow, type FollowDeps } from "./view/follow";
 import type { LinkTarget } from "./view/links";
-import { PageScroller, type PageScrollerHandle } from "./view/PageScroller";
+import { PageScroller, type PageScrollerHandle, type ScrollerFind } from "./view/PageScroller";
+import { usePageFind } from "./view/usePageFind";
 import { stepPage } from "./view/layout";
 import { RenderQueue } from "./view/renderQueue";
 import { rotated, spreadsAllowed, viewOf } from "./view/viewState";
@@ -304,6 +305,32 @@ export function App() {
     setCursor(next); jumpHit(found.hits[next]!);
     say(`Match ${next + 1} of ${found.total}, page ${found.hits[next]!.label}`);
   };
+  // Another document starts with no query.
+  useEffect(() => { setFindText(""); setQuery(""); }, [s.generation]);
+
+  // Page view finds in the pages' own text as they are read, and marks the hits on the pages. Its options are not saved.
+  const [matchCase, setMatchCase] = useState(false);
+  const [wholeWord, setWholeWord] = useState(false);
+  const pageFindOn = ready && view === "page" && findOpen;
+  const searchPages = useCallback((q: string, o: { matchCase: boolean; wholeWord: boolean }) => session.findInPages(q, o), []);
+  const pf = usePageFind({ search: searchPages, on: pageFindOn, query, matchCase, wholeWord, extracted: s.extracted, pages: s.pages, generation: s.generation, page: s.page });
+  const findOpts = useMemo(() => ({ matchCase, wholeWord }), [matchCase, wholeWord]);
+  const hitAt = pf.current ? { page: pf.current.page, ordinal: pf.current.ordinal } : null;
+  const scrollerFind = useMemo<ScrollerFind | null>(() => (pageFindOn && query ? { query, opts: findOpts, hit: hitAt } : null),
+    [pageFindOn, query, findOpts, hitAt?.page, hitAt?.ordinal]); // the hit by value: `hitAt` is new each render
+  const pageHits = useMemo(() => pf.hits.map((h) => ({ ...h, label: String(h.page) })), [pf.hits]);
+  // Going to a hit is a jump, as a link's is: its own scroll is not reported, so the page is reported here.
+  useEffect(() => {
+    const g = pf.go;
+    if (!g || !pageFindOn) return;
+    pagesHandle.current?.showMark?.(g.page);
+    observePage(g.page);
+  }, [pf.go]);
+  const stepFind = (dir: 1 | -1) => {
+    if (view !== "page") { stepHit(dir); return; }
+    const r = pf.step(dir);
+    if (r) say(`Match ${r.n} of ${r.of}${r.atLeast ? "+" : ""}, page ${r.hit.page}`);
+  };
 
   // ---- actions -----------------------------------------------------------------------------------------------
   // Keys run these, and two presses can arrive before the next render: they read the view, prefs and what is open as
@@ -443,6 +470,11 @@ export function App() {
   layers.current = { popover, findOpen, sidebar };
   const chapter = chapterAt(s.outline, s.page);
   const progress = s.extracted < s.pages ? `Reading the text… ${s.extracted} of ${s.pages} pages` : "";
+  const narrowClose = () => { if (width < 700) setSidebar(false); };
+  const side = {
+    tab, onTab: setTab, outline: s.outline, chapter, query, textReady: !!model || s.textless, progress: progress || "Reading the text…",
+    onPage: (n: number) => { go(n); narrowClose(); }, onClose: () => setSidebar(false),
+  };
   const barHidden = !chrome && ready && !popover && !sidebar && !findOpen;
 
   const stageBody = () => {
@@ -457,7 +489,7 @@ export function App() {
     }
     if (s.status !== "ready" || !session.doc) return null;
     const pageView = viewOf(prefs, { page: s.page, pages: s.pages, rotation: s.rotation }, { w: width, h: height }, false);
-    return <PageScroller doc={session.doc} view={pageView} labels={null} gen={s.generation} queue={queue} onPage={observePage} onZoom={zoomTo} onShownZoom={showZoom} onLink={onLink} handle={setPagesHandle} />;
+    return <PageScroller doc={session.doc} view={pageView} labels={null} gen={s.generation} queue={queue} onPage={observePage} onZoom={zoomTo} onShownZoom={showZoom} onLink={onLink} find={scrollerFind} handle={setPagesHandle} />;
   };
 
   return (
@@ -477,11 +509,21 @@ export function App() {
         <div class="lg findbar" role="search" data-mini-region="find-bar" data-mini-region-label="Find bar"><span class="lg-filter" aria-hidden="true" /><span class="lg-overlay" aria-hidden="true" /><span class="lg-specular" aria-hidden="true" />
           <div class="lg-body">
             <Icon name="search" size={14} />
-            <input ref={findRef} value={findText} placeholder={model ? "Find in PDF" : progress || "Preparing text…"} aria-label="Find in PDF" disabled={!model && !s.textless} onInput={(e) => setFindText((e.currentTarget as HTMLInputElement).value)} />
-            <span class="count" aria-live="polite">{query && model ? (found.total ? `${cursor + 1} of ${found.total}` : "No matches") : ""}</span>
-            <button type="button" class="tool plain" aria-label="Previous match" onClick={() => stepHit(-1)} disabled={!found.hits.length}><Icon name="up" size={14} /></button>
-            <button type="button" class="tool plain" aria-label="Next match" onClick={() => stepHit(1)} disabled={!found.hits.length}><Icon name="down" size={14} /></button>
+            <input ref={findRef} value={findText} placeholder={model || view === "page" ? "Find in PDF" : progress || "Preparing text…"} aria-label="Find in PDF" disabled={view !== "page" && !model && !s.textless}
+              onInput={(e) => setFindText((e.currentTarget as HTMLInputElement).value)}
+              onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); stepFind(e.shiftKey ? -1 : 1); } }} />
+            {view === "page"
+              ? <span class="count" aria-live="polite" aria-busy={pf.searching ? "true" : undefined}>{pf.count}</span>
+              : <span class="count" aria-live="polite">{query && model ? (found.total ? `${cursor + 1} of ${found.total}` : "No matches") : ""}</span>}
+            <button type="button" class="tool plain" aria-label="Previous match" onClick={() => stepFind(-1)} disabled={!(view === "page" ? pf.hits : found.hits).length}><Icon name="up" size={14} /></button>
+            <button type="button" class="tool plain" aria-label="Next match" onClick={() => stepFind(1)} disabled={!(view === "page" ? pf.hits : found.hits).length}><Icon name="down" size={14} /></button>
             <button type="button" class="tool plain" aria-label="Close find" onClick={() => { setFindOpen(false); setFindText(""); }}><Icon name="x" size={14} /></button>
+            {view === "page" && <div class="opts">
+              <label class="opt"><Toggle on={matchCase} onChange={setMatchCase} label="Match case" /><span aria-hidden="true">Match case</span></label>
+              <label class="opt"><Toggle on={wholeWord} onChange={setWholeWord} label="Whole words" /><span aria-hidden="true">Whole words</span></label>
+              {/* Outside the count's live region: progress is not announced as it goes. */}
+              {pf.searching && <span class="searching">{pf.searching}</span>}
+            </div>}
           </div>
         </div>
       )}
@@ -497,8 +539,11 @@ export function App() {
         </Menu>
       )}
       {ready && sidebar && (
-        <Sidebar tab={tab} onTab={setTab} outline={s.outline} chapter={chapter} hits={found.hits} totalHits={found.total} query={query} textReady={!!model || s.textless} progress={progress || "Reading the text…"}
-          onPage={(n) => { go(n); if (width < 700) setSidebar(false); }} onHit={(h) => { jumpHit(h); if (width < 700) setSidebar(false); }} onClose={() => setSidebar(false)} />
+        view === "page"
+          // Page hits come in as pages are read: the list shows them, and how far the search has got, from the start.
+          ? <Sidebar {...side} textReady={tab === "results" || side.textReady} hits={pageHits} totalHits={pageHits.length} atLeast={pf.truncated} searching={pf.searching}
+              onHit={(h) => { pf.pick(h); narrowClose(); }} />
+          : <Sidebar {...side} hits={found.hits} totalHits={found.total} onHit={(h) => { jumpHit(h); narrowClose(); }} />
       )}
       {reviewOpen && (
         <ReviewPanel client={reviewClient()} unavailable="Reviews need this workspace to be connected to a Portal, and Reader to be allowed to reach it (app settings). Reading PDFs works without either."
