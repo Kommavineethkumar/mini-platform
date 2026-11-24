@@ -22,7 +22,9 @@ export function LinkLayer({ links, toBox, onLink }: LinkLayerProps): JSX.Element
     <div class="linkLayer" style={LAYER_STYLE}>
       {links.map((l, i) => (
         <a key={i} role="link" tabIndex={0} title={l.title} aria-label={l.title} style={boxStyle(toBox(l.rect))}
-          onClick={(e) => { e.preventDefault(); onLink(l.target); }}
+          // Any modifier still follows: there is nothing else for a click to do here. The second click of a double click
+          // (and on) does not, so a double click follows once.
+          onClick={(e) => { e.preventDefault(); if (e.detail <= 1) onLink(l.target); }}
           onKeyDown={(e) => {
             // Enter with Ctrl, Meta or Alt belongs to whoever binds that chord, not to the link.
             if (e.key !== "Enter" || e.ctrlKey || e.metaKey || e.altKey) return;

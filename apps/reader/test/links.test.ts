@@ -237,6 +237,36 @@ describe("LinkLayer", () => {
     expect(onLink).toHaveBeenCalledWith(links[1]!.target);
   });
 
+  const clickWith = (el: Element, init: MouseEventInit) => {
+    const e = new MouseEvent("click", { bubbles: true, cancelable: true, ...init });
+    el.dispatchEvent(e);
+    return e;
+  };
+
+  it("follows the first click of a double click only", () => {
+    const { anchors, onLink } = mount();
+    clickWith(anchors[0]!, { detail: 1 });
+    const second = clickWith(anchors[0]!, { detail: 2 });
+    clickWith(anchors[0]!, { detail: 3 });
+    expect(onLink).toHaveBeenCalledTimes(1);
+    expect(onLink).toHaveBeenCalledWith(links[0]!.target);
+    // The extra clicks are still the link's: the webview does nothing with them either.
+    expect(second.defaultPrevented).toBe(true);
+  });
+
+  it("follows a click from a keyboard or script, which has no click count", () => {
+    const { anchors, onLink } = mount();
+    clickWith(anchors[1]!, { detail: 0 });
+    expect(onLink).toHaveBeenCalledExactlyOnceWith(links[1]!.target);
+  });
+
+  it.each(["ctrlKey", "metaKey", "altKey", "shiftKey"] as const)("follows a click with %s held", (mod) => {
+    const { anchors, onLink } = mount();
+    const e = clickWith(anchors[1]!, { detail: 1, [mod]: true });
+    expect(onLink).toHaveBeenCalledExactlyOnceWith(links[1]!.target);
+    expect(e.defaultPrevented).toBe(true);
+  });
+
   it("calls onLink once on Enter, and Enter goes no further than the anchor", () => {
     const { anchors, onLink } = mount();
     const reader = vi.fn();
