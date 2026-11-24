@@ -1,0 +1,29 @@
+{
+  "kind": "pack",
+  "theme": {
+    "id": "poster",
+    "name": "Poster",
+    "material": "solid",
+    "radius": 0,
+    "tokens": {
+      "light": {
+        "ground": "#ffffff",
+        "raised": "#ffffff",
+        "ink": "#0a0a0a",
+        "muted": "#3d3d42",
+        "faint": "#5f5f66",
+        "accent": "#0a0a0a",
+        "on-accent": "#ffffff"
+      },
+      "dark": {
+        "ground": "#0a0a0a",
+        "raised": "#171717",
+        "ink": "#f4f4f0",
+        "muted": "#c4c4c0",
+        "faint": "#a0a09c",
+        "accent": "#f4f4f0",
+        "on-accent": "#0a0a0a"
+      }
+    }
+  }
+}

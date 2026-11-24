@@ -11,8 +11,11 @@
 // Leaf module: it imports no store, so the store can import it.
 import { signal } from "@preact/signals";
 import { blendOver, contrastRatio, parseColor, relativeLuminance, type Rgb } from "@mini/kit";
+import dial from "../themes/dial/theme.json";
 import night from "../themes/night/theme.json";
 import pearl from "../themes/pearl/theme.json";
+import pencil from "../themes/pencil/theme.json";
+import poster from "../themes/poster/theme.json";
 import shapes from "../themes/shapes/theme.json";
 import spine from "../themes/spine/theme.json";
 
@@ -202,6 +205,9 @@ export const BUILTIN_PACKS: readonly ThemePack[] = [
   builtin(shapes, "themes/shapes/theme.json"),
   builtin(spine, "themes/spine/theme.json"),
   builtin(pearl, "themes/pearl/theme.json"),
+  builtin(dial, "themes/dial/theme.json"),
+  builtin(pencil, "themes/pencil/theme.json"),
+  builtin(poster, "themes/poster/theme.json"),
 ];
 
 /** Kept on this device only for now: the host has no core setting for it yet. */

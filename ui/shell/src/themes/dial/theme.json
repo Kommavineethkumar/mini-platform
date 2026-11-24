@@ -1,0 +1,29 @@
+{
+  "kind": "pack",
+  "theme": {
+    "id": "dial",
+    "name": "Dial",
+    "material": "solid",
+    "radius": 0.85,
+    "tokens": {
+      "light": {
+        "ground": "#f4f4f2",
+        "raised": "#fcfcfb",
+        "ink": "#1b1c1e",
+        "muted": "#54565b",
+        "faint": "#6c6e74",
+        "accent": "#c2410c",
+        "on-accent": "#ffffff"
+      },
+      "dark": {
+        "ground": "#131314",
+        "raised": "#1c1c1e",
+        "ink": "#ececea",
+        "muted": "#a5a6aa",
+        "faint": "#8c8d92",
+        "accent": "#ff8a4c",
+        "on-accent": "#1a0d05"
+      }
+    }
+  }
+}

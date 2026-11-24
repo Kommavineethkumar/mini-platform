@@ -19,7 +19,7 @@ const changed = (edit: (f: ReturnType<typeof nightFile>) => void) => { const f =
 describe("reading Night", () => {
   it("is a built-in, with the mock's colours", () => {
     const n = pack(nightFile());
-    expect(BUILTIN_PACKS.map((p) => p.id)).toEqual(["night", "shapes", "spine", "pearl"]);
+    expect(BUILTIN_PACKS.map((p) => p.id)).toEqual(["night", "shapes", "spine", "pearl", "dial", "pencil", "poster"]);
     expect(packById("night")).toEqual(n);
     expect(n).toMatchObject({ id: "night", name: "Night", material: "solid", radius: 1 });
     expect(n.dark).toMatchObject({ ground: "#07080c", raised: "#0e1017", ink: "#e1e5ee", muted: "#a7aebf", faint: "#838b9e", accent: "#7cc8ff", onAccent: "#04101a" });
