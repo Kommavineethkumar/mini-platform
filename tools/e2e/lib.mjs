@@ -20,9 +20,12 @@ const freePort = () => new Promise((ok, no) => { const s = createServer(); s.onc
  * The real Rust host: `mini serve --dev` on a temporary profile and workspace folder (both removed on close). Same shape as
  * startDevHost ({ url, shellToken, workspace, workspaceId, close, install }), so a check runs unchanged against either.
  * Packages from packages/*.minipkg are installed on first use, with every non-automatic capability granted.
- * `stop()` ends the host and keeps the profile; `restart()` starts it again on the same profile and port (as quitting and reopening
- * Mini does), and updates `shellToken` on this object. `close()` ends whichever run is current and removes both folders.
+ * `stop()` sends SIGTERM, keeps the profile and resolves only once the process has exited (it throws if the host is still
+ * running after STOP_WAIT_MS; the host handles SIGTERM in crates/mini/src/main.rs). `restart()` refuses while the old process
+ * is alive, otherwise starts the host again on the same profile and port (as quitting and reopening Mini does) and updates
+ * `shellToken` on this object. `close()` ends whichever run is current (no wait if it has already exited) and removes both folders.
  */
+const STOP_WAIT_MS = 15000;
 export async function startRealHost(binary) {
   const dir = mkdtempSync(join(tmpdir(), "mini-real-"));
   const workspace = join(dir, "workspace"), profile = join(dir, "profile");
@@ -42,7 +45,16 @@ export async function startRealHost(binary) {
     }
     return (await (await fetch(`${url}/api/v1/dev/shell-token`)).json()).token;
   };
-  const end = () => new Promise((r) => { if (proc.exitCode !== null || proc.signalCode !== null) return r(); proc.once("exit", r); proc.kill("SIGTERM"); setTimeout(r, 3000); });
+  const exited = () => proc.exitCode !== null || proc.signalCode !== null;
+  // SIGTERM, then wait for the process to be gone. A host that does not quit cleanly is a finding, so this throws rather than
+  // escalating to SIGKILL; the caller's close() still sends SIGTERM again and removes the folders.
+  const end = async () => {
+    if (exited()) return;
+    const gone = new Promise((r) => proc.once("exit", r));
+    proc.kill("SIGTERM");
+    await Promise.race([gone, new Promise((r) => setTimeout(r, STOP_WAIT_MS))]);
+    if (!exited()) throw new Error(`mini serve (pid ${proc.pid}) still running ${STOP_WAIT_MS} ms after SIGTERM; it did not quit cleanly:\n${out.slice(-2000)}`);
+  };
   let token = await launch();
   const call = async (method, path, body) => {
     const r = await fetch(url + path, { method, headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
@@ -60,9 +72,16 @@ export async function startRealHost(binary) {
   };
   const host = {
     url, shellToken: token, workspace, workspaceId: ws.id, install, binary, log: () => out,
-    close: async () => { proc.kill("SIGTERM"); await new Promise((r) => { proc.once("exit", r); setTimeout(r, 3000); }); rmSync(dir, { recursive: true, force: true }); },
+    close: async () => {
+      if (!exited()) { proc.kill("SIGTERM"); await new Promise((r) => { proc.once("exit", r); setTimeout(r, 3000); }); }
+      rmSync(dir, { recursive: true, force: true });
+    },
     stop: end,
-    restart: async () => { await end(); token = await launch(); host.shellToken = token; return host; },
+    restart: async () => {
+      await end();
+      if (!exited()) throw new Error(`restart refused: the previous mini serve (pid ${proc.pid}) is still running`);
+      token = await launch(); host.shellToken = token; return host;
+    },
   };
   return host;
 }
