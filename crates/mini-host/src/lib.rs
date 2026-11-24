@@ -234,6 +234,8 @@ impl HostBuilder {
         let store = Arc::new(Store::open_protected(&self.profile_dir.join("mini.db")).map_err(|e| anyhow::anyhow!(e.message))?);
         let keystore = self.os_keystore.take().unwrap_or_else(|| protect::keystore_from_env(&self.profile_dir.join("keys")));
         let keystore: Arc<dyn mini_seal::OsKeyStore> = Arc::from(keystore);
+        // The desktop's remote environments: records only until one is opened (no port, no dial, no keystore read).
+        let environments = (self.role == "desktop").then(|| environments::Manager::new(&self.profile_dir, keystore.clone()));
         let protection = Arc::new(protect::DataProtection::start(&store, &self.profile_dir, Box::new(relay::credentials::SharedStore(keystore.clone()))));
         protection.try_passphrase_file(&store);
         let relay = Arc::new(relay::Relay::new(&self.profile_dir, &store, keystore)?);
@@ -348,12 +350,17 @@ impl HostBuilder {
         if !refreshed.is_empty() {
             tracing::info!(apps = ?refreshed, "refreshed bundled first-party app packages");
         }
-        Ok(Host { state, port: self.port, extra: self.extra_routes, routes_with: self.routes_with.take(), write_runtime: self.write_runtime_file, services, engines })
+        if let Some(environments) = &environments {
+            environments.attach(state.clone());
+        }
+        Ok(Host { state, port: self.port, extra: self.extra_routes, routes_with: self.routes_with.take(), write_runtime: self.write_runtime_file, services, engines, environments })
     }
 }
 
 pub struct Host {
     state: S,
+    /// Desktop role only.
+    environments: Option<Arc<environments::Manager>>,
     port: u16,
     extra: Option<axum::Router>,
     routes_with: Option<RoutesWith>,
@@ -406,6 +413,7 @@ impl Host {
             .expose_headers([header::ACCEPT_RANGES, header::CONTENT_RANGE, header::CONTENT_LENGTH, header::ETAG, header::RETRY_AFTER])
             .max_age(Duration::from_secs(600));
         let mut app = api::router(state.clone(), self.extra.is_none() && self.routes_with.is_none());
+        app = api::environments(app, self.environments.as_ref());
         if let Some(extra) = self.extra {
             app = app.merge(extra);
         }
@@ -526,11 +534,16 @@ impl Host {
         let engines = self.engines.clone();
         let mcp_hub = state.mcp.clone();
         let relay_state = state.clone();
+        let stopping_environments = self.environments.clone();
         let server = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(async move {
             while !*stop_rx.borrow() {
                 if stop_rx.changed().await.is_err() {
                     break;
                 }
+            }
+            // Every environment's link and endpoint stops with the host.
+            if let Some(environments) = &stopping_environments {
+                environments.shutdown().await;
             }
             relay_state.relay.stop(&relay_state).await;
             relay_state.relay.release_router();
@@ -558,6 +571,7 @@ impl Host {
             scheduler,
             background,
             delivery,
+            environments: self.environments,
         })
     }
 }
@@ -581,9 +595,14 @@ pub struct RunningHost {
     scheduler: schedule::Scheduler,
     background: background::Background,
     delivery: delivery::Delivery,
+    environments: Option<Arc<environments::Manager>>,
 }
 
 impl RunningHost {
+    /// The remote environments this desktop is the client of; `None` unless the role is `"desktop"`.
+    pub fn environments(&self) -> Option<Arc<environments::Manager>> {
+        self.environments.clone()
+    }
     /// Native notifications (P3d): the desktop subscribes, reports its windows and platform, and reports clicks.
     pub fn delivery(&self) -> delivery::Delivery {
         self.delivery.clone()

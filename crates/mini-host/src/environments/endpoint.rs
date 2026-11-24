@@ -76,6 +76,8 @@ pub enum BindError {
     /// the port.
     PortInUse(u16),
     Io(io::Error),
+    /// No environment has this id (or it was removed).
+    Unknown(String),
 }
 
 impl fmt::Display for BindError {
@@ -83,6 +85,7 @@ impl fmt::Display for BindError {
         match self {
             BindError::PortInUse(port) => write!(f, "port {port} is in use"),
             BindError::Io(error) => write!(f, "could not listen: {error}"),
+            BindError::Unknown(id) => write!(f, "no environment {id}"),
         }
     }
 }
@@ -1532,7 +1535,7 @@ mod tests {
         let files: Arc<dyn LocalFiles> = Arc::new(NoFiles);
         match Endpoint::bind(&s.env, link.clone(), files.clone(), local_api()).await {
             Err(BindError::PortInUse(port)) => assert_eq!(port, s.env.port),
-            Err(BindError::Io(error)) => panic!("expected PortInUse, got {error}"),
+            Err(other) => panic!("expected PortInUse, got {other}"),
             Ok(endpoint) => panic!("bound {} while the port was taken", endpoint.url()),
         }
         drop(held);
@@ -1651,6 +1654,7 @@ mod tests {
                 assert_eq!(error.to_string(), "this environment has no port");
             }
             Err(BindError::PortInUse(port)) => panic!("PortInUse({port})"),
+            Err(BindError::Unknown(id)) => panic!("Unknown({id})"),
             Ok(endpoint) => panic!("bound {}", endpoint.url()),
         }
     }

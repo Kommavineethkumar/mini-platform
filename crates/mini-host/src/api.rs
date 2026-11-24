@@ -168,6 +168,15 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .with_state(state)
 }
 
+/// Adds `/api/v1/environments` on a desktop host. The routes authenticate themselves (`Manager::routes`), the same
+/// way here as on every environment's endpoint.
+pub fn environments(app: Router, manager: Option<&std::sync::Arc<crate::environments::Manager>>) -> Router {
+    match manager {
+        Some(manager) => app.merge(manager.routes()),
+        None => app,
+    }
+}
+
 async fn api_not_found() -> ApiError {
     err(ErrorCode::NotFound, "No such endpoint.")
 }

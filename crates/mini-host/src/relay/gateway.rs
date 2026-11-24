@@ -104,6 +104,10 @@ pub async fn guard(State(state): State<S>, mut req: Request, next: Next) -> Resp
     if path.starts_with("/api/v1/relay") {
         return StatusCode::FORBIDDEN.into_response();
     }
+    // This computer's own environments: managed here only, never by a remote session or a link stream.
+    if path == "/api/v1/environments" || path.starts_with("/api/v1/environments/") {
+        return StatusCode::FORBIDDEN.into_response();
+    }
     if path == "/_relay/session" {
         if method != Method::POST {
             return StatusCode::METHOD_NOT_ALLOWED.into_response();
