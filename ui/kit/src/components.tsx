@@ -681,7 +681,9 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up 
     const m = popups();
     const el = ref.current;
     if (!m || !el || !closeRef.current) return;
-    return m.open({ el, label, close: (r: PopupReason) => { byPress.current = r === "outside"; closeRef.current?.(); } });
+    // Registered only with an `onClose`, which is also what draws the backdrop below, so the manager may keep it open
+    // when an app frame focuses itself (popup.ts, `backdrop`).
+    return m.open({ el, label, backdrop: true, close: (r: PopupReason) => { byPress.current = r === "outside"; closeRef.current?.(); } });
   }, []);
   useLayoutEffect(() => () => { if (byPress.current) shieldPress(); }, []);
   // Keep the menu inside the window: measure after layout and nudge it back.

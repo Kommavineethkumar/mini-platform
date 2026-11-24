@@ -36,6 +36,12 @@ export interface PopupSpec {
   /** Close it. Called at most once. */
   close(reason: PopupReason): void;
   label?: string;
+  /**
+   * The pop-up draws a backdrop over everything, app frames included (a `Popover`), so a person's click can only land on
+   * the backdrop. Only then is focus reaching an app frame without a recent Tab known to be the app's own doing; a pop-up
+   * without one (the Appearance panel) cannot tell that from a click into the frame and closes (ruling 22).
+   */
+  backdrop?: boolean;
 }
 
 export const FOCUS_POLL_MS = 400;
@@ -64,14 +70,14 @@ export function createPopupManager(env: PopupEnv) {
   const insideAny = (n: unknown) => entries.some((e) => e.el.contains(n));
   const asNode = (t: unknown) => t;
 
-  // An app's frame. A press inside it never reaches the shell, so focus moving into it is the person's doing only if
-  // the pointer is over it (a click there) or a Tab just moved it. Otherwise the app focused itself while it started
-  // (the Editor, the Terminal): the menu the person is using stays, and the keyboard comes back to it.
+  // An app's frame taking focus while every open pop-up has a backdrop. A press can then only land on the backdrop, so
+  // focus moving into the frame is the person's doing only if a Tab just moved it. Otherwise the app focused itself
+  // while it started (the Editor, the Terminal): the menu the person is using stays, and the keyboard comes back to it.
+  // Without a backdrop a click into the frame looks the same (the shell gets no event from it, and Chrome does not
+  // report `:hover` on an app's frame), so such a pop-up closes.
   const isFrame = (n: unknown) => (n as { tagName?: unknown } | null)?.tagName === "IFRAME";
-  const byPerson = (frame: unknown) => {
-    if (env.now() - tabAt <= TAB_MOVE_MS) return true;
-    try { return (frame as { matches?(sel: string): boolean }).matches?.(":hover") === true; } catch { return false; }
-  };
+  const appTookFocus = (n: unknown) =>
+    entries.length > 0 && entries.every((e) => e.backdrop === true) && isFrame(n) && env.now() - tabAt > TAB_MOVE_MS;
   const takeFocusBack = () => env.setTimeout(() => {
     const t = lastFocus;
     if (entries.length && t && t.isConnected !== false && t.focus) t.focus({ preventScroll: true });
@@ -122,14 +128,13 @@ export function createPopupManager(env: PopupEnv) {
     const t = ev.target;
     if (!t || t === env.doc || t === env.win) return;
     if (insideAny(asNode(t))) { lastFocus = t as unknown as FocusableLike; return; }
-    if (isFrame(t) && !byPerson(t)) { takeFocusBack(); return; }
+    if (appTookFocus(t)) { takeFocusBack(); return; }
     closeAll("focus");
   };
   // The window's own blur (an element's blur is not a reason). `nodeType` tells an element from a window.
   const onBlur = (ev: Event) => {
     if (ev.target !== env.win && typeof (ev.target as { nodeType?: unknown } | null)?.nodeType === "number") return;
-    const a = env.doc.activeElement;
-    if (entries.length && isFrame(a) && !byPerson(a)) { takeFocusBack(); return; }
+    if (appTookFocus(env.doc.activeElement)) { takeFocusBack(); return; }
     closeAll("blur");
   };
   const onVisibility = () => { if (env.doc.visibilityState === "hidden") closeAll("hidden"); };
@@ -137,8 +142,11 @@ export function createPopupManager(env: PopupEnv) {
   const onNav = () => closeAll("navigation");
   const tick = () => {
     const has = env.doc.hasFocus ? env.doc.hasFocus() : true;
-    if (has) hadFocus = true;
-    else if (hadFocus) closeAll("blur");
+    if (has) { hadFocus = true; return; }
+    if (!hadFocus) return;
+    // The same frame rule as the window's blur: the poll can fire before the focus return has run.
+    if (appTookFocus(env.doc.activeElement)) { takeFocusBack(); return; }
+    closeAll("blur");
   };
 
   function attach() {

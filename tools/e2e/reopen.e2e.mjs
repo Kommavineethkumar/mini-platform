@@ -309,6 +309,45 @@ try {
     await until("the menu closed on Escape", async () => (await menu.count()) === 0, 5000);
     must(await focusInMenuOrOpener(), `after Escape focus is on ${await focusOf(page)}, not the opener`);
   });
+  // The workspace menu is a Popover: its backdrop covers the frames, so a click there closes it as "outside". The
+  // Appearance panel (ui/shell/src/frame/QuickStyle.tsx) has no backdrop and registers with the same manager, so a click
+  // lands in the frame itself: the panel must close and leave the keyboard in the app.
+  const panel = page.getByRole("dialog", { name: "Appearance and layout" });
+  const openPanel = async () => {
+    await page.evaluate(() => { const a = document.activeElement; if (a && a !== document.body) a.blur(); });
+    await page.keyboard.press(`${process.platform === "darwin" ? "Meta" : "Control"}+Shift+L`);
+    await panel.waitFor({ timeout: 5000 });
+    const b = await panel.boundingBox();
+    await page.mouse.move(b.x + b.width / 2, b.y + 20); // the pointer over the panel, away from every app frame
+  };
+  // Today's behaviour for a backdrop-free pop-up, asserted so it cannot change unnoticed (ruling 22, open-items): the
+  // shell cannot tell an app focusing itself from a click into the frame, so the panel closes and the app keeps focus.
+  await check("panel (no backdrop, known limit): an app taking focus on its own closes the Appearance panel and focus stays in the app", async () => {
+    const ef = await paneFrame(page, editorId);
+    const input = ef.locator(".cm-content").first();
+    await openPanel();
+    await page.evaluate(() => { window.__e2eBlurs = 0; window.addEventListener("blur", () => { window.__e2eBlurs++; }); });
+    await input.evaluate((el) => el.focus());
+    await until("the panel closed when the Editor took focus", async () => (await panel.count()) === 0, 5000);
+    await sleep(500); // past the manager's focus poll: nothing may pull the keyboard back
+    must((await page.evaluate(() => window.__e2eBlurs)) >= 1, "the app's focus did not blur the shell's window, so this check proves nothing");
+    must(await page.evaluate(() => document.activeElement?.getAttribute("title") === "Editor"), `the shell took the keyboard back from the Editor (focus on ${await focusOf(page)})`);
+    must((await ef.locator(".cm-editor.cm-focused").count()) === 1, "the Editor lost its focused cursor after the panel closed");
+  });
+  await check("panel: a click inside an app frame closes the Appearance panel, and the Editor keeps focus and shows its cursor", async () => {
+    const ef = await paneFrame(page, editorId);
+    await openPanel();
+    const pb = await panel.boundingBox();
+    const box = await ef.locator(".cm-content").first().boundingBox();
+    const x = box.x + 30, y = box.y + 20;
+    must(!(x >= pb.x && x <= pb.x + pb.width && y >= pb.y && y <= pb.y + pb.height), "the click point is under the panel");
+    await page.mouse.click(x, y);
+    await until("the panel closed on a click inside the Editor", async () => (await panel.count()) === 0, 5000)
+      .catch(async (e) => { throw new Error(`${e.message} (focus on ${await focusOf(page)})`); });
+    await sleep(500); // past the manager's focus poll: nothing may pull the keyboard back
+    must(await page.evaluate(() => document.activeElement?.getAttribute("title") === "Editor"), `the shell took the keyboard back from the Editor (focus on ${await focusOf(page)})`);
+    must((await ef.locator(".cm-editor.cm-focused").count()) === 1, "the Editor does not show a focused cursor after the click");
+  });
 } catch (e) { failed++; log(`FAIL setup: ${String(e?.stack ?? e).slice(0, 900)}`); report.setupError = String(e?.message ?? e); }
 finally {
   if (failed || pageErrors.length) {
