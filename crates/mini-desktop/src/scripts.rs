@@ -594,14 +594,6 @@ mod tests {
     }
 
     #[test]
-    fn a_remote_init_script_does_not_contain_the_local_shell_token() {
-        let env = EnvInit { id: "env_0123456789ab", name: "Studio Mini", kind: "remote" };
-        let s = shell_init_script_for(&WindowInit { window_id: "main", pop: false, runtime_id: "rt_1" }, "wtok_remote", "http://127.0.0.1:53111", "linux", false, "n", false, &env);
-        assert!(!s.contains("msh_local_secret"));
-        assert!(!s.contains("127.0.0.1:7410"));
-    }
-
-    #[test]
     fn environment_names_are_escaped_in_the_init_script() {
         let env = EnvInit { id: "env_0123456789ab", name: "</script><script>alert(1)//\"", kind: "remote" };
         let s = shell_init_script_for(&WindowInit { window_id: "main", pop: false, runtime_id: "rt_1" }, "t", "h", "linux", false, "n", false, &env);

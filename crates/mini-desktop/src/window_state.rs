@@ -258,8 +258,10 @@ pub fn changed_workspace(payload: &serde_json::Map<String, serde_json::Value>) -
     (!ws.is_empty()).then(|| ws.to_string())
 }
 
-/// One pop-out that was open: what it showed and where it sat.
+/// One pop-out that was open: what it showed and where it sat. The environment it showed is its geometry's
+/// (`geometry.environment`, `None`: the running host), as for the main window.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(from = "OpenPopFile")]
 pub struct OpenPop {
     pub app_id: String,
     pub view_id: String,
@@ -268,9 +270,28 @@ pub struct OpenPop {
     #[serde(default)]
     pub title: String,
     pub geometry: WindowState,
-    /// The environment the pop-out showed (`None`: the running host). Older files have no such field.
-    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient_environment")]
-    pub environment: Option<EnvironmentId>,
+}
+
+/// [`OpenPop`] as read. The first build that remembered environments (commit 0c8b3224) wrote a pop-out's
+/// environment beside its geometry rather than in it; such a file still loads, read as leniently as the geometry's.
+#[derive(Deserialize)]
+struct OpenPopFile {
+    app_id: String,
+    view_id: String,
+    #[serde(default)]
+    params: Option<serde_json::Value>,
+    #[serde(default)]
+    title: String,
+    geometry: WindowState,
+    #[serde(default, deserialize_with = "lenient_environment")]
+    environment: Option<EnvironmentId>,
+}
+
+impl From<OpenPopFile> for OpenPop {
+    fn from(f: OpenPopFile) -> OpenPop {
+        let geometry = WindowState { environment: f.geometry.environment.or(f.environment), ..f.geometry };
+        OpenPop { app_id: f.app_id, view_id: f.view_id, params: f.params, title: f.title, geometry }
+    }
 }
 
 /// The pop-outs that are open, per workspace (`<profile>/windows-open.json`). Written whenever one opens, closes
@@ -454,7 +475,6 @@ mod tests {
             params: Some(serde_json::json!({ "note": "n_1" })),
             title: "Notes".into(),
             geometry: WindowState { width: 700.0, height: 500.0, x, y, maximized: false, environment: None },
-            environment: None,
         }
     }
 
@@ -463,9 +483,18 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let env = EnvironmentId::new("env_0123456789ab");
         let mut o = OpenPops::default();
-        o.set(POP_WORKSPACE, vec![OpenPop { environment: env, ..open_pop("notes", Some(10.0), Some(20.0)) }]);
+        let pop = open_pop("notes", Some(10.0), Some(20.0));
+        o.set(POP_WORKSPACE, vec![OpenPop { geometry: WindowState { environment: env, ..pop.geometry }, ..pop }]);
         o.save(dir.path());
-        assert_eq!(OpenPops::load(dir.path()).get(POP_WORKSPACE)[0].environment.map(|e| e.as_str().to_string()).as_deref(), Some("env_0123456789ab"));
+        assert_eq!(OpenPops::load(dir.path()).get(POP_WORKSPACE)[0].geometry.environment.map(|e| e.as_str().to_string()).as_deref(), Some("env_0123456789ab"));
+        let written = std::fs::read_to_string(OpenPops::path(dir.path())).unwrap();
+        assert_eq!(written.matches("env_0123456789ab").count(), 1, "{written}");
+
+        // a windows-open.json written by commit 0c8b3224 (the environment beside the geometry) still loads
+        let first = r#"{"version":1,"by_workspace":{"":[{"app_id":"notes","view_id":"main","title":"Notes","geometry":{"width":700.0,"height":500.0},"environment":"env_0123456789ab"},{"app_id":"notes","view_id":"main","title":"Notes","geometry":{"width":700.0,"height":500.0},"environment":"a/b"}]}}"#;
+        std::fs::write(OpenPops::path(dir.path()), first).unwrap();
+        let pops = OpenPops::load(dir.path());
+        assert_eq!(pops.get(POP_WORKSPACE).iter().map(|p| p.geometry.environment).collect::<Vec<_>>(), vec![env, None]);
 
         let main = WindowState { environment: env, ..WindowState::default() };
         main.save(dir.path());
@@ -477,7 +506,7 @@ mod tests {
         std::fs::write(OpenPops::path(dir.path()), old).unwrap();
         let pops = OpenPops::load(dir.path());
         assert_eq!(pops.get(POP_WORKSPACE).len(), 1);
-        assert_eq!(pops.get(POP_WORKSPACE)[0].environment, None);
+        assert_eq!(pops.get(POP_WORKSPACE)[0].geometry.environment, None);
         // and a window.json without the field, or with a local or malformed id, is local
         for body in [r#"{"width":1200.0,"height":800.0}"#, r#"{"width":1200.0,"height":800.0,"environment":"local"}"#, r#"{"width":1200.0,"height":800.0,"environment":"a/b"}"#, r#"{"width":1200.0,"height":800.0,"environment":7}"#] {
             std::fs::write(WindowState::path(dir.path()), body).unwrap();

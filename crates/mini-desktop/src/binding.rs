@@ -51,6 +51,12 @@ impl Binding {
         }
     }
 
+    /// The init script of a shell on this binding: the binding's own token and origin (for a remote environment, its
+    /// endpoint's window token and URL; the local shell token never reaches such a window).
+    pub fn init_script(&self, window: &crate::scripts::WindowInit<'_>, platform: &str, dev: bool, ipc_nonce: &str, vibrant: bool) -> String {
+        crate::scripts::shell_init_script_for(window, &self.token, &self.url, platform, dev, ipc_nonce, vibrant, &self.init())
+    }
+
     /// The title of a main window on this binding: unchanged (`local_title`) for local.
     pub fn main_title(&self, local_title: &str) -> String {
         if self.is_local() { local_title.to_owned() } else { format!("{}: Mini", self.name) }
@@ -66,8 +72,60 @@ pub enum OpenFor {
     Restore(EnvironmentId),
 }
 
-/// Where the outcome of an open goes: the window id, why it was opened, and the result. It posts to the event loop.
-pub type OpenedSink = Arc<dyn Fn(String, OpenFor, Result<Opened, BindError>) + Send + Sync>;
+/// Numbers a window's environment requests. Every explicit switch (to local too) and every launch restore takes the
+/// next number, and the outcome of an open applies only while its number is still the window's latest: a newer
+/// request supersedes every older one, whichever finishes first. This is also how the person's choice wins over a
+/// launch restore still in flight.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Generation(u64);
+
+impl Generation {
+    /// Take the next number for a new request, which supersedes the ones before it.
+    pub fn advance(&mut self) -> Generation {
+        self.0 += 1;
+        *self
+    }
+}
+
+/// An open in flight: why it was started, and the window's generation it was started under.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ticket {
+    pub why: OpenFor,
+    pub generation: Generation,
+}
+
+/// What to do with the outcome of an open.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Settle {
+    /// It is still the window's latest request: apply it.
+    Apply,
+    /// The window closed, or a newer request took over: change nothing (no rebuild, nothing remembered). `answer`
+    /// is the reply still owed to a shell that asked.
+    Drop { answer: Option<SwitchReply> },
+}
+
+/// Whether the outcome of `ticket` applies to its window, `latest` being the window's generation now (`None`: the
+/// window closed).
+pub fn settle(latest: Option<Generation>, ticket: Ticket) -> Settle {
+    match latest {
+        None => Settle::Drop { answer: None },
+        Some(latest) if latest == ticket.generation => Settle::Apply,
+        // A superseded switch is still answered, with `failed`, so the request does not hang. The shell has sent a
+        // newer request since, and that one's reply is the one it acts on. A restore asked nobody.
+        Some(_) => Settle::Drop { answer: matches!(ticket.why, OpenFor::Switch).then_some(SwitchReply::Failed) },
+    }
+}
+
+/// Whether a launch restore that succeeded switches its window, `pages` being the page views the window has now.
+/// Switching rebuilds the shell, which closes its pages, so a window that already shows pages stays on local for
+/// this run (and keeps the remembered environment for the next launch). An app that reopens pages by itself at
+/// launch (the Browser's tabs) counts too: such a window comes back on local when the open is slower than the app.
+pub fn restore_may_switch(pages: usize) -> bool {
+    pages == 0
+}
+
+/// Where the outcome of an open goes: the window id, its ticket, and the result. It posts to the event loop.
+pub type OpenedSink = Arc<dyn Fn(String, Ticket, Result<Opened, BindError>) + Send + Sync>;
 
 /// The desktop's view of the environments it can bind windows to.
 #[derive(Clone)]
@@ -82,12 +140,12 @@ pub struct Environments {
 impl Environments {
     /// Open environment `id` for window `win` on the runtime, never on the calling (main) thread; the outcome goes
     /// to [`Environments::opened`]. False (nothing started) when this Mini cannot open environments.
-    pub fn start_open(&self, win: &str, id: EnvironmentId, why: OpenFor) -> bool {
+    pub fn start_open(&self, win: &str, id: EnvironmentId, ticket: Ticket) -> bool {
         let Some(manager) = self.manager.clone() else { return false };
         let (opened, win) = (self.opened.clone(), win.to_owned());
         self.runtime.spawn(async move {
             let result = manager.open(id.as_str()).await;
-            opened(win, why, result);
+            opened(win, ticket, result);
         });
         true
     }
@@ -97,22 +155,17 @@ impl Environments {
 /// launch restore has not finished, or failed for a reason that may pass (the server is offline, a port is taken),
 /// shows local but still remembers its environment, so saving its state does not forget it and the next launch tries
 /// again. Only a choice of the person (a switch that took effect) or an environment that no longer exists changes it.
+/// Whether a restore is still in flight, or was overtaken by a switch, is the window's [`Generation`]'s business.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Remembered {
     stored: Option<EnvironmentId>,
-    /// The launch restore still in flight, if any.
-    restoring: Option<EnvironmentId>,
 }
 
 impl Remembered {
-    /// A window built at launch from what was stored: a remote id is to be restored.
-    pub fn launch(stored: Option<EnvironmentId>) -> Remembered {
-        Remembered { stored, restoring: stored }
-    }
-
-    /// A window that shows (and so remembers) `env` from the start, e.g. a new pop-out inheriting its opener's.
-    pub fn showing(env: Option<EnvironmentId>) -> Remembered {
-        Remembered { stored: env, restoring: None }
+    /// A window that remembers `stored`: what it shows from the start (a new pop-out inheriting its opener's), or
+    /// what a window built at launch on local is to restore.
+    pub fn new(stored: Option<EnvironmentId>) -> Remembered {
+        Remembered { stored }
     }
 
     /// What is written for the window (`window.json`, `windows-open.json`).
@@ -120,50 +173,49 @@ impl Remembered {
         self.stored
     }
 
-    pub fn restoring(&self) -> Option<EnvironmentId> {
-        self.restoring
+    /// The window now shows `env` (a switch, or a restore, took effect). True when what is remembered changed.
+    pub fn now_showing(&mut self, env: Option<EnvironmentId>) -> bool {
+        std::mem::replace(&mut self.stored, env) != env
     }
 
-    /// The person asked for another environment: a restore still in flight must not override that choice.
-    pub fn cancel_restore(&mut self) {
-        self.restoring = None;
+    /// The launch restore failed. An unknown environment is forgotten (the window is remembered as local); any other
+    /// failure (the server is offline, a port is taken) keeps the stored id for the next launch. True when what is
+    /// remembered changed.
+    pub fn restore_failed(&mut self, failure: &BindError) -> bool {
+        matches!(failure, BindError::Unknown(_)) && self.now_showing(None)
     }
+}
 
-    /// The window now shows `env` (a switch, or a restore, took effect).
-    pub fn now_showing(&mut self, env: Option<EnvironmentId>) {
-        *self = Remembered::showing(env);
-    }
+/// The answer to an `environment.switch` (`window.__MINI_SHELL__.environmentResult`). These are the only replies a
+/// shell gets; the detail of a failure goes to the log, never to the page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SwitchReply {
+    Ok,
+    PortInUse(u16),
+    /// No such environment: an unknown id, an id of the wrong shape, or a remote id asked of a Mini that cannot
+    /// open environments.
+    Unknown,
+    /// Anything else, including a shell that could not be rebuilt.
+    Failed,
+}
 
-    /// The launch restore of `id` ended. True when it still applies (the window should show the environment on
-    /// success); false when it was cancelled or superseded. An unknown environment is forgotten (the window is
-    /// remembered as local); any other failure keeps the stored id for the next launch.
-    pub fn restore_ended(&mut self, id: EnvironmentId, failure: Option<&BindError>) -> bool {
-        if self.restoring != Some(id) {
-            return false;
+impl SwitchReply {
+    pub fn of_bind_error(e: &BindError) -> SwitchReply {
+        match e {
+            BindError::PortInUse(port) => SwitchReply::PortInUse(*port),
+            BindError::Unknown(_) => SwitchReply::Unknown,
+            BindError::Io(_) => SwitchReply::Failed,
         }
-        self.restoring = None;
-        if matches!(failure, Some(BindError::Unknown(_))) {
-            self.stored = None;
-        }
-        true
     }
-}
 
-/// The answer to an `environment.switch` (`window.__MINI_SHELL__.environmentResult`).
-pub fn switch_ok() -> Value {
-    json!({ "ok": true })
-}
-
-pub fn switch_failed(code: &str, message: &str) -> Value {
-    json!({ "ok": false, "code": code, "message": message })
-}
-
-/// Why a switch did not happen, in the shell's words.
-pub fn bind_failure(e: &BindError) -> Value {
-    match e {
-        BindError::PortInUse(port) => switch_failed("port_in_use", &format!("Port {port} is in use by another program.")),
-        BindError::Unknown(_) => switch_failed("unknown_environment", "That environment no longer exists."),
-        BindError::Io(e) => switch_failed("unavailable", &format!("Mini could not open that environment: {e}")),
+    pub fn to_json(self) -> Value {
+        let failed = |code: &str, message: &str| json!({ "ok": false, "code": code, "message": message });
+        match self {
+            SwitchReply::Ok => json!({ "ok": true }),
+            SwitchReply::PortInUse(port) => failed("port_in_use", &format!("Port {port} is in use by another program.")),
+            SwitchReply::Unknown => failed("unknown", "That environment no longer exists."),
+            SwitchReply::Failed => failed("failed", "Couldn't open that environment."),
+        }
     }
 }
 
@@ -172,11 +224,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn port_in_use_is_reported_with_the_port() {
+    fn every_switch_reply_has_its_exact_code_and_message() {
+        assert_eq!(SwitchReply::Ok.to_json(), json!({ "ok": true }));
         assert_eq!(
-            bind_failure(&BindError::PortInUse(53111)),
+            SwitchReply::PortInUse(53111).to_json(),
             json!({ "ok": false, "code": "port_in_use", "message": "Port 53111 is in use by another program." })
         );
+        assert_eq!(SwitchReply::Unknown.to_json(), json!({ "ok": false, "code": "unknown", "message": "That environment no longer exists." }));
+        assert_eq!(SwitchReply::Failed.to_json(), json!({ "ok": false, "code": "failed", "message": "Couldn't open that environment." }));
+        assert_eq!(SwitchReply::of_bind_error(&BindError::PortInUse(53111)), SwitchReply::PortInUse(53111));
+        assert_eq!(SwitchReply::of_bind_error(&BindError::Unknown("env_0123456789ab".into())), SwitchReply::Unknown);
+        // The internal error never reaches the page.
+        let io = SwitchReply::of_bind_error(&BindError::Io(std::io::Error::other("secret detail at /Users/x")));
+        assert_eq!(io, SwitchReply::Failed);
+        assert!(!io.to_json().to_string().contains("secret"));
     }
 
     fn env(id: &str) -> EnvironmentId {
@@ -188,36 +249,77 @@ mod tests {
         let studio = env("env_0123456789ab");
         // Offline server or taken port: the window shows local, but saving it still writes the remote id.
         for failure in [BindError::PortInUse(53111), BindError::Io(std::io::Error::other("offline"))] {
-            let mut r = Remembered::launch(Some(studio));
-            assert_eq!(r.restoring(), Some(studio));
-            assert!(r.restore_ended(studio, Some(&failure)));
-            assert_eq!((r.saved(), r.restoring()), (Some(studio), None), "{failure}");
+            let mut r = Remembered::new(Some(studio));
+            assert!(!r.restore_failed(&failure));
+            assert_eq!(r.saved(), Some(studio), "{failure}");
         }
         // The environment was removed: the stored value is corrected to local.
-        let mut r = Remembered::launch(Some(studio));
-        assert!(r.restore_ended(studio, Some(&BindError::Unknown("env_0123456789ab".into()))));
+        let mut r = Remembered::new(Some(studio));
+        assert!(r.restore_failed(&BindError::Unknown("env_0123456789ab".into())));
         assert_eq!(r.saved(), None);
-        // Success keeps it, and the window then shows it.
-        let mut r = Remembered::launch(Some(studio));
-        assert!(r.restore_ended(studio, None));
-        assert_eq!(r.saved(), Some(studio));
+        // A switch changes it; showing what is already remembered does not.
+        assert!(r.now_showing(Some(studio)));
+        assert!(!r.now_showing(Some(studio)));
+        assert!(r.now_showing(None));
+    }
+
+    fn ticket(why: OpenFor, generation: Generation) -> Ticket {
+        Ticket { why, generation }
     }
 
     #[test]
-    fn a_switch_wins_over_a_restore_still_in_flight() {
-        let (studio, other) = (env("env_0123456789ab"), env("env_ba9876543210"));
-        let mut r = Remembered::launch(Some(studio));
-        r.cancel_restore();
-        r.now_showing(Some(other));
-        // The late restore outcome no longer applies, whatever it is, and the choice stays.
-        assert!(!r.restore_ended(studio, None));
-        assert!(!r.restore_ended(studio, Some(&BindError::Unknown("env_0123456789ab".into()))));
-        assert_eq!((r.saved(), r.restoring()), (Some(other), None));
-        // Local at launch: nothing to restore, and a stale outcome is ignored.
-        let mut l = Remembered::launch(None);
-        assert_eq!(l.restoring(), None);
-        assert!(!l.restore_ended(studio, None));
-        assert_eq!(Remembered::showing(Some(studio)).restoring(), None);
+    fn only_the_latest_request_of_a_window_applies() {
+        let studio = env("env_0123456789ab");
+        let failed = Settle::Drop { answer: Some(SwitchReply::Failed) };
+        // X, then local: local takes effect at once, and X arriving later changes nothing but is still answered.
+        let mut g = Generation::default();
+        let x = g.advance();
+        let _local = g.advance();
+        assert_eq!(settle(Some(g), ticket(OpenFor::Switch, x)), failed);
+        // A, then B, A arriving last: B applies, A is dropped (and answered), in either order of arrival.
+        let mut g = Generation::default();
+        let (a, b) = (g.advance(), g.advance());
+        assert_eq!(settle(Some(g), ticket(OpenFor::Switch, b)), Settle::Apply);
+        assert_eq!(settle(Some(g), ticket(OpenFor::Switch, a)), failed);
+        // A launch restore, then an explicit switch: the person's choice wins and the restore answers nobody.
+        let mut g = Generation::default();
+        let restore = g.advance();
+        assert_eq!(settle(Some(g), ticket(OpenFor::Restore(studio), restore)), Settle::Apply);
+        let switch = g.advance();
+        assert_eq!(settle(Some(g), ticket(OpenFor::Restore(studio), restore)), Settle::Drop { answer: None });
+        assert_eq!(settle(Some(g), ticket(OpenFor::Switch, switch)), Settle::Apply);
+        // A window that closed in the meantime: nothing to apply and nobody to answer.
+        assert_eq!(settle(None, ticket(OpenFor::Switch, switch)), Settle::Drop { answer: None });
+        assert_eq!(settle(None, ticket(OpenFor::Restore(studio), restore)), Settle::Drop { answer: None });
+    }
+
+    #[test]
+    fn a_restore_does_not_switch_a_window_that_shows_pages() {
+        assert!(restore_may_switch(0));
+        assert!(!restore_may_switch(1));
+        assert!(!restore_may_switch(12));
+    }
+
+    #[test]
+    fn a_remote_window_gets_the_endpoint_url_and_window_token_and_never_the_local_ones() {
+        let local = Binding::local("http://127.0.0.1:7410", "msh_local_secret");
+        let studio = mini_host::environments::Environment {
+            id: "env_0123456789ab".into(),
+            name: "Studio".into(),
+            address: "https://studio.example".into(),
+            scope: Default::default(),
+            port: 53111,
+            last_connected_at: None,
+        };
+        let remote = Binding::remote(Opened { url: "http://127.0.0.1:53111".into(), window_token: "wtok_remote".into(), env: studio }).unwrap();
+        let window = crate::scripts::WindowInit { window_id: "main", pop: false, runtime_id: "rt_1" };
+        let s = remote.init_script(&window, "linux", false, "n", false);
+        assert!(s.contains("token: \"wtok_remote\""), "{s}");
+        assert!(s.contains("hostUrl: \"http://127.0.0.1:53111\""), "{s}");
+        assert!(!s.contains("msh_local_secret") && !s.contains("127.0.0.1:7410"), "{s}");
+        // The same code gives a local window the local ones.
+        let l = local.init_script(&window, "linux", false, "n", false);
+        assert!(l.contains("token: \"msh_local_secret\"") && l.contains("hostUrl: \"http://127.0.0.1:7410\""), "{l}");
     }
 
     #[test]

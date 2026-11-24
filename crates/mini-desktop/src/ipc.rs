@@ -691,11 +691,9 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
             Ok(ShellIpc::OpenExternal(validate_external_url(url)?))
         }
         Some("environment.switch") => {
-            let id = v
-                .get("id")
-                .and_then(|x| x.as_str())
-                .filter(|s| is_environment_id(s))
-                .ok_or_else(|| MiniError::invalid("id must be an environment id."))?;
+            // Any string: an id of the wrong shape is answered `unknown` like any other id that names nothing (see
+            // `Native::switch_environment`), rather than dropped here unanswered. The body is already size-capped.
+            let id = v.get("id").and_then(|x| x.as_str()).ok_or_else(|| MiniError::invalid("id is required."))?;
             Ok(ShellIpc::EnvironmentSwitch { id: id.to_string() })
         }
         _ => Err(MiniError::invalid("Unknown message type.")),
@@ -836,16 +834,15 @@ mod tests {
 
     #[test]
     fn environment_switch_without_an_id_is_rejected() {
-        let long = format!(r#"{{"type":"environment.switch","id":"{}"}}"#, "a".repeat(MAX_ENVIRONMENT_ID + 1));
-        for bad in [
-            r#"{"type":"environment.switch"}"#,
-            r#"{"type":"environment.switch","id":""}"#,
-            r#"{"type":"environment.switch","id":7}"#,
-            r#"{"type":"environment.switch","id":"env/../x"}"#,
-            r#"{"type":"environment.switch","id":"a b"}"#,
-            long.as_str(),
-        ] {
+        for bad in [r#"{"type":"environment.switch"}"#, r#"{"type":"environment.switch","id":7}"#, r#"{"type":"environment.switch","id":null}"#] {
             assert!(parse(bad).is_err(), "{bad}");
+        }
+        // An id of the wrong shape still reaches the desktop, which answers it `unknown`.
+        let long = "a".repeat(MAX_ENVIRONMENT_ID + 1);
+        for id in ["", "env/../x", "a b", long.as_str()] {
+            let body = serde_json::json!({ "type": "environment.switch", "id": id }).to_string();
+            assert_eq!(parse(&body).unwrap(), ShellIpc::EnvironmentSwitch { id: id.into() }, "{id}");
+            assert!(!is_environment_id(id), "{id}");
         }
     }
 
