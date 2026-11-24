@@ -20,8 +20,8 @@ use crate::events::{Emitter, EventSink};
 use crate::ipc::{GrowEdge, StageOp, WindowRequest};
 use crate::magnet;
 use crate::registry::{WindowInfo, MAIN_WINDOW};
-use crate::binding::{bind_failure, switch_failed, switch_ok, Binding, Environments};
-use mini_host::environments::{BindError, Manager};
+use crate::binding::{bind_failure, switch_failed, switch_ok, Binding, Environments, OpenFor, Remembered};
+use mini_host::environments::BindError;
 use crate::window_state::{full_stage_width, grown_width, place_pop, plan_restore, pop_key, strip_width, EnvironmentId, MonitorRect, OpenPop, OpenPops, PopStates, POP_WORKSPACE, WindowState, MAX_POP_WINDOWS, MIN_HEIGHT, MIN_WIDTH, POP_MIN_HEIGHT, POP_MIN_WIDTH, STRIP_MIN_WIDTH};
 use crate::geometry::{self, Viewport};
 use crate::occlusion::{Effect, Occlusion, Shot};
@@ -457,6 +457,8 @@ struct WinCtx {
     full_width: Option<f64>,
     /// Where the shell comes from: local or a remote environment's endpoint. Pop-outs opened from here inherit it.
     binding: Binding,
+    /// The environment written to disk for this window, kept apart from `binding` (see [`Remembered`]).
+    remembered: Remembered,
 }
 
 impl WinCtx {
@@ -770,10 +772,10 @@ impl Native {
         #[allow(unused_mut)]
         let mut contexts = Contexts::new(profile);
 
-        // The main window reopens the environment it was on (or local, when that cannot be done).
+        // The main window opens on local at once; a remembered environment is opened in the background and the
+        // window switches to it when that succeeds (see `Native::start_restore`), so launch never waits on it.
         let local_title = window.title();
-        let binding = environments.restore(environment);
-        window.set_title(&binding.main_title(&local_title));
+        let binding = environments.local.clone();
         // Per-window secret the shell's init script (main frame only) adds to every IPC message.
         let ipc_nonce = crate::ipc::new_nonce();
         let main_runtime_id = crate::ipc::new_runtime_id();
@@ -810,7 +812,7 @@ impl Native {
         let mut windows = BTreeMap::new();
         windows.insert(
             MAIN_WINDOW.to_string(),
-            WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Main, occlusion: Occlusion::new(), viewport: Viewport::default(), full_width: None, binding },
+            WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Main, occlusion: Occlusion::new(), viewport: Viewport::default(), full_width: None, binding, remembered: Remembered::launch(environment) },
         );
 
         let shared = Shared::new(profile, registry.clone(), sink.clone());
@@ -1166,7 +1168,7 @@ impl Native {
     /// The main window's geometry as it is remembered (see [`capture_state`]); in the strip, its full-stage width.
     pub fn main_state(&self, last: WindowState) -> WindowState {
         let w = &self.windows[MAIN_WINDOW];
-        WindowState { environment: w.binding.env, ..remembered(capture_state(&w.window, last), w.full_width) }
+        WindowState { environment: w.remembered.saved(), ..remembered(capture_state(&w.window, last), w.full_width) }
     }
 
     /// Stage mode: shrink the window to the launcher strip, or bring back its full-stage width. The left edge and the
@@ -1282,12 +1284,21 @@ impl Native {
     /// The new window is on the environment of `from`.
     pub fn open_window(&mut self, target: &EventLoopWindowTarget<UserEvent>, req: &WindowRequest, from: &str) -> Result<Opened, String> {
         let binding = self.win(from).map_or_else(|| self.environments.local.clone(), |w| w.binding.clone());
-        self.open_window_placed(target, req, from, None, binding)
+        let remembered = Remembered::showing(binding.env);
+        self.open_window_placed(target, req, from, None, binding, remembered)
     }
 
     /// [`Native::open_window`], with the geometry to use when it is a restored window (else the one remembered for the view)
-    /// and the environment it is on. Only a window on the same environment is reused.
-    fn open_window_placed(&mut self, target: &EventLoopWindowTarget<UserEvent>, req: &WindowRequest, from: &str, placed: Option<WindowState>, binding: Binding) -> Result<Opened, String> {
+    /// and the environment it is on (and remembers). Only a window on the same environment is reused.
+    fn open_window_placed(
+        &mut self,
+        target: &EventLoopWindowTarget<UserEvent>,
+        req: &WindowRequest,
+        from: &str,
+        placed: Option<WindowState>,
+        binding: Binding,
+        remembered: Remembered,
+    ) -> Result<Opened, String> {
         let plan = resolve_pop_open(
             self.windows.iter().filter(|(_, w)| w.binding.env == binding.env).filter_map(|(id, w)| match &w.kind {
                 WinKind::Pop(p) => Some((id.as_str(), p.app_id.as_str(), p.view_id.as_str(), p.params.as_ref(), p.views.as_slice())),
@@ -1416,7 +1427,7 @@ impl Native {
             state: geometry,
             dirty: false,
         };
-        self.windows.insert(id.clone(), WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Pop(pop), occlusion: Occlusion::new(), viewport: Viewport::default(), full_width: None, binding });
+        self.windows.insert(id.clone(), WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Pop(pop), occlusion: Occlusion::new(), viewport: Viewport::default(), full_width: None, binding, remembered });
         // A new window opens in front.
         self.focused(&id);
         tracing::debug!(window = %id, app = %req.app_id, view = %req.view_id, "pop-out window opened");
@@ -1865,39 +1876,75 @@ impl Native {
         self.win(win).is_some_and(|w| w.occlusion.hiding())
     }
 
-    pub fn reload_main(&self) {
-        let _ = self.windows[MAIN_WINDOW].main.reload();
-    }
-
     /// `environment.switch` from window `win`'s shell. Local, the environment it is already on, and anything that
-    /// cannot be opened are answered here; for a remote environment the returned manager must open `id` off the
-    /// main thread, and the outcome comes back to [`Native::environment_opened`].
-    pub fn switch_environment(&mut self, win: &str, id: &str) -> Option<(Arc<Manager>, String)> {
-        let current = self.win(win)?.binding.env;
+    /// cannot be opened are answered here; a remote environment is opened off the main thread and the outcome comes
+    /// back to [`Native::environment_opened`]. Either way the person's choice wins over a launch restore in flight.
+    pub fn switch_environment(&mut self, win: &str, id: &str) {
+        let Some(w) = self.windows.get_mut(win) else { return };
+        w.remembered.cancel_restore();
+        let current = w.binding.env;
         if id == crate::ipc::LOCAL_ENVIRONMENT {
             self.run_in_shell_of(win, &scripts::environment_result_script(&switch_ok()));
             if current.is_some() {
-                self.rebind(win, self.environments.local.clone());
+                if !self.rebind(win, self.environments.local.clone()) {
+                    self.run_in_shell_of(win, &scripts::environment_result_script(&switch_failed("unavailable", "Mini could not load that environment.")));
+                }
+            } else if let Some(w) = self.windows.get_mut(win) {
+                // Already showing local after a failed restore: choosing local is now what is remembered.
+                w.remembered.now_showing(None);
             }
-            return None;
+            return;
         }
-        let failed = |code: &str, message: &str| Some(scripts::environment_result_script(&switch_failed(code, message)));
-        let refusal = match (EnvironmentId::remote(id), self.environments.manager.as_ref()) {
-            (None, _) => failed("unknown_environment", "That environment no longer exists."),
-            (Some(_), None) => failed("unavailable", "This Mini cannot open other environments."),
-            (Some(env), Some(_)) if current == Some(env) => Some(scripts::environment_result_script(&switch_ok())),
-            (Some(_), Some(manager)) => return Some((manager.clone(), id.to_owned())),
+        let failed = |code: &str, message: &str| scripts::environment_result_script(&switch_failed(code, message));
+        let reply = match EnvironmentId::remote(id) {
+            None => failed("unknown_environment", "That environment no longer exists."),
+            Some(env) if current == Some(env) => scripts::environment_result_script(&switch_ok()),
+            Some(env) if self.environments.start_open(win, env, OpenFor::Switch) => return,
+            Some(_) => failed("unavailable", "This Mini cannot open other environments."),
         };
-        if let Some(script) = refusal {
-            self.run_in_shell_of(win, &script);
-        }
-        None
+        self.run_in_shell_of(win, &reply);
     }
 
-    /// The end of a [`Native::switch_environment`]: answer the shell, then (on success) load the environment in its
-    /// window. A failure keeps the window where it is.
-    pub fn environment_opened(&mut self, win: &str, opened: Result<mini_host::environments::Opened, BindError>) {
-        if self.win(win).is_none() {
+    /// A window built at launch on local whose remembered environment is remote: open it in the background (the
+    /// outcome comes back to [`Native::environment_opened`]).
+    fn start_restore(&mut self, win: &str) {
+        let Some(id) = self.win(win).and_then(|w| w.remembered.restoring()) else { return };
+        if !self.environments.start_open(win, id, OpenFor::Restore(id)) {
+            // This Mini cannot open environments now; the window stays on local and keeps what it remembers.
+            if let Some(w) = self.windows.get_mut(win) {
+                w.remembered.cancel_restore();
+            }
+        }
+    }
+
+    /// Restore the main window's remembered environment, once the event loop runs.
+    pub fn start_main_restore(&mut self) {
+        self.start_restore(MAIN_WINDOW);
+    }
+
+    /// The end of an open started by [`Native::switch_environment`] or a launch restore. A switch answers the shell,
+    /// then (on success) loads the environment in its window; a failure keeps the window where it is. A restore
+    /// answers nobody: on success the window switches, on failure it stays on local (see [`Remembered::restore_ended`]
+    /// for what it remembers).
+    pub fn environment_opened(&mut self, win: &str, why: OpenFor, opened: Result<mini_host::environments::Opened, BindError>) {
+        let Some(w) = self.windows.get_mut(win) else { return };
+        if let OpenFor::Restore(id) = why {
+            if !w.remembered.restore_ended(id, opened.as_ref().err()) {
+                return;
+            }
+            match opened.map(Binding::remote) {
+                Ok(Some(binding)) => {
+                    self.rebind(win, binding);
+                }
+                Ok(None) => tracing::info!(window = %win, "the window stays on local: the environment's id is not valid"),
+                Err(e) => {
+                    tracing::info!(window = %win, environment = %id.as_str(), "the window stays on local: {e}");
+                    // An environment that is gone is no longer remembered: write that down for a pop-out now.
+                    if self.is_pop(win) {
+                        self.save_open_pops();
+                    }
+                }
+            }
             return;
         }
         let binding = match opened {
@@ -1913,14 +1960,16 @@ impl Native {
             return;
         };
         self.run_in_shell_of(win, &scripts::environment_result_script(&switch_ok()));
-        self.rebind(win, binding);
+        if !self.rebind(win, binding) {
+            self.run_in_shell_of(win, &scripts::environment_result_script(&switch_failed("unavailable", "Mini could not load that environment.")));
+        }
     }
 
     /// Rebuild window `win`'s shell on `binding`: its pages close (they belong to the shell it leaves), and a fresh
     /// webview loads the binding's shell with its token, IPC origin and a new nonce. The main window's title names
-    /// a remote environment. If the new shell cannot be built the window keeps the old one.
-    fn rebind(&mut self, win: &str, binding: Binding) {
-        let Some(w) = self.windows.get(win) else { return };
+    /// a remote environment. If the new shell cannot be built the window keeps the old one (false).
+    fn rebind(&mut self, win: &str, binding: Binding) -> bool {
+        let Some(w) = self.windows.get(win) else { return false };
         let (pop, runtime_id, url) = match &w.kind {
             WinKind::Main => (false, self.main_runtime_id.clone(), binding.url.clone()),
             WinKind::Pop(p) => {
@@ -1957,8 +2006,7 @@ impl Native {
             Ok(v) => v,
             Err(e) => {
                 tracing::warn!(window = %win, "could not rebuild the shell for another environment: {e}");
-                self.run_in_shell_of(win, &scripts::environment_result_script(&switch_failed("unavailable", "Mini could not load that environment.")));
-                return;
+                return false;
             }
         };
         window_chrome(&window, &main, pop);
@@ -1966,7 +2014,7 @@ impl Native {
         if !pop {
             window.set_title(&binding.main_title(&self.local_title));
         }
-        let Some(w) = self.windows.get_mut(win) else { return };
+        let Some(w) = self.windows.get_mut(win) else { return false };
         // Dropping the old webview removes it from the window; on Linux its overlay goes too.
         drop(std::mem::replace(&mut w.main, main));
         std::mem::swap(&mut w.layer, &mut layer);
@@ -1974,12 +2022,14 @@ impl Native {
         w.glass = Default::default();
         w.occlusion = Occlusion::new();
         w.viewport = Viewport::default();
+        w.remembered.now_showing(binding.env);
         w.binding = binding;
         let _ = self.windows[win].main.focus();
         if pop {
             self.save_open_pops();
         }
         tracing::debug!(window = %win, environment = ?self.windows[win].binding.env, "window switched environment");
+        true
     }
 
     /// Run a script in the main window's shell.
@@ -2565,7 +2615,7 @@ impl Native {
             return;
         }
         let mut open: Vec<(&String, &Pop, Option<EnvironmentId>)> =
-            self.windows.iter().filter_map(|(id, w)| if let WinKind::Pop(p) = &w.kind { Some((id, p, w.binding.env)) } else { None }).collect();
+            self.windows.iter().filter_map(|(id, w)| if let WinKind::Pop(p) = &w.kind { Some((id, p, w.remembered.saved())) } else { None }).collect();
         open.sort_by(|a, b| (a.0.len(), a.0).cmp(&(b.0.len(), b.0)));
         let set: Vec<OpenPop> = open
             .into_iter()
@@ -2593,11 +2643,14 @@ impl Native {
         self.open_pops_frozen = true;
         let monitors = monitor_rects(target);
         for (n, (pop, geometry)) in plan_restore(&saved, None, &monitors).into_iter().enumerate() {
-            // A pop-out whose environment is gone (or no longer opens) comes back on the running host.
-            let binding = self.environments.restore(pop.environment);
+            // Every pop-out comes back on the running host at once; its remembered environment is opened in the
+            // background and it switches when that succeeds.
             let req = WindowRequest { app_id: pop.app_id, view_id: pop.view_id, params: pop.params, title: pop.title, nonce: format!("restore_{n}"), new_instance: true, instance: None };
-            if let Err(e) = self.open_window_placed(target, &req, MAIN_WINDOW, Some(geometry), binding) {
-                tracing::debug!(app = %req.app_id, view = %req.view_id, "pop-out not restored: {e}");
+            let remembered = Remembered::launch(pop.environment);
+            match self.open_window_placed(target, &req, MAIN_WINDOW, Some(geometry), self.environments.local.clone(), remembered) {
+                Ok(opened) if !opened.reused => self.start_restore(&opened.window_id),
+                Ok(_) => {}
+                Err(e) => tracing::debug!(app = %req.app_id, view = %req.view_id, "pop-out not restored: {e}"),
             }
         }
         self.open_pops_frozen = false;

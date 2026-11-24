@@ -2,16 +2,12 @@
 
 use std::fmt;
 use std::sync::Arc;
-use std::time::Duration;
 
 use mini_host::environments::{BindError, Manager, Opened};
 use serde_json::{json, Value};
 
 use crate::scripts::EnvInit;
 use crate::window_state::EnvironmentId;
-
-/// How long a launch waits for a remembered environment's endpoint before the window opens on local.
-const LAUNCH_OPEN_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The shell a window loads. For local, the running host's URL and shell token; for a remote environment, its
 /// endpoint's URL and window token.
@@ -61,6 +57,18 @@ impl Binding {
     }
 }
 
+/// Why an environment is being opened for a window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenFor {
+    /// The window's shell asked (`environment.switch`): it is answered through `environmentResult`.
+    Switch,
+    /// The window came back at launch remembering this environment: nobody is answered.
+    Restore(EnvironmentId),
+}
+
+/// Where the outcome of an open goes: the window id, why it was opened, and the result. It posts to the event loop.
+pub type OpenedSink = Arc<dyn Fn(String, OpenFor, Result<Opened, BindError>) + Send + Sync>;
+
 /// The desktop's view of the environments it can bind windows to.
 #[derive(Clone)]
 pub struct Environments {
@@ -68,26 +76,76 @@ pub struct Environments {
     pub manager: Option<Arc<Manager>>,
     pub runtime: tokio::runtime::Handle,
     pub local: Binding,
+    pub opened: OpenedSink,
 }
 
 impl Environments {
-    /// The binding a restored window reopens: its remembered environment, or local when there is none, it is gone,
-    /// or its endpoint cannot start. Blocks the calling (main) thread for at most [`LAUNCH_OPEN_TIMEOUT`]; only
-    /// used while windows are being restored.
-    pub fn restore(&self, env: Option<EnvironmentId>) -> Binding {
-        let (Some(id), Some(manager)) = (env, self.manager.as_ref()) else { return self.local.clone() };
-        let opened = self.runtime.block_on(async { tokio::time::timeout(LAUNCH_OPEN_TIMEOUT, manager.open(id.as_str())).await });
-        match opened {
-            Ok(Ok(opened)) => Binding::remote(opened).unwrap_or_else(|| self.local.clone()),
-            Ok(Err(e)) => {
-                tracing::info!(environment = %id.as_str(), "the window opens on local: {e}");
-                self.local.clone()
-            }
-            Err(_) => {
-                tracing::info!(environment = %id.as_str(), "the window opens on local: the environment did not open in time");
-                self.local.clone()
-            }
+    /// Open environment `id` for window `win` on the runtime, never on the calling (main) thread; the outcome goes
+    /// to [`Environments::opened`]. False (nothing started) when this Mini cannot open environments.
+    pub fn start_open(&self, win: &str, id: EnvironmentId, why: OpenFor) -> bool {
+        let Some(manager) = self.manager.clone() else { return false };
+        let (opened, win) = (self.opened.clone(), win.to_owned());
+        self.runtime.spawn(async move {
+            let result = manager.open(id.as_str()).await;
+            opened(win, why, result);
+        });
+        true
+    }
+}
+
+/// The environment a window remembers on disk, kept apart from the one it shows ([`Binding::env`]). A window whose
+/// launch restore has not finished, or failed for a reason that may pass (the server is offline, a port is taken),
+/// shows local but still remembers its environment, so saving its state does not forget it and the next launch tries
+/// again. Only a choice of the person (a switch that took effect) or an environment that no longer exists changes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Remembered {
+    stored: Option<EnvironmentId>,
+    /// The launch restore still in flight, if any.
+    restoring: Option<EnvironmentId>,
+}
+
+impl Remembered {
+    /// A window built at launch from what was stored: a remote id is to be restored.
+    pub fn launch(stored: Option<EnvironmentId>) -> Remembered {
+        Remembered { stored, restoring: stored }
+    }
+
+    /// A window that shows (and so remembers) `env` from the start, e.g. a new pop-out inheriting its opener's.
+    pub fn showing(env: Option<EnvironmentId>) -> Remembered {
+        Remembered { stored: env, restoring: None }
+    }
+
+    /// What is written for the window (`window.json`, `windows-open.json`).
+    pub fn saved(&self) -> Option<EnvironmentId> {
+        self.stored
+    }
+
+    pub fn restoring(&self) -> Option<EnvironmentId> {
+        self.restoring
+    }
+
+    /// The person asked for another environment: a restore still in flight must not override that choice.
+    pub fn cancel_restore(&mut self) {
+        self.restoring = None;
+    }
+
+    /// The window now shows `env` (a switch, or a restore, took effect).
+    pub fn now_showing(&mut self, env: Option<EnvironmentId>) {
+        *self = Remembered::showing(env);
+    }
+
+    /// The launch restore of `id` ended. True when it still applies (the window should show the environment on
+    /// success); false when it was cancelled or superseded. An unknown environment is forgotten (the window is
+    /// remembered as local); any other failure keeps the stored id for the next launch.
+    pub fn restore_ended(&mut self, id: EnvironmentId, failure: Option<&BindError>) -> bool {
+        if self.restoring != Some(id) {
+            return false;
         }
+        self.restoring = None;
+        if matches!(failure, Some(BindError::Unknown(_))) {
+            self.stored = None;
+        }
+        true
     }
 }
 
@@ -119,6 +177,47 @@ mod tests {
             bind_failure(&BindError::PortInUse(53111)),
             json!({ "ok": false, "code": "port_in_use", "message": "Port 53111 is in use by another program." })
         );
+    }
+
+    fn env(id: &str) -> EnvironmentId {
+        EnvironmentId::remote(id).unwrap()
+    }
+
+    #[test]
+    fn a_failed_restore_keeps_the_stored_environment_unless_it_is_gone() {
+        let studio = env("env_0123456789ab");
+        // Offline server or taken port: the window shows local, but saving it still writes the remote id.
+        for failure in [BindError::PortInUse(53111), BindError::Io(std::io::Error::other("offline"))] {
+            let mut r = Remembered::launch(Some(studio));
+            assert_eq!(r.restoring(), Some(studio));
+            assert!(r.restore_ended(studio, Some(&failure)));
+            assert_eq!((r.saved(), r.restoring()), (Some(studio), None), "{failure}");
+        }
+        // The environment was removed: the stored value is corrected to local.
+        let mut r = Remembered::launch(Some(studio));
+        assert!(r.restore_ended(studio, Some(&BindError::Unknown("env_0123456789ab".into()))));
+        assert_eq!(r.saved(), None);
+        // Success keeps it, and the window then shows it.
+        let mut r = Remembered::launch(Some(studio));
+        assert!(r.restore_ended(studio, None));
+        assert_eq!(r.saved(), Some(studio));
+    }
+
+    #[test]
+    fn a_switch_wins_over_a_restore_still_in_flight() {
+        let (studio, other) = (env("env_0123456789ab"), env("env_ba9876543210"));
+        let mut r = Remembered::launch(Some(studio));
+        r.cancel_restore();
+        r.now_showing(Some(other));
+        // The late restore outcome no longer applies, whatever it is, and the choice stays.
+        assert!(!r.restore_ended(studio, None));
+        assert!(!r.restore_ended(studio, Some(&BindError::Unknown("env_0123456789ab".into()))));
+        assert_eq!((r.saved(), r.restoring()), (Some(other), None));
+        // Local at launch: nothing to restore, and a stale outcome is ignored.
+        let mut l = Remembered::launch(None);
+        assert_eq!(l.restoring(), None);
+        assert!(!l.restore_ended(studio, None));
+        assert_eq!(Remembered::showing(Some(studio)).restoring(), None);
     }
 
     #[test]
