@@ -368,6 +368,26 @@ describe("ReaderSession.findInPages", () => {
     expect(kept.get(6)!.hits).toHaveLength(0);
   });
 
+  it("drops what it kept of pages beyond the stop page when an earlier page arrives and passes the cap", async () => {
+    // Saved at page 3 of 4, so pages are read 3, 2, 4, 1. Page 1 holds 400 matches, the others 100 each.
+    h.files.set("${workspace}/k.pdf", Buffer.from("%PDF-").toString("base64"));
+    h.library.push({ path: "k.pdf", page: 3, pages: 4 });
+    const { doc, release } = textDoc([...needlePages(1, 400), ...needlePages(4, 100).slice(1)], { held: true });
+    h.openPdf.mockImplementationOnce(async () => doc);
+    const s = new ReaderSession();
+    await s.openPath("k.pdf");
+    release(3, 2, 4);
+    await untilSearched(s, 3);
+    expect(s.findInPages("needle", any).truncated).toBe(false);
+    const memo = () => (s as unknown as { findMemo: { pages: Map<number, unknown> } }).findMemo.pages;
+    expect([...memo().keys()]).toEqual([2, 3, 4]);
+    release(1);
+    await s.ensureModel();
+    expect(s.findInPages("needle", any)).toMatchObject({ truncated: true });
+    // 400 + 100 + 100 passes 500 at page 3: page 4 can never be returned, so what was kept of it goes.
+    expect([...memo().keys()]).toEqual([1, 2, 3]);
+  });
+
   it("does not hold every match of a one-letter query on a long book", async () => {
     // Pages of 600 lines "needle p.i": "e" matches 3 times a line, 1 800 times a page, so page 1 alone passes the cap.
     const s = await openDoc(textDoc(needlePages(3, 600)).doc);
