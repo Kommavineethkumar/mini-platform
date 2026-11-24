@@ -5,6 +5,9 @@
     "name": "Pearl",
     "material": "solid",
     "radius": 1.35,
+    "layout": {
+      "sidebar": "hidden"
+    },
     "tokens": {
       "light": {
         "ground": "#eceef2",

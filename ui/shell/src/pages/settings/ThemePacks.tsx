@@ -3,8 +3,17 @@
 // (state/themePack.ts); when it fails, every reason is listed under the row and nothing changes.
 import { useRef, useState } from "preact/hooks";
 import { Button, Select } from "@mini/kit";
-import { BUILTIN_PACKS, addUserPack, dropUserPack, isUserPack, packById, packFile, setThemePack, themePackPref, userPacks } from "../../state/themePack";
+import { BUILTIN_PACKS, addUserPack, dropUserPack, isUserPack, packById, packFile, themePackPref, userPacks } from "../../state/themePack";
+import { setDensity } from "../../state/appearance";
+import { choosePack, type LayoutSetters } from "../../state/packLayout";
+import { sidebarCollapsed, sidebarHidden } from "../../state/store";
 import { Setting } from "./SettingsUi";
+
+/** A pack's layout goes through the same signals and setter as the Sidebar and Density rows. */
+const live: LayoutSetters = {
+  sidebar: (mode) => { sidebarHidden.value = mode === "hidden"; sidebarCollapsed.value = mode === "rail"; },
+  density: setDensity,
+};
 
 /** The Select's value for "no pack": a pack id is never empty, so this cannot collide with one. */
 const NO_PACK = "";
@@ -18,7 +27,7 @@ export async function addPackFile(file: { size: number; text(): Promise<string> 
   try { raw = JSON.parse(await file.text()); } catch { return ["the file is not JSON"]; }
   const r = addUserPack(raw);
   if (!r.ok) return r.errors;
-  setThemePack(r.pack.id);
+  choosePack(r.pack.id, live);
   return [];
 }
 
@@ -39,11 +48,11 @@ export function ThemePackSetting() {
   const open = async (file: File | undefined) => { if (file) setErrors(await addPackFile(file)); };
   return (
     <>
-      <Setting id="theme-pack" title="Theme pack" sub="A set of colours for Mini and its apps."
-        help="A pack recolours the sidebar, the top bar, Mini's own pages and the apps, in light and in dark. Your accent colour, Increase contrast and Liquid Glass still apply on top of a pack. To make your own, save a pack as a file, change its id, name and colours, and add it here."
+      <Setting id="theme-pack" title="Theme pack" sub="Colours for Mini and its apps, and where the sidebar sits."
+        help="A pack recolours the sidebar, the top bar, Mini's own pages and the apps, in light and in dark. Your accent colour, Increase contrast and Liquid Glass still apply on top of a pack. Choosing a pack also sets the sidebar the way the pack was drawn, once; you can change it afterwards. To make your own, save a pack as a file, change its id, name and colours, and add it here."
         control={
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
-            <Select<string> label="Theme pack" width={180} value={chosen ?? NO_PACK} onChange={(v) => { setErrors([]); setThemePack(v === NO_PACK ? null : v); }}
+            <Select<string> label="Theme pack" width={180} value={chosen ?? NO_PACK} onChange={(v) => { setErrors([]); choosePack(v === NO_PACK ? null : v, live); }}
               options={[{ value: NO_PACK, label: "Mini" }, ...BUILTIN_PACKS.map((p) => ({ value: p.id, label: p.name })), ...own.map((p) => ({ value: p.id, label: `${p.name} (yours)` }))]} />
             <Button size="sm" onClick={() => input.current?.click()}>Add a theme file…</Button>
             {pack && <Button size="sm" onClick={() => saveFile(`${pack.id}.theme.json`, `${JSON.stringify(packFile(pack), null, 2)}\n`)}>Save as a file</Button>}

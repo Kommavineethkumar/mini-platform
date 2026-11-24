@@ -5,6 +5,9 @@
     "name": "Spine",
     "material": "solid",
     "radius": 0.5,
+    "layout": {
+      "sidebar": "rail"
+    },
     "tokens": {
       "light": {
         "ground": "#ffffff",

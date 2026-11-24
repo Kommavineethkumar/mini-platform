@@ -5,6 +5,9 @@
     "name": "Dial",
     "material": "solid",
     "radius": 0.85,
+    "layout": {
+      "sidebar": "hidden"
+    },
     "tokens": {
       "light": {
         "ground": "#f4f4f2",

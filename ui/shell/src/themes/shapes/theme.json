@@ -5,6 +5,9 @@
     "name": "Shapes",
     "material": "solid",
     "radius": 1.5,
+    "layout": {
+      "sidebar": "full"
+    },
     "tokens": {
       "light": {
         "ground": "#fbfaf5",

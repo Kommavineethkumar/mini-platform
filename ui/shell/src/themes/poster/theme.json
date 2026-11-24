@@ -5,6 +5,9 @@
     "name": "Poster",
     "material": "solid",
     "radius": 0,
+    "layout": {
+      "sidebar": "full"
+    },
     "tokens": {
       "light": {
         "ground": "#ffffff",

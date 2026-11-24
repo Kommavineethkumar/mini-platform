@@ -5,6 +5,9 @@
     "name": "Night",
     "material": "solid",
     "radius": 1,
+    "layout": {
+      "sidebar": "rail"
+    },
     "tokens": {
       "light": {
         "ground": "#eaeff5",

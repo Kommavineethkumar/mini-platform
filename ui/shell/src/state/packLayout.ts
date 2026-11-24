@@ -1,0 +1,24 @@
+// A theme pack's layout (tier 2, first part): where the sidebar sits and how tight the controls are. It is applied once, at
+// the moment a person chooses the pack, through the same signals and setters the Settings rows use — the way a Look is
+// applied (state/looks.ts). After that the settings are the person's again: changing one does not fight the pack, and
+// choosing "Mini" does not undo them. A hidden sidebar keeps its hover reveal and its shortcut, so a pack cannot lock
+// anyone out of the app list.
+// Leaf module: the caller passes the setters (the Settings row passes the store's), so this file imports no store.
+import { packById, setThemePack, type PackDensity, type PackLayout, type PackSidebar } from "./themePack";
+
+/** The setters a layout is applied through. */
+export interface LayoutSetters { sidebar(mode: PackSidebar): void; density(d: PackDensity): void }
+
+/** Apply the parts a pack names; a part it leaves out is left as the person has it. */
+export function applyPackLayout(layout: PackLayout, to: LayoutSetters): void {
+  if (layout.sidebar) to.sidebar(layout.sidebar);
+  if (layout.density) to.density(layout.density);
+}
+
+/** Choose a pack as a person does in Settings: its colours go on, and its layout is applied once. */
+export function choosePack(id: string | null, to: LayoutSetters): boolean {
+  if (!setThemePack(id)) return false;
+  const pack = packById(id);
+  if (pack) applyPackLayout(pack.layout, to);
+  return true;
+}
