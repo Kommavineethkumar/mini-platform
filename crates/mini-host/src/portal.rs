@@ -1090,7 +1090,8 @@ pub fn effects_of(events: &[OrgEvent]) -> Effects {
     for e in events {
         let (area, rest) = e.action.split_once('.').unwrap_or((e.action.as_str(), ""));
         match area {
-            "task" | "board" => fx.tasks = true,
+            // milestones and project updates are read beside tasks (Roadmap, project sheet), so they share its scope
+            "task" | "board" | "milestone" | "project_update" => fx.tasks = true,
             "snapshot" => fx.snapshots = true,
             "member" => {
                 fx.members = true;
@@ -1840,6 +1841,9 @@ mod tests {
     fn actions_map_to_the_caches_they_stale() {
         let fx = effects_of(&[ev("task.move", Some("ws_1"), Some("prj_1")), ev("task.comment", Some("ws_1"), None)]);
         assert_eq!((fx.scopes(), fx.workspaces.len(), fx.projects.len()), (vec!["tasks"], 1, 1));
+        for action in ["milestone.created", "milestone.deleted", "project_update.created", "project_update.deleted"] {
+            assert_eq!(effects_of(&[ev(action, Some("ws_1"), Some("prj_1"))]).scopes(), vec!["tasks"], "{action}");
+        }
         assert_eq!(effects_of(&[ev("snapshot.delete", None, None)]).scopes(), vec!["snapshots"]);
         assert_eq!(effects_of(&[ev("member.role", None, None)]).scopes(), vec!["members", "tree"]);
         assert_eq!(effects_of(&[ev("workspace.members", Some("ws_1"), None)]).scopes(), vec!["members", "tree"]);

@@ -4,7 +4,7 @@ import { useEffect, useState } from "preact/hooks";
 import { Button, Dialog, Field, IconButton, KV, Pill, Section, SegBar, Select, Sheet, Tabs, TextArea, Who, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Note, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
-import { useLive, useSession } from "../session";
+import { useSession } from "../session";
 import {
   HEALTH, HEALTH_FROM_LABEL, HEALTH_KIND, HEALTH_LABEL, PROJECT_STATUSES, STATUS_KIND, STATUS_LABEL, canDeleteUpdate, canEditProject, canPostUpdate, dueText,
   isBotTask, isHealth, isOverdue, milestoneErrors, milestoneOverdue, milestonePct, projectPatch, sortMilestones, updateErrors, UPDATE_MAX_BODY, type ProjectRow,
@@ -175,8 +175,7 @@ function UpdateBody({ u }: { u: ProjectUpdate }) {
 
 function CheckIns({ row, onChanged }: { row: ProjectRow; onChanged: () => Promise<void> }) {
   const s = useSession();
-  const res = useResource(() => api.projectUpdates(row.projectId!), [row.projectId]);
-  useLive(["tasks", "tree"], () => res.reload());
+  const res = useResource(() => api.projectUpdates(row.projectId!), [row.projectId], false, ["tasks", "tree"]);
   const [writing, setWriting] = useState(false);
   const may = canPostUpdate(row, s.role);
   const missing = res.error && api.isMissingRoute(res.error);
@@ -281,8 +280,7 @@ function MilestoneBar({ m }: { m: Milestone }) {
 }
 
 function Milestones({ row, today, onChanged }: { row: ProjectRow; today: string; onChanged: () => Promise<void> }) {
-  const res = useResource(() => api.milestones(row.projectId!), [row.projectId]);
-  useLive(["tasks", "tree"], () => res.reload());
+  const res = useResource(() => api.milestones(row.projectId!), [row.projectId], false, ["tasks", "tree"]);
   const [editing, setEditing] = useState<{ m?: Milestone } | null>(null);
   const [busy, wrap] = useBusy();
   const may = row.manages;

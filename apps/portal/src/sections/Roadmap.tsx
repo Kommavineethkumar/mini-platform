@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, Pill } from "@mini/kit";
 import * as api from "../portal";
 import { LoadingRows, Note, useResource, useWidth } from "../kitx";
-import { useLive } from "../session";
 import { HEALTH_KIND, HEALTH_LABEL, STATUS_LABEL, type ProjectRow } from "../projects";
 import { agenda, buildRoadmap, dayNum, markWords, moveFocus, pctAt, type RoadmapMark, type Tone } from "../roadmap";
 import type { Milestone } from "../types";
@@ -30,8 +29,7 @@ async function loadMilestones(rows: ProjectRow[]): Promise<Map<string, Milestone
 
 export function Roadmap({ rows, today, onOpen }: { rows: ProjectRow[]; today: string; onOpen: (key: string, tab?: "overview" | "milestones") => void }) {
   const idsKey = rows.filter((r) => r.kind === "project").map((r) => r.key).join("|");
-  const res = useResource(() => loadMilestones(rows), [idsKey]);
-  useLive(["tasks", "tree"], () => res.reload());
+  const res = useResource(() => loadMilestones(rows), [idsKey], false, ["tasks", "tree"]);
   const map = useMemo(() => buildRoadmap(rows, res.data ?? new Map(), today), [rows, res.data, today]);
   const [ref, width] = useWidth<HTMLDivElement>();
   const narrow = width > 0 && width < NARROW;

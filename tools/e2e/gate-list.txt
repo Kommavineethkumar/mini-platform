@@ -44,6 +44,11 @@ phone-review.e2e.mjs
 # or 16 for 10 changes in 2 s (after-fix counts 4/4/4 and 13/16/13, docs/release/wave-2-log.md). 8 of 8 and exit 0 on
 # three real-binary runs with these bounds. Chrome is shut down about 30 s after it launches here (EVIDENCE.md SH-28), so each run uses its own.
 portal-refresh-cost.e2e.mjs
+# Added in wave 2 Task 8: Portal live refresh per screen (Home, Projects cards and roadmap, the project sheet's
+# Milestones, Check-ins and Home, Shared live within 3 s; People and Approvals' blocked decisions only after a
+# navigation, the known issue in docs/release/open-items.md), plus a hidden tab, offline, and another-scope case.
+# 14 of 14 and exit 0 on two real-binary runs (docs/release/wave-2-log.md). Each case uses its own Chrome (SH-28).
+portal-live.e2e.mjs
 portfolio.e2e.mjs
 private-catalog.e2e.mjs
 project-move.e2e.mjs

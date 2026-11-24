@@ -7,7 +7,7 @@ import * as api from "../portal";
 import { mini } from "../host";
 import { ImportProjectDialog } from "./ProjectMove";
 import { EmptyState, LoadingRows, Note, Page, SearchBox, toast, useResource, PageHead } from "../kitx";
-import { useLive, useSession, type Session } from "../session";
+import { useSession, type Session } from "../session";
 import { HEALTH_KIND, HEALTH_LABEL, STATUS_KIND, STATUS_LABEL, boardContext, dueText, filterRows, isoDay, rollupProjects, sortRows, summaryMap, tasksOf, totals, type ProjectRow, type RowScope, type RowSort } from "../projects";
 import { bare, fmtDate, plural } from "../util";
 import { AccessNotices, ProjectUnavailable } from "./AccessNotices";
@@ -40,20 +40,18 @@ export function Projects() {
   const today = isoDay();
   const [importing, setImporting] = useState(false);
   const wsKey = s.org.workspaces.map((w) => `${w.id}:${w.projects.length}`).join("|");
-  const tasks = useResource(() => api.orgTasks(org), [org]);
+  const tasks = useResource(() => api.orgTasks(org), [org], false, ["tasks"]);
   // Extra project fields (description, status, target date, lead) when the portal sends them; a failure only loses those.
   const extra = useResource(async () => {
     const lists = await Promise.all(s.org.workspaces.map((w) => api.projects(bare(w.id)).catch(() => [] as Project[])));
     return new Map(lists.flat().map((p) => [bare(p.id), p]));
-  }, [org, wsKey]);
+  }, [org, wsKey], false, ["tree"]);
   // Server rollups (migration 9). `undefined` from a portal without the route: the tasks are rolled up here instead.
   const summaries = useResource(async () => {
     const lists = await Promise.all(s.org.workspaces.map((w) => api.projectSummaries(bare(w.id)).catch(() => null)));
     const got = lists.filter((l): l is ProjectSummary[] => l !== null);
     return got.length ? summaryMap(got.flat()) : undefined;
-  }, [org, wsKey]);
-  useLive(["tasks"], () => Promise.all([tasks.reload(), summaries.reload()]));
-  useLive(["tree"], () => Promise.all([extra.reload(), summaries.reload()]));
+  }, [org, wsKey], false, ["tasks", "tree"]);
 
   const [q, setQ] = useState("");
   const [scope, setScope] = useState<RowScope>("all");

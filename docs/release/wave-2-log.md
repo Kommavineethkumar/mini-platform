@@ -253,3 +253,32 @@ The four GETs of one flush, all at +415 ms: `/orgs/{org}/notifications` from the
 The script now fails above 4 GETs for one change and 16 for the burst, and it is in `tools/e2e/gate-list.txt`. Three runs with the bounds, invoked as the gate invokes it, passed 8 of 8 with exit 0: 4, 4, 4 with 16, 13, 13; 4, 4, 4 with 13, 16, 13; 4, 4, 4 with 13, 13, 13.
 
 Not measured: a project screen (only Home is scripted), and a slow server. Resources on other screens declare no scopes and still reload on every flush.
+
+## Task 8: Portal live refresh on every screen and in the desktop app (2026-11-24)
+
+**Re-runs before any change (HEAD 8e5b605f).** A fresh cargo target (`CARGO_INCREMENTAL=0`, 323 crates compiled), `cargo build --locked -p mini && pnpm build`, then on that binary:
+
+| Script | Result |
+|---|---|
+| `tools/e2e/partner-review.e2e.mjs` (the existing live-refresh proof; not re-run after Task 7's fix until now) | 10/10 checks ok, exit 0, including "a server-side change appears on Alice's open Portal Home without a reload" |
+| `tools/e2e/portal-refresh-cost.e2e.mjs`, run 1 | 8/8 ok, exit 0; one change 4, 4, 4; 10 changes 13, 13, 13 |
+| `tools/e2e/portal-refresh-cost.e2e.mjs`, run 2 | 8/8 ok, exit 0; one change 4, 4, 4; 10 changes 13, 13, 13 |
+| `tools/e2e/portal-refresh-cost.e2e.mjs`, run 3 | 8/8 ok, exit 0; one change 4, 4, 4; 10 changes 13, 13, 13 |
+
+**Cause found.** Every flush reloaded the open screen, but a change to a milestone or a project update never caused a flush: `effects_of` in `crates/mini-host/src/portal.rs` mapped no scope for `milestone.*` and `project_update.*`, so Roadmap and the project sheet's Milestones and Check-ins tabs had nothing to refresh on. People and Approvals' blocked decisions cannot refresh live for a different reason: the Portal's event feed (`crates/mini-portal/src/events.rs`) carries no member, invite, escalation or decision events, so the host is never told. Ruling 19: that is a privacy decision for the owner, so `events.rs` is not changed and both are recorded as known issues.
+
+**Changes.**
+- `crates/mini-host/src/portal.rs`: `milestone.created/updated/deleted` and `project_update.created/updated/deleted` map to `tasks` (the scope these screens already read); a unit test case in `actions_map_to_the_caches_they_stale` covers them.
+- `apps/portal/src/sections/Projects.tsx`, `Roadmap.tsx`, `ProjectSheet.tsx`, `ProjectHome.tsx`, `Shared.tsx`: each resource declares `live` (its scopes) in place of a separate `useLive` reload, the shape Task 7 used on Home (ruling 19, item 3).
+- `tools/e2e/portal-live.e2e.mjs` (new, in `tools/e2e/gate-list.txt`): opens each screen in Chrome, makes one change through a second session (Alice's Portal API token), and checks it is shown within 3000 ms with no frame navigation, or, for the two known issues, not shown within 3000 ms and shown after a navigation. On Shared it also checks a hidden tab, an offline page and a change in another scope.
+
+**Results after the change** (same binary build, rebuilt after the change):
+
+| Script | Result |
+|---|---|
+| `portal-live.e2e.mjs`, run 1 | 12/14; two script faults (the project sheet's Home case changed a report the screen does not list; the another-scope case counted GETs from before the change). Both fixed in the script. |
+| `portal-live.e2e.mjs`, runs 2, 3, 4 | 14/14, exit 0 each. Live in 417 to 432 ms: Home, Projects cards, Projects roadmap, project sheet Milestones, Check-ins and Home, Shared. Hidden tab catches up 420 to 424 ms after showing; offline catches up 514 to 521 ms after the network returns; a task change sends one notifications GET and no snapshots GET. People and Approvals not shown within 3000 ms, shown 664 to 699 ms after a navigation (known issue). |
+| `partner-review.e2e.mjs` | 10/10, exit 0 |
+| `portal-refresh-cost.e2e.mjs`, runs 1 to 3 | 8/8, exit 0 each; one change 4, 4, 4 each; 10 changes 13, 16, 13 / 13, 13, 16 / 16, 13, 13 (before: 13 every run). The bound is 16, so this passes; 16 is three more GETs than before in one of three bursts per run. Cause not known: this script stays on Home, whose code Task 8 did not change, and its burst makes only task changes. A guess, not checked: the 10 changes split into one more flush. Not investigated further. |
+
+**Desktop app.** Not verified. Read from code: `Ready::shell_eval` (`crates/mini-desktop/src/app.rs`) evaluates in the shell document only, and Portal runs in an app iframe sandboxed without `allow-same-origin` (`ui/shell/src/frame/AppFrame.tsx`), so a script cannot read Portal's DOM from the shell; `crates/mini-desktop/src/auto_mac.rs` attaches only to native Browser pages and has never run on a Mac; `tools/desktop-check.sh` is Linux only. No manual walk was done; steps for a person are in `docs/release/open-items.md`.
