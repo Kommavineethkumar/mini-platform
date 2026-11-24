@@ -1,6 +1,6 @@
 // Find on one page: locate a query in the page's text items and say where each match sits inside the items.
 // The text comes from the PDF and the query from the reader's typing; both are untrusted, and nothing here throws.
-import { fold } from "../reading/queries";
+import { fold, stripAccents } from "../reading/queries";
 
 export interface FindOptions { matchCase: boolean; wholeWord: boolean }
 /** One page's pdf.js text items in order (items whose `str` is undefined left out), and whether a line ends after each. */
@@ -45,12 +45,12 @@ interface PageText {
 }
 
 /**
- * The search form of one code point. Unless matching case, it is folded, and a combining mark that follows a
- * character (not white space, not the start) folds to nothing so that it belongs to that character.
+ * The search form of one code point: accents stripped, and lower-cased unless matching case. A combining mark that
+ * follows a character (not white space, not the start) has no form, so that it belongs to that character.
  */
 function searchForm(ch: string, cp: number, followsChar: boolean, matchCase: boolean): string {
-  if (matchCase) return ch;
-  return isMark(cp) && followsChar ? "" : fold(ch);
+  if (isMark(cp) && followsChar) return "";
+  return matchCase ? stripAccents(ch) : fold(ch);
 }
 
 function readPage(items: PageItems, matchCase: boolean): PageText {
@@ -172,8 +172,8 @@ function snippetOf(page: PageText, first: number, last: number): string {
 
 /**
  * Every match of `query` on the page, in text order and not overlapping. Items are joined with nothing between them
- * and one space after an item that ends a line; any white space run matches one space. Unless `matchCase`, both
- * sides are folded (lower case, accents stripped). With `wholeWord`, the chars just outside the match must each be
+ * and one space after an item that ends a line; any white space run matches one space. Accents are
+ * ignored on both sides; `matchCase` decides only whether letter case counts. With `wholeWord`, the chars just outside the match must each be
  * off the page or neither a letter nor a digit. Matching is literal: the query never becomes a pattern.
  */
 export function findInItems(items: PageItems, query: string, opts: FindOptions): PageMatch[] {

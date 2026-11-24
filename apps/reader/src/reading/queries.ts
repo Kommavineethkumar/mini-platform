@@ -88,11 +88,27 @@ export function searchModel(model: ReadingModel, query: string, limit = 50): { h
   return { hits, total, truncated: total > hits.length };
 }
 
+/** The combining marks (U+0300–U+036F) that accents decompose into. */
+const ACCENT_MARKS = /[̀-ͯ]/g;
+
+/**
+ * Strip accents, keeping letter case. Works per character: a character whose stripped form has a different length
+ * is kept as it is, so every character keeps its length and offsets carry over.
+ */
+export function stripAccents(s: string): string {
+  let out = "";
+  for (const ch of s) {
+    const f = ch.normalize("NFD").replace(ACCENT_MARKS, "");
+    out += f.length === ch.length ? f : ch;
+  }
+  return out;
+}
+
 /** Lower-case and strip accents. NFD only ever lengthens, so offsets are kept by folding per character. */
 export function fold(s: string): string {
   let out = "";
   for (const ch of s) {
-    const f = ch.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+    const f = stripAccents(ch).toLowerCase();
     out += f.length === ch.length ? f : ch.toLowerCase();
   }
   return out;

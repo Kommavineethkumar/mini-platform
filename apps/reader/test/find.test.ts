@@ -41,7 +41,16 @@ describe("findInItems: combining marks", () => {
     expect(findInItems(decomposed, "café", ANY)[0].ranges).toEqual([{ item: 0, start: 0, end: 5 }]));
   it("finds decomposed text by a decomposed query", () =>
     expect(findInItems(decomposed, "café", ANY)[0].ranges).toEqual([{ item: 0, start: 0, end: 5 }]));
-  it("folds nothing when matching case", () => expect(findInItems(decomposed, "café", CASE)).toEqual([]));
+  it("ignores accents when matching case: a precomposed query finds decomposed text", () =>
+    expect(findInItems(decomposed, "café", CASE)[0].ranges).toEqual([{ item: 0, start: 0, end: 5 }]));
+  it("ignores accents when matching case: a precomposed query finds precomposed text", () =>
+    expect(findInItems(one("café bar"), "café", CASE)[0].ranges).toEqual([{ item: 0, start: 0, end: 4 }]));
+  it("ignores accents when matching case: a precomposed query finds plain text", () =>
+    expect(findInItems(one("cafe bar"), "café", CASE)[0].ranges).toEqual([{ item: 0, start: 0, end: 4 }]));
+  it("ignores accents when matching case: a bare query takes the mark into the range", () =>
+    expect(findInItems(decomposed, "cafe", CASE)[0].ranges).toEqual([{ item: 0, start: 0, end: 5 }]));
+  it("keeps letter case when matching case with accents", () =>
+    expect(findInItems(one("café bar"), "Café", CASE)).toEqual([]));
   it("reads a marked letter before the match as a letter for whole words", () =>
     expect(findInItems(one("éneedle"), "needle", WORD)).toEqual([]));
   it("leaves a mark after white space on its own", () => {
