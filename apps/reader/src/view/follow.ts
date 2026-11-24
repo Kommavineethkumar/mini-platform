@@ -1,8 +1,8 @@
-// Following a link. A destination comes from the PDF, so it is untrusted: a named one is looked up, an explicit one must
-// start with a 0-based page number or a page ref, and the page must be one the document has. Anything else resolves to
-// nothing rather than to a guess. No DOM and no `mini` here: every side effect is one of the caller's `FollowDeps`.
+// Following a link. A destination's page is resolved in `../dest`; here it gets its point, placed for the rotation, and
+// the other kinds of link are handed on. No DOM and no `mini` here: every side effect is one of the caller's `FollowDeps`.
 import type { IntentResult } from "@mini/types";
 import type { Rotation } from "../core";
+import { explicitOf, isRef, pageOfExplicit } from "../dest";
 import type { PdfDocument, PdfPage } from "../pdf";
 import type { LinkTarget } from "./links";
 
@@ -10,43 +10,9 @@ export const MISSING_TARGET = "That link's target is missing";
 export const LINK_COPIED = "Link copied";
 export const ADDRESS_COPIED = "Address copied";
 
-/** The longest destination name looked up; a longer one is refused without asking the engine. */
-export const MAX_DEST_NAME = 2048;
-
 /** A point on a page as fractions of its box as shown (0..1 from the left and the top). */
 export interface PagePos { x?: number; y?: number }
 export interface Landing { page: number; pos?: PagePos }
-
-const isRef = (v: unknown): v is object => typeof v === "object" && v !== null && !Array.isArray(v);
-
-/** The explicit destination array a destination stands for, or null. Never throws. */
-async function explicitOf(doc: PdfDocument, dest: unknown): Promise<unknown[] | null> {
-  if (Array.isArray(dest)) return dest;
-  if (typeof dest !== "string" || dest.length > MAX_DEST_NAME) return null;
-  try {
-    const found: unknown = await doc.getDestination(dest);
-    return Array.isArray(found) ? found : null;
-  } catch { return null; }
-}
-
-/** The 1-based page an explicit destination names, or null when its first entry is neither a page number nor a ref, the
- *  ref lookup fails, or the page is outside the document. Never throws. */
-async function pageOfExplicit(doc: PdfDocument, explicit: unknown[]): Promise<number | null> {
-  const first = explicit[0];
-  let index: unknown;
-  if (typeof first === "number") index = first;
-  else if (isRef(first)) {
-    try { index = await doc.getPageIndex(first); } catch { return null; }
-  } else return null;
-  if (typeof index !== "number" || !Number.isInteger(index) || index < 0 || index >= doc.numPages) return null;
-  return index + 1;
-}
-
-/** The 1-based page a destination (named or explicit) points at, or null when it cannot be resolved. */
-export async function pageOfDest(doc: PdfDocument, dest: unknown): Promise<number | null> {
-  const explicit = await explicitOf(doc, dest);
-  return explicit ? pageOfExplicit(doc, explicit) : null;
-}
 
 /** A coordinate of the destination: a finite number, null for "no position on this axis", or undefined when it is
  *  unusable. */

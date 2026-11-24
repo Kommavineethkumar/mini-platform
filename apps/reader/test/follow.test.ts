@@ -2,7 +2,7 @@
 // the document does not have, resolves to nothing. A good one lands on the point it names, as a fraction of the page box
 // as shown. The fake viewport applies pdf.js's own PageViewport transform; the expected fractions are worked out by hand.
 import { describe, expect, it, vi } from "vitest";
-import { ADDRESS_COPIED, LINK_COPIED, makeFollower, findDest, landing, MISSING_TARGET, pageOfDest, SEND_HOLD_MS, type FollowDeps, type SendResult } from "../src/view/follow";
+import { ADDRESS_COPIED, LINK_COPIED, makeFollower, findDest, landing, MISSING_TARGET, SEND_HOLD_MS, type FollowDeps, type SendResult } from "../src/view/follow";
 import type { LinkTarget } from "../src/view/links";
 import type { Rotation } from "../src/core";
 import type { PdfDocument, PdfPage, PdfViewport } from "../src/pdf";
@@ -52,53 +52,6 @@ function fakeDoc(f: Fake = {}) {
 }
 
 const name = (n: string) => ({ name: n });
-
-describe("pageOfDest", () => {
-  it("resolves a named destination through the document", async () => {
-    const { doc, getDestination } = fakeDoc({ names: { chap2: [REF, name("XYZ"), 100, 700, null] } });
-    expect(await pageOfDest(doc, "chap2")).toBe(3);
-    expect(getDestination).toHaveBeenCalledWith("chap2");
-  });
-
-  it("resolves an explicit destination with a ref and with a 0-based page number", async () => {
-    const { doc } = fakeDoc();
-    expect(await pageOfDest(doc, [REF, name("Fit")])).toBe(3);
-    expect(await pageOfDest(doc, [0, name("Fit")])).toBe(1);
-    expect(await pageOfDest(doc, [3, name("Fit")])).toBe(4);
-  });
-
-  it("refuses anything not shaped like a destination", async () => {
-    const { doc, getPageIndex } = fakeDoc();
-    for (const bad of [5, {}, null, undefined, true, [], [null], [-1], [1.5], [NaN], [Infinity], ["0"], [[REF]]]) {
-      expect(await pageOfDest(doc, bad), JSON.stringify(bad)).toBeNull();
-    }
-    expect(getPageIndex).not.toHaveBeenCalledWith(null);
-  });
-
-  it("refuses a name longer than 2048 characters without asking the engine", async () => {
-    const { doc, getDestination } = fakeDoc({ names: { ["n".repeat(2049)]: [0, name("Fit")], ["n".repeat(2048)]: [0, name("Fit")] } });
-    expect(await pageOfDest(doc, "n".repeat(2049))).toBeNull();
-    expect(getDestination).not.toHaveBeenCalled();
-    expect(await pageOfDest(doc, "n".repeat(2048))).toBe(1);
-  });
-
-  it("refuses a lookup that rejects or gives nothing usable", async () => {
-    expect(await pageOfDest(fakeDoc({ getDestination: () => Promise.reject(new Error("no")) }).doc, "x")).toBeNull();
-    expect(await pageOfDest(fakeDoc({ names: {} }).doc, "missing")).toBeNull();
-    expect(await pageOfDest(fakeDoc({ names: { odd: "not an array" as unknown as unknown[] } }).doc, "odd")).toBeNull();
-    expect(await pageOfDest(fakeDoc({ names: { neg: [-1, name("Fit")] } }).doc, "neg")).toBeNull();
-    expect(await pageOfDest(fakeDoc({ pageIndex: () => Promise.reject(new Error("no")) }).doc, [REF])).toBeNull();
-    expect(await pageOfDest(fakeDoc({ pageIndex: async () => 1.5 }).doc, [REF])).toBeNull();
-  });
-
-  it("refuses a page outside 1..numPages", async () => {
-    const { doc } = fakeDoc({ numPages: 4 });
-    expect(await pageOfDest(doc, [4, name("Fit")])).toBeNull();
-    expect(await pageOfDest(doc, [99])).toBeNull();
-    expect(await pageOfDest(fakeDoc({ numPages: 2 }).doc, [REF])).toBeNull(); // the ref is page 3
-    expect(await pageOfDest(fakeDoc({ pageIndex: async () => -1 }).doc, [REF])).toBeNull();
-  });
-});
 
 describe("findDest and landing", () => {
   /** Finds a destination and places it at `rotation`, as following one does. */

@@ -1,8 +1,8 @@
 // pdf.js document -> PageInput[] for the reading model, plus the PDF's own outline resolved to page numbers.
+import { pageOfDest } from "../dest";
 import type { PdfDocument, PdfPage, PdfTextContent } from "../pdf";
 import { buildModel, type ModelPage, type PageInput, type ReadingModel, type TextRun } from "./model";
 import type { PdfOutlineNode } from "./queries";
-import { pageOfDest } from "../view/follow";
 
 /** How long a page waits for fonts pdf.js has not handed over yet once its operator list is in. Fonts normally arrive
  *  within milliseconds (the main thread binds the font face after the worker sends it); this only caps a font that never
