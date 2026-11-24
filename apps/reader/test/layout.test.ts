@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  anchorAt, centrePage, layoutPages, nearPages, readingAt, reportedPage, restoredEdge, rowsOf, sameShown, scrollTopFor, shownAt, sizeOf, spotAt, spotFor, stepPage,
-  type AltSpot, type Layout, type LayoutInput, type Spot,
+  anchorAt, centrePage, jumpOffsets, layoutPages, nearPages, readingAt, reportedPage, restoredEdge, rowsOf, sameShown, scrollTopFor, shownAt, sizeOf, spotAt, spotFor,
+  stepPage, type AltSpot, type Layout, type LayoutInput, type PageBox, type Spot,
 } from "../src/view/layout";
 import { DEFAULT_PREFS, NARROW_PX } from "../src/core";
 import { viewOf } from "../src/view/viewState";
@@ -532,5 +532,41 @@ describe("the gap before a row through a zoom or rotation", () => {
     const l2 = layoutPages({ ...mixed, spread: "none" });
     expect(rowOf(l2, 3).map((b) => b.page)).toEqual([3]);
     expect(Math.abs(box(l2, 3).y - restored(l1, edge, l2, "y") - below)).toBeLessThan(1);
+  });
+});
+
+describe("jumpOffsets", () => {
+  // A box 800 x 1000 whose top-left is at (40, 2000) in the layout; PAD is 12.
+  const at: PageBox = { page: 3, row: 2, x: 40, y: 2000, w: 800, h: 1000, scale: 1 };
+  it("puts a page jump's top PAD above the box and leaves the left alone", () => {
+    const o = jumpOffsets(at, undefined, "vertical");
+    expect(o).toEqual({ top: 2000 - 12 });
+    expect("left" in o && o.left !== undefined).toBe(false);
+    expect(jumpOffsets(at, {}, "page")).toEqual({ top: 1988 });
+  });
+  it("puts a point's y at the top and leaves the left alone when it gives no x", () => {
+    // 2000 + 0.25 * 1000
+    expect(jumpOffsets(at, { y: 0.25 }, "vertical")).toEqual({ top: 2250 });
+  });
+  it("puts a point's x at the left, and the top PAD above the box when it gives no y", () => {
+    // 40 + 0.5 * 800
+    expect(jumpOffsets(at, { x: 0.5 }, "vertical")).toEqual({ top: 1988, left: 440 });
+  });
+  it("puts both coordinates of a point at the top-left", () => {
+    // (40 + 0.75 * 800, 2000 + 0.1 * 1000)
+    expect(jumpOffsets(at, { x: 0.75, y: 0.1 }, "vertical")).toEqual({ top: 2100, left: 640 });
+  });
+  it("clamps a point outside the box to its edges, and reads a non-finite one as 0", () => {
+    // x -0.5 -> 0: 40; y 3 -> 1: 2000 + 1000
+    expect(jumpOffsets(at, { x: -0.5, y: 3 }, "vertical")).toEqual({ top: 3000, left: 40 });
+    // x 2 -> 1: 40 + 800; y NaN -> 0: 2000
+    expect(jumpOffsets(at, { x: 2, y: Number.NaN }, "vertical")).toEqual({ top: 2000, left: 840 });
+  });
+  it("in horizontal mode puts the left PAD before the box when the point gives no x, and at the x when it does", () => {
+    // 40 - 12
+    expect(jumpOffsets(at, undefined, "horizontal")).toEqual({ top: 1988, left: 28 });
+    expect(jumpOffsets(at, { y: 0.5 }, "horizontal")).toEqual({ top: 2500, left: 28 });
+    // 40 + 0.25 * 800
+    expect(jumpOffsets(at, { x: 0.25 }, "horizontal")).toEqual({ top: 1988, left: 240 });
   });
 });

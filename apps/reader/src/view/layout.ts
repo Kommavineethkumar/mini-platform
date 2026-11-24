@@ -200,6 +200,18 @@ export function scrollLeftFor(l: Layout, a: Anchor): number {
   return box ? box.x + clamp(a.fy, 0, 1) * box.w : 0;
 }
 
+const clamp01 = (v: number): number => Math.min(1, Math.max(0, Number.isFinite(v) ? v : 0));
+
+/** Where a jump to `box` puts the scroller, before the layout's origin is added. A point's coordinates are fractions of
+ *  the box, clamped to it; without a y the top is PAD above the box. Without an x the left is PAD before the box in
+ *  horizontal mode and left alone (undefined) otherwise. */
+export function jumpOffsets(box: PageBox, pos: { x?: number; y?: number } | undefined, mode: ScrollMode): { top: number; left?: number } {
+  const top = pos?.y !== undefined ? box.y + clamp01(pos.y) * box.h : box.y - PAD;
+  if (pos?.x !== undefined) return { top, left: box.x + clamp01(pos.x) * box.w };
+  if (mode === "horizontal") return { top, left: box.x - PAD };
+  return { top };
+}
+
 const along = (l: Layout, a: Anchor, axis: "x" | "y"): number => (axis === "y" ? scrollTopFor(l, a) : scrollLeftFor(l, a));
 
 /** The boxes of the row holding `page` on `l`; none when `l` has no such page. */

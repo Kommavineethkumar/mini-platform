@@ -8,7 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { ZOOM_MAX, ZOOM_MIN } from "../core";
 import type { PdfDocument } from "../pdf";
 import {
-  CSS_PER_PT, layoutPages, PAD, readingAt, reportedPage, restoredEdge, sameShown, shownAt, spotAt, stepPage, type Layout, type PageBox,
+  CSS_PER_PT, jumpOffsets, layoutPages, PAD, readingAt, reportedPage, restoredEdge, sameShown, shownAt, spotAt, stepPage, type Layout, type PageBox,
   type Shown, type Size, type Spot, type AltSpot,
 } from "./layout";
 import { panMove, panStart, shouldPan, wheelTurn, type PanState, type WheelTurn } from "./pan";
@@ -46,7 +46,6 @@ interface Pane { w: number; h: number; top: number; right: number; bottom: numbe
 const px = (v: string): number => { const n = parseFloat(v); return Number.isFinite(n) && n > 0 ? n : 0; };
 const samePane = (a: Pane | null, b: Pane): boolean =>
   !!a && a.w === b.w && a.h === b.h && a.top === b.top && a.right === b.right && a.bottom === b.bottom && a.left === b.left;
-const clamp01 = (v: number): number => Math.min(1, Math.max(0, Number.isFinite(v) ? v : 0));
 /** The pane sits (within a pixel) where a jump or restore left it. */
 const atSpot = (el: HTMLElement, spot: { top: number; left: number } | null): boolean =>
   !!spot && Math.abs(el.scrollTop - spot.top) < 1 && Math.abs(el.scrollLeft - spot.left) < 1;
@@ -230,10 +229,9 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
     if (!box) return false;
     pending.current = null;
     const o = origin();
-    const y = want.pos?.y !== undefined ? box.y + clamp01(want.pos.y) * box.h : box.y - PAD;
-    el.scrollTop = y + o.y;
-    if (want.pos?.x !== undefined) el.scrollLeft = box.x + clamp01(want.pos.x) * box.w + o.x;
-    else if (modeRef.current === "horizontal") el.scrollLeft = box.x - PAD + o.x;
+    const to = jumpOffsets(box, want.pos, modeRef.current);
+    el.scrollTop = to.top + o.y;
+    if (to.left !== undefined) el.scrollLeft = to.left + o.x;
     pin.current = { top: el.scrollTop, left: el.scrollLeft };
     // The jump supersedes any scroll not yet reported; its own scroll event lands on the pin and leaves this false.
     reportDue.current = false;
