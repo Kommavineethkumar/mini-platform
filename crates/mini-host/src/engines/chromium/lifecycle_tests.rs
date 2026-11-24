@@ -1610,3 +1610,74 @@ async fn an_idle_stop_while_a_page_is_opening_refuses_the_page_instead_of_strand
     f.browser.cdp.send("Test.flush", json!({}), None).await.unwrap();
     assert!(f.commands.lock().unwrap().iter().any(|c| c["method"] == "Target.closeTarget"), "the refused target is closed");
 }
+
+/// A browser like the fixture's on the same connection, for `store`, with its exit under the test's control (`done`
+/// fires when the test says the process has exited). It is registered for its store, replacing any there.
+fn controlled_browser(f: &Fixture, store: Store, stopping: bool) -> (Arc<Browser>, watch::Sender<bool>) {
+    let (done_tx, done) = watch::channel(false);
+    let b = &f.browser;
+    let old = Arc::new(Browser {
+        pack: b.pack.clone(), store, pid: None, cdp: b.cdp.clone(), product: b.product.clone(),
+        user_data: b.user_data.clone(), started_at: 0, downloads_dir: b.downloads_dir.clone(), cdp_port: b.cdp_port,
+        inspector: Mutex::new(None), launch: b.launch.clone(), last_used: Mutex::new(Instant::now()),
+        stopping: AtomicBool::new(stopping), kill: Mutex::new(None), done,
+    });
+    f.cr.browsers.lock().unwrap().insert((old.pack.clone(), store), old.clone());
+    (old, done_tx)
+}
+
+/// Task 11a review: a successor browser for the same profile is not launched while a stopping one has not exited
+/// (two Chromes on one profile: the second hands over to the first and exits). The launch attempt is seen through the
+/// start error the fixture's launch (no program) leaves; it must not appear before the old browser's exit.
+#[tokio::test]
+async fn a_successor_browser_waits_for_the_stopping_one_to_exit_before_it_launches() {
+    let f = Fixture::new().await;
+    let (old, done_tx) = controlled_browser(&f, Store::Personal, true);
+    assert!(old.stopping() && !old.running());
+    let (cr, launch) = (f.cr.clone(), f.browser.launch.clone());
+    let next = tokio::spawn(async move { cr.browser(&launch, Store::Personal).await.map(|_| ()) });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!next.is_finished(), "the successor did not wait for the stopping browser");
+    assert!(f.cr.start_error("test-engine").is_none(), "a launch was tried before the old browser exited");
+    done_tx.send(true).unwrap();
+    let r = tokio::time::timeout(Duration::from_secs(5), next).await.expect("the successor went on once the old one exited");
+    assert!(r.unwrap().is_err(), "this fixture has no program to launch");
+    assert!(f.cr.start_error("test-engine").is_some(), "the launch was tried after the exit");
+}
+
+/// The wait is bounded: a stopping browser that never reports its exit holds the successor back for `STOP_GRACE * 3`
+/// (9 s: the stop's own grace and kill time, with room), not for ever. Real time: tokio's test clock is not enabled here.
+#[tokio::test]
+async fn a_successor_browser_stops_waiting_for_a_stopping_one_after_the_bound() {
+    let f = Fixture::new().await;
+    let (_old, _done_tx) = controlled_browser(&f, Store::Personal, true);
+    let (cr, launch) = (f.cr.clone(), f.browser.launch.clone());
+    let next = tokio::spawn(async move { cr.browser(&launch, Store::Personal).await.map(|_| ()) });
+    let start = Instant::now();
+    tokio::time::sleep(STOP_GRACE * 3 - Duration::from_millis(500)).await;
+    assert!(!next.is_finished(), "the successor gave up waiting before the bound");
+    assert!(f.cr.start_error("test-engine").is_none());
+    let r = tokio::time::timeout(Duration::from_secs(5), next).await.expect("the wait ended at its bound").unwrap();
+    assert!(start.elapsed() >= STOP_GRACE * 3 - Duration::from_millis(500));
+    assert!(r.is_err(), "this fixture has no program to launch");
+    assert!(f.cr.start_error("test-engine").is_some(), "the launch was tried once the bound passed");
+}
+
+/// Task 11a review: `reap_idle` marks every browser it chose as stopping before it stops the first. Each stop waits
+/// (bounded) for its process to exit, so a browser marked only when its own turn came would stay open to new pages
+/// during the earlier ones' waits, and then be stopped under them.
+#[tokio::test]
+async fn reap_idle_marks_every_chosen_browser_stopping_before_it_waits_for_the_first() {
+    let f = Fixture::new().await;
+    *f.cr.idle.lock().unwrap() = Some(Duration::ZERO);
+    let (a, a_done) = controlled_browser(&f, Store::Personal, false);
+    let (b, b_done) = controlled_browser(&f, Store::Agent, false);
+    let cr = f.cr.clone();
+    let reap = tokio::spawn(async move { cr.reap_idle().await });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!reap.is_finished(), "the first stop waits for its browser to exit");
+    assert!(a.stopping() && b.stopping(), "a chosen browser is still open to new pages while another one stops");
+    a_done.send(true).unwrap();
+    b_done.send(true).unwrap();
+    assert_eq!(tokio::time::timeout(Duration::from_secs(5), reap).await.expect("the stops end on exit").unwrap(), 2);
+}
