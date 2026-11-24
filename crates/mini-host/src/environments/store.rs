@@ -56,9 +56,10 @@ impl std::fmt::Display for AddError {
 
 impl std::error::Error for AddError {}
 
-/// The OS keystore account holding an environment's device credential.
+/// The OS keystore account holding an environment's device credential. Only `[A-Za-z0-9_-]`, the alphabet every
+/// store accepts (the key-file and DPAPI stores refuse anything else); an id is `env_<hex>`.
 pub fn keystore_account(id: &str) -> String {
-    format!("relay-env.{id}")
+    format!("relay-env-{id}")
 }
 
 /// Splits a pairing link (`https://host/#pair=mpair_<64 hex>`) into its origin and code.
@@ -118,6 +119,18 @@ impl Store {
         reqwest::Client::builder().timeout(TIMEOUT).build().map_err(|e| AddError::Unreachable(e.to_string()))
     }
 
+    /// Proves the keystore takes a credential under `account` by saving a throwaway value there and deleting it.
+    async fn probe_keystore(&self, account: String) -> Result<(), AddError> {
+        let keys = self.keys.clone();
+        tokio::task::spawn_blocking(move || {
+            keys.create(&account, b"probe")?;
+            keys.delete(&account)
+        })
+        .await
+        .map_err(|e| AddError::Keystore(e.to_string()))?
+        .map_err(|e| AddError::Keystore(e.to_string()))
+    }
+
     pub fn list(&self) -> Vec<Environment> {
         self.records().clone()
     }
@@ -127,19 +140,29 @@ impl Store {
         if let Some(why) = &self.write_blocked {
             return Err(AddError::Keystore(why.clone()));
         }
+        // A pairing code works once, so everything that can fail here is checked before it is redeemed.
+        let id = new_id();
+        self.free_port(&self.records()).ok_or(AddError::NoFreePort)?;
+        self.probe_keystore(keystore_account(&id)).await?;
+
         let http = Self::client()?;
         let reply = self.redeem(&http, &address, &code).await?;
         let secret = reply["device"]["secret"].as_str().ok_or(AddError::NotRemembered)?.to_owned();
         let session = reply["token"].as_str().ok_or_else(|| AddError::Unreachable("the reply had no session".into()))?;
         let scope = self.scope_of(&http, &address, session).await?;
 
-        let id = new_id();
         self.free_port(&self.records()).ok_or(AddError::NoFreePort)?;
         let (keys, account, value) = (self.keys.clone(), keystore_account(&id), Zeroizing::new(secret));
-        tokio::task::spawn_blocking(move || keys.create(&account, value.as_bytes()))
+        let created = tokio::task::spawn_blocking(move || keys.create(&account, value.as_bytes()))
             .await
-            .map_err(|e| AddError::Keystore(e.to_string()))?
-            .map_err(|e| AddError::Keystore(e.to_string()))?;
+            .map_err(|e| AddError::Keystore(e.to_string()))
+            .and_then(|r| r.map_err(|e| AddError::Keystore(e.to_string())));
+        if let Err(e) = created {
+            // No route lets a device give itself up over the tunnel (the device API is closed to it), so the
+            // server keeps a remembered device nobody holds; it can be forgotten on that computer.
+            tracing::warn!(environment = %id, address = %address, error = %e, "the credential could not be saved after pairing; the other computer keeps an unused remembered device");
+            return Err(e);
+        }
 
         let saved = {
             let mut records = self.records();
@@ -486,10 +509,17 @@ mod tests {
         assert_eq!(host.state.store.setting_get("relay.devices").unwrap().and_then(|v| v.as_array().map(Vec::len)).unwrap_or(0), 0, "refused before contacting the server");
     }
 
-    /// Fails `create` (or not), and remembers which accounts exist.
+    /// Fails every `create` from the `fail_from`-th on (counting from 0), and remembers which accounts exist.
     struct Flaky {
         inner: MemoryKeyStore,
-        fail_create: bool,
+        fail_from: usize,
+        creates: std::sync::atomic::AtomicUsize,
+    }
+
+    impl Flaky {
+        fn new(fail_from: usize) -> Self {
+            Self { inner: MemoryKeyStore::new(), fail_from, creates: Default::default() }
+        }
     }
 
     impl OsKeyStore for Flaky {
@@ -503,7 +533,7 @@ mod tests {
             self.inner.availability()
         }
         fn create(&self, account: &str, secret: &[u8]) -> Result<(), mini_seal::osstore::OsStoreError> {
-            if self.fail_create {
+            if self.creates.fetch_add(1, std::sync::atomic::Ordering::SeqCst) >= self.fail_from {
                 return Err(mini_seal::osstore::OsStoreError::Denied);
             }
             self.inner.create(account, secret)
@@ -522,24 +552,58 @@ mod tests {
         let port = serve(&host).await;
         let devices = || host.state.store.setting_get("relay.devices").unwrap().and_then(|v| v.as_array().map(Vec::len)).unwrap_or(0);
 
-        // The keystore refuses the credential after the server issued the device.
+        // The keystore passes the check before pairing, then refuses the credential after the server issued the
+        // device. No route lets the device give itself up, so the server keeps it.
         let dir = tempfile::tempdir().unwrap();
-        let keys = Arc::new(Flaky { inner: MemoryKeyStore::new(), fail_create: true });
+        let keys = Arc::new(Flaky::new(1));
         let store = Store::load(dir.path(), keys.clone());
         let result = store.add(&link(port, &host, Scope::Full, true), "Studio").await;
         assert!(matches!(result, Err(AddError::Keystore(_))), "{result:?}");
         assert!(store.list().is_empty() && !dir.path().join(FILE).exists());
+        assert!(keys.inner.is_empty(), "the check leaves no entry behind");
         assert_eq!(devices(), 1, "the server keeps the device it issued");
 
         // The keystore accepts it but the records file cannot be written: the entry is taken back.
         let dir = tempfile::tempdir().unwrap();
-        let keys = Arc::new(Flaky { inner: MemoryKeyStore::new(), fail_create: false });
+        let keys = Arc::new(Flaky::new(usize::MAX));
         let store = Store::load(dir.path(), keys.clone());
         std::fs::create_dir(dir.path().join("environments.json.tmp")).unwrap();
         let result = store.add(&link(port, &host, Scope::Full, true), "Studio").await;
         assert!(matches!(result, Err(AddError::Keystore(_))), "{result:?}");
         assert!(store.list().is_empty() && !dir.path().join(FILE).exists());
-        assert!(keys.inner.is_empty(), "no relay-env.* entry is left");
+        assert!(keys.inner.is_empty(), "no relay-env-* entry is left");
         assert_eq!(devices(), 2);
+    }
+
+    #[tokio::test]
+    async fn an_add_with_an_unwritable_key_store_fails_before_the_pairing_code_is_used() {
+        let (_host_dir, host) = host().await;
+        let port = serve(&host).await;
+        let code = link(port, &host, Scope::Full, true);
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::load(dir.path(), Arc::new(Flaky::new(0)));
+        let result = store.add(&code, "Studio").await;
+        assert!(matches!(result, Err(AddError::Keystore(_))), "{result:?}");
+        assert!(store.list().is_empty() && !dir.path().join(FILE).exists());
+        assert_eq!(device_count(&host), 0, "the server issued no device");
+
+        // The code was never redeemed, so it still pairs once the key store works.
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::load(dir.path(), keys());
+        assert!(store.add(&code, "Studio").await.is_ok());
+        assert_eq!(device_count(&host), 1);
+    }
+
+    #[test]
+    fn the_environment_credentials_account_name_is_accepted_by_the_key_file_store() {
+        // The real key-file store: its account rule (`[A-Za-z0-9_-]`) is the strictest, shared with DPAPI.
+        let dir = tempfile::tempdir().unwrap();
+        let store = mini_seal::osstore::KeyFileStore::new(dir.path());
+        let account = keystore_account(&new_id());
+        store.create(&account, b"mdev_secret").unwrap();
+        assert_eq!(store.read(&account).unwrap().as_slice(), b"mdev_secret");
+        store.delete(&account).unwrap();
+        assert!(store.read(&account).is_err());
     }
 }
