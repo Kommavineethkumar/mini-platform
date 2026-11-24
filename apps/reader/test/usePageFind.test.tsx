@@ -155,6 +155,17 @@ describe("usePageFind", () => {
     expect(search).toHaveBeenCalledTimes(3); // nothing new, nothing run
   });
 
+  it("runs no further search once unmounted with pages still arriving", async () => {
+    await arrive(1);
+    await show({ query: "needle" });
+    await arrive(2); // a re-search is now waiting on the clock
+    expect(search).toHaveBeenCalledTimes(1);
+    await act(async () => { render(null, host); });
+    expect(vi.getTimerCount()).toBe(0); // the waiting re-search is dropped, not left to fire
+    await wait(FIND_THROTTLE_MS * 4);
+    expect(search).toHaveBeenCalledTimes(1);
+  });
+
   it("gives nothing from an old query once a new one is typed, and the new one chooses afresh", async () => {
     words = { 1: ["needle", "pin"], 2: ["pin"], 3: ["needle"], 4: [], 5: [] };
     await arrive(1);

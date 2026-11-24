@@ -119,6 +119,8 @@ run('find', async ({ page, openDoc, until, zoomMenu, rotateMenu }) => {
   for (const mode of ['Light', 'Dark', 'Sepia']) {
     await page.getByRole('button', { name: 'Appearance' }).click();
     await page.getByRole('dialog', { name: 'Appearance' }).getByRole('radio', { name: mode }).click();
+    // The close is waited for only after the popover is seen open, so the wait cannot pass before it ever matched.
+    await until(`the Appearance popover open (${mode})`, () => !!document.querySelector('.pop.appearance, [role=dialog][aria-label=Appearance]'));
     await page.keyboard.press('Escape');
     await until(`the Appearance popover to close (${mode})`, () => !document.querySelector('.pop.appearance, [role=dialog][aria-label=Appearance]'));
     await until(`a plain mark and the current one (${mode})`, () => !!document.querySelector('.mark:not(.current)') && !!document.querySelector('.mark.current'));
@@ -156,6 +158,13 @@ run('find', async ({ page, openDoc, until, zoomMenu, rotateMenu }) => {
   await page.keyboard.press('Control+f');
   await box.fill('needle');
   await until('marks again', () => !!document.querySelector('.mark.current'));
+  await box.press('Escape');
+  await until('no marks once Escape closes find', () => !document.querySelector('.findbar') && !document.querySelector('.mark'));
+  await page.keyboard.press('Control+f');
+  await box.fill('needle');
+  await until('marks once more', () => !!document.querySelector('.mark.current'));
+  await box.fill('');
+  await until('no marks for an empty query, the bar still open', () => !!document.querySelector('.findbar') && !document.querySelector('.mark'));
   // viewer.pdf has no reading view (its broken page stops the reading model), so the last check uses structured.pdf;
   // opening it clears the query.
   await openDoc('docs/structured.pdf');
@@ -167,6 +176,7 @@ run('find', async ({ page, openDoc, until, zoomMenu, rotateMenu }) => {
   assert.ok(await count());
   await page.getByRole('button', { name: 'Reading view (reflow)' }).click();
   await until('the reading view to mark the query', () => !!document.querySelector('.reflow mark.hit'));
+  assert.equal(await page.locator('.mark').count(), 0, 'no page mark left in the document in the reading view');
   assert.equal(await page.getByRole('switch', { name: 'Match case' }).count(), 0, 'no Match case in the reading view');
   assert.equal(await page.getByRole('switch', { name: 'Whole words' }).count(), 0, 'no Whole words in the reading view');
 
@@ -214,4 +224,19 @@ run('find', async ({ page, openDoc, until, zoomMenu, rotateMenu }) => {
   });
   assert.ok(Math.abs(after.top - moved.top) <= 2 && Math.abs(after.left - moved.left) <= 2,
     `the view stays where the reader left it once page ${moved.n}'s mark is drawn (left at ${moved.top}, ${moved.left}; now ${after.top}, ${after.left})`);
+
+  // ---- a query with one hit: scrolled away from it, Enter centres it again --------------------------------------
+  await box.fill('Page 300');
+  await counts('1 of 1');
+  await currentOn(300, 'the one hit');
+  await centred('the one hit');
+  await page.evaluate(() => { document.querySelector('.stage').scrollTop -= 2000; });
+  await until('the view scrolled well away from the hit', () => {
+    const m = document.querySelector('.mark.current')?.getBoundingClientRect(), v = window.__v.view();
+    return !m || m.bottom < v.top || m.top > v.bottom;
+  });
+  await box.press('Enter');
+  await counts('1 of 1');
+  await currentOn(300, 'Enter on the one hit after scrolling away');
+  await centred('Enter on the one hit after scrolling away');
 });
