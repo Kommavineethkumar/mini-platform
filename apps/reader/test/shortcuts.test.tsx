@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import type { PlatformKind } from "@mini/kit";
-import { BINDINGS, shownKeys, type CommandId, type KeyBinding } from "../src/keys";
+import { BINDINGS, shownKeys, spokenKeys, type CommandId, type KeyBinding } from "../src/keys";
 import { Shortcuts } from "../src/Shortcuts";
 
 const host = document.createElement("div");
@@ -22,7 +22,7 @@ const mount = async (platform: PlatformKind) => { await act(async () => { render
 const sheet = () => document.querySelector<HTMLElement>('[role="dialog"][aria-label="Keyboard shortcuts"]')!;
 /** Each group's heading and its rows: the row's text before its keys, and its keys one by one. */
 const sections = () => [...sheet().querySelectorAll("section")].map((s) => ({
-  group: s.querySelector("h3")?.textContent,
+  group: s.querySelector("h2")?.textContent,
   rows: [...s.querySelectorAll("dl > div")].map((r) => ({ label: r.querySelector("dt")!.textContent, keys: [...r.querySelectorAll("dd .kbd")].map((k) => k.textContent) })),
 }));
 const row = (label: string) => sections().flatMap((s) => s.rows).find((r) => r.label === label);
@@ -96,5 +96,35 @@ describe("Keyboard shortcuts sheet", () => {
     await mount("mac");
     const find = sections().find((s) => s.group === "Find")!;
     expect(find.rows.at(-1)).toEqual({ label: "A command added later", keys: ["⇧⌘K"] });
+  });
+
+  it("heads each group with an h2, the sheet's title not being a heading (17c-k)", async () => {
+    await mount("mac");
+    expect([...sheet().querySelectorAll("section > h2")].map((h) => h.textContent)).toEqual(["Navigate", "View", "Find", "Tools"]);
+    expect(sheet().querySelectorAll("h3").length).toBe(0);
+  });
+
+  it("hides each drawn key from a screen reader and says it in words beside it (17c-k)", async () => {
+    for (const platform of ["mac", "windows"] as const) {
+      await mount(platform);
+      const shown = ["Navigate", "View", "Find", "Tools"].flatMap((g) => BINDINGS.filter((b) => b.group === g && b.keys.length > 0));
+      const dds = [...sheet().querySelectorAll("dl > div > dd")];
+      expect(dds.length, platform).toBe(shown.length);
+      shown.forEach((b, i) => {
+        const kbds = [...dds[i]!.querySelectorAll(".kbd")];
+        expect(kbds.length, b.id).toBe(b.keys.length);
+        const said = kbds.map((kbd) => {
+          const hidden = kbd.closest('[aria-hidden="true"]');
+          expect(hidden && dds[i]!.contains(hidden), `${b.id}: a hidden wrapper inside the dd`).toBe(true);
+          const sr = hidden!.nextElementSibling;
+          expect(sr?.classList.contains("sr-only"), `${b.id}: a .sr-only sibling`).toBe(true);
+          return sr!.textContent;
+        });
+        expect(said, `${b.id} on ${platform}`).toEqual(spokenKeys(b.id, platform));
+      });
+    }
+    await mount("mac");
+    expect([...[...sheet().querySelectorAll("dl > div")].find((r) => r.querySelector("dt")!.textContent === "Next page")!.querySelectorAll("dd .sr-only")].map((s) => s.textContent))
+      .toEqual(["N", "right bracket", "Right arrow"]);
   });
 });

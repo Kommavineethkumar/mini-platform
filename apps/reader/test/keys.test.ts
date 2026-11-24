@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { ariaKeys, BINDINGS, matchKey, type CommandId, type KeyLike } from "../src/keys";
+import type { PlatformKind } from "@mini/kit";
+import { ariaKeys, BINDINGS, matchKey, shownKeys, spokenKeys, type CommandId, type KeyBinding, type KeyLike } from "../src/keys";
 
 const ctx = { ready: true, typing: false, view: "page", presenting: false } as const;
 const k = (key: string, m: Partial<KeyLike> = {}): KeyLike => ({ key, shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, ...m });
@@ -113,4 +114,56 @@ describe("key table, every key named (17c)", () => {
     for (const b of BINDINGS) expect(b.label.trim(), b.id).not.toBe("");
   });
   it("ariaKeys writes Properties' chord for both platforms", () => expect(ariaKeys("properties")).toBe("Control+I Meta+I"));
+  it("Mod+I with Caps Lock on (the key reported as \"I\", no Shift) still opens Properties", () => {
+    expect(matchKey(k("I", { ctrlKey: true }), ctx)).toBe("properties");
+    expect(matchKey(k("I", { metaKey: true }), ctx)).toBe("properties");
+  });
+  it("? with Ctrl, with ⌘ or with Alt is not the shortcuts sheet", () => {
+    for (const m of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }]) {
+      expect(matchKey(k("?", { shiftKey: true, ...m }), ctx), JSON.stringify(m)).toBeNull();
+    }
+  });
+});
+
+describe("spokenKeys (17c-k)", () => {
+  const PLATFORMS: PlatformKind[] = ["mac", "windows"];
+  it("says every key of every binding in letters, digits and spaces only", () => {
+    for (const p of PLATFORMS) for (const b of BINDINGS) {
+      for (const said of spokenKeys(b.id, p)) expect(said, `${b.id} on ${p}`).toMatch(/^[A-Za-z0-9 ]+$/);
+    }
+  });
+  it("gives one spoken form per shown key, in the same order", () => {
+    for (const p of PLATFORMS) for (const b of BINDINGS) expect(spokenKeys(b.id, p).length, `${b.id} on ${p}`).toBe(shownKeys(b.id, p).length);
+  });
+  it("names keys, punctuation and modifiers as each platform says them", () => {
+    for (const p of PLATFORMS) {
+      expect(spokenKeys("next", p)).toEqual(["N", "right bracket", "Right arrow"]);
+      expect(spokenKeys("prev", p)).toEqual(["P", "left bracket", "Left arrow"]);
+      expect(spokenKeys("first", p)).toEqual(["Home"]);
+      expect(spokenKeys("last", p)).toEqual(["End"]);
+      expect(spokenKeys("sizeUp", p)).toEqual(["plus", "equals"]);
+      expect(spokenKeys("sizeDown", p)).toEqual(["minus", "underscore"]);
+      expect(spokenKeys("zoomReset", p)).toEqual(["0"]);
+      expect(spokenKeys("rotateRight", p)).toEqual(["Shift R"]);
+      expect(spokenKeys("shortcuts", p)).toEqual(["question mark"]);
+      expect(spokenKeys("escape", p)).toEqual(["Escape"]);
+      expect(spokenKeys("saveCopy", p)).toEqual([]);
+    }
+    expect(spokenKeys("find", "mac")).toEqual(["Command F"]);
+    expect(spokenKeys("find", "windows")).toEqual(["Control F"]);
+    expect(spokenKeys("properties", "mac")).toEqual(["Command I"]);
+    expect(spokenKeys("properties", "windows")).toEqual(["Control I"]);
+  });
+  it("says keys no binding uses yet: Option or Alt, the other arrows, pages, Enter, Space, slash", () => {
+    const table = BINDINGS as KeyBinding[];
+    const probe: KeyBinding = { id: "probe" as CommandId, label: "Probe", group: "Tools",
+      keys: ["Mod+Alt+/", "ArrowUp", "ArrowDown", "PageUp", "PageDown", "Enter", " ", "F5"] };
+    table.push(probe);
+    try {
+      expect(spokenKeys(probe.id, "mac")).toEqual(["Command Option slash", "Up arrow", "Down arrow", "Page up", "Page down", "Enter", "Space", "F5"]);
+      expect(spokenKeys(probe.id, "windows")).toEqual(["Control Alt slash", "Up arrow", "Down arrow", "Page up", "Page down", "Enter", "Space", "F5"]);
+    } finally {
+      table.splice(table.indexOf(probe), 1);
+    }
+  });
 });

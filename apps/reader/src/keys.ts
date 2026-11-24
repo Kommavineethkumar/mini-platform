@@ -2,7 +2,7 @@
 // Key strings are `[Mod+][Shift+][Alt+]<key>`; `Mod` means Ctrl or ⌘. A `Mod` chord needs Shift and Alt exactly as it
 // names them, so Ctrl+Shift+I (the browser's developer tools) is not Ctrl+I. A plain key lets Shift through (plain "+"
 // needs Shift on most keyboards) and is blocked by Alt, Ctrl or ⌘.
-import { formatShortcut, type PlatformKind } from "@mini/kit";
+import { formatShortcut, isApplePlatform, platformKind, type PlatformKind } from "@mini/kit";
 
 export type CommandId =
   | "next" | "prev" | "first" | "last" | "gotoPage" | "toggleView" | "cycleMode" | "toggleHdr"
@@ -97,4 +97,23 @@ export function ariaKeys(id: CommandId): string {
  *  toolbar tooltips' one source. */
 export function shownKeys(id: CommandId, platform?: PlatformKind): string[] {
   return (BINDINGS.find((x) => x.id === id)?.keys ?? []).map((spec) => formatShortcut(spec, platform));
+}
+
+// Keys a screen reader would say badly or not at all as written, in words.
+const SPOKEN: Record<string, string> = {
+  ArrowRight: "Right arrow", ArrowLeft: "Left arrow", ArrowUp: "Up arrow", ArrowDown: "Down arrow",
+  Home: "Home", End: "End", Escape: "Escape", PageUp: "Page up", PageDown: "Page down", Enter: "Enter", " ": "Space",
+  "+": "plus", "=": "equals", "-": "minus", _: "underscore", "?": "question mark", "[": "left bracket", "]": "right bracket", "/": "slash",
+};
+
+/** The keys of a command in words a screen reader can say, in table order: "Shift R", "Right arrow", "Command F".
+ *  One entry per entry of `shownKeys(id, platform)`; the sheet hides the drawn keys and reads these instead. */
+export function spokenKeys(id: CommandId, platform: PlatformKind = platformKind()): string[] {
+  const apple = isApplePlatform(platform);
+  return (BINDINGS.find((x) => x.id === id)?.keys ?? []).map((spec) => {
+    const s = parse(spec);
+    const key = SPOKEN[s.key] ?? (s.key.length === 1 ? s.key.toUpperCase() : s.key);
+    const mods = [s.mod && (apple ? "Command" : "Control"), s.alt && (apple ? "Option" : "Alt"), s.shift && "Shift"];
+    return [...mods.filter(Boolean), key].join(" ");
+  });
 }

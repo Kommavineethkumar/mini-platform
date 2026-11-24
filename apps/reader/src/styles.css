@@ -448,7 +448,7 @@ input[role="switch"]:focus-visible { outline: 2px solid var(--focus-ring); outli
 
 /* ---- keyboard shortcuts (Task 17c): a heading per group over its rows; a row is the label, then its keys at the end.
    A long label wraps and the keys wrap among themselves, so nothing scrolls sideways at 360 px. ---------------------- */
-.shortcuts h3 { margin: 0 0 6px; }
+.shortcuts h2 { margin: 0 0 6px; }
 .shortcuts dl { margin: 0; display: flex; flex-direction: column; gap: 7px; font-size: 12.5px; line-height: 1.4; }
 .shortcuts dl > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 12px; }
 .shortcuts dt { min-width: 0; color: var(--ink); overflow-wrap: anywhere; }
