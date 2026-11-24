@@ -9,9 +9,14 @@
 //
 // Theme stays global: a frame's theme also drives its `init`, the iframe's colour scheme and the shell-drawn pane chrome around
 // it, so a per-app theme would split one pane in two looks. Density has no shell → app message yet.
+//
+// A theme pack (state/themePack.ts) rides the same bridge: every frame hears the pack's tokens in the additive `pack` message,
+// and the pack's accent in `accent` where the effective accent is the system's.
 import { effect, signal, type ReadonlySignal } from "@preact/signals";
 import { accentFor, accentPref, choose, contrastPref, isAccent, isContrast, onAppearanceSync, type Accent, type Contrast } from "./appearance";
 import { allFrames, onFrameReady, post, type FrameCtx } from "../frame/bridge";
+import { effectiveLook as glassLook } from "./glass";
+import { packAccent, packById, packTokens, themePackPref, type ThemePack } from "./themePack";
 
 export interface AppLook { accent?: Accent; contrast?: Contrast }
 export type AppLooks = Record<string, AppLook>;
@@ -130,12 +135,24 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
 
 // ---------------------------------------------------------------- the bridge to app frames
 /** What a fresh document assumes before the shell says anything: the kit's accent, and the system's contrast. */
-const BASELINE = { accent: JSON.stringify({ accent: null }), contrast: JSON.stringify({ contrast: null }) };
+const BASELINE = { accent: JSON.stringify({ accent: null }), contrast: JSON.stringify({ contrast: null }), pack: JSON.stringify({ tokens: null }) };
 
-/** The `accent` and `contrast` messages for one app's frames. */
-export function lookMessages(appId: string, theme: "light" | "dark", looks: AppLooks = appLooks.peek(), accent: Accent = accentPref.peek(), contrast: Contrast = contrastPref.peek()) {
+/**
+ * The `accent`, `contrast` and `pack` messages for one app's frames. With a theme pack on, the frame also hears the pack's
+ * tokens, and the pack's accent stands in only where the effective accent is the system's (a chosen accent still wins).
+ */
+export function lookMessages(
+  appId: string, theme: "light" | "dark", looks: AppLooks = appLooks.peek(), accent: Accent = accentPref.peek(),
+  contrast: Contrast = contrastPref.peek(), pack: ThemePack | null = packById(themePackPref.peek()), liquid: boolean = glassLook.peek() === "liquid",
+) {
   const l = effectiveLook(appId, looks, accent, contrast);
-  return { accent: accentFor(l.accent, theme), contrast: { contrast: l.contrast === "more" ? ("more" as const) : null } };
+  const more = l.contrast === "more";
+  const own = accentFor(l.accent, theme);
+  return {
+    accent: own.accent === null && pack ? (packAccent(pack, theme) ?? own) : own,
+    contrast: { contrast: more ? ("more" as const) : null },
+    pack: { tokens: pack ? packTokens(pack, theme, { liquid, contrastMore: more }) : null },
+  };
 }
 
 let started = false;
@@ -147,18 +164,19 @@ let started = false;
 export function startAppLookBridge(theme: ReadonlySignal<"light" | "dark">): void {
   if (started) return;
   started = true;
-  const sent = new WeakMap<FrameCtx, { accent: string; contrast: string }>();
+  const sent = new WeakMap<FrameCtx, { accent: string; contrast: string; pack: string }>();
   const sendTo = (ctx: FrameCtx, t: "light" | "dark") => {
     const m = lookMessages(ctx.appId, t);
     const prev = sent.get(ctx) ?? BASELINE;
-    const a = JSON.stringify(m.accent), c = JSON.stringify(m.contrast);
+    const a = JSON.stringify(m.accent), c = JSON.stringify(m.contrast), p = JSON.stringify(m.pack);
+    if (p !== prev.pack) post(ctx, { type: "pack", ...m.pack });
     if (a !== prev.accent) post(ctx, { type: "accent", ...m.accent });
     if (c !== prev.contrast) post(ctx, { type: "contrast", ...m.contrast });
-    sent.set(ctx, { accent: a, contrast: c });
+    sent.set(ctx, { accent: a, contrast: c, pack: p });
   };
   effect(() => {
     // Subscribe to every input; the posts read them with peek.
-    void accentPref.value; void contrastPref.value; void appLooks.value;
+    void accentPref.value; void contrastPref.value; void appLooks.value; void themePackPref.value; void glassLook.value;
     const t = theme.value;
     for (const ctx of allFrames()) if (ctx.ready) sendTo(ctx, t);
   });

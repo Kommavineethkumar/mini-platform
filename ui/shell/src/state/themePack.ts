@@ -128,6 +128,33 @@ export function parseThemePack(raw: unknown): PackResult {
 
 const decl = (o: Record<string, string>) => Object.entries(o).map(([k, v]) => `--${k}:${v}`).join(";");
 
+const radii = (pack: ThemePack): Record<string, string> =>
+  Object.fromEntries(RADII.map(([k, px]) => [`r-${k}`, `${Math.round(px * pack.radius * 100) / 100}px`]));
+const surfaces = (p: PackPalette): Record<string, string> =>
+  ({ ground: p.ground, raised: p.raised, raised2: p.raised2, desk: p.desk, side: p.side, wash: p.wash, field: p.field });
+
+/**
+ * A pack's tokens for one app frame (the `pack` message, CONTRACT § 5), under the same three rules as the stylesheet below:
+ * the surfaces are left out under Liquid Glass unless the pack is solid, the two greys are left out under Increase contrast,
+ * and the accent is not here at all (it travels in the `accent` message, see `packAccent`).
+ */
+export function packTokens(pack: ThemePack, mode: PackMode, opts: { liquid: boolean; contrastMore: boolean }): Record<string, string> {
+  const p = pack[mode];
+  return {
+    ...radii(pack),
+    ...(opts.liquid && pack.material === "any" ? {} : surfaces(p)),
+    ink: p.ink, ink2: p.ink2,
+    ...(opts.contrastMore ? {} : { muted: p.muted, faint: p.faint }),
+    ...p.x,
+  };
+}
+
+/** A pack's accent for one mode, in the shape of the `accent` message, or null when the pack names none. */
+export function packAccent(pack: ThemePack, mode: PackMode): { accent: string; onAccent: string } | null {
+  const p = pack[mode];
+  return p.accent && p.onAccent ? { accent: p.accent, onAccent: p.onAccent } : null;
+}
+
 /**
  * The stylesheet for a pack. Every rule is keyed on `data-theme-pack` on the root, so it does nothing until the pack is on,
  * and each rule out-ranks the kit's own (`:root`, `.dark`) without `!important`.
@@ -136,11 +163,11 @@ export function themePackCss(pack: ThemePack): string {
   const on = `[data-theme-pack="${pack.id}"]`;
   const glass = pack.material === "any" ? ':not([data-material="liquid"])' : "";
   const rules: string[] = [];
-  rules.push(`:root${on}{${decl(Object.fromEntries(RADII.map(([k, px]) => [`r-${k}`, `${Math.round(px * pack.radius * 100) / 100}px`])))}}`);
+  rules.push(`:root${on}{${decl(radii(pack))}}`);
   for (const mode of ["light", "dark"] as const) {
     const p = pack[mode];
     const root = mode === "dark" ? `:root.dark${on}` : `:root:not(.dark)${on}`;
-    rules.push(`${root}${glass}{${decl({ ground: p.ground, raised: p.raised, raised2: p.raised2, desk: p.desk, side: p.side, wash: p.wash, field: p.field })}}`);
+    rules.push(`${root}${glass}{${decl(surfaces(p))}}`);
     rules.push(`${root}{${decl({ ink: p.ink, ink2: p.ink2, ...p.x })}}`);
     rules.push(`${root}:not([data-contrast="more"]){${decl({ muted: p.muted, faint: p.faint })}}`);
     if (p.accent && p.onAccent) rules.push(`${root}:not([data-accent]){${decl({ "sys-accent": p.accent, "on-accent": p.onAccent })}}`);
