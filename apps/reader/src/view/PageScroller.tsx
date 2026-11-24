@@ -62,6 +62,10 @@ const samePane = (a: Pane | null, b: Pane): boolean =>
 /** The pane sits (within a pixel) where a jump or restore left it. */
 const atSpot = (el: HTMLElement, spot: { top: number; left: number } | null): boolean =>
   !!spot && Math.abs(el.scrollTop - spot.top) < 1 && Math.abs(el.scrollLeft - spot.left) < 1;
+/** Whether the pane left `spot` only because a shorter layout clamped its scroll to the end, not by a move of its own. */
+const clampedFrom = (el: HTMLElement, spot: { top: number; left: number }): boolean =>
+  (el.scrollTop < spot.top && el.scrollTop >= el.scrollHeight - el.clientHeight - 1)
+  || (el.scrollLeft < spot.left && el.scrollLeft >= el.scrollWidth - el.clientWidth - 1);
 /** Zoom as prefs store it (`cleanPrefs` keeps two decimals), so a gesture's preview is the size its layout will have. */
 const zoomStep = (z: number): number => Math.round(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z)) * 100) / 100;
 /** How long a zoom gesture must rest before the pages are laid out and drawn sharp at the new size. */
@@ -314,8 +318,14 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
     return () => ro.disconnect();
   }, []);
 
-  /** Report the page the pane shows now, unpinned: the reader has moved. */
+  // A `showMark` whose page had no mark drawn yet: it watches the pages until the mark is in, for a while. A move
+  // of the reader's own (a scroll off the pin, a drag-pan, a ctrl/⌘+wheel or pinch zoom) drops it: the view is theirs now.
+  const markWatch = useRef<{ stop(): void } | null>(null);
+  const stopMarkWatch = () => { markWatch.current?.stop(); markWatch.current = null; };
+
+  /** Report the page the pane shows now, unpinned: the reader has moved, so a waiting centre is dropped too. */
   const report = useCallback((el: HTMLElement) => {
+    stopMarkWatch();
     const l = layoutRef.current, p = paneRef.current;
     if (!l || !p) return;
     pin.current = null;
@@ -341,7 +351,11 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
       // Noted at once, not in the frame callback: a layout change before then must restore from where the pane is now.
       reading.current = capture() ?? reading.current;
       // The scroll a jump or restore causes lands on the pin; only a move away from it is the reader's to report.
-      if (!atSpot(el, pin.current)) reportDue.current = true;
+      if (!atSpot(el, pin.current)) {
+        reportDue.current = true;
+        // A jump still waiting for its layout will set a pin of its own as it lands.
+        if (!pending.current) stopMarkWatch();
+      }
       if (raf) return;
       raf = requestAnimationFrame(() => {
         raf = 0;
@@ -400,9 +414,6 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
     if (!(pr.width > 0 && pr.height > 0)) return null;
     return { x: (mr.left + mr.width / 2 - pr.left) / pr.width, y: (mr.top + mr.height / 2 - pr.top) / pr.height };
   };
-  // A `showMark` whose page had no mark drawn yet: it watches the pages until the mark is in, for a while.
-  const markWatch = useRef<{ stop(): void } | null>(null);
-  const stopMarkWatch = () => { markWatch.current?.stop(); markWatch.current = null; };
   const showMark = useCallback((page: number) => {
     const at = markAt(page);
     if (at) { jump(page, at, true); return; }
@@ -410,6 +421,9 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
     const host = hostRef.current;
     if (!host || typeof MutationObserver === "undefined") return;
     const watch = new MutationObserver(() => {
+      // Checked here too, not only on `scroll`: the mark can be drawn after the reader's move but before its scroll event.
+      const el = scrollPane();
+      if (el && !pending.current && !atSpot(el, pin.current)) { stopMarkWatch(); return; }
       const now = markAt(page);
       if (now) jump(page, now, true); // which stops the watch
     });
@@ -450,6 +464,7 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
       // Only a plain wheel can turn a row: a ctrl/⌘+wheel returns into the zoom path below and never reaches `turnRow`.
       if (!e.ctrlKey && !e.metaKey) { turnRow(e); return; }
       e.preventDefault();
+      stopMarkWatch();
       const l = layoutRef.current;
       if (!l || l.boxes.length === 0) return;
       let g = gesture.current;
@@ -508,7 +523,7 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
       if (!s || e.pointerId !== id) return;
       if (e.buttons === 0) { finish(s.dragging); return; }
       const r = panMove(s, e);
-      if (r.state.dragging && !s.dragging) { el.setPointerCapture(id); el.classList.add("panning"); }
+      if (r.state.dragging && !s.dragging) { stopMarkWatch(); el.setPointerCapture(id); el.classList.add("panning"); }
       s = r.state;
       if (!s.dragging) return;
       el.scrollLeft = r.left;
@@ -570,6 +585,10 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
     modeRef.current = view.scroll;
     // The sharp layout replaces the gesture's preview in this same frame, before anything measures `.pages` again.
     if (settled) { zoomFocus.current = null; setPreview(null); }
+    // A reader's scroll whose event has not come yet leaves the pane off the pin (a shrinking layout's clamp aside): the
+    // restore below must not pin it as a spot of its own, or the move would go unreported and a waiting centre kept.
+    const spot = pin.current;
+    if (spot && !pending.current && !atSpot(el, spot) && !clampedFrom(el, spot)) { reportDue.current = true; stopMarkWatch(); }
     if (!applyPending() && changed && !(focus && placeFocus(el, layout, focus)) && reading.current) restore(el, layout, reading.current);
     reading.current = capture();
     if (settled) releaseReport();

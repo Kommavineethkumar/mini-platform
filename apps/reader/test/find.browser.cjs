@@ -163,4 +163,49 @@ run('find', async ({ page, openDoc, until, zoomMenu, rotateMenu }) => {
   await until('the reading view to mark the query', () => !!document.querySelector('.reflow mark.hit'));
   assert.equal(await page.getByRole('switch', { name: 'Match case' }).count(), 0, 'no Match case in the reading view');
   assert.equal(await page.getByRole('switch', { name: 'Whole words' }).count(), 0, 'no Whole words in the reading view');
+
+  // ---- a reader's move drops a centring still waiting for its mark --------------------------------------------
+  // long.pdf reads "Page N" on page N, so "Page 2" has hits on pages 2, 20–29 and 200–299: stepping on reaches far pages
+  // not drawn yet. Move the view a short way while the hit's page has no mark; once it is drawn the view must stay put.
+  await page.getByRole('button', { name: 'Reading view (reflow)' }).click();
+  await until('the page view again', () => !document.querySelector('.reflow') && !!document.querySelector('.stage'));
+  await openDoc('docs/long.pdf', 1);
+  await until('long.pdf drawn', () => /of 300/.test(document.querySelector('input[aria-label^="Page, of"]')?.getAttribute('aria-label') ?? '') && window.__v.sharp(1));
+  await box.fill('Page 2');
+  await until('a current mark in long.pdf', () => !!document.querySelector('.mark.current'));
+  let moved = null;
+  for (let k = 0; k < 40 && !moved; k++) {
+    const was = await page.evaluate(() => Number(/^(\d+) of/.exec(document.querySelector('.findbar .count')?.textContent ?? '')?.[1]));
+    await box.press('Enter');
+    // In one turn of the page: wait for the jump, and if the hit's page is neither drawn nor marked yet, scroll on.
+    moved = await page.evaluate(async (from) => {
+      const s = document.querySelector('.stage'), bar = document.querySelector('input[aria-label^="Page, of"]');
+      // The count names the hit: hit 1 is on page 2, hits 2–11 on pages 20–29, hits 12–111 on pages 200–299.
+      const hit = () => Number(/^(\d+) of/.exec(document.querySelector('.findbar .count')?.textContent ?? '')?.[1]);
+      for (let i = 0; i < 120 && hit() === from; i++) await window.__v.frame();
+      const at = hit();
+      const n = at === 1 ? 2 : at <= 11 ? at + 18 : at + 188;
+      const waiting = () => !window.__v.sharp(n) && !window.__v.pageEl(n)?.querySelector('.mark.current');
+      // Wait for the jump to land (the bar shows the hit's page and the scroll holds for a frame), then move the view
+      // if the mark is still to come.
+      let last = -1;
+      for (let i = 0; i < 120 && waiting() && (Number(bar.value) !== n || s.scrollTop !== last); i++) {
+        last = s.scrollTop;
+        await window.__v.frame();
+      }
+      if (!waiting()) return null;
+      s.scrollTop += 120;
+      return { n, top: s.scrollTop, left: s.scrollLeft };
+    }, was);
+  }
+  assert.ok(moved, 'a hit on a page with no mark drawn yet when the reader moved the view');
+  await currentOn(moved.n, 'the hit drawn after the reader moved');
+  const after = await page.evaluate(async () => {
+    await window.__v.frame();
+    await window.__v.frame();
+    const s = document.querySelector('.stage');
+    return { top: s.scrollTop, left: s.scrollLeft };
+  });
+  assert.ok(Math.abs(after.top - moved.top) <= 2 && Math.abs(after.left - moved.left) <= 2,
+    `the view stays where the reader left it once page ${moved.n}'s mark is drawn (left at ${moved.top}, ${moved.left}; now ${after.top}, ${after.left})`);
 });
