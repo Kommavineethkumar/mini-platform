@@ -498,8 +498,12 @@ async fn forward(inner: Arc<Inner>, request: Request, token: String, websocket: 
     if let Some(upgrade) = upgrade {
         return socket(inner, stream, upgrade, &secrets).await;
     }
-    if let Err(response) = upload(&mut stream, body).await {
-        return response;
+    if upload(&mut stream, body).await.is_err() {
+        return (
+            StatusCode::BAD_REQUEST,
+            "The request body could not be read.",
+        )
+            .into_response();
     }
     respond(&inner, stream, &secrets).await
 }
@@ -526,9 +530,12 @@ fn head(parts: &Parts, websocket: bool) -> Option<ReqHead> {
     })
 }
 
+/// The window's request body failed part-way; the stream has been reset.
+struct BodyUnreadable;
+
 /// Streams the request body onto the link, then ends the stream's request side. A body the
 /// server stops taking ends the upload; the response (or the link's failure) says why.
-async fn upload(stream: &mut LinkStream, body: Body) -> Result<(), Response> {
+async fn upload(stream: &mut LinkStream, body: Body) -> Result<(), BodyUnreadable> {
     let mut body = body.into_data_stream();
     loop {
         match body.next().await {
@@ -539,8 +546,7 @@ async fn upload(stream: &mut LinkStream, body: Body) -> Result<(), Response> {
             }
             Some(Err(_)) => {
                 stream.reset("the window's request body failed");
-                let message = "The request body could not be read.";
-                return Err((StatusCode::BAD_REQUEST, message).into_response());
+                return Err(BodyUnreadable);
             }
             None => {
                 stream.end();
