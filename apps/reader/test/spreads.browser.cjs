@@ -159,8 +159,11 @@ run('spreads', async ({ page, openDoc, goto, topOf, until, widthOf, zoomMenu, se
       await keeps(`B5: after "${item}"`, DEEP);
     }
     assert.equal(await leadPage('y'), DEEP, `B5: with spreads off, page ${DEEP} is at the pane's leading edge`);
-    // Horizontal scrolling is left out: its reading position (`anchorAtX`, PageScroller.tsx) still anchors on a row's first
-    // page, so after "Two pages, cover alone" then "Off" page 150 is reported but sits 480 px in from the leading edge.
+    // Horizontal scrolling is left out: it does not hold. Its reading position (`spotAt(l, left, "x")` in `capture`,
+    // PageScroller.tsx) anchors on the first page of the leading row and has no second anchor (`readingAt`'s is along y
+    // only). Measured at 1300 px from page 150 at the leading edge: "Off" keeps it 12 px in; "Two pages" keeps it
+    // reported, 656 px in (the row's second page); "Two pages, cover alone" puts it 1300 px in, off screen, and 148 is
+    // reported; the final "Off" keeps 148, with 150 2236 px in.
 
     // ---- B6. a resize across the narrow width keeps the second page of a row ------------------------------
     await viewMenu('Two pages');

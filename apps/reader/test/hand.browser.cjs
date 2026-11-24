@@ -100,8 +100,8 @@ run('hand', async ({ page, openDoc, goto, topOf, until, widthOf, zoomMenu, settl
   assert.equal(await panning(), false, 'C3: the new drag ends on its release');
 
   // ---- C3b. a drag whose pointer capture is lost ends there ------------------------------------------------
-  // The page takes the capture back from the stage, so Chrome fires a real `lostpointercapture`; the pointer id is the one
-  // the press carried, heard by a listener added before it.
+  // The test releases the stage's capture itself (`releasePointerCapture`), so Chrome fires a real `lostpointercapture`;
+  // the pointer id is the one the press carried, heard by a listener added before it.
   await goto(3);
   await topOf(3);
   await page.evaluate(() => { window.addEventListener('pointerdown', (e) => { window.__pressId = e.pointerId; }, { capture: true, once: true }); });
