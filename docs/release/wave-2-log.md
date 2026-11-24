@@ -129,3 +129,27 @@ An earlier single run at load 7.00 gave 12 ms, close, no reap, all ok. In runs 1
 **Rows changed:** open-items.md line 67 went from "open: possible data loss in a rare path, not observed" to a bounded known issue (rate 0 of 11, trigger, effect, why it is not a blocker). EVIDENCE.md: no row covers this path. AP-08 (the Chromium core task) needs a download e2e that this test does not give, so no row changed.
 
 **What is left:** a slow exit at high load was not reproduced. The test prints a `T4RUN` line on every run, so a run at load 20+ would add that evidence. The `apps/browser` vitest failure in gate run 1 is unexplained.
+
+## Task 5: Intermittent JavaScript failures (2026-11-24)
+
+**Terminal console warning.** The emitter is xterm 6.0.0 `src/common/TaskQueue.ts:93` (`PriorityTaskQueue` / `IdleTaskQueue`): a `console.warn` when one idle-time task runs more than 20 ms past the browser's deadline. No Mini code is on that path. Loops of `node tools/e2e/terminal.e2e.mjs --binary "$BIN"`:
+
+| Batch | Runs | Passed | Failed | Slowest | Load at start | Load at end | "allotted" seen |
+|---|---|---|---|---|---|---|---|
+| quiet (the machine was busy) | 20 | 20 | 0 | 10.2 s | 17.22 17.53 16.67 | 11.62 15.20 15.87 | 0 |
+| beside `pnpm test` looping | 20 | 20 | 0 | 15.3 s | 11.21 14.99 15.79 | 43.78 28.38 21.29 | 0 |
+| after the filter, beside `pnpm test` | 20 | 20 | 0 | 11.4 s | 4.11 11.80 15.70 | 24.27 18.73 18.02 | 0 |
+
+It did not reproduce in 60 runs, so the rate actually seen is 1 in 66, counting Task 10's six runs. Change: `terminal.e2e.mjs` lets through exactly `[dev.mini.terminal] warning: task queue exceeded allotted deadline by <n>ms` (`XTERM_DEADLINE`, which cites open-items.md), and any other warning or error still fails.
+
+**admission-fencing timeout.** The test waits on no timer, poll or clock. Its setup makes about 800 full-list rewrites (201 `ensureDeadLetter`, then 600 fences), so the setup is quadratic. Product code is bounded: `MAX_DEAD_LETTERS = 200` (bot-engine.ts:676) and `MAX_DEAD_LETTER_FENCES = 500` (:684) cap the value at 701 entries. Production calls `ensureDeadLetter` once per dead letter (worker.ts:742, 1107, 1194; resume.ts:227, 275; store.ts:1154), and one call at the cap measured median 0.63-0.96 ms, max 7.4 ms, at load 19-22. Loops of `vitest run test/admission-fencing.test.ts`:
+
+| Batch | Runs | Passed | Failed | Slowest whole run | This test | Load at start | Load at end |
+|---|---|---|---|---|---|---|---|
+| alone | 20 | 20 | 0 | 3960 ms | 696-1023 ms | 11.71 | 11.05 |
+| beside `bash tools/gate.sh --fast` | 20 | 20 | 0 | 4878 ms | 703-1456 ms | 8.41 | 9.40 |
+| after the fix, beside the gate | 20 | 20 | 0 | 7473 ms | 703-1340 ms | 15.41 18.45 18.76 | 15.29 17.97 18.56 |
+
+Fix (test only): an explicit 20 s timeout, with the measurements beside it in a comment. No product code changed.
+
+**Rows changed:** open-items.md line 64 went from cause not established to a bounded known issue (library notice), and line 68 went from intermittent under load to fixed (test timeout; product bounded). EVIDENCE.md: AP-84 and AP-86 (and the third mention) now name the cause, and their statuses are unchanged. Logs: `/private/tmp/claude-502/t5/`.

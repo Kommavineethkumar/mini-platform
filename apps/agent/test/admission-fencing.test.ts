@@ -867,7 +867,12 @@ describe("dead-letter retention fails closed: no fence or unresolved entry is ev
     await manyFences(kv);
     expect(await kv.get(K.botDlqFence("dlq_h"))).toMatchObject({ fenced: "dlq_h", reason: "evicted" });
     expect(await recoverTriggerIdempotency(kv, "bot", "evt", late, { decision: "rerun" })).toEqual({ status: "queued", deadLetterId: "dlq_h" });
-  });
+    // Explicit timeout: this test fills both caps through the real write path (MAX_DEAD_LETTERS ensures, then
+    // MAX_DEAD_LETTER_FENCES + 100 fences), about 800 full rewrites of a value that grows to 701 entries. Each
+    // product call is bounded by the caps (about 1 ms at the cap, measured at load 20); only the setup is quadratic.
+    // Measured 2026-11-24, 20 runs each: 696-1023 ms alone (load 11-22), 703-1456 ms beside `tools/gate.sh --fast`;
+    // it once passed 5000 ms under heavier load (open-items.md, admission-fencing row).
+  }, 20_000);
 
   it("deleting a bot's dead letters keeps every fence and fences the removed ids", () => {
     const cur = [held("dlq_a"), { ...held("dlq_b"), conversationId: "other" }, { fenced: "dlq_z", at: 1 }, { fencesPruned: 3 }];

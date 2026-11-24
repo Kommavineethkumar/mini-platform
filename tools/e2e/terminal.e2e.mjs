@@ -165,4 +165,9 @@ try {
 } finally {
   await t.close();
 }
-done(t.errors);
+// Known issue (docs/release/open-items.md, terminal.e2e.mjs row): xterm 6.0.0 itself warns when its idle-time task
+// queue (src/common/TaskQueue.ts:93, PriorityTaskQueue/IdleTaskQueue) overruns the browser's deadline by over 20 ms on a
+// busy machine. It is a scheduling notice from the library, not a Mini fault, and every check above still ran. Only this
+// exact message from Terminal is let through; any other warning or error still fails the run.
+const XTERM_DEADLINE = /^\[dev\.mini\.terminal\] warning: task queue exceeded allotted deadline by \d+ms$/;
+done(t.errors.filter((e) => !XTERM_DEADLINE.test(e)));
