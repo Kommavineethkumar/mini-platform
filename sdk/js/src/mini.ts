@@ -7,7 +7,7 @@ import { MiniApiError, toMiniError } from "./errors";
 import { FetchLike, HostClient, errorFrom, isHostPath, readJson } from "./http";
 import { makePty } from "./pty";
 import { makeGit } from "./git";
-import { Envelope, InitInfo, Material, SLOTS, Theme, isRecord, parseAccentColor, parseContrast } from "./protocol";
+import { Envelope, InitInfo, Material, SLOTS, Theme, isRecord, parseAccentColor, parseContrast, parsePackTokens } from "./protocol";
 import type { ActionMap } from "./worker";
 import { sseEvents } from "./sse";
 import { makeUi, MiniUi } from "./ui";
@@ -215,6 +215,22 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     const c = parseContrast(m.contrast);
     if (!root || c === undefined || typeof root.setAttribute !== "function" || typeof root.removeAttribute !== "function") return;
     if (c === "more") root.setAttribute("data-contrast", "more"); else root.removeAttribute("data-contrast");
+  }
+
+  /**
+   * The theme pack chosen in the shell (CONTRACT § 5 `pack`): the pack's colours and radii for the current theme, written as
+   * custom properties on the root so the kit follows. Each message replaces the last: a property the new one does not name
+   * is removed, and null removes them all. The accent is not part of it; it comes in `accent` as before.
+   */
+  let packProps: string[] = [];
+  function applyPack(m: Envelope) {
+    const style = getEnv().root?.style;
+    const tokens = parsePackTokens(m.tokens);
+    if (!style || tokens === undefined || typeof style.setProperty !== "function") return;
+    const next = Object.keys(tokens ?? {}).map((k) => `--${k}`);
+    for (const p of packProps) if (!next.includes(p)) style.removeProperty(p);
+    for (const [k, v] of Object.entries(tokens ?? {})) style.setProperty(`--${k}`, v);
+    packProps = next;
   }
 
   /** Bridge listeners registered before the bridge exists (`mini.collab`); attached in `wire`. */
@@ -448,9 +464,10 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     const e = getEnv();
     const p = (async () => {
       bridge = new Bridge(e.bridge);
-      // On before the handshake: the shell posts `accent` and `contrast` right behind `init`, and they need nothing from `init`.
+      // On before the handshake: the shell posts `accent`, `contrast` and `pack` right behind `init`, and they need nothing from `init`.
       bridge.on("accent", applyAccent);
       bridge.on("contrast", applyContrast);
+      bridge.on("pack", applyPack);
       // The layout editor's runtime (docs/design/layout-editor/DESIGN.md): every SDK app supports it, no opt-in. Its handlers go
       // on before the handshake so an `apply` right behind `init` is never dropped; `layoutEdit.ready` goes out after `init`.
       if (!opts.standalone && e.document?.defaultView && !layoutEdit) {
