@@ -1,0 +1,8 @@
+//! Remote environments: the Mini desktops this one is the client of.
+//!
+//! A record per environment lives in the profile (`environments.json`); the device credential that
+//! lets this computer reconnect without a pairing code lives only in the OS keystore.
+
+mod store;
+
+pub use store::{keystore_account, parse_pair_link, AddError, Environment, Store, PORTS};

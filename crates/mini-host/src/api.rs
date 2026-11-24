@@ -213,6 +213,7 @@ async fn status(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
         "portals": portals,
         "vaultUnlocked": s.vault.as_ref().and_then(|v| v.status().ok()).and_then(|v| v["locked"].as_bool()).map(|locked| !locked).unwrap_or(false),
         "relaySession": c.relay_session,
+        "relayScope": c.relay_session.as_ref().map(|_| if c.read_only { "read-only" } else { "full" }),
     }))
 }
 

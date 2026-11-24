@@ -4,13 +4,13 @@ pub(crate) mod credentials;
 mod devices;
 pub mod dns;
 pub mod link;
-mod gateway;
+pub(crate) mod gateway;
 mod power;
 pub mod provisioning;
 mod registry;
 mod rpc;
 mod sandbox;
-mod sessions;
+pub mod sessions;
 pub mod tunnel;
 pub mod warp;
 
@@ -56,7 +56,7 @@ pub struct Relay {
     registry_mode: Mutex<String>,
     /// Tests only: pretend a tunnel is running at this origin so the real gateway guard can be driven over HTTP.
     #[cfg(test)]
-    url_override: Mutex<Option<String>>,
+    pub(crate) url_override: Mutex<Option<String>>,
     /// Tests only: the port a test serves the gateway on, standing in for the running gateway's.
     #[cfg(test)]
     gateway_port_override: Mutex<Option<u16>>,
@@ -647,7 +647,7 @@ async fn test_warp(c: Caller) -> ApiResult<Json<warp::WarpTestResult>> {
 }
 
 #[cfg(test)]
-mod device_tests;
+pub(crate) mod device_tests;
 #[cfg(test)]
 mod lifecycle_tests;
 #[cfg(test)]

@@ -1,13 +1,13 @@
 use super::*;
 use sessions::Scope;
 
-async fn host() -> (tempfile::TempDir, crate::RunningHost) {
+pub(crate) async fn host() -> (tempfile::TempDir, crate::RunningHost) {
     let dir = tempfile::tempdir().unwrap();
     let host = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).build().unwrap().serve().await.unwrap();
     (dir, host)
 }
 
-fn pair(host: &crate::RunningHost, scope: Scope, remember: bool) -> String {
+pub(crate) fn pair(host: &crate::RunningHost, scope: Scope, remember: bool) -> String {
     let grant = host.state.relay.sessions.lock().unwrap().pair_with("https://relay.test", scope, remember);
     assert_eq!(grant["remember"], remember);
     grant["token"].as_str().unwrap().to_owned()

@@ -31,6 +31,7 @@ pub mod dispatch;
 mod dataapi;
 pub mod engines;
 pub mod env;
+pub mod environments;
 pub mod error;
 pub mod hygiene;
 pub mod intents;
