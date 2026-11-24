@@ -2,7 +2,8 @@
 // the document does not have, resolves to nothing. A good one lands on the point it names, as a fraction of the page box
 // as shown. The fake viewport applies pdf.js's own PageViewport transform; the expected fractions are worked out by hand.
 import { describe, expect, it, vi } from "vitest";
-import { ADDRESS_COPIED, followLink, LINK_COPIED, MISSING_TARGET, pageOfDest, resolveDest, type FollowDeps, type SendResult } from "../src/view/follow";
+import { ADDRESS_COPIED, LINK_COPIED, makeFollower, MISSING_TARGET, pageOfDest, resolveDest, SEND_HOLD_MS, type FollowDeps, type SendResult } from "../src/view/follow";
+import type { LinkTarget } from "../src/view/links";
 import type { PdfDocument, PdfPage, PdfViewport } from "../src/pdf";
 
 type Box = [number, number, number, number];
@@ -184,12 +185,16 @@ describe("resolveDest", () => {
   });
 });
 
-describe("followLink", () => {
-  /** Fake side effects, each recorded. `send` decides what the intent gives back; `copyFails` makes the clipboard reject. */
-  function deps(o: { send?: () => Promise<SendResult>; copyFails?: boolean; f?: Fake } = {}) {
+describe("makeFollower", () => {
+  /** Fake side effects, each recorded. `send` decides what the intent gives back; `copyFails` makes the clipboard reject;
+   *  `clock.t` is the time `now()` reads; `open.v` false means another document has been opened since. */
+  function deps(o: { send?: () => Promise<SendResult>; copyFails?: boolean; f?: Fake; clock?: { t: number }; open?: { v: boolean } } = {}) {
+    const clock = o.clock ?? { t: 0 }, open = o.open ?? { v: true };
     const d = {
       doc: fakeDoc(o.f).doc,
       rotation: 0 as const,
+      now: () => clock.t,
+      current: () => open.v,
       goto: vi.fn(),
       run: vi.fn(),
       openUrl: vi.fn(o.send ?? (async (): Promise<SendResult> => ({ ok: true, status: "opened" }))),
@@ -199,6 +204,8 @@ describe("followLink", () => {
     } satisfies FollowDeps;
     return d;
   }
+  /** One follow through a fresh follower, as the first link followed in a newly opened document. */
+  const followLink = (t: LinkTarget, d: FollowDeps) => makeFollower(d)(t);
   const URL_ = "https://example.com/a";
   const quiet = (d: ReturnType<typeof deps>, except: (keyof ReturnType<typeof deps>)[] = []) => {
     for (const k of ["goto", "run", "openUrl", "copy", "toast", "notice"] as const) {
@@ -295,28 +302,129 @@ describe("followLink", () => {
     quiet(e, ["copy", "notice"]);
   });
 
-  it("drops a second follow while a web link's send is pending, and takes one after it settles", async () => {
+  // Ruling 12-n: only a web link waits on a pending send, and only for the hold window.
+  const never = () => new Promise<SendResult>(() => {});
+
+  it("drops a second web link while one's send is pending, and takes one after it settles", async () => {
     let answer!: (r: SendResult) => void;
     const d = deps({ send: () => new Promise<SendResult>((r) => { answer = r; }) });
-    const first = followLink({ kind: "url", url: URL_ }, d);
-    const second = followLink({ kind: "url", url: URL_ }, d); // not awaited: unguarded, it would wait on its own send
-    await followLink({ kind: "action", action: "next" }, d);
-    await followLink({ kind: "dest", dest: [0] }, d);
+    const follow = makeFollower(d);
+    const first = follow({ kind: "url", url: URL_ });
+    const second = follow({ kind: "url", url: URL_ }); // not awaited: unguarded, it would wait on its own send
     expect(d.openUrl).toHaveBeenCalledTimes(1);
     quiet(d, ["openUrl"]);
     answer({ ok: true });
     await first; await second;
-    const e = deps();
-    await followLink({ kind: "url", url: URL_ }, e);
-    expect(e.openUrl).toHaveBeenCalledTimes(1);
+    const third = follow({ kind: "url", url: URL_ });
+    expect(d.openUrl).toHaveBeenCalledTimes(2);
+    answer({ ok: true });
+    await third;
+  });
+
+  it("follows a destination, a named action and a mail link while a web link's send never settles", async () => {
+    const d = deps({ send: never });
+    const follow = makeFollower(d);
+    void follow({ kind: "url", url: URL_ });
+    await follow({ kind: "dest", dest: [0] });
+    await follow({ kind: "action", action: "next" });
+    await follow({ kind: "mail", address: "a@example.com" });
+    expect(d.goto).toHaveBeenCalledExactlyOnceWith(1, undefined);
+    expect(d.run).toHaveBeenCalledExactlyOnceWith("next");
+    expect(d.copy).toHaveBeenCalledExactlyOnceWith("a@example.com");
+    expect(d.toast).toHaveBeenCalledExactlyOnceWith(ADDRESS_COPIED);
+    expect(d.openUrl).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops a second web link inside the hold window and sends one at the window's end or later", async () => {
+    expect(SEND_HOLD_MS).toBe(10_000);
+    const clock = { t: 1_000 };
+    const d = deps({ send: never, clock });
+    const follow = makeFollower(d);
+    void follow({ kind: "url", url: URL_ });
+    clock.t = 1_000 + SEND_HOLD_MS - 1;
+    void follow({ kind: "url", url: "https://example.com/b" });
+    expect(d.openUrl).toHaveBeenCalledTimes(1);
+    clock.t = 1_000 + SEND_HOLD_MS;
+    void follow({ kind: "url", url: "https://example.com/c" });
+    expect(d.openUrl).toHaveBeenCalledTimes(2);
+    expect(d.openUrl).toHaveBeenLastCalledWith("https://example.com/c");
+    // The window runs from the newest send, so a third link right after it is dropped, and one a window later is sent.
+    void follow({ kind: "url", url: "https://example.com/d" });
+    expect(d.openUrl).toHaveBeenCalledTimes(2);
+    clock.t = 1_000 + 3 * SEND_HOLD_MS;
+    void follow({ kind: "url", url: "https://example.com/e" });
+    expect(d.openUrl).toHaveBeenCalledTimes(3);
+  });
+
+  it("ignores a send that fails after the hold window: no copy, no notice, no toast", async () => {
+    for (const late of [SEND_HOLD_MS, SEND_HOLD_MS + 60_000]) {
+      const clock = { t: 0 };
+      let fail!: (e: Error) => void;
+      const d = deps({ send: () => new Promise<SendResult>((_, no) => { fail = no; }), clock });
+      const sent = makeFollower(d)({ kind: "url", url: URL_ });
+      clock.t = late;
+      fail(new Error("timed out"));
+      await sent;
+      quiet(d, ["openUrl"]);
+    }
+  });
+
+  it("handles a send that fails inside the hold window as before: copies the link", async () => {
+    const clock = { t: 0 };
+    let answer!: (r: SendResult) => void;
+    const d = deps({ send: () => new Promise<SendResult>((r) => { answer = r; }), clock });
+    const sent = makeFollower(d)({ kind: "url", url: URL_ });
+    clock.t = SEND_HOLD_MS - 1;
+    answer({ ok: false, status: "none" });
+    await sent;
+    expect(d.copy).toHaveBeenCalledExactlyOnceWith(URL_);
+    expect(d.toast).toHaveBeenCalledExactlyOnceWith(LINK_COPIED);
+  });
+
+  it("ignores a send's result once a newer send replaced it", async () => {
+    const clock = { t: 0 };
+    const answers: ((r: SendResult) => void)[] = [];
+    const d = deps({ send: () => new Promise<SendResult>((r) => { answers.push(r); }), clock });
+    const follow = makeFollower(d);
+    const old = follow({ kind: "url", url: URL_ });
+    clock.t = SEND_HOLD_MS;
+    const fresh = follow({ kind: "url", url: "https://example.com/b" });
+    answers[0]!({ ok: false, status: "none" });
+    await old;
+    quiet(d, ["openUrl"]);
+    answers[1]!({ ok: false, status: "none" });
+    await fresh;
+    expect(d.copy).toHaveBeenCalledExactlyOnceWith("https://example.com/b");
+  });
+
+  it("keeps one document's pending send to that document, and ignores its late failure once another is open", async () => {
+    const open = { v: true };
+    let fail!: (e: Error) => void;
+    const a = deps({ send: () => new Promise<SendResult>((_, no) => { fail = no; }), open });
+    const sent = makeFollower(a)({ kind: "url", url: URL_ });
+    open.v = false; // another document opened: it gets its own follower
+    const b = deps();
+    await makeFollower(b)({ kind: "url", url: "https://example.com/b" });
+    expect(b.openUrl).toHaveBeenCalledExactlyOnceWith("https://example.com/b");
+    fail(new Error("no shell"));
+    await sent;
+    quiet(a, ["openUrl"]);
   });
 
   it("takes a follow after a send that rejected", async () => {
     const d = deps({ send: () => Promise.reject(new Error("no")) });
-    await followLink({ kind: "url", url: URL_ }, d);
-    const e = deps();
-    await followLink({ kind: "url", url: URL_ }, e);
-    expect(e.openUrl).toHaveBeenCalledTimes(1);
+    const follow = makeFollower(d);
+    await follow({ kind: "url", url: URL_ });
+    await follow({ kind: "url", url: URL_ });
+    expect(d.openUrl).toHaveBeenCalledTimes(2);
+  });
+
+  it("resolves with the missing-target toast when the destination's kind entry throws", async () => {
+    const kind = { get name(): string { throw new Error("hostile getter"); } };
+    const d = deps();
+    await expect(followLink({ kind: "dest", dest: [0, kind, 100, 700] }, d)).resolves.toBeUndefined();
+    expect(d.toast).toHaveBeenCalledExactlyOnceWith(MISSING_TARGET);
+    quiet(d, ["toast"]);
   });
 
   it("never sends an intent for a mail, destination or action target", async () => {

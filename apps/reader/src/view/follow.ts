@@ -1,6 +1,7 @@
 // Following a link. A destination comes from the PDF, so it is untrusted: a named one is looked up, an explicit one must
 // start with a 0-based page number or a page ref, and the page must be one the document has. Anything else resolves to
 // nothing rather than to a guess. No DOM and no `mini` here: every side effect is one of the caller's `FollowDeps`.
+import type { IntentResult } from "@mini/types";
 import type { Rotation } from "../core";
 import type { PdfDocument, PdfPage } from "../pdf";
 import type { LinkTarget } from "./links";
@@ -89,7 +90,9 @@ export async function resolveDest(doc: PdfDocument, dest: unknown, rotation: Rot
   if (!explicit) return null;
   const page = await pageOfExplicit(doc, explicit);
   if (page === null) return null;
-  const point = pointOf(explicit);
+  let point: ReturnType<typeof pointOf>;
+  // The array is the PDF's: an entry that throws when read makes the destination unusable rather than the follow reject.
+  try { point = pointOf(explicit); } catch { return null; }
   if (!point) return { page };
   try {
     const pos = posOn(await doc.getPage(page), point, rotation);
@@ -97,12 +100,20 @@ export async function resolveDest(doc: PdfDocument, dest: unknown, rotation: Rot
   } catch { return { page }; }
 }
 
-/** What sending an intent gives back, as far as following a link reads it (the SDK's `IntentResult`). */
-export interface SendResult { ok: boolean; status?: string }
+/** What sending an intent gives back, as far as following a link reads it. */
+export type SendResult = Pick<IntentResult, "ok" | "status">;
 
-/** Everything following a link may do to the world, given by the caller. */
+/** How long a pending web link's send holds back another web link, and how long its result is still acted on. The shell
+ *  gives the person a chooser; a send that has not answered by then is taken as lost, not as still deciding. */
+export const SEND_HOLD_MS = 10_000;
+
+/** Everything following a link may do to the world, given by the caller for one opened document. */
 export interface FollowDeps {
   doc: PdfDocument;
+  /** Whether `doc` is still the document open: a result arriving after another opened does nothing. */
+  current(): boolean;
+  /** The time in ms, for the hold window. */
+  now(): number;
   /** The reader's rotation now, which places a destination's point on the page as shown. */
   rotation: Rotation;
   goto(page: number, pos?: PagePos): void;
@@ -115,9 +126,6 @@ export interface FollowDeps {
   notice(text: string): void;
 }
 
-/** A web link's send is in flight: a second follow now (a double click) is dropped rather than opening a second chooser. */
-let sending = false;
-
 /** Copies `text` and toasts `done`; if the clipboard refuses, shows the text in the notice instead. */
 async function copyOr(deps: FollowDeps, text: string, done: string): Promise<void> {
   try { await deps.copy(text); } catch { deps.notice(text); return; }
@@ -125,31 +133,47 @@ async function copyOr(deps: FollowDeps, text: string, done: string): Promise<voi
 }
 
 /** Follows a link: a destination moves the view (or toasts that it is missing), a named action runs its command, a web
- *  link goes to the shell (copied instead when nothing opens it), a mail address is copied. */
-export async function followLink(target: LinkTarget, deps: FollowDeps): Promise<void> {
-  if (sending) return;
-  switch (target.kind) {
-    case "dest": {
-      const at = await resolveDest(deps.doc, target.dest, deps.rotation);
-      if (at) deps.goto(at.page, at.pos);
-      else deps.toast(MISSING_TARGET);
-      return;
-    }
-    case "action":
-      deps.run(target.action);
-      return;
-    case "url": {
-      sending = true;
-      try {
-        let r: SendResult | null;
-        try { r = await deps.openUrl(target.url); } catch { r = null; }
-        // Opened, or the person closed the chooser: either way they decided. Anything else gets the link to them by hand.
-        if (r?.ok === true || r?.status === "cancelled") return;
-        await copyOr(deps, target.url, LINK_COPIED);
-      } finally { sending = false; }
-      return;
-    }
-    case "mail":
-      await copyOr(deps, target.address, ADDRESS_COPIED);
+ *  link goes to the shell (copied instead when nothing opens it), a mail address is copied. Never rejects. */
+export type Follow = (target: LinkTarget) => Promise<void>;
+
+/** A follower for one opened document; a newly opened document gets a new one, with nothing pending. */
+export function makeFollower(deps: FollowDeps): Follow {
+  // The newest web link's send, while it may still answer. Another web link inside its hold window is dropped, so a
+  // second chooser is not stacked on one the person may still be looking at. Other kinds of link are never held back.
+  let pending: { id: number; since: number } | null = null;
+  let sends = 0;
+
+  async function sendUrl(url: string): Promise<void> {
+    const since = deps.now();
+    if (pending && since - pending.since < SEND_HOLD_MS) return;
+    const id = ++sends;
+    pending = { id, since };
+    let r: SendResult | null;
+    try { r = await deps.openUrl(url); } catch { r = null; }
+    const newest = pending?.id === id;
+    if (newest) pending = null;
+    // Too late, replaced by a newer send, or for a document no longer open: the person has moved on, so nothing happens.
+    if (!newest || !deps.current() || deps.now() - since >= SEND_HOLD_MS) return;
+    // Opened, or the person closed the chooser: either way they decided. Anything else gets the link to them by hand.
+    if (r?.ok === true || r?.status === "cancelled") return;
+    await copyOr(deps, url, LINK_COPIED);
   }
+
+  return async (target) => {
+    switch (target.kind) {
+      case "dest": {
+        const at = await resolveDest(deps.doc, target.dest, deps.rotation);
+        if (at) deps.goto(at.page, at.pos);
+        else deps.toast(MISSING_TARGET);
+        return;
+      }
+      case "action":
+        deps.run(target.action);
+        return;
+      case "url":
+        return sendUrl(target.url);
+      case "mail":
+        await copyOr(deps, target.address, ADDRESS_COPIED);
+    }
+  };
 }

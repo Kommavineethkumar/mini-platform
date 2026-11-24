@@ -12,7 +12,8 @@ import { matchKey, type CommandId } from "./keys";
 import { ReaderSession } from "./session";
 import { ReviewPanel, type ActiveReview, type ProjectChoice } from "./ReviewPanel";
 import { explainReview, fetchRevision, locate, pageTexts, ReviewClient, reviewTarget, type Note, type ReviewRef, type ReviewView } from "./review";
-import { followLink } from "./view/follow";
+import type { PdfDocument } from "./pdf";
+import { makeFollower, type Follow, type FollowDeps } from "./view/follow";
 import type { LinkTarget } from "./view/links";
 import { PageScroller, type PageScrollerHandle } from "./view/PageScroller";
 import { stepPage } from "./view/layout";
@@ -404,28 +405,35 @@ export function App() {
   }, []);
 
   // ---- links on a page ---------------------------------------------------------------------------------------
-  // `followLink` decides; this only gives it the Reader's side effects. A destination still being resolved when another
-  // document opens does not move the new one.
+  // The follower decides; this only gives it the Reader's side effects. Each opened document gets its own, so a send
+  // pending in one holds nothing back in the next, and a destination still being resolved when another document opens
+  // does not move the new one.
+  const follower = useRef<{ doc: PdfDocument; follow: Follow } | null>(null);
   const onLink = (t: LinkTarget) => {
     const doc = session.doc;
     if (!doc) return;
-    void followLink(t, {
-      doc,
-      rotation: session.state.rotation,
-      // A jump's own scroll is not reported (it lands on the scroller's pin), so the page is reported here, as the
-      // wheel's page turn does. Through `session.goto` the point on the page would be lost.
-      goto: (page, pos) => {
-        if (session.doc !== doc || !pagesHandle.current) return;
-        pagesHandle.current.scrollToPage(page, pos);
-        observePage(page);
-      },
-      run: (action) => keyCommands.current[action](),
-      openUrl: (url) => mini.intents.send({ intent: "open.url", data: { url } }),
-      copy: (text) => navigator.clipboard.writeText(text),
-      toast: (text) => mini.ui.toast(text),
-      notice: setNotice,
-    });
+    if (follower.current?.doc !== doc) follower.current = { doc, follow: makeFollower(linkDeps(doc)) };
+    void follower.current.follow(t);
   };
+  const linkDeps = (doc: PdfDocument): FollowDeps => ({
+    doc,
+    current: () => session.doc === doc,
+    now: () => Date.now(),
+    // Read when a destination is placed, not when the follower was made.
+    get rotation() { return session.state.rotation; },
+    // A jump's own scroll is not reported (it lands on the scroller's pin), so the page is reported here, as the
+    // wheel's page turn does. Through `session.goto` the point on the page would be lost.
+    goto: (page, pos) => {
+      if (session.doc !== doc || !pagesHandle.current) return;
+      pagesHandle.current.scrollToPage(page, pos);
+      observePage(page);
+    },
+    run: (action) => keyCommands.current[action](),
+    openUrl: (url) => mini.intents.send({ intent: "open.url", data: { url } }),
+    copy: (text) => navigator.clipboard.writeText(text),
+    toast: (text) => mini.ui.toast(text),
+    notice: setNotice,
+  });
 
   // ---- drag a PDF in --------------------------------------------------------------------------------------
   const onDrop = (e: DragEvent) => { e.preventDefault(); setDragging(false); void openFromInput(e.dataTransfer?.files?.[0]); };
