@@ -295,6 +295,10 @@ async fn install_review_contexts_settings_kv_uninstall() {
     let (st, body) = t.get("/api/v1/status", &t.shell).await;
     assert_eq!(st, 200);
     assert_eq!(body["version"], env!("CARGO_PKG_VERSION"));
+    // `assets` is private to the crate; the value itself is pinned against the embedded shell by assets::tests.
+    let build = body["shellBuild"].as_str().expect("status reports shellBuild");
+    assert_eq!(build.len(), 64);
+    assert!(build.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')));
     let (st, body) = t.get("/api/v1/status", "nope").await;
     assert_eq!(st, 401);
     assert_eq!(body["error"]["code"], "unauthenticated");

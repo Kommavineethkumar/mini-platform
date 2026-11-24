@@ -201,6 +201,7 @@ async fn status(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     ok(json!({
         "version": env!("CARGO_PKG_VERSION"),
         "api": mini_contract::HOST_API_VERSION,
+        "shellBuild": crate::assets::shell_build_id(),
         "role": s.role,
         "profile": s.profile,
         "uptimeMs": s.started.elapsed().as_millis() as u64,

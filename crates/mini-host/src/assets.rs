@@ -10,6 +10,12 @@ use std::path::{Component, PathBuf};
 
 static SHELL: Dir<'static> = include_dir!("$MINI_SHELL_DIST");
 
+/// SHA-256 (64 lowercase hex chars) of the embedded shell, computed by build.rs. It is the embedded shell's id even when
+/// `MINI_DEV_UI=1` serves the files from disk, so a client and a server can tell whether they run the same shell.
+pub fn shell_build_id() -> &'static str {
+    env!("MINI_SHELL_BUILD_ID")
+}
+
 // About > Licences and `mini --licenses` (docs/LICENSING.md): the repository's own notices, embedded so the
 // screen works in the desktop window and in `mini serve` without any file on disk.
 pub const LICENSE_TEXT: &str = include_str!("../../../LICENSE");
@@ -159,6 +165,38 @@ pub async fn app_asset(State(s): State<S>, Path((id, version, path)): Path<(Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sha2::{Digest, Sha256};
+
+    /// The build.rs rule, recomputed at run time from the embedded `Dir`.
+    fn digest_of(dir: &Dir<'_>) -> String {
+        fn files<'a>(dir: &'a Dir<'a>, out: &mut Vec<(String, &'a [u8])>) {
+            for f in dir.files() {
+                out.push((f.path().to_string_lossy().replace('\\', "/"), f.contents()));
+            }
+            for d in dir.dirs() {
+                files(d, out);
+            }
+        }
+        let mut all = Vec::new();
+        files(dir, &mut all);
+        all.sort_by(|a, b| a.0.cmp(&b.0));
+        let mut h = Sha256::new();
+        for (path, bytes) in all {
+            h.update(path.as_bytes());
+            h.update([0u8]);
+            h.update(bytes);
+            h.update([0u8]);
+        }
+        hex::encode(h.finalize())
+    }
+
+    #[test]
+    fn shell_build_id_is_sha256_hex_of_the_embedded_shell() {
+        let id = shell_build_id();
+        assert_eq!(id.len(), 64);
+        assert!(id.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
+        assert_eq!(id, digest_of(&SHELL)); // recomputed at run time from the embedded Dir
+    }
 
     #[test]
     fn notices_are_embedded_and_served_only_by_exact_name() {
