@@ -238,11 +238,19 @@ impl Unpacker {
             if status == Status::StreamEnd {
                 return Err(FrameError::Inflate);
             }
+            if consumed == 0 && produced == 0 {
+                // No progress: with nothing left to read the message is complete (the last chunk
+                // may have filled exactly); with input left over the stream is stuck.
+                if input.is_empty() {
+                    break;
+                }
+                return Err(FrameError::Inflate);
+            }
+            // Every pass either makes progress or leaves the loop, and both input and output are
+            // finite (output is capped above), so this terminates. A full chunk may have more
+            // pending output, so it loops again even when the input is used up.
             if input.is_empty() && produced < chunk.len() {
                 break;
-            }
-            if consumed == 0 && produced == 0 {
-                return Err(FrameError::Inflate);
             }
         }
         let mut buf = BytesMut::from(&raw[..]);
@@ -413,5 +421,32 @@ mod tests {
             (0..200).map(|_| Frame::Data { stream: 1, bytes: zeros.clone() }).collect();
         let message = Packer::new().pack(&ok);
         assert_eq!(Unpacker::new().unpack(&message).unwrap().len(), 200);
+    }
+
+    #[test]
+    fn a_message_inflating_to_an_exact_chunk_multiple_unpacks() {
+        // 9-byte header + 16375 payload = exactly one 16 KiB inflate chunk.
+        let noisy = |seed: u32| -> Bytes {
+            let mut x = seed;
+            Bytes::from(
+                (0..16375)
+                    .map(|_| {
+                        x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                        (x >> 24) as u8
+                    })
+                    .collect::<Vec<u8>>(),
+            )
+        };
+        let one = vec![Frame::Data { stream: 1, bytes: noisy(1) }];
+        let two = vec![
+            Frame::Data { stream: 1, bytes: Bytes::from(vec![7u8; 16375]) },
+            Frame::Data { stream: 2, bytes: noisy(2) },
+        ];
+        let ping = vec![Frame::Ping];
+        let (mut packer, mut unpacker) = (Packer::new(), Unpacker::new());
+        for frames in [one, two, ping] {
+            let message = packer.pack(&frames);
+            assert_eq!(unpacker.unpack(&message).unwrap(), frames);
+        }
     }
 }
