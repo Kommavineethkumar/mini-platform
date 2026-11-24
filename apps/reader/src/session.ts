@@ -4,7 +4,7 @@ import { mini } from "@mini/sdk";
 import { api, explain } from "./api";
 import { cleanRotation, type Rotation } from "./core";
 import { openPdf, PdfPasswordError, type PageItems, type PdfDocument } from "./pdf";
-import { openWorkspaceBytes, type RangeSource } from "./ranged";
+import { openWorkspaceBytes, SLICE_BYTES, type RangeSource } from "./ranged";
 import { extractModel, loadInfo, loadOutline } from "./reading/extract";
 import type { ReadingModel } from "./reading/model";
 import { buildOutline, guessTitle, usableTitle, type OutlineItem, type PdfOutlineNode } from "./reading/queries";
@@ -47,6 +47,9 @@ export interface PageHit { page: number; ordinal: number; snippet: string }
 /** Most hits `findInPages` returns; beyond it the answer only says it was cut short. */
 export const MAX_PAGE_HITS = 500;
 
+/** How `bytes()` reports how far it got, and how it is stopped. */
+export interface ReadAllOptions { onProgress?: (done: number, total: number) => void; signal?: AbortSignal }
+
 /** A scanned page's part of a find: how many matches it has, and those of them that could still be returned. */
 interface PageScan { count: number; hits: PageHit[] }
 const NO_MATCHES: PageScan = { count: 0, hits: [] };
@@ -58,7 +61,7 @@ const EMPTY: DocState = { status: "idle", path: "", name: "", title: "", author:
 export class ReaderSession {
   state: DocState = EMPTY;
   doc: PdfDocument | null = null;
-  private bytes: Uint8Array | null = null;
+  private whole: Uint8Array | null = null;
   private source: RangeSource | null = null;
   private listeners = new Set<() => void>();
   private modelWaiters: ((m: ReadingModel | null) => void)[] = [];
@@ -83,7 +86,7 @@ export class ReaderSession {
       const size = (await mini.fs.stat(hostPath(path))).size;
       const opened = await openWorkspaceBytes(hostPath(path), size);
       if (this.state.generation !== generation) return this.state; // another document was opened while this one was being read
-      if (opened.kind === "whole") this.bytes = opened.bytes; else { this.source = opened.source; this.set({ transfer: "ranged" }); }
+      if (opened.kind === "whole") this.whole = opened.bytes; else { this.source = opened.source; this.set({ transfer: "ranged" }); }
     } catch (e) { return this.fail(e); }
     return this.load(page);
   }
@@ -91,7 +94,7 @@ export class ReaderSession {
   /** Open a PDF the person picked from their computer (no size limit but memory). It has no path, so no saved position. */
   async openFile(file: File): Promise<DocState> {
     this.begin("", file.name);
-    try { this.bytes = new Uint8Array(await file.arrayBuffer()); } catch (e) { return this.fail(e); }
+    try { this.whole = new Uint8Array(await file.arrayBuffer()); } catch (e) { return this.fail(e); }
     return this.load();
   }
 
@@ -101,16 +104,50 @@ export class ReaderSession {
    */
   async openBytes(bytes: Uint8Array, name: string, page?: number): Promise<DocState> {
     this.begin("", name);
-    this.bytes = bytes;
+    this.whole = bytes;
     return this.load(page);
   }
 
   /** The open document's bytes when it was read whole (what sharing for review sends); null for a big file read in slices. */
-  wholeBytes(): Uint8Array | null { return this.bytes; }
+  wholeBytes(): Uint8Array | null { return this.whole; }
 
   /** The open file's size in bytes, or null when no document is open. */
   size(): number | null {
-    return this.doc ? (this.source?.length ?? this.bytes?.length ?? null) : null;
+    return this.doc ? (this.source?.length ?? this.whole?.length ?? null) : null;
+  }
+
+  /**
+   * Every byte of the open file. Rejects when no document is open, with an AbortError when `signal` aborts or the document
+   * changes, and with the read's error when a slice cannot be read. The result must not be changed.
+   * A file read whole answers with the bytes it holds; one read in slices is read again through its range source, one slice
+   * at a time and in order, so progress can be shown and a stop takes effect after the slice in hand.
+   */
+  async bytes(opts: ReadAllOptions = {}): Promise<Uint8Array> {
+    const { onProgress, signal } = opts;
+    if (!this.doc) throw new Error("No document is open.");
+    const ask = this.askedOf();
+    const check = () => {
+      if (signal?.aborted) throw Object.assign(new Error("The copy was cancelled."), { name: "AbortError" });
+      ask.check();
+    };
+    check();
+    const whole = this.whole, source = this.source;
+    if (whole) { onProgress?.(whole.length, whole.length); return whole; }
+    if (!source) throw new Error("No document is open.");
+    const total = source.length;
+    const out = new Uint8Array(total);
+    let done = 0;
+    onProgress?.(0, total);
+    while (done < total) {
+      const end = Math.min(total, done + SLICE_BYTES);
+      const part = await source.read(done, end);
+      check();
+      if (part.length !== end - done) throw new Error(`The file could not be read in full: ${done + part.length} of ${total} bytes.`);
+      out.set(part, done);
+      done = end;
+      onProgress?.(done, total);
+    }
+    return out;
   }
 
   /** The open document's properties; all-empty when the file has none or they cannot be read. Rejects when no document is open. */
@@ -142,14 +179,14 @@ export class ReaderSession {
   }
 
   async submitPassword(password: string): Promise<DocState> {
-    if (!this.bytes && !this.source) return this.state;
+    if (!this.whole && !this.source) return this.state;
     this.set({ status: "loading", error: "" });
     return this.load(this.state.page, password);
   }
 
   private begin(path: string, name: string) {
     void this.doc?.destroy();
-    this.doc = null; this.bytes = null; this.source = null; this.pdfOutline = [];
+    this.doc = null; this.whole = null; this.source = null; this.pdfOutline = [];
     this.pageItems = new Map(); this.findMemo = null;
     this.flushModelWaiters(null);
     this.set({ ...EMPTY, status: "loading", path, name, title: name.replace(/\.pdf$/i, ""), generation: this.state.generation + 1 });
@@ -165,7 +202,7 @@ export class ReaderSession {
     const generation = this.state.generation;
     const stale = () => this.state.generation !== generation;
     let doc: PdfDocument;
-    try { doc = await openPdf(this.source ?? this.bytes!, password, (e) => { if (!stale()) { void this.doc?.destroy(); this.fail(e); } }); }
+    try { doc = await openPdf(this.source ?? this.whole!, password, (e) => { if (!stale()) { void this.doc?.destroy(); this.fail(e); } }); }
     catch (e) {
       if (stale()) return this.state;
       if (e instanceof PdfPasswordError) { this.set({ status: "password", passwordRetry: e.retry }); return this.state; }

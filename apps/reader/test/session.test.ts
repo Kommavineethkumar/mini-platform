@@ -30,8 +30,14 @@ vi.mock("../src/view/find", async (importOriginal) => {
   const real = await importOriginal<typeof import("../src/view/find")>();
   return { ...real, findInItems: vi.fn(real.findInItems) };
 });
+// The real opener, wrapped so a test can hand the session a fake range source.
+vi.mock("../src/ranged", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../src/ranged")>();
+  return { ...real, openWorkspaceBytes: vi.fn(real.openWorkspaceBytes) };
+});
 import { MAX_PAGE_HITS, ReaderSession } from "../src/session";
 import { PdfPasswordError } from "../src/pdf";
+import { openWorkspaceBytes, SLICE_BYTES, type RangeSource } from "../src/ranged";
 import { findInItems } from "../src/view/find";
 
 const fixture = (name: string) => readFileSync(resolve(import.meta.dirname, "fixtures", name)).toString("base64");
@@ -508,5 +514,147 @@ describe("ReaderSession: what the Properties sheet reads", () => {
     await s.openFile({ name: "two.pdf", arrayBuffer: async () => new ArrayBuffer(8) } as unknown as File);
     late.resolve(await propsDoc().getPage(1)); // a whole page, so the first document's background read can finish too
     expect(await rejection(asked)).toMatchObject({ name: "AbortError" });
+  });
+});
+
+/**
+ * A range source over known bytes whose reads wait until the test settles them (or settle at once with `auto`). `fail`
+ * makes the reads reject with that error; `short` drops that many bytes from the end of the last slice.
+ */
+function fakeSource(length: number) {
+  const data = new Uint8Array(length);
+  for (let i = 0; i < length; i++) data[i] = (i * 31 + 7) & 255;
+  const asks: { begin: number; end: number; settle: () => void }[] = [];
+  const f = { data, asks, auto: false, fail: null as unknown, short: 0, inFlight: 0, maxInFlight: 0, source: null as unknown as RangeSource };
+  f.source = {
+    length, initial: data.subarray(0, SLICE_BYTES), reads: 0,
+    read(begin: number, end: number) {
+      const e = Math.min(end, length);
+      f.inFlight++; f.maxInFlight = Math.max(f.maxInFlight, f.inFlight);
+      return new Promise<Uint8Array>((resolve, reject) => {
+        const settle = () => {
+          f.inFlight--;
+          if (f.fail) reject(f.fail); else resolve(data.slice(begin, e === length ? e - f.short : e));
+        };
+        asks.push({ begin, end: e, settle });
+        if (f.auto) settle();
+      });
+    },
+  };
+  return f;
+}
+const openRanged = async (f: ReturnType<typeof fakeSource>) => {
+  vi.mocked(openWorkspaceBytes).mockResolvedValueOnce({ kind: "ranged", source: f.source });
+  h.stat = f.source.length;
+  h.openPdf.mockImplementationOnce(async () => propsDoc());
+  const s = new ReaderSession();
+  await s.openPath("books/big.pdf");
+  expect(s.state.transfer).toBe("ranged");
+  return s;
+};
+/** Settles the pending read and lets the session go on to its next step. */
+const settle = async (f: ReturnType<typeof fakeSource>, i: number) => { f.asks[i]!.settle(); await tick(); };
+
+describe("ReaderSession.bytes: every byte of the open file", () => {
+  const TOTAL = Math.floor(2.5 * SLICE_BYTES);
+
+  it("a file read whole resolves with the bytes it holds and one onProgress(total, total); none open rejects", async () => {
+    const held = Uint8Array.from([37, 80, 68, 70, 45, 49, 46, 55, 10]);
+    h.openPdf.mockImplementationOnce(async () => propsDoc());
+    const s = new ReaderSession();
+    await s.openBytes(held, "held.pdf");
+    const progress: [number, number][] = [];
+    expect(await s.bytes({ onProgress: (d, t) => progress.push([d, t]) })).toBe(held);
+    expect(progress).toEqual([[9, 9]]);
+    expect(await rejection(new ReaderSession().bytes())).toBeInstanceOf(Error);
+    s.close();
+    expect(await rejection(s.bytes())).toBeInstanceOf(Error);
+  });
+
+  it("a ranged file is read one slice at a time, in order, with progress from (0, total) to (total, total)", async () => {
+    const f = fakeSource(TOTAL);
+    const s = await openRanged(f);
+    const progress: [number, number][] = [];
+    const all = s.bytes({ onProgress: (d, t) => progress.push([d, t]) });
+    await tick();
+    expect(f.asks.map((a) => [a.begin, a.end])).toEqual([[0, SLICE_BYTES]]); // the second is not asked for yet
+    expect(progress).toEqual([[0, TOTAL]]);
+    await settle(f, 0);
+    expect(f.asks).toHaveLength(2);
+    await settle(f, 1);
+    expect(f.asks).toHaveLength(3);
+    await settle(f, 2);
+    const out = await all;
+    expect(f.asks.map((a) => [a.begin, a.end])).toEqual([[0, SLICE_BYTES], [SLICE_BYTES, 2 * SLICE_BYTES], [2 * SLICE_BYTES, TOTAL]]);
+    expect(f.maxInFlight).toBe(1);
+    expect(out.length).toBe(TOTAL);
+    expect(Buffer.compare(Buffer.from(out), Buffer.from(f.data))).toBe(0);
+    expect(progress).toEqual([[0, TOTAL], [SLICE_BYTES, TOTAL], [2 * SLICE_BYTES, TOTAL], [TOTAL, TOTAL]]);
+  });
+
+  it("an already-aborted signal rejects with an AbortError and makes no read", async () => {
+    const f = fakeSource(TOTAL);
+    const s = await openRanged(f);
+    const progress = vi.fn();
+    expect(await rejection(s.bytes({ signal: AbortSignal.abort(), onProgress: progress }))).toMatchObject({ name: "AbortError" });
+    expect(f.asks).toHaveLength(0);
+    expect(progress).not.toHaveBeenCalled();
+  });
+
+  it("an abort during the second read rejects with an AbortError, with no third read and no later progress", async () => {
+    const f = fakeSource(TOTAL);
+    const s = await openRanged(f);
+    const ctrl = new AbortController();
+    const progress: [number, number][] = [];
+    const stopped = rejection(s.bytes({ signal: ctrl.signal, onProgress: (d, t) => progress.push([d, t]) }));
+    await tick();
+    await settle(f, 0);
+    expect(f.asks).toHaveLength(2);
+    ctrl.abort();
+    await settle(f, 1);
+    expect(await stopped).toMatchObject({ name: "AbortError" });
+    expect(f.asks).toHaveLength(2);
+    expect(progress).toEqual([[0, TOTAL], [SLICE_BYTES, TOTAL]]);
+  });
+
+  it("another document opened, or the PDF closed, during a read rejects with an AbortError and reads no further", async () => {
+    const f = fakeSource(TOTAL);
+    const s = await openRanged(f);
+    const stopped = rejection(s.bytes());
+    await tick();
+    h.openPdf.mockImplementationOnce(async () => propsDoc());
+    await s.openFile({ name: "two.pdf", arrayBuffer: async () => new ArrayBuffer(8) } as unknown as File);
+    await settle(f, 0);
+    expect(await stopped).toMatchObject({ name: "AbortError" });
+    expect(f.asks).toHaveLength(1);
+
+    const g = fakeSource(TOTAL);
+    const t = await openRanged(g);
+    const stopped2 = rejection(t.bytes());
+    await tick();
+    t.close();
+    await settle(g, 0);
+    expect(await stopped2).toMatchObject({ name: "AbortError" });
+    expect(g.asks).toHaveLength(1);
+  });
+
+  it("a slice that cannot be read rejects with its error, and a later call succeeds once the source reads again", async () => {
+    const f = fakeSource(TOTAL);
+    const s = await openRanged(f);
+    f.auto = true;
+    const broken = new Error("host.fs read failed");
+    f.fail = broken;
+    expect(await rejection(s.bytes())).toBe(broken);
+    f.fail = null;
+    const out = await s.bytes();
+    expect(Buffer.compare(Buffer.from(out), Buffer.from(f.data))).toBe(0);
+  });
+
+  it("a source whose bytes come out short of its length rejects", async () => {
+    const f = fakeSource(TOTAL);
+    const s = await openRanged(f);
+    f.auto = true;
+    f.short = 1;
+    expect(await rejection(s.bytes())).toBeInstanceOf(Error);
   });
 });
