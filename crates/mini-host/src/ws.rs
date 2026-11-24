@@ -6,7 +6,7 @@ use crate::error::{err, ApiResult};
 use crate::state::{Frame, S};
 use crate::{apps, dispatch};
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Path, State};
+use axum::extract::{Extension, Path, State};
 use axum::response::Response;
 use mini_contract::{Actor, ErrorCode, Event};
 use mini_store::TokenKind;
@@ -50,12 +50,30 @@ pub fn visible(caller: &Caller, ev: &Event) -> bool {
     }
 }
 
-pub async fn events(State(s): State<S>, caller: Caller, ws: WebSocketUpgrade) -> Response {
-    ws.on_upgrade(move |socket| events_loop(s, caller, socket))
+/// Does this caller's event stream keep the host's notification decision running ([`crate::delivery::RemoteReader`])?
+/// A full Relay session that receives `notification.shown`: a client that raises this host's notifications itself. The
+/// local shell has the host's own notifier for that, and a read-only session does not count (it still receives the
+/// event while something else keeps the decision running).
+pub(crate) fn reads_notices(caller: &Caller) -> bool {
+    caller.relay_session.is_some()
+        && !caller.read_only
+        && visible(caller, &Event::new(crate::delivery::SHOWN_EVENT, serde_json::Value::Null))
 }
 
-async fn events_loop(s: S, caller: Caller, mut socket: WebSocket) {
+pub async fn events(
+    State(s): State<S>,
+    caller: Caller,
+    delivery: Option<Extension<crate::delivery::Delivery>>,
+    ws: WebSocketUpgrade,
+) -> Response {
+    let delivery = delivery.map(|Extension(d)| d).filter(|_| reads_notices(&caller));
+    ws.on_upgrade(move |socket| events_loop(s, caller, delivery, socket))
+}
+
+async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Delivery>, mut socket: WebSocket) {
     let _open = crate::metrics::ws_guard(crate::metrics::WsKind::Events);
+    // Held while this stream is open, dropped with it however it ends.
+    let _reader = delivery.map(|d| d.remote_reader());
     tokio::select! {
         biased;
         _ = crate::auth::wait_until_invalid(&s, &caller.token_hash) => {},
@@ -303,6 +321,25 @@ mod pty_tests {
         }
     }
 
+    /// A remote reader (an event stream that keeps a host's notification decision running) is a full Relay session
+    /// that receives `notification.shown`: not a read-only session, not the local shell, never an app, agent or
+    /// external caller, whatever relay claim it carries.
+    #[test]
+    fn a_read_only_sessions_stream_does_not_count_as_a_reader() {
+        let caller = |actor: Actor, kind: TokenKind, read_only: bool, relay: Option<&str>| Caller {
+            actor, kind, app_id: None, token_hash: String::new(), surface: None, read_only, relay_session: relay.map(Into::into), instance: None,
+        };
+        assert!(reads_notices(&caller(Actor::User, TokenKind::Shell, false, Some("s1"))), "a full relay session");
+        assert!(!reads_notices(&caller(Actor::User, TokenKind::Shell, true, Some("s2"))), "a read-only relay session");
+        assert!(!reads_notices(&caller(Actor::User, TokenKind::Shell, false, None)), "the local shell");
+        let app = Actor::App { app_id: "dev.mini.agent".into() };
+        let agent = Actor::Agent { app_id: "dev.mini.agent".into(), run_id: "r".into() };
+        let external = Actor::External { agent_id: "ext".into(), name: "Ext".into() };
+        for (actor, kind) in [(app, TokenKind::App), (agent, TokenKind::AgentRun), (external, TokenKind::External)] {
+            assert!(!reads_notices(&caller(actor.clone(), kind, false, Some("s3"))), "{actor:?}");
+        }
+    }
+
     #[test]
     fn control_frames_are_recognised_and_typed_text_is_not() {
         assert_eq!(pty_ctl(r#"{"type":"resize","cols":120,"rows":30}"#), PtyCtl::Resize { cols: 120, rows: 30 });
@@ -437,5 +474,36 @@ mod frame_tests {
         let mut frames = state.frames.subscribe();
         state.emit(frame(2, "seen"));
         assert!(frames.try_recv().unwrap().text.as_str().contains("\"seen\""));
+    }
+
+    /// The host's delivery counts a full Relay session's open event stream as a remote reader while it is open; a
+    /// read-only session's and the local shell's streams are not counted.
+    #[tokio::test]
+    async fn a_full_relay_sessions_event_stream_is_a_remote_reader_while_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap().serve().await.unwrap();
+        let d = host.delivery();
+        // The claims a Relay session's token carries (relay/sessions.rs `mint`).
+        let epoch = host.state.relay.session_epoch();
+        let mint = |id: &str, scope: &str| {
+            let meta = serde_json::json!({ "relay": true, "relayScope": scope, "relaySession": id, "relayEpoch": epoch });
+            host.state.mint_token(TokenKind::Shell, None, None, meta, Some(60_000)).unwrap().0
+        };
+        let (full, read_only) = (mint("mrs_full", "full"), mint("mrs_ro", "read-only"));
+        let _shell = open(host.addr, &host.shell_token).await;
+        let _ro = open(host.addr, &read_only).await;
+        assert_eq!(d.remote_readers(), 0, "neither the shell nor a read-only session is a reader");
+        let full_ws = open(host.addr, &full).await;
+        assert_eq!(d.remote_readers(), 1, "counted once its stream is open");
+        // A dropped connection, not a polite close: the count must not leak.
+        drop(full_ws);
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while d.remote_readers() != 0 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("lowered when the stream ends");
+        host.stop().await.unwrap();
     }
 }

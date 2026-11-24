@@ -431,6 +431,8 @@ impl Host {
         let app = app
             .merge(background::router(state.clone(), background.clone()))
             .merge(delivery::router(state.clone(), delivery.clone()))
+            // The events socket (`ws::events`) counts a client's stream as a remote reader of notifications.
+            .layer(axum::Extension(delivery.clone()))
             .merge(service::router(state.clone(), self.services.clone()))
             .merge(surfaces::router(state.clone()))
             .merge(engines::router(state.clone(), self.engines.clone()))

@@ -54,6 +54,7 @@ use mini_contract::redaction::Level;
 use mini_contract::{now_ms, ErrorCode, Event, RequestStatus};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::{broadcast, watch};
 
@@ -790,7 +791,24 @@ struct Core {
     background: Background,
     inner: Mutex<Inner>,
     out: broadcast::Sender<Outgoing>,
+    /// Open [`RemoteReader`]s: event streams of clients that raise this host's `notification.shown` themselves.
+    readers: AtomicUsize,
     probe: Mutex<Option<DndProbe>>,
+}
+
+/// One client's event stream that receives `notification.shown` (a full Relay session; `ws::reads_notices`), held for
+/// as long as the stream is open. While one is held the decision runs on a host with no notifier of its own (a
+/// headless server), so what it decides reaches that client. Dropped with the stream, so a cut connection is not
+/// left counted.
+#[must_use = "the reader counts only while this is held"]
+pub struct RemoteReader {
+    core: Arc<Core>,
+}
+
+impl Drop for RemoteReader {
+    fn drop(&mut self) {
+        self.core.readers.fetch_sub(1, Ordering::Relaxed);
+    }
 }
 
 /// The handle the desktop (and tests) use. Cheap to clone.
@@ -851,6 +869,7 @@ impl Delivery {
                     was_enabled: false,
                 }),
                 out,
+                readers: AtomicUsize::new(0),
                 probe: Mutex::new(None),
             }),
         }
@@ -860,9 +879,27 @@ impl Delivery {
         self.core.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// The desktop subscribes once. Without a subscriber nothing is decided (no rate limit is spent, nothing is remembered).
+    /// The desktop subscribes once. Without a subscriber or a [`RemoteReader`] nothing is decided (no rate limit is
+    /// spent, nothing is remembered).
     pub fn subscribe(&self) -> broadcast::Receiver<Outgoing> {
         self.core.out.subscribe()
+    }
+
+    /// Count a client's event stream as a reader of `notification.shown` until the returned guard is dropped.
+    pub fn remote_reader(&self) -> RemoteReader {
+        self.core.readers.fetch_add(1, Ordering::Relaxed);
+        RemoteReader { core: self.core.clone() }
+    }
+
+    /// How many [`RemoteReader`]s are held.
+    pub fn remote_readers(&self) -> usize {
+        self.core.readers.load(Ordering::Relaxed)
+    }
+
+    /// Is anyone there to use a decision: this computer's notifier (the desktop's subscription) or a remote reader?
+    /// Neither: nothing is tracked or decided.
+    fn decides(&self) -> bool {
+        self.core.out.receiver_count() > 0 || self.remote_readers() > 0
     }
 
     /// Host events (for tests and tools: a click shows up as `view.open`).
@@ -949,7 +986,9 @@ impl Delivery {
     pub fn handle_event(&self, ev: &Event) {
         let names = self.names();
         let mut inner = self.inner();
-        if self.core.out.receiver_count() == 0 {
+        // Nobody to use a decision. With only a remote reader, what is sent to `out` below has no receiver and is
+        // dropped (`send` errs, ignored): nothing piles up and no native call is made.
+        if !self.decides() {
             return;
         }
         let now = now_ms();
@@ -1001,7 +1040,11 @@ impl Delivery {
 
     /// Decide the candidates that have settled and deliver held updates.
     pub fn tick(&self) {
-        let now = now_ms();
+        self.tick_at(now_ms());
+    }
+
+    /// [`Delivery::tick`] with what has settled judged at `now` (tests pass the settle time with it).
+    fn tick_at(&self, now: i64) {
         let due: Vec<Candidate> = {
             let mut i = self.inner();
             let (due, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut i.waiting).into_iter().partition(|(t, _)| *t <= now);
@@ -1040,7 +1083,8 @@ impl Delivery {
     }
 
     /// A test notification: ignores focus, Do Not Disturb and limits, says nothing but that it works. It checks this
-    /// computer's sink, so it is not announced as `notification.shown` (no preference of this host decided it).
+    /// computer's sink, so it is not announced as `notification.shown` (no preference of this host decided it). A
+    /// [`RemoteReader`] does not make it run: unannounced, it would reach nobody and report a success that is not one.
     pub fn send_test(&self) -> bool {
         if self.core.out.receiver_count() == 0 {
             return false;

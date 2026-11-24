@@ -448,3 +448,92 @@ async fn a_shown_notification_is_announced_with_its_route_and_raises_nothing_mor
     .await;
     assert!(more.is_err(), "nothing more was shown: {more:?}");
 }
+
+// ---------------------------------------------------------------- who the decision runs for
+
+/// A delivery on a built (not served) host of `role` with notifications on: no runtime runs it, so a test feeds it
+/// events and passes the settle time to `tick_at`.
+fn delivery_on(role: &str) -> (tempfile::TempDir, Delivery) {
+    let dir = tempfile::tempdir().unwrap();
+    let host = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).role(role).build().unwrap();
+    host.state.store.setting_set(ENABLED_SETTING, &json!(true)).unwrap();
+    let d = Delivery::new(host.state.clone(), Background::new(host.state.clone(), host.services.clone()));
+    (dir, d)
+}
+
+fn delivered_toast() -> Event {
+    let view = json!({"appId": "dev.mini.agent", "viewId": "runs"});
+    Event::new("toast", json!({"appId": "dev.mini.agent", "text": "Build failed", "deliver": true, "view": view})).for_app("dev.mini.agent")
+}
+
+/// The `notification.shown` events on `events` so far.
+fn announced(events: &mut broadcast::Receiver<Event>) -> Vec<Event> {
+    std::iter::from_fn(|| events.try_recv().ok()).filter(|e| e.kind == SHOWN_EVENT).collect()
+}
+
+/// The toast fed in, and the settle time passed.
+fn toast_settles(d: &Delivery) {
+    d.handle_event(&delivered_toast());
+    d.tick_at(now_ms() + SETTLE_MS);
+}
+
+#[test]
+fn a_headless_host_with_a_remote_reader_announces_a_notification() {
+    let (_dir, d) = delivery_on("server");
+    assert_eq!(d.core.out.receiver_count(), 0, "no notifier of its own");
+    let mut events = d.events();
+    let _reader = d.remote_reader();
+    toast_settles(&d);
+    let shown = announced(&mut events);
+    assert_eq!(shown.len(), 1, "{shown:?}");
+    let p = Value::Object(shown[0].payload.clone());
+    let keys: HashSet<&str> = p.as_object().unwrap().keys().map(String::as_str).collect();
+    assert_eq!(keys, HashSet::from(["id", "title", "body", "urgent", "count", "group", "open"]), "the Task 11 payload");
+    assert_eq!((p["urgent"].clone(), p["count"].clone()), (json!(false), json!(1)));
+    assert_eq!(p["open"], json!({"appId": "dev.mini.agent", "viewId": "runs"}));
+    assert_eq!(shown[0].app_id, None, "addressed to user callers, not to the app");
+}
+
+#[test]
+fn a_headless_host_with_no_reader_tracks_nothing() {
+    let (_dir, d) = delivery_on("server");
+    let mut events = d.events();
+    d.handle_event(&delivered_toast());
+    assert!(d.inner().waiting.is_empty(), "nothing waits");
+    d.tick_at(now_ms() + SETTLE_MS);
+    assert!(announced(&mut events).is_empty());
+}
+
+#[test]
+fn a_remote_reader_leaving_stops_the_decision() {
+    let (_dir, d) = delivery_on("server");
+    let mut events = d.events();
+    let reader = d.remote_reader();
+    let second = d.remote_reader();
+    assert_eq!(d.remote_readers(), 2);
+    drop(second);
+    d.handle_event(&delivered_toast());
+    assert_eq!(d.inner().waiting.len(), 1, "one reader left is still a reader");
+    d.tick_at(now_ms() + SETTLE_MS);
+    assert_eq!(announced(&mut events).len(), 1);
+    drop(reader);
+    assert_eq!(d.remote_readers(), 0);
+    d.handle_event(&ev("toast", now_ms(), json!({"appId": "dev.mini.agent", "text": "Another", "deliver": true})));
+    assert!(d.inner().waiting.is_empty(), "back to the early return");
+    d.tick_at(now_ms() + SETTLE_MS);
+    assert!(announced(&mut events).is_empty());
+}
+
+#[test]
+fn a_desktop_host_with_a_remote_reader_shows_a_notification_once() {
+    for with_reader in [false, true] {
+        let (_dir, d) = delivery_on("desktop");
+        let mut sink = d.subscribe();
+        let mut events = d.events();
+        let _reader = with_reader.then(|| d.remote_reader());
+        toast_settles(&d);
+        let shows = std::iter::from_fn(|| sink.try_recv().ok()).filter(|o| matches!(o, Outgoing::Show(_))).count();
+        assert_eq!(shows, 1, "one native notice (reader: {with_reader})");
+        assert_eq!(announced(&mut events).len(), 1, "one announcement (reader: {with_reader})");
+    }
+}
