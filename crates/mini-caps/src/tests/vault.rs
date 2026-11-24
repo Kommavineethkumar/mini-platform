@@ -89,8 +89,27 @@ fn create_list_secret_reveal_update_delete() {
     assert_eq!(key.name, "anthropic"); // defaulted from the provider
     assert_eq!(note.site, None);
 
-    // metadata never carries secrets
-    let listed = serde_json::to_string(&v.list(None)).unwrap();
+    // metadata never carries secrets. Each item carries only the meta fields; the generated ones (a random id, two
+    // millisecond times) are checked for their own shape and left out of the text search, since a short secret such
+    // as "4711" can occur by chance inside them (Task 11a: gate run 5 failed on exactly that).
+    let mut metas: Value = serde_json::to_value(v.list(None)).unwrap();
+    for m in metas.as_array_mut().unwrap() {
+        let m = m.as_object_mut().unwrap();
+        for k in m.keys() {
+            assert!(
+                ["id", "kind", "name", "site", "username", "hasTotp", "createdAt", "updatedAt"].contains(&k.as_str()),
+                "unexpected field {k} in list()"
+            );
+        }
+        let id = m.remove("id").unwrap();
+        let id = id.as_str().unwrap();
+        let (_, hex) = id.split_once('_').expect("id is <prefix>_<uuid>");
+        assert!(hex.len() == 32 && hex.chars().all(|c| c.is_ascii_hexdigit()), "id {id} is not a generated id");
+        for t in ["createdAt", "updatedAt"] {
+            assert!(m.remove(t).unwrap().is_i64(), "{t} is a number of milliseconds");
+        }
+    }
+    let listed = serde_json::to_string(&metas).unwrap();
     for secret in [
         "hunter2-ZZ",
         "JBSWY3DP",
