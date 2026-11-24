@@ -152,6 +152,8 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
   const reportDue = useRef(false);
   const onZoomRef = useRef(onZoom); onZoomRef.current = onZoom;
   const onShownZoomRef = useRef(onShownZoom); onShownZoomRef.current = onShownZoom;
+  /** A presentation has its one zoom, fitted to the pane: a pinch or ctrl/⌘+wheel changes nothing there (and the browser's own is kept off). */
+  const presentingRef = useRef(view.presenting); presentingRef.current = view.presenting;
   const onLinkRef = useRef(onLink); onLinkRef.current = onLink;
   /** One function for every page's links, so a new `onLink` from the parent does not re-render the pages. */
   const follow = useCallback((t: LinkTarget) => onLinkRef.current(t), []);
@@ -464,6 +466,7 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
       // Only a plain wheel can turn a row: a ctrl/⌘+wheel returns into the zoom path below and never reaches `turnRow`.
       if (!e.ctrlKey && !e.metaKey) { turnRow(e); return; }
       e.preventDefault();
+      if (presentingRef.current) return;
       stopMarkWatch();
       const l = layoutRef.current;
       if (!l || l.boxes.length === 0) return;

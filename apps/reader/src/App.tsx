@@ -165,6 +165,9 @@ export function App() {
     const was = wasPresenting.current;
     wasPresenting.current = presenting;
     if (!was || presenting) return;
+    // The page view's scroller is a new one: it starts at the top unless it is told where the reader is, which is the page
+    // the presenter reached. (A closed or replaced document has its own jump waiting, and this one is then a no-op.)
+    if (session.state.status === "ready") pagesHandle.current?.scrollToPage(session.state.page);
     const more = presentFrom.current === "more" ? document.querySelector<HTMLElement>('button[aria-label="More"]') : null;
     (more ?? scroller.current)?.focus();
   }, [presenting]);
