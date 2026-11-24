@@ -28,6 +28,7 @@ const rows = [
   ["Reload of the shell, ms", (p) => p.warmShell?.ms],
   ["Reachable after a drop, ms", (p) => p.dropRestore?.reachableMs],
   ["Terminal usable after reload, ms", (p) => p.dropRestore?.terminalAfterReloadMs],
+  ["Terminal back by itself after a drop, ms", (p) => p.dropRestore?.terminalBackMs],
   ["Idle bytes per minute (up+down)", (p) => p.idle ? ((p.idle.upBytes + p.idle.downBytes) * 60000) / p.idle.idleMs : undefined],
   ["Whole session, KB up", (_p, r) => r.total?.upBytes, kb],
   ["Whole session, KB down", (_p, r) => r.total?.downBytes, kb],
@@ -36,7 +37,8 @@ const rows = [
 ];
 
 const links = [...new Set([...cells.keys()].map((k) => k.split(" ")[0]))];
-const order = ["direct", "proxy", "split", "combo"];
+// built = the shipped transport (real.mjs), measured after the build beside the spike's prototypes.
+const order = ["direct", "proxy", "split", "combo", "built"];
 for (const link of ["lan", "home", "poor"].filter((l) => links.includes(l))) {
   const present = order.filter((t) => cells.has(`${link} ${t}`));
   console.log(`\n### ${link}  (${present.map((t) => `${t}: ${cells.get(`${link} ${t}`).length} run(s)`).join(", ")})\n`);

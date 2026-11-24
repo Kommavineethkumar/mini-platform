@@ -1,7 +1,7 @@
 // SPIKE ONLY. Starts one real `mini serve` on a throwaway profile and, for the "server" role, its Relay
 // gateway behind a stand-in connector (fake-cloudflared.sh), so nothing leaves this machine.
 import { spawn } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -22,12 +22,13 @@ export const freePort = () => new Promise((ok, no) => {
   s.listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => ok(port)); });
 });
 
-/** One host on a fresh profile. `env` adds to the host's environment. */
-export async function startHost({ binary, packagesDir, apps = [], env = {} }) {
+/** One host on a fresh profile. `env` adds to the host's environment; `publicUrl` is what its stand-in connector announces. */
+export async function startHost({ binary, packagesDir, apps = [], env = {}, publicUrl = PUBLIC_URL }) {
   const workDir = mkdtempSync(join(tmpdir(), "mini-spike-"));
   const profile = join(workDir, "profile"); mkdirSync(profile, { recursive: true });
   const fakeDir = join(profile, "bin", `cloudflared-${CLOUDFLARED_VERSION}`); mkdirSync(fakeDir, { recursive: true });
   copyFileSync(join(here, "fake-cloudflared.sh"), join(fakeDir, "cloudflared")); chmodSync(join(fakeDir, "cloudflared"), 0o755);
+  writeFileSync(join(fakeDir, "public-url"), publicUrl);
   const port = await freePort();
   let log = "";
   const proc = spawn(binary, ["serve", "--dev", "--port", String(port), "--profile", profile], {
@@ -49,16 +50,16 @@ export async function startHost({ binary, packagesDir, apps = [], env = {} }) {
   }
   const host = {
     local, port, shellToken, owner, workDir, gatewayPort: 0, log: () => log,
-    /** Start the Relay gateway on loopback. Returns its port; the public address is always PUBLIC_URL. */
-    async startRelay() {
-      const gatewayPort = await freePort();
+    /** Start the Relay gateway on loopback (on `port`, or a free one). Returns its port; the public address is `publicUrl`. */
+    async startRelay(port) {
+      const gatewayPort = port ?? await freePort();
       const { json: snap } = await owner("GET", "/api/v1/relay");
       await owner("PUT", "/api/v1/relay", { ...snap.config, mode: "quick", originPort: gatewayPort });
       await owner("POST", "/api/v1/relay/start", {}, { allow: [400] });
       await until("the relay gateway to run", async () => {
         const s = (await owner("GET", "/api/v1/relay")).json.status;
         if (s.state === "error") throw new Error(`relay error: ${s.error ?? ""}`);
-        return s.state === "running" && s.url === PUBLIC_URL;
+        return s.state === "running" && s.url === publicUrl;
       }, 30000, 200);
       host.gatewayPort = gatewayPort; return gatewayPort;
     },

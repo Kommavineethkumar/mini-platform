@@ -223,13 +223,41 @@ scrollback on attach). Other apps holding sockets need the same check.
 
 ## Left to the builder
 
-- How to keep the local origin stable per environment (fixed stored port, or another scheme the webviews accept).
-- Whether the link reuses parts of `relay/rpc.rs` or is a new module; the frame layout; which compression.
-- How the Relay shell handles file picking today, and whether that already satisfies "paths mean server paths".
-- How the desktop's native bridge behaves when a newer server shell sends a message the client does not know.
-- The shell build id: what it is derived from and where the server exposes it.
-- Cache size limits and eviction.
-- Tracing why the Agent's first text takes about 12 s on the poor link in every transport (roughly 65 to 80 round
-  trips' worth of delay). It is not a transport problem, but it is the worst number in the session.
-- A repeat of the measurement through a real Cloudflare tunnel and the real desktop window before the transport is
-  called done.
+What was decided, as built (recorded after the walk-through and the measurements, Task 16):
+
+- **Stable origin.** Each environment gets a fixed port from 7430 to 7499 when it is added, stored in its record in
+  `environments.json` (`environments/store.rs`); its window's origin is `http://127.0.0.1:<port>` on every launch.
+  `localStorage` survives a relaunch (walk-through line 5). The pane layout does not, because it is keyed by the
+  per-launch Relay session rather than the environment (defect D5, open).
+- **Module reuse.** The link is a new module, `relay/link/` (`frame.rs`, `mux.rs`, `server.rs`); the server end runs
+  each stream through the same guarded router as the tunnel and reuses `relay/rpc.rs`'s socket caller for dispatch.
+- **Frame layout and compression.** A 9-byte header (`u8` type, `u32` stream, `u32` length) then the payload; one
+  link message is one binary WebSocket message of frames through raw deflate (level 6) with a sync flush, one context
+  per direction for the whole link. Measured through a real Cloudflare tunnel, a whole session moves 1413 KB down on
+  home and 1416 KB on poor against the spike's combination at 1320 / 1319 KB (about 7% more, and the built figure
+  has no TLS bytes in it). That is under the 15% line, so zstd is not proposed.
+- **File picking.** A remote window says paths are the server's and refuses a drop from this computer. `files.pick`
+  is internal to the server's hosts (the Chromium pack's file chooser), and a headless server reports `host.webview`
+  unavailable (`headless`), as it does to a Relay browser session. Neither was exercised from a remote app: the four
+  apps used do not reach them (walk-through line 9, not run).
+- **Native bridge with a newer server shell.** The desktop answers a message type it does not know with an error
+  ("Unknown message type.", `mini-desktop/src/ipc.rs`) rather than dropping or crashing; a host API version mismatch
+  ends the link in a final `Mismatch` state that says which side to update.
+- **Build id.** The SHA-256 of the embedded shell, computed by `build.rs` (`assets::shell_build_id`), exposed as
+  `shellBuild` in `/api/v1/status` and in the link's hello. An equal build is served from the client's own embedded
+  shell; another build is fetched over the link and cached.
+- **Cache limits.** Per environment under `<profile>/remote/<env id>/`: at most 512 MiB (least recently used entries
+  dropped first), the 2 most recently used shell builds, app entries dropped after 30 days unused, files over 32 MiB
+  never cached. Only complete `200`s that are not `no-store` / `no-cache` are written.
+- **The repeat through a real tunnel.** Done for the measurements (`tools/spike/client-transport/real.mjs`, the
+  "built" column in `results/SUMMARY.md`), with Chrome in the place of the desktop window; the desktop window itself
+  was used for the walk-through, not timed.
+
+Still open, with the built numbers:
+
+- **Opening apps is slower than the direct path.** Opening the four apps took 2434 ms on home and 9788 ms on poor with
+  the built transport, against 1798 / 9210 ms for the spike's combination and 1367 / 8820 ms for direct. The built
+  numbers include the real internet path to Cloudflare, so how much is the transport is not separated.
+- **The Agent's first text on the poor link.** 15.5 to 17.5 s with the built transport (5.6 to 5.8 s on home), against
+  about 12 s in every spike transport. Part of the rise is the real path (terminal echo rose from 170 to about 213 ms
+  median); the 65 to 80 round trips before the first text are still not traced.

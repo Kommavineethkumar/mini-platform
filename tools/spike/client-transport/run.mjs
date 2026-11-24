@@ -11,7 +11,7 @@ import { dirname, resolve } from "node:path";
 import { chromium } from "playwright-core";
 import { selfSigned, startEdge } from "./edge.mjs";
 import { PUBLIC_HOST, startHost } from "./host.mjs";
-import { startLink } from "./link.mjs";
+import { LINKS, startLink } from "./link.mjs";
 import { MODEL_ID, startMockModel } from "./mock-model.mjs";
 import { runSession } from "./session.mjs";
 
@@ -19,11 +19,6 @@ const arg = (name, fallback) => { const i = process.argv.indexOf(`--${name}`); r
 const flag = (name) => process.argv.includes(`--${name}`);
 const say = (m) => console.log(`[spike ${new Date().toISOString().slice(11, 19)}] ${m}`);
 
-export const LINKS = {
-  lan: { rttMs: 5, mbit: 0, lossPct: 0 },
-  home: { rttMs: 40, mbit: 20, lossPct: 0 },
-  poor: { rttMs: 150, mbit: 2, lossPct: 1 },
-};
 const APPS = [
   { id: "dev.mini.notes", name: "Notes", ready: "body *" },
   { id: "dev.mini.files", name: "Files", ready: "body *" },
