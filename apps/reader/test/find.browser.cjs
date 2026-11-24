@@ -55,7 +55,7 @@ run('find', async ({ page, openDoc, until, zoomMenu, rotateMenu }) => {
   };
   const styleOf = (sel) => page.evaluate((q) => {
     const cs = getComputedStyle(document.querySelector(q));
-    return { fill: cs.backgroundColor, outline: cs.outlineStyle, width: parseFloat(cs.outlineWidth) };
+    return { fill: cs.backgroundColor, outline: cs.outlineStyle, width: parseFloat(cs.outlineWidth), ring: cs.boxShadow };
   }, sel);
   const NONE = 'rgba(0, 0, 0, 0)';
 
@@ -128,12 +128,18 @@ run('find', async ({ page, openDoc, until, zoomMenu, rotateMenu }) => {
     assert.notEqual(current.fill, plain.fill, `${mode}: the current mark's fill differs from a mark's`);
     assert.ok(current.outline !== 'none' && current.width > 0, `${mode}: the current mark has an outline`);
   }
+  // No system colour is sure to show on a page picture that is not recoloured, so each mark has a two-tone ring: an inner
+  // one (`box-shadow`) and an outline round it; the current mark's outline is the wider.
   await page.emulateMedia({ forcedColors: 'active' });
+  const forced = {};
   for (const sel of ['.mark:not(.current)', '.mark.current']) {
-    const st = await styleOf(sel);
+    const st = forced[sel] = await styleOf(sel);
     assert.equal(st.fill, NONE, `forced colours: ${sel} has no fill`);
     assert.ok(st.outline !== 'none' && st.width > 0, `forced colours: ${sel} has an outline`);
+    assert.notEqual(st.ring, 'none', `forced colours: ${sel} has an inner ring`);
   }
+  assert.ok(forced['.mark.current'].width > forced['.mark:not(.current)'].width,
+    `forced colours: the current mark's outline is wider than a mark's (${forced['.mark.current'].width} against ${forced['.mark:not(.current)'].width})`);
   await page.emulateMedia({ forcedColors: 'none' });
 
   // ---- a narrow window ---------------------------------------------------------------------------------------
