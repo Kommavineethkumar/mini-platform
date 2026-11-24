@@ -1,0 +1,161 @@
+/* Mini mock — Dial.
+
+   Neutral greys and fine marks, like a camera or a hi-fi. One orange is kept for the needle: the current tick, the
+   current app, a chat that is working. The page has the whole window; the dial sits in its bottom-left corner.
+   Colour variables first, for light and for dark; then the sides, then the dial, then the two empty pages. */
+
+:root {
+  --m-bg: #f4f4f2; --m-ink: #1b1c1e; --m-ink2: #54565b; --m-ink3: #6c6e74;
+  --m-fill: #e9e9e6; --m-line: rgba(20, 20, 24, .13);
+  --m-accent: #c2410c; --m-on-accent: #fff;
+  --m-pop: #fcfcfb; --m-pop-shadow: 0 0 0 1px rgba(20, 20, 24, .1), 0 12px 34px rgba(20, 20, 24, .16);
+  --m-r: 10px; --m-top: 28px; --m-bottom: 120px;
+  --c: 50px; --s: 36px; --r1: 148px; --r2: 212px;
+}
+[data-theme="dark"] {
+  --m-bg: #131314; --m-ink: #ececea; --m-ink2: #a5a6aa; --m-ink3: #8c8d92;
+  --m-fill: #212123; --m-line: rgba(255, 255, 255, .14);
+  --m-accent: #ff8a4c; --m-on-accent: #1a0d05;
+  --m-pop: #1c1c1e; --m-pop-shadow: 0 0 0 1px rgba(255, 255, 255, .1), 0 12px 34px rgba(0, 0, 0, .55);
+}
+html, body { background: var(--m-bg); overflow: hidden; font-variant-numeric: tabular-nums; }
+body { position: fixed; inset: 0; width: 100%; }
+@media (max-width: 560px) { :root { --s: 32px; --r1: 128px; --r2: 184px; } }
+
+/* ───────────── the sides ───────────── */
+.stage { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; min-height: 0; }
+[data-split] .stage { grid-template-columns: minmax(0, calc(var(--m-split) * 100%)) 1px minmax(0, 1fr); }
+.seam { position: relative; z-index: 2; background: var(--m-line); }
+html:not([data-split]) .seam { display: none; }
+.seam::before { content: ""; position: absolute; inset: 0 -7px; }
+.seam::after { content: ""; position: absolute; inset: 0 -1px; background: var(--m-accent); opacity: 0; transition: opacity .15s; }
+.seam:hover::after, .seam:focus-visible::after, [data-dragging] .seam::after { opacity: 1; }
+.seam:focus-visible { outline: 0; }
+@media (max-width: 720px) {
+  [data-split] .stage { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 1px minmax(0, 1fr); }
+  [data-split] .seam { pointer-events: none; }
+  [data-split] .seam::before, [data-split] .seam::after { inset: 0; }
+}
+.pane { container: pane / inline-size; position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; }
+.view { min-height: 0; overflow: auto; }
+html[data-split] .pane:not([data-focus]) .view { opacity: .72; }
+
+/* The slim line: the side's button, its controls, its field, and a few tools. */
+.line { position: relative; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 8px 10px; }
+.line::before { content: ""; position: absolute; left: 10px; right: 10px; top: 0; height: 2px; background: var(--m-accent); opacity: 0; transition: opacity .15s; }
+html[data-split] .pane[data-focus] .line::before { opacity: 1; }
+.nav, .tools { display: flex; align-items: center; gap: 2px; }
+.tools { margin-left: auto; }
+.ib, .side { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; color: var(--m-ink2); transition: background .15s, color .15s; }
+.ib:hover, .side:hover { background: var(--m-fill); color: var(--m-ink); }
+.ib svg, .side svg { width: 18px; height: 18px; }
+.ib:disabled { opacity: .35; }
+.side { display: none; box-shadow: inset 0 0 0 1px var(--m-line); }
+html[data-split] .side { display: grid; }
+.side[aria-current="true"] { color: var(--m-accent); box-shadow: inset 0 0 0 1.5px var(--m-accent); }
+.pane:not([data-app="browser"]) :is(.nav, .star), .pane:not([data-app="agent"]) :is(.clip, .model, .go) { display: none; }
+
+.well { flex: 1 1 240px; max-width: 680px; display: flex; align-items: center; gap: 4px; min-width: 0; height: 34px; padding: 0 4px 0 6px; border-radius: 17px; background: var(--m-fill); box-shadow: inset 0 0 0 1px transparent; transition: box-shadow .15s; }
+.well:focus-within { box-shadow: inset 0 0 0 1.5px var(--m-accent); }
+.well input { flex: 1; min-width: 0; height: 100%; padding: 0 6px; border: 0; background: none; color: var(--m-ink); font: 400 14px var(--m-font); }
+.well input:focus-visible { outline: 0; }
+.in { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; color: var(--m-ink2); }
+.in:hover { color: var(--m-ink); background: var(--m-line); }
+.in svg { width: 17px; height: 17px; }
+.model { flex: none; height: 26px; padding: 0 10px; border-radius: 13px; font: 500 12px var(--m-mono); color: var(--m-ink2); white-space: nowrap; }
+.model:hover { background: var(--m-line); color: var(--m-ink); }
+.go { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; color: var(--m-accent); transition: opacity .2s, transform .15s; }
+.go:active { transform: scale(.9); }
+.go svg { width: 20px; height: 20px; stroke-width: 2.2; }
+.go svg + svg { display: none; fill: currentColor; }
+.pane:not([data-typed]):not([data-busy]) .go { color: var(--m-ink3); opacity: .55; }
+.pane[data-busy]:not([data-typed]) .go svg { display: none; }
+.pane[data-busy]:not([data-typed]) .go svg + svg { display: block; }
+
+/* A sign that the Agent is working, on every side that is not the Agent. It opens the Agent. */
+.status { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border-radius: 16px; font: 500 12px var(--m-font); color: var(--m-ink2); white-space: nowrap; }
+.status:hover { background: var(--m-fill); color: var(--m-ink); }
+.status i { width: 7px; height: 7px; border-radius: 50%; background: var(--m-accent); animation: pulse 1.2s ease-in-out infinite; }
+html:not([data-working]) .status, .pane[data-app="agent"] .status { display: none; }
+@keyframes pulse { 50% { opacity: .3; } }
+@container pane (max-width: 520px) {
+  .well { order: 5; flex: 1 0 100%; }
+  .status span { display: none; }
+}
+@container pane (max-width: 400px) { .model { display: none; } }
+
+/* ───────────── the dial: origin at its centre, 50px from the left and bottom edges ───────────── */
+.dial { position: fixed; z-index: 30; left: var(--c); bottom: var(--c); width: 0; height: 0; }
+.hub { position: absolute; z-index: 3; left: -23px; top: -23px; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; background: var(--m-pop); box-shadow: var(--m-pop-shadow); color: var(--m-ink); transition: transform .15s var(--m-ease); }
+.hub:active { transform: scale(.94); }
+.face svg { width: 22px; height: 22px; }
+.dial[data-open] .face { color: var(--m-accent); }
+.ring { position: absolute; left: -11px; top: -11px; width: 68px; height: 68px; pointer-events: none; }
+.ring svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.rim { fill: none; stroke: var(--m-line); stroke-width: .6; }
+.tk { stroke: var(--m-ink3); stroke-width: .9; stroke-linecap: round; }
+.tk.on { stroke: var(--m-accent); stroke-width: 1.8; }
+[data-working] .ring { animation: turn 14s linear infinite; }
+@keyframes turn { to { rotate: 360deg; } }
+
+/* The arcs. An item sits at its angle (--a) and its radius (--r), then turns back upright. Closed, every radius is
+   nothing, so the items wait under the hub; open, they stagger outward by --i. */
+.fan { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+.it { position: absolute; left: calc(var(--s) / -2); top: calc(var(--s) / -2); display: grid; place-items: center; width: var(--s); height: var(--s); border-radius: 50%; background: var(--m-pop); box-shadow: var(--m-pop-shadow); color: var(--m-ink2); opacity: 0; --r: 0px;
+  transform: rotate(calc(var(--a) * -1)) translate(var(--r)) rotate(var(--a)) scale(.5); transition: transform .26s var(--m-ease), opacity .18s, color .15s; }
+.it[data-ring="inner"] { --rr: var(--r1); }
+.it[data-ring="outer"] { --rr: var(--r2); }
+.dial[data-open] .it { --r: var(--rr); opacity: 1; transform: rotate(calc(var(--a) * -1)) translate(var(--r)) rotate(var(--a)); transition-delay: calc(var(--i) * 28ms); }
+.it:hover { color: var(--m-ink); }
+.it svg { width: 18px; height: 18px; }
+.it[aria-current="true"] { color: var(--m-accent); box-shadow: 0 0 0 1.5px var(--m-accent), var(--m-pop-shadow); }
+.it[data-st="open"]::before { content: ""; position: absolute; left: 3px; top: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--m-ink); }
+.it[data-plus]::before { content: "+"; position: absolute; right: 1px; top: -2px; font: 600 12px/1 var(--m-mono); color: var(--m-ink); }
+.guide { position: absolute; left: calc(var(--r1) * -1); top: calc(var(--r1) * -1); width: calc(var(--r1) * 2); aspect-ratio: 1; border-radius: 50%; border: 1px solid var(--m-line); clip-path: inset(0 0 50% 50%); pointer-events: none; opacity: 0; transition: opacity .3s; }
+.guide.wide { left: calc(var(--r2) * -1); top: calc(var(--r2) * -1); width: calc(var(--r2) * 2); border-style: dotted; }
+.dial[data-open] .guide { opacity: 1; }
+
+/* The card beside the arcs, then above them when the window is narrow. */
+.card { position: absolute; left: calc(var(--r2) + 36px); bottom: calc(var(--c) * -1 + 16px); width: 300px; max-height: calc(100vh - 110px); overflow: auto; padding: 8px; border-radius: 18px; background: var(--m-pop); box-shadow: var(--m-pop-shadow); opacity: 0; translate: -12px 0; transition: opacity .2s, translate .26s var(--m-ease); visibility: hidden; }
+.dial[data-open] .card { opacity: 1; translate: 0; visibility: visible; transition-delay: .06s; }
+@media (max-width: 560px) {
+  .card { left: calc(var(--c) * -1 + 12px); bottom: calc(var(--r2) + 34px); width: calc(100vw - 24px); max-height: calc(100vh - var(--c) - var(--r2) - 110px); translate: 0 12px; }
+}
+.card h3 { display: flex; align-items: center; gap: 8px; margin: 10px 8px 4px; font: 500 11px var(--m-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--m-ink3); }
+.card h3::after { content: ""; flex: 1; height: 5px; background: repeating-linear-gradient(90deg, var(--m-line) 0 1px, transparent 1px 6px); }
+.card ul { margin: 0; padding: 0; list-style: none; }
+.card li { display: flex; align-items: center; border-radius: 10px; }
+.card li:hover { background: var(--m-fill); }
+.hit { flex: 1; display: flex; align-items: center; gap: 10px; min-width: 0; height: 36px; padding: 0 8px; border-radius: 10px; text-align: left; font: 400 14px var(--m-font); color: var(--m-ink); }
+.hit span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hit em { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 11px var(--m-mono); color: var(--m-ink3); }
+.hit[aria-current="true"] span { font-weight: 600; }
+.pd { flex: none; width: 7px; height: 7px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--m-ink3); }
+.hit[aria-current="true"] .pd { background: var(--m-accent); box-shadow: none; }
+li[data-st="new"] .pd { background: var(--m-ink); box-shadow: none; }
+li[data-st="working"] .pd { background: var(--m-accent); box-shadow: none; animation: pulse 1.2s ease-in-out infinite; }
+li[data-st="working"] em { color: var(--m-accent); }
+.x { flex: none; display: grid; place-items: center; width: 28px; height: 28px; margin-right: 4px; border-radius: 50%; color: var(--m-ink3); }
+.x:hover { background: var(--m-line); color: var(--m-ink); }
+.x svg { width: 14px; height: 14px; }
+
+/* ───────────── the new tab and the empty chat ───────────── */
+.m-start h1, .m-hello h1 { font-weight: 400; letter-spacing: -.01em; }
+.m-date { font-family: var(--m-mono); font-size: 12px; letter-spacing: .04em; text-transform: uppercase; }
+.knobs { display: flex; flex-wrap: wrap; gap: 14px 18px; margin: 26px 0 30px; }
+.site { display: grid; justify-items: center; gap: 8px; width: 72px; font-size: 12px; color: var(--m-ink2); }
+.site:hover { color: var(--m-ink); }
+.knob { display: grid; place-items: center; flex: none; width: 52px; height: 52px; border-radius: 50%; background: var(--m-fill); box-shadow: inset 0 0 0 1px var(--m-line), inset 0 0 0 5px var(--m-bg), inset 0 0 0 6px var(--m-line); font: 600 17px var(--m-font); color: var(--m-ink); transition: box-shadow .2s; }
+.site:hover .knob { box-shadow: inset 0 0 0 1px var(--m-line), inset 0 0 0 5px var(--m-bg), inset 0 0 0 6px var(--m-accent); }
+.m-row .knob { width: 30px; height: 30px; font-size: 13px; box-shadow: inset 0 0 0 1px var(--m-line); }
+.gauge { position: relative; display: block; width: 104px; height: 104px; margin: 0 auto 8px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--m-line);
+  background: repeating-conic-gradient(from -.5deg, var(--m-ink3) 0 1deg, transparent 1deg 7.5deg); -webkit-mask: radial-gradient(circle, transparent 0 63%, #000 64% 74%, transparent 75%); mask: radial-gradient(circle, transparent 0 63%, #000 64% 74%, transparent 75%); }
+.gauge::after { content: ""; position: absolute; left: 50%; top: 50%; width: 2px; height: 36px; margin: -36px 0 0 -1px; border-radius: 1px; background: var(--m-accent); transform-origin: 50% 100%; rotate: 38deg; }
+[data-working] .gauge::after { animation: turn 4s linear infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .it, .card, .guide, .hub, .ring { transition: none; animation: none; }
+  .dial[data-open] .it, .dial[data-open] .card { transition-delay: 0s; }
+  [data-working] .ring, [data-working] .gauge::after, .status i, li[data-st="working"] .pd { animation: none; }
+  [data-working] .tk:not(.on) { stroke: var(--m-accent); }
+}

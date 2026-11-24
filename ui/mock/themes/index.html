@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en" data-mode="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini — Themes</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="themes.css">
+</head>
+<body data-boot>
+
+<!-- Every theme is a whole design, loaded at window size. In the gallery they stand in a row, scaled down. -->
+<div class="row" id="row"></div>
+
+<div class="gal" id="gal">
+  <header class="top">
+    <h1>Themes</h1>
+    <button class="txt" id="keep" type="button" hidden></button>
+    <div class="seg" id="mode" role="group" aria-label="Light or dark">
+      <button type="button" data-set="light">Light</button><button type="button" data-set="dark">Dark</button>
+    </div>
+  </header>
+
+  <section class="info" aria-label="Theme in the middle">
+    <div class="tabs" id="tabs" role="tablist" aria-label="Themes"></div>
+    <div id="panel" role="tabpanel" aria-live="polite">
+      <p class="idea" id="idea"></p>
+      <p class="meta" id="meta"></p>
+    </div>
+    <button class="use" id="use" type="button"></button>
+  </section>
+</div>
+
+<!-- Inside a theme, the only thing the gallery leaves on screen: a grip on the right edge. -->
+<button class="handle" id="handle" type="button" aria-label="Themes" aria-keyshortcuts="Alt+T" hidden><span>Themes <kbd>Alt T</kbd></span></button>
+
+<script src="themes.js"></script>
+</body>
+</html>

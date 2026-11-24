@@ -1,0 +1,215 @@
+/* Mini mock — Pearl.
+   The page has the whole window, and one glass island at the bottom holds everything you press or type.
+   Grey glass, black ink and no colour at rest. Colour is kept for what is alive: the pearl turns while the
+   Agent works, and the island's rim lights while a page loads or a reply is written. */
+
+:root {
+  --glass: rgba(255, 255, 255, .66);
+  --glass-edge: inset 0 0 0 1px rgba(255, 255, 255, .7), 0 0 0 1px rgba(22, 23, 26, .07), 0 18px 50px -12px rgba(22, 23, 26, .3);
+  --back: radial-gradient(120% 80% at 50% 0, #fbfbfc 0, #e4e6eb 70%);
+  --bead: radial-gradient(circle at 32% 26%, #fff 0, #e9ebef 55%, #cfd2da 100%);
+  --orb: radial-gradient(circle at 32% 26%, #fff 0, #d3d6de 48%, #9a9fab 100%);
+  --m-bg: #eceef2; --m-ink: #16171a; --m-ink2: #4b4e56; --m-ink3: #646871;
+  --m-fill: rgba(22, 23, 26, .06); --m-line: rgba(22, 23, 26, .11);
+  --m-accent: #16171a; --m-on-accent: #fff;
+  --m-pop: #fff; --m-pop-shadow: 0 0 0 1px rgba(22, 23, 26, .08), 0 18px 50px rgba(22, 23, 26, .18);
+  --m-find: #ffe24d; --m-on-find: #16171a;
+  --m-r: 16px; --m-top: 56px; --m-bottom: 128px;
+  --ease: cubic-bezier(.3, 1.3, .5, 1);
+}
+[data-theme="dark"] {
+  --glass: rgba(34, 35, 40, .62);
+  --glass-edge: inset 0 1px 0 rgba(255, 255, 255, .13), 0 0 0 1px rgba(255, 255, 255, .08), 0 24px 60px -14px rgba(0, 0, 0, .85);
+  --back: radial-gradient(120% 70% at 50% 0, #22242a 0, #0b0c0e 62%);
+  --bead: radial-gradient(circle at 32% 26%, #4a4d57 0, #26282e 55%, #17181c 100%);
+  --orb: radial-gradient(circle at 32% 26%, #fff 0, #a9adb8 40%, #50545e 100%);
+  --m-bg: #0b0c0e; --m-ink: #f1f2f4; --m-ink2: #b9bcc4; --m-ink3: #8e929b;
+  --m-fill: rgba(255, 255, 255, .08); --m-line: rgba(255, 255, 255, .12);
+  --m-accent: #f1f2f4; --m-on-accent: #0b0c0e;
+  --m-pop: #1b1c20; --m-pop-shadow: 0 0 0 1px rgba(255, 255, 255, .1), 0 18px 50px rgba(0, 0, 0, .7);
+  --m-find: #ffe24d; --m-on-find: #16171a;
+}
+
+/* The one place colour comes from. It turns by its angle, so it can run round a shape that is not a circle. */
+@property --pl-a { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+@keyframes pl-turn { to { --pl-a: 360deg; } }
+@keyframes pl-spin { to { rotate: 360deg; } }
+.isle::before, .isle::after, .orb i::before, .pd, .m-step[data-s="doing"] .m-mark {
+  --pearl: conic-gradient(from var(--pl-a), #7cc4ff, #c5a8ff, #ffb3d6, #ffd9a0, #9dcfd6, #7cc4ff);
+}
+
+body { background: var(--back) fixed; }
+#app { height: 100%; }
+.shell { position: relative; height: 100%; }
+
+/* ───────────── the page ───────────── */
+.stage { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; min-height: 0; }
+[data-split] .stage { grid-template-columns: minmax(0, calc(var(--m-split) * 100%)) 1px minmax(0, 1fr); }
+.seam { position: relative; z-index: 2; background: var(--m-line); }
+html:not([data-split]) .seam { display: none; }
+.seam::before { content: ""; position: absolute; inset: 0 -7px; }
+.seam::after { content: ""; position: absolute; inset: 0 -1px; background: var(--m-ink); opacity: 0; transition: opacity .15s; }
+.seam:hover::after, .seam:focus-visible::after, [data-dragging] .seam::after { opacity: 1; }
+.seam:focus-visible { outline: 0; }
+
+.pane { position: relative; display: grid; grid-template-rows: minmax(0, 1fr); min-width: 0; min-height: 0; }
+.view { min-width: 0; min-height: 0; }
+/* With two sides open, the one out of focus steps back a little. */
+[data-split] .pane:not([data-focus]) .view { opacity: .72; }
+
+/* what a side is showing. The Browser on its own needs none: the island's field has its address. */
+.tag { position: absolute; z-index: 1; top: 12px; left: 50%; translate: -50% 0; display: flex; align-items: center; gap: 8px; max-width: calc(100% - 32px); height: 28px; margin: 0; padding: 0 12px; border-radius: 14px; background: var(--glass); -webkit-backdrop-filter: blur(22px) saturate(1.7); backdrop-filter: blur(22px) saturate(1.7); box-shadow: var(--glass-edge); font-size: 12px; font-weight: 500; white-space: nowrap; color: var(--m-ink3); }
+html:not([data-split]) .pane[data-app="browser"] .tag { display: none; }
+.tag i { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--m-ink); }
+html:not([data-split]) .tag i, .pane:not([data-focus]) .tag i { display: none; }
+.tag [data-ttl] { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tag [data-ttl]:empty { display: none; }
+html:not([data-split]) .tag { pointer-events: none; }
+.pane[data-focus] .tag [data-ttl] { color: var(--m-ink); }
+
+/* ───────────── the island ───────────── */
+.isle { position: absolute; z-index: 5; left: 50%; bottom: 16px; translate: -50% 0; width: min(100% - 24px, 760px); border-radius: 28px; background: var(--glass); -webkit-backdrop-filter: blur(22px) saturate(1.7); backdrop-filter: blur(22px) saturate(1.7); box-shadow: var(--glass-edge); }
+/* the rim, and its glow: lit only while a page loads or the reply in front of you is being written */
+.isle::before, .isle::after { content: ""; position: absolute; inset: -1px; padding: 1.5px; border-radius: inherit; background: var(--pearl); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; opacity: 0; pointer-events: none; transition: opacity .5s; animation: pl-turn 4s linear infinite paused; }
+.isle::after { inset: -4px; padding: 5px; filter: blur(9px); }
+html[data-busy] .isle::before, html:has([data-loading]) .isle::before { opacity: 1; animation-play-state: running; }
+html[data-busy] .isle::after, html:has([data-loading]) .isle::after { opacity: .55; animation-play-state: running; }
+
+.bar { display: grid; grid-template: "orb nav well tools" 44px / auto auto minmax(0, 1fr) auto; align-items: center; column-gap: 4px; padding: 6px 8px; }
+.nav { grid-area: nav; display: flex; }
+.well { grid-area: well; }
+.tools { grid-area: tools; display: flex; justify-self: end; }
+html:not([data-app="browser"]) :is(.nav, .star), html:not([data-app="agent"]) :is(.clip, .model, .go) { display: none; }
+
+/* Everything on the island names itself above it: there is no room below. */
+.isle [data-tip]::after { top: auto; bottom: calc(100% + 10px); }
+.orb::after { left: 0; translate: 0 4px; }
+.orb:hover::after, .orb:focus-visible::after { translate: 0 0; }
+
+/* the pearl: grey at rest, turning with colour while the Agent works */
+.orb { grid-area: orb; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; }
+.orb i { position: relative; width: 28px; height: 28px; border-radius: 50%; overflow: hidden; background: var(--orb); box-shadow: inset 0 -3px 6px rgba(22, 23, 26, .18), 0 2px 6px -1px rgba(22, 23, 26, .35); transition: scale .35s var(--ease), box-shadow .2s; }
+.orb i::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle at 32% 26%, rgba(255, 255, 255, .95) 0, rgba(255, 255, 255, 0) 46%), var(--pearl); opacity: 0; transition: opacity .5s; }
+html[data-working] .orb i::before { opacity: 1; animation: pl-turn 3s linear infinite; }
+.orb:hover i { scale: 1.1; }
+.orb:active i { scale: .94; }
+.orb[aria-expanded="true"] i { box-shadow: 0 0 0 2px var(--glass), 0 0 0 3.5px var(--m-ink); }
+
+.ib { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; color: var(--m-ink3); transition: color .15s, background .15s; }
+.ib svg { width: 18px; height: 18px; }
+.ib:hover:not(:disabled) { background: var(--m-fill); color: var(--m-ink); }
+.ib[aria-pressed="true"] { background: var(--m-fill); color: var(--m-ink); }
+
+/* the one place you type */
+.well { display: flex; align-items: center; gap: 2px; min-width: 0; height: 44px; padding: 0 6px 0 18px; border-radius: 22px; background: var(--m-fill); transition: box-shadow .15s, background .15s; }
+html[data-app="agent"] .well { padding-left: 6px; }
+/* The well wears the focus for its field, so the field does not draw a ring of its own. */
+.well:has(input:focus) { box-shadow: inset 0 0 0 1.5px var(--m-ink); }
+.well input { flex: 1; align-self: stretch; min-width: 0; text-overflow: ellipsis; background: none; border: 0; outline: 0; }
+.well input::placeholder { color: var(--m-ink3); opacity: 1; }
+.in { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; color: var(--m-ink3); transition: color .15s, background .15s; }
+.in:hover { background: var(--m-fill); color: var(--m-ink); }
+.in svg { width: 18px; height: 18px; }
+.star[aria-pressed="true"] { color: var(--m-ink); }
+.star[aria-pressed="true"] svg { fill: currentColor; }
+.model { flex: none; height: 32px; padding: 0 10px; border-radius: 16px; font-size: 13px; color: var(--m-ink3); transition: color .15s, background .15s; }
+.model:hover { background: var(--m-fill); color: var(--m-ink); }
+/* an arrow to send, a square to stop */
+.go { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--m-ink); color: var(--m-on-accent); transition: opacity .2s, scale .15s; }
+.go:active { scale: .9; }
+.go svg { width: 18px; height: 18px; stroke-width: 2.4; }
+.go svg + svg { display: none; fill: currentColor; }
+html:not([data-typed]):not([data-busy]) .go { opacity: .3; }
+html[data-busy]:not([data-typed]) .go svg { display: none; }
+html[data-busy]:not([data-typed]) .go svg + svg { display: block; }
+
+/* ───────────── the shelf: tabs, chats and apps, folded into the island until the pearl opens it ───────────── */
+.shelf { display: grid; grid-template-rows: 0fr; visibility: hidden; opacity: 0; transition: grid-template-rows .4s var(--ease), opacity .2s, visibility 0s .4s; }
+.rows { min-height: 0; overflow: hidden; }
+.isle[data-open] .shelf { grid-template-rows: 1fr; visibility: visible; opacity: 1; transition-delay: 0s; }
+/* A pointer opens it by resting on the pearl, and keeps it open while it is over the shelf. */
+@media (hover: hover) {
+  .isle:not([data-shut]):has(.orb:hover, .shelf:hover) .shelf { grid-template-rows: 1fr; visibility: visible; opacity: 1; transition-delay: .12s, .12s, .12s; }
+}
+.rows > :first-child { margin-top: 10px; }
+.row { display: grid; grid-template-columns: 84px minmax(0, 1fr) 32px; align-items: center; column-gap: 4px; height: 44px; padding: 0 10px 0 20px; }
+.row h3 { margin: 0; font-size: 12px; font-weight: 500; color: var(--m-ink3); }
+.row ul { display: flex; gap: 6px; min-width: 0; margin: 0; padding: 6px 28px 6px 3px; overflow-x: auto; list-style: none; scrollbar-width: none; -webkit-mask: linear-gradient(to right, #000 calc(100% - 28px), transparent); mask: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
+.row ul::-webkit-scrollbar { display: none; }
+.add { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; color: var(--m-ink3); transition: color .15s, background .15s; }
+.add:hover { background: var(--m-fill); color: var(--m-ink); }
+.add svg { width: 16px; height: 16px; }
+
+.pl { flex: none; display: flex; align-items: center; max-width: 220px; height: 32px; border-radius: 16px; background: var(--m-fill); transition: background .15s, color .15s; }
+.pl:hover { background: var(--m-line); }
+.hit { display: flex; align-items: center; gap: 8px; min-width: 0; height: 32px; padding: 0 13px; border-radius: 16px; font-size: 13px; font-weight: 500; }
+.hit span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hit svg { flex: none; width: 16px; height: 16px; }
+.pl[data-on] { background: var(--m-ink); color: var(--m-on-accent); }
+/* an app that is open on the other side */
+.pl[data-st="open"] { box-shadow: inset 0 0 0 1.5px var(--m-ink3); }
+.pd { flex: none; width: 8px; height: 8px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px currentColor; opacity: .5; }
+.pl[data-on] .pd, .pl[data-st="new"] .pd { background: currentColor; opacity: 1; }
+.pl[data-st="working"] .pd { width: 10px; height: 10px; background: var(--pearl); box-shadow: none; opacity: 1; animation: pl-spin 1.6s linear infinite; }
+.x { flex: none; display: none; place-items: center; width: 24px; height: 24px; margin: 0 4px 0 -9px; border-radius: 50%; opacity: .7; }
+.x svg { width: 12px; height: 12px; stroke-width: 2.4; }
+.x:hover { opacity: 1; background: var(--m-fill); }
+.pl[data-on] .x:hover { background: rgba(128, 128, 128, .35); }
+.pl:hover .x, .pl:focus-within .x { display: grid; }
+@media (hover: none) { .pl .x { display: grid; } }
+
+.foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 6px 14px 0; padding: 8px 0 4px; border-top: 1px solid var(--m-line); }
+.me { display: flex; align-items: center; gap: 10px; min-width: 0; height: 40px; padding: 0 12px 0 6px; border-radius: 20px; text-align: left; transition: background .15s; }
+.me:hover, .key:hover { background: var(--m-fill); }
+.av { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--bead); box-shadow: 0 0 0 1px var(--m-line); font: 600 12px/1 var(--m-font); }
+.me span { display: grid; min-width: 0; font-size: 13px; font-weight: 500; line-height: 1.25; }
+.me small { font-size: 12px; font-weight: 400; color: var(--m-ink3); }
+.key { flex: none; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border-radius: 18px; font-size: 13px; color: var(--m-ink2); transition: background .15s; }
+.key svg { width: 16px; height: 16px; }
+.key kbd { font: 500 12px/1 var(--m-font); color: var(--m-ink3); }
+
+/* a narrow window: the field takes a row of its own, and the buttons sit under it */
+@media (max-width: 600px) {
+  :root { --m-bottom: 172px; }
+  .isle { bottom: 12px; width: calc(100% - 16px); }
+  .bar { grid-template: "well well well" 44px "orb nav tools" 40px / auto minmax(0, 1fr) auto; row-gap: 4px; }
+  .row { grid-template-columns: 64px minmax(0, 1fr) 32px; padding-left: 16px; }
+  .rows { max-height: calc(100vh - 190px); overflow-y: auto; }
+  /* There is no room for two columns, so the second side goes under the first. */
+  [data-split] .stage { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 1px minmax(0, 1fr); }
+  [data-split] .seam { pointer-events: none; }
+  [data-split] .seam::before, [data-split] .seam::after { inset: 0; }
+  /* Only the lower side sits behind the island. */
+  [data-split] .pane[data-pane="0"] { --m-bottom: 32px; }
+}
+
+/* ───────────── what the page shows ───────────── */
+.m-start { text-align: center; }
+.m-start h1, .m-hello h1 { margin-bottom: .2em; font-size: clamp(34px, 7cqi, 68px); font-weight: 500; line-height: 1.05; letter-spacing: -.04em; }
+.beads { display: flex; flex-wrap: wrap; justify-content: center; gap: 18px 14px; margin: 40px 0 52px; }
+.site { display: grid; justify-items: center; gap: 10px; width: 84px; font-size: 13px; color: var(--m-ink2); transition: color .15s; }
+.site:hover { color: var(--m-ink); }
+.bead { flex: none; display: grid; place-items: center; width: 60px; height: 60px; border-radius: 50%; background: var(--bead); box-shadow: inset 0 -5px 10px rgba(22, 23, 26, .07), 0 0 0 1px var(--m-line), 0 10px 20px -10px rgba(22, 23, 26, .4); font: 500 20px/1 var(--m-font); color: var(--m-ink); transition: translate .35s var(--ease), box-shadow .2s; }
+.site:hover .bead { translate: 0 -4px; }
+.m-cols { text-align: left; }
+.m-row .bead { width: 24px; height: 24px; box-shadow: 0 0 0 1px var(--m-line); font-size: 11px; }
+
+.m-hello { text-align: center; }
+.big-orb { display: block; width: 56px; height: 56px; margin: 0 auto 28px; border-radius: 50%; background: var(--orb); box-shadow: inset 0 -6px 12px rgba(22, 23, 26, .18), 0 14px 28px -10px rgba(22, 23, 26, .5); }
+.m-chips { justify-content: center; }
+.m-chip { background: var(--glass); box-shadow: var(--glass-edge); }
+.m-chip:hover { background: var(--m-pop); }
+
+/* your own words sit on glass */
+.m-me { background: var(--glass); box-shadow: inset 0 0 0 1px var(--m-line); }
+/* the step in progress is the one thing in the chat with colour */
+.m-step[data-s="doing"] .m-mark { border: 0; background: var(--pearl); -webkit-mask: radial-gradient(circle, transparent 5.5px, #000 6px); mask: radial-gradient(circle, transparent 5.5px, #000 6px); animation: pl-spin 1.2s linear infinite; }
+
+/* the toast stands clear of the island */
+.m-toast { bottom: 100px; }
+@media (max-width: 600px) { .m-toast { bottom: 132px; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .isle::before, .isle::after, .orb i::before, .pd, .m-step .m-mark { animation: none !important; }
+  .shelf, .orb i, .bead { transition: none; }
+}
