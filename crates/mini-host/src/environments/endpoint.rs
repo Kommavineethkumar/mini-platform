@@ -6,7 +6,7 @@
 //! each request leaves, so the session token (which changes on renewal) never reaches the window.
 //! Immutable shell and app files may come from a local cache without a token.
 
-use super::{Environment, LinkClient, LinkState};
+use super::{Environment, LinkClient};
 use crate::relay::link::{
     head_too_large,
     server::{forwarded, head_headers, pump, Reassembly},
@@ -25,7 +25,12 @@ use axum::{
 use futures_util::{future::BoxFuture, Sink, SinkExt, Stream, StreamExt};
 use rand::RngCore;
 use std::{fmt, io, net::Ipv4Addr, sync::Arc, time::Duration};
-use tokio::{net::TcpListener, sync::watch, task::JoinHandle, time::timeout};
+use tokio::{
+    net::TcpListener,
+    sync::watch,
+    task::JoinHandle,
+    time::{timeout, Instant},
+};
 use tokio_tungstenite::tungstenite;
 use tower::ServiceExt;
 
@@ -38,6 +43,11 @@ const WINDOW_TOKEN_PREFIX: &str = "mwin_";
 const UNAUTHORIZED: &str = "This window has no token for that request.";
 /// The environment routes the window's app talks to; they are this computer's, not the server's.
 const LOCAL_PREFIX: &str = "/api/v1/environments";
+/// The server's developer routes: one of them hands out a credential, so a window never
+/// reaches them, whatever token it holds.
+const DEV_PREFIX: &str = "/api/v1/dev";
+/// The endpoint's `404` for [`DEV_PREFIX`].
+const DEV_REFUSED: &str = "This window does not reach the environment's developer routes.";
 /// Request headers the endpoint never forwards: they name this endpoint, or carry the window's
 /// credential (which the endpoint re-adds as the server's).
 const LOCAL_HEADERS: [&str; 4] = ["host", "origin", "cookie", "authorization"];
@@ -99,6 +109,8 @@ struct Inner {
     budget: Reassembly,
     /// Turns true (or closes) when the endpoint stops.
     stop: watch::Receiver<bool>,
+    /// The bound on a request's wait for a live link: [`OPEN_WAIT`] outside tests.
+    open_wait: Duration,
 }
 
 impl Endpoint {
@@ -109,9 +121,20 @@ impl Endpoint {
         files: Arc<dyn LocalFiles>,
         local: LocalApi,
     ) -> Result<Endpoint, BindError> {
+        Self::bind_waiting(env, link, files, local, OPEN_WAIT).await
+    }
+
+    /// [`bind`](Self::bind), with `open_wait` as the bound on a request's wait for the link.
+    async fn bind_waiting(
+        env: &Environment,
+        link: LinkClient,
+        files: Arc<dyn LocalFiles>,
+        local: LocalApi,
+        open_wait: Duration,
+    ) -> Result<Endpoint, BindError> {
         let port = env.port;
         if port == 0 {
-            let error = io::Error::new(io::ErrorKind::InvalidInput, "an environment has a port");
+            let error = io::Error::new(io::ErrorKind::InvalidInput, "this environment has no port");
             return Err(BindError::Io(error));
         }
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
@@ -134,6 +157,7 @@ impl Endpoint {
             server,
             budget: Reassembly::default(),
             stop: stopping.clone(),
+            open_wait,
         });
         let app = Router::new().fallback(handle).with_state(inner.clone());
         // Graceful shutdown drops the listener as soon as `stop` fires, then waits for the
@@ -200,11 +224,14 @@ async fn route(inner: Arc<Inner>, request: Request) -> Response {
         )
             .into_response();
     }
+    let path = request.uri().path();
+    if under(path, DEV_PREFIX) {
+        return (StatusCode::NOT_FOUND, DEV_REFUSED).into_response();
+    }
     let websocket = is_websocket(&request);
     let token = bearer(request.headers())
         .or_else(|| websocket.then(|| query_token(request.uri())).flatten());
-    let path = request.uri().path();
-    if path.starts_with(LOCAL_PREFIX) {
+    if under(path, LOCAL_PREFIX) {
         if !token.is_some_and(|token| same_token(&token, &inner.window_token)) {
             return unauthorized();
         }
@@ -323,25 +350,28 @@ fn query_token(uri: &Uri) -> Option<String> {
 
 /// The request target without its `token` parameter: the credential travels in the head's
 /// `Authorization` header instead, so no token rides in a URL past this endpoint.
+/// Every other parameter is kept byte for byte, in order.
 fn target_without_token(uri: &Uri) -> Option<String> {
     let Some(query) = uri.query() else {
         return Some(uri.path().to_owned());
     };
-    let mut url = reqwest::Url::parse(&format!("http://endpoint/?{query}")).ok()?;
-    let kept: Vec<(String, String)> = url
-        .query_pairs()
-        .filter(|(name, _)| name != "token")
-        .map(|(name, value)| (name.into_owned(), value.into_owned()))
+    let kept: Vec<&str> = query
+        .split('&')
+        .filter(|segment| !names_token(segment))
         .collect();
     if kept.is_empty() {
         return Some(uri.path().to_owned());
     }
-    url.query_pairs_mut().clear().extend_pairs(kept);
-    Some(format!(
-        "{}?{}",
-        uri.path(),
-        url.query().unwrap_or_default()
-    ))
+    Some(format!("{}?{}", uri.path(), kept.join("&")))
+}
+
+/// Whether a query segment's name decodes to `token`, as [`query_token`] reads names.
+fn names_token(segment: &str) -> bool {
+    let name = segment.split('=').next().unwrap_or_default();
+    reqwest::Url::parse(&format!("http://endpoint/?{name}"))
+        .ok()
+        .and_then(|url| url.query_pairs().next().map(|(name, _)| name == "token"))
+        .unwrap_or(false)
 }
 
 /// Whether `path` names an immutable file: an app version's file, or the shell's (anything
@@ -392,31 +422,6 @@ fn link_failure(error: LinkError) -> Response {
     }
 }
 
-/// The current session token, once the link is live: up to [`OPEN_WAIT`], else `Timeout`;
-/// `Closed` once the link can never be live again.
-async fn session_token(link: &LinkClient) -> Result<String, LinkError> {
-    let mut state = link.state();
-    let live = async {
-        loop {
-            match &*state.borrow_and_update() {
-                LinkState::Revoked | LinkState::Mismatch { .. } => return Err(LinkError::Closed),
-                LinkState::Connected => {
-                    if let Some(token) = link.session_token() {
-                        return Ok(token);
-                    }
-                }
-                _ => {}
-            }
-            if state.changed().await.is_err() {
-                return Err(LinkError::Closed);
-            }
-        }
-    };
-    timeout(OPEN_WAIT, live)
-        .await
-        .map_err(|_| LinkError::Timeout)?
-}
-
 fn too_large() -> Response {
     (
         StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE,
@@ -428,6 +433,8 @@ fn too_large() -> Response {
 /// Forwards the request as one link stream, carrying `token` (or, for the window token, the
 /// session's) as its bearer.
 async fn forward(inner: Arc<Inner>, request: Request, token: String, websocket: bool) -> Response {
+    // One bound for the whole wait on the link: for the session and then for the stream.
+    let deadline = Instant::now() + inner.open_wait;
     let (mut parts, body) = request.into_parts();
     let upgrade = if websocket {
         match WebSocketUpgrade::from_request_parts(&mut parts, &()).await {
@@ -452,7 +459,7 @@ async fn forward(inner: Arc<Inner>, request: Request, token: String, websocket: 
     }
     let mut secrets = vec![inner.window_token.clone()];
     if same_token(&token, &inner.window_token) {
-        let session = match session_token(&inner.link).await {
+        let session = match inner.link.session_by(deadline).await {
             Ok(session) => session,
             Err(error) => return link_failure(error),
         };
@@ -464,7 +471,7 @@ async fn forward(inner: Arc<Inner>, request: Request, token: String, websocket: 
         }
         secrets.push(session);
     }
-    let mut stream = match inner.link.open(head).await {
+    let mut stream = match inner.link.open_by(head, deadline).await {
         Ok(stream) => stream,
         Err(error) => return link_failure(error),
     };
@@ -733,6 +740,8 @@ mod tests {
     const NAME: &str = "Studio";
     /// What the endpoint itself says when a request carries no usable token.
     const LOCAL_401: &str = "This window has no token for that request.";
+    /// A short bound on the wait for the link, for tests of what happens when it runs out.
+    const SHORT_WAIT: Duration = Duration::from_millis(300);
 
     async fn bounded<F: std::future::Future>(what: &str, future: F) -> F::Output {
         timeout(LIMIT, future)
@@ -894,11 +903,17 @@ mod tests {
     }
 
     async fn server() -> Server {
+        server_with(false).await
+    }
+
+    /// A server whose host runs in dev mode when `dev` is set.
+    async fn server_with(dev: bool) -> Server {
         let dir = tempfile::tempdir().unwrap();
         let signals = Arc::new(Signals::default());
         let host = crate::HostBuilder::new(dir.path())
             .memory_keystore()
             .port(0)
+            .dev(dev)
             .pty(echo())
             .extra_routes(test_routes(signals.clone()))
             .build()
@@ -975,8 +990,13 @@ mod tests {
     }
 
     fn local_api() -> LocalApi {
-        Router::new().route("/api/v1/environments", get(|| async { "local" }))
+        Router::new()
+            .route("/api/v1/environments", get(|| async { "local" }))
+            .fallback(|| async { (StatusCode::NOT_FOUND, NO_LOCAL_ROUTE) })
     }
+
+    /// The local API's answer for a path it has no route for.
+    const NO_LOCAL_ROUTE: &str = "no local route";
 
     /// A server, a connected link to it, and an endpoint for it.
     struct Window {
@@ -1006,10 +1026,14 @@ mod tests {
     }
 
     async fn window_with(files: Arc<dyn LocalFiles>) -> Window {
-        let s = server().await;
+        window_from(server().await, files, OPEN_WAIT).await
+    }
+
+    /// A window on `s`, whose requests wait at most `open_wait` for the link.
+    async fn window_from(s: Server, files: Arc<dyn LocalFiles>, open_wait: Duration) -> Window {
         let link = LinkClient::start(s.env.clone(), s.store.clone());
         reach(&link, LinkState::Connected).await;
-        let endpoint = Endpoint::bind(&s.env, link.clone(), files, local_api())
+        let endpoint = Endpoint::bind_waiting(&s.env, link.clone(), files, local_api(), open_wait)
             .await
             .unwrap_or_else(|_| panic!("the endpoint binds"));
         let http = reqwest::Client::builder()
@@ -1072,11 +1096,74 @@ mod tests {
 
     #[tokio::test]
     async fn no_route_returns_a_token() {
-        let w = window().await;
+        // Dev mode: the server's dev routes exist, and one of them answers with the shell token.
+        let w = window_from(server_with(true).await, Arc::new(NoFiles), OPEN_WAIT).await;
         let window_token = w.endpoint.window_token().to_owned();
         let session = w.link.session_token().expect("a session");
-        assert_eq!(w.get("/api/v1/dev/shell-token", None).await.status(), 401);
+        let shell = w.s.host.state.shell_token.clone();
+        let cookie = format!("__Host-mini-relay={session}");
 
+        // The precondition: over the link itself the route exists and hands a credential out.
+        // The relay's guard answers it from the session cookie (not the bearer) with the
+        // session's token.
+        let mut stream = bounded(
+            "a stream",
+            w.link.open(ReqHead {
+                method: "GET".into(),
+                path: "/api/v1/dev/shell-token".into(),
+                headers: vec![("cookie".into(), cookie.clone())],
+                ws: false,
+            }),
+        )
+        .await
+        .unwrap();
+        stream.end();
+        let head = bounded("the head", stream.response()).await.unwrap();
+        assert_eq!(head.status, 200);
+        let mut direct = Vec::new();
+        while let Some(chunk) = bounded("the body", stream.recv()).await {
+            direct.extend_from_slice(&chunk.unwrap());
+        }
+        assert!(String::from_utf8_lossy(&direct).contains(&session));
+
+        // A window that sends the cookie too gets nothing back.
+        let request = w
+            .http
+            .get(w.url("/api/v1/dev/shell-token"))
+            .bearer_auth(&window_token)
+            .header("cookie", &cookie)
+            .send();
+        let response = bounded("a response", request).await.unwrap();
+        assert_eq!(response.status(), 404);
+        let body = text(response).await;
+        assert!(!body.contains(&session) && !body.contains(&shell), "{body}");
+
+        // Through the endpoint, nothing under `/api/v1/dev` is reached, whatever the token.
+        for path in [
+            "/api/v1/dev",
+            "/api/v1/dev/",
+            "/api/v1/dev/shell-token",
+            "/api/v1/dev/x/y",
+        ] {
+            for token in [None, Some(window_token.as_str()), Some(session.as_str())] {
+                let response = w.get(path, token).await;
+                assert_eq!(response.status(), 404, "{path} {token:?}");
+                assert_eq!(text(response).await, DEV_REFUSED, "{path} {token:?}");
+            }
+        }
+        let post = w
+            .http
+            .post(w.url("/api/v1/dev/link"))
+            .bearer_auth(&window_token)
+            .send();
+        assert_eq!(bounded("a response", post).await.unwrap().status(), 404);
+        // Segment-bounded: a sibling name is not under it.
+        let sibling = w.get("/api/v1/developer", Some(&window_token)).await;
+        assert_ne!(text(sibling).await, DEV_REFUSED);
+
+        let response = w.get("/api/v1/dev/shell-token", Some(&window_token)).await;
+        assert!(!format!("{:?}", response.headers()).contains(&shell));
+        assert!(!text(response).await.contains(&shell));
         let response = w.get("/api/v1/dev/shell-token", Some(&window_token)).await;
         let headers = format!("{:?}", response.headers());
         let body = text(response).await;
@@ -1135,6 +1222,10 @@ mod tests {
             if path.starts_with("/apps/") {
                 assert_eq!(response.status(), 200, "{path}");
                 served.push(path);
+            } else if under(&path, DEV_PREFIX) {
+                // Refused before any token or file is looked at.
+                assert_eq!(response.status(), 404, "{path}");
+                assert_eq!(text(response).await, DEV_REFUSED, "{path}");
             } else {
                 assert_eq!(response.status(), 401, "{path}");
             }
@@ -1207,12 +1298,9 @@ mod tests {
         assert_eq!(response.status(), 200);
         assert_eq!(text(response).await, "local");
         // Not the server's: its router has no such route, and its tokens do not open this one.
-        assert_eq!(
-            w.get("/api/v1/environments/x", Some(&window_token))
-                .await
-                .status(),
-            404
-        );
+        let response = w.get("/api/v1/environments/x", Some(&window_token)).await;
+        assert_eq!(response.status(), 404);
+        assert_eq!(text(response).await, NO_LOCAL_ROUTE);
         for token in [None, Some(session.as_str()), Some("nope")] {
             let response = w.get("/api/v1/environments", token).await;
             assert_eq!(response.status(), 401, "{token:?}");
@@ -1414,29 +1502,93 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_request_while_the_link_is_down_gets_504_after_10_seconds() {
-        let mut w = window().await;
+    async fn a_request_while_the_link_is_down_gets_504_once_the_wait_runs_out() {
+        let mut w = window_from(server().await, Arc::new(NoFiles), SHORT_WAIT).await;
         let token = w.endpoint.window_token().to_owned();
+        let session = w.link.session_token().expect("a session");
         w.s.stop().await;
         reach(&w.link, LinkState::Offline).await;
-        // Paused time: the 10 s bound is what is under test. Virtual time only moves while
-        // every task waits, so the elapsed time below is exact, not a wall-clock measure.
-        tokio::time::pause();
-        let started = tokio::time::Instant::now();
-        let response = w
-            .http
-            .get(w.url("/api/v1/status"))
-            .bearer_auth(&token)
-            .send();
-        let status = timeout(Duration::from_secs(60), response)
-            .await
-            .expect("an answer")
-            .unwrap()
-            .status();
-        let waited = started.elapsed();
-        tokio::time::resume();
-        assert_eq!(status, 504);
-        assert!(waited >= OPEN_WAIT, "{waited:?}");
+        // The window's token waits for a session, any other token for a stream: both under
+        // the one bound, which a 10 s wait inside the link would overrun.
+        for token in [&token, &session] {
+            let request = w
+                .http
+                .get(w.url("/api/v1/test-hold"))
+                .bearer_auth(token)
+                .send();
+            let response = timeout(OPEN_WAIT / 2, request)
+                .await
+                .expect("an answer within the endpoint's bound")
+                .unwrap();
+            assert_eq!(response.status(), 504);
+        }
+        assert_eq!(w.s.signals.holds.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn a_request_after_the_link_is_stopped_fails_at_once_with_502() {
+        let w = window().await;
+        let token = w.endpoint.window_token().to_owned();
+        let session = w.link.session_token().expect("a session");
+        w.link.stop();
+        // `window()` waits the full 10 s: an answer well before it is not a timeout.
+        for token in [&token, &session] {
+            let request = w
+                .http
+                .get(w.url("/api/v1/test-hold"))
+                .bearer_auth(token)
+                .send();
+            let response = timeout(OPEN_WAIT / 2, request)
+                .await
+                .expect("an answer at once")
+                .unwrap();
+            assert_eq!(response.status(), 502);
+        }
+        assert_eq!(w.s.signals.holds.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn the_token_parameter_is_cut_and_the_rest_of_the_query_kept_byte_for_byte() {
+        let cut = |target: &str| target_without_token(&target.parse::<Uri>().unwrap());
+        assert_eq!(
+            cut("/ws?a=%20b&flag&token=X&c=1+2&token=Y").as_deref(),
+            Some("/ws?a=%20b&flag&c=1+2")
+        );
+        assert_eq!(cut("/ws?token=X").as_deref(), Some("/ws"));
+        assert_eq!(cut("/ws").as_deref(), Some("/ws"));
+        assert_eq!(
+            cut("/ws?tokens=1&x=%2F").as_deref(),
+            Some("/ws?tokens=1&x=%2F")
+        );
+        assert_eq!(cut("/ws?token&a=1").as_deref(), Some("/ws?a=1"));
+    }
+
+    #[tokio::test]
+    async fn only_the_environments_api_and_below_is_local() {
+        let w = window().await;
+        let token = w.endpoint.window_token().to_owned();
+        let response = w.get("/api/v1/environmentsX", Some(&token)).await;
+        assert_eq!(response.status(), 404);
+        assert_ne!(text(response).await, NO_LOCAL_ROUTE, "answered locally");
+        // Without a token it is no local route either: the endpoint's own 401.
+        let response = w.get("/api/v1/environmentsX", None).await;
+        assert_eq!(text(response).await, LOCAL_401);
+    }
+
+    #[tokio::test]
+    async fn an_environment_without_a_port_is_refused() {
+        let s = server().await;
+        let mut env = s.env.clone();
+        env.port = 0;
+        let link = LinkClient::start(env.clone(), s.store.clone());
+        match Endpoint::bind(&env, link, Arc::new(NoFiles), local_api()).await {
+            Err(BindError::Io(error)) => {
+                assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+                assert_eq!(error.to_string(), "this environment has no port");
+            }
+            Err(BindError::PortInUse(port)) => panic!("PortInUse({port})"),
+            Ok(endpoint) => panic!("bound {}", endpoint.url()),
+        }
     }
 
     #[tokio::test]

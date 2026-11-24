@@ -27,8 +27,8 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    sync::watch,
-    time::{sleep, sleep_until, timeout, Instant},
+    sync::{watch, Notify},
+    time::{sleep, sleep_until, timeout, timeout_at, Instant},
 };
 use tokio_tungstenite::tungstenite::{
     self, client::IntoClientRequest, protocol::WebSocketConfig, Message,
@@ -115,6 +115,7 @@ impl LinkClient {
             token: Mutex::new(None),
             sessions: watch::channel(0).0,
             stopped: AtomicBool::new(false),
+            stops: Notify::new(),
         });
         let task = tokio::spawn(run(shared.clone(), allow_loopback));
         LinkClient {
@@ -149,9 +150,44 @@ impl LinkClient {
     /// for it ([`LinkError::Timeout`] after that); once revoked, mismatched or stopped it fails at
     /// once with [`LinkError::Closed`]. `head` is sent as it is: it carries its own credential.
     pub async fn open(&self, head: ReqHead) -> Result<LinkStream, LinkError> {
+        self.open_by(head, Instant::now() + OPEN_WAIT).await
+    }
+
+    /// [`open`](Self::open), waiting for the link until `deadline` rather than for 10 s.
+    pub(crate) async fn open_by(
+        &self,
+        head: ReqHead,
+        deadline: Instant,
+    ) -> Result<LinkStream, LinkError> {
+        let handle = self
+            .live_by(deadline, |shared| lock(&shared.handle).clone())
+            .await?;
+        handle.open(head).await
+    }
+
+    /// The session token once the link is live, waiting for it until `deadline`
+    /// ([`LinkError::Timeout`] after that); [`LinkError::Closed`] at once when revoked,
+    /// mismatched or stopped.
+    pub(crate) async fn session_by(&self, deadline: Instant) -> Result<String, LinkError> {
+        self.live_by(deadline, |shared| lock(&shared.token).clone())
+            .await
+    }
+
+    /// The one wait for a live link: `pick` reads what the caller needs from a connected link,
+    /// retried on every state change until `deadline`. A stop ends the wait at once, whatever
+    /// the state was.
+    async fn live_by<T>(
+        &self,
+        deadline: Instant,
+        pick: impl Fn(&Shared) -> Option<T>,
+    ) -> Result<T, LinkError> {
         let mut state = self.state();
         let live = async {
             loop {
+                // Registered before `stopped` is read, so a stop between the two still wakes it.
+                let stops = self.shared.stops.notified();
+                tokio::pin!(stops);
+                stops.as_mut().enable();
                 if self.shared.stopped.load(AtomicOrdering::Acquire) {
                     return Err(LinkError::Closed);
                 }
@@ -160,19 +196,21 @@ impl LinkClient {
                     return Err(LinkError::Closed);
                 }
                 if current == LinkState::Connected {
-                    if let Some(handle) = lock(&self.shared.handle).clone() {
-                        return Ok(handle);
+                    if let Some(value) = pick(&self.shared) {
+                        return Ok(value);
                     }
                 }
-                if state.changed().await.is_err() {
-                    return Err(LinkError::Closed);
+                tokio::select! {
+                    changed = state.changed() => if changed.is_err() {
+                        return Err(LinkError::Closed);
+                    },
+                    () = &mut stops => {}
                 }
             }
         };
-        let handle = timeout(OPEN_WAIT, live)
+        timeout_at(deadline, live)
             .await
-            .map_err(|_| LinkError::Timeout)??;
-        handle.open(head).await
+            .map_err(|_| LinkError::Timeout)?
     }
 
     /// Stops the link for good: the task ends and the live link closes, ending its streams.
@@ -194,6 +232,7 @@ impl LinkClient {
             }
             changed
         });
+        self.shared.stops.notify_waiters();
     }
 }
 
@@ -217,6 +256,9 @@ struct Shared {
     /// How many sessions have gone live; never the token itself.
     sessions: watch::Sender<u64>,
     stopped: AtomicBool,
+    /// Wakes every wait for a live link when the link is stopped, even if its state is
+    /// unchanged by the stop (it was already offline).
+    stops: Notify,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
