@@ -796,7 +796,7 @@ struct Core {
     probe: Mutex<Option<DndProbe>>,
 }
 
-/// One client's event stream that receives `notification.shown` (a full Relay session; `ws::reads_notices`), held for
+/// One client's event stream that receives `notification.shown` (a Relay session; `ws::reads_notices`), held for
 /// as long as the stream is open. While one is held the decision runs on a host with no notifier of its own (a
 /// headless server), so what it decides reaches that client. Dropped with the stream, so a cut connection is not
 /// left counted.
@@ -886,7 +886,7 @@ impl Delivery {
     }
 
     /// Count a client's event stream as a reader of `notification.shown` until the returned guard is dropped.
-    pub fn remote_reader(&self) -> RemoteReader {
+    pub(crate) fn remote_reader(&self) -> RemoteReader {
         self.core.readers.fetch_add(1, Ordering::Relaxed);
         RemoteReader { core: self.core.clone() }
     }

@@ -51,13 +51,11 @@ pub fn visible(caller: &Caller, ev: &Event) -> bool {
 }
 
 /// Does this caller's event stream keep the host's notification decision running ([`crate::delivery::RemoteReader`])?
-/// A full Relay session that receives `notification.shown`: a client that raises this host's notifications itself. The
-/// local shell has the host's own notifier for that, and a read-only session does not count (it still receives the
-/// event while something else keeps the decision running).
+/// A Relay session that receives `notification.shown`, full or read-only: a client that raises this host's
+/// notifications itself. Whoever receives the event keeps the decision running, so what is decided reaches it; a
+/// read-only reader changes no setting by doing so. The local shell has the host's own notifier for that.
 pub(crate) fn reads_notices(caller: &Caller) -> bool {
-    caller.relay_session.is_some()
-        && !caller.read_only
-        && visible(caller, &Event::new(crate::delivery::SHOWN_EVENT, serde_json::Value::Null))
+    caller.relay_session.is_some() && visible(caller, &Event::new(crate::delivery::SHOWN_EVENT, serde_json::Value::Null))
 }
 
 pub async fn events(
@@ -321,16 +319,16 @@ mod pty_tests {
         }
     }
 
-    /// A remote reader (an event stream that keeps a host's notification decision running) is a full Relay session
-    /// that receives `notification.shown`: not a read-only session, not the local shell, never an app, agent or
-    /// external caller, whatever relay claim it carries.
+    /// A remote reader (an event stream that keeps a host's notification decision running) is a Relay session that
+    /// receives `notification.shown`, full or read-only: not the local shell, never an app, agent or external caller,
+    /// whatever relay claim it carries.
     #[test]
-    fn a_read_only_sessions_stream_does_not_count_as_a_reader() {
+    fn a_read_only_sessions_stream_counts_as_a_reader() {
         let caller = |actor: Actor, kind: TokenKind, read_only: bool, relay: Option<&str>| Caller {
             actor, kind, app_id: None, token_hash: String::new(), surface: None, read_only, relay_session: relay.map(Into::into), instance: None,
         };
         assert!(reads_notices(&caller(Actor::User, TokenKind::Shell, false, Some("s1"))), "a full relay session");
-        assert!(!reads_notices(&caller(Actor::User, TokenKind::Shell, true, Some("s2"))), "a read-only relay session");
+        assert!(reads_notices(&caller(Actor::User, TokenKind::Shell, true, Some("s2"))), "a read-only relay session");
         assert!(!reads_notices(&caller(Actor::User, TokenKind::Shell, false, None)), "the local shell");
         let app = Actor::App { app_id: "dev.mini.agent".into() };
         let agent = Actor::Agent { app_id: "dev.mini.agent".into(), run_id: "r".into() };
@@ -476,10 +474,10 @@ mod frame_tests {
         assert!(frames.try_recv().unwrap().text.as_str().contains("\"seen\""));
     }
 
-    /// The host's delivery counts a full Relay session's open event stream as a remote reader while it is open; a
-    /// read-only session's and the local shell's streams are not counted.
+    /// The host's delivery counts a Relay session's open event stream (full or read-only) as a remote reader while it
+    /// is open; the local shell's stream is not counted.
     #[tokio::test]
-    async fn a_full_relay_sessions_event_stream_is_a_remote_reader_while_open() {
+    async fn a_relay_sessions_event_stream_is_a_remote_reader_while_open() {
         let dir = tempfile::tempdir().unwrap();
         let host = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap().serve().await.unwrap();
         let d = host.delivery();
@@ -491,19 +489,22 @@ mod frame_tests {
         };
         let (full, read_only) = (mint("mrs_full", "full"), mint("mrs_ro", "read-only"));
         let _shell = open(host.addr, &host.shell_token).await;
-        let _ro = open(host.addr, &read_only).await;
-        assert_eq!(d.remote_readers(), 0, "neither the shell nor a read-only session is a reader");
+        assert_eq!(d.remote_readers(), 0, "the local shell is not a remote reader");
+        let ro_ws = open(host.addr, &read_only).await;
+        assert_eq!(d.remote_readers(), 1, "a read-only session's stream counts once open");
         let full_ws = open(host.addr, &full).await;
-        assert_eq!(d.remote_readers(), 1, "counted once its stream is open");
-        // A dropped connection, not a polite close: the count must not leak.
-        drop(full_ws);
-        tokio::time::timeout(Duration::from_secs(10), async {
-            while d.remote_readers() != 0 {
-                tokio::task::yield_now().await;
-            }
-        })
-        .await
-        .expect("lowered when the stream ends");
+        assert_eq!(d.remote_readers(), 2, "a full session's stream counts once open");
+        // Dropped connections, not polite closes: the count must not leak.
+        for (ws, left) in [(full_ws, 1), (ro_ws, 0)] {
+            drop(ws);
+            tokio::time::timeout(Duration::from_secs(10), async {
+                while d.remote_readers() != left {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .expect("lowered when the stream ends");
+        }
         host.stop().await.unwrap();
     }
 }
