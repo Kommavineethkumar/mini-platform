@@ -413,6 +413,16 @@ input[role="switch"]:focus-visible { outline: 2px solid var(--focus-ring); outli
 .notice.copying .pct { min-width: 4ch; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
 .drop { position: absolute; inset: 8px; z-index: 40; display: grid; place-items: center; border: 1.5px dashed var(--hair3); border-radius: 10px; background: color-mix(in srgb, var(--ground) 82%, transparent); color: var(--ink); font-size: 14px; font-weight: 500; pointer-events: none; }
 
+/* ---- Print dialog (Task 19b): layout only; the kit draws the dialog, nothing here animates ------------------------------ */
+.print-body { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.print-choices { display: flex; flex-direction: column; gap: 12px; }
+.print-range { display: flex; align-items: flex-start; gap: 12px; }
+.print-range > :first-child { flex: none; }
+.print-range > :last-child { flex: 1; min-width: 0; }
+.print-warn { display: flex; align-items: flex-start; gap: 8px; color: var(--warn-ink); font-size: var(--fs-sm); }
+.print-warn > svg { margin-top: 2px; }
+.print-status { color: var(--ink); line-height: 1.45; overflow-wrap: anywhere; }
+
 @media (forced-colors: active) { .recent, .path-field, .open-primary { border: 1px solid CanvasText; } }
 @media (prefers-reduced-motion: reduce) { .reader * { transition-duration: 1ms !important; animation-duration: 1ms !important; } }
 @media print { .lg, .side, .reveal, .extract { display: none !important; } .stage { overflow: visible; } }

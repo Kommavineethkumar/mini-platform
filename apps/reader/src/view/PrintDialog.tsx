@@ -1,0 +1,100 @@
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Button, Dialog, Field, Icon, Radio } from "@mini/kit";
+import { PRINT_WARN_PAGES, pagesFor, type PrintChoice } from "./print";
+import type { PrintState } from "./usePrint";
+
+export interface PrintDialogProps {
+  /** The page in view: what "Current page" prints. */
+  page: number;
+  /** The open document's page count. */
+  pages: number;
+  state: PrintState;
+  /** Print these pages (1-based, in order). */
+  onPrint: (pages: number[]) => void;
+  /** Stop preparing and close the dialog. */
+  onCancel: () => void;
+  /** Close the dialog (nothing is being prepared). */
+  onClose: () => void;
+  /** Close the dialog and save a copy of the file instead. */
+  onSaveCopy: () => void;
+  /** Back from "could not prepare" to choosing. */
+  onRetry: () => void;
+}
+
+type Kind = PrintChoice["kind"];
+const RADIO_NAME = "print-pages";
+
+/** The Print dialog: draws the choice and the job's state. The choice and the range text live here and survive a retry. */
+export function PrintDialog({ page, pages, state, onPrint, onCancel, onClose, onSaveCopy, onRetry }: PrintDialogProps) {
+  const [kind, setKind] = useState<Kind>("all");
+  const [text, setText] = useState("");
+  const choice: PrintChoice = kind === "range" ? { kind, text } : { kind };
+  const picked = pagesFor(choice, page, pages);
+  const rangeError = kind === "range" && text.trim() !== "" && picked === null
+    ? `Enter a page or a range like 3-7, from 1 to ${pages}.` : undefined;
+  const print = () => { if (picked) onPrint(picked); };
+
+  const preparing = state.phase === "preparing";
+  // The kit's Dialog hears Escape through the handler it was first given, so the one it gets never changes: it asks here.
+  const leave = useRef(preparing ? onCancel : onClose);
+  leave.current = preparing ? onCancel : onClose;
+
+  // Each phase replaces the body, and the button that had focus goes with it: put focus back inside the dialog.
+  const body = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const dialog = body.current?.closest<HTMLElement>('[role="dialog"]');
+    if (!dialog || dialog.contains(document.activeElement)) return;
+    const next = dialog.querySelector<HTMLElement>(".df .btn.primary:not([disabled]), .db input:checked, .df button");
+    (next ?? dialog).focus({ preventScroll: true });
+  }, [state.phase]);
+
+  let content, footer;
+  if (state.phase === "preparing") {
+    const n = Math.min(state.done + 1, state.total);
+    content = (
+      <div role="status" class="print-status">
+        <span class="sr">Preparing pages to print</span>
+        <span aria-hidden="true">Preparing page {n} of {state.total}</span>
+      </div>
+    );
+    footer = <Button kind="ghost" onClick={onCancel}>Cancel</Button>;
+  } else if (state.phase === "unavailable" || state.phase === "failed") {
+    const gone = state.phase === "unavailable";
+    content = (
+      <div role="alert" class="print-status">
+        {gone ? "Printing isn't available here. Save a copy and print it from another app."
+              : "Could not prepare the pages for printing."}
+      </div>
+    );
+    footer = <>
+      <Button kind="ghost" onClick={onClose}>Close</Button>
+      {gone ? <Button kind="primary" onClick={onSaveCopy}>Save a copy</Button>
+            : <Button kind="primary" onClick={onRetry}>Try again</Button>}
+    </>;
+  } else {
+    content = <>
+      <div role="radiogroup" aria-label="Pages" class="print-choices">
+        <Radio name={RADIO_NAME} checked={kind === "all"} onChange={() => setKind("all")} label="All pages" sub={pages === 1 ? "1 page" : `${pages} pages`} />
+        <Radio name={RADIO_NAME} checked={kind === "current"} onChange={() => setKind("current")} label="Current page" sub={`Page ${page}`} />
+        <div class="print-range">
+          <Radio name={RADIO_NAME} checked={kind === "range"} onChange={() => setKind("range")} label="Pages" />
+          <Field ariaLabel="Page range" placeholder="e.g. 3-7" value={text} error={rangeError} onEnter={print}
+            onInput={(v) => { setText(v); setKind("range"); }} />
+        </div>
+      </div>
+      {picked !== null && picked.length > PRINT_WARN_PAGES && (
+        <div class="print-warn"><Icon name="warn" size={14} /><span>Printing {picked.length} pages can take a while and use a lot of memory.</span></div>
+      )}
+    </>;
+    footer = <>
+      <Button kind="ghost" onClick={onClose}>Cancel</Button>
+      <Button kind="primary" disabled={picked === null} onClick={print}>Print</Button>
+    </>;
+  }
+
+  return (
+    <Dialog title="Print" width={420} onClose={() => leave.current()} footer={footer}>
+      <div ref={body} class="print-body">{content}</div>
+    </Dialog>
+  );
+}
