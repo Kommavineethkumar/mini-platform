@@ -2,8 +2,10 @@
 //!
 //! Layout: a 9-byte header (`u8 type`, `u32 BE stream`, `u32 BE length`) then the payload.
 //! `Hello`, `Req` and `Res` payloads are JSON, `Rst` is UTF-8, `Window` is a `u32 BE`.
-//! For a stream opened with `ws: true`, each `Data` payload is one WebSocket message prefixed by
-//! one byte: `0x01` text, `0x02` binary.
+//! A stream opened with `ws: true` carries WebSocket messages, each as a 5-byte header (`u8 kind`:
+//! `0x01` text, `0x02` binary; `u32 BE length`) then the message ([`ws_encode`], [`WsDecoder`]).
+//! `Data` boundaries carry no meaning: a stream's data is a byte sequence the multiplexer splits by
+//! `FRAME_MAX` and by credit, so a message may span several `Data` payloads and share one.
 //!
 //! One [`Packer::pack`] call is one binary WebSocket message: the frames' bytes through raw
 //! deflate (no zlib header, level 6) ended with a sync flush, so the receiver can read the message
@@ -266,6 +268,102 @@ impl Unpacker {
     }
 }
 
+const WS_TEXT: u8 = 0x01;
+const WS_BINARY: u8 = 0x02;
+const WS_HEADER_LEN: usize = 5;
+/// Largest WebSocket message a `ws: true` stream carries, as the host's own service sockets allow.
+pub const WS_MESSAGE_MAX: usize = 64 * 1024 * 1024;
+
+/// One WebSocket message on a `ws: true` stream. Control frames stay on their own side of the link.
+#[derive(Debug, Clone, PartialEq)]
+pub enum WsMessage {
+    Text(String),
+    Binary(Bytes),
+}
+
+/// Why a `ws: true` stream's data does not decode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WsError {
+    UnknownKind(u8),
+    TooLarge,
+    NotUtf8,
+}
+
+impl std::fmt::Display for WsError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            WsError::UnknownKind(kind) => write!(f, "unknown WebSocket message kind {kind}"),
+            WsError::TooLarge => f.write_str("WebSocket message too large"),
+            WsError::NotUtf8 => f.write_str("WebSocket text message is not UTF-8"),
+        }
+    }
+}
+
+impl std::error::Error for WsError {}
+
+/// One message as stream data: header and body in one buffer, to be sent in one `send`.
+/// Fails only for a message over [`WS_MESSAGE_MAX`].
+pub fn ws_encode(message: &WsMessage) -> Result<Bytes, WsError> {
+    let (kind, body) = match message {
+        WsMessage::Text(text) => (WS_TEXT, text.as_bytes()),
+        WsMessage::Binary(bytes) => (WS_BINARY, bytes.as_ref()),
+    };
+    if body.len() > WS_MESSAGE_MAX {
+        return Err(WsError::TooLarge);
+    }
+    let mut out = Vec::with_capacity(WS_HEADER_LEN + body.len());
+    out.push(kind);
+    // At most `WS_MESSAGE_MAX`, so the length fits in a `u32`.
+    out.extend_from_slice(&(body.len() as u32).to_be_bytes());
+    out.extend_from_slice(body);
+    Ok(out.into())
+}
+
+/// Reassembles the messages of a `ws: true` stream from its data, however the data was split.
+/// Unusable after an error: the stream should be reset.
+#[derive(Debug, Default)]
+pub struct WsDecoder {
+    buf: BytesMut,
+}
+
+impl WsDecoder {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Adds one chunk of stream data.
+    pub fn push(&mut self, chunk: &[u8]) {
+        self.buf.extend_from_slice(chunk);
+    }
+
+    /// The next complete message, if one has arrived.
+    pub fn next_message(&mut self) -> Result<Option<WsMessage>, WsError> {
+        let Some(&kind) = self.buf.first() else {
+            return Ok(None);
+        };
+        if kind != WS_TEXT && kind != WS_BINARY {
+            return Err(WsError::UnknownKind(kind));
+        }
+        if self.buf.len() < WS_HEADER_LEN {
+            return Ok(None);
+        }
+        let len = u32::from_be_bytes([self.buf[1], self.buf[2], self.buf[3], self.buf[4]]) as usize;
+        if len > WS_MESSAGE_MAX {
+            return Err(WsError::TooLarge);
+        }
+        if self.buf.len() < WS_HEADER_LEN + len {
+            return Ok(None);
+        }
+        self.buf.advance(WS_HEADER_LEN);
+        let body = self.buf.split_to(len).freeze();
+        Ok(Some(if kind == WS_TEXT {
+            WsMessage::Text(String::from_utf8(body.into()).map_err(|_| WsError::NotUtf8)?)
+        } else {
+            WsMessage::Binary(body)
+        }))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -448,5 +546,41 @@ mod tests {
             let message = packer.pack(&frames);
             assert_eq!(unpacker.unpack(&message).unwrap(), frames);
         }
+    }
+
+    #[test]
+    fn ws_messages_survive_any_split_of_the_stream_data() {
+        let messages = [
+            WsMessage::Text("echo hi\n".into()),
+            WsMessage::Binary(Bytes::from(vec![7u8; 3 * FRAME_MAX + 5])),
+            WsMessage::Text(String::new()),
+            WsMessage::Binary(Bytes::new()),
+        ];
+        let data: Vec<u8> = messages.iter().flat_map(|m| ws_encode(m).unwrap()).collect();
+        for split in [1, 4, 5, 6, 1000, FRAME_MAX, data.len()] {
+            let mut decoder = WsDecoder::new();
+            let mut out = Vec::new();
+            for chunk in data.chunks(split) {
+                decoder.push(chunk);
+                while let Some(message) = decoder.next_message().unwrap() {
+                    out.push(message);
+                }
+            }
+            assert_eq!(out, messages, "split {split}");
+        }
+    }
+
+    #[test]
+    fn ws_data_that_cannot_be_a_message_is_refused_early() {
+        let mut decoder = WsDecoder::new();
+        decoder.push(&[9]);
+        assert_eq!(decoder.next_message(), Err(WsError::UnknownKind(9)));
+        let mut decoder = WsDecoder::new();
+        decoder.push(&[WS_BINARY]);
+        decoder.push(&(WS_MESSAGE_MAX as u32 + 1).to_be_bytes());
+        assert_eq!(decoder.next_message(), Err(WsError::TooLarge));
+        let mut decoder = WsDecoder::new();
+        decoder.push(&[WS_TEXT, 0, 0, 0, 1, 0xff]);
+        assert_eq!(decoder.next_message(), Err(WsError::NotUtf8));
     }
 }

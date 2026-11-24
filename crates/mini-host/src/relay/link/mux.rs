@@ -90,7 +90,7 @@ const MAX_PENDING_RESETS: usize = 64;
 /// Data bytes one stream may have queued for the writer.
 const OUT_QUEUE_MAX: usize = 4 * FRAME_MAX;
 /// Bytes of frames in one written message: a quarter of the 4 MiB a peer's `Unpacker` inflates.
-const MESSAGE_MAX: usize = 1024 * 1024;
+pub(crate) const MESSAGE_MAX: usize = 1024 * 1024;
 /// A frame's header (type, stream, length), as `frame.rs` lays it out.
 const FRAME_HEADER: usize = 9;
 /// Longest reset reason this side sends.

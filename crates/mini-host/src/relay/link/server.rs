@@ -1,0 +1,761 @@
+//! `/_relay/link`: the server end of the link. A remote Mini opens it with its relay session's token; each stream it
+//! opens is one request against this host's guarded router, made as that session, exactly as the same request over
+//! the tunnel would be (Host, Origin, bearer, read-only, surface and instance checks all run per stream). Socket
+//! streams (`ws: true`) dial this host's own gateway port, so they pass the same guard as a socket opened through the
+//! tunnel. The link closes with `4401` once the session is no longer valid.
+use super::{
+    hello_message, local_hello, mux, read_hello, ws_encode, LinkStream, ReqHead, ResHead, Role, WsDecoder, WsMessage,
+    LINK_PROTOCOL, MESSAGE_MAX,
+};
+use crate::{
+    relay::rpc::{self, socket_caller, Rpc},
+    state::S,
+};
+use axum::{
+    body::{Body, Bytes},
+    extract::{
+        ws::{Message, WebSocket, WebSocketUpgrade},
+        ConnectInfo, Request, State,
+    },
+    http::{header, HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri},
+    response::{IntoResponse, Response},
+    Extension, Router,
+};
+use futures_util::{SinkExt, StreamExt};
+use std::{net::SocketAddr, sync::Arc, time::Duration};
+use tokio::{
+    sync::{mpsc, oneshot},
+    task::JoinSet,
+};
+use tokio_tungstenite::tungstenite::{self, client::IntoClientRequest};
+use tower::ServiceExt;
+
+/// How long the peer has to send its hello once the socket is open.
+const HELLO_LIMIT: Duration = Duration::from_secs(5);
+/// How long a socket stream's dial to the gateway may take.
+const DIAL_LIMIT: Duration = Duration::from_secs(10);
+/// Largest link message accepted: a packed message is at most `MESSAGE_MAX` bytes of frames before deflate, and
+/// deflate grows incompressible input by well under this margin.
+const LINK_MESSAGE_MAX: usize = 2 * MESSAGE_MAX;
+/// Link messages buffered between the socket and the multiplexer, each way.
+const TRANSPORT_DEPTH: usize = 8;
+/// Request body chunks buffered between a stream and the handler reading them.
+const BODY_DEPTH: usize = 4;
+/// Close code for a peer this host cannot talk to; the reason names what differs (`protocol` or `api`).
+const CLOSE_MISMATCH: u16 = 4406;
+/// Close code for a link whose session ended.
+const CLOSE_SESSION_ENDED: u16 = 4401;
+
+/// Headers that describe one connection, not the request, plus `Content-Length`: the link frames bodies itself.
+const CONNECTION_HEADERS: [&str; 10] = [
+    "connection",
+    "content-length",
+    "keep-alive",
+    "proxy-authenticate",
+    "proxy-authorization",
+    "proxy-connection",
+    "te",
+    "trailer",
+    "transfer-encoding",
+    "upgrade",
+];
+
+/// What every stream on one link carries, fixed at upgrade: the public request metadata of the socket.
+struct Ctx {
+    inner: Router,
+    host: HeaderValue,
+    origin: Option<HeaderValue>,
+    user_agent: Option<HeaderValue>,
+    connect: Option<ConnectInfo<SocketAddr>>,
+    gateway_port: Option<u16>,
+}
+
+/// `GET /_relay/link`. The guard has already checked the upgrade; this repeats the socket checks `/_relay/rpc` makes
+/// and only accepts a relay session's credential.
+pub(in crate::relay) async fn upgrade(
+    State(rpc): State<Rpc>,
+    ws: WebSocketUpgrade,
+    uri: Uri,
+    headers: HeaderMap,
+    connect: Option<Extension<ConnectInfo<SocketAddr>>>,
+) -> Response {
+    let socket = match socket_caller(&rpc.state, &uri, &headers) {
+        Ok(socket) => socket,
+        Err(status) => return status.into_response(),
+    };
+    if socket.caller.relay_session.is_none() {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let ctx = Arc::new(Ctx {
+        inner: rpc.inner,
+        host: socket.host,
+        origin: socket.origin,
+        user_agent: socket.user_agent,
+        connect: connect.map(|c| c.0),
+        gateway_port: rpc.state.relay.gateway_port(),
+    });
+    let (state, hash) = (rpc.state, socket.caller.token_hash);
+    ws.max_message_size(LINK_MESSAGE_MAX)
+        .max_frame_size(LINK_MESSAGE_MAX)
+        .on_upgrade(move |socket| serve(socket, state, hash, ctx))
+}
+
+async fn serve(mut socket: WebSocket, state: S, hash: String, ctx: Arc<Ctx>) {
+    if rpc::send_message(&mut socket, Message::Binary(hello_message(local_hello()).into())).await.is_err() {
+        return;
+    }
+    let peer = match tokio::time::timeout(HELLO_LIMIT, socket.recv()).await {
+        Ok(Some(Ok(Message::Binary(message)))) => read_hello(&message),
+        _ => None,
+    };
+    let Some(peer) = peer else {
+        return rpc::close(&mut socket, 1002, "hello").await;
+    };
+    if peer.protocol != LINK_PROTOCOL {
+        return rpc::close(&mut socket, CLOSE_MISMATCH, "protocol").await;
+    }
+    if peer.api != mini_contract::HOST_API_VERSION {
+        return rpc::close(&mut socket, CLOSE_MISMATCH, "api").await;
+    }
+
+    let (outbound_tx, outbound_rx) = mpsc::channel(TRANSPORT_DEPTH);
+    let (inbound_tx, inbound_rx) = mpsc::channel(TRANSPORT_DEPTH);
+    let (close_tx, close_rx) = oneshot::channel();
+    let transport = tokio::spawn(carry(socket, outbound_rx, inbound_tx, close_rx));
+    let (handle, mut incoming) = mux::spawn(Transport::new(outbound_tx, inbound_rx), Role::Server);
+
+    let revoked = crate::auth::wait_until_invalid(&state, &hash);
+    tokio::pin!(revoked);
+    let mut close_tx = Some(close_tx);
+    let mut streams = JoinSet::new();
+    loop {
+        tokio::select! {
+            biased;
+            _ = &mut revoked => {
+                if let Some(close) = close_tx.take() {
+                    let _ = close.send((CLOSE_SESSION_ENDED, "Relay session ended."));
+                }
+                break;
+            }
+            _ = handle.closed() => break,
+            accepted = incoming.accept() => match accepted {
+                Some((head, stream)) => {
+                    streams.spawn(serve_stream(ctx.clone(), head, stream));
+                }
+                None => break,
+            },
+            Some(_) = streams.join_next(), if !streams.is_empty() => {}
+        }
+    }
+    // Requests already dispatched run on (see `serve_http`); only the stream tasks relaying them stop.
+    streams.abort_all();
+    handle.close();
+    drop((handle, incoming));
+    let _ = transport.await;
+}
+
+/// The multiplexer's transport: whole link messages over two channels, which [`carry`] joins to the socket.
+struct Transport {
+    sink: std::pin::Pin<Box<dyn futures_util::Sink<Vec<u8>, Error = String> + Send>>,
+    rx: mpsc::Receiver<Vec<u8>>,
+}
+
+impl Transport {
+    fn new(tx: mpsc::Sender<Vec<u8>>, rx: mpsc::Receiver<Vec<u8>>) -> Self {
+        let sink = futures_util::sink::unfold(tx, |tx, message: Vec<u8>| async move {
+            tx.send(message).await.map_err(|_| "the link socket closed".to_string())?;
+            Ok::<_, String>(tx)
+        });
+        Self { sink: Box::pin(sink), rx }
+    }
+}
+
+impl futures_util::Sink<Vec<u8>> for Transport {
+    type Error = String;
+    fn poll_ready(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<Result<(), String>> {
+        self.sink.as_mut().poll_ready(cx)
+    }
+    fn start_send(mut self: std::pin::Pin<&mut Self>, item: Vec<u8>) -> Result<(), String> {
+        self.sink.as_mut().start_send(item)
+    }
+    fn poll_flush(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<Result<(), String>> {
+        self.sink.as_mut().poll_flush(cx)
+    }
+    fn poll_close(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<Result<(), String>> {
+        self.sink.as_mut().poll_close(cx)
+    }
+}
+
+impl futures_util::Stream for Transport {
+    type Item = Result<Vec<u8>, String>;
+    fn poll_next(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<Option<Self::Item>> {
+        self.rx.poll_recv(cx).map(|message| message.map(Ok))
+    }
+}
+
+/// Joins the socket to the multiplexer's channels until either ends, or closes it with the code it is asked to.
+async fn carry(
+    mut socket: WebSocket,
+    mut outbound: mpsc::Receiver<Vec<u8>>,
+    inbound: mpsc::Sender<Vec<u8>>,
+    mut close: oneshot::Receiver<(u16, &'static str)>,
+) {
+    let mut can_close = true;
+    loop {
+        tokio::select! {
+            biased;
+            asked = &mut close, if can_close => match asked {
+                Ok((code, reason)) => return rpc::close(&mut socket, code, reason).await,
+                Err(_) => can_close = false,
+            },
+            message = outbound.recv() => match message {
+                Some(message) => {
+                    if rpc::send_message(&mut socket, Message::Binary(message.into())).await.is_err() {
+                        return;
+                    }
+                }
+                None => return rpc::close(&mut socket, 1000, "").await,
+            },
+            frame = socket.recv() => match frame {
+                Some(Ok(Message::Binary(message))) => {
+                    if inbound.send(message.to_vec()).await.is_err() {
+                        return;
+                    }
+                }
+                Some(Ok(Message::Text(_))) => return rpc::close(&mut socket, 1003, "Binary messages only.").await,
+                Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
+                Some(Ok(Message::Close(_)) | Err(_)) | None => return,
+            },
+        }
+    }
+}
+
+async fn serve_stream(ctx: Arc<Ctx>, head: ReqHead, stream: LinkStream) {
+    if head.ws {
+        serve_socket(&ctx, head, stream).await;
+    } else {
+        serve_http(&ctx, head, stream).await;
+    }
+}
+
+/// Whether a header named `name` (any case) describes the request rather than one connection.
+fn forwarded(name: &str) -> bool {
+    !CONNECTION_HEADERS.iter().any(|h| h.eq_ignore_ascii_case(name))
+}
+
+/// Headers the stream may set: not the connection's, and not the ones the socket fixed at upgrade.
+fn stream_header(name: &str) -> bool {
+    forwarded(name) && ![header::HOST, header::ORIGIN, header::USER_AGENT].iter().any(|h| h.as_str().eq_ignore_ascii_case(name))
+}
+
+/// A response's headers as the link carries them. Values that are not text cannot be carried and are left out.
+fn head_headers(headers: &HeaderMap) -> Vec<(String, String)> {
+    headers
+        .iter()
+        .filter(|(name, _)| forwarded(name.as_str()))
+        .filter_map(|(name, value)| Some((name.as_str().to_owned(), value.to_str().ok()?.to_owned())))
+        .collect()
+}
+
+/// The stream's path as a request target: origin-form only, so a stream cannot name another host.
+fn target(path: &str) -> Option<Uri> {
+    path.starts_with('/').then(|| path.parse().ok()).flatten()
+}
+
+/// Answers with `status` and no body.
+async fn answer(stream: &mut LinkStream, status: StatusCode) {
+    if stream.respond(ResHead { status: status.as_u16(), headers: vec![] }).await.is_ok() {
+        stream.end();
+    }
+}
+
+async fn serve_http(ctx: &Ctx, head: ReqHead, mut stream: LinkStream) {
+    let (body_tx, body_rx) = mpsc::channel(BODY_DEPTH);
+    let Some(request) = build_request(ctx, &head, body_of(body_rx)) else {
+        return answer(&mut stream, StatusCode::BAD_REQUEST).await;
+    };
+    let inner = ctx.inner.clone();
+    // As with an RPC call, a dispatched request is never cancelled by its stream going away: it runs to completion.
+    let mut response = tokio::spawn(async move {
+        let Ok(response) = inner.oneshot(request).await;
+        response
+    });
+    let mut body_tx = Some(body_tx);
+    let response = loop {
+        tokio::select! {
+            done = &mut response => break done,
+            chunk = stream.recv(), if body_tx.is_some() => match (chunk, &body_tx) {
+                (Some(Ok(bytes)), Some(tx)) => {
+                    // The handler stopped reading the body: nothing more of it is wanted.
+                    if tx.send(Ok(bytes)).await.is_err() {
+                        body_tx = None;
+                    }
+                }
+                (Some(Err(error)), Some(tx)) => {
+                    // The stream is gone, so nobody can get the response: the handler sees a failed body.
+                    let _ = tx.send(Err(std::io::Error::other(error.to_string()))).await;
+                    return;
+                }
+                _ => body_tx = None,
+            },
+        }
+    };
+    let Ok(response) = response else {
+        return answer(&mut stream, StatusCode::INTERNAL_SERVER_ERROR).await;
+    };
+    let (parts, body) = response.into_parts();
+    let head = ResHead { status: parts.status.as_u16(), headers: head_headers(&parts.headers) };
+    if stream.respond(head).await.is_err() {
+        // The head did not fit in a frame (or the stream is gone, and this fails too).
+        return answer(&mut stream, StatusCode::BAD_GATEWAY).await;
+    }
+    let mut body = body.into_data_stream();
+    while let Some(chunk) = body.next().await {
+        match chunk {
+            Ok(bytes) if bytes.is_empty() => {}
+            Ok(bytes) => {
+                if stream.send(bytes).await.is_err() {
+                    return;
+                }
+            }
+            Err(_) => return stream.reset("the response body failed"),
+        }
+    }
+    stream.end();
+}
+
+/// The request a stream makes: its method, path and own headers, with the socket's public `Host`, `Origin` and
+/// `User-Agent`, as `rpc.rs` dispatches a call.
+fn build_request(ctx: &Ctx, head: &ReqHead, body: Body) -> Option<Request> {
+    let method = Method::from_bytes(head.method.as_bytes()).ok()?;
+    let mut request = Request::builder().method(method).uri(target(&head.path)?).header(header::HOST, ctx.host.clone());
+    for (name, value) in [(header::ORIGIN, &ctx.origin), (header::USER_AGENT, &ctx.user_agent)] {
+        if let Some(value) = value {
+            request = request.header(name, value.clone());
+        }
+    }
+    for (name, value) in head.headers.iter().filter(|(name, _)| stream_header(name)) {
+        request = request.header(name.as_str(), value.as_str());
+    }
+    let mut request = request.body(body).ok()?;
+    if let Some(connect) = ctx.connect {
+        request.extensions_mut().insert(connect);
+    }
+    Some(request)
+}
+
+/// The body chunks a stream hands over, as a request body. It ends when the sender is dropped.
+fn body_of(rx: mpsc::Receiver<Result<Bytes, std::io::Error>>) -> Body {
+    Body::from_stream(futures_util::stream::unfold(rx, |mut rx| async move { rx.recv().await.map(|item| (item, rx)) }))
+}
+
+async fn serve_socket(ctx: &Ctx, head: ReqHead, mut stream: LinkStream) {
+    let Some(port) = ctx.gateway_port else {
+        return answer(&mut stream, StatusCode::SERVICE_UNAVAILABLE).await;
+    };
+    let Some(request) = socket_request(ctx, port, &head) else {
+        return answer(&mut stream, StatusCode::BAD_REQUEST).await;
+    };
+    let upstream = match tokio::time::timeout(DIAL_LIMIT, tokio_tungstenite::connect_async(request)).await {
+        Ok(Ok((upstream, response))) => {
+            let headers = response
+                .headers()
+                .iter()
+                .filter(|(name, _)| forwarded(name.as_str()) && *name != header::SEC_WEBSOCKET_ACCEPT)
+                .filter_map(|(name, value)| Some((name.as_str().to_owned(), value.to_str().ok()?.to_owned())))
+                .collect();
+            if stream.respond(ResHead { status: 101, headers }).await.is_err() {
+                return;
+            }
+            upstream
+        }
+        Ok(Err(tungstenite::Error::Http(response))) => {
+            return answer(&mut stream, response.status()).await;
+        }
+        _ => return answer(&mut stream, StatusCode::BAD_GATEWAY).await,
+    };
+    pump(upstream, stream).await;
+}
+
+/// The gateway request for a socket stream: the stream's headers, minus the handshake's own, and the socket's public
+/// `Host`, `Origin` and `User-Agent`.
+fn socket_request(ctx: &Ctx, port: u16, head: &ReqHead) -> Option<tungstenite::handshake::client::Request> {
+    target(&head.path)?;
+    let mut request = format!("ws://127.0.0.1:{port}{}", head.path).into_client_request().ok()?;
+    let headers = request.headers_mut();
+    for (name, value) in &head.headers {
+        let handshake = name.len() > 14 && name[..14].eq_ignore_ascii_case("sec-websocket-");
+        if !stream_header(name) || (handshake && !name.eq_ignore_ascii_case("sec-websocket-protocol")) {
+            continue;
+        }
+        headers.append(HeaderName::from_bytes(name.as_bytes()).ok()?, HeaderValue::from_str(value).ok()?);
+    }
+    headers.insert(header::HOST, ctx.host.clone());
+    for (name, value) in [(header::ORIGIN, &ctx.origin), (header::USER_AGENT, &ctx.user_agent)] {
+        if let Some(value) = value {
+            headers.insert(name, value.clone());
+        }
+    }
+    Some(request)
+}
+
+/// Relays messages between a socket stream and its upstream socket until either side ends.
+async fn pump(
+    upstream: tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>,
+    mut stream: LinkStream,
+) {
+    let (mut up_tx, mut up_rx) = upstream.split();
+    let mut decoder = WsDecoder::new();
+    let mut peer_done = false;
+    loop {
+        tokio::select! {
+            chunk = stream.recv(), if !peer_done => match chunk {
+                Some(Ok(bytes)) => {
+                    decoder.push(&bytes);
+                    loop {
+                        let message = match decoder.next_message() {
+                            Ok(Some(WsMessage::Text(text))) => tungstenite::Message::Text(text.into()),
+                            Ok(Some(WsMessage::Binary(bytes))) => tungstenite::Message::Binary(bytes),
+                            Ok(None) => break,
+                            Err(error) => {
+                                stream.reset(&error.to_string());
+                                let _ = up_tx.close().await;
+                                return;
+                            }
+                        };
+                        if up_tx.send(message).await.is_err() {
+                            return stream.reset("the socket closed");
+                        }
+                    }
+                }
+                // The peer closed its side: close upstream and relay what it still sends until it closes too.
+                None => {
+                    peer_done = true;
+                    let _ = up_tx.close().await;
+                }
+                Some(Err(_)) => {
+                    let _ = up_tx.close().await;
+                    return;
+                }
+            },
+            message = up_rx.next() => {
+                let message = match message {
+                    Some(Ok(tungstenite::Message::Text(text))) => WsMessage::Text(text.as_str().to_owned()),
+                    Some(Ok(tungstenite::Message::Binary(bytes))) => WsMessage::Binary(bytes),
+                    Some(Ok(tungstenite::Message::Ping(_) | tungstenite::Message::Pong(_) | tungstenite::Message::Frame(_))) => continue,
+                    Some(Ok(tungstenite::Message::Close(_))) | None => return stream.end(),
+                    Some(Err(_)) => return stream.reset("the socket failed"),
+                };
+                let Ok(encoded) = ws_encode(&message) else {
+                    let _ = up_tx.close().await;
+                    return stream.reset("message too large");
+                };
+                if stream.send(encoded).await.is_err() {
+                    let _ = up_tx.close().await;
+                    return;
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Hello, Incoming, LinkError, MuxHandle, PATH};
+    use super::*;
+    use crate::relay::{
+        rpc::tests::{fixture, fixture_with, paired, Fixture, Socket, EVENTS_PATH, FIRST_EVENT, ORIGIN, UPLOAD_PATH},
+        sessions::Scope,
+    };
+    use tungstenite::Message as Wire;
+
+    /// Opens `/_relay/link` as a remote Mini would, without exchanging hellos.
+    async fn dial(f: &Fixture, token: Option<&str>) -> Result<Socket, tungstenite::Error> {
+        let query = token.map(|t| format!("?token={t}")).unwrap_or_default();
+        let mut request = format!("ws://{}{PATH}{query}", f.addr).into_client_request().unwrap();
+        request.headers_mut().insert("host", HeaderValue::from_static("relay.test"));
+        request.headers_mut().insert("origin", HeaderValue::from_static(ORIGIN));
+        tokio_tungstenite::connect_async(request).await.map(|(socket, _)| socket)
+    }
+
+    /// The next binary message, skipping control messages.
+    async fn next_binary(socket: &mut Socket) -> Vec<u8> {
+        loop {
+            match socket.next().await.unwrap().unwrap() {
+                Wire::Binary(bytes) => return bytes.to_vec(),
+                Wire::Ping(_) | Wire::Pong(_) => {}
+                other => panic!("expected a binary message, got {other:?}"),
+            }
+        }
+    }
+
+    /// Sends `hello` and returns the server's.
+    async fn exchange(socket: &mut Socket, hello: Hello) -> Hello {
+        socket.send(Wire::Binary(hello_message(hello).into())).await.unwrap();
+        read_hello(&next_binary(socket).await).expect("the server's first message is its hello")
+    }
+
+    /// The close frame the server ends `socket` with, skipping link traffic.
+    async fn close_of(socket: &mut Socket) -> (u16, String) {
+        let wait = async {
+            while let Some(message) = socket.next().await {
+                if let Wire::Close(frame) = message.unwrap() {
+                    let frame = frame.expect("a close code");
+                    return (u16::from(frame.code), frame.reason.to_string());
+                }
+            }
+            panic!("the socket ended without a close frame")
+        };
+        tokio::time::timeout(Duration::from_secs(5), wait).await.expect("the server closes the link")
+    }
+
+    struct Link {
+        handle: MuxHandle,
+        server: Hello,
+        _incoming: Incoming,
+    }
+
+    /// A client end of the link, as Task 6 will build it.
+    async fn link(f: &Fixture, token: &str) -> Link {
+        let mut socket = dial(f, Some(token)).await.unwrap();
+        let server = exchange(&mut socket, local_hello()).await;
+        let io = socket
+            .filter_map(|message| async move {
+                match message {
+                    Ok(Wire::Binary(bytes)) => Some(Ok(bytes.to_vec())),
+                    Ok(_) => None,
+                    Err(error) => Some(Err(error.to_string())),
+                }
+            })
+            .with(|message: Vec<u8>| async move { Ok::<_, tungstenite::Error>(Wire::Binary(message.into())) })
+            .sink_map_err(|error| error.to_string());
+        let (handle, incoming) = mux::spawn(Box::pin(io), Role::Client);
+        Link { handle, server, _incoming: incoming }
+    }
+
+    fn head(method: &str, path: &str, token: Option<&str>, ws: bool) -> ReqHead {
+        let headers = token.map(|t| vec![("authorization".to_string(), format!("Bearer {t}"))]).unwrap_or_default();
+        ReqHead { method: method.into(), path: path.into(), headers, ws }
+    }
+
+    /// One request through the link: status and the whole body.
+    async fn request(link: &Link, head: ReqHead, body: &[u8]) -> (u16, Vec<u8>) {
+        let mut stream = link.handle.open(head).await.unwrap();
+        for chunk in body.chunks(64 * 1024) {
+            stream.send(Bytes::copy_from_slice(chunk)).await.unwrap();
+        }
+        stream.end();
+        let status = stream.response().await.unwrap().status;
+        let mut out = Vec::new();
+        while let Some(chunk) = stream.recv().await {
+            out.extend_from_slice(&chunk.unwrap());
+        }
+        (status, out)
+    }
+
+    /// The same request over plain HTTP through the gateway, for comparison.
+    async fn over_http(f: &Fixture, method: &str, path: &str, token: &str, body: &'static str) -> u16 {
+        reqwest::Client::new()
+            .request(method.parse().unwrap(), format!("http://{}{path}", f.addr))
+            .header("host", "relay.test")
+            .header("origin", ORIGIN)
+            .header("content-type", "application/json")
+            .bearer_auth(token)
+            .body(body)
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16()
+    }
+
+    #[tokio::test]
+    async fn hello_carries_protocol_api_version_and_shell_build() {
+        let hello = local_hello();
+        assert_eq!(hello.protocol, LINK_PROTOCOL);
+        assert_eq!(hello.api, mini_contract::HOST_API_VERSION);
+        assert_eq!(hello.version, env!("CARGO_PKG_VERSION"));
+        assert_eq!(hello.shell_build, crate::assets::shell_build_id());
+        let f = fixture().await;
+        let session = paired(&f, Scope::Full);
+        assert_eq!(link(&f, &session.token).await.server, hello);
+    }
+
+    #[tokio::test]
+    async fn get_status_through_the_link_returns_200_and_the_relay_session() {
+        let f = fixture().await;
+        let session = paired(&f, Scope::Full);
+        let link = link(&f, &session.token).await;
+        let (status, body) = request(&link, head("GET", "/api/v1/status", Some(&session.token), false), b"").await;
+        assert_eq!(status, 200);
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["relaySession"], session.metadata.id.as_str());
+    }
+
+    #[tokio::test]
+    async fn a_request_without_a_bearer_token_gets_401() {
+        let f = fixture().await;
+        let session = paired(&f, Scope::Full);
+        let link = link(&f, &session.token).await;
+        assert_eq!(request(&link, head("GET", "/api/v1/status", None, false), b"").await.0, 401);
+    }
+
+    #[tokio::test]
+    async fn api_v1_relay_is_forbidden_through_the_link() {
+        let f = fixture().await;
+        let session = paired(&f, Scope::Full);
+        let link = link(&f, &session.token).await;
+        let (status, _) = request(&link, head("GET", "/api/v1/relay/sessions", Some(&session.token), false), b"").await;
+        assert_eq!(status, 403);
+    }
+
+    #[tokio::test]
+    async fn a_read_only_device_cannot_post_a_write_route() {
+        let f = fixture().await;
+        let session = paired(&f, Scope::ReadOnly);
+        let link = link(&f, &session.token).await;
+        let body = r#"{"panes":[],"mode":"2"}"#;
+        let mut write = head("PUT", "/api/v1/layout", Some(&session.token), false);
+        write.headers.push(("content-type".into(), "application/json".into()));
+        let (status, _) = request(&link, write, body.as_bytes()).await;
+        assert_eq!(status, 403);
+        assert_eq!(status, over_http(&f, "PUT", "/api/v1/layout", &session.token, body).await);
+    }
+
+    #[tokio::test]
+    async fn an_event_stream_delivers_events_as_data_frames() {
+        let f = fixture().await;
+        let session = paired(&f, Scope::Full);
+        let link = link(&f, &session.token).await;
+        let mut stream = link.handle.open(head("GET", EVENTS_PATH, Some(&session.token), false)).await.unwrap();
+        stream.end();
+        let head = stream.response().await.unwrap();
+        assert_eq!(head.status, 200);
+        assert!(head.headers.iter().any(|(name, value)| name == "content-type" && value == "text/event-stream"));
+        let first = tokio::time::timeout(Duration::from_secs(5), stream.recv()).await.expect("the first event arrives");
+        assert_eq!(first.unwrap().unwrap(), FIRST_EVENT.as_bytes());
+        // The stream stays open: the event arrived before any end.
+        assert!(tokio::time::timeout(Duration::from_millis(200), stream.recv()).await.is_err());
+    }
+
+    /// A terminal that echoes its input.
+    struct Echo {
+        output: tokio::sync::broadcast::Sender<Vec<u8>>,
+        input: tokio::sync::mpsc::UnboundedSender<crate::PtyInput>,
+    }
+
+    impl crate::PtyApi for Echo {
+        fn attach(&self, _: &str) -> Option<crate::PtyAttachment> {
+            Some((self.input.clone(), self.output.subscribe(), vec![]))
+        }
+    }
+
+    #[tokio::test]
+    async fn a_websocket_stream_echoes_through_the_link() {
+        let (input, mut input_rx) = tokio::sync::mpsc::unbounded_channel();
+        let output = tokio::sync::broadcast::channel(16).0;
+        let echo = output.clone();
+        tokio::spawn(async move {
+            while let Some(crate::PtyInput::Data(bytes)) = input_rx.recv().await {
+                let _ = echo.send(bytes);
+            }
+        });
+        let f = fixture_with(|builder| builder.pty(Arc::new(Echo { output, input }))).await;
+        let session = paired(&f, Scope::Full);
+        let link = link(&f, &session.token).await;
+        let mut stream = link.handle.open(head("GET", "/api/v1/ws/pty/test", Some(&session.token), true)).await.unwrap();
+        assert_eq!(stream.response().await.unwrap().status, 101);
+        stream.send(ws_encode(&WsMessage::Binary(Bytes::from_static(b"echo hi\n"))).unwrap()).await.unwrap();
+        let mut decoder = WsDecoder::new();
+        let heard = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if let Some(WsMessage::Binary(bytes)) = decoder.next_message().unwrap() {
+                    return bytes;
+                }
+                decoder.push(&stream.recv().await.unwrap().unwrap());
+            }
+        })
+        .await
+        .expect("the terminal answers");
+        assert!(String::from_utf8_lossy(&heard).contains("hi"), "{heard:?}");
+    }
+
+    #[tokio::test]
+    async fn a_4_mib_upload_arrives_intact() {
+        use sha2::Digest;
+        let f = fixture().await;
+        let session = paired(&f, Scope::Full);
+        let link = link(&f, &session.token).await;
+        let body: Vec<u8> = (0..4 * 1024 * 1024u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8).collect();
+        let (status, stored) = request(&link, head("POST", UPLOAD_PATH, Some(&session.token), false), &body).await;
+        assert_eq!(status, 200);
+        assert_eq!(String::from_utf8(stored).unwrap(), hex::encode(sha2::Sha256::digest(&body)));
+    }
+
+    #[tokio::test]
+    async fn protocol_2_is_refused_with_close_4406_protocol() {
+        let f = fixture().await;
+        let session = paired(&f, Scope::Full);
+        let mut socket = dial(&f, Some(&session.token)).await.unwrap();
+        assert_eq!(exchange(&mut socket, Hello { protocol: 2, ..local_hello() }).await, local_hello());
+        assert_eq!(close_of(&mut socket).await, (4406, "protocol".into()));
+    }
+
+    #[tokio::test]
+    async fn another_api_is_refused_with_close_4406_api_but_another_build_is_accepted() {
+        let f = fixture().await;
+        let session = paired(&f, Scope::Full);
+        let mut socket = dial(&f, Some(&session.token)).await.unwrap();
+        exchange(&mut socket, Hello { api: "v0".into(), ..local_hello() }).await;
+        assert_eq!(close_of(&mut socket).await, (4406, "api".into()));
+
+        let mut socket = dial(&f, Some(&session.token)).await.unwrap();
+        exchange(&mut socket, Hello { version: "0.0.1".into(), shell_build: "other".into(), ..local_hello() }).await;
+        // Accepted: the link stays up and the server's multiplexer starts pinging.
+        assert!(!next_binary(&mut socket).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn revoking_the_session_closes_the_link_with_4401() {
+        let f = fixture().await;
+        let session = paired(&f, Scope::Full);
+        let survivor = paired(&f, Scope::Full);
+        let mut socket = dial(&f, Some(&session.token)).await.unwrap();
+        exchange(&mut socket, local_hello()).await;
+        let other = link(&f, &survivor.token).await;
+        assert!(f.host.state.relay.sessions.lock().unwrap().revoke(&f.host.state, &session.metadata.id).unwrap());
+        assert_eq!(close_of(&mut socket).await, (4401, "Relay session ended.".into()));
+        // Only that session's link closes.
+        let (status, _) = request(&other, head("GET", "/api/v1/status", Some(&survivor.token), false), b"").await;
+        assert_eq!(status, 200);
+    }
+
+    #[tokio::test]
+    async fn no_token_on_the_upgrade_gets_401_and_no_socket() {
+        let f = fixture().await;
+        match dial(&f, None).await {
+            Err(tungstenite::Error::Http(response)) => assert_eq!(response.status(), 401),
+            other => panic!("expected a refused upgrade, got {:?}", other.map(|_| ())),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_closed_link_fails_its_streams() {
+        let f = fixture().await;
+        let session = paired(&f, Scope::Full);
+        let link = link(&f, &session.token).await;
+        let mut stream = link.handle.open(head("GET", EVENTS_PATH, Some(&session.token), false)).await.unwrap();
+        stream.end();
+        assert_eq!(stream.response().await.unwrap().status, 200);
+        link.handle.close();
+        let ended = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                match stream.recv().await {
+                    Some(Ok(_)) => continue,
+                    other => return other,
+                }
+            }
+        });
+        assert!(matches!(ended.await.unwrap(), Some(Err(LinkError::Closed))));
+    }
+}
