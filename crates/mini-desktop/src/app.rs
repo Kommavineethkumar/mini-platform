@@ -9,7 +9,7 @@ use crate::ipc::{self, ShellIpc, WindowOp};
 use crate::magnet;
 use crate::native::{MainView, MakeIpc, Native, NativeNote, Notify, PopClosed, Reply};
 use crate::registry::{Registry, MAIN_WINDOW};
-use crate::window_state::{MonitorRect, WindowState, MIN_HEIGHT, MIN_WIDTH};
+use crate::window_state::{EnvironmentId, MonitorRect, WindowState, MIN_HEIGHT, MIN_WIDTH};
 use crate::{scripts, DesktopOptions};
 use anyhow::Context as _;
 use mini_contract::{BoxFuture, Capability, Event as HostEvent, HostEnv, MiniError, MiniResult};
@@ -114,6 +114,24 @@ impl PendingSends {
 
     fn next_deadline(&self) -> Option<Instant> {
         self.0.values().map(|p| p.at + Duration::from_millis(ANSWER_MS)).min()
+    }
+}
+
+/// Whether views may move between two app windows, given the environment each shows (`None`: no such window).
+#[derive(Debug, PartialEq)]
+enum Move {
+    Allowed,
+    /// The other window is gone.
+    Closed,
+    /// The windows show different environments: a view belongs to the environment that serves it.
+    OtherEnvironment,
+}
+
+fn check_move(from: Option<Option<EnvironmentId>>, to: Option<Option<EnvironmentId>>) -> Move {
+    match (from, to) {
+        (Some(from), Some(to)) if from == to => Move::Allowed,
+        (Some(_), Some(_)) => Move::OtherEnvironment,
+        _ => Move::Closed,
     }
 }
 
@@ -660,10 +678,14 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                     }
                 }
                 ShellIpc::RuntimeSend(send) => {
+                    let check = check_move(native.window_environment(&win), native.window_environment(&send.to));
                     if send.to == win {
                         send_failed(&native, &win, &send.nonce, "Those views are already in this window.");
-                    } else if !native.has_window(&send.to) {
+                    } else if check == Move::Closed {
                         send_failed(&native, &win, &send.nonce, "That window was closed.");
+                    } else if check == Move::OtherEnvironment {
+                        tracing::debug!(window = %win, to = %send.to, "refused to move views to a window on another environment");
+                        send_failed(&native, &win, &send.nonce, "That window shows another environment.");
                     } else if !pending_sends.add(&send.nonce, &win, &send.to, send.close_source, send.views.len(), Instant::now()) {
                         send_failed(&native, &win, &send.nonce, "Mini is still moving other views. Try again in a moment.");
                     } else {
@@ -706,11 +728,13 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                     }
                 }
                 // "Attach here": the other window sends everything it holds with the normal send protocol.
-                ShellIpc::RuntimePull { window_id, edge } => {
-                    if window_id != win && native.has_window(&window_id) {
+                ShellIpc::RuntimePull { window_id, edge } => match check_move(native.window_environment(&window_id), native.window_environment(&win)) {
+                    Move::Allowed if window_id != win => {
                         native.run_in_shell_of(&window_id, &scripts::runtime_send_all_script(&json!({ "to": win, "edge": edge.as_str() })));
                     }
-                }
+                    Move::OtherEnvironment => tracing::debug!(window = %win, from = %window_id, "refused to pull views from a window on another environment"),
+                    _ => {}
+                },
                 ShellIpc::ViewClosed { view_instance } => native.close_pages_for_instance(&view_instance),
                 ShellIpc::AppStopped { app_id } => native.close_pages_for_app(&app_id),
                 ShellIpc::Window(WindowOp::Title(t)) => native.set_pop_title(&win, &t),
@@ -1305,5 +1329,30 @@ mod tests {
             assert!(p.add(&format!("n{i}"), "win_2", "main", false, 1, t0));
         }
         assert!(!p.add("one-too-many", "win_2", "main", false, 1, t0));
+    }
+}
+
+#[cfg(test)]
+mod move_tests {
+    use super::*;
+
+    fn env(id: &str) -> Option<EnvironmentId> {
+        Some(EnvironmentId::new(id).expect("an environment id"))
+    }
+
+    #[test]
+    fn views_move_only_between_windows_on_the_same_environment() {
+        let (studio, laptop) = (env("env_0123456789ab"), env("env_ba9876543210"));
+        // Same environment: local to local, remote to the same remote.
+        assert_eq!(check_move(Some(None), Some(None)), Move::Allowed);
+        assert_eq!(check_move(Some(studio), Some(studio)), Move::Allowed);
+        // Both directions between local and a remote, and between two remotes.
+        assert_eq!(check_move(Some(None), Some(studio)), Move::OtherEnvironment);
+        assert_eq!(check_move(Some(studio), Some(None)), Move::OtherEnvironment);
+        assert_eq!(check_move(Some(studio), Some(laptop)), Move::OtherEnvironment);
+        assert_eq!(check_move(Some(laptop), Some(studio)), Move::OtherEnvironment);
+        // A window that is gone.
+        assert_eq!(check_move(Some(None), None), Move::Closed);
+        assert_eq!(check_move(None, Some(studio)), Move::Closed);
     }
 }

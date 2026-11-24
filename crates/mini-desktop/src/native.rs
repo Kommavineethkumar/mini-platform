@@ -98,6 +98,19 @@ pub fn project_store_id(key: &str) -> [u8; 16] {
     id
 }
 
+/// The data store of a remote environment's shell windows: the first 16 bytes of SHA-256 of its id, so it is stable
+/// across launches and distinct per environment (and, being a hash, never one of the fixed stores' readable ids).
+/// macOS only: WebView2 and WebKitGTK select their stores otherwise.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn environment_store_id(env_id: &str) -> [u8; 16] {
+    let hex = mini_host::state::sha256_hex(env_id.as_bytes());
+    let mut id = [0u8; 16];
+    for (i, byte) in id.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap_or_default();
+    }
+    id
+}
+
 // WKWebView's default UA omits Safari's Version token, causing some sites to serve
 // a reduced WebKit experience. Restrict this to Browser's page views, not the shell.
 #[cfg(target_os = "macos")]
@@ -683,6 +696,8 @@ pub struct MainView<'a> {
 /// What building one shell webview needs besides the window.
 struct ShellSpec {
     window_id: String,
+    /// The environment the shell shows: `None` for the running host. A remote one gets its own data store.
+    env: Option<EnvironmentId>,
     url: String,
     init_script: String,
     host_url: String,
@@ -783,6 +798,7 @@ impl Native {
         let main_runtime_id = crate::ipc::new_runtime_id();
         let spec = ShellSpec {
             window_id: MAIN_WINDOW.to_string(),
+            env: binding.env,
             url: binding.url.clone(),
             init_script: binding.init_script(
                 &scripts::WindowInit { window_id: MAIN_WINDOW, pop: false, runtime_id: &main_runtime_id },
@@ -1117,6 +1133,12 @@ impl Native {
         self.windows.contains_key(id)
     }
 
+    /// The environment app window `id` shows (`Some(None)` for the running host), or `None` when there is no such
+    /// window.
+    pub fn window_environment(&self, id: &str) -> Option<Option<EnvironmentId>> {
+        self.windows.get(id).map(|w| w.binding.env)
+    }
+
     /// An app window got the keyboard: remember the order. `true` when the primary window changed.
     pub fn focused(&mut self, id: &str) -> bool {
         if !self.windows.contains_key(id) {
@@ -1386,6 +1408,7 @@ impl Native {
         let runtime_id = crate::ipc::new_runtime_id();
         let spec = ShellSpec {
             window_id: id.clone(),
+            env: binding.env,
             url: crate::ipc::pop_url(&binding.url, req),
             init_script: binding.init_script(
                 &scripts::WindowInit { window_id: &id, pop: true, runtime_id: &runtime_id },
@@ -2075,6 +2098,7 @@ impl Native {
         let ipc_nonce = crate::ipc::new_nonce();
         let spec = ShellSpec {
             window_id: win.to_owned(),
+            env: binding.env,
             url,
             init_script: binding.init_script(
                 &scripts::WindowInit { window_id: win, pop, runtime_id: &runtime_id },
@@ -2229,6 +2253,8 @@ impl Native {
         let runtime_id = crate::ipc::new_runtime_id();
         let spec = ShellSpec {
             window_id: id.to_string(),
+            // Auxiliary windows always show the running host.
+            env: None,
             url,
             init_script: scripts::shell_init_script_for(
                 &scripts::WindowInit { window_id: id, pop: false, runtime_id: &runtime_id },
@@ -3439,7 +3465,9 @@ fn observe_frame_messages(view: &WebView, on_message: Rc<dyn Fn(&str)>) -> windo
 /// The shell webview of a window (the main one, or a pop-out's): token injection, the IPC nonce, navigation
 /// limited to the host's origin, links out to the system browser. Linux also gets the overlay for pages.
 fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellSpec) -> anyhow::Result<(WebView, Layer)> {
-    let ShellSpec { window_id, url, init_script, host_url, dev_tools, vibrant, ipc, ipc_nonce, notify } = spec;
+    let ShellSpec { window_id, env, url, init_script, host_url, dev_tools, vibrant, ipc, ipc_nonce, notify } = spec;
+    #[cfg(not(target_os = "macos"))]
+    let _ = env;
     let size = window.inner_size().to_logical::<f64>(window.scale_factor());
     let full = Bounds { x: 0.0, y: 0.0, w: size.width, h: size.height };
 
@@ -3453,7 +3481,10 @@ fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellSpec) -> any
         #[cfg(target_os = "macos")]
         let b = {
             let _ = &contexts;
-            WebViewBuilder::new().with_data_store_identifier(SHELL_STORE_ID)
+            // A remote environment's shell is served from `127.0.0.1:<port>`, and ports are reused: its storage
+            // (localStorage, IndexedDB, cookies) lives in a store of its own environment, never the local shell's
+            // nor a removed environment's that had the same port.
+            WebViewBuilder::new().with_data_store_identifier(env.map_or(SHELL_STORE_ID, |env| environment_store_id(env.as_str())))
         };
         // The shell is a page of Mini, not a browser: no F5, Ctrl+F, Ctrl+P or F12 of Edge's own. Every window's
         // shell shares the first one's environment (one set of browser processes) once there is one.
@@ -4000,6 +4031,19 @@ fn front_after_main_hides(order: &mut Vec<String>, is_pop: impl Fn(&str) -> bool
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn environment_store_ids_are_stable_distinct_and_never_a_fixed_store() {
+        let (a, b) = (environment_store_id("env_0123456789ab"), environment_store_id("env_ba9876543210"));
+        assert_eq!(a, environment_store_id("env_0123456789ab"), "stable across launches");
+        assert_ne!(a, b);
+        // SHA-256("abc") starts ba7816bf 8f01cfea 414140de 5dae2223.
+        assert_eq!(environment_store_id("abc"), [0xba, 0x78, 0x16, 0xbf, 0x8f, 0x01, 0xcf, 0xea, 0x41, 0x41, 0x40, 0xde, 0x5d, 0xae, 0x22, 0x23]);
+        #[cfg(target_os = "macos")]
+        for fixed in [SHELL_STORE_ID, PERSONAL_STORE_ID, AGENT_STORE_ID] {
+            assert_ne!(a, fixed);
+        }
+    }
 
     #[test]
     fn project_store_ids_are_stable_distinct_and_never_a_fixed_store() {
