@@ -70,57 +70,57 @@ describe("findDest and landing", () => {
 
   // A 612 x 792 page at reader rotation 0: a PDF point (x, y) shows at (x, 792 - y).
   it("lands /XYZ on its point, ignoring the zoom", async () => {
-    expect(await at([REF, name("XYZ"), 100, 700, 4])).toEqual({ page: 3, pos: { x: 100 / 612, y: 92 / 792 } });
+    expect(await at([REF, name("XYZ"), 100, 700, 4])).toStrictEqual({ page: 3, pos: { x: 100 / 612, y: 92 / 792 } });
   });
 
   it("lands /FitH and /FitBH on their top, with no position across", async () => {
-    expect(await at([0, name("FitH"), 500])).toEqual({ page: 1, pos: { y: 292 / 792 } });
-    expect(await at([0, name("FitBH"), 600])).toEqual({ page: 1, pos: { y: 192 / 792 } });
+    expect(await at([0, name("FitH"), 500])).toStrictEqual({ page: 1, pos: { y: 292 / 792 } });
+    expect(await at([0, name("FitBH"), 600])).toStrictEqual({ page: 1, pos: { y: 192 / 792 } });
   });
 
   it("lands /FitV and /FitBV on their left, with no position down", async () => {
-    expect(await at([0, name("FitV"), 306])).toEqual({ page: 1, pos: { x: 0.5 } });
-    expect(await at([0, name("FitBV"), 153])).toEqual({ page: 1, pos: { x: 0.25 } });
+    expect(await at([0, name("FitV"), 306])).toStrictEqual({ page: 1, pos: { x: 0.5 } });
+    expect(await at([0, name("FitBV"), 153])).toStrictEqual({ page: 1, pos: { x: 0.25 } });
   });
 
   it("lands /FitR on its top-left corner", async () => {
-    expect(await at([0, name("FitR"), 100, 200, 300, 600])).toEqual({ page: 1, pos: { x: 100 / 612, y: 192 / 792 } });
+    expect(await at([0, name("FitR"), 100, 200, 300, 600])).toStrictEqual({ page: 1, pos: { x: 100 / 612, y: 192 / 792 } });
   });
 
   it("lands /Fit, /FitB and an unknown kind on the top of the page", async () => {
-    expect(await at([1, name("Fit")])).toEqual({ page: 2 });
-    expect(await at([1, name("FitB")])).toEqual({ page: 2 });
-    expect(await at([1, name("Zoom"), 100, 700])).toEqual({ page: 2 });
-    expect(await at([1, "XYZ", 100, 700])).toEqual({ page: 2 });
-    expect(await at([1])).toEqual({ page: 2 });
+    expect(await at([1, name("Fit")])).toStrictEqual({ page: 2 });
+    expect(await at([1, name("FitB")])).toStrictEqual({ page: 2 });
+    expect(await at([1, name("Zoom"), 100, 700])).toStrictEqual({ page: 2 });
+    expect(await at([1, "XYZ", 100, 700])).toStrictEqual({ page: 2 });
+    expect(await at([1])).toStrictEqual({ page: 2 });
   });
 
   it("turns /XYZ with the reader's rotation", async () => {
     // At 90 the page shows 792 wide and 612 high, and (x, y) shows at (y, x).
-    expect(await at([0, name("XYZ"), 100, 700, null], 90)).toEqual({ page: 1, pos: { x: 700 / 792, y: 100 / 612 } });
+    expect(await at([0, name("XYZ"), 100, 700, null], 90)).toStrictEqual({ page: 1, pos: { x: 700 / 792, y: 100 / 612 } });
     // At 180, (x, y) shows at (612 - x, y).
-    expect(await at([0, name("XYZ"), 100, 700, null], 180)).toEqual({ page: 1, pos: { x: 512 / 612, y: 700 / 792 } });
+    expect(await at([0, name("XYZ"), 100, 700, null], 180)).toStrictEqual({ page: 1, pos: { x: 512 / 612, y: 700 / 792 } });
   });
 
   it("turns /XYZ with the page's own /Rotate, and with both", async () => {
     const pages = { 1: fakePage(1, 90) };
-    expect(await at([0, name("XYZ"), 100, 700, null], 0, { pages })).toEqual({ page: 1, pos: { x: 700 / 792, y: 100 / 612 } });
-    expect(await at([0, name("XYZ"), 100, 700, null], 90, { pages })).toEqual({ page: 1, pos: { x: 512 / 612, y: 700 / 792 } });
+    expect(await at([0, name("XYZ"), 100, 700, null], 0, { pages })).toStrictEqual({ page: 1, pos: { x: 700 / 792, y: 100 / 612 } });
+    expect(await at([0, name("XYZ"), 100, 700, null], 90, { pages })).toStrictEqual({ page: 1, pos: { x: 512 / 612, y: 700 / 792 } });
   });
 
   it("gives a null or missing coordinate no position on its screen axis, and no point when both are", async () => {
-    expect(await at([0, name("XYZ"), null, null, null])).toEqual({ page: 1 });
-    expect(await at([0, name("XYZ"), null, 700])).toEqual({ page: 1, pos: { y: 92 / 792 } });
-    expect(await at([0, name("XYZ"), 100])).toEqual({ page: 1, pos: { x: 100 / 612 } });
-    expect(await at([0, name("FitH"), null])).toEqual({ page: 1 });
+    expect(await at([0, name("XYZ"), null, null, null])).toStrictEqual({ page: 1 });
+    expect(await at([0, name("XYZ"), null, 700])).toStrictEqual({ page: 1, pos: { y: 92 / 792 } });
+    expect(await at([0, name("XYZ"), 100])).toStrictEqual({ page: 1, pos: { x: 100 / 612 } });
+    expect(await at([0, name("FitH"), null])).toStrictEqual({ page: 1 });
     // A page box that does not start at the origin.
     const pages = { 1: fakePage(1, 0, [10, 20, 622, 812]) };
-    expect(await at([0, name("XYZ"), null, null], 0, { pages })).toEqual({ page: 1 });
+    expect(await at([0, name("XYZ"), null, null], 0, { pages })).toStrictEqual({ page: 1 });
     // The box is 612 wide from x = 10: 316 is 306 in, half way.
-    expect(await at([0, name("XYZ"), 316, null], 0, { pages })).toEqual({ page: 1, pos: { x: 0.5 } });
+    expect(await at([0, name("XYZ"), 316, null], 0, { pages })).toStrictEqual({ page: 1, pos: { x: 0.5 } });
     // Both given: the box's top is y = 812, so (316, 516) shows at (316 - 10, 812 - 516) = (306, 296) of 612 x 792.
-    expect(await at([0, name("XYZ"), 316, 516], 0, { pages })).toEqual({ page: 1, pos: { x: 0.5, y: 296 / 792 } });
-    expect(await at([0, name("XYZ"), null, null], 90)).toEqual({ page: 1 });
+    expect(await at([0, name("XYZ"), 316, 516], 0, { pages })).toStrictEqual({ page: 1, pos: { x: 0.5, y: 296 / 792 } });
+    expect(await at([0, name("XYZ"), null, null], 90)).toStrictEqual({ page: 1 });
   });
 
   // A 612 x 792 page, (x, y) in PDF space, shown as a fraction of the box as turned:
@@ -138,7 +138,7 @@ describe("findDest and landing", () => {
     for (const [dest, want] of cases) {
       for (const r of [0, 90, 180, 270] as const) {
         const pos = want[r];
-        expect(await at(dest, r), `${JSON.stringify(dest)} at ${r}`).toEqual(pos ? { page: 1, pos } : { page: 1 });
+        expect(await at(dest, r), `${JSON.stringify(dest)} at ${r}`).toStrictEqual(pos ? { page: 1, pos } : { page: 1 });
       }
     }
   });
@@ -146,27 +146,32 @@ describe("findDest and landing", () => {
   it("counts the page's own /Rotate in the total rotation for a missing coordinate", async () => {
     const pages = { 1: fakePage(1, 90) };
     // /Rotate 90 at reader 0 is 90 in all: PDF x is down.
-    expect(await at([0, name("XYZ"), 100, null], 0, { pages })).toEqual({ page: 1, pos: { y: 100 / 612 } });
-    expect(await at([0, name("FitH"), 700], 0, { pages })).toEqual({ page: 1, pos: { x: 700 / 792 } });
+    expect(await at([0, name("XYZ"), 100, null], 0, { pages })).toStrictEqual({ page: 1, pos: { y: 100 / 612 } });
+    expect(await at([0, name("FitH"), 700], 0, { pages })).toStrictEqual({ page: 1, pos: { x: 700 / 792 } });
     // 90 + 90 is 180: PDF x is across again, from the right.
-    expect(await at([0, name("XYZ"), 100, null], 90, { pages })).toEqual({ page: 1, pos: { x: 512 / 612 } });
-    expect(await at([0, name("FitH"), 700], 90, { pages })).toEqual({ page: 1, pos: { y: 700 / 792 } });
+    expect(await at([0, name("XYZ"), 100, null], 90, { pages })).toStrictEqual({ page: 1, pos: { x: 512 / 612 } });
+    expect(await at([0, name("FitH"), 700], 90, { pages })).toStrictEqual({ page: 1, pos: { y: 700 / 792 } });
   });
 
   it("gives no point for coordinates that are not finite numbers", async () => {
-    expect(await at([0, name("XYZ"), NaN, 700])).toEqual({ page: 1 });
-    expect(await at([0, name("XYZ"), 100, Infinity])).toEqual({ page: 1 });
-    expect(await at([0, name("FitH"), -Infinity])).toEqual({ page: 1 });
-    expect(await at([0, name("XYZ"), "100", 700])).toEqual({ page: 1 });
+    expect(await at([0, name("XYZ"), NaN, 700])).toStrictEqual({ page: 1 });
+    expect(await at([0, name("XYZ"), 100, Infinity])).toStrictEqual({ page: 1 });
+    expect(await at([0, name("FitH"), -Infinity])).toStrictEqual({ page: 1 });
+    expect(await at([0, name("XYZ"), "100", 700])).toStrictEqual({ page: 1 });
   });
 
   it("clamps a point outside the page to its box", async () => {
-    expect(await at([0, name("XYZ"), -50, 900])).toEqual({ page: 1, pos: { x: 0, y: 0 } });
-    expect(await at([0, name("XYZ"), 1000, -10])).toEqual({ page: 1, pos: { x: 1, y: 1 } });
+    expect(await at([0, name("XYZ"), -50, 900])).toStrictEqual({ page: 1, pos: { x: 0, y: 0 } });
+    expect(await at([0, name("XYZ"), 1000, -10])).toStrictEqual({ page: 1, pos: { x: 1, y: 1 } });
   });
 
   it("still goes to the page when the page cannot be read", async () => {
-    expect(await at([3, name("XYZ"), 100, 700], 0, { pages: { 4: "reject" } })).toEqual({ page: 4 });
+    expect(await at([3, name("XYZ"), 100, 700], 0, { pages: { 4: "reject" } })).toStrictEqual({ page: 4 });
+  });
+
+  it("still goes to the page, with no point, when the page's viewport cannot be computed", async () => {
+    const broken = { pageNumber: 1, rotate: 0, getViewport: () => { throw new Error("bad box"); } } as unknown as PdfPage;
+    expect(await at([0, name("XYZ"), 100, 700], 0, { pages: { 1: broken } })).toStrictEqual({ page: 1 });
   });
 
   it("resolves a named destination to its point", async () => {
@@ -306,7 +311,7 @@ describe("makeFollower", () => {
     quiet(e, ["copy", "notice"]);
   });
 
-  // Ruling 12-n: only a web link waits on a pending send, and only for the hold window.
+  // Only a web link waits on a pending send, and only for the hold window.
   const never = () => new Promise<SendResult>(() => {});
 
   it("drops a second web link while one's send is pending, and takes one after it settles", async () => {
@@ -385,7 +390,7 @@ describe("makeFollower", () => {
     expect(d.toast).toHaveBeenCalledExactlyOnceWith(LINK_COPIED);
   });
 
-  it("ignores a send's result once a newer send replaced it", async () => {
+  it("ignores an older send's late result, since a newer send can only start after the older one's hold window", async () => {
     const clock = { t: 0 };
     const answers: ((r: SendResult) => void)[] = [];
     const d = deps({ send: () => new Promise<SendResult>((r) => { answers.push(r); }), clock });

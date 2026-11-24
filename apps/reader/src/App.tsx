@@ -418,7 +418,7 @@ export function App() {
   const linkDeps = (doc: PdfDocument): FollowDeps => ({
     doc,
     current: () => session.doc === doc,
-    now: () => Date.now(),
+    now: () => performance.now(), // monotonic: a wall-clock change does not stretch the hold window
     rotation: () => session.state.rotation,
     // A jump's own scroll is not reported (it lands on the scroller's pin), so the page is reported here, as the
     // wheel's page turn does. Through `session.goto` the point on the page would be lost.

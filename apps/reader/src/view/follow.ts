@@ -122,7 +122,10 @@ async function copyOr(deps: FollowDeps, text: string, done: string): Promise<voi
 }
 
 /** Follows a link: a destination moves the view (or toasts that it is missing), a named action runs its command, a web
- *  link goes to the shell (copied instead when nothing opens it), a mail address is copied. Never rejects. */
+ *  link goes to the shell (copied instead when nothing opens it), a mail address is copied.
+ *  Nothing the PDF holds and nothing the platform returns or throws (`getDestination`, `getPage`, `getViewport`,
+ *  `openUrl`, `copy`) makes it reject. The Reader's own callbacks (`goto`, `run`, `toast`, `notice`, `rotation`, `now`)
+ *  are not caught: a throw there is a Reader bug and surfaces. */
 export type Follow = (target: LinkTarget) => Promise<void>;
 
 /** A follower for one opened document; a newly opened document gets a new one, with nothing pending. */
@@ -139,10 +142,10 @@ export function makeFollower(deps: FollowDeps): Follow {
     pending = { id, since };
     let r: SendResult | null;
     try { r = await deps.openUrl(url); } catch { r = null; }
-    const newest = pending?.id === id;
-    if (newest) pending = null;
-    // Too late, replaced by a newer send, or for a document no longer open: the person has moved on, so nothing happens.
-    if (!newest || !deps.current() || deps.now() - since >= SEND_HOLD_MS) return;
+    if (pending?.id === id) pending = null;
+    // Too late, or for a document no longer open: the person has moved on, so nothing happens. A newer send can only
+    // have replaced this one after its hold window, so "too late" covers that too (with a clock that does not go back).
+    if (!deps.current() || deps.now() - since >= SEND_HOLD_MS) return;
     // Opened, or the person closed the chooser: either way they decided. Anything else gets the link to them by hand.
     if (r?.ok === true || r?.status === "cancelled") return;
     await copyOr(deps, url, LINK_COPIED);

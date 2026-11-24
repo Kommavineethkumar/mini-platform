@@ -11,10 +11,16 @@ import type { LinkTarget } from "../src/view/links";
 import type { PdfDocument } from "../src/pdf";
 
 const h = vi.hoisted(() => ({
-  sessions: [] as { state: { page: number; pages: number; status: string }; doc: PdfDocument | null; goto(n: number): void }[],
+  sessions: [] as { state: { page: number; pages: number; status: string }; doc: PdfDocument | null; goto(n: number): void; setRotation(r: 0 | 90 | 180 | 270): void }[],
   saved: [] as Prefs[],
   /** Every `scrollToPage` the page view was sent, in order. */
   jumps: [] as number[],
+  /** The point on the page each of those jumps carried. */
+  points: [] as unknown[],
+  /** Every toast the shell was asked to show. */
+  toasts: [] as string[],
+  /** What sending an intent gives back; a test may replace it. */
+  send: (async () => ({ ok: true })) as () => Promise<unknown>,
   /** Every page the page view reported, in order. */
   reports: [] as number[],
   /** The page view's `onLink`, as the App last passed it: how a test follows a link. */
@@ -27,8 +33,8 @@ vi.mock("@mini/sdk", () => ({
     theme: "light", view: { params: {}, slot: "full-page" },
     on: () => () => {},
     handle: () => () => {},
-    ui: { setTitle: () => {}, toast: () => {} },
-    intents: { initial: () => null, send: async () => ({ ok: true }) },
+    ui: { setTitle: () => {}, toast: (t: string) => { h.toasts.push(t); } },
+    intents: { initial: () => null, send: () => h.send() },
     typed: () => ({ call: () => new Promise(() => {}) }),
   },
 }));
@@ -68,7 +74,7 @@ vi.mock("../src/view/PageScroller", () => ({
     h.onLink = onLink;
     useLayoutEffect(() => {
       let jumped = false;
-      handle({ scrollToPage: (n) => { jumped = true; h.jumps.push(n); } });
+      handle({ scrollToPage: (n, pos) => { jumped = true; h.jumps.push(n); h.points.push(pos); } });
       const raf = requestAnimationFrame(() => { if (!jumped) { h.reports.push(1); onPage(1); } });
       return () => { cancelAnimationFrame(raf); handle(null); };
     }, []);
@@ -89,11 +95,12 @@ const pressAll = async (...keys: string[]) => { await act(async () => { for (con
 const settle = (ms = 500) => new Promise((r) => setTimeout(r, ms));
 
 beforeEach(async () => {
-  h.saved.length = 0; h.jumps.length = 0; h.reports.length = 0;
+  h.saved.length = 0; h.jumps.length = 0; h.points.length = 0; h.reports.length = 0; h.toasts.length = 0;
+  h.send = async () => ({ ok: true });
   await act(async () => { render(<App />, host); });
   session().goto(150);
   await act(async () => {});
-  h.jumps.length = 0;
+  h.jumps.length = 0; h.points.length = 0;
 });
 afterEach(async () => { await act(async () => { render(null, host); }); });
 
@@ -234,5 +241,54 @@ describe("a link to a destination", () => {
     await settle(50);
     expect(h.jumps).toEqual([]);
     expect(session().state.page).toBe(150);
+  });
+
+  it("is followed in the document open now, not the one a link was first followed in", async () => {
+    session().doc = linkDoc();
+    await follow([9, { name: "Fit" }]);
+    await settle(50);
+    session().doc = linkDoc({ inB: Promise.resolve([19, { name: "Fit" }]) }); // only B knows this name
+    await follow("inB");
+    await settle(50);
+    expect(h.jumps).toEqual([10, 20]);
+    expect(session().state.page).toBe(20);
+    expect(h.toasts).toEqual([]);
+  });
+
+  it("places the point for the rotation at each follow, not the rotation at the first", async () => {
+    // A 612 x 792 page, as pdf.js shows it: at 0 (x, y) is at (x, 792 - y) of 612 x 792; at 90 at (y, x) of 792 x 612.
+    const getViewport = ({ rotation }: { rotation: number }) => {
+      const side = rotation === 90;
+      return {
+        width: side ? 792 : 612, height: side ? 612 : 792,
+        convertToViewportRectangle: ([x, y]: number[]) => (side ? [y, x, y, x] : [x, 792 - y!, x, 792 - y!]),
+      };
+    };
+    const doc = { numPages: 300, getDestination: async () => null, getPage: async () => ({ rotate: 0, getViewport }) };
+    session().doc = doc as unknown as PdfDocument;
+    const xyz = [0, { name: "XYZ" }, 100, 700, null];
+    await follow(xyz);
+    await settle(50);
+    await act(async () => { session().setRotation(90); });
+    await follow(xyz);
+    await settle(50);
+    expect(h.jumps).toEqual([1, 1]);
+    expect(h.points).toEqual([{ x: 100 / 612, y: 92 / 792 }, { x: 700 / 792, y: 100 / 612 }]);
+  });
+});
+
+describe("a web link", () => {
+  it("whose send fails after another document has opened is neither copied nor toasted", async () => {
+    const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    let fail!: (e: Error) => void;
+    h.send = () => new Promise((_, no) => { fail = no; });
+    session().doc = {} as PdfDocument;
+    await act(async () => { h.onLink!({ kind: "url", url: "https://example.com/a" }); });
+    session().doc = {} as PdfDocument; // another document opens while the chooser is up
+    await act(async () => { fail(new Error("no shell")); });
+    await settle(50);
+    expect(write).not.toHaveBeenCalled();
+    expect(h.toasts).toEqual([]);
+    write.mockRestore();
   });
 });
