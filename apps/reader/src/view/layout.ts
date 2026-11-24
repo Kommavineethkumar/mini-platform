@@ -200,12 +200,16 @@ export function scrollLeftFor(l: Layout, a: Anchor): number {
   return box ? box.x + clamp(a.fy, 0, 1) * box.w : 0;
 }
 
-const clamp01 = (v: number): number => Math.min(1, Math.max(0, Number.isFinite(v) ? v : 0));
+/** A point on a page as fractions of its box as shown (0..1 from the left and the top); an axis may be left out. */
+export interface PagePos { x?: number; y?: number }
+
+/** `v` clamped to 0..1, with a value that is not finite read as 0. */
+export const clamp01 = (v: number): number => Math.min(1, Math.max(0, Number.isFinite(v) ? v : 0));
 
 /** Where a jump to `box` puts the scroller, before the layout's origin is added. A point's coordinates are fractions of
  *  the box, clamped to it; without a y the top is PAD above the box. Without an x the left is PAD before the box in
  *  horizontal mode and left alone (undefined) otherwise. */
-export function jumpOffsets(box: PageBox, pos: { x?: number; y?: number } | undefined, mode: ScrollMode): { top: number; left?: number } {
+export function jumpOffsets(box: PageBox, pos: PagePos | undefined, mode: ScrollMode): { top: number; left?: number } {
   const top = pos?.y !== undefined ? box.y + clamp01(pos.y) * box.h : box.y - PAD;
   if (pos?.x !== undefined) return { top, left: box.x + clamp01(pos.x) * box.w };
   if (mode === "horizontal") return { top, left: box.x - PAD };

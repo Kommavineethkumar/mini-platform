@@ -4,14 +4,13 @@ import type { IntentResult } from "@mini/types";
 import type { Rotation } from "../core";
 import { explicitOf, isRef, pageOfExplicit } from "../dest";
 import type { PdfDocument, PdfPage } from "../pdf";
+import { clamp01, type PagePos } from "./layout";
 import type { LinkTarget } from "./links";
 
 export const MISSING_TARGET = "That link's target is missing";
 export const LINK_COPIED = "Link copied";
 export const ADDRESS_COPIED = "Address copied";
 
-/** A point on a page as fractions of its box as shown (0..1 from the left and the top). */
-export interface PagePos { x?: number; y?: number }
 export interface Landing { page: number; pos?: PagePos }
 
 /** A coordinate of the destination: a finite number, null for "no position on this axis", or undefined when it is
@@ -36,8 +35,6 @@ function pointOf(explicit: unknown[]): [number | null, number | null] | undefine
   }
   return left === undefined || top === undefined ? undefined : [left, top];
 }
-
-const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
 /** The point as fractions of the page box as shown at the reader's rotation, with an axis left out where the
  *  destination gives no coordinate for it; undefined when it gives none, or the point cannot be placed. */

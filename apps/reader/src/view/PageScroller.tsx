@@ -9,7 +9,7 @@ import { ZOOM_MAX, ZOOM_MIN } from "../core";
 import type { PdfDocument } from "../pdf";
 import {
   CSS_PER_PT, jumpOffsets, layoutPages, PAD, readingAt, reportedPage, restoredEdge, sameShown, shownAt, spotAt, stepPage, type Layout, type PageBox,
-  type Shown, type Size, type Spot, type AltSpot,
+  type PagePos, type Shown, type Size, type Spot, type AltSpot,
 } from "./layout";
 import { panMove, panStart, shouldPan, wheelTurn, type PanState, type WheelTurn } from "./pan";
 import type { LinkTarget } from "./links";
@@ -20,7 +20,7 @@ import type { ViewState } from "./viewState";
 export interface PageScrollerHandle {
   /** Bring `page` into view. `pos` is a point on the page as fractions of its box (0..1 from the left and from the top);
    *  without it the page's top edge lands where page 1's does at the top of the document. Remembered until there is a layout. */
-  scrollToPage(page: number, pos?: { x?: number; y?: number }): void;
+  scrollToPage(page: number, pos?: PagePos): void;
 }
 
 export interface PageScrollerProps {
@@ -126,7 +126,7 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
   /** The view as of the last render, for event handlers set up once: the page count, spread and tool. */
   const viewRef = useRef(view); viewRef.current = view;
   /** A `scrollToPage` waiting for a layout that has the page. */
-  const pending = useRef<{ page: number; pos?: { x?: number; y?: number } } | null>(null);
+  const pending = useRef<{ page: number; pos?: PagePos } | null>(null);
   /** Where the last jump or restore left the pane: at that spot the reported page stands, whatever a fresh measure says. */
   const pin = useRef<{ top: number; left: number } | null>(null);
   /** The reading position on screen, kept by every scroll and every placement; put back whenever the layout changes. */
@@ -370,7 +370,7 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
    *  over a zoom gesture: the zoom reached so far is kept, but not its point, and the pages are drawn as laid out again
    *  before the jump measures them. It lands now if the layout has the page, else when the layout that has it comes, and
    *  that layout keeps the jump's page like any relayout. */
-  const jump = useCallback((page: number, pos?: { x?: number; y?: number }) => {
+  const jump = useCallback((page: number, pos?: PagePos) => {
     heldReport.current = false;
     settleGesture(false);
     pending.current = { page, pos };
