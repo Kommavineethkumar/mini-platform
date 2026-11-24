@@ -15,7 +15,7 @@ import { MIB, type RangeSource } from "./ranged";
 export interface PdfViewport {
   width: number; height: number; scale: number; rotation: number;
   /** A PDF user-space rectangle in viewport pixels; under rotation its corners may come back in either order. */
-  convertToViewportRectangle(rect: number[]): number[];
+  convertToViewportRectangle(rect: [number, number, number, number]): [number, number, number, number];
 }
 export interface PdfTextContent { items: ({ str?: string; transform?: number[]; width?: number; dir?: string; fontName?: string })[]; styles: Record<string, { fontFamily?: string }> }
 export interface PdfRenderTask { promise: Promise<void>; cancel(): void }

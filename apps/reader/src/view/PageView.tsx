@@ -33,7 +33,7 @@ interface Links { doc: PdfDocument; gen: number; page: PdfPage | null; links: Pa
 function linkBoxes(page: PdfPage, rotation: Rotation): (r: Rect) => LinkBox {
   const vp = page.getViewport({ scale: 1, rotation: (page.rotate + rotation) % 360 });
   return (r) => {
-    const [x1 = 0, y1 = 0, x2 = 0, y2 = 0] = vp.convertToViewportRectangle(r);
+    const [x1, y1, x2, y2] = vp.convertToViewportRectangle(r);
     const left = Math.min(x1, x2), top = Math.min(y1, y2);
     return { left: (left * 100) / vp.width, top: (top * 100) / vp.height,
       width: (Math.abs(x2 - x1) * 100) / vp.width, height: (Math.abs(y2 - y1) * 100) / vp.height };
@@ -240,7 +240,9 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
     <div class={`page${drawn ? " drawn" : ""}`} data-page={n} role="group" aria-label={`Page ${label}`} style={boxStyle(box) as never}>
       <canvas ref={canvasRef} style={canvasStyle} role="img" aria-label={`Page ${label} of the PDF as an image. Switch to the reading view for text.`} />
       <div class="textLayer" ref={textRef} />
-      {wantsLinks && toBox && linksNow!.links.length > 0 && <LinkLayer links={linksNow!.links} toBox={toBox} onLink={follow} />}
+      {/* Only while live: a page that is not live has given up its canvas and text, so its anchors must not stay
+          reachable by Tab. The links stay held for the generation and come back without a second read. */}
+      {wantsLinks && live && toBox && linksNow!.links.length > 0 && <LinkLayer links={linksNow!.links} toBox={toBox} onLink={follow} />}
       {failed && (
         <div class="page-error">
           <p>This page could not be shown</p>

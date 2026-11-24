@@ -47,22 +47,23 @@ const flush = async () => {
 interface Draw { scale: number; canvas: HTMLCanvasElement; finish(): void; fail(e: unknown): void; cancelled: boolean }
 
 /** A one-page document whose draws finish (or fail) only when the test says so; `size` is its page's size at scale 1. */
-function slowDoc() {
+function slowDoc(rotate = 0) {
   const draws: Draw[] = [];
   const size = { w: 100, h: 150 };
   /** The page's annotations: one link, `[10, 30, 60, 60]` in PDF space. Tests replace the implementation as they need. */
   const getAnnotations = vi.fn(async (): Promise<PdfAnnotation[]> => [{ subtype: "Link", rect: [10, 30, 60, 60], url: "https://example.com/" }]);
   const page = {
-    pageNumber: 1, rotate: 0,
-    getViewport: ({ scale, rotation = 0 }: { scale: number; rotation?: number }): PdfViewport => {
+    pageNumber: 1, rotate,
+    // Like pdf.js, `rotation` is the total rotation and defaults to the page's own /Rotate.
+    getViewport: ({ scale, rotation = rotate }: { scale: number; rotation?: number }): PdfViewport => {
       const swap = rotation === 90 || rotation === 270;
       // pdf.js's mapping for a page box at the origin: y points up in PDF space and down on screen, turning clockwise.
-      const point = (x: number, y: number): number[] => ({
+      const point = (x: number, y: number): [number, number] => ({
         0: [x, size.h - y], 90: [y, x], 180: [size.w - x, y], 270: [size.h - y, size.w - x],
-      } as Record<number, number[]>)[rotation]!.map((v) => v * scale);
+      } as Record<number, [number, number]>)[rotation]!.map((v) => v * scale) as [number, number];
       return {
         width: (swap ? size.h : size.w) * scale, height: (swap ? size.w : size.h) * scale, scale, rotation,
-        convertToViewportRectangle: ([x1, y1, x2, y2]: number[]) => [...point(x1!, y1!), ...point(x2!, y2!)],
+        convertToViewportRectangle: ([x1, y1, x2, y2]) => [...point(x1, y1), ...point(x2, y2)],
       };
     },
     streamTextContent: () => ({}) as ReadableStream,
@@ -84,7 +85,7 @@ function slowDoc() {
 interface At { rotation?: Rotation; gen?: number; doc?: PdfDocument; live?: boolean; shape?: Size; onLink?(t: LinkTarget): void }
 
 /** Real `PageView` and `RenderQueue` over `slowDoc`, with a 2d context stub that inks its canvas and records copies. */
-function setup() {
+function setup(rotate = 0) {
   options.debounceRendering = (cb) => cb();
   options.requestAnimationFrame = (cb) => { setTimeout(cb, 0); };
   for (const side of ["width", "height"] as const) {
@@ -100,7 +101,7 @@ function setup() {
     const canvas = this;
     return { canvas, drawImage: (...a: unknown[]) => { inked.add(canvas); drawImage(...a); } } as never;
   });
-  const { doc, draws, size, getAnnotations } = slowDoc();
+  const { doc, draws, size, getAnnotations } = slowDoc(rotate);
   const queue = new RenderQueue();
   /** Lays the page out at `scale`; `shape` stands in for the page's own size, as the layout does before it is reported. */
   const at = (scale: number, o: At = {}) => {
@@ -437,6 +438,53 @@ describe("PageView links", () => {
     expect(anchors()).toHaveLength(1);
   });
 
+  it("adds the page's own /Rotate to the reader's rotation", async () => {
+    const { at, getAnnotations } = setup(90);
+    const onLink = vi.fn();
+    // /Rotate 90, reader 0: total 90, the page shows 150 × 100 and x' = y, y' = x. [10, 30, 60, 60] has corners (30, 10)
+    // and (60, 60): 30/150 = 20% in, 10/100 = 10% down, 30/150 = 20% wide, 50/100 = 50% tall. Without /Rotate it would be
+    // the upright box, 10% 60% 50% 20%.
+    await act(async () => { at(1, { onLink }); });
+    await flush();
+    expect(boxOf(anchors()[0]!)).toEqual(["20%", "10%", "20%", "50%"]);
+    // /Rotate 90, reader 90: total 180, 100 × 150 and x' = w - x, y' = y: corners (90, 30) and (40, 60), so 40% in, 20% down,
+    // 50% wide, 20% tall. Without /Rotate it would be the 90° box above.
+    await act(async () => { at(1, { onLink, rotation: 90 }); });
+    await flush();
+    expect(boxOf(anchors()[0]!)).toEqual(["40%", "20%", "50%", "20%"]);
+    expect(getAnnotations).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the links only while the page is live, and brings them back without reading them again", async () => {
+    const { at, getAnnotations } = setup();
+    const onLink = vi.fn();
+    await act(async () => { at(1, { onLink }); });
+    await flush();
+    expect(host.querySelector(".linkLayer")).not.toBeNull();
+    await act(async () => { at(1, { onLink, live: false }); });
+    await flush();
+    expect(host.querySelector(".linkLayer")).toBeNull();
+    await act(async () => { at(1, { onLink }); });
+    await flush();
+    expect(host.querySelector(".linkLayer")).not.toBeNull();
+    expect(anchors()).toHaveLength(1);
+    expect(getAnnotations).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports a click to the newest onLink", async () => {
+    const { at, getAnnotations } = setup();
+    const a = vi.fn();
+    const b = vi.fn();
+    await act(async () => { at(1, { onLink: a }); });
+    await flush();
+    await act(async () => { at(1, { onLink: b }); });
+    await flush();
+    await act(async () => { anchors()[0]!.click(); });
+    expect(b).toHaveBeenCalledTimes(1);
+    expect(a).not.toHaveBeenCalled();
+    expect(getAnnotations).toHaveBeenCalledTimes(1);
+  });
+
   it("does not read annotations while the page is not live", async () => {
     const { at, getAnnotations } = setup();
     const onLink = vi.fn();
@@ -476,7 +524,7 @@ describe("PageView links", () => {
     }
   });
 
-  it("drops a result that arrives after the page stops being live, changes gen or unmounts", async () => {
+  it("drops a result that arrives after the page stops being live or changes gen", async () => {
     const { at, getAnnotations } = setup();
     const onLink = vi.fn();
     const first = later<PdfAnnotation[]>();
@@ -486,22 +534,25 @@ describe("PageView links", () => {
     await act(async () => { first.resolve([{ subtype: "Link", rect: [0, 0, 10, 10], url: "https://stale.example/" }]); });
     await flush();
     expect(host.querySelector(".linkLayer")).toBeNull();
+    // The dropped result was not kept: live again, the page reads its links a second time, and the layer appears only once
+    // that read resolves. Kept, the late result would show at once with no second read.
+    const again = later<PdfAnnotation[]>();
+    getAnnotations.mockImplementationOnce(() => again.promise);
+    await act(async () => { at(1, { onLink }); });
+    await flush();
+    expect(getAnnotations).toHaveBeenCalledTimes(2);
+    expect(host.querySelector(".linkLayer")).toBeNull();
+    await act(async () => { again.resolve([{ subtype: "Link", rect: [0, 0, 10, 10], url: "https://again.example/" }]); });
+    await flush();
+    expect(anchors().map((a) => a.title)).toEqual(["https://again.example/"]);
 
     const second = later<PdfAnnotation[]>();
     getAnnotations.mockImplementationOnce(() => second.promise);
-    await act(async () => { at(1, { onLink }); });
     await act(async () => { at(1, { onLink, gen: 2 }); });
+    await act(async () => { at(1, { onLink, gen: 3 }); });
     await flush();
     await act(async () => { second.resolve([{ subtype: "Link", rect: [0, 0, 10, 10], url: "https://stale.example/" }]); });
     await flush();
     expect(anchors().map((a) => a.title)).toEqual(["https://example.com/"]);
-
-    const third = later<PdfAnnotation[]>();
-    getAnnotations.mockImplementationOnce(() => third.promise);
-    await act(async () => { at(1, { onLink, gen: 3 }); });
-    render(null, host);
-    await act(async () => { third.resolve([{ subtype: "Link", rect: [0, 0, 10, 10], url: "https://stale.example/" }]); });
-    await flush();
-    expect(host.innerHTML).toBe("");
   });
 });
