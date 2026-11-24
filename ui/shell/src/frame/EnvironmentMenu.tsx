@@ -1,14 +1,34 @@
 // The Environment switcher (inside the "Switch workspace" popover) and the badge a window bound to a remote environment
 // shows. Names, addresses and error messages come from another computer: they are only ever rendered as text nodes.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Field, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { api, type EnvironmentView } from "../api/client";
 import {
   current, currentLink, environments, environmentsAvailable, linkLabel, refreshEnvironments, setEnvironmentMenuOpen, switchEnvironment,
 } from "../state/environments";
-import { askConfirm } from "../state/store";
+import { askConfirm, toast } from "../state/store";
 
 const NAME_MAX = 40;
+const FORM_KEYS = new Set(["ArrowUp", "ArrowDown", "Home", "End"]);
+
+// The menu's focus scope (kit, document capture) takes Home/End/arrows and the popup manager (kit, window capture) takes Escape, both before
+// the form's own element sees the key. Listeners on one target run in the order they were added and the manager adds its own each time a
+// menu opens, so this one is added once when the module loads: it runs first, keeps the caret keys for the form's inputs and turns Escape
+// in the form into "back to the list" instead of "close the menu".
+let leaveForm: (() => void) | null = null;
+if (typeof window !== "undefined") {
+  window.addEventListener("keydown", (ev: KeyboardEvent) => {
+    if (ev.key === "Escape") {
+      if (!leaveForm) return;
+      ev.stopImmediatePropagation();
+      ev.preventDefault();
+      leaveForm();
+    } else if (FORM_KEYS.has(ev.key)) {
+      const t = ev.target;
+      if (t instanceof HTMLInputElement && t.closest(".env-form")) ev.stopImmediatePropagation();
+    }
+  }, true);
+}
 const THIS_MAC: EnvironmentView = { id: "local", name: "This Mac", kind: "local", link: { state: "connected" } };
 
 const messageOf = (e: unknown, fallback: string): string => {
@@ -22,12 +42,14 @@ function AddForm({ onDone }: { onDone: () => void }) {
   const [nameError, setNameError] = useState("");
   const [linkError, setLinkError] = useState("");
   const [busy, setBusy] = useState(false);
+  // A second submit in the same tick must not pass: state is only read after the next render, a ref at once.
+  const submitting = useRef(false);
   const form = useRef<HTMLFormElement>(null);
   // `autofocus` is not honoured for an element added later in every webview: put the cursor in Name ourselves.
   useEffect(() => { form.current?.querySelector("input")?.focus(); }, []);
 
   const submit = async () => {
-    if (busy) return;
+    if (submitting.current) return;
     const n = name.trim();
     const l = link.trim();
     const ne = !n ? "Enter a name." : n.length > NAME_MAX ? `Use at most ${NAME_MAX} characters.` : "";
@@ -35,21 +57,25 @@ function AddForm({ onDone }: { onDone: () => void }) {
     setNameError(ne);
     setLinkError(le);
     if (ne || le) return;
+    submitting.current = true;
     setBusy(true);
     try {
       await api.addEnvironment(l, n);
-      await refreshEnvironments();
-      setBusy(false);
-      onDone();
     } catch (e) {
       setLinkError(messageOf(e, "Could not add the environment."));
+      submitting.current = false;
       setBusy(false);
+      return;
     }
+    // The environment is added: a list that fails to refresh is the list's problem (it refreshes again), not the form's.
+    try { await refreshEnvironments(); } catch { /* the list refreshes again on its own */ }
+    submitting.current = false;
+    setBusy(false);
+    onDone();
   };
 
   return (
-    <form ref={form} class="env-form" aria-label="Add environment" onSubmit={(e) => { e.preventDefault(); void submit(); }}
-      onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); onDone(); } }}>
+    <form ref={form} class="env-form" aria-label="Add environment" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       <Field label="Name" value={name} autoFocus disabled={busy} error={nameError} onInput={(v) => setName(v.slice(0, NAME_MAX))} onEnter={() => void submit()} />
       <Field label="Pairing link" value={link} mono disabled={busy} error={linkError} onInput={setLink} onEnter={() => void submit()} />
       <div class="env-actions">
@@ -85,6 +111,12 @@ export function EnvironmentList({ onClose }: { onClose: () => void }) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [rowMenu, setRowMenu] = useState<{ id: string; x: number; y: number } | null>(null);
 
+  useLayoutEffect(() => {
+    if (!adding) return;
+    leaveForm = () => setAdding(false);
+    return () => { leaveForm = null; };
+  }, [adding]);
+
   useEffect(() => {
     if (!available) return;
     setEnvironmentMenuOpen(true);
@@ -117,8 +149,9 @@ export function EnvironmentList({ onClose }: { onClose: () => void }) {
       confirm: "Remove",
       danger: true,
       run: async () => {
-        try { await api.removeEnvironment(env.id); } catch (e) { setError(env.id, messageOf(e, "Could not remove the environment.")); }
-        await refreshEnvironments();
+        // The confirmation takes focus from the menu, which closes it (the row would be gone with it): a failure is a toast.
+        try { await api.removeEnvironment(env.id); } catch (e) { toast(messageOf(e, "Could not remove the environment."), { icon: "warn" }); return; }
+        try { await refreshEnvironments(); } catch { /* the remove itself went through */ }
       },
     });
   };

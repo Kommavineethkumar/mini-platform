@@ -3,6 +3,7 @@
 // the tests set; the API is a stub so what the form and the menu asked for can be watched.
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { h, render, type ComponentChildren } from "preact";
+import { Popover } from "@mini/kit";
 import { act } from "preact/test-utils";
 import type { EnvironmentView, LinkState } from "../api/client";
 
@@ -13,6 +14,7 @@ const state = vi.hoisted(() => ({
   addEnvironment: vi.fn(),
   removeEnvironment: vi.fn(),
   askConfirm: vi.fn(),
+  toast: vi.fn(),
 }));
 
 vi.mock("../state/environments", async () => {
@@ -33,7 +35,7 @@ vi.mock("../state/environments", async () => {
   };
 });
 vi.mock("../api/client", () => ({ api: { addEnvironment: state.addEnvironment, removeEnvironment: state.removeEnvironment } }));
-vi.mock("../state/store", () => ({ askConfirm: state.askConfirm }));
+vi.mock("../state/store", () => ({ askConfirm: state.askConfirm, toast: state.toast }));
 
 import { EnvironmentBadge, EnvironmentList } from "./EnvironmentMenu";
 import * as envState from "../state/environments";
@@ -70,7 +72,7 @@ const byText = (text: string, scope: ParentNode = document) => buttons(scope).fi
 const byLabel = (label: string) => buttons(root).find((b) => b.getAttribute("aria-label") === label);
 const click = async (el: Element | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); }); };
 const type = async (el: HTMLInputElement, value: string) => { await act(async () => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); }); };
-const field = (label: string) => [...root.querySelectorAll("label")].find((l) => l.textContent === label)?.control as HTMLInputElement;
+const field = (label: string, scope: ParentNode = root) => [...scope.querySelectorAll("label")].find((l) => l.textContent === label)?.control as HTMLInputElement;
 
 describe("EnvironmentList", () => {
   test("the group is absent in a browser over Relay", () => {
@@ -239,5 +241,77 @@ describe("EnvironmentBadge", () => {
     act(() => { render(null, root); });
     mount(h(EnvironmentBadge, { rail: false }));
     expect(root.textContent).toContain("Studio runs an older Mini.");
+  });
+});
+
+describe("the add form inside the real menu Popover", () => {
+  const key = (target: Element, k: string) => act(() => { target.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
+  const openForm = async (onClose = vi.fn()) => {
+    mount(h(Popover, { x: 0, y: 0, onClose }, h(EnvironmentList, { onClose })));
+    await click(byText("+ Add environment", document));
+    return onClose;
+  };
+
+  test("Home, End and the arrows stay in the input instead of moving to a menu item", async () => {
+    await openForm();
+    const name = field("Name", document);
+    name.focus();
+    for (const k of ["Home", "End", "ArrowDown", "ArrowUp"]) {
+      key(name, k);
+      expect(document.activeElement).toBe(name);
+    }
+    const link = field("Pairing link", document);
+    link.focus();
+    key(link, "Home");
+    expect(document.activeElement).toBe(link);
+  });
+
+  test("Escape in the form returns to the list and does not close the menu", async () => {
+    const onClose = await openForm();
+    key(field("Name", document), "Escape");
+    expect(document.querySelector("form")).toBeNull();
+    expect(byText("+ Add environment", document)).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  test("two submits in the same tick add once", async () => {
+    state.addEnvironment.mockReturnValue(new Promise(() => {}));
+    mountList();
+    await click(byText("+ Add environment…", root));
+    await type(field("Name", document), "Office");
+    await type(field("Pairing link", document), "mini://pair/abc");
+    const form = root.querySelector("form") as HTMLFormElement;
+    await act(async () => {
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(state.addEnvironment).toHaveBeenCalledTimes(1);
+  });
+
+  test("a refresh failure after a successful add is not shown as an add error, and the form closes", async () => {
+    state.addEnvironment.mockResolvedValue(undefined);
+    mountList();
+    await click(byText("+ Add environment…", root));
+    await type(field("Name", document), "Office");
+    await type(field("Pairing link", document), "mini://pair/abc");
+    state.refreshEnvironments.mockRejectedValueOnce(new Error("offline"));
+    await click(byText("Add", root.querySelector("form") as HTMLElement));
+    expect(root.querySelector("form")).toBeNull();
+    expect(root.textContent).not.toContain("Could not add");
+  });
+
+  test("a failed remove is reported with a toast, and a refresh failure after a remove is not", async () => {
+    state.removeEnvironment.mockRejectedValueOnce(new Error("The server said no."));
+    mountList();
+    await click(byLabel("Actions for Studio"));
+    await click(byText("Remove"));
+    const ask = state.askConfirm.mock.calls[0]?.[0] as { run: () => Promise<void> };
+    await act(async () => { await ask.run(); });
+    expect(state.toast).toHaveBeenCalledWith("The server said no.", { icon: "warn" });
+    state.toast.mockClear();
+    state.removeEnvironment.mockResolvedValueOnce(undefined);
+    state.refreshEnvironments.mockRejectedValueOnce(new Error("offline"));
+    await act(async () => { await ask.run(); });
+    expect(state.toast).not.toHaveBeenCalled();
   });
 });
