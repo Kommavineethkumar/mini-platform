@@ -177,4 +177,29 @@ describe("usePrint", () => {
     expect(print).not.toHaveBeenCalled();
     expect(out.state).toEqual({ phase: "idle" });
   });
+
+  it("keeps start, cancel and reset the same functions across re-renders and state changes", async () => {
+    const { start, cancel, reset } = out;
+    await show({ rotation: 90, onDone: vi.fn() });
+    expect([out.start, out.cancel, out.reset]).toEqual([start, cancel, reset]);
+    expect(out.start).toBe(start);
+    expect(out.cancel).toBe(cancel);
+    expect(out.reset).toBe(reset);
+    await run(() => out.start([1, 2]));
+    expect(out.state.phase).toBe("preparing");
+    expect([out.start === start, out.cancel === cancel, out.reset === reset]).toEqual([true, true, true]);
+    await run(() => calls[0].resolve("unavailable"));
+    expect(out.state.phase).toBe("unavailable");
+    expect([out.start === start, out.cancel === cancel, out.reset === reset]).toEqual([true, true, true]);
+  });
+
+  it("a start through the old functions after the document changed prints the new document with the new rotation", async () => {
+    const { start } = out;
+    await show({ doc: DOC2, generation: 2, rotation: 180 });
+    await run(() => start([3]));
+    expect(calls).toHaveLength(1);
+    expect(calls[0].doc).toBe(DOC2);
+    expect(calls[0].rotation).toBe(180);
+    expect(calls[0].pages).toEqual([3]);
+  });
 });

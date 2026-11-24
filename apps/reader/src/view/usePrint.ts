@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { Rotation } from "../core";
 import type { PdfDocument } from "../pdf";
 import { clearPrint, printPages } from "./print";
@@ -41,18 +41,19 @@ export function usePrint(input: PrintInput): PrintJob {
   const mounted = useRef(true);
 
   /** Stops the job in flight, if any. Does not touch the state. */
-  const halt = () => {
+  const halt = useCallback(() => {
     const job = running.current;
     running.current = null;
     if (job) job.stopped = true;
-  };
+  }, []);
 
-  const cancel = () => {
+  // start, cancel and reset keep one identity for the hook's life: they read only refs (the latest input) and setState.
+  const cancel = useCallback(() => {
     halt();
     if (mounted.current) setState({ phase: "idle" });
-  };
+  }, [halt]);
 
-  const start = (pages: number[]) => {
+  const start = useCallback((pages: number[]) => {
     const { doc, rotation, print = printPages } = latest.current;
     if (running.current || !doc) return;
     const job: Running = { stopped: false };
@@ -80,9 +81,9 @@ export function usePrint(input: PrintInput): PrintJob {
         setState({ phase: "failed" });
       },
     );
-  };
+  }, []);
 
-  const reset = () => { if (!running.current) setState({ phase: "idle" }); };
+  const reset = useCallback(() => { if (!running.current) setState({ phase: "idle" }); }, []);
 
   // Another document, or the PDF closed: the job is dropped and whatever it left in the page goes.
   const first = useRef(true);
