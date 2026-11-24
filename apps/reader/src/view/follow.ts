@@ -48,14 +48,15 @@ export async function pageOfDest(doc: PdfDocument, dest: unknown): Promise<numbe
   return explicit ? pageOfExplicit(doc, explicit) : null;
 }
 
-/** A coordinate of the destination: a finite number, null for "the page's own edge", or undefined when it is unusable. */
+/** A coordinate of the destination: a finite number, null for "no position on this axis", or undefined when it is
+ *  unusable. */
 function coord(explicit: unknown[], i: number): number | null | undefined {
   const v = explicit[i];
   if (v === null || v === undefined) return null;
   return typeof v === "number" && Number.isFinite(v) ? v : undefined;
 }
 
-/** The PDF point (left, top) a destination names, with null for an edge; undefined when it names no point. */
+/** The PDF point (left, top) a destination names, with null for an axis it leaves; undefined when it names no point. */
 function pointOf(explicit: unknown[]): [number | null, number | null] | undefined {
   const kind = explicit[1];
   const name = isRef(kind) && typeof (kind as { name?: unknown }).name === "string" ? (kind as { name: string }).name : null;
@@ -72,20 +73,33 @@ function pointOf(explicit: unknown[]): [number | null, number | null] | undefine
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
-/** The point as fractions of the page box as shown at the reader's rotation, or undefined when it cannot be placed. */
+/** The point as fractions of the page box as shown at the reader's rotation, with an axis left out where the
+ *  destination gives no coordinate for it; undefined when it gives none, or the point cannot be placed. */
 function posOn(page: PdfPage, point: [number | null, number | null], rotation: Rotation): PagePos | undefined {
-  // The page box's own left and top edges in PDF space: at rotation 0 the origin shows at (-left, top).
-  const [ox, oy] = page.getViewport({ scale: 1, rotation: 0 }).convertToViewportRectangle([0, 0, 0, 0]);
-  const x = point[0] ?? -ox, y = point[1] ?? oy;
-  const vp = page.getViewport({ scale: 1, rotation: (page.rotate + rotation) % 360 });
+  const [left, top] = point;
+  if (left === null && top === null) return undefined;
+  const turn = (page.rotate + rotation) % 360;
+  const vp = page.getViewport({ scale: 1, rotation: turn });
+  // A missing coordinate only fills its slot here; the screen axis it maps to is left out below.
+  const x = left ?? 0, y = top ?? 0;
   const [vx, vy] = vp.convertToViewportRectangle([x, y, x, y]);
   const fx = vx / vp.width, fy = vy / vp.height;
-  return Number.isFinite(fx) && Number.isFinite(fy) ? { x: clamp01(fx), y: clamp01(fy) } : undefined;
+  if (!Number.isFinite(fx) || !Number.isFinite(fy)) return undefined;
+  // At 0 and 180 PDF x runs across the screen and PDF y down it; at 90 and 270 they swap.
+  const sideways = turn === 90 || turn === 270;
+  const across = sideways ? top : left, down = sideways ? left : top;
+  const pos: PagePos = {};
+  if (across !== null) pos.x = clamp01(fx);
+  if (down !== null) pos.y = clamp01(fy);
+  return pos;
 }
 
-/** Where a destination lands: its page and, when it names one, the point on it. Null when it cannot be resolved. A page
- *  that cannot be read still gives the page, with no point. */
-export async function resolveDest(doc: PdfDocument, dest: unknown, rotation: Rotation): Promise<Landing | null> {
+/** A destination found in the document but not yet placed: its page and, when it names one, the PDF point on it. */
+export interface Found { page: number; at?: { pdfPage: PdfPage; point: [number | null, number | null] } }
+
+/** Looks a destination up: its page and the point it names. Null when it cannot be resolved. A page that cannot be read
+ *  still gives the page, with no point. */
+export async function findDest(doc: PdfDocument, dest: unknown): Promise<Found | null> {
   const explicit = await explicitOf(doc, dest);
   if (!explicit) return null;
   const page = await pageOfExplicit(doc, explicit);
@@ -94,8 +108,16 @@ export async function resolveDest(doc: PdfDocument, dest: unknown, rotation: Rot
   // The array is the PDF's: an entry that throws when read makes the destination unusable rather than the follow reject.
   try { point = pointOf(explicit); } catch { return null; }
   if (!point) return { page };
+  try { return { page, at: { pdfPage: await doc.getPage(page), point } }; } catch { return { page }; }
+}
+
+/** Where a found destination lands at a rotation. Synchronous, so the caller can read the rotation and go with no wait
+ *  between. */
+export function landing(found: Found, rotation: Rotation): Landing {
+  const { page, at } = found;
+  if (!at) return { page };
   try {
-    const pos = posOn(await doc.getPage(page), point, rotation);
+    const pos = posOn(at.pdfPage, at.point, rotation);
     return pos ? { page, pos } : { page };
   } catch { return { page }; }
 }
@@ -114,8 +136,9 @@ export interface FollowDeps {
   current(): boolean;
   /** The time in ms, for the hold window. */
   now(): number;
-  /** The reader's rotation now, which places a destination's point on the page as shown. */
-  rotation: Rotation;
+  /** The reader's rotation now, which places a destination's point on the page as shown. Read once the destination has
+   *  been found, since the reader may turn while it is looked up. */
+  rotation(): Rotation;
   goto(page: number, pos?: PagePos): void;
   run(action: Extract<LinkTarget, { kind: "action" }>["action"]): void;
   /** Sends `open.url`; the shell lets the person choose where it opens. */
@@ -162,9 +185,14 @@ export function makeFollower(deps: FollowDeps): Follow {
   return async (target) => {
     switch (target.kind) {
       case "dest": {
-        const at = await resolveDest(deps.doc, target.dest, deps.rotation);
-        if (at) deps.goto(at.page, at.pos);
-        else deps.toast(MISSING_TARGET);
+        const found = await findDest(deps.doc, target.dest);
+        if (!found) {
+          deps.toast(MISSING_TARGET);
+          return;
+        }
+        // No wait between reading the rotation and going: the point is for the page as it is drawn on landing.
+        const at = landing(found, deps.rotation());
+        deps.goto(at.page, at.pos);
         return;
       }
       case "action":

@@ -419,8 +419,7 @@ export function App() {
     doc,
     current: () => session.doc === doc,
     now: () => Date.now(),
-    // Read when a destination is placed, not when the follower was made.
-    get rotation() { return session.state.rotation; },
+    rotation: () => session.state.rotation,
     // A jump's own scroll is not reported (it lands on the scroller's pin), so the page is reported here, as the
     // wheel's page turn does. Through `session.goto` the point on the page would be lost.
     goto: (page, pos) => {

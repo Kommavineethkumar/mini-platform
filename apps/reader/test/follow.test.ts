@@ -2,8 +2,9 @@
 // the document does not have, resolves to nothing. A good one lands on the point it names, as a fraction of the page box
 // as shown. The fake viewport applies pdf.js's own PageViewport transform; the expected fractions are worked out by hand.
 import { describe, expect, it, vi } from "vitest";
-import { ADDRESS_COPIED, LINK_COPIED, makeFollower, MISSING_TARGET, pageOfDest, resolveDest, SEND_HOLD_MS, type FollowDeps, type SendResult } from "../src/view/follow";
+import { ADDRESS_COPIED, LINK_COPIED, makeFollower, findDest, landing, MISSING_TARGET, pageOfDest, SEND_HOLD_MS, type FollowDeps, type SendResult } from "../src/view/follow";
 import type { LinkTarget } from "../src/view/links";
+import type { Rotation } from "../src/core";
 import type { PdfDocument, PdfPage, PdfViewport } from "../src/pdf";
 
 type Box = [number, number, number, number];
@@ -99,8 +100,12 @@ describe("pageOfDest", () => {
   });
 });
 
-describe("resolveDest", () => {
-  const at = async (dest: unknown, rotation: 0 | 90 | 180 | 270 = 0, f: Fake = {}) => resolveDest(fakeDoc(f).doc, dest, rotation);
+describe("findDest and landing", () => {
+  /** Finds a destination and places it at `rotation`, as following one does. */
+  const at = async (dest: unknown, rotation: Rotation = 0, f: Fake = {}) => {
+    const found = await findDest(fakeDoc(f).doc, dest);
+    return found && landing(found, rotation);
+  };
 
   it("refuses what pageOfDest refuses", async () => {
     for (const bad of [5, {}, [], [null], [-1], [1.5], [4], "n".repeat(2049)]) {
@@ -115,14 +120,14 @@ describe("resolveDest", () => {
     expect(await at([REF, name("XYZ"), 100, 700, 4])).toEqual({ page: 3, pos: { x: 100 / 612, y: 92 / 792 } });
   });
 
-  it("lands /FitH and /FitBH on their top at the left edge", async () => {
-    expect(await at([0, name("FitH"), 500])).toEqual({ page: 1, pos: { x: 0, y: 292 / 792 } });
-    expect(await at([0, name("FitBH"), 600])).toEqual({ page: 1, pos: { x: 0, y: 192 / 792 } });
+  it("lands /FitH and /FitBH on their top, with no position across", async () => {
+    expect(await at([0, name("FitH"), 500])).toEqual({ page: 1, pos: { y: 292 / 792 } });
+    expect(await at([0, name("FitBH"), 600])).toEqual({ page: 1, pos: { y: 192 / 792 } });
   });
 
-  it("lands /FitV and /FitBV on their left at the top", async () => {
-    expect(await at([0, name("FitV"), 306])).toEqual({ page: 1, pos: { x: 0.5, y: 0 } });
-    expect(await at([0, name("FitBV"), 153])).toEqual({ page: 1, pos: { x: 0.25, y: 0 } });
+  it("lands /FitV and /FitBV on their left, with no position down", async () => {
+    expect(await at([0, name("FitV"), 306])).toEqual({ page: 1, pos: { x: 0.5 } });
+    expect(await at([0, name("FitBV"), 153])).toEqual({ page: 1, pos: { x: 0.25 } });
   });
 
   it("lands /FitR on its top-left corner", async () => {
@@ -150,17 +155,49 @@ describe("resolveDest", () => {
     expect(await at([0, name("XYZ"), 100, 700, null], 90, { pages })).toEqual({ page: 1, pos: { x: 512 / 612, y: 700 / 792 } });
   });
 
-  it("reads a null or missing coordinate as the page's own left or top edge", async () => {
-    expect(await at([0, name("XYZ"), null, null, null])).toEqual({ page: 1, pos: { x: 0, y: 0 } });
-    expect(await at([0, name("XYZ"), null, 700])).toEqual({ page: 1, pos: { x: 0, y: 92 / 792 } });
-    expect(await at([0, name("XYZ"), 100])).toEqual({ page: 1, pos: { x: 100 / 612, y: 0 } });
-    expect(await at([0, name("FitH"), null])).toEqual({ page: 1, pos: { x: 0, y: 0 } });
-    // A page box that does not start at the origin: its edges are its own, not 0.
+  it("gives a null or missing coordinate no position on its screen axis, and no point when both are", async () => {
+    expect(await at([0, name("XYZ"), null, null, null])).toEqual({ page: 1 });
+    expect(await at([0, name("XYZ"), null, 700])).toEqual({ page: 1, pos: { y: 92 / 792 } });
+    expect(await at([0, name("XYZ"), 100])).toEqual({ page: 1, pos: { x: 100 / 612 } });
+    expect(await at([0, name("FitH"), null])).toEqual({ page: 1 });
+    // A page box that does not start at the origin.
     const pages = { 1: fakePage(1, 0, [10, 20, 622, 812]) };
-    expect(await at([0, name("XYZ"), null, null], 0, { pages })).toEqual({ page: 1, pos: { x: 0, y: 0 } });
-    expect(await at([0, name("XYZ"), 316, null], 0, { pages })).toEqual({ page: 1, pos: { x: 0.5, y: 0 } });
-    // At 90 the page's top edge is the right of the box as shown, its left edge the top.
-    expect(await at([0, name("XYZ"), null, null], 90)).toEqual({ page: 1, pos: { x: 1, y: 0 } });
+    expect(await at([0, name("XYZ"), null, null], 0, { pages })).toEqual({ page: 1 });
+    // The box is 612 wide from x = 10: 316 is 306 in, half way.
+    expect(await at([0, name("XYZ"), 316, null], 0, { pages })).toEqual({ page: 1, pos: { x: 0.5 } });
+    // Both given: the box's top is y = 812, so (316, 516) shows at (316 - 10, 812 - 516) = (306, 296) of 612 x 792.
+    expect(await at([0, name("XYZ"), 316, 516], 0, { pages })).toEqual({ page: 1, pos: { x: 0.5, y: 296 / 792 } });
+    expect(await at([0, name("XYZ"), null, null], 90)).toEqual({ page: 1 });
+  });
+
+  // A 612 x 792 page, (x, y) in PDF space, shown as a fraction of the box as turned:
+  //   0: (x / 612, (792 - y) / 792)      90: (y / 792, x / 612)
+  // 180: ((612 - x) / 612, y / 792)      270: ((792 - y) / 792, (612 - x) / 612)
+  // At 0 and 180 PDF x is across and PDF y down; at 90 and 270 they swap. A missing coordinate leaves its axis out.
+  it("puts the axis a coordinate names where the total rotation turns it", async () => {
+    const cases: [unknown[], Record<0 | 90 | 180 | 270, { x?: number; y?: number } | undefined>][] = [
+      [[0, name("XYZ"), null, null], { 0: undefined, 90: undefined, 180: undefined, 270: undefined }],
+      [[0, name("XYZ"), 100, null], { 0: { x: 100 / 612 }, 90: { y: 100 / 612 }, 180: { x: 512 / 612 }, 270: { y: 512 / 612 } }],
+      [[0, name("XYZ"), null, 700], { 0: { y: 92 / 792 }, 90: { x: 700 / 792 }, 180: { y: 700 / 792 }, 270: { x: 92 / 792 } }],
+      [[0, name("FitH"), 700], { 0: { y: 92 / 792 }, 90: { x: 700 / 792 }, 180: { y: 700 / 792 }, 270: { x: 92 / 792 } }],
+      [[0, name("FitV"), 100], { 0: { x: 100 / 612 }, 90: { y: 100 / 612 }, 180: { x: 512 / 612 }, 270: { y: 512 / 612 } }],
+    ];
+    for (const [dest, want] of cases) {
+      for (const r of [0, 90, 180, 270] as const) {
+        const pos = want[r];
+        expect(await at(dest, r), `${JSON.stringify(dest)} at ${r}`).toEqual(pos ? { page: 1, pos } : { page: 1 });
+      }
+    }
+  });
+
+  it("counts the page's own /Rotate in the total rotation for a missing coordinate", async () => {
+    const pages = { 1: fakePage(1, 90) };
+    // /Rotate 90 at reader 0 is 90 in all: PDF x is down.
+    expect(await at([0, name("XYZ"), 100, null], 0, { pages })).toEqual({ page: 1, pos: { y: 100 / 612 } });
+    expect(await at([0, name("FitH"), 700], 0, { pages })).toEqual({ page: 1, pos: { x: 700 / 792 } });
+    // 90 + 90 is 180: PDF x is across again, from the right.
+    expect(await at([0, name("XYZ"), 100, null], 90, { pages })).toEqual({ page: 1, pos: { x: 512 / 612 } });
+    expect(await at([0, name("FitH"), 700], 90, { pages })).toEqual({ page: 1, pos: { y: 700 / 792 } });
   });
 
   it("gives no point for coordinates that are not finite numbers", async () => {
@@ -192,7 +229,7 @@ describe("makeFollower", () => {
     const clock = o.clock ?? { t: 0 }, open = o.open ?? { v: true };
     const d = {
       doc: fakeDoc(o.f).doc,
-      rotation: 0 as const,
+      rotation: (): Rotation => 0,
       now: () => clock.t,
       current: () => open.v,
       goto: vi.fn(),
@@ -227,8 +264,22 @@ describe("makeFollower", () => {
   });
 
   it("uses the reader's rotation for the point", async () => {
-    const d = { ...deps(), rotation: 90 as const };
+    const d = { ...deps(), rotation: (): Rotation => 90 };
     await followLink({ kind: "dest", dest: [0, name("XYZ"), 100, 700, null] }, d);
+    expect(d.goto).toHaveBeenCalledExactlyOnceWith(1, { x: 700 / 792, y: 100 / 612 });
+  });
+
+  it("places the point for the rotation when the destination has resolved, not the one at the click", async () => {
+    let rotation: Rotation = 0;
+    let give: ((dest: unknown[]) => void) | undefined;
+    const lookup = () => new Promise<unknown[] | null>((resolve) => { give = resolve; });
+    const d = { ...deps({ f: { getDestination: lookup } }), rotation: () => rotation };
+    const going = followLink({ kind: "dest", dest: "chap2" }, d);
+    rotation = 90; // the reader turns while the name is being looked up
+    expect(give).toBeDefined();
+    give!([0, name("XYZ"), 100, 700, null]);
+    await going;
+    // At 90, (100, 700) shows at (700 / 792, 100 / 612); at 0 it would be (100 / 612, 92 / 792).
     expect(d.goto).toHaveBeenCalledExactlyOnceWith(1, { x: 700 / 792, y: 100 / 612 });
   });
 
