@@ -1540,6 +1540,40 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn a_stream_dropped_after_end_fails_a_peer_that_is_still_uploading() {
+        let ((client, _client_incoming), (server, mut incoming)) = linked();
+        let body = body_of(INITIAL_WINDOW as usize / 2);
+        let sent = body.clone();
+        time::timeout(Duration::from_secs(60), async move {
+            let mut stream = client.open(req("/up")).await.expect("open");
+            // The server never reads, so this blocks once the client's credit is used.
+            let uploader = tokio::spawn(async move {
+                let result = stream
+                    .send(Bytes::from(body_of(2 * INITIAL_WINDOW as usize)))
+                    .await;
+                (stream, result)
+            });
+            let (_, mut server_stream) = incoming.accept().await.expect("accept");
+            server_stream.respond(ok()).await.expect("respond");
+            server_stream.send(Bytes::from(sent)).await.expect("send");
+            server_stream.end();
+            drop(server_stream);
+
+            let (mut stream, result) = uploader.await.expect("the uploader finishes");
+            assert!(matches!(result, Err(LinkError::Reset(_))), "{result:?}");
+            assert_eq!(stream.response().await, Ok(ok()));
+            assert_eq!(read_all(&mut stream).await, body);
+            assert_eq!(stream.recv().await, None);
+            drop(stream);
+            time::sleep(Duration::from_secs(1)).await;
+            assert_eq!(client.table_len(), 0);
+            assert_eq!(server.table_len(), 0);
+        })
+        .await
+        .expect("nothing stalls");
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn many_finished_streams_leave_the_table_empty() {
         let ((client, _client_incoming), (server, mut incoming)) = linked();
         for i in 0..200 {
