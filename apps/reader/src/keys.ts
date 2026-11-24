@@ -2,6 +2,7 @@
 // Key strings are `[Mod+][Shift+][Alt+]<key>`; `Mod` means Ctrl or ⌘. A `Mod` chord needs Shift and Alt exactly as it
 // names them, so Ctrl+Shift+I (the browser's developer tools) is not Ctrl+I. A plain key lets Shift through (plain "+"
 // needs Shift on most keyboards) and is blocked by Alt, Ctrl or ⌘.
+import { formatShortcut, type PlatformKind } from "@mini/kit";
 
 export type CommandId =
   | "next" | "prev" | "first" | "last" | "gotoPage" | "toggleView" | "cycleMode" | "toggleHdr"
@@ -27,10 +28,10 @@ export const BINDINGS: readonly KeyBinding[] = [
   { id: "last", keys: ["End"], label: "Last page", group: "Navigate" },
   { id: "gotoPage", keys: ["g"], label: "Go to page", group: "Navigate" },
   { id: "toggleView", keys: ["r"], label: "Reading view", group: "View" },
-  { id: "cycleMode", keys: ["t"], label: "Appearance mode", group: "View" },
+  { id: "cycleMode", keys: ["t"], label: "Next appearance mode", group: "View" },
   { id: "toggleHdr", keys: ["h"], label: "HDR contrast", group: "View" },
-  { id: "sizeUp", keys: ["+", "="], label: "Larger", group: "View" },
-  { id: "sizeDown", keys: ["-", "_"], label: "Smaller", group: "View" },
+  { id: "sizeUp", keys: ["+", "="], label: "Zoom in, or larger text", group: "View" },
+  { id: "sizeDown", keys: ["-", "_"], label: "Zoom out, or smaller text", group: "View" },
   { id: "zoomReset", keys: ["0"], label: "Reset zoom", group: "View", view: "page" },
   // Plain R is the reading view, so rotating takes Shift.
   { id: "rotateRight", keys: ["Shift+R"], label: "Rotate right", group: "View", view: "page" },
@@ -42,7 +43,7 @@ export const BINDINGS: readonly KeyBinding[] = [
   { id: "find", keys: ["Mod+f"], label: "Find in PDF", group: "Find", noDocument: true },
   { id: "properties", keys: ["Mod+i"], label: "Properties", group: "Tools" },
   { id: "saveCopy", keys: [], label: "Save a copy", group: "Tools" },
-  { id: "escape", keys: ["Escape"], label: "Close", group: "Tools", noDocument: true },
+  { id: "escape", keys: ["Escape"], label: "Close the open menu, find bar or sidebar", group: "Tools", noDocument: true },
 ];
 
 interface Parsed { mod: boolean; shift: boolean; alt: boolean; key: string }
@@ -89,4 +90,10 @@ export function ariaKeys(id: CommandId): string {
     else out.push(`${pre}${key}`);
   }
   return out.join(" ");
+}
+
+/** A command's keys as the platform writes them (⌘F on Apple devices, Ctrl+F elsewhere): the shortcuts sheet's and the
+ *  toolbar tooltips' one source. */
+export function shownKeys(id: CommandId, platform?: PlatformKind): string[] {
+  return (BINDINGS.find((x) => x.id === id)?.keys ?? []).map((spec) => formatShortcut(spec, platform));
 }
