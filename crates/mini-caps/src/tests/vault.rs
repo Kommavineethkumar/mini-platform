@@ -96,14 +96,25 @@ fn create_list_secret_reveal_update_delete() {
     // inside them (Task 11a: gate run 5 failed on exactly that). They are pinned exactly instead: each listed id is
     // the id `create` returned for that item, and both times fall within the span of the create calls, so neither
     // can carry a secret.
-    let created: Vec<VaultItemMeta> = vec![m.clone(), plain, key.clone(), note.clone(), tok.clone()];
+    let created: Vec<VaultItemMeta> =
+        vec![m.clone(), plain, key.clone(), note.clone(), tok.clone()];
     let mut metas: Value = serde_json::to_value(v.list(None)).unwrap();
     let mut seen = Vec::new();
     for m in metas.as_array_mut().unwrap() {
         let m = m.as_object_mut().unwrap();
         for k in m.keys() {
             assert!(
-                ["id", "kind", "name", "site", "username", "hasTotp", "createdAt", "updatedAt"].contains(&k.as_str()),
+                [
+                    "id",
+                    "kind",
+                    "name",
+                    "site",
+                    "username",
+                    "hasTotp",
+                    "createdAt",
+                    "updatedAt"
+                ]
+                .contains(&k.as_str()),
                 "unexpected field {k} in list()"
             );
         }
@@ -113,12 +124,23 @@ fn create_list_secret_reveal_update_delete() {
             .iter()
             .find(|c| c.id == id)
             .unwrap_or_else(|| panic!("listed id {id} is not an id that create returned"));
-        assert_eq!(m["name"], made.name.as_str(), "id {id} is listed under another item");
+        assert_eq!(
+            m["name"],
+            made.name.as_str(),
+            "id {id} is listed under another item"
+        );
         assert!(!seen.contains(&id), "id {id} listed twice");
         seen.push(id);
         for t in ["createdAt", "updatedAt"] {
-            let at = m.remove(t).unwrap().as_i64().expect("a number of milliseconds");
-            assert!((before..=after).contains(&at), "{t} {at} is outside the create calls ({before}..={after})");
+            let at = m
+                .remove(t)
+                .unwrap()
+                .as_i64()
+                .expect("a number of milliseconds");
+            assert!(
+                (before..=after).contains(&at),
+                "{t} {at} is outside the create calls ({before}..={after})"
+            );
         }
     }
     assert_eq!(seen.len(), created.len());
