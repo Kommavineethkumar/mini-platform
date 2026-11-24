@@ -6,7 +6,7 @@
 //! each request leaves, so the session token (which changes on renewal) never reaches the window.
 //! Immutable shell and app files may come from a local cache without a token.
 
-use super::{Environment, LinkClient};
+use super::{Environment, LinkClient, LinkState};
 use crate::relay::link::{
     head_too_large,
     server::{forwarded, head_headers, pump, Reassembly},
@@ -376,20 +376,62 @@ fn is_navigation(request: &Request) -> bool {
             .any(|value| value.to_ascii_lowercase().contains("text/html"))
 }
 
+/// What the no-link page tells the person, by what the link is doing.
+enum NoLink {
+    /// Waiting can fix it: the page says so and reloads.
+    Retrying,
+    /// The server no longer accepts this computer.
+    PairAgain,
+    /// The two Minis cannot talk.
+    UpdateNeeded,
+}
+
+impl NoLink {
+    /// Exhaustive, so a new link state has to be placed here rather than falling into "retrying".
+    fn of(state: &LinkState) -> Self {
+        match state {
+            LinkState::Revoked => Self::PairAgain,
+            // The message names what to update, but it comes from the server: never on the page.
+            LinkState::Mismatch { message: _ } => Self::UpdateNeeded,
+            LinkState::Connecting
+            | LinkState::Connected
+            | LinkState::Offline
+            | LinkState::PortInUse { port: _ } => Self::Retrying,
+        }
+    }
+}
+
 /// The answer to a shell request when the server could not be reached in time, or cannot be by
-/// waiting: a navigation gets a page that keeps trying, and offers the window's own computer
-/// when the desktop's bridge is there; anything else a bare `503`.
+/// waiting: a navigation gets a page that keeps trying, or says why waiting will not help, and
+/// offers the window's own computer when the desktop's bridge is there; anything else a bare `503`.
 fn unreachable(inner: &Inner, navigation: bool) -> Response {
     let no_store = [(header::CACHE_CONTROL, "no-store")];
     if !navigation {
         return (StatusCode::SERVICE_UNAVAILABLE, no_store).into_response();
     }
     let name = html_escape(&inner.name);
+    let (refresh, title, text) = match NoLink::of(&inner.link.state().borrow()) {
+        NoLink::Retrying => (
+            r#"<meta http-equiv="refresh" content="3">"#,
+            format!("Can't reach {name}"),
+            format!("<p>Can't reach {name}. Trying again…</p>"),
+        ),
+        NoLink::PairAgain => (
+            "",
+            format!("{name} needs to be paired again"),
+            format!("<p>{name} needs to be paired again.</p>\n<p>Remove it and add it again from the environment list.</p>"),
+        ),
+        NoLink::UpdateNeeded => (
+            "",
+            format!("{name} can't be used until Mini is updated"),
+            format!("<p>{name} can't be used until Mini is updated.</p>"),
+        ),
+    };
     let page = format!(
         r#"<!doctype html>
-<html><head><meta charset="utf-8"><meta http-equiv="refresh" content="3"><title>Can't reach {name}</title>
+<html><head><meta charset="utf-8">{refresh}<title>{title}</title>
 <style>body{{font:15px -apple-system,system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;margin:0;gap:12px;color:#555}}button{{font:inherit}}</style>
-</head><body><p>Can't reach {name}. Trying again…</p><button id="local" hidden>Use this computer instead</button>
+</head><body>{text}<button id="local" hidden>Use this computer instead</button>
 <script>(function(){{var w=window,b=document.getElementById("local");if(!(w.__MINI__&&w.ipc&&w.ipc.postMessage))return;b.hidden=false;b.onclick=function(){{try{{w.ipc.postMessage(JSON.stringify({{type:"environment.switch",id:"local"}}));}}catch(e){{}}}};}})();</script>
 </body></html>
 "#
@@ -884,7 +926,7 @@ mod tests {
     use super::*;
     use crate::environments::{LinkState, Store};
     use crate::relay::{
-        device_tests::{gateway_app, pair},
+        device_tests::{gateway_app, pair, revoke_session},
         link::FRAME_MAX,
         sessions::Scope,
     };
@@ -1902,6 +1944,16 @@ mod tests {
     async fn window_before_hello(name: &str, open_wait: Duration) -> (Window, Arc<ShellFiles>) {
         let mut s = server().await;
         s.stop().await;
+        window_without_hello(s, name, open_wait).await
+    }
+
+    /// A window whose link to `s` starts now, so it has had no hello yet. The endpoint names the
+    /// environment `name`.
+    async fn window_without_hello(
+        s: Server,
+        name: &str,
+        open_wait: Duration,
+    ) -> (Window, Arc<ShellFiles>) {
         let link = LinkClient::start(s.env.clone(), s.store.clone());
         let files = Arc::new(ShellFiles {
             link: link.clone(),
@@ -1996,6 +2048,139 @@ mod tests {
         assert_eq!(response.status(), 503);
         assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
         assert!(text(response).await.is_empty());
+    }
+
+    /// A window restored at launch on an environment whose server signed this computer out
+    /// while it was closed: the link ends `Revoked` before any hello.
+    async fn revoked_window(name: &str) -> Window {
+        let s = server().await;
+        let earlier = LinkClient::start(s.env.clone(), s.store.clone());
+        reach(&earlier, LinkState::Connected).await;
+        let token = earlier.session_token().unwrap();
+        earlier.stop();
+        // Signs the session out and forgets the device it came from.
+        revoke_session(&s.host, &token);
+        let (w, _files) = window_without_hello(s, name, SHORT_WAIT).await;
+        reach(&w.link, LinkState::Revoked).await;
+        w
+    }
+
+    /// The parts every no-link page shares, whatever it says: a `503` that is never cached, the
+    /// way back to this computer, and nothing of the server's or the window's.
+    async fn no_link_page(w: &Window, response: reqwest::Response) -> String {
+        assert_eq!(response.status(), 503);
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        let page = text(response).await;
+        assert!(
+            page.contains(r#"<button id="local" hidden>Use this computer instead</button>"#),
+            "{page}"
+        );
+        assert!(
+            !page.contains(w.endpoint.window_token()),
+            "no token in the page"
+        );
+        if let Some(server) = reqwest::Url::parse(&w.s.env.address)
+            .ok()
+            .and_then(|url| url.host_str().map(str::to_owned))
+        {
+            assert!(!page.contains(&server), "no server address in the page");
+        }
+        page
+    }
+
+    #[tokio::test]
+    async fn a_revoked_environments_page_says_to_pair_again_and_does_not_reload() {
+        let w = revoked_window(NAME).await;
+        let page = no_link_page(&w, w.get("/", None).await).await;
+        assert!(
+            page.contains(
+                "<p>Studio needs to be paired again.</p>\n<p>Remove it and add it again from the environment list.</p>"
+            ),
+            "{page}"
+        );
+        assert!(
+            !page.contains("refresh"),
+            "the page does not reload: {page}"
+        );
+        assert!(!page.contains("Trying again"), "{page}");
+        // Anything that is not a page still gets the bare 503.
+        let response = bounded(
+            "a response",
+            w.http
+                .get(w.url("/assets/index-abc.js"))
+                .header(header::ACCEPT, "*/*")
+                .send(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(response.status(), 503);
+        assert!(text(response).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_pair_again_page_escapes_the_environments_name() {
+        let w = revoked_window("<Studio & \"co\">'").await;
+        let page = no_link_page(&w, w.get("/", None).await).await;
+        assert!(
+            page.contains("&lt;Studio &amp; &quot;co&quot;&gt;&#39; needs to be paired again."),
+            "{page}"
+        );
+        assert!(!page.contains("<Studio"), "the name is escaped: {page}");
+    }
+
+    #[tokio::test]
+    async fn a_mismatched_environments_page_says_an_update_is_needed_and_does_not_reload() {
+        let mut s = server().await;
+        // An address the link refuses before dialling: a final mismatch, whose message comes
+        // from the link rather than the page.
+        s.env.address = "http://studio.test".to_owned();
+        let (w, _files) = window_without_hello(s, NAME, SHORT_WAIT).await;
+        let mut state = w.link.state();
+        let reached = timeout(
+            LIMIT,
+            state.wait_for(|state| matches!(state, LinkState::Mismatch { .. })),
+        )
+        .await
+        .is_ok();
+        assert!(reached, "the link ends in a mismatch");
+        let LinkState::Mismatch { message } = state.borrow().clone() else {
+            unreachable!("waited for a mismatch")
+        };
+        let page = no_link_page(&w, w.get("/", None).await).await;
+        assert!(
+            page.contains("<p>Studio can't be used until Mini is updated.</p>"),
+            "{page}"
+        );
+        assert!(
+            !page.contains(&message),
+            "the link's message is not shown: {page}"
+        );
+        assert!(
+            !page.contains("refresh"),
+            "the page does not reload: {page}"
+        );
+        assert!(!page.contains("Trying again"), "{page}");
+    }
+
+    #[tokio::test]
+    async fn an_offline_environments_page_still_retries() {
+        let (w, _files) = window_before_hello(NAME, SHORT_WAIT).await;
+        let page = no_link_page(&w, w.get("/", None).await).await;
+        assert!(
+            matches!(
+                *w.link.state().borrow(),
+                LinkState::Connecting | LinkState::Offline
+            ),
+            "the link is still trying"
+        );
+        assert!(
+            page.contains("<p>Can't reach Studio. Trying again…</p>"),
+            "{page}"
+        );
+        assert!(
+            page.contains(r#"<meta http-equiv="refresh" content="3">"#),
+            "{page}"
+        );
     }
 
     #[tokio::test]
