@@ -155,11 +155,13 @@ switcher, palette and settings can never be hidden still holds.
 
 | Field | What it does | Applied |
 |---|---|---|
-| `layout.field` | `top` or `bottom`: where an app's main field goes. | The shell sends it to each app in the `pack` message (CONTRACT § 5), and the SDK writes it on the app's root as `data-pack-field`. An app follows it in its own stylesheet. The Browser does: with `bottom`, its toolbar sits under the page, the tab strip right above it, and the suggestions open upwards. |
+| `layout.field` | `top` or `bottom`: where an app's main field goes. | The shell sends it to each app in the `pack` message (CONTRACT § 5), and the SDK writes it on the app's root as `data-pack-field`. An app follows it in its own stylesheet. The Browser follows `bottom`: its toolbar sits under the page, the tab strip right above it, and the suggestions open upwards. The Agent follows `top`: its message box sits under the header and its menus open downwards (a new chat keeps its centred box). |
 
 Only the drawn order changes. The order of the markup, and so of the Tab key, stays the same. `island` from the
-proposal is not built, and no pack that ships with Mini sets `layout.field` yet. An app that does not read the
-attribute keeps its own layout.
+proposal is not built. Pearl sets `field: bottom`, as its design draws the bar under the page. The other six packs
+leave it out, so each app keeps its own place for the field: their designs draw one bar on top for both the address
+and the message, and `top` would move the Agent's message box above the conversation for all of them. An app that
+does not read the attribute keeps its own layout.
 
 ### Added: the `working` state
 

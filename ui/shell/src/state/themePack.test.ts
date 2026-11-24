@@ -178,6 +178,9 @@ describe("putting a pack on the page", () => {
     expect(attrs.has("data-pack-switcher")).toBe(false);
   });
 
+  it("Pearl places the field at the bottom, and the other packs leave each app its own place for it", () => {
+    expect(BUILTIN_PACKS.filter((p) => p.layout.field !== undefined).map((p) => [p.id, p.layout.field])).toEqual([["pearl", "bottom"]]);
+  });
   it("a pack says where an app's main field goes, top or bottom, and the word survives being saved as a file", () => {
     const low = parseThemePack(changed((f) => { f.theme.layout = { field: "bottom" }; }));
     if (!low.ok) throw new Error(low.errors.join("; "));

@@ -7,7 +7,8 @@
     "radius": 1.35,
     "layout": {
       "sidebar": "rail",
-      "switcher": "island"
+      "switcher": "island",
+      "field": "bottom"
     },
     "tokens": {
       "light": {
