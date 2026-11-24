@@ -16,14 +16,16 @@ export const PACK_PARTS: Readonly<Record<string, string>> = {
   item: ".sidebar .sb-item",
   topbar: ".topband",
   pane: ".pane",
-  "pane-head": ".pane .phead",
+  // No `.pane` before it: with one pane on screen the head is drawn in the top bar, not in the pane.
+  "pane-head": ".phead",
   palette: ".palette",
   "palette-item": ".palette .pal-item",
 };
 
 /** The states a part can be in, per part: what `[data-state~="…"]` becomes. A state a part does not have is an error. */
 export const PACK_STATES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-  app: { current: '[aria-current="true"]' },
+  // A pinned app marks itself with aria-pressed, an app in the Stacks row with aria-current (frame/Sidebar.tsx).
+  app: { current: ':is([aria-pressed="true"],[aria-current="true"])' },
   item: { current: ".sel" },
   pane: { current: '[data-focus="1"]' },
   "palette-item": { current: '[aria-selected="true"]' },

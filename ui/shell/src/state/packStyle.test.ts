@@ -21,13 +21,13 @@ describe("what a pack can say", () => {
   });
   it("turns states into the marker each part really uses", () => {
     expect(css('[data-part="item"][data-state~="current"] { color: #fff }')).toBe(`${SCOPE} .sidebar .sb-item.sel{color:#fff}`);
-    expect(css('[data-part="app"][data-state~="current"] { color: #fff }')).toBe(`${SCOPE} .sidebar .app-btn[aria-current="true"]{color:#fff}`);
+    expect(css('[data-part="app"][data-state~="current"] { color: #fff }')).toBe(`${SCOPE} .sidebar .app-btn:is([aria-pressed="true"],[aria-current="true"]){color:#fff}`);
     expect(css('[data-part="pane"][data-state~="current"] { color: #fff }')).toBe(`${SCOPE} .pane[data-focus="1"]{color:#fff}`);
     expect(css('[data-part="palette-item"][data-state~="current"]:hover { color: #fff }')).toBe(`${SCOPE} .palette .pal-item[aria-selected="true"]:hover{color:#fff}`);
   });
   it("scopes every selector of a list, and keeps several declarations", () => {
     expect(css('[data-part="topbar"], [data-part="pane-head"]:hover { font-weight: 800; letter-spacing: .02em; }'))
-      .toBe(`${SCOPE} .topband,${SCOPE} .pane .phead:hover{font-weight:800;letter-spacing:.02em}`);
+      .toBe(`${SCOPE} .topband,${SCOPE} .phead:hover{font-weight:800;letter-spacing:.02em}`);
   });
   it("lets a value use the tokens, colour functions and gradients", () => {
     const out = css('[data-part="pane"] { box-shadow: inset 0 2px 0 var(--x-lamp); background: linear-gradient(180deg, color-mix(in srgb, var(--raised) 80%, #000), rgba(0,0,0,.2)); font-family: "Helvetica Neue", Arial, sans-serif; transition: color .2s cubic-bezier(.2,.8,.2,1) }');
@@ -106,7 +106,7 @@ describe("a stylesheet inside a theme file", () => {
   it("is written after the pack's colours, under the pack's own id, and survives a save", () => {
     const r = parseThemePack(file('[data-part="pane-head"] { font-weight: 800 }'));
     if (!r.ok) throw new Error(r.errors.join("; "));
-    expect(themePackCss(r.pack).split("\n").at(-1)).toBe(':root[data-theme-pack="mine"] .pane .phead{font-weight:800}');
+    expect(themePackCss(r.pack).split("\n").at(-1)).toBe(':root[data-theme-pack="mine"] .phead{font-weight:800}');
     expect(parseThemePack(packFile(r.pack))).toEqual(r);
   });
   it("leaves a pack without one exactly as it was", () => {
@@ -117,7 +117,7 @@ describe("a stylesheet inside a theme file", () => {
   });
   it("draws Night's lamp and Poster's type from the parts", () => {
     const by = (id: string) => themePackCss(BUILTIN_PACKS.find((p) => p.id === id) as (typeof BUILTIN_PACKS)[number]);
-    expect(by("night")).toContain(':root[data-theme-pack="night"] .sidebar .sb-item.sel,:root[data-theme-pack="night"] .sidebar .app-btn[aria-current="true"]{box-shadow:inset 2px 0 0 var(--x-lamp)}');
-    expect(by("poster")).toContain(':root[data-theme-pack="poster"] .pane .phead{font-weight:800;text-transform:uppercase;letter-spacing:.02em}');
+    expect(by("night")).toContain(':root[data-theme-pack="night"] .sidebar .sb-item.sel,:root[data-theme-pack="night"] .sidebar .app-btn:is([aria-pressed="true"],[aria-current="true"]){box-shadow:inset 2px 0 0 var(--x-lamp)}');
+    expect(by("poster")).toContain(':root[data-theme-pack="poster"] .phead{font-weight:800;text-transform:uppercase;letter-spacing:.02em}');
   });
 });
