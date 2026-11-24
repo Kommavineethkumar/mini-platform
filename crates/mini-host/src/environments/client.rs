@@ -754,6 +754,16 @@ pub(super) mod tests {
         pub(crate) fn client(&self) -> LinkClient {
             LinkClient::start(self.env.clone(), self.store.clone())
         }
+
+        /// The served host behind the gateway.
+        pub(crate) fn host(&self) -> &crate::RunningHost {
+            &self.host
+        }
+
+        /// The record this computer holds for the server.
+        pub(crate) fn env(&self) -> &Environment {
+            &self.env
+        }
     }
 
     async fn proxy(listener: TcpListener, target: SocketAddr) {
@@ -768,7 +778,7 @@ pub(super) mod tests {
         }
     }
 
-    async fn server() -> Server {
+    pub(crate) async fn server() -> Server {
         server_with(|gateway| gateway).await
     }
 

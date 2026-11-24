@@ -6,6 +6,7 @@ use std::sync::Arc;
 use mini_host::environments::{BindError, Manager, Opened};
 use serde_json::{json, Value};
 
+use crate::ipc::{new_nonce, WindowRequest};
 use crate::scripts::EnvInit;
 use crate::window_state::EnvironmentId;
 
@@ -247,9 +248,46 @@ impl SwitchReply {
     }
 }
 
+/// What a click on a remote notice needs next.
+pub enum NoticeClick {
+    /// Handled (or nothing to do).
+    Done,
+    /// No window is on the environment: open it with this manager, then come back to `Native::notice_opened`.
+    Open(Arc<Manager>),
+}
+
+/// The pop-out a remote notice's `open` (its server's `view.open` payload) asks for, titled with the environment's
+/// name. `None` when it names no view: a pop-out shows one view, and which view an app opens by default is the
+/// shell's to know, not the desktop's.
+pub fn notice_request(open: &Value, env_name: &str) -> Option<WindowRequest> {
+    let text = |key: &str| open.get(key).and_then(Value::as_str).filter(|s| !s.is_empty());
+    Some(WindowRequest {
+        app_id: text("appId")?.to_owned(),
+        view_id: text("viewId")?.to_owned(),
+        params: open.get("params").filter(|p| !p.is_null()).cloned(),
+        title: env_name.to_owned(),
+        nonce: new_nonce(),
+        new_instance: false,
+        instance: None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_notice_opens_its_view_and_nothing_without_one() {
+        let req = notice_request(&json!({"appId": "dev.mini.agent", "viewId": "runs", "params": {"run": 9}}), "Studio").unwrap();
+        assert_eq!(
+            (req.app_id.as_str(), req.view_id.as_str(), req.params, req.title.as_str(), req.new_instance),
+            ("dev.mini.agent", "runs", Some(json!({"run": 9})), "Studio", false)
+        );
+        assert_eq!(notice_request(&json!({"appId": "core", "viewId": "requests"}), "S").unwrap().params, None);
+        assert!(notice_request(&json!({"appId": "dev.mini.agent"}), "S").is_none(), "no view: nothing to pop out");
+        assert!(notice_request(&json!({"appId": "", "viewId": "runs"}), "S").is_none());
+        assert!(notice_request(&Value::Null, "S").is_none());
+    }
 
     #[test]
     fn every_switch_reply_has_its_exact_code_and_message() {

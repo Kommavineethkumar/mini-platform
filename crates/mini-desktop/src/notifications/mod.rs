@@ -10,9 +10,12 @@
 //!
 //! `mini serve` has no sink, so it never shows one.
 
+use mini_contract::redaction::Level;
 use mini_host::delivery::{Delivery, Notification, Outgoing};
+use mini_host::environments::{Manager, RemoteNotice};
 use serde_json::{json, Value};
-use std::sync::Arc;
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
 
 #[cfg(target_os = "linux")]
 pub mod linux;
@@ -114,10 +117,104 @@ pub fn run(delivery: Delivery, backend: Arc<dyn Backend>, rt: &tokio::runtime::H
     });
 }
 
-/// The callbacks a backend is built with.
-pub fn callbacks(delivery: &Delivery, backend_name: &'static str) -> (OnClick, OnPermission) {
+/// Where a click on a remote notice goes: the environment's id and its server's `view.open` payload (or `null`).
+pub type OnRemoteClick = Arc<dyn Fn(String, Value) + Send + Sync>;
+
+/// Notifications from the remote environments this desktop is the client of, drawn by the same backend as local ones.
+#[derive(Clone)]
+pub struct Remote {
+    pub manager: Arc<Manager>,
+    pub on_click: OnRemoteClick,
+}
+
+/// The remote notices drawn lately, by our id, so a click finds its environment and what to open. Ids are
+/// `r:<environment id>:<n>`: a local notice's id (`n1`, ...) never starts with `r:`, and another environment's never
+/// has the same environment id, so a click can only reach the notice it was on.
+#[derive(Default)]
+pub struct RemoteIds {
+    next: u64,
+    shown: VecDeque<(String, String, Value)>,
+}
+
+impl RemoteIds {
+    /// How many are remembered; an older banner's click does nothing (as a local one's that was forgotten).
+    const MAX: usize = 200;
+
+    /// Remember `n` and return the banner to draw for it.
+    pub fn add(&mut self, n: RemoteNotice) -> Notification {
+        self.next += 1;
+        let id = format!("r:{}:{}", n.env_id, self.next);
+        if self.shown.len() >= Self::MAX {
+            self.shown.pop_front();
+        }
+        self.shown.push_back((id.clone(), n.env_id.clone(), n.open));
+        Notification {
+            id,
+            title: format!("{} \u{b7} {}", n.env_name, n.title),
+            body: n.body,
+            replaces: false,
+            // The server's urgency decided whether it passed Do Not Disturb here (the gate); it is not carried on.
+            urgent: false,
+            level: Level::Full,
+            count: 1,
+            group: format!("env:{}", n.env_id),
+        }
+    }
+
+    /// The environment and `open` of remote notice `id`; `None` for a local id or one no longer remembered.
+    pub fn clicked(&self, id: &str) -> Option<(String, Value)> {
+        if !id.starts_with("r:") {
+            return None;
+        }
+        self.shown.iter().find(|(i, ..)| i == id).map(|(_, env, open)| (env.clone(), open.clone()))
+    }
+}
+
+/// Draw the remote environments' notices with `backend`. The gate (this computer's on/off, Do Not Disturb, locked
+/// and presenting) is the same one local notifications pass, set on the manager so it applies before a notice is
+/// broadcast; what arrives here is drawn.
+pub fn run_remote(delivery: Delivery, remote: Remote, ids: Arc<Mutex<RemoteIds>>, backend: Arc<dyn Backend>, rt: &tokio::runtime::Handle) {
     let d = delivery.clone();
+    remote.manager.set_gate(Arc::new(move |urgent| d.remote_level(urgent)));
+    let mut rx = remote.manager.notices();
+    rt.spawn(async move {
+        loop {
+            let notice = match rx.recv().await {
+                Ok(n) => n,
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(_) => return,
+            };
+            let n = ids.lock().unwrap_or_else(|e| e.into_inner()).add(notice);
+            let (b, d) = (backend.clone(), delivery.clone());
+            let _ = tokio::task::spawn_blocking(move || {
+                if let Err(e) = b.show(&n) {
+                    tracing::warn!(backend = b.name(), "remote notice not shown: {e}");
+                    d.report_platform(platform_report(b.as_ref(), &Permission::Unavailable(e)));
+                }
+            })
+            .await;
+        }
+    });
+}
+
+/// The callbacks a backend is built with. A click on a remote notice goes only to its environment (`remote`); any
+/// other goes to the host.
+pub fn callbacks(delivery: &Delivery, backend_name: &'static str, ids: &Arc<Mutex<RemoteIds>>, remote: Option<&Remote>) -> (OnClick, OnPermission) {
+    let d = delivery.clone();
+    let (ids, on_remote) = (ids.clone(), remote.map(|r| r.on_click.clone()));
     let click: OnClick = Arc::new(move |id| {
+        let remote = ids.lock().unwrap_or_else(|e| e.into_inner()).clicked(id);
+        if let Some((env, open)) = remote {
+            tracing::info!(backend = backend_name, id, "remote notice clicked");
+            if let Some(f) = &on_remote {
+                f(env, open);
+            }
+            return;
+        }
+        if id.starts_with("r:") {
+            tracing::info!(backend = backend_name, id, "a remote notice no longer remembered was clicked");
+            return;
+        }
         let found = d.clicked(id);
         tracing::info!(backend = backend_name, id, found, "notification clicked");
     });
@@ -128,14 +225,22 @@ pub fn callbacks(delivery: &Delivery, backend_name: &'static str) -> (OnClick, O
     (click, perm)
 }
 
-/// Start notifications for this process: pick the platform backend, connect it to the host. A failure is logged and means
-/// "no native notifications"; nothing else in Mini depends on it. Call on the main thread (macOS needs it for the delegate).
-pub fn start(delivery: Delivery, rt: &tokio::runtime::Handle) {
+/// Start notifications for this process: pick the platform backend, connect it to the host and, on a desktop that is the
+/// client of remote environments, to their notices. A failure is logged and means "no native notifications"; nothing
+/// else in Mini depends on it. Call on the main thread (macOS needs it for the delegate).
+pub fn start(delivery: Delivery, remote: Option<Remote>, rt: &tokio::runtime::Handle) {
+    let ids = Arc::new(Mutex::new(RemoteIds::default()));
+    let connect = |delivery: Delivery, b: Arc<dyn Backend>, rt: &tokio::runtime::Handle| {
+        if let Some(remote) = remote.clone() {
+            run_remote(delivery.clone(), remote, ids.clone(), b.clone(), rt);
+        }
+        run(delivery, b, rt);
+    };
     #[cfg(target_os = "linux")]
     {
-        let (click, _perm) = callbacks(&delivery, "freedesktop");
+        let (click, _perm) = callbacks(&delivery, "freedesktop", &ids, remote.as_ref());
         match linux::LinuxBackend::connect_session(click) {
-            Ok(b) => run(delivery, Arc::new(b), rt),
+            Ok(b) => connect(delivery, Arc::new(b), rt),
             Err(e) => {
                 tracing::warn!("native notifications: {e}");
                 delivery.report_platform(json!({ "backend": "freedesktop", "state": "unavailable", "reason": e, "hint": "Install a notification service (most desktops have one)." }));
@@ -144,15 +249,15 @@ pub fn start(delivery: Delivery, rt: &tokio::runtime::Handle) {
     }
     #[cfg(target_os = "macos")]
     {
-        let (click, perm) = callbacks(&delivery, "usernotifications");
+        let (click, perm) = callbacks(&delivery, "usernotifications", &ids, remote.as_ref());
         let b = macos::MacBackend::new(click, perm);
-        run(delivery, Arc::new(b), rt);
+        connect(delivery, Arc::new(b), rt);
     }
     #[cfg(windows)]
     {
-        let (click, _perm) = callbacks(&delivery, "toast");
+        let (click, _perm) = callbacks(&delivery, "toast", &ids, remote.as_ref());
         match windows::WinBackend::new(click) {
-            Ok(b) => run(delivery, Arc::new(b), rt),
+            Ok(b) => connect(delivery, Arc::new(b), rt),
             Err(e) => {
                 tracing::warn!("native notifications: {e}");
                 delivery.report_platform(json!({ "backend": "toast", "state": "unavailable", "reason": e, "hint": "" }));
@@ -165,4 +270,37 @@ pub fn start(delivery: Delivery, rt: &tokio::runtime::Handle) {
 /// `pop_outs` counts open pop-out windows; the main window counts unless background Mini hid it.
 pub fn report_windows(delivery: &Delivery, main_visible: bool, pop_outs: usize, focused: bool) {
     delivery.set_windows(usize::from(main_visible) + pop_outs, focused);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn notice(env: &str) -> RemoteNotice {
+        RemoteNotice { env_id: env.into(), env_name: "Studio".into(), title: "Saved".into(), body: "b".into(), open: json!({ "appId": "core", "viewId": "requests" }) }
+    }
+
+    #[test]
+    fn a_remote_notice_is_namespaced_and_its_click_reaches_only_its_environment() {
+        let mut ids = RemoteIds::default();
+        let a = ids.add(notice("env_a"));
+        let b = ids.add(notice("env_b"));
+        assert!(a.id.starts_with("r:env_a:") && b.id.starts_with("r:env_b:") && a.id != b.id);
+        assert_eq!((a.title.as_str(), a.group.as_str(), a.replaces), ("Studio \u{b7} Saved", "env:env_a", false));
+        assert_eq!(ids.clicked(&a.id), Some(("env_a".into(), json!({ "appId": "core", "viewId": "requests" }))));
+        assert_eq!(ids.clicked(&b.id).map(|(e, _)| e), Some("env_b".into()));
+        assert_eq!(ids.clicked("n1"), None, "a local id is never a remote notice");
+        assert_eq!(ids.clicked("r:env_a:999"), None);
+    }
+
+    #[test]
+    fn only_the_latest_remote_notices_are_remembered() {
+        let mut ids = RemoteIds::default();
+        let first = ids.add(notice("env_a")).id;
+        for _ in 0..RemoteIds::MAX {
+            ids.add(notice("env_a"));
+        }
+        assert_eq!(ids.clicked(&first), None);
+        assert_eq!(ids.shown.len(), RemoteIds::MAX);
+    }
 }

@@ -6,7 +6,11 @@
 //!
 //! The same [`Router`] answers on the local host (behind the shell token) and on every endpoint (behind that
 //! endpoint's window token, which the endpoint checks first and the router checks again).
+//!
+//! An open environment also holds its events socket ([`Watch`]): the notifications its server decided to show reach
+//! [`Manager::notices`] while the environment is open, and none are followed for one that was never opened.
 
+use super::notices::{Gate, RemoteNotice, Watch};
 use super::{
     parse_pair_link, AddError, BindError, Cache, Endpoint, Environment, LinkClient, LinkState,
     Store,
@@ -35,6 +39,10 @@ use std::{
         Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak,
     },
 };
+use tokio::sync::broadcast;
+
+/// How many notices may wait for a slow listener before the oldest are dropped.
+const NOTICES_DEPTH: usize = 64;
 
 /// The longest name, in characters, after trimming.
 const NAME_MAX: usize = 80;
@@ -77,6 +85,10 @@ pub struct Manager {
     stopping: AtomicBool,
     /// Built once, so every endpoint and the host share the one router.
     api: OnceLock<Router>,
+    /// Every open environment's notices, after this computer's gate.
+    notices: broadcast::Sender<RemoteNotice>,
+    /// This computer's say over a notice. Until one is set, no notice is shown.
+    gate: Mutex<Option<Gate>>,
 }
 
 /// An environment's link and endpoint. `running` is an async lock held across the whole of an open or a remove, so
@@ -91,6 +103,8 @@ struct Slot {
 struct Running {
     link: LinkClient,
     endpoint: Endpoint,
+    /// The environment's events socket; dropped (closed) with the rest.
+    _watch: Watch,
 }
 
 #[derive(Clone, Default)]
@@ -125,6 +139,27 @@ impl Manager {
             host: OnceLock::new(),
             stopping: AtomicBool::new(false),
             api: OnceLock::new(),
+            notices: broadcast::channel(NOTICES_DEPTH).0,
+            gate: Mutex::default(),
+        })
+    }
+
+    /// The notifications open environments' servers decided to show, as this computer's gate let them through.
+    pub fn notices(&self) -> broadcast::Receiver<RemoteNotice> {
+        self.notices.subscribe()
+    }
+
+    /// Sets this computer's say over every notice (also for environments already open).
+    pub fn set_gate(&self, gate: Gate) {
+        *self.gate.lock().unwrap_or_else(PoisonError::into_inner) = Some(gate);
+    }
+
+    /// The gate an environment's [`Watch`] asks: whatever is set when a notice arrives.
+    fn current_gate(&self) -> Gate {
+        let me = self.me.clone();
+        Arc::new(move |urgent| {
+            let gate = me.upgrade()?.gate.lock().unwrap_or_else(PoisonError::into_inner).clone()?;
+            gate(urgent)
         })
     }
 
@@ -237,7 +272,8 @@ impl Manager {
                     port_in_use: None,
                     window: Some((opened.env.port, hash_token(&opened.window_token))),
                 };
-                *running = Some(Running { link, endpoint });
+                let watch = Watch::start(link.clone(), &opened.env, self.current_gate(), self.notices.clone());
+                *running = Some(Running { link, endpoint, _watch: watch });
                 Ok(opened)
             }
             Err(error) => {
@@ -272,7 +308,7 @@ impl Manager {
         }
         let slot = self.slot(id);
         let mut running = slot.running.lock().await;
-        if let Some(Running { link, endpoint }) = running.take() {
+        if let Some(Running { link, endpoint, .. }) = running.take() {
             link.stop();
             endpoint.shutdown().await;
         }
@@ -315,7 +351,7 @@ impl Manager {
         let slots: Vec<Arc<Slot>> = self.slots().drain().map(|(_, slot)| slot).collect();
         futures_util::future::join_all(slots.iter().map(|slot| async move {
             let mut running = slot.running.lock().await;
-            if let Some(Running { link, endpoint }) = running.take() {
+            if let Some(Running { link, endpoint, .. }) = running.take() {
                 link.stop();
                 endpoint.shutdown().await;
             }
@@ -554,7 +590,7 @@ async fn remove_route(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::environments::client::tests::reach;
     use crate::environments::{keystore_account, Environment, LinkClient, LinkState, Store};
@@ -582,12 +618,12 @@ mod tests {
 
     /// A failure bound for waits that end on an event; never what a test measures.
     const LIMIT: Duration = Duration::from_secs(10);
-    const NAME: &str = "Studio";
+    pub(crate) const NAME: &str = "Studio";
     const HEX: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
     /// This computer's keystore, shared by the test, its store and its host, counting reads of environment credentials.
     #[derive(Clone)]
-    struct Keys {
+    pub(crate) struct Keys {
         inner: MemoryKeyStore,
         reads: Arc<AtomicUsize>,
     }
@@ -600,7 +636,7 @@ mod tests {
             }
         }
 
-        fn reads(&self) -> usize {
+        pub(crate) fn reads(&self) -> usize {
             self.reads.load(Ordering::SeqCst)
         }
     }
@@ -630,13 +666,13 @@ mod tests {
     }
 
     /// Another Mini, serving its relay gateway on a local port as its tunnel would.
-    struct Server {
+    pub(crate) struct Server {
         _dir: tempfile::TempDir,
         host: crate::RunningHost,
         port: u16,
     }
 
-    async fn server(role: &str) -> Server {
+    pub(crate) async fn server(role: &str) -> Server {
         let dir = tempfile::tempdir().unwrap();
         let host = crate::HostBuilder::new(dir.path())
             .memory_keystore()
@@ -667,6 +703,10 @@ mod tests {
     }
 
     impl Server {
+        pub(crate) fn host(&self) -> &crate::RunningHost {
+            &self.host
+        }
+
         /// A fresh pairing link to this server.
         fn link(&self, remember: bool) -> String {
             format!(
@@ -682,12 +722,12 @@ mod tests {
     }
 
     /// This computer: a profile and its keystore.
-    struct Client {
+    pub(crate) struct Client {
         profile: tempfile::TempDir,
-        keys: Keys,
+        pub(crate) keys: Keys,
     }
 
-    fn client() -> Client {
+    pub(crate) fn client() -> Client {
         Client {
             profile: tempfile::tempdir().unwrap(),
             keys: Keys::new(),
@@ -701,7 +741,7 @@ mod tests {
 
         /// Pairs with `server` as `add` does, then moves the record to a free port: the store hands out 7430..,
         /// and tests run side by side.
-        async fn paired(&self, server: &Server) -> Environment {
+        pub(crate) async fn paired(&self, server: &Server) -> Environment {
             let store = Store::load(self.path(), Arc::new(self.keys.clone()));
             let env = store.add(&server.link(true), NAME).await.unwrap();
             let port = free_port().await;
@@ -717,7 +757,7 @@ mod tests {
             Environment { port, ..env }
         }
 
-        fn manager(&self) -> Arc<Manager> {
+        pub(crate) fn manager(&self) -> Arc<Manager> {
             Manager::new(self.path(), Arc::new(self.keys.clone()))
         }
 

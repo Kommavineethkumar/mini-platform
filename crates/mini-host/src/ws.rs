@@ -279,6 +279,30 @@ mod pty_tests {
         }
     }
 
+    /// `notification.shown` is in the same class as `toast` and `request.created`: user callers (the shell, a full or a
+    /// read-only relay session) see it; an app-scoped or external caller never does, not even for its own app's notice.
+    #[test]
+    fn a_shown_notification_reaches_user_callers_only() {
+        let shown = || Event::new(crate::delivery::SHOWN_EVENT, serde_json::json!({"id": "n1", "title": "Mini", "body": "hi"}));
+        let caller = |actor: Actor, kind: TokenKind, app_id: Option<&str>, read_only: bool, relay: Option<&str>| Caller {
+            actor, kind, app_id: app_id.map(Into::into), token_hash: String::new(), surface: None, read_only,
+            relay_session: relay.map(Into::into), instance: None,
+        };
+        let shell = caller(Actor::User, TokenKind::Shell, None, false, None);
+        let full_relay = caller(Actor::User, TokenKind::Shell, None, false, Some("s1"));
+        let read_only_relay = caller(Actor::User, TokenKind::Shell, None, true, Some("s2"));
+        for c in [&shell, &full_relay, &read_only_relay] {
+            assert!(visible(c, &shown()), "{:?}", c.relay_session);
+            assert_eq!(visible(c, &shown()), visible(c, &Event::new("toast", serde_json::json!({}))), "same class as toast");
+        }
+        let app = caller(Actor::App { app_id: "dev.mini.agent".into() }, TokenKind::App, Some("dev.mini.agent"), false, None);
+        let agent = caller(Actor::Agent { app_id: "dev.mini.agent".into(), run_id: "r".into() }, TokenKind::AgentRun, Some("dev.mini.agent"), false, None);
+        let external = caller(Actor::External { agent_id: "ext".into(), name: "Ext".into() }, TokenKind::External, None, false, None);
+        for c in [&app, &agent, &external] {
+            assert!(!visible(c, &shown()), "{:?}", c.actor);
+        }
+    }
+
     #[test]
     fn control_frames_are_recognised_and_typed_text_is_not() {
         assert_eq!(pty_ctl(r#"{"type":"resize","cols":120,"rows":30}"#), PtyCtl::Resize { cols: 120, rows: 30 });

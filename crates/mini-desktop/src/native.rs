@@ -20,7 +20,7 @@ use crate::events::{Emitter, EventSink};
 use crate::ipc::{GrowEdge, StageOp, WindowRequest};
 use crate::magnet;
 use crate::registry::{WindowInfo, MAIN_WINDOW};
-use crate::binding::{rebind_steps, restore_may_switch, settle, Binding, RebindStep, Environments, Generation, OpenFor, Remembered, Settle, SwitchReply, Ticket};
+use crate::binding::{notice_request, rebind_steps, restore_may_switch, settle, Binding, NoticeClick, RebindStep, Environments, Generation, OpenFor, Remembered, Settle, SwitchReply, Ticket};
 use mini_host::environments::BindError;
 use crate::window_state::{full_stage_width, grown_width, place_pop, plan_restore, pop_key, strip_width, EnvironmentId, MonitorRect, OpenPop, OpenPops, PopStates, POP_WORKSPACE, WindowState, MAX_POP_WINDOWS, MIN_HEIGHT, MIN_WIDTH, POP_MIN_HEIGHT, POP_MIN_WIDTH, STRIP_MIN_WIDTH};
 use crate::geometry::{self, Viewport};
@@ -1952,6 +1952,57 @@ impl Native {
         match ticket.why {
             OpenFor::Switch => self.finish_switch(win, opened),
             OpenFor::Restore(id) => self.finish_restore(win, id, opened),
+        }
+    }
+
+    /// A click on a notice from environment `env`, `open` being its server's `view.open` payload (or `null`). It
+    /// goes only to that environment: a pop-out on it showing the view (reused or new), or with no view to open, a
+    /// window already on it brought to the front. No window is ever switched to the environment (that would close
+    /// what it shows). When no window is on the environment yet, the caller opens it and comes back to
+    /// [`Native::notice_opened`].
+    pub fn notice_clicked(&mut self, target: &EventLoopWindowTarget<UserEvent>, env: &str, open: &Value) -> NoticeClick {
+        let Some(id) = EnvironmentId::remote(env) else { return NoticeClick::Done };
+        let on_env = self.windows.iter().find(|(_, w)| w.binding.env.as_ref() == Some(&id)).map(|(win, w)| (win.clone(), w.binding.clone()));
+        let Some(req) = notice_request(open, on_env.as_ref().map_or("", |(_, b)| b.name.as_str())) else {
+            match on_env {
+                Some((win, _)) => _ = self.focus_window(&win),
+                None => tracing::info!(env, "a notice with no view to open, and no window on its environment"),
+            }
+            return NoticeClick::Done;
+        };
+        match on_env {
+            Some((_, binding)) => {
+                self.open_notice_view(target, &req, binding);
+                NoticeClick::Done
+            }
+            None => match self.environments.manager.clone() {
+                Some(manager) => NoticeClick::Open(manager),
+                None => NoticeClick::Done,
+            },
+        }
+    }
+
+    /// The end of the open a [`NoticeClick::Open`] started: the notice's view, in a pop-out on the environment.
+    pub fn notice_opened(&mut self, target: &EventLoopWindowTarget<UserEvent>, open: &Value, opened: Result<mini_host::environments::Opened, BindError>) {
+        let binding = match opened.map(Binding::remote) {
+            Ok(Some(binding)) => binding,
+            Ok(None) => return,
+            Err(error) => {
+                tracing::warn!("a notice's environment did not open: {error}");
+                return;
+            }
+        };
+        if let Some(req) = notice_request(open, &binding.name) {
+            self.open_notice_view(target, &req, binding);
+        }
+    }
+
+    fn open_notice_view(&mut self, target: &EventLoopWindowTarget<UserEvent>, req: &WindowRequest, binding: Binding) {
+        let remembered = Remembered::new(binding.env);
+        match self.open_window_placed(target, req, MAIN_WINDOW, None, binding, remembered) {
+            Ok(o) if !o.reused => self.push_windows(None),
+            Ok(_) => {}
+            Err(error) => tracing::debug!(app = %req.app_id, view = %req.view_id, "a notice's view did not open: {error}"),
         }
     }
 

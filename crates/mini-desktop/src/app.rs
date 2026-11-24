@@ -224,6 +224,10 @@ pub(crate) enum UserEvent {
     CloseMain,
     /// A remote environment that window `.0` asked to switch to (or is restoring) finished opening, or failed to.
     EnvironmentOpened(String, crate::binding::Ticket, Result<mini_host::environments::Opened, mini_host::environments::BindError>),
+    /// A notice from remote environment `.0` was clicked; `.1` is its server's `view.open` payload (or `null`).
+    NoticeClicked(String, serde_json::Value),
+    /// The environment a clicked notice needed opened (no window was on it): `.0` is the notice's `open`.
+    NoticeOpened(serde_json::Value, Result<mini_host::environments::Opened, mini_host::environments::BindError>),
     Quit,
 }
 
@@ -538,7 +542,17 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
     }
     rt.spawn(bgrun::watch(bg_handle.clone(), proxy.clone(), facts, bg_paths));
     // Native OS notifications (P3d): the host decides, this draws; the window events below tell the host when Mini is focused.
-    crate::notifications::start(delivery.clone(), rt.handle());
+    // A desktop that is the client of remote environments also draws their notices; a click on one comes back here.
+    let remote_notices = running.environments().map(|manager| {
+        let proxy = Mutex::new(proxy.clone());
+        crate::notifications::Remote {
+            manager,
+            on_click: Arc::new(move |env, open| {
+                let _ = proxy.lock().unwrap_or_else(|e| e.into_inner()).send_event(UserEvent::NoticeClicked(env, open));
+            }),
+        }
+    });
+    crate::notifications::start(delivery.clone(), remote_notices, rt.handle());
     let rt_handle = rt.handle().clone();
     // Pop-out windows are kept per workspace: the one active now picks the set that comes back at launch, and a switch
     // later swaps the sets.
@@ -853,6 +867,17 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                 native.environment_opened(&win, ticket, opened);
                 dirty |= native.main_environment() != before;
             }
+            // A remote notice goes only to its environment; opening that environment is off the main thread.
+            Event::UserEvent(UserEvent::NoticeClicked(env, open)) => {
+                if let crate::binding::NoticeClick::Open(manager) = native.notice_clicked(target, &env, &open) {
+                    let proxy = proxy.clone();
+                    rt_handle.spawn(async move {
+                        let opened = manager.open(&env).await;
+                        let _ = proxy.send_event(UserEvent::NoticeOpened(open, opened));
+                    });
+                }
+            }
+            Event::UserEvent(UserEvent::NoticeOpened(open, opened)) => native.notice_opened(target, &open, opened),
             Event::UserEvent(UserEvent::Shortcut(note)) => {
                 use crate::shortcuts::Note;
                 match note {

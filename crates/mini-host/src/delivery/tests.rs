@@ -381,3 +381,70 @@ fn only_pending_requests_are_candidates() {
     assert_eq!((c.key.as_str(), c.absolute_count, c.route.clone()), ("req:r1", Some(3), Route::Requests));
     assert!(t.request(&mk("approved"), 1, &names).is_none());
 }
+
+#[test]
+fn a_remote_notice_is_gated_by_this_computers_switch_and_do_not_disturb_and_hidden_while_presenting() {
+    let env = away(T0);
+    assert_eq!(remote_level(&on(), &env, false), Some(Level::Full), "on, nothing in the way: as the server wrote it");
+    assert_eq!(remote_level(&Prefs::default(), &env, true), None, "notifications off here: never, even urgent");
+    let mini_dnd = Env { mini_dnd: true, ..away(T0) };
+    assert_eq!(remote_level(&on(), &mini_dnd, false), None, "Mini's Do Not Disturb");
+    assert_eq!(remote_level(&on(), &mini_dnd, true), Some(Level::Full), "urgent goes through Do Not Disturb, as locally");
+    assert_eq!(remote_level(&Prefs { dnd_mirror: false, ..on() }, &mini_dnd, false), Some(Level::Full), "not mirrored");
+    let os_dnd = Env { os_dnd: Some(true), ..away(T0) };
+    assert_eq!(remote_level(&on(), &os_dnd, false), None, "the system's Do Not Disturb");
+    for env in [Env { presenting: true, ..away(T0) }, Env { locked: true, ..away(T0) }] {
+        assert_eq!(remote_level(&on(), &env, false), Some(Level::Hidden), "{env:?}");
+    }
+    assert_eq!(render(Level::Hidden, &toast("dev.t.mail", "k", "secret"), 1), (HIDDEN_TITLE.to_string(), HIDDEN_BODY.to_string()));
+}
+
+/// A served host: a notification its delivery shows is announced once as `notification.shown` with the route to open,
+/// and the announcement on the bus is not itself something to notify about.
+#[tokio::test]
+async fn a_shown_notification_is_announced_with_its_route_and_raises_nothing_more() {
+    use std::time::Duration;
+    let dir = tempfile::tempdir().unwrap();
+    let host = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).build().unwrap().serve().await.unwrap();
+    host.state.store.setting_set(ENABLED_SETTING, &json!(true)).unwrap();
+    let d = host.delivery();
+    let mut sink = d.subscribe();
+    let mut events = host.state.events.subscribe();
+    let view = json!({"appId": "dev.mini.agent", "viewId": "runs", "params": {"run": 9}});
+    host.state.emit(Event::new("toast", json!({"appId": "dev.mini.agent", "text": "Saved", "deliver": true, "view": view})).for_app("dev.mini.agent"));
+    let shown = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if let Outgoing::Show(n) = sink.recv().await.unwrap() {
+                return n;
+            }
+        }
+    })
+    .await
+    .expect("the toast is shown");
+    let announced = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let ev = events.recv().await.unwrap();
+            if ev.kind == SHOWN_EVENT {
+                return ev;
+            }
+        }
+    })
+    .await
+    .expect("it is announced");
+    assert_eq!(announced.app_id, None, "not addressed to an app (ws::visible keeps it to user callers)");
+    let p = Value::Object(announced.payload);
+    assert_eq!(p["id"], json!(shown.id));
+    assert_eq!((p["title"].clone(), p["body"].clone()), (json!(shown.title), json!(shown.body)));
+    assert_eq!((p["urgent"].clone(), p["count"].clone(), p["group"].clone()), (json!(false), json!(1), json!(shown.group)));
+    assert_eq!(p["open"], view);
+    // Longer than the settle wait and a few ticks: the announcement raised no second banner.
+    let more = tokio::time::timeout(Duration::from_millis(SETTLE_MS as u64 + 1_500), async {
+        loop {
+            if let Outgoing::Show(n) = sink.recv().await.unwrap() {
+                return n;
+            }
+        }
+    })
+    .await;
+    assert!(more.is_err(), "nothing more was shown: {more:?}");
+}

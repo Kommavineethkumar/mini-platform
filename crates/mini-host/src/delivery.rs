@@ -71,6 +71,8 @@ pub const MINI_DND_ENABLED: &str = "dnd.enabled";
 pub const MINI_DND_UNTIL: &str = "dnd.until";
 /// The Presenting switch (screen sharing), a core setting the shell owns.
 pub const PRESENTING_SETTING: &str = "privacy.presenting";
+/// The event a host emits for each notification its delivery decided to show (see [`Delivery::show`]).
+pub const SHOWN_EVENT: &str = "notification.shown";
 
 /// A focused window in the last few seconds still counts as "looking".
 pub const FOCUS_GRACE_MS: i64 = 4_000;
@@ -330,13 +332,33 @@ fn plural(n: usize, one: &str, many: &str) -> String {
     }
 }
 
+/// The title and body of a banner at [`Level::Hidden`]: they name nothing.
+pub const HIDDEN_TITLE: &str = "Mini";
+pub const HIDDEN_BODY: &str = "Something needs you";
+
+/// Do Not Disturb as the person has it: Mini's own when they mirror it, or the operating system's.
+fn dnd(p: &Prefs, env: &Env) -> bool {
+    (p.dnd_mirror && env.mini_dnd) || env.os_dnd == Some(true)
+}
+
+/// This computer's say over a notification another Mini (one of its environments) already decided to show: `None`
+/// when it is not shown here (notifications are off, or Do Not Disturb is on and it is not urgent), else the most it
+/// may say: [`Level::Hidden`] while Mini is locked or presenting, else [`Level::Full`] (the server chose its detail).
+/// The same rules as a local notification's, less the ones about the server's apps and history. Pure.
+pub fn remote_level(p: &Prefs, env: &Env, urgent: bool) -> Option<Level> {
+    if !p.enabled || (dnd(p, env) && !urgent) {
+        return None;
+    }
+    Some(if env.locked || env.presenting { Level::Hidden } else { Level::Full })
+}
+
 /// The title and body for a candidate at a level. `Hidden` names nothing; `Glance` names the app and a neutral line; `Full`
 /// adds the detail text. Pure.
 pub fn render(level: Level, c: &Candidate, count: usize) -> (String, String) {
     let count = count.max(1);
     let app = c.app_name.as_deref().map(|n| clean(n, TITLE_MAX)).filter(|n| !n.is_empty());
     if level <= Level::Hidden {
-        return ("Mini".into(), "Something needs you".into());
+        return (HIDDEN_TITLE.into(), HIDDEN_BODY.into());
     }
     let title = app.clone().unwrap_or_else(|| "Mini".into());
     let neutral = match c.source {
@@ -424,8 +446,7 @@ impl Engine {
         if Self::looking(env) {
             return Some(Skip::Focused);
         }
-        let dnd = (p.dnd_mirror && env.mini_dnd) || env.os_dnd == Some(true);
-        if dnd && c.priority < Priority::Urgent {
+        if dnd(p, env) && c.priority < Priority::Urgent {
             return Some(Skip::Dnd);
         }
         None
@@ -886,6 +907,12 @@ impl Delivery {
         true
     }
 
+    /// [`remote_level`] with this computer's preferences and state now. It reads the operating system's Do Not Disturb,
+    /// so call it on a blocking thread.
+    pub fn remote_level(&self, urgent: bool) -> Option<Level> {
+        remote_level(&prefs(&self.core.state), &self.env(true), urgent)
+    }
+
     fn env(&self, probe: bool) -> Env {
         let now = now_ms();
         let os_dnd = if probe { self.core.probe.lock().unwrap_or_else(|e| e.into_inner()).clone().and_then(|f| f()) } else { None };
@@ -993,15 +1020,27 @@ impl Delivery {
                 continue;
             }
             if let Decision::Deliver(n) = inner.engine.decide(&c, &p, &env) {
-                let _ = self.core.out.send(Outgoing::Show(n));
+                self.show(&inner.engine, n);
             }
         }
         for n in inner.engine.flush(&p, &env) {
-            let _ = self.core.out.send(Outgoing::Show(n));
+            self.show(&inner.engine, n);
         }
     }
 
-    /// A test notification: ignores focus, Do Not Disturb and limits, says nothing but that it works.
+    /// Hand a decided notification to the sink and announce it on the events bus as `notification.shown` (`{id, title,
+    /// body, urgent, count, group, open}`, `open` the `view.open` payload of its route or `null`), for the clients that have
+    /// this host as an environment: this host's preferences, Do Not Disturb, batching and focus rules have already been applied.
+    /// User callers only (`ws::visible`); never persisted or replayed; the runtime's own `handle_event` ignores the kind.
+    fn show(&self, engine: &Engine, n: Notification) {
+        let open = engine.route_of(&n.id).map_or(Value::Null, |r| r.view_open());
+        let payload = json!({ "id": n.id, "title": n.title, "body": n.body, "urgent": n.urgent, "count": n.count, "group": n.group, "open": open });
+        let _ = self.core.out.send(Outgoing::Show(n));
+        self.core.state.emit(Event::new(SHOWN_EVENT, payload));
+    }
+
+    /// A test notification: ignores focus, Do Not Disturb and limits, says nothing but that it works. It checks this
+    /// computer's sink, so it is not announced as `notification.shown` (no preference of this host decided it).
     pub fn send_test(&self) -> bool {
         if self.core.out.receiver_count() == 0 {
             return false;
