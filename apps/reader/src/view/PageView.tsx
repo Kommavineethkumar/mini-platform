@@ -1,11 +1,13 @@
 // One PDF page: a canvas with a selectable text layer on top, drawn through the shared render queue. No filter touches the
 // canvas in Light mode; Dark, Sepia and HDR are CSS filters on the already drawn canvas (no re-render). A page that
 // stops being live gives its canvas back (`width = 0`), so a 300-page book never holds 300 canvases.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import type { Rotation } from "../core";
-import { loadPdfEngine, type PdfDocument, type PdfRenderTask } from "../pdf";
+import { loadPdfEngine, type PdfDocument, type PdfPage, type PdfRenderTask } from "../pdf";
 import type { PageBox, Size } from "./layout";
+import { LinkLayer, type LinkBox } from "./LinkLayer";
+import { linksOf, type LinkTarget, type PageLink, type Rect } from "./links";
 import { outputScale, type RenderJob, type RenderQueue } from "./renderQueue";
 
 export interface PageViewProps {
@@ -19,6 +21,23 @@ export interface PageViewProps {
   /** Queue priority while the page waits to be drawn: its distance in pages from the page at the pane's centre. */
   priority: number;
   onSize(page: number, size: Size): void;
+  /** Follows one of the page's links. Without it the page never reads its annotations and draws no link layer. */
+  onLink?(t: LinkTarget): void;
+}
+
+/** A page's links for one document generation; `page` is null when its annotations could not be read (no links). */
+interface Links { doc: PdfDocument; gen: number; page: PdfPage | null; links: PageLink[] }
+
+/** Boxes in percent of the page box, from a scale-1 viewport at the page's total rotation: they hold at any zoom and
+ *  through a gesture preview, and a rotation only rebuilds them. The corners are reordered, as rotation may flip them. */
+function linkBoxes(page: PdfPage, rotation: Rotation): (r: Rect) => LinkBox {
+  const vp = page.getViewport({ scale: 1, rotation: (page.rotate + rotation) % 360 });
+  return (r) => {
+    const [x1 = 0, y1 = 0, x2 = 0, y2 = 0] = vp.convertToViewportRectangle(r);
+    const left = Math.min(x1, x2), top = Math.min(y1, y2);
+    return { left: (left * 100) / vp.width, top: (top * 100) / vp.height,
+      width: (Math.abs(x2 - x1) * 100) / vp.width, height: (Math.abs(y2 - y1) * 100) / vp.height };
+  };
 }
 
 /** The page box's position and size from the layout, plus the scale the text layer reads. */
@@ -44,7 +63,7 @@ const isOf = (p: Picture | null, doc: PdfDocument, gen: number, page: number, ro
 const fitsShape = (p: Picture, box: PageBox): boolean =>
   box.w > 0 && box.h > 0 && Math.abs(box.w / box.h / p.aspect - 1) <= ASPECT_TOLERANCE;
 
-export function PageView({ doc, box, rotation, live, label, queue, gen, priority, onSize }: PageViewProps) {
+export function PageView({ doc, box, rotation, live, label, queue, gen, priority, onSize, onLink }: PageViewProps) {
   const n = box.page;
   const scale = box.scale;
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -73,6 +92,13 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
   priorityRef.current = priority;
   const onSizeRef = useRef(onSize);
   onSizeRef.current = onSize;
+  const onLinkRef = useRef(onLink);
+  onLinkRef.current = onLink;
+  const wantsLinks = onLink !== undefined;
+  const [links, setLinks] = useState<Links | null>(null);
+  const linksNow = links !== null && links.doc === doc && links.gen === gen ? links : null;
+  const toBox = useMemo(() => (linksNow?.page ? linkBoxes(linksNow.page, rotation) : null), [linksNow, rotation]);
+  const follow = useMemo(() => (t: LinkTarget) => onLinkRef.current?.(t), []);
 
   // The page's size at scale 1 (its own /Rotate applied, the person's rotation not), whether or not it is drawn.
   useEffect(() => {
@@ -84,6 +110,19 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
     }, () => { /* the render job reports a page that cannot be read */ });
     return () => { stale = true; };
   }, [doc, n, gen]);
+
+  // The page's links, read once per document generation while live and only when someone follows them. A result that
+  // lands after the page leaves, stops being live or changes generation is dropped; one that cannot be read is no links.
+  const haveLinks = linksNow !== null;
+  useEffect(() => {
+    if (!wantsLinks || !live || haveLinks) return;
+    let stale = false;
+    const keep = (page: PdfPage | null, list: PageLink[]) => { if (!stale) setLinks({ doc, gen, page, links: list }); };
+    doc.getPage(n)
+      .then(async (page) => keep(page, linksOf(await page.getAnnotations())))
+      .catch(() => keep(null, []));
+    return () => { stale = true; };
+  }, [doc, n, gen, live, wantsLinks, haveLinks]);
 
   // Draw while live; a new scale, rotation, document generation or retry cancels the old job and asks again.
   useEffect(() => {
@@ -201,6 +240,7 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
     <div class={`page${drawn ? " drawn" : ""}`} data-page={n} role="group" aria-label={`Page ${label}`} style={boxStyle(box) as never}>
       <canvas ref={canvasRef} style={canvasStyle} role="img" aria-label={`Page ${label} of the PDF as an image. Switch to the reading view for text.`} />
       <div class="textLayer" ref={textRef} />
+      {wantsLinks && toBox && linksNow!.links.length > 0 && <LinkLayer links={linksNow!.links} toBox={toBox} onLink={follow} />}
       {failed && (
         <div class="page-error">
           <p>This page could not be shown</p>

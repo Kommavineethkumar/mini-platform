@@ -35,9 +35,10 @@ function fakeDoc(opts: { opList?: () => Promise<unknown>; items?: PdfTextContent
   const opList = vi.fn(opts.opList ?? (async () => []));
   const page = (n: number): PdfPage => ({
     pageNumber: n, rotate: 0,
-    getViewport: () => ({ width: 612, height: 792, scale: 1, rotation: 0 }),
+    getViewport: () => ({ width: 612, height: 792, scale: 1, rotation: 0, convertToViewportRectangle: (r) => r }),
     getTextContent: async () => ({ items: opts.items ?? [{ str: "Hello", transform: [12, 0, 0, 12, 72, 700], width: 30, fontName: "f1" }], styles: { f1: { fontFamily: "sans-serif" } } }),
     streamTextContent: () => new ReadableStream(),
+    getAnnotations: async () => [],
     render: () => ({ promise: Promise.resolve(), cancel() {} }),
     getOperatorList: opList,
     commonObjs: { has: () => false, get: ((_id: string, cb?: unknown) => (cb ? null : {})) as PdfPage["commonObjs"]["get"] },

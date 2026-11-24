@@ -12,7 +12,11 @@
 import { MIB, type RangeSource } from "./ranged";
 
 /** `rotation`: the total rotation drawn, in degrees (the page's own /Rotate plus whatever was asked for). */
-export interface PdfViewport { width: number; height: number; scale: number; rotation: number }
+export interface PdfViewport {
+  width: number; height: number; scale: number; rotation: number;
+  /** A PDF user-space rectangle in viewport pixels; under rotation its corners may come back in either order. */
+  convertToViewportRectangle(rect: number[]): number[];
+}
 export interface PdfTextContent { items: ({ str?: string; transform?: number[]; width?: number; dir?: string; fontName?: string })[]; styles: Record<string, { fontFamily?: string }> }
 export interface PdfRenderTask { promise: Promise<void>; cancel(): void }
 export interface PdfPage {
@@ -22,6 +26,8 @@ export interface PdfPage {
   getViewport(o: { scale: number; rotation?: number }): PdfViewport;
   getTextContent(): Promise<PdfTextContent>;
   streamTextContent(): ReadableStream;
+  /** The page's annotations; untrusted, so read only through `linksOf`. */
+  getAnnotations(): Promise<PdfAnnotation[]>;
   render(o: { canvasContext: CanvasRenderingContext2D; viewport: PdfViewport; transform?: number[] }): PdfRenderTask;
   /** Parses the page's drawing operators without drawing; this is what loads its fonts into `commonObjs`. */
   getOperatorList(): Promise<unknown>;

@@ -3,9 +3,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { options, render } from "preact";
 import { act } from "preact/test-utils";
 import type { Rotation } from "../src/core";
-import type { PdfDocument, PdfPage, PdfViewport } from "../src/pdf";
+import type { PdfAnnotation, PdfDocument, PdfPage, PdfViewport } from "../src/pdf";
 import { PageView } from "../src/view/PageView";
 import type { PageBox, Size } from "../src/view/layout";
+import type { LinkTarget } from "../src/view/links";
 import { RenderQueue } from "../src/view/renderQueue";
 
 vi.mock("../src/pdf", () => ({
@@ -49,13 +50,23 @@ interface Draw { scale: number; canvas: HTMLCanvasElement; finish(): void; fail(
 function slowDoc() {
   const draws: Draw[] = [];
   const size = { w: 100, h: 150 };
+  /** The page's annotations: one link, `[10, 30, 60, 60]` in PDF space. Tests replace the implementation as they need. */
+  const getAnnotations = vi.fn(async (): Promise<PdfAnnotation[]> => [{ subtype: "Link", rect: [10, 30, 60, 60], url: "https://example.com/" }]);
   const page = {
     pageNumber: 1, rotate: 0,
     getViewport: ({ scale, rotation = 0 }: { scale: number; rotation?: number }): PdfViewport => {
       const swap = rotation === 90 || rotation === 270;
-      return { width: (swap ? size.h : size.w) * scale, height: (swap ? size.w : size.h) * scale, scale, rotation };
+      // pdf.js's mapping for a page box at the origin: y points up in PDF space and down on screen, turning clockwise.
+      const point = (x: number, y: number): number[] => ({
+        0: [x, size.h - y], 90: [y, x], 180: [size.w - x, y], 270: [size.h - y, size.w - x],
+      } as Record<number, number[]>)[rotation]!.map((v) => v * scale);
+      return {
+        width: (swap ? size.h : size.w) * scale, height: (swap ? size.w : size.h) * scale, scale, rotation,
+        convertToViewportRectangle: ([x1, y1, x2, y2]: number[]) => [...point(x1!, y1!), ...point(x2!, y2!)],
+      };
     },
     streamTextContent: () => ({}) as ReadableStream,
+    getAnnotations,
     render: ({ canvasContext, viewport }: { canvasContext: { canvas: HTMLCanvasElement }; viewport: PdfViewport }) => {
       let resolve!: () => void, fail!: (e: unknown) => void;
       const promise = new Promise<void>((res, rej) => { resolve = res; fail = rej; });
@@ -67,10 +78,10 @@ function slowDoc() {
     },
   } as unknown as PdfPage;
   const doc = { numPages: 1, getPage: async () => page } as unknown as PdfDocument;
-  return { doc, draws, size };
+  return { doc, draws, size, getAnnotations };
 }
 
-interface At { rotation?: Rotation; gen?: number; doc?: PdfDocument; live?: boolean; shape?: Size }
+interface At { rotation?: Rotation; gen?: number; doc?: PdfDocument; live?: boolean; shape?: Size; onLink?(t: LinkTarget): void }
 
 /** Real `PageView` and `RenderQueue` over `slowDoc`, with a 2d context stub that inks its canvas and records copies. */
 function setup() {
@@ -89,7 +100,7 @@ function setup() {
     const canvas = this;
     return { canvas, drawImage: (...a: unknown[]) => { inked.add(canvas); drawImage(...a); } } as never;
   });
-  const { doc, draws, size } = slowDoc();
+  const { doc, draws, size, getAnnotations } = slowDoc();
   const queue = new RenderQueue();
   /** Lays the page out at `scale`; `shape` stands in for the page's own size, as the layout does before it is reported. */
   const at = (scale: number, o: At = {}) => {
@@ -99,12 +110,12 @@ function setup() {
     const w = (swap ? own.h : own.w) * scale, h = (swap ? own.w : own.h) * scale;
     const box: PageBox = { page: 1, row: 0, x: 0, y: 0, w, h, scale };
     render(<PageView doc={o.doc ?? doc} box={box} rotation={rotation} live={o.live ?? true} label="1" queue={queue}
-      gen={o.gen ?? 1} priority={0} onSize={() => {}} />, host);
+      gen={o.gen ?? 1} priority={0} onSize={() => {}} onLink={o.onLink} />, host);
   };
   const el = () => host.querySelector(".page")!;
   const canvas = () => visible()!;
   const cssSize = () => [canvas().style.width, canvas().style.height];
-  return { at, el, canvas, drawn: isDrawn, draws, size, drawImage, cssSize };
+  return { at, el, canvas, drawn: isDrawn, draws, size, drawImage, cssSize, getAnnotations };
 }
 
 describe("PageView", () => {
@@ -359,5 +370,138 @@ describe("PageView", () => {
     await flush();
     expect(drawn()).toBe(true);
     expect([canvas().width, canvas().height]).toEqual([100, 150]);
+  });
+});
+
+describe("PageView links", () => {
+  const anchors = () => [...host.querySelectorAll<HTMLAnchorElement>(".page .linkLayer a")];
+  const boxOf = (a: HTMLElement) => [a.style.left, a.style.top, a.style.width, a.style.height];
+  /** A promise the test settles by hand. */
+  const later = <T,>() => {
+    let resolve!: (v: T) => void, reject!: (e: unknown) => void;
+    const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
+    return { promise, resolve, reject };
+  };
+
+  it("with no onLink, never reads annotations and draws no link layer", async () => {
+    const { at, el, getAnnotations } = setup();
+    await act(async () => { at(1); });
+    await flush();
+    expect(getAnnotations).not.toHaveBeenCalled();
+    expect(host.querySelector(".linkLayer")).toBeNull();
+    expect([...el().children].map((c) => c.tagName.toLowerCase() + (c.className ? `.${c.className}` : ""))).toEqual(["canvas", "div.textLayer"]);
+  });
+
+  it("with onLink, reads annotations once and draws the links after the text layer; a click reports the target", async () => {
+    const { at, el, getAnnotations } = setup();
+    const onLink = vi.fn();
+    await act(async () => { at(1, { onLink }); });
+    await flush();
+    expect(getAnnotations).toHaveBeenCalledTimes(1);
+    const kids = [...el().children];
+    expect(kids.indexOf(el().querySelector(".linkLayer")!)).toBe(kids.indexOf(el().querySelector(".textLayer")!) + 1);
+    expect(anchors()).toHaveLength(1);
+    expect(anchors()[0]!.title).toBe("https://example.com/");
+    // [10, 30, 60, 60] on a 100 × 150 page, y up: 10% in, (150 - 60) / 150 = 60% down, 50% wide, 20% tall.
+    expect(boxOf(anchors()[0]!)).toEqual(["10%", "60%", "50%", "20%"]);
+    await act(async () => { anchors()[0]!.click(); });
+    expect(onLink).toHaveBeenCalledTimes(1);
+    expect(onLink).toHaveBeenCalledWith({ kind: "url", url: "https://example.com/" });
+  });
+
+  it("follows zoom and rotation without reading annotations again; a new gen reads them again", async () => {
+    const { at, getAnnotations } = setup();
+    const onLink = vi.fn();
+    await act(async () => { at(1, { onLink }); });
+    await flush();
+    await act(async () => { at(2.5, { onLink }); });
+    await flush();
+    expect(boxOf(anchors()[0]!)).toEqual(["10%", "60%", "50%", "20%"]);
+    // Turned 90° clockwise the page is 150 × 100: x' = y, y' = x.
+    await act(async () => { at(2.5, { onLink, rotation: 90 }); });
+    await flush();
+    expect(boxOf(anchors()[0]!)).toEqual(["20%", "10%", "20%", "50%"]);
+    // 180°: x' = w - x, y' = y.
+    await act(async () => { at(1, { onLink, rotation: 180 }); });
+    await flush();
+    expect(boxOf(anchors()[0]!)).toEqual(["40%", "20%", "50%", "20%"]);
+    // 270°: x' = h - y, y' = w - x, so the corners come back reversed.
+    await act(async () => { at(1, { onLink, rotation: 270 }); });
+    await flush();
+    expect(boxOf(anchors()[0]!)).toEqual(["60%", "40%", "20%", "50%"]);
+    expect(getAnnotations).toHaveBeenCalledTimes(1);
+
+    await act(async () => { at(1, { onLink, gen: 2 }); });
+    await flush();
+    expect(getAnnotations).toHaveBeenCalledTimes(2);
+    expect(anchors()).toHaveLength(1);
+  });
+
+  it("does not read annotations while the page is not live", async () => {
+    const { at, getAnnotations } = setup();
+    const onLink = vi.fn();
+    await act(async () => { at(1, { onLink, live: false }); });
+    await flush();
+    expect(getAnnotations).not.toHaveBeenCalled();
+    await act(async () => { at(1, { onLink }); });
+    await flush();
+    expect(getAnnotations).toHaveBeenCalledTimes(1);
+    await act(async () => { at(1, { onLink, live: false }); });
+    await act(async () => { at(1, { onLink }); });
+    await flush();
+    expect(getAnnotations).toHaveBeenCalledTimes(1);
+    expect(anchors()).toHaveLength(1);
+  });
+
+  it("draws no layer when annotations reject or are not a list, and leaves the page as it was", async () => {
+    for (const bad of [() => Promise.reject(new Error("bad annotations")), async () => ({ length: 1 }) as never, async () => null as never]) {
+      const { at, el, draws, getAnnotations } = setup();
+      getAnnotations.mockImplementation(bad);
+      await act(async () => { at(1, { onLink: vi.fn() }); });
+      await flush();
+      draws[0]!.finish();
+      await flush();
+      expect(getAnnotations).toHaveBeenCalledTimes(1);
+      expect(host.querySelector(".linkLayer")).toBeNull();
+      expect(el().querySelector(".textLayer")).not.toBeNull();
+      expect(el().classList.contains("drawn")).toBe(true);
+      // Neither a rotation nor leaving and coming back asks again for the same generation.
+      await act(async () => { at(1, { onLink: vi.fn(), rotation: 90 }); });
+      await act(async () => { at(1, { onLink: vi.fn(), rotation: 90, live: false }); });
+      await act(async () => { at(1, { onLink: vi.fn(), rotation: 90 }); });
+      await flush();
+      expect(getAnnotations).toHaveBeenCalledTimes(1);
+      render(null, host);
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("drops a result that arrives after the page stops being live, changes gen or unmounts", async () => {
+    const { at, getAnnotations } = setup();
+    const onLink = vi.fn();
+    const first = later<PdfAnnotation[]>();
+    getAnnotations.mockImplementationOnce(() => first.promise);
+    await act(async () => { at(1, { onLink }); });
+    await act(async () => { at(1, { onLink, live: false }); });
+    await act(async () => { first.resolve([{ subtype: "Link", rect: [0, 0, 10, 10], url: "https://stale.example/" }]); });
+    await flush();
+    expect(host.querySelector(".linkLayer")).toBeNull();
+
+    const second = later<PdfAnnotation[]>();
+    getAnnotations.mockImplementationOnce(() => second.promise);
+    await act(async () => { at(1, { onLink }); });
+    await act(async () => { at(1, { onLink, gen: 2 }); });
+    await flush();
+    await act(async () => { second.resolve([{ subtype: "Link", rect: [0, 0, 10, 10], url: "https://stale.example/" }]); });
+    await flush();
+    expect(anchors().map((a) => a.title)).toEqual(["https://example.com/"]);
+
+    const third = later<PdfAnnotation[]>();
+    getAnnotations.mockImplementationOnce(() => third.promise);
+    await act(async () => { at(1, { onLink, gen: 3 }); });
+    render(null, host);
+    await act(async () => { third.resolve([{ subtype: "Link", rect: [0, 0, 10, 10], url: "https://stale.example/" }]); });
+    await flush();
+    expect(host.innerHTML).toBe("");
   });
 });
