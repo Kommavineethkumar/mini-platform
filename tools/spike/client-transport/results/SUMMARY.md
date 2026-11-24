@@ -92,6 +92,19 @@ with the task's scratch notes (not committed). Tunnel hostnames, pairing codes a
 Run 3 tallied 6 PASS, 3 FAIL, 1 NOT RUN. Its line 4 failed as worded, not as a defect: a 5 s silence is shorter than the link's 12 s dead-peer timeout, so the badge
 never left "connected"; the brief for run 4 uses a 15 s cut. No new defect was found in run 4.
 
+### Defects and their fixes
+
+| Defect | What it was | Fixed in |
+|---|---|---|
+| D1 | A remote window's first load showed the no-token page instead of waiting for the connection. | 62b04dfd |
+| D2 | The saved credential's key store name did not work on every key store. | 44a66a50 |
+| D3 | A failed add used up the pairing code. | 44a66a50 |
+| D4 | An app's sandboxed (null-origin) page could not load through a remote window's endpoint. | 8adcf8b5 |
+| D5 | A remote window's pane layout was keyed by the per-launch Relay session, so a relaunch lost it. | 928a9dae, 17f58808, de421578 |
+| D6 | A headless server never emitted `notification.shown`, so its clients raised no native notice. | 0617e4b4, 1de2d46d |
+| D7 | Forgetting a remembered device did not revoke the Relay session redeemed with it. | 7121f4c2 |
+| D8 | A revoked or mismatched environment's window showed "Trying again" instead of saying so. | 1034678d |
+
 ## Built transport (Task 16)
 
 The "built" column is the shipped transport, measured with `real.mjs` (client 8adcf8b5, same session script, same

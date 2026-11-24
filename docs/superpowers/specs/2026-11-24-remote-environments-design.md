@@ -227,8 +227,8 @@ What was decided, as built (recorded after the walk-through and the measurements
 
 - **Stable origin.** Each environment gets a fixed port from 7430 to 7499 when it is added, stored in its record in
   `environments.json` (`environments/store.rs`); its window's origin is `http://127.0.0.1:<port>` on every launch.
-  `localStorage` survives a relaunch (walk-through line 5). The pane layout does not, because it is keyed by the
-  per-launch Relay session rather than the environment (defect D5, open).
+  `localStorage` survives a relaunch (walk-through line 5). The pane layout does too: it is kept on this device under
+  the environment, not the per-launch Relay session (defect D5, fixed in 928a9dae and 17f58808; line 5 PASS in run 4).
 - **Module reuse.** The link is a new module, `relay/link/` (`frame.rs`, `mux.rs`, `server.rs`); the server end runs
   each stream through the same guarded router as the tunnel and reuses `relay/rpc.rs`'s socket caller for dispatch.
 - **Frame layout and compression.** A 9-byte header (`u8` type, `u32` stream, `u32` length) then the payload; one
@@ -238,8 +238,9 @@ What was decided, as built (recorded after the walk-through and the measurements
   has no TLS bytes in it). That is under the 15% line, so zstd is not proposed.
 - **File picking.** A remote window says paths are the server's and refuses a drop from this computer. `files.pick`
   is internal to the server's hosts (the Chromium pack's file chooser), and a headless server reports `host.webview`
-  unavailable (`headless`), as it does to a Relay browser session. Neither was exercised from a remote app: the four
-  apps used do not reach them (walk-through line 9, not run).
+  unavailable (`headless`), as it does to a Relay browser session. Walk-through line 9 (run 4): `host.webview` PASS on
+  a headless server, pages opening in the shell's embedded frame ("Preview mode"); the file chooser NOT RUN, as it
+  needs a desktop server with `browser-chromium`.
 - **Native bridge with a newer server shell.** The desktop answers a message type it does not know with an error
   ("Unknown message type.", `mini-desktop/src/ipc.rs`) rather than dropping or crashing; a host API version mismatch
   ends the link in a final `Mismatch` state that says which side to update.
@@ -261,3 +262,11 @@ Still open, with the built numbers:
 - **The Agent's first text on the poor link.** 15.5 to 17.5 s with the built transport (5.6 to 5.8 s on home), against
   about 12 s in every spike transport. Part of the rise is the real path (terminal echo rose from 170 to about 213 ms
   median); the 65 to 80 round trips before the first text are still not traced.
+
+## Known limits at merge
+
+- A null-origin page (an app's sandboxed frame) can read a server's app files through the client endpoint without
+  a token. Open: the decision is pending with the owner.
+- A remote server's shell runs in a desktop window with the full desktop bridge, as the local shell does.
+- Walk-through line 8 (a server notification raised natively on the client) needs `notifications.enabled` on a
+  headless server; it is off by default.
