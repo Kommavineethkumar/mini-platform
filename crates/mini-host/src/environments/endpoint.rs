@@ -102,6 +102,8 @@ pub struct Endpoint {
 
 struct Inner {
     port: u16,
+    /// The environment's name, for the page a window gets while the server cannot be reached.
+    name: String,
     window_token: String,
     link: LinkClient,
     files: Arc<dyn LocalFiles>,
@@ -153,6 +155,7 @@ impl Endpoint {
         let (stop, stopping) = watch::channel(false);
         let inner = Arc::new(Inner {
             port,
+            name: env.name.clone(),
             window_token: window_token(),
             link,
             files,
@@ -247,6 +250,19 @@ async fn route(inner: Arc<Inner>, request: Request) -> Response {
         if let Some(response) = inner.files.get(path).await {
             return local_file(&inner, response);
         }
+        // The shell's files are kept per server build, which only the server's hello names: a
+        // window that loads before the link's first hello (a launch, a switch) waits for it
+        // rather than getting the no-token answer, which nothing would retry.
+        if token.is_none() && !under(path, "/apps") && inner.link.server().is_none() {
+            let navigation = is_navigation(&request);
+            let deadline = Instant::now() + inner.open_wait;
+            if inner.link.session_by(deadline).await.is_err() {
+                return unreachable(&inner, navigation);
+            }
+            if let Some(response) = inner.files.get(path).await {
+                return local_file(&inner, response);
+            }
+        }
     }
     match token {
         Some(token) => forward(inner, request, token, websocket).await,
@@ -273,6 +289,59 @@ fn local_file(inner: &Inner, response: Response) -> Response {
 
 fn unauthorized() -> Response {
     (StatusCode::UNAUTHORIZED, UNAUTHORIZED).into_response()
+}
+
+/// Whether the window is loading a page (rather than a script, a style or a fetch).
+fn is_navigation(request: &Request) -> bool {
+    request.uri().path() == "/"
+        || request
+            .headers()
+            .get_all(header::ACCEPT)
+            .iter()
+            .filter_map(|value| value.to_str().ok())
+            .any(|value| value.to_ascii_lowercase().contains("text/html"))
+}
+
+/// The answer to a shell request when the server could not be reached in time, or cannot be by
+/// waiting: a navigation gets a page that keeps trying, and offers the window's own computer
+/// when the desktop's bridge is there; anything else a bare `503`.
+fn unreachable(inner: &Inner, navigation: bool) -> Response {
+    let no_store = [(header::CACHE_CONTROL, "no-store")];
+    if !navigation {
+        return (StatusCode::SERVICE_UNAVAILABLE, no_store).into_response();
+    }
+    let name = html_escape(&inner.name);
+    let page = format!(
+        r#"<!doctype html>
+<html><head><meta charset="utf-8"><meta http-equiv="refresh" content="3"><title>Can't reach {name}</title>
+<style>body{{font:15px -apple-system,system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;margin:0;gap:12px;color:#555}}button{{font:inherit}}</style>
+</head><body><p>Can't reach {name}. Trying again…</p><button id="local" hidden>Use this computer instead</button>
+<script>(function(){{var w=window,b=document.getElementById("local");if(!(w.__MINI__&&w.ipc&&w.ipc.postMessage))return;b.hidden=false;b.onclick=function(){{try{{w.ipc.postMessage(JSON.stringify({{type:"environment.switch",id:"local"}}));}}catch(e){{}}}};}})();</script>
+</body></html>
+"#
+    );
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        no_store,
+        [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+        page,
+    )
+        .into_response()
+}
+
+fn html_escape(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => escaped.push_str("&amp;"),
+            '<' => escaped.push_str("&lt;"),
+            '>' => escaped.push_str("&gt;"),
+            '"' => escaped.push_str("&quot;"),
+            '\'' => escaped.push_str("&#39;"),
+            c => escaped.push(c),
+        }
+    }
+    escaped
 }
 
 impl Inner {
@@ -1730,5 +1799,140 @@ mod tests {
         env.port = port;
         let again = Endpoint::bind(&env, link, Arc::new(NoFiles), local_api()).await;
         assert!(again.is_ok(), "the port is free again");
+    }
+
+    /// The shell's files as the cache serves them: only once the link has had the server's
+    /// hello. Signals each time it is asked.
+    struct ShellFiles {
+        link: LinkClient,
+        asked: Notify,
+    }
+
+    impl LocalFiles for ShellFiles {
+        fn get<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Option<Response>> {
+            Box::pin(async move {
+                self.asked.notify_one();
+                self.link.server()?;
+                Some("the index".into_response())
+            })
+        }
+    }
+
+    /// A window opened while its server cannot be reached: the link has had no hello, as when
+    /// a window is restored on a remote environment at launch. The endpoint names the
+    /// environment `name`.
+    async fn window_before_hello(name: &str, open_wait: Duration) -> (Window, Arc<ShellFiles>) {
+        let mut s = server().await;
+        s.stop().await;
+        let link = LinkClient::start(s.env.clone(), s.store.clone());
+        let files = Arc::new(ShellFiles {
+            link: link.clone(),
+            asked: Notify::new(),
+        });
+        let mut env = s.env.clone();
+        env.name = name.to_owned();
+        let endpoint =
+            Endpoint::bind_waiting(&env, link.clone(), files.clone(), local_api(), open_wait)
+                .await
+                .unwrap_or_else(|_| panic!("the endpoint binds"));
+        let http = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap();
+        let w = Window {
+            s,
+            link,
+            endpoint,
+            http,
+        };
+        (w, files)
+    }
+
+    #[tokio::test]
+    async fn a_shell_request_made_before_the_links_hello_is_served_once_the_link_connects() {
+        let (mut w, files) = window_before_hello(NAME, OPEN_WAIT).await;
+        let request = tokio::spawn(
+            w.http
+                .get(w.url("/"))
+                .header(header::ACCEPT, "text/html")
+                .send(),
+        );
+        bounded("the endpoint asks for the file", files.asked.notified()).await;
+        assert!(w.link.server().is_none(), "the link has had no hello yet");
+        w.s.start().await;
+        let response = bounded("a response", request).await.unwrap().unwrap();
+        assert_eq!(response.status(), 200);
+        assert_eq!(text(response).await, "the index");
+    }
+
+    #[tokio::test]
+    async fn a_shell_request_gets_the_retry_page_when_the_link_never_connects() {
+        let (w, _files) = window_before_hello("<Studio & \"co\">'", SHORT_WAIT).await;
+        let response = w.get("/", None).await;
+        assert_eq!(response.status(), 503);
+        let headers = response.headers().clone();
+        assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+        let page = text(response).await;
+        assert!(
+            page.contains("Can't reach &lt;Studio &amp; &quot;co&quot;&gt;&#39;. Trying again…"),
+            "{page}"
+        );
+        assert!(
+            page.contains(r#"<meta http-equiv="refresh" content="3">"#),
+            "{page}"
+        );
+        assert!(!page.contains("<Studio"), "the name is escaped: {page}");
+        assert!(
+            !page.contains(w.endpoint.window_token()),
+            "no token in the page"
+        );
+        let server = reqwest::Url::parse(&w.s.env.address).unwrap();
+        let server = server.host_str().unwrap();
+        assert!(!page.contains(server), "no server address in the page");
+        // A navigation elsewhere than `/` is one too when it asks for HTML.
+        let response = bounded(
+            "a response",
+            w.http
+                .get(w.url("/settings/general"))
+                .header(header::ACCEPT, "text/html,application/xhtml+xml")
+                .send(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(response.status(), 503);
+        assert!(text(response).await.contains("Trying again…"));
+    }
+
+    #[tokio::test]
+    async fn a_non_navigation_request_gets_a_plain_503_when_the_link_never_connects() {
+        let (w, _files) = window_before_hello(NAME, SHORT_WAIT).await;
+        let response = bounded(
+            "a response",
+            w.http
+                .get(w.url("/assets/index-abc.js"))
+                .header(header::ACCEPT, "*/*")
+                .send(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(response.status(), 503);
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        assert!(text(response).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_token_less_request_for_an_api_path_is_still_401_with_the_link_up() {
+        let w = window().await;
+        // Neither waits: with the link up, a token-less request the cache cannot answer is
+        // refused at once.
+        for path in ["/api/v1/status", "/"] {
+            let request = w.http.get(w.url(path)).send();
+            let response = timeout(OPEN_WAIT / 2, request)
+                .await
+                .expect("an answer without waiting for the link")
+                .unwrap();
+            assert_eq!(response.status(), 401, "{path}");
+            assert_eq!(text(response).await, LOCAL_401, "{path}");
+        }
     }
 }
