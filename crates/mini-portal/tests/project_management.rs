@@ -358,6 +358,8 @@ fn project_updates_redact_secrets_and_stream_only_to_project_members() {
     let c = crew(&p);
     let project = format!("/projects/{}", c.w.project);
 
+    // the crew's joins are events too (ruling 20); the outsider's check below reads what comes after them
+    let base = p.ok(p.get(&format!("/orgs/{}/events", c.w.org), &c.rahul))["cursor"].as_u64().unwrap();
     let stream = p.sse(&format!("/orgs/{}/events", c.w.org), &c.rahul, None);
     assert_eq!(stream.status, 200);
     assert_eq!(stream.next_event(WAIT).unwrap().event, "ready");
@@ -374,7 +376,7 @@ fn project_updates_redact_secrets_and_stream_only_to_project_members() {
         .unwrap();
     assert_eq!(event[0].json()["scope"]["projectId"], c.w.project);
 
-    let outsider_events = p.ok(p.get(&format!("/orgs/{}/events?since=0", c.w.org), &c.outsider));
+    let outsider_events = p.ok(p.get(&format!("/orgs/{}/events?since={base}", c.w.org), &c.outsider));
     assert!(outsider_events["events"].as_array().unwrap().is_empty());
     let list = p.ok(p.get(&format!("{project}/updates?limit=1"), &c.rahul));
     assert_eq!(list["updates"].as_array().unwrap().len(), 1);

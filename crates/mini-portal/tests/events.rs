@@ -28,12 +28,14 @@ fn live_stream_carries_board_task_policy_and_skill_changes_in_order() {
     let c = crew(&p);
     let org = &c.w.org;
     let ws = format!("/workspaces/{}", c.w.eng);
-    let s = p.sse(&events_path(org), &c.rahul, None);
+    // the crew's joins are events too (ruling 20); this test reads what comes after them
+    let base = head(&p, org, &c.rahul);
+    let s = p.sse(&events_path(org), &c.rahul, Some(&base.to_string()));
     assert_eq!(s.status, 200);
     assert!(s.content_type.starts_with("text/event-stream"), "{}", s.content_type);
     let ready = s.next_event(WAIT).expect("ready");
     assert_eq!(ready.event, "ready");
-    assert_eq!(ready.json()["head"], 0);
+    assert_eq!(ready.json()["head"], base);
     assert_eq!(ready.json()["orgId"], org.as_str());
 
     let t = p.ok(p.post(&format!("{ws}/tasks"), &c.rahul, json!({"title": "Ship it"})));
@@ -55,11 +57,11 @@ fn live_stream_carries_board_task_policy_and_skill_changes_in_order() {
             "policy.published", "skill.published"
         ]
     );
-    // ids are the per-org sequence: 1, 2, 3, …
+    // ids are the per-org sequence, one after another from the head
     let seqs: Vec<u64> = got.iter().map(|f| f.id.as_ref().unwrap().parse().unwrap()).collect();
-    assert_eq!(seqs, (1..=9).collect::<Vec<u64>>());
+    assert_eq!(seqs, (base + 1..=base + 9).collect::<Vec<u64>>());
     let created = got[0].json();
-    assert_eq!(created["seq"], 1);
+    assert_eq!(created["seq"], base + 1);
     assert_eq!(created["type"], "task.created");
     assert_eq!(created["orgId"], org.as_str());
     assert_eq!(created["target"], json!({"kind": "task", "id": id}));
@@ -77,50 +79,51 @@ fn poll_and_resume_cursors_replay_exactly_the_missed_events() {
     let c = crew(&p);
     let org = &c.w.org;
     let ws = format!("/workspaces/{}", c.w.eng);
-    // no cursor: nothing to replay, the response says where "now" is
+    // no cursor: nothing to replay, the response says where "now" is (after the crew's joins, which are events too)
     let now = p.ok(p.get(&events_path(org), &c.rahul));
-    assert_eq!((now["events"].as_array().unwrap().len(), now["cursor"].as_u64()), (0, Some(0)));
+    let b = now["cursor"].as_u64().unwrap();
+    assert_eq!(now["events"].as_array().unwrap().len(), 0);
 
     for n in 1..=4 {
         p.ok(p.post(&format!("{ws}/tasks"), &c.rahul, json!({"title": format!("task {n}")})));
     }
     marker(&p, &c, "skill-a");
-    let all = p.ok(p.get(&format!("{}?since=0", events_path(org)), &c.rahul));
+    let all = p.ok(p.get(&format!("{}?since={b}", events_path(org)), &c.rahul));
     assert_eq!(poll_types(&all), ["task.created", "task.created", "task.created", "task.created", "skill.published"]);
-    assert_eq!((all["cursor"].as_u64(), all["head"].as_u64(), all["hasMore"].as_bool()), (Some(5), Some(5), Some(false)));
+    assert_eq!((all["cursor"].as_u64(), all["head"].as_u64(), all["hasMore"].as_bool()), (Some(b + 5), Some(b + 5), Some(false)));
     assert_eq!(all["resync"], false);
     assert!(all["epoch"].as_i64().unwrap() > 0);
 
     // paging: limit 2 moves the cursor by two and says there is more
-    let page1 = p.ok(p.get(&format!("{}?since=0&limit=2", events_path(org)), &c.rahul));
+    let page1 = p.ok(p.get(&format!("{}?since={b}&limit=2", events_path(org)), &c.rahul));
     assert_eq!(page1["events"].as_array().unwrap().len(), 2);
-    assert_eq!((page1["cursor"].as_u64(), page1["hasMore"].as_bool()), (Some(2), Some(true)));
+    assert_eq!((page1["cursor"].as_u64(), page1["hasMore"].as_bool()), (Some(b + 2), Some(true)));
     let page2 = p.ok(p.get(&format!("{}?since={}&limit=10", events_path(org), page1["cursor"]), &c.rahul));
-    assert_eq!(page2["events"][0]["seq"], 3);
+    assert_eq!(page2["events"][0]["seq"], b + 3);
     assert_eq!(page2["events"].as_array().unwrap().len(), 3);
     assert_eq!(page2["hasMore"], false);
     // caught up: an empty page, cursor unchanged
-    let idle = p.ok(p.get(&format!("{}?since=5", events_path(org)), &c.rahul));
-    assert_eq!((idle["events"].as_array().unwrap().len(), idle["cursor"].as_u64()), (0, Some(5)));
+    let idle = p.ok(p.get(&format!("{}?since={}", events_path(org), b + 5), &c.rahul));
+    assert_eq!((idle["events"].as_array().unwrap().len(), idle["cursor"].as_u64()), (0, Some(b + 5)));
 
     // a cursor from before a restart (ahead of the head) asks for a resync and returns nothing
     let stale = p.ok(p.get(&format!("{}?since=9999", events_path(org)), &c.rahul));
-    assert_eq!((stale["resync"].as_bool(), stale["events"].as_array().unwrap().len(), stale["cursor"].as_u64()), (Some(true), 0, Some(5)));
+    assert_eq!((stale["resync"].as_bool(), stale["events"].as_array().unwrap().len(), stale["cursor"].as_u64()), (Some(true), 0, Some(b + 5)));
 
-    // SSE resumes from Last-Event-ID: only 4 and 5 are replayed, then live events follow
-    let s = p.sse(&events_path(org), &c.rahul, Some("3"));
+    // SSE resumes from Last-Event-ID: only the 4th and 5th are replayed, then live events follow
+    let s = p.sse(&events_path(org), &c.rahul, Some(&(b + 3).to_string()));
     let ready = s.next_event(WAIT).unwrap();
-    assert_eq!((ready.event.as_str(), ready.json()["head"].as_u64(), ready.json()["resync"].as_bool()), ("ready", Some(5), Some(false)));
+    assert_eq!((ready.event.as_str(), ready.json()["head"].as_u64(), ready.json()["resync"].as_bool()), ("ready", Some(b + 5), Some(false)));
     let replay = [s.next_event(WAIT).unwrap(), s.next_event(WAIT).unwrap()];
-    assert_eq!(replay.iter().map(|f| f.id.clone().unwrap()).collect::<Vec<_>>(), ["4", "5"]);
+    assert_eq!(replay.iter().map(|f| f.id.clone().unwrap()).collect::<Vec<_>>(), [(b + 4).to_string(), (b + 5).to_string()]);
     marker(&p, &c, "skill-b");
     let live = s.next_event(WAIT).unwrap();
-    assert_eq!((live.event.as_str(), live.id.as_deref()), ("skill.published", Some("6")));
+    assert_eq!((live.event.as_str(), live.id.as_deref()), ("skill.published", Some((b + 6).to_string().as_str())));
     // `?since=` works for SSE too, and a cursor ahead of the head is a resync
-    let s2 = p.sse(&format!("{}?since=100", events_path(org)), &c.rahul, None);
+    let s2 = p.sse(&format!("{}?since={}", events_path(org), b + 100), &c.rahul, None);
     let frames = [s2.next_event(WAIT).unwrap(), s2.next_event(WAIT).unwrap()];
     assert_eq!(types(&frames), ["ready", "resync"]);
-    assert_eq!(frames[1].json()["head"], 6);
+    assert_eq!(frames[1].json()["head"], b + 6);
 }
 
 #[test]
@@ -132,10 +135,12 @@ fn people_outside_a_workspace_or_project_never_get_its_task_events() {
     let (bob, bob_id) = p.join(&c.w.op, org, "bob@acme.test", "member", &[]);
     p.ok(p.put(&format!("/projects/{}/members", c.w.project), &c.w.op, json!({"members": [{"userId": bob_id, "role": "member"}]})));
 
-    let outsider = p.sse(&events_path(org), &c.outsider, None); // Support only
-    let project_member = p.sse(&events_path(org), &bob, None);
-    let insider = p.sse(&events_path(org), &c.rahul, None); // Engineering
-    let guest = p.sse(&events_path(org), &c.lena, None); // guest in Engineering: may read
+    // the joins above are events too (ruling 20); this test reads the task events that come after them
+    let base = head(&p, org, &c.w.op).to_string();
+    let outsider = p.sse(&events_path(org), &c.outsider, Some(&base)); // Support only
+    let project_member = p.sse(&events_path(org), &bob, Some(&base));
+    let insider = p.sse(&events_path(org), &c.rahul, Some(&base)); // Engineering
+    let guest = p.sse(&events_path(org), &c.lena, Some(&base)); // guest in Engineering: may read
     for s in [&outsider, &project_member, &insider, &guest] {
         assert_eq!(s.next_event(WAIT).unwrap().event, "ready");
     }
@@ -175,7 +180,7 @@ fn people_outside_a_workspace_or_project_never_get_its_task_events() {
     assert_eq!(seen(&guest).len(), 7, "a guest of the workspace reads its board");
 
     // the poll fallback applies the same rules
-    let polled = |t: &str| poll_types(&p.ok(p.get(&format!("{}?since=0", events_path(org)), t)));
+    let polled = |t: &str| poll_types(&p.ok(p.get(&format!("{}?since={base}", events_path(org)), t)));
     assert_eq!(polled(&c.outsider), ["task.created", "skill.published"]);
     assert_eq!(polled(&bob), ["task.created", "task.commented", "appconfig.updated", "board.updated", "skill.published"]);
     assert_eq!(polled(&c.rahul).len(), 7);
@@ -267,9 +272,12 @@ fn admin_only_and_routed_events_reach_only_the_people_who_may_see_them() {
     let c = crew(&p);
     let org = &c.w.org;
     let (sara, _) = p.join(&c.w.op, org, "sara@acme.test", "approver", &[&c.w.eng]);
-    let admin = p.sse(&events_path(org), &c.w.op, None);
-    let approver = p.sse(&events_path(org), &sara, None);
-    let member = p.sse(&events_path(org), &c.rahul, None);
+    // the joins above are events too (ruling 20); this test reads what comes after them
+    let base = head(&p, org, &c.w.op);
+    let after = base.to_string();
+    let admin = p.sse(&events_path(org), &c.w.op, Some(&after));
+    let approver = p.sse(&events_path(org), &sara, Some(&after));
+    let member = p.sse(&events_path(org), &c.rahul, Some(&after));
     for s in [&admin, &approver, &member] {
         assert_eq!(s.next_event(WAIT).unwrap().event, "ready");
     }
@@ -314,8 +322,10 @@ fn admin_only_and_routed_events_reach_only_the_people_who_may_see_them() {
     assert_eq!(decided["data"]["requestId"], id_approver.as_str());
     // a plain member who is not the requester sees none of it
     let (other, _) = p.join(&c.w.op, org, "nina@acme.test", "member", &[&c.w.eng]);
-    let polled = p.ok(p.get(&format!("{}?since=0", events_path(org)), &other));
-    assert_eq!(poll_types(&polled), ["policy.published", "skill.published"]);
+    let polled = p.ok(p.get(&format!("{}?since={base}", events_path(org)), &other));
+    let polled = poll_types(&polled);
+    // after those: her own join, which every member of the org may read
+    assert_eq!(polled, ["policy.published", "skill.published", "invite.accept"]);
     let device_event = p.ok(p.get(&format!("{}?since=0", events_path(org)), &c.w.op));
     let pending = device_event["events"].as_array().unwrap().iter().find(|e| e["type"] == "device.pending").unwrap();
     assert_eq!(pending["data"]["deviceId"], device_id.as_str());
@@ -381,4 +391,78 @@ fn shutdown_ends_open_streams_instead_of_hanging() {
     p.rt.block_on(portal.shutdown());
     assert!(started.elapsed() < Duration::from_secs(5), "graceful shutdown finished despite an open stream");
     assert!(s.ended(WAIT), "the stream was closed by the server");
+}
+
+/// The org's event head now, as `token` sees it: the cursor to poll what comes next from.
+fn head(p: &TestPortal, org: &str, token: &str) -> u64 {
+    p.ok(p.get(&events_path(org), token))["cursor"].as_u64().unwrap()
+}
+
+/// The events `token` may see after `since` (the JSON poll applies the same visibility as the live stream).
+fn seen_after(p: &TestPortal, org: &str, token: &str, since: u64) -> Vec<Value> {
+    p.ok(p.get(&format!("{}?since={since}&limit=500", events_path(org)), token))["events"].as_array().unwrap().clone()
+}
+
+fn kinds_in(events: &[Value], areas: &[&str]) -> Vec<String> {
+    events
+        .iter()
+        .map(|e| e["type"].as_str().unwrap().to_string())
+        .filter(|k| areas.iter().any(|a| k.split('.').next() == Some(*a)))
+        .collect()
+}
+
+/// Ruling 20 b, e, f: member changes reach whoever may read the changed list by reloading it (the org's people: every
+/// member; a workspace's or project's members: who can see it; the invite list: org owners and admins), carry only ids,
+/// and a removed member gets nothing more.
+#[test]
+fn member_and_invite_changes_reach_only_the_readers_of_the_list_they_change() {
+    let p = start();
+    let c = crew(&p);
+    let org = &c.w.org;
+    let since = head(&p, org, &c.w.op);
+
+    // bob joins with no workspace (invite.create for admins, invite.accept for the org), then is staffed
+    let (bob, bob_id) = p.join(&c.w.op, org, "bob@acme.test", "member", &[]);
+    p.ok(p.patch(&format!("/orgs/{org}/members/{}", c.rahul_id), &c.w.op, json!({"role": "developer"})));
+    p.ok(p.patch(&format!("/orgs/{org}/members/{bob_id}"), &c.w.op, json!({"title": "Analyst"})));
+    let invite = p.ok(p.post(&format!("/orgs/{org}/invites"), &c.w.op, json!({"email": "carol@acme.test", "role": "member"})));
+    p.ok(p.delete(&format!("/orgs/{org}/invites/{}", invite["invite"]["id"].as_str().unwrap()), &c.w.op));
+    p.ok(p.post(&format!("/workspaces/{}/members", c.w.support), &c.w.op, json!({"userId": bob_id, "role": "member"})));
+    p.ok(p.post(&format!("/projects/{}/members", c.w.project), &c.w.op, json!({"userId": bob_id, "role": "member"})));
+    let bob_saw = seen_after(&p, org, &bob, since);
+    p.ok(p.delete(&format!("/orgs/{org}/members/{bob_id}"), &c.w.op));
+
+    let areas = ["member", "invite", "workspace", "project"];
+    let admin = seen_after(&p, org, &c.w.op, since);
+    assert_eq!(
+        kinds_in(&admin, &areas),
+        ["invite.create", "invite.accept", "member.role", "member.update", "invite.create", "invite.revoke", "workspace.members", "project.members", "member.remove"],
+        "an org admin reads every list"
+    );
+    // olga (member, Support): the org's people and Support's members; no invites, no Engineering project
+    assert_eq!(
+        kinds_in(&seen_after(&p, org, &c.outsider, since), &areas),
+        ["invite.accept", "member.role", "member.update", "workspace.members", "member.remove"]
+    );
+    // rahul (Engineering): the org's people and the Engineering project's members; no invites, not Support's members
+    assert_eq!(
+        kinds_in(&seen_after(&p, org, &c.rahul, since), &areas),
+        ["invite.accept", "member.role", "member.update", "project.members", "member.remove"]
+    );
+    // bob, while a member, read what he could; once removed he cannot read the org's events at all
+    assert_eq!(kinds_in(&bob_saw, &areas), ["invite.accept", "member.role", "member.update", "workspace.members", "project.members"]);
+    assert_eq!(p.get(&format!("{}?since={since}", events_path(org)), &bob).0, 401, "removal revokes his tokens");
+
+    // only the kind and the scope's ids travel: no names, emails, roles or titles
+    for e in admin.iter().filter(|e| areas.iter().any(|a| e["type"].as_str().unwrap().starts_with(&format!("{a}.")))) {
+        assert_eq!(e["data"], json!({}), "{e}");
+    }
+    let text = serde_json::to_string(&admin).unwrap();
+    for secret in ["carol@acme.test", "bob@acme.test", "Analyst", "developer"] {
+        assert!(!text.contains(secret), "{secret} in {text}");
+    }
+    let ws_event = admin.iter().find(|e| e["type"] == "workspace.members").unwrap();
+    assert_eq!(ws_event["scope"], json!({"kind": "workspace", "workspaceId": c.w.support}));
+    let project_event = admin.iter().find(|e| e["type"] == "project.members").unwrap();
+    assert_eq!(project_event["scope"], json!({"kind": "project", "projectId": c.w.project, "workspaceId": c.w.eng}));
 }

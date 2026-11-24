@@ -259,9 +259,9 @@ async function main() {
     { screen: "Shared", scope: "snapshots", expect: "live", open: (f) => go(f, "Shared and skills"),
       change: async () => { const t = uniq("Live shared report"); await A("POST", `/orgs/${alice.org}/snapshots`, { title: t, kind: "report", content: "numbers", visibility: "org" }); return t; },
       shown: (f, t) => f.getByText(t) },
-    // The Portal's event feed (crates/mini-portal/src/events.rs) carries no member or invite events, so the host never
-    // hears that someone joined: People shows them only after a navigation.
-    { screen: "People", scope: "members", expect: "after-navigation", open: (f) => go(f, "People"),
+    // A join is an `invite.accept` event for every member of the org (crates/mini-portal/src/events.rs, ruling 20), which
+    // the host maps to `members`: People shows the new member live.
+    { screen: "People", scope: "members", expect: "live", open: (f) => go(f, "People"),
       change: async () => {
         const name = uniq("Bob").replace(" ", "-"), email = `${name.toLowerCase()}@portal-live-e2e.test`;
         const bob = await pcall(fp, "POST", "/auth/register", null, { email, name, password: secret(randomBytes(12).toString("base64url")) });
@@ -270,9 +270,9 @@ async function main() {
         return name;
       },
       shown: (f, t) => f.getByText(t) },
-    // Blocked-decision events reach no one but the audit log (events.rs), so the host is never told: the list on
-    // Approvals shows a new blocked decision only after a navigation.
-    { screen: "Approvals (blocked decisions)", scope: "tasks", expect: "after-navigation", open: (f) => go(f, "Approvals"),
+    // A registered decision is an event for the readers of the requesting and deciding workspaces (events.rs, ruling 20),
+    // which the host maps to `tasks`: the list on Approvals shows it live.
+    { screen: "Approvals (blocked decisions)", scope: "tasks", expect: "live", open: (f) => go(f, "Approvals"),
       change: async () => {
         const wo = `wo-${run}-${++n}`, ref = `dec-${run}-${n}`;
         await A("PUT", `/orgs/${alice.org}/work-orders/${wo}/escalation-owners`, { requesterWorkspaceId: ws, deciderWorkspaceId: ops, primaryUserId: alice.user });
@@ -320,8 +320,6 @@ async function main() {
     await trigger();
     return { shownBeforeTrigger: before !== null, liveMs: await shownWithin(loc, LIVE_MS, t0), framesNavigated: navs.filter((x) => x.t >= t0).length };
   };
-  // A project change: `project.updated` reaches the host and maps to `tasks` and `tree` (crates/mini-host/src/portal.rs).
-  const touchProject = () => A("PATCH", `/projects/${proj}`, { description: uniq("touched") });
   const agentRequest = () => A("POST", `/orgs/${alice.org}/agent-requests`, { summary: uniq("Live agent request") });
 
   // Mentions inbox (sections/CollaborationInbox.tsx, on Home): Bob assigns Alice a task; the inbox row reads
@@ -345,46 +343,45 @@ async function main() {
     return extra.inbox;
   });
 
-  // Blocked decisions (sections/BlockedEscalation.tsx, on Approvals and on Home): their own events never reach the host
-  // (the People/Approvals case above). The list declares `tasks`, so the next task change in the org brings a waiting
-  // decision in. Today's behaviour: not shown until a flush of a scope it declares.
-  await check(`Approvals, blocked decisions: a decision not shown on its own shows within ${LIVE_MS} ms of a task change`, async () => {
+  // Blocked decisions (sections/BlockedEscalation.tsx, on Approvals and on Home): registering a decision is itself an
+  // event for the readers of both workspaces (ruling 20), mapped to `tasks`, which the list declares. Nothing else
+  // changes in the org: the decision must arrive on its own event, not on a task change.
+  await check(`Approvals, blocked decisions: a decision shows within ${LIVE_MS} ms of being registered, with no other change`, async () => {
     const f = await open();
     await go(f, "Approvals");
     await quiet();
     const wo = `wo-${run}-${++n}`, ref = `dec-${run}-${n}`;
     await A("PUT", `/orgs/${alice.org}/work-orders/${wo}/escalation-owners`, { requesterWorkspaceId: ws, deciderWorkspaceId: ops, primaryUserId: alice.user });
-    await A("POST", `/orgs/${alice.org}/work-orders/${wo}/decisions`, { decisionRef: ref, kind: "approval", deadlineAt: Date.now() + 3600000 });
-    extra.blockedDecisions = await afterTrigger(f.getByText(ref, { exact: true }), () => A("POST", `/workspaces/${ws}/tasks`, { title: uniq("Trigger task") }));
-    must(!extra.blockedDecisions.shownBeforeTrigger, `the decision was shown within ${LIVE_MS} ms on its own; blocked-decision events now reach the host`);
-    must(extra.blockedDecisions.liveMs !== null, `the decision was not shown within ${LIVE_MS} ms of the task change`);
+    extra.blockedDecisions = await afterTrigger(f.getByText(ref, { exact: true }), () =>
+      A("POST", `/orgs/${alice.org}/work-orders/${wo}/decisions`, { decisionRef: ref, kind: "approval", deadlineAt: Date.now() + 3600000 }));
+    must(!extra.blockedDecisions.shownBeforeTrigger, `the decision was shown before it was registered`);
+    must(extra.blockedDecisions.liveMs !== null, `the decision was not shown within ${LIVE_MS} ms of being registered`);
     must(extra.blockedDecisions.framesNavigated === 0, `${extra.blockedDecisions.framesNavigated} frame navigation(s) during the change`);
     return extra.blockedDecisions;
   });
 
-  // Session reloads (session.tsx useBoot): on a `tree` flush the session reloads the org, people and badges. The sidebar's
-  // Approvals badge counts pending agent requests; `agent_request.*` events reach the host but map to no scope
-  // (crates/mini-host/src/portal.rs effects_of), so a new request shows on the next tree/catalog/members/policy flush or
-  // the 60 s badge timer. `shownBeforeTrigger` records whether that timer happened to fire first.
-  await check(`session: a pending agent request shows in the sidebar's Approvals badge within ${LIVE_MS} ms of a project change`, async () => {
+  // Session reloads (session.tsx useBoot): on a `members` flush the session reloads the org, people and badges. The
+  // sidebar's Approvals badge counts pending agent requests, and `agent_request.*` maps to `members`
+  // (crates/mini-host/src/portal.rs effects_of): the request itself moves the badge, before the 60 s badge timer.
+  await check(`session: a new agent request shows in the sidebar's Approvals badge within ${LIVE_MS} ms, with no other change`, async () => {
     const f = await open();
     await quiet();
-    await agentRequest();
-    extra.session = await afterTrigger(f.getByRole("button", { name: /^Approvals\s*1$/ }), touchProject);
-    must(extra.session.liveMs !== null, `the Approvals badge did not read 1 within ${LIVE_MS} ms of the project change`);
+    extra.session = await afterTrigger(f.getByRole("button", { name: /^Approvals\s*1$/ }), agentRequest);
+    must(!extra.session.shownBeforeTrigger, `the Approvals badge read 1 before the request was made`);
+    must(extra.session.liveMs !== null, `the Approvals badge did not read 1 within ${LIVE_MS} ms of the request`);
     must(extra.session.framesNavigated === 0, `${extra.session.framesNavigated} frame navigation(s) during the change`);
     return extra.session;
   });
 
   // The island in the shell's top bar: Portal sets its text with mini.ui.island from the same session reload. (Portal's
   // own `island` view, src/Island.tsx, is never mounted by the shell: see docs/release/open-items.md.)
-  await check(`island: the shell's top-bar island shows the new approval count within ${LIVE_MS} ms of a project change`, async () => {
+  await check(`island: the shell's top-bar island shows the new approval count within ${LIVE_MS} ms, with no other change`, async () => {
     await open();
     await quiet();
-    await agentRequest();
     const island = page.locator("button.island", { hasText: /2 approvals/ }).or(page.locator('button.island[aria-label*="2 approvals"]'));
-    extra.island = await afterTrigger(island, touchProject);
-    must(extra.island.liveMs !== null, `the island did not read "2 approvals" within ${LIVE_MS} ms of the project change`);
+    extra.island = await afterTrigger(island, agentRequest);
+    must(!extra.island.shownBeforeTrigger, `the island read "2 approvals" before the second request was made`);
+    must(extra.island.liveMs !== null, `the island did not read "2 approvals" within ${LIVE_MS} ms of the request`);
     must(extra.island.framesNavigated === 0, `${extra.island.framesNavigated} frame navigation(s) during the change`);
     return extra.island;
   });

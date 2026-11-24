@@ -43,7 +43,7 @@ pub enum Audience {
     Workspace(String),
     /// Anyone who can see the project.
     Project(String),
-    /// Org owners and admins (device approval queue).
+    /// Org owners and admins (device approval queue, invite list).
     OrgAdmin,
     /// The people who may decide the request (by the role it was routed to) and its requester.
     AgentRequest {
@@ -500,6 +500,30 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         "snapshot.create" => "snapshot.created",
         "snapshot.revoke" => "snapshot.revoked",
         "snapshot.pin" | "snapshot.unpin" => "snapshot.pinned",
+        // Member and invite events keep their audit names: the host's `effects_of` already reads them that way.
+        "member.role" => "member.role",
+        "member.remove" => "member.remove",
+        "member.offboard" => "member.offboard",
+        "member.update" => "member.update",
+        "member.reports" => "member.reports",
+        "member.auto_join" => "member.auto_join",
+        "invite.create" => "invite.create",
+        "invite.revoke" => "invite.revoke",
+        "invite.accept" => "invite.accept",
+        "workspace.members" => "workspace.members",
+        "project.members" | "project.access_change" => "project.members",
+        "escalation.owners_set" => "escalation.owners_set",
+        "escalation.primary_away" => "escalation.primary_away",
+        "escalation.created" => "escalation.created",
+        "escalation.rerouted" => "escalation.rerouted",
+        "escalation.acknowledged" => "escalation.acknowledged",
+        "decision.registered" => "decision.registered",
+        "decision.resolved" => "decision.resolved",
+        "partner_share.create" => "partner_share.created",
+        "partner_share.revoke" => "partner_share.revoked",
+        "partner_share.open" => "partner_share.opened",
+        "partner_share.pilot" => "partner_share.pilot",
+        "federation.policy" => "federation.policy",
         _ => return Vec::new(),
     };
     let draft = match kind {
@@ -608,6 +632,56 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
                 p,
                 json!({"listingId": a.target_id, "decision": decision, "packageId": detail["packageId"], "version": detail["version"]}),
             )
+        }
+        // Membership, invites, blocked decisions and partner shares (ruling 20): each goes to whoever may read the changed
+        // list by reloading it, through the same permission its read endpoint checks, and says only what kind of change
+        // it was and where (`data` is empty: no names, emails, roles, titles or decision text). A reader refetches.
+        "member.role" | "member.remove" | "member.offboard" | "member.update" | "member.reports" | "member.auto_join"
+        | "invite.accept" => {
+            // the org's people list (`GET /orgs/{org}/members`: `ReadOrg`). A removed member is no longer in it, so the
+            // removal itself does not reach them; their open stream ends at its next re-check.
+            one(org, kind, Audience::Org, None, None, json!({}))
+        }
+        "invite.create" | "invite.revoke" => {
+            // the invite list (`GET /orgs/{org}/invites`: `ManageMembers`, which grants exactly the roles `OrgAdmin` names)
+            one(org, kind, Audience::OrgAdmin, None, None, json!({}))
+        }
+        "workspace.members" => {
+            let w = a.target_id.clone();
+            one(org, kind, Audience::Workspace(w.clone()), Some(w), None, json!({}))
+        }
+        "project.members" => {
+            let p = a.target_id.clone();
+            one(org, kind, Audience::Project(p.clone()), ws, Some(p), json!({}))
+        }
+        "escalation.owners_set"
+        | "escalation.primary_away"
+        | "escalation.created"
+        | "escalation.rerouted"
+        | "escalation.acknowledged"
+        | "decision.registered"
+        | "decision.resolved" => {
+            // A blocked decision is read by whoever can see the requesting or the deciding team
+            // (`blocked_escalation::can_see`): one event per team, so each reader hears of it through a team they see.
+            let mut teams: Vec<&str> =
+                [str_of(detail, "requesterWorkspaceId"), str_of(detail, "deciderWorkspaceId")].into_iter().flatten().collect();
+            teams.dedup();
+            return teams
+                .into_iter()
+                .map(|w| one(org, kind, Audience::Workspace(w.into()), Some(w.into()), None, json!({})))
+                .collect();
+        }
+        "partner_share.created" | "partner_share.revoked" | "partner_share.opened" => {
+            // the sharing org's project only: `federation::share::list` shows a share to who can see its project (and to
+            // its sharer and org admins, who may hear nothing live). The recipient's org is never told through this feed.
+            let Some(p) = project else {
+                return Vec::new();
+            };
+            one(org, kind, Audience::Project(p.clone()), None, Some(p), json!({}))
+        }
+        "partner_share.pilot" | "federation.policy" => {
+            // the pilot switch and the federation policy are read by every member (`ReadOrg`)
+            one(org, kind, Audience::Org, None, None, json!({}))
         }
         _ => return Vec::new(),
     };
@@ -1025,7 +1099,7 @@ mod tests {
     fn only_defined_actions_become_events_and_unscoped_task_events_are_dropped() {
         let hub = EventHub::new();
         hub.publish_audit(&[
-            row(Some("a"), "invite.create", json!({})),
+            row(Some("a"), "auth.logout", json!({})),
             row(Some("a"), "auth.login", json!({})),
             row(None, "task.create", json!({"workspaceId": "ws_1"})),
             row(Some("a"), "task.update", json!({"title": "no scope"})),
@@ -1143,5 +1217,73 @@ mod tests {
             json!({"status": "approved", "orgIds": []})
         ))
         .is_empty());
+    }
+
+    /// Ruling 20: each member, invite, escalation, decision, share and federation event goes to the readers of the list it
+    /// changes, through an existing audience, and carries only its kind and the scope's ids (every other field of the
+    /// audit row, names and text included, stays behind).
+    #[test]
+    fn people_escalation_and_share_events_route_by_scope_and_carry_only_ids() {
+        let secret = json!({"email": "carol@acme.test", "title": "Analyst", "summary": "private text", "recipient": "user:bob@b"});
+        let with = |extra: Value| {
+            let mut d = secret.clone();
+            d.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            d
+        };
+        let routed = |action: &str, target: &str, detail: Value| {
+            let mut r = row(Some("o"), action, detail);
+            r.target_id = target.into();
+            translate(&r).into_iter().map(|d| (d.kind, d.audience, d.workspace_id, d.project_id, d.data)).collect::<Vec<_>>()
+        };
+        let nothing = json!({});
+        for action in ["member.role", "member.remove", "member.offboard", "member.update", "member.reports", "member.auto_join", "invite.accept"] {
+            assert_eq!(routed(action, "usr_2", secret.clone()), [(action, Audience::Org, None, None, nothing.clone())], "{action}");
+        }
+        for action in ["invite.create", "invite.revoke"] {
+            assert_eq!(routed(action, "inv_1", secret.clone()), [(action, Audience::OrgAdmin, None, None, nothing.clone())], "{action}");
+        }
+        assert_eq!(
+            routed("workspace.members", "ws_1", with(json!({"workspaceId": "ws_1"}))),
+            [("workspace.members", Audience::Workspace("ws_1".into()), Some("ws_1".into()), None, nothing.clone())]
+        );
+        for action in ["project.members", "project.access_change"] {
+            assert_eq!(
+                routed(action, "prj_1", with(json!({"workspaceId": "ws_1"}))),
+                [("project.members", Audience::Project("prj_1".into()), Some("ws_1".into()), Some("prj_1".into()), nothing.clone())],
+                "{action}"
+            );
+        }
+        let teams = with(json!({"requesterWorkspaceId": "ws_req", "deciderWorkspaceId": "ws_dec"}));
+        for action in [
+            "escalation.owners_set",
+            "escalation.primary_away",
+            "escalation.created",
+            "escalation.rerouted",
+            "escalation.acknowledged",
+            "decision.registered",
+            "decision.resolved",
+        ] {
+            let team = |w: &str| (action, Audience::Workspace(w.into()), Some(w.to_string()), None, nothing.clone());
+            assert_eq!(routed(action, "bd_1", teams.clone()), [team("ws_req"), team("ws_dec")], "{action}");
+            // a row from before the teams were recorded cannot be routed, so it is not announced
+            assert!(routed(action, "bd_1", secret.clone()).is_empty(), "{action}");
+        }
+        for (action, kind) in [
+            ("partner_share.create", "partner_share.created"),
+            ("partner_share.revoke", "partner_share.revoked"),
+            ("partner_share.open", "partner_share.opened"),
+        ] {
+            assert_eq!(
+                routed(action, "psh_1", with(json!({"projectId": "prj_1"}))),
+                [(kind, Audience::Project("prj_1".into()), None, Some("prj_1".into()), nothing.clone())],
+                "{action}"
+            );
+            assert!(routed(action, "psh_1", secret.clone()).is_empty(), "no project, no event: {action}");
+        }
+        for action in ["partner_share.pilot", "federation.policy"] {
+            assert_eq!(routed(action, "o", secret.clone()), [(action, Audience::Org, None, None, nothing.clone())], "{action}");
+        }
+        // a refused open changes nothing anyone reads
+        assert!(routed("partner_share.open_refused", "psh_1", with(json!({"projectId": "prj_1"}))).is_empty());
     }
 }

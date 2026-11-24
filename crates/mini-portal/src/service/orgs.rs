@@ -1053,7 +1053,9 @@ impl Staffing {
         Ok(())
     }
 
-    fn audit(&self, tx: &mut dyn Tx, user: &User, detail: Value) -> MiniResult<()> {
+    fn audit(&self, tx: &mut dyn Tx, user: &User, mut detail: Value) -> MiniResult<()> {
+        // the workspace a project's member change belongs to travels with its event (events.rs)
+        detail["workspaceId"] = json!(self.workspace_id);
         let kind = match self.scope {
             MemberScope::Workspace => "workspace",
             MemberScope::Project => "project",

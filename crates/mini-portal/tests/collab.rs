@@ -241,6 +241,8 @@ fn ops_and_presence_reach_the_org_feed_for_people_who_can_see_the_scope() {
     let c = crew(&p);
     let org = &c.w.org;
     let events = format!("/orgs/{org}/events");
+    // the crew's joins are events too (ruling 20): the room's first op comes right after them
+    let base = p.ok(p.get(&events, &c.priya))["cursor"].as_u64().unwrap();
     let inside = p.sse(&events, &c.priya, None);
     let outside = p.sse(&events, &c.outsider, None);
     assert_eq!(inside.next_event(WAIT).unwrap().event, "ready");
@@ -267,7 +269,7 @@ fn ops_and_presence_reach_the_org_feed_for_people_who_can_see_the_scope() {
     assert_eq!(peer["cursor"], json!({"x": 1, "y": 2}));
 
     let first = got[1].json();
-    assert_eq!((got[1].id.as_deref(), first["seq"].as_i64(), first["actorId"].as_str()), (Some("1"), Some(1), Some(c.rahul_id.as_str())));
+    assert_eq!((got[1].id.as_deref(), first["seq"].as_i64(), first["actorId"].as_str()), (Some((base + 1).to_string().as_str()), Some(base as i64 + 1), Some(c.rahul_id.as_str())));
     assert_eq!(first["scope"]["kind"], "project");
     assert_eq!((first["data"]["head"].as_i64(), first["data"]["session"].as_str()), (Some(1), Some("s_test")));
     assert_eq!(first["data"]["ops"], json!([{"op": "set", "id": "card_7", "value": {"t": 1}, "seq": 1, "by": c.rahul_id, "at": first["data"]["ops"][0]["at"]}]));
@@ -281,7 +283,7 @@ fn ops_and_presence_reach_the_org_feed_for_people_who_can_see_the_scope() {
     assert_eq!(other.iter().map(|f| f.event.as_str()).collect::<Vec<_>>(), vec!["skill.published"]);
 
     // poll: ops are replayable, presence is not; neither is audited
-    let poll = p.ok(p.get(&format!("{events}?since=0"), &c.priya));
+    let poll = p.ok(p.get(&format!("{events}?since={base}"), &c.priya));
     let polled: Vec<&str> = poll["events"].as_array().unwrap().iter().map(|e| e["type"].as_str().unwrap()).collect();
     assert_eq!(polled, vec!["collab.ops", "collab.ops", "skill.published"]);
     let audit = p.ok(p.get(&format!("/orgs/{org}/audit?limit=500"), &c.w.op));

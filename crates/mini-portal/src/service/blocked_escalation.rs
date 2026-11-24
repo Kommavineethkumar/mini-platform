@@ -167,7 +167,7 @@ pub fn set_primary_away(tx: &mut dyn Tx, user: &User, org_key: &str, work_order_
         wo.updated_by = user.id.clone();
         wo.updated_at = now;
         tx.esc_work_order_put(&wo)?;
-        audit(tx, Some(&org.id), Some(user), "escalation.primary_away", "work_order", &wo.work_order_id, json!({"away": away}))?;
+        audit(tx, Some(&org.id), Some(user), "escalation.primary_away", "work_order", &wo.work_order_id, json!({"away": away, "requesterWorkspaceId": wo.requester_ws, "deciderWorkspaceId": wo.decider_ws}))?;
     }
     work_order_json(tx, &wo)
 }
@@ -218,7 +218,7 @@ pub fn register_decision(tx: &mut dyn Tx, user: &User, org_key: &str, work_order
     };
     tx.esc_decision_insert(&d)?;
     audit(tx, Some(&org.id), Some(user), "decision.registered", "blocked_decision", &d.id,
-        json!({"workOrderId": d.work_order_id, "kind": d.kind, "deadlineAt": d.deadline_at}))?;
+        json!({"workOrderId": d.work_order_id, "kind": d.kind, "deadlineAt": d.deadline_at, "requesterWorkspaceId": wo.requester_ws, "deciderWorkspaceId": wo.decider_ws}))?;
     decision_json(tx, &d, &wo, now)
 }
 
@@ -258,7 +258,7 @@ pub fn wake(tx: &mut dyn Tx, org_id: &str, now: i64) -> MiniResult<Value> {
             if tx.esc_escalate(&d.id, r.user.as_deref(), r.role, r.reason, now)? {
                 audit(tx, Some(org_id), None, "escalation.created", "blocked_decision", &d.id,
                     json!({"workOrderId": d.work_order_id, "kind": d.kind, "deadlineAt": d.deadline_at,
-                           "routedTo": r.user, "role": r.role, "reason": r.reason}))?;
+                           "routedTo": r.user, "role": r.role, "reason": r.reason, "requesterWorkspaceId": wo.requester_ws, "deciderWorkspaceId": wo.decider_ws}))?;
                 created.push(d.id.clone());
             }
         } else if d.ack_at.is_none() {
@@ -271,7 +271,7 @@ pub fn wake(tx: &mut dyn Tx, org_id: &str, now: i64) -> MiniResult<Value> {
             let r = choose(tx, &wo, &d.kind);
             if r.user != d.route_user && tx.esc_reroute(&d.id, r.user.as_deref(), r.role, r.reason)? {
                 audit(tx, Some(org_id), None, "escalation.rerouted", "blocked_decision", &d.id,
-                    json!({"from": d.route_user, "to": r.user, "role": r.role, "reason": r.reason}))?;
+                    json!({"from": d.route_user, "to": r.user, "role": r.role, "reason": r.reason, "requesterWorkspaceId": wo.requester_ws, "deciderWorkspaceId": wo.decider_ws}))?;
                 rerouted.push(d.id.clone());
             }
         }
@@ -318,7 +318,7 @@ pub fn acknowledge(tx: &mut dyn Tx, user: &User, id: &str, now: i64) -> MiniResu
     }
     if d.ack_at.is_none() && tx.esc_ack(&d.id, &user.id, now)? {
         audit(tx, Some(&d.org_id), Some(user), "escalation.acknowledged", "blocked_decision", &d.id,
-            json!({"workOrderId": d.work_order_id, "role": d.route_role}))?;
+            json!({"workOrderId": d.work_order_id, "role": d.route_role, "requesterWorkspaceId": wo.requester_ws, "deciderWorkspaceId": wo.decider_ws}))?;
     }
     let fresh = tx.esc_decision(&d.id)?.unwrap_or(d);
     decision_json(tx, &fresh, &wo, now)
@@ -347,7 +347,7 @@ pub fn resolve(tx: &mut dyn Tx, user: &User, id: &str, outcome: &str, now: i64) 
     audit(tx, Some(&d.org_id), Some(user), "decision.resolved", "blocked_decision", &d.id,
         json!({"workOrderId": d.work_order_id, "kind": d.kind, "outcome": outcome,
                "wasEscalated": d.escalated_at.is_some(), "routedTo": d.route_user,
-               "resolvedByRoutedOwner": d.route_user.as_deref() == Some(user.id.as_str())}))?;
+               "resolvedByRoutedOwner": d.route_user.as_deref() == Some(user.id.as_str()), "requesterWorkspaceId": wo.requester_ws, "deciderWorkspaceId": wo.decider_ws}))?;
     let fresh = tx.esc_decision(&d.id)?.unwrap_or(d);
     decision_json(tx, &fresh, &wo, now)
 }

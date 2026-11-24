@@ -306,3 +306,47 @@ fn an_offline_origin_or_peer_fails_plainly() {
     x.p1.rt.block_on(p1.shutdown());
     assert_eq!(code(&open(&x.p2, &x.b.token, &reference)), (502, Some("origin_unreachable")));
 }
+
+/// Ruling 20 d, e, f: share events go to the sharing org's project audience only (the pilot switch and the federation policy,
+/// which every member reads, to the org), carry only ids, and nothing reaches the recipient's org through the feed.
+#[test]
+fn share_and_federation_events_stay_with_the_sharing_project() {
+    let x = pair();
+    let (insider, insider_id) = x.p1.join(&x.a.token, &x.a.id, "pat@acme.test", "member", &[]);
+    x.p1.ok(x.p1.post(&format!("/projects/{}/members", x.project), &x.a.token, json!({"userId": insider_id, "role": "member"})));
+    let (outsider, _) = x.p1.join(&x.a.token, &x.a.id, "mo@acme.test", "member", &[]);
+    let events = |o: &str| format!("/orgs/{o}/events");
+    let since_a = x.p1.ok(x.p1.get(&events(&x.a.id), &x.a.token))["cursor"].as_u64().unwrap();
+    let since_b = x.p2.ok(x.p2.get(&events(&x.b.id), &x.b.token))["cursor"].as_u64().unwrap();
+
+    pilot(&x.p1, &x.a, true);
+    let (id, reference) = share_and_deliver(&x);
+    x.p2.ok(open(&x.p2, &x.b.token, &reference));
+    x.p1.ok(x.p1.delete(&format!("{}/{id}", shares(&x.a)), &x.a.token));
+    allow(&x.p1, &x.a, &[&host(&x.p2)]);
+
+    let seen = |p: &TestPortal, org: &str, token: &str, since: u64| -> Vec<Value> {
+        let v = p.ok(p.get(&format!("{}?since={since}&limit=500", events(org)), token));
+        v["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| ["partner_share.", "federation."].iter().any(|a| e["type"].as_str().unwrap().starts_with(a)))
+            .cloned()
+            .collect()
+    };
+    let kinds = |v: &[Value]| v.iter().map(|e| e["type"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let all = ["partner_share.pilot", "partner_share.created", "partner_share.opened", "partner_share.revoked", "federation.policy"];
+    let owner = seen(&x.p1, &x.a.id, &x.a.token, since_a);
+    assert_eq!(kinds(&owner), all);
+    assert_eq!(kinds(&seen(&x.p1, &x.a.id, &insider, since_a)), all, "a member of the shared project");
+    assert_eq!(kinds(&seen(&x.p1, &x.a.id, &outsider, since_a)), ["partner_share.pilot", "federation.policy"], "a member outside the project");
+    assert!(seen(&x.p2, &x.b.id, &x.b.token, since_b).is_empty(), "the recipient's org hears nothing through the feed");
+    for e in &owner {
+        assert_eq!(e["data"], json!({}), "only ids travel: {e}");
+    }
+    let created = owner.iter().find(|e| e["type"] == "partner_share.created").unwrap();
+    assert_eq!(created["scope"]["projectId"], x.project.as_str());
+    let text = serde_json::to_string(&owner).unwrap();
+    assert!(!text.contains("bob@") && !text.contains("Please check"), "{text}");
+}

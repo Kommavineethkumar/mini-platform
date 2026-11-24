@@ -1106,8 +1106,14 @@ pub fn effects_of(events: &[OrgEvent]) -> Effects {
                 fx.tree = true;
             }
             "org" => fx.tree = true,
+            // blocked decisions are read beside tasks (BlockedEscalation declares `tasks`)
+            "escalation" | "decision" => fx.tasks = true,
+            // a partner share is a record of a project snapshot
+            "partner_share" => fx.snapshots = true,
+            // the Approvals badge and the island count pending agent requests and re-read on `members`
+            "agent_request" => fx.members = true,
             "package" | "listing" | "template" | "appconfig" => fx.catalog = true,
-            "skill" | "policy" => fx.org_data = true,
+            "skill" | "policy" | "federation" => fx.org_data = true,
             "gateway" => fx.gateway = true,
             _ => continue,
         }
@@ -1851,6 +1857,21 @@ mod tests {
         assert_eq!(effects_of(&[ev("invite.create", None, None)]).scopes(), vec!["members"]);
         assert_eq!(effects_of(&[ev("package.upload", None, None), ev("template.create", None, None)]).scopes(), vec!["catalog"]);
         assert_eq!(effects_of(&[ev("policy.publish", None, None)]).scopes(), vec!["policy"]);
+        // Task 8b: the Portal's member, escalation, decision, share and federation events, and agent requests
+        for action in ["member.update", "member.remove", "invite.accept", "project.members"] {
+            assert!(effects_of(&[ev(action, None, None)]).members, "{action}");
+        }
+        for action in ["escalation.created", "escalation.acknowledged", "decision.registered", "decision.resolved"] {
+            let fx = effects_of(&[ev(action, Some("ws_1"), None)]);
+            assert_eq!((fx.scopes(), fx.workspaces.len()), (vec!["tasks"], 1), "{action}");
+        }
+        for action in ["partner_share.created", "partner_share.opened", "partner_share.revoked"] {
+            assert_eq!(effects_of(&[ev(action, None, Some("prj_1"))]).scopes(), vec!["snapshots"], "{action}");
+        }
+        assert_eq!(effects_of(&[ev("federation.policy", None, None)]).scopes(), vec!["policy"]);
+        for action in ["agent_request.created", "agent_request.decided"] {
+            assert_eq!(effects_of(&[ev(action, None, None)]).scopes(), vec!["members"], "{action}");
+        }
         // the org gateway changing refreshes the host's cached summary, not a screen
         for action in ["gateway.updated", "gateway.update"] {
             let fx = effects_of(&[ev(action, None, None)]);
