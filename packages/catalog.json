@@ -12845,8 +12845,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.4.0",
-    "sha256": "8968fca48976909ca19fdf81fac1ff5aca67b636c60cfdb9eea7f7486be99790",
-    "size": 346637,
+    "sha256": "85a621b71d24a20edde096c4a9d48ff35d27b9e56c535e1ae650ed78b56ee07a",
+    "size": 346737,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",

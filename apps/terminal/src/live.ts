@@ -238,6 +238,8 @@ export class LiveSession {
   private connOffs: (() => void)[] = [];
   private reconnector: Reconnector | null = null;
   private offline = false;
+  /** The reattached link whose replay is still being waited for; the only link that may end the offline state. */
+  private settling: { link: PtyLink; grace: ReturnType<typeof setTimeout> | null } | null = null;
   private notice: HTMLDivElement | null = null;
   private settings: TermSettings;
   private visible = false;
@@ -470,7 +472,7 @@ export class LiveSession {
       this.reconnector = new Reconnector({
         open: recover.open,
         exists: recover.exists,
-        lost: () => { this.offline = true; this.showNotice("Reconnecting…"); },
+        lost: () => { this.cancelSettling(); this.offline = true; this.showNotice("Reconnecting…"); },
         attach: (link) => this.reattach(link),
         gone: () => this.finish(null, "This session ended while disconnected."),
       });
@@ -495,16 +497,11 @@ export class LiveSession {
     // no data frame at all (ws.rs sends only the flow `hello`, which this class cannot see), so after `REPLAY_GRACE_MS`
     // with nothing received the link counts as settled; an `exit` inside that window is "ended while disconnected".
     let fresh = replaced; // nothing but possibly a hello has arrived: an exit now is the first message
-    let grace: ReturnType<typeof setTimeout> | null = null;
-    const settle = (): void => {
-      if (grace !== null) { clearTimeout(grace); grace = null; }
-      if (!replaced) return;
-      this.offline = false;
-      this.showNotice(null);
-    };
+    this.cancelSettling();
     if (replaced) {
-      grace = setTimeout(() => { grace = null; fresh = false; settle(); }, REPLAY_GRACE_MS);
-      this.connOffs.push(() => { if (grace !== null) { clearTimeout(grace); grace = null; } });
+      const st: NonNullable<LiveSession["settling"]> = { link: conn, grace: null };
+      st.grace = setTimeout(() => { st.grace = null; fresh = false; this.settle(conn); }, REPLAY_GRACE_MS);
+      this.settling = st;
     }
     // xterm queues writes and parses them in time slices; the callback fires once a chunk is parsed, which is when the
     // host may send more (conn.processed → ack). Nothing else runs per chunk.
@@ -512,7 +509,9 @@ export class LiveSession {
       // Only once the replay really arrives is the old screen dropped, so a person keeps it while disconnected.
       if (replay) { replay = false; this.term.reset(); this.search.clearDecorations(); }
       fresh = false;
-      this.term.write(bytes, () => { conn.processed(bytes.length); settle(); });
+      // Data is arriving: the grace period (for an empty replay) is over, and only the parsed write ends the notice.
+      if (this.settling?.link === conn && this.settling.grace !== null) { clearTimeout(this.settling.grace); this.settling.grace = null; }
+      this.term.write(bytes, () => { conn.processed(bytes.length); this.settle(conn); });
     }));
     this.connOffs.push(conn.onExit((code) => {
       this.finish(code, fresh ? "This session ended while disconnected." : null);
@@ -520,8 +519,23 @@ export class LiveSession {
     conn.ready.then(() => { this.safeFit(); conn.resize(this.term.cols, this.term.rows); }).catch(() => {});
   }
 
+  /** Drop the wait for a replay (its timer too); used when its link is lost, replaced or the session is over. */
+  private cancelSettling(): void {
+    if (this.settling?.grace != null) clearTimeout(this.settling.grace);
+    this.settling = null;
+  }
+
+  /** The one place that ends "Reconnecting…" and accepts keys again, and only for the link still being waited on. */
+  private settle(link: PtyLink): void {
+    if (this.settling?.link !== link || this.conn !== link) return;
+    this.cancelSettling();
+    this.offline = false;
+    this.showNotice(null);
+  }
+
   /** The shell is over: a notice in the screen's own text, and the tab is told. */
   private finish(code: number | null, message: string | null): void {
+    this.cancelSettling();
     this.reconnector?.stop();
     this.showNotice(null);
     this.offline = false;
@@ -612,6 +626,7 @@ export class LiveSession {
     this.scheduleFit.cancel();
     this.offs.forEach((f) => { try { f(); } catch { /* ignore */ } });
     this.offs = [];
+    this.cancelSettling();
     this.reconnector?.stop();
     this.connOffs.forEach((f) => { try { f(); } catch { /* ignore */ } });
     this.connOffs = [];

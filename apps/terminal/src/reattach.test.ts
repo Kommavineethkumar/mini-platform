@@ -271,4 +271,39 @@ describe("reattach", () => {
     t.type("x");
     expect(t.sock(1).sent.filter((x) => typeof x !== "string")).toHaveLength(1);
   });
+
+  it("a link lost during the replay grace keeps the Reconnecting notice", async () => {
+    const t = setup();
+    t.sock(0).drop();
+    await vi.advanceTimersByTimeAsync(250);
+    t.sock(1).open();
+    await vi.advanceTimersByTimeAsync(100);
+    t.sock(1).drop();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(t.live().map((n) => n.text)).toEqual(["Reconnecting…"]);
+    t.type("x");
+    expect(t.sockets.flatMap((w) => w.sent).filter((x) => typeof x !== "string")).toEqual([]);
+    await vi.advanceTimersByTimeAsync(300);
+    t.sock(2).open();
+    t.sock(2).recv(bytes("replayed"));
+    await flush();
+    expect(t.live()).toEqual([]);
+    t.type("y");
+    expect(t.sock(2).sent.filter((x) => typeof x !== "string")).toHaveLength(1);
+  });
+
+  it("the grace period does not end the notice while a replay is being applied", async () => {
+    const t = setup();
+    t.deferWrites(true);
+    t.sock(0).drop();
+    await vi.advanceTimersByTimeAsync(250);
+    t.sock(1).open();
+    t.sock(1).recv(bytes("big replay"));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(t.live().map((n) => n.text)).toEqual(["Reconnecting…"]);
+    t.type("x");
+    expect(t.sock(1).sent.filter((x) => typeof x !== "string")).toEqual([]);
+    t.applyWrites();
+    expect(t.live()).toEqual([]);
+  });
 });
