@@ -580,3 +580,5 @@ Gate results:
 - Private state: `apps/browser/src/integrations.private.test.ts` and `apps/agent/test/launch.test.ts` build the real payloads and fail when a private field is added (shown by adding one). `apps/browser/src/integrations.ts` refuses private pages.
 - Known gap recorded in open-items: "Share page…" still accepts a private tab.
 - `pnpm typecheck` 0, `pnpm lint` 0 (ratchet ok), `bash tools/gate.sh --fast` exit 0 (typecheck 20 s, lint 29 s, test 70 s, cargo-test 244 s).
+
+Task 11 fix round 1 (finish): AP-05's Meta+T fallback is gone; the e2e now opens the second tab from the More menu ("New tab") and passed 2 of 2 full runs plus 3 earlier runs after the fix (before it, AP-05 timed out: its "Tabs" chip click was the old fallback's cause). The private-tab e2e check was removed: a private tab has no engine in the preview shell (pages.ts:115), so the guards stay unit-tested (browser 1093 passed, agent 1780 passed). Typecheck, lint-ratchet, `gate.sh --fast` all passed.

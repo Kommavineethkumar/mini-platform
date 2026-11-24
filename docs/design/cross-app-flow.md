@@ -33,7 +33,8 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 
 - A private tab is never handed to another app. `sharePageAction` refuses before it reads the page (`Private pages are not shared with other apps.`). Research packets already left private tabs out (`buildPacket`, reason `private`).
 - The tests build the payloads with the real functions and check exact key lists and the absence of marker strings: `apps/browser/src/integrations.private.test.ts` and `apps/agent/test/launch.test.ts` ("private launch state"). Each was shown to fail when a leak was added: the private-tab guard removed (7 failed), an extra `profile` field in the attachment (1 failed), the packet's private check removed (1 failed), `parseLaunch` returning its input fields (2 failed), a `conversation` field in the Editor open (1 failed).
-- Known gap, not fixed here (one product file allowed): "Share page…" (`shareData`, `share.url`) still accepts a private tab. Recorded in `docs/release/open-items.md`.
+- Fixed in fix round 1: `shareData` and `teamShare` return nothing for a private tab, "Share page…" is disabled, the Reader's ask and the drag payload (`tabDrag.ts`) refuse a private tab; tests in `core/share.test.ts` and `core/tabDrag.private.test.ts`.
+- Not driven end to end: a private tab has no engine in the preview shell (`apps/browser/src/pages.ts:115`), so `cross-app.e2e.mjs` cannot open one; those guards are proved by unit tests only (open-items.md).
 
 ## What the script drives, and what stood in
 

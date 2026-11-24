@@ -123,15 +123,18 @@ try {
     await frame.waitForSelector(`iframe[src="${url}"]`, { timeout: 15000 });
   };
 
+  // A person opens a tab from the More menu in the top bar ("New tab").
+  const newTab = async () => {
+    await page.getByRole("button", { name: "More", exact: false }).first().click();
+    await page.getByRole("menuitem", { name: /^New tab/ }).click();
+  };
   await check("AP-04: the Browser opens in Mini's shell with a first tab", async () => {
     assert(await page.getByRole("button", { name: "Tabs" }).count() >= 1, "no Tabs control");
     assert(await page.getByRole("button", { name: /^Address:/ }).count() >= 1, "no address pill");
   });
   await check("AP-05: the Browser opens a page, then a second, and the first is a tab again with history", async () => {
     await goTo(`${base}/article`);
-    await page.getByRole("button", { name: "New tab", exact: true }).first().click().catch(async () => {
-      await page.keyboard.press("Meta+T");
-    });
+    await newTab();
     await goTo(`${base}/second`);
     const urls = [`${base}/article`, `${base}/second`];
     await waitFor("two tabs in the Browser's state", async () => (await invoke("browser.tabs.list.v1")).tabs.length === 2);
@@ -144,6 +147,9 @@ try {
     await waitFor("both pages in the Browser's history", async () => { const { entries } = await invoke("browser.history.search.v1", { q: "", limit: 50 }); return urls.every((u) => entries.some((e) => e.url === u)); });
     await snap(page, "xa-two-pages");
   });
+  // A private tab cannot be driven here: in this preview shell it has no engine (apps/browser/src/pages.ts:115, iframeIsolationError),
+  // so the page never loads and the address pill stays on the previous tab. The guards are covered by unit tests
+  // (apps/browser/src/core/share.test.ts, tabDrag.private.test.ts, ui/Main private-check tests); see docs/release/open-items.md.
   await check("XA-07: the chooser for ask.agent lists exactly the apps that declare it (only the Agent)", async () => {
     await page.getByRole("button", { name: "More", exact: false }).first().click();
     await page.getByRole("menuitem", { name: /Ask Agent about Page/ }).click();
@@ -188,6 +194,7 @@ try {
     await waitFor("the result's text in the Editor", async () => (await ed.locator(".cm-content, textarea, [role=textbox]").allInnerTexts().catch(() => [])).join("\n").includes(text), 20000);
     await snap(page, "xa-editor-result");
   });
+
 } finally {
   approving = false;
   await approver;
