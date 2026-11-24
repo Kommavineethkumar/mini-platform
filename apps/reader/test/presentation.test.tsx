@@ -175,6 +175,14 @@ describe("the fade", () => {
     expect(faded()).toBe(true);
   });
 
+  it("shows when focus arrives in faded controls", async () => {
+    await mount();
+    await tick(FADE_MS);
+    expect(faded()).toBe(true);
+    act(() => { exitBtn().focus(); });
+    expect(faded()).toBe(false);
+  });
+
   it("never fades under reduced motion", async () => {
     reduced = true;
     await mount();
@@ -209,17 +217,31 @@ describe("fullscreen", () => {
     expect(req.mock.contexts[0]).toBe(root());
   });
 
-  it("keeps presenting when the request is rejected or throws", async () => {
-    stub(true, () => Promise.reject(new Error("denied")));
+  const settle = async () => { vi.useRealTimers(); await new Promise((r) => setTimeout(r, 10)); vi.useFakeTimers(); };
+
+  it("keeps presenting when the request is rejected", async () => {
+    const denied = Promise.reject(new Error("denied"));
+    const caught = vi.spyOn(denied, "catch");
+    stub(true, () => denied);
     await mount();
-    await vi.advanceTimersByTimeAsync(0);
-    act(() => { render(null, host); });
-    stub(true, () => { throw new Error("blocked"); });
-    await mount();
-    await vi.advanceTimersByTimeAsync(0);
+    await settle();
+    expect(caught).toHaveBeenCalledOnce();
     expect(unhandled).not.toHaveBeenCalled();
     expect(root()).not.toBeNull();
     expect(onExit).not.toHaveBeenCalled();
+  });
+
+  it("keeps presenting, still listening, when the request throws", async () => {
+    stub(true, () => { throw new Error("blocked"); });
+    await mount();
+    await settle();
+    expect(unhandled).not.toHaveBeenCalled();
+    expect(root()).not.toBeNull();
+    current(root());
+    changed();
+    current(null);
+    changed();
+    expect(onExit).toHaveBeenCalledOnce();
   });
 
   it("leaves when fullscreen is left, not for the change that entered it", async () => {
