@@ -80,7 +80,26 @@ impl std::fmt::Display for GitError {
 
 impl std::error::Error for GitError {}
 
+impl GitError {
+    /// The same error with the file it happened on named first, still at most 300 characters. A path longer than
+    /// `PATH_CHARS` keeps its end, where the file's name is; control characters in it are not shown.
+    pub fn for_path(self, path: &str) -> Self {
+        let shown: String = path.chars().map(|c| if c.is_control() { '\u{FFFD}' } else { c }).collect();
+        let count = shown.chars().count();
+        let shown = if count > PATH_CHARS {
+            let tail: String = shown.chars().skip(count - (PATH_CHARS - 1)).collect();
+            format!("\u{2026}{tail}")
+        } else {
+            shown
+        };
+        error(&format!("{shown}: {}", self.message), self.unreachable)
+    }
+}
+
 const MESSAGE_CHARS: usize = 300;
+
+/// The most of a path that an error message shows.
+const PATH_CHARS: usize = 120;
 
 const UNREACHABLE_MARKERS: [&str; 6] = [
     "Could not resolve host",
@@ -346,6 +365,25 @@ mod tests {
     use crate::knowledge::MAX_ENTRY_BYTES;
     use std::path::Path;
     use std::process::Command;
+
+    #[test]
+    fn an_error_for_a_path_names_the_file_first_and_stays_within_the_limit() {
+        let e = error("fatal: bad object", false).for_path("org/notes/a.md");
+        assert_eq!(e, GitError { message: "org/notes/a.md: fatal: bad object".into(), unreachable: false });
+
+        // A long path keeps its end, and a long message is still cut to the limit.
+        let long = format!("{}/last.md", "d".repeat(400));
+        let e = error(&"m".repeat(MESSAGE_CHARS), true).for_path(&long);
+        assert!(e.unreachable);
+        assert_eq!(e.message.chars().count(), MESSAGE_CHARS);
+        let (shown, _) = e.message.split_once(": ").unwrap();
+        assert_eq!(shown.chars().count(), PATH_CHARS);
+        assert!(shown.starts_with('\u{2026}') && shown.ends_with("/last.md"), "{shown}");
+
+        // A control character in a file name never reaches the status line.
+        let e = error("x", false).for_path("org/a\nb\u{1b}.md");
+        assert_eq!(e.message, "org/a\u{FFFD}b\u{FFFD}.md: x");
+    }
 
     /// Runs the real `git` for a fixture, with no global or system configuration.
     fn git(dir: &Path, args: &[&str]) {

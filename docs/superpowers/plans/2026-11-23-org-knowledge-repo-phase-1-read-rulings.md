@@ -64,9 +64,10 @@ Any of them can be reversed.
 
 ## Left open at the end
 
-- **A per-file sync error does not name the file.** The final review asked for this and the one fix wave did not do it.
-  The cause that was found (a file name that is not UTF-8) is fixed and tested. If another file ever makes a sync fail,
-  the status shows git's message without the file's path. `crates/mini-portal/src/knowledge/jobs.rs:571` and `:586`.
+- **A per-file sync error did not name the file. Closed on `main` after the merge.** An error from reading one entry
+  (its body, or its last change) now starts with the file's path: `GitError::for_path` in
+  `crates/mini-portal/src/knowledge/git.rs`, applied in `Jobs::read` in `jobs.rs`. The message stays within 300
+  characters; a path over 120 characters keeps its end, and control characters in it are not shown.
 - **Decision numbers changed at the merge.** `main` had added its own decisions D40 and D41, so this branch's ten
   rows in `docs/DECISIONS.md` are D42 to D51 (each number went up by two). The plan and the design do not cite the
   numbers; this file's one mention is updated. `tools/e2e/gate-list.txt` keeps both sides' new lines.
@@ -74,7 +75,8 @@ Any of them can be reversed.
   line. This branch's Rust code adds 166,800 bytes; the base was already at 92.1%.
 - **The full gate was last run at `f0b8f332`.** After that commit the branch changed documents and the final fixes.
   At `4e93b4e9` the portal crate's tests, the Portal app's tests and type check, and the browser check were run again
-  and pass. The gate's two failures (`apps/sysmon` manifest test, `apps/vault` widgets test) also fail on the base.
+  and pass. The gate's two failures (`apps/sysmon` manifest test, `apps/vault` widgets test) also fail on the base;
+  both tests were fixed on `main` in `a097163e`.
 - **Never checked by hand or by a test:** the token field clearing after Save, fast navigation on a slow link, and the
   "not available" state of the Repository panel.
-- **`packages/catalog.json` was not repacked on this branch.**
+- **`packages/catalog.json` was not repacked on this branch.** It was repacked on `main` in `99890eb8`.

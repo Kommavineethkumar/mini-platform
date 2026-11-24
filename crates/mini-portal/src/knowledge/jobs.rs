@@ -555,7 +555,7 @@ impl Jobs {
         Ok(paths)
     }
 
-    /// What one path of the work list comes to; only an entry's body is read.
+    /// What one path of the work list comes to; only an entry's body is read. An error names the file it happened on.
     async fn read(
         &self,
         org_id: &str,
@@ -567,6 +567,18 @@ impl Jobs {
             Work::Remove { path, skipped } => return Ok(Op::Remove { path, skipped }),
             Work::Read(item) => item,
         };
+        self.read_entry(org_id, clone, commit, item)
+            .await
+            .map_err(|e| e.for_path(&item.path))
+    }
+
+    async fn read_entry(
+        &self,
+        org_id: &str,
+        clone: &Path,
+        commit: &str,
+        item: &TreeItem,
+    ) -> Result<Op, GitError> {
         let path = item.path.clone();
         let Some(bytes) = git::read_blob(clone, &item.oid, MAX_ENTRY_BYTES).await? else {
             return Ok(Op::Remove {
@@ -905,6 +917,29 @@ mod tests {
             String::from_utf8_lossy(&out.stderr)
         );
         String::from_utf8(out.stdout).unwrap().trim().to_string()
+    }
+
+    #[tokio::test]
+    async fn a_file_that_cannot_be_read_is_named_in_the_error() {
+        let dir = tempfile::tempdir().unwrap();
+        git(dir.path(), &["init", "-q", "-b", "main"]);
+        let commit = "2".repeat(40);
+        // A well-formed object id that the clone does not hold.
+        let item = TreeItem {
+            path: "org/missing.md".into(),
+            oid: "1".repeat(40),
+            size: 10,
+        };
+
+        let e = Jobs::new(dir.path().join("knowledge"))
+            .read("a", dir.path(), &commit, Work::Read(&item))
+            .await
+            .err()
+            .expect("the blob is not there");
+
+        assert!(e.message.starts_with("org/missing.md: "), "{}", e.message);
+        assert!(e.message.len() > "org/missing.md: ".len(), "{}", e.message);
+        assert!(!e.unreachable);
     }
 
     #[tokio::test]
