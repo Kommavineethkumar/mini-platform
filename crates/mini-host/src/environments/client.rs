@@ -92,19 +92,26 @@ pub struct LinkClient {
 
 impl LinkClient {
     /// Starts connecting to `env` in the background. Must be called inside a Tokio runtime.
+    ///
+    /// Only an `https://` address is dialled; anything else ends in [`LinkState::Mismatch`]
+    /// before the device credential is read. Tests also dial their local `http://127.0.0.1`.
     pub fn start(env: Environment, store: Arc<Store>) -> LinkClient {
-        let http = reqwest::Client::builder().timeout(EXCHANGE_LIMIT).build().unwrap_or_default();
+        LinkClient::launch(env, store, cfg!(test))
+    }
+
+    /// [`start`](Self::start), with `allow_loopback` admitting `http://127.0.0.1`.
+    fn launch(env: Environment, store: Arc<Store>, allow_loopback: bool) -> LinkClient {
         let shared = Arc::new(Shared {
             env,
             store,
-            http,
             state: watch::channel(LinkState::Connecting).0,
             handle: Mutex::new(None),
             server: Mutex::new(None),
             token: Mutex::new(None),
+            sessions: watch::channel(0).0,
             stopped: AtomicBool::new(false),
         });
-        let task = tokio::spawn(run(shared.clone()));
+        let task = tokio::spawn(run(shared.clone(), allow_loopback));
         LinkClient { shared, task: Arc::new(Task(task.abort_handle())) }
     }
 
@@ -118,9 +125,16 @@ impl LinkClient {
     }
 
     /// The current relay session's token, for the requests streams carry. It changes when the
-    /// session is exchanged again.
+    /// session is exchanged again, and is `None` once the session is known to have ended, in a
+    /// final state and after [`stop`](Self::stop).
     pub fn session_token(&self) -> Option<String> {
         lock(&self.shared.token).clone()
+    }
+
+    /// Counts the sessions the client has gone live with, so a test can wait for a renewal.
+    #[cfg(test)]
+    fn sessions(&self) -> watch::Receiver<u64> {
+        self.shared.sessions.subscribe()
     }
 
     /// Opens a stream for `head` on the live link. While the link is down this waits up to 10 s
@@ -155,9 +169,14 @@ impl LinkClient {
     pub fn stop(&self) {
         self.shared.stopped.store(true, AtomicOrdering::Release);
         self.task.0.abort();
-        if let Some(handle) = lock(&self.shared.handle).take() {
+        // `publish` checks `stopped` and stores its link under this lock, so a link published
+        // concurrently is either refused there or taken here.
+        let handle = lock(&self.shared.handle).take();
+        if let Some(handle) = handle {
             handle.close();
         }
+        *lock(&self.shared.token) = None;
+        // `set` checks `stopped` inside the channel's lock, so no state lands after this one.
         self.shared.state.send_if_modified(|state| {
             let changed = !state.is_final() && *state != LinkState::Offline;
             if changed {
@@ -180,12 +199,13 @@ impl Drop for Task {
 struct Shared {
     env: Environment,
     store: Arc<Store>,
-    http: reqwest::Client,
     state: watch::Sender<LinkState>,
     /// The live link's handle, set only while the state is `Connected`.
     handle: Mutex<Option<MuxHandle>>,
     server: Mutex<Option<Hello>>,
     token: Mutex<Option<String>>,
+    /// How many sessions have gone live; never the token itself.
+    sessions: watch::Sender<u64>,
     stopped: AtomicBool,
 }
 
@@ -258,7 +278,20 @@ impl Backoff {
 }
 
 /// The link task: keeps a link up until the state is final or the client is stopped.
-async fn run(shared: Arc<Shared>) {
+async fn run(shared: Arc<Shared>, allow_loopback: bool) {
+    // Checked before the keystore is read: the secret never goes to an address that is not secure.
+    if !secure_address(&shared.env.address, allow_loopback) {
+        let message = format!("{}'s address is not secure. Remove it and add it again.", shared.env.name);
+        return shared.finish(LinkState::Mismatch { message });
+    }
+    let http = match reqwest::Client::builder().timeout(EXCHANGE_LIMIT).build() {
+        Ok(http) => http,
+        Err(error) => {
+            tracing::error!(environment = %shared.env.id, %error, "cannot build the HTTP client");
+            let message = format!("This Mini cannot make secure connections. Restart it to connect to {}.", shared.env.name);
+            return shared.finish(LinkState::Mismatch { message });
+        }
+    };
     let mut backoff = Backoff(BACKOFF_MIN);
     // Read from the keystore once: every read may show a system prompt.
     let mut secret = None;
@@ -266,7 +299,7 @@ async fn run(shared: Arc<Shared>) {
     loop {
         let current = match session.take() {
             Some(current) => current,
-            None => match shared.exchange(&mut secret).await {
+            None => match shared.exchange(&http, &mut secret).await {
                 Ok(fresh) => fresh,
                 Err(ExchangeError::Refused) => return shared.finish(LinkState::Revoked),
                 Err(ExchangeError::NoCredential(why)) => {
@@ -287,6 +320,7 @@ async fn run(shared: Arc<Shared>) {
             Err(DialError::Mismatch(message)) => return shared.finish(LinkState::Mismatch { message }),
             Err(DialError::SessionEnded) => {
                 // `session` stays empty: the next round exchanges the credential again.
+                shared.forget_session();
                 shared.set(LinkState::Offline);
                 backoff.wait().await;
                 continue;
@@ -307,7 +341,7 @@ async fn run(shared: Arc<Shared>) {
         let ended = loop {
             tokio::select! {
                 ended = live.ended() => break ended,
-                _ = sleep_until(renew_at) => match shared.exchange(&mut secret).await {
+                _ = sleep_until(renew_at) => match shared.exchange(&http, &mut secret).await {
                     // The old link is let go, not closed: streams on it finish, then it closes.
                     Ok(fresh) => match shared.dial(&fresh.token).await {
                         Ok(next) => {
@@ -332,6 +366,7 @@ async fn run(shared: Arc<Shared>) {
         match ended {
             Some((CLOSE_SESSION_ENDED, _)) => {
                 // Exchange the credential again; a refusal makes the state `Revoked`.
+                shared.forget_session();
                 shared.set(LinkState::Offline);
                 backoff.wait().await;
             }
@@ -351,11 +386,9 @@ async fn run(shared: Arc<Shared>) {
 impl Shared {
     /// Sets the state, unless the client was stopped. Receivers wake only on a change.
     fn set(&self, next: LinkState) {
-        if self.stopped.load(AtomicOrdering::Acquire) {
-            return;
-        }
         self.state.send_if_modified(|state| {
-            let changed = *state != next;
+            // Checked under the channel's lock, which `stop` takes after raising `stopped`.
+            let changed = !self.stopped.load(AtomicOrdering::Acquire) && *state != next;
             if changed {
                 *state = next;
             }
@@ -363,9 +396,16 @@ impl Shared {
         });
     }
 
+    /// The session is known to have ended: its token is no use to anyone.
+    fn forget_session(&self) {
+        *lock(&self.token) = None;
+    }
+
     /// Ends the task in a final state, closing the live link if there is one.
     fn finish(&self, state: LinkState) {
-        if let Some(handle) = lock(&self.handle).take() {
+        self.forget_session();
+        let handle = lock(&self.handle).take();
+        if let Some(handle) = handle {
             handle.close();
         }
         self.set(state);
@@ -375,17 +415,27 @@ impl Shared {
     async fn publish(&self, live: &Live, token: &str) {
         let (store, id) = (self.store.clone(), self.env.id.clone());
         let _ = tokio::task::spawn_blocking(move || store.touch(&id, now_ms())).await;
-        if self.stopped.load(AtomicOrdering::Acquire) {
-            return;
+        {
+            // `stop` raises `stopped` and then takes the handle under this lock: either it is
+            // seen here, or the handle stored here is the one `stop` closes.
+            let mut handle = lock(&self.handle);
+            if self.stopped.load(AtomicOrdering::Acquire) {
+                return;
+            }
+            *lock(&self.server) = Some(live.server.clone());
+            *lock(&self.token) = Some(token.to_owned());
+            *handle = Some(live.handle.clone());
         }
-        *lock(&self.server) = Some(live.server.clone());
-        *lock(&self.token) = Some(token.to_owned());
-        *lock(&self.handle) = Some(live.handle.clone());
+        self.sessions.send_modify(|count| *count += 1);
         self.set(LinkState::Connected);
     }
 
     /// Exchanges the device credential for a new relay session.
-    async fn exchange(&self, secret: &mut Option<Zeroizing<String>>) -> Result<Session, ExchangeError> {
+    async fn exchange(
+        &self,
+        http: &reqwest::Client,
+        secret: &mut Option<Zeroizing<String>>,
+    ) -> Result<Session, ExchangeError> {
         let secret = match secret {
             Some(secret) => secret,
             None => {
@@ -397,8 +447,7 @@ impl Shared {
                 secret.insert(read)
             }
         };
-        let response = self
-            .http
+        let response = http
             .post(format!("{}/_relay/session", self.env.address))
             .json(&serde_json::json!({ "device": secret.as_str() }))
             .send()
@@ -497,11 +546,29 @@ impl Shared {
     }
 }
 
+/// Whether this Mini dials `address`: only `https://`, so the device secret and every request
+/// stay encrypted. `allow_loopback` also admits `http://127.0.0.1`, which tests serve on, as
+/// [`parse_pair_link`](super::parse_pair_link) does.
+fn secure_address(address: &str, allow_loopback: bool) -> bool {
+    let Ok(url) = reqwest::Url::parse(address) else {
+        return false;
+    };
+    match url.scheme() {
+        "https" => true,
+        "http" => allow_loopback && url.host_str() == Some("127.0.0.1"),
+        _ => false,
+    }
+}
+
 /// `wss://{host}/_relay/link?token=…` for an environment's `https://` address (`ws://` for the
 /// plain-http local addresses tests use).
 fn link_url(address: &str, token: &str) -> Result<reqwest::Url, DialError> {
     let mut url = reqwest::Url::parse(address).map_err(|e| DialError::Failed(e.to_string()))?;
-    let scheme = if url.scheme() == "http" { "ws" } else { "wss" };
+    let scheme = match url.scheme() {
+        "https" => "wss",
+        "http" => "ws",
+        other => return Err(DialError::Failed(format!("cannot dial a {other} address"))),
+    };
     url.set_scheme(scheme).map_err(|()| DialError::Failed(format!("cannot dial {address}")))?;
     url.set_path(PATH);
     url.query_pairs_mut().clear().append_pair("token", token);
@@ -551,13 +618,15 @@ mod tests {
         sessions::Scope,
     };
     use axum::{
-        extract::ws::{Message as AxumMessage, WebSocket, WebSocketUpgrade},
+        extract::ws::{CloseFrame, Message as AxumMessage, WebSocket, WebSocketUpgrade},
         http::StatusCode,
         routing::get,
         Router,
     };
-    use mini_seal::osstore::MemoryKeyStore;
-    use std::net::SocketAddr;
+    use futures_util::FutureExt;
+    use mini_seal::osstore::{Availability, MemoryKeyStore, OsKeyStore, OsStoreError, ProtectionLevel};
+    use std::{net::SocketAddr, sync::atomic::AtomicUsize};
+    use zeroize::Zeroizing;
     use tokio::{net::TcpListener, task::JoinSet};
 
     const NAME: &str = "Studio";
@@ -706,14 +775,11 @@ mod tests {
         reach(&client, LinkState::Connected).await;
         s.stop().await;
         reach(&client, LinkState::Offline).await;
-        let pending = tokio::spawn({
-            let client = client.clone();
-            async move { request(&client, "/api/v1/status").await.0 }
-        });
-        sleep(Duration::from_millis(300)).await;
-        assert!(!pending.is_finished(), "the request waits for the link");
+        // The link is down and stays down until `start`: polled once, the request must be waiting.
+        let mut pending = Box::pin(request(&client, "/api/v1/status"));
+        assert!(futures_util::poll!(&mut pending).is_pending(), "the request waits for the link");
         s.start().await;
-        assert_eq!(timeout(Duration::from_secs(10), pending).await.unwrap().unwrap(), 200);
+        assert_eq!(timeout(Duration::from_secs(10), pending).await.unwrap().0, 200);
     }
 
     #[tokio::test]
@@ -767,10 +833,29 @@ mod tests {
         let token = client.session_token().unwrap();
         revoke_session(&s.host, &token);
         reach(&client, LinkState::Revoked).await;
-        let started = std::time::Instant::now();
-        let result = client.open(head("GET", "/api/v1/status", &token, false)).await;
-        assert!(matches!(result, Err(LinkError::Closed)));
-        assert!(started.elapsed() < Duration::from_secs(1));
+        // Failing at once means on the first poll, without waiting for anything.
+        let result = client.open(head("GET", "/api/v1/status", &token, false)).now_or_never();
+        assert!(matches!(result, Some(Err(LinkError::Closed))), "open did not fail at once");
+    }
+
+    #[tokio::test]
+    async fn a_revoked_client_has_no_session_token() {
+        let s = server().await;
+        let client = s.client();
+        reach(&client, LinkState::Connected).await;
+        revoke_session(&s.host, &client.session_token().unwrap());
+        reach(&client, LinkState::Revoked).await;
+        assert_eq!(client.session_token(), None);
+    }
+
+    #[tokio::test]
+    async fn a_stopped_client_has_no_session_token() {
+        let s = server().await;
+        let client = s.client();
+        reach(&client, LinkState::Connected).await;
+        client.stop();
+        assert_eq!(client.session_token(), None);
+        assert_eq!(*client.state().borrow(), LinkState::Offline);
     }
 
     #[tokio::test]
@@ -779,19 +864,18 @@ mod tests {
         let client = s.client();
         reach(&client, LinkState::Connected).await;
         let first = client.session_token().unwrap();
+        let mut sessions = client.sessions();
+        let went_live = *sessions.borrow_and_update();
         // The computer slept past the session: the server no longer knows its token.
         s.host.state.store.token_delete(&crate::state::hash_token(&first)).unwrap();
         tokio::time::pause();
         tokio::time::advance(Duration::from_secs(13 * 60 * 60)).await;
         tokio::time::resume();
-        // Polled: a renewal swaps the link without leaving `Connected`, so the state need not change.
-        let renewed = timeout(Duration::from_secs(10), async {
-            while *client.state().borrow() != LinkState::Connected || client.session_token().as_ref() == Some(&first) {
-                sleep(Duration::from_millis(20)).await;
-            }
-        })
-        .await;
+        // A renewal swaps the link without leaving `Connected`, so wait on the session count.
+        let renewed = timeout(Duration::from_secs(10), sessions.wait_for(|count| *count > went_live)).await;
         assert!(renewed.is_ok(), "a new session, still {:?}", *client.state().borrow());
+        reach(&client, LinkState::Connected).await;
+        assert_ne!(client.session_token(), Some(first));
         assert_eq!(request(&client, "/api/v1/status").await.0, 200);
     }
 
@@ -818,6 +902,96 @@ mod tests {
         let client = s.client();
         let message = "This Mini is older than Studio. Update this Mini to connect.".to_string();
         reach(&client, LinkState::Mismatch { message }).await;
+    }
+
+    #[tokio::test]
+    async fn a_4406_close_after_the_hellos_is_a_mismatch_and_ends_the_redials() {
+        let dials = Arc::new(AtomicUsize::new(0));
+        let counted = dials.clone();
+        let s = server_with(move |gateway| {
+            fake_link(local_hello(), |mut socket: WebSocket| async move {
+                let _ = socket.recv().await;
+                let frame = CloseFrame { code: CLOSE_MISMATCH, reason: "api".into() };
+                let _ = socket.send(AxumMessage::Close(Some(frame))).await;
+            })(gateway)
+            .layer(axum::middleware::from_fn(move |request: axum::extract::Request, next: axum::middleware::Next| {
+                if request.uri().path() == PATH {
+                    counted.fetch_add(1, AtomicOrdering::SeqCst);
+                }
+                next.run(request)
+            }))
+        })
+        .await;
+        let client = s.client();
+        let message = "Studio and this Mini use different host API versions. Update both to connect.".to_string();
+        reach(&client, LinkState::Mismatch { message }).await;
+        // Final: the task ended after its one dial, so the count cannot grow.
+        assert_eq!(dials.load(AtomicOrdering::SeqCst), 1);
+    }
+
+    /// A keystore that counts its reads.
+    #[derive(Default)]
+    struct CountingKeyStore {
+        inner: MemoryKeyStore,
+        reads: AtomicUsize,
+    }
+
+    impl OsKeyStore for CountingKeyStore {
+        fn backend(&self) -> &'static str {
+            self.inner.backend()
+        }
+        fn level(&self) -> ProtectionLevel {
+            self.inner.level()
+        }
+        fn availability(&self) -> Availability {
+            self.inner.availability()
+        }
+        fn create(&self, account: &str, secret: &[u8]) -> Result<(), OsStoreError> {
+            self.inner.create(account, secret)
+        }
+        fn read(&self, account: &str) -> Result<Zeroizing<Vec<u8>>, OsStoreError> {
+            self.reads.fetch_add(1, AtomicOrdering::SeqCst);
+            self.inner.read(account)
+        }
+        fn delete(&self, account: &str) -> Result<(), OsStoreError> {
+            self.inner.delete(account)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_plain_http_address_is_refused_before_the_secret_is_read() {
+        // A listener that would see any request the client made.
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let env = Environment {
+            id: "env_0123456789ab".into(),
+            name: NAME.into(),
+            address: format!("http://{}", listener.local_addr().unwrap()),
+            scope: Scope::Full,
+            port: 7430,
+            last_connected_at: None,
+        };
+        let keys = Arc::new(CountingKeyStore::default());
+        keys.inner.poke(&super::super::keystore_account(&env.id), b"mdev_secret");
+        let profile = tempfile::tempdir().unwrap();
+        let store = Arc::new(Store::load(profile.path(), keys.clone()));
+
+        // The production check: loopback is not admitted.
+        let client = LinkClient::launch(env, store, false);
+        let message = "Studio's address is not secure. Remove it and add it again.".to_string();
+        reach(&client, LinkState::Mismatch { message }).await;
+        assert_eq!(keys.reads.load(AtomicOrdering::SeqCst), 0, "the secret was read");
+        assert!(listener.accept().now_or_never().is_none(), "the client reached the server");
+        assert_eq!(client.session_token(), None);
+    }
+
+    #[test]
+    fn an_address_with_another_scheme_is_refused() {
+        for address in ["ws://127.0.0.1:1", "wss://example.com", "ftp://example.com", "", "garbage", "http://example.com"] {
+            assert!(!secure_address(address, true), "{address:?} was accepted");
+        }
+        assert!(!secure_address("http://127.0.0.1:1", false), "loopback http without allow_loopback");
+        assert!(secure_address("http://127.0.0.1:1", true));
+        assert!(secure_address("https://example.com", false));
     }
 
     #[tokio::test]
