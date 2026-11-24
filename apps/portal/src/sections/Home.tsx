@@ -3,7 +3,7 @@ import { Button, Card, Pill, Section, Select, Stat, Tile, Who } from "@mini/kit"
 import * as api from "../portal";
 import { isForbidden } from "../host";
 import { Async, EmptyState, Page, useResource } from "../kitx";
-import { useLive, useSession } from "../session";
+import { useSession } from "../session";
 import { ROLE_LABEL, canOpenSection } from "../perms";
 import { bare, firstName, greeting } from "../util";
 import { ago } from "@mini/kit";
@@ -44,18 +44,14 @@ export function Home() {
       if (isForbidden(e)) return [];
       throw e;
     }
-  }, [org]);
+  }, [org], false, ["tree"]);
   // Policy and skill news, readable by every member including guests.
-  const policy = useResource(() => api.effectivePolicy(org).catch(() => undefined), [org]);
-  const skills = useResource(() => api.skills(org).catch(() => [] as Awaited<ReturnType<typeof api.skills>>), [org]);
-  const tasks = useResource(() => api.orgTasks(org, { assignee: "me" }), [org]);
-  const shared = useResource(() => api.snapshots(org, { limit: 5 }), [org]);
-  const effective = useResource(() => api.effectiveTemplate(org, wsId || undefined), [org, wsId]);
-  const catalog = useResource(() => api.catalog({ org, workspace: wsId || undefined }), [org, wsId]);
-  useLive(["tasks"], () => tasks.reload());
-  useLive(["snapshots"], () => shared.reload());
-  useLive(["policy"], async () => { await Promise.all([policy.reload(), skills.reload()]); });
-  useLive(["catalog"], async () => { await Promise.all([effective.reload(), catalog.reload()]); });
+  const policy = useResource(() => api.effectivePolicy(org).catch(() => undefined), [org], false, ["policy"]);
+  const skills = useResource(() => api.skills(org).catch(() => [] as Awaited<ReturnType<typeof api.skills>>), [org], false, ["policy"]);
+  const tasks = useResource(() => api.orgTasks(org, { assignee: "me" }), [org], false, ["tasks"]);
+  const shared = useResource(() => api.snapshots(org, { limit: 5 }), [org], false, ["snapshots"]);
+  const effective = useResource(() => api.effectiveTemplate(org, wsId || undefined), [org, wsId], false, ["catalog"]);
+  const catalog = useResource(() => api.catalog({ org, workspace: wsId || undefined }), [org, wsId], false, ["catalog"]);
 
   const names = new Map((catalog.data ?? []).map((c) => [c.packageId, c.name]));
   const ws = wsList.find((w) => bare(w.id) === wsId);

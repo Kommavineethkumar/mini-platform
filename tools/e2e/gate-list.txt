@@ -40,6 +40,10 @@ partner-review.e2e.mjs
 # Needs the review_fixture example. `cargo test --workspace` (an earlier gate step) builds it at
 # $CARGO_TARGET_DIR/debug/examples/review_fixture, which is where the script looks; it writes to MINI_SHOTS.
 phone-review.e2e.mjs
+# Added in wave 2 Task 7: counts the Portal Home screen's GETs per live-refresh flush and fails above 4 for one change
+# or 16 for 10 changes in 2 s (after-fix counts 4/4/4 and 13/16/13, docs/release/wave-2-log.md). 8 of 8 and exit 0 on
+# three real-binary runs with these bounds. Chrome is shut down about 30 s after it launches here (EVIDENCE.md SH-28), so each run uses its own.
+portal-refresh-cost.e2e.mjs
 portfolio.e2e.mjs
 private-catalog.e2e.mjs
 project-move.e2e.mjs

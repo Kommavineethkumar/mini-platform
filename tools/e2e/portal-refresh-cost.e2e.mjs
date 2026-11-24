@@ -27,8 +27,10 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const MAX_ONE = null;
-const MAX_BURST = null;
+// The after-fix counts on the real binary (docs/release/wave-2-log.md, Task 7): one change 4, 4, 4; 10 changes 13, 16, 13.
+// The burst bound is the highest of those runs, since where the 400 ms coalescer splits a 2 s burst varies.
+const MAX_ONE = 4;
+const MAX_BURST = 16;
 const QUIET_MS = 2000, WINDOW_MS = 3000, LATE_MS = 2000, BURST = 10, BURST_SPACING_MS = 200;
 
 const here = dirname(fileURLToPath(import.meta.url));

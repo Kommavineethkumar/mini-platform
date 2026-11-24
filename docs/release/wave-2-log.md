@@ -236,3 +236,20 @@ One flush, by path. Every GET was sent 407-410 ms after the change, so they all 
 Of the 14, 13 come from the Portal frame and 1 from the shell. The burst count is 53 in every run: four Portal flushes of 13 GETs each, plus one shell inbox GET. With the GETs grouped by time from the first change, run 1 had flushes at +400, +1000, +1400 and +2000 ms; run 2 at +400, +800, +1400 and +2000 ms; run 3 at +400, +1000, +1600 and +2200 ms. The coalescer (`live.ts:48`) starts its 400 ms timer on the first change after a flush, so with a change every 200 ms the flushes come 400-600 ms apart.
 
 So the cost is real. A change to tasks reloads 8 resources that do not depend on tasks, and 2 resources are fetched twice. The shell's inbox GET belongs to the host shell, not to Portal, and Task 7 does not change it.
+
+### After the fix
+
+The fix is in `apps/portal/src/kitx.tsx`. `useResource` takes an optional fourth argument, `live`: the scopes the data depends on. Its window listener now reloads only when the flush's `detail.scopes` includes one of them (`flushReloads`). A resource that declares nothing reloads on every flush, as before, and so does a flush that names no scopes. On Home, the resources that also reloaded through `useLive` (tasks, snapshots, policy and skills, catalog and template in `Home.tsx`, and `BlockedEscalation`) now declare those scopes instead, and the `useLive` calls are gone, so each is fetched once and only for its own scope. The announcements declare `["tree"]`, `AccessNotices` `["members", "tree"]` and `FederationSettings` `["tree"]`, the scopes the host sends when their data changes (`crates/mini-host/src/portal.rs`, `effects_of`). `apps/portal/src/live-reload-count.test.ts` mounts Home's resources and counts the reloads for each scope.
+
+The same script, unchanged except for its bounds, on the same scenario, with the Portal package rebuilt from the fix:
+
+| Scenario | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| one change: portal API GETs | 4 | 4 | 4 |
+| 10 changes in 2 s: portal API GETs | 13 | 16 | 13 |
+
+The four GETs of one flush, all at +415 ms: `/orgs/{org}/notifications` from the shell, and from Portal `/orgs/{org}/notifications`, `/orgs/{org}/tasks?assignee=me` and `/orgs/{org}/blocked-decisions?routedToMe=true`, each once. No path is fetched twice. In a burst, each Portal flush is 3 GETs. The burst count varies with how many flushes the 400 ms coalescer makes of a 2 s burst (four or five, grouped by time: 3+3+3+3+1 or 3+3+3+3+4).
+
+The script now fails above 4 GETs for one change and 16 for the burst, and it is in `tools/e2e/gate-list.txt`. Three runs with the bounds, invoked as the gate invokes it, passed 8 of 8 with exit 0: 4, 4, 4 with 16, 13, 13; 4, 4, 4 with 13, 16, 13; 4, 4, 4 with 13, 13, 13.
+
+Not measured: a project screen (only Home is scripted), and a slow server. Resources on other screens declare no scopes and still reload on every flush.

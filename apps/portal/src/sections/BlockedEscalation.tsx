@@ -3,7 +3,7 @@
 import { useState } from "preact/hooks";
 import { Button, Pill } from "@mini/kit";
 import { Async, useBusy, useNow, useResource } from "../kitx";
-import { useLive, useSession } from "../session";
+import { useSession } from "../session";
 import { fmtTime } from "../util";
 import { acknowledgeDecision, blockedDecisions, resolveDecision } from "../escalationApi";
 import {
@@ -18,8 +18,7 @@ const KIND: Record<EscStatus, "ok" | "warn" | "danger" | "neutral" | "progress">
 export function BlockedEscalation({ org, routedToMe = false, workOrderId }: { org: string; routedToMe?: boolean; workOrderId?: string }) {
   const s = useSession();
   const now = useNow();
-  const res = useResource(() => blockedDecisions(org, { routedToMe, workOrderId }), [org, routedToMe, workOrderId]);
-  useLive(["tasks"], () => void res.reload());
+  const res = useResource(() => blockedDecisions(org, { routedToMe, workOrderId }), [org, routedToMe, workOrderId], false, ["tasks"]);
   return (
     <section aria-labelledby="blocked-jobs-h" style={{ marginBottom: 16 }}>
       <h2 id="blocked-jobs-h" style={{ fontSize: 15, margin: "0 0 8px" }}>Blocked jobs</h2>
