@@ -196,7 +196,7 @@ export function Bar(p: BarProps) {
           ))}
         </div>
         <div role="separator" />
-        <button type="button" role="menuitemcheckbox" aria-checked={p.prefs.tool === "hand"} onClick={() => pickView({ tool: p.prefs.tool === "hand" ? "select" : "hand" })}>Hand tool<Tick on={p.prefs.tool === "hand"} /></button>
+        <button type="button" role="menuitemcheckbox" aria-checked={p.prefs.tool === "hand"} aria-keyshortcuts={ariaKeys("toggleHand")} onClick={() => pickView({ tool: p.prefs.tool === "hand" ? "select" : "hand" })}>Hand tool<Tick on={p.prefs.tool === "hand"} /></button>
       </Menu>
     )}
     </>

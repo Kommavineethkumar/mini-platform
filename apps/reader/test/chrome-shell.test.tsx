@@ -82,6 +82,14 @@ describe("toolbar shortcut hints come from the key table", () => {
     await mountBar();
     expect(tool("More").hasAttribute("aria-keyshortcuts")).toBe(false);
   });
+
+  it("gives the View menu's items with a shortcut the same attribute", async () => {
+    await mountBar({ viewOpen: true });
+    const item = (text: string) => [...host.querySelectorAll<HTMLButtonElement>('[role="menu"] button')].find((b) => b.textContent === text)!;
+    expect(item("Rotate right").getAttribute("aria-keyshortcuts")).toBe(ariaKeys("rotateRight"));
+    expect(item("Hand tool").getAttribute("aria-keyshortcuts")).toBe(ariaKeys("toggleHand"));
+    expect(ariaKeys("toggleHand")).toBe("Shift+H");
+  });
 });
 
 describe("zoom menu and View popover", () => {
