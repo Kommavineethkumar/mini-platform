@@ -233,7 +233,7 @@ run('menus', async ({ page, openDoc, goto, topOf, until, reports, pinPageView, v
     await page.click(OPENER.More);
     const item = '[role="menu"][aria-label="More"] [role="menuitem"]:text-is("Save a copy")';
     const items = await page.evaluate(() => [...document.querySelectorAll('[role="menu"][aria-label="More"] [role="menuitem"]')].map((e) => e.textContent.trim()));
-    assert.equal(items[items.indexOf('Properties') + 1], 'Save a copy', `D9: "Save a copy" sits right after "Properties" ${JSON.stringify(items)}`);
+    assert.equal(items[items.indexOf('Print') + 1], 'Save a copy', `D9: "Save a copy" sits right after "Print" ${JSON.stringify(items)}`);
     const [download] = await Promise.all([page.waitForEvent('download'), page.click(item)]);
     assert.equal(await isOpen('More'), false, 'D9: picking Save a copy closes the More menu');
     assert.equal(download.suggestedFilename(), 'viewer.pdf', 'D9: the copy is offered under the document\'s file name');
