@@ -239,10 +239,12 @@ export function Appearance({ prefs, view, onChange, onClose }: { prefs: Prefs; v
 /** A result row: the page it is on, as the reader names it, and the text around the match. */
 export interface ResultHit { label: string; snippet: string }
 
+export type SidebarTab = "outline" | "pages" | "results";
+
 /** `H` is whichever search filled the list: the reading model's or the pages'. */
 export interface SidebarProps<H extends ResultHit> {
-  tab: "outline" | "results";
-  onTab: (t: "outline" | "results") => void;
+  tab: SidebarTab;
+  onTab: (t: SidebarTab) => void;
   outline: OutlineItem[];
   chapter: OutlineItem | null;
   hits: H[];
@@ -257,20 +259,25 @@ export interface SidebarProps<H extends ResultHit> {
   onPage: (n: number) => void;
   onHit: (h: H) => void;
   onClose: () => void;
+  /** The Pages tab's panel. The tab is offered only when this is given; without it "pages" shows Contents. */
+  pagesPanel?: ComponentChildren;
 }
 
 export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
+  const hasPages = p.pagesPanel !== undefined && p.pagesPanel !== null;
+  const tab: SidebarTab = p.tab === "pages" && !hasPages ? "outline" : p.tab;
   return (
     <aside class="side" aria-label="Document navigation" data-mini-region="sidebar" data-mini-region-label="Contents sidebar" onKeyDown={(e) => { if (e.key === "Escape") p.onClose(); }}>
       <div class="side-head" data-mini-region="sidebar/header" data-mini-region-label="Sidebar header">
         <div role="tablist" aria-label="Sidebar">
-          <button type="button" role="tab" aria-selected={p.tab === "outline"} class={p.tab === "outline" ? "on" : ""} onClick={() => p.onTab("outline")}>Contents</button>
-          <button type="button" role="tab" aria-selected={p.tab === "results"} class={p.tab === "results" ? "on" : ""} onClick={() => p.onTab("results")}>Results{p.query && p.textReady ? ` (${p.totalHits}${p.atLeast ? "+" : ""})` : ""}</button>
+          <button type="button" role="tab" aria-selected={tab === "outline"} class={tab === "outline" ? "on" : ""} onClick={() => p.onTab("outline")}>Contents</button>
+          {hasPages && <button type="button" role="tab" aria-selected={tab === "pages"} class={tab === "pages" ? "on" : ""} onClick={() => p.onTab("pages")}>Pages</button>}
+          <button type="button" role="tab" aria-selected={tab === "results"} class={tab === "results" ? "on" : ""} onClick={() => p.onTab("results")}>Results{p.query && p.textReady ? ` (${p.totalHits}${p.atLeast ? "+" : ""})` : ""}</button>
         </div>
         <button type="button" class="tool plain" aria-label="Close sidebar" onClick={p.onClose}><Icon name="x" size={14} /></button>
       </div>
       <div class="side-body" role="tabpanel" data-mini-region="sidebar/body" data-mini-region-label="Sidebar content">
-        {p.tab === "outline" ? (
+        {tab === "pages" ? p.pagesPanel : tab === "outline" ? (
           p.outline.length ? (
             <ul class="outline">
               {p.outline.map((o, i) => (

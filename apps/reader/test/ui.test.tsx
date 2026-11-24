@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render } from "preact";
+import { render, type ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
 import { Appearance, Bar, Sidebar } from "../src/Chrome";
 import { Reflow, Spans } from "../src/Reflow";
@@ -117,5 +117,29 @@ describe("chrome", () => {
     expect(host.querySelector(".results .more")?.textContent).toBe("Searching 2 of 5 pages");
     await at([]);
     expect(host.querySelector(".side-body")?.textContent).toBe("Searching 2 of 5 pages");
+  });
+
+  it("the Pages tab appears only with its panel, between Contents and Results, and shows that panel", async () => {
+    const onTab = vi.fn();
+    const outline = [{ title: "One", page: 1, level: 1, source: "pdf" as const }];
+    const at = (tab: "outline" | "pages" | "results", panel?: ComponentChildren) => act(async () => {
+      render(<Sidebar tab={tab} onTab={onTab} outline={outline} chapter={null} hits={[]} totalHits={0} query="" textReady progress="" onPage={noop} onHit={noop} onClose={noop} pagesPanel={panel} />, host);
+    });
+    const tabs = () => [...host.querySelectorAll("[role=tab]")].map((t) => t.textContent);
+    await at("outline");
+    expect(tabs()).toEqual(["Contents", "Results"]);
+    // Without its panel the tab cannot show, so "pages" shows Contents.
+    await at("pages");
+    expect(host.querySelector(".outline")?.textContent).toContain("One");
+    const panel = <div class="pages-slot">thumbnails</div>;
+    await at("outline", panel);
+    expect(tabs()).toEqual(["Contents", "Pages", "Results"]);
+    expect(host.querySelector(".pages-slot")).toBeNull();
+    await act(async () => { (host.querySelectorAll("[role=tab]")[1] as HTMLButtonElement).click(); });
+    expect(onTab).toHaveBeenCalledWith("pages");
+    await at("pages", panel);
+    expect(host.querySelector("[role=tab][aria-selected=true]")?.textContent).toBe("Pages");
+    expect(host.querySelector(".side-body .pages-slot")?.textContent).toBe("thumbnails");
+    expect(host.querySelector(".outline")).toBeNull();
   });
 });

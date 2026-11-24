@@ -56,7 +56,7 @@ export function App() {
   const [height, setHeight] = useState(0);
   const [chrome, setChrome] = useState(true);
   const [sidebar, setSidebar] = useState(false);
-  const [tab, setTab] = useState<"outline" | "results">("outline");
+  const [tab, setTab] = useState<"outline" | "pages" | "results">("outline");
   const [findOpen, setFindOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [popover, setPopover] = useState<"" | "appearance" | "more" | "zoom" | "view">("");
