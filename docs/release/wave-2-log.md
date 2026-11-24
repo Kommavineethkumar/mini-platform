@@ -317,6 +317,39 @@ Not measured: a project screen (only Home is scripted), and a slow server. Resou
 
 `reopen.e2e.mjs` joins `tools/e2e/gate-list.txt`. Files over five (rule 2): the Terminal fix needed its browser test changed (`recovery.browser.cjs`), plus the gate list, EVIDENCE and this log, which every task updates.
 
+**Commits.** `5008a531` (lib.mjs `stop()`/`restart()`), `4c549aef` (Terminal ended panes), `c519af9a` (reopen.e2e.mjs, gate list, PARITY, EVIDENCE, this log).
+
+**Status changes.** SH-03 unproven → verified; AP-42 unproven → verified; AP-87 unproven → verified; AP-03 stays unproven (no script opens the Agent after a restart).
+
+**Processes.** `pgrep -fl "mini serve|chrom|vite|mini-portal"` after the runs: none of mine (a `mini serve` on port 7410 from another session, a vite on 4174 from another worktree, and the Aside/Wispr Flow apps were already running before the task).
+
+## Task 9 fix round 1: evidence the review asked for (2026-11-24, on cefde1ae)
+
+Fresh cargo target (`CARGO_INCREMENTAL=0`), `cargo build --locked -p mini && pnpm build`.
+
+**Commits.** `667ac995` (lib.mjs), `8fcc5f0c` (Terminal), `5c92828a` (reopen.e2e.mjs), then the docs commit for this section.
+
+1. **Gate.** `bash tools/gate.sh --fast` after the last code change: exit 0, all steps passed (check-case, typecheck, lint, test, cargo-test).
+2. **Break tests on the real binary** (each change made in the working tree, run once, then restored; `git diff` empty after):
+   - `restoreTabs` changed to return `reconcile(saved, sessionIds)` (drops ended panes, the old behaviour): 3 failed, `e2e: each Terminal pane whose session is gone says "Session ended"…(2)`, `nothing restarted on its own…`, `e2e: "New session" in an ended pane…`. Restored: 11/11 ok.
+   - Shell layout save disabled (`saveLayout` in `ui/shell/src/api/client.ts` made a no-op, shell rebuilt): `FAIL setup: workspace …: wanted {"mode":"2","apps":["dev.mini.editor"]}, the host has {"mode":"1","apps":[],"ids":[]}`, 1 failed.
+   - `restart()` on a fresh profile instead of the same one: 6 failed (`the reopened window shows the last workspace (beta)` and every beta check, then setup timed out).
+3. **Unit test failed first.** With `apps/terminal/src/layout.ts` reverted to its pre-task state in the working tree and the new tests kept: `pnpm --filter ./apps/terminal exec vitest run test/layout.test.ts` gave `Tests 1 failed | 10 passed (11)`, `TypeError: (0 , restoreTabs) is not a function`. That proves the test needs the new function, not the behaviour itself; the behaviour is proven by the first break test above. File restored, 11 passed.
+4. **`stop()` is SIGTERM.** `lib.mjs` comments now say so and name the handler: `crates/mini/src/main.rs:215-216` (`tokio::signal::unix::signal(SignalKind::terminate())`, "listen for SIGTERM").
+5. **No session starts on its own.** `reopen.e2e.mjs` asks the host (`POST /api/v1/cap/host.pty/List` with the Terminal app's token) before the "New session" click: 0 sessions (`sessionsBeforeClick: 0`); after: exactly 1.
+6. **Scope of "quit".** The script header and SH-03 say quit is SIGTERM to `mini serve --dev` plus a fresh Chrome; the desktop app is not exercised.
+7. **Record.** Commits, status changes and the `pgrep` check added to the Task 9 entry above; EVIDENCE rows cite the commits.
+8. **`stop()`/`restart()`/`close()`.** `stop()` sends SIGTERM and waits up to `STOP_WAIT_MS` (15 s) for exit; if the host is still running it throws (no SIGKILL; a host that does not quit is a finding). `restart()` throws while the old process is alive. `close()` skips the kill and wait when the host already exited. Re-runs: `editor.e2e.mjs` 14/14 twice, `terminal.e2e.mjs` 11/11 twice, `notes.e2e.mjs` 10/10 twice.
+9. **Toast removed.** `goneSince` and the "ended while Terminal was closed" toast are gone; each ended pane says "Session ended" in place. `apps/terminal`: typecheck clean, 146/146 (the `goneSince` test went with the function), `recovery.browser.cjs` passed, lint ratchet ok.
+
+**reopen.e2e.mjs runs on the final code:** 6 runs, 4 all passed (11/11). Run 1: `FAIL setup: locator.click: Timeout 30000ms exceeded` on the "beta" workspace menu item ("element is not stable", "element was detached from the DOM"). Run 5: 8 ok, 3 failed, first `e2e: the Editor reopens alpha.ts` (timed out), then the ended-pane checks for `e2e`. Both workspaces show the same Editor view id in the host layout in every run, so the `e2e` Editor relies on one instance switching back from `beta.md`. Cause not established; recorded in open-items, not hidden by a longer wait.
+
+| Script | Result |
+|---|---|
+| `reopen.e2e.mjs` | 6 runs: 4 × 11/11, 1 setup fail, 1 × 8/11 |
+| `editor.e2e.mjs` / `terminal.e2e.mjs` / `notes.e2e.mjs` | 14/14, 11/11, 10/10, twice each |
+| `bash tools/gate.sh --fast` | exit 0 |
+
 ## Task 8 fix round 1: the four unscripted screens, Projects' `extra`, the refresh-cost burst (2026-11-24, on c519af9a)
 
 Fresh cargo target (`CARGO_INCREMENTAL=0`, full build), then `pnpm build`.
