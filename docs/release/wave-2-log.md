@@ -60,3 +60,31 @@
 - Lines 55-57 (a request in flight when stop runs, tokens left by a failed `app_delete`, per-scope work) are outside this task and stay open.
 - Disabling one scope while another install of the same id stays on does not stop the work, since work belongs to the id, not the scope (the same rule as uninstall).
 - No e2e script drives upgrade, rollback or disable against owned work; the proof is the Rust tests above.
+
+## Task 3: Designed refusals reach the person as plain text; a request in flight during removal (held)
+
+**Commits:** 4c1b90be (code and tests); the docs commit that follows it (this entry, open-items).
+
+**Files changed:** `apps/focus/src/worker.ts`, `apps/focus/src/App.tsx`, `apps/focus/test/worker.test.ts`, `apps/focus/test/ui.test.tsx`, `crates/mini-runtime/tests/worker.rs`, `tools/e2e/focus.e2e.mjs`. No edit to `dispatch.rs`, `mini-caps` or `mini-contract`.
+
+**Hold (Step 3):** the main checkout still lists ` M crates/mini-caps/src/kv.rs`, ` M crates/mini-caps/src/model/wire.rs`, ` M crates/mini-caps/src/pty_stream.rs`, ` M crates/mini-host/src/dispatch.rs`, so the creation check for an app being removed was not written. open-items line 55 is marked still held.
+
+**Causes found, with evidence:**
+- `apps/focus/src/worker.ts:127` threw a plain `Error("A focus block is already active")`. The runtime maps a thrown error without a known Mini `code` to `worker_error`, which `crates/mini-contract/src/lib.rs` maps to 500. On the real host, before the fix, the new e2e check saw `500 {"code":"worker_error",...}`.
+- `apps/focus/src/App.tsx` showed `String(e)`, so the person read `MiniApiError: ...` (the class name before the message).
+
+**Fix:**
+- The worker throws the refusal with `code: "conflict"`. The runtime already keeps a known code (`caught_to_error` in `crates/mini-runtime/src/lib.rs`), so no runtime or host change was needed: the host answers 409 `conflict` with the same message.
+- `App.tsx` shows the error's message through one helper (`errorText`) at every error site.
+
+**Commands and results:**
+- `npx vitest run` in `apps/focus`: worker tests 13 of 13, UI tests 37 of 37 (both new tests failed first).
+- `cargo test -p mini-runtime --locked --test worker typed_refusals_keep_their_code_and_crashes_stay_worker_errors`: pass (an unknown code and a crash stay `worker_error`).
+- `node tools/e2e/focus.e2e.mjs --binary "$BIN"`: fail before the fix (500), then 3 of 3 runs pass, 4 of 4 checks each. The script now allows exactly the one expected 409 console line.
+- `bash tools/gate.sh --fast`: all steps passed (check-case, typecheck 27s, lint 5s, test 86s, cargo-test 252s).
+
+**Rows changed:** open-items.md line 61 (Focus refusal) is struck as fixed, and line 55 is marked still held, with the check's output. EVIDENCE.md rows AP-46 to AP-48 and XA-01 cite the same script and stay `verified`; no row covers the refusal, so none changed.
+
+**What is left:**
+- Line 55 (a request in flight during removal can still start work) waits for the main checkout's `dispatch.rs`/`mini-caps` edits to land.
+- Other apps that throw plain `Error`s for designed refusals still surface as 500; only Focus was in scope.
