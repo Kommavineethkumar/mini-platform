@@ -12,8 +12,8 @@
 //! update). In both, [`LinkClient::open`] fails at once.
 use super::{Environment, Store};
 use crate::relay::link::{
-    hello_message, local_hello, mux, read_hello, Hello, Incoming, LinkError, LinkStream, MuxHandle, ReqHead, Role,
-    LINK_PROTOCOL, MESSAGE_MAX, PATH,
+    hello_message, local_hello, mux, read_hello, Hello, Incoming, LinkError, LinkStream, MuxHandle,
+    ReqHead, Role, LINK_PROTOCOL, MESSAGE_MAX, PATH,
 };
 use futures_util::{SinkExt, StreamExt};
 use mini_contract::now_ms;
@@ -57,7 +57,8 @@ const CLOSE_MISMATCH: u16 = 4406;
 /// `MESSAGE_MAX` bytes of frames before deflate, which grows incompressible input by far less.
 const LINK_MESSAGE_MAX: usize = 2 * MESSAGE_MAX;
 
-type Socket = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+type Socket =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
 /// What the link to an environment is doing.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -69,11 +70,15 @@ pub enum LinkState {
     /// Was connected or tried to; redialling.
     Offline,
     /// The two Minis cannot talk; `message` says which one to update. Final.
-    Mismatch { message: String },
+    Mismatch {
+        message: String,
+    },
     /// The server no longer accepts this device. Final: it must be paired again.
     Revoked,
     /// The environment's local port is taken by another program.
-    PortInUse { port: u16 },
+    PortInUse {
+        port: u16,
+    },
 }
 
 impl LinkState {
@@ -112,7 +117,10 @@ impl LinkClient {
             stopped: AtomicBool::new(false),
         });
         let task = tokio::spawn(run(shared.clone(), allow_loopback));
-        LinkClient { shared, task: Arc::new(Task(task.abort_handle())) }
+        LinkClient {
+            shared,
+            task: Arc::new(Task(task.abort_handle())),
+        }
     }
 
     pub fn state(&self) -> watch::Receiver<LinkState> {
@@ -161,7 +169,9 @@ impl LinkClient {
                 }
             }
         };
-        let handle = timeout(OPEN_WAIT, live).await.map_err(|_| LinkError::Timeout)??;
+        let handle = timeout(OPEN_WAIT, live)
+            .await
+            .map_err(|_| LinkError::Timeout)??;
         handle.open(head).await
     }
 
@@ -281,14 +291,20 @@ impl Backoff {
 async fn run(shared: Arc<Shared>, allow_loopback: bool) {
     // Checked before the keystore is read: the secret never goes to an address that is not secure.
     if !secure_address(&shared.env.address, allow_loopback) {
-        let message = format!("{}'s address is not secure. Remove it and add it again.", shared.env.name);
+        let message = format!(
+            "{}'s address is not secure. Remove it and add it again.",
+            shared.env.name
+        );
         return shared.finish(LinkState::Mismatch { message });
     }
     let http = match reqwest::Client::builder().timeout(EXCHANGE_LIMIT).build() {
         Ok(http) => http,
         Err(error) => {
             tracing::error!(environment = %shared.env.id, %error, "cannot build the HTTP client");
-            let message = format!("This Mini cannot make secure connections. Restart it to connect to {}.", shared.env.name);
+            let message = format!(
+                "This Mini cannot make secure connections. Restart it to connect to {}.",
+                shared.env.name
+            );
             return shared.finish(LinkState::Mismatch { message });
         }
     };
@@ -317,7 +333,9 @@ async fn run(shared: Arc<Shared>, allow_loopback: bool) {
         };
         let mut live = match shared.dial(&current.token).await {
             Ok(live) => live,
-            Err(DialError::Mismatch(message)) => return shared.finish(LinkState::Mismatch { message }),
+            Err(DialError::Mismatch(message)) => {
+                return shared.finish(LinkState::Mismatch { message })
+            }
             Err(DialError::SessionEnded) => {
                 // `session` stays empty: the next round exchanges the credential again.
                 shared.forget_session();
@@ -458,12 +476,22 @@ impl Shared {
             return Err(ExchangeError::Refused);
         }
         if !status.is_success() {
-            return Err(ExchangeError::Unreachable(format!("the session exchange answered {status}")));
+            return Err(ExchangeError::Unreachable(format!(
+                "the session exchange answered {status}"
+            )));
         }
-        let body: serde_json::Value = response.json().await.map_err(|e| ExchangeError::Unreachable(e.to_string()))?;
+        let body: serde_json::Value = response
+            .json()
+            .await
+            .map_err(|e| ExchangeError::Unreachable(e.to_string()))?;
         match (body["token"].as_str(), body["expiresAt"].as_i64()) {
-            (Some(token), Some(expires_at)) => Ok(Session { token: token.to_owned(), expires_at }),
-            _ => Err(ExchangeError::Unreachable("the session exchange answered without a session".into())),
+            (Some(token), Some(expires_at)) => Ok(Session {
+                token: token.to_owned(),
+                expires_at,
+            }),
+            _ => Err(ExchangeError::Unreachable(
+                "the session exchange answered without a session".into(),
+            )),
         }
     }
 
@@ -493,7 +521,8 @@ impl Shared {
         let first = timeout(HANDSHAKE_LIMIT, self.first_message(&mut socket))
             .await
             .map_err(|_| DialError::Failed("the server sent no hello".into()))??;
-        let server = read_hello(&first).ok_or_else(|| DialError::Failed("the server's first message is not a hello".into()))?;
+        let server = read_hello(&first)
+            .ok_or_else(|| DialError::Failed("the server's first message is not a hello".into()))?;
         if let Some(message) = mismatch(&self.env.name, &server) {
             let _ = socket.close(None).await;
             return Err(DialError::Mismatch(message));
@@ -520,10 +549,17 @@ impl Shared {
                     }
                 }
             })
-            .with(|message: Vec<u8>| async move { Ok::<_, tungstenite::Error>(Message::Binary(message.into())) })
+            .with(|message: Vec<u8>| async move {
+                Ok::<_, tungstenite::Error>(Message::Binary(message.into()))
+            })
             .sink_map_err(|error| error.to_string());
         let (handle, incoming) = mux::spawn(Box::pin(io), Role::Client);
-        Ok(Live { handle, _incoming: incoming, server, close })
+        Ok(Live {
+            handle,
+            _incoming: incoming,
+            server,
+            close,
+        })
     }
 
     /// The server's first message, skipping control messages.
@@ -535,14 +571,26 @@ impl Shared {
                 Message::Close(Some(frame)) => {
                     return Err(match u16::from(frame.code) {
                         CLOSE_SESSION_ENDED => DialError::SessionEnded,
-                        CLOSE_MISMATCH => DialError::Mismatch(closed_mismatch(&self.env.name, &frame.reason, None)),
-                        code => DialError::Failed(format!("the server closed the link with {code}")),
+                        CLOSE_MISMATCH => DialError::Mismatch(closed_mismatch(
+                            &self.env.name,
+                            &frame.reason,
+                            None,
+                        )),
+                        code => {
+                            DialError::Failed(format!("the server closed the link with {code}"))
+                        }
                     });
                 }
-                other => return Err(DialError::Failed(format!("unexpected first message: {other:?}"))),
+                other => {
+                    return Err(DialError::Failed(format!(
+                        "unexpected first message: {other:?}"
+                    )))
+                }
             }
         }
-        Err(DialError::Failed("the server ended the link before its hello".into()))
+        Err(DialError::Failed(
+            "the server ended the link before its hello".into(),
+        ))
     }
 }
 
@@ -569,7 +617,8 @@ fn link_url(address: &str, token: &str) -> Result<reqwest::Url, DialError> {
         "http" => "ws",
         other => return Err(DialError::Failed(format!("cannot dial a {other} address"))),
     };
-    url.set_scheme(scheme).map_err(|()| DialError::Failed(format!("cannot dial {address}")))?;
+    url.set_scheme(scheme)
+        .map_err(|()| DialError::Failed(format!("cannot dial {address}")))?;
     url.set_path(PATH);
     url.query_pairs_mut().clear().append_pair("token", token);
     Ok(url)
@@ -624,10 +673,12 @@ mod tests {
         Router,
     };
     use futures_util::FutureExt;
-    use mini_seal::osstore::{Availability, MemoryKeyStore, OsKeyStore, OsStoreError, ProtectionLevel};
+    use mini_seal::osstore::{
+        Availability, MemoryKeyStore, OsKeyStore, OsStoreError, ProtectionLevel,
+    };
     use std::{net::SocketAddr, sync::atomic::AtomicUsize};
-    use zeroize::Zeroizing;
     use tokio::{net::TcpListener, task::JoinSet};
+    use zeroize::Zeroizing;
 
     const NAME: &str = "Studio";
 
@@ -686,7 +737,12 @@ mod tests {
         let target = listener.local_addr().unwrap();
         let app = wrap(gateway_app(&host, target.port()));
         tokio::spawn(async move {
-            axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await.unwrap()
+            axum::serve(
+                listener,
+                app.into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .await
+            .unwrap()
         });
         let public = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = public.local_addr().unwrap().port();
@@ -696,26 +752,51 @@ mod tests {
         let profile = tempfile::tempdir().unwrap();
         let store = Arc::new(Store::load(profile.path(), Arc::new(MemoryKeyStore::new())));
         let code = pair(&host, Scope::Full, true);
-        let env = store.add(&format!("http://127.0.0.1:{port}/#pair={code}"), NAME).await.unwrap();
-        Server { _dir: dir, _profile: profile, host, target, port, proxy, store, env }
+        let env = store
+            .add(&format!("http://127.0.0.1:{port}/#pair={code}"), NAME)
+            .await
+            .unwrap();
+        Server {
+            _dir: dir,
+            _profile: profile,
+            host,
+            target,
+            port,
+            proxy,
+            store,
+            env,
+        }
     }
 
     /// Waits (at most 10 s) for `client` to be in `want`.
     async fn reach(client: &LinkClient, want: LinkState) {
         let mut state = client.state();
-        let reached = timeout(Duration::from_secs(10), state.wait_for(|state| *state == want)).await.is_ok();
+        let reached = timeout(
+            Duration::from_secs(10),
+            state.wait_for(|state| *state == want),
+        )
+        .await
+        .is_ok();
         assert!(reached, "expected {want:?}, still {:?}", *state.borrow());
     }
 
     fn head(method: &str, path: &str, token: &str, ws: bool) -> ReqHead {
         let headers = vec![("authorization".to_string(), format!("Bearer {token}"))];
-        ReqHead { method: method.into(), path: path.into(), headers, ws }
+        ReqHead {
+            method: method.into(),
+            path: path.into(),
+            headers,
+            ws,
+        }
     }
 
     /// Makes a bodiless request through the link; returns its status and body.
     async fn request(client: &LinkClient, path: &str) -> (u16, Vec<u8>) {
         let token = client.session_token().expect("a session");
-        let mut stream = client.open(head("GET", path, &token, false)).await.expect("a stream");
+        let mut stream = client
+            .open(head("GET", path, &token, false))
+            .await
+            .expect("a stream");
         stream.end();
         let status = stream.response().await.unwrap().status;
         let mut body = Vec::new();
@@ -734,12 +815,18 @@ mod tests {
         move |gateway| {
             let handler = move |ws: WebSocketUpgrade| async move {
                 ws.on_upgrade(move |mut socket| async move {
-                    if socket.send(AxumMessage::Binary(hello_message(hello).into())).await.is_ok() {
+                    if socket
+                        .send(AxumMessage::Binary(hello_message(hello).into()))
+                        .await
+                        .is_ok()
+                    {
                         then(socket).await;
                     }
                 })
             };
-            Router::new().route(PATH, get(handler)).fallback_service(gateway)
+            Router::new()
+                .route(PATH, get(handler))
+                .fallback_service(gateway)
         }
     }
 
@@ -777,9 +864,15 @@ mod tests {
         reach(&client, LinkState::Offline).await;
         // The link is down and stays down until `start`: polled once, the request must be waiting.
         let mut pending = Box::pin(request(&client, "/api/v1/status"));
-        assert!(futures_util::poll!(&mut pending).is_pending(), "the request waits for the link");
+        assert!(
+            futures_util::poll!(&mut pending).is_pending(),
+            "the request waits for the link"
+        );
         s.start().await;
-        assert_eq!(timeout(Duration::from_secs(10), pending).await.unwrap().0, 200);
+        assert_eq!(
+            timeout(Duration::from_secs(10), pending).await.unwrap().0,
+            200
+        );
     }
 
     #[tokio::test]
@@ -792,9 +885,15 @@ mod tests {
         reach(&client, LinkState::Offline).await;
         tokio::time::pause();
         let started = Instant::now();
-        let result = client.open(head("GET", "/api/v1/status", &token, false)).await;
+        let result = client
+            .open(head("GET", "/api/v1/status", &token, false))
+            .await;
         assert!(matches!(result, Err(LinkError::Timeout)));
-        assert!(started.elapsed() >= OPEN_WAIT, "gave up after {:?}", started.elapsed());
+        assert!(
+            started.elapsed() >= OPEN_WAIT,
+            "gave up after {:?}",
+            started.elapsed()
+        );
     }
 
     #[tokio::test]
@@ -803,7 +902,15 @@ mod tests {
         let client = s.client();
         reach(&client, LinkState::Connected).await;
         let token = client.session_token().unwrap();
-        let mut events = client.open(head("GET", &format!("/api/v1/events?token={token}"), &token, true)).await.unwrap();
+        let mut events = client
+            .open(head(
+                "GET",
+                &format!("/api/v1/events?token={token}"),
+                &token,
+                true,
+            ))
+            .await
+            .unwrap();
         assert_eq!(events.response().await.unwrap().status, 101);
 
         s.stop().await;
@@ -821,8 +928,16 @@ mod tests {
 
         s.start().await;
         reach(&client, LinkState::Connected).await;
-        assert_eq!(events.recv().await, Some(Err(LinkError::Closed)), "the stream stays ended");
-        assert_eq!(request(&client, "/api/v1/status").await.0, 200, "a new stream uses the new link");
+        assert_eq!(
+            events.recv().await,
+            Some(Err(LinkError::Closed)),
+            "the stream stays ended"
+        );
+        assert_eq!(
+            request(&client, "/api/v1/status").await.0,
+            200,
+            "a new stream uses the new link"
+        );
     }
 
     #[tokio::test]
@@ -834,8 +949,13 @@ mod tests {
         revoke_session(&s.host, &token);
         reach(&client, LinkState::Revoked).await;
         // Failing at once means on the first poll, without waiting for anything.
-        let result = client.open(head("GET", "/api/v1/status", &token, false)).now_or_never();
-        assert!(matches!(result, Some(Err(LinkError::Closed))), "open did not fail at once");
+        let result = client
+            .open(head("GET", "/api/v1/status", &token, false))
+            .now_or_never();
+        assert!(
+            matches!(result, Some(Err(LinkError::Closed))),
+            "open did not fail at once"
+        );
     }
 
     #[tokio::test]
@@ -867,13 +987,25 @@ mod tests {
         let mut sessions = client.sessions();
         let went_live = *sessions.borrow_and_update();
         // The computer slept past the session: the server no longer knows its token.
-        s.host.state.store.token_delete(&crate::state::hash_token(&first)).unwrap();
+        s.host
+            .state
+            .store
+            .token_delete(&crate::state::hash_token(&first))
+            .unwrap();
         tokio::time::pause();
         tokio::time::advance(Duration::from_secs(13 * 60 * 60)).await;
         tokio::time::resume();
         // A renewal swaps the link without leaving `Connected`, so wait on the session count.
-        let renewed = timeout(Duration::from_secs(10), sessions.wait_for(|count| *count > went_live)).await;
-        assert!(renewed.is_ok(), "a new session, still {:?}", *client.state().borrow());
+        let renewed = timeout(
+            Duration::from_secs(10),
+            sessions.wait_for(|count| *count > went_live),
+        )
+        .await;
+        assert!(
+            renewed.is_ok(),
+            "a new session, still {:?}",
+            *client.state().borrow()
+        );
         reach(&client, LinkState::Connected).await;
         assert_ne!(client.session_token(), Some(first));
         assert_eq!(request(&client, "/api/v1/status").await.0, 200);
@@ -882,19 +1014,26 @@ mod tests {
     #[tokio::test]
     async fn a_server_without_the_endpoint_is_a_mismatch_naming_the_server() {
         let s = server_with(|gateway| {
-            Router::new().route(PATH, get(|| async { StatusCode::NOT_FOUND })).fallback_service(gateway)
+            Router::new()
+                .route(PATH, get(|| async { StatusCode::NOT_FOUND }))
+                .fallback_service(gateway)
         })
         .await;
         let client = s.client();
         let message = "Studio runs an older Mini. Update it to connect.".to_string();
         reach(&client, LinkState::Mismatch { message }).await;
-        let result = client.open(head("GET", "/api/v1/status", "any", false)).await;
+        let result = client
+            .open(head("GET", "/api/v1/status", "any", false))
+            .await;
         assert!(matches!(result, Err(LinkError::Closed)));
     }
 
     #[tokio::test]
     async fn a_server_speaking_protocol_2_is_a_mismatch_naming_this_mini() {
-        let hello = Hello { protocol: 2, ..local_hello() };
+        let hello = Hello {
+            protocol: 2,
+            ..local_hello()
+        };
         let s = server_with(fake_link(hello, |mut socket: WebSocket| async move {
             let _ = socket.recv().await;
         }))
@@ -911,19 +1050,26 @@ mod tests {
         let s = server_with(move |gateway| {
             fake_link(local_hello(), |mut socket: WebSocket| async move {
                 let _ = socket.recv().await;
-                let frame = CloseFrame { code: CLOSE_MISMATCH, reason: "api".into() };
+                let frame = CloseFrame {
+                    code: CLOSE_MISMATCH,
+                    reason: "api".into(),
+                };
                 let _ = socket.send(AxumMessage::Close(Some(frame))).await;
             })(gateway)
-            .layer(axum::middleware::from_fn(move |request: axum::extract::Request, next: axum::middleware::Next| {
-                if request.uri().path() == PATH {
-                    counted.fetch_add(1, AtomicOrdering::SeqCst);
-                }
-                next.run(request)
-            }))
+            .layer(axum::middleware::from_fn(
+                move |request: axum::extract::Request, next: axum::middleware::Next| {
+                    if request.uri().path() == PATH {
+                        counted.fetch_add(1, AtomicOrdering::SeqCst);
+                    }
+                    next.run(request)
+                },
+            ))
         })
         .await;
         let client = s.client();
-        let message = "Studio and this Mini use different host API versions. Update both to connect.".to_string();
+        let message =
+            "Studio and this Mini use different host API versions. Update both to connect."
+                .to_string();
         reach(&client, LinkState::Mismatch { message }).await;
         // Final: the task ended after its one dial, so the count cannot grow.
         assert_eq!(dials.load(AtomicOrdering::SeqCst), 1);
@@ -971,7 +1117,8 @@ mod tests {
             last_connected_at: None,
         };
         let keys = Arc::new(CountingKeyStore::default());
-        keys.inner.poke(&super::super::keystore_account(&env.id), b"mdev_secret");
+        keys.inner
+            .poke(&super::super::keystore_account(&env.id), b"mdev_secret");
         let profile = tempfile::tempdir().unwrap();
         let store = Arc::new(Store::load(profile.path(), keys.clone()));
 
@@ -979,24 +1126,44 @@ mod tests {
         let client = LinkClient::launch(env, store, false);
         let message = "Studio's address is not secure. Remove it and add it again.".to_string();
         reach(&client, LinkState::Mismatch { message }).await;
-        assert_eq!(keys.reads.load(AtomicOrdering::SeqCst), 0, "the secret was read");
-        assert!(listener.accept().now_or_never().is_none(), "the client reached the server");
+        assert_eq!(
+            keys.reads.load(AtomicOrdering::SeqCst),
+            0,
+            "the secret was read"
+        );
+        assert!(
+            listener.accept().now_or_never().is_none(),
+            "the client reached the server"
+        );
         assert_eq!(client.session_token(), None);
     }
 
     #[test]
     fn an_address_with_another_scheme_is_refused() {
-        for address in ["ws://127.0.0.1:1", "wss://example.com", "ftp://example.com", "", "garbage", "http://example.com"] {
+        for address in [
+            "ws://127.0.0.1:1",
+            "wss://example.com",
+            "ftp://example.com",
+            "",
+            "garbage",
+            "http://example.com",
+        ] {
             assert!(!secure_address(address, true), "{address:?} was accepted");
         }
-        assert!(!secure_address("http://127.0.0.1:1", false), "loopback http without allow_loopback");
+        assert!(
+            !secure_address("http://127.0.0.1:1", false),
+            "loopback http without allow_loopback"
+        );
         assert!(secure_address("http://127.0.0.1:1", true));
         assert!(secure_address("https://example.com", false));
     }
 
     #[tokio::test]
     async fn a_different_shell_build_still_connects() {
-        let hello = Hello { shell_build: "f".repeat(64), ..local_hello() };
+        let hello = Hello {
+            shell_build: "f".repeat(64),
+            ..local_hello()
+        };
         let s = server_with(fake_link(hello, |mut socket: WebSocket| async move {
             // The client's hello, then a link that answers every stream with 200.
             let _ = socket.recv().await;
@@ -1008,11 +1175,18 @@ mod tests {
                         Err(error) => Some(Err(error.to_string())),
                     }
                 })
-                .with(|message: Vec<u8>| async move { Ok::<_, axum::Error>(AxumMessage::Binary(message.into())) })
+                .with(|message: Vec<u8>| async move {
+                    Ok::<_, axum::Error>(AxumMessage::Binary(message.into()))
+                })
                 .sink_map_err(|error| error.to_string());
             let (_handle, mut incoming) = mux::spawn(Box::pin(io), Role::Server);
             while let Some((_, mut stream)) = incoming.accept().await {
-                let _ = stream.respond(ResHead { status: 200, headers: Vec::new() }).await;
+                let _ = stream
+                    .respond(ResHead {
+                        status: 200,
+                        headers: Vec::new(),
+                    })
+                    .await;
                 stream.end();
             }
         }))
@@ -1030,17 +1204,27 @@ mod tests {
         let before = now_ms();
         let client = s.client();
         reach(&client, LinkState::Connected).await;
-        let at = s.store.list()[0].last_connected_at.expect("touched on connect");
+        let at = s.store.list()[0]
+            .last_connected_at
+            .expect("touched on connect");
         assert!(at >= before && at <= now_ms());
     }
 
     #[test]
     fn link_state_serialises_tagged_and_kebab_case() {
         let json = |state: LinkState| serde_json::to_value(state).unwrap();
-        assert_eq!(json(LinkState::Connected), serde_json::json!({"state": "connected"}));
-        assert_eq!(json(LinkState::PortInUse { port: 7430 }), serde_json::json!({"state": "port-in-use", "port": 7430}));
         assert_eq!(
-            json(LinkState::Mismatch { message: "m".into() }),
+            json(LinkState::Connected),
+            serde_json::json!({"state": "connected"})
+        );
+        assert_eq!(
+            json(LinkState::PortInUse { port: 7430 }),
+            serde_json::json!({"state": "port-in-use", "port": 7430})
+        );
+        assert_eq!(
+            json(LinkState::Mismatch {
+                message: "m".into()
+            }),
             serde_json::json!({"state": "mismatch", "message": "m"})
         );
     }
