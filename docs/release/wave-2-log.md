@@ -153,3 +153,13 @@ It did not reproduce in 60 runs, so the rate actually seen is 1 in 66, counting 
 Fix (test only): an explicit 20 s timeout, with the measurements beside it in a comment. No product code changed.
 
 **Rows changed:** open-items.md line 64 went from cause not established to a bounded known issue (library notice), and line 68 went from intermittent under load to fixed (test timeout; product bounded). EVIDENCE.md: AP-84 and AP-86 (and the third mention) now name the cause, and their statuses are unchanged. Logs: `/private/tmp/claude-502/t5/`.
+
+## Task 5 gate result (run during Task 6 on f395d5ce)
+
+Task 5's report had no gate result. Task 6 ran `bash tools/gate.sh --fast` once on f395d5ce before changing any file (`git status --short` showed only ` M packages/catalog.json`), from a fresh cargo target directory (built with `cargo build --locked -p mini` and `pnpm build` first).
+
+| Run | Started | Ended | Load at start | Load at end | Exit | Failing step |
+|---|---|---|---|---|---|---|
+| 1 | 19:23:15 | 19:28:38 | 15.18 14.54 15.81 | 7.40 11.75 14.35 | 1 | `test` (65 s): `apps/browser` `src/viewHandoff.startup.test.ts` "applies hand-offs queued before the listener existed after the init params, in order, answering each only once applied" |
+
+Steps: check-case, typecheck, lint, cargo-test (211 s) passed; `test` failed. The failure: `AssertionError: expected [ [ 'h0', { received: true, …(1) } ] ] to deeply equal [ …(2) ]` at `viewHandoff.startup.test.ts:58:96`: all three params had been applied (line 56 passed), but only `h0` had been answered when the test looked, 40 ms after wiring the listener; `h1` was missing. The other 1064 `apps/browser` tests passed. This is one of the tests Task 6 covers (open-items line 69). One run only; it was not re-run before Task 6's changes. Logs: the scratchpad's `t6logs/gate0.log` and `t6logs/gate0-steps/`.
