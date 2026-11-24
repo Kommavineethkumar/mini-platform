@@ -10,9 +10,9 @@ export interface ItemRange { item: number; start: number; end: number }
 /** One match: its place in the page's matches, a range per item it touches (in item order), and a line to list it by. */
 export interface PageMatch { ordinal: number; ranges: ItemRange[]; snippet: string }
 
-/** Characters of context a snippet shows on each side of the match. */
+/** UTF-16 units of context a snippet shows on each side of the match. */
 export const SNIPPET_PAD = 40;
-/** A longer match is shown as its first this many characters and an ellipsis, without context. */
+/** A match longer than this many UTF-16 units is shown as its first this many and an ellipsis, without context. */
 const SNIPPET_MAX_MATCH = 200;
 
 const SPACE = /\s/;
@@ -36,8 +36,8 @@ interface PageText {
   /** The char's UTF-16 offsets in its item. */
   start: number[];
   end: number[];
-  /** The char's code point (a space for white space). */
-  cp: number[];
+  /** Whether the char is part of a word: a letter or digit, or a combining mark after one. White space is not. */
+  word: boolean[];
   /** The page's original text with white space collapsed as in `folded`, for snippets. */
   shown: string;
   /** Where each char starts in `shown`. */
@@ -57,12 +57,12 @@ function readPage(items: PageItems, matchCase: boolean): PageText {
   const strs: unknown = items?.strs, eol: unknown = items?.eol;
   const list: unknown[] = Array.isArray(strs) ? strs : [];
   const ends: unknown[] = Array.isArray(eol) ? eol : [];
-  const page: PageText = { folded: "", unitChar: [], foldEnd: [], item: [], start: [], end: [], cp: [], shown: "", shownStart: [] };
+  const page: PageText = { folded: "", unitChar: [], foldEnd: [], item: [], start: [], end: [], word: [], shown: "", shownStart: [] };
   const folded: string[] = [], shown: string[] = [];
   let foldedLength = 0, shownLength = 0;
 
-  const add = (item: number, start: number, end: number, cp: number, search: string, original: string) => {
-    const char = page.cp.length;
+  const add = (item: number, start: number, end: number, word: boolean, search: string, original: string) => {
+    const char = page.item.length;
     for (let k = 0; k < search.length; k++) page.unitChar.push(char);
     folded.push(search);
     foldedLength += search.length;
@@ -70,7 +70,7 @@ function readPage(items: PageItems, matchCase: boolean): PageText {
     page.item.push(item);
     page.start.push(start);
     page.end.push(end);
-    page.cp.push(cp);
+    page.word.push(word);
     page.shownStart.push(shownLength);
     shown.push(original);
     shownLength += original.length;
@@ -85,18 +85,20 @@ function readPage(items: PageItems, matchCase: boolean): PageText {
       const start = at;
       at += ch.length;
       if (SPACE.test(ch)) {
-        pendingSpace = page.cp.length > 0;
+        pendingSpace = page.item.length > 0;
         continue;
       }
       if (pendingSpace) {
-        add(-1, 0, 0, 0x20, " ", " ");
+        add(-1, 0, 0, false, " ", " ");
         pendingSpace = false;
       }
       const cp = ch.codePointAt(0) ?? 0;
       const last = page.item.length - 1;
-      add(i, start, at, cp, searchForm(ch, cp, last >= 0 && page.item[last] >= 0, matchCase), ch);
+      // A mark is part of a word when the char before it is, so the whole-word test is one lookup per side.
+      const word = isMark(cp) && last >= 0 ? page.word[last] : LETTER_OR_DIGIT.test(ch);
+      add(i, start, at, word, searchForm(ch, cp, last >= 0 && page.item[last] >= 0, matchCase), ch);
     }
-    if (ends[i] === true && page.cp.length > 0) pendingSpace = true;
+    if (ends[i] === true && page.item.length > 0) pendingSpace = true;
   }
   page.folded = folded.join("");
   page.shown = shown.join("");
@@ -114,11 +116,8 @@ function searchQuery(query: string, matchCase: boolean): string {
   return out;
 }
 
-/** Whether char `c` is a letter or digit; a combining mark counts as the char it follows. Off the page is not. */
-function isWordChar(page: PageText, c: number): boolean {
-  while (c >= 0 && c < page.cp.length && isMark(page.cp[c])) c--;
-  return c >= 0 && c < page.cp.length && LETTER_OR_DIGIT.test(String.fromCodePoint(page.cp[c]));
-}
+/** Whether char `c` is part of a word; off the page is not. */
+const isWordChar = (page: PageText, c: number) => c >= 0 && c < page.word.length && page.word[c];
 
 /** One range per item among chars `first..last`, from the first char to the last; white space adds none. */
 function rangesOf(page: PageText, first: number, last: number): ItemRange[] {
@@ -133,21 +132,41 @@ function rangesOf(page: PageText, first: number, last: number): ItemRange[] {
   return ranges;
 }
 
-const isLowSurrogate = (s: string, i: number) => i > 0 && i < s.length && (s.charCodeAt(i) & 0xfc00) === 0xdc00 && (s.charCodeAt(i - 1) & 0xfc00) === 0xd800;
+/** Whether a cut at `i` would fall between the two halves of a surrogate pair. */
+const insideSurrogatePair = (s: string, i: number) =>
+  i > 0 && i < s.length && (s.charCodeAt(i) & 0xfc00) === 0xdc00 && (s.charCodeAt(i - 1) & 0xfc00) === 0xd800;
+/** Whether a cut at `i` would fall before a combining mark, separating it from the character it follows. */
+const beforeMark = (s: string, i: number) => i > 0 && i < s.length && isMark(s.charCodeAt(i));
 
-/** The match in the original text with up to `SNIPPET_PAD` characters each side, and `…` where the page goes on. */
+/** A cut before kept text, moved forward (never past `limit`) so it splits neither a surrogate pair nor a letter from its marks. */
+function cutBefore(s: string, cut: number, limit: number): number {
+  if (insideSurrogatePair(s, cut)) cut++;
+  while (cut < limit && beforeMark(s, cut)) cut++;
+  return cut;
+}
+
+/**
+ * A cut after kept text, moved back so it splits neither a surrogate pair nor a letter from its marks. A letter with
+ * marks is dropped whole; if that would not leave the cut after `floor` (a run of marks longer than the window), the
+ * cut stays where it was.
+ */
+function cutAfter(s: string, cut: number, floor: number): number {
+  if (insideSurrogatePair(s, cut)) cut--;
+  if (!beforeMark(s, cut)) return cut;
+  let base = cut - 1;
+  while (base > floor && isMark(s.charCodeAt(base))) base--;
+  if (insideSurrogatePair(s, base)) base--;
+  return base > floor ? base : cut;
+}
+
+/** The match in the original text with up to `SNIPPET_PAD` UTF-16 units each side, and `…` where the page goes on. */
 function snippetOf(page: PageText, first: number, last: number): string {
   const s = page.shown;
   const from = page.shownStart[first];
   const to = last + 1 < page.shownStart.length ? page.shownStart[last + 1] : s.length;
-  // A cut that would split a surrogate pair moves inwards by one unit.
-  if (to - from > SNIPPET_MAX_MATCH) {
-    const cut = from + SNIPPET_MAX_MATCH;
-    return `${s.slice(from, isLowSurrogate(s, cut) ? cut - 1 : cut).trimEnd()}…`;
-  }
-  let a = Math.max(0, from - SNIPPET_PAD), b = Math.min(s.length, to + SNIPPET_PAD);
-  if (isLowSurrogate(s, a)) a++;
-  if (isLowSurrogate(s, b)) b--;
+  if (to - from > SNIPPET_MAX_MATCH) return `${s.slice(from, cutAfter(s, from + SNIPPET_MAX_MATCH, from)).trimEnd()}…`;
+  const a = cutBefore(s, Math.max(0, from - SNIPPET_PAD), from);
+  const b = cutAfter(s, Math.min(s.length, to + SNIPPET_PAD), to - 1);
   return `${a > 0 ? "…" : ""}${s.slice(a, b).trim()}${b < s.length ? "…" : ""}`;
 }
 

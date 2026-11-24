@@ -44,6 +44,10 @@ describe("findInItems: combining marks", () => {
   it("folds nothing when matching case", () => expect(findInItems(decomposed, "café", CASE)).toEqual([]));
   it("reads a marked letter before the match as a letter for whole words", () =>
     expect(findInItems(one("éneedle"), "needle", WORD)).toEqual([]));
+  it("leaves a mark after white space on its own", () => {
+    expect(findInItems(one("a ́b"), "́", ANY).map(m => m.ranges)).toEqual([[{ item: 0, start: 2, end: 3 }]]);
+    expect(findInItems(one("a ́b"), "a b", ANY)).toEqual([]);
+  });
 });
 
 describe("findInItems: white space", () => {
@@ -113,6 +117,20 @@ describe("findInItems: snippets", () => {
     const z = "z".repeat(250);
     expect(findInItems(one("pre " + z + " post"), z, ANY)[0].snippet).toBe("z".repeat(200) + "…");
   });
+  it("leaves the page's leading white space out of the context", () =>
+    expect(findInItems(one("   " + "c".repeat(40) + "needle"), "needle", ANY)[0].snippet).toBe("c".repeat(40) + "needle"));
+  it("does not split a surrogate pair at the cut of a long match", () => {
+    const long = "z".repeat(199) + "😀" + "z".repeat(10);
+    expect(findInItems(one(long), long, ANY)[0].snippet).toBe("z".repeat(199) + "…");
+  });
+  it("does not cut between a letter and its accent before the match", () =>
+    expect(findInItems(one("ab́" + "c".repeat(39) + "needle"), "needle", ANY)[0].snippet).toBe("…" + "c".repeat(39) + "needle"));
+  it("does not cut between a letter and its accent after the match", () =>
+    expect(findInItems(one("needle" + "c".repeat(39) + "ézz"), "needle", ANY)[0].snippet).toBe("needle" + "c".repeat(39) + "…"));
+  it("does not cut between a letter and its accent in a long match", () =>
+    expect(findInItems(one("y " + "z".repeat(199) + "ézzz"), "z".repeat(199) + "ezzz", ANY)[0].snippet).toBe("z".repeat(199) + "…"));
+  it("keeps the cut when the accents run past the window", () =>
+    expect(findInItems(one("z" + "́".repeat(250)), "z", ANY)[0].snippet).toBe("z" + "́".repeat(199) + "…"));
 });
 
 describe("findInItems: input that is wrong", () => {
@@ -136,4 +154,8 @@ describe("findInItems: cost", () => {
     const items: PageItems = { strs: Array.from({ length: 2000 }, () => "a".repeat(100)), eol: Array.from({ length: 2000 }, () => false) };
     expect(findInItems(items, "a", ANY)).toHaveLength(200_000);
   });
+  it("checks whole words on 200 000 accents after one letter without walking back, matching case", () =>
+    expect(findInItems(one("a" + "́".repeat(200_000)), "́", { matchCase: true, wholeWord: true })).toEqual([]));
+  it("checks whole words on 200 000 accents after one letter without walking back, ignoring case", () =>
+    expect(findInItems(one("a" + "́".repeat(200_000)), "́", WORD)).toEqual([]));
 });
