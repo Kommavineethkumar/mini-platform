@@ -480,3 +480,45 @@ Fresh cargo target (`CARGO_INCREMENTAL=0`, full build), then `pnpm build`. Code 
 
 **Checks.** `pnpm typecheck` exit 0. `pnpm lint` exit 0; a first run flagged an unused variable in `reopen.e2e.mjs`, which was removed. `bash tools/gate.sh --fast` exit 0, all steps passed.
 
+
+## Task 10: every app keeps its data across a restart, Browser tabs included (2026-11-25, on 4fcf3ceb)
+
+**What "persisted" means, per app (Step 1).** Read from each app and its row. A case creates exactly this through the app's UI, waits until the host's store holds it, restarts the host on the same profile and finds it in the UI again.
+
+| Row | App | Persisted | Where it lives |
+|---|---|---|---|
+| AP-06 | Browser | the open tabs (order, address, active tab) and the pages visited | storage.kv `browser.tabs`, `browser.history` |
+| AP-09 | Chromium engine | nothing of its own | shell.views only |
+| AP-12 | Builder | a project and its name | storage.kv (Project list) |
+| AP-15 | Canvas | a shape on the personal canvas (here a text shape) | collab room on storage.kv |
+| AP-21 | Capital | a planned hour and a backlog item | storage.kv via the worker |
+| AP-24 | Check-ins | a posted check-in | storage.kv via the worker |
+| AP-29 | Creative | a session and its ideas | collab room on storage.kv |
+| AP-32 | Dashboard | the dashboard document (here a Quick links entry) | storage.kv `dashboard.v1` |
+| AP-45 | Files | a file edited in Files; a folder bookmark | host.fs (the workspace folder); storage.kv |
+| AP-49 | Focus | a custom preset and the running session | storage.kv via the worker |
+| AP-52 | Island | nothing of its own | no capabilities |
+| AP-55 | Moldable | a Notebook page | storage.kv `page:<id>` |
+| AP-60 | Notes | each note's text | storage.kv |
+| AP-70 | Recipes | a recipe the person wrote | storage.kv via the worker |
+| AP-73 | Remote | the app Remote is kept on; a pinned action | storage.kv `remote.prefs`, `remote.pins` |
+| AP-77 | Schedule | an event | storage.kv |
+| AP-80 | System Monitor | nothing of its own | host.metrics only |
+| AP-83 | Team board | a task on the personal board | storage.kv via the worker |
+| AP-90 | Vault | a saved item (here a Secure Note) | the host's sealed vault |
+| AP-93 | Voice | the Agent bot it talks to | storage.kv `voice.target` |
+| AP-96 | Voice Island | retired: hidden | not in packages/catalog.json |
+
+**Browser (Step 2, `786cb678`).** `apps/browser/test/tabs-restore.test.ts` was written first and failed. Saved tabs are now checked on the way back in (`restoreTabs`, `apps/browser/src/core/tabs.ts`): a corrupt or oversized `browser.tabs` gives a fresh usable tab instead of stopping the Browser, and private tabs are never saved.
+
+**Script (`e4c81c5a`).** `tools/e2e/persistence.e2e.mjs`, one case per app, `--app <id>` to run one alone. A case may `prepare` the host before the app opens: Files writes the file the person already has, Remote installs Notes (it controls other apps), Vault answers its per-use requests once each (POST /api/v1/requests/{id}/decide, as the Requests view does). Apps with no data of their own prove that on the installed manifest. AP-96 is a `hidden` case. It opens no app and asserts on the real binary, before and after a restart, that Voice Island is absent from packages/catalog.json, packages/, the host's catalog and installed apps. It also asserts that GET /api/v1/apps/<id> is 404 and a catalog install is refused. Sidebar, Library, palette, deep link and direct route all go through those. Pointed at dev.mini.notes, the case failed, as it should. AP-93 is a `blocked` case: see the finding below.
+
+**Findings.**
+- Check-ins (AP-24), ruling 23a, fixed in `58e263a0`. In a workspace without Team board, saved check-ins were hidden after a restart behind "No check-ins yet" plus an error, because `apps/checkin/src/App.tsx` loaded check-ins and board tasks in one failing load. Each source now loads on its own and the board problem is still shown. `apps/checkin/test/ui.board-missing.test.tsx` failed on the old App.tsx ("expected … to contain 'Shipped the saved check-in'") and passes now. The persistence case runs without Team board.
+- Canvas (AP-15), ruling 23b, not fixed: open-items.md line 89, follow-up Task 10b. Text entered in one go right after a text box is placed is dropped with "Someone changed this shape at the same time. Their change was kept." (`apps/canvas/src/App.tsx:438`). Real clipboard paste right after placing: lost 3 of 3. After 1.5 s: kept 3 of 3. `fill` right after: lost 1 of 3. After 1.5 s: kept 3 of 3. A person can hit it with a paste. The case types key by key and says why.
+- Voice (AP-93), blocked: open-items.md line 90. The target selector shows only with Voice's session provider, which the real shell's island mounts. lib.mjs opens apps in the single-frame dev shell, so Voice stays on "Voice is starting.". No data loss was seen; nothing is proven.
+- Setups a person would not have: none kept. Check-ins first needed Team board installed to show its data after a restart. That was the finding above, and the case no longer installs it. Remote's Notes and Vault's request answers are what a person has or does anyway.
+
+**Runs.** Two full runs on the real binary: 20 passed, 1 blocked, 0 failed, in 69 s and 70 s (load average 2.8 at start, 7.6 at the end of the first). The script is in the gate list.
+
+**Checks.** `pnpm typecheck` exit 0. `pnpm lint` exit 0, after the ratchet flagged the new Check-ins test's `any` and comma operator and two `innerText` reads in the script (`7ee2862a`). `bash tools/gate.sh --fast` exit 0, all steps passed.
