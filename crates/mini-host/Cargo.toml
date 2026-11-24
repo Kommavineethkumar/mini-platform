@@ -70,3 +70,5 @@ mini-host = { path = ".", features = ["bundled-catalog-from-disk"] }
 tracing-subscriber = { workspace = true }
 # Already in the tree through axum's ws feature; used by tests as a WebSocket client.
 tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect"] }
+# Paused virtual time for the link multiplexer's liveness and flow-control tests.
+tokio = { workspace = true, features = ["test-util"] }
