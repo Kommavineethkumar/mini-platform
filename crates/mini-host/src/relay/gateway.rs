@@ -143,11 +143,16 @@ pub async fn guard(State(state): State<S>, mut req: Request, next: Next) -> Resp
                 response.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_str(&format!("__Host-mini-relay={}; Path=/; Secure; HttpOnly; SameSite=None; Max-Age=43200",s.token)).unwrap());
                 private(response)
             }
-            Err(error) => (
-                StatusCode::UNAUTHORIZED,
-                Json(json!({"error":{"message":error.to_string()}})),
-            )
-                .into_response(),
+            Err(error) => {
+                // Only a credential that is no good is a 401: a client forgets its credential over that, never over a
+                // full session table or a storage error.
+                let status = match &error {
+                    super::sessions::ExchangeError::Denied(_) => StatusCode::UNAUTHORIZED,
+                    super::sessions::ExchangeError::Full => StatusCode::TOO_MANY_REQUESTS,
+                    super::sessions::ExchangeError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+                };
+                (status, Json(json!({"error":{"message":error.to_string()}}))).into_response()
+            }
         };
     }
     let cookie = req

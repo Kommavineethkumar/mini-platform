@@ -310,3 +310,119 @@ async fn a_forgotten_device_cannot_redeem_again() {
     assert!(devices::list(&host.state).unwrap().is_empty());
     host.stop().await.unwrap();
 }
+
+/// Serves the relay guard over `host` the way the tunnel reaches it; returns the base URL.
+async fn serve_guard(host: &crate::RunningHost) -> String {
+    *host.state.relay.url_override.lock().unwrap() = Some("https://relay.test".into());
+    let app = axum::Router::new()
+        .fallback(|| async { "app" })
+        .layer(axum::middleware::from_fn_with_state(host.state.clone(), gateway::guard));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await.unwrap() });
+    base
+}
+
+async fn post_session(base: &str, body: Value) -> (u16, Value) {
+    let response = reqwest::Client::new().post(format!("{base}/_relay/session")).header("host", "relay.test").json(&body).send().await.unwrap();
+    let status = response.status().as_u16();
+    (status, response.json().await.unwrap_or_default())
+}
+
+/// Opens plain (not remembered) sessions until `count` sessions are live.
+fn fill_to(host: &crate::RunningHost, count: usize) -> Vec<sessions::Session> {
+    let mut opened = Vec::new();
+    while host.state.relay.sessions.lock().unwrap().count() < count {
+        let code = pair(host, Scope::Full, false);
+        opened.push(host.state.relay.sessions.lock().unwrap().exchange(&host.state, &code, Some("Filler"), None).unwrap());
+    }
+    opened
+}
+
+#[tokio::test]
+async fn a_full_session_table_answers_429_not_401() {
+    let (_dir, host) = host().await;
+    let base = serve_guard(&host).await;
+    fill_to(&host, 32);
+    let code = pair(&host, Scope::Full, false);
+    let (status, body) = post_session(&base, json!({"token": code})).await;
+    assert_eq!(status, 429, "{body}");
+    assert!(body["error"]["message"].as_str().unwrap().contains("Too many remote sessions"));
+    host.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_storage_error_answers_503() {
+    let (_dir, host) = host().await;
+    let base = serve_guard(&host).await;
+    let code = pair(&host, Scope::Full, true);
+    let (_, issued) = host.state.relay.sessions.lock().unwrap().exchange_remembering(&host.state, &code, None, None).unwrap();
+    let issued = issued.unwrap();
+    // The remembered-device list can no longer be read.
+    host.state.store.setting_set("relay.devices", &json!("not a list")).unwrap();
+    let (status, body) = post_session(&base, json!({"device": issued.secret})).await;
+    assert_eq!(status, 503, "{body}");
+    // Pairing a device that would be remembered needs the same list.
+    let code = pair(&host, Scope::Full, true);
+    let (status, body) = post_session(&base, json!({"token": code})).await;
+    assert_eq!(status, 503, "{body}");
+    host.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_device_at_the_cap_replaces_its_own_oldest_session() {
+    let (_dir, host) = host().await;
+    let base = serve_guard(&host).await;
+    let code = pair(&host, Scope::Full, true);
+    let (oldest, issued) = host.state.relay.sessions.lock().unwrap().exchange_remembering(&host.state, &code, None, None).unwrap();
+    let mine = issued.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    let code = pair(&host, Scope::Full, true);
+    let (other_paired, other) = host.state.relay.sessions.lock().unwrap().exchange_remembering(&host.state, &code, None, None).unwrap();
+    let other = other.unwrap();
+    let other_redeemed = host.state.relay.sessions.lock().unwrap().exchange_device(&host.state, &other.secret).unwrap();
+    let mut newer = Vec::new();
+    for _ in 0..3 {
+        newer.push(host.state.relay.sessions.lock().unwrap().exchange_device(&host.state, &mine.secret).unwrap());
+    }
+    let plain = fill_to(&host, 32);
+
+    let (status, body) = post_session(&base, json!({"device": mine.secret})).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(host.state.relay.sessions.lock().unwrap().count(), 32);
+    assert_signed_out(&host, &oldest);
+    for session in newer.iter().chain([&other_paired, &other_redeemed]).chain(plain.iter()) {
+        assert_signed_in(&host, session);
+    }
+    // Replacing a session does not forget the device: it reconnects again, and the other device still can.
+    assert_eq!(post_session(&base, json!({"device": mine.secret})).await.0, 200);
+    assert_eq!(devices::list(&host.state).unwrap().len(), 2);
+    // A device with no session of its own at the cap is refused as busy, never as revoked.
+    for session in [&other_paired, &other_redeemed] {
+        let id = session.metadata.id.clone();
+        let mut sessions = host.state.relay.sessions.lock().unwrap();
+        // End the other device's sessions without forgetting it.
+        sessions.end(&host.state, &id).unwrap();
+    }
+    fill_to(&host, 32);
+    let (status, body) = post_session(&base, json!({"device": other.secret})).await;
+    assert_eq!(status, 429, "{body}");
+    host.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_forgotten_device_still_gets_401_even_at_the_cap() {
+    let (_dir, host) = host().await;
+    let base = serve_guard(&host).await;
+    let code = pair(&host, Scope::Full, true);
+    let (_, issued) = host.state.relay.sessions.lock().unwrap().exchange_remembering(&host.state, &code, None, None).unwrap();
+    let issued = issued.unwrap();
+    assert_eq!(forget(&host, &issued.id).await.status(), 200);
+    let (status, _) = post_session(&base, json!({"device": issued.secret})).await;
+    assert_eq!(status, 401);
+    fill_to(&host, 32);
+    let (status, body) = post_session(&base, json!({"device": issued.secret})).await;
+    assert_eq!(status, 401, "{body}");
+    assert!(body["error"]["message"].as_str().unwrap().contains("no longer remembered"));
+    host.stop().await.unwrap();
+}
