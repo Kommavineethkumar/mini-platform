@@ -62,6 +62,16 @@ describe("parsePdfDate", () => {
   it("is null for anything that is not the form", () => {
     for (const s of ["garbage", "", "D:", "D:20240229103000Z and more", "D:202402291", 42, null, undefined, {}]) expect(parsePdfDate(s), String(s)).toBeNull();
   });
+  it("accepts and ignores an offset after Z (ruling 17a-h): the time is UTC", () => {
+    const utc = new Date("2024-02-29T10:30:00Z");
+    for (const tail of ["Z00'00'", "Z00'00", "Z0000", "Z00'", "Z00", "Z05'30'"]) expect(parsePdfDate(`D:20240229103000${tail}`), tail).toEqual(utc);
+  });
+  it("still range-checks an offset after Z, and is null for anything else after it", () => {
+    for (const tail of ["Z24'00'", "Z00'60'", "Zx", "Z00'00'x"]) expect(parsePdfDate(`D:20240229103000${tail}`), tail).toBeNull();
+  });
+  it("is null, quickly, for a hostile million-character string", () => {
+    for (const s of ["D:2024" + "0".repeat(1_000_000), "D:20240229103000Z" + "0'".repeat(500_000), "D:" + "9".repeat(999_998) + "x"]) expect(parsePdfDate(s)).toBeNull();
+  });
 });
 
 describe("formatBytes", () => {
@@ -110,6 +120,23 @@ describe("docProperties", () => {
     const t = docProperties({ Title: "a".repeat(498) + "😀" + "b".repeat(200) }).title;
     expect(t).toBe("a".repeat(498) + "…");
     expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(t)).toBe(false);
+  });
+  it("removes a right-to-left override from the middle of a title and leaves the rest as it was (ruling 17a-i)", () => {
+    expect(docProperties({ Title: "Invoice \u202Efdp.exe" }).title).toBe("Invoice fdp.exe");
+  });
+  it("removes each bidi embedding, override and isolate control, U+200B and U+FEFF", () => {
+    const gone = ["\u202A", "\u202B", "\u202C", "\u202D", "\u202E", "\u2066", "\u2067", "\u2068", "\u2069", "\u200B", "\uFEFF"];
+    for (const c of gone) expect(docProperties({ Title: `a${c}b` }).title, `U+${c.charCodeAt(0).toString(16).toUpperCase()}`).toBe("ab");
+  });
+  it("keeps the joiners and the plain direction marks", () => {
+    for (const c of ["\u200C", "\u200D", "\u200E", "\u200F", "\u061C"]) expect(docProperties({ Title: `a${c}b` }).title, `U+${c.charCodeAt(0).toString(16).toUpperCase()}`).toBe(`a${c}b`);
+  });
+  it("gives \"\" for a value made only of removed characters", () => {
+    expect(docProperties({ Title: "\u202E\u200B \uFEFF\u2066\u2069" }).title).toBe("");
+  });
+  it("removes them before the cut, so they do not count towards 500", () => {
+    const t = docProperties({ Title: "\u200B".repeat(300) + "x".repeat(500) }).title;
+    expect(t).toBe("x".repeat(500));
   });
   it("gives all-empty fields for info that is not an object, or one whose getter throws", () => {
     expect(docProperties(null)).toEqual(EMPTY);
