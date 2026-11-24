@@ -49,6 +49,18 @@ describe("key table", () => {
       }
     }
   });
+  it("Shift+H is the hand tool in the page view only", () => {
+    expect(matchKey(k("H", { shiftKey: true }), ctx)).toBe("toggleHand");
+    expect(matchKey(k("H", { shiftKey: true }), { ...ctx, view: "reflow" })).toBeNull();
+    expect(matchKey(k("H", { shiftKey: true }), { ...ctx, typing: true })).toBeNull();
+    expect(matchKey(k("H", { shiftKey: true, ctrlKey: true }), ctx)).toBeNull();
+    expect(matchKey(k("H", { shiftKey: true, metaKey: true }), ctx)).toBeNull();
+    expect(matchKey(k("H", { shiftKey: true, altKey: true }), ctx)).toBeNull();
+    // Plain h stays HDR contrast; H without Shift (Caps Lock) is neither.
+    expect(matchKey(k("h"), ctx)).toBe("toggleHdr");
+    expect(matchKey(k("H"), ctx)).toBeNull();
+    expect(ariaKeys("toggleHand")).toBe("Shift+H");
+  });
   it("ariaKeys expands Mod", () => {
     expect(ariaKeys("find")).toBe("Control+F Meta+F");
     expect(ariaKeys("toggleSidebar")).toBe("S");

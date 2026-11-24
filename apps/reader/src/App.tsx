@@ -378,6 +378,8 @@ export function App() {
     zoomReset: () => { change({ zoom: 1 }); say("Zoom reset"); },
     rotateRight: () => rotate(1),
     rotateLeft: () => rotate(-1),
+    // The same flip as the View menu's item, announced as HDR's is.
+    toggleHand: () => { change((p) => ({ tool: p.tool === "hand" ? "select" : "hand" })); say(prefsRef.current.tool === "hand" ? "Hand tool on" : "Hand tool off"); },
     lineHeight: () => change((p) => ({ lineHeight: nextLineHeight(p.lineHeight) })),
     toggleSidebar: () => { const L = layers.current; L.sidebar = !L.sidebar; setSidebar(L.sidebar); },
     find: () => ui.current.focusFind(),

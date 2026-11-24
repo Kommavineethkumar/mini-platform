@@ -4,7 +4,7 @@
 
 export type CommandId =
   | "next" | "prev" | "first" | "last" | "gotoPage" | "toggleView" | "cycleMode" | "toggleHdr"
-  | "sizeUp" | "sizeDown" | "zoomReset" | "rotateRight" | "rotateLeft" | "lineHeight" | "toggleSidebar" | "find" | "escape";
+  | "sizeUp" | "sizeDown" | "zoomReset" | "rotateRight" | "rotateLeft" | "toggleHand" | "lineHeight" | "toggleSidebar" | "find" | "escape";
 export type KeyGroup = "Navigate" | "View" | "Find" | "Tools";
 export interface KeyBinding { id: CommandId; keys: string[]; label: string; group: KeyGroup; view?: "page" | "reflow" }
 export interface KeyContext { ready: boolean; typing: boolean; view: "page" | "reflow"; presenting: boolean }
@@ -25,6 +25,8 @@ export const BINDINGS: readonly KeyBinding[] = [
   // Plain R is the reading view, so rotating takes Shift.
   { id: "rotateRight", keys: ["Shift+R"], label: "Rotate right", group: "View", view: "page" },
   { id: "rotateLeft", keys: [], label: "Rotate left", group: "View", view: "page" },
+  // Plain H is HDR contrast, so the hand tool takes Shift.
+  { id: "toggleHand", keys: ["Shift+H"], label: "Hand tool", group: "View", view: "page" },
   { id: "lineHeight", keys: ["l"], label: "Line spacing", group: "View" },
   { id: "toggleSidebar", keys: ["s"], label: "Contents and search results", group: "Tools" },
   { id: "find", keys: ["Mod+f"], label: "Find in PDF", group: "Find" },

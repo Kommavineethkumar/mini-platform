@@ -155,6 +155,34 @@ describe("App keys act on the state the previous key left", () => {
   });
 });
 
+describe("the hand tool shortcut", () => {
+  const announced = () => host.querySelector('.sr[role="status"]')!.textContent;
+  const shiftH = () => key("H", { shiftKey: true });
+
+  it("Shift+H turns the hand tool on and off, and says so", async () => {
+    await act(async () => { shiftH(); });
+    await settle();
+    expect(h.saved.at(-1)?.tool).toBe("hand");
+    expect(announced()).toBe("Hand tool on");
+    await act(async () => { shiftH(); });
+    await settle();
+    expect(h.saved.at(-1)?.tool).toBe("select");
+    expect(announced()).toBe("Hand tool off");
+  });
+
+  it("two presses with no render in between end in the starting tool", async () => {
+    await act(async () => { shiftH(); shiftH(); });
+    await settle();
+    expect(h.saved.at(-1)?.tool ?? DEFAULT_PREFS.tool).toBe("select");
+  });
+
+  it("plain h does not touch the tool", async () => {
+    await pressAll("h");
+    await settle();
+    expect(h.saved.at(-1)).toMatchObject({ hdr: true, tool: "select" });
+  });
+});
+
 describe("switching views keeps the page", () => {
   it("leaving the reading view lands on the page it was on, not where the pane was scrolled", async () => {
     await pressAll("r");
