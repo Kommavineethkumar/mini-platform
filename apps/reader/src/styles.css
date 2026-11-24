@@ -114,7 +114,13 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .pageno input { width: 3.2ch; min-width: 28px; height: 26px; box-sizing: content-box; padding: 0 4px; border: 0; border-radius: 6px; background: var(--lg-hover); color: inherit; text-align: center; font: 12.5px var(--mono); }
 .pageno .of { opacity: .7; white-space: nowrap; font: 12px var(--mono); }
 @container (max-width: 560px) { .lg-body .nav .of { display: none; } .tool[aria-label^="Previous page"], .tool[aria-label^="Next page"] { min-width: 28px; } .tool { min-width: 28px; padding: 0 4px; } }
-@container (max-width: 400px) { .lg-body .nav .tool { display: none; } }
+/* Below 400 px the bar drops the controls that have another route, so it fits without shrinking a target or clipping:
+   Previous and Next (the page field, N and P) and HDR (the Appearance popover's switch, and H). The reading view's size
+   buttons are wider (they carry an "A"), so there the Zoom read-out goes too: it is disabled in that view and shows "—". */
+@container (max-width: 400px) {
+  .lg-body .nav .tool, .lg-body .tool[aria-label="HDR contrast"] { display: none; }
+  .reader[data-view="reflow"] .lg-body .tool[aria-label^="Zoom "] { display: none; }
+}
 
 .pop { top: calc(54px + env(safe-area-inset-top)); right: max(10px, calc(50% - 380px)); width: min(290px, calc(100% - 20px)); }
 .pop > .lg-body { flex-direction: column; align-items: stretch; gap: 6px; padding: 10px; }

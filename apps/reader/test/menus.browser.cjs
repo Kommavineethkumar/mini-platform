@@ -201,24 +201,80 @@ run('menus', async ({ page, openDoc, goto, topOf, until, reports, pinPageView, v
   await page.keyboard.press('Escape');
   await until('D7: the sidebar to close on a second Escape', () => !document.querySelector('aside.side[aria-label="Document navigation"]'));
 
-  // A 360 px window: the sheet fits, and nothing scrolls sideways.
+  // ---- D8. A 360 px window: every bar control lies inside it and nothing scrolls sideways (ruling 17a-j) ----------------
+  const HDR = '[role="toolbar"][aria-label="Reader controls"] button[aria-label="HDR contrast"]';
+  const hdrOn = () => page.evaluate(() => document.querySelector('.reader').dataset.hdr === 'on');
+  /** The bar's visible controls, each with its box; the bar's and .reader's widths. */
+  const barBoxes = () => page.evaluate(() => {
+    const bar = document.querySelector('[role="toolbar"][aria-label="Reader controls"]'), reader = document.querySelector('.reader');
+    const tools = [...bar.querySelectorAll('.tool, input')].filter((e) => e.getClientRects().length > 0).map((e) => {
+      const r = e.getBoundingClientRect();
+      return { label: e.getAttribute('aria-label'), left: Math.round(r.left * 10) / 10, right: Math.round(r.right * 10) / 10 };
+    });
+    const body = bar.querySelector('.lg-body') ?? bar;
+    return { innerWidth, barWidth: bar.getBoundingClientRect().width, barContent: body.scrollWidth, readerScrollWidth: reader.scrollWidth, readerClientWidth: reader.clientWidth, scrollLeft: reader.scrollLeft, tools };
+  });
+  const barFits = async (where) => {
+    const b = await barBoxes();
+    console.log(`measure ${where}: window ${b.innerWidth}, bar ${b.barWidth}, bar content ${b.barContent}, .reader ${b.readerScrollWidth}/${b.readerClientWidth}`);    for (const t of b.tools) assert.ok(t.left >= 0 && t.right <= b.innerWidth, `${where}: "${t.label}" lies inside the window (${JSON.stringify(t)}, window ${b.innerWidth})`);
+    assert.ok(b.barContent <= Math.ceil(b.barWidth), `${where}: the bar's controls fit inside the bar (${b.barContent} > ${b.barWidth})`);
+    assert.ok(b.readerScrollWidth <= b.readerClientWidth, `${where}: .reader cannot scroll sideways (${b.readerScrollWidth} > ${b.readerClientWidth})`);
+    return b;
+  };
+  const inWindow = (sel) => page.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return { left: r.left, right: r.right, innerWidth, scrollLeft: document.querySelector('.reader').scrollLeft }; }, sel);
+
+  // At the default width the HDR tool stays in the bar: the narrow rule must not hide it everywhere.
+  assert.ok(await page.evaluate((s) => document.querySelector(s)?.getClientRects().length > 0, HDR), 'D8: at the default width the HDR tool is in the bar');
+  await barBoxes().then((b) => console.log(`measure D8, default width: window ${b.innerWidth}, bar content ${b.barContent}`));
+
   try {
     await page.setViewportSize({ width: 360, height: 760 });
-    await until('D7: the More button in the 360 px window', () => !!document.querySelector('button[aria-label="More"]')?.offsetParent);
-    // The toolbar is wider than 360 px before the sheet opens (Chrome.tsx, not this task's), so a click on More can scroll
-    // .reader sideways; note it, then judge the sheet against .reader's own box, not the scrolled view.
-    const before = await page.evaluate(() => { const r = document.querySelector('.reader'); return { readerScrollWidth: r.scrollWidth, clientWidth: r.clientWidth }; });
-    if (before.readerScrollWidth > before.clientWidth) console.log(`note: at 360 px the reader's content is ${before.readerScrollWidth} px wide before the sheet opens`);
-    await openProperties('D7, 360 px');
-    await sheetRows('D7, 360 px');
+    await until('D8: the More button in the 360 px window', () => !!document.querySelector('button[aria-label="More"]')?.offsetParent);
+    assert.equal(await page.evaluate(() => document.querySelector('.reader').dataset.view), 'page', 'D8: the 360 px page-view case runs in the page view');
+    await barFits('D8, page view, 360 px');
+
+    // More: the click scrolls nothing, and the menu is inside the window.
+    await open('More');
+    const menu = await inWindow('[role="menu"][aria-label="More"]');
+    assert.equal(menu.scrollLeft, 0, `D8: clicking More leaves .reader unscrolled (${JSON.stringify(menu)})`);
+    assert.ok(menu.left >= 0 && menu.right <= menu.innerWidth, `D8: the More menu lies inside the window (${JSON.stringify(menu)})`);
+    await close('More');
+
+    // Properties: the sheet's own box is inside the window, and nothing scrolls sideways.
+    await openProperties('D8, 360 px');
+    await sheetRows('D8, 360 px');
     const fit = await page.evaluate((s) => {
-      const e = document.querySelector(s), reader = document.querySelector('.reader');
-      return { scrollWidth: document.documentElement.scrollWidth, innerWidth, left: e.offsetLeft, right: e.offsetLeft + e.offsetWidth, readerWidth: reader.clientWidth, contentFits: e.scrollWidth <= e.clientWidth };
+      const e = document.querySelector(s), r = e.getBoundingClientRect();
+      return { scrollWidth: document.documentElement.scrollWidth, innerWidth, left: r.left, right: r.right, scrollLeft: document.querySelector('.reader').scrollLeft, contentFits: e.scrollWidth <= e.clientWidth };
     }, SHEET);
-    assert.ok(fit.scrollWidth <= fit.innerWidth, `D7: at 360 px nothing scrolls sideways (${JSON.stringify(fit)})`);
-    assert.ok(fit.left >= 0 && fit.right <= fit.readerWidth && fit.contentFits, `D7: at 360 px the sheet and its rows fit the window (${JSON.stringify(fit)})`);
+    assert.ok(fit.scrollWidth <= fit.innerWidth, `D8: at 360 px nothing scrolls sideways (${JSON.stringify(fit)})`);
+    assert.ok(fit.left >= 0 && fit.right <= fit.innerWidth && fit.contentFits, `D8: at 360 px the sheet and its rows lie inside the window (${JSON.stringify(fit)})`);
+    assert.equal(fit.scrollLeft, 0, `D8: with Properties open .reader is unscrolled (${JSON.stringify(fit)})`);
     await page.keyboard.press('Escape');
-    await until('D7: the Properties sheet to close on Escape (360 px)', (s) => !document.querySelector(s), SHEET);
+    await until('D8: the Properties sheet to close on Escape (360 px)', (s) => !document.querySelector(s), SHEET);
+
+    // HDR is still switchable at 360 px: through Appearance, and through h.
+    const hdr0 = await hdrOn();
+    await page.click('button[aria-label="Appearance"]');
+    await until('D8: the Appearance popover to open', () => !!document.querySelector('[role="dialog"][aria-label="Appearance"]'));
+    await page.click('[role="dialog"][aria-label="Appearance"] input[role="switch"]');
+    await until('D8: the Appearance switch to flip HDR', (was) => (document.querySelector('.reader').dataset.hdr === 'on') !== was, hdr0);
+    await page.keyboard.press('Escape');
+    await until('D8: the Appearance popover to close on Escape', () => !document.querySelector('[role="dialog"][aria-label="Appearance"]'));
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press('h');
+    await until('D8: h to flip HDR back', (was) => (document.querySelector('.reader').dataset.hdr === 'on') === was, hdr0);
+
+    // The reading view at 360 px (viewer.pdf has none: its broken page stops the reading model, so long.pdf).
+    await openDoc('docs/long.pdf', 1);
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press('r');
+    await page.waitForSelector('article.reflow', { timeout: 10000 });
+    await page.waitForTimeout(300);
+    await barFits('D8, reading view, 360 px');
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press('r');
+    await page.waitForSelector('article.reflow', { state: 'detached', timeout: 10000 });
   } finally {
     await page.setViewportSize(size);
   }
