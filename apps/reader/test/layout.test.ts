@@ -569,4 +569,13 @@ describe("jumpOffsets", () => {
     // 40 + 0.25 * 800
     expect(jumpOffsets(at, { x: 0.25 }, "horizontal")).toEqual({ top: 1988, left: 240 });
   });
+  it("given the visible area, puts a point's coordinates at its centre, and a page jump as before", () => {
+    const area = { w: 300, h: 600 };
+    // (40 + 0.75 * 800 - 150, 2000 + 0.1 * 1000 - 300)
+    expect(jumpOffsets(at, { x: 0.75, y: 0.1 }, "vertical", area)).toEqual({ top: 1800, left: 490 });
+    // y only: 2000 + 0.5 * 1000 - 300; the left untouched
+    expect(jumpOffsets(at, { y: 0.5 }, "vertical", area)).toEqual({ top: 2200 });
+    // no point: PAD above the box, PAD before it in horizontal mode
+    expect(jumpOffsets(at, undefined, "horizontal", area)).toEqual({ top: 1988, left: 28 });
+  });
 });

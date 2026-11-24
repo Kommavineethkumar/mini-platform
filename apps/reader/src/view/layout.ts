@@ -208,10 +208,11 @@ export const clamp01 = (v: number): number => Math.min(1, Math.max(0, Number.isF
 
 /** Where a jump to `box` puts the scroller, before the layout's origin is added. A point's coordinates are fractions of
  *  the box, clamped to it; without a y the top is PAD above the box. Without an x the left is PAD before the box in
- *  horizontal mode and left alone (undefined) otherwise. */
-export function jumpOffsets(box: PageBox, pos: PagePos | undefined, mode: ScrollMode): { top: number; left?: number } {
-  const top = pos?.y !== undefined ? box.y + clamp01(pos.y) * box.h : box.y - PAD;
-  if (pos?.x !== undefined) return { top, left: box.x + clamp01(pos.x) * box.w };
+ *  horizontal mode and left alone (undefined) otherwise. Given `centreIn`, the visible area's size, a coordinate the
+ *  point gives lands at that area's centre instead of its top or left edge (the scroller clamps what it cannot reach). */
+export function jumpOffsets(box: PageBox, pos: PagePos | undefined, mode: ScrollMode, centreIn?: Size): { top: number; left?: number } {
+  const top = pos?.y !== undefined ? box.y + clamp01(pos.y) * box.h - (centreIn ? centreIn.h / 2 : 0) : box.y - PAD;
+  if (pos?.x !== undefined) return { top, left: box.x + clamp01(pos.x) * box.w - (centreIn ? centreIn.w / 2 : 0) };
   if (mode === "horizontal") return { top, left: box.x - PAD };
   return { top };
 }
