@@ -17,8 +17,17 @@
 
   const tip = (label, at = "") => `aria-label="${esc(label)}" data-tip="${esc(label)}"${at ? ` data-tip-at="${at}"` : ""}`;
   const ib = (act, label, at = "") => `<button type="button" class="ib" data-do="${act}" ${tip(label, at)}>${icon(act)}</button>`;
-  /* Write only what changed, so a redraw never disturbs a list that is already right. */
-  function put(el, html) { if (el._html !== html) { el.innerHTML = html; el._html = html; return true; } return false; }
+  /* Write only what changed, so a redraw never disturbs a list that is already right. A list that is rewritten
+     while one of its buttons has the keyboard gives the focus back to the same button. */
+  function put(el, html) {
+    if (el._html === html) return false;
+    const a = document.activeElement, own = el.contains(a) && a.dataset.do;
+    const key = own ? `[data-do="${a.dataset.do}"]${a.dataset.arg == null ? "" : `[data-arg="${CSS.escape(a.dataset.arg)}"]`}` : "";
+    el.innerHTML = html; el._html = html;
+    const back = key && $(key, el);
+    if (back) back.focus({ preventScroll: true });
+    return true;
+  }
 
   /* ───────────── the two sides: a small tag, one bar (address or message), and the page or chat ───────────── */
   const pane = (i) => `

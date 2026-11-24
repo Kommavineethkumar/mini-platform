@@ -12,7 +12,7 @@
   --m-accent: #1d4ed8; --m-on-accent: #fff;
   --m-pop: #f6f9fc; --m-pop-shadow: 0 0 0 1px rgba(33, 43, 61, .07), 0 14px 34px rgba(33, 43, 61, .14);
   --m-top: 20px; --m-bottom: 28px;
-  --dim: #7d8aa0; --lamp: #1d4ed8; --lamp-hot: #5b86f5; --glow: 0 0 0 transparent;
+  --dim: #566278; --lamp: #1d4ed8; --lamp-hot: #5b86f5; --glow: 0 0 0 transparent;
   --rail: 44px; --strip: 42px;
 }
 /* Night: the dark theme, and the design's own face. */
@@ -21,7 +21,7 @@ html[data-theme="dark"] {
   --m-fill: #12141b; --m-line: #181b25;
   --m-accent: #7cc8ff; --m-on-accent: #04101a;
   --m-pop: #0e1017; --m-pop-shadow: 0 0 0 1px rgba(124, 200, 255, .08), 0 18px 44px rgba(0, 0, 0, .65);
-  --dim: #4b5265; --lamp: #7cc8ff; --lamp-hot: #e0f4ff;
+  --dim: #7a8399; --lamp: #7cc8ff; --lamp-hot: #e0f4ff;
   --glow: 0 0 6px 1px rgba(124, 200, 255, .6), 0 0 20px 3px rgba(124, 200, 255, .24);
 }
 
@@ -71,6 +71,15 @@ html, body { height: 100%; }
 .tb:hover .x, .tb:focus-within .x, .tb:has([aria-current="true"]) .x { opacity: 1; }
 .x:hover, .x:focus-visible { color: var(--m-ink); background: var(--m-fill); }
 @media (hover: none) { .x { opacity: 1; } }
+/* A finger needs more room than a pointer: the strip and everything pressed in it grow. */
+@media (pointer: coarse) {
+  :root { --strip: 52px; }
+  .rb, .ib { width: 40px; height: 40px; }
+  .hit { height: 44px; }
+  .x { width: 32px; height: 32px; }
+  .go { width: 40px; height: 40px; }
+  .model { height: 40px; }
+}
 .plus { flex: none; }
 .tools { display: flex; flex: none; margin-left: auto; }
 .lamp { position: absolute; left: 0; bottom: 8px; width: var(--lw, 0); height: 2px; border-radius: 2px; pointer-events: none; transform: translateX(var(--lx, 0)); background: var(--lamp); box-shadow: var(--glow); }

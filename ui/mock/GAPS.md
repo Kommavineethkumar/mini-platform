@@ -74,3 +74,18 @@ Line references in the audit notes were not all verified, so none are repeated h
 1. Answer A2 (who owns tabs and chats) and A6 (drag region). Both can rule a layout in or out.
 2. Fix the faults in B for the designs that go first.
 3. Write the token mapping in A8, then implement one design end to end before touching the rest.
+
+## Answered since the audit (read from the real shell's code, not run)
+
+- **Tabs in the shell chrome: possible today.** The Browser already publishes its tabs to the shell as `shell.sidebar` entries, and the shell can switch to one and close one (`sidebar.activate`, `sidebar.close`). A new tab is the action `browser.tab.new.v1`.
+- **Chats and the "Agent is working" state: possible today.** The Agent publishes chats and runs with `state.agent`, `unread` and `loading`. A new chat is the action `agent.chat.new.v1`. The working state is a flag on a row, so an app-level signal has to be derived from the rows.
+- **Bookmarks: a small bridge addition is needed.** They live only in the Browser's own storage and the shell never receives them.
+- **A layout with no top band: possible, with two conditions.** Some element must still start the window drag (`windowDrag` is not tied to the top of the window), and on macOS the top-left corner, about 80 px wide, must stay clear for the window buttons.
+- **The apps' own lists.** The Browser hides its tab strip when the shell shows tabs (`tabStrip: "auto"`). The Agent has no shell-driven way to hide its chat list yet.
+
+## Fixed in the mock after the audit
+
+- Night: resting icon colour raised to 5.28:1 on dark and 5.32:1 on light; a clicked tab keeps keyboard focus; larger targets on touch.
+- Poster: close buttons show on touch; at phone width the Agent's block blinks while the Agent works.
+- Pencil: reduced motion also stops the drawer slide and the colour transitions.
+- Left as designed: Shapes closes a tab at phone width through More, "Close this tab".

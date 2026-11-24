@@ -66,6 +66,7 @@ button { font-family: inherit; }
 .x { display: grid; place-items: center; flex: none; width: 32px; height: 32px; color: inherit; opacity: 0; }
 .row:hover .x, .row:focus-within .x { opacity: 1; }
 .x:hover { background: var(--k); color: var(--c); }
+@media (hover: none) { .x { opacity: 1; } }
 .x svg { width: 14px; height: 14px; stroke-width: 2.4; }
 
 /* the Agent working: a bold block slides along a bar, and the bar opens the Agent */
@@ -159,6 +160,8 @@ html[data-working]:not([data-app="agent"]) .work { display: flex; }
   .blk { height: 40px; padding: 6px 0 4px 8px; }
   .blk span { display: none; }
   .blk[aria-current="true"] { border-bottom-width: 6px; }
+  /* the lists are folded away here, so the Agent's own block says that it is working */
+  html[data-working]:not([data-app="agent"]) .blk[data-app="agent"]::after { content: ""; position: absolute; top: 8px; right: 8px; width: 10px; height: 10px; background: var(--k); animation: po-blink 1s steps(1) infinite; }
   .fbody { display: none; position: absolute; top: 100%; left: 0; right: 0; max-height: 62dvh; margin: 0; padding: 16px 16px 0; overflow-y: auto; background: var(--c); color: var(--k); border-bottom: 8px solid var(--k); }
   .field[data-open] .fbody { display: flex; }
   .band { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "nav tools" "line line"; padding: 0 8px 0 12px; }
@@ -173,7 +176,7 @@ html[data-working]:not([data-app="agent"]) .work { display: flex; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .work i, .pane[data-busy] .band::after, .row[data-st] .pick span::after { animation: none; }
+  .work i, .pane[data-busy] .band::after, .row[data-st] .pick span::after, .blk::after { animation: none !important; }
   .work i { width: 100%; opacity: .35; }
   .pane[data-busy] .band::after { width: 100%; }
   .field, .band, .blk, body { transition: none; }

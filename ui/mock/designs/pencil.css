@@ -162,4 +162,4 @@ button.m-row:hover span { text-decoration: underline; text-decoration-color: var
   .status span { display: none; }
   .status { padding: 0 6px; }
 }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
