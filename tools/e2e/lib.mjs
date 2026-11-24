@@ -102,6 +102,26 @@ function shellPage(context, workspaceId, settings) {
   return html;
 }
 
+/** Mini's own shell at `url`: click the app's button (`name`) in the sidebar, or in All apps when it is not pinned, and return
+ *  the frame of its `view` (not the hidden session view the shell may also mount for it). */
+async function openInShell(page, url, app, name, view) {
+  await page.goto(url);
+  await page.getByRole("complementary", { name: "Sidebar" }).waitFor({ timeout: 30000 });
+  const pinned = page.getByRole("toolbar", { name: "Favourites and apps" }).getByRole("button", { name, exact: true });
+  if (await pinned.count()) await pinned.first().click({ timeout: 15000 });
+  else {
+    await page.getByRole("button", { name: /All apps/ }).first().click();
+    await page.getByRole("dialog").getByRole("button", { name, exact: true }).first().click({ timeout: 15000 });
+  }
+  const deadline = Date.now() + 30000;
+  for (;;) {
+    const frame = page.frames().find((f) => !f.isDetached() && f.url().includes(`/apps/${app}/`) && new URL(f.url()).searchParams.get("view") === view);
+    if (frame) { await frame.waitForSelector("#app > *", { timeout: 15000 }); return frame; }
+    if (Date.now() > deadline) throw new Error(`${app}: no ${view} view 30 s after clicking "${name}" in the shell; frames: ${page.frames().map((f) => f.url()).join(", ")}`);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 export async function setup() {
   const binary = argBinary();
   const host = binary ? await startRealHost(binary) : await startDevHost({ port: 0 });
@@ -117,7 +137,10 @@ export async function setup() {
   /** `context`: the whole context the app is handed ({ account, org, workspace }) instead of just the real workspace; real host only. */
   /** `fresh`: give the view its own browser, for long scripts where one shared headless Chrome may not outlive the run. */
   /** `settings`: the app's saved settings, handed to it in `init` the way Mini's shell does. */
-  async function open(app, { theme = "light", slot = "pane", w = 900, h = 580, params, view = "main", onPage, fresh = false, context, settings } = {}) {
+  /** `shell`: the name of the app's button; opens the view in Mini's own shell (the host's page) the way a person does, so
+   *  what that shell mounts around it (the island, Voice's session view) is there too. Real host only. */
+  async function open(app, { theme = "light", slot = "pane", w = 900, h = 580, params, view = "main", onPage, fresh = false, context, settings, shell } = {}) {
+    if (shell && !host.install) throw new Error(`open(${app}, { shell }) needs the real host: pass --binary`);
     if (host.install) await host.install(app);
     const owner = fresh ? await launch() : browser;
     if (fresh) extra.push(owner);
@@ -126,6 +149,7 @@ export async function setup() {
     onPage?.(page); // before the first request, so a check can watch everything the view asks the host for
     page.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") errors.push(`[${app}] ${m.type()}: ${m.text()}`); });
     page.on("pageerror", (e) => errors.push(`[${app}] pageerror: ${e.message}`));
+    if (shell) return { page, frame: await openInShell(page, host.url, app, shell, view) };
     // The real host serves no fake shell: borrow the dev host's page (same bridge handshake) for it, pointed at the real workspace.
     // With `settings`, the dev host's own page is served the same way so the app gets them in `init` there too.
     if (host.install || settings) await page.route(`${host.url}/shell*`, (route) => route.fulfill({ contentType: "text/html", body: shellPage(context, host.workspaceId, settings) }));

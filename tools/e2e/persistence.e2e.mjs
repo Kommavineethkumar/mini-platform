@@ -135,15 +135,12 @@ const hidden = (row, id, mechanism) => {
   };
 };
 
-/** A row this harness cannot reach: asserts the reason holds before and after the restart, and is reported as blocked. */
-const blocked = (row, kind, persisted, why) => ({
-  row, kind, persisted, blocked: why,
-  async create({ frame }) { await unreachable(frame); return null; },
-  async check({ frame }) { await unreachable(frame); },
-});
-async function unreachable(frame) {
-  await frame.getByText("Voice is starting.").waitFor({ timeout: 10000 });
-  if (await frame.getByLabel("Voice target").count()) fail("Voice's target selector is shown: the provider is up, so write the real persistence check for AP-93");
+/** Voice's target selector once its session provider is up and the Agent's bots are listed (more than "Default Agent"). */
+async function voiceTarget(frame) {
+  const select = frame.getByLabel("Voice target");
+  await select.waitFor({ timeout: 20000 });
+  await frame.waitForFunction(() => document.querySelector('select[aria-label="Voice target"]')?.options.length > 1, null, { timeout: 20000 });
+  return select;
 }
 
 /** Creative opens on its list of sessions (or on the last one): open `session` from wherever the view starts. */
@@ -526,12 +523,32 @@ const CASES = {
     },
   },
   // Voice keeps the Agent bot it talks to (storage.kv `voice.target`, apps/voice/src/ui/Main.tsx:95). The target
-  // selector (Main.tsx:177) is shown only once Voice's session provider is up, and that provider is Voice's `session`
-  // view, mounted by the real shell's island (ui/shell/src/frame/voice/IslandHost.tsx:316). These scripts open apps in
-  // the SDK's single-frame dev shell (lib.mjs `open`), which has no island, so Voice stays on "Voice is starting.".
-  // The case proves that state on both sides of the restart, and fails once a provider appears so the real check is written.
-  "dev.mini.voice": blocked("AP-93", "storage.kv", "the Agent bot Voice talks to (storage.kv `voice.target`)",
-    "Voice's target selector needs the voice session provider, which only the real shell's island mounts (IslandHost.tsx:316); lib.mjs opens apps in the single-frame dev shell"),
+  // selector (Main.tsx:177) is shown once Voice's session provider is up, and that provider is Voice's `session` view,
+  // which the real shell's island mounts (ui/shell/src/frame/voice/IslandHost.tsx:316): so Voice is opened in Mini's own
+  // shell from its sidebar button (lib.mjs `open` with `shell`), the way a person opens it. The bot is made through the
+  // Agent app's own action, as a person does from the Agent app.
+  "dev.mini.voice": {
+    row: "AP-93", kind: "storage.kv", persisted: "the Agent bot Voice talks to (storage.kv `voice.target`)",
+    open: { shell: "Voice", w: 1240, h: 640 },
+    async prepare({ host }) {
+      await host.install("dev.mini.agent");
+      await invoke(host, "agent.bot.create.v1", { title: "Standup bot" });
+    },
+    async create({ frame, host }) {
+      const select = await voiceTarget(frame);
+      if ((await select.inputValue()) !== "") fail(`a fresh Voice already talks to ${await select.inputValue()}, not the main agent`);
+      await select.selectOption({ label: "Standup bot" });
+      const id = await select.inputValue();
+      if (!id) fail("choosing Standup bot left the main agent selected");
+      // Voice's own widget reads `voice.target` from the host: the choice is stored before the quit.
+      await until("the host stores the chosen bot", async () => JSON.stringify(await invoke(host, "voice.widget.status.v1")).includes("A bot you chose"));
+      return id;
+    },
+    async check({ frame }, id) {
+      const select = await voiceTarget(frame);
+      await until(`Voice talks to ${id} again`, async () => (await select.inputValue()) === id, 10000);
+    },
+  },
   "dev.mini.voice-island": hidden("AP-96", "dev.mini.voice-island", "Voice Island is retired: not in packages/catalog.json (tools/pack-apps.mjs RETIRED)"),
   "dev.mini.engine.chromium": noData("AP-09", ["shell.views"], "apps/browser-chromium/manifest.json:76, shell.views only"),
   "dev.mini.island": noData("AP-52", [], "apps/island/manifest.json:57 `\"capabilities\": []`"),

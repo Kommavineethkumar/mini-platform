@@ -546,3 +546,16 @@ Fresh cargo target (`CARGO_INCREMENTAL=0`, full build), then `pnpm build`. Code 
 **Rows changed.** AP-15: verified → verified (the case now covers the paste; the note that the paste was not credited is replaced). open-items line 89: open → struck, FIXED (`6fa7c8fd`).
 
 **What is left.** Nothing for this fault. A paste into a box before its create lands in a team room was already kept (portal merge) and is unchanged.
+
+## Task 10 fix round 1 (2026-11-25, on 6e221bd0)
+
+Review findings 1–6, all fixed:
+- AP-93 (Voice) was never a harness gap. `tools/e2e/lib.mjs` `open` takes `shell` (the app's button name) and opens the view from Mini's own shell, where the island mounts Voice's session provider. The dev.mini.voice case makes a bot through `agent.bot.create.v1`, picks it in Voice, waits until `voice.widget.status.v1` reports "A bot you chose", restarts, and finds the same bot selected. To show the check works, a copy that never picked the bot was run and failed ("timed out waiting for Voice talks to bot_… again"). The row moved from blocked to verified, and open-items line 90 is struck.
+- AP-06: per-project profiles are proven in vitest (`apps/browser/src/tabs-restore.test.ts` › "per-project profiles come back after a restart"). The real-binary case needs a Portal account with projects, so it is a bounded known issue in open-items. The row now says which parts are proven on the binary (tabs and history) and which only in vitest (profiles).
+- The EVIDENCE path is now `apps/browser/src/tabs-restore.test.ts`. The commit message was not amended.
+- `restoreTabs` ungroups a tab whose group was not restored, with a plain loop for `groupIds`. It also measures the 1 MB limit in UTF-8 bytes (kv.rs measures `serde_json::to_vec`). There are two new tests; both fail on the old code and pass on the new.
+
+Gate results:
+- `persistence.e2e.mjs` full runs on the real binary: 69 s and 71 s, each with 21 passed, 0 blocked, 0 failed, exit 0.
+- `pnpm typecheck` 0, `pnpm lint` 0.
+- `bash tools/gate.sh --fast`: exit 0, 336 s (check-case, typecheck, lint, test 71 s, cargo-test 222 s).
