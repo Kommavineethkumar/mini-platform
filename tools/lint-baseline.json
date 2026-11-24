@@ -115,7 +115,6 @@
     "clippy::unnecessary_sort_by": 2,
     "clippy::useless_borrows_in_formatting": 1,
     "clippy::useless_conversion": 1,
-    "clippy::useless_vec": 1,
-    "dead_code": 1
+    "clippy::useless_vec": 1
   }
 }
