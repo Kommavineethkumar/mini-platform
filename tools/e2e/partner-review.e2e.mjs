@@ -316,6 +316,26 @@ async function main() {
     return { actions };
   });
 
+  // Task 11c: the Portal's live refresh once threw "Illegal invocation" in browsers (live.ts called setTimeout as a
+  // method), so no open screen updated on a server change until a reload. Node unit tests could not see that.
+  await check("a server-side change appears on Alice's open Portal Home without a reload, and no 'Illegal invocation' console error", async () => {
+    const illegal = [];
+    const onConsole = (m) => { if (/Illegal invocation/.test(m.text())) illegal.push(m.text().slice(0, 300)); };
+    pa.on("console", onConsole);
+    try {
+      await go(fa, "Home");
+      await fa.getByText("Your work").first().waitFor({ timeout: 30000 });
+      const wsId = (await pcall(A, "GET", `/orgs/${alice.org}/workspaces`, alice.token)).json.workspaces[0].id;
+      const live = `Live task ${run}`;
+      await sleep(1500); // let Home's first loads settle, so only a live refresh can bring the task in
+      must(!(await fa.getByText(live).count()), "the task should not be on screen before it exists");
+      await pcall(A, "POST", `/workspaces/${wsId}/tasks`, alice.token, { title: live, assignee: `user:${alice.user}` });
+      await fa.getByText(live).first().waitFor({ timeout: 15000 }).catch(() => {});
+      must(await fa.getByText(live).count(), "the new task should appear on the open Home screen without a reload (live refresh)", { illegal });
+      must(!illegal.length, "the Portal should log no 'Illegal invocation' console error", illegal);
+    } finally { pa.off("console", onConsole); }
+  });
+
   return { browser, shots };
 }
 
