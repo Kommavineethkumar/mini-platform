@@ -412,7 +412,13 @@ export function App() {
     void followLink(t, {
       doc,
       rotation: session.state.rotation,
-      goto: (page, pos) => { if (session.doc === doc) pagesHandle.current?.scrollToPage(page, pos); },
+      // A jump's own scroll is not reported (it lands on the scroller's pin), so the page is reported here, as the
+      // wheel's page turn does. Through `session.goto` the point on the page would be lost.
+      goto: (page, pos) => {
+        if (session.doc !== doc || !pagesHandle.current) return;
+        pagesHandle.current.scrollToPage(page, pos);
+        observePage(page);
+      },
       run: (action) => keyCommands.current[action](),
       openUrl: (url) => mini.intents.send({ intent: "open.url", data: { url } }),
       copy: (text) => navigator.clipboard.writeText(text),
