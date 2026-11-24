@@ -3,7 +3,9 @@ import vm from "node:vm";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { workerScript } from "../src/pdf";
+import { pageItemsOf, workerScript, type PdfTextContent } from "../src/pdf";
+import { findInItems } from "../src/view/find";
+import { openFixture } from "./pdf-node";
 import { synthPdf } from "./synth-pdf";
 import type { RangeSource } from "../src/ranged";
 
@@ -240,5 +242,47 @@ describe("synthPdf page specs, read back by the real pdf.js", () => {
     const doc = await open(new Uint8Array(readFileSync(resolve(import.meta.dirname, "fixtures/long-fixture.pdf"))));
     expect(doc.numPages).toBe(300);
     for (const n of [1, 250, 300]) expect((await (await doc.getPage(n)).getTextContent()).items.map((i) => i.str)).toEqual([`Page ${n}`]);
+  });
+});
+
+describe("pageItemsOf (a page's text items, one per text-layer span)", () => {
+  const tc = (items: unknown) => ({ items, styles: {} }) as unknown as PdfTextContent;
+
+  it("keeps the items in order, leaves out those whose str is undefined and keeps empty strings", () => {
+    expect(pageItemsOf(tc([{ str: "a" }, { str: undefined }, { str: "" }, {}, { str: "b" }]))).toEqual({ strs: ["a", "", "b"], eol: [false, false, false] });
+  });
+
+  it("marks a line end only where hasEOL is exactly true", () => {
+    expect(pageItemsOf(tc([{ str: "a", hasEOL: true }, { str: "b", hasEOL: false }, { str: "c" }, { str: "d", hasEOL: "yes" }, { str: "e", hasEOL: 1 }])))
+      .toEqual({ strs: ["a", "b", "c", "d", "e"], eol: [true, false, false, false, false] });
+  });
+
+  it("keeps a str that is not a string as an empty one, so the indexes stay aligned with the spans", () => {
+    expect(pageItemsOf(tc([{ str: 5, hasEOL: true }, { str: null }, { str: { x: 1 } }, { str: "z" }]))).toEqual({ strs: ["", "", "", "z"], eol: [true, false, false, false] });
+  });
+
+  it("never throws on a malformed object and returns what it can", () => {
+    const empty = { strs: [], eol: [] };
+    for (const bad of [null, undefined, 3, "text", {}, { items: null }, { items: "abc" }, { items: { length: 2 } }]) {
+      expect(pageItemsOf(bad as unknown as PdfTextContent)).toEqual(empty);
+    }
+    expect(pageItemsOf(tc([null, 3, "str", undefined, [], { str: "ok", hasEOL: true }]))).toEqual({ strs: ["ok"], eol: [true] });
+    const throwing = { get str(): string { throw new Error("boom"); } };
+    expect(pageItemsOf(tc([{ str: "a" }, throwing, { str: "b" }]))).toEqual({ strs: ["a"], eol: [false] });
+  });
+
+  it("reads the real engine's text content: aligned arrays, the needle found, and the same items on a second read", async () => {
+    const doc = await openFixture("viewer-fixture.pdf");
+    try {
+      const page = await doc.getPage(1);
+      const items = pageItemsOf(await page.getTextContent());
+      expect(items.strs.length).toBeGreaterThan(0);
+      expect(items.eol).toHaveLength(items.strs.length);
+      expect(findInItems(items, "needle", { matchCase: false, wholeWord: false }).map((m) => m.ordinal)).toEqual([0]);
+      expect(pageItemsOf(await page.getTextContent())).toEqual(items);
+      for (const n of [2, 3]) {
+        expect(findInItems(pageItemsOf(await (await doc.getPage(n)).getTextContent()), "needle", { matchCase: false, wholeWord: true })).toHaveLength(1);
+      }
+    } finally { await doc.destroy(); }
   });
 });

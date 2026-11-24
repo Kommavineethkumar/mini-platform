@@ -17,7 +17,30 @@ export interface PdfViewport {
   /** A PDF user-space rectangle in viewport pixels; under rotation its corners may come back in either order. */
   convertToViewportRectangle(rect: [number, number, number, number]): [number, number, number, number];
 }
-export interface PdfTextContent { items: ({ str?: string; transform?: number[]; width?: number; dir?: string; fontName?: string })[]; styles: Record<string, { fontFamily?: string }> }
+export interface PdfTextContent { items: ({ str?: string; transform?: number[]; width?: number; dir?: string; fontName?: string; hasEOL?: boolean })[]; styles: Record<string, { fontFamily?: string }> }
+/** One page's pdf.js text items in order (items whose `str` is undefined left out), and whether a line ends after each. */
+export interface PageItems { strs: string[]; eol: boolean[] }
+/**
+ * A page's text items in the form find reads them. The text layer makes one span for every item whose `str` is not
+ * undefined, so exactly those are kept, in order, and `strs[i]` is the text of span `i`; a `str` that is not a string
+ * is kept as "" to hold its place. The content comes from the PDF: nothing here throws, a malformed object gives what
+ * could be read before the fault.
+ */
+export function pageItemsOf(tc: PdfTextContent): PageItems {
+  const strs: string[] = [], eol: boolean[] = [];
+  try {
+    const items: unknown = (tc as { items?: unknown } | null | undefined)?.items;
+    if (!Array.isArray(items)) return { strs, eol };
+    for (const it of items as unknown[]) {
+      if (typeof it !== "object" || it === null) continue;
+      const { str, hasEOL } = it as { str?: unknown; hasEOL?: unknown };
+      if (str === undefined) continue;
+      strs.push(typeof str === "string" ? str : "");
+      eol.push(hasEOL === true);
+    }
+  } catch { /* a getter that throws: keep the items read so far */ }
+  return { strs, eol };
+}
 export interface PdfRenderTask { promise: Promise<void>; cancel(): void }
 export interface PdfPage {
   pageNumber: number;

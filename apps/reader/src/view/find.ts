@@ -1,10 +1,10 @@
 // Find on one page: locate a query in the page's text items and say where each match sits inside the items.
 // The text comes from the PDF and the query from the reader's typing; both are untrusted, and nothing here throws.
+import type { PageItems } from "../pdf";
 import { fold, isAccentMark, stripAccents } from "../reading/queries";
 
+export type { PageItems };
 export interface FindOptions { matchCase: boolean; wholeWord: boolean }
-/** One page's pdf.js text items in order (items whose `str` is undefined left out), and whether a line ends after each. */
-export interface PageItems { strs: string[]; eol: boolean[] }
 /** The matched stretch of one item: UTF-16 offsets into `strs[item]`, `end` exclusive. */
 export interface ItemRange { item: number; start: number; end: number }
 /** One match: its place in the page's matches, a range per item it touches (in item order), and a line to list it by. */
