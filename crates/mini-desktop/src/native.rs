@@ -838,7 +838,14 @@ impl Native {
     #[cfg(any(target_os = "macos", windows))]
     fn build_main(builder: WebViewBuilder<'_>, window: &Window) -> anyhow::Result<(WebView, Layer)> {
         // As a child of the content view / window (not `build`), so child webviews can be stacked on top of it.
-        Ok((builder.build_as_child(window)?, ()))
+        let view = builder.build_as_child(window)?;
+        // macOS: the file panel is Mini's, not wry's (which panics when macOS gives no panel).
+        #[cfg(target_os = "macos")]
+        if let Some(mtm) = objc2_foundation::MainThreadMarker::new() {
+            use wry::WebViewExtMacOS as _;
+            crate::auto_mac_ui::install_open_panel(mtm, &view.webview());
+        }
+        Ok((view, ()))
     }
 
     #[cfg(target_os = "linux")]
