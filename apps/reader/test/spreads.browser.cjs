@@ -159,11 +159,22 @@ run('spreads', async ({ page, openDoc, goto, topOf, until, widthOf, zoomMenu, se
       await keeps(`B5: after "${item}"`, DEEP);
     }
     assert.equal(await leadPage('y'), DEEP, `B5: with spreads off, page ${DEEP} is at the pane's leading edge`);
-    // Horizontal scrolling is left out: it does not hold. Its reading position (`spotAt(l, left, "x")` in `capture`,
-    // PageScroller.tsx) anchors on the first page of the leading row and has no second anchor (`readingAt`'s is along y
-    // only). Measured at 1300 px from page 150 at the leading edge: "Off" keeps it 12 px in; "Two pages" keeps it
-    // reported, 656 px in (the row's second page); "Two pages, cover alone" puts it 1300 px in, off screen, and 148 is
-    // reported; the final "Off" keeps 148, with 150 2236 px in.
+    // The same sequence while scrolling horizontally: the reading position is noted along x.
+    await viewMenu('Horizontal');
+    try {
+      await goto(DEEP);
+      await until(`B5: horizontal, page ${DEEP} at the pane's leading edge`, (k) => window.__v.lead('x') === k && window.__v.sharp(k), DEEP);
+      await reports(`B5: horizontal, after a jump to page ${DEEP}`, DEEP);
+      for (const item of ['Two pages', 'Two pages, cover alone', 'Off']) {
+        await viewMenu(item);
+        await until(`B5: horizontal, after "${item}", page ${DEEP} to be on screen and drawn`,
+          (k) => window.__v.inView(window.__v.pageEl(k)) && window.__v.sharp(k), DEEP);
+        await reports(`B5: horizontal, after "${item}"`, DEEP);
+      }
+      assert.equal(await leadPage('x'), DEEP, `B5: horizontal, with spreads off, page ${DEEP} is at the pane's leading edge`);
+    } finally {
+      await viewMenu('Vertical');
+    }
 
     // ---- B6. a resize across the narrow width keeps the second page of a row ------------------------------
     await viewMenu('Two pages');
@@ -194,7 +205,8 @@ run('spreads', async ({ page, openDoc, goto, topOf, until, widthOf, zoomMenu, se
     const step = await page.evaluate(() => {
       const el = document.querySelector('.stage');
       window.__steps = 0;
-      el.addEventListener('scroll', () => { window.__steps++; }, { passive: true });
+      window.__step = () => { window.__steps++; };
+      el.addEventListener('scroll', window.__step, { passive: true });
       el.scrollTop += 60;
       return el.scrollTop;
     });
@@ -206,6 +218,7 @@ run('spreads', async ({ page, openDoc, goto, topOf, until, widthOf, zoomMenu, se
       await keeps('B7: resized to 600 px after the scroll', DEEP - 1);
     } finally {
       await page.setViewportSize(WIDE);
+      await page.evaluate(() => { document.querySelector('.stage').removeEventListener('scroll', window.__step); });
     }
   } finally {
     await page.setViewportSize(size);

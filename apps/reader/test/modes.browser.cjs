@@ -232,5 +232,4 @@ run('modes', async ({ page, openDoc, goto, frames, topOf, until, widthOf, zoomMe
   await settledFrom(DEEP, w);
   await viewMenu('Vertical');
   await leads('A5: back in vertical mode', DEEP, 'y');
-  // A6, a change of scroll direction, is in axis.browser.cjs.
 });
