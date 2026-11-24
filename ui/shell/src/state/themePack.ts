@@ -302,6 +302,11 @@ function readChoice(): string | null {
 }
 /** The chosen pack's id, or null for Mini's own colours. */
 export const themePackPref = signal<string | null>(readChoice());
+/** Where the chosen pack places an app's main field (`layout.field`), or null when it leaves each app its own place. */
+export const packFieldPlace = computed<PackField | null>(() => {
+  const id = themePackPref.value;
+  return (id ? allPacks.value.find((p) => p.id === id)?.layout.field : undefined) ?? null;
+});
 
 function saveUserPacks(next: readonly ThemePack[]): void {
   userPacks.value = next;

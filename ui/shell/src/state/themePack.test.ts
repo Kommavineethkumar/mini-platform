@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { contrastRatio } from "@mini/kit";
-import { BUILTIN_PACKS, PACK_RADIUS_MAX, PACK_STYLE_ID, addUserPack, applyThemePack, dropUserPack, isUserPack, packById, packFile, parseThemePack, setThemePack, themePackCss, themePackPref, userPacks, type ThemePack } from "./themePack";
+import { BUILTIN_PACKS, PACK_RADIUS_MAX, PACK_STYLE_ID, addUserPack, applyThemePack, dropUserPack, isUserPack, packById, packFile, parseThemePack, setThemePack, packFieldPlace, themePackCss, themePackPref, userPacks, type ThemePack } from "./themePack";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const nightFile = (): { kind: string; theme: Record<string, unknown> & { tokens: Record<"light" | "dark", Record<string, string>> & Record<string, Record<string, string>> } } =>
@@ -180,6 +180,15 @@ describe("putting a pack on the page", () => {
 
   it("Pearl places the field at the bottom, and the other packs leave each app its own place for it", () => {
     expect(BUILTIN_PACKS.filter((p) => p.layout.field !== undefined).map((p) => [p.id, p.layout.field])).toEqual([["pearl", "bottom"]]);
+  });
+  it("the chosen pack's place for the field is known to the shell, and is nothing with no pack or a pack that does not say", () => {
+    expect(packFieldPlace.value).toBeNull();
+    setThemePack("pearl");
+    expect(packFieldPlace.value).toBe("bottom");
+    setThemePack("night");
+    expect(packFieldPlace.value).toBeNull();
+    setThemePack(null);
+    expect(packFieldPlace.value).toBeNull();
   });
   it("a pack says where an app's main field goes, top or bottom, and the word survives being saved as a file", () => {
     const low = parseThemePack(changed((f) => { f.theme.layout = { field: "bottom" }; }));
