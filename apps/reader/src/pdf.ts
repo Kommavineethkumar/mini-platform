@@ -79,7 +79,11 @@ export interface PdfDocument {
   getMetadata(): Promise<{ info?: Record<string, unknown> }>;
   destroy(): Promise<void>;
 }
-export interface TextLayerCtor { new (o: { textContentSource: ReadableStream | PdfTextContent; container: HTMLElement; viewport: PdfViewport }): { render(): Promise<void>; cancel(): void } }
+/** `textDivs`: one span per text item whose `str` is not undefined, in item order (a span for "" is never shown). */
+export interface TextLayerCtor {
+  new (o: { textContentSource: ReadableStream | PdfTextContent; container: HTMLElement; viewport: PdfViewport }):
+    { readonly textDivs: HTMLElement[]; render(): Promise<void>; cancel(): void };
+}
 /** pdf.js's `PDFDataRangeTransport`: it asks `requestDataRange` for bytes and is answered with `onDataRange`. */
 export interface RangeTransportBase { onDataRange(begin: number, chunk: Uint8Array): void; requestDataRange(begin: number, end: number): void; abort(): void }
 export type RangeTransportCtor = new (length: number, initialData: Uint8Array | null, progressiveDone?: boolean, filename?: string | null) => RangeTransportBase;

@@ -1,14 +1,20 @@
 // One PDF page: a canvas with a selectable text layer on top, drawn through the shared render queue. No filter touches the
 // canvas in Light mode; Dark, Sepia and HDR are CSS filters on the already drawn canvas (no re-render). A page that
-// stops being live gives its canvas back (`width = 0`), so a 300-page book never holds 300 canvases.
+// stops being live gives its canvas back (`width = 0`), so a 300-page book never holds 300 canvases. Find hits are marked
+// over the picture from the same text items the text layer was built from.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import type { Rotation } from "../core";
-import { loadPdfEngine, type PdfDocument, type PdfPage, type PdfRenderTask } from "../pdf";
+import { loadPdfEngine, pageItemsOf, type PageItems, type PdfDocument, type PdfPage, type PdfRenderTask } from "../pdf";
+import { findInItems, type FindOptions } from "./find";
 import type { PageBox, Size } from "./layout";
 import { LinkLayer, type LinkBox } from "./LinkLayer";
 import { linksOf, type LinkTarget, type PageLink, type Rect } from "./links";
+import { MarksLayer, marksFor, type MarkRect } from "./MarksLayer";
 import { outputScale, type RenderJob, type RenderQueue } from "./renderQueue";
+
+/** What find marks on a page: the query and options, and the ordinal of the match the reader is on here, if any. */
+export interface PageFind { query: string; opts: FindOptions; current: number | null }
 
 export interface PageViewProps {
   doc: PdfDocument;
@@ -23,10 +29,17 @@ export interface PageViewProps {
   onSize(page: number, size: Size): void;
   /** Follows one of the page's links. Without it the page never reads its annotations and draws no link layer. */
   onLink?(t: LinkTarget): void;
+  /** Hits to mark on the page. Absent, null, or a query of only white space: no marks. */
+  find?: PageFind | null;
 }
 
 /** A page's links for one document generation; `page` is null when its annotations could not be read (no links). */
 interface Links { doc: PdfDocument; gen: number; page: PdfPage | null; links: PageLink[] }
+
+/** The drawn text layer of one document generation: the items it was built from and its span for each. */
+interface TextItems { doc: PdfDocument; gen: number; items: PageItems; divs: readonly HTMLElement[] }
+
+const NO_MARKS: MarkRect[] = [];
 
 /** Boxes in percent of the page box, from a scale-1 viewport at the page's total rotation: they hold at any zoom and
  *  through a gesture preview, and a rotation only rebuilds them. The corners are reordered, as rotation may flip them. */
@@ -63,9 +76,10 @@ const isOf = (p: Picture | null, doc: PdfDocument, gen: number, page: number, ro
 const fitsShape = (p: Picture, box: PageBox): boolean =>
   box.w > 0 && box.h > 0 && Math.abs(box.w / box.h / p.aspect - 1) <= ASPECT_TOLERANCE;
 
-export function PageView({ doc, box, rotation, live, label, queue, gen, priority, onSize, onLink }: PageViewProps) {
+export function PageView({ doc, box, rotation, live, label, queue, gen, priority, onSize, onLink, find }: PageViewProps) {
   const n = box.page;
   const scale = box.scale;
+  const pageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
   /** What the visible canvas holds; the ref is the same value for the render job, which must read it as it is now. */
@@ -99,6 +113,22 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
   const linksNow = links !== null && links.doc === doc && links.gen === gen ? links : null;
   const toBox = useMemo(() => (linksNow?.page ? linkBoxes(linksNow.page, rotation) : null), [linksNow, rotation]);
   const follow = useMemo(() => (t: LinkTarget) => onLinkRef.current?.(t), []);
+
+  // Find marks: the matches of the drawn text layer's items, measured over its spans. Matches are worked out again only
+  // for new items, a new query or new options; a new `current` only measures again. None of it redraws or reads the page.
+  const [textItems, setTextItems] = useState<TextItems | null>(null);
+  const textNow = textItems !== null && textItems.doc === doc && textItems.gen === gen ? textItems : null;
+  const query = find?.query ?? "";
+  const findOn = query.trim() !== "";
+  const matchCase = find?.opts.matchCase === true, wholeWord = find?.opts.wholeWord === true;
+  const current = find?.current ?? null;
+  const matches = useMemo(() => (textNow && findOn ? findInItems(textNow.items, query, { matchCase, wholeWord }) : null),
+    [textNow, findOn, query, matchCase, wholeWord]);
+  const [marks, setMarks] = useState<MarkRect[]>(NO_MARKS);
+  useEffect(() => {
+    const el = pageRef.current;
+    setMarks(matches && matches.length > 0 && textNow && el ? marksFor(textNow.divs, matches, current, el) : NO_MARKS);
+  }, [matches, textNow, current]);
 
   // The page's size at scale 1 (its own /Rotate applied, the person's rotation not), whether or not it is drawn.
   useEffect(() => {
@@ -134,6 +164,7 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
     if (!live) {
       clear();
       text.replaceChildren();
+      setTextItems(null);
       setFailed(false);
       return;
     }
@@ -196,13 +227,20 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
           });
           // Cleared only now, long after any cancelled layer could still be appending to it.
           text.replaceChildren();
+          setTextItems(null);
           const { TextLayer } = await loadPdfEngine(); // already loaded: a page exists only once the engine opened its document
           if (cancelled) return;
-          const tl = new TextLayer({ textContentSource: page.streamTextContent(), container: text, viewport });
+          // One read of the text serves both the layer and find, so the items find matches are the spans' own text.
+          const tc = await page.getTextContent();
+          if (cancelled) return;
+          const tl = new TextLayer({ textContentSource: tc, container: text, viewport });
           layer = tl;
           await tl.render();
+          if (cancelled) return;
+          setTextItems({ doc, gen, items: pageItemsOf(tc), divs: tl.textDivs });
         } catch (e) {
           if (cancelled || isCancellation(e)) return;
+          setTextItems(null);
           console.warn(`reader: page ${n} failed`, e);
           // A lost text layer leaves the drawn picture readable; only a page that could not be drawn shows the error, over
           // an empty page: no stale picture under it and no memory held.
@@ -237,8 +275,10 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
   }, []);
 
   return (
-    <div class={`page${drawn ? " drawn" : ""}`} data-page={n} role="group" aria-label={`Page ${label}`} style={boxStyle(box) as never}>
+    <div ref={pageRef} class={`page${drawn ? " drawn" : ""}`} data-page={n} role="group" aria-label={`Page ${label}`} style={boxStyle(box) as never}>
       <canvas ref={canvasRef} style={canvasStyle} role="img" aria-label={`Page ${label} of the PDF as an image. Switch to the reading view for text.`} />
+      {/* Under the text layer, so selection and links stay on top; only while the page shows its picture and text. */}
+      {live && !failed && marks.length > 0 && <MarksLayer rects={marks} />}
       <div class="textLayer" ref={textRef} />
       {/* Only while live and not failed: a page that is not live has given up its canvas and text, and a failed page
           shows an error box, so its anchors would be click and Tab targets over nothing the reader can see. The links

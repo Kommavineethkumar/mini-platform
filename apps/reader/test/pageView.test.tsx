@@ -1,17 +1,47 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { options, render } from "preact";
 import { act } from "preact/test-utils";
 import type { Rotation } from "../src/core";
-import type { PdfAnnotation, PdfDocument, PdfPage, PdfViewport } from "../src/pdf";
-import { PageView } from "../src/view/PageView";
+import type { PdfAnnotation, PdfDocument, PdfPage, PdfTextContent, PdfViewport } from "../src/pdf";
+import { MAX_PAGE_MARKS } from "../src/view/MarksLayer";
+import { PageView, type PageFind } from "../src/view/PageView";
 import type { PageBox, Size } from "../src/view/layout";
 import type { LinkTarget } from "../src/view/links";
 import { RenderQueue } from "../src/view/renderQueue";
 
-vi.mock("../src/pdf", () => ({
-  loadPdfEngine: async () => ({ TextLayer: class { render() { return Promise.resolve(); } cancel() {} } }),
+const engine = vi.hoisted(() => ({
+  /** Every text layer built, in order. */
+  layers: [] as { textDivs: HTMLElement[] }[],
+  /** While true, a text layer's `render()` waits until the test calls the resolver it leaves here. */
+  hold: false,
+  held: [] as (() => void)[],
 }));
+
+vi.mock("../src/pdf", async (importOriginal) => {
+  const { pageItemsOf } = await importOriginal<typeof import("../src/pdf")>();
+  /** Like pdf.js's text layer: a span per item whose `str` is defined, in order; a span for "" is never added. */
+  class TextLayer {
+    readonly textDivs: HTMLElement[] = [];
+    private readonly container: HTMLElement;
+    constructor({ textContentSource, container }: { textContentSource: PdfTextContent; container: HTMLElement }) {
+      this.container = container;
+      for (const it of textContentSource.items) {
+        if (it.str === undefined) continue;
+        const span = document.createElement("span");
+        span.textContent = it.str;
+        this.textDivs.push(span);
+      }
+      engine.layers.push(this);
+    }
+    render() {
+      this.container.append(...this.textDivs.filter((s) => s.textContent !== ""));
+      return engine.hold ? new Promise<void>((done) => { engine.held.push(done); }) : Promise.resolve();
+    }
+    cancel() {}
+  }
+  return { pageItemsOf, loadPdfEngine: async () => ({ TextLayer }) };
+});
 
 const host = document.createElement("div");
 document.body.append(host);
@@ -52,6 +82,9 @@ function slowDoc(rotate = 0) {
   const size = { w: 100, h: 150 };
   /** The page's annotations: one link, `[10, 30, 60, 60]` in PDF space. Tests replace the implementation as they need. */
   const getAnnotations = vi.fn(async (): Promise<PdfAnnotation[]> => [{ subtype: "Link", rect: [10, 30, 60, 60], url: "https://example.com/" }]);
+  /** The page's text, no items unless a test sets some. */
+  const text = { content: { items: [], styles: {} } as PdfTextContent };
+  const getTextContent = vi.fn(async () => text.content);
   const page = {
     pageNumber: 1, rotate,
     // Like pdf.js, `rotation` is the total rotation and defaults to the page's own /Rotate.
@@ -67,6 +100,7 @@ function slowDoc(rotate = 0) {
       };
     },
     streamTextContent: () => ({}) as ReadableStream,
+    getTextContent,
     getAnnotations,
     render: ({ canvasContext, viewport }: { canvasContext: { canvas: HTMLCanvasElement }; viewport: PdfViewport }) => {
       let resolve!: () => void, fail!: (e: unknown) => void;
@@ -79,10 +113,10 @@ function slowDoc(rotate = 0) {
     },
   } as unknown as PdfPage;
   const doc = { numPages: 1, getPage: async () => page } as unknown as PdfDocument;
-  return { doc, draws, size, getAnnotations };
+  return { doc, draws, size, getAnnotations, getTextContent, text };
 }
 
-interface At { rotation?: Rotation; gen?: number; doc?: PdfDocument; live?: boolean; shape?: Size; onLink?(t: LinkTarget): void }
+interface At { rotation?: Rotation; gen?: number; doc?: PdfDocument; live?: boolean; shape?: Size; onLink?(t: LinkTarget): void; find?: PageFind | null }
 
 /** Real `PageView` and `RenderQueue` over `slowDoc`, with a 2d context stub that inks its canvas and records copies. */
 function setup(rotate = 0) {
@@ -101,7 +135,7 @@ function setup(rotate = 0) {
     const canvas = this;
     return { canvas, drawImage: (...a: unknown[]) => { inked.add(canvas); drawImage(...a); } } as never;
   });
-  const { doc, draws, size, getAnnotations } = slowDoc(rotate);
+  const { doc, draws, size, getAnnotations, getTextContent, text } = slowDoc(rotate);
   const queue = new RenderQueue();
   /** Lays the page out at `scale`; `shape` stands in for the page's own size, as the layout does before it is reported. */
   const at = (scale: number, o: At = {}) => {
@@ -111,12 +145,12 @@ function setup(rotate = 0) {
     const w = (swap ? own.h : own.w) * scale, h = (swap ? own.w : own.h) * scale;
     const box: PageBox = { page: 1, row: 0, x: 0, y: 0, w, h, scale };
     render(<PageView doc={o.doc ?? doc} box={box} rotation={rotation} live={o.live ?? true} label="1" queue={queue}
-      gen={o.gen ?? 1} priority={0} onSize={() => {}} onLink={o.onLink} />, host);
+      gen={o.gen ?? 1} priority={0} onSize={() => {}} onLink={o.onLink} find={o.find} />, host);
   };
   const el = () => host.querySelector(".page")!;
   const canvas = () => visible()!;
   const cssSize = () => [canvas().style.width, canvas().style.height];
-  return { at, el, canvas, drawn: isDrawn, draws, size, drawImage, cssSize, getAnnotations };
+  return { at, el, canvas, drawn: isDrawn, draws, size, drawImage, cssSize, getAnnotations, getTextContent, text };
 }
 
 describe("PageView", () => {
@@ -583,5 +617,175 @@ describe("PageView links", () => {
     // first, again, second (gen 2) and gen 3's own read. Kept, gen 2's late result would replace gen 3's links; `linksNow`
     // hides it, but the page would then read a fifth time.
     expect(getAnnotations).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe("PageView find marks", () => {
+  // happy-dom lays nothing out, so measures are stubbed: every element's box is 1000 x 100 000 at the origin, and a range
+  // in the span at row `i` of the text layer is at y = 10 i, ten pixels a character and ten tall. A mark's row is then
+  // its `top` in percent times 100.
+  beforeEach(() => {
+    engine.layers.length = 0;
+    engine.hold = false;
+    engine.held.length = 0;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      () => ({ left: 0, top: 0, width: 1000, height: 100_000, right: 1000, bottom: 100_000, x: 0, y: 0 }) as DOMRect);
+    vi.spyOn(Range.prototype, "getClientRects").mockImplementation(function (this: Range) {
+      const span = this.startContainer.parentElement!;
+      const row = [...span.parentElement!.children].indexOf(span);
+      const left = this.startOffset * 10, width = (this.endOffset - this.startOffset) * 10;
+      return [{ left, top: row * 10, width, height: 10, right: left + width, bottom: row * 10 + 10 }] as unknown as DOMRectList;
+    });
+  });
+
+  /** A page whose items are `strs`, each ending a line. */
+  const lines = (...strs: string[]): PdfTextContent => ({ items: strs.map((str) => ({ str, hasEOL: true })), styles: {} });
+  const ANY = { matchCase: false, wholeWord: false };
+  const find = (query: string, current: number | null = null, opts = ANY): PageFind => ({ query, opts, current });
+  const marks = () => [...host.querySelectorAll<HTMLElement>(".marksLayer > .mark")];
+  const rows = () => marks().map((m) => Math.round(parseFloat(m.style.top) * 100));
+  const currentRows = () => marks().filter((m) => m.classList.contains("current")).map((m) => Math.round(parseFloat(m.style.top) * 100));
+  const kids = (el: Element) => [...el.children].map((c) => c.tagName.toLowerCase() + (c.className ? `.${c.className}` : ""));
+
+  /** Draws the page with `content` and `f`, and lets the text layer render. */
+  async function drawn(content: PdfTextContent, f: PageFind | null = find("needle"), o: Omit<At, "find"> = {}) {
+    const s = setup();
+    s.text.content = content;
+    at(s, 1, f, o);
+    await flush();
+    s.draws[0]!.finish();
+    await flush();
+    return s;
+  }
+  const at = (s: ReturnType<typeof setup>, scale: number, f: PageFind | null | undefined, o: Omit<At, "find"> = {}) =>
+    act(() => { s.at(scale, { ...o, find: f }); });
+
+  it("draws no marks layer for no find, an empty query or one of only white space", async () => {
+    const s = await drawn(lines("needle", "hay"), null);
+    for (const f of [undefined, null, find(""), find(" \t ")]) {
+      await at(s, 1, f);
+      await flush();
+      expect(s.el().querySelector(".marksLayer")).toBeNull();
+      expect(kids(s.el())).toEqual(["canvas", "div.textLayer"]);
+    }
+    await at(s, 1, find("needle"));
+    await flush();
+    expect(rows()).toEqual([0]);
+  });
+
+  it("marks the hits once the text layer has rendered and not before, between the canvas and the text layer", async () => {
+    engine.hold = true;
+    const s = await drawn(lines("needle", "hay", "a needle"));
+    expect(engine.layers).toHaveLength(1);
+    expect(s.el().querySelectorAll(".textLayer span")).toHaveLength(3);
+    expect(s.el().querySelector(".marksLayer")).toBeNull();
+    engine.held[0]!();
+    await flush();
+    expect(rows()).toEqual([0, 2]);
+    expect(kids(s.el())).toEqual(["canvas", "div.marksLayer", "div.textLayer"]);
+  });
+
+  it("marks the current match current and no other", async () => {
+    const s = await drawn(lines("needle", "hay", "needle", "needle"), find("needle", 1));
+    expect(rows()).toEqual([0, 2, 3]);
+    expect(currentRows()).toEqual([2]);
+    await at(s, 1, find("needle", null));
+    await flush();
+    expect(currentRows()).toEqual([]);
+  });
+
+  it("follows a change of find alone without a redraw or a second read of the text or the annotations", async () => {
+    const s = await drawn(lines("needle", "hay", "Needle"), find("needle"), { onLink: () => {} });
+    expect(rows()).toEqual([0, 2]);
+    await at(s, 1, find("hay"), { onLink: () => {} });
+    await flush();
+    expect(rows()).toEqual([1]);
+    await at(s, 1, find("needle", null, { matchCase: true, wholeWord: false }), { onLink: () => {} });
+    await flush();
+    expect(rows()).toEqual([0]);
+    await at(s, 1, find("Needle", 0, { matchCase: true, wholeWord: false }), { onLink: () => {} });
+    await flush();
+    expect(currentRows()).toEqual([2]);
+    expect(s.draws).toHaveLength(1);
+    expect(s.getTextContent).toHaveBeenCalledTimes(1);
+    expect(s.getAnnotations).toHaveBeenCalledTimes(1);
+    expect(engine.layers).toHaveLength(1);
+  });
+
+  it("removes the marks when the page stops being live, and brings them back with the next draw", async () => {
+    const s = await drawn(lines("needle"));
+    expect(rows()).toEqual([0]);
+    await at(s, 1, find("needle"), { live: false });
+    await flush();
+    expect(s.el().querySelector(".marksLayer")).toBeNull();
+    await at(s, 1, find("needle"));
+    await flush();
+    expect(s.el().querySelector(".marksLayer")).toBeNull();
+    s.draws[1]!.finish();
+    await flush();
+    expect(rows()).toEqual([0]);
+  });
+
+  it("removes the marks when a redraw fails, whether drawing the page or reading its text", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const s = await drawn(lines("needle"));
+    expect(rows()).toEqual([0]);
+    await at(s, 2, find("needle"));
+    await flush();
+    s.draws[1]!.fail(new Error("broken page"));
+    await flush();
+    expect(s.el().querySelector(".marksLayer")).toBeNull();
+
+    await act(() => { s.el().querySelector("button")!.click(); });
+    await flush();
+    s.draws[2]!.finish();
+    await flush();
+    expect(rows()).toEqual([0]);
+    s.getTextContent.mockRejectedValueOnce(new Error("broken text"));
+    await at(s, 3, find("needle"));
+    await flush();
+    s.draws[3]!.finish();
+    await flush();
+    expect(s.drawn()).toBe(true);
+    expect(s.el().querySelector(".marksLayer")).toBeNull();
+  });
+
+  it("marks the new spans after a redraw", async () => {
+    const s = await drawn(lines("needle", "hay", "needle"));
+    expect(rows()).toEqual([0, 2]);
+    s.text.content = lines("hay", "needle");
+    await at(s, 2, find("needle"));
+    await flush();
+    s.draws[1]!.finish();
+    await flush();
+    expect(engine.layers).toHaveLength(2);
+    expect(rows()).toEqual([1]);
+    expect(s.el().querySelectorAll(".textLayer span")).toHaveLength(2);
+  });
+
+  it("builds no text layer for a draw cancelled while the text is being read", async () => {
+    const s = setup();
+    let release!: (c: PdfTextContent) => void;
+    s.getTextContent.mockImplementationOnce(() => new Promise<PdfTextContent>((r) => { release = r; }));
+    await at(s, 1, find("needle"));
+    await flush();
+    s.draws[0]!.finish();
+    await flush();
+    expect(s.getTextContent).toHaveBeenCalledTimes(1);
+    await at(s, 1, find("needle"), { live: false });
+    await flush();
+    release(lines("needle"));
+    await flush();
+    expect(engine.layers).toHaveLength(0);
+    expect(s.el().querySelector(".textLayer")!.childNodes).toHaveLength(0);
+    expect(s.el().querySelector(".marksLayer")).toBeNull();
+  });
+
+  it(`draws at most ${MAX_PAGE_MARKS} marks and keeps the current match among them when it lies beyond`, async () => {
+    const many = Array.from({ length: MAX_PAGE_MARKS + 100 }, () => "a");
+    await drawn(lines(...many), find("a", MAX_PAGE_MARKS + 50));
+    expect(marks()).toHaveLength(MAX_PAGE_MARKS);
+    expect(currentRows()).toEqual([MAX_PAGE_MARKS + 50]);
+    expect(rows().filter((r) => r !== MAX_PAGE_MARKS + 50)).toEqual(Array.from({ length: MAX_PAGE_MARKS - 1 }, (_, i) => i));
   });
 });
