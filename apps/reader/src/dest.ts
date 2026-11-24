@@ -1,7 +1,7 @@
 // A PDF destination's page, shared by the outline (`reading/extract.ts`) and link following (`view/follow.ts`). A
 // destination comes from the PDF, so it is untrusted: a named one is looked up, an explicit one must start with a 0-based
 // page number or a page ref, and the page must be one the document has. Anything else resolves to nothing rather than to
-// a guess. Nothing here throws.
+// a guess. Nothing the PDF holds or the engine returns or throws makes these reject.
 import type { PdfDocument } from "./pdf";
 
 /** The longest destination name looked up; a longer one is refused without asking the engine. */
@@ -23,7 +23,8 @@ export async function explicitOf(doc: PdfDocument, dest: unknown): Promise<unkno
 /** The 1-based page an explicit destination names, or null when its first entry is neither a page number nor a ref, the
  *  ref lookup fails, or the page is outside the document. */
 export async function pageOfExplicit(doc: PdfDocument, explicit: unknown[]): Promise<number | null> {
-  const first = explicit[0];
+  let first: unknown;
+  try { first = explicit[0]; } catch { return null; } // an entry that throws when read is not a page
   let index: unknown;
   if (typeof first === "number") index = first;
   else if (isRef(first)) {

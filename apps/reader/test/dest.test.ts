@@ -68,4 +68,13 @@ describe("pageOfDest", () => {
     expect(await pageOfDest(fakeDoc({ numPages: 2 }).doc, [REF])).toBeNull(); // the ref is page 3
     expect(await pageOfDest(fakeDoc({ pageIndex: async () => -1 }).doc, [REF])).toBeNull();
   });
+
+  it("refuses a destination whose first entry cannot be read", async () => {
+    const hostile = [REF, name("Fit")];
+    Object.defineProperty(hostile, 0, { get() { throw new Error("hostile getter"); } });
+    const { doc, getPageIndex } = fakeDoc({ names: { trap: hostile } });
+    await expect(pageOfDest(doc, hostile)).resolves.toBeNull();
+    await expect(pageOfDest(doc, "trap")).resolves.toBeNull();
+    expect(getPageIndex).not.toHaveBeenCalled();
+  });
 });
