@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { openInEditor } from "../src/ui/common";
 import { MAX_ATTACHMENT_TEXT, MAX_ATTACHMENTS, MAX_PREFILL, hasLaunch, mergeAttachments, parseLaunch } from "../src/core/launch";
 
 describe("parseLaunch", () => {
@@ -69,5 +70,30 @@ describe("mergeAttachments", () => {
     const a = { kind: "page" as const, label: "Calm", text: "old" };
     const t = { kind: "terminal" as const, label: "zsh", text: "t" };
     expect(mergeAttachments([a, t], [{ ...a, text: "new" }])).toEqual([t, { ...a, text: "new" }]);
+  });
+});
+
+// Private state never travels in a hand-off (Prompt 3, Task 11): what the Agent takes in and what it hands on.
+describe("private launch state", () => {
+  const SECRETS = { private: true, privateTab: "PRIVATE-TAB-MARKER", profile: "PRIVATE-PROFILE-MARKER", cookie: "PRIVATE-COOKIE-MARKER", memory: "PRIVATE-MEMORY-MARKER", systemPrompt: "PRIVATE-SYSTEM-MARKER", conversationId: "PRIVATE-CONV-MARKER" };
+  const markers = (v: unknown) => Object.values(SECRETS).filter((x) => typeof x === "string" && JSON.stringify(v).includes(x));
+
+  it("takes in only the prompt and each attachment's kind, label, text, url and excerpt; any other field of the hand-off is dropped", () => {
+    const l = parseLaunch({ intent: "ask.agent", data: { prompt: "Why?", ...SECRETS, attachments: [{ kind: "page", title: "T", url: "https://a.example/", text: "Body", ...SECRETS }] } });
+    expect(Object.keys(l).sort()).toEqual(["attachments", "prefill", "send", "source"]);
+    expect(Object.keys(l.attachments[0]).sort()).toEqual(["excerpt", "kind", "label", "text", "url"]);
+    expect(markers(l)).toEqual([]);
+  });
+
+  it("takes in nothing from the same fields given as view params", () => {
+    expect(markers(parseLaunch({ prompt: "Why?", page: { url: "https://a.example/", title: "T", text: "B", ...SECRETS }, ...SECRETS }))).toEqual([]);
+  });
+
+  it("hands the Editor a path and a position only: no chat, memory or launch state", () => {
+    const openView = vi.fn();
+    const c = { mini: { ui: { openView }, invoke: vi.fn() }, state: { conv: { id: SECRETS.conversationId }, memory: SECRETS.memory } } as never;
+    expect(openInEditor(c, "src/a.ts", 3, 2)).toBe(true);
+    expect(openView).toHaveBeenCalledWith({ app: "dev.mini.editor", view: "main", params: { path: "src/a.ts", line: 3, column: 2 } });
+    expect(markers(openView.mock.calls)).toEqual([]);
   });
 });

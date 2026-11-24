@@ -573,3 +573,10 @@ Gate results:
 - `persistence.e2e.mjs` full runs on the real binary: 69 s and 71 s, each with 21 passed, 0 blocked, 0 failed, exit 0.
 - `pnpm typecheck` 0, `pnpm lint` 0.
 - `bash tools/gate.sh --fast`: exit 0, 336 s (check-case, typecheck, lint, test 71 s, cargo-test 222 s).
+
+## Task 11 (2026-11-25): Browser page → intent chooser → Agent → Editor, and private state stays out of hand-offs
+
+- `tools/e2e/cross-app.e2e.mjs` (new, in the gate list): on the real binary, in Mini's shell, opens a page in the Browser, picks "Ask the Agent about this page", checks the chooser lists exactly the apps that declare `ask.agent` (only the Agent), and checks the page arrives as a labelled attachment with the prompt filled in. The model is the local OpenAI-compatible mock from `change-set.e2e.mjs` (it stood in for the model); the Agent's write is approved in Requests and the Agent's own "Open in Editor" puts the text in the Editor. Passed twice in a row on the final script, and 14 other runs earlier; one run in about 15 failed in AP-05 (cause not established, in open-items).
+- Private state: `apps/browser/src/integrations.private.test.ts` and `apps/agent/test/launch.test.ts` build the real payloads and fail when a private field is added (shown by adding one). `apps/browser/src/integrations.ts` refuses private pages.
+- Known gap recorded in open-items: "Share page…" still accepts a private tab.
+- `pnpm typecheck` 0, `pnpm lint` 0 (ratchet ok), `bash tools/gate.sh --fast` exit 0 (typecheck 20 s, lint 29 s, test 70 s, cargo-test 244 s).
