@@ -45,7 +45,7 @@ fn safe_rel(path: &str) -> Option<PathBuf> {
     Some(out)
 }
 
-fn mime(path: &str) -> String {
+pub(crate) fn mime(path: &str) -> String {
     mime_guess::from_path(path).first_or_octet_stream().essence_str().to_string()
 }
 
@@ -53,54 +53,78 @@ fn not_found() -> Response {
     (StatusCode::NOT_FOUND, [("content-type", "text/plain; charset=utf-8")], "Not found").into_response()
 }
 
-/// `GET /` and any non-API path: the shell (SPA fallback to index.html).
-pub async fn shell(State(s): State<S>, uri: Uri) -> Response {
-    let raw = uri.path().trim_start_matches('/');
+/// A shell request's file, relative to the shell's root: `None` for API paths and paths that leave the root.
+fn shell_rel(path: &str) -> Option<PathBuf> {
+    let raw = path.trim_start_matches('/');
     if raw.starts_with("api/") {
-        return not_found();
+        return None;
     }
-    let rel = if raw.is_empty() { "index.html".to_string() } else { raw.to_string() };
-    let Some(rel_path) = safe_rel(&rel) else { return not_found() };
-    let rel_str = rel_path.to_string_lossy().replace('\\', "/");
-    if let Some((ctype, body)) = notice_file(&rel_str) {
-        return Response::builder()
+    safe_rel(if raw.is_empty() { "index.html" } else { raw })
+}
+
+/// A path that names no file (no `.` in its last segment) is a shell route: the SPA answers it with index.html.
+fn is_route(rel: &str) -> bool {
+    !rel.rsplit('/').next().unwrap_or("").contains('.')
+}
+
+/// The notice file at `rel`, as the shell serves it.
+fn notice_response(rel: &str) -> Option<Response> {
+    let (ctype, body) = notice_file(rel)?;
+    Some(
+        Response::builder()
             .header("content-type", ctype)
             .header("cache-control", "max-age=3600")
             .header("x-content-type-options", "nosniff")
             .header("content-security-policy", "frame-ancestors 'none'")
             .body(Body::from(body))
-            .unwrap();
-    }
-    let is_route = !rel_str.rsplit('/').next().unwrap_or("").contains('.');
+            .unwrap(),
+    )
+}
 
-    let (bytes, name): (Vec<u8>, String) = if let Some(dir) = &s.ui_dir {
-        let p = dir.join(&rel_path);
-        match tokio::fs::read(&p).await {
-            Ok(b) => (b, rel_str),
-            Err(_) if is_route => match tokio::fs::read(dir.join("index.html")).await {
-                Ok(b) => (b, "index.html".into()),
-                Err(_) => return not_found(),
-            },
-            Err(_) => return not_found(),
-        }
-    } else {
-        match SHELL.get_file(&rel_str) {
-            Some(f) => (f.contents().to_vec(), rel_str),
-            None if is_route => match SHELL.get_file("index.html") {
-                Some(f) => (f.contents().to_vec(), "index.html".into()),
-                None => return not_found(),
-            },
-            None => return not_found(),
-        }
-    };
+/// The shell file `name` with its headers: index.html is revalidated, every other file is cached for an hour.
+fn shell_file(bytes: Vec<u8>, name: &str) -> Response {
     let cache = if name == "index.html" { "no-cache" } else { "max-age=3600" };
     Response::builder()
-        .header("content-type", mime(&name))
+        .header("content-type", mime(name))
         .header("cache-control", cache)
         .header("x-content-type-options", "nosniff")
         .header("content-security-policy", "frame-ancestors 'none'")
         .body(Body::from(bytes))
         .unwrap()
+}
+
+/// The embedded shell's answer to `GET {path}` (SPA fallback to index.html), or `None` where it has no file.
+/// Unlike [`shell`] it never reads `MINI_DEV_UI`'s files from disk: it is what [`shell_build_id`] names.
+pub(crate) fn embedded(path: &str) -> Option<Response> {
+    let rel = shell_rel(path)?.to_string_lossy().replace('\\', "/");
+    if let Some(response) = notice_response(&rel) {
+        return Some(response);
+    }
+    let (file, name) = match SHELL.get_file(&rel) {
+        Some(file) => (file, rel.as_str()),
+        None if is_route(&rel) => (SHELL.get_file("index.html")?, "index.html"),
+        None => return None,
+    };
+    Some(shell_file(file.contents().to_vec(), name))
+}
+
+/// `GET /` and any non-API path: the shell (SPA fallback to index.html).
+pub async fn shell(State(s): State<S>, uri: Uri) -> Response {
+    let Some(dir) = &s.ui_dir else { return embedded(uri.path()).unwrap_or_else(not_found) };
+    let Some(rel_path) = shell_rel(uri.path()) else { return not_found() };
+    let rel_str = rel_path.to_string_lossy().replace('\\', "/");
+    if let Some(response) = notice_response(&rel_str) {
+        return response;
+    }
+    let (bytes, name) = match tokio::fs::read(dir.join(&rel_path)).await {
+        Ok(b) => (b, rel_str),
+        Err(_) if is_route(&rel_str) => match tokio::fs::read(dir.join("index.html")).await {
+            Ok(b) => (b, "index.html".into()),
+            Err(_) => return not_found(),
+        },
+        Err(_) => return not_found(),
+    };
+    shell_file(bytes, &name)
 }
 
 /// `GET /apps/{id}/{version}/{*path}` from the unpacked package, with the app CSP.

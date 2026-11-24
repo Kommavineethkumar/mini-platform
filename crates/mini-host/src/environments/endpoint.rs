@@ -242,13 +242,30 @@ async fn route(inner: Arc<Inner>, request: Request) -> Response {
     }
     if !websocket && matches!(*request.method(), Method::GET | Method::HEAD) && is_file(path) {
         if let Some(response) = inner.files.get(path).await {
-            return response;
+            return local_file(&inner, response);
         }
     }
     match token {
         Some(token) => forward(inner, request, token, websocket).await,
         None => unauthorized(),
     }
+}
+
+/// A local file's response, with its headers made the window's as a forwarded response's are: a
+/// cached file keeps the headers the server sent with it, which name the server's origins.
+fn local_file(inner: &Inner, response: Response) -> Response {
+    let (mut parts, body) = response.into_parts();
+    let headers = parts
+        .headers
+        .iter()
+        .filter_map(|(name, value)| {
+            Some((name.as_str().to_owned(), value.to_str().ok()?.to_owned()))
+        })
+        .collect();
+    let mut secrets = vec![inner.window_token.clone()];
+    secrets.extend(inner.link.session_token());
+    parts.headers = response_headers(inner, headers, &secrets);
+    Response::from_parts(parts, body)
 }
 
 fn unauthorized() -> Response {
@@ -1448,6 +1465,53 @@ mod tests {
             assert!(!csp.contains(&format!(":{server}")), "{csp}");
         }
         assert_eq!(location, format!("http://127.0.0.1:{port}/next"));
+    }
+
+    /// A cached file: served with the headers the server sent with it, naming the server's origin.
+    #[derive(Default)]
+    struct CachedFile {
+        csp: OnceLock<String>,
+    }
+
+    impl LocalFiles for CachedFile {
+        fn get<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Option<Response>> {
+            Box::pin(async move {
+                let csp = self.csp.get().expect("the server's CSP").clone();
+                Some(([("content-security-policy", csp)], "cached").into_response())
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_cached_files_csp_names_the_endpoint_not_the_server() {
+        let files = Arc::new(CachedFile::default());
+        let w = window_with(files.clone()).await;
+        let (host, public) = *w.s.signals.ports.get().unwrap();
+        let server_csp = format!(
+            "default-src 'self' https://127.0.0.1:{public}/apps/notes/1.0.0/; \
+             connect-src https://127.0.0.1:{public} wss://127.0.0.1:{public}"
+        );
+        files.csp.set(server_csp).unwrap();
+        let response = w.get("/assets/app.js", None).await;
+        assert_eq!(response.status(), 200);
+        let csp = response.headers()["content-security-policy"]
+            .to_str()
+            .unwrap()
+            .to_owned();
+        let port = w.port();
+        assert!(
+            csp.contains(&format!("http://127.0.0.1:{port}/apps/notes/1.0.0/")),
+            "{csp}"
+        );
+        assert!(
+            csp.contains(&format!(
+                "connect-src http://127.0.0.1:{port} ws://127.0.0.1:{port}"
+            )),
+            "{csp}"
+        );
+        for server in [public, host] {
+            assert!(!csp.contains(&format!(":{server}")), "{csp}");
+        }
     }
 
     #[tokio::test]

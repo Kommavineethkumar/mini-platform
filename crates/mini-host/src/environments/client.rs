@@ -701,7 +701,7 @@ fn closed_mismatch(name: &str, reason: &str, server: Option<&Hello>) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::relay::{
         device_tests::{gateway_app, host, pair, revoke_session},
@@ -726,7 +726,7 @@ mod tests {
 
     /// A served host behind the real relay gateway, reached through a proxy that can drop every
     /// connection and refuse new ones ("the server restarts"), plus a store that has paired with it.
-    struct Server {
+    pub(crate) struct Server {
         _dir: tempfile::TempDir,
         _profile: tempfile::TempDir,
         host: crate::RunningHost,
@@ -739,19 +739,19 @@ mod tests {
 
     impl Server {
         /// Drops every proxied connection and stops accepting.
-        async fn stop(&mut self) {
+        pub(crate) async fn stop(&mut self) {
             let proxy = self.proxy.take().expect("the proxy is running");
             proxy.abort();
             let _ = proxy.await;
         }
 
         /// Accepts connections again, on the same port.
-        async fn start(&mut self) {
+        pub(crate) async fn start(&mut self) {
             let listener = TcpListener::bind(("127.0.0.1", self.port)).await.unwrap();
             self.proxy = Some(tokio::spawn(proxy(listener, self.target)));
         }
 
-        fn client(&self) -> LinkClient {
+        pub(crate) fn client(&self) -> LinkClient {
             LinkClient::start(self.env.clone(), self.store.clone())
         }
     }
@@ -773,7 +773,7 @@ mod tests {
     }
 
     /// The server, with `wrap` applied to its gateway app (to stand in for other Minis).
-    async fn server_with(wrap: impl FnOnce(Router) -> Router) -> Server {
+    pub(crate) async fn server_with(wrap: impl FnOnce(Router) -> Router) -> Server {
         let (dir, host) = host().await;
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let target = listener.local_addr().unwrap();
@@ -811,7 +811,7 @@ mod tests {
     }
 
     /// Waits (at most 10 s) for `client` to be in `want`.
-    async fn reach(client: &LinkClient, want: LinkState) {
+    pub(crate) async fn reach(client: &LinkClient, want: LinkState) {
         let mut state = client.state();
         let reached = timeout(
             Duration::from_secs(10),
