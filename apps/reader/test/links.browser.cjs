@@ -22,6 +22,12 @@ run('links', async ({ page, openDoc, until, viewMenu, rotateMenu, reports }) => 
     };
   });
   const centre = (b) => ({ x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2 });
+  /** Wait until two frames have run since now. A follow starts in the click's own handler and the shell's mock answers
+   *  at once, so by then any send, second send or toast the gesture was going to cause has been recorded. */
+  const handled = async (what) => {
+    await page.evaluate(() => { window.__handled = false; requestAnimationFrame(() => requestAnimationFrame(() => { window.__handled = true; })); });
+    await until(`two frames after ${what}, by which anything it was to send or toast is recorded`, () => window.__handled === true);
+  };
   const near = (a, b, what) => {
     for (const k of ['x', 'y', 'w', 'h']) assert.ok(Math.abs(a[k] - b[k]) < 0.01, `${what}: ${k} is ${a[k].toFixed(4)}, expected ${b[k].toFixed(4)}`);
   };
@@ -48,6 +54,19 @@ run('links', async ({ page, openDoc, until, viewMenu, rotateMenu, reports }) => 
     assert.ok(b.y + b.h <= SCRIPT.y + 0.001 || b.y >= SCRIPT.y + SCRIPT.h - 0.001, `link ${i} does not lie over the javascript: rectangle`);
   }
 
+  // ---- the link layer clips to its page: a link pushed past the page's right edge cannot be hit beyond it ------
+  const clip = await page.evaluate(() => {
+    const p = window.__v.pageEl(1), a = p.querySelector('.linkLayer a'), old = a.style.left;
+    try {
+      a.style.left = '90%';
+      const pr = p.getBoundingClientRect(), ar = a.getBoundingClientRect();
+      const x = pr.right + 4, y = (ar.top + ar.bottom) / 2;
+      return { spills: ar.right > x, onScreen: x < window.innerWidth, hit: document.elementFromPoint(x, y) === a };
+    } finally { a.style.left = old; }
+  });
+  assert.ok(clip.spills && clip.onScreen, `the moved link reaches past the page's right edge, on screen (${JSON.stringify(clip)})`);
+  assert.equal(clip.hit, false, 'beyond the page\'s right edge the moved link is not what a pointer hits');
+
   // ---- a click on the page-3 link goes to page 3 --------------------------------------------------------------
   await clearSent();
   let c = centre(l.boxes[1]);
@@ -62,7 +81,7 @@ run('links', async ({ page, openDoc, until, viewMenu, rotateMenu, reports }) => 
   c = centre(l.boxes[0]);
   await page.mouse.click(c.x, c.y);
   await until('open.url to be sent', () => window.__sent.some(([i]) => i === 'open.url'));
-  await page.waitForTimeout(200); // nothing else is to arrive: no second send, no toast
+  await handled('the click on the https link'); // nothing else is to arrive: no second send, no toast
   assert.deepEqual(await sent(), [['open.url', { url: 'https://example.com/a' }]], 'one open.url with the link, and no toast');
   await clearSent();
 
@@ -85,6 +104,12 @@ run('links', async ({ page, openDoc, until, viewMenu, rotateMenu, reports }) => 
   assert.equal(await page.evaluate(() => [...document.activeElement.parentElement.children].indexOf(document.activeElement)), 1, 'Tab moves to the page-3 link');
   await page.keyboard.press('Enter');
   await reports('Enter on the page-3 link', 3);
+  // The link's destination is /Fit: page 3 leads the pane, its top at the visible area's top edge less the 12 px
+  // padding a jump keeps above a page (layout.ts PAD, see scrollTopFor), and the page is drawn.
+  await until('page 3 at the pane\'s leading edge and drawn after Enter', () => {
+    const v = window.__v.view(), r = window.__v.pageEl(3).getBoundingClientRect(), d = r.top - v.top;
+    return window.__v.lead('y') === 3 && d >= 11 && d <= 13 && window.__v.sharp(3);
+  });
   assert.deepEqual(await sent(), [], 'Enter on a destination sends nothing');
   await page.evaluate(() => document.activeElement?.blur());
   await home();
@@ -114,7 +139,7 @@ run('links', async ({ page, openDoc, until, viewMenu, rotateMenu, reports }) => 
     await page.mouse.move(c.x, c.y - 100, { steps: 10 });
     await page.mouse.up();
     await until('a 100 px drag up from the https link to pan the pane 100 px', (want) => Math.abs(document.querySelector('.stage').scrollTop - want) <= 1, t0 + 100);
-    await page.waitForTimeout(200); // a follow, were one to come, would have arrived
+    await handled('the drag from the https link'); // a follow, were one to come, would have arrived
     assert.deepEqual(await sent(), [], 'a drag that starts on a link follows nothing');
   } finally {
     if ((await tool()) === 'hand') await viewMenu('Hand tool');

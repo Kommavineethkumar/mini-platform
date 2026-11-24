@@ -7,14 +7,18 @@ import { useLayoutEffect } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { cleanPrefs, DEFAULT_PREFS, FONT_STEP, type Prefs } from "../src/core";
 import type { PageScrollerHandle } from "../src/view/PageScroller";
+import type { LinkTarget } from "../src/view/links";
+import type { PdfDocument } from "../src/pdf";
 
 const h = vi.hoisted(() => ({
-  sessions: [] as { state: { page: number; pages: number; status: string }; goto(n: number): void }[],
+  sessions: [] as { state: { page: number; pages: number; status: string }; doc: PdfDocument | null; goto(n: number): void }[],
   saved: [] as Prefs[],
   /** Every `scrollToPage` the page view was sent, in order. */
   jumps: [] as number[],
   /** Every page the page view reported, in order. */
   reports: [] as number[],
+  /** The page view's `onLink`, as the App last passed it: how a test follows a link. */
+  onLink: null as ((t: LinkTarget) => void) | null,
 }));
 
 // Mini's shell, as the browser suite mocks it: nothing arrives, handlers register and go.
@@ -60,7 +64,8 @@ vi.mock("../src/api", async (importOriginal) => {
 // reading view, so when it mounts the pane's scroll position is wherever the reading view left it, clamped. Its first
 // animation frame reports the page under that position (page 1 here) unless a jump has reached it first.
 vi.mock("../src/view/PageScroller", () => ({
-  PageScroller: ({ onPage, handle }: { onPage(n: number): void; handle(h: PageScrollerHandle | null): void }) => {
+  PageScroller: ({ onPage, onLink, handle }: { onPage(n: number): void; onLink(t: LinkTarget): void; handle(h: PageScrollerHandle | null): void }) => {
+    h.onLink = onLink;
     useLayoutEffect(() => {
       let jumped = false;
       handle({ scrollToPage: (n) => { jumped = true; h.jumps.push(n); } });
@@ -201,6 +206,33 @@ describe("switching views keeps the page", () => {
     key("r");
     await settle(300);
     expect(view()).toBe("reflow");
+    expect(session().state.page).toBe(150);
+  });
+});
+
+describe("a link to a destination", () => {
+  /** A 300-page document whose named destinations answer when the test says. Its pages cannot be read, so a
+   *  destination lands on its page with no point. */
+  const linkDoc = (names: Record<string, Promise<unknown[] | null>> = {}) =>
+    ({ numPages: 300, getDestination: (id: string) => names[id] ?? Promise.resolve(null), getPage: () => Promise.reject(new Error("unread")) }) as unknown as PdfDocument;
+  const follow = (dest: unknown) => act(async () => { h.onLink!({ kind: "dest", dest }); });
+
+  it("goes to the page and reports it", async () => {
+    session().doc = linkDoc();
+    await follow([9, { name: "Fit" }]); // 0-based: page 10
+    await settle(50);
+    expect(h.jumps).toEqual([10]);
+    expect(session().state.page).toBe(10);
+  });
+
+  it("neither scrolls nor reports when it resolves after another document has opened", async () => {
+    let give!: (d: unknown[]) => void;
+    session().doc = linkDoc({ chap: new Promise((r) => { give = r; }) });
+    await follow("chap");
+    session().doc = linkDoc(); // another document opens while the name is still being looked up
+    await act(async () => { give([9, { name: "Fit" }]); });
+    await settle(50);
+    expect(h.jumps).toEqual([]);
     expect(session().state.page).toBe(150);
   });
 });
