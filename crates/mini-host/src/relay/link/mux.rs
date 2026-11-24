@@ -565,7 +565,7 @@ fn failure(state: &State) -> Option<LinkError> {
 }
 
 /// A head whose JSON is over [`FRAME_MAX`] cannot be framed: the peer would refuse it.
-fn head_too_large<H: Serialize>(head: &H) -> bool {
+pub(crate) fn head_too_large<H: Serialize>(head: &H) -> bool {
     !serde_json::to_vec(head).is_ok_and(|json| json.len() <= FRAME_MAX)
 }
 

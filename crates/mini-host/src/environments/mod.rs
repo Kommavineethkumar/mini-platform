@@ -4,7 +4,9 @@
 //! lets this computer reconnect without a pairing code lives only in the OS keystore.
 
 mod client;
+mod endpoint;
 mod store;
 
 pub use client::{LinkClient, LinkState};
+pub use endpoint::{BindError, Endpoint, LocalApi, LocalFiles, NoFiles};
 pub use store::{keystore_account, parse_pair_link, AddError, Environment, Store, PORTS};

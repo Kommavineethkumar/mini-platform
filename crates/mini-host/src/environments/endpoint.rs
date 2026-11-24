@@ -1,0 +1,1508 @@
+//! The loopback endpoint: a window's view of one remote environment.
+//!
+//! The endpoint listens on `127.0.0.1:{env.port}` and forwards what the window asks for over the
+//! environment's link, one link stream per request. The window holds one credential, the
+//! endpoint's random window token; the endpoint swaps it for the link's current session token as
+//! each request leaves, so the session token (which changes on renewal) never reaches the window.
+//! Immutable shell and app files may come from a local cache without a token.
+
+use super::{Environment, LinkClient, LinkState};
+use crate::relay::link::{
+    head_too_large,
+    server::{forwarded, head_headers, pump, Reassembly},
+    LinkError, LinkStream, ReqHead,
+};
+use axum::{
+    body::{Body, Bytes},
+    extract::{
+        ws::{Message, WebSocket, WebSocketUpgrade},
+        FromRequestParts, Request, State,
+    },
+    http::{header, request::Parts, HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri},
+    response::{IntoResponse, Response},
+    Router,
+};
+use futures_util::{future::BoxFuture, Sink, SinkExt, Stream, StreamExt};
+use rand::RngCore;
+use std::{fmt, io, net::Ipv4Addr, sync::Arc, time::Duration};
+use tokio::{net::TcpListener, sync::watch, task::JoinHandle, time::timeout};
+use tokio_tungstenite::tungstenite;
+use tower::ServiceExt;
+
+/// How long a request waits for a live link (and a session) before it gets `504`.
+const OPEN_WAIT: Duration = Duration::from_secs(10);
+/// How long [`Endpoint::shutdown`] waits for its connections to finish before cutting them.
+const SHUTDOWN_LIMIT: Duration = Duration::from_secs(5);
+const WINDOW_TOKEN_PREFIX: &str = "mwin_";
+/// The endpoint's own `401`: the request had no token, or not this window's.
+const UNAUTHORIZED: &str = "This window has no token for that request.";
+/// The environment routes the window's app talks to; they are this computer's, not the server's.
+const LOCAL_PREFIX: &str = "/api/v1/environments";
+/// Request headers the endpoint never forwards: they name this endpoint, or carry the window's
+/// credential (which the endpoint re-adds as the server's).
+const LOCAL_HEADERS: [&str; 4] = ["host", "origin", "cookie", "authorization"];
+
+/// Immutable files (the shell's, and installed apps' versions) served from this computer.
+pub trait LocalFiles: Send + Sync {
+    /// The file at `path`, or `None` to have the server answer (with a token).
+    fn get<'a>(&'a self, path: &'a str) -> BoxFuture<'a, Option<Response>>;
+}
+
+/// No local files: every request goes to the server.
+pub struct NoFiles;
+
+impl LocalFiles for NoFiles {
+    fn get<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Option<Response>> {
+        Box::pin(async { None })
+    }
+}
+
+/// The `/api/v1/environments` routes, answered here and never forwarded.
+pub type LocalApi = Router;
+
+#[derive(Debug)]
+pub enum BindError {
+    /// The environment's port is taken; no other port is tried, since the window's origin is
+    /// the port.
+    PortInUse(u16),
+    Io(io::Error),
+}
+
+impl fmt::Display for BindError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            BindError::PortInUse(port) => write!(f, "port {port} is in use"),
+            BindError::Io(error) => write!(f, "could not listen: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for BindError {}
+
+/// A listening endpoint. Dropping it stops it as [`shutdown`](Self::shutdown) does, without
+/// waiting.
+pub struct Endpoint {
+    inner: Arc<Inner>,
+    stop: watch::Sender<bool>,
+    serving: JoinHandle<()>,
+}
+
+struct Inner {
+    port: u16,
+    window_token: String,
+    link: LinkClient,
+    files: Arc<dyn LocalFiles>,
+    local: LocalApi,
+    /// The server's public authority (`host[:port]`), as the origins in its headers name it.
+    server: Option<String>,
+    /// Bytes of socket messages being reassembled, across all of this endpoint's sockets.
+    budget: Reassembly,
+    /// Turns true (or closes) when the endpoint stops.
+    stop: watch::Receiver<bool>,
+}
+
+impl Endpoint {
+    /// Listens on `127.0.0.1:{env.port}`, and only there.
+    pub async fn bind(
+        env: &Environment,
+        link: LinkClient,
+        files: Arc<dyn LocalFiles>,
+        local: LocalApi,
+    ) -> Result<Endpoint, BindError> {
+        let port = env.port;
+        if port == 0 {
+            let error = io::Error::new(io::ErrorKind::InvalidInput, "an environment has a port");
+            return Err(BindError::Io(error));
+        }
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
+            .await
+            .map_err(|error| match error.kind() {
+                io::ErrorKind::AddrInUse => BindError::PortInUse(port),
+                _ => BindError::Io(error),
+            })?;
+        let server = reqwest::Url::parse(&env.address)
+            .ok()
+            .map(|url| url.authority().to_owned())
+            .filter(|authority| !authority.is_empty());
+        let (stop, stopping) = watch::channel(false);
+        let inner = Arc::new(Inner {
+            port,
+            window_token: window_token(),
+            link,
+            files,
+            local,
+            server,
+            budget: Reassembly::default(),
+            stop: stopping.clone(),
+        });
+        let app = Router::new().fallback(handle).with_state(inner.clone());
+        // Graceful shutdown drops the listener as soon as `stop` fires, then waits for the
+        // connections, which every handler, body and socket ends on the same signal.
+        let serve = axum::serve(listener, app).with_graceful_shutdown(stopped(stopping));
+        let serving = tokio::spawn(async move {
+            let _ = serve.await;
+        });
+        Ok(Endpoint {
+            inner,
+            stop,
+            serving,
+        })
+    }
+
+    pub fn url(&self) -> String {
+        format!("http://127.0.0.1:{}", self.inner.port)
+    }
+
+    /// The one credential the window holds: random, made at bind, kept in memory only.
+    pub fn window_token(&self) -> &str {
+        &self.inner.window_token
+    }
+
+    /// Closes the listener and ends every request in flight: waiting ones get `503`, bodies
+    /// being sent fail, sockets close and their link streams reset.
+    pub async fn shutdown(self) {
+        self.stop.send_replace(true);
+        let abort = self.serving.abort_handle();
+        if timeout(SHUTDOWN_LIMIT, self.serving).await.is_err() {
+            abort.abort();
+        }
+    }
+}
+
+fn window_token() -> String {
+    let mut bytes = [0u8; 32];
+    rand::rng().fill_bytes(&mut bytes);
+    format!("{WINDOW_TOKEN_PREFIX}{}", hex::encode(bytes))
+}
+
+/// Resolves once the endpoint stops (or its [`Endpoint`] is gone).
+async fn stopped(mut stop: watch::Receiver<bool>) {
+    let _ = stop.wait_for(|stopped| *stopped).await;
+}
+
+async fn handle(State(inner): State<Arc<Inner>>, request: Request) -> Response {
+    let stop = inner.stop.clone();
+    tokio::select! {
+        response = route(inner, request) => response,
+        () = stopped(stop) => {
+            (StatusCode::SERVICE_UNAVAILABLE, "This environment's window is closing.").into_response()
+        }
+    }
+}
+
+async fn route(inner: Arc<Inner>, request: Request) -> Response {
+    // Before anything else: a page elsewhere may not use this endpoint, nor may a name rebound
+    // to 127.0.0.1.
+    if !inner.own_request(request.headers()) {
+        return (
+            StatusCode::FORBIDDEN,
+            "This endpoint answers its own window only.",
+        )
+            .into_response();
+    }
+    let websocket = is_websocket(&request);
+    let token = bearer(request.headers())
+        .or_else(|| websocket.then(|| query_token(request.uri())).flatten());
+    let path = request.uri().path();
+    if path.starts_with(LOCAL_PREFIX) {
+        if !token.is_some_and(|token| same_token(&token, &inner.window_token)) {
+            return unauthorized();
+        }
+        return match inner.local.clone().oneshot(request).await {
+            Ok(response) => response,
+            Err(never) => match never {},
+        };
+    }
+    if !websocket && matches!(*request.method(), Method::GET | Method::HEAD) && is_file(path) {
+        if let Some(response) = inner.files.get(path).await {
+            return response;
+        }
+    }
+    match token {
+        Some(token) => forward(inner, request, token, websocket).await,
+        None => unauthorized(),
+    }
+}
+
+fn unauthorized() -> Response {
+    (StatusCode::UNAUTHORIZED, UNAUTHORIZED).into_response()
+}
+
+impl Inner {
+    /// Exactly one `Host`, naming this endpoint, and at most one `Origin`, this endpoint's.
+    fn own_request(&self, headers: &HeaderMap) -> bool {
+        let Some(host) = single(headers, header::HOST) else {
+            return false;
+        };
+        let own = [
+            format!("127.0.0.1:{}", self.port),
+            format!("localhost:{}", self.port),
+        ];
+        if !own.iter().any(|own| own == host) {
+            return false;
+        }
+        match headers.get_all(header::ORIGIN).iter().count() {
+            0 => true,
+            1 => single(headers, header::ORIGIN) == Some(format!("http://{host}").as_str()),
+            _ => false,
+        }
+    }
+
+    /// The server's public origins in a header value, as this endpoint's.
+    fn rewrite(&self, value: &str) -> String {
+        let Some(server) = &self.server else {
+            return value.to_owned();
+        };
+        let local = format!("127.0.0.1:{}", self.port);
+        [
+            ("https://", "http://"),
+            ("http://", "http://"),
+            ("wss://", "ws://"),
+            ("ws://", "ws://"),
+        ]
+        .into_iter()
+        .fold(value.to_owned(), |value, (scheme, local_scheme)| {
+            replace_origin(
+                &value,
+                &format!("{scheme}{server}"),
+                &format!("{local_scheme}{local}"),
+            )
+        })
+    }
+}
+
+/// The only value of `name`, if there is exactly one and it is text.
+fn single(headers: &HeaderMap, name: HeaderName) -> Option<&str> {
+    let mut values = headers.get_all(name).iter();
+    let value = values.next()?;
+    values
+        .next()
+        .is_none()
+        .then(|| value.to_str().ok())
+        .flatten()
+}
+
+/// Replaces `from` where it is a whole origin: not where it begins a longer host or port.
+fn replace_origin(value: &str, from: &str, to: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    let mut rest = value;
+    while let Some((before, after)) = rest.split_once(from) {
+        out.push_str(before);
+        let longer = after
+            .starts_with(|c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '@'));
+        out.push_str(if longer { from } else { to });
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+fn is_websocket(request: &Request) -> bool {
+    request.method() == Method::GET
+        && single(request.headers(), header::UPGRADE)
+            .is_some_and(|upgrade| upgrade.eq_ignore_ascii_case("websocket"))
+}
+
+/// The bearer token of the request's one `Authorization` header.
+fn bearer(headers: &HeaderMap) -> Option<String> {
+    let value = single(headers, header::AUTHORIZATION)?;
+    let token = value
+        .strip_prefix("Bearer ")
+        .or_else(|| value.strip_prefix("bearer "))?;
+    (!token.is_empty()).then(|| token.to_owned())
+}
+
+/// The `token` query parameter: a socket cannot carry an `Authorization` header from a page.
+fn query_token(uri: &Uri) -> Option<String> {
+    let url = reqwest::Url::parse(&format!("http://endpoint/?{}", uri.query()?)).ok()?;
+    url.query_pairs()
+        .find(|(name, _)| name == "token")
+        .map(|(_, value)| value.into_owned())
+        .filter(|token| !token.is_empty())
+}
+
+/// The request target without its `token` parameter: the credential travels in the head's
+/// `Authorization` header instead, so no token rides in a URL past this endpoint.
+fn target_without_token(uri: &Uri) -> Option<String> {
+    let Some(query) = uri.query() else {
+        return Some(uri.path().to_owned());
+    };
+    let mut url = reqwest::Url::parse(&format!("http://endpoint/?{query}")).ok()?;
+    let kept: Vec<(String, String)> = url
+        .query_pairs()
+        .filter(|(name, _)| name != "token")
+        .map(|(name, value)| (name.into_owned(), value.into_owned()))
+        .collect();
+    if kept.is_empty() {
+        return Some(uri.path().to_owned());
+    }
+    url.query_pairs_mut().clear().extend_pairs(kept);
+    Some(format!(
+        "{}?{}",
+        uri.path(),
+        url.query().unwrap_or_default()
+    ))
+}
+
+/// Whether `path` names an immutable file: an app version's file, or the shell's (anything
+/// outside the API, MCP, the relay's own routes and `/apps`).
+fn is_file(path: &str) -> bool {
+    if let Some(rest) = path.strip_prefix("/apps/") {
+        let mut parts = rest.splitn(3, '/');
+        return [parts.next(), parts.next(), parts.next()]
+            .iter()
+            .all(|part| part.is_some_and(|part| !part.is_empty()));
+    }
+    !["/api", "/mcp", "/_relay", "/apps"]
+        .iter()
+        .any(|prefix| under(path, prefix))
+}
+
+fn under(path: &str, prefix: &str) -> bool {
+    path.strip_prefix(prefix)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+/// Compares in time that depends only on the length (every window token's is the same).
+fn same_token(presented: &str, window: &str) -> bool {
+    let (presented, window) = (presented.as_bytes(), window.as_bytes());
+    if presented.len() != window.len() {
+        return false;
+    }
+    let difference = presented
+        .iter()
+        .zip(window)
+        .fold(0u8, |difference, (a, b)| difference | (a ^ b));
+    std::hint::black_box(difference) == 0
+}
+
+/// The answer for a link that could not carry the request. No error text: it is the link's.
+fn link_failure(error: LinkError) -> Response {
+    match error {
+        LinkError::Timeout => (
+            StatusCode::GATEWAY_TIMEOUT,
+            "The environment is not connected.",
+        )
+            .into_response(),
+        LinkError::Closed | LinkError::Reset(_) => (
+            StatusCode::BAD_GATEWAY,
+            "The link to the environment failed.",
+        )
+            .into_response(),
+    }
+}
+
+/// The current session token, once the link is live: up to [`OPEN_WAIT`], else `Timeout`;
+/// `Closed` once the link can never be live again.
+async fn session_token(link: &LinkClient) -> Result<String, LinkError> {
+    let mut state = link.state();
+    let live = async {
+        loop {
+            match &*state.borrow_and_update() {
+                LinkState::Revoked | LinkState::Mismatch { .. } => return Err(LinkError::Closed),
+                LinkState::Connected => {
+                    if let Some(token) = link.session_token() {
+                        return Ok(token);
+                    }
+                }
+                _ => {}
+            }
+            if state.changed().await.is_err() {
+                return Err(LinkError::Closed);
+            }
+        }
+    };
+    timeout(OPEN_WAIT, live)
+        .await
+        .map_err(|_| LinkError::Timeout)?
+}
+
+fn too_large() -> Response {
+    (
+        StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE,
+        "The request's headers are too large for the link.",
+    )
+        .into_response()
+}
+
+/// Forwards the request as one link stream, carrying `token` (or, for the window token, the
+/// session's) as its bearer.
+async fn forward(inner: Arc<Inner>, request: Request, token: String, websocket: bool) -> Response {
+    let (mut parts, body) = request.into_parts();
+    let upgrade = if websocket {
+        match WebSocketUpgrade::from_request_parts(&mut parts, &()).await {
+            Ok(upgrade) => Some(upgrade),
+            Err(rejection) => return rejection.into_response(),
+        }
+    } else {
+        None
+    };
+    let Some(mut head) = head(&parts, websocket) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            "The request target cannot be read.",
+        )
+            .into_response();
+    };
+    head.headers
+        .push(("authorization".to_owned(), format!("Bearer {token}")));
+    // Before waiting for the link: a head over a frame cannot be sent however long it waits.
+    if head_too_large(&head) {
+        return too_large();
+    }
+    let mut secrets = vec![inner.window_token.clone()];
+    if same_token(&token, &inner.window_token) {
+        let session = match session_token(&inner.link).await {
+            Ok(session) => session,
+            Err(error) => return link_failure(error),
+        };
+        if let Some(bearer) = head.headers.last_mut() {
+            bearer.1 = format!("Bearer {session}");
+        }
+        if head_too_large(&head) {
+            return too_large();
+        }
+        secrets.push(session);
+    }
+    let mut stream = match inner.link.open(head).await {
+        Ok(stream) => stream,
+        Err(error) => return link_failure(error),
+    };
+    if let Some(upgrade) = upgrade {
+        return socket(inner, stream, upgrade, &secrets).await;
+    }
+    if let Err(response) = upload(&mut stream, body).await {
+        return response;
+    }
+    respond(&inner, stream, &secrets).await
+}
+
+/// The link head for a request: its method, target and headers, less the endpoint's own.
+fn head(parts: &Parts, websocket: bool) -> Option<ReqHead> {
+    let path = if websocket {
+        target_without_token(&parts.uri)?
+    } else {
+        parts.uri.path_and_query().map_or_else(
+            || parts.uri.path().to_owned(),
+            |target| target.as_str().to_owned(),
+        )
+    };
+    let headers = head_headers(&parts.headers)
+        .into_iter()
+        .filter(|(name, _)| !LOCAL_HEADERS.contains(&name.as_str()))
+        .collect();
+    Some(ReqHead {
+        method: parts.method.as_str().to_owned(),
+        path,
+        headers,
+        ws: websocket,
+    })
+}
+
+/// Streams the request body onto the link, then ends the stream's request side. A body the
+/// server stops taking ends the upload; the response (or the link's failure) says why.
+async fn upload(stream: &mut LinkStream, body: Body) -> Result<(), Response> {
+    let mut body = body.into_data_stream();
+    loop {
+        match body.next().await {
+            Some(Ok(bytes)) => {
+                if stream.send(bytes).await.is_err() {
+                    return Ok(());
+                }
+            }
+            Some(Err(_)) => {
+                stream.reset("the window's request body failed");
+                let message = "The request body could not be read.";
+                return Err((StatusCode::BAD_REQUEST, message).into_response());
+            }
+            None => {
+                stream.end();
+                return Ok(());
+            }
+        }
+    }
+}
+
+/// The server's response, its body streamed from the link as the window reads it.
+async fn respond(inner: &Inner, mut stream: LinkStream, secrets: &[String]) -> Response {
+    let head = match stream.response().await {
+        Ok(head) => head,
+        Err(error) => return link_failure(error),
+    };
+    let Some(status) = StatusCode::from_u16(head.status)
+        .ok()
+        .filter(|status| !status.is_informational())
+    else {
+        return (
+            StatusCode::BAD_GATEWAY,
+            "The environment's answer was malformed.",
+        )
+            .into_response();
+    };
+    let mut response = Response::new(response_body(stream, inner.stop.clone()));
+    *response.status_mut() = status;
+    *response.headers_mut() = response_headers(inner, head.headers, secrets);
+    response
+}
+
+/// The response headers the window may see: the connection's and `Set-Cookie` dropped, the
+/// server's origins in `Content-Security-Policy` and `Location` made this endpoint's, and any
+/// header that would carry a token dropped.
+fn response_headers(
+    inner: &Inner,
+    headers: Vec<(String, String)>,
+    secrets: &[String],
+) -> HeaderMap {
+    let mut map = HeaderMap::new();
+    for (name, value) in headers {
+        if !forwarded(&name) || name.eq_ignore_ascii_case("set-cookie") {
+            continue;
+        }
+        if secrets.iter().any(|secret| value.contains(secret.as_str())) {
+            continue;
+        }
+        let rewritten = name.eq_ignore_ascii_case("content-security-policy")
+            || name.eq_ignore_ascii_case("location");
+        let value = if rewritten {
+            inner.rewrite(&value)
+        } else {
+            value
+        };
+        if let (Ok(name), Ok(value)) = (
+            HeaderName::from_bytes(name.as_bytes()),
+            HeaderValue::from_str(&value),
+        ) {
+            map.append(name, value);
+        }
+    }
+    map
+}
+
+/// A response stream being read. Dropped before the server ended it (the window went away, or
+/// the endpoint stopped), it resets the stream so the server stops sending.
+struct Reading {
+    stream: LinkStream,
+    ended: bool,
+}
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        if !self.ended {
+            self.stream.reset("the window stopped reading");
+        }
+    }
+}
+
+/// The body the window reads, pulled from the link one chunk at a time (the link's credit is the
+/// back-pressure). It ends cleanly only on the server's end: a reset, a dropped link or the
+/// endpoint stopping fails it, so the window never takes a cut body for a whole one.
+fn response_body(stream: LinkStream, stop: watch::Receiver<bool>) -> Body {
+    let reading = Reading {
+        stream,
+        ended: false,
+    };
+    let state = Some((reading, Box::pin(stopped(stop))));
+    Body::from_stream(futures_util::stream::unfold(state, |state| async move {
+        let (mut reading, mut stop) = state?;
+        tokio::select! {
+            chunk = reading.stream.recv() => match chunk {
+                Some(Ok(bytes)) => Some((Ok::<Bytes, io::Error>(bytes), Some((reading, stop)))),
+                Some(Err(_)) => Some((Err(io::Error::other("the link to the environment failed")), None)),
+                None => {
+                    reading.ended = true;
+                    None
+                }
+            },
+            () = &mut stop => Some((Err(io::Error::other("the endpoint closed")), None)),
+        }
+    }))
+}
+
+/// Answers a socket stream: the server's refusal as it is, or the upgrade, after which messages
+/// are pumped both ways until either side closes or the endpoint stops.
+async fn socket(
+    inner: Arc<Inner>,
+    mut stream: LinkStream,
+    upgrade: WebSocketUpgrade,
+    secrets: &[String],
+) -> Response {
+    let head = match stream.response().await {
+        Ok(head) => head,
+        Err(error) => return link_failure(error),
+    };
+    if head.status != StatusCode::SWITCHING_PROTOCOLS.as_u16() {
+        let Some(status) = StatusCode::from_u16(head.status)
+            .ok()
+            .filter(|status| !status.is_informational())
+        else {
+            return (
+                StatusCode::BAD_GATEWAY,
+                "The environment's answer was malformed.",
+            )
+                .into_response();
+        };
+        stream.end();
+        let mut response = Response::new(response_body(stream, inner.stop.clone()));
+        *response.status_mut() = status;
+        *response.headers_mut() = response_headers(&inner, head.headers, secrets);
+        return response;
+    }
+    let protocol = head
+        .headers
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case("sec-websocket-protocol"))
+        .map(|(_, protocol)| protocol.clone());
+    let upgrade = match protocol {
+        Some(protocol) => upgrade.protocols([protocol]),
+        None => upgrade,
+    };
+    // A failed upgrade drops the stream unended, which resets it.
+    upgrade.on_upgrade(move |window| async move {
+        let stop = inner.stop.clone();
+        tokio::select! {
+            () = pump(adapt(window), stream, &inner.budget) => {}
+            () = stopped(stop) => {}
+        }
+    })
+}
+
+/// The window's socket, speaking the messages [`pump`] relays.
+fn adapt(
+    window: WebSocket,
+) -> impl Sink<tungstenite::Message, Error = axum::Error>
+       + Stream<Item = Result<tungstenite::Message, axum::Error>>
+       + Send {
+    window
+        .with(|message| futures_util::future::ready(to_window(message)))
+        .map(|message| message.map(from_window))
+}
+
+fn to_window(message: tungstenite::Message) -> Result<Message, axum::Error> {
+    Ok(match message {
+        tungstenite::Message::Text(text) => Message::Text(text.as_str().into()),
+        tungstenite::Message::Binary(bytes) => Message::Binary(bytes),
+        tungstenite::Message::Ping(bytes) => Message::Ping(bytes),
+        tungstenite::Message::Pong(bytes) => Message::Pong(bytes),
+        tungstenite::Message::Close(_) => Message::Close(None),
+        tungstenite::Message::Frame(_) => {
+            return Err(axum::Error::new("raw frames are not relayed"))
+        }
+    })
+}
+
+fn from_window(message: Message) -> tungstenite::Message {
+    match message {
+        Message::Text(text) => tungstenite::Message::Text(text.as_str().into()),
+        Message::Binary(bytes) => tungstenite::Message::Binary(bytes),
+        Message::Ping(bytes) => tungstenite::Message::Ping(bytes),
+        Message::Pong(bytes) => tungstenite::Message::Pong(bytes),
+        Message::Close(_) => tungstenite::Message::Close(None),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::environments::{LinkState, Store};
+    use crate::relay::{
+        device_tests::{gateway_app, pair},
+        link::FRAME_MAX,
+        sessions::Scope,
+    };
+    use axum::{body::Body, response::IntoResponse, routing::get, Router};
+    use futures_util::{SinkExt, StreamExt};
+    use mini_seal::osstore::MemoryKeyStore;
+    use std::{
+        net::SocketAddr,
+        sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc, Mutex, OnceLock,
+        },
+        time::Duration,
+    };
+    use tokio::{
+        net::TcpListener,
+        sync::Notify,
+        task::{JoinHandle, JoinSet},
+        time::timeout,
+    };
+    use tokio_tungstenite::tungstenite;
+
+    /// A failure bound for waits that end on an event; never what a test measures.
+    const LIMIT: Duration = Duration::from_secs(10);
+    const NAME: &str = "Studio";
+    /// What the endpoint itself says when a request carries no usable token.
+    const LOCAL_401: &str = "This window has no token for that request.";
+
+    async fn bounded<F: std::future::Future>(what: &str, future: F) -> F::Output {
+        timeout(LIMIT, future)
+            .await
+            .unwrap_or_else(|_| panic!("timed out: {what}"))
+    }
+
+    /// What the test routes on the server signal and count.
+    #[derive(Default)]
+    struct Signals {
+        /// Lets `/api/v1/test-events` send its second event.
+        release: Notify,
+        /// `/api/v1/test-hold` has been entered.
+        entered: Notify,
+        /// Calls to `/api/v1/test-hold`.
+        holds: AtomicUsize,
+        /// The host's own port and the server's public port, once known.
+        ports: OnceLock<(u16, u16)>,
+    }
+
+    /// Routes inside the server's guarded router, reached only with a valid bearer.
+    fn test_routes(signals: Arc<Signals>) -> Router {
+        let events = signals.clone();
+        let hold = signals.clone();
+        let headers = signals;
+        Router::new()
+            .route(
+                "/api/v1/test-events",
+                get(move || {
+                    let signals = events.clone();
+                    async move {
+                        let body = futures_util::stream::unfold(0, move |step| {
+                            let signals = signals.clone();
+                            async move {
+                                match step {
+                                    0 => Some((Ok::<_, std::io::Error>("data: one\n\n"), 1)),
+                                    1 => {
+                                        signals.release.notified().await;
+                                        Some((Ok("data: two\n\n"), 2))
+                                    }
+                                    _ => None,
+                                }
+                            }
+                        });
+                        (
+                            [("content-type", "text/event-stream")],
+                            Body::from_stream(body),
+                        )
+                    }
+                }),
+            )
+            .route(
+                "/api/v1/test-cut",
+                get(|| async {
+                    let first = futures_util::stream::iter([Ok::<_, std::io::Error>("first")]);
+                    Body::from_stream(first.chain(futures_util::stream::pending()))
+                }),
+            )
+            .route(
+                "/api/v1/test-hold",
+                get(move || {
+                    let signals = hold.clone();
+                    async move {
+                        signals.holds.fetch_add(1, Ordering::SeqCst);
+                        signals.entered.notify_one();
+                        std::future::pending::<()>().await;
+                        "never"
+                    }
+                }),
+            )
+            .route(
+                "/api/v1/test-headers",
+                get(move || {
+                    let signals = headers.clone();
+                    async move {
+                        let (host, public) = *signals.ports.get().expect("ports are known");
+                        // The app CSP's shape (`assets::app_asset`), naming the host's own origin.
+                        let csp = format!(
+                            "default-src 'self' http://127.0.0.1:{host}/apps/notes/1.0.0/; \
+                             connect-src http://127.0.0.1:{host} ws://127.0.0.1:{host}"
+                        );
+                        (
+                            [
+                                ("content-security-policy", csp),
+                                ("location", format!("https://127.0.0.1:{public}/next")),
+                                ("set-cookie", "__Host-mini-relay=secret; Path=/".into()),
+                                ("x-test", "kept".into()),
+                            ],
+                            "headers",
+                        )
+                    }
+                }),
+            )
+    }
+
+    /// A terminal that echoes its input.
+    struct Echo {
+        output: tokio::sync::broadcast::Sender<Vec<u8>>,
+        input: tokio::sync::mpsc::UnboundedSender<crate::PtyInput>,
+    }
+
+    impl crate::PtyApi for Echo {
+        fn attach(&self, _: &str) -> Option<crate::PtyAttachment> {
+            Some((self.input.clone(), self.output.subscribe(), vec![]))
+        }
+    }
+
+    fn echo() -> Arc<Echo> {
+        let (input, mut input_rx) = tokio::sync::mpsc::unbounded_channel();
+        let output = tokio::sync::broadcast::channel(16).0;
+        let echo = output.clone();
+        tokio::spawn(async move {
+            while let Some(crate::PtyInput::Data(bytes)) = input_rx.recv().await {
+                let _ = echo.send(bytes);
+            }
+        });
+        Arc::new(Echo { output, input })
+    }
+
+    /// A served host behind the real relay gateway, reached through a proxy that can drop every
+    /// connection, plus a store paired with it.
+    struct Server {
+        _dir: tempfile::TempDir,
+        _profile: tempfile::TempDir,
+        host: crate::RunningHost,
+        target: SocketAddr,
+        port: u16,
+        proxy: Option<JoinHandle<()>>,
+        env: Environment,
+        store: Arc<Store>,
+        signals: Arc<Signals>,
+    }
+
+    impl Server {
+        /// Drops every proxied connection and stops accepting.
+        async fn stop(&mut self) {
+            let proxy = self.proxy.take().expect("the proxy is running");
+            proxy.abort();
+            let _ = proxy.await;
+        }
+
+        /// Accepts connections again, on the same port.
+        async fn start(&mut self) {
+            let listener = TcpListener::bind(("127.0.0.1", self.port)).await.unwrap();
+            self.proxy = Some(tokio::spawn(proxy(listener, self.target)));
+        }
+    }
+
+    async fn proxy(listener: TcpListener, target: SocketAddr) {
+        // Owned by this task: aborting it drops every connection.
+        let mut connections = JoinSet::new();
+        while let Ok((mut inbound, _)) = listener.accept().await {
+            connections.spawn(async move {
+                if let Ok(mut outbound) = tokio::net::TcpStream::connect(target).await {
+                    let _ = tokio::io::copy_bidirectional(&mut inbound, &mut outbound).await;
+                }
+            });
+        }
+    }
+
+    async fn server() -> Server {
+        let dir = tempfile::tempdir().unwrap();
+        let signals = Arc::new(Signals::default());
+        let host = crate::HostBuilder::new(dir.path())
+            .memory_keystore()
+            .port(0)
+            .pty(echo())
+            .extra_routes(test_routes(signals.clone()))
+            .build()
+            .unwrap()
+            .serve()
+            .await
+            .unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let target = listener.local_addr().unwrap();
+        let app = gateway_app(&host, target.port());
+        tokio::spawn(async move {
+            axum::serve(
+                listener,
+                app.into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .await
+            .unwrap()
+        });
+        let public = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = public.local_addr().unwrap().port();
+        *host.state.relay.url_override.lock().unwrap() = Some(format!("https://127.0.0.1:{port}"));
+        signals.ports.set((host.state.port(), port)).unwrap();
+        let proxy = Some(tokio::spawn(proxy(public, target)));
+
+        let profile = tempfile::tempdir().unwrap();
+        let store = Arc::new(Store::load(profile.path(), Arc::new(MemoryKeyStore::new())));
+        let code = pair(&host, Scope::Full, true);
+        let mut env = store
+            .add(&format!("http://127.0.0.1:{port}/#pair={code}"), NAME)
+            .await
+            .unwrap();
+        // The store hands out 7430..; tests run side by side, so each takes a port of its own.
+        env.port = free_port().await;
+        Server {
+            _dir: dir,
+            _profile: profile,
+            host,
+            target,
+            port,
+            proxy,
+            env,
+            store,
+            signals,
+        }
+    }
+
+    async fn free_port() -> u16 {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        listener.local_addr().unwrap().port()
+    }
+
+    /// Waits for `link` to be in `want`.
+    async fn reach(link: &LinkClient, want: LinkState) {
+        let mut state = link.state();
+        let reached = timeout(LIMIT, state.wait_for(|state| *state == want))
+            .await
+            .is_ok();
+        assert!(reached, "expected {want:?}, still {:?}", *state.borrow());
+    }
+
+    /// Serves every path it is asked for, and remembers which.
+    #[derive(Default)]
+    struct AllFiles {
+        asked: Mutex<Vec<String>>,
+    }
+
+    impl LocalFiles for AllFiles {
+        fn get<'a>(&'a self, path: &'a str) -> BoxFuture<'a, Option<Response>> {
+            Box::pin(async move {
+                self.asked.lock().unwrap().push(path.to_owned());
+                Some(format!("file {path}").into_response())
+            })
+        }
+    }
+
+    fn local_api() -> LocalApi {
+        Router::new().route("/api/v1/environments", get(|| async { "local" }))
+    }
+
+    /// A server, a connected link to it, and an endpoint for it.
+    struct Window {
+        s: Server,
+        link: LinkClient,
+        endpoint: Endpoint,
+        http: reqwest::Client,
+    }
+
+    impl Window {
+        fn url(&self, path: &str) -> String {
+            format!("{}{path}", self.endpoint.url())
+        }
+
+        fn port(&self) -> u16 {
+            self.s.env.port
+        }
+
+        /// `GET path`, with `token` as a bearer if given.
+        async fn get(&self, path: &str, token: Option<&str>) -> reqwest::Response {
+            let mut request = self.http.get(self.url(path));
+            if let Some(token) = token {
+                request = request.bearer_auth(token);
+            }
+            bounded("a response", request.send()).await.unwrap()
+        }
+    }
+
+    async fn window_with(files: Arc<dyn LocalFiles>) -> Window {
+        let s = server().await;
+        let link = LinkClient::start(s.env.clone(), s.store.clone());
+        reach(&link, LinkState::Connected).await;
+        let endpoint = Endpoint::bind(&s.env, link.clone(), files, local_api())
+            .await
+            .unwrap_or_else(|_| panic!("the endpoint binds"));
+        let http = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap();
+        Window {
+            s,
+            link,
+            endpoint,
+            http,
+        }
+    }
+
+    async fn window() -> Window {
+        window_with(Arc::new(NoFiles)).await
+    }
+
+    async fn text(response: reqwest::Response) -> String {
+        bounded("a body", response.text()).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn an_api_call_with_the_window_token_reaches_the_server() {
+        let w = window().await;
+        let token = w.endpoint.window_token().to_owned();
+        assert!(token.starts_with("mwin_"));
+        let hex = &token["mwin_".len()..];
+        assert_eq!(hex.len(), 64);
+        assert!(hex.bytes().all(|b| b.is_ascii_hexdigit()));
+        assert_eq!(w.endpoint.url(), format!("http://127.0.0.1:{}", w.port()));
+
+        let response = w.get("/api/v1/status", Some(&token)).await;
+        assert_eq!(response.status(), 200);
+        let body: serde_json::Value = serde_json::from_str(&text(response).await).unwrap();
+        assert_eq!(body["shellBuild"], crate::assets::shell_build_id());
+    }
+
+    #[tokio::test]
+    async fn an_api_call_without_a_token_gets_401_and_opens_no_stream() {
+        let w = window().await;
+        let response = w.get("/api/v1/status", None).await;
+        assert_eq!(response.status(), 401);
+        assert_eq!(text(response).await, LOCAL_401);
+        // With the link stopped, anything that tried it would fail with 502: these never do.
+        w.link.stop();
+        for path in ["/api/v1/status", "/api/v1/events", "/mcp"] {
+            assert_eq!(w.get(path, None).await.status(), 401, "{path}");
+        }
+        assert_eq!(w.get("/api/v1/status", Some("nope")).await.status(), 502);
+    }
+
+    #[tokio::test]
+    async fn an_api_call_with_a_wrong_token_gets_the_servers_401() {
+        let w = window().await;
+        let response = w.get("/api/v1/status", Some("mwin_nope")).await;
+        assert_eq!(response.status(), 401);
+        assert_ne!(text(response).await, LOCAL_401, "the server answered");
+    }
+
+    #[tokio::test]
+    async fn no_route_returns_a_token() {
+        let w = window().await;
+        let window_token = w.endpoint.window_token().to_owned();
+        let session = w.link.session_token().expect("a session");
+        assert_eq!(w.get("/api/v1/dev/shell-token", None).await.status(), 401);
+
+        let response = w.get("/api/v1/dev/shell-token", Some(&window_token)).await;
+        let headers = format!("{:?}", response.headers());
+        let body = text(response).await;
+        for secret in [&window_token, &session] {
+            assert!(!body.contains(secret.as_str()), "{body}");
+            assert!(!headers.contains(secret.as_str()), "{headers}");
+        }
+    }
+
+    /// Every `GET` (or `any`) route in `api.rs`'s table, with its parameters filled in.
+    fn api_get_routes() -> Vec<String> {
+        let source = include_str!("../api.rs");
+        let table = source.split("#[cfg(test)]").next().unwrap_or_default();
+        let mut paths = Vec::new();
+        // Routes before the `/api/v1` nest are the API's, relative to it; those after are the
+        // root router's.
+        let mut root = false;
+        for line in table.lines() {
+            root |= line.contains(".nest(\"/api/v1\"");
+            let Some(at) = line.find(".route(\"") else {
+                continue;
+            };
+            let rest = &line[at + ".route(\"".len()..];
+            let Some((path, methods)) = rest.split_once('"') else {
+                continue;
+            };
+            if !methods.contains("get(") && !methods.contains("any(") {
+                continue;
+            }
+            let filled: Vec<String> = path
+                .split('/')
+                .map(|segment| match segment {
+                    s if s.starts_with("{*") => "a/b.js".to_owned(),
+                    s if s.starts_with('{') => "x1".to_owned(),
+                    s => s.to_owned(),
+                })
+                .collect();
+            let filled = filled.join("/");
+            paths.push(if root {
+                filled
+            } else {
+                format!("/api/v1{filled}")
+            });
+        }
+        assert!(paths.len() > 50, "the route table was read: {paths:?}");
+        paths
+    }
+
+    #[tokio::test]
+    async fn only_shell_and_app_files_are_served_without_a_token() {
+        let files = Arc::new(AllFiles::default());
+        let w = window_with(files.clone()).await;
+        let mut served = vec![];
+        for path in api_get_routes() {
+            let response = w.get(&path, None).await;
+            if path.starts_with("/apps/") {
+                assert_eq!(response.status(), 200, "{path}");
+                served.push(path);
+            } else {
+                assert_eq!(response.status(), 401, "{path}");
+            }
+        }
+        for path in [
+            "/mcp",
+            "/api",
+            "/api/",
+            "/api/v1/relay",
+            "/api/v1/environments",
+            "/_relay/session",
+            "/_relay/link",
+            "/_relay/font/sans.woff2",
+            "/apps/notes",
+            "/apps/notes/1.0.0",
+        ] {
+            assert_eq!(w.get(path, None).await.status(), 401, "{path}");
+        }
+        for path in [
+            "/",
+            "/index.html",
+            "/assets/index-abc.js",
+            "/licenses/NOTICE",
+            "/settings/general",
+            "/apps/notes/1.0.0/index.html",
+        ] {
+            let response = w.get(path, None).await;
+            assert_eq!(response.status(), 200, "{path}");
+            assert_eq!(text(response).await, format!("file {path}"));
+            served.push(path.to_owned());
+        }
+        let head = bounded("HEAD", w.http.head(w.url("/index.html")).send()).await;
+        assert_eq!(head.unwrap().status(), 200);
+        served.push("/index.html".into());
+        // A file path asked for any other way is not a file.
+        let post = bounded("POST", w.http.post(w.url("/index.html")).send()).await;
+        assert_eq!(post.unwrap().status(), 401);
+        let upgrade = w
+            .http
+            .get(w.url("/index.html"))
+            .header("connection", "upgrade")
+            .header("upgrade", "websocket")
+            .header("sec-websocket-version", "13")
+            .header("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ==");
+        assert_eq!(
+            bounded("upgrade", upgrade.send()).await.unwrap().status(),
+            401
+        );
+        assert!(
+            served.iter().any(|path| path.starts_with("/apps/x1/x1/")),
+            "the app file route was walked: {served:?}"
+        );
+        assert_eq!(*files.asked.lock().unwrap(), served);
+    }
+
+    #[tokio::test]
+    async fn a_file_the_cache_lacks_comes_from_the_server_and_needs_a_token() {
+        let w = window().await;
+        assert_eq!(w.get("/", None).await.status(), 401);
+        let token = w.endpoint.window_token().to_owned();
+        assert_eq!(w.get("/", Some(&token)).await.status(), 200);
+    }
+
+    #[tokio::test]
+    async fn the_environments_api_is_local_and_needs_the_window_token() {
+        let w = window().await;
+        let window_token = w.endpoint.window_token().to_owned();
+        let session = w.link.session_token().expect("a session");
+        let response = w.get("/api/v1/environments", Some(&window_token)).await;
+        assert_eq!(response.status(), 200);
+        assert_eq!(text(response).await, "local");
+        // Not the server's: its router has no such route, and its tokens do not open this one.
+        assert_eq!(
+            w.get("/api/v1/environments/x", Some(&window_token))
+                .await
+                .status(),
+            404
+        );
+        for token in [None, Some(session.as_str()), Some("nope")] {
+            let response = w.get("/api/v1/environments", token).await;
+            assert_eq!(response.status(), 401, "{token:?}");
+            assert_eq!(text(response).await, LOCAL_401);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_foreign_origin_or_host_header_gets_403() {
+        let w = window().await;
+        let token = w.endpoint.window_token().to_owned();
+        let port = w.port();
+        let ask = |host: Option<String>, origin: Option<&'static str>, path: &'static str| {
+            let mut request = w.http.get(w.url(path)).bearer_auth(&token);
+            if let Some(host) = host {
+                request = request.header("host", host);
+            }
+            if let Some(origin) = origin {
+                request = request.header("origin", origin);
+            }
+            async move {
+                bounded("a response", request.send())
+                    .await
+                    .unwrap()
+                    .status()
+            }
+        };
+        let own = format!("http://127.0.0.1:{port}");
+        let own: &'static str = Box::leak(own.into_boxed_str());
+        let other: &'static str = Box::leak(format!("http://localhost:{port}").into_boxed_str());
+        for (host, origin) in [
+            (Some("evil.test".to_owned()), None),
+            (Some(format!("evil.test:{port}")), None),
+            (Some("127.0.0.1:1".to_owned()), None),
+            (Some("127.0.0.1".to_owned()), None),
+            (None, Some("http://evil.test")),
+            (None, Some("null")),
+            (None, Some("https://127.0.0.1")),
+            (None, Some(other)),
+        ] {
+            assert_eq!(
+                ask(host.clone(), origin, "/api/v1/status").await,
+                403,
+                "{host:?} {origin:?}"
+            );
+            // Before any file or token rule.
+            assert_eq!(
+                ask(host.clone(), origin, "/").await,
+                403,
+                "{host:?} {origin:?}"
+            );
+        }
+        assert_eq!(ask(None, Some(own), "/api/v1/status").await, 200);
+        assert_eq!(
+            ask(
+                Some(format!("localhost:{port}")),
+                Some(other),
+                "/api/v1/status"
+            )
+            .await,
+            200
+        );
+    }
+
+    #[tokio::test]
+    async fn an_event_stream_arrives_incrementally() {
+        let w = window().await;
+        let token = w.endpoint.window_token().to_owned();
+        let mut response = w.get("/api/v1/test-events", Some(&token)).await;
+        assert_eq!(response.status(), 200);
+        assert_eq!(response.headers()["content-type"], "text/event-stream");
+        let mut seen = String::new();
+        // The second event is held back on the server until the first has arrived here.
+        while !seen.contains("data: one") {
+            let chunk = bounded("the first event", response.chunk()).await.unwrap();
+            seen.push_str(&String::from_utf8_lossy(
+                &chunk.expect("more of the stream"),
+            ));
+        }
+        assert!(!seen.contains("two"));
+        w.s.signals.release.notify_one();
+        while let Some(chunk) = bounded("the rest", response.chunk()).await.unwrap() {
+            seen.push_str(&String::from_utf8_lossy(&chunk));
+        }
+        assert_eq!(seen, "data: one\n\ndata: two\n\n");
+    }
+
+    #[tokio::test]
+    async fn a_pty_websocket_echoes() {
+        let w = window().await;
+        let url = format!(
+            "ws://127.0.0.1:{}/api/v1/ws/pty/test?token={}",
+            w.port(),
+            w.endpoint.window_token()
+        );
+        let (mut socket, _) = bounded("the upgrade", tokio_tungstenite::connect_async(url))
+            .await
+            .unwrap();
+        socket
+            .send(tungstenite::Message::Binary(b"echo hi\n".to_vec().into()))
+            .await
+            .unwrap();
+        let heard = bounded("the echo", async {
+            loop {
+                match socket.next().await {
+                    Some(Ok(tungstenite::Message::Binary(bytes))) => return bytes,
+                    Some(Ok(_)) => continue,
+                    other => panic!("the socket ended: {other:?}"),
+                }
+            }
+        })
+        .await;
+        assert!(String::from_utf8_lossy(&heard).contains("hi"));
+        // Without a token the upgrade is refused here.
+        let bare = format!("ws://127.0.0.1:{}/api/v1/ws/pty/test", w.port());
+        match bounded("a refusal", tokio_tungstenite::connect_async(bare)).await {
+            Err(tungstenite::Error::Http(response)) => assert_eq!(response.status(), 401),
+            other => panic!("expected 401, got {:?}", other.map(|_| ())),
+        }
+    }
+
+    #[tokio::test]
+    async fn the_app_csp_names_the_endpoint_not_the_server() {
+        let w = window().await;
+        let token = w.endpoint.window_token().to_owned();
+        let response = w.get("/api/v1/test-headers", Some(&token)).await;
+        let csp = response.headers()["content-security-policy"]
+            .to_str()
+            .unwrap()
+            .to_owned();
+        let location = response.headers()["location"].to_str().unwrap().to_owned();
+        let port = w.port();
+        let (host, public) = *w.s.signals.ports.get().unwrap();
+        assert!(
+            csp.contains(&format!("http://127.0.0.1:{port}/apps/notes/1.0.0/")),
+            "{csp}"
+        );
+        assert!(
+            csp.contains(&format!(
+                "connect-src http://127.0.0.1:{port} ws://127.0.0.1:{port}"
+            )),
+            "{csp}"
+        );
+        for server in [public, host] {
+            assert!(!csp.contains(&format!(":{server}")), "{csp}");
+        }
+        assert_eq!(location, format!("http://127.0.0.1:{port}/next"));
+    }
+
+    #[tokio::test]
+    async fn set_cookie_is_dropped() {
+        let w = window().await;
+        let token = w.endpoint.window_token().to_owned();
+        let response = w.get("/api/v1/test-headers", Some(&token)).await;
+        assert_eq!(response.status(), 200);
+        assert!(response.headers().get("set-cookie").is_none());
+        assert_eq!(response.headers()["x-test"], "kept");
+    }
+
+    #[tokio::test]
+    async fn a_port_in_use_fails_with_port_in_use_and_no_other_port_is_tried() {
+        let s = server().await;
+        let held = TcpListener::bind(("127.0.0.1", s.env.port)).await.unwrap();
+        let link = LinkClient::start(s.env.clone(), s.store.clone());
+        let files: Arc<dyn LocalFiles> = Arc::new(NoFiles);
+        match Endpoint::bind(&s.env, link.clone(), files.clone(), local_api()).await {
+            Err(BindError::PortInUse(port)) => assert_eq!(port, s.env.port),
+            Err(BindError::Io(error)) => panic!("expected PortInUse, got {error}"),
+            Ok(endpoint) => panic!("bound {} while the port was taken", endpoint.url()),
+        }
+        drop(held);
+        let endpoint = Endpoint::bind(&s.env, link, files, local_api())
+            .await
+            .unwrap_or_else(|_| panic!("the freed port binds"));
+        assert_eq!(endpoint.url(), format!("http://127.0.0.1:{}", s.env.port));
+        endpoint.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn the_window_token_still_works_after_the_session_is_renewed() {
+        let mut w = window().await;
+        let token = w.endpoint.window_token().to_owned();
+        let first = w.link.session_token().expect("a session");
+        // The server forgets the session while the link is down: the client must exchange again.
+        w.s.stop().await;
+        reach(&w.link, LinkState::Offline).await;
+        w.s.host
+            .state
+            .store
+            .token_delete(&crate::state::hash_token(&first))
+            .unwrap();
+        w.s.start().await;
+        reach(&w.link, LinkState::Connected).await;
+        let second = w.link.session_token().expect("a new session");
+        assert_ne!(second, first);
+        assert_eq!(w.endpoint.window_token(), token);
+        assert_eq!(w.get("/api/v1/status", Some(&token)).await.status(), 200);
+        assert_eq!(w.get("/api/v1/status", Some(&first)).await.status(), 401);
+    }
+
+    #[tokio::test]
+    async fn a_request_while_the_link_is_down_gets_504_after_10_seconds() {
+        let mut w = window().await;
+        let token = w.endpoint.window_token().to_owned();
+        w.s.stop().await;
+        reach(&w.link, LinkState::Offline).await;
+        // Paused time: the 10 s bound is what is under test. Virtual time only moves while
+        // every task waits, so the elapsed time below is exact, not a wall-clock measure.
+        tokio::time::pause();
+        let started = tokio::time::Instant::now();
+        let response = w
+            .http
+            .get(w.url("/api/v1/status"))
+            .bearer_auth(&token)
+            .send();
+        let status = timeout(Duration::from_secs(60), response)
+            .await
+            .expect("an answer")
+            .unwrap()
+            .status();
+        let waited = started.elapsed();
+        tokio::time::resume();
+        assert_eq!(status, 504);
+        assert!(waited >= OPEN_WAIT, "{waited:?}");
+    }
+
+    #[tokio::test]
+    async fn a_request_in_flight_when_the_link_drops_gets_502_and_is_not_resent() {
+        let mut w = window().await;
+        let token = w.endpoint.window_token().to_owned();
+        let request = w
+            .http
+            .get(w.url("/api/v1/test-hold"))
+            .bearer_auth(&token)
+            .send();
+        let pending = tokio::spawn(request);
+        bounded("the server's handler", w.s.signals.entered.notified()).await;
+        w.s.stop().await;
+        let response = bounded("an answer", pending).await.unwrap().unwrap();
+        assert_eq!(response.status(), 502);
+        w.s.start().await;
+        reach(&w.link, LinkState::Connected).await;
+        assert_eq!(w.get("/api/v1/status", Some(&token)).await.status(), 200);
+        assert_eq!(w.s.signals.holds.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn a_response_cut_by_a_link_drop_is_an_error_to_the_client() {
+        let mut w = window().await;
+        let token = w.endpoint.window_token().to_owned();
+        let mut response = w.get("/api/v1/test-cut", Some(&token)).await;
+        assert_eq!(response.status(), 200);
+        let first = bounded("the first chunk", response.chunk()).await.unwrap();
+        assert_eq!(first.as_deref(), Some(&b"first"[..]));
+        w.s.stop().await;
+        let rest = bounded("the cut", response.chunk()).await;
+        assert!(rest.is_err(), "a cut body must fail, got {rest:?}");
+    }
+
+    #[tokio::test]
+    async fn a_head_over_the_frame_limit_gets_431() {
+        let w = window().await;
+        let token = w.endpoint.window_token().to_owned();
+        let big = "a".repeat(FRAME_MAX);
+        let request = w
+            .http
+            .get(w.url("/api/v1/status"))
+            .bearer_auth(&token)
+            .header("x-big", big);
+        let response = bounded("an answer", request.send()).await.unwrap();
+        assert_eq!(response.status(), 431);
+    }
+
+    #[tokio::test]
+    async fn shutdown_closes_the_port_and_ends_in_flight_requests() {
+        let w = window().await;
+        let token = w.endpoint.window_token().to_owned();
+        let port = w.port();
+        let mut events = w.get("/api/v1/test-events", Some(&token)).await;
+        let first = bounded("the first event", events.chunk()).await.unwrap();
+        assert!(first.is_some());
+        let Window {
+            s, link, endpoint, ..
+        } = w;
+        bounded("shutdown", endpoint.shutdown()).await;
+        let rest = bounded("the end", events.chunk()).await;
+        assert!(rest.is_err(), "an in-flight stream fails, got {rest:?}");
+        let mut env = s.env.clone();
+        env.port = port;
+        let again = Endpoint::bind(&env, link, Arc::new(NoFiles), local_api()).await;
+        assert!(again.is_ok(), "the port is free again");
+    }
+}

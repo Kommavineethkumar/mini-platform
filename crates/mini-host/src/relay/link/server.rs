@@ -82,7 +82,7 @@ struct Ctx {
 /// The link's budget for partly arrived socket messages. A single message may use all of it (the gateway's own
 /// sockets accept up to `WS_MESSAGE_MAX`); what the budget stops is one peer holding a message's worth per stream.
 #[derive(Default)]
-struct Reassembly {
+pub(crate) struct Reassembly {
     held: AtomicUsize,
 }
 
@@ -301,7 +301,7 @@ async fn serve_stream(ctx: Arc<Ctx>, head: ReqHead, stream: LinkStream) {
 }
 
 /// Whether a header named `name` (any case) describes the request rather than one connection.
-fn forwarded(name: &str) -> bool {
+pub(crate) fn forwarded(name: &str) -> bool {
     !CONNECTION_HEADERS.iter().any(|h| h.eq_ignore_ascii_case(name))
 }
 
@@ -311,7 +311,7 @@ fn stream_header(name: &str) -> bool {
 }
 
 /// A response's headers as the link carries them. Values that are not text cannot be carried and are left out.
-fn head_headers(headers: &HeaderMap) -> Vec<(String, String)> {
+pub(crate) fn head_headers(headers: &HeaderMap) -> Vec<(String, String)> {
     headers
         .iter()
         .filter(|(name, _)| forwarded(name.as_str()))
@@ -487,12 +487,12 @@ fn socket_request(ctx: &Ctx, port: u16, head: &ReqHead) -> Option<tungstenite::h
     Some(request)
 }
 
-/// Relays messages between a socket stream and its upstream socket until either side ends.
-async fn pump(
-    upstream: tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>,
-    mut stream: LinkStream,
-    budget: &Reassembly,
-) {
+/// Relays messages between a socket stream and its upstream socket until either side ends. The upstream is the
+/// gateway's socket here, and the window's socket in the client's loopback endpoint.
+pub(crate) async fn pump<U, E>(upstream: U, mut stream: LinkStream, budget: &Reassembly)
+where
+    U: futures_util::Sink<tungstenite::Message> + futures_util::Stream<Item = Result<tungstenite::Message, E>>,
+{
     let (mut up_tx, mut up_rx) = upstream.split();
     let mut decoder = WsDecoder::new();
     let mut held = Held { budget, bytes: 0 };

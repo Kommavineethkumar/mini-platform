@@ -4,7 +4,7 @@
 //! ([`hello_message`], [`read_hello`]); the multiplexer then starts fresh contexts for the rest of the link.
 pub mod frame;
 pub mod mux;
-pub(super) mod server;
+pub(crate) mod server;
 
 pub use frame::*;
 pub use mux::*;
