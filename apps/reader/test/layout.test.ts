@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  anchorAt, centrePage, layoutPages, nearPages, readingAt, reportedPage, rowsOf, sameShown, scrollTopFor, shownAt, sizeOf, spotFor, stepPage,
+  anchorAt, centrePage, layoutPages, nearPages, readingAt, reportedPage, restoredEdge, rowsOf, sameShown, scrollTopFor, shownAt, sizeOf, spotAt, spotFor, stepPage,
   type AltSpot, type Layout, type LayoutInput, type Spot,
 } from "../src/view/layout";
 import { DEFAULT_PREFS, NARROW_PX } from "../src/core";
@@ -343,7 +343,7 @@ describe("the reported page through a relayout that regroups rows", () => {
   const long = (spread: LayoutInput["spread"]) => layoutPages({ ...base, pages: 300, sizes: new Map(), spread, pane: { w: 1300, h: 700 } });
   const page = (l: Layout, n: number) => l.boxes.find((b) => b.page === n)!;
   /** Where `restore` (PageScroller.tsx) puts the pane's top on `l` for a reading noted on another layout. */
-  const restoredTop = (l: Layout, r: Spot & { alt?: AltSpot }, reported: number): number => { const s = spotFor(l, r, r.alt, reported); return scrollTopFor(l, s.a) + s.d; };
+  const restoredTop = (l: Layout, r: Spot & { alt?: AltSpot }, reported: number): number => restoredEdge(l, r, r.alt, reported).edge;
 
   it("readingAt keeps today's anchor and notes the reported page beside it only when it is the leading row's other page", () => {
     const two = long("two");
@@ -463,6 +463,50 @@ describe("the reported page through a relayout that regroups rows", () => {
       const t = restoredTop(l2, r, 2);
       expect(t).toBe(scrollTopFor(l2, r.a) + r.d);
       expect((t - page(l2, 1).y) / page(l2, 1).h).toBeCloseTo(f1, 9);
+    }
+  });
+});
+
+describe("the gap before a row through a zoom or rotation", () => {
+  // viewer-fixture.pdf: pages 1 and 4 portrait, 2 and 3 landscape; in "Two pages" the row [3, 4] starts with the shorter page.
+  const mixed: LayoutInput = { ...base, pages: 4, spread: "two", pane: { w: 1276, h: 700 },
+    sizes: new Map([[1, { w: 612, h: 792 }], [2, { w: 792, h: 612 }], [3, { w: 792, h: 612 }], [4, { w: 612, h: 792 }]]) };
+  const box = (l: Layout, n: number) => l.boxes.find((b) => b.page === n)!;
+  const rowOf = (l: Layout, n: number) => l.boxes.filter((b) => b.row === box(l, n).row);
+  /** Where page `n`'s row starts: its tallest box's top along y; along x, the end of the row before it plus `GAP`. */
+  const startOf = (l: Layout, n: number, axis: "x" | "y") => {
+    if (axis === "y") return Math.min(...rowOf(l, n).map((b) => b.y));
+    const prev = l.boxes.filter((b) => b.row === box(l, n).row - 1);
+    return prev.length === 0 ? 12 : Math.max(...prev.map((b) => b.x + b.w)) + 12;
+  };
+  /** The edge restored on `l2` from a reading noted at `edge` on `l1`, as the scroller does with no regroup. */
+  const restored = (l1: Layout, edge: number, l2: Layout, axis: "x" | "y") => restoredEdge(l2, spotAt(l1, edge, axis), undefined, 0, axis).edge;
+
+  it("restores the edge the same pixels before a row whose first page is the shorter one", () => {
+    const l1 = layoutPages(mixed), start = startOf(l1, 3, "y"), gap = start - Math.max(...rowOf(l1, 1).map((b) => b.y + b.h));
+    expect(gap).toBe(12);
+    expect(box(l1, 3).y - start).toBeGreaterThan(80); // page 3 sits lower in its row than page 4
+    for (const edge of [start - gap - 0.23, start - gap / 2, start]) {
+      expect(anchorAt(l1, edge)).toEqual({ page: 3, fy: 0 });
+      for (const change of [{ zoom: 2 }, { rotation: 90 as const }]) {
+        const l2 = layoutPages({ ...mixed, ...change });
+        expect(Math.abs(restored(l1, edge, l2, "y") - startOf(l2, 3, "y") - (edge - start))).toBeLessThan(1);
+      }
+    }
+  });
+
+  it("along x, restores the edge the same pixels before the row of a cover page that sits in its row's right slot", () => {
+    const flat: LayoutInput = { ...base, pages: 300, sizes: new Map(), spread: "cover", scroll: "horizontal", pane: { w: 1300, h: 700 } };
+    const l1 = layoutPages(flat);
+    expect(box(l1, 1).x - startOf(l1, 1, "x")).toBeGreaterThan(100); // layout.ts: a lone cover page is placed one slot in
+    const second = startOf(l1, 2, "x");
+    for (const [n, edge] of [[1, 0], [1, 6], [2, second - 6], [2, second]] as const) {
+      expect(anchorAt(l1, edge, "x")).toEqual({ page: n, fy: 0 });
+      const start = startOf(l1, n, "x");
+      for (const change of [{ zoom: 2 }, { rotation: 90 as const }]) {
+        const l2 = layoutPages({ ...flat, ...change });
+        expect(Math.abs(restored(l1, edge, l2, "x") - startOf(l2, n, "x") - (edge - start))).toBeLessThan(1);
+      }
     }
   });
 });

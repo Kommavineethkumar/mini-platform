@@ -8,8 +8,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { ZOOM_MAX, ZOOM_MIN } from "../core";
 import type { PdfDocument } from "../pdf";
 import {
-  anchorAt, CSS_PER_PT, layoutPages, PAD, readingAt, reportedPage, sameShown, scrollTopFor, shownAt, spotFor, stepPage, type Anchor, type Layout, type PageBox, type Shown,
-  type Size, type Spot, type AltSpot,
+  CSS_PER_PT, layoutPages, PAD, readingAt, reportedPage, restoredEdge, sameShown, shownAt, spotAt, stepPage, type Layout, type PageBox,
+  type Shown, type Size, type Spot, type AltSpot,
 } from "./layout";
 import { panMove, panStart, shouldPan, wheelTurn, type PanState, type WheelTurn } from "./pan";
 import { boxStyle, PageView } from "./PageView";
@@ -80,17 +80,11 @@ function nearestPages(centre: number, pages: number, count: number): Set<number>
 }
 
 /** A reading position: the page at the pane's leading edge (its top; its left when scrolling horizontally), how far into
- *  that page the edge is (`fy`, a fraction along the axis), and `d`, the remainder when the edge is in a gap or margin.
- *  Along y, `alt` is the same edge measured on the reported page when that page is in the leading row but is not the
+ *  that page the edge is (`fy`, a fraction along the axis), and `d`, the remainder when the edge is in a gap or margin
+ *  (from the row's start at `fy` 0: `Spot`). Along y, `alt` is the same edge measured on the reported page when that page is in the leading row but is not the
  *  anchor's (`readingAt`); `restore` uses it only on a layout that regroups that page's row, and only while that page is
  *  still the one reported (`spotFor`). */
 interface Reading extends Spot { axis: "x" | "y"; alt?: AltSpot }
-
-/** `scrollTopFor` along x. */
-const scrollLeftFor = (l: Layout, a: Anchor): number => {
-  const box = l.boxes.find((b) => b.page === a.page);
-  return box ? box.x + clamp01(a.fy) * box.w : 0;
-};
 
 export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, onShownZoom, handle }: PageScrollerProps) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -195,10 +189,7 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
   const capture = useCallback((): Reading | null => {
     const el = scrollPane(), l = layoutRef.current;
     if (!el || !l || l.boxes.length === 0) return null;
-    if (modeRef.current === "horizontal") {
-      const left = layoutLeft(el), a = anchorAt(l, left, "x");
-      return { axis: "x", a, d: left - scrollLeftFor(l, a) };
-    }
+    if (modeRef.current === "horizontal") return { axis: "x", ...spotAt(l, layoutLeft(el), "x") };
     return { axis: "y", ...readingAt(l, layoutTop(el), pageRef.current) };
   }, [layoutTop, layoutLeft]);
 
@@ -265,17 +256,17 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
 
   /** Put the reading position back after a layout change, keeping the reported page. */
   const restore = useCallback((el: HTMLElement, l: Layout, r: Reading) => {
-    const s = spotFor(l, r, r.alt, pageRef.current), axis = modeRef.current === "horizontal" ? "x" : "y";
+    const to = restoredEdge(l, r, r.alt, pageRef.current, r.axis), axis = modeRef.current === "horizontal" ? "x" : "y";
     // A fraction along one axis means nothing along the other: a change of axis puts the page reported now at the
     // leading edge, or, when the new layout lacks it, the anchor's page.
     const at = (n: number) => l.boxes.find((b) => b.page === n);
-    const box = (r.axis !== axis ? at(pageRef.current) : undefined) ?? at(s.a.page);
+    const box = (r.axis !== axis ? at(pageRef.current) : undefined) ?? at(to.page);
     // Page mode now showing another page: the jump that changed the page places the pane.
     if (!box) return;
     // Under a gesture's preview (a relayout while it is under way) the pane scrolls to where the point is drawn.
     const o = origin(), t = preview.current, drawn = (v: number, c: number) => (t ? c + (v - c) * t.s : v);
-    if (axis === "x") el.scrollLeft = drawn(r.axis === "x" ? scrollLeftFor(l, s.a) + s.d : box.x - PAD, t?.x ?? 0) + o.x;
-    else el.scrollTop = drawn(r.axis === "y" ? scrollTopFor(l, s.a) + s.d : box.y - PAD, t?.y ?? 0) + o.y;
+    if (axis === "x") el.scrollLeft = drawn(r.axis === "x" ? to.edge : box.x - PAD, t?.x ?? 0) + o.x;
+    else el.scrollTop = drawn(r.axis === "y" ? to.edge : box.y - PAD, t?.y ?? 0) + o.y;
     keepPage(el, l);
   }, [origin, keepPage]);
 

@@ -193,18 +193,59 @@ export function scrollTopFor(l: Layout, a: Anchor): number {
   return box ? box.y + clamp(a.fy, 0, 1) * box.h : 0;
 }
 
-/** A position along the scroll axis: an anchor and `d`, the remainder in px when the edge is in a gap or margin. */
+/** `scrollTopFor` along x. */
+export function scrollLeftFor(l: Layout, a: Anchor): number {
+  const box = l.boxes.find((b) => b.page === a.page);
+  return box ? box.x + clamp(a.fy, 0, 1) * box.w : 0;
+}
+
+/**
+ * Where the row holding `page` starts along `axis`: the top of its tallest box along y. Along x (a horizontal layout,
+ * whose rows run left to right from `PAD`) it is the end of the row before plus `GAP`, or `PAD` for the first row: a
+ * lone cover page sits in its row's right slot, so its own left says nothing about where the row starts.
+ */
+function rowStart(l: Layout, page: number, axis: "x" | "y"): number {
+  const row = l.boxes.find((b) => b.page === page)?.row;
+  if (row === undefined) return 0;
+  if (axis === "y") return Math.min(...l.boxes.filter((b) => b.row === row).map((b) => b.y));
+  const before = l.boxes.filter((b) => b.row === row - 1);
+  return before.length === 0 ? PAD : Math.max(...before.map((b) => b.x + b.w)) + GAP;
+}
+
+const along = (l: Layout, a: Anchor, axis: "x" | "y"): number => (axis === "y" ? scrollTopFor(l, a) : scrollLeftFor(l, a));
+
+/**
+ * A position along the scroll axis: an anchor and `d`, the remainder in px when the edge is outside the anchor's page.
+ * At `fy` 0 (the edge at or before the page's start) `d` is measured from the start of the page's row, not from the
+ * page: the gap or padding before a row is fixed, while a page's offset inside its row (a shorter page is centred, a
+ * cover page sits one slot in) scales, so a zoom or rotation keeps the edge the same pixels before the row.
+ */
 export interface Spot { a: Anchor; d: number }
 
-/** The top edge measured on the reported page, and `row`, the pages of its row when noted, in page order. */
+/**
+ * The top edge measured on the reported page, and `row`, the pages of its row when noted, in page order. Unlike a
+ * `Spot`'s, its `d` is from the page's own top: when noted it is never its row's first page, and it is restored only on
+ * a layout that puts it in another row.
+ */
 export interface AltSpot extends Spot { row: number[] }
+
+/** The `Spot` at `edge` (a top, or a left along x): `anchorAt`'s anchor and the remainder. */
+export function spotAt(l: Layout, edge: number, axis: "x" | "y" = "y"): Spot {
+  const at = finite(edge, 0), a = anchorAt(l, at, axis);
+  return { a, d: at - (a.fy === 0 ? rowStart(l, a.page, axis) : along(l, a, axis)) };
+}
+
+/** Where a `Spot` puts the edge on layout `l`. */
+export function edgeOf(l: Layout, s: Spot, axis: "x" | "y" = "y"): number {
+  return (s.a.fy === 0 ? rowStart(l, s.a.page, axis) : along(l, s.a, axis)) + s.d;
+}
 
 /**
  * The reading position at `scrollTop`: `anchorAt`'s anchor, and, beside it, `alt`: the same edge measured on the reported
  * page, noted when that page is in the leading row (the same row the anchor comes from) and is not the anchor's page.
  */
 export function readingAt(l: Layout, scrollTop: number, reported: number): Spot & { alt?: AltSpot } {
-  const top = finite(scrollTop, 0), a = anchorAt(l, top), at = { a, d: top - scrollTopFor(l, a) };
+  const top = finite(scrollTop, 0), at = spotAt(l, top), a = at.a;
   const row = leadingRow(l, top), box = row.find((b) => b.page === reported);
   if (!box || reported === a.page) return at;
   const b = { page: box.page, fy: clamp((top - box.y) / box.h, 0, 1) };
@@ -224,6 +265,12 @@ export function spotFor(l: Layout, at: Spot, alt: AltSpot | undefined, reported:
   if (!alt || !box) return at;
   const now = l.boxes.filter((b) => b.row === box.row).map((b) => b.page).sort((x, y) => x - y);
   return now.length !== alt.row.length || now.some((p, i) => p !== alt.row[i]) ? alt : at;
+}
+
+/** The edge to restore on layout `l` (along `axis`, the reading's own) and the page it is measured on (`spotFor`). */
+export function restoredEdge(l: Layout, at: Spot, alt: AltSpot | undefined, reported: number, axis: "x" | "y" = "y"): { page: number; edge: number } {
+  const s = spotFor(l, at, alt, reported);
+  return { page: s.a.page, edge: s === alt ? scrollTopFor(l, s.a) + s.d : edgeOf(l, s, axis) };
 }
 
 /**
