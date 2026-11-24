@@ -2,6 +2,7 @@
 import type { PdfDocument, PdfPage, PdfTextContent } from "../pdf";
 import { buildModel, type ModelPage, type PageInput, type ReadingModel, type TextRun } from "./model";
 import type { PdfOutlineNode } from "./queries";
+import { pageOfDest } from "../view/follow";
 
 /** How long a page waits for fonts pdf.js has not handed over yet once its operator list is in. Fonts normally arrive
  *  within milliseconds (the main thread binds the font face after the worker sends it); this only caps a font that never
@@ -127,19 +128,11 @@ export async function loadOutline(doc: PdfDocument, limit = 600): Promise<PdfOut
   let raw: Awaited<ReturnType<PdfDocument["getOutline"]>> = null;
   try { raw = await doc.getOutline(); } catch { return []; }
   let budget = limit;
-  const pageOf = async (dest: string | unknown[] | null): Promise<number | null> => {
-    try {
-      const explicit = typeof dest === "string" ? await doc.getDestination(dest) : dest;
-      const ref = Array.isArray(explicit) ? explicit[0] : null;
-      if (ref === null || ref === undefined) return null;
-      return typeof ref === "number" ? ref + 1 : (await doc.getPageIndex(ref)) + 1;
-    } catch { return null; }
-  };
   const walk = async (nodes: NonNullable<typeof raw>): Promise<PdfOutlineNode[]> => {
     const out: PdfOutlineNode[] = [];
     for (const n of nodes) {
       if (budget-- <= 0) break;
-      out.push({ title: n.title, page: await pageOf(n.dest), ...(n.items?.length ? { items: await walk(n.items) } : {}) });
+      out.push({ title: n.title, page: await pageOfDest(doc, n.dest), ...(n.items?.length ? { items: await walk(n.items) } : {}) });
     }
     return out;
   };

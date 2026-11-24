@@ -1,0 +1,185 @@
+// A link's destination comes from the PDF, so it is untrusted: anything not shaped like a destination, or naming a page
+// the document does not have, resolves to nothing. A good one lands on the point it names, as a fraction of the page box
+// as shown. The fake viewport applies pdf.js's own PageViewport transform; the expected fractions are worked out by hand.
+import { describe, expect, it, vi } from "vitest";
+import { pageOfDest, resolveDest } from "../src/view/follow";
+import type { PdfDocument, PdfPage, PdfViewport } from "../src/pdf";
+
+type Box = [number, number, number, number];
+
+/** pdf.js's `PageViewport` at `scale` for a page box `[x0, y0, x1, y1]` and a total rotation. */
+function viewport(view: Box, scale: number, rotation: number): PdfViewport {
+  const [x0, y0, x1, y1] = view;
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  const [a, b, c, d] = ({ 0: [1, 0, 0, -1], 90: [0, 1, 1, 0], 180: [-1, 0, 0, 1], 270: [0, -1, -1, 0] } as Record<number, number[]>)[rotation]!;
+  const sideways = a === 0;
+  const offX = sideways ? Math.abs(cy - y0) * scale : Math.abs(cx - x0) * scale;
+  const offY = sideways ? Math.abs(cx - x0) * scale : Math.abs(cy - y0) * scale;
+  const width = (sideways ? y1 - y0 : x1 - x0) * scale, height = (sideways ? x1 - x0 : y1 - y0) * scale;
+  const m = [a * scale, b * scale, c * scale, d * scale, offX - a * scale * cx - c * scale * cy, offY - b * scale * cx - d * scale * cy];
+  const at = (x: number, y: number) => [x * m[0]! + y * m[2]! + m[4]!, x * m[1]! + y * m[3]! + m[5]!];
+  return {
+    width, height, scale, rotation,
+    convertToViewportRectangle: ([p, q, r, s]) => [...at(p, q), ...at(r, s)] as Box,
+  };
+}
+
+const fakePage = (n: number, rotate = 0, view: Box = [0, 0, 612, 792]): PdfPage =>
+  ({ pageNumber: n, rotate, getViewport: ({ scale, rotation }: { scale: number; rotation?: number }) => viewport(view, scale, rotation ?? rotate) }) as unknown as PdfPage;
+
+const REF = { num: 12, gen: 0 };
+
+interface Fake {
+  numPages?: number;
+  names?: Record<string, unknown>;
+  pages?: Record<number, PdfPage | "reject">;
+  pageIndex?: (ref: unknown) => Promise<number>;
+  getDestination?: (id: string) => Promise<unknown[] | null>;
+}
+
+function fakeDoc(f: Fake = {}) {
+  const getDestination = vi.fn(f.getDestination ?? (async (id: string) => (f.names?.[id] as unknown[] | undefined) ?? null));
+  const getPageIndex = vi.fn(f.pageIndex ?? (async (ref: unknown) => (ref === REF ? 2 : Promise.reject(new Error("bad ref")))));
+  const getPage = vi.fn(async (n: number) => {
+    const p = f.pages?.[n] ?? fakePage(n);
+    if (p === "reject") throw new Error("broken page");
+    return p;
+  });
+  const doc = { numPages: f.numPages ?? 4, getDestination, getPageIndex, getPage } as unknown as PdfDocument;
+  return { doc, getDestination, getPageIndex, getPage };
+}
+
+const name = (n: string) => ({ name: n });
+
+describe("pageOfDest", () => {
+  it("resolves a named destination through the document", async () => {
+    const { doc, getDestination } = fakeDoc({ names: { chap2: [REF, name("XYZ"), 100, 700, null] } });
+    expect(await pageOfDest(doc, "chap2")).toBe(3);
+    expect(getDestination).toHaveBeenCalledWith("chap2");
+  });
+
+  it("resolves an explicit destination with a ref and with a 0-based page number", async () => {
+    const { doc } = fakeDoc();
+    expect(await pageOfDest(doc, [REF, name("Fit")])).toBe(3);
+    expect(await pageOfDest(doc, [0, name("Fit")])).toBe(1);
+    expect(await pageOfDest(doc, [3, name("Fit")])).toBe(4);
+  });
+
+  it("refuses anything not shaped like a destination", async () => {
+    const { doc, getPageIndex } = fakeDoc();
+    for (const bad of [5, {}, null, undefined, true, [], [null], [-1], [1.5], [NaN], [Infinity], ["0"], [[REF]]]) {
+      expect(await pageOfDest(doc, bad), JSON.stringify(bad)).toBeNull();
+    }
+    expect(getPageIndex).not.toHaveBeenCalledWith(null);
+  });
+
+  it("refuses a name longer than 2048 characters without asking the engine", async () => {
+    const { doc, getDestination } = fakeDoc({ names: { ["n".repeat(2049)]: [0, name("Fit")], ["n".repeat(2048)]: [0, name("Fit")] } });
+    expect(await pageOfDest(doc, "n".repeat(2049))).toBeNull();
+    expect(getDestination).not.toHaveBeenCalled();
+    expect(await pageOfDest(doc, "n".repeat(2048))).toBe(1);
+  });
+
+  it("refuses a lookup that rejects or gives nothing usable", async () => {
+    expect(await pageOfDest(fakeDoc({ getDestination: () => Promise.reject(new Error("no")) }).doc, "x")).toBeNull();
+    expect(await pageOfDest(fakeDoc({ names: {} }).doc, "missing")).toBeNull();
+    expect(await pageOfDest(fakeDoc({ names: { odd: "not an array" as unknown as unknown[] } }).doc, "odd")).toBeNull();
+    expect(await pageOfDest(fakeDoc({ names: { neg: [-1, name("Fit")] } }).doc, "neg")).toBeNull();
+    expect(await pageOfDest(fakeDoc({ pageIndex: () => Promise.reject(new Error("no")) }).doc, [REF])).toBeNull();
+    expect(await pageOfDest(fakeDoc({ pageIndex: async () => 1.5 }).doc, [REF])).toBeNull();
+  });
+
+  it("refuses a page outside 1..numPages", async () => {
+    const { doc } = fakeDoc({ numPages: 4 });
+    expect(await pageOfDest(doc, [4, name("Fit")])).toBeNull();
+    expect(await pageOfDest(doc, [99])).toBeNull();
+    expect(await pageOfDest(fakeDoc({ numPages: 2 }).doc, [REF])).toBeNull(); // the ref is page 3
+    expect(await pageOfDest(fakeDoc({ pageIndex: async () => -1 }).doc, [REF])).toBeNull();
+  });
+});
+
+describe("resolveDest", () => {
+  const at = async (dest: unknown, rotation: 0 | 90 | 180 | 270 = 0, f: Fake = {}) => resolveDest(fakeDoc(f).doc, dest, rotation);
+
+  it("refuses what pageOfDest refuses", async () => {
+    for (const bad of [5, {}, [], [null], [-1], [1.5], [4], "n".repeat(2049)]) {
+      expect(await at(bad), JSON.stringify(bad).slice(0, 20)).toBeNull();
+    }
+    expect(await at("x", 0, { getDestination: () => Promise.reject(new Error("no")) })).toBeNull();
+    expect(await at([REF], 0, { pageIndex: () => Promise.reject(new Error("no")) })).toBeNull();
+  });
+
+  // A 612 x 792 page at reader rotation 0: a PDF point (x, y) shows at (x, 792 - y).
+  it("lands /XYZ on its point, ignoring the zoom", async () => {
+    expect(await at([REF, name("XYZ"), 100, 700, 4])).toEqual({ page: 3, pos: { x: 100 / 612, y: 92 / 792 } });
+  });
+
+  it("lands /FitH and /FitBH on their top at the left edge", async () => {
+    expect(await at([0, name("FitH"), 500])).toEqual({ page: 1, pos: { x: 0, y: 292 / 792 } });
+    expect(await at([0, name("FitBH"), 600])).toEqual({ page: 1, pos: { x: 0, y: 192 / 792 } });
+  });
+
+  it("lands /FitV and /FitBV on their left at the top", async () => {
+    expect(await at([0, name("FitV"), 306])).toEqual({ page: 1, pos: { x: 0.5, y: 0 } });
+    expect(await at([0, name("FitBV"), 153])).toEqual({ page: 1, pos: { x: 0.25, y: 0 } });
+  });
+
+  it("lands /FitR on its top-left corner", async () => {
+    expect(await at([0, name("FitR"), 100, 200, 300, 600])).toEqual({ page: 1, pos: { x: 100 / 612, y: 192 / 792 } });
+  });
+
+  it("lands /Fit, /FitB and an unknown kind on the top of the page", async () => {
+    expect(await at([1, name("Fit")])).toEqual({ page: 2 });
+    expect(await at([1, name("FitB")])).toEqual({ page: 2 });
+    expect(await at([1, name("Zoom"), 100, 700])).toEqual({ page: 2 });
+    expect(await at([1, "XYZ", 100, 700])).toEqual({ page: 2 });
+    expect(await at([1])).toEqual({ page: 2 });
+  });
+
+  it("turns /XYZ with the reader's rotation", async () => {
+    // At 90 the page shows 792 wide and 612 high, and (x, y) shows at (y, x).
+    expect(await at([0, name("XYZ"), 100, 700, null], 90)).toEqual({ page: 1, pos: { x: 700 / 792, y: 100 / 612 } });
+    // At 180, (x, y) shows at (612 - x, y).
+    expect(await at([0, name("XYZ"), 100, 700, null], 180)).toEqual({ page: 1, pos: { x: 512 / 612, y: 700 / 792 } });
+  });
+
+  it("turns /XYZ with the page's own /Rotate, and with both", async () => {
+    const pages = { 1: fakePage(1, 90) };
+    expect(await at([0, name("XYZ"), 100, 700, null], 0, { pages })).toEqual({ page: 1, pos: { x: 700 / 792, y: 100 / 612 } });
+    expect(await at([0, name("XYZ"), 100, 700, null], 90, { pages })).toEqual({ page: 1, pos: { x: 512 / 612, y: 700 / 792 } });
+  });
+
+  it("reads a null or missing coordinate as the page's own left or top edge", async () => {
+    expect(await at([0, name("XYZ"), null, null, null])).toEqual({ page: 1, pos: { x: 0, y: 0 } });
+    expect(await at([0, name("XYZ"), null, 700])).toEqual({ page: 1, pos: { x: 0, y: 92 / 792 } });
+    expect(await at([0, name("XYZ"), 100])).toEqual({ page: 1, pos: { x: 100 / 612, y: 0 } });
+    expect(await at([0, name("FitH"), null])).toEqual({ page: 1, pos: { x: 0, y: 0 } });
+    // A page box that does not start at the origin: its edges are its own, not 0.
+    const pages = { 1: fakePage(1, 0, [10, 20, 622, 812]) };
+    expect(await at([0, name("XYZ"), null, null], 0, { pages })).toEqual({ page: 1, pos: { x: 0, y: 0 } });
+    expect(await at([0, name("XYZ"), 316, null], 0, { pages })).toEqual({ page: 1, pos: { x: 0.5, y: 0 } });
+    // At 90 the page's top edge is the right of the box as shown, its left edge the top.
+    expect(await at([0, name("XYZ"), null, null], 90)).toEqual({ page: 1, pos: { x: 1, y: 0 } });
+  });
+
+  it("gives no point for coordinates that are not finite numbers", async () => {
+    expect(await at([0, name("XYZ"), NaN, 700])).toEqual({ page: 1 });
+    expect(await at([0, name("XYZ"), 100, Infinity])).toEqual({ page: 1 });
+    expect(await at([0, name("FitH"), -Infinity])).toEqual({ page: 1 });
+    expect(await at([0, name("XYZ"), "100", 700])).toEqual({ page: 1 });
+  });
+
+  it("clamps a point outside the page to its box", async () => {
+    expect(await at([0, name("XYZ"), -50, 900])).toEqual({ page: 1, pos: { x: 0, y: 0 } });
+    expect(await at([0, name("XYZ"), 1000, -10])).toEqual({ page: 1, pos: { x: 1, y: 1 } });
+  });
+
+  it("still goes to the page when the page cannot be read", async () => {
+    expect(await at([3, name("XYZ"), 100, 700], 0, { pages: { 4: "reject" } })).toEqual({ page: 4 });
+  });
+
+  it("resolves a named destination to its point", async () => {
+    expect(await at("chap2", 0, { names: { chap2: [REF, name("XYZ"), 100, 700, null] } }))
+      .toEqual({ page: 3, pos: { x: 100 / 612, y: 92 / 792 } });
+  });
+});
