@@ -15,7 +15,7 @@
 // System Chrome is sent SIGTERM about 30 s after launch on this Mac (EVIDENCE.md SH-28), so each phase opens its own
 // Chrome (one window per phase, as a person would). Exit code 0 when every check passed. Results: <out>/reopen-report.json.
 import { mkdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { loadavg, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
@@ -56,6 +56,8 @@ const layoutOf = async (ws) => api("GET", `/api/v1/layout?workspace=${encodeURIC
 const shape = (l) => ({ mode: String(l.mode), apps: (l.panes ?? []).map((p) => p.appId), ids: (l.panes ?? []).map((p) => p.id) });
 
 const pageErrors = [];
+const consoleLines = [];
+const t0 = Date.now();
 let browser;
 /** A new Chrome and one Mini window on the host, ready when the sidebar is. */
 async function openWindow(label) {
@@ -63,15 +65,35 @@ async function openWindow(label) {
   browser = await chromium.launch({ executablePath: CHROME, args: ["--no-sandbox", "--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessSendPreflights,BlockInsecurePrivateNetworkRequests"] });
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   page.on("pageerror", (e) => pageErrors.push(`${label}: ${String(e.message ?? e).slice(0, 300)}`));
+  // Every frame's console and frame changes, kept for the report when a check fails.
+  const at = () => `${((Date.now() - t0) / 1000).toFixed(2)}s ${label}`;
+  page.on("console", (m) => consoleLines.push(`${at()} ${m.type()} ${(m.location()?.url ?? "").replace(host.url, "").slice(0, 90)}: ${m.text().slice(0, 400)}`));
+  page.on("framenavigated", (f) => { if (f !== page.mainFrame()) consoleLines.push(`${at()} frame ${f.url().replace(host.url, "").slice(0, 160)}`); });
+  page.on("framedetached", (f) => consoleLines.push(`${at()} detached ${f.url().replace(host.url, "").slice(0, 160)}`));
   await page.goto(host.url);
   await page.getByRole("complementary", { name: "Sidebar" }).waitFor({ timeout: 30000 });
   return page;
 }
 const shot = (page, name) => page.screenshot({ path: join(out, `reopen-${name}.png`) }).catch(() => {});
 const workspaceButton = (page) => page.getByRole("button", { name: /^Workspace: .*\. Switch workspace$/ }).first();
+// Observed in captured failures (Task 9 fix round 2): under load the workspace menu sometimes closes, or re-renders
+// and detaches, between opening and picking, while the apps of the workspace are still starting. Why it closes is not
+// established (the shell closes menus on blur, Escape, outside press and navigation, ui/kit/src/popup.ts). A person
+// opens it again, and so does this script, at most twice, counting each time in the report (`menuClosedByApp`).
 async function switchTo(page, name) {
-  await workspaceButton(page).click();
-  await page.getByRole("menuitem", { name, exact: true }).click();
+  const item = page.getByRole("menuitem", { name, exact: true });
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await workspaceButton(page).click();
+      await item.click({ timeout: 10000 });
+      break;
+    } catch (e) {
+      const menuGone = (await page.getByRole("menu").count()) === 0;
+      if (!menuGone || attempt >= 3) throw e;
+      report.menuClosedByApp = (report.menuClosedByApp ?? 0) + 1;
+      log(`  note: the workspace menu closed before "${name}" could be picked (focus went to ${await page.evaluate(() => document.activeElement?.getAttribute("title") ?? document.activeElement?.tagName)}); opening it again`);
+    }
+  }
   await until(`the shell shows workspace ${name}`, async () => (await workspaceButton(page).getAttribute("aria-label")) === `Workspace: ${name}. Switch workspace`);
 }
 async function setPanes(page, n) {
@@ -245,6 +267,24 @@ try {
   });
 } catch (e) { failed++; log(`FAIL setup: ${String(e?.stack ?? e).slice(0, 900)}`); report.setupError = String(e?.message ?? e); }
 finally {
+  if (failed) {
+    // What the host holds when something failed: both layouts, the active context, the Editor's remembered tabs
+    // for the active workspace (its own kv, read with its own token), the machine load and every frame's console.
+    const snap = {};
+    const grab = async (k, fn) => { try { snap[k] = await fn(); } catch (e) { snap[k] = `unreadable: ${String(e?.message ?? e).slice(0, 200)}`; } };
+    await grab("contexts", () => api("GET", "/api/v1/contexts"));
+    for (const w of [A, B]) if (w.id) await grab(`layout.${w.name}`, () => layoutOf(w.id));
+    await grab("editorKvActive", async () => {
+      const t = (await api("POST", `/api/v1/apps/${EDITOR}/token`)).token;
+      const kv = (op, args) => fetch(`${host.url}/api/v1/cap/storage.kv/${op}`, { method: "POST", headers: { Authorization: `Bearer ${t}`, "content-type": "application/json" }, body: JSON.stringify(args) }).then((r) => r.json());
+      const keys = (await kv("list", { prefix: "" }))?.keys ?? [];
+      return Object.fromEntries(await Promise.all(keys.map(async (k) => [k, (await kv("get", { key: k }))?.value])));
+    });
+    snap.loadavg = loadavg();
+    report.failureSnapshot = snap;
+    report.console = consoleLines.slice(-400);
+    log(`snapshot: ${JSON.stringify(snap).slice(0, 2000)}`);
+  }
   await browser?.close().catch(() => {});
   await host.close();
 }
