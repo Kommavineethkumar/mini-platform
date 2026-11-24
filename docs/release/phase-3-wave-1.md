@@ -1,6 +1,6 @@
 # Phase 3, first wave: report
 
-**The phase gate has NOT passed.** `bash tools/gate.sh --e2e --binary <mini>` was run three times on 2026-11-24, at HEAD f4910b3c. All three runs exited 1. `tools/e2e/editor.e2e.mjs` failed in all three. Every run also had at least one other failure, and they differed from run to run: run 1 had test, run 2 had cargo-test and terminal, run 3 had health-ui.
+**The phase gate has NOT passed.** The brief requires two consecutive quiet runs of `bash tools/gate.sh --e2e --binary <mini>` that exit 0 from a fresh build. In the six runs on 2026-11-24, only one exited 0: run 6, which came after run 5 exited 1. Runs 1-3 (HEAD f4910b3c) all exited 1, and `tools/e2e/editor.e2e.mjs` failed in all three. Every one of those runs also had at least one other failure, and these differed from run to run: run 1 had test, run 2 had cargo-test and terminal, run 3 had health-ui. Runs 4-6 (HEAD fe462d03, after the editor script fix 1dbbb616) exited 1, 1, 0. The editor script passed in all three. Run 4 failed cargo-test, and run 5 failed cargo-test and health-ui.
 
 Sources: the gate logs are in the Task 10 scratch folder (`scratchpad/t10/run{1,2,3}.out`, `run{1,2,3}-logs/`). The ledger is `.superpowers/sdd/2026-11-23-release-hardening-phase-3/progress.md`. "OI n" means `docs/release/open-items.md` line n.
 
@@ -22,6 +22,51 @@ Sources: the gate logs are in the Task 10 scratch folder (`scratchpad/t10/run{1,
 In every run, `git status` showed only the owner's pre-existing change to `packages/catalog.json`. I did not stage, restore or commit it.
 
 **The two quiet runs disagreed.** Run 2 failed cargo-test, editor and terminal. Run 3 failed editor and health-ui. I have not picked one over the other.
+
+## Gate runs after the Editor script fix
+
+Runs 4-6 were run one after another at HEAD fe462d03 (scratchpad/t10c/run{4,5,6}.out and run{4,5,6}-logs/).
+
+"Fresh" here means `cargo build --locked -p mini` (0 s; the log says "Finished ... in 0.18s", so nothing needed rebuilding) and then `pnpm build` (10 s), both after the last commit. The shared target directory was not cleaned, so this was not a from-clean build.
+
+Before run 4, no helper agents, sampler or monitor of mine were running. A `ps` check found no test, vitest, cargo or e2e process from me or from another session. No foreign process was recorded during the runs.
+
+| | Run 4 | Run 5 | Run 6 |
+|---|---|---|---|
+| Conditions | Quiet: only the gate was running. | Quiet: only the gate was running. | Quiet: only the gate was running. |
+| Time (IST) | 06:19:51 – 06:26:27 | 06:26:27 – 06:32:08 | 06:32:08 – 06:39:54 |
+| Load at start / end (1, 5, 15 min) | 3.85 3.47 4.16 / 5.76 6.89 6.06 | 5.76 6.89 6.06 / 6.81 7.41 6.82 | 6.81 7.41 6.82 / 8.39 8.29 7.74 |
+| Exit code | 1 | 1 | 0 |
+| check-case, typecheck, lint | pass (0, 18, 10 s) | pass (0, 18, 11 s) | pass (0, 19, 13 s) |
+| test | pass 64 s | pass 62 s | pass 66 s |
+| cargo-test | **FAIL** 115 s (engines.rs:251, `history_reports_navigation_and_noop`: "timed out waiting for loaded http://localhost:51635/second") | **FAIL** 43 s (crates/mini-caps/src/tests/vault.rs:102, `create_list_secret_reveal_update_delete`: "4711 leaked into list()") | pass 181 s |
+| browser-test, build, cargo-build, cargo-deny | pass (59, 10, 5, 0 s) | pass (59, 10, 5, 0 s) | pass (58, 10, 5, 0 s) |
+| e2e scripts (26) | 26 pass (editor 8 s) | 25 pass; **health-ui FAIL** 25 s ("Service health" not found within 20 s) | 26 pass |
+| DIRTIED block | none | none | none |
+
+In every run, `git status` showed only the owner's `packages/catalog.json` change.
+
+In run 5, cargo-test stopped at mini-caps, so the engines test did not run there.
+
+The engines failure in run 4 is a timeout on `/second`. That is a later load in the same test than run 2's timeout on `/`.
+
+**Each failing item, run alone 5 times right after run 6** (scratchpad/t10c/alone-*.log; load 6.57 at start, 5.33 at end):
+
+| Item | Alone | Classification |
+|---|---|---|
+| `engines.rs` `history_reports_navigation_and_noop` | 5 of 5 passed | cause not established (failed in gate runs 2 and 4) |
+| `mini-caps` `tests::vault::create_list_secret_reveal_update_delete` | 5 of 5 passed | cause not established. If the failure is real, it is a secrecy fault (a secret value appeared in `list()`). New open item. |
+| `tools/e2e/health-ui.e2e.mjs` | 2 of 5 failed (runs 1 and 2, same 20 s timeout), 3 passed | cause not established. It fails outside the gate too, so gate load is not needed for it. |
+
+I did not investigate these or change anything.
+
+Across all six runs:
+- editor failed in 3 of 6, all of them before the fix.
+- health-ui failed in 2 of 6 (runs 3 and 5).
+- The engines test failed in 2 of the 5 runs that reached it.
+- test (admission-fencing) failed in 1 of 6 (run 1, under load).
+- terminal failed in 1 of 6.
+- vault failed in 1 of 6.
 
 ## Gate reliability
 
