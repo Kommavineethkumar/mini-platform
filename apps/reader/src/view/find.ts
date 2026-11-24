@@ -136,25 +136,34 @@ const insideSurrogatePair = (s: string, i: number) =>
 /** Whether `s` has a combining mark at `i`, past the start of the text. */
 const beforeMark = (s: string, i: number) => i > 0 && i < s.length && isAccentMark(s.charCodeAt(i));
 
-/** A cut before kept text, moved forward (never past `limit`) so it splits neither a surrogate pair nor a letter from its marks. */
+/**
+ * A cut before kept text, moved forward (never past `limit`) so it splits neither a surrogate pair nor a letter from
+ * its marks, and kept text never starts with a mark that stands on its own after white space.
+ */
 function cutBefore(s: string, cut: number, limit: number): number {
   if (insideSurrogatePair(s, cut)) cut++;
-  while (cut < limit && beforeMark(s, cut)) cut++;
+  while (cut < limit && (beforeMark(s, cut) || SPACE.test(s[cut]))) cut++;
   return cut;
 }
 
 /**
  * A cut after kept text, moved back so it splits neither a surrogate pair nor a letter from its marks. A letter with
  * marks is dropped whole; if that would not leave the cut after `floor` (a run of marks longer than the window), the
- * cut stays where it was.
+ * cut stays where it was. Marks that stand on their own after white space are dropped with that white space, unless
+ * the cut is at the end of the text.
  */
 function cutAfter(s: string, cut: number, floor: number): number {
   if (insideSurrogatePair(s, cut)) cut--;
-  if (!beforeMark(s, cut)) return cut;
-  let base = cut - 1;
-  while (base > floor && isAccentMark(s.charCodeAt(base))) base--;
-  if (insideSurrogatePair(s, base)) base--;
-  return base > floor ? base : cut;
+  if (beforeMark(s, cut)) {
+    let base = cut - 1;
+    while (base > floor && isAccentMark(s.charCodeAt(base))) base--;
+    if (insideSurrogatePair(s, base)) base--;
+    if (base > floor) cut = base;
+  }
+  if (cut >= s.length) return cut;
+  let m = cut;
+  while (m - 1 > floor && isAccentMark(s.charCodeAt(m - 1))) m--;
+  return m < cut && m - 1 > floor && SPACE.test(s[m - 1]) ? m - 1 : cut;
 }
 
 /** The match in the original text with up to `SNIPPET_PAD` UTF-16 units each side, and `…` where the page goes on. */

@@ -152,6 +152,26 @@ describe("findInItems: snippets", () => {
     expect(findInItems(one("y " + "z".repeat(199) + "ézzz"), "z".repeat(199) + "ezzz", ANY)[0].snippet).toBe("z".repeat(199) + "…"));
   it("keeps the cut when the accents run past the window", () =>
     expect(findInItems(one("z" + "́".repeat(250)), "z", ANY)[0].snippet).toBe("z" + "́".repeat(199) + "…"));
+  it("does not start the context on a stray accent", () =>
+    expect(findInItems(one("yyyyyyyyyy ́" + "z".repeat(38) + "needle"), "needle", ANY)[0].snippet)
+      .toBe("…" + "z".repeat(38) + "needle"));
+  it("does not end the context on a stray accent", () =>
+    expect(findInItems(one("needle" + "z".repeat(38) + " ́zz"), "needle", ANY)[0].snippet)
+      .toBe("needle" + "z".repeat(38) + "…"));
+  it("does not end a long match on a stray accent", () => {
+    const long = "z".repeat(198) + " ́zz";
+    expect(findInItems(one(long), long, ANY)[0].snippet).toBe("z".repeat(198) + "…");
+  });
+  it("keeps a letter's accent that ends the context", () =>
+    expect(findInItems(one("needle" + "z".repeat(38) + "ézz"), "needle", ANY)[0].snippet)
+      .toBe("needle" + "z".repeat(38) + "é…"));
+  it("does not split a surrogate pair whose accent is at the cut", () =>
+    expect(findInItems(one("needle" + "z".repeat(38) + "\u{1F600}́zz"), "needle", ANY)[0].snippet)
+      .toBe("needle" + "z".repeat(38) + "…"));
+  it("keeps a stray accent at the start of the page", () =>
+    expect(findInItems(one("́ needle"), "needle", ANY)[0].snippet).toBe("́ needle"));
+  it("keeps a stray accent at the end of the page", () =>
+    expect(findInItems(one("needle ́"), "needle", ANY)[0].snippet).toBe("needle ́"));
 });
 
 describe("findInItems: input that is wrong", () => {
