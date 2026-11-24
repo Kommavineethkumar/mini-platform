@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 const mocks = vi.hoisted(() => ({ store: new Map<string, unknown>(), call: vi.fn() }));
-vi.mock("@mini/sdk", () => ({ mini: { context: { workspace: "local:one" }, on: () => () => {}, ui: { setTitle: () => {}, openView: () => {} }, cap: async (_c: string, op: string, a: any) => op === "get" ? { value: mocks.store.get(a.key) } : (mocks.store.set(a.key, a.value), {}), call: mocks.call } }));
+vi.mock("@mini/sdk", () => ({ mini: { context: { workspace: "local:one" }, on: () => () => {}, ui: { setTitle: () => {}, openView: () => {} }, cap: async (_c: string, op: string, a: { key: string; value?: unknown }) => { if (op === "get") return { value: mocks.store.get(a.key) }; mocks.store.set(a.key, a.value); return {}; }, call: mocks.call } }));
 import { App } from "../src/App";
 import { key } from "../src/service";
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as typeof ResizeObserver;

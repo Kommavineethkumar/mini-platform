@@ -505,7 +505,7 @@ const CASES = {
       await frame.getByRole("button", { name: new RegExp(name) }).click({ timeout: 10000 });
       // The secret itself never reaches the app ("Secrets stay in the vault"); the details show the item's metadata.
       const details = frame.getByRole("region", { name: "Item details" });
-      await until("the item's details", async () => { const t = await details.innerText(); return t.includes(name) && t.includes("Secure note"); });
+      await until("the item's details", async () => { const t = (await details.textContent()) ?? ""; return t.includes(name) && t.includes("Secure note"); });
     },
   },
   // Voice keeps the Agent bot it talks to (storage.kv `voice.target`, apps/voice/src/ui/Main.tsx:95). The target
@@ -549,6 +549,7 @@ async function runCase(app, c) {
     if (crashes.length) fail(`page errors: ${crashes.slice(0, 3).join(" | ")}`);
     return { ok: true, errors: errors.slice(0, 10) };
   } catch (e) {
+    // biome-ignore lint/performance/useDomNodeTextContent: the failure report shows the text a person sees, not hidden nodes.
     const text = await shown?.evaluate(() => document.body.innerText.replace(/\s*\n\s*/g, " | ").slice(0, 400)).catch(() => null);
     return { ok: false, phase, error: `${phase}: ${String(e.message ?? e).split("\n").slice(0, 4).join("\n")}${text ? `\nUI: ${text}` : ""}`, errors: errors.slice(0, 10) };
   } finally {
