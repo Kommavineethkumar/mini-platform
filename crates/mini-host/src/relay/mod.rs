@@ -3,6 +3,7 @@ mod config;
 pub(crate) mod credentials;
 mod devices;
 pub mod dns;
+pub mod link;
 mod gateway;
 mod power;
 pub mod provisioning;
