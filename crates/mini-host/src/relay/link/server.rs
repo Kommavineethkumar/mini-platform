@@ -5,7 +5,7 @@
 //! tunnel. The link closes with `4401` once the session is no longer valid.
 use super::{
     hello_message, local_hello, mux, read_hello, ws_encode, LinkStream, ReqHead, ResHead, Role, WsDecoder, WsMessage,
-    LINK_PROTOCOL, MESSAGE_MAX,
+    FRAME_MAX, LINK_PROTOCOL, MESSAGE_MAX, WS_MESSAGE_MAX,
 };
 use crate::{
     relay::rpc::{self, socket_caller, Rpc},
@@ -22,7 +22,14 @@ use axum::{
     Extension, Router,
 };
 use futures_util::{SinkExt, StreamExt};
-use std::{net::SocketAddr, sync::Arc, time::Duration};
+use std::{
+    net::SocketAddr,
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
 use tokio::{
     sync::{mpsc, oneshot},
     task::JoinSet,
@@ -68,6 +75,60 @@ struct Ctx {
     user_agent: Option<HeaderValue>,
     connect: Option<ConnectInfo<SocketAddr>>,
     gateway_port: Option<u16>,
+    /// Bytes of socket messages being reassembled, across all of the link's socket streams.
+    reassembling: Reassembly,
+}
+
+/// The link's budget for partly arrived socket messages. A single message may use all of it (the gateway's own
+/// sockets accept up to `WS_MESSAGE_MAX`); what the budget stops is one peer holding a message's worth per stream.
+#[derive(Default)]
+struct Reassembly {
+    held: AtomicUsize,
+}
+
+impl Reassembly {
+    /// One whole message at the cap, plus the start of the next one in the same chunk.
+    const MAX: usize = WS_MESSAGE_MAX + FRAME_MAX;
+
+    fn take(&self, bytes: usize) -> bool {
+        self.held
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |held| {
+                held.checked_add(bytes).filter(|&total| total <= Self::MAX)
+            })
+            .is_ok()
+    }
+
+    fn give_back(&self, bytes: usize) {
+        self.held.fetch_sub(bytes, Ordering::AcqRel);
+    }
+}
+
+/// A socket stream's share of [`Reassembly`], returned when the stream's pump ends or is aborted.
+struct Held<'a> {
+    budget: &'a Reassembly,
+    bytes: usize,
+}
+
+impl Held<'_> {
+    /// Tracks the decoder's buffer: takes what it grew by, returns what it shrank by. False if the link's budget
+    /// cannot cover the growth.
+    fn track(&mut self, buffered: usize) -> bool {
+        if buffered > self.bytes {
+            if !self.budget.take(buffered - self.bytes) {
+                return false;
+            }
+        } else {
+            self.budget.give_back(self.bytes - buffered);
+        }
+        self.bytes = buffered;
+        true
+    }
+}
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        self.budget.give_back(self.bytes);
+    }
 }
 
 /// `GET /_relay/link`. The guard has already checked the upgrade; this repeats the socket checks `/_relay/rpc` makes
@@ -93,6 +154,7 @@ pub(in crate::relay) async fn upgrade(
         user_agent: socket.user_agent,
         connect: connect.map(|c| c.0),
         gateway_port: rpc.state.relay.gateway_port(),
+        reassembling: Reassembly::default(),
     });
     let (state, hash) = (rpc.state, socket.caller.token_hash);
     ws.max_message_size(LINK_MESSAGE_MAX)
@@ -284,20 +346,27 @@ async fn serve_http(ctx: &Ctx, head: ReqHead, mut stream: LinkStream) {
     let response = loop {
         tokio::select! {
             done = &mut response => break done,
-            chunk = stream.recv(), if body_tx.is_some() => match (chunk, &body_tx) {
-                (Some(Ok(bytes)), Some(tx)) => {
-                    // The handler stopped reading the body: nothing more of it is wanted.
-                    if tx.send(Ok(bytes)).await.is_err() {
+            chunk = stream.recv(), if body_tx.is_some() => {
+                let Some(tx) = &body_tx else { continue };
+                match chunk {
+                    Some(Ok(bytes)) => {
+                        // The handler stopped reading the body: nothing more of it is wanted.
+                        if tx.send(BodyPart::Data(bytes)).await.is_err() {
+                            body_tx = None;
+                        }
+                    }
+                    // `recv` gives `None` only after the peer's `End`: the body is whole.
+                    None => {
+                        let _ = tx.send(BodyPart::End).await;
                         body_tx = None;
                     }
+                    // A reset or a closed link: nobody can get the response, and the handler sees a failed body.
+                    Some(Err(error)) => {
+                        let _ = tx.send(BodyPart::Failed(std::io::Error::other(error.to_string()))).await;
+                        return;
+                    }
                 }
-                (Some(Err(error)), Some(tx)) => {
-                    // The stream is gone, so nobody can get the response: the handler sees a failed body.
-                    let _ = tx.send(Err(std::io::Error::other(error.to_string()))).await;
-                    return;
-                }
-                _ => body_tx = None,
-            },
+            }
         }
     };
     let Ok(response) = response else {
@@ -344,9 +413,28 @@ fn build_request(ctx: &Ctx, head: &ReqHead, body: Body) -> Option<Request> {
     Some(request)
 }
 
-/// The body chunks a stream hands over, as a request body. It ends when the sender is dropped.
-fn body_of(rx: mpsc::Receiver<Result<Bytes, std::io::Error>>) -> Body {
-    Body::from_stream(futures_util::stream::unfold(rx, |mut rx| async move { rx.recv().await.map(|item| (item, rx)) }))
+/// What a stream hands its request body.
+enum BodyPart {
+    Data(Bytes),
+    /// The peer ended the stream: the body is whole.
+    End,
+    Failed(std::io::Error),
+}
+
+/// The body chunks a stream hands over, as a request body. It ends cleanly only on `BodyPart::End`. If the sender
+/// goes away without one (the link dropped, the session was revoked and the stream task aborted), the body fails,
+/// so a handler never takes a cut-off upload for a whole one. `Content-Length` is not passed through, so nothing
+/// else would catch a short body.
+fn body_of(rx: mpsc::Receiver<BodyPart>) -> Body {
+    Body::from_stream(futures_util::stream::unfold(Some(rx), |rx| async move {
+        let mut rx = rx?;
+        match rx.recv().await {
+            Some(BodyPart::Data(bytes)) => Some((Ok(bytes), Some(rx))),
+            Some(BodyPart::End) => None,
+            Some(BodyPart::Failed(error)) => Some((Err(error), None)),
+            None => Some((Err(std::io::Error::other("the stream went away before its body ended")), None)),
+        }
+    }))
 }
 
 async fn serve_socket(ctx: &Ctx, head: ReqHead, mut stream: LinkStream) {
@@ -374,7 +462,7 @@ async fn serve_socket(ctx: &Ctx, head: ReqHead, mut stream: LinkStream) {
         }
         _ => return answer(&mut stream, StatusCode::BAD_GATEWAY).await,
     };
-    pump(upstream, stream).await;
+    pump(upstream, stream, &ctx.reassembling).await;
 }
 
 /// The gateway request for a socket stream: the stream's headers, minus the handshake's own, and the socket's public
@@ -403,20 +491,32 @@ fn socket_request(ctx: &Ctx, port: u16, head: &ReqHead) -> Option<tungstenite::h
 async fn pump(
     upstream: tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>,
     mut stream: LinkStream,
+    budget: &Reassembly,
 ) {
     let (mut up_tx, mut up_rx) = upstream.split();
     let mut decoder = WsDecoder::new();
+    let mut held = Held { budget, bytes: 0 };
     let mut peer_done = false;
     loop {
         tokio::select! {
             chunk = stream.recv(), if !peer_done => match chunk {
                 Some(Ok(bytes)) => {
+                    // The link's other socket streams may be holding part of the budget: past it, this stream ends.
+                    if !held.track(decoder.buffered().saturating_add(bytes.len())) {
+                        stream.reset("socket messages over the link's reassembly budget");
+                        let _ = up_tx.close().await;
+                        return;
+                    }
                     decoder.push(&bytes);
                     loop {
                         let message = match decoder.next_message() {
                             Ok(Some(WsMessage::Text(text))) => tungstenite::Message::Text(text.into()),
                             Ok(Some(WsMessage::Binary(bytes))) => tungstenite::Message::Binary(bytes),
-                            Ok(None) => break,
+                            Ok(None) => {
+                                // Only shrinks here, which always succeeds: hand back what the messages took.
+                                held.track(decoder.buffered());
+                                break;
+                            }
                             Err(error) => {
                                 stream.reset(&error.to_string());
                                 let _ = up_tx.close().await;
@@ -461,7 +561,7 @@ async fn pump(
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Hello, Incoming, LinkError, MuxHandle, PATH};
+    use super::super::{Hello, Incoming, LinkError, MuxHandle, PATH, WS_MESSAGE_MAX};
     use super::*;
     use crate::relay::{
         rpc::tests::{fixture, fixture_with, paired, Fixture, Socket, EVENTS_PATH, FIRST_EVENT, ORIGIN, UPLOAD_PATH},
@@ -650,8 +750,8 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn a_websocket_stream_echoes_through_the_link() {
+    /// The fixture with an echoing terminal at `/api/v1/ws/pty/test`.
+    async fn echo_fixture() -> Fixture {
         let (input, mut input_rx) = tokio::sync::mpsc::unbounded_channel();
         let output = tokio::sync::broadcast::channel(16).0;
         let echo = output.clone();
@@ -660,10 +760,20 @@ mod tests {
                 let _ = echo.send(bytes);
             }
         });
-        let f = fixture_with(|builder| builder.pty(Arc::new(Echo { output, input }))).await;
+        fixture_with(|builder| builder.pty(Arc::new(Echo { output, input }))).await
+    }
+
+    #[tokio::test]
+    async fn a_websocket_stream_echoes_through_the_link() {
+        let f = echo_fixture().await;
         let session = paired(&f, Scope::Full);
         let link = link(&f, &session.token).await;
-        let mut stream = link.handle.open(head("GET", "/api/v1/ws/pty/test", Some(&session.token), true)).await.unwrap();
+        assert!(echoes(&link, &session.token).await.contains("hi"));
+    }
+
+    /// Opens the echoing terminal over `link`, types `echo hi`, and returns the first output.
+    async fn echoes(link: &Link, token: &str) -> String {
+        let mut stream = link.handle.open(head("GET", "/api/v1/ws/pty/test", Some(token), true)).await.unwrap();
         assert_eq!(stream.response().await.unwrap().status, 101);
         stream.send(ws_encode(&WsMessage::Binary(Bytes::from_static(b"echo hi\n"))).unwrap()).await.unwrap();
         let mut decoder = WsDecoder::new();
@@ -677,7 +787,7 @@ mod tests {
         })
         .await
         .expect("the terminal answers");
-        assert!(String::from_utf8_lossy(&heard).contains("hi"), "{heard:?}");
+        String::from_utf8_lossy(&heard).into_owned()
     }
 
     #[tokio::test]
@@ -757,5 +867,145 @@ mod tests {
             }
         });
         assert!(matches!(ended.await.unwrap(), Some(Err(LinkError::Closed))));
+    }
+
+    /// A test route that reads its body to the end and reports how that went.
+    const CUT_PATH: &str = "/api/v1/test-cut-upload";
+
+    /// How the `CUT_PATH` handler's body ended: cleanly or with an error, and the bytes read before that.
+    #[derive(Debug)]
+    struct BodyRead {
+        clean: bool,
+        bytes: usize,
+    }
+
+    /// The fixture with `CUT_PATH`, the bytes its handler has read so far, and each finished read.
+    async fn cut_fixture() -> (Fixture, Arc<std::sync::atomic::AtomicUsize>, mpsc::UnboundedReceiver<BodyRead>) {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let (tx, rx) = mpsc::unbounded_channel();
+        let progress = Arc::new(AtomicUsize::new(0));
+        let seen = progress.clone();
+        let route = axum::routing::post(move |body: Body| async move {
+            let mut data = body.into_data_stream();
+            let mut bytes = 0;
+            let clean = loop {
+                match data.next().await {
+                    Some(Ok(chunk)) => {
+                        bytes += chunk.len();
+                        seen.store(bytes, Ordering::SeqCst);
+                    }
+                    Some(Err(_)) => break false,
+                    None => break true,
+                }
+            };
+            let _ = tx.send(BodyRead { clean, bytes });
+            StatusCode::OK
+        });
+        let f = fixture_with(|builder| builder.extra_routes(Router::new().route(CUT_PATH, route))).await;
+        (f, progress, rx)
+    }
+
+    /// Starts an upload to `CUT_PATH` and returns once the handler has read part of it; the stream is not ended.
+    async fn start_cut_upload(
+        link: &Link,
+        token: &str,
+        progress: &std::sync::atomic::AtomicUsize,
+    ) -> (LinkStream, usize) {
+        let mut stream = link.handle.open(head("POST", CUT_PATH, Some(token), false)).await.unwrap();
+        let sent = 256 * 1024;
+        stream.send(Bytes::from(vec![7u8; sent])).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while progress.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("the handler starts reading the body");
+        (stream, sent)
+    }
+
+    async fn finished_read(reads: &mut mpsc::UnboundedReceiver<BodyRead>) -> BodyRead {
+        tokio::time::timeout(Duration::from_secs(5), reads.recv()).await.expect("the handler finishes").unwrap()
+    }
+
+    #[tokio::test]
+    async fn an_upload_cut_off_by_a_link_drop_fails_the_request() {
+        let (f, progress, mut reads) = cut_fixture().await;
+        let session = paired(&f, Scope::Full);
+        let link = link(&f, &session.token).await;
+        let (_stream, sent) = start_cut_upload(&link, &session.token, &progress).await;
+        link.handle.close();
+        let read = finished_read(&mut reads).await;
+        assert!(!read.clean, "a body cut off by a dropped link must fail, got {read:?}");
+        assert!(read.bytes <= sent, "{read:?}");
+    }
+
+    #[tokio::test]
+    async fn an_upload_cut_off_by_revocation_fails_the_request() {
+        let (f, progress, mut reads) = cut_fixture().await;
+        let session = paired(&f, Scope::Full);
+        let link = link(&f, &session.token).await;
+        let (_stream, sent) = start_cut_upload(&link, &session.token, &progress).await;
+        assert!(f.host.state.relay.sessions.lock().unwrap().revoke(&f.host.state, &session.metadata.id).unwrap());
+        let read = finished_read(&mut reads).await;
+        assert!(!read.clean, "a body cut off by revocation must fail, got {read:?}");
+        assert!(read.bytes <= sent, "{read:?}");
+    }
+
+    #[tokio::test]
+    async fn an_upload_that_is_reset_fails_the_request_and_one_that_ends_is_whole() {
+        let (f, progress, mut reads) = cut_fixture().await;
+        let session = paired(&f, Scope::Full);
+        let link = link(&f, &session.token).await;
+        let (mut stream, _) = start_cut_upload(&link, &session.token, &progress).await;
+        stream.reset("cancelled");
+        assert!(!finished_read(&mut reads).await.clean, "a reset stream's body must fail");
+
+        let (status, _) = request(&link, head("POST", CUT_PATH, Some(&session.token), false), &[1u8; 100_000]).await;
+        assert_eq!(status, 200);
+        let read = finished_read(&mut reads).await;
+        assert!(read.clean && read.bytes == 100_000, "{read:?}");
+    }
+
+    #[tokio::test]
+    async fn a_socket_message_over_the_cap_resets_only_that_stream() {
+        let f = echo_fixture().await;
+        let session = paired(&f, Scope::Full);
+        let link = link(&f, &session.token).await;
+        let mut big = link.handle.open(head("GET", "/api/v1/ws/pty/test", Some(&session.token), true)).await.unwrap();
+        assert_eq!(big.response().await.unwrap().status, 101);
+        // A binary message header announcing one byte over the cap; its body never needs to arrive.
+        let mut header = vec![0x02];
+        header.extend_from_slice(&(WS_MESSAGE_MAX as u32 + 1).to_be_bytes());
+        big.send(Bytes::from(header)).await.unwrap();
+        let ended = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                match big.recv().await {
+                    Some(Ok(_)) => continue,
+                    other => return other,
+                }
+            }
+        });
+        assert!(matches!(ended.await.unwrap(), Some(Err(LinkError::Reset(_)))));
+        assert!(echoes(&link, &session.token).await.contains("hi"));
+    }
+
+    #[test]
+    fn socket_streams_share_one_reassembly_budget_per_link() {
+        let budget = Reassembly::default();
+        let mut first = Held { budget: &budget, bytes: 0 };
+        let mut second = Held { budget: &budget, bytes: 0 };
+        // One whole message at the cap fits on its own.
+        assert!(first.track(WS_MESSAGE_MAX + 5));
+        assert!(!second.track(FRAME_MAX));
+        // A refused growth takes nothing.
+        assert_eq!(second.bytes, 0);
+        // Shrinking hands bytes back to the other streams.
+        assert!(first.track(1));
+        assert!(second.track(FRAME_MAX));
+        drop(first);
+        assert_eq!(budget.held.load(Ordering::Acquire), FRAME_MAX);
+        drop(second);
+        assert_eq!(budget.held.load(Ordering::Acquire), 0);
     }
 }

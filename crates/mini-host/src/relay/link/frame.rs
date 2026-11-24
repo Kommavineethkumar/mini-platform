@@ -336,6 +336,11 @@ impl WsDecoder {
         self.buf.extend_from_slice(chunk);
     }
 
+    /// Bytes held for messages that have not fully arrived.
+    pub fn buffered(&self) -> usize {
+        self.buf.len()
+    }
+
     /// The next complete message, if one has arrived.
     pub fn next_message(&mut self) -> Result<Option<WsMessage>, WsError> {
         let Some(&kind) = self.buf.first() else {
