@@ -94,20 +94,22 @@ export async function printPages(doc: PdfDocument, pages: number[], rotation: Ro
     for (let i = 0; i < pages.length; i++) {
       check();
       const page = await wait(doc.getPage(pages[i]!));
-      check();
-      const viewport = page.getViewport({ scale: PRINT_DPI / 72, rotation: (page.rotate + rotation) % 360 });
-      const out = outputScale(viewport.width, viewport.height, 1);
-      const canvas = document.createElement("canvas");
+      let canvas: HTMLCanvasElement | null = null;
       try {
-        canvas.width = Math.floor(viewport.width * out);
-        canvas.height = Math.floor(viewport.height * out);
-        const ctx = canvas.getContext("2d");
+        check();
+        const viewport = page.getViewport({ scale: PRINT_DPI / 72, rotation: (page.rotate + rotation) % 360 });
+        const out = outputScale(viewport.width, viewport.height, 1);
+        const cv = document.createElement("canvas");
+        canvas = cv;
+        cv.width = Math.floor(viewport.width * out);
+        cv.height = Math.floor(viewport.height * out);
+        const ctx = cv.getContext("2d");
         if (!ctx) throw new Error("no 2d canvas context");
         task = page.render({ canvasContext: ctx, viewport, ...(out !== 1 ? { transform: [out, 0, 0, out, 0, 0] } : {}) });
         await wait(task.promise);
         task = null;
         check();
-        const blob = await wait(new Promise<Blob | null>((res) => canvas.toBlob(res, "image/png")));
+        const blob = await wait(new Promise<Blob | null>((res) => cv.toBlob(res, "image/png")));
         check();
         if (!blob) throw new Error("the page could not be turned into an image");
         const url = URL.createObjectURL(blob);
@@ -127,8 +129,7 @@ export async function printPages(doc: PdfDocument, pages: number[], rotation: Ro
         check();
         sizes.push([viewport.width / (PRINT_DPI / 72), viewport.height / (PRINT_DPI / 72)]);
       } finally {
-        canvas.width = 0;
-        canvas.height = 0;
+        if (canvas) { canvas.width = 0; canvas.height = 0; }
         try { page.cleanup(); } catch { /* the page is gone, or still shared */ }
       }
       o.onProgress(i + 1, pages.length);

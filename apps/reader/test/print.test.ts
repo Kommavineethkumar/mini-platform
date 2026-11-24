@@ -63,6 +63,7 @@ let drawn: Drawn[];
 let getPageCalls: number[];
 let cleanups: number[];
 let hang: boolean;
+let viewportFail: Error | null;
 let tasks: { cancel: ReturnType<typeof vi.fn> }[];
 let blobTypes: (string | undefined)[];
 let renderFail: ((n: number) => unknown) | null;
@@ -73,6 +74,8 @@ let blobNull: boolean;
 let created: string[], revoked: string[];
 let printCalls: number;
 let onPrint: () => void;
+const realCreate = Object.getOwnPropertyDescriptor(URL, "createObjectURL");
+const realRevoke = Object.getOwnPropertyDescriptor(URL, "revokeObjectURL");
 const realPrint = (window as { print?: unknown }).print;
 const imgSrc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src");
 let adds: string[], removes: string[];
@@ -91,6 +94,7 @@ function fakeDoc(sizes: Size[], opts: { onGetPage?(n: number): void; gate?: () =
         rotate,
         cleanup: () => { cleanups.push(n); },
         getViewport: ({ scale, rotation = 0 }: { scale: number; rotation?: number }) => {
+          if (viewportFail) throw viewportFail;
           const turned = (rotation / 90) % 2 === 1;
           return { width: (turned ? h : w) * scale, height: (turned ? w : h) * scale, scale, rotation };
         },
@@ -121,7 +125,7 @@ const bothEvents = () => { fire("beforeprint"); fire("afterprint"); };
 
 beforeEach(() => {
   vi.useFakeTimers();
-  drawn = []; getPageCalls = []; cleanups = []; hang = false; tasks = []; blobTypes = []; renderFail = null; imageMode = () => "load"; held = []; blobNull = false;
+  drawn = []; getPageCalls = []; cleanups = []; hang = false; viewportFail = null; tasks = []; blobTypes = []; renderFail = null; imageMode = () => "load"; held = []; blobNull = false;
   created = []; revoked = []; printCalls = 0; onPrint = bothEvents; adds = []; removes = [];
   let imageIndex = 0;
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (this: HTMLCanvasElement) { return { canvas: this } as never; });
@@ -144,17 +148,24 @@ beforeEach(() => {
   removeSpy = vi.spyOn(window, "removeEventListener").mockImplementation(((t: string, ...rest: unknown[]) => { removes.push(t); return (removeOrig as (...a: unknown[]) => void)(t, ...rest); }) as never);
 });
 
+const restore = (name: string, d: PropertyDescriptor | undefined) => {
+  if (d) Object.defineProperty(URL, name, d); else delete (URL as unknown as Record<string, unknown>)[name];
+};
+
 afterEach(() => {
-  clearPrint();
-  document.querySelectorAll(".print-root").forEach((e) => e.remove());
-  document.body.removeAttribute("data-printing");
-  addSpy.mockRestore(); removeSpy.mockRestore();
-  vi.restoreAllMocks();
-  if (imgSrc) Object.defineProperty(HTMLImageElement.prototype, "src", imgSrc); else delete (HTMLImageElement.prototype as { src?: unknown }).src;
-  (window as { print?: unknown }).print = realPrint;
-  vi.useRealTimers();
-  document.body.innerHTML = "";
-  document.body.removeAttribute("data-printing");
+  try {
+    clearPrint();
+  } finally {
+    document.querySelectorAll(".print-root").forEach((e) => e.remove());
+    document.body.removeAttribute("data-printing");
+    addSpy.mockRestore(); removeSpy.mockRestore();
+    vi.restoreAllMocks();
+    restore("createObjectURL", realCreate); restore("revokeObjectURL", realRevoke);
+    if (imgSrc) Object.defineProperty(HTMLImageElement.prototype, "src", imgSrc); else delete (HTMLImageElement.prototype as { src?: unknown }).src;
+    (window as { print?: unknown }).print = realPrint;
+    vi.useRealTimers();
+    document.body.innerHTML = "";
+  }
 });
 
 describe("printPages: drawing", () => {
@@ -569,7 +580,7 @@ describe("fix round 1", () => {
 });
 
 describe("print engine: test gaps", () => {
-  it("T1: clearPrint() and cancelled() each cancel the pending render task once", async () => {
+  it("T1: clearPrint() cancels the running render task", async () => {
     hang = true;
     const a = asked(run(fakeDoc([LETTER]), [1]));
     await settle();
@@ -578,16 +589,40 @@ describe("print engine: test gaps", () => {
     await settle();
     expect(a()).toBe("cancelled");
     expect(tasks[0]!.cancel).toHaveBeenCalledTimes(1);
-    let cancel = false;
-    const b = asked(run(fakeDoc([LETTER]), [1], 0, { cancelled: () => cancel }));
+    const b = asked(run(fakeDoc([LETTER]), [1]));
     await settle();
     expect(tasks).toHaveLength(2);
-    cancel = true;
     clearPrint();
     await settle();
     expect(b()).toBe("cancelled");
     expect(tasks[1]!.cancel).toHaveBeenCalledTimes(1);
     expect(tasks[0]!.cancel).toHaveBeenCalledTimes(1);
+  });
+  it("T1: cancelled() alone does not cancel a running render; the job ends when that render finishes", async () => {
+    let finish!: () => void;
+    let cancel = false;
+    let rendered = 0;
+    const doc = fakeDoc([LETTER, LETTER]);
+    const inner = doc.getPage.bind(doc);
+    const t = { promise: new Promise<void>((r) => { finish = r; }), cancel: vi.fn() };
+    (doc as { getPage: unknown }).getPage = async (n: number) => {
+      const page = await inner(n) as unknown as { render: () => unknown };
+      page.render = () => { rendered++; return t; };
+      return page;
+    };
+    const state = asked(run(doc, [1, 2], 0, { cancelled: () => cancel }));
+    await settle();
+    expect(rendered).toBe(1);
+    cancel = true;
+    await settle();
+    expect(t.cancel).not.toHaveBeenCalled();
+    expect(state()).toBe("pending");
+    finish();
+    await settle();
+    expect(state()).toBe("cancelled");
+    expect(getPageCalls).toEqual([1]);
+    expect(hasTrace()).toBe(false);
+    expect(allIn()).toEqual(calm);
   });
   it("T2: a cancel that arrives while the image loads ends the job before the next page is fetched", async () => {
     let cancel = false;
@@ -610,9 +645,17 @@ describe("print engine: test gaps", () => {
     await vi.advanceTimersByTimeAsync(PRINT_CHECK_MS + 1);
     expect(u()).toBe("unavailable");
     expect(vi.getTimerCount()).toBe(0);
-    onPrint = () => fire("beforeprint");
-    expect(await run(fakeDoc([LETTER]), [1])).toBe("printed");
+    onPrint = () => {};
+    const p = asked(run(fakeDoc([LETTER]), [1]));
+    await vi.advanceTimersByTimeAsync(100);
+    expect(vi.getTimerCount()).toBe(1);
+    fire("beforeprint");
+    await settle();
+    expect(p()).toBe("printed");
     expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(PRINT_CHECK_MS);
+    expect(p()).toBe("printed");
+    expect(root()).not.toBeNull();
     clearPrint();
     onPrint = () => {};
     const c = asked(run(fakeDoc([LETTER]), [1]));
@@ -642,27 +685,22 @@ describe("print engine: test gaps", () => {
     expect(printCalls).toBe(0);
     expect(hasTrace()).toBe(false);
   });
-  it("T7: no 2d context: every URL revoked, nothing left", async () => {
-    await run(fakeDoc([LETTER, LETTER]), [1, 2]);
-    clearPrint();
-    created = []; revoked = [];
-    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(() => null);
-    await expect(run(fakeDoc([LETTER]), [1])).rejects.toThrow("no 2d canvas context");
-    expect(revoked.sort()).toEqual([...created].sort());
+  it("T7: no 2d context on the second page: the first page's URL is revoked, nothing left", async () => {
+    let calls = 0;
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (this: HTMLCanvasElement) { return (++calls === 2 ? null : { canvas: this }) as never; });
+    await expect(run(fakeDoc([LETTER, LETTER]), [1, 2])).rejects.toThrow("no 2d canvas context");
+    expect(created).toHaveLength(1);
+    expect(revoked).toEqual(created);
     expect(hasTrace()).toBe(false);
     expect(allIn()).toEqual(calm);
   });
-  it("T7: cancelled while a page is fetched: every URL revoked, nothing left", async () => {
-    let release!: () => void;
-    const gate = new Promise<void>((r) => { release = r; });
+  it("T7: cancelled while the second page is fetched: the first page's URL is revoked, nothing left", async () => {
     let cancel = false;
-    const state = asked(run(fakeDoc([LETTER, LETTER], { gate: () => gate }), [1, 2], 0, { cancelled: () => cancel }));
-    await settle();
-    cancel = true;
-    release();
+    const state = asked(run(fakeDoc([LETTER, LETTER], { onGetPage: (n) => { if (n === 2) cancel = true; } }), [1, 2], 0, { cancelled: () => cancel }));
     await settle();
     expect(state()).toBe("cancelled");
-    expect(revoked.sort()).toEqual([...created].sort());
+    expect(created).toHaveLength(1);
+    expect(revoked).toEqual(created);
     expect(hasTrace()).toBe(false);
     expect(allIn()).toEqual(calm);
   });
@@ -695,5 +733,21 @@ describe("print engine: test gaps", () => {
     expect(state()).toBe("cancelled");
     expect(printCalls).toBe(0);
     expect(hasTrace()).toBe(false);
+  });
+  it("S5b: a page fetched when cancelled() turns true is still cleaned up, and nothing is rendered", async () => {
+    let cancel = false;
+    const state = asked(run(fakeDoc([LETTER], { onGetPage: () => { cancel = true; } }), [1], 0, { cancelled: () => cancel }));
+    await settle();
+    expect(state()).toBe("cancelled");
+    expect(cleanups).toEqual([1]);
+    expect(drawn).toHaveLength(0);
+    expect(hasTrace()).toBe(false);
+  });
+  it("S5b: a page whose getViewport throws is cleaned up once and the job rejects with that error", async () => {
+    viewportFail = new Error("bad viewport");
+    await expect(run(fakeDoc([LETTER]), [1])).rejects.toThrow("bad viewport");
+    expect(cleanups).toEqual([1]);
+    expect(hasTrace()).toBe(false);
+    expect(allIn()).toEqual(calm);
   });
 });
