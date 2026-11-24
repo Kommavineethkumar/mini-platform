@@ -161,6 +161,19 @@ describe("putting a pack on the page", () => {
     expect([head.length, attrs.has("data-theme-pack")]).toEqual([0, false]);
   });
 
+  it("marks the root for a pack that docks the rail, and clears the mark with the pack or with a pack that does not", () => {
+    const { doc, attrs } = fakeDoc();
+    const docked = parseThemePack(changed((f) => { f.theme.layout = { sidebar: "rail", switcher: "dock" }; }));
+    if (!docked.ok) throw new Error(docked.errors.join("; "));
+    applyThemePack(docked.pack, doc);
+    expect(attrs.get("data-pack-switcher")).toBe("dock");
+    applyThemePack(pack(nightFile()), doc);
+    expect(attrs.has("data-pack-switcher")).toBe(false);
+    applyThemePack(docked.pack, doc);
+    applyThemePack(null, doc);
+    expect(attrs.has("data-pack-switcher")).toBe(false);
+  });
+
   it("does nothing without a document", () => {
     expect(() => applyThemePack(pack(nightFile()), undefined)).not.toThrow();
   });

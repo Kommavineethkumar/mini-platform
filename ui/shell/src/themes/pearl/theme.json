@@ -6,7 +6,8 @@
     "material": "solid",
     "radius": 1.35,
     "layout": {
-      "sidebar": "hidden"
+      "sidebar": "rail",
+      "switcher": "dock"
     },
     "tokens": {
       "light": {

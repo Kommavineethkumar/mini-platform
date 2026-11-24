@@ -33,9 +33,16 @@ export interface PackPalette {
  * Tier 2, first part: where the shell's own pieces sit, said in the choices Settings already offers. A pack names only the
  * ones it cares about. They are applied once, when a person chooses the pack (state/packLayout.ts), and stay theirs to change.
  */
-export interface PackLayout { sidebar?: PackSidebar; density?: PackDensity }
+export interface PackLayout { sidebar?: PackSidebar; density?: PackDensity; switcher?: PackSwitcher }
 export const PACK_SIDEBARS = ["full", "rail", "hidden"] as const;
 export type PackSidebar = (typeof PACK_SIDEBARS)[number];
+/**
+ * Where the sidebar's rail is drawn: down the side, or as a dock along the bottom edge. Unlike `sidebar` and `density` this
+ * has no setting of its own, so it holds for as long as the pack is on, and only while the sidebar is a rail: the full
+ * sidebar and the hidden one are drawn as ever, and the person's own choice of those still wins.
+ */
+export const PACK_SWITCHERS = ["side", "dock"] as const;
+export type PackSwitcher = (typeof PACK_SWITCHERS)[number];
 export const PACK_DENSITIES = ["comfortable", "compact"] as const;
 export type PackDensity = (typeof PACK_DENSITIES)[number];
 export interface ThemePack { id: string; name: string; material: PackMaterial; radius: number; layout: PackLayout; /** The pack’s own stylesheet as written (tier 3), already checked; "" for none. */ style: string; light: PackPalette; dark: PackPalette }
@@ -152,6 +159,7 @@ function readLayout(raw: unknown, errors: string[]): PackLayout {
   for (const [k, v] of Object.entries(raw)) {
     if (k === "sidebar") { if ((PACK_SIDEBARS as readonly unknown[]).includes(v)) out.sidebar = v as PackSidebar; else errors.push(`layout.sidebar must be one of ${PACK_SIDEBARS.join(", ")}`); }
     else if (k === "density") { if ((PACK_DENSITIES as readonly unknown[]).includes(v)) out.density = v as PackDensity; else errors.push(`layout.density must be one of ${PACK_DENSITIES.join(", ")}`); }
+    else if (k === "switcher") { if ((PACK_SWITCHERS as readonly unknown[]).includes(v)) out.switcher = v as PackSwitcher; else errors.push(`layout.switcher must be one of ${PACK_SWITCHERS.join(", ")}`); }
     else errors.push(`layout.${k} is not a part a pack can place`);
   }
   return out;
@@ -220,10 +228,13 @@ export function applyThemePack(pack: ThemePack | null, doc: Document | undefined
   const root = doc?.documentElement;
   if (!doc || !root || typeof root.setAttribute !== "function" || typeof doc.getElementById !== "function") return; // a stubbed DOM (node tests, workers): nothing to mark
   let style = doc.getElementById(PACK_STYLE_ID);
-  if (!pack) { style?.remove(); root.removeAttribute("data-theme-pack"); return; }
+  if (!pack) { style?.remove(); root.removeAttribute("data-theme-pack"); root.removeAttribute("data-pack-switcher"); return; }
   if (!style) { style = doc.createElement("style"); style.id = PACK_STYLE_ID; doc.head.appendChild(style); }
   style.textContent = themePackCss(pack);
   root.setAttribute("data-theme-pack", pack.id);
+  // The placements the shell draws itself (sidebar.css) read this; "side" is how it is drawn with no mark at all.
+  if (pack.layout.switcher === "dock") root.setAttribute("data-pack-switcher", "dock");
+  else root.removeAttribute("data-pack-switcher");
 }
 
 function builtin(raw: unknown, file: string): ThemePack {
