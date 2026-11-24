@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { COLLAB_LIMITS, type WireOp } from "@mini/types";
 import { createCollabRoom, mergeFields } from "../src/collab";
 import { MiniApiError } from "../src/errors";
-import { fakeCollabDriver, fakeCollabHost, teamScope, tick } from "./harness";
+import { fakeCollabDriver, fakeCollabHost, fakeKv, personalScope, teamScope, tick } from "./harness";
 
 type Shape = { x: number; y: number; w: number; fill: string };
 const KEY = "j:acc_1/org_1/ws_1/prj_1";
@@ -131,6 +131,74 @@ describe("canvas edits", () => {
     expect(conflicts).toEqual([]);
     expect(portal.entries["a:1"].value).toEqual(shape({ x: 7, fill: "danger" }));
     expect(a.get("a:1")?.value).toEqual(shape({ x: 7, fill: "danger" }));
+    a.close();
+  });
+
+  // Task 10b (AP-15): Canvas places a text box (a create) and writes the pasted text (an update with `base`) at once.
+  it("one author's update sent before their own create is acknowledged is kept, with no conflict (personal room)", async () => {
+    const kv = fakeKv("ws_1");
+    const room = await createCollabRoom<Shape>(fakeCollabHost(personalScope("ws_1"), { kv }).host, "canvas");
+    const conflicts: unknown[] = [];
+    room.subscribe("conflict", (e) => conflicts.push(e));
+    const create = room.batch([{ op: "set", id: "a:1", value: shape(), ifSeq: 0 }]);
+    const update = room.batch([{ op: "set", id: "a:1", value: shape({ fill: "pasted" }), base: shape() }]);
+    await expect(Promise.all([create, update])).resolves.toBeDefined();
+    await tick();
+    expect(conflicts).toEqual([]);
+    expect(room.get("a:1")).toMatchObject({ value: shape({ fill: "pasted" }), seq: 2 });
+    expect(room.get("a:1")?.pending).toBeUndefined();
+    expect(kv.store.get("collab/v1/p/canvas/e/a:1")).toMatchObject({ value: shape({ fill: "pasted" }) });
+    room.close();
+  });
+
+  it("a write from elsewhere that lands between my create and my update is still a conflict (personal room)", async () => {
+    const kv = fakeKv("ws_1");
+    const h = fakeCollabHost(personalScope("ws_1"), { kv });
+    const room = await createCollabRoom<Shape>(h.host, "canvas");
+    const conflicts: { theirs?: { by?: string } }[] = [];
+    room.subscribe("conflict", (e) => conflicts.push(e as never));
+    // The person's other window writes the shape just after my create is stored (on the create's meta write).
+    const set = kv.set.bind(kv);
+    let other = true;
+    kv.set = async (key: string, value: unknown, ws?: string) => {
+      await set(key, value, ws);
+      if (other && key === "collab/v1/p/canvas/meta") {
+        other = false;
+        h.local("canvas", "p:ws_1", { k: "ops", head: 2, session: "s_other", ops: [{ op: "set", id: "a:1", value: shape({ fill: "other" }), seq: 2, by: "usr_other", at: 2 }] });
+      }
+    };
+    const create = room.batch([{ op: "set", id: "a:1", value: shape(), ifSeq: 0 }]);
+    const update = room.batch([{ op: "set", id: "a:1", value: shape({ fill: "pasted" }), base: shape() }]).then(() => true, () => false);
+    await create;
+    expect(await update).toBe(false);
+    await tick();
+    expect(conflicts).toHaveLength(1);
+    expect(conflicts).toMatchObject([{ theirs: { by: "usr_other" } }]);
+    expect(room.get("a:1")?.value).toEqual(shape({ fill: "other" }));
+    room.close();
+  });
+
+  it("another person's write to the same property between my create and my update is still a conflict (team room)", async () => {
+    const portal = mergingPortal();
+    const a = await createCollabRoom<Shape>(portal.host("Asha").host, "canvas", { presenceMs: 0 });
+    const conflicts: unknown[] = [];
+    a.subscribe("conflict", (e) => conflicts.push(e));
+    let release!: () => void, releaseUpdate!: () => void;
+    portal.gate = new Promise<void>((r) => { release = r; });
+    const create = a.batch([{ op: "set", id: "a:1", value: shape(), ifSeq: 0 }]);
+    const update = a.batch([{ op: "set", id: "a:1", value: shape({ fill: "pasted" }), base: shape() }]).then(() => true, () => false);
+    await tick();
+    // The create lands; the update waits behind a second gate while Ben changes the same property.
+    const held = new Promise<void>((r) => { releaseUpdate = r; });
+    release();
+    portal.gate = held;
+    await create;
+    portal.write("a:1", shape({ fill: "ben" }));
+    releaseUpdate();
+    expect(await update).toBe(false);
+    await tick();
+    expect(conflicts).toHaveLength(1);
+    expect(portal.entries["a:1"].value).toEqual(shape({ fill: "ben" }));
     a.close();
   });
 

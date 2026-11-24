@@ -352,12 +352,29 @@ const CASES = {
       await frame.getByLabel("Text", { exact: true }).pressSequentially(text, { delay: 20 });
       await frame.getByLabel("Text", { exact: true }).press("Escape");
       await canvasLayer(frame, text);
+      // Task 10b: a second box gets its text pasted with the real clipboard the moment it is placed. The box's create was
+      // still in flight when the text was sent, and the personal room refused the text as a conflict with the create.
+      const pasted = token("Pasted text");
+      await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+      await page.evaluate((t) => navigator.clipboard.writeText(t), pasted);
+      await frame.getByRole("tablist", { name: "Tool" }).getByRole("tab", { name: "Text" }).click();
+      await page.mouse.click(box.x + 200, box.y + 400);
+      await frame.getByLabel("Text", { exact: true }).press("ControlOrMeta+V");
+      await frame.getByLabel("Text", { exact: true }).press("Escape");
+      await canvasLayer(frame, pasted);
+      await page.waitForTimeout(1500); // the conflict toast came after the refused send, about a second later
+      const toast = (await frame.evaluate(() => document.body.textContent ?? "")).match(/Someone changed[^.]*\./);
+      if (toast) throw new Error(`pasting into a new text box showed a conflict: "${toast[0]}"`);
+      await canvasLayer(frame, pasted);
       // A second view of the app reads the room from the host: the text is stored, not only drawn.
-      await canvasLayer((await reader()).frame, text);
-      return { text };
+      const second = (await reader()).frame;
+      await canvasLayer(second, text);
+      await canvasLayer(second, pasted);
+      return { text, pasted };
     },
-    async check({ frame }, { text }) {
+    async check({ frame }, { text, pasted }) {
       await canvasLayer(frame, text);
+      await canvasLayer(frame, pasted);
     },
   },
   "dev.mini.teamboard": {

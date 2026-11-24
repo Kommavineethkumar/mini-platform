@@ -905,8 +905,11 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
   const pending = new Map<string, WireOp>();
   /** Batched sets the portal is to merge against `base`, with the `acks` count when each was prepared. */
   const merging = new WeakMap<WireOp, number>();
-  /** Per entry key, my last write the portal applied, as I sent it (not as merged), numbered by `acks`. */
-  const acked = new Map<string, { value: unknown; n: number }>();
+  /**
+   * Per entry key, my last write the portal applied, as I sent it (not as merged), numbered by `acks`. `seq` is the
+   * seq it was stored at, kept only when it was stored as sent (not merged), so what is stored there is exactly `value`.
+   */
+  const acked = new Map<string, { value: unknown; n: number; seq?: number }>();
   let acks = 0;
   const overlayE = new Map<string, T>(), overlayA = new Map<string, A>();
   const overlayPrefix = `collab/v1/o/${scope.key}/${name}`;
@@ -1169,7 +1172,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
       if (seq !== undefined) {
         op.seq = seq;
         const accepted = res.applied.find(a => a.i === i);
-        if (op.op === "set") acked.set(k, { value: op.value, n: ++acks });
+        if (op.op === "set") acked.set(k, { value: op.value, n: ++acks, ...(accepted?.value === undefined ? { seq } : {}) });
         if (op.op === "set" && accepted?.value !== undefined) op.value = accepted.value;
         // A later edit of this key made while this one was in flight waits in the queue on this one's base: move it on.
         const next = pending.get(k);
@@ -1214,7 +1217,12 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
     const since = merging.get(op);
     if (op.op !== "set" || since === undefined) return;
     const last = acked.get(opKey(op));
-    if (last && last.n > since) op.base = last.value;
+    if (!last || last.n <= since) return;
+    op.base = last.value;
+    // And compare against it. A personal room has no portal to merge on a mismatch: there, the `ifSeq` read before my
+    // own earlier write landed (0 for a create still in flight, AP-15) refused this write as a conflict with myself.
+    // Anyone else's write after mine moves the entry past `last.seq`, so it is still caught (merged by a portal).
+    if (last.seq !== undefined) op.ifSeq = last.seq;
   }
 
   /** Show the ops at once, then send them in order behind any earlier write. */
