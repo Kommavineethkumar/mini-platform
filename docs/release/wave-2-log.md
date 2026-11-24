@@ -163,3 +163,38 @@ Task 5's report had no gate result. Task 6 ran `bash tools/gate.sh --fast` once 
 | 1 | 19:23:15 | 19:28:38 | 15.18 14.54 15.81 | 7.40 11.75 14.35 | 1 | `test` (65 s): `apps/browser` `src/viewHandoff.startup.test.ts` "applies hand-offs queued before the listener existed after the init params, in order, answering each only once applied" |
 
 Steps: check-case, typecheck, lint, cargo-test (211 s) passed; `test` failed. The failure: `AssertionError: expected [ [ 'h0', { received: true, …(1) } ] ] to deeply equal [ …(2) ]` at `viewHandoff.startup.test.ts:58:96`: all three params had been applied (line 56 passed), but only `h0` had been answered when the test looked, 40 ms after wiring the listener; `h1` was missing. The other 1064 `apps/browser` tests passed. This is one of the tests Task 6 covers (open-items line 69). One run only; it was not re-run before Task 6's changes. Logs: the scratchpad's `t6logs/gate0.log` and `t6logs/gate0-steps/`.
+
+## Task 6: Intermittent Rust and browser-test failures (2026-11-24)
+
+Where the tests really are (the brief's lines had drifted): `crates/mini-host/tests/schedule.rs:181` `set_list_fire_and_record_activity` (the failing assertion is now line 212); `crates/mini-host/tests/engines.rs:938` `frames_report_the_real_size_of_the_picture_at_a_display_scale_of_two` and `:1175` `create_binds_header_reports_navigation_failure_and_updates_inspector_title`; `crates/mini-caps/src/git.rs:985` `worktrees_are_created_listed_and_removed` (a unit test, not in `tests/`); `apps/browser/src/viewHandoff.startup.test.ts` (in `src/`, not `test/`).
+
+Every batch ran one test at a time from a frozen copy of the test binary (Rust) or `pnpm exec vitest run <file>` (browser). "Beside the gate" means one `bash tools/gate.sh --fast` started with the batch; all six such gates exited 0.
+
+| Test | Batch | Runs | Passed | Failed | Slowest | Load at start | Load at end |
+|---|---|---|---|---|---|---|---|
+| schedule | alone | 30 | 30 | 0 | 0.122 s | 3.15 9.48 13.27 | 3.22 9.39 13.21 |
+| schedule | beside the gate | 30 | 30 | 0 | 0.167 s | 22.79 12.93 14.22 | 22.79 12.93 14.22 |
+| schedule (fixed) | alone | 30 | 30 | 0 | 0.113 s | 6.95 12.42 12.65 | 6.64 12.26 12.59 |
+| engines frames | alone | 30 | 30 | 0 | 0.911 s | 5.76 9.56 12.57 | 6.89 9.60 12.53 |
+| engines frames | beside the gate | 30 | 30 | 0 | 1.351 s | 18.14 11.76 13.10 | 29.42 15.01 14.23 |
+| engines inspector title | alone | 30 | 30 | 0 | 0.961 s | 8.14 11.47 12.91 | 7.60 11.19 12.78 |
+| engines inspector title | beside the gate | 30 | 30 | 0 | 1.601 s | 20.04 13.50 13.50 | 27.70 15.90 14.36 |
+| whole engines suite (both tests inside) | alone | 30 | 30 | 0 | 10.453 s | 4.35 8.83 11.33 | 14.58 14.48 13.35 |
+| mini-caps worktrees | alone | 30 | 30 | 0 | 0.248 s | 9.91 12.61 13.26 | 9.12 12.40 13.18 |
+| mini-caps worktrees | beside the gate | 30 | 30 | 0 | 0.627 s | 24.92 15.36 14.17 | 28.04 16.54 14.62 |
+| viewHandoff | alone | 30 | 30 | 0 | 1.226 s | 6.68 11.22 12.71 | 6.65 10.74 12.48 |
+| viewHandoff | beside the gate | 30 | 30 | 0 | 2.607 s | 20.37 13.11 13.20 | 17.80 13.64 13.40 |
+| viewHandoff (fixed) | alone | 30 | 30 | 0 | 1.022 s | 5.12 10.54 11.91 | 4.55 9.88 11.62 |
+| viewHandoff (fixed) | beside the gate | 30 | 30 | 0 | 2.500 s | 23.59 13.30 12.71 | 21.23 14.37 13.15 |
+
+No batch failed. The only failure seen during Task 6 is the viewHandoff one in the gate run above (Task 5 gate result).
+
+**schedule: cause established, fixed (test only).** The clock cannot be injected: `mini_contract::now_ms()` reads `SystemTime::now()` and has no test seam. The zone can be chosen, which gives the same control. With `r2` at "weekdays 08:30" and a zone that puts the local time at 08:29 on a weekday, the unchanged test fails at once, with the recorded message: `panicked at crates/mini-host/tests/schedule.rs:212:5`, `left: 2`, `right: 1`. Both schedules are due at `next`, so `run_schedules(next)` runs two. Fix: `r2`'s zone is now computed from the clock so that it is about 20:30 there, which puts 08:30 about 12 hours away from `next` whatever the time. All the test's assertions are unchanged.
+
+**viewHandoff: cause established, fixed (test only).** After wiring the listener, the test waited a flat `tick(40)`. The work it waited for is a chain: the init params (a 3 ms timer), then for `h0` and then `h1`: a KV read, a 3 ms timer, a KV read and write, and the answer posted back through the `MessageChannel`. With the machine idle, a `tick(12)` still passes; `tick(9)` fails with the gate's message word for word (`expected [ [ 'h0', { received: true, …(1) } ] ] to deeply equal [ …(2) ]`), and `tick(6)` and `tick(3)` fail earlier (`log` is `[a, b]` and `[a]`). At gate load the chain ran past 40 ms. The race: a fixed time against the last answer's arrival. Fix: `vi.waitFor` waits until two answers have arrived (5 s cap); the exact assertions after it are unchanged. No product code changed.
+
+**engines frames, engines inspector title, mini-caps worktrees: not reproduced, bounded known issues; tests unchanged and not ignored.** Each had 0 failures in 60 runs (90 for the two engines tests, counting the whole-suite batch). Before: 1 in 30 each for the two engines tests (Task 11a, under load). The worktrees test failed once in Task 9's gate. The ledger does not say how many gate runs Task 9 made. It passed in Task 10's six gate runs and in these 60, plus the six gates run here.
+
+**Checks:** `cargo test -p mini-host --test schedule --locked`: 3 passed. `pnpm typecheck` in `apps/browser`: exit 0. `pnpm lint` in `apps/browser` did not run: it needs JDK 17 and this machine has 11. The gate's own lint step is what counts here. `cargo clippy -p mini-host --tests -- -D warnings` fails in `mini-contract` (8 errors, such as `too_many_arguments`), a crate this task did not touch; that is not the project's check.
+
+**Rows changed:** open-items.md line 69 (viewHandoff fixed; worktrees a bounded known issue), line 75 (fixed, cause confirmed by forcing the zone), line 76 (bounded known issue). Logs: the scratchpad's `t6logs/` (`*.summary`, `*.runs`, `*.cur.log`, `gatelogs.*`).
