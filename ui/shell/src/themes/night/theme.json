@@ -1,0 +1,35 @@
+{
+  "kind": "pack",
+  "theme": {
+    "id": "night",
+    "name": "Night",
+    "material": "solid",
+    "radius": 1,
+    "tokens": {
+      "light": {
+        "ground": "#eaeff5",
+        "raised": "#f6f9fc",
+        "ink": "#212b3d",
+        "muted": "#47546a",
+        "faint": "#5a6780",
+        "accent": "#1d4ed8",
+        "on-accent": "#ffffff",
+        "x-dim": "#566278",
+        "x-lamp": "#1d4ed8",
+        "x-lamp-hot": "#5b86f5"
+      },
+      "dark": {
+        "ground": "#07080c",
+        "raised": "#0e1017",
+        "ink": "#e1e5ee",
+        "muted": "#a7aebf",
+        "faint": "#838b9e",
+        "accent": "#7cc8ff",
+        "on-accent": "#04101a",
+        "x-dim": "#7a8399",
+        "x-lamp": "#7cc8ff",
+        "x-lamp-hot": "#e0f4ff"
+      }
+    }
+  }
+}

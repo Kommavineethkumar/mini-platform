@@ -1,0 +1,187 @@
+// Theme packs, tier 1 (ui/mock/THEME-FORMAT.md, ui/mock/TOKEN-MAP.md): a `theme.json` gives colours for the kit's existing
+// tokens in light and in dark, one radius scale, and whether its ground is solid. Nothing in a pack is CSS or script: every
+// value is checked by type here, the stylesheet is written by this module, and a pack that is hard to read is refused with
+// the failing pair named.
+//
+// "Theme" already means light or dark in the shell (`themePref`), and a Look (state/looks.ts) is a set of existing settings.
+// A pack is neither: it changes what the tokens are. It leaves three things to the person:
+//   - the accent: a pack's accent is a default, used only while Settings › Appearance has the accent on System;
+//   - Increase contrast: the kit's stronger greys win over the pack's `muted` and `faint`;
+//   - Liquid Glass: a pack that says `"material": "any"` keeps its surfaces out of the way of the glass.
+// Leaf module: it imports no store, so the store can import it.
+import { signal } from "@preact/signals";
+import { blendOver, contrastRatio, parseColor, relativeLuminance, type Rgb } from "@mini/kit";
+import night from "../themes/night/theme.json";
+
+export type PackMode = "light" | "dark";
+export type PackMaterial = "solid" | "any";
+/** One mode's colours, as they are after reading: every surface is present (given or derived), `x` holds the pack's own. */
+export interface PackPalette {
+  ground: string; raised: string; raised2: string; desk: string; side: string; wash: string; field: string;
+  ink: string; ink2: string; muted: string; faint: string;
+  accent: string | null; onAccent: string | null;
+  x: Record<string, string>;
+}
+export interface ThemePack { id: string; name: string; material: PackMaterial; radius: number; light: PackPalette; dark: PackPalette }
+export type PackResult = { ok: true; pack: ThemePack } | { ok: false; errors: string[] };
+
+export const PACK_ID = /^[a-z][a-z0-9-]{1,30}$/;
+export const PACK_NAME_MAX = 40;
+export const PACK_RADIUS_MAX = 1.5;
+/** A pack's own tokens: `x-lamp` becomes `--x-lamp`. At most this many per mode. */
+export const PACK_OWN = /^x-[a-z][a-z0-9-]{0,30}$/;
+export const PACK_OWN_MAX = 24;
+/** Text a person reads (4.5:1) and marks they only need to find (3:1), as the kit's own contrast tests ask. */
+export const PACK_TEXT_MIN = 4.5;
+export const PACK_MARK_MIN = 3;
+
+const REQUIRED = ["ground", "raised", "ink", "muted", "faint"] as const;
+const OPTIONAL = ["raised2", "desk", "side", "wash", "field", "accent", "on-accent"] as const;
+const KNOWN = new Set<string>([...REQUIRED, ...OPTIONAL]);
+// Only plain hex: it cannot carry a `url()`, a `var()` or a closing brace into the stylesheet.
+const OPAQUE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+const WITH_ALPHA = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+/** The kit's radii in px (ui/kit/src/tokens.css), which a pack's one `radius` number scales. */
+const RADII: readonly (readonly [string, number])[] = [["xs", 4], ["sm", 6], ["md", 8], ["lg", 10], ["xl", 12], ["2xl", 14]];
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const rgb = (hex: string): Rgb => { const c = parseColor(hex); if (!c) throw new Error(`${hex} is not a colour`); return c.rgb; };
+const hex = (c: Rgb): string => `#${c.map((n) => Math.round(n * 255).toString(16).padStart(2, "0")).join("")}`; // the kit's channels run 0 to 1
+/** `a` moved `t` of the way towards `b`. */
+const mix = (a: string, b: string, t: number): string => hex(blendOver(rgb(b), t, rgb(a)));
+
+function readPalette(raw: unknown, mode: PackMode, errors: string[]): PackPalette | null {
+  if (!isObj(raw)) { errors.push(`tokens.${mode} is missing`); return null; }
+  const before = errors.length;
+  const given: Record<string, string> = {};
+  const x: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    const own = PACK_OWN.test(k);
+    if (!own && !KNOWN.has(k)) { errors.push(`tokens.${mode}.${k} is not a token a pack can set`); continue; }
+    if (typeof v !== "string" || !(own ? WITH_ALPHA : OPAQUE).test(v)) { errors.push(`tokens.${mode}.${k} must be a hex colour${own ? "" : " with no transparency"}`); continue; }
+    if (own) x[k] = v.toLowerCase(); else given[k] = v.toLowerCase();
+  }
+  for (const k of REQUIRED) if (!(k in raw)) errors.push(`tokens.${mode}.${k} is missing`);
+  if (Object.keys(x).length > PACK_OWN_MAX) errors.push(`tokens.${mode} has more than ${PACK_OWN_MAX} tokens of its own`);
+  if (("accent" in given) !== ("on-accent" in given)) errors.push(`tokens.${mode} must give accent and on-accent together`);
+  if (errors.length > before) return null;
+  const { ground, raised, ink, muted, faint } = given as Record<(typeof REQUIRED)[number], string>;
+  return {
+    ground, raised, ink, muted, faint,
+    raised2: given.raised2 ?? mix(raised, ink, 0.03),
+    desk: given.desk ?? mix(ground, ink, 0.08),
+    side: given.side ?? mix(ground, ink, 0.04),
+    wash: given.wash ?? mix(ground, ink, 0.04),
+    field: given.field ?? raised,
+    ink2: mix(ink, ground, 0.08),
+    accent: given.accent ?? null, onAccent: given["on-accent"] ?? null,
+    x,
+  };
+}
+
+/** Every pair a person has to read, checked on every surface it can sit on. */
+function checkContrast(p: PackPalette, mode: PackMode, errors: string[]): void {
+  const surfaces: (keyof PackPalette)[] = ["ground", "raised", "raised2", "desk", "side", "wash", "field"];
+  const need = (fg: string, fgName: string, bg: string, bgName: string, min: number) => {
+    const r = contrastRatio(fg, bg);
+    if (r < min) errors.push(`${mode}: ${fgName} ${fg} on ${bgName} ${bg} is ${r.toFixed(2)}:1, and it needs ${min}:1`);
+  };
+  const dark = relativeLuminance(rgb(p.ground)) < relativeLuminance(rgb(p.ink));
+  if (dark !== (mode === "dark")) errors.push(`${mode}: the ground must be ${mode === "dark" ? "darker" : "lighter"} than the ink`);
+  for (const s of surfaces) {
+    const bg = p[s] as string;
+    need(p.ink, "ink", bg, s, PACK_TEXT_MIN);
+    need(p.ink2, "ink2", bg, s, PACK_TEXT_MIN);
+    need(p.muted, "muted", bg, s, PACK_TEXT_MIN);
+    need(p.faint, "faint", bg, s, PACK_MARK_MIN);
+  }
+  if (p.accent && p.onAccent) {
+    need(p.onAccent, "on-accent", p.accent, "accent", PACK_TEXT_MIN);
+    need(p.accent, "accent", p.ground, "ground", PACK_MARK_MIN);
+    need(p.accent, "accent", p.raised, "raised", PACK_MARK_MIN);
+  }
+}
+
+/** Read a `theme.json`. Anything unknown is an error, not ignored: a pack that is accepted does all it says. */
+export function parseThemePack(raw: unknown): PackResult {
+  const errors: string[] = [];
+  if (!isObj(raw) || raw.kind !== "pack" || !isObj(raw.theme)) return { ok: false, errors: ['a theme file is { "kind": "pack", "theme": { … } }'] };
+  const t = raw.theme;
+  for (const k of Object.keys(t)) if (!["id", "name", "material", "radius", "tokens"].includes(k)) errors.push(`theme.${k} is not part of tier 1`);
+  const id = typeof t.id === "string" && PACK_ID.test(t.id) ? t.id : null;
+  if (!id) errors.push("theme.id must be lower-case letters, digits and hyphens, starting with a letter");
+  const name = typeof t.name === "string" ? t.name.trim() : "";
+  if (!name || name.length > PACK_NAME_MAX) errors.push(`theme.name must be 1 to ${PACK_NAME_MAX} characters`);
+  const material = t.material === undefined ? "solid" : t.material;
+  if (material !== "solid" && material !== "any") errors.push('theme.material must be "solid" or "any"');
+  const radius = t.radius === undefined ? 1 : t.radius;
+  if (typeof radius !== "number" || !Number.isFinite(radius) || radius < 0 || radius > PACK_RADIUS_MAX) errors.push(`theme.radius must be a number from 0 to ${PACK_RADIUS_MAX}`);
+  const tokens = isObj(t.tokens) ? t.tokens : {};
+  for (const k of Object.keys(tokens)) if (k !== "light" && k !== "dark") errors.push(`tokens.${k} is not a mode; give light and dark`);
+  const light = readPalette(tokens.light, "light", errors);
+  const dark = readPalette(tokens.dark, "dark", errors);
+  if (light) checkContrast(light, "light", errors);
+  if (dark) checkContrast(dark, "dark", errors);
+  if (errors.length || !id || !light || !dark) return { ok: false, errors };
+  return { ok: true, pack: { id, name, material: material as PackMaterial, radius: radius as number, light, dark } };
+}
+
+const decl = (o: Record<string, string>) => Object.entries(o).map(([k, v]) => `--${k}:${v}`).join(";");
+
+/**
+ * The stylesheet for a pack. Every rule is keyed on `data-theme-pack` on the root, so it does nothing until the pack is on,
+ * and each rule out-ranks the kit's own (`:root`, `.dark`) without `!important`.
+ */
+export function themePackCss(pack: ThemePack): string {
+  const on = `[data-theme-pack="${pack.id}"]`;
+  const glass = pack.material === "any" ? ':not([data-material="liquid"])' : "";
+  const rules: string[] = [];
+  rules.push(`:root${on}{${decl(Object.fromEntries(RADII.map(([k, px]) => [`r-${k}`, `${Math.round(px * pack.radius * 100) / 100}px`])))}}`);
+  for (const mode of ["light", "dark"] as const) {
+    const p = pack[mode];
+    const root = mode === "dark" ? `:root.dark${on}` : `:root:not(.dark)${on}`;
+    rules.push(`${root}${glass}{${decl({ ground: p.ground, raised: p.raised, raised2: p.raised2, desk: p.desk, side: p.side, wash: p.wash, field: p.field })}}`);
+    rules.push(`${root}{${decl({ ink: p.ink, ink2: p.ink2, ...p.x })}}`);
+    rules.push(`${root}:not([data-contrast="more"]){${decl({ muted: p.muted, faint: p.faint })}}`);
+    if (p.accent && p.onAccent) rules.push(`${root}:not([data-accent]){${decl({ "sys-accent": p.accent, "on-accent": p.onAccent })}}`);
+  }
+  return rules.join("\n");
+}
+
+export const PACK_STYLE_ID = "mini-theme-pack";
+
+/** Put a pack on the page, or take it off with `null`. */
+export function applyThemePack(pack: ThemePack | null, doc: Document | undefined = typeof document === "undefined" ? undefined : document): void {
+  const root = doc?.documentElement;
+  if (!doc || !root || typeof root.setAttribute !== "function" || typeof doc.getElementById !== "function") return; // a stubbed DOM (node tests, workers): nothing to mark
+  let style = doc.getElementById(PACK_STYLE_ID);
+  if (!pack) { style?.remove(); root.removeAttribute("data-theme-pack"); return; }
+  if (!style) { style = doc.createElement("style"); style.id = PACK_STYLE_ID; doc.head.appendChild(style); }
+  style.textContent = themePackCss(pack);
+  root.setAttribute("data-theme-pack", pack.id);
+}
+
+function builtin(raw: unknown, file: string): ThemePack {
+  const r = parseThemePack(raw);
+  if (!r.ok) throw new Error(`${file}: ${r.errors.join("; ")}`);
+  return r.pack;
+}
+/** The packs that ship with Mini. */
+export const BUILTIN_PACKS: readonly ThemePack[] = [builtin(night, "themes/night/theme.json")];
+
+/** Kept on this device only for now: the host has no core setting for it yet. */
+export const PACK_LS = "mini.themePack";
+function readChoice(): string | null {
+  try { const v: unknown = JSON.parse(localStorage.getItem(PACK_LS) ?? "null"); return typeof v === "string" && BUILTIN_PACKS.some((p) => p.id === v) ? v : null; } catch { return null; }
+}
+/** The chosen pack's id, or null for Mini's own colours. */
+export const themePackPref = signal<string | null>(readChoice());
+export const packById = (id: string | null): ThemePack | null => BUILTIN_PACKS.find((p) => p.id === id) ?? null;
+
+/** Choose a pack, or `null` for none. An id that is not a pack changes nothing. */
+export function setThemePack(id: string | null): boolean {
+  if (id !== null && !packById(id)) return false;
+  themePackPref.value = id;
+  try { if (id === null) localStorage.removeItem(PACK_LS); else localStorage.setItem(PACK_LS, JSON.stringify(id)); } catch { /* private mode */ }
+  return true;
+}

@@ -27,6 +27,7 @@ import { viewParamsCommand } from "./viewParams";
 import { PopHandoff, reloadedNavigation, sessionHandoffStore, urlPopParams, type FrameHandoff } from "./popHandoff";
 import { createMotionSync } from "./motion";
 import { syncAppearance } from "./appearance";
+import { applyThemePack, packById, themePackPref } from "./themePack";
 import { startAppLookBridge } from "./appLooks";
 import { CLAIM_GRACE_MS, ReviewTracker, type PendingReview } from "./installReviews";
 import { startTarget } from "./startPage";
@@ -1436,6 +1437,8 @@ effect(() => {
   if (material.material) document.documentElement.dataset.material = material.material; else delete document.documentElement.dataset.material;
   broadcast({ type: "theme", theme: resolvedTheme.value, ...material });
 });
+// A theme pack (state/themePack.ts) recolours the shell's own tokens. App frames do not hear it yet: they keep Mini's colours.
+effect(() => { applyThemePack(packById(themePackPref.value)); });
 // The accent and Increase contrast reach app frames too (CONTRACT § 5 `accent`, `contrast`): each frame hears its app's
 // effective value (a per-app look, else the global choice) for the resolved theme, on every change, and right after `init` when
 // it is not the default. Only registered app frames get them; native pages (host.webview, any website) never do.
