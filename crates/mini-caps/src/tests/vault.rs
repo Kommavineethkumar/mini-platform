@@ -40,10 +40,11 @@ fn create_list_secret_reveal_update_delete() {
     );
     assert!(v.list(None).is_empty());
 
+    let before = now_ms();
     let m = v
         .create(serde_json::from_value(json!({"name": "GitHub", "kind": "login", "site": "https://github.com", "username": "vinny", "password": "hunter2-ZZ", "totpSecret": "JBSWY3DP", "notes": "work"})).unwrap())
         .unwrap();
-    v.create(login("example.org", "", "pw-2")).unwrap();
+    let plain = v.create(login("example.org", "", "pw-2")).unwrap();
     let key = v
         .create(
             serde_json::from_value(
@@ -61,6 +62,7 @@ fn create_list_secret_reveal_update_delete() {
         )
         .unwrap();
     let tok = v.create(serde_json::from_value(json!({"kind": "portal_token", "portalUrl": "https://portal.acme.test", "token": "tok_abc"})).unwrap()).unwrap();
+    let after = now_ms();
 
     assert_eq!(
         v.status(),
@@ -89,10 +91,14 @@ fn create_list_secret_reveal_update_delete() {
     assert_eq!(key.name, "anthropic"); // defaulted from the provider
     assert_eq!(note.site, None);
 
-    // metadata never carries secrets. Each item carries only the meta fields; the generated ones (a random id, two
-    // millisecond times) are checked for their own shape and left out of the text search, since a short secret such
-    // as "4711" can occur by chance inside them (Task 11a: gate run 5 failed on exactly that).
+    // metadata never carries secrets. Each item carries only the meta fields. The generated ones (a random id, two
+    // millisecond times) are left out of the text search, since a short secret such as "4711" can occur by chance
+    // inside them (Task 11a: gate run 5 failed on exactly that). They are pinned exactly instead: each listed id is
+    // the id `create` returned for that item, and both times fall within the span of the create calls, so neither
+    // can carry a secret.
+    let created: Vec<VaultItemMeta> = vec![m.clone(), plain, key.clone(), note.clone(), tok.clone()];
     let mut metas: Value = serde_json::to_value(v.list(None)).unwrap();
+    let mut seen = Vec::new();
     for m in metas.as_array_mut().unwrap() {
         let m = m.as_object_mut().unwrap();
         for k in m.keys() {
@@ -102,13 +108,20 @@ fn create_list_secret_reveal_update_delete() {
             );
         }
         let id = m.remove("id").unwrap();
-        let id = id.as_str().unwrap();
-        let (_, hex) = id.split_once('_').expect("id is <prefix>_<uuid>");
-        assert!(hex.len() == 32 && hex.chars().all(|c| c.is_ascii_hexdigit()), "id {id} is not a generated id");
+        let id = id.as_str().unwrap().to_string();
+        let made = created
+            .iter()
+            .find(|c| c.id == id)
+            .unwrap_or_else(|| panic!("listed id {id} is not an id that create returned"));
+        assert_eq!(m["name"], made.name.as_str(), "id {id} is listed under another item");
+        assert!(!seen.contains(&id), "id {id} listed twice");
+        seen.push(id);
         for t in ["createdAt", "updatedAt"] {
-            assert!(m.remove(t).unwrap().is_i64(), "{t} is a number of milliseconds");
+            let at = m.remove(t).unwrap().as_i64().expect("a number of milliseconds");
+            assert!((before..=after).contains(&at), "{t} {at} is outside the create calls ({before}..={after})");
         }
     }
+    assert_eq!(seen.len(), created.len());
     let listed = serde_json::to_string(&metas).unwrap();
     for secret in [
         "hunter2-ZZ",
