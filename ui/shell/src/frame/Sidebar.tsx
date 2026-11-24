@@ -176,7 +176,7 @@ function AppButton({ a, big, rail }: { a: InstalledApp; big?: boolean; rail?: bo
   const [ctx, setCtx] = useState<{ x: number; y: number } | null>(null);
   return (
     <span class="app-wrap">
-      <button type="button" class={big ? "app-btn sb-pin" : "app-btn"} aria-label={a.manifest.name} title={a.manifest.name} aria-pressed={focusApp === a.id} onClick={() => openApp(a)}
+      <button type="button" class={big ? "app-btn sb-pin" : "app-btn"} aria-label={a.manifest.name} title={a.manifest.name} aria-pressed={focusApp === a.id} data-working={islands.value[a.id]?.kind === "working" ? "" : undefined} onClick={() => openApp(a)}
         onPointerDown={(e) => beginPaneDrag(e as PointerEvent, { appId: a.id, title: a.manifest.name })}
         onContextMenu={(e) => { e.preventDefault(); setCtx({ x: e.clientX, y: e.clientY }); }}>
         <AppIcon src={api.iconUrl(a.id)} size={big ? 28 : rail ? 24 : 18} fallback={categoryIcon(a)} />

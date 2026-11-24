@@ -25,9 +25,10 @@ export const PACK_PARTS: Readonly<Record<string, string>> = {
 /** The states a part can be in, per part: what `[data-state~="…"]` becomes. A state a part does not have is an error. */
 export const PACK_STATES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   // A pinned app marks itself with aria-pressed, an app in the Stacks row with aria-current (frame/Sidebar.tsx).
-  app: { current: ':is([aria-pressed="true"],[aria-current="true"])' },
+  // `working` is the app's own report that it is busy (its island entry of kind "working"); the shell marks it data-working.
+  app: { current: ':is([aria-pressed="true"],[aria-current="true"])', working: "[data-working]" },
   item: { current: ".sel" },
-  pane: { current: '[data-focus="1"]' },
+  pane: { current: '[data-focus="1"]', working: "[data-working]" },
   "palette-item": { current: '[aria-selected="true"]' },
 };
 

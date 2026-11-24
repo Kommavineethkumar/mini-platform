@@ -121,3 +121,13 @@ describe("a stylesheet inside a theme file", () => {
     expect(by("poster")).toContain(':root[data-theme-pack="poster"] .phead{font-weight:800;text-transform:uppercase;letter-spacing:.02em}');
   });
 });
+
+describe("the working state", () => {
+  it("is the shell's own mark on an app and on a pane", () => {
+    expect(css('[data-part="app"][data-state~="working"] { color: #fff }')).toBe(`${SCOPE} .sidebar .app-btn[data-working]{color:#fff}`);
+    expect(css('[data-part="pane"][data-state~="working"] { border-color: #fff }')).toBe(`${SCOPE} .pane[data-working]{border-color:#fff}`);
+  });
+  it("is refused on a part that cannot be working", () => {
+    expect(errors('[data-part="item"][data-state~="working"] { color: #fff }')).toEqual(["rule 1: item has no state working"]);
+  });
+});
