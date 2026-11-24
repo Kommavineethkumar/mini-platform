@@ -403,8 +403,10 @@ input[role="switch"]:focus-visible { outline: 2px solid var(--focus-ring); outli
 .keys kbd { font-family: var(--mono); font-size: 10.5px; padding: 1px 5px; border-radius: 4px; background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); }
 
 .extract { position: absolute; z-index: 12; bottom: calc(12px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 8px; padding: 5px 10px; border-radius: 7px; background: var(--raised); color: var(--ink); font-size: 12px; box-shadow: var(--pop-shadow); }
-.notice { position: absolute; z-index: 30; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; align-items: center; gap: 8px; max-width: calc(100% - 24px); padding: 7px 8px 7px 12px; border-radius: 8px; background: var(--raised); color: var(--ink); box-shadow: var(--pop-shadow); font-size: 12.5px; }
-/* "Preparing copy…": the notice's place and look; the percent keeps a fixed width so the strip does not jitter. */
+/* The bottom-centre stack of notices: the copy strip above an alert, so both stay visible and reachable. */
+.notices { position: absolute; z-index: 30; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; width: max-content; max-width: calc(100% - 24px); pointer-events: none; }
+.notice { display: flex; align-items: center; gap: 8px; max-width: 100%; padding: 7px 8px 7px 12px; border-radius: 8px; background: var(--raised); color: var(--ink); box-shadow: var(--pop-shadow); font-size: 12.5px; pointer-events: auto; }
+/* "Preparing copy…": the notice's look; the percent keeps a fixed width so the strip does not jitter. */
 .notice.copying { white-space: nowrap; }
 .notice.copying .pct { min-width: 4ch; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
 .drop { position: absolute; inset: 8px; z-index: 40; display: grid; place-items: center; border: 1.5px dashed var(--hair3); border-radius: 10px; background: color-mix(in srgb, var(--ground) 82%, transparent); color: var(--ink); font-size: 14px; font-weight: 500; pointer-events: none; }

@@ -9,7 +9,7 @@
     "build": "vite build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --passWithNoTests",
-    "test:browser": "node ../editor/test/run-browser.mjs test/shell.browser.cjs test/geometry.browser.cjs test/geometry-long.browser.cjs test/zoom.browser.cjs test/rotation.browser.cjs test/pictures.browser.cjs test/relayout.browser.cjs test/views.browser.cjs test/modes.browser.cjs test/axis.browser.cjs test/spreads.browser.cjs test/hand.browser.cjs test/menus.browser.cjs test/links.browser.cjs test/find.browser.cjs test/thumbs.browser.cjs"
+    "test:browser": "node ../editor/test/run-browser.mjs test/shell.browser.cjs test/geometry.browser.cjs test/geometry-long.browser.cjs test/zoom.browser.cjs test/rotation.browser.cjs test/pictures.browser.cjs test/relayout.browser.cjs test/views.browser.cjs test/modes.browser.cjs test/axis.browser.cjs test/spreads.browser.cjs test/hand.browser.cjs test/menus.browser.cjs test/links.browser.cjs test/find.browser.cjs test/thumbs.browser.cjs test/ranged.browser.cjs"
   },
   "dependencies": {
     "@mini/kit": "workspace:*",

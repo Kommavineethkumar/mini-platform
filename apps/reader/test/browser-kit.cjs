@@ -7,6 +7,26 @@ const assert = require('node:assert/strict');
 const { readFileSync, mkdirSync } = require('node:fs');
 const { join } = require('node:path');
 
+/** `docs/big.pdf`: viewer-fixture.pdf plus an incremental update holding one unreferenced 8 MiB stream, so it is over
+ *  the 4 MiB whole-file limit (and is read in slices) yet under 10 MB, and still a valid PDF with an intact xref chain.
+ *  Built in memory when the kit loads; never written to disk. */
+const BIG_PDF = (() => {
+  const base = readFileSync(join(__dirname, 'fixtures', 'viewer-fixture.pdf'));
+  const tail = base.subarray(-64).toString('latin1');
+  const prev = Number(/startxref\s+(\d+)\s+%%EOF\s*$/.exec(tail)?.[1]);
+  const trailer = base.toString('latin1');
+  const size = Number(/\/Size (\d+)/.exec(trailer)?.[1]), root = /\/Root (\d+ \d+ R)/.exec(trailer)?.[1];
+  if (!(prev > 0 && size > 0 && root)) throw new Error('browser-kit: viewer-fixture.pdf has no plain trailer to update');
+  const pad = Buffer.alloc(8 * 1024 * 1024);
+  for (let i = 0; i < pad.length; i++) pad[i] = (i * 31 + 7) & 255;
+  const head = Buffer.concat([base, Buffer.from('\n')]);
+  const objAt = head.length;
+  const obj = Buffer.concat([Buffer.from(`${size} 0 obj\n<< /Length ${pad.length} >>\nstream\n`, 'latin1'), pad, Buffer.from('\nendstream\nendobj\n', 'latin1')]);
+  const xrefAt = objAt + obj.length;
+  const update = `xref\n${size} 1\n${String(objAt).padStart(10, '0')} 00000 n \ntrailer\n<< /Size ${size + 1} /Root ${root} /Prev ${prev} >>\nstartxref\n${xrefAt}\n%%EOF\n`;
+  return Buffer.concat([head, obj, Buffer.from(update, 'latin1')]);
+})();
+
 /** Launch Chrome on the Reader with the mocked shell, run `body` with the page and the shared helpers, then check that
  *  nothing logged an error and print the file's elapsed time. Any failure exits the process with status 1. */
 function run(name, body) {
@@ -27,22 +47,55 @@ function run(name, body) {
     });
     await page.routeWebSocket('**/*', (ws) => ws.close());
     const fixtures = { 'docs/structured.pdf': 'structured-fixture.pdf', 'docs/columns.pdf': 'two-column-fixture.pdf', 'docs/viewer.pdf': 'viewer-fixture.pdf', 'docs/long.pdf': 'long-fixture.pdf' };
-    await page.exposeFunction('__fixture', (path) => readFileSync(join(__dirname, 'fixtures', fixtures[path] ?? 'missing')).toString('base64'));
+    const fileOf = (path) => (path === 'docs/big.pdf' ? BIG_PDF : readFileSync(join(__dirname, 'fixtures', fixtures[path] ?? 'missing')));
+    // A file's bytes in base64: all of them, or `[offset, offset + length)` cut at its end, sliced here rather than in the page.
+    await page.exposeFunction('__fixture', (path, offset, length) => {
+      const all = fileOf(path);
+      return (offset === undefined && length === undefined ? all : all.subarray(offset ?? 0, (offset ?? 0) + (length ?? all.length))).toString('base64');
+    });
+    await page.exposeFunction('__fixtureSize', (path) => fileOf(path).length);
     await page.addInitScript(() => { window.__workers = 0; const W = window.Worker; window.Worker = function (...a) { window.__workers++; return new W(...a); }; });
     await page.route('**/sdk/js/src/index.ts', (r) => r.fulfill({ contentType: 'text/javascript', body: `
       const events = {}; window.__handlers = {}; window.__sent = []; window.__saved = []; window.__title = [];
       window.__emit = (name, v) => (events[name] || []).forEach((f) => f(v));
       let prefs = { mode: 'auto', hdr: false, view: 'auto', fontPx: 19, lineHeight: 1.7, zoom: 1 };
       const clean = (p) => { prefs = { ...prefs, ...p }; return prefs; };
+      // host.fs reads: every one is listed in window.__reads as [path, offset, length] (a whole-file read lists the file's
+      // size). window.__hold(path) makes later reads of that path wait until window.__let(path, n) lets the next n through
+      // (or window.__unhold(path) all of them); window.__failReads(path, n) rejects the next n, the waiting ones first.
+      window.__reads = []; const holds = {};
+      const holdOf = (p) => (holds[p] ||= { on: false, waiting: [], fail: 0 });
+      const readError = () => Object.assign(new Error('host.fs read failed'), { code: 'io' });
+      window.__hold = (p) => { holdOf(p).on = true; };
+      window.__let = (p, n = 1) => { for (const w of holdOf(p).waiting.splice(0, n)) w.go(); };
+      window.__unhold = (p) => { const h = holdOf(p); h.on = false; for (const w of h.waiting.splice(0)) w.go(); };
+      window.__waiting = (p) => holdOf(p).waiting.length;
+      window.__failReads = (p, n) => { const h = holdOf(p); h.fail = n; while (h.fail > 0 && h.waiting.length) { h.fail--; h.waiting.shift().stop(readError()); } };
+      const hostRead = async (hostPath, offset, length) => {
+        const p = hostPath.replace('\${workspace}/', '');
+        const size = await window.__fixtureSize(p);
+        window.__reads.push([p, offset ?? 0, offset === undefined && length === undefined ? size : Math.max(0, Math.min(length ?? size, size - (offset ?? 0)))]);
+        const h = holdOf(p);
+        if (h.fail > 0) { h.fail--; throw readError(); }
+        if (h.on) await new Promise((go, stop) => h.waiting.push({ go, stop }));
+        return window.__fixture(p, offset, length);
+      };
       export const mini = {
+        cap: async (capability, op, a) => {
+          if (capability === 'host.fs' && op === 'read') return { content: await hostRead(a.path, a.offset, a.length) };
+          throw new Error('unexpected ' + capability + '.' + op);
+        },
         theme: 'light', view: { params: {}, slot: 'full-page' }, ready: async () => {},
         on: (n, f) => { (events[n] ||= []).push(f); return () => { events[n] = events[n].filter((x) => x !== f); }; },
         handle: (id, f) => { window.__handlers[id] = f; return () => { delete window.__handlers[id]; }; },
         ui: { setTitle: (t, s) => window.__title.push([t, s]), toast: (t) => window.__sent.push(['toast', t]) },
         intents: { initial: () => null, send: async (r) => { window.__sent.push([r.intent, r.data]); return { ok: true, handler: 'x' }; } },
         fs: {
-          stat: async (p) => ({ kind: 'file', size: (await window.__fixture(p.replace('\${workspace}/', ''))).length * 3 / 4 | 0, mtime: 1 }),
-          read: async (p) => window.__fixture(p.replace('\${workspace}/', '')),
+          stat: async (p) => ({ kind: 'file', size: await window.__fixtureSize(p.replace('\${workspace}/', '')), mtime: 1 }),
+          read: async (p, o = {}) => {
+            const content = await hostRead(p, o.offset, o.length);
+            return o.offset === undefined && o.length === undefined ? content : { data: content, content };
+          },
         },
         typed: () => ({ call: async (name, a) => {
           // Empty unless a test fills window.__library (from what was saved), so no other test resumes a document
@@ -299,4 +352,4 @@ function run(name, body) {
   })().catch((e) => { console.error(e); process.exit(1); });
 }
 
-module.exports = { run };
+module.exports = { run, BIG_PDF };

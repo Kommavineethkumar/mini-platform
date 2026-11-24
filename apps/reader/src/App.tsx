@@ -614,12 +614,16 @@ export function App() {
         {stageBody()}
       </main>
       {ready && progress && view === "page" && <div class="extract" role="status" data-mini-region="progress-note" data-mini-region-label="Progress note"><Spinner size={10} />{progress}</div>}
-      {/* The strip yields to an alert in the same place, and comes back (the read going on meanwhile) when it is dismissed. */}
-      {ready && copy.preparing !== null && !notice && (
-        <div class="notice copying" role="status">Preparing copy…<span class="pct" aria-hidden="true">{copy.preparing}%</span>
-          <Button kind="ghost" size="sm" onClick={copy.cancel}>Cancel</Button></div>
+      {/* The copy strip and an alert stack, the strip above, so Cancel stays reachable while an alert shows. */}
+      {((ready && copy.preparing !== null) || (notice && s.status !== "idle")) && (
+        <div class="notices">
+          {ready && copy.preparing !== null && (
+            <div class="notice copying" role="status">Preparing copy…<span class="pct" aria-hidden="true">{copy.preparing}%</span>
+              <Button kind="ghost" size="sm" onClick={copy.cancel}>Cancel</Button></div>
+          )}
+          {notice && s.status !== "idle" && <div class="notice" role="alert">{notice}<button type="button" class="tool plain" aria-label="Dismiss" onClick={() => setNotice("")}><Icon name="x" size={12} /></button></div>}
+        </div>
       )}
-      {notice && s.status !== "idle" && <div class="notice" role="alert">{notice}<button type="button" class="tool plain" aria-label="Dismiss" onClick={() => setNotice("")}><Icon name="x" size={12} /></button></div>}
       {dragging && <div class="drop" aria-hidden="true">Drop a PDF to open it</div>}
       <div class="sr" role="status" aria-live="polite">{announce}</div>
     </div>
