@@ -316,3 +316,36 @@ Not measured: a project screen (only Home is scripted), and a slow server. Resou
 | `pnpm lint` (lint ratchet) | ok |
 
 `reopen.e2e.mjs` joins `tools/e2e/gate-list.txt`. Files over five (rule 2): the Terminal fix needed its browser test changed (`recovery.browser.cjs`), plus the gate list, EVIDENCE and this log, which every task updates.
+
+## Task 8 fix round 1: the four unscripted screens, Projects' `extra`, the refresh-cost burst (2026-11-24, on c519af9a)
+
+Fresh cargo target (`CARGO_INCREMENTAL=0`, full build), then `pnpm build`.
+
+**What changed.**
+- `tools/e2e/portal-live.e2e.mjs`: four checks added. Each waits 3000 ms with no change made (the thing must not already be shown), then makes the change and times it, with no frame navigation.
+  - CollaborationInbox (Home's mentions inbox): Bob assigns Alice a task, and the "assigned you" row appears live (`tasks`).
+  - BlockedEscalation (Approvals): a new blocked decision is not shown on its own (no feed event, see open-items). It comes in on the next `tasks` change. That is today's behaviour, asserted as it is.
+  - Session reloads: a pending agent request does not move the sidebar Approvals badge for 3000 ms (`agent_request` maps to no scope in `effects_of`). On the next project change (`tree`) the badge reads 1.
+  - Island: the shell's top-bar island reads "2 approvals" after the same trigger. Portal's own `island` view (`apps/portal/src/Island.tsx`) is never mounted by the shell (`takeoverApp`, `ui/shell/src/state/island.ts:184`), so it has no check. Recorded in open-items.
+- `apps/portal/src/sections/Projects.tsx`: the comment on `extra` now says what is true. It declares `["tree"]`, so project create, delete, import and access changes (not in the host's feed) no longer reach it on an unrelated flush. Behaviour unchanged.
+- `docs/release/EVIDENCE.md` PO-27: the script column cites `portal-live.e2e.mjs` and the "still says" text is corrected.
+
+**Refresh-cost burst, five runs** (`node tools/e2e/portal-refresh-cost.e2e.mjs --binary $BIN --out …`, load average `sysctl -n vm.loadavg` before each run):
+
+| Run | Load (1 min) | One change | 10 changes |
+|---|---|---|---|
+| 1 | 3.84 | 4, 4, 4 | 16, 13, 13 |
+| 2 | 2.16 | 4, 4, 4 | 13, 13, 13 |
+| 3 | 2.01 | 4, 4, 4 | 13, 13, 13 |
+| 4 | 2.85 | 4, 4, 4 | 16, 13, 13 |
+| 5 | 3.61 | 4, 4, 4 | 13, 13, 13 |
+
+The 16s are always the first burst of a run. Both have the same paths: `notifications` x6, `blocked-decisions?routedToMe=true` x5 and `tasks?assignee=me` x5, against x5/x4/x4 for 13. So 16 is one more whole flush of the same three Home resources. The coalescer split the burst five ways instead of four. Nothing was duplicated or unrelated, so it is not a bug. Proposed margin (not applied): `MAX_BURST` 19, the measured worst plus one flush (3 GETs). No second build against 8e5b605f, since the path log settles it.
+
+**Final runs after the last change:**
+
+| Script | Result |
+|---|---|
+| `portal-live.e2e.mjs`, two runs | 18/18 ok, exit 0 each; live in 416-525 ms |
+| `partner-review.e2e.mjs` | 10/10 ok, exit 0 |
+| `bash tools/gate.sh --fast` | all steps passed (first try failed lint: an unused parameter in the new script, fixed) |

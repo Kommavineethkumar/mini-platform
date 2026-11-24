@@ -42,10 +42,12 @@ export function Projects() {
   const wsKey = s.org.workspaces.map((w) => `${w.id}:${w.projects.length}`).join("|");
   const tasks = useResource(() => api.orgTasks(org), [org], false, ["tasks"]);
   // Extra project fields (description, status, target date, lead) when the portal sends them; a failure only loses those.
+  // It declares no `live` scope, so it reloads on every flush: project create, delete, import and access changes never
+  // reach the host (crates/mini-portal/src/events.rs), and only a flush of some other kind brings them in.
   const extra = useResource(async () => {
     const lists = await Promise.all(s.org.workspaces.map((w) => api.projects(bare(w.id)).catch(() => [] as Project[])));
     return new Map(lists.flat().map((p) => [bare(p.id), p]));
-  }, [org, wsKey], false, ["tree"]);
+  }, [org, wsKey]);
   // Server rollups (migration 9). `undefined` from a portal without the route: the tasks are rolled up here instead.
   const summaries = useResource(async () => {
     const lists = await Promise.all(s.org.workspaces.map((w) => api.projectSummaries(bare(w.id)).catch(() => null)));

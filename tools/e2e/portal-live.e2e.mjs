@@ -309,6 +309,86 @@ async function main() {
     });
   }
 
+  // ---- the four pieces the screens above do not cover: the mentions inbox and the blocked-decision list (both on Home
+  // and Approvals), the session's own reloads (sidebar badges) and the island text in the shell's top bar.
+  const extra = {};
+  /** Watches `loc` for LIVE_MS with no change made (is it already shown?), then makes `trigger` and times it. */
+  const afterTrigger = async (loc, trigger) => {
+    const before = await shownWithin(loc, LIVE_MS);
+    navs = [];
+    const t0 = Date.now();
+    await trigger();
+    return { shownBeforeTrigger: before !== null, liveMs: await shownWithin(loc, LIVE_MS, t0), framesNavigated: navs.filter((x) => x.t >= t0).length };
+  };
+  // A project change: `project.updated` reaches the host and maps to `tasks` and `tree` (crates/mini-host/src/portal.rs).
+  const touchProject = () => A("PATCH", `/projects/${proj}`, { description: uniq("touched") });
+  const agentRequest = () => A("POST", `/orgs/${alice.org}/agent-requests`, { summary: uniq("Live agent request") });
+
+  // Mentions inbox (sections/CollaborationInbox.tsx, on Home): Bob assigns Alice a task; the inbox row reads
+  // "Bob … assigned you <title>". `task.assigned` reaches the host as `tasks`, which the inbox declares.
+  await check(`Home, mentions inbox: a task another member assigns to Alice shows within ${LIVE_MS} ms without a reload`, async () => {
+    const name = uniq("Bob").replace(" ", "-"), email = `${name.toLowerCase()}@portal-live-e2e.test`;
+    const bob = await pcall(fp, "POST", "/auth/register", null, { email, name, password: secret(randomBytes(12).toString("base64url")) });
+    const invite = secret((await A("POST", `/orgs/${alice.org}/invites`, { email, role: "member", workspaceIds: [ws] })).token);
+    await pcall(fp, "POST", "/invites/accept", secret(bob.token), { token: invite });
+    const f = await open();
+    await quiet();
+    navs = [];
+    const t0 = Date.now();
+    const title = uniq("Inbox task");
+    await pcall(fp, "POST", `/workspaces/${ws}/tasks`, bob.token, { title, assignee: `user:${alice.user}` });
+    const row = f.locator(".portal-row", { hasText: title }).filter({ hasText: "assigned you" });
+    const live = await shownWithin(row, LIVE_MS, t0);
+    extra.inbox = { liveMs: live, framesNavigated: navs.filter((x) => x.t >= t0).length };
+    must(live !== null, `the inbox row for "${title}" was not shown within ${LIVE_MS} ms`);
+    must(extra.inbox.framesNavigated === 0, `${extra.inbox.framesNavigated} frame navigation(s) during the change`);
+    return extra.inbox;
+  });
+
+  // Blocked decisions (sections/BlockedEscalation.tsx, on Approvals and on Home): their own events never reach the host
+  // (the People/Approvals case above). The list declares `tasks`, so the next task change in the org brings a waiting
+  // decision in. Today's behaviour: not shown until a flush of a scope it declares.
+  await check(`Approvals, blocked decisions: a decision not shown on its own shows within ${LIVE_MS} ms of a task change`, async () => {
+    const f = await open();
+    await go(f, "Approvals");
+    await quiet();
+    const wo = `wo-${run}-${++n}`, ref = `dec-${run}-${n}`;
+    await A("PUT", `/orgs/${alice.org}/work-orders/${wo}/escalation-owners`, { requesterWorkspaceId: ws, deciderWorkspaceId: ops, primaryUserId: alice.user });
+    await A("POST", `/orgs/${alice.org}/work-orders/${wo}/decisions`, { decisionRef: ref, kind: "approval", deadlineAt: Date.now() + 3600000 });
+    extra.blockedDecisions = await afterTrigger(f.getByText(ref, { exact: true }), () => A("POST", `/workspaces/${ws}/tasks`, { title: uniq("Trigger task") }));
+    must(!extra.blockedDecisions.shownBeforeTrigger, `the decision was shown within ${LIVE_MS} ms on its own; blocked-decision events now reach the host`);
+    must(extra.blockedDecisions.liveMs !== null, `the decision was not shown within ${LIVE_MS} ms of the task change`);
+    must(extra.blockedDecisions.framesNavigated === 0, `${extra.blockedDecisions.framesNavigated} frame navigation(s) during the change`);
+    return extra.blockedDecisions;
+  });
+
+  // Session reloads (session.tsx useBoot): on a `tree` flush the session reloads the org, people and badges. The sidebar's
+  // Approvals badge counts pending agent requests; `agent_request.*` events reach the host but map to no scope
+  // (crates/mini-host/src/portal.rs effects_of), so a new request shows on the next tree/catalog/members/policy flush or
+  // the 60 s badge timer. `shownBeforeTrigger` records whether that timer happened to fire first.
+  await check(`session: a pending agent request shows in the sidebar's Approvals badge within ${LIVE_MS} ms of a project change`, async () => {
+    const f = await open();
+    await quiet();
+    await agentRequest();
+    extra.session = await afterTrigger(f.getByRole("button", { name: /^Approvals\s*1$/ }), touchProject);
+    must(extra.session.liveMs !== null, `the Approvals badge did not read 1 within ${LIVE_MS} ms of the project change`);
+    must(extra.session.framesNavigated === 0, `${extra.session.framesNavigated} frame navigation(s) during the change`);
+    return extra.session;
+  });
+
+  // The island in the shell's top bar: Portal sets its text with mini.ui.island from the same session reload. (Portal's
+  // own `island` view, src/Island.tsx, is never mounted by the shell: see docs/release/open-items.md.)
+  await check(`island: the shell's top-bar island shows the new approval count within ${LIVE_MS} ms of a project change`, async () => {
+    await open();
+    await quiet();
+    await agentRequest();
+    const island = page.locator("button.island", { hasText: /2 approvals/ }).or(page.locator('button.island[aria-label*="2 approvals"]'));
+    extra.island = await afterTrigger(island, touchProject);
+    must(extra.island.liveMs !== null, `the island did not read "2 approvals" within ${LIVE_MS} ms of the project change`);
+    must(extra.island.framesNavigated === 0, `${extra.island.framesNavigated} frame navigation(s) during the change`);
+    return extra.island;
+  });
+
   const report = (t) => A("POST", `/orgs/${alice.org}/snapshots`, { title: t, kind: "report", content: "numbers", visibility: "org" });
   await check(`Shared, hidden tab: a change made while hidden shows within ${NAV_MS} ms of the tab showing again`, async () => {
     const f = await open();
@@ -354,7 +434,7 @@ async function main() {
     must(await f.getByRole("button", { name: "Shared and skills", exact: true }).first().isVisible(), "the Shared screen is gone");
     return { portalGets: tally(portal) };
   });
-  return { browser, results };
+  return { browser, results, extra };
 }
 
 let result = {};
@@ -363,7 +443,7 @@ finally {
   await result.browser?.close().catch(() => {});
   await stopAll();
   const failed = checks.filter((c) => c.status !== "ok");
-  writeFileSync(join(out, "report.json"), JSON.stringify({ liveMs: LIVE_MS, navMs: NAV_MS, results: result.results ?? [], checks }, null, 2));
+  writeFileSync(join(out, "report.json"), JSON.stringify({ liveMs: LIVE_MS, navMs: NAV_MS, results: result.results ?? [], extra: result.extra ?? {}, checks }, null, 2));
   if (failed.length) for (const p of procs) writeFileSync(join(out, `${p.label}.log`), redact(p.log));
   say(`${checks.length - failed.length}/${checks.length} checks ok; report in ${out}`);
   rmSync(tmpRoot, { recursive: true, force: true });
