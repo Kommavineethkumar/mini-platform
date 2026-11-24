@@ -37,6 +37,10 @@ moldable.e2e.mjs
 notes.e2e.mjs
 packet.e2e.mjs
 partner-review.e2e.mjs
+# Added in wave 2 Task 10 (new): one case per app with a persistence row (AP-06 ... AP-96) creates data, restarts the host
+# on the same profile and asserts the data is back. 20 passed, 1 blocked (AP-93 Voice: the harness has no voice session
+# provider; the case asserts that and exits 0), 0 failed, on two real-binary runs (69 s and 70 s).
+persistence.e2e.mjs
 # Needs the review_fixture example. `cargo test --workspace` (an earlier gate step) builds it at
 # $CARGO_TARGET_DIR/debug/examples/review_fixture, which is where the script looks; it writes to MINI_SHOTS.
 phone-review.e2e.mjs
