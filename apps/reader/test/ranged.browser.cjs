@@ -61,16 +61,15 @@ run('ranged', async ({ page, openDoc, readerInfo, until, allDrawn, reports }) =>
     assert.deepEqual(await copyItem(), { text: 'Preparing copy…', disabled: true }, 'R2: the More item is disabled and reads "Preparing copy…"');
   }
 
-  // ---- R3. The percent grows as reads are let through, and never goes down ---------------------------------------------
+  // ---- R3. The percent grows as a read is let through, and never goes down ----------------------------------------------
+  // Only one read is let through, so a slice of the file is still unread by anyone when R5 cancels (see there).
   {
     const seen = [await percent()];
-    for (let i = 0; i < 2; i++) {
-      const before = (await reads()).length;
-      await page.evaluate((p) => window.__let(p, 1), BIG);
-      await until(`R3: the next read after letting ${i + 1} through`, ([p, n]) => window.__reads.filter(([q]) => q === p).length > n && window.__waiting(p) > 0, [BIG, before]);
-      await until(`R3: the percent to move past ${seen.at(-1)}%`, ([s, last]) => Number.parseInt(document.querySelector(`${s} .pct`)?.textContent ?? '', 10) > last, [STRIP, seen.at(-1)]);
-      seen.push(await percent());
-    }
+    const before = (await reads()).length;
+    await page.evaluate((p) => window.__let(p, 1), BIG);
+    await until('R3: the next read after letting one through', ([p, n]) => window.__reads.filter(([q]) => q === p).length > n && window.__waiting(p) > 0, [BIG, before]);
+    await until(`R3: the percent to move past ${seen[0]}%`, ([s, last]) => Number.parseInt(document.querySelector(`${s} .pct`)?.textContent ?? '', 10) > last, [STRIP, seen[0]]);
+    seen.push(await percent());
     assert.ok(seen.every((v, i) => i === 0 || v > seen[i - 1]), `R3: the percent only grows ${JSON.stringify(seen)}`);
     assert.ok(seen.at(-1) < 100, `R3: a held read keeps it under 100% ${JSON.stringify(seen)}`);
   }
@@ -86,8 +85,17 @@ run('ranged', async ({ page, openDoc, readerInfo, until, allDrawn, reports }) =>
   }
 
   // ---- R5. Cancel: the strip goes, nothing downloads, no alert, no further read, the item is enabled again ---------------
+  // Precondition, so the "no further read" check below can fail: the copy waits on one held read, and at least one 2 MiB
+  // slice of big.pdf has not been read by anyone yet, so a copy that went on after Cancel would have to ask for it.
   {
-    const before = (await reads()).length;
+    const r = await reads();
+    const before = r.length;
+    assert.equal(await waiting(), 1, `R5: the copy waits on exactly one held read ${JSON.stringify(r)}`);
+    const unread = [];
+    for (let at = 0; at < BIG_PDF.length; at += 2 * MIB) {
+      if (!r.some(([, offset, length]) => offset <= at && at < offset + length)) unread.push(at);
+    }
+    assert.ok(unread.length > 0, `R5: a slice of big.pdf is still unread before Cancel ${JSON.stringify(r)}`);
     await page.click(`${STRIP} button:text-is("Cancel")`);
     await until('R5: the strip to go', (s) => !document.querySelector(s), STRIP);
     await page.evaluate((p) => window.__unhold(p), BIG); // the read the copy was waiting on answers late
