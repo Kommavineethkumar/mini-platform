@@ -23,7 +23,10 @@ use crate::delivery::{HIDDEN_BODY, HIDDEN_TITLE, SHOWN_EVENT};
 use crate::relay::link::{LinkError, LinkStream, ReqHead, WsDecoder, WsMessage};
 use mini_contract::redaction::Level;
 use serde_json::Value;
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::{Arc, Mutex, PoisonError},
+    time::Duration,
+};
 use tokio::{sync::broadcast, task::JoinHandle, time::Instant};
 
 /// The server's events socket.
@@ -35,6 +38,14 @@ const LINK_WAIT: Duration = Duration::from_secs(60);
 /// The most a socket may hold of a message still arriving. An event is a few hundred bytes; the server's socket sends
 /// nothing near this, so a stream past it is not a Mini's and is dropped.
 const BUFFERED_MAX: usize = 1024 * 1024;
+/// The longest title and body a notice carries, in characters; longer ones are cut.
+const TITLE_MAX: usize = 200;
+const BODY_MAX: usize = 1000;
+/// The largest `open` a notice carries, as JSON bytes; a notice with a larger one is dropped.
+const OPEN_MAX: usize = 2000;
+/// At most `RATE_MAX` notices from one environment are raised per `RATE_WINDOW`; the rest are dropped.
+const RATE_MAX: u32 = 10;
+const RATE_WINDOW: Duration = Duration::from_secs(10);
 
 /// A notification an environment decided to show, as this computer raises it.
 #[derive(Debug, Clone, PartialEq)]
@@ -59,7 +70,14 @@ impl Watch {
     /// Follows `env`'s events over `link` until dropped or the link stops for good, broadcasting every notice `gate`
     /// lets through on `out`.
     pub(crate) fn start(link: LinkClient, env: &Environment, gate: Gate, out: broadcast::Sender<RemoteNotice>) -> Watch {
-        let task = Follow { link, env_id: env.id.clone(), env_name: env.name.clone(), gate, out };
+        let task = Follow {
+            link,
+            env_id: env.id.clone(),
+            env_name: env.name.clone(),
+            gate,
+            out,
+            rate: Mutex::new(Rate::default()),
+        };
         Watch(tokio::spawn(task.run()))
     }
 }
@@ -76,6 +94,42 @@ struct Follow {
     env_name: String,
     gate: Gate,
     out: broadcast::Sender<RemoteNotice>,
+    rate: Mutex<Rate>,
+}
+
+/// Counts one environment's notices in fixed windows of [`RATE_WINDOW`].
+#[derive(Default)]
+struct Rate {
+    /// When the current window started, and how many notices it let through.
+    window: Option<(Instant, u32)>,
+    /// Whether the current window has logged its drops yet (once per window).
+    logged: bool,
+}
+
+impl Rate {
+    /// Whether one more notice may be raised at `now`.
+    fn allow(&mut self, now: Instant) -> bool {
+        match &mut self.window {
+            Some((start, count)) if now.duration_since(*start) < RATE_WINDOW => {
+                if *count < RATE_MAX {
+                    *count += 1;
+                    true
+                } else {
+                    false
+                }
+            }
+            _ => {
+                self.window = Some((now, 1));
+                self.logged = false;
+                true
+            }
+        }
+    }
+
+    /// Whether a drop is the first of its window, the one that is logged.
+    fn first_drop(&mut self) -> bool {
+        !std::mem::replace(&mut self.logged, true)
+    }
 }
 
 impl Follow {
@@ -129,6 +183,15 @@ impl Follow {
 
     /// Asks the gate, then broadcasts what it lets through. Nobody listening is not an error.
     async fn raise(&self, shown: Shown) {
+        {
+            let mut rate = self.rate.lock().unwrap_or_else(PoisonError::into_inner);
+            if !rate.allow(Instant::now()) {
+                if rate.first_drop() {
+                    tracing::debug!(env = %self.env_id, "too many notices from the environment; dropping the rest of this window");
+                }
+                return;
+            }
+        }
         let gate = self.gate.clone();
         let urgent = shown.urgent;
         let Ok(Some(level)) = tokio::task::spawn_blocking(move || gate(urgent)).await else { return };
@@ -161,8 +224,9 @@ struct Shown {
 }
 
 impl Shown {
-    /// The event a socket message is, when it is `notification.shown` with a title: `None` for every other event and
-    /// for a malformed one. An `open` that is not an object with an `appId` is `null` (nothing to open).
+    /// The event a socket message is, when it is `notification.shown` with a title: `None` for every other event, for
+    /// a malformed one and for one whose `open` is over [`OPEN_MAX`] bytes. An `open` that is not an object with an
+    /// `appId` is `null` (nothing to open). The title and body are cut to [`TITLE_MAX`] and [`BODY_MAX`] characters.
     fn parse(text: &str) -> Option<Shown> {
         let v: Value = serde_json::from_str(text).ok()?;
         if v.get("type").and_then(Value::as_str) != Some(SHOWN_EVENT) {
@@ -170,13 +234,24 @@ impl Shown {
         }
         let text_of = |key: &str| v.get(key).and_then(Value::as_str).map(str::to_owned);
         let open = v.get("open").filter(|o| o.get("appId").is_some_and(Value::is_string)).cloned().unwrap_or(Value::Null);
+        if serde_json::to_vec(&open).map_or(true, |bytes| bytes.len() > OPEN_MAX) {
+            return None;
+        }
         Some(Shown {
             urgent: v.get("urgent").and_then(Value::as_bool).unwrap_or(false),
-            title: text_of("title").filter(|t| !t.is_empty())?,
-            body: text_of("body").unwrap_or_default(),
+            title: clip(text_of("title").filter(|t| !t.is_empty())?, TITLE_MAX),
+            body: clip(text_of("body").unwrap_or_default(), BODY_MAX),
             open,
         })
     }
+}
+
+/// `text` cut to at most `max` characters, on a character boundary.
+fn clip(mut text: String, max: usize) -> String {
+    if let Some((at, _)) = text.char_indices().nth(max) {
+        text.truncate(at);
+    }
+    text
 }
 
 #[cfg(test)]
@@ -375,5 +450,44 @@ mod tests {
         assert_eq!(Shown::parse(&text(json!({"type": "toast", "title": "T"}))), None);
         assert_eq!(Shown::parse(&text(json!({"type": SHOWN_EVENT, "title": ""}))), None);
         assert_eq!(Shown::parse("not json"), None);
+    }
+
+    #[test]
+    fn a_long_title_and_body_are_cut_on_a_character_boundary_and_a_large_open_drops_the_notice() {
+        let text = |v: Value| v.to_string();
+        // Multi-byte characters: a byte cut would split one.
+        let shown = Shown::parse(&text(json!({"type": SHOWN_EVENT, "title": "é".repeat(300), "body": "ü".repeat(1500)}))).unwrap();
+        assert_eq!(shown.title, "é".repeat(TITLE_MAX));
+        assert_eq!(shown.body, "ü".repeat(BODY_MAX));
+        let short = Shown::parse(&text(json!({"type": SHOWN_EVENT, "title": "T", "body": "B"}))).unwrap();
+        assert_eq!((short.title.as_str(), short.body.as_str()), ("T", "B"));
+
+        let open = |len: usize| json!({"appId": "a", "params": {"p": "x".repeat(len)}});
+        let fits = serde_json::to_vec(&open(0)).unwrap().len();
+        let at_max = open(OPEN_MAX - fits);
+        assert_eq!(serde_json::to_vec(&at_max).unwrap().len(), OPEN_MAX);
+        assert!(Shown::parse(&text(json!({"type": SHOWN_EVENT, "title": "T", "open": at_max}))).is_some());
+        let over = open(OPEN_MAX - fits + 1);
+        assert_eq!(Shown::parse(&text(json!({"type": SHOWN_EVENT, "title": "T", "open": over}))), None);
+    }
+
+    #[test]
+    fn at_most_ten_notices_per_ten_seconds_and_one_logged_drop_per_window() {
+        let start = Instant::now();
+        let mut rate = Rate::default();
+        for _ in 0..RATE_MAX {
+            assert!(rate.allow(start));
+        }
+        assert!(!rate.allow(start + Duration::from_secs(9)));
+        assert!(rate.first_drop());
+        assert!(!rate.allow(start + Duration::from_secs(9)));
+        assert!(!rate.first_drop(), "one log line per window");
+        // A new window lets ten more through and logs its own first drop.
+        let next = start + RATE_WINDOW;
+        for _ in 0..RATE_MAX {
+            assert!(rate.allow(next));
+        }
+        assert!(!rate.allow(next));
+        assert!(rate.first_drop());
     }
 }

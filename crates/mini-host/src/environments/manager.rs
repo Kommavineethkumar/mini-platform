@@ -251,7 +251,10 @@ impl Manager {
             self.forget(id, &slot);
             return Err(BindError::Unknown(id.to_owned()));
         };
-        if let Some(Running { endpoint, .. }) = running.as_ref() {
+        if let Some(Running { endpoint, link, .. }) = running.as_ref() {
+            // A link whose task ended without a final state (its credential could not be read)
+            // is started again, once per call; the endpoint and its windows keep the same link.
+            link.revive();
             return Ok(Opened {
                 url: endpoint.url(),
                 window_token: endpoint.window_token().to_owned(),

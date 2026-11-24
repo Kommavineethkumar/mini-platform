@@ -58,6 +58,12 @@ impl std::error::Error for AddError {}
 
 /// The OS keystore account holding an environment's device credential. Only `[A-Za-z0-9_-]`, the alphabet every
 /// store accepts (the key-file and DPAPI stores refuse anything else); an id is `env_<hex>`.
+/// A request error's text without its URL: the address is the tunnel's hostname, which is as good
+/// as a secret, and must not reach a log line or an error a person may paste.
+pub(super) fn net_error(error: reqwest::Error) -> String {
+    error.without_url().to_string()
+}
+
 pub fn keystore_account(id: &str) -> String {
     format!("relay-env-{id}")
 }
@@ -116,7 +122,12 @@ impl Store {
     }
 
     fn client() -> Result<reqwest::Client, AddError> {
-        reqwest::Client::builder().timeout(TIMEOUT).build().map_err(|e| AddError::Unreachable(e.to_string()))
+        // No redirects: a 307/308 would re-send the pairing code or device secret to another host.
+        reqwest::Client::builder()
+            .timeout(TIMEOUT)
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|e| AddError::Unreachable(net_error(e)))
     }
 
     /// Proves the keystore takes a credential under `account` by saving a throwaway value there and deleting it.
@@ -160,7 +171,7 @@ impl Store {
         if let Err(e) = created {
             // No route lets a device give itself up over the tunnel (the device API is closed to it), so the
             // server keeps a remembered device nobody holds; it can be forgotten on that computer.
-            tracing::warn!(environment = %id, address = %address, error = %e, "the credential could not be saved after pairing; the other computer keeps an unused remembered device");
+            tracing::warn!(environment = %id, error = %e, "the credential could not be saved after pairing; the other computer keeps an unused remembered device");
             return Err(e);
         }
 
@@ -227,7 +238,7 @@ impl Store {
             .json(&json!({"token": code, "deviceName": host_name()}))
             .send()
             .await
-            .map_err(|e| AddError::Unreachable(e.to_string()))?;
+            .map_err(|e| AddError::Unreachable(net_error(e)))?;
         let status = response.status();
         let body: Value = response.json().await.unwrap_or_default();
         if status.is_success() {
@@ -247,11 +258,11 @@ impl Store {
             .bearer_auth(session)
             .send()
             .await
-            .map_err(|e| AddError::Unreachable(e.to_string()))?;
+            .map_err(|e| AddError::Unreachable(net_error(e)))?;
         if !response.status().is_success() {
             return Err(AddError::Unreachable(format!("status answered {}", response.status())));
         }
-        let status: Value = response.json().await.map_err(|e| AddError::Unreachable(e.to_string()))?;
+        let status: Value = response.json().await.map_err(|e| AddError::Unreachable(net_error(e)))?;
         serde_json::from_value(status["relayScope"].clone()).map_err(|_| AddError::Unreachable("the other computer did not report the pairing's scope".into()))
     }
 
