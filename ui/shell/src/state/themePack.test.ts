@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { contrastRatio } from "@mini/kit";
-import { BUILTIN_PACKS, PACK_RADIUS_MAX, PACK_STYLE_ID, applyThemePack, packById, parseThemePack, setThemePack, themePackCss, themePackPref, type ThemePack } from "./themePack";
+import { BUILTIN_PACKS, PACK_RADIUS_MAX, PACK_STYLE_ID, addUserPack, applyThemePack, dropUserPack, isUserPack, packById, packFile, parseThemePack, setThemePack, themePackCss, themePackPref, userPacks, type ThemePack } from "./themePack";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const nightFile = (): { kind: string; theme: Record<string, unknown> & { tokens: Record<"light" | "dark", Record<string, string>> & Record<string, Record<string, string>> } } =>
@@ -163,6 +163,25 @@ describe("putting a pack on the page", () => {
 
   it("does nothing without a document", () => {
     expect(() => applyThemePack(pack(nightFile()), undefined)).not.toThrow();
+  });
+
+  it("writes a pack back as a file that reads as the same pack", () => {
+    for (const p of BUILTIN_PACKS) expect(pack(packFile(p))).toEqual(p);
+  });
+
+  it("keeps a person's own pack, refuses a built-in's id, and falls back when the pack in use is taken out", () => {
+    const mine = changed((f) => { f.theme.id = "dusk"; f.theme.name = "Dusk"; });
+    expect(addUserPack(nightFile())).toMatchObject({ ok: false });
+    expect(addUserPack(changed((f) => { f.theme.id = "dusk"; f.theme.tokens.dark.ink = "#0a0a0a"; }))).toMatchObject({ ok: false });
+    expect(userPacks.value).toHaveLength(0);
+    expect(addUserPack(mine)).toMatchObject({ ok: true });
+    expect(addUserPack(changed((f) => { f.theme.id = "dusk"; f.theme.name = "Dusk two"; }))).toMatchObject({ ok: true });
+    expect(userPacks.value.map((p) => p.name)).toEqual(["Dusk two"]);
+    expect([isUserPack("dusk"), isUserPack("night")]).toEqual([true, false]);
+    expect(setThemePack("dusk")).toBe(true);
+    expect(dropUserPack("night")).toBe(false);
+    expect(dropUserPack("dusk")).toBe(true);
+    expect([themePackPref.value, userPacks.value.length, packById("dusk")]).toEqual([null, 0, null]);
   });
 
   it("chooses only a pack that exists", () => {

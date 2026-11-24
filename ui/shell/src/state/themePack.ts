@@ -9,7 +9,7 @@
 //   - Increase contrast: the kit's stronger greys win over the pack's `muted` and `faint`;
 //   - Liquid Glass: a pack that says `"material": "any"` keeps its surfaces out of the way of the glass.
 // Leaf module: it imports no store, so the store can import it.
-import { signal } from "@preact/signals";
+import { computed, signal } from "@preact/signals";
 import { blendOver, contrastRatio, parseColor, relativeLuminance, type Rgb } from "@mini/kit";
 import dial from "../themes/dial/theme.json";
 import night from "../themes/night/theme.json";
@@ -210,14 +210,77 @@ export const BUILTIN_PACKS: readonly ThemePack[] = [
   builtin(poster, "themes/poster/theme.json"),
 ];
 
+/** A pack as a `theme.json` again: what Export writes, and how a person's own packs are kept. Reading it back gives the same pack. */
+export function packFile(pack: ThemePack): { kind: "pack"; theme: Record<string, unknown> } {
+  const mode = (p: PackPalette): Record<string, string> => ({
+    ground: p.ground, raised: p.raised, raised2: p.raised2, desk: p.desk, side: p.side, wash: p.wash, field: p.field,
+    ink: p.ink, muted: p.muted, faint: p.faint,
+    ...(p.accent && p.onAccent ? { accent: p.accent, "on-accent": p.onAccent } : {}),
+    ...p.x,
+  });
+  return { kind: "pack", theme: { id: pack.id, name: pack.name, material: pack.material, radius: pack.radius, tokens: { light: mode(pack.light), dark: mode(pack.dark) } } };
+}
+
 /** Kept on this device only for now: the host has no core setting for it yet. */
 export const PACK_LS = "mini.themePack";
+/** A person's own packs, as theme files. Each is checked again on every read, so a file edited by hand cannot skip the checks. */
+export const USER_PACKS_LS = "mini.themePacks";
+export const USER_PACKS_MAX = 24;
+
+function readUserPacks(): ThemePack[] {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(USER_PACKS_LS) ?? "[]");
+    if (!Array.isArray(v)) return [];
+    const out: ThemePack[] = [];
+    for (const raw of v.slice(0, USER_PACKS_MAX)) {
+      const r = parseThemePack(raw);
+      if (r.ok && !BUILTIN_PACKS.some((p) => p.id === r.pack.id) && !out.some((p) => p.id === r.pack.id)) out.push(r.pack);
+    }
+    return out;
+  } catch { return []; }
+}
+/** The packs a person has added on this device. */
+export const userPacks = signal<readonly ThemePack[]>(readUserPacks());
+/** Every pack the picker lists: the built-ins, then the person's own. */
+export const allPacks = computed<readonly ThemePack[]>(() => [...BUILTIN_PACKS, ...userPacks.value]);
+export const packById = (id: string | null): ThemePack | null => allPacks.value.find((p) => p.id === id) ?? null;
+export const isUserPack = (id: string | null): boolean => userPacks.value.some((p) => p.id === id);
+
 function readChoice(): string | null {
-  try { const v: unknown = JSON.parse(localStorage.getItem(PACK_LS) ?? "null"); return typeof v === "string" && BUILTIN_PACKS.some((p) => p.id === v) ? v : null; } catch { return null; }
+  try { const v: unknown = JSON.parse(localStorage.getItem(PACK_LS) ?? "null"); return typeof v === "string" && packById(v) ? v : null; } catch { return null; }
 }
 /** The chosen pack's id, or null for Mini's own colours. */
 export const themePackPref = signal<string | null>(readChoice());
-export const packById = (id: string | null): ThemePack | null => BUILTIN_PACKS.find((p) => p.id === id) ?? null;
+
+function saveUserPacks(next: readonly ThemePack[]): void {
+  userPacks.value = next;
+  try { localStorage.setItem(USER_PACKS_LS, JSON.stringify(next.map(packFile))); } catch { /* private mode: kept for this window only */ }
+}
+
+/**
+ * Add a person's own pack from a theme file. It passes the same checks as a built-in. A file with the id of a pack already
+ * added replaces that pack; the id of a built-in is refused, so a mod is always its own entry.
+ */
+export function addUserPack(raw: unknown): PackResult {
+  const r = parseThemePack(raw);
+  if (!r.ok) return r;
+  if (BUILTIN_PACKS.some((p) => p.id === r.pack.id)) return { ok: false, errors: [`theme.id "${r.pack.id}" is a pack that ships with Mini; give your pack another id`] };
+  const rest = userPacks.value.filter((p) => p.id !== r.pack.id);
+  if (rest.length >= USER_PACKS_MAX) return { ok: false, errors: [`you can keep ${USER_PACKS_MAX} packs of your own; take one out first`] };
+  saveUserPacks([...rest, r.pack]);
+  return r;
+}
+
+/** Take out one of a person's own packs. If it was the one in use, Mini goes back to its own colours. */
+export function dropUserPack(id: string): boolean {
+  if (!isUserPack(id)) return false;
+  if (themePackPref.value === id) setThemePack(null);
+  saveUserPacks(userPacks.value.filter((p) => p.id !== id));
+  return true;
+}
+
+/** For tests: read the person's packs and the choice from storage again. */
+export function reloadThemePacksForTests(): void { userPacks.value = readUserPacks(); themePackPref.value = readChoice(); }
 
 /** Choose a pack, or `null` for none. An id that is not a pack changes nothing. */
 export function setThemePack(id: string | null): boolean {

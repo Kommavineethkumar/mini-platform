@@ -12,10 +12,7 @@ import { LAYOUTS, type SidebarLayout } from "../../state/sidebarModel";
 import type { PageProps } from "../common/shell";
 import { useCoreSettings } from "./core";
 import { ACCENTS, DENSITIES, accentPref, contrastPref, densityPref, setAccent, setContrast, setDensity, setTransparency, transparencyPref, type Accent, type Contrast, type Density, type Transparency } from "../../state/appearance";
-import { BUILTIN_PACKS, setThemePack, themePackPref } from "../../state/themePack";
-
-/** The Select's value for "no pack": a pack id is never empty, so this cannot collide with one. */
-const NO_PACK = "";
+import { ThemePackSetting } from "./ThemePacks";
 import { LiquidGlassGroup, LookSetting } from "./LiquidGlass";
 import { Loading } from "../common/ui";
 import { Setting, SettingGroup, SectionHead } from "./SettingsUi";
@@ -56,8 +53,7 @@ export function Appearance(props: PageProps) {
           control={<Segmented<"full" | "reduced"> label="Motion" value={motion} onChange={pickMotion} items={[{ value: "full", label: "Full" }, { value: "reduced", label: "Reduced" }]} />} />
         <Setting id="text-size" title="Text size" sub="Scales Mini's text on this device." help="Small is 90 %, Large 115 % and Larger 130 % of Mini's text; rows and buttons grow with it. It is kept on this device."
           control={<Segmented<TextSize> label="Text size" value={textSize} onChange={setTextSize} items={TEXT_SIZES.map((s) => ({ value: s.id, label: s.label }))} />} />
-        <Setting id="theme-pack" title="Theme pack" sub="A set of colours for Mini's own window." help="A pack recolours the sidebar, the top bar and Mini's own pages in light and in dark. Apps keep their own colours. Your accent colour, Increase contrast and Liquid Glass still apply on top of a pack."
-          control={<Select<string> label="Theme pack" width={180} value={themePackPref.value ?? NO_PACK} onChange={(v) => { setThemePack(v === NO_PACK ? null : v); }} options={[{ value: NO_PACK, label: "Mini" }, ...BUILTIN_PACKS.map((p) => ({ value: p.id, label: p.name }))]} />} />
+        <ThemePackSetting />
         <Setting id="accent" title="Accent color" sub="Buttons, selection and focus rings." help={`System follows your Mac's accent colour. Each colour is tuned for light and dark so text on it stays readable. Also in the Look panel (${formatShortcut("Mod+Shift+L")}).`}
           control={<Select<Accent> label="Accent color" width={180} value={accentPref.value} onChange={setAccent} options={ACCENTS.map((a) => ({ value: a.id, label: a.label }))} />} />
         <Setting id="density" title="Density" sub="Compact tightens controls for a mouse." help="Compact makes buttons, rows and fields a little smaller under a mouse or trackpad. With touch, targets stay finger-sized."

@@ -1,0 +1,63 @@
+// The Theme pack row of Appearance: choose a pack, add one of your own from a `theme.json`, save any pack as a file to
+// change, and take out one you added. A file goes through the same checks as the packs that ship with Mini
+// (state/themePack.ts); when it fails, every reason is listed under the row and nothing changes.
+import { useRef, useState } from "preact/hooks";
+import { Button, Select } from "@mini/kit";
+import { BUILTIN_PACKS, addUserPack, dropUserPack, isUserPack, packById, packFile, setThemePack, themePackPref, userPacks } from "../../state/themePack";
+import { Setting } from "./SettingsUi";
+
+/** The Select's value for "no pack": a pack id is never empty, so this cannot collide with one. */
+const NO_PACK = "";
+/** A theme file is a few hundred bytes; anything this large is not one. */
+export const PACK_FILE_MAX = 64 * 1024;
+
+/** Read a chosen file as a theme pack. Returns the reasons it was refused, or none when it was added and chosen. */
+export async function addPackFile(file: { size: number; text(): Promise<string> }): Promise<string[]> {
+  if (file.size > PACK_FILE_MAX) return ["the file is too large to be a theme file"];
+  let raw: unknown;
+  try { raw = JSON.parse(await file.text()); } catch { return ["the file is not JSON"]; }
+  const r = addUserPack(raw);
+  if (!r.ok) return r.errors;
+  setThemePack(r.pack.id);
+  return [];
+}
+
+function saveFile(name: string, text: string): void {
+  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  const a = document.createElement("a");
+  a.href = url; a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+export function ThemePackSetting() {
+  const input = useRef<HTMLInputElement>(null);
+  const [errors, setErrors] = useState<string[]>([]);
+  const chosen = themePackPref.value;
+  const pack = packById(chosen);
+  const own = userPacks.value;
+  const open = async (file: File | undefined) => { if (file) setErrors(await addPackFile(file)); };
+  return (
+    <>
+      <Setting id="theme-pack" title="Theme pack" sub="A set of colours for Mini and its apps."
+        help="A pack recolours the sidebar, the top bar, Mini's own pages and the apps, in light and in dark. Your accent colour, Increase contrast and Liquid Glass still apply on top of a pack. To make your own, save a pack as a file, change its id, name and colours, and add it here."
+        control={
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
+            <Select<string> label="Theme pack" width={180} value={chosen ?? NO_PACK} onChange={(v) => { setErrors([]); setThemePack(v === NO_PACK ? null : v); }}
+              options={[{ value: NO_PACK, label: "Mini" }, ...BUILTIN_PACKS.map((p) => ({ value: p.id, label: p.name })), ...own.map((p) => ({ value: p.id, label: `${p.name} (yours)` }))]} />
+            <Button size="sm" onClick={() => input.current?.click()}>Add a theme file…</Button>
+            {pack && <Button size="sm" onClick={() => saveFile(`${pack.id}.theme.json`, `${JSON.stringify(packFile(pack), null, 2)}\n`)}>Save as a file</Button>}
+            {pack && isUserPack(pack.id) && <Button size="sm" onClick={() => { setErrors([]); dropUserPack(pack.id); }}>Remove</Button>}
+            <input ref={input} type="file" accept=".json,application/json" aria-label="Add a theme file" style={{ display: "none" }}
+              onChange={(e) => { const el = e.currentTarget as HTMLInputElement; void open(el.files?.[0]); el.value = ""; }} />
+          </div>
+        } />
+      {errors.length > 0 && (
+        <div role="alert" style={{ padding: "0 16px 12px", fontSize: "var(--fs-sm)", color: "var(--danger)" }}>
+          The theme file was not added:
+          <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>{errors.map((e) => <li key={e}>{e}</li>)}</ul>
+        </div>
+      )}
+    </>
+  );
+}
